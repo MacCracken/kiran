@@ -86,8 +86,20 @@ impl Default for Camera {
 
 impl Camera {
     /// Compute the view matrix (world -> camera).
+    ///
+    /// Looks along -Z if position and target coincide, and picks some other up
+    /// direction if `up` is zero or parallel to the view direction.
+    #[must_use]
     pub fn view_matrix(&self) -> Mat4 {
-        Mat4::look_at_rh(self.position, self.target, self.up)
+        let forward = (self.target - self.position)
+            .try_normalize()
+            .unwrap_or(Vec3::NEG_Z);
+        let up = if forward.cross(self.up).try_normalize().is_some() {
+            self.up
+        } else {
+            forward.any_orthonormal_vector()
+        };
+        Mat4::look_to_rh(self.position, forward, up)
     }
 
     /// Compute the perspective projection matrix.
@@ -183,8 +195,10 @@ impl AABB {
         Self { min, max }
     }
 
-    /// Create from center + half-extents.
+    /// Create from center + half-extents. The sign of the extents does not matter.
+    #[must_use]
     pub fn from_center(center: Vec3, half_extents: Vec3) -> Self {
+        let half_extents = half_extents.abs();
         Self {
             min: center - half_extents,
             max: center + half_extents,
@@ -217,10 +231,11 @@ impl AABB {
     }
 
     /// Test if the AABB is potentially visible in a camera's view frustum.
-    /// Returns true if ANY corner projects inside clip space.
-    /// Note: this can produce false negatives for large AABBs that straddle
-    /// the frustum (all corners outside but the box intersects). For precise
-    /// culling, use plane-based frustum tests.
+    ///
+    /// Returns false only if the whole box lies beyond one of the six frustum
+    /// planes, so a visible box is never culled. A box near an edge of the frustum
+    /// can be reported visible although it is not.
+    #[must_use]
     pub fn is_visible(&self, view_proj: &Mat4) -> bool {
         let corners = [
             Vec3::new(self.min.x, self.min.y, self.min.z),
@@ -233,19 +248,19 @@ impl AABB {
             Vec3::new(self.max.x, self.max.y, self.max.z),
         ];
 
-        // Project all corners and check if any is inside clip space
+        // One bit per frustum plane that every corner so far lies beyond. Comparing
+        // in clip space, without dividing by w, also works behind the camera.
+        let mut beyond = 0b11_1111_u8;
         for corner in &corners {
             let clip = *view_proj * corner.extend(1.0);
-            if clip.w > 0.0 {
-                let ndc_x = clip.x / clip.w;
-                let ndc_y = clip.y / clip.w;
-                let ndc_z = clip.z / clip.w;
-                if (-1.0..=1.0).contains(&ndc_x)
-                    && (-1.0..=1.0).contains(&ndc_y)
-                    && (0.0..=1.0).contains(&ndc_z)
-                {
-                    return true;
-                }
+            beyond &= u8::from(clip.x < -clip.w)
+                | u8::from(clip.x > clip.w) << 1
+                | u8::from(clip.y < -clip.w) << 2
+                | u8::from(clip.y > clip.w) << 3
+                | u8::from(clip.z < 0.0) << 4
+                | u8::from(clip.z > clip.w) << 5;
+            if beyond == 0 {
+                return true;
             }
         }
         false
@@ -255,6 +270,12 @@ impl AABB {
 // ---------------------------------------------------------------------------
 // Camera controllers
 // ---------------------------------------------------------------------------
+
+/// `f32::clamp`, but without a panic if the limits are NaN or the wrong way round.
+#[inline]
+fn limit(value: f32, min: f32, max: f32) -> f32 {
+    value.max(min).min(max)
+}
 
 /// Orbit camera controller — rotates around a target point.
 #[derive(Debug, Clone)]
@@ -296,12 +317,12 @@ impl OrbitController {
     /// Rotate by a yaw/pitch delta (in radians).
     pub fn rotate(&mut self, dyaw: f32, dpitch: f32) {
         self.yaw += dyaw;
-        self.pitch = (self.pitch + dpitch).clamp(self.min_pitch, self.max_pitch);
+        self.pitch = limit(self.pitch + dpitch, self.min_pitch, self.max_pitch);
     }
 
     /// Zoom by a distance delta (positive = closer).
     pub fn zoom(&mut self, delta: f32) {
-        self.distance = (self.distance - delta).clamp(self.min_distance, self.max_distance);
+        self.distance = limit(self.distance - delta, self.min_distance, self.max_distance);
     }
 
     /// Apply this controller's state to a camera.
@@ -351,9 +372,10 @@ impl FlyController {
         )
     }
 
-    /// Compute the right direction vector.
+    /// Compute the right direction vector. It is level, whatever the pitch.
+    #[must_use]
     pub fn right(&self) -> Vec3 {
-        self.forward().cross(Vec3::Y).normalize()
+        Vec3::new(-self.yaw.cos(), 0.0, self.yaw.sin())
     }
 
     /// Move the camera: forward/right/up amounts scaled by dt.
@@ -389,7 +411,7 @@ impl FollowController {
     /// Update camera to follow a target position, smoothed by dt.
     pub fn follow(&self, camera: &mut Camera, target_pos: Vec3, dt: f32) {
         let desired = target_pos + self.offset;
-        let t = (self.smoothing * dt).min(1.0);
+        let t = limit(self.smoothing * dt, 0.0, 1.0);
         camera.position = camera.position.lerp(desired, t);
         camera.target = target_pos;
     }
@@ -863,5 +885,97 @@ mod tests {
         let vp = cam.view_projection();
         // This is a conservative test — may or may not be visible depending on far plane
         let _ = aabb.is_visible(&vp); // just verify no panic
+    }
+
+    #[test]
+    fn box_around_camera_is_visible() {
+        let vp = Camera::default().view_projection();
+        // All corners are outside the frustum, but the camera is inside the box.
+        assert!(AABB::from_center(Vec3::ZERO, Vec3::splat(500.0)).is_visible(&vp));
+        // A floor that reaches past the edges of the view.
+        let floor = AABB::new(
+            Vec3::new(-300.0, -1.0, -300.0),
+            Vec3::new(300.0, 0.0, 300.0),
+        );
+        assert!(floor.is_visible(&vp));
+    }
+
+    #[test]
+    fn box_beyond_one_plane_is_culled() {
+        let cam = Camera {
+            position: Vec3::ZERO,
+            target: Vec3::NEG_Z,
+            ..Camera::default()
+        };
+        let vp = cam.view_projection();
+        for center in [
+            Vec3::new(0.0, 0.0, 50.0),
+            Vec3::new(0.0, 0.0, -2000.0),
+            Vec3::new(-100.0, 0.0, -10.0),
+            Vec3::new(100.0, 0.0, -10.0),
+            Vec3::new(0.0, -100.0, -10.0),
+            Vec3::new(0.0, 100.0, -10.0),
+        ] {
+            let aabb = AABB::from_center(center, Vec3::ONE);
+            assert!(!aabb.is_visible(&vp), "box at {center} should be culled");
+        }
+    }
+
+    #[test]
+    fn degenerate_camera_has_finite_view() {
+        let cam = Camera::default();
+        for cam in [
+            Camera {
+                target: cam.position,
+                ..cam.clone()
+            },
+            Camera {
+                target: cam.position + Vec3::Y,
+                ..cam.clone()
+            },
+            Camera {
+                up: Vec3::ZERO,
+                ..cam.clone()
+            },
+        ] {
+            assert!(cam.view_projection().is_finite(), "{cam:?}");
+        }
+        let expected = Mat4::look_at_rh(cam.position, cam.target, cam.up);
+        assert!(cam.view_matrix().abs_diff_eq(expected, 1e-6));
+    }
+
+    #[test]
+    fn controllers_accept_odd_limits() {
+        let mut orbit = OrbitController {
+            min_pitch: 1.0,
+            max_pitch: -1.0,
+            max_distance: f32::NAN,
+            ..OrbitController::default()
+        };
+        orbit.rotate(0.1, 0.1);
+        orbit.zoom(1.0);
+        assert!(orbit.pitch.is_finite() && orbit.distance.is_finite());
+
+        let fly = FlyController {
+            pitch: std::f32::consts::FRAC_PI_2,
+            ..FlyController::default()
+        };
+        assert!(fly.right().abs_diff_eq(Vec3::NEG_X, 1e-6));
+
+        let mut cam = Camera::default();
+        let start = cam.position;
+        FollowController::default().follow(&mut cam, Vec3::ONE, -1.0);
+        assert_eq!(cam.position, start);
+    }
+
+    #[test]
+    fn right_matches_cross_product() {
+        let fly = FlyController {
+            yaw: 0.7,
+            pitch: 0.4,
+            ..FlyController::default()
+        };
+        let expected = fly.forward().cross(Vec3::Y).normalize();
+        assert!(fly.right().abs_diff_eq(expected, 1e-6));
     }
 }

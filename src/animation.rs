@@ -80,6 +80,9 @@ pub struct AnimState {
     blend_alpha: f32,
     /// Blend duration for the active transition.
     blend_duration: f32,
+    /// Trigger of the active transition, reset when it completes.
+    #[serde(default)]
+    blend_trigger: Option<String>,
     /// Named bool parameters that drive transitions.
     params: Vec<(String, bool)>,
 }
@@ -149,37 +152,39 @@ impl AnimState {
     ///
     /// Checks for triggered transitions, advances blend, updates playback time.
     /// Returns the current clip index (and optionally blend target + alpha).
+    ///
+    /// A transition to a state that does not exist never fires, and a `dt` that is
+    /// negative or not finite counts as 0.
     #[must_use]
     pub fn tick(&mut self, dt: f32) -> AnimPlayback {
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+
         // Check for new transitions
-        if self.blend_target.is_none() {
-            for t in &self.transitions {
-                if t.from == self.current && self.get_param(&t.trigger) {
-                    self.blend_target = Some(t.to);
-                    self.blend_alpha = 0.0;
-                    self.blend_duration = t.duration;
-                    break;
-                }
-            }
+        if self.blend_target.is_none()
+            && let Some(t) = self.transitions.iter().find(|t| {
+                t.from == self.current && t.to < self.nodes.len() && self.get_param(&t.trigger)
+            })
+        {
+            self.blend_target = Some(t.to);
+            self.blend_alpha = 0.0;
+            self.blend_duration = t.duration;
+            self.blend_trigger = Some(t.trigger.clone());
         }
 
         // Advance blend
         if let Some(target) = self.blend_target {
-            if self.blend_duration <= 0.0 {
+            self.blend_alpha += if self.blend_duration > 0.0 {
+                dt / self.blend_duration
+            } else {
+                1.0
+            };
+            if self.blend_alpha >= 1.0 {
                 self.current = target;
                 self.blend_target = None;
                 self.blend_alpha = 0.0;
                 self.time = 0.0;
-                // Reset trigger
-                self.reset_trigger_for(target);
-            } else {
-                self.blend_alpha += dt / self.blend_duration;
-                if self.blend_alpha >= 1.0 {
-                    self.current = target;
-                    self.blend_target = None;
-                    self.blend_alpha = 0.0;
-                    self.time = 0.0;
-                    self.reset_trigger_for(target);
+                if let Some(trigger) = self.blend_trigger.take() {
+                    self.set_param(&trigger, false);
                 }
             }
         }
@@ -224,17 +229,6 @@ impl AnimState {
     #[inline]
     pub fn node_count(&self) -> usize {
         self.nodes.len()
-    }
-
-    fn reset_trigger_for(&mut self, target: usize) {
-        if let Some(trigger) = self
-            .transitions
-            .iter()
-            .find(|t| t.to == target)
-            .map(|t| t.trigger.clone())
-        {
-            self.set_param(&trigger, false);
-        }
     }
 }
 
@@ -408,5 +402,53 @@ mod tests {
         state.set_param("run", true);
         let _ = state.tick(0.2);
         assert_eq!(state.current_name(), "run");
+    }
+
+    /// idle → run on "go", and walk → run on "hurry"; the latter is listed first.
+    fn two_ways_to_run() -> AnimState {
+        let mut state = AnimState::new();
+        let idle = state.add_node(AnimNode::new("idle", 0));
+        let run = state.add_node(AnimNode::new("run", 1));
+        let walk = state.add_node(AnimNode::new("walk", 2));
+        state.add_transition(walk, run, 0.0, "hurry");
+        state.add_transition(idle, run, 0.0, "go");
+        state
+    }
+
+    #[test]
+    fn transition_resets_its_own_trigger() {
+        let mut state = two_ways_to_run();
+        state.set_param("go", true);
+        state.set_param("hurry", true);
+        let _ = state.tick(0.1);
+        assert_eq!(state.current_name(), "run");
+        assert!(!state.get_param("go"));
+        assert!(state.get_param("hurry"));
+    }
+
+    #[test]
+    fn transition_to_missing_state_is_ignored() {
+        let mut state = two_ways_to_run();
+        state.add_transition(0, 99, 0.0, "broken");
+        state.set_param("broken", true);
+        let _ = state.tick(0.1);
+        assert_eq!(state.current_name(), "idle");
+    }
+
+    #[test]
+    fn bad_time_step_changes_nothing() {
+        let mut state = two_ways_to_run();
+        for dt in [f32::NAN, f32::INFINITY, -1.0] {
+            assert_eq!(state.tick(dt).time, 0.0);
+        }
+        assert_eq!(state.tick(0.5).time, 0.5);
+    }
+
+    #[test]
+    fn state_saved_without_trigger_field_loads() {
+        let mut value = serde_json::to_value(two_ways_to_run()).unwrap();
+        value.as_object_mut().unwrap().remove("blend_trigger");
+        let state: AnimState = serde_json::from_value(value).unwrap();
+        assert_eq!(state.node_count(), 3);
     }
 }

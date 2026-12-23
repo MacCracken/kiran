@@ -238,11 +238,12 @@ impl MaterialBody {
         Self::new(69e9, 0.33, 276e6, 2700.0)
     }
 
-    /// Whether this material has exceeded its yield strength.
+    /// Whether this material has exceeded its yield strength, in tension (positive
+    /// stress) or compression (negative).
     #[must_use]
     #[inline]
     pub fn is_yielded(&self, stress: f64) -> bool {
-        stress >= self.yield_strength
+        stress.abs() >= self.yield_strength
     }
 
     /// Whether fatigue failure has occurred.
@@ -324,10 +325,16 @@ impl ThermalBody {
         self
     }
 
-    /// Apply heat energy (J) and update temperature.
+    /// Apply heat energy (J) and update temperature. Negative energy cools, down to
+    /// absolute zero at most.
     pub fn apply_heat(&mut self, energy_joules: f64) {
+        if !energy_joules.is_finite() {
+            tracing::warn!(energy = energy_joules, "ignored non-finite heat");
+            return;
+        }
         if self.mass > 0.0 && self.specific_heat > 0.0 {
-            self.temperature += energy_joules / (self.mass * self.specific_heat);
+            let change = energy_joules / (self.mass * self.specific_heat);
+            self.temperature = (self.temperature + change).max(0.0);
         }
         tracing::debug!(
             energy = energy_joules,
@@ -432,6 +439,17 @@ mod tests {
         let m = MaterialBody::steel();
         assert!(!m.is_yielded(100e6));
         assert!(m.is_yielded(300e6));
+        assert!(!m.is_yielded(-100e6));
+        assert!(m.is_yielded(-300e6)); // compression
+    }
+
+    #[test]
+    fn thermal_body_stays_physical() {
+        let mut t = ThermalBody::new(300.0, 50.0, 500.0, 1.0);
+        t.apply_heat(f64::NAN);
+        assert_eq!(t.temperature, 300.0);
+        t.apply_heat(-1e9);
+        assert_eq!(t.temperature, 0.0);
     }
 
     #[test]

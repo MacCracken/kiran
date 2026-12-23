@@ -1,4 +1,7 @@
 //! Game state machine — menu → playing → paused transitions.
+//!
+//! Keep the [`StateMachine`] next to the [`World`](crate::World), not in it: its
+//! methods hand the world to the states.
 
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +17,7 @@ pub trait GameState: Send {
     fn update(&mut self, _world: &mut crate::World) {}
 }
 
-/// State machine resource managing game state transitions.
+/// State machine managing game state transitions.
 pub struct StateMachine {
     states: Vec<Box<dyn GameState>>,
     current: usize,
@@ -23,6 +26,9 @@ pub struct StateMachine {
 
 impl StateMachine {
     /// Create a state machine with the given initial state.
+    ///
+    /// The initial state is active from the start; its
+    /// [`on_enter`](GameState::on_enter) is not called.
     ///
     /// # Examples
     ///
@@ -50,9 +56,17 @@ impl StateMachine {
     }
 
     /// Request a transition to a state by index.
+    ///
+    /// An index without a state is logged and ignored.
     pub fn transition_to(&mut self, index: usize) {
         if index < self.states.len() {
             self.pending_transition = Some(index);
+        } else {
+            tracing::warn!(
+                index,
+                states = self.states.len(),
+                "ignored transition to unknown state"
+            );
         }
     }
 
@@ -147,5 +161,36 @@ mod tests {
         let mut sm = StateMachine::new(Box::new(NamedState("game".into())));
         let mut world = crate::World::new();
         sm.update(&mut world); // should not panic
+    }
+
+    #[test]
+    fn enter_and_exit_run_once_per_transition() {
+        struct Counting(&'static str);
+        impl GameState for Counting {
+            fn name(&self) -> &str {
+                self.0
+            }
+            fn on_enter(&mut self, world: &mut crate::World) {
+                world
+                    .get_resource_mut::<Vec<String>>()
+                    .unwrap()
+                    .push(format!("+{}", self.0));
+            }
+            fn on_exit(&mut self, world: &mut crate::World) {
+                world
+                    .get_resource_mut::<Vec<String>>()
+                    .unwrap()
+                    .push(format!("-{}", self.0));
+            }
+        }
+
+        let mut world = crate::World::new();
+        world.insert_resource(Vec::<String>::new());
+        let mut sm = StateMachine::new(Box::new(Counting("a")));
+        let b = sm.add_state(Box::new(Counting("b")));
+        sm.transition_to(b);
+        sm.apply_transition(&mut world);
+        sm.apply_transition(&mut world);
+        assert_eq!(*world.get_resource::<Vec<String>>().unwrap(), ["-a", "+b"]);
     }
 }

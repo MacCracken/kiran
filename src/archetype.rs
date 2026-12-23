@@ -1,11 +1,16 @@
 //! Archetype-based SOA component storage.
 //!
-//! Groups entities by their component signature (archetype). Entities with the
-//! same set of component types are stored contiguously for cache-friendly iteration.
+//! Groups entities by their component signature (archetype), with one column per
+//! component type. A query visits only the archetypes that have the components it
+//! asks for, instead of testing every entity.
+//!
+//! Columns hold type-erased boxes: the pointers are contiguous, the component
+//! values are separate heap allocations. For flat numeric data that has to be
+//! contiguous, see [`pool::SimdVec`](crate::pool::SimdVec).
 //!
 //! This is an **opt-in** storage layer that sits alongside the existing
-//! `World` component storage. Use it for hot-path iteration over large entity
-//! sets where cache locality matters (e.g. physics bodies, particles, transforms).
+//! `World` component storage. The two are not linked: remove an entity here when
+//! you despawn it from the `World`.
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -129,12 +134,27 @@ impl ArchetypeStore {
 
     /// Insert an entity with its components into the appropriate archetype.
     ///
-    /// Components are provided as `(TypeId, Box<dyn Any>)` pairs.
+    /// Components are provided as `(TypeId, Box<dyn Any>)` pairs. If a type
+    /// occurs more than once, the last value wins. An entity that is already in
+    /// the store is replaced: its old components are dropped.
     pub fn insert(
         &mut self,
         entity: Entity,
-        components: Vec<(TypeId, Box<dyn Any + Send + Sync>)>,
+        mut components: Vec<(TypeId, Box<dyn Any + Send + Sync>)>,
     ) {
+        // A second row for the same entity, or a second value in one column, would
+        // put rows and entities out of step.
+        self.remove(entity);
+        let mut i = 0;
+        while i < components.len() {
+            let tid = components[i].0;
+            if components[i + 1..].iter().any(|(later, _)| *later == tid) {
+                components.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+
         let type_ids: Vec<TypeId> = components.iter().map(|(tid, _)| *tid).collect();
         let arch_id = ArchetypeId::from_sorted(type_ids);
 
@@ -194,7 +214,8 @@ impl ArchetypeStore {
         column.get_mut::<T>(row)
     }
 
-    /// Iterate over all entities with component A (cache-friendly within archetypes).
+    /// Collect all entities with component A.
+    #[must_use]
     pub fn query<A: 'static + Send + Sync>(&self) -> Vec<(Entity, &A)> {
         let tid = TypeId::of::<A>();
         let mut results = Vec::new();
@@ -217,7 +238,8 @@ impl ArchetypeStore {
         results
     }
 
-    /// Iterate over entities with components A and B.
+    /// Collect all entities with components A and B.
+    #[must_use]
     pub fn query2<A: 'static + Send + Sync, B: 'static + Send + Sync>(
         &self,
     ) -> Vec<(Entity, &A, &B)> {
@@ -479,5 +501,40 @@ mod tests {
 
         let results = store.query::<Position>();
         assert_eq!(results.len(), 1000);
+    }
+
+    #[test]
+    fn reinsert_replaces_entity() {
+        let mut store = ArchetypeStore::new();
+        let a = Entity::new(0, 0);
+        let b = Entity::new(1, 0);
+        store.insert(a, vec![(TypeId::of::<u32>(), Box::new(1u32))]);
+        store.insert(b, vec![(TypeId::of::<u32>(), Box::new(2u32))]);
+        store.insert(a, vec![(TypeId::of::<u32>(), Box::new(3u32))]);
+        assert_eq!(store.entity_count(), 2);
+        assert_eq!(store.query::<u32>().len(), 2);
+        assert_eq!(store.get::<u32>(a), Some(&3));
+
+        assert!(store.remove(b));
+        assert_eq!(store.get::<u32>(a), Some(&3));
+        assert_eq!(store.query::<u32>(), [(a, &3)]);
+    }
+
+    #[test]
+    fn repeated_type_keeps_columns_aligned() {
+        let mut store = ArchetypeStore::new();
+        let a = Entity::new(0, 0);
+        let b = Entity::new(1, 0);
+        store.insert(
+            a,
+            vec![
+                (TypeId::of::<u32>(), Box::new(1u32)),
+                (TypeId::of::<u32>(), Box::new(2u32)),
+            ],
+        );
+        store.insert(b, vec![(TypeId::of::<u32>(), Box::new(3u32))]);
+        assert_eq!(store.get::<u32>(a), Some(&2));
+        assert_eq!(store.get::<u32>(b), Some(&3));
+        assert_eq!(store.archetype_count(), 1);
     }
 }

@@ -4,29 +4,51 @@
 
 ## Current State
 
-**Version**: 0.26.3 → next release will be V1.0
+- 47 optional dependencies across 16 feature gates
+- Core, integrations, documentation, fuzz targets and supply-chain checks in place
+- Hardening pass finished in December 2026
 
-- 46 optional deps across 16 feature gates
-- 587 unit tests + 27 doc tests, 84% coverage, 8 benchmark suites
-- Security review complete (scripting, assets, network)
-- Full documentation (403 doc items, 4 ADRs, threat model, 3 guides, 8 examples)
-- Fuzz testing + supply-chain verification in place
+See [CHANGELOG.md](../../CHANGELOG.md) for detailed history and the
+[threat model](threat-model.md) for known security gaps.
 
-See [CHANGELOG.md](../../CHANGELOG.md) for detailed history.
+## Known Limits
 
-## V1.0 Release Criteria
+Found during the hardening pass. Each needs a design decision or an upstream change.
 
-All items below must be complete before tagging 1.0.0:
+### Upstream
 
-- [ ] Version bump (0.26.3 → 1.0.0) across Cargo.toml, VERSION, CLAUDE.md
-- [ ] Final `cargo audit` / `cargo deny` pass on release day
-- [ ] Publish to crates.io
-- [ ] Tag + GitHub release with CHANGELOG excerpt
-- [ ] Notify consumers (joshua, salai) of stable API
+- [ ] **WASM sandbox** — kavach 1.0.1 is its last Rust release and requires wasmtime
+      42, which has open security advisories and gets no more fixes. The `scripting`
+      feature needs another backend before it can run untrusted modules.
+- [ ] **Script input and output** — a module cannot receive the message or state it
+      is run for, nor return a new state. Its memory is not limited.
+- [ ] **3D body rotation** — impetus exposes rotation about the z axis only.
+
+### Core
+
+- [ ] **`Scheduler::run_parallel`** — reserved; systems always run one after another.
+- [ ] **`GameClock`** — no cap on the number of fixed steps after a long frame.
+- [ ] **`World`** — a resource can be replaced but not removed.
+- [ ] **`EventBus`** — draining consumes events, so only one system can read a type
+      of event. Audio triggers and game logic compete for collision events.
+
+### Scenes and physics
+
+- [ ] **Prefab overrides** — an entity cannot set a field of its prefab back to the
+      default value, such as a position at the origin.
+- [ ] **Position sync** — `PhysicsPosition` is separate from the scene's `Position`
+      and `Transform`; games copy it themselves, also before `save_scene`.
+- [ ] **Hot reload** — an entity that the game attached to a replaced one stays, but
+      without a parent.
+
+### Multiplayer
+
+- [ ] **Removed entities** — a `StateDelta` cannot say that an entity is gone.
+      Needs a change of the wire format.
 
 ## Future Features (demand-gated)
 
-These ship post-1.0 only when a consumer (joshua, salai, or community) requests them:
+These ship only when a consumer (joshua, salai, or community) requests them:
 
 - [ ] VR/XR support
 - [ ] Deterministic replay / rollback netcode

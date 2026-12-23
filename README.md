@@ -8,7 +8,7 @@
 > **Kiran** (Sanskrit: किरण — ray of light) — AI-native game engine for AGNOS
 
 Modular game engine built in Rust, designed for AI-driven game development.
-46 optional dependencies across 16 feature gates — pull only what you need.
+47 optional dependencies across 16 feature gates — pull only what you need.
 
 For AI NPCs and headless simulation, see [joshua](https://github.com/MacCracken/joshua).
 For the visual editor, see [salai](https://github.com/MacCracken/salai).
@@ -78,7 +78,7 @@ kiran (engine orchestration)
 
 | Feature | Description |
 |---------|-------------|
-| `full` | All of the above |
+| `full` | All of the above except `physics-3d` |
 
 ## Quick Start
 
@@ -114,11 +114,13 @@ cargo run --example dynamics_demo --features dynamics  # Thermal bodies, materia
 
 ## Building
 
+Needs Rust 1.100 or later.
+
 ```sh
 cargo build                              # Core only
 cargo build --all-features               # Everything
-cargo test --all-features                # 587 unit tests + 27 doc tests
-cargo bench --all-features               # 8 benchmark suites
+cargo test --all-features                # Unit, integration and doc tests
+./scripts/bench-history.sh               # 6 benchmark suites, recorded in bench-history.csv
 make check                               # fmt + clippy + test + audit
 ```
 

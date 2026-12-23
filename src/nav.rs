@@ -65,7 +65,8 @@ impl NavAgent {
     }
 
     /// Advance along the path given the agent's current position.
-    /// Returns the steering output (desired velocity).
+    /// Returns the steering output (desired velocity): none if the position is not
+    /// a number.
     pub fn step(&mut self, position: Vec2) -> SteerOutput {
         if self.arrived {
             return SteerOutput::default();
@@ -83,7 +84,11 @@ impl NavAgent {
             let diff = target - position;
             let dist_sq = diff.x * diff.x + diff.y * diff.y;
 
-            if dist_sq >= radius_sq {
+            if dist_sq.is_nan() {
+                tracing::warn!(?position, ?target, "cannot steer to or from NaN");
+                return SteerOutput::default();
+            }
+            if dist_sq > radius_sq {
                 // Not yet at this waypoint — steer toward it
                 let is_last = self.path_index == self.path.len() - 1;
                 let behavior = if is_last {
@@ -126,6 +131,9 @@ pub fn request_grid_path(
     start: GridPos,
     goal: GridPos,
 ) -> bool {
+    if !world.has_component::<NavAgent>(entity) {
+        return false;
+    }
     let path = grid.find_path(start, goal);
     if let Some(positions) = path {
         let waypoints: Vec<Vec2> = positions.iter().map(|p| grid.grid_to_world(*p)).collect();
@@ -286,5 +294,25 @@ mod tests {
     fn smooth_reexport() {
         let smoothed = funnel_smooth(&[Vec2::ZERO, Vec2::new(1.0, 1.0)]);
         assert_eq!(smoothed.len(), 2);
+    }
+
+    #[test]
+    fn nav_agent_with_zero_radius_arrives() {
+        let mut agent = NavAgent::new(5.0);
+        agent.arrival_radius = 0.0;
+        agent.set_path(vec![Vec2::new(1.0, 0.0)]);
+        let _ = agent.step(Vec2::new(0.0, 0.0));
+        assert!(!agent.arrived);
+        let _ = agent.step(Vec2::new(1.0, 0.0));
+        assert!(agent.arrived);
+    }
+
+    #[test]
+    fn nav_agent_keeps_path_on_nan_position() {
+        let mut agent = NavAgent::new(5.0);
+        agent.set_path(vec![Vec2::new(1.0, 0.0), Vec2::new(2.0, 0.0)]);
+        let _ = agent.step(Vec2::new(f32::NAN, 0.0));
+        assert!(!agent.arrived);
+        assert_eq!(agent.remaining_waypoints(), 2);
     }
 }

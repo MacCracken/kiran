@@ -1,4 +1,5 @@
 use criterion::{Criterion, criterion_group, criterion_main};
+use hisab::Vec3;
 use kiran::World;
 use kiran::input::{InputEvent, InputState, KeyCode, MouseButton};
 use kiran::reload::apply_scene_diff;
@@ -8,7 +9,7 @@ use kiran::render::{
 };
 use kiran::scene::{Name, Position, load_scene, spawn_scene};
 use kiran::script::{Script, ScriptEngine, ScriptMessage};
-use kiran::world::{EventBus, FnSystem, GameClock, Scheduler, SystemStage};
+use kiran::world::{Entity, EventBus, FnSystem, GameClock, Scheduler, SystemStage};
 use std::hint::black_box;
 
 // ---------------------------------------------------------------------------
@@ -341,6 +342,18 @@ fn bench_render(c: &mut Criterion) {
         })
     });
 
+    group.bench_function("aabb_is_visible_100", |b| {
+        use kiran::render::AABB;
+        let view_proj = Camera::default().view_projection();
+        let boxes: Vec<_> = (0..100u8)
+            .map(|i| AABB::from_center(Vec3::X * (f32::from(i) - 50.0), Vec3::ONE))
+            .collect();
+        b.iter(|| {
+            let visible = |aabb: &&AABB| aabb.is_visible(black_box(&view_proj));
+            boxes.iter().filter(visible).count()
+        })
+    });
+
     group.bench_function("null_renderer_10_commands", |b| {
         let mut renderer = NullRenderer::new();
         renderer.init(&RenderConfig::default()).unwrap();
@@ -564,6 +577,30 @@ name = "C9"
             let mut world = World::new();
             spawn_scene(&mut world, black_box(&scene)).unwrap();
         })
+    });
+
+    group.bench_function("propagate_1000_transforms", |b| {
+        use kiran::scene::{Transform, propagate_transforms, set_parent};
+        // 100 roots with 3 children each, which have 2 children each.
+        let mut world = World::new();
+        let node = |world: &mut World, parent: Option<Entity>| {
+            let entity = world.spawn();
+            let transform = Transform::from_position(Vec3::new(1.0, 2.0, 3.0));
+            world.insert_component(entity, transform).unwrap();
+            if let Some(parent) = parent {
+                set_parent(world, entity, parent).unwrap();
+            }
+            entity
+        };
+        for _ in 0..100 {
+            let root = node(&mut world, None);
+            for _ in 0..3 {
+                let child = node(&mut world, Some(root));
+                node(&mut world, Some(child));
+                node(&mut world, Some(child));
+            }
+        }
+        b.iter(|| propagate_transforms(black_box(&mut world)))
     });
 
     group.finish();
@@ -1246,6 +1283,44 @@ fn bench_job(c: &mut Criterion) {
     group.finish();
 }
 
+// ---------------------------------------------------------------------------
+// Physics
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "physics")]
+fn bench_physics(c: &mut Criterion) {
+    use kiran::physics::{Collider, PhysicsEngine, PhysicsPosition, RigidBody, physics_step};
+
+    let mut group = c.benchmark_group("physics");
+
+    group.bench_function("step_100_bodies", |b| {
+        let mut world = World::new();
+        let mut engine = PhysicsEngine::new();
+        for i in 0..100 {
+            let entity = world.spawn();
+            // Far apart, so that this measures the bridge and not collisions.
+            let position = PhysicsPosition {
+                position: [f64::from(i) * 10.0, 0.0, 0.0],
+                rotation: 0.0,
+            };
+            engine.register(
+                entity,
+                &RigidBody::dynamic(),
+                &position,
+                &Collider::ball(0.5),
+            );
+            world.insert_component(entity, position).unwrap();
+        }
+        world.insert_resource(engine);
+        b.iter(|| physics_step(black_box(&mut world)))
+    });
+
+    group.finish();
+}
+
+#[cfg(not(feature = "physics"))]
+fn bench_physics(_c: &mut Criterion) {}
+
 criterion_group!(
     benches,
     bench_world,
@@ -1269,5 +1344,6 @@ criterion_group!(
     bench_pool,
     bench_archetype,
     bench_job,
+    bench_physics,
 );
 criterion_main!(benches);

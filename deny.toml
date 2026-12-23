@@ -1,6 +1,59 @@
+[graph]
+# Nearly all dependencies are optional. Without this, a local run skips them; the CI
+# action checks them either way.
+all-features = true
+
 [advisories]
 version = 2
-ignore = []
+# wasmtime 42 comes with kavach 1.0.1, the last Rust release of kavach, and gets no more
+# fixes. kiran 1.1.0 is the last Rust release of kiran, so these stay open. They matter
+# with the `scripting` feature only: never run untrusted WASM modules, see
+# docs/development/threat-model.md.
+# Keep the list in step with .cargo/audit.toml.
+ignore = [
+    { id = "RUSTSEC-2026-0114", reason = "wasmtime 42: Panic when allocating a table exceeding the size of the host's address space" },
+    { id = "RUSTSEC-2026-0149", reason = "wasmtime 42: WASI path_open(TRUNCATE) bypasses `FilePerms::WRITE` host restriction" },
+    { id = "RUSTSEC-2026-0182", reason = "wasmtime 42: Leak in WASIp1 `fd_renumber` implementation" },
+    { id = "RUSTSEC-2026-0188", reason = "wasmtime 42: WASI hard links and renames bypass wasmtime-wasi's FilePerms for destination" },
+    { id = "RUSTSEC-2026-0222", reason = "wasmtime 42: Stores can mix up type indices between engines" },
+    { id = "RUSTSEC-2026-0269", reason = "wasmtime 42: Filesystem sandbox escape when paths or symlinks contain trailing slashes" },
+    { id = "RUSTSEC-2026-0314", reason = "wasmtime 42: Guest can panic host through filesystem datetime overflow" },
+    { id = "RUSTSEC-2026-0316", reason = "wasmtime 42: Dynamic record lifting can allocate beyond the hostcall fuel limit" },
+    { id = "RUSTSEC-2026-0321", reason = "wasmtime 42: WASI preview 0 implementation of `poll_oneoff` circumvents fuel consumption" },
+    { id = "RUSTSEC-2026-0322", reason = "wasmtime 42: Excessive allocated memory on the host when guests don't have stdio" },
+    { id = "RUSTSEC-2026-0323", reason = "wasmtime 42: fd_readdir copies uninitialized struct padding into guest memory" },
+    { id = "RUSTSEC-2026-0327", reason = "wasmtime 42: Wasmtime component async-lifted callback result count is unvalidated, causing a native stack buffer overflow" },
+    { id = "RUSTSEC-2026-0352", reason = "wasmtime 42: Filesystem sandbox escape when renaming symlinks with trailing slashes" },
+    { id = "RUSTSEC-2026-0359", reason = "wasmtime 42: Stack overflow dropping a long chain of recursive types" },
+    { id = "RUSTSEC-2026-0362", reason = "wasmtime 42: Wasmtime may not properly enforce async-entrypoint requirement" },
+    { id = "RUSTSEC-2026-0363", reason = "wasmtime 42: Component-model handle tables are capped only per instance and charged to no limit" },
+    { id = "RUSTSEC-2026-0379", reason = "wasmtime 42: Cranelift backend on aarch64 can jump to incorrect target on large Wasm `br_table` instruction" },
+    { id = "RUSTSEC-2026-0380", reason = "wasmtime 42: Bit-packing in Cranelift compiler causes silent overflow and miscompilation" },
+    { id = "RUSTSEC-2026-0424", reason = "wasmtime 42: Unchecked memory usage in transferring borrowed resources between components" },
+    { id = "RUSTSEC-2026-0566", reason = "wasmtime 42: wasmtime-wasi: Unbounded host memory growth via empty writes to `AsyncWriteStream`" },
+    { id = "RUSTSEC-2026-0567", reason = "wasmtime 42: Abort in Wasmtime builds without the `threads` cargo feature" },
+    { id = "RUSTSEC-2026-0569", reason = "wasmtime 42: Panic in `Caller::get_module_export` when a host function isn't called from WebAssembly" },
+    { id = "RUSTSEC-2026-0571", reason = "wasmtime 42: wasmtime-wasi-http: Empty Body Writes can result in Unbound Heap Usage with HTTP/2" },
+    { id = "RUSTSEC-2026-0587", reason = "wasmtime 42: WASI filesystem sandbox escape on Windows through a drive-prefixed path component" },
+    { id = "RUSTSEC-2026-0633", reason = "wasmtime 42: Memory corruption when a non-exported module from a component is instantiated" },
+    { id = "RUSTSEC-2026-0634", reason = "wasmtime 42: Cranelift spillslot offsets wrap for very large function frames" },
+    { id = "RUSTSEC-2026-0637", reason = "wasmtime 42: Cranelift: various jump offsets could overflow at extreme ends of ranges." },
+    { id = "RUSTSEC-2026-0638", reason = "wasmtime 42: Fuel amplification: Cranelift LICM can cause execution time superlinear in fuel use" },
+    { id = "RUSTSEC-2026-0639", reason = "wasmtime 42: Wasm bulk memory operations (`memory.copy`, `memory.fill`) lack Spectre guards" },
+    { id = "RUSTSEC-2026-0640", reason = "wasmtime 42: Invalid roots returned from struct/array downcasts on `OwnedRooted`/`ManuallyRooted`" },
+    { id = "RUSTSEC-2026-0642", reason = "wasmtime 42: Stale stack limit on cross-thread re-entry allows guest to overflow stack" },
+    { id = "RUSTSEC-2026-0646", reason = "wasmtime 42: Component self-instantiation with resources may lead to runtime panics" },
+    { id = "RUSTSEC-2026-0648", reason = "wasmtime 42: Lists of zero-sized types consume no hostcall fuel; guest can stall host" },
+    { id = "RUSTSEC-2026-0691", reason = "wasmtime 42: Nested Wasm entry on an async fiber gets a fresh stack limit, guest can abort host" },
+    { id = "RUSTSEC-2026-0693", reason = "wasmtime 42: GC on another thread misses Wasm stack roots and corrupts GC heap leading to host panic" },
+    # Unmaintained, without a known vulnerability. `cargo audit` only warns about these.
+    { id = "RUSTSEC-2026-0247", reason = "unmaintained: bitmaps, through wasmtime 42" },
+    { id = "RUSTSEC-2026-0250", reason = "unmaintained: im-rc, through wasmtime 42" },
+    { id = "RUSTSEC-2026-0251", reason = "unmaintained: sized-chunks, through wasmtime 42" },
+    { id = "RUSTSEC-2024-0449", reason = "unmaintained: unsafe-libyaml, through wasmtime 42" },
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained: chrono, through bhava, hoosh, kavach and majra" },
+    { id = "RUSTSEC-2026-0192", reason = "unmaintained: ttf-parser, through soorat and winit" },
+]
 
 [licenses]
 version = 2

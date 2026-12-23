@@ -30,7 +30,9 @@ pub struct FluidEmitter {
     pub velocity: [f32; 3],
     /// Spread angle in radians (0 = focused jet, PI = hemisphere).
     pub spread: f32,
-    /// Maximum particles this emitter can have alive.
+    /// Maximum particles this emitter can have alive. The emitter does not know how
+    /// many are: [`particles_to_emit`](Self::particles_to_emit) only limits what it
+    /// returns per call.
     pub max_particles: usize,
     /// Whether the emitter is active.
     pub active: bool,
@@ -77,16 +79,21 @@ impl FluidEmitter {
         self
     }
 
-    /// Calculate how many particles to emit this frame.
+    /// Calculate how many particles to emit this frame, at most `max_particles`.
+    ///
+    /// Zero if `rate * dt` is negative or not finite.
     #[must_use]
     pub fn particles_to_emit(&mut self, dt: f32) -> u32 {
         if !self.active {
             return 0;
         }
-        self.accumulator += self.rate * dt;
+        let amount = self.rate * dt;
+        if amount.is_finite() && amount > 0.0 {
+            self.accumulator += amount;
+        }
         let count = self.accumulator as u32;
-        self.accumulator -= count as f32;
-        count
+        self.accumulator = self.accumulator.fract();
+        count.min(u32::try_from(self.max_particles).unwrap_or(u32::MAX))
     }
 }
 
@@ -122,7 +129,8 @@ impl FluidBody {
         self
     }
 
-    /// Calculate buoyancy force (Archimedes' principle).
+    /// Calculate buoyancy force (Archimedes' principle). The submersion fraction is
+    /// limited to 0.0–1.0.
     /// Returns force vector [fx, fy, fz].
     #[must_use]
     pub fn compute_buoyancy(
@@ -131,7 +139,7 @@ impl FluidBody {
         gravity: [f64; 3],
         submersion_fraction: f32,
     ) -> [f32; 3] {
-        let displaced_volume = self.volume * submersion_fraction;
+        let displaced_volume = self.volume * submersion_fraction.clamp(0.0, 1.0);
         let buoyancy_mag = fluid_density as f32 * displaced_volume;
         [
             -gravity[0] as f32 * buoyancy_mag,
@@ -172,14 +180,17 @@ impl FluidSimulation {
         Self::new(FluidConfig::water_2d(), FluidMaterial::WATER)
     }
 
-    /// Step the simulation forward.
+    /// Step the simulation forward. A solver error is logged.
     pub fn step(&mut self) {
         if !self.active || self.particles.is_empty() {
             return;
         }
-        let _ = self
+        if let Err(error) = self
             .solver
-            .step(&mut self.particles, &self.config, self.viscosity);
+            .step(&mut self.particles, &self.config, self.viscosity)
+        {
+            tracing::warn!(%error, particles = self.particles.len(), "fluid step failed");
+        }
     }
 
     /// Number of particles in the simulation.
@@ -390,5 +401,24 @@ mod tests {
         let decoded: FluidBody = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded.volume, 2.5);
         assert_eq!(decoded.drag_coefficient, 0.8);
+    }
+
+    #[test]
+    fn emitter_limits_and_survives_bad_input() {
+        let mut e = FluidEmitter::new(FluidMaterial::WATER)
+            .with_rate(1000.0)
+            .with_max_particles(5);
+        assert_eq!(e.particles_to_emit(1.0), 5);
+        assert_eq!(e.particles_to_emit(f32::NAN), 0);
+        assert_eq!(e.particles_to_emit(-1.0), 0);
+        assert_eq!(e.particles_to_emit(0.003), 3);
+    }
+
+    #[test]
+    fn buoyancy_limits_submersion() {
+        let body = FluidBody::new(1.0);
+        let force = |fraction| body.compute_buoyancy(1000.0, [0.0, -10.0, 0.0], fraction);
+        assert_eq!(force(3.0), force(1.0));
+        assert_eq!(force(-1.0), force(0.0));
     }
 }

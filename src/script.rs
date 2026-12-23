@@ -4,6 +4,16 @@
 //! - [`ScriptEngine`] resource managing kavach sandbox lifecycle
 //! - [`Script`] component attaching a script to an entity
 //! - [`ScriptMessage`] for passing data between scripts and the engine
+//!
+//! # Limits of the sandbox
+//!
+//! With kavach 1.0:
+//! - [`ScriptConfig::max_memory`] is not enforced. kavach offers no way to set it.
+//! - CPU time is limited by a fuel budget derived from
+//!   [`ScriptConfig::timeout_ms`], not by the clock.
+//! - Modules inherit the standard output of the process; it is not captured. A
+//!   module has no way to receive the message or the state it is run for, or to
+//!   hand back a new state.
 
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +34,8 @@ pub struct Script {
     pub source: String,
     /// Whether this script is enabled.
     pub enabled: bool,
-    /// Script-local state as JSON string (round-tripped to WASM).
+    /// Script-local state as JSON string. [`run_scripts`] stores the payload of the
+    /// latest message here.
     #[serde(default)]
     pub state: String,
 }
@@ -61,7 +72,7 @@ impl Script {
 pub struct ScriptMessage {
     /// Source entity that sent the message.
     pub sender: Option<u64>,
-    /// Target entity (None = broadcast).
+    /// Target entity. [`run_scripts`] skips messages without one.
     pub target: Option<u64>,
     /// Message type identifier.
     pub kind: String,
@@ -70,7 +81,8 @@ pub struct ScriptMessage {
 }
 
 impl ScriptMessage {
-    /// Create a broadcast message with the given kind and payload.
+    /// Create a message with the given kind and payload, and no target yet. Set it
+    /// with [`to_entity`](Self::to_entity).
     pub fn new(kind: impl Into<String>, payload: impl Into<String>) -> Self {
         Self {
             sender: None,
@@ -100,9 +112,9 @@ impl ScriptMessage {
 /// Script execution configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScriptConfig {
-    /// Maximum execution time per script call (ms).
+    /// Maximum execution time per script call (ms), converted to a fuel budget.
     pub timeout_ms: u64,
-    /// Maximum memory per script (bytes).
+    /// Maximum memory per script (bytes). Not enforced by kavach 1.0.
     pub max_memory: usize,
 }
 
@@ -138,19 +150,21 @@ impl ScriptEngine {
         #[cfg(feature = "scripting")]
         let wasm = {
             // NOTE: config.max_memory is not enforced here — kavach's
-            // SandboxConfigBuilder does not yet expose a memory-limit setter.
-            // Track upstream: https://github.com/AgnOS-AI/kavach/issues
+            // SandboxConfigBuilder does not expose a memory-limit setter.
             let sandbox_config = kavach::SandboxConfig::builder()
                 .backend(kavach::Backend::Wasm)
                 .timeout_ms(config.timeout_ms)
                 .build();
-            kavach::backend::wasm::WasmBackend::new(&sandbox_config).ok()
+            kavach::backend::wasm::WasmBackend::new(&sandbox_config)
+                .inspect_err(|error| tracing::error!(%error, "WASM backend unavailable"))
+                .ok()
         };
 
         #[cfg(feature = "scripting")]
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
+            .inspect_err(|error| tracing::error!(%error, "script runtime unavailable"))
             .ok();
 
         Self {
@@ -166,6 +180,7 @@ impl ScriptEngine {
     }
 
     /// Check if the WASM backend is available.
+    #[must_use]
     pub fn wasm_available(&self) -> bool {
         #[cfg(feature = "scripting")]
         {
@@ -179,16 +194,26 @@ impl ScriptEngine {
 
     /// Execute a WASM file and return the result.
     ///
-    /// Returns `None` if scripting feature is disabled, WASM backend unavailable,
-    /// or the path escapes the current working directory.
+    /// Returns `None`, and logs why, if the WASM backend is unavailable, the path
+    /// escapes the current working directory, or the module cannot be started or
+    /// traps. With kavach 1.0, using up the fuel budget is a trap too. A returned
+    /// result can still be a failure: check `exit_code` and `timed_out`.
+    ///
+    /// Blocks until the script is done. This also works on a thread that belongs to
+    /// a tokio runtime.
     #[cfg(feature = "scripting")]
     pub fn exec_wasm(&self, wasm_path: &str) -> Option<kavach::ExecResult> {
         use kavach::backend::SandboxBackend;
         use std::path::Path;
 
         // Validate the path doesn't escape the working directory
-        let root = std::env::current_dir().ok()?;
-        let canonical = Path::new(wasm_path).canonicalize().ok()?;
+        let resolve = |path: &Path| {
+            path.canonicalize()
+                .inspect_err(|error| tracing::warn!(path = %path.display(), %error, "cannot resolve wasm path"))
+                .ok()
+        };
+        let root = resolve(Path::new("."))?;
+        let canonical = resolve(Path::new(wasm_path))?;
         if !canonical.starts_with(&root) {
             tracing::warn!(
                 path = %wasm_path,
@@ -202,7 +227,33 @@ impl ScriptEngine {
         let rt = self.rt.as_ref()?;
         let policy = kavach::SandboxPolicy::minimal();
 
-        rt.block_on(backend.exec(wasm_path, &policy)).ok()
+        // Run the path that was checked, not the one it was derived from: a link in
+        // that could point elsewhere by now. kavach trims the path it is given.
+        let Some(command) = canonical.to_str().filter(|path| path.trim() == *path) else {
+            tracing::warn!(path = %canonical.display(), "unsupported characters in wasm path");
+            return None;
+        };
+        let run = || rt.block_on(backend.exec(command, &policy));
+        let result = if tokio::runtime::Handle::try_current().is_ok() {
+            // `block_on` panics on a thread that already drives a runtime.
+            let on_thread = std::thread::scope(|scope| {
+                let thread = std::thread::Builder::new()
+                    .name("kiran-script".into())
+                    .spawn_scoped(scope, run)
+                    .inspect_err(|error| tracing::error!(%error, "cannot start script thread"))
+                    .ok()?;
+                thread
+                    .join()
+                    .inspect_err(|_| tracing::error!(path = %command, "wasm backend panicked"))
+                    .ok()
+            });
+            on_thread?
+        } else {
+            run()
+        };
+        result
+            .inspect_err(|error| tracing::warn!(path = %command, %error, "wasm script failed"))
+            .ok()
     }
 
     /// Send a message to a script.
@@ -266,17 +317,29 @@ impl ScriptEngine {
     }
 }
 
+#[cfg(feature = "scripting")]
+impl Drop for ScriptEngine {
+    fn drop(&mut self) {
+        // Dropping a runtime waits for its threads, which panics inside async code.
+        if let Some(rt) = self.rt.take() {
+            rt.shutdown_background();
+        }
+    }
+}
+
 impl Default for ScriptEngine {
     fn default() -> Self {
         Self::new(ScriptConfig::default())
     }
 }
 
-/// Collect all entities with enabled scripts and run them.
+/// Deliver the queued messages: run the script of each target entity once per
+/// message. Messages without a target or to a disabled script are dropped.
 ///
 /// With `scripting` feature: executes WASM modules via kavach for entities
-/// that have a `.wasm` source file. Falls back to message-based state update
-/// for entities without WASM files.
+/// that have a `.wasm` source file. A script that fails keeps its state. If there is
+/// no such file, and for entities without WASM files, the message payload becomes the
+/// script state.
 ///
 /// Without `scripting` feature: delivers messages to script state directly.
 pub fn run_scripts(world: &mut World) {
@@ -312,11 +375,26 @@ pub fn run_scripts(world: &mut World) {
                 .get_resource::<ScriptEngine>()
                 .and_then(|e| e.exec_wasm(&source));
             if let Some(result) = wasm_result {
-                if let Some(script) = world.get_component_mut::<Script>(target)
+                if result.timed_out || result.exit_code != 0 {
+                    tracing::warn!(
+                        entity = %target,
+                        script = %source,
+                        exit_code = result.exit_code,
+                        timed_out = result.timed_out,
+                        stderr = %result.stderr,
+                        "wasm script did not finish normally"
+                    );
+                } else if let Some(script) = world.get_component_mut::<Script>(target)
                     && !result.stdout.is_empty()
                 {
                     script.state = result.stdout;
                 }
+                if let Some(engine) = world.get_resource_mut::<ScriptEngine>() {
+                    engine.record_exec();
+                }
+                continue;
+            }
+            if std::path::Path::new(&source).is_file() {
                 if let Some(engine) = world.get_resource_mut::<ScriptEngine>() {
                     engine.record_exec();
                 }
@@ -778,5 +856,113 @@ mod tests {
 
         // Outbox drained
         assert!(engine.drain_outbox().is_empty());
+    }
+
+    #[cfg(feature = "scripting")]
+    mod wasm {
+        use super::*;
+        use crate::asset::tests::TestDir;
+
+        /// A module whose `_start` function has the given body.
+        fn module(body: &[u8]) -> Vec<u8> {
+            let mut wasm = b"\0asm\x01\0\0\0".to_vec();
+            wasm.extend([0x01, 4, 1, 0x60, 0, 0]); // type 0: () -> ()
+            wasm.extend([0x03, 2, 1, 0]); // function 0 has type 0
+            wasm.extend([0x07, 10, 1, 6]); // export function 0 as "_start"
+            wasm.extend(b"_start\0\0");
+            let len = u8::try_from(body.len()).unwrap();
+            wasm.extend([0x0a, len + 4, 1, len + 2, 0]); // code, no locals
+            wasm.extend(body);
+            wasm.push(0x0b); // end
+            wasm
+        }
+
+        #[test]
+        fn exec_runs_module_and_limits_cpu() {
+            let dir = TestDir::new("wasm-exec");
+            let ok = dir.0.join("ok.wasm");
+            std::fs::write(&ok, module(&[])).unwrap();
+            let endless = dir.0.join("endless.wasm");
+            // loop; br 0; end
+            std::fs::write(&endless, module(&[0x03, 0x40, 0x0c, 0, 0x0b])).unwrap();
+
+            let engine = ScriptEngine::default();
+            let result = engine.exec_wasm(ok.to_str().unwrap()).unwrap();
+            assert_eq!(result.exit_code, 0);
+            // Without a limit this would never return.
+            let result = engine.exec_wasm(endless.to_str().unwrap());
+            assert!(result.is_none_or(|result| result.exit_code != 0));
+            // The same loop with a way out: br_if 0 on a zero condition.
+            let finite = dir.0.join("finite.wasm");
+            let body = [0x03, 0x40, 0x41, 0, 0x0d, 0, 0x0b];
+            std::fs::write(&finite, module(&body)).unwrap();
+            let result = engine.exec_wasm(finite.to_str().unwrap()).unwrap();
+            assert_eq!(result.exit_code, 0);
+        }
+
+        #[test]
+        fn failing_script_keeps_its_state() {
+            let dir = TestDir::new("wasm-trap");
+            let trap = dir.0.join("trap.wasm");
+            std::fs::write(&trap, module(&[0x00])).unwrap(); // unreachable
+            let mut world = World::new();
+            let e = world.spawn();
+            let script = Script::new(trap.to_str().unwrap()).with_state("before");
+            world.insert_component(e, script).unwrap();
+            let mut engine = ScriptEngine::default();
+            engine.send(ScriptMessage::new("tick", "payload").to_entity(e));
+            world.insert_resource(engine);
+            run_scripts(&mut world);
+            assert_eq!(world.get_component::<Script>(e).unwrap().state, "before");
+            let engine = world.get_resource::<ScriptEngine>().unwrap();
+            assert_eq!(engine.exec_count(), 1);
+        }
+
+        #[test]
+        fn exec_works_on_a_runtime_thread() {
+            let dir = TestDir::new("wasm-async");
+            let ok = dir.0.join("ok.wasm");
+            std::fs::write(&ok, module(&[])).unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            rt.block_on(async {
+                let engine = ScriptEngine::default();
+                assert!(engine.exec_wasm(ok.to_str().unwrap()).is_some());
+                // Dropping the engine here must not panic either.
+            });
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn exec_rejects_link_out_of_cwd() {
+            let dir = TestDir::new("wasm-link");
+            let outside = std::env::temp_dir().join(format!("kiran-{}.wasm", std::process::id()));
+            std::fs::write(&outside, module(&[])).unwrap();
+            let link = dir.0.join("link.wasm");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            let result = ScriptEngine::default().exec_wasm(link.to_str().unwrap());
+            std::fs::remove_file(&outside).unwrap();
+            assert!(result.is_none());
+        }
+
+        #[test]
+        fn run_scripts_executes_module() {
+            let dir = TestDir::new("wasm-run");
+            let ok = dir.0.join("ok.wasm");
+            std::fs::write(&ok, module(&[])).unwrap();
+            let mut world = World::new();
+            let e = world.spawn();
+            let script = Script::new(ok.to_str().unwrap()).with_state("before");
+            world.insert_component(e, script).unwrap();
+            let mut engine = ScriptEngine::default();
+            engine.send(ScriptMessage::new("tick", "payload").to_entity(e));
+            world.insert_resource(engine);
+            run_scripts(&mut world);
+            // The module ran, so the payload is not used as a fallback.
+            assert_eq!(world.get_component::<Script>(e).unwrap().state, "before");
+            let engine = world.get_resource::<ScriptEngine>().unwrap();
+            assert_eq!(engine.exec_count(), 1);
+        }
     }
 }

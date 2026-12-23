@@ -3,7 +3,8 @@
 //! Provides [`FrameProfiler`] resource for measuring system execution times
 //! and detecting performance bottlenecks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::fmt::Write;
 use std::time::{Duration, Instant};
 
 /// Per-system timing data for a single frame.
@@ -22,7 +23,7 @@ pub struct FrameProfiler {
     /// System timings for the current frame.
     current_frame: Vec<SystemTiming>,
     /// Total frame durations for the last N frames.
-    frame_history: Vec<Duration>,
+    frame_history: VecDeque<Duration>,
     /// Per-system average durations.
     system_averages: HashMap<String, Duration>,
     /// Maximum history length.
@@ -37,14 +38,28 @@ pub struct FrameProfiler {
 
 impl FrameProfiler {
     /// Create a new profiler with the given history size and slow frame threshold.
+    ///
+    /// A history size of 0 counts as 1. A threshold that is negative or not a
+    /// number falls back to 16.67 ms; one too large to represent is never exceeded.
+    #[must_use]
     pub fn new(history_size: usize, slow_threshold_ms: f64) -> Self {
+        let history_size = history_size.max(1);
+        let slow_threshold = if slow_threshold_ms >= 0.0 {
+            Duration::try_from_secs_f64(slow_threshold_ms / 1000.0).unwrap_or(Duration::MAX)
+        } else {
+            tracing::warn!(
+                slow_threshold_ms,
+                "invalid slow frame threshold, using 16.67 ms"
+            );
+            Duration::from_micros(16_670)
+        };
         Self {
             frame_start: None,
             current_frame: Vec::new(),
-            frame_history: Vec::with_capacity(history_size),
+            frame_history: VecDeque::with_capacity(history_size.min(1024)),
             system_averages: HashMap::new(),
             history_size,
-            slow_threshold: Duration::from_secs_f64(slow_threshold_ms / 1000.0),
+            slow_threshold,
             slow_frame_count: 0,
             total_frames: 0,
         }
@@ -77,11 +92,14 @@ impl FrameProfiler {
     }
 
     /// End the current frame and record its duration.
+    ///
+    /// Does nothing without a preceding [`begin_frame`](Self::begin_frame).
     pub fn end_frame(&mut self) {
-        let frame_duration = self
-            .frame_start
-            .map(|s| s.elapsed())
-            .unwrap_or(Duration::ZERO);
+        let Some(frame_start) = self.frame_start.take() else {
+            tracing::debug!("end_frame without begin_frame");
+            return;
+        };
+        let frame_duration = frame_start.elapsed();
 
         self.total_frames += 1;
 
@@ -96,24 +114,24 @@ impl FrameProfiler {
 
         // Update history
         if self.frame_history.len() >= self.history_size {
-            self.frame_history.remove(0);
+            self.frame_history.pop_front();
         }
-        self.frame_history.push(frame_duration);
+        self.frame_history.push_back(frame_duration);
 
         // Update per-system averages (exponential moving average)
         for timing in &self.current_frame {
-            let avg = self
-                .system_averages
-                .entry(timing.name.clone())
-                .or_insert(timing.duration);
+            let Some(avg) = self.system_averages.get_mut(&timing.name) else {
+                self.system_averages
+                    .insert(timing.name.clone(), timing.duration);
+                continue;
+            };
             // EMA with alpha=0.1
             let alpha = 0.1;
-            *avg = Duration::from_secs_f64(
+            *avg = Duration::try_from_secs_f64(
                 avg.as_secs_f64() * (1.0 - alpha) + timing.duration.as_secs_f64() * alpha,
-            );
+            )
+            .unwrap_or(Duration::MAX);
         }
-
-        self.frame_start = None;
     }
 
     /// Get the average frame duration over the history window.
@@ -122,7 +140,7 @@ impl FrameProfiler {
             return Duration::ZERO;
         }
         let total: Duration = self.frame_history.iter().sum();
-        total / self.frame_history.len() as u32
+        total / u32::try_from(self.frame_history.len()).unwrap_or(u32::MAX)
     }
 
     /// Get the average FPS over the history window.
@@ -182,20 +200,22 @@ impl FrameProfiler {
         if !self.current_frame.is_empty() {
             text.push_str("\nSystems:");
             for timing in &self.current_frame {
-                text.push_str(&format!(
+                let _ = write!(
+                    text,
                     "\n  {} {:.3}ms",
                     timing.name,
                     timing.duration.as_secs_f64() * 1000.0
-                ));
+                );
             }
         }
 
         if self.slow_frame_count > 0 {
-            text.push_str(&format!(
+            let _ = write!(
+                text,
                 "\nSlow: {} ({:.1}%)",
                 self.slow_frame_count,
                 self.slow_frame_percentage()
-            ));
+            );
         }
 
         text
@@ -328,6 +348,34 @@ mod tests {
         assert_eq!(p.total_frames, 20);
         // History should be capped at 5
         assert!(p.frame_history.len() <= 5);
+    }
+
+    #[test]
+    fn profiler_accepts_odd_settings() {
+        let mut p = FrameProfiler::new(0, 100.0);
+        for _ in 0..3 {
+            p.begin_frame();
+            p.end_frame();
+        }
+        assert_eq!(p.total_frames, 3);
+        assert_eq!(p.frame_history.len(), 1);
+
+        for bad in [-1.0, f64::NAN, f64::NEG_INFINITY] {
+            let p = FrameProfiler::new(10, bad);
+            assert_eq!(p.slow_threshold(), Duration::from_micros(16_670));
+        }
+        assert_eq!(
+            FrameProfiler::new(10, f64::INFINITY).slow_threshold(),
+            Duration::MAX
+        );
+    }
+
+    #[test]
+    fn end_without_begin_is_not_a_frame() {
+        let mut p = FrameProfiler::default();
+        p.end_frame();
+        assert_eq!(p.total_frames, 0);
+        assert_eq!(p.average_fps(), 0.0);
     }
 
     #[test]

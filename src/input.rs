@@ -390,6 +390,7 @@ impl ActionMap {
     }
 
     /// Check if an action is currently active (any binding pressed).
+    #[must_use]
     pub fn is_action_pressed(&self, action: &str, state: &InputState) -> bool {
         let Some(bindings) = self.bindings.get(action) else {
             return false;
@@ -404,6 +405,10 @@ impl ActionMap {
     }
 
     /// Check if an action was just pressed this frame.
+    ///
+    /// An axis binding counts as pressed when the axis crosses the threshold of
+    /// [`is_action_pressed`](Self::is_action_pressed) (0.5).
+    #[must_use]
     pub fn is_action_just_pressed(&self, action: &str, state: &InputState) -> bool {
         let Some(bindings) = self.bindings.get(action) else {
             return false;
@@ -412,11 +417,20 @@ impl ActionMap {
             InputBinding::Key(key) => state.is_key_just_pressed(*key),
             InputBinding::Mouse(btn) => state.is_mouse_button_just_pressed(*btn),
             InputBinding::Gamepad(btn) => state.is_gamepad_button_just_pressed(*btn),
-            _ => false,
+            InputBinding::GamepadAxisPositive(axis) => {
+                state.gamepad_axis(*axis) > 0.5 && state.previous_axis(*axis) <= 0.5
+            }
+            InputBinding::GamepadAxisNegative(axis) => {
+                state.gamepad_axis(*axis) < -0.5 && state.previous_axis(*axis) >= -0.5
+            }
         })
     }
 
     /// Get the axis value for an action (0.0 if not bound or not active).
+    ///
+    /// The first active binding decides: a key or button gives 1.0, an axis its own
+    /// signed value, whichever direction it is bound to.
+    #[must_use]
     pub fn action_axis(&self, action: &str, state: &InputState) -> f64 {
         let Some(bindings) = self.bindings.get(action) else {
             return 0.0;
@@ -430,11 +444,9 @@ impl ActionMap {
                         return v;
                     }
                 }
-                InputBinding::Key(key) => {
-                    if state.is_key_pressed(*key) {
-                        return 1.0;
-                    }
-                }
+                InputBinding::Key(key) if state.is_key_pressed(*key) => return 1.0,
+                InputBinding::Mouse(btn) if state.is_mouse_button_pressed(*btn) => return 1.0,
+                InputBinding::Gamepad(btn) if state.is_gamepad_button_pressed(*btn) => return 1.0,
                 _ => {}
             }
         }
@@ -450,6 +462,22 @@ impl ActionMap {
 // ---------------------------------------------------------------------------
 // InputState
 // ---------------------------------------------------------------------------
+
+fn has_finite_values(event: &InputEvent) -> bool {
+    match event {
+        // The end of a touch counts wherever it was; it would get stuck otherwise.
+        InputEvent::Touch {
+            phase: TouchPhase::Ended | TouchPhase::Cancelled,
+            ..
+        } => true,
+        InputEvent::MouseMoved { x, y } | InputEvent::Touch { x, y, .. } => {
+            x.is_finite() && y.is_finite()
+        }
+        InputEvent::MouseScroll { dx, dy } => dx.is_finite() && dy.is_finite(),
+        InputEvent::GamepadAxisMoved { value, .. } => value.is_finite(),
+        _ => true,
+    }
+}
 
 /// Accumulated input state for the current frame.
 #[derive(Debug, Default)]
@@ -479,6 +507,8 @@ pub struct InputState {
     just_released_gamepad: HashSet<GamepadButton>,
     /// Gamepad axis values.
     gamepad_axes: HashMap<GamepadAxis, f64>,
+    /// Gamepad axis values at the end of the previous frame.
+    previous_axes: HashMap<GamepadAxis, f64>,
     /// Active touch points.
     touches: HashMap<u64, (f64, f64, TouchPhase)>,
     /// Text input characters this frame.
@@ -507,7 +537,14 @@ impl InputState {
     }
 
     /// Process a single input event, updating internal state.
+    ///
+    /// An event with a coordinate that is not finite is ignored, unless it ends a
+    /// touch.
     pub fn process_event(&mut self, event: &InputEvent) {
+        if !has_finite_values(event) {
+            tracing::warn!(?event, "ignored input event with non-finite value");
+            return;
+        }
         match event {
             InputEvent::KeyPressed(key) => {
                 if self.pressed_keys.insert(*key) {
@@ -550,7 +587,7 @@ impl InputState {
                 self.just_released_gamepad.insert(*btn);
             }
             InputEvent::GamepadAxisMoved { axis, value } => {
-                self.gamepad_axes.insert(*axis, *value);
+                self.gamepad_axes.insert(*axis, value.clamp(-1.0, 1.0));
             }
             InputEvent::Touch { id, x, y, phase } => match phase {
                 TouchPhase::Ended | TouchPhase::Cancelled => {
@@ -624,6 +661,10 @@ impl InputState {
         self.gamepad_axes.get(&axis).copied().unwrap_or(0.0)
     }
 
+    fn previous_axis(&self, axis: GamepadAxis) -> f64 {
+        self.previous_axes.get(&axis).copied().unwrap_or(0.0)
+    }
+
     /// Mouse movement delta this frame (for FPS camera control).
     pub fn mouse_delta(&self) -> (f64, f64) {
         (self.mouse_dx, self.mouse_dy)
@@ -662,6 +703,7 @@ impl InputState {
         self.just_released_buttons.clear();
         self.just_pressed_gamepad.clear();
         self.just_released_gamepad.clear();
+        self.previous_axes.clone_from(&self.gamepad_axes);
         self.mouse_dx = 0.0;
         self.mouse_dy = 0.0;
         self.scroll_dx = 0.0;
@@ -1000,5 +1042,77 @@ mod tests {
         let json = serde_json::to_string(&event).unwrap();
         let decoded: InputEvent = serde_json::from_str(&json).unwrap();
         assert_eq!(event, decoded);
+    }
+
+    #[test]
+    fn action_axis_covers_all_buttons() {
+        let mut map = ActionMap::new();
+        map.bind("fire", InputBinding::Mouse(MouseButton::Left));
+        map.bind("jump", InputBinding::Gamepad(GamepadButton::South));
+        let mut state = InputState::new();
+        assert_eq!(map.action_axis("fire", &state), 0.0);
+        state.process_event(&InputEvent::MouseButtonPressed(MouseButton::Left));
+        state.process_event(&InputEvent::GamepadButtonPressed(GamepadButton::South));
+        assert_eq!(map.action_axis("fire", &state), 1.0);
+        assert_eq!(map.action_axis("jump", &state), 1.0);
+    }
+
+    #[test]
+    fn axis_binding_is_just_pressed_once() {
+        let axis = GamepadAxis::LeftStickX;
+        let mut map = ActionMap::new();
+        map.bind("right", InputBinding::GamepadAxisPositive(axis));
+        map.bind("left", InputBinding::GamepadAxisNegative(axis));
+        let mut state = InputState::new();
+        let moved = |value| InputEvent::GamepadAxisMoved { axis, value };
+
+        state.process_event(&moved(0.9));
+        assert!(map.is_action_just_pressed("right", &state));
+        assert!(!map.is_action_just_pressed("left", &state));
+
+        state.clear_frame();
+        assert!(map.is_action_pressed("right", &state));
+        assert!(!map.is_action_just_pressed("right", &state));
+
+        state.process_event(&moved(-0.9));
+        assert!(map.is_action_just_pressed("left", &state));
+    }
+
+    #[test]
+    fn bad_values_do_not_stick() {
+        let mut state = InputState::new();
+        state.process_event(&InputEvent::MouseMoved { x: 1.0, y: 2.0 });
+        state.process_event(&InputEvent::MouseMoved {
+            x: f64::NAN,
+            y: 0.0,
+        });
+        state.process_event(&InputEvent::MouseScroll {
+            dx: f64::INFINITY,
+            dy: 0.0,
+        });
+        state.process_event(&InputEvent::MouseMoved { x: 4.0, y: 2.0 });
+        assert_eq!(state.mouse_position(), (4.0, 2.0));
+        assert_eq!(state.mouse_delta(), (3.0, 0.0));
+        assert_eq!(state.scroll_delta(), (0.0, 0.0));
+
+        let axis = GamepadAxis::LeftTrigger;
+        state.process_event(&InputEvent::GamepadAxisMoved { axis, value: 40.0 });
+        assert_eq!(state.gamepad_axis(axis), 1.0);
+    }
+
+    #[test]
+    fn touch_ends_wherever_it_was() {
+        let mut state = InputState::new();
+        let touch = |x, phase| InputEvent::Touch {
+            id: 1,
+            x,
+            y: 0.0,
+            phase,
+        };
+        state.process_event(&touch(1.0, TouchPhase::Started));
+        state.process_event(&touch(f64::NAN, TouchPhase::Moved));
+        assert_eq!(state.touches()[&1].0, 1.0);
+        state.process_event(&touch(f64::NAN, TouchPhase::Ended));
+        assert!(state.touches().is_empty());
     }
 }

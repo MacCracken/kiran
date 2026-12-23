@@ -98,19 +98,21 @@ fn gamepad_button_from_byte(b: u8) -> GamepadButton {
         3 => GamepadButton::North,
         4 => GamepadButton::LeftBumper,
         5 => GamepadButton::RightBumper,
-        6 => GamepadButton::LeftTrigger,
-        7 => GamepadButton::RightTrigger,
+        6 => GamepadButton::LeftStick,
+        7 => GamepadButton::RightStick,
         8 => GamepadButton::DPadUp,
         _ => GamepadButton::DPadDown,
     }
 }
 
 fn gamepad_axis_from_byte(b: u8) -> GamepadAxis {
-    match b % 4 {
+    match b % 6 {
         0 => GamepadAxis::LeftStickX,
         1 => GamepadAxis::LeftStickY,
         2 => GamepadAxis::RightStickX,
-        _ => GamepadAxis::RightStickY,
+        3 => GamepadAxis::RightStickY,
+        4 => GamepadAxis::LeftTrigger,
+        _ => GamepadAxis::RightTrigger,
     }
 }
 

@@ -152,20 +152,38 @@ impl EntityAllocator {
         }
         self.alive[idx] = false;
         self.alive_count -= 1;
-        self.generations[idx] += 1;
-        self.free_list.push(entity.index());
+        // A slot whose generations are used up is retired: reusing it would make
+        // the oldest stale handles valid again.
+        if let Some(next) = self.generations[idx].checked_add(1) {
+            self.generations[idx] = next;
+            self.free_list.push(entity.index());
+        }
         Ok(())
     }
 
     /// Check whether an entity handle is still alive.
+    #[must_use]
+    #[inline]
     pub fn is_alive(&self, entity: Entity) -> bool {
         let idx = entity.index() as usize;
         idx < self.alive.len() && self.alive[idx] && self.generations[idx] == entity.generation()
     }
 
     /// Number of currently alive entities (O(1)).
+    #[must_use]
+    #[inline]
     pub fn alive_count(&self) -> usize {
         self.alive_count
+    }
+
+    /// The live entity in slot `idx`, if there is one.
+    #[inline]
+    fn live_entity(&self, idx: usize) -> Option<Entity> {
+        if *self.alive.get(idx)? {
+            Some(Entity::new(idx as u32, self.generations[idx]))
+        } else {
+            None
+        }
     }
 }
 
@@ -176,13 +194,12 @@ impl EntityAllocator {
 /// Dense component storage indexed by entity index (O(1) access).
 type ComponentVec = Vec<Option<Box<dyn Any + Send + Sync>>>;
 
-/// A resource entry: value + change tracking ticks.
+/// A resource entry: value + change tracking.
 struct ResourceEntry {
     value: Box<dyn Any + Send + Sync>,
-    /// Tick at which this resource was last mutated.
-    changed_tick: u64,
-    /// Tick at which this resource was last checked via `clear_resource_changed`.
-    last_checked_tick: Option<u64>,
+    /// Whether the resource was inserted or mutably borrowed since the last
+    /// `clear_resource_changed`.
+    changed: bool,
 }
 
 /// The central ECS container — entities, components, and resources.
@@ -244,6 +261,8 @@ impl World {
     }
 
     /// Check if an entity is alive.
+    #[must_use]
+    #[inline]
     pub fn is_alive(&self, entity: Entity) -> bool {
         self.allocator.is_alive(entity)
     }
@@ -257,25 +276,43 @@ impl World {
         if !self.allocator.is_alive(entity) {
             return Err(KiranError::EntityNotFound(entity));
         }
-        let idx = entity.index() as usize;
-        let storage = self.components.entry(TypeId::of::<T>()).or_default();
-        if idx >= storage.len() {
-            storage.resize_with(idx + 1, || None);
-        }
-        storage[idx] = Some(Box::new(component));
+        self.set_slot(entity, TypeId::of::<T>(), Box::new(component));
         Ok(())
     }
 
+    /// Store a boxed component. The caller has checked that `entity` is alive.
+    fn set_slot(&mut self, entity: Entity, tid: TypeId, value: Box<dyn Any + Send + Sync>) {
+        let idx = entity.index() as usize;
+        let storage = self.components.entry(tid).or_default();
+        if idx >= storage.len() {
+            storage.resize_with(idx + 1, || None);
+        }
+        storage[idx] = Some(value);
+    }
+
     /// Check if an entity has a component of the given type.
+    ///
+    /// Always `false` for a despawned entity, also when its slot was reused.
+    #[must_use]
+    #[inline]
     pub fn has_component<T: 'static + Send + Sync>(&self, entity: Entity) -> bool {
         let idx = entity.index() as usize;
-        self.components
-            .get(&TypeId::of::<T>())
-            .is_some_and(|storage| storage.get(idx).is_some_and(|slot| slot.is_some()))
+        self.allocator.is_alive(entity)
+            && self
+                .components
+                .get(&TypeId::of::<T>())
+                .is_some_and(|storage| storage.get(idx).is_some_and(|slot| slot.is_some()))
     }
 
     /// Get a reference to an entity's component.
+    ///
+    /// Always `None` for a despawned entity, also when its slot was reused.
+    #[must_use]
+    #[inline]
     pub fn get_component<T: 'static + Send + Sync>(&self, entity: Entity) -> Option<&T> {
+        if !self.allocator.is_alive(entity) {
+            return None;
+        }
         let idx = entity.index() as usize;
         self.components
             .get(&TypeId::of::<T>())?
@@ -285,10 +322,17 @@ impl World {
     }
 
     /// Get a mutable reference to an entity's component.
+    ///
+    /// Always `None` for a despawned entity, also when its slot was reused.
+    #[must_use]
+    #[inline]
     pub fn get_component_mut<T: 'static + Send + Sync>(
         &mut self,
         entity: Entity,
     ) -> Option<&mut T> {
+        if !self.allocator.is_alive(entity) {
+            return None;
+        }
         let idx = entity.index() as usize;
         self.components
             .get_mut(&TypeId::of::<T>())?
@@ -298,7 +342,12 @@ impl World {
     }
 
     /// Remove a component from an entity, returning it if it existed.
+    ///
+    /// Does nothing for a despawned entity, also when its slot was reused.
     pub fn remove_component<T: 'static + Send + Sync>(&mut self, entity: Entity) -> Option<T> {
+        if !self.allocator.is_alive(entity) {
+            return None;
+        }
         let idx = entity.index() as usize;
         let storage = self.components.get_mut(&TypeId::of::<T>())?;
         let boxed = storage.get_mut(idx)?.take()?;
@@ -311,8 +360,7 @@ impl World {
             TypeId::of::<T>(),
             ResourceEntry {
                 value: Box::new(resource),
-                changed_tick: self.tick,
-                last_checked_tick: None,
+                changed: true,
             },
         );
     }
@@ -326,28 +374,27 @@ impl World {
     }
 
     /// Get a mutable reference to a singleton resource.
-    /// Marks the resource as changed at the current tick.
+    /// Marks the resource as changed.
     pub fn get_resource_mut<T: 'static + Send + Sync>(&mut self) -> Option<&mut T> {
         let entry = self.resources.get_mut(&TypeId::of::<T>())?;
-        entry.changed_tick = self.tick;
+        entry.changed = true;
         entry.value.downcast_mut::<T>()
     }
 
     /// Check if a resource has changed since the last call to `clear_resource_changed`.
+    ///
+    /// A change counts from the moment it is made, also within the same tick.
+    #[must_use]
     pub fn is_resource_changed<T: 'static + Send + Sync>(&self) -> bool {
-        let Some(entry) = self.resources.get(&TypeId::of::<T>()) else {
-            return false;
-        };
-        match entry.last_checked_tick {
-            Some(checked) => entry.changed_tick > checked,
-            None => true, // never checked → changed
-        }
+        self.resources
+            .get(&TypeId::of::<T>())
+            .is_some_and(|entry| entry.changed)
     }
 
     /// Mark a resource as "seen" — future `is_resource_changed` returns false until modified again.
     pub fn clear_resource_changed<T: 'static + Send + Sync>(&mut self) {
         if let Some(entry) = self.resources.get_mut(&TypeId::of::<T>()) {
-            entry.last_checked_tick = Some(self.tick);
+            entry.changed = false;
         }
     }
 
@@ -357,11 +404,15 @@ impl World {
     }
 
     /// Current global tick.
+    #[must_use]
+    #[inline]
     pub fn tick(&self) -> u64 {
         self.tick
     }
 
     /// Number of alive entities.
+    #[must_use]
+    #[inline]
     pub fn entity_count(&self) -> usize {
         self.allocator.alive_count()
     }
@@ -381,15 +432,9 @@ impl World {
         for (idx, slot) in storage.iter().enumerate() {
             if let Some(boxed) = slot
                 && let Some(component) = boxed.downcast_ref::<A>()
-                && idx < self.allocator.generations.len()
-                && self
-                    .allocator
-                    .is_alive(Entity::new(idx as u32, self.allocator.generations[idx]))
+                && let Some(entity) = self.allocator.live_entity(idx)
             {
-                results.push((
-                    Entity::new(idx as u32, self.allocator.generations[idx]),
-                    component,
-                ));
+                results.push((entity, component));
             }
         }
         results
@@ -406,23 +451,13 @@ impl World {
         else {
             return Vec::new();
         };
-        let len = storage_a
-            .len()
-            .min(storage_b.len())
-            .min(self.allocator.generations.len());
         let mut results = Vec::new();
-        for idx in 0..len {
-            if let (Some(Some(box_a)), Some(Some(box_b))) = (storage_a.get(idx), storage_b.get(idx))
+        for (idx, (slot_a, slot_b)) in storage_a.iter().zip(storage_b).enumerate() {
+            if let (Some(box_a), Some(box_b)) = (slot_a, slot_b)
                 && let (Some(a), Some(b)) = (box_a.downcast_ref::<A>(), box_b.downcast_ref::<B>())
-                && self
-                    .allocator
-                    .is_alive(Entity::new(idx as u32, self.allocator.generations[idx]))
+                && let Some(entity) = self.allocator.live_entity(idx)
             {
-                results.push((
-                    Entity::new(idx as u32, self.allocator.generations[idx]),
-                    a,
-                    b,
-                ));
+                results.push((entity, a, b));
             }
         }
         results
@@ -442,30 +477,17 @@ impl World {
         ) else {
             return Vec::new();
         };
-        let len = sa
-            .len()
-            .min(sb.len())
-            .min(sc.len())
-            .min(self.allocator.generations.len());
         let mut results = Vec::new();
-        for idx in 0..len {
-            if let (Some(Some(ba)), Some(Some(bb)), Some(Some(bc))) =
-                (sa.get(idx), sb.get(idx), sc.get(idx))
+        for (idx, ((slot_a, slot_b), slot_c)) in sa.iter().zip(sb).zip(sc).enumerate() {
+            if let (Some(ba), Some(bb), Some(bc)) = (slot_a, slot_b, slot_c)
                 && let (Some(a), Some(b), Some(c)) = (
                     ba.downcast_ref::<A>(),
                     bb.downcast_ref::<B>(),
                     bc.downcast_ref::<C>(),
                 )
-                && self
-                    .allocator
-                    .is_alive(Entity::new(idx as u32, self.allocator.generations[idx]))
+                && let Some(entity) = self.allocator.live_entity(idx)
             {
-                results.push((
-                    Entity::new(idx as u32, self.allocator.generations[idx]),
-                    a,
-                    b,
-                    c,
-                ));
+                results.push((entity, a, b, c));
             }
         }
         results
@@ -516,6 +538,8 @@ impl Commands {
     }
 
     /// Queue inserting a component on an entity.
+    ///
+    /// Skipped if the entity is no longer alive when the buffer is applied.
     pub fn insert<T: 'static + Send + Sync>(&mut self, entity: Entity, component: T) {
         self.queue.push(Command::InsertComponent(
             entity,
@@ -525,6 +549,8 @@ impl Commands {
     }
 
     /// Queue removing a component from an entity.
+    ///
+    /// Skipped if the entity is no longer alive when the buffer is applied.
     pub fn remove<T: 'static + Send + Sync>(&mut self, entity: Entity) {
         self.queue
             .push(Command::RemoveComponent(entity, TypeId::of::<T>()));
@@ -551,22 +577,24 @@ impl Commands {
                     }
                 }
                 Command::Despawn(entity) => {
-                    let _ = world.despawn(entity);
-                }
-                Command::InsertComponent(entity, tid, boxed) => {
-                    let idx = entity.index() as usize;
-                    let storage = world.components.entry(tid).or_default();
-                    if idx >= storage.len() {
-                        storage.resize_with(idx + 1, || None);
+                    if world.despawn(entity).is_err() {
+                        tracing::debug!(%entity, "skipped queued despawn: entity is not alive");
                     }
-                    storage[idx] = Some(boxed);
+                }
+                // The slot of a dead entity may belong to another entity by now.
+                Command::InsertComponent(entity, tid, boxed) => {
+                    if world.is_alive(entity) {
+                        world.set_slot(entity, tid, boxed);
+                    } else {
+                        tracing::debug!(%entity, "skipped queued insert: entity is not alive");
+                    }
                 }
                 Command::RemoveComponent(entity, tid) => {
-                    let idx = entity.index() as usize;
-                    if let Some(storage) = world.components.get_mut(&tid)
-                        && idx < storage.len()
+                    if world.is_alive(entity)
+                        && let Some(storage) = world.components.get_mut(&tid)
+                        && let Some(slot) = storage.get_mut(entity.index() as usize)
                     {
-                        storage[idx] = None;
+                        *slot = None;
                     }
                 }
             }
@@ -597,13 +625,18 @@ impl<'a> CommandEntityBuilder<'a> {
 // ---------------------------------------------------------------------------
 
 /// Tracks per-component change ticks for change detection.
-/// Store as a resource to enable `Changed<T>` / `Added<T>` queries.
+///
+/// Store as a resource. The [`World`] does not fill it in: code that modifies a
+/// component has to call [`mark_changed`](Self::mark_changed) or
+/// [`mark_added`](Self::mark_added), and [`clear_entity`](Self::clear_entity)
+/// when it despawns an entity.
 #[derive(Default)]
 pub struct ChangeTracker {
-    /// (TypeId, entity_index) → tick when last modified
-    changed: HashMap<(TypeId, u32), u64>,
-    /// (TypeId, entity_index) → tick when first added
-    added: HashMap<(TypeId, u32), u64>,
+    /// (TypeId, entity index) → entity, tick when last modified. An entity replaces
+    /// an earlier one in the same slot, so this does not grow without limit.
+    changed: HashMap<(TypeId, u32), (Entity, u64)>,
+    /// (TypeId, entity index) → entity, tick when first added
+    added: HashMap<(TypeId, u32), (Entity, u64)>,
 }
 
 impl ChangeTracker {
@@ -615,33 +648,33 @@ impl ChangeTracker {
     /// Mark a component as changed at the given tick.
     pub fn mark_changed<T: 'static>(&mut self, entity: Entity, tick: u64) {
         self.changed
-            .insert((TypeId::of::<T>(), entity.index()), tick);
+            .insert((TypeId::of::<T>(), entity.index()), (entity, tick));
     }
 
     /// Mark a component as added at the given tick.
     pub fn mark_added<T: 'static>(&mut self, entity: Entity, tick: u64) {
-        self.added.insert((TypeId::of::<T>(), entity.index()), tick);
+        self.added
+            .insert((TypeId::of::<T>(), entity.index()), (entity, tick));
     }
 
     /// Check if a component was changed since `since_tick`.
     pub fn is_changed<T: 'static>(&self, entity: Entity, since_tick: u64) -> bool {
         self.changed
             .get(&(TypeId::of::<T>(), entity.index()))
-            .is_some_and(|&tick| tick > since_tick)
+            .is_some_and(|&(e, tick)| e == entity && tick > since_tick)
     }
 
     /// Check if a component was added since `since_tick`.
     pub fn is_added<T: 'static>(&self, entity: Entity, since_tick: u64) -> bool {
         self.added
             .get(&(TypeId::of::<T>(), entity.index()))
-            .is_some_and(|&tick| tick > since_tick)
+            .is_some_and(|&(e, tick)| e == entity && tick > since_tick)
     }
 
     /// Clear tracking for a despawned entity.
     pub fn clear_entity(&mut self, entity: Entity) {
-        let idx = entity.index();
-        self.changed.retain(|&(_, i), _| i != idx);
-        self.added.retain(|&(_, i), _| i != idx);
+        self.changed.retain(|_, (e, _)| *e != entity);
+        self.added.retain(|_, (e, _)| *e != entity);
     }
 }
 
@@ -674,18 +707,21 @@ pub trait System: Send {
     /// Human-readable name for debugging.
     fn name(&self) -> &str;
 
-    /// Systems this must run after (by name). Default: none.
+    /// Systems of the same stage this must run after (by name). Default: none.
     fn after(&self) -> &[&str] {
         &[]
     }
 
-    /// Systems this must run before (by name). Default: none.
+    /// Systems of the same stage this must run before (by name). Default: none.
     fn before(&self) -> &[&str] {
         &[]
     }
 }
 
 /// Insert multiple components on an entity atomically.
+///
+/// Fails without inserting anything if the entity is not alive, or if a value is
+/// not of the type its [`TypeId`] names. [`Bundle`] builds matching pairs.
 pub fn insert_bundle(
     world: &mut World,
     entity: Entity,
@@ -694,13 +730,16 @@ pub fn insert_bundle(
     if !world.is_alive(entity) {
         return Err(KiranError::EntityNotFound(entity));
     }
-    let idx = entity.index() as usize;
+    if components
+        .iter()
+        .any(|(tid, boxed)| (**boxed).type_id() != *tid)
+    {
+        return Err(KiranError::Other(anyhow::anyhow!(
+            "bundle for entity {entity} has a value that does not match its TypeId"
+        )));
+    }
     for (tid, boxed) in components {
-        let storage = world.components.entry(tid).or_default();
-        if idx >= storage.len() {
-            storage.resize_with(idx + 1, || None);
-        }
-        storage[idx] = Some(boxed);
+        world.set_slot(entity, tid, boxed);
     }
     Ok(())
 }
@@ -740,14 +779,15 @@ impl Default for Bundle {
 /// Runs systems in stage order: Input → Physics → GameLogic → Render.
 ///
 /// Within each stage, respects `before`/`after` ordering constraints via
-/// topological sort. Systems with no ordering dependencies within a stage
-/// can be run concurrently when `run_parallel` is enabled.
+/// topological sort. Systems run one after another on the calling thread: every
+/// system gets `&mut World`, so no two can run at the same time. Systems can
+/// spread their own work over threads with a [`JobPool`](crate::job::JobPool).
 pub struct Scheduler {
     systems: Vec<Box<dyn System>>,
     /// Cached execution order (indices into `systems`).
     order: Vec<usize>,
     dirty: bool,
-    /// Enable parallel execution of independent systems within a stage.
+    /// Reserved. Has no effect: systems always run one after another.
     pub run_parallel: bool,
 }
 
@@ -799,11 +839,12 @@ impl Scheduler {
                 continue;
             }
 
-            // Build name → index map for this stage
-            let name_to_idx: HashMap<&str, usize> = indices
-                .iter()
-                .map(|&i| (self.systems[i].name(), i))
-                .collect();
+            // Build name → indices map for this stage. A constraint on a name that
+            // several systems share applies to all of them.
+            let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+            for &i in indices {
+                by_name.entry(self.systems[i].name()).or_default().push(i);
+            }
 
             // Topological sort within this stage
             let mut in_degree: HashMap<usize, usize> = indices.iter().map(|&i| (i, 0)).collect();
@@ -812,14 +853,14 @@ impl Scheduler {
             for &i in indices {
                 // "after" means i runs after the named system → edge from named → i
                 for &dep_name in self.systems[i].after() {
-                    if let Some(&dep_idx) = name_to_idx.get(dep_name) {
+                    for &dep_idx in by_name.get(dep_name).into_iter().flatten() {
                         edges.entry(dep_idx).or_default().push(i);
                         *in_degree.entry(i).or_default() += 1;
                     }
                 }
                 // "before" means i runs before the named system → edge from i → named
                 for &dep_name in self.systems[i].before() {
-                    if let Some(&dep_idx) = name_to_idx.get(dep_name) {
+                    for &dep_idx in by_name.get(dep_name).into_iter().flatten() {
                         edges.entry(i).or_default().push(dep_idx);
                         *in_degree.entry(dep_idx).or_default() += 1;
                     }
@@ -952,9 +993,22 @@ impl Default for GameClock {
     }
 }
 
+/// Kept out of [`GameClock::tick`] so that it can be inlined.
+#[cold]
+fn warn_invalid_frame_time(dt: f64) {
+    tracing::warn!(dt, "invalid frame time, using 0");
+}
+
 impl GameClock {
     /// Create a clock with a given fixed timestep.
+    ///
+    /// Falls back to 1/60 s if `fixed_timestep` is not a positive, finite number.
+    #[must_use]
     pub fn with_timestep(fixed_timestep: f64) -> Self {
+        if !(fixed_timestep.is_finite() && fixed_timestep > 0.0) {
+            tracing::warn!(fixed_timestep, "invalid fixed timestep, using 1/60 s");
+            return Self::default();
+        }
         Self {
             fixed_timestep,
             ..Default::default()
@@ -962,7 +1016,17 @@ impl GameClock {
     }
 
     /// Advance the clock by `dt` seconds.
+    ///
+    /// A negative or non-finite `dt` counts as 0: one bad frame must not stop the
+    /// fixed updates for good.
+    #[inline]
     pub fn tick(&mut self, dt: f64) {
+        let dt = if dt.is_finite() && dt >= 0.0 {
+            dt
+        } else {
+            warn_invalid_frame_time(dt);
+            0.0
+        };
         self.delta = dt;
         self.elapsed += dt;
         self.frame += 1;
@@ -970,8 +1034,12 @@ impl GameClock {
     }
 
     /// Consume one fixed-timestep chunk if available. Returns true if consumed.
+    ///
+    /// Always false if `fixed_timestep` was set to zero or less, so that
+    /// `while clock.consume_fixed()` ends.
+    #[inline]
     pub fn consume_fixed(&mut self) -> bool {
-        if self.accumulator >= self.fixed_timestep {
+        if self.fixed_timestep > 0.0 && self.accumulator >= self.fixed_timestep {
             self.accumulator -= self.fixed_timestep;
             true
         } else {
@@ -980,8 +1048,13 @@ impl GameClock {
     }
 
     /// How many fixed steps are pending.
+    #[must_use]
     pub fn pending_fixed_steps(&self) -> u32 {
-        (self.accumulator / self.fixed_timestep) as u32
+        if self.fixed_timestep > 0.0 {
+            (self.accumulator / self.fixed_timestep) as u32
+        } else {
+            0
+        }
     }
 }
 
@@ -1020,6 +1093,7 @@ impl EventBus {
     }
 
     /// Peek at the count of pending events of a given type.
+    #[must_use]
     pub fn count<E: 'static + Send + Sync>(&self) -> usize {
         self.channels.get(&TypeId::of::<E>()).map_or(0, |v| v.len())
     }
@@ -2122,5 +2196,158 @@ mod tests {
         let mut world = World::new();
         let e = world.spawn();
         Bundle::new().apply(&mut world, e).unwrap();
+    }
+
+    // -- Hardening tests --
+
+    /// A handle whose entity is gone, and the entity that reuses its slot.
+    fn stale_and_reused(world: &mut World) -> (Entity, Entity) {
+        let stale = world.spawn();
+        world.despawn(stale).unwrap();
+        let reused = world.spawn();
+        assert_eq!(stale.index(), reused.index());
+        (stale, reused)
+    }
+
+    #[test]
+    fn stale_handle_does_not_reach_new_entity() {
+        let mut world = World::new();
+        let (stale, reused) = stale_and_reused(&mut world);
+        world.insert_component(reused, 7u32).unwrap();
+
+        assert!(!world.has_component::<u32>(stale));
+        assert_eq!(world.get_component::<u32>(stale), None);
+        assert_eq!(world.get_component_mut::<u32>(stale), None);
+        assert_eq!(world.remove_component::<u32>(stale), None);
+        assert_eq!(world.get_component::<u32>(reused), Some(&7));
+    }
+
+    #[test]
+    fn commands_skip_dead_entities() {
+        let mut world = World::new();
+        let (stale, reused) = stale_and_reused(&mut world);
+        world.insert_component(reused, 7u32).unwrap();
+
+        let mut commands = Commands::new();
+        commands.insert(stale, 1u32);
+        commands.remove::<u32>(stale);
+        commands.despawn(stale);
+        // An index far beyond the allocator must not grow the storage to match.
+        commands.insert(Entity::new(u32::MAX, 0), 1u32);
+        commands.apply(&mut world);
+
+        assert_eq!(world.get_component::<u32>(reused), Some(&7));
+        assert_eq!(world.entity_count(), 1);
+    }
+
+    #[test]
+    fn exhausted_slot_is_retired() {
+        let mut world = World::new();
+        let first = world.spawn();
+        world.allocator.generations[first.index() as usize] = u32::MAX;
+        let last = Entity::new(first.index(), u32::MAX);
+        world.despawn(last).unwrap();
+        let next = world.spawn();
+        assert_ne!(next.index(), first.index());
+        assert!(!world.is_alive(first));
+        assert!(!world.is_alive(last));
+    }
+
+    #[test]
+    fn resource_change_after_clear_counts_in_same_tick() {
+        let mut world = World::new();
+        world.insert_resource(1u32);
+        world.clear_resource_changed::<u32>();
+        assert!(!world.is_resource_changed::<u32>());
+        *world.get_resource_mut::<u32>().unwrap() = 2;
+        assert!(world.is_resource_changed::<u32>());
+    }
+
+    #[test]
+    fn change_tracker_tells_generations_apart() {
+        let mut world = World::new();
+        let (stale, reused) = stale_and_reused(&mut world);
+        let mut tracker = ChangeTracker::default();
+        tracker.mark_changed::<u32>(stale, 5);
+        assert!(tracker.is_changed::<u32>(stale, 1));
+        assert!(!tracker.is_changed::<u32>(reused, 1));
+    }
+
+    #[test]
+    fn bundle_with_wrong_type_is_rejected_whole() {
+        let mut world = World::new();
+        let e = world.spawn();
+        let components: Vec<(TypeId, Box<dyn Any + Send + Sync>)> = vec![
+            (TypeId::of::<u32>(), Box::new(1u32)),
+            (TypeId::of::<u64>(), Box::new("not a u64")),
+        ];
+        assert!(insert_bundle(&mut world, e, components).is_err());
+        assert!(!world.has_component::<u32>(e));
+    }
+
+    #[test]
+    fn ordering_applies_to_all_systems_of_a_name() {
+        struct Step(&'static str, &'static [&'static str]);
+        impl System for Step {
+            fn name(&self) -> &'static str {
+                self.0
+            }
+            fn stage(&self) -> SystemStage {
+                SystemStage::GameLogic
+            }
+            fn after(&self) -> &[&'static str] {
+                self.1
+            }
+            fn run(&mut self, world: &mut World) {
+                world
+                    .get_resource_mut::<Vec<&'static str>>()
+                    .unwrap()
+                    .push(self.0);
+            }
+        }
+
+        let mut scheduler = Scheduler::new();
+        scheduler.add_system(Box::new(Step("last", &["work"])));
+        scheduler.add_system(Box::new(Step("work", &[])));
+        scheduler.add_system(Box::new(Step("work", &[])));
+        let mut world = World::new();
+        world.insert_resource(Vec::<&'static str>::new());
+        scheduler.run(&mut world);
+        assert_eq!(
+            *world.get_resource::<Vec<&'static str>>().unwrap(),
+            ["work", "work", "last"]
+        );
+    }
+
+    #[test]
+    fn clock_ends_fixed_loop_for_bad_input() {
+        for timestep in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut clock = GameClock::with_timestep(timestep);
+            clock.tick(0.1);
+            let mut steps = 0;
+            while clock.consume_fixed() {
+                steps += 1;
+                assert!(steps < 100, "endless loop with timestep {timestep}");
+            }
+            assert!(steps > 0);
+        }
+
+        // The field is public, so it can also go wrong later.
+        let mut clock = GameClock::default();
+        clock.tick(0.1);
+        clock.fixed_timestep = 0.0;
+        assert!(!clock.consume_fixed());
+        assert_eq!(clock.pending_fixed_steps(), 0);
+    }
+
+    #[test]
+    fn clock_recovers_from_bad_frame_time() {
+        let mut clock = GameClock::default();
+        for dt in [f64::NAN, f64::INFINITY, -5.0] {
+            clock.tick(dt);
+        }
+        assert_eq!(clock.pending_fixed_steps(), 0);
+        clock.tick(0.1);
+        assert!(clock.consume_fixed());
     }
 }

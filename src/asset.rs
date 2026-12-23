@@ -3,7 +3,9 @@
 //! Provides a typed asset registry that maps file paths to handles,
 //! integrates with [`FileWatcher`] for hot reload.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, VecDeque};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -13,40 +15,79 @@ use crate::reload::FileWatcher;
 /// Maximum allowed asset file size (256 MB).
 const MAX_ASSET_FILE_SIZE: u64 = 256 * 1024 * 1024;
 
-/// Validate that an asset path does not escape the working directory via traversal.
+/// Validate that an asset path does not leave the working directory.
 ///
-/// Rejects paths containing `..` components after canonicalization attempt.
-/// Returns the validated `PathBuf` or `None` if the path is suspicious.
+/// Rejects paths with a `..` component and paths that, with symbolic links
+/// resolved, lie outside the working directory. A file that does not exist yet is
+/// judged by the closest directory above it that does. If the location cannot be
+/// determined, the path is rejected.
+///
+/// Returns the path unchanged, or `None` if it was rejected. The answer holds for
+/// the moment of the call: validate again before reading, as
+/// [`AsyncAssetLoader::poll`] does.
 #[must_use]
 pub fn validate_asset_path(path: &Path) -> Option<PathBuf> {
-    // Check for ".." components in the raw path
-    for component in path.components() {
-        if let std::path::Component::ParentDir = component {
-            tracing::warn!(
-                path = %path.display(),
-                "rejected asset path containing '..' traversal component"
-            );
-            return None;
+    match check_inside_cwd(path) {
+        Ok(()) => Some(path.to_path_buf()),
+        Err(reason) => {
+            tracing::warn!(path = %path.display(), %reason, "rejected asset path");
+            None
         }
     }
+}
 
-    // If the file exists, canonicalize and verify it stays under cwd
-    if let Ok(canonical) = path.canonicalize()
-        && let Ok(cwd) = std::env::current_dir()
+fn check_inside_cwd(path: &Path) -> Result<(), Cow<'static, str>> {
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        let cwd_canonical = cwd.canonicalize().unwrap_or(cwd);
-        if !canonical.starts_with(&cwd_canonical) {
-            tracing::warn!(
-                path = %path.display(),
-                canonical = %canonical.display(),
-                cwd = %cwd_canonical.display(),
-                "rejected asset path that escapes working directory"
-            );
-            return None;
-        }
+        return Err("contains '..'".into());
     }
+    let cwd = std::env::current_dir()
+        .and_then(|cwd| cwd.canonicalize())
+        .map_err(|e| format!("cannot determine the working directory: {e}"))?;
+    let absolute = cwd.join(path);
+    // `symlink_metadata` also finds a link whose target is missing; resolving that
+    // fails, and so does the check.
+    let existing = absolute
+        .ancestors()
+        .find(|p| p.symlink_metadata().is_ok())
+        .ok_or("no part of it exists")?;
+    let resolved = existing
+        .canonicalize()
+        .map_err(|e| format!("cannot be resolved: {e}"))?;
+    if resolved.starts_with(&cwd) {
+        Ok(())
+    } else {
+        Err(format!("{} is outside the working directory", resolved.display()).into())
+    }
+}
 
-    Some(path.to_path_buf())
+/// Read a whole regular file of at most `max` bytes.
+///
+/// Anything else, such as a pipe or device, is refused. The limit holds even if the
+/// file grows while it is read.
+pub(crate) fn read_limited(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    let too_large =
+        |size: u64| std::io::Error::other(format!("file too large: {size} bytes (max {max})"));
+    // Checked before opening as well, because opening a pipe can block.
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    let file = std::fs::File::open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    if meta.len() > max {
+        return Err(too_large(meta.len()));
+    }
+    let mut data = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+    file.take(max.saturating_add(1)).read_to_end(&mut data)?;
+    if data.len() as u64 > max {
+        return Err(too_large(data.len() as u64));
+    }
+    Ok(data)
 }
 
 /// A typed handle to a loaded asset.
@@ -152,8 +193,7 @@ impl AssetRegistry {
 
     /// Register an asset and start watching it for changes.
     ///
-    /// Returns [`AssetHandle::NONE`] if the path fails validation (e.g. contains
-    /// `..` traversal components or escapes the working directory).
+    /// Returns [`AssetHandle::NONE`] if [`validate_asset_path`] rejects the path.
     pub fn register(&mut self, path: impl AsRef<Path>, asset_type: AssetType) -> AssetHandle {
         let raw_path = path.as_ref();
 
@@ -171,9 +211,7 @@ impl AssetRegistry {
         let handle = AssetHandle(self.next_id);
         self.next_id += 1;
 
-        let size_bytes = std::fs::metadata(&path)
-            .map(|m| m.len() as usize)
-            .unwrap_or(0);
+        let size_bytes = file_size(&path);
 
         self.entries.insert(
             handle,
@@ -234,6 +272,9 @@ impl AssetRegistry {
         self.dirty.clear();
         for path in changed_paths {
             if let Some(&handle) = self.path_to_handle.get(&path) {
+                if let Some(entry) = self.entries.get_mut(&handle) {
+                    entry.size_bytes = file_size(&path);
+                }
                 self.dirty.push(handle);
             }
         }
@@ -261,6 +302,13 @@ impl AssetRegistry {
             .map(|e| e.handle)
             .collect()
     }
+}
+
+/// Size of a file in bytes, 0 if it cannot be determined.
+fn file_size(path: &Path) -> usize {
+    std::fs::metadata(path)
+        .map(|m| usize::try_from(m.len()).unwrap_or(usize::MAX))
+        .unwrap_or(0)
 }
 
 impl Default for AssetRegistry {
@@ -305,7 +353,7 @@ pub struct AsyncLoadRequest {
 /// Async asset loader — queues file reads on a background thread.
 pub struct AsyncAssetLoader {
     /// Pending load requests.
-    requests: Vec<AsyncLoadRequest>,
+    requests: VecDeque<AsyncLoadRequest>,
     /// Completed requests ready to be consumed.
     completed: Vec<AsyncLoadRequest>,
 }
@@ -320,7 +368,7 @@ impl AsyncAssetLoader {
     /// Create an empty async asset loader.
     pub fn new() -> Self {
         Self {
-            requests: Vec::new(),
+            requests: VecDeque::new(),
             completed: Vec::new(),
         }
     }
@@ -329,7 +377,7 @@ impl AsyncAssetLoader {
     pub fn load(&mut self, handle: AssetHandle, path: impl AsRef<Path>) {
         let path = path.as_ref().to_path_buf();
         tracing::debug!(handle = handle.0, path = %path.display(), "queued async load");
-        self.requests.push(AsyncLoadRequest {
+        self.requests.push_back(AsyncLoadRequest {
             handle,
             path,
             status: LoadStatus::Pending,
@@ -341,76 +389,42 @@ impl AsyncAssetLoader {
     /// Process pending loads (reads files synchronously in batches).
     ///
     /// For true async, this would dispatch to a thread pool. Currently reads
-    /// up to `max_per_frame` files per call to avoid stalling the game loop.
+    /// up to `max_per_frame` files per call, in the order they were queued, to
+    /// avoid stalling the game loop.
+    ///
+    /// A path that [`validate_asset_path`] rejects, that is not a regular file or
+    /// that holds more than 256 MB fails.
     pub fn poll(&mut self, max_per_frame: usize) {
-        let mut processed = 0;
-        for request in &mut self.requests {
-            if processed >= max_per_frame {
-                break;
-            }
-            if request.status != LoadStatus::Pending {
-                continue;
-            }
-
-            request.status = LoadStatus::Loading;
-
-            // Check file size before reading to prevent unbounded memory allocation
-            if let Ok(meta) = std::fs::metadata(&request.path)
-                && meta.len() > MAX_ASSET_FILE_SIZE
-            {
-                request.status = LoadStatus::Failed;
-                request.error = Some(format!(
-                    "asset file too large: {} bytes (max {} bytes)",
-                    meta.len(),
-                    MAX_ASSET_FILE_SIZE
-                ));
-                tracing::warn!(
-                    handle = request.handle.0,
-                    path = %request.path.display(),
-                    size = meta.len(),
-                    max = MAX_ASSET_FILE_SIZE,
-                    "asset exceeds maximum file size limit"
-                );
-                processed += 1;
-                continue;
-            }
-
-            match std::fs::read(&request.path) {
+        let count = max_per_frame.min(self.requests.len());
+        for mut request in self.requests.drain(..count) {
+            let result = check_inside_cwd(&request.path)
+                .map_err(|reason| format!("rejected path: {reason}"))
+                .and_then(|()| {
+                    read_limited(&request.path, MAX_ASSET_FILE_SIZE).map_err(|e| e.to_string())
+                });
+            match result {
                 Ok(data) => {
-                    request.status = LoadStatus::Ready;
-                    let size = data.len();
-                    request.data = Some(data);
                     tracing::info!(
                         handle = request.handle.0,
                         path = %request.path.display(),
-                        size,
+                        size = data.len(),
                         "asset loaded"
                     );
+                    request.status = LoadStatus::Ready;
+                    request.data = Some(data);
                 }
-                Err(e) => {
-                    request.status = LoadStatus::Failed;
-                    request.error = Some(e.to_string());
+                Err(error) => {
                     tracing::warn!(
                         handle = request.handle.0,
                         path = %request.path.display(),
-                        error = %e,
+                        %error,
                         "asset load failed"
                     );
+                    request.status = LoadStatus::Failed;
+                    request.error = Some(error);
                 }
             }
-            processed += 1;
-        }
-
-        // Move completed requests out
-        let mut i = 0;
-        while i < self.requests.len() {
-            if self.requests[i].status == LoadStatus::Ready
-                || self.requests[i].status == LoadStatus::Failed
-            {
-                self.completed.push(self.requests.swap_remove(i));
-            } else {
-                i += 1;
-            }
+            self.completed.push(request);
         }
     }
 
@@ -464,7 +478,7 @@ pub enum PreprocessStep {
     StripAnimations,
     /// Custom preprocessing command.
     Custom {
-        /// Shell command to execute.
+        /// Command for a build tool. Kiran itself never executes it.
         command: String,
     },
 }
@@ -545,7 +559,7 @@ impl PreprocessPipeline {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -814,5 +828,99 @@ mod tests {
 
         let reg = world.get_resource::<AssetRegistry>().unwrap();
         assert_eq!(reg.count(), 1);
+    }
+
+    /// A directory below the working directory that is removed at the end.
+    pub(crate) struct TestDir(pub(crate) PathBuf);
+
+    impl TestDir {
+        pub(crate) fn new(name: &str) -> Self {
+            let dir = PathBuf::from("target").join(format!("test-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn paths_outside_cwd_are_rejected() {
+        assert!(validate_asset_path(Path::new("../secret")).is_none());
+        assert!(validate_asset_path(Path::new("a/../../secret")).is_none());
+        // Whether or not the file exists.
+        assert!(validate_asset_path(Path::new("/")).is_none());
+        assert!(validate_asset_path(Path::new("/nonexistent/secret")).is_none());
+
+        assert!(validate_asset_path(Path::new("Cargo.toml")).is_some());
+        assert!(validate_asset_path(Path::new("not/there/yet.png")).is_some());
+        let inside = std::env::current_dir().unwrap().join("not/there/yet.png");
+        assert!(validate_asset_path(&inside).is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_out_of_cwd_are_rejected() {
+        let dir = TestDir::new("links");
+        let to_dir = dir.0.join("outside");
+        std::os::unix::fs::symlink("/", &to_dir).unwrap();
+        let dangling = dir.0.join("dangling");
+        std::os::unix::fs::symlink("/nonexistent/secret", &dangling).unwrap();
+        assert!(validate_asset_path(&to_dir).is_none());
+        assert!(validate_asset_path(&to_dir.join("not/there")).is_none());
+        assert!(validate_asset_path(&dangling).is_none());
+    }
+
+    #[test]
+    fn loader_keeps_order_and_checks_paths() {
+        let mut loader = AsyncAssetLoader::new();
+        loader.load(AssetHandle(1), "Cargo.toml");
+        loader.load(AssetHandle(2), "/etc/passwd");
+        loader.load(AssetHandle(3), "src"); // a directory
+        loader.load(AssetHandle(4), "README.md");
+        loader.poll(1);
+        loader.poll(10);
+        let done = loader.drain_completed();
+        let handles: Vec<u64> = done.iter().map(|r| r.handle.0).collect();
+        assert_eq!(handles, [1, 2, 3, 4]);
+        assert_eq!(
+            done.iter().map(|r| r.status).collect::<Vec<_>>(),
+            [
+                LoadStatus::Ready,
+                LoadStatus::Failed,
+                LoadStatus::Failed,
+                LoadStatus::Ready
+            ]
+        );
+        assert!(done[1].data.is_none());
+        assert!(!loader.is_busy());
+    }
+
+    #[test]
+    fn read_limit_is_exact() {
+        let dir = TestDir::new("limit");
+        let file = dir.0.join("data");
+        std::fs::write(&file, b"12345").unwrap();
+        assert_eq!(read_limited(&file, 5).unwrap(), b"12345");
+        assert!(read_limited(&file, 4).is_err());
+        assert!(read_limited(&dir.0, 5).is_err());
+        #[cfg(target_os = "linux")]
+        assert!(read_limited(Path::new("/dev/zero"), 5).is_err());
+    }
+
+    #[test]
+    fn registry_updates_size_of_changed_file() {
+        let dir = TestDir::new("size");
+        let file = dir.0.join("a.png");
+        std::fs::write(&file, b"123").unwrap();
+        let mut reg = AssetRegistry::new();
+        let h = reg.register(&file, AssetType::Texture);
+        assert_eq!(reg.total_size_bytes(), 3);
+        std::fs::write(&file, b"12345").unwrap();
+        assert_eq!(reg.poll_changes(), [h]);
+        assert_eq!(reg.total_size_bytes(), 5);
     }
 }

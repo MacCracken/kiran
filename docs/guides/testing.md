@@ -2,9 +2,9 @@
 
 ## Current Stats
 
-- 587 unit tests
-- 27 doc tests
-- 84% coverage
+- 706 unit tests, 25 integration tests, 5 CLI tests, 30 doc tests (all features, December 2026)
+- 4 fuzz targets in `fuzz/`
+- Coverage is measured in CI
 - Target: 80%+ coverage maintained
 
 ## Unit Test Patterns

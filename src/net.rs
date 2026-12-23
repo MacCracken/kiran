@@ -6,6 +6,8 @@
 //! - State snapshots and delta compression
 //! - Input replication
 
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
 use serde::{Deserialize, Serialize};
 
 use crate::world::{Entity, World};
@@ -16,9 +18,12 @@ use crate::world::{Entity, World};
 
 /// Maximum number of messages in the inbound queue before dropping.
 const MAX_INBOX_SIZE: usize = 4096;
+/// Maximum approximate memory held by the inbound queue before dropping (64 MB).
+/// The limits below allow single messages of about a megabyte.
+const MAX_INBOX_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum number of messages in the outbound queue before dropping.
 const MAX_OUTBOX_SIZE: usize = 4096;
-/// Maximum entries in the reliable-channel dedup set before automatic trimming.
+/// Maximum entries in the reliable-channel dedup set; the oldest go first.
 const MAX_DEDUP_ENTRIES: usize = 16_384;
 /// Maximum allowed length of a `NodeId` string.
 const MAX_NODE_ID_LEN: usize = 256;
@@ -160,25 +165,13 @@ fn validate_message(msg: &NetMessage) -> Result<(), &'static str> {
             if snap.entities.len() > MAX_ENTITY_LIST_SIZE {
                 return Err("snapshot entity count exceeds MAX_ENTITY_LIST_SIZE");
             }
-            for state in &snap.entities {
-                if let Some(ref owner) = state.owner
-                    && owner.len() > MAX_NODE_ID_LEN
-                {
-                    return Err("entity owner NodeId exceeds MAX_NODE_ID_LEN");
-                }
-            }
+            snap.entities.iter().try_for_each(validate_state)?;
         }
         NetMessage::StateDelta(delta) => {
             if delta.changes.len() > MAX_ENTITY_LIST_SIZE {
                 return Err("delta change count exceeds MAX_ENTITY_LIST_SIZE");
             }
-            for state in &delta.changes {
-                if let Some(ref owner) = state.owner
-                    && owner.len() > MAX_NODE_ID_LEN
-                {
-                    return Err("entity owner NodeId exceeds MAX_NODE_ID_LEN");
-                }
-            }
+            delta.changes.iter().try_for_each(validate_state)?;
         }
         NetMessage::InputReplication(input) => {
             if input.node_id.len() > MAX_NODE_ID_LEN {
@@ -195,6 +188,73 @@ fn validate_message(msg: &NetMessage) -> Result<(), &'static str> {
         }
     }
     Ok(())
+}
+
+fn validate_state(state: &EntityState) -> Result<(), &'static str> {
+    if state
+        .owner
+        .as_ref()
+        .is_some_and(|owner| owner.len() > MAX_NODE_ID_LEN)
+    {
+        return Err("entity owner NodeId exceeds MAX_NODE_ID_LEN");
+    }
+    Ok(())
+}
+
+#[inline]
+fn is_finite(position: [f32; 3]) -> bool {
+    position.iter().all(|v| v.is_finite())
+}
+
+/// Take entities with a position that is not finite out of a message. The others
+/// are fine: one broken entity on the server must not stop all replication.
+fn drop_non_finite(msg: &mut NetMessage) {
+    let states = match msg {
+        NetMessage::StateSnapshot(snap) => &mut snap.entities,
+        NetMessage::StateDelta(delta) => &mut delta.changes,
+        _ => return,
+    };
+    let received = states.len();
+    states.retain(|state| is_finite(state.position));
+    if states.len() < received {
+        // Otherwise the message would hold more memory than it seems to.
+        states.shrink_to_fit();
+        tracing::warn!(
+            count = received - states.len(),
+            "dropped entity states with non-finite positions"
+        );
+    }
+}
+
+/// The position to replicate for an entity, if it is alive and its position finite.
+fn replicated_position(world: &World, entity: Entity) -> Option<[f32; 3]> {
+    if !world.is_alive(entity) {
+        return None;
+    }
+    let position = world
+        .get_component::<crate::scene::Position>(entity)
+        .map(|p| p.0.to_array())
+        .unwrap_or_default();
+    if !is_finite(position) {
+        tracing::warn!(%entity, "not replicating non-finite position");
+        return None;
+    }
+    Some(position)
+}
+
+/// Approximate memory a message takes in a queue.
+fn message_size(msg: &NetMessage) -> usize {
+    let states = |states: &Vec<EntityState>| {
+        let owners = states.iter().filter_map(|s| s.owner.as_ref());
+        states.capacity() * size_of::<EntityState>() + owners.map(String::capacity).sum::<usize>()
+    };
+    let content: usize = match msg {
+        NetMessage::StateSnapshot(snap) => states(&snap.entities),
+        NetMessage::StateDelta(delta) => states(&delta.changes),
+        NetMessage::InputReplication(input) => input.node_id.len() + input.payload.len(),
+        NetMessage::PlayerJoin { node_id } | NetMessage::PlayerLeave { node_id } => node_id.len(),
+    };
+    size_of::<NetMessage>() + content
 }
 
 // ---------------------------------------------------------------------------
@@ -215,6 +275,8 @@ pub struct NetState {
     outbox: Vec<NetMessage>,
     /// Inbound message queue.
     inbox: Vec<NetMessage>,
+    /// Approximate memory held by `inbox`.
+    inbox_bytes: usize,
     /// Current network tick.
     pub tick: u64,
 }
@@ -231,6 +293,7 @@ impl NetState {
             peers: Vec::new(),
             outbox: Vec::new(),
             inbox: Vec::new(),
+            inbox_bytes: 0,
             tick: 0,
         }
     }
@@ -292,27 +355,33 @@ impl NetState {
 
     /// Push an inbound message (received from network).
     ///
-    /// Messages are validated and dropped when malformed or when the inbox
-    /// reaches `MAX_INBOX_SIZE`.
-    pub fn receive(&mut self, msg: NetMessage) {
+    /// Messages are validated and dropped when malformed or when the inbox reaches
+    /// 4096 messages or about 64 MB. Entity states with a position that is not
+    /// finite are taken out of a message.
+    pub fn receive(&mut self, mut msg: NetMessage) {
         // SECURITY: PlayerJoin/PlayerLeave are NOT authenticated — the
         // application layer must verify the sender's identity.
         if let Err(reason) = validate_message(&msg) {
             tracing::warn!(reason, "dropping inbound message — validation failed");
             return;
         }
-        if self.inbox.len() >= MAX_INBOX_SIZE {
+        drop_non_finite(&mut msg);
+        let size = message_size(&msg);
+        if self.inbox.len() >= MAX_INBOX_SIZE || self.inbox_bytes + size > MAX_INBOX_BYTES {
             tracing::warn!(
                 queue_len = self.inbox.len(),
+                queue_bytes = self.inbox_bytes,
                 "inbox full — dropping inbound message"
             );
             return;
         }
+        self.inbox_bytes += size;
         self.inbox.push(msg);
     }
 
     /// Drain inbound messages.
     pub fn drain_inbox(&mut self) -> Vec<NetMessage> {
+        self.inbox_bytes = 0;
         std::mem::take(&mut self.inbox)
     }
 
@@ -362,12 +431,16 @@ pub struct TaggedMessage {
 }
 
 /// Reliable channel — tracks outbound messages and handles acks/retransmit.
+///
+/// Use one channel per peer: sequence numbers of different senders overlap.
 pub struct ReliableChannel {
     next_sequence: u64,
     /// Unacknowledged reliable messages (sequence → message).
-    pending_ack: std::collections::HashMap<u64, TaggedMessage>,
-    /// Received reliable sequence numbers (for dedup).
-    received: std::collections::HashSet<u64>,
+    pending_ack: BTreeMap<u64, TaggedMessage>,
+    /// Received reliable sequence numbers (for dedup), all `>= received_floor`.
+    received: BTreeSet<u64>,
+    /// Sequence numbers below this are no longer tracked and count as received.
+    received_floor: u64,
 }
 
 impl Default for ReliableChannel {
@@ -381,12 +454,17 @@ impl ReliableChannel {
     pub fn new() -> Self {
         Self {
             next_sequence: 1,
-            pending_ack: std::collections::HashMap::new(),
-            received: std::collections::HashSet::new(),
+            pending_ack: BTreeMap::new(),
+            received: BTreeSet::new(),
+            received_floor: 0,
         }
     }
 
     /// Send a message with the specified reliability.
+    ///
+    /// Reliable messages are kept until [`ack`](Self::ack). Watch
+    /// [`pending_count`](Self::pending_count) and disconnect a peer that stops
+    /// acknowledging, or the backlog grows without limit.
     pub fn send(&mut self, message: NetMessage, reliability: Reliability) -> TaggedMessage {
         let seq = self.next_sequence;
         self.next_sequence += 1;
@@ -406,7 +484,9 @@ impl ReliableChannel {
         self.pending_ack.remove(&sequence);
     }
 
-    /// Get messages that need retransmitting (unacked reliable messages).
+    /// Get messages that need retransmitting (unacked reliable messages), in the
+    /// order they were sent.
+    #[must_use]
     pub fn pending_retransmit(&self) -> Vec<&TaggedMessage> {
         self.pending_ack.values().collect()
     }
@@ -414,21 +494,18 @@ impl ReliableChannel {
     /// Check if an incoming reliable message is a duplicate.
     /// Returns true if this is a new message (not seen before).
     ///
-    /// Automatically trims the dedup set when it exceeds `MAX_DEDUP_ENTRIES`.
+    /// Remembers the 16384 highest sequence numbers. Anything below those counts as
+    /// a duplicate.
     pub fn receive(&mut self, sequence: u64) -> bool {
-        let is_new = self.received.insert(sequence);
-        if self.received.len() > MAX_DEDUP_ENTRIES {
-            // Keep the upper half of the sequence space — older entries are
-            // unlikely to be retransmitted.
-            let min_seq = sequence.saturating_sub(MAX_DEDUP_ENTRIES as u64 / 2);
-            self.trim_received(min_seq);
-            tracing::warn!(
-                retained = self.received.len(),
-                min_sequence = min_seq,
-                "dedup set exceeded MAX_DEDUP_ENTRIES — trimmed"
-            );
+        if sequence < self.received_floor || !self.received.insert(sequence) {
+            return false;
         }
-        is_new
+        if self.received.len() > MAX_DEDUP_ENTRIES
+            && let Some(oldest) = self.received.pop_first()
+        {
+            self.received_floor = oldest.saturating_add(1);
+        }
+        true
     }
 
     /// Number of unacknowledged reliable messages.
@@ -438,10 +515,13 @@ impl ReliableChannel {
         self.pending_ack.len()
     }
 
-    /// Trim received dedup set — discard sequences below a threshold.
-    /// Call periodically to prevent unbounded memory growth.
+    /// Trim received dedup set — discard sequences below a threshold. From then on
+    /// they count as received.
     pub fn trim_received(&mut self, min_sequence: u64) {
-        self.received.retain(|&seq| seq >= min_sequence);
+        if min_sequence > self.received_floor {
+            self.received = self.received.split_off(&min_sequence);
+            self.received_floor = min_sequence;
+        }
     }
 }
 
@@ -463,14 +543,15 @@ impl InterestArea {
         Self { center, radius }
     }
 
-    /// Check if a position is within the interest area.
+    /// Check if a position is within the interest area. A negative radius contains
+    /// nothing.
     #[must_use]
     #[inline]
     pub fn contains(&self, position: [f32; 3]) -> bool {
         let dx = position[0] - self.center[0];
         let dy = position[1] - self.center[1];
         let dz = position[2] - self.center[2];
-        (dx * dx + dy * dy + dz * dz) <= self.radius * self.radius
+        self.radius >= 0.0 && (dx * dx + dy * dy + dz * dz) <= self.radius * self.radius
     }
 }
 
@@ -481,18 +562,11 @@ pub fn build_snapshot_filtered(
     entities: &[Entity],
     interest: &InterestArea,
 ) -> StateSnapshot {
-    use crate::scene::Position;
-
     let mut states = Vec::new();
     for &entity in entities {
-        if !world.is_alive(entity) {
+        let Some(position) = replicated_position(world, entity) else {
             continue;
-        }
-        let position = world
-            .get_component::<Position>(entity)
-            .map(|p| [p.0.x, p.0.y, p.0.z])
-            .unwrap_or([0.0, 0.0, 0.0]);
-
+        };
         if !interest.contains(position) {
             continue;
         }
@@ -515,19 +589,18 @@ pub fn build_snapshot_filtered(
 // State sync helpers
 // ---------------------------------------------------------------------------
 
-/// Build a full state snapshot from the world.
+/// Build a full state snapshot from the world. Leaves out entities that are not
+/// alive or whose position is not finite.
+///
+/// [`NetState::receive`] drops snapshots of more than 10000 entities; split larger
+/// worlds, for example with [`build_snapshot_filtered`].
+#[must_use]
 pub fn build_snapshot(world: &World, tick: u64, entities: &[Entity]) -> StateSnapshot {
-    use crate::scene::Position;
-
     let mut states = Vec::with_capacity(entities.len());
     for &entity in entities {
-        if !world.is_alive(entity) {
+        let Some(position) = replicated_position(world, entity) else {
             continue;
-        }
-        let position = world
-            .get_component::<Position>(entity)
-            .map(|p| [p.0.x, p.0.y, p.0.z])
-            .unwrap_or([0.0, 0.0, 0.0]);
+        };
         let owner = world.get_component::<NetOwner>(entity).map(|o| o.0.clone());
 
         states.push(EntityState {
@@ -543,7 +616,9 @@ pub fn build_snapshot(world: &World, tick: u64, entities: &[Entity]) -> StateSna
     }
 }
 
-/// Build a delta from two snapshots (only changed entities).
+/// Build a delta from two snapshots: the entities whose position or owner changed,
+/// and new ones. Entities missing from `new` are not reported.
+///
 /// Uses linear scan for small snapshots (<256 entities) and HashMap for larger ones.
 pub fn build_delta(old: &StateSnapshot, new: &StateSnapshot) -> StateDelta {
     let mut changes = Vec::new();
@@ -554,7 +629,7 @@ pub fn build_delta(old: &StateSnapshot, new: &StateSnapshot) -> StateDelta {
                 .entities
                 .iter()
                 .find(|o| o.entity_id == new_state.entity_id)
-                .is_none_or(|old_state| old_state.position != new_state.position);
+                .is_none_or(|old_state| old_state != new_state);
             if changed {
                 changes.push(new_state.clone());
             }
@@ -566,7 +641,7 @@ pub fn build_delta(old: &StateSnapshot, new: &StateSnapshot) -> StateDelta {
         for new_state in &new.entities {
             let changed = old_map
                 .get(&new_state.entity_id)
-                .is_none_or(|old_state| old_state.position != new_state.position);
+                .is_none_or(|old_state| *old_state != new_state);
             if changed {
                 changes.push(new_state.clone());
             }
@@ -581,13 +656,22 @@ pub fn build_delta(old: &StateSnapshot, new: &StateSnapshot) -> StateDelta {
 }
 
 /// Apply a state snapshot to the world (update entity positions).
+///
+/// Only positions are applied. The owner is there for the application to check:
+/// taking it over from any peer would let that peer claim entities.
 pub fn apply_snapshot(world: &mut World, snapshot: &StateSnapshot) {
-    use crate::scene::Position;
+    apply_positions(world, &snapshot.entities);
+}
 
-    for state in &snapshot.entities {
+fn apply_positions(world: &mut World, states: &[EntityState]) {
+    for state in states {
         let entity = Entity::from_id(state.entity_id);
-        if let Some(pos) = world.get_component_mut::<Position>(entity) {
-            pos.0 = hisab::Vec3::new(state.position[0], state.position[1], state.position[2]);
+        if !is_finite(state.position) {
+            tracing::warn!(%entity, "ignored non-finite position from network");
+            continue;
+        }
+        if let Some(pos) = world.get_component_mut::<crate::scene::Position>(entity) {
+            pos.0 = hisab::Vec3::from_array(state.position);
         }
     }
 }
@@ -625,15 +709,19 @@ impl NetInterpolation {
         self.alpha = 0.0;
     }
 
-    /// Advance interpolation by dt (in fraction of interpolation period).
+    /// Advance interpolation by dt (in fraction of interpolation period). A negative
+    /// or NaN `dt` counts as 0.
     pub fn advance(&mut self, dt: f32) {
-        self.alpha = (self.alpha + dt).min(1.0);
+        self.alpha = (self.alpha + dt.max(0.0)).min(1.0);
     }
 
     /// Get the current interpolated position.
     #[must_use]
     #[inline]
     pub fn current(&self) -> [f32; 3] {
+        if self.is_complete() {
+            return self.target;
+        }
         [
             self.previous[0] + (self.target[0] - self.previous[0]) * self.alpha,
             self.previous[1] + (self.target[1] - self.previous[1]) * self.alpha,
@@ -650,22 +738,39 @@ impl NetInterpolation {
 }
 
 /// Apply snapshot with interpolation instead of snapping.
+///
+/// An entity that is not being interpolated starts from its
+/// [`Position`](crate::scene::Position).
 pub fn apply_snapshot_interpolated(world: &mut World, snapshot: &StateSnapshot) {
     for state in &snapshot.entities {
         let entity = Entity::from_id(state.entity_id);
+        if !is_finite(state.position) {
+            tracing::warn!(%entity, "ignored non-finite position from network");
+            continue;
+        }
+        let position = world
+            .get_component::<crate::scene::Position>(entity)
+            .map(|p| p.0.to_array());
         if let Some(interp) = world.get_component_mut::<NetInterpolation>(entity) {
+            let at_rest = interp.is_complete();
             interp.set_target(state.position);
+            if at_rest && let Some(position) = position {
+                interp.previous = position;
+            }
         }
     }
 }
 
 /// Advance all interpolations and update positions.
+///
+/// Leaves the position of an entity alone once its interpolation is complete.
 pub fn step_interpolation(world: &mut World, dt: f32) {
     use crate::scene::Position;
 
     let entities: Vec<Entity> = world
         .query::<NetInterpolation>()
         .iter()
+        .filter(|(_, interp)| !interp.is_complete())
         .map(|(e, _)| *e)
         .collect();
 
@@ -688,7 +793,7 @@ pub fn step_interpolation(world: &mut World, dt: f32) {
 #[derive(Debug, Clone)]
 pub struct PredictionBuffer {
     /// Ring buffer of predicted positions indexed by tick (VecDeque for O(1) eviction).
-    history: std::collections::VecDeque<([f32; 3], u64)>,
+    history: VecDeque<([f32; 3], u64)>,
     /// Maximum history size.
     max_size: usize,
 }
@@ -697,7 +802,7 @@ impl PredictionBuffer {
     /// Create a prediction buffer with the given capacity.
     pub fn new(max_size: usize) -> Self {
         Self {
-            history: std::collections::VecDeque::with_capacity(max_size),
+            history: VecDeque::with_capacity(max_size.min(1024)),
             max_size,
         }
     }
@@ -710,19 +815,29 @@ impl PredictionBuffer {
         self.history.push_back((position, tick));
     }
 
-    /// Get the predicted position at a tick (for server reconciliation).
+    /// Get the predicted position at a tick (for server reconciliation). If the tick
+    /// was recorded more than once, the latest record counts.
     #[must_use]
     pub fn at_tick(&self, tick: u64) -> Option<[f32; 3]> {
         self.history
             .iter()
+            .rev()
             .find(|(_, t)| *t == tick)
             .map(|(pos, _)| *pos)
     }
 
     /// Check if server state diverges from our prediction at a tick.
-    /// Returns the error magnitude if they differ.
+    /// Returns the error magnitude if they differ. It is infinite if the prediction
+    /// was not finite; a server position that is not finite is ignored.
+    #[must_use]
     pub fn check_prediction(&self, server_pos: [f32; 3], tick: u64, threshold: f32) -> Option<f32> {
+        if !is_finite(server_pos) {
+            return None;
+        }
         let predicted = self.at_tick(tick)?;
+        if !is_finite(predicted) {
+            return Some(f32::INFINITY);
+        }
         let dx = server_pos[0] - predicted[0];
         let dy = server_pos[1] - predicted[1];
         let dz = server_pos[2] - predicted[2];
@@ -749,10 +864,6 @@ impl PredictionBuffer {
         self.history.is_empty()
     }
 }
-
-// ---------------------------------------------------------------------------
-// Component-generic replication
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Clock synchronization
@@ -789,8 +900,20 @@ impl ClockSync {
     /// `local_send`: local timestamp when ping was sent.
     /// `server_time`: server timestamp from the pong.
     /// `local_recv`: local timestamp when pong was received.
+    ///
+    /// Ignores a sample with a value that is not finite or that was received before
+    /// it was sent.
     pub fn record_sample(&mut self, local_send: f64, server_time: f64, local_recv: f64) {
         let rtt = local_recv - local_send;
+        if !(rtt.is_finite() && rtt >= 0.0 && server_time.is_finite()) {
+            tracing::warn!(
+                local_send,
+                server_time,
+                local_recv,
+                "ignored bad clock sample"
+            );
+            return;
+        }
         let estimated_server_now = server_time + rtt / 2.0;
         let offset = estimated_server_now - local_recv;
 
@@ -798,7 +921,7 @@ impl ClockSync {
         let alpha = if self.samples == 0 { 1.0 } else { 0.1 };
         self.offset_ms = self.offset_ms * (1.0 - alpha) + offset * alpha;
         self.rtt_ms = self.rtt_ms * (1.0 - alpha) + rtt * alpha;
-        self.samples += 1;
+        self.samples = self.samples.saturating_add(1);
     }
 
     /// Convert local time to estimated server time.
@@ -842,16 +965,10 @@ pub fn apply_replicated_component<T: serde::de::DeserializeOwned + 'static + Sen
     }
 }
 
-/// Apply a state delta to the world.
+/// Apply a state delta to the world (update entity positions, see
+/// [`apply_snapshot`]).
 pub fn apply_delta(world: &mut World, delta: &StateDelta) {
-    use crate::scene::Position;
-
-    for state in &delta.changes {
-        let entity = Entity::from_id(state.entity_id);
-        if let Some(pos) = world.get_component_mut::<Position>(entity) {
-            pos.0 = hisab::Vec3::new(state.position[0], state.position[1], state.position[2]);
-        }
-    }
+    apply_positions(world, &delta.changes);
 }
 
 // ---------------------------------------------------------------------------
@@ -1665,5 +1782,238 @@ mod tests {
         let json = serde_json::to_string(&msg).unwrap();
         let decoded: TaggedMessage = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded.sequence, 42);
+    }
+
+    // -- Hardening tests --
+
+    fn state(entity: Entity, position: [f32; 3], owner: Option<&str>) -> EntityState {
+        EntityState {
+            entity_id: entity.id(),
+            position,
+            owner: owner.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn dedup_survives_forged_sequence() {
+        let mut ch = ReliableChannel::new();
+        for seq in 1..=100 {
+            assert!(ch.receive(seq));
+        }
+        assert!(ch.receive(u64::MAX));
+        for seq in 101..=(MAX_DEDUP_ENTRIES as u64 + 200) {
+            assert!(ch.receive(seq), "new sequence {seq} rejected");
+        }
+        // Forgotten or not, nothing is delivered twice.
+        for seq in 1..=(MAX_DEDUP_ENTRIES as u64 + 200) {
+            assert!(!ch.receive(seq), "sequence {seq} accepted twice");
+        }
+        assert_eq!(ch.received.len(), MAX_DEDUP_ENTRIES);
+    }
+
+    #[test]
+    fn trimmed_sequences_stay_received() {
+        let mut ch = ReliableChannel::new();
+        assert!(ch.receive(1));
+        assert!(ch.receive(10));
+        ch.trim_received(5);
+        assert!(!ch.receive(1));
+        assert!(!ch.receive(10));
+        assert!(ch.receive(5));
+    }
+
+    #[test]
+    fn retransmits_in_send_order() {
+        let mut ch = ReliableChannel::new();
+        for i in 0..50 {
+            ch.send(
+                NetMessage::PlayerJoin {
+                    node_id: i.to_string(),
+                },
+                Reliability::Reliable,
+            );
+        }
+        ch.ack(7);
+        let sequences: Vec<u64> = ch.pending_retransmit().iter().map(|m| m.sequence).collect();
+        assert_eq!(sequences.len(), 49);
+        assert!(sequences.is_sorted());
+    }
+
+    #[test]
+    fn non_finite_positions_are_not_applied() {
+        let mut world = World::new();
+        let e = world.spawn();
+        world
+            .insert_component(e, Position(hisab::Vec3::ONE))
+            .unwrap();
+        world
+            .insert_component(e, NetInterpolation::default())
+            .unwrap();
+        let snapshot = StateSnapshot {
+            tick: 1,
+            entities: vec![state(e, [f32::NAN, 0.0, 0.0], None)],
+        };
+
+        apply_snapshot(&mut world, &snapshot);
+        apply_snapshot_interpolated(&mut world, &snapshot);
+        step_interpolation(&mut world, 0.5);
+        assert_eq!(
+            world.get_component::<Position>(e).unwrap().0,
+            hisab::Vec3::ONE
+        );
+    }
+
+    #[test]
+    fn inbox_is_limited_by_size() {
+        let mut net = NetState::server("s");
+        for tick in 0..100 {
+            net.receive(NetMessage::InputReplication(InputMessage {
+                node_id: "c".into(),
+                tick,
+                payload: "x".repeat(MAX_INPUT_PAYLOAD_LEN),
+            }));
+        }
+        let received = net.drain_inbox().len();
+        assert!((60..64).contains(&received), "kept {received} messages");
+
+        // Draining makes room again.
+        net.receive(NetMessage::PlayerJoin {
+            node_id: "c".into(),
+        });
+        assert_eq!(net.drain_inbox().len(), 1);
+    }
+
+    #[test]
+    fn delta_reports_owner_change() {
+        let e = Entity::new(1, 0);
+        // Both code paths: linear scan and hash map.
+        for filler in [0, 300] {
+            let mut old = StateSnapshot {
+                tick: 1,
+                entities: (0..filler)
+                    .map(|i| state(Entity::new(i + 10, 0), [0.0; 3], None))
+                    .collect(),
+            };
+            let mut new = old.clone();
+            old.entities.push(state(e, [1.0; 3], Some("a")));
+            new.entities.push(state(e, [1.0; 3], Some("b")));
+            let delta = build_delta(&old, &new);
+            assert_eq!(delta.changes, [state(e, [1.0; 3], Some("b"))]);
+        }
+    }
+
+    #[test]
+    fn interpolation_starts_at_the_entity() {
+        let mut world = World::new();
+        let e = world.spawn();
+        world
+            .insert_component(e, Position(hisab::Vec3::splat(8.0)))
+            .unwrap();
+        world
+            .insert_component(e, NetInterpolation::default())
+            .unwrap();
+        let x = |world: &World| world.get_component::<Position>(e).unwrap().0.x;
+
+        // Nothing received yet: stay where we are.
+        step_interpolation(&mut world, 0.5);
+        assert_eq!(x(&world), 8.0);
+
+        let snapshot = StateSnapshot {
+            tick: 1,
+            entities: vec![state(e, [10.0; 3], None)],
+        };
+        apply_snapshot_interpolated(&mut world, &snapshot);
+        step_interpolation(&mut world, 0.5);
+        assert_eq!(x(&world), 9.0);
+        step_interpolation(&mut world, 0.5);
+        assert_eq!(x(&world), 10.0);
+    }
+
+    #[test]
+    fn prediction_uses_latest_record_and_reports_bad_ones() {
+        let mut buf = PredictionBuffer::new(usize::MAX);
+        buf.record([0.0; 3], 5);
+        buf.record([1.0, 0.0, 0.0], 5);
+        assert_eq!(buf.at_tick(5), Some([1.0, 0.0, 0.0]));
+        assert_eq!(buf.check_prediction([f32::NAN; 3], 5, 0.1), None);
+        buf.record([f32::NAN; 3], 6);
+        assert_eq!(buf.check_prediction([0.0; 3], 6, 0.1), Some(f32::INFINITY));
+    }
+
+    #[test]
+    fn clock_sync_ignores_bad_samples() {
+        let mut sync = ClockSync::new();
+        sync.record_sample(0.0, 100.0, 10.0);
+        let (offset, rtt) = (sync.offset_ms, sync.rtt_ms);
+        sync.record_sample(f64::NAN, 100.0, 10.0);
+        sync.record_sample(0.0, f64::INFINITY, 10.0);
+        sync.record_sample(20.0, 100.0, 10.0);
+        assert_eq!(
+            (sync.offset_ms, sync.rtt_ms, sync.samples),
+            (offset, rtt, 1)
+        );
+    }
+
+    #[test]
+    fn negative_interest_radius_contains_nothing() {
+        let area = InterestArea::new([0.0; 3], -10.0);
+        assert!(!area.contains([0.0; 3]));
+    }
+
+    #[test]
+    fn broken_position_does_not_stop_replication() {
+        let mut world = World::new();
+        let [good, bad] = std::array::from_fn(|_| world.spawn());
+        let at = |x| Position(hisab::Vec3::new(x, 0.0, 0.0));
+        world.insert_component(good, at(1.0)).unwrap();
+        world.insert_component(bad, at(f32::NAN)).unwrap();
+        let snapshot = build_snapshot(&world, 1, &[good, bad]);
+        let ids = |states: &[EntityState]| states.iter().map(|s| s.entity_id).collect::<Vec<_>>();
+        assert_eq!(ids(&snapshot.entities), [good.id()]);
+
+        // A server without this check.
+        let state = |entity: Entity, x| EntityState {
+            entity_id: entity.id(),
+            position: [x, 0.0, 0.0],
+            owner: None,
+        };
+        let mut client = NetState::client("c");
+        client.receive(NetMessage::StateSnapshot(StateSnapshot {
+            tick: 1,
+            entities: vec![state(bad, f32::NAN), state(good, 2.0)],
+        }));
+        let inbox = client.drain_inbox();
+        let [NetMessage::StateSnapshot(received)] = &inbox[..] else {
+            panic!("snapshot expected, got {inbox:?}")
+        };
+        assert_eq!(ids(&received.entities), [good.id()]);
+    }
+
+    #[test]
+    fn dropped_states_do_not_hide_memory() {
+        let mut client = NetState::client("c");
+        let entities: Vec<EntityState> = (0..10_000)
+            .map(|id| EntityState {
+                entity_id: id,
+                position: [f32::NAN; 3],
+                owner: None,
+            })
+            .collect();
+        client.receive(NetMessage::StateSnapshot(StateSnapshot {
+            tick: 1,
+            entities,
+        }));
+        let mut spare = Vec::with_capacity(10_000);
+        spare.push(state(Entity::new(1, 0), [1.0; 3], None));
+        let reserved = spare.capacity() * size_of::<EntityState>();
+        client.receive(NetMessage::StateSnapshot(StateSnapshot {
+            tick: 2,
+            entities: spare,
+        }));
+        assert!(client.inbox_bytes >= reserved);
+        let NetMessage::StateSnapshot(first) = &client.drain_inbox()[0] else {
+            panic!("snapshot expected")
+        };
+        assert_eq!(first.entities.capacity(), 0);
     }
 }

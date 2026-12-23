@@ -272,45 +272,61 @@ impl VocalizeRequest {
 // ---------------------------------------------------------------------------
 
 /// Process speech requests from the event bus, marking voice sources as speaking.
-pub fn process_speech_requests(world: &mut World) {
-    let requests = {
+///
+/// Returns the requests to synthesize. A request for an entity without a
+/// [`VoiceSource`] is logged and dropped.
+pub fn process_speech_requests(world: &mut World) -> Vec<SpeechRequest> {
+    let mut requests = {
         let Some(bus) = world.get_resource_mut::<crate::world::EventBus>() else {
-            return;
+            return Vec::new();
         };
         bus.drain::<SpeechRequest>()
     };
 
-    let count = requests.len();
-    for req in requests {
-        if let Some(voice) = world.get_component_mut::<VoiceSource>(req.entity) {
+    requests.retain(|req| {
+        let voice = world.get_component_mut::<VoiceSource>(req.entity);
+        if let Some(voice) = voice {
             voice.speaking = true;
+            true
+        } else {
+            tracing::warn!(entity = %req.entity, "speech request for entity without VoiceSource");
+            false
         }
-    }
+    });
 
-    if count > 0 {
-        tracing::info!(count, "processed speech requests");
+    if !requests.is_empty() {
+        tracing::info!(count = requests.len(), "processed speech requests");
     }
+    requests
 }
 
 /// Process vocalize requests from the event bus, marking creature voices as active.
-pub fn process_vocalize_requests(world: &mut World) {
-    let requests = {
+///
+/// Returns the requests to synthesize. A request for an entity without a
+/// [`CreatureVoiceSource`] is logged and dropped.
+pub fn process_vocalize_requests(world: &mut World) -> Vec<VocalizeRequest> {
+    let mut requests = {
         let Some(bus) = world.get_resource_mut::<crate::world::EventBus>() else {
-            return;
+            return Vec::new();
         };
         bus.drain::<VocalizeRequest>()
     };
 
-    let count = requests.len();
-    for req in requests {
-        if let Some(voice) = world.get_component_mut::<CreatureVoiceSource>(req.entity) {
+    requests.retain(|req| {
+        let voice = world.get_component_mut::<CreatureVoiceSource>(req.entity);
+        if let Some(voice) = voice {
             voice.vocalizing = true;
+            true
+        } else {
+            tracing::warn!(entity = %req.entity, "vocalize request for entity without CreatureVoiceSource");
+            false
         }
-    }
+    });
 
-    if count > 0 {
-        tracing::info!(count, "processed vocalize requests");
+    if !requests.is_empty() {
+        tracing::info!(count = requests.len(), "processed vocalize requests");
     }
+    requests
 }
 
 // ---------------------------------------------------------------------------
@@ -423,5 +439,33 @@ mod tests {
             .insert_component(e, CreatureVoiceSource::new("cat"))
             .unwrap();
         assert!(world.has_component::<CreatureVoiceSource>(e));
+    }
+
+    #[test]
+    fn process_requests_hands_back_text() {
+        let mut world = World::new();
+        world.insert_resource(EventBus::new());
+        let speaker = world.spawn();
+        let mute = world.spawn();
+        world
+            .insert_component(speaker, VoiceSource::new("narrator"))
+            .unwrap();
+        for entity in [speaker, mute] {
+            let request = SpeechRequest::new(entity, "hello");
+            world
+                .get_resource_mut::<EventBus>()
+                .unwrap()
+                .publish(request);
+        }
+        let requests = process_speech_requests(&mut world);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].entity, speaker);
+        assert_eq!(requests[0].text, "hello");
+        assert!(
+            world
+                .get_component::<VoiceSource>(speaker)
+                .unwrap()
+                .speaking
+        );
     }
 }

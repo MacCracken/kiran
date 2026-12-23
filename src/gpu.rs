@@ -226,7 +226,7 @@ impl TextureProcessor {
 /// Can be attached as an ECS resource or per-camera component.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ColorGrading {
-    /// Exposure adjustment in stops (-5.0 to 5.0).
+    /// Exposure adjustment in stops (-5.0 to 5.0). One stop doubles the pixel values.
     pub exposure: f32,
     /// Hue rotation in degrees.
     pub hue_shift: f32,
@@ -264,6 +264,11 @@ impl ColorGrading {
 
     /// Apply this grading to a pixel buffer.
     pub fn apply(&self, buf: &mut PixelBuffer) -> Result<(), RangaError> {
+        if (self.exposure).abs() > f32::EPSILON {
+            let gain = self.exposure.exp2();
+            let lut = std::array::from_fn(|value| (value as f32 * gain).round() as u8);
+            filter::curves(buf, &lut)?;
+        }
         if (self.brightness).abs() > f32::EPSILON {
             filter::brightness(buf, self.brightness)?;
         }
@@ -763,5 +768,28 @@ mod tests {
         r.begin_frame().unwrap();
         assert!(r.camera().is_some());
         r.end_frame().unwrap();
+    }
+
+    #[test]
+    fn exposure_scales_pixels() {
+        let apply = |exposure| {
+            let mut buf = PixelBuffer::new(
+                vec![100, 50, 200, 90],
+                1,
+                1,
+                ranga::pixel::PixelFormat::Rgba8,
+            )
+            .unwrap();
+            ColorGrading {
+                exposure,
+                ..ColorGrading::neutral()
+            }
+            .apply(&mut buf)
+            .unwrap();
+            buf.data().to_vec()
+        };
+        assert_eq!(apply(1.0), [200, 100, 255, 90]);
+        assert_eq!(apply(-1.0), [50, 25, 100, 90]);
+        assert_eq!(apply(0.0), [100, 50, 200, 90]);
     }
 }

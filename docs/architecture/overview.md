@@ -17,9 +17,9 @@ src/
 │   ├── profiler.rs    — FrameProfiler (per-system timing, EMA, slow frame detection)
 │   ├── asset.rs       — AssetRegistry, AssetHandle, AssetType, hot reload
 │   ├── animation.rs   — Animation system
-│   ├── archetype.rs   — Archetype storage
+│   ├── archetype.rs   — Archetype storage, separate from World
 │   ├── gizmos.rs      — Debug visualization
-│   ├── job.rs         — Job system
+│   ├── job.rs         — Thread pool to use inside systems
 │   ├── pool.rs        — Object pooling
 │   ├── state.rs       — State management
 │   ├── script.rs      — Core scripting types
@@ -30,7 +30,7 @@ src/
 │   ├── gpu.rs         — soorat rendering bridge (feature: rendering)
 │   ├── audio.rs       — dhvani audio integration (feature: audio)
 │   ├── acoustics.rs   — spatial audio pipeline (feature: audio)
-│   ├── voice.rs       — speech synthesis/recognition (feature: voice)
+│   ├── voice.rs       — speech and creature voice synthesis (feature: voice)
 │   ├── physics.rs     — impetus physics bridge (feature: physics)
 │   ├── fluids.rs      — fluid simulation (feature: fluids)
 │   ├── dynamics.rs    — electromagnetic/thermal/material dynamics (feature: dynamics)
@@ -43,12 +43,12 @@ src/
 │   ├── astronomy.rs   — celestial mechanics (feature: astronomy)
 │   └── lore.rs        — world history/culture (feature: world)
 │
-├── examples/
-│   ├── scene_loader.rs
-│   └── game_loop.rs
+├── examples/          — scene_loader, game_loop and one demo each for physics, audio,
+│                        scripting, multiplayer, behavior and dynamics
 │
 ├── tests/
-│   └── integration.rs
+│   ├── integration.rs
+│   └── cli.rs
 │
 └── benches/
     ├── engine.rs      (requires rendering)

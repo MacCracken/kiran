@@ -10,15 +10,14 @@ Every kiran game follows the same lifecycle:
 
 ```rust
 use kiran::{World, Scheduler, FnSystem, SystemStage, GameClock};
-use kiran::scene::load_scene;
+use kiran::scene::load_scene_file;
 
 fn main() -> kiran::Result<()> {
     // 1. Create world
     let mut world = World::new();
 
     // 2. Load scene from TOML
-    let scene_toml = std::fs::read_to_string("level.toml")?;
-    let scene = load_scene(&scene_toml)?;
+    let scene = load_scene_file("level.toml")?;
     kiran::scene::spawn_scene(&mut world, &scene)?;
 
     // 3. Register systems
@@ -75,12 +74,12 @@ Choose features based on your game type:
 | Multiplayer FPS | `rendering`, `physics`, `audio`, `multiplayer`, `navigation` |
 | Simulation | `physics`, `fluids`, `dynamics`, `biology`, `chemistry` |
 | AI sandbox | `ai`, `behavior`, `scripting` |
-| Full engine | `full` (all 15 feature gates, 46 deps) |
+| Full engine | `full` (every feature except `physics-3d`, 46 deps) |
 
 ```toml
 # Cargo.toml — pull only what you need
 [dependencies]
-kiran = { version = "0.26", features = ["rendering", "physics", "audio"] }
+kiran = { version = "1.1", features = ["rendering", "physics", "audio"] }
 ```
 
 ## Scene Format (TOML)
@@ -102,4 +101,6 @@ position = [0.0, 50.0, 0.0]
 light_intensity = 1.0
 ```
 
-Scenes support prefab templates, child hierarchies, material definitions, physics bodies, and sound sources. Hot reload via `SceneReloader` watches the file and applies diffs at runtime.
+Scenes support prefab templates, child hierarchies, material definitions, physics bodies, and sound sources. Hot reload via `SceneReloader` watches the file and replaces the entities it spawned; `apply_scene_diff` updates them in place instead.
+
+An unknown prefab, body type or collider shape does not stop a scene from loading. Check scenes with `kiran check level.toml` or `validate_scene`.

@@ -2,7 +2,7 @@
 
 **Scope**: scripting sandbox, multiplayer protocol, asset loading
 
-**Last updated**: 2026-04-01
+**Last updated**: 2026-12-23
 
 ---
 
@@ -20,23 +20,34 @@
 |--------|-----------|----------|
 | Arbitrary host memory access | WASM linear memory isolation (wasmtime) | kavach backend |
 | Filesystem/network escape | Minimal WASI policy; no ambient capabilities | `ScriptEngine::new` |
-| CPU exhaustion (infinite loop) | 16 ms per-call timeout via `ScriptConfig` | `script.rs` |
-| Memory exhaustion | 16 MB per-script memory cap (documented intent) | `script.rs` |
+| CPU exhaustion (infinite loop) | Fuel budget derived from `ScriptConfig::timeout_ms` (default 16 ms) | `script.rs`, kavach backend |
+| Module outside the game directory | Path is resolved and checked against cwd; the resolved path is what runs | `ScriptEngine::exec_wasm` |
 | Message flood from script | Bounded outbox at `MAX_SCRIPT_MESSAGES` (1024) | `script.rs` |
 | Message flood to script | Bounded inbox at `MAX_SCRIPT_MESSAGES` (1024) | `script.rs` |
 | Malformed JSON payload | Serde deserialization with typed `ScriptMessage` | `script.rs` |
 
 ### Residual risks
 
-- **Memory cap not enforced upstream.** kavach's `SandboxConfigBuilder` does
-  not yet expose a memory-limit setter. The 16 MB cap is config-only; a
-  malicious module could allocate more until kavach adds enforcement.
+- **Do not run untrusted modules.** kavach 1.0.1 is the last Rust release of
+  kavach and requires wasmtime 42. That line gets no more fixes: `cargo audit`
+  lists 35 advisories for wasmtime and wasmtime-wasi 42.0.2, including
+  miscompilations and WASI file system escapes that can defeat the sandbox. Only
+  builds with the `scripting` feature are affected. Until kiran has a backend on a
+  supported wasmtime, treat WASM modules like native code: run only your own.
+  `cargo audit` and `cargo deny check` ignore these by ID, so they pass although
+  the advisories are open. The lists are in `.cargo/audit.toml` and `deny.toml`.
+- **Memory is not limited.** kavach has no working memory limit.
+  `ScriptConfig::max_memory` is not enforced.
+- **Fuel is not time.** The budget counts instructions. Time spent in host calls
+  is not covered.
+- **Standard output is inherited.** A module writes straight to the output of the
+  process.
 - **Side channels.** Timing side channels (cache, branch predictor) are
   inherent to shared-CPU WASM execution. Not mitigated; acceptable for
   game workloads, not for cryptographic isolation.
 - **Module validation.** Kiran does not independently validate WASM module
   structure before passing to kavach/wasmtime. A malformed module could
-  trigger a wasmtime bug. Mitigation: keep wasmtime updated.
+  trigger a wasmtime bug.
 
 ---
 
@@ -57,9 +68,10 @@
 | Oversized deltas | Same entity list cap on `StateDelta.changes` | `net.rs` |
 | Oversized input payload | `MAX_INPUT_PAYLOAD_LEN` (1 MB) check | `net.rs` |
 | Long NodeId strings | `MAX_NODE_ID_LEN` (256) on all NodeId fields | `net.rs` |
-| Inbox flooding | `MAX_INBOX_SIZE` (4096) drops excess inbound messages | `net.rs` |
+| Inbox flooding | `MAX_INBOX_SIZE` (4096) and `MAX_INBOX_BYTES` (64 MB) drop excess inbound messages | `net.rs` |
+| NaN or infinite positions | Taken out of a message on receipt, and never sent | `net.rs` |
 | Outbox flooding | `MAX_OUTBOX_SIZE` (4096) drops excess outbound messages | `net.rs` |
-| Reliable channel memory | `MAX_DEDUP_ENTRIES` (16,384) with automatic trimming | `net.rs` |
+| Reliable channel memory | `MAX_DEDUP_ENTRIES` (16,384); sequence numbers below the trimmed range count as received | `net.rs` |
 | Identity spoofing | Doc-level security warnings on `PlayerJoin`/`PlayerLeave`: app layer MUST authenticate | `net.rs` |
 
 ### Residual risks
@@ -96,17 +108,18 @@
 
 | Threat | Mitigation | Location |
 |--------|-----------|----------|
-| Path traversal (`../../../etc/passwd`) | `validate_asset_path` rejects `..` components and verifies canonical path stays under cwd | `asset.rs` |
+| Path traversal (`../../../etc/passwd`) | `validate_asset_path` rejects `..` components and verifies canonical path stays under cwd. A path that cannot be resolved is rejected; a missing file is judged by its closest existing directory | `asset.rs` |
 | Symlink escape | Canonicalization resolves symlinks; result checked against cwd | `asset.rs` |
-| Oversized assets | `MAX_ASSET_FILE_SIZE` (256 MB) cap | `asset.rs` |
+| Oversized assets | `MAX_ASSET_FILE_SIZE` (256 MB) cap, enforced while reading | `asset.rs` |
+| Pipes and devices as assets or scenes | Only regular files are read | `asset.rs` |
+| Path swapped between request and load | `AsyncAssetLoader::poll` and `SceneReloader` validate right before reading | `asset.rs`, `reload.rs` |
 | Unexpected file types | `AssetType` classification; unknown types are loadable but typed | `asset.rs` |
 
 ### Residual risks
 
 - **TOCTOU on path validation.** The path is validated then opened in
-  separate operations. A race condition could swap a safe path for a symlink
-  between validation and open. Low risk on typical game asset directories;
-  not mitigated.
+  separate operations, so a symlink swapped in between is followed. The window is
+  short because validation is repeated right before the read.
 - **Content-based attacks.** Malformed images or audio files could exploit
   bugs in decoder libraries (image codecs, audio decoders). Kiran delegates
   decoding to soorat (rendering) and dhvani/shravan (audio); those crates

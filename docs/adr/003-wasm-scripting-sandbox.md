@@ -27,8 +27,9 @@ Key implementation details (`script.rs`):
 
 - **`ScriptEngine`** holds a `kavach::backend::wasm::WasmBackend` and a
   single-threaded tokio runtime for async kavach calls.
-- **`ScriptConfig`** enforces per-script limits: 16 ms timeout (one frame
-  at 60 fps) and 16 MB memory cap.
+- **`ScriptConfig`** sets the per-script limits: a timeout of 16 ms (one frame
+  at 60 fps), applied as a fuel budget, and a 16 MB memory cap, which kavach does
+  not enforce.
 - **Bounded message buffers**: inbox and outbox are capped at
   `MAX_SCRIPT_MESSAGES` (1024) to prevent runaway scripts from exhausting
   host memory.
@@ -39,12 +40,13 @@ Key implementation details (`script.rs`):
 
 **Positive**
 
-- Strong memory isolation: a script cannot read or write host memory.
+- Memory isolation: a script has no access to host memory, short of a bug in
+  wasmtime (see below).
 - Capability-based security: WASI policy controls filesystem, network, and
   clock access per-script.
 - Language-agnostic: any language that compiles to WASM (Rust, C, AssemblyScript,
   Go) can target the scripting layer.
-- Deterministic resource limits via timeout and memory cap.
+- Deterministic CPU limit via fuel.
 
 **Negative**
 
@@ -52,7 +54,9 @@ Key implementation details (`script.rs`):
   all interaction goes through serialized messages, adding latency.
 - Async tokio runtime is required even for synchronous script calls, adding
   a dependency and scheduling complexity.
-- kavach does not yet expose a memory-limit setter on `SandboxConfigBuilder`;
-  the 16 MB cap is documented intent, not yet enforced upstream.
+- kavach has no working memory limit; the 16 MB cap is documented intent.
+- kavach 1.0.1 is the last Rust release and requires wasmtime 42, which no longer
+  gets security fixes. The sandbox is not safe for untrusted mods until this is
+  replaced. See the [threat model](../development/threat-model.md).
 - WASM module compilation has a cold-start cost; the first call to a new
   script is slower than subsequent calls.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run criterion benchmarks, append results to CSV history, and generate benchmarks.md
-# with three-point tracking: baseline, previous, latest.
+# Run every criterion benchmark suite, append results to CSV history, and generate
+# benchmarks.md with three-point tracking: baseline, previous, latest.
 #
 # Usage:
 #   ./scripts/bench-history.sh              # defaults to bench-history.csv
@@ -13,6 +13,11 @@ BENCHMARKS_MD="benchmarks.md"
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
+
+# Numbers from uncommitted code must not look like numbers of the commit below them.
+if [ -n "$(git status --porcelain -- src benches Cargo.toml Cargo.lock 2>/dev/null)" ]; then
+    COMMIT="${COMMIT}-dirty"
+fi
 
 # Create header if file doesn't exist
 if [ ! -f "$HISTORY_FILE" ]; then
@@ -28,12 +33,18 @@ echo "║  date:   $TIMESTAMP   ║"
 echo "╚══════════════════════════════════════════╝"
 echo ""
 
-# Run benchmarks and capture output, stripping ANSI escape codes
-BENCH_OUTPUT=$(cargo bench --bench engine 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+# Run benchmarks and capture output, stripping ANSI escape codes. The suites have
+# required-features, so without --all-features cargo refuses to build them.
+BENCH_STATUS=0
+BENCH_OUTPUT=$(cargo bench --all-features --benches 2>&1 | sed 's/\x1b\[[0-9;]*m//g') || BENCH_STATUS=$?
 
-# Show full output
+# Show full output, also when cargo failed
 echo "$BENCH_OUTPUT"
 echo ""
+if [ "$BENCH_STATUS" -ne 0 ]; then
+    echo "error: cargo bench failed (exit ${BENCH_STATUS}); nothing recorded" >&2
+    exit "$BENCH_STATUS"
+fi
 
 # Collect results for CSV and markdown
 declare -a BENCH_NAMES=()
@@ -74,6 +85,10 @@ while IFS= read -r line; do
 done <<< "$BENCH_OUTPUT"
 
 COUNT=${#BENCH_NAMES[@]}
+if [ "$COUNT" -eq 0 ]; then
+    echo "error: no benchmark results found in the output; nothing recorded" >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Three-point tracking: baseline (first run), previous, latest
@@ -115,9 +130,14 @@ format_ns() {
     }'
 }
 
+# Helper: commit of the run with a specific timestamp
+commit_of() {
+    awk -F, -v ts="$1" '$1 == ts { print $2; exit }' "$HISTORY_FILE"
+}
+
 # Get baseline and latest commit info
-BASELINE_COMMIT=$(grep "^${BASELINE_TS}," "$HISTORY_FILE" | head -1 | cut -d',' -f2)
-LATEST_COMMIT=$(grep "^${LATEST_TS}," "$HISTORY_FILE" | head -1 | cut -d',' -f2)
+BASELINE_COMMIT=$(commit_of "$BASELINE_TS")
+LATEST_COMMIT=$(commit_of "$LATEST_TS")
 
 # Generate benchmarks.md with three-point tracking
 {
@@ -129,7 +149,7 @@ LATEST_COMMIT=$(grep "^${LATEST_TS}," "$HISTORY_FILE" | head -1 | cut -d',' -f2)
     echo "|-------|------|--------|"
     echo "| Baseline | ${BASELINE_TS} | \`${BASELINE_COMMIT}\` |"
     if [ -n "$PREV_TS" ] && [ "$PREV_TS" != "$BASELINE_TS" ] && [ "$PREV_TS" != "$LATEST_TS" ]; then
-        PREV_COMMIT=$(grep "^${PREV_TS}," "$HISTORY_FILE" | head -1 | cut -d',' -f2)
+        PREV_COMMIT=$(commit_of "$PREV_TS")
         echo "| Previous | ${PREV_TS} | \`${PREV_COMMIT}\` |"
     fi
     echo "| Latest | ${LATEST_TS} | \`${LATEST_COMMIT}\` |"
@@ -138,8 +158,9 @@ LATEST_COMMIT=$(grep "^${LATEST_TS}," "$HISTORY_FILE" | head -1 | cut -d',' -f2)
     CURRENT_GROUP=""
     for i in $(seq 0 $((COUNT - 1))); do
         NAME="${BENCH_NAMES[$i]}"
-        GROUP=$(echo "$NAME" | cut -d'/' -f1)
-        BENCH=$(echo "$NAME" | cut -d'/' -f2)
+        # Groups can contain a slash ("biology/plant/seed"): the last part is the benchmark
+        GROUP="${NAME%/*}"
+        BENCH="${NAME##*/}"
 
         if [ "$GROUP" != "$CURRENT_GROUP" ]; then
             if [ -n "$CURRENT_GROUP" ]; then

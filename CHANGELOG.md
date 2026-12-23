@@ -2,6 +2,110 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-12-23
+
+Update to Rust 1.100 and current dependencies, plus a full P(-1) audit of all
+modules. There are 115 new unit tests; most of them fail on the 1.0.0 code.
+
+### Breaking
+- **audio** — `SoundSource` has a new public field, `fading_out`. Migration: add `fading_out: false` to struct literals, or end them with `..SoundSource::default()`. Saved sources still load
+- **voice** — `process_speech_requests` and `process_vocalize_requests` return the accepted requests as a `Vec`. They used to drop the text, so nothing could be synthesized. Migration: use the result, or discard it with `let _ =`
+- **scene** — `set_parent` returns an error if it would make an entity its own ancestor, or if either entity is not alive. Migration: handle the error; cycles used to end in a stack overflow
+- **asset** — `AsyncAssetLoader` rejects files outside the working directory, as `AssetRegistry` already did. Migration: start the game in the directory that holds its assets
+- **toolchain** — the minimum supported Rust version is 1.100. None was declared before
+
+### Added
+- **scene** — `despawn_recursive` despawns an entity with all its descendants and their physics bodies
+- **audio** — `SoundSource::play` starts a source at full level, also after a fade out
+- **scene** — `load_scene_file` reads a scene file of at most 10 MB and refuses pipes and devices
+- **scene** — `validate_scene` lists mistakes that spawning papers over: unknown prefabs, body types and collider shapes, duplicate prefab names, bad numbers
+- **benches** — transform propagation, frustum culling and the physics step
+
+### Changed
+- **deps** — all dependencies updated within their major version, among them impetus 1.4, soorat 1.2, goonj 1.4, hoosh 1.3, raasta 1.1, itihas 1.5, toml 1.2 and tokio 1.55. `cargo audit` reports 35 vulnerabilities, down from 76; all of them are in wasmtime 42, see *Security*
+- **cli** — `kiran check` runs `validate_scene`, prints the problems and exits with an error if there are any. Entity counts include children
+- **reload** — `SceneReloader::load_and_watch` on a file that is already loaded replaces its entities. It used to spawn a second set
+- **physics** — changes to `PhysicsPosition` and `Velocity` move the body on the next `physics_step`. They used to be overwritten or ignored, so kinematic bodies could not be moved. Each axis counts on its own: setting the horizontal speed keeps a jump impulse. A component added after the first step is filled in from the engine
+- **physics** — removing a body wakes what it touched and publishes `PhysicsCollisionEvent::Stopped`
+- **asset** — `validate_asset_path` rejects paths it cannot resolve. It used to accept them
+- **scripting** — a script that fails keeps its state. The message payload used to replace it
+- **scripting** — documented what kavach 1.0 does not do: it has no memory limit, does not capture output and cannot pass data to or from a module
+- **world** — documented that `Scheduler::run_parallel` has no effect
+- **ci** — the MSRV job builds with Rust 1.100. It named 1.85, but `rust-toolchain.toml` made it use stable. The fuzz targets are compiled, and a failing benchmark run fails its job
+- **release** — the release workflow compares the tag with `VERSION`, `Cargo.toml` and the changelog before it builds anything, attaches the binaries with checksums to the GitHub release, and uses the changelog as release notes. Only the job that creates the release can write to the repository
+- **advisories** — `cargo audit` and `cargo deny` ignore the 35 open wasmtime 42 advisories by ID, because no Rust release of kavach will fix them. `cargo deny` also ignores six about unmaintained indirect dependencies. New advisories still fail
+- **deny.toml** — a local `cargo deny check` covers optional dependencies, as CI already did. It used to pass over them
+- **cargo** — `serde_json` is only pulled in by the `ai` and `multiplayer` features
+- **cargo** — added `rust-version` and docs.rs metadata; removed `homepage`, which repeated `repository`
+
+### Fixed
+
+#### Core
+- **world** — components of a despawned entity could be read, changed and removed through its old handle once the slot was reused
+- **world** — a slot whose generation counter overflowed made old handles valid again; it is now retired
+- **world** — a resource change in the same tick as `clear_resource_changed` went unnoticed
+- **world** — `Commands` that name an entity despawned in the meantime are skipped
+- **world** — `ChangeTracker` mixed up an entity with a later one in the same slot
+- **world** — a NaN or infinite frame time stopped `GameClock` for good; a zero timestep made `while clock.consume_fixed()` endless
+- **archetype** — inserting an entity twice, or one type twice, put rows and entities out of step
+- **job** — a panicking job killed its worker and made `JobPool::scope` wait forever; calling `scope` from a job could deadlock; failing to start a thread panicked
+- **profiler** — a history size of 0 or a negative threshold panicked
+- **input** — `action_axis` ignored mouse and gamepad buttons; axis bindings never counted as just pressed
+- **animation** — finishing a transition reset the trigger of another one with the same target; a transition to a missing state is ignored
+
+#### Scenes and assets
+- **scene** — `propagate_transforms` overflowed the stack on parent cycles and on deep hierarchies
+- **scene** — children of an entity without `Transform` never got a `GlobalTransform`
+- **scene** — `save_scene` lost children, sounds, physics and positions held only in `Transform` or `PhysicsPosition`. Hierarchies too deep to load again are an error
+- **scene** — `instance_scene` with a dead parent left half of the scene behind
+- **reload** — `apply_scene_diff` ignored prefabs, children, sounds and physics, and mixed up entities with the same name. It now changes only what the scene defines: what the game attached or reparented stays, and so does a sound or physics body whose definition is the same
+- **reload** — reloading a scene left the children of the old entities behind; a file replaced by one with an older modification time was not noticed; a scene that failed to load on reload was not logged
+- **asset** — `AsyncAssetLoader` loaded the newest request first; the size limit was not enforced while reading
+
+#### Integrations
+- **physics** — bodies of despawned entities stayed in the simulation; registering an entity twice left its first body behind
+- **physics** — debug shapes ignored the offset of a collider
+- **audio** — `fade_out` faded back in; a deserialized source was silent; NaN reached the mixer
+- **render** — `AABB::is_visible` culled large boxes around the camera or across the view; `view_matrix` was NaN when looking straight up or at its own position, and `FlyController::right` when looking straight up or down
+- **gpu** — `ColorGrading::exposure` had no effect
+- **net** — a trimmed sequence number was accepted a second time; retransmits came in random order; a delta missed a change of owner; interpolation started at the origin
+- **scripting** — `exec_wasm` and dropping the engine panicked on a thread of a tokio runtime; failures were silent
+- **ai** — an error reply from daimon counted as a successful registration, with the ID "unknown"; requests had no time limit
+- **navigation** — an agent with an arrival radius of 0 never arrived; a NaN position used up the whole path
+- **dynamics** — compression never yielded a material; cooling went below absolute zero
+- **fluids** — `FluidEmitter` ignored `max_particles`; a failing step was silent
+
+#### Tooling
+- **bench-history.sh** — reported success when the benchmarks failed to run, left out benchmarks with three-part names, and stopped before writing `benchmarks.md`
+- **fuzz** — `fuzz_input` did not compile
+
+### Security
+- **scripting** — do not run untrusted WASM modules. kavach 1.0.1 is its last Rust release and requires wasmtime 42, which has 35 open advisories, sandbox escapes among them, and gets no more fixes. Not fixed; see the [threat model](docs/development/threat-model.md)
+- **scripting** — `exec_wasm` runs the resolved path it checked, not the original one, which leaves less room to swap in a symbolic link
+- **reload** — `SceneReloader` checks a path again on every reload
+- **asset** — `AsyncAssetLoader` checks a path right before reading it
+- **net** — entities with NaN or infinite positions are taken out of messages, both when building and when receiving them; the inbox is limited to 64 MB. 4096 messages of a megabyte each used to fit
+- **ai** — an agent ID from the network cannot change the path of a request
+- **pool** — `FrameArena::alloc_slice` returned misaligned slices, and its size check could overflow. Both were undefined behaviour reachable from safe code
+
+### Performance
+
+Medians of the 1.0.0 and 1.1.0 benchmarks run in turns on a busy machine;
+differences below about 20% are noise.
+
+- job/scope_1000_jobs: 517 µs → 39.8 µs (−92%)
+- job/scope_100_jobs: 144 µs → 7.7 µs (−95%)
+- render/fly_controller_move: 35 ns → 7.3 ns (−79%)
+
+Fixes that cost time:
+
+- asset/register_100_assets: 1.00 ms → 4.76 ms. The files do not exist, and paths of missing files are now checked too
+- scene/spawn_10_entities: 3.0 µs → 6.2 µs, and scene/spawn_100_entities: 32 µs → 46 µs. Entities remember their definition, which reloading needs
+- reload/diff_update_10: 10.1 µs → 19.5 µs. Children, sounds and physics are compared
+- physics/step_100_bodies: 105 µs → 130 µs. Changed components are handed to the engine
+- hierarchy/propagate_1000_transforms: 192 µs → 258 µs. Safe on cycles and deep hierarchies
+- render/aabb_is_visible_100: 2.1 µs → 3.2 µs, and render/camera_view_projection: 45 ns → 86 ns. Correct in the cases listed under Fixed
+
 ## [1.0.0] - 2026-04-01
 
 ### Added

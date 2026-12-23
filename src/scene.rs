@@ -3,9 +3,14 @@
 //! Defines the scene file format and provides helpers to load scenes from
 //! TOML strings and spawn their entities into a [`World`].
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
+
 use hisab::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::asset::read_limited;
 use crate::world::{Entity, KiranError, World};
 
 // ---------------------------------------------------------------------------
@@ -119,7 +124,8 @@ fn default_true() -> bool {
 pub struct PrefabDef {
     /// Template name (referenced by EntityDef::prefab).
     pub name: String,
-    /// Default position.
+    /// Default position. An entity at the origin takes this over; the format
+    /// cannot tell "at the origin" from "not set".
     #[serde(default)]
     pub position: [f32; 3],
     /// Default light intensity.
@@ -213,38 +219,58 @@ impl Default for GlobalTransform {
 
 /// Propagate local transforms through the parent-child hierarchy.
 /// Call once per frame after scene mutations.
+///
+/// Sets the [`GlobalTransform`] of every entity that has a [`Transform`] or an
+/// ancestor with one. An entity without a [`Transform`] passes its parent's on
+/// unchanged. An entity whose parent was despawned counts as a root.
 pub fn propagate_transforms(world: &mut World) {
-    // Collect root entities (no parent) that have Transform
-    let roots: Vec<Entity> = world
-        .query::<Transform>()
-        .iter()
-        .filter(|(e, _)| !world.has_component::<Parent>(*e))
-        .map(|(e, _)| *e)
-        .collect();
+    let is_root = |entity: Entity| {
+        world
+            .get_component::<Parent>(entity)
+            .is_none_or(|parent| !world.is_alive(parent.0))
+    };
+    // Entities still to visit, with the global matrix of their parent. A subtree
+    // can start below a root without a Transform.
+    let mut stack: Vec<(Entity, Option<hisab::Mat4>)> = Vec::new();
+    for (entity, _) in world.query::<Transform>() {
+        if is_root(entity) {
+            stack.push((entity, None));
+        }
+    }
+    for (entity, _) in world.query::<Children>() {
+        if is_root(entity) && !world.has_component::<Transform>(entity) {
+            stack.push((entity, None));
+        }
+    }
 
-    for root in roots {
-        propagate_recursive(world, root, hisab::Mat4::IDENTITY);
+    while let Some((entity, parent)) = stack.pop() {
+        let local = world.get_component::<Transform>(entity).map(|t| t.matrix());
+        let global = match (parent, local) {
+            (Some(parent), Some(local)) => Some(parent * local),
+            (parent, local) => local.or(parent),
+        };
+        // An entity has one Parent, so following only children that point back
+        // cannot run in circles.
+        if let Some(children) = world.get_component::<Children>(entity) {
+            stack.extend(
+                children
+                    .0
+                    .iter()
+                    .filter(|&&child| is_child_of(world, child, entity))
+                    .map(|&child| (child, global)),
+            );
+        }
+        if let Some(global) = global {
+            let _ = world.insert_component(entity, GlobalTransform(global));
+        }
     }
 }
 
-fn propagate_recursive(world: &mut World, entity: Entity, parent_matrix: hisab::Mat4) {
-    let local_matrix = world
-        .get_component::<Transform>(entity)
-        .map(|t| t.matrix())
-        .unwrap_or(hisab::Mat4::IDENTITY);
-
-    let global = parent_matrix * local_matrix;
-    let _ = world.insert_component(entity, GlobalTransform(global));
-
-    // Get children list (clone to avoid borrow conflict)
-    let children = world
-        .get_component::<Children>(entity)
-        .map(|c| c.0.clone())
-        .unwrap_or_default();
-
-    for child in children {
-        propagate_recursive(world, child, global);
-    }
+/// Whether `child` is alive and names `parent` as its parent.
+fn is_child_of(world: &World, child: Entity, parent: Entity) -> bool {
+    world
+        .get_component::<Parent>(child)
+        .is_some_and(|p| p.0 == parent)
 }
 
 /// Name component — a human-readable label for an entity.
@@ -329,22 +355,26 @@ impl Material {
 // ---------------------------------------------------------------------------
 
 /// Set `child`'s parent to `parent`, updating both Parent and Children components.
-/// Returns an error if child == parent (self-parenting).
+///
+/// Returns an error, and changes nothing, if either entity is not alive or if
+/// `parent` is `child` itself or one of its descendants.
 pub fn set_parent(world: &mut World, child: Entity, parent: Entity) -> Result<(), KiranError> {
     if child == parent {
         return Err(KiranError::Scene("cannot parent entity to itself".into()));
     }
-    // Remove from old parent's children list
-    if let Some(old_parent) = world.get_component::<Parent>(child).map(|p| p.0)
-        && let Some(children) = world.get_component_mut::<Children>(old_parent)
-    {
-        children.0.retain(|&e| e != child);
+    for entity in [child, parent] {
+        if !world.is_alive(entity) {
+            return Err(KiranError::EntityNotFound(entity));
+        }
+    }
+    if has_ancestor(world, parent, |ancestor| ancestor == child) {
+        return Err(KiranError::Scene(format!(
+            "cannot parent entity {child} to its descendant {parent}"
+        )));
     }
 
-    // Set new parent
+    remove_parent(world, child);
     world.insert_component(child, Parent(parent))?;
-
-    // Add to new parent's children list
     if let Some(children) = world.get_component_mut::<Children>(parent) {
         if !children.0.contains(&child) {
             children.0.push(child);
@@ -354,6 +384,70 @@ pub fn set_parent(world: &mut World, child: Entity, parent: Entity) -> Result<()
     }
 
     Ok(())
+}
+
+/// Whether some ancestor of `entity` matches.
+fn has_ancestor(world: &World, entity: Entity, matches: impl Fn(Entity) -> bool) -> bool {
+    let mut current = entity;
+    // Parent components can be written directly, so do not rely on the chain
+    // being free of cycles.
+    for _ in 0..world.entity_count() {
+        match world.get_component::<Parent>(current) {
+            Some(parent) if matches(parent.0) => return true,
+            Some(parent) => current = parent.0,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Despawn an entity together with all its descendants, and take it off its
+/// parent's [`Children`] list.
+///
+/// [`World::despawn`] knows nothing about the hierarchy: it leaves the children
+/// alive, with a [`Parent`] that no longer exists. With the `physics` feature, the
+/// bodies of the entities are removed too.
+pub fn despawn_recursive(world: &mut World, entity: Entity) -> Result<(), KiranError> {
+    if !world.is_alive(entity) {
+        return world.despawn(entity);
+    }
+    remove_parent(world, entity);
+    let mut despawned = Vec::new();
+    let mut stack = vec![entity];
+    while let Some(entity) = stack.pop() {
+        if let Some(children) = world.get_component::<Children>(entity) {
+            stack.extend(
+                children
+                    .0
+                    .iter()
+                    .filter(|&&child| is_child_of(world, child, entity)),
+            );
+        }
+        // A Children list can name an entity twice.
+        if world.is_alive(entity) {
+            world.despawn(entity)?;
+            despawned.push(entity);
+        }
+    }
+    unregister_bodies(world, &despawned);
+    Ok(())
+}
+
+/// Take entities out of the physics simulation now. The next `physics_step` would
+/// do it as well, but until then a raycast could still hit them.
+fn unregister_bodies(world: &mut World, entities: &[Entity]) {
+    #[cfg(feature = "physics")]
+    {
+        use crate::physics::PhysicsEngine;
+        let registered = world
+            .get_resource::<PhysicsEngine>()
+            .is_some_and(|engine| entities.iter().any(|&e| engine.body_handle(e).is_some()));
+        if registered && let Some(engine) = world.get_resource_mut::<PhysicsEngine>() {
+            engine.unregister_all(entities);
+        }
+    }
+    #[cfg(not(feature = "physics"))]
+    let _ = (world, entities);
 }
 
 /// Remove `child` from its parent, clearing the Parent component.
@@ -373,11 +467,17 @@ pub fn remove_parent(world: &mut World, child: Entity) {
 /// Maximum allowed scene TOML input size (10 MB).
 const MAX_SCENE_TOML_SIZE: usize = 10 * 1024 * 1024;
 
+/// Values of [`PhysicsDef::body_type`].
+const BODY_TYPES: [&str; 3] = ["dynamic", "static", "kinematic"];
+
+/// Values of [`ColliderDef::shape`].
+const COLLIDER_SHAPES: [&str; 4] = ["ball", "box", "capsule", "segment"];
+
 /// Parse a TOML string into a [`SceneDefinition`].
 ///
 /// Rejects inputs larger than 10 MB to prevent resource exhaustion.
-/// The `toml` 1.x crate enforces a default recursion limit of 128, which
-/// provides adequate protection against deeply nested structures.
+/// The `toml` crate limits how deep tables and arrays can be nested, so a scene
+/// cannot overflow the stack.
 pub fn load_scene(toml_str: &str) -> Result<SceneDefinition, KiranError> {
     if toml_str.len() > MAX_SCENE_TOML_SIZE {
         tracing::warn!(
@@ -394,50 +494,224 @@ pub fn load_scene(toml_str: &str) -> Result<SceneDefinition, KiranError> {
     toml::from_str(toml_str).map_err(|e| KiranError::Scene(e.to_string()))
 }
 
+/// Read and parse a scene file.
+///
+/// Fails if the path is not a regular file or holds more than 10 MB, without
+/// reading it into memory. The path is not restricted to the working directory;
+/// check untrusted paths with
+/// [`validate_asset_path`](crate::asset::validate_asset_path).
+pub fn load_scene_file(path: impl AsRef<Path>) -> Result<SceneDefinition, KiranError> {
+    let path = path.as_ref();
+    let failed = |e: &dyn std::fmt::Display| {
+        KiranError::Scene(format!("failed to read {}: {e}", path.display()))
+    };
+    let bytes = read_limited(path, MAX_SCENE_TOML_SIZE as u64).map_err(|e| failed(&e))?;
+    load_scene(std::str::from_utf8(&bytes).map_err(|e| failed(&e))?)
+}
+
+/// List the mistakes in a scene that spawning would paper over with a default.
+///
+/// Reports unknown prefabs, duplicate prefab names, unknown body types and
+/// collider shapes, and numbers that are not finite or make no sense. Empty if
+/// there is nothing to report.
+///
+/// # Examples
+///
+/// ```
+/// use kiran::scene::{load_scene, validate_scene};
+///
+/// let scene = load_scene(r#"
+/// name = "Level"
+/// [[entities]]
+/// name = "Lamp"
+/// prefab = "lmap"
+/// "#).unwrap();
+/// assert_eq!(validate_scene(&scene), ["entity 'Lamp': unknown prefab 'lmap'"]);
+/// ```
+#[must_use]
+pub fn validate_scene(scene: &SceneDefinition) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut prefab_names = HashSet::new();
+    for prefab in &scene.prefabs {
+        let first = problems.len();
+        if !prefab_names.insert(prefab.name.as_str()) {
+            problems.push("name is used more than once".into());
+        }
+        check_numbers(
+            &prefab.position,
+            prefab.light_intensity,
+            prefab.material.as_ref(),
+            &mut problems,
+        );
+        if problems.len() > first {
+            name_owner(&mut problems[first..], &format!("prefab '{}'", prefab.name));
+        }
+    }
+
+    let mut visited: Vec<(Option<usize>, &EntityDef)> = Vec::new();
+    let mut stack: Vec<(Option<usize>, &EntityDef)> =
+        scene.entities.iter().rev().map(|def| (None, def)).collect();
+    while let Some((parent, def)) = stack.pop() {
+        let index = visited.len();
+        visited.push((parent, def));
+        let first = problems.len();
+        if let Some(prefab) = &def.prefab
+            && !prefab_names.contains(prefab.as_str())
+        {
+            problems.push(format!("unknown prefab '{prefab}'"));
+        }
+        check_numbers(
+            &def.position,
+            def.light_intensity,
+            def.material.as_ref(),
+            &mut problems,
+        );
+        if let Some(sound) = &def.sound
+            && !(sound.volume.is_finite() && sound.volume >= 0.0)
+        {
+            problems.push(format!("bad sound volume {}", sound.volume));
+        }
+        if let Some(physics) = &def.physics {
+            check_physics(physics, &mut problems);
+        }
+        // The path is only built when it is needed: names can be long and many.
+        if problems.len() > first {
+            let path = entity_path(&visited, index);
+            name_owner(&mut problems[first..], &format!("entity '{path}'"));
+        }
+        stack.extend(def.children.iter().rev().map(|child| (Some(index), child)));
+    }
+    problems
+}
+
+/// Put the owner in front of each problem.
+fn name_owner(problems: &mut [String], owner: &str) {
+    for problem in problems {
+        problem.insert_str(0, ": ");
+        problem.insert_str(0, owner);
+    }
+}
+
+/// The names from the root down to an entity. If that gets long, a name is cut at its
+/// end and the ones in front are left out, both marked with `…`.
+fn entity_path(visited: &[(Option<usize>, &EntityDef)], index: usize) -> String {
+    let mut room = 200;
+    let mut names = Vec::new();
+    let mut current = Some(index);
+    while let Some(index) = current {
+        if room == 0 {
+            names.push(Cow::Borrowed("…"));
+            break;
+        }
+        let (parent, def) = visited[index];
+        let name = match def.name.char_indices().nth(room) {
+            Some((end, _)) => {
+                room = 0;
+                Cow::Owned(format!("{}…", &def.name[..end]))
+            }
+            None => {
+                room -= def.name.chars().count();
+                Cow::Borrowed(def.name.as_str())
+            }
+        };
+        names.push(name);
+        current = parent;
+    }
+    names.reverse();
+    names.join("/")
+}
+
+fn check_numbers(
+    position: &[f32; 3],
+    light: Option<f32>,
+    material: Option<&Material>,
+    problems: &mut Vec<String>,
+) {
+    if !position.iter().all(|v| v.is_finite()) {
+        problems.push(format!("position {position:?} is not finite"));
+    }
+    if let Some(light) = light
+        && !(light.is_finite() && light >= 0.0)
+    {
+        problems.push(format!("bad light intensity {light}"));
+    }
+    if let Some(material) = material
+        && !material
+            .color
+            .iter()
+            .chain([&material.metallic, &material.roughness])
+            .all(|v| v.is_finite())
+    {
+        problems.push("material has a value that is not finite".into());
+    }
+}
+
+fn check_physics(physics: &PhysicsDef, problems: &mut Vec<String>) {
+    if !BODY_TYPES.contains(&physics.body_type.as_str()) {
+        problems.push(format!("unknown body type '{}'", physics.body_type));
+    }
+    let collider = &physics.collider;
+    if !COLLIDER_SHAPES.contains(&collider.shape.as_str()) {
+        problems.push(format!("unknown collider shape '{}'", collider.shape));
+    }
+    let sizes = [collider.radius, collider.half_height]
+        .into_iter()
+        .flatten()
+        .chain(collider.half_extents.into_iter().flatten());
+    if !sizes.into_iter().all(|v| v.is_finite() && v > 0.0) {
+        problems.push("collider sizes must be positive".into());
+    }
+    let mut points = [collider.point_a, collider.point_b].into_iter().flatten();
+    if !points.all(|p| p.iter().all(|v| v.is_finite())) {
+        problems.push("collider point is not finite".into());
+    }
+}
+
+/// How many levels of entities [`save_scene`] writes. The `toml` crate reads keys of
+/// fewer than 80 parts back, and an entity needs up to two more for its details.
+const MAX_SAVE_DEPTH: usize = 77;
+
 /// Save a world's entities back to a TOML scene string.
+///
+/// Children are saved below their parent, whether or not they are in `entities`.
+/// Written are the name, position, light, tags, material, sound and physics body
+/// of an entity, as far as the scene format covers them.
+///
+/// The position is that of the [`Position`] component. Without one, it is that of
+/// the `PhysicsPosition` or else the [`Transform`]. Physics does not update
+/// [`Position`]: copy it over first to save where a body has moved to.
+///
+/// Returns an error if the hierarchy is more than 77 levels deep: [`load_scene`]
+/// might not read it back.
 pub fn save_scene(
     world: &World,
     entities: &[Entity],
     name: &str,
 ) -> std::result::Result<String, KiranError> {
-    let mut entity_defs = Vec::new();
-
-    for &entity in entities {
-        if !world.is_alive(entity) {
-            continue;
+    let listed: Vec<Entity> = entities
+        .iter()
+        .copied()
+        .filter(|&entity| world.is_alive(entity))
+        .collect();
+    // An entity below another one of the list is saved there.
+    let mut below = HashSet::new();
+    let mut stack = listed.clone();
+    while let Some(entity) = stack.pop() {
+        for child in linked_children(world, entity) {
+            if below.insert(child) {
+                stack.push(child);
+            }
         }
-        let entity_name = world
-            .get_component::<Name>(entity)
-            .map(|n| n.0.clone())
-            .unwrap_or_else(|| format!("entity_{}", entity.index()));
-
-        let position = world
-            .get_component::<Position>(entity)
-            .map(|p| [p.0.x, p.0.y, p.0.z])
-            .unwrap_or([0.0, 0.0, 0.0]);
-
-        let light_intensity = world
-            .get_component::<LightComponent>(entity)
-            .map(|l| l.intensity);
-
-        let tags = world
-            .get_component::<Tags>(entity)
-            .map(|t| t.0.clone())
-            .unwrap_or_default();
-
-        let material = world.get_component::<Material>(entity).cloned();
-
-        entity_defs.push(EntityDef {
-            name: entity_name,
-            position,
-            light_intensity,
-            tags,
-            material,
-            children: vec![],
-            prefab: None,
-            sound: None,
-            physics: None,
-        });
+    }
+    // The second pass only finds something if Parent and Children were written by
+    // hand and form a circle.
+    let roots = listed.iter().filter(|entity| !below.contains(entity));
+    let mut saved = HashSet::new();
+    let mut entity_defs = Vec::new();
+    for &entity in roots.chain(&listed) {
+        if saved.insert(entity) {
+            entity_defs.push(entity_def(world, entity, 1, &mut saved)?);
+        }
     }
 
     let scene = SceneDefinition {
@@ -450,17 +724,175 @@ pub fn save_scene(
     toml::to_string(&scene).map_err(|e| KiranError::Scene(e.to_string()))
 }
 
+/// The live entities on an entity's [`Children`] list that name it as their parent.
+fn linked_children(world: &World, entity: Entity) -> impl Iterator<Item = Entity> {
+    world
+        .get_component::<Children>(entity)
+        .into_iter()
+        .flat_map(|children| children.0.iter().copied())
+        .filter(move |&child| is_child_of(world, child, entity))
+}
+
+/// Describe an entity and its descendants in terms of the scene format.
+fn entity_def(
+    world: &World,
+    entity: Entity,
+    depth: usize,
+    saved: &mut HashSet<Entity>,
+) -> Result<EntityDef, KiranError> {
+    if depth > MAX_SAVE_DEPTH {
+        return Err(KiranError::Scene(format!(
+            "cannot save entity {entity}: more than {MAX_SAVE_DEPTH} levels deep"
+        )));
+    }
+    let mut children = Vec::new();
+    for child in linked_children(world, entity) {
+        if saved.insert(child) {
+            children.push(entity_def(world, child, depth + 1, saved)?);
+        }
+    }
+
+    Ok(EntityDef {
+        name: world
+            .get_component::<Name>(entity)
+            .map(|n| n.0.clone())
+            .unwrap_or_else(|| format!("entity_{}", entity.index())),
+        position: world
+            .get_component::<Position>(entity)
+            .map(|p| p.0.to_array())
+            .or_else(|| body_position(world, entity))
+            .or_else(|| {
+                world
+                    .get_component::<Transform>(entity)
+                    .map(|t| t.position.to_array())
+            })
+            .unwrap_or_default(),
+        light_intensity: world
+            .get_component::<LightComponent>(entity)
+            .map(|l| l.intensity),
+        tags: world
+            .get_component::<Tags>(entity)
+            .map(|t| t.0.clone())
+            .unwrap_or_default(),
+        material: world.get_component::<Material>(entity).cloned(),
+        children,
+        prefab: None,
+        sound: sound_def(world, entity),
+        physics: physics_def(world, entity),
+    })
+}
+
+#[cfg(feature = "physics")]
+fn body_position(world: &World, entity: Entity) -> Option<[f32; 3]> {
+    world
+        .get_component::<crate::physics::PhysicsPosition>(entity)
+        .map(|p| p.position.map(|v| v as f32))
+}
+
+#[cfg(not(feature = "physics"))]
+fn body_position(_world: &World, _entity: Entity) -> Option<[f32; 3]> {
+    None
+}
+
+#[cfg(feature = "audio")]
+fn sound_def(world: &World, entity: Entity) -> Option<SoundDef> {
+    let sound = world.get_component::<crate::audio::SoundSource>(entity)?;
+    Some(SoundDef {
+        source: sound.source.clone(),
+        volume: sound.volume,
+        spatial: sound.spatial,
+        looping: sound.looping,
+    })
+}
+
+#[cfg(not(feature = "audio"))]
+fn sound_def(_world: &World, _entity: Entity) -> Option<SoundDef> {
+    None
+}
+
+#[cfg(feature = "physics")]
+fn physics_def(world: &World, entity: Entity) -> Option<PhysicsDef> {
+    use crate::physics::{Collider, RigidBody};
+    use impetus::{BodyType, ColliderShape};
+
+    let body = world.get_component::<RigidBody>(entity)?;
+    let shape = &world.get_component::<Collider>(entity)?.shape;
+    let mut collider = ColliderDef {
+        shape: String::new(),
+        radius: None,
+        half_extents: None,
+        half_height: None,
+        point_a: None,
+        point_b: None,
+    };
+    collider.shape = match shape {
+        ColliderShape::Ball { radius } => {
+            collider.radius = Some(*radius);
+            "ball"
+        }
+        ColliderShape::Box { half_extents } => {
+            collider.half_extents = Some(*half_extents);
+            "box"
+        }
+        ColliderShape::Capsule {
+            half_height,
+            radius,
+        } => {
+            collider.half_height = Some(*half_height);
+            collider.radius = Some(*radius);
+            "capsule"
+        }
+        ColliderShape::Segment { a, b } => {
+            collider.point_a = Some(*a);
+            collider.point_b = Some(*b);
+            "segment"
+        }
+        _ => {
+            tracing::warn!(%entity, "collider shape has no scene format, physics body not saved");
+            return None;
+        }
+    }
+    .into();
+    let body_type = match body.body_type {
+        BodyType::Static => "static",
+        BodyType::Kinematic => "kinematic",
+        _ => "dynamic",
+    };
+    Some(PhysicsDef {
+        body_type: body_type.into(),
+        collider,
+    })
+}
+
+#[cfg(not(feature = "physics"))]
+fn physics_def(_world: &World, _entity: Entity) -> Option<PhysicsDef> {
+    None
+}
+
 /// Spawn a prefab (scene definition) as a child of an existing entity at runtime.
+///
+/// Returns an error, and spawns nothing, if `parent` is not alive.
 pub fn instance_scene(
     world: &mut World,
     scene: &SceneDefinition,
     parent: Option<Entity>,
 ) -> std::result::Result<Vec<Entity>, KiranError> {
+    if let Some(parent) = parent
+        && !world.is_alive(parent)
+    {
+        return Err(KiranError::EntityNotFound(parent));
+    }
     let mut spawned = Vec::with_capacity(scene.entities.len());
-    for def in &scene.entities {
-        let entity = spawn_entity_def(world, def, &scene.prefabs, parent)?;
+    for (index, def) in scene.entities.iter().enumerate() {
+        let entity = spawn_entity_def(world, def, &scene.prefabs, None, index)?;
+        // Set here and not by the definition: a diff of the parent's scene must not
+        // take the instance for one of its own children.
+        if let Some(parent) = parent {
+            set_parent(world, entity, parent)?;
+        }
         spawned.push(entity);
     }
+    tracing::debug!(scene = %scene.name, roots = spawned.len(), "spawned scene");
     Ok(spawned)
 }
 
@@ -468,153 +900,417 @@ pub fn instance_scene(
 ///
 /// Returns the list of top-level spawned [`Entity`] handles.
 /// Child entities are spawned recursively with Parent/Children components.
+///
+/// A mistake in the definition, such as an unknown prefab, is logged and replaced
+/// by a default. Use [`validate_scene`] to find them beforehand.
 pub fn spawn_scene(world: &mut World, scene: &SceneDefinition) -> Result<Vec<Entity>, KiranError> {
-    let mut spawned = Vec::with_capacity(scene.entities.len());
+    instance_scene(world, scene, None)
+}
 
-    for def in &scene.entities {
-        let entity = spawn_entity_def(world, def, &scene.prefabs, None)?;
-        spawned.push(entity);
+/// Marks an entity that a scene definition spawned, and records where it belongs. A
+/// changed sound or physics definition is compared with the one recorded here and not
+/// with the current state, so that what the game changed about them at runtime stays.
+#[derive(Debug, Clone, PartialEq)]
+struct SceneOrigin {
+    /// The top-level entity that this one was defined below, or itself. Leads to it
+    /// even if the game despawned the entities in between.
+    root: Entity,
+    /// The entity whose definition this one is a child of. The game may have given it
+    /// another [`Parent`] since.
+    parent: Option<Entity>,
+    /// Place among the definitions of the same parent.
+    index: usize,
+    /// The sound definition of the entity.
+    sound: Option<SoundDef>,
+    /// The physics definition and the position of the entity.
+    physics: Option<(PhysicsDef, [f32; 3])>,
+}
+
+/// The entities a scene defines as children of others, by parent, in the order of
+/// their definitions.
+fn defined_children(world: &World) -> HashMap<Entity, Vec<Entity>> {
+    let mut by_parent: HashMap<Entity, Vec<(usize, Entity)>> = HashMap::new();
+    for (entity, origin) in world.query::<SceneOrigin>() {
+        if let Some(parent) = origin.parent {
+            let children = by_parent.entry(parent).or_default();
+            children.push((origin.index, entity));
+        }
     }
+    by_parent
+        .into_iter()
+        .map(|(parent, mut children)| {
+            children.sort_unstable_by_key(|&(index, _)| index);
+            (parent, children.into_iter().map(|(_, e)| e).collect())
+        })
+        .collect()
+}
 
-    Ok(spawned)
+/// Entities together with the descendants their scene defines, each once. Finds the
+/// descendants of entities that are not alive any more, too.
+fn with_defined_descendants(
+    world: &World,
+    entities: &[Entity],
+    defined: &HashMap<Entity, Vec<Entity>>,
+) -> Vec<Entity> {
+    let given: HashSet<Entity> = entities.iter().copied().collect();
+    let mut stack = entities.to_vec();
+    stack.extend(
+        world
+            .query::<SceneOrigin>()
+            .into_iter()
+            .filter(|(_, origin)| given.contains(&origin.root))
+            .map(|(entity, _)| entity),
+    );
+    let mut seen = HashSet::new();
+    let mut order = Vec::new();
+    while let Some(entity) = stack.pop() {
+        if seen.insert(entity) {
+            order.push(entity);
+            stack.extend(defined.get(&entity).into_iter().flatten());
+        }
+    }
+    order
+}
+
+/// Despawn entities together with the descendants their scene defines. Entities the
+/// game attached to one of them stay, without a parent.
+pub(crate) fn despawn_defined(world: &mut World, entities: &[Entity]) -> Result<(), KiranError> {
+    if entities.is_empty() {
+        return Ok(());
+    }
+    let all = with_defined_descendants(world, entities, &defined_children(world));
+    despawn_only(world, &all)
+}
+
+/// Despawn just these entities. Their other children stay, without a parent.
+fn despawn_only(world: &mut World, entities: &[Entity]) -> Result<(), KiranError> {
+    let gone: HashSet<Entity> = entities.iter().copied().collect();
+    for &entity in entities {
+        let attached: Vec<Entity> = linked_children(world, entity)
+            .filter(|child| !gone.contains(child))
+            .collect();
+        for child in attached {
+            remove_parent(world, child);
+        }
+        // The game may have despawned it already.
+        if world.is_alive(entity) {
+            remove_parent(world, entity);
+            world.despawn(entity)?;
+        }
+    }
+    unregister_bodies(world, entities);
+    Ok(())
 }
 
 /// Spawn a single entity definition, resolving prefabs and recursing into children.
-pub(crate) fn spawn_entity_def(
+fn spawn_entity_def(
     world: &mut World,
     def: &EntityDef,
     prefabs: &[PrefabDef],
     parent: Option<Entity>,
+    index: usize,
 ) -> Result<Entity, KiranError> {
     let entity = world.spawn();
+    world.insert_component(entity, Name(def.name.clone()))?;
+    if let Some(parent) = parent {
+        set_parent(world, entity, parent)?;
+    }
+    apply_entity_def(world, entity, def, prefabs, parent, index)?;
+    for (index, child_def) in def.children.iter().enumerate() {
+        spawn_entity_def(world, child_def, prefabs, Some(entity), index)?;
+    }
+    Ok(entity)
+}
 
-    // Resolve prefab defaults
+/// Bring the entities of a scene in line with its changed definitions: update the
+/// ones with a matching name in place, spawn the ones that are missing and despawn
+/// the rest.
+///
+/// Entities of the same name are matched in order. Returns one entity per top-level
+/// definition.
+pub(crate) fn sync_scene(
+    world: &mut World,
+    existing: &[Entity],
+    scene: &SceneDefinition,
+) -> Result<Vec<Entity>, KiranError> {
+    let defined = defined_children(world);
+    let before = with_defined_descendants(world, existing, &defined);
+    // A defined child that is listed next to its parent is handled there.
+    let listed: HashSet<Entity> = existing.iter().copied().collect();
+    let mut seen = HashSet::new();
+    let roots: Vec<Entity> = existing
+        .iter()
+        .copied()
+        .filter(|&entity| {
+            let below_listed = world
+                .get_component::<SceneOrigin>(entity)
+                .is_some_and(|origin| {
+                    origin.parent.is_some_and(|parent| {
+                        listed.contains(&parent) || listed.contains(&origin.root)
+                    })
+                });
+            !below_listed && seen.insert(entity)
+        })
+        .collect();
+    let mut kept = HashSet::new();
+    let result = sync_entity_defs(
+        world,
+        &roots,
+        &scene.entities,
+        &scene.prefabs,
+        None,
+        &defined,
+        &mut kept,
+    )?;
+    let gone: Vec<Entity> = before.into_iter().filter(|e| !kept.contains(e)).collect();
+    despawn_only(world, &gone)?;
+    Ok(result)
+}
+
+/// One level of [`sync_scene`]. Collects the entities it updated in `kept`.
+fn sync_entity_defs(
+    world: &mut World,
+    existing: &[Entity],
+    defs: &[EntityDef],
+    prefabs: &[PrefabDef],
+    parent: Option<Entity>,
+    defined: &HashMap<Entity, Vec<Entity>>,
+    kept: &mut HashSet<Entity>,
+) -> Result<Vec<Entity>, KiranError> {
+    let mut by_name: HashMap<String, VecDeque<Entity>> = HashMap::new();
+    for &entity in existing {
+        if let Some(name) = world.get_component::<Name>(entity) {
+            by_name.entry(name.0.clone()).or_default().push_back(entity);
+        }
+    }
+
+    let mut result = Vec::with_capacity(defs.len());
+    for (index, def) in defs.iter().enumerate() {
+        let Some(entity) = by_name.get_mut(&def.name).and_then(VecDeque::pop_front) else {
+            result.push(spawn_entity_def(world, def, prefabs, parent, index)?);
+            continue;
+        };
+        apply_entity_def(world, entity, def, prefabs, parent, index)?;
+        let children = defined.get(&entity).map_or(&[][..], Vec::as_slice);
+        sync_entity_defs(
+            world,
+            children,
+            &def.children,
+            prefabs,
+            Some(entity),
+            defined,
+            kept,
+        )?;
+        kept.insert(entity);
+        result.push(entity);
+    }
+    Ok(result)
+}
+
+/// Set the components a definition describes, with its prefab resolved, and
+/// remove the ones it does not have.
+fn apply_entity_def(
+    world: &mut World,
+    entity: Entity,
+    def: &EntityDef,
+    prefabs: &[PrefabDef],
+    parent: Option<Entity>,
+    index: usize,
+) -> Result<(), KiranError> {
     let prefab = def
         .prefab
         .as_ref()
         .and_then(|name| prefabs.iter().find(|p| &p.name == name));
+    if prefab.is_none()
+        && let Some(name) = &def.prefab
+    {
+        tracing::warn!(entity = %def.name, prefab = %name, "unknown prefab");
+    }
 
-    // Name — always from the entity def
-    world.insert_component(entity, Name(def.name.clone()))?;
-
-    // Position — entity overrides prefab
-    let pos = if def.position != [0.0, 0.0, 0.0] {
-        def.position
-    } else {
-        prefab.map_or([0.0, 0.0, 0.0], |p| p.position)
+    // Position — entity overrides prefab, except that the origin counts as "not set"
+    let pos = match prefab {
+        Some(prefab) if def.position == [0.0; 3] => prefab.position,
+        _ => def.position,
     };
-    world.insert_component(entity, Position(Vec3::new(pos[0], pos[1], pos[2])))?;
+    world.insert_component(entity, Position(Vec3::from_array(pos)))?;
 
     // Light — entity overrides prefab
-    let light = def
+    match def
         .light_intensity
-        .or(prefab.and_then(|p| p.light_intensity));
-    if let Some(intensity) = light {
-        world.insert_component(entity, LightComponent { intensity })?;
+        .or(prefab.and_then(|p| p.light_intensity))
+    {
+        Some(intensity) => world.insert_component(entity, LightComponent { intensity })?,
+        None => drop(world.remove_component::<LightComponent>(entity)),
     }
 
     // Tags — merge entity + prefab
     let mut tags = def.tags.clone();
-    if let Some(p) = prefab {
-        for tag in &p.tags {
-            if !tags.contains(tag) {
-                tags.push(tag.clone());
-            }
+    for tag in prefab.iter().flat_map(|p| &p.tags) {
+        if !tags.contains(tag) {
+            tags.push(tag.clone());
         }
     }
-    if !tags.is_empty() {
+    if tags.is_empty() {
+        world.remove_component::<Tags>(entity);
+    } else {
         world.insert_component(entity, Tags(tags))?;
     }
 
     // Material — entity overrides prefab
-    let mat = def
+    match def
         .material
         .as_ref()
-        .or(prefab.and_then(|p| p.material.as_ref()));
-    if let Some(m) = mat {
-        world.insert_component(entity, m.clone())?;
+        .or(prefab.and_then(|p| p.material.as_ref()))
+    {
+        Some(material) => world.insert_component(entity, material.clone())?,
+        None => drop(world.remove_component::<Material>(entity)),
     }
 
-    // Sound source
-    if let Some(sound) = &def.sound {
-        #[cfg(feature = "audio")]
-        {
-            world.insert_component(
-                entity,
-                crate::audio::SoundSource {
-                    source: sound.source.clone(),
-                    volume: sound.volume,
-                    spatial: sound.spatial,
-                    looping: sound.looping,
-                    playing: false,
-                    max_distance: 50.0,
-                    pitch: 1.0,
-                    bus: Default::default(),
-                    fade: 1.0,
-                },
-            )?;
-        }
-        let _ = sound; // suppress unused warning when audio feature is off
+    let before = world.remove_component::<SceneOrigin>(entity);
+    let (old_sound, old_physics) = before.map_or((None, None), |o| (o.sound, o.physics));
+    if def.sound != old_sound {
+        apply_sound_def(world, entity, def.sound.as_ref())?;
     }
+    let physics = def.physics.clone().map(|physics| (physics, pos));
+    if physics != old_physics {
+        apply_physics_def(world, entity, physics.as_ref(), old_physics.as_ref())?;
+    }
+    // The parent is always done first.
+    let root = parent
+        .and_then(|parent| world.get_component::<SceneOrigin>(parent))
+        .map_or(entity, |origin| origin.root);
+    world.insert_component(
+        entity,
+        SceneOrigin {
+            root,
+            parent,
+            index,
+            sound: def.sound.clone(),
+            physics,
+        },
+    )
+}
 
-    // Physics — parse PhysicsDef and register with PhysicsEngine
-    if let Some(phys) = &def.physics {
-        #[cfg(feature = "physics")]
-        {
-            use crate::physics::{Collider, PhysicsEngine, PhysicsPosition, RigidBody};
+#[cfg(feature = "audio")]
+fn apply_sound_def(
+    world: &mut World,
+    entity: Entity,
+    def: Option<&SoundDef>,
+) -> Result<(), KiranError> {
+    use crate::audio::SoundSource;
 
-            let rb = match phys.body_type.as_str() {
-                "static" => RigidBody::fixed(),
-                "kinematic" => RigidBody::kinematic(),
-                _ => RigidBody::dynamic(),
-            };
+    let Some(def) = def else {
+        world.remove_component::<SoundSource>(entity);
+        return Ok(());
+    };
+    // Keep the playback state of a source that is already there.
+    let sound = world
+        .remove_component::<SoundSource>(entity)
+        .unwrap_or_default();
+    world.insert_component(
+        entity,
+        SoundSource {
+            source: def.source.clone(),
+            volume: def.volume,
+            spatial: def.spatial,
+            looping: def.looping,
+            ..sound
+        },
+    )
+}
 
-            let collider = match phys.collider.shape.as_str() {
-                "ball" => Collider::ball(phys.collider.radius.unwrap_or(0.5)),
-                "box" => {
-                    let he = phys.collider.half_extents.unwrap_or([0.5, 0.5, 0.5]);
-                    Collider::cuboid(he[0], he[1], he[2])
-                }
-                "capsule" => Collider::capsule(
-                    phys.collider.half_height.unwrap_or(0.5),
-                    phys.collider.radius.unwrap_or(0.25),
-                ),
-                "segment" => Collider::segment(
-                    phys.collider.point_a.unwrap_or([0.0, 0.0, 0.0]),
-                    phys.collider.point_b.unwrap_or([1.0, 0.0, 0.0]),
-                ),
-                _ => Collider::ball(0.5),
-            };
+#[cfg(not(feature = "audio"))]
+fn apply_sound_def(
+    _world: &mut World,
+    _entity: Entity,
+    _def: Option<&SoundDef>,
+) -> Result<(), KiranError> {
+    Ok(())
+}
 
-            let phys_pos = PhysicsPosition {
-                position: [pos[0] as f64, pos[1] as f64, pos[2] as f64],
-                rotation: 0.0,
-            };
+/// Attach the physics components and register the body, if there is a
+/// `PhysicsEngine` resource. If only the position is different from before, just move
+/// the body.
+#[cfg(feature = "physics")]
+fn apply_physics_def(
+    world: &mut World,
+    entity: Entity,
+    def: Option<&(PhysicsDef, [f32; 3])>,
+    before: Option<&(PhysicsDef, [f32; 3])>,
+) -> Result<(), KiranError> {
+    use crate::physics::{Collider, PhysicsEngine, PhysicsPosition, RigidBody, Velocity};
 
-            world.insert_component(entity, rb.clone())?;
-            world.insert_component(entity, collider.clone())?;
-            world.insert_component(entity, phys_pos.clone())?;
-            world.insert_component(entity, crate::physics::Velocity::default())?;
-
-            // Auto-register with PhysicsEngine if present as a resource
+    let Some((def, position)) = def else {
+        if before.is_some() {
             if let Some(engine) = world.get_resource_mut::<PhysicsEngine>() {
-                engine.register(entity, &rb, &phys_pos, &collider);
+                engine.unregister(entity);
             }
+            world.remove_component::<RigidBody>(entity);
+            world.remove_component::<Collider>(entity);
+            world.remove_component::<PhysicsPosition>(entity);
+            world.remove_component::<Velocity>(entity);
         }
-        let _ = phys; // suppress unused when physics feature is off
+        return Ok(());
+    };
+    if before.is_some_and(|(before, _)| before == def)
+        && let Some(current) = world.get_component_mut::<PhysicsPosition>(entity)
+    {
+        current.position = position.map(f64::from);
+        return Ok(());
     }
 
-    // Parent-child hierarchy
-    if let Some(parent_entity) = parent {
-        set_parent(world, entity, parent_entity)?;
-    }
+    let body = match def.body_type.as_str() {
+        "static" => RigidBody::fixed(),
+        "kinematic" => RigidBody::kinematic(),
+        other => {
+            if other != "dynamic" {
+                tracing::warn!(%entity, body_type = other, "unknown body type, using dynamic");
+            }
+            RigidBody::dynamic()
+        }
+    };
+    let shape = &def.collider;
+    let collider = match shape.shape.as_str() {
+        "ball" => Collider::ball(shape.radius.unwrap_or(0.5)),
+        "box" => {
+            let [hx, hy, hz] = shape.half_extents.unwrap_or([0.5; 3]);
+            Collider::cuboid(hx, hy, hz)
+        }
+        "capsule" => Collider::capsule(
+            shape.half_height.unwrap_or(0.5),
+            shape.radius.unwrap_or(0.25),
+        ),
+        "segment" => Collider::segment(
+            shape.point_a.unwrap_or([0.0, 0.0, 0.0]),
+            shape.point_b.unwrap_or([1.0, 0.0, 0.0]),
+        ),
+        other => {
+            tracing::warn!(%entity, shape = other, "unknown collider shape, using a ball");
+            Collider::ball(0.5)
+        }
+    };
+    let position = PhysicsPosition {
+        position: position.map(f64::from),
+        rotation: 0.0,
+    };
 
-    // Recurse into children
-    for child_def in &def.children {
-        spawn_entity_def(world, child_def, prefabs, Some(entity))?;
+    if let Some(engine) = world.get_resource_mut::<PhysicsEngine>() {
+        engine.register(entity, &body, &position, &collider);
     }
+    world.insert_component(entity, body)?;
+    world.insert_component(entity, collider)?;
+    world.insert_component(entity, position)?;
+    world.insert_component(entity, Velocity::default())
+}
 
-    Ok(entity)
+#[cfg(not(feature = "physics"))]
+fn apply_physics_def(
+    _world: &mut World,
+    _entity: Entity,
+    _def: Option<&(PhysicsDef, [f32; 3])>,
+    _before: Option<&(PhysicsDef, [f32; 3])>,
+) -> Result<(), KiranError> {
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1546,5 +2242,354 @@ radius = 1.0
 
         let t = world.get_component::<Transform>(e).unwrap();
         assert_eq!(t.position, Vec3::new(1.0, 2.0, 3.0));
+    }
+
+    // -- Hierarchy hardening --
+
+    #[test]
+    fn set_parent_rejects_cycles_and_dead_entities() {
+        let mut world = World::new();
+        let [a, b, c] = std::array::from_fn(|_| world.spawn());
+        set_parent(&mut world, b, a).unwrap();
+        set_parent(&mut world, c, b).unwrap();
+        assert!(set_parent(&mut world, a, c).is_err());
+        assert!(set_parent(&mut world, a, a).is_err());
+
+        let dead = world.spawn();
+        world.despawn(dead).unwrap();
+        assert!(set_parent(&mut world, c, dead).is_err());
+        assert!(set_parent(&mut world, dead, a).is_err());
+
+        // Nothing changed.
+        assert!(!world.has_component::<Parent>(a));
+        assert_eq!(world.get_component::<Parent>(c), Some(&Parent(b)));
+        assert_eq!(world.get_component::<Children>(b).unwrap().0, [c]);
+        assert_eq!(world.get_component::<Children>(a).unwrap().0, [b]);
+    }
+
+    #[test]
+    fn despawn_recursive_takes_the_whole_subtree() {
+        let mut world = World::new();
+        let [root, a, b, grandchild, other] = std::array::from_fn(|_| world.spawn());
+        for (child, parent) in [(a, root), (b, root), (grandchild, a)] {
+            set_parent(&mut world, child, parent).unwrap();
+        }
+        // A stale list entry must not take an unrelated entity along.
+        world
+            .get_component_mut::<Children>(a)
+            .unwrap()
+            .0
+            .push(other);
+
+        despawn_recursive(&mut world, a).unwrap();
+        assert!(!world.is_alive(a) && !world.is_alive(grandchild));
+        assert!(world.is_alive(root) && world.is_alive(b) && world.is_alive(other));
+        assert_eq!(world.get_component::<Children>(root).unwrap().0, [b]);
+        assert!(despawn_recursive(&mut world, a).is_err());
+    }
+
+    fn translation(world: &World, entity: Entity) -> Option<Vec3> {
+        world
+            .get_component::<GlobalTransform>(entity)
+            .map(|g| g.0.w_axis.truncate())
+    }
+
+    #[test]
+    fn transforms_propagate_below_plain_root() {
+        let mut world = World::new();
+        let [root, child, grandchild] = std::array::from_fn(|_| world.spawn());
+        set_parent(&mut world, child, root).unwrap();
+        set_parent(&mut world, grandchild, child).unwrap();
+        for (entity, x) in [(child, 1.0), (grandchild, 2.0)] {
+            world
+                .insert_component(entity, Transform::from_position(Vec3::X * x))
+                .unwrap();
+        }
+        propagate_transforms(&mut world);
+        assert_eq!(translation(&world, root), None);
+        assert_eq!(translation(&world, child), Some(Vec3::X));
+        assert_eq!(translation(&world, grandchild), Some(Vec3::X * 3.0));
+
+        // The child becomes a root when its parent is gone.
+        world.despawn(root).unwrap();
+        world
+            .get_component_mut::<Transform>(child)
+            .unwrap()
+            .position = Vec3::Y;
+        propagate_transforms(&mut world);
+        assert_eq!(translation(&world, child), Some(Vec3::Y));
+    }
+
+    #[test]
+    fn transforms_propagate_through_deep_hierarchy() {
+        let mut world = World::new();
+        let mut entities = vec![world.spawn()];
+        for i in 1..100_000 {
+            let entity = world.spawn();
+            // Not set_parent: it walks up to the root each time.
+            world
+                .insert_component(entity, Parent(entities[i - 1]))
+                .unwrap();
+            world
+                .insert_component(entities[i - 1], Children(vec![entity]))
+                .unwrap();
+            entities.push(entity);
+        }
+        world
+            .insert_component(entities[0], Transform::from_position(Vec3::X))
+            .unwrap();
+        propagate_transforms(&mut world);
+        let last = *entities.last().unwrap();
+        assert_eq!(translation(&world, last), Some(Vec3::X));
+        despawn_recursive(&mut world, entities[0]).unwrap();
+        assert_eq!(world.entity_count(), 0);
+    }
+
+    #[test]
+    fn instance_scene_with_dead_parent_spawns_nothing() {
+        let scene = load_scene("name = \"S\"\n[[entities]]\nname = \"E\"").unwrap();
+        let mut world = World::new();
+        let dead = world.spawn();
+        world.despawn(dead).unwrap();
+        assert!(instance_scene(&mut world, &scene, Some(dead)).is_err());
+        assert_eq!(world.entity_count(), 0);
+    }
+
+    // -- Saving --
+
+    #[test]
+    fn save_keeps_children_once() {
+        let scene = load_scene(
+            r#"
+name = "Tree"
+[[entities]]
+name = "Root"
+position = [1.0, 0.0, 0.0]
+[[entities.children]]
+name = "Child"
+light_intensity = 2.0
+[[entities.children.children]]
+name = "Grandchild"
+tags = ["leaf"]
+"#,
+        )
+        .unwrap();
+        let mut world = World::new();
+        let mut entities = spawn_scene(&mut world, &scene).unwrap();
+        // List the child as well, and the root twice.
+        entities.push(world.get_component::<Children>(entities[0]).unwrap().0[0]);
+        entities.push(entities[0]);
+        let saved = save_scene(&world, &entities, "Tree").unwrap();
+        assert_eq!(load_scene(&saved).unwrap(), scene);
+    }
+
+    #[test]
+    fn save_uses_transform_without_position() {
+        let mut world = World::new();
+        let e = world.spawn();
+        world
+            .insert_component(e, Transform::from_position(Vec3::new(1.0, 2.0, 3.0)))
+            .unwrap();
+        let saved = save_scene(&world, &[e], "T").unwrap();
+        let def = &load_scene(&saved).unwrap().entities[0];
+        assert_eq!(def.position, [1.0, 2.0, 3.0]);
+    }
+
+    #[cfg(all(feature = "physics", feature = "audio"))]
+    #[test]
+    fn save_keeps_physics_and_sound() {
+        let scene = load_scene(
+            r#"
+name = "Things"
+[[entities]]
+name = "Ball"
+sound = { source = "ball.wav", volume = 0.5, spatial = false, looping = true }
+physics = { body_type = "dynamic", collider = { shape = "ball", radius = 0.75 } }
+[[entities]]
+name = "Floor"
+physics = { body_type = "static", collider = { shape = "box", half_extents = [5.0, 1.0, 5.0] } }
+[[entities]]
+name = "Lift"
+physics = { body_type = "kinematic", collider = { shape = "capsule", radius = 0.5, half_height = 1.0 } }
+[[entities]]
+name = "Edge"
+physics = { body_type = "static", collider = { shape = "segment", point_a = [0.0, 0.0, 0.0], point_b = [3.0, 0.0, 0.0] } }
+"#,
+        )
+        .unwrap();
+        let mut world = World::new();
+        let entities = spawn_scene(&mut world, &scene).unwrap();
+        let saved = save_scene(&world, &entities, "Things").unwrap();
+        assert_eq!(load_scene(&saved).unwrap(), scene);
+    }
+
+    // -- Validation --
+
+    #[test]
+    fn validate_scene_lists_mistakes() {
+        let scene = load_scene(
+            r#"
+name = "Broken"
+[[prefabs]]
+name = "Lamp"
+[[prefabs]]
+name = "Lamp"
+position = [nan, 0.0, 0.0]
+[[entities]]
+name = "A"
+light_intensity = -1.0
+[[entities.children]]
+name = "B"
+prefab = "Lmap"
+sound = { source = "a.wav", volume = nan }
+[[entities]]
+name = "C"
+position = [inf, 0.0, 0.0]
+physics = { body_type = "dynmic", collider = { shape = "bal", radius = -1.0 } }
+"#,
+        )
+        .unwrap();
+        let problems = validate_scene(&scene);
+        for expected in [
+            "prefab 'Lamp': name is used more than once",
+            "prefab 'Lamp': position",
+            "entity 'A': bad light intensity",
+            "entity 'A/B': unknown prefab 'Lmap'",
+            "entity 'A/B': bad sound volume",
+            "entity 'C': position",
+            "entity 'C': unknown body type 'dynmic'",
+            "entity 'C': unknown collider shape 'bal'",
+            "entity 'C': collider sizes",
+        ] {
+            assert!(
+                problems.iter().any(|p| p.starts_with(expected)),
+                "missing {expected:?} in {problems:#?}"
+            );
+        }
+        assert_eq!(problems.len(), 9, "{problems:#?}");
+
+        // Spawning still works.
+        assert_eq!(spawn_scene(&mut World::new(), &scene).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn scene_file_errors_name_the_file() {
+        for path in ["does/not/exist.toml", "src", "README.md"] {
+            assert!(load_scene_file(path).is_err(), "{path}");
+        }
+        let error = load_scene_file("does/not/exist.toml").unwrap_err();
+        assert!(error.to_string().contains("does/not/exist.toml"));
+    }
+
+    #[test]
+    fn save_covers_every_listed_live_entity() {
+        let mut world = World::new();
+        let [root, mid, leaf, stray] = std::array::from_fn(|i| {
+            let e = world.spawn();
+            world.insert_component(e, Name(format!("E{i}"))).unwrap();
+            e
+        });
+        set_parent(&mut world, mid, root).unwrap();
+        set_parent(&mut world, leaf, mid).unwrap();
+        // The leaf keeps a parent that no longer exists.
+        world.despawn(mid).unwrap();
+        // Written by hand: not on the parent's list.
+        world.insert_component(stray, Parent(root)).unwrap();
+
+        let saved = save_scene(&world, &[root, mid, leaf, stray], "S").unwrap();
+        let names = |defs: &[EntityDef]| defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            names(&load_scene(&saved).unwrap().entities),
+            ["E0", "E2", "E3"]
+        );
+
+        // A circle and a repeated entry end, too.
+        world.insert_component(root, Parent(stray)).unwrap();
+        world
+            .insert_component(root, Children(vec![stray, stray]))
+            .unwrap();
+        world.insert_component(stray, Children(vec![root])).unwrap();
+        let saved = save_scene(&world, &[root], "S").unwrap();
+        let scene = load_scene(&saved).unwrap();
+        assert_eq!(names(&scene.entities), ["E0"]);
+        assert_eq!(names(&scene.entities[0].children), ["E3"]);
+    }
+
+    #[test]
+    fn save_depth_matches_what_loads() {
+        let mut world = World::new();
+        let root = world.spawn();
+        let mut last = root;
+        for _ in 1..MAX_SAVE_DEPTH {
+            let child = world.spawn();
+            set_parent(&mut world, child, last).unwrap();
+            last = child;
+        }
+        world.insert_component(last, Material::default()).unwrap();
+        #[cfg(feature = "physics")]
+        {
+            use crate::physics::{Collider, RigidBody};
+            world.insert_component(last, RigidBody::dynamic()).unwrap();
+            world.insert_component(last, Collider::ball(1.0)).unwrap();
+        }
+        let saved = save_scene(&world, &[root], "Deep").unwrap();
+        let mut def = &load_scene(&saved).unwrap().entities[0];
+        while let Some(child) = def.children.first() {
+            def = child;
+        }
+        assert!(def.material.is_some());
+        #[cfg(feature = "physics")]
+        assert!(def.physics.is_some());
+
+        let child = world.spawn();
+        set_parent(&mut world, child, last).unwrap();
+        assert!(save_scene(&world, &[root], "Deep").is_err());
+    }
+
+    #[cfg(feature = "physics")]
+    #[test]
+    fn save_uses_body_position_without_position() {
+        use crate::physics::PhysicsPosition;
+        let mut world = World::new();
+        let e = world.spawn();
+        let body = PhysicsPosition {
+            position: [1.0, 2.0, 3.0],
+            rotation: 0.0,
+        };
+        world.insert_component(e, body).unwrap();
+        world.insert_component(e, Transform::default()).unwrap();
+        let position = |world: &World| {
+            let saved = save_scene(world, &[e], "S").unwrap();
+            load_scene(&saved).unwrap().entities[0].position
+        };
+        assert_eq!(position(&world), [1.0, 2.0, 3.0]);
+        world.insert_component(e, Position(Vec3::ONE)).unwrap();
+        assert_eq!(position(&world), [1.0; 3]);
+    }
+
+    #[test]
+    fn validate_scene_shortens_long_paths() {
+        let mut def = load_scene("name = \"S\"\n[[entities]]\nname = \"E\"\nprefab = \"P\"")
+            .unwrap()
+            .entities
+            .remove(0);
+        for _ in 0..20 {
+            let mut parent = def.clone();
+            parent.name = "ü".repeat(1000);
+            parent.prefab = None;
+            parent.children = vec![def];
+            def = parent;
+        }
+        let scene = SceneDefinition {
+            name: "S".into(),
+            description: String::new(),
+            prefabs: vec![],
+            entities: vec![def],
+        };
+        let problems = validate_scene(&scene);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].starts_with("entity '…/ü"), "{}", problems[0]);
+        assert!(problems[0].ends_with("/E': unknown prefab 'P'"));
+        assert!(problems[0].chars().count() < 250);
     }
 }

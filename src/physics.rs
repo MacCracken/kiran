@@ -5,7 +5,7 @@
 //! - A `PhysicsEngine` resource wrapping `impetus::PhysicsWorld`
 //! - A `physics_step` system function for the game loop
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::world::{Entity, EventBus, World};
 
@@ -51,7 +51,8 @@ impl RigidBody {
         }
     }
 
-    /// Kinematic body — user-controlled position.
+    /// Kinematic body — moved by you, not by forces: write its
+    /// [`PhysicsPosition`] or [`Velocity`] component.
     pub fn kinematic() -> Self {
         Self {
             body_type: impetus::BodyType::Kinematic,
@@ -210,6 +211,13 @@ impl Collider {
 }
 
 /// Velocity component — readable/writable linear and angular velocity.
+///
+/// [`physics_step`] hands a changed value to the physics engine before stepping
+/// and writes the new velocity back afterwards.
+///
+/// With the `physics-3d` feature, impetus exposes rotation as one angle about the
+/// z axis. Writing this component or [`PhysicsPosition`] therefore resets the
+/// body's rotation and spin about x and y.
 #[derive(Debug, Clone, Default)]
 pub struct Velocity {
     /// Linear velocity vector.
@@ -223,6 +231,9 @@ pub struct Velocity {
 // ---------------------------------------------------------------------------
 
 /// Physics position — f64 precision. Updated by the physics engine each step.
+///
+/// Writing a new value moves the body there on the next [`physics_step`]. See
+/// [`Velocity`] for a limitation with `physics-3d`.
 #[derive(Debug, Clone)]
 pub struct PhysicsPosition {
     /// World-space position.
@@ -244,19 +255,102 @@ impl Default for PhysicsPosition {
 // Physics engine resource
 // ---------------------------------------------------------------------------
 
+/// Position and velocity of a body as last exchanged with its components.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Motion {
+    position: [f64; 3],
+    rotation: f64,
+    linear: [f64; 3],
+    angular: f64,
+}
+
+/// A registered entity's body.
+struct Body {
+    handle: impetus::BodyHandle,
+    synced: Motion,
+    /// Whether the entity's [`PhysicsPosition`] holds `synced`. Not the case for a
+    /// component that was added after the first step.
+    position_synced: bool,
+    /// The same for [`Velocity`].
+    velocity_synced: bool,
+    kinematic: bool,
+}
+
+impl Body {
+    /// Whether this moves without being affected by what it touches.
+    fn is_moving_platform(&self) -> bool {
+        self.kinematic && (self.synced.linear != [0.0; 3] || self.synced.angular != 0.0)
+    }
+}
+
+/// What the game changed in the components of an entity since the last step. Each
+/// axis counts on its own: setting the horizontal speed must not undo a jump impulse.
+#[derive(Debug, Default)]
+struct Change {
+    position: [Option<f64>; 3],
+    rotation: Option<f64>,
+    linear: [Option<f64>; 3],
+    angular: Option<f64>,
+}
+
+impl Change {
+    fn find(body: &Body, pos: Option<&PhysicsPosition>, vel: Option<&Velocity>) -> Self {
+        // Without the third dimension, bodies always report 0 for it. A game that
+        // keeps something else there, such as a layer, does not move the body.
+        let dimensions = if cfg!(feature = "physics-3d") { 3 } else { 2 };
+        let differing = |now: [f64; 3], synced: [f64; 3]| {
+            std::array::from_fn(|i| (i < dimensions && now[i] != synced[i]).then_some(now[i]))
+        };
+        let synced = &body.synced;
+        let pos = pos.filter(|_| body.position_synced);
+        let vel = vel.filter(|_| body.velocity_synced);
+        Self {
+            position: pos
+                .map(|p| differing(p.position, synced.position))
+                .unwrap_or_default(),
+            rotation: pos.map(|p| p.rotation).filter(|r| *r != synced.rotation),
+            linear: vel
+                .map(|v| differing(v.linear, synced.linear))
+                .unwrap_or_default(),
+            angular: vel.map(|v| v.angular).filter(|a| *a != synced.angular),
+        }
+    }
+
+    fn values(&self) -> impl Iterator<Item = f64> {
+        let vectors = self.position.into_iter().chain(self.linear);
+        vectors.chain([self.rotation, self.angular]).flatten()
+    }
+
+    /// The given state with the changed values replaced.
+    fn apply(&self, state: impetus::BodyState) -> impetus::BodyState {
+        let merge = |changed: [Option<f64>; 3], current: [f64; 3]| {
+            std::array::from_fn(|i| changed[i].unwrap_or(current[i]))
+        };
+        impetus::BodyState {
+            position: merge(self.position, state.position),
+            rotation: self.rotation.unwrap_or(state.rotation),
+            linear_velocity: merge(self.linear, state.linear_velocity),
+            angular_velocity: self.angular.unwrap_or(state.angular_velocity),
+            ..state
+        }
+    }
+}
+
 /// The physics engine resource — wraps an impetus PhysicsWorld.
 /// Stored as a kiran resource via `world.insert_resource(PhysicsEngine::new())`.
 pub struct PhysicsEngine {
     /// The underlying impetus physics world.
     pub physics: impetus::PhysicsWorld,
-    /// Maps kiran entity -> impetus BodyHandle
-    entity_to_body: HashMap<Entity, impetus::BodyHandle>,
+    /// Maps kiran entity -> impetus body
+    entity_to_body: HashMap<Entity, Body>,
     /// Maps impetus BodyHandle -> kiran entity
     body_to_entity: HashMap<impetus::BodyHandle, Entity>,
     /// Maps kiran entity -> impetus ColliderHandle
     entity_to_collider: HashMap<Entity, impetus::ColliderHandle>,
     /// Maps impetus ColliderHandle -> kiran entity (reverse lookup, O(1))
     collider_to_entity: HashMap<impetus::ColliderHandle, Entity>,
+    /// Contacts that ended because a body was unregistered, for the next step.
+    ended_contacts: Vec<PhysicsCollisionEvent>,
 }
 
 impl PhysicsEngine {
@@ -273,10 +367,16 @@ impl PhysicsEngine {
             body_to_entity: HashMap::new(),
             entity_to_collider: HashMap::new(),
             collider_to_entity: HashMap::new(),
+            ended_contacts: Vec::new(),
         }
     }
 
     /// Register a kiran entity with the physics engine.
+    ///
+    /// Registering an entity again replaces its body. The body starts at rest; on
+    /// the first [`physics_step`] it takes over the entity's [`Velocity`] and
+    /// [`PhysicsPosition`] components, if there are any. One that is added later is
+    /// filled in by the next step; change it after that.
     pub fn register(
         &mut self,
         entity: Entity,
@@ -284,6 +384,7 @@ impl PhysicsEngine {
         pos: &PhysicsPosition,
         collider: &Collider,
     ) {
+        self.unregister(entity);
         let body_handle = self.physics.add_body(impetus::BodyDesc {
             body_type: rb.body_type,
             position: pos.position,
@@ -309,48 +410,144 @@ impl PhysicsEngine {
             },
         );
 
-        self.entity_to_body.insert(entity, body_handle);
+        self.entity_to_body.insert(
+            entity,
+            Body {
+                handle: body_handle,
+                synced: Motion {
+                    position: pos.position,
+                    rotation: pos.rotation,
+                    linear: [0.0; 3],
+                    angular: 0.0,
+                },
+                position_synced: true,
+                velocity_synced: true,
+                kinematic: rb.body_type == impetus::BodyType::Kinematic,
+            },
+        );
         self.body_to_entity.insert(body_handle, entity);
         self.entity_to_collider.insert(entity, collider_handle);
         self.collider_to_entity.insert(collider_handle, entity);
     }
 
     /// Unregister a kiran entity from the physics engine.
+    ///
+    /// [`physics_step`] does this for entities that were despawned. What the entity
+    /// touched is woken up, and the next [`physics_step`] publishes
+    /// [`PhysicsCollisionEvent::Stopped`] for it. [`collision_events`] does not
+    /// return these.
+    ///
+    /// [`collision_events`]: Self::collision_events
     pub fn unregister(&mut self, entity: Entity) {
-        if let Some(body_handle) = self.entity_to_body.remove(&entity) {
-            let _ = self.physics.remove_body(body_handle);
-            self.body_to_entity.remove(&body_handle);
+        self.unregister_all(&[entity]);
+    }
+
+    /// [`unregister`](Self::unregister) several entities. The contacts of the last
+    /// step are searched only once.
+    pub(crate) fn unregister_all(&mut self, entities: &[Entity]) {
+        let colliders = entities
+            .iter()
+            .filter_map(|entity| self.entity_to_collider.get(entity).copied())
+            .collect();
+        for (entity_a, entity_b) in self.wake_touching(&colliders) {
+            let stopped = PhysicsCollisionEvent::Stopped { entity_a, entity_b };
+            self.ended_contacts.push(stopped);
+        }
+        for &entity in entities {
+            self.remove(entity);
+        }
+    }
+
+    fn remove(&mut self, entity: Entity) {
+        if let Some(body) = self.entity_to_body.remove(&entity) {
+            if let Err(error) = self.physics.remove_body(body.handle) {
+                tracing::warn!(%entity, %error, "failed to remove physics body");
+            }
+            self.body_to_entity.remove(&body.handle);
         }
         if let Some(collider_handle) = self.entity_to_collider.remove(&entity) {
             self.collider_to_entity.remove(&collider_handle);
         }
     }
 
+    /// Wake the bodies that touch one of the given colliders since the last step, and
+    /// return the pairs of entities. impetus itself does not notice when the ground
+    /// below a sleeping body is moved away.
+    fn wake_touching(
+        &mut self,
+        colliders: &HashSet<impetus::ColliderHandle>,
+    ) -> Vec<(Entity, Entity)> {
+        use impetus::CollisionEvent::{Ongoing, Started, Stopped};
+
+        if colliders.is_empty() {
+            return Vec::new();
+        }
+        // A step of several sub-steps can report a pair more than once. The last
+        // event tells whether the two still touch.
+        let mut seen = HashSet::new();
+        let mut touching = Vec::new();
+        for event in self.physics.collision_events().iter().rev() {
+            let (a, b, touches) = match *event {
+                Started {
+                    collider_a,
+                    collider_b,
+                }
+                | Ongoing {
+                    collider_a,
+                    collider_b,
+                } => (collider_a, collider_b, true),
+                Stopped {
+                    collider_a,
+                    collider_b,
+                } => (collider_a, collider_b, false),
+                _ => continue,
+            };
+            if (colliders.contains(&a) || colliders.contains(&b))
+                && seen.insert((a.min(b), a.max(b)))
+                && touches
+                && let Some(entity_a) = self.find_entity_for_collider(a)
+                && let Some(entity_b) = self.find_entity_for_collider(b)
+            {
+                touching.push((entity_a, entity_b));
+            }
+        }
+        for entity in touching.iter().flat_map(|&(a, b)| [a, b]) {
+            if let Some(body) = self.entity_to_body.get(&entity) {
+                let nothing = impetus::Force::new(0.0, 0.0, 0.0);
+                self.physics.apply_force(body.handle, nothing);
+            }
+        }
+        touching
+    }
+
     /// Number of registered entities.
+    #[must_use]
     pub fn entity_count(&self) -> usize {
         self.entity_to_body.len()
     }
 
     /// Apply a force to an entity's physics body.
     pub fn apply_force(&mut self, entity: Entity, force: impetus::Force) {
-        if let Some(&handle) = self.entity_to_body.get(&entity) {
-            self.physics.apply_force(handle, force);
+        if let Some(body) = self.entity_to_body.get(&entity) {
+            self.physics.apply_force(body.handle, force);
         }
     }
 
     /// Apply an impulse to an entity's physics body.
     pub fn apply_impulse(&mut self, entity: Entity, impulse: impetus::Impulse) {
-        if let Some(&handle) = self.entity_to_body.get(&entity) {
-            self.physics.apply_impulse(handle, impulse);
+        if let Some(body) = self.entity_to_body.get(&entity) {
+            self.physics.apply_impulse(body.handle, impulse);
         }
     }
 
     /// Get the impetus body handle for a kiran entity.
+    #[must_use]
     pub fn body_handle(&self, entity: Entity) -> Option<impetus::BodyHandle> {
-        self.entity_to_body.get(&entity).copied()
+        self.entity_to_body.get(&entity).map(|body| body.handle)
     }
 
     /// Get the kiran entity ID for an impetus body handle.
+    #[must_use]
     pub fn entity_for_body(&self, handle: impetus::BodyHandle) -> Option<Entity> {
         self.body_to_entity.get(&handle).copied()
     }
@@ -378,6 +575,9 @@ impl PhysicsEngine {
     }
 
     /// Get collision events from the last step, mapped to kiran entity IDs.
+    ///
+    /// Contacts that ended because a body was removed are missing here: only
+    /// [`physics_step`] publishes them.
     pub fn collision_events(&self) -> Vec<PhysicsCollisionEvent> {
         self.physics
             .collision_events()
@@ -450,7 +650,7 @@ pub struct DebugShape {
     pub entity: Entity,
     /// Shape geometry type.
     pub kind: DebugShapeKind,
-    /// World-space position.
+    /// World-space position, including the collider's offset from the body.
     pub position: [f64; 3],
     /// Rotation angle in radians.
     pub rotation: f64,
@@ -521,10 +721,17 @@ impl PhysicsEngine {
                 _ => continue,
             };
 
+            // The offset is local to the body, so it turns with it (about z).
+            let [ox, oy, oz] = collider.offset;
+            let (sin, cos) = rotation.sin_cos();
             shapes.push(DebugShape {
                 entity,
                 kind,
-                position,
+                position: [
+                    position[0] + ox * cos - oy * sin,
+                    position[1] + ox * sin + oy * cos,
+                    position[2] + oz,
+                ],
                 rotation,
             });
         }
@@ -554,7 +761,13 @@ pub struct RaycastHit {
 // System function
 // ---------------------------------------------------------------------------
 
-/// Step the physics simulation and sync positions back to kiran components.
+/// Step the physics simulation and sync it with kiran components.
+///
+/// Before the step, bodies of despawned entities are removed, and values of
+/// [`PhysicsPosition`] and [`Velocity`] components that changed since the last
+/// step are handed to the engine. After it, both are written back and collision
+/// events are published to the [`EventBus`]. An event can name an entity that was
+/// despawned since the last step.
 ///
 /// Call this from your game loop:
 /// ```ignore
@@ -563,48 +776,98 @@ pub struct RaycastHit {
 /// }
 /// ```
 pub fn physics_step(world: &mut World) {
-    // Step impetus
-    let events = {
-        let engine = match world.get_resource_mut::<PhysicsEngine>() {
-            Some(e) => e,
-            None => return,
-        };
-        engine.physics.step();
-
-        // Collect collision events
-        let events = engine.collision_events();
-
-        // Read back positions from impetus into a buffer
-        type BodyUpdate = (Entity, [f64; 3], f64, [f64; 3], f64);
-        let updates: Vec<BodyUpdate> = engine
-            .entity_to_body
-            .iter()
-            .filter_map(|(&entity, &body_handle)| {
-                let state = engine.physics.get_body_state(body_handle).ok()?;
-                Some((
-                    entity,
-                    state.position,
-                    state.rotation,
-                    state.linear_velocity,
-                    state.angular_velocity,
-                ))
-            })
-            .collect();
-
-        // Write positions back
-        for (entity, position, rotation, linear_vel, angular_vel) in updates {
-            if let Some(pos) = world.get_component_mut::<PhysicsPosition>(entity) {
-                pos.position = position;
-                pos.rotation = rotation;
-            }
-            if let Some(vel) = world.get_component_mut::<Velocity>(entity) {
-                vel.linear = linear_vel;
-                vel.angular = angular_vel;
-            }
-        }
-
-        events
+    let Some(engine) = world.get_resource::<PhysicsEngine>() else {
+        return;
     };
+
+    // Find what the game changed since the last step.
+    let mut moving: HashSet<impetus::ColliderHandle> = HashSet::new();
+    let mut dead: Vec<Entity> = Vec::new();
+    let mut changes: Vec<(Entity, Change)> = Vec::new();
+    let mut presence: Vec<(Entity, bool, bool)> = Vec::new();
+    for (&entity, body) in &engine.entity_to_body {
+        if !world.is_alive(entity) {
+            dead.push(entity);
+            continue;
+        }
+        let pos = world.get_component::<PhysicsPosition>(entity);
+        let vel = world.get_component::<Velocity>(entity);
+        // The components found now are the ones written back below.
+        if (pos.is_some(), vel.is_some()) != (body.position_synced, body.velocity_synced) {
+            presence.push((entity, pos.is_some(), vel.is_some()));
+        }
+        let change = Change::find(body, pos, vel);
+        let mut changed = change.values().next().is_some();
+        if changed && !change.values().all(f64::is_finite) {
+            tracing::warn!(%entity, "ignored non-finite physics position or velocity");
+            changed = false;
+        }
+        if changed || body.is_moving_platform() {
+            moving.extend(engine.entity_to_collider.get(&entity));
+        }
+        if changed {
+            changes.push((entity, change));
+        }
+    }
+
+    let Some(engine) = world.get_resource_mut::<PhysicsEngine>() else {
+        return;
+    };
+    if !dead.is_empty() {
+        tracing::debug!(
+            count = dead.len(),
+            "removing physics bodies of despawned entities"
+        );
+        engine.unregister_all(&dead);
+    }
+    for (entity, position_synced, velocity_synced) in presence {
+        if let Some(body) = engine.entity_to_body.get_mut(&entity) {
+            body.position_synced = position_synced;
+            body.velocity_synced = velocity_synced;
+        }
+    }
+    engine.wake_touching(&moving);
+    for (entity, change) in changes {
+        let Some(handle) = engine.body_handle(entity) else {
+            continue;
+        };
+        // Start from the current state: it includes impulses since the last step.
+        let result = engine
+            .physics
+            .get_body_state(handle)
+            .and_then(|state| engine.physics.set_body_state(handle, &change.apply(state)));
+        if let Err(error) = result {
+            tracing::warn!(%entity, %error, "failed to move physics body");
+        }
+    }
+
+    engine.physics.step();
+    let mut events = std::mem::take(&mut engine.ended_contacts);
+    events.extend(engine.collision_events());
+
+    // Read the new state back into a buffer, then into the components.
+    let mut updates: Vec<(Entity, Motion)> = Vec::with_capacity(engine.entity_to_body.len());
+    for (&entity, body) in &mut engine.entity_to_body {
+        if let Ok(state) = engine.physics.get_body_state(body.handle) {
+            body.synced = Motion {
+                position: state.position,
+                rotation: state.rotation,
+                linear: state.linear_velocity,
+                angular: state.angular_velocity,
+            };
+            updates.push((entity, body.synced));
+        }
+    }
+    for (entity, motion) in updates {
+        if let Some(pos) = world.get_component_mut::<PhysicsPosition>(entity) {
+            pos.position = motion.position;
+            pos.rotation = motion.rotation;
+        }
+        if let Some(vel) = world.get_component_mut::<Velocity>(entity) {
+            vel.linear = motion.linear;
+            vel.angular = motion.angular;
+        }
+    }
 
     // Publish collision events to kiran event bus
     if let Some(bus) = world.get_resource_mut::<EventBus>() {
@@ -1011,6 +1274,113 @@ mod tests {
         assert!(engine.entity_for_body(impetus::BodyHandle(999)).is_none());
     }
 
+    /// A world with one registered entity that has position and velocity components.
+    fn world_with_body(rb: &RigidBody, position: [f64; 3]) -> (World, Entity) {
+        let mut world = World::new();
+        let entity = world.spawn();
+        let pos = PhysicsPosition {
+            position,
+            rotation: 0.0,
+        };
+        let mut engine = PhysicsEngine::new();
+        engine.register(entity, rb, &pos, &Collider::ball(0.5));
+        world.insert_resource(engine);
+        world.insert_component(entity, pos).unwrap();
+        world.insert_component(entity, Velocity::default()).unwrap();
+        (world, entity)
+    }
+
+    #[test]
+    fn register_twice_replaces_body() {
+        let mut engine = PhysicsEngine::new();
+        let e = test_entity(1);
+        for _ in 0..2 {
+            engine.register(
+                e,
+                &RigidBody::dynamic(),
+                &PhysicsPosition::default(),
+                &Collider::ball(1.0),
+            );
+        }
+        assert_eq!(engine.physics.body_count(), 1);
+        engine.unregister(e);
+        assert_eq!(engine.physics.body_count(), 0);
+    }
+
+    #[test]
+    fn despawned_entity_loses_its_body() {
+        let (mut world, entity) = world_with_body(&RigidBody::fixed(), [0.0; 3]);
+        world.despawn(entity).unwrap();
+        physics_step(&mut world);
+        let engine = world.get_resource::<PhysicsEngine>().unwrap();
+        assert_eq!(engine.physics.body_count(), 0);
+        assert_eq!(engine.entity_count(), 0);
+    }
+
+    #[test]
+    fn velocity_component_moves_body() {
+        let (mut world, entity) = world_with_body(&RigidBody::dynamic(), [0.0; 3]);
+        world.get_component_mut::<Velocity>(entity).unwrap().linear = [6.0, 0.0, 0.0];
+        for _ in 0..30 {
+            physics_step(&mut world);
+        }
+        let x = world
+            .get_component::<PhysicsPosition>(entity)
+            .unwrap()
+            .position[0];
+        assert!(x > 1.0, "body did not move: x = {x}");
+    }
+
+    #[test]
+    fn position_component_moves_kinematic_body() {
+        let (mut world, entity) = world_with_body(&RigidBody::kinematic(), [0.0; 3]);
+        physics_step(&mut world);
+        world
+            .get_component_mut::<PhysicsPosition>(entity)
+            .unwrap()
+            .position = [7.0, 3.0, 0.0];
+        physics_step(&mut world);
+        let pos = world.get_component::<PhysicsPosition>(entity).unwrap();
+        assert_eq!(pos.position, [7.0, 3.0, 0.0]);
+
+        let engine = world.get_resource::<PhysicsEngine>().unwrap();
+        let hit = engine
+            .raycast([0.0, 3.0, 0.0], [1.0, 0.0, 0.0], 100.0)
+            .unwrap();
+        assert_eq!(hit.entity, entity);
+    }
+
+    #[test]
+    fn non_finite_component_does_not_reach_engine() {
+        let (mut world, entity) = world_with_body(&RigidBody::dynamic(), [0.0, 5.0, 0.0]);
+        world
+            .get_component_mut::<PhysicsPosition>(entity)
+            .unwrap()
+            .position[0] = f64::NAN;
+        physics_step(&mut world);
+        let pos = world.get_component::<PhysicsPosition>(entity).unwrap();
+        assert!(pos.position.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn debug_shape_includes_collider_offset() {
+        let mut world = World::new();
+        let mut engine = PhysicsEngine::new();
+        let e = world.spawn();
+        let col = Collider::ball(1.0).with_offset([1.0, 0.0, 0.0]);
+        let pos = PhysicsPosition {
+            position: [5.0, 0.0, 0.0],
+            rotation: std::f64::consts::FRAC_PI_2,
+        };
+        world.insert_component(e, col.clone()).unwrap();
+        world.insert_component(e, pos.clone()).unwrap();
+        engine.register(e, &RigidBody::fixed(), &pos, &col);
+
+        let shape = &engine.debug_shapes(&world)[0];
+        assert!((shape.position[0] - 5.0).abs() < 1e-9);
+        assert!((shape.position[1] - 1.0).abs() < 1e-9);
+    }
+
     #[test]
     fn static_body_does_not_fall() {
         let mut world = World::new();
@@ -1185,5 +1555,248 @@ mod tests {
             }
             _ => panic!("expected segment debug shape"),
         }
+    }
+
+    /// Spawn an entity with a registered body and all physics components.
+    fn spawn_body(
+        world: &mut World,
+        body: &RigidBody,
+        position: [f64; 3],
+        collider: &Collider,
+    ) -> Entity {
+        let entity = world.spawn();
+        let position = PhysicsPosition {
+            position,
+            rotation: 0.0,
+        };
+        let engine = world.get_resource_mut::<PhysicsEngine>().unwrap();
+        engine.register(entity, body, &position, collider);
+        world.insert_component(entity, position).unwrap();
+        world.insert_component(entity, Velocity::default()).unwrap();
+        entity
+    }
+
+    fn physics_world() -> World {
+        let mut world = World::new();
+        world.insert_resource(PhysicsEngine::new());
+        world.insert_resource(EventBus::new());
+        world
+    }
+
+    fn height(world: &World, entity: Entity) -> f64 {
+        world
+            .get_component::<PhysicsPosition>(entity)
+            .unwrap()
+            .position[1]
+    }
+
+    #[test]
+    fn moving_a_body_keeps_impulses() {
+        let mut world = physics_world();
+        let ball = Collider::ball(0.5).with_mass(1.0);
+        let e = spawn_body(&mut world, &RigidBody::dynamic(), [0.0; 3], &ball);
+        physics_step(&mut world);
+        world
+            .get_component_mut::<PhysicsPosition>(e)
+            .unwrap()
+            .position[0] = 5.0;
+        world
+            .get_resource_mut::<PhysicsEngine>()
+            .unwrap()
+            .apply_impulse(e, impetus::Impulse::new(0.0, 100.0, 0.0));
+        // The horizontal speed is the player's input, the jump stays.
+        world.get_component_mut::<Velocity>(e).unwrap().linear[0] = 3.0;
+        physics_step(&mut world);
+        let velocity = world.get_component::<Velocity>(e).unwrap();
+        assert!(velocity.linear[1] > 1.0, "{velocity:?}");
+        assert!((velocity.linear[0] - 3.0).abs() < 0.1, "{velocity:?}");
+        let x = world.get_component::<PhysicsPosition>(e).unwrap().position[0];
+        assert!((x - 5.0).abs() < 0.1, "{x}");
+    }
+
+    #[test]
+    fn added_components_are_filled_in() {
+        let mut world = physics_world();
+        let ball = Collider::ball(0.5);
+        let e = spawn_body(&mut world, &RigidBody::dynamic(), [3.0, 9.0, 0.0], &ball);
+        world.remove_component::<PhysicsPosition>(e);
+        world.remove_component::<Velocity>(e);
+        for _ in 0..10 {
+            physics_step(&mut world);
+        }
+        world.insert_component(e, Velocity::default()).unwrap();
+        world
+            .insert_component(e, PhysicsPosition::default())
+            .unwrap();
+        physics_step(&mut world);
+        assert!(world.get_component::<Velocity>(e).unwrap().linear[1] < -0.5);
+        let position = world.get_component_mut::<PhysicsPosition>(e).unwrap();
+        assert_eq!(position.position[0], 3.0);
+
+        // From now on, changes count.
+        position.position[0] = 4.0;
+        physics_step(&mut world);
+        let position = world.get_component::<PhysicsPosition>(e).unwrap();
+        assert_eq!(position.position[0], 4.0);
+    }
+
+    /// A crate at rest on a kinematic platform.
+    fn crate_on_platform() -> (World, Entity, Entity) {
+        let mut world = physics_world();
+        let slab = Collider::cuboid(5.0, 0.5, 5.0);
+        let platform = spawn_body(&mut world, &RigidBody::kinematic(), [0.0; 3], &slab);
+        let cube = Collider::cuboid(0.5, 0.5, 0.5).with_mass(1.0);
+        let above = [0.0, 1.0, 0.0];
+        let load = spawn_body(&mut world, &RigidBody::dynamic(), above, &cube);
+        let asleep = |world: &World| {
+            let engine = world.get_resource::<PhysicsEngine>().unwrap();
+            let handle = engine.body_handle(load).unwrap();
+            engine.physics.get_body_state(handle).unwrap().is_sleeping
+        };
+        for _ in 0..2000 {
+            physics_step(&mut world);
+            if asleep(&world) {
+                break;
+            }
+        }
+        assert!(asleep(&world), "the crate did not come to rest");
+        assert!((height(&world, load) - 1.0).abs() < 0.1);
+        world.get_resource_mut::<EventBus>().unwrap().clear();
+        (world, platform, load)
+    }
+
+    #[test]
+    fn sleeping_body_falls_when_platform_leaves() {
+        let (mut world, platform, load) = crate_on_platform();
+        world
+            .get_component_mut::<PhysicsPosition>(platform)
+            .unwrap()
+            .position[1] = -50.0;
+        for _ in 0..60 {
+            physics_step(&mut world);
+        }
+        assert!(height(&world, load) < 0.0, "{}", height(&world, load));
+    }
+
+    #[test]
+    fn despawned_platform_ends_contact_and_drops_load() {
+        let (mut world, platform, load) = crate_on_platform();
+        world.despawn(platform).unwrap();
+        for _ in 0..60 {
+            physics_step(&mut world);
+        }
+        assert!(height(&world, load) < 0.0, "{}", height(&world, load));
+        let events = world
+            .get_resource_mut::<EventBus>()
+            .unwrap()
+            .drain::<PhysicsCollisionEvent>();
+        let stopped = |event: &&PhysicsCollisionEvent| match event {
+            PhysicsCollisionEvent::Stopped { entity_a, entity_b } => {
+                [*entity_a, *entity_b] == [platform, load]
+            }
+            _ => false,
+        };
+        assert_eq!(events.iter().filter(stopped).count(), 1, "{events:?}");
+    }
+
+    #[cfg(not(feature = "physics-3d"))]
+    #[test]
+    fn layer_in_unused_dimension_does_not_wake() {
+        let (mut world, _, load) = crate_on_platform();
+        world
+            .get_component_mut::<PhysicsPosition>(load)
+            .unwrap()
+            .position[2] = 4.0;
+        physics_step(&mut world);
+        let engine = world.get_resource::<PhysicsEngine>().unwrap();
+        let handle = engine.body_handle(load).unwrap();
+        assert!(engine.physics.get_body_state(handle).unwrap().is_sleeping);
+    }
+
+    #[test]
+    fn moving_platform_pushes_sleeping_body() {
+        let mut world = physics_world();
+        let slab = Collider::cuboid(50.0, 0.5, 5.0);
+        spawn_body(&mut world, &RigidBody::fixed(), [0.0; 3], &slab);
+        let cube = Collider::cuboid(0.5, 0.5, 0.5).with_mass(1.0);
+        let load = spawn_body(&mut world, &RigidBody::dynamic(), [0.0, 1.0, 0.0], &cube);
+        let start = [-3.0, 1.1, 0.0];
+        let pusher = spawn_body(&mut world, &RigidBody::kinematic(), start, &cube);
+        let asleep = |world: &World| {
+            let engine = world.get_resource::<PhysicsEngine>().unwrap();
+            let handle = engine.body_handle(load).unwrap();
+            engine.physics.get_body_state(handle).unwrap().is_sleeping
+        };
+        for _ in 0..2000 {
+            physics_step(&mut world);
+            if asleep(&world) {
+                break;
+            }
+        }
+        assert!(asleep(&world), "the crate did not come to rest");
+        // Set once, long before the two meet.
+        world.get_component_mut::<Velocity>(pusher).unwrap().linear[0] = 2.0;
+        for _ in 0..180 {
+            physics_step(&mut world);
+        }
+        let x = |e| world.get_component::<PhysicsPosition>(e).unwrap().position[0];
+        assert!(x(pusher) > 1.0, "{}", x(pusher));
+        assert!(x(load) > x(pusher), "{} {}", x(load), x(pusher));
+    }
+
+    #[test]
+    fn contacts_end_once() {
+        let mut world = physics_world();
+        // Four sub-steps: a ball can hit the wall and leave it within one step.
+        let config = impetus::WorldConfig {
+            gravity: [0.0; 3],
+            sub_steps: 4,
+            ..Default::default()
+        };
+        world.insert_resource(PhysicsEngine::with_config(config));
+        let slab = Collider::cuboid(0.5, 50.0, 50.0);
+        let wall = spawn_body(&mut world, &RigidBody::fixed(), [0.0; 3], &slab);
+        let mut ball = Collider::ball(0.5).with_mass(1.0);
+        ball.material.restitution = 1.0;
+        let (mut started, mut stopped) = (0, 0);
+        for i in 0..40 {
+            let from = [3.0 + 0.05 * f64::from(i), 0.0, 0.0];
+            let e = spawn_body(&mut world, &RigidBody::dynamic(), from, &ball);
+            world.get_component_mut::<Velocity>(e).unwrap().linear[0] = -60.0;
+            let mut hit = false;
+            for _ in 0..30 {
+                physics_step(&mut world);
+                let bus = world.get_resource_mut::<EventBus>().unwrap();
+                for event in bus.drain::<PhysicsCollisionEvent>() {
+                    match event {
+                        PhysicsCollisionEvent::Started { .. } => {
+                            started += 1;
+                            hit = true;
+                        }
+                        PhysicsCollisionEvent::Stopped { .. } => stopped += 1,
+                    }
+                }
+                if hit && world.is_alive(e) {
+                    world.despawn(e).unwrap();
+                }
+            }
+            assert!(hit, "ball {i} missed the wall");
+        }
+        assert!(world.is_alive(wall));
+        assert_eq!(started, stopped);
+    }
+
+    #[test]
+    fn removing_both_partners_ends_contact_once() {
+        let (mut world, platform, load) = crate_on_platform();
+        world.despawn(platform).unwrap();
+        world.despawn(load).unwrap();
+        physics_step(&mut world);
+        let events = world
+            .get_resource_mut::<EventBus>()
+            .unwrap()
+            .drain::<PhysicsCollisionEvent>();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(matches!(events[0], PhysicsCollisionEvent::Stopped { .. }));
     }
 }

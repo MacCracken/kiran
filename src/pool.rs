@@ -2,7 +2,9 @@
 //!
 //! - [`Pool`] — reusable object pool with acquire/release
 //! - [`FrameArena`] — per-frame bump allocator, reset each frame
-//! - [`SimdVec`] — aligned f32 storage for SIMD-friendly data layouts
+//! - [`SimdVec`] — contiguous f32 storage for SIMD-friendly data layouts
+
+use std::mem::MaybeUninit;
 
 // ---------------------------------------------------------------------------
 // Object pool
@@ -126,7 +128,8 @@ impl<T> Pool<T> {
 /// Allocates from a contiguous buffer. Call [`reset`](FrameArena::reset) at
 /// the start of each frame to reclaim all memory without freeing.
 pub struct FrameArena {
-    buffer: Vec<u8>,
+    /// Values with padding leave some of these bytes uninitialised.
+    buffer: Vec<MaybeUninit<u8>>,
     offset: usize,
 }
 
@@ -134,36 +137,34 @@ impl FrameArena {
     /// Create an arena with the given capacity in bytes.
     pub fn new(capacity: usize) -> Self {
         Self {
-            buffer: vec![0u8; capacity],
+            buffer: vec![MaybeUninit::uninit(); capacity],
             offset: 0,
         }
     }
 
     /// Allocate `count` elements of type T, returning a mutable slice.
     ///
-    /// Returns `None` if the arena is full.
+    /// The elements are set to `T::default()`. Returns `None` if the arena is full.
     pub fn alloc_slice<T: Copy + Default>(&mut self, count: usize) -> Option<&mut [T]> {
-        let align = std::mem::align_of::<T>();
-        let size = std::mem::size_of::<T>() * count;
+        let size = std::mem::size_of::<T>().checked_mul(count)?;
 
-        // Align the offset
-        let aligned = (self.offset + align - 1) & !(align - 1);
-        if aligned + size > self.buffer.len() {
-            return None;
+        // The buffer itself is only byte-aligned, so align the address and not
+        // the offset.
+        let free = self.buffer.get_mut(self.offset..)?;
+        let padding = free.as_ptr().align_offset(std::mem::align_of::<T>());
+        let end = padding.checked_add(size)?;
+        let block = free.get_mut(padding..end)?;
+        self.offset += end;
+
+        let ptr = block.as_mut_ptr().cast::<T>();
+        for i in 0..count {
+            // SAFETY: `block` is `count * size_of::<T>()` bytes, starts at an
+            // address aligned for T and is exclusively borrowed.
+            unsafe { ptr.add(i).write(T::default()) };
         }
-
-        self.offset = aligned + size;
-
-        // SAFETY: buffer is large enough, alignment is correct, T is Copy + Default
-        let ptr = self.buffer[aligned..].as_mut_ptr().cast::<T>();
-        let slice = unsafe { std::slice::from_raw_parts_mut(ptr, count) };
-
-        // Initialize
-        for elem in slice.iter_mut() {
-            *elem = T::default();
-        }
-
-        Some(slice)
+        // SAFETY: as above, and all `count` elements are initialised. The slice
+        // borrows `self`, so the block is not handed out again while it is alive.
+        Some(unsafe { std::slice::from_raw_parts_mut(ptr, count) })
     }
 
     /// Reset the arena for the next frame (no deallocation, just resets offset).
@@ -198,10 +199,11 @@ impl FrameArena {
 // SIMD-friendly SOA storage
 // ---------------------------------------------------------------------------
 
-/// Aligned f32 vector for SIMD-friendly data layouts.
+/// Contiguous f32 vector for SIMD-friendly data layouts.
 ///
 /// Stores contiguous f32 values suitable for SIMD processing (positions,
-/// velocities, etc.). Used as Structure of Arrays (SOA) storage.
+/// velocities, etc.). Used as Structure of Arrays (SOA) storage. The data has the
+/// alignment of `f32`; use unaligned loads with explicit SIMD intrinsics.
 ///
 /// ```rust
 /// use kiran::pool::SimdVec;
@@ -576,15 +578,36 @@ mod tests {
     #[test]
     fn arena_alloc_multiple() {
         let mut arena = FrameArena::new(4096);
-        let a_ptr = arena.alloc_slice::<f32>(100).unwrap().as_mut_ptr();
-        let b_ptr = arena.alloc_slice::<u32>(50).unwrap().as_mut_ptr();
-        // SAFETY: allocations don't overlap, arena is alive
-        unsafe {
-            *a_ptr = 1.0;
-            *b_ptr = 42;
-            assert_eq!(*a_ptr, 1.0);
-            assert_eq!(*b_ptr, 42);
+        let a = arena.alloc_slice::<f32>(100).unwrap().as_ptr_range();
+        let b = arena.alloc_slice::<u32>(50).unwrap().as_ptr_range();
+        assert!(a.end as usize <= b.start as usize, "allocations overlap");
+    }
+
+    #[test]
+    fn arena_aligns_addresses() {
+        #[repr(align(64))]
+        #[derive(Clone, Copy, Default)]
+        struct Wide(u8);
+
+        // Vary the start address of the buffer: it is only byte-aligned.
+        for capacity in 200..264 {
+            let mut arena = FrameArena::new(capacity);
+            arena.alloc_slice::<u8>(1).unwrap();
+            let wide = arena.alloc_slice::<Wide>(2).unwrap();
+            wide[1] = Wide(7);
+            assert_eq!(wide.as_ptr() as usize % 64, 0);
+            assert_eq!((wide[0].0, wide[1].0), (0, 7));
+            assert!(arena.used() <= arena.capacity());
         }
+    }
+
+    #[test]
+    fn arena_rejects_overflowing_sizes() {
+        let mut arena = FrameArena::new(64);
+        assert!(arena.alloc_slice::<u64>(usize::MAX / 4).is_none());
+        assert!(arena.alloc_slice::<u8>(usize::MAX).is_none());
+        assert_eq!(arena.used(), 0);
+        assert_eq!(arena.alloc_slice::<u64>(0).unwrap().len(), 0);
     }
 
     #[test]

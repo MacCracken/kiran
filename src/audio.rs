@@ -3,7 +3,7 @@
 //! Bridges the AGNOS audio stack with kiran's ECS:
 //! - **dhvani** — Audio engine (graph processor, clock, playback)
 //! - **naad** — Synthesis primitives (oscillators, filters, envelopes, voice pools)
-//! - **shravan** — Audio codecs (WAV, FLAC, Ogg, MP3, Opus, resampling)
+//! - **shravan** — Audio codecs (WAV, FLAC, Ogg, raw PCM, resampling)
 //! - **goonj** — Spatial acoustics (occlusion, reverb, ambisonics) — see [`crate::acoustics`]
 //! - **garjan** — Environmental sound synthesis (weather, impacts, footsteps, water)
 //! - **ghurni** — Mechanical sound synthesis (engines, gears, motors, turbines)
@@ -110,7 +110,8 @@ pub struct SoundSource {
     pub spatial: bool,
     /// Whether the sound loops.
     pub looping: bool,
-    /// Playback state.
+    /// Playback state. To start again after a fade out, use [`play`](Self::play):
+    /// setting this alone keeps the source faded out.
     #[serde(skip)]
     pub playing: bool,
     /// Maximum audible distance (spatial only).
@@ -120,8 +121,15 @@ pub struct SoundSource {
     #[serde(default)]
     pub bus: MixBus,
     /// Fade state (0.0 = silent, 1.0 = full, transitioning).
-    #[serde(skip)]
+    #[serde(skip, default = "default_fade")]
     pub fade: f32,
+    /// Whether the fade runs toward silence. Set by [`fade_out`](Self::fade_out).
+    #[serde(skip)]
+    pub fading_out: bool,
+}
+
+fn default_fade() -> f32 {
+    1.0
 }
 
 fn default_pitch() -> f32 {
@@ -144,6 +152,7 @@ impl Default for SoundSource {
             max_distance: 50.0,
             bus: MixBus::SFX,
             fade: 1.0,
+            fading_out: false,
         }
     }
 }
@@ -196,21 +205,39 @@ impl SoundSource {
     /// Start a fade in (from 0 to 1).
     pub fn fade_in(&mut self) {
         self.fade = 0.0;
+        self.fading_out = false;
         self.playing = true;
     }
 
-    /// Start a fade out (fade will decrease toward 0 via step_fade).
+    /// Start playing at full level, also after an earlier fade out.
+    pub fn play(&mut self) {
+        self.playing = true;
+        self.fade = 1.0;
+        self.fading_out = false;
+    }
+
+    /// Start a fade out, from the current fade state to 0 via
+    /// [`step_fade`](Self::step_fade).
     pub fn fade_out(&mut self) {
-        // Mark fade direction as decreasing — step_fade handles both directions
-        self.fade = self.fade.min(1.0 - f32::EPSILON);
+        self.fading_out = true;
     }
 
     /// Step the fade by dt. Returns effective volume (volume * fade).
-    /// Fades in when fade < 1.0 after fade_in(), fades out after fade_out().
+    ///
+    /// Fades toward 1, or toward 0 after [`fade_out`](Self::fade_out); on reaching
+    /// 0 the source stops playing. A full fade takes `duration`, which completes at
+    /// once if it is not positive.
     #[inline]
     pub fn step_fade(&mut self, dt: f32, duration: f32) -> f32 {
-        if self.fade < 1.0 {
-            self.fade = (self.fade + dt / duration).min(1.0);
+        let step = if duration > 0.0 { dt / duration } else { 1.0 };
+        let step = if step.is_finite() { step.max(0.0) } else { 0.0 };
+        if self.fading_out {
+            self.fade = (self.fade - step).max(0.0);
+            if self.fade == 0.0 {
+                self.playing = false;
+            }
+        } else {
+            self.fade = (self.fade + step).min(1.0);
         }
         self.volume * self.fade
     }
@@ -397,17 +424,23 @@ impl AudioEngine {
     }
 
     /// Compute spatial gain for a sound source based on distance from listener.
+    ///
+    /// Silent (0.0) if an argument is not a number.
+    #[must_use]
     pub fn spatial_gain(distance: f32, max_distance: f32) -> f32 {
-        if distance >= max_distance {
-            0.0
-        } else {
+        if distance < max_distance {
             (1.0 - distance / max_distance).clamp(0.0, 1.0)
+        } else {
+            0.0
         }
     }
 
     /// Compute stereo pan value (-1.0 left, 0.0 center, 1.0 right) from a relative position.
+    ///
+    /// Centered (0.0) if an argument is not a number.
+    #[must_use]
     pub fn spatial_pan(relative_x: f32, max_distance: f32) -> f32 {
-        if max_distance <= 0.0 {
+        if relative_x.is_nan() || max_distance.is_nan() || max_distance <= 0.0 {
             return 0.0;
         }
         (relative_x / max_distance).clamp(-1.0, 1.0)
@@ -468,8 +501,12 @@ impl MixBusVolumes {
         Self::default()
     }
 
-    /// Set the volume for a bus (0.0–1.0).
+    /// Set the volume for a bus (0.0–1.0). NaN is ignored.
     pub fn set(&mut self, bus: MixBus, volume: f32) {
+        if volume.is_nan() {
+            tracing::warn!(?bus, "ignored NaN bus volume");
+            return;
+        }
         self.volumes.insert(bus, volume.clamp(0.0, 1.0));
     }
 
@@ -508,6 +545,9 @@ pub struct SoundActionEvent {
 
 /// Process sound triggers from the event bus.
 /// Call this each frame to check for collision/action events and mark sounds for playback.
+///
+/// This takes the collision events off the [`EventBus`]. A system that also needs
+/// them has to run earlier and publish them again.
 pub fn process_sound_triggers(world: &mut World) {
     // Check for collision events if physics feature is enabled
     #[cfg(feature = "physics")]
@@ -556,7 +596,7 @@ fn apply_trigger(world: &mut World, entity: Entity, kind: TriggerKind) {
     {
         source.source = source_path;
         source.volume = volume;
-        source.playing = true;
+        source.play();
     }
 }
 
@@ -988,5 +1028,86 @@ mod tests {
         let json = serde_json::to_string(&bus).unwrap();
         let decoded: MixBus = serde_json::from_str(&json).unwrap();
         assert_eq!(bus, decoded);
+    }
+
+    #[test]
+    fn fade_out_reaches_silence_and_stops() {
+        let mut s = SoundSource::new("music.ogg").with_volume(0.5);
+        s.playing = true;
+        s.fade_out();
+        assert_eq!(s.step_fade(0.5, 1.0), 0.25);
+        assert!(s.playing);
+        assert_eq!(s.step_fade(0.5, 1.0), 0.0);
+        assert!(!s.playing);
+
+        s.fade_in();
+        assert_eq!(s.step_fade(0.5, 1.0), 0.25);
+        assert_eq!(s.step_fade(9.0, 1.0), 0.5);
+        assert!(s.playing);
+    }
+
+    #[test]
+    fn fade_accepts_odd_durations() {
+        for duration in [0.0, -1.0, f32::NAN] {
+            let mut s = SoundSource::new("a.ogg");
+            s.fade_in();
+            assert_eq!(s.step_fade(0.016, duration), 1.0);
+        }
+        let mut s = SoundSource::new("a.ogg");
+        s.fade_in();
+        assert_eq!(s.step_fade(f32::NAN, 1.0), 0.0);
+    }
+
+    #[test]
+    fn loaded_sound_source_is_audible() {
+        let json = r#"{"source": "a.ogg", "volume": 1.0, "spatial": false, "looping": false}"#;
+        let mut s: SoundSource = serde_json::from_str(json).unwrap();
+        assert_eq!(s.step_fade(0.016, 1.0), 1.0);
+    }
+
+    #[test]
+    fn trigger_restores_faded_source() {
+        let mut world = World::new();
+        world.insert_resource(EventBus::new());
+        let e = world.spawn();
+        let mut source = SoundSource::new("a.ogg");
+        source.fade_out();
+        source.step_fade(1.0, 1.0);
+        world.insert_component(e, source).unwrap();
+        world
+            .insert_component(e, SoundTrigger::on_action("hit", "hit.wav"))
+            .unwrap();
+        world
+            .get_resource_mut::<EventBus>()
+            .unwrap()
+            .publish(SoundActionEvent {
+                action: "hit".into(),
+                entity: e,
+            });
+        process_sound_triggers(&mut world);
+        let source = world.get_component_mut::<SoundSource>(e).unwrap();
+        assert!(source.playing);
+        assert_eq!(source.step_fade(0.016, 1.0), 1.0);
+    }
+
+    #[test]
+    fn nan_volume_and_distance() {
+        let mut volumes = MixBusVolumes::new();
+        volumes.set(MixBus::Master, f32::NAN);
+        assert_eq!(volumes.get(MixBus::Master), 1.0);
+        assert_eq!(AudioEngine::spatial_gain(f32::NAN, 10.0), 0.0);
+        assert_eq!(AudioEngine::spatial_gain(1.0, f32::NAN), 0.0);
+        assert_eq!(AudioEngine::spatial_pan(f32::NAN, 10.0), 0.0);
+    }
+
+    #[test]
+    fn play_restarts_after_fade_out() {
+        let mut s = SoundSource::new("music.ogg");
+        s.playing = true;
+        s.fade_out();
+        assert_eq!(s.step_fade(1.0, 1.0), 0.0);
+        s.play();
+        assert_eq!(s.step_fade(0.1, 1.0), 1.0);
+        assert!(s.playing);
     }
 }
