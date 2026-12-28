@@ -1,8 +1,8 @@
 # kiran Rust → Cyrius port plan
 
 > **ACCEPTED, 2026-12-23**: the maintainer took D1 to D14 (§0.2) as proposed. **Brought up to date on 2026-12-28**: 44 of the 45
-> dependencies are ported, all on cyrius 6.7.24. Only tarang is missing, and no line of kiran calls it (§1.2), so
-> **one decision is open: D15, may the port start without tarang?** The work is cut into phases (§6). Nothing has been ported.
+> dependencies are ported, all on cyrius 6.7.24. Only tarang is missing, and no line of kiran calls it (§1.2). The work
+> is cut into phases (§6). **The port waits at least until raasta's bridges are done (D15).** Nothing has been ported.
 >
 > **The goal**, in the maintainer's words: "The goal of this library is accuracy. The Rust crate says which features to
 > carry over. Where its results and the accurate ones differ, accuracy wins. Truth comes from exact mathematics and cited
@@ -63,11 +63,11 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 | D13 | Text and files | Scene TOML, JSON and error messages stay readable by and equal to 1.1.0's, except where a value in §3.3 changes | A new format |
 | D14 | Oracle | MPFR and exact fractions, in C++ and Python, sharing no code with the port | — |
 
-### 0.3 Open, for the maintainer
+### 0.3 When the port starts
 
-| # | Question | Proposed | Instead |
+| # | Question | Answer | Proposed |
 |---|---|---|---|
-| **D15** | **May the port start before tarang is ported?** | Yes. `media.rs` has six re-exports of tarang and no call of it, and re-exports are not carried (D7). What is left, `MediaSource` and `PlaybackState`, needs nothing but the core. tarang can then be ported in its own time, behind drishti. | Wait for it. The rule of 2026-12-23 was that every dependency comes first. The port would then start after raasta's bridges, drishti and tarang. |
+| **D15** | **May the port start before tarang is ported?** | **Not before raasta's bridges (2.1.0) are done**, by the maintainer's word of 2026-12-28: "we will wait until at least the raasta bridges are done". Whether it then waits for tarang too is asked again at that point. | To start at once. `media.rs` has six re-exports of tarang and no call of it, and re-exports are not carried (D7). What is left, `MediaSource` and `PlaybackState`, needs nothing but the core. |
 
 ### 0.4 Pins
 
@@ -78,16 +78,18 @@ needs it, at its newest version on the 6.7 line, and stays there. A repair that 
 
 ## 1. Start gate
 
-The maintainer's rule of 2026-12-23: the port does not start until the remaining dependency ports are complete.
+The maintainer's rule of 2026-12-23: the port does not start until the remaining dependency ports are complete. On 2026-12-28 they added: not before
+raasta's bridges are done, at the least.
 
 ### 1.1 The conditions
 
 | # | Condition | On 2026-12-23 | On 2026-12-28 |
 |---|---|---|---|
 | G1 | raasta 2.0.0 tagged, with a bundle. Needed by `navigation` | in progress | **met**: 2.0.0 is out, and every type and function that `nav.rs` uses is in it. The audit for 2.0.1 is under way; it changes answers, not calls |
-| G2 | tarang ported, tagged, with a bundle. Needed by `media` | not started | **open**: not started. It falls away with D15 |
+| G2 | tarang ported, tagged, with a bundle. Needed by `media` | not started | **open**: not started. Asked again when G5 is met (D15) |
 | G3 | The work under way in dravya, hoosh and vanaspati is tagged | uncommitted | **met**: 2.2.0, 3.0.4 and 2.2.0, nothing uncommitted |
 | G4 | One hisab version for all bundles | 3.4.1, 3.5.0 and 3.6.0 | **met**: all 20 that pin hisab have 3.6.0 |
+| G5 | raasta's bridges (2.1.0) are done | — | **open**: the audit for 2.0.1 comes first |
 
 ### 1.2 What is still being worked on, and what it holds up
 
@@ -96,9 +98,9 @@ The maintainer's order: raasta's audit (2.0.1), its bridges (2.1.0), then tarang
 | Work | What kiran needs of it | Holds up |
 |---|---|---|
 | raasta 2.0.1 | navigation takes the version that is tagged by then | phase 6.4, if anything |
-| raasta 2.1.0, bridges to impetus, jantu and pavan | nothing: `nav.rs` doesn't use them | — |
+| raasta 2.1.0, bridges to impetus, jantu and pavan | nothing: `nav.rs` doesn't use them | the start (G5) |
 | drishti | nothing directly; tarang does | — |
-| tarang | nothing: see D15 | — |
+| tarang | nothing: see D15 | perhaps the start (G2) |
 
 **Playing media is not part of the port.** 1.1.0 has the component that says what is to be played, and no system that plays it. Once tarang is ported,
 that is a new feature, after 2.0.0 (§11).
