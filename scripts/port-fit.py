@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Which features fit in one Cyrius program: builds an empty program around the bundles of each combination.
+
+    scripts/port-fit.py                       each feature alone, on x86_64
+    scripts/port-fit.py --targets             each feature alone, on aarch64 and Windows
+    scripts/port-fit.py --names               names that two libraries define
+    scripts/port-fit.py physics,audio ...     combinations
+
+For the port (docs/development/kiran-port-plan.md, section 2.2, probe P1). It reads the bundles from the tags in the
+repositories beside this one, changes none of them, and works in a temporary folder.
+"""
+import concurrent.futures, os, re, subprocess, sys, tempfile
+
+REPOS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CYRIUS = "6.7.24"
+# The versions of the plan, section 1.2.
+TAGS = dict(x.split() for x in """hisab 3.6.0;soorat 2.1.0;prakash 2.16.0;ranga 2.5.0;dhvani 2.12.4;naad 2.3.6;shravan 2.12.7;goonj 2.4.0
+garjan 2.9.0;ghurni 2.8.1;svara 3.15.0;varna 2.7.0;shabdakosh 3.3.0;shabda 3.3.0;prani 2.4.0;impetus 2.1.0;pravash 2.1.0
+bijli 2.1.0;dravya 2.2.0;ushma 2.1.0;pavan 2.1.1;hoosh 3.0.4;bhava 3.2.0;bodh 2.1.0;mastishk 2.1.0;jantu 2.2.0
+kavach 3.14.10;majra 2.13.1;raasta 2.0.0;sharira 2.2.0;jivanu 2.1.0;rasayan 2.1.0;vanaspati 2.2.0;kimiya 2.1.0
+khanij 2.1.0;tanmatra 2.2.0;kana 2.1.1;falak 2.1.1;jyotish 2.1.0;tara 2.2.0;brahmanda 2.1.0;badal 2.2.0
+itihas 2.7.1;sankhya 3.5.0;pramana 2.0.3""".replace("\n", ";").split(";"))
+FEATURES = {k: v.split() for k, v in {
+    "rendering": "prakash ranga soorat", "audio": "goonj naad shravan ghurni garjan dhvani",
+    "voice": "goonj naad svara varna shabdakosh shabda prani", "physics": "impetus", "physics-3d": "impetus/impetus-3d",
+    "fluids": "pravash", "dynamics": "bijli ushma dravya pavan", "ai": "hoosh/hoosh-client",
+    "behavior": "jantu bodh mastishk bhava", "scripting": "kavach", "multiplayer": "majra", "navigation": "raasta",
+    "biology": "rasayan sharira jivanu vanaspati", "chemistry": "kimiya khanij tanmatra kana",
+    "astronomy": "tara falak jyotish brahmanda badal", "world": "itihas varna sankhya pramana"}.items()}
+STDLIB = """string fmt alloc io vec str syscalls math ganita freelist result tagged mmap sakshi chrono hashmap thread_local
+fnptr bayan args float_text process random heap fs sort sys sync""".split()
+
+
+def show(library, path):
+    r = subprocess.run(["git", "-C", f"{REPOS}/{library}", "show", f"{TAGS[library]}:{path}"], capture_output=True)
+    return r.stdout.decode() if r.returncode == 0 else None
+
+
+def bundles(features):
+    """(library, bundle) of the features, hisab first, each once."""
+    out = [("hisab", "hisab")]
+    for f in features:
+        for b in FEATURES[f]:
+            library, _, bundle = b.partition("/")
+            if (library, bundle or library) not in out:
+                out.append((library, bundle or library))
+    return out
+
+
+def fit(job):
+    features, flag = job
+    with tempfile.TemporaryDirectory(prefix="port-fit-") as d:
+        texts, leaves = [], list(STDLIB)
+        for library, bundle in bundles(features):
+            text = show(library, f"dist/{bundle}.cyr")
+            if text is None:
+                return f"{'+'.join(features)}: no dist/{bundle}.cyr in {library} {TAGS[library]}"
+            texts.append((bundle, text))
+            for leaf in (show(library, f"dist/{bundle}.deps") or "").splitlines():
+                if leaf and not leaf.startswith("#") and leaf.strip() not in leaves:
+                    leaves.append(leaf.strip())
+        os.makedirs(f"{d}/build")
+        with open(f"{d}/cyrius.cyml", "w") as f:
+            f.write(f'[package]\nname = "fit"\nversion = "0.0.0"\ncyrius = "{CYRIUS}"\n[build]\nentry = "main.cyr"\n'
+                    f'output = "build/fit"\n[deps]\nstdlib = [{", ".join(chr(34) + x + chr(34) for x in leaves)}]\n')
+        with open(f"{d}/main.cyr", "w") as f:
+            f.write("".join(f'include "lib/{b}.cyr"\n' for b, _ in texts))
+            f.write("fn main(): i64 { return 0; }\nvar r = main();\nsys_exit_group(r);\n")
+        subprocess.run(["cyrius", "deps"], cwd=d, capture_output=True)
+        for b, text in texts:
+            with open(f"{d}/lib/{b}.cyr", "w") as f:
+                f.write(text)
+        source = sum(os.path.getsize(f"{d}/lib/{x}") for x in os.listdir(f"{d}/lib")) / 1e6
+        r = subprocess.run(["cyrius", "build", *([flag] if flag else [])], cwd=d, capture_output=True, text=True)
+        made = [f"{d}/build/{x}" for x in os.listdir(f"{d}/build")]
+        name = f"{'+'.join(features)}{' ' + flag if flag else ''}: "
+        if r.returncode == 0 and made:
+            return name + f"fits, program {os.path.getsize(made[0]) / 1e6:.1f} MB, source {source:.1f} MB"
+        why = [x for x in (r.stdout + r.stderr).splitlines() if "error" in x]
+        return name + f"REFUSED, source {source:.1f} MB: {why[0][:200] if why else 'no message'}"
+
+
+def names():
+    seen = {}
+    for library, bundle in bundles([f for f in FEATURES if f != "physics"]):
+        text = re.sub(r"#[^\n]*", " ", show(library, f"dist/{bundle}.cyr"))
+        found = set(re.findall(r"^(?:public |private )?(?:fn|struct|enum|const|var|union)\s+([A-Za-z_]\w*)", text, re.M))
+        for body in re.findall(r"^(?:public )?enum\s+\w*\s*\{([^}]*)\}", text, re.M):
+            found |= set(re.findall(r"\b([A-Z][A-Z0-9_]+)\b", body))
+        for n in found:
+            seen.setdefault(n, []).append(bundle)
+    return [f"{n}: {', '.join(v)}" for n, v in sorted(seen.items()) if len(v) > 1]
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args == ["--names"]:
+        print("\n".join(names()))
+        sys.exit()
+    if args == ["--targets"]:
+        jobs = [([f], x) for f in FEATURES for x in ("--aarch64", "--win")]
+    else:
+        jobs = [(a.split(","), "") for a in args] or [([f], "") for f in FEATURES]
+    unknown = [f for fs, _ in jobs for f in fs if f not in FEATURES]
+    if unknown:
+        sys.exit(f"no such feature: {', '.join(unknown)}")
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for line in pool.map(fit, jobs):
+            print(line, flush=True)

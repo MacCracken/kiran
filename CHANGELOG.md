@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- The LICENSE notice said "or any later version". It now says version 3 only, as `Cargo.toml` and the README do.
+
 ## [1.1.0] - 2026-12-23
 
 Update to Rust 1.100 and current dependencies, plus a full P(-1) audit of all

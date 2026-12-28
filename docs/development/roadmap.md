@@ -46,6 +46,25 @@ Found during the hardening pass. Each needs a design decision or an upstream cha
 - [ ] **Removed entities** — a `StateDelta` cannot say that an entity is gone.
       Needs a change of the wire format.
 
+## After the Cyrius Port
+
+1.1.0 is the last Rust release, so these wait for 2.0.0 (see the
+[port plan](kiran-port-plan.md)). The ideas come from a look at
+[bloodshot](https://github.com/anomalyco/bloodshot) on 2026-12-27; none of its code is used.
+
+- [ ] **Scene check that runs the scene** — `kiran check` only reads the file. Given a
+      number of steps, it could also run physics without graphics and list bodies with
+      non-finite positions, sudden jumps, or a fall out of the world. A game's systems
+      live in its own code, so this is also needed as a library call that takes a world
+      and a scheduler.
+- [ ] **Problems as JSON** — `kiran check --json` with entity path, field and message,
+      so that salai and coding agents need not parse text.
+- [ ] **Recorded runs** — store the poses of every fixed step and read them at any step
+      or between two, for replays, debugging and tests. impetus 2.1.0 can already save and
+      restore a whole world. Deterministic replay, below, would build on this.
+- [ ] **API catalog** — a generated, searchable list of functions with signature,
+      description and example, for coding agents that write games.
+
 ## Future Features (demand-gated)
 
 These ship only when a consumer (joshua, salai, or community) requests them:

@@ -1,7 +1,8 @@
 # kiran Rust → Cyrius port plan
 
-> **ACCEPTED, 2026-12-23**: the maintainer took D1 to D14 (§0.2) as proposed. **The port waits for the start gate (§1).** Nothing has
-> been ported.
+> **ACCEPTED, 2026-12-23**: the maintainer took D1 to D14 (§0.2) as proposed. **Brought up to date on 2026-12-28**: 44 of the 45
+> dependencies are ported, all on cyrius 6.7.24. Only tarang is missing, and no line of kiran calls it (§1.2), so
+> **one decision is open: D15, may the port start without tarang?** The work is cut into phases (§6). Nothing has been ported.
 >
 > **The goal**, in the maintainer's words: "The goal of this library is accuracy. The Rust crate says which features to
 > carry over. Where its results and the accurate ones differ, accuracy wins. Truth comes from exact mathematics and cited
@@ -16,12 +17,12 @@
 
 | Thing | Value | Source |
 |---|---|---|
-| Rust source | kiran **1.1.0**, `0fc4e4e`. 8,870 lines of library code without tests, comments and blanks, in 32 files. The largest: `scene` 996, `world` 754, `asset` 693, `net` 636, `physics` 626 | counted 2026-12-23 |
+| Rust source | kiran **1.1.0**, `0fc4e4e`. 8,550 lines of library code without tests, comments and blanks, in 32 files. The largest: `scene` 996, `world` 754, `net` 636, `physics` 626, `audio` 446 | counted 2026-12-28 |
 | Public surface | 577 functions, 139 structs, 30 enums, 3 traits (`System`, `Renderer`, `GameState`), plus several hundred re-exported names of other crates | pattern counts |
 | Rust tests | 706 unit tests ran; 25 integration, 5 CLI, 30 doc tests. 8 examples, 4 fuzz targets | 1.1.0's release run |
 | Benchmarks | 119 criterion benches in 6 files, recorded in `bench-history.csv` | the same run |
 | Number formats | f32 in scene, render, animation, audio, net, fluids and acoustics; f64 in the clock, physics, dynamics and the sciences | `src/` |
-| Dependencies | 45 AGNOS crates: hisab and 44 optional ones, behind 17 feature flags and `full` | `Cargo.toml` |
+| Dependencies | 45 AGNOS crates: hisab and 44 optional ones, behind 17 feature flags and `full`. 44 are ported (§1.3) | `Cargo.toml`, `~/Repos` |
 | Dependents | salai (still Rust, uses only the core: `scene`, `world`, `render`), joshua (no local repo) | `~/Repos` |
 | Toolchain | cyrius **6.7.24** | the maintainer; `cyrius --version` |
 | Target | kiran **2.0.0** in Cyrius | this document |
@@ -54,7 +55,7 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 | **D5** | **Scene positions of physics bodies** (C5) | Read the decimal straight into the body's f64. | Go through f32, as 1.1.0 does. |
 | **D6** | **`full`** | Dropped. All bundles together do not compile in one program on 6.7.24 or 6.8.0 (§2.2). CI builds every feature bundle alone, and the combinations that fit. | Wait for higher compiler limits. They are to be requested upstream (L4), not waited for. |
 | **D7** | **Re-exports** | Not carried. Cyrius has one namespace: a program that lists prakash's bundle has prakash's names. The migration guide maps each old path to the new name. | Forwarding functions for several hundred names. |
-| **D8** | **Scripting** | kavach 3.14.9's backend: it starts the `wasmtime` program in a sandbox. Linux only; elsewhere, or without `wasmtime`, scripting returns an error. Memory is now limited and output captured, which 1.1.0 could not do. | An interpreter of our own: a project of its own. |
+| **D8** | **Scripting** | kavach's backend (3.14.10 today): it starts the `wasmtime` program in a sandbox. Linux only; elsewhere, or without `wasmtime`, scripting returns an error. Memory is now limited and output captured, which 1.1.0 could not do. | An interpreter of our own: a project of its own. |
 | D9 | Version | 2.0.0, one release with all features | A series of partial releases |
 | D10 | Names | `kiran_*`, `Kiran*`, `KIRAN_*`, private `_kiran_*`. goonj already defines 6 functions `kiran_occlusion_*`, `KiranOcclusionEngine` and `KiranResLayout`; kiran uses those and defines none of them | Another prefix |
 | D11 | Component types | Rust finds a component by its type. Cyrius has no type identity at run time, so each type is registered once: `kiran_component_register(name, size, drop_fn)` returns its id | Names as keys: slower, and a typo compiles |
@@ -62,24 +63,70 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 | D13 | Text and files | Scene TOML, JSON and error messages stay readable by and equal to 1.1.0's, except where a value in §3.3 changes | A new format |
 | D14 | Oracle | MPFR and exact fractions, in C++ and Python, sharing no code with the port | — |
 
+### 0.3 Open, for the maintainer
+
+| # | Question | Proposed | Instead |
+|---|---|---|---|
+| **D15** | **May the port start before tarang is ported?** | Yes. `media.rs` has six re-exports of tarang and no call of it, and re-exports are not carried (D7). What is left, `MediaSource` and `PlaybackState`, needs nothing but the core. tarang can then be ported in its own time, behind drishti. | Wait for it. The rule of 2026-12-23 was that every dependency comes first. The port would then start after raasta's bridges, drishti and tarang. |
+
+### 0.4 Pins
+
+**The maintainer moves pins, for all projects together.** The port stays on cyrius 6.7.24. A dependency enters kiran's manifest in the phase that first
+needs it, at its newest version on the 6.7 line, and stays there. A repair that exists only on a newer line is worked around, and noted in §9.
+
 ---
 
 ## 1. Start gate
 
-The maintainer's rule: the port does not start until the remaining dependency ports are complete. **43 of the 45 are ported.**
-All of the following must hold first:
+The maintainer's rule of 2026-12-23: the port does not start until the remaining dependency ports are complete.
 
-| # | Condition | On 2026-12-23 |
+### 1.1 The conditions
+
+| # | Condition | On 2026-12-23 | On 2026-12-28 |
+|---|---|---|---|
+| G1 | raasta 2.0.0 tagged, with a bundle. Needed by `navigation` | in progress | **met**: 2.0.0 is out, and every type and function that `nav.rs` uses is in it. The audit for 2.0.1 is under way; it changes answers, not calls |
+| G2 | tarang ported, tagged, with a bundle. Needed by `media` | not started | **open**: not started. It falls away with D15 |
+| G3 | The work under way in dravya, hoosh and vanaspati is tagged | uncommitted | **met**: 2.2.0, 3.0.4 and 2.2.0, nothing uncommitted |
+| G4 | One hisab version for all bundles | 3.4.1, 3.5.0 and 3.6.0 | **met**: all 20 that pin hisab have 3.6.0 |
+
+### 1.2 What is still being worked on, and what it holds up
+
+The maintainer's order: raasta's audit (2.0.1), its bridges (2.1.0), then tarang. drishti, the video decoders that tarang needs, is in progress (0.9.8).
+
+| Work | What kiran needs of it | Holds up |
 |---|---|---|
-| G1 | **raasta** 2.0.0 tagged, with a bundle. Needed by `navigation` | In progress: M0 part 4c; no library code yet |
-| G2 | **tarang** ported, tagged, with a bundle. Needed by `media` | **Not started.** Rust 1.0.0 with an abandoned Cyrius 3.4.3 tree; no port plan |
-| G3 | The work under way in dravya, hoosh and vanaspati is tagged | dravya is at 2.0.1 with tag 2.0.0, hoosh at 2.15.3 with tag 2.15.2; all three have uncommitted files |
-| G4 | One hisab version for all bundles | Pinned tags are 3.4.1, 3.5.0 and 3.6.0. Proposed: 3.6.0 for the program, checked by each dependency's own tests |
+| raasta 2.0.1 | navigation takes the version that is tagged by then | phase 6.4, if anything |
+| raasta 2.1.0, bridges to impetus, jantu and pavan | nothing: `nav.rs` doesn't use them | — |
+| drishti | nothing directly; tarang does | — |
+| tarang | nothing: see D15 | — |
 
-**Versions that need cyrius 6.8.0 can't be used**: mabda 4.5.5 and vani 1.3.3. The port takes mabda 4.5.4 and vani 1.3.2, the ones
-that 6.7.24 ships in its standard library.
+**Playing media is not part of the port.** 1.1.0 has the component that says what is to be played, and no system that plays it. Once tarang is ported,
+that is a new feature, after 2.0.0 (§11).
 
-When the gate opens, §1, §2.2 and §9 are checked again before any other work: the dependencies move weekly.
+### 1.3 The dependencies on 2026-12-28
+
+The newest tag of each; all have cyrius 6.7.24 in their manifest.
+
+| Feature | Versions |
+|---|---|
+| core | hisab 3.6.0 |
+| `rendering` | soorat 2.1.0, prakash 2.16.0, ranga 2.5.0 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
+| `audio` | dhvani 2.12.4, naad 2.3.6, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
+| `voice` | svara 3.15.0, shabda 3.3.0, prani 2.4.0 (with naad, goonj, varna 2.7.0, shabdakosh 3.3.0) |
+| `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.1.0, raasta 2.0.0 |
+| `ai`, `scripting`, `multiplayer` | hoosh 3.0.4 (its client bundle), kavach 3.14.10, majra 2.13.1 |
+| `dynamics` | bijli 2.1.0, dravya 2.2.0, ushma 2.1.0, pavan 2.1.1 |
+| `behavior` | bhava 3.2.0, bodh 2.1.0, mastishk 2.1.0, jantu 2.2.0 |
+| `biology` | sharira 2.2.0, jivanu 2.1.0, rasayan 2.1.0, vanaspati 2.2.0 |
+| `chemistry` | kimiya 2.1.0, khanij 2.1.0, tanmatra 2.2.0, kana 2.1.1 |
+| `astronomy` | falak 2.1.1, jyotish 2.1.0, tara 2.2.0, brahmanda 2.1.0, badal 2.2.0 |
+| `world` | itihas 2.7.1, sankhya 3.5.0, varna 2.7.0, pramana 2.0.3 |
+
+Seven were tested with an older version of another (pravash 2.0.1 or ushma 2.0.1, for example): dravya, pavan, falak, badal, khanij, vanaspati and
+brahmanda. A program has one version of each, and the bundles compile together. Whether their own tests pass with the newer one is part of P1.
+
+**hoosh went from 2.15 to 3.0** since this plan was accepted. The client bundle is there, and kiran only sends requests; what 3.0 changed is
+in the gateway. A server that other machines reach now wants a token, which 1.1.0's `DaimonConfig` has no field for. That is looked at in phase 9.3.
 
 ---
 
@@ -98,24 +145,34 @@ When the gate opens, §1, §2.2 and §9 are checked again before any other work:
 | `tracing` | sakshi, under `-D KIRAN_LOGGING` |
 | `reqwest` and `tokio` for `ai` | hoosh's client bundle on sandhi; blocking calls with timeouts |
 | `wasmtime` in the process | D8 |
-| `winit` windows | soorat 2.0.1: the application owns a Wayland window. The GPU part of `rendering` is therefore Linux only |
+| `winit` windows | soorat: the application owns a Wayland window. The GPU part of `rendering` is therefore Linux only |
 | `clap` | `kiran run` and `kiran check` parsed by hand, with the text that `tests/cli.rs` checks |
 
 ### 2.2 How much fits in one program
 
-Measured on 6.7.24 with an empty `main` and each feature's dependency bundles (43 of them; raasta and tarang have none yet):
+Measured on 2026-12-28 on 6.7.24, with an empty `main` around each feature's bundles and what they can't do without
+(`scripts/port-fit.py`). "Source" is the bundles and the stdlib modules together; cyrius takes 25.2 MB (24 MiB) of it.
 
-| Bundles of | Result |
-|---|---|
-| `rendering`; `audio`; `behavior`; `astronomy`, each alone | compile (3.7 to 5.4 MB, unused code not removed) |
-| `rendering audio physics ai scripting multiplayer` | compiles, 9.1 MB |
-| the same with `voice fluids dynamics` | refused: more than 24 MB of source |
-| `behavior biology chemistry astronomy world` | refused: more than 16,384 different float literals |
-| everything | refused: more than 24 MB of source; with the comments removed, more than 4,194,304 tokens. It would also exceed the 1,024 struct limit: the bundles define 1,490 |
+| Bundles of | Source | Result |
+|---|---|---|
+| each of the 16 features alone | 8.1 to 13.0 MB | compile, 2.6 to 5.6 MB (unused code not removed) |
+| `rendering audio physics navigation`, in 2D or 3D | 16.9 MB | compiles, 7.8 MB |
+| the same with `voice` | 19.4 MB | compiles, 9.8 MB |
+| `rendering audio physics fluids navigation behavior` | 20.4 MB | compiles, 9.6 MB |
+| `rendering audio physics navigation ai scripting multiplayer` | 22.1 MB | compiles, 9.8 MB |
+| the same with `voice` | 24.7 MB | compiles, 11.4 MB, with **0.5 MB left** for kiran and the game |
+| the same with `fluids dynamics` as well | 28.1 MB | refused: too much source |
+| `biology chemistry astronomy`; `behavior biology chemistry world`; `astronomy world` | 14.2 to 17.2 MB | compile |
+| `behavior biology chemistry astronomy world` | 21.2 MB | refused: more than 16,384 different float literals |
+| everything | 40.8 MB | refused: too much source. In December's first measurement it also passed the limits of 4,194,304 tokens and 1,024 structs |
 
-All four limits are unchanged in cyrius 6.8.0. So a game lists the features it uses, and kiran's own bundles must stay small.
+So an ordinary game fits, and one with every engine feature but fluids and dynamics only just. A game lists the features it uses, and kiran's own bundles
+must stay small. The largest parts are hisab (4.4 MB), mabda (2.7), shravan (2.2), sigil (1.8) and sankoch (1.5); see L4 and L8.
 
-A scan of the 43 bundles found 7 names defined twice: `decay_constant` and `q_value` (kimiya, tanmatra), `f64_approx_eq` and
+**On aarch64 all 16 compile. On Windows 14 do.** `scripting` doesn't, as D8 expects. `multiplayer` doesn't either: majra has no Windows target. Its relay, the
+only part kiran calls, works there when it is taken by itself (L7).
+
+A scan of the bundles found 7 names defined twice: `decay_constant` and `q_value` (kimiya, tanmatra), `f64_approx_eq` and
 `EPSILON_F64` (hisab, sankhya), `fit_polynomial` (kimiya, naad), `ERR_NONE` (goonj, majra, shravan), `logging_init`
 (goonj, pravash). Probe P2 finds out what each does when both bundles are present.
 
@@ -255,14 +312,14 @@ The register is `docs/development/conflicts.md`: call, 1.1.0, exact, ulp, cause.
 | Bundle | Rust feature | Needs |
 |---|---|---|
 | `dist/kiran.cyr` | the core: `world`, `archetype`, `pool`, `job`, `state`, `scene`, `reload`, `asset`, `input`, `render`, `animation`, `gizmos`, `profiler` | hisab |
-| `kiran-physics`, `kiran-physics-3d` | `physics`, `physics-3d` | impetus, or impetus-3d |
+| `kiran-physics`, `kiran-physics-3d` | `physics`, `physics-3d` | impetus, or its bundle impetus-3d |
 | `kiran-fluids` | `fluids` | pravash |
-| `kiran-navigation` | `navigation` | **raasta** |
+| `kiran-navigation` | `navigation` | raasta |
 | `kiran-audio` (with acoustics) | `audio` | dhvani, naad, shravan, goonj, garjan, ghurni |
-| `kiran-voice` | `voice` | svara, shabda, prani |
-| `kiran-media` | `media` | **tarang** |
+| `kiran-voice` | `voice` | svara, shabda, prani; for these naad, goonj, varna, shabdakosh |
+| `kiran-media` | `media` | nothing (D15) |
 | `kiran-rendering` | `rendering` | soorat, prakash, ranga; mabda 4.5.4 |
-| `kiran-net` | `multiplayer` | majra |
+| `kiran-net` | `multiplayer` | majra. On Windows without the relay, unless majra has a bundle for it by then (L7) |
 | `kiran-script` | `scripting` | kavach |
 | `kiran-ai` | `ai` | hoosh's client bundle |
 | `kiran-behavior` | `behavior` | bhava, bodh, mastishk, jantu |
@@ -282,54 +339,144 @@ needs neither.
 
 ### 4.3 Changed on purpose
 
-- 2.0.0 has 3D body orientation if impetus-3d gives it (probe P5). 1.1.0 had one angle.
+- 2.0.0 has 3D body orientation. 1.1.0 had one angle; impetus-3d 2.1.0 keeps a quaternion for each body. P5 checks it through kiran's calls.
 - A panicking job (§2.1), re-exports (D7), `full` (D6).
 
 ---
 
 ## 5. M0, the preparation
 
-1. Check the start gate and this plan again. Freeze the Rust source with `cyrius port` into `rust-old/`.
-2. Scaffold: `cyrius.cyml` on 6.7.24, bundles, CI for three targets, `docs/development/state.md`.
-3. ADRs 005 (the port, supersedes 003 on the sandbox), 006 (the one limit), 007 (component ids and order), 008 (exact running sums).
-4. The oracle: MPFR in C++ for functions, exact fractions in Python for state and decisions.
-5. The conflict sweep over every function of kiran. New rows of group A go to the maintainer before M1.
-6. The test ledger: each of the 766 Rust tests gets a Cyrius counterpart or a written reason.
-7. `scripts/gates.sh`, and faults planted on purpose to prove that each gate can fail.
+Its phases are in §6. Four things in them need more words:
+
+- **Freezing** the Rust source: `cyrius port` moves it into `rust-old/`, where it stays readable and is never built.
+- **ADRs**: 005 (the port; supersedes 003 on the sandbox), 006 (the one limit), 007 (component ids and order), 008 (exact running sums).
+- **The oracle**: MPFR in C++ for functions, exact fractions in Python for state and decisions.
+- **The test ledger**: each of the 766 Rust tests gets a Cyrius counterpart or a written reason.
 
 | Probe | Question |
 |---|---|
-| P1 | Which feature combinations compile, with all 45 bundles present? How large are they with unused code removed, on aarch64 and PE too? (raasta measured that aarch64 and PE keep hisab's unused 2 MB) |
+| P1 | Mostly answered in §2.2. Left: the sizes with unused code removed (raasta measured that aarch64 and PE keep hisab's unused 2 MB), and whether the tests of the seven named in §1.3 pass with the newer versions |
 | P2 | What do the 7 doubled names do? |
 | P3 | Do callbacks, `dyn` and capturing closures behave the same on three targets? Closures take 3 parameters on Windows |
 | P4 | What does the exact accumulator cost per tick, for 10,000 animated entities? |
-| P5 | Does impetus-3d give a full orientation, and the same bits on three targets through kiran's calls? |
+| P5 | Do bodies of impetus-3d turn freely through kiran's calls, with the same bits on three targets? |
 | P6 | Does kavach accept what `ScriptEngine` passes, and what happens without `wasmtime`? |
 | P7 | Which dependencies give different bits on different targets? Cyrius's own `exp` and `ln` only promise 1 ulp, "NOT bit-identical". goonj's 18 sampled results were identical |
 
 ---
 
-## 6. Milestones
+## 6. Milestones and phases
 
-Every milestone ends with the full gate run: build and tests on three targets, the truth gate, the bit digest, `fmt`, `lint`, `vet`, `audit`,
-coverage of at least 80 %, the fuzzers, the benchmarks, the CHANGELOG and `state.md`.
+Each phase is one step: it ends with its tests, documents and a CHANGELOG entry, and the gates of its part pass. Every milestone ends with the full gate
+run: build and tests on three targets, the truth gate, the bit digest, `fmt`, `lint`, `vet`, `audit`, coverage of at least 80 %, the fuzzers, the
+benchmarks, the CHANGELOG and `state.md`. The numbers are lines of Rust code and unit tests.
 
-| Milestone | Work | Conflicts |
-|---|---|---|
-| **M0** | §5 | all |
-| **M1 Foundation** | errors, memory, exact accumulator, wide arithmetic, JSON, TOML reader and writer, logging | C25 |
-| **M2 World** | entities, component ids, queries, commands, bundles, resources, events, scheduler, state machine, change tracker, archetypes, **clock** | C2, C14 |
-| **M3 Pools and jobs** | pools, frame arena, `SimdVec`, SoA types, job pool | C24 |
-| **M4 Scene** | transforms, hierarchy, prefabs, materials, load, save, hot reload, watcher; the scene fuzzer | C5, C17 |
-| **M5 Core complete** | input, cameras, culling, animation, gizmos, profiler, assets, the `kiran` program. From here salai's three modules exist | C1, C4, C6, C7, C13, C15, C16, C18, C26, C30, C31 |
-| **M6 Physics** | physics in 2D and 3D, fluids, navigation | C10, C29 |
-| **M7 Sound** | audio, acoustics, voice, media | C3, C8, C20, C23 |
-| **M8 Rendering** | the soorat renderer, colour grading, frame histogram | — |
-| **M9 Net, scripts, AI** | multiplayer, scripting, LLM requests | C9, C11, C19, C21, C27, C28 |
-| **M10 Worlds** | dynamics, behavior, biology, chemistry, astronomy, world | C12, C22 |
-| **M11 Release 2.0.0** | every bundle, 8 examples, 119 benchmark twins, migration guide, documents; `VERSION` on the maintainer's word | register closed |
+**Order:** M0 → M1 → M2 → M3 → M4 → M5. M6 to M10 need only M5 and can come in any order. The 12 rows of group A (§3.3) are settled; what M0 adds to them
+is shown to the maintainer before the milestone that builds it.
 
-**Order:** M0 → M1 → M2 → M3 → M4 → M5. M6 to M10 need only M5 and can come in any order.
+### M0 — Preparation
+
+*Done when* every function of 1.1.0 has a source for its right values, and every gate has been seen to fail on a fault planted for it.
+
+- [ ] **0.1 Freeze and scaffold.** `rust-old/`, `cyrius.cyml` on 6.7.24 with hisab, CI for three targets, `state.md`, `CLAUDE.md` for Cyrius, ADRs 005 to 008.
+- [ ] **0.2 The probes** P1 to P7. Whatever changes a decision comes to the maintainer.
+- [ ] **0.3 The oracle.** Each reference is checked by a second method.
+- [ ] **0.4 The conflict sweep of the core**: `world` to `profiler`. New rows of group A go to the maintainer.
+- [ ] **0.5 The conflict sweep of the rest**: physics, sound, network, sciences, and what §3.3 lists as not swept.
+- [ ] **0.6 The ledgers and gates**: the test ledger, `scripts/gates.sh`, the planted faults.
+
+### M1 — Foundation
+
+*Done when* a clock's sum over 1,000,000 ticks is exact on three targets, and every scene file of 1.1.0's tests is read and written back.
+
+- [ ] **1.1 Errors, memory, logging**: the 7 errors with 1.1.0's texts, sakshi under `-D KIRAN_LOGGING`.
+- [ ] **1.2 Exact sums and wide arithmetic**: the accumulator and triple-double, with their cost from P4.
+- [ ] **1.3 JSON and TOML**: bayan reads both, the writers are kiran's. *C25*
+
+### M2 — World (1,031 lines, 108 tests)
+
+*Done when* a game loop with entities, systems and events runs, and gives the same order whatever order things were made in.
+
+- [ ] **2.1 Entities and components**: registered ids, queries, change tracking.
+- [ ] **2.2 Commands, bundles, resources, events.**
+- [ ] **2.3 Systems, states, archetypes**: scheduler, state machine, columns.
+- [ ] **2.4 The clock**, with the rate as whole numbers. *C2, C14*
+
+### M3 — Pools and jobs (452 lines, 42 tests)
+
+*Done when* every pool's result is the same for any number of threads.
+
+- [ ] **3.1 Pools, frame arena, `SimdVec`, field-by-field types.** *C24*
+- [ ] **3.2 The job pool.**
+
+### M4 — Scene (1,189 lines, 99 tests)
+
+*Done when* every scene that 1.1.0 wrote loads, saves and loads again as the same scene, and a changed file shows up while the program runs.
+
+- [ ] **4.1 Transforms and hierarchy.** *C17*
+- [ ] **4.2 Reading scenes**: prefabs, materials, limits, handlers for physics and sound. *C5*
+- [ ] **4.3 Writing scenes, hot reload, the watcher**, and the scene fuzzer.
+
+### M5 — Core complete (1,648 lines, 134 tests)
+
+*Done when* `kiran check` and `kiran run` work on 1.1.0's scenes with its texts, and salai's three modules (`scene`, `world`, `render`) exist.
+
+- [ ] **5.1 Input.**
+- [ ] **5.2 Cameras and what they see.** *C1, C4, C15, C16, C18, C26*
+- [ ] **5.3 Animation and gizmos.** *C6, C7, C13*
+- [ ] **5.4 Profiler and assets.** The two steps for textures write a line into the log, as in 1.1.0; hada takes them over in its release 0.6.0. *C30, C31*
+- [ ] **5.5 The `kiran` program.**
+
+### M6 — Physics (878 lines, 81 tests)
+
+*Done when* a scene with bodies, water and a walking agent gives the same bits on three targets.
+
+- [ ] **6.1 Physics in 2D.**
+- [ ] **6.2 Physics in 3D**, with free orientation.
+- [ ] **6.3 Fluids.** *C10, C29*
+- [ ] **6.4 Navigation**, on the raasta that is tagged by then.
+
+### M7 — Sound (924 lines, 72 tests)
+
+*Done when* a room of any shape has the reverberation of the volume it encloses, and a sound source and a voice play in it.
+
+- [ ] **7.1 Audio.** *C8, C20*
+- [ ] **7.2 Acoustics.** *C3, C23*
+- [ ] **7.3 Voice.**
+- [ ] **7.4 Media**: `MediaSource` and `PlaybackState`, without tarang (D15). It needs only M5.
+
+### M8 — Rendering (334 lines, 17 tests)
+
+*Done when* a scene is drawn in a window on Linux, and its picture agrees with one worked out by the oracle.
+
+- [ ] **8.1 The renderer on soorat**, with materials.
+- [ ] **8.2 Colour grading and the frame histogram**, on every target.
+
+### M9 — Network, scripts, AI (1,032 lines, 101 tests)
+
+*Done when* two programs keep one world in step over a lossy line, and a script can't get past its limits.
+
+- [ ] **9.1 Multiplayer.** *C9, C11, C19, C21, C27, C28*
+- [ ] **9.2 Scripts**, in kavach's sandbox (D8).
+- [ ] **9.3 Requests to a language model**, through hoosh's client.
+
+### M10 — Worlds (1,012 lines, 51 tests)
+
+*Done when* each science's functions agree with its library to the bit, or with the oracle where kiran computes.
+
+- [ ] **10.1 Dynamics.** *C12, C22*
+- [ ] **10.2 Behavior.**
+- [ ] **10.3 Biology and chemistry.**
+- [ ] **10.4 Astronomy and world.**
+
+### M11 — Release 2.0.0
+
+*Done when* a game in a fresh project takes kiran by its tag, and the register of conflicts is closed.
+
+- [ ] **11.1 Examples and benchmarks**: 8 examples, twins of the 119 benches.
+- [ ] **11.2 Documents**: the migration guide with every changed value, the usage guide, every public function.
+- [ ] **11.3 The hardening pass** (P(-1)) and a security audit in `docs/audit/`.
+- [ ] **11.4 Release 2.0.0**: `VERSION` on the maintainer's word; they push and tag it.
 
 ---
 
@@ -354,16 +501,18 @@ record both columns, and the roadmap gets the list of what to make faster after 
 
 ## 9. Upstream ledger
 
-| # | Where | Request | Needed by |
-|---|---|---|---|
-| L1 | raasta | Its port to 2.0.0, with what `nav.rs` calls: grid, navmesh, path following | start gate |
-| L2 | tarang | Its port. It has no plan yet, and an open issue: `F64_255` collides with mabda's constant | start gate |
-| L3 | hisab's users | One hisab tag for all bundles (G4) | start gate |
-| L4 | cyrius | Higher limits for source size, tokens, structs and float literals. Affects every program that combines many bundles | after 2.0.0 |
-| L5 | kimiya, tanmatra, sankhya, naad, goonj, majra, shravan, pravash | A prefix for the 7 doubled names, depending on P2 | M6 to M10 |
-| L6 | goonj | The enclosed volume of any closed room (C3), so that kiran need not compute it | M7 |
+| # | Where | Request | Needed by | State |
+|---|---|---|---|---|
+| L1 | raasta | Its port to 2.0.0, with what `nav.rs` calls | 6.4 | done 2026-12-27 |
+| L2 | tarang | Its port. An open issue there: `F64_255` collides with mabda's constant | nothing in 2.0.0 (D15) | after raasta's bridges, with drishti |
+| L3 | hisab's users | One hisab tag for all bundles (G4) | start gate | done: 3.6.0 |
+| L4 | cyrius | Higher limits for source size, tokens, structs and float literals. Affects every program that combines many bundles | after 2.0.0 | not filed |
+| L5 | kimiya, tanmatra, sankhya, naad, goonj, majra, shravan, pravash | A prefix for the 7 doubled names, depending on P2 | M6 to M10 | not filed |
+| L6 | goonj | The enclosed volume of any closed room (C3), so that kiran need not compute it | 7.2 | not filed |
+| L7 | majra | **The relay on Windows**, best as a bundle without the three modules that need a futex | 9.1 | filed 2026-12-28 in majra's `docs/development/issues/`. Without it, `kiran_net_relay` and `kiran_net_broadcast_via_relay` answer with an error on Windows |
+| L8 | hisab | A small bundle for vectors and matrices. All of hisab is 4.4 MB, a sixth of what a program may have, and every feature brings it | after 2.0.0 | hisab has an issue on the f32 vectors, written but not committed |
 
-Nothing has been filed. Each row is checked against the target's issues and CHANGELOG first.
+Each row that is not filed is checked against the target's issues and CHANGELOG first.
 
 ---
 
@@ -371,8 +520,8 @@ Nothing has been filed. Each row is checked against the target's issues and CHAN
 
 | Risk | Handling |
 |---|---|
-| The gate takes long, and the dependencies change meanwhile | §1 is checked again at the start; no kiran code depends on today's names |
-| A game needs more features than fit in one program | P1 publishes the combinations that fit; L4 |
+| The dependencies change while the port goes on | each enters the manifest when its phase begins and then stays (§0.4); §1.3 is checked again at the start |
+| A game needs more features than fit in one program | §2.2 has the combinations that fit, and `scripts/port-fit.py` tells of any other; L4, L8 |
 | A repaired value breaks a game's tuning (C1 above all) | the migration guide lists each with both values |
 | Exact sums cost too much for many entities | P4 measures it before M1; the accumulator can be smaller for f32 inputs |
 | A dependency gives different bits on another target | P7 finds it; the function is requested upstream or computed in kiran |
@@ -382,4 +531,4 @@ Nothing has been filed. Each row is checked against the target's issues and CHAN
 
 ## 11. After 2.0.0
 
-The better models of §3.5; the known limits of the roadmap; speed; salai and joshua on the bundles; the zugot recipe.
+Playing media, once tarang is ported (§1.2); the better models of §3.5; the known limits of the roadmap; speed; salai and joshua on the bundles; the zugot recipe.
