@@ -21,9 +21,11 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **world** — phase 2.2: resources, events, bundles and commands, each by its type: `kiran_set_resource`, `kiran_resource<Gravity>`, `kiran_publish` and `kiran_drain<Hit>`, `kiran_bundle_with`, `kiran_commands_spawn` and `kiran_commands_apply`. A bundle is given whole or not at all, and so is each command
 - **world** — phase 2.3: systems, as a function (`kiran_scheduler_add_fn`) or a type that says what it does (`KiranSystem`), in four stages, with `kiran_scheduler_after` and `kiran_scheduler_before`; states such as a menu (`KiranState`, `kiran_states_go`); and `KiranArchetypes`, which keeps entities with the same types together. One circle of systems no longer costs the others their order (C34). A system or a state can fail: it is told by its name, and the others still run
 - **world** — phase 2.4: `KiranClock`, which adds up the time of a game without any error: `kiran_clock_tick`, `kiran_clock_consume`, `kiran_clock_pending`, and a step as a length (`kiran_clock_set_timestep`) or as a rate in whole numbers (`kiran_clock_set_rate`). A second at once is 60 steps and no longer 59 (C2), and an hour at 144 frames a second is 3600 s (C14)
+- **core** — phase 3.1: `KiranFloats`, a growing list of f32s that is moved, scaled and added to by whole blocks, with sums and dot products to the nearest f32 (C24, C51); `KiranPoints2` and `KiranPoints3`, a list for each axis; and `KiranPool`, which hands out objects that were given back, by their type
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed
+- `FrameArena` is not carried over: games use the stdlib's arena, which does the same (`arena_new`, `arena_alloc`, `arena_reset`). It doesn't set memory to 0
 - The Rust crate 1.1.0 lies frozen in `rust-old/`, with its scripts and guides. It stays on crates.io
 
 ### Fixed

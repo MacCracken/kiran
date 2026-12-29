@@ -29,6 +29,11 @@ DROPPED = {("src/nav.rs", n): D7 for n in ("nav_grid_reexport", "nav_mesh_reexpo
     ("src/acoustics.rs", n): D7 for n in ("coupled_rooms_decay", "ir_generation_basic", "bformat_encoding", "speed_of_sound_standard",
                                           "sabine_rt60_positive", "diffraction_loss_negative", "material_presets")} | {
     ("src/script.rs", "exec_works_on_a_runtime_thread"): "It guards against tokio's refusal to start a runtime inside another. Cyrius has none",
+} | {
+    ("src/pool.rs", n): "The stdlib's arena does this, and games call it (the maintainer, 2026-12-29); `tests/frame_memory.tcyr` holds it to 1.1.0's tests"
+    for n in ("FrameArena", "FrameArena::new", "FrameArena::alloc_slice", "FrameArena::reset", "FrameArena::used", "FrameArena::capacity",
+              "FrameArena::remaining")} | {
+    ("src/pool.rs", "arena_aligns_addresses"): "It asks for addresses that 64 divides. The stdlib's arena gives multiples of 8, which is enough for whatever kiran keeps in it",
 }
 
 # (file, what the name begins with or matches, phase): the first rule that fits. What needs an optional feature goes to that

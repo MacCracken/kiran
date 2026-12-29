@@ -7,7 +7,7 @@
 The project itself is only read. The copies are in build/gate-faults, which this deletes. Each part first has to pass with nothing
 planted: one that always fails would refuse every fault. In the copies the oracle works through fewer cases, and wine keeps the
 folder that gates.sh made for it. JOBS copies at a time, 4 otherwise."""
-import concurrent.futures, os, shutil, subprocess, sys
+import concurrent.futures, glob, os, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPIES = os.path.join(ROOT, "build", "gate-faults")
@@ -16,6 +16,7 @@ MAIN = "    test_ganita();\n"
 CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "and so is the square root of 2");\n'
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
 PLAN = "docs/development/kiran-port-plan.md"
+IDLE = sum(open(p).read().count("\nfn kiran_") for p in glob.glob(os.path.join(ROOT, "src", "*.cyr"))) // 3    # so many functions are more than the fifth that may be left out
 
 FUZZER = '''# reach.fcyr — goes to a block's end, or past it.
 
@@ -95,7 +96,7 @@ FAULTS = [
     ("oracle", "a judge that lets all pass", [("scripts/oracle/sweep.py", "if form.within(got, x):", "if True:")], "the judge"),
     ("truth", "a sum that is rounded the wrong way at a middle", [("src/sum.cyr", "(m & 1) == 1", "(m & 1) == 0")], "past its limit"),
     ("truth", "a product that drops its smallest part", [("src/wide.cyr", "_gcr_td_mul(a.h, a.m, a.l, b.h, b.m, b.l)", "_gcr_td_mul(a.h, a.m, 0.0, b.h, b.m, b.l)")], "past its limit"),
-    ("truth", "a program that answers nothing", [("tests/answers.cyr", "known == 0 && clocks() == 0 && systems() == 0", "1 == 1")], "past its limit"),
+    ("truth", "a program that answers nothing", [("tests/answers.cyr", "known == 0 && clocks() == 0 && lists() == 0 && systems() == 0", "1 == 1")], "past its limit"),
     ("truth", "a function that stops answering", [("tests/answers.cyr", "sums() | wides() | scenes()", "sums() | scenes()")], "is not answered"),
     ("truth aarch64", "another answer on aarch64", [("src/wide.cyr", "    return f32_from(odd);", "    #ifdef CYRIUS_ARCH_AARCH64\n    return f32_from(odd * 2.0);\n    #endif\n    return f32_from(odd);")], "other answers on aarch64"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0x3F7B993FE00D5376, \"e^", "0x3F7B993FE00D5377, \"e^")], "scaffold on elf"),
@@ -107,7 +108,7 @@ FAULTS = [
     ("pe", "a check that fails on Windows alone", [on("CYRIUS_TARGET_WIN", '    assert_eq(1, 2, "only here");\n')], "scaffold on pe"),
     ("elf aarch64", "another line on aarch64, without a failure", [on("CYRIUS_ARCH_AARCH64", '    println("=== other ===");\n')], "=== same on aarch64: FAILED"),
     ("elf pe", "another line on Windows, without a failure", [on("CYRIUS_TARGET_WIN", '    println("=== other ===");\n')], "=== same on pe: FAILED"),
-    ("coverage", "functions that no suite enters", [("src/error.cyr", "# Fails because an allocation was refused.", "".join(f"# Idle.\n#must_use\nfn kiran_idle_{k}(): i64 {{ return {k}; }}\n\n" for k in range(30)) + "# Fails because an allocation was refused.")], "less than 80 %"),
+    ("coverage", "functions that no suite enters", [("src/error.cyr", "# Fails because an allocation was refused.", "".join(f"# Idle.\n#must_use\nfn kiran_idle_{k}(): i64 {{ return {k}; }}\n\n" for k in range(IDLE)) + "# Fails because an allocation was refused.")], "less than 80 %"),
     ("bench", "a benchmark that ends with an error", [("tests/foundation.bcyr", "    return 0;\n}\n\nvar exit_code", "    return 3;\n}\n\nvar exit_code")], "benchmark tests/foundation.bcyr"),
     ("fuzz", "nothing, in a harness that stays inside", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 8, 1);\n    assert_eq(load64(p + 8), 1, \"inside\");", "assert_summary()"))], None),
     ("fuzz", "a write past the end", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),

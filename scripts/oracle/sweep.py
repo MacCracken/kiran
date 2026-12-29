@@ -39,7 +39,7 @@ def whole_range():
         "transform.matrix": pose, "transform.propagate": pose + some(3) + turned() + some(3),
         "ortho.projection_matrix": some(6), "fly.fly": some(1) + [F32.nearest(Q(random.randrange(-1500, 1500), 1000)) for _ in range(2)] + some(3) + some(4) + [3],
         "follow.follow": [F32.text("5")] + some(9) + [F32.text("0.1"), 3],
-        "simd.sum": some(12), "simd.dot": some(12), "scene.saved": some(1),
+        "simd.sum": some(12), "simd.dot": some(12), "simd.each": some(9), "scene.saved": some(1),
     }
 
 

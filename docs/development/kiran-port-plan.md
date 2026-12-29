@@ -351,7 +351,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* every pool's result is the same for any number of threads.
 
-- [ ] **3.1 Pools, frame arena, `SimdVec`, field-by-field types.** *C24, C51*
+- [x] **3.1 Pools, lists of f32s, points by their axes** (2026-12-29). Memory for one frame is the stdlib's arena, and kiran has none of its own (the maintainer). *C24, C51*
 - [ ] **3.2 The job pool.**
 
 ### M4 — Scene (1,189 lines, 99 tests)

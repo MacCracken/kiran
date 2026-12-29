@@ -1,0 +1,318 @@
+# floats.cyr — lists of f32s that lie one behind the other, and points as one list for each axis. What is done to all of
+# them goes by whole blocks, with the language's f32v_add and f32v_mul.
+#
+#     kiran_points3_push(birds, 1.0, 2.0, 3.0, &err)?;
+#     kiran_points3_translate(birds, 0.0, 0.5, 0.0);        # all of them at once
+#     var y = kiran_floats_at(kiran_points_axis(birds, 1), 7);          # one of them, to read or to change
+#
+# Each number is rounded once by what is done to it, and is the same on every target. Only the bits of a NaN are the
+# processor's own, except in a sum or a product of two lists.
+
+# A list: `len` f32s at `at`, with room for `room`. To read `v.at[i]` is good for i from 0 to below `len`, until the
+# list grows. All bits 0 is an empty list.
+# rust src/pool.rs: SimdVec
+struct KiranFloats { at: *f32; len; room; }
+
+# An address as f32s.
+#inline
+fn _kiran_floats_of(p): *f32 { return p; }
+
+# Begins empty. It takes no memory before the first number.
+# rust src/pool.rs: SimdVec::new, SimdVec::default
+fn kiran_floats_init(v: *KiranFloats): i64 { return memset(v, 0, sizeof(KiranFloats)); }
+
+# Gives the memory back. The list is empty then, and can be used again.
+fn kiran_floats_drop(v: *KiranFloats): i64 {
+    if (v.room > 0) { fl_free(v.at); }
+    return kiran_floats_init(v);
+}
+
+# Makes room for `room` numbers in all, so that adding up to there needs no memory. Returns 1, or 0 without memory.
+# rust src/pool.rs: SimdVec::with_capacity
+#must_use
+fn kiran_floats_reserve(v: *KiranFloats, room): i64 {
+    if (room <= v.room) { return 1; }
+    if (room > 0x1000000000) { return 0; }                 # or its bytes would not fit into a word
+    var p = fl_alloc(4 * room);
+    if (p == 0) { return 0; }
+    if (v.room > 0) {
+        memcpy(p, v.at, 4 * v.len);
+        fl_free(v.at);
+    }
+    v.at = _kiran_floats_of(p);
+    v.room = room;
+    return 1;
+}
+
+# Makes room for one more, and for as many again when there is none.
+#must_use
+fn _kiran_floats_more(v: *KiranFloats): i64 {
+    if (v.len < v.room) { return 1; }
+    return kiran_floats_reserve(v, 2 * v.room + 16);
+}
+
+# Adds a number at the end. Returns 1, or 0 without memory; then the list is as it was.
+# rust src/pool.rs: SimdVec::push
+#must_use
+fn kiran_floats_push(v: *KiranFloats, x: f32): i64 {
+    if (_kiran_floats_more(v) == 0) { return 0; }
+    v.at[v.len] = x;
+    v.len = v.len + 1;
+    return 1;
+}
+
+# Makes it `len` numbers long, at least 0: what is too much goes, and what is missing is `x`. Returns 1, or 0 without
+# memory; then the list is as it was.
+# rust src/pool.rs: SimdVec::resize, SimdVec::filled
+#must_use
+fn kiran_floats_resize(v: *KiranFloats, len, x: f32): i64 {
+    if (len < 0 || kiran_floats_reserve(v, len) == 0) { return 0; }
+    for (var i = v.len; i < len; i += 1) { v.at[i] = x; }
+    v.len = len;
+    return 1;
+}
+
+# The address of number i, the first one 0, to read or to change, or 0 when there is none. Those behind it follow.
+# rust src/pool.rs: SimdVec::get, SimdVec::set, SimdVec::as_slice, SimdVec::as_mut_slice
+#must_use
+fn kiran_floats_at(v: *KiranFloats, i): *f32 {
+    if (i < 0 || i >= v.len) { return _kiran_floats_of(0); }
+    var p = v.at;
+    return _kiran_floats_of(p + 4 * i);
+}
+
+# How many there are.
+# rust src/pool.rs: SimdVec::len, SimdVec::is_empty
+#must_use
+fn kiran_floats_count(v: *KiranFloats): i64 { return v.len; }
+
+# Takes them all out. The memory stays for the next ones.
+# rust src/pool.rs: SimdVec::clear
+fn kiran_floats_clear(v: *KiranFloats): i64 {
+    v.len = 0;
+    return 0;
+}
+
+# Puts f(x) in the place of each x, for the address of a `fn f(x: f32): f32`. For a sum or a product with one number see
+# kiran_floats_shift and kiran_floats_scale, which are much quicker.
+# rust src/pool.rs: SimdVec::apply
+fn kiran_floats_apply(v: *KiranFloats, f): i64 {
+    for (var i = 0; i < v.len; i += 1) { v.at[i] = _kiran_f32_of(callptr(f, _kiran_f32_bits(v.at[i]))); }
+    return 0;
+}
+
+# Adds number i of the other list to number i of this one, for as many as both have.
+# rust src/pool.rs: SimdVec::add_assign
+fn kiran_floats_add(v: *KiranFloats, other: *KiranFloats): i64 {
+    var n = v.len;
+    if (other.len < n) { n = other.len; }
+    if (n > 0) { f32v_add(v.at, v.at, other.at, n); }
+    return n;
+}
+
+# Adds x to each.
+fn kiran_floats_shift(v: *KiranFloats, x: f32): i64 {
+    var same: f32[64];
+    for (var i = 0; i < 64; i += 1) { same[i] = x; }
+    var p = v.at;
+    for (var i = 0; i < v.len; i += 64) {
+        var n = v.len - i;
+        if (n >= 64) { f32v_add(p + 4 * i, p + 4 * i, &same, 64); } else { f32v_add(p + 4 * i, p + 4 * i, &same, n); }
+    }
+    return 0;
+}
+
+# Multiplies each by x.
+# rust src/pool.rs: SimdVec::scale
+fn kiran_floats_scale(v: *KiranFloats, x: f32): i64 {
+    var same: f32[64];
+    for (var i = 0; i < 64; i += 1) { same[i] = x; }
+    var p = v.at;
+    for (var i = 0; i < v.len; i += 64) {
+        var n = v.len - i;
+        if (n >= 64) { f32v_mul(p + 4 * i, p + 4 * i, &same, 64); } else { f32v_mul(p + 4 * i, p + 4 * i, &same, n); }
+    }
+    return 0;
+}
+
+# What a sum is once an infinity or a NaN was in it: `odd` is the sum of those alone. All NaNs become the same one.
+#must_use
+#pure
+fn _kiran_floats_odd(odd: f32): f32 {
+    if ((_kiran_f32_bits(odd) & 0x7FFFFFFF) > 0x7F800000) { return _kiran_f32_of(0x7FC00000); }
+    return odd;
+}
+
+# The f32 nearest to the sum of them all, whatever order they are in (ADR 008).
+# rust src/pool.rs: SimdVec::sum
+#must_use
+fn kiran_floats_sum(v: *KiranFloats): f32 {
+    var s: KiranSum32;
+    _kiran_sum32_clear(&s);
+    var odd: f32 = 0.0;
+    var all = 1;
+    for (var i = 0; i < v.len; i += 1) {
+        var x: f32 = v.at[i];
+        if (_kiran_sum32_add(&s, x) == 1) { continue; }
+        odd = odd + x;
+        all = 0;
+    }
+    if (all == 0) { return _kiran_floats_odd(odd); }
+    return _kiran_sum32_f32(&s);
+}
+
+# The f32 nearest to the sum of the products of number i here and number i there, for as many as both have.
+# rust src/pool.rs: SimdVec::dot
+#must_use
+fn kiran_floats_dot(v: *KiranFloats, other: *KiranFloats): f32 {
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    var odd: f32 = 0.0;
+    var all = 1;
+    for (var i = 0; i < v.len && i < other.len; i += 1) {
+        var x: f32 = v.at[i];
+        var y: f32 = other.at[i];
+        if (_kiran_sum_products_add(&s, x, y) == 1) { continue; }
+        odd = odd + x * y;
+        all = 0;
+    }
+    if (all == 0) { return _kiran_floats_odd(odd); }
+    return _kiran_sum_products_f32(&s);
+}
+
+# ── points ────────────────────
+# Their axes are lists of one length. Whoever changes one of these by hand keeps it that way.
+
+# Points in the plane.
+struct KiranPoints2 { x: KiranFloats; y: KiranFloats; }
+
+# Points in space.
+struct KiranPoints3 { x: KiranFloats; y: KiranFloats; z: KiranFloats; }
+
+# The list for axis k of points, 0 for x, 1 for y and 2 for z, which only points in space have.
+# rust src/pool.rs: Soa2d, Soa3d
+#must_use
+fn kiran_points_axis(p, k): *KiranFloats { return p + k * sizeof(KiranFloats); }
+
+# Adds the point at `from`, of `axes` f32s. `Ok` with its number, or `Err` without memory; then no axis has changed.
+fn _kiran_points_push(p, axes, from: *f32, err: *KiranError): Result {
+    for (var k = 0; k < axes; k += 1) {
+        if (_kiran_floats_more(kiran_points_axis(p, k)) == 0) { return _kiran_fail_memory(err); }
+    }
+    var at = kiran_floats_count(kiran_points_axis(p, 0));
+    for (var k = 0; k < axes; k += 1) {
+        var there = kiran_floats_push(kiran_points_axis(p, k), from[k]);     # there is room
+    }
+    return Ok(at);
+}
+
+# Copies point i to `out`. Returns 1, or 0 when there is none.
+fn _kiran_points_get(p, axes, i, out: *f32): i64 {
+    for (var k = 0; k < axes; k += 1) {
+        var x: *f32 = kiran_floats_at(kiran_points_axis(p, k), i);
+        if (x == 0) { return 0; }
+        out[k] = x[0];
+    }
+    return 1;
+}
+
+# Begins without any.
+# rust src/pool.rs: Soa2d::new, Soa2d::default
+fn kiran_points2_init(p: *KiranPoints2): i64 { return memset(p, 0, sizeof(KiranPoints2)); }
+
+# Gives the memory back.
+fn kiran_points2_drop(p: *KiranPoints2): i64 {
+    for (var k = 0; k < 2; k += 1) { kiran_floats_drop(kiran_points_axis(p, k)); }
+    return 0;
+}
+
+# Adds a point. `Ok` with its number, or `Err` without memory.
+# rust src/pool.rs: Soa2d::push
+fn kiran_points2_push(p: *KiranPoints2, x: f32, y: f32, err: *KiranError): Result {
+    var at: f32[2];
+    at[0] = x;
+    at[1] = y;
+    return _kiran_points_push(p, 2, &at, err);
+}
+
+# Copies the x and y of point i to `out`. Returns 1, or 0 when there is none.
+# rust src/pool.rs: Soa2d::get
+fn kiran_points2_get(p: *KiranPoints2, i, out: *f32): i64 { return _kiran_points_get(p, 2, i, out); }
+
+# How many there are.
+# rust src/pool.rs: Soa2d::len, Soa2d::is_empty
+#must_use
+fn kiran_points2_count(p: *KiranPoints2): i64 { return p.x.len; }
+
+# Moves them all.
+# rust src/pool.rs: Soa2d::translate
+fn kiran_points2_translate(p: *KiranPoints2, dx: f32, dy: f32): i64 {
+    kiran_floats_shift(kiran_points_axis(p, 0), dx);
+    return kiran_floats_shift(kiran_points_axis(p, 1), dy);
+}
+
+# Multiplies all their coordinates.
+# rust src/pool.rs: Soa2d::scale
+fn kiran_points2_scale(p: *KiranPoints2, factor: f32): i64 {
+    kiran_floats_scale(kiran_points_axis(p, 0), factor);
+    return kiran_floats_scale(kiran_points_axis(p, 1), factor);
+}
+
+# Takes them all out.
+# rust src/pool.rs: Soa2d::clear
+fn kiran_points2_clear(p: *KiranPoints2): i64 {
+    for (var k = 0; k < 2; k += 1) { kiran_floats_clear(kiran_points_axis(p, k)); }
+    return 0;
+}
+
+# Begins without any.
+# rust src/pool.rs: Soa3d::new, Soa3d::default
+fn kiran_points3_init(p: *KiranPoints3): i64 { return memset(p, 0, sizeof(KiranPoints3)); }
+
+# Gives the memory back.
+fn kiran_points3_drop(p: *KiranPoints3): i64 {
+    for (var k = 0; k < 3; k += 1) { kiran_floats_drop(kiran_points_axis(p, k)); }
+    return 0;
+}
+
+# Adds a point. `Ok` with its number, or `Err` without memory.
+# rust src/pool.rs: Soa3d::push
+fn kiran_points3_push(p: *KiranPoints3, x: f32, y: f32, z: f32, err: *KiranError): Result {
+    var at: f32[3];
+    at[0] = x;
+    at[1] = y;
+    at[2] = z;
+    return _kiran_points_push(p, 3, &at, err);
+}
+
+# Copies the x, y and z of point i to `out`. Returns 1, or 0 when there is none.
+# rust src/pool.rs: Soa3d::get
+fn kiran_points3_get(p: *KiranPoints3, i, out: *f32): i64 { return _kiran_points_get(p, 3, i, out); }
+
+# How many there are.
+# rust src/pool.rs: Soa3d::len, Soa3d::is_empty
+#must_use
+fn kiran_points3_count(p: *KiranPoints3): i64 { return p.x.len; }
+
+# Moves them all.
+# rust src/pool.rs: Soa3d::translate
+fn kiran_points3_translate(p: *KiranPoints3, dx: f32, dy: f32, dz: f32): i64 {
+    kiran_floats_shift(kiran_points_axis(p, 0), dx);
+    kiran_floats_shift(kiran_points_axis(p, 1), dy);
+    return kiran_floats_shift(kiran_points_axis(p, 2), dz);
+}
+
+# Moves each by its own way, number i of the three lists, for as many as these have.
+# rust src/pool.rs: Soa3d::add_velocities
+fn kiran_points3_add(p: *KiranPoints3, x: *KiranFloats, y: *KiranFloats, z: *KiranFloats): i64 {
+    kiran_floats_add(kiran_points_axis(p, 0), x);
+    kiran_floats_add(kiran_points_axis(p, 1), y);
+    return kiran_floats_add(kiran_points_axis(p, 2), z);
+}
+
+# Takes them all out.
+# rust src/pool.rs: Soa3d::clear
+fn kiran_points3_clear(p: *KiranPoints3): i64 {
+    for (var k = 0; k < 3; k += 1) { kiran_floats_clear(kiran_points_axis(p, k)); }
+    return 0;
+}

@@ -1,0 +1,84 @@
+# frame_memory.tcyr — memory that lives for one frame is the stdlib's arena, and kiran has none of its own (the
+# maintainer, 2026-12-29). Here the arena is held to what 1.1.0's FrameArena did, and shown as games use it.
+
+struct Scratch { arena; }                                  # how a world keeps one, and gives it back
+
+var err = 0;                                               # a KiranError
+
+# Gives it back.
+fn scratch_drop(s: *Scratch): i64 { return arena_free(s.arena); }
+impl KiranComponent for Scratch {
+    # Its name.
+    fn component_name(self): cstring { return "Scratch"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &scratch_drop; }
+}
+
+# rust src/pool.rs: arena_alloc_and_reset, arena_alloc_multiple, arena_overflow, arena_remaining
+# rust src/pool.rs: arena_reset_reuses_memory, arena_rejects_overflowing_sizes
+fn test_arena() {
+    test_group("memory for one frame");
+    var a = arena_new(1024);
+    assert(arena_used(a) == 0 && arena_remaining(a) == 1024 && arena_capacity_total(a) == 1024, "all of it is free");
+    var p = arena_alloc(a, 40);
+    var q = arena_alloc(a, 100);
+    assert(p != 0 && q >= p + 40 && (p & 7) == 0 && (q & 7) == 0, "two pieces, each by itself");
+    assert(arena_used(a) >= 140 && arena_used(a) + arena_remaining(a) == 1024, "are used");
+    memset(p, 255, 40);
+    memset(q, 1, 100);
+    assert(load8(p + 39) == 255 && load8(q) == 1, "none reaches into the other");
+    var used = arena_used(a);
+    assert(arena_alloc(a, 2000) == 0 && arena_used(a) == used, "more than there is isn't given");
+    assert(arena_alloc(a, 0x7FFFFFFFFFFFFFFF) == 0 && arena_alloc(a, 0x4000000000000000) == 0,
+        "nor what no memory has");
+    assert(arena_alloc(a, -8) == 0 && arena_used(a) == used, "nor less than nothing");
+    arena_reset(a);
+    assert(arena_used(a) == 0 && arena_remaining(a) == 1024, "the next frame has all of it again");
+    var right = 1;
+    for (var frame = 0; frame < 1000; frame += 1) {
+        for (var i = 0; i < 8; i += 1) { right = right & (arena_alloc(a, 128) != 0); }
+        right = right & (arena_alloc(a, 8) == 0);
+        arena_reset(a);
+    }
+    assert(right == 1, "a thousand frames");
+    arena_free(a);
+    # One that grows: it takes more when a frame needs it, and keeps that for the next ones.
+    a = arena_new_growable(64);
+    for (var frame = 0; frame < 3; frame += 1) {
+        for (var i = 0; i < 100; i += 1) { right = right & (arena_alloc(a, 100) != 0); }
+        if (frame == 0) { used = arena_capacity_total(a); }
+        arena_reset(a);
+    }
+    assert(right == 1 && used >= 10000 && arena_capacity_total(a) == used, "or as much as it takes, once");
+    arena_free(a);
+    return 0;
+}
+
+# rust src/pool.rs: arena_as_world_resource
+fn test_resource() {
+    test_group("in a world");
+    var t, world = kiran_world_new(err);
+    var it = Scratch { arena_new(4096) };
+    var r, x = kiran_set_resource(world, &it, err);
+    var s: *Scratch = kiran_resource<Scratch>(world);
+    var f: *f32 = _kiran_as<f32>(arena_alloc(s.arena, 400));
+    f[0] = 42.0;
+    assert(r == Ok && f[0] == 42.0 && arena_used(s.arena) == 400, "a hundred f32s");
+    var arena = s.arena;
+    kiran_world_free(world);
+    assert(arena_remaining(arena) == 0 && arena_alloc(arena, 8) == 0, "it goes with the world");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_arena();
+    test_resource();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -682,6 +682,11 @@ def _(*a):
     return [dot(a[::2], a[1::2])]
 
 
+@ref("simd.each", "SimdVec::scale, Soa3d::translate and SimdVec::add_assign: each times the first, plus it, and plus itself", "ff*", "f*")
+def _(k, *a):
+    return [x * k for x in a] + [x + k for x in a] + [x + x for x in a]
+
+
 @ref("profiler.average_fps", "FrameProfiler::average_fps, of frames in nanoseconds", "i*", "d")
 def _(*frames):
     return [Q(10**9 * len(frames), sum(frames))]

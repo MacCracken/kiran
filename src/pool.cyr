@@ -1,0 +1,152 @@
+# pool.cyr — objects that are used again: whoever needs one gets one that somebody else has given back, with all that it
+# keeps, such as lists that have grown already.
+#
+#     kiran_pool_init<Spark>(pool, &spark_make, &spark_drop);
+#     var s: *Spark = kiran_pool_acquire<Spark>(pool);      # 0 without memory
+#     ...
+#     kiran_pool_release(pool, s);
+#
+# An object comes back as it was given back, and not as new. For plain memory there is no need of this: fl_alloc and
+# fl_free of the stdlib use theirs again as well. And for memory that lives for one frame there is the stdlib's arena:
+# arena_new(bytes) once, arena_alloc(arena, bytes) in a frame, and arena_reset(arena) before the next one.
+
+# The objects: `free` is a vec of those that nobody has, or 0 before there was any; the last one to come back is the
+# first to go. `size` is the type's, `make` and `drop` the addresses of what is called for a new one and for one that
+# goes for good. To read: `in_use` is how many somebody has, `peak` the most that ever were, and `made` how many were
+# made.
+# rust src/pool.rs: Pool, Pool::in_use, Pool::peak_in_use, Pool::total_created
+struct KiranPool { free; size; make; drop; in_use; peak; made; }
+
+# What stands in front of each object: whose it is, by the pool's `free`, which stays where it is when the pool itself
+# moves into a world; and whether somebody has it.
+struct KiranPooled { whose; taken; }
+
+# An address as that.
+#inline
+fn _kiran_pooled(p): *KiranPooled { return p; }
+
+# See kiran_pool_init.
+fn _kiran_pool_begin(p: *KiranPool, size, make, drop): i64 {
+    memset(p, 0, sizeof(KiranPool));
+    p.size = size;
+    p.make = make;
+    p.drop = drop;
+    return 0;
+}
+
+# Begins without any, for objects of this type. `make` is the address of a `fn spark_make(s: *Spark): i64` that fills in
+# a new one, whose bytes are all 0, and returns 1, or 0 when it can't; for 0 a new one stays all 0. `drop` is that of a
+# `fn spark_drop(s: *Spark): i64` that gives back what one owns, or 0.
+# rust src/pool.rs: Pool::new
+fn kiran_pool_init<T>(p: *KiranPool, make, drop): i64 { return _kiran_pool_begin(p, sizeof(T), make, drop); }
+
+# Gives one back for good.
+fn _kiran_pool_end(p: *KiranPool, one): i64 {
+    if (p.drop != 0) { callptr(p.drop, one); }
+    return fl_free(one - sizeof(KiranPooled));
+}
+
+# Gives back those that nobody has, and the pool's own memory. Whoever still has one has to release it before.
+fn kiran_pool_drop(p: *KiranPool): i64 {
+    kiran_pool_shrink(p, 0);
+    vec_free_a(fl_allocator(), p.free);
+    p.free = 0;
+    return 0;
+}
+
+# It can be a resource of the world, which then gives it back. A world has one resource of each type, so with several
+# pools each one lies in a struct of the game's own.
+impl KiranComponent for KiranPool {
+    # Its name.
+    fn component_name(self): cstring { return "KiranPool"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_pool_drop; }
+}
+
+# Makes a new one. Returns its address, or 0 without memory or when `make` can't.
+fn _kiran_pool_make(p: *KiranPool): i64 {
+    var size = sizeof(KiranPooled) + p.size;
+    var it: *KiranPooled = _kiran_pooled(fl_alloc(size));
+    if (it == 0) { return 0; }
+    memset(it, 0, size);
+    it.whose = p.free;
+    var one = it;
+    one = one + sizeof(KiranPooled);
+    if (p.make != 0 && callptr(p.make, one) != 1) {
+        fl_free(it);
+        return 0;
+    }
+    p.made = p.made + 1;
+    return one;
+}
+
+# Makes room in `free` for all there are and one more, so that giving one back needs no memory.
+#must_use
+fn _kiran_pool_room(p: *KiranPool): i64 {
+    if (p.free == 0) { p.free = vec_with_capacity_a(fl_allocator(), 16); }
+    if (p.free == 0) { return 0; }
+    var all = vec_len(p.free) + p.in_use + 1;
+    if (all <= vec_cap(p.free)) { return 1; }
+    return vec_reserve_a(fl_allocator(), p.free, 2 * all - vec_len(p.free)) == 0;
+}
+
+# See kiran_pool_acquire.
+#must_use
+fn _kiran_pool_take(p: *KiranPool): i64 {
+    var one = 0;
+    if (kiran_pool_available(p) > 0) { one = vec_pop(p.free); }
+    elif (_kiran_pool_room(p) == 1) { one = _kiran_pool_make(p); }
+    if (one == 0) { return 0; }
+    var it: *KiranPooled = _kiran_pooled(one - sizeof(KiranPooled));
+    it.taken = 1;
+    p.in_use = p.in_use + 1;
+    if (p.in_use > p.peak) { p.peak = p.in_use; }
+    return one;
+}
+
+# One of the objects: the last one that was given back, or a new one if there is none. 0 without memory, or when `make`
+# can't.
+# rust src/pool.rs: Pool::acquire
+#must_use
+fn kiran_pool_acquire<T>(p: *KiranPool): *T { return _kiran_as<T>(_kiran_pool_take(p)); }
+
+# Gives an object back for others. Returns 1, or 0 when it isn't one that somebody has from this pool; so giving one
+# back twice does no harm.
+# rust src/pool.rs: Pool::release
+fn kiran_pool_release(p: *KiranPool, one): i64 {
+    if (one == 0) { return 0; }
+    var it: *KiranPooled = _kiran_pooled(one - sizeof(KiranPooled));
+    if (it.whose != p.free || it.taken == 0) { return 0; }
+    it.taken = 0;
+    p.in_use = p.in_use - 1;
+    vec_push(p.free, one);                                 # there is room, see _kiran_pool_room
+    return 1;
+}
+
+# How many there are that nobody has.
+# rust src/pool.rs: Pool::available
+#must_use
+fn kiran_pool_available(p: *KiranPool): i64 {
+    if (p.free == 0) { return 0; }
+    return vec_len(p.free);
+}
+
+# Makes new ones until there are `count` that nobody has. Returns 1, or 0 when there was no memory for all of them.
+# rust src/pool.rs: Pool::warm, Pool::with_capacity
+#must_use
+fn kiran_pool_warm(p: *KiranPool, count): i64 {
+    while (kiran_pool_available(p) < count) {
+        if (_kiran_pool_room(p) == 0) { return 0; }
+        var one = _kiran_pool_make(p);
+        if (one == 0) { return 0; }
+        vec_push(p.free, one);
+    }
+    return 1;
+}
+
+# Gives some of those back for good that nobody has, until there are `most`.
+# rust src/pool.rs: Pool::shrink
+fn kiran_pool_shrink(p: *KiranPool, most): i64 {
+    while (kiran_pool_available(p) > most && kiran_pool_available(p) > 0) { _kiran_pool_end(p, vec_pop(p.free)); }
+    return 0;
+}

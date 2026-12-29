@@ -19,6 +19,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 3 | Do errors name what is wrong, or is there one fixed sentence for each kind? | 2026-12-29: they name it, in the wording of katachi, hada and tawami ([ADR 009](../adr/009-errors-with-their-text-inside.md)). Log lines and the `kiran` command speak the same way |
 | 4 | May `KiranBuf` go, since the stdlib does its work? | 2026-12-29: yes. It is deleted; what grows is the stdlib's `vec`, `str_builder` or an arena |
 | 5 | How does a game tell kiran about its own kinds of data? | 2026-12-29: by type. A type says its name once and is found by it; no numbers ([ADR 007](../adr/007-component-ids-and-order.md)) |
+| 6 | Do games use the stdlib's memory for one frame, or does kiran have its own as 1.1.0 did? | 2026-12-29: the stdlib's arena. It is quicker and can grow; it doesn't set memory to 0 |
 
 ## Port progress
 
@@ -39,7 +40,17 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **2.2 Commands, bundles, resources, events** | done 2026-12-29 |
 | **2.3 Systems, states, archetypes** | done 2026-12-29 |
 | **2.4 The clock** | done 2026-12-29 |
-| 3.1 to M11 | — |
+| **3.1 Pools, lists of f32s, points** | done 2026-12-29 |
+| 3.2 to M11 | — |
+
+### Phase 3.1, 2026-12-29
+
+- **Lists of f32s** (`floats.cyr`) for whatever is done to many numbers at once, and points with a list for each axis. **Pools** (`pool.cyr`) of objects that come back as they were given back, with what they own.
+- **Looked for first**: memory for one frame is the stdlib's arena in all that 1.1.0's `FrameArena` did, so kiran has none (question 6); `tests/frame_memory.tcyr` holds it to 1.1.0's tests. The language has `f32v_add` and `f32v_mul` for whole blocks, which the lists use. Its `f32v_dot` doesn't give the same bits on every target, so sums and dot products are kiran's exact ones. Nothing in the stdlib keeps a growing list of f32s. ranga has a pool, for pixels.
+- **Other than 1.1.0**: C24 and C51. A pool notices an object that isn't out, or is another pool's, and refuses it; in Rust the compiler sees to that. A list says when there is no memory.
+- **To know**: a world has one resource of each type, so with several pools or arenas each lies in a type of the game's own. `tests/pool.tcyr` and `tests/frame_memory.tcyr` show how.
+- **Tests**: 105 more checks with all 29 Rust tests of this phase, one more fuzzer, and one more reference, `simd.each`, 82 now: 6,006 answers about lists, none wrong. 60 mistakes on purpose: two were left, one a gap in the tests, now closed, and one that can't be seen.
+- **Speed**, on a machine with a load of 5, against 1.1.0's own records: 1,000 numbers moved by one 0.29 µs (1.01), added to by a list 0.18 (0.17); 1,000 points in space moved 0.87 (0.45), each by its own way 0.53 (0.65); 100 objects taken and given back 2.5 (0.7); 100 pieces of memory for a frame 0.45 (0.68, set to 0). A sum of 1,000 numbers without any error takes 31 µs, a dot product 41; 1.1.0 kept no record of its own.
 
 ### Phase 2.4, 2026-12-29
 

@@ -1,0 +1,118 @@
+# pool.fcyr — objects that are used again, each with a list that grows, against a plain copy of who has what; some of
+# the calls without memory.
+
+struct Spark { id; trail: KiranFloats; }
+
+const ROUNDS = 600;
+const HELD = 100;
+
+var state = 88172645463325252;
+var made = 0;                                              # how many Sparks were made
+var gone = 0;                                              # and how many given back for good
+var held: i64[HELD];                                       # who is out, or 0
+var ids: i64[HELD];                                        # what was written into it
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# An address as one.
+fn spark(p): *Spark { return p; }
+# Its trail.
+fn trail(s: *Spark): *KiranFloats {
+    var p = s;
+    return p + offsetof(Spark, trail);
+}
+# Fills in a new one, unless there is no memory for its trail.
+fn spark_make(s: *Spark): i64 {
+    if (kiran_floats_reserve(trail(s), 1 + below(5)) == 0) { return 0; }
+    made = made + 1;
+    return 1;
+}
+# Gives back what one owns.
+fn spark_drop(s: *Spark): i64 {
+    gone = gone + 1;
+    return kiran_floats_drop(trail(s));
+}
+
+# The life of a pool. Returns whether it was always right.
+fn life(): i64 {
+    var it: KiranPool;
+    var p: *KiranPool = &it;
+    kiran_pool_init<Spark>(p, &spark_make, &spark_drop);
+    for (var i = 0; i < HELD; i += 1) { held[i] = 0; }
+    var out = 0;
+    var peak = 0;
+    var before = made - gone;
+    var right = 1;
+    var calls = below(1200);
+    for (var i = 0; i < calls && right == 1; i += 1) {
+        var at = below(HELD);
+        if (below(8) == 0) { fl_fail_after(below(5)); }
+        match below(12) {
+            0 => {
+                var want = below(30);
+                var could = kiran_pool_warm(p, want);
+                right = could == 0 || kiran_pool_available(p) >= want;
+            }
+            1 => {
+                var most = below(30);
+                kiran_pool_shrink(p, most);
+                right = kiran_pool_available(p) <= most;
+            }
+            2 => {
+                if (held[at] != 0) {
+                    var s: *Spark = spark(held[at]);
+                    var x: f32 = f32_from(f64_from(ids[at]));
+                    if (kiran_floats_push(trail(s), x) == 1) { right = s.trail.at[s.trail.len - 1] == x; }
+                }
+            }
+            _ => {
+                if (held[at] == 0) {
+                    var s: *Spark = kiran_pool_acquire<Spark>(p);
+                    if (s != 0) {
+                        ids[at] = below(1000000);
+                        s.id = ids[at];
+                        kiran_floats_clear(trail(s));
+                        held[at] = s;
+                        out = out + 1;
+                        if (out > peak) { peak = out; }
+                    }
+                } else {
+                    var s: *Spark = spark(held[at]);
+                    right = s.id == ids[at] && kiran_pool_release(p, s) == 1 && kiran_pool_release(p, s) == 0;
+                    held[at] = 0;
+                    out = out - 1;
+                }
+            }
+        }
+        fl_fail_after(-1);
+        right = right && p.in_use == out && p.peak == peak && made - gone - before == out + kiran_pool_available(p);
+    }
+    for (var i = 0; i < HELD; i += 1) {
+        if (held[i] == 0) { continue; }
+        var s: *Spark = spark(held[i]);
+        right = right && s.id == ids[i] && kiran_pool_release(p, s) == 1;
+    }
+    kiran_pool_drop(p);
+    return right && made - gone == before;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var right = 0;
+    for (var i = 0; i < ROUNDS; i += 1) { right = right + life(); }
+    assert_eq(right, ROUNDS, "every life");
+    assert(made > 10000, "with enough of them");
+    assert_eq(fl_live_count(), 0, "and every block is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,205 @@
+# pool.tcyr — objects that are used again: how many there are, whose they are, and what they still have.
+
+struct Spark { heat; trail: KiranFloats; }                 # owns something
+struct Mark { a: u8; b: u8; c: u8; }                       # plain, and no whole words
+struct Sparks { pool: KiranPool; }                         # a second pool in one world
+
+var err = 0;                                               # a KiranError
+var made = 0;                                              # how often each fn was called
+var gone = 0;
+var refuse = 0;                                            # 1 when none can be made
+
+# Fills in a new one.
+fn spark_make(s: *Spark): i64 {
+    if (refuse == 1 || s.heat != 0) { return 0; }
+    made = made + 1;
+    s.heat = 100;
+    return 1;
+}
+# Its trail.
+fn spark_trail(s: *Spark): *KiranFloats {
+    var p = s;
+    return p + offsetof(Spark, trail);
+}
+# Gives back what one owns.
+fn spark_drop(s: *Spark): i64 {
+    gone = gone + 1;
+    return kiran_floats_drop(spark_trail(s));
+}
+# The pool in it.
+fn sparks_pool(s: *Sparks): *KiranPool { return s; }
+# Gives it back.
+fn sparks_drop(s: *Sparks): i64 { return kiran_pool_drop(sparks_pool(s)); }
+impl KiranComponent for Sparks {
+    # Its name.
+    fn component_name(self): cstring { return "Sparks"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &sparks_drop; }
+}
+
+# Begins with nothing counted.
+fn begin(p: *KiranPool): i64 {
+    made = 0;
+    gone = 0;
+    return kiran_pool_init<Spark>(p, &spark_make, &spark_drop);
+}
+
+# Whether the pool says so many.
+fn says(p: *KiranPool, available, in_use, peak, all): i64 {
+    return kiran_pool_available(p) == available && p.in_use == in_use && p.peak == peak && p.made == all;
+}
+
+# rust src/pool.rs: pool_acquire_release, pool_reuses_objects, pool_with_capacity, pool_warm, pool_shrink
+# rust src/pool.rs: pool_peak_tracking
+fn test_pool() {
+    test_group("a pool");
+    var it: KiranPool;
+    var p: *KiranPool = &it;
+    begin(p);
+    assert(says(p, 0, 0, 0, 0) == 1 && made == 0, "nothing is made before somebody asks");
+    var a: *Spark = kiran_pool_acquire<Spark>(p);
+    assert(a != 0 && a.heat == 100 && a.trail.len == 0 && says(p, 0, 1, 1, 1) == 1, "then a new one");
+    a.heat = 42;
+    assert(kiran_floats_push(spark_trail(a), 1.5) == 1, "which gets something");
+    assert(kiran_pool_release(p, a) == 1 && says(p, 1, 0, 1, 1) == 1 && gone == 0, "given back");
+    var b: *Spark = kiran_pool_acquire<Spark>(p);
+    assert(b == a && b.heat == 42 && b.trail.len == 1 && b.trail.at[0] == 1.5 && made == 1, "it comes as it went");
+    var c: *Spark = kiran_pool_acquire<Spark>(p);
+    var d: *Spark = kiran_pool_acquire<Spark>(p);
+    assert(c != b && d != b && c != d && says(p, 0, 3, 3, 3) == 1, "three at once");
+    kiran_pool_release(p, b);
+    kiran_pool_release(p, d);
+    kiran_pool_release(p, c);
+    assert(says(p, 3, 0, 3, 3) == 1, "the most there were is kept");
+    assert(kiran_pool_acquire<Spark>(p) == c && kiran_pool_acquire<Spark>(p) == d,
+        "the last one back is the first to go");
+    kiran_pool_release(p, c);
+    kiran_pool_release(p, d);
+    assert(kiran_pool_warm(p, 20) == 1 && says(p, 20, 0, 3, 20) == 1 && made == 20, "made in advance");
+    assert(kiran_pool_warm(p, 5) == 1 && says(p, 20, 0, 3, 20) == 1, "not when there are enough");
+    kiran_pool_shrink(p, 5);
+    assert(says(p, 5, 0, 3, 20) == 1 && gone == 15, "and given back for good");
+    kiran_pool_shrink(p, 9);
+    assert(says(p, 5, 0, 3, 20) == 1, "not when there are fewer");
+    kiran_pool_shrink(p, -1);
+    assert(says(p, 0, 0, 3, 20) == 1 && gone == 20, "all of them");
+    a = kiran_pool_acquire<Spark>(p);
+    assert(a.heat == 100 && a.trail.room == 0 && says(p, 0, 1, 3, 21) == 1, "it goes on with new ones");
+    kiran_pool_release(p, a);
+    kiran_pool_drop(p);
+    kiran_pool_drop(p);
+    assert(gone == 21 && kiran_pool_available(p) == 0, "and ends with none");
+    return 0;
+}
+
+# Objects of plain bytes, more than there is room for at first.
+fn test_plain() {
+    test_group("plain ones");
+    var it: KiranPool;
+    var p: *KiranPool = &it;
+    kiran_pool_init<Mark>(p, 0, 0);
+    var all: i64[200];
+    var right = 1;
+    for (var round = 0; round < 3; round += 1) {
+        for (var i = 0; i < 200; i += 1) {
+            var m: *Mark = kiran_pool_acquire<Mark>(p);
+            right = right & (m != 0);
+            if (round == 0) { right = right & (m.a == 0 && m.b == 0 && m.c == 0); }
+            m.a = i;
+            m.b = 7;
+            m.c = 255 - i;
+            all[i] = m;
+        }
+        for (var i = 0; i < 200; i += 1) {
+            var m: *Mark = _kiran_as<Mark>(all[i]);
+            right = right & (m.a == i && m.b == 7 && m.c == 255 - i);
+        }
+        for (var i = 0; i < 200; i += 1) { right = right & kiran_pool_release(p, all[(i * 77) % 200]); }
+    }
+    assert(right == 1 && says(p, 200, 0, 200, 200) == 1, "200 of them, three times");
+    kiran_pool_drop(p);
+    return 0;
+}
+
+# What isn't somebody's from this pool.
+fn test_refused() {
+    test_group("refused");
+    var it: KiranPool;
+    var p: *KiranPool = &it;
+    var other: KiranPool;
+    begin(p);
+    kiran_pool_init<Spark>(&other, 0, 0);
+    var a: *Spark = kiran_pool_acquire<Spark>(p);
+    var b: *Spark = kiran_pool_acquire<Spark>(&other);
+    assert(b.heat == 0, "without a fn a new one is all 0");
+    assert(kiran_pool_release(p, 0) == 0 && kiran_pool_release(p, b) == 0 && says(p, 0, 1, 1, 1) == 1,
+        "another pool's");
+    assert(kiran_pool_release(p, a) == 1 && kiran_pool_release(p, a) == 0 && says(p, 1, 0, 1, 1) == 1, "twice");
+    assert(kiran_pool_release(&other, b) == 1, "each where it is from");
+    kiran_pool_drop(&other);
+    kiran_pool_drop(p);
+    # Without memory.
+    begin(p);
+    for (var n = 0; n < 9; n += 1) {
+        fl_fail_after(n);
+        a = kiran_pool_acquire<Spark>(p);
+        fl_fail_after(-1);
+        if (a != 0) { break; }
+        assert(says(p, 0, 0, 0, 0) == 1, "nobody has what wasn't made");
+    }
+    assert(a != 0 && kiran_pool_release(p, a) == 1, "the vec and its room are there by now");
+    fl_fail_after(0);
+    a = kiran_pool_acquire<Spark>(p);
+    assert(a != 0 && kiran_pool_acquire<Spark>(p) == 0 && says(p, 0, 1, 1, 1) == 1, "one that is there needs none");
+    assert(kiran_pool_release(p, a) == 1 && kiran_pool_warm(p, 1) == 1 && kiran_pool_warm(p, 2) == 0,
+        "nor giving back");
+    fl_fail_after(20);
+    assert(kiran_pool_warm(p, 100) == 0 && kiran_pool_available(p) > 1, "as many as there is memory for");
+    fl_fail_after(-1);
+    assert(p.made == kiran_pool_available(p) && kiran_pool_warm(p, 100) == 1, "and the rest later");
+    refuse = 1;
+    assert(kiran_pool_warm(p, 101) == 0 && says(p, 100, 0, 1, 100) == 1, "one that can't be made");
+    kiran_pool_shrink(p, 0);
+    assert(kiran_pool_acquire<Spark>(p) == 0 && says(p, 0, 0, 1, 100) == 1, "isn't there");
+    refuse = 0;
+    kiran_pool_drop(p);
+    assert(gone == made, "whatever was made is given back");
+    return 0;
+}
+
+# rust src/pool.rs: pool_as_world_resource
+fn test_resource() {
+    test_group("in a world");
+    var t, world = kiran_world_new(err);
+    var it: KiranPool;
+    begin(&it);
+    assert(kiran_pool_warm(&it, 10) == 1, "ten");
+    var r, x = kiran_set_resource(world, &it, err);
+    var p: *KiranPool = kiran_resource_mut<KiranPool>(world);
+    var a: *Spark = kiran_pool_acquire<Spark>(p);
+    assert(r == Ok && says(p, 9, 1, 1, 10) == 1 && kiran_pool_release(p, a) == 1, "a pool can be a resource");
+    var second: Sparks;
+    kiran_pool_init<Spark>(sparks_pool(&second), &spark_make, &spark_drop);
+    r, x = kiran_set_resource(world, &second, err);
+    var q: *KiranPool = sparks_pool(kiran_resource_mut<Sparks>(world));
+    a = kiran_pool_acquire<Spark>(q);
+    assert(q != p && kiran_pool_release(p, a) == 0 && kiran_pool_release(q, a) == 1, "and one in a type of the game's");
+    kiran_world_free(world);
+    assert(made == 11 && gone == 11, "they go with the world");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_pool();
+    test_plain();
+    test_refused();
+    test_resource();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

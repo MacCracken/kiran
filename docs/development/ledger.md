@@ -10,7 +10,7 @@
 | 2.2, done | 27 of 27 | 30 of 30 |  |  |  |
 | 2.3, done | 37 of 37 | 48 of 48 |  |  | 1 of 1 |
 | 2.4, done | 7 of 7 | 6 of 6 |  |  |  |
-| 3.1 | 0 of 30 | 0 of 57 |  |  |  |
+| 3.1, done | 29 of 29 | 50 of 50 |  |  |  |
 | 3.2 | 0 of 13 | 0 of 6 |  |  |  |
 | 4.1 | 0 of 20 | 0 of 14 |  |  |  |
 | 4.2 | 11 of 34 | 10 of 25 |  |  | 0 of 1 |
@@ -37,13 +37,15 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 27 of 119 | 0 of 8 |  |
-| **All** | 123 of 752 | 134 of 911 | 27 of 119 | 0 of 8 | 2 of 4 |
+| 11.1 |  |  | 33 of 119 | 0 of 8 |  |
+| **All** | 152 of 751 | 184 of 904 | 33 of 119 | 0 of 8 | 2 of 4 |
 
 ## Not carried
 
 - It tests a re-export of another library (D7). That library's own suite has it: `src/nav.rs`: `nav_grid_reexport`, `src/nav.rs`: `nav_mesh_reexport`, `src/nav.rs`: `steer_reexport`, `src/nav.rs`: `smooth_reexport`, `src/ai.rs`: `inference_request_reexport`, `src/fluids.rs`: `fluid_material_presets`, `tests/integration.rs`: `soorat_re_exports_complete`, `tests/integration.rs`: `draw_params_re_exported`, `src/acoustics.rs`: `coupled_rooms_decay`, `src/acoustics.rs`: `ir_generation_basic`, `src/acoustics.rs`: `bformat_encoding`, `src/acoustics.rs`: `speed_of_sound_standard`, `src/acoustics.rs`: `sabine_rt60_positive`, `src/acoustics.rs`: `diffraction_loss_negative`, `src/acoustics.rs`: `material_presets`
 - It guards against tokio's refusal to start a runtime inside another. Cyrius has none: `src/script.rs`: `exec_works_on_a_runtime_thread`
+- The stdlib's arena does this, and games call it (the maintainer, 2026-12-29); `tests/frame_memory.tcyr` holds it to 1.1.0's tests: `src/pool.rs`: `FrameArena`, `src/pool.rs`: `FrameArena::new`, `src/pool.rs`: `FrameArena::alloc_slice`, `src/pool.rs`: `FrameArena::reset`, `src/pool.rs`: `FrameArena::used`, `src/pool.rs`: `FrameArena::capacity`, `src/pool.rs`: `FrameArena::remaining`
+- It asks for addresses that 64 divides. The stdlib's arena gives multiples of 8, which is enough for whatever kiran keeps in it: `src/pool.rs`: `arena_aligns_addresses`
 
 ## Tests
 
@@ -466,36 +468,36 @@
 | `src/physics.rs` | `moving_platform_pushes_sleeping_body` | 6.1 |  |
 | `src/physics.rs` | `contacts_end_once` | 6.1 |  |
 | `src/physics.rs` | `removing_both_partners_ends_contact_once` | 6.1 |  |
-| `src/pool.rs` | `pool_acquire_release` | 3.1 |  |
-| `src/pool.rs` | `pool_reuses_objects` | 3.1 |  |
-| `src/pool.rs` | `pool_with_capacity` | 3.1 |  |
-| `src/pool.rs` | `pool_warm` | 3.1 |  |
-| `src/pool.rs` | `pool_shrink` | 3.1 |  |
-| `src/pool.rs` | `pool_peak_tracking` | 3.1 |  |
-| `src/pool.rs` | `arena_alloc_and_reset` | 3.1 |  |
-| `src/pool.rs` | `arena_alloc_multiple` | 3.1 |  |
-| `src/pool.rs` | `arena_aligns_addresses` | 3.1 |  |
-| `src/pool.rs` | `arena_rejects_overflowing_sizes` | 3.1 |  |
-| `src/pool.rs` | `arena_overflow` | 3.1 |  |
-| `src/pool.rs` | `arena_remaining` | 3.1 |  |
-| `src/pool.rs` | `arena_reset_reuses_memory` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_basic` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_apply` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_add_assign` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_scale` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_dot` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_sum` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_set` | 3.1 |  |
-| `src/pool.rs` | `simd_vec_resize` | 3.1 |  |
-| `src/pool.rs` | `soa2d_basic` | 3.1 |  |
-| `src/pool.rs` | `soa2d_translate` | 3.1 |  |
-| `src/pool.rs` | `soa3d_basic` | 3.1 |  |
-| `src/pool.rs` | `soa3d_add_velocities` | 3.1 |  |
-| `src/pool.rs` | `soa3d_translate` | 3.1 |  |
-| `src/pool.rs` | `soa2d_scale` | 3.1 |  |
-| `src/pool.rs` | `pool_as_world_resource` | 3.1 |  |
-| `src/pool.rs` | `arena_as_world_resource` | 3.1 |  |
-| `src/pool.rs` | `doc 208` | 3.1 |  |
+| `src/pool.rs` | `pool_acquire_release` | 3.1 | `tests/pool.tcyr:52` |
+| `src/pool.rs` | `pool_reuses_objects` | 3.1 | `tests/pool.tcyr:52` |
+| `src/pool.rs` | `pool_with_capacity` | 3.1 | `tests/pool.tcyr:52` |
+| `src/pool.rs` | `pool_warm` | 3.1 | `tests/pool.tcyr:52` |
+| `src/pool.rs` | `pool_shrink` | 3.1 | `tests/pool.tcyr:52` |
+| `src/pool.rs` | `pool_peak_tracking` | 3.1 | `tests/pool.tcyr:53` |
+| `src/pool.rs` | `arena_alloc_and_reset` | 3.1 | `tests/frame_memory.tcyr:17` |
+| `src/pool.rs` | `arena_alloc_multiple` | 3.1 | `tests/frame_memory.tcyr:17` |
+| `src/pool.rs` | `arena_aligns_addresses` | 3.1 | not carried |
+| `src/pool.rs` | `arena_rejects_overflowing_sizes` | 3.1 | `tests/frame_memory.tcyr:18` |
+| `src/pool.rs` | `arena_overflow` | 3.1 | `tests/frame_memory.tcyr:17` |
+| `src/pool.rs` | `arena_remaining` | 3.1 | `tests/frame_memory.tcyr:17` |
+| `src/pool.rs` | `arena_reset_reuses_memory` | 3.1 | `tests/frame_memory.tcyr:18` |
+| `src/pool.rs` | `simd_vec_basic` | 3.1 | `tests/floats.tcyr:22` |
+| `src/pool.rs` | `simd_vec_apply` | 3.1 | `tests/floats.tcyr:55` |
+| `src/pool.rs` | `simd_vec_add_assign` | 3.1 | `tests/floats.tcyr:55` |
+| `src/pool.rs` | `simd_vec_scale` | 3.1 | `tests/floats.tcyr:55` |
+| `src/pool.rs` | `simd_vec_dot` | 3.1 | `tests/floats.tcyr:107` |
+| `src/pool.rs` | `simd_vec_sum` | 3.1 | `tests/floats.tcyr:107` |
+| `src/pool.rs` | `simd_vec_set` | 3.1 | `tests/floats.tcyr:22` |
+| `src/pool.rs` | `simd_vec_resize` | 3.1 | `tests/floats.tcyr:22` |
+| `src/pool.rs` | `soa2d_basic` | 3.1 | `tests/floats.tcyr:153` |
+| `src/pool.rs` | `soa2d_translate` | 3.1 | `tests/floats.tcyr:153` |
+| `src/pool.rs` | `soa3d_basic` | 3.1 | `tests/floats.tcyr:177` |
+| `src/pool.rs` | `soa3d_add_velocities` | 3.1 | `tests/floats.tcyr:177` |
+| `src/pool.rs` | `soa3d_translate` | 3.1 | `tests/floats.tcyr:177` |
+| `src/pool.rs` | `soa2d_scale` | 3.1 | `tests/floats.tcyr:153` |
+| `src/pool.rs` | `pool_as_world_resource` | 3.1 | `tests/pool.tcyr:170` |
+| `src/pool.rs` | `arena_as_world_resource` | 3.1 | `tests/frame_memory.tcyr:57` |
+| `src/pool.rs` | `doc 208` | 3.1 | `tests/floats.tcyr:55` |
 | `src/profiler.rs` | `profiler_default` | 5.4 |  |
 | `src/profiler.rs` | `profiler_frame_lifecycle` | 5.4 |  |
 | `src/profiler.rs` | `profiler_time_system` | 5.4 |  |
@@ -1393,63 +1395,63 @@
 | `src/physics.rs` | `PhysicsEngine::debug_shapes` | 6.1 |  |
 | `src/physics.rs` | `RaycastHit` | 6.1 |  |
 | `src/physics.rs` | `physics_step` | 6.1 |  |
-| `src/pool.rs` | `Pool` | 3.1 |  |
-| `src/pool.rs` | `Pool::new` | 3.1 |  |
-| `src/pool.rs` | `Pool::with_capacity` | 3.1 |  |
-| `src/pool.rs` | `Pool::acquire` | 3.1 |  |
-| `src/pool.rs` | `Pool::release` | 3.1 |  |
-| `src/pool.rs` | `Pool::available` | 3.1 |  |
-| `src/pool.rs` | `Pool::in_use` | 3.1 |  |
-| `src/pool.rs` | `Pool::peak_in_use` | 3.1 |  |
-| `src/pool.rs` | `Pool::total_created` | 3.1 |  |
-| `src/pool.rs` | `Pool::warm` | 3.1 |  |
-| `src/pool.rs` | `Pool::shrink` | 3.1 |  |
-| `src/pool.rs` | `FrameArena` | 3.1 |  |
-| `src/pool.rs` | `FrameArena::new` | 3.1 |  |
-| `src/pool.rs` | `FrameArena::alloc_slice` | 3.1 |  |
-| `src/pool.rs` | `FrameArena::reset` | 3.1 |  |
-| `src/pool.rs` | `FrameArena::used` | 3.1 |  |
-| `src/pool.rs` | `FrameArena::capacity` | 3.1 |  |
-| `src/pool.rs` | `FrameArena::remaining` | 3.1 |  |
-| `src/pool.rs` | `SimdVec` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::new` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::with_capacity` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::filled` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::push` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::get` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::set` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::apply` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::add_assign` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::scale` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::dot` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::sum` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::len` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::is_empty` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::as_slice` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::as_mut_slice` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::clear` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::resize` | 3.1 |  |
-| `src/pool.rs` | `SimdVec::default` | 3.1 |  |
-| `src/pool.rs` | `Soa2d` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::default` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::new` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::push` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::get` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::len` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::is_empty` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::translate` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::scale` | 3.1 |  |
-| `src/pool.rs` | `Soa2d::clear` | 3.1 |  |
-| `src/pool.rs` | `Soa3d` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::default` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::new` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::push` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::get` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::len` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::is_empty` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::translate` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::add_velocities` | 3.1 |  |
-| `src/pool.rs` | `Soa3d::clear` | 3.1 |  |
+| `src/pool.rs` | `Pool` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::new` | 3.1 | `src/pool.cyr:40` |
+| `src/pool.rs` | `Pool::with_capacity` | 3.1 | `src/pool.cyr:135` |
+| `src/pool.rs` | `Pool::acquire` | 3.1 | `src/pool.cyr:109` |
+| `src/pool.rs` | `Pool::release` | 3.1 | `src/pool.cyr:115` |
+| `src/pool.rs` | `Pool::available` | 3.1 | `src/pool.cyr:127` |
+| `src/pool.rs` | `Pool::in_use` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::peak_in_use` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::total_created` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::warm` | 3.1 | `src/pool.cyr:135` |
+| `src/pool.rs` | `Pool::shrink` | 3.1 | `src/pool.cyr:148` |
+| `src/pool.rs` | `FrameArena` | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::new` | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::alloc_slice` | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::reset` | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::used` | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::capacity` | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::remaining` | 3.1 | not carried |
+| `src/pool.rs` | `SimdVec` | 3.1 | `src/floats.cyr:13` |
+| `src/pool.rs` | `SimdVec::new` | 3.1 | `src/floats.cyr:21` |
+| `src/pool.rs` | `SimdVec::with_capacity` | 3.1 | `src/floats.cyr:31` |
+| `src/pool.rs` | `SimdVec::filled` | 3.1 | `src/floats.cyr:66` |
+| `src/pool.rs` | `SimdVec::push` | 3.1 | `src/floats.cyr:55` |
+| `src/pool.rs` | `SimdVec::get` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::set` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::apply` | 3.1 | `src/floats.cyr:98` |
+| `src/pool.rs` | `SimdVec::add_assign` | 3.1 | `src/floats.cyr:105` |
+| `src/pool.rs` | `SimdVec::scale` | 3.1 | `src/floats.cyr:126` |
+| `src/pool.rs` | `SimdVec::dot` | 3.1 | `src/floats.cyr:165` |
+| `src/pool.rs` | `SimdVec::sum` | 3.1 | `src/floats.cyr:147` |
+| `src/pool.rs` | `SimdVec::len` | 3.1 | `src/floats.cyr:85` |
+| `src/pool.rs` | `SimdVec::is_empty` | 3.1 | `src/floats.cyr:85` |
+| `src/pool.rs` | `SimdVec::as_slice` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::as_mut_slice` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::clear` | 3.1 | `src/floats.cyr:90` |
+| `src/pool.rs` | `SimdVec::resize` | 3.1 | `src/floats.cyr:66` |
+| `src/pool.rs` | `SimdVec::default` | 3.1 | `src/floats.cyr:21` |
+| `src/pool.rs` | `Soa2d` | 3.1 | `src/floats.cyr:193` |
+| `src/pool.rs` | `Soa2d::default` | 3.1 | `src/floats.cyr:220` |
+| `src/pool.rs` | `Soa2d::new` | 3.1 | `src/floats.cyr:220` |
+| `src/pool.rs` | `Soa2d::push` | 3.1 | `src/floats.cyr:230` |
+| `src/pool.rs` | `Soa2d::get` | 3.1 | `src/floats.cyr:239` |
+| `src/pool.rs` | `Soa2d::len` | 3.1 | `src/floats.cyr:243` |
+| `src/pool.rs` | `Soa2d::is_empty` | 3.1 | `src/floats.cyr:243` |
+| `src/pool.rs` | `Soa2d::translate` | 3.1 | `src/floats.cyr:248` |
+| `src/pool.rs` | `Soa2d::scale` | 3.1 | `src/floats.cyr:255` |
+| `src/pool.rs` | `Soa2d::clear` | 3.1 | `src/floats.cyr:262` |
+| `src/pool.rs` | `Soa3d` | 3.1 | `src/floats.cyr:193` |
+| `src/pool.rs` | `Soa3d::default` | 3.1 | `src/floats.cyr:269` |
+| `src/pool.rs` | `Soa3d::new` | 3.1 | `src/floats.cyr:269` |
+| `src/pool.rs` | `Soa3d::push` | 3.1 | `src/floats.cyr:279` |
+| `src/pool.rs` | `Soa3d::get` | 3.1 | `src/floats.cyr:289` |
+| `src/pool.rs` | `Soa3d::len` | 3.1 | `src/floats.cyr:293` |
+| `src/pool.rs` | `Soa3d::is_empty` | 3.1 | `src/floats.cyr:293` |
+| `src/pool.rs` | `Soa3d::translate` | 3.1 | `src/floats.cyr:298` |
+| `src/pool.rs` | `Soa3d::add_velocities` | 3.1 | `src/floats.cyr:306` |
+| `src/pool.rs` | `Soa3d::clear` | 3.1 | `src/floats.cyr:314` |
 | `src/profiler.rs` | `SystemTiming` | 5.4 |  |
 | `src/profiler.rs` | `FrameProfiler` | 5.4 |  |
 | `src/profiler.rs` | `FrameProfiler::new` | 5.4 |  |
@@ -1821,12 +1823,12 @@
 | `benches/engine.rs` | `asset/preprocess_pipeline_steps_for` | 11.1 |  |
 | `benches/engine.rs` | `scheduler_ordering/run_10_systems_ordered` | 11.1 | `tests/scheduler.bcyr:3` |
 | `benches/engine.rs` | `scheduler_ordering/run_50_systems_4_stages` | 11.1 | `tests/scheduler.bcyr:3` |
-| `benches/engine.rs` | `pool/acquire_release_100` | 11.1 |  |
-| `benches/engine.rs` | `pool/arena_alloc_reset` | 11.1 |  |
-| `benches/engine.rs` | `pool/simd_vec_apply_1000` | 11.1 |  |
-| `benches/engine.rs` | `pool/simd_vec_add_assign_1000` | 11.1 |  |
-| `benches/engine.rs` | `pool/soa3d_translate_1000` | 11.1 |  |
-| `benches/engine.rs` | `pool/soa3d_add_velocities_1000` | 11.1 |  |
+| `benches/engine.rs` | `pool/acquire_release_100` | 11.1 | `tests/pool.bcyr:2` |
+| `benches/engine.rs` | `pool/arena_alloc_reset` | 11.1 | `tests/pool.bcyr:3` |
+| `benches/engine.rs` | `pool/simd_vec_apply_1000` | 11.1 | `tests/pool.bcyr:2` |
+| `benches/engine.rs` | `pool/simd_vec_add_assign_1000` | 11.1 | `tests/pool.bcyr:2` |
+| `benches/engine.rs` | `pool/soa3d_translate_1000` | 11.1 | `tests/pool.bcyr:3` |
+| `benches/engine.rs` | `pool/soa3d_add_velocities_1000` | 11.1 | `tests/pool.bcyr:3` |
 | `benches/engine.rs` | `archetype/insert_1000` | 11.1 | `tests/archetypes.bcyr:2` |
 | `benches/engine.rs` | `archetype/query_1000` | 11.1 | `tests/archetypes.bcyr:2` |
 | `benches/engine.rs` | `archetype/query2_1000` | 11.1 | `tests/archetypes.bcyr:2` |

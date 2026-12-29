@@ -563,6 +563,11 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         mpfr_clear(near);
     }},
     {"simd.sum", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k-- > 0;) s = s + a[k].r; out(s); }},
+    {"simd.each", [](const Args &a, Out &out) {
+        for (size_t k = 1; k < a.size(); k++) out(a[0].r * a[k].r);
+        for (size_t k = 1; k < a.size(); k++) out(a[0].r + a[k].r);
+        for (size_t k = 1; k < a.size(); k++) out(a[k].r * R(2));
+    }},
     {"simd.dot", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 2].r * a[k - 1].r; out(s); }},
     {"profiler.average_fps", [](const Args &a, Out &out) {
         Q mean = 0;

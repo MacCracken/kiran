@@ -1,0 +1,255 @@
+# floats.tcyr — lists of f32s: growing, what is done to all of them in blocks of any length, sums without any error, and
+# points by their axes. What the numbers become is the oracle's to judge as well (simd.sum, simd.dot, simd.each).
+
+var err = 0;                                               # a KiranError
+
+# Whether number i of the list is x; for a NaN and beyond the end it isn't.
+fn is(v: *KiranFloats, i, x: f32): i64 {
+    var p: *f32 = kiran_floats_at(v, i);
+    if (p == 0) { return 0; }
+    return p[0] == x;
+}
+
+# Makes a list of n times x.
+fn filled(v: *KiranFloats, x: f32, n): i64 {
+    kiran_floats_init(v);
+    return kiran_floats_resize(v, n, x);
+}
+
+# Three times.
+fn triple(x: f32): f32 { return x * 3.0; }
+
+# rust src/pool.rs: simd_vec_basic, simd_vec_set, simd_vec_resize
+fn test_list() {
+    test_group("a list");
+    var it: KiranFloats;
+    var v: *KiranFloats = &it;
+    kiran_floats_init(v);
+    assert(kiran_floats_count(v) == 0 && kiran_floats_at(v, 0) == 0 && v.room == 0, "empty, without memory");
+    assert(kiran_floats_push(v, 1.0) == 1 && kiran_floats_push(v, 2.0) == 1 && kiran_floats_push(v, 3.0) == 1, "three");
+    assert(kiran_floats_count(v) == 3 && is(v, 0, 1.0) == 1 && is(v, 2, 3.0) == 1, "in their order");
+    assert(kiran_floats_at(v, 3) == 0 && kiran_floats_at(v, 5) == 0 && kiran_floats_at(v, -1) == 0, "and no other");
+    var p: *f32 = kiran_floats_at(v, 1);
+    p[0] = 42.0;
+    assert(is(v, 0, 1.0) == 1 && is(v, 1, 42.0) == 1 && is(v, 2, 3.0) == 1, "one is changed");
+    var right = 1;
+    for (var i = 3; i < 1000; i += 1) { right = right & kiran_floats_push(v, f32_from(f64_from(i))); }
+    for (var i = 3; i < 1000; i += 1) { right = right & is(v, i, f32_from(f64_from(i))); }
+    assert(right == 1 && kiran_floats_count(v) == 1000 && is(v, 1, 42.0) == 1, "it grows and keeps them");
+    kiran_floats_clear(v);
+    var room = v.room;
+    assert(kiran_floats_count(v) == 0 && room >= 1000 && kiran_floats_at(v, 0) == 0, "cleared, with its memory");
+    assert(kiran_floats_resize(v, 5, 1.0) == 1 && v.room == room && is(v, 0, 1.0) == 1 && is(v, 4, 1.0) == 1,
+        "five ones");
+    assert(kiran_floats_resize(v, 7, 2.0) == 1 && is(v, 4, 1.0) == 1 && is(v, 5, 2.0) == 1 && is(v, 6, 2.0) == 1,
+        "longer");
+    assert(kiran_floats_resize(v, 2, 3.0) == 1 && v.len == 2 && is(v, 1, 1.0) == 1, "shorter");
+    assert(kiran_floats_resize(v, -1, 0.0) == 0 && v.len == 2, "not below nothing");
+    kiran_floats_drop(v);
+    assert(v.len == 0 && v.room == 0 && kiran_floats_push(v, 1.0) == 1, "it can be used again");
+    kiran_floats_drop(v);
+    kiran_floats_drop(v);
+    return 0;
+}
+
+# rust src/pool.rs: simd_vec_apply, simd_vec_add_assign, simd_vec_scale, doc 208
+fn test_all() {
+    test_group("all of them");
+    var a: KiranFloats;
+    var b: KiranFloats;
+    assert(filled(&a, 2.0, 4) == 1, "four");
+    kiran_floats_apply(&a, &triple);
+    assert(is(&a, 0, 6.0) == 1 && is(&a, 3, 6.0) == 1, "each by a function");
+    var plus: f32 = 0.5;
+    var more = |x| {
+        var y: f32 = _kiran_f32_of(x);
+        var z: f32 = y + plus;
+        return _kiran_f32_bits(z);
+    };
+    kiran_floats_apply(&a, more);
+    assert(is(&a, 0, 6.5) == 1 && is(&a, 3, 6.5) == 1, "or by a closure, which gets the bits");
+    kiran_floats_drop(&a);
+    kiran_floats_init(&a);
+    kiran_floats_init(&b);
+    var there = 1;
+    for (var i = 0; i < 4; i += 1) {
+        there = there & kiran_floats_push(&a, f32_from(f64_from(i) * 10.0));
+        there = there & kiran_floats_push(&b, f32_from(f64_from(i) * 5.0));
+    }
+    kiran_floats_shift(&a, 1.0);
+    assert(there == 1 && is(&a, 3, 31.0) == 1 && is(&b, 3, 15.0) == 1, "all x of four, and none of their y");
+    kiran_floats_drop(&a);
+    kiran_floats_drop(&b);
+    # Blocks have 64 numbers, and a processor takes 4 or 8 of them at once: every length up to there and beyond.
+    var right = 1;
+    for (var n = 0; n < 140; n += 1) {
+        right = right & filled(&a, 0.0, n + 1) & filled(&b, 1.0, n);
+        for (var i = 0; i <= n; i += 1) { a.at[i] = f32_from(f64_from(i)); }
+        a.len = n;                                         # one more lies behind it, and has to stay as it is
+        kiran_floats_shift(&a, 0.5);
+        kiran_floats_scale(&a, 2.0);
+        right = right & (kiran_floats_add(&a, &b) == n);
+        a.len = n + 1;
+        for (var i = 0; i < n; i += 1) { right = right & is(&a, i, f32_from(f64_from(2 * i + 2))); }
+        right = right & is(&a, n, f32_from(f64_from(n)));
+        kiran_floats_drop(&a);
+        kiran_floats_drop(&b);
+    }
+    assert(right == 1, "sums and products of every length, and nothing behind them");
+    right = filled(&a, 1.0, 9) & filled(&b, 2.0, 5);
+    assert(kiran_floats_add(&a, &b) == 5 && is(&a, 4, 3.0) == 1 && is(&a, 5, 1.0) == 1, "as many as both have");
+    assert(kiran_floats_add(&b, &a) == 5 && is(&b, 4, 5.0) == 1 && b.len == 5, "also from a longer one");
+    kiran_floats_drop(&a);
+    kiran_floats_drop(&b);
+    return 0;
+}
+
+# rust src/pool.rs: simd_vec_dot, simd_vec_sum
+fn test_sums() {
+    test_group("sums");
+    var a: KiranFloats;
+    var b: KiranFloats;
+    kiran_floats_init(&a);
+    kiran_floats_init(&b);
+    assert(_kiran_f32_bits(kiran_floats_sum(&a)) == 0 && _kiran_f32_bits(kiran_floats_dot(&a, &b)) == 0, "of nothing");
+    var there = filled(&a, 2.0, 3) & filled(&b, 3.0, 3);
+    assert(kiran_floats_dot(&a, &b) == 18.0 && kiran_floats_sum(&a) == 6.0, "of three");
+    there = kiran_floats_push(&a, 5.0);
+    assert(kiran_floats_dot(&a, &b) == 18.0 && kiran_floats_dot(&b, &a) == 18.0, "for as many as both have");
+    # C24 and C51.
+    kiran_floats_clear(&a);
+    there = kiran_floats_push(&a, 100000000.0) & kiran_floats_push(&a, 1.0);
+    there = there & kiran_floats_push(&a, -100000000.0) & kiran_floats_push(&a, 1.0);
+    assert(there == 1 && kiran_floats_sum(&a) == 2.0, "small ones aren't lost among large ones");
+    var big: f32 = _kiran_f32_of(0x7F61B1E6);              # 3e38
+    kiran_floats_clear(&a);
+    there = kiran_floats_push(&a, big) & kiran_floats_push(&a, big) & kiran_floats_push(&a, 0.0 - big);
+    assert(kiran_floats_sum(&a) == big, "nor is one that fits lost on the way");
+    kiran_floats_clear(&b);
+    there = filled(&b, big, 1) & kiran_floats_push(&b, big) & kiran_floats_push(&b, 0.0);
+    assert(_kiran_f32_bits(kiran_floats_dot(&a, &b)) == 0x7F800000, "what doesn't fit is an infinity");
+    # What is no number.
+    var inf: f32 = _kiran_f32_of(0x7F800000);
+    kiran_floats_clear(&a);
+    there = kiran_floats_push(&a, big) & kiran_floats_push(&a, inf) & kiran_floats_push(&a, 1.0);
+    assert(_kiran_f32_bits(kiran_floats_sum(&a)) == 0x7F800000, "an infinity stays one");
+    there = kiran_floats_push(&a, 0.0 - inf);
+    assert(_kiran_f32_bits(kiran_floats_sum(&a)) == 0x7FC00000, "two that meet are a NaN");
+    kiran_floats_clear(&a);
+    there = kiran_floats_push(&a, _kiran_f32_of(0xFFC00001)) & kiran_floats_push(&a, 1.0);
+    assert(_kiran_f32_bits(kiran_floats_sum(&a)) == 0x7FC00000, "and a NaN is always the same one");
+    kiran_floats_clear(&a);
+    kiran_floats_clear(&b);
+    there = kiran_floats_push(&a, inf) & kiran_floats_push(&b, -2.0);
+    there = there & kiran_floats_push(&a, 1.0) & kiran_floats_push(&b, 1.0);
+    assert(_kiran_f32_bits(kiran_floats_dot(&a, &b)) == 0xFF800000, "an infinity times a number");
+    b.at[0] = 0.0;
+    assert(_kiran_f32_bits(kiran_floats_dot(&a, &b)) == 0x7FC00000, "and times 0");
+    kiran_floats_drop(&a);
+    kiran_floats_drop(&b);
+    return 0;
+}
+
+# rust src/pool.rs: soa2d_basic, soa2d_translate, soa2d_scale
+fn test_plane() {
+    test_group("points in the plane");
+    var p: KiranPoints2;
+    var at: f32[2];
+    kiran_points2_init(&p);
+    assert(kiran_points2_count(&p) == 0 && kiran_points2_get(&p, 0, &at) == 0, "none");
+    var t, n = kiran_points2_push(&p, 1.0, 2.0, err);
+    t, n = kiran_points2_push(&p, 3.0, 4.0, err);
+    assert(t == Ok && n == 1 && kiran_points2_count(&p) == 2, "two");
+    assert(kiran_points2_get(&p, 0, &at) == 1 && at[0] == 1.0 && at[1] == 2.0, "the first");
+    assert(kiran_points2_get(&p, 1, &at) == 1 && at[0] == 3.0 && at[1] == 4.0, "the second");
+    assert(kiran_points2_get(&p, 2, &at) == 0 && kiran_points2_get(&p, -1, &at) == 0, "and no other");
+    kiran_points2_translate(&p, 10.0, 20.0);
+    assert(kiran_points2_get(&p, 1, &at) == 1 && at[0] == 13.0 && at[1] == 24.0, "moved");
+    kiran_points2_scale(&p, 0.5);
+    assert(kiran_points2_get(&p, 0, &at) == 1 && at[0] == 5.5 && at[1] == 11.0, "drawn together");
+    kiran_points2_clear(&p);
+    assert(kiran_points2_count(&p) == 0 && p.y.len == 0 && p.x.room > 0, "taken out");
+    kiran_points2_drop(&p);
+    assert(p.x.room == 0 && p.y.room == 0, "given back");
+    return 0;
+}
+
+# rust src/pool.rs: soa3d_basic, soa3d_add_velocities, soa3d_translate
+fn test_space() {
+    test_group("points in space");
+    var p: KiranPoints3;
+    var at: f32[3];
+    kiran_points3_init(&p);
+    var t, n = kiran_points3_push(&p, 1.0, 2.0, 3.0, err);
+    assert(t == Ok && n == 0 && kiran_points3_count(&p) == 1, "one");
+    assert(kiran_points3_get(&p, 0, &at) == 1 && at[0] == 1.0 && at[1] == 2.0 && at[2] == 3.0, "as it is");
+    kiran_points3_translate(&p, 5.0, 10.0, 15.0);
+    t, n = kiran_points3_push(&p, 0.0, 0.0, 0.0, err);
+    var x: KiranFloats;
+    var y: KiranFloats;
+    var z: KiranFloats;
+    assert(filled(&x, 1.0, 2) == 1 && filled(&y, 2.0, 2) == 1 && filled(&z, 3.0, 2) == 1, "their ways");
+    kiran_points3_add(&p, &x, &y, &z);
+    assert(kiran_points3_get(&p, 0, &at) == 1 && at[0] == 7.0 && at[1] == 14.0 && at[2] == 21.0, "moved twice");
+    assert(kiran_points3_get(&p, 1, &at) == 1 && at[0] == 1.0 && at[1] == 2.0 && at[2] == 3.0, "and once");
+    assert(kiran_points3_get(&p, 2, &at) == 0, "nobody else");
+    var up: *f32 = kiran_floats_at(kiran_points_axis(&p, 1), 1);
+    up[0] = 9.0;
+    assert(kiran_points3_get(&p, 1, &at) == 1 && at[0] == 1.0 && at[1] == 9.0 && at[2] == 3.0, "one axis of one");
+    kiran_points3_clear(&p);
+    assert(kiran_points3_count(&p) == 0 && p.y.len == 0 && p.z.len == 0, "taken out");
+    kiran_points3_drop(&p);
+    assert(p.x.room == 0 && p.y.room == 0 && p.z.room == 0, "given back");
+    kiran_floats_drop(&x);
+    kiran_floats_drop(&y);
+    kiran_floats_drop(&z);
+    return 0;
+}
+
+# Without memory everything stays as it was.
+fn test_memory() {
+    test_group("without memory");
+    var v: KiranFloats;
+    kiran_floats_init(&v);
+    fl_fail_after(0);
+    assert(kiran_floats_push(&v, 1.0) == 0 && kiran_floats_resize(&v, 3, 1.0) == 0 && v.len == 0, "none at first");
+    fl_fail_after(-1);
+    assert(kiran_floats_reserve(&v, 2) == 1 && v.room == 2 && v.len == 0, "room for two");
+    fl_fail_after(0);
+    assert(kiran_floats_push(&v, 1.0) == 1 && kiran_floats_push(&v, 2.0) == 1, "is used without more");
+    assert(kiran_floats_push(&v, 3.0) == 0 && v.len == 2 && is(&v, 1, 2.0) == 1, "and not one more");
+    assert(kiran_floats_reserve(&v, 1) == 1 && v.room == 2, "less room is there already");
+    fl_fail_after(-1);
+    # 4 bytes for each of these are 4 bytes in all, once they have gone round.
+    assert(kiran_floats_reserve(&v, 0x4000000000000001) == 0 && v.room == 2, "nor more than there can be");
+    kiran_floats_drop(&v);
+    var p: KiranPoints3;
+    kiran_points3_init(&p);
+    for (var n = 0; n < 3; n += 1) {
+        fl_fail_after(n);
+        var t, at = kiran_points3_push(&p, 1.0, 2.0, 3.0, err);
+        fl_fail_after(-1);
+        var right = p.x.len == 0 && p.y.len == 0 && p.z.len == 0;
+        if (n < 2) { assert(right, "a point is there with all its axes or not at all"); }
+        if (t == Err) { assert_eq(at, KIRAN_ERR_OUT_OF_MEMORY, "and it is told"); }
+    }
+    kiran_points3_drop(&p);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_list();
+    test_all();
+    test_sums();
+    test_plane();
+    test_space();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

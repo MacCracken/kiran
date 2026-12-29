@@ -1,0 +1,93 @@
+# pool.bcyr — what objects that are used again cost, lists of f32s, and memory for one frame, which is the stdlib's.
+# rust benches/engine.rs: pool/acquire_release_100, pool/simd_vec_apply_1000, pool/simd_vec_add_assign_1000
+# rust benches/engine.rs: pool/soa3d_translate_1000, pool/soa3d_add_velocities_1000, pool/arena_alloc_reset
+
+struct Four { a: f32; b: f32; c: f32; d: f32; }
+
+var pool = 0;                                              # a KiranPool
+var arena = 0;                                             # the stdlib's
+var ones = 0;                                              # KiranFloats
+var ways = 0;
+var points = 0;                                            # KiranPoints3
+var sum: f64 = 0.0;
+
+# An address as one of these.
+fn floats(p): *KiranFloats { return p; }
+# See floats.
+fn space(p): *KiranPoints3 { return p; }
+
+# See the name of the measurement.
+fn acquire_release_100() {
+    var held: i64[100];
+    for (var i = 0; i < 100; i += 1) { held[i] = kiran_pool_acquire<Four>(pool); }
+    for (var i = 0; i < 100; i += 1) { kiran_pool_release(pool, held[i]); }
+    return 0;
+}
+# See acquire_release_100.
+fn arena_100() {
+    var last = 0;
+    for (var i = 0; i < 100; i += 1) { last = arena_alloc(arena, 256); }
+    arena_reset(arena);
+    return last;
+}
+# The same, and each set to 0 as in 1.1.0.
+fn arena_100_set() {
+    for (var i = 0; i < 100; i += 1) { memset(arena_alloc(arena, 256), 0, 256); }
+    return arena_reset(arena);
+}
+# Adds a tenth.
+fn more(x: f32): f32 { return x + 0.1; }
+# See acquire_release_100.
+fn apply() { return kiran_floats_apply(ones, &more); }
+# See acquire_release_100.
+fn shift() { return kiran_floats_shift(ones, 0.1); }
+# See acquire_release_100.
+fn add() { return kiran_floats_add(ones, ways); }
+# See acquire_release_100.
+fn total() {
+    sum = sum + f32_to(kiran_floats_sum(ways));
+    return 0;
+}
+# See acquire_release_100.
+fn dot() {
+    sum = sum + f32_to(kiran_floats_dot(ways, ways));
+    return 0;
+}
+# See acquire_release_100.
+fn translate() { return kiran_points3_translate(points, 1.0, 2.0, 3.0); }
+# See acquire_release_100.
+fn velocities() { return kiran_points3_add(points, ways, ways, ways); }
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    pool = alloc(sizeof(KiranPool));
+    kiran_pool_init<Four>(pool, 0, 0);
+    arena = arena_new(65536);
+    ones = alloc(sizeof(KiranFloats));
+    ways = alloc(sizeof(KiranFloats));
+    points = alloc(sizeof(KiranPoints3));
+    kiran_floats_init(ones);
+    kiran_floats_init(ways);
+    kiran_points3_init(points);
+    if (kiran_floats_resize(ones, 1000, 1.0) == 0 || kiran_floats_resize(ways, 1000, 0.1) == 0) { return 1; }
+    for (var i = 0; i < 1000; i += 1) { var t, v = kiran_points3_push(points, 1.0, 2.0, 3.0, 0); }
+    measure("pool/acquire_release_100", &acquire_release_100, 100);
+    measure("pool/arena_alloc_reset", &arena_100, 100);
+    measure("pool/arena_alloc_reset, set to 0", &arena_100_set, 100);
+    measure("pool/simd_vec_apply_1000", &apply, 20);
+    measure("pool/shift_1000", &shift, 1000);
+    measure("pool/simd_vec_add_assign_1000", &add, 1000);
+    measure("pool/sum_1000", &total, 10);
+    measure("pool/dot_1000", &dot, 10);
+    measure("pool/soa3d_translate_1000", &translate, 1000);
+    measure("pool/soa3d_add_velocities_1000", &velocities, 1000);
+    return 0;
+}
