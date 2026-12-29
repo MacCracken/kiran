@@ -16,7 +16,7 @@ A constant is the decimal that its source prints (the plan, section 3.1), so 0.6
     scripts/oracle/refs.py camera.projection_matrix 1 1.5 0.1 100    prints one's results for these arguments, as they are stored
     scripts/oracle/refs.py net.contains 0 0 0 0x40a00000 3 4 0       an argument may be given as its bits as well
 """
-import collections, re, sys
+import collections, heapq, re, sys
 from fractions import Fraction as Q
 
 from exact import F32, F64, cos, exp, less, ln, pi, power, sin, sqrt, tan, whole
@@ -407,6 +407,45 @@ def _(steps, seconds, *ticks):
         while left >= seconds:
             left, done = left - seconds, done + 1
     return [done]
+
+
+@ref("world.order", "Scheduler: how many systems, the stage and the name of each, and for each rule whose it is, whether it runs before or after, and whom (C34)", "i*", "i*")
+def _(n, *rest):
+    stage, name, rules = rest[:2 * n:2], rest[1:2 * n:2], rest[2 * n:]
+    later = [set() for _ in range(n)]                # who runs after each
+    for who, before, whom in zip(rules[::3], rules[1::3], rules[2::3]):
+        for other in range(n):
+            if name[other] == whom and stage[other] == stage[who]:
+                later[who if before else other].add(other if before else who)
+    # Tarjan's strongly connected components: who waits for each other in a circle.
+    seen, low, part, stack = {}, {}, {}, []
+    def visit(v):
+        seen[v] = low[v] = len(seen)
+        stack.append(v)
+        for w in later[v]:
+            if w not in seen:
+                visit(w)
+                low[v] = min(low[v], low[w])
+            elif w not in part:
+                low[v] = min(low[v], seen[w])
+        if low[v] == seen[v]:
+            while part.get(v) is None:
+                part[stack.pop()] = v
+    for v in range(n):
+        if v not in seen:
+            visit(v)
+    waits = [sum(part[u] != part[v] and v in later[u] for u in range(n)) for v in range(n)]
+    ready, order = [(stage[v], v) for v in range(n) if not waits[v]], []
+    heapq.heapify(ready)
+    while ready:
+        u = heapq.heappop(ready)[1]
+        order.append(u)
+        for v in later[u]:
+            if part[u] != part[v]:
+                waits[v] -= 1
+                if not waits[v]:
+                    heapq.heappush(ready, (stage[v], v))
+    return order
 
 
 # ── animation.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────

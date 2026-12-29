@@ -13,7 +13,7 @@ trait KiranComponent {
     # Its name, as a text in quotes.
     fn component_name(self): cstring;
     # The address of a fn that gives back what a value owns, `fn bag_drop(b: *Bag): i64`, if it owns anything. It is
-    # called when a value is replaced, removed or goes with its entity.
+    # called when a value is replaced, removed or goes with its entity, and puts nothing into what the value was in.
     fn component_drop(self): i64 { return 0; }
 }
 
@@ -32,6 +32,20 @@ const _KIRAN_PAGE_BITS = 32;                               # the bytes that they
 #inline
 fn _kiran_store(p): *KiranStore { return p; }
 
+# Makes `s` empty, for values of this type. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_store_init(s: *KiranStore, name: cstring, size, drop, room): i64 {
+    s.name = name;
+    s.size = size;
+    s.stride = (size + 7) & ~7;
+    s.drop = drop;
+    s.count = 0;
+    s.room = room;
+    s.changed = 0;
+    s.pages = vec_with_capacity_a(fl_allocator(), 0);
+    return s.pages != 0;
+}
+
 # The address of the value in slot `index`, or 0.
 #must_use
 fn _kiran_store_get(s: *KiranStore, index): i64 {
@@ -41,6 +55,12 @@ fn _kiran_store_get(s: *KiranStore, index): i64 {
     if (page == 0) { return 0; }
     if (((load64(page + ((index >> 3) & 24)) >> (index & 63)) & 1) == 0) { return 0; }
     return page + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
+}
+
+# The address of slot `index`, whose block is there, whether it has a value or not.
+#inline
+fn _kiran_store_at(s: *KiranStore, index): i64 {
+    return vec_get(s.pages, index >> 8) + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
 }
 
 # Makes sure that there is memory for a value in slot `index`. Returns the block, or 0.
@@ -134,12 +154,31 @@ fn _kiran_store_clear(s: *KiranStore): i64 {
     return 0;
 }
 
+# Gives all of it back, and what the values own.
+fn _kiran_store_free(s: *KiranStore): i64 {
+    if (s.pages == 0) { return 0; }
+    if (s.drop != 0) { _kiran_store_clear(s); }
+    for (var i = 0; i < vec_len(s.pages); i += 1) {
+        if (vec_get(s.pages, i) != 0) { fl_free(vec_get(s.pages, i)); }
+    }
+    vec_free_a(fl_allocator(), s.pages);
+    s.pages = 0;
+    return 0;
+}
+
 # ── the types ────────────────────
 
 # `list` is a vec of the stores in the order of their first value, and `by_name` finds them by the address of the name:
 # the same text in quotes is the same address wherever it stands in a program. Every access to a component looks one
 # up, so `near` remembers some that were found: in each of 16 places a name, and its store.
 struct KiranStores { list; by_name; room; near: i64[32]; }
+
+# Gives the memory of a map back.
+# UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
+fn _kiran_map_free(m): i64 {
+    free_via(fl_allocator(), map_entries(m));
+    return free_via(fl_allocator(), m);
+}
 
 # Makes `k` empty, for stores of so much `room`. Returns 1, or 0 when there is no memory.
 #must_use
@@ -158,21 +197,12 @@ fn _kiran_stores_free(k: *KiranStores): i64 {
     var a = fl_allocator();
     if (k.list != 0) {
         for (var i = 0; i < vec_len(k.list); i += 1) {
-            var s: *KiranStore = _kiran_store(vec_get(k.list, i));
-            if (s.drop != 0) { _kiran_store_clear(s); }
-            for (var j = 0; j < vec_len(s.pages); j += 1) {
-                if (vec_get(s.pages, j) != 0) { fl_free(vec_get(s.pages, j)); }
-            }
-            vec_free_a(a, s.pages);
-            fl_free(s);
+            _kiran_store_free(_kiran_store(vec_get(k.list, i)));
+            fl_free(vec_get(k.list, i));
         }
         vec_free_a(a, k.list);
     }
-    if (k.by_name != 0) {
-        # UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
-        free_via(a, map_entries(k.by_name));
-        free_via(a, k.by_name);
-    }
+    if (k.by_name != 0) { _kiran_map_free(k.by_name); }
     k.list = 0;
     k.by_name = 0;
     return 0;
@@ -208,19 +238,11 @@ fn _kiran_stores_need(k: *KiranStores, name: cstring, size, drop, err: *KiranErr
     var a = fl_allocator();
     s = _kiran_store(fl_alloc(sizeof(KiranStore)));
     if (s == 0) { return _kiran_fail_memory(err); }
-    s.name = name;
-    s.size = size;
-    s.stride = (size + 7) & ~7;
-    s.drop = drop;
-    s.count = 0;
-    s.room = k.room;
-    s.changed = 0;
-    s.pages = vec_with_capacity_a(a, 0);
-    if (s.pages != 0 && vec_push_a(a, k.list, s) == 0) {
+    if (_kiran_store_init(s, name, size, drop, k.room) == 1 && vec_push_a(a, k.list, s) == 0) {
         if (map_u64_set_a(a, k.by_name, name, s) == 0) { return Ok(s); }
         vec_pop(k.list);
     }
-    vec_free_a(a, s.pages);
+    _kiran_store_free(s);
     fl_free(s);
     return _kiran_fail_memory(err);
 }

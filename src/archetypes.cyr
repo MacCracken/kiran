@@ -1,0 +1,488 @@
+# archetypes.cyr — another place for components, where those who have the same types stand together.
+#
+#     kiran_bundle_with(b, &place, &err)?;
+#     kiran_bundle_with(b, &speed, &err)?;
+#     kiran_archetypes_set(birds, bird, b, &err)?;          # all that it has, at once
+#     var p: *Place = kiran_archetypes_get<Place>(birds, bird);
+#
+#     var q: KiranArchetypeQuery;
+#     kiran_archetype_query<Place>(birds, &q);
+#     kiran_archetype_query_with<Speed>(&q);
+#     while (kiran_archetype_query_next(&q) == 1) {
+#         var its: *Speed = kiran_archetype_query_get<Speed>(&q);
+#     }
+#
+# All with one set of types are an archetype: a table with a row for each of them and a column for each type. The values
+# of a column lie one behind the other, so going through many of them is quick, and a query looks only at the tables
+# that have its types. In return an entity has to be taken out and put in as a whole.
+#
+# A game that wants this has it beside the components of its world. The two know nothing of each other: who is
+# despawned there has to be removed here as well.
+#
+# The address of a value is good until its entity is set again or removed, or anybody else is taken out of the same
+# table: the last row then moves into the gap.
+
+# `list` is a vec of the KiranArchetype in the order in which they were first needed, and `by_types` finds one by what
+# _kiran_archetype_key makes of its types. `kinds` has a store without values for each type that ever came, so that
+# two of one name are noticed, and `places` where each entity is, by its slot.
+# rust src/archetype.rs: ArchetypeStore
+struct KiranArchetypes { list; by_types; kinds: KiranStores; places: KiranStore; }
+
+# One table: `columns` are its types, with the values by their row, and `who` has the entity of each row. `same` is
+# another table with the same key, or 0.
+# rust src/archetype.rs: ArchetypeId
+struct KiranArchetype { same; who: KiranStore; columns: KiranStores; }
+
+# Where an entity is.
+struct KiranPlace { entity; archetype; row; }
+
+# An address as a table.
+#inline
+fn _kiran_archetype(p): *KiranArchetype { return p; }
+
+# Its columns.
+#inline
+fn _kiran_archetype_columns(t: *KiranArchetype): *KiranStores {
+    var p = t;
+    return p + offsetof(KiranArchetype, columns);
+}
+
+# Who has its rows.
+#inline
+fn _kiran_archetype_who(t: *KiranArchetype): *KiranStore {
+    var p = t;
+    return p + offsetof(KiranArchetype, who);
+}
+
+# An address as a place.
+#inline
+fn _kiran_place(p): *KiranPlace { return p; }
+
+# The types that there are.
+#inline
+fn _kiran_archetypes_kinds(a: *KiranArchetypes): *KiranStores {
+    var p = a;
+    return p + offsetof(KiranArchetypes, kinds);
+}
+
+# Where everybody is.
+#inline
+fn _kiran_archetypes_places(a: *KiranArchetypes): *KiranStore {
+    var p = a;
+    return p + offsetof(KiranArchetypes, places);
+}
+
+# Begins without anybody. Returns 1, or 0 when there is no memory.
+# rust src/archetype.rs: ArchetypeStore::new, ArchetypeStore::default
+#must_use
+fn kiran_archetypes_init(a: *KiranArchetypes): i64 {
+    memset(a, 0, sizeof(KiranArchetypes));
+    a.list = vec_with_capacity_a(fl_allocator(), 0);
+    a.by_types = map_u64_new_a(fl_allocator());
+    var kinds = _kiran_stores_init(_kiran_archetypes_kinds(a), 0);
+    var places = _kiran_store_init(_kiran_archetypes_places(a), "KiranPlace", sizeof(KiranPlace), 0, _KIRAN_PAGE);
+    if (a.list != 0 && a.by_types != 0 && kinds == 1 && places == 1) { return 1; }
+    kiran_archetypes_drop(a);
+    return 0;
+}
+
+# Gives a table back, with what its values own.
+fn _kiran_archetype_free(t: *KiranArchetype): i64 {
+    _kiran_stores_free(_kiran_archetype_columns(t));
+    _kiran_store_free(_kiran_archetype_who(t));
+    return fl_free(t);
+}
+
+# Gives everything back, and what the values own.
+fn kiran_archetypes_drop(a: *KiranArchetypes): i64 {
+    if (a.list != 0) {
+        for (var i = 0; i < vec_len(a.list); i += 1) { _kiran_archetype_free(_kiran_archetype(vec_get(a.list, i))); }
+        vec_free_a(fl_allocator(), a.list);
+    }
+    if (a.by_types != 0) { _kiran_map_free(a.by_types); }
+    a.list = 0;
+    a.by_types = 0;
+    _kiran_stores_free(_kiran_archetypes_kinds(a));
+    return _kiran_store_free(_kiran_archetypes_places(a));
+}
+
+# They can be a resource of the world, which then gives them back.
+impl KiranComponent for KiranArchetypes {
+    # Its name.
+    fn component_name(self): cstring { return "KiranArchetypes"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_archetypes_drop; }
+}
+
+# ── which table ────────────────────
+
+# Whether an earlier one in the bundle has the same type.
+#must_use
+fn _kiran_bundle_again(b: *KiranBundle, c: *KiranBundled): i64 {
+    var before: *KiranBundled = _kiran_bundled(b.first);
+    while (before != c) {
+        if (before.name == c.name) { return 1; }
+        before = _kiran_bundled(before.next);
+    }
+    return 0;
+}
+
+# A number for the types in the bundle, whatever order they are in. Two sets of types may have the same one. It is
+# neither 0 nor -1, which a map can't have as a key.
+#must_use
+fn _kiran_archetype_key(b: *KiranBundle): i64 {
+    var key = 0;
+    var c: *KiranBundled = _kiran_bundled(b.first);
+    while (c != 0) {
+        if (_kiran_bundle_again(b, c) == 0) { key = key + hash_u64(c.name); }
+        c = _kiran_bundled(c.next);
+    }
+    return key & ~3 | 1;
+}
+
+# Whether a table has exactly the types in the bundle.
+#must_use
+fn _kiran_archetype_fits(t: *KiranArchetype, b: *KiranBundle): i64 {
+    var many = 0;
+    var c: *KiranBundled = _kiran_bundled(b.first);
+    while (c != 0) {
+        if (_kiran_stores_find(_kiran_archetype_columns(t), c.name, c.size) == 0) { return 0; }
+        many = many + (_kiran_bundle_again(b, c) == 0);
+        c = _kiran_bundled(c.next);
+    }
+    var k: *KiranStores = _kiran_archetype_columns(t);
+    return vec_len(k.list) == many;
+}
+
+# A table with the types in the bundle and no rows, or 0 without memory. What is there already is not told apart here.
+#must_use
+fn _kiran_archetype_new(b: *KiranBundle): i64 {
+    var t: *KiranArchetype = _kiran_archetype(fl_alloc(sizeof(KiranArchetype)));
+    if (t == 0) { return 0; }
+    t.same = 0;
+    var who = _kiran_store_init(_kiran_archetype_who(t), "KiranEntity", 8, 0, _KIRAN_PAGE);
+    var all = _kiran_stores_init(_kiran_archetype_columns(t), _KIRAN_PAGE) == 1 && who == 1;
+    var c: *KiranBundled = _kiran_bundled(b.first);
+    while (c != 0 && all == 1) {
+        var r, s = _kiran_stores_need(_kiran_archetype_columns(t), c.name, c.size, c.drop, 0);
+        all = r == Ok;
+        c = _kiran_bundled(c.next);
+    }
+    if (all == 1) { return t; }
+    _kiran_archetype_free(t);
+    return 0;
+}
+
+# The table for the types in the bundle, made if need be: `Ok` with it, or `Err`: without memory, or because two types
+# have the same name.
+fn _kiran_archetypes_need(a: *KiranArchetypes, b: *KiranBundle, err: *KiranError): Result {
+    var c: *KiranBundled = _kiran_bundled(b.first);
+    while (c != 0) {
+        var s: *KiranStore = _kiran_stores_find(_kiran_archetypes_kinds(a), c.name, c.size);
+        if (s == 0 || s.drop != c.drop) {
+            _kiran_stores_need(_kiran_archetypes_kinds(a), c.name, c.size, c.drop, err)?;
+        }
+        c = _kiran_bundled(c.next);
+    }
+    var key = _kiran_archetype_key(b);
+    var first = map_u64_get(a.by_types, key);
+    var t: *KiranArchetype = _kiran_archetype(first);
+    while (t != 0) {
+        if (_kiran_archetype_fits(t, b) == 1) { return Ok(t); }
+        t = _kiran_archetype(t.same);
+    }
+    t = _kiran_archetype(_kiran_archetype_new(b));
+    if (t == 0) { return _kiran_fail_memory(err); }
+    t.same = first;
+    if (vec_push_a(fl_allocator(), a.list, t) == 0) {
+        if (map_u64_set_a(fl_allocator(), a.by_types, key, t) == 0) { return Ok(t); }
+        vec_pop(a.list);
+    }
+    _kiran_archetype_free(t);
+    return _kiran_fail_memory(err);
+}
+
+# ── rows ────────────────────
+
+# Where the entity is, or 0.
+#must_use
+fn _kiran_archetypes_find(a: *KiranArchetypes, entity): *KiranPlace {
+    var at: *KiranPlace = _kiran_place(_kiran_store_get(_kiran_archetypes_places(a), kiran_entity_index(entity)));
+    if (at == 0 || at.entity != entity) { return _kiran_place(0); }
+    return at;
+}
+
+# Takes a row out of a table, and gives back what its values own. The last row moves into the gap.
+fn _kiran_archetype_take(a: *KiranArchetypes, t: *KiranArchetype, row): i64 {
+    var k: *KiranStores = _kiran_archetype_columns(t);
+    var last = t.who.count - 1;
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var s: *KiranStore = _kiran_store(vec_get(k.list, i));
+        # The two rows change places, so that nobody can find those values any more when they are given back.
+        var to = _kiran_store_get(s, row);
+        var from = _kiran_store_forget(s, last);
+        for (var j = 0; j < s.stride && row < last; j += 8) {
+            var word = load64(to + j);
+            store64(to + j, load64(from + j));
+            store64(from + j, word);
+        }
+    }
+    var end = _kiran_store_forget(_kiran_archetype_who(t), last);
+    if (row < last) {
+        store64(_kiran_store_at(_kiran_archetype_who(t), row), load64(end));
+        var at: *KiranPlace = _kiran_archetypes_find(a, load64(end));
+        at.row = row;
+    }
+    store64(end, KIRAN_ENTITY_NONE);                       # for a query that is at this row
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var s: *KiranStore = _kiran_store(vec_get(k.list, i));
+        if (s.drop != 0) { callptr(s.drop, _kiran_store_at(s, last)); }
+    }
+    return 0;
+}
+
+# Puts the entity in with all that is in the bundle, in place of what it had here, and leaves the bundle empty. Of two
+# of one type the later one counts. An entity that gets values of the same types again keeps its row. One that had the
+# same slot in the world before it is gone from there, and is taken out here. `Err` without memory, or when two types
+# have the same name: then nothing has changed, and the bundle keeps what it has.
+# rust src/archetype.rs: ArchetypeStore::insert
+fn kiran_archetypes_set(a: *KiranArchetypes, entity, b: *KiranBundle, err: *KiranError): Result {
+    if (entity == KIRAN_ENTITY_NONE) { return _kiran_fail_entity(err, KIRAN_ERR_ENTITY_NOT_FOUND, entity); }
+    var t: *KiranArchetype = _kiran_archetype(_kiran_archetypes_need(a, b, err)?);
+    var k: *KiranStores = _kiran_archetype_columns(t);
+    var row = t.who.count;
+    var index = kiran_entity_index(entity);
+    # First whatever can fail.
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        if (_kiran_store_reserve(_kiran_store(vec_get(k.list, i)), row) == 0) { return _kiran_fail_memory(err); }
+    }
+    if (_kiran_store_reserve(_kiran_archetypes_places(a), index) == 0) { return _kiran_fail_memory(err); }
+    if (_kiran_store_reserve(_kiran_archetype_who(t), row) == 0) { return _kiran_fail_memory(err); }
+    store64(_kiran_store_put(_kiran_archetype_who(t), row), entity);
+    while (b.first != 0) {
+        var c: *KiranBundled = _kiran_bundled(b.first);
+        b.first = c.next;
+        var there = _kiran_store_set(_kiran_stores_find(k, c.name, c.size), row, _kiran_bundled_value(c));
+        fl_free(c);
+    }
+    b.last = 0;
+    # The row from before goes last, when the new one is there: then that moves into its place if it is in the same
+    # table.
+    var before: *KiranArchetype = _kiran_archetype(0);
+    var gap = 0;
+    var at: *KiranPlace = _kiran_place(_kiran_store_get(_kiran_archetypes_places(a), index));
+    if (at == 0) { at = _kiran_place(_kiran_store_put(_kiran_archetypes_places(a), index)); }
+    else {
+        before = _kiran_archetype(at.archetype);
+        gap = at.row;
+    }
+    at.entity = entity;
+    at.archetype = t;
+    at.row = row;
+    if (before != 0) { _kiran_archetype_take(a, before, gap); }
+    return Ok(entity);
+}
+
+# Takes the entity out, with all that it has here. Returns whether it was there.
+# rust src/archetype.rs: ArchetypeStore::remove
+fn kiran_archetypes_remove(a: *KiranArchetypes, entity): i64 {
+    var at: *KiranPlace = _kiran_archetypes_find(a, entity);
+    if (at == 0) { return 0; }
+    _kiran_store_forget(_kiran_archetypes_places(a), kiran_entity_index(entity));
+    _kiran_archetype_take(a, _kiran_archetype(at.archetype), at.row);
+    return 1;
+}
+
+# See kiran_archetypes_get.
+#must_use
+fn _kiran_archetypes_value(a: *KiranArchetypes, entity, name: cstring, size): i64 {
+    var at: *KiranPlace = _kiran_archetypes_find(a, entity);
+    if (at == 0) { return 0; }
+    var s: *KiranStore = _kiran_stores_find(_kiran_archetype_columns(_kiran_archetype(at.archetype)), name, size);
+    if (s == 0) { return 0; }
+    return _kiran_store_get(s, at.row);
+}
+
+# The entity's value of this type, to read or to change, or 0: when it has none here, or isn't here.
+# rust src/archetype.rs: ArchetypeStore::get, ArchetypeStore::get_mut
+#must_use
+fn kiran_archetypes_get<T: KiranComponent>(a: *KiranArchetypes, entity): *T {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_as<T>(_kiran_archetypes_value(a, entity, t.component_name(), sizeof(T)));
+}
+
+# Whether the entity is here.
+# rust src/archetype.rs: ArchetypeStore::contains
+#must_use
+fn kiran_archetypes_has(a: *KiranArchetypes, entity): i64 { return _kiran_archetypes_find(a, entity) != 0; }
+
+# How many entities are here.
+# rust src/archetype.rs: ArchetypeStore::entity_count
+#must_use
+fn kiran_archetypes_entities(a: *KiranArchetypes): i64 { return a.places.count; }
+
+# How many tables there are. One stays when its last entity leaves.
+# rust src/archetype.rs: ArchetypeStore::archetype_count
+#must_use
+fn kiran_archetypes_count(a: *KiranArchetypes): i64 { return vec_len(a.list); }
+
+# Table number i, the first one 0, or 0 when there is none.
+#must_use
+fn _kiran_archetypes_at(a: *KiranArchetypes, i): *KiranArchetype {
+    if (i < 0 || i >= vec_len(a.list)) { return _kiran_archetype(0); }
+    return _kiran_archetype(vec_get(a.list, i));
+}
+
+# How many entities are in table number i, the first one 0.
+# rust src/archetype.rs: ArchetypeStore::archetype_sizes
+#must_use
+fn kiran_archetype_size(a: *KiranArchetypes, i): i64 {
+    var t: *KiranArchetype = _kiran_archetypes_at(a, i);
+    if (t == 0) { return 0; }
+    return t.who.count;
+}
+
+# How many types table number i has.
+# rust src/archetype.rs: ArchetypeId::component_count
+#must_use
+fn kiran_archetype_types(a: *KiranArchetypes, i): i64 {
+    var t: *KiranArchetype = _kiran_archetypes_at(a, i);
+    if (t == 0) { return 0; }
+    var k: *KiranStores = _kiran_archetype_columns(t);
+    return vec_len(k.list);
+}
+
+# See kiran_archetype_contains.
+#must_use
+fn _kiran_archetype_has(a: *KiranArchetypes, i, name: cstring, size): i64 {
+    var t: *KiranArchetype = _kiran_archetypes_at(a, i);
+    if (t == 0) { return 0; }
+    return _kiran_stores_find(_kiran_archetype_columns(t), name, size) != 0;
+}
+
+# Whether this type is one of them.
+# rust src/archetype.rs: ArchetypeId::contains
+#must_use
+fn kiran_archetype_contains<T: KiranComponent>(a: *KiranArchetypes, i): i64 {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_archetype_has(a, i, t.component_name(), sizeof(T));
+}
+
+# ── queries ────────────────────
+# Everybody here who has all of some types: table by table in the order in which these were first needed, and row by
+# row. While one goes on, values may be changed, and whom it is at may be removed. Others who come or go in the
+# meantime may be left out or met twice.
+
+# Where a query is: at `entity`, which is in row `row` of `table`. That is number `number`, -1 before the first one
+# and -2 at the end. `who` is the address of the row's entity. `names` and `sizes` are the query's types, `many` of
+# them, and for each `columns` has its store in this table, `strides` how far apart its values are, and `values` the
+# address of the one in this row. Blocks don't move, so going on is adding up.
+struct KiranArchetypeQuery {
+    entity; archetypes; table; number; row; who; many;
+    names: i64[KIRAN_QUERY_TYPES]; sizes: i64[KIRAN_QUERY_TYPES]; columns: i64[KIRAN_QUERY_TYPES];
+    strides: i64[KIRAN_QUERY_TYPES]; values: i64[KIRAN_QUERY_TYPES];
+}
+
+# Adds a type.
+fn _kiran_archetype_query_add(q: *KiranArchetypeQuery, name: cstring, size): i64 {
+    if (q.many == KIRAN_QUERY_TYPES) {
+        q.number = -2;
+        return 0;
+    }
+    q.names[q.many] = name;
+    q.sizes[q.many] = size;
+    q.many = q.many + 1;
+    return 1;
+}
+
+# Begins a query for everybody who has an A.
+# rust src/archetype.rs: ArchetypeStore::query
+fn kiran_archetype_query<A: KiranComponent>(a: *KiranArchetypes, q: *KiranArchetypeQuery): i64 {
+    var t: *A = _kiran_as<A>(0);
+    q.entity = KIRAN_ENTITY_NONE;
+    q.archetypes = a;
+    q.table = 0;
+    q.number = -1;
+    q.many = 0;
+    return _kiran_archetype_query_add(q, t.component_name(), sizeof(A));
+}
+
+# Before it goes on for the first time: only who has a B as well. Returns 1, or 0 past KIRAN_QUERY_TYPES of them; then
+# the query finds nobody.
+# rust src/archetype.rs: ArchetypeStore::query2
+fn kiran_archetype_query_with<B: KiranComponent>(q: *KiranArchetypeQuery): i64 {
+    var t: *B = _kiran_as<B>(0);
+    return _kiran_archetype_query_add(q, t.component_name(), sizeof(B));
+}
+
+# Looks for the columns of a query in a table. Returns whether all are there.
+fn _kiran_archetype_query_fits(q: *KiranArchetypeQuery, t: *KiranArchetype): i64 {
+    for (var k = 0; k < q.many; k += 1) {
+        var s: *KiranStore = _kiran_stores_find(_kiran_archetype_columns(t), q.names[k], q.sizes[k]);
+        if (s == 0) { return 0; }
+        q.columns[k] = s;
+        q.strides[k] = s.stride;
+    }
+    return 1;
+}
+
+# Looks up the addresses for a row that is the first of its block.
+fn _kiran_archetype_query_block(q: *KiranArchetypeQuery, t: *KiranArchetype): i64 {
+    q.who = _kiran_store_at(_kiran_archetype_who(t), q.row);
+    for (var k = 0; k < q.many; k += 1) { q.values[k] = _kiran_store_at(_kiran_store(q.columns[k]), q.row); }
+    return 0;
+}
+
+# Goes on to the next one. Returns 1 with them in `q.entity`, or 0 at the end.
+#must_use
+fn kiran_archetype_query_next(q: *KiranArchetypeQuery): i64 {
+    var t: *KiranArchetype = _kiran_archetype(q.table);
+    if (t != 0) {
+        # If whom it was at is gone, somebody else has the row now.
+        var on = load64(q.who) == q.entity;
+        q.row = q.row + on;
+        if (q.row < t.who.count) {
+            if (on == 1) {
+                if ((q.row & 255) == 0) { _kiran_archetype_query_block(q, t); }
+                else {
+                    q.who = q.who + 8;
+                    for (var k = 0; k < q.many; k += 1) { q.values[k] = q.values[k] + q.strides[k]; }
+                }
+            }
+            q.entity = load64(q.who);
+            return 1;
+        }
+    }
+    var a: *KiranArchetypes = _kiran_as<KiranArchetypes>(q.archetypes);
+    while (q.number != -2 && q.number + 1 < vec_len(a.list)) {
+        q.number = q.number + 1;
+        t = _kiran_archetype(vec_get(a.list, q.number));
+        if (t.who.count == 0 || _kiran_archetype_query_fits(q, t) == 0) { continue; }
+        q.table = t;
+        q.row = 0;
+        _kiran_archetype_query_block(q, t);
+        q.entity = load64(q.who);
+        return 1;
+    }
+    q.number = -2;
+    q.table = 0;
+    q.entity = KIRAN_ENTITY_NONE;
+    return 0;
+}
+
+# See kiran_archetype_query_get.
+#must_use
+fn _kiran_archetype_query_find(q: *KiranArchetypeQuery, name: cstring): i64 {
+    if (q.table == 0 || load64(q.who) != q.entity) { return 0; }
+    for (var k = 0; k < q.many; k += 1) {
+        if (q.names[k] == name) { return q.values[k]; }
+    }
+    return 0;
+}
+
+# The value of this type of whom the query is at, or 0: when the query isn't about it, or when they were removed.
+#must_use
+fn kiran_archetype_query_get<T: KiranComponent>(q: *KiranArchetypeQuery): *T {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_as<T>(_kiran_archetype_query_find(q, t.component_name()));
+}

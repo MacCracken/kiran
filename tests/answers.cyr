@@ -207,6 +207,30 @@ fn scenes(): i64 {
     return 1;
 }
 
+# In which order the systems run: each writes its number down. Returns 1 when the call was for that.
+fn systems(): i64 {
+    if (asked("world.order") == 0) { return 0; }
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    var begun = kiran_scheduler_init(s);
+    var n = word[0];
+    var text: u8[24];
+    var t = Ok;
+    var v = 0;
+    for (var i = 0; i < n; i += 1) {
+        store8(&text + fmt_int_buf(word[2 + 2 * i], &text), 0);
+        t, v = kiran_scheduler_add_fn(s, &text, word[1 + 2 * i], |w, e| put_int(i), 0);
+    }
+    for (var k = 1 + 2 * n; k < args; k += 3) {
+        store8(&text + fmt_int_buf(word[k + 2], &text), 0);
+        if (word[k + 1] == 1) { t, v = kiran_scheduler_before(s, word[k], &text, 0); }
+        else { t, v = kiran_scheduler_after(s, word[k], &text, 0); }
+    }
+    t, v = kiran_scheduler_run(s, _kiran_world(0), 0);
+    kiran_scheduler_drop(s);
+    return 1;
+}
+
 # The digit that a character is, in hexadecimal.
 fn digit(c): i64 {
     if (c >= 97) { return c - 87; }
@@ -266,7 +290,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        if (sums() == 0 && wides() == 0 && scenes() == 0) { put("-", 1); }
+        if (sums() == 0 && wides() == 0 && scenes() == 0 && systems() == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;
     }

@@ -344,7 +344,7 @@ is shown to the maintainer before the milestone that builds it.
 
 - [x] **2.1 Entities and components** (2026-12-29): entities, components by their type, queries, change tracking ([ADR 007](../adr/007-component-ids-and-order.md)). *C32*
 - [x] **2.2 Commands, bundles, resources, events** (2026-12-29): each found by its type, on the storage of 2.1. A bundle is given whole or not at all.
-- [ ] **2.3 Systems, states, archetypes**: scheduler, state machine, columns. *C34*
+- [x] **2.3 Systems, states, archetypes** (2026-12-29): systems in an order that only their rules change, states, and tables of entities with the same types, whose columns are the blocks of 2.1. *C34*
 - [ ] **2.4 The clock**, with the rate as whole numbers. *C2, C14*
 
 ### M3 — Pools and jobs (452 lines, 42 tests)
@@ -468,6 +468,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L18 | bayan | Its strict TOML reader keeps the f64 of a number and not where its text stands, as its JSON reader does, so an f32 would be rounded twice (C25); and a public name for its check of UTF-8, which kiran's `src/scene.cyr` calls by the private one, `_jp_utf8_bad`. Stand-in: the simple reader is asked for the digits, in the rare case that they matter | nothing | not filed: bayan is part of the stdlib, so it is for the discussion of L4 |
 | L19 | ganita | Exact running sums. kiran's `src/sum.cyr` is mathematics that knows nothing of games, and other libraries can use it as well. Once a toolchain that kiran is pinned to carries ganita's, `sum.cyr` goes | nothing | filed 2026-12-29 at the maintainer's word, in ganita's `docs/development/issues/2026-12-29-exact-running-sums.md`, with `sum.cyr` to begin from |
 | L20 | cyrius | `map_free_a` in the stdlib's hashmap, as vec has `vec_free_a`. `src/store.cyr` gives the two blocks of a map back by hand | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
+| L21 | cyrius | A call through a `dyn` refuses the number 0 for a parameter of type `*T` ("cannot pass an integer to struct parameter"), where a direct call and the guide take it. kiran only passes variables on, so nothing stands in for it | nothing | not filed: it is the language's, so it is for the discussion of L4 |
+| L22 | cyrius | Sorting by who waits for whom. majra, dhvani, mabda, takumi, argonaut, nous and mela each have their own, with names of their own kind, and kiran's `src/scheduler.cyr` is one more. All of theirs give up on a circle, which C34 doesn't | nothing | not filed: a question for the stdlib, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

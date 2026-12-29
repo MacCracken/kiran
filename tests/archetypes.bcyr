@@ -1,0 +1,81 @@
+# archetypes.bcyr — what tables of entities cost, 1,000 rows of two types.
+# rust benches/engine.rs: archetype/insert_1000, archetype/query_1000, archetype/query2_1000, archetype/get_component
+
+struct Place { x: f32; y: f32; }
+struct Speed { x: f32; y: f32; }
+# Place is one.
+impl KiranComponent for Place { fn component_name(self): cstring { return "Place"; } }
+# Speed is one.
+impl KiranComponent for Speed { fn component_name(self): cstring { return "Speed"; } }
+
+var tables = 0;                                            # the KiranArchetypes that are measured
+var sum: f64 = 0.0;
+
+# 1,000 entities with a place and a speed.
+fn fill(a: *KiranArchetypes): i64 {
+    var b: KiranBundle;
+    kiran_bundle_init(&b);
+    for (var i = 0; i < 1000; i += 1) {
+        var p = Place { 1.0, 0.0 };
+        var s = Speed { 1.0, 1.0 };
+        var t, v = kiran_bundle_with(&b, &p, 0);
+        t, v = kiran_bundle_with(&b, &s, 0);
+        t, v = kiran_archetypes_set(a, kiran_entity(i, 0), &b, 0);
+    }
+    return 0;
+}
+
+# See the name of the measurement.
+fn insert_1000() {
+    var a: KiranArchetypes;
+    if (kiran_archetypes_init(&a) == 0) { return 1; }
+    fill(&a);
+    return kiran_archetypes_drop(&a);
+}
+# See insert_1000.
+fn query_1000() {
+    var q: KiranArchetypeQuery;
+    kiran_archetype_query<Place>(tables, &q);
+    while (kiran_archetype_query_next(&q) == 1) {
+        var p: *Place = kiran_archetype_query_get<Place>(&q);
+        sum = sum + f32_to(p.x);
+    }
+    return 0;
+}
+# See insert_1000.
+fn query2_1000() {
+    var q: KiranArchetypeQuery;
+    kiran_archetype_query<Place>(tables, &q);
+    kiran_archetype_query_with<Speed>(&q);
+    while (kiran_archetype_query_next(&q) == 1) {
+        var p: *Place = kiran_archetype_query_get<Place>(&q);
+        var s: *Speed = kiran_archetype_query_get<Speed>(&q);
+        sum = sum + f32_to(p.x) + f32_to(s.x);
+    }
+    return 0;
+}
+# See insert_1000.
+fn get() {
+    var p: *Place = kiran_archetypes_get<Place>(tables, kiran_entity(500, 0));
+    return p != 0;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    tables = alloc(sizeof(KiranArchetypes));
+    if (kiran_archetypes_init(tables) == 0) { return 1; }
+    fill(tables);
+    measure("archetype/insert_1000", &insert_1000, 2);
+    measure("archetype/query_1000", &query_1000, 10);
+    measure("archetype/query2_1000", &query2_1000, 10);
+    measure("archetype/get_component", &get, 1000);
+    return 0;
+}

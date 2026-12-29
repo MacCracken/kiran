@@ -1,0 +1,397 @@
+# scheduler.tcyr — the systems of a game: their stages, who waits for whom, circles, and what happens when one fails.
+
+struct Gravity { runs; fails; }                            # a system with something of its own
+struct Wrong { stage; }                                    # one in a stage that there is not
+struct Steps { n; }                                        # a resource
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var ran: u8[256];                                          # the first letters of those that ran, in their order
+var many = 0;                                              # and how many they are
+
+# Writes down that one ran.
+fn note(letter): i64 {
+    store8(&ran + many, letter);
+    many = many + 1;
+    store8(&ran + many, 0);
+    return 0;
+}
+
+# Steps is one.
+impl KiranComponent for Steps { fn component_name(self): cstring { return "Steps"; } }
+
+impl KiranSystem for Gravity {
+    # Its name.
+    fn system_name(self): cstring { return "gravity"; }
+    # Its stage.
+    fn system_stage(self): i64 { return KIRAN_STAGE_PHYSICS; }
+    # Counts, notes itself, and asks for an entity that never was if it is to fail.
+    fn system_run(self, world: *KiranWorld, err: *KiranError): Result {
+        self.runs = self.runs + 1;
+        note('g');
+        if (self.fails == 1) { kiran_despawn(world, kiran_entity(3, 1), err)?; }
+        if (self.fails == 2) { return Err(KIRAN_ERR_NONE); }
+        return Ok(0);
+    }
+}
+impl KiranSystem for Wrong {
+    # Its name.
+    fn system_name(self): cstring { return "wrong"; }
+    # Its stage.
+    fn system_stage(self): i64 { return self.stage; }
+    # Does nothing.
+    fn system_run(self, world: *KiranWorld, err: *KiranError): Result { return Ok(0); }
+}
+
+# Empty.
+fn nothing(w: *KiranWorld, e: *KiranError): i64 { return 0; }
+# Makes an entity.
+fn spawner(w: *KiranWorld, e: *KiranError): i64 {
+    var t, v = kiran_spawn(w, e);
+    if (t == Err) { return v; }
+    return note('s');
+}
+# Fails with a text.
+fn failing(w: *KiranWorld, e: *KiranError): i64 {
+    note('f');
+    var t, v = kiran_despawn(w, kiran_entity(7, 0), e);
+    return v;
+}
+# Fails and says only the code.
+fn silent(w: *KiranWorld, e: *KiranError): i64 {
+    note('q');
+    return KIRAN_ERR_RENDER;
+}
+
+# One without any systems.
+fn begin(s: *KiranScheduler): i64 {
+    assert(kiran_scheduler_init(s) == 1, "begun");
+    return 0;
+}
+
+# Adds a system in the stage that notes the first letter of its name. Returns its number.
+fn add(s: *KiranScheduler, name: cstring, stage): i64 {
+    var letter = load8(name);
+    var t, v = kiran_scheduler_add_fn(s, name, stage, |w, e| note(letter), err);
+    assert(t == Ok, name);
+    return v;
+}
+
+# Runs once. Returns whether it went well and they ran in this order.
+fn runs(s: *KiranScheduler, want: cstring): i64 {
+    many = 0;
+    store8(&ran, 0);
+    var t, v = kiran_scheduler_run(s, world, err);
+    if (streq(&ran, want) == 0) { println(&ran); }
+    return t == Ok && streq(&ran, want);
+}
+
+# `system` after or before `name`. Returns whether it could.
+fn after(s: *KiranScheduler, system, name: cstring): i64 {
+    var t, v = kiran_scheduler_after(s, system, name, err);
+    return t == Ok && v == system;
+}
+# See after.
+fn before(s: *KiranScheduler, system, name: cstring): i64 {
+    var t, v = kiran_scheduler_before(s, system, name, err);
+    return t == Ok && v == system;
+}
+
+# rust src/world.rs: scheduler_runs_in_stage_order, scheduler_system_names, system_stage_ordering, fn_system_basics
+# rust src/world.rs: scheduler_all_four_stages, scheduler_empty, scheduler_multiple_runs
+# rust src/world.rs: scheduler_system_modifies_world
+# rust src/world.rs: scheduler_cross_stage_independence
+fn test_stages() {
+    test_group("stages");
+    assert(KIRAN_STAGE_INPUT < KIRAN_STAGE_PHYSICS && KIRAN_STAGE_PHYSICS < KIRAN_STAGE_GAME_LOGIC, "their order");
+    assert(KIRAN_STAGE_GAME_LOGIC < KIRAN_STAGE_RENDER, "is their number's");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    assert(kiran_scheduler_init(s) == 1 && kiran_scheduler_count(s) == 0 && runs(s, "") == 1,
+        "without any nothing runs");
+    assert(kiran_scheduler_name(s, 0) == 0, "and there is no name");
+    add(s, "render", KIRAN_STAGE_RENDER);
+    add(s, "logic", KIRAN_STAGE_GAME_LOGIC);
+    add(s, "input", KIRAN_STAGE_INPUT);
+    assert(runs(s, "ilr") == 1, "they run by their stages");
+    assert_eq(add(s, "physics", KIRAN_STAGE_PHYSICS), 3, "a number is that of being added");
+    assert(runs(s, "iplr") == 1 && runs(s, "iplr") == 1, "one that is added later has its place, too");
+    add(s, "keys", KIRAN_STAGE_INPUT);
+    assert(streq(kiran_scheduler_name(s, 0), "input") && streq(kiran_scheduler_name(s, 1), "keys"),
+        "names in the order");
+    assert(streq(kiran_scheduler_name(s, 4), "render") == 1 && kiran_scheduler_count(s) == 5, "in which they run");
+    assert(kiran_scheduler_name(s, 5) == 0 && kiran_scheduler_name(s, -1) == 0, "and no more");
+    after(s, 2, "render");
+    before(s, 0, "input");
+    assert(runs(s, "ikplr") == 1, "nobody waits for another stage");
+    kiran_scheduler_drop(s);
+    assert(s.list == 0 && s.order == 0, "dropped");
+    kiran_scheduler_drop(s);
+    var fn_system = KiranFnSystem { "test_sys", KIRAN_STAGE_RENDER, &nothing };
+    assert(streq(fn_system.system_name(), "test_sys") && fn_system.system_stage() == KIRAN_STAGE_RENDER,
+        "a function is one");
+    return 0;
+}
+
+# rust src/world.rs: scheduler_after_ordering, scheduler_before_ordering, scheduler_chain_ordering
+# rust src/world.rs: ordering_applies_to_all_systems_of_a_name
+fn test_rules() {
+    test_group("who waits for whom");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    begin(s);
+    var b = add(s, "b", KIRAN_STAGE_GAME_LOGIC);
+    var a = add(s, "a", KIRAN_STAGE_GAME_LOGIC);
+    assert(runs(s, "ba") == 1, "as they were added");
+    assert(after(s, b, "a") == 1 && runs(s, "ab") == 1, "after");
+    var c = add(s, "c", KIRAN_STAGE_GAME_LOGIC);
+    assert(before(s, c, "b") == 1 && runs(s, "acb") == 1, "before");
+    assert(before(s, c, "a") == 1 && runs(s, "cab") == 1, "two names");
+    assert(after(s, a, "nobody") == 1 && runs(s, "cab") == 1, "a name that nobody has");
+    add(s, "nobody", KIRAN_STAGE_GAME_LOGIC);
+    assert(runs(s, "cnab") == 1, "until somebody has it");
+    kiran_scheduler_drop(s);
+
+    begin(s);
+    var last = add(s, "last", KIRAN_STAGE_GAME_LOGIC);
+    add(s, "work", KIRAN_STAGE_GAME_LOGIC);
+    add(s, "x", KIRAN_STAGE_GAME_LOGIC);
+    add(s, "work", KIRAN_STAGE_GAME_LOGIC);
+    assert(after(s, last, "work") == 1 && runs(s, "wxwl") == 1, "all of one name");
+    var first = add(s, "first", KIRAN_STAGE_GAME_LOGIC);
+    assert(before(s, first, "work") == 1 && runs(s, "xfwwl") == 1, "before all of them as well");
+    kiran_scheduler_drop(s);
+
+    # Who has to wait runs as soon as it can, and nobody else moves.
+    begin(s);
+    var late = add(s, "late", KIRAN_STAGE_INPUT);
+    add(s, "early", KIRAN_STAGE_INPUT);
+    add(s, "x", KIRAN_STAGE_INPUT);
+    add(s, "y", KIRAN_STAGE_INPUT);
+    after(s, late, "early");
+    assert(runs(s, "elxy") == 1, "right behind the one it waits for");
+    kiran_scheduler_drop(s);
+    return 0;
+}
+
+# Those of C34: only who waits in a circle doesn't wait.
+fn test_circles() {
+    test_group("circles");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    begin(s);
+    var late = add(s, "late", KIRAN_STAGE_GAME_LOGIC);
+    add(s, "early", KIRAN_STAGE_GAME_LOGIC);
+    var a = add(s, "a", KIRAN_STAGE_GAME_LOGIC);
+    var b = add(s, "b", KIRAN_STAGE_GAME_LOGIC);
+    after(s, late, "early");
+    after(s, a, "b");
+    after(s, b, "a");
+    assert(runs(s, "elab") == 1, "the others still wait");
+    var z = add(s, "z", KIRAN_STAGE_GAME_LOGIC);
+    before(s, z, "a");
+    after(s, late, "b");
+    assert(runs(s, "eblza") == 1, "for those on it as well, and they for others");
+    kiran_scheduler_drop(s);
+
+    begin(s);
+    var c = add(s, "c", KIRAN_STAGE_INPUT);
+    a = add(s, "a", KIRAN_STAGE_INPUT);
+    b = add(s, "b", KIRAN_STAGE_INPUT);
+    after(s, c, "b");
+    after(s, b, "a");
+    after(s, a, "c");
+    assert(runs(s, "cab") == 1, "a circle of three");
+    after(s, b, "b");
+    var w = add(s, "w", KIRAN_STAGE_INPUT);
+    before(s, w, "w");
+    assert(runs(s, "cabw") == 1, "nobody waits for itself");
+    kiran_scheduler_drop(s);
+
+    begin(s);
+    var one = add(s, "twin", KIRAN_STAGE_INPUT);
+    var two = add(s, "twin", KIRAN_STAGE_INPUT);
+    after(s, one, "twin");
+    add(s, "x", KIRAN_STAGE_INPUT);
+    assert(runs(s, "ttx") == 1, "one of two of a name waits for the other");
+    after(s, two, "twin");
+    assert(runs(s, "ttx") == 1, "and not when both do");
+    # Two circles that touch by one rule: that one holds.
+    var p = add(s, "p", KIRAN_STAGE_INPUT);
+    var q = add(s, "q", KIRAN_STAGE_INPUT);
+    after(s, p, "q");
+    after(s, q, "p");
+    before(s, q, "twin");
+    assert(runs(s, "xpqtt") == 1, "a rule between two circles");
+    kiran_scheduler_drop(s);
+    return 0;
+}
+
+# Whether the 150 systems n0, n1 and so on run in this order, or for 1 the last one first.
+fn chained(s: *KiranScheduler, turned): i64 {
+    var want: u8[32];
+    store8(&want, 'n');
+    for (var i = 0; i < 150; i += 1) {
+        var k = i;
+        if (turned == 1) { k = 149 - i; }
+        store8(&want + 1 + fmt_int_buf(k, &want + 1), 0);
+        if (streq(kiran_scheduler_name(s, i), &want) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# More than the 64 of one word: the last one first, each one waiting for the next.
+fn test_many() {
+    test_group("a long chain");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    begin(s);
+    var name: u8[32];
+    for (var i = 0; i < 150; i += 1) {
+        store8(&name, 'n');
+        store8(&name + 1 + fmt_int_buf(i, &name + 1), 0);
+        var t, v = kiran_scheduler_add_fn(s, &name, KIRAN_STAGE_RENDER, &nothing, err);
+        store8(&name + 1 + fmt_int_buf(i + 1, &name + 1), 0);
+        after(s, i, &name);
+    }
+    assert(chained(s, 1) == 1, "150 of them, turned around");
+    after(s, 149, "n0");
+    assert(chained(s, 0) == 1, "and as they were, once the last one waits for the first");
+    kiran_scheduler_drop(s);
+    return 0;
+}
+
+# rust src/world.rs: scheduler_system_modifies_world
+fn test_running() {
+    test_group("running");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    begin(s);
+    var gravity = Gravity { 0, 0 };
+    var t, v = kiran_scheduler_add(s, &gravity, err);
+    assert(t == Ok && v == 0, "a type of the game's own");
+    t, v = kiran_scheduler_add_fn(s, "spawner", KIRAN_STAGE_GAME_LOGIC, &spawner, err);
+    var there = kiran_entity_count(world);
+    assert(runs(s, "gs") == 1 && kiran_entity_count(world) == there + 1, "the world is what they work on");
+    assert(runs(s, "gs") == 1 && kiran_entity_count(world) == there + 2 && gravity.runs == 2, "once in each step");
+    assert(after(s, 0, "wind") == 1, "it can wait like any other");
+
+    gravity.fails = 1;
+    many = 0;
+    t, v = kiran_scheduler_run(s, world, err);
+    var e: *KiranError = _kiran_as<KiranError>(err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND && e.code == v, "one that fails is told");
+    assert_streq(kiran_error_text(err), "gravity: there is no such entity: 3v1", "with its name");
+    assert(e.entity == kiran_entity(3, 1), "and whom it is about");
+    assert_streq(&ran, "gs", "the others still run");
+    t, v = kiran_scheduler_add_fn(s, "fails", KIRAN_STAGE_INPUT, &failing, err);
+    many = 0;
+    t, v = kiran_scheduler_run(s, world, err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND, "of two");
+    assert_streq(kiran_error_text(err), "fails: there is no such entity: 7v0", "the first one is told");
+    assert_streq(&ran, "fgs", "and all run");
+    t, v = kiran_scheduler_run(s, world, 0);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND, "also when nobody wants to know why");
+    kiran_scheduler_drop(s);
+    begin(s);
+    gravity.fails = 2;
+    t, v = kiran_scheduler_add(s, &gravity, err);
+    t, v = kiran_scheduler_run(s, world, err);
+    assert(t == Err && v == KIRAN_ERR_OTHER, "one that fails without even a code");
+    assert_streq(kiran_error_text(err), "gravity: failed with code 7", "gets one");
+    kiran_scheduler_drop(s);
+
+    begin(s);
+    t, v = kiran_scheduler_add_fn(s, "quiet", KIRAN_STAGE_INPUT, &silent, err);
+    t, v = kiran_scheduler_run(s, world, err);
+    assert(t == Err && v == KIRAN_ERR_RENDER && e.entity == KIRAN_ENTITY_NONE, "one that only says the code");
+    assert_streq(kiran_error_text(err), "quiet: failed with code 6", "is told by it");
+    kiran_scheduler_drop(s);
+    return 0;
+}
+
+# What it refuses, and what it does without memory.
+fn test_refused() {
+    test_group("refused");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    begin(s);
+    var wrong = Wrong { 4 };
+    var t, v = kiran_scheduler_add(s, &wrong, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "a stage that there is not");
+    assert_streq(kiran_error_text(err), "there is no such stage: 4", "is named");
+    t, v = kiran_scheduler_add_fn(s, "x", -1, &nothing, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "nor is there one below 0");
+    t, v = kiran_scheduler_add_fn(s, 0, KIRAN_STAGE_INPUT, &nothing, err);
+    assert_streq(kiran_error_text(err), "a system has no name", "no name");
+    t, v = kiran_scheduler_add_fn(s, "x", KIRAN_STAGE_INPUT, 0, err);
+    assert_streq(kiran_error_text(err), "a system has no function", "no function");
+    assert(t == Err && kiran_scheduler_count(s) == 0, "none of them was added");
+    t, v = kiran_scheduler_after(s, 0, "x", err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "a rule for nobody");
+    assert_streq(kiran_error_text(err), "there is no such system: 0", "is refused");
+    t, v = kiran_scheduler_before(s, -1, "x", err);
+    assert(t == Err, "the same below 0");
+    add(s, "a", KIRAN_STAGE_INPUT);
+    t, v = kiran_scheduler_after(s, 0, 0, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "a rule without a name");
+    fl_fail_after(0);
+    t, v = kiran_scheduler_before(s, 0, "a", err);
+    fl_fail_after(-1);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && runs(s, "a") == 1, "a rule without memory");
+
+    # Each allocation refused once: whoever gets none leaves things as they were.
+    for (var n = 0; n < 2; n += 1) {
+        var broken: KiranScheduler;
+        fl_fail_after(n);
+        assert_eq(kiran_scheduler_init(&broken), 0, "begun without memory");
+        fl_fail_after(-1);
+    }
+    var fresh: KiranScheduler;
+    var f: *KiranScheduler = &fresh;
+    begin(f);
+    for (var n = 0; n < 2; n += 1) {
+        fl_fail_after(n);
+        t, v = kiran_scheduler_add_fn(f, "b", KIRAN_STAGE_INPUT, &nothing, err);
+        fl_fail_after(-1);
+        assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && kiran_scheduler_count(f) == 0, "added without memory");
+    }
+    var b = add(f, "b", KIRAN_STAGE_INPUT);
+    add(f, "a", KIRAN_STAGE_INPUT);
+    after(f, b, "a");
+    for (var n = 0; n < 2; n += 1) {
+        many = 0;
+        fl_fail_after(n);
+        t, v = kiran_scheduler_run(f, world, err);
+        fl_fail_after(-1);
+        assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && many == 0, "without memory for the order nobody runs");
+        fl_fail_after(0);
+        var name = kiran_scheduler_name(f, 0);
+        fl_fail_after(-1);
+        assert(name == 0, "and nobody is named");
+    }
+    assert(runs(f, "ab") == 1, "with memory they do");
+    kiran_scheduler_drop(f);
+    kiran_scheduler_drop(s);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var t, w = kiran_world_new(err);
+    world = w;
+    test_stages();
+    test_rules();
+    test_circles();
+    test_many();
+    test_running();
+    test_refused();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

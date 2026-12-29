@@ -37,7 +37,18 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **1.3 JSON, CYML and TOML** | done 2026-12-29 |
 | **2.1 Entities and components** | done 2026-12-29 |
 | **2.2 Commands, bundles, resources, events** | done 2026-12-29 |
-| 2.3 to M11 | — |
+| **2.3 Systems, states, archetypes** | done 2026-12-29 |
+| 2.4 to M11 | — |
+
+### Phase 2.3, 2026-12-29
+
+- **Systems** (`scheduler.cyr`): a function or a type of the game's own, in four stages, with rules about who waits for whom. **States** (`states.cyr`): a menu, playing, a pause. **Tables** (`archetypes.cyr`): entities with the same types stand together, on the blocks of 2.1.
+- **Looked for first**: majra, dhvani, mabda, takumi, argonaut, nous and mela each sort by who waits for whom. Each is part of its library, knows only its own kind of thing, and gives up on a circle, which C34 rules out. So this is one more, and a question for the stdlib (L22). There is no state machine to take over, and nothing that keeps values in columns.
+- **Other than 1.1.0**: a system and a state can fail. It is told with its name in front, and the others still run ([ADR 009](../adr/009-errors-with-their-text-inside.md)). Who has to wait runs as soon as it can, as the accepted row C34 has it, and no longer behind everybody else. A table's values lie one behind the other; in 1.1.0 only pointers to them did. An entity that is set again with the same types keeps its row. `run_parallel`, which did nothing, is left out.
+- **To know**: a system or a state of the game's own type is not copied, so it has to stay where it is. Functions and names have no such rule.
+- **The order is the oracle's to judge**: `world.order`, by Tarjan's circles in Python, and in C++ by trying all orders of up to six systems. 79 references now.
+- **Tests**: 309 more checks with the 37 Rust tests of this phase, and two more fuzzers. 124 mistakes on purpose: the first run left 23. Fourteen were gaps in the tests, now closed, and one is for the suite of components to see. Eight change nothing that could be seen: they cost time or memory, or need an allocation that fails while a later one doesn't, which the stdlib can't be told to do.
+- **Speed**, on a machine with a load of 14, against 1.1.0's own records: an empty system 15 to 18 ns (3 to 4), so 50 of them 0.8 µs in a step; 1,000 entities into a table 390 µs (540); one value 39 ns (60). Going through 1,000 rows 20 µs, where the world's own query takes 30; 1.1.0's 6 are for the list of pointers alone, without a look at what they point to.
 
 ### Phase 2.2, 2026-12-29
 

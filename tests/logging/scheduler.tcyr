@@ -1,0 +1,64 @@
+# scheduler.tcyr — what is told when systems wait for each other in a circle.
+
+var line: u8[1024];
+var told = 0;
+var before: u8[1024];                                      # the line before that
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&before, &line, 1024);
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + (level == SK_WARN);
+    return 0;
+}
+
+# Does nothing.
+fn nothing(w: *KiranWorld, e: *KiranError): i64 { return 0; }
+
+# Adds a system that waits for `name`.
+fn waits(s: *KiranScheduler, who: cstring, stage, name: cstring): i64 {
+    var t, v = kiran_scheduler_add_fn(s, who, stage, &nothing, 0);
+    t, v = kiran_scheduler_after(s, v, name, 0);
+    return t == Ok;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("circles");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    assert_eq(kiran_scheduler_init(s), 1, "a scheduler");
+    var w = _kiran_world(0);                               # nobody here looks at it
+    waits(s, "late", KIRAN_STAGE_RENDER, "early");
+    waits(s, "early", KIRAN_STAGE_RENDER, "nobody");
+    var t, v = kiran_scheduler_run(s, w, 0);
+    assert_eq(told, 0, "who only waits isn't told of");
+    waits(s, "a", KIRAN_STAGE_RENDER, "b");
+    waits(s, "b", KIRAN_STAGE_RENDER, "c");
+    waits(s, "c", KIRAN_STAGE_RENDER, "a");
+    t, v = kiran_scheduler_run(s, w, 0);
+    var text = "kiran::world: systems that wait for each other run in the order they were added in"
+        + " stage=3 systems=a, b, c";
+    assert(told == 1 && streq(&line, text) == 1, "a circle, with all that are on it");
+    t, v = kiran_scheduler_run(s, w, 0);
+    assert_eq(told, 1, "once");
+    waits(s, "self", KIRAN_STAGE_RENDER, "self");
+    t, v = kiran_scheduler_run(s, w, 0);
+    assert(told == 3 && streq(&before, text) == 1, "each circle has a line of its own");
+    text = "kiran::world: systems that wait for each other run in the order they were added in stage=3 systems=self";
+    assert_streq(&line, text, "also that of one alone");
+    sakshi_set_level(SK_ERROR);
+    waits(s, "more", KIRAN_STAGE_RENDER, "a");
+    t, v = kiran_scheduler_run(s, w, 0);
+    assert_eq(told, 3, "nothing is told below the level");
+    kiran_scheduler_drop(s);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,379 @@
+# scheduler.cyr — what a game does in each step, and in which order: its systems.
+#
+#     kiran_scheduler_add_fn(systems, "wind", KIRAN_STAGE_PHYSICS, &blow, &err)?;
+#     var fall = kiran_scheduler_add(systems, &gravity, &err)?;      # a type that says what it does (KiranSystem)
+#     kiran_scheduler_after(systems, fall, "wind", &err)?;
+#     ...
+#     kiran_scheduler_run(systems, world, &err)?;                    # once for each step
+#
+# They run one after another: first those of the first stage, then those of the next. Within a stage they run in the
+# order in which they were added, and only what somebody asked for by kiran_scheduler_after and _before changes that:
+# whoever has to wait runs as soon as all that it waits for are done.
+
+# When a system runs.
+# rust src/world.rs: SystemStage
+enum KiranStage {
+    # What the player does.
+    KIRAN_STAGE_INPUT = 0;
+    # Bodies move, by steps of one length.
+    KIRAN_STAGE_PHYSICS = 1;
+    # The rules of the game.
+    KIRAN_STAGE_GAME_LOGIC = 2;
+    # What there is to see and to hear.
+    KIRAN_STAGE_RENDER = 3;
+}
+
+const _KIRAN_STAGES = 4;
+
+# What a type says to be a system.
+# rust src/world.rs: System
+trait KiranSystem {
+    # Its name, by which others wait for it. Several may have the same one.
+    # rust src/world.rs: System::name
+    fn system_name(self): cstring;
+    # The stage in which it runs, a KIRAN_STAGE_*.
+    # rust src/world.rs: System::stage
+    fn system_stage(self): i64;
+    # What it does in each step. `err` is never 0.
+    # rust src/world.rs: System::run
+    fn system_run(self, world: *KiranWorld, err: *KiranError): Result;
+}
+
+# A function as a system. It gets the world and a *KiranError, and returns 0 when all went well, or else the code that
+# it has put there. A closure is one as well: `|world, err| { ...; return 0; }`.
+# rust src/world.rs: FnSystem
+struct KiranFnSystem { name: cstring; stage; run; }
+
+impl KiranSystem for KiranFnSystem {
+    # Its name.
+    fn system_name(self): cstring { return self.name; }
+    # Its stage.
+    fn system_stage(self): i64 { return self.stage; }
+    # Calls the function.
+    fn system_run(self, world: *KiranWorld, err: *KiranError): Result {
+        var code = callptr(self.run, world, err);
+        if (code != 0) { return Err(code); }
+        return Ok(0);
+    }
+}
+
+# A system that was added. `it` is the system: the game's own, or `own` for a function. `rules` are the KiranRule that
+# it asked for. The copy of its name lies behind it.
+struct KiranScheduled { it: dyn KiranSystem; own: KiranFnSystem; name: cstring; stage; rules; }
+
+# That it runs before all systems of a name, or else after them. The copy of that name lies behind it.
+struct KiranRule { next; before; }
+
+# The systems: `list` is a vec of the KiranScheduled in the order in which they were added, `order` one of the same in
+# the order in which they run, once `sorted` is 1.
+# rust src/world.rs: Scheduler
+struct KiranScheduler { list; order; sorted; }
+
+# An address as a system that was added.
+#inline
+fn _kiran_scheduled(p): *KiranScheduled { return p; }
+
+# Its own place for a function.
+#inline
+fn _kiran_scheduled_own(one: *KiranScheduled): *KiranFnSystem {
+    var p = one;
+    return p + offsetof(KiranScheduled, own);
+}
+
+# An address as a rule.
+#inline
+fn _kiran_rule(p): *KiranRule { return p; }
+
+# The name that it is about.
+#inline
+fn _kiran_rule_name(r: *KiranRule): cstring {
+    var p = r;
+    return p + sizeof(KiranRule);
+}
+
+# Begins without any. Returns 1, or 0 when there is no memory.
+# rust src/world.rs: Scheduler::new, Scheduler::default
+#must_use
+fn kiran_scheduler_init(s: *KiranScheduler): i64 {
+    s.sorted = 1;
+    s.list = vec_with_capacity_a(fl_allocator(), 0);
+    s.order = vec_with_capacity_a(fl_allocator(), 0);
+    if (s.list != 0 && s.order != 0) { return 1; }
+    kiran_scheduler_drop(s);
+    return 0;
+}
+
+# Gives the memory back. The systems themselves are the game's.
+fn kiran_scheduler_drop(s: *KiranScheduler): i64 {
+    if (s.list != 0) {
+        for (var i = 0; i < vec_len(s.list); i += 1) {
+            var one: *KiranScheduled = _kiran_scheduled(vec_get(s.list, i));
+            while (one.rules != 0) {
+                var r: *KiranRule = _kiran_rule(one.rules);
+                one.rules = r.next;
+                fl_free(r);
+            }
+            fl_free(one);
+        }
+    }
+    vec_free_a(fl_allocator(), s.list);
+    vec_free_a(fl_allocator(), s.order);
+    s.list = 0;
+    s.order = 0;
+    return 0;
+}
+
+# Makes one with this name and stage and adds it: `Ok` with a *KiranScheduled whose `it` is still to be set, or `Err`.
+fn _kiran_scheduler_new(s: *KiranScheduler, name: cstring, stage, err: *KiranError): Result {
+    if (name == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a system has no name"); }
+    if (stage < 0 || stage >= _KIRAN_STAGES) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such stage: ", stage);
+    }
+    var one: *KiranScheduled = _kiran_scheduled(fl_alloc(sizeof(KiranScheduled) + strlen(name) + 1));
+    if (one == 0) { return _kiran_fail_memory(err); }
+    var p = one;
+    one.name = p + sizeof(KiranScheduled);
+    memcpy(one.name, name, strlen(name) + 1);
+    one.stage = stage;
+    one.rules = 0;
+    if (vec_push_a(fl_allocator(), s.list, one) < 0) {
+        fl_free(one);
+        return _kiran_fail_memory(err);
+    }
+    s.sorted = 0;
+    return Ok(one);
+}
+
+# Adds a system: `kiran_scheduler_add(systems, &gravity, &err)`. It stays the game's, and has to stay where it is for as
+# long as they run. Its name and stage are asked for now. `Ok` with its number, for kiran_scheduler_after and _before;
+# `Err` without memory or when there is no such stage. A system that is added while they run has its turn from the next
+# time on.
+# rust src/world.rs: Scheduler::add_system
+fn kiran_scheduler_add(s: *KiranScheduler, system: dyn KiranSystem, err: *KiranError): Result {
+    var one: *KiranScheduled = _kiran_scheduled(
+        _kiran_scheduler_new(s, system.system_name(), system.system_stage(), err)?);
+    one.it = system;
+    return Ok(vec_len(s.list) - 1);
+}
+
+# Adds a function, see KiranFnSystem. Otherwise like kiran_scheduler_add.
+# rust src/world.rs: FnSystem::new
+fn kiran_scheduler_add_fn(s: *KiranScheduler, name: cstring, stage, run, err: *KiranError): Result {
+    if (run == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a system has no function"); }
+    var one: *KiranScheduled = _kiran_scheduled(_kiran_scheduler_new(s, name, stage, err)?);
+    var own: *KiranFnSystem = _kiran_scheduled_own(one);
+    own.name = one.name;
+    own.stage = stage;
+    own.run = run;
+    one.it = own;
+    return Ok(vec_len(s.list) - 1);
+}
+
+# See kiran_scheduler_after.
+fn _kiran_scheduler_rule(s: *KiranScheduler, system, before, name: cstring, err: *KiranError): Result {
+    if (system < 0 || system >= vec_len(s.list)) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such system: ", system);
+    }
+    if (name == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a system has no name"); }
+    var r: *KiranRule = _kiran_rule(fl_alloc(sizeof(KiranRule) + strlen(name) + 1));
+    if (r == 0) { return _kiran_fail_memory(err); }
+    memcpy(_kiran_rule_name(r), name, strlen(name) + 1);
+    var one: *KiranScheduled = _kiran_scheduled(vec_get(s.list, system));
+    r.before = before;
+    r.next = one.rules;
+    one.rules = r;
+    s.sorted = 0;
+    return Ok(system);
+}
+
+# From now on the system of this number runs after all of its stage that are called `name`, whether they are there
+# already or not. A name that nobody in its stage has changes nothing. Systems that would wait for each other in a
+# circle don't wait for one another. `Err` without memory, or for a number that no system has.
+# rust src/world.rs: System::after
+fn kiran_scheduler_after(s: *KiranScheduler, system, name: cstring, err: *KiranError): Result {
+    return _kiran_scheduler_rule(s, system, 0, name, err);
+}
+
+# The same the other way round: it runs before all of them.
+# rust src/world.rs: System::before
+fn kiran_scheduler_before(s: *KiranScheduler, system, name: cstring, err: *KiranError): Result {
+    return _kiran_scheduler_rule(s, system, 1, name, err);
+}
+
+# ── the order ────────────────────
+# For the `n` systems of a stage there are tables of bits, a row of `wide` words for each system: in row v bit u is set
+# when u runs before v.
+
+# Bit u of a row.
+#inline
+fn _kiran_row_has(row, u): i64 { return (load64(row + ((u >> 6) << 3)) >> (u & 63)) & 1; }
+
+# Sets it.
+#inline
+fn _kiran_row_set(row, u): i64 {
+    var word = row + ((u >> 6) << 3);
+    return store64(word, load64(word) | (1 << (u & 63)));
+}
+
+# Fills the table `asked` with what the systems at `all` asked for.
+fn _kiran_stage_rules(all, n, asked, wide): i64 {
+    for (var v = 0; v < n; v += 1) {
+        var one: *KiranScheduled = _kiran_scheduled(load64(all + 8 * v));
+        var r: *KiranRule = _kiran_rule(one.rules);
+        while (r != 0) {
+            for (var u = 0; u < n; u += 1) {
+                var other: *KiranScheduled = _kiran_scheduled(load64(all + 8 * u));
+                if (streq(other.name, _kiran_rule_name(r)) == 0) { continue; }
+                if (r.before == 1) { _kiran_row_set(asked + 8 * wide * u, v); }
+                else { _kiran_row_set(asked + 8 * wide * v, u); }
+            }
+            r = _kiran_rule(r.next);
+        }
+    }
+    return 0;
+}
+
+# Makes `far`, which is `asked` to begin with, say who runs before whom by way of others as well (Warshall). Who is on a
+# circle then runs before itself.
+fn _kiran_stage_reach(far, n, wide): i64 {
+    for (var k = 0; k < n; k += 1) {
+        for (var v = 0; v < n; v += 1) {
+            if (_kiran_row_has(far + 8 * wide * v, k) == 0) { continue; }
+            for (var i = 0; i < 8 * wide; i += 8) {
+                var word = far + 8 * wide * v + i;
+                store64(word, load64(word) | load64(far + 8 * wide * k + i));
+            }
+        }
+    }
+    return 0;
+}
+
+# Whether u and v are on one circle.
+#must_use
+fn _kiran_stage_circle(far, wide, u, v): i64 {
+    return _kiran_row_has(far + 8 * wide * u, v) & _kiran_row_has(far + 8 * wide * v, u);
+}
+
+# Tells of each circle, with the systems on it.
+fn _kiran_stage_tell(all, n, far, wide): i64 {
+    #ifdef KIRAN_LOGGING
+    for (var v = 0; v < n; v += 1) {
+        var first = 0;
+        while (first < v && _kiran_stage_circle(far, wide, first, v) == 0) { first += 1; }
+        if (first < v || _kiran_stage_circle(far, wide, v, v) == 0) { continue; }
+        var one: *KiranScheduled = _kiran_scheduled(load64(all + 8 * v));
+        var e: KiranEvent;
+        var what: cstring = "systems that wait for each other run in the order they were added in";
+        _kiran_event(&e, SK_WARN, "kiran::world", what);
+        _kiran_event_int(&e, "stage", one.stage);
+        _kiran_event_bytes(&e, "systems", one.name, strlen(one.name));
+        for (var u = v + 1; u < n && e.on == 1; u += 1) {
+            if (_kiran_stage_circle(far, wide, u, v) == 0) { continue; }
+            one = _kiran_scheduled(load64(all + 8 * u));
+            _kiran_text_cstr(_kiran_event_text(&e), ", ");
+            _kiran_text_cstr(_kiran_event_text(&e), one.name);
+        }
+        _kiran_event_end(&e);
+    }
+    #endif
+    return 0;
+}
+
+# Puts the `n` systems from number `first` of `order` on, which are in the order in which they were added, into the
+# order in which they run. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_stage_sort(order, first, n): i64 {
+    var wide = (n + 63) >> 6;
+    var row = 8 * wide;
+    var asked = fl_alloc(2 * n * row + row + 8 * n);
+    if (asked == 0) { return 0; }
+    var far = asked + n * row;
+    var done = far + n * row;                              # a row for those that have their place
+    var all = done + row;                                  # and the systems as they were
+    memset(asked, 0, n * row);
+    memset(done, 0, row);
+    for (var v = 0; v < n; v += 1) { store64(all + 8 * v, vec_get(order, first + v)); }
+    _kiran_stage_rules(all, n, asked, wide);
+    memcpy(far, asked, n * row);
+    _kiran_stage_reach(far, n, wide);
+    _kiran_stage_tell(all, n, far, wide);
+    # Nobody waits for one on the same circle.
+    for (var v = 0; v < n; v += 1) {
+        for (var u = 0; u < n; u += 1) {
+            if (_kiran_stage_circle(far, wide, u, v) == 0) { continue; }
+            var word = asked + row * v + ((u >> 6) << 3);
+            store64(word, load64(word) & ~(1 << (u & 63)));
+        }
+    }
+    # The next one is always the first that waits for nobody any more. Without circles there is one.
+    for (var i = 0; i < n; i += 1) {
+        var v = 0;
+        while (v < n) {
+            var waits = _kiran_row_has(done, v);
+            for (var k = 0; k < row; k += 8) { waits = waits | (load64(asked + row * v + k) & ~load64(done + k)); }
+            if (waits == 0) { break; }
+            v += 1;
+        }
+        _kiran_row_set(done, v);
+        vec_set(order, first + i, load64(all + 8 * v));
+    }
+    fl_free(asked);
+    return 1;
+}
+
+# Brings `order` up to date. `Err` without memory; then it is done the next time.
+fn _kiran_scheduler_sort(s: *KiranScheduler, err: *KiranError): Result {
+    if (s.sorted == 1) { return Ok(0); }
+    vec_truncate(s.order, 0);
+    if (vec_reserve_a(fl_allocator(), s.order, vec_len(s.list)) < 0) { return _kiran_fail_memory(err); }
+    for (var stage = 0; stage < _KIRAN_STAGES; stage += 1) {
+        var from = vec_len(s.order);
+        var rules = 0;
+        for (var i = 0; i < vec_len(s.list); i += 1) {
+            var one: *KiranScheduled = _kiran_scheduled(vec_get(s.list, i));
+            if (one.stage != stage) { continue; }
+            vec_push(s.order, one);                        # there is room
+            rules = rules | one.rules;
+        }
+        if (rules == 0) { continue; }
+        if (_kiran_stage_sort(s.order, from, vec_len(s.order) - from) == 0) { return _kiran_fail_memory(err); }
+    }
+    s.sorted = 1;
+    return Ok(0);
+}
+
+# ── running ────────────────────
+
+# One step: every system runs once. When one fails the others still run, and the first failure is what is told, with the
+# system's name in front of it: `gravity: there is no such entity: 3v1`. `Err` as well when there is no memory to put
+# them in order; then none has run.
+# rust src/world.rs: Scheduler::run
+fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError): Result {
+    _kiran_scheduler_sort(s, err)?;
+    var failed = 0;
+    var why: KiranError;
+    for (var i = 0; i < vec_len(s.order); i += 1) {
+        var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
+        why.code = KIRAN_ERR_NONE;
+        var t, v = one.it.system_run(world, &why);
+        if (t == Ok || failed != 0) { continue; }
+        t, failed = _kiran_fail_in(err, one.name, v, &why);
+    }
+    if (failed != 0) { return Err(failed); }
+    return Ok(0);
+}
+
+# How many systems there are.
+# rust src/world.rs: Scheduler::system_count
+#must_use
+fn kiran_scheduler_count(s: *KiranScheduler): i64 { return vec_len(s.list); }
+
+# The name of the one that runs as number i, the first one 0. 0 when there is none, or no memory to put them in order.
+# rust src/world.rs: Scheduler::system_names
+#must_use
+fn kiran_scheduler_name(s: *KiranScheduler, i): cstring {
+    var t, v = _kiran_scheduler_sort(s, 0);
+    if (t == Err || i < 0 || i >= vec_len(s.order)) { return 0; }
+    var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
+    return one.name;
+}

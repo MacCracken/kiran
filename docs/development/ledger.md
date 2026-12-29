@@ -8,7 +8,7 @@
 | 1.1, done |  | 2 of 2 |  |  |  |
 | 2.1, done | 39 of 39 | 38 of 38 |  |  |  |
 | 2.2, done | 27 of 27 | 30 of 30 |  |  |  |
-| 2.3 | 0 of 37 | 0 of 48 |  |  | 0 of 1 |
+| 2.3, done | 37 of 37 | 48 of 48 |  |  | 1 of 1 |
 | 2.4 | 0 of 7 | 0 of 6 |  |  |  |
 | 3.1 | 0 of 30 | 0 of 57 |  |  |  |
 | 3.2 | 0 of 13 | 0 of 6 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 17 of 119 | 0 of 8 |  |
-| **All** | 79 of 752 | 80 of 911 | 17 of 119 | 0 of 8 | 1 of 4 |
+| 11.1 |  |  | 25 of 119 | 0 of 8 |  |
+| **All** | 116 of 752 | 128 of 911 | 25 of 119 | 0 of 8 | 2 of 4 |
 
 ## Not carried
 
@@ -104,24 +104,24 @@
 | `src/animation.rs` | `bad_time_step_changes_nothing` | 5.3 |  |
 | `src/animation.rs` | `state_saved_without_trigger_field_loads` | 5.3 |  |
 | `src/animation.rs` | `doc 95` | 5.3 |  |
-| `src/archetype.rs` | `store_new` | 2.3 |  |
-| `src/archetype.rs` | `insert_and_get` | 2.3 |  |
-| `src/archetype.rs` | `same_archetype_grouped` | 2.3 |  |
-| `src/archetype.rs` | `different_archetypes` | 2.3 |  |
-| `src/archetype.rs` | `get_mut` | 2.3 |  |
-| `src/archetype.rs` | `remove_entity` | 2.3 |  |
-| `src/archetype.rs` | `remove_with_swap` | 2.3 |  |
-| `src/archetype.rs` | `query_single` | 2.3 |  |
-| `src/archetype.rs` | `query2_components` | 2.3 |  |
-| `src/archetype.rs` | `get_missing_component` | 2.3 |  |
-| `src/archetype.rs` | `get_missing_entity` | 2.3 |  |
-| `src/archetype.rs` | `remove_missing_entity` | 2.3 |  |
-| `src/archetype.rs` | `archetype_sizes` | 2.3 |  |
-| `src/archetype.rs` | `archetype_id_order_independent` | 2.3 |  |
-| `src/archetype.rs` | `store_as_world_resource` | 2.3 |  |
-| `src/archetype.rs` | `large_archetype_iteration` | 2.3 |  |
-| `src/archetype.rs` | `reinsert_replaces_entity` | 2.3 |  |
-| `src/archetype.rs` | `repeated_type_keeps_columns_aligned` | 2.3 |  |
+| `src/archetype.rs` | `store_new` | 2.3 | `tests/archetypes.tcyr:120` |
+| `src/archetype.rs` | `insert_and_get` | 2.3 | `tests/archetypes.tcyr:120` |
+| `src/archetype.rs` | `same_archetype_grouped` | 2.3 | `tests/archetypes.tcyr:120` |
+| `src/archetype.rs` | `different_archetypes` | 2.3 | `tests/archetypes.tcyr:120` |
+| `src/archetype.rs` | `get_mut` | 2.3 | `tests/archetypes.tcyr:120` |
+| `src/archetype.rs` | `remove_entity` | 2.3 | `tests/archetypes.tcyr:166` |
+| `src/archetype.rs` | `remove_with_swap` | 2.3 | `tests/archetypes.tcyr:166` |
+| `src/archetype.rs` | `query_single` | 2.3 | `tests/archetypes.tcyr:244` |
+| `src/archetype.rs` | `query2_components` | 2.3 | `tests/archetypes.tcyr:244` |
+| `src/archetype.rs` | `get_missing_component` | 2.3 | `tests/archetypes.tcyr:121` |
+| `src/archetype.rs` | `get_missing_entity` | 2.3 | `tests/archetypes.tcyr:121` |
+| `src/archetype.rs` | `remove_missing_entity` | 2.3 | `tests/archetypes.tcyr:166` |
+| `src/archetype.rs` | `archetype_sizes` | 2.3 | `tests/archetypes.tcyr:121` |
+| `src/archetype.rs` | `archetype_id_order_independent` | 2.3 | `tests/archetypes.tcyr:121` |
+| `src/archetype.rs` | `store_as_world_resource` | 2.3 | `tests/archetypes.tcyr:378` |
+| `src/archetype.rs` | `large_archetype_iteration` | 2.3 | `tests/archetypes.tcyr:350` |
+| `src/archetype.rs` | `reinsert_replaces_entity` | 2.3 | `tests/archetypes.tcyr:198` |
+| `src/archetype.rs` | `repeated_type_keeps_columns_aligned` | 2.3 | `tests/archetypes.tcyr:198` |
 | `src/asset.rs` | `asset_handle_none` | 5.4 |  |
 | `src/asset.rs` | `asset_type_from_extension` | 5.4 |  |
 | `src/asset.rs` | `registry_register` | 5.4 |  |
@@ -684,12 +684,12 @@
 | `src/script.rs` | `exec_works_on_a_runtime_thread` | 9.2 | not carried |
 | `src/script.rs` | `exec_rejects_link_out_of_cwd` | 9.2 |  |
 | `src/script.rs` | `run_scripts_executes_module` | 9.2 |  |
-| `src/state.rs` | `state_machine_basic` | 2.3 |  |
-| `src/state.rs` | `state_machine_no_transition` | 2.3 |  |
-| `src/state.rs` | `state_machine_invalid_index` | 2.3 |  |
-| `src/state.rs` | `state_machine_update` | 2.3 |  |
-| `src/state.rs` | `enter_and_exit_run_once_per_transition` | 2.3 |  |
-| `src/state.rs` | `doc 35` | 2.3 |  |
+| `src/state.rs` | `state_machine_basic` | 2.3 | `tests/states.tcyr:74` |
+| `src/state.rs` | `state_machine_no_transition` | 2.3 | `tests/states.tcyr:74` |
+| `src/state.rs` | `state_machine_invalid_index` | 2.3 | `tests/states.tcyr:74` |
+| `src/state.rs` | `state_machine_update` | 2.3 | `tests/states.tcyr:75` |
+| `src/state.rs` | `enter_and_exit_run_once_per_transition` | 2.3 | `tests/states.tcyr:128` |
+| `src/state.rs` | `doc 35` | 2.3 | `tests/states.tcyr:74` |
 | `src/voice.rs` | `voice_source_builder` | 7.3 |  |
 | `src/voice.rs` | `voice_source_default` | 7.3 |  |
 | `src/voice.rs` | `creature_voice_builder` | 7.3 |  |
@@ -734,18 +734,18 @@
 | `src/world.rs` | `entity_boundary_values` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:91` |
 | `src/world.rs` | `alive_count_consistency` | 2.1 | `tests/world.tcyr:45` |
-| `src/world.rs` | `scheduler_runs_in_stage_order` | 2.3 |  |
-| `src/world.rs` | `scheduler_system_names` | 2.3 |  |
-| `src/world.rs` | `scheduler_system_modifies_world` | 2.3 |  |
-| `src/world.rs` | `system_stage_ordering` | 2.3 |  |
-| `src/world.rs` | `fn_system_basics` | 2.3 |  |
-| `src/world.rs` | `scheduler_all_four_stages` | 2.3 |  |
-| `src/world.rs` | `scheduler_empty` | 2.3 |  |
-| `src/world.rs` | `scheduler_multiple_runs` | 2.3 |  |
-| `src/world.rs` | `scheduler_after_ordering` | 2.3 |  |
-| `src/world.rs` | `scheduler_before_ordering` | 2.3 |  |
-| `src/world.rs` | `scheduler_chain_ordering` | 2.3 |  |
-| `src/world.rs` | `scheduler_cross_stage_independence` | 2.3 |  |
+| `src/world.rs` | `scheduler_runs_in_stage_order` | 2.3 | `tests/scheduler.tcyr:100` |
+| `src/world.rs` | `scheduler_system_names` | 2.3 | `tests/scheduler.tcyr:100` |
+| `src/world.rs` | `scheduler_system_modifies_world` | 2.3 | `tests/scheduler.tcyr:102` |
+| `src/world.rs` | `system_stage_ordering` | 2.3 | `tests/scheduler.tcyr:100` |
+| `src/world.rs` | `fn_system_basics` | 2.3 | `tests/scheduler.tcyr:100` |
+| `src/world.rs` | `scheduler_all_four_stages` | 2.3 | `tests/scheduler.tcyr:101` |
+| `src/world.rs` | `scheduler_empty` | 2.3 | `tests/scheduler.tcyr:101` |
+| `src/world.rs` | `scheduler_multiple_runs` | 2.3 | `tests/scheduler.tcyr:101` |
+| `src/world.rs` | `scheduler_after_ordering` | 2.3 | `tests/scheduler.tcyr:136` |
+| `src/world.rs` | `scheduler_before_ordering` | 2.3 | `tests/scheduler.tcyr:136` |
+| `src/world.rs` | `scheduler_chain_ordering` | 2.3 | `tests/scheduler.tcyr:136` |
+| `src/world.rs` | `scheduler_cross_stage_independence` | 2.3 | `tests/scheduler.tcyr:103` |
 | `src/world.rs` | `entity_from_id_roundtrip` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `get_component_mut_dead_entity` | 2.1 | `tests/components.tcyr:130` |
 | `src/world.rs` | `resource_get_wrong_type` | 2.2 | `tests/resources.tcyr:53` |
@@ -783,7 +783,7 @@
 | `src/world.rs` | `resource_change_after_clear_counts_in_same_tick` | 2.2 | `tests/resources.tcyr:85` |
 | `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:338` |
 | `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 | `tests/commands.tcyr:69` |
-| `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 |  |
+| `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 | `tests/scheduler.tcyr:137` |
 | `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 |  |
 | `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 |  |
 | `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:233` |
@@ -893,22 +893,22 @@
 | `src/animation.rs` | `AnimState::is_blending` | 5.3 |  |
 | `src/animation.rs` | `AnimState::node_count` | 5.3 |  |
 | `src/animation.rs` | `AnimPlayback` | 5.3 |  |
-| `src/archetype.rs` | `ArchetypeId` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeId::component_count` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeId::contains` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::default` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::new` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::insert` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::remove` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::get` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::get_mut` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::query` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::query2` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::contains` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::entity_count` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::archetype_count` | 2.3 |  |
-| `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | 2.3 |  |
+| `src/archetype.rs` | `ArchetypeId` | 2.3 | `src/archetypes.cyr:33` |
+| `src/archetype.rs` | `ArchetypeId::component_count` | 2.3 | `src/archetypes.cyr:346` |
+| `src/archetype.rs` | `ArchetypeId::contains` | 2.3 | `src/archetypes.cyr:364` |
+| `src/archetype.rs` | `ArchetypeStore` | 2.3 | `src/archetypes.cyr:28` |
+| `src/archetype.rs` | `ArchetypeStore::default` | 2.3 | `src/archetypes.cyr:76` |
+| `src/archetype.rs` | `ArchetypeStore::new` | 2.3 | `src/archetypes.cyr:76` |
+| `src/archetype.rs` | `ArchetypeStore::insert` | 2.3 | `src/archetypes.cyr:248` |
+| `src/archetype.rs` | `ArchetypeStore::remove` | 2.3 | `src/archetypes.cyr:287` |
+| `src/archetype.rs` | `ArchetypeStore::get` | 2.3 | `src/archetypes.cyr:307` |
+| `src/archetype.rs` | `ArchetypeStore::get_mut` | 2.3 | `src/archetypes.cyr:307` |
+| `src/archetype.rs` | `ArchetypeStore::query` | 2.3 | `src/archetypes.cyr:399` |
+| `src/archetype.rs` | `ArchetypeStore::query2` | 2.3 | `src/archetypes.cyr:412` |
+| `src/archetype.rs` | `ArchetypeStore::contains` | 2.3 | `src/archetypes.cyr:315` |
+| `src/archetype.rs` | `ArchetypeStore::entity_count` | 2.3 | `src/archetypes.cyr:320` |
+| `src/archetype.rs` | `ArchetypeStore::archetype_count` | 2.3 | `src/archetypes.cyr:325` |
+| `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | 2.3 | `src/archetypes.cyr:337` |
 | `src/asset.rs` | `validate_asset_path` | 4.2 |  |
 | `src/asset.rs` | `AssetHandle` | 5.4 |  |
 | `src/asset.rs` | `AssetHandle::json` | 5.4 |  |
@@ -1606,22 +1606,22 @@
 | `src/script.rs` | `ScriptEngine::push_outbox` | 9.2 |  |
 | `src/script.rs` | `ScriptEngine::default` | 9.2 |  |
 | `src/script.rs` | `run_scripts` | 9.2 |  |
-| `src/state.rs` | `GameState` | 2.3 |  |
-| `src/state.rs` | `GameState::name` | 2.3 |  |
-| `src/state.rs` | `GameState::on_enter` | 2.3 |  |
-| `src/state.rs` | `GameState::on_exit` | 2.3 |  |
-| `src/state.rs` | `GameState::update` | 2.3 |  |
-| `src/state.rs` | `StateMachine` | 2.3 |  |
-| `src/state.rs` | `StateMachine::new` | 2.3 |  |
-| `src/state.rs` | `StateMachine::add_state` | 2.3 |  |
-| `src/state.rs` | `StateMachine::transition_to` | 2.3 |  |
-| `src/state.rs` | `StateMachine::apply_transition` | 2.3 |  |
-| `src/state.rs` | `StateMachine::update` | 2.3 |  |
-| `src/state.rs` | `StateMachine::current_name` | 2.3 |  |
-| `src/state.rs` | `StateMachine::current_index` | 2.3 |  |
-| `src/state.rs` | `StateMachine::state_count` | 2.3 |  |
-| `src/state.rs` | `NamedState` | 2.3 |  |
-| `src/state.rs` | `NamedState::json` | 2.3 |  |
+| `src/state.rs` | `GameState` | 2.3 | `src/states.cyr:13` |
+| `src/state.rs` | `GameState::name` | 2.3 | `src/states.cyr:16` |
+| `src/state.rs` | `GameState::on_enter` | 2.3 | `src/states.cyr:19` |
+| `src/state.rs` | `GameState::on_exit` | 2.3 | `src/states.cyr:22` |
+| `src/state.rs` | `GameState::update` | 2.3 | `src/states.cyr:25` |
+| `src/state.rs` | `StateMachine` | 2.3 | `src/states.cyr:44` |
+| `src/state.rs` | `StateMachine::new` | 2.3 | `src/states.cyr:60` |
+| `src/state.rs` | `StateMachine::add_state` | 2.3 | `src/states.cyr:90` |
+| `src/state.rs` | `StateMachine::transition_to` | 2.3 | `src/states.cyr:111` |
+| `src/state.rs` | `StateMachine::apply_transition` | 2.3 | `src/states.cyr:131` |
+| `src/state.rs` | `StateMachine::update` | 2.3 | `src/states.cyr:152` |
+| `src/state.rs` | `StateMachine::current_name` | 2.3 | `src/states.cyr:164` |
+| `src/state.rs` | `StateMachine::current_index` | 2.3 | `src/states.cyr:173` |
+| `src/state.rs` | `StateMachine::state_count` | 2.3 | `src/states.cyr:178` |
+| `src/state.rs` | `NamedState` | 2.3 | `src/states.cyr:30` |
+| `src/state.rs` | `NamedState::json` | 2.3 | `src/states.cyr:30` |
 | `src/voice.rs` | `VoiceSource` | 7.3 |  |
 | `src/voice.rs` | `VoiceSource::json` | 7.3 |  |
 | `src/voice.rs` | `VoiceSource::new` | 7.3 |  |
@@ -1698,28 +1698,28 @@
 | `src/world.rs` | `ChangeTracker::is_changed` | 2.1 | `src/changes.cyr:95` |
 | `src/world.rs` | `ChangeTracker::is_added` | 2.1 | `src/changes.cyr:104` |
 | `src/world.rs` | `ChangeTracker::clear_entity` | 2.1 | `src/changes.cyr:113` |
-| `src/world.rs` | `SystemStage` | 2.3 |  |
-| `src/world.rs` | `System` | 2.3 |  |
-| `src/world.rs` | `System::run` | 2.3 |  |
-| `src/world.rs` | `System::stage` | 2.3 |  |
-| `src/world.rs` | `System::name` | 2.3 |  |
-| `src/world.rs` | `System::after` | 2.3 |  |
-| `src/world.rs` | `System::before` | 2.3 |  |
+| `src/world.rs` | `SystemStage` | 2.3 | `src/scheduler.cyr:14` |
+| `src/world.rs` | `System` | 2.3 | `src/scheduler.cyr:29` |
+| `src/world.rs` | `System::run` | 2.3 | `src/scheduler.cyr:38` |
+| `src/world.rs` | `System::stage` | 2.3 | `src/scheduler.cyr:35` |
+| `src/world.rs` | `System::name` | 2.3 | `src/scheduler.cyr:32` |
+| `src/world.rs` | `System::after` | 2.3 | `src/scheduler.cyr:192` |
+| `src/world.rs` | `System::before` | 2.3 | `src/scheduler.cyr:198` |
 | `src/world.rs` | `insert_bundle` | 2.2 | `src/commands.cyr:78` |
 | `src/world.rs` | `Bundle` | 2.2 | `src/commands.cyr:12` |
 | `src/world.rs` | `Bundle::new` | 2.2 | `src/commands.cyr:34` |
 | `src/world.rs` | `Bundle::with` | 2.2 | `src/commands.cyr:71` |
 | `src/world.rs` | `Bundle::apply` | 2.2 | `src/commands.cyr:78` |
 | `src/world.rs` | `Bundle::default` | 2.2 | `src/commands.cyr:34` |
-| `src/world.rs` | `Scheduler` | 2.3 |  |
-| `src/world.rs` | `Scheduler::default` | 2.3 |  |
-| `src/world.rs` | `Scheduler::new` | 2.3 |  |
-| `src/world.rs` | `Scheduler::add_system` | 2.3 |  |
-| `src/world.rs` | `Scheduler::run` | 2.3 |  |
-| `src/world.rs` | `Scheduler::system_count` | 2.3 |  |
-| `src/world.rs` | `Scheduler::system_names` | 2.3 |  |
-| `src/world.rs` | `FnSystem` | 2.3 |  |
-| `src/world.rs` | `FnSystem::new` | 2.3 |  |
+| `src/world.rs` | `Scheduler` | 2.3 | `src/scheduler.cyr:69` |
+| `src/world.rs` | `Scheduler::default` | 2.3 | `src/scheduler.cyr:95` |
+| `src/world.rs` | `Scheduler::new` | 2.3 | `src/scheduler.cyr:95` |
+| `src/world.rs` | `Scheduler::add_system` | 2.3 | `src/scheduler.cyr:151` |
+| `src/world.rs` | `Scheduler::run` | 2.3 | `src/scheduler.cyr:350` |
+| `src/world.rs` | `Scheduler::system_count` | 2.3 | `src/scheduler.cyr:367` |
+| `src/world.rs` | `Scheduler::system_names` | 2.3 | `src/scheduler.cyr:372` |
+| `src/world.rs` | `FnSystem` | 2.3 | `src/scheduler.cyr:44` |
+| `src/world.rs` | `FnSystem::new` | 2.3 | `src/scheduler.cyr:160` |
 | `src/world.rs` | `GameClock` | 2.4 |  |
 | `src/world.rs` | `GameClock::default` | 2.4 |  |
 | `src/world.rs` | `GameClock::with_timestep` | 2.4 |  |
@@ -1792,8 +1792,8 @@
 | `benches/engine.rs` | `events/publish_drain_100` | 11.1 | `tests/events.bcyr:2` |
 | `benches/engine.rs` | `events/multi_type_publish_drain` | 11.1 | `tests/events.bcyr:2` |
 | `benches/engine.rs` | `game_loop/tick_10_entities` | 11.1 |  |
-| `benches/engine.rs` | `scheduler/run_4_systems` | 11.1 |  |
-| `benches/engine.rs` | `scheduler/run_10_systems` | 11.1 |  |
+| `benches/engine.rs` | `scheduler/run_4_systems` | 11.1 | `tests/scheduler.bcyr:2` |
+| `benches/engine.rs` | `scheduler/run_10_systems` | 11.1 | `tests/scheduler.bcyr:2` |
 | `benches/engine.rs` | `hierarchy/spawn_10_with_children` | 11.1 |  |
 | `benches/engine.rs` | `hierarchy/propagate_1000_transforms` | 11.1 |  |
 | `benches/engine.rs` | `resources/get_resource` | 11.1 | `tests/events.bcyr:3` |
@@ -1819,18 +1819,18 @@
 | `benches/engine.rs` | `asset/register_100_assets` | 11.1 |  |
 | `benches/engine.rs` | `asset/lookup_by_path` | 11.1 |  |
 | `benches/engine.rs` | `asset/preprocess_pipeline_steps_for` | 11.1 |  |
-| `benches/engine.rs` | `scheduler_ordering/run_10_systems_ordered` | 11.1 |  |
-| `benches/engine.rs` | `scheduler_ordering/run_50_systems_4_stages` | 11.1 |  |
+| `benches/engine.rs` | `scheduler_ordering/run_10_systems_ordered` | 11.1 | `tests/scheduler.bcyr:3` |
+| `benches/engine.rs` | `scheduler_ordering/run_50_systems_4_stages` | 11.1 | `tests/scheduler.bcyr:3` |
 | `benches/engine.rs` | `pool/acquire_release_100` | 11.1 |  |
 | `benches/engine.rs` | `pool/arena_alloc_reset` | 11.1 |  |
 | `benches/engine.rs` | `pool/simd_vec_apply_1000` | 11.1 |  |
 | `benches/engine.rs` | `pool/simd_vec_add_assign_1000` | 11.1 |  |
 | `benches/engine.rs` | `pool/soa3d_translate_1000` | 11.1 |  |
 | `benches/engine.rs` | `pool/soa3d_add_velocities_1000` | 11.1 |  |
-| `benches/engine.rs` | `archetype/insert_1000` | 11.1 |  |
-| `benches/engine.rs` | `archetype/query_1000` | 11.1 |  |
-| `benches/engine.rs` | `archetype/query2_1000` | 11.1 |  |
-| `benches/engine.rs` | `archetype/get_component` | 11.1 |  |
+| `benches/engine.rs` | `archetype/insert_1000` | 11.1 | `tests/archetypes.bcyr:2` |
+| `benches/engine.rs` | `archetype/query_1000` | 11.1 | `tests/archetypes.bcyr:2` |
+| `benches/engine.rs` | `archetype/query2_1000` | 11.1 | `tests/archetypes.bcyr:2` |
+| `benches/engine.rs` | `archetype/get_component` | 11.1 | `tests/archetypes.bcyr:2` |
 | `benches/engine.rs` | `job/scope_100_jobs` | 11.1 |  |
 | `benches/engine.rs` | `job/scope_1000_jobs` | 11.1 |  |
 | `benches/engine.rs` | `physics/step_100_bodies` | 11.1 |  |
@@ -1878,4 +1878,4 @@
 | `fuzz/fuzz_targets/fuzz_asset_path.rs` | `fuzz_asset_path` | 4.2 |  |
 | `fuzz/fuzz_targets/fuzz_input.rs` | `fuzz_input` | 5.1 |  |
 | `fuzz/fuzz_targets/fuzz_scene_load.rs` | `fuzz_scene_load` | 4.3 | `tests/scene.fcyr:3` |
-| `fuzz/fuzz_targets/fuzz_world.rs` | `fuzz_world` | 2.3 |  |
+| `fuzz/fuzz_targets/fuzz_world.rs` | `fuzz_world` | 2.3 | `tests/world.fcyr:2` |

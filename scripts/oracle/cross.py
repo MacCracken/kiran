@@ -55,6 +55,15 @@ def frames(form=F32, n=None):
     return [form.nearest(random.choice((Q(random.randrange(1, 60000), 10**6), Q(random.randrange(1, 60000), 10**6), Q(0), Q(1, 4)))) for _ in range(n)]
 
 
+def systems():
+    """Systems in one stage or in several, some with the same name, and rules that may go round in circles."""
+    n = random.choice((random.randrange(1, 7), random.randrange(1, 7), random.randrange(7, 20), random.randrange(60, 80)))
+    stages, names = random.choice((1, 1, 4)), random.choice((2, n + 1, 3 * n + 3))
+    rules = random.randrange(n + 1)
+    return [n] + [x for v in range(n) for x in (random.randrange(stages), random.choice((v, random.randrange(names))))] + [
+        x for _ in range(rules) for x in (random.randrange(n), random.randrange(2), random.randrange(names))]
+
+
 def turn():
     """A quaternion as a game has it: near length 1, and rounded."""
     q = [random.gauss(0, 1) for _ in range(4)]
@@ -206,6 +215,7 @@ CASES = {
     "scene.saved": lambda: random.choice((near(-100, 100), wild())),
     "input.mouse_delta": lambda: near(0, 1920, random.randrange(1, 12), F64),
     "input.scroll_delta": lambda: random.choice((near(-3, 3, random.randrange(1, 12), F64), [random.choice(d(0.1, -0.1, 1.2)) for _ in range(9)])),
+    "world.order": systems,
     "clock.steps": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))])) + frames(F64),
     "clock.steps_at_rate": lambda: random.choice(([60, 1], [10, 1], [30, 1], [144, 1], [60000, 1001])) + frames(F64),
     "anim.tick": lambda: random.choice((f(0), f(0.25), f(1), f(-1), near(0, 2))) + near(Q(1, 2), 2, 2) + frames(),
@@ -273,6 +283,7 @@ EDGES = [
     ("acoustics.portal", f(0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 2, 3, 0, 0, 20)), ("acoustics.portal", f(0, 0, 0, 0.1, 0, 0, 1, 0, 0, 1, 2, 0.2, 0, 0, 20)), ("acoustics.portal", f(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 2, 3, 0, 0, 20)),
     ("acoustics.delays", f(0, 0, 0) + [48000]), ("sound.step_fade", f(0, 1) + [0] + f(1, "1e-39")),
     ("nav.reached", f(1, 1, 4, 5, 5)), ("nav.reached", f(0, 0, 0, 0, 0)), ("nav.reached", f(0.6, 0, 0, 0.8, 1)),
+    ("world.order", [1, 0, 0, 0, 0, 0]), ("world.order", [3, 0, 0, 0, 1, 0, 2, 2, 0, 0, 1, 1, 1, 2, 0, 0, 1]),
     ("clock.steps", d(0.25, 0.25, 0.125, 0.125, 1)), ("clock.steps", d(0.5, -1, 0, 0.5)), ("clock.steps_at_rate", [4, 1] + d(0.25, 0.125, 0.125, 1)),
     ("anim.tick", f(0.5, 1, 1, 0.25, 0.25)), ("anim.tick", f(0.5, 1, 1, 0.25, 0.25, 0.25)), ("anim.tick", f(0, 1, 2, 0)), ("anim.tick", f(0.5, 1, 1, -1)),
     ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 4), ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 3), ("sound.step_fade", f(0, 1) + [0] + f(0.25, 1) * 4),
@@ -376,6 +387,8 @@ KNOWN = [
     ("C60", "acoustics.distance_attenuation", f(0.1, 51), 0, "3.0594954e-06", "3.059495e-06"),
     ("C61", "acoustics.rt60", f(48, 17), 0, "0.45458823", "0.4545882"),
     ("C62", "acoustics.directivity", [1] + f(0.28, 0, 0.96, 0, 0, -1), 0, "0.020000001", "0.02000001"),
+    ("C34", "world.order", [4, 2, 0, 2, 1, 2, 2, 2, 3, 0, 0, 1, 2, 0, 3, 3, 0, 2], 0, 1, 0),
+    ("C34", "world.order", [4, 2, 0, 2, 1, 2, 2, 2, 3, 0, 0, 1, 2, 0, 3, 3, 0, 2], 1, 0, 1),
     ("C63", "acoustics.wall", f(4000, 10, 2500, 0.014), 0, "28.184488", "28.18449"),
     ("C63", "acoustics.wall", f(250, 350, 130, 0.01), 1, "8.173056e-05", "8.173066e-05"),
     ("C64", "acoustics.portal", f(-5, 0, 2, 0, 0, 0, 1, 0, 0, 1, 2, 3, 0, 3, 20), 2, "0.0001015417", "0.000101541744"),

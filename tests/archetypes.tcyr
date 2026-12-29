@@ -1,0 +1,526 @@
+# archetypes.tcyr — components in tables by the types that somebody has: who is where, the row that moves into a gap,
+# and queries.
+
+struct Position { x: f32; y: f32; }
+struct Velocity { x: f32; y: f32; }
+struct Health { hp; }
+struct Bag { id; a; b; }                                   # owns something: giving it back is counted
+struct Fake { a; b; c; }                                   # says that it is a Health
+struct Other { a; }                                        # so does this, which is as large, but owns something
+struct Tiny { a: u8; b: u8; c: u8; }                       # no whole words
+struct Many { a; }                                         # one of the types for a query of more than eight
+
+var dropped: i64[64];                                      # how often each bag was given back
+var seen: i64[64];                                         # and what was here then: whether it could still be found
+var err = 0;                                               # a KiranError
+var where = 0;                                             # the KiranArchetypes that a bag looks into when it goes
+
+# Gives a bag back.
+fn bag_drop(b: *Bag): i64 {
+    dropped[b.id] = dropped[b.id] + 1;
+    if (b.a != ~b.id) { dropped[b.id] = -99; }             # it isn't whole
+    if (where == 0) { return 0; }
+    var q: KiranArchetypeQuery;
+    kiran_archetype_query<Bag>(where, &q);
+    while (kiran_archetype_query_next(&q) == 1) {
+        var other: *Bag = kiran_archetype_query_get<Bag>(&q);
+        if (other.id == b.id) { seen[b.id] = 1; }
+    }
+    return 0;
+}
+
+# Position is one.
+impl KiranComponent for Position { fn component_name(self): cstring { return "Position"; } }
+# Velocity is one.
+impl KiranComponent for Velocity { fn component_name(self): cstring { return "Velocity"; } }
+# Health is one.
+impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+impl KiranComponent for Bag {
+    # Its name.
+    fn component_name(self): cstring { return "Bag"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &bag_drop; }
+}
+# Fake is none, but says so.
+impl KiranComponent for Fake { fn component_name(self): cstring { return "Health"; } }
+impl KiranComponent for Other {
+    # Its name.
+    fn component_name(self): cstring { return "Health"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &bag_drop; }
+}
+# Tiny is one.
+impl KiranComponent for Tiny { fn component_name(self): cstring { return "Tiny"; } }
+# Many is one.
+impl KiranComponent for Many { fn component_name(self): cstring { return "Many"; } }
+
+var next = 0;                                              # a KiranBundle: what the next entity gets
+
+# Puts a place into it.
+fn at(x: f32, y: f32): i64 {
+    var v = Position { x, y };
+    var t, p = kiran_bundle_with(next, &v, err);
+    return t == Ok;
+}
+# Puts a speed into it.
+fn by(x: f32, y: f32): i64 {
+    var v = Velocity { x, y };
+    var t, p = kiran_bundle_with(next, &v, err);
+    return t == Ok;
+}
+# Puts so much health into it.
+fn hp(n): i64 {
+    var v = Health { n };
+    var t, p = kiran_bundle_with(next, &v, err);
+    return t == Ok;
+}
+# Puts a bag into it.
+fn bag(id): i64 {
+    var v = Bag { id, ~id, 7 };
+    var t, p = kiran_bundle_with(next, &v, err);
+    return t == Ok;
+}
+
+# The entity in slot i gets it. Returns whether it could.
+fn put(a: *KiranArchetypes, i): i64 {
+    var t, v = kiran_archetypes_set(a, kiran_entity(i, 0), next, err);
+    return t == Ok && v == kiran_entity(i, 0) && _kiran_bundle(next).first == 0 && _kiran_bundle(next).last == 0;
+}
+
+# The x of the entity in slot i, or -1.
+fn x_of(a: *KiranArchetypes, i): f32 {
+    var p: *Position = kiran_archetypes_get<Position>(a, kiran_entity(i, 0));
+    if (p == 0) { return -1.0; }
+    return p.x;
+}
+# Its health, or -1.
+fn hp_of(a: *KiranArchetypes, i): i64 {
+    var h: *Health = kiran_archetypes_get<Health>(a, kiran_entity(i, 0));
+    if (h == 0) { return -1; }
+    return h.hp;
+}
+
+# The slots of all who have a health, as one number: 213 for 2, 1 and 3.
+fn healthy(a: *KiranArchetypes): i64 {
+    var q: KiranArchetypeQuery;
+    var all = 0;
+    kiran_archetype_query<Health>(a, &q);
+    while (kiran_archetype_query_next(&q) == 1) { all = 10 * all + kiran_entity_index(q.entity); }
+    return all;
+}
+
+# One without anybody.
+fn begin(a: *KiranArchetypes): i64 {
+    assert(kiran_archetypes_init(a) == 1, "begun");
+    memset(&dropped, 0, 512);
+    memset(&seen, 0, 512);
+    return 0;
+}
+
+# rust src/archetype.rs: store_new, insert_and_get, same_archetype_grouped, different_archetypes, get_mut
+# rust src/archetype.rs: get_missing_component, get_missing_entity, archetype_id_order_independent, archetype_sizes
+fn test_tables() {
+    test_group("tables");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    begin(a);
+    assert(kiran_archetypes_entities(a) == 0 && kiran_archetypes_count(a) == 0, "nobody is there");
+    assert(kiran_archetypes_get<Position>(a, kiran_entity(99, 0)) == 0, "and nobody has anything");
+    at(1.0, 2.0);
+    by(3.0, 4.0);
+    assert(put(a, 0) == 1 && kiran_archetypes_has(a, kiran_entity(0, 0)) == 1, "one with two types");
+    var p: *Position = kiran_archetypes_get<Position>(a, kiran_entity(0, 0));
+    var v: *Velocity = kiran_archetypes_get<Velocity>(a, kiran_entity(0, 0));
+    assert(p.x == 1.0 && p.y == 2.0 && v.x == 3.0 && v.y == 4.0, "has both values");
+    assert(kiran_archetypes_get<Health>(a, kiran_entity(0, 0)) == 0, "and no other");
+    p.x = 99.0;
+    assert(x_of(a, 0) == 99.0, "they can be changed");
+    by(0.0, 2.0);
+    at(2.0, 0.0);
+    assert(put(a, 1) == 1 && kiran_archetypes_count(a) == 1, "the same types in another order are the same table");
+    assert(kiran_archetypes_entities(a) == 2 && kiran_archetype_size(a, 0) == 2, "with two rows");
+    at(5.0, 0.0);
+    assert(put(a, 2) == 1 && kiran_archetypes_count(a) == 2, "fewer types are another one");
+    at(6.0, 0.0);
+    hp(3);
+    assert(put(a, 3) == 1 && kiran_archetypes_count(a) == 3, "and so are as many, but others");
+    assert(put(a, 4) == 1 && kiran_archetypes_count(a) == 4 && kiran_archetypes_has(a, kiran_entity(4, 0)) == 1,
+        "or none");
+    assert(put(a, 5) == 1 && kiran_archetypes_count(a) == 4 && kiran_archetype_size(a, 3) == 2, "once");
+    assert(kiran_archetype_size(a, 1) == 1 && kiran_archetype_size(a, 4) == 0 && kiran_archetype_size(a, -1) == 0,
+        "sizes");
+    assert(kiran_archetype_types(a, 0) == 2 && kiran_archetype_types(a, 1) == 1, "how many types");
+    assert(kiran_archetype_types(a, 3) == 0 && kiran_archetype_types(a, 4) == 0, "none, and no table");
+    assert(kiran_archetype_contains<Velocity>(a, 0) == 1 && kiran_archetype_contains<Velocity>(a, 1) == 0,
+        "which ones");
+    assert(kiran_archetype_contains<Velocity>(a, 9) == 0, "of no table");
+    assert(kiran_archetypes_has(a, kiran_entity(0, 1)) == 0, "a later one in the slot isn't there");
+    assert(kiran_archetypes_get<Position>(a, kiran_entity(0, 1)) == 0, "and has nothing");
+    assert(kiran_archetypes_has(a, KIRAN_ENTITY_NONE) == 0 && kiran_archetypes_has(a, kiran_entity(5000, 0)) == 0,
+        "nor nobody");
+    kiran_archetypes_drop(a);
+    kiran_archetypes_drop(a);
+    return 0;
+}
+
+# rust src/archetype.rs: remove_entity, remove_with_swap, remove_missing_entity
+fn test_remove() {
+    test_group("removed");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    begin(a);
+    assert(kiran_archetypes_remove(a, kiran_entity(99, 0)) == 0, "who isn't there");
+    for (var i = 1; i < 5; i += 1) {
+        hp(10 * i);
+        bag(i);
+        put(a, i);
+    }
+    where = a;
+    assert(kiran_archetypes_remove(a, kiran_entity(1, 1)) == 0, "a later one in the slot");
+    assert(kiran_archetypes_remove(a, kiran_entity(1, 0)) == 1 && dropped[1] == 1 && seen[1] == 0, "the first one");
+    assert(kiran_archetypes_has(a, kiran_entity(1, 0)) == 0 && kiran_archetypes_entities(a) == 3, "is gone");
+    assert_eq(healthy(a), 423, "and the last one has its row");
+    assert(hp_of(a, 4) == 40 && hp_of(a, 2) == 20 && hp_of(a, 3) == 30, "with its values");
+    assert(kiran_archetypes_remove(a, kiran_entity(3, 0)) == 1 && healthy(a) == 42 && dropped[3] == 1, "the last one");
+    assert(kiran_archetypes_remove(a, kiran_entity(3, 0)) == 0 && dropped[3] == 1, "only once");
+    assert(kiran_archetypes_remove(a, kiran_entity(4, 0)) == 1 && hp_of(a, 2) == 20, "who had moved");
+    assert(kiran_archetypes_remove(a, kiran_entity(2, 0)) == 1 && kiran_archetype_size(a, 0) == 0, "all of them");
+    assert(kiran_archetypes_count(a) == 1 && dropped[2] == 1 && dropped[4] == 1, "the table stays");
+    hp(1);
+    bag(5);
+    assert(put(a, 1) == 1 && kiran_archetypes_count(a) == 1 && hp_of(a, 1) == 1, "for the next one");
+    where = 0;
+    kiran_archetypes_drop(a);
+    assert(dropped[5] == 1, "who is there at the end is given back");
+    return 0;
+}
+
+# rust src/archetype.rs: reinsert_replaces_entity, repeated_type_keeps_columns_aligned
+fn test_again() {
+    test_group("set again");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    begin(a);
+    where = a;
+    for (var i = 1; i < 4; i += 1) {
+        hp(i);
+        bag(i);
+        put(a, i);
+    }
+    hp(7);
+    bag(11);
+    assert(put(a, 1) == 1 && hp_of(a, 1) == 7 && kiran_archetypes_entities(a) == 3, "the same types");
+    assert(healthy(a) == 123 && dropped[1] == 1 && seen[1] == 0 && dropped[11] == 0, "keep their row");
+    hp(8);
+    assert(put(a, 1) == 1 && hp_of(a, 1) == 8 && kiran_archetypes_get<Bag>(a, kiran_entity(1, 0)) == 0, "others");
+    assert(kiran_archetypes_entities(a) == 3 && dropped[11] == 1 && healthy(a) == 321, "are in another table");
+    hp(1);
+    hp(2);
+    bag(12);
+    bag(13);
+    assert(put(a, 4) == 1 && hp_of(a, 4) == 2 && dropped[12] == 1 && dropped[13] == 0,
+        "of two of a type the later one");
+    assert(kiran_archetypes_count(a) == 2 && kiran_archetype_types(a, 0) == 2, "is one column");
+    hp(3);
+    bag(14);
+    assert(put(a, 5) == 1 && hp_of(a, 5) == 3 && hp_of(a, 4) == 2 && healthy(a) == 32451, "and the rows are in step");
+    # Slot 2 has a new entity.
+    hp(20);
+    bag(15);
+    var t, v = kiran_archetypes_set(a, kiran_entity(2, 1), next, err);
+    assert(t == Ok && kiran_archetypes_has(a, kiran_entity(2, 0)) == 0 && dropped[2] == 1,
+        "one takes another one's slot");
+    assert(kiran_archetypes_entities(a) == 5 && healthy(a) == 32451, "and row");
+    var h: *Health = kiran_archetypes_get<Health>(a, kiran_entity(2, 1));
+    assert(h.hp == 20 && hp_of(a, 2) == -1, "with its own values");
+    where = 0;
+    kiran_archetypes_drop(a);
+    var all = 1;
+    for (var i = 11; i < 16; i += 1) { all = all && dropped[i] == 1; }
+    assert(all && dropped[1] == 1 && dropped[2] == 1 && dropped[3] == 1, "each bag is given back once");
+    return 0;
+}
+
+# rust src/archetype.rs: query_single, query2_components
+fn test_query() {
+    test_group("queries");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    var q: KiranArchetypeQuery;
+    begin(a);
+    kiran_archetype_query<Position>(a, &q);
+    assert(kiran_archetype_query_next(&q) == 0 && q.entity == KIRAN_ENTITY_NONE, "nobody");
+    at(1.0, 0.0);
+    put(a, 1);
+    at(2.0, 0.0);
+    by(0.0, 1.0);
+    put(a, 2);
+    hp(100);
+    put(a, 3);
+    at(4.0, 0.0);
+    put(a, 4);
+    kiran_archetype_query<Position>(a, &q);
+    assert(kiran_archetype_query_get<Position>(&q) == 0, "it is at nobody before the first");
+    var met = 0;
+    while (kiran_archetype_query_next(&q) == 1) {
+        var p: *Position = kiran_archetype_query_get<Position>(&q);
+        met = 100 * met + 10 * kiran_entity_index(q.entity) + f64_to(f32_to(p.x));
+        assert(kiran_archetype_query_get<Velocity>(&q) == 0, "it isn't about that");
+    }
+    assert_eq(met, 114422, "table by table, and row by row");
+    assert(q.entity == KIRAN_ENTITY_NONE && kiran_archetype_query_get<Position>(&q) == 0, "at the end it is at nobody");
+    at(5.0, 0.0);
+    bag(9);
+    put(a, 5);
+    assert(kiran_archetype_query_next(&q) == 0, "and stays there, whoever comes");
+    kiran_archetypes_remove(a, kiran_entity(5, 0));
+    kiran_archetype_query<Position>(a, &q);
+    assert(kiran_archetype_query_with<Velocity>(&q) == 1 && kiran_archetype_query_next(&q) == 1, "two types");
+    var v: *Velocity = kiran_archetype_query_get<Velocity>(&q);
+    var p: *Position = kiran_archetype_query_get<Position>(&q);
+    assert(q.entity == kiran_entity(2, 0) && p.x == 2.0 && v.y == 1.0, "who has both");
+    assert(kiran_archetype_query_next(&q) == 0, "is one");
+    kiran_archetype_query<Bag>(a, &q);
+    assert(kiran_archetype_query_next(&q) == 0, "a type that nobody has");
+    kiran_archetype_query<Fake>(a, &q);
+    assert(kiran_archetype_query_next(&q) == 0, "one that only says so");
+    kiran_archetype_query<Position>(a, &q);
+    for (var i = 0; i < 7; i += 1) { assert(kiran_archetype_query_with<Position>(&q) == 1, "up to eight types"); }
+    assert(kiran_archetype_query_next(&q) == 1, "are looked for");
+    kiran_archetype_query<Position>(a, &q);
+    for (var i = 0; i < 7; i += 1) { kiran_archetype_query_with<Position>(&q); }
+    assert(kiran_archetype_query_with<Many>(&q) == 0 && kiran_archetype_query_next(&q) == 0,
+        "with more nobody is found");
+    kiran_archetypes_drop(a);
+
+    # Who is removed while a query is at them.
+    begin(a);
+    for (var i = 1; i < 6; i += 1) {
+        hp(i);
+        put(a, i);
+    }
+    hp(6);
+    bag(1);
+    put(a, 6);
+    met = 0;
+    kiran_archetype_query<Health>(a, &q);
+    while (kiran_archetype_query_next(&q) == 1) {
+        var h: *Health = kiran_archetype_query_get<Health>(&q);
+        met = 10 * met + h.hp;
+        if (h.hp == 1 || h.hp == 5 || h.hp == 3 || h.hp == 6) {
+            kiran_archetypes_remove(a, q.entity);
+            assert(kiran_archetype_query_get<Health>(&q) == 0, "has nothing any more");
+        }
+    }
+    assert(met == 154236 && healthy(a) == 42, "everybody is met once");
+    assert(kiran_archetype_query_get<Health>(&q) == 0, "and at the end it is at nobody");
+    kiran_archetypes_drop(a);
+    return 0;
+}
+
+# Values that are no whole words, and rows that change places.
+fn test_tiny() {
+    test_group("three bytes");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    begin(a);
+    for (var i = 0; i < 300; i += 1) {
+        var v = Tiny { i & 255, 7, 255 - (i & 255) };
+        var t, p = kiran_bundle_with(next, &v, err);
+        put(a, i);
+    }
+    kiran_archetypes_remove(a, kiran_entity(1, 0));
+    kiran_archetypes_remove(a, kiran_entity(290, 0));
+    var q: KiranArchetypeQuery;
+    kiran_archetype_query<Tiny>(a, &q);
+    var right = 1;
+    var many = 0;
+    while (kiran_archetype_query_next(&q) == 1) {
+        var v: *Tiny = kiran_archetype_query_get<Tiny>(&q);
+        var i = kiran_entity_index(q.entity) & 255;
+        right = right && v.a == i && v.b == 7 && v.c == 255 - i;
+        right = right && kiran_archetypes_get<Tiny>(a, q.entity) == v;
+        many = many + 1;
+    }
+    assert(right == 1 && many == 298, "each has its own");
+    kiran_archetypes_drop(a);
+    return 0;
+}
+
+# rust src/archetype.rs: large_archetype_iteration
+fn test_large() {
+    test_group("many rows");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    begin(a);
+    for (var i = 0; i < 1000; i += 1) {
+        hp(i);
+        by(1.0, 1.0);
+        put(a, i);
+    }
+    var first: *Health = kiran_archetypes_get<Health>(a, kiran_entity(0, 0));
+    var q: KiranArchetypeQuery;
+    kiran_archetype_query<Health>(a, &q);
+    var many = 0;
+    var right = 1;
+    while (kiran_archetype_query_next(&q) == 1) {
+        var h: *Health = kiran_archetype_query_get<Health>(&q);
+        right = right && h.hp == many && kiran_entity_index(q.entity) == many;
+        many = many + 1;
+    }
+    assert(many == 1000 && right == 1, "all of them, in their order");
+    assert(kiran_archetypes_get<Health>(a, kiran_entity(0, 0)) == first && first.hp == 0,
+        "a table that grows moves nobody");
+    kiran_archetypes_drop(a);
+    return 0;
+}
+
+# rust src/archetype.rs: store_as_world_resource
+fn test_resource() {
+    test_group("in a world");
+    var t, world = kiran_world_new(err);
+    var it: KiranArchetypes;
+    begin(&it);
+    bag(1);
+    put(&it, 3);
+    var r, p = kiran_set_resource(world, &it, err);
+    var a: *KiranArchetypes = kiran_resource<KiranArchetypes>(world);
+    assert(r == Ok && kiran_archetypes_entities(a) == 1, "they can be a resource");
+    kiran_world_free(world);
+    assert(dropped[1] == 1, "which goes with the world");
+    return 0;
+}
+
+# Two sets of types with the same key: nothing but luck keeps them apart, so here they are given one.
+fn test_same_key() {
+    test_group("one key for two sets of types");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    begin(a);
+    hp(1);
+    put(a, 1);
+    hp(2);
+    var healthy_key = _kiran_archetype_key(next);
+    put(a, 2);
+    at(3.0, 0.0);
+    var place_key = _kiran_archetype_key(next);
+    assert(healthy_key != place_key && healthy_key & 3 == 1, "a key of its own");
+    map_u64_set_a(fl_allocator(), a.by_types, place_key, vec_get(a.list, 0));
+    assert(put(a, 3) == 1 && kiran_archetypes_count(a) == 2 && x_of(a, 3) == 3.0, "a table for each");
+    map_u64_set_a(fl_allocator(), a.by_types, healthy_key, vec_get(a.list, 1));
+    hp(4);
+    assert(put(a, 4) == 1 && kiran_archetypes_count(a) == 2 && healthy(a) == 124, "and the first one is found behind");
+    hp(5);
+    at(5.0, 0.0);
+    put(a, 5);
+    map_u64_set_a(fl_allocator(), a.by_types, healthy_key, vec_get(a.list, 2));
+    hp(6);
+    assert(put(a, 6) == 1 && kiran_archetypes_count(a) == 4 && kiran_archetype_size(a, 3) == 1,
+        "more types aren't the same");
+    kiran_archetypes_drop(a);
+    return 0;
+}
+
+# What it refuses. Every allocation is refused once, and then nothing has changed.
+fn test_refused() {
+    test_group("refused");
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    var n = 0;
+    while (n < 40) {
+        fl_fail_after(n);
+        var could = kiran_archetypes_init(a);
+        fl_fail_after(-1);
+        if (could == 1) { break; }
+        assert(a.list == 0 && a.by_types == 0, "begun without memory");
+        n = n + 1;
+    }
+    assert(n == 7, "seven are needed");
+    memset(&dropped, 0, 512);
+    hp(1);
+    var t, v = kiran_archetypes_set(a, KIRAN_ENTITY_NONE, next, err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND && _kiran_bundle(next).first != 0, "nobody");
+    put(a, 1);
+    var fake = Fake { 1, 2, 3 };
+    t, v = kiran_bundle_with(next, &fake, err);
+    t, v = kiran_archetypes_set(a, kiran_entity(2, 0), next, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && kiran_archetypes_count(a) == 1, "two types of one name");
+    assert_streq(kiran_error_text(err), "two types say that they are called Health", "are named");
+    kiran_bundle_drop(next);
+    var other = Other { 1 };
+    t, v = kiran_bundle_with(next, &other, err);
+    t, v = kiran_archetypes_set(a, kiran_entity(2, 0), next, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && kiran_archetypes_count(a) == 1,
+        "also when they are as large");
+    kiran_bundle_init(next);
+    hp(2);
+    bag(2);
+    at(2.0, 0.0);
+    n = 0;
+    while (n < 60) {
+        fl_fail_after(n);
+        t, v = kiran_archetypes_set(a, kiran_entity(1, 0), next, err);
+        fl_fail_after(-1);
+        if (t == Ok) { break; }
+        assert(v == KIRAN_ERR_OUT_OF_MEMORY && hp_of(a, 1) == 1 && _kiran_bundle(next).first != 0,
+            "without memory it has what it had");
+        assert(dropped[2] == 0 && kiran_archetypes_entities(a) == 1 && kiran_archetype_size(a, 0) == 1,
+            "and nobody else");
+        n = n + 1;
+    }
+    assert(n > 5 && hp_of(a, 1) == 2 && kiran_archetype_size(a, 0) == 0, "with it, it has the new values");
+    assert(kiran_archetypes_count(a) == 2 && kiran_archetype_size(a, 1) == 1, "in one more table");
+    # A full table needs new blocks for the next row, and a new slot one for its place.
+    for (var i = 0; i < 256; i += 1) {
+        hp(i);
+        put(a, i + 256);
+    }
+    hp(4);
+    n = 0;
+    while (n < 60) {
+        fl_fail_after(n);
+        t, v = kiran_archetypes_set(a, kiran_entity(2, 0), next, err);
+        fl_fail_after(-1);
+        if (t == Ok) { break; }
+        assert(kiran_archetypes_has(a, kiran_entity(2, 0)) == 0 && kiran_archetype_size(a, 0) == 256, "a full table");
+        n = n + 1;
+    }
+    assert(n > 0 && hp_of(a, 2) == 4 && kiran_archetype_size(a, 0) == 257, "takes nobody without memory");
+    hp(5);
+    n = 0;
+    while (n < 60) {
+        fl_fail_after(n);
+        t, v = kiran_archetypes_set(a, kiran_entity(900, 0), next, err);
+        fl_fail_after(-1);
+        if (t == Ok) { break; }
+        assert(kiran_archetypes_has(a, kiran_entity(900, 0)) == 0 && kiran_archetype_size(a, 0) == 257,
+            "nor a new slot");
+        n = n + 1;
+    }
+    assert(n > 0 && hp_of(a, 900) == 5 && kiran_archetype_size(a, 0) == 258, "until there is some");
+    kiran_archetypes_drop(a);
+    assert(dropped[2] == 1, "each value is given back once");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    next = alloc(sizeof(KiranBundle));
+    kiran_bundle_init(next);
+    test_tables();
+    test_remove();
+    test_again();
+    test_query();
+    test_tiny();
+    test_large();
+    test_resource();
+    test_same_key();
+    test_refused();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

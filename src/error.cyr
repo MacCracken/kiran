@@ -134,3 +134,23 @@ fn _kiran_fail_component(err: *KiranError, entity, name: cstring): Result {
     }
     return Err(KIRAN_ERR_COMPONENT_NOT_FOUND);
 }
+
+# Fails with `code` because something of the game's did, which is called `who` and has put its own error into `from`:
+# `gravity: there is no such entity: 3v1`. If it only said the code, that is told.
+fn _kiran_fail_in(err: *KiranError, who: cstring, code, from: *KiranError): Result {
+    if (code == KIRAN_ERR_NONE) { code = KIRAN_ERR_OTHER; }
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, code, &t);
+        _kiran_text_cstr(&t, who);
+        _kiran_text_cstr(&t, ": ");
+        if (from.code == KIRAN_ERR_NONE) {
+            _kiran_text_cstr(&t, "failed with code ");
+            _kiran_text_int(&t, code);
+        } else {
+            err.entity = from.entity;
+            _kiran_text_cstr(&t, kiran_error_text(from));
+        }
+    }
+    return Err(code);
+}

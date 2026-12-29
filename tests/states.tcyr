@@ -1,0 +1,243 @@
+# states.tcyr — the states of a game: what it is at, how it goes from one to the next, and what happens when one fails.
+
+struct Log { text: u8[64]; len; }                          # a resource: what the states did, two letters for each
+struct Counting { name: cstring; steps; fails; machine; then; }     # one that writes there, and goes on by itself
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+
+# Log is one.
+impl KiranComponent for Log { fn component_name(self): cstring { return "Log"; } }
+
+# Writes a sign and the first letter of a name.
+fn note(w: *KiranWorld, sign, name: cstring): i64 {
+    var log: *Log = kiran_resource_mut<Log>(w);
+    if (log == 0) { return 0; }
+    log.text[log.len] = sign;
+    log.text[log.len + 1] = load8(name);
+    log.text[log.len + 2] = 0;
+    log.len = log.len + 2;
+    return 0;
+}
+
+# Whether that is what the states did since the last time.
+fn did(want: cstring): i64 {
+    var log: *Log = kiran_resource_mut<Log>(world);
+    var p = log;
+    var right = streq(p + offsetof(Log, text), want);
+    log.text[0] = 0;
+    log.len = 0;
+    return right;
+}
+
+impl KiranState for Counting {
+    # Its name.
+    fn state_name(self): cstring { return self.name; }
+    # Writes it down, asks for the next one if it has one, and fails when it is to: by 1.
+    fn state_enter(self, world: *KiranWorld, err: *KiranError): Result {
+        note(world, '+', self.name);
+        if (self.machine != 0) { kiran_states_go(_kiran_as<KiranStates>(self.machine), self.then, err)?; }
+        if ((self.fails & 1) == 1) { return _kiran_fail(err, KIRAN_ERR_OTHER, "no music"); }
+        if ((self.fails & 16) == 16) { return Err(KIRAN_ERR_RENDER); }
+        return Ok(0);
+    }
+    # The same, and fails by 2. By 8 something in it goes wrong that doesn't matter.
+    fn state_exit(self, world: *KiranWorld, err: *KiranError): Result {
+        note(world, '-', self.name);
+        if ((self.fails & 2) == 2) { kiran_despawn(world, kiran_entity(3, 1), err)?; }
+        if ((self.fails & 8) == 8) { var t, v = kiran_despawn(world, kiran_entity(3, 1), err); }
+        return Ok(0);
+    }
+    # Counts, and fails by 4, with no more than a code.
+    fn state_update(self, world: *KiranWorld, err: *KiranError): Result {
+        self.steps = self.steps + 1;
+        if ((self.fails & 4) == 4) { return Err(KIRAN_ERR_RENDER); }
+        return Ok(0);
+    }
+}
+
+# Asks for a state and goes there. Returns whether it could.
+fn go(m: *KiranStates, state): i64 {
+    var t, v = kiran_states_go(m, state, err);
+    if (t == Err) { return 0; }
+    t, v = kiran_states_apply(m, world, err);
+    return t == Ok && v == state && kiran_states_current(m) == state;
+}
+
+# Adds one that only has a name. Returns its number.
+fn named(m: *KiranStates, name: cstring): i64 {
+    var t, v = kiran_states_add_named(m, name, err);
+    assert(t == Ok, name);
+    return v;
+}
+
+# rust src/state.rs: doc 35, state_machine_basic, state_machine_no_transition, state_machine_invalid_index
+# rust src/state.rs: state_machine_update
+fn test_named() {
+    test_group("states with a name");
+    var it: KiranStates;
+    var m: *KiranStates = &it;
+    assert(kiran_states_init(m) == 1 && kiran_states_count(m) == 0 && kiran_states_name(m) == 0, "without any");
+    var t, v = kiran_states_update(m, world, err);
+    assert(t == Ok, "a step is nothing");
+    t, v = kiran_states_apply(m, world, err);
+    assert(t == Ok && kiran_states_current(m) == 0, "nor is there anywhere to go");
+    var menu = named(m, "menu");
+    var playing = named(m, "playing");
+    var paused = named(m, "paused");
+    assert(menu == 0 && playing == 1 && paused == 2 && kiran_states_count(m) == 3, "their numbers");
+    assert_streq(kiran_states_name(m), "menu", "the first one is what the game is at");
+    t, v = kiran_states_go(m, playing, err);
+    assert_streq(kiran_states_name(m), "menu", "asking changes nothing yet");
+    t, v = kiran_states_apply(m, world, err);
+    assert(t == Ok && v == playing && streq(kiran_states_name(m), "playing"), "then it does");
+    t, v = kiran_states_apply(m, world, err);
+    assert(t == Ok && kiran_states_current(m) == playing, "and once only");
+    assert(go(m, paused) == 1 && streq(kiran_states_name(m), "paused"), "the next one");
+    t, v = kiran_states_go(m, playing, err);
+    t, v = kiran_states_go(m, menu, err);
+    t, v = kiran_states_apply(m, world, err);
+    assert(kiran_states_current(m) == menu, "of two that were asked for the last one counts");
+    t, v = kiran_states_go(m, 999, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "a number that no state has");
+    assert_streq(kiran_error_text(err), "there is no such state: 999", "is named");
+    t, v = kiran_states_go(m, 3, err);
+    assert(t == Err, "also the one behind the last");
+    t, v = kiran_states_go(m, -1, err);
+    assert(t == Err, "and one below 0");
+    t, v = kiran_states_apply(m, world, err);
+    assert(t == Ok && kiran_states_current(m) == menu, "and the game stays");
+    t, v = kiran_states_go(m, paused, err);
+    t, v = kiran_states_go(m, 999, err);
+    t, v = kiran_states_apply(m, world, err);
+    assert(kiran_states_current(m) == paused, "a wrong number takes nothing back");
+    t, v = kiran_states_update(m, world, err);
+    assert(t == Ok, "a step of one without anything to do");
+    var name: u8[8];
+    store8(&name, 'x');
+    store8(&name + 1, 0);
+    var x = named(m, &name);
+    store8(&name, 'y');
+    assert(go(m, x) == 1 && streq(kiran_states_name(m), "x"), "a copy of the name is kept");
+    kiran_states_drop(m);
+    assert(m.list == 0, "dropped");
+    kiran_states_drop(m);
+    return 0;
+}
+
+# rust src/state.rs: enter_and_exit_run_once_per_transition
+fn test_own() {
+    test_group("states of the game's own");
+    var it: KiranStates;
+    var m: *KiranStates = &it;
+    assert(kiran_states_init(m) == 1, "begun");
+    var a = Counting { "a", 0, 0, 0, 0 };
+    var b = Counting { "b", 0, 0, 0, 0 };
+    var t, v = kiran_states_add(m, &a, err);
+    assert(t == Ok && v == 0 && did("") == 1, "the first one is not entered");
+    t, v = kiran_states_add(m, &b, err);
+    assert(go(m, v) == 1 && did("-a+b") == 1, "one is left and the other entered");
+    t, v = kiran_states_apply(m, world, err);
+    assert(did("") == 1, "and only once");
+    t, v = kiran_states_update(m, world, err);
+    t, v = kiran_states_update(m, world, err);
+    assert(a.steps == 0 && b.steps == 2 && t == Ok, "a step is that of the state it is at");
+    assert(go(m, 1) == 1 && did("-b+b") == 1, "the same one again is left and entered");
+    a.machine = m;
+    a.then = 1;
+    assert(go(m, 0) == 1 && did("-b+a") == 1, "one that goes on by itself");
+    t, v = kiran_states_apply(m, world, err);
+    assert(t == Ok && v == 1 && did("-a+b") == 1, "does with the next call");
+    a.machine = 0;
+
+    b.fails = 2;
+    t, v = kiran_states_go(m, 0, err);
+    t, v = kiran_states_apply(m, world, err);
+    var e: *KiranError = _kiran_as<KiranError>(err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND && e.entity == kiran_entity(3, 1), "one that can't be left");
+    assert_streq(kiran_error_text(err), "b: there is no such entity: 3v1", "is named");
+    assert(kiran_states_current(m) == 0 && did("-b+a") == 1, "and is left all the same");
+    a.fails = 3;
+    t, v = kiran_states_go(m, 0, err);
+    t, v = kiran_states_apply(m, world, err);
+    assert_streq(kiran_error_text(err), "a: there is no such entity: 3v1", "of two failures the first");
+    a.fails = 1;
+    t, v = kiran_states_go(m, 0, err);
+    t, v = kiran_states_apply(m, world, err);
+    assert(t == Err && v == KIRAN_ERR_OTHER, "one that can't be entered");
+    assert_streq(kiran_error_text(err), "a: no music", "is named as well");
+    a.fails = 24;
+    t, v = kiran_states_go(m, 0, err);
+    t, v = kiran_states_apply(m, world, err);
+    assert(t == Err && v == KIRAN_ERR_RENDER, "one that was left well, whatever happened there");
+    assert_streq(kiran_error_text(err), "a: failed with code 6", "and says only a code");
+    a.fails = 4;
+    t, v = kiran_states_update(m, world, err);
+    assert(t == Err && v == KIRAN_ERR_RENDER, "a step that fails");
+    assert_streq(kiran_error_text(err), "a: failed with code 6", "with no more than a code");
+    t, v = kiran_states_update(m, world, 0);
+    assert(t == Err && v == KIRAN_ERR_RENDER, "also when nobody wants to know why");
+    kiran_states_drop(m);
+    return 0;
+}
+
+# What it does without memory, and a name that is none.
+fn test_refused() {
+    test_group("refused");
+    var it: KiranStates;
+    var m: *KiranStates = &it;
+    fl_fail_after(0);
+    assert_eq(kiran_states_init(m), 0, "begun without memory");
+    fl_fail_after(-1);
+    assert(kiran_states_init(m) == 1, "and with it");
+    var a = Counting { "a", 0, 0, 0, 0 };
+    for (var n = 0; n < 2; n += 1) {
+        fl_fail_after(n);
+        var t, v = kiran_states_add(m, &a, err);
+        fl_fail_after(-1);
+        assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && kiran_states_count(m) == 0, "added without memory");
+        fl_fail_after(n);
+        t, v = kiran_states_add_named(m, "x", err);
+        fl_fail_after(-1);
+        assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && kiran_states_count(m) == 0, "the same by a name");
+    }
+    var t, v = kiran_states_add_named(m, 0, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "no name");
+    assert_streq(kiran_error_text(err), "a state has no name", "is refused");
+    kiran_states_drop(m);
+    return 0;
+}
+
+# What src/state.rs has as NamedState, as JSON.
+fn test_json() {
+    test_group("a name as JSON");
+    var n = KiranNamedState { "me\"nu" };
+    var sb = str_builder_new();
+    KiranNamedState_to_json(&n, sb);
+    assert(str_eq_cstr(str_builder_build(sb), "{\"name\":\"me\\\"nu\"}") == 1, "written");
+    var back: *KiranNamedState = _kiran_as<KiranNamedState>(KiranNamedState_from_json_str("{\"name\":\"me\\\"nu\"}"));
+    assert(back != 0 && streq(back.state_name(), "me\"nu") == 1, "and read");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var t, w = kiran_world_new(err);
+    world = w;
+    var log: Log;
+    log.len = 0;
+    log.text[0] = 0;
+    var r, p = kiran_set_resource(world, &log, err);
+    test_named();
+    test_own();
+    test_refused();
+    test_json();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,180 @@
+# states.cyr — what a game is at, and how it gets from one to the next: the menu, playing, a pause.
+#
+#     var menu = kiran_states_add(states, &main_menu, &err)?;        # a type that says what it does (KiranState)
+#     var pause = kiran_states_add_named(states, "pause", &err)?;    # one that does nothing
+#     ...
+#     kiran_states_go(states, pause, &err)?;                         # from anywhere in a step
+#     kiran_states_apply(states, world, &err)?;                      # between two steps it happens
+#     kiran_states_update(states, world, &err)?;
+#
+# The states are kept beside the world and not in it: they get it to work on.
+
+# What a type says to be a state of a game. All but the name may be left out.
+# rust src/state.rs: GameState
+trait KiranState {
+    # Its name.
+    # rust src/state.rs: GameState::name
+    fn state_name(self): cstring;
+    # The game comes to it. `err` is never 0, here and below.
+    # rust src/state.rs: GameState::on_enter
+    fn state_enter(self, world: *KiranWorld, err: *KiranError): Result { return Ok(0); }
+    # The game leaves it.
+    # rust src/state.rs: GameState::on_exit
+    fn state_exit(self, world: *KiranWorld, err: *KiranError): Result { return Ok(0); }
+    # A step while the game is at it.
+    # rust src/state.rs: GameState::update
+    fn state_update(self, world: *KiranWorld, err: *KiranError): Result { return Ok(0); }
+}
+
+# A state with a name and nothing to do.
+# rust src/state.rs: NamedState, NamedState::json
+#derive(Serialize)
+struct KiranNamedState { name: cstring; }
+
+impl KiranState for KiranNamedState {
+    # Its name.
+    fn state_name(self): cstring { return self.name; }
+}
+
+# A state that was added: the game's own, or `own` for one that only has a name. The copy of that lies behind it.
+struct KiranStated { it: dyn KiranState; own: KiranNamedState; }
+
+# The states: `list` is a vec of the KiranStated. The game is at number `current`, and is to go to `next`, or to -1 when
+# it stays.
+# rust src/state.rs: StateMachine
+struct KiranStates { list; current; next; }
+
+# An address as a state that was added.
+#inline
+fn _kiran_stated(p): *KiranStated { return p; }
+
+# Its own place for one with a name.
+#inline
+fn _kiran_stated_own(one: *KiranStated): *KiranNamedState {
+    var p = one;
+    return p + offsetof(KiranStated, own);
+}
+
+# Begins without any. The first one that is added is the one that the game is at. Returns 1, or 0 when there is no
+# memory.
+# rust src/state.rs: StateMachine::new
+#must_use
+fn kiran_states_init(m: *KiranStates): i64 {
+    m.current = 0;
+    m.next = -1;
+    m.list = vec_with_capacity_a(fl_allocator(), 0);
+    return m.list != 0;
+}
+
+# Gives the memory back. The states themselves are the game's.
+fn kiran_states_drop(m: *KiranStates): i64 {
+    if (m.list == 0) { return 0; }
+    for (var i = 0; i < vec_len(m.list); i += 1) { fl_free(vec_get(m.list, i)); }
+    vec_free_a(fl_allocator(), m.list);
+    m.list = 0;
+    return 0;
+}
+
+# Adds one with `more` bytes behind it: `Ok` with a *KiranStated whose `it` is still to be set, or `Err` without memory.
+fn _kiran_states_new(m: *KiranStates, more, err: *KiranError): Result {
+    var one: *KiranStated = _kiran_stated(fl_alloc(sizeof(KiranStated) + more));
+    if (one == 0) { return _kiran_fail_memory(err); }
+    if (vec_push_a(fl_allocator(), m.list, one) == 0) { return Ok(one); }
+    fl_free(one);
+    return _kiran_fail_memory(err);
+}
+
+# Adds a state: `kiran_states_add(states, &main_menu, &err)`. It stays the game's, and has to stay where it is for as
+# long as the states are used. `Ok` with its number, or `Err` without memory. The first one is what the game is at
+# from then on, without a state_enter.
+# rust src/state.rs: StateMachine::add_state
+fn kiran_states_add(m: *KiranStates, state: dyn KiranState, err: *KiranError): Result {
+    var one: *KiranStated = _kiran_stated(_kiran_states_new(m, 0, err)?);
+    one.it = state;
+    return Ok(vec_len(m.list) - 1);
+}
+
+# Adds one that only has a name, of which a copy is kept. Otherwise like kiran_states_add.
+fn kiran_states_add_named(m: *KiranStates, name: cstring, err: *KiranError): Result {
+    if (name == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a state has no name"); }
+    var one: *KiranStated = _kiran_stated(_kiran_states_new(m, strlen(name) + 1, err)?);
+    var own: *KiranNamedState = _kiran_stated_own(one);
+    var p = one;
+    own.name = p + sizeof(KiranStated);
+    memcpy(own.name, name, strlen(name) + 1);
+    one.it = own;
+    return Ok(vec_len(m.list) - 1);
+}
+
+# The game is to go to the state of this number, once kiran_states_apply is called. What was asked for last counts, and
+# the state that it is at already is left and entered again. `Err` for a number that no state has, and nothing changes.
+# rust src/state.rs: StateMachine::transition_to
+fn kiran_states_go(m: *KiranStates, state, err: *KiranError): Result {
+    if (state < 0 || state >= vec_len(m.list)) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such state: ", state);
+    }
+    m.next = state;
+    return Ok(state);
+}
+
+# The state that the game is at, or 0 when there are none.
+#must_use
+fn _kiran_states_at(m: *KiranStates): *KiranStated {
+    if (vec_len(m.list) == 0) { return _kiran_stated(0); }
+    return _kiran_stated(vec_get(m.list, m.current));
+}
+
+# Goes where kiran_states_go was told to, if it was: the state that the game is at is left, and then the other one
+# entered. `Err` when one of them fails, with its name in front: `menu: out of memory`. The game goes there all the
+# same, and of two failures the first is told. Who asks for another state while this happens gets it with the next
+# call.
+# rust src/state.rs: StateMachine::apply_transition
+fn kiran_states_apply(m: *KiranStates, world: *KiranWorld, err: *KiranError): Result {
+    if (m.next < 0) { return Ok(m.current); }
+    var next = m.next;
+    m.next = -1;
+    var failed = 0;
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var one: *KiranStated = _kiran_states_at(m);
+    var t, v = one.it.state_exit(world, &why);
+    if (t == Err) { t, failed = _kiran_fail_in(err, one.it.state_name(), v, &why); }
+    m.current = next;
+    one = _kiran_states_at(m);
+    why.code = KIRAN_ERR_NONE;
+    t, v = one.it.state_enter(world, &why);
+    if (t == Err && failed == 0) { t, failed = _kiran_fail_in(err, one.it.state_name(), v, &why); }
+    if (failed != 0) { return Err(failed); }
+    return Ok(next);
+}
+
+# A step of the state that the game is at. `Err` when that fails, with its name in front.
+# rust src/state.rs: StateMachine::update
+fn kiran_states_update(m: *KiranStates, world: *KiranWorld, err: *KiranError): Result {
+    var one: *KiranStated = _kiran_states_at(m);
+    if (one == 0) { return Ok(0); }
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var t, v = one.it.state_update(world, &why);
+    if (t == Err) { return _kiran_fail_in(err, one.it.state_name(), v, &why); }
+    return Ok(m.current);
+}
+
+# The name of the state that the game is at, or 0 when there are none.
+# rust src/state.rs: StateMachine::current_name
+#must_use
+fn kiran_states_name(m: *KiranStates): cstring {
+    var one: *KiranStated = _kiran_states_at(m);
+    if (one == 0) { return 0; }
+    return one.it.state_name();
+}
+
+# Its number.
+# rust src/state.rs: StateMachine::current_index
+#must_use
+fn kiran_states_current(m: *KiranStates): i64 { return m.current; }
+
+# How many states there are.
+# rust src/state.rs: StateMachine::state_count
+#must_use
+fn kiran_states_count(m: *KiranStates): i64 { return vec_len(m.list); }

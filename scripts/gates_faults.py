@@ -95,7 +95,7 @@ FAULTS = [
     ("oracle", "a judge that lets all pass", [("scripts/oracle/sweep.py", "if form.within(got, x):", "if True:")], "the judge"),
     ("truth", "a sum that is rounded the wrong way at a middle", [("src/sum.cyr", "(m & 1) == 1", "(m & 1) == 0")], "past its limit"),
     ("truth", "a product that drops its smallest part", [("src/wide.cyr", "_gcr_td_mul(a.h, a.m, a.l, b.h, b.m, b.l)", "_gcr_td_mul(a.h, a.m, 0.0, b.h, b.m, b.l)")], "past its limit"),
-    ("truth", "a program that answers nothing", [("tests/answers.cyr", "sums() == 0 && wides() == 0 && scenes() == 0", "1 == 1")], "past its limit"),
+    ("truth", "a program that answers nothing", [("tests/answers.cyr", "sums() == 0 && wides() == 0 && scenes() == 0 && systems() == 0", "1 == 1")], "past its limit"),
     ("truth", "a function that stops answering", [("tests/answers.cyr", "sums() == 0 && wides() == 0", "sums() == 0")], "is not answered"),
     ("truth aarch64", "another answer on aarch64", [("src/wide.cyr", "    return f32_from(odd);", "    #ifdef CYRIUS_ARCH_AARCH64\n    return f32_from(odd * 2.0);\n    #endif\n    return f32_from(odd);")], "other answers on aarch64"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0x3F7B993FE00D5376, \"e^", "0x3F7B993FE00D5377, \"e^")], "scaffold on elf"),

@@ -1,0 +1,137 @@
+# scheduler.fcyr — systems with random names, stages and rules, and states that are gone to at random, some of the calls
+# without memory. In which order they have to run is the oracle's to say (world.order); here each runs once, stage by
+# stage, and nothing is left behind.
+
+const ROUNDS = 1500;
+
+var state = 88172645463325252;
+var ran: i64[128];                                         # the numbers of those that ran, in their order
+var many = 0;                                              # how many they are
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# Writes one of the names into the bytes at `into`.
+fn some_name(into, names): i64 { return store8(into + fmt_int_buf(below(names), into), 0); }
+
+# The life of a scheduler. Returns whether it was always right.
+fn life(w: *KiranWorld): i64 {
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    fl_fail_after(below(6));                               # two are needed
+    var begun = kiran_scheduler_init(s);
+    fl_fail_after(-1);
+    if (begun == 0) { return 1; }
+    var stages: i64[128];
+    var runs: i64[128];
+    var there = 0;
+    var names = 1 + below(40);
+    var name: u8[24];
+    var right = 1;
+    var calls = below(150);
+    for (var i = 0; i < calls && right == 1; i += 1) {
+        some_name(&name, names);
+        if (below(8) == 0) { fl_fail_after(below(3)); }
+        match below(7) {
+            0 => {
+                many = 0;
+                var t, v = kiran_scheduler_run(s, w, 0);
+                if (t == Err) { right = v == KIRAN_ERR_OUT_OF_MEMORY && many == 0; }
+                else {
+                    right = many == there;
+                    for (var k = 0; k < there; k += 1) { runs[k] = 0; }
+                    for (var k = 0; k < many && right == 1; k += 1) {
+                        right = runs[ran[k]] == 0 && (k == 0 || stages[ran[k - 1]] <= stages[ran[k]]);
+                        runs[ran[k]] = 1;
+                    }
+                }
+            }
+            1 => {
+                var stage = below(4);
+                var run = |w, e| { ran[many] = there; many = many + 1; return 0; };
+                var t, v = kiran_scheduler_add_fn(s, &name, stage, run, 0);
+                if (t == Ok) {
+                    right = v == there;
+                    stages[there] = stage;
+                    there = there + 1;
+                }
+            }
+            2 => {
+                var t, v = kiran_scheduler_before(s, below(there + 1), &name, 0);
+                right = there > 0 || t == Err;
+            }
+            3 => {
+                var t, v = kiran_scheduler_after(s, below(there + 1), &name, 0);
+                right = there > 0 || t == Err;
+            }
+            4 => {
+                var first = kiran_scheduler_name(s, 0);
+                right = there > 0 || first == 0;
+            }
+            _ => { right = kiran_scheduler_count(s) == there && kiran_scheduler_name(s, there) == 0; }
+        }
+        fl_fail_after(-1);
+    }
+    kiran_scheduler_drop(s);
+    return right;
+}
+
+# The same for states.
+fn stay(w: *KiranWorld): i64 {
+    var it: KiranStates;
+    var m: *KiranStates = &it;
+    if (kiran_states_init(m) == 0) { return 0; }
+    var there = 0;
+    var now = 0;
+    var next = -1;
+    var right = 1;
+    var name: u8[24];
+    for (var i = 0; i < 40 && right == 1; i += 1) {
+        if (below(6) == 0) { fl_fail_after(below(2)); }
+        match below(3) {
+            0 => {
+                store8(&name + fmt_int_buf(there, &name), 0);
+                var t, v = kiran_states_add_named(m, &name, 0);
+                if (t == Ok) { there = there + 1; }
+            }
+            1 => {
+                var to = below(there + 2);
+                var t, v = kiran_states_go(m, to, 0);
+                right = (t == Ok) == (to < there);
+                if (t == Ok) { next = to; }
+            }
+            _ => {
+                var t, v = kiran_states_apply(m, w, 0);
+                if (next != -1) { now = next; }
+                next = -1;
+                store8(&name + fmt_int_buf(now, &name), 0);
+                right = t == Ok && (there == 0 || streq(kiran_states_name(m), &name) == 1);
+            }
+        }
+        fl_fail_after(-1);
+        right = right && kiran_states_count(m) == there && kiran_states_current(m) == now;
+    }
+    kiran_states_drop(m);
+    return right;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var t, w = kiran_world_new(0);
+    var right = 0;
+    for (var i = 0; i < ROUNDS; i += 1) { right = right + (life(w) && stay(w)); }
+    assert_eq(right, ROUNDS, "every life");
+    kiran_world_free(w);
+    assert_eq(fl_live_count(), 0, "and every block is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

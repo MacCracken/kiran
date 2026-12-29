@@ -14,6 +14,7 @@
 #include <iostream>
 #include <map>
 #include <mpfr.h>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -315,6 +316,46 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(sum);
     }},
     {"input.scroll_delta", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k-- > 0;) s = s + a[k].r; out(s); }},
+    // The first order by the numbers in which every rule holds that is not on a circle. Whether a rule is on one is
+    // seen by walking from its end back to its beginning; with up to six systems all orders are tried.
+    {"world.order", [](const Args &a, Out &out) {
+        int n = a[0].i;
+        auto stage = [&](int v) { return a[1 + 2 * v].i; };
+        auto name = [&](int v) { return a[2 + 2 * v].i; };
+        std::vector<std::vector<bool>> first(n, std::vector<bool>(n));   // first[u][v]: u runs before v
+        for (size_t k = 1 + 2 * n; k < a.size(); k += 3)
+            for (int o = 0; o < n; o++)
+                if (name(o) == a[k + 2].i && stage(o) == stage(a[k].i)) {
+                    if (a[k + 1].i) first[a[k].i][o] = true; else first[o][a[k].i] = true;
+                }
+        auto leads = [&](int from, int to) {
+            std::vector<int> walk{from};
+            std::vector<bool> been(n);
+            been[from] = true;
+            for (size_t i = 0; i < walk.size(); i++) {
+                if (walk[i] == to) return true;
+                for (int v = 0; v < n; v++) if (first[walk[i]][v] && !been[v]) { been[v] = true; walk.push_back(v); }
+            }
+            return false;
+        };
+        std::vector<std::vector<bool>> holds(n, std::vector<bool>(n));
+        for (int u = 0; u < n; u++) for (int v = 0; v < n; v++) holds[u][v] = stage(u) < stage(v) || (first[u][v] && !leads(v, u));
+        std::vector<int> order(n);
+        std::iota(order.begin(), order.end(), 0);
+        if (n <= 6) {
+            auto good = [&] { for (int i = 0; i < n; i++) for (int j = i; j < n; j++) if (holds[order[j]][order[i]]) return false; return true; };
+            while (!good()) if (!std::next_permutation(order.begin(), order.end())) { order.clear(); break; }
+        } else {
+            std::vector<bool> placed(n);
+            for (int i = 0; i < n; i++)
+                for (int v = 0; v < n; v++) {
+                    bool free = !placed[v];
+                    for (int u = 0; u < n; u++) if (holds[u][v] && !placed[u]) free = false;
+                    if (free) { order[i] = v; placed[v] = true; break; }
+                }
+        }
+        for (int v : order) out.i(v);
+    }},
     {"clock.steps", [](const Args &a, Out &out) {
         // After each tick all but what is less than a step is used up, so the steps are the whole part of the sum.
         Q sum = 0, before = 0, longest = 0;

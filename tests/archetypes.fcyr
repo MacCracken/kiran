@@ -1,0 +1,192 @@
+# archetypes.fcyr — tables of entities against a plain copy of who should have what, over random calls, some of them
+# without memory.
+
+struct Count { n; }
+struct Pair { a; b; }
+struct Owned { id; }
+struct Small { a: u8; b: u8; c: u8; }
+
+const ROUNDS = 400;
+const SLOTS = 700;
+
+var state = 88172645463325252;
+var given_back = 0;                                        # how many Owned were
+var made = 0;                                              # and how many were put in
+var ids: i64[SLOTS];                                       # the entity of each slot, or -1
+var counts: i64[SLOTS];                                    # its Count, or -1; the same for the others
+var pairs: i64[SLOTS];
+var owns: i64[SLOTS];
+var smalls: i64[SLOTS];
+var met: i64[SLOTS];
+
+# Gives one back.
+fn owned_drop(o: *Owned): i64 {
+    given_back = given_back + 1;
+    return 0;
+}
+
+# Count is a component.
+impl KiranComponent for Count { fn component_name(self): cstring { return "Count"; } }
+# Pair is a component.
+impl KiranComponent for Pair { fn component_name(self): cstring { return "Pair"; } }
+# Small is a component.
+impl KiranComponent for Small { fn component_name(self): cstring { return "Small"; } }
+impl KiranComponent for Owned {
+    # Its name.
+    fn component_name(self): cstring { return "Owned"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &owned_drop; }
+}
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# Gives somebody some values, in any order and now and then two of one type. Returns whether that went as it should.
+fn set(a: *KiranArchetypes, at): i64 {
+    var b: KiranBundle;
+    kiran_bundle_init(&b);
+    var n = -1;
+    var p = -1;
+    var o = -1;
+    var s = -1;
+    var many = below(6);
+    for (var i = 0; i < many; i += 1) {
+        var x = below(100000);
+        var c = Count { x };
+        var d = Pair { x, ~x };
+        var e = Owned { x };
+        var f = Small { x & 255, (x >> 8) & 255, 3 };
+        var t = Ok;
+        var v = 0;
+        match below(4) {
+            0 => {
+                t, v = kiran_bundle_with(&b, &c, 0);
+                if (t == Ok) { n = x; }
+            }
+            1 => {
+                t, v = kiran_bundle_with(&b, &d, 0);
+                if (t == Ok) { p = x; }
+            }
+            2 => {
+                t, v = kiran_bundle_with(&b, &f, 0);
+                if (t == Ok) { s = x & 65535; }
+            }
+            _ => {
+                t, v = kiran_bundle_with(&b, &e, 0);
+                if (t == Ok) { o = x; }
+                made = made + (t == Ok);
+            }
+        }
+    }
+    var e = kiran_entity(at, below(3));
+    var t, v = kiran_archetypes_set(a, e, &b, 0);
+    if (t == Err) {
+        kiran_bundle_drop(&b);
+        return v == KIRAN_ERR_OUT_OF_MEMORY;
+    }
+    ids[at] = e;
+    counts[at] = n;
+    pairs[at] = p;
+    owns[at] = o;
+    smalls[at] = s;
+    return b.first == 0;
+}
+
+# Whether slot `at` has what the copy says.
+fn right_at(a: *KiranArchetypes, at): i64 {
+    if (ids[at] == -1) { return kiran_archetypes_has(a, kiran_entity(at, below(3))) == 0; }
+    var c: *Count = kiran_archetypes_get<Count>(a, ids[at]);
+    var p: *Pair = kiran_archetypes_get<Pair>(a, ids[at]);
+    var o: *Owned = kiran_archetypes_get<Owned>(a, ids[at]);
+    var s: *Small = kiran_archetypes_get<Small>(a, ids[at]);
+    if ((s != 0) != (smalls[at] != -1)) { return 0; }
+    if (s != 0 && (s.a + 256 * s.b != smalls[at] || s.c != 3)) { return 0; }
+    if ((c != 0) != (counts[at] != -1) || (p != 0) != (pairs[at] != -1) || (o != 0) != (owns[at] != -1)) { return 0; }
+    if (c != 0 && c.n != counts[at]) { return 0; }
+    if (p != 0 && (p.a != pairs[at] || p.b != ~p.a)) { return 0; }
+    return o == 0 || o.id == owns[at];
+}
+
+# Goes through all with a Count, or those with a Pair as well, and removes some on the way. Returns whether each was met
+# once.
+fn walk(a: *KiranArchetypes, both, remove): i64 {
+    var q: KiranArchetypeQuery;
+    kiran_archetype_query<Count>(a, &q);
+    if (both == 1) { kiran_archetype_query_with<Pair>(&q); }
+    for (var i = 0; i < SLOTS; i += 1) { met[i] = 0; }
+    while (kiran_archetype_query_next(&q) == 1) {
+        var at = kiran_entity_index(q.entity);
+        if (ids[at] != q.entity || met[at] == 1) { return 0; }
+        met[at] = 1;
+        var c: *Count = kiran_archetype_query_get<Count>(&q);
+        if (c == 0 || c.n != counts[at]) { return 0; }
+        if (both == 1) {
+            var p: *Pair = kiran_archetype_query_get<Pair>(&q);
+            if (p == 0 || p.a != pairs[at]) { return 0; }
+        }
+        if (remove > 0 && below(remove) == 0) {
+            if (kiran_archetypes_remove(a, q.entity) == 0) { return 0; }
+            ids[at] = -1;
+        }
+    }
+    for (var i = 0; i < SLOTS; i += 1) {
+        var should = ids[i] != -1 && counts[i] != -1 && (both == 0 || pairs[i] != -1);
+        if (should == 1 && met[i] == 0) { return 0; }
+    }
+    return 1;
+}
+
+# The life of one. Returns whether it was always right.
+fn life(): i64 {
+    var it: KiranArchetypes;
+    var a: *KiranArchetypes = &it;
+    fl_fail_after(below(14));                              # seven are needed
+    var begun = kiran_archetypes_init(a);
+    fl_fail_after(-1);
+    if (begun == 0) { return 1; }
+    for (var i = 0; i < SLOTS; i += 1) { ids[i] = -1; }
+    var right = 1;
+    var calls = below(2500);
+    for (var i = 0; i < calls && right == 1; i += 1) {
+        var at = below(SLOTS);
+        if (below(10) == 0) { fl_fail_after(below(20)); }
+        if (below(4) == 0) {
+            var there = ids[at];
+            right = kiran_archetypes_remove(a, there) == (there != -1);
+            ids[at] = -1;
+        } else { right = set(a, at); }
+        fl_fail_after(-1);
+        right = right && right_at(a, at) && right_at(a, below(SLOTS));
+        if (below(300) == 0) { right = right && walk(a, below(2), below(5)); }
+    }
+    var many = 0;
+    for (var i = 0; i < SLOTS && right == 1; i += 1) {
+        right = right_at(a, i);
+        many = many + (ids[i] != -1);
+    }
+    right = right && kiran_archetypes_entities(a) == many && kiran_archetypes_count(a) <= 16;
+    for (var i = 0; i < kiran_archetypes_count(a); i += 1) { many = many - kiran_archetype_size(a, i); }
+    right = right && many == 0 && walk(a, 0, 0) && walk(a, 1, 0);
+    kiran_archetypes_drop(a);
+    return right && given_back == made;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var right = 0;
+    for (var i = 0; i < ROUNDS; i += 1) { right = right + life(); }
+    assert_eq(right, ROUNDS, "every life");
+    assert(made > 1000, "with enough that owns something");
+    assert_eq(fl_live_count(), 0, "and every block is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

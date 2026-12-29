@@ -19,6 +19,9 @@ And in 1.1.0 several orders came from hash maps: in which order bodies are synch
 
 **Every order is the entities' index, or the order of first use.** Nothing goes through a hash map in an order that shows.
 
+- **Systems** (`scheduler.cyr`) run stage by stage, and within a stage in the order in which they were added. Only who asked to run after or before others moves, and no further than it has to: it runs as soon as all that it waits for are done. 1.1.0 put it behind everybody who could run already. Systems that would wait for each other in a circle don't, and all other rules hold (C34).
+- **Tables of entities with the same types** (`archetypes.cyr`) are gone through in the order in which they were first needed, row by row. When a row is taken out the last one moves into the gap, as in 1.1.0. This is the one place where values move.
+
 ## Consequences
 
 - **Positive** — No number has to be registered, kept or passed, and none can be mixed up. A type that says no name doesn't compile where it is used.

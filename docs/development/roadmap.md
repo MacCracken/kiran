@@ -26,7 +26,8 @@ Found during the hardening pass. Each needs a design decision or an upstream cha
 
 ### Core
 
-- [ ] **`Scheduler::run_parallel`** — reserved; systems always run one after another.
+- [ ] **Systems at the same time** — they run one after another. 1.1.0's
+      `Scheduler::run_parallel` was reserved and did nothing; the port leaves it out.
 - [ ] **`GameClock`** — no cap on the number of fixed steps after a long frame.
 - [ ] **`World`** — a resource can be replaced but not removed.
 - [ ] **`EventBus`** — draining consumes events, so only one system can read a type

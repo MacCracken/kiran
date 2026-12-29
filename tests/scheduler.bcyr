@@ -1,0 +1,63 @@
+# scheduler.bcyr — what running systems costs, and putting them in order.
+# rust benches/engine.rs: scheduler/run_4_systems, scheduler/run_10_systems
+# rust benches/engine.rs: scheduler_ordering/run_10_systems_ordered, scheduler_ordering/run_50_systems_4_stages
+
+var systems = 0;                                           # the KiranScheduler that is measured
+var world = 0;
+
+# Does nothing.
+fn nothing(w: *KiranWorld, e: *KiranError): i64 { return 0; }
+
+# One with so many systems, over so many stages, in their order.
+fn with(many, stages): i64 {
+    var s: *KiranScheduler = _kiran_as<KiranScheduler>(alloc(sizeof(KiranScheduler)));
+    if (kiran_scheduler_init(s) == 0) { return 0; }
+    var name: u8[24];
+    for (var i = 0; i < many; i += 1) {
+        store8(&name + fmt_int_buf(i, &name), 0);
+        var t, v = kiran_scheduler_add_fn(s, &name, i % stages, &nothing, 0);
+    }
+    var t, v = kiran_scheduler_run(s, world, 0);
+    return s;
+}
+
+# See the name of the measurement.
+fn run() {
+    var t, v = kiran_scheduler_run(systems, world, 0);
+    return v;
+}
+# Puts them in order again, each waiting for the next.
+fn order() {
+    var s: *KiranScheduler = _kiran_as<KiranScheduler>(systems);
+    s.sorted = 0;
+    return kiran_scheduler_name(s, 0) != 0;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var t, w = kiran_world_new(0);
+    world = w;
+    systems = with(4, 4);
+    measure("scheduler/run_4_systems", &run, 1000);
+    systems = with(10, 4);
+    measure("scheduler/run_10_systems", &run, 1000);
+    systems = with(10, 1);
+    measure("scheduler_ordering/run_10_systems_ordered", &run, 1000);
+    systems = with(50, 4);
+    measure("scheduler_ordering/run_50_systems_4_stages", &run, 1000);
+    var name: u8[24];
+    for (var i = 0; i < 46; i += 1) {
+        store8(&name + fmt_int_buf(i + 4, &name), 0);
+        var r, v = kiran_scheduler_after(systems, i, &name, 0);
+    }
+    measure("scheduler_ordering/sort_50_systems_4_stages", &order, 10);
+    return 0;
+}

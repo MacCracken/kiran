@@ -16,6 +16,8 @@ ways: some return a code, some `Err(code)`, and raasta fills a record whose mess
 
 **The text lies in the record**, 1,007 bytes of it. The record is 1,024 bytes, usually on the stack. A longer text is cut at the end of a character and marked with `…`.
 
+**What a game's own code fails with gets its name in front**: `gravity: there is no such entity: 3v1`, for a system or a state called gravity. And a failure stops nobody else: the other systems of that step still run, the game still goes to its next state, the other commands are still done. The first failure is what is told. In 1.1.0 systems and states could not say that something went wrong.
+
 Codes 1 to 7 are 1.1.0's variants in their order, so that a program can still tell them apart. The port has two more: `KIRAN_ERR_OUT_OF_MEMORY`, where Rust ends the process, and `KIRAN_ERR_INVALID_ARGUMENT`, for what Rust's types rule out.
 
 ## Consequences
