@@ -22,6 +22,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **world** — phase 2.3: systems, as a function (`kiran_scheduler_add_fn`) or a type that says what it does (`KiranSystem`), in four stages, with `kiran_scheduler_after` and `kiran_scheduler_before`; states such as a menu (`KiranState`, `kiran_states_go`); and `KiranArchetypes`, which keeps entities with the same types together. One circle of systems no longer costs the others their order (C34). A system or a state can fail: it is told by its name, and the others still run
 - **world** — phase 2.4: `KiranClock`, which adds up the time of a game without any error: `kiran_clock_tick`, `kiran_clock_consume`, `kiran_clock_pending`, and a step as a length (`kiran_clock_set_timestep`) or as a rate in whole numbers (`kiran_clock_set_rate`). A second at once is 60 steps and no longer 59 (C2), and an hour at 144 frames a second is 3600 s (C14)
 - **core** — phase 3.1: `KiranFloats`, a growing list of f32s that is moved, scaled and added to by whole blocks, with sums and dot products to the nearest f32 (C24, C51); `KiranPoints2` and `KiranPoints3`, a list for each axis; and `KiranPool`, which hands out objects that were given back, by their type
+- **core** — phase 3.2: `KiranJobs`, threads for work that is spread over the processor's cores: `kiran_jobs_scope` does many jobs and waits for them, `kiran_jobs_submit` lets one be done some time, and `kiran_cores` says how many cores there are. What comes out is the same for any number of threads. A job can fail, and the one with the smallest number is told
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed
@@ -29,6 +30,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - The Rust crate 1.1.0 lies frozen in `rust-old/`, with its scripts and guides. It stays on crates.io
 
 ### Fixed
+- **world** — several threads may read components and resources at once. The place where a world remembers the last types it was asked for could give one thread another type's data
 - The LICENSE notice said "or any later version". It now says version 3 only, as `Cargo.toml` and the README do.
 
 ## [1.1.0] - 2026-12-23

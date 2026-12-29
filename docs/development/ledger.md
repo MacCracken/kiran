@@ -11,7 +11,7 @@
 | 2.3, done | 37 of 37 | 48 of 48 |  |  | 1 of 1 |
 | 2.4, done | 7 of 7 | 6 of 6 |  |  |  |
 | 3.1, done | 29 of 29 | 50 of 50 |  |  |  |
-| 3.2 | 0 of 13 | 0 of 6 |  |  |  |
+| 3.2, done | 13 of 13 | 6 of 6 |  |  |  |
 | 4.1 | 0 of 20 | 0 of 14 |  |  |  |
 | 4.2 | 11 of 34 | 10 of 25 |  |  | 0 of 1 |
 | 4.3 | 2 of 41 | 0 of 25 |  |  | 1 of 1 |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 33 of 119 | 0 of 8 |  |
-| **All** | 152 of 751 | 184 of 904 | 33 of 119 | 0 of 8 | 2 of 4 |
+| 11.1 |  |  | 35 of 119 | 0 of 8 |  |
+| **All** | 165 of 751 | 190 of 904 | 35 of 119 | 0 of 8 | 2 of 4 |
 
 ## Not carried
 
@@ -306,19 +306,19 @@
 | `src/input.rs` | `bad_values_do_not_stick` | 5.1 |  |
 | `src/input.rs` | `touch_ends_wherever_it_was` | 5.1 |  |
 | `src/input.rs` | `doc 527` | 5.1 |  |
-| `src/job.rs` | `pool_creates_workers` | 3.2 |  |
-| `src/job.rs` | `pool_auto` | 3.2 |  |
-| `src/job.rs` | `pool_submit_runs` | 3.2 |  |
-| `src/job.rs` | `pool_scope_waits` | 3.2 |  |
-| `src/job.rs` | `pool_scope_empty` | 3.2 |  |
-| `src/job.rs` | `pool_scope_single_job` | 3.2 |  |
-| `src/job.rs` | `pool_many_jobs` | 3.2 |  |
-| `src/job.rs` | `panicking_job_keeps_worker_alive` | 3.2 |  |
-| `src/job.rs` | `scope_panic_reaches_caller_after_all_jobs` | 3.2 |  |
-| `src/job.rs` | `nested_scope_finishes` | 3.2 |  |
-| `src/job.rs` | `pool_dropped_by_its_own_job` | 3.2 |  |
-| `src/job.rs` | `pool_drop_cleans_up` | 3.2 |  |
-| `src/job.rs` | `pool_as_world_resource` | 3.2 |  |
+| `src/job.rs` | `pool_creates_workers` | 3.2 | `tests/jobs.tcyr:35` |
+| `src/job.rs` | `pool_auto` | 3.2 | `tests/jobs.tcyr:35` |
+| `src/job.rs` | `pool_submit_runs` | 3.2 | `tests/jobs.tcyr:35` |
+| `src/job.rs` | `pool_scope_waits` | 3.2 | `tests/jobs.tcyr:63` |
+| `src/job.rs` | `pool_scope_empty` | 3.2 | `tests/jobs.tcyr:63` |
+| `src/job.rs` | `pool_scope_single_job` | 3.2 | `tests/jobs.tcyr:63` |
+| `src/job.rs` | `pool_many_jobs` | 3.2 | `tests/jobs.tcyr:63` |
+| `src/job.rs` | `panicking_job_keeps_worker_alive` | 3.2 | `tests/jobs.tcyr:310` |
+| `src/job.rs` | `scope_panic_reaches_caller_after_all_jobs` | 3.2 | `tests/jobs.tcyr:310` |
+| `src/job.rs` | `nested_scope_finishes` | 3.2 | `tests/jobs.tcyr:379` |
+| `src/job.rs` | `pool_dropped_by_its_own_job` | 3.2 | `tests/jobs.tcyr:379` |
+| `src/job.rs` | `pool_drop_cleans_up` | 3.2 | `tests/jobs.tcyr:35` |
+| `src/job.rs` | `pool_as_world_resource` | 3.2 | `tests/jobs.tcyr:424` |
 | `src/lore.rs` | `culture_profile_builder` | 10.4 |  |
 | `src/lore.rs` | `stochastic_uniform` | 10.4 |  |
 | `src/lore.rs` | `stochastic_normal` | 10.4 |  |
@@ -1217,12 +1217,12 @@
 | `src/input.rs` | `InputState::is_cursor_locked` | 5.1 |  |
 | `src/input.rs` | `InputState::set_context` | 5.1 |  |
 | `src/input.rs` | `InputState::clear_frame` | 5.1 |  |
-| `src/job.rs` | `JobPool` | 3.2 |  |
-| `src/job.rs` | `JobPool::new` | 3.2 |  |
-| `src/job.rs` | `JobPool::auto` | 3.2 |  |
-| `src/job.rs` | `JobPool::submit` | 3.2 |  |
-| `src/job.rs` | `JobPool::scope` | 3.2 |  |
-| `src/job.rs` | `JobPool::worker_count` | 3.2 |  |
+| `src/job.rs` | `JobPool` | 3.2 | `src/jobs.cyr:16` |
+| `src/job.rs` | `JobPool::new` | 3.2 | `src/jobs.cyr:168` |
+| `src/job.rs` | `JobPool::auto` | 3.2 | `src/jobs.cyr:60` |
+| `src/job.rs` | `JobPool::submit` | 3.2 | `src/jobs.cyr:238` |
+| `src/job.rs` | `JobPool::scope` | 3.2 | `src/jobs.cyr:347` |
+| `src/job.rs` | `JobPool::worker_count` | 3.2 | `src/jobs.cyr:227` |
 | `src/lore.rs` | `CultureProfile` | 10.4 |  |
 | `src/lore.rs` | `CultureProfile::json` | 10.4 |  |
 | `src/lore.rs` | `CultureProfile::new` | 10.4 |  |
@@ -1833,8 +1833,8 @@
 | `benches/engine.rs` | `archetype/query_1000` | 11.1 | `tests/archetypes.bcyr:2` |
 | `benches/engine.rs` | `archetype/query2_1000` | 11.1 | `tests/archetypes.bcyr:2` |
 | `benches/engine.rs` | `archetype/get_component` | 11.1 | `tests/archetypes.bcyr:2` |
-| `benches/engine.rs` | `job/scope_100_jobs` | 11.1 |  |
-| `benches/engine.rs` | `job/scope_1000_jobs` | 11.1 |  |
+| `benches/engine.rs` | `job/scope_100_jobs` | 11.1 | `tests/jobs.bcyr:2` |
+| `benches/engine.rs` | `job/scope_1000_jobs` | 11.1 | `tests/jobs.bcyr:2` |
 | `benches/engine.rs` | `physics/step_100_bodies` | 11.1 |  |
 | `benches/personality.rs` | `personality/create` | 11.1 |  |
 | `benches/personality.rs` | `personality/stimulate` | 11.1 |  |

@@ -1,0 +1,63 @@
+# jobs.bcyr — what jobs cost that do next to nothing, and what they save when they do something.
+# rust benches/engine.rs: job/scope_100_jobs, job/scope_1000_jobs
+
+var pool: i64[1];                                          # a KiranJobs with 4 threads
+var alone: i64[1];                                         # one without any
+var counter = 0;
+var numbers = 0;                                           # 400,000 f64s
+
+# Counts.
+fn count(with, i, e: *KiranError): i64 {
+    atomic_fetch_add(&counter, 1);
+    return 0;
+}
+# Adds something up for 10,000 of the numbers.
+fn work(with, i, e: *KiranError): i64 {
+    var at: *f64 = _kiran_as<f64>(numbers + 80000 * i);
+    for (var k = 0; k < 10000; k += 1) { at[k] = at[k] * 0.999 + 1.0; }
+    return 0;
+}
+# See the name of the measurement.
+fn scope_100() {
+    var t, v = kiran_jobs_scope(&pool, 100, &count, 0, 0);
+    return v;
+}
+# See scope_100.
+fn scope_1000() {
+    var t, v = kiran_jobs_scope(&pool, 1000, &count, 0, 0);
+    return v;
+}
+# See scope_100.
+fn work_alone() {
+    var t, v = kiran_jobs_scope(&alone, 40, &work, 0, 0);
+    return v;
+}
+# See scope_100.
+fn work_together() {
+    var t, v = kiran_jobs_scope(&pool, 40, &work, 0, 0);
+    return v;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    alone[0] = 0;
+    if (kiran_jobs_init(&pool, 4) == 0) { return 1; }
+    numbers = fl_alloc(3200000);
+    memset(numbers, 0, 3200000);
+    measure("job/scope_100_jobs", &scope_100, 20);
+    measure("job/scope_1000_jobs", &scope_1000, 5);
+    measure("job/400,000 numbers by one", &work_alone, 1);
+    measure("job/400,000 numbers by four and one", &work_together, 1);
+    return kiran_jobs_drop(&pool) == 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

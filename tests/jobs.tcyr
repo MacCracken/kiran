@@ -1,0 +1,498 @@
+# jobs.tcyr — work on several threads: that all of it is done, once, that what comes out is the same for any number of
+# threads, and what happens when some of it fails. Here every wait ends by itself; a test that hangs is one that
+# fails.
+
+struct Counted { n; }                                      # what jobs count on
+struct Turned { x: f64; }
+struct Again { jobs; to; }                                 # for a job that has jobs of its own
+
+var err = 0;                                               # a KiranError
+var marks: i64[2000];                                      # how often each job ran
+var gate = 0;                                              # a channel on which a job waits until the test lets it go on
+
+# Turned is a component.
+impl KiranComponent for Turned { fn component_name(self): cstring { return "Turned"; } }
+
+# Counts up, for whatever i it is.
+fn count(c: *Counted, i, e: *KiranError): i64 {
+    atomic_fetch_add(c, 1);
+    return 0;
+}
+# The same for a job that nobody waits for.
+fn count_one(c: *Counted, e: *KiranError): i64 { return count(c, 0, e); }
+# Marks its own place.
+fn mark(at, i, e: *KiranError): i64 {
+    atomic_fetch_add(at + 8 * i, 1);
+    return 0;
+}
+
+# So many threads.
+fn begin(p: *KiranJobs, threads): i64 {
+    assert(kiran_jobs_init(p, threads) == 1 && kiran_jobs_threads(p) == threads, "the threads are there");
+    return 0;
+}
+
+# rust src/job.rs: pool_creates_workers, pool_auto, pool_drop_cleans_up, pool_submit_runs
+fn test_threads() {
+    test_group("threads");
+    var it: KiranJobs;
+    var p: *KiranJobs = &it;
+    var n = kiran_cores();
+    assert(n >= 1 && n <= 8192, "there are cores");
+    begin(p, 4);
+    assert(kiran_jobs_drop(p) == 1 && kiran_jobs_threads(p) == 0 && kiran_jobs_drop(p) == 1, "they end, once");
+    assert(kiran_jobs_init(p, 0) == 1 && kiran_jobs_threads(p) == 1, "at least one");
+    var c = Counted { 0 };
+    kiran_jobs_submit(p, &count_one, &c);
+    kiran_jobs_drop(p);
+    assert_eq(c.n, 1, "what was submitted is done before they end");
+    begin(p, 3);
+    for (var i = 0; i < 1000; i += 1) { kiran_jobs_submit(p, &count_one, &c); }
+    kiran_jobs_drop(p);
+    assert_eq(c.n, 1001, "all of it");
+    begin(p, 2);
+    c.n = 0;
+    kiran_jobs_submit(p, &count_one, &c);
+    var until = clock_now_ms() + 20000;
+    while (atomic_load(&c) == 0 && clock_now_ms() < until) { sleep_ms(1); }
+    assert_eq(atomic_load(&c), 1, "and while they go on");
+    kiran_jobs_drop(p);
+    return 0;
+}
+
+# rust src/job.rs: pool_scope_waits, pool_scope_empty, pool_scope_single_job, pool_many_jobs
+fn test_scope() {
+    test_group("scopes");
+    var it: KiranJobs;
+    var p: *KiranJobs = &it;
+    var c = Counted { 0 };
+    for (var threads = 1; threads <= 8; threads = 2 * threads) {
+        begin(p, threads);
+        memset(&marks, 0, 16000);
+        var t, v = kiran_jobs_scope(p, 2000, &mark, &marks, err);
+        var once = 1;
+        for (var i = 0; i < 2000; i += 1) { once = once & (marks[i] == 1); }
+        assert(t == Ok && v == 2000 && once == 1, "each job is done once, and before it returns");
+        var right = 1;
+        for (var many = 0; many < 40; many += 1) {
+            c.n = 0;
+            t, v = kiran_jobs_scope(p, many, &count, &c, err);
+            right = right & (t == Ok && v == many && c.n == many);
+        }
+        assert(right == 1, "none, one, and any few of them");
+        t, v = kiran_jobs_scope(p, -5, &count, &c, err);
+        assert(t == Ok && v == 0 && c.n == 39, "less than none is none");
+        for (var i = 0; i < 2000; i += 1) {
+            c.n = 0;
+            t, v = kiran_jobs_scope(p, 3, &count, &c, err);
+            right = right & (c.n == 3);
+        }
+        assert(right == 1, "again and again");
+        kiran_jobs_drop(p);
+    }
+    return 0;
+}
+
+# Turns some of the numbers: a hundred of them, by steps whose order matters.
+fn turn(world: *KiranWorld, i, e: *KiranError): i64 {
+    for (var k = 100 * i; k < 100 * i + 100; k += 1) {
+        var t: *Turned = kiran_get<Turned>(world, kiran_entity(k, 0));
+        if (t == 0) { return KIRAN_ERR_OTHER; }
+        for (var n = 0; n < 20; n += 1) { t.x = t.x * 1.0000001 + f64_from(k) / 3.0; }
+    }
+    return 0;
+}
+
+# The same bits for any number of threads.
+fn test_same() {
+    test_group("the same for any number of threads");
+    var first = 0;
+    for (var threads = 0; threads <= 8; threads += 2) {
+        var t, world = kiran_world_new(err);
+        for (var i = 0; i < 5000; i += 1) {
+            var r, e = kiran_spawn(world, err);
+            var x = Turned { f64_from(i % 7) };
+            r, e = kiran_set(world, e, &x, err);
+        }
+        var it: KiranJobs;
+        var p: *KiranJobs = &it;
+        it.hub = 0;                                        # none at all, to begin with
+        if (threads > 0) { begin(p, threads); }
+        var r, v = kiran_jobs_scope(p, 50, &turn, world, err);
+        assert(r == Ok, "all are turned");
+        var digest = 0;
+        for (var i = 0; i < 5000; i += 1) {
+            var x: *Turned = kiran_get<Turned>(world, kiran_entity(i, 0));
+            digest = (digest ^ _kiran_f64_bits(x.x)) * 1099511628211;
+        }
+        if (threads == 0) { first = digest; }
+        assert_eq(digest, first, "to the last bit");
+        kiran_jobs_drop(p);
+        kiran_world_free(world);
+    }
+    var text: u8[24];
+    store8(&text + fmt_int_buf(first, &text), 0);
+    println(&text);                                        # the gates hold this line against the other targets'
+    return 0;
+}
+
+# Seventeen types. A world remembers the last ones that somebody asked for in 16 places, so at least two share one,
+# and threads that ask for them at the same time get into each other's way there.
+struct K0 { n; }
+# K0 is a component.
+impl KiranComponent for K0 { fn component_name(self): cstring { return "K0"; } }
+struct K1 { n; }
+# K1 is a component.
+impl KiranComponent for K1 { fn component_name(self): cstring { return "K1"; } }
+struct K2 { n; }
+# K2 is a component.
+impl KiranComponent for K2 { fn component_name(self): cstring { return "K2"; } }
+struct K3 { n; }
+# K3 is a component.
+impl KiranComponent for K3 { fn component_name(self): cstring { return "K3"; } }
+struct K4 { n; }
+# K4 is a component.
+impl KiranComponent for K4 { fn component_name(self): cstring { return "K4"; } }
+struct K5 { n; }
+# K5 is a component.
+impl KiranComponent for K5 { fn component_name(self): cstring { return "K5"; } }
+struct K6 { n; }
+# K6 is a component.
+impl KiranComponent for K6 { fn component_name(self): cstring { return "K6"; } }
+struct K7 { n; }
+# K7 is a component.
+impl KiranComponent for K7 { fn component_name(self): cstring { return "K7"; } }
+struct K8 { n; }
+# K8 is a component.
+impl KiranComponent for K8 { fn component_name(self): cstring { return "K8"; } }
+struct K9 { n; }
+# K9 is a component.
+impl KiranComponent for K9 { fn component_name(self): cstring { return "K9"; } }
+struct K10 { n; }
+# K10 is a component.
+impl KiranComponent for K10 { fn component_name(self): cstring { return "K10"; } }
+struct K11 { n; }
+# K11 is a component.
+impl KiranComponent for K11 { fn component_name(self): cstring { return "K11"; } }
+struct K12 { n; }
+# K12 is a component.
+impl KiranComponent for K12 { fn component_name(self): cstring { return "K12"; } }
+struct K13 { n; }
+# K13 is a component.
+impl KiranComponent for K13 { fn component_name(self): cstring { return "K13"; } }
+struct K14 { n; }
+# K14 is a component.
+impl KiranComponent for K14 { fn component_name(self): cstring { return "K14"; } }
+struct K15 { n; }
+# K15 is a component.
+impl KiranComponent for K15 { fn component_name(self): cstring { return "K15"; } }
+struct K16 { n; }
+# K16 is a component.
+impl KiranComponent for K16 { fn component_name(self): cstring { return "K16"; } }
+
+# Gives somebody one of each.
+fn give_all(w: *KiranWorld, entity, at): i64 {
+    var t = Ok;
+    var v = 0;
+    var k0 = K0 { at + 0 };
+    t, v = kiran_set(w, entity, &k0, err);
+    var k1 = K1 { at + 1 };
+    t, v = kiran_set(w, entity, &k1, err);
+    var k2 = K2 { at + 2 };
+    t, v = kiran_set(w, entity, &k2, err);
+    var k3 = K3 { at + 3 };
+    t, v = kiran_set(w, entity, &k3, err);
+    var k4 = K4 { at + 4 };
+    t, v = kiran_set(w, entity, &k4, err);
+    var k5 = K5 { at + 5 };
+    t, v = kiran_set(w, entity, &k5, err);
+    var k6 = K6 { at + 6 };
+    t, v = kiran_set(w, entity, &k6, err);
+    var k7 = K7 { at + 7 };
+    t, v = kiran_set(w, entity, &k7, err);
+    var k8 = K8 { at + 8 };
+    t, v = kiran_set(w, entity, &k8, err);
+    var k9 = K9 { at + 9 };
+    t, v = kiran_set(w, entity, &k9, err);
+    var k10 = K10 { at + 10 };
+    t, v = kiran_set(w, entity, &k10, err);
+    var k11 = K11 { at + 11 };
+    t, v = kiran_set(w, entity, &k11, err);
+    var k12 = K12 { at + 12 };
+    t, v = kiran_set(w, entity, &k12, err);
+    var k13 = K13 { at + 13 };
+    t, v = kiran_set(w, entity, &k13, err);
+    var k14 = K14 { at + 14 };
+    t, v = kiran_set(w, entity, &k14, err);
+    var k15 = K15 { at + 15 };
+    t, v = kiran_set(w, entity, &k15, err);
+    var k16 = K16 { at + 16 };
+    t, v = kiran_set(w, entity, &k16, err);
+    return t == Ok;
+}
+# Whether somebody has them all, as they were given.
+fn has_all(w: *KiranWorld, entity, at): i64 {
+    var right = 1;
+    var k0: *K0 = kiran_get<K0>(w, entity);
+    right = right & (k0 != 0 && k0.n == at + 0);
+    var k1: *K1 = kiran_get<K1>(w, entity);
+    right = right & (k1 != 0 && k1.n == at + 1);
+    var k2: *K2 = kiran_get<K2>(w, entity);
+    right = right & (k2 != 0 && k2.n == at + 2);
+    var k3: *K3 = kiran_get<K3>(w, entity);
+    right = right & (k3 != 0 && k3.n == at + 3);
+    var k4: *K4 = kiran_get<K4>(w, entity);
+    right = right & (k4 != 0 && k4.n == at + 4);
+    var k5: *K5 = kiran_get<K5>(w, entity);
+    right = right & (k5 != 0 && k5.n == at + 5);
+    var k6: *K6 = kiran_get<K6>(w, entity);
+    right = right & (k6 != 0 && k6.n == at + 6);
+    var k7: *K7 = kiran_get<K7>(w, entity);
+    right = right & (k7 != 0 && k7.n == at + 7);
+    var k8: *K8 = kiran_get<K8>(w, entity);
+    right = right & (k8 != 0 && k8.n == at + 8);
+    var k9: *K9 = kiran_get<K9>(w, entity);
+    right = right & (k9 != 0 && k9.n == at + 9);
+    var k10: *K10 = kiran_get<K10>(w, entity);
+    right = right & (k10 != 0 && k10.n == at + 10);
+    var k11: *K11 = kiran_get<K11>(w, entity);
+    right = right & (k11 != 0 && k11.n == at + 11);
+    var k12: *K12 = kiran_get<K12>(w, entity);
+    right = right & (k12 != 0 && k12.n == at + 12);
+    var k13: *K13 = kiran_get<K13>(w, entity);
+    right = right & (k13 != 0 && k13.n == at + 13);
+    var k14: *K14 = kiran_get<K14>(w, entity);
+    right = right & (k14 != 0 && k14.n == at + 14);
+    var k15: *K15 = kiran_get<K15>(w, entity);
+    right = right & (k15 != 0 && k15.n == at + 15);
+    var k16: *K16 = kiran_get<K16>(w, entity);
+    right = right & (k16 != 0 && k16.n == at + 16);
+    return right;
+}
+# Looks at them again and again.
+fn look(w: *KiranWorld, i, e: *KiranError): i64 {
+    for (var k = 0; k < 400; k += 1) {
+        var at = (i + k) % 10;
+        if (has_all(w, kiran_entity(at, 0), 100 * at) == 0) { return KIRAN_ERR_OTHER; }
+    }
+    return 0;
+}
+
+# All threads may read the world at once.
+fn test_reading() {
+    test_group("many who read");
+    var t, world = kiran_world_new(err);
+    for (var i = 0; i < 10; i += 1) {
+        var r, e = kiran_spawn(world, err);
+        assert(give_all(world, e, 100 * i) == 1, "one of each type");
+    }
+    var it: KiranJobs;
+    begin(&it, 6);
+    var r, v = kiran_jobs_scope(&it, 200, &look, world, err);
+    assert(r == Ok, "each gets what it asks for");
+    kiran_jobs_drop(&it);
+    kiran_world_free(world);
+    return 0;
+}
+
+# Fails for each i that 10 divides but for 0, and says who.
+fn some_fail(c: *Counted, i, e: *KiranError): i64 {
+    atomic_fetch_add(c, 1);
+    if (i % 10 != 0 || i == 0) { return 0; }
+    var t, v = _kiran_fail_entity(e, KIRAN_ERR_ENTITY_NOT_FOUND, kiran_entity(i, 2));
+    return v;
+}
+# Fails and says only the code.
+fn all_fail(c: *Counted, i, e: *KiranError): i64 { return KIRAN_ERR_RENDER; }
+# A job that nobody waits for fails.
+fn one_fails(c: *Counted, e: *KiranError): i64 { return KIRAN_ERR_OTHER; }
+
+# rust src/job.rs: scope_panic_reaches_caller_after_all_jobs, panicking_job_keeps_worker_alive
+fn test_failures() {
+    test_group("failures");
+    var it: KiranJobs;
+    var p: *KiranJobs = &it;
+    var c = Counted { 0 };
+    var e: *KiranError = _kiran_as<KiranError>(err);
+    var right = 1;
+    for (var threads = 1; threads < 6; threads += 1) {
+        begin(p, threads);
+        for (var again = 0; again < 200; again += 1) {
+            c.n = 0;
+            var t, v = kiran_jobs_scope(p, 60, &some_fail, &c, err);
+            right = right & (t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND && c.n == 60);
+            right = right & streq(kiran_error_text(err), "job 10: there is no such entity: 10v2");
+            right = right & (e.entity == kiran_entity(10, 2));
+        }
+        assert(right == 1, "the others are done, and the first one by its number is told");
+        var t, v = kiran_jobs_scope(p, 60, &some_fail, &c, 0);
+        assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND, "also when nobody wants to know why");
+        t, v = kiran_jobs_scope(p, 7, &all_fail, &c, err);
+        assert(t == Err && v == KIRAN_ERR_RENDER, "one that says only a code");
+        assert_streq(kiran_error_text(err), "job 0: failed with code 6", "is told by it");
+        kiran_jobs_submit(p, &one_fails, &c);
+        c.n = 0;
+        t, v = kiran_jobs_scope(p, 5, &count, &c, err);
+        assert(t == Ok && c.n == 5, "and the threads go on");
+        kiran_jobs_drop(p);
+    }
+    it.hub = 0;
+    c.n = 0;
+    var t, v = kiran_jobs_scope(p, 60, &some_fail, &c, err);
+    assert(t == Err && c.n == 60 && v == KIRAN_ERR_ENTITY_NOT_FOUND, "the same without threads");
+    assert_streq(kiran_error_text(err), "job 10: there is no such entity: 10v2", "in the same words");
+    return 0;
+}
+
+# Has jobs of its own.
+fn nested(a: *Again, i, e: *KiranError): i64 {
+    var t, v = kiran_jobs_scope(_kiran_as<KiranJobs>(a.jobs), 4, &count, a.to, e);
+    return t == Err;
+}
+# And those have some as well.
+fn deeper(a: *Again, i, e: *KiranError): i64 {
+    var t, v = kiran_jobs_scope(_kiran_as<KiranJobs>(a.jobs), 4, &nested, a, e);
+    return t == Err;
+}
+# Submits one more.
+fn one_more(a: *Again, e: *KiranError): i64 {
+    return kiran_jobs_submit(_kiran_as<KiranJobs>(a.jobs), &count_one, a.to);
+}
+# Wants to end the pool that it runs on, and counts when it can't. Then it lets the test go on.
+fn drop_own(a: *Again, e: *KiranError): i64 {
+    if (kiran_jobs_drop(_kiran_as<KiranJobs>(a.jobs)) == 0) { atomic_fetch_add(a.to, 1); }
+    return chan_send(gate, 1);
+}
+# Waits until three do, one on each thread, and then does the same.
+fn drop_all(a: *Again, e: *KiranError): i64 {
+    atomic_fetch_add(a.to, 1);
+    while (atomic_load(a.to) < 3) { sleep_ms(0); }
+    if (kiran_jobs_drop(_kiran_as<KiranJobs>(a.jobs)) == 0) { atomic_fetch_add(a.to, 100); }
+    return 0;
+}
+# Waits at the gate.
+fn wait(c: *Counted, e: *KiranError): i64 {
+    chan_recv(gate);
+    return count(c, 0, e);
+}
+
+# rust src/job.rs: nested_scope_finishes, pool_dropped_by_its_own_job
+fn test_nested() {
+    test_group("jobs that have jobs");
+    var it: KiranJobs;
+    var p: *KiranJobs = &it;
+    var c = Counted { 0 };
+    var a = Again { p, &c };
+    for (var threads = 1; threads <= 4; threads += 1) {
+        begin(p, threads);
+        c.n = 0;
+        var t, v = kiran_jobs_scope(p, 4, &nested, &a, err);
+        assert(t == Ok && c.n == 16, "four times four");
+        c.n = 0;
+        t, v = kiran_jobs_scope(p, 4, &deeper, &a, err);
+        assert(t == Ok && c.n == 64, "and once more");
+        c.n = 0;
+        for (var i = 0; i < 100; i += 1) { kiran_jobs_submit(p, &one_more, &a); }
+        kiran_jobs_drop(p);
+        assert_eq(c.n, 100, "what jobs submit is done before the threads end");
+    }
+    # While the only thread waits at the gate the caller does all by itself.
+    begin(p, 1);
+    gate = chan_new(1);
+    c.n = 0;
+    kiran_jobs_submit(p, &wait, &c);
+    var t, v = kiran_jobs_scope(p, 100, &count, &c, err);
+    assert(t == Ok && c.n == 100, "a scope needs no thread that is free");
+    chan_send(gate, 1);
+    kiran_jobs_drop(p);
+    assert_eq(c.n, 101, "and leaves nothing behind for the one that comes late");
+    # A job can't end its own pool.
+    begin(p, 2);
+    c.n = 0;
+    kiran_jobs_submit(p, &drop_own, &a);
+    chan_recv(gate);
+    assert(c.n == 1 && kiran_jobs_threads(p) == 2 && kiran_jobs_drop(p) == 1, "a job can't end the pool that does it");
+    chan_free(gate);
+    begin(p, 3);
+    c.n = 0;
+    for (var i = 0; i < 3; i += 1) { kiran_jobs_submit(p, &drop_all, &a); }
+    kiran_jobs_drop(p);
+    assert_eq(c.n, 303, "on whichever thread it is");
+    return 0;
+}
+
+# rust src/job.rs: pool_as_world_resource
+fn test_resource() {
+    test_group("in a world");
+    var t, world = kiran_world_new(err);
+    var it: KiranJobs;
+    begin(&it, 2);
+    var c = Counted { 0 };
+    kiran_jobs_submit(&it, &count_one, &c);
+    var r, x = kiran_set_resource(world, &it, err);
+    var p: *KiranJobs = kiran_resource<KiranJobs>(world);
+    assert(r == Ok && kiran_jobs_threads(p) == 2, "a pool can be a resource");
+    r, x = kiran_jobs_scope(p, 10, &count, &c, err);
+    for (var i = 0; i < 50; i += 1) { kiran_jobs_submit(p, &count_one, &c); }
+    kiran_world_free(world);
+    assert_eq(c.n, 61, "and ends with the world, when all is done");
+    return 0;
+}
+
+# Without memory.
+fn test_memory() {
+    test_group("without memory");
+    var it: KiranJobs;
+    var p: *KiranJobs = &it;
+    var n = 0;
+    while (n < 30) {
+        it.hub = 77;
+        fl_fail_after(n);
+        var could = kiran_jobs_init(p, 3);
+        fl_fail_after(-1);
+        if (could == 0 && it.hub != 0) { break; }          # or a pool that isn't there would look like one
+        if (could == 1) {
+            # The places of the threads come last; without one there are fewer threads.
+            if (kiran_jobs_threads(p) == 3) { break; }
+            kiran_jobs_drop(p);
+        }
+        n = n + 1;
+    }
+    assert(n > 5 && n < 30, "with less there is none, or one with fewer threads");
+    var c = Counted { 0 };
+    var right = 1;
+    for (var k = 0; k < 12; k += 1) {
+        c.n = 0;
+        fl_fail_after(k);
+        var t, v = kiran_jobs_scope(p, 20, &count, &c, err);
+        kiran_jobs_submit(p, &count_one, &c);
+        kiran_jobs_submit(p, &count_one, &c);
+        fl_fail_after(-1);
+        right = right & (t == Ok && v == 20);
+        var until = clock_now_ms() + 20000;
+        while (atomic_load(&c) < 22 && clock_now_ms() < until) { sleep_ms(0); }
+        right = right & (atomic_load(&c) == 22);
+    }
+    assert(right == 1, "whatever there is no memory for is done by the caller");
+    kiran_jobs_drop(p);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_threads();
+    test_scope();
+    test_same();
+    test_reading();
+    test_failures();
+    test_nested();
+    test_resource();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

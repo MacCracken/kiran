@@ -4,10 +4,12 @@
 # Do not edit -- rebuild with: cyrius distlib
 
 # Requires (compile-verified; the leaves of dist/kiran.deps):
+include "lib/thread.cyr"
 include "lib/float_text.cyr"
 include "lib/bayan.cyr"
 include "lib/hashmap.cyr"
 include "lib/freelist.cyr"
+include "lib/sync.cyr"
 
 # --- text.cyr ---
 
@@ -2050,8 +2052,9 @@ fn _kiran_store_free(s: *KiranStore): i64 {
 
 # `list` is a vec of the stores in the order of their first value, and `by_name` finds them by the address of the name:
 # the same text in quotes is the same address wherever it stands in a program. Every access to a component looks one
-# up, so `near` remembers some that were found: in each of 16 places a name, and its store.
-struct KiranStores { list; by_name; room; near: i64[32]; }
+# up, so `near` remembers some that were found: in each of 16 places a store. It is one word and nothing beside it, so
+# that several threads may look types up at once.
+struct KiranStores { list; by_name; room; near: i64[16]; }
 
 # Gives the memory of a map back.
 # UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
@@ -2091,15 +2094,14 @@ fn _kiran_stores_free(k: *KiranStores): i64 {
 # The store of the type with this name and size, or 0 when no value of it was ever there.
 #must_use
 fn _kiran_stores_find(k: *KiranStores, name: cstring, size): *KiranStore {
-    var at = (name >> 2) & 30;
-    var s: *KiranStore = _kiran_store(k.near[at + 1]);
-    if (k.near[at] != name) {
+    var at = (name >> 3) & 15;
+    var s: *KiranStore = _kiran_store(k.near[at]);
+    if (s == 0 || s.name != name) {
         s = _kiran_store(map_u64_get(k.by_name, name));
         if (s == 0) { return s; }
-        k.near[at] = name;
-        k.near[at + 1] = s;
+        k.near[at] = s;
     }
-    if (s == 0 || s.size != size) { return _kiran_store(0); }
+    if (s.size != size) { return _kiran_store(0); }
     return s;
 }
 
@@ -2464,7 +2466,7 @@ fn kiran_set_resource<T: KiranComponent>(w: *KiranWorld, value: *T, err: *KiranE
 fn _kiran_resource_get(w: *KiranWorld, name: cstring, size, changes): i64 {
     var s: *KiranStore = _kiran_stores_find(_kiran_world_resources(w), name, size);
     if (s == 0) { return 0; }
-    s.changed = s.changed | changes;
+    if (changes == 1) { s.changed = 1; }                   # who only reads writes nothing: others may read as well
     return _kiran_store_get(s, 0);
 }
 
@@ -4814,6 +4816,393 @@ fn kiran_pool_warm(p: *KiranPool, count): i64 {
 fn kiran_pool_shrink(p: *KiranPool, most): i64 {
     while (kiran_pool_available(p) > most && kiran_pool_available(p) > 0) { _kiran_pool_end(p, vec_pop(p.free)); }
     return 0;
+}
+
+# --- jobs.cyr ---
+
+# jobs.cyr — work that is spread over the processor's cores: threads that wait for something to do.
+#
+#     kiran_jobs_init(jobs, kiran_cores() - 1);             # once
+#     ...
+#     kiran_jobs_scope(jobs, 100, &turn_some, birds, &err)?;     # turn_some(birds, i, err) for i from 0 to 99
+#
+# A scope is over when all of its jobs are, and the caller works on them as well. What comes out of it is the same for
+# any number of threads, as long as no job touches what another one writes. While jobs run,
+#
+#   - all may read the world, by kiran_get, kiran_resource, kiran_query and their like,
+#   - each may change values whose address it has, if nobody else reads or changes them,
+#   - nobody may give or take anything: no kiran_set, kiran_spawn, kiran_publish and so on. Each job can have a
+#     KiranCommands of its own for that, which are applied one after another when the scope is over.
+
+# A pool. Its `hub`, which its threads share, stays where it is when the pool itself moves into a world.
+# rust src/job.rs: JobPool
+struct KiranJobs { hub; }
+
+# `first` to `last` are the KiranJob that nobody has begun, guarded by `lock`. `bell` is a channel on which a thread
+# without work waits; there is room on it for one ring for each thread. `threads` is a vec of their handles, `ids` one
+# of the numbers that the system gives them.
+struct KiranJobsHub { lock; bell; first; last; threads; ids; }
+
+# A job that waits: run(with, err).
+struct KiranJob { next; run; with; }
+
+# The jobs of one kiran_jobs_scope: run(with, i, err) for each i below `many`. `next` is the next one to begin, `done`
+# how many are over, and the last one rings `bell`. `users` is how many still look at this: the caller, and those who
+# were asked to help. Of the failures the one with the smallest i counts: `failed_at`, or -1, and what it said.
+struct KiranJobScope { next; done; many; run; with; bell; users; failed_at; failed; why: KiranError; }
+
+# An address as a hub.
+#inline
+fn _kiran_jobs_hub(p): *KiranJobsHub { return p; }
+
+# An address as a job.
+#inline
+fn _kiran_job(p): *KiranJob { return p; }
+
+# An address as a scope.
+#inline
+fn _kiran_job_scope(p): *KiranJobScope { return p; }
+
+# ── cores ────────────────────
+
+# How many bits of a word are set.
+#must_use
+#pure
+fn _kiran_bits_set(x): i64 {
+    var n = 0;
+    while (x != 0) {
+        x = x & (x - 1);
+        n = n + 1;
+    }
+    return n;
+}
+
+# How many cores this program may run on, at least 1. On a system that kiran can't ask it is 2.
+# UPSTREAM(L23) — the stdlib doesn't tell.
+# rust src/job.rs: JobPool::auto
+#must_use
+fn kiran_cores(): i64 {
+    var n = 2;
+    #ifdef CYRIUS_TARGET_LINUX
+    var mask: i64[128];
+    var call = 204;                                        # sched_getaffinity, which has a number for each processor
+    #ifdef CYRIUS_ARCH_AARCH64
+    call = 123;
+    #endif
+    var got = syscall(call, 0, 1024, &mask);
+    n = 0;
+    for (var i = 0; i < got / 8; i += 1) { n = n + _kiran_bits_set(mask[i]); }
+    #endif
+    #ifdef CYRIUS_TARGET_WIN
+    var count = syscall(0xF014, syscall(0xF013, "kernel32.dll"), "GetActiveProcessorCount");
+    if (count != 0) { n = callptr(count, 0xFFFF) & 0xFFFFFFFF; }
+    #endif
+    if (n < 1) { return 1; }
+    return n;
+}
+
+# ── the pool ────────────────────
+
+# Takes the next job out, or returns 0.
+fn _kiran_jobs_take(q: *KiranJobsHub): *KiranJob {
+    mutex_lock(q.lock);
+    var job: *KiranJob = _kiran_job(q.first);
+    if (job != 0) {
+        q.first = job.next;
+        if (q.first == 0) { q.last = 0; }
+    }
+    mutex_unlock(q.lock);
+    return job;
+}
+
+# Does a job that nobody waits for. There is nobody to hand a failure to, so it is told in the log.
+fn _kiran_job_do(run, with): i64 {
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var code = callptr(run, with, &why);
+    if (code == 0) { return 0; }
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_ERROR, "kiran::job", "a job has failed");
+    _kiran_event_int(&e, "code", code);
+    if (why.code != KIRAN_ERR_NONE) {
+        var text = kiran_error_text(&why);
+        _kiran_event_bytes(&e, "error", text, strlen(text));
+    }
+    _kiran_event_end(&e);
+    #endif
+    return code;
+}
+
+# Does what there is to do. Returns when nothing is left.
+fn _kiran_jobs_work(q: *KiranJobsHub): i64 {
+    var job: *KiranJob = _kiran_jobs_take(q);
+    while (job != 0) {
+        var run = job.run;
+        var with = job.with;
+        fl_free(job);
+        _kiran_job_do(run, with);
+        job = _kiran_jobs_take(q);
+    }
+    return 0;
+}
+
+# What number a thread of the pool has, and what it shares with the others.
+struct KiranJobsPlace { hub; at; }
+
+# The life of a thread: it works until nothing is left, and then waits for the next ring. When the bell is closed and
+# every ring answered, it ends. Nothing is left then: who rang has put the job there before, and what a job submits
+# after that is done by its own thread.
+fn _kiran_jobs_thread(place: *KiranJobsPlace): i64 {
+    var q: *KiranJobsHub = _kiran_jobs_hub(place.hub);
+    vec_set(q.ids, place.at, gettid());
+    fl_free(place);
+    while (1 == 1) {
+        _kiran_jobs_work(q);
+        if (chan_recv(q.bell) == 0) { return 0; }
+    }
+    return 0;
+}
+
+# Gives the memory back that the threads shared. They are gone by then.
+fn _kiran_jobs_free(q: *KiranJobsHub): i64 {
+    if (q.bell != 0) { chan_free(q.bell); }
+    vec_free_a(fl_allocator(), q.threads);
+    vec_free_a(fl_allocator(), q.ids);
+    return fl_free(q);
+}
+
+# Tells that there are fewer threads than somebody wanted.
+fn _kiran_jobs_few(started, wanted): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_ERROR, "kiran::job", "there are fewer threads than asked for");
+    _kiran_event_int(&e, "started", started);
+    _kiran_event_int(&e, "wanted", wanted);
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Begins with so many threads, at least 1; kiran_cores() - 1 leaves a core to the caller, who works as well. If the
+# system gives fewer, the pool goes on with those, and without any the jobs run where they are asked for: see
+# kiran_jobs_threads. Returns 1, or 0 when there is no memory. (The lock's 8 bytes are the program's for good.)
+# rust src/job.rs: JobPool::new
+#must_use
+fn kiran_jobs_init(p: *KiranJobs, threads): i64 {
+    if (threads < 1) { threads = 1; }
+    p.hub = 0;
+    var a = fl_allocator();
+    var q: *KiranJobsHub = _kiran_jobs_hub(fl_alloc(sizeof(KiranJobsHub)));
+    if (q == 0) { return 0; }
+    q.first = 0;
+    q.last = 0;
+    q.lock = mutex_new();
+    q.bell = chan_new(threads);
+    q.threads = vec_with_capacity_a(a, threads);
+    q.ids = vec_with_capacity_a(a, threads);
+    if (q.lock == 0 || q.bell == 0 || q.threads == 0 || q.ids == 0) {
+        _kiran_jobs_free(q);
+        return 0;
+    }
+    # All places are there before the first thread looks for its own.
+    for (var i = 0; i < threads; i += 1) { vec_push(q.ids, -1); }
+    for (var i = 0; i < threads && THREADS_CONCURRENT == 1; i += 1) {
+        var place: *KiranJobsPlace = _kiran_as<KiranJobsPlace>(fl_alloc(sizeof(KiranJobsPlace)));
+        if (place == 0) { break; }
+        place.hub = q;
+        place.at = i;
+        var t = thread_create(&_kiran_jobs_thread, place);
+        if (t == 0) {
+            fl_free(place);
+            break;
+        }
+        vec_push(q.threads, t);
+    }
+    if (vec_len(q.threads) < threads) { _kiran_jobs_few(vec_len(q.threads), threads); }
+    p.hub = q;
+    return 1;
+}
+
+# Ends the pool: what was submitted is still done, and then its threads end. Returns 1, or 0 when a job of its own
+# asks for this: it can't wait for itself, and nothing happens.
+fn kiran_jobs_drop(p: *KiranJobs): i64 {
+    var q: *KiranJobsHub = _kiran_jobs_hub(p.hub);
+    if (q == 0) { return 1; }
+    if (vec_find(q.ids, gettid()) >= 0) { return 0; }
+    chan_close(q.bell);
+    for (var i = 0; i < vec_len(q.threads); i += 1) { thread_join(vec_get(q.threads, i)); }
+    _kiran_jobs_free(q);
+    p.hub = 0;
+    return 1;
+}
+
+# It can be a resource of the world, which then ends it.
+impl KiranComponent for KiranJobs {
+    # Its name.
+    fn component_name(self): cstring { return "KiranJobs"; }
+    # What ends it.
+    fn component_drop(self): i64 { return &kiran_jobs_drop; }
+}
+
+# How many threads there are, without the caller's.
+# rust src/job.rs: JobPool::worker_count
+#must_use
+fn kiran_jobs_threads(p: *KiranJobs): i64 {
+    var q: *KiranJobsHub = _kiran_jobs_hub(p.hub);
+    if (q == 0) { return 0; }
+    return vec_len(q.threads);
+}
+
+# Lets `run` be done some time, by one of the threads: a `fn run(with, err: *KiranError): i64`, which returns 0 when
+# all went well, or else the code that it has put there. Nobody waits for it, and a failure is told in the log.
+# Without threads or memory it is done at once, before this returns.
+# rust src/job.rs: JobPool::submit
+fn kiran_jobs_submit(p: *KiranJobs, run, with): i64 {
+    var q: *KiranJobsHub = _kiran_jobs_hub(p.hub);
+    var job: *KiranJob = _kiran_job(0);
+    if (kiran_jobs_threads(p) > 0) { job = _kiran_job(fl_alloc(sizeof(KiranJob))); }
+    if (job == 0) { return _kiran_job_do(run, with); }
+    job.next = 0;
+    job.run = run;
+    job.with = with;
+    mutex_lock(q.lock);
+    if (q.last == 0) { q.first = job; } else {
+        var last: *KiranJob = _kiran_job(q.last);
+        last.next = job;
+    }
+    q.last = job;
+    mutex_unlock(q.lock);
+    # When there is no room for another ring, each thread has one to answer, and looks for jobs then.
+    chan_try_send(q.bell, 1);
+    return 0;
+}
+
+# ── scopes ────────────────────
+
+# The address of a word of the scope, for counting by several threads.
+#inline
+fn _kiran_scope_word(s: *KiranJobScope, offset): i64 {
+    var p = s;
+    return p + offset;
+}
+
+# Its error.
+#inline
+fn _kiran_scope_why(s: *KiranJobScope): *KiranError {
+    var p = s;
+    return p + offsetof(KiranJobScope, why);
+}
+
+# Does jobs of the scope until all are begun. `lock` guards its error.
+fn _kiran_scope_work(s: *KiranJobScope, lock): i64 {
+    var why: KiranError;
+    while (1 == 1) {
+        var i = atomic_fetch_add(_kiran_scope_word(s, offsetof(KiranJobScope, next)), 1);
+        if (i >= s.many) { return 0; }
+        why.code = KIRAN_ERR_NONE;
+        var code = callptr(s.run, s.with, i, &why);
+        if (code != 0) {
+            if (lock != 0) { mutex_lock(lock); }
+            if (s.failed_at < 0 || i < s.failed_at) {
+                s.failed_at = i;
+                s.failed = code;
+                memcpy(_kiran_scope_why(s), &why, sizeof(KiranError));
+            }
+            if (lock != 0) { mutex_unlock(lock); }
+        }
+        var before = atomic_fetch_add(_kiran_scope_word(s, offsetof(KiranJobScope, done)), 1);
+        if (before + 1 == s.many && s.bell != 0) { chan_try_send(s.bell, 1); }
+    }
+    return 0;
+}
+
+# One of its users is done with it. The last one gives it back.
+fn _kiran_scope_leave(s: *KiranJobScope): i64 {
+    if (atomic_fetch_add(_kiran_scope_word(s, offsetof(KiranJobScope, users)), -1) > 1) { return 0; }
+    chan_free(s.bell);
+    return fl_free(s);
+}
+
+# What a thread is asked to do to help with a scope: `with` is that and the pool's lock.
+struct KiranJobHelp { scope; lock; }
+
+# See KiranJobHelp.
+fn _kiran_scope_help(help: *KiranJobHelp, err: *KiranError): i64 {
+    var s: *KiranJobScope = _kiran_job_scope(help.scope);
+    var lock = help.lock;
+    fl_free(help);
+    _kiran_scope_work(s, lock);
+    _kiran_scope_leave(s);
+    return 0;
+}
+
+# Fills in a scope for one user.
+fn _kiran_scope_begin(s: *KiranJobScope, many, run, with): i64 {
+    s.next = 0;
+    s.done = 0;
+    s.many = many;
+    s.run = run;
+    s.with = with;
+    s.bell = 0;
+    s.users = 1;
+    s.failed_at = -1;
+    s.failed = 0;
+    return 0;
+}
+
+# What a scope that is over comes to.
+fn _kiran_scope_end(s: *KiranJobScope, err: *KiranError): Result {
+    if (s.failed_at < 0) { return Ok(s.many); }
+    var name: u8[32];
+    memcpy(&name, "job ", 4);
+    store8(&name + 4 + fmt_int_buf(s.failed_at, &name + 4), 0);
+    return _kiran_fail_in(err, &name, s.failed, _kiran_scope_why(s));
+}
+
+# Does run(with, i, err) for each i from 0 to below `many`, by all threads that are free and the caller, and returns
+# when all are over. `run` is a `fn run(with, i, err: *KiranError): i64`, which returns 0 when all went well, or else
+# the code that it has put there; `err` is never 0. A job may have a scope of its own on the same pool.
+#
+# When some fail the others are still done, and of the failures the one with the smallest i is told: `job 3: there is
+# no such entity: 7v0`. `Ok` with `many` otherwise. Without threads or memory the caller does them all.
+# rust src/job.rs: JobPool::scope
+fn kiran_jobs_scope(p: *KiranJobs, many, run, with, err: *KiranError): Result {
+    if (many < 1) { return Ok(0); }
+    var helpers = kiran_jobs_threads(p);
+    if (helpers > many - 1) { helpers = many - 1; }
+    var s: *KiranJobScope = _kiran_job_scope(0);
+    var bell = 0;
+    if (helpers > 0) {
+        s = _kiran_job_scope(fl_alloc(sizeof(KiranJobScope)));
+        bell = chan_new(1);
+    }
+    if (s == 0 || bell == 0) {
+        if (s != 0) { fl_free(s); }
+        if (bell != 0) { chan_free(bell); }
+        var here: KiranJobScope;
+        _kiran_scope_begin(&here, many, run, with);
+        _kiran_scope_work(&here, 0);
+        return _kiran_scope_end(&here, err);
+    }
+    _kiran_scope_begin(s, many, run, with);
+    s.bell = bell;
+    var q: *KiranJobsHub = _kiran_jobs_hub(p.hub);
+    for (var i = 0; i < helpers; i += 1) {
+        var help: *KiranJobHelp = _kiran_as<KiranJobHelp>(fl_alloc(sizeof(KiranJobHelp)));
+        if (help == 0) { break; }                          # fewer will do
+        help.scope = s;
+        help.lock = q.lock;
+        atomic_fetch_add(_kiran_scope_word(s, offsetof(KiranJobScope, users)), 1);
+        kiran_jobs_submit(p, &_kiran_scope_help, help);
+    }
+    _kiran_scope_work(s, q.lock);
+    # All are begun. Those that others do are over once the last one has rung.
+    while (atomic_load_acquire(_kiran_scope_word(s, offsetof(KiranJobScope, done))) < many) { chan_recv(bell); }
+    var t, v = _kiran_scope_end(s, err);
+    _kiran_scope_leave(s);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
 }
 
 # --- log.cyr ---

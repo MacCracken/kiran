@@ -142,7 +142,7 @@ in the gateway. A server that other machines reach now wants a token, which 1.1.
 | `World` with `TypeId` and `Box<dyn Any>`; `query2::<A, B>()` | a type says its name in a trait and is its own key (D11); `kiran_query<A>` and `kiran_query_with<B>` walk entity indices |
 | Systems and commands as closures; `System`, `Renderer`, `GameState` traits | `cb(ctx, …)` through `callptr`; traits through `dyn` |
 | `Result<T, KiranError>` with 7 variants | `Result` with a kiran error code; a text that names what is wrong from `kiran_error_text` ([ADR 009](../adr/009-errors-with-their-text-inside.md)) |
-| `JobPool` catches a panicking job | Cyrius has no panics to catch. A job returns an error code, and a crash ends the program |
+| `JobPool` catches a panicking job | Cyrius has no panics to catch. A job returns an error code, which is told like a panic was: after the others are done. A crash ends the program |
 | serde derives on 79 types | `#derive(Serialize)`, which generates JSON ([ADR 011](../adr/011-json-by-the-compiler.md)) |
 | `toml` crate for scenes | CYML and TOML through bayan ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). bayan only reads, so the writers for `save_scene` are kiran's own |
 | `tracing` | sakshi, under `-D KIRAN_LOGGING` |
@@ -352,7 +352,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* every pool's result is the same for any number of threads.
 
 - [x] **3.1 Pools, lists of f32s, points by their axes** (2026-12-29). Memory for one frame is the stdlib's arena, and kiran has none of its own (the maintainer). *C24, C51*
-- [ ] **3.2 The job pool.**
+- [x] **3.2 The job pool** (2026-12-29), on the stdlib's threads and channels. The same bits for any number of threads, on real ARM and Windows machines as well as under the emulators.
 
 ### M4 — Scene (1,189 lines, 99 tests)
 
@@ -470,6 +470,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L20 | cyrius | `map_free_a` in the stdlib's hashmap, as vec has `vec_free_a`. `src/store.cyr` gives the two blocks of a map back by hand | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
 | L21 | cyrius | A call through a `dyn` refuses the number 0 for a parameter of type `*T` ("cannot pass an integer to struct parameter"), where a direct call and the guide take it. kiran only passes variables on, so nothing stands in for it | nothing | not filed: it is the language's, so it is for the discussion of L4 |
 | L22 | cyrius | Sorting by who waits for whom. majra, dhvani, mabda, takumi, argonaut, nous and mela each have their own, with names of their own kind, and kiran's `src/scheduler.cyr` is one more. All of theirs give up on a circle, which C34 doesn't | nothing | not filed: a question for the stdlib, so it is for the discussion of L4 |
+| L23 | cyrius | How many cores a program may run on. agnosai and mihi each have their own way, for Linux alone, and kiran's `kiran_cores` in `src/jobs.cyr` asks Windows as well | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

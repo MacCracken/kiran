@@ -41,7 +41,20 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **2.3 Systems, states, archetypes** | done 2026-12-29 |
 | **2.4 The clock** | done 2026-12-29 |
 | **3.1 Pools, lists of f32s, points** | done 2026-12-29 |
-| 3.2 to M11 | — |
+| **3.2 The job pool** | done 2026-12-29 |
+| 4.1 to M11 | — |
+
+### Phase 3.2, 2026-12-29
+
+M3 is complete: what jobs work out has the same bits for 0, 2, 4, 6 and 8 threads.
+
+- **The pool** (`jobs.cyr`): threads that wait for something to do. A scope does many jobs and returns when all are over, and the caller works on them as well; a job may have a scope of its own. What is only submitted is done some time, at the latest before the pool ends.
+- **Looked for first**: threads, channels to wait on, locks and atomic counting are the stdlib's. A pool on them is nowhere: majra's workflows start a thread for each step, sandhi's workers are part of its server. How many cores there are the stdlib doesn't say (L23).
+- **An error in 2.1, repaired**: a world remembers the last types that it was asked for, a name and its store in two words. Two threads that read at the same time could mix them, and one would have got another type's data. It is one word now. `tests/jobs.tcyr` failed with the old one every time.
+- **Other than 1.1.0**: a job fails by a code and not by a panic, and of several the one with the smallest number is told, whoever was quicker. A job may read the world; in Rust it could not get at it. A pool can't be ended by a job of its own: that is refused.
+- **What jobs may do** is at the top of `src/jobs.cyr`: read, and change values of their own. Giving and taking waits for the end of the scope, for which each job can have a `KiranCommands` of its own.
+- **Tests**: 122 more checks with all 13 Rust tests, and one more fuzzer. The suite ran 150 times on x86_64 and 60 times on a single core; under the emulators; and 60 times each on a real ARM machine and on a real Windows. None failed or hung. 57 mistakes on purpose: nine were left. Three were gaps in the tests, now closed, and one showed a line that did nothing, which is gone. Five can't be seen.
+- **Speed**, on a machine with a load of 10, against 1.1.0's own records: 100 jobs that only count 6.5 µs (7.1), 1,000 of them 40 to 50 (37). 400,000 numbers take one thread 0.97 ms, and four with the caller 0.30.
 
 ### Phase 3.1, 2026-12-29
 

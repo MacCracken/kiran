@@ -1,0 +1,107 @@
+# jobs.fcyr — pools of any size with scopes, scopes inside of scopes, jobs that nobody waits for and jobs that fail,
+# some of it without memory. Every job is done once, the same failure is told, and nothing is left behind.
+
+const ROUNDS = 300;
+
+var state = 88172645463325252;
+var done = 0;                                              # how many jobs ran
+var pool = 0;                                              # the KiranJobs they are on
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# Takes some memory, writes to it and gives it back; so do the others at the same time.
+fn work(i): i64 {
+    var p = fl_alloc(8 + 8 * (i & 63));
+    if (p != 0) {
+        store64(p, i);
+        store64(p + 8 * (i & 63), i);
+        var right = load64(p) == i;
+        fl_free(p);
+        if (right == 0) { return 0; }
+    }
+    return atomic_fetch_add(&done, 1);
+}
+# A job that nobody waits for.
+fn one(with, e: *KiranError): i64 {
+    work(with);
+    return with & 1;
+}
+# One of a scope. It fails from `with` on, if that isn't 0.
+fn some(with, i, e: *KiranError): i64 {
+    work(i);
+    if (with == 0 || i < with) { return 0; }
+    return KIRAN_ERR_OTHER;
+}
+# One that has a scope of its own, and submits something.
+fn many(with, i, e: *KiranError): i64 {
+    work(i);
+    kiran_jobs_submit(_kiran_as<KiranJobs>(pool), &one, i);
+    var t, v = kiran_jobs_scope(_kiran_as<KiranJobs>(pool), i % 5, &some, 0, e);
+    return t == Err;
+}
+
+# The life of a pool. Returns whether it was always right.
+fn life(): i64 {
+    var it: KiranJobs;
+    pool = &it;
+    var threads = 1 + below(6);
+    fl_fail_after(below(40));
+    var begun = kiran_jobs_init(&it, threads);
+    fl_fail_after(-1);
+    if (begun == 0) { return it.hub == 0; }
+    var right = 1;
+    var should = 0;
+    done = 0;
+    var calls = below(40);
+    for (var k = 0; k < calls && right == 1; k += 1) {
+        var n = below(30);
+        if (below(4) == 0) { fl_fail_after(below(12)); }
+        match below(3) {
+            0 => {
+                kiran_jobs_submit(&it, &one, n);
+                should = should + 1;
+            }
+            1 => {
+                var from = below(40);
+                var e: KiranError;
+                var t, v = kiran_jobs_scope(&it, n, &some, from, &e);
+                right = (t == Err) == (from != 0 && n > from);
+                if (t == Err) {
+                    var text: u8[64];
+                    var len = fmt_int_buf(from, &text);
+                    right = right && memeq(kiran_error_text(&e) + 4, &text, len) == 1;
+                }
+                should = should + n;
+            }
+            _ => {
+                var t, v = kiran_jobs_scope(&it, n, &many, 0, 0);
+                right = t == Ok;
+                should = should + 2 * n;
+                for (var i = 0; i < n; i += 1) { should = should + i % 5; }
+            }
+        }
+        fl_fail_after(-1);
+    }
+    if (kiran_jobs_drop(&it) == 0) { return 0; }
+    return right && done == should;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var right = 0;
+    for (var i = 0; i < ROUNDS; i += 1) { right = right + life(); }
+    assert_eq(right, ROUNDS, "every life");
+    assert_eq(fl_live_count(), 0, "and every block is given back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

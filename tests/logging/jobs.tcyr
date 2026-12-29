@@ -1,0 +1,67 @@
+# jobs.tcyr — what is told of a job that fails while nobody waits for it, and of a pool with too few threads.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + (level == SK_ERROR);
+    return 0;
+}
+
+# Goes well.
+fn good(with, e: *KiranError): i64 { return 0; }
+# Fails, and says why.
+fn bad(with, e: *KiranError): i64 {
+    var t, v = _kiran_fail_entity(e, KIRAN_ERR_ENTITY_NOT_FOUND, with);
+    return v;
+}
+# Fails, and says only the code.
+fn worse(with, e: *KiranError): i64 { return KIRAN_ERR_RENDER; }
+# The same as a job of a scope.
+fn one_of(with, i, e: *KiranError): i64 { return KIRAN_ERR_RENDER; }
+
+# Submits one, and waits until it is over.
+fn submit(run): i64 {
+    var p: KiranJobs;
+    if (kiran_jobs_init(&p, 1) == 0) { return 0; }
+    kiran_jobs_submit(&p, run, kiran_entity(3, 1));
+    return kiran_jobs_drop(&p);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("jobs");
+    assert(submit(&good) == 1 && told == 0, "one that goes well isn't told of");
+    submit(&bad);
+    var text = "kiran::job: a job has failed code=1 error=there is no such entity: 3v1";
+    assert(told == 1 && streq(&line, text) == 1, "one that fails is, with its error");
+    var one: KiranJobs;
+    assert(kiran_jobs_init(&one, 1) == 1, "one thread for both");
+    kiran_jobs_submit(&one, &bad, 7);
+    kiran_jobs_submit(&one, &worse, 7);
+    kiran_jobs_drop(&one);
+    assert(told == 3 && streq(&line, "kiran::job: a job has failed code=6") == 1, "or with its code alone");
+    var p: KiranJobs;
+    p.hub = 0;
+    var t, v = kiran_jobs_scope(&p, 3, &one_of, 0, 0);
+    assert(t == Err && told == 3, "that of a scope goes to who waits for it");
+    for (var n = 0; n < 30 && told == 3; n += 1) {
+        fl_fail_after(n);
+        var there = kiran_jobs_init(&p, 3);
+        fl_fail_after(-1);
+        if (there == 1) { kiran_jobs_drop(&p); }
+    }
+    assert(told == 4, "too few threads");
+    assert_streq(&line, "kiran::job: there are fewer threads than asked for started=0 wanted=3", "are told of");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

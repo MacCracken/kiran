@@ -170,8 +170,9 @@ fn _kiran_store_free(s: *KiranStore): i64 {
 
 # `list` is a vec of the stores in the order of their first value, and `by_name` finds them by the address of the name:
 # the same text in quotes is the same address wherever it stands in a program. Every access to a component looks one
-# up, so `near` remembers some that were found: in each of 16 places a name, and its store.
-struct KiranStores { list; by_name; room; near: i64[32]; }
+# up, so `near` remembers some that were found: in each of 16 places a store. It is one word and nothing beside it, so
+# that several threads may look types up at once.
+struct KiranStores { list; by_name; room; near: i64[16]; }
 
 # Gives the memory of a map back.
 # UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
@@ -211,15 +212,14 @@ fn _kiran_stores_free(k: *KiranStores): i64 {
 # The store of the type with this name and size, or 0 when no value of it was ever there.
 #must_use
 fn _kiran_stores_find(k: *KiranStores, name: cstring, size): *KiranStore {
-    var at = (name >> 2) & 30;
-    var s: *KiranStore = _kiran_store(k.near[at + 1]);
-    if (k.near[at] != name) {
+    var at = (name >> 3) & 15;
+    var s: *KiranStore = _kiran_store(k.near[at]);
+    if (s == 0 || s.name != name) {
         s = _kiran_store(map_u64_get(k.by_name, name));
         if (s == 0) { return s; }
-        k.near[at] = name;
-        k.near[at + 1] = s;
+        k.near[at] = s;
     }
-    if (s == 0 || s.size != size) { return _kiran_store(0); }
+    if (s.size != size) { return _kiran_store(0); }
     return s;
 }
 
