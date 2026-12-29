@@ -1,6 +1,6 @@
 # 001 — Vec Arena Storage for ECS Components
 
-## Status: Accepted
+## Status: Accepted; amended by [007](007-component-ids-and-order.md) for 2.0.0
 
 ## Context
 

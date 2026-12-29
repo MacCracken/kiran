@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port-plan.md)).
+
+### Added
+- **port** — phase 0.1: `cyrius.cyml` on cyrius 6.7.24 with hisab 3.6.0, a program that says where the port stands, a first suite, and CI on x86_64, aarch64 and Windows
+- **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
+
+### Changed
+- The Rust crate 1.1.0 lies frozen in `rust-old/`, with its scripts and guides. It stays on crates.io
+
 ### Fixed
 - The LICENSE notice said "or any later version". It now says version 3 only, as `Cargo.toml` and the README do.
 

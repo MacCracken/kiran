@@ -1,0 +1,33 @@
+# Architecture Decision Records
+
+Decisions about kiran — what we chose, the context, and the consequences we accept. Use these when a future reader would reasonably ask *"why did we do it this way?"*
+
+## Conventions
+
+- **Filename**: `NNN-kebab-case-title.md`, zero-padded to three digits. Never renumber.
+- **One decision per ADR.** If a decision supersedes a prior one, add a new ADR and set the old one's status to `Superseded by NNN`.
+- **Status lifecycle**: `Proposed` → `Accepted` → (optionally) `Superseded` or `Deprecated`.
+- Use [`template.md`](template.md) as the starting point.
+
+## ADR vs. architecture note vs. guide
+
+| Kind | Lives in | Answers |
+|---|---|---|
+| ADR | `docs/adr/` | *Why did we choose X over Y?* |
+| Architecture note | `docs/architecture/` | *What non-obvious constraint is true about the code?* |
+| Guide | `docs/guides/` | *How do I do X?* |
+
+## Index
+
+| ADR | Title | Status |
+|---|---|---|
+| [001](001-ecs-vec-arena.md) | Vec arena storage for ECS components | Accepted; amended by 007 |
+| [002](002-toml-scene-format.md) | TOML for scene serialization | Accepted |
+| [003](003-wasm-scripting-sandbox.md) | WASM via kavach/wasmtime for the scripting sandbox | Accepted; the sandbox superseded by 005 |
+| [004](004-feature-gate-isolation.md) | Strict feature gate isolation | Accepted; bundles take the place of gates |
+| [005](005-cyrius-port.md) | Port to Cyrius as 2.0.0 | Accepted |
+| [006](006-one-error-limit.md) | One error limit for every function | Accepted |
+| [007](007-component-ids-and-order.md) | Components have registered ids, and every order is written down | Accepted |
+| [008](008-exact-running-sums.md) | Running sums are exact | Accepted |
+
+001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

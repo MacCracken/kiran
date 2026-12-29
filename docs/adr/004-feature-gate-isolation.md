@@ -1,6 +1,6 @@
 # 004 — Strict Feature Gate Isolation
 
-## Status: Accepted
+## Status: Accepted; in 2.0.0 a feature is a bundle of its own, and there is no `full` ([005](005-cyrius-port.md))
 
 ## Context
 

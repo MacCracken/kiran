@@ -1,0 +1,29 @@
+# 008 — Running sums are exact
+
+**Status**: Accepted (D4, and §3.1 of the plan); its cost is measured by probe P4 before phase 1.2 builds it
+**Date**: 2026-12-29
+
+## Context
+
+A game adds a small time to a large one, thousands of times a minute. In f32 each addition loses digits, and always in the same direction. 1.1.0's `AnimState` stands still after six days, its clock consumes 59 steps where 60 are due, and an emitter of one particle a second emits none in the first. [ADR 006](006-one-error-limit.md) allows 1 ulp after any number of frames.
+
+## Decision
+
+**What is added up from frame to frame is kept in an exact fixed-point accumulator**: whole numbers wide enough for every bit of every input. Adding and comparing make no error at all. A value is rounded once, where somebody reads it.
+
+It holds for clocks, blends, fades, interpolation and emitters. "Is a step due" and "has the blend ended" compare exact values.
+
+**A rate can be given in whole numbers**: `kiran_clock_with_rate(steps, seconds)`. No f64 is exactly 1/10 or 1/60, so a step of 0.1 gives 9 steps in a second and not 10. That is exact for the number that was given, and not what anybody means. The old form stays beside it (D4).
+
+## Consequences
+
+- **Positive** — A clock is right after an hour and after a year, at any frame rate.
+- **Positive** — Whatever ends, ends on the frame it should.
+- **Negative** — A sum takes more memory than an f32, and an addition a few instructions more. Probe P4 measures it for 10,000 animated entities.
+- **Negative** — Some counts differ from 1.1.0's by one (C2, C6 to C10 in the plan).
+
+## Alternatives considered
+
+- **f64 sums.** The same loss, only later: a clock at 144 frames a second is off by 78,903 ulp after an hour.
+- **Compensated sums** (Kahan, Neumaier). Good for a value, but a comparison at the edge can still go wrong, and that is where a step is due or isn't.
+- **Counting frames instead of time.** Frames have different lengths.

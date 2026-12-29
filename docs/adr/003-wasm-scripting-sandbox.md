@@ -1,6 +1,6 @@
 # 003 — WASM via kavach/wasmtime for Scripting Sandbox
 
-## Status: Accepted
+## Status: Accepted; the sandbox itself is superseded by [005](005-cyrius-port.md) for 2.0.0
 
 ## Context
 

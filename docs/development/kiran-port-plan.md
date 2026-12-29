@@ -2,7 +2,7 @@
 
 > **ACCEPTED, 2026-12-23**: the maintainer took D1 to D14 (§0.2) as proposed. **Brought up to date on 2026-12-28**: 44 of the 45
 > dependencies are ported, all on cyrius 6.7.24. Only tarang is missing, and no line of kiran calls it (§1.2). The work
-> is cut into phases (§6). **The port waits at least until raasta's bridges are done (D15).** Nothing has been ported.
+> is cut into phases (§6). **The port began on 2026-12-29** with phase 0.1, after raasta's bridges (D15). Where it stands is in [`state.md`](state.md).
 >
 > **The goal**, in the maintainer's words: "The goal of this library is accuracy. The Rust crate says which features to
 > carry over. Where its results and the accurate ones differ, accuracy wins. Truth comes from exact mathematics and cited
@@ -67,7 +67,7 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 
 | # | Question | Answer | Proposed |
 |---|---|---|---|
-| **D15** | **May the port start before tarang is ported?** | **Not before raasta's bridges (2.1.0) are done**, by the maintainer's word of 2026-12-28: "we will wait until at least the raasta bridges are done". Whether it then waits for tarang too is asked again at that point. | To start at once. `media.rs` has six re-exports of tarang and no call of it, and re-exports are not carried (D7). What is left, `MediaSource` and `PlaybackState`, needs nothing but the core. |
+| **D15** | **May the port start before tarang is ported?** | **Not before raasta's bridges (2.1.0) are done**, by the maintainer's word of 2026-12-28: "we will wait until at least the raasta bridges are done". Whether it then waits for tarang too was to be asked again. On 2026-12-28 they said to begin once tawami 0.1.0 is done, and raasta 2.1.0 came out the same day: **the port began on 2026-12-29, without tarang**. | To start at once. `media.rs` has six re-exports of tarang and no call of it, and re-exports are not carried (D7). What is left, `MediaSource` and `PlaybackState`, needs nothing but the core. |
 
 ### 0.4 Pins
 
@@ -86,10 +86,10 @@ raasta's bridges are done, at the least.
 | # | Condition | On 2026-12-23 | On 2026-12-28 |
 |---|---|---|---|
 | G1 | raasta 2.0.0 tagged, with a bundle. Needed by `navigation` | in progress | **met**: 2.0.0 is out, and every type and function that `nav.rs` uses is in it. The audit for 2.0.1 is under way; it changes answers, not calls |
-| G2 | tarang ported, tagged, with a bundle. Needed by `media` | not started | **open**: not started. Asked again when G5 is met (D15) |
+| G2 | tarang ported, tagged, with a bundle. Needed by `media` | not started | **not waited for** (D15) |
 | G3 | The work under way in dravya, hoosh and vanaspati is tagged | uncommitted | **met**: 2.2.0, 3.0.4 and 2.2.0, nothing uncommitted |
 | G4 | One hisab version for all bundles | 3.4.1, 3.5.0 and 3.6.0 | **met**: all 20 that pin hisab have 3.6.0 |
-| G5 | raasta's bridges (2.1.0) are done | — | **open**: the audit for 2.0.1 comes first |
+| G5 | raasta's bridges (2.1.0) are done | — | **met**: tagged on 2026-12-28 |
 
 ### 1.2 What is still being worked on, and what it holds up
 
@@ -380,7 +380,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* every function of 1.1.0 has a source for its right values, and every gate has been seen to fail on a fault planted for it.
 
-- [ ] **0.1 Freeze and scaffold.** `rust-old/`, `cyrius.cyml` on 6.7.24 with hisab, CI for three targets, `state.md`, `CLAUDE.md` for Cyrius, ADRs 005 to 008.
+- [x] **0.1 Freeze and scaffold** (2026-12-29). `rust-old/`, `cyrius.cyml` on 6.7.24 with hisab, CI for three targets, `state.md`, `CLAUDE.md` for Cyrius, ADRs 005 to 008.
 - [ ] **0.2 The probes** P1 to P7. Whatever changes a decision comes to the maintainer.
 - [ ] **0.3 The oracle.** Each reference is checked by a second method.
 - [ ] **0.4 The conflict sweep of the core**: `world` to `profiler`. New rows of group A go to the maintainer.

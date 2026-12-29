@@ -1,0 +1,56 @@
+# kiran — Current State
+
+> Refreshed with every phase. CLAUDE.md is preferences, process and procedures (durable); this file is **state** (volatile).
+
+**Last updated**: 2026-12-29
+
+## Version
+
+**1.1.0** in `VERSION`, which stays there until the port's release milestone (M11) sets 2.0.0. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what is ported.
+
+## Port progress
+
+The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 12 milestones.
+
+| Phase | Status |
+|---|---|
+| **0.1 Freeze and scaffold** | done 2026-12-29, awaiting the maintainer's commit |
+| 0.2 The probes P1 to P7 | next |
+| 0.3 The oracle | — |
+| 0.4, 0.5 The conflict sweeps | — |
+| 0.6 The ledgers and gates | — |
+| M1 to M11 | — |
+
+### Phase 0.1, 2026-12-29
+
+- **The start gate**: raasta's bridges are out (2.1.0, tagged). tarang isn't ported, and nothing in 1.1.0 calls it. The maintainer said on 2026-12-28 to begin after tawami's 0.1.0.
+- **The freeze**: `cyrius port .` moved the crate to `rust-old/`. Its scripts, guides, README, contributing guide, overview and list of dependencies were put there by hand. All 89 files of the tag `1.1.0` are present, and 85 are
+  byte for byte the tag's. The other four live on at the top: `.gitignore`, `CHANGELOG.md`, `LICENSE` (its notice was corrected after the tag) and the roadmap.
+- **The scaffold**: `cyrius.cyml` on 6.7.24 with hisab 3.6.0, locked; a program that says where the port stands; one suite that holds hisab and ganita to values worked out apart from them.
+- **The documents**: ADRs 005 to 008, `CLAUDE.md` and `CONTRIBUTING.md` for Cyrius, this file.
+- **CI**: the suite on x86_64, with checked bounds, on aarch64 and on Windows; build, format, line length and comments.
+- **Checks**: the suite passes on all four, without a warning. Three planted faults were caught: a wrong sign, an edited file in `lib/`, and an f64 compared with a whole number.
+
+## Toolchain
+
+- **Cyrius pin**: `6.7.24` (in `cyrius.cyml [package].cyrius`)
+
+## Source
+
+- **Rust 1.1.0**: 23,994 lines at `rust-old/`, 8,550 of them library code without tests, comments and blanks. Frozen.
+- **Cyrius**: the scaffold only.
+
+## Tests
+
+One suite with 4 checks. Of the 766 Rust tests none is ported yet; the ledger comes in phase 0.6.
+
+## Dependencies
+
+- **hisab** 3.6.0, the whole bundle
+- stdlib: see `cyrius.cyml`; for tests, assert and bench
+
+The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.
+
+## Consumers
+
+salai (Rust, uses the core: `scene`, `world`, `render`) and joshua, both on crates.io's 1.x. Nobody uses the Cyrius port yet.

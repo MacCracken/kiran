@@ -1,0 +1,49 @@
+# scaffold.tcyr — that the parts the port stands on are there and right: the stdlib, hisab's vectors, and ganita's
+# correctly rounded functions. Each expected value is worked out by hand, or comes from the exact value.
+
+# The bits of an f64.
+fn bits(x: f64): i64 {
+    var b: i64[1];
+    var p: *f64 = &b;
+    p[0] = x;
+    return b[0];
+}
+
+# Vectors whose products and sums are whole numbers, so that no rounding is in them.
+fn test_hisab() {
+    test_group("hisab");
+    var a = hvec3_new(1.0, -2.0, 3.0);
+    var b = hvec3_new(4.0, 5.0, 6.0);
+    var dot: f64 = hvec3_dot(a, b);
+    assert(dot == 12.0, "(1, -2, 3) · (4, 5, 6) is 4 - 10 + 18");
+    var c = hvec3_cross(a, b);
+    var x: f64 = HVec3_x(c);
+    var y: f64 = HVec3_y(c);
+    var z: f64 = HVec3_z(c);
+    assert(x == -27.0 && y == 6.0 && z == 13.0, "and their cross product is (-27, 6, 13)");
+    return 0;
+}
+
+# D3 needs e to a power for the follow camera: 1 - e^(-5) is how far it has come in a second (C1 in the port plan).
+fn test_ganita() {
+    test_group("ganita");
+    var e: f64 = ganita_f64_exp_cr(-5.0);
+    # e^-5 = 0.0067379469990854670966..., and the f64 nearest to it is 0x3F7B993FE00D5376.
+    assert_eq(bits(e), 0x3F7B993FE00D5376, "e^(-5) is the f64 nearest to the exact value");
+    var root: f64 = f64_sqrt(2.0);
+    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "and so is the square root of 2");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_hisab();
+    test_ganita();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

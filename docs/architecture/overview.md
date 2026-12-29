@@ -1,5 +1,8 @@
 # Kiran Architecture
 
+> This describes the Rust crate 1.1.0, which is being ported ([port plan](../development/kiran-port-plan.md)). What changes in 2.0.0: components have registered ids
+> ([ADR 007](../adr/007-component-ids-and-order.md)), each feature is a bundle of its own (plan §4.1), and there is no `full`. The page is rewritten as the modules arrive.
+
 ## Overview
 
 Kiran is an AI-native game engine that orchestrates AGNOS shared crates into a unified development framework. It owns the ECS, game loop, scene management, and integration layer — delegating physics, rendering, audio, networking, and scripting to specialized crates.

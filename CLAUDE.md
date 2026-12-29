@@ -1,151 +1,102 @@
 # Kiran — Claude Code Instructions
 
+> **Core rule**: this file is **preferences, process, and procedures**, durable rules that change rarely. Volatile state (current version, port progress, test
+> counts, consumers) lives in [`docs/development/state.md`](docs/development/state.md). Do not inline state here.
+
 ## Project Identity
 
-**Kiran** (Sanskrit: ray of light) — AI-native game engine — ECS, game loop, scene, audio, physics, rendering, scripting, multiplayer, profiling, asset pipeline
+**Kiran** (Sanskrit: ray of light) — AI-native game engine: ECS, game loop, scene, audio, physics, rendering, scripting, multiplayer, profiling, asset pipeline
 
-- **Type**: Flat crate with binary (CLI)
+- **Type**: Flat library (Cyrius) with a program (`kiran run`, `kiran check`), being ported from the Rust crate 1.1.0 as 2.0.0
 - **License**: GPL-3.0-only
-- **Version**: 1.1.0
+- **Language**: Cyrius. The toolchain is pinned in `cyrius.cyml` `[package].cyrius`
+- **Version**: `VERSION` at the project root is the source of truth. Don't inline the number here
+- **What is ported**: kiran 1.1.0 (tag `1.1.0`), frozen in `rust-old/`. It says *which* features there are, and is run for one purpose only: to print its side of a conflict
+- **What is right**: exact mathematics and cited sources, within one limit for every function ([ADR 006](docs/adr/006-one-error-limit.md))
+- **Plan of record**: [`docs/development/kiran-port-plan.md`](docs/development/kiran-port-plan.md), with the ADRs in [`docs/adr/`](docs/adr/)
 
 ## Consumers
 
-joshua (simulation layer), salai (editor)
+joshua (simulation layer), salai (editor). Both use the Rust crate 1.x.
 
-**Composes**: hisab (math), impetus (physics), soorat (rendering), dhvani (audio), prakash (optics), majra (multiplayer), kavach (scripting)
+**Composes**: hisab (math), impetus (physics), soorat (rendering), dhvani (audio), prakash (optics), majra (multiplayer), kavach (scripting), and the others in the plan's §1.3
 
-**Modules**: world, scene, input, render, gpu, audio, physics, net, script, ai, reload, profiler, asset
-## Development Process
+## Quick Start
 
-### P(-1): Scaffold Hardening (before any new features)
+```sh
+cyrius deps                                # vendors lib/, hisab included
+cyrius build src/main.cyr build/kiran
+cyrius test                                # tests/*.tcyr; also with --bounds, --aarch64 (qemu) and --win (wine)
+```
 
-0. Read roadmap, CHANGELOG, and open issues — know what was intended before auditing what was built
-1. Test + benchmark sweep of existing code
-2. Cleanliness check: `cargo fmt --check`, `cargo clippy --all-features --all-targets -- -D warnings`, `cargo audit`, `cargo deny check`, `RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps`
-3. Get baseline benchmarks (`./scripts/bench-history.sh`)
-4. Internal deep review — gaps, optimizations, security, logging/errors, docs
-5. External research — domain completeness, missing capabilities, best practices, world-class accuracy
-6. Cleanliness check — must be clean after review
-7. Additional tests/benchmarks from findings
-8. Post-review benchmarks — prove the wins
-9. Repeat if heavy
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development process and the cleanliness check.
 
-### Work Loop / Working Loop (continuous)
+## Porting rules
 
-1. Work phase — new features, roadmap items, bug fixes
-2. Cleanliness check: `cargo fmt --check`, `cargo clippy --all-features --all-targets -- -D warnings`, `cargo audit`, `cargo deny check`, `RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps`
-3. Test + benchmark additions for new code
-4. Run benchmarks (`./scripts/bench-history.sh`)
-5. Internal review — performance, memory, security, throughput, correctness
-6. Cleanliness check — must be clean after audit
-7. Deeper tests/benchmarks from audit observations
-8. Run benchmarks again — prove the wins
-9. If audit heavy → return to step 5
-10. Documentation — update CHANGELOG, roadmap, docs
-11. Version check — VERSION, Cargo.toml, recipe all in sync
-12. Return to step 1
+- **Accuracy wins a conflict.** Each one is a row with both values. One that changes behaviour, and not only digits, goes to the maintainer before it is built
+- **One error limit, 1 ulp of the exact result in the stored format, never raised.** A function that misses it is not shipped
+- **The oracle comes first**, and shares no code with the port: MPFR in C++ for functions, exact fractions in Python for state and decisions
+- **A golden value is never what Rust printed**, and no Rust goes into the tooling
+- **Running sums are exact** ([ADR 008](docs/adr/008-exact-running-sums.md)); **every order is the entities' index or that of first registration** ([ADR 007](docs/adr/007-component-ids-and-order.md))
+- **Everything ports.** What doesn't has a written reason. Models documented as simplified are ported as they are; better ones go on the list for later (plan §3.5)
+- **Three targets at every milestone, with the same bits**: x86_64 ELF, x86_64 PE (wine) and aarch64 (qemu)
+- **One phase at a time**, in the plan's order (§6). Each ends with its tests, documents and a CHANGELOG entry, and with a request to commit before the next one starts
+- An upstream gap gets a local stand-in marked `UPSTREAM(Ln)` and a row in the plan's §9
 
-### Task Sizing
+## Cyrius rules
 
-- **Low/Medium effort**: Batch freely — multiple items per work loop cycle
-- **Large effort**: Small bites only — break into sub-tasks, verify each before moving to the next. Never batch large items together
-- **If unsure**: Treat it as large. Smaller bites are always safer than overcommitting
+- **Enums are append-only** `KIRAN_*` integers, never renumbered
+- **`#must_use`** on all pure functions, and on whatever returns an error code
+- **No abort path in library code**: no `panic`, `unwrap` or `assert_fatal` in `src/`. Whatever allocates can fail, and says so
+- **Names**: `kiran_*` functions, `Kiran*` structs, `_kiran_*` for what is private, `KIRAN_*` constants
+- No `src/` file includes another; the order is `[lib] modules` in `cyrius.cyml`
+- A stdlib module joins the manifest with its first caller, a dependency in the phase that first needs it, optional and behind its feature
+- **Round once**: a value becomes f32 where it is stored or returned, and nowhere before
+- **`cyrius test` must be warning-free**, not just passing. Every float type diagnostic is a bug
+- Test suites are named by topic, never by sequence. A test that ports Rust tests names them in its comment
 
-### Refactoring
+## Key Principles
 
-- Refactor when the code tells you to — duplication, unclear boundaries, performance bottlenecks
-- Never refactor speculatively. Wait for the third instance before extracting an abstraction
-- Refactoring is part of the work loop, not a separate phase. If a review (step 5) reveals structural issues, refactor before moving to step 6
-- Every refactor must pass the same cleanliness + benchmark gates as new code
-
-### Key Principles
-
-- **Never skip benchmarks.** Numbers don't lie. The CSV history is the proof.
-- **Tests + benchmarks are the way.** Minimum 80%+ coverage target.
-- **Own the stack.** If an AGNOS crate wraps an external lib, depend on the AGNOS crate.
-- **No magic.** Every operation is measurable, auditable, traceable.
-- **`#[non_exhaustive]`** on all public enums.
-- **`#[must_use]`** on all pure functions.
-- **`#[inline]`** on hot-path functions.
-- **`write!` over `format!`** — avoid temporary allocations.
-- **Cow over clone** — borrow when you can, allocate only when you must.
-- **Vec arena over HashMap** — when indices are known, direct access beats hashing.
-- **Feature-gate optional deps** — consumers pull only what they need.
-- **tracing on all operations** — structured logging for audit trail.
+- **Never skip benchmarks.** Numbers don't lie. A claim of a speedup carries its numbers
+- **Tests + benchmarks are the way.** Minimum 80%+ coverage
+- **Own the stack.** Vectors are hisab's, rigid bodies impetus's, and so on
+- **No magic.** Every operation is measurable, auditable, traceable
+- **Refactor when the code tells you to**, never speculatively. Wait for the third instance before extracting an abstraction
+- **Large effort in small bites.** Break it into parts and verify each before the next. If unsure, treat it as large
 
 ## DO NOT
-- **Do not commit or push** — the user handles all git operations (commit, push, tag)
 
+- **Do not commit or push** — the user handles all git operations (commit, push, tag); this includes `git add`, `git mv` and anything that stages
 - **NEVER use `gh` CLI** — use `curl` to GitHub API only
+- **Do not move a pin**, of cyrius or of a dependency, or propose to: the user does that, for all projects together
+- **Do not edit `rust-old/`** — it is the frozen specification
+- Do not modify `lib/` (vendored by `cyrius deps`)
 - Do not add unnecessary dependencies — keep it lean
-- Do not `unwrap()` or `panic!()` in library code
 - Do not skip benchmarks before claiming performance improvements
-- Do not commit `target/` or `Cargo.lock` (library crates only)
+- **Do not update VERSION without explicit user permission**
 
 ## Documentation Structure
 
 ```
-Root files (required):
-  README.md          — quick start, features, dependency stack, consumers, license
-  CHANGELOG.md       — per-version changes (Added/Changed/Fixed/Removed)
-  CLAUDE.md          — this file (development process, principles, DO NOTs)
-  CONTRIBUTING.md    — fork, branch, make check, PR workflow
-  SECURITY.md        — supported versions, scope, reporting
-  CODE_OF_CONDUCT.md — Contributor Covenant
-  LICENSE            — GPL-3.0-only
+README.md, CHANGELOG.md, CLAUDE.md, CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, LICENSE
 
-docs/ (required):
-  architecture/
-    overview.md      — module map, data flow, consumers, dependency stack
-    math.md          — (if applicable) mathematical reference for algorithms/formulas
-  development/
-    roadmap.md       — completed items, backlog, future features (demand-gated), v1.0 criteria
-
-docs/ (when earned — not scaffolded empty):
-  adr/
-    NNN-title.md     — architectural decision records (when non-obvious choices are made)
-  development/
-    threat-model.md  — attack surface, mitigations (when security-relevant)
-    dependency-watch.md — deps to monitor for updates/CVEs
-  guides/
-    usage.md         — patterns, philosophy, code examples
-    testing.md       — test count, coverage, testing patterns
-
-ADR format:
-  # NNN — Title
-  ## Status: Accepted/Superseded
-  ## Context: Why this decision was needed
-  ## Decision: What we chose
-  ## Consequences: Trade-offs, what changes
+docs/
+  adr/NNN-title.md                   — why something was decided (from template.md)
+  architecture/overview.md           — module map, data flow, consumers
+  architecture/NNN-title.md          — what is non-obvious about the code
+  development/kiran-port-plan.md     — the plan of record
+  development/state.md               — live state: each phase's status and checks
+  development/roadmap.md             — open work
+  development/conflicts.md           — every conflict with 1.1.0, with both values (from phase 0.4)
+  development/threat-model.md        — attack surface and mitigations
+  guides/                            — how to do something
+  examples/                          — programs that run
 ```
 
 ## CHANGELOG Format
 
-Follow [Keep a Changelog](https://keepachangelog.com/):
+Follow [Keep a Changelog](https://keepachangelog.com/): `Added`, `Changed`, `Fixed`, `Removed`, `Security`, `Performance`.
 
-```markdown
-# Changelog
-
-## [Unreleased]
-### Added — new features
-### Changed — changes to existing features
-### Fixed — bug fixes
-### Removed — removed features
-### Security — vulnerability fixes
-### Performance — benchmark-proven improvements (include numbers)
-
-## [X.Y.Z] - YYYY-MM-DD
-### Added
-- **module_name** — what was added and why
-### Changed
-- item: old behavior → new behavior
-### Fixed
-- issue description (root cause → fix)
-### Performance
-- benchmark_name: before → after (−XX%)
-```
-
-Rules:
 - Every PR/commit that changes behavior gets a CHANGELOG entry
 - Performance claims MUST include benchmark numbers
 - Breaking changes get a **Breaking** section with migration guide
