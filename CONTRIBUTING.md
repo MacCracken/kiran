@@ -12,7 +12,7 @@ cyrius build src/main.cyr build/kiran
 cyrius test
 ```
 
-You need the Cyrius toolchain at the version pinned in `cyrius.cyml`. The runs for the other targets need `qemu-aarch64` and `wine`. From phase 0.3 on, the oracle needs Python 3, MPFR and a C++ compiler. No Rust.
+You need the Cyrius toolchain at the version pinned in `cyrius.cyml`. The runs for the other targets need `qemu-aarch64` and `wine`. The [oracle](docs/guides/oracle.md) needs Python 3, GMP, MPFR and a C++ compiler. No Rust.
 
 ## Development process
 
@@ -35,6 +35,7 @@ cyrius test                                # must be free of warnings, not just 
 cyrius test --bounds
 cyrius test --aarch64
 cyrius test --win                          # wine can lose output and still exit 0: read the summary lines
+python3 scripts/oracle/cross.py            # if you touched the oracle; also exact_check.py and faults.py
 ```
 
 ## Tests

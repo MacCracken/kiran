@@ -1,0 +1,519 @@
+"""The references: what the functions of kiran compute, written from their documentation and from cited sources in exact
+arithmetic (exact.py). Never from the order in which Rust computes, and never from the port.
+
+REFS has one entry for each function: where it is in 1.1.0, the kinds of its arguments and results, and the function that
+works out the exact results. A kind is f (f32), d (f64), i (a whole number) or s (a decimal as it stands in a file); a digit
+in front repeats it, and a star behind takes all that is left. Numbers go in as their bits and come out as fractions or
+Reals; decisions are whole numbers.
+
+second.cpp has the same functions by another way, and cross.py holds the two against each other.
+
+A constant is the decimal that its source prints (the plan, section 3.1), so 0.606 is 606/1000.
+
+    scripts/oracle/refs.py                                       lists the references
+    scripts/oracle/refs.py camera.projection_matrix 1 1.5 0.1 100    prints one's results for these arguments, as they are stored
+    scripts/oracle/refs.py net.contains 0 0 0 0x40a00000 3 4 0       an argument may be given as its bits as well
+"""
+import collections, re, sys
+from fractions import Fraction as Q
+
+from exact import F32, F64, cos, exp, less, pi, power, sin, sqrt, tan, whole
+
+Ref = collections.namedtuple("Ref", "name rust args out work")
+REFS = {}
+
+
+def ref(name, rust, args, out):
+    def keep(work):
+        REFS[name] = Ref(name, rust, args, out, work)
+        return work
+    return keep
+
+
+def kinds(text, count):
+    """The kinds of `count` arguments, one letter each: "3fd*" with 6 is fffddd."""
+    out, rest = "", None
+    for n, k, star in re.findall(r"(\d*)([fdis])(\*?)", text):
+        if star:
+            rest = (n and int(n) or 1) * k
+        else:
+            out += k * (int(n) if n else 1)
+    while rest and len(out) < count:
+        out += rest
+    assert len(out) == count, (text, count)
+    return out
+
+
+def results(name, bits):
+    """The exact results of a function for arguments given as bits."""
+    r = REFS[name]
+    values = [{"f": F32.value, "d": F64.value, "i": int, "s": Q}[k](b) for k, b in zip(kinds(r.args, len(bits)), bits)]
+    return r.work(*values)
+
+
+D = Q                                                # a constant from its decimal: D("0.606")
+
+
+def cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def dot(a, b):
+    return sum((x * y for x, y in zip(a, b)), Q(0))
+
+
+def limited(x, low, high):
+    """x, not below `low`, and then not above `high`, whichever way round the two are."""
+    return min(max(x, low), high)
+
+
+def times(a, b):
+    """The product of two 4 × 4 matrices by columns."""
+    return [sum((a[4 * k + r] * b[4 * c + k] for k in range(4)), Q(0)) for c in range(4) for r in range(4)]
+
+
+# ── render.rs ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("camera.default", "Camera::default", "", "2f")
+def _():
+    return [pi / 3, Q(16, 9)]                        # a view 60 degrees high, 16 to 9
+
+
+def view(p, target, up):
+    """The matrix from the world to the camera: its rows are the directions right, up and back. All of their components are
+    a fraction over a root of a fraction, so what is 0 is known to be 0."""
+    d = [b - a for a, b in zip(p, target)]
+    if not any(d):
+        d = [Q(0), Q(0), Q(-1)]
+    side = cross(d, up)
+    if not any(side):
+        # Some other direction that is upright to d: Duff and others, "Building an Orthonormal Basis, Revisited", JCGT 2017,
+        # which is what 1.1.0 takes.
+        n = 1 / sqrt(dot(d, d))
+        x, y, z = (a * n for a in d)
+        s = 1 if d[2] >= 0 else -1
+        a = -1 / (s + z)
+        up = [x * y * a, s + y * y * a, -y]
+        f = [x, y, z]
+        side = cross(f, up)
+        n = 1 / sqrt(dot(side, side))
+        right = [a * n for a in side]
+        above = cross(right, f)
+        back = [-a for a in f]
+    else:
+        above = cross(side, d)
+        length, across = sqrt(dot(d, d)), sqrt(dot(side, side))
+        right = [a / across for a in side]
+        both = sqrt(dot(d, d) * dot(side, side))
+        above = [a / both for a in above]
+        back = [-a / length for a in d]
+        move = [-dot(side, p) / across, -dot(cross(side, d), p) / both, dot(d, p) / length]
+        return [x for c in range(3) for x in (right[c], above[c], back[c], Q(0))] + move + [Q(1)]
+    move = [-dot(r, p) for r in (right, above, back)]
+    return [x for c in range(3) for x in (right[c], above[c], back[c], Q(0))] + move + [Q(1)]
+
+
+def perspective(fov, aspect, near, far):
+    """Right-handed, depth from 0 at the near plane to 1 at the far one."""
+    h = 1 / tan(fov / 2)
+    r = far / (near - far)
+    o = Q(0)
+    return [h / aspect, o, o, o, o, h, o, o, o, o, r, Q(-1), o, o, r * near, o]
+
+
+@ref("camera.view_matrix", "Camera::view_matrix", "3f3f3f", "16f")
+def _(*a):
+    return view(a[:3], a[3:6], a[6:])
+
+
+@ref("camera.projection_matrix", "Camera::projection_matrix", "4f", "16f")
+def _(*a):
+    return perspective(*a)
+
+
+@ref("camera.view_projection", "Camera::view_projection", "3f3f3f4f", "16f")
+def _(*a):
+    return times(perspective(*a[9:]), view(a[:3], a[3:6], a[6:9]))
+
+
+@ref("ortho.projection_matrix", "OrthoCamera::projection_matrix", "6f", "16f")
+def _(left, right, bottom, top, near, far):
+    o, w, h, r = Q(0), right - left, top - bottom, 1 / (near - far)
+    return [2 / w, o, o, o, o, 2 / h, o, o, o, o, r, o, -(left + right) / w, -(top + bottom) / h, r * near, Q(1)]
+
+
+@ref("aabb.from_center", "AABB::from_center", "6f", "6f")
+def _(*a):
+    c, h = a[:3], [abs(x) for x in a[3:]]
+    return [x - y for x, y in zip(c, h)] + [x + y for x, y in zip(c, h)]
+
+
+@ref("aabb.center", "AABB::center", "6f", "3f")
+def _(*a):
+    return [(x + y) / 2 for x, y in zip(a[:3], a[3:])]
+
+
+def seen(m, low, high):
+    """0 if all of the box lies beyond one of the six planes: -w <= x <= w, -w <= y <= w, 0 <= z <= w."""
+    corners = [[(low, high)[k >> i & 1][i] for i in range(3)] for k in range(8)]
+    clips = [[sum((m[4 * c + r] * p[c] for c in range(3)), m[12 + r]) for r in range(4)] for p in corners]
+    planes = [lambda c: c[0] + c[3], lambda c: c[3] - c[0], lambda c: c[1] + c[3], lambda c: c[3] - c[1], lambda c: c[2], lambda c: c[3] - c[2]]
+    return [int(not any(all(less(plane(c), 0) for c in clips) for plane in planes))]
+
+
+@ref("aabb.is_visible", "AABB::is_visible, for the matrix that is given", "16f6f", "i")
+def _(*a):
+    return seen(a[:16], a[16:19], a[19:])
+
+
+@ref("aabb.is_visible_from", "AABB::is_visible, for the camera itself", "3f3f3f4f6f", "i")
+def _(*a):
+    return seen(times(perspective(*a[9:13]), view(a[:3], a[3:6], a[6:9])), a[13:16], a[16:])
+
+
+@ref("orbit.rotate", "OrbitController::rotate, again and again", "4f2f*", "2f")
+def _(yaw, pitch, low, high, *turns):
+    for a, b in zip(turns[::2], turns[1::2]):
+        yaw, pitch = yaw + a, limited(pitch + b, low, high)
+    return [yaw, pitch]
+
+
+@ref("orbit.zoom", "OrbitController::zoom, again and again", "3ff*", "f")
+def _(distance, low, high, *steps):
+    for s in steps:
+        distance = limited(distance - s, low, high)
+    return [distance]
+
+
+@ref("orbit.apply", "OrbitController::apply", "6f", "3f")
+def _(distance, yaw, pitch, *target):
+    way = [cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw)]
+    return [t + distance * w for t, w in zip(target, way)]
+
+
+@ref("fly.directions", "FlyController::forward and right", "2f", "6f")
+def _(yaw, pitch):
+    return [cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw), -cos(yaw), Q(0), sin(yaw)]
+
+
+@ref("fly.fly", "FlyController::fly, n times", "3f3f4fi", "6f")
+def _(speed, yaw, pitch, x, y, z, forward, right, up, dt, n):
+    f = [cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw)]
+    r = [-cos(yaw), Q(0), sin(yaw)]
+    way = n * speed * dt
+    at = [p + way * (a * forward + b * right + c * up) for p, a, b, c in zip((x, y, z), f, r, (0, 1, 0))]
+    return at + [p + a for p, a in zip(at, f)]
+
+
+@ref("follow.follow", "FollowController::follow, n times, with the exponential of D3", "f3f3f3ffi", "3f")
+def _(smoothing, *a):
+    offset, at, target, dt, n = a[:3], a[3:6], a[6:9], a[9], a[10]
+    left = exp(-max(smoothing * dt, Q(0))) ** n      # each frame leaves this part of the way that the last one left
+    return [t + o + (p - t - o) * left for p, t, o in zip(at, target, offset)]
+
+
+# ── scene.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def placed(sx, sy, sz, x, y, z, w, px, py, pz):
+    """Scale, then the turn of a quaternion, then the position."""
+    turn = [[1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
+            [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
+            [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]]
+    return [s * a for s, axis in zip((sx, sy, sz), turn) for a in axis + [Q(0)]] + [px, py, pz, Q(1)]
+
+
+@ref("transform.matrix", "Transform::matrix", "10f", "16f")
+def _(*a):
+    return placed(*a)
+
+
+@ref("transform.propagate", "propagate_transforms, the last of a chain", "10f*", "16f")
+def _(*a):
+    m = placed(*a[:10])
+    for k in range(10, len(a), 10):
+        m = times(m, placed(*a[k:k + 10]))
+    return m
+
+
+@ref("nav.reached", "NavAgent::step: whether a waypoint is within the arrival radius", "5f", "i")
+def _(x, y, tx, ty, radius):
+    return [int((tx - x) ** 2 + (ty - y) ** 2 <= radius ** 2)]
+
+
+@ref("scene.number_f32", "SceneDefinition: a decimal that is kept as f32", "s", "f")
+def _(decimal):
+    return [decimal]
+
+
+@ref("scene.number_f64", "SceneDefinition: a decimal that is kept as f64 (D5)", "s", "d")
+def _(decimal):
+    return [decimal]
+
+
+# ── world.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("clock.steps", "GameClock: all ticks, consuming what is due after each", "dd*", "dii")
+def _(step, *ticks):
+    elapsed = left = Q(0)
+    done = longest = 0
+    for dt in ticks:
+        dt = max(dt, Q(0))
+        elapsed, left = elapsed + dt, left + dt
+        due = 0
+        while left >= step:
+            left, due = left - step, due + 1
+        done, longest = done + due, max(longest, due)
+    return [elapsed, done, longest]
+
+
+@ref("clock.steps_at_rate", "kiran_clock_with_rate (D4): a step is seconds/steps", "iid*", "i")
+def _(steps, seconds, *ticks):
+    left, done = Q(0), 0
+    for dt in ticks:
+        left += max(dt, Q(0)) * steps
+        while left >= seconds:
+            left, done = left - seconds, done + 1
+    return [done]
+
+
+# ── animation.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("anim.tick", "AnimState::tick: a blend that begins with the first tick", "3ff*", "iff")
+def _(duration, speed, next_speed, *ticks):
+    ended, time, blend = 0, Q(0), Q(0)
+    for k, dt in enumerate(ticks, 1):
+        dt = max(dt, Q(0))
+        if ended:
+            time += dt * next_speed
+            continue
+        blend += dt
+        time += dt * speed
+        if blend >= max(duration, Q(0)):
+            ended, time = k, (blend - max(duration, Q(0))) * next_speed  # what is left of the tick is the new clip's
+    return [ended, time, Q(0) if ended else blend / duration]
+
+
+# ── audio.rs, acoustics.rs ───────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("sound.step_fade", "SoundSource::step_fade: the volume, the fade, and the tick on which it stops", "2fi2f*", "ffi")
+def _(fade, volume, out, *steps):
+    stopped = 0
+    for k, (dt, duration) in enumerate(zip(steps[::2], steps[1::2]), 1):
+        step = max(dt, Q(0)) / duration if duration > 0 else Q(1)
+        fade = max(fade - step, Q(0)) if out else min(fade + step, Q(1))
+        if out and fade == 0 and not stopped:
+            stopped = k
+    return [volume * fade, fade, stopped]
+
+
+@ref("sound.spatial_gain", "AudioEngine::spatial_gain", "2f", "f")
+def _(distance, most):
+    return [limited(1 - distance / most, Q(0), Q(1)) if distance < most and most != 0 else Q(int(distance < most))]
+
+
+@ref("sound.spatial_pan", "AudioEngine::spatial_pan", "2f", "f")
+def _(x, most):
+    return [limited(x / most, Q(-1), Q(1)) if most > 0 else Q(0)]
+
+
+@ref("sound.effective", "MixBusVolumes::effective", "2f", "f")
+def _(bus, master):
+    return [bus * master]
+
+
+def speed_of_sound(celsius):
+    return D("331.3") + D("0.606") * celsius         # the simplified law that goonj documents (the plan, section 3.5)
+
+
+@ref("acoustics.speed_of_sound", "goonj::speed_of_sound", "f", "f")
+def _(celsius):
+    return [speed_of_sound(celsius)]
+
+
+@ref("acoustics.doppler", "AcousticsEngine::doppler_at_temp", "4f", "f")
+def _(hz, source, listener, celsius):
+    c = speed_of_sound(celsius)
+    return [hz * (c + listener) / (c + source)]
+
+
+@ref("acoustics.distance_attenuation", "AcousticsEngine::distance_attenuation", "2f", "f")
+def _(power_, distance):
+    return [power_ / (4 * pi * distance * distance) if distance > 0 else Q(0)]
+
+
+@ref("acoustics.rt60", "RoomAcoustics: Sabine's reverberation time", "2f", "f")
+def _(volume, absorption):
+    return [D("0.161") * volume / absorption]
+
+
+@ref("acoustics.room", "RoomAcoustics::from_room: the volume that the walls enclose, and the reverberation time", "f9f*", "2f")
+def _(absorbs, *a):
+    """The walls as triangles, all wound the same way round, and what part of the sound they absorb."""
+    volume, area = Q(0), Q(0)
+    for k in range(0, len(a), 9):
+        p, q, r = a[k:k + 3], a[k + 3:k + 6], a[k + 6:k + 9]
+        volume += dot(p, cross(q, r)) / 6            # the tetrahedron between the triangle and the origin, with its sign
+        n = cross([x - y for x, y in zip(q, p)], [x - y for x, y in zip(r, p)])
+        area += sqrt(dot(n, n)) / 2
+    return [abs(volume), D("0.161") * abs(volume) / (area * absorbs)]
+
+
+@ref("acoustics.absorption", "AcousticsEngine::atmospheric_absorption_at, dB/m at one atmosphere", "3f", "f")
+def _(hz, humidity, celsius):
+    """ISO 9613-1:1993, equations 3 to 5 and B.1 to B.3, with the constants as it prints them."""
+    t = celsius + D("273.15")
+    t0, triple = D("293.15"), D("273.16")
+    saturation = power(Q(10), D("-6.8346") * power(triple / t, D("1.261")) + D("4.6151"))
+    h = humidity * saturation
+    oxygen = 24 + 40400 * h * (D("0.02") + h) / (D("0.391") + h)
+    nitrogen = power(t / t0, Q(-1, 2)) * (9 + 280 * h * exp(D("-4.170") * (power(t / t0, Q(-1, 3)) - 1)))
+    f2 = hz * hz
+    relaxed = D("0.01275") * exp(D("-2239.1") / t) / (oxygen + f2 / oxygen) + D("0.1068") * exp(D("-3352.0") / t) / (nitrogen + f2 / nitrogen)
+    return [D("8.686") * f2 * (D("1.84e-11") * power(t / t0, Q(1, 2)) + power(t / t0, Q(-5, 2)) * relaxed)]
+
+
+# ── net.rs ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("net.interpolate", "NetInterpolation: set, advance by each step, current", "6ff*", "fi3f")
+def _(*a):
+    start, end, alpha = a[:3], a[3:6], Q(0)
+    for s in a[6:]:
+        alpha = min(alpha + max(s, Q(0)), Q(1))
+    return [alpha, int(alpha == 1)] + [p + (q - p) * alpha for p, q in zip(start, end)]
+
+
+@ref("net.contains", "InterestArea::contains", "7f", "i")
+def _(*a):
+    center, radius, p = a[:3], a[3], a[4:]
+    return [int(radius >= 0 and sum((x - y) ** 2 for x, y in zip(p, center)) <= radius ** 2)]
+
+
+@ref("net.check_prediction", "PredictionBuffer::check_prediction", "7f", "if")
+def _(*a):
+    server, predicted, threshold = a[:3], a[3:6], a[6]
+    far2 = sum((x - y) ** 2 for x, y in zip(server, predicted))
+    wrong = threshold < 0 or far2 > threshold ** 2
+    return [int(wrong), sqrt(far2) if wrong else Q(0)]
+
+
+@ref("net.clock_sync", "ClockSync: samples of (sent, server, received), then both conversions", "d3d*", "4d")
+def _(local, *samples):
+    offset = trip = None
+    for sent, server, received in zip(samples[::3], samples[1::3], samples[2::3]):
+        t = received - sent
+        if t < 0:
+            continue
+        o = server + t / 2 - received
+        offset, trip = (o, t) if offset is None else (offset * Q(9, 10) + o / 10, trip * Q(9, 10) + t / 10)
+    offset, trip = offset or Q(0), trip or Q(0)
+    return [offset, trip, local + offset, local - offset]
+
+
+# ── gpu.rs, pool.rs, profiler.rs ─────────────────────────────────────────────────────────────────────────────────────
+
+@ref("grading.exposure", "ColorGrading: a pixel after the exposure", "fi", "i")
+def _(stops, pixel):
+    if abs(stops) <= Q(1, 1 << 23):
+        return [pixel]
+    return [min(whole(pixel * power(Q(2), stops) + Q(1, 2)), 255)] if stops.denominator != 1 else [min(int(pixel * Q(2) ** int(stops) + Q(1, 2)), 255)]
+
+
+@ref("histogram.average", "FrameHistogram::average_luminance, is_underexposed, is_overexposed", "d*", "dii")
+def _(*bins):
+    mean = sum((Q(i, 255) * v for i, v in enumerate(bins)), Q(0))
+    return [mean, int(mean < D("0.2")), int(mean > D("0.8"))]
+
+
+@ref("simd.sum", "SimdVec::sum", "f*", "f")
+def _(*a):
+    return [sum(a, Q(0))]
+
+
+@ref("simd.dot", "SimdVec::dot", "2f*", "f")
+def _(*a):
+    return [dot(a[::2], a[1::2])]
+
+
+@ref("profiler.average_fps", "FrameProfiler::average_fps, of frames in nanoseconds", "i*", "d")
+def _(*frames):
+    return [Q(10**9 * len(frames), sum(frames))]
+
+
+@ref("profiler.default_limit", "FrameProfiler::default: a frame at 60 Hz, in milliseconds", "", "d")
+def _():
+    return [Q(1000, 60)]
+
+
+@ref("profiler.system_average", "FrameProfiler: the running average of a system, in nanoseconds", "i*", "d")
+def _(first, *later):
+    mean = Q(first)
+    for t in later:
+        mean += (t - mean) / 10
+    return [mean]
+
+
+@ref("profiler.slow_percentage", "FrameProfiler::slow_frame_percentage", "ii", "d")
+def _(slow, total):
+    return [Q(100 * slow, total)]
+
+
+# ── fluids.rs, dynamics.rs, biology.rs, physics.rs ───────────────────────────────────────────────────────────────────
+
+@ref("fluid.emit", "FluidEmitter::particles_to_emit: the last tick's, and all", "fif*", "ii")
+def _(rate, most, *ticks):
+    waiting, last, total = Q(0), 0, 0
+    for dt in ticks:
+        waiting += max(rate * dt, Q(0))
+        last = int(waiting)
+        waiting -= last
+        last = min(last, most)
+        total += last
+    return [last, total]
+
+
+@ref("fluid.buoyancy", "FluidBody::compute_buoyancy", "fd3df", "3f")
+def _(volume, density, x, y, z, part):
+    weight = density * volume * limited(part, Q(0), Q(1))
+    return [-g * weight for g in (x, y, z)]
+
+
+@ref("thermal.apply_heat", "ThermalBody::apply_heat, again and again", "3dd*", "d")
+def _(kelvin, specific, mass, *joules):
+    for e in joules:
+        kelvin = max(kelvin + e / (mass * specific), Q(0))
+    return [kelvin]
+
+
+@ref("plant.mature", "PlantState::mature: leaf, stem and root", "d", "3d")
+def _(height):
+    return [D("0.1") * height, D("0.5") * height, D("0.3") * height]
+
+
+@ref("plant.total_mass", "PlantState::above_ground_mass and total_mass", "3d", "2d")
+def _(leaf, stem, root):
+    return [leaf + stem, leaf + stem + root]
+
+
+@ref("physics.debug_shape", "PhysicsEngine::debug_shapes: where a collider is", "7d", "3d")
+def _(x, y, z, turn, ox, oy, oz):
+    s, c = sin(turn), cos(turn)
+    return [x + ox * c - oy * s, y + ox * s + oy * c, z + oz]
+
+
+def main():
+    if len(sys.argv) == 1:
+        for r in REFS.values():
+            print(f"{r.name:28}{r.args:16}{r.out:8}{r.rust}")
+        return
+    name, words = sys.argv[1], sys.argv[2:]
+    if name not in REFS:
+        sys.exit(f"there is no reference {name}")
+    forms = {"f": F32, "d": F64}
+    bits = [w if k == "s" else int(w, 0) if k == "i" or w.startswith("0x") else forms[k].text(w) for k, w in zip(kinds(REFS[name].args, len(words)), words)]
+    out = results(name, bits)
+    for i, (k, x) in enumerate(zip(kinds(REFS[name].out, len(out)), out)):
+        print(i, x if k == "i" else forms[k].show(forms[k].nearest(x)))
+
+
+if __name__ == "__main__":
+    main()

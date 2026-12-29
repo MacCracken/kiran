@@ -80,6 +80,21 @@ jobs:
           ! grep 'warning:' build/test.log
           grep -E '^[0-9]+ passed, 0 failed \(' build/test.log
 
+  oracle:
+    name: The oracle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+
+      - name: Two methods, and faults planted in the first (docs/guides/oracle.md)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends g++ libgmp-dev libmpfr-dev >/dev/null
+          python3 scripts/oracle/exact_check.py
+          python3 scripts/oracle/cross.py
+          python3 scripts/oracle/faults.py
+
   hygiene:
     name: Build and hygiene
     runs-on: ubuntu-latest

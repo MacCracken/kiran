@@ -1,0 +1,65 @@
+# The oracle
+
+It says what a function of kiran has to give: the exact result, and which f32 or f64 is nearest to it. The port's tests take their expected values from here, and its accuracy is measured against it
+([ADR 006](../adr/006-one-error-limit.md)). It shares no code with the port, and nothing in it comes from what Rust printed.
+
+You need Python 3, and for the second method g++, GMP and MPFR (`libgmp-dev` and `libmpfr-dev` on Debian).
+
+## Ask for a value
+
+```sh
+python3 scripts/oracle/refs.py                                         # lists the references
+python3 scripts/oracle/refs.py camera.projection_matrix 1 1.5 0.1 100  # the results as they are stored: bits and decimal
+```
+
+## How it is checked
+
+| File in `scripts/oracle/` | What it is |
+|---|---|
+| `exact.py` | Exact fractions, and real numbers (√, e^x, ln, sin, cos, tan, π) as bounds that are proven and can be made as narrow as one likes. A result is rounded only when both bounds round to the same number |
+| `exact_check.py` | Holds `exact.py` against Python's own rounding, known digits and identities |
+| `refs.py` | **The first method**: one reference for each function, written from its documentation or a cited source |
+| `second.cpp` | **The second method**, with GMP and MPFR: the same results derived in another way |
+| `cross.py` | Holds the two against each other, on random input, on edges, and on the conflicts of the [port plan](../development/kiran-port-plan.md), §3.3 |
+| `faults.py` | Plants faults in the first method and sees whether `cross.py` notices each |
+
+```sh
+python3 scripts/oracle/exact_check.py
+python3 scripts/oracle/cross.py            # 30 random cases for each function; another number as its argument
+python3 scripts/oracle/faults.py
+```
+
+Two methods agree when their results are the same to 2^-400 of their size and round to the same number. Whole numbers and decisions have to be equal.
+
+What "another way" means:
+
+| Function | First method | Second method |
+|---|---|---|
+| Fixed steps, blends, fades, emitters | tick by tick, as documented | a formula for the sum of all ticks |
+| Running averages | one sample after the other | the weight of each sample |
+| View matrix | cross products | Gram and Schmidt |
+| Quaternion to matrix | the usual nine formulas | Rodrigues: 1 + 2w[v] + 2[v]² |
+| Orbit and fly | products of sines and cosines | sums of angles |
+| Visible boxes | all eight corners | the corner farthest along each plane |
+| Volume and area of a room | tetrahedra and cross products | projected areas and Heron |
+
+Where a function is a single formula there is little to derive in another way: the speed of sound, Sabine's time, ISO 9613-1. There the second method catches slips, but not a wrong source. The source is then what has to be right, and it is
+named in `refs.py`.
+
+## Add a reference
+
+1. Write down in `refs.py` where the right value comes from, and then the function: arguments, results, the exact calculation
+2. Write it again in `second.cpp`, from the source and not from `refs.py`
+3. Give it random input in `CASES` of `cross.py`, and its edges in `EDGES`: where `<` and `<=` part, zero, nothing to divide by
+4. Run the three programs. If the function decides something, plant a fault in `faults.py` as well
+
+`cross.py` stops if a reference has no input.
+
+## What needs no reference
+
+- **Comparisons and single operations**: `AABB::contains_point` and `intersects`, `is_yielded`, the dead zone of an axis, `scale` and `add_assign` of the vectors. IEEE 754 rounds one operation right
+- **Constants from a source**, such as the metals of `MaterialBody` (C12): the citation is the reference
+
+## What comes later
+
+The functions of `physics.rs` and `gizmos.rs`, the portals, directivity and reverberation, and the sciences get theirs in the sweeps of phases 0.4 and 0.5, each before it is compared with 1.1.0.

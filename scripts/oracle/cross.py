@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Holds the references (refs.py) against a second method (second.cpp) and against the conflicts whose exact values were worked
+out before either of them (the port plan, section 3.3).
+
+    scripts/oracle/cross.py              30 cases for each function
+    scripts/oracle/cross.py 200          as many as one likes; below 30 the rows of the plan with an hour of frames stay out
+
+Two results are the same when they agree to 2^-400 of their size, and round to the same number of the format that kiran
+stores. It builds second.cpp into build/ with g++, MPFR and GMP."""
+import math, os, random, subprocess, sys
+from fractions import Fraction as Q
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from exact import F32, F64, _exactly, _real
+from refs import REFS, kinds, results
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def f(*a):
+    return [F32.text(str(x)) for x in a]
+
+
+def d(*a):
+    return [F64.text(str(x)) for x in a]
+
+
+# ── cases ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def near(low, high, n=1, form=F32):
+    """Random numbers of a format from low to high."""
+    return [form.nearest(Q(low) + (Q(high) - Q(low)) * Q(random.getrandbits(60), 1 << 60)) for _ in range(n)]
+
+
+def wild(n=1, form=F32, spread=None):
+    """Random finite numbers of any size and sign, or only 2^±spread."""
+    out = []
+    while len(out) < n:
+        b = random.getrandbits(form.width)
+        if spread:
+            half = (1 << (form.e - 1)) - 1
+            b = b & ~form.infinity | random.randrange(half - spread, half + spread) << form.m
+        if form.finite(b):
+            out.append(b)
+    return out
+
+
+def frames(form=F32, n=None):
+    """Frame times: steady ones, uneven ones, and now and then a long one or none."""
+    n = n or random.randrange(1, 90)
+    if random.random() < 0.5:
+        return [form.nearest(Q(1, random.choice((24, 30, 60, 75, 120, 144, 240))))] * n
+    return [form.nearest(random.choice((Q(random.randrange(1, 60000), 10**6), Q(random.randrange(1, 60000), 10**6), Q(0), Q(1, 4)))) for _ in range(n)]
+
+
+def turn():
+    """A quaternion as a game has it: near length 1, and rounded."""
+    q = [random.gauss(0, 1) for _ in range(4)]
+    s = sum(x * x for x in q) ** 0.5
+    return [F32.nearest(Q(x / s)) for x in q]
+
+
+def pose():
+    return near(Q(1, 4), 4, 3) + turn() + near(-50, 50, 3)
+
+
+def camera():
+    up = random.choice((f(0, 1, 0), f(0, 1, 0), near(-1, 1, 3), f(0, 0, 0), f(0, 0, 1)))
+    where = near(-100, 100, 3)
+    kind = random.random()
+    target = where if kind < 0.1 else where[:2] + near(-100, 100) if kind < 0.2 else near(-100, 100, 3)
+    return where + target + up
+
+
+def lens():
+    return near(Q(1, 10), 3) + near(Q(1, 2), 3) + near(Q(1, 100), 1) + near(10, 5000)
+
+
+def box():
+    c, h = near(-30, 30, 3), near(0, 5, 3)
+    pairs = [sorted((F32.value(a) - F32.value(b), F32.value(a) + F32.value(b))) for a, b in zip(c, h)]
+    return [F32.nearest(p[0]) for p in pairs] + [F32.nearest(p[1]) for p in pairs]
+
+
+def room():
+    """A box that is turned and rounded, or a tetrahedron, as triangles that are wound the same way round."""
+    if random.random() < 0.3:
+        p = [near(-9, 9, 3) for _ in range(4)]
+        faces = ((0, 1, 2), (0, 3, 1), (1, 3, 2), (2, 3, 0))
+        return near(Q(1, 100), 1) + [x for face in faces for k in face for x in p[k]]
+    a = random.random() * 6.3
+    return near(Q(1, 100), 1) + turned(math.cos(a), math.sin(a), *(Q(random.randrange(20, 300), 10) for _ in range(3)))
+
+
+def turned(c, s, length, width, height):
+    p = [[F32.nearest(Q(x)) for x in (c * float(x) - s * float(y), s * float(x) + c * float(y), z)] for z in (Q(0), height) for y in (Q(0), width) for x in (Q(0), length)]
+    sides = ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (1, 3, 7, 5), (3, 2, 6, 7), (2, 0, 4, 6))
+    return [x for a, b, c, d in sides for k in (a, b, c, a, c, d) for x in p[k]]
+
+
+def decimal():
+    """A number as people write one, or with far more digits than it needs, or right beside the middle of two f32."""
+    kind = random.random()
+    if kind < 0.4:
+        return [f"{random.uniform(-100, 100):.{random.randrange(8)}f}"]
+    if kind < 0.7:
+        return [f"{random.randrange(-10**18, 10**18)}.{random.randrange(10**40):040}e{random.randrange(-60, 20)}"]
+    b = random.randrange(1 << 30, 5 << 28)
+    middle = (F32.value(b) + F32.value(b + 1)) / 2
+    digits = f"{middle.numerator * 10**80 // middle.denominator:081}"
+    return [(digits[:-80] or "0") + "." + digits[-80:].rstrip("0") + "0" * 9 + random.choice(("", "1"))]
+
+
+def bins():
+    n = random.choice((3, 256))
+    raw = [random.randrange(1, 1000) for _ in range(n)]
+    return [F64.nearest(Q(x, sum(raw))) for x in raw]
+
+
+CASES = {
+    "camera.default": lambda: [],
+    "camera.view_matrix": camera,
+    "camera.projection_matrix": lens,
+    "camera.view_projection": lambda: camera() + lens(),
+    "ortho.projection_matrix": lambda: near(-100, 0) + near(1, 2000) + near(1, 2000) + near(-100, 0) + near(-10, 0) + near(1, 100),
+    "aabb.from_center": lambda: random.choice((near(-100, 100, 6), wild(6))),
+    "aabb.center": lambda: random.choice((near(-100, 100, 6), wild(6))),
+    "aabb.is_visible": lambda: near(-3, 3, 16) + box(),
+    "aabb.is_visible_from": lambda: camera() + lens() + box(),
+    "orbit.rotate": lambda: near(-3, 3) + near(-1, 1) + f(-1.4, 1.4) + near(Q(-1, 2), Q(1, 2), 2 * random.randrange(1, 60)),
+    "orbit.zoom": lambda: near(1, 100) + f(1, 100) + near(-9, 9, random.randrange(1, 60)),
+    "orbit.apply": lambda: near(1, 100) + near(-9, 9, 2) + near(-50, 50, 3),
+    "fly.directions": lambda: near(-9, 9) + near(Q(-3, 2), Q(3, 2)),
+    "fly.fly": lambda: near(1, 20) + near(-9, 9) + near(Q(-3, 2), Q(3, 2)) + near(-50, 50, 3) + near(-1, 1, 3) + near(0, Q(1, 10)) + [random.randrange(1, 50)],
+    "follow.follow": lambda: near(0, 20) + near(-9, 9, 3) + near(-50, 50, 6) + near(Q(-1, 100), Q(1, 4)) + [random.randrange(1, 9)],
+    "transform.matrix": pose,
+    "transform.propagate": lambda: [x for _ in range(random.randrange(1, 9)) for x in pose()],
+    "nav.reached": lambda: near(-2, 2, 4) + near(0, 3),
+    "scene.number_f32": decimal,
+    "scene.number_f64": decimal,
+    "clock.steps": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))])) + frames(F64),
+    "clock.steps_at_rate": lambda: random.choice(([60, 1], [10, 1], [30, 1], [144, 1], [60000, 1001])) + frames(F64),
+    "anim.tick": lambda: random.choice((f(0), f(0.25), f(1), f(-1), near(0, 2))) + near(Q(1, 2), 2, 2) + frames(),
+    "sound.step_fade": lambda: near(0, 1) + near(0, 1) + [random.randrange(2)] + [x for t in frames() for x in (t, random.choice((F32.text("1"), F32.text("0.3"), F32.text("2"), F32.text("0") if random.random() < 0.02 else F32.text("1.5"))))],
+    "sound.spatial_gain": lambda: random.choice((near(0, 120) + f(100), wild(2))),
+    "sound.spatial_pan": lambda: random.choice((near(-60, 60) + f(50), wild(2))),
+    "sound.effective": lambda: near(0, 1, 2),
+    "acoustics.speed_of_sound": lambda: near(-60, 60),
+    "acoustics.doppler": lambda: near(20, 20000) + near(-100, 100, 2) + near(-40, 50),
+    "acoustics.distance_attenuation": lambda: near(0, 10) + random.choice((near(Q(1, 100), 500), f(0), wild(1, spread=40))),
+    "acoustics.rt60": lambda: near(1, 5000) + near(Q(1, 2), 500),
+    "acoustics.room": room,
+    "acoustics.absorption": lambda: near(50, 16000) + near(0, 100) + near(-20, 50),
+    "net.interpolate": lambda: random.choice((near(-100, 100, 6), wild(6))) + random.choice((near(0, Q(1, 10), random.randrange(1, 20)), f(0.5), f(1), f(-1, 0.25), f(5))),
+    "net.contains": lambda: near(-2, 2, 3) + near(0, 3) + near(-2, 2, 3) if random.random() < 0.7 else wild(7),
+    "net.check_prediction": lambda: near(-2, 2, 6) + near(0, 3) if random.random() < 0.7 else wild(7),
+    "net.clock_sync": lambda: d(1.7e12) + [x for k in range(random.randrange(1, 30)) for x in [F64.nearest(Q(17 * 10**11 + 1000 * k) + Q(random.randrange(10**6), 1000) + t) for t in (0, 480 + random.randrange(40), random.randrange(-3, 90))]],
+    "grading.exposure": lambda: random.choice((near(-5, 5), f(random.randrange(-5, 6)), f("1e-8"))) + [random.randrange(256)],
+    "histogram.average": bins,
+    "simd.sum": lambda: random.choice((near(-9, 9, 40), wild(40, spread=60), wild(9))),
+    "simd.dot": lambda: random.choice((near(-9, 9, 40), wild(40, spread=60), wild(8))),
+    "profiler.average_fps": lambda: [random.randrange(10**6, 4 * 10**7) for _ in range(random.randrange(1, 130))],
+    "profiler.default_limit": lambda: [],
+    "profiler.system_average": lambda: [random.randrange(10**3, 10**7) for _ in range(random.randrange(1, 90))],
+    "profiler.slow_percentage": lambda: (lambda n: [random.randrange(n + 1), n])(random.randrange(1, 10**6)),
+    "fluid.emit": lambda: random.choice((f(1), f(3), f(100), near(0, 5000))) + [random.choice((1, 20, 1000))] + frames(),
+    "fluid.buoyancy": lambda: near(0, 10) + near(1, 2000, 1, F64) + near(-20, 20, 3, F64) + near(-1, 2) if random.random() < 0.7 else wild(1) + wild(4, F64) + near(0, 1),
+    "thermal.apply_heat": lambda: near(200, 400, 1, F64) + near(100, 5000, 1, F64) + near(Q(1, 10), 50, 1, F64) + near(-90000, 90000, random.randrange(1, 60), F64),
+    "plant.mature": lambda: random.choice((near(0, 30, 1, F64), wild(1, F64))),
+    "plant.total_mass": lambda: random.choice((near(0, 30, 3, F64), wild(3, F64))),
+    "physics.debug_shape": lambda: near(-50, 50, 3, F64) + near(-9, 9, 1, F64) + near(-3, 3, 3, F64),
+}
+
+# Right on an edge, where < and <= part, or where there is nothing to divide by.
+unit = f(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+past, short = [F32.text("1") + 1], [F32.text("-1") + 1]  # the next f32 beyond 1 and beyond -1
+EDGES = [
+    ("camera.view_matrix", f(1, 2, 3, 1, 2, 3, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 5, 0, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 0, 2, 0, 0, 0)),
+    ("aabb.is_visible", unit + f(1, 0, 0, 2, 1, 1)), ("aabb.is_visible", unit + past + f(0, 0, 2, 1, 1)),
+    ("aabb.is_visible", unit + f(-2, 0, 0, -1, 1, 1)), ("aabb.is_visible", unit + f(-2, 0, 0) + short + f(1, 1)),
+    ("aabb.is_visible", unit + f(0, 1, 0, 1, 2, 1)), ("aabb.is_visible", unit + f(0) + past + f(0, 1, 2, 1)),
+    ("aabb.is_visible", unit + f(0, -2, 0, 1, -1, 1)), ("aabb.is_visible", unit + f(0, -2, 0, 1) + short + f(1)),
+    ("aabb.is_visible", unit + f(0, 0, -1, 1, 1, 0)), ("aabb.is_visible", unit + f(0, 0, -1, 1, 1, "-1e-45")),
+    ("aabb.is_visible", unit + f(0, 0, 1, 1, 1, 2)), ("aabb.is_visible", unit + f(0, 0) + past + f(1, 1, 2)),
+    ("nav.reached", f(1, 1, 4, 5, 5)), ("nav.reached", f(0, 0, 0, 0, 0)), ("nav.reached", f(0.6, 0, 0, 0.8, 1)),
+    ("clock.steps", d(0.25, 0.25, 0.125, 0.125, 1)), ("clock.steps", d(0.5, -1, 0, 0.5)), ("clock.steps_at_rate", [4, 1] + d(0.25, 0.125, 0.125, 1)),
+    ("anim.tick", f(0.5, 1, 1, 0.25, 0.25)), ("anim.tick", f(0.5, 1, 1, 0.25, 0.25, 0.25)), ("anim.tick", f(0, 1, 2, 0)), ("anim.tick", f(0.5, 1, 1, -1)),
+    ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 4), ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 3), ("sound.step_fade", f(0, 1) + [0] + f(0.25, 1) * 4),
+    ("sound.spatial_gain", f(100, 100)), ("sound.spatial_gain", f(0, 100)), ("sound.spatial_gain", f(-5, 100)), ("sound.spatial_gain", f(0, 0)), ("sound.spatial_gain", f(-1, 0)),
+    ("sound.spatial_pan", f(50, 50)), ("sound.spatial_pan", f(-50, 50)), ("sound.spatial_pan", f(3, 0)), ("sound.spatial_pan", f(3, -1)),
+    ("net.interpolate", f(1, 2, 3, 4, 5, 6, 0.5, 0.5)), ("net.interpolate", f(1, 2, 3, 4, 5, 6, 1) + short),
+    ("net.contains", f(0, 0, 0, 3, 1, 2, 2)), ("net.contains", f(1, 1, 1, 0, 1, 1, 1)), ("net.contains", f(1, 1, 1, -1, 1, 1, 1)), ("net.contains", f("1e-30", 0, 0, 0, 0, 0, 0)),
+    ("net.check_prediction", f(1, 2, 2, 0, 0, 0, 3)), ("net.check_prediction", f(1, 2, 2, 0, 0, 0, 2.9)), ("net.check_prediction", f(1, 1, 1, 1, 1, 1, 0)), ("net.check_prediction", f(1, 1, 1, 1, 1, 1, -1)),
+    ("net.clock_sync", d(5, 1, 3, 1)), ("net.clock_sync", d(5, 1, 3, 0)), ("net.clock_sync", d(5)),
+    ("grading.exposure", f(-1) + [1]), ("grading.exposure", f(-1) + [255]), ("grading.exposure", f(-3) + [4]), ("grading.exposure", f(-3) + [3]), ("grading.exposure", f(1) + [128]), ("grading.exposure", f("1.1920929e-7") + [77]), ("grading.exposure", f("1.192093e-7") + [255]),
+    ("histogram.average", d(*[0] * 51, 1, *[0] * 204)), ("histogram.average", d(*[0] * 204, 1, *[0] * 51)), ("histogram.average", d(*[0] * 256)),
+    ("simd.sum", []), ("simd.sum", f(1, "1e30", -1, "-1e30")), ("simd.dot", []), ("simd.dot", f("1e30", "1e30", "-1e30", "1e30")),
+    ("fluid.emit", f(1) + [9] + f(0.5, 0.5)), ("fluid.emit", f(4) + [2] + f(1, 0.5, 0.25)), ("fluid.emit", f(-3) + [2] + f(1)),
+    ("thermal.apply_heat", d(10, 2, 4, -80, 8)), ("thermal.apply_heat", d(10, 2, 4, -88, 8)),
+]
+
+
+# ── known values ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# Rows of the plan's section 3.3: the call, which of its results, the exact value as printed there, and what 1.1.0 gave, which
+# has to be more than 1 ulp off (None: it was an infinity or a NaN, or a neighbour of the exact value). A value with fewer
+# digits than its format has is only compared as far as it is printed. C12 is a citation, with nothing to work out.
+
+sixtieth, thirtieth, frame144 = F32.nearest(Q(1, 60)), F32.nearest(Q(1, 30)), F32.nearest(Q(1, 144))
+follow = f(5, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+link = f(1, 1, 1, 0.1, 0.2, 0.3, 0.92736185, 0.1, 1.7, -0.3)
+sync = d(0) + [F64.nearest(17 * 10**11 + Q(x)) for x in ("0.1", "500.3", "40.7")]
+KNOWN = [
+    ("C1", "follow.follow", follow + [thirtieth, 30], 0, "0.993262", "0.9957873"),
+    ("C1", "follow.follow", follow + [sixtieth, 60], 0, "0.993262", "0.9945964"),
+    ("C1", "follow.follow", follow + [frame144, 144], 0, "0.993262", "0.9938351"),
+    ("C1", "follow.follow", follow + f(0.25) + [1], 0, "0.7134952", "1.0"),
+    ("C2", "clock.steps", [F64.nearest(Q(1, 60))] + d(1), 1, 60, 59),
+    ("C2", "clock.steps", d(0.1, 0.7), 1, 6, 7),
+    ("C2", "clock.steps", d(0.1, 1), 1, 9, 10),
+    ("C2", "clock.steps_at_rate", [10, 1] + d(1), 0, 10, 9),
+    ("C3", "acoustics.rt60", f(240, 5.36), 0, "7.208955", "14.598136"),
+    ("C3", "acoustics.room", f(0.02) + turned(0.5**0.5, 0.5**0.5, 10, 8, 3), 0, "240", "486.00003"),
+    ("C3", "acoustics.room", f(0.02) + turned(0.5**0.5, 0.5**0.5, 10, 8, 3), 1, "7.208955", "14.598136"),
+    # Only the corner that lies nearest to the edge is in the plan; the other end decides nothing.
+    ("C4", "aabb.is_visible_from", f(0, 5, 10, 0, 0, 0, 0, 1, 0) + [F32.text("1.0471975511965976")] + [F32.nearest(Q(16, 9))] + f(0.1, 1000, 2.9780054, 3.7024512, 7.4049025, 3.5405025, 4.7, 8.4), 0, 1, 0),
+    ("C5", "scene.number_f64", ["0.1"], 0, "0.1", "0.10000000149011612"),
+    ("C5", "scene.number_f64", ["9.81"], 0, "9.81", "9.8100004196167"),
+    ("C6", "anim.tick", f(1, 1, 1) + [sixtieth] * 70, 0, 60, 61),
+    ("C7", "anim.tick", f(0.25, 1, 1, 0.1, 0.1, 0.1), 1, "0.050000004", "0.1"),
+    ("C8", "sound.step_fade", f(1, 1) + [1] + [sixtieth, F32.text("1")] * 70, 2, 60, 61),
+    ("C8", "sound.step_fade", f(1, 1) + [1] + [sixtieth, F32.text("2")] * 130, 2, 120, 121),
+    ("C9", "net.interpolate", f(0, 0, 0, 1, 1, 1) + [sixtieth] * 60, 1, 1, 0),
+    ("C10", "fluid.emit", f(1) + [1000] + [sixtieth] * 60, 1, 1, 0),
+    ("C10", "fluid.emit", f(3) + [1000] + f(0.02) * 36000, 1, 2159, 2160),
+    ("C11", "net.contains", f(0, 0, 0, 1, 0.6, 0.8, 0), 0, 0, 1),
+    ("C11", "net.contains", f(0, 0, 0, 1.9e19, 2e19, 0, 0), 0, 0, 1),
+    ("C13", "anim.tick", f(0, 1, 1) + [sixtieth] * 216000, 1, "3600.0002", "3597.2068"),
+    ("C13", "simd.sum", f(524288) + [sixtieth] * 60, 0, "524289.0", "524288.0"),
+    ("C14", "clock.steps", d(1000) + [F64.nearest(Q(1, 144))] * 518400, 0, "3600.0", "3599.999999964119"),
+    ("C15", "fly.fly", f(10, 0.7, 0.4, 0, 0, 0, 1, 0, 0) + [sixtieth, 6000], 0, "593.36383", "593.3808"),
+    ("C16", "orbit.apply", f(50, 2, -1.4, -7, 49, 3.5), 1, "-0.2724863", "-0.27248764"),
+    ("C17", "transform.propagate", link * 64, 6, "0.017578648", "0.017579243"),
+    ("C17", "transform.propagate", link * 64, 12, "10.088756", "10.088749"),
+    ("C18", "camera.view_matrix", f(3, 7, -2, 0.1, 0.2, 0.3, 0, 1, 0), 13, "-0.19053467", "-0.19053471"),
+    ("C19", "net.clock_sync", sync, 0, "479.9000244140625", "479.900146484375"),
+    ("C20", "sound.spatial_gain", f(99.9, 100), 0, "0.0009999848", "0.0009999871"),
+    ("C21", "net.interpolate", f(16777216, 0, 0, 1, 0, 0, 0.3), 2, "11744051", None),  # 11744052 is the other neighbour, and allowed
+    ("C22", "thermal.apply_heat", d(293.15, 4186, 0.3) + d(0.7) * 1000, 0, "293.7074136008918", "293.70741360091586"),
+    ("C23", "acoustics.absorption", f(1000, 50, 20), 0, "0.0046647317", "0.0046647293"),
+    ("C24", "simd.sum", f("1e8", 1, "-1e8", 1), 0, "2", "1"),
+    ("C25", "scene.number_f32", ["1.0000000596046447753906250000001"], 0, "1.0000001", None),  # 1.0 is a neighbour too: rounded twice, but within the limit
+    ("C26", "aabb.center", f("3e38", 0, 0, "3.2e38", 0, 0), 0, "3.1e38", None),
+    ("C27", "net.interpolate", f("-3e38", 0, 0, "3e38", 0, 0, 0.5), 2, "0", None),
+    ("C28", "net.check_prediction", f("3e19", "4e19", 0, 0, 0, 0, 0), 1, "5e19", None),
+    ("C28", "net.check_prediction", f("3e-23", "4e-23", 0, 0, 0, 0, 0), 1, "5e-23", "5.293956e-23"),
+    ("C29", "fluid.buoyancy", f("1e30") + d("1e10", 0, "-1e-5", 0) + f(1), 1, "1e35", None),
+    ("C30", "profiler.average_fps", [16666666, 16666667], 0, "60.0000006", "60.0000024"),
+    ("C31", "profiler.default_limit", [], 0, "16.666666666666668", "16.67"),
+]
+
+
+def main():
+    random.seed(20261229)
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+    if set(CASES) != set(REFS):
+        sys.exit(f"without cases, or without a reference: {set(CASES) ^ set(REFS)}")
+    binary = os.path.join(ROOT, "build", "second")
+    source = os.path.join(HERE, "second.cpp")
+    os.makedirs(os.path.dirname(binary), exist_ok=True)
+    if not os.path.exists(binary) or os.path.getmtime(binary) < os.path.getmtime(source):
+        subprocess.run(["g++", "-O1", "-Wall", "-Wextra", "-std=c++20", source, "-lgmpxx", "-lmpfr", "-lgmp", "-o", binary], check=True)
+    jobs = [(name, CASES[name]()) for name in REFS for _ in range(count if REFS[name].args else 1)]
+    jobs += EDGES
+    known = len(jobs)
+    rows = [k for k in KNOWN if count >= 30 or len(k[2]) < 9999]
+    jobs += [(k[1], k[2]) for k in rows]
+    text = "".join(f"{n} {' '.join(k + ':' + (str(b) if k in "is" else format(b, 'x')) for k, b in zip(kinds(REFS[n].args, len(a)), a))}\n" for n, a in jobs)
+    lines = subprocess.run([binary], input=text, capture_output=True, text=True, check=True).stdout.splitlines()
+    assert len(lines) == len(jobs), (len(lines), len(jobs))
+    wrong, numbers, decisions, firsts = 0, 0, 0, []
+    for (name, bits), line in zip(jobs, lines):
+        first = results(name, bits)
+        firsts.append(first)
+        second = [Q(int(n, 16), int(m or "1", 16)) for n, _, m in (x.partition("/") for x in line.split())] if line != "missing" else []
+        problem = None if len(first) == len(second) else f"{len(first)} results, and {len(second)} by the second method"
+        for i, (kind, a, b) in enumerate(zip(kinds(REFS[name].out, len(first)), first, second)):
+            if problem:
+                break
+            if kind == "i":
+                decisions += 1
+                if a != b:
+                    problem = f"result {i}: {a}, and {b} by the second method"
+                continue
+            numbers += 1
+            # MPFR rounds to 16,400 digits, so what is 0 may come out of it as 2^-16000; no input leads to anything that small.
+            room = max(abs(b) / 2**400, Q(1, 2**8000))
+            if _exactly(a):
+                differ = abs(a - b) > room
+            else:
+                p = 420 + max(0, b.denominator.bit_length() - b.numerator.bit_length() + 1)
+                differ = max(map(abs, _real(a - b).bounds(p))) > room * 2**p + 1
+            if differ:
+                problem = f"result {i}: they differ"
+            form = F32 if kind == "f" else F64
+            if form.nearest(a) != form.nearest(b) and form.nearest(a) & ~form.sign | form.nearest(b) & ~form.sign:  # 0 has no sign here
+                problem = f"result {i}: {form.show(form.nearest(a))}, and {form.show(form.nearest(b))} by the second method"
+        if problem:
+            wrong += 1
+            if wrong <= 12:
+                print(f"{name} {[hex(b) if isinstance(b, int) else b for b in bits[:24]]}: {problem}")
+    for (row, name, bits, i, want, rust), got in zip(rows, firsts[known:]):
+        kind = kinds(REFS[name].out, len(got))[i]
+        if kind == "i":
+            ok, differs = got[i] == want, got[i] != rust
+        else:
+            form = F32 if kind == "f" else F64
+            mine = form.nearest(got[i])
+            digits = len(want.lstrip("-0.").replace(".", "").split("e")[0])
+            ok = mine == form.text(want) or format(float(form.value(mine)), f".{digits}g") == format(float(want), f".{digits}g")
+            differs = rust is None or not form.within(form.text(rust), got[i])
+        if not (ok and differs):
+            wrong += 1
+            shown = got[i] if kind == "i" else form.show(mine)
+            print(f"{row} {name}: {shown}, the plan has {want}" + ("" if differs else f", and {rust} would pass"))
+    print(f"{len(REFS)} references, {known} cases: {numbers} numbers and {decisions} decisions by two methods; {len(rows)} rows of the plan. Wrong: {wrong}")
+    sys.exit(wrong > 0)
+
+
+if __name__ == "__main__":
+    main()

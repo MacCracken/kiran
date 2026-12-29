@@ -113,7 +113,7 @@ The newest tag of each; all have cyrius 6.7.24 in their manifest.
 |---|---|
 | core | hisab 3.6.0 |
 | `rendering` | soorat 2.1.1, prakash 2.16.0, ranga 2.5.0 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
-| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.4, naad 2.3.6, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
+| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.4, naad 2.3.7, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
 | `voice` | svara 3.15.0, shabda 3.3.0, prani 2.4.0 (with naad, goonj, varna 2.7.0, shabdakosh 3.3.0) |
 | `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.2.0, raasta 2.1.0 |
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.4 (its client bundle), kavach 3.14.10, majra 2.13.1 |
@@ -172,8 +172,8 @@ So an ordinary game fits, and one with every engine feature doesn't. In Rust it 
 those are comments. Without them the game would fit, with 5 MB to spare; see L4. The largest bundles are hisab (4.4 MB), shravan (2.2), dhvani (1.4), raasta
 (1.3) and prakash (1.2).
 
-**Of 105 pairs of features four are refused**: `chemistry` with `audio` and with `voice` (`fit_polynomial`), `world` with `audio` (`mod_inverse`), and
-`astronomy` with `world` (float literals). See L5 and L9.
+**Of 105 pairs of features two are refused**: `world` with `audio` (`mod_inverse`) and with `astronomy` (float literals). See L9. `chemistry` with `audio` and with
+`voice` was refused as well, until naad 2.3.7 gave its `fit_polynomial` another name (L5).
 
 **On aarch64 all 16 compile. On Windows 14 do.** `scripting` doesn't, as D8 expects. `multiplayer` doesn't either: majra has no Windows target. Its relay, the
 only part kiran calls, works there when it is taken by itself (L7).
@@ -249,15 +249,15 @@ that accuracy wins.
 | | after 4 h | 14355.02 | 14400.001 | 46,061 |
 | | 60 ticks from 524,288 s (6 days) | 524288.0: it stands still | 524289.0 | 16 |
 | C14 | `GameClock::elapsed`, 1 h at 144 fps | 3599.999999964119 | 3600.0 | 78,903 |
-| C15 | `FlyController::fly`, 6,000 ticks, x | 593.3808 | 593.36383 | 278 |
+| C15 | `FlyController::fly`, speed 10, yaw 0.7, pitch 0.4, 6,000 ticks of 1/60 s forward, x | 593.3808 | 593.36383 | 278 |
 | C16 | `OrbitController::apply`, distance 50, yaw 2, pitch −1.4, target (−7, 49, 3.5), y | −0.27248764 | −0.2724863 | 45 |
-| C17 | `propagate_transforms`, 64 levels, worst matrix element | 0.017579243 | 0.017578648 | 319 |
+| C17 | `propagate_transforms`, 64 levels, each turned by (0.1, 0.2, 0.3, 0.92736185) and moved by (0.1, 1.7, −0.3), worst matrix element | 0.017579243 | 0.017578648 | 319 |
 | | its x position | 10.088749 | 10.088756 | 7 |
 | C18 | `Camera::view_matrix`, from (3, 7, −2) to (0.1, 0.2, 0.3), worst element | −0.19053471 | −0.19053467 | 2.9 |
-| C19 | `ClockSync`, offset at timestamps near 1.7e12 ms | 479.900146484375 | 479.9000244140625 | — |
+| C19 | `ClockSync`, offset after one sample: sent 0.1, server 500.3, received 40.7 ms after 1.7e12 | 479.900146484375 | 479.9000244140625 | — |
 | C20 | `AudioEngine::spatial_gain(99.9, 100)` | 0.0009999871 | 0.0009999848 | 20 |
 | C21 | `NetInterpolation::current`, 16777216 → 1 at 0.3 | 11744052 | 11744051 | 1 |
-| C22 | `ThermalBody::apply_heat`, 1,000 × 0.7 J | 293.70741360091586 | 293.7074136008918 | 423 |
+| C22 | `ThermalBody::apply_heat`, 1,000 × 0.7 J on 0.3 kg with 4186 J/(kg·K) at 293.15 K | 293.70741360091586 | 293.7074136008918 | 423 |
 | C23 | `AcousticsEngine::atmospheric_absorption_at`, 1 kHz, 50 %, 20 °C | 0.0046647293 | 0.0046647317 | 5 |
 | C24 | `SimdVec::sum` of 1e8, 1, −1e8, 1 | 1 | 2 | — |
 | C25 | scene file, scale `1.0000000596046447753906250000001` | 1.0 | 1.0000001 | rounded twice |
@@ -386,8 +386,8 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* every function of 1.1.0 has a source for its right values, and every gate has been seen to fail on a fault planted for it.
 
 - [x] **0.1 Freeze and scaffold** (2026-12-29). `rust-old/`, `cyrius.cyml` on 6.7.24 with hisab, CI for three targets, `state.md`, `CLAUDE.md` for Cyrius, ADRs 005 to 008.
-- [x] **0.2 The probes** P1 to P7 (2026-12-29), answered in [`probes.md`](probes.md). No decision changes. Four pairs of features and the largest game don't compile, for reasons that lie in other projects (L4, L5, L9).
-- [ ] **0.3 The oracle.** Each reference is checked by a second method.
+- [x] **0.2 The probes** P1 to P7 (2026-12-29), answered in [`probes.md`](probes.md). No decision changes. Two pairs of features and the largest game don't compile, for reasons that lie in other projects (L4, L9).
+- [x] **0.3 The oracle** (2026-12-29), described in [its guide](../guides/oracle.md). 51 references, each checked by a second method. They confirm every row of §3.3 that can be worked out.
 - [ ] **0.4 The conflict sweep of the core**: `world` to `profiler`. New rows of group A go to the maintainer.
 - [ ] **0.5 The conflict sweep of the rest**: physics, sound, network, sciences, and what §3.3 lists as not swept.
 - [ ] **0.6 The ledgers and gates**: the test ledger, `scripts/gates.sh`, the planted faults.
@@ -514,7 +514,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L2 | tarang | Its port. An open issue there: `F64_255` collides with mabda's constant | nothing in 2.0.0 (D15) | after raasta's bridges, with drishti |
 | L3 | hisab's users | One hisab tag for all bundles (G4) | start gate | done: 3.6.0 |
 | L4 | cyrius | Higher limits for source size, tokens, structs and float literals; or bundles without comments, which are 7.1 of the 18.1 MB of the largest game. That game doesn't compile today (§2.2) | the combinations of §2.2 | not filed: the maintainer wants to discuss what concerns the language first |
-| L5 | naad or kimiya | Another name for one of the two `fit_polynomial`, which keep `chemistry` from `audio` and `voice` | M7, M10 | in work since 2026-12-29 |
+| L5 | naad | Another name for its `fit_polynomial`, which kept `chemistry` from `audio` and `voice` | M7, M10 | done 2026-12-29: 2.3.7, and both pairs compile |
 | L9 | sankhya | Another name for `mod_inverse` (abaco has one, too), which keeps `world` from `audio`; and a bundle without avatara, whose many numbers keep it from `astronomy` | M10 | listed; the maintainer decides when |
 | L10 | kimiya, tanmatra | `q_value` has another unit in each, and one silently replaces the other. Both plan prefixes at their 3.0.0 | games with `chemistry` | known there |
 | L11 | dhvani | A bundle without the bridges to svara, prani, shabda and nidhi, which `audio` doesn't have: 11 warnings | 7.1 | listed; the maintainer decides when |

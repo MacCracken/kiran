@@ -15,18 +15,30 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | Phase | Status |
 |---|---|
 | **0.1 Freeze and scaffold** | done 2026-12-29 |
-| **0.2 The probes P1 to P7** | done 2026-12-29, awaiting the maintainer's commit |
-| 0.3 The oracle | next |
-| 0.4, 0.5 The conflict sweeps | — |
+| **0.2 The probes P1 to P7** | done 2026-12-29 |
+| **0.3 The oracle** | done 2026-12-29 |
+| 0.4 The conflict sweep of the core | next |
+| 0.5 The conflict sweep of the rest | — |
 | 0.6 The ledgers and gates | — |
 | M1 to M11 | — |
+
+### Phase 0.3, 2026-12-29
+
+The [oracle](../guides/oracle.md) is in `scripts/oracle/`: 51 references, each worked out in exact fractions in Python and once more with GMP and MPFR in C++.
+
+- **Agreement**: with 120 random inputs for each function, the edges and the rows of the plan, 20,631 numbers and 2,002 decisions agree, and none differs. CI runs 30 for each, which takes 13 s on an idle machine.
+- **The plan's conflicts**: all rows of §3.3 come out as printed there: 45 results by both methods, and C13 after 4 h by the formula alone, as 864,000 ticks take too long one by one. C12 is a citation, so there is nothing to work out. The plan now gives the inputs of C15, C17, C19 and C22, which it had left out.
+- **Within the limit after all**: 1.1.0's values for C21 and C25 are neighbours of the exact ones, so the limit alone would let them pass. They stay in the table: a port that rounds once gives the nearest value.
+- **Planted faults**: 12, all caught. The first round missed one, a point exactly on an edge, because no input lay there. There are now 69 inputs on edges.
+- **Not covered yet**: what the sweeps of 0.4 and 0.5 add, listed in the guide.
+- **Not run yet**: the new CI job, until the next push.
 
 ### Phase 0.2, 2026-12-29
 
 All seven probes are answered, in [`probes.md`](probes.md), and none changes a decision. `scripts/probes/run.py` runs a probe on three targets and compares; `scripts/port-fit.py` got `--sizes`, `--pairs` and `--missing`. P3 stays as a suite.
 
 - **Found missing**: abaco, sankoch and vani for `audio`, avatara for `world`.
-- **Gaps in parity that lie elsewhere**: four pairs of features and the largest game don't compile (plan §2.2). The repairs that this needs in other projects are in the plan's §9 (L5, L7, L9 and L11). naad's is in work; the maintainer decides when the others run.
+- **Gaps in parity that lie elsewhere**: two pairs of features and the largest game don't compile (plan §2.2). The repairs that this needs in other projects are in the plan's §9 (L5, L7, L9 and L11). naad's is released (2.3.7); the maintainer decides when the others run.
 - **For the maintainer**: what concerns the language and its tools (L4) is collected, and not filed.
 
 ### Phase 0.1, 2026-12-29

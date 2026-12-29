@@ -16,7 +16,7 @@
 ## What changes in the plan
 
 1. **`audio` needs abaco, sankoch and vani as well, and `world` needs avatara.** dhvani and shravan call the first three, sankhya the last. An empty program compiles without them and only warns, so the first measurement missed it.
-2. **Four pairs of 105 don't compile together**: `chemistry` with `audio` and with `voice`, `world` with `audio` and with `astronomy`. All four work in Rust. The repairs belong to the libraries (§9 of the plan, L5 and L9).
+2. **Four pairs of 105 don't compile together**: `chemistry` with `audio` and with `voice`, `world` with `audio` and with `astronomy`. All four work in Rust. The repairs belong to the libraries (§9 of the plan, L5 and L9). Since naad 2.3.7, released the same day, both pairs with `chemistry` compile.
 3. **The game with every engine feature is too large**: 26.9 MB of source where cyrius takes 25.2 (24 MiB). 7.1 of the 18.1 MB of its bundles are comments (L4).
 4. **A script's limit is a budget of steps, as 1.1.0 documents it**, and the process gets a time limit of its own (P6).
 5. **Six features compute nothing with their libraries** in 1.1.0: `voice`, `dynamics`, `biology`, `chemistry`, `astronomy` and `world` have components of their own and pass names on, which are not carried (D7). Their milestones are smaller than their lists of libraries look.

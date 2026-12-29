@@ -1,0 +1,489 @@
+// second.cpp — the references of refs.py once more, by another way: MPFR with 5,000 digits where a root or a sine is in it,
+// GMP's fractions where all is one. Written from the documentation and the sources, not from refs.py; where a quantity can
+// be derived in two ways, this takes the other one: a formula in place of a simulation, Gram and Schmidt in place of cross
+// products, sums of angles in place of products.
+//
+//     second < cases      a line "name kind:bits ..." for each case; prints its results as fractions "n/d" in base 16
+//
+// Numbers are decoded by the machine itself, from the bits to a float, and mpfr_set_flt and mpfr_set_d take that exactly.
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <gmpxx.h>
+#include <iostream>
+#include <map>
+#include <mpfr.h>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// A decimal as the fraction it is.
+static mpq_class decimal(std::string s) {
+    std::string e;
+    size_t x = s.find_first_of("eE");
+    if (x != std::string::npos) { e = s.substr(x + 1); s = s.substr(0, x); }
+    size_t dot = s.find('.');
+    long shift = 0;
+    if (dot != std::string::npos) { shift = long(s.size() - dot - 1); s.erase(dot, 1); }
+    if (!e.empty()) shift -= std::stol(e);
+    mpz_class n(s, 10), ten;
+    mpz_ui_pow_ui(ten.get_mpz_t(), 10, (unsigned long)std::labs(shift));
+    mpq_class q = shift >= 0 ? mpq_class(n, ten) : mpq_class(mpz_class(n * ten));
+    q.canonicalize();
+    return q;
+}
+
+// A number of MPFR with operators. 16,400 bits hold every sum and product of a few f64s exactly, and the rest to 5,000 digits.
+struct R {
+    mpfr_t v;
+    static const int bits = 16400;
+    R() { mpfr_init2(v, bits); mpfr_set_zero(v, 1); }
+    R(const R &o) : R() { mpfr_set(v, o.v, MPFR_RNDN); }
+    R(long n) : R() { mpfr_set_si(v, n, MPFR_RNDN); }
+    R(int n) : R(long(n)) {}
+    R(const mpq_class &q) : R() { mpfr_set_q(v, q.get_mpq_t(), MPFR_RNDN); }
+    explicit R(const char *text) : R(decimal(text)) {}
+    ~R() { mpfr_clear(v); }
+    R &operator=(const R &o) { mpfr_set(v, o.v, MPFR_RNDN); return *this; }
+};
+#define OP(sign, f) static R operator sign(const R &a, const R &b) { R r; f(r.v, a.v, b.v, MPFR_RNDN); return r; }
+OP(+, mpfr_add) OP(-, mpfr_sub) OP(*, mpfr_mul) OP(/, mpfr_div)
+static R operator-(const R &a) { R r; mpfr_neg(r.v, a.v, MPFR_RNDN); return r; }
+static bool operator<(const R &a, const R &b) { return mpfr_less_p(a.v, b.v); }
+static bool operator<=(const R &a, const R &b) { return mpfr_lessequal_p(a.v, b.v); }
+#define FN(name, f) static R name(const R &a) { R r; f(r.v, a.v, MPFR_RNDN); return r; }
+FN(Sin, mpfr_sin) FN(Cos, mpfr_cos) FN(Tan, mpfr_tan) FN(Sqrt, mpfr_sqrt) FN(Exp, mpfr_exp) FN(Expm1, mpfr_expm1) FN(Exp2, mpfr_exp2) FN(Exp10, mpfr_exp10)
+static R Pow(const R &a, const R &b) { R r; mpfr_pow(r.v, a.v, b.v, MPFR_RNDN); return r; }
+static R Pi() { R r; mpfr_const_pi(r.v, MPFR_RNDN); return r; }
+static bool zero(const R &a) { return mpfr_zero_p(a.v); }
+
+typedef mpq_class Q;
+typedef std::vector<R> V;
+
+// One argument: the same number as MPFR's and as a fraction.
+struct Arg { R r; Q q; long i; std::string s; };
+typedef std::vector<Arg> Args;
+struct Out {
+    std::ostringstream s;
+    void operator()(const Q &q) { Q c = q; c.canonicalize(); s << c.get_str(16) << ' '; }
+    void operator()(const R &x) {
+        if (zero(x)) { s << "0 "; return; }
+        mpz_class m;
+        long e = mpfr_get_z_2exp(m.get_mpz_t(), x.v);
+        Q q = m;
+        if (e >= 0) mpq_mul_2exp(q.get_mpq_t(), q.get_mpq_t(), e); else mpq_div_2exp(q.get_mpq_t(), q.get_mpq_t(), -e);
+        s << q.get_str(16) << ' ';
+    }
+    void i(long n) { s << Q(n).get_str(16) << ' '; }
+};
+
+static V three(const Args &a, size_t at) { return {a[at].r, a[at + 1].r, a[at + 2].r}; }
+static R dot(const V &a, const V &b) { R s; for (size_t i = 0; i < a.size(); i++) s = s + a[i] * b[i]; return s; }
+static V along(const V &a, const R &k) { V o; for (auto &x : a) o.push_back(x * k); return o; }
+static V minus(const V &a, const V &b) { V o; for (size_t i = 0; i < a.size(); i++) o.push_back(a[i] - b[i]); return o; }
+static V unit(const V &a) { return along(a, R(1) / Sqrt(dot(a, a))); }
+static Q most(const Q &a, const Q &b) { return a > b ? a : b; }
+static Q least(const Q &a, const Q &b) { return a < b ? a : b; }
+static Q dec(const char *n, const char *d) { Q q{mpz_class(n), mpz_class(d)}; q.canonicalize(); return q; }
+static Q floor(const Q &q) { mpz_class f; mpz_fdiv_q(f.get_mpz_t(), q.get_num_mpz_t(), q.get_den_mpz_t()); return Q(f); }
+
+// Matrices by rows here, m[row][column]; printed by columns as kiran keeps them.
+typedef std::vector<V> M;
+static void print(const M &m, Out &out) { for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) out(m[r][c]); }
+static M operator*(const M &a, const M &b) {
+    M o(4, V(4));
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) for (int k = 0; k < 4; k++) o[r][c] = o[r][c] + a[r][k] * b[k][c];
+    return o;
+}
+
+// The view: what of `up` is upright to the view direction is the camera's up, and right completes a right-handed set.
+static M view(const V &p, const V &target, const V &up) {
+    V f = minus(target, p);
+    if (zero(f[0]) && zero(f[1]) && zero(f[2])) f = {R(0), R(0), R(-1)};
+    R ff = dot(f, f);
+    V above = minus(along(up, ff), along(f, dot(up, f)));  // Gram and Schmidt, times |f|², so that 0 stays 0
+    f = unit(f);
+    if (zero(above[0]) && zero(above[1]) && zero(above[2])) {
+        // Duff and others, 2017, with their b2: (b, s + y²·a, -y).
+        R s = mpfr_signbit(f[2].v) && !zero(f[2]) ? R(-1) : R(1);
+        R a = R(-1) / (s + f[2]);
+        above = {f[0] * f[1] * a, s + f[1] * f[1] * a, -f[1]};
+        above = minus(above, along(f, dot(above, f)));
+    }
+    above = unit(above);
+    V right = {f[1] * above[2] - f[2] * above[1], f[2] * above[0] - f[0] * above[2], f[0] * above[1] - f[1] * above[0]};
+    M m(4, V(4));
+    for (int c = 0; c < 3; c++) { m[0][c] = right[c]; m[1][c] = above[c]; m[2][c] = -f[c]; }
+    // The camera itself is seen at the origin.
+    for (int r = 0; r < 3; r++) m[r][3] = -(m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2]);
+    m[3][3] = R(1);
+    return m;
+}
+// The projection from what it has to do: the top of the near plane goes to 1, and depths near and far go to 0 and 1.
+static M perspective(const R &fov, const R &aspect, const R &near, const R &far) {
+    M m(4, V(4));
+    R top = near * Tan(fov / R(2)), right = top * aspect;
+    m[0][0] = near / right;
+    m[1][1] = near / top;
+    m[2][2] = -far / (far - near);
+    m[2][3] = -(far * near) / (far - near);
+    m[3][2] = R(-1);
+    return m;
+}
+static M placed(const Args &a, size_t k) {
+    // I + 2w·[v] + 2·[v]², where [v] is the matrix of "v cross": Euler and Rodrigues, for a quaternion of any length.
+    R x = a[k + 3].r, y = a[k + 4].r, z = a[k + 5].r, w = a[k + 6].r, o;
+    M c = {{o, -z, y}, {z, o, -x}, {-y, x, o}}, m(4, V(4));
+    for (int r = 0; r < 3; r++) {
+        for (int j = 0; j < 3; j++) {
+            R two = R(2) * w * c[r][j];
+            for (int n = 0; n < 3; n++) two = two + R(2) * c[r][n] * c[n][j];
+            m[r][j] = (R(r == j) + two) * a[k + j].r;
+        }
+        m[r][3] = a[k + 7 + r].r;
+    }
+    m[3][3] = R(1);
+    return m;
+}
+// Whether a box reaches over each of the six planes: the corner that lies farthest along a plane's own direction decides.
+static long seen(const M &m, const V &low, const V &high) {
+    for (int k = 0; k < 6; k++) {
+        V plane;
+        for (int c = 0; c < 4; c++) {
+            const R &w = m[3][c], &x = m[k / 2][c];
+            plane.push_back(k == 4 ? x : k % 2 == 0 ? w + x : w - x);
+        }
+        R far = plane[3];
+        for (int i = 0; i < 3; i++) far = far + (R(0) < plane[i] ? plane[i] * high[i] : plane[i] * low[i]);
+        if (far < R(0)) return 0;
+    }
+    return 1;
+}
+
+static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
+    {"camera.default", [](const Args &, Out &out) { R r; mpfr_const_pi(r.v, MPFR_RNDN); out(R(60) * r / R(180)); out(Q(16, 9)); }},
+    {"camera.view_matrix", [](const Args &a, Out &out) { print(view(three(a, 0), three(a, 3), three(a, 6)), out); }},
+    {"camera.projection_matrix", [](const Args &a, Out &out) { print(perspective(a[0].r, a[1].r, a[2].r, a[3].r), out); }},
+    {"camera.view_projection", [](const Args &a, Out &out) { print(perspective(a[9].r, a[10].r, a[11].r, a[12].r) * view(three(a, 0), three(a, 3), three(a, 6)), out); }},
+    {"ortho.projection_matrix", [](const Args &a, Out &out) {
+        // Each axis goes from -1 at one end to 1 at the other; depth from 0 at near to 1 at far, looking along -z.
+        Q s[3], t[3];
+        for (int k = 0; k < 2; k++) {
+            Q l = a[2 * k].q, h = a[2 * k + 1].q;
+            s[k] = Q(2) / (h - l);
+            t[k] = Q(1) - s[k] * h;
+        }
+        s[2] = Q(-1) / (a[5].q - a[4].q);
+        t[2] = -a[4].q / (a[5].q - a[4].q);
+        for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) out(c == 3 ? (r == 3 ? Q(1) : t[r]) : r == c ? s[c] : Q(0));
+    }},
+    {"aabb.from_center", [](const Args &a, Out &out) {
+        for (int i = 0; i < 3; i++) out(least(a[i].q - a[i + 3].q, a[i].q + a[i + 3].q));
+        for (int i = 0; i < 3; i++) out(most(a[i].q - a[i + 3].q, a[i].q + a[i + 3].q));
+    }},
+    {"aabb.center", [](const Args &a, Out &out) { for (int i = 0; i < 3; i++) out(Q(a[i].q + (a[i + 3].q - a[i].q) / 2)); }},
+    {"aabb.is_visible", [](const Args &a, Out &out) {
+        M m(4, V(4));
+        for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) m[r][c] = a[4 * c + r].r;
+        out.i(seen(m, three(a, 16), three(a, 19)));
+    }},
+    {"aabb.is_visible_from", [](const Args &a, Out &out) {
+        out.i(seen(perspective(a[9].r, a[10].r, a[11].r, a[12].r) * view(three(a, 0), three(a, 3), three(a, 6)), three(a, 13), three(a, 16)));
+    }},
+    {"orbit.rotate", [](const Args &a, Out &out) {
+        Q yaw = a[0].q, pitch = a[1].q;
+        for (size_t k = 4; k < a.size(); k += 2) {
+            yaw += a[k].q;
+            pitch += a[k + 1].q;
+            if (pitch < a[2].q) pitch = a[2].q;
+            if (pitch > a[3].q) pitch = a[3].q;
+        }
+        out(yaw);
+        out(pitch);
+    }},
+    {"orbit.zoom", [](const Args &a, Out &out) {
+        Q d = a[0].q;
+        for (size_t k = 3; k < a.size(); k++) { d -= a[k].q; if (d < a[1].q) d = a[1].q; if (d > a[2].q) d = a[2].q; }
+        out(d);
+    }},
+    {"orbit.apply", [](const Args &a, Out &out) {
+        // Products of sines and cosines as sums of angles.
+        R d = a[0].r, y = a[1].r, p = a[2].r;
+        out(a[3].r + d * (Sin(y + p) + Sin(y - p)) / R(2));
+        out(a[4].r + d * Sin(p));
+        out(a[5].r + d * (Cos(y + p) + Cos(y - p)) / R(2));
+    }},
+    {"fly.directions", [](const Args &a, Out &out) {
+        R y = a[0].r, p = a[1].r;
+        out((Sin(y + p) + Sin(y - p)) / R(2));
+        out(Sin(p));
+        out((Cos(y + p) + Cos(y - p)) / R(2));
+        out(-Cos(y));
+        out(R(0));
+        out(Sin(y));
+    }},
+    {"fly.fly", [](const Args &a, Out &out) {
+        R y = a[1].r, p = a[2].r;
+        V f = {(Sin(y + p) + Sin(y - p)) / R(2), Sin(p), (Cos(y + p) + Cos(y - p)) / R(2)}, at = three(a, 3), step;
+        V r = {-Cos(y), R(0), Sin(y)}, u = {R(0), R(1), R(0)};
+        for (int i = 0; i < 3; i++) step.push_back(a[0].r * a[9].r * (f[i] * a[6].r + r[i] * a[7].r + u[i] * a[8].r));
+        for (long n = 0; n < a[10].i; n++) for (int i = 0; i < 3; i++) at[i] = at[i] + step[i];
+        for (auto &x : at) out(x);
+        for (int i = 0; i < 3; i++) out(at[i] + f[i]);
+    }},
+    {"follow.follow", [](const Args &a, Out &out) {
+        // After n frames e^(-n·s·dt) of the way is left.
+        Q way = most(a[0].q * a[10].q, Q(0)) * Q(a[11].i);
+        R gone = -Expm1(-R(way));
+        for (int i = 0; i < 3; i++) { R end = a[7 + i].r + a[1 + i].r; out(a[4 + i].r + (end - a[4 + i].r) * gone); }
+    }},
+    {"transform.matrix", [](const Args &a, Out &out) { print(placed(a, 0), out); }},
+    {"transform.propagate", [](const Args &a, Out &out) {
+        M m = placed(a, a.size() - 10);              // from the leaf up to the root
+        for (size_t k = a.size() - 10; k > 0; k -= 10) m = placed(a, k - 10) * m;
+        print(m, out);
+    }},
+    {"nav.reached", [](const Args &a, Out &out) {
+        R far; mpfr_hypot(far.v, (a[2].r - a[0].r).v, (a[3].r - a[1].r).v, MPFR_RNDN);
+        R r = a[4].r; mpfr_abs(r.v, r.v, MPFR_RNDN);
+        out.i(far <= r);
+    }},
+    {"scene.number_f32", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},
+    {"scene.number_f64", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},
+    {"clock.steps", [](const Args &a, Out &out) {
+        // After each tick all but what is less than a step is used up, so the steps are the whole part of the sum.
+        Q sum = 0, before = 0, longest = 0;
+        for (size_t k = 1; k < a.size(); k++) {
+            sum += most(a[k].q, Q(0));
+            Q now = floor(sum / a[0].q);
+            longest = most(longest, now - before);
+            before = now;
+        }
+        out(sum); out(before); out(longest);
+    }},
+    {"clock.steps_at_rate", [](const Args &a, Out &out) {
+        Q sum = 0;
+        for (size_t k = 2; k < a.size(); k++) sum += most(a[k].q, Q(0));
+        out(floor(sum * Q(a[0].i) / Q(a[1].i)));
+    }},
+    {"anim.tick", [](const Args &a, Out &out) {
+        // The blend ends with the first tick at which the sum reaches its length; from its end on the new clip's time runs.
+        Q length = most(a[0].q, Q(0)), sum = 0;
+        long ended = 0;
+        for (size_t k = 3; k < a.size(); k++) { sum += most(a[k].q, Q(0)); if (!ended && sum >= length) ended = long(k) - 2; }
+        out.i(ended);
+        out(ended ? Q((sum - length) * a[2].q) : Q(sum * a[1].q));
+        out(ended ? Q(0) : Q(sum / a[0].q));
+    }},
+    {"sound.step_fade", [](const Args &a, Out &out) {
+        // Counted from the end it moves to: what is missing shrinks by each step until nothing is.
+        bool down = a[2].i;
+        Q missing = down ? a[0].q : Q(1 - a[0].q);
+        long stopped = 0;
+        for (size_t k = 3; k < a.size(); k += 2) {
+            Q step = a[k + 1].q > 0 ? Q(most(a[k].q, Q(0)) / a[k + 1].q) : Q(1);
+            missing = most(missing - step, Q(0));
+            if (down && missing == 0 && !stopped) stopped = long(k - 3) / 2 + 1;
+        }
+        Q fade = down ? missing : Q(1 - missing);
+        out(Q(a[1].q * fade)); out(fade); out.i(stopped);
+    }},
+    {"sound.spatial_gain", [](const Args &a, Out &out) {
+        Q d = a[0].q, m = a[1].q;
+        if (!(d < m)) { out(Q(0)); return; }
+        if (m == 0) { out(Q(1)); return; }
+        Q g = (m - d) / m;
+        out(g < 0 ? Q(0) : g > 1 ? Q(1) : g);
+    }},
+    {"sound.spatial_pan", [](const Args &a, Out &out) {
+        Q x = a[0].q, m = a[1].q;
+        out(m <= 0 ? Q(0) : x >= m ? Q(1) : x <= -m ? Q(-1) : Q(x / m));
+    }},
+    {"sound.effective", [](const Args &a, Out &out) { out(Q(a[1].q * a[0].q)); }},
+    {"acoustics.speed_of_sound", [](const Args &a, Out &out) { out(Q((dec("331300", "1") + Q(606) * a[0].q) / 1000)); }},
+    {"acoustics.doppler", [](const Args &a, Out &out) {
+        Q c = (Q(331300) + Q(606) * a[3].q) / 1000;
+        out(Q(a[0].q * (Q(1) + (a[2].q - a[1].q) / (c + a[1].q))));
+    }},
+    {"acoustics.distance_attenuation", [](const Args &a, Out &out) {
+        if (!(a[1].q > 0)) { out(Q(0)); return; }
+        R r = a[1].r; mpfr_sqr(r.v, r.v, MPFR_RNDN);
+        out(a[0].r / (r * Pi()) / R(4));
+    }},
+    {"acoustics.rt60", [](const Args &a, Out &out) { out(Q(a[0].q * dec("161", "1000") / a[1].q)); }},
+    {"acoustics.room", [](const Args &a, Out &out) {
+        // Each triangle's shadow on the ground times its mean height, and Heron's area from the lengths of its sides.
+        Q volume = 0;
+        R area;
+        for (size_t k = 1; k < a.size(); k += 9) {
+            auto at = [&](int corner, int axis) -> const Q & { return a[k + size_t(3 * (corner % 3) + axis)].q; };
+            Q shadow = 0, height = 0, side[3];
+            for (int i = 0; i < 3; i++) {
+                shadow += at(i, 0) * at(i + 1, 1) - at(i + 1, 0) * at(i, 1);
+                height += at(i, 2);
+                for (int j = 0; j < 3; j++) side[i] += (at(i + 1, j) - at(i, j)) * (at(i + 1, j) - at(i, j));
+            }
+            volume += shadow / 2 * height / 3;
+            Q left = side[0] + side[1] - side[2];
+            area = area + Sqrt(R(Q(4 * side[0] * side[1] - left * left))) / R(4);
+        }
+        if (volume < 0) volume = -volume;
+        out(volume);
+        out(R(Q(volume * 161)) / (R(1000) * area * a[0].r));
+    }},
+    {"acoustics.absorption", [](const Args &a, Out &out) {
+        // ISO 9613-1:1993, with every relaxation as 2·(f²/fr)/(1 + (f/fr)²) over 2·f², as its annex has it.
+        R t = a[2].r + R("273.15"), t0("293.15"), f = a[0].r;
+        R psat = Exp10(R("4.6151") - R("6.8346") * Pow(R("273.16") / t, R("1.261")));
+        R h = a[1].r * psat, ratio = t / t0;
+        R o = R(24) + R("4.04e4") * h * (R("0.02") + h) / (R("0.391") + h);
+        R cube; mpfr_rootn_ui(cube.v, ratio.v, 3, MPFR_RNDN);
+        R n = (R(9) + R(280) * h * Exp(R("4.170") * (R(1) - R(1) / cube))) / Sqrt(ratio);
+        auto relax = [&](const R &fr) { R q = f / fr; return R(1) / fr / (R(1) + q * q); };
+        R both = R("0.01275") / Exp(R("2239.1") / t) * relax(o) + R("0.1068") / Exp(R("3352.0") / t) * relax(n);
+        R five = ratio * ratio * Sqrt(ratio);
+        out(R("8.686") * f * f * (R("1.84e-11") * Sqrt(ratio) + both / five));
+    }},
+    {"net.interpolate", [](const Args &a, Out &out) {
+        Q sum = 0;
+        for (size_t k = 6; k < a.size(); k++) sum += most(a[k].q, Q(0));
+        Q s = least(sum, Q(1));
+        out(s);
+        out.i(sum >= 1);
+        for (int i = 0; i < 3; i++) out(Q((1 - s) * a[i].q + s * a[i + 3].q));
+    }},
+    {"net.contains", [](const Args &a, Out &out) {
+        R s;
+        for (int i = 0; i < 3; i++) { R d = a[4 + i].r - a[i].r; s = s + d * d; }
+        out.i(a[3].q >= 0 && Sqrt(s) <= a[3].r);
+    }},
+    {"net.check_prediction", [](const Args &a, Out &out) {
+        R s;
+        for (int i = 0; i < 3; i++) { R d = a[i].r - a[3 + i].r; s = s + d * d; }
+        s = Sqrt(s);
+        bool wrong = a[6].r < s;
+        out.i(wrong);
+        out(wrong ? s : R(0));
+    }},
+    {"net.clock_sync", [](const Args &a, Out &out) {
+        // The average as the sum it is: the first sample with 0.9^(n-1), each later one with 0.1·0.9^(what comes after it).
+        std::vector<Q> offsets, trips;
+        for (size_t k = 1; k < a.size(); k += 3) {
+            if (a[k + 2].q < a[k].q) continue;
+            offsets.push_back(a[k + 1].q - (a[k].q + a[k + 2].q) / 2);
+            trips.push_back(a[k + 2].q - a[k].q);
+        }
+        Q offset = 0, trip = 0, weight = 1;
+        for (size_t k = offsets.size(); k-- > 0;) {
+            Q share = k == 0 ? weight : Q(weight / 10);
+            offset += share * offsets[k];
+            trip += share * trips[k];
+            weight *= Q(9, 10);
+        }
+        out(offset); out(trip); out(Q(a[0].q + offset)); out(Q(a[0].q - offset));
+    }},
+    {"grading.exposure", [](const Args &a, Out &out) {
+        // The pixel is the number of halves n + 1/2 that the brighter value has reached.
+        R bright = Exp2(a[0].r) * R(a[1].i);
+        long p = 0;
+        Q size = a[0].q < 0 ? Q(-a[0].q) : a[0].q;
+        if (size * Q(8388608) <= 1) { out.i(a[1].i); return; }
+        while (p < 255 && R(Q(2 * p + 1, 2)) <= bright) p++;
+        out.i(p);
+    }},
+    {"histogram.average", [](const Args &a, Out &out) {
+        Q s = 0;
+        for (size_t k = 0; k < a.size(); k++) s += Q(long(k)) * a[k].q;
+        out(Q(s / 255));
+        out.i(s < 51);
+        out.i(s > 204);
+    }},
+    {"simd.sum", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k-- > 0;) s = s + a[k].r; out(s); }},
+    {"simd.dot", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 2].r * a[k - 1].r; out(s); }},
+    {"profiler.average_fps", [](const Args &a, Out &out) {
+        Q mean = 0;
+        for (auto &x : a) mean += Q(x.i) / Q(long(a.size()));
+        out(Q(Q(1000000000) / mean));
+    }},
+    {"profiler.default_limit", [](const Args &, Out &out) { out(Q(50, 3)); }},
+    {"profiler.system_average", [](const Args &a, Out &out) {
+        Q mean = 0, weight = 1;                      // from the last one back, each with nine tenths of what is left
+        for (size_t k = a.size(); k-- > 1; weight *= Q(9, 10)) mean += weight / 10 * Q(a[k].i);
+        out(Q(mean + weight * Q(a[0].i)));
+    }},
+    {"profiler.slow_percentage", [](const Args &a, Out &out) { out(Q(100 - 100 * Q(a[1].i - a[0].i) / Q(a[1].i))); }},
+    {"fluid.emit", [](const Args &a, Out &out) {
+        // By the end of each tick as many are out as the whole part of rate · time; the limit cuts what a tick gives.
+        Q sum = 0, before = 0, last = 0, total = 0;
+        for (size_t k = 2; k < a.size(); k++) {
+            sum += most(a[0].q * a[k].q, Q(0));
+            Q now = floor(sum);
+            last = least(now - before, Q(a[1].i));
+            total += last;
+            before = now;
+        }
+        out(last); out(total);
+    }},
+    {"fluid.buoyancy", [](const Args &a, Out &out) {
+        Q part = a[5].q < 0 ? Q(0) : a[5].q > 1 ? Q(1) : a[5].q;
+        for (int i = 0; i < 3; i++) out(Q(-(a[2 + i].q * part) * a[0].q * a[1].q));
+    }},
+    {"thermal.apply_heat", [](const Args &a, Out &out) {
+        // In heat instead of kelvins: what the body holds above absolute zero.
+        Q capacity = a[1].q * a[2].q, held = a[0].q * capacity;
+        for (size_t k = 3; k < a.size(); k++) { held += a[k].q; if (held < 0) held = 0; }
+        out(Q(held / capacity));
+    }},
+    {"plant.mature", [](const Args &a, Out &out) { for (long n : {1, 5, 3}) out(Q(a[0].q * n / 10)); }},
+    {"plant.total_mass", [](const Args &a, Out &out) { Q above = a[1].q + a[0].q; out(above); out(Q(a[2].q + above)); }},
+    {"physics.debug_shape", [](const Args &a, Out &out) {
+        // The offset as an angle of its own that the body's turn is added to.
+        R far = Sqrt(a[4].r * a[4].r + a[5].r * a[5].r), at;
+        mpfr_atan2(at.v, a[5].r.v, a[4].r.v, MPFR_RNDN);
+        out(a[0].r + far * Cos(at + a[3].r));
+        out(a[1].r + far * Sin(at + a[3].r));
+        out(Q(a[2].q + a[6].q));
+    }},
+};
+
+int main() {
+    mpfr_set_emin(mpfr_get_emin_min());
+    mpfr_set_emax(mpfr_get_emax_max());
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        std::string name, word;
+        in >> name;
+        Args args;
+        while (in >> word) {
+            Arg a;
+            a.i = 0;
+            if (word[0] == 's') {
+                a.s = word.substr(2);
+            } else if (word[0] == 'i') {
+                a.i = std::stol(word.substr(2));
+                a.q = Q(a.i);
+                a.r = R(a.i);
+            } else if (word[0] == 'f') {
+                uint32_t b = uint32_t(std::stoul(word.substr(2), nullptr, 16));
+                float x;
+                std::memcpy(&x, &b, 4);
+                mpfr_set_flt(a.r.v, x, MPFR_RNDN);
+                a.q = Q(double(x));
+            } else {
+                uint64_t b = std::stoull(word.substr(2), nullptr, 16);
+                double x;
+                std::memcpy(&x, &b, 8);
+                mpfr_set_d(a.r.v, x, MPFR_RNDN);
+                a.q = Q(x);
+            }
+            args.push_back(a);
+        }
+        auto w = WORK.find(name);
+        if (w == WORK.end()) { std::cout << "missing\n"; continue; }
+        Out out;
+        w->second(args, out);
+        std::cout << out.s.str() << '\n';
+    }
+}
