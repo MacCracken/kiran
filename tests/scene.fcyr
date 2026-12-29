@@ -1,5 +1,6 @@
 # scene.fcyr — scene files with random damage, in both formats. A file is refused or loaded, and what is loaded can be
-# written and loads again as the same scene.
+# written and loads again as the same scene. It can be spawned, too: as many as the scene has are in the world, or
+# none when an allocation is refused, and no memory is lost.
 # rust fuzz/fuzz_targets/fuzz_scene_load.rs: fuzz_scene_load
 
 const ROUNDS = 6000;
@@ -7,6 +8,9 @@ const ROUNDS = 6000;
 var state = 88172645463325252;
 var loaded = 0;
 var lost = 0;
+var wrong = 0;                                             # of what was spawned
+var spawned = 0;
+var refused = 0;
 
 # A number from 0 to below n (Marsaglia's xorshift).
 fn below(n): i64 {
@@ -28,8 +32,8 @@ fn piece(i): cstring {
         6 => { return "[[prefabs]]\n"; }
         7 => { return "position = [1, 2.5, -3e-4]\n"; }
         8 => { return "position = [1.0000000596046447753906250000001, nan, inf]\n"; }
-        9 => { return "[material]\nmetallic = 0.1\n"; }
-        10 => { return "[entities.material]\nmetallic = 0.1\n"; }
+        9 => { return "[material]\nmetallic = 0.1\ntexture = \"t\"\n"; }
+        10 => { return "[entities.material]\nmetallic = 0.1\ntexture = \"t\"\n"; }
         11 => { return "[physics]\nbody_type = \"static\"\n[physics.collider]\nshape = \"ball\"\n"; }
         12 => { return "physics = { body_type = \"static\", collider = { shape = \"ball\" } }\n"; }
         13 => { return "sound = { source = \"a\", volume = 1.0000000596046447753906250000001 }\n"; }
@@ -71,10 +75,67 @@ fn file(format): Str {
     return str_builder_build(sb);
 }
 
+# Passes every third call on, and fails with a code at every thirtieth.
+fn handle(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 { return (below(30) == 0) * 1234; }
+
+# Spawns the scene, with some allocation refused at times, below somebody or nobody, and takes all away again.
+fn spawn(s: *KiranSceneDef): i64 {
+    var live = fl_live_count();
+    var err: KiranError;
+    var t, v = kiran_world_new(&err);
+    if (t == Err) { return 0; }
+    var w: *KiranWorld = _kiran_world(v);
+    kiran_scene_handle(w, KIRAN_SCENE_SOUND, &handle, 0);
+    kiran_scene_handle(w, KIRAN_SCENE_PHYSICS, &handle, 0);
+    var u, up = kiran_spawn(w, 0);
+    if (below(2) == 0) { up = KIRAN_ENTITY_NONE; }
+    for (var again = 0; again < 2; again += 1) {
+        var before = kiran_entity_count(w);
+        if (below(2) == 0) { fl_fail_after(below(40)); }
+        var r, x = kiran_scene_spawn(w, s, up, 0, &err);
+        fl_fail_after(-1);
+        if (r == Ok) {
+            spawned = spawned + 1;
+            if (kiran_entity_count(w) != before + vec_len(s.entities)) { wrong = wrong + 1; }
+        } else {
+            refused = refused + 1;
+            if (kiran_entity_count(w) != before) { wrong = wrong + 1; }
+            if (x != KIRAN_ERR_OUT_OF_MEMORY && x != 1234) { wrong = wrong + 1; }
+        }
+    }
+    kiran_world_free(w);
+    var c, list = kiran_scene_check(s, default_alloc(), 0);
+    if (c == Err) { wrong = wrong + 1; }
+    if (fl_live_count() != live) { wrong = wrong + 1; }
+    return 0;
+}
+
+var path = 0;                                              # a file for them, without the end of its name
+
+# Puts the bytes into a file and loads that, which has to go as it did from memory: `t` is what came of that.
+fn load_file(text, n, format, t): i64 {
+    var live = fl_live_count();
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, path);
+    var other = below(9) == 0;
+    if (other == 1) { str_builder_add_cstr(sb, ".txt"); }
+    elif (format == KIRAN_SCENE_CYML) { str_builder_add_cstr(sb, ".cyml"); }
+    else { str_builder_add_cstr(sb, ".toml"); }
+    var name = str_cstr(str_builder_build(sb));
+    file_write_all(name, text, n);
+    var u, s = kiran_scene_load_file(name, 0);
+    xunlink(name);
+    if (u != t && other == 0) { wrong = wrong + 1; }
+    if (u == Ok) { kiran_scene_free(s); }
+    if (fl_live_count() != live) { wrong = wrong + 1; }
+    return 0;
+}
+
 # Loads the `n` bytes at `text` and holds what is loaded against itself.
 fn try(text, n, format): i64 {
     var err: KiranError;
     var t, v = kiran_scene_load(text, n, format, &err);
+    if (below(4) == 0) { load_file(text, n, format, t); }
     if (t == Err) { return 0; }
     loaded = loaded + 1;
     var s: *KiranSceneDef = _kiran_scene_def(v);
@@ -98,6 +159,7 @@ fn try(text, n, format): i64 {
         }
         kiran_scene_free(again);
     }
+    spawn(s);
     kiran_scene_free(s);
     return 0;
 }
@@ -105,6 +167,11 @@ fn try(text, n, format): i64 {
 # The harness.
 fn main() {
     alloc_init();
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/fuzz-scene-");
+    str_builder_add_int(sb, sys_getpid());
+    path = str_data(str_clone_a(fl_allocator(), str_builder_build(sb)));
+    xmkdir_p("build", 0x1C0);
     for (var i = 0; i < ROUNDS; i += 1) {
         var format = below(2);
         var text: Str = file(format);
@@ -125,6 +192,8 @@ fn main() {
     }
     assert(loaded > ROUNDS / 10, "enough of them load");
     assert_eq(lost, 0, "and none is another one after it was written");
+    assert(spawned > loaded / 3 && refused > loaded / 10, "they are spawned, or refused");
+    assert_eq(wrong, 0, "whole or not at all, and all memory comes back");
     return assert_summary();
 }
 

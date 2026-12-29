@@ -95,6 +95,11 @@ fn kiran_set_parent(w: *KiranWorld, child, parent, err: *KiranError): Result {
     _kiran_entities_need(_kiran_world_entities(w), child, err)?;
     _kiran_entities_need(_kiran_world_entities(w), parent, err)?;
     if (child == parent || _kiran_hangs_on(w, parent, child) == 1) { return _kiran_fail_circle(err, child, parent); }
+    return _kiran_hang(w, child, parent, err);
+}
+
+# The same for two that are there, when no circle can come of it: a new entity has nobody hanging on it.
+fn _kiran_hang(w: *KiranWorld, child, parent, err: *KiranError): Result {
     # First whatever can fail.
     var list = _kiran_children_need(w, parent, err)?;
     var one = KiranParent { parent };

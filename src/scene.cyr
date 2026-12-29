@@ -3,7 +3,7 @@
 # not here.
 #
 #     var err: KiranError;
-#     var t, scene = kiran_scene_load(text, len, KIRAN_SCENE_CYML, &err);
+#     var t, scene = kiran_scene_load_file("levels/one.cyml", &err);
 #     if (t == Err) { println(kiran_error_text(&err)); }
 #     ...
 #     kiran_scene_free(scene);
@@ -521,7 +521,7 @@ fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
 
 # Loads a scene from the `len` bytes at `text`, a file of `format`. Returns `Ok` with a *KiranSceneDef, which
 # kiran_scene_free gives back, or `Err` with a code. `text` is not needed afterwards.
-# A mistake in what it says, such as a prefab that is not there, is none here (1.1.0's validate_scene lists those).
+# A mistake in what it says, such as a prefab that is not there, is none here: kiran_scene_check lists those.
 fn kiran_scene_load(text, len, format, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);
     if (al == 0) { return _kiran_fail_memory(err); }
@@ -531,6 +531,43 @@ fn kiran_scene_load(text, len, format, err: *KiranError): Result {
         return Err(v);
     }
     return Ok(v);
+}
+
+# The format of the file `path` by the end of its name, a KIRAN_SCENE_*, or -1.
+#must_use
+fn _kiran_scene_format(path: cstring): i64 {
+    var n = strlen(path);
+    if (n < 5) { return -1; }
+    if (memeq(path + n - 5, ".cyml", 5) == 1) { return KIRAN_SCENE_CYML; }
+    if (memeq(path + n - 5, ".toml", 5) == 1) { return KIRAN_SCENE_TOML; }
+    return -1;
+}
+
+# Loads the scene from the file at `path`, whose name ends with .cyml or .toml. See kiran_scene_load. What is wrong is
+# told with the path: `levels/one.cyml: line 3: there is no such kind: entty`. Only an ordinary file is read, of at
+# most KIRAN_SCENE_BYTES_MOST bytes. It may lie anywhere: kiran_asset_path_check is for paths that somebody else
+# gives.
+# rust src/scene.rs: load_scene_file
+fn kiran_scene_load_file(path: cstring, err: *KiranError): Result {
+    var len = 0;
+    var t, v = _kiran_file_read(path, KIRAN_SCENE_BYTES_MOST, &len, err);
+    if (t == Err) {
+        if (v != KIRAN_ERR_FILE) { return Err(v); }
+        if (err != 0) { err.code = KIRAN_ERR_SCENE; }
+        return Err(KIRAN_ERR_SCENE);
+    }
+    var format = _kiran_scene_format(path);
+    if (format < 0) {
+        fl_free(v);
+        return _kiran_fail_about(err, KIRAN_ERR_SCENE, "the name of a scene's file ends with .cyml or .toml: ", path,
+            strlen(path));
+    }
+    var why: KiranError;
+    var got, s = kiran_scene_load(v, len, format, &why);
+    fl_free(v);
+    if (got == Ok) { return Ok(s); }
+    if (s == KIRAN_ERR_OUT_OF_MEMORY) { return _kiran_fail_memory(err); }
+    return _kiran_fail_in(err, path, s, &why);
 }
 
 # ── writing ────────────────────

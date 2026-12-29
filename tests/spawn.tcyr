@@ -1,0 +1,545 @@
+# spawn.tcyr — a scene in a world: who is there and hangs on whom, what each one has, what comes from a prefab, who
+# does something with sounds and bodies, and that nothing is left when it can't be done.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+
+# Loads a scene.
+fn load(text: cstring, format): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), format, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+
+# A new world.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    return t == Ok;
+}
+
+# Spawns a scene into a new world and gives the scene back. Returns how many hang on nobody, or -1.
+fn spawn(text: cstring, format): i64 {
+    anew();
+    var s: *KiranSceneDef = load(text, format);
+    if (s == 0) { return -1; }
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);                                   # what is in the world doesn't need it
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return -1;
+    }
+    roots = v;
+    return vec_len(roots);
+}
+# See spawn.
+fn spawn_toml(text: cstring): i64 { return spawn(text, KIRAN_SCENE_TOML); }
+# See spawn.
+fn spawn_cyml(text: cstring): i64 { return spawn(text, KIRAN_SCENE_CYML); }
+
+# Number i of those that hang on nobody.
+fn root(i): i64 { return vec_get(roots, i); }
+# How many hang on an entity.
+fn children(entity): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, entity);
+    if (c == 0) { return 0; }
+    return vec_len(c.list);
+}
+# Number i of those.
+fn child(entity, i): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, entity);
+    return vec_get(c.list, i);
+}
+# On whom it hangs.
+fn parent(entity): i64 {
+    var p: *KiranParent = kiran_get<KiranParent>(world, entity);
+    if (p == 0) { return KIRAN_ENTITY_NONE; }
+    return p.entity;
+}
+# Whether an entity is called this.
+fn named(entity, want: cstring): i64 {
+    var n: *KiranName = kiran_get<KiranName>(world, entity);
+    return n != 0 && str_eq_cstr(n.text, want) == 1;
+}
+# Whether an entity's note is this one.
+fn noted(entity, want: cstring): i64 {
+    var n: *KiranNote = kiran_get<KiranNote>(world, entity);
+    return n != 0 && str_eq_cstr(n.text, want) == 1;
+}
+# Whether an f32 is this decimal.
+fn is32(x: f32, want: cstring): i64 { return _kiran_f32_bits(x) == f32_parse(want); }
+# Whether an entity is there, unturned and of its own size.
+fn at(entity, x: cstring, y: cstring, z: cstring): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, entity);
+    if (t == 0) { return 0; }
+    var same: KiranTransform;
+    kiran_transform_init(&same);
+    same.position.x = t.position.x;
+    same.position.y = t.position.y;
+    same.position.z = t.position.z;
+    if (memeq(t, &same, sizeof(KiranTransform)) == 0) { return 0; }
+    return is32(t.position.x, x) & is32(t.position.y, y) & is32(t.position.z, z);
+}
+# Whether an entity shines like this.
+fn shines(entity, want: cstring): i64 {
+    var l: *KiranLight = kiran_get<KiranLight>(world, entity);
+    return l != 0 && is32(l.intensity, want) == 1;
+}
+# How many tags an entity has, or -1 without any.
+fn tags(entity): i64 {
+    var t: *KiranTags = kiran_get<KiranTags>(world, entity);
+    if (t == 0) { return -1; }
+    return vec_len(t.list);
+}
+# Whether tag number i is this one.
+fn tagged(entity, i, want: cstring): i64 {
+    var t: *KiranTags = kiran_get<KiranTags>(world, entity);
+    return str_eq_cstr(vec_get(t.list, i), want) == 1 && kiran_tags_has(t, str_from(want)) == 1;
+}
+# The surface of an entity.
+fn surface(entity): *KiranMaterial { return kiran_get<KiranMaterial>(world, entity); }
+
+# rust src/scene.rs: spawn_scene_entities, spawn_scene_components, spawn_empty_scene, spawn_scene_tags_absent
+# rust src/scene.rs: unicode_entity_names
+# rust src/scene.rs: doc 176
+fn test_things() {
+    test_group("things");
+    assert(spawn_toml("name = \"Test Level\"\ndescription = \"A simple test scene\"\n\n[[entities]]\n"
+        + "name = \"Player\"\n"
+        + "position = [1.0, 2.0, 3.0]\ntags = [\"player\", \"controllable\"]\n\n[[entities]]\nname = \"Sun\"\n"
+        + "position = [0.0, 100.0, 0.0]\nlight_intensity = 1.5\n\n[[entities]]\nname = \"Rock\"\n"
+        + "position = [5.0, 0.0, 5.0]\n")
+      == 3 && kiran_entity_count(world) == 3, "three");
+    assert(named(root(0), "Player") == 1 && at(root(0), "1", "2", "3") == 1, "the first one's name and place");
+    assert(tags(root(0)) == 2 && tagged(root(0), 0, "player") == 1 && tagged(root(0), 1, "controllable") == 1,
+      "its tags");
+    assert(shines(root(1), "1.5") == 1 && kiran_has<KiranLight>(world, root(0)) == 0, "the second one's light");
+    assert(at(root(2), "5", "0", "5") == 1 && kiran_has<KiranLight>(world, root(2)) == 0, "the third has none");
+    assert(tags(root(2)) == -1, "nor tags");
+    assert(kiran_has<KiranMaterial>(world, root(2)) == 0 && kiran_has<KiranNote>(world, root(2)) == 0, "nor a surface");
+    assert(kiran_has<KiranParent>(world, root(2)) == 0, "and hangs on nobody");
+    assert(kiran_entity_index(root(0)) == 0 && kiran_entity_index(root(2)) == 2, "in the order of the file");
+    assert(spawn_toml("name = \"Empty\"") == 0 && kiran_entity_count(world) == 0, "a scene without entities");
+    assert(spawn_toml("name = \"ユニコード\"\n[[entities]]\nname = \"主人公\"\nposition = [0.0, 0.0, 0.0]\n"
+        + "tags = [\"プレイヤー\"]\n") == 1, "other letters");
+    assert(named(root(0), "主人公") == 1 && tagged(root(0), 0, "プレイヤー") == 1, "in a name and a tag");
+    assert(spawn_toml("name = \"S\"\n[[entities]]\nname = \"\"\n"
+        + "tags = [\"\", \"a\", \"a\"]\n") == 1 && named(root(0), "") == 1,
+      "nothing for a name");
+    assert(tags(root(0)) == 3 && at(root(0), "0", "0", "0") == 1, "a tag twice, and no place");
+    assert(spawn_toml("name = \"S\"\n[[entities]]\nname = \"E\"\nposition = [0.1, 9.81, 1e30]\n") == 1
+      && at(root(0), "0.1", "9.81", "1e30") == 1, "the nearest f32s");
+}
+
+# rust src/scene.rs: scene_with_material
+fn test_surface() {
+    test_group("surface");
+    assert(spawn_toml("name = \"Material Test\"\n[[entities]]\nname = \"Cube\"\nposition = [0.0, 0.0, 0.0]\n"
+        + "[entities.material]\n"
+        + "color = [1.0, 0.0, 0.0, 1.0]\ntexture = \"textures/brick.png\"\n") == 1, "one with a surface");
+    var m: *KiranMaterial = surface(root(0));
+    assert(is32(m.color[0], "1") == 1 && is32(m.color[1], "0") == 1 && is32(m.color[3], "1") == 1, "its color");
+    assert(str_eq_cstr(m.texture, "textures/brick.png") == 1, "its picture");
+    assert(is32(m.metallic, "0") == 1 && is32(m.roughness, "0.5") == 1, "and what isn't said");
+    var own: KiranMaterial;
+    assert(kiran_material_copy(&own, m) == 1 && own.texture != m.texture && str_eq(own.texture, m.texture) == 1,
+      "a copy");
+    kiran_despawn(world, root(0), err);
+    assert(str_eq_cstr(own.texture, "textures/brick.png") == 1, "it has a path of its own");
+    kiran_material_drop(&own);
+    kiran_material_default(&own);
+    var plain: KiranMaterial;
+    assert(kiran_material_copy(&plain, &own) == 1 && plain.texture == 0, "or none");
+}
+
+# rust src/scene.rs: scene_with_children, deep_hierarchy
+fn test_children() {
+    test_group("children");
+    assert(spawn_toml("name = \"Hierarchy\"\n[[entities]]\nname = \"Parent\"\nposition = [0.0, 0.0, 0.0]\n"
+        + "[[entities.children]]\nname = \"Child1\"\nposition = [1.0, 0.0, 0.0]\n[[entities.children]]\n"
+        + "name = \"Child2\"\n"
+        + "position = [2.0, 0.0, 0.0]\n") == 1 && kiran_entity_count(world) == 3, "one with two");
+    var top = root(0);
+    assert(children(top) == 2 && parent(child(top, 0)) == top && parent(child(top, 1)) == top, "that hang on it");
+    assert(named(child(top, 0), "Child1") == 1 && named(child(top, 1), "Child2") == 1, "in the order of the file");
+    assert(spawn_toml("name = \"Deep\"\n[[entities]]\nname = \"Root\"\n[[entities.children]]\nname = \"L1\"\n"
+        + "[[entities.children.children]]\nname = \"L2\"\n[[entities.children]]\nname = \"M1\"\n[[entities]]\n"
+        + "name = \"Other\"\n[[entities.children]]\nname = \"N1\"\n") == 2
+      && kiran_entity_count(world) == 6, "two trees");
+    var one = child(root(0), 0);
+    assert(named(one, "L1") == 1 && named(child(one, 0), "L2") == 1 && parent(child(one, 0)) == one, "three levels");
+    assert(children(root(0)) == 2 && named(child(root(0), 1), "M1") == 1, "back up to the first");
+    assert(parent(child(root(0), 1)) == root(0) && children(child(root(0), 1)) == 0, "for its second");
+    assert(named(root(1), "Other") == 1 && parent(root(1)) == KIRAN_ENTITY_NONE, "and up again");
+    assert(named(child(root(1), 0), "N1") == 1 && children(root(1)) == 1, "for the other tree");
+    var right = 1;
+    var order: cstring = "RLLMON";
+    for (var i = 0; i < 6; i += 1) {
+        var n: *KiranName = kiran_get<KiranName>(world, kiran_entity(i, 0));
+        right = right & (load8(str_data(n.text)) == load8(order + i));
+    }
+    assert(right == 1, "each before those that hang on it");
+}
+
+# A child's place is seen from its parent: it goes where that one goes.
+fn test_places() {
+    test_group("places");
+    spawn_cyml("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"lamp\"\nparent = \"table\"\nposition = [0, 1, 0]\n"
+      + "[[entries]]\nkind = \"entity\"\nid = \"table\"\nposition = [5, 0, 0]\n");
+    var lamp = child(root(0), 0);
+    assert(named(root(0), "table") == 1 && named(lamp, "lamp") == 1, "a lamp on a table that comes after it");
+    assert(kiran_entity_index(root(0)) == 0, "which is spawned first all the same");
+    kiran_propagate_transforms(world, err);
+    var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, lamp);
+    assert(is32(g.matrix.w_axis.x, "5") == 1 && is32(g.matrix.w_axis.y, "1") == 1, "is above it");
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, root(0));
+    kiran_transform_move(t, f32_from(-2.0), f32_from(0.0), f32_from(7.0));
+    kiran_propagate_transforms(world, err);
+    assert(is32(g.matrix.w_axis.x, "-2") == 1 && is32(g.matrix.w_axis.y, "1") == 1 && is32(g.matrix.w_axis.z, "7") == 1,
+      "wherever that is moved");
+}
+
+# rust src/scene.rs: prefab_template, prefab_entity_overrides, unknown_prefab_ignored, prefab_with_children
+fn test_prefabs() {
+    test_group("prefabs");
+    assert(spawn_toml("name = \"Prefab Test\"\n\n[[prefabs]]\nname = \"tree\"\nlight_intensity = 0.1\n"
+        + "tags = [\"vegetation\", \"static\"]\n[prefabs.material]\ncolor = [0.2, 0.8, 0.1, 1.0]\n\n[[entities]]\n"
+        + "name = \"Oak\"\nposition = [5.0, 0.0, 3.0]\nprefab = \"tree\"\ntags = [\"large\"]\n\n[[entities]]\n"
+        + "name = \"Pine\"\nposition = [10.0, 0.0, 7.0]\nprefab = \"tree\"\n") == 2, "two trees");
+    assert(shines(root(0), "0.1") == 1 && shines(root(1), "0.1") == 1, "with the light of their prefab");
+    assert(tags(root(0)) == 3 && tagged(root(0), 0, "large") == 1 && tagged(root(0), 1, "vegetation") == 1
+      && tagged(root(0), 2, "static") == 1, "the tags of both, its own first");
+    assert(tags(root(1)) == 2, "or those of the prefab");
+    var m: *KiranMaterial = surface(root(0));
+    assert(is32(m.color[1], "0.8") == 1 && surface(root(1)) != m, "and its surface, each a copy");
+    assert(at(root(1), "10", "0", "7") == 1, "where they say");
+
+    assert(spawn_toml("name = \"Override\"\n[[prefabs]]\nname = \"base\"\nlight_intensity = 1.0\n\n[[entities]]\n"
+        + "name = \"Custom\"\nlight_intensity = 5.0\nprefab = \"base\"\n[[entities]]\nname = \"Off\"\n"
+        + "light_intensity = 0\nprefab = \"base\"\n") == 2, "two with lights of their own");
+    assert(shines(root(0), "5") == 1 && shines(root(1), "0") == 1, "which count, even one that is off");
+    assert(spawn_toml("name = \"Missing Prefab\"\n[[entities]]\nname = \"Orphan\"\nprefab = \"nonexistent\"\n") == 1,
+      "a prefab that isn't there");
+    assert(kiran_has<KiranLight>(world, root(0)) == 0 && at(root(0), "0", "0", "0") == 1, "is passed over");
+
+    assert(spawn_toml("name = \"Prefab + Hierarchy\"\n[[prefabs]]\nname = \"lamp\"\nlight_intensity = 2.0\n"
+        + "tags = [\"light-source\"]\n\n[[entities]]\nname = \"StreetLamp\"\nposition = [10.0, 0.0, 0.0]\n"
+        + "prefab = \"lamp\"\n[[entities.children]]\nname = \"LampBulb\"\nposition = [0.0, 3.0, 0.0]\n"
+        + "prefab = \"lamp\"\n")
+      == 1 && kiran_entity_count(world) == 2, "one below another");
+    var bulb = child(root(0), 0);
+    assert(shines(root(0), "2") == 1 && shines(bulb, "2") == 1 && parent(bulb) == root(0), "of the same prefab");
+}
+
+# What a prefab says is a default. An entity that says where it is, is there, even at 0, 0, 0.
+fn test_defaults() {
+    test_group("defaults");
+    var head = "name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"p\"\nposition = [5, 0, 0.1]\n"
+        + "tags = [\"a\", \"b\", \"a\"]\n"
+        + "[material]\nmetallic = 1\ntexture = \"p.png\"\n---\nOf the prefab.\n";
+    var none = "[[entries]]\nkind = \"entity\"\nid = \"none\"\nprefab = \"p\"\n";
+    var all = "[[entries]]\nkind = \"entity\"\nid = \"all\"\nprefab = \"p\"\nposition = [0, 0, 0]\n"
+        + "tags = [\"b\", \"c\"]\n"
+        + "[material]\nroughness = 1\n---\nIts own.\n";
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, head);
+    str_builder_add_cstr(sb, none);
+    str_builder_add_cstr(sb, all);
+    assert(spawn_cyml(str_cstr(str_builder_build(sb))) == 2, "one that says nothing, and one that says all");
+    assert(at(root(0), "5", "0", "0.1") == 1, "the first is where its prefab says");
+    assert(at(root(1), "0", "0", "0") == 1, "the other one at 0, 0, 0, as it says itself");
+    assert(tags(root(0)) == 2 && tags(root(1)) == 3 && tagged(root(1), 2, "a") == 1,
+      "no tag of the prefab comes twice");
+    var m: *KiranMaterial = surface(root(0));
+    assert(is32(m.metallic, "1") == 1 && str_eq_cstr(m.texture, "p.png") == 1, "the surface of the prefab");
+    m = surface(root(1));
+    assert(is32(m.metallic, "0") == 1 && is32(m.roughness, "1") == 1 && m.texture == 0, "or all of its own");
+    assert(noted(root(0), "Of the prefab.") == 1 && noted(root(1), "Its own.") == 1, "and the text below");
+}
+
+var called: i64[2];                                        # how often each handler was
+var last_def = 0;                                          # what it got last
+var last_entity = 0;
+var place: f64[3];
+var parts = 0;                                             # whether everything else was there
+var trouble = 0;                                           # what a handler does: 0, or a code to fail with
+
+# What both do.
+fn take(w: *KiranWorld, one: *KiranSpawned, part, e: *KiranError): i64 {
+    called[part] = called[part] + 1;
+    last_def = one.def;
+    last_entity = one.entity;
+    for (var k = 0; k < 3; k += 1) { place[k] = one.position[k]; }
+    parts = kiran_has<KiranName>(w, one.entity) & kiran_has<KiranTransform>(w, one.entity)
+    & kiran_has<KiranTags>(w, one.entity);
+    if (trouble == 1) {
+        var t, code = kiran_despawn(w, 77, e);             # says so in e
+        return code;
+    }
+    return trouble;
+}
+# Handles a sound.
+fn hear(w: *KiranWorld, one: *KiranSpawned, e: *KiranError): i64 { return take(w, one, KIRAN_SCENE_SOUND, e); }
+# Handles a body.
+fn move(w: *KiranWorld, one: *KiranSpawned, e: *KiranError): i64 { return take(w, one, KIRAN_SCENE_PHYSICS, e); }
+
+const FULL = "name = \"Full Feature\"\n[[prefabs]]\nname = \"base\"\ntags = [\"prefab-tag\"]\n\n[[entities]]\n"
+    + "name = \"FullEntity\"\nposition = [1.0, 2.0, 3.0]\nlight_intensity = 0.9\ntags = [\"custom-tag\"]\n"
+    + "prefab = \"base\"\n"
+    + "[entities.material]\ncolor = [1.0, 0.0, 0.0, 1.0]\ntexture = \"tex.png\"\n[entities.sound]\n"
+    + "source = \"sound.wav\"\n"
+    + "volume = 0.5\n[entities.physics]\nbody_type = \"dynamic\"\n[entities.physics.collider]\nshape = \"ball\"\n"
+    + "radius = 1.0\n[[entities.children]]\nname = \"Child\"\nposition = [0.0, 1.0, 0.0]\n";
+
+# rust src/scene.rs: full_featured_entity
+fn test_full() {
+    test_group("everything");
+    assert(spawn_toml(FULL) == 1 && kiran_entity_count(world) == 2, "one and its child");
+    var e = root(0);
+    assert(named(e, "FullEntity") == 1 && at(e, "1", "2", "3") == 1 && shines(e, "0.9") == 1, "name, place and light");
+    assert(tags(e) == 2 && tagged(e, 0, "custom-tag") == 1 && tagged(e, 1, "prefab-tag") == 1, "tags");
+    var m: *KiranMaterial = surface(e);
+    assert(is32(m.color[0], "1") == 1 && str_eq_cstr(m.texture, "tex.png") == 1 && children(e) == 1,
+      "surface and child");
+}
+
+# Sounds and bodies go to whoever handles them.
+fn test_handlers() {
+    test_group("handlers");
+    anew();
+    var s: *KiranSceneDef = load(FULL, KIRAN_SCENE_TOML);
+    var t, v = kiran_scene_handle(world, KIRAN_SCENE_PHYSICS, &move, err);
+    assert(t == Ok, "one for bodies");
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, 0, err);
+    assert(t == Ok && v == 0, "without a list of who came");
+    assert(called[KIRAN_SCENE_PHYSICS] == 1 && called[KIRAN_SCENE_SOUND] == 0, "is called for the one that has a body");
+    assert(last_def == s.first && last_entity == kiran_entity(0, 0) && parts == 1, "once the rest is there");
+    assert(place[0] == 1.0 && place[1] == 2.0 && place[2] == 3.0, "with its place");
+    kiran_scene_handle(world, KIRAN_SCENE_SOUND, &hear, err);
+    kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, 0, err);
+    assert(called[KIRAN_SCENE_PHYSICS] == 2 && called[KIRAN_SCENE_SOUND] == 1, "and one for sounds");
+    kiran_scene_handle(world, KIRAN_SCENE_PHYSICS, 0, err);
+    kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, 0, err);
+    assert(called[KIRAN_SCENE_PHYSICS] == 2 && called[KIRAN_SCENE_SOUND] == 2, "none any more");
+    t, v = kiran_scene_handle(world, 2, &hear, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "there is no third part");
+    assert(streq(kiran_error_text(err), "there is no such part of a scene: 2") == 1, "which it says");
+    t, v = kiran_scene_handle(world, -1, &hear, 0);
+    assert(t == Err, "nor one before the first");
+
+    var many = kiran_entity_count(world);
+    trouble = 1;
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND, "one that fails");
+    assert(streq(kiran_error_text(err), "entity 'FullEntity': there is no such entity: 77v0") == 1,
+      "is told with whose it was");
+    assert(kiran_entity_count(world) == many, "and nothing is left");
+    trouble = 1234;
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, 0, err);
+    assert(t == Err && v == 1234, "one that only says a code");
+    assert(streq(kiran_error_text(err), "entity 'FullEntity': failed with code 1234") == 1, "has it told");
+    trouble = 0;
+    kiran_scene_free(s);
+
+    # C5: a body begins at the f64 that the file means.
+    anew();
+    s = load("name = \"S\"\n[[prefabs]]\nname = \"p\"\nposition = [0.1, 9.81, 1e300]\n[[entities]]\nname = \"e\"\n"
+      + "prefab = \"p\"\nphysics = { body_type = \"static\", collider = { shape = \"ball\" } }\n", KIRAN_SCENE_TOML);
+    kiran_scene_handle(world, KIRAN_SCENE_PHYSICS, &move, err);
+    kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, 0, err);
+    var far: f64 = f64_parse("1e300");
+    assert(place[0] == 0.1 && place[1] == 9.81 && place[2] == far, "a body's place, here its prefab's");
+    kiran_scene_free(s);
+}
+
+# rust src/scene.rs: instance_scene_with_dead_parent_spawns_nothing
+fn test_parent() {
+    test_group("a parent");
+    anew();
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"E\"\n[[entities.children]]\nname = \"C\"\n"
+      + "[[entities]]\n"
+      + "name = \"F\"\n", KIRAN_SCENE_TOML);
+    var t, dead = kiran_spawn(world, err);
+    kiran_despawn(world, dead, err);
+    var u, v = kiran_scene_spawn(world, s, dead, default_alloc(), err);
+    assert(u == Err && v == KIRAN_ERR_ENTITY_DESPAWNED && kiran_entity_count(world) == 0, "one that is gone");
+    u, v = kiran_scene_spawn(world, s, 77, default_alloc(), err);
+    assert(u == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND && kiran_entity_count(world) == 0, "one that never was");
+    t, dead = kiran_spawn(world, err);
+    u, roots = kiran_scene_spawn(world, s, dead, default_alloc(), err);
+    assert(u == Ok && vec_len(roots) == 2 && kiran_entity_count(world) == 4, "one that is there");
+    assert(children(dead) == 2 && child(dead, 0) == root(0) && child(dead, 1) == root(1), "has both");
+    assert(parent(root(1)) == dead && parent(child(root(0), 0)) == root(0), "and they have theirs");
+    u, v = kiran_scene_spawn(world, s, dead, default_alloc(), err);
+    assert(u == Ok && children(dead) == 4 && vec_get(v, 0) != root(0), "the same scene once more");
+    var w, many = kiran_despawn_tree(world, dead, err);
+    assert(w == Ok && many == 7 && kiran_entity_count(world) == 0, "all go with it");
+    kiran_scene_free(s);
+}
+
+# rust src/scene.rs: spawn_scene_1000_entities
+fn test_many() {
+    test_group("many");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"Stress\"\n");
+    for (var i = 0; i < 1000; i += 1) {
+        str_builder_add_cstr(sb, "[[entities]]\nname = \"E");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\"\nposition = [");
+        str_builder_add_int(sb, i % 100);
+        str_builder_add_cstr(sb, ".0, 0.0, 0.0]\n");
+    }
+    assert(spawn_toml(str_cstr(str_builder_build(sb))) == 1000 && kiran_entity_count(world) == 1000, "a thousand");
+    assert(named(root(999), "E999") == 1 && at(root(999), "99", "0", "0") == 1, "the last one");
+    # A chain in which each hangs on the one before it, far deeper than a stack could go.
+    var deep = 20000;
+    sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"Chain\"\n");
+    for (var i = 0; i < deep; i += 1) {
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"entity\"\nid = \"e");
+        str_builder_add_int(sb, i);
+        if (i > 0) {
+            str_builder_add_cstr(sb, "\"\nparent = \"e");
+            str_builder_add_int(sb, i - 1);
+        }
+        str_builder_add_cstr(sb, "\"\n");
+    }
+    assert(spawn_cyml(str_cstr(str_builder_build(sb))) == 1 && kiran_entity_count(world) == deep, "a chain of 20,000");
+    assert(parent(kiran_entity(deep - 1, 0)) == kiran_entity(deep - 2, 0), "to its end");
+}
+
+# Spawns the scene with the allocation number n refused, and all after it. Returns whether it failed as it should.
+fn without(s: *KiranSceneDef, up, n): i64 {
+    fl_fail_after(n);
+    var t, v = kiran_scene_spawn(world, s, up, 0, err);
+    fl_fail_after(-1);
+    if (t == Ok) { return 0; }
+    if (v != KIRAN_ERR_OUT_OF_MEMORY || streq(kiran_error_text(err), "out of memory") == 0) { return -1; }
+    if (kiran_entity_count(world) != 1 || children(up) != 0) { return -2; }
+    return 1;
+}
+
+# Whatever is refused, the world has nobody more. That no memory is lost is for the fuzzer to see, here nobody counts
+# it.
+fn test_memory() {
+    test_group("memory");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\ntags = [\"x\", \"y\"]\n"
+      + "light_intensity = 1\n"
+      + "[material]\ntexture = \"t\"\n---\ntext\n[[entries]]\nkind = \"entity\"\nid = \"b\"\nparent = \"a\"\n"
+      + "[[entries]]\n"
+      + "kind = \"entity\"\nid = \"c\"\nparent = \"b\"\n[[entries]]\nkind = \"entity\"\n"
+      + "id = \"d\"\n", KIRAN_SCENE_CYML);
+    var got = 1;
+    var n = 0;
+    while (got == 1 && n < 1000) {
+        anew();
+        var t, up = kiran_spawn(world, err);
+        got = without(s, up, n);
+        if (got == 1) { n = n + 1; }
+    }
+    assert(got == 0 && n > 20, "each allocation in a new world");
+    # Once more in a world that has all of its stores, where only what the entities own is left to refuse.
+    anew();
+    var t, up = kiran_spawn(world, err);
+    kiran_scene_spawn(world, s, up, 0, err);
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, up);
+    while (vec_len(c.list) > 0) { kiran_despawn_tree(world, vec_get(c.list, 0), err); }
+    got = 1;
+    n = 0;
+    while (got == 1 && n < 1000) {
+        got = without(s, up, n);
+        if (got == 1) { n = n + 1; }
+    }
+    assert(got == 0 && n > 10, "and in one that has seen the scene");
+    kiran_scene_free(s);
+    t, up = kiran_scene_handle(world, 0, &hear, 0);
+    assert(t == Ok, "a handler");
+    anew();
+    fl_fail_after(0);
+    t, up = kiran_scene_handle(world, 0, &hear, err);
+    fl_fail_after(-1);
+    assert(t == Err && up == KIRAN_ERR_OUT_OF_MEMORY, "needs memory");
+}
+
+# What the parts do without a scene.
+fn test_parts() {
+    test_group("parts");
+    var text = str_from("one");
+    var n: KiranName;
+    var o: KiranNote;
+    var g: KiranTags;
+    assert(kiran_name_init(&n, text) == 1 && n.text != text && str_eq(n.text, text) == 1, "a name has a copy");
+    assert(kiran_note_init(&o, text) == 1 && o.text != text && str_eq(o.text, text) == 1, "and so has a note");
+    assert(kiran_tags_init(&g) == 1 && vec_len(g.list) == 0 && kiran_tags_has(&g, text) == 0, "no tags");
+    var right = 1;
+    for (var i = 0; i < 20; i += 1) { right = right & kiran_tags_add(&g, str_from("a")); }
+    assert(kiran_tags_add(&g, text) == 1 && vec_len(g.list) == 21 && kiran_tags_has(&g, text) == 1, "then some");
+    assert(kiran_tags_has(&g, str_from("on")) == 0 && kiran_tags_has(&g, str_from("b")) == 0, "but not this one");
+    kiran_name_drop(&n);
+    kiran_note_drop(&o);
+    kiran_tags_drop(&g);
+    var m: KiranMaterial;
+    kiran_material_default(&m);
+    m.texture = text;
+    for (var k = 0; k < 2; k += 1) {
+        fl_fail_after(k);
+        var a = kiran_name_init(&n, text);
+        fl_fail_after(k);
+        var b = kiran_note_init(&o, text);
+        fl_fail_after(k);
+        var c: KiranMaterial;
+        var d = kiran_material_copy(&c, &m);
+        fl_fail_after(0);
+        var e = kiran_tags_init(&g);
+        fl_fail_after(-1);
+        right = right & (a == 0 && b == 0 && d == 0 && e == 0);
+    }
+    right = right & kiran_tags_init(&g);
+    for (var k = 0; k < 3; k += 1) {
+        fl_fail_after(k);
+        right = right & (kiran_tags_add(&g, text) == 0 && vec_len(g.list) == 0);
+        fl_fail_after(-1);
+    }
+    kiran_tags_drop(&g);
+    assert(right == 1, "without memory they say so");
+    anew();
+    var t, e = kiran_spawn(world, err);
+    var l = KiranLight { f32_from(2.0) };
+    kiran_set(world, e, &l, err);
+    right = kiran_tags_init(&g) & kiran_tags_add(&g, text) & kiran_name_init(&n, text);
+    kiran_set(world, e, &g, err);
+    kiran_set(world, e, &n, err);
+    right = right & kiran_name_init(&n, str_from("two"));
+    var u, v = kiran_set(world, e, &n, err);
+    assert(right == 1 && u == Ok && named(e, "two") == 1 && shines(e, "2") == 1 && tagged(e, 0, "one") == 1,
+      "a game gives them itself");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_things();
+    test_surface();
+    test_children();
+    test_places();
+    test_prefabs();
+    test_defaults();
+    test_full();
+    test_handlers();
+    test_parent();
+    test_many();
+    test_memory();
+    test_parts();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

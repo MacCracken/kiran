@@ -117,6 +117,7 @@ FAULTS = [
 ]
 # In a copy: fewer cases, and the oracle's second program as it is built.
 QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/scene.fcyr", "ROUNDS = 6000", "ROUNDS = 300"),
+         ("tests/files.fcyr", "ROUNDS = 40000", "ROUNDS = 2000"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
          ("scripts/gates.sh", "\"$OUT/answers.exe\" > \"$OUT/truth.log\"", "\"$OUT/answers.exe\" 40 > \"$OUT/truth.log\"")]
 
@@ -160,6 +161,17 @@ def plant(job):
     return parts, what, good, "refused" if good else ("GOT PAST THE GATE" if r.returncode == 0 else f"refused, but not by {says!r}:\n{out[-900:]}")
 
 
+def wine_server(how):
+    """Starts a wine server that stays (-p), or ends it (-k). `cyrius test` ends whatever a finished suite leaves behind. If that is
+    the server that the copies share, every other suite on it dies with the code 0. gates.sh keeps one for itself, but not when it
+    is given a folder, as here."""
+    prefix = os.path.join(ROOT, "build", "gates", "wine")
+    tool = shutil.which("wineserver") or next((p for d in ("lib", "lib64", "libexec") for p in glob.glob(f"/usr/{d}/**/wineserver*", recursive=True)
+                                               if os.access(p, os.X_OK) and os.path.isfile(p)), None)
+    if tool and os.path.isfile(os.path.join(prefix, "system.reg")):
+        subprocess.run([tool, how], env=dict(os.environ, WINEPREFIX=prefix, WINEDEBUG="-all"), stderr=subprocess.DEVNULL)
+
+
 def main():
     asked = sys.argv[1:]
     jobs = [(k, f) for k, f in enumerate(FAULTS) if not asked or set(f[0].split()) <= set(asked)]
@@ -167,10 +179,14 @@ def main():
         sys.exit(__doc__)
     shutil.rmtree(COPIES, ignore_errors=True)
     missed = 0
-    with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
-        for parts, what, good, how in pool.map(plant, jobs):
-            missed += not good
-            print(f"{parts:12}{what}: {how}", flush=True)
+    wine_server("-p")
+    try:
+        with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
+            for parts, what, good, how in pool.map(plant, jobs):
+                missed += not good
+                print(f"{parts:12}{what}: {how}", flush=True)
+    finally:
+        wine_server("-k")
     shutil.rmtree(COPIES, ignore_errors=True)
     planted = sum(f[3] is not None for _, f in jobs)
     print(f"{planted} faults planted, {missed} wrong")

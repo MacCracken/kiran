@@ -1,0 +1,221 @@
+# scene_check.cyr — the mistakes in a scene that loads: a template that isn't there, a light below 0, a shape that
+# nobody knows. Putting it into a world passes over them, so whoever makes scenes asks here first.
+
+# How many characters the way to an entity has at most, with the names of those that it hangs on.
+const _KIRAN_SCENE_WAY = 200;
+const _KIRAN_SCENE_WAY_BYTES = 816;                        # 4 for each character, and the marks for what is left out
+
+# The bytes of the first `most` characters of the text, or all.
+#must_use
+fn _kiran_first_chars(s: Str, most): i64 {
+    var p = str_data(s);
+    var n = str_len(s);
+    if (n > most * 4) { n = most * 4; }                    # what isn't UTF-8 can't have more either
+    var chars = 0;
+    for (var i = 0; i < n; i += 1) {
+        if ((load8(p + i) & 0xC0) == 0x80) { continue; }
+        if (chars == most) { return i; }
+        chars = chars + 1;
+    }
+    return n;
+}
+
+# How many characters the `n` bytes at `p` are: for what isn't UTF-8 at least one for each four.
+#must_use
+fn _kiran_count_chars(p, n): i64 {
+    var chars = 0;
+    for (var i = 0; i < n; i += 1) { chars = chars + ((load8(p + i) & 0xC0) != 0x80); }
+    if (chars * 4 < n) { return (n + 3) / 4; }
+    return chars;
+}
+
+# What others call it by: its id, or its name when it has none.
+#must_use
+fn _kiran_scene_called(d: *KiranEntityDef): Str {
+    if (d.id != 0) { return d.id; }
+    return d.name;
+}
+
+# Adds the way to an entity to `t`, `table/lamp`: what it and those that it hangs on are called, from the top down. Of
+# a long way the front is left out, and of a long name the end, each marked with `…`.
+fn _kiran_scene_way(t: *KiranText, d: *KiranEntityDef): i64 {
+    var b: u8[_KIRAN_SCENE_WAY_BYTES];                     # filled from its end
+    var at = _KIRAN_SCENE_WAY_BYTES;
+    var room = _KIRAN_SCENE_WAY;
+    while (d != 0) {
+        if (room <= 0) {
+            at = at - 3;
+            memcpy(&b + at, "…", 3);
+            break;
+        }
+        var called = _kiran_scene_called(d);
+        var n = _kiran_first_chars(called, room);
+        room = room - 1 - _kiran_count_chars(str_data(called), n);
+        if (n < str_len(called)) {
+            at = at - 3;
+            memcpy(&b + at, "…", 3);
+        }
+        at = at - n;
+        memcpy(&b + at, str_data(called), n);
+        d = d.up;
+        if (d == 0) { break; }
+        at = at - 1;
+        b[at] = 47;
+    }
+    return _kiran_text_bytes(t, &b + at, _KIRAN_SCENE_WAY_BYTES - at);
+}
+
+# ── one mistake after another ────────────────────
+
+# What is being looked at. `out` is the vec of the mistakes, `d` whose they are, and `prefab` whether that is one.
+struct KiranSceneCheck { a; out; d: *KiranEntityDef; prefab; bad; }
+
+# Begins a mistake: whose it is, and `what`.
+fn _kiran_check_begin(c: *KiranSceneCheck, w: *KiranWriter, what: cstring): i64 {
+    w.a = c.a;
+    w.sb = str_builder_new_a(c.a);
+    w.bad = w.sb == 0;
+    var b: u8[_KIRAN_SCENE_WAY_BYTES];
+    var t: KiranText;
+    _kiran_text_begin(&t, &b, _KIRAN_SCENE_WAY_BYTES);
+    _kiran_scene_way(&t, c.d);
+    if (c.prefab == 1) { _kiran_put(w, "prefab '"); } else { _kiran_put(w, "entity '"); }
+    _kiran_put_str(w, _kiran_text_str(&t));
+    _kiran_put(w, "': ");
+    return _kiran_put(w, what);
+}
+
+# Ends it.
+fn _kiran_check_end(c: *KiranSceneCheck, w: *KiranWriter): i64 {
+    var said = 0;
+    if (w.bad == 0) { said = str_builder_build_a(c.a, w.sb); }
+    if (said == 0 || vec_push_a(c.a, c.out, said) < 0) { c.bad = 1; }
+    return 0;
+}
+
+# A mistake about the text `s`, or about nothing more for 0.
+fn _kiran_check_text(c: *KiranSceneCheck, what: cstring, s: Str): i64 {
+    var w: KiranWriter;
+    _kiran_check_begin(c, &w, what);
+    if (s != 0) { _kiran_put_str(&w, s); }
+    return _kiran_check_end(c, &w);
+}
+
+# What numbers have to be.
+enum _KiranCheckNumbers { _KIRAN_CHECK_FINITE = 0; _KIRAN_CHECK_NOT_BELOW_0 = 1; _KIRAN_CHECK_ABOVE_0 = 2; }
+
+# Looks at the `n` numbers of `key`, f64s at `wide` and f32s at `narrow`, one of which may be 0. With both, both
+# count, and the f64s are told: they are what the file says.
+fn _kiran_check_numbers(c: *KiranSceneCheck, key: cstring, rule, n, wide: *f64, narrow: *f32): i64 {
+    var right = 1;
+    for (var k = 0; k < n; k += 1) {
+        for (var both = 0; both < 2; both += 1) {
+            var x: f64 = 0.0;
+            if (both == 0) {
+                if (narrow == 0) { continue; }
+                x = f32_to(narrow[k]);
+            } else {
+                if (wide == 0) { continue; }
+                x = wide[k];
+            }
+            if (x - x != 0.0) { right = 0; }
+            if (rule == _KIRAN_CHECK_NOT_BELOW_0 && x < 0.0) { right = 0; }
+            if (rule == _KIRAN_CHECK_ABOVE_0 && x <= 0.0) { right = 0; }
+        }
+    }
+    if (right == 1) { return 0; }
+    var w: KiranWriter;
+    _kiran_check_begin(c, &w, key);
+    match rule {
+        _KIRAN_CHECK_NOT_BELOW_0 => { _kiran_put(&w, " has to be 0 or more"); }
+        _KIRAN_CHECK_ABOVE_0 => { _kiran_put(&w, " has to be above 0"); }
+        _ => { _kiran_put(&w, " is too large, or no number"); }
+    }
+    for (var k = 0; k < n; k += 1) {
+        if (k > 0) { _kiran_put(&w, ", "); } elif (n > 1) { _kiran_put(&w, ": ["); } else { _kiran_put(&w, ": "); }
+        if (wide != 0) { _kiran_put_f64(&w, wide[k]); } else { _kiran_put_f32(&w, narrow[k]); }
+    }
+    if (n > 1) { _kiran_put(&w, "]"); }
+    return _kiran_check_end(c, &w);
+}
+
+# What a prefab can have wrong as well as an entity.
+fn _kiran_check_thing(c: *KiranSceneCheck): i64 {
+    var d: *KiranEntityDef = c.d;
+    var p = d;
+    var wide = p + offsetof(KiranEntityDef, position);
+    _kiran_check_numbers(c, "position", _KIRAN_CHECK_FINITE, 3, wide, p + offsetof(KiranEntityDef, position32));
+    var light = p + offsetof(KiranEntityDef, light_intensity);      # 0 without one
+    _kiran_check_numbers(c, "light_intensity", _KIRAN_CHECK_NOT_BELOW_0, 1, 0, light);
+    if (d.material != 0) {
+        var finite = _KIRAN_CHECK_FINITE;
+        p = d.material;
+        _kiran_check_numbers(c, "material.color", finite, 4, 0, p + offsetof(KiranMaterial, color));
+        _kiran_check_numbers(c, "material.metallic", finite, 1, 0, p + offsetof(KiranMaterial, metallic));
+        _kiran_check_numbers(c, "material.roughness", finite, 1, 0, p + offsetof(KiranMaterial, roughness));
+    }
+    return 0;
+}
+
+# A size or a point of a shape, when the file gives it.
+fn _kiran_check_size(c: *KiranSceneCheck, which, key: cstring, rule, n, at): i64 {
+    var m: *KiranPhysicsDef = c.d.physics;
+    if ((m.has & which) == 0) { return 0; }
+    var p = m;
+    return _kiran_check_numbers(c, key, rule, n, p + at, 0);
+}
+
+# What a body can have wrong.
+fn _kiran_check_physics(c: *KiranSceneCheck): i64 {
+    var m: *KiranPhysicsDef = c.d.physics;
+    var kind = m.body_type;
+    if (str_eq_cstr(kind, "dynamic") == 0 && str_eq_cstr(kind, "static") == 0 && str_eq_cstr(kind, "kinematic") == 0) {
+        _kiran_check_text(c, "there is no such physics.body_type: ", kind);
+    }
+    var shape = m.shape;
+    if (str_eq_cstr(shape, "ball") == 0 && str_eq_cstr(shape, "box") == 0 && str_eq_cstr(shape, "capsule") == 0
+        && str_eq_cstr(shape, "segment") == 0) {
+        _kiran_check_text(c, "there is no such physics.collider.shape: ", shape);
+    }
+    var above = _KIRAN_CHECK_ABOVE_0;
+    var finite = _KIRAN_CHECK_FINITE;
+    var height = offsetof(KiranPhysicsDef, half_height);
+    var extents = offsetof(KiranPhysicsDef, half_extents);
+    _kiran_check_size(c, KIRAN_COLLIDER_RADIUS, "physics.collider.radius", above, 1, offsetof(KiranPhysicsDef, radius));
+    _kiran_check_size(c, KIRAN_COLLIDER_HALF_HEIGHT, "physics.collider.half_height", above, 1, height);
+    _kiran_check_size(c, KIRAN_COLLIDER_HALF_EXTENTS, "physics.collider.half_extents", above, 3, extents);
+    var a = offsetof(KiranPhysicsDef, point_a);
+    var b = offsetof(KiranPhysicsDef, point_b);
+    _kiran_check_size(c, KIRAN_COLLIDER_POINT_A, "physics.collider.point_a", finite, 3, a);
+    return _kiran_check_size(c, KIRAN_COLLIDER_POINT_B, "physics.collider.point_b", finite, 3, b);
+}
+
+# Lists the mistakes of a scene that kiran_scene_spawn passes over: `entity 'table/lamp': there is no such prefab:
+# lmap`. `Ok` with a vec of Strs in the memory of `a`, which is empty when there are none, or `Err` without memory.
+# They stand in the order of the file, those of the prefabs first.
+# rust src/scene.rs: validate_scene
+fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
+    var c = KiranSceneCheck { a, vec_new_a(a), _kiran_entity_def(0), 1, 0 };
+    if (c.out == 0) { return _kiran_fail_memory(err); }
+    for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.prefabs, i));
+        if (kiran_scene_prefab(s, c.d.id) != c.d) { _kiran_check_text(&c, "there is another prefab of this name", 0); }
+        _kiran_check_thing(&c);
+    }
+    c.prefab = 0;
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.entities, i));
+        if (c.d.prefab != 0 && kiran_scene_prefab(s, c.d.prefab) == 0) {
+            _kiran_check_text(&c, "there is no such prefab: ", c.d.prefab);
+        }
+        _kiran_check_thing(&c);
+        if (c.d.sound != 0) {
+            var sound = c.d.sound;
+            var volume = sound + offsetof(KiranSoundDef, volume);
+            _kiran_check_numbers(&c, "sound.volume", _KIRAN_CHECK_NOT_BELOW_0, 1, 0, volume);
+        }
+        if (c.d.physics != 0) { _kiran_check_physics(&c); }
+    }
+    if (c.bad == 1) { return _kiran_fail_memory(err); }
+    return Ok(c.out);
+}

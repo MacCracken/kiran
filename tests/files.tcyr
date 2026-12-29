@@ -1,0 +1,305 @@
+# files.tcyr — paths that stay in the working directory and those that lead out of it, and files up to a size.
+# Everything is made in a folder of the test's own below build/, and taken away again.
+
+var err = 0;                                               # a KiranError
+var top = 0;                                               # that folder, a C string: build/files-123
+
+# Its code.
+fn code_of(e: *KiranError): i64 { return e.code; }
+
+# `a` and `b` as one C string.
+fn both(a: cstring, b: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, a);
+    str_builder_add_cstr(sb, b);
+    return str_data(str_builder_build(sb));
+}
+
+# A path in the test's folder.
+fn in_top(name: cstring): i64 { return both(both(top, "/"), name); }
+
+# Whether the last error is this one with the path behind it.
+fn said(what: cstring, path: cstring): i64 {
+    if (streq(kiran_error_text(err), both(what, path)) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# Whether a path is let through.
+fn passes(path: cstring): i64 {
+    var t, v = kiran_asset_path_check(str_from(path), err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok;
+}
+
+# Whether a path is refused with this reason in front of it.
+fn refused(path: cstring, why: cstring): i64 {
+    var t, code = kiran_asset_path_check(str_from(path), err);
+    if (t == Ok) { return 0; }
+    if (code != KIRAN_ERR_FILE || code_of(err) != code) { return 0; }
+    return said(why, path);
+}
+
+# The working directory as a path from the very top, as this system writes it.
+fn here(): cstring {
+    var into = alloc(4096);
+    #ifdef CYRIUS_TARGET_WIN
+    var fd = file_open(".", O_RDONLY | O_DIRECTORY, 0);
+    var wide: u8[8192];
+    var n = syscall(0xF04E, fd, &wide, 4096, 0);           # GetFinalPathNameByHandleW: \\?\Z:\...
+    file_close(fd);
+    for (var i = 4; i < n; i += 1) { store8(into + i - 4, load16(&wide + i * 2)); }
+    store8(into + n - 4, 0);
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    sys_getcwd(into, 4096);
+    #endif
+    return into;
+}
+
+const OUT = "this path leads out of the working directory: ";
+const UP = "a path may not have .. in it: ";
+const NOWHERE = "a link on this path leads nowhere: ";
+const TELL = "there is no telling where this path leads: ";
+const FAR = "a path may not name another machine: ";
+
+# rust src/asset.rs: paths_outside_cwd_are_rejected
+fn test_paths() {
+    test_group("paths");
+    assert(refused("../secret", UP) == 1, "up");
+    assert(refused("a/../../secret", UP) == 1, "down and up twice");
+    assert(refused("a/..", UP) == 1, "down and up again");
+    assert(refused("..", UP) == 1, "nothing but up");
+    assert(passes("..a/b../...") == 1 && passes(".a/b") == 1 && passes("a./..") == 0, "names with dots in them");
+    assert(refused("/", OUT) == 1, "the top");
+    assert(refused("/nonexistent/secret", OUT) == 1, "whether or not it is there");
+    var why = OUT;
+    #ifdef CYRIUS_TARGET_WIN
+    why = FAR;                                             # there it is a machine, which must not even be asked
+    #endif
+    assert(refused("//nonexistent//secret//", why) == 1, "with more of /");
+    assert(_kiran_path_is_far("//", 2) == (why == FAR) && _kiran_path_is_far("/", 1) == 0, "two of them, or one");
+    assert(_kiran_path_is_far("a//b", 4) == 0 && _kiran_path_is_far("", 0) == 0, "elsewhere they mean nothing");
+    #ifdef CYRIUS_TARGET_WIN
+    var drive = refused("Q:/secret", TELL) & refused("Q:secret", TELL);
+    drive = drive & refused("\\\\?\\C:\\x", FAR) & refused("/\\x/y", FAR);
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var drive = passes("Q:/secret") & passes("Q:secret") & passes("\\\\?\\C:\\x") & refused("/\\x/y", OUT);
+    #endif
+    assert(drive == 1, "drives, which only Windows has");
+
+    assert(passes("cyrius.cyml") == 1, "a file that is there");
+    assert(passes("src") == 1, "a folder");
+    assert(passes("src/") == 1 && passes("./src/./error.cyr") == 1 && passes("src//error.cyr") == 1,
+        "more than it takes");
+    assert(passes("not/there/yet.png") == 1, "one that isn't there yet");
+    assert(passes("src/not/there.png") == 1, "nor below a folder that is");
+    assert(passes("cyrius.cyml/below") == 1, "below a file");
+    assert(passes(".") == 1 && passes("") == 1, "the folder itself");
+    assert(passes("主人公/絵.png") == 1, "other letters");
+    var full = here();
+    assert(passes(full) == 1, "the folder itself, from the top");
+    assert(passes(both(full, "/not/there/yet.png")) == 1, "one below it that isn't there, from the top");
+    assert(passes(both(full, "/src/error.cyr")) == 1, "and one that is");
+    var above = str_cstr(str_from(full));
+    var cut = strlen(above);
+    while (cut > 1 && load8(above + cut) != 47 && load8(above + cut) != 92) { cut = cut - 1; }
+    store8(above + cut, 0);
+    assert(refused(above, OUT) == 1, "the folder that it is in");
+    assert(refused(both(full, "x"), OUT) == 1, "a folder whose name begins like it");
+    assert(refused(both(full, "x/not/there"), OUT) == 1, "and below that");
+}
+
+# Paths that can't be any.
+fn test_impossible() {
+    test_group("impossible paths");
+    var long = alloc(5001);
+    memset(long, 97, 5000);
+    store8(long + 5000, 0);
+    var t, code = kiran_asset_path_check(str_new(long, 4096), err);
+    assert(t == Err && code == KIRAN_ERR_FILE, "4,096 bytes are too many");
+    assert(memeq(kiran_error_text(err), "a path has 4095 bytes at most: aaa", 34) == 1, "which it says");
+    assert(kiran_error_text_len() == 1007, "with as much of it as there is room for");
+    store8(long + 4095, 0);
+    for (var i = 1; i < 4095; i += 2) { store8(long + i, 47); }
+    t, code = kiran_asset_path_check(str_new(long, 4095), err);
+    assert(t == Ok, "4,095 are allowed");
+    t, code = kiran_asset_path_check(str_new("src\0/../..", 10), err);
+    assert(t == Err && streq(kiran_error_text(err), "a path can't have a 0 in it: src") == 1, "nor a 0 in it");
+    t, code = kiran_asset_path_check(str_from("/"), 0);
+    assert(t == Err && code == KIRAN_ERR_FILE, "a reason isn't asked for");
+}
+# How long the text of the last error is.
+fn kiran_error_text_len(): i64 { return strlen(kiran_error_text(err)); }
+
+# Takes a link away; on Windows one to a folder goes as a folder does. Returns whether it could.
+fn gone(link: cstring): i64 { return xunlink(link) == 0 || xrmdir(link) == 0; }
+
+# rust src/asset.rs: links_out_of_cwd_are_rejected
+fn test_links() {
+    test_group("links");
+    var out = in_top("outside");
+    var dangling = in_top("dangling");
+    var inside = in_top("inside");
+    var circle = in_top("circle");
+    var file = in_top("file");
+    assert(xsymlink("/", out) == 0 && xsymlink("/nonexistent/secret", dangling) == 0, "two that lead out");
+    assert(refused(out, OUT) == 1, "one to a folder outside");
+    assert(refused(both(out, "/not/there"), OUT) == 1, "and what would be below it");
+    assert(refused(both(out, "/"), OUT) == 1, "with a / at its end");
+    assert(refused(dangling, NOWHERE) == 1, "one to what isn't there");
+    assert(refused(both(dangling, "/x"), NOWHERE) == 1, "below that");
+    assert(refused(both(dangling, "/"), NOWHERE) == 1, "with a / at its end");
+    assert(file_write_all(file, "12345", 5) == 5 && xsymlink("file", inside) == 0, "one that stays inside");
+    assert(passes(inside) == 1, "is let through");
+    assert(xsymlink("circle", circle) == 0 && refused(circle, NOWHERE) == 1, "one that leads to itself");
+    assert(refused(both(circle, "/x"), NOWHERE) == 1, "and below it");
+    assert(gone(out) == 1 && gone(dangling) == 1 && gone(inside) == 1 && gone(circle) == 1, "all four go");
+    xunlink(file);
+}
+
+# What `path` is opened as, to ask where it is.
+fn place(path: cstring): i64 { return _kiran_place_open(path); }
+
+# Folders among each other, whichever was asked about before.
+fn test_places() {
+    test_group("places");
+    var src = place("src");
+    var file = place("src/error.cyr");
+    var lib = place("lib/str.cyr");
+    var logging = place("tests/logging");
+    assert(src >= 0 && file >= 0 && lib >= 0 && logging >= 0, "four that are there");
+    assert(_kiran_place_inside(file, src) == 1 && _kiran_place_inside(logging, src) == 0, "in it, and not");
+    assert(_kiran_place_inside(src, src) == 1, "a folder is in itself");
+    assert(_kiran_place_inside(lib, src) == 0, "a file of another one with as many letters is not");
+    assert(_kiran_place_inside(src, file) == 0, "nor is a folder in its file");
+    xmkdir_p(in_top("one"), 0x1C0);
+    xmkdir_p(in_top("onesome"), 0x1C0);
+    var one = place(in_top("one"));
+    var other = place(in_top("onesome"));
+    assert(_kiran_place_inside(other, one) == 0 && _kiran_place_inside(one, other) == 0, "nor one that begins like it");
+    var slash = place("/");
+    assert(_kiran_place_inside(slash, slash) == 1 && _kiran_place_inside(slash, src) == 0, "the top is in itself");
+    #ifndef CYRIUS_TARGET_WIN
+    assert(_kiran_place_inside(src, slash) == 1, "and all is in the top");
+    #endif
+    #ifdef CYRIUS_TARGET_WIN
+    assert(slash >= 0, "and all is in the top");           # of this drive, which need not be the one that it runs from
+    #endif
+    file_close(src);
+    assert(_kiran_place_inside(src, one) == -1 && _kiran_place_inside(one, src) == -1,
+        "of what is closed nobody can tell");
+    file_close(file);
+    file_close(lib);
+    file_close(logging);
+    file_close(one);
+    file_close(other);
+    file_close(slash);
+    xrmdir(in_top("one"));
+    xrmdir(in_top("onesome"));
+    # Whatever is opened is closed again: the next two get the same numbers, where numbers go by that.
+    var first = place("src");
+    var before = place("src");
+    file_close(first);
+    file_close(before);
+    var right = 1;
+    for (var i = 0; i < 50; i += 1) {
+        right = right & passes("src/error.cyr") & passes("not/there");
+        right = right & refused("/", OUT) & refused("/nonexistent", OUT);
+    }
+    first = place("src");
+    var after = place("src");
+    file_close(first);
+    file_close(after);
+    #ifdef CYRIUS_TARGET_WIN
+    before = after;
+    #endif
+    assert(right == 1 && before == after, "nothing stays open");
+}
+
+# How many bytes are read of at most `most`, or -1 when it isn't read.
+fn reads(path: cstring, most): i64 {
+    var n = -5;
+    var t, p = _kiran_file_read(path, most, &n, err);
+    if (t == Err) {
+        if (n != -5 || p != code_of(err)) { return -2; }
+        return -1;
+    }
+    var same = load8(p + n) == 0;
+    for (var i = 0; i < n; i += 1) { same = same & (load8(p + i) == 49 + i); }
+    fl_free(p);
+    if (same == 0) { return -3; }
+    return n;
+}
+
+# rust src/asset.rs: read_limit_is_exact
+fn test_reading() {
+    test_group("reading");
+    var file = in_top("data");
+    var empty = in_top("empty");
+    var link = in_top("link");
+    assert(file_write_all(file, "12345", 5) == 5, "a file of five bytes");
+    assert(reads(file, 5) == 5 && reads(file, 6) == 5, "is read when five are allowed");
+    assert(reads(file, 4) == -1 && said("this file has more than 4 bytes: ", file) == 1, "and refused when four are");
+    assert(reads(file, 0) == -1 && said("this file has more than 0 bytes: ", file) == 1, "or none");
+    assert(file_write_all(empty, "", 0) == 0 && reads(empty, 0) == 0 && reads(empty, 9) == 0, "one with nothing in it");
+    assert(xsymlink("data", link) == 0 && reads(link, 5) == 5, "a link to one");
+    assert(reads(top, 5) == -1 && said("this is a folder and no file: ", top) == 1, "a folder is none");
+    var missing = in_top("missing");
+    assert(reads(missing, 5) == -1 && said("there is no such file: ", missing) == 1, "one that isn't there");
+    assert(code_of(err) == KIRAN_ERR_FILE && streq(kiran_error_name(code_of(err)), "File") == 1,
+        "has a kind of its own");
+    missing = in_top("no/such/folder");
+    assert(reads(missing, 5) == -1 && said("there is no such file: ", missing) == 1, "nor its folder");
+    fl_fail_after(0);
+    var got = reads(file, 5);
+    fl_fail_after(-1);
+    assert(got == -1 && code_of(err) == KIRAN_ERR_OUT_OF_MEMORY, "there is no memory");
+    xunlink(file);
+    xunlink(empty);
+    xunlink(link);
+}
+
+# What has no end isn't touched: a pipe that nobody writes to would hold whoever opens it.
+fn test_no_files() {
+    test_group("no files");
+    #ifdef CYRIUS_TARGET_WIN
+    var device = "CONIN$";
+    var pipe = "CONOUT$";
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var device = "/dev/zero";
+    var pipe = in_top("pipe");
+    sys_mknodat(-100, pipe, 0x1000 | 0x180, 0);            # AT_FDCWD, S_IFIFO and 0600
+    #endif
+    assert(reads(device, 5) == -1 && code_of(err) == KIRAN_ERR_FILE, "a device");
+    assert(reads(pipe, 5) == -1 && code_of(err) == KIRAN_ERR_FILE, "a pipe");
+    #ifndef CYRIUS_TARGET_WIN
+    said("this is no ordinary file: ", pipe);              # prints another one, and then the targets differ
+    xunlink(pipe);
+    #endif
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/files-");
+    str_builder_add_int(sb, sys_getpid());
+    top = str_data(str_builder_build(sb));
+    xmkdir_p(top, 0x1C0);
+    test_paths();
+    test_impossible();
+    test_links();
+    test_places();
+    test_reading();
+    test_no_files();
+    assert(xrmdir(top) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

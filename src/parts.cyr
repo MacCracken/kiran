@@ -1,0 +1,128 @@
+# parts.cyr — what an entity can have besides its place: a name, tags, a light, a note, and how its surface looks.
+#
+#     var tags: KiranTags;
+#     if (kiran_tags_init(&tags) == 1 && kiran_tags_add(&tags, str_from("enemy")) == 1) {
+#         kiran_set(world, goblin, &tags, &err)?;
+#     }
+#
+# The texts in them are their own, copied into memory of fl_allocator(), and go with them. So a text is never put in
+# by hand: the functions here take one and copy it.
+
+# What an entity is called. Several may have the same name.
+# rust src/scene.rs: Name
+struct KiranName { text: Str; }
+
+# What is written below an entity's entry in a CYML scene: a description, what a figure says. It is not in 1.1.0.
+struct KiranNote { text: Str; }
+
+# Words by which a game finds its entities again. `list` is a vec of Strs.
+# rust src/scene.rs: Tags
+struct KiranTags { list; }
+
+# How brightly an entity shines.
+# rust src/scene.rs: LightComponent
+struct KiranLight { intensity: f32; }
+
+# A text's own copy, or 0 without memory.
+#must_use
+fn _kiran_text_copy(s: Str): Str { return str_clone_a(fl_allocator(), s); }
+
+# Gives such a copy back. It may be 0.
+fn _kiran_text_free(s: Str): i64 {
+    if (s == 0) { return 0; }
+    fl_free(str_data(s));
+    return fl_free(s);
+}
+
+# Names it `text`. Returns 1, or 0 without memory.
+#must_use
+fn kiran_name_init(n: *KiranName, text: Str): i64 {
+    n.text = _kiran_text_copy(text);
+    return n.text != 0;
+}
+
+# Gives the memory back, of a name that no world has taken.
+fn kiran_name_drop(n: *KiranName): i64 { return _kiran_text_free(n.text); }
+
+# Notes `text`. Returns 1, or 0 without memory.
+#must_use
+fn kiran_note_init(n: *KiranNote, text: Str): i64 {
+    n.text = _kiran_text_copy(text);
+    return n.text != 0;
+}
+
+# Gives the memory back, of a note that no world has taken.
+fn kiran_note_drop(n: *KiranNote): i64 { return _kiran_text_free(n.text); }
+
+# Begins without a tag. Returns 1, or 0 without memory.
+#must_use
+fn kiran_tags_init(t: *KiranTags): i64 {
+    t.list = vec_with_capacity_a(fl_allocator(), 0);
+    return t.list != 0;
+}
+
+# Gives the memory back, of tags that no world has taken.
+fn kiran_tags_drop(t: *KiranTags): i64 {
+    if (t.list == 0) { return 0; }
+    for (var i = 0; i < vec_len(t.list); i += 1) { _kiran_text_free(vec_get(t.list, i)); }
+    return vec_free_a(fl_allocator(), t.list);
+}
+
+# Adds a tag behind the others. Returns 1, or 0 without memory. Whether it is there already is for kiran_tags_has.
+#must_use
+fn kiran_tags_add(t: *KiranTags, tag: Str): i64 {
+    var own = _kiran_text_copy(tag);
+    if (own == 0) { return 0; }
+    if (vec_push_a(fl_allocator(), t.list, own) >= 0) { return 1; }
+    _kiran_text_free(own);
+    return 0;
+}
+
+# Whether it has this tag.
+#must_use
+fn kiran_tags_has(t: *KiranTags, tag: Str): i64 {
+    for (var i = 0; i < vec_len(t.list); i += 1) {
+        if (str_eq(vec_get(t.list, i), tag) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Makes `m` the same as `from`, with a texture path of its own: for a material from a scene, from JSON or put together
+# by hand, before a world takes it. Returns 1, or 0 without memory.
+#must_use
+fn kiran_material_copy(m: *KiranMaterial, from: *KiranMaterial): i64 {
+    memcpy(m, from, sizeof(KiranMaterial));
+    if (from.texture == 0) { return 1; }
+    m.texture = _kiran_text_copy(from.texture);
+    return m.texture != 0;
+}
+
+# Gives the memory back, of such a copy that no world has taken.
+fn kiran_material_drop(m: *KiranMaterial): i64 { return _kiran_text_free(m.texture); }
+
+# Components.
+impl KiranComponent for KiranLight { fn component_name(self): cstring { return "KiranLight"; } }
+impl KiranComponent for KiranName {
+    # Its name.
+    fn component_name(self): cstring { return "KiranName"; }
+    # What gives the text back.
+    fn component_drop(self): i64 { return &kiran_name_drop; }
+}
+impl KiranComponent for KiranNote {
+    # Its name.
+    fn component_name(self): cstring { return "KiranNote"; }
+    # What gives the text back.
+    fn component_drop(self): i64 { return &kiran_note_drop; }
+}
+impl KiranComponent for KiranTags {
+    # Its name.
+    fn component_name(self): cstring { return "KiranTags"; }
+    # What gives the tags back.
+    fn component_drop(self): i64 { return &kiran_tags_drop; }
+}
+impl KiranComponent for KiranMaterial {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMaterial"; }
+    # What gives the texture's path back.
+    fn component_drop(self): i64 { return &kiran_material_drop; }
+}

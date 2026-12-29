@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), and C76 and C77 from phase 4.2, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 with the rule that accuracy wins, and C32 to C36 and C53 to C58 by the maintainer on 2026-12-29.
+C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 with the rule that accuracy wins, and C32 to C36, C53 to C58, C76 and C77 by the maintainer on 2026-12-29.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -49,6 +49,13 @@ In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the c
 | **C56** | `AcousticSource::gain_toward`, a cardioid looking along −z, a listener toward (3, 0, −3)<br>`AcousticPortal`, a normal of length 2 | 1.0, as if it stood in front<br>4 times the energy | 0.8535534, as for (1, 0, −1) of length 1<br>the same as with length 1 | goonj wants directions of length 1. kiran's documentation doesn't say so, and nothing checks it. The port brings both to length 1 |
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
+
+C76 and C77 are what 1.1.0 meant to do. The maintainer wants something else.
+
+| # | Call | Rust 1.1.0 | Port | Why |
+|---|---|---|---|---|
+| **C76** | `spawn_scene`, an entity with `position = [0, 0, 0]` whose prefab has `[5, 0, 0]` | at (5, 0, 0) | at (0, 0, 0) | 1.1.0 can't tell 0, 0, 0 from no position, and takes the prefab's. The port knows what the file says; what a prefab says is a default, for what the entity doesn't say itself |
+| **C77** | `spawn_scene`, a lamp at `[0, 1, 0]` on a table at `[5, 0, 0]`; the table is moved to (−2, 0, 7) | `Position` (0, 1, 0), and no `Transform`: the lamp is nowhere near the table, and stays where it is | `KiranTransform` (0, 1, 0), seen from the table: the lamp is at (5, 1, 0), and then at (−2, 1, 7) | 1.1.0 gives an entity from a scene a `Position` that knows nothing of its parent. The port has one kind of place, and no `Position` |
 
 ## B. The same answer with fewer wrong digits
 

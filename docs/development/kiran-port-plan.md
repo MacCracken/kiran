@@ -359,7 +359,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* every scene of 1.1.0's tests loads, saves and loads again as the same scene, in TOML and in CYML, and a changed file shows up while the program runs.
 
 - [x] **4.1 Transforms and hierarchy** (2026-12-29). Each element of a matrix is the f32 nearest to the exact one, at the end of any chain. *C17, C33, C42, C52*
-- [ ] **4.2 Reading scenes**: prefabs, materials, limits, handlers for physics and sound. *C5*
+- [x] **4.2 Reading scenes** (2026-12-29): a scene from its file into a world, with prefabs, and whole or not at all; a list of its mistakes; handlers for physics and sound; paths that may not leave the working directory. An entity's place is a `KiranTransform`, seen from whom it hangs on, and there is no `Position` (the maintainer). *C5, C76, C77*
 - [ ] **4.3 Writing scenes, hot reload, the watcher**, and the scene fuzzer.
 
 ### M5 — Core complete (1,648 lines, 134 tests)
@@ -376,7 +376,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a scene with bodies, water and a walking agent gives the same bits on three targets.
 
-- [ ] **6.1 Physics in 2D.** *C53, C54, C73*
+- [ ] **6.1 Physics in 2D.** Its handler gets a body's place as the scene has it, seen from whom the entity hangs on; a body knows no such thing, so the place in the world has to be worked out first. *C53, C54, C73*
 - [ ] **6.2 Physics in 3D**, with free orientation.
 - [ ] **6.3 Fluids.** *C10, C29, C71*
 - [ ] **6.4 Navigation**, on the raasta that is tagged by then. *C58, C68, C75*
@@ -471,6 +471,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L21 | cyrius | A call through a `dyn` refuses the number 0 for a parameter of type `*T` ("cannot pass an integer to struct parameter"), where a direct call and the guide take it. kiran only passes variables on, so nothing stands in for it | nothing | not filed: it is the language's, so it is for the discussion of L4 |
 | L22 | cyrius | Sorting by who waits for whom. majra, dhvani, mabda, takumi, argonaut, nous and mela each have their own, with names of their own kind, and kiran's `src/scheduler.cyr` is one more. All of theirs give up on a circle, which C34 doesn't | nothing | not filed: a question for the stdlib, so it is for the discussion of L4 |
 | L23 | cyrius | How many cores a program may run on. agnosai and mihi each have their own way, for Linux alone, and kiran's `kiran_cores` in `src/jobs.cyr` asks Windows as well | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
+| L24 | cyrius | Where an open file or folder really is. For Windows `lib/fs_win.cyr` has `win_handle_under`; for Linux there is nothing, nor a `realpath`, nor a name for the flag `O_PATH`. And on Windows a folder isn't "under" itself, for which kiran calls the private `_win_same_file`. kriya, hapi and mirshi each follow links by themselves. `src/files.cyr` asks `/proc/self/fd` | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
+| L25 | cyrius | `cyrius test --win` ends all that a finished suite leaves behind, and so also the wine server that it happened to start, on which other suites may still be running. They end with the code 0 and without their summary. A server that stays (`wineserver -p`) prevents it, as `scripts/gates.sh` has it | nothing | not filed: it is the tool's, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

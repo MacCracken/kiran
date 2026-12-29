@@ -2,9 +2,15 @@
 # stack. It allocates nothing, so it works when there is no memory left. What does not fit is cut at the end of a
 # character and marked with `…`.
 
-# `at` is where the bytes go, `room` how many there are, with the NUL that always ends the text, and `len` how long
-# the text is. `cut` is 1 once something did not fit: nothing is added after that.
-struct KiranText { at; room; len; cut; }
+# `at` is where the bytes go, `len` how long the text is, and `room` how many bytes there are, with the NUL that
+# always ends it. `cut` is 1 once something did not fit: nothing is added after that. The first two are those of a
+# Str.
+struct KiranText { at; len; room; cut; }
+
+# The text as a Str, for as long as `t` is there.
+#must_use
+#inline
+fn _kiran_text_str(t: *KiranText): Str { return t; }
 
 # Begins an empty text in the `room` bytes at `at`; at least 4, or not even the mark fits.
 fn _kiran_text_begin(t: *KiranText, at, room): i64 {

@@ -108,10 +108,12 @@
 
 | Threat | Mitigation | Location |
 |--------|-----------|----------|
-| Path traversal (`../../../etc/passwd`) | `validate_asset_path` rejects `..` components and verifies canonical path stays under cwd. A path that cannot be resolved is rejected; a missing file is judged by its closest existing directory | `asset.rs` |
-| Symlink escape | Canonicalization resolves symlinks; result checked against cwd | `asset.rs` |
+| Path traversal (`../../../etc/passwd`) | `validate_asset_path` rejects `..` components and verifies canonical path stays under cwd. A path that cannot be resolved is rejected; a missing file is judged by its closest existing directory. In the port `kiran_asset_path_check`, which says why it refuses one | `asset.rs`; `src/files.cyr` |
+| Symlink escape | Canonicalization resolves symlinks; result checked against cwd. The port opens the path without reading anything, and asks the system where that really is | `asset.rs`; `src/files.cyr` |
 | Oversized assets | `MAX_ASSET_FILE_SIZE` (256 MB) cap, enforced while reading | `asset.rs` |
-| Pipes and devices as assets or scenes | Only regular files are read | `asset.rs` |
+| Pipes and devices as assets or scenes | Only regular files are read, and at most as many bytes as are allowed. On Windows what has no end to go to, such as a console, is refused | `asset.rs`; `src/files.cyr` |
+| A path to another machine (`\\server\share`) | Whoever opens one on Windows connects to that machine and sends it login data, so checking such a path would be enough to give them away. In the port it is refused without asking anybody. 1.1.0 looks there | `src/files.cyr` |
+| Oversized scenes, or very deep ones | 10 MB at most. Reading, checking, spawning and despawning need no stack for the depth of a CYML scene; bayan refuses TOML that is nested too deeply | `src/scene.cyr`, `src/spawn.cyr` |
 | Path swapped between request and load | `AsyncAssetLoader::poll` and `SceneReloader` validate right before reading | `asset.rs`, `reload.rs` |
 | Unexpected file types | `AssetType` classification; unknown types are loadable but typed | `asset.rs` |
 
@@ -128,6 +130,9 @@
   outside the asset directory. Mitigated by `validate_asset_path` being
   called on all path references, but only if the consumer consistently uses
   the validation API.
+- **A small scene that takes much memory.** Every entity gets its own copy of
+  its prefab's tags, texts and texture path, so 10 MB of file can ask for far
+  more, as in 1.1.0. If it is refused, nothing of the scene is spawned.
 - **No content signing.** Assets are not cryptographically signed. A
   compromised asset directory could serve modified files. Relevant for
   distribution pipelines; not in scope for the engine runtime.

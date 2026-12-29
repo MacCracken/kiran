@@ -1,0 +1,92 @@
+# spawn.bcyr — what it costs to put a scene into a world, with a new world each time as in 1.1.0's benches, and into
+# one that has seen it before; and to ask whether a path is allowed.
+# rust benches/engine.rs: scene/spawn_10_entities, scene/spawn_100_entities, hierarchy/spawn_10_with_children
+
+var ten = 0;                                               # KiranSceneDefs
+var hundred = 0;
+var family = 0;
+var world = 0;
+var path = 0;                                              # a Str
+
+# A scene of `n` entities in a grid.
+fn grid(n): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"Bench Scene\"\n");
+    for (var i = 0; i < n; i += 1) {
+        str_builder_add_cstr(sb, "\n[[entities]]\nname = \"Entity");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\"\nposition = [");
+        str_builder_add_int(sb, i % 10);
+        str_builder_add_cstr(sb, ".0, ");
+        str_builder_add_int(sb, i / 10);
+        str_builder_add_cstr(sb, ".0, 0.0]\n");
+    }
+    return load(str_builder_build(sb));
+}
+# Five with two children each.
+fn families(): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"Hierarchy Bench\"\n");
+    for (var i = 0; i < 5; i += 1) {
+        str_builder_add_cstr(sb, "[[entities]]\nname = \"P\"\n[[entities.children]]\nname = \"C\"\n"
+            + "[[entities.children]]\nname = \"D\"\n");
+    }
+    return load(str_builder_build(sb));
+}
+# Loads a scene.
+fn load(text: Str): i64 {
+    var t, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_TOML, 0);
+    return s;
+}
+
+# Spawns it into a new world.
+fn anew(s) {
+    var t, w = kiran_world_new(0);
+    var u, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, 0, 0);
+    return kiran_world_free(w);
+}
+# See anew.
+fn spawn_10() { return anew(ten); }
+# See anew.
+fn spawn_100() { return anew(hundred); }
+# See anew.
+fn spawn_family() { return anew(family); }
+# Spawns the hundred below somebody, and takes them away with that one.
+fn again() {
+    var t, up = kiran_spawn(world, 0);
+    var u, v = kiran_scene_spawn(world, hundred, up, 0, 0);
+    u, v = kiran_despawn_tree(world, up, 0);
+    return v;
+}
+# See the name of the measurement.
+fn check_path() {
+    var t, v = kiran_asset_path_check(path, 0);
+    return v;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    ten = grid(10);
+    hundred = grid(100);
+    family = families();
+    path = str_from("src/scene.cyr");
+    var t, w = kiran_world_new(0);
+    world = w;
+    measure("scene/spawn_10_entities", &spawn_10, 100);
+    measure("scene/spawn_100_entities", &spawn_100, 20);
+    measure("hierarchy/spawn_10_with_children", &spawn_family, 100);
+    measure("scene/spawn_and_despawn_100_entities", &again, 20);
+    measure("asset/path_check", &check_path, 100);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

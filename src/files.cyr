@@ -1,0 +1,242 @@
+# files.cyr — a whole file, up to a size that is allowed, and whether a path stays inside of the working directory:
+# the folder that the program runs in. Reading, links and folders are the stdlib's (io, fs).
+
+# The bytes that a path may have, with its NUL. Linux takes no longer ones.
+const _KIRAN_PATH = 4096;
+
+# ── where a path leads ────────────────────
+
+# Whether a byte of a path stands between two names.
+#must_use
+fn _kiran_is_slash(c): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    if (c == 92) { return 1; }
+    #endif
+    return c == 47;
+}
+
+# How many bytes of the path stand for where it begins: the `/` in front, `C:\` on Windows. 0 when it begins in the
+# working directory.
+#must_use
+fn _kiran_path_root(p, n): i64 {
+    var root = 0;
+    #ifdef CYRIUS_TARGET_WIN
+    if (n > 1 && load8(p + 1) == 58) { root = 2; }
+    #endif
+    while (root < n && _kiran_is_slash(load8(p + root)) == 1) { root = root + 1; }
+    return root;
+}
+
+# Whether one of the path's names is `..`.
+#must_use
+fn _kiran_path_goes_up(p, n): i64 {
+    var from = 0;
+    for (var i = 0; i <= n; i += 1) {
+        if (i < n && _kiran_is_slash(load8(p + i)) == 0) { continue; }
+        if (i - from == 2 && load8(p + from) == 46 && load8(p + from + 1) == 46) { return 1; }
+        from = i + 1;
+    }
+    return 0;
+}
+
+# Whether the path names another machine, or a device: `\\server\share` on Windows, where two slashes in front mean
+# that. Whoever opens such a path connects to that machine, and tells it who they are. On Linux it is a path like
+# others.
+#must_use
+fn _kiran_path_is_far(p, n): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    if (n > 1 && _kiran_is_slash(load8(p)) == 1 && _kiran_is_slash(load8(p + 1)) == 1) { return 1; }
+    #endif
+    return 0;
+}
+
+#ifndef CYRIUS_TARGET_WIN
+# UPSTREAM(L24) — open(2)'s flag for a descriptor that only says where something is: nothing is read, no device is
+# touched, and nobody waits for the other end of a pipe.
+const _KIRAN_O_PATH = 0x200000;
+
+# Where `fd` really is, into the _KIRAN_PATH bytes at `into`: how many bytes that takes, or 0.
+#must_use
+fn _kiran_fd_path(fd, into): i64 {
+    var link: u8[40];
+    var t: KiranText;
+    _kiran_text_begin(&t, &link, 40);
+    _kiran_text_cstr(&t, "/proc/self/fd/");
+    _kiran_text_int(&t, fd);
+    var n = xreadlink(&link, into, _KIRAN_PATH);
+    if (n <= 0 || n >= _KIRAN_PATH) { return 0; }
+    return n;
+}
+#endif
+
+# Opens what is at `path`, a file or a folder, to ask where it is. The descriptor, or one below 0.
+fn _kiran_place_open(path): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    var fd = file_open(path, O_RDONLY | O_DIRECTORY, 0);
+    if (fd >= 0) { return fd; }
+    return file_open(path, O_RDONLY, 0);
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    return file_open(path, _KIRAN_O_PATH | O_CLOEXEC, 0);
+    #endif
+}
+
+# Whether what `fd` is lies in the folder that `folder` is, or is that folder: 1 or 0, or -1 when nobody can tell. The
+# system is asked where the two really are, so no link and no spelling of a name leads it astray.
+#must_use
+fn _kiran_place_inside(fd, folder): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    var inside = win_handle_under(fd, folder);
+    if (inside == 0) { return _win_same_file(fd, folder); }              # UPSTREAM(L24)
+    return inside;
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var a: u8[_KIRAN_PATH];
+    var b: u8[_KIRAN_PATH];
+    var top = _kiran_fd_path(folder, &a);
+    var n = _kiran_fd_path(fd, &b);
+    if (top == 0 || n == 0) { return -1; }
+    if (n < top || memeq(&a, &b, top) == 0) { return 0; }
+    if (n == top || a[top - 1] == 47) { return 1; }        # the folder itself, or all there is
+    return b[top] == 47;
+    #endif
+}
+
+# Fails over the path.
+fn _kiran_fail_path(err: *KiranError, what: cstring, p, n): Result {
+    return _kiran_fail_about(err, KIRAN_ERR_FILE, what, p, n);
+}
+
+# See kiran_asset_path_check. `folder` is the working directory, opened.
+fn _kiran_path_inside(p, n, folder, err: *KiranError): Result {
+    var at: u8[_KIRAN_PATH];
+    memcpy(&at, p, n);
+    var root = _kiran_path_root(p, n);
+    var end = n;
+    while (1 == 1) {
+        while (end > root && _kiran_is_slash(at[end - 1]) == 1) { end = end - 1; }
+        # Nothing of a path that begins here is there: it is in here, once it is.
+        if (end == 0) { return Ok(1); }
+        at[end] = 0;
+        var fd = _kiran_place_open(&at);
+        if (fd >= 0) {
+            var inside = _kiran_place_inside(fd, folder);
+            file_close(fd);
+            if (inside == 1) { return Ok(1); }
+            if (inside == 0) { return _kiran_fail_path(err, "this path leads out of the working directory: ", p, n); }
+            break;
+        }
+        # What can't be opened, and is no link, is in the folder above it.
+        var name = Str { &at, end };
+        if (is_symlink(&name) == 1) { return _kiran_fail_path(err, "a link on this path leads nowhere: ", p, n); }
+        if (end == root) { break; }
+        while (end > root && _kiran_is_slash(at[end - 1]) == 0) { end = end - 1; }
+    }
+    return _kiran_fail_path(err, "there is no telling where this path leads: ", p, n);
+}
+
+# Whether a path stays inside of the working directory, as a path from a scene or from another program has to:
+# `Ok(1)`, or `Err` with KIRAN_ERR_FILE and why not. It may have no `..` in it, and once all links are followed it has
+# to lie in there. A file that isn't there yet is judged by the folder above it. Where that can't be told, the answer
+# is no.
+#
+# On Windows a path that begins with two slashes, and so with the name of another machine, is refused without asking
+# that one anything, even when the working directory lies there.
+#
+# This is so at the moment of the call: ask again before reading.
+# rust src/asset.rs: validate_asset_path
+fn kiran_asset_path_check(path: Str, err: *KiranError): Result {
+    var t, v = _kiran_asset_path_check(str_data(path), str_len(path), err);
+    #ifdef KIRAN_LOGGING
+    if (t == Err) {
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::asset", "a path is refused");
+        _kiran_event_bytes(&e, "path", str_data(path), str_len(path));
+        _kiran_event_end(&e);
+    }
+    #endif
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# See kiran_asset_path_check.
+fn _kiran_asset_path_check(p, n, err: *KiranError): Result {
+    if (n >= _KIRAN_PATH) { return _kiran_fail_path(err, "a path has 4095 bytes at most: ", p, n); }
+    for (var i = 0; i < n; i += 1) {
+        if (load8(p + i) == 0) { return _kiran_fail_path(err, "a path can't have a 0 in it: ", p, i); }
+    }
+    if (_kiran_path_is_far(p, n) == 1) { return _kiran_fail_path(err, "a path may not name another machine: ", p, n); }
+    if (_kiran_path_goes_up(p, n) == 1) { return _kiran_fail_path(err, "a path may not have .. in it: ", p, n); }
+    var folder = _kiran_place_open(".");
+    if (folder < 0) { return _kiran_fail(err, KIRAN_ERR_FILE, "there is no telling which the working directory is"); }
+    var t, v = _kiran_path_inside(p, n, folder, err);
+    file_close(folder);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# ── reading ────────────────────
+
+# Fails because the file at `path`, of which `most` bytes were allowed, could not be read: `why` is the system's
+# error.
+fn _kiran_fail_read(err: *KiranError, path: cstring, most, why): Result {
+    if (why == -12) { return _kiran_fail_memory(err); }    # ENOMEM
+    if (err == 0) { return Err(KIRAN_ERR_FILE); }
+    var t: KiranText;
+    _kiran_error_begin(err, KIRAN_ERR_FILE, &t);
+    match why {
+        -2 => { _kiran_text_cstr(&t, "there is no such file"); }                       # ENOENT
+        -20 => { _kiran_text_cstr(&t, "there is no such file"); }                      # ENOTDIR
+        -13 => { _kiran_text_cstr(&t, "this file may not be read"); }                  # EACCES
+        -21 => { _kiran_text_cstr(&t, "this is a folder and no file"); }               # EISDIR
+        -27 => {                                                                       # EFBIG
+            _kiran_text_cstr(&t, "this file has more than ");
+            _kiran_text_int(&t, most);
+            _kiran_text_cstr(&t, " bytes");
+        }
+        0 => { _kiran_text_cstr(&t, "this is no ordinary file"); }
+        _ => {
+            _kiran_text_cstr(&t, "this file can't be read (error ");
+            _kiran_text_int(&t, 0 - why);
+            _kiran_text_cstr(&t, ")");
+        }
+    }
+    _kiran_text_cstr(&t, ": ");
+    _kiran_text_cstr(&t, path);
+    return Err(KIRAN_ERR_FILE);
+}
+
+# Whether `path` is an ordinary file, one that ends and that nobody has to wait for: 1, or 0, or the system's error.
+#must_use
+fn _kiran_is_file(path: cstring): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    # There is no stat. What has no end to go to, a console or a pipe, is no file.
+    var name = Str { path, strlen(path) };
+    if (is_dir(&name) == 1) { return -21; }
+    var fd = file_open(path, O_RDONLY, 0);
+    if (fd < 0) { return fd; }
+    var end = xlseek(fd, 0, 2);
+    file_close(fd);
+    return end >= 0;
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var st: u8[256];
+    var why = xstat(path, &st);
+    if (why < 0) { return why; }
+    var kind = load32(&st + STAT_MODE) & 0xF000;           # S_IFMT
+    if (kind == 0x4000) { return -21; }                    # S_IFDIR
+    return kind == 0x8000;                                 # S_IFREG
+    #endif
+}
+
+# Reads the file at `path`, which may have `most` bytes. `Ok` with where they are, for fl_free, and how many in `len`;
+# `Err` for what is no ordinary file, a folder, a pipe or a device. The limit holds even if the file grows meanwhile.
+fn _kiran_file_read(path: cstring, most, len: *i64, err: *KiranError): Result {
+    var file = _kiran_is_file(path);
+    if (file != 1) { return _kiran_fail_read(err, path, most, file); }
+    var n = 0;
+    var p = file_read_whole_a(fl_allocator(), path, most, &n);
+    if (p == 0) { return _kiran_fail_read(err, path, most, n); }
+    store64(len, n);
+    return Ok(p);
+}

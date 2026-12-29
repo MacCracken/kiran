@@ -18,7 +18,7 @@ ways: some return a code, some `Err(code)`, and raasta fills a record whose mess
 
 **What a game's own code fails with gets its name in front**: `gravity: there is no such entity: 3v1`, for a system or a state called gravity. And a failure stops nobody else: the other systems of that step still run, the game still goes to its next state, the other commands are still done. The first failure is what is told; of jobs that run at the same time it is that of the smallest number, `job 3: ...`, so that it doesn't depend on who was quicker. In 1.1.0 systems and states could not say that something went wrong.
 
-Codes 1 to 7 are 1.1.0's variants in their order, so that a program can still tell them apart. The port has two more: `KIRAN_ERR_OUT_OF_MEMORY`, where Rust ends the process, and `KIRAN_ERR_INVALID_ARGUMENT`, for what Rust's types rule out.
+Codes 1 to 7 are 1.1.0's variants in their order, so that a program can still tell them apart. The port has three more: `KIRAN_ERR_OUT_OF_MEMORY`, where Rust ends the process, `KIRAN_ERR_INVALID_ARGUMENT`, for what Rust's types rule out, and since phase 4.2 `KIRAN_ERR_FILE`, for a file that can't be read or a path that may not be used, where 1.1.0 only said no.
 
 ## Consequences
 

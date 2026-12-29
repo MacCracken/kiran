@@ -4,11 +4,14 @@
 # Do not edit -- rebuild with: cyrius distlib
 
 # Requires (compile-verified; the leaves of dist/kiran.deps):
+include "lib/syscalls.cyr"
 include "lib/thread.cyr"
 include "lib/float_text.cyr"
+include "lib/io.cyr"
+include "lib/fs.cyr"
+include "lib/freelist.cyr"
 include "lib/bayan.cyr"
 include "lib/hashmap.cyr"
-include "lib/freelist.cyr"
 include "lib/sync.cyr"
 
 # --- text.cyr ---
@@ -17,9 +20,15 @@ include "lib/sync.cyr"
 # stack. It allocates nothing, so it works when there is no memory left. What does not fit is cut at the end of a
 # character and marked with `…`.
 
-# `at` is where the bytes go, `room` how many there are, with the NUL that always ends the text, and `len` how long
-# the text is. `cut` is 1 once something did not fit: nothing is added after that.
-struct KiranText { at; room; len; cut; }
+# `at` is where the bytes go, `len` how long the text is, and `room` how many bytes there are, with the NUL that
+# always ends it. `cut` is 1 once something did not fit: nothing is added after that. The first two are those of a
+# Str.
+struct KiranText { at; len; room; cut; }
+
+# The text as a Str, for as long as `t` is there.
+#must_use
+#inline
+fn _kiran_text_str(t: *KiranText): Str { return t; }
 
 # Begins an empty text in the `room` bytes at `at`; at least 4, or not even the mark fits.
 fn _kiran_text_begin(t: *KiranText, at, room): i64 {
@@ -114,6 +123,8 @@ enum KiranErrorCode {
     KIRAN_ERR_OUT_OF_MEMORY = 8;
     # An argument that Rust's types rule out: the id of no component, a count below 0.
     KIRAN_ERR_INVALID_ARGUMENT = 9;
+    # A file that can't be read, or a path that may not be used. A scene's file is KIRAN_ERR_SCENE, as in 1.1.0.
+    KIRAN_ERR_FILE = 10;
 }
 
 # What `entity` is in an error that is not about one. No entity has this id.
@@ -148,13 +159,14 @@ fn kiran_error_name(code): cstring {
         KIRAN_ERR_OTHER => { return "Other"; }
         KIRAN_ERR_OUT_OF_MEMORY => { return "OutOfMemory"; }
         KIRAN_ERR_INVALID_ARGUMENT => { return "InvalidArgument"; }
+        KIRAN_ERR_FILE => { return "File"; }
         _ => { return "Unknown"; }
     }
     return "Unknown";
 }
 
-# Begins the error `code` in `err`, which is not 0, with `t` to add the text to, piece by piece. The caller then returns
-# `Err(code)`.
+# Begins the error `code` in `err`, which is not 0, with `t` to add the text to, piece by piece. The caller then
+# returns `Err(code)`.
 fn _kiran_error_begin(err: *KiranError, code, t: *KiranText): i64 {
     err.code = code;
     err.entity = KIRAN_ENTITY_NONE;
@@ -688,6 +700,251 @@ fn _kiran_wide_f32(a: *KiranWide): f32 {
     return f32_from(odd);
 }
 
+# --- files.cyr ---
+
+# files.cyr — a whole file, up to a size that is allowed, and whether a path stays inside of the working directory:
+# the folder that the program runs in. Reading, links and folders are the stdlib's (io, fs).
+
+# The bytes that a path may have, with its NUL. Linux takes no longer ones.
+const _KIRAN_PATH = 4096;
+
+# ── where a path leads ────────────────────
+
+# Whether a byte of a path stands between two names.
+#must_use
+fn _kiran_is_slash(c): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    if (c == 92) { return 1; }
+    #endif
+    return c == 47;
+}
+
+# How many bytes of the path stand for where it begins: the `/` in front, `C:\` on Windows. 0 when it begins in the
+# working directory.
+#must_use
+fn _kiran_path_root(p, n): i64 {
+    var root = 0;
+    #ifdef CYRIUS_TARGET_WIN
+    if (n > 1 && load8(p + 1) == 58) { root = 2; }
+    #endif
+    while (root < n && _kiran_is_slash(load8(p + root)) == 1) { root = root + 1; }
+    return root;
+}
+
+# Whether one of the path's names is `..`.
+#must_use
+fn _kiran_path_goes_up(p, n): i64 {
+    var from = 0;
+    for (var i = 0; i <= n; i += 1) {
+        if (i < n && _kiran_is_slash(load8(p + i)) == 0) { continue; }
+        if (i - from == 2 && load8(p + from) == 46 && load8(p + from + 1) == 46) { return 1; }
+        from = i + 1;
+    }
+    return 0;
+}
+
+# Whether the path names another machine, or a device: `\\server\share` on Windows, where two slashes in front mean
+# that. Whoever opens such a path connects to that machine, and tells it who they are. On Linux it is a path like
+# others.
+#must_use
+fn _kiran_path_is_far(p, n): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    if (n > 1 && _kiran_is_slash(load8(p)) == 1 && _kiran_is_slash(load8(p + 1)) == 1) { return 1; }
+    #endif
+    return 0;
+}
+
+#ifndef CYRIUS_TARGET_WIN
+# UPSTREAM(L24) — open(2)'s flag for a descriptor that only says where something is: nothing is read, no device is
+# touched, and nobody waits for the other end of a pipe.
+const _KIRAN_O_PATH = 0x200000;
+
+# Where `fd` really is, into the _KIRAN_PATH bytes at `into`: how many bytes that takes, or 0.
+#must_use
+fn _kiran_fd_path(fd, into): i64 {
+    var link: u8[40];
+    var t: KiranText;
+    _kiran_text_begin(&t, &link, 40);
+    _kiran_text_cstr(&t, "/proc/self/fd/");
+    _kiran_text_int(&t, fd);
+    var n = xreadlink(&link, into, _KIRAN_PATH);
+    if (n <= 0 || n >= _KIRAN_PATH) { return 0; }
+    return n;
+}
+#endif
+
+# Opens what is at `path`, a file or a folder, to ask where it is. The descriptor, or one below 0.
+fn _kiran_place_open(path): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    var fd = file_open(path, O_RDONLY | O_DIRECTORY, 0);
+    if (fd >= 0) { return fd; }
+    return file_open(path, O_RDONLY, 0);
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    return file_open(path, _KIRAN_O_PATH | O_CLOEXEC, 0);
+    #endif
+}
+
+# Whether what `fd` is lies in the folder that `folder` is, or is that folder: 1 or 0, or -1 when nobody can tell. The
+# system is asked where the two really are, so no link and no spelling of a name leads it astray.
+#must_use
+fn _kiran_place_inside(fd, folder): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    var inside = win_handle_under(fd, folder);
+    if (inside == 0) { return _win_same_file(fd, folder); }              # UPSTREAM(L24)
+    return inside;
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var a: u8[_KIRAN_PATH];
+    var b: u8[_KIRAN_PATH];
+    var top = _kiran_fd_path(folder, &a);
+    var n = _kiran_fd_path(fd, &b);
+    if (top == 0 || n == 0) { return -1; }
+    if (n < top || memeq(&a, &b, top) == 0) { return 0; }
+    if (n == top || a[top - 1] == 47) { return 1; }        # the folder itself, or all there is
+    return b[top] == 47;
+    #endif
+}
+
+# Fails over the path.
+fn _kiran_fail_path(err: *KiranError, what: cstring, p, n): Result {
+    return _kiran_fail_about(err, KIRAN_ERR_FILE, what, p, n);
+}
+
+# See kiran_asset_path_check. `folder` is the working directory, opened.
+fn _kiran_path_inside(p, n, folder, err: *KiranError): Result {
+    var at: u8[_KIRAN_PATH];
+    memcpy(&at, p, n);
+    var root = _kiran_path_root(p, n);
+    var end = n;
+    while (1 == 1) {
+        while (end > root && _kiran_is_slash(at[end - 1]) == 1) { end = end - 1; }
+        # Nothing of a path that begins here is there: it is in here, once it is.
+        if (end == 0) { return Ok(1); }
+        at[end] = 0;
+        var fd = _kiran_place_open(&at);
+        if (fd >= 0) {
+            var inside = _kiran_place_inside(fd, folder);
+            file_close(fd);
+            if (inside == 1) { return Ok(1); }
+            if (inside == 0) { return _kiran_fail_path(err, "this path leads out of the working directory: ", p, n); }
+            break;
+        }
+        # What can't be opened, and is no link, is in the folder above it.
+        var name = Str { &at, end };
+        if (is_symlink(&name) == 1) { return _kiran_fail_path(err, "a link on this path leads nowhere: ", p, n); }
+        if (end == root) { break; }
+        while (end > root && _kiran_is_slash(at[end - 1]) == 0) { end = end - 1; }
+    }
+    return _kiran_fail_path(err, "there is no telling where this path leads: ", p, n);
+}
+
+# Whether a path stays inside of the working directory, as a path from a scene or from another program has to:
+# `Ok(1)`, or `Err` with KIRAN_ERR_FILE and why not. It may have no `..` in it, and once all links are followed it has
+# to lie in there. A file that isn't there yet is judged by the folder above it. Where that can't be told, the answer
+# is no.
+#
+# On Windows a path that begins with two slashes, and so with the name of another machine, is refused without asking
+# that one anything, even when the working directory lies there.
+#
+# This is so at the moment of the call: ask again before reading.
+# rust src/asset.rs: validate_asset_path
+fn kiran_asset_path_check(path: Str, err: *KiranError): Result {
+    var t, v = _kiran_asset_path_check(str_data(path), str_len(path), err);
+    #ifdef KIRAN_LOGGING
+    if (t == Err) {
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::asset", "a path is refused");
+        _kiran_event_bytes(&e, "path", str_data(path), str_len(path));
+        _kiran_event_end(&e);
+    }
+    #endif
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# See kiran_asset_path_check.
+fn _kiran_asset_path_check(p, n, err: *KiranError): Result {
+    if (n >= _KIRAN_PATH) { return _kiran_fail_path(err, "a path has 4095 bytes at most: ", p, n); }
+    for (var i = 0; i < n; i += 1) {
+        if (load8(p + i) == 0) { return _kiran_fail_path(err, "a path can't have a 0 in it: ", p, i); }
+    }
+    if (_kiran_path_is_far(p, n) == 1) { return _kiran_fail_path(err, "a path may not name another machine: ", p, n); }
+    if (_kiran_path_goes_up(p, n) == 1) { return _kiran_fail_path(err, "a path may not have .. in it: ", p, n); }
+    var folder = _kiran_place_open(".");
+    if (folder < 0) { return _kiran_fail(err, KIRAN_ERR_FILE, "there is no telling which the working directory is"); }
+    var t, v = _kiran_path_inside(p, n, folder, err);
+    file_close(folder);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# ── reading ────────────────────
+
+# Fails because the file at `path`, of which `most` bytes were allowed, could not be read: `why` is the system's
+# error.
+fn _kiran_fail_read(err: *KiranError, path: cstring, most, why): Result {
+    if (why == -12) { return _kiran_fail_memory(err); }    # ENOMEM
+    if (err == 0) { return Err(KIRAN_ERR_FILE); }
+    var t: KiranText;
+    _kiran_error_begin(err, KIRAN_ERR_FILE, &t);
+    match why {
+        -2 => { _kiran_text_cstr(&t, "there is no such file"); }                       # ENOENT
+        -20 => { _kiran_text_cstr(&t, "there is no such file"); }                      # ENOTDIR
+        -13 => { _kiran_text_cstr(&t, "this file may not be read"); }                  # EACCES
+        -21 => { _kiran_text_cstr(&t, "this is a folder and no file"); }               # EISDIR
+        -27 => {                                                                       # EFBIG
+            _kiran_text_cstr(&t, "this file has more than ");
+            _kiran_text_int(&t, most);
+            _kiran_text_cstr(&t, " bytes");
+        }
+        0 => { _kiran_text_cstr(&t, "this is no ordinary file"); }
+        _ => {
+            _kiran_text_cstr(&t, "this file can't be read (error ");
+            _kiran_text_int(&t, 0 - why);
+            _kiran_text_cstr(&t, ")");
+        }
+    }
+    _kiran_text_cstr(&t, ": ");
+    _kiran_text_cstr(&t, path);
+    return Err(KIRAN_ERR_FILE);
+}
+
+# Whether `path` is an ordinary file, one that ends and that nobody has to wait for: 1, or 0, or the system's error.
+#must_use
+fn _kiran_is_file(path: cstring): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    # There is no stat. What has no end to go to, a console or a pipe, is no file.
+    var name = Str { path, strlen(path) };
+    if (is_dir(&name) == 1) { return -21; }
+    var fd = file_open(path, O_RDONLY, 0);
+    if (fd < 0) { return fd; }
+    var end = xlseek(fd, 0, 2);
+    file_close(fd);
+    return end >= 0;
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var st: u8[256];
+    var why = xstat(path, &st);
+    if (why < 0) { return why; }
+    var kind = load32(&st + STAT_MODE) & 0xF000;           # S_IFMT
+    if (kind == 0x4000) { return -21; }                    # S_IFDIR
+    return kind == 0x8000;                                 # S_IFREG
+    #endif
+}
+
+# Reads the file at `path`, which may have `most` bytes. `Ok` with where they are, for fl_free, and how many in `len`;
+# `Err` for what is no ordinary file, a folder, a pipe or a device. The limit holds even if the file grows meanwhile.
+fn _kiran_file_read(path: cstring, most, len: *i64, err: *KiranError): Result {
+    var file = _kiran_is_file(path);
+    if (file != 1) { return _kiran_fail_read(err, path, most, file); }
+    var n = 0;
+    var p = file_read_whole_a(fl_allocator(), path, most, &n);
+    if (p == 0) { return _kiran_fail_read(err, path, most, n); }
+    store64(len, n);
+    return Ok(p);
+}
+
 # --- table.cyr ---
 
 # table.cyr — one table of a CYML or a TOML file on its way into kiran's records, and back. bayan does the reading:
@@ -757,8 +1014,8 @@ fn _kiran_table_after_quotes(p, e): i64 {
     return e;
 }
 
-# The beginning of the line behind what stands at p, or e: a key with its value, which may take several lines, a header
-# or a comment. bayan has read all of it before, without a complaint.
+# The beginning of the line behind what stands at p, or e: a key with its value, which may take several lines, a
+# header or a comment. bayan has read all of it before, without a complaint.
 #must_use
 fn _kiran_table_next(p, e): i64 {
     var deep = 0;
@@ -1036,6 +1293,12 @@ fn _kiran_put(w: *KiranWriter, s: cstring): i64 {
     return 0;
 }
 
+# Adds the text `s` as it is.
+fn _kiran_put_str(w: *KiranWriter, s: Str): i64 {
+    if (w.bad == 0 && str_builder_add_a(w.a, w.sb, s) < 0) { w.bad = 1; }
+    return 0;
+}
+
 # Adds the text `s` in quotes, with what TOML wants escaped.
 fn _kiran_put_quoted(w: *KiranWriter, s: Str): i64 {
     if (w.bad == 1) { return 0; }
@@ -1045,7 +1308,7 @@ fn _kiran_put_quoted(w: *KiranWriter, s: Str): i64 {
         return 0;
     }
     _kiran_put(w, "\"");
-    if (w.bad == 0 && str_builder_add_a(w.a, w.sb, body) < 0) { w.bad = 1; }
+    _kiran_put_str(w, body);
     return _kiran_put(w, "\"");
 }
 
@@ -1121,7 +1384,7 @@ fn _kiran_put_numbers(w: *KiranWriter, key: cstring, n, wide: *f64, narrow: *f32
 # not here.
 #
 #     var err: KiranError;
-#     var t, scene = kiran_scene_load(text, len, KIRAN_SCENE_CYML, &err);
+#     var t, scene = kiran_scene_load_file("levels/one.cyml", &err);
 #     if (t == Err) { println(kiran_error_text(&err)); }
 #     ...
 #     kiran_scene_free(scene);
@@ -1639,7 +1902,7 @@ fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
 
 # Loads a scene from the `len` bytes at `text`, a file of `format`. Returns `Ok` with a *KiranSceneDef, which
 # kiran_scene_free gives back, or `Err` with a code. `text` is not needed afterwards.
-# A mistake in what it says, such as a prefab that is not there, is none here (1.1.0's validate_scene lists those).
+# A mistake in what it says, such as a prefab that is not there, is none here: kiran_scene_check lists those.
 fn kiran_scene_load(text, len, format, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);
     if (al == 0) { return _kiran_fail_memory(err); }
@@ -1649,6 +1912,43 @@ fn kiran_scene_load(text, len, format, err: *KiranError): Result {
         return Err(v);
     }
     return Ok(v);
+}
+
+# The format of the file `path` by the end of its name, a KIRAN_SCENE_*, or -1.
+#must_use
+fn _kiran_scene_format(path: cstring): i64 {
+    var n = strlen(path);
+    if (n < 5) { return -1; }
+    if (memeq(path + n - 5, ".cyml", 5) == 1) { return KIRAN_SCENE_CYML; }
+    if (memeq(path + n - 5, ".toml", 5) == 1) { return KIRAN_SCENE_TOML; }
+    return -1;
+}
+
+# Loads the scene from the file at `path`, whose name ends with .cyml or .toml. See kiran_scene_load. What is wrong is
+# told with the path: `levels/one.cyml: line 3: there is no such kind: entty`. Only an ordinary file is read, of at
+# most KIRAN_SCENE_BYTES_MOST bytes. It may lie anywhere: kiran_asset_path_check is for paths that somebody else
+# gives.
+# rust src/scene.rs: load_scene_file
+fn kiran_scene_load_file(path: cstring, err: *KiranError): Result {
+    var len = 0;
+    var t, v = _kiran_file_read(path, KIRAN_SCENE_BYTES_MOST, &len, err);
+    if (t == Err) {
+        if (v != KIRAN_ERR_FILE) { return Err(v); }
+        if (err != 0) { err.code = KIRAN_ERR_SCENE; }
+        return Err(KIRAN_ERR_SCENE);
+    }
+    var format = _kiran_scene_format(path);
+    if (format < 0) {
+        fl_free(v);
+        return _kiran_fail_about(err, KIRAN_ERR_SCENE, "the name of a scene's file ends with .cyml or .toml: ", path,
+            strlen(path));
+    }
+    var why: KiranError;
+    var got, s = kiran_scene_load(v, len, format, &why);
+    fl_free(v);
+    if (got == Ok) { return Ok(s); }
+    if (s == KIRAN_ERR_OUT_OF_MEMORY) { return _kiran_fail_memory(err); }
+    return _kiran_fail_in(err, path, s, &why);
 }
 
 # ── writing ────────────────────
@@ -2395,6 +2695,14 @@ fn kiran_set<T: KiranComponent>(w: *KiranWorld, entity, value: *T, err: *KiranEr
     return _kiran_component_set(w, entity, value.component_name(), sizeof(T), value.component_drop(), value, err);
 }
 
+# The same, but when it fails, what the value owns is given back: for a value that was made only for this.
+fn _kiran_give<T: KiranComponent>(w: *KiranWorld, entity, value: *T, err: *KiranError): Result {
+    var t, v = kiran_set(w, entity, value, err);
+    if (t == Ok) { return Ok(v); }
+    if (value.component_drop() != 0) { callptr(value.component_drop(), value); }
+    return Err(v);
+}
+
 # See kiran_get.
 #must_use
 fn _kiran_component_get(w: *KiranWorld, entity, name: cstring, size): i64 {
@@ -2454,8 +2762,8 @@ fn _kiran_resource_set(w: *KiranWorld, name: cstring, size, drop, value, err: *K
     return Ok(p);
 }
 
-# Gives the world this value, in place of one of the same type that it had. For who owns what, see kiran_set. It counts
-# as changed.
+# Gives the world this value, in place of one of the same type that it had. For who owns what, see kiran_set. It
+# counts as changed.
 # rust src/world.rs: World::insert_resource
 fn kiran_set_resource<T: KiranComponent>(w: *KiranWorld, value: *T, err: *KiranError): Result {
     return _kiran_resource_set(w, value.component_name(), sizeof(T), value.component_drop(), value, err);
@@ -5304,6 +5612,11 @@ fn kiran_set_parent(w: *KiranWorld, child, parent, err: *KiranError): Result {
     _kiran_entities_need(_kiran_world_entities(w), child, err)?;
     _kiran_entities_need(_kiran_world_entities(w), parent, err)?;
     if (child == parent || _kiran_hangs_on(w, parent, child) == 1) { return _kiran_fail_circle(err, child, parent); }
+    return _kiran_hang(w, child, parent, err);
+}
+
+# The same for two that are there, when no circle can come of it: a new entity has nobody hanging on it.
+fn _kiran_hang(w: *KiranWorld, child, parent, err: *KiranError): Result {
     # First whatever can fail.
     var list = _kiran_children_need(w, parent, err)?;
     var one = KiranParent { parent };
@@ -5908,6 +6221,601 @@ fn kiran_propagate_transforms(w: *KiranWorld, err: *KiranError): Result {
     }
     round.exact = q.exact;
     return Ok(q.many);
+}
+
+# --- parts.cyr ---
+
+# parts.cyr — what an entity can have besides its place: a name, tags, a light, a note, and how its surface looks.
+#
+#     var tags: KiranTags;
+#     if (kiran_tags_init(&tags) == 1 && kiran_tags_add(&tags, str_from("enemy")) == 1) {
+#         kiran_set(world, goblin, &tags, &err)?;
+#     }
+#
+# The texts in them are their own, copied into memory of fl_allocator(), and go with them. So a text is never put in
+# by hand: the functions here take one and copy it.
+
+# What an entity is called. Several may have the same name.
+# rust src/scene.rs: Name
+struct KiranName { text: Str; }
+
+# What is written below an entity's entry in a CYML scene: a description, what a figure says. It is not in 1.1.0.
+struct KiranNote { text: Str; }
+
+# Words by which a game finds its entities again. `list` is a vec of Strs.
+# rust src/scene.rs: Tags
+struct KiranTags { list; }
+
+# How brightly an entity shines.
+# rust src/scene.rs: LightComponent
+struct KiranLight { intensity: f32; }
+
+# A text's own copy, or 0 without memory.
+#must_use
+fn _kiran_text_copy(s: Str): Str { return str_clone_a(fl_allocator(), s); }
+
+# Gives such a copy back. It may be 0.
+fn _kiran_text_free(s: Str): i64 {
+    if (s == 0) { return 0; }
+    fl_free(str_data(s));
+    return fl_free(s);
+}
+
+# Names it `text`. Returns 1, or 0 without memory.
+#must_use
+fn kiran_name_init(n: *KiranName, text: Str): i64 {
+    n.text = _kiran_text_copy(text);
+    return n.text != 0;
+}
+
+# Gives the memory back, of a name that no world has taken.
+fn kiran_name_drop(n: *KiranName): i64 { return _kiran_text_free(n.text); }
+
+# Notes `text`. Returns 1, or 0 without memory.
+#must_use
+fn kiran_note_init(n: *KiranNote, text: Str): i64 {
+    n.text = _kiran_text_copy(text);
+    return n.text != 0;
+}
+
+# Gives the memory back, of a note that no world has taken.
+fn kiran_note_drop(n: *KiranNote): i64 { return _kiran_text_free(n.text); }
+
+# Begins without a tag. Returns 1, or 0 without memory.
+#must_use
+fn kiran_tags_init(t: *KiranTags): i64 {
+    t.list = vec_with_capacity_a(fl_allocator(), 0);
+    return t.list != 0;
+}
+
+# Gives the memory back, of tags that no world has taken.
+fn kiran_tags_drop(t: *KiranTags): i64 {
+    if (t.list == 0) { return 0; }
+    for (var i = 0; i < vec_len(t.list); i += 1) { _kiran_text_free(vec_get(t.list, i)); }
+    return vec_free_a(fl_allocator(), t.list);
+}
+
+# Adds a tag behind the others. Returns 1, or 0 without memory. Whether it is there already is for kiran_tags_has.
+#must_use
+fn kiran_tags_add(t: *KiranTags, tag: Str): i64 {
+    var own = _kiran_text_copy(tag);
+    if (own == 0) { return 0; }
+    if (vec_push_a(fl_allocator(), t.list, own) >= 0) { return 1; }
+    _kiran_text_free(own);
+    return 0;
+}
+
+# Whether it has this tag.
+#must_use
+fn kiran_tags_has(t: *KiranTags, tag: Str): i64 {
+    for (var i = 0; i < vec_len(t.list); i += 1) {
+        if (str_eq(vec_get(t.list, i), tag) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Makes `m` the same as `from`, with a texture path of its own: for a material from a scene, from JSON or put together
+# by hand, before a world takes it. Returns 1, or 0 without memory.
+#must_use
+fn kiran_material_copy(m: *KiranMaterial, from: *KiranMaterial): i64 {
+    memcpy(m, from, sizeof(KiranMaterial));
+    if (from.texture == 0) { return 1; }
+    m.texture = _kiran_text_copy(from.texture);
+    return m.texture != 0;
+}
+
+# Gives the memory back, of such a copy that no world has taken.
+fn kiran_material_drop(m: *KiranMaterial): i64 { return _kiran_text_free(m.texture); }
+
+# Components.
+impl KiranComponent for KiranLight { fn component_name(self): cstring { return "KiranLight"; } }
+impl KiranComponent for KiranName {
+    # Its name.
+    fn component_name(self): cstring { return "KiranName"; }
+    # What gives the text back.
+    fn component_drop(self): i64 { return &kiran_name_drop; }
+}
+impl KiranComponent for KiranNote {
+    # Its name.
+    fn component_name(self): cstring { return "KiranNote"; }
+    # What gives the text back.
+    fn component_drop(self): i64 { return &kiran_note_drop; }
+}
+impl KiranComponent for KiranTags {
+    # Its name.
+    fn component_name(self): cstring { return "KiranTags"; }
+    # What gives the tags back.
+    fn component_drop(self): i64 { return &kiran_tags_drop; }
+}
+impl KiranComponent for KiranMaterial {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMaterial"; }
+    # What gives the texture's path back.
+    fn component_drop(self): i64 { return &kiran_material_drop; }
+}
+
+# --- scene_check.cyr ---
+
+# scene_check.cyr — the mistakes in a scene that loads: a template that isn't there, a light below 0, a shape that
+# nobody knows. Putting it into a world passes over them, so whoever makes scenes asks here first.
+
+# How many characters the way to an entity has at most, with the names of those that it hangs on.
+const _KIRAN_SCENE_WAY = 200;
+const _KIRAN_SCENE_WAY_BYTES = 816;                        # 4 for each character, and the marks for what is left out
+
+# The bytes of the first `most` characters of the text, or all.
+#must_use
+fn _kiran_first_chars(s: Str, most): i64 {
+    var p = str_data(s);
+    var n = str_len(s);
+    if (n > most * 4) { n = most * 4; }                    # what isn't UTF-8 can't have more either
+    var chars = 0;
+    for (var i = 0; i < n; i += 1) {
+        if ((load8(p + i) & 0xC0) == 0x80) { continue; }
+        if (chars == most) { return i; }
+        chars = chars + 1;
+    }
+    return n;
+}
+
+# How many characters the `n` bytes at `p` are: for what isn't UTF-8 at least one for each four.
+#must_use
+fn _kiran_count_chars(p, n): i64 {
+    var chars = 0;
+    for (var i = 0; i < n; i += 1) { chars = chars + ((load8(p + i) & 0xC0) != 0x80); }
+    if (chars * 4 < n) { return (n + 3) / 4; }
+    return chars;
+}
+
+# What others call it by: its id, or its name when it has none.
+#must_use
+fn _kiran_scene_called(d: *KiranEntityDef): Str {
+    if (d.id != 0) { return d.id; }
+    return d.name;
+}
+
+# Adds the way to an entity to `t`, `table/lamp`: what it and those that it hangs on are called, from the top down. Of
+# a long way the front is left out, and of a long name the end, each marked with `…`.
+fn _kiran_scene_way(t: *KiranText, d: *KiranEntityDef): i64 {
+    var b: u8[_KIRAN_SCENE_WAY_BYTES];                     # filled from its end
+    var at = _KIRAN_SCENE_WAY_BYTES;
+    var room = _KIRAN_SCENE_WAY;
+    while (d != 0) {
+        if (room <= 0) {
+            at = at - 3;
+            memcpy(&b + at, "…", 3);
+            break;
+        }
+        var called = _kiran_scene_called(d);
+        var n = _kiran_first_chars(called, room);
+        room = room - 1 - _kiran_count_chars(str_data(called), n);
+        if (n < str_len(called)) {
+            at = at - 3;
+            memcpy(&b + at, "…", 3);
+        }
+        at = at - n;
+        memcpy(&b + at, str_data(called), n);
+        d = d.up;
+        if (d == 0) { break; }
+        at = at - 1;
+        b[at] = 47;
+    }
+    return _kiran_text_bytes(t, &b + at, _KIRAN_SCENE_WAY_BYTES - at);
+}
+
+# ── one mistake after another ────────────────────
+
+# What is being looked at. `out` is the vec of the mistakes, `d` whose they are, and `prefab` whether that is one.
+struct KiranSceneCheck { a; out; d: *KiranEntityDef; prefab; bad; }
+
+# Begins a mistake: whose it is, and `what`.
+fn _kiran_check_begin(c: *KiranSceneCheck, w: *KiranWriter, what: cstring): i64 {
+    w.a = c.a;
+    w.sb = str_builder_new_a(c.a);
+    w.bad = w.sb == 0;
+    var b: u8[_KIRAN_SCENE_WAY_BYTES];
+    var t: KiranText;
+    _kiran_text_begin(&t, &b, _KIRAN_SCENE_WAY_BYTES);
+    _kiran_scene_way(&t, c.d);
+    if (c.prefab == 1) { _kiran_put(w, "prefab '"); } else { _kiran_put(w, "entity '"); }
+    _kiran_put_str(w, _kiran_text_str(&t));
+    _kiran_put(w, "': ");
+    return _kiran_put(w, what);
+}
+
+# Ends it.
+fn _kiran_check_end(c: *KiranSceneCheck, w: *KiranWriter): i64 {
+    var said = 0;
+    if (w.bad == 0) { said = str_builder_build_a(c.a, w.sb); }
+    if (said == 0 || vec_push_a(c.a, c.out, said) < 0) { c.bad = 1; }
+    return 0;
+}
+
+# A mistake about the text `s`, or about nothing more for 0.
+fn _kiran_check_text(c: *KiranSceneCheck, what: cstring, s: Str): i64 {
+    var w: KiranWriter;
+    _kiran_check_begin(c, &w, what);
+    if (s != 0) { _kiran_put_str(&w, s); }
+    return _kiran_check_end(c, &w);
+}
+
+# What numbers have to be.
+enum _KiranCheckNumbers { _KIRAN_CHECK_FINITE = 0; _KIRAN_CHECK_NOT_BELOW_0 = 1; _KIRAN_CHECK_ABOVE_0 = 2; }
+
+# Looks at the `n` numbers of `key`, f64s at `wide` and f32s at `narrow`, one of which may be 0. With both, both
+# count, and the f64s are told: they are what the file says.
+fn _kiran_check_numbers(c: *KiranSceneCheck, key: cstring, rule, n, wide: *f64, narrow: *f32): i64 {
+    var right = 1;
+    for (var k = 0; k < n; k += 1) {
+        for (var both = 0; both < 2; both += 1) {
+            var x: f64 = 0.0;
+            if (both == 0) {
+                if (narrow == 0) { continue; }
+                x = f32_to(narrow[k]);
+            } else {
+                if (wide == 0) { continue; }
+                x = wide[k];
+            }
+            if (x - x != 0.0) { right = 0; }
+            if (rule == _KIRAN_CHECK_NOT_BELOW_0 && x < 0.0) { right = 0; }
+            if (rule == _KIRAN_CHECK_ABOVE_0 && x <= 0.0) { right = 0; }
+        }
+    }
+    if (right == 1) { return 0; }
+    var w: KiranWriter;
+    _kiran_check_begin(c, &w, key);
+    match rule {
+        _KIRAN_CHECK_NOT_BELOW_0 => { _kiran_put(&w, " has to be 0 or more"); }
+        _KIRAN_CHECK_ABOVE_0 => { _kiran_put(&w, " has to be above 0"); }
+        _ => { _kiran_put(&w, " is too large, or no number"); }
+    }
+    for (var k = 0; k < n; k += 1) {
+        if (k > 0) { _kiran_put(&w, ", "); } elif (n > 1) { _kiran_put(&w, ": ["); } else { _kiran_put(&w, ": "); }
+        if (wide != 0) { _kiran_put_f64(&w, wide[k]); } else { _kiran_put_f32(&w, narrow[k]); }
+    }
+    if (n > 1) { _kiran_put(&w, "]"); }
+    return _kiran_check_end(c, &w);
+}
+
+# What a prefab can have wrong as well as an entity.
+fn _kiran_check_thing(c: *KiranSceneCheck): i64 {
+    var d: *KiranEntityDef = c.d;
+    var p = d;
+    var wide = p + offsetof(KiranEntityDef, position);
+    _kiran_check_numbers(c, "position", _KIRAN_CHECK_FINITE, 3, wide, p + offsetof(KiranEntityDef, position32));
+    var light = p + offsetof(KiranEntityDef, light_intensity);      # 0 without one
+    _kiran_check_numbers(c, "light_intensity", _KIRAN_CHECK_NOT_BELOW_0, 1, 0, light);
+    if (d.material != 0) {
+        var finite = _KIRAN_CHECK_FINITE;
+        p = d.material;
+        _kiran_check_numbers(c, "material.color", finite, 4, 0, p + offsetof(KiranMaterial, color));
+        _kiran_check_numbers(c, "material.metallic", finite, 1, 0, p + offsetof(KiranMaterial, metallic));
+        _kiran_check_numbers(c, "material.roughness", finite, 1, 0, p + offsetof(KiranMaterial, roughness));
+    }
+    return 0;
+}
+
+# A size or a point of a shape, when the file gives it.
+fn _kiran_check_size(c: *KiranSceneCheck, which, key: cstring, rule, n, at): i64 {
+    var m: *KiranPhysicsDef = c.d.physics;
+    if ((m.has & which) == 0) { return 0; }
+    var p = m;
+    return _kiran_check_numbers(c, key, rule, n, p + at, 0);
+}
+
+# What a body can have wrong.
+fn _kiran_check_physics(c: *KiranSceneCheck): i64 {
+    var m: *KiranPhysicsDef = c.d.physics;
+    var kind = m.body_type;
+    if (str_eq_cstr(kind, "dynamic") == 0 && str_eq_cstr(kind, "static") == 0 && str_eq_cstr(kind, "kinematic") == 0) {
+        _kiran_check_text(c, "there is no such physics.body_type: ", kind);
+    }
+    var shape = m.shape;
+    if (str_eq_cstr(shape, "ball") == 0 && str_eq_cstr(shape, "box") == 0 && str_eq_cstr(shape, "capsule") == 0
+        && str_eq_cstr(shape, "segment") == 0) {
+        _kiran_check_text(c, "there is no such physics.collider.shape: ", shape);
+    }
+    var above = _KIRAN_CHECK_ABOVE_0;
+    var finite = _KIRAN_CHECK_FINITE;
+    var height = offsetof(KiranPhysicsDef, half_height);
+    var extents = offsetof(KiranPhysicsDef, half_extents);
+    _kiran_check_size(c, KIRAN_COLLIDER_RADIUS, "physics.collider.radius", above, 1, offsetof(KiranPhysicsDef, radius));
+    _kiran_check_size(c, KIRAN_COLLIDER_HALF_HEIGHT, "physics.collider.half_height", above, 1, height);
+    _kiran_check_size(c, KIRAN_COLLIDER_HALF_EXTENTS, "physics.collider.half_extents", above, 3, extents);
+    var a = offsetof(KiranPhysicsDef, point_a);
+    var b = offsetof(KiranPhysicsDef, point_b);
+    _kiran_check_size(c, KIRAN_COLLIDER_POINT_A, "physics.collider.point_a", finite, 3, a);
+    return _kiran_check_size(c, KIRAN_COLLIDER_POINT_B, "physics.collider.point_b", finite, 3, b);
+}
+
+# Lists the mistakes of a scene that kiran_scene_spawn passes over: `entity 'table/lamp': there is no such prefab:
+# lmap`. `Ok` with a vec of Strs in the memory of `a`, which is empty when there are none, or `Err` without memory.
+# They stand in the order of the file, those of the prefabs first.
+# rust src/scene.rs: validate_scene
+fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
+    var c = KiranSceneCheck { a, vec_new_a(a), _kiran_entity_def(0), 1, 0 };
+    if (c.out == 0) { return _kiran_fail_memory(err); }
+    for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.prefabs, i));
+        if (kiran_scene_prefab(s, c.d.id) != c.d) { _kiran_check_text(&c, "there is another prefab of this name", 0); }
+        _kiran_check_thing(&c);
+    }
+    c.prefab = 0;
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.entities, i));
+        if (c.d.prefab != 0 && kiran_scene_prefab(s, c.d.prefab) == 0) {
+            _kiran_check_text(&c, "there is no such prefab: ", c.d.prefab);
+        }
+        _kiran_check_thing(&c);
+        if (c.d.sound != 0) {
+            var sound = c.d.sound;
+            var volume = sound + offsetof(KiranSoundDef, volume);
+            _kiran_check_numbers(&c, "sound.volume", _KIRAN_CHECK_NOT_BELOW_0, 1, 0, volume);
+        }
+        if (c.d.physics != 0) { _kiran_check_physics(&c); }
+    }
+    if (c.bad == 1) { return _kiran_fail_memory(err); }
+    return Ok(c.out);
+}
+
+# --- spawn.cyr ---
+
+# spawn.cyr — a scene, put into a world: each of its entities becomes one there, hanging on whom the file says.
+#
+#     var t, scene = kiran_scene_load_file("levels/one.cyml", &err);
+#     ...
+#     kiran_scene_spawn(world, scene, KIRAN_ENTITY_NONE, 0, &err)?;
+#     kiran_scene_free(scene);
+#
+# An entity gets a KiranName and a KiranTransform, and a KiranLight, KiranTags, a KiranMaterial and a KiranNote when
+# it or its prefab has one. What a prefab says is a default: it counts for what the entity itself doesn't say. Of tags
+# both count, the entity's first. A place in the file is seen from the entity that this one hangs on, as in a
+# KiranTransform.
+#
+# Sounds and bodies are for the libraries that make sounds and move bodies, and the core does without both. Each tells
+# the world what to do with them, by kiran_scene_handle; until then they are passed over.
+
+# What of an entity in a scene is for somebody else.
+enum KiranScenePart {
+    # Its `sound`.
+    KIRAN_SCENE_SOUND = 0;
+    # Its `physics`.
+    KIRAN_SCENE_PHYSICS = 1;
+}
+
+const _KIRAN_SCENE_PARTS = 2;
+
+# An entity that has just come from a scene. `def` is what the scene says of it. `position` is where it is, from its
+# prefab if it doesn't say so itself, as the f64s that the file means: a body begins there, and not where the f32s of
+# the KiranTransform are (C5).
+struct KiranSpawned { entity; def: *KiranEntityDef; position: f64[3]; }
+
+# Who does something with a sound or a body, by KIRAN_SCENE_*: a function, or 0. It is a resource of the world.
+struct KiranSceneHandlers { call: i64[_KIRAN_SCENE_PARTS]; }
+
+# A resource.
+impl KiranComponent for KiranSceneHandlers { fn component_name(self): cstring { return "KiranSceneHandlers"; } }
+
+# Lets `call` do what there is to do for each entity of a scene that has this part, a KIRAN_SCENE_*. It is a function
+# `fn(world: *KiranWorld, one: *KiranSpawned, err: *KiranError)`, called once everything else is on the entity, which
+# it may give more but has to leave where it is. It returns 0, or the code that it has put into `err`, and then
+# nothing of the scene is spawned. 0 for `call` ends it.
+fn kiran_scene_handle(w: *KiranWorld, part, call, err: *KiranError): Result {
+    if (part < 0 || part >= _KIRAN_SCENE_PARTS) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such part of a scene: ", part);
+    }
+    var h: *KiranSceneHandlers = kiran_resource<KiranSceneHandlers>(w);
+    if (h == 0) {
+        var new: KiranSceneHandlers;
+        memset(&new, 0, sizeof(KiranSceneHandlers));
+        h = _kiran_as<KiranSceneHandlers>(kiran_set_resource(w, &new, err)?);
+    }
+    h.call[part] = call;
+    return Ok(part);
+}
+
+# Fails with what a handler failed with, and whose sound or body it was.
+fn _kiran_fail_spawned(err: *KiranError, d: *KiranEntityDef, code, from: *KiranError): Result {
+    var who: u8[_KIRAN_SCENE_WAY_BYTES + 16];
+    var t: KiranText;
+    _kiran_text_begin(&t, &who, _KIRAN_SCENE_WAY_BYTES + 16);
+    _kiran_text_cstr(&t, "entity '");
+    _kiran_scene_way(&t, d);
+    _kiran_text_cstr(&t, "'");
+    return _kiran_fail_in(err, &who, code, from);
+}
+
+# Lets the handler of `part` do its work.
+fn _kiran_spawn_part(w: *KiranWorld, one: *KiranSpawned, part, err: *KiranError): Result {
+    var h: *KiranSceneHandlers = kiran_resource<KiranSceneHandlers>(w);
+    if (h == 0) { return Ok(0); }
+    if (h.call[part] == 0) { return Ok(0); }
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var code = callptr(h.call[part], w, one, &why);
+    if (code == 0) { return Ok(1); }
+    return _kiran_fail_spawned(err, one.def, code, &why);
+}
+
+# Gives the entity its tags: those of d, and those of its prefab that it hasn't yet.
+fn _kiran_spawn_tags(w: *KiranWorld, entity, d: *KiranEntityDef, prefab: *KiranEntityDef, err: *KiranError): Result {
+    var more = 0;
+    if (prefab != 0) { more = vec_len(prefab.tags); }
+    if (vec_len(d.tags) + more == 0) { return Ok(0); }
+    var tags: KiranTags;
+    var right = kiran_tags_init(&tags);
+    for (var i = 0; i < vec_len(d.tags) && right == 1; i += 1) { right = kiran_tags_add(&tags, vec_get(d.tags, i)); }
+    for (var i = 0; i < more && right == 1; i += 1) {
+        var tag = vec_get(prefab.tags, i);
+        if (kiran_tags_has(&tags, tag) == 0) { right = kiran_tags_add(&tags, tag); }
+    }
+    if (right == 1) { return _kiran_give(w, entity, &tags, err); }
+    kiran_tags_drop(&tags);
+    return _kiran_fail_memory(err);
+}
+
+# Gives the entity what d says of it, and `prefab`, which may be 0.
+fn _kiran_spawn_parts(w: *KiranWorld, entity, d: *KiranEntityDef, prefab: *KiranEntityDef, err: *KiranError): Result {
+    var name: KiranName;
+    if (kiran_name_init(&name, d.name) == 0) { return _kiran_fail_memory(err); }
+    _kiran_give(w, entity, &name, err)?;
+
+    # Whose place, light, surface and text it is.
+    var place: *KiranEntityDef = d;
+    var light: *KiranEntityDef = d;
+    var surface: *KiranEntityDef = d;
+    var written: *KiranEntityDef = d;
+    if (prefab != 0) {
+        if (d.placed == 0) { place = prefab; }
+        if (d.lit == 0) { light = prefab; }
+        if (d.material == 0) { surface = prefab; }
+        if (d.text == 0) { written = prefab; }
+    }
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, place.position32[0], place.position32[1], place.position32[2]);
+    kiran_set(w, entity, &at, err)?;
+    if (light.lit == 1) {
+        var shines = KiranLight { light.light_intensity };
+        kiran_set(w, entity, &shines, err)?;
+    }
+    _kiran_spawn_tags(w, entity, d, prefab, err)?;
+    if (surface.material != 0) {
+        var material: KiranMaterial;
+        if (kiran_material_copy(&material, surface.material) == 0) { return _kiran_fail_memory(err); }
+        _kiran_give(w, entity, &material, err)?;
+    }
+    if (written.text != 0) {
+        var note: KiranNote;
+        if (kiran_note_init(&note, written.text) == 0) { return _kiran_fail_memory(err); }
+        _kiran_give(w, entity, &note, err)?;
+    }
+
+    var one: KiranSpawned;
+    one.entity = entity;
+    one.def = d;
+    for (var k = 0; k < 3; k += 1) { one.position[k] = place.position[k]; }
+    if (d.sound != 0) { _kiran_spawn_part(w, &one, KIRAN_SCENE_SOUND, err)?; }
+    if (d.physics != 0) { _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, err)?; }
+    return Ok(entity);
+}
+
+# The prefab of d, or 0.
+#must_use
+fn _kiran_spawn_prefab(s: *KiranSceneDef, d: *KiranEntityDef): *KiranEntityDef {
+    if (d.prefab == 0) { return _kiran_entity_def(0); }
+    var prefab: *KiranEntityDef = kiran_scene_prefab(s, d.prefab);
+    #ifdef KIRAN_LOGGING
+    if (prefab == 0) {
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::scene", "there is no such prefab");
+        _kiran_event_bytes(&e, "prefab", str_data(d.prefab), str_len(d.prefab));
+        _kiran_event_bytes(&e, "entity", str_data(d.name), str_len(d.name));
+        _kiran_event_end(&e);
+    }
+    #endif
+    return prefab;
+}
+
+# Spawns the entity d, hanging on `up` or on nobody, and puts it onto `roots` if it hangs on nobody in the scene. `Ok`
+# with it. When it fails, the entity is gone, or hangs where kiran_scene_spawn finds it.
+fn _kiran_spawn_one(w: *KiranWorld, s: *KiranSceneDef, d: *KiranEntityDef, up, roots, err: *KiranError): Result {
+    var entity = kiran_spawn(w, err)?;
+    if (d.up == 0) { vec_push(roots, entity); }            # there is room for it
+    if (up != KIRAN_ENTITY_NONE) {
+        var t, v = _kiran_hang(w, entity, up, err);
+        if (t == Err) {
+            if (d.up != 0) { kiran_despawn(w, entity, 0); }
+            return Err(v);
+        }
+    }
+    _kiran_spawn_parts(w, entity, d, _kiran_spawn_prefab(s, d), err)?;
+    return Ok(entity);
+}
+
+# See kiran_scene_spawn. `way` is an empty vec of the freelist's, for whom an entity hangs on, and on whom that one.
+fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: *KiranError): Result {
+    var d: *KiranEntityDef = s.first;
+    var up = parent;
+    var many = 0;
+    while (d != 0) {
+        var entity = _kiran_spawn_one(w, s, d, up, roots, err)?;
+        many = many + 1;
+        if (d.first != 0) {
+            if (vec_push_a(fl_allocator(), way, up) < 0) { return _kiran_fail_memory(err); }
+            up = entity;
+            d = d.first;
+            continue;
+        }
+        while (d.next == 0 && d.up != 0) {
+            d = d.up;
+            up = vec_pop(way);
+        }
+        d = d.next;
+    }
+    return Ok(many);
+}
+
+# Puts all entities of a scene into the world: each one before those that hang on it, and those in the order of the
+# file. Those that hang on nobody in the scene hang on `parent`, or on nobody for KIRAN_ENTITY_NONE. The scene isn't
+# changed, and isn't needed any more afterwards; it can be spawned as often as one likes.
+#
+# `Ok` with a vec of those entities, in the memory of `a`, or with 0 for `a` = 0. `Err` when the parent isn't there,
+# without memory, or when a handler fails; then nothing of the scene is in the world.
+#
+# A mistake such as a prefab that isn't there is passed over: kiran_scene_check tells of those.
+# rust src/scene.rs: spawn_scene, instance_scene
+fn kiran_scene_spawn(w: *KiranWorld, s: *KiranSceneDef, parent, a, err: *KiranError): Result {
+    if (parent != KIRAN_ENTITY_NONE) { _kiran_entities_need(_kiran_world_entities(w), parent, err)?; }
+    var many = 0;
+    for (var d: *KiranEntityDef = s.first; d != 0; d = d.next) { many = many + 1; }
+    var al = a;
+    if (al == 0) { al = fl_allocator(); }
+    var roots = vec_with_capacity_a(al, many);
+    var way = vec_with_capacity_a(fl_allocator(), 0);
+    var t = Err;
+    var v = KIRAN_ERR_OUT_OF_MEMORY;
+    if (roots == 0 || way == 0) { _kiran_fail_memory(err); } else {
+        t, v = _kiran_spawn_all(w, s, parent, roots, way, err);
+    }
+    vec_free_a(fl_allocator(), way);
+    if (t == Ok) {
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_DEBUG, "kiran::scene", "a scene is spawned");
+        _kiran_event_bytes(&e, "scene", str_data(s.name), str_len(s.name));
+        _kiran_event_int(&e, "entities", v);
+        _kiran_event_end(&e);
+        #endif
+        if (a != 0) { return Ok(roots); }
+        vec_free_a(al, roots);
+        return Ok(0);
+    }
+    if (roots != 0) {
+        for (var i = vec_len(roots) - 1; i >= 0; i -= 1) { kiran_despawn_tree(w, vec_get(roots, i), 0); }
+        vec_free_a(al, roots);
+    }
+    return Err(v);
 }
 
 # --- log.cyr ---

@@ -34,6 +34,10 @@ DROPPED = {("src/nav.rs", n): D7 for n in ("nav_grid_reexport", "nav_mesh_reexpo
     for n in ("FrameArena", "FrameArena::new", "FrameArena::alloc_slice", "FrameArena::reset", "FrameArena::used", "FrameArena::capacity",
               "FrameArena::remaining")} | {
     ("src/pool.rs", "arena_aligns_addresses"): "It asks for addresses that 64 divides. The stdlib's arena gives multiples of 8, which is enough for whatever kiran keeps in it",
+    ("src/scene.rs", "Position"): "A `KiranTransform` says where an entity is, seen from the one that it hangs on; there is no second kind (the maintainer, 2026-12-29)",
+} | {
+    ("src/scene.rs", n + "::json"): "Nothing in 1.1.0 makes JSON of it: these derives serve TOML, which `kiran_scene_load` and `kiran_scene_write` read and write, as they do CYML (ADR 010, ADR 011)"
+    for n in ("SceneDefinition", "EntityDef", "PhysicsDef", "ColliderDef", "SoundDef", "PrefabDef")
 }
 
 # (file, what the name begins with or matches, phase): the first rule that fits. What needs an optional feature goes to that

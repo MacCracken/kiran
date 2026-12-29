@@ -262,6 +262,14 @@ fn kiran_set<T: KiranComponent>(w: *KiranWorld, entity, value: *T, err: *KiranEr
     return _kiran_component_set(w, entity, value.component_name(), sizeof(T), value.component_drop(), value, err);
 }
 
+# The same, but when it fails, what the value owns is given back: for a value that was made only for this.
+fn _kiran_give<T: KiranComponent>(w: *KiranWorld, entity, value: *T, err: *KiranError): Result {
+    var t, v = kiran_set(w, entity, value, err);
+    if (t == Ok) { return Ok(v); }
+    if (value.component_drop() != 0) { callptr(value.component_drop(), value); }
+    return Err(v);
+}
+
 # See kiran_get.
 #must_use
 fn _kiran_component_get(w: *KiranWorld, entity, name: cstring, size): i64 {
@@ -321,8 +329,8 @@ fn _kiran_resource_set(w: *KiranWorld, name: cstring, size, drop, value, err: *K
     return Ok(p);
 }
 
-# Gives the world this value, in place of one of the same type that it had. For who owns what, see kiran_set. It counts
-# as changed.
+# Gives the world this value, in place of one of the same type that it had. For who owns what, see kiran_set. It
+# counts as changed.
 # rust src/world.rs: World::insert_resource
 fn kiran_set_resource<T: KiranComponent>(w: *KiranWorld, value: *T, err: *KiranError): Result {
     return _kiran_resource_set(w, value.component_name(), sizeof(T), value.component_drop(), value, err);

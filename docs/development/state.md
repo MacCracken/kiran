@@ -20,6 +20,8 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 4 | May `KiranBuf` go, since the stdlib does its work? | 2026-12-29: yes. It is deleted; what grows is the stdlib's `vec`, `str_builder` or an arena |
 | 5 | How does a game tell kiran about its own kinds of data? | 2026-12-29: by type. A type says its name once and is found by it; no numbers ([ADR 007](../adr/007-component-ids-and-order.md)) |
 | 6 | Do games use the stdlib's memory for one frame, or does kiran have its own as 1.1.0 did? | 2026-12-29: the stdlib's arena. It is quicker and can grow; it doesn't set memory to 0 |
+| 7 | Which kind of place does an entity from a scene get? | 2026-12-29: a `KiranTransform`, seen from the entity that it hangs on, so that a lamp goes with its table. 1.1.0's `Position`, which knew nothing of that, is gone (C77) |
+| 8 | An entity is at 0, 0, 0 in the file, and its prefab somewhere else. Where is it? | 2026-12-29: at 0, 0, 0. What a prefab says is a default (C76) |
 
 ## Port progress
 
@@ -43,7 +45,23 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **3.1 Pools, lists of f32s, points** | done 2026-12-29 |
 | **3.2 The job pool** | done 2026-12-29 |
 | **4.1 Transforms and hierarchy** | done 2026-12-29 |
-| 4.2 to M11 | — |
+| **4.2 Reading scenes** | done 2026-12-29 |
+| 4.3 to M11 | — |
+
+### Phase 4.2, 2026-12-29
+
+- **A scene in a world** (`spawn.cyr`, `parts.cyr`): `kiran_scene_load_file`, then `kiran_scene_spawn`. Each entity has a name and a place, and what else it or its prefab says. All of a scene is spawned or nothing, also without memory, and also when a sound or a body can't be made.
+- **Sounds and bodies** are handed to a function that the libraries for them register in the world (`kiran_scene_handle`). They come with 6.1 and 7.1.
+- **The mistakes in a scene** (`scene_check.cyr`): all that 1.1.0's `validate_scene` finds, and each now says which key and which value.
+- **Files and paths** (`files.cyr`): ordinary files up to a size, and whether a path stays in the working directory. The system is asked where a path really leads, so links and spellings can't lead it astray.
+- **Looked for first**: reading a whole file up to a size, links and folders are the stdlib's `io` and `fs`, which joined the manifest. Its own check of where a path leads is private, and for files that are written. kriya, hapi and mirshi follow links, each for its own purpose, and none asks about a folder. What is missing is L24.
+- **Other than 1.1.0**: C76 and C77, both decided by the maintainer. A scene's file has to end with `.cyml` or `.toml`: in the wrong format a scene could load as an empty one. The text of an entry in CYML goes with its entity, as a `KiranNote`. Nothing makes JSON of a scene, as nothing did in 1.1.0.
+- **A path to another machine** is refused on Windows without looking there. 1.1.0 looks, and Windows then connects and sends login data; a scene from somebody else could ask for that.
+- **To know**: in 6.1 a body that hangs on somebody needs its place in the world, and the scene has it seen from that one. And a prefab with very many tags, used by very many entities, takes much memory, as it did in 1.1.0.
+- **Found on the way**: names that are no text, put in by hand, could have written past the end of a buffer when several hang on each other. Numbers that stand alone, a light or a volume, weren't looked at in the first version. The tests showed the one, and led to the other.
+- **Tests**: 31 suites with 1,550 checks now, with all 34 Rust tests of this phase; one more fuzzer, in which 40,000 random paths are judged by going there; and scenes with random damage are now also read from files and spawned. The four suites passed on a real Windows machine as well. 97 mistakes on purpose: 33 were left, of which 14 were leaks of memory that only the fuzzer sees, and it does now. Three lines did nothing and are gone, the gaps are closed, and four are left that can't be seen on Linux or need an allocation that nothing can refuse.
+- **A gap in the tools**, now closed: `gates_faults.py` let several suites share a wine server that `cyrius test` ends together with the first of them. The others then died with the code 0. It looked as if wine lost their output.
+- **Speed**, on a machine with a load of 7, against 1.1.0's last records: 10 entities into a new world 5.1 µs (6.4), 100 of them 41 (64), five with two children each 10.8 (9.3). Whether a path is allowed takes 9 µs.
 
 ### Phase 4.1, 2026-12-29
 
@@ -53,7 +71,7 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 - **Other than 1.1.0**: C17, C33, C42 and C52. A parent that is gone is told from one that never was (C32).
 - **Found by the tests**: the first bound was right, but along a way with many turns it grew by nearly a half each time, so that from about 50 levels on everybody would have been worked out twice. There are two bounds now. And two results of `f32_from`, compared straight away, are compared by their bits: 0 and -0 differed, and simple turns took the slow way.
 - **Tests**: 108 more checks with all 20 Rust tests of this phase, and one more fuzzer. 6,007 answers about transforms, none wrong, among them there and back again, quarter turns, and one where 1.2e-14 of 1 is left. 67 mistakes on purpose: five can't be seen, and all others are noticed by now.
-- **Speed**: 1,000 entities in trees of three levels took 0.51 ms on a machine with a load of 5, against 1.1.0's own record of 0.17, and one matrix 0.19 µs. The last repairs came after that. With a load of 24, where reading a component takes twice as long as before, it is 1.25 ms and 0.5 µs; to be measured again when it is quiet.
+- **Speed**: 1,000 entities in trees of three levels take 0.55 ms on a machine with a load of 7, against 1.1.0's own record of 0.17, and one matrix 0.22 µs.
 
 ### Phase 3.2, 2026-12-29
 
@@ -128,7 +146,6 @@ M1 is complete.
 - **Known difference**: TOML scenes go 62 levels deep and not 77 (plan §4.2).
 - **Errors** name what is wrong, in the wording of katachi, hada and tawami. All gates pass.
 - **A gap in the gates**, now closed: a function that stopped answering the oracle went unseen as long as another one answered. 37 planted faults, all refused.
-- **Not here yet**: files by their path, `validate_scene`, and everything with a world. They stay in 4.2 and 4.3.
 
 ### Phase 1.2, 2026-12-29
 
@@ -220,11 +237,11 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 ## Source
 
 - **Rust 1.1.0**: 23,994 lines at `rust-old/`, 8,550 of them library code without tests, comments and blanks. Frozen.
-- **Cyrius**: `text`, `error`, `sum`, `wide`, `table`, `scene`, `store`, `world`, `changes`, `events`, `commands` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
+- **Cyrius**: the modules are in [the overview](../architecture/overview.md). `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
 
 ## Tests
 
-Thirteen suites with 490 checks, the answers to the oracle, three fuzzers and four benchmarks. Of the 768 Rust tests 79 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
+31 suites with 1,550 checks, the answers to the oracle, nine fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

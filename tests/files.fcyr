@@ -1,0 +1,129 @@
+# files.fcyr — random paths, in a folder with links that stay in it and links that lead out. What is let through and
+# is there has to be inside, and what is refused as leading out has to be outside. The judge goes there and asks where
+# it is, which is another way than kiran's.
+# rust fuzz/fuzz_targets/fuzz_asset_path.rs: fuzz_asset_path
+
+const ROUNDS = 40000;
+
+var state = 88172645463325252;
+var base = 0;                                              # the folder that the program runs in then, as a C string
+var base_len = 0;
+var passed = 0;
+var judged = 0;                                            # how many of them the judge could go to
+var outside = 0;                                           # how many were refused because they lead out
+var wrong = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# What paths are made of.
+fn piece(i): cstring {
+    match i {
+        0 => { return "a"; }                               # a folder
+        1 => { return "b"; }                               # one in it
+        2 => { return "file"; }
+        3 => { return "to_a"; }                            # links: to a folder in here, from below
+        4 => { return "to_tmp"; }                          # out of here
+        5 => { return "to_top"; }
+        6 => { return "gone"; }                            # to what isn't there
+        7 => { return "round"; }                           # to itself
+        8 => { return "."; }
+        9 => { return ".."; }
+        10 => { return ""; }
+        11 => { return "missing"; }
+        12 => { return "主"; }
+        13 => { return "up"; }                             # up and down again, which stays inside
+        _ => { return "tmp"; }
+    }
+    return "";
+}
+
+# Goes to the folder at `path` and back. Whether that is in the base, or -1 when there is no such folder.
+fn judge(path: cstring): i64 {
+    if (sys_chdir(path) != 0) { return -1; }
+    var at: u8[4096];
+    sys_getcwd(&at, 4096);
+    sys_chdir(base);
+    var n = strlen(&at);
+    if (n < base_len || memeq(&at, base, base_len) == 0) { return 0; }
+    return n == base_len || at[base_len] == 47;
+}
+
+# Asks about one path and holds the answer against the judge's.
+fn try(path: Str): i64 {
+    var err: KiranError;
+    var t, v = kiran_asset_path_check(path, &err);
+    var p = str_cstr(path);
+    if (strlen(p) != str_len(path)) { return 0; }          # there is a 0 in it
+    var inside = judge(p);
+    if (t == Ok) {
+        passed = passed + 1;
+        judged = judged + (inside == 1);
+        if (inside != 0) { return 0; }
+    } else {
+        if (memeq(kiran_error_text(&err), "this path leads out", 19) == 0) { return 0; }
+        outside = outside + 1;
+        if (inside != 1) { return 0; }
+    }
+    wrong = wrong + 1;
+    str_println(path);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    # What has to outlast alloc_reset is the freelist's.
+    var start = fl_alloc(4096);
+    sys_getcwd(start, 4096);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/fuzz-");
+    str_builder_add_int(sb, sys_getpid());
+    var top = str_data(str_clone_a(fl_allocator(), str_builder_build(sb)));
+    var made = xmkdir_p(top, 0x1C0) | sys_chdir(top) | xmkdir_p("a/b", 0x1C0) | xsymlink("a", "to_a")
+    | xsymlink("/tmp", "to_tmp") | xsymlink("/", "a/to_top")
+    | xsymlink("/nowhere/at/all", "gone") | xsymlink("round", "a/round")
+    | xsymlink("../a/b", "a/up");
+    file_write_all("a/file", "x", 1);
+    base = fl_alloc(4096);
+    sys_getcwd(base, 4096);
+    base_len = strlen(base);
+    assert_eq(made, 0, "a folder with links");
+    for (var i = 0; i < ROUNDS; i += 1) {
+        sb = str_builder_new();
+        if (below(8) == 0) { str_builder_add_cstr(sb, base); }
+        if (below(6) == 0) { str_builder_add_cstr(sb, "/"); }
+        var names = below(6);
+        for (var k = 0; k < names; k += 1) {
+            if (k > 0) { str_builder_add_cstr(sb, "/"); }
+            str_builder_add_cstr(sb, piece(below(15 - (below(4) > 0) * 5)));
+        }
+        if (below(8) == 0) { str_builder_add_cstr(sb, "/"); }
+        if (below(8) == 0) { str_builder_putc(sb, below(256)); }
+        try(str_builder_build(sb));
+        alloc_reset();
+    }
+    assert(passed > ROUNDS / 20 && judged > ROUNDS / 100 && outside > ROUNDS / 100, "all kinds of paths");
+    assert_eq(wrong, 0, "none is let through that leads out, and none stopped that doesn't");
+    xunlink("to_a");
+    xunlink("to_tmp");
+    xunlink("a/to_top");
+    xunlink("gone");
+    xunlink("a/round");
+    xunlink("a/up");
+    xunlink("a/file");
+    xrmdir("a/b");
+    xrmdir("a");
+    sys_chdir(start);
+    assert_eq(xrmdir(top), 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

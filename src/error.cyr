@@ -32,6 +32,8 @@ enum KiranErrorCode {
     KIRAN_ERR_OUT_OF_MEMORY = 8;
     # An argument that Rust's types rule out: the id of no component, a count below 0.
     KIRAN_ERR_INVALID_ARGUMENT = 9;
+    # A file that can't be read, or a path that may not be used. A scene's file is KIRAN_ERR_SCENE, as in 1.1.0.
+    KIRAN_ERR_FILE = 10;
 }
 
 # What `entity` is in an error that is not about one. No entity has this id.
@@ -66,13 +68,14 @@ fn kiran_error_name(code): cstring {
         KIRAN_ERR_OTHER => { return "Other"; }
         KIRAN_ERR_OUT_OF_MEMORY => { return "OutOfMemory"; }
         KIRAN_ERR_INVALID_ARGUMENT => { return "InvalidArgument"; }
+        KIRAN_ERR_FILE => { return "File"; }
         _ => { return "Unknown"; }
     }
     return "Unknown";
 }
 
-# Begins the error `code` in `err`, which is not 0, with `t` to add the text to, piece by piece. The caller then returns
-# `Err(code)`.
+# Begins the error `code` in `err`, which is not 0, with `t` to add the text to, piece by piece. The caller then
+# returns `Err(code)`.
 fn _kiran_error_begin(err: *KiranError, code, t: *KiranText): i64 {
     err.code = code;
     err.entity = KIRAN_ENTITY_NONE;

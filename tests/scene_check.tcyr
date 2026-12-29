@@ -1,0 +1,272 @@
+# scene_check.tcyr — the mistakes in a scene that loads: what is told of each, whose it is, and in which order.
+
+var err = 0;                                               # a KiranError
+var list = 0;                                              # the vec of the mistakes that were found last
+
+# Two C strings as one.
+fn joined(a: cstring, b: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, a);
+    str_builder_add_cstr(sb, b);
+    return str_cstr(str_builder_build(sb));
+}
+
+# Loads a scene.
+fn load(text: cstring, format): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), format, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+
+# How many mistakes a scene has, or -1.
+fn mistakes(text: cstring, format): i64 {
+    var s: *KiranSceneDef = load(text, format);
+    if (s == 0) { return -1; }
+    var t, v = kiran_scene_check(s, default_alloc(), err);
+    kiran_scene_free(s);
+    if (t == Err) { return -1; }
+    list = v;
+    return vec_len(list);
+}
+
+# Whether mistake number i is this one.
+fn is(i, want: cstring): i64 {
+    if (i < vec_len(list) && str_eq_cstr(vec_get(list, i), want) == 1) { return 1; }
+    if (i < vec_len(list)) { str_println(vec_get(list, i)); }
+    return 0;
+}
+
+# rust src/scene.rs: validate_scene_lists_mistakes
+# rust src/scene.rs: doc 520
+fn test_mistakes() {
+    test_group("mistakes");
+    var n = mistakes("name = \"Broken\"\n[[prefabs]]\nname = \"Lamp\"\n[[prefabs]]\nname = \"Lamp\"\n"
+      + "position = [nan, 0.0, 0.0]\n[[entities]]\nname = \"A\"\nlight_intensity = -1.0\n[[entities.children]]\n"
+      + "name = \"B\"\nprefab = \"Lmap\"\nsound = { source = \"a.wav\", volume = nan }\n[[entities]]\nname = \"C\"\n"
+      + "position = [inf, 0.0, 0.0]\n"
+      + "physics = { body_type = \"dynmic\", collider = { shape = \"bal\", radius = -1.0 } }\n", KIRAN_SCENE_TOML);
+    assert_eq(n, 9, "1.1.0's nine");
+    assert(is(0, "prefab 'Lamp': there is another prefab of this name") == 1, "a prefab that is there twice");
+    assert(is(1, "prefab 'Lamp': position is too large, or no number: [nan, 0.0, 0.0]") == 1, "its position");
+    assert(is(2, "entity 'A': light_intensity has to be 0 or more: -1.0") == 1, "a light below 0");
+    assert(is(3, "entity 'A/B': there is no such prefab: Lmap") == 1, "a prefab that isn't there");
+    assert(is(4, "entity 'A/B': sound.volume has to be 0 or more: nan") == 1, "a volume that is no number");
+    assert(is(5, "entity 'C': position is too large, or no number: [inf, 0.0, 0.0]") == 1, "a place at no end");
+    assert(is(6, "entity 'C': there is no such physics.body_type: dynmic") == 1, "a kind of body");
+    assert(is(7, "entity 'C': there is no such physics.collider.shape: bal") == 1, "a shape");
+    assert(is(8, "entity 'C': physics.collider.radius has to be above 0: -1.0") == 1, "a size below 0");
+
+    n = mistakes("name = \"Level\"\n[[entities]]\nname = \"Lamp\"\nprefab = \"lmap\"\n", KIRAN_SCENE_TOML);
+    assert(n == 1 && is(0, "entity 'Lamp': there is no such prefab: lmap") == 1, "1.1.0's example");
+}
+
+# A scene in CYML whose one entity has a body of this shape.
+fn body(shape: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"e\"\n[physics]\n"
+      + "body_type = \"static\"\n");
+    str_builder_add_cstr(sb, "[physics.collider]\n");
+    str_builder_add_cstr(sb, shape);
+    return mistakes(str_cstr(str_builder_build(sb)), KIRAN_SCENE_CYML);
+}
+
+# Each size and each point.
+fn test_shapes() {
+    test_group("shapes");
+    assert(body("shape = \"ball\"\nradius = 1e-300\n") == 0, "a ball");
+    assert(body("shape = \"box\"\nhalf_extents = [1, 2, 3]\n") == 0, "a box");
+    assert(body("shape = \"capsule\"\nradius = 1\nhalf_height = 2\n") == 0, "a capsule");
+    assert(body("shape = \"segment\"\npoint_a = [-1, 0, 0]\npoint_b = [1, 0, 0]\n") == 0, "a segment");
+    assert(body("shape = \"ball\"\n") == 0, "a ball of no size, which gets one");
+    assert(body("shape = \"ball\"\nradius = 0\n") == 1, "of the size 0");
+    assert(is(0, "entity 'e': physics.collider.radius has to be above 0: 0.0") == 1, "which is none");
+    assert(body("shape = \"ball\"\nradius = inf\n") == 1, "nor is one without end");
+    assert(body("shape = \"box\"\nhalf_extents = [1, -2, 3]\n") == 1, "one side of a box");
+    assert(is(0, "entity 'e': physics.collider.half_extents has to be above 0: [1.0, -2.0, 3.0]") == 1,
+      "tells all three");
+    assert(body("shape = \"box\"\nhalf_extents = [1, 2, nan]\n") == 1, "the last one");
+    assert(body("shape = \"capsule\"\nhalf_height = nan\n") == 1, "a height");
+    assert(is(0, "entity 'e': physics.collider.half_height has to be above 0: nan") == 1, "that is no number");
+    assert(body("shape = \"segment\"\npoint_a = [0, 0, inf]\npoint_b = [nan, 0, 0]\n") == 2, "the ends of a segment");
+    assert(is(0, "entity 'e': physics.collider.point_a is too large, or no number: [0.0, 0.0, inf]") == 1, "the one");
+    assert(is(1, "entity 'e': physics.collider.point_b is too large, or no number: [nan, 0.0, 0.0]") == 1, "the other");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"e\"\n"
+      + "physics = { body_type = \"kinematic\", collider = { shape = \"ball\" } }\n[[entities]]\nname = \"f\"\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n", KIRAN_SCENE_TOML);
+    var t, v = kiran_scene_check(s, default_alloc(), err);
+    assert(t == Ok && vec_len(v) == 0, "the other kinds of bodies");
+    kiran_scene_free(s);
+}
+
+# Lights, sounds and surfaces, of entities and of prefabs.
+fn test_things() {
+    test_group("things");
+    var head = "name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"p\"\n";
+    assert(mistakes(joined(head, "light_intensity = 0\n"), KIRAN_SCENE_CYML) == 0, "a light that is off");
+    assert(mistakes(joined(head, "light_intensity = inf\n"), KIRAN_SCENE_CYML) == 1, "one that is too bright");
+    assert(is(0, "prefab 'p': light_intensity has to be 0 or more: inf") == 1, "for a number");
+    assert(mistakes(joined(head, "light_intensity = 0.1\nposition = [0, 0, -1e39]\n"), KIRAN_SCENE_CYML) == 1,
+      "a place");
+    assert(is(0, "prefab 'p': position is too large, or no number: [0.0, 0.0, -1e39]") == 1, "too far for an f32");
+    assert(mistakes(joined(head, "[material]\ncolor = [0, 0, nan, 1]\nmetallic = inf\n"
+          + "roughness = nan\n"), KIRAN_SCENE_CYML) == 3,
+      "a surface");
+    assert(is(0, "prefab 'p': material.color is too large, or no number: [0.0, 0.0, nan, 1.0]") == 1, "its color");
+    assert(is(1, "prefab 'p': material.metallic is too large, or no number: inf") == 1, "how much of a metal it is");
+    assert(is(2, "prefab 'p': material.roughness is too large, or no number: nan") == 1, "how rough");
+    assert(mistakes(joined(head, "[material]\ncolor = [-1, 2, 0.1, 1]\nmetallic = 5\n"), KIRAN_SCENE_CYML) == 0,
+      "or just odd");
+    head = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"e\"\n[sound]\nsource = \"a\"\n";
+    assert(mistakes(joined(head, "volume = 0\n"), KIRAN_SCENE_CYML) == 0, "a sound that is off");
+    assert(mistakes(joined(head, "volume = -0.1\n"), KIRAN_SCENE_CYML) == 1, "one below 0");
+    assert(is(0, "entity 'e': sound.volume has to be 0 or more: -0.1") == 1, "by the digits of the file");
+    assert(mistakes("name = \"S\"\n", KIRAN_SCENE_CYML) == 0, "a scene with nothing in it");
+}
+
+# In a CYML scene an entity is told by its id, and so is whom it hangs on, wherever that stands in the file.
+fn test_ids() {
+    test_group("ids");
+    var n = mistakes("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"lamp-2\"\nname = \"Lamp\"\n"
+      + "parent = \"table\"\n"
+      + "prefab = \"lmap\"\n[[entries]]\nkind = \"entity\"\nid = \"table\"\nname = \"A table\"\nprefab = \"t\\n\"\n",
+      KIRAN_SCENE_CYML);
+    assert(n == 2 && is(0, "entity 'table/lamp-2': there is no such prefab: lmap") == 1, "two");
+    assert(is(1, "entity 'table': there is no such prefab: t\n") == 1, "in the order of the file");
+}
+
+# `n` times the text.
+fn times(s: cstring, n): cstring {
+    var sb = str_builder_new();
+    for (var i = 0; i < n; i += 1) { str_builder_add_cstr(sb, s); }
+    return str_cstr(str_builder_build(sb));
+}
+
+# A scene of a chain of entities, each called `name`, and at its end one called `last`, whose prefab isn't there.
+fn chain(name: cstring, n, last: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n[[entities]]\nname = \"");
+    str_builder_add_cstr(sb, name);
+    for (var i = 1; i <= n; i += 1) {
+        str_builder_add_cstr(sb, "\"\n[[entities");
+        for (var k = 0; k < i; k += 1) { str_builder_add_cstr(sb, ".children"); }
+        str_builder_add_cstr(sb, "]]\nname = \"");
+        if (i == n) { str_builder_add_cstr(sb, last); } else { str_builder_add_cstr(sb, name); }
+    }
+    str_builder_add_cstr(sb, "\"\nprefab = \"P\"\n");
+    return mistakes(str_cstr(str_builder_build(sb)), KIRAN_SCENE_TOML);
+}
+
+# Whether the only mistake is the chain's, with this way.
+fn way(want: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "entity '");
+    str_builder_add_cstr(sb, want);
+    str_builder_add_cstr(sb, "': there is no such prefab: P");
+    return vec_len(list) == 1 && is(0, str_cstr(str_builder_build(sb)));
+}
+
+# rust src/scene.rs: validate_scene_shortens_long_paths
+fn test_ways() {
+    test_group("long ways");
+    assert(chain(times("ü", 1000), 20, "E") == 1, "twenty with a long name");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "…/");
+    str_builder_add_cstr(sb, times("ü", 198));
+    str_builder_add_cstr(sb, "…/E");
+    assert(way(str_cstr(str_builder_build(sb))) == 1, "the end of a name and all in front of it are left out");
+    assert(chain("a", 40, "E") == 1 && way(joined(times("a/", 40), "E")) == 1, "forty");
+    assert(chain("", 40, "E") == 1 && way(joined(times("/", 40), "E")) == 1, "forty without a name");
+    assert(chain("abcdefghi", 25, "E") == 1, "ten characters each");
+    assert(way(joined("…/", joined("abcdefgh…/", joined(times("abcdefghi/", 19), "E")))) == 1, "nineteen and a bit");
+    assert(chain("abcdefghi", 20, times("e", 9)) == 1, "exactly two hundred");
+    assert(way(joined("…/", joined(times("abcdefghi/", 19), times("e", 9)))) == 1, "leaves one out");
+    assert(chain("abcdefghi", 19, times("e", 9)) == 1, "and one fewer");
+    assert(way(joined(times("abcdefghi/", 19), times("e", 9))) == 1, "none");
+    assert(chain("a", 1, times("主", 201)) == 1 && way(joined("…/", joined(times("主", 200), "…"))) == 1,
+      "a long last one");
+    assert(chain("a", 1, times("😀", 200)) == 1 && way(joined("…/", times("😀", 200))) == 1, "of four bytes each");
+}
+
+# How often the byte c is in the text.
+fn count(s: Str, c): i64 {
+    var n = 0;
+    for (var i = 0; i < str_len(s); i += 1) { n = n + (load8(str_data(s) + i) == c); }
+    return n;
+}
+
+# A game may put anything into a scene's records. What isn't UTF-8 has no end of a character to cut at, and still
+# takes no more room.
+fn test_bytes() {
+    test_group("no UTF-8");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"e\"\n[[entities.children]]\nname = \"f\"\n"
+      + "[[entities.children.children]]\nname = \"g\"\nprefab = \"p\"\n", KIRAN_SCENE_TOML);
+    var a: *KiranEntityDef = s.first;
+    var b: *KiranEntityDef = a.first;
+    var c: *KiranEntityDef = b.first;
+    var bytes = alloc(5000);
+    memset(bytes, 0x80, 5000);
+    c.name = str_new(bytes, 5000);
+    var t, v = kiran_scene_check(s, default_alloc(), err);
+    assert(t == Ok && vec_len(v) == 1 && count(vec_get(v, 0), 0x80) == 802, "800 bytes, and one in each …");
+    a.name = c.name;
+    b.name = str_new(bytes, 401);
+    c.name = str_new(bytes, 399);
+    t, v = kiran_scene_check(s, default_alloc(), err);
+    assert(t == Ok && vec_len(v) == 1 && count(vec_get(v, 0), 0x80) == 399 + 396 + 2, "or shared among them");
+    kiran_scene_free(s);
+}
+
+# A text is told whole, however long: this is a list and no error (ADR 009).
+fn test_whole() {
+    test_group("long texts");
+    var long = times("p", 5000);
+    assert(mistakes(joined("name = \"S\"\n[[entities]]\nname = \"e\"\n"
+          + "prefab = \"", joined(long, "\"\n")), KIRAN_SCENE_TOML) == 1
+      && is(0, joined("entity 'e': there is no such prefab: ", long)) == 1, "a prefab with 5,000 letters");
+}
+
+# Without memory it says so, wherever that is.
+fn test_memory() {
+    test_group("memory");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"e\"\nprefab = \"p\"\nlight_intensity = -1\n"
+      + "physics = { body_type = \"x\", collider = { shape = \"y\", half_extents = [0, 0, 0] } }\n", KIRAN_SCENE_TOML);
+    var n = 0;
+    var right = 1;
+    while (n < 1000) {
+        fl_fail_after(n);
+        var t, v = kiran_scene_check(s, fl_allocator(), err);
+        fl_fail_after(-1);
+        if (t == Ok) {
+            right = right & (vec_len(v) == 5);
+            break;
+        }
+        right = right & (v == KIRAN_ERR_OUT_OF_MEMORY);
+        n = n + 1;
+    }
+    assert(right == 1 && n > 10 && n < 1000, "each allocation refused once");
+    var t, v = kiran_scene_check(s, fail_after_n_allocs(0), 0);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY, "without an error to fill in");
+    kiran_scene_free(s);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_mistakes();
+    test_shapes();
+    test_things();
+    test_ids();
+    test_ways();
+    test_bytes();
+    test_whole();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

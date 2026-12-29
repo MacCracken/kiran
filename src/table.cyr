@@ -65,8 +65,8 @@ fn _kiran_table_after_quotes(p, e): i64 {
     return e;
 }
 
-# The beginning of the line behind what stands at p, or e: a key with its value, which may take several lines, a header
-# or a comment. bayan has read all of it before, without a complaint.
+# The beginning of the line behind what stands at p, or e: a key with its value, which may take several lines, a
+# header or a comment. bayan has read all of it before, without a complaint.
 #must_use
 fn _kiran_table_next(p, e): i64 {
     var deep = 0;
@@ -344,6 +344,12 @@ fn _kiran_put(w: *KiranWriter, s: cstring): i64 {
     return 0;
 }
 
+# Adds the text `s` as it is.
+fn _kiran_put_str(w: *KiranWriter, s: Str): i64 {
+    if (w.bad == 0 && str_builder_add_a(w.a, w.sb, s) < 0) { w.bad = 1; }
+    return 0;
+}
+
 # Adds the text `s` in quotes, with what TOML wants escaped.
 fn _kiran_put_quoted(w: *KiranWriter, s: Str): i64 {
     if (w.bad == 1) { return 0; }
@@ -353,7 +359,7 @@ fn _kiran_put_quoted(w: *KiranWriter, s: Str): i64 {
         return 0;
     }
     _kiran_put(w, "\"");
-    if (w.bad == 0 && str_builder_add_a(w.a, w.sb, body) < 0) { w.bad = 1; }
+    _kiran_put_str(w, body);
     return _kiran_put(w, "\"");
 }
 

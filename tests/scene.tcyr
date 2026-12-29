@@ -1,5 +1,5 @@
 # scene.tcyr — scenes from CYML and TOML, and back (ADR 010): one scene in both, what a mistake says, and what may be
-# strange in a file. What the Rust tests do with a world is not here yet.
+# strange in a file. What a scene does in a world is in spawn.tcyr, and its mistakes are in scene_check.tcyr.
 
 const CYML = KIRAN_SCENE_CYML;
 const TOML = KIRAN_SCENE_TOML;
@@ -691,6 +691,70 @@ fn test_memory() {
     return 0;
 }
 
+# Whether loading the file at `path` fails with this text.
+fn file_fails(path: cstring, why: cstring): i64 {
+    var t, code = kiran_scene_load_file(path, err);
+    if (t == Ok || code != KIRAN_ERR_SCENE || load64(err) != code) { return 0; }
+    if (streq(kiran_error_text(err), why) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# rust src/scene.rs: scene_file_errors_name_the_file
+fn test_files() {
+    test_group("files");
+    assert(file_fails("does/not/exist.toml", "there is no such file: does/not/exist.toml") == 1,
+      "one that isn't there");
+    assert(file_fails("src", "this is a folder and no file: src") == 1, "a folder");
+    assert(file_fails("README.md", "the name of a scene's file ends with .cyml or .toml: README.md") == 1,
+      "another kind");
+    assert(file_fails("VERSION", "the name of a scene's file ends with .cyml or .toml: VERSION") == 1, "or none");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/scene-");
+    str_builder_add_int(sb, sys_getpid());
+    var stem: Str = str_builder_build(sb);
+    var cyml = str_cstr(str_cat(stem, str(".cyml")));
+    var toml = str_cstr(str_cat(stem, str(".toml")));
+    xmkdir_p("build", 0x1C0);
+    var text = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n";
+    file_write_all(cyml, text, strlen(text));
+    var t, s = kiran_scene_load_file(cyml, err);
+    assert(t == Ok && vec_len(_kiran_scene_def(s).entities) == 1, "a file in CYML");
+    kiran_scene_free(s);
+    text = "name = \"S\"\n[[entities]]\nname = \"a\"\n";
+    file_write_all(toml, text, strlen(text));
+    t, s = kiran_scene_load_file(toml, err);
+    assert(t == Ok && vec_len(_kiran_scene_def(s).entities) == 1, "and one in TOML");
+    kiran_scene_free(s);
+    text = "name = \"S\"\n[[entries]]\nkind = \"entty\"\n";
+    file_write_all(cyml, text, strlen(text));
+    assert(file_fails(cyml, str_cstr(str_cat(str(cyml), str(": line 3: there is no such kind: entty")))) == 1,
+      "a mistake is told with the file and the line");
+    file_write_all(toml, "name = \"\xFF\"\n", 11);
+    t, s = kiran_scene_load_file(toml, err);
+    assert(t == Err && s == KIRAN_ERR_SCENE, "what is no text");
+    t, s = kiran_scene_load_file(toml, 0);
+    assert(t == Err && s == KIRAN_ERR_SCENE, "without an error to fill in");
+    # A file of the largest size is read, and one byte more is too many.
+    var large = alloc(KIRAN_SCENE_BYTES_MOST + 1);
+    memset(large, 10, KIRAN_SCENE_BYTES_MOST + 1);
+    memcpy(large, "name = \"S\"", 10);
+    file_write_all(toml, large, KIRAN_SCENE_BYTES_MOST);
+    t, s = kiran_scene_load_file(toml, err);
+    assert(t == Ok, "10 MB");
+    kiran_scene_free(s);
+    file_write_all(toml, large, KIRAN_SCENE_BYTES_MOST + 1);
+    assert(file_fails(toml, str_cstr(str_cat(str("this file has more than 10485760 bytes: "), str(toml)))) == 1,
+      "and a byte");
+    file_write_all(toml, text, strlen(text));
+    fl_fail_after(0);
+    t, s = kiran_scene_load_file(toml, err);
+    fl_fail_after(-1);
+    assert(t == Err && s == KIRAN_ERR_OUT_OF_MEMORY, "no memory for the file");
+    xunlink(cyml);
+    xunlink(toml);
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -706,6 +770,7 @@ fn main() {
     test_numbers();
     test_limits();
     test_text();
+    test_files();
     test_memory();
     return assert_summary();
 }
