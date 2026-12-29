@@ -2,15 +2,16 @@
 """Holds a program's own output against the oracle: the port's, or that of 1.1.0, to find where the two part.
 
     scripts/oracle/sweep.py PROGRAM [CASES] [NAME...]    all references, or those whose names begin with one of these
+    scripts/oracle/sweep.py --keep DIR PROGRAM ...       the same, with the calls and the answers kept as files in DIR
     scripts/oracle/sweep.py --self-test                  whether it lets exact answers pass, and none that is a step off
 
 PROGRAM reads the lines that second.cpp reads, a reference's name and its arguments as kind:bits, and answers each with the
-bits of its results, f:3f800000 d:3ff0000000000000 i:7 n:12, or with - if it has no such function. It gets the inputs that a game
+bits of its results, f:3f800000 d:3ff0000000000000 i:7 n:12 w:3ff0000000000000,0,0, or with - if it has no such function. It gets the inputs that a game
 has (CASES of cross.py), the edges, and for what takes any size of number the whole range of f32.
 
 A result is wrong if it is more than 1 ulp off, which is to say that it is neither of the two numbers that the exact one lies
 between, or if a whole number or a decision is another one. Exit code 1 if there is any."""
-import collections, random, subprocess, sys
+import collections, os, random, subprocess, sys
 from fractions import Fraction as Q
 
 from cross import CASES, EDGES, wild
@@ -74,6 +75,13 @@ def told(jobs, off):
             continue
         words = []
         for k, x in zip(kinds(REFS[name].out, len(exact)), exact):
+            if k == "w":                             # what is beyond the last f64 goes into it, so that the sum is off by 2^-146
+                a, rest = [], x.exact + (x.size or 1) * Q(off, 2**146) if off else x.exact
+                for _ in range(3):
+                    a.append(F64.nearest(rest))
+                    rest = rest - F64.value(a[-1])
+                words.append("w:" + ",".join(f"{b:x}" for b in a))
+                continue
             if k in "in":
                 words.append(f"{k}:{x + off if k == 'i' else whole(x) + 2 * off}")
                 continue
@@ -87,9 +95,17 @@ def told(jobs, off):
     return lines
 
 
+KEEP = []                                            # the folder of --keep
+
+
 def ask(program, jobs):
     text = "".join(f"{n} {' '.join(k + ':' + (str(b) if k in 'is' else format(b, 'x')) for k, b in zip(kinds(REFS[n].args, len(a)), a))}\n" for _, n, a in jobs)
-    return subprocess.run([program], input=text, stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()
+    answers = subprocess.run([program], input=text, stdout=subprocess.PIPE, text=True, check=True).stdout
+    for d in KEEP:
+        for name, content in (("calls", text), ("answers", answers)):
+            with open(os.path.join(d, name), "w") as f:
+                f.write(content)
+    return answers.splitlines()
 
 
 def judge(jobs, lines, quiet=False):
@@ -117,6 +133,17 @@ def judge(jobs, lines, quiet=False):
                     continue
                 note, off = f"[{i}] {word[2:]} for {x}", None
                 row["other"] += not bad
+            elif k == "w":
+                got = [int(b, 16) for b in word[2:].split(",")]
+                size = x.size or Q(1, 1 << 2000)     # without a size it has to be exact
+                off = float("inf")
+                if all(F64.finite(b) for b in got):
+                    away = (sum(F64.value(b) for b in got) - x.exact) / size * 2**147
+                    a, b = (away, away) if _exactly(away) else (Q(e, 1 << 20) for e in away.bounds(20))
+                    off = float(min(max(abs(a), abs(b)), 10**300))
+                if off <= 1:
+                    continue
+                note = f"[{i}] off by {off:.3g} · 2^-147 of its size"
             elif k == "n":
                 off = float(abs(int(word[2:]) - x))
                 if off < 1:
@@ -160,10 +187,17 @@ def main():
         (n, wrong), (m, caught) = judge(jobs, told(jobs, 0), True), judge(jobs, told(jobs, 1), True)
         print(f"sweep.py: {n - wrong} of {n} exact answers pass, and {caught} of {m} that are a step off are caught")
         sys.exit(wrong > 0 or caught < m)
+    if sys.argv[1:2] == ["--keep"]:
+        KEEP.append(sys.argv[2])
+        del sys.argv[1:3]
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     names = [n for n in REFS if not sys.argv[3:] or n.startswith(tuple(sys.argv[3:]))]
-    jobs = calls(names, int(sys.argv[2]) if len(sys.argv) > 2 else 200)
+    first = [("", n, CASES[n]()) for n in names]     # what it has at all
+    has = [n for n, line in zip(names, ask(sys.argv[1], first)) if line != "-"]
+    if len(has) < len(names):
+        print(f"{len(has)} of {len(names)} references; not yet:", ", ".join(n for n in names if n not in has))
+    jobs = calls(has, int(sys.argv[2]) if len(sys.argv) > 2 else 200)
     n, wrong = judge(jobs, ask(sys.argv[1], jobs))
     print(f"{n} calls, {wrong} wrong")
     sys.exit(wrong > 0 or n == 0)                    # a program that answers nothing is not right

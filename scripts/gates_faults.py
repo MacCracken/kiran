@@ -17,33 +17,6 @@ CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "and so is the square roo
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
 PLAN = "docs/development/kiran-port-plan.md"
 
-# A program that reads the calls of sweep.py and answers one of them, wrongly, or none.
-ANSWERS = '''# answers.cyr — answers `aabb.center` with %s, and nothing else.
-
-# Reads the calls and prints an answer for each line.
-fn main(): i64 {
-    alloc_init();
-    var text = alloc(8000000);
-    var n = 0;
-    while (1) {
-        var r = sys_read(0, text + n, 65536);
-        if (r <= 0) { break; }
-        n = n + r;
-    }
-    var start = 1;
-    for (var i = 0; i < n; i = i + 1) {
-        if (start == 1) {
-            if (%s && load8(text + i) == 97 && load8(text + i + 5) == 99) { println("f:0 f:0 f:0"); } else { println("-"); }
-        }
-        start = 0;
-        if (load8(text + i) == 10) { start = 1; }
-    }
-    return 0;
-}
-
-var r = main();
-sys_exit_group(r);
-'''
 FUZZER = '''# reach.fcyr — goes to a block's end, or past it.
 
 # The harness.
@@ -96,7 +69,7 @@ def on(macro, code):
 
 # (part, what is planted, [(file, old text or None for a new file, new text)], what the gate has to say)
 FAULTS = [
-    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "oracle", "elf", "bounds", "aarch64", "pe", "coverage", "bench", "fuzz")),
+    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "oracle", "elf", "bounds", "aarch64", "pe", "truth", "coverage", "bench", "fuzz")),
     ("hygiene", "an edited file in lib/", [("lib/hisab.cyr", "\n", "\n# edited\n")], "=== lock: FAILED"),
     ("hygiene", "a badly formatted line", [("src/main.cyr", "    alloc_init();", "      alloc_init();")], "format of src/main.cyr"),
     ("hygiene", "a line that is too long", [("src/main.cyr", "# Prints that line;", "#" + " long" * 25 + "\n# Prints that line;")], "lint of src/main.cyr"),
@@ -105,7 +78,7 @@ FAULTS = [
     ("hygiene", "a program that ends with an error", [("src/main.cyr", "    return 0;", "    return 3;")], "does not run"),
     ("hygiene", "a link to a file that is not there", [("CONTRIBUTING.md", "## Setup", "[here](docs/nowhere.md)\n\n## Setup")], "there is no docs/nowhere.md"),
     ("hygiene", "a link to a heading that is not there", [("CONTRIBUTING.md", "## Setup", "[here](README.md#nowhere)\n\n## Setup")], "has no heading #nowhere"),
-    ("hygiene", "a module that tests do not get", [("cyrius.cyml", '[test]\nmodules = [\n    "src/text.cyr",\n', "[test]\nmodules = [\n")], "name other modules"),
+    ("hygiene", "a module that tests do not get", [("cyrius.cyml", '    "src/log.cyr",\n]', "]")], "name other modules"),
     ("hygiene", "a module that is in no bundle", [("src/lost.cyr", None, "# lost.cyr — nothing yet.\n")], "is not in [lib]"),
     ("dist", "a bundle that is not current", [("src/error.cyr", "# What stands in front", "# That which stands in front")], "dist/ is not current"),
     ("dist", "a bundle that says something else", [(f, '" does not exist"', '" is not there"') for f in ("src/error.cyr", "dist/kiran.cyr")], "goes wrong"),
@@ -120,8 +93,10 @@ FAULTS = [
     ("oracle", "a mistake in a reference", [("scripts/oracle/refs.py", "r = far / (near - far)", "r = near / (near - far)")], "the two methods differ"),
     ("oracle", "a comparison that sees nothing", [("scripts/oracle/cross.py", "    sys.exit(wrong > 0)", "    sys.exit(0)")], "a fault in the oracle gets past it"),
     ("oracle", "a judge that lets all pass", [("scripts/oracle/sweep.py", "if form.within(got, x):", "if True:")], "the judge"),
-    ("truth", "an answer that is wrong", [("tests/answers.cyr", None, ANSWERS % ("zeros", "1 == 1"))], "past 1 ulp"),
-    ("truth", "a program that answers nothing", [("tests/answers.cyr", None, ANSWERS % ("nothing", "1 == 0"))], "past 1 ulp"),
+    ("truth", "a sum that is rounded the wrong way at a middle", [("src/sum.cyr", "(m & 1) == 1", "(m & 1) == 0")], "past its limit"),
+    ("truth", "a product that drops its smallest part", [("src/wide.cyr", "_gcr_td_mul(a.h, a.m, a.l, b.h, b.m, b.l)", "_gcr_td_mul(a.h, a.m, 0.0, b.h, b.m, b.l)")], "past its limit"),
+    ("truth", "a program that answers nothing", [("tests/answers.cyr", "sums() == 0 && wides() == 0", "1 == 1")], "past its limit"),
+    ("truth aarch64", "another answer on aarch64", [("src/wide.cyr", "    return f32_from(odd);", "    #ifdef CYRIUS_ARCH_AARCH64\n    return f32_from(odd * 2.0);\n    #endif\n    return f32_from(odd);")], "other answers on aarch64"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0x3F7B993FE00D5376, \"e^", "0x3F7B993FE00D5377, \"e^")], "scaffold on elf"),
     ("elf", "a check that fails in a folder below", [("tests/logging/events.tcyr", "using 0 dt=NaN", "using 0 dt=nan")], "logging-events on elf"),
     ("elf", "a suite that ends early", [("tests/silent.tcyr", None, SILENT)], "silent"),
@@ -141,7 +116,7 @@ FAULTS = [
 # In a copy: fewer cases, and the oracle's second program as it is built.
 QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/memory.fcyr", "ROUNDS = 3000", "ROUNDS = 30"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
-         ("scripts/gates.sh", "sweep.py \"$OUT/answers\" >", "sweep.py \"$OUT/answers\" 5 >")]
+         ("scripts/gates.sh", "\"$OUT/answers.exe\" > \"$OUT/truth.log\"", "\"$OUT/answers.exe\" 40 > \"$OUT/truth.log\"")]
 
 
 def edit(where, file, old, new):

@@ -21,8 +21,18 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **0.5 The conflict sweep of the rest** | done 2026-12-29 |
 | **0.6 The ledger and the gates** | done 2026-12-29 |
 | **1.1 Errors, memory, logging** | done 2026-12-29 |
-| 1.2 Exact sums and wide arithmetic | next |
-| 1.3 to M11 | — |
+| **1.2 Exact sums and wide arithmetic** | done 2026-12-29 |
+| 1.3 JSON and TOML | next |
+| M2 to M11 | — |
+
+### Phase 1.2, 2026-12-29
+
+- **`sum.cyr`**: sums that make no error, of f32s (48 bytes), of products of two f32s (80) and of f64s, each times a count if need be (280). What is read is the nearest number. A million frames of 1/60 s are exact, and so are a million uneven ones, looked at a thousand times.
+- **`wide.cyr`**: triple-doubles, about 159 bits: +, −, ×, ÷ and √ to 2^-147, and one rounding to an f64 or an f32 at the end. The steps are ganita's (L17).
+- **The truth gate is open**: `tests/answers.cyr` answers the oracle. **95,046 calls, none wrong**, and in the gate the same answers on x86_64, aarch64 and Windows, to the last character.
+- **References**: 78 now. Twelve are for the port's own arithmetic, with a kind of result of their own for triple-doubles.
+- **Mistakes on purpose**: 48 in the new modules. The first run missed 10. Four showed gaps in the tests, now closed: subtraction had never been held against the oracle, sums below 0 with empty low words, the normal form, ties below 0. Three showed conditions that did nothing, which are gone. Three change nothing that could be seen.
+- **Speed** (load of 9): a frame of an entity 0.11 µs with f32s and 0.17 with f64s, as in the probe; a wide product and sum 0.21, a quotient and its root 0.56.
 
 ### Phase 1.1, 2026-12-29
 
@@ -105,11 +115,11 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 ## Source
 
 - **Rust 1.1.0**: 23,994 lines at `rust-old/`, 8,550 of them library code without tests, comments and blanks. Frozen.
-- **Cyrius**: `text`, `error`, `memory` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
+- **Cyrius**: `text`, `error`, `memory`, `sum`, `wide` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
 
 ## Tests
 
-Five suites with 102 checks, two fuzzers and a benchmark. Of the 768 Rust tests none is ported yet: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
+Seven suites with 144 checks, the answers to the oracle, two fuzzers and a benchmark. Of the 768 Rust tests none is ported yet: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
 
 ## Dependencies
 

@@ -11,7 +11,7 @@ A game adds a small time to a large one, thousands of times a minute. In f32 eac
 
 **What is added up from frame to frame is kept in an exact fixed-point accumulator**: whole numbers wide enough for every bit of every input. Adding and comparing make no error at all. A value is rounded once, where somebody reads it.
 
-It has 6 words where the inputs are f32s, and 35 where they are f64s: room for any finite input, and for more frames than a game will ever have.
+It has 6 words where the inputs are f32s, and 35 where they are f64s: room for any finite input, and for more frames than a game will ever have. Where products of two f32s are added, such as a frame's length times a speed, it has 10 (since phase 1.2): a product has twice the digits and twice the range. What is read is the nearest number, not only one of the two neighbours.
 
 It holds for clocks, blends, fades, interpolation and emitters. "Is a step due" and "has the blend ended" compare exact values.
 

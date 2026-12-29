@@ -3,7 +3,7 @@
 > This describes the Rust crate 1.1.0, which is being ported ([port plan](../development/kiran-port-plan.md)). What changes in 2.0.0: components have registered ids
 > ([ADR 007](../adr/007-component-ids-and-order.md)), each feature is a bundle of its own (plan §4.1), and there is no `full`. The page is rewritten as the modules arrive.
 >
-> There so far, in the order in which `cyrius.cyml` lists them, each using only those before it: `text.cyr` (texts of a limited length), `error.cyr` (codes, texts and the `Err` that every module returns), `memory.cyr` (memory that grows and is given back) and `log.cyr` (events, under `-D KIRAN_LOGGING`).
+> There so far, in the order in which `cyrius.cyml` lists them, each using only those before it: `text.cyr` (texts of a limited length), `error.cyr` (codes, texts and the `Err` that every module returns), `memory.cyr` (memory that grows and is given back), `sum.cyr` (sums without any error, for all that adds up from frame to frame), `wide.cyr` (triple-doubles, for what is rounded once at the end) and `log.cyr` (events, under `-D KIRAN_LOGGING`).
 
 ## Overview
 

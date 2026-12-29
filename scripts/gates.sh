@@ -12,7 +12,7 @@
 #   dist      dist/ is current, and a program in a project of its own can use it, on every target, with logging and without
 #   coverage  the suites enter at least 80 % of the public functions
 #   bench     every tests/*.bcyr runs. How fast is for whoever reads it, on a quiet machine
-#   truth     the port's own answers against the oracle, once tests/answers.cyr is there (phase 1.2)
+#   truth     the port's own answers (tests/answers.cyr) against the oracle, and the same ones on every target
 #   elf, bounds, aarch64, pe    every suite on x86_64, with checked bounds, on aarch64 (qemu) and on Windows (wine)
 #   fuzz      every tests/**/*.fcyr, twice, with memory poisoned in two ways: a write past a block is seen, and a read as well
 # After them, `same` compares what the suites printed on each target with x86_64: every line has to be equal.
@@ -45,8 +45,8 @@ part_hygiene() {
     ! grep 'warning:' "$OUT/build.log" || bad "warnings in the program"
     "$OUT/kiran" > "$OUT/kiran.log" 2>&1 || bad "the program does not run"
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
-    # Tests get the library's modules by [test], and the bundle by [lib].
-    diff <(listed lib) <(listed test) || bad "[lib] and [test] of cyrius.cyml name other modules"
+    # What is compiled here gets the library's modules by [build], and the bundle by [lib].
+    diff <(listed lib) <(listed build) || bad "[lib] and [build] of cyrius.cyml name other modules"
     diff <(listed lib | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is not in [lib]"
     python3 scripts/doc_links.py || bad "links"
 }
@@ -62,15 +62,16 @@ part_oracle() {
 }
 consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: tests/consumer.cyr in a project of its own
     local d="$OUT/consumer" how=$2 leaf leaves
-    leaves="\"string\", \"fmt\", \"alloc\", \"syscalls\", \"result\"$3"
-    for leaf in $(grep -v '^#' dist/kiran.deps); do leaves="$leaves, \"$leaf\""; done
+    # hisab comes with kiran, and brings what it needs itself: dist/kiran.deps lists only what is needed besides.
+    leaves="\"syscalls\"$3"
+    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr) $(grep -v '^#' dist/kiran.deps); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
     cp tests/consumer.cyr "$d/main.cyr"
     (cd "$d" && cyrius deps) > "$OUT/consumer.log" 2>&1 || { tail -3 "$OUT/consumer.log"; bad "the consumer's dependencies"; }
-    cp dist/kiran.cyr "$d/lib/"
+    cp lib/hisab.cyr dist/kiran.cyr "$d/lib/"
     shift 3
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "a program with dist/kiran.cyr does not build $*"; }
     ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in a program with dist/kiran.cyr $*"
@@ -100,11 +101,23 @@ part_bench() {
     done
 }
 part_truth() {
-    if [ ! -f tests/answers.cyr ]; then echo "SKIPPED: no tests/answers.cyr yet (phase 1.2)"; return; fi
-    cyrius build tests/answers.cyr "$OUT/answers" > "$OUT/answers.log" 2>&1 || { tail -5 "$OUT/answers.log"; bad "the answers do not build"; }
-    ! grep 'warning:' "$OUT/answers.log" || bad "warnings in the answers"
-    python3 scripts/oracle/sweep.py "$OUT/answers" > "$OUT/truth.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  ' "$OUT/truth.log" | head -12; bad "an answer past 1 ulp, or another decision"; }
+    answers "" || return
+    mkdir -p "$OUT/truth"
+    python3 scripts/oracle/sweep.py --keep "$OUT/truth" "$OUT/answers.exe" > "$OUT/truth.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  ' "$OUT/truth.log" | head -12; bad "an answer past its limit, or another decision"; }
     tail -1 "$OUT/truth.log"
+    # The same calls on the other targets: every character of the answers is the same.
+    local on="x86_64"
+    if have qemu-aarch64; then answers --aarch64; alike aarch64 qemu-aarch64; on="$on, aarch64"; fi
+    if have wine; then wine_ready; answers --win; alike Windows wine; on="$on, Windows"; fi
+    echo "the same answers on $on"
+}
+answers() { # answers <flag of a target>: builds tests/answers.cyr for it
+    # shellcheck disable=SC2086 # nothing, or a flag
+    cyrius build $1 tests/answers.cyr "$OUT/answers.exe" > "$OUT/answers.log" 2>&1 || { tail -5 "$OUT/answers.log"; bad "the answers do not build $1"; }
+    ! grep 'warning:' "$OUT/answers.log" || bad "warnings in the answers $1"
+}
+alike() { # alike <target> <how to run>
+    "$2" "$OUT/answers.exe" < "$OUT/truth/calls" 2> /dev/null | tr -d '\r' | cmp - "$OUT/truth/answers" || bad "other answers on $1"
 }
 
 suite() { local s=${1#tests/}; s=${s%.tcyr}; echo "${s//\//-}"; } # tests/logging/events.tcyr is logging-events

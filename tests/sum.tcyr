@@ -1,0 +1,191 @@
+# sum.tcyr — sums over many frames: exact after a million, right at the frame where something is due, and undisturbed by
+# what is no number. Single sums of any numbers are the oracle's to judge (scripts/oracle/sweep.py). The values here are
+# worked out from the bits of the inputs.
+
+# The f32 and the f64 nearest to 1/60: 8947849 · 2^-29 and 0x11111111111111 · 2^-58.
+fn frame32(): f32 { return _kiran_f32_of(0x3C888889); }
+# See frame32.
+fn frame64(): f64 { return _kiran_f64_of(0x3F91111111111111); }
+
+# A million frames. The f32 frame is 8947849 · 2^-29, so the sum is 8947849000000 · 2^-29 = 16666.667349636555... s.
+fn test_a_million_frames() {
+    test_group("a million frames");
+    var s: KiranSum32;
+    _kiran_sum32_clear(&s);
+    for (var i = 0; i < 1000000; i += 1) { _kiran_sum32_add(&s, frame32()); }
+    var exact: f64 = 8947849000000.0 / 536870912.0;
+    assert(_kiran_sum32_f64(&s) == exact, "f32 frames: the f64 is the sum itself");
+    assert(_kiran_f32_bits(_kiran_sum32_f32(&s)) == _kiran_f32_bits(f32_from(exact)), "and the f32 the nearest to it");
+    # 1/60 as an f64 is 4803839602528529 · 2^-58: a million of them are 16666.666666666666 (…6428) s.
+    var w: KiranSum64;
+    _kiran_sum64_clear(&w);
+    for (var i = 0; i < 1000000; i += 1) { _kiran_sum64_add(&w, frame64()); }
+    var t: KiranSum64;
+    _kiran_sum64_clear(&t);
+    _kiran_sum64_add_times(&t, frame64(), 1000000);
+    assert(memeq(&w, &t, sizeof(KiranSum64)) == 1, "f64 frames: every bit is that of a million times one");
+    assert_eq(_kiran_f64_bits(_kiran_sum64_f64(&w)), 0x40D046AAAAAAAAAB, "which is 16666.666666666668");
+    for (var i = 0; i < 1000000; i += 1) { _kiran_sum64_take(&w, frame64()); }
+    assert_eq(_kiran_fixed_sign(_kiran_sum_words(&w), 35), 0, "and taking them away again leaves nothing");
+    return 0;
+}
+
+# Uneven frames against whole numbers: each is n · 2^-20 with a random n.
+fn test_uneven_frames() {
+    test_group("uneven frames");
+    var state = 88172645463325252;
+    var s: KiranSum32;
+    var w: KiranSum64;
+    _kiran_sum32_clear(&s);
+    _kiran_sum64_clear(&w);
+    var whole = 0;
+    var wrong = 0;
+    for (var i = 1; i <= 1000000; i += 1) {
+        state = state ^ (state << 13);
+        state = state ^ (state >> 7);
+        state = state ^ (state << 17);
+        var n = (state >> 1) % 65536 - 256;
+        var x: f64 = f64_from(n) / 1048576.0;
+        _kiran_sum32_add(&s, f32_from(x));
+        _kiran_sum64_add(&w, x);
+        whole = whole + n;
+        if (i % 1000 == 0) {
+            var exact: f64 = f64_from(whole) / 1048576.0;  # below 2^53, so nothing is rounded
+            if (_kiran_sum32_f64(&s) != exact || _kiran_sum64_f64(&w) != exact) { wrong = wrong + 1; }
+        }
+    }
+    assert_eq(wrong, 0, "a million of them, looked at a thousand times");
+    return 0;
+}
+
+# The frame on which a second of 60 frames is over: C6, C8 and C9 of the register.
+fn test_what_is_due() {
+    test_group("what is due");
+    var s: KiranSum32;
+    _kiran_sum32_clear(&s);
+    var frame = 0;
+    while (_kiran_sum32_reaches(&s, f32_from(1.0)) == 0) {
+        _kiran_sum32_add(&s, frame32());
+        frame = frame + 1;
+    }
+    assert_eq(frame, 60, "a second of f32 frames is over on frame 60 (1.1.0: 61)");
+    var w: KiranSum64;
+    _kiran_sum64_clear(&w);
+    frame = 0;
+    while (_kiran_sum64_reaches(&w, 1.0) == 0) {
+        _kiran_sum64_add(&w, frame64());
+        frame = frame + 1;
+    }
+    assert_eq(frame, 61, "of f64 frames on frame 61: the f64 is a little less than 1/60");
+    # In sixtieths a frame of 1/60 s is what it is meant to be: C2 with D4's rate.
+    _kiran_sum64_clear(&w);
+    var steps = 0;
+    for (var i = 0; i < 1000; i += 1) {
+        _kiran_sum64_add_times(&w, 0.1, 10);
+        while (_kiran_sum64_reaches(&w, 1.0) == 1) {
+            _kiran_sum64_take(&w, 1.0);
+            steps = steps + 1;
+        }
+    }
+    assert_eq(steps, 1000, "1,000 × 0.1 s at 10 steps a second are 1,000 steps");
+    return 0;
+}
+
+# What is no number, and counts that are none.
+fn test_no_numbers() {
+    test_group("no numbers");
+    var inf: f32 = _kiran_f32_of(0x7F800000);
+    var minus_inf: f32 = _kiran_f32_of(0xFF800000);
+    var nan: f32 = _kiran_f32_of(0x7FC00000);
+    var s: KiranSum32;
+    _kiran_sum32_clear(&s);
+    _kiran_sum32_add(&s, f32_from(2.5));
+    var before: KiranSum32 = s;
+    var taken = _kiran_sum32_add(&s, inf) + _kiran_sum32_add(&s, nan) + _kiran_sum32_take(&s, minus_inf);
+    assert(taken == 0 && memeq(&s, &before, sizeof(KiranSum32)) == 1, "they change no sum of f32s");
+    assert_eq(_kiran_sum32_add(&s, f32_from(0.0)), 1, "0 is a number");
+    var reached = _kiran_sum32_reaches(&s, inf) + _kiran_sum32_reaches(&s, nan);
+    assert(reached == 0 && _kiran_sum32_reaches(&s, minus_inf) == 1, "no sum reaches ∞ or a NaN, and any does -∞");
+    var p: KiranSumProducts;
+    _kiran_sum_products_clear(&p);
+    var none: KiranSumProducts = p;
+    taken = _kiran_sum_products_add(&p, inf, f32_from(0.0)) + _kiran_sum_products_add(&p, f32_from(1.0), nan);
+    assert(taken == 0 && memeq(&p, &none, sizeof(KiranSumProducts)) == 1, "nor one of products, on either side");
+    var w: KiranSum64;
+    _kiran_sum64_clear(&w);
+    _kiran_sum64_add(&w, 2.5);
+    var kept: KiranSum64 = w;
+    taken = _kiran_sum64_add(&w, F64_INFINITY) + _kiran_sum64_take(&w, -F64_INFINITY) + _kiran_sum64_add(&w, F64_NAN);
+    taken = taken + _kiran_sum64_add_times(&w, F64_INFINITY, 1) + _kiran_sum64_add_times(&w, 1.0, -1);
+    taken = taken + _kiran_sum64_add_times(&w, 1.0, 0x80000000);
+    assert(taken == 0 && memeq(&w, &kept, sizeof(KiranSum64)) == 1, "nor one of f64s, nor a count out of range");
+    reached = _kiran_sum64_reaches(&w, F64_INFINITY) + _kiran_sum64_reaches(&w, F64_NAN);
+    assert(reached == 0 && _kiran_sum64_reaches(&w, -F64_INFINITY) == 1, "and what they reach is the same");
+    return 0;
+}
+
+# The sign of a sum, and one below 0 whose lowest words are all 0.
+fn test_signs() {
+    test_group("signs");
+    var s: KiranSum32;
+    _kiran_sum32_clear(&s);
+    assert_eq(_kiran_fixed_sign(_kiran_sum_words(&s), 6), 0, "nothing has none");
+    _kiran_sum32_add(&s, f32_from(1.0));
+    assert_eq(_kiran_fixed_sign(_kiran_sum_words(&s), 6), 1, "1 is above 0");
+    _kiran_sum32_take(&s, f32_from(2.0));
+    assert_eq(_kiran_fixed_sign(_kiran_sum_words(&s), 6), -1, "and -1 below");
+    assert_eq(_kiran_f32_bits(_kiran_sum32_f32(&s)), 0xBF800000, "which is read as -1");
+    return 0;
+}
+
+# Room: the largest number a billion times over, and nothing written beside a sum.
+struct Fenced { before; s: KiranSum32; p: KiranSumProducts; w: KiranSum64; after; }
+
+# See Fenced.
+fn test_room() {
+    test_group("room");
+    var f: Fenced;
+    f.before = 0x5555AAAA;
+    f.after = 0x5555AAAA;
+    var s: *KiranSum32 = &f + offsetof(Fenced, s);
+    var p: *KiranSumProducts = &f + offsetof(Fenced, p);
+    var w: *KiranSum64 = &f + offsetof(Fenced, w);
+    _kiran_sum32_clear(s);
+    _kiran_sum_products_clear(p);
+    _kiran_sum64_clear(w);
+    var most: f32 = _kiran_f32_of(0x7F7FFFFF);
+    var most64: f64 = _kiran_f64_of(0x7FEFFFFFFFFFFFFF);
+    for (var i = 0; i < 1000; i += 1) {
+        _kiran_sum32_take(s, most);
+        _kiran_sum_products_add(p, most, -most);
+        _kiran_sum64_add_times(w, -most64, 0x7FFFFFFF);
+    }
+    assert(_kiran_f32_bits(_kiran_sum32_f32(s)) == 0xFF800000, "past every f32 it is -∞");
+    assert(_kiran_sum64_f64(w) == -F64_INFINITY, "and past every f64");
+    for (var i = 0; i < 1000; i += 1) {
+        _kiran_sum32_add(s, most);
+        _kiran_sum_products_add(p, most, most);
+        _kiran_sum64_add_times(w, most64, 0x7FFFFFFF);
+    }
+    var left = _kiran_fixed_sign(_kiran_sum_words(s), 6) + _kiran_fixed_sign(_kiran_sum_words(p), 10);
+    assert_eq(left + _kiran_fixed_sign(_kiran_sum_words(w), 35), 0, "and nothing of it was lost");
+    assert(f.before == 0x5555AAAA && f.after == 0x5555AAAA, "nor written beside");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_a_million_frames();
+    test_uneven_frames();
+    test_what_is_due();
+    test_no_numbers();
+    test_signs();
+    test_room();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

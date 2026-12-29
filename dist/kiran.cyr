@@ -268,6 +268,446 @@ fn _kiran_buf_append(b: *KiranBuf, from, n, size): i64 {
     return 1;
 }
 
+# --- sum.cyr ---
+
+# sum.cyr — sums that make no error (ADR 008): what a clock, a blend or a fade adds up from frame to frame. A sum is a
+# whole number in units of the smallest bit that any input can have, wide enough for all of them. Adding, taking away
+# and comparing are exact; it is rounded once, to the nearest number, where it is read.
+#
+# There are three, by what goes in:
+#
+#     KiranSum32          f32s                      6 words, units of 2^-149
+#     KiranSumProducts    products of two f32s     10 words, units of 2^-298
+#     KiranSum64          f64s, times a count      35 words, units of 2^-1074
+#
+# Each has room for more numbers than a game can add, 2^100 of the largest. All bits 0 is the sum 0, so memory that is
+# set to 0 holds sums that are ready.
+
+struct KiranSum32 { w: i64[6]; }
+struct KiranSumProducts { w: i64[10]; }
+struct KiranSum64 { w: i64[35]; }
+
+# ── numbers and their bits ────────────────────
+
+# The f64 with these bits.
+#must_use
+#pure
+fn _kiran_f64_of(bits): f64 {
+    var b: i64[1];
+    b[0] = bits;
+    var p: *f64 = &b;
+    return p[0];
+}
+
+# The f32 with these bits, in the lower half of the word.
+#must_use
+#pure
+fn _kiran_f32_of(bits): f32 {
+    var b: i64[1];
+    b[0] = bits;
+    var p: *f32 = &b;
+    return p[0];
+}
+
+# The bits of an f32, the upper half of the word 0.
+#must_use
+#pure
+fn _kiran_f32_bits(x: f32): i64 {
+    var b: i64[1];
+    b[0] = 0;
+    var p: *f32 = &b;
+    p[0] = x;
+    return b[0];
+}
+
+# The bits of an f64.
+#must_use
+#pure
+fn _kiran_f64_bits(x: f64): i64 {
+    var b: i64[1];
+    var p: *f64 = &b;
+    p[0] = x;
+    return b[0];
+}
+
+# An f32 as a whole number times a power of 2, for a sum: its digits, the place of the lowest in units of 2^-149, and
+# whether it is below 0. The place is -1 for an infinity or a NaN.
+#must_use
+#pure
+fn _kiran_f32_parts(x: f32): (i64, i64, i64) {
+    var b = _kiran_f32_bits(x);
+    var e = (b >> 23) & 255;
+    var m = b & 0x7FFFFF;
+    if (e == 255) { return (0, -1, 0); }
+    if (e == 0) { return (m, 0, b >> 31); }
+    return (m | 0x800000, e - 1, b >> 31);
+}
+
+# The same of an f64, in units of 2^-1074.
+#must_use
+#pure
+fn _kiran_f64_parts(x: f64): (i64, i64, i64) {
+    var b = _kiran_f64_bits(x);
+    var e = (b >> 52) & 2047;
+    var m = b & 0xFFFFFFFFFFFFF;
+    if (e == 2047) { return (0, -1, 0); }
+    if (e == 0) { return (m, 0, b >> 63); }
+    return (m | 0x10000000000000, e - 1, b >> 63);
+}
+
+# ── whole numbers of many words ────────────────────
+# `many` words at `w`, the lowest first, in two's complement.
+
+# 1 when a is less than b, both without a sign.
+#must_use
+#pure
+#inline
+fn _kiran_below(a, b): i64 { return (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000); }
+
+# Adds the 128 bits high:low, shifted up by `at` places, or takes them away with minus = 1. They may reach over three
+# words, and the caller sees to it that there are so many.
+fn _kiran_fixed_add(w: *i64, many, low, high, at, minus): i64 {
+    var k = at >> 6;
+    var by = at & 63;
+    var top = 0;
+    if (by > 0) {
+        top = high >> (64 - by);
+        high = (high << by) | (low >> (64 - by));
+        low = low << by;
+    }
+    if (minus == 1) {
+        # Taking away is adding what makes it 0: ~x + 1, and ~(-1) in every word above.
+        low = ~low;
+        high = ~high;
+        top = ~top;
+    }
+    var carry = minus;
+    var rest = 0 - minus;                                  # 0, or a word of ones
+    for (var i = 0; k < many; i += 1) {
+        var part = rest;
+        if (i == 0) { part = low; }
+        if (i == 1) { part = high; }
+        if (i == 2) { part = top; }
+        # Above them there is nothing left to do once a word of ones meets a carry, or a 0 none.
+        if (i > 2 && carry == minus) { return 0; }
+        var s = w[k] + part;
+        var over = _kiran_below(s, part);
+        var t = s + carry;
+        w[k] = t;
+        carry = over | (carry == 1 && t == 0);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# -1, 0 or 1: the sign of the number.
+#must_use
+fn _kiran_fixed_sign(w: *i64, many): i64 {
+    if (w[many - 1] < 0) { return -1; }
+    for (var k = 0; k < many; k += 1) {
+        if (w[k] != 0) { return 1; }
+    }
+    return 0;
+}
+
+# The place of the highest bit of x, which is not 0.
+#must_use
+#pure
+fn _kiran_top_bit(x): i64 {
+    var n = 0;
+    for (var half = 32; half > 0; half = half >> 1) {
+        if ((x >> half) != 0) {
+            x = x >> half;
+            n = n + half;
+        }
+    }
+    return n;
+}
+
+# The bits of the number of a format that is nearest to the sum, ties to the even one. The format has `digits` digits,
+# its lowest bit is `floor` places above the unit of the sum (or below, with a minus), and `most` is the exponent field
+# of its largest numbers less 1. Past the largest it is an infinity, as IEEE 754 rounds.
+#must_use
+fn _kiran_fixed_nearest(w: *i64, many, digits, floor, most): i64 {
+    var c: i64[36];
+    var minus = w[many - 1] < 0;
+    var carry = minus;
+    var t = 0;
+    for (var k = 0; k < many; k += 1) {
+        var x = w[k];
+        if (minus == 1) {
+            x = ~x + carry;
+            carry = carry == 1 && x == 0;
+        }
+        c[k] = x;
+        if (x != 0) { t = k; }
+    }
+    if (c[t] == 0) { return 0; }
+    var low = 64 * t + _kiran_top_bit(c[t]) - digits + 1;  # the place of the last digit that is kept
+    if (low < floor) { low = floor; }
+    if (low - floor > most) { return ((most + 2) << (digits - 1)) | (minus << _kiran_sign_place(digits)); }
+    var m = 0;
+    if (low <= 0) {
+        m = c[0] << (0 - low);                             # all of it, below 2^digits
+    } else {
+        var k = low >> 6;
+        var by = low & 63;
+        m = c[k] >> by;
+        if (by > 0) { m = m | (c[k + 1] << (64 - by)); }
+        # The first digit that goes, and whether there is anything behind it.
+        k = (low - 1) >> 6;
+        by = (low - 1) & 63;
+        var half = (c[k] >> by) & 1;
+        var behind = c[k] & ((1 << by) - 1);
+        for (k = k - 1; k >= 0 && behind == 0; k = k - 1) { behind = c[k]; }
+        if (half == 1 && (behind != 0 || (m & 1) == 1)) { m = m + 1; }
+    }
+    # The leading digit adds the 1 that the exponent field lacks, and so does a carry into the next power of 2.
+    return (((low - floor) << (digits - 1)) + m) | (minus << _kiran_sign_place(digits));
+}
+
+# Where a format of so many digits has its sign.
+#must_use
+#pure
+#inline
+fn _kiran_sign_place(digits): i64 {
+    if (digits == 24) { return 31; }
+    return 63;
+}
+
+# The sum in units of 2^unit as the nearest f32.
+#must_use
+fn _kiran_fixed_f32(w: *i64, many, unit): f32 {
+    return _kiran_f32_of(_kiran_fixed_nearest(w, many, 24, -149 - unit, 253));
+}
+
+# See _kiran_fixed_f32.
+#must_use
+fn _kiran_fixed_f64(w: *i64, many, unit): f64 {
+    return _kiran_f64_of(_kiran_fixed_nearest(w, many, 53, -1074 - unit, 2045));
+}
+
+# The words of a sum.
+#must_use
+#pure
+#inline
+fn _kiran_sum_words(s): *i64 { return s; }
+
+# ── f32s ────────────────────
+# What is added has to be finite. An infinity or a NaN changes nothing, and the answer is 0 in place of 1.
+
+# Makes it 0.
+fn _kiran_sum32_clear(s: *KiranSum32): i64 { return memset(s, 0, sizeof(KiranSum32)); }
+
+# Adds x.
+fn _kiran_sum32_add(s: *KiranSum32, x: f32): i64 {
+    var m, at, minus = _kiran_f32_parts(x);
+    if (at < 0) { return 0; }
+    _kiran_fixed_add(_kiran_sum_words(s), 6, m, 0, at, minus);
+    return 1;
+}
+
+# Takes x away.
+fn _kiran_sum32_take(s: *KiranSum32, x: f32): i64 {
+    var m, at, minus = _kiran_f32_parts(x);
+    if (at < 0) { return 0; }
+    _kiran_fixed_add(_kiran_sum_words(s), 6, m, 0, at, minus ^ 1);
+    return 1;
+}
+
+# 1 when the sum is x or more; 0 for a NaN, and for infinities as their sign has it.
+#must_use
+fn _kiran_sum32_reaches(s: *KiranSum32, x: f32): i64 {
+    var rest: KiranSum32 = *s;
+    if (_kiran_sum32_take(&rest, x) == 0) { return _kiran_f32_bits(x) == 0xFF800000; }
+    return _kiran_fixed_sign(_kiran_sum_words(&rest), 6) >= 0;
+}
+
+# The f32 nearest to the sum.
+#must_use
+fn _kiran_sum32_f32(s: *KiranSum32): f32 { return _kiran_fixed_f32(_kiran_sum_words(s), 6, -149); }
+
+# The f64 nearest to it.
+#must_use
+fn _kiran_sum32_f64(s: *KiranSum32): f64 { return _kiran_fixed_f64(_kiran_sum_words(s), 6, -149); }
+
+# ── products of two f32s ────────────────────
+
+# Makes it 0.
+fn _kiran_sum_products_clear(s: *KiranSumProducts): i64 { return memset(s, 0, sizeof(KiranSumProducts)); }
+
+# Adds x · y.
+fn _kiran_sum_products_add(s: *KiranSumProducts, x: f32, y: f32): i64 {
+    var m, at, minus = _kiran_f32_parts(x);
+    var n, to, less = _kiran_f32_parts(y);
+    if (at < 0 || to < 0) { return 0; }
+    _kiran_fixed_add(_kiran_sum_words(s), 10, m * n, 0, at + to, minus ^ less);
+    return 1;
+}
+
+# The f32 nearest to the sum.
+#must_use
+fn _kiran_sum_products_f32(s: *KiranSumProducts): f32 { return _kiran_fixed_f32(_kiran_sum_words(s), 10, -298); }
+
+# The f64 nearest to it.
+#must_use
+fn _kiran_sum_products_f64(s: *KiranSumProducts): f64 { return _kiran_fixed_f64(_kiran_sum_words(s), 10, -298); }
+
+# ── f64s ────────────────────
+
+# Makes it 0.
+fn _kiran_sum64_clear(s: *KiranSum64): i64 { return memset(s, 0, sizeof(KiranSum64)); }
+
+# Adds x · times, for a count from 0 to below 2^31.
+fn _kiran_sum64_add_times(s: *KiranSum64, x: f64, times): i64 {
+    var m, at, minus = _kiran_f64_parts(x);
+    if (at < 0 || times < 0 || times >= 0x80000000) { return 0; }
+    # The digits in two halves, so that no product passes 64 bits: 32 and 21 of them, times 31.
+    var low = (m & 0xFFFFFFFF) * times;
+    var high = (m >> 32) * times + (low >> 32);
+    _kiran_fixed_add(_kiran_sum_words(s), 35, (low & 0xFFFFFFFF) | (high << 32), high >> 32, at, minus);
+    return 1;
+}
+
+# Adds x.
+fn _kiran_sum64_add(s: *KiranSum64, x: f64): i64 {
+    var m, at, minus = _kiran_f64_parts(x);
+    if (at < 0) { return 0; }
+    _kiran_fixed_add(_kiran_sum_words(s), 35, m, 0, at, minus);
+    return 1;
+}
+
+# Takes x away.
+fn _kiran_sum64_take(s: *KiranSum64, x: f64): i64 {
+    var m, at, minus = _kiran_f64_parts(x);
+    if (at < 0) { return 0; }
+    _kiran_fixed_add(_kiran_sum_words(s), 35, m, 0, at, minus ^ 1);
+    return 1;
+}
+
+# 1 when the sum is x or more; 0 for a NaN, and for infinities as their sign has it.
+#must_use
+fn _kiran_sum64_reaches(s: *KiranSum64, x: f64): i64 {
+    var rest: KiranSum64 = *s;
+    if (_kiran_sum64_take(&rest, x) == 0) { return _kiran_f64_bits(x) == 0xFFF0000000000000; }
+    return _kiran_fixed_sign(_kiran_sum_words(&rest), 35) >= 0;
+}
+
+# The f32 nearest to the sum, rounded once.
+#must_use
+fn _kiran_sum64_f32(s: *KiranSum64): f32 { return _kiran_fixed_f32(_kiran_sum_words(s), 35, -1074); }
+
+# The f64 nearest to it.
+#must_use
+fn _kiran_sum64_f64(s: *KiranSum64): f64 { return _kiran_fixed_f64(_kiran_sum_words(s), 35, -1074); }
+
+# --- wide.cyr ---
+
+# wide.cyr — triple-double arithmetic: what a formula is worked out in before it is rounded, once, to an f64 or an f32
+# (ADR 006). A KiranWide is the exact sum of three f64s, h + m + l, about 159 bits: |m| is at most half an ulp of h, and
+# |l| of m.
+#
+# A sum is good to 2^-147 of its larger operand, a product, a quotient and a root to 2^-147 of themselves, as long as
+# numbers and products stay between 1e-270 and 1e270, or are 0. Outside of that a result is IEEE's for the leading
+# parts. Only +, -, *, / and the square root of f64s are used, so every target has the same bits.
+#
+# The steps are ganita's, the ones below its correctly rounded functions (lib/ganita.cyr, `_gcr_`), as badal has them.
+
+struct KiranWide { h: f64; m: f64; l: f64; }
+
+# ── making ────────────────────
+
+# r = x.
+fn _kiran_wide_set(r: *KiranWide, x: f64): i64 {
+    r.h = x;
+    r.m = 0.0;
+    r.l = 0.0;
+    return 0;
+}
+
+# Stores h + m + l in its normal form, or `plain` when that is no number: something on the way was too large, or there
+# was a 0 or an infinity that the steps cannot take.
+fn _kiran_wide_keep(r: *KiranWide, h: f64, m: f64, l: f64, plain: f64): i64 {
+    if (f64_is_finite(h + (m + l)) == 0) { return _kiran_wide_set(r, plain); }
+    var a, b, c = _gcr_td_norm(h, m, l);
+    r.h = a;
+    r.m = b;
+    r.l = c;
+    return 0;
+}
+
+# r = x + y, exactly.
+fn _kiran_wide_sum_of(r: *KiranWide, x: f64, y: f64): i64 {
+    var h, m = _gcr_two_sum(x, y);
+    return _kiran_wide_keep(r, h, m, 0.0, x + y);
+}
+
+# r = x · y, exactly.
+fn _kiran_wide_product_of(r: *KiranWide, x: f64, y: f64): i64 {
+    var h, m = _gcr_two_prod(x, y);
+    return _kiran_wide_keep(r, h, m, 0.0, x * y);
+}
+
+# ── arithmetic ────────────────────
+# `r` may be one of the operands.
+
+# r = a + b.
+fn _kiran_wide_add(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var h, m, l = _gcr_td_add(a.h, a.m, a.l, b.h, b.m, b.l);
+    return _kiran_wide_keep(r, h, m, l, a.h + b.h);
+}
+
+# r = a - b.
+fn _kiran_wide_sub(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var h, m, l = _gcr_td_add(a.h, a.m, a.l, -b.h, -b.m, -b.l);
+    return _kiran_wide_keep(r, h, m, l, a.h - b.h);
+}
+
+# r = a · b.
+fn _kiran_wide_mul(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var h, m, l = _gcr_td_mul(a.h, a.m, a.l, b.h, b.m, b.l);
+    return _kiran_wide_keep(r, h, m, l, a.h * b.h);
+}
+
+# r = a / b; what IEEE has for b = 0.
+fn _kiran_wide_div(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var plain: f64 = a.h / b.h;
+    if (f64_is_finite(plain) == 0) { return _kiran_wide_set(r, plain); }
+    var q: f64[3];
+    _gcr_td_div(a.h, a.m, a.l, b.h, b.m, b.l, &q);
+    return _kiran_wide_keep(r, q[0], q[1], q[2], plain);
+}
+
+# r = the square root of a: 0 for 0, a NaN below it.
+fn _kiran_wide_sqrt(r: *KiranWide, a: *KiranWide): i64 {
+    var plain: f64 = f64_sqrt(a.h);
+    if (f64_is_finite(plain) == 0) { return _kiran_wide_set(r, plain); }
+    var s: f64[3];
+    _gcr_td_sqrt(a.h, a.m, a.l, &s);
+    return _kiran_wide_keep(r, s[0], s[1], s[2], plain);   # of 0 the steps make a NaN, and `plain` is 0
+}
+
+# ── rounding ────────────────────
+
+# The f64 nearest to a, and 0 for -0. Every NaN comes out as the same one: processors differ in its sign.
+#must_use
+fn _kiran_wide_f64(a: *KiranWide): f64 {
+    if (a.h != a.h) { return F64_NAN; }
+    if (f64_is_finite(a.h) == 0) { return a.h; }
+    return _gcr_rn3(a.h, a.m, a.l);
+}
+
+# The f32 nearest to a, rounded once: as an f64 it is rounded to odd first, which tells the second rounding on which
+# side of a middle it was (Boldo and Melquiond, 2008).
+#must_use
+fn _kiran_wide_f32(a: *KiranWide): f32 {
+    if (a.h != a.h) { return f32_from(F64_NAN); }
+    if (f64_is_finite(a.h) == 0) { return f32_from(a.h); }
+    var low: f64 = _gcr_ro_sum(a.m, a.l);
+    var odd: f64 = _gcr_ro_sum(a.h, low);
+    return f32_from(odd);
+}
+
 # --- log.cyr ---
 
 # log.cyr — the events that 1.1.0 passes to `tracing`, on the stdlib's sakshi. The whole file is compiled only with

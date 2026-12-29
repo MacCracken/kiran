@@ -1,0 +1,168 @@
+# wide.tcyr — what wide arithmetic does where there is no number to be right about, with operands that are the result as
+# well, and through a formula that loses most of its digits. How right single steps are is the oracle's to judge.
+
+# Whether a is x, with nothing behind it.
+fn is(a: *KiranWide, x: f64): i64 {
+    return a.m == 0.0 && a.l == 0.0 && (a.h == x || (a.h != a.h && x != x));
+}
+
+# Zeros, infinities, NaNs, and what is too large.
+fn test_edges() {
+    test_group("edges");
+    var zero: KiranWide;
+    var one: KiranWide;
+    var r: KiranWide;
+    _kiran_wide_set(&zero, 0.0);
+    _kiran_wide_set(&one, 1.0);
+    _kiran_wide_div(&r, &one, &zero);
+    assert(is(&r, F64_INFINITY) == 1, "1 / 0 is ∞");
+    _kiran_wide_div(&r, &zero, &zero);
+    assert(is(&r, F64_NAN) == 1, "0 / 0 is no number");
+    _kiran_wide_sqrt(&r, &zero);
+    assert(is(&r, 0.0) == 1, "the root of 0 is 0");
+    _kiran_wide_set(&r, -4.0);
+    _kiran_wide_sqrt(&r, &r);
+    assert(is(&r, F64_NAN) == 1, "and of -4 none");
+    var huge: KiranWide;
+    _kiran_wide_product_of(&huge, _kiran_f64_of(0x7FEFFFFFFFFFFFFF), 2.0);
+    assert(is(&huge, F64_INFINITY) == 1, "a product past every f64 is ∞");
+    _kiran_wide_sub(&r, &huge, &huge);
+    assert(is(&r, F64_NAN) == 1, "and ∞ - ∞ no number");
+    _kiran_wide_div(&r, &one, &huge);
+    assert(is(&r, 0.0) == 1, "1 / ∞ is 0");
+    assert(_kiran_wide_f64(&huge) == F64_INFINITY, "∞ stays so when it is rounded");
+    assert_eq(_kiran_f32_bits(_kiran_wide_f32(&huge)), 0x7F800000, "as an f32 too");
+    _kiran_wide_sub(&r, &huge, &huge);
+    assert_eq(_kiran_f64_bits(_kiran_wide_f64(&r)), _kiran_f64_bits(F64_NAN), "there is one NaN");
+    assert_eq(_kiran_f32_bits(_kiran_wide_f32(&r)), 0x7FC00000, "and one as an f32");
+    _kiran_wide_set(&r, -0.0);
+    assert_eq(_kiran_f64_bits(_kiran_wide_f64(&r)), 0, "-0 is rounded to 0");
+    assert_eq(_kiran_f32_bits(_kiran_wide_f32(&r)), 0, "as an f32 too");
+    return 0;
+}
+
+# Whether no part reaches into the one before: adding it changes nothing.
+fn normal(a: *KiranWide): i64 { return a.h + a.m == a.h && a.m + a.l == a.m; }
+
+# The normal form, after steps that cancel or carry.
+fn test_normal_form() {
+    test_group("normal form");
+    var a: KiranWide;
+    var b: KiranWide;
+    var r: KiranWide;
+    var wrong = 0;
+    for (var i = 1; i <= 2000; i += 1) {
+        _kiran_wide_product_of(&a, f64_from(i) + 0.1, f64_from(i) + 0.7);
+        _kiran_wide_product_of(&b, f64_from(i) + 0.1, 0.3);
+        _kiran_wide_div(&b, &a, &b);
+        _kiran_wide_mul(&b, &b, &b);
+        _kiran_wide_sub(&r, &a, &b);
+        wrong = wrong + (normal(&b) == 0) + (normal(&r) == 0);
+        _kiran_wide_set(&r, _kiran_wide_f64(&a));
+        _kiran_wide_sub(&r, &a, &r);
+        wrong = wrong + (normal(&r) == 0);
+        _kiran_wide_sqrt(&r, &a);
+        _kiran_wide_add(&r, &r, &a);
+        wrong = wrong + (normal(&r) == 0);
+    }
+    assert_eq(wrong, 0, "no part reaches into the one before it");
+    # The first parts are the same and the second ones neighbours, so that all that is left is as small as the third.
+    for (var i = 1; i <= 100; i += 1) {
+        _kiran_wide_set(&a, f64_from(i));
+        _kiran_wide_set(&r, 7.0);
+        _kiran_wide_div(&a, &a, &r);
+        b = a;
+        b.m = _kiran_f64_of(_kiran_f64_bits(a.m) + 1);
+        b.l = -0.7 * a.l;
+        _kiran_wide_sub(&r, &a, &b);
+        wrong = wrong + (normal(&r) == 0);
+    }
+    assert_eq(wrong, 0, "also where nearly everything cancels");
+    return 0;
+}
+
+# r in the place of a, of b, and of both.
+fn test_in_place() {
+    test_group("in place");
+    var a: KiranWide;
+    var b: KiranWide;
+    var r: KiranWide;
+    var x: KiranWide;
+    _kiran_wide_product_of(&a, 0.1, 0.3);
+    _kiran_wide_sum_of(&b, 0.7, 0.00000000000000000000001);
+    var wrong = 0;
+    for (var op = 0; op < 4; op += 1) {
+        for (var where = 0; where < 2; where += 1) {
+            if (op == 0) { _kiran_wide_add(&r, &a, &b); }
+            if (op == 1) { _kiran_wide_sub(&r, &a, &b); }
+            if (op == 2) { _kiran_wide_mul(&r, &a, &b); }
+            if (op == 3) { _kiran_wide_div(&r, &a, &b); }
+            var p: *KiranWide = &x;
+            var q: *KiranWide = &b;
+            x = a;
+            if (where == 1) {
+                x = b;
+                p = &a;
+                q = &x;
+            }
+            if (op == 0) { _kiran_wide_add(&x, p, q); }
+            if (op == 1) { _kiran_wide_sub(&x, p, q); }
+            if (op == 2) { _kiran_wide_mul(&x, p, q); }
+            if (op == 3) { _kiran_wide_div(&x, p, q); }
+            if (memeq(&x, &r, sizeof(KiranWide)) == 0) { wrong = wrong + 1; }
+        }
+    }
+    assert_eq(wrong, 0, "each operation, over its first operand and its second");
+    _kiran_wide_mul(&r, &a, &a);
+    x = a;
+    _kiran_wide_mul(&x, &x, &x);
+    assert(memeq(&x, &r, sizeof(KiranWide)) == 1, "and over both");
+    _kiran_wide_sqrt(&x, &r);
+    _kiran_wide_sqrt(&r, &r);
+    assert(memeq(&x, &r, sizeof(KiranWide)) == 1, "a root as well");
+    return 0;
+}
+
+# (√x - y)·(√x + y) - (x - y²), which is 0, with y next to √x: the first factor loses 50 bits.
+fn test_a_long_way() {
+    test_group("a long way");
+    var worst: f64 = 0.0;
+    for (var i = 1; i <= 1000; i += 1) {
+        var x: f64 = f64_from(i) + 0.1;
+        var y: f64 = f64_sqrt(x);
+        var w: KiranWide;
+        var root: KiranWide;
+        var wy: KiranWide;
+        var a: KiranWide;
+        var b: KiranWide;
+        _kiran_wide_set(&w, x);
+        _kiran_wide_set(&wy, y);
+        _kiran_wide_sqrt(&root, &w);
+        _kiran_wide_sub(&a, &root, &wy);
+        _kiran_wide_add(&b, &root, &wy);
+        _kiran_wide_mul(&a, &a, &b);
+        _kiran_wide_product_of(&b, y, y);
+        _kiran_wide_sub(&b, &w, &b);
+        _kiran_wide_sub(&a, &a, &b);
+        var off: f64 = f64_abs(_kiran_wide_f64(&a)) / x;
+        if (off > worst) { worst = off; }
+    }
+    # 2^-147 is 5.6e-45.
+    assert(worst < 0.0000000000000000000000000000000000000000000056, "what is left is below 2^-147 of x");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_edges();
+    test_normal_form();
+    test_in_place();
+    test_a_long_way();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

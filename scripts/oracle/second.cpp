@@ -161,7 +161,32 @@ static long seen(const M &m, const V &low, const V &high) {
     return 1;
 }
 
+// The nearest f32 and f64 by MPFR's own rounding, as their bits. What is 0 has no sign, and what is rounded to 0 keeps its own.
+static void nearest(const R &x, Out &out) {
+    float f = zero(x) ? 0.0f : mpfr_get_flt(x.v, MPFR_RNDN);
+    double d = zero(x) ? 0.0 : mpfr_get_d(x.v, MPFR_RNDN);
+    uint32_t a;
+    int64_t b;
+    std::memcpy(&a, &f, 4);
+    std::memcpy(&b, &d, 8);
+    out.i(long(a));
+    out.i(long(b));
+}
+static R all(const Args &a, size_t from, size_t step = 1) { R s; for (size_t k = a.size(); k > from; k -= step) s = s + a[k - 1].r; return s; }
+
 static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
+    {"sum.f32", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
+    {"sum.products", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 1].r * a[k - 2].r; nearest(s, out); }},
+    {"sum.f64", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
+    {"sum.f64_times", [](const Args &a, Out &out) { R s; for (size_t k = 1; k < a.size(); k++) s = s + a[k].r * a[0].r; nearest(s, out); }},
+    {"sum.reaches", [](const Args &a, Out &out) { R s = all(a, 2); out.i(a[0].r <= s); out.i(a[1].r <= s); }},
+    {"wide.sum", [](const Args &a, Out &out) { out(all(a, 0)); }},
+    {"wide.difference", [](const Args &a, Out &out) { R s = -all(a, 3); for (size_t k = 0; k < 3; k++) s = s + a[k].r; out(s); }},
+    {"wide.product", [](const Args &a, Out &out) { R s; for (int i = 0; i < 3; i++) for (int k = 3; k < 6; k++) s = s + a[size_t(i)].r * a[size_t(k)].r; out(s); }},
+    {"wide.quotient", [](const Args &a, Out &out) { out((a[0].r + a[1].r + a[2].r) / (a[3].r + a[4].r + a[5].r)); }},
+    {"wide.root", [](const Args &a, Out &out) { R r; mpfr_rec_sqrt(r.v, all(a, 0).v, MPFR_RNDN); out(zero(all(a, 0)) ? R(0) : R(1) / r); }},
+    {"wide.exact", [](const Args &a, Out &out) { out(Q(a[1].q + a[0].q)); out(Q(a[1].q * a[0].q)); }},
+    {"wide.rounded", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
     {"camera.default", [](const Args &, Out &out) { R r; mpfr_const_pi(r.v, MPFR_RNDN); out(R(60) * r / R(180)); out(Q(16, 9)); }},
     {"camera.view_matrix", [](const Args &a, Out &out) { print(view(three(a, 0), three(a, 3), three(a, 6)), out); }},
     {"camera.projection_matrix", [](const Args &a, Out &out) { print(perspective(a[0].r, a[1].r, a[2].r, a[3].r), out); }},

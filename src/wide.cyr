@@ -1,0 +1,104 @@
+# wide.cyr — triple-double arithmetic: what a formula is worked out in before it is rounded, once, to an f64 or an f32
+# (ADR 006). A KiranWide is the exact sum of three f64s, h + m + l, about 159 bits: |m| is at most half an ulp of h, and
+# |l| of m.
+#
+# A sum is good to 2^-147 of its larger operand, a product, a quotient and a root to 2^-147 of themselves, as long as
+# numbers and products stay between 1e-270 and 1e270, or are 0. Outside of that a result is IEEE's for the leading
+# parts. Only +, -, *, / and the square root of f64s are used, so every target has the same bits.
+#
+# The steps are ganita's, the ones below its correctly rounded functions (lib/ganita.cyr, `_gcr_`), as badal has them.
+
+struct KiranWide { h: f64; m: f64; l: f64; }
+
+# ── making ────────────────────
+
+# r = x.
+fn _kiran_wide_set(r: *KiranWide, x: f64): i64 {
+    r.h = x;
+    r.m = 0.0;
+    r.l = 0.0;
+    return 0;
+}
+
+# Stores h + m + l in its normal form, or `plain` when that is no number: something on the way was too large, or there
+# was a 0 or an infinity that the steps cannot take.
+fn _kiran_wide_keep(r: *KiranWide, h: f64, m: f64, l: f64, plain: f64): i64 {
+    if (f64_is_finite(h + (m + l)) == 0) { return _kiran_wide_set(r, plain); }
+    var a, b, c = _gcr_td_norm(h, m, l);
+    r.h = a;
+    r.m = b;
+    r.l = c;
+    return 0;
+}
+
+# r = x + y, exactly.
+fn _kiran_wide_sum_of(r: *KiranWide, x: f64, y: f64): i64 {
+    var h, m = _gcr_two_sum(x, y);
+    return _kiran_wide_keep(r, h, m, 0.0, x + y);
+}
+
+# r = x · y, exactly.
+fn _kiran_wide_product_of(r: *KiranWide, x: f64, y: f64): i64 {
+    var h, m = _gcr_two_prod(x, y);
+    return _kiran_wide_keep(r, h, m, 0.0, x * y);
+}
+
+# ── arithmetic ────────────────────
+# `r` may be one of the operands.
+
+# r = a + b.
+fn _kiran_wide_add(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var h, m, l = _gcr_td_add(a.h, a.m, a.l, b.h, b.m, b.l);
+    return _kiran_wide_keep(r, h, m, l, a.h + b.h);
+}
+
+# r = a - b.
+fn _kiran_wide_sub(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var h, m, l = _gcr_td_add(a.h, a.m, a.l, -b.h, -b.m, -b.l);
+    return _kiran_wide_keep(r, h, m, l, a.h - b.h);
+}
+
+# r = a · b.
+fn _kiran_wide_mul(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var h, m, l = _gcr_td_mul(a.h, a.m, a.l, b.h, b.m, b.l);
+    return _kiran_wide_keep(r, h, m, l, a.h * b.h);
+}
+
+# r = a / b; what IEEE has for b = 0.
+fn _kiran_wide_div(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var plain: f64 = a.h / b.h;
+    if (f64_is_finite(plain) == 0) { return _kiran_wide_set(r, plain); }
+    var q: f64[3];
+    _gcr_td_div(a.h, a.m, a.l, b.h, b.m, b.l, &q);
+    return _kiran_wide_keep(r, q[0], q[1], q[2], plain);
+}
+
+# r = the square root of a: 0 for 0, a NaN below it.
+fn _kiran_wide_sqrt(r: *KiranWide, a: *KiranWide): i64 {
+    var plain: f64 = f64_sqrt(a.h);
+    if (f64_is_finite(plain) == 0) { return _kiran_wide_set(r, plain); }
+    var s: f64[3];
+    _gcr_td_sqrt(a.h, a.m, a.l, &s);
+    return _kiran_wide_keep(r, s[0], s[1], s[2], plain);   # of 0 the steps make a NaN, and `plain` is 0
+}
+
+# ── rounding ────────────────────
+
+# The f64 nearest to a, and 0 for -0. Every NaN comes out as the same one: processors differ in its sign.
+#must_use
+fn _kiran_wide_f64(a: *KiranWide): f64 {
+    if (a.h != a.h) { return F64_NAN; }
+    if (f64_is_finite(a.h) == 0) { return a.h; }
+    return _gcr_rn3(a.h, a.m, a.l);
+}
+
+# The f32 nearest to a, rounded once: as an f64 it is rounded to odd first, which tells the second rounding on which
+# side of a middle it was (Boldo and Melquiond, 2008).
+#must_use
+fn _kiran_wide_f32(a: *KiranWide): f32 {
+    if (a.h != a.h) { return f32_from(F64_NAN); }
+    if (f64_is_finite(a.h) == 0) { return f32_from(a.h); }
+    var low: f64 = _gcr_ro_sum(a.m, a.l);
+    var odd: f64 = _gcr_ro_sum(a.h, low);
+    return f32_from(odd);
+}

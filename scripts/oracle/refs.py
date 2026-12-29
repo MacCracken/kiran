@@ -3,7 +3,8 @@ arithmetic (exact.py). Never from the order in which Rust computes, and never fr
 
 REFS has one entry for each function: where it is in 1.1.0, the kinds of its arguments and results, and the function that
 works out the exact results. A kind is f (f32), d (f64), i (a whole number), s (a decimal as it stands in a file) or, for
-results, n (kept as a whole number of units, such as nanoseconds, so that 1 unit is its ulp); a digit in front repeats it,
+results, n (kept as a whole number of units, such as nanoseconds, so that 1 unit is its ulp) or w (three f64s that together are
+to lie within 2^-147 of a size that the reference gives); a digit in front repeats it,
 and a star behind takes all that is left. Numbers go in as their bits and come out as fractions or
 Reals; decisions are whole numbers.
 
@@ -21,6 +22,7 @@ from fractions import Fraction as Q
 from exact import F32, F64, cos, exp, less, ln, pi, power, sin, sqrt, tan, whole
 
 Ref = collections.namedtuple("Ref", "name rust args out work")
+Wide = collections.namedtuple("Wide", "exact size")    # a result of kind w
 REFS = {}
 
 
@@ -34,7 +36,7 @@ def ref(name, rust, args, out):
 def kinds(text, count):
     """The kinds of `count` arguments, one letter each: "3fd*" with 6 is fffddd."""
     out, rest = "", None
-    for n, k, star in re.findall(r"(\d*)([fdisn])(\*?)", text):
+    for n, k, star in re.findall(r"(\d*)([fdisnw])(\*?)", text):
         if star:
             rest = (n and int(n) or 1) * k
         else:
@@ -71,6 +73,81 @@ def limited(x, low, high):
 def times(a, b):
     """The product of two 4 × 4 matrices by columns."""
     return [sum((a[4 * k + r] * b[4 * c + k] for k in range(4)), Q(0)) for c in range(4) for r in range(4)]
+
+
+# ── the port's own arithmetic: src/sum.cyr and src/wide.cyr ──────────────────────────────────────────────────────────
+
+def bits(form, x):
+    """The number of the format that is nearest to x, as its bits in a signed word."""
+    b = form.nearest(x)
+    return b - (1 << 64) if b >> 63 else b
+
+
+def both(x):
+    return [bits(F32, x), bits(F64, x)]
+
+
+@ref("sum.f32", "the port: a sum of f32s, read as the nearest f32 and f64", "f*", "2i")
+def _(*a):
+    return both(sum(a, Q(0)))
+
+
+@ref("sum.products", "the port: a sum of products of two f32s", "2f*", "2i")
+def _(*a):
+    return both(dot(a[::2], a[1::2]))
+
+
+@ref("sum.f64", "the port: a sum of f64s", "d*", "2i")
+def _(*a):
+    return both(sum(a, Q(0)))
+
+
+@ref("sum.f64_times", "the port: a sum of f64s, each times a whole number", "id*", "2i")
+def _(k, *a):
+    return both(k * sum(a, Q(0)))
+
+
+@ref("sum.reaches", "the port: whether a sum of f32s, and the same of f64s, is at least so much", "fdf*", "2i")
+def _(goal, wide_goal, *a):
+    return [int(sum(a, Q(0)) >= goal), int(sum(a, Q(0)) >= wide_goal)]
+
+
+@ref("wide.sum", "the port: the sum of two triple-doubles", "3d3d", "w")
+def _(*a):
+    return [Wide(sum(a, Q(0)), max(abs(sum(a[:3])), abs(sum(a[3:]))))]
+
+
+@ref("wide.difference", "the port: the difference of two", "3d3d", "w")
+def _(*a):
+    return [Wide(sum(a[:3]) - sum(a[3:]), max(abs(sum(a[:3])), abs(sum(a[3:]))))]
+
+
+@ref("wide.product", "the port: their product", "3d3d", "w")
+def _(*a):
+    x = sum(a[:3]) * sum(a[3:])
+    return [Wide(x, abs(x))]
+
+
+@ref("wide.quotient", "the port: their quotient", "3d3d", "w")
+def _(*a):
+    x = sum(a[:3]) / sum(a[3:])
+    return [Wide(x, abs(x))]
+
+
+@ref("wide.root", "the port: the square root of one", "3d", "w")
+def _(*a):
+    x = sqrt(sum(a, Q(0)))
+    return [Wide(x, x)]
+
+
+@ref("wide.exact", "the port: the sum and the product of two f64s, without any error", "2d", "2w")
+def _(x, y):
+    return [Wide(x + y, 0), Wide(x * y, 0)]
+
+
+@ref("wide.rounded", "the port: a triple-double as the nearest f32 and f64", "3d", "2i")
+def _(*a):
+    return both(sum(a, Q(0)))
 
 
 # ── render.rs ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -650,7 +727,7 @@ def main():
     bits = [w if k == "s" else int(w, 0) if k == "i" or w.startswith("0x") else forms[k].text(w) for k, w in zip(kinds(REFS[name].args, len(words)), words)]
     out = results(name, bits)
     for i, (k, x) in enumerate(zip(kinds(REFS[name].out, len(out)), out)):
-        print(i, x if k == "i" else f"{float(x)} units" if k == "n" else forms[k].show(forms[k].nearest(x)))
+        print(i, x if k == "i" else f"{float(x)} units" if k == "n" else x.exact if k == "w" else forms[k].show(forms[k].nearest(x)))
 
 
 if __name__ == "__main__":

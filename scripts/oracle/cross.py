@@ -125,7 +125,59 @@ def bins():
     return [F64.nearest(Q(x, sum(raw))) for x in raw]
 
 
+def heap(n, form=F32):
+    """Numbers to add up: of any size, or like times, and now and then the opposite of the one before."""
+    a = wild(n, form) if random.random() < 0.5 else wild(n, form, 24)
+    for i in range(1, n):
+        if random.random() < 0.1:
+            a[i] = a[i - 1] ^ form.sign
+    return a
+
+
+def three(size=200):
+    """A triple-double: each part at most half an ulp of the one before."""
+    x = F64.value(wild(1, F64, size)[0])
+    out = [x]
+    for _ in range(2):
+        x = x * Q(random.randrange(-(1 << 52), 1 << 52), 1 << 105)
+        x = F64.value(F64.nearest(x))
+        out.append(x)
+    return [F64.nearest(y) for y in out]
+
+
+def halfway():
+    """Right on the middle of two f32s or f64s, or the least bit beside it."""
+    form = random.choice((F32, F64))
+    b = wild(1, form, 60)[0]
+    x = (form.value(b) + form.value(b + 1)) / 2
+    h = F64.nearest(x)
+    m = x - F64.value(h)
+    return [h, F64.nearest(m), F64.nearest(random.choice((Q(0), Q(1), Q(-1))) * abs(x) / (1 << 120))]
+
+
+def near_opposite(a):
+    """The opposite of a triple-double but for what is left after losing up to 100 bits."""
+    x = -sum(F64.value(b) for b in a) * (1 + Q(random.randrange(-9, 10), 1 << random.randrange(4, 100)))
+    out = []
+    for _ in range(3):
+        out.append(F64.nearest(x))
+        x -= F64.value(out[-1])
+    return out
+
+
 CASES = {
+    "sum.f32": lambda: heap(random.randrange(1, 200)),
+    "sum.products": lambda: heap(2 * random.randrange(1, 100)),
+    "sum.f64": lambda: heap(random.randrange(1, 100), F64),
+    "sum.f64_times": lambda: [random.choice((1, 10, 60, 144, 60000, 2**31 - 1, random.randrange(2**31)))] + heap(random.randrange(1, 100), F64),
+    "sum.reaches": lambda: (lambda a: [F32.nearest(sum(F32.value(b) for b in a)), F64.nearest(sum(F32.value(b) for b in a))] + a)(near(-10, 10, random.randrange(1, 60))),
+    "wide.sum": lambda: (lambda a: a + (three() if random.random() < 0.5 else near_opposite(a)))(three()),
+    "wide.difference": lambda: (lambda a: a + (three() if random.random() < 0.5 else [b ^ F64.sign for b in near_opposite(a)]))(three()),
+    "wide.product": lambda: three() + three(),
+    "wide.quotient": lambda: three() + three(),
+    "wide.root": lambda: [b & ~F64.sign if i == 0 else b for i, b in enumerate(three())],
+    "wide.exact": lambda: wild(2, F64, 200),
+    "wide.rounded": lambda: random.choice((three(), three(20), three(20), wild(3, F64, 140), halfway())),
     "camera.default": lambda: [],
     "camera.view_matrix": camera,
     "camera.projection_matrix": lens,
@@ -198,6 +250,15 @@ CASES = {
 unit = f(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 past, short = [F32.text("1") + 1], [F32.text("-1") + 1]  # the next f32 beyond 1 and beyond -1
 EDGES = [
+    ("sum.f32", []), ("sum.f32", f("1e-45", "1e-45")), ("sum.f32", f("3.4028235e38", "3.4028235e38", "-3.4028235e38")), ("sum.f32", f("3.4028235e38", "3.4028235e38")), ("sum.f32", f("-3.4028235e38") * 3),
+    ("sum.f32", f(16777216, 1)), ("sum.f32", f(16777216, 1, "1e-45")), ("sum.f32", f(16777218, 1)), ("sum.f32", f("3.4028235e38", "1.0141204e31")), ("sum.f32", f("3.4028235e38", "1.0141204e31", "-1e-45")),
+    ("sum.f32", f(-1)), ("sum.f32", f(-1, "-1e-45")), ("sum.f32", f("-3e38", 1)), ("sum.f32", f(-16777218, -1)), ("sum.f32", f(-16777216, -1)), ("sum.f64", d(-9007199254740994, -1)), ("sum.f32", f("-1e-45", "4e-45", "-4e-45")), ("sum.products", f("-1e-45", "1e-45")), ("sum.products", f(-1, 1)), ("sum.f64", d(-1)), ("sum.f64", d(-1, -1)), ("sum.f64", d("-1e300", 1)),
+    ("sum.products", []), ("sum.products", f("1e-45", "1e-45")), ("sum.products", f("1e-45", 0.5)), ("sum.products", f("1e-45", 0.5, "1e-45", "1e-45")), ("sum.products", f("3e38", "3e38", "-3e38", "3e38", 1, 2)),
+    ("sum.f64", []), ("sum.f64", d("5e-324", "5e-324")), ("sum.f64", d("1.7976931348623157e308", "1.7976931348623157e308")), ("sum.f64", d("1.7976931348623157e308", "1.7976931348623157e308", "-1.7976931348623157e308")),
+    ("sum.f64", d(9007199254740992, 1)), ("sum.f64", d(9007199254740992, 1, "5e-324")), ("sum.f64_times", [2**31 - 1] + d("1.7976931348623157e308", "-1.7976931348623157e308", 1)), ("sum.f64_times", [0] + d(1)),
+    ("sum.reaches", f(1) + d(1) + f(0.5, 0.5)), ("sum.reaches", f(1) + d(1) + f(0.5, 0.5, "-1e-45")), ("sum.reaches", f(-1) + d(-1) + f(-1, "-1e-45")), ("sum.reaches", f(0) + d(0)), ("sum.reaches", f("1e-45") + d("5e-324")),
+    ("wide.sum", d(1, 0, 0, -1, 0, 0)), ("wide.product", d(0, 0, 0, 5, 0, 0)), ("wide.root", d(0, 0, 0)), ("wide.root", d(4, 0, 0)), ("wide.quotient", d(1, 0, 0, 3, 0, 0)), ("wide.exact", d(0, 0)), ("wide.exact", d(1, -1)),
+    ("wide.rounded", d(0, 0, 0)), ("wide.rounded", d(1, "1.1102230246251565e-16", 0)), ("wide.rounded", d(1, "1.1102230246251565e-16", "1e-40")), ("wide.rounded", d(1, "1.1102230246251565e-16", "-1e-40")),
     ("camera.view_matrix", f(1, 2, 3, 1, 2, 3, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 5, 0, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 0, 2, 0, 0, 0)),
     ("aabb.is_visible", unit + f(1, 0, 0, 2, 1, 1)), ("aabb.is_visible", unit + past + f(0, 0, 2, 1, 1)),
     ("aabb.is_visible", unit + f(-2, 0, 0, -1, 1, 1)), ("aabb.is_visible", unit + f(-2, 0, 0) + short + f(1, 1)),
@@ -366,6 +427,8 @@ def main():
                     problem = f"result {i}: {a}, and {b} by the second method"
                 continue
             numbers += 1
+            if kind == "w":
+                a = a.exact
             # MPFR rounds to 16,400 digits, so what is 0 may come out of it as 2^-16000; no input leads to anything that small.
             room = max(abs(b) / 2**400, Q(1, 2**8000))
             if _exactly(a):

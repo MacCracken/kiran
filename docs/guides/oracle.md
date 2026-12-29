@@ -49,13 +49,16 @@ named in `refs.py`.
 
 ## Hold a program against it
 
+The port answers through `tests/answers.cyr`. A new function gets its lines there, and the gate `truth` then holds it to its reference, on x86_64 by the oracle and on aarch64 and Windows by the same calls, whose answers have to be the same to the last character.
+
 ```sh
+cyrius build tests/answers.cyr build/answers
 python3 scripts/oracle/sweep.py build/answers            # 200 random calls for each function, the edges, and f32s of any size
 python3 scripts/oracle/sweep.py build/answers 500 camera # more of them, only for what begins with "camera"
 ```
 
 The program reads calls from its standard input, `aabb.center f:3f800000 …`, and prints the bits of the results. `sweep.py` describes the format. Per function it prints how many calls are wrong, the worst error in ulps, and the inputs that led to it. A result is wrong
-when it is not one of the two numbers that the exact one lies between.
+when it is not one of the two numbers that the exact one lies between. Sums are held to more: they have to be the nearest number, bit by bit.
 
 ## Add a reference
 

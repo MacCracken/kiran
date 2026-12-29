@@ -334,7 +334,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* a clock's sum over 1,000,000 ticks is exact on three targets, and every scene file of 1.1.0's tests is read and written back.
 
 - [x] **1.1 Errors, memory, logging** (2026-12-29): the 7 errors with 1.1.0's texts and two of the port's own ([ADR 009](../adr/009-errors-with-their-text-inside.md)), memory that grows and is given back, and 1.1.0's log lines on sakshi under `-D KIRAN_LOGGING`. The first `dist/kiran.cyr`.
-- [ ] **1.2 Exact sums and wide arithmetic**: the accumulator and triple-double, with their cost from P4.
+- [x] **1.2 Exact sums and wide arithmetic** (2026-12-29): sums of f32s, of their products and of f64s, without any error; triple-doubles with +, −, ×, ÷ and √ to 2^-147; and `tests/answers.cyr`, the port's answers to the oracle, which opens the truth gate. The cost is P4's.
 - [ ] **1.3 JSON and TOML**: bayan reads both, the writers are kiran's. *C25*
 
 ### M2 — World (1,031 lines, 108 tests)
@@ -463,6 +463,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L8 | hisab | A small bundle for vectors and matrices. All of hisab is 4.4 MB, a sixth of what a program may have, and every feature brings it | after 2.0.0 | hisab has an issue on the f32 vectors, written but not committed |
 | L15 | bhava | A mood that doesn't drift: it is kept in f32 and multiplied each frame, 136 ulp off after 600 frames (C69, C70). Each single step is within the limit | 10.2 | listed; the maintainer decides |
 | L16 | shravan | **Sound files on Windows**: it calls `is_err`, which the stdlib doesn't have there, so a program that reaches a codec is refused; and its AAC encoder reads past a table, which ends the program there | 7.1 | filed 2026-12-29 in shravan's `docs/development/issues/`; the maintainer decides when |
+| L17 | ganita | Public names for the triple-double steps below its correctly rounded functions. kiran's `src/wide.cyr` and badal call them by their private ones (`_gcr_td_mul` and others), which a release may rename; the build would then fail | nothing | not filed: ganita is part of the stdlib, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

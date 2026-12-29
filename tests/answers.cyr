@@ -1,0 +1,212 @@
+# answers.cyr — what the port answers to the oracle: the program that scripts/oracle/sweep.py asks (the gate `truth`).
+# It reads calls from its standard input, a reference's name and its arguments as kind:bits, and prints the bits of
+# the results, or - for a function that is not ported yet. It gets each number exactly as its bits say, f32s as f64s.
+
+const ARGS = 600;
+
+var arg: f64[ARGS];                                        # f: the f32 as an f64; d: the f64
+var word: i64[ARGS];                                       # i: the whole number; f and d: the bits
+var args = 0;
+var name = 0;
+var name_len = 0;
+var said = KiranBuf { 0, 0, 0 };                           # all answers, written at the end
+
+# Whether the call is for this reference.
+fn asked(what: cstring): i64 { return strlen(what) == name_len && memeq(what, name, name_len) == 1; }
+
+# Puts `n` bytes into the answers.
+fn put(p, n): i64 {
+    if (_kiran_buf_append(&said, p, n, 1) == 0) { sys_exit_group(3); }
+    return 0;
+}
+
+# Puts a word in hexadecimal.
+fn put_hex(x): i64 {
+    var b: u8[16];
+    var n = 16;
+    while (n == 16 || x != 0) {
+        n = n - 1;
+        var c = x & 15;
+        if (c < 10) { b[n] = 48 + c; } else { b[n] = 87 + c; }
+        x = x >> 4;
+        if (n == 0) { break; }
+    }
+    return put(&b + n, 16 - n);
+}
+
+# Puts a whole number as a result.
+fn put_int(n): i64 {
+    var b: u8[24];
+    put("i:", 2);
+    put(&b, fmt_int_buf(n, &b));
+    return put(" ", 1);
+}
+
+# Puts a triple-double as a result.
+fn put_wide(r: *KiranWide): i64 {
+    put("w:", 2);
+    put_hex(_kiran_f64_bits(r.h));
+    put(",", 1);
+    put_hex(_kiran_f64_bits(r.m));
+    put(",", 1);
+    put_hex(_kiran_f64_bits(r.l));
+    return put(" ", 1);
+}
+
+# The f32 that argument k is.
+fn single(k): f32 { return _kiran_f32_of(word[k]); }
+
+# The three arguments from k on as a triple-double, as they are.
+fn take_wide(r: *KiranWide, k): i64 {
+    r.h = arg[k];
+    r.m = arg[k + 1];
+    r.l = arg[k + 2];
+    return 0;
+}
+
+# Sums. Returns 1 when the call was for one.
+fn sums(): i64 {
+    if (asked("sum.f32") == 1) {
+        var s: KiranSum32;
+        _kiran_sum32_clear(&s);
+        for (var k = 0; k < args; k += 1) { _kiran_sum32_add(&s, single(k)); }
+        put_int(_kiran_f32_bits(_kiran_sum32_f32(&s)));
+        put_int(_kiran_f64_bits(_kiran_sum32_f64(&s)));
+        return 1;
+    }
+    if (asked("sum.products") == 1) {
+        var s: KiranSumProducts;
+        _kiran_sum_products_clear(&s);
+        for (var k = 0; k < args; k += 2) { _kiran_sum_products_add(&s, single(k), single(k + 1)); }
+        put_int(_kiran_f32_bits(_kiran_sum_products_f32(&s)));
+        put_int(_kiran_f64_bits(_kiran_sum_products_f64(&s)));
+        return 1;
+    }
+    var many = asked("sum.f64");
+    var times = asked("sum.f64_times");
+    if (many == 1 || times == 1) {
+        var s: KiranSum64;
+        _kiran_sum64_clear(&s);
+        for (var k = times; k < args; k += 1) {
+            if (times == 1) { _kiran_sum64_add_times(&s, arg[k], word[0]); } else { _kiran_sum64_add(&s, arg[k]); }
+        }
+        put_int(_kiran_f32_bits(_kiran_sum64_f32(&s)));
+        put_int(_kiran_f64_bits(_kiran_sum64_f64(&s)));
+        return 1;
+    }
+    if (asked("sum.reaches") == 1) {
+        var s: KiranSum32;
+        var w: KiranSum64;
+        _kiran_sum32_clear(&s);
+        _kiran_sum64_clear(&w);
+        for (var k = 2; k < args; k += 1) {
+            _kiran_sum32_add(&s, single(k));
+            _kiran_sum64_add(&w, arg[k]);
+        }
+        put_int(_kiran_sum32_reaches(&s, single(0)));
+        put_int(_kiran_sum64_reaches(&w, arg[1]));
+        return 1;
+    }
+    return 0;
+}
+
+# Wide arithmetic. Returns 1 when the call was for it.
+fn wides(): i64 {
+    var a: KiranWide;
+    var b: KiranWide;
+    var r: KiranWide;
+    if (asked("wide.exact") == 1) {
+        _kiran_wide_sum_of(&r, arg[0], arg[1]);
+        put_wide(&r);
+        _kiran_wide_product_of(&r, arg[0], arg[1]);
+        put_wide(&r);
+        return 1;
+    }
+    if (name_len < 5 || memeq(name, "wide.", 5) == 0 || args < 3) { return 0; }
+    take_wide(&a, 0);
+    if (asked("wide.rounded") == 1) {
+        put_int(_kiran_f32_bits(_kiran_wide_f32(&a)));
+        put_int(_kiran_f64_bits(_kiran_wide_f64(&a)));
+        return 1;
+    }
+    if (asked("wide.root") == 1) {
+        _kiran_wide_sqrt(&r, &a);
+        put_wide(&r);
+        return 1;
+    }
+    if (args < 6) { return 0; }
+    take_wide(&b, 3);
+    if (asked("wide.sum") == 1) { _kiran_wide_add(&r, &a, &b); }
+    if (asked("wide.difference") == 1) { _kiran_wide_sub(&r, &a, &b); }
+    if (asked("wide.product") == 1) { _kiran_wide_mul(&r, &a, &b); }
+    if (asked("wide.quotient") == 1) { _kiran_wide_div(&r, &a, &b); }
+    put_wide(&r);
+    return 1;
+}
+
+# The digit that a character is, in hexadecimal.
+fn digit(c): i64 {
+    if (c >= 97) { return c - 87; }
+    return c - 48;
+}
+
+# Reads one argument, the bytes from p to before e.
+fn read(p, e): i64 {
+    var kind = load8(p);
+    var base = 16;
+    if (kind == 105) { base = 10; }                        # i
+    var v = 0;
+    var minus = 0;
+    for (var q = p + 2; q < e; q += 1) {
+        var c = load8(q);
+        if (c == 45) { minus = 1; } else { v = v * base + digit(c); }
+    }
+    if (minus == 1) { v = 0 - v; }
+    if (args < ARGS) {
+        word[args] = v;
+        arg[args] = 0.0;
+        if (kind == 102) { arg[args] = f32_to(v); }        # f
+        if (kind == 100) { arg[args] = _kiran_f64_of(v); }  # d
+        args = args + 1;
+    }
+    return 0;
+}
+
+# Takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    var text = KiranBuf { 0, 0, 0 };
+    var n = 1;
+    while (n > 0) {
+        if (_kiran_buf_reserve(&text, text.len + 65536, 1) == 0) { return 4; }
+        n = sys_read(0, text.ptr + text.len, 65536);
+        if (n > 0) { text.len = text.len + n; }
+    }
+    if (n < 0) { return 5; }
+    var p = text.ptr;
+    var end = p + text.len;
+    while (p < end) {
+        var e = p;
+        while (e < end && load8(e) > 32) { e = e + 1; }
+        name = p;
+        name_len = e - p;
+        args = 0;
+        while (e < end && load8(e) != 10) {
+            while (e < end && load8(e) == 32) { e = e + 1; }
+            var from = e;
+            while (e < end && load8(e) > 32) { e = e + 1; }
+            if (e > from) { read(from, e); }
+        }
+        if (sums() == 0 && wides() == 0) { put("-", 1); }
+        put("\n", 1);
+        p = e + 1;
+    }
+    for (var from = 0; from < said.len; from = from + n) {
+        n = sys_write(1, said.ptr + from, said.len - from);
+        if (n <= 0) { return 2; }
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
