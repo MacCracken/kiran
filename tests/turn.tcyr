@@ -1,0 +1,158 @@
+# turn.tcyr — turns as they are written, an axis and degrees, and as quaternions: there and back again.
+
+var state = 88172645463325252;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# An f64 from -1 to 1.
+fn part(): f64 { return f64_from(below(2000001) - 1000000) / 1000000.0; }
+
+# Whether a quaternion is this one, by the nearest f32s.
+fn is(q: *HQuatf, x: cstring, y: cstring, z: cstring, w: cstring): i64 {
+    var right = _kiran_f32_bits(q.x) == f32_parse(x) && _kiran_f32_bits(q.y) == f32_parse(y);
+    return right && _kiran_f32_bits(q.z) == f32_parse(z) && _kiran_f32_bits(q.w) == f32_parse(w);
+}
+
+# Whether these are an axis and degrees.
+fn says(t: *f64, x: f64, y: f64, z: f64, degrees: f64): i64 {
+    if (t[0] == x && t[1] == y && t[2] == z && t[3] == degrees) { return 1; }
+    var line: u8[120];
+    var out: KiranText;
+    _kiran_text_begin(&out, &line, 120);
+    for (var k = 0; k < 4; k += 1) {
+        _kiran_text_f64(&out, t[k]);
+        _kiran_text_cstr(&out, " ");
+    }
+    println(&line);
+    return 0;
+}
+
+# Turns that can be worked out by hand.
+fn test_set() {
+    test_group("set");
+    var q: HQuatf;
+    assert(kiran_turn_set(&q, 0.0, 0.0, 1.0, 60.0) == 1 && is(&q, "0", "0", "0.5", "0.8660254037844386") == 1,
+        "60 degrees");
+    assert(kiran_turn_set(&q, 0.0, 0.0, 9.0, -60.0) == 1 && is(&q, "0", "0", "-0.5", "0.8660254037844386") == 1,
+        "the other way, by an axis of another length");
+    var root = "0.7071067811865476";
+    assert(kiran_turn_set(&q, 0.0, 2.0, 0.0, 90.0) == 1 && is(&q, "0", root, "0", root) == 1,
+        "a quarter, and both are the same");
+    assert(kiran_turn_set(&q, -1.0, 0.0, 0.0, 180.0) == 1 && is(&q, "-1", "0", "0", "0") == 1, "half around");
+    assert(kiran_turn_set(&q, 1.0, 1.0, 0.0, 90.0) == 1 && is(&q, "0.5", "0.5", "0", "0.7071067811865476") == 1,
+        "between two axes");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, 300.0) == 1 && is(&q, "0.5", "0", "0", "-0.8660254037844386") == 1, "300");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, 360.0) == 1 && is(&q, "0", "0", "0", "-1") == 1, "once around");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, 720.0) == 1 && is(&q, "0", "0", "0", "1") == 1, "twice, as if not at all");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, 720060.0) == 1 && is(&q, "0.5", "0", "0", "0.8660254037844386") == 1,
+        "a thousand times and 60");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, 0.0) == 1 && is(&q, "0", "0", "0", "1") == 1, "by nothing");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, -0.0) == 1 && is(&q, "0", "0", "0", "1") == 1, "with no sign at a 0");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, 540.0) == 1 && is(&q, "-1", "0", "0", "0") == 1, "one and a half");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, -180.0) == 1 && is(&q, "-1", "0", "0", "0") == 1,
+        "half around, the other way");
+    var huge: f64 = f64_parse("1e300");
+    assert(kiran_turn_set(&q, 1.0, 0.0, 0.0, huge) == 1 && is(&q, "0.0", "0", "0", "1.0") == 1, "very often");
+    var tiny: f64 = f64_parse("5e-324");
+    assert(kiran_turn_set(&q, huge, 0.0, 0.0, 60.0) == 1 && is(&q, "0.5", "0", "0", "0.8660254037844386") == 1,
+        "a long axis");
+    assert(kiran_turn_set(&q, 0.0, tiny, 0.0, 60.0) == 1 && is(&q, "0", "0.5", "0", "0.8660254037844386") == 1,
+        "a short one");
+}
+
+# What is no turn.
+fn test_none() {
+    test_group("none");
+    var q: HQuatf;
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = inf - inf;
+    var right = 1;
+    for (var k = 0; k < 8; k += 1) {
+        q.x = 7.0;
+        q.w = 7.0;
+        var got = 1;
+        match k {
+            0 => { got = kiran_turn_set(&q, 0.0, 0.0, 0.0, 60.0); }
+            1 => { got = kiran_turn_set(&q, nan, 1.0, 0.0, 60.0); }
+            2 => { got = kiran_turn_set(&q, 1.0, nan, 0.0, 60.0); }
+            3 => { got = kiran_turn_set(&q, 1.0, 0.0, nan, 60.0); }
+            4 => { got = kiran_turn_set(&q, 1.0, 0.0, 0.0, nan); }
+            5 => { got = kiran_turn_set(&q, 1.0, 0.0, 0.0, inf); }
+            6 => { got = kiran_turn_set(&q, 0.0, -inf, 1.0, 60.0); }
+            _ => { got = kiran_turn_set(&q, inf, -inf, 1.0, 60.0); }
+        }
+        right = right & (got == 0 && is(&q, "0", "0", "0", "1") == 1);
+    }
+    assert(right == 1, "no axis, or a number that is none: not turned");
+    var t: f64[4];
+    t[0] = 9.0;
+    assert(kiran_turn_get(&q, &t) == 0 && says(&t, 0.0, 0.0, 0.0, 0.0) == 1, "and there is nothing to write");
+    q.w = f32_from(0.0);
+    assert(kiran_turn_get(&q, &t) == 0, "four times 0 is no turn");
+    q.w = f32_from(nan);
+    assert(kiran_turn_get(&q, &t) == 0, "nor is a number that is none");
+    q.w = f32_from(1.0);
+    q.y = f32_from(inf);
+    assert(kiran_turn_get(&q, &t) == 0, "or one without end");
+}
+
+# There and back again: the same digits for what somebody writes, and the same quaternion for all.
+fn test_get() {
+    test_group("get");
+    var q: HQuatf;
+    var other: HQuatf;
+    var t: f64[4];
+    kiran_turn_set(&q, 0.0, 0.0, 2.0, 60.0);
+    assert(kiran_turn_get(&q, &t) == 1 && says(&t, 0.0, 0.0, 1.0, 60.0) == 1, "60, and not 59.99999987");
+    kiran_turn_set(&q, 0.0, -1.0, 0.0, 22.5);
+    assert(kiran_turn_get(&q, &t) == 1 && says(&t, 0.0, -1.0, 0.0, 22.5) == 1, "22.5");
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, 12.3456);
+    assert(kiran_turn_get(&q, &t) == 1 && says(&t, 0.0, 0.0, 1.0, 12.3456) == 1, "12.3456");
+    kiran_turn_set(&q, 1.0, 0.0, 0.0, -90.0);
+    assert(kiran_turn_get(&q, &t) == 1 && says(&t, -1.0, 0.0, 0.0, 90.0) == 1, "-90 is 90 around the other end");
+    kiran_turn_set(&q, 1.0, 0.0, 0.0, 360.0);
+    assert(kiran_turn_get(&q, &t) == 1 && says(&t, 0.0, 0.0, 1.0, 360.0) == 1, "once around has no axis left");
+    var wrong = 0;
+    var long = 0;
+    for (var i = 0; i < 360; i += 1) {
+        kiran_turn_set(&q, 0.0, 1.0, 0.0, f64_from(i));
+        var turned = kiran_turn_get(&q, &t);
+        if (turned != (i > 0) || (i > 0 && (t[3] != f64_from(i) || t[1] != 1.0))) { long = long + 1; }
+    }
+    assert_eq(long, 0, "every whole number of degrees");
+    for (var i = 0; i < 20000; i += 1) {
+        kiran_turn_set(&q, part(), part(), part(), part() * 720.0);
+        kiran_turn_get(&q, &t);
+        kiran_turn_set(&other, t[0], t[1], t[2], t[3]);
+        wrong = wrong + (memeq(&q, &other, sizeof(HQuatf)) == 0);
+    }
+    assert_eq(wrong, 0, "20,000 turns, each to the last bit");
+    # One that is not of length 1 is the turn that it stands for.
+    q.x = 0.0;
+    q.y = 0.0;
+    q.z = f32_from(1.0);
+    q.w = f32_from(1.0);
+    assert(kiran_turn_get(&q, &t) == 1 && says(&t, 0.0, 0.0, 1.0, 90.0) == 1, "a quaternion of another length");
+    q.w = f32_from(3.0);
+    kiran_turn_get(&q, &t);
+    kiran_turn_set(&other, t[0], t[1], t[2], t[3]);
+    assert(is(&other, "0", "0", "0.31622776601683794", "0.9486832980505138") == 1, "whose numbers aren't alike");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_set();
+    test_none();
+    test_get();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

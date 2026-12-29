@@ -24,6 +24,7 @@ FAULTS = [
     ("follow.follow", "the exponential, off by 2^-90", "exact.py", "return _down(low, 1 << (q - p)), _up(high, 1 << (q - p))\n    return Real(bounds)\n\n\ndef _atanh",
      "off = 1 << max(q - 90, 0)\n        return _down(low + off, 1 << (q - p)), _up(high + off, 1 << (q - p))\n    return Real(bounds)\n\n\ndef _atanh"),
     ("scene.number_f32", "a decimal that is rounded twice", "refs.py", 'def _(decimal):\n    return [decimal]\n\n\n@ref("scene.number_f64"', 'def _(decimal):\n    return [F64.value(F64.nearest(decimal))]\n\n\n@ref("scene.number_f64"'),
+    ("turn.set", "a turn past half around, the other way", "refs.py", "if 180 < degrees < 540", "if 180 < degrees < 360"),
     ("world.order", "the last system that is ready in place of the first", "refs.py", "u = heapq.heappop(ready)[1]", "u = ready.pop()[1]"),
     ("world.order", "a circle that takes everybody's rules", "refs.py", "sum(part[u] != part[v] and v in later[u]", "sum(len(set(part.values())) == n and v in later[u]"),
 ]

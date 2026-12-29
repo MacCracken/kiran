@@ -1,0 +1,292 @@
+# reload.tcyr — scenes and shaders whose files change while the game runs. Everything is made in a folder of the
+# test's own below build/, and taken away again.
+
+var err = 0;                                               # a KiranError
+var top = 0;                                               # that folder, a C string: build/reload-123
+var level = 0;                                             # a file in it
+var world = 0;                                             # a KiranWorld
+var it = 0;                                                # a KiranSceneReloader
+var roots = 0;                                             # who was at the top of the last scene
+
+# A path in the test's folder.
+fn in_top(name: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, top);
+    str_builder_add_cstr(sb, "/");
+    str_builder_add_cstr(sb, name);
+    return str_cstr(str_builder_build(sb));
+}
+# Writes a file.
+fn write(path: cstring, text: cstring): i64 { return file_write_all(path, text, strlen(text)); }
+
+# A new world and a new reloader.
+fn anew(): i64 {
+    if (world != 0) {
+        kiran_world_free(world);
+        kiran_scene_reloader_drop(it);
+    }
+    var t, w = kiran_world_new(err);
+    world = w;
+    return kiran_scene_reloader_init(it);
+}
+
+# Loads the level. Returns how many are at its top, or -1.
+fn load(): i64 {
+    var t, v = kiran_scene_reloader_load(it, world, level, default_alloc(), err);
+    if (t == Err) { return -1; }
+    roots = v;
+    return vec_len(roots);
+}
+# Loads again what has changed. Returns how many scenes, or -1.
+fn poll(): i64 {
+    var t, v = kiran_scene_reloader_poll(it, world, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# How many there are in the world.
+fn many(): i64 { return kiran_entity_count(world); }
+# How many files are watched.
+fn watched(): i64 { return kiran_watcher_count(kiran_scene_reloader_watcher(it)); }
+# Whether the last error is the level's path, with this behind it.
+fn said(what: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, level);
+    str_builder_add_cstr(sb, what);
+    if (str_eq_cstr(str_builder_build(sb), kiran_error_text(err)) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+const AB = "name = \"L\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n";
+
+# rust src/reload.rs: scene_reloader_new, scene_reloader_load_nonexistent, reload_replaces_whole_scene
+fn test_scene() {
+    test_group("a scene");
+    anew();
+    assert(watched() == 0 && poll() == 0, "none at first");
+    var t, v = kiran_scene_reloader_load(it, world, "/nonexistent/scene.toml", 0, err);
+    assert(t == Err && v == KIRAN_ERR_FILE && watched() == 0, "a file that isn't there");
+    write(level, AB);
+    assert(load() == 1 && many() == 2 && kiran_scene_reloader_has(it, level) == 1, "two entities");
+    var first = vec_get(roots, 0);
+    assert(load() == 1 && many() == 2 && watched() == 1, "loaded again it is there once");
+    assert(kiran_is_alive(world, first) == 0 && poll() == 0, "with others, and nothing has changed");
+    write(level, "name = ");
+    assert(poll() == -1 && many() == 2, "a broken file changes nothing");
+    assert(said(": line 1: expected a value") == 1, "and says so");
+    assert(poll() == 0 && load() == -1 && many() == 2 && kiran_scene_reloader_has(it, level) == 1,
+        "once, or when asked for");
+    write(level, "name = \"L\"\n[[entities]]\nname = \"C\"\n");
+    assert(poll() == 1 && many() == 1 && poll() == 0, "then it is right again");
+    write(level, "name = \"Nobody\"\n");
+    assert(poll() == 1 && many() == 0, "a scene with nobody in it");
+    write(level, AB);
+    assert(poll() == 1 && many() == 2, "and back");
+}
+
+# rust src/reload.rs: failed_first_load_is_not_watched
+fn test_first() {
+    test_group("a first load that fails");
+    anew();
+    write(level, "name = ");
+    assert(load() == -1 && watched() == 0 && kiran_scene_reloader_has(it, level) == 0, "isn't watched");
+    write(level, AB);
+    assert(poll() == 0 && load() == 1, "until it is right");
+}
+
+# rust src/reload.rs: reload_keeps_what_the_game_attached
+fn test_attached() {
+    test_group("what the game has hung on them");
+    anew();
+    write(level, "name = \"L\"\n[[entities]]\nname = \"Player\"\n[[entities.children]]\nname = \"Sword\"\n"
+        + "[[entities]]\nname = \"Shield\"\n");
+    load();
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, vec_get(roots, 0));
+    var sword = vec_get(c.list, 0);
+    var t, visitor = kiran_spawn(world, err);
+    kiran_set_parent(world, visitor, sword, err);
+    kiran_despawn(world, vec_get(roots, 1), err);          # one root is gone already
+    assert(load() == 2 && many() == 4, "all others are new");
+    assert(kiran_is_alive(world, visitor) == 1 && kiran_has<KiranParent>(world, visitor) == 0, "that stays, on nobody");
+    # Whoever led the way is gone, and the others are found all the same.
+    kiran_despawn(world, vec_get(roots, 0), err);
+    assert(load() == 2 && many() == 4, "without the first one of all");
+}
+
+# rust src/reload.rs: reload_rejects_link_out_of_cwd
+fn test_link() {
+    test_group("a link");
+    anew();
+    write(level, "name = \"L\"\n[[entities]]\nname = \"A\"\n");
+    load();
+    xunlink(level);
+    assert(xsymlink("/", level) == 0, "that leads out, in place of the file");
+    assert(poll() == -1 && many() == 1, "isn't followed");
+    assert(memeq(kiran_error_text(err), "this path leads out of the working directory: ", 45) == 1, "and says so");
+    if (xunlink(level) != 0) { xrmdir(level); }
+}
+
+# Several scenes, of which one is broken: the others are loaded all the same.
+fn test_several() {
+    test_group("several");
+    anew();
+    var other = in_top("other.cyml");
+    var third = in_top("third.toml");
+    var one = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n";
+    write(level, AB);
+    write(other, one);
+    write(third, AB);
+    load();
+    var t, v = kiran_scene_reloader_load(it, world, other, 0, err);
+    var u, x = kiran_scene_reloader_load(it, world, third, 0, err);
+    assert(t == Ok && v == 0 && u == Ok && x == 0 && many() == 5 && watched() == 3, "three, in both formats");
+    write(level, "name = \"L\"\n[[entities]]\nnme = \"A\"\n");
+    write(other, "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[[entries]]\nkind = \"entity\"\n"
+        + "id = \"b\"\n");
+    write(third, "name = ");
+    assert(poll() == -1 && many() == 6, "one is loaded, two aren't");
+    assert(said(": line 3: name is missing") == 1, "and the first of them is told");
+    write(level, AB);
+    write(third, "name = \"L\"\n");
+    assert(poll() == 2 && many() == 4, "until they are right");
+    xunlink(other);
+    xunlink(third);
+}
+
+# Without memory nothing changes.
+fn test_memory() {
+    test_group("memory");
+    write(level, AB);
+    var n = 0;
+    var done = 0;
+    var right = 1;
+    while (done == 0 && n < 200) {
+        right = right & anew();
+        fl_fail_after(n);
+        var got = load();
+        fl_fail_after(-1);
+        if (got == 1) { done = 1; } else {
+            right = right & (load64(err) == KIRAN_ERR_OUT_OF_MEMORY && many() == 0 && watched() == 0);
+            n = n + 1;
+        }
+    }
+    assert(right == 1 && done == 1 && n > 20, "a first load");
+    n = 0;
+    done = 0;
+    while (done == 0 && n < 200) {
+        fl_fail_after(n);
+        var got = load();
+        fl_fail_after(-1);
+        if (got == 1) { done = 1; } else {
+            right = right & (load64(err) == KIRAN_ERR_OUT_OF_MEMORY && many() == 2 && watched() == 1);
+            n = n + 1;
+        }
+    }
+    assert(right == 1 && done == 1 && n > 5 && many() == 2, "and one more");
+    var r: KiranSceneReloader;
+    var begun = 0;
+    for (n = 0; n < 50 && begun == 0; n += 1) {
+        fl_fail_after(n);
+        begun = kiran_scene_reloader_init(&r);
+        fl_fail_after(-1);
+    }
+    assert(begun == 1 && n > 4, "or it doesn't even begin");
+    kiran_scene_reloader_drop(&r);
+}
+
+# How many shaders have changed, and are told to the world.
+fn notify(r: *KiranShaderReloader): i64 {
+    var t, v = kiran_shader_reloader_notify(r, world, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+
+# rust src/reload.rs: shader_reloader_new, shader_reloader_default, shader_reloader_watch_file
+# rust src/reload.rs: shader_reloader_watch_nonexistent
+# rust src/reload.rs: shader_reloader_poll_and_notify, shader_changed_event, shader_reloader_as_world_resource
+# rust src/reload.rs: shader_reloader_watch_directory_empty, shader_changes_wait_for_event_bus
+fn test_shaders() {
+    test_group("shaders");
+    anew();
+    var own: KiranShaderReloader;
+    assert(kiran_shader_reloader_init(&own) == 1 && kiran_shader_reloader_count(&own) == 0, "none at first");
+    var t, v = kiran_set_resource(world, &own, err);
+    var r: *KiranShaderReloader = kiran_resource<KiranShaderReloader>(world);
+    assert(t == Ok && kiran_shader_reloader_count(r) == 0, "a resource of the world");
+    t, v = kiran_shader_reloader_watch(r, "/nonexistent/shader.wgsl", err);
+    assert(t == Err && v == KIRAN_ERR_FILE, "one that isn't there");
+    t, v = kiran_shader_reloader_watch_folder(r, "src", err);
+    assert(t == Ok && v == 0, "a folder without any");
+    t, v = kiran_shader_reloader_watch_folder(r, "nowhere", err);
+    assert(t == Err && v == KIRAN_ERR_FILE && streq(kiran_error_text(err), "this folder can't be read: nowhere") == 1,
+        "or none");
+    var b = in_top("b.wgsl");
+    var a = in_top("a.wgsl");
+    var not = in_top("a.wgsl.txt");
+    var bare = in_top(".wgsl");
+    write(b, "one");
+    write(a, "one");
+    write(not, "one");
+    write(bare, "one");
+    t, v = kiran_shader_reloader_watch_folder(r, top, err);
+    assert(t == Ok && v == 2 && kiran_shader_reloader_count(r) == 2, "a folder with two");
+    assert(vec_len(kiran_shader_reloader_poll(r)) == 0, "that haven't changed");
+    write(a, "longer");
+    write(b, "longer");
+    assert(notify(r) == 0, "nobody to tell");
+    var events: KiranEvents;
+    assert(kiran_events_init(&events) == 1, "events");
+    kiran_set_resource(world, &events, err);
+    assert(notify(r) == 2, "and then there is");
+    var bus: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    assert(kiran_drain<KiranShaderChanged>(bus) == 2, "two events");
+    var one: *KiranShaderChanged = kiran_drained<KiranShaderChanged>(bus, 0);
+    var two: *KiranShaderChanged = kiran_drained<KiranShaderChanged>(bus, 1);
+    assert(str_eq_cstr(one.path, a) == 1 && str_eq_cstr(two.path, b) == 1, "by their names");
+    assert(notify(r) == 0 && kiran_drain<KiranShaderChanged>(bus) == 0, "once");
+    # Who couldn't be told for lack of memory is told the next time.
+    write(a, "longer still");
+    write(b, "longer still");
+    fl_fail_after(0);
+    var none = notify(r);
+    fl_fail_after(-1);
+    assert(none == -1 && load64(err) == KIRAN_ERR_OUT_OF_MEMORY, "no memory");
+    assert(notify(r) == 2 && notify(r) == 0, "the next time there is");
+    fl_fail_after(1);
+    t, v = kiran_shader_reloader_watch_folder(r, "docs", err);
+    fl_fail_after(-1);
+    assert(t == Ok && v == 0, "a folder needs memory only for what it has");
+    xunlink(a);
+    xunlink(b);
+    xunlink(not);
+    xunlink(bare);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    it = alloc(sizeof(KiranSceneReloader));
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/reload-");
+    str_builder_add_int(sb, sys_getpid());
+    top = str_cstr(str_builder_build(sb));
+    level = in_top("level.toml");
+    xmkdir_p(top, 0x1C0);
+    test_scene();
+    test_first();
+    test_attached();
+    test_link();
+    test_several();
+    test_memory();
+    test_shaders();
+    kiran_world_free(world);
+    kiran_scene_reloader_drop(it);
+    xunlink(level);
+    assert(xrmdir(top) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

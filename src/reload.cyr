@@ -1,0 +1,293 @@
+# reload.cyr — scenes and shaders that are changed while the game runs.
+#
+#     kiran_scene_reloader_load(&scenes, world, "levels/one.cyml", 0, &err)?;
+#     ...
+#     var t, many = kiran_scene_reloader_poll(&scenes, world, &err);       # now and then
+#     if (t == Err) { println(kiran_error_text(&err)); }                   # levels/one.cyml: line 3: ...
+#
+# A scene whose file has changed is spawned anew, and what the earlier version had spawned goes. If the file can't be
+# loaded, all stays as it is until it changes once more. Who wants to keep the entities that are still in it calls
+# kiran_scene_update.
+
+# ── scenes ────────────────────
+
+# A scene and its file: `group` is the first entity that it has spawned, or none.
+struct KiranReloaded { path: Str; group; }
+
+# The scenes, a vec of the KiranReloaded, and their files.
+# rust src/reload.rs: SceneReloader
+struct KiranSceneReloader { watcher: KiranWatcher; scenes; }
+
+# An address as a scene.
+#inline
+fn _kiran_reloaded(p): *KiranReloaded { return p; }
+
+# Its files, to look at and not to change.
+# rust src/reload.rs: SceneReloader::watcher
+#must_use
+fn kiran_scene_reloader_watcher(r: *KiranSceneReloader): *KiranWatcher {
+    var p = r;
+    return p + offsetof(KiranSceneReloader, watcher);
+}
+
+# Begins without any. Returns 1, or 0 without memory.
+# rust src/reload.rs: SceneReloader::new, SceneReloader::default
+#must_use
+fn kiran_scene_reloader_init(r: *KiranSceneReloader): i64 {
+    r.scenes = 0;
+    if (kiran_watcher_init(kiran_scene_reloader_watcher(r)) == 0) { return 0; }
+    r.scenes = vec_with_capacity_a(fl_allocator(), 0);
+    if (r.scenes != 0) { return 1; }
+    kiran_scene_reloader_drop(r);
+    return 0;
+}
+
+# Gives the memory back. The entities stay in their world.
+fn kiran_scene_reloader_drop(r: *KiranSceneReloader): i64 {
+    if (r.scenes != 0) {
+        for (var i = 0; i < vec_len(r.scenes); i += 1) { _kiran_reloaded_free(_kiran_reloaded(vec_get(r.scenes, i))); }
+    }
+    vec_free_a(fl_allocator(), r.scenes);
+    r.scenes = 0;
+    return kiran_watcher_drop(kiran_scene_reloader_watcher(r));
+}
+
+# Gives one back.
+fn _kiran_reloaded_free(one: *KiranReloaded): i64 {
+    _kiran_text_free(one.path);
+    return fl_free(one);
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranSceneReloader {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSceneReloader"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_scene_reloader_drop; }
+}
+
+# The scene of the file at `path`, or 0.
+#must_use
+fn _kiran_reloader_find(r: *KiranSceneReloader, path: Str): *KiranReloaded {
+    for (var i = 0; i < vec_len(r.scenes); i += 1) {
+        var one: *KiranReloaded = _kiran_reloaded(vec_get(r.scenes, i));
+        if (str_eq(one.path, path) == 1) { return one; }
+    }
+    return _kiran_reloaded(0);
+}
+
+# Whether the scene in the file at `path` is one of them.
+# rust src/reload.rs: SceneReloader::is_watching
+#must_use
+fn kiran_scene_reloader_has(r: *KiranSceneReloader, path: cstring): i64 {
+    var name = Str { path, strlen(path) };
+    return _kiran_reloader_find(r, &name) != 0;
+}
+
+# Loads the file of `one`, spawns what is in it, and takes away what an earlier version had spawned. `Ok` with a vec
+# of those at the top in the memory of `a`, or with 0 for `a` = 0. `Err`, and nothing has changed.
+fn _kiran_reload(w: *KiranWorld, one: *KiranReloaded, a, err: *KiranError): Result {
+    # The file may be a link to somewhere else by now.
+    kiran_asset_path_check(one.path, err)?;
+    var s = kiran_scene_load_file(_kiran_text_c(one.path), err)?;
+    var group = one.group;
+    var t, v = _kiran_scene_replace(w, s, &group, a, err);
+    kiran_scene_free(s);
+    if (t == Err) { return Err(v); }
+    one.group = group;
+    return Ok(v);
+}
+
+# Loads the scene in the file at `path`, spawns it, and watches the file from then on. `Ok` with a vec of the entities
+# at its top in the memory of `a`, or with 0 for `a` = 0. If it was loaded before, the entities that came from it go;
+# what the game has hung on them itself stays, and hangs on nobody then.
+#
+# `Err` when the path leaves the working directory (kiran_asset_path_check), when the scene can't be loaded or
+# spawned, or without memory. Then nothing has changed, and a file that wasn't watched before isn't now.
+# rust src/reload.rs: SceneReloader::load_and_watch
+fn kiran_scene_reloader_load(r: *KiranSceneReloader, w: *KiranWorld, path: cstring, a, err: *KiranError): Result {
+    var watcher: *KiranWatcher = kiran_scene_reloader_watcher(r);
+    # First watched, and then read: what changes in between is seen at the next look.
+    kiran_watcher_watch(watcher, path, err)?;
+    var name = Str { path, strlen(path) };
+    var one: *KiranReloaded = _kiran_reloader_find(r, &name);
+    if (one != 0) { return _kiran_reload(w, one, a, err); }
+    var t = Err;
+    var v = KIRAN_ERR_OUT_OF_MEMORY;
+    one = _kiran_reloaded(fl_alloc(sizeof(KiranReloaded)));
+    if (one == 0) { _kiran_fail_memory(err); } else {
+        one.group = KIRAN_ENTITY_NONE;
+        one.path = _kiran_text_copy(&name);
+        if (one.path == 0 || vec_reserve_a(fl_allocator(), r.scenes, 1) < 0) { _kiran_fail_memory(err); }
+        else { t, v = _kiran_reload(w, one, a, err); }
+        if (t == Ok) {
+            vec_push(r.scenes, one);
+            return Ok(v);
+        }
+        _kiran_reloaded_free(one);
+    }
+    kiran_watcher_unwatch(watcher, path);
+    return Err(v);
+}
+
+# Tells of a scene that was loaded again, or of one that couldn't be, for `err` = 0 or not.
+fn _kiran_reload_told(path: Str, err: *KiranError): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    if (err == 0) { _kiran_event(&e, SK_INFO, "kiran::reload", "a scene is loaded again"); }
+    else { _kiran_event(&e, SK_WARN, "kiran::reload", "a scene can't be loaded again"); }
+    _kiran_event_bytes(&e, "path", str_data(path), str_len(path));
+    if (err != 0) { _kiran_event_bytes(&e, "error", kiran_error_text(err), strlen(kiran_error_text(err))); }
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Looks at the files of all scenes and loads those again that have changed. `Ok` with how many. A scene that can't be
+# loaded keeps its entities, and is tried again when its file changes once more; the others are loaded all the same,
+# and `Err` tells of the first of them.
+# rust src/reload.rs: SceneReloader::poll_and_reload
+fn kiran_scene_reloader_poll(r: *KiranSceneReloader, w: *KiranWorld, err: *KiranError): Result {
+    var changed = kiran_watcher_poll(kiran_scene_reloader_watcher(r));
+    var many = 0;
+    var bad = KIRAN_ERR_NONE;
+    for (var i = 0; i < vec_len(changed); i += 1) {
+        var path: Str = vec_get(changed, i);
+        var one: *KiranReloaded = _kiran_reloader_find(r, path);
+        if (one == 0) { continue; }
+        var why: KiranError;
+        var t, v = _kiran_reload(w, one, 0, &why);
+        if (t == Ok) {
+            many = many + 1;
+            _kiran_reload_told(path, _kiran_as<KiranError>(0));
+            continue;
+        }
+        _kiran_reload_told(path, &why);
+        if (bad != KIRAN_ERR_NONE) { continue; }
+        bad = v;
+        if (err != 0) { memcpy(err, &why, sizeof(KiranError)); }
+    }
+    if (bad != KIRAN_ERR_NONE) { return Err(bad); }
+    return Ok(many);
+}
+
+# ── shaders ────────────────────
+
+# That a shader's file has changed: an event.
+# rust src/reload.rs: ShaderChanged
+struct KiranShaderChanged { path: Str; }
+
+# Gives its path back.
+fn _kiran_shader_changed_drop(e: *KiranShaderChanged): i64 { return _kiran_text_free(e.path); }
+
+impl KiranComponent for KiranShaderChanged {
+    # Its name.
+    fn component_name(self): cstring { return "KiranShaderChanged"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_shader_changed_drop; }
+}
+
+# The files of shaders.
+# rust src/reload.rs: ShaderReloader
+struct KiranShaderReloader { watcher: KiranWatcher; }
+
+# Its files.
+#inline
+fn _kiran_shader_watcher(r: *KiranShaderReloader): *KiranWatcher { return r; }
+
+# Begins without any. Returns 1, or 0 without memory.
+# rust src/reload.rs: ShaderReloader::new, ShaderReloader::default
+#must_use
+fn kiran_shader_reloader_init(r: *KiranShaderReloader): i64 { return kiran_watcher_init(_kiran_shader_watcher(r)); }
+
+# Gives the memory back.
+fn kiran_shader_reloader_drop(r: *KiranShaderReloader): i64 { return kiran_watcher_drop(_kiran_shader_watcher(r)); }
+
+# It can be a resource of the world.
+impl KiranComponent for KiranShaderReloader {
+    # Its name.
+    fn component_name(self): cstring { return "KiranShaderReloader"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_shader_reloader_drop; }
+}
+
+# Watches the shader at `path`. See kiran_watcher_watch.
+# rust src/reload.rs: ShaderReloader::watch
+fn kiran_shader_reloader_watch(r: *KiranShaderReloader, path: cstring, err: *KiranError): Result {
+    return kiran_watcher_watch(_kiran_shader_watcher(r), path, err);
+}
+
+# Watches all shaders in the folder at `path`, files whose names end with .wgsl, in the order of their names, and none
+# in the folders below it. `Ok` with how many; one that can't be watched is passed over. `Err` when the folder can't
+# be read, or without memory.
+# rust src/reload.rs: ShaderReloader::watch_directory
+fn kiran_shader_reloader_watch_folder(r: *KiranShaderReloader, path: cstring, err: *KiranError): Result {
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_shaders_in(r, al, path, err);
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# See kiran_shader_reloader_watch_folder.
+fn _kiran_shaders_in(r: *KiranShaderReloader, al, path: cstring, err: *KiranError): Result {
+    var names = _kiran_folder_names(al, path, err)?;
+    var many = 0;
+    for (var i = 0; i < vec_len(names); i += 1) {
+        var name: cstring = vec_get(names, i);
+        var n = strlen(name);
+        if (n < 6 || memeq(name + n - 5, ".wgsl", 5) == 0) { continue; }
+        var sb = str_builder_new_a(al);
+        var right = sb != 0;
+        right = right && str_builder_add_cstr_a(al, sb, path) == 0 && str_builder_putc_a(al, sb, 47) == 0;
+        right = right && str_builder_add_cstr_a(al, sb, name) == 0;
+        var full: Str = 0;
+        if (right) { full = str_builder_build_a(al, sb); }
+        if (full == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_shader_reloader_watch(r, _kiran_text_c(full), 0);
+        if (t == Ok) { many = many + 1; }
+        elif (v == KIRAN_ERR_OUT_OF_MEMORY) { return _kiran_fail_memory(err); }
+    }
+    return Ok(many);
+}
+
+# Looks at all of them. Returns a vec with the paths of those that have changed. See kiran_watcher_poll.
+# rust src/reload.rs: ShaderReloader::poll_changes
+fn kiran_shader_reloader_poll(r: *KiranShaderReloader): i64 { return kiran_watcher_poll(_kiran_shader_watcher(r)); }
+
+# Looks at all of them, and publishes a KiranShaderChanged for each that has changed to the KiranEvents of the world.
+# `Ok` with how many. Without a KiranEvents it does nothing, and they are told once there is one. `Err` without
+# memory; those that couldn't be told are told the next time.
+# rust src/reload.rs: ShaderReloader::poll_and_notify
+fn kiran_shader_reloader_notify(r: *KiranShaderReloader, w: *KiranWorld, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var changed = kiran_shader_reloader_poll(r);
+    for (var i = 0; i < vec_len(changed); i += 1) {
+        var path: Str = vec_get(changed, i);
+        var e = KiranShaderChanged { _kiran_text_copy(path) };
+        var t = Err;
+        var v = KIRAN_ERR_OUT_OF_MEMORY;
+        if (e.path == 0) { _kiran_fail_memory(err); } else { t, v = kiran_publish(events, &e, err); }
+        if (t == Err) {
+            _kiran_text_free(e.path);
+            for (var k = i; k < vec_len(changed); k += 1) {
+                _kiran_watcher_again(_kiran_shader_watcher(r), vec_get(changed, k));
+            }
+            return Err(v);
+        }
+        #ifdef KIRAN_LOGGING
+        var told: KiranEvent;
+        _kiran_event(&told, SK_INFO, "kiran::reload", "a shader has changed");
+        _kiran_event_bytes(&told, "path", str_data(path), str_len(path));
+        _kiran_event_end(&told);
+        #endif
+    }
+    return Ok(vec_len(changed));
+}
+
+# How many there are.
+# rust src/reload.rs: ShaderReloader::watch_count
+#must_use
+fn kiran_shader_reloader_count(r: *KiranShaderReloader): i64 { return kiran_watcher_count(_kiran_shader_watcher(r)); }

@@ -360,7 +360,7 @@ is shown to the maintainer before the milestone that builds it.
 
 - [x] **4.1 Transforms and hierarchy** (2026-12-29). Each element of a matrix is the f32 nearest to the exact one, at the end of any chain. *C17, C33, C42, C52*
 - [x] **4.2 Reading scenes** (2026-12-29): a scene from its file into a world, with prefabs, and whole or not at all; a list of its mistakes; handlers for physics and sound; paths that may not leave the working directory. An entity's place is a `KiranTransform`, seen from whom it hangs on, and there is no `Position` (the maintainer). *C5, C76, C77*
-- [ ] **4.3 Writing scenes, hot reload, the watcher**, and the scene fuzzer.
+- [x] **4.3 Writing scenes, hot reload, the watcher** (2026-12-29), and a fuzzer that holds each updated world against one in which the new scene is spawned. Scenes can say how somebody is turned and how large (the maintainer).
 
 ### M5 — Core complete (1,648 lines, 134 tests)
 

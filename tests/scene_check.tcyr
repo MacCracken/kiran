@@ -117,6 +117,13 @@ fn test_things() {
     assert(is(0, "prefab 'p': material.color is too large, or no number: [0.0, 0.0, nan, 1.0]") == 1, "its color");
     assert(is(1, "prefab 'p': material.metallic is too large, or no number: inf") == 1, "how much of a metal it is");
     assert(is(2, "prefab 'p': material.roughness is too large, or no number: nan") == 1, "how rough");
+    assert(mistakes(joined(head, "turn = [0, 0, 0, 60]\nsize = [0, -1, 2]\n"), KIRAN_SCENE_CYML) == 1, "a turn");
+    assert(is(0, "prefab 'p': turn has no axis") == 1, "around nothing");
+    assert(mistakes(joined(head, "turn = [0, 1, 0, nan]\nsize = [1, 1, 1e39]\n"), KIRAN_SCENE_CYML) == 2,
+      "or by nothing");
+    assert(is(0, "prefab 'p': turn is too large, or no number: [0.0, 1.0, 0.0, nan]") == 1, "a turn that is no number");
+    assert(is(1, "prefab 'p': size is too large, or no number: [1.0, 1.0, inf]") == 1, "and a size without end");
+    assert(mistakes(joined(head, "turn = [0, 1, 0, 1e9]\n"), KIRAN_SCENE_CYML) == 0, "a turn of many times around");
     assert(mistakes(joined(head, "[material]\ncolor = [-1, 2, 0.1, 1]\nmetallic = 5\n"), KIRAN_SCENE_CYML) == 0,
       "or just odd");
     head = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"e\"\n[sound]\nsource = \"a\"\n";

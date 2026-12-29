@@ -35,10 +35,10 @@ Found during the hardening pass. Each needs a design decision or an upstream cha
 
 ### Scenes and physics
 
-- [ ] **Prefab overrides** — an entity cannot set a field of its prefab back to the
-      default value, such as a position at the origin.
-- [ ] **Position sync** — `PhysicsPosition` is separate from the scene's `Position`
-      and `Transform`; games copy it themselves, also before `save_scene`.
+- [ ] **Prefab overrides** — an entity can't take a light, tags or a surface of its prefab
+      away. Its place, turn and size it can set to anything since the port's phase 4.2.
+- [ ] **Position sync** — `PhysicsPosition` is separate from the `KiranTransform`; games copy
+      it themselves, also before a scene is saved.
 - [ ] **Hot reload** — an entity that the game attached to a replaced one stays, but
       without a parent.
 

@@ -1,0 +1,89 @@
+# origin.cyr — what an entity from a scene remembers of its entry there: whose it is, what it is called in the file,
+# and the sound, the body and the place that it has there. By that a changed scene finds its entities again
+# (scene_update.cyr), and a saved one keeps its ids and its digits (scene_save.cyr).
+
+# `root` is the entity at the top of its tree in the scene, or itself, and leads there even when those in between are
+# gone. `parent` is whom it hangs on in the scene; the game may have hung it elsewhere since. `index` says where it
+# stands among the others, and `group` is the first entity of all that were spawned together. `called` is its id in
+# the file, and `id` is 1, or else its name. `sound` and `physics` are copies, or 0. `position` and `turn` are where
+# the file or its prefab puts it, and `turned` and `sized` whether they give a turn and a size.
+struct KiranSceneOrigin {
+    root; parent; index; group;
+    called: Str; id;
+    sound: *KiranSoundDef; physics: *KiranPhysicsDef;
+    position: f64[3]; turn: f64[4]; turned; sized;
+}
+
+# A copy of a sound with texts of its own, or 0 without memory.
+#must_use
+fn _kiran_sound_copy(from: *KiranSoundDef): *KiranSoundDef {
+    var m: *KiranSoundDef = _kiran_sound_def(fl_alloc(sizeof(KiranSoundDef)));
+    if (m == 0) { return m; }
+    memcpy(m, from, sizeof(KiranSoundDef));
+    m.source = _kiran_text_copy(from.source);
+    if (m.source != 0) { return m; }
+    fl_free(m);
+    return _kiran_sound_def(0);
+}
+
+# Gives such a copy back. It may be 0.
+fn _kiran_sound_free(m: *KiranSoundDef): i64 {
+    if (m == 0) { return 0; }
+    _kiran_text_free(m.source);
+    return fl_free(m);
+}
+
+# Whether two sounds are the same. Both may be 0.
+#must_use
+fn _kiran_sound_same(a: *KiranSoundDef, b: *KiranSoundDef): i64 {
+    if (a == 0 || b == 0) { return a == b; }
+    if (_kiran_f32_bits(a.volume) != _kiran_f32_bits(b.volume)) { return 0; }
+    return a.spatial == b.spatial && a.looping == b.looping && str_eq(a.source, b.source) == 1;
+}
+
+# A copy of a body with texts of its own, or 0 without memory.
+#must_use
+fn _kiran_physics_copy(from: *KiranPhysicsDef): *KiranPhysicsDef {
+    var m: *KiranPhysicsDef = _kiran_physics_def(fl_alloc(sizeof(KiranPhysicsDef)));
+    if (m == 0) { return m; }
+    memcpy(m, from, sizeof(KiranPhysicsDef));
+    m.body_type = _kiran_text_copy(from.body_type);
+    m.shape = _kiran_text_copy(from.shape);
+    if (m.body_type != 0 && m.shape != 0) { return m; }
+    _kiran_physics_free(m);
+    return _kiran_physics_def(0);
+}
+
+# Gives such a copy back. It may be 0.
+fn _kiran_physics_free(m: *KiranPhysicsDef): i64 {
+    if (m == 0) { return 0; }
+    _kiran_text_free(m.body_type);
+    _kiran_text_free(m.shape);
+    return fl_free(m);
+}
+
+# Whether two bodies are the same, wherever they are. Both may be 0.
+#must_use
+fn _kiran_physics_same(a: *KiranPhysicsDef, b: *KiranPhysicsDef): i64 {
+    if (a == 0 || b == 0) { return a == b; }
+    if (str_eq(a.body_type, b.body_type) == 0 || str_eq(a.shape, b.shape) == 0) { return 0; }
+    var from = offsetof(KiranPhysicsDef, has);
+    var p = a;
+    var q = b;
+    return memeq(p + from, q + from, sizeof(KiranPhysicsDef) - from) == 1;
+}
+
+# Gives back what it owns.
+fn _kiran_origin_drop(o: *KiranSceneOrigin): i64 {
+    _kiran_text_free(o.called);
+    _kiran_sound_free(o.sound);
+    return _kiran_physics_free(o.physics);
+}
+
+# A component.
+impl KiranComponent for KiranSceneOrigin {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSceneOrigin"; }
+    # What gives the copies back.
+    fn component_drop(self): i64 { return &_kiran_origin_drop; }
+}

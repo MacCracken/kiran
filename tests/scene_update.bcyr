@@ -1,0 +1,100 @@
+# scene_update.bcyr — what it costs to save a world as a scene, to bring a changed scene into it, and to look whether
+# files have changed.
+
+var world = 0;
+var roots = 0;
+var same = 0;                                              # KiranSceneDefs
+var other = 0;
+var watcher = 0;
+var q = 0;                                                 # an HQuatf
+var turn: f64[4];
+
+# A scene of 100 entities, each with a light of this much, and every tenth with a child.
+fn scene(light): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"Bench\"\n");
+    for (var i = 0; i < 100; i += 1) {
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"entity\"\nid = \"e");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\"\nposition = [");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, ", 0.1, 0]\nturn = [0, 1, 0, ");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "]\nlight_intensity = ");
+        str_builder_add_int(sb, light);
+        str_builder_add_cstr(sb, "\n");
+        if (i % 10 == 1) {
+            str_builder_add_cstr(sb, "parent = \"e");
+            str_builder_add_int(sb, i - 1);
+            str_builder_add_cstr(sb, "\"\n");
+        }
+    }
+    var text: Str = str_builder_build(sb);
+    var t, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_CYML, 0);
+    return s;
+}
+
+# Saves the 100.
+fn save() {
+    var al = arena_allocator_growable(65536);
+    var t, v = kiran_scene_save(world, roots, str_from_a(al, "S"), KIRAN_SCENE_CYML, al, 0);
+    return arena_free(allocator_state(al));
+}
+# Updates the 100 to what they are, and to another light.
+fn update() {
+    var t, v = kiran_scene_update(world, same, roots, fl_allocator(), 0);
+    t, v = kiran_scene_update(world, other, roots, fl_allocator(), 0);
+    return v;
+}
+# Looks at 100 files.
+fn poll() { return kiran_watcher_poll(watcher); }
+# See the name of the measurement.
+fn set() { return kiran_turn_set(q, 1.0, 2.0, 3.0, 50.0); }
+# See the name of the measurement.
+fn get() { return kiran_turn_get(q, &turn); }
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    same = scene(1);
+    other = scene(2);
+    var t, w = kiran_world_new(0);
+    world = w;
+    var u, v = kiran_scene_spawn(world, same, KIRAN_ENTITY_NONE, fl_allocator(), 0);
+    roots = v;
+    q = alloc(sizeof(HQuatf));
+    set();
+    watcher = alloc(sizeof(KiranWatcher));
+    if (kiran_watcher_init(watcher) == 0) { return 1; }
+    var al = arena_allocator_growable(65536);
+    for (var k = 0; k < 2; k += 1) {
+        var folder = "src";
+        if (k == 1) { folder = "lib"; }
+        var r, names = _kiran_folder_names(al, folder, 0);
+        for (var i = 0; i < vec_len(names) && kiran_watcher_count(watcher) < 100; i += 1) {
+            var sb = str_builder_new();
+            str_builder_add_cstr(sb, folder);
+            str_builder_add_cstr(sb, "/");
+            str_builder_add_cstr(sb, vec_get(names, i));
+            r, v = kiran_watcher_watch(watcher, str_cstr(str_builder_build(sb)), 0);
+        }
+    }
+    fmt_int(kiran_watcher_count(watcher));
+    println(" files");
+    measure("scene/save_100_entities", &save, 20);
+    measure("scene/update_100_entities, twice", &update, 20);
+    measure("reload/poll_files", &poll, 100);
+    measure("turn/set", &set, 1000);
+    measure("turn/get", &get, 100);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

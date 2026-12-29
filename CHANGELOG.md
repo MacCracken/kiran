@@ -25,6 +25,9 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **core** — phase 3.2: `KiranJobs`, threads for work that is spread over the processor's cores: `kiran_jobs_scope` does many jobs and waits for them, `kiran_jobs_submit` lets one be done some time, and `kiran_cores` says how many cores there are. What comes out is the same for any number of threads. A job can fail, and the one with the smallest number is told
 - **scene** — phase 4.1: `KiranTransform` and `KiranGlobalTransform`, on hisab's `HVec3f`, `HQuatf` and `HMat4f`: `kiran_transform_matrix`, and `kiran_propagate_transforms` for all of a world. Each element is the f32 nearest to the exact one, also after a chain of 64 (C17) and where parts cancel out (C42). Entities that hang on others: `kiran_set_parent`, `kiran_remove_parent` and `kiran_despawn_tree`. A child whose parent was written by hand is moved along (C33)
 - **scene** — phase 4.2: a scene from its file into a world: `kiran_scene_load_file` and `kiran_scene_spawn`, below another entity if need be, whole or not at all. An entity gets a `KiranName`, a `KiranTransform`, and a `KiranLight`, `KiranTags`, a `KiranMaterial` and a `KiranNote` (its text in CYML) if it or its prefab has one. `kiran_scene_check` lists the mistakes that spawning passes over, each with the way to its entity: `entity 'table/lamp': there is no such prefab: lmap`. Sounds and bodies go to whoever asks for them by `kiran_scene_handle`
+- **scene** — phase 4.3: `kiran_scene_save` writes entities of a world as a scene, in CYML or TOML. An entity keeps the id and the digits that it had in its file. `kiran_scene_update` brings a scene that has changed into a world where the earlier version is: who is still in it stays who they are, by their id or their name, others come and go, and without memory nothing has changed. A handler is told what of a sound or a body is another now
+- **scene** — `turn` and `size` in scene files, for entities and prefabs: `turn = [0, 0, 1, 60]` is an axis and degrees ([ADR 010](docs/adr/010-scenes-in-cyml-and-toml.md)). `kiran_turn_set` and `kiran_turn_get` do the same for a quaternion, to the nearest f32 and back to the last bit
+- **reload** — `KiranSceneReloader` loads a scene again when its file changes, and leaves all as it is when the file is broken, with the line of the mistake; `KiranShaderReloader` tells the world of shaders that have changed; `KiranWatcher` does it for any file
 - **asset** — `kiran_asset_path_check`: whether a path stays in the working directory once all links are followed, on Linux and Windows, and if not, why. `KIRAN_ERR_FILE` is the code for it. A path to another machine, `\\server\share` on Windows, is refused without asking that machine: 1.1.0 looked there, and Windows sends login data when it does
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
@@ -34,6 +37,9 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - A scene's file has a name that ends with `.cyml` or `.toml`. 1.1.0 read any name as TOML
 - `FrameArena` is not carried over: games use the stdlib's arena, which does the same (`arena_new`, `arena_alloc`, `arena_reset`). It doesn't set memory to 0
 - The Rust crate 1.1.0 lies frozen in `rust-old/`, with its scripts and guides. It stays on crates.io
+
+### Security
+- **asset** — checking a path never connects to another machine (`\\server\share`)
 
 ### Fixed
 - **world** — several threads may read components and resources at once. The place where a world remembers the last types it was asked for could give one thread another type's data

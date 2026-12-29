@@ -1,0 +1,185 @@
+# scene_save.cyr — entities of a world, written as a scene.
+#
+#     var t, text = kiran_scene_save(world, roots, str_from("One"), KIRAN_SCENE_CYML, a, &err);
+#     if (t == Ok) { file_write_atomic("levels/one.cyml", str_data(text), str_len(text)); }
+#
+# Written are the name, the place, the turn and the size of an entity, its light, tags, surface and note, and the
+# sound and the body that its scene gave it. What a prefab gave it is its own by now: the prefabs themselves aren't
+# written. An entity from a scene keeps its id, and what nobody has changed since has the digits that it had in the
+# file.
+
+# What is being saved. `marks` has a byte for each slot of the world: 1 for an entity below another one that is
+# listed, 2 for one that is saved.
+struct KiranSaving { w: *KiranWorld; s: *KiranSceneDef; marks; }
+
+const _KIRAN_SAVE_BELOW = 1;
+const _KIRAN_SAVE_DONE = 2;
+
+# Marks an entity. Returns 1 when it had this mark already.
+fn _kiran_save_mark(c: *KiranSaving, entity, mark): i64 {
+    var at = c.marks + kiran_entity_index(entity);
+    if ((load8(at) & mark) != 0) { return 1; }
+    store8(at, load8(at) | mark);
+    return 0;
+}
+
+# The next one from number `i` on that hangs on `entity`, as both say, and has no `mark` yet: its number on the list,
+# or -1. It gets the mark.
+fn _kiran_save_next(c: *KiranSaving, entity, i, mark): i64 {
+    var on: *KiranChildren = kiran_get<KiranChildren>(c.w, entity);
+    if (on == 0) { return -1; }
+    while (i < vec_len(on.list)) {
+        var child = vec_get(on.list, i);
+        if (_kiran_is_child_of(c.w, child, entity) == 1 && _kiran_save_mark(c, child, mark) == 0) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+# Number i on the list of who hangs on `entity`.
+#must_use
+fn _kiran_save_child(c: *KiranSaving, entity, i): i64 {
+    var on: *KiranChildren = kiran_get<KiranChildren>(c.w, entity);
+    return vec_get(on.list, i);
+}
+
+# Says in d where the entity is, how turned and how large.
+fn _kiran_save_place(c: *KiranSaving, entity, d: *KiranEntityDef, o: *KiranSceneOrigin): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(c.w, entity);
+    if (t == 0) { return 0; }
+    d.placed = 1;
+    d.position32[0] = t.position.x;
+    d.position32[1] = t.position.y;
+    d.position32[2] = t.position.z;
+    # The f64s of the file, which are written only if they are still this place. Without them the f32s are.
+    for (var k = 0; k < 3; k += 1) {
+        d.position[k] = F64_INFINITY;
+        if (o != 0) { d.position[k] = o.position[k]; }
+    }
+    d.sized = t.scale.x != 1.0 || t.scale.y != 1.0 || t.scale.z != 1.0;
+    d.size[0] = t.scale.x;
+    d.size[1] = t.scale.y;
+    d.size[2] = t.scale.z;
+    var p = t;
+    var q: *HQuatf = _kiran_as<HQuatf>(p + offsetof(KiranTransform, rotation));
+    p = d;
+    var turn = p + offsetof(KiranEntityDef, turn);
+    d.turned = kiran_turn_get(q, turn);
+    if (o == 0) { return 0; }
+    p = o;
+    if (o.turned == 0 || _kiran_turn_is(p + offsetof(KiranSceneOrigin, turn), q) == 0) { return 0; }
+    for (var k = 0; k < 4; k += 1) { d.turn[k] = o.turn[k]; }
+    d.turned = 1;
+    return 0;
+}
+
+# Describes the entity in a new entry below `up`, or 0 without memory. The texts and lists in it are the world's.
+#must_use
+fn _kiran_save_one(c: *KiranSaving, entity, up: *KiranEntityDef): *KiranEntityDef {
+    var s: *KiranSceneDef = c.s;
+    var none: *KiranEntityDef = _kiran_entity_def(0);
+    var d: *KiranEntityDef = _kiran_scene_add(s, s.entities);
+    if (d == 0) { return none; }
+    var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(c.w, entity);
+    if (o != 0) {
+        d.sound = o.sound;
+        d.physics = o.physics;
+        # The same scene may be there twice, and an id only once.
+        if (o.id == 1 && map_has(s.entity_ids, o.called) == 0) {
+            if (map_set_a(s.al, s.entity_ids, o.called, d) < 0) { return none; }
+            d.id = o.called;
+        }
+    }
+    var n: *KiranName = kiran_get<KiranName>(c.w, entity);
+    if (n != 0) { d.name = n.text; } else {
+        var sb = str_builder_new_a(s.al);
+        if (sb == 0 || str_builder_add_cstr_a(s.al, sb, "entity_") < 0) { return none; }
+        if (str_builder_add_int_a(s.al, sb, kiran_entity_index(entity)) < 0) { return none; }
+        d.name = str_builder_build_a(s.al, sb);
+        if (d.name == 0) { return none; }
+    }
+    _kiran_save_place(c, entity, d, o);
+    var l: *KiranLight = kiran_get<KiranLight>(c.w, entity);
+    if (l != 0) {
+        d.lit = 1;
+        d.light_intensity = l.intensity;
+    }
+    var tags: *KiranTags = kiran_get<KiranTags>(c.w, entity);
+    if (tags != 0) { d.tags = tags.list; }
+    d.material = kiran_get<KiranMaterial>(c.w, entity);
+    var note: *KiranNote = kiran_get<KiranNote>(c.w, entity);
+    if (note != 0) { d.text = note.text; }
+    _kiran_scene_hang(s, d, up);
+    return d;
+}
+
+# Goes through all that hangs on `entity` and has no `mark` yet, and marks it. With _KIRAN_SAVE_DONE the entity and
+# all of those are described. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_save_tree(c: *KiranSaving, entity, mark): i64 {
+    var al = c.s.al;
+    var way = vec_new_a(al);                               # an entity, and the number of the child to look at next
+    var d: *KiranEntityDef = _kiran_entity_def(0);
+    if (way == 0) { return 0; }
+    if (mark == _KIRAN_SAVE_DONE) {
+        d = _kiran_save_one(c, entity, d);
+        if (d == 0) { return 0; }
+    }
+    var i = 0;
+    while (1 == 1) {
+        i = _kiran_save_next(c, entity, i, mark);
+        if (i < 0) {
+            if (vec_len(way) == 0) { return 1; }
+            i = vec_pop(way);
+            entity = vec_pop(way);
+            if (d != 0) { d = d.up; }
+            continue;
+        }
+        if (vec_push_a(al, way, entity) < 0 || vec_push_a(al, way, i + 1) < 0) { return 0; }
+        entity = _kiran_save_child(c, entity, i);
+        i = 0;
+        if (mark == _KIRAN_SAVE_DONE) {
+            d = _kiran_save_one(c, entity, d);
+            if (d == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# See kiran_scene_save. `al` is where the scene is put together.
+fn _kiran_scene_save(al, w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result {
+    var c = KiranSaving { w, _kiran_scene_new(al), _kiran_zeros(al, vec_len(_kiran_world_entities(w).slots) + 1) };
+    if (c.s == 0 || c.marks == 0) { return _kiran_fail_memory(err); }
+    c.s.name = name;
+    # An entity below another one of the list is saved there.
+    for (var i = 0; i < vec_len(entities); i += 1) {
+        var entity = vec_get(entities, i);
+        if (kiran_is_alive(w, entity) == 0) { continue; }
+        if (_kiran_save_tree(&c, entity, _KIRAN_SAVE_BELOW) == 0) { return _kiran_fail_memory(err); }
+    }
+    # The second time only finds somebody if parents and children were written by hand and go round in a circle.
+    for (var again = 0; again < 2; again += 1) {
+        for (var i = 0; i < vec_len(entities); i += 1) {
+            var entity = vec_get(entities, i);
+            if (kiran_is_alive(w, entity) == 0) { continue; }
+            if (again == 0 && (load8(c.marks + kiran_entity_index(entity)) & _KIRAN_SAVE_BELOW) != 0) { continue; }
+            if (_kiran_save_mark(&c, entity, _KIRAN_SAVE_DONE) == 1) { continue; }
+            if (_kiran_save_tree(&c, entity, _KIRAN_SAVE_DONE) == 0) { return _kiran_fail_memory(err); }
+        }
+    }
+    return kiran_scene_write(c.s, format, a, err);
+}
+
+# Writes the entities of the vec `entities`, and all that hangs on them, as a scene called `name`. `Ok` with the text,
+# a Str in the memory of `a`; `Err` without memory, or when the format can't say it: TOML only goes
+# KIRAN_SCENE_TOML_LEVELS levels deep. Who hangs on somebody else of the list is written once, there, and who is gone
+# is left out.
+# rust src/scene.rs: save_scene
+fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result {
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_scene_save(al, w, entities, name, format, a, err);
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}

@@ -42,6 +42,47 @@ fn main() {
     assert_streq(&line, "kiran::asset: a path is refused path=../secret", "and which");
     u, v = kiran_asset_path_check(str_from("src"), 0);
     assert(u == Ok && told == 3, "one that isn't needs no word");
+    sakshi_set_level(SK_TRACE);
+    told = 0;
+    var roots = vec_new();
+    var text = "name = \"Level\"\n[[entities]]\nname = \"A\"\n";
+    var r, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, 0);
+    r, v = kiran_scene_update(w, s, roots, default_alloc(), 0);
+    kiran_scene_free(s);
+    assert(told == 1 && last == SK_DEBUG, "an update");
+    assert_streq(&line, "kiran::scene: a scene is updated scene=Level entities=1",
+        "is told once, with how many there are");
+
+    # A scene that is loaded again, or can't be.
+    xmkdir_p("build", 0x1C0);
+    var file = "build/logging-level.toml";
+    file_write_all(file, text, strlen(text));
+    var it: KiranSceneReloader;
+    assert(kiran_scene_reloader_init(&it) == 1, "a level");
+    r, v = kiran_scene_reloader_load(&it, w, file, 0, 0);
+    file_write_all(file, "name = \"Other\"\n", 15);
+    told = 0;
+    r, v = kiran_scene_reloader_poll(&it, w, 0);
+    assert(r == Ok && v == 1 && told == 2 && last == SK_INFO, "that has changed");
+    assert_streq(&line, "kiran::reload: a scene is loaded again path=build/logging-level.toml", "is told");
+    file_write_all(file, "name = 5\n", 9);
+    r, v = kiran_scene_reloader_poll(&it, w, 0);
+    assert(r == Err && last == SK_WARN, "one that is broken");
+    assert_streq(&line, "kiran::reload: a scene can't be loaded again path=build/logging-level.toml error=build/"
+        + "logging-level.toml: line 1: name has to be a text in quotes", "is a warning that says why");
+    var shaders: KiranShaderReloader;
+    var events: KiranEvents;
+    assert(kiran_shader_reloader_init(&shaders) == 1 && kiran_events_init(&events) == 1, "shaders");
+    r, v = kiran_set_resource(w, &events, 0);
+    r, v = kiran_shader_reloader_watch(&shaders, file, 0);
+    file_write_all(file, "", 0);
+    told = 0;
+    r, v = kiran_shader_reloader_notify(&shaders, w, 0);
+    assert(told == 1 && last == SK_INFO, "one that has changed");
+    assert_streq(&line, "kiran::reload: a shader has changed path=build/logging-level.toml", "is told, too");
+    kiran_shader_reloader_drop(&shaders);
+    kiran_scene_reloader_drop(&it);
+    xunlink(file);
     kiran_world_free(w);
     return assert_summary();
 }

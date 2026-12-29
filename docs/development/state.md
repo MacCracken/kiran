@@ -22,6 +22,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 6 | Do games use the stdlib's memory for one frame, or does kiran have its own as 1.1.0 did? | 2026-12-29: the stdlib's arena. It is quicker and can grow; it doesn't set memory to 0 |
 | 7 | Which kind of place does an entity from a scene get? | 2026-12-29: a `KiranTransform`, seen from the entity that it hangs on, so that a lamp goes with its table. 1.1.0's `Position`, which knew nothing of that, is gone (C77) |
 | 8 | An entity is at 0, 0, 0 in the file, and its prefab somewhere else. Where is it? | 2026-12-29: at 0, 0, 0. What a prefab says is a default (C76) |
+| 9 | Can a scene file say how somebody is turned and how large? | 2026-12-29: yes, as in ayatsuri's files: `turn = [0, 0, 1, 60]` and `size = [2, 2, 2]` ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). 1.1.0's scenes can't, and a saved one would have lost both |
 
 ## Port progress
 
@@ -46,7 +47,24 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **3.2 The job pool** | done 2026-12-29 |
 | **4.1 Transforms and hierarchy** | done 2026-12-29 |
 | **4.2 Reading scenes** | done 2026-12-29 |
-| 4.3 to M11 | — |
+| **4.3 Writing scenes, hot reload** | done 2026-12-29 |
+| 5.1 to M11 | — |
+
+### Phase 4.3, 2026-12-29
+
+M4 is complete: every scene of 1.1.0's tests loads, is saved and loads again as the same, in both formats, and a file that changes shows up while the program runs.
+
+- **Saving** (`scene_save.cyr`): entities of a world as CYML or TOML. What nobody has changed since has the digits of the file, and an entity from a scene keeps its id.
+- **A changed scene** (`scene_update.cyr`): entities stay who they are, by their id or their name, whatever the game has hung them on. All that can fail is done first; then nothing can fail any more but a handler, and then all else is done.
+- **Turn and size** (`turn.cyr`, question 9): an axis and degrees as the nearest quaternion, and back. 90 degrees are exactly that. A turn is written with the fewest digits that give the same quaternion.
+- **Files that change** (`watch.cyr`, `reload.cyr`): by their time and size, as in 1.1.0. Scenes are loaded again as a whole, and shaders are told of by an event.
+- **What an entity remembers** (`origin.cyr`): its entry in the scene, for all of the above.
+- **Looked for first**: hada watches files, in a way that is part of its builds, and looks at a link itself where kiran wants what it leads to. ayatsuri writes turns in this way, and kiran took it over. Sines, angles, maps, sorting and folders are ganita's and the stdlib's.
+- **Other than 1.1.0**: an entity with an id is found by that, also under another name. The first scene that can't be loaded again is told to the caller, and not only to the log. A shader that couldn't be told of for lack of memory is told the next time. A sound and a body are saved from what the scene said, until 6.1 and 7.1 can say what they are by then. Who hangs on nobody comes in the order of the names in a folder, and of the files as they were added (ADR 007).
+- **To know**: a scene that is loaded again puts everybody back to where the file says, as in 1.1.0. `kiran_scene_update` does so for the place, but keeps a turn and a size of the game's own as long as the file has none.
+- **Found by the tests**: a turn that was saved came back one step off in 4 of 2,400, as a quaternion's length is rounded, too; there is a step for that now. A place of the game's own was written as 0.10000000149011612. No file could be added to a watcher once one had changed.
+- **Tests**: 36 suites with 1,783 checks now, with all 41 Rust tests of this phase; two more references for turns, 84 now, and 12,000 turns that were saved and loaded, none wrong; one more fuzzer, in which 6,000 updated worlds are each the same as a world with only the new scene. Six suites passed on a real Windows machine as well. 117 mistakes on purpose: ten were left, one showed a step that did nothing, and nine were gaps in the tests, now closed.
+- **Speed**, on a machine with a load of 7: 100 entities into a new world 56 µs, more than in 4.2, as each remembers its entry (1.1.0's last record: 64); saved 342 µs, and updated 219. 81 files are looked at in 75 µs. A turn takes 0.13 µs, and back 1.1.
 
 ### Phase 4.2, 2026-12-29
 
@@ -241,7 +259,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-31 suites with 1,550 checks, the answers to the oracle, nine fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+36 suites with 1,783 checks, the answers to the oracle, ten fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

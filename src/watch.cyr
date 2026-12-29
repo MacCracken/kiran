@@ -1,0 +1,199 @@
+# watch.cyr — files that are looked at again and again, to see whether they have changed.
+#
+#     kiran_watcher_watch(&watcher, "shaders/water.wgsl", &err)?;
+#     ...
+#     var changed = kiran_watcher_poll(&watcher);          # now and then: a vec of their paths, as Strs
+#
+# A file has changed when its time or its size is another one, an older time as well: that is what a backup leaves, or
+# another version that is checked out. Nothing is read. A file that isn't there is passed over until it is back.
+
+# A file: its path, and its time and size at the last look, or -1 for both to be told of it in any case.
+struct KiranWatched { path: Str; time; size; }
+
+# The files. `list` is a vec of the KiranWatched in the order in which they came, `by_path` finds them, and `changed`
+# is what the last look returned, with room for all.
+# rust src/reload.rs: FileWatcher
+struct KiranWatcher { list; by_path; changed; }
+
+# An address as a file.
+#inline
+fn _kiran_watched(p): *KiranWatched { return p; }
+
+# Begins without any. Returns 1, or 0 without memory.
+# rust src/reload.rs: FileWatcher::new, FileWatcher::default
+#must_use
+fn kiran_watcher_init(w: *KiranWatcher): i64 {
+    var a = fl_allocator();
+    w.list = vec_with_capacity_a(a, 0);
+    w.by_path = map_new_str_a(a);
+    w.changed = vec_with_capacity_a(a, 0);
+    if (w.list != 0 && w.by_path != 0 && w.changed != 0) { return 1; }
+    kiran_watcher_drop(w);
+    return 0;
+}
+
+# Gives the memory back.
+fn kiran_watcher_drop(w: *KiranWatcher): i64 {
+    if (w.list != 0) {
+        for (var i = 0; i < vec_len(w.list); i += 1) { _kiran_watched_free(_kiran_watched(vec_get(w.list, i))); }
+    }
+    vec_free_a(fl_allocator(), w.list);
+    vec_free_a(fl_allocator(), w.changed);
+    if (w.by_path != 0) { _kiran_map_free(w.by_path); }
+    w.list = 0;
+    w.changed = 0;
+    w.by_path = 0;
+    return 0;
+}
+
+# Gives one back.
+fn _kiran_watched_free(f: *KiranWatched): i64 {
+    _kiran_text_free(f.path);
+    return fl_free(f);
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranWatcher {
+    # Its name.
+    fn component_name(self): cstring { return "KiranWatcher"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_watcher_drop; }
+}
+
+# The time and the size of the file at `path`, or of the one that a link there leads to, into the two words at `to`.
+# Returns 1, or 0 when it isn't there.
+#must_use
+fn _kiran_file_stamp(path: cstring, to: *i64): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    # There is no stat, but the open file can be asked, as lib/syscalls_windows.cyr does
+    # (GetFileInformationByHandleEx).
+    var fd = _kiran_place_open(path);
+    if (fd < 0) { return 0; }
+    var info: i64[5];                                      # a FILE_BASIC_INFO
+    var right = syscall(0xF03D, fd, 0, &info, 40) & 0xFFFFFFFF;
+    to[0] = info[2];                                       # LastWriteTime
+    to[1] = xlseek(fd, 0, 2);
+    file_close(fd);
+    return right != 0;
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var st: u8[256];
+    if (xstat(path, &st) != 0) { return 0; }
+    to[0] = load64(&st + STAT_MTIME) * 1000000000 + load64(&st + STAT_MTIME_NSEC);
+    to[1] = load64(&st + STAT_SIZE);
+    return 1;
+    #endif
+}
+
+# Watches the file at `path` as it is now. Call it before the file is read: then no change can come in between. The
+# path has to stay in the working directory (kiran_asset_path_check), and the file has to be there. `Err` if not, or
+# without memory. One that is watched already is from now on as it is now.
+# rust src/reload.rs: FileWatcher::watch
+fn kiran_watcher_watch(w: *KiranWatcher, path: cstring, err: *KiranError): Result {
+    var name = Str { path, strlen(path) };
+    kiran_asset_path_check(&name, err)?;
+    var stamp: i64[2];
+    if (_kiran_file_stamp(path, &stamp) == 0) { return _kiran_fail_read(err, path, 0, -2); }
+    var f: *KiranWatched = _kiran_watched(map_get(w.by_path, &name));
+    if (f == 0) {
+        var a = fl_allocator();
+        if (vec_reserve_a(a, w.list, 1) < 0) { return _kiran_fail_memory(err); }
+        var more = vec_len(w.list) + 1 - vec_len(w.changed);
+        if (more > 0 && vec_reserve_a(a, w.changed, more) < 0) { return _kiran_fail_memory(err); }
+        f = _kiran_watched(fl_alloc(sizeof(KiranWatched)));
+        if (f == 0) { return _kiran_fail_memory(err); }
+        f.path = _kiran_text_copy(&name);
+        if (f.path == 0 || map_set_a(a, w.by_path, f.path, f) < 0) {
+            _kiran_watched_free(f);
+            return _kiran_fail_memory(err);
+        }
+        vec_push(w.list, f);
+    }
+    f.time = stamp[0];
+    f.size = stamp[1];
+    return Ok(1);
+}
+
+# Watches it no longer. Returns whether it was watched.
+# rust src/reload.rs: FileWatcher::unwatch
+fn kiran_watcher_unwatch(w: *KiranWatcher, path: cstring): i64 {
+    var name = Str { path, strlen(path) };
+    var f: *KiranWatched = _kiran_watched(map_get(w.by_path, &name));
+    if (f == 0) { return 0; }
+    map_delete(w.by_path, &name);
+    vec_remove(w.list, vec_find(w.list, f));
+    _kiran_watched_free(f);
+    return 1;
+}
+
+# Looks at all of them. Returns a vec with the paths of those that have changed since the last look, as Strs, in the
+# order in which they came. It is the watcher's, and good until the next look, or until one of them is no longer
+# watched. It needs no memory.
+# rust src/reload.rs: FileWatcher::poll_changes
+fn kiran_watcher_poll(w: *KiranWatcher): i64 {
+    vec_truncate(w.changed, 0);
+    for (var i = 0; i < vec_len(w.list); i += 1) {
+        var f: *KiranWatched = _kiran_watched(vec_get(w.list, i));
+        var stamp: i64[2];
+        if (_kiran_file_stamp(_kiran_text_c(f.path), &stamp) == 0) { continue; }
+        if (stamp[0] == f.time && stamp[1] == f.size) { continue; }
+        f.time = stamp[0];
+        f.size = stamp[1];
+        vec_push(w.changed, f.path);                       # there is room for it
+    }
+    return w.changed;
+}
+
+# How many there are.
+# rust src/reload.rs: FileWatcher::watch_count
+#must_use
+fn kiran_watcher_count(w: *KiranWatcher): i64 { return vec_len(w.list); }
+
+# Whether the file at `path` is one of them.
+#must_use
+fn kiran_watcher_has(w: *KiranWatcher, path: cstring): i64 {
+    var name = Str { path, strlen(path) };
+    return map_has(w.by_path, &name);
+}
+
+# Lets the file at `path`, which was just told as changed, be told once more at the next look.
+fn _kiran_watcher_again(w: *KiranWatcher, path: Str): i64 {
+    var f: *KiranWatched = _kiran_watched(map_get(w.by_path, path));
+    if (f == 0) { return 0; }
+    f.time = -1;
+    f.size = -1;
+    return 1;
+}
+
+# ── the names in a folder ────────────────────
+
+# Which of two names comes first, by their bytes.
+fn _kiran_name_order(a, b): i64 {
+    var i = 0;
+    while (load8(a + i) == load8(b + i) && load8(a + i) != 0) { i = i + 1; }
+    return load8(a + i) - load8(b + i);
+}
+
+# The names in the folder at `path`, sorted, as a vec of C strings: `Ok` with it, or `Err`. All of it lies in the
+# arena `al`.
+fn _kiran_folder_names(al, path: cstring, err: *KiranError): Result {
+    var name = Str { path, strlen(path) };
+    var scratch: u8[4096];
+    var wide = 16384;
+    while (1 == 1) {
+        var names = alloc_via(al, wide + wide / 2);        # the bytes, and behind them where each begins
+        if (names == 0) { return _kiran_fail_memory(err); }
+        var n = dir_list_into(&name, &scratch, 4096, names, wide, names + wide, wide / 16);
+        if (n < -2) {                                      # there are more
+            wide = wide * 2;
+            continue;
+        }
+        if (n < 0) { return _kiran_fail_about(err, KIRAN_ERR_FILE, "this folder can't be read: ", path, strlen(path)); }
+        var out = vec_with_capacity_a(al, n);
+        if (out == 0) { return _kiran_fail_memory(err); }
+        for (var k = 0; k < n; k += 1) { vec_push(out, names + load64(names + wide + 8 * k)); }
+        vec_sort_by(out, &_kiran_name_order);
+        return Ok(out);
+    }
+    return _kiran_fail_memory(err);
+}

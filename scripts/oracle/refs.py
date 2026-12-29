@@ -371,6 +371,26 @@ def _(x):
     return [x]
 
 
+def around(x, y, z, degrees):
+    """The quaternion of a turn, by the formulas for half an angle. Written as roots, what is rational is seen to be."""
+    degrees %= 720
+    rational = {0: Q(1), 60: Q(1, 2), 90: Q(0), 120: Q(-1, 2), 180: Q(-1), 240: Q(-1, 2), 270: Q(0), 300: Q(1, 2)}
+    c = rational[int(degrees % 360)] if degrees % 360 in rational else cos(degrees * pi / 180)
+    far2 = x * x + y * y + z * z
+    out = [sqrt((1 - c) / 2 * v * v / far2) * (1 if (v > 0) == (degrees < 360) else -1) for v in (x, y, z)]
+    return out + [sqrt((1 + c) / 2) * (-1 if 180 < degrees < 540 else 1)]
+
+
+@ref("turn.set", "the port: a turn around an axis by so many degrees, as a quaternion", "4d", "4f")
+def _(*a):
+    return around(*a)
+
+
+@ref("turn.saved", "the port: such a turn in a world, saved as a scene and loaded again", "4d", "4f")
+def _(*a):
+    return around(*a)
+
+
 # ── input.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @ref("input.mouse_delta", "InputState::mouse_delta, one axis: where the mouse was, and where each event put it", "dd*", "d")

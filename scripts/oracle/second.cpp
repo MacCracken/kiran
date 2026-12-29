@@ -175,6 +175,17 @@ static void nearest(const R &x, Out &out) {
 }
 static R all(const Args &a, size_t from, size_t step = 1) { R s; for (size_t k = a.size(); k > from; k -= step) s = s + a[k - 1].r; return s; }
 
+// The quaternion of a turn around an axis: MPFR's sine and cosine of so many parts of 720, and the axis's length as in a plane, twice.
+static void around(const Args &a, Out &out) {
+    R far, s, c;
+    mpfr_hypot(far.v, a[0].r.v, a[1].r.v, MPFR_RNDN);
+    mpfr_hypot(far.v, far.v, a[2].r.v, MPFR_RNDN);
+    mpfr_sinu(s.v, a[3].r.v, 720, MPFR_RNDN);
+    mpfr_cosu(c.v, a[3].r.v, 720, MPFR_RNDN);
+    for (int k = 0; k < 3; k++) out(s * a[k].r / far);
+    out(c);
+}
+
 static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
     {"sum.f32", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
     {"sum.products", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 1].r * a[k - 2].r; nearest(s, out); }},
@@ -310,6 +321,7 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
     {"scene.number_f32", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},
     {"scene.number_f64", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},
     {"scene.saved", [](const Args &a, Out &out) { out(a[0].q); }},
+    {"turn.set", around}, {"turn.saved", around},
     {"input.mouse_delta", [](const Args &a, Out &out) {
         Q sum = 0;
         for (size_t k = 1; k < a.size(); k++) sum += a[k].q - a[k - 1].q;

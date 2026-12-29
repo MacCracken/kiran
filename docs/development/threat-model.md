@@ -114,7 +114,7 @@
 | Pipes and devices as assets or scenes | Only regular files are read, and at most as many bytes as are allowed. On Windows what has no end to go to, such as a console, is refused | `asset.rs`; `src/files.cyr` |
 | A path to another machine (`\\server\share`) | Whoever opens one on Windows connects to that machine and sends it login data, so checking such a path would be enough to give them away. In the port it is refused without asking anybody. 1.1.0 looks there | `src/files.cyr` |
 | Oversized scenes, or very deep ones | 10 MB at most. Reading, checking, spawning and despawning need no stack for the depth of a CYML scene; bayan refuses TOML that is nested too deeply | `src/scene.cyr`, `src/spawn.cyr` |
-| Path swapped between request and load | `AsyncAssetLoader::poll` and `SceneReloader` validate right before reading | `asset.rs`, `reload.rs` |
+| Path swapped between request and load | `AsyncAssetLoader::poll` and `SceneReloader` validate right before reading, and so does `kiran_scene_reloader_poll` | `asset.rs`, `reload.rs`; `src/reload.cyr` |
 | Unexpected file types | `AssetType` classification; unknown types are loadable but typed | `asset.rs` |
 
 ### Residual risks

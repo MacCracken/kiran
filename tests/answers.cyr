@@ -174,6 +174,20 @@ fn scene_with(value: Str, begin: cstring): Str {
     return str_builder_build(sb);
 }
 
+# An entity with this transform in a world, saved as `format` and loaded again, or 0.
+fn again(at: *KiranTransform, format): *KiranEntityDef {
+    var none: *KiranEntityDef = _kiran_entity_def(0);
+    var t, w = kiran_world_new(0);
+    var u, e = kiran_spawn(w, 0);
+    kiran_set(w, e, at, 0);
+    var all = vec_new();
+    vec_push(all, e);
+    var r, text = kiran_scene_save(w, all, str_from("S"), format, default_alloc(), 0);
+    kiran_world_free(w);
+    if (r == Err) { return none; }
+    return only(text, format);
+}
+
 # Scenes, in both formats. An answer is only given where they agree. Returns 1 when the call was for one.
 fn scenes(): i64 {
     var narrow = asked("scene.number_f32");
@@ -185,18 +199,12 @@ fn scenes(): i64 {
     var b: *KiranEntityDef = only(scene_with(decimal, "[[entities]]\nname = \"a\"\n"), KIRAN_SCENE_TOML);
     if (a == 0 || b == 0) { return put("i:0 i:0", 7) + 1; }
     if (saved == 1) {
-        # A place that a program has set, written and loaded again.
-        var s: *KiranSceneDef = _kiran_scene_new(default_alloc());
-        var d: *KiranEntityDef = _kiran_scene_add(s, s.entities);
-        d.name = str_from("a");
-        d.placed = 1;
-        d.position32[0] = single(0);
-        _kiran_scene_hang(s, d, _kiran_entity_def(0));
-        var t, toml = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), 0);
-        var u, cyml = kiran_scene_write(s, KIRAN_SCENE_CYML, default_alloc(), 0);
-        if (t == Err || u == Err) { return put("i:0 i:0", 7) + 1; }
-        a = only(cyml, KIRAN_SCENE_CYML);
-        b = only(toml, KIRAN_SCENE_TOML);
+        # A place that a program has set, in a world, saved and loaded again.
+        var t: KiranTransform;
+        kiran_transform_init(&t);
+        kiran_transform_move(&t, single(0), 0.0, 0.0);
+        a = again(&t, KIRAN_SCENE_CYML);
+        b = again(&t, KIRAN_SCENE_TOML);
         if (a == 0 || b == 0) { return put("i:0 i:0", 7) + 1; }
     }
     var x = _kiran_f64_bits(a.position[0]);
@@ -211,6 +219,32 @@ fn scenes(): i64 {
     if (x != y) { return put("i:0 i:0", 7) + 1; }            # which no reference has: the judge stops
     put_hex(x);
     put(" ", 1);
+    return 1;
+}
+
+# Turns: as they are set, or saved in both formats and loaded again. Returns 1 when the call was for one.
+fn turns(): i64 {
+    var saved = asked("turn.saved");
+    if (saved == 0 && asked("turn.set") == 0) { return 0; }
+    var q: HQuatf;
+    kiran_turn_set(&q, arg[0], arg[1], arg[2], arg[3]);
+    if (saved == 1) {
+        # Turned so by a program, in a world, saved and loaded again.
+        var t: KiranTransform;
+        var other: HQuatf;
+        kiran_transform_init(&t);
+        kiran_transform_turn(&t, &q);
+        var a: *KiranEntityDef = again(&t, KIRAN_SCENE_CYML);
+        var b: *KiranEntityDef = again(&t, KIRAN_SCENE_TOML);
+        if (a == 0 || b == 0) { return put("i:0 i:0", 7) + 1; }
+        kiran_turn_set(&q, a.turn[0], a.turn[1], a.turn[2], a.turn[3]);
+        kiran_turn_set(&other, b.turn[0], b.turn[1], b.turn[2], b.turn[3]);
+        if (memeq(&q, &other, sizeof(HQuatf)) == 0) { return put("i:0 i:0", 7) + 1; }
+    }
+    put_f32(q.x);
+    put_f32(q.y);
+    put_f32(q.z);
+    put_f32(q.w);
     return 1;
 }
 
@@ -409,7 +443,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        var known = sums() | wides() | scenes() | transforms();
+        var known = sums() | wides() | scenes() | transforms() | turns();
         if (known == 0 && clocks() == 0 && lists() == 0 && systems() == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;

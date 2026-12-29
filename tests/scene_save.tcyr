@@ -1,0 +1,351 @@
+# scene_save.tcyr — entities of a world as a scene: what comes back when it is loaded, in both formats, what keeps its
+# digits and its ids, and lists of parents and children that are strange.
+
+const CYML = KIRAN_SCENE_CYML;
+const TOML = KIRAN_SCENE_TOML;
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+
+# Loads a scene.
+fn load(text: Str, format): *KiranSceneDef {
+    var t, s = kiran_scene_load(str_data(text), str_len(text), format, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+
+# A new world.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    roots = vec_new();
+    return t == Ok;
+}
+
+# Spawns a scene into the world, as often as one likes, and adds its roots.
+fn spawn(text: cstring, format): i64 {
+    var s: *KiranSceneDef = load(str_from(text), format);
+    if (s == 0) { return 0; }
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    if (t == Err) { return 0; }
+    for (var i = 0; i < vec_len(v); i += 1) { vec_push(roots, vec_get(v, i)); }
+    return 1;
+}
+
+# The roots, written.
+fn saved(name: cstring, format): Str {
+    var t, text = kiran_scene_save(world, roots, str_from(name), format, default_alloc(), err);
+    if (t == Ok) { return text; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# The scene `text`, spawned and saved, is `want`.
+fn becomes(text: cstring, from, to, want: cstring): i64 {
+    anew();
+    if (spawn(text, from) == 0) { return 0; }
+    var out: Str = saved("S", to);
+    return is(out, want);
+}
+
+# Whether a text is this one.
+fn is(text: Str, want: cstring): i64 {
+    if (text == 0) { return 0; }
+    if (str_eq_cstr(text, want) == 1) { return 1; }
+    print(str_data(text), str_len(text));
+    return 0;
+}
+
+# The same in both formats: what is saved is what was spawned.
+fn stays(text: cstring, format): i64 { return becomes(text, format, format, text); }
+
+# A new entity with this name, or without for 0.
+fn made(name): i64 {
+    var t, e = kiran_spawn(world, err);
+    if (name == 0) { return e; }
+    var n: KiranName;
+    if (kiran_name_init(&n, str_from(name)) == 0) { return -1; }
+    kiran_set(world, e, &n, err);
+    return e;
+}
+# Its place.
+fn place(entity): *KiranTransform { return kiran_get<KiranTransform>(world, entity); }
+# Number i on the list of who hangs on it.
+fn child(entity, i): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, entity);
+    return vec_get(c.list, i);
+}
+
+# Entry number i of the scene that was saved last.
+fn entry(s: *KiranSceneDef, i): *KiranEntityDef { return _kiran_entity_def(vec_get(s.entities, i)); }
+# What the names of a scene's entries are, one after the other.
+fn names(text: Str, format, want: cstring): i64 {
+    var s: *KiranSceneDef = load(text, format);
+    if (s == 0) { return 0; }
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var d: *KiranEntityDef = entry(s, i);
+        for (var up: *KiranEntityDef = d.up; up != 0; up = up.up) { str_builder_putc(sb, 46); }
+        str_builder_add(sb, d.name);
+        str_builder_putc(sb, 32);
+    }
+    kiran_scene_free(s);
+    if (str_eq_cstr(str_builder_build(sb), want) == 1) { return 1; }
+    println(str_cstr(str_builder_build(sb)));
+    return 0;
+}
+
+# Everything that there is comes back, with the digits and the ids of the file.
+fn test_all() {
+    test_group("all");
+    assert(stays("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"table\"\nname = \"A table\"\n"
+        + "position = [0.1, 0.123456789012, -2.5]\n"
+        + "turn = [0.0, 0.0, 1.0, 60.0]\nsize = [2.0, 1.1, 0.5]\nlight_intensity = 0.3\ntags = [\"wood\", \"old\"]\n"
+        + "[material]\ncolor = [0.2, 0.8, 0.1, 1.0]\ntexture = \"oak.png\"\nmetallic = 0.0\nroughness = 0.7\n"
+        + "[sound]\nsource = \"creak.wav\"\nvolume = 0.5\nspatial = true\nlooping = false\n"
+        + "[physics]\nbody_type = \"static\"\n[physics.collider]\nshape = \"box\"\nhalf_extents = [1.0, 0.1, 0.1]\n"
+        + "---\n"
+        + "Old oak.\n[[entries]]\nkind = \"entity\"\nid = \"lamp\"\nparent = \"table\"\n"
+        + "position = [0.0, 1.0, 0.0]\n", CYML) == 1,
+      "a scene in CYML");
+    assert(stays("name = \"S\"\n\n[[entities]]\nname = \"Root\"\nposition = [1.0, 0.0, 0.0]\n"
+        + "turn = [1.0, 2.0, 3.0, 45.0]\n"
+        + "\n[[entities.children]]\nname = \"Child\"\nposition = [0.0, 0.0, 0.0]\nlight_intensity = 2.0\n"
+        + "\n[[entities.children.children]]\nname = \"Grandchild\"\nposition = [0.0, 0.0, 0.0]\ntags = [\"leaf\"]\n"
+        + "\n[[entities]]\nname = \"Other\"\nposition = [0.0, 0.0, 0.0]\n", TOML) == 1, "one in TOML");
+    assert(stays("name = \"S\"\n", CYML) == 1 && stays("name = \"S\"\n", TOML) == 1, "and one with nobody in it");
+}
+
+# What a prefab gave is written with the entity.
+fn test_prefab() {
+    test_group("prefabs");
+    assert(becomes("name = \"Old\"\ndescription = \"gone\"\n[[prefabs]]\nname = \"lamp\"\nposition = [5, 0, 0.1]\n"
+        + "turn = [0, 1, 0, 90]\n"
+        + "size = [2, 2, 2]\nlight_intensity = 0.1\ntags = [\"a\"]\n[[entities]]\nname = \"L\"\n"
+        + "prefab = \"lamp\"\n", TOML, TOML,
+        "name = \"S\"\n\n[[entities]]\nname = \"L\"\nposition = [5.0, 0.0, 0.1]\nturn = [0.0, 1.0, 0.0, 90.0]\n"
+        + "size = [2.0, 2.0, 2.0]\nlight_intensity = 0.1\ntags = [\"a\"]\n") == 1, "all that it has from there");
+}
+
+# What the game has changed is what is written, and the rest as it was.
+fn test_changed() {
+    test_group("changed");
+    anew();
+    spawn("name = \"S\"\n[[entities]]\nname = \"A\"\nposition = [0.1, 0.2, 0.3]\nturn = [1, 2, 3, 45]\n", TOML);
+    var t: *KiranTransform = place(vec_get(roots, 0));
+    t.position.y = f32_from(0.7);
+    assert(is(saved("S", TOML), "name = \"S\"\n\n[[entities]]\nname = \"A\"\nposition = [0.1, 0.7, 0.3]\n"
+        + "turn = [1.0, 2.0, 3.0, 45.0]\n") == 1, "one number of a place");
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, 30.0);
+    kiran_transform_turn(t, &q);
+    kiran_transform_size(t, 1.0, 1.0, 0.1);
+    assert(is(saved("S", TOML), "name = \"S\"\n\n[[entities]]\nname = \"A\"\nposition = [0.1, 0.7, 0.3]\n"
+        + "turn = [0.0, 0.0, 1.0, 30.0]\nsize = [1.0, 1.0, 0.1]\n") == 1, "a turn and a size");
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, 0.0);
+    kiran_transform_turn(t, &q);
+    kiran_transform_size(t, 1.0, 1.0, 1.0);
+    assert(is(saved("S", TOML), "name = \"S\"\n\n[[entities]]\nname = \"A\"\nposition = [0.1, 0.7, 0.3]\n") == 1,
+      "neither any more");
+    kiran_remove<KiranTransform>(world, vec_get(roots, 0), _kiran_as<KiranTransform>(0));
+    assert(is(saved("S", TOML), "name = \"S\"\n\n[[entities]]\nname = \"A\"\n") == 1, "nor a place");
+}
+
+# rust src/scene.rs: save_keeps_children_once
+fn test_children() {
+    test_group("children");
+    var tree = "name = \"Tree\"\n\n[[entities]]\nname = \"Root\"\nposition = [1.0, 0.0, 0.0]\n\n[[entities.children]]\n"
+        + "name = \"Child\"\nposition = [0.0, 0.0, 0.0]\nlight_intensity = 2.0\n\n[[entities.children.children]]\n"
+        + "name = \"Grandchild\"\nposition = [0.0, 0.0, 0.0]\ntags = [\"leaf\"]\n";
+    anew();
+    spawn(tree, TOML);
+    # The child as well, and the root twice.
+    var root = vec_get(roots, 0);
+    vec_push(roots, child(root, 0));
+    vec_push(roots, root);
+    assert(is(saved("Tree", TOML), tree) == 1, "a child that is listed as well is written once");
+    roots = vec_new();
+    vec_push(roots, child(root, 0));
+    vec_push(roots, root);
+    assert(is(saved("Tree", TOML), tree) == 1, "whichever comes first");
+}
+
+# rust src/scene.rs: save_uses_transform_without_position
+fn test_made() {
+    test_group("made by the game");
+    anew();
+    var e = made(0);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, 1.0, 2.0, 0.1);
+    kiran_set(world, e, &at, err);
+    vec_push(roots, e);
+    assert(is(saved("T", TOML), "name = \"T\"\n\n[[entities]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 0.1]\n") == 1,
+      "one without a name");
+    assert(is(saved("T", CYML), "name = \"T\"\n[[entries]]\nkind = \"entity\"\nid = \"entity_0\"\n"
+        + "position = [1.0, 2.0, 0.1]\n")
+      == 1, "which in CYML is its id");
+    vec_push(roots, made("A"));
+    vec_push(roots, made("A"));
+    assert(names(saved("T", CYML), CYML, "entity_0 A A ") == 1, "two with one name get an id each");
+}
+
+# rust src/scene.rs: save_covers_every_listed_live_entity
+fn test_strange() {
+    test_group("strange lists");
+    anew();
+    var root = made("E0");
+    var mid = made("E1");
+    var leaf = made("E2");
+    var stray = made("E3");
+    kiran_set_parent(world, mid, root, err);
+    kiran_set_parent(world, leaf, mid, err);
+    # The leaf keeps a parent that is no more.
+    kiran_despawn(world, mid, err);
+    # Written by hand: not on the parent's list.
+    var up = KiranParent { root };
+    kiran_set(world, stray, &up, err);
+    for (var i = 0; i < 4; i += 1) { vec_push(roots, kiran_entity(i, 0)); }
+    assert(names(saved("S", TOML), TOML, "E0 E2 E3 ") == 1, "all who are there");
+    # A circle, and one who is listed twice, come to an end.
+    up.entity = stray;
+    kiran_set(world, root, &up, err);
+    var on: *KiranChildren = kiran_get<KiranChildren>(world, root);
+    vec_truncate(on.list, 0);
+    vec_push_a(fl_allocator(), on.list, stray);
+    vec_push_a(fl_allocator(), on.list, stray);
+    var other = KiranChildren { vec_with_capacity_a(fl_allocator(), 1) };
+    vec_push_a(fl_allocator(), other.list, root);
+    kiran_set(world, stray, &other, err);
+    roots = vec_new();
+    vec_push(roots, root);
+    assert(names(saved("S", TOML), TOML, "E0 .E3 ") == 1, "a circle");
+    vec_push(roots, kiran_entity(99, 0));
+    vec_push(roots, KIRAN_ENTITY_NONE);
+    assert(names(saved("S", TOML), TOML, "E0 .E3 ") == 1, "and some that never were");
+}
+
+# rust src/scene.rs: save_depth_matches_what_loads
+fn test_deep() {
+    test_group("deep");
+    anew();
+    var root = made("R");
+    vec_push(roots, root);
+    var last = root;
+    for (var i = 1; i < KIRAN_SCENE_TOML_LEVELS; i += 1) {
+        var one = made("C");
+        kiran_set_parent(world, one, last, err);
+        last = one;
+    }
+    var m: KiranMaterial;
+    kiran_material_default(&m);
+    kiran_set(world, last, &m, err);
+    var s: *KiranSceneDef = load(saved("Deep", TOML), TOML);
+    var d: *KiranEntityDef = s.first;
+    var levels = 1;
+    while (d.first != 0) {
+        d = d.first;
+        levels = levels + 1;
+    }
+    assert(levels == KIRAN_SCENE_TOML_LEVELS && d.material != 0, "as deep as TOML goes, with what the last one has");
+    kiran_scene_free(s);
+    var more = made("D");
+    kiran_set_parent(world, more, last, err);
+    var t, v = kiran_scene_save(world, roots, str_from("Deep"), TOML, default_alloc(), err);
+    assert(t == Err && v == KIRAN_ERR_SCENE, "one level more isn't written");
+    for (var i = 0; i < 3000; i += 1) {
+        var one = made("C");
+        kiran_set_parent(world, one, more, err);
+        more = one;
+    }
+    s = load(saved("Deep", CYML), CYML);
+    assert(s != 0 && vec_len(s.entities) == 3000 + KIRAN_SCENE_TOML_LEVELS + 1, "in CYML 3,000 are");
+    kiran_scene_free(s);
+}
+
+# An id is written once.
+fn test_ids() {
+    test_group("ids");
+    var text = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"lamp\"\nname = \"Lamp\"\n[[entries]]\n"
+        + "kind = \"entity\"\nid = \"bulb\"\n"
+        + "parent = \"lamp\"\n";
+    anew();
+    spawn(text, CYML);
+    spawn(text, CYML);
+    var s: *KiranSceneDef = load(saved("S", CYML), CYML);
+    assert(vec_len(s.entities) == 4, "the same scene twice");
+    var one: *KiranEntityDef = entry(s, 0);
+    var two: *KiranEntityDef = entry(s, 2);
+    assert(str_eq_cstr(one.id, "lamp") == 1 && str_eq_cstr(one.name, "Lamp") == 1, "the first keeps its id");
+    assert(str_eq_cstr(two.id, "Lamp") == 1 && str_eq_cstr(two.name, "Lamp") == 1, "the second gets another");
+    one = entry(s, 3);
+    assert(one.up == two && str_eq_cstr(one.id, "bulb-2") == 1, "and so does what hangs on it");
+    kiran_scene_free(s);
+}
+
+var calls = 0;
+var refuse = 0;                                            # which allocation is refused, or 0
+
+# Refuses one allocation and serves all others.
+fn once_alloc(state, size): i64 {
+    calls = calls + 1;
+    if (calls == refuse) { return 0; }
+    return alloc(size);
+}
+# See once_alloc.
+fn once_realloc(state, old, old_size, size): i64 {
+    var p = once_alloc(state, size);
+    if (p != 0) { memcpy(p, old, old_size); }
+    return p;
+}
+# See once_alloc.
+fn once_free(state, p): i64 { return 0; }
+# See once_alloc.
+fn once_reset(state): i64 { return 0; }
+
+# Without memory it says so, wherever that is.
+fn test_memory() {
+    test_group("memory");
+    anew();
+    spawn("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nturn = [0, 0, 1, 60]\ntags = [\"x\"]\n"
+      + "[[entries]]\nkind = \"entity\"\n"
+      + "id = \"b\"\nparent = \"a\"\n", CYML);
+    vec_push(roots, made(0));
+    var a = allocator_new(&once_alloc, &once_realloc, &once_free, &once_reset, 0);
+    refuse = 0;
+    var t, v = _kiran_scene_save(a, world, roots, str_from("S"), CYML, a, err);
+    var all = calls;
+    var right = t == Ok && all > 30;
+    for (refuse = 1; refuse <= all; refuse += 1) {
+        calls = 0;
+        t, v = _kiran_scene_save(a, world, roots, str_from("S"), CYML, a, err);
+        right = right && t == Err && v == KIRAN_ERR_OUT_OF_MEMORY;
+    }
+    assert(right, "each allocation refused once");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_all();
+    test_prefab();
+    test_changed();
+    test_children();
+    test_made();
+    test_strange();
+    test_deep();
+    test_ids();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

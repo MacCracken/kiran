@@ -41,7 +41,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development process and the clean
 - **Running sums are exact** ([ADR 008](docs/adr/008-exact-running-sums.md)); **every order is the entities' index or that of first registration** ([ADR 007](docs/adr/007-component-ids-and-order.md))
 - **Everything ports**, by the [ledger](docs/development/ledger.md): a comment `# rust <file>: <name>` says what a function or test ports, and `scripts/ledger.py --open <phase>` what is missing. What doesn't port has a written reason. Models documented as simplified are ported as they are; better ones go on the list for later (plan §3.5)
 - **Three targets at every milestone, with the same bits**: x86_64 ELF, x86_64 PE (wine) and aarch64 (qemu)
-- **One phase at a time**, in the plan's order (§6). Each ends with its tests, documents and a CHANGELOG entry, and with a request to commit before the next one starts
+- **One phase at a time**, in the plan's order (§6). Each ends with its tests, documents and a CHANGELOG entry, and with a commit named after it (`phase 4.3`), which the user pushes before the next one starts
 - An upstream gap gets a local stand-in marked `UPSTREAM(Ln)` and a row in the plan's §9
 
 ## Cyrius rules
@@ -67,7 +67,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development process and the clean
 
 ## DO NOT
 
-- **Do not commit or push** — the user handles all git operations (commit, push, tag); this includes `git add`, `git mv` and anything that stages
+- **Do not push or tag** — the user does that, after each phase. Commit a finished phase on `main` once every gate passes (the user, 2026-12-29), and nothing in between
 - **NEVER use `gh` CLI** — use `curl` to GitHub API only
 - **Do not move a pin**, of cyrius or of a dependency, or propose to: the user does that, for all projects together
 - **Do not edit `rust-old/`** — it is the frozen specification

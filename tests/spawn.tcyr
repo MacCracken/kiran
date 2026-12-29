@@ -262,6 +262,23 @@ fn test_defaults() {
     assert(noted(root(0), "Of the prefab.") == 1 && noted(root(1), "Its own.") == 1, "and the text below");
 }
 
+# A turn and a size: its own, its prefab's, or none.
+fn test_turns() {
+    test_group("turns and sizes");
+    spawn_cyml("name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"p\"\nturn = [0, 0, 1, 60]\nsize = [2, 2, 2]\n"
+      + "[[entries]]\n"
+      + "kind = \"entity\"\nid = \"a\"\nprefab = \"p\"\n[[entries]]\nkind = \"entity\"\nid = \"b\"\n"
+      + "prefab = \"p\"\nturn = [1, 0, 0, 0]\n"
+      + "size = [1, 0.1, 1]\n[[entries]]\nkind = \"entity\"\nid = \"c\"\nturn = [0, 0, 0, 5]\n"
+      + "position = [1, 2, 3]\n");
+    var a: *KiranTransform = kiran_get<KiranTransform>(world, root(0));
+    var b: *KiranTransform = kiran_get<KiranTransform>(world, root(1));
+    assert(a.rotation.z == 0.5 && is32(a.rotation.w, "0.8660254037844386") == 1 && a.scale.x == 2.0,
+      "those of the prefab");
+    assert(b.rotation.z == 0.0 && b.rotation.w == 1.0 && is32(b.scale.y, "0.1") == 1 && b.scale.x == 1.0, "or its own");
+    assert(at(root(2), "1", "2", "3") == 1, "a turn that is none is passed over");
+}
+
 var called: i64[2];                                        # how often each handler was
 var last_def = 0;                                          # what it got last
 var last_entity = 0;
@@ -486,21 +503,19 @@ fn test_parts() {
     var m: KiranMaterial;
     kiran_material_default(&m);
     m.texture = text;
-    for (var k = 0; k < 2; k += 1) {
-        fl_fail_after(k);
-        var a = kiran_name_init(&n, text);
-        fl_fail_after(k);
-        var b = kiran_note_init(&o, text);
-        fl_fail_after(k);
-        var c: KiranMaterial;
-        var d = kiran_material_copy(&c, &m);
-        fl_fail_after(0);
-        var e = kiran_tags_init(&g);
-        fl_fail_after(-1);
-        right = right & (a == 0 && b == 0 && d == 0 && e == 0);
-    }
+    fl_fail_after(0);
+    var a = kiran_name_init(&n, text);
+    fl_fail_after(0);
+    var b = kiran_note_init(&o, text);
+    fl_fail_after(0);
+    var c: KiranMaterial;
+    var d = kiran_material_copy(&c, &m);
+    fl_fail_after(0);
+    var e = kiran_tags_init(&g);
+    fl_fail_after(-1);
+    right = right & (a == 0 && b == 0 && d == 0 && e == 0);
     right = right & kiran_tags_init(&g);
-    for (var k = 0; k < 3; k += 1) {
+    for (var k = 0; k < 2; k += 1) {
         fl_fail_after(k);
         right = right & (kiran_tags_add(&g, text) == 0 && vec_len(g.list) == 0);
         fl_fail_after(-1);
@@ -530,6 +545,7 @@ fn main() {
     test_places();
     test_prefabs();
     test_defaults();
+    test_turns();
     test_full();
     test_handlers();
     test_parent();

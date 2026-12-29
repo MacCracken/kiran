@@ -23,14 +23,30 @@ struct KiranTags { list; }
 # rust src/scene.rs: LightComponent
 struct KiranLight { intensity: f32; }
 
-# A text's own copy, or 0 without memory.
+# A text's own copy, or 0 without memory. The Str and its bytes are one block, with a 0 behind them.
 #must_use
-fn _kiran_text_copy(s: Str): Str { return str_clone_a(fl_allocator(), s); }
+fn _kiran_text_copy(s: Str): Str {
+    var n = str_len(s);
+    var p = fl_alloc(sizeof(Str) + n + 1);
+    if (p == 0) { return 0; }
+    var bytes = p + sizeof(Str);
+    store64(p, bytes);
+    store64(p + 8, n);
+    memcpy(bytes, str_data(s), n);
+    store8(bytes + n, 0);
+    return p;
+}
+
+# Such a copy as a C string: it ends with a 0.
+#must_use
+fn _kiran_text_c(s: Str): cstring {
+    var p = str_data(s);
+    return p;
+}
 
 # Gives such a copy back. It may be 0.
 fn _kiran_text_free(s: Str): i64 {
     if (s == 0) { return 0; }
-    fl_free(str_data(s));
     return fl_free(s);
 }
 

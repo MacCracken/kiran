@@ -1,0 +1,122 @@
+# turn.cyr — a turn as somebody writes it, around an axis by so many degrees, and as the quaternion of a
+# KiranTransform.
+#
+#     var q: HQuatf;
+#     kiran_turn_set(&q, 0.0, 0.0, 1.0, 60.0);             # as in a scene: turn = [0, 0, 1, 60]
+#     kiran_transform_turn(&t, &q);
+#
+# Looking from the axis's end toward its beginning, it goes round against the clock. The axis may have any length.
+
+# Sine and cosine of half of so many degrees. What is left of the angle after quarters of a circle is exact, so that
+# 90 degrees are 90 degrees, and it is at most 45: there both are right to the last bit but one of an f64.
+fn _kiran_half_turn(degrees: f64): (f64, f64) {
+    var half: f64 = ganita_f64_fmod(degrees, 720.0);
+    half = half * 0.5;
+    var quarters = f64_to(f64_round(half / 90.0));
+    var rest: f64 = half - f64_from(quarters) * 90.0;
+    var s, c = ganita_f64_sincos_cr(rest * 0.017453292519943295);       # π / 180
+    match quarters & 3 {
+        0 => { return (s, c); }
+        1 => { return (c, 0.0 - s); }
+        2 => { return (0.0 - s, 0.0 - c); }
+        _ => { return (0.0 - c, s); }
+    }
+    return (s, c);
+}
+
+# The turn around the axis (x, y, z) by so many degrees. Returns 1, or 0 when that is no turn: without an axis, or
+# when a number is none or has no end. Then `q` is not turned at all.
+fn kiran_turn_set(q: *HQuatf, x: f64, y: f64, z: f64, degrees: f64): i64 {
+    q.x = 0.0;
+    q.y = 0.0;
+    q.z = 0.0;
+    q.w = 1.0;
+    var most: f64 = f64_abs(x);
+    if (f64_abs(y) > most) { most = f64_abs(y); }
+    if (f64_abs(z) > most) { most = f64_abs(z); }
+    var sum: f64 = x + y + z;
+    if (most == 0.0 || most - most != 0.0 || sum != sum || degrees - degrees != 0.0) { return 0; }
+    # By the longest side first, so that no square is too large or too small.
+    x = x / most;
+    y = y / most;
+    z = z / most;
+    var s, c = _kiran_half_turn(degrees);
+    s = s / f64_sqrt(x * x + y * y + z * z);
+    q.x = f32_from(x * s + 0.0);                           # 0, and never -0
+    q.y = f32_from(y * s + 0.0);
+    q.z = f32_from(z * s + 0.0);
+    q.w = f32_from(c);
+    return 1;
+}
+
+# Whether the axis and the degrees at `t` are the turn q.
+#must_use
+fn _kiran_turn_is(t: *f64, q: *HQuatf): i64 {
+    var other: HQuatf;
+    kiran_turn_set(&other, t[0], t[1], t[2], t[3]);
+    return other.x == q.x && other.y == q.y && other.z == q.z && other.w == q.w;
+}
+
+# The four numbers at `full` with the fewest digits behind the point that are still the turn q, into `out`. Returns
+# whether there are any.
+#must_use
+fn _kiran_turn_shortest(full: *f64, q: *HQuatf, out: *f64): i64 {
+    var tens: f64 = 1.0;
+    for (var digits = 0; digits < 16; digits += 1) {
+        for (var k = 0; k < 4; k += 1) { out[k] = f64_round(full[k] * tens) / tens; }
+        if (_kiran_turn_is(out, q) == 1) { return 1; }
+        tens = tens * 10.0;
+    }
+    for (var k = 0; k < 4; k += 1) { out[k] = full[k]; }
+    return _kiran_turn_is(out, q);
+}
+
+# Moves the four numbers at `u`, a quaternion of f32s, so that its length becomes 1, each by less than what it takes
+# to round to another f32. Rounding made it a little longer or shorter than it was, and this is one that it can have
+# been. If that isn't enough it stays: then it doesn't come from a turn.
+fn _kiran_turn_before_rounding(u: *f64): i64 {
+    var room: f64 = 0.0;
+    var steps: f64[4];
+    var over: f64 = u[0] * u[0] + u[1] * u[1] + u[2] * u[2] + u[3] * u[3] - 1.0;
+    for (var k = 0; k < 4; k += 1) {
+        var bits = _kiran_f32_bits(f32_from(u[k]));
+        steps[k] = 0.0;
+        if ((bits & 0x7FFFFFFF) == 0) { continue; }
+        # Half of the way to the f32 before it, toward 0, which is never the longer one.
+        steps[k] = (u[k] - f32_to(_kiran_f32_of(bits - 1))) * 0.5;
+        room = room + 2.0 * u[k] * steps[k];
+    }
+    if (f64_abs(over) >= room) { return 0; }
+    for (var k = 0; k < 4; k += 1) { u[k] = u[k] - steps[k] * (over / room); }
+    return 1;
+}
+
+# The other way round: the axis, of length 1, and the degrees from 0 to 360 of the quaternion q, into the 4 f64s at
+# `out`. They have as few digits as say the same turn, 60 and not 59.99999987. Returns 0 when q isn't turned, or is no
+# turn.
+#
+# kiran_turn_set makes q of them again, to the last bit, if q can come from there. One that is a little longer or
+# shorter than 1, as a program's own sums make them, comes back with length 1.
+fn kiran_turn_get(q: *HQuatf, out: *f64): i64 {
+    var full: f64[4];
+    full[0] = f32_to(q.x);
+    full[1] = f32_to(q.y);
+    full[2] = f32_to(q.z);
+    full[3] = f32_to(q.w);
+    for (var k = 0; k < 4; k += 1) { out[k] = 0.0; }
+    _kiran_turn_before_rounding(&full);
+    var far: f64 = f64_sqrt(full[0] * full[0] + full[1] * full[1] + full[2] * full[2]);
+    var w: f64 = full[3];
+    if (far - far != 0.0 || w - w != 0.0) { return 0; }
+    if (far == 0.0) {
+        if (w >= 0.0) { return 0; }
+        out[2] = 1.0;                                      # once around, whichever way
+        out[3] = 360.0;
+        return 1;
+    }
+    for (var k = 0; k < 3; k += 1) { full[k] = full[k] / far; }
+    full[3] = ganita_f64_atan2_cr(far, w) * 114.59155902616465;          # 360 / π
+    var near: HQuatf;                                      # q itself, if it comes from a turn
+    kiran_turn_set(&near, full[0], full[1], full[2], full[3]);
+    return _kiran_turn_shortest(&full, &near, out);
+}

@@ -691,6 +691,31 @@ fn test_memory() {
     return 0;
 }
 
+# A turn and a size, which 1.1.0's scenes don't have.
+fn test_turn_and_size() {
+    test_group("turn and size");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"a\"\nturn = [0, 0.5, 1e300, -60]\n"
+      + "size = [2, 0.1, -1]\n"
+      + "[[entities]]\nname = \"b\"\n", TOML);
+    var d: *KiranEntityDef = entity(s, 0);
+    assert(d.turned == 1 && d.turn[1] == 0.5 && d.turn[3] == -60.0, "a turn, as it is written");
+    assert(d.sized == 1 && is32(d.size[1], "0.1") == 1 && is32(d.size[2], "-1") == 1, "and a size");
+    d = entity(s, 1);
+    assert(d.turned == 0 && d.sized == 0, "or neither");
+    kiran_scene_free(s);
+    var both = "name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"p\"\nturn = [0.0, 0.0, 1.0, 60.0]\n"
+        + "size = [2.0, 0.1, 1.0]\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"a\"\nturn = [1.0, 2.0, 3.0, 0.1]\n";
+    assert(becomes(both, CYML, CYML, both) == 1, "written as they are, of a prefab as well");
+    assert(becomes("name = \"S\"\n[[entities]]\nname = \"a\"\nturn = [0, 0, 1, 60]\nsize = [2, 2, 2]\n", TOML, TOML,
+        "name = \"S\"\n\n[[entities]]\nname = \"a\"\nturn = [0.0, 0.0, 1.0, 60.0]\n"
+        + "size = [2.0, 2.0, 2.0]\n") == 1, "in TOML, too");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"a\"\nturn = [0, 0, 60]\n", TOML,
+        "line 4: turn has to be a list of 4 numbers") == 1, "three numbers are no turn");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"a\"\nsize = 2\n", TOML,
+        "line 4: size has to be a list of 3 numbers") == 1, "nor is one a size");
+}
+
 # Whether loading the file at `path` fails with this text.
 fn file_fails(path: cstring, why: cstring): i64 {
     var t, code = kiran_scene_load_file(path, err);
@@ -770,6 +795,7 @@ fn main() {
     test_numbers();
     test_limits();
     test_text();
+    test_turn_and_size();
     test_files();
     test_memory();
     return assert_summary();

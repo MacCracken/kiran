@@ -1,0 +1,212 @@
+# watch.tcyr — files that change: what counts as a change, who is told, in which order, and that looking needs no
+# memory. Everything is made in a folder of the test's own below build/, and taken away again.
+
+var err = 0;                                               # a KiranError
+var top = 0;                                               # that folder, a C string: build/watch-123
+var it = 0;                                                # a KiranWatcher
+
+# A path in the test's folder.
+fn in_top(name: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, top);
+    str_builder_add_cstr(sb, "/");
+    str_builder_add_cstr(sb, name);
+    return str_cstr(str_builder_build(sb));
+}
+# Writes a file.
+fn write(path: cstring, text: cstring): i64 { return file_write_all(path, text, strlen(text)); }
+
+# Whether it can be watched.
+fn watch(path: cstring): i64 {
+    var t, v = kiran_watcher_watch(it, path, err);
+    return t == Ok;
+}
+# How many have changed.
+fn changed(): i64 { return vec_len(kiran_watcher_poll(it)); }
+# Whether only this one has.
+fn only(path: cstring): i64 {
+    var list = kiran_watcher_poll(it);
+    return vec_len(list) == 1 && str_eq_cstr(vec_get(list, 0), path) == 1;
+}
+# Whether the last error says this.
+fn said(what: cstring): i64 {
+    if (streq(kiran_error_text(err), what) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# rust src/reload.rs: file_watcher_basics, file_watcher_poll_no_changes, file_watcher_unwatch
+# rust src/reload.rs: file_watcher_watch_real_file
+fn test_basics() {
+    test_group("basics");
+    assert(kiran_watcher_count(it) == 0 && changed() == 0, "none at first");
+    assert(watch("/nonexistent/file.toml") == 0 && kiran_watcher_count(it) == 0, "one outside");
+    assert(said("this path leads out of the working directory: /nonexistent/file.toml") == 1, "is refused");
+    assert(watch("not/there.toml") == 0 && kiran_watcher_count(it) == 0, "and so is one that isn't there");
+    assert(said("there is no such file: not/there.toml") == 1, "which it says");
+    assert(watch("cyrius.cyml") == 1 && kiran_watcher_count(it) == 1 && kiran_watcher_has(it, "cyrius.cyml") == 1,
+        "one that is");
+    assert(changed() == 0, "hasn't changed since");
+    assert(watch("cyrius.cyml") == 1 && kiran_watcher_count(it) == 1, "twice is once");
+    assert(kiran_watcher_unwatch(it, "README.md") == 0 && kiran_watcher_unwatch(it, "cyrius.cyml") == 1,
+        "then no longer");
+    assert(kiran_watcher_count(it) == 0 && kiran_watcher_has(it, "cyrius.cyml") == 0, "so there is none");
+}
+
+# rust src/reload.rs: watcher_sees_older_replacement
+fn test_changes() {
+    test_group("changes");
+    var a = in_top("a.wgsl");
+    write(a, "one");
+    assert(watch(a) == 1 && changed() == 0, "as it is");
+    write(a, "longer");
+    assert(only(a) == 1 && changed() == 0, "another size is told once");
+    # An older one of the same size, as from a backup. Files keep their times by steps of a few milliseconds.
+    var old = in_top("old");
+    write(old, "backup");
+    sleep_ms(30);
+    write(a, "newish");
+    assert(only(a) == 1, "the same size, but newer");
+    xunlink(a);
+    assert(file_rename(old, a) == 0 && only(a) == 1, "or older");
+    assert(changed() == 0, "and else nothing is");
+    # Gone for a moment, as when an editor replaces it.
+    xunlink(a);
+    assert(changed() == 0, "one that is gone is passed over");
+    write(a, "three and more");
+    assert(only(a) == 1 && changed() == 0, "until it is back");
+    write(a, "four");
+    assert(watch(a) == 1 && changed() == 0, "watched anew it is as it is now");
+    # A link is what it leads to.
+    var link = in_top("link");
+    assert(xsymlink("a.wgsl", link) == 0 && watch(link) == 1 && changed() == 0, "a link");
+    write(a, "seven!!");
+    var list = kiran_watcher_poll(it);
+    assert(vec_len(list) == 2 && str_eq_cstr(vec_get(list, 1), link) == 1, "is told with the file");
+    assert(kiran_watcher_unwatch(it, a) == 1 && kiran_watcher_unwatch(it, link) == 1, "both go");
+    xunlink(link);
+    xunlink(a);
+}
+
+# More than a few, and in which order they are told.
+fn test_order() {
+    test_group("order");
+    var names = vec_new();
+    for (var i = 0; i < 40; i += 1) {
+        var sb = str_builder_new();
+        str_builder_add_int(sb, (i * 7) % 40);
+        var path = in_top(str_cstr(str_builder_build(sb)));
+        write(path, "x");
+        vec_push(names, path);
+        watch(path);
+    }
+    assert(kiran_watcher_count(it) == 40 && changed() == 0, "forty files");
+    for (var i = 39; i >= 0; i -= 1) { write(vec_get(names, i), "xy"); }
+    var list = kiran_watcher_poll(it);
+    var right = vec_len(list) == 40;
+    for (var i = 0; i < 40; i += 1) { right = right && str_eq_cstr(vec_get(list, i), vec_get(names, i)) == 1; }
+    assert(right, "in the order in which they came");
+    for (var i = 0; i < 40; i += 2) { kiran_watcher_unwatch(it, vec_get(names, i)); }
+    for (var i = 0; i < 40; i += 1) { write(vec_get(names, i), "xyz"); }
+    fl_fail_after(0);
+    list = kiran_watcher_poll(it);
+    fl_fail_after(-1);
+    right = vec_len(list) == 20;
+    for (var i = 0; i < 20; i += 1) { right = right && str_eq_cstr(vec_get(list, i), vec_get(names, 2 * i + 1)) == 1; }
+    assert(right, "without every other one, and without any memory");
+    for (var i = 0; i < 40; i += 1) {
+        kiran_watcher_unwatch(it, vec_get(names, i));
+        xunlink(vec_get(names, i));
+    }
+    assert(kiran_watcher_count(it) == 0, "none is left");
+}
+
+# Without memory it says so, and nothing is watched.
+fn test_memory() {
+    test_group("memory");
+    var n = 0;
+    var right = 1;
+    var done = 0;
+    while (done == 0 && n < 50) {
+        var w: KiranWatcher;
+        right = right & kiran_watcher_init(&w);
+        fl_fail_after(n);
+        var t, v = kiran_watcher_watch(&w, "cyrius.cyml", err);
+        fl_fail_after(-1);
+        if (t == Ok) { done = kiran_watcher_count(&w); } else {
+            right = right & (v == KIRAN_ERR_OUT_OF_MEMORY && kiran_watcher_count(&w) == 0);
+            right = right & (vec_len(kiran_watcher_poll(&w)) == 0 && kiran_watcher_has(&w, "cyrius.cyml") == 0);
+            n = n + 1;
+        }
+        kiran_watcher_drop(&w);
+    }
+    assert(right == 1 && done == 1 && n > 3, "each allocation");
+    var w: KiranWatcher;
+    var begun = 0;
+    for (n = 0; n < 50 && begun == 0; n += 1) {
+        fl_fail_after(n);
+        begun = kiran_watcher_init(&w);
+        fl_fail_after(-1);
+    }
+    assert(begun == 1 && n > 3, "or it doesn't even begin");
+    kiran_watcher_drop(&w);
+    var t, world = kiran_world_new(err);
+    right = kiran_watcher_init(&w);
+    var u, v = kiran_set_resource(world, &w, err);
+    assert(right == 1 && u == Ok && kiran_watcher_count(kiran_resource<KiranWatcher>(world)) == 0,
+        "a resource of the world");
+    kiran_world_free(world);
+}
+
+# The names in a folder.
+fn test_folder() {
+    test_group("a folder");
+    var al = arena_allocator_growable(65536);
+    var long = 300;
+    for (var i = 0; i < long; i += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "a name that is rather long, so that all of them take more ");
+        str_builder_add_cstr(sb, "than there is room for at first ");
+        str_builder_add_int(sb, 1000 - i);
+        write(in_top(str_cstr(str_builder_build(sb))), "");
+    }
+    var t, names = _kiran_folder_names(al, top, err);
+    var right = t == Ok && vec_len(names) == long;
+    for (var i = 1; i < long && right; i += 1) {
+        right = _kiran_name_order(vec_get(names, i - 1), vec_get(names, i)) < 0;
+    }
+    assert(right, "all of them, sorted");
+    for (var i = 0; i < vec_len(names); i += 1) { xunlink(in_top(vec_get(names, i))); }
+    t, names = _kiran_folder_names(al, top, err);
+    assert(t == Ok && vec_len(names) == 0, "or none");
+    var u, v = _kiran_folder_names(al, in_top("missing"), err);
+    assert(u == Err && v == KIRAN_ERR_FILE, "a folder that isn't there");
+    assert(_kiran_name_order("a", "ab") < 0 && _kiran_name_order("b", "ab") > 0 && _kiran_name_order("a", "a") == 0,
+        "by bytes");
+    arena_free(allocator_state(al));
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    it = alloc(sizeof(KiranWatcher));
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/watch-");
+    str_builder_add_int(sb, sys_getpid());
+    top = str_cstr(str_builder_build(sb));
+    xmkdir_p(top, 0x1C0);
+    assert(kiran_watcher_init(it) == 1, "a watcher");
+    test_basics();
+    test_changes();
+    test_order();
+    test_memory();
+    test_folder();
+    kiran_watcher_drop(it);
+    assert(xrmdir(top) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -197,6 +197,17 @@ def near_opposite(a):
     return out
 
 
+def axis_turn():
+    """An axis and degrees: as somebody writes them, or as a program works them out, or of any size."""
+    how = random.random()
+    if how < 0.5:
+        a = random.choice(([0, 0, 1], [0, 1, 0], [-1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 2, 3], [-0.5, 0, 0.25]))
+        return d(*a) + d(random.choice((random.randrange(-24, 49) * 15, random.randrange(-3600, 3600) / 10)))
+    if how < 0.8:
+        return near(-1, 1, 3, F64) + near(-360, 720, 1, F64)
+    return wild(3, F64, 200) + random.choice((wild(1, F64, 60), wild(1, F64), near(-1, 1, 1, F64)))
+
+
 CASES = {
     "sum.f32": lambda: heap(random.randrange(1, 200)),
     "sum.products": lambda: heap(2 * random.randrange(1, 100)),
@@ -236,6 +247,8 @@ CASES = {
     "scene.number_f32": decimal,
     "scene.number_f64": decimal,
     "scene.saved": lambda: random.choice((near(-100, 100), wild())),
+    "turn.set": axis_turn,
+    "turn.saved": axis_turn,
     "input.mouse_delta": lambda: near(0, 1920, random.randrange(1, 12), F64),
     "input.scroll_delta": lambda: random.choice((near(-3, 3, random.randrange(1, 12), F64), [random.choice(d(0.1, -0.1, 1.2)) for _ in range(9)])),
     "world.order": systems,
@@ -296,6 +309,9 @@ EDGES = [
     ("wide.sum", d(1, 0, 0, -1, 0, 0)), ("wide.product", d(0, 0, 0, 5, 0, 0)), ("wide.root", d(0, 0, 0)), ("wide.root", d(4, 0, 0)), ("wide.quotient", d(1, 0, 0, 3, 0, 0)), ("wide.exact", d(0, 0)), ("wide.exact", d(1, -1)),
     ("wide.rounded", d(0, 0, 0)), ("wide.rounded", d(1, "1.1102230246251565e-16", 0)), ("wide.rounded", d(1, "1.1102230246251565e-16", "1e-40")), ("wide.rounded", d(1, "1.1102230246251565e-16", "-1e-40")),
     ("transform.matrix", f(1, 1, 1, 0, 0, 0, 1, 0, 0, 0)), ("transform.matrix", f(0, -1, 2, 0, 0, 0, 0, 1, 2, 3)), ("transform.matrix", f(1, 1, 1, "0.70710677", "0.70710677", 0, 0, 0, 0, 0)),
+    ("turn.set", d(0, 0, 1, 60)), ("turn.set", d(0, 0, 1, 360)), ("turn.set", d(0, 0, -2, 180)), ("turn.set", d(1, 1, 0, 90)), ("turn.set", d(0, 3, 4, 720)),
+    ("turn.set", d("1e300", "-1e300", 0, 45)), ("turn.set", d("5e-324", 0, 0, 30)), ("turn.set", d(1, "1e-300", 0, 90)), ("turn.set", d(1, 0, 0, "1e-300")), ("turn.set", d(1, 0, 0, "1e300")),
+    ("turn.set", d(1, 0, 0, "179.99999999999997")), ("turn.set", d(1, 2, 3, "-539.9999999999999")), ("turn.saved", d(0, 0, 1, 60)), ("turn.saved", d(1, 2, 3, 360)), ("turn.saved", d(1, 0, 0, "1e-300")),
     ("transform.matrix", f(1, 1, 1, 0, "0.70710635", "0.0007792111", 0, 0, 0, 0)),  # 1.2e-14 of 1 is left of the first element
     ("transform.propagate", f(1, 1, 1, "0.1", "0.2", "0.3", "0.92736185", 0, 0, 0) * 3 + f(1, 1, 1, 0, 0, 0, 1, 12345686016, 0, 0) + f(1, 1, 1, 0, 0, 0, 1, -12345678848, 0, 0) + f(1, 1, 1, 0, 0, 0, 1, -7168, 0, 0)),
     ("transform.propagate", f(1, 1, 1, 0, 0, 0, 1, 5, "1e30", "1e-30") + f(1, 1, 1, 0, 0, 0, 1, -5, "-1e30", "-1e-30")), ("transform.propagate", f("1e-30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 3 + f("1e30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 3),

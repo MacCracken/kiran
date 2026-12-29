@@ -1,0 +1,241 @@
+# scene_update.fcyr — random scenes in a world, updated to others. A world that was updated has to be the same as one
+# in which the new scene is spawned: both are saved and compared, entry by entry. When an allocation is refused it has
+# to be as it was. And what is saved, loads and is saved again as the same. No memory is lost, by files that are
+# watched either.
+
+const ROUNDS = 3000;
+
+var state = 88172645463325252;
+var updated = 0;
+var refused = 0;
+var wrong = 0;
+var handled = 0;                                           # by all handlers
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# What an entity can have.
+fn piece(i): cstring {
+    match i {
+        0 => { return "position = [1, 2.5, -0.1]\n"; }
+        1 => { return "position = [0, 0, 0]\n"; }
+        2 => { return "turn = [0, 0, 1, 60]\n"; }
+        3 => { return "turn = [1, 2, 3, 0.1]\nsize = [2, 2, 2]\n"; }
+        4 => { return "light_intensity = 0.3\n"; }
+        5 => { return "tags = [\"a\", \"b\"]\n"; }
+        6 => { return "prefab = \"p\"\n"; }
+        7 => { return "[material]\ntexture = \"t\"\n"; }
+        8 => { return "[sound]\nsource = \"s\"\n"; }
+        9 => { return "[physics]\nbody_type = \"static\"\n[physics.collider]\nshape = \"ball\"\n"; }
+        10 => { return "---\nA text.\n"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# A scene of up to eight entities a to h, each once, each below one that came before or below none, and with some of
+# what there is, in an order that TOML allows.
+fn scene(): *KiranSceneDef {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    if (below(2) == 0) {
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"prefab\"\nid = \"p\"\nposition = [5, 0, 0]\n"
+            + "turn = [0, 1, 0, 90]\ntags = [\"b\", \"c\"]\n");
+    }
+    var used = 0;
+    var last = 0;
+    var many = below(9);
+    for (var i = 0; i < many; i += 1) {
+        var k = below(8);
+        if ((used & (1 << k)) != 0) { continue; }
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"entity\"\nid = \"");
+        str_builder_putc(sb, 97 + k);
+        str_builder_add_cstr(sb, "\"\n");
+        if (used != 0 && below(3) > 0) {
+            str_builder_add_cstr(sb, "parent = \"");
+            str_builder_putc(sb, 97 + last);
+            str_builder_add_cstr(sb, "\"\n");
+        }
+        if (below(4) == 0) { str_builder_add_cstr(sb, "name = \"N\"\n"); }
+        var groups = below(8);
+        str_builder_add_cstr(sb, piece(below(2) + 11 * (groups & 1)));
+        str_builder_add_cstr(sb, piece(2 + below(2) + 11 * ((groups >> 1) & 1)));
+        for (var g = 4; g < 11; g += 1) {
+            if (below(3) == 0) { str_builder_add_cstr(sb, piece(g)); }
+        }
+        if (used == 0 || below(2) == 0) { last = k; }
+        used = used | (1 << k);
+    }
+    var text: Str = str_builder_build(sb);
+    var err: KiranError;
+    var t, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_CYML, &err);
+    if (t == Ok) { return _kiran_scene_def(s); }
+    wrong = wrong + 1;
+    println(kiran_error_text(&err));
+    return _kiran_scene_def(0);
+}
+
+# Which of two C strings comes first.
+fn order(a, b): i64 { return _kiran_name_order(a, b); }
+
+# The entities of a world as a scene, with its entries sorted: the order in which children hang on somebody isn't
+# compared. 0 when it can't be saved, or isn't the same when it is loaded and saved once more.
+fn saved(w: *KiranWorld, roots): Str {
+    var t, v = kiran_scene_save(w, roots, str_from("S"), KIRAN_SCENE_CYML, default_alloc(), 0);
+    if (t == Err) { return 0; }
+    var text: Str = v;
+    var u, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_CYML, 0);
+    if (u == Err) { return 0; }
+    var r, again = kiran_scene_write(s, KIRAN_SCENE_CYML, default_alloc(), 0);
+    kiran_scene_free(s);
+    if (r == Err || str_eq(text, again) == 0) { return 0; }
+    var parts = vec_new();
+    var from = 0;
+    for (var i = 1; i <= str_len(text); i += 1) {
+        if (i < str_len(text) && (load8(str_data(text) + i) != 91 || load8(str_data(text) + i + 1) != 91)) { continue; }
+        vec_push(parts, str_cstr(str_new(str_data(text) + from, i - from)));
+        from = i;
+    }
+    vec_sort_by(parts, &order);
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(parts); i += 1) { str_builder_add_cstr(sb, vec_get(parts, i)); }
+    return str_builder_build(sb);
+}
+
+# Counts.
+fn handle(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    handled = handled + 1;
+    if (kiran_is_alive(w, one.entity) == 0 || one.def == 0) { wrong = wrong + 1; }
+    return 0;
+}
+
+# A world with the scene in it.
+fn world_with(s: *KiranSceneDef, roots): i64 {
+    var t, w = kiran_world_new(0);
+    kiran_scene_handle(w, KIRAN_SCENE_SOUND, &handle, 0);
+    kiran_scene_handle(w, KIRAN_SCENE_PHYSICS, &handle, 0);
+    var u, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), 0);
+    if (t == Err || u == Err) { return 0; }
+    for (var i = 0; i < vec_len(v); i += 1) { vec_push(roots, vec_get(v, i)); }
+    return w;
+}
+
+# Says what differs.
+fn differ(what: cstring, a: Str, b: Str): i64 {
+    wrong = wrong + 1;
+    if (wrong > 2) { return 0; }
+    println(what);
+    if (a != 0) { print(str_data(a), str_len(a)); }
+    println("=== but");
+    if (b != 0) { print(str_data(b), str_len(b)); }
+    return 0;
+}
+
+# One world that goes from scene to scene.
+fn round(): i64 {
+    var live = fl_live_count();
+    var s: *KiranSceneDef = scene();
+    if (s == 0) { return 0; }
+    var roots = vec_new();
+    var w: *KiranWorld = _kiran_world(world_with(s, roots));
+    var before: Str = saved(w, roots);
+    kiran_scene_free(s);
+    for (var step = 0; step < 3; step += 1) {
+        var next: *KiranSceneDef = scene();
+        if (next == 0) { break; }
+        # Somebody is gone already now and then, and then the update has to bring them back.
+        var gone = below(6) == 0 && kiran_entity_count(w) > 0;
+        if (gone == 1) { kiran_despawn(w, kiran_entity(below(4), 0), 0); }
+        if (gone == 0 && below(3) == 0) { fl_fail_after(below(60)); }
+        var t, v = kiran_scene_update(w, next, roots, default_alloc(), 0);
+        fl_fail_after(-1);
+        if (t == Err) {
+            refused = refused + 1;
+            var now: Str = saved(w, roots);
+            var as_before = v == KIRAN_ERR_OUT_OF_MEMORY && now != 0 && str_eq(now, before) == 1;
+            if (as_before == 0) { differ("refused", now, before); }
+            kiran_scene_free(next);
+            continue;
+        }
+        updated = updated + 1;
+        var fresh = vec_new();
+        var other: *KiranWorld = _kiran_world(world_with(next, fresh));
+        var want: Str = saved(other, fresh);
+        var got: Str = saved(w, roots);
+        if (got == 0 || want == 0 || str_eq(got, want) == 0) { differ("updated", got, want); }
+        if (kiran_entity_count(w) != kiran_entity_count(other)) { wrong = wrong + 1; }
+        kiran_world_free(other);
+        kiran_scene_free(next);
+        before = got;
+    }
+    kiran_world_free(w);
+    if (fl_live_count() != live) { wrong = wrong + 1; }
+    return 0;
+}
+
+# A scene and a shader that are watched, with some allocations refused, leave nothing behind.
+fn watching(): i64 {
+    var live = fl_live_count();
+    var t, v = kiran_world_new(0);
+    var w: *KiranWorld = _kiran_world(v);
+    var r: KiranSceneReloader;
+    var h: KiranShaderReloader;
+    var events: KiranEvents;
+    if (below(2) == 0) { fl_fail_after(below(40)); }
+    var made = kiran_scene_reloader_init(&r);
+    var shaders = kiran_shader_reloader_init(&h);
+    if (kiran_events_init(&events) == 1) {
+        var u, x = kiran_set_resource(w, &events, 0);
+        if (u == Err) { kiran_events_drop(&events); }
+    }
+    if (made == 1 && shaders == 1) {
+        var u, x = kiran_scene_reloader_load(&r, w, "build/fuzz-level.toml", 0, 0);
+        u, x = kiran_scene_reloader_load(&r, w, "cyrius.cyml", 0, 0);
+        u, x = kiran_shader_reloader_watch(&h, "build/fuzz-level.toml", 0);
+        u, x = kiran_shader_reloader_watch_folder(&h, "build", 0);
+        for (var k = 0; k < 3; k += 1) {
+            var text = "name = \"L\"\n[[entities]]\nname = \"A\"\n";
+            if (below(3) == 0) { text = "name = 5\n"; }
+            file_write_all("build/fuzz-level.toml", text, strlen(text) - below(2));
+            u, x = kiran_scene_reloader_poll(&r, w, 0);
+            u, x = kiran_shader_reloader_notify(&h, w, 0);
+            if (below(3) == 0) { u, x = kiran_scene_reloader_load(&r, w, "build/fuzz-level.toml", 0, 0); }
+        }
+        if (below(2) == 0) { kiran_watcher_unwatch(_kiran_shader_watcher(&h), "build/fuzz-level.toml"); }
+    }
+    fl_fail_after(-1);
+    if (made == 1) { kiran_scene_reloader_drop(&r); }
+    if (shaders == 1) { kiran_shader_reloader_drop(&h); }
+    kiran_world_free(w);
+    if (fl_live_count() != live) { wrong = wrong + 1; }
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    for (var i = 0; i < ROUNDS; i += 1) {
+        round();
+        alloc_reset();
+    }
+    assert(updated > 2 * ROUNDS && refused > ROUNDS / 20 && handled > ROUNDS, "enough of all kinds");
+    assert_eq(wrong, 0, "an updated world is as if the new scene were spawned, or as it was");
+    xmkdir_p("build", 0x1C0);
+    file_write_all("build/fuzz-level.toml", "name = \"L\"\n", 11);
+    for (var i = 0; i < ROUNDS / 10; i += 1) {
+        watching();
+        alloc_reset();
+    }
+    xunlink("build/fuzz-level.toml");
+    assert_eq(wrong, 0, "and nothing is left of files that were watched");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

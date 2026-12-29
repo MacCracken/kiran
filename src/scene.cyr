@@ -60,13 +60,16 @@ struct KiranPhysicsDef {
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
 # is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none. `placed` is 1 when the file
 # gives a position. That is there twice, each rounded once from the decimal: as f64s for a body, and as f32s for
-# what is drawn (C5). `lit` is 1 when it has a light. `up` is its parent, or 0. `first` is its first child and
-# `next` its next sibling, in the order of the file.
+# what is drawn (C5). `turned` is 1 when it gives a `turn`: an axis and degrees, for kiran_turn_set. `sized` is 1 when
+# it gives a `size`, how large along each axis. `lit` is 1 when it has a light. `up` is its parent, or 0. `first` is
+# its first child and `next` its next sibling, in the order of the file.
 # rust src/scene.rs: EntityDef, PrefabDef
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
     material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef;
     position: f64[3]; position32: f32[3]; placed;
+    turn: f64[4]; turned;
+    size: f32[3]; sized;
     light_intensity: f32; lit;
     up: *KiranEntityDef; first: *KiranEntityDef; next: *KiranEntityDef;
     last; parent: Str; at; at_len; mark;                   # while it is loaded or written
@@ -263,6 +266,12 @@ fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity): i64 {
     var got = _kiran_table_numbers(c, "position", 3, wide, at + offsetof(KiranEntityDef, position32));
     if (got < 0) { return -1; }
     d.placed = got;
+    got = _kiran_table_numbers(c, "turn", 4, at + offsetof(KiranEntityDef, turn), 0);
+    if (got < 0) { return -1; }
+    d.turned = got;
+    got = _kiran_table_numbers(c, "size", 3, 0, at + offsetof(KiranEntityDef, size));
+    if (got < 0) { return -1; }
+    d.sized = got;
     got = _kiran_table_numbers(c, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity));
     if (got < 0) { return -1; }
     d.lit = got;
@@ -601,6 +610,8 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
         var narrow = at + offsetof(KiranEntityDef, position32);
         _kiran_put_numbers(w, "position", 3, at + offsetof(KiranEntityDef, position), narrow);
     }
+    if (d.turned == 1) { _kiran_put_numbers(w, "turn", 4, at + offsetof(KiranEntityDef, turn), 0); }
+    if (d.sized == 1) { _kiran_put_numbers(w, "size", 3, 0, at + offsetof(KiranEntityDef, size)); }
     if (d.lit == 1) { _kiran_put_numbers(w, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity)); }
     if (vec_len(d.tags) > 0) { _kiran_put_texts(w, "tags", d.tags); }
     if (d.material != 0) {

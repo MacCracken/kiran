@@ -1,0 +1,466 @@
+# scene_update.cyr — a scene that has changed, brought into a world where an earlier version of it is.
+#
+#     var t, roots = kiran_scene_spawn(world, scene, KIRAN_ENTITY_NONE, a, &err);
+#     ...
+#     kiran_scene_update(world, changed, roots, a, &err)?;
+#
+# Entities are found again by their id in the file, or by their name where it has none; of several with one name, in
+# their order. They stay who they are, whatever the game has hung them on since.
+
+# An entity that came from an earlier version. `called` is what it was called there, or its name if the game made it.
+# `up` is on whom it hung in the scene, `first`, `last` and `next` who hung on it, in their order there, and `same`
+# the next one with the same name. `ours` is 1 when it is one of those to be updated, and `kept` once the new version
+# has it, too.
+struct KiranOld {
+    entity; index; called: Str;
+    up: *KiranOld; first: *KiranOld; last: *KiranOld; next: *KiranOld; same: *KiranOld;
+    ours; kept;
+}
+
+# An entry of the new version, and who it is: `old`, or 0 for somebody new. `parts` is what it gets, and `before` what
+# it remembered of the earlier version, once that is replaced.
+struct KiranFit {
+    d: *KiranEntityDef; old: *KiranOld; entity; index;
+    up: *KiranFit; first: *KiranFit; next: *KiranFit;
+    parts: *KiranParts; before: *KiranSceneOrigin;
+}
+
+# All that an update works with. It lies in the arena `al`. `olds` is a vec of the KiranOld, and `by_entity` finds
+# them by their ids; `fits` is a vec of the KiranFit, each before those below it.
+struct KiranUpdate { al; w: *KiranWorld; s: *KiranSceneDef; olds; by_entity; fits; group; }
+
+# An address as one of these.
+#inline
+fn _kiran_old(p): *KiranOld { return p; }
+#inline
+fn _kiran_fit(p): *KiranFit { return p; }
+
+# ── who is there ────────────────────
+
+# An id as a key of a map: the stdlib's keep no 0, which is the id of the first entity. None is none here, too.
+#inline
+fn _kiran_key(entity): i64 { return entity + 1; }
+
+# The record of an entity, or 0.
+#must_use
+fn _kiran_update_old(u: *KiranUpdate, entity): *KiranOld { return _kiran_old(map_u64_get(u.by_entity, _kiran_key(entity))); }
+
+# Adds a record for an entity that is there. Returns it, or 0 without memory.
+#must_use
+fn _kiran_update_add(u: *KiranUpdate, entity, index, called: Str): *KiranOld {
+    var one: *KiranOld = _kiran_old(_kiran_zeros(u.al, sizeof(KiranOld)));
+    if (one == 0) { return one; }
+    one.entity = entity;
+    one.index = index;
+    one.called = called;
+    if (vec_push_a(u.al, u.olds, one) < 0) { return _kiran_old(0); }
+    if (map_u64_set_a(u.al, u.by_entity, _kiran_key(entity), one) < 0) { return _kiran_old(0); }
+    return one;
+}
+
+# The entity in slot `index` of the world.
+#must_use
+fn _kiran_entity_at(w: *KiranWorld, index): i64 {
+    return kiran_entity(index, vec_get(_kiran_world_entities(w).slots, index) >> 1);
+}
+
+# Which of two came first in the scene.
+fn _kiran_old_order(a: *KiranOld, b: *KiranOld): i64 { return a.index - b.index; }
+
+# What all entities remember, or 0.
+#must_use
+fn _kiran_origins(w: *KiranWorld): *KiranStore {
+    var name: *KiranSceneOrigin = _kiran_as<KiranSceneOrigin>(0);
+    return _kiran_stores_find(_kiran_world_components(w), name.component_name(), sizeof(KiranSceneOrigin));
+}
+
+# Whether what is remembered at `o` leads to one of `listed`.
+#must_use
+fn _kiran_leads_to(o: *KiranSceneOrigin, listed): i64 {
+    return map_u64_has(listed, _kiran_key(o.root)) | map_u64_has(listed, _kiran_key(o.parent));
+}
+
+# Puts the groups into the vec `groups` that have somebody below one of `listed`: for those of them who are gone, and
+# so can't say themselves which one it was. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_update_groups(u: *KiranUpdate, listed, groups): i64 {
+    var s: *KiranStore = _kiran_origins(u.w);
+    if (s == 0) { return 1; }
+    for (var i = _kiran_store_next(s, 0); i >= 0; i = _kiran_store_next(s, i + 1)) {
+        var o: *KiranSceneOrigin = _kiran_as<KiranSceneOrigin>(_kiran_store_at(s, i));
+        if (_kiran_leads_to(o, listed) == 0 || vec_find(groups, o.group) >= 0) { continue; }
+        if (vec_push_a(u.al, groups, o.group) < 0) { return 0; }
+    }
+    return 1;
+}
+
+# Records everybody who was spawned together with one of the groups in the vec `groups`, and who hung on whom. Returns
+# 1, or 0 without memory.
+#must_use
+fn _kiran_update_gather(u: *KiranUpdate, groups): i64 {
+    var s: *KiranStore = _kiran_origins(u.w);
+    if (s == 0 || vec_len(groups) == 0) { return 1; }
+    for (var i = _kiran_store_next(s, 0); i >= 0; i = _kiran_store_next(s, i + 1)) {
+        var o: *KiranSceneOrigin = _kiran_as<KiranSceneOrigin>(_kiran_store_at(s, i));
+        if (vec_find(groups, o.group) < 0) { continue; }
+        if (_kiran_update_add(u, _kiran_entity_at(u.w, i), o.index, o.called) == 0) { return 0; }
+    }
+    vec_sort_by(u.olds, &_kiran_old_order);
+    for (var i = 0; i < vec_len(u.olds); i += 1) {
+        var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+        var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(u.w, one.entity);
+        var up: *KiranOld = _kiran_update_old(u, o.parent);
+        one.up = up;
+        if (up == 0) { continue; }
+        if (up.last == 0) { up.first = one; } else { up.last.next = one; }
+        up.last = one;
+    }
+    return 1;
+}
+
+# Marks one as ours, with all that hung on it.
+fn _kiran_update_take(one: *KiranOld): i64 {
+    var top: *KiranOld = one;
+    while (1 == 1) {
+        if (one.ours == 0) {
+            one.ours = 1;
+            if (one.first != 0) {
+                one = one.first;
+                continue;
+            }
+        }
+        while (one != top && one.next == 0) { one = one.up; }
+        if (one == top) { return 0; }
+        one = one.next;
+    }
+    return 0;
+}
+
+# ── who is who ────────────────────
+
+# Up to so many of a family are looked through one by one; for more, a map is worth it.
+const _KIRAN_FEW = 8;
+
+# Finds for each entry of a family, from d on, who of the vec `there` it is, and records them below `up`. Returns 1,
+# or 0 without memory.
+#must_use
+fn _kiran_update_match(u: *KiranUpdate, d: *KiranEntityDef, there, up: *KiranFit): i64 {
+    var by_name = 0;
+    if (vec_len(there) > _KIRAN_FEW) {
+        by_name = map_new_str_a(u.al);
+        if (by_name == 0) { return 0; }
+        # From the last one on, so that each name leads to its first, and that one to the next.
+        for (var i = vec_len(there) - 1; i >= 0; i -= 1) {
+            var one: *KiranOld = _kiran_old(vec_get(there, i));
+            if (one.called == 0) { continue; }
+            one.same = _kiran_old(map_get(by_name, one.called));
+            if (map_set_a(u.al, by_name, one.called, one) < 0) { return 0; }
+        }
+    }
+    var last: *KiranFit = _kiran_fit(0);
+    while (d != 0) {
+        var called: Str = _kiran_scene_called(d);
+        var old: *KiranOld = _kiran_old(0);
+        if (by_name != 0) {
+            old = _kiran_old(map_get(by_name, called));
+            if (old != 0 && map_set_a(u.al, by_name, called, old.same) < 0) { return 0; }
+        } else {
+            for (var i = 0; i < vec_len(there) && old == 0; i += 1) {
+                var one: *KiranOld = _kiran_old(vec_get(there, i));
+                if (one.kept == 0 && one.called != 0 && str_eq(one.called, called) == 1) { old = one; }
+            }
+        }
+        var f: *KiranFit = _kiran_fit(_kiran_zeros(u.al, sizeof(KiranFit)));
+        if (f == 0 || vec_push_a(u.al, u.fits, f) < 0) { return 0; }
+        f.d = d;
+        f.old = old;
+        f.up = up;
+        if (old != 0) {
+            old.kept = 1;
+            f.entity = old.entity;
+        }
+        if (last != 0) { last.next = f; }
+        elif (up != 0) { up.first = f; }
+        last = f;
+        d = d.next;
+    }
+    return 1;
+}
+
+# Finds for every entry of the scene who it is: at the top one of the vec `roots`, and below those one of whom hung on
+# them. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_update_match_all(u: *KiranUpdate, roots): i64 {
+    if (_kiran_update_match(u, u.s.first, roots, _kiran_fit(0)) == 0) { return 0; }
+    for (var i = 0; i < vec_len(u.fits); i += 1) {         # which grows meanwhile
+        var f: *KiranFit = _kiran_fit(vec_get(u.fits, i));
+        if (f.d.first == 0) { continue; }
+        var there = vec_new_a(u.al);
+        if (there == 0) { return 0; }
+        if (f.old != 0) {
+            for (var one: *KiranOld = f.old.first; one != 0; one = one.next) {
+                if (vec_push_a(u.al, there, one) < 0) { return 0; }
+            }
+        }
+        if (_kiran_update_match(u, f.d.first, there, f) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# The entry after f, as the scene has them: first those below it, then those behind it.
+#must_use
+fn _kiran_fit_next(f: *KiranFit): *KiranFit {
+    if (f.first != 0) { return f.first; }
+    while (f.next == 0 && f.up != 0) { f = f.up; }
+    return f.next;
+}
+
+# The first entry, or 0.
+#must_use
+fn _kiran_fit_first(u: *KiranUpdate): *KiranFit {
+    if (vec_len(u.fits) == 0) { return _kiran_fit(0); }
+    return _kiran_fit(vec_get(u.fits, 0));
+}
+
+# ── what is done ────────────────────
+
+# Makes what everybody gets who is there already, and room for it. Nobody has it yet.
+fn _kiran_update_prepare(u: *KiranUpdate, err: *KiranError): Result {
+    var many = 0;
+    for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = _kiran_fit_next(f)) {
+        f.index = many;
+        many = many + 1;
+        if (f.old == 0) { continue; }
+        f.before = _kiran_as<KiranSceneOrigin>(_kiran_zeros(u.al, sizeof(KiranSceneOrigin)));
+        f.parts = _kiran_as<KiranParts>(_kiran_zeros(u.al, sizeof(KiranParts)));
+        if (f.before == 0 || f.parts == 0) { return _kiran_fail_memory(err); }
+        if (_kiran_parts_make(f.parts, f.d, _kiran_spawn_prefab(u.s, f.d)) == 0) { return _kiran_fail_memory(err); }
+        _kiran_parts_room(u.w, f.entity, f.parts, 0, err)?;
+    }
+    return Ok(many);
+}
+
+# Spawns those who are new. After a failure none of them is there.
+fn _kiran_update_spawn(u: *KiranUpdate, err: *KiranError): Result {
+    for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = _kiran_fit_next(f)) {
+        if (f.old != 0) { continue; }
+        var up = KIRAN_ENTITY_NONE;
+        if (f.up != 0) { up = f.up.entity; }
+        var t, v = _kiran_spawn_one(u.w, u.s, f.d, up, KIRAN_ENTITY_NONE, f.index, u.group, err);
+        if (t == Err) {
+            for (var g: *KiranFit = _kiran_fit_first(u); g != f; g = _kiran_fit_next(g)) {
+                if (g.old == 0) { kiran_despawn_tree(u.w, g.entity, 0); }
+            }
+            return Err(v);
+        }
+        f.entity = v;
+        if (u.group == KIRAN_ENTITY_NONE) { u.group = v; }
+    }
+    return Ok(0);
+}
+
+# Gives an entity that is there already what the new version says of it. The turn and the size that the game has given
+# it stay, unless the scene says something of them, or did before.
+fn _kiran_update_give(u: *KiranUpdate, f: *KiranFit): i64 {
+    var p: *KiranParts = f.parts;
+    var o: *KiranSceneOrigin = _kiran_as<KiranSceneOrigin>(_kiran_part(p, _KIRAN_PART_ORIGIN));
+    kiran_remove(u.w, f.entity, f.before);                 # to be told of, and given back later
+    var now: *KiranTransform = kiran_get<KiranTransform>(u.w, f.entity);
+    var next: *KiranTransform = _kiran_as<KiranTransform>(_kiran_part(p, _KIRAN_PART_PLACE));
+    if (now != 0) {
+        var q = now;
+        if (o.turned == 0 && f.before.turned == 0) { kiran_transform_turn(next, q + offsetof(KiranTransform, rotation)); }
+        if (o.sized == 0 && f.before.sized == 0) { kiran_transform_size(next, now.scale.x, now.scale.y, now.scale.z); }
+    }
+    var up = KIRAN_ENTITY_NONE;
+    if (f.up != 0) { up = f.up.entity; }
+    _kiran_parts_whose(u.w, p, f.entity, up, f.index, u.group);
+    return _kiran_parts_give(f.entity, p);
+}
+
+# Takes away everybody of ours who isn't kept. What the game has hung on them stays, and hangs on nobody then. It
+# needs no memory.
+fn _kiran_update_remove(u: *KiranUpdate): i64 {
+    var w: *KiranWorld = u.w;
+    for (var i = 0; i < vec_len(u.olds); i += 1) {
+        var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+        if (one.ours == 0 || one.kept == 1) { continue; }
+        var on: *KiranChildren = kiran_get<KiranChildren>(w, one.entity);
+        while (on != 0 && vec_len(on.list) > 0) {
+            var child = vec_pop(on.list);
+            if (_kiran_is_child_of(w, child, one.entity) == 1) { kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0)); }
+        }
+        kiran_remove_parent(w, one.entity);
+        kiran_despawn(w, one.entity, 0);
+    }
+    return 0;
+}
+
+# Gives back what an update has left over.
+fn _kiran_update_end(u: *KiranUpdate): i64 {
+    for (var i = 0; i < vec_len(u.fits); i += 1) {
+        var f: *KiranFit = _kiran_fit(vec_get(u.fits, i));
+        if (f.parts != 0) { _kiran_parts_drop(f.parts); }
+        if (f.before != 0) { _kiran_origin_drop(f.before); }
+    }
+    return 0;
+}
+
+# Begins an update in the arena `al`. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_update_begin(u: *KiranUpdate, al, w: *KiranWorld, s: *KiranSceneDef): i64 {
+    u.al = al;
+    u.w = w;
+    u.s = s;
+    u.group = KIRAN_ENTITY_NONE;
+    u.olds = vec_new_a(al);
+    u.by_entity = map_u64_new_a(al);
+    u.fits = vec_new_a(al);
+    return u.olds != 0 && u.by_entity != 0 && u.fits != 0;
+}
+
+# Records the entities of the vec `roots` and all that belongs to them, and puts those of them at the top into `tops`:
+# not who is listed next to whom it hung on. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_update_find(u: *KiranUpdate, roots, tops): i64 {
+    var groups = vec_new_a(u.al);
+    var listed = map_u64_new_a(u.al);
+    if (groups == 0 || listed == 0) { return 0; }
+    var gone = 0;
+    for (var i = 0; i < vec_len(roots); i += 1) {
+        var entity = vec_get(roots, i);
+        if (map_u64_set_a(u.al, listed, _kiran_key(entity), 1) < 0) { return 0; }
+        var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(u.w, entity);
+        gone = gone | (kiran_is_alive(u.w, entity) == 0);
+        if (o == 0 || vec_find(groups, o.group) >= 0) { continue; }
+        if (vec_push_a(u.al, groups, o.group) < 0) { return 0; }
+    }
+    if (gone == 1 && _kiran_update_groups(u, listed, groups) == 0) { return 0; }
+    if (vec_len(groups) > 0) { u.group = vec_get(groups, 0); }
+    if (_kiran_update_gather(u, groups) == 0) { return 0; }
+    for (var i = 0; i < vec_len(roots); i += 1) {
+        var entity = vec_get(roots, i);
+        if (kiran_is_alive(u.w, entity) == 0) { continue; }
+        var one: *KiranOld = _kiran_update_old(u, entity);
+        if (one == 0) {                                    # the game made it
+            var called: Str = 0;
+            var n: *KiranName = kiran_get<KiranName>(u.w, entity);
+            if (n != 0) { called = n.text; }
+            one = _kiran_update_add(u, entity, 0, called);
+            if (one == 0) { return 0; }
+        }
+        if (map_u64_get(listed, _kiran_key(entity)) == 2) { continue; }
+        if (map_u64_set_a(u.al, listed, _kiran_key(entity), 2) < 0) { return 0; }
+        var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(u.w, entity);
+        if (o != 0 && o.parent != KIRAN_ENTITY_NONE && _kiran_leads_to(o, listed) == 1) { continue; }
+        if (vec_push_a(u.al, tops, one) < 0) { return 0; }
+    }
+    for (var i = 0; i < vec_len(u.olds); i += 1) {
+        var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+        var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(u.w, one.entity);
+        var ours = map_u64_has(listed, _kiran_key(one.entity));
+        if (o != 0) { ours = ours | _kiran_leads_to(o, listed); }
+        if (ours == 1) { _kiran_update_take(one); }
+    }
+    return 1;
+}
+
+# See kiran_scene_update.
+fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
+    var tops = vec_new_a(u.al);
+    if (tops == 0 || _kiran_update_find(u, roots, tops) == 0 || _kiran_update_match_all(u, tops) == 0) {
+        return _kiran_fail_memory(err);
+    }
+    var many = 0;
+    for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = f.next) { many = many + 1; }
+    if (vec_reserve_a(a, roots, many) < 0) { return _kiran_fail_memory(err); }
+    var all = _kiran_update_prepare(u, err)?;
+    _kiran_update_spawn(u, err)?;
+    # From here on nothing can fail any more but the handlers.
+    for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = _kiran_fit_next(f)) {
+        if (f.old != 0) { _kiran_update_give(u, f); }
+    }
+    _kiran_update_remove(u);
+    vec_truncate(roots, 0);
+    for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = f.next) { vec_push(roots, f.entity); }
+    var t = Ok;
+    var v = all;
+    for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = _kiran_fit_next(f)) {
+        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, 0); } else {
+            var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, err);
+            if (r == Err) {
+                t = Err;
+                v = x;
+            }
+        }
+    }
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# Brings the entities of the vec `roots`, which came from an earlier version of the scene, in line with it: who is
+# still in it is changed where they are, who is new is spawned, and who isn't in it any more goes, wherever they are
+# by now. What the game has hung on them itself stays, also when they go. `roots` is what kiran_scene_spawn returned,
+# in the memory of `a`, and has afterwards who is at the top now. `Ok` with how many entries the scene has.
+#
+# The scene says where somebody is, and their name, light, tags, surface and note, whatever the game has made of
+# those. A turn and a size of the game's own stay as long as the scene has none. A sound and a body are only touched
+# when the scene says something else of them than before.
+#
+# `Err` without memory, and then nothing has changed. `Err` also when a handler fails: all else is done then, the
+# other handlers as well.
+# rust src/reload.rs: apply_scene_diff
+fn kiran_scene_update(w: *KiranWorld, s: *KiranSceneDef, roots, a, err: *KiranError): Result {
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u: KiranUpdate;
+    var t = Err;
+    var v = KIRAN_ERR_OUT_OF_MEMORY;
+    if (_kiran_update_begin(&u, al, w, s) == 0) { _kiran_fail_memory(err); } else {
+        t, v = _kiran_scene_update(&u, roots, a, err);
+        _kiran_update_end(&u);
+    }
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_DEBUG, "kiran::scene", "a scene is updated");
+    _kiran_event_bytes(&e, "scene", str_data(s.name), str_len(s.name));
+    _kiran_event_int(&e, "entities", v);
+    _kiran_event_end(&e);
+    #endif
+    return Ok(v);
+}
+
+# Spawns a scene in place of all that was spawned with the entity at `group`, which has then the first of the new
+# ones; either may be none. What the game has hung on the old ones stays. `Ok` and `Err` are kiran_scene_spawn's.
+fn _kiran_scene_replace(w: *KiranWorld, s: *KiranSceneDef, group: *i64, a, err: *KiranError): Result {
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u: KiranUpdate;
+    var t = Err;
+    var v = KIRAN_ERR_OUT_OF_MEMORY;
+    var right = _kiran_update_begin(&u, al, w, s);
+    if (right == 1) {
+        # Who has to go is written down before anything changes; then it needs no memory.
+        var groups = vec_new_a(al);
+        right = groups != 0;
+        if (right == 1 && group[0] != KIRAN_ENTITY_NONE) { right = vec_push_a(al, groups, group[0]) == 0; }
+        if (right == 1) { right = _kiran_update_gather(&u, groups); }
+    }
+    if (right == 0) { _kiran_fail_memory(err); } else {
+        var first = KIRAN_ENTITY_NONE;
+        t, v = _kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, a, &first, err);
+        if (t == Ok) {
+            for (var i = 0; i < vec_len(u.olds); i += 1) {
+                var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+                one.ours = 1;
+            }
+            _kiran_update_remove(&u);
+            group[0] = first;
+        }
+    }
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
