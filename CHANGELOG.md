@@ -10,6 +10,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **port** — phase 0.1: `cyrius.cyml` on cyrius 6.7.24 with hisab 3.6.0, a program that says where the port stands, a first suite, and CI on x86_64, aarch64 and Windows
 - **port** — phase 0.2: the seven probes ([answers](docs/development/probes.md)), a suite on callbacks, trait objects and closures, and tools to run a probe on three targets and to measure which features fit together
 - **port** — phase 0.3: the [oracle](docs/guides/oracle.md), which says what 51 functions have to give. Each is worked out by two methods, in exact fractions and with MPFR, and CI holds them against each other
+- **port** — phase 0.4: the core of 1.1.0 held against the oracle, and the [register of conflicts](docs/development/conflicts.md) with 21 new rows
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed

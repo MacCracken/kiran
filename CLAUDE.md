@@ -87,7 +87,7 @@ docs/
   development/kiran-port-plan.md     — the plan of record
   development/state.md               — live state: each phase's status and checks
   development/roadmap.md             — open work
-  development/conflicts.md           — every conflict with 1.1.0, with both values (from phase 0.4)
+  development/conflicts.md           — every conflict with 1.1.0, with both values
   development/threat-model.md        — attack surface and mitigations
   guides/                            — how to do something
   examples/                          — programs that run

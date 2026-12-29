@@ -214,6 +214,17 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(a[4].r + d * Sin(p));
         out(a[5].r + d * (Cos(y + p) + Cos(y - p)) / R(2));
     }},
+    {"fly.rotate", [](const Args &a, Out &out) {
+        // The pitch in terms of how much room is left above it.
+        Q yaw = 0, room = Q(3, 2) - a[1].q;
+        for (size_t k = 2; k < a.size(); k += 2) {
+            yaw += a[k].q;
+            room -= a[k + 1].q;
+            room = room < 0 ? Q(0) : room > 3 ? Q(3) : room;
+        }
+        out(Q(yaw + a[0].q));
+        out(Q(Q(3, 2) - room));
+    }},
     {"fly.directions", [](const Args &a, Out &out) {
         R y = a[0].r, p = a[1].r;
         out((Sin(y + p) + Sin(y - p)) / R(2));
@@ -251,6 +262,13 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
     }},
     {"scene.number_f32", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},
     {"scene.number_f64", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},
+    {"scene.saved", [](const Args &a, Out &out) { out(a[0].q); }},
+    {"input.mouse_delta", [](const Args &a, Out &out) {
+        Q sum = 0;
+        for (size_t k = 1; k < a.size(); k++) sum += a[k].q - a[k - 1].q;
+        out(sum);
+    }},
+    {"input.scroll_delta", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k-- > 0;) s = s + a[k].r; out(s); }},
     {"clock.steps", [](const Args &a, Out &out) {
         // After each tick all but what is less than a step is used up, so the steps are the whole part of the sum.
         Q sum = 0, before = 0, longest = 0;
@@ -413,6 +431,15 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(Q(mean + weight * Q(a[0].i)));
     }},
     {"profiler.slow_percentage", [](const Args &a, Out &out) { out(Q(100 - 100 * Q(a[1].i - a[0].i) / Q(a[1].i))); }},
+    {"profiler.system_text", [](const Args &a, Out &out) {
+        long n = a[0].i / 1000, rest = a[0].i % 1000;
+        out.i(rest >= 500 ? n + 1 : n);
+    }},
+    {"profiler.slow_text", [](const Args &a, Out &out) {
+        // The one of the two whole numbers beside it that lies nearer.
+        Q x = Q(1000 * a[0].i) / Q(a[1].i), low = floor(x), up = x - low, down = low + 1 - x;
+        out(up < down ? low : Q(low + 1));
+    }},
     {"fluid.emit", [](const Args &a, Out &out) {
         // By the end of each tick as many are out as the whole part of rate · time; the limit cuts what a tick gives.
         Q sum = 0, before = 0, last = 0, total = 0;

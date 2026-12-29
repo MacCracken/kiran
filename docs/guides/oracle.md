@@ -20,8 +20,9 @@ python3 scripts/oracle/refs.py camera.projection_matrix 1 1.5 0.1 100  # the res
 | `exact_check.py` | Holds `exact.py` against Python's own rounding, known digits and identities |
 | `refs.py` | **The first method**: one reference for each function, written from its documentation or a cited source |
 | `second.cpp` | **The second method**, with GMP and MPFR: the same results derived in another way |
-| `cross.py` | Holds the two against each other, on random input, on edges, and on the conflicts of the [port plan](../development/kiran-port-plan.md), §3.3 |
+| `cross.py` | Holds the two against each other, on random input, on edges, and on the [known conflicts](../development/conflicts.md) with 1.1.0 |
 | `faults.py` | Plants faults in the first method and sees whether `cross.py` notices each |
+| `sweep.py` | Holds a program's own output against the first method: 1.1.0's for the register of conflicts, and from M1 on the port's |
 
 ```sh
 python3 scripts/oracle/exact_check.py
@@ -46,6 +47,16 @@ What "another way" means:
 Where a function is a single formula there is little to derive in another way: the speed of sound, Sabine's time, ISO 9613-1. There the second method catches slips, but not a wrong source. The source is then what has to be right, and it is
 named in `refs.py`.
 
+## Hold a program against it
+
+```sh
+python3 scripts/oracle/sweep.py build/answers            # 200 random calls for each function, the edges, and f32s of any size
+python3 scripts/oracle/sweep.py build/answers 500 camera # more of them, only for what begins with "camera"
+```
+
+The program reads calls from its standard input, `aabb.center f:3f800000 …`, and prints the bits of the results. `sweep.py` describes the format. Per function it prints how many calls are wrong, the worst error in ulps, and the inputs that led to it. A result is wrong
+when it is not one of the two numbers that the exact one lies between.
+
 ## Add a reference
 
 1. Write down in `refs.py` where the right value comes from, and then the function: arguments, results, the exact calculation
@@ -62,4 +73,4 @@ named in `refs.py`.
 
 ## What comes later
 
-The functions of `physics.rs` and `gizmos.rs`, the portals, directivity and reverberation, and the sciences get theirs in the sweeps of phases 0.4 and 0.5, each before it is compared with 1.1.0.
+The functions of `physics.rs`, the portals, directivity and reverberation, and the sciences get theirs in the sweep of phase 0.5, each before it is compared with 1.1.0.

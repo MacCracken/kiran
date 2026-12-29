@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Holds a program's own output against the oracle: the port's, or that of 1.1.0, to find where the two part.
+
+    scripts/oracle/sweep.py PROGRAM [CASES] [NAME...]    all references, or those whose names begin with one of these
+
+PROGRAM reads the lines that second.cpp reads, a reference's name and its arguments as kind:bits, and answers each with the
+bits of its results, f:3f800000 d:3ff0000000000000 i:7 n:12, or with - if it has no such function. It gets the inputs that a game
+has (CASES of cross.py), the edges, and for what takes any size of number the whole range of f32.
+
+A result is wrong if it is more than 1 ulp off, which is to say that it is neither of the two numbers that the exact one lies
+between, or if a whole number or a decision is another one. Exit code 1 if there is any."""
+import collections, random, subprocess, sys
+from fractions import Fraction as Q
+
+from cross import CASES, EDGES, wild
+from exact import F32, F64, _exactly
+from refs import REFS, kinds, results
+
+
+def whole_range():
+    """Finite f32s of any size, where the exact result is defined all the same."""
+    size = random.choice((None, 60, 20))
+    def some(n):
+        return wild(n, spread=size)
+    def turned():
+        q = [random.gauss(0, 1) for _ in range(4)]
+        s = sum(x * x for x in q) ** 0.5
+        return [F32.nearest(Q(x / s)) for x in q]
+    pose = some(3) + turned() + some(3)
+    base = some(3)
+    close = [F32.nearest(F32.value(x) * (1 + Q(random.randrange(-9, 9), 1 << 20))) for x in base]
+    up = [F32.text(str(x)) for x in (0, 1, 0)]
+    return {
+        "camera.view_matrix": random.choice((some(6) + up, some(9), base + close + up)),
+        "aabb.from_center": some(6), "aabb.center": some(6), "aabb.is_visible": some(22),
+        "orbit.apply": some(1) + [F32.nearest(Q(random.randrange(-9000, 9000), 1000)) for _ in range(2)] + some(3),
+        "transform.matrix": pose, "transform.propagate": pose + some(3) + turned() + some(3),
+        "ortho.projection_matrix": some(6), "fly.fly": some(1) + [F32.nearest(Q(random.randrange(-1500, 1500), 1000)) for _ in range(2)] + some(3) + some(4) + [3],
+        "follow.follow": [F32.text("5")] + some(9) + [F32.text("0.1"), 3],
+        "simd.sum": some(12), "simd.dot": some(12), "scene.saved": some(1),
+    }
+
+
+def distance(form, bits, x):
+    """How far a finite number is from the exact one, in ulps of the exact one's binade."""
+    if not form.finite(bits):
+        return float("inf")
+    low = form.around(x)[0] & ~form.sign
+    e = max(low >> form.m, 1)
+    away = (form.value(bits) - x) / Q(2) ** (e - form.bias)
+    if not _exactly(away):
+        a, b = away.bounds(40)
+        away = Q(a + b, 1 << 41)
+    return abs(float(away)) if abs(away) < 10**300 else float("inf")
+
+
+def main():
+    random.seed(20261229)
+    program, count = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 200
+    names = [n for n in REFS if not sys.argv[3:] or n.startswith(tuple(sys.argv[3:]))]
+    jobs = [("game", n, CASES[n]()) for n in names for _ in range(count if REFS[n].args else 1)]
+    jobs += [("edge", n, a) for n, a in EDGES if n in names]
+    jobs += [("range", n, a) for _ in range(count) for n, a in whole_range().items() if n in names]
+    text = "".join(f"{n} {' '.join(k + ':' + (str(b) if k in 'is' else format(b, 'x')) for k, b in zip(kinds(REFS[n].args, len(a)), a))}\n" for _, n, a in jobs)
+    lines = subprocess.run([program], input=text, stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()
+    assert len(lines) == len(jobs), f"{len(lines)} answers to {len(jobs)} calls"
+    rows = collections.OrderedDict()
+    silent = set()
+    for (kind, name, bits), line in zip(jobs, lines):
+        if line == "-":
+            silent.add(name)
+            continue
+        try:
+            exact = results(name, bits)
+        except ZeroDivisionError:
+            continue                                 # there is no right value
+        row = rows.setdefault((kind, name), dict(calls=0, wrong=0, worst=0.0, lost=0, other=0, shown=None))
+        row["calls"] += 1
+        words = line.split()
+        assert len(words) == len(exact), f"{name}: {len(words)} results, and the reference has {len(exact)}"
+        bad = False
+        for i, (k, word, x) in enumerate(zip(kinds(REFS[name].out, len(exact)), words, exact)):
+            assert word[:2] == k + ":", f"{name}: {word}, and the reference has {k}"
+            if k == "i":
+                if int(word[2:]) == x:
+                    continue
+                note, off = f"[{i}] {word[2:]} for {x}", None
+                row["other"] += not bad
+            elif k == "n":
+                off = float(abs(int(word[2:]) - x))
+                if off < 1:
+                    continue
+                note = f"[{i}] {word[2:]} for {float(x)}"
+            else:
+                form, got = (F32, F64)[k == "d"], int(word[2:], 16)
+                if form.within(got, x):
+                    continue
+                right = form.nearest(x)
+                off = distance(form, got, x)
+                note = f"[{i}] {form.show(got)} for {form.show(right)}"
+                if not form.finite(got) and form.finite(right):
+                    row["lost"] += not bad
+            bad = True
+            size = float("inf") if off is None else off
+            if row["shown"] is None or size > row["worst"]:
+                row["shown"] = (note, bits)
+            row["worst"] = max(row["worst"], size)
+        row["wrong"] += bad
+    total = 0
+    for (kind, name), r in rows.items():
+        total += r["wrong"]
+        line = f"{kind:6}{name:28}{r['calls']:6} calls{r['wrong']:6} wrong"
+        if r["wrong"]:
+            line += f"   worst {r['worst']:.4g} ulp" + (f", {r['other']} other decisions" if r["other"] else "") + (f", {r['lost']} lost although they fit" if r["lost"] else "")
+            note, bits = r["shown"]
+            shown = [b if k in "is" else float((F32, F64)[k == "d"].value(b)) for k, b in zip(kinds(REFS[name].args, len(bits)), bits)]
+            line += f"\n        {note}\n        from {str(shown)[:300]}"
+        print(line)
+    if silent:
+        print("no such function:", ", ".join(sorted(silent)))
+    print(f"{sum(r['calls'] for r in rows.values())} calls, {total} wrong")
+    sys.exit(total > 0)
+
+
+if __name__ == "__main__":
+    main()

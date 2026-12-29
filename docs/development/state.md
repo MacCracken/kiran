@@ -17,21 +17,29 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **0.1 Freeze and scaffold** | done 2026-12-29 |
 | **0.2 The probes P1 to P7** | done 2026-12-29 |
 | **0.3 The oracle** | done 2026-12-29 |
-| 0.4 The conflict sweep of the core | next |
-| 0.5 The conflict sweep of the rest | — |
+| **0.4 The conflict sweep of the core** | done 2026-12-29 |
+| 0.5 The conflict sweep of the rest | next |
 | 0.6 The ledgers and gates | — |
 | M1 to M11 | — |
+
+### Phase 0.4, 2026-12-29
+
+The core of 1.1.0, `world` to `profiler`, is held against the oracle. Every conflict is in the [register](conflicts.md), which has taken over the plan's table.
+
+- **21 new rows**, C32 to C52: 5 change an answer, 12 only digits, 4 are lost to overflow or underflow. 46,000 calls were made for them, with inputs as games have them, on edges, and with f32s of any size.
+- **Open for the maintainer**: C32 to C36. In each the documentation says one thing and the code does another.
+- **References**: 57 now, 6 more than in 0.3, by both methods. `cross.py` confirms 66 known conflicts.
+- **The tool**: `scripts/oracle/sweep.py` takes any program that answers calls. A program that answers exactly passed all of 1,782 calls, and one that is a step off was caught in all of them. From M1 on it judges the port.
+- **1.1.0's side** was read off the crate, built outside `rust-old/`. Its 42 values in the core were run a second time and are as printed.
 
 ### Phase 0.3, 2026-12-29
 
 The [oracle](../guides/oracle.md) is in `scripts/oracle/`: 51 references, each worked out in exact fractions in Python and once more with GMP and MPFR in C++.
 
 - **Agreement**: with 120 random inputs for each function, the edges and the rows of the plan, 20,631 numbers and 2,002 decisions agree, and none differs. CI runs 30 for each, which takes 13 s on an idle machine.
-- **The plan's conflicts**: all rows of §3.3 come out as printed there: 45 results by both methods, and C13 after 4 h by the formula alone, as 864,000 ticks take too long one by one. C12 is a citation, so there is nothing to work out. The plan now gives the inputs of C15, C17, C19 and C22, which it had left out.
+- **The plan's conflicts**: all rows that the plan had come out as printed there: 45 results by both methods, and C13 after 4 h by the formula alone, as 864,000 ticks take too long one by one. C12 is a citation, so there is nothing to work out. The plan now gives the inputs of C15, C17, C19 and C22, which it had left out.
 - **Within the limit after all**: 1.1.0's values for C21 and C25 are neighbours of the exact ones, so the limit alone would let them pass. They stay in the table: a port that rounds once gives the nearest value.
 - **Planted faults**: 12, all caught. The first round missed one, a point exactly on an edge, because no input lay there. There are now 69 inputs on edges.
-- **Not covered yet**: what the sweeps of 0.4 and 0.5 add, listed in the guide.
-- **Not run yet**: the new CI job, until the next push.
 
 ### Phase 0.2, 2026-12-29
 

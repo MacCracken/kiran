@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Holds the references (refs.py) against a second method (second.cpp) and against the conflicts whose exact values were worked
-out before either of them (the port plan, section 3.3).
+"""Holds the references (refs.py) against a second method (second.cpp) and against the known conflicts with 1.1.0
+(docs/development/conflicts.md), each with the exact value as it is written there.
 
     scripts/oracle/cross.py              30 cases for each function
-    scripts/oracle/cross.py 200          as many as one likes; below 30 the rows of the plan with an hour of frames stay out
+    scripts/oracle/cross.py 200          as many as one likes; below 30 the known conflicts with an hour of frames stay out
 
 Two results are the same when they agree to 2^-400 of their size, and round to the same number of the format that kiran
 stores. It builds second.cpp into build/ with g++, MPFR and GMP."""
@@ -131,6 +131,7 @@ CASES = {
     "orbit.rotate": lambda: near(-3, 3) + near(-1, 1) + f(-1.4, 1.4) + near(Q(-1, 2), Q(1, 2), 2 * random.randrange(1, 60)),
     "orbit.zoom": lambda: near(1, 100) + f(1, 100) + near(-9, 9, random.randrange(1, 60)),
     "orbit.apply": lambda: near(1, 100) + near(-9, 9, 2) + near(-50, 50, 3),
+    "fly.rotate": lambda: near(-3, 3) + near(-1, 1) + near(Q(-1, 2), Q(1, 2), 2 * random.randrange(1, 60)),
     "fly.directions": lambda: near(-9, 9) + near(Q(-3, 2), Q(3, 2)),
     "fly.fly": lambda: near(1, 20) + near(-9, 9) + near(Q(-3, 2), Q(3, 2)) + near(-50, 50, 3) + near(-1, 1, 3) + near(0, Q(1, 10)) + [random.randrange(1, 50)],
     "follow.follow": lambda: near(0, 20) + near(-9, 9, 3) + near(-50, 50, 6) + near(Q(-1, 100), Q(1, 4)) + [random.randrange(1, 9)],
@@ -139,6 +140,9 @@ CASES = {
     "nav.reached": lambda: near(-2, 2, 4) + near(0, 3),
     "scene.number_f32": decimal,
     "scene.number_f64": decimal,
+    "scene.saved": lambda: random.choice((near(-100, 100), wild())),
+    "input.mouse_delta": lambda: near(0, 1920, random.randrange(1, 12), F64),
+    "input.scroll_delta": lambda: random.choice((near(-3, 3, random.randrange(1, 12), F64), [random.choice(d(0.1, -0.1, 1.2)) for _ in range(9)])),
     "clock.steps": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))])) + frames(F64),
     "clock.steps_at_rate": lambda: random.choice(([60, 1], [10, 1], [30, 1], [144, 1], [60000, 1001])) + frames(F64),
     "anim.tick": lambda: random.choice((f(0), f(0.25), f(1), f(-1), near(0, 2))) + near(Q(1, 2), 2, 2) + frames(),
@@ -164,6 +168,8 @@ CASES = {
     "profiler.default_limit": lambda: [],
     "profiler.system_average": lambda: [random.randrange(10**3, 10**7) for _ in range(random.randrange(1, 90))],
     "profiler.slow_percentage": lambda: (lambda n: [random.randrange(n + 1), n])(random.randrange(1, 10**6)),
+    "profiler.system_text": lambda: random.choice(([random.randrange(10**8)], [1000 * random.randrange(10**5) + 500])),
+    "profiler.slow_text": lambda: (lambda n: [random.randrange(n + 1), n])(random.choice((random.randrange(1, 10**6), 2000, 400, 16000))),
     "fluid.emit": lambda: random.choice((f(1), f(3), f(100), near(0, 5000))) + [random.choice((1, 20, 1000))] + frames(),
     "fluid.buoyancy": lambda: near(0, 10) + near(1, 2000, 1, F64) + near(-20, 20, 3, F64) + near(-1, 2) if random.random() < 0.7 else wild(1) + wild(4, F64) + near(0, 1),
     "thermal.apply_heat": lambda: near(200, 400, 1, F64) + near(100, 5000, 1, F64) + near(Q(1, 10), 50, 1, F64) + near(-90000, 90000, random.randrange(1, 60), F64),
@@ -195,14 +201,16 @@ EDGES = [
     ("net.clock_sync", d(5, 1, 3, 1)), ("net.clock_sync", d(5, 1, 3, 0)), ("net.clock_sync", d(5)),
     ("grading.exposure", f(-1) + [1]), ("grading.exposure", f(-1) + [255]), ("grading.exposure", f(-3) + [4]), ("grading.exposure", f(-3) + [3]), ("grading.exposure", f(1) + [128]), ("grading.exposure", f("1.1920929e-7") + [77]), ("grading.exposure", f("1.192093e-7") + [255]),
     ("histogram.average", d(*[0] * 51, 1, *[0] * 204)), ("histogram.average", d(*[0] * 204, 1, *[0] * 51)), ("histogram.average", d(*[0] * 256)),
-    ("simd.sum", []), ("simd.sum", f(1, "1e30", -1, "-1e30")), ("simd.dot", []), ("simd.dot", f("1e30", "1e30", "-1e30", "1e30")),
+    ("simd.sum", []), ("simd.sum", f(1, "1e30", -1, "-1e30")), ("simd.sum", f("3e38", "3e38", "-3e38")), ("simd.dot", []), ("simd.dot", f("1e30", "1e30", "-1e30", "1e30")),
+    ("fly.rotate", f(0, 0, 0, 1.5)), ("fly.rotate", f(0, 0, 0, -2, 0, 1)), ("input.mouse_delta", d(5)), ("input.scroll_delta", []),
+    ("profiler.system_text", [500]), ("profiler.system_text", [1500]), ("profiler.system_text", [0]), ("profiler.slow_text", [1, 2000]), ("profiler.slow_text", [3, 2000]), ("profiler.slow_text", [0, 7]),
     ("fluid.emit", f(1) + [9] + f(0.5, 0.5)), ("fluid.emit", f(4) + [2] + f(1, 0.5, 0.25)), ("fluid.emit", f(-3) + [2] + f(1)),
     ("thermal.apply_heat", d(10, 2, 4, -80, 8)), ("thermal.apply_heat", d(10, 2, 4, -88, 8)),
 ]
 
 
 # ── known values ─────────────────────────────────────────────────────────────────────────────────────────────────────
-# Rows of the plan's section 3.3: the call, which of its results, the exact value as printed there, and what 1.1.0 gave, which
+# Rows of docs/development/conflicts.md: the call, which of its results, the exact value as printed there, and what 1.1.0 gave, which
 # has to be more than 1 ulp off (None: it was an infinity or a NaN, or a neighbour of the exact value). A value with fewer
 # digits than its format has is only compared as far as it is printed. C12 is a citation, with nothing to work out.
 
@@ -257,6 +265,27 @@ KNOWN = [
     ("C29", "fluid.buoyancy", f("1e30") + d("1e10", 0, "-1e-5", 0) + f(1), 1, "1e35", None),
     ("C30", "profiler.average_fps", [16666666, 16666667], 0, "60.0000006", "60.0000024"),
     ("C31", "profiler.default_limit", [], 0, "16.666666666666668", "16.67"),
+    ("C37", "orbit.rotate", f(0, 0, -1.4, 1.4) + f(0.01, 0) * 600, 0, "6.0", "6.0000424"),
+    ("C38", "orbit.zoom", f(50, 1, 100) + f(0.1) * 400, 0, "9.999999", "10.000191"),
+    ("C39", "fly.rotate", f(0, 0) + f(0, 0.001) * 1000, 1, "1.0", "0.9999907"),
+    ("C40", "input.mouse_delta", d(0.1, 1000.3, 0.4), 0, "0.30000000000000004", "0.2999999999999545"),
+    ("C41", "input.scroll_delta", d(0.1, 0.2, -0.3), 0, "2.7755575615628914e-17", "5.551115123125783e-17"),
+    ("C42", "transform.matrix", f(1, 1, 1, 0, 0, 0.70710677, 0.70710677, 0, 0, 0), 0, "3.4228542e-8", "5.9604645e-8"),
+    ("C43", "camera.projection_matrix", f(1, 1.25, 0.1, 100), 0, "1.4643902", "1.46439"),
+    ("C44", "ortho.projection_matrix", f(-16, 10, -9, 5, 0.1, 10), 12, "0.23076923", "0.23076925"),
+    ("C45", "fly.directions", f(-2.5, -1), 2, "-0.43285975", "-0.4328597"),
+    ("C46", "profiler.system_average", [1000004] + [1000000] * 1000, 0, "1000000.0", "1000004.0"),
+    ("C47", "profiler.slow_percentage", [209, 354], 0, "59.03954802259887", "59.03954802259888"),
+    ("C48", "profiler.system_text", [68064500], 0, 68065, 68064),
+    ("C48", "profiler.slow_text", [273, 400], 0, 683, 682),
+    ("C49", "camera.view_matrix", f(0, 0, 0, "2e19", 0, 0, 0, 1, 0), 8, "1.0", "0.0"),
+    ("C49", "camera.view_matrix", f(0, 0, 0, "2e-23", 0, 0, 0, 1, 0), 8, "1.0", "0.0"),
+    ("C49", "camera.view_matrix", f(0, 0, 0, 1, 1, 0, 0, 0, "2e19"), 8, "0.0", "0.70710683"),
+    ("C50", "aabb.is_visible", f("2e30", 0, 0, "1e30", 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, "1e10", 0, 0, "2e10", 1, 1), 0, 0, 1),
+    ("C51", "simd.sum", f("3e38", "3e38", "-3e38"), 0, "3e38", None),
+    ("C51", "simd.dot", f("1e30", "1e30", "-1e30", "1e30"), 0, "0", None),
+    ("C52", "fly.fly", f("1e30", 0, 0, 0, 0, 0, "1e10", 0, 0, "1e-10") + [1], 2, "1e30", None),
+    ("C52", "transform.propagate", f("1e30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 2 + f("1e-30", 1, 1, 0, 0, 0, 1, 0, 0, 0), 0, "1e30", None),
 ]
 
 
@@ -322,8 +351,8 @@ def main():
         if not (ok and differs):
             wrong += 1
             shown = got[i] if kind == "i" else form.show(mine)
-            print(f"{row} {name}: {shown}, the plan has {want}" + ("" if differs else f", and {rust} would pass"))
-    print(f"{len(REFS)} references, {known} cases: {numbers} numbers and {decisions} decisions by two methods; {len(rows)} rows of the plan. Wrong: {wrong}")
+            print(f"{row} {name}: {shown}, the register has {want}" + ("" if differs else f", and {rust} would pass"))
+    print(f"{len(REFS)} references, {known} cases: {numbers} numbers and {decisions} decisions by two methods; {len(rows)} known conflicts. Wrong: {wrong}")
     sys.exit(wrong > 0)
 
 

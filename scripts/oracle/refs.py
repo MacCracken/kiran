@@ -2,8 +2,9 @@
 arithmetic (exact.py). Never from the order in which Rust computes, and never from the port.
 
 REFS has one entry for each function: where it is in 1.1.0, the kinds of its arguments and results, and the function that
-works out the exact results. A kind is f (f32), d (f64), i (a whole number) or s (a decimal as it stands in a file); a digit
-in front repeats it, and a star behind takes all that is left. Numbers go in as their bits and come out as fractions or
+works out the exact results. A kind is f (f32), d (f64), i (a whole number), s (a decimal as it stands in a file) or, for
+results, n (kept as a whole number of units, such as nanoseconds, so that 1 unit is its ulp); a digit in front repeats it,
+and a star behind takes all that is left. Numbers go in as their bits and come out as fractions or
 Reals; decisions are whole numbers.
 
 second.cpp has the same functions by another way, and cross.py holds the two against each other.
@@ -33,7 +34,7 @@ def ref(name, rust, args, out):
 def kinds(text, count):
     """The kinds of `count` arguments, one letter each: "3fd*" with 6 is fffddd."""
     out, rest = "", None
-    for n, k, star in re.findall(r"(\d*)([fdis])(\*?)", text):
+    for n, k, star in re.findall(r"(\d*)([fdisn])(\*?)", text):
         if star:
             rest = (n and int(n) or 1) * k
         else:
@@ -191,6 +192,13 @@ def _(distance, yaw, pitch, *target):
     return [t + distance * w for t, w in zip(target, way)]
 
 
+@ref("fly.rotate", "FlyController::rotate, again and again", "2f2f*", "2f")
+def _(yaw, pitch, *turns):
+    for a, b in zip(turns[::2], turns[1::2]):
+        yaw, pitch = yaw + a, limited(pitch + b, Q(-3, 2), Q(3, 2))
+    return [yaw, pitch]
+
+
 @ref("fly.directions", "FlyController::forward and right", "2f", "6f")
 def _(yaw, pitch):
     return [cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw), -cos(yaw), Q(0), sin(yaw)]
@@ -248,6 +256,23 @@ def _(decimal):
 @ref("scene.number_f64", "SceneDefinition: a decimal that is kept as f64 (D5)", "s", "d")
 def _(decimal):
     return [decimal]
+
+
+@ref("scene.saved", "save_scene, and load_scene after it: a position", "f", "f")
+def _(x):
+    return [x]
+
+
+# ── input.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("input.mouse_delta", "InputState::mouse_delta, one axis: where the mouse was, and where each event put it", "dd*", "d")
+def _(before, *to):
+    return [(to[-1] if to else before) - before]
+
+
+@ref("input.scroll_delta", "InputState::scroll_delta, one axis", "d*", "d")
+def _(*by):
+    return [sum(by, Q(0))]
 
 
 # ── world.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -444,7 +469,7 @@ def _():
     return [Q(1000, 60)]
 
 
-@ref("profiler.system_average", "FrameProfiler: the running average of a system, in nanoseconds", "i*", "d")
+@ref("profiler.system_average", "FrameProfiler: the running average of a system, in nanoseconds", "i*", "n")
 def _(first, *later):
     mean = Q(first)
     for t in later:
@@ -455,6 +480,22 @@ def _(first, *later):
 @ref("profiler.slow_percentage", "FrameProfiler::slow_frame_percentage", "ii", "d")
 def _(slow, total):
     return [Q(100 * slow, total)]
+
+
+def printed(x, digits):
+    """x with so many digits behind the point, as a whole number of the last one: rounded once, and a tie away from 0."""
+    x *= 10**digits
+    return whole(x + Q(1, 2))
+
+
+@ref("profiler.system_text", "FrameProfiler::overlay_text: a system's nanoseconds as milliseconds, in thousandths", "i", "i")
+def _(nanoseconds):
+    return [printed(Q(nanoseconds, 10**6), 3)]
+
+
+@ref("profiler.slow_text", "FrameProfiler::overlay_text: the slow frames in per cent, in tenths", "ii", "i")
+def _(slow, total):
+    return [printed(Q(100 * slow, total), 1)]
 
 
 # ── fluids.rs, dynamics.rs, biology.rs, physics.rs ───────────────────────────────────────────────────────────────────
@@ -512,7 +553,7 @@ def main():
     bits = [w if k == "s" else int(w, 0) if k == "i" or w.startswith("0x") else forms[k].text(w) for k, w in zip(kinds(REFS[name].args, len(words)), words)]
     out = results(name, bits)
     for i, (k, x) in enumerate(zip(kinds(REFS[name].out, len(out)), out)):
-        print(i, x if k == "i" else forms[k].show(forms[k].nearest(x)))
+        print(i, x if k == "i" else f"{float(x)} units" if k == "n" else forms[k].show(forms[k].nearest(x)))
 
 
 if __name__ == "__main__":

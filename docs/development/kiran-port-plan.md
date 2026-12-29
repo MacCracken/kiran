@@ -213,77 +213,14 @@ does. Running sums are kept in an exact fixed-point accumulator, so that adding 
 A dependency's f64 result that kiran stores as f32 has room to spare. Example: goonj's `atmospheric_absorption` is up to 26 ulp of
 f64 from the exact value in 12 samples. As an f32 it is within the limit.
 
-### 3.3 Conflicts found so far
+### 3.3 The conflicts
 
-Each row was run on Rust 1.1.0 and worked out exactly from the same inputs. "Exact" is rounded to the stored format. The full
-sweep over every function is part of M0; it will find more.
+They are in the [register](conflicts.md), with both values for each: C1 to C31 from the time of this plan, and what the sweeps of phases 0.4 and 0.5 add. Its groups:
 
-**A. The answer itself changes.** C1, C2 and C5 were accepted with D3, D4 and D5. The others follow the maintainer's rule
-that accuracy wins.
-
-| # | Call | Rust 1.1.0 | Exact | Cause |
-|---|---|---|---|---|
-| **C1** | `FollowController::follow`, smoothing 5, target 1 m away, after 1 s | 0.9957873 at 30 fps<br>0.9945964 at 60 fps<br>0.9938351 at 144 fps | 0.993262 at any rate | `smoothing·dt` in place of `1 − e^(−smoothing·dt)` (D3) |
-| | the same, one frame of 0.25 s | 1.0 | 0.7134952 | |
-| **C2** | `GameClock`, step 1/60 s, `tick(1.0)`: steps consumed | 59 (`pending_fixed_steps` says 60) | 60 | repeated subtraction (D4) |
-| | step 0.1 s, `tick(0.7)` | 7 (pending says 6) | 6 | the f64 0.1 is a little more than 1/10 |
-| | step 0.1 s, `tick(1.0)` | 10 | 9 | the same; 10 with D4's rate form |
-| **C3** | `RoomAcoustics::from_room`, a 10 × 8 × 3 m concrete room turned by 45° | volume 486.00003 m³<br>RT60 14.598136 s | volume 240 m³<br>RT60 7.208955 s | the volume of the bounding box is used for every room. Exact: the volume the walls enclose |
-| **C4** | `AABB::is_visible`, default camera, box from (2.9780054, 3.7024512, 7.4049025) to x = 3.5405025 | culled | visible | f32 rounding at the frustum's edge. 2,207 of 600,000 boxes placed on that edge were culled wrongly. The documentation promises "a visible box is never culled" |
-| **C5** | scene file, physics body at `[0.1, 9.81]` | 0.10000000149011612, 9.8100004196167 | 0.1, 9.81 | the f64 position is read through f32 (D5) |
-| **C6** | `AnimState`, 1 s blend at 60 fps: the tick on which it ends | 61 | 60 | f32 running sum |
-| **C7** | `AnimState`, 0.25 s blend at 0.1 s per tick: time in the new clip when the blend ends | 0.1 | 0.050000004 | the whole tick is counted, not the part after the blend's end |
-| **C8** | `SoundSource::step_fade`, fade-out at 60 fps: ticks until it stops | 61 for 1 s, 121 for 2 s | 60, 120 | f32 running sum |
-| **C9** | `NetInterpolation::advance`, 60 × 1/60 | 0.9999997, not complete | 1, complete | the same |
-| **C10** | `FluidEmitter`, 1 particle/s, 60 ticks of 1/60 s | 0 | 1 | the same. 140 of 756 rate, tick and length combinations gave a wrong count |
-| | 3 particles/s, 36,000 ticks of 0.02 s | 2160 | 2159 | |
-| **C11** | `InterestArea::contains`, radius 1, point (0.6, 0.8, 0) | inside | outside (distance 1.00000002) | f32 squares |
-| | radius 1.9e19, point 2e19 away | inside | outside | the squares overflow |
-| **C12** | `MaterialBody::aluminum`, Young's modulus | 69 GPa | 68.9 GPa | no source in 1.1.0. 68.9 is the Aluminum Association's value for 6061-T6, as cited by dravya 2.0.1. The other three numbers agree, and so do all four of steel |
-
-**B. The same answer with fewer wrong digits.**
-
-| # | Call | Rust 1.1.0 | Exact | ulp |
-|---|---|---|---|---|
-| C13 | `AnimState::time` after 1 h at 60 fps | 3597.2068 | 3600.0002 | 11,442 |
-| | after 4 h | 14355.02 | 14400.001 | 46,061 |
-| | 60 ticks from 524,288 s (6 days) | 524288.0: it stands still | 524289.0 | 16 |
-| C14 | `GameClock::elapsed`, 1 h at 144 fps | 3599.999999964119 | 3600.0 | 78,903 |
-| C15 | `FlyController::fly`, speed 10, yaw 0.7, pitch 0.4, 6,000 ticks of 1/60 s forward, x | 593.3808 | 593.36383 | 278 |
-| C16 | `OrbitController::apply`, distance 50, yaw 2, pitch −1.4, target (−7, 49, 3.5), y | −0.27248764 | −0.2724863 | 45 |
-| C17 | `propagate_transforms`, 64 levels, each turned by (0.1, 0.2, 0.3, 0.92736185) and moved by (0.1, 1.7, −0.3), worst matrix element | 0.017579243 | 0.017578648 | 319 |
-| | its x position | 10.088749 | 10.088756 | 7 |
-| C18 | `Camera::view_matrix`, from (3, 7, −2) to (0.1, 0.2, 0.3), worst element | −0.19053471 | −0.19053467 | 2.9 |
-| C19 | `ClockSync`, offset after one sample: sent 0.1, server 500.3, received 40.7 ms after 1.7e12 | 479.900146484375 | 479.9000244140625 | — |
-| C20 | `AudioEngine::spatial_gain(99.9, 100)` | 0.0009999871 | 0.0009999848 | 20 |
-| C21 | `NetInterpolation::current`, 16777216 → 1 at 0.3 | 11744052 | 11744051 | 1 |
-| C22 | `ThermalBody::apply_heat`, 1,000 × 0.7 J on 0.3 kg with 4186 J/(kg·K) at 293.15 K | 293.70741360091586 | 293.7074136008918 | 423 |
-| C23 | `AcousticsEngine::atmospheric_absorption_at`, 1 kHz, 50 %, 20 °C | 0.0046647293 | 0.0046647317 | 5 |
-| C24 | `SimdVec::sum` of 1e8, 1, −1e8, 1 | 1 | 2 | — |
-| C25 | scene file, scale `1.0000000596046447753906250000001` | 1.0 | 1.0000001 | rounded twice |
-
-**C. Lost to overflow or underflow, although the result fits.**
-
-| # | Call | Rust 1.1.0 | Exact |
-|---|---|---|---|
-| C26 | `AABB::center` of 3e38 and 3.2e38 | ∞ | 3.1e38 |
-| C27 | `NetInterpolation::current`, −3e38 → 3e38 at 0.5 | ∞ | 0 |
-| C28 | `PredictionBuffer::check_prediction`, (3e19, 4e19, 0) apart | ∞ | 5e19 |
-| | (3e-23, 4e-23, 0) apart | 5.293956e-23 | 5e-23 |
-| C29 | `FluidBody::compute_buoyancy`, 1e30 m³, 1e10 kg/m³, 1e-5 m/s² | NaN, ∞, NaN | 0, 1e35, 0 |
-
-**D. Read in the code, not run**, because the profiler takes its times from the system clock.
-
-| # | Call | Rust 1.1.0 | Exact |
-|---|---|---|---|
-| C30 | `FrameProfiler::average_fps`, frames of 16,666,666 and 16,666,667 ns | 60.0000024 | 60.0000006 |
-| C31 | its default limit, documented as "60fps threshold" | 16.67 ms | 16.6666… ms (1000/60) |
-
-**Checked, no conflict:** the exposure table of `ColorGrading` (all 256,256 combinations of −5 to 5 stops and 256 levels), the 0.2 and 0.8
-luminance limits on flat frames, `doppler` on three samples, and the standard atmosphere's 288.15 K and 101,325 Pa.
-
-**Not swept yet:** `physics.rs`, `gizmos.rs`, the portal, directivity and reverberation wrappers, input axes, frame histograms, and everything in
-`dynamics`, `personality`, `biology`, `chemistry`, `astronomy` and `lore` that is not named above.
+- **A.** The answer itself changes. The maintainer decides before it is built. C1, C2 and C5 were accepted with D3, D4 and D5, the other nine with the rule that accuracy wins
+- **B.** The same answer with fewer wrong digits
+- **C.** Lost to overflow or underflow, although the result fits
+- **D.** Read in the code, not run
 
 ### 3.4 Who wins
 
@@ -291,7 +228,7 @@ luminance limits on flat frames, `doppler` on three samples, and the standard at
 2. Rust's documentation against its code: the documentation, if it is mathematically right.
 3. A change of behaviour rather than digits: a row in the register, shown to the maintainer with both values before it is built.
 
-The register is `docs/development/conflicts.md`: call, 1.1.0, exact, ulp, cause.
+The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 
 ### 3.5 Simplified models: ported as they are, better ones for later
 
@@ -388,8 +325,8 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **0.1 Freeze and scaffold** (2026-12-29). `rust-old/`, `cyrius.cyml` on 6.7.24 with hisab, CI for three targets, `state.md`, `CLAUDE.md` for Cyrius, ADRs 005 to 008.
 - [x] **0.2 The probes** P1 to P7 (2026-12-29), answered in [`probes.md`](probes.md). No decision changes. Two pairs of features and the largest game don't compile, for reasons that lie in other projects (L4, L9).
 - [x] **0.3 The oracle** (2026-12-29), described in [its guide](../guides/oracle.md). 51 references, each checked by a second method. They confirm every row of §3.3 that can be worked out.
-- [ ] **0.4 The conflict sweep of the core**: `world` to `profiler`. New rows of group A go to the maintainer.
-- [ ] **0.5 The conflict sweep of the rest**: physics, sound, network, sciences, and what §3.3 lists as not swept.
+- [x] **0.4 The conflict sweep of the core** (2026-12-29): `world` to `profiler`, 21 new rows in the [register](conflicts.md). C32 to C36 change an answer and are open for the maintainer.
+- [ ] **0.5 The conflict sweep of the rest**: physics, sound, network, sciences, and what the register lists as not swept.
 - [ ] **0.6 The ledgers and gates**: the test ledger, `scripts/gates.sh`, the planted faults.
 
 ### M1 — Foundation
