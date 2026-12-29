@@ -12,6 +12,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **port** — phase 0.3: the [oracle](docs/guides/oracle.md), which says what 51 functions have to give. Each is worked out by two methods, in exact fractions and with MPFR, and CI holds them against each other
 - **port** — phase 0.4: the core of 1.1.0 held against the oracle, and the [register of conflicts](docs/development/conflicts.md) with 21 new rows
 - **port** — phase 0.5: the same for physics, sound, network, colour and the sciences, with 23 new rows. goonj 2.4.0 and raasta 2.1.0 are right in all that the port asks of them
+- **port** — phase 0.6: the [ledger](docs/development/ledger.md) of all tests and public items of 1.1.0, and `scripts/gates.sh` with every check, which CI runs. 30 planted faults show that each check can fail
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed

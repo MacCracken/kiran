@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), all in December 2026. Everything is accepted but C53 to C58, which wait for the maintainer.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 with the rule that accuracy wins, and C32 to C36 by the maintainer on 2026-12-29.
+C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 with the rule that accuracy wins, and C32 to C36 and C53 to C58 by the maintainer on 2026-12-29.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 w
 | | radius 1.9e19, point 2e19 away | inside | outside | the squares overflow |
 | **C12** | `MaterialBody::aluminum`, Young's modulus | 69 GPa | 68.9 GPa | no source in 1.1.0. 68.9 is the Aluminum Association's value for 6061-T6, as cited by dravya 2.0.1. The other three numbers agree, and so do all four of steel |
 
-In the next five the documentation of 1.1.0 says one thing and the code does another. "Right" is what the documentation says, and what the port does.
+In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the code does another. "Right" is what the port does.
 
 | # | Call | Rust 1.1.0 | Right | Cause |
 |---|---|---|---|---|
@@ -43,17 +43,10 @@ In the next five the documentation of 1.1.0 says one thing and the code does ano
 | **C34** | `Scheduler`: "late" after "early", and in the same stage "a" after "b" and "b" after "a" | late, early, a, b | early, late, a, b | one circle throws away every constraint of its stage. Documented: "respects before/after ordering constraints". Only those of the circle cannot be respected |
 | **C35** | `AssetRegistry::register` of a file that is not there yet, and written later | never reported by `poll_changes`, and its size stays 0 | reported once it is there | documented: "register an asset and start watching it". A watched file that goes missing and returns is reported already |
 | **C36** | `ActionMap::is_action_just_pressed`, a trigger that goes from 0 to 1 and back to 0 within one frame | false. For a key that is pressed and released within one frame it is true | true for both | documented: pressed "when the axis crosses the threshold". Only its values at the end of two frames are compared |
-
-### Open: for the maintainer
-
-"Right" is what the port would do.
-
-| # | Call | Rust 1.1.0 | Right | Cause |
-|---|---|---|---|---|
 | **C53** | `PhysicsEngine::debug_shapes`, a convex hull | no shape | its outline, as a kind of its own | documented "for all registered colliders". `DebugShapeKind` has no hull, so it is left out in silence |
 | **C54** | `debug_shapes`, a ball registered at (3, 4), whose entity has no `PhysicsPosition` | drawn at (0, 0) | drawn at (3, 4) | documented as "world-space position". The body knows where it is, and only the component is asked |
-| **C55** | `ReliableChannel`, messages 1, 3, 2 arriving in this order | handed on as 1, 3, 2 | 1, 2, 3 | documented: "guaranteed delivery with ordering". `receive` only tells a repeated message from a new one. The port would keep it as it is, and add a call that takes a message and hands on those whose turn it is |
-| **C56** | `AcousticSource::gain_toward`, a cardioid looking along −z, a listener toward (3, 0, −3)<br>`AcousticPortal`, a normal of length 2 | 1.0, as if it stood in front<br>4 times the energy | 0.8535534, as for (1, 0, −1) of length 1<br>the same as with length 1 | goonj wants directions of length 1. kiran's documentation doesn't say so, and nothing checks it. The port would bring both to length 1 |
+| **C55** | `ReliableChannel`, messages 1, 3, 2 arriving in this order | handed on as 1, 3, 2 | 1, 2, 3 | documented: "guaranteed delivery with ordering". `receive` only tells a repeated message from a new one. The port keeps it as it is, and adds a call that takes a message and hands on those whose turn it is |
+| **C56** | `AcousticSource::gain_toward`, a cardioid looking along −z, a listener toward (3, 0, −3)<br>`AcousticPortal`, a normal of length 2 | 1.0, as if it stood in front<br>4 times the energy | 0.8535534, as for (1, 0, −1) of length 1<br>the same as with length 1 | goonj wants directions of length 1. kiran's documentation doesn't say so, and nothing checks it. The port brings both to length 1 |
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 

@@ -27,6 +27,7 @@ joshua (simulation layer), salai (editor). Both use the Rust crate 1.x.
 cyrius deps                                # vendors lib/, hisab included
 cyrius build src/main.cyr build/kiran
 cyrius test                                # tests/*.tcyr; also with --bounds, --aarch64 (qemu) and --win (wine)
+bash scripts/gates.sh                      # every check there is, in about a minute; CI runs the same
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development process and the cleanliness check.
@@ -38,7 +39,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development process and the clean
 - **The oracle comes first**, and shares no code with the port: MPFR in C++ for functions, exact fractions in Python for state and decisions
 - **A golden value is never what Rust printed**, and no Rust goes into the tooling
 - **Running sums are exact** ([ADR 008](docs/adr/008-exact-running-sums.md)); **every order is the entities' index or that of first registration** ([ADR 007](docs/adr/007-component-ids-and-order.md))
-- **Everything ports.** What doesn't has a written reason. Models documented as simplified are ported as they are; better ones go on the list for later (plan §3.5)
+- **Everything ports**, by the [ledger](docs/development/ledger.md): a comment `# rust <file>: <name>` says what a function or test ports, and `scripts/ledger.py --open <phase>` what is missing. What doesn't port has a written reason. Models documented as simplified are ported as they are; better ones go on the list for later (plan §3.5)
 - **Three targets at every milestone, with the same bits**: x86_64 ELF, x86_64 PE (wine) and aarch64 (qemu)
 - **One phase at a time**, in the plan's order (§6). Each ends with its tests, documents and a CHANGELOG entry, and with a request to commit before the next one starts
 - An upstream gap gets a local stand-in marked `UPSTREAM(Ln)` and a row in the plan's §9
@@ -88,6 +89,7 @@ docs/
   development/state.md               — live state: each phase's status and checks
   development/roadmap.md             — open work
   development/conflicts.md           — every conflict with 1.1.0, with both values
+  development/ledger.md              — every test and public item of 1.1.0, and where it is ported; written by scripts/ledger.py
   development/threat-model.md        — attack surface and mitigations
   guides/                            — how to do something
   examples/                          — programs that run

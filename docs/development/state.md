@@ -19,15 +19,28 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **0.3 The oracle** | done 2026-12-29 |
 | **0.4 The conflict sweep of the core** | done 2026-12-29 |
 | **0.5 The conflict sweep of the rest** | done 2026-12-29 |
-| 0.6 The ledgers and gates | next |
-| M1 to M11 | — |
+| **0.6 The ledger and the gates** | done 2026-12-29 |
+| 1.1 Errors, memory, logging | next |
+| 1.2 to M11 | — |
+
+### Phase 0.6, 2026-12-29
+
+M0 is complete: every function of 1.1.0 that calculates has a source for its right values, and every gate has refused a fault planted for it.
+
+- **The [ledger](ledger.md)**: 768 tests, 911 public items, 119 benches, 8 examples and 4 fuzz targets, each with the phase that ports it. A comment `# rust <file>: <name>` in the Cyrius source says what is ported. Once the plan ticks a phase, `scripts/ledger.py --check` refuses
+  whatever is still missing from it. 16 tests are not carried: 15 only test another library's re-export (D7), one guards against a peculiarity of tokio.
+- **A count put right**: 1.1.0 has 768 tests, not 766. Two only run when a feature is off, so the release run with all features did not show them.
+- **The gates**: `scripts/gates.sh` runs everything in under a minute, and CI runs the same script. Two of its parts wait for something to look at: `truth` for the port's first functions (1.2) and `fuzz` for the first fuzzer (2.3). Coverage, benchmarks and the bit digest join
+  with the first module.
+- **Planted faults**: 30, all refused by the part that is there for them. The first round showed three gaps, now closed: a program that answers nothing passed for right, a skipped part was called ok, and a write past the last block of a fuzzer went unseen.
+- **Not run yet**: CI on the new script, until the next push.
 
 ### Phase 0.5, 2026-12-29
 
 Physics, sound, acoustics, network, navigation, fluids, colour, personality and the sciences are held against the oracle. The [register](conflicts.md) now covers all of 1.1.0.
 
 - **23 new rows**, C53 to C75: 6 change an answer, 15 only digits, 2 are lost to overflow.
-- **Open for the maintainer**: C53 to C58.
+- **C53 to C58** change an answer. The maintainer accepted all six on 2026-12-29.
 - **References**: 66 now, by both methods. `cross.py` confirms 87 known conflicts. Of the values of 1.1.0 in them, all that the crate can be asked for were read off it again.
 - **The libraries that the port calls**: goonj 2.4.0 is right in 4,520 calls out of 4,520 and raasta 2.1.0 in 3,004 out of 3,004. bhava 3.2.0 keeps a mood in f32, which drifts (L15).
 - **A mistake of the oracle's own**, found by the sweep: a frame that is white to 80 % counted as overexposed. Both methods had it, because both were written from the same wrong reading. The frame is among the edges now.
@@ -81,7 +94,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-Two suites with 23 checks: the scaffold's, and how a game hands code to the engine (`callbacks`). Of the 766 Rust tests none is ported yet; the ledger comes in phase 0.6.
+Two suites with 23 checks: the scaffold's, and how a game hands code to the engine (`callbacks`). Of the 768 Rust tests none is ported yet: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
 
 ## Dependencies
 

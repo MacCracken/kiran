@@ -19,7 +19,7 @@
 |---|---|---|
 | Rust source | kiran **1.1.0**, `0fc4e4e`. 8,550 lines of library code without tests, comments and blanks, in 32 files. The largest: `scene` 996, `world` 754, `net` 636, `physics` 626, `audio` 446 | counted 2026-12-28 |
 | Public surface | 577 functions, 139 structs, 30 enums, 3 traits (`System`, `Renderer`, `GameState`), plus several hundred re-exported names of other crates | pattern counts |
-| Rust tests | 706 unit tests ran; 25 integration, 5 CLI, 30 doc tests. 8 examples, 4 fuzz targets | 1.1.0's release run |
+| Rust tests | 768: 708 unit tests, of which 706 ran with all features and 2 only run without one; 25 integration, 5 CLI, 30 doc tests. 8 examples, 4 fuzz targets | 1.1.0's release run |
 | Benchmarks | 119 criterion benches in 6 files, recorded in `bench-history.csv` | the same run |
 | Number formats | f32 in scene, render, animation, audio, net, fluids and acoustics; f64 in the clock, physics, dynamics and the sciences | `src/` |
 | Dependencies | 45 AGNOS crates: hisab and 44 optional ones, behind 17 feature flags and `full`. 44 are ported (§1.3) | `Cargo.toml`, `~/Repos` |
@@ -292,7 +292,7 @@ Its phases are in §6. Four things in them need more words:
 - **Freezing** the Rust source: `cyrius port` moves it into `rust-old/`, where it stays readable and is never built.
 - **ADRs**: 005 (the port; supersedes 003 on the sandbox), 006 (the one limit), 007 (component ids and order), 008 (exact running sums).
 - **The oracle**: MPFR in C++ for functions, exact fractions in Python for state and decisions.
-- **The test ledger**: each of the 766 Rust tests gets a Cyrius counterpart or a written reason.
+- **The [ledger](ledger.md)**: each of the 768 Rust tests and of the 911 public items gets a Cyrius counterpart or a written reason. A phase that is ticked here is held to it.
 
 **The probes** are answered, in [`probes.md`](probes.md). In short: the versions go together; callbacks, `dyn` and closures of up to three parameters do the same
 on three targets; exact sums cost 0.2 µs for an entity and frame; 3D bodies turn freely; none of the libraries that kiran calls differs between targets; and a script's limit
@@ -326,8 +326,8 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **0.2 The probes** P1 to P7 (2026-12-29), answered in [`probes.md`](probes.md). No decision changes. Two pairs of features and the largest game don't compile, for reasons that lie in other projects (L4, L9).
 - [x] **0.3 The oracle** (2026-12-29), described in [its guide](../guides/oracle.md). 51 references, each checked by a second method. They confirm every row of §3.3 that can be worked out.
 - [x] **0.4 The conflict sweep of the core** (2026-12-29): `world` to `profiler`, 21 new rows in the [register](conflicts.md). C32 to C36 change an answer; the maintainer accepted them.
-- [x] **0.5 The conflict sweep of the rest** (2026-12-29): physics, sound, network, colour and sciences, 23 new rows. C53 to C58 change an answer and are open for the maintainer. goonj 2.4.0 and raasta 2.1.0 get everything right that kiran asks of them.
-- [ ] **0.6 The ledgers and gates**: the test ledger, `scripts/gates.sh`, the planted faults.
+- [x] **0.5 The conflict sweep of the rest** (2026-12-29): physics, sound, network, colour and sciences, 23 new rows. C53 to C58 change an answer; the maintainer accepted them. goonj 2.4.0 and raasta 2.1.0 get everything right that kiran asks of them.
+- [x] **0.6 The ledger and the gates** (2026-12-29): the [ledger](ledger.md) of 768 tests, 911 public items, 119 benches, 8 examples and 4 fuzz targets, `scripts/gates.sh`, which CI runs, and 30 planted faults, all caught.
 
 ### M1 — Foundation
 

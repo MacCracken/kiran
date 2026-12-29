@@ -26,23 +26,19 @@ You need the Cyrius toolchain at the version pinned in `cyrius.cyml`. The runs f
 ### Cleanliness check
 
 ```sh
-cyrius fmt --check <files>
-cyrius lint <files>                        # exits 0 with warnings: read its output
-cyrius doc --check <files>                 # every function has a comment
-cyrius vet src/main.cyr
-cyrius deps --verify
-cyrius test                                # must be free of warnings, not just pass
-cyrius test --bounds
-cyrius test --aarch64
-cyrius test --win                          # wine can lose output and still exit 0: read the summary lines
-python3 scripts/oracle/cross.py            # if you touched the oracle; also exact_check.py and faults.py
+bash scripts/gates.sh                      # everything, in about a minute; CI runs the same script
+bash scripts/gates.sh hygiene ledger elf   # some parts; the script lists them
+python3 scripts/gates_faults.py            # if you touched the gates: plants faults and sees whether they are caught
 ```
+
+It checks the lock, format, line length, comments and links, the [ledger](docs/development/ledger.md), the [oracle](docs/guides/oracle.md), and every suite on four targets, whose output has to be equal. A part whose tool is missing is skipped by name.
 
 ## Tests
 
 - An expected value comes from exact mathematics, a cited source or the oracle, never from what the code or the Rust crate printed
 - A repair needs a test that fails without it
-- A test that ports Rust tests names them in its comment
+- A test that ports Rust tests names them in its comment, `# rust src/world.rs: clock_tick, clock_zero_dt`. So does a function in `src/` that ports a public item, `# rust src/world.rs: GameClock::tick`. `scripts/ledger.py --open 2.4` lists what a phase still has to port, and `scripts/ledger.py` writes the ledger
+- A fuzzer ends with `assert_summary()` or `poison_sweep()`: without one a write past its last block goes unseen
 
 ## Pull requests
 

@@ -2,6 +2,7 @@
 """Holds a program's own output against the oracle: the port's, or that of 1.1.0, to find where the two part.
 
     scripts/oracle/sweep.py PROGRAM [CASES] [NAME...]    all references, or those whose names begin with one of these
+    scripts/oracle/sweep.py --self-test                  whether it lets exact answers pass, and none that is a step off
 
 PROGRAM reads the lines that second.cpp reads, a reference's name and its arguments as kind:bits, and answers each with the
 bits of its results, f:3f800000 d:3ff0000000000000 i:7 n:12, or with - if it has no such function. It gets the inputs that a game
@@ -13,7 +14,7 @@ import collections, random, subprocess, sys
 from fractions import Fraction as Q
 
 from cross import CASES, EDGES, wild
-from exact import F32, F64, _exactly
+from exact import F32, F64, _exactly, whole
 from refs import REFS, kinds, results
 
 
@@ -54,15 +55,45 @@ def distance(form, bits, x):
     return abs(float(away)) if abs(away) < 10**300 else float("inf")
 
 
-def main():
-    random.seed(20261229)
-    program, count = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 200
-    names = [n for n in REFS if not sys.argv[3:] or n.startswith(tuple(sys.argv[3:]))]
+def calls(names, count):
+    """[(where the input is from, the reference, its arguments)]"""
     jobs = [("game", n, CASES[n]()) for n in names for _ in range(count if REFS[n].args else 1)]
     jobs += [("edge", n, a) for n, a in EDGES if n in names]
     jobs += [("range", n, a) for _ in range(count) for n, a in whole_range().items() if n in names]
+    return jobs
+
+
+def told(jobs, off):
+    """What a program would answer that is always exact, or always just past the limit."""
+    lines = []
+    for _, name, bits in jobs:
+        try:
+            exact = results(name, bits)
+        except ZeroDivisionError:
+            lines.append("-")
+            continue
+        words = []
+        for k, x in zip(kinds(REFS[name].out, len(exact)), exact):
+            if k in "in":
+                words.append(f"{k}:{x + off if k == 'i' else whole(x) + 2 * off}")
+                continue
+            form = F32 if k == "f" else F64
+            b = form.nearest(x)
+            if off:                                  # one step up from the upper neighbour, or down from the lower one
+                b = form.around(x)[1]
+                b = b + 1 if not b & form.sign and b < form.infinity - 1 else form.around(x)[0] - 1 if not b & form.sign else b - 1 if b != form.sign else 1
+            words.append(f"{k}:{b:x}")
+        lines.append(" ".join(words))
+    return lines
+
+
+def ask(program, jobs):
     text = "".join(f"{n} {' '.join(k + ':' + (str(b) if k in 'is' else format(b, 'x')) for k, b in zip(kinds(REFS[n].args, len(a)), a))}\n" for _, n, a in jobs)
-    lines = subprocess.run([program], input=text, stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()
+    return subprocess.run([program], input=text, stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()
+
+
+def judge(jobs, lines, quiet=False):
+    """Prints what is wrong with the answers. Returns how many calls there were, and how many of them were wrong."""
     assert len(lines) == len(jobs), f"{len(lines)} answers to {len(jobs)} calls"
     rows = collections.OrderedDict()
     silent = set()
@@ -115,11 +146,27 @@ def main():
             note, bits = r["shown"]
             shown = [b if k in "is" else float((F32, F64)[k == "d"].value(b)) for k, b in zip(kinds(REFS[name].args, len(bits)), bits)]
             line += f"\n        {note}\n        from {str(shown)[:300]}"
-        print(line)
-    if silent:
+        if not quiet:
+            print(line)
+    if silent and not quiet:
         print("no such function:", ", ".join(sorted(silent)))
-    print(f"{sum(r['calls'] for r in rows.values())} calls, {total} wrong")
-    sys.exit(total > 0)
+    return sum(r["calls"] for r in rows.values()), total
+
+
+def main():
+    random.seed(20261229)
+    if sys.argv[1:] == ["--self-test"]:
+        jobs = calls(list(REFS), 5)
+        (n, wrong), (m, caught) = judge(jobs, told(jobs, 0), True), judge(jobs, told(jobs, 1), True)
+        print(f"sweep.py: {n - wrong} of {n} exact answers pass, and {caught} of {m} that are a step off are caught")
+        sys.exit(wrong > 0 or caught < m)
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    names = [n for n in REFS if not sys.argv[3:] or n.startswith(tuple(sys.argv[3:]))]
+    jobs = calls(names, int(sys.argv[2]) if len(sys.argv) > 2 else 200)
+    n, wrong = judge(jobs, ask(sys.argv[1], jobs))
+    print(f"{n} calls, {wrong} wrong")
+    sys.exit(wrong > 0 or n == 0)                    # a program that answers nothing is not right
 
 
 if __name__ == "__main__":

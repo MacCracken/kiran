@@ -1,7 +1,7 @@
 name: CI
 
 # The Cyrius port (docs/development/kiran-port-plan.md). No Rust is built or run here: rust-old/ is the frozen crate 1.1.0.
-# scripts/gates.sh takes over in phase 0.6; until then the checks are these steps.
+# What is checked, and how, is in scripts/gates.sh. The jobs here only say where which part of it runs.
 
 on:
   push:
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  target:
+  gates:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -27,20 +27,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Linux x86_64
-            flags: ""
-          - name: Linux x86_64, checked bounds
-            flags: "--bounds"
+          # elf is in each job for a target: what the suites print there has to be what they print on x86_64.
+          - name: Linux x86_64, hygiene and ledger
+            run: bash scripts/gates.sh hygiene ledger truth elf bounds fuzz
           - name: Linux aarch64 (qemu)
-            flags: "--aarch64"
+            run: bash scripts/gates.sh elf aarch64
             tools: qemu-user
           - name: Windows x86_64 (wine)
-            flags: "--win"
+            run: bash scripts/gates.sh elf pe
             tools: wine
+          - name: The oracle
+            run: bash scripts/gates.sh oracle
+            tools: g++ libgmp-dev libmpfr-dev
+          - name: The gates, with faults planted
+            run: python3 scripts/gates_faults.py hygiene ledger oracle truth elf bounds fuzz
+            tools: g++ libgmp-dev libmpfr-dev
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
-      - name: Emulator
+      - name: Tools
         # qemu-user runs the aarch64 programs, wine the Windows ones. The kernel hands .exe files to wine by a binfmt entry for
         # the MZ magic.
         if: matrix.tools
@@ -66,69 +71,11 @@ jobs:
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Dependencies, as locked
+        # lib/ is looked at before anything fills it again, or an edited file in it would never be seen.
         run: |
+          cyrius deps --verify
           for try in 1 2 3; do cyrius deps --locked && exit 0; sleep $((10 * try)); done
           exit 1
 
-      - name: Test
-        # Free of warnings, and with a summary: wine can lose output and still exit 0.
-        run: |
-          set -o pipefail
-          export WINEDEBUG=-all
-          mkdir -p build
-          cyrius test ${{ matrix.flags }} 2>&1 | tr -d '\r' | tee build/test.log
-          ! grep 'warning:' build/test.log
-          grep -E '^[0-9]+ passed, 0 failed \(' build/test.log
-
-  oracle:
-    name: The oracle
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
-
-      - name: Two methods, and faults planted in the first (docs/guides/oracle.md)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ libgmp-dev libmpfr-dev >/dev/null
-          python3 scripts/oracle/exact_check.py
-          python3 scripts/oracle/cross.py
-          python3 scripts/oracle/faults.py
-
-  hygiene:
-    name: Build and hygiene
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
-
-      - name: Install Cyrius toolchain
-        run: |
-          set -eo pipefail
-          CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
-          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
-            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
-          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
-          echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
-
-      - name: Dependencies, as locked
-        run: |
-          for try in 1 2 3; do cyrius deps --locked && exit 0; sleep $((10 * try)); done
-          exit 1
-
-      - name: The program
-        run: |
-          set -o pipefail
-          mkdir -p build
-          cyrius build src/main.cyr build/kiran 2>&1 | tee build/build.log
-          ! grep 'warning:' build/build.log
-          build/kiran
-          cyrius vet src/main.cyr
-
-      - name: Format, line length, comments
-        run: |
-          for f in $(find src tests -name '*.*cyr' | sort); do
-              cyrius fmt --check "$f" > /dev/null || { echo "format of $f"; exit 1; }
-              ! cyrius lint "$f" 2>&1 | grep 'warn line' || { echo "lint of $f"; exit 1; }
-              ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || { echo "a function without a comment in $f"; exit 1; }
-          done
+      - name: Gates
+        run: ${{ matrix.run }}
