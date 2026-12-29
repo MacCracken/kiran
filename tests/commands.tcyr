@@ -1,0 +1,291 @@
+# commands.tcyr — several components at once, all or none, and changes to a world that wait.
+
+struct Health { hp; }
+struct Velocity { x: f64; y: f64; }
+struct Bag { id; }                                         # owns something: giving it back is counted
+struct Fake { a; b; c; }                                   # says that it is a Health
+struct Nameless { a; }
+
+var dropped: i64[64];                                      # how often each bag was given back
+var err = 0;                                               # a KiranError
+var late = 0;                                              # commands that giving bag 40 back adds to
+
+# Gives a bag back.
+fn bag_drop(b: *Bag): i64 {
+    dropped[b.id] = dropped[b.id] + 1;
+    if (b.id == 40) { var t, v = kiran_commands_spawn(late, 0); }
+    return 0;
+}
+
+# Health is one.
+impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+# Velocity is one.
+impl KiranComponent for Velocity { fn component_name(self): cstring { return "Velocity"; } }
+impl KiranComponent for Bag {
+    # Its name.
+    fn component_name(self): cstring { return "Bag"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &bag_drop; }
+}
+# Fake is none, but says so.
+impl KiranComponent for Fake { fn component_name(self): cstring { return "Health"; } }
+
+# Nameless has no name.
+impl KiranComponent for Nameless { fn component_name(self): cstring { return ""; } }
+
+# An empty world.
+fn world(): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    return _kiran_world(w);
+}
+
+# A new entity.
+fn spawn(w: *KiranWorld): i64 {
+    var t, e = kiran_spawn(w, err);
+    return e;
+}
+
+# Its health, or -1.
+fn hp(w: *KiranWorld, entity): i64 {
+    var h: *Health = kiran_get<Health>(w, entity);
+    if (h == 0) { return -1; }
+    return h.hp;
+}
+
+# Puts so much health into a bundle. Returns whether it could.
+fn with_health(b: *KiranBundle, hp): i64 {
+    var h = Health { hp };
+    var t, v = kiran_bundle_with(b, &h, err);
+    return t == Ok;
+}
+
+# Puts a bag into it.
+fn with_bag(b: *KiranBundle, id): i64 {
+    var h = Bag { id };
+    var t, v = kiran_bundle_with(b, &h, err);
+    return t == Ok;
+}
+
+# rust src/world.rs: bundle_insert, bundle_dead_entity, bundle_empty, bundle_with_wrong_type_is_rejected_whole
+fn test_bundles() {
+    test_group("bundles");
+    memset(&dropped, 0, 512);
+    var w: *KiranWorld = world();
+    var e = spawn(w);
+    var it: KiranBundle;
+    var b: *KiranBundle = &it;
+    kiran_bundle_init(b);
+    var t, v = kiran_bundle_apply(b, w, e, err);
+    assert(t == Ok, "nothing can be given as well");
+    with_health(b, 100);
+    var speed = Velocity { 1.0, 2.0 };
+    t, v = kiran_bundle_with(b, &speed, err);
+    with_bag(b, 1);
+    assert_eq(hp(w, e), -1, "it is given to nobody yet");
+    t, v = kiran_bundle_apply(b, w, e, err);
+    var its: *Velocity = kiran_get<Velocity>(w, e);
+    assert(t == Ok && hp(w, e) == 100 && its.y == 2.0 && kiran_has<Bag>(w, e) == 1, "then all at once");
+    assert(b.first == 0 && b.last == 0, "and the bundle is empty");
+    with_health(b, 1);
+    with_health(b, 2);
+    with_bag(b, 2);
+    with_bag(b, 3);
+    t, v = kiran_bundle_apply(b, w, e, err);
+    assert(hp(w, e) == 2 && dropped[2] == 1 && dropped[3] == 0, "of two of one type the later one counts");
+    assert_eq(dropped[1], 1, "and the one from before is given back");
+    with_health(b, 7);
+    with_bag(b, 4);
+    var fake = Fake { 1, 2, 3 };
+    t, v = kiran_bundle_with(b, &fake, err);
+    t, v = kiran_bundle_apply(b, w, e, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "two types with one name");
+    assert(hp(w, e) == 2 && dropped[3] == 0 && dropped[4] == 0, "and nothing is given");
+    kiran_bundle_drop(b);
+    assert(dropped[4] == 1 && dropped[3] == 0 && b.first == 0, "a bundle that nobody gets is given back");
+    var gone = spawn(w);
+    t, v = kiran_despawn(w, gone, err);
+    with_bag(b, 5);
+    t, v = kiran_bundle_apply(b, w, gone, err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_DESPAWNED && dropped[5] == 0, "who is gone gets none");
+    t, v = kiran_bundle_apply(b, w, e, err);
+    assert(t == Ok && dropped[3] == 1 && dropped[5] == 0, "it can be given to another one");
+    kiran_world_free(w);
+    assert(dropped[5] == 1, "who has it from then on");
+    return 0;
+}
+
+# rust src/world.rs: commands_spawn, commands_despawn, commands_insert_component, commands_remove_component
+# rust src/world.rs: commands_empty, commands_mixed
+fn test_commands() {
+    test_group("commands");
+    memset(&dropped, 0, 512);
+    var w: *KiranWorld = world();
+    var it: KiranCommands;
+    var c: *KiranCommands = &it;
+    assert(kiran_commands_init(c) == 1 && kiran_commands_count(c) == 0, "none waits");
+    var t, v = kiran_commands_apply(c, w, err);
+    assert(t == Ok, "and none happens");
+    var a = spawn(w);
+    var b = spawn(w);
+    var r, new = kiran_commands_spawn(c, err);
+    with_health(new, 50);
+    var speed = Velocity { 1.0, 2.0 };
+    t, v = kiran_bundle_with(new, &speed, err);
+    var h = Health { 42 };
+    t, v = kiran_commands_set(c, a, &h, err);
+    t, v = kiran_commands_despawn(c, b, err);
+    h.hp = 43;
+    t, v = kiran_commands_set(c, a, &h, err);
+    assert(kiran_commands_count(c) == 4 && kiran_entity_count(w) == 2 && hp(w, a) == -1, "they wait");
+    t, v = kiran_commands_apply(c, w, err);
+    assert(t == Ok && kiran_commands_count(c) == 0, "until they are applied");
+    assert(kiran_entity_count(w) == 2 && kiran_is_alive(w, b) == 0 && hp(w, a) == 43, "in their order");
+    var third = kiran_entity(2, 0);
+    var its: *Velocity = kiran_get<Velocity>(w, third);
+    assert(hp(w, third) == 50 && its.x == 1.0, "a new one with all that it was given");
+    t, v = kiran_commands_remove<Health>(c, a, err);
+    t, v = kiran_commands_remove<Bag>(c, a, err);
+    t, v = kiran_commands_apply(c, w, err);
+    assert(t == Ok && hp(w, a) == -1, "taken away, and what isn't there can't be");
+    r, new = kiran_commands_spawn(c, err);
+    with_bag(new, 1);
+    var bag = Bag { 2 };
+    t, v = kiran_commands_set(c, a, &bag, err);
+    kiran_commands_drop(c);
+    assert(dropped[1] == 1 && dropped[2] == 1, "what doesn't happen gives back what it has");
+    assert_eq(kiran_entity_count(w), 2, "and nobody comes");
+    assert_eq(kiran_commands_drop(c), 0, "once");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: commands_skip_dead_entities
+fn test_who_is_gone() {
+    test_group("who is gone by then");
+    memset(&dropped, 0, 512);
+    var w: *KiranWorld = world();
+    var it: KiranCommands;
+    var c: *KiranCommands = &it;
+    var made = kiran_commands_init(c);
+    var old = spawn(w);
+    var t, v = kiran_despawn(w, old, err);
+    var new = spawn(w);
+    var h = Health { 7 };
+    t, v = kiran_set(w, new, &h, err);
+    h.hp = 1;
+    var bag = Bag { 1 };
+    t, v = kiran_commands_set(c, old, &h, err);
+    t, v = kiran_commands_set(c, old, &bag, err);
+    t, v = kiran_commands_remove<Health>(c, old, err);
+    t, v = kiran_commands_despawn(c, old, err);
+    t, v = kiran_commands_set(c, kiran_entity(0xFFFFFFFF, 0), &h, err);
+    t, v = kiran_commands_apply(c, w, err);
+    assert(t == Ok && hp(w, new) == 7 && kiran_entity_count(w) == 1, "nothing happens to who has the slot now");
+    assert(dropped[1] == 1, "and what the old one was to get is given back");
+    late = c;
+    bag.id = 40;
+    t, v = kiran_commands_set(c, new, &bag, err);
+    t, v = kiran_commands_despawn(c, new, err);
+    t, v = kiran_commands_apply(c, w, err);
+    assert(dropped[40] == 1 && kiran_is_alive(w, new) == 0, "giving a bag back asks for a new entity");
+    assert(kiran_entity_count(w) == 1 && kiran_commands_count(c) == 0, "which comes as well");
+    r_drop(c, w);
+    return 0;
+}
+
+# Commands as a resource of the world that they are for.
+fn r_drop(c: *KiranCommands, w: *KiranWorld): i64 {
+    var t, there = kiran_set_resource(w, c, err);
+    var own: *KiranCommands = kiran_resource<KiranCommands>(w);
+    var r, v = kiran_commands_spawn(own, err);
+    with_bag(v, 2);
+    r, v = kiran_commands_apply(own, w, err);
+    assert(r == Ok && kiran_entity_count(w) == 2, "they can be a resource of the world");
+    r, v = kiran_commands_spawn(own, err);
+    with_bag(v, 3);
+    kiran_world_free(w);
+    assert(dropped[2] == 1 && dropped[3] == 1, "which gives them back");
+    return 0;
+}
+
+# One that fails is left out as a whole, and the others are done.
+fn test_failures() {
+    test_group("those that fail");
+    memset(&dropped, 0, 512);
+    var w: *KiranWorld = world();
+    var a = spawn(w);
+    var h = Health { 5 };
+    var t, v = kiran_set(w, a, &h, err);
+    var it: KiranCommands;
+    var c: *KiranCommands = &it;
+    var made = kiran_commands_init(c);
+    var r, new = kiran_commands_spawn(c, err);
+    with_bag(new, 1);
+    var fake = Fake { 1, 2, 3 };
+    t, v = kiran_bundle_with(new, &fake, err);
+    var nameless = Nameless { 1 };
+    t, v = kiran_commands_set(c, a, &nameless, err);
+    h.hp = 6;
+    t, v = kiran_commands_set(c, a, &h, err);
+    t, v = kiran_commands_apply(c, w, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "the first one is told");
+    assert(streq(kiran_error_text(err), "two types say that they are called Health") == 1, "and not the second");
+    assert(kiran_entity_count(w) == 1 && dropped[1] == 1, "nobody half made is left");
+    assert(hp(w, a) == 6 && kiran_commands_count(c) == 0, "and the last one was done");
+    kiran_commands_drop(c);
+    kiran_world_free(w);
+    return 0;
+}
+
+# Every allocation refused, one after the other: whoever asks or applies, nothing is half done, and nothing is lost.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var tried = 0;
+    for (var n = 0; n < 40; n += 1) {
+        memset(&dropped, 0, 512);
+        var w: *KiranWorld = world();
+        var a = spawn(w);
+        var it: KiranCommands;
+        var c: *KiranCommands = &it;
+        right = right && kiran_commands_init(c) == 1;
+        fl_fail_after(n);
+        var asked = 0;
+        var bag = Bag { 1 };
+        var t, v = kiran_commands_set(c, a, &bag, err);
+        if (t == Ok) { asked = 1; }
+        var r, new = kiran_commands_spawn(c, err);
+        var full = 0;
+        if (r == Ok) { full = with_bag(new, 2) + 2 * with_health(new, 9); }
+        var u, x = kiran_commands_apply(c, w, err);
+        fl_fail_after(-1);
+        if (u == Err) { right = right && x == KIRAN_ERR_OUT_OF_MEMORY; }
+        if (t == Err || r == Err || full != 3 || u == Err) { tried = tried + 1; }
+        right = right && kiran_commands_count(c) == 0 && dropped[1] == (asked == 1 && kiran_has<Bag>(w, a) == 0);
+        # The new one is there with all that could be asked for, or not at all.
+        var b = kiran_entity(1, 0);
+        if (kiran_is_alive(w, b) == 1) { right = right && kiran_has<Bag>(w, b) + 2 * kiran_has<Health>(w, b) == full; }
+        if (kiran_is_alive(w, b) == 0) { right = right && kiran_entity_count(w) == 1 && dropped[2] == (full & 1); }
+        kiran_commands_drop(c);
+        kiran_world_free(w);
+        right = right && dropped[1] == asked && dropped[2] == (full & 1);
+    }
+    assert(right == 1 && tried > 12, "each time it is told");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_bundles();
+    test_commands();
+    test_who_is_gone();
+    test_failures();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

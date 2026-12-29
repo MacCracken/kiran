@@ -148,7 +148,7 @@ fn kiran_entities_count(e: *KiranEntities): i64 { return e.alive; }
 
 # A world. `tick` counts its steps, for whoever wants to know what has changed since one.
 # rust src/world.rs: World
-struct KiranWorld { entities: KiranEntities; components: KiranStores; tick; }
+struct KiranWorld { entities: KiranEntities; components: KiranStores; resources: KiranStores; tick; }
 
 # An address as a world.
 #inline
@@ -168,6 +168,13 @@ fn _kiran_world_components(w: *KiranWorld): *KiranStores {
     return p + offsetof(KiranWorld, components);
 }
 
+# What there is once in it.
+#inline
+fn _kiran_world_resources(w: *KiranWorld): *KiranStores {
+    var p = w;
+    return p + offsetof(KiranWorld, resources);
+}
+
 # rust src/world.rs: World::new, World::default
 # An empty world: `Ok` with a *KiranWorld, which kiran_world_free gives back, or `Err` without memory.
 fn kiran_world_new(err: *KiranError): Result {
@@ -175,7 +182,10 @@ fn kiran_world_new(err: *KiranError): Result {
     if (w == 0) { return _kiran_fail_memory(err); }
     w.tick = 0;
     if (kiran_entities_init(_kiran_world_entities(w)) == 1) {
-        if (_kiran_stores_init(_kiran_world_components(w)) == 1) { return Ok(w); }
+        if (_kiran_stores_init(_kiran_world_components(w), _KIRAN_PAGE) == 1) {
+            if (_kiran_stores_init(_kiran_world_resources(w), 1) == 1) { return Ok(w); }
+            _kiran_stores_free(_kiran_world_components(w));
+        }
         kiran_entities_drop(_kiran_world_entities(w));
     }
     fl_free(w);
@@ -186,6 +196,7 @@ fn kiran_world_new(err: *KiranError): Result {
 fn kiran_world_free(w: *KiranWorld): i64 {
     if (w == 0) { return 0; }
     _kiran_stores_free(_kiran_world_components(w));
+    _kiran_stores_free(_kiran_world_resources(w));
     kiran_entities_drop(_kiran_world_entities(w));
     return fl_free(w);
 }
@@ -238,16 +249,8 @@ fn kiran_world_tick(w: *KiranWorld): i64 { return w.tick; }
 fn _kiran_component_set(w: *KiranWorld, entity, name: cstring, size, drop, value, err: *KiranError): Result {
     _kiran_entities_need(_kiran_world_entities(w), entity, err)?;
     var s: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_world_components(w), name, size, drop, err)?);
-    var index = kiran_entity_index(entity);
-    var p = _kiran_store_get(s, index);
-    if (p == value && p != 0) { return Ok(p); }
-    if (p != 0) {
-        if (drop != 0) { callptr(drop, p); }
-    } else {
-        p = _kiran_store_put(s, index);
-        if (p == 0) { return _kiran_fail_memory(err); }
-    }
-    memcpy(p, value, size);
+    var p = _kiran_store_set(s, kiran_entity_index(entity), value);
+    if (p == 0) { return _kiran_fail_memory(err); }
     return Ok(p);
 }
 
@@ -303,6 +306,69 @@ fn _kiran_component_remove(w: *KiranWorld, entity, name: cstring, size, out): i6
 fn kiran_remove<T: KiranComponent>(w: *KiranWorld, entity, out: *T): i64 {
     var t: *T = _kiran_as<T>(0);
     return _kiran_component_remove(w, entity, t.component_name(), sizeof(T), out);
+}
+
+# ── resources ────────────────────
+# What there is once in a world, by its type: how hard gravity pulls, the score. A resource is replaced and never
+# removed, and its address stays the same.
+
+# See kiran_set_resource.
+fn _kiran_resource_set(w: *KiranWorld, name: cstring, size, drop, value, err: *KiranError): Result {
+    var s: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_world_resources(w), name, size, drop, err)?);
+    var p = _kiran_store_set(s, 0, value);
+    if (p == 0) { return _kiran_fail_memory(err); }
+    s.changed = 1;
+    return Ok(p);
+}
+
+# Gives the world this value, in place of one of the same type that it had. For who owns what, see kiran_set. It counts
+# as changed.
+# rust src/world.rs: World::insert_resource
+fn kiran_set_resource<T: KiranComponent>(w: *KiranWorld, value: *T, err: *KiranError): Result {
+    return _kiran_resource_set(w, value.component_name(), sizeof(T), value.component_drop(), value, err);
+}
+
+# See kiran_resource and kiran_resource_mut.
+#must_use
+fn _kiran_resource_get(w: *KiranWorld, name: cstring, size, changes): i64 {
+    var s: *KiranStore = _kiran_stores_find(_kiran_world_resources(w), name, size);
+    if (s == 0) { return 0; }
+    s.changed = s.changed | changes;
+    return _kiran_store_get(s, 0);
+}
+
+# The world's value of this type, to read, or 0 when it has none.
+# rust src/world.rs: World::get_resource
+#must_use
+fn kiran_resource<T: KiranComponent>(w: *KiranWorld): *T {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_as<T>(_kiran_resource_get(w, t.component_name(), sizeof(T), 0));
+}
+
+# The same, to change it: from now on it counts as changed.
+# rust src/world.rs: World::get_resource_mut
+#must_use
+fn kiran_resource_mut<T: KiranComponent>(w: *KiranWorld): *T {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_as<T>(_kiran_resource_get(w, t.component_name(), sizeof(T), 1));
+}
+
+# Whether it was set, or asked for to be changed, since kiran_resource_seen. That counts within one step, too.
+# rust src/world.rs: World::is_resource_changed
+#must_use
+fn kiran_is_resource_changed<T: KiranComponent>(w: *KiranWorld): i64 {
+    var t: *T = _kiran_as<T>(0);
+    var s: *KiranStore = _kiran_stores_find(_kiran_world_resources(w), t.component_name(), sizeof(T));
+    return s != 0 && s.count == 1 && s.changed == 1;
+}
+
+# From now on it counts as unchanged, until the next change.
+# rust src/world.rs: World::clear_resource_changed
+fn kiran_resource_seen<T: KiranComponent>(w: *KiranWorld): i64 {
+    var t: *T = _kiran_as<T>(0);
+    var s: *KiranStore = _kiran_stores_find(_kiran_world_resources(w), t.component_name(), sizeof(T));
+    if (s != 0) { s.changed = 0; }
+    return 0;
 }
 
 # ── queries ────────────────────

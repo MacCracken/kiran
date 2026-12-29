@@ -343,7 +343,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* a game loop with entities, systems and events runs, and gives the same order whatever order things were made in.
 
 - [x] **2.1 Entities and components** (2026-12-29): entities, components by their type, queries, change tracking ([ADR 007](../adr/007-component-ids-and-order.md)). *C32*
-- [ ] **2.2 Commands, bundles, resources, events.**
+- [x] **2.2 Commands, bundles, resources, events** (2026-12-29): each found by its type, on the storage of 2.1. A bundle is given whole or not at all.
 - [ ] **2.3 Systems, states, archetypes**: scheduler, state machine, columns. *C34*
 - [ ] **2.4 The clock**, with the rate as whole numbers. *C2, C14*
 

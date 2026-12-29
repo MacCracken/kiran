@@ -1,0 +1,83 @@
+# events.bcyr — what events and resources cost.
+# rust benches/engine.rs: events/publish_100, events/publish_drain_100, events/multi_type_publish_drain
+# rust benches/engine.rs: resources/get_resource, resources/get_resource_mut
+
+struct Hit { n; }
+struct Other { x: f64; }
+struct Clock { step: f64; behind: f64; time: f64; }
+# Hit is an event.
+impl KiranComponent for Hit { fn component_name(self): cstring { return "Hit"; } }
+# Other is one.
+impl KiranComponent for Other { fn component_name(self): cstring { return "Other"; } }
+# Clock is a resource.
+impl KiranComponent for Clock { fn component_name(self): cstring { return "Clock"; } }
+
+var events = 0;                                            # a KiranEvents
+var world = 0;
+var sum = 0;
+
+# See the name of the measurement.
+fn publish_100() {
+    for (var i = 0; i < 100; i += 1) {
+        var h = Hit { i };
+        var t, p = kiran_publish(events, &h, 0);
+    }
+    return kiran_events_clear(events);
+}
+# See publish_100.
+fn publish_drain_100() {
+    for (var i = 0; i < 100; i += 1) {
+        var h = Hit { i };
+        var t, p = kiran_publish(events, &h, 0);
+    }
+    return kiran_drain<Hit>(events);
+}
+# See publish_100.
+fn two_types() {
+    for (var i = 0; i < 50; i += 1) {
+        var h = Hit { i };
+        var o = Other { 1.0 };
+        var t, p = kiran_publish(events, &h, 0);
+        t, p = kiran_publish(events, &o, 0);
+    }
+    return kiran_drain<Hit>(events) + kiran_drain<Other>(events);
+}
+# See publish_100.
+fn get() {
+    var c: *Clock = kiran_resource<Clock>(world);
+    sum = sum + (c != 0);
+    return 0;
+}
+# See publish_100.
+fn get_mut() {
+    var c: *Clock = kiran_resource_mut<Clock>(world);
+    sum = sum + (c != 0);
+    return 0;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    events = alloc(sizeof(KiranEvents));
+    if (kiran_events_init(events) == 0) { return 1; }
+    var t, w = kiran_world_new(0);
+    world = w;
+    var c = Clock { 1.0, 0.0, 0.0 };
+    var r, p = kiran_set_resource(world, &c, 0);
+    measure("events/publish_100", &publish_100, 10);
+    measure("events/publish_drain_100", &publish_drain_100, 10);
+    measure("events/multi_type_publish_drain", &two_types, 10);
+    measure("resources/get_resource", &get, 1000);
+    measure("resources/get_resource_mut", &get_mut, 1000);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

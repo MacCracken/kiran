@@ -7,7 +7,7 @@
 |---|---:|---:|---:|---:|---:|
 | 1.1, done |  | 2 of 2 |  |  |  |
 | 2.1, done | 39 of 39 | 38 of 38 |  |  |  |
-| 2.2 | 0 of 27 | 0 of 30 |  |  |  |
+| 2.2, done | 27 of 27 | 30 of 30 |  |  |  |
 | 2.3 | 0 of 37 | 0 of 48 |  |  | 0 of 1 |
 | 2.4 | 0 of 7 | 0 of 6 |  |  |  |
 | 3.1 | 0 of 30 | 0 of 57 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 12 of 119 | 0 of 8 |  |
-| **All** | 52 of 752 | 50 of 911 | 12 of 119 | 0 of 8 | 1 of 4 |
+| 11.1 |  |  | 17 of 119 | 0 of 8 |  |
+| **All** | 79 of 752 | 80 of 911 | 17 of 119 | 0 of 8 | 1 of 4 |
 
 ## Not carried
 
@@ -716,21 +716,21 @@
 | `src/world.rs` | `world_component_mut` | 2.1 | `tests/components.tcyr:90` |
 | `src/world.rs` | `world_insert_component_dead_entity` | 2.1 | `tests/components.tcyr:130` |
 | `src/world.rs` | `world_multiple_component_types` | 2.1 | `tests/components.tcyr:91` |
-| `src/world.rs` | `world_resources` | 2.2 |  |
-| `src/world.rs` | `world_missing_resource` | 2.2 |  |
+| `src/world.rs` | `world_resources` | 2.2 | `tests/resources.tcyr:53` |
+| `src/world.rs` | `world_missing_resource` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `clock_tick` | 2.4 |  |
 | `src/world.rs` | `clock_fixed_step` | 2.4 |  |
 | `src/world.rs` | `clock_no_fixed_step_when_below` | 2.4 |  |
-| `src/world.rs` | `event_bus_publish_drain` | 2.2 |  |
-| `src/world.rs` | `event_bus_different_types` | 2.2 |  |
-| `src/world.rs` | `event_bus_drain_empty` | 2.2 |  |
-| `src/world.rs` | `event_bus_clear` | 2.2 |  |
+| `src/world.rs` | `event_bus_publish_drain` | 2.2 | `tests/resources.tcyr:124` |
+| `src/world.rs` | `event_bus_different_types` | 2.2 | `tests/resources.tcyr:124` |
+| `src/world.rs` | `event_bus_drain_empty` | 2.2 | `tests/resources.tcyr:124` |
+| `src/world.rs` | `event_bus_clear` | 2.2 | `tests/resources.tcyr:124` |
 | `src/world.rs` | `stress_spawn_despawn_1000` | 2.1 | `tests/world.tcyr:105` |
 | `src/world.rs` | `has_component` | 2.1 | `tests/components.tcyr:91` |
-| `src/world.rs` | `resource_replacement` | 2.2 |  |
+| `src/world.rs` | `resource_replacement` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `clock_spike_frame` | 2.4 |  |
 | `src/world.rs` | `clock_zero_dt` | 2.4 |  |
-| `src/world.rs` | `event_bus_publish_after_drain` | 2.2 |  |
+| `src/world.rs` | `event_bus_publish_after_drain` | 2.2 | `tests/resources.tcyr:125` |
 | `src/world.rs` | `entity_boundary_values` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:91` |
 | `src/world.rs` | `alive_count_consistency` | 2.1 | `tests/world.tcyr:45` |
@@ -748,15 +748,15 @@
 | `src/world.rs` | `scheduler_cross_stage_independence` | 2.3 |  |
 | `src/world.rs` | `entity_from_id_roundtrip` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `get_component_mut_dead_entity` | 2.1 | `tests/components.tcyr:130` |
-| `src/world.rs` | `resource_get_wrong_type` | 2.2 |  |
+| `src/world.rs` | `resource_get_wrong_type` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `world_is_alive` | 2.1 | `tests/world.tcyr:45` |
 | `src/world.rs` | `remove_component_returns_none_if_missing` | 2.1 | `tests/components.tcyr:92` |
-| `src/world.rs` | `event_bus_large_batch` | 2.2 |  |
-| `src/world.rs` | `resource_change_detection_basic` | 2.2 |  |
-| `src/world.rs` | `resource_change_on_mut_access` | 2.2 |  |
-| `src/world.rs` | `resource_change_read_only_no_change` | 2.2 |  |
-| `src/world.rs` | `resource_change_multi_tick` | 2.2 |  |
-| `src/world.rs` | `resource_change_untracked_type` | 2.2 |  |
+| `src/world.rs` | `event_bus_large_batch` | 2.2 | `tests/resources.tcyr:193` |
+| `src/world.rs` | `resource_change_detection_basic` | 2.2 | `tests/resources.tcyr:83` |
+| `src/world.rs` | `resource_change_on_mut_access` | 2.2 | `tests/resources.tcyr:83` |
+| `src/world.rs` | `resource_change_read_only_no_change` | 2.2 | `tests/resources.tcyr:83` |
+| `src/world.rs` | `resource_change_multi_tick` | 2.2 | `tests/resources.tcyr:84` |
+| `src/world.rs` | `resource_change_untracked_type` | 2.2 | `tests/resources.tcyr:84` |
 | `src/world.rs` | `world_tick` | 2.1 | `tests/world.tcyr:123` |
 | `src/world.rs` | `query_single_component` | 2.1 | `tests/components.tcyr:232` |
 | `src/world.rs` | `query_two_components` | 2.1 | `tests/components.tcyr:232` |
@@ -764,25 +764,25 @@
 | `src/world.rs` | `query_no_matches` | 2.1 | `tests/components.tcyr:232` |
 | `src/world.rs` | `query_excludes_despawned` | 2.1 | `tests/components.tcyr:233` |
 | `src/world.rs` | `query_1000_entities` | 2.1 | `tests/components.tcyr:233` |
-| `src/world.rs` | `commands_spawn` | 2.2 |  |
-| `src/world.rs` | `commands_despawn` | 2.2 |  |
-| `src/world.rs` | `commands_insert_component` | 2.2 |  |
-| `src/world.rs` | `commands_remove_component` | 2.2 |  |
-| `src/world.rs` | `commands_empty` | 2.2 |  |
-| `src/world.rs` | `commands_mixed` | 2.2 |  |
+| `src/world.rs` | `commands_spawn` | 2.2 | `tests/commands.tcyr:117` |
+| `src/world.rs` | `commands_despawn` | 2.2 | `tests/commands.tcyr:117` |
+| `src/world.rs` | `commands_insert_component` | 2.2 | `tests/commands.tcyr:117` |
+| `src/world.rs` | `commands_remove_component` | 2.2 | `tests/commands.tcyr:117` |
+| `src/world.rs` | `commands_empty` | 2.2 | `tests/commands.tcyr:118` |
+| `src/world.rs` | `commands_mixed` | 2.2 | `tests/commands.tcyr:118` |
 | `src/world.rs` | `change_tracker_basic` | 2.1 | `tests/components.tcyr:337` |
 | `src/world.rs` | `change_tracker_added` | 2.1 | `tests/components.tcyr:337` |
 | `src/world.rs` | `change_tracker_clear_entity` | 2.1 | `tests/components.tcyr:337` |
 | `src/world.rs` | `change_tracker_different_types` | 2.1 | `tests/components.tcyr:338` |
-| `src/world.rs` | `bundle_insert` | 2.2 |  |
-| `src/world.rs` | `bundle_dead_entity` | 2.2 |  |
-| `src/world.rs` | `bundle_empty` | 2.2 |  |
+| `src/world.rs` | `bundle_insert` | 2.2 | `tests/commands.tcyr:69` |
+| `src/world.rs` | `bundle_dead_entity` | 2.2 | `tests/commands.tcyr:69` |
+| `src/world.rs` | `bundle_empty` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `stale_handle_does_not_reach_new_entity` | 2.1 | `tests/components.tcyr:131` |
-| `src/world.rs` | `commands_skip_dead_entities` | 2.2 |  |
+| `src/world.rs` | `commands_skip_dead_entities` | 2.2 | `tests/commands.tcyr:162` |
 | `src/world.rs` | `exhausted_slot_is_retired` | 2.1 | `tests/world.tcyr:87` |
-| `src/world.rs` | `resource_change_after_clear_counts_in_same_tick` | 2.2 |  |
+| `src/world.rs` | `resource_change_after_clear_counts_in_same_tick` | 2.2 | `tests/resources.tcyr:85` |
 | `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:338` |
-| `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 |  |
+| `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 |  |
 | `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 |  |
 | `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 |  |
@@ -1657,47 +1657,47 @@
 | `src/world.rs` | `EntityAllocator::is_alive` | 2.1 | `src/world.cyr:111` |
 | `src/world.rs` | `EntityAllocator::alive_count` | 2.1 | `src/world.cyr:143` |
 | `src/world.rs` | `World` | 2.1 | `src/world.cyr:150` |
-| `src/world.rs` | `World::default` | 2.1 | `src/world.cyr:171` |
-| `src/world.rs` | `World::new` | 2.1 | `src/world.cyr:171` |
-| `src/world.rs` | `World::spawn` | 2.1 | `src/world.cyr:194` |
-| `src/world.rs` | `World::despawn` | 2.1 | `src/world.cyr:198` |
-| `src/world.rs` | `World::is_alive` | 2.1 | `src/world.cyr:209` |
-| `src/world.rs` | `World::insert_component` | 2.1 | `src/world.cyr:257` |
-| `src/world.rs` | `World::has_component` | 2.1 | `src/world.cyr:284` |
-| `src/world.rs` | `World::get_component` | 2.1 | `src/world.cyr:276` |
-| `src/world.rs` | `World::get_component_mut` | 2.1 | `src/world.cyr:276` |
-| `src/world.rs` | `World::remove_component` | 2.1 | `src/world.cyr:302` |
-| `src/world.rs` | `World::insert_resource` | 2.2 |  |
-| `src/world.rs` | `World::get_resource` | 2.2 |  |
-| `src/world.rs` | `World::get_resource_mut` | 2.2 |  |
-| `src/world.rs` | `World::is_resource_changed` | 2.2 |  |
-| `src/world.rs` | `World::clear_resource_changed` | 2.2 |  |
-| `src/world.rs` | `World::increment_tick` | 2.1 | `src/world.cyr:220` |
-| `src/world.rs` | `World::tick` | 2.1 | `src/world.cyr:227` |
-| `src/world.rs` | `World::entity_count` | 2.1 | `src/world.cyr:215` |
-| `src/world.rs` | `World::query` | 2.1 | `src/world.cyr:338` |
-| `src/world.rs` | `World::query2` | 2.1 | `src/world.cyr:350` |
-| `src/world.rs` | `World::query3` | 2.1 | `src/world.cyr:350` |
-| `src/world.rs` | `Commands` | 2.2 |  |
-| `src/world.rs` | `Commands::default` | 2.2 |  |
-| `src/world.rs` | `Commands::new` | 2.2 |  |
-| `src/world.rs` | `Commands::spawn` | 2.2 |  |
-| `src/world.rs` | `Commands::despawn` | 2.2 |  |
-| `src/world.rs` | `Commands::insert` | 2.2 |  |
-| `src/world.rs` | `Commands::remove` | 2.2 |  |
-| `src/world.rs` | `Commands::len` | 2.2 |  |
-| `src/world.rs` | `Commands::is_empty` | 2.2 |  |
-| `src/world.rs` | `Commands::apply` | 2.2 |  |
-| `src/world.rs` | `CommandEntityBuilder` | 2.2 |  |
-| `src/world.rs` | `CommandEntityBuilder::with` | 2.2 |  |
+| `src/world.rs` | `World::default` | 2.1 | `src/world.cyr:178` |
+| `src/world.rs` | `World::new` | 2.1 | `src/world.cyr:178` |
+| `src/world.rs` | `World::spawn` | 2.1 | `src/world.cyr:205` |
+| `src/world.rs` | `World::despawn` | 2.1 | `src/world.cyr:209` |
+| `src/world.rs` | `World::is_alive` | 2.1 | `src/world.cyr:220` |
+| `src/world.rs` | `World::insert_component` | 2.1 | `src/world.cyr:260` |
+| `src/world.rs` | `World::has_component` | 2.1 | `src/world.cyr:287` |
+| `src/world.rs` | `World::get_component` | 2.1 | `src/world.cyr:279` |
+| `src/world.rs` | `World::get_component_mut` | 2.1 | `src/world.cyr:279` |
+| `src/world.rs` | `World::remove_component` | 2.1 | `src/world.cyr:305` |
+| `src/world.rs` | `World::insert_resource` | 2.2 | `src/world.cyr:326` |
+| `src/world.rs` | `World::get_resource` | 2.2 | `src/world.cyr:341` |
+| `src/world.rs` | `World::get_resource_mut` | 2.2 | `src/world.cyr:349` |
+| `src/world.rs` | `World::is_resource_changed` | 2.2 | `src/world.cyr:357` |
+| `src/world.rs` | `World::clear_resource_changed` | 2.2 | `src/world.cyr:366` |
+| `src/world.rs` | `World::increment_tick` | 2.1 | `src/world.cyr:231` |
+| `src/world.rs` | `World::tick` | 2.1 | `src/world.cyr:238` |
+| `src/world.rs` | `World::entity_count` | 2.1 | `src/world.cyr:226` |
+| `src/world.rs` | `World::query` | 2.1 | `src/world.cyr:404` |
+| `src/world.rs` | `World::query2` | 2.1 | `src/world.cyr:416` |
+| `src/world.rs` | `World::query3` | 2.1 | `src/world.cyr:416` |
+| `src/world.rs` | `Commands` | 2.2 | `src/commands.cyr:103` |
+| `src/world.rs` | `Commands::default` | 2.2 | `src/commands.cyr:129` |
+| `src/world.rs` | `Commands::new` | 2.2 | `src/commands.cyr:129` |
+| `src/world.rs` | `Commands::spawn` | 2.2 | `src/commands.cyr:175` |
+| `src/world.rs` | `Commands::despawn` | 2.2 | `src/commands.cyr:182` |
+| `src/world.rs` | `Commands::insert` | 2.2 | `src/commands.cyr:199` |
+| `src/world.rs` | `Commands::remove` | 2.2 | `src/commands.cyr:205` |
+| `src/world.rs` | `Commands::len` | 2.2 | `src/commands.cyr:212` |
+| `src/world.rs` | `Commands::is_empty` | 2.2 | `src/commands.cyr:212` |
+| `src/world.rs` | `Commands::apply` | 2.2 | `src/commands.cyr:252` |
+| `src/world.rs` | `CommandEntityBuilder` | 2.2 | `src/commands.cyr:12` |
+| `src/world.rs` | `CommandEntityBuilder::with` | 2.2 | `src/commands.cyr:71` |
 | `src/world.rs` | `ChangeTracker` | 2.1 | `src/changes.cyr:9` |
 | `src/world.rs` | `ChangeTracker::default` | 2.1 | `src/changes.cyr:32` |
 | `src/world.rs` | `ChangeTracker::new` | 2.1 | `src/changes.cyr:32` |
-| `src/world.rs` | `ChangeTracker::mark_changed` | 2.1 | `src/changes.cyr:82` |
-| `src/world.rs` | `ChangeTracker::mark_added` | 2.1 | `src/changes.cyr:89` |
-| `src/world.rs` | `ChangeTracker::is_changed` | 2.1 | `src/changes.cyr:96` |
-| `src/world.rs` | `ChangeTracker::is_added` | 2.1 | `src/changes.cyr:105` |
-| `src/world.rs` | `ChangeTracker::clear_entity` | 2.1 | `src/changes.cyr:114` |
+| `src/world.rs` | `ChangeTracker::mark_changed` | 2.1 | `src/changes.cyr:81` |
+| `src/world.rs` | `ChangeTracker::mark_added` | 2.1 | `src/changes.cyr:88` |
+| `src/world.rs` | `ChangeTracker::is_changed` | 2.1 | `src/changes.cyr:95` |
+| `src/world.rs` | `ChangeTracker::is_added` | 2.1 | `src/changes.cyr:104` |
+| `src/world.rs` | `ChangeTracker::clear_entity` | 2.1 | `src/changes.cyr:113` |
 | `src/world.rs` | `SystemStage` | 2.3 |  |
 | `src/world.rs` | `System` | 2.3 |  |
 | `src/world.rs` | `System::run` | 2.3 |  |
@@ -1705,12 +1705,12 @@
 | `src/world.rs` | `System::name` | 2.3 |  |
 | `src/world.rs` | `System::after` | 2.3 |  |
 | `src/world.rs` | `System::before` | 2.3 |  |
-| `src/world.rs` | `insert_bundle` | 2.2 |  |
-| `src/world.rs` | `Bundle` | 2.2 |  |
-| `src/world.rs` | `Bundle::new` | 2.2 |  |
-| `src/world.rs` | `Bundle::with` | 2.2 |  |
-| `src/world.rs` | `Bundle::apply` | 2.2 |  |
-| `src/world.rs` | `Bundle::default` | 2.2 |  |
+| `src/world.rs` | `insert_bundle` | 2.2 | `src/commands.cyr:78` |
+| `src/world.rs` | `Bundle` | 2.2 | `src/commands.cyr:12` |
+| `src/world.rs` | `Bundle::new` | 2.2 | `src/commands.cyr:34` |
+| `src/world.rs` | `Bundle::with` | 2.2 | `src/commands.cyr:71` |
+| `src/world.rs` | `Bundle::apply` | 2.2 | `src/commands.cyr:78` |
+| `src/world.rs` | `Bundle::default` | 2.2 | `src/commands.cyr:34` |
 | `src/world.rs` | `Scheduler` | 2.3 |  |
 | `src/world.rs` | `Scheduler::default` | 2.3 |  |
 | `src/world.rs` | `Scheduler::new` | 2.3 |  |
@@ -1726,13 +1726,13 @@
 | `src/world.rs` | `GameClock::tick` | 2.4 |  |
 | `src/world.rs` | `GameClock::consume_fixed` | 2.4 |  |
 | `src/world.rs` | `GameClock::pending_fixed_steps` | 2.4 |  |
-| `src/world.rs` | `EventBus` | 2.2 |  |
-| `src/world.rs` | `EventBus::default` | 2.2 |  |
-| `src/world.rs` | `EventBus::new` | 2.2 |  |
-| `src/world.rs` | `EventBus::publish` | 2.2 |  |
-| `src/world.rs` | `EventBus::drain` | 2.2 |  |
-| `src/world.rs` | `EventBus::count` | 2.2 |  |
-| `src/world.rs` | `EventBus::clear` | 2.2 |  |
+| `src/world.rs` | `EventBus` | 2.2 | `src/events.cyr:15` |
+| `src/world.rs` | `EventBus::default` | 2.2 | `src/events.cyr:33` |
+| `src/world.rs` | `EventBus::new` | 2.2 | `src/events.cyr:33` |
+| `src/world.rs` | `EventBus::publish` | 2.2 | `src/events.cyr:68` |
+| `src/world.rs` | `EventBus::drain` | 2.2 | `src/events.cyr:89` |
+| `src/world.rs` | `EventBus::count` | 2.2 | `src/events.cyr:111` |
+| `src/world.rs` | `EventBus::clear` | 2.2 | `src/events.cyr:121` |
 
 ## Benches
 
@@ -1788,16 +1788,16 @@
 | `benches/engine.rs` | `render/null_renderer_10_commands` | 11.1 |  |
 | `benches/engine.rs` | `clock/tick` | 11.1 |  |
 | `benches/engine.rs` | `clock/consume_fixed` | 11.1 |  |
-| `benches/engine.rs` | `events/publish_100` | 11.1 |  |
-| `benches/engine.rs` | `events/publish_drain_100` | 11.1 |  |
-| `benches/engine.rs` | `events/multi_type_publish_drain` | 11.1 |  |
+| `benches/engine.rs` | `events/publish_100` | 11.1 | `tests/events.bcyr:2` |
+| `benches/engine.rs` | `events/publish_drain_100` | 11.1 | `tests/events.bcyr:2` |
+| `benches/engine.rs` | `events/multi_type_publish_drain` | 11.1 | `tests/events.bcyr:2` |
 | `benches/engine.rs` | `game_loop/tick_10_entities` | 11.1 |  |
 | `benches/engine.rs` | `scheduler/run_4_systems` | 11.1 |  |
 | `benches/engine.rs` | `scheduler/run_10_systems` | 11.1 |  |
 | `benches/engine.rs` | `hierarchy/spawn_10_with_children` | 11.1 |  |
 | `benches/engine.rs` | `hierarchy/propagate_1000_transforms` | 11.1 |  |
-| `benches/engine.rs` | `resources/get_resource` | 11.1 |  |
-| `benches/engine.rs` | `resources/get_resource_mut` | 11.1 |  |
+| `benches/engine.rs` | `resources/get_resource` | 11.1 | `tests/events.bcyr:3` |
+| `benches/engine.rs` | `resources/get_resource_mut` | 11.1 | `tests/events.bcyr:3` |
 | `benches/engine.rs` | `reload/diff_update_10` | 11.1 |  |
 | `benches/engine.rs` | `script/send_100_messages` | 11.1 |  |
 | `benches/engine.rs` | `script/run_10_scripted_entities` | 11.1 |  |

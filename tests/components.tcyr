@@ -338,8 +338,9 @@ fn test_long_queries() {
 # rust src/world.rs: change_tracker_different_types, change_tracker_tells_generations_apart
 fn test_changes() {
     test_group("changes");
-    var t, made = kiran_changes_new(err);
-    var c: *KiranChanges = _kiran_changes(made);
+    var it: KiranChanges;
+    var c: *KiranChanges = &it;
+    assert_eq(kiran_changes_init(c), 1, "a place for marks");
     var e = kiran_entity(0, 0);
     assert(kiran_is_changed<Health>(c, e, 0) == 0 && kiran_is_added<Health>(c, e, -1) == 0, "nothing yet");
     var r, v = kiran_mark_changed<Health>(c, e, 5, err);
@@ -368,8 +369,12 @@ fn test_changes() {
     r, v = kiran_mark_added<Velocity>(c, e, 2, err);
     kiran_changes_forget(c, e);
     assert_eq(kiran_is_added<Velocity>(c, e, 0), 0, "also if only the second type is marked");
-    kiran_changes_free(c);
-    assert_eq(kiran_changes_free(_kiran_changes(0)), 0, "none is nothing to give back");
+    var w: *KiranWorld = world();
+    var t, kept = kiran_set_resource(w, c, err);
+    assert(t == Ok && kiran_is_changed<Health>(_kiran_changes(kept), e, 0) == 0, "they can be a resource");
+    r, v = kiran_mark_changed<Health>(kiran_resource<KiranChanges>(w), e, 3, err);
+    assert_eq(kiran_is_changed<Health>(kiran_resource<KiranChanges>(w), e, 2), 1, "and are marked there");
+    kiran_world_free(w);
     return 0;
 }
 
@@ -429,12 +434,12 @@ fn test_memory() {
     assert(right == 1 && tried > 3, "a component");
     for (var n = 0; n < 8; n += 1) {
         fl_fail_after(n);
-        var t, c = kiran_changes_new(err);
-        if (t == Ok) {
-            var r, v = kiran_mark_changed<Health>(_kiran_changes(c), 5, 1, err);
+        var c: KiranChanges;
+        if (kiran_changes_init(&c) == 1) {
+            var r, v = kiran_mark_changed<Health>(&c, 5, 1, err);
             fl_fail_after(-1);
-            right = right && r == Err && kiran_is_changed<Health>(_kiran_changes(c), 5, 0) == 0;
-            kiran_changes_free(_kiran_changes(c));
+            right = right && (r == Ok) == kiran_is_changed<Health>(&c, 5, 0);
+            kiran_changes_drop(&c);
         }
         fl_fail_after(-1);
     }

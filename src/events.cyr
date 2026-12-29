@@ -1,0 +1,128 @@
+# events.cyr — what happened, for whoever wants to know: published by one part of a game and taken by another, by its
+# type (KiranComponent).
+#
+#     kiran_publish(events, &hit, &err)?;
+#     ...
+#     var many = kiran_drain<Hit>(events);                 # takes all that wait
+#     for (var i = 0; i < many; i += 1) {
+#         var hit: *Hit = kiran_drained<Hit>(events, i);   # in the order in which they came
+#     }
+#
+# What was taken stays where it is until the next kiran_drain of its type, and what it owns with it. What is
+# published in the meantime waits for that one.
+
+# `waiting` are those that nobody has taken yet, `taken` those of the last kiran_drain, of each type.
+# rust src/world.rs: EventBus
+struct KiranEvents { waiting: KiranStores; taken: KiranStores; }
+
+# Those that wait.
+#inline
+fn _kiran_events_waiting(e: *KiranEvents): *KiranStores {
+    var p = e;
+    return p + offsetof(KiranEvents, waiting);
+}
+
+# Those that were taken.
+#inline
+fn _kiran_events_taken(e: *KiranEvents): *KiranStores {
+    var p = e;
+    return p + offsetof(KiranEvents, taken);
+}
+
+# Begins without any. Returns 1, or 0 when there is no memory.
+# rust src/world.rs: EventBus::new, EventBus::default
+#must_use
+fn kiran_events_init(e: *KiranEvents): i64 {
+    if (_kiran_stores_init(_kiran_events_waiting(e), _KIRAN_PAGE) == 0) { return 0; }
+    if (_kiran_stores_init(_kiran_events_taken(e), _KIRAN_PAGE) == 1) { return 1; }
+    _kiran_stores_free(_kiran_events_waiting(e));
+    return 0;
+}
+
+# Gives the memory back, and what the events own.
+fn kiran_events_drop(e: *KiranEvents): i64 {
+    _kiran_stores_free(_kiran_events_waiting(e));
+    return _kiran_stores_free(_kiran_events_taken(e));
+}
+
+# They can be a resource of the world, which then gives them back.
+impl KiranComponent for KiranEvents {
+    # Its name.
+    fn component_name(self): cstring { return "KiranEvents"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_events_drop; }
+}
+
+# See kiran_publish.
+fn _kiran_events_publish(e: *KiranEvents, name: cstring, size, drop, value, err: *KiranError): Result {
+    # The place for those that are taken is made here, so that taking them can't fail.
+    _kiran_stores_need(_kiran_events_taken(e), name, size, drop, err)?;
+    var s: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_events_waiting(e), name, size, drop, err)?);
+    var p = _kiran_store_set(s, s.count, value);
+    if (p == 0) { return _kiran_fail_memory(err); }
+    return Ok(p);
+}
+
+# Lets it wait behind those of its type. A copy is kept, and from then on what the event owns belongs to `e`. `Err`
+# without memory, or when another type has the same name; then it is still the caller's.
+# rust src/world.rs: EventBus::publish
+fn kiran_publish<E: KiranComponent>(e: *KiranEvents, event: *E, err: *KiranError): Result {
+    return _kiran_events_publish(e, event.component_name(), sizeof(E), event.component_drop(), event, err);
+}
+
+# See kiran_drain.
+fn _kiran_events_drain(e: *KiranEvents, name: cstring, size): i64 {
+    var from: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (from == 0) { return 0; }
+    var to: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    _kiran_store_clear(to);
+    # They change places: no event moves, and the empty blocks are for the next ones.
+    var pages = to.pages;
+    to.pages = from.pages;
+    to.count = from.count;
+    from.pages = pages;
+    from.count = 0;
+    return to.count;
+}
+
+# Takes all that wait of this type. Those that were taken before are given back. Returns how many there are now.
+# rust src/world.rs: EventBus::drain
+fn kiran_drain<E: KiranComponent>(e: *KiranEvents): i64 {
+    var t: *E = _kiran_as<E>(0);
+    return _kiran_events_drain(e, t.component_name(), sizeof(E));
+}
+
+# See kiran_drained.
+#must_use
+fn _kiran_events_get(e: *KiranEvents, name: cstring, size, i): i64 {
+    var s: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    if (s == 0) { return 0; }
+    return _kiran_store_get(s, i);
+}
+
+# Number i of those that the last kiran_drain of this type has taken, the first one 0, or 0 when there is none.
+#must_use
+fn kiran_drained<E: KiranComponent>(e: *KiranEvents, i): *E {
+    var t: *E = _kiran_as<E>(0);
+    return _kiran_as<E>(_kiran_events_get(e, t.component_name(), sizeof(E), i));
+}
+
+# How many of this type wait.
+# rust src/world.rs: EventBus::count
+#must_use
+fn kiran_event_count<E: KiranComponent>(e: *KiranEvents): i64 {
+    var t: *E = _kiran_as<E>(0);
+    var s: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), t.component_name(), sizeof(E));
+    if (s == 0) { return 0; }
+    return s.count;
+}
+
+# Gives back all events of all types, those that wait and those that were taken.
+# rust src/world.rs: EventBus::clear
+fn kiran_events_clear(e: *KiranEvents): i64 {
+    var k: *KiranStores = _kiran_events_waiting(e);
+    for (var i = 0; i < vec_len(k.list); i += 1) { _kiran_store_clear(_kiran_store(vec_get(k.list, i))); }
+    k = _kiran_events_taken(e);
+    for (var i = 0; i < vec_len(k.list); i += 1) { _kiran_store_clear(_kiran_store(vec_get(k.list, i))); }
+    return 0;
+}

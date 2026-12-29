@@ -75,6 +75,101 @@ fn mark(c: *KiranChanges, step): i64 {
     return right && kiran_is_added<Count>(c, e, since) == (added[at] == e && added_at[at] > since);
 }
 
+var wait_ids: i64[64];                                     # what the commands that wait will do to the copy: who,
+var wait_what: i64[64];                                    # 0 to go, 1 to get a Count, 2 to lose it, 3 and more to come
+var wait_n: i64[64];                                       # and with how much
+var waiting = 0;
+var sent = 0;                                              # the numbers of the events that wait, 0 to sent - 1
+var sent_from = 0;                                         # the first one's number
+
+# Asks for something that waits. Returns 1.
+fn ask(c: *KiranCommands): i64 {
+    if (waiting == 64) { return 1; }
+    var e = ids[below(SLOTS)];
+    var n = below(1000);
+    var what = below(4);
+    var count = Count { n };
+    var t = Err;
+    var v = 0;
+    match what {
+        0 => { t, v = kiran_commands_despawn(c, e, 0); }
+        1 => { t, v = kiran_commands_set(c, e, &count, 0); }
+        2 => { t, v = kiran_commands_remove<Count>(c, e, 0); }
+        _ => {
+            t, v = kiran_commands_spawn(c, 0);
+            if (t == Err) { return 1; }
+            var own = Owned { n };
+            var r, x = kiran_bundle_with(v, &own, 0);
+            if (r == Ok) { made = made + 1; }
+            what = what + (r == Ok);
+            r, x = kiran_bundle_with(v, &count, 0);
+            what = what + 2 * (r == Ok);                   # 4 and 6 with an Owned, 5 and 6 with a Count
+        }
+    }
+    if (t == Err) { return 1; }
+    wait_ids[waiting] = e;
+    wait_what[waiting] = what;
+    wait_n[waiting] = n;
+    waiting = waiting + 1;
+    return kiran_commands_count(c) == waiting;
+}
+
+# Lets it all happen, in the world and in the copy. Returns whether it could.
+fn happen(c: *KiranCommands, w: *KiranWorld): i64 {
+    var t, v = kiran_commands_apply(c, w, 0);
+    for (var i = 0; i < waiting; i += 1) {
+        var e = wait_ids[i];
+        var at = kiran_entity_index(e);
+        var what = wait_what[i];
+        if (what >= 3) {
+            # Who came has the slot that the copy knows to be free, and is found by what it has.
+            for (var k = 0; k < SLOTS; k += 1) {
+                if (ids[k] != -1) { continue; }
+                var next = 0;
+                if (stale[k] != -1) { next = kiran_entity_generation(stale[k]) + 1; }
+                if (kiran_is_alive(w, kiran_entity(k, next)) == 0) { continue; }
+                ids[k] = kiran_entity(k, next);
+                var it: *Count = kiran_get<Count>(w, ids[k]);
+                var own: *Owned = kiran_get<Owned>(w, ids[k]);
+                if (it != 0) { counts[k] = it.n; }
+                if (own != 0) { owns[k] = own.id; }
+            }
+            continue;
+        }
+        if (e == -1 || ids[at] != e) { continue; }
+        if (what == 0) {
+            stale[at] = e;
+            ids[at] = -1;
+            counts[at] = -1;
+            pairs[at] = -1;
+            owns[at] = -1;
+        }
+        if (what == 1) { counts[at] = wait_n[i]; }
+        if (what == 2) { counts[at] = -1; }
+    }
+    waiting = 0;
+    return t == Ok && kiran_commands_count(c) == 0;
+}
+
+# Publishes or takes. Returns whether they came as they were sent.
+fn tell(e: *KiranEvents): i64 {
+    if (below(12) > 0) {
+        var c = Count { sent_from + sent };
+        var t, v = kiran_publish(e, &c, 0);
+        sent = sent + (t == Ok);
+        return kiran_event_count<Count>(e) == sent;
+    }
+    var many = kiran_drain<Count>(e);
+    var right = many == sent;
+    for (var i = 0; i < many; i += 1) {
+        var c: *Count = kiran_drained<Count>(e, i);
+        right = right && c != 0 && c.n == sent_from + i;
+    }
+    sent_from = sent_from + sent;
+    sent = 0;
+    return right && kiran_drained<Count>(e, many) == 0;
+}
+
 # How many values of a type there are in the copy, or marks for a second list.
 fn how_many(a: *i64, b: *i64): i64 {
     var n = 0;
@@ -193,14 +288,29 @@ fn same(w: *KiranWorld): i64 {
 
 # The life of a world. Returns whether it was always right.
 fn life(): i64 {
-    fl_fail_after(below(40));                              # ten are needed
+    fl_fail_after(below(40));                              # twelve are needed
     var t, w = kiran_world_new(0);
-    var u, c = kiran_changes_new(0);
+    var it: KiranChanges;
+    var c: *KiranChanges = &it;
+    var u = kiran_changes_init(c);
     fl_fail_after(-1);
-    if (t == Err || u == Err) {
+    var commands: KiranCommands;
+    var events: KiranEvents;
+    fl_fail_after(below(9));                               # seven are needed; whoever gets none leaves nothing behind
+    var early = kiran_commands_init(&commands);
+    if (early == 1) { kiran_commands_drop(&commands); }
+    early = kiran_events_init(&events);
+    if (early == 1) { kiran_events_drop(&events); }
+    fl_fail_after(-1);
+    var there = kiran_commands_init(&commands) + kiran_events_init(&events);
+    waiting = 0;
+    sent = 0;
+    if (t == Err || u == 0) {
         if (t == Ok) { kiran_world_free(_kiran_world(w)); }
-        if (u == Ok) { kiran_changes_free(_kiran_changes(c)); }
-        return 1;
+        if (u == 1) { kiran_changes_drop(c); }
+        kiran_commands_drop(&commands);
+        kiran_events_drop(&events);
+        return there == 2;
     }
     for (var i = 0; i < SLOTS; i += 1) {
         ids[i] = -1;
@@ -221,13 +331,16 @@ fn life(): i64 {
     var calls = below(1500);
     for (var i = 0; i < calls && right == 1; i += 1) {
         if (below(10) == 0) { fl_fail_after(below(3)); }
-        right = act(_kiran_world(w)) && mark(_kiran_changes(c), i + 1);
+        right = act(_kiran_world(w)) && mark(c, i + 1) && ask(&commands) && tell(&events);
         fl_fail_after(-1);
+        if (below(50) == 0) { right = right && happen(&commands, _kiran_world(w)); }
     }
     right = right && same(_kiran_world(w));
-    var k: *KiranStores = _kiran_changes_marks(_kiran_changes(c));
+    var k: *KiranStores = _kiran_changes_marks(c);
     right = right && counts_right(k, "Count", sizeof(KiranChange), how_many(&marked, &added));
-    kiran_changes_free(_kiran_changes(c));
+    kiran_changes_drop(c);
+    kiran_events_drop(&events);
+    var last, kept = kiran_set_resource(_kiran_world(w), &commands, 0);
     kiran_world_free(_kiran_world(w));
     return right && given_back == made;
 }

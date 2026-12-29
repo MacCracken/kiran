@@ -36,7 +36,17 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **1.2 Exact sums and wide arithmetic** | done 2026-12-29 |
 | **1.3 JSON, CYML and TOML** | done 2026-12-29 |
 | **2.1 Entities and components** | done 2026-12-29 |
-| 2.2 to M11 | — |
+| **2.2 Commands, bundles, resources, events** | done 2026-12-29 |
+| 2.3 to M11 | — |
+
+### Phase 2.2, 2026-12-29
+
+- **Resources** (`world.cyr`): what there is once in a world, and whether it has changed. **Events** (`events.cyr`): what was taken stays where it is until the next time, so nobody has to give it back. **Bundles and commands** (`commands.cyr`): several components at once, and changes that wait.
+- **Looked for first**: majra's queues are for programs that talk to each other, and part of the network feature. Nothing in the stdlib keeps events by their type. All four stand on `store.cyr` from 2.1.
+- **Other than 1.1.0**: a bundle is given whole or not at all, also without memory. A command that fails is left out as a whole, the others are done, and the first error is told. What is asked for while commands are applied is done in the same go. Events that were taken live until the next `kiran_drain` of their type.
+- **`KiranChanges`, events and commands** are made in place and can each be a resource of the world, which then gives them back.
+- **Tests**: 82 more checks with all 27 Rust tests of this phase, and the fuzzer of 2.1 now has commands, events and marks as well. 43 mistakes on purpose; what is left of them can't be seen.
+- **Speed**, on a machine with a load of 9, against 1.1.0's own records: publishing and taking 100 events 14.9 µs (12.9), 50 each of two types 15.0 (10.0), reading a resource 25 ns (21).
 
 ### Phase 2.1, 2026-12-29
 
@@ -152,11 +162,11 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 ## Source
 
 - **Rust 1.1.0**: 23,994 lines at `rust-old/`, 8,550 of them library code without tests, comments and blanks. Frozen.
-- **Cyrius**: `text`, `error`, `sum`, `wide`, `table`, `scene`, `store`, `world`, `changes` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
+- **Cyrius**: `text`, `error`, `sum`, `wide`, `table`, `scene`, `store`, `world`, `changes`, `events`, `commands` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
 
 ## Tests
 
-Ten suites with 406 checks, the answers to the oracle, three fuzzers and three benchmarks. Of the 768 Rust tests 52 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
+Thirteen suites with 490 checks, the answers to the oracle, three fuzzers and four benchmarks. Of the 768 Rust tests 79 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
 
 ## Dependencies
 

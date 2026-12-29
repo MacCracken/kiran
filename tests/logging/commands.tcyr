@@ -1,0 +1,51 @@
+# commands.tcyr — what is told when something was asked for an entity that is gone by the time it happens.
+
+struct Health { hp; }
+# Health is a component.
+impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + (level == SK_DEBUG);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("skipped commands");
+    var t, w = kiran_world_new(0);
+    var r, e = kiran_spawn(w, 0);
+    var it: KiranCommands;
+    assert_eq(kiran_commands_init(&it), 1, "a place for commands");
+    var h = Health { 1 };
+    r, e = kiran_commands_set(&it, 0, &h, 0);
+    r, e = kiran_commands_apply(&it, w, 0);
+    assert_eq(told, 0, "what happens isn't told");
+    r, e = kiran_despawn(w, 0, 0);
+    r, e = kiran_commands_set(&it, 0, &h, 0);
+    r, e = kiran_commands_apply(&it, w, 0);
+    var text = "kiran::world: a component is for an entity that is gone entity=0v0";
+    assert(told == 1 && streq(&line, text) == 1, "a component");
+    r, e = kiran_commands_despawn(&it, 0, 0);
+    r, e = kiran_commands_apply(&it, w, 0);
+    text = "kiran::world: an entity that was to go is gone already entity=0v0";
+    assert(told == 2 && streq(&line, text) == 1, "an entity");
+    r, e = kiran_commands_remove<Health>(&it, 0, 0);
+    r, e = kiran_commands_apply(&it, w, 0);
+    assert_eq(told, 2, "taking away what isn't there needs no word");
+    kiran_commands_drop(&it);
+    kiran_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -28,21 +28,20 @@ fn _kiran_changes_marks(c: *KiranChanges): *KiranStores {
     return p + offsetof(KiranChanges, marks);
 }
 
-# Nothing marked yet: `Ok` with a *KiranChanges, which kiran_changes_free gives back, or `Err` without memory.
+# Begins with nothing marked. Returns 1, or 0 when there is no memory.
 # rust src/world.rs: ChangeTracker::new, ChangeTracker::default
-fn kiran_changes_new(err: *KiranError): Result {
-    var c: *KiranChanges = _kiran_changes(fl_alloc(sizeof(KiranChanges)));
-    if (c == 0) { return _kiran_fail_memory(err); }
-    if (_kiran_stores_init(_kiran_changes_marks(c)) == 1) { return Ok(c); }
-    fl_free(c);
-    return _kiran_fail_memory(err);
-}
+#must_use
+fn kiran_changes_init(c: *KiranChanges): i64 { return _kiran_stores_init(_kiran_changes_marks(c), _KIRAN_PAGE); }
 
-# Gives them back. 0 is none, and nothing is done.
-fn kiran_changes_free(c: *KiranChanges): i64 {
-    if (c == 0) { return 0; }
-    _kiran_stores_free(_kiran_changes_marks(c));
-    return fl_free(c);
+# Gives the memory back.
+fn kiran_changes_drop(c: *KiranChanges): i64 { return _kiran_stores_free(_kiran_changes_marks(c)); }
+
+# They can be a resource of the world, which then gives them back.
+impl KiranComponent for KiranChanges {
+    # Its name.
+    fn component_name(self): cstring { return "KiranChanges"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_changes_drop; }
 }
 
 # The marks of the entity's slot for the type, made if need be: `Ok` with a *KiranChange, or `Err`.

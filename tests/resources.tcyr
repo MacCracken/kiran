@@ -1,0 +1,263 @@
+# resources.tcyr — what there is once in a world, and what is published for others: resources and events.
+
+struct Gravity { g: f64; }
+struct Score { n; }
+struct Hit { a; b; }
+struct Letter { id; }                                      # owns something: giving it back is counted
+struct Forged { a; b; c; }                                 # says that it is a Hit
+
+var dropped: i64[1024];                                    # how often each letter was given back
+var err = 0;                                               # a KiranError
+
+# Gives a letter back.
+fn letter_drop(l: *Letter): i64 {
+    dropped[l.id] = dropped[l.id] + 1;
+    return 0;
+}
+
+# Gravity is one.
+impl KiranComponent for Gravity { fn component_name(self): cstring { return "Gravity"; } }
+# Score is one.
+impl KiranComponent for Score { fn component_name(self): cstring { return "Score"; } }
+# Hit is one.
+impl KiranComponent for Hit { fn component_name(self): cstring { return "Hit"; } }
+impl KiranComponent for Letter {
+    # Its name.
+    fn component_name(self): cstring { return "Letter"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &letter_drop; }
+}
+# Forged is none, but says so.
+impl KiranComponent for Forged { fn component_name(self): cstring { return "Hit"; } }
+
+# An empty world.
+fn world(): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    return _kiran_world(w);
+}
+
+# Gives the world so much gravity. Returns whether it did.
+fn pull(w: *KiranWorld, g: f64): i64 {
+    var v = Gravity { g };
+    var t, p = kiran_set_resource(w, &v, err);
+    return t == Ok;
+}
+
+# Its gravity, or -1.
+fn gravity(w: *KiranWorld): f64 {
+    var v: *Gravity = kiran_resource<Gravity>(w);
+    if (v == 0) { return -1.0; }
+    return v.g;
+}
+
+# rust src/world.rs: world_resources, world_missing_resource, resource_replacement, resource_get_wrong_type
+fn test_resources() {
+    test_group("resources");
+    var w: *KiranWorld = world();
+    assert(gravity(w) == -1.0 && kiran_resource_mut<Gravity>(w) == 0, "a world begins without any");
+    assert(pull(w, 9.81) == 1 && gravity(w) == 9.81, "what is set is there");
+    assert(kiran_resource<Score>(w) == 0, "and nothing else");
+    var g: *Gravity = kiran_resource_mut<Gravity>(w);
+    g.g = 1.625;
+    assert(gravity(w) == 1.625, "it can be changed where it is");
+    assert(pull(w, 3.7) == 1 && gravity(w) == 3.7, "and replaced");
+    assert(kiran_resource<Gravity>(w) == g, "in the same place");
+    var t, e = kiran_spawn(w, err);
+    assert(kiran_has<Gravity>(w, e) == 0, "no entity has it");
+    var on = Gravity { 1.0 };
+    var r, v = kiran_set(w, e, &on, err);
+    assert(r == Ok && gravity(w) == 3.7, "and one that gets it doesn't change the world's");
+    var l = Letter { 1 };
+    r, v = kiran_set_resource(w, &l, err);
+    l.id = 2;
+    r, v = kiran_set_resource(w, &l, err);
+    assert(dropped[1] == 1 && dropped[2] == 0, "the one that is replaced is given back");
+    var k: *KiranStores = _kiran_world_resources(w);
+    var s: *KiranStore = _kiran_store(vec_get(k.list, 0));
+    assert(s.room == 1 && s.count == 1, "each has room for itself and no more");
+    kiran_world_free(w);
+    assert(dropped[1] == 1 && dropped[2] == 1, "and the last one with the world");
+    return 0;
+}
+
+# rust src/world.rs: resource_change_detection_basic, resource_change_on_mut_access, resource_change_read_only_no_change
+# rust src/world.rs: resource_change_multi_tick, resource_change_untracked_type
+# rust src/world.rs: resource_change_after_clear_counts_in_same_tick
+fn test_resource_changes() {
+    test_group("changed resources");
+    var w: *KiranWorld = world();
+    kiran_resource_seen<Gravity>(w);
+    assert_eq(kiran_is_resource_changed<Gravity>(w), 0, "what isn't there hasn't changed");
+    pull(w, 9.81);
+    assert_eq(kiran_is_resource_changed<Gravity>(w), 1, "what was set has");
+    kiran_resource_seen<Gravity>(w);
+    assert_eq(kiran_is_resource_changed<Gravity>(w), 0, "until it is seen");
+    kiran_world_step(w);
+    assert(gravity(w) == 9.81 && kiran_is_resource_changed<Gravity>(w) == 0, "reading is no change");
+    var g: *Gravity = kiran_resource_mut<Gravity>(w);
+    assert_eq(kiran_is_resource_changed<Gravity>(w), 1, "asking for it to change it is one, within the same step");
+    assert(gravity(w) == 9.81 && kiran_is_resource_changed<Gravity>(w) == 1, "which reading it doesn't undo");
+    assert_eq(kiran_is_resource_changed<Score>(w), 0, "of this type alone");
+    kiran_resource_seen<Gravity>(w);
+    kiran_world_step(w);
+    assert_eq(kiran_is_resource_changed<Gravity>(w), 0, "a step is none");
+    pull(w, 1.0);
+    assert_eq(kiran_is_resource_changed<Gravity>(w), 1, "and being replaced is one");
+    kiran_world_free(w);
+    return 0;
+}
+
+# Publishes a hit. Returns whether it could.
+fn hit(e: *KiranEvents, a, b): i64 {
+    var h = Hit { a, b };
+    var t, p = kiran_publish(e, &h, err);
+    return t == Ok;
+}
+
+# Publishes a letter.
+fn send(e: *KiranEvents, id): i64 {
+    var l = Letter { id };
+    var t, p = kiran_publish(e, &l, err);
+    return t == Ok;
+}
+
+# rust src/world.rs: event_bus_publish_drain, event_bus_different_types, event_bus_drain_empty, event_bus_clear
+# rust src/world.rs: event_bus_publish_after_drain
+fn test_events() {
+    test_group("events");
+    var it: KiranEvents;
+    var e: *KiranEvents = &it;
+    assert_eq(kiran_events_init(e), 1, "a place for events");
+    assert(kiran_drain<Hit>(e) == 0 && kiran_event_count<Hit>(e) == 0, "with none in it");
+    assert(kiran_drained<Hit>(e, 0) == 0, "nor taken");
+    hit(e, 1, 2);
+    hit(e, 3, 4);
+    var s = Score { 10 };
+    var t, v = kiran_publish(e, &s, err);
+    assert(kiran_event_count<Hit>(e) == 2 && kiran_event_count<Score>(e) == 1, "each type waits by itself");
+    assert(kiran_drained<Hit>(e, 0) == 0, "nobody has taken one yet");
+    assert_eq(kiran_drain<Hit>(e), 2, "who takes them gets all");
+    var first: *Hit = kiran_drained<Hit>(e, 0);
+    var second: *Hit = kiran_drained<Hit>(e, 1);
+    assert(first.a == 1 && first.b == 2 && second.a == 3, "in the order in which they came");
+    assert(kiran_drained<Hit>(e, 2) == 0 && kiran_drained<Hit>(e, -1) == 0, "and not more");
+    assert(kiran_event_count<Hit>(e) == 0 && kiran_event_count<Score>(e) == 1, "none is left of this type");
+    hit(e, 5, 6);
+    assert(first.a == 1 && kiran_drained<Hit>(e, 2) == 0, "one that comes now disturbs nobody");
+    assert(kiran_drain<Hit>(e) == 1, "and is next");
+    first = kiran_drained<Hit>(e, 0);
+    assert(first.a == 5 && kiran_drained<Hit>(e, 1) == 0, "alone");
+    assert(kiran_drain<Hit>(e) == 0 && kiran_drained<Hit>(e, 0) == 0, "once more, and those are gone as well");
+    hit(e, 7, 8);
+    kiran_events_clear(e);
+    assert(kiran_event_count<Hit>(e) == 0 && kiran_drain<Score>(e) == 0, "all of all types can be thrown away");
+    var forged = Forged { 1, 2, 3 };
+    t, v = kiran_publish(e, &forged, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && kiran_event_count<Forged>(e) == 0, "a name that is taken");
+    kiran_events_drop(e);
+    return 0;
+}
+
+# What events own, and events as a resource.
+fn test_letters() {
+    test_group("letters");
+    memset(&dropped, 0, 8192);
+    var it: KiranEvents;
+    var e: *KiranEvents = &it;
+    var made = kiran_events_init(e);
+    send(e, 1);
+    send(e, 2);
+    kiran_drain<Letter>(e);
+    assert(dropped[1] == 0 && dropped[2] == 0, "who was taken is still there");
+    send(e, 3);
+    kiran_drain<Letter>(e);
+    assert(dropped[1] == 1 && dropped[2] == 1 && dropped[3] == 0, "until the next are taken");
+    send(e, 4);
+    kiran_events_clear(e);
+    assert(dropped[3] == 1 && dropped[4] == 1, "or all are thrown away");
+    send(e, 5);
+    kiran_drain<Letter>(e);
+    send(e, 6);
+    var w: *KiranWorld = world();
+    var t, v = kiran_set_resource(w, e, err);
+    var inside: *KiranEvents = kiran_resource<KiranEvents>(w);
+    assert(t == Ok && send(inside, 7) == 1 && kiran_event_count<Letter>(inside) == 2, "they can be a resource");
+    kiran_world_free(w);
+    assert(dropped[5] == 1 && dropped[6] == 1 && dropped[7] == 1, "which the world gives back");
+    var once = 1;
+    for (var i = 1; i < 8; i += 1) { once = once && dropped[i] == 1; }
+    assert_eq(once, 1, "and none twice");
+    return 0;
+}
+
+# rust src/world.rs: event_bus_large_batch
+fn test_many_events() {
+    test_group("many events");
+    var it: KiranEvents;
+    var e: *KiranEvents = &it;
+    var right = kiran_events_init(e);
+    for (var round = 0; round < 3; round += 1) {
+        for (var i = 0; i < 10000; i += 1) { right = right && hit(e, i, round); }
+        right = right && kiran_event_count<Hit>(e) == 10000 && kiran_drain<Hit>(e) == 10000;
+        for (var i = 0; i < 10000; i += 1) {
+            var h: *Hit = kiran_drained<Hit>(e, i);
+            right = right && h != 0 && h.a == i && h.b == round;
+        }
+    }
+    assert_eq(right, 1, "ten thousand, three times");
+    kiran_events_drop(e);
+    return 0;
+}
+
+# Every allocation refused, one after the other.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var tried = 0;
+    for (var n = 0; n < 30; n += 1) {
+        var w: *KiranWorld = world();
+        fl_fail_after(n);
+        var got = pull(w, 1.0);
+        fl_fail_after(-1);
+        if (got == 0) {
+            tried = tried + 1;
+            right = right && gravity(w) == -1.0 && kiran_is_resource_changed<Gravity>(w) == 0;
+            right = right && kiran_resource_mut<Gravity>(w) == 0 && kiran_is_resource_changed<Gravity>(w) == 0;
+        }
+        right = right && pull(w, 2.0) == 1 && gravity(w) == 2.0;
+        kiran_world_free(w);
+    }
+    assert(right == 1 && tried == 5, "a resource, which takes five");
+    tried = 0;
+    for (var n = 0; n < 30; n += 1) {
+        var it: KiranEvents;
+        fl_fail_after(n);
+        var made = kiran_events_init(&it);
+        var got = 0;
+        if (made == 1) { got = hit(&it, 1, 2); }
+        fl_fail_after(-1);
+        if (got == 0) { tried = tried + 1; }
+        if (made == 0) { continue; }
+        right = right && kiran_event_count<Hit>(&it) == got && hit(&it, 3, 4) == 1 && kiran_drain<Hit>(&it) == got + 1;
+        kiran_events_drop(&it);
+    }
+    assert(right == 1 && tried == 14, "an event, which takes fourteen with its place");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_resources();
+    test_resource_changes();
+    test_events();
+    test_letters();
+    test_many_events();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

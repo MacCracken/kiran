@@ -1,0 +1,266 @@
+# commands.cyr — several components at once, and changes to a world that wait.
+#
+#     var new = kiran_commands_spawn(commands, &err)?;     # nobody is there yet
+#     kiran_bundle_with(new, &health, &err)?;
+#     kiran_commands_despawn(commands, crate, &err)?;
+#     ...
+#     kiran_commands_apply(commands, world, &err)?;        # now it happens, in this order
+
+# ── bundles ────────────────────
+
+# Components that nobody has yet, in the order in which they were added.
+# rust src/world.rs: Bundle, CommandEntityBuilder
+struct KiranBundle { first; last; }
+
+# One of them. Its value lies behind it.
+struct KiranBundled { next; name: cstring; size; drop; }
+
+# An address as a bundle.
+#inline
+fn _kiran_bundle(p): *KiranBundle { return p; }
+
+# An address as one of its components.
+#inline
+fn _kiran_bundled(p): *KiranBundled { return p; }
+
+# The address of its value.
+#inline
+fn _kiran_bundled_value(b: *KiranBundled): i64 {
+    var p = b;
+    return p + sizeof(KiranBundled);
+}
+
+# Begins with nothing in it.
+# rust src/world.rs: Bundle::new, Bundle::default
+fn kiran_bundle_init(b: *KiranBundle): i64 {
+    b.first = 0;
+    b.last = 0;
+    return 0;
+}
+
+# Gives back what is in it, unless it was given to somebody.
+fn kiran_bundle_drop(b: *KiranBundle): i64 {
+    while (b.first != 0) {
+        var c: *KiranBundled = _kiran_bundled(b.first);
+        b.first = c.next;
+        if (c.drop != 0) { callptr(c.drop, _kiran_bundled_value(c)); }
+        fl_free(c);
+    }
+    return kiran_bundle_init(b);
+}
+
+# See kiran_bundle_with.
+fn _kiran_bundle_add(b: *KiranBundle, name: cstring, size, drop, value, err: *KiranError): Result {
+    var c: *KiranBundled = _kiran_bundled(fl_alloc(sizeof(KiranBundled) + size));
+    if (c == 0) { return _kiran_fail_memory(err); }
+    c.next = 0;
+    c.name = name;
+    c.size = size;
+    c.drop = drop;
+    memcpy(_kiran_bundled_value(c), value, size);
+    if (b.last == 0) { b.first = c; } else {
+        var last: *KiranBundled = _kiran_bundled(b.last);
+        last.next = c;
+    }
+    b.last = c;
+    return Ok(b);
+}
+
+# Adds a component. Of two of one type the later one counts. A copy is kept, and from then on what the value owns
+# belongs to the bundle. `Err` without memory; then it is still the caller's.
+# rust src/world.rs: Bundle::with, CommandEntityBuilder::with
+fn kiran_bundle_with<T: KiranComponent>(b: *KiranBundle, value: *T, err: *KiranError): Result {
+    return _kiran_bundle_add(b, value.component_name(), sizeof(T), value.component_drop(), value, err);
+}
+
+# Gives the entity all of it, and leaves the bundle empty; or gives it nothing, and the bundle keeps what it has:
+# when the entity isn't there, without memory, or when two types have the same name.
+# rust src/world.rs: Bundle::apply, insert_bundle
+fn kiran_bundle_apply(b: *KiranBundle, w: *KiranWorld, entity, err: *KiranError): Result {
+    _kiran_entities_need(_kiran_world_entities(w), entity, err)?;
+    var k: *KiranStores = _kiran_world_components(w);
+    var index = kiran_entity_index(entity);
+    # First whatever can fail, for all of them.
+    var c: *KiranBundled = _kiran_bundled(b.first);
+    while (c != 0) {
+        var s = _kiran_stores_need(k, c.name, c.size, c.drop, err)?;
+        if (_kiran_store_reserve(_kiran_store(s), index) == 0) { return _kiran_fail_memory(err); }
+        c = _kiran_bundled(c.next);
+    }
+    while (b.first != 0) {
+        c = _kiran_bundled(b.first);
+        b.first = c.next;
+        var there = _kiran_store_set(_kiran_stores_find(k, c.name, c.size), index, _kiran_bundled_value(c));
+        fl_free(c);
+    }
+    b.last = 0;
+    return Ok(entity);
+}
+
+# ── commands ────────────────────
+
+# Changes that wait: a vec of KiranCommand, in the order in which they were asked for.
+# rust src/world.rs: Commands
+struct KiranCommands { list; }
+
+enum KiranCommandKind {
+    _KIRAN_COMMAND_SPAWN = 0;
+    _KIRAN_COMMAND_DESPAWN = 1;
+    _KIRAN_COMMAND_SET = 2;
+    _KIRAN_COMMAND_REMOVE = 3;
+}
+
+# One of them. `with` is what a new entity gets, or the one component that `entity` gets; `name` and `size` are the
+# type's that it loses.
+struct KiranCommand { kind; entity; name: cstring; size; with: KiranBundle; }
+
+# An address as a command.
+#inline
+fn _kiran_command(p): *KiranCommand { return p; }
+
+# What it gives.
+#inline
+fn _kiran_command_with(c: *KiranCommand): *KiranBundle {
+    var p = c;
+    return p + offsetof(KiranCommand, with);
+}
+
+# Begins without any. Returns 1, or 0 when there is no memory.
+# rust src/world.rs: Commands::new, Commands::default
+#must_use
+fn kiran_commands_init(c: *KiranCommands): i64 {
+    c.list = vec_with_capacity_a(fl_allocator(), 0);
+    return c.list != 0;
+}
+
+# Gives one back, with what it would have given.
+fn _kiran_command_free(c: *KiranCommand): i64 {
+    kiran_bundle_drop(_kiran_command_with(c));
+    return fl_free(c);
+}
+
+# Gives the memory back. What still waits doesn't happen.
+fn kiran_commands_drop(c: *KiranCommands): i64 {
+    if (c.list == 0) { return 0; }
+    for (var i = 0; i < vec_len(c.list); i += 1) { _kiran_command_free(_kiran_command(vec_get(c.list, i))); }
+    vec_free_a(fl_allocator(), c.list);
+    c.list = 0;
+    return 0;
+}
+
+# They can be a resource of the world, which then gives them back.
+impl KiranComponent for KiranCommands {
+    # Its name.
+    fn component_name(self): cstring { return "KiranCommands"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_commands_drop; }
+}
+
+# Adds a command. `Ok` with it, or `Err` without memory.
+fn _kiran_commands_add(c: *KiranCommands, kind, entity, name: cstring, size, err: *KiranError): Result {
+    var one: *KiranCommand = _kiran_command(fl_alloc(sizeof(KiranCommand)));
+    if (one == 0) { return _kiran_fail_memory(err); }
+    one.kind = kind;
+    one.entity = entity;
+    one.name = name;
+    one.size = size;
+    kiran_bundle_init(_kiran_command_with(one));
+    if (vec_push_a(fl_allocator(), c.list, one) == 0) { return Ok(one); }
+    fl_free(one);
+    return _kiran_fail_memory(err);
+}
+
+# A new entity, once they are applied. `Ok` with its *KiranBundle: what is added to that by kiran_bundle_with, the
+# entity will have. `Err` without memory.
+# rust src/world.rs: Commands::spawn
+fn kiran_commands_spawn(c: *KiranCommands, err: *KiranError): Result {
+    var one = _kiran_commands_add(c, _KIRAN_COMMAND_SPAWN, KIRAN_ENTITY_NONE, "", 0, err)?;
+    return Ok(_kiran_command_with(_kiran_command(one)));
+}
+
+# Takes the entity out of the world, once they are applied.
+# rust src/world.rs: Commands::despawn
+fn kiran_commands_despawn(c: *KiranCommands, entity, err: *KiranError): Result {
+    return _kiran_commands_add(c, _KIRAN_COMMAND_DESPAWN, entity, "", 0, err);
+}
+
+# See kiran_commands_set.
+fn _kiran_commands_set(c: *KiranCommands, entity, name: cstring, size, drop, value, err: *KiranError): Result {
+    var one: *KiranCommand = _kiran_command(_kiran_commands_add(c, _KIRAN_COMMAND_SET, entity, name, size, err)?);
+    var t, v = _kiran_bundle_add(_kiran_command_with(one), name, size, drop, value, err);
+    if (t == Ok) { return Ok(one); }
+    vec_pop(c.list);
+    fl_free(one);
+    return Err(v);
+}
+
+# Gives the entity this value, once they are applied, if it is still there then. For who owns what, see
+# kiran_bundle_with.
+# rust src/world.rs: Commands::insert
+fn kiran_commands_set<T: KiranComponent>(c: *KiranCommands, entity, value: *T, err: *KiranError): Result {
+    return _kiran_commands_set(c, entity, value.component_name(), sizeof(T), value.component_drop(), value, err);
+}
+
+# Takes the entity's value of this type away, once they are applied.
+# rust src/world.rs: Commands::remove
+fn kiran_commands_remove<T: KiranComponent>(c: *KiranCommands, entity, err: *KiranError): Result {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_commands_add(c, _KIRAN_COMMAND_REMOVE, entity, t.component_name(), sizeof(T), err);
+}
+
+# How many wait.
+# rust src/world.rs: Commands::len, Commands::is_empty
+#must_use
+fn kiran_commands_count(c: *KiranCommands): i64 { return vec_len(c.list); }
+
+# Tells that something was asked for an entity that is gone.
+fn _kiran_commands_skipped(what: cstring, entity): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_DEBUG, "kiran::world", what);
+    _kiran_event_entity(&e, "entity", entity);
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Lets one happen: all of it, or nothing. Being asked for an entity that is gone is no error: it was there when
+# somebody asked.
+fn _kiran_command_apply(c: *KiranCommand, w: *KiranWorld, err: *KiranError): Result {
+    if (c.kind == _KIRAN_COMMAND_SPAWN) {
+        var entity = kiran_spawn(w, err)?;
+        var t, v = kiran_bundle_apply(_kiran_command_with(c), w, entity, err);
+        if (t == Ok) { return Ok(entity); }
+        var gone, id = kiran_despawn(w, entity, 0);
+        return Err(v);
+    }
+    if (kiran_is_alive(w, c.entity) == 0) {
+        var what: cstring = "an entity that was to go is gone already";
+        if (c.kind == _KIRAN_COMMAND_SET) { what = "a component is for an entity that is gone"; }
+        if (c.kind != _KIRAN_COMMAND_REMOVE) { _kiran_commands_skipped(what, c.entity); }
+        return Ok(c.entity);
+    }
+    if (c.kind == _KIRAN_COMMAND_DESPAWN) { return kiran_despawn(w, c.entity, err); }
+    if (c.kind == _KIRAN_COMMAND_SET) { return kiran_bundle_apply(_kiran_command_with(c), w, c.entity, err); }
+    _kiran_component_remove(w, c.entity, c.name, c.size, 0);
+    return Ok(c.entity);
+}
+
+# Lets them all happen, in their order, and leaves none. Whoever asks for something while they do has it done as
+# well. `Err` when one of them couldn't be done, for want of memory or because two types have the same name: it is
+# left out as a whole, the others are done, and the error is the first one's.
+# rust src/world.rs: Commands::apply
+fn kiran_commands_apply(c: *KiranCommands, w: *KiranWorld, err: *KiranError): Result {
+    var failed = 0;
+    for (var i = 0; i < vec_len(c.list); i += 1) {
+        var one: *KiranCommand = _kiran_command(vec_get(c.list, i));
+        var into = err;
+        if (failed != 0) { into = 0; }
+        var t, v = _kiran_command_apply(one, w, into);
+        if (t == Err && failed == 0) { failed = v; }
+        _kiran_command_free(one);
+    }
+    vec_truncate(c.list, 0);
+    if (failed != 0) { return Err(failed); }
+    return Ok(0);
+}
