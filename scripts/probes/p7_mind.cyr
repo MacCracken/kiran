@@ -1,0 +1,31 @@
+# with common.cyr. P7: what kiran 1.1.0 calls of bhava and bodh: moods, and three laws of psychology.
+
+fn main() {
+    alloc_init();
+    var m: BhvMoodVector;
+    bhv_mood_vector_neutral(&m);
+    for (var i = 0; i < 5000; i = i + 1) {
+        bhv_mood_vector_nudge(&m, below(6), f32_from(0.4 * part()));
+        if (i % 7 == 0) { bhv_mood_vector_decay(&m, f32_from(0.01 * f64_abs(part()))); }
+        mix(bhv_mood_vector_intensity(&m));
+        mix(bhv_mood_vector_dominant_emotion(&m));
+    }
+    told("bhava: nudge, decay, intensity, dominant emotion");
+    for (var i = 1; i < 400; i = i + 1) {
+        var x: f64 = 0.37 * f64_from(i);
+        var t, v = bdh_fitts_law(x, 0.9);
+        mix(t);
+        mix(v);
+        t, v = bdh_ebbinghaus_forgetting(x, 24.0);
+        mix(t);
+        mix(v);
+        t, v = bdh_hicks_law(i, 0.2);
+        mix(t);
+        mix(v);
+    }
+    told("bodh: fitts, ebbinghaus, hicks");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

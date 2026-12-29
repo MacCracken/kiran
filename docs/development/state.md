@@ -14,12 +14,20 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 
 | Phase | Status |
 |---|---|
-| **0.1 Freeze and scaffold** | done 2026-12-29, awaiting the maintainer's commit |
-| 0.2 The probes P1 to P7 | next |
-| 0.3 The oracle | — |
+| **0.1 Freeze and scaffold** | done 2026-12-29 |
+| **0.2 The probes P1 to P7** | done 2026-12-29, awaiting the maintainer's commit |
+| 0.3 The oracle | next |
 | 0.4, 0.5 The conflict sweeps | — |
 | 0.6 The ledgers and gates | — |
 | M1 to M11 | — |
+
+### Phase 0.2, 2026-12-29
+
+All seven probes are answered, in [`probes.md`](probes.md), and none changes a decision. `scripts/probes/run.py` runs a probe on three targets and compares; `scripts/port-fit.py` got `--sizes`, `--pairs` and `--missing`. P3 stays as a suite.
+
+- **Found missing**: abaco, sankoch and vani for `audio`, avatara for `world`.
+- **Gaps in parity that lie elsewhere**: four pairs of features and the largest game don't compile (plan §2.2). The repairs that this needs in other projects are in the plan's §9 (L5, L7, L9 and L11). naad's is in work; the maintainer decides when the others run.
+- **For the maintainer**: what concerns the language and its tools (L4) is collected, and not filed.
 
 ### Phase 0.1, 2026-12-29
 
@@ -42,7 +50,7 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 
 ## Tests
 
-One suite with 4 checks. Of the 766 Rust tests none is ported yet; the ledger comes in phase 0.6.
+Two suites with 23 checks: the scaffold's, and how a game hands code to the engine (`callbacks`). Of the 766 Rust tests none is ported yet; the ledger comes in phase 0.6.
 
 ## Dependencies
 

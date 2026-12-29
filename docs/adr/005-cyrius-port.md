@@ -17,7 +17,7 @@ kiran 2.0.0 is written in Cyrius. The plan of record is the [port plan](../devel
 - **Accuracy says what the right values are** ([ADR 006](006-one-error-limit.md)). A golden value is never what Rust printed.
 - **Everything ports.** What doesn't has a written reason: `full` and the re-exports of other crates (D6, D7).
 - **A change of behaviour is shown to the maintainer** with both values before it is built.
-- **Scripts run through kavach's own backend** (D8), which starts the `wasmtime` program in a sandbox. That is Linux only; elsewhere, or without `wasmtime`, scripting returns an error. Memory is limited and output is captured, which 1.1.0 could not do. This takes the place of the sandbox in [ADR 003](003-wasm-scripting-sandbox.md); the rest of that decision stays.
+- **Scripts run through kavach's own backend** (D8), which starts the `wasmtime` program in a sandbox. That is Linux only; elsewhere, or without `wasmtime`, scripting returns an error. Memory is limited, output is captured and a script can be given input, none of which 1.1.0 could do. A script's `timeout_ms` stays the budget of steps that it was; the process has a longer limit of its own ([probes](../development/probes.md#p6--scripts)). This takes the place of the sandbox in [ADR 003](003-wasm-scripting-sandbox.md); the rest of that decision stays.
 - **Three targets at every milestone, with the same bits**: x86_64 Linux, x86_64 Windows and aarch64 Linux.
 - **The port doesn't wait for tarang.** Nothing in 1.1.0 calls it; `media.rs` only passes its names on (D15).
 

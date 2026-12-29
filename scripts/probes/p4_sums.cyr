@@ -1,0 +1,375 @@
+# p4_sums.cyr — probe P4: what exact running sums cost. Four ways to keep the time of an animation, each for 10,000
+# entities and 600 frames: 1.1.0's f32 sum; fixed point of 6 words, wide enough for every f32; of 35 words, for every
+# f64; and an expansion, a short list of f64s whose exact sum is the value (Shewchuk 1997). In each frame an entity adds
+# the frame's length, asks whether its end is reached, and reads its time. The last lines are the sums themselves, for
+# scripts/probes/p4_check.py to hold against exact fractions. In front of the race are 400 sums of random numbers of every
+# size and sign, which it works out again.
+
+var ENTITIES = 10000;
+var FRAMES = 600;
+
+# The bits of x, and the f64 or f32 with these bits.
+fn bits64(x: f64): i64 { var b: i64[1]; var p: *f64 = &b; p[0] = x; return b[0]; }
+# See bits64.
+fn bits32(x: f32): i64 { var b: i64[1]; b[0] = 0; var p: *f32 = &b; p[0] = x; return b[0]; }
+# See bits64.
+fn from32(b): f32 { var w: i64[1]; w[0] = b; var p: *f32 = &w; return p[0]; }
+# See bits64.
+fn from64(b): f64 { var w: i64[1]; w[0] = b; var p: *f64 = &w; return p[0]; }
+
+# The address `p` as a pointer to words, or to f64s.
+fn words(p): *i64 { return p; }
+# See words.
+fn floats(p): *f64 { return p; }
+
+# See words.
+fn floats32(p): *f32 { return p; }
+
+# 1 when a is below b, both without a sign.
+fn below(a, b): i64 { return (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000); }
+
+# ── fixed point ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# `many` words, the lowest first, in two's complement; the lowest bit stands for the smallest number of the format.
+
+# Adds m · 2^at in units of the lowest bit, or takes it away with minus = 1.
+fn fixed_add(w: *i64, many, m, at, minus): i64 {
+    var i = at >> 6;
+    var by = at & 63;
+    var low = m << by;
+    var high = 0;
+    if (by > 0) { high = m >> (64 - by); }
+    if (minus == 0) {
+        var a = w[i];
+        var s = a + low;
+        w[i] = s;
+        var carry = below(s, a);
+        a = w[i + 1];
+        s = a + high;
+        var more = below(s, a);
+        var t = s + carry;
+        w[i + 1] = t;
+        carry = more | (carry == 1 && t == 0);
+        for (var k = i + 2; carry == 1 && k < many; k = k + 1) {
+            w[k] = w[k] + 1;
+            carry = w[k] == 0;
+        }
+        return 0;
+    }
+    var a = w[i];
+    w[i] = a - low;
+    var borrow = below(a, low);
+    a = w[i + 1];
+    var less = below(a, high);
+    var d = a - high;
+    w[i + 1] = d - borrow;
+    borrow = less | (borrow == 1 && d == 0);
+    for (var k = i + 2; borrow == 1 && k < many; k = k + 1) {
+        borrow = w[k] == 0;
+        w[k] = w[k] - 1;
+    }
+    return 0;
+}
+
+# Adds x, or takes it away.
+fn fixed_add32(w: *i64, x: f32, minus): i64 {
+    var b = bits32(x);
+    var e = (b >> 23) & 255;
+    var m = b & 0x7FFFFF;
+    if (e > 0) { m = m | 0x800000; e = e - 1; }
+    return fixed_add(w, 6, m, e, minus ^ ((b >> 31) & 1));
+}
+
+# See fixed_add32.
+fn fixed_add64(w: *i64, x: f64, minus): i64 {
+    var b = bits64(x);
+    var e = (b >> 52) & 2047;
+    var m = b & 0xFFFFFFFFFFFFF;
+    if (e > 0) { m = m | 0x10000000000000; e = e - 1; }
+    return fixed_add(w, 35, m, e, minus ^ ((b >> 63) & 1));
+}
+
+# 1 when the number is above 0.
+fn fixed_above(w: *i64, many): i64 {
+    if (w[many - 1] < 0) { return 0; }
+    for (var k = many - 1; k >= 0; k = k - 1) { if (w[k] != 0) { return 1; } }
+    return 0;
+}
+
+# The highest bit that is set in x, which is not 0.
+fn top_bit(x): i64 {
+    var n = 0;
+    if ((x >> 32) != 0) { n = 32; x = x >> 32; }
+    if ((x >> 16) != 0) { n = n + 16; x = x >> 16; }
+    if ((x >> 8) != 0) { n = n + 8; x = x >> 8; }
+    if ((x >> 4) != 0) { n = n + 4; x = x >> 4; }
+    if ((x >> 2) != 0) { n = n + 2; x = x >> 2; }
+    return n + (x >> 1);
+}
+
+# The number, rounded once to `digits` bits with ties to even: as sign, whole number and place of its lowest bit, into out.
+# `floor` is the lowest place that the format has.
+fn fixed_round(w: *i64, many, digits, out: *i64): i64 {
+    var c: i64[36];
+    var minus = w[many - 1] < 0;
+    var carry = minus;
+    for (var k = 0; k < many; k = k + 1) {
+        var x = w[k];
+        if (minus == 1) {
+            x = ~x + carry;
+            carry = carry == 1 && x == 0;
+        }
+        c[k] = x;
+    }
+    var t = many - 1;
+    while (t > 0 && c[t] == 0) { t = t - 1; }
+    out[0] = minus;
+    out[1] = 0;
+    out[2] = 0;
+    if (c[t] == 0) { return 0; }
+    var high = 64 * t + top_bit(c[t]);
+    var low = high - digits + 1;                     # the place of the last digit that is kept
+    if (low <= 0) {
+        out[1] = c[0];
+        return 0;
+    }
+    var i = low >> 6;
+    var by = low & 63;
+    var m = c[i] >> by;
+    if (by > 0 && i + 1 < many) { m = m | (c[i + 1] << (64 - by)); }
+    if (digits < 64) { m = m & ((1 << digits) - 1); }
+    # The first digit that goes, and whether anything is behind it.
+    var h = low - 1;
+    var half = (c[h >> 6] >> (h & 63)) & 1;
+    var rest = c[h >> 6] & ((1 << (h & 63)) - 1);
+    for (var k = (h >> 6) - 1; k >= 0 && rest == 0; k = k - 1) { rest = c[k]; }
+    if (half == 1 && (rest != 0 || (m & 1) == 1)) { m = m + 1; }
+    out[1] = m;
+    out[2] = low;
+    return 0;
+}
+
+# The number as an f32.
+fn fixed_to32(w: *i64): f32 {
+    var o: i64[3];
+    fixed_round(w, 6, 24, &o);
+    var m = o[1];
+    var e = o[2];
+    if (m == 0x1000000) { m = 0x800000; e = e + 1; }
+    if (m >= 0x800000) { m = m + (e << 23); }        # the hidden digit adds the 1 that the exponent lacks
+    if (m > 0x7F800000) { m = 0x7F800000; }          # larger than any f32
+    return from32(m | (o[0] << 31));
+}
+
+# The number as an f64.
+fn fixed_to64(w: *i64): f64 {
+    var o: i64[3];
+    fixed_round(w, 35, 53, &o);
+    var m = o[1];
+    var e = o[2];
+    if (m == 0x20000000000000) { m = 0x10000000000000; e = e + 1; }
+    if (m >= 0x10000000000000) { m = m + (e << 52); }
+    if (m > 0x7FF0000000000000) { m = 0x7FF0000000000000; }
+    return from64(m | (o[0] << 63));
+}
+
+# ── expansion ───────────────────────────────────────────────────────────────────────────────────────────────────────
+# many[0] parts, the smallest first, none of which overlap: up to 8 of them, f64s behind the count.
+
+# Adds x (Shewchuk's GROW-EXPANSION, without the parts that are 0).
+fn parts_add(e, x: f64): i64 {
+    var many: *i64 = words(e);
+    var p: *f64 = floats(e + 8);
+    var q: f64 = x;
+    var kept = 0;
+    var n = many[0];
+    for (var i = 0; i < n; i = i + 1) {
+        var a: f64 = p[i];
+        var s: f64 = q + a;
+        var bv: f64 = s - q;
+        var av: f64 = s - bv;
+        var err: f64 = (q - av) + (a - bv);
+        q = s;
+        if (err != 0.0) { p[kept] = err; kept = kept + 1; }
+    }
+    if (q != 0.0 || kept == 0) { p[kept] = q; kept = kept + 1; }
+    many[0] = kept;
+    return 0;
+}
+
+# The sum as an f32: rounded to odd in f64 first, so that the second rounding is right.
+fn parts_to32(e): f32 {
+    var many: *i64 = words(e);
+    var p: *f64 = floats(e + 8);
+    var n = many[0];
+    if (n == 0) { var zero: f32 = 0.0; return zero; }
+    var top: f64 = p[n - 1];
+    if (n > 1) {
+        var b = bits64(top);
+        var under: f64 = p[n - 2];
+        if ((b & 1) == 0) {                          # the f64s do not overlap, so the rest is below half of its last digit
+            if ((under > 0.0) == (top > 0.0)) { b = b + 1; } else { b = b - 1; }
+            top = from64(b);
+        }
+    }
+    var r: f32 = f32_from(top);
+    return r;
+}
+
+# ── the race ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Says how long a way took, and what it came to.
+fn told(what: cstring, ns, size, ended, sum: f32): i64 {
+    print(what, strlen(what));
+    fmt_int(size);
+    print(" bytes each, ", 13);
+    fmt_float(f64_from(ns) / f64_from(ENTITIES * FRAMES), 2);
+    print(" ns for one entity and frame, ", 30);
+    fmt_float(f64_from(ns) / f64_from(FRAMES) / 1000.0, 1);
+    print(" us a frame; ended ", 19);
+    fmt_int(ended);
+    print(" sum ", 5);
+    fmt_int(bits32(sum));
+    println("");
+    return 0;
+}
+
+var seed = 88172645463325252;
+
+# The next random word (Marsaglia's xorshift).
+fn next(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+
+# 400 sums of up to 200 numbers each. In every second one all numbers are finite f32s or f64s of any size; in the others
+# they are between 2^-20 and 2^4, as times are, with now and then the opposite of the one before.
+fn walks(): i64 {
+    var a: i64[6];
+    var b: i64[35];
+    var e: i64[9];
+    for (var turn = 0; turn < 400; turn = turn + 1) {
+        memset(&a, 0, 48);
+        memset(&b, 0, 280);
+        memset(&e, 0, 72);
+        var many = 1 + ((next() >> 8) & 127) + (turn & 63);
+        var last32 = 0;
+        var last64 = 0;
+        for (var i = 0; i < many; i = i + 1) {
+            var r = next();
+            var x = r & 0xFFFFFFFF;
+            var y = next();
+            if ((turn & 1) == 1) {
+                x = (r & 0x807FFFFF) | ((107 + ((r >> 40) % 24)) << 23);
+                y = (y & 0x800FFFFFFFFFFFFF) | ((1003 + ((r >> 40) % 24)) << 52);
+                if (((r >> 50) & 7) == 0) { x = last32 ^ 0x80000000; y = last64 ^ 0x8000000000000000; }
+            }
+            if (((x >> 23) & 255) == 255) { x = x ^ 0x40000000; }
+            if (((y >> 52) & 2047) == 2047) { y = y ^ 0x4000000000000000; }
+            fixed_add32(&a, from32(x), 0);
+            fixed_add64(&b, from64(y), 0);
+            if ((turn & 1) == 1) { parts_add(&e, from64(y)); }
+            last32 = x;
+            last64 = y;
+        }
+        print("= ", 2);
+        fmt_int(turn);
+        print(" ", 1);
+        fmt_int(bits32(fixed_to32(&a)));
+        print(" ", 1);
+        fmt_int(bits64(fixed_to64(&b)));
+        print(" ", 1);
+        fmt_int(bits32(parts_to32(&e)));
+        print(" ", 1);
+        fmt_int(e[0]);
+        println("");
+    }
+    return 0;
+}
+
+# Runs the sums, then all four ways with frames of 1/60 s.
+fn main() {
+    alloc_init();
+    walks();
+    var dt: f32 = from32(0x3C888889);                # the f32 nearest to 1/60
+    var wide: f64 = from64(0x3F91111111111111);      # the f64 nearest to it
+    var whole: f32 = 10.0;
+    var check: f32 = 0.0;
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        # 1.1.0: f32
+        var a: *f32 = floats32(fl_alloc(4 * ENTITIES));
+        for (var i = 0; i < ENTITIES; i = i + 1) { a[i] = 0.0; }
+        var ended = 0;
+        var t = now_ns();
+        for (var f = 0; f < FRAMES; f = f + 1) {
+            for (var i = 0; i < ENTITIES; i = i + 1) {
+                var x: f32 = a[i] + dt;
+                a[i] = x;
+                if (x >= whole) { ended = ended + 1; }
+                check = x;
+            }
+        }
+        if (turn == 1) { told("f32 sum:           ", now_ns() - t, 4, ended, check); }
+        # fixed point for f32: the time, and what is left until the end
+        var b = fl_alloc(96 * ENTITIES);
+        memset(b, 0, 96 * ENTITIES);
+        for (var i = 0; i < ENTITIES; i = i + 1) { fixed_add32(words(b + 96 * i + 48), whole, 0); }
+        ended = 0;
+        t = now_ns();
+        for (var f = 0; f < FRAMES; f = f + 1) {
+            for (var i = 0; i < ENTITIES; i = i + 1) {
+                var w: *i64 = words(b + 96 * i);
+                fixed_add32(w, dt, 0);
+                fixed_add32(w + 6, dt, 1);
+                if (fixed_above(w + 6, 6) == 0) { ended = ended + 1; }
+                check = fixed_to32(w);
+            }
+        }
+        if (turn == 1) { told("fixed, f32 input:  ", now_ns() - t, 96, ended, check); }
+        # fixed point for f64
+        var c = fl_alloc(560 * ENTITIES);
+        memset(c, 0, 560 * ENTITIES);
+        for (var i = 0; i < ENTITIES; i = i + 1) { fixed_add64(words(c + 560 * i + 280), 10.0, 0); }
+        ended = 0;
+        t = now_ns();
+        var last: f64 = 0.0;
+        for (var f = 0; f < FRAMES; f = f + 1) {
+            for (var i = 0; i < ENTITIES; i = i + 1) {
+                var w: *i64 = words(c + 560 * i);
+                fixed_add64(w, wide, 0);
+                fixed_add64(w + 35, wide, 1);
+                if (fixed_above(w + 35, 35) == 0) { ended = ended + 1; }
+                last = fixed_to64(w);
+            }
+        }
+        check = f32_from(last);
+        if (turn == 1) { told("fixed, f64 input:  ", now_ns() - t, 560, ended, check); fmt_int(bits64(last)); println(" is its f64"); }
+        # expansion
+        var d = fl_alloc(144 * ENTITIES);
+        memset(d, 0, 144 * ENTITIES);
+        for (var i = 0; i < ENTITIES; i = i + 1) { parts_add(d + 144 * i + 72, 10.0); }
+        ended = 0;
+        t = now_ns();
+        for (var f = 0; f < FRAMES; f = f + 1) {
+            for (var i = 0; i < ENTITIES; i = i + 1) {
+                var e = d + 144 * i;
+                parts_add(e, wide);
+                parts_add(e + 72, -wide);
+                var many: *i64 = words(e + 72);
+                var p: *f64 = floats(e + 80);
+                if (!(p[many[0] - 1] > 0.0)) { ended = ended + 1; }
+                check = parts_to32(e);
+            }
+        }
+        if (turn == 1) { told("expansion, f64:    ", now_ns() - t, 144, ended, check); }
+        fl_free(a);
+        fl_free(b);
+        fl_free(c);
+        fl_free(d);
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

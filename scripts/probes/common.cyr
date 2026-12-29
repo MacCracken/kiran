@@ -1,0 +1,50 @@
+# common.cyr — what the probes share; run.py puts it in front of a probe that names it in its first line.
+
+var _sum = 1469598103934665603;
+
+# Takes a word into the sum: every bit of it counts, and so does the order (FNV-1a, a word at a time, turned by a bit).
+fn mix(x): i64 {
+    _sum = (_sum ^ x) * 1099511628211;
+    _sum = _sum ^ (_sum >> 29);
+    return 0;
+}
+
+# Takes an f64, or an f32, into it.
+fn mix_f(x: f64): i64 { var b: i64[1]; var p: *f64 = &b; p[0] = x; return mix(b[0]); }
+# See mix_f.
+fn mix_s(x: f32): i64 { var b: i64[1]; b[0] = 0; var p: *f32 = &b; p[0] = x; return mix(b[0]); }
+
+# Prints a name with the sum so far, and begins a new one.
+fn told(what: cstring): i64 {
+    print(what, strlen(what));
+    print(": ", 2);
+    fmt_int(_sum);
+    println("");
+    _sum = 1469598103934665603;
+    return 0;
+}
+
+# Prints a name and a number.
+fn told_f(what: cstring, x: f64): i64 {
+    var b: u8[64];
+    print(what, strlen(what));
+    print(": ", 2);
+    print(&b, fmt_float_serde_buf(x, &b));
+    println("");
+    return 0;
+}
+
+var seed = 88172645463325252;
+
+# The next random word (Marsaglia's xorshift).
+fn next(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+
+# From 0 to n - 1, and from -1 to 1.
+fn below(n): i64 { return (next() >> 16) % n; }
+# See below.
+fn part(): f64 { var x: f64 = f64_from(below(2000001) - 1000000) / 1000000.0; return x; }

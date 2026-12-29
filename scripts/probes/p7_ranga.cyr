@@ -1,0 +1,46 @@
+# with common.cyr. P7: the picture filters that kiran 1.1.0 calls of ranga, on a picture of random pixels.
+
+# The sum of all bytes of a picture.
+fn all(b): i64 {
+    var p = pixel_buffer_data(b);
+    for (var i = 0; i < pixel_buffer_len(b); i = i + 1) { mix(load8(p + i)); }
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    var err = alloc(8);
+    for (var kind = 0; kind < 9; kind = kind + 1) {
+        for (var turn = 0; turn < 6; turn = turn + 1) {
+            var b = pixel_buffer_zeroed(61, 47, PF_RGBA8, err);
+            var p = pixel_buffer_data(b);
+            for (var i = 0; i < pixel_buffer_len(b); i = i + 1) { store8(p + i, (next() >> 20) & 255); }
+            var x: f64 = f64_from(turn - 2) * 0.35;
+            if (kind == 0) { brightness(b, f32_from(x)); }
+            if (kind == 1) { contrast(b, f32_from(1.0 + x)); }
+            if (kind == 2) { saturation(b, f32_from(1.0 + x)); }
+            if (kind == 3) { hue_shift(b, f32_from(100.0 * x)); }
+            if (kind == 4) { vibrance(b, f32_from(x)); }
+            if (kind == 5) { vignette(b, f32_from(f64_abs(x))); }
+            if (kind == 6) { b = gaussian_blur(b, turn + 1, err); }
+            if (kind == 7) { b = unsharp_mask(b, 1 + turn / 2, f32_from(0.5 + f64_abs(x)), err); }
+            if (kind == 8) { grayscale(b); }
+            all(b);
+            var h = luminance_histogram(b, 64, err);
+            for (var i = 0; i < 64; i = i + 1) { mix(hist_get(h, i)); }
+        }
+        if (kind == 0) { told("brightness"); }
+        if (kind == 1) { told("contrast"); }
+        if (kind == 2) { told("saturation"); }
+        if (kind == 3) { told("hue_shift"); }
+        if (kind == 4) { told("vibrance"); }
+        if (kind == 5) { told("vignette"); }
+        if (kind == 6) { told("gaussian_blur"); }
+        if (kind == 7) { told("unsharp_mask"); }
+        if (kind == 8) { told("grayscale"); }
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

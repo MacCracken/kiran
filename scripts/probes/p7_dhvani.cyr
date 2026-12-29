@@ -1,0 +1,23 @@
+# with common.cyr. P7: dhvani's clock, which kiran 1.1.0 keeps its audio time with.
+
+fn main() {
+    alloc_init();
+    for (var rate = 0; rate < 3; rate = rate + 1) {
+        var hz = 44100;
+        if (rate == 1) { hz = 48000; }
+        if (rate == 2) { hz = 96000; }
+        var c = dhvani_clock_new(hz);
+        dhvani_clock_start(c);
+        for (var i = 0; i < 5000; i = i + 1) {
+            dhvani_clock_advance(c, 512 + (i % 3));
+            mix(dhvani_clock_position_secs(c));
+            mix(dhvani_clock_position_ms(c));
+            mix(dhvani_clock_position_samples(c));
+        }
+    }
+    told("clock");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

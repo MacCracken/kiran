@@ -1,0 +1,62 @@
+# with common.cyr. P6: does kavach take what kiran's ScriptEngine passes, and what comes back? Five small modules: one that
+# prints and ends with a code of its own, one that answers its input, one that never ends, one that wants too much memory,
+# and one that looks for files. It writes them into the folder it runs in.
+
+# Writes a file.
+fn put(path: cstring, text: cstring): i64 { return file_write_all(path, text, strlen(text)); }
+
+# Runs a module with a limit in milliseconds, 0 for fuel as kavach works it out, and an input or 0. Prints what came back.
+fn script(what: cstring, path: cstring, ms, fuel, input): i64 {
+    var p = policy_minimal();
+    SandboxPolicy_set_memory_limit_mb(p, 16);
+    var c = config_timeout_ms(config_policy(config_backend(config_new(), KavachBackend.WASM), p), ms);
+    if (fuel > 0) { config_fuel(c, fuel); }
+    if (input != 0) { config_stdin(c, input, strlen(input)); }
+    var s = sandbox_create(c);
+    print(what, strlen(what));
+    if (s == 0) { println(": no sandbox"); return 0; }
+    sandbox_transition(s, SandboxState.RUNNING);
+    var t = mono_now_ns();
+    var r = sandbox_exec(s, path);
+    var took = (mono_now_ns() - t) / 1000000;
+    if (r == 0) { println(": no result"); return 0; }
+    print(": exit ", 7);
+    fmt_int(ExecResult_exit_code(r));
+    if (ExecResult_timed_out(r) == 1) { print(", out of time", 13); }
+    print(", took ms ", 10);
+    fmt_int(took);
+    print(", says: ", 8);
+    print(ExecResult_stdout(r), exec_result_stdout_len(r));
+    var n = exec_result_stderr_len(r);
+    if (n > 0) {
+        print(" | error: ", 10);
+        if (n > 230) { n = 230; }
+        print(ExecResult_stderr(r), n);
+    }
+    println("");
+    sandbox_destroy(s);
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    kavach_init();
+    put("hello.wat", "(module (import \"wasi_snapshot_preview1\" \"fd_write\" (func $w (param i32 i32 i32 i32) (result i32))) (import \"wasi_snapshot_preview1\" \"proc_exit\" (func $x (param i32))) (memory (export \"memory\") 1) (data (i32.const 16) \"hello from a script\") (func (export \"_start\") (i32.store (i32.const 0) (i32.const 16)) (i32.store (i32.const 4) (i32.const 19)) (drop (call $w (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8))) (call $x (i32.const 7))))");
+    put("echo.wat", "(module (import \"wasi_snapshot_preview1\" \"fd_read\" (func $r (param i32 i32 i32 i32) (result i32))) (import \"wasi_snapshot_preview1\" \"fd_write\" (func $w (param i32 i32 i32 i32) (result i32))) (memory (export \"memory\") 1) (func (export \"_start\") (i32.store (i32.const 0) (i32.const 64)) (i32.store (i32.const 4) (i32.const 1024)) (drop (call $r (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 8))) (i32.store (i32.const 4) (i32.load (i32.const 8))) (drop (call $w (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8)))))");
+    put("loop.wat", "(module (memory (export \"memory\") 1) (func (export \"_start\") (loop $l (br $l))))");
+    put("hog.wat", "(module (memory (export \"memory\") 1) (func (export \"_start\") (drop (memory.grow (i32.const 1000)))))");
+    put("peek.wat", "(module (import \"wasi_snapshot_preview1\" \"fd_prestat_get\" (func $p (param i32 i32) (result i32))) (import \"wasi_snapshot_preview1\" \"proc_exit\" (func $x (param i32))) (memory (export \"memory\") 1) (func (export \"_start\") (call $x (call $p (i32.const 3) (i32.const 0)))))");
+    script("hello, 16 ms as 1.1.0 has it", "hello.wat", 16, 0, 0);
+    script("hello, 2 s", "hello.wat", 2000, 0, 0);
+    script("hello, 2 s, again", "hello.wat", 2000, 16000000, 0);
+    script("echo", "echo.wat", 2000, 16000000, "{\"kind\":\"damage\",\"amount\":7}");
+    script("loop, fuel for 16 ms", "loop.wat", 2000, 16000000, 0);
+    script("hog, 62 MB with a limit of 16", "hog.wat", 2000, 16000000, 0);
+    script("peek (8 is: no folder is open)", "peek.wat", 2000, 16000000, 0);
+    script("a file that isn't there", "nothing.wat", 2000, 16000000, 0);
+    script("a path with a command behind it", "hello.wat; echo gone", 2000, 16000000, 0);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

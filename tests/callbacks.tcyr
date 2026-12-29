@@ -1,0 +1,221 @@
+# callbacks.tcyr — probe P3 of the port plan, kept as a suite: the ways in which a game hands code to the engine do the
+# same on every target. Systems, commands and jobs are functions that are called with a context, `cb(ctx, …)`; states,
+# renderers and systems with several calls are `dyn` objects. Every expected value is worked out by hand.
+
+# ── functions called with a context ─────────────────────────────────────────────────────────────────────────────────
+
+struct Counter { calls; sum; half: f64; }
+
+# Adds what it is given to its context: a system.
+fn add_up(ctx: *Counter, amount): i64 {
+    ctx.calls = ctx.calls + 1;
+    ctx.sum = ctx.sum + amount;
+    return -ctx.sum;
+}
+
+# Nine arguments, each with a weight of its own, so that a lost or swapped one shows.
+fn nine(a, b, c, d, e, f, g, h, i): i64 {
+    return a + 10 * b + 100 * c + 1000 * d + 10000 * e + 100000 * f + 1000000 * g + 10000000 * h + 100000000 * i;
+}
+
+# Numbers with fractions among whole ones, as a blend has them.
+fn mix(ctx: *Counter, a: f64, b: f64, part: f64, scale): f64 {
+    ctx.half = 0.5 * (a + b);
+    var s: f64 = f64_from(scale);
+    return s * (a + part * (b - a));
+}
+
+# The same in f32.
+fn half_of(x: f32): f32 {
+    var half: f32 = 0.5;
+    return x * half;
+}
+
+# See each.
+fn test_functions() {
+    test_group("functions with a context");
+    var c: Counter;
+    c.calls = 0;
+    c.sum = 0;
+    c.half = 0.0;
+    var cb = &add_up;
+    assert_eq(callptr(cb, &c, 40), -40, "the first call gives -40");
+    assert_eq(callptr(cb, &c, 2), -42, "and the second -42: a negative number comes back whole");
+    assert_eq(c.calls, 2, "both changed the same context");
+    var table: i64[3];
+    table[0] = &add_up;
+    table[2] = &nine;
+    assert_eq(callptr(table[2], 1, 2, 3, 4, 5, 6, 7, 8, 9), 987654321, "nine arguments arrive in their order");
+    assert(table[0] == cb && table[0] != table[2], "a function is found again by its address");
+    var x: f64 = callptr(&mix, &c, 1.5, 3.5, 0.25, 4);
+    assert(x == 8.0, "4 · (1.5 + 0.25 · 2) is 8");
+    assert(c.half == 2.5, "and the context has the middle");
+    var third: f32 = 0.75;
+    var y: f32 = callptr(&half_of, third);
+    var right: f32 = 0.375;
+    assert(y == right, "an f32 goes in and comes out as one");
+    return 0;
+}
+
+# ── a list that grows while it is gone through ──────────────────────────────────────────────────────────────────────
+
+struct Queue { cbs: i64[8]; many; log; }
+
+# A command that leaves a digit in the log.
+fn leaf(q: *Queue, digit): i64 {
+    q.log = 10 * q.log + digit;
+    return 0;
+}
+
+# A command that adds another one behind itself, as a system does that spawns something.
+fn grower(q: *Queue, digit): i64 {
+    q.log = 10 * q.log + digit;
+    q.cbs[q.many] = &leaf;
+    q.many = q.many + 1;
+    return 0;
+}
+
+# Calls itself through its address, `depth` deep.
+fn deep(self_address, depth): i64 {
+    if (depth == 0) { return 0; }
+    return 1 + callptr(self_address, self_address, depth - 1);
+}
+
+# See each.
+fn test_lists() {
+    test_group("calls from within calls");
+    var q: Queue;
+    q.log = 0;
+    q.many = 2;
+    q.cbs[0] = &grower;
+    q.cbs[1] = &leaf;
+    for (var i = 0; i < q.many; i = i + 1) { callptr(q.cbs[i], &q, i + 1); }
+    assert_eq(q.log, 123, "what is added on the way has its turn in the end");
+    assert_eq(callptr(&deep, &deep, 10000), 10000, "ten thousand calls within each other come back");
+    return 0;
+}
+
+# ── objects with several calls ──────────────────────────────────────────────────────────────────────────────────────
+
+# What a system is to the scheduler: `after` is a default, as in 1.1.0.
+trait Job {
+    # Does its work on the world.
+    fn run(self, world: *Counter): i64;
+    # When it has its turn.
+    fn stage(self): i64;
+    # How much it counts.
+    fn weight(self): f64;
+    # Which one it comes after, or -1.
+    fn after(self): i64 { return -1; }
+}
+
+struct Mover { speed; }
+struct Painter { frames; scale: f64; }
+
+impl Job for Mover {
+    # Moves the world on.
+    fn run(self, world: *Counter): i64 {
+        world.sum = world.sum + self.speed;
+        return self.speed;
+    }
+    # See the trait.
+    fn stage(self): i64 { return 1; }
+    # See the trait.
+    fn weight(self): f64 { return 0.25; }
+}
+
+impl Job for Painter {
+    # Counts its own frames.
+    fn run(self, world: *Counter): i64 {
+        self.frames = self.frames + 1;
+        world.calls = world.calls + 1;
+        return self.frames;
+    }
+    # See the trait.
+    fn stage(self): i64 { return 2; }
+    # See the trait.
+    fn weight(self): f64 { return 2.0 * self.scale; }
+    # See the trait.
+    fn after(self): i64 { return 1; }
+}
+
+# A place in the scheduler's list, on the heap.
+struct Slot { job: dyn Job; on; }
+
+# The address `p` as a pointer to places.
+fn slots(p): *Slot { return p; }
+
+# See each.
+fn test_objects() {
+    test_group("objects behind a trait");
+    var m: Mover;
+    m.speed = 7;
+    var p: Painter;
+    p.frames = 0;
+    p.scale = 1.5;
+    var list: *Slot = slots(alloc(4 * sizeof(Slot)));
+    for (var i = 0; i < 4; i = i + 1) {
+        var s: *Slot = list + i;
+        if (i % 2 == 0) { s.job = &m; } else { s.job = &p; }
+        s.on = i != 2;
+    }
+    var world: Counter;
+    world.calls = 0;
+    world.sum = 0;
+    world.half = 0.0;
+    var stages = 0;
+    var weights: f64 = 0.0;
+    for (var i = 0; i < 4; i = i + 1) {
+        var s: *Slot = list + i;
+        var job: dyn Job = s.job;
+        stages = 10 * stages + job.stage();
+        var w: f64 = job.weight();
+        weights = weights + w;
+        if (s.on == 1) { job.run(&world); }
+    }
+    assert_eq(stages, 1212, "each place in the list calls its own type");
+    assert(weights == 6.5, "a number with a fraction comes back: 2 · 0.25 + 2 · 3");
+    assert_eq(world.sum, 7, "the mover ran once, as one of its places is off");
+    assert_eq(p.frames, 2, "the painter twice, and it kept count in itself");
+    var a: dyn Job = &m;
+    var b: dyn Job = &p;
+    assert_eq(a.after(), -1, "a call that a type leaves out has the trait's answer");
+    assert_eq(b.after(), 1, "and one that it has its own");
+    return 0;
+}
+
+# ── closures ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Calls what it is given, as an engine would that never saw the closure.
+fn ask(cb, a, b, c): i64 { return callptr(cb, a, b, c); }
+
+# A closure takes three parameters on Windows and five elsewhere, so three are all that kiran may ask for.
+fn test_closures() {
+    test_group("closures");
+    var base = 1000;
+    var part: f64 = 0.125;
+    var add = |a, b, c| base + a + 10 * b + 100 * c;
+    base = 5;
+    assert_eq(ask(add, 1, 2, 3), 1321, "it keeps the 1000 of when it was made, and takes three arguments");
+    var scale = |n| { var x: f64 = f64_from(n); return f64_to(part * x); };
+    assert_eq(callptr(scale, 64), 8, "it can keep a number with a fraction");
+    var kept: i64[1];
+    kept[0] = add;
+    assert_eq(ask(kept[0], 0, 0, 0), 1000, "and it works from a list");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_functions();
+    test_lists();
+    test_objects();
+    test_closures();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

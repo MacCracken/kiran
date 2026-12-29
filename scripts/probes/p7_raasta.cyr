@@ -1,0 +1,52 @@
+# with common.cyr. P7: what kiran 1.1.0 calls of raasta: ways over a grid, and steering.
+
+# The address `p` as a pointer to cells.
+fn cells(p): *RaastaGridPos { return p; }
+
+fn main() {
+    alloc_init();
+    var g: RaastaNavGrid;
+    raasta_nav_grid_init(&g, 0);
+    mix(raasta_nav_grid_new(&g, 64, 64, 1.0));
+    for (var i = 0; i < 1200; i = i + 1) { raasta_nav_grid_set_walkable(&g, below(64), below(64), 0); }
+    for (var i = 0; i < 800; i = i + 1) {
+        var cost: f32 = f32_from(1.0 + 3.0 * f64_abs(part()));
+        raasta_nav_grid_set_cost(&g, below(64), below(64), cost);
+    }
+    var found = 0;
+    for (var k = 0; k < 200; k = k + 1) {
+        var a: RaastaGridPos;
+        var b: RaastaGridPos;
+        mix(raasta_grid_pos_new(&a, below(64), below(64)));
+        mix(raasta_grid_pos_new(&b, below(64), below(64)));
+        var way: RaastaBuf;
+        raasta_buf_init(&way, 0);
+        mix(raasta_nav_grid_find_path(&g, &a, &b, &way, 0));
+        found = found + (way.len > 0);
+        for (var i = 0; i < way.len; i = i + 1) {
+            var c: *RaastaGridPos = cells(way.ptr) + i;
+            mix(c.x * 100 + c.y);
+        }
+    }
+    mix(found);
+    told("200 ways");
+    for (var k = 0; k < 2000; k = k + 1) {
+        var t: HVec2f;
+        var p: HVec2f;
+        t.x = f32_from(50.0 * part());
+        t.y = f32_from(50.0 * part());
+        p.x = f32_from(50.0 * part());
+        p.y = f32_from(50.0 * part());
+        var b: RaastaSteerBehavior;
+        if (k % 2 == 0) { raasta_steer_behavior_seek(&b, &t); } else { raasta_steer_behavior_arrive(&b, &t, 20.0); }
+        var o: RaastaSteerOutput;
+        mix(raasta_compute_steer(&b, &p, 5.0, &o));
+        mix_s(o.velocity.x);
+        mix_s(o.velocity.y);
+    }
+    told("2000 times seek and arrive");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

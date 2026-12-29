@@ -112,20 +112,21 @@ The newest tag of each; all have cyrius 6.7.24 in their manifest.
 | Feature | Versions |
 |---|---|
 | core | hisab 3.6.0 |
-| `rendering` | soorat 2.1.0, prakash 2.16.0, ranga 2.5.0 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
-| `audio` | dhvani 2.12.4, naad 2.3.6, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
+| `rendering` | soorat 2.1.1, prakash 2.16.0, ranga 2.5.0 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
+| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.4, naad 2.3.6, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
 | `voice` | svara 3.15.0, shabda 3.3.0, prani 2.4.0 (with naad, goonj, varna 2.7.0, shabdakosh 3.3.0) |
-| `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.1.0, raasta 2.0.0 |
+| `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.2.0, raasta 2.1.0 |
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.4 (its client bundle), kavach 3.14.10, majra 2.13.1 |
 | `dynamics` | bijli 2.1.0, dravya 2.2.0, ushma 2.1.0, pavan 2.1.1 |
 | `behavior` | bhava 3.2.0, bodh 2.1.0, mastishk 2.1.0, jantu 2.2.0 |
 | `biology` | sharira 2.2.0, jivanu 2.1.0, rasayan 2.1.0, vanaspati 2.2.0 |
 | `chemistry` | kimiya 2.1.0, khanij 2.1.0, tanmatra 2.2.0, kana 2.1.1 |
 | `astronomy` | falak 2.1.1, jyotish 2.1.0, tara 2.2.0, brahmanda 2.1.0, badal 2.2.0 |
-| `world` | itihas 2.7.1, sankhya 3.5.0, varna 2.7.0, pramana 2.0.3 |
+| `world` | itihas 2.7.1, avatara 2.17.1 (for sankhya), sankhya 3.5.0, varna 2.7.0, pramana 2.0.3 |
 
 Seven were tested with an older version of another (pravash 2.0.1 or ushma 2.0.1, for example): dravya, pavan, falak, badal, khanij, vanaspati and
-brahmanda. A program has one version of each, and the bundles compile together. Whether their own tests pass with the newer one is part of P1.
+brahmanda. A program has one version of each, and the bundles compile together. Their own tests pass with the newer ones, but for one check in badal that
+describes an error pravash has repaired since ([probes](probes.md#p1--versions-and-sizes)).
 
 **hoosh went from 2.15 to 3.0** since this plan was accepted. The client bundle is there, and kiran only sends requests; what 3.0 changed is
 in the gateway. A server that other machines reach now wants a token, which 1.1.0's `DaimonConfig` has no field for. That is looked at in phase 9.3.
@@ -152,31 +153,32 @@ in the gateway. A server that other machines reach now wants a token, which 1.1.
 
 ### 2.2 How much fits in one program
 
-Measured on 2026-12-28 on 6.7.24, with an empty `main` around each feature's bundles and what they can't do without
-(`scripts/port-fit.py`). "Source" is the bundles and the stdlib modules together; cyrius takes 25.2 MB (24 MiB) of it.
+Measured on 2026-12-29 on 6.7.24, with an empty `main` around each feature's bundles and all that they call (`scripts/port-fit.py`). "Source" is the
+bundles and the stdlib modules together; cyrius takes 25.2 MB (24 MiB) of it. The first measurement, a day before, lacked abaco, sankoch, vani and
+avatara ([probes](probes.md)).
 
 | Bundles of | Source | Result |
 |---|---|---|
-| each of the 16 features alone | 8.1 to 13.0 MB | compile, 2.6 to 5.6 MB (unused code not removed) |
-| `rendering audio physics navigation`, in 2D or 3D | 16.9 MB | compiles, 7.8 MB |
-| the same with `voice` | 19.4 MB | compiles, 9.8 MB |
-| `rendering audio physics fluids navigation behavior` | 20.4 MB | compiles, 9.6 MB |
-| `rendering audio physics navigation ai scripting multiplayer` | 22.1 MB | compiles, 9.8 MB |
-| the same with `voice` | 24.7 MB | compiles, 11.4 MB, with **0.5 MB left** for kiran and the game |
-| the same with `fluids dynamics` as well | 28.1 MB | refused: too much source |
-| `biology chemistry astronomy`; `behavior biology chemistry world`; `astronomy world` | 14.2 to 17.2 MB | compile |
-| `behavior biology chemistry astronomy world` | 21.2 MB | refused: more than 16,384 different float literals |
-| everything | 40.8 MB | refused: too much source. In December's first measurement it also passed the limits of 4,194,304 tokens and 1,024 structs |
+| each of the 16 features alone | 8.8 to 15.1 MB | compile |
+| `rendering audio physics-3d navigation` | 19.2 MB | compiles, 8.8 MB |
+| the same with `voice` | 21.8 MB | compiles, 10.8 MB |
+| `rendering audio physics-3d fluids navigation behavior` | 22.8 MB | compiles, 10.7 MB |
+| `rendering audio physics-3d navigation ai scripting multiplayer` | 24.4 MB | compiles, 10.8 MB, with **0.8 MB left** for kiran and the game |
+| the same with `voice` | 26.9 MB | **refused: too much source** |
+| `biology chemistry astronomy` | 17.3 MB | compiles, 6.5 MB |
+| `astronomy world`; `behavior biology chemistry world` | 16.5, 19.5 MB | **refused**: more than 16,384 different float literals |
 
-So an ordinary game fits, and one with every engine feature but fluids and dynamics only just. A game lists the features it uses, and kiran's own bundles
-must stay small. The largest parts are hisab (4.4 MB), mabda (2.7), shravan (2.2), sigil (1.8) and sankoch (1.5); see L4 and L8.
+So an ordinary game fits, and one with every engine feature doesn't. In Rust it does, so this is a gap in parity. 18.1 MB of the 26.9 are bundles, and 7.1 MB of
+those are comments. Without them the game would fit, with 5 MB to spare; see L4. The largest bundles are hisab (4.4 MB), shravan (2.2), dhvani (1.4), raasta
+(1.3) and prakash (1.2).
+
+**Of 105 pairs of features four are refused**: `chemistry` with `audio` and with `voice` (`fit_polynomial`), `world` with `audio` (`mod_inverse`), and
+`astronomy` with `world` (float literals). See L5 and L9.
 
 **On aarch64 all 16 compile. On Windows 14 do.** `scripting` doesn't, as D8 expects. `multiplayer` doesn't either: majra has no Windows target. Its relay, the
 only part kiran calls, works there when it is taken by itself (L7).
 
-A scan of the bundles found 7 names defined twice: `decay_constant` and `q_value` (kimiya, tanmatra), `f64_approx_eq` and
-`EPSILON_F64` (hisab, sankhya), `fit_polynomial` (kimiya, naad), `ERR_NONE` (goonj, majra, shravan), `logging_init`
-(goonj, pravash). Probe P2 finds out what each does when both bundles are present.
+Twelve names are defined twice; what each does is in the [probes](probes.md#p2--names-that-two-libraries-define). kiran calls none of them.
 
 ---
 
@@ -317,7 +319,7 @@ The register is `docs/development/conflicts.md`: call, 1.1.0, exact, ulp, cause.
 | `kiran-physics`, `kiran-physics-3d` | `physics`, `physics-3d` | impetus, or its bundle impetus-3d |
 | `kiran-fluids` | `fluids` | pravash |
 | `kiran-navigation` | `navigation` | raasta |
-| `kiran-audio` (with acoustics) | `audio` | dhvani, naad, shravan, goonj, garjan, ghurni |
+| `kiran-audio` (with acoustics) | `audio` | dhvani, naad, shravan, goonj, garjan, ghurni; for these abaco and sankoch |
 | `kiran-voice` | `voice` | svara, shabda, prani; for these naad, goonj, varna, shabdakosh |
 | `kiran-media` | `media` | nothing (D15) |
 | `kiran-rendering` | `rendering` | soorat, prakash, ranga; mabda 4.5.4 |
@@ -326,7 +328,7 @@ The register is `docs/development/conflicts.md`: call, 1.1.0, exact, ulp, cause.
 | `kiran-ai` | `ai` | hoosh's client bundle |
 | `kiran-behavior` | `behavior` | bhava, bodh, mastishk, jantu |
 | `kiran-dynamics` | `dynamics` | bijli, dravya, ushma, pavan |
-| `kiran-biology`, `kiran-chemistry`, `kiran-astronomy`, `kiran-world` | the same names | their 4, 4, 5 and 4 crates |
+| `kiran-biology`, `kiran-chemistry`, `kiran-astronomy`, `kiran-world` | the same names | nothing: they have components of their own and call none of their 4, 4, 5 and 4 crates. A game lists those that it uses. The same holds for `kiran-voice` and `kiran-dynamics` |
 
 The scene loader calls physics and audio when they are present. In the core it does so through registered handlers, so that the core bundle
 needs neither.
@@ -355,8 +357,11 @@ Its phases are in §6. Four things in them need more words:
 - **The oracle**: MPFR in C++ for functions, exact fractions in Python for state and decisions.
 - **The test ledger**: each of the 766 Rust tests gets a Cyrius counterpart or a written reason.
 
-| Probe | Question |
-|---|---|
+**The probes** are answered, in [`probes.md`](probes.md). In short: the versions go together; callbacks, `dyn` and closures of up to three parameters do the same
+on three targets; exact sums cost 0.2 µs for an entity and frame; 3D bodies turn freely; none of the libraries that kiran calls differs between targets; and a script's limit
+is passed as fuel, because kavach counts the start of the process as well.
+
+---|---|
 | P1 | Mostly answered in §2.2. Left: the sizes with unused code removed (raasta measured that aarch64 and PE keep hisab's unused 2 MB), and whether the tests of the seven named in §1.3 pass with the newer versions |
 | P2 | What do the 7 doubled names do? |
 | P3 | Do callbacks, `dyn` and capturing closures behave the same on three targets? Closures take 3 parameters on Windows |
@@ -381,7 +386,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* every function of 1.1.0 has a source for its right values, and every gate has been seen to fail on a fault planted for it.
 
 - [x] **0.1 Freeze and scaffold** (2026-12-29). `rust-old/`, `cyrius.cyml` on 6.7.24 with hisab, CI for three targets, `state.md`, `CLAUDE.md` for Cyrius, ADRs 005 to 008.
-- [ ] **0.2 The probes** P1 to P7. Whatever changes a decision comes to the maintainer.
+- [x] **0.2 The probes** P1 to P7 (2026-12-29), answered in [`probes.md`](probes.md). No decision changes. Four pairs of features and the largest game don't compile, for reasons that lie in other projects (L4, L5, L9).
 - [ ] **0.3 The oracle.** Each reference is checked by a second method.
 - [ ] **0.4 The conflict sweep of the core**: `world` to `profiler`. New rows of group A go to the maintainer.
 - [ ] **0.5 The conflict sweep of the rest**: physics, sound, network, sciences, and what §3.3 lists as not swept.
@@ -508,10 +513,16 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L1 | raasta | Its port to 2.0.0, with what `nav.rs` calls | 6.4 | done 2026-12-27 |
 | L2 | tarang | Its port. An open issue there: `F64_255` collides with mabda's constant | nothing in 2.0.0 (D15) | after raasta's bridges, with drishti |
 | L3 | hisab's users | One hisab tag for all bundles (G4) | start gate | done: 3.6.0 |
-| L4 | cyrius | Higher limits for source size, tokens, structs and float literals. Affects every program that combines many bundles | after 2.0.0 | not filed |
-| L5 | kimiya, tanmatra, sankhya, naad, goonj, majra, shravan, pravash | A prefix for the 7 doubled names, depending on P2 | M6 to M10 | not filed |
+| L4 | cyrius | Higher limits for source size, tokens, structs and float literals; or bundles without comments, which are 7.1 of the 18.1 MB of the largest game. That game doesn't compile today (§2.2) | the combinations of §2.2 | not filed: the maintainer wants to discuss what concerns the language first |
+| L5 | naad or kimiya | Another name for one of the two `fit_polynomial`, which keep `chemistry` from `audio` and `voice` | M7, M10 | in work since 2026-12-29 |
+| L9 | sankhya | Another name for `mod_inverse` (abaco has one, too), which keeps `world` from `audio`; and a bundle without avatara, whose many numbers keep it from `astronomy` | M10 | listed; the maintainer decides when |
+| L10 | kimiya, tanmatra | `q_value` has another unit in each, and one silently replaces the other. Both plan prefixes at their 3.0.0 | games with `chemistry` | known there |
+| L11 | dhvani | A bundle without the bridges to svara, prani, shabda and nidhi, which `audio` doesn't have: 11 warnings | 7.1 | listed; the maintainer decides when |
+| L12 | badal | Its test and comment on steep ground describe what pravash repaired in 2.1.0 | nothing | goes with badal's pin, which is the maintainer's |
+| L13 | impetus | Turning by the exact rotation of a step instead of adding a small one: a direction is off by up to 1e-4 after 10 s | after 2.0.0 | not filed |
+| L14 | kavach | A `wasmtime` that stays between calls, or compiled modules that are kept: each script takes 20 to 30 ms | after 2.0.0 | not filed |
 | L6 | goonj | The enclosed volume of any closed room (C3), so that kiran need not compute it | 7.2 | not filed |
-| L7 | majra | **The relay on Windows**, best as a bundle without the three modules that need a futex | 9.1 | filed 2026-12-28 in majra's `docs/development/issues/`. Without it, `kiran_net_relay` and `kiran_net_broadcast_via_relay` answer with an error on Windows |
+| L7 | majra | **The relay on Windows**, best as a bundle without the three modules that need a futex | 9.1 | filed 2026-12-28 in majra's `docs/development/issues/`; the maintainer decides when. Without it, `kiran_net_relay` and `kiran_net_broadcast_via_relay` answer with an error on Windows |
 | L8 | hisab | A small bundle for vectors and matrices. All of hisab is 4.4 MB, a sixth of what a program may have, and every feature brings it | after 2.0.0 | hisab has an issue on the f32 vectors, written but not committed |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.

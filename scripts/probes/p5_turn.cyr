@@ -1,0 +1,110 @@
+# with common.cyr. P5: do bodies of impetus-3d turn freely about every axis through the calls that kiran makes, and with
+# the same bits everywhere? A box in empty space, whose motion is known exactly, and boxes that tumble on a floor.
+
+# The largest difference between two quaternions, of which q and -q are the same turn.
+fn off(a: ImQuat, x: f64, y: f64, z: f64, w: f64): f64 {
+    var s: f64 = 1.0;
+    if (a.x * x + a.y * y + a.z * z + a.w * w < 0.0) { s = -1.0; }
+    var m: f64 = f64_abs(s * a.x - x);
+    var n: f64 = f64_abs(s * a.y - y);
+    if (n > m) { m = n; }
+    n = f64_abs(s * a.z - z);
+    if (n > m) { m = n; }
+    n = f64_abs(s * a.w - w);
+    if (n > m) { m = n; }
+    return m;
+}
+
+# Takes all of a body's state into the sum.
+fn mix_state(st: *ImBodyState): i64 {
+    mix_f(st.position.x);
+    mix_f(st.position.y);
+    mix_f(st.position.z);
+    mix_f(st.rotation.x);
+    mix_f(st.rotation.y);
+    mix_f(st.rotation.z);
+    mix_f(st.rotation.w);
+    mix_f(st.angular_velocity.x);
+    mix_f(st.angular_velocity.y);
+    mix_f(st.angular_velocity.z);
+    return 0;
+}
+
+# A box of 0.2 × 0.4 × 0.6 m and 6 kg at (x, y, z).
+fn box(w: *ImPhysicsWorld, x: f64, y: f64, z: f64): i64 {
+    var d: ImBodyDesc = ImBodyDesc_default();
+    d.position = ImVec3_new(x, y, z);
+    var h = w.add_body(d);
+    var c: ImColliderDesc = ImColliderDesc_new(ImColliderShape_box(0.1, 0.2, 0.3));
+    c.has_mass = 1;
+    c.mass = 6.0;
+    w.add_collider(h, c);
+    return h;
+}
+
+fn main() {
+    alloc_init();
+    # About each axis: an impulse beside the middle turns it. L = r × J, and the inertia of a box is m/3·(b² + c²).
+    for (var axis = 0; axis < 3; axis = axis + 1) {
+        var cfg: ImWorldConfig = ImWorldConfig_default();
+        cfg.gravity = ImVec3_new(0.0, 0.0, 0.0);
+        var w: ImPhysicsWorld = ImPhysicsWorld_new(cfg);
+        var h = box(&w, 0.0, 0.0, 0.0);
+        var j: ImImpulse = ImImpulse_at_point(0.0, 0.0, 0.5, 0.0, 0.2, 0.0);       # turns about x: 0.1 kg·m²/s
+        var inertia: f64 = 2.0 * (0.04 + 0.09);
+        if (axis == 1) { j = ImImpulse_at_point(0.5, 0.0, 0.0, 0.0, 0.0, 0.2); inertia = 2.0 * (0.01 + 0.09); }
+        if (axis == 2) { j = ImImpulse_at_point(0.0, 0.5, 0.0, 0.2, 0.0, 0.0); inertia = 2.0 * (0.01 + 0.04); }
+        w.apply_impulse(h, j);
+        for (var i = 0; i < 600; i = i + 1) { w.step(); }
+        var st: ImBodyState;
+        w.get_body_state(h, &st);
+        var rate: f64 = 0.1 / inertia;
+        var half: f64 = 0.5 * rate * 10.0;
+        var s: f64 = ganita_f64_sin_cr(half);
+        var c: f64 = ganita_f64_cos_cr(half);
+        var spin: f64 = st.angular_velocity.x;
+        var d: f64 = off(st.rotation, s, 0.0, 0.0, c);
+        if (axis == 1) { spin = st.angular_velocity.y; d = off(st.rotation, 0.0, s, 0.0, c); }
+        if (axis == 2) { spin = st.angular_velocity.z; d = off(st.rotation, 0.0, 0.0, s, c); }
+        told_f("turning, over the formula", spin / rate);
+        told_f("  its direction after 10 s, off the formula by", d);
+        mix_state(&st);
+    }
+    told("turned about three axes");
+    # A direction and a turn of every kind, set from outside, come back as they went in.
+    var cfg: ImWorldConfig = ImWorldConfig_default();
+    var w: ImPhysicsWorld = ImPhysicsWorld_new(cfg);
+    var ground: ImBodyDesc = ImBodyDesc_default();
+    ground.body_type = IM_BODY_STATIC;
+    ground.position = ImVec3_new(0.0, -0.5, 0.0);
+    var g = w.add_body(ground);
+    w.add_collider(g, ImColliderDesc_new(ImColliderShape_box(10.0, 0.5, 10.0)));
+    var hs: i64[8];
+    var same = 0;
+    for (var i = 0; i < 8; i = i + 1) {
+        hs[i] = box(&w, 0.35 * f64_from(i % 2), 0.8 + 0.75 * f64_from(i), 0.1 * part());
+        var st: ImBodyState;
+        w.get_body_state(hs[i], &st);
+        st.rotation = ImQuat_normalize(ImQuat_new(part(), part(), part(), part()));
+        st.angular_velocity = ImVec3_new(3.0 * part(), 3.0 * part(), 3.0 * part());
+        w.set_body_state(hs[i], st);
+        var back: ImBodyState;
+        w.get_body_state(hs[i], &back);
+        same = same + (back.rotation.x == st.rotation.x && back.rotation.w == st.rotation.w
+          && back.angular_velocity.z == st.angular_velocity.z);
+    }
+    told_f("of 8 boxes, their direction came back as set", f64_from(same));
+    for (var k = 0; k < 10; k = k + 1) {
+        for (var i = 0; i < 60; i = i + 1) { w.step(); }
+        for (var i = 0; i < 8; i = i + 1) {
+            var st: ImBodyState;
+            w.get_body_state(hs[i], &st);
+            mix_state(&st);
+        }
+        told("eight boxes on a floor, a second on");
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

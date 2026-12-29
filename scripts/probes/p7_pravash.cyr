@@ -1,0 +1,35 @@
+# with common.cyr. P7: the step of pravash's SPH solver, which kiran 1.1.0 calls, on a block of water that falls apart.
+
+# The address `p` as a pointer to particles.
+fn parts(p): *PvFluidParticle { return p; }
+
+fn main() {
+    alloc_init();
+    var n = 400;
+    var ps: *PvFluidParticle = parts(fl_alloc(n * sizeof(PvFluidParticle)));
+    for (var i = 0; i < n; i = i + 1) {
+        var p: *PvFluidParticle = ps + i;
+        var one: PvFluidParticle = PvFluidParticle_new_2d(0.02 * f64_from(i % 20) + 0.0001 * part(), 0.02 * f64_from(i / 20), 0.4);
+        memcpy(p, &one, sizeof(PvFluidParticle));
+    }
+    var s: PvSphSolver = PvSphSolver_new();
+    var c: PvFluidConfig = PvFluidConfig_water_2d();
+    for (var k = 0; k < 120; k = k + 1) {
+        var t, e = s.step(ps, n, &c, 0.001);
+        mix(t);
+        if (k % 40 == 39) {
+            for (var i = 0; i < n; i = i + 1) {
+                var p: *PvFluidParticle = ps + i;
+                mix_f(p.position.x);
+                mix_f(p.position.y);
+                mix_f(p.velocity.x);
+                mix_f(p.density);
+            }
+            told("400 particles, forty steps on");
+        }
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
