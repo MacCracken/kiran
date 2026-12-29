@@ -5,7 +5,7 @@
 
 | Phase | Tests | Public items | Benches | Examples | Fuzz targets |
 |---|---:|---:|---:|---:|---:|
-| 1.1 |  | 0 of 2 |  |  |  |
+| 1.1, done |  | 2 of 2 |  |  |  |
 | 2.1 | 0 of 39 | 0 of 38 |  |  |  |
 | 2.2 | 0 of 27 | 0 of 30 |  |  |  |
 | 2.3 | 0 of 37 | 0 of 48 |  |  | 0 of 1 |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 0 of 119 | 0 of 8 |  |
-| **All** | 0 of 752 | 0 of 911 | 0 of 119 | 0 of 8 | 0 of 4 |
+| **All** | 0 of 752 | 2 of 911 | 0 of 119 | 0 of 8 | 0 of 4 |
 
 ## Not carried
 
@@ -1641,8 +1641,8 @@
 | `src/voice.rs` | `VocalizeRequest::new` | 7.3 |  |
 | `src/voice.rs` | `process_speech_requests` | 7.3 |  |
 | `src/voice.rs` | `process_vocalize_requests` | 7.3 |  |
-| `src/world.rs` | `KiranError` | 1.1 |  |
-| `src/world.rs` | `Result` | 1.1 |  |
+| `src/world.rs` | `KiranError` | 1.1 | `src/error.cyr:13` |
+| `src/world.rs` | `Result` | 1.1 | `src/error.cyr:13` |
 | `src/world.rs` | `Entity` | 2.1 |  |
 | `src/world.rs` | `Entity::new` | 2.1 |  |
 | `src/world.rs` | `Entity::index` | 2.1 |  |

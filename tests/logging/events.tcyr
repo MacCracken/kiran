@@ -1,0 +1,121 @@
+# events.tcyr — the lines that kiran hands to sakshi, in the form of 1.1.0's with tracing: the module, the message, then
+# the values.
+
+var line: u8[1024];
+var line_len = 0;
+var line_level = -1;
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    line_len = msg_len;
+    line_level = level;
+    told = told + 1;
+    return 0;
+}
+
+# Whether the last line was this one.
+fn said(level, text: cstring): i64 {
+    return line_level == level && line_len == strlen(text) && memeq(&line, text, line_len) == 1;
+}
+
+# One event with nothing but a message, at `level`.
+fn plain(level): i64 {
+    var e: KiranEvent;
+    _kiran_event(&e, level, "kiran::world", "hello");
+    return _kiran_event_end(&e);
+}
+
+# Lines of 1.1.0's (rust-old/src/world.rs, state.rs and scene.rs).
+fn test_lines() {
+    test_group("lines");
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::world", "invalid frame time, using 0");
+    _kiran_event_f64(&e, "dt", F64_INFINITY - F64_INFINITY);
+    _kiran_event_end(&e);
+    assert(said(SK_WARN, "kiran::world: invalid frame time, using 0 dt=NaN") == 1, "a number");
+    _kiran_event(&e, SK_DEBUG, "kiran::world", "skipped queued despawn: entity is not alive");
+    _kiran_event_entity(&e, "entity", 0x100000003);
+    _kiran_event_end(&e);
+    assert(said(SK_DEBUG, "kiran::world: skipped queued despawn: entity is not alive entity=3v1") == 1, "an entity");
+    _kiran_event(&e, SK_WARN, "kiran::state", "ignored transition to unknown state");
+    _kiran_event_int(&e, "index", 9);
+    _kiran_event_int(&e, "states", 2);
+    _kiran_event_end(&e);
+    assert(said(SK_WARN, "kiran::state: ignored transition to unknown state index=9 states=2") == 1, "two values");
+    _kiran_event(&e, SK_WARN, "kiran::scene", "unknown prefab");
+    _kiran_event_bytes(&e, "entity", "Lamp", 4);
+    _kiran_event_bytes(&e, "prefab", "lmap and more", 4);
+    _kiran_event_end(&e);
+    assert(said(SK_WARN, "kiran::scene: unknown prefab entity=Lamp prefab=lmap") == 1, "texts by their length");
+    return 0;
+}
+
+# Which levels pass, and that one that does not costs no line.
+fn test_levels() {
+    test_group("levels");
+    sakshi_set_level(SK_TRACE);
+    var right = 0;
+    for (var level = SK_ERROR; level <= SK_TRACE; level += 1) {
+        plain(level);
+        right = right + said(level, "kiran::world: hello");
+    }
+    assert_eq(right, 5, "each of the five arrives as what it is");
+    sakshi_set_level(SK_WARN);
+    var before = told;
+    plain(SK_INFO);
+    var e: KiranEvent;
+    _kiran_event(&e, SK_DEBUG, "kiran::world", "quiet");
+    _kiran_event_int(&e, "n", 1);
+    _kiran_event_f64(&e, "x", 1.0);
+    _kiran_event_bytes(&e, "s", "s", 1);
+    _kiran_event_entity(&e, "e", 1);
+    _kiran_event_end(&e);
+    assert_eq(told, before, "at `warn` nothing below it is told");
+    _kiran_event(&e, SK_DEBUG, "kiran::world", "quiet");
+    sakshi_set_level(SK_TRACE);
+    _kiran_event_int(&e, "n", 1);
+    _kiran_event_end(&e);
+    assert_eq(told, before, "nor when the level changes while it is put together");
+    sakshi_set_level(SK_WARN);
+    plain(SK_WARN);
+    plain(SK_ERROR);
+    assert_eq(told, before + 2, "and what is above is");
+    sakshi_set_level(SK_TRACE);
+    return 0;
+}
+
+# A line that is too long.
+fn test_long_lines() {
+    test_group("long lines");
+    var many: u8[1000];
+    memset(&many, 'a', 1000);
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::ai", "long");
+    _kiran_event_bytes(&e, "text", &many, 1000);
+    _kiran_event_int(&e, "lost", 1);
+    _kiran_event_end(&e);
+    assert_eq(line_len, 511, "it takes 511 bytes");
+    assert(memeq(&line + 507, "a…", 4) == 1, "and says that it is cut");
+    assert(memeq(&line, "kiran::ai: long text=aaa", 24) == 1, "with its beginning whole");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_level(SK_TRACE);
+    sakshi_set_emit_hook(&keep);
+    test_lines();
+    test_levels();
+    test_long_lines();
+    sakshi_clear_emit_hook();
+    return assert_summary();
+}
+
+var exit_code = main();
+# A wait status has 8 bits: 256 failures would read as none.
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

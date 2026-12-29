@@ -20,8 +20,23 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **0.4 The conflict sweep of the core** | done 2026-12-29 |
 | **0.5 The conflict sweep of the rest** | done 2026-12-29 |
 | **0.6 The ledger and the gates** | done 2026-12-29 |
-| 1.1 Errors, memory, logging | next |
-| 1.2 to M11 | — |
+| **1.1 Errors, memory, logging** | done 2026-12-29 |
+| 1.2 Exact sums and wide arithmetic | next |
+| 1.3 to M11 | — |
+
+### Phase 1.1, 2026-12-29
+
+The first code of the port, 346 lines in four modules.
+
+- **`error.cyr`**: `KiranError` with 1.1.0's seven variants and texts, letter for letter, and two codes of the port's own. The text lies in the record ([ADR 009](../adr/009-errors-with-their-text-inside.md)).
+- **`text.cyr`**: texts of a limited length that need no memory and never split a character, for errors and log lines.
+- **`memory.cyr`**: `KiranBuf`, which grows and is given back. A refused allocation leaves it as it was.
+- **`log.cyr`**: 1.1.0's events in tracing's form, on sakshi. Without `-D KIRAN_LOGGING` nothing of it is compiled.
+- **The bundle** `dist/kiran.cyr` needs `freelist` and `float_text` from the stdlib. A program in a project of its own uses it on all three targets, with logging and without.
+- **Tests**: 36 small mistakes were put into the modules, one at a time. The first run of the suites missed 6. Four of them got a check; the other two change nothing that could be seen.
+- **The gates** check the bundle, coverage and benchmarks as well, and go into folders. 39 planted faults are all refused.
+- **Wine in CI**: on Ubuntu its server lies outside of the PATH, which ayatsuri's CI ran into. The script finds it now.
+- **Speed** (one core, quiet): a failure 7 ns without its text and 208 ns with it; adding a record of 64 bytes 58 ns.
 
 ### Phase 0.6, 2026-12-29
 
@@ -33,7 +48,7 @@ M0 is complete: every function of 1.1.0 that calculates has a source for its rig
 - **The gates**: `scripts/gates.sh` runs everything in under a minute, and CI runs the same script. Two of its parts wait for something to look at: `truth` for the port's first functions (1.2) and `fuzz` for the first fuzzer (2.3). Coverage, benchmarks and the bit digest join
   with the first module.
 - **Planted faults**: 30, all refused by the part that is there for them. The first round showed three gaps, now closed: a program that answers nothing passed for right, a skipped part was called ok, and a write past the last block of a fuzzer went unseen.
-- **Not run yet**: CI on the new script, until the next push.
+- **CI** failed on it at first (1d1a638): the job that plants faults also took the two that need qemu and Wine, which it does not have. Every other job passed. Repaired in 1.1.
 
 ### Phase 0.5, 2026-12-29
 
@@ -90,16 +105,16 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 ## Source
 
 - **Rust 1.1.0**: 23,994 lines at `rust-old/`, 8,550 of them library code without tests, comments and blanks. Frozen.
-- **Cyrius**: the scaffold only.
+- **Cyrius**: `text`, `error`, `memory` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
 
 ## Tests
 
-Two suites with 23 checks: the scaffold's, and how a game hands code to the engine (`callbacks`). Of the 768 Rust tests none is ported yet: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
+Five suites with 102 checks, two fuzzers and a benchmark. Of the 768 Rust tests none is ported yet: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
 
 ## Dependencies
 
 - **hisab** 3.6.0, the whole bundle
-- stdlib: see `cyrius.cyml`; for tests, assert and bench
+- stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.
 

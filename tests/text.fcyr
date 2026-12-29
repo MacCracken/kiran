@@ -1,0 +1,69 @@
+# text.fcyr — texts of a limited length: pieces of any bytes, and of whole characters, into blocks of any size. The
+# result has to be what the pieces are together, or that text cut at a character with `…`. Each block is just as large
+# as it says, so that poisoned memory shows a byte too many.
+
+const ROUNDS = 20000;
+
+var state = 88172645463325252;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# Appends a character of 1 to 4 bytes to `whole` at `n`; returns its length.
+fn sign(whole, n): i64 {
+    match below(4) {
+        0 => { store8(whole + n, 97 + below(26)); return 1; }
+        1 => { memcpy(whole + n, "é", 2); return 2; }
+        2 => { memcpy(whole + n, "€", 3); return 3; }
+        _ => { memcpy(whole + n, "😀", 4); return 4; }
+    }
+    return 0;
+}
+
+# One text of up to 40 pieces. Returns 1 when it is right.
+fn round(raw): i64 {
+    var room = 4 + below(120);
+    var at = fl_alloc(room);
+    var whole: u8[4096];
+    var n = 0;
+    var t: KiranText;
+    _kiran_text_begin(&t, at, room);
+    var pieces = below(40);
+    for (var i = 0; i < pieces; i += 1) {
+        var from = n;
+        var signs = below(12);
+        for (var k = 0; k < signs; k += 1) {
+            if (raw == 1) { store8(&whole + n, 1 + below(255)); n = n + 1; } else { n = n + sign(&whole, n); }
+        }
+        _kiran_text_bytes(&t, &whole + from, n - from);
+    }
+    var right = strlen(at) == t.len && t.len < room;
+    if (n < room) {
+        right = right && t.cut == 0 && t.len == n && (n == 0 || memeq(at, &whole, n) == 1);
+    } else {
+        var kept = t.len - 3;
+        right = right && t.cut == 1 && kept >= 0 && memeq(at + kept, "…", 3) == 1;
+        right = right && (kept <= 0 || memeq(at, &whole, kept) == 1) && kept > room - 8 && kept <= room - 4;
+        if (raw == 0) { right = right && (load8(&whole + kept) & 0xC0) != 0x80; }
+    }
+    fl_free(at);
+    return right;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var right = 0;
+    for (var i = 0; i < ROUNDS; i += 1) { right = right + round(i & 1); }
+    assert_eq(right, ROUNDS, "every text");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

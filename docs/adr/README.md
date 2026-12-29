@@ -29,5 +29,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [006](006-one-error-limit.md) | One error limit for every function | Accepted |
 | [007](007-component-ids-and-order.md) | Components have registered ids, and every order is written down | Accepted |
 | [008](008-exact-running-sums.md) | Running sums are exact | Accepted |
+| [009](009-errors-with-their-text-inside.md) | An error is a code, and its text lies in the caller's record | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

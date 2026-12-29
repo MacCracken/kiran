@@ -1,0 +1,64 @@
+# text.cyr — text of a limited length, written into bytes that somebody else owns: an error's, or a log line's on the
+# stack. It allocates nothing, so it works when there is no memory left. What does not fit is cut at the end of a
+# character and marked with `…`.
+
+# `at` is where the bytes go, `room` how many there are, with the NUL that always ends the text, and `len` how long
+# the text is. `cut` is 1 once something did not fit: nothing is added after that.
+struct KiranText { at; room; len; cut; }
+
+# Begins an empty text in the `room` bytes at `at`; at least 4, or not even the mark fits.
+fn _kiran_text_begin(t: *KiranText, at, room): i64 {
+    t.at = at;
+    t.room = room;
+    t.len = 0;
+    t.cut = 0;
+    store8(at, 0);
+    return 0;
+}
+
+# Adds the `n` bytes at `p`, which lie somewhere else.
+fn _kiran_text_bytes(t: *KiranText, p, n): i64 {
+    if (n <= 0 || t.cut == 1) { return 0; }
+    if (n < t.room - t.len) {
+        memcpy(t.at + t.len, p, n);
+        t.len = t.len + n;
+        store8(t.at + t.len, 0);
+        return 0;
+    }
+    # The mark takes three bytes, which may be some that are there already. No character is split: the first byte that
+    # is left out must not be one that continues another, and in UTF-8 at most three do.
+    var end = t.room - 4;
+    for (var back = 0; back < 3 && end > 0; back += 1) {
+        var next = 0;
+        if (end < t.len) { next = load8(t.at + end); } else { next = load8(p + end - t.len); }
+        if ((next & 0xC0) != 0x80) { break; }
+        end = end - 1;
+    }
+    if (end > t.len) { memcpy(t.at + t.len, p, end - t.len); }
+    memcpy(t.at + end, "…", 4);                       # with its NUL
+    t.len = end + 3;
+    t.cut = 1;
+    return 0;
+}
+
+# Adds a C string.
+fn _kiran_text_cstr(t: *KiranText, s: cstring): i64 { return _kiran_text_bytes(t, s, strlen(s)); }
+
+# Adds a whole number in decimal.
+fn _kiran_text_int(t: *KiranText, n): i64 {
+    var b: u8[24];
+    return _kiran_text_bytes(t, &b, fmt_int_buf(n, &b));
+}
+
+# Adds an f64 as Rust's `{:?}` has it: the fewest digits that read back as the same number, `1.0`, `NaN`, `1e16`.
+fn _kiran_text_f64(t: *KiranText, x: f64): i64 {
+    var b: u8[24];
+    return _kiran_text_bytes(t, &b, fmt_float_debug_buf(x, &b));
+}
+
+# Adds an entity by its id, index and generation: `3v1`. Generations take the upper 32 bits.
+fn _kiran_text_entity(t: *KiranText, id): i64 {
+    _kiran_text_int(t, id & 0xFFFFFFFF);
+    _kiran_text_cstr(t, "v");
+    return _kiran_text_int(t, id >> 32);
+}

@@ -9,9 +9,12 @@
 #   hygiene   format, line length, comments, the program builds without a warning and runs, links between documents
 #   ledger    scripts/ledger.py: nothing of 1.1.0 is missing that is due
 #   oracle    exact arithmetic, the references by two methods, faults planted in them, and the judge that `truth` uses
+#   dist      dist/ is current, and a program in a project of its own can use it, on every target, with logging and without
+#   coverage  the suites enter at least 80 % of the public functions
+#   bench     every tests/*.bcyr runs. How fast is for whoever reads it, on a quiet machine
 #   truth     the port's own answers against the oracle, once tests/answers.cyr is there (phase 1.2)
 #   elf, bounds, aarch64, pe    every suite on x86_64, with checked bounds, on aarch64 (qemu) and on Windows (wine)
-#   fuzz      every tests/*.fcyr, twice, with memory poisoned in two ways: a write past a block is seen, and a read as well
+#   fuzz      every tests/**/*.fcyr, twice, with memory poisoned in two ways: a write past a block is seen, and a read as well
 # After them, `same` compares what the suites printed on each target with x86_64: every line has to be equal.
 #
 # - lib/ is held to cyrius.lock before anything else. A build fills it again, and would repair what this has to find.
@@ -42,8 +45,12 @@ part_hygiene() {
     ! grep 'warning:' "$OUT/build.log" || bad "warnings in the program"
     "$OUT/kiran" > "$OUT/kiran.log" 2>&1 || bad "the program does not run"
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
+    # Tests get the library's modules by [test], and the bundle by [lib].
+    diff <(listed lib) <(listed test) || bad "[lib] and [test] of cyrius.cyml name other modules"
+    diff <(listed lib | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is not in [lib]"
     python3 scripts/doc_links.py || bad "links"
 }
+listed() { sed -n "/^\[$1\]/,/^\]/s/^    \"\(.*\)\",\$/\1/p" cyrius.cyml; } # the modules of a section of cyrius.cyml
 part_ledger() { python3 scripts/ledger.py --check || bad "the ledger"; }
 part_oracle() {
     if ! have g++ || ! echo '#include <mpfr.h>' | g++ -E -x c++ - > /dev/null 2>&1; then lacks "no g++ with MPFR"; return; fi
@@ -53,6 +60,45 @@ part_oracle() {
     tail -1 "$OUT/oracle-faults.log"
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
+consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: tests/consumer.cyr in a project of its own
+    local d="$OUT/consumer" how=$2 leaf leaves
+    leaves="\"string\", \"fmt\", \"alloc\", \"syscalls\", \"result\"$3"
+    for leaf in $(grep -v '^#' dist/kiran.deps); do leaves="$leaves, \"$leaf\""; done
+    rm -rf "$d"
+    mkdir -p "$d/build"
+    printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
+        "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
+    cp tests/consumer.cyr "$d/main.cyr"
+    (cd "$d" && cyrius deps) > "$OUT/consumer.log" 2>&1 || { tail -3 "$OUT/consumer.log"; bad "the consumer's dependencies"; }
+    cp dist/kiran.cyr "$d/lib/"
+    shift 3
+    (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "a program with dist/kiran.cyr does not build $*"; }
+    ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in a program with dist/kiran.cyr $*"
+    # shellcheck disable=SC2086 # nothing, or a command
+    [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "entity Entity(3v1) does not exist" ] || bad "a program with dist/kiran.cyr goes wrong $*"
+}
+part_dist() {
+    cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib"; }
+    consumer plain "" ""
+    consumer logging "" ', "sakshi"' -D KIRAN_LOGGING
+    local on="x86_64"
+    if have qemu-aarch64; then consumer aarch64 qemu-aarch64 "" --aarch64; on="$on, aarch64"; fi
+    if have wine; then wine_ready; consumer windows wine "" --win; on="$on, Windows"; fi
+    echo "dist/ is current, and a program can use it on $on"
+}
+part_coverage() {
+    cyrius coverage --exec --min 80 > "$OUT/coverage.log" 2>&1 || { tail -5 "$OUT/coverage.log"; bad "less than 80 % of the functions are entered"; }
+    grep 'Functions executed' "$OUT/coverage.log" | sed 's/^ *Functions executed: *//; s/  \[.*/ of the public functions/'
+}
+part_bench() {
+    local f log
+    for f in $(find tests -name '*.bcyr' | sort); do
+        log="$OUT/bench-$(basename "$f" .bcyr).log"
+        cyrius bench "$f" > "$log" 2>&1 || { tail -5 "$log"; bad "benchmark $f"; }
+        ! grep 'warning:' "$log" || bad "warnings in $f"
+        grep ' avg (' "$log" | sed 's/^ */    /; s/ (min.*//'
+    done
+}
 part_truth() {
     if [ ! -f tests/answers.cyr ]; then echo "SKIPPED: no tests/answers.cyr yet (phase 1.2)"; return; fi
     cyrius build tests/answers.cyr "$OUT/answers" > "$OUT/answers.log" 2>&1 || { tail -5 "$OUT/answers.log"; bad "the answers do not build"; }
@@ -61,19 +107,20 @@ part_truth() {
     tail -1 "$OUT/truth.log"
 }
 
+suite() { local s=${1#tests/}; s=${s%.tcyr}; echo "${s//\//-}"; } # tests/logging/events.tcyr is logging-events
 suites() { # suites <name> [flags...]: every suite, each with a log of its own
     local name=$1 dir="$OUT/$1" f s
     shift
     mkdir -p "$dir"
     rm -f "$dir"/*.log "$dir"/*.failed               # a suite that is gone must not be counted
-    for f in tests/*.tcyr; do
-        s=$(basename "$f" .tcyr)
+    for f in $(find tests -name '*.tcyr' | sort); do
+        s=$(suite "$f")
         room
         { cyrius test "$@" "$f" > "$dir/$s.log" 2>&1 || touch "$dir/$s.failed"; } &
     done
     wait
-    for f in tests/*.tcyr; do
-        s=$(basename "$f" .tcyr)
+    for f in $(find tests -name '*.tcyr' | sort); do
+        s=$(suite "$f")
         [ ! -e "$dir/$s.failed" ] || { grep -E 'FAIL|error' "$dir/$s.log" | head -10; bad "$s on $name"; }
         grep -qE '^[1-9][0-9]* passed, 0 failed \(' <(tr -d '\r' < "$dir/$s.log") || bad "$s didn't run on $name"
         ! grep 'warning:' "$dir/$s.log" || bad "warnings in $s on $name"
@@ -85,34 +132,48 @@ suites() { # suites <name> [flags...]: every suite, each with a log of its own
 part_elf() { suites elf; }
 part_bounds() { suites bounds --bounds; }
 part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else lacks "no qemu-aarch64"; fi; }
+# A Wine of its own, so that nobody's settings count, with a server that stays until the part ends: one that leaves between
+# two programs can meet the next on its way out, which then says nothing at all. Or the Wine that WINEPREFIX names, which is
+# left alone. Distributions keep the server outside of the PATH (Ubuntu 24.04: /usr/lib/wine/wineserver64).
+wine_ready() {
+    [ -z "${WINEPREFIX:-}" ] || return 0
+    export WINEPREFIX="$PWD/$OUT/wine"
+    [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wine wineboot -i > /dev/null 2>&1; }
+    WINESERVER=$(command -v wineserver || find /usr/lib /usr/lib64 /usr/libexec /opt -name 'wineserver*' -type f -perm -u+x 2> /dev/null | sort | head -1)
+    [ -n "$WINESERVER" ] || bad "no wineserver"
+    export WINESERVER
+    "$WINESERVER" -w
+    "$WINESERVER" -p
+    trap '"$WINESERVER" -k' EXIT
+}
 part_pe() {
     if ! have wine; then lacks "no wine"; return; fi
-    # A Wine of its own, so that nobody's settings count, with a server that stays until the part ends. Or the one that
-    # WINEPREFIX names, which is then left alone.
-    if [ -z "${WINEPREFIX:-}" ]; then
-        export WINEPREFIX="$PWD/$OUT/wine"
-        [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wineboot -i > /dev/null 2>&1; }
-        wineserver -w
-        wineserver -p
-        trap 'wineserver -k' EXIT
-    fi
+    wine_ready
     suites pe --win
 }
 part_fuzz() {
     local f log
-    ls tests/*.fcyr > /dev/null 2>&1 || { echo "SKIPPED: no fuzzers yet (phase 2.3)"; return; }
-    for f in tests/*.fcyr; do
-        log="$OUT/fuzz-$(basename "$f" .fcyr).log"
-        # Without one of the two nobody looks at the last block, and a write past its end gets through.
+    # Without one of the two nobody looks at the last block, and a write past its end gets through.
+    for f in $(find tests -name '*.fcyr' | sort); do
         grep -qE '^[^#]*(assert_summary|poison_sweep)\(\)' "$f" || bad "$f ends without assert_summary() or poison_sweep()"
-        cyrius fuzz --poison=ab "$f" > "$log" 2>&1 || { tail -5 "$log"; bad "fuzzing, $f"; }
+    done
+    for f in $(find tests -name '*.fcyr' | sort); do
+        room
+        log="$OUT/fuzz-$(basename "$f" .fcyr).log"
+        rm -f "$log.failed"
+        { cyrius fuzz --poison=ab "$f" > "$log" 2>&1 || touch "$log.failed"; } &
+    done
+    wait
+    for f in $(find tests -name '*.fcyr' | sort); do
+        log="$OUT/fuzz-$(basename "$f" .fcyr).log"
+        [ ! -e "$log.failed" ] || { grep -v '^note' "$log" | tail -5; bad "fuzzing, $f"; }
         ! grep 'warning:' "$log" || bad "warnings in $f"
     done
-    echo "$(ls tests/*.fcyr | wc -l) fuzzers"
+    echo "$(find tests -name '*.fcyr' | wc -l) fuzzers"
 }
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene ledger oracle truth elf bounds aarch64 pe fuzz)
+[ $# -gt 0 ] || PARTS=(hygiene ledger dist truth elf bounds aarch64 pe coverage bench fuzz oracle)
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }
 done
@@ -125,10 +186,14 @@ if ! cyrius deps --verify > "$OUT/lock.log" 2>&1; then
     exit 1
 fi
 echo "=== lock: ok"
-# One after the other: a part shares its room among its own steps, and they share lib/ and build/.
+# One after the other: a part shares its room among its own steps, and they share lib/ and build/. Only the oracle, which
+# needs neither, begins at once and runs beside them.
+ORACLE=
+[[ " ${PARTS[*]} " != *" oracle "* ]] || { (part_oracle) > "$OUT/oracle.out" 2>&1 & ORACLE=$!; }
+begin() { if [ "$1" = oracle ]; then wait "$ORACLE"; else ("part_$1") > "$OUT/$1.out" 2>&1; fi; }
 for p in "${PARTS[@]}"; do
     SECONDS=0
-    if ! ("part_$p") > "$OUT/$p.out" 2>&1; then echo "=== $p: FAILED (${SECONDS} s)"; FAILED=1
+    if ! begin "$p"; then echo "=== $p: FAILED (${SECONDS} s)"; FAILED=1
     elif grep -q '^SKIPPED' "$OUT/$p.out"; then echo "=== $p: skipped"; SKIPPED+=("$p")
     else echo "=== $p: ok (${SECONDS} s)"; fi
     sed 's/^/    /' "$OUT/$p.out"

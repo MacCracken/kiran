@@ -1,0 +1,21 @@
+# consumer.cyr — a program that takes kiran as a game does: the bundle, and what dist/kiran.deps lists. scripts/gates.sh
+# builds it in a project of its own, on each target, with logging and without, and runs it.
+
+include "lib/kiran.cyr"
+
+# Ends with 0 when what it asked of kiran came back right.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, code = _kiran_fail_entity(&err, KIRAN_ERR_ENTITY_NOT_FOUND, 0x100000003);
+    println(kiran_error_text(&err));
+    if (t != Err || code != KIRAN_ERR_ENTITY_NOT_FOUND) { return 1; }
+    var b: KiranBuf;
+    kiran_buf_init(&b);
+    if (_kiran_buf_append(&b, "kiran", 5, 1) == 0) { return 2; }
+    kiran_buf_drop(&b);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

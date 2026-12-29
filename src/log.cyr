@@ -1,0 +1,94 @@
+# log.cyr — the events that 1.1.0 passes to `tracing`, on the stdlib's sakshi. The whole file is compiled only with
+# `-D KIRAN_LOGGING`: without it kiran has no trace of logging, and needs no sakshi.
+#
+# An event is one line, in the order of tracing's own: where it comes from, what it says, and its values.
+#
+#     kiran::world: invalid frame time, using 0 dt=NaN
+#
+# Whoever has one to tell writes, between `#ifdef KIRAN_LOGGING` and `#endif`:
+#
+#     var e: KiranEvent;
+#     _kiran_event(&e, SK_WARN, "kiran::world", "invalid frame time, using 0");
+#     _kiran_event_f64(&e, "dt", dt);
+#     _kiran_event_end(&e);
+#
+# Levels are sakshi's: SK_ERROR, SK_WARN, SK_INFO, SK_DEBUG and SK_TRACE, and sakshi_set_level says which pass. The
+# line is on the stack, so any thread may tell one. A line for a person is cut by sakshi at 256 bytes with its time; a
+# hook (sakshi_set_emit_hook) gets all of it.
+
+#ifdef KIRAN_LOGGING
+
+# The bytes of a line, with its NUL.
+const _KIRAN_EVENT_LINE = 512;
+
+# An event that is being put together. `on` is 0 when its level does not pass, and then nothing else is done.
+struct KiranEvent { level; on; text: KiranText; line: u8[_KIRAN_EVENT_LINE]; }
+
+# The text of `e`.
+#must_use
+#inline
+fn _kiran_event_text(e: *KiranEvent): *KiranText {
+    var p = e;
+    return p + offsetof(KiranEvent, text);
+}
+
+# Begins an event of `level` from the module `target`.
+fn _kiran_event(e: *KiranEvent, level, target: cstring, message: cstring): i64 {
+    e.level = level;
+    e.on = level <= sakshi_get_level();
+    if (e.on == 0) { return 0; }
+    var p = e;
+    _kiran_text_begin(_kiran_event_text(e), p + offsetof(KiranEvent, line), _KIRAN_EVENT_LINE);
+    _kiran_text_cstr(_kiran_event_text(e), target);
+    _kiran_text_cstr(_kiran_event_text(e), ": ");
+    return _kiran_text_cstr(_kiran_event_text(e), message);
+}
+
+# Adds ` name=`. Returns whether the event passes, and so whether the value is wanted.
+fn _kiran_event_name(e: *KiranEvent, name: cstring): i64 {
+    if (e.on == 0) { return 0; }
+    _kiran_text_cstr(_kiran_event_text(e), " ");
+    _kiran_text_cstr(_kiran_event_text(e), name);
+    _kiran_text_cstr(_kiran_event_text(e), "=");
+    return 1;
+}
+
+# Adds a whole number.
+fn _kiran_event_int(e: *KiranEvent, name: cstring, n): i64 {
+    if (_kiran_event_name(e, name) == 1) { _kiran_text_int(_kiran_event_text(e), n); }
+    return 0;
+}
+
+# Adds an f64, by its fewest digits.
+fn _kiran_event_f64(e: *KiranEvent, name: cstring, x: f64): i64 {
+    if (_kiran_event_name(e, name) == 1) { _kiran_text_f64(_kiran_event_text(e), x); }
+    return 0;
+}
+
+# Adds the `n` bytes at `p`, as they are.
+fn _kiran_event_bytes(e: *KiranEvent, name: cstring, p, n): i64 {
+    if (_kiran_event_name(e, name) == 1) { _kiran_text_bytes(_kiran_event_text(e), p, n); }
+    return 0;
+}
+
+# Adds an entity by its id: `entity=3v1`.
+fn _kiran_event_entity(e: *KiranEvent, name: cstring, id): i64 {
+    if (_kiran_event_name(e, name) == 1) { _kiran_text_entity(_kiran_event_text(e), id); }
+    return 0;
+}
+
+# Hands the line to sakshi.
+fn _kiran_event_end(e: *KiranEvent): i64 {
+    if (e.on == 0) { return 0; }
+    var t: *KiranText = _kiran_event_text(e);
+    match e.level {
+        SK_ERROR => { return sakshi_error(t.at, t.len); }
+        SK_WARN => { return sakshi_warn(t.at, t.len); }
+        SK_INFO => { return sakshi_info(t.at, t.len); }
+        SK_DEBUG => { return sakshi_debug(t.at, t.len); }
+        _ => { return sakshi_trace(t.at, t.len); }
+    }
+    return 0;
+}
+
+#endif

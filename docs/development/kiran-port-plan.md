@@ -333,7 +333,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a clock's sum over 1,000,000 ticks is exact on three targets, and every scene file of 1.1.0's tests is read and written back.
 
-- [ ] **1.1 Errors, memory, logging**: the 7 errors with 1.1.0's texts, sakshi under `-D KIRAN_LOGGING`.
+- [x] **1.1 Errors, memory, logging** (2026-12-29): the 7 errors with 1.1.0's texts and two of the port's own ([ADR 009](../adr/009-errors-with-their-text-inside.md)), memory that grows and is given back, and 1.1.0's log lines on sakshi under `-D KIRAN_LOGGING`. The first `dist/kiran.cyr`.
 - [ ] **1.2 Exact sums and wide arithmetic**: the accumulator and triple-double, with their cost from P4.
 - [ ] **1.3 JSON and TOML**: bayan reads both, the writers are kiran's. *C25*
 

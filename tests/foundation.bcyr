@@ -1,0 +1,42 @@
+# foundation.bcyr — what a failure costs, with its text and without, and what it costs to add a record to a KiranBuf.
+
+var err = 0;                                           # a KiranError
+var buf = KiranBuf { 0, 0, 0 };
+var record: i64[8];
+
+# A failure that nobody wants to read.
+fn fail_without_text() {
+    var t, code = _kiran_fail_entity(0, KIRAN_ERR_ENTITY_NOT_FOUND, 0x100000003);
+    return code;
+}
+
+# The same with its text.
+fn fail_with_text() {
+    var t, code = _kiran_fail_entity(err, KIRAN_ERR_ENTITY_NOT_FOUND, 0x100000003);
+    return code;
+}
+
+# A record of 64 bytes, with all that growing costs; after 1,000 the next begins anew.
+fn append() {
+    if (buf.len == 1000) { kiran_buf_drop(&buf); }
+    return _kiran_buf_append(&buf, &record, 1, 64);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var b = bench_new("error/fail_without_text");
+    bench_run_batch(b, &fail_without_text, 1000, 200);
+    bench_report(b);
+    b = bench_new("error/fail_with_text");
+    bench_run_batch(b, &fail_with_text, 1000, 200);
+    bench_report(b);
+    b = bench_new("memory/append_64_bytes");
+    bench_run_batch(b, &append, 1000, 200);
+    bench_report(b);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

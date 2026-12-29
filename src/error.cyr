@@ -1,0 +1,131 @@
+# error.cyr — what can go wrong in kiran: a code for the program, and the text that 1.1.0's `KiranError` has.
+#
+# A function that can fail returns `Ok(value)` or `Err(code)`, so `?` passes a failure on. It takes an `err:
+# *KiranError` last, or 0 from whoever does not care, and writes to it only when it fails:
+#
+#     var err: KiranError;
+#     var t, scene = kiran_scene_load(text, len, &err);
+#     if (t == Err) { println(kiran_error_text(&err)); }
+#
+# The record needs no beginning and no end: its text lies in it and takes no memory of its own (ADR 009).
+
+# Codes 1 to 7 are 1.1.0's variants in their order, the others the port's own. They are never renumbered.
+# rust src/world.rs: KiranError, Result
+enum KiranErrorCode {
+    KIRAN_ERR_NONE = 0;
+    # There never was such an entity.
+    KIRAN_ERR_ENTITY_NOT_FOUND = 1;
+    # The entity has no component of this type.
+    KIRAN_ERR_COMPONENT_NOT_FOUND = 2;
+    # The world has no resource of this type.
+    KIRAN_ERR_RESOURCE_NOT_FOUND = 3;
+    # The entity is despawned already: its handle is stale.
+    KIRAN_ERR_ENTITY_DESPAWNED = 4;
+    # A scene, or a file of one.
+    KIRAN_ERR_SCENE = 5;
+    # The renderer.
+    KIRAN_ERR_RENDER = 6;
+    # Something in another library.
+    KIRAN_ERR_OTHER = 7;
+    # An allocation was refused. Rust ends the process there.
+    KIRAN_ERR_OUT_OF_MEMORY = 8;
+    # An argument that Rust's types rule out: the id of no component, a count below 0.
+    KIRAN_ERR_INVALID_ARGUMENT = 9;
+}
+
+# What `entity` is in an error that is not about one. No entity has this id.
+const KIRAN_ENTITY_NONE = -1;
+
+# The bytes of an error's text, with its NUL. The record is 1,024 bytes with it. A longer text is cut and marked with
+# `…`.
+const _KIRAN_ERROR_TEXT = 1008;
+
+# An error: its code, the id of the entity it is about, and its whole text.
+struct KiranError { code; entity; text: u8[_KIRAN_ERROR_TEXT]; }
+
+# The text of an error, as 1.1.0 prints it: `entity Entity(3v1) does not exist`. It lies in `err`, and only a failure
+# puts one there.
+#must_use
+fn kiran_error_text(err: *KiranError): cstring {
+    var p = err;
+    return p + offsetof(KiranError, text);
+}
+
+# The name of a code: 1.1.0's for 1 to 7.
+#must_use
+#pure
+fn kiran_error_name(code): cstring {
+    match code {
+        KIRAN_ERR_NONE => { return "None"; }
+        KIRAN_ERR_ENTITY_NOT_FOUND => { return "EntityNotFound"; }
+        KIRAN_ERR_COMPONENT_NOT_FOUND => { return "ComponentNotFound"; }
+        KIRAN_ERR_RESOURCE_NOT_FOUND => { return "ResourceNotFound"; }
+        KIRAN_ERR_ENTITY_DESPAWNED => { return "EntityDespawned"; }
+        KIRAN_ERR_SCENE => { return "Scene"; }
+        KIRAN_ERR_RENDER => { return "Render"; }
+        KIRAN_ERR_OTHER => { return "Other"; }
+        KIRAN_ERR_OUT_OF_MEMORY => { return "OutOfMemory"; }
+        KIRAN_ERR_INVALID_ARGUMENT => { return "InvalidArgument"; }
+        _ => { return "Unknown"; }
+    }
+    return "Unknown";
+}
+
+# What stands in front of the message, for the codes that have one.
+#must_use
+#pure
+fn _kiran_error_lead(code): cstring {
+    match code {
+        KIRAN_ERR_RESOURCE_NOT_FOUND => { return "resource of type `"; }
+        KIRAN_ERR_SCENE => { return "scene error: "; }
+        KIRAN_ERR_RENDER => { return "render error: "; }
+        KIRAN_ERR_INVALID_ARGUMENT => { return "invalid argument: "; }
+        _ => { return ""; }
+    }
+    return "";
+}
+
+# Begins the error `code` in `err`, which is not 0, with `t` to add the message to, piece by piece. The caller then
+# returns `Err(code)`.
+fn _kiran_error_begin(err: *KiranError, code, t: *KiranText): i64 {
+    err.code = code;
+    err.entity = KIRAN_ENTITY_NONE;
+    _kiran_text_begin(t, kiran_error_text(err), _KIRAN_ERROR_TEXT);
+    return _kiran_text_cstr(t, _kiran_error_lead(code));
+}
+
+# Fails with `code` and the `n` bytes at `p` as its message: for a missing resource the name of its type.
+fn _kiran_fail_bytes(err: *KiranError, code, p, n): Result {
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, code, &t);
+        _kiran_text_bytes(&t, p, n);
+        if (code == KIRAN_ERR_RESOURCE_NOT_FOUND) { _kiran_text_cstr(&t, "` not found"); }
+    }
+    return Err(code);
+}
+
+# Fails with `code` and a C string as its message.
+fn _kiran_fail(err: *KiranError, code, message: cstring): Result {
+    return _kiran_fail_bytes(err, code, message, strlen(message));
+}
+
+# Fails because an allocation was refused.
+fn _kiran_fail_memory(err: *KiranError): Result { return _kiran_fail(err, KIRAN_ERR_OUT_OF_MEMORY, "out of memory"); }
+
+# Fails over an entity: KIRAN_ERR_ENTITY_NOT_FOUND, KIRAN_ERR_COMPONENT_NOT_FOUND or KIRAN_ERR_ENTITY_DESPAWNED.
+fn _kiran_fail_entity(err: *KiranError, code, entity): Result {
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, code, &t);
+        err.entity = entity;
+        var of = code == KIRAN_ERR_COMPONENT_NOT_FOUND;
+        if (of == 1) { _kiran_text_cstr(&t, "component not found for "); }
+        _kiran_text_cstr(&t, "entity Entity(");
+        _kiran_text_entity(&t, entity);
+        _kiran_text_cstr(&t, ")");
+        if (code == KIRAN_ERR_ENTITY_NOT_FOUND) { _kiran_text_cstr(&t, " does not exist"); }
+        if (code == KIRAN_ERR_ENTITY_DESPAWNED) { _kiran_text_cstr(&t, " has already been despawned"); }
+    }
+    return Err(code);
+}
