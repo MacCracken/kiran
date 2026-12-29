@@ -101,7 +101,7 @@
 ### Attack surface
 
 - File paths provided by scene files, scripts, or user input.
-- Asset file contents (images, audio, WASM modules, TOML scenes).
+- Asset file contents (images, audio, WASM modules, scenes).
 - Asset file size.
 
 ### Mitigations applied
@@ -124,7 +124,7 @@
   bugs in decoder libraries (image codecs, audio decoders). Kiran delegates
   decoding to soorat (rendering) and dhvani/shravan (audio); those crates
   own decoder security.
-- **Scene file injection.** A crafted TOML scene could reference paths
+- **Scene file injection.** A crafted scene could reference paths
   outside the asset directory. Mitigated by `validate_asset_path` being
   called on all path references, but only if the consumer consistently uses
   the validation API.

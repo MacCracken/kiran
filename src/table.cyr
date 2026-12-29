@@ -1,0 +1,416 @@
+# table.cyr — one table of a CYML or a TOML file on its way into kiran's records, and back. bayan does the reading:
+# it splits a CYML file into its entries, and refuses what is wrong in a header or in a TOML file. Here a value is
+# taken by its key and checked for its type, and a mistake is told with its line.
+#
+# What is asked for a value answers 1 when it is there, 0 when it is not, and -1 when it is there and wrong. After a
+# -1 the error is written, and `code` holds it.
+
+# `text` is the whole file, `len` bytes of it, and `head` with `head_len` the part that is TOML: a header of a CYML
+# file, or all of a TOML file. `table` is bayan's tree of the table that is being read, and `section` its name
+# inside of the thing it belongs to: "physics.collider", or "" for the thing itself.
+#
+# In a TOML file the things lie in lists, `[[entities]]` with `[[entities.children]]` in them. `list` is then the
+# name of the outer list and `trail` a vec with the place in each list down to the thing that is read. For CYML
+# `list` is "" and the trail empty. They only serve to find a line. All memory comes from `al`.
+struct KiranTable {
+    al; text; len; head; head_len; table; section: cstring; list: cstring; trail; code; err: *KiranError;
+}
+
+# ── where something stands ────────────────────
+
+# The first byte from p to before e that is no blank, or e.
+#must_use
+fn _kiran_table_blanks(p, e): i64 {
+    while (p < e && (load8(p) == 32 || load8(p) == 9)) { p = p + 1; }
+    return p;
+}
+
+# The byte after `what` when the bytes from p to before e begin with it, or 0.
+#must_use
+fn _kiran_table_after(p, e, what: cstring): i64 {
+    var n = strlen(what);
+    if (n > e - p || memeq(p, what, n) == 0) { return 0; }
+    return p + n;
+}
+
+# The byte after the name of the list `deep` levels down, `entities.children.children` for 3, or 0.
+#must_use
+fn _kiran_table_after_list(c: *KiranTable, p, e, deep): i64 {
+    p = _kiran_table_after(p, e, c.list);
+    for (var i = 1; i < deep && p != 0; i += 1) { p = _kiran_table_after(p, e, ".children"); }
+    return p;
+}
+
+# The byte after the text in quotes that begins at p.
+#must_use
+fn _kiran_table_after_quotes(p, e): i64 {
+    var mark = load8(p);
+    var three = p + 2 < e && load8(p + 1) == mark && load8(p + 2) == mark;
+    p = p + 1 + 2 * three;
+    while (p < e) {
+        var c = load8(p);
+        if (c == 92 && mark == 34) {                       # what is behind a \ in " " ends nothing
+            p = p + 2;
+            continue;
+        }
+        p = p + 1;
+        if (c != mark) { continue; }
+        if (three == 0) { return p; }
+        if (p + 1 < e && load8(p) == mark && load8(p + 1) == mark) {
+            p = p + 2;
+            while (p < e && load8(p) == mark) { p = p + 1; }     # up to two quotes may stand before the end
+            return p;
+        }
+    }
+    return e;
+}
+
+# The beginning of the line behind what stands at p, or e: a key with its value, which may take several lines, a header
+# or a comment. bayan has read all of it before, without a complaint.
+#must_use
+fn _kiran_table_next(p, e): i64 {
+    var deep = 0;
+    while (p < e) {
+        var c = load8(p);
+        if (c == 34 || c == 39) {                          # " or '
+            p = _kiran_table_after_quotes(p, e);
+            continue;
+        }
+        if (c == 35) {                                     # #
+            while (p < e && load8(p) != 10) { p = p + 1; }
+            continue;
+        }
+        if (c == 91 || c == 123) { deep = deep + 1; }      # [ {
+        if (c == 93 || c == 125) { deep = deep - 1; }      # ] }
+        p = p + 1;
+        if (c == 10 && deep == 0) { return p; }
+    }
+    return e;
+}
+
+# The line where the thing begins that is being read: behind its `[[..]]`, or the first of the header.
+#must_use
+fn _kiran_table_begin(c: *KiranTable): i64 {
+    var p = c.head;
+    var e = c.head + c.head_len;
+    for (var deep = 1; deep <= vec_len(c.trail); deep += 1) {
+        var left = vec_get(c.trail, deep - 1);             # so many of this list are before it
+        var q = p;
+        while (q < e) {
+            var r = _kiran_table_after(_kiran_table_blanks(q, e), e, "[[");
+            if (r != 0) { r = _kiran_table_after_list(c, r, e, deep); }
+            q = _kiran_table_next(q, e);
+            if (r == 0 || _kiran_table_after(r, e, "]]") == 0) { continue; }
+            if (left == 0) { break; }
+            left = left - 1;
+        }
+        if (q >= e) { return p; }                          # written in another way, as [{ .. }, { .. }]
+        p = q;
+    }
+    return p;
+}
+
+# Where `key = ` stands in the table that is being read, or 0: it may be inside of a { }, or in quotes.
+#must_use
+fn _kiran_table_find(c: *KiranTable, key: cstring): i64 {
+    var e = c.head + c.head_len;
+    var here = strlen(c.section) == 0;
+    var deep = vec_len(c.trail);
+    for (var p = _kiran_table_begin(c); p < e; p = _kiran_table_next(p, e)) {
+        var q = _kiran_table_blanks(p, e);
+        if (q < e && load8(q) == 91) {                     # [
+            here = 0;
+            var r = q + 1;
+            if (deep > 0) {
+                # Another thing of the list begins, or [entities.physics] and the like, which belong to this one. They
+                # may also stand behind its children.
+                if (r < e && load8(r) == 91) { r = r + 1; }
+                r = _kiran_table_after_list(c, r, e, deep);
+                if (r == 0 || _kiran_table_after(r, e, ".") == 0) { return 0; }
+                r = r + 1;
+            }
+            r = _kiran_table_after(r, e, c.section);
+            if (r != 0 && strlen(c.section) > 0) { here = _kiran_table_after(r, e, "]") != 0; }
+            continue;
+        }
+        if (here == 0) { continue; }
+        var r = _kiran_table_after(q, e, key);
+        if (r == 0) { continue; }
+        r = _kiran_table_blanks(r, e);
+        if (r < e && load8(r) == 61) { return q; }
+    }
+    return 0;
+}
+
+# ── mistakes ────────────────────
+
+# Fails at the byte p of the file: `line 3: `, `what`, and behind it the text `about`, or nothing for 0. Returns -1.
+fn _kiran_table_fail(c: *KiranTable, p, what: cstring, about: Str): i64 {
+    c.code = KIRAN_ERR_SCENE;
+    if (c.err == 0) { return -1; }
+    var line = 1;
+    for (var q = c.text; q < p; q += 1) { line = line + (load8(q) == 10); }
+    var t: KiranText;
+    _kiran_error_begin(c.err, KIRAN_ERR_SCENE, &t);
+    _kiran_text_cstr(&t, "line ");
+    _kiran_text_int(&t, line);
+    _kiran_text_cstr(&t, ": ");
+    _kiran_text_cstr(&t, what);
+    if (about != 0) { _kiran_text_bytes(&t, str_data(about), str_len(about)); }
+    return -1;
+}
+
+# Fails because an allocation was refused. Returns -1.
+fn _kiran_table_fail_memory(c: *KiranTable): i64 {
+    var t, code = _kiran_fail_memory(c.err);
+    c.code = code;
+    return -1;
+}
+
+# Fails at `key`, or where the thing begins, with `what` and `about`. Returns -1.
+fn _kiran_table_fail_at(c: *KiranTable, key: cstring, what: cstring, about: Str): i64 {
+    var p = _kiran_table_find(c, key);
+    if (p == 0) { p = _kiran_table_begin(c); }
+    return _kiran_table_fail(c, p, what, about);
+}
+
+# Fails because the value of `key` is not what it has to be. Returns -1.
+fn _kiran_table_fail_type(c: *KiranTable, key: cstring, what: cstring): i64 {
+    return _kiran_table_fail_at(c, key, what, str_from_a(c.al, key));
+}
+
+# ── tables ────────────────────
+
+# Reads the `n` bytes at `head`, which lie in the file, as TOML. Returns 1, or -1.
+fn _kiran_table_open(c: *KiranTable, head, n): i64 {
+    c.head = head;
+    c.head_len = n;
+    c.section = "";
+    var state: u8[64];                                     # bayan_json_parse_state_size() is 48
+    c.table = bayan_toml_v_parse_ctx_a(c.al, &state, head, n);
+    if (c.table != 0) { return 1; }
+    var why = bayan_toml_v_state_error(&state);
+    if (streq(why, "out of memory") == 1) { return _kiran_table_fail_memory(c); }
+    return _kiran_table_fail(c, head + bayan_toml_v_state_error_pos(&state), why, 0);
+}
+
+# Goes into the table `key` of the one that is being read, whose name in the thing is then `section`. Returns 1, 0
+# or -1.
+fn _kiran_table_into(c: *KiranTable, key: cstring, section: cstring): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(c.table, key);
+    if (v == 0) { return 0; }
+    if (bayan_json_v_is_obj(v) == false) { return _kiran_table_fail_type(c, key, "has to be a table: "); }
+    c.table = v;
+    c.section = section;
+    return 1;
+}
+
+# ── values ────────────────────
+
+# Whether v is a text. Dates are none, though bayan keeps them as such.
+#must_use
+fn _kiran_table_is_text(v): i64 { return bayan_json_v_is_str(v) == true && bayan_toml_v_datetime_kind(v) == 0; }
+
+# The text under `key` into `out`.
+fn _kiran_table_text(c: *KiranTable, key: cstring, out: *i64): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(c.table, key);
+    if (v == 0) { return 0; }
+    if (_kiran_table_is_text(v) == 0) { return _kiran_table_fail_type(c, key, "has to be a text in quotes: "); }
+    out[0] = bayan_json_v_str(v);
+    return 1;
+}
+
+# The texts under `key`, added to the vec `out`.
+fn _kiran_table_texts(c: *KiranTable, key: cstring, out): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(c.table, key);
+    if (v == 0) { return 0; }
+    var right = bayan_json_v_is_arr(v) == true;
+    for (var i = 0; i < bayan_json_v_arr_len(v) && right == 1; i += 1) {
+        var one = bayan_json_v_arr_get(v, i);
+        right = _kiran_table_is_text(one);
+        if (right == 1 && vec_push_a(c.al, out, bayan_json_v_str(one)) < 0) { return _kiran_table_fail_memory(c); }
+    }
+    if (right == 0) { return _kiran_table_fail_type(c, key, "has to be a list of texts in quotes: "); }
+    return 1;
+}
+
+# `true` or `false` under `key` into `out`, as 1 or 0.
+fn _kiran_table_flag(c: *KiranTable, key: cstring, out: *i64): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(c.table, key);
+    if (v == 0) { return 0; }
+    if (bayan_json_v_is_bool(v) == false) { return _kiran_table_fail_type(c, key, "has to be true or false: "); }
+    out[0] = bayan_json_v_bool(v);
+    return 1;
+}
+
+# Whether x lies exactly in the middle between two f32s: the other one is then as far from x as the one that x is
+# rounded to. For what is rounded to an infinity it says yes as well.
+#must_use
+fn _kiran_f32_middle(x: f64): i64 {
+    var off: f64 = x - f32_to(f32_from(x));
+    if (off == 0.0) { return 0; }
+    var other: f64 = x + off;
+    return f32_to(f32_from(other)) == other;
+}
+
+# UPSTREAM(L18) — the digits of number k under `key` as they stand in the file, a Str; 0 when they are not found,
+# and -1 when an allocation was refused. bayan's strict reader keeps the f64 of a number and not its text. The
+# simple one keeps the text, and is given this key alone.
+fn _kiran_table_digits(c: *KiranTable, key: cstring, k): i64 {
+    var p = _kiran_table_find(c, key);
+    if (p == 0) { return 0; }
+    var alone = str_new_a(c.al, p, _kiran_table_next(p, c.head + c.head_len) - p);
+    if (alone == 0) { return -1; }
+    var tables = bayan_toml_parse(alone);
+    if (tables == 0) { return -1; }
+    var raw = bayan_toml_get_by_cstr(bayan_toml_section_pairs(vec_get(tables, 0)), key);
+    if (raw == 0 || bayan_toml_is_array(raw) == false) { return raw; }
+    var all = bayan_toml_array_parse_a(c.al, raw);
+    if (all == 0) { return -1; }
+    if (k >= vec_len(all)) { return 0; }
+    return vec_get(all, k);
+}
+
+# The number v, which is number k under `key`, as the nearest f32, rounded once (C25). By way of the f64 it is rounded
+# twice, and that differs only where the f64 lies in the middle between two f32s: there the digits decide. Those of a
+# number inside of a { } are not found, and it keeps the neighbour that the f64 gives, which is within the limit. A
+# refused allocation is told in `c.code`.
+fn _kiran_table_f32(c: *KiranTable, key: cstring, k, v): f32 {
+    var x: f64 = _kiran_f64_of(bayan_json_v_float(v));
+    if (_kiran_f32_middle(x) == 0) { return f32_from(x); }
+    # What bayan's simple reader allocates belongs to this file as well. With threads running it cannot be led
+    # there, and stays on the heap.
+    var led = alloc_push(c.al);
+    var raw = _kiran_table_digits(c, key, k);
+    if (led == 0) { alloc_pop(); }
+    if (raw == 0) { return f32_from(x); }
+    var digits = 0;
+    if (raw != -1) { digits = alloc_via(c.al, str_len(raw) + 1); }
+    if (digits == 0) {
+        _kiran_table_fail_memory(c);
+        return f32_from(x);
+    }
+    var n = 0;
+    for (var i = 0; i < str_len(raw); i += 1) {
+        var b = load8(str_data(raw) + i);
+        store8(digits + n, b);
+        n = n + (b != 95);                                 # 1_000.5
+    }
+    # Only if they are the digits of this number.
+    if (f64_parse_n(digits, n) != bayan_json_v_float(v)) { return f32_from(x); }
+    return _kiran_f32_of(f32_parse_n(digits, n));
+}
+
+# The `n` numbers under `key`, as f64s into `wide` and as f32s into `narrow`; either may be 0. For n = 1 it is a
+# number, otherwise a list of exactly so many.
+fn _kiran_table_numbers(c: *KiranTable, key: cstring, n, wide: *f64, narrow: *f32): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(c.table, key);
+    if (v == 0) { return 0; }
+    var right = n == 1 || bayan_json_v_arr_len(v) == n;
+    for (var k = 0; k < n && right == 1; k += 1) {
+        var one = v;
+        if (n > 1) { one = bayan_json_v_arr_get(v, k); }
+        right = bayan_json_v_is_float(one) == true || bayan_json_v_is_int(one) == true;
+        if (right == 0) { break; }
+        if (wide != 0) { wide[k] = _kiran_f64_of(bayan_json_v_float(one)); }
+        if (narrow != 0) { narrow[k] = _kiran_table_f32(c, key, k, one); }
+    }
+    if (c.code != 0) { return -1; }
+    if (right == 1) { return 1; }
+    match n {
+        1 => { return _kiran_table_fail_type(c, key, "has to be a number: "); }
+        3 => { return _kiran_table_fail_type(c, key, "has to be a list of 3 numbers: "); }
+        _ => { return _kiran_table_fail_type(c, key, "has to be a list of 4 numbers: "); }
+    }
+    return -1;
+}
+
+# ── writing ────────────────────
+
+# A text that is being put together in the str_builder `sb`, through the Allocator `a`. `bad` is 1 once an
+# allocation was refused; then nothing is added any more.
+struct KiranWriter { a; sb; bad; }
+
+# Adds a C string.
+fn _kiran_put(w: *KiranWriter, s: cstring): i64 {
+    if (w.bad == 0 && str_builder_add_cstr_a(w.a, w.sb, s) < 0) { w.bad = 1; }
+    return 0;
+}
+
+# Adds the text `s` in quotes, with what TOML wants escaped.
+fn _kiran_put_quoted(w: *KiranWriter, s: Str): i64 {
+    if (w.bad == 1) { return 0; }
+    var body: Str = bayan_toml_escape_a(w.a, s);
+    if (body == 0) {
+        w.bad = 1;
+        return 0;
+    }
+    _kiran_put(w, "\"");
+    if (w.bad == 0 && str_builder_add_a(w.a, w.sb, body) < 0) { w.bad = 1; }
+    return _kiran_put(w, "\"");
+}
+
+# Adds `key = `.
+fn _kiran_put_key(w: *KiranWriter, key: cstring): i64 {
+    _kiran_put(w, key);
+    return _kiran_put(w, " = ");
+}
+
+# Adds `key = "text"` as a line.
+fn _kiran_put_text(w: *KiranWriter, key: cstring, s: Str): i64 {
+    _kiran_put_key(w, key);
+    _kiran_put_quoted(w, s);
+    return _kiran_put(w, "\n");
+}
+
+# Adds `key = ["a", "b"]` as a line, for the vec of texts `v`.
+fn _kiran_put_texts(w: *KiranWriter, key: cstring, v): i64 {
+    _kiran_put_key(w, key);
+    _kiran_put(w, "[");
+    for (var i = 0; i < vec_len(v); i += 1) {
+        if (i > 0) { _kiran_put(w, ", "); }
+        _kiran_put_quoted(w, vec_get(v, i));
+    }
+    return _kiran_put(w, "]\n");
+}
+
+# Adds `key = true` or `key = false` as a line.
+fn _kiran_put_flag(w: *KiranWriter, key: cstring, on): i64 {
+    _kiran_put_key(w, key);
+    if (on == 0) { return _kiran_put(w, "false\n"); }
+    return _kiran_put(w, "true\n");
+}
+
+# Adds the f64 x by the fewest digits that read back as the same.
+fn _kiran_put_f64(w: *KiranWriter, x: f64): i64 {
+    if (x != x) { return _kiran_put(w, "nan"); }
+    if (w.bad == 0 && fmt_float_debug_a(w.a, w.sb, x) < 0) { w.bad = 1; }
+    return 0;
+}
+
+# Adds the f32 x by the fewest digits that read back as the same.
+fn _kiran_put_f32(w: *KiranWriter, x: f32): i64 {
+    if (x != x) { return _kiran_put(w, "nan"); }
+    if (w.bad == 0 && fmt_f32_debug_a(w.a, w.sb, _kiran_f32_bits(x)) < 0) { w.bad = 1; }
+    return 0;
+}
+
+# Adds `key = 1.0` as a line, and for n above 1 `key = [1.0, 2.0]`: the f64s at `wide`, the f32s at `narrow`, or, with
+# both, the f64 where it rounds to the f32, and otherwise the f32.
+fn _kiran_put_numbers(w: *KiranWriter, key: cstring, n, wide: *f64, narrow: *f32): i64 {
+    _kiran_put_key(w, key);
+    if (n > 1) { _kiran_put(w, "["); }
+    for (var k = 0; k < n; k += 1) {
+        if (k > 0) { _kiran_put(w, ", "); }
+        var whole = narrow == 0;
+        if (whole == 0 && wide != 0) {
+            # The digits have to give the f32 as well, and those of a middle between two may give the other one.
+            var digits: u8[24];
+            var near: f32 = _kiran_f32_of(f32_parse_n(&digits, fmt_float_debug_buf(wide[k], &digits)));
+            whole = near == narrow[k];
+        }
+        if (whole == 1) { _kiran_put_f64(w, wide[k]); } else { _kiran_put_f32(w, narrow[k]); }
+    }
+    if (n > 1) { _kiran_put(w, "]"); }
+    return _kiran_put(w, "\n");
+}

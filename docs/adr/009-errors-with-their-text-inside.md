@@ -1,6 +1,6 @@
 # 009 — An error is a code, and its text lies in the caller's record
 
-**Status**: Accepted (phase 1.1)
+**Status**: Proposed. It was built in phase 1.1 without being put to the maintainer, and its wording is copied from 1.1.0
 **Date**: 2026-12-29
 
 ## Context

@@ -1,11 +1,13 @@
 # answers.cyr — what the port answers to the oracle: the program that scripts/oracle/sweep.py asks (the gate `truth`).
 # It reads calls from its standard input, a reference's name and its arguments as kind:bits, and prints the bits of
-# the results, or - for a function that is not ported yet. It gets each number exactly as its bits say, f32s as f64s.
+# the results, or - for a function that is not ported yet. It gets each number exactly as its bits say, f32s as f64s,
+# and a decimal as its text.
 
 const ARGS = 600;
 
 var arg: f64[ARGS];                                        # f: the f32 as an f64; d: the f64
 var word: i64[ARGS];                                       # i: the whole number; f and d: the bits
+var decimal = 0;                                           # s: the text, a Str
 var args = 0;
 var name = 0;
 var name_len = 0;
@@ -144,6 +146,67 @@ fn wides(): i64 {
     return 1;
 }
 
+# The one entity of a scene that is loaded from `text`, or 0.
+fn only(text: Str, format): *KiranEntityDef {
+    var t, v = kiran_scene_load(str_data(text), str_len(text), format, 0);
+    if (t == Err) { return _kiran_entity_def(0); }
+    var s: *KiranSceneDef = _kiran_scene_def(v);
+    return s.first;
+}
+
+# A scene file with `value` as the light of an entity, and as the first number of its place.
+fn scene_with(value: Str, begin: cstring): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, begin);
+    str_builder_add_cstr(sb, "light_intensity = ");
+    str_builder_add(sb, value);
+    str_builder_add_cstr(sb, "\nposition = [");
+    str_builder_add(sb, value);
+    str_builder_add_cstr(sb, ", 0, 0]\n");
+    return str_builder_build(sb);
+}
+
+# Scenes, in both formats. An answer is only given where they agree. Returns 1 when the call was for one.
+fn scenes(): i64 {
+    var narrow = asked("scene.number_f32");
+    var saved = asked("scene.saved");
+    if (narrow == 0 && saved == 0 && asked("scene.number_f64") == 0) { return 0; }
+    if (saved == 1) { decimal = str_from("0"); }
+    var entry = "[[entries]]\nkind = \"entity\"\nid = \"a\"\n";
+    var a: *KiranEntityDef = only(scene_with(decimal, entry), KIRAN_SCENE_CYML);
+    var b: *KiranEntityDef = only(scene_with(decimal, "[[entities]]\nname = \"a\"\n"), KIRAN_SCENE_TOML);
+    if (a == 0 || b == 0) { return put("i:0 i:0", 7) + 1; }
+    if (saved == 1) {
+        # A place that a program has set, written and loaded again.
+        var s: *KiranSceneDef = _kiran_scene_new(default_alloc());
+        var d: *KiranEntityDef = _kiran_scene_add(s, s.entities);
+        d.name = str_from("a");
+        d.placed = 1;
+        d.position32[0] = single(0);
+        _kiran_scene_hang(s, d, _kiran_entity_def(0));
+        var t, toml = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), 0);
+        var u, cyml = kiran_scene_write(s, KIRAN_SCENE_CYML, default_alloc(), 0);
+        if (t == Err || u == Err) { return put("i:0 i:0", 7) + 1; }
+        a = only(cyml, KIRAN_SCENE_CYML);
+        b = only(toml, KIRAN_SCENE_TOML);
+        if (a == 0 || b == 0) { return put("i:0 i:0", 7) + 1; }
+    }
+    var x = _kiran_f64_bits(a.position[0]);
+    var y = _kiran_f64_bits(b.position[0]);
+    if (narrow == 1 || saved == 1) {
+        x = _kiran_f32_bits(a.position32[0]);
+        y = _kiran_f32_bits(b.position32[0]);
+        if (narrow == 1 && _kiran_f32_bits(a.light_intensity) != x) { y = ~x; }
+        if (narrow == 1 && _kiran_f32_bits(b.light_intensity) != x) { y = ~x; }
+    }
+    if (narrow == 1 || saved == 1) { put("f:", 2); } else { put("d:", 2); }
+    if (x != y) { return put("i:0 i:0", 7) + 1; }            # which no reference has: the judge stops
+    put_hex(x);
+    put(" ", 1);
+    return 1;
+}
+
 # The digit that a character is, in hexadecimal.
 fn digit(c): i64 {
     if (c >= 97) { return c - 87; }
@@ -153,6 +216,10 @@ fn digit(c): i64 {
 # Reads one argument, the bytes from p to before e.
 fn read(p, e): i64 {
     var kind = load8(p);
+    if (kind == 115) {                                     # s
+        decimal = str_new(p + 2, e - p - 2);
+        return 0;
+    }
     var base = 16;
     if (kind == 105) { base = 10; }                        # i
     var v = 0;
@@ -197,7 +264,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        if (sums() == 0 && wides() == 0) { put("-", 1); }
+        if (sums() == 0 && wides() == 0 && scenes() == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;
     }

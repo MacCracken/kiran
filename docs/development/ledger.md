@@ -13,8 +13,8 @@
 | 3.1 | 0 of 30 | 0 of 57 |  |  |  |
 | 3.2 | 0 of 13 | 0 of 6 |  |  |  |
 | 4.1 | 0 of 20 | 0 of 14 |  |  |  |
-| 4.2 | 0 of 34 | 0 of 25 |  |  | 0 of 1 |
-| 4.3 | 0 of 41 | 0 of 25 |  |  | 0 of 1 |
+| 4.2 | 11 of 34 | 9 of 25 |  |  | 0 of 1 |
+| 4.3 | 2 of 41 | 0 of 25 |  |  | 1 of 1 |
 | 5.1 | 0 of 33 | 0 of 46 |  |  | 0 of 1 |
 | 5.2 | 0 of 39 | 0 of 49 |  |  |  |
 | 5.3 | 0 of 22 | 0 of 32 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 0 of 119 | 0 of 8 |  |
-| **All** | 0 of 752 | 2 of 911 | 0 of 119 | 0 of 8 | 0 of 4 |
+| 11.1 |  |  | 3 of 119 | 0 of 8 |  |
+| **All** | 13 of 752 | 11 of 911 | 3 of 119 | 0 of 8 | 1 of 4 |
 
 ## Not carried
 
@@ -587,36 +587,36 @@
 | `src/render.rs` | `controllers_accept_odd_limits` | 5.2 |  |
 | `src/render.rs` | `right_matches_cross_product` | 5.2 |  |
 | `src/render.rs` | `doc 65` | 5.2 |  |
-| `src/scene.rs` | `load_scene_basic` | 4.2 |  |
-| `src/scene.rs` | `load_scene_entity_fields` | 4.2 |  |
-| `src/scene.rs` | `load_scene_invalid_toml` | 4.2 |  |
-| `src/scene.rs` | `load_scene_missing_name` | 4.2 |  |
+| `src/scene.rs` | `load_scene_basic` | 4.2 | `tests/scene.tcyr:117` |
+| `src/scene.rs` | `load_scene_entity_fields` | 4.2 | `tests/scene.tcyr:117` |
+| `src/scene.rs` | `load_scene_invalid_toml` | 4.2 | `tests/scene.tcyr:117` |
+| `src/scene.rs` | `load_scene_missing_name` | 4.2 | `tests/scene.tcyr:117` |
 | `src/scene.rs` | `spawn_scene_entities` | 4.2 |  |
 | `src/scene.rs` | `spawn_scene_components` | 4.2 |  |
 | `src/scene.rs` | `spawn_empty_scene` | 4.2 |  |
-| `src/scene.rs` | `scene_roundtrip_toml` | 4.3 |  |
+| `src/scene.rs` | `scene_roundtrip_toml` | 4.3 | `tests/scene.tcyr:119` |
 | `src/scene.rs` | `spawn_scene_tags_absent` | 4.2 |  |
 | `src/scene.rs` | `unicode_entity_names` | 4.2 |  |
-| `src/scene.rs` | `scene_default_position` | 4.2 |  |
+| `src/scene.rs` | `scene_default_position` | 4.2 | `tests/scene.tcyr:118` |
 | `src/scene.rs` | `set_parent_creates_relationship` | 4.1 |  |
 | `src/scene.rs` | `set_parent_reparent` | 4.1 |  |
 | `src/scene.rs` | `remove_parent_clears` | 4.1 |  |
 | `src/scene.rs` | `multiple_children` | 4.1 |  |
 | `src/scene.rs` | `scene_with_material` | 4.2 |  |
-| `src/scene.rs` | `material_default` | 4.2 |  |
+| `src/scene.rs` | `material_default` | 4.2 | `tests/scene.tcyr:119` |
 | `src/scene.rs` | `scene_with_children` | 4.2 |  |
 | `src/scene.rs` | `prefab_template` | 4.2 |  |
 | `src/scene.rs` | `prefab_entity_overrides` | 4.2 |  |
 | `src/scene.rs` | `unknown_prefab_ignored` | 4.2 |  |
 | `src/scene.rs` | `prefab_with_children` | 4.2 |  |
 | `src/scene.rs` | `deep_hierarchy` | 4.2 |  |
-| `src/scene.rs` | `serialization_skips_empty_fields` | 4.3 |  |
-| `src/scene.rs` | `scene_with_sound` | 4.2 |  |
-| `src/scene.rs` | `sound_def_defaults` | 4.2 |  |
-| `src/scene.rs` | `scene_with_physics` | 4.2 |  |
-| `src/scene.rs` | `scene_physics_capsule` | 4.2 |  |
+| `src/scene.rs` | `serialization_skips_empty_fields` | 4.3 | `tests/scene.tcyr:119` |
+| `src/scene.rs` | `scene_with_sound` | 4.2 | `tests/scene.tcyr:118` |
+| `src/scene.rs` | `sound_def_defaults` | 4.2 | `tests/scene.tcyr:118` |
+| `src/scene.rs` | `scene_with_physics` | 4.2 | `tests/scene.tcyr:118` |
+| `src/scene.rs` | `scene_physics_capsule` | 4.2 | `tests/scene.tcyr:119` |
 | `src/scene.rs` | `full_featured_entity` | 4.2 |  |
-| `src/scene.rs` | `scene_definition_partial_eq` | 4.2 |  |
+| `src/scene.rs` | `scene_definition_partial_eq` | 4.2 | `tests/scene.tcyr:120` |
 | `src/scene.rs` | `toml_driven_physics_spawn` | 6.1 |  |
 | `src/scene.rs` | `toml_driven_physics_capsule_and_kinematic` | 6.1 |  |
 | `src/scene.rs` | `toml_driven_physics_segment` | 6.1 |  |
@@ -1539,17 +1539,17 @@
 | `src/render.rs` | `NullRenderer::default` | 5.2 |  |
 | `src/render.rs` | `NullRenderer::new` | 5.2 |  |
 | `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 |  |
-| `src/scene.rs` | `SceneDefinition` | 4.2 |  |
+| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:75` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 |  |
-| `src/scene.rs` | `EntityDef` | 4.2 |  |
+| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:63` |
 | `src/scene.rs` | `EntityDef::json` | 4.2 |  |
-| `src/scene.rs` | `PhysicsDef` | 4.2 |  |
+| `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:48` |
 | `src/scene.rs` | `PhysicsDef::json` | 4.2 |  |
-| `src/scene.rs` | `ColliderDef` | 4.2 |  |
+| `src/scene.rs` | `ColliderDef` | 4.2 | `src/scene.cyr:48` |
 | `src/scene.rs` | `ColliderDef::json` | 4.2 |  |
-| `src/scene.rs` | `SoundDef` | 4.2 |  |
+| `src/scene.rs` | `SoundDef` | 4.2 | `src/scene.cyr:34` |
 | `src/scene.rs` | `SoundDef::json` | 4.2 |  |
-| `src/scene.rs` | `PrefabDef` | 4.2 |  |
+| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:63` |
 | `src/scene.rs` | `PrefabDef::json` | 4.2 |  |
 | `src/scene.rs` | `Position` | 4.2 |  |
 | `src/scene.rs` | `Transform` | 4.1 |  |
@@ -1566,14 +1566,14 @@
 | `src/scene.rs` | `Tags` | 4.2 |  |
 | `src/scene.rs` | `Parent` | 4.1 |  |
 | `src/scene.rs` | `Children` | 4.1 |  |
-| `src/scene.rs` | `Material` | 4.2 |  |
+| `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:30` |
 | `src/scene.rs` | `Material::json` | 4.2 |  |
-| `src/scene.rs` | `Material::default` | 4.2 |  |
+| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:104` |
 | `src/scene.rs` | `Material::to_material_uniforms` | 8.1 |  |
 | `src/scene.rs` | `set_parent` | 4.1 |  |
 | `src/scene.rs` | `despawn_recursive` | 4.1 |  |
 | `src/scene.rs` | `remove_parent` | 4.1 |  |
-| `src/scene.rs` | `load_scene` | 4.2 |  |
+| `src/scene.rs` | `load_scene` | 4.2 | `src/scene.cyr:22` |
 | `src/scene.rs` | `load_scene_file` | 4.2 |  |
 | `src/scene.rs` | `validate_scene` | 4.2 |  |
 | `src/scene.rs` | `save_scene` | 4.3 |  |
@@ -1769,11 +1769,11 @@
 | `benches/engine.rs` | `world/spawn_100_entities` | 11.1 |  |
 | `benches/engine.rs` | `world/despawn_with_components` | 11.1 |  |
 | `benches/engine.rs` | `world/iterate_components` | 11.1 |  |
-| `benches/engine.rs` | `scene/load_10_entities` | 11.1 |  |
-| `benches/engine.rs` | `scene/load_100_entities` | 11.1 |  |
+| `benches/engine.rs` | `scene/load_10_entities` | 11.1 | `tests/scene.bcyr:2` |
+| `benches/engine.rs` | `scene/load_100_entities` | 11.1 | `tests/scene.bcyr:2` |
 | `benches/engine.rs` | `scene/spawn_10_entities` | 11.1 |  |
 | `benches/engine.rs` | `scene/spawn_100_entities` | 11.1 |  |
-| `benches/engine.rs` | `scene/scene_serialize` | 11.1 |  |
+| `benches/engine.rs` | `scene/scene_serialize` | 11.1 | `tests/scene.bcyr:2` |
 | `benches/engine.rs` | `input/process_key_event` | 11.1 |  |
 | `benches/engine.rs` | `input/query_key_state` | 11.1 |  |
 | `benches/engine.rs` | `input/clear_frame` | 11.1 |  |
@@ -1877,5 +1877,5 @@
 |---|---|---|---|
 | `fuzz/fuzz_targets/fuzz_asset_path.rs` | `fuzz_asset_path` | 4.2 |  |
 | `fuzz/fuzz_targets/fuzz_input.rs` | `fuzz_input` | 5.1 |  |
-| `fuzz/fuzz_targets/fuzz_scene_load.rs` | `fuzz_scene_load` | 4.3 |  |
+| `fuzz/fuzz_targets/fuzz_scene_load.rs` | `fuzz_scene_load` | 4.3 | `tests/scene.fcyr:3` |
 | `fuzz/fuzz_targets/fuzz_world.rs` | `fuzz_world` | 2.3 |  |

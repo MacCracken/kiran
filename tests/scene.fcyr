@@ -1,0 +1,133 @@
+# scene.fcyr — scene files with random damage, in both formats. A file is refused or loaded, and what is loaded can be
+# written and loads again as the same scene.
+# rust fuzz/fuzz_targets/fuzz_scene_load.rs: fuzz_scene_load
+
+const ROUNDS = 6000;
+
+var state = 88172645463325252;
+var loaded = 0;
+var lost = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# What the files are made of.
+fn piece(i): cstring {
+    match i {
+        0 => { return "[[entries]]\n"; }
+        1 => { return "kind = \"entity\"\n"; }
+        2 => { return "kind = \"prefab\"\n"; }
+        3 => { return "---\n"; }
+        4 => { return "[[entities]]\n"; }
+        5 => { return "[[entities.children]]\n"; }
+        6 => { return "[[prefabs]]\n"; }
+        7 => { return "position = [1, 2.5, -3e-4]\n"; }
+        8 => { return "position = [1.0000000596046447753906250000001, nan, inf]\n"; }
+        9 => { return "[material]\nmetallic = 0.1\n"; }
+        10 => { return "[entities.material]\nmetallic = 0.1\n"; }
+        11 => { return "[physics]\nbody_type = \"static\"\n[physics.collider]\nshape = \"ball\"\n"; }
+        12 => { return "physics = { body_type = \"static\", collider = { shape = \"ball\" } }\n"; }
+        13 => { return "sound = { source = \"a\", volume = 1.0000000596046447753906250000001 }\n"; }
+        14 => { return "tags = [\"a\", \"b\"]\n"; }
+        15 => { return "主人公 walks.\n"; }
+        16 => { return "text = \"\"\"a\n[[entries]]\n---\nb\"\"\"\n"; }
+        _ => { return "\n"; }
+    }
+    return "";
+}
+
+# Adds `key = "x"`, x one of a few letters.
+fn letter(sb, key: cstring): i64 {
+    str_builder_add_cstr(sb, key);
+    str_builder_add_cstr(sb, " = \"");
+    if (below(9) > 0) { str_builder_putc(sb, 97 + below(5)); }
+    return str_builder_add_cstr(sb, "\"\n");
+}
+
+# A file of `format` in which entries are mostly right.
+fn file(format): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    var things = below(6);
+    for (var i = 0; i < things; i += 1) {
+        if (format == KIRAN_SCENE_CYML) {
+            str_builder_add_cstr(sb, piece(0));
+            str_builder_add_cstr(sb, piece(1 + (below(5) == 0)));
+            letter(sb, "id");
+            if (below(3) == 0) { letter(sb, "parent"); }
+        } else {
+            str_builder_add_cstr(sb, piece(4 + (i > 0 && below(2) == 0)));
+            letter(sb, "name");
+            if (below(3) == 0) { letter(sb, "id"); }
+        }
+        var more = below(4);
+        for (var k = 0; k < more; k += 1) { str_builder_add_cstr(sb, piece(below(18))); }
+    }
+    return str_builder_build(sb);
+}
+
+# Loads the `n` bytes at `text` and holds what is loaded against itself.
+fn try(text, n, format): i64 {
+    var err: KiranError;
+    var t, v = kiran_scene_load(text, n, format, &err);
+    if (t == Err) { return 0; }
+    loaded = loaded + 1;
+    var s: *KiranSceneDef = _kiran_scene_def(v);
+    for (var to = 0; to < 2; to += 1) {
+        var u, one = kiran_scene_write(s, to, default_alloc(), &err);
+        if (u == Err) { continue; }                        # a text with [[entries]] in it
+        var w, z = kiran_scene_load(str_data(one), str_len(one), to, &err);
+        if (w == Err) {
+            lost = lost + 1;
+            println(kiran_error_text(&err));
+            print(str_data(one), str_len(one));
+            continue;
+        }
+        var again: *KiranSceneDef = _kiran_scene_def(z);
+        var x, two = kiran_scene_write(again, to, default_alloc(), &err);
+        if (x == Err || str_eq(one, two) == 0) {
+            lost = lost + 1;
+            print(str_data(one), str_len(one));
+            println("=== from");
+            print(text, n);
+        }
+        kiran_scene_free(again);
+    }
+    kiran_scene_free(s);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    for (var i = 0; i < ROUNDS; i += 1) {
+        var format = below(2);
+        var text: Str = file(format);
+        # The very bytes, with nothing behind them: a read past the end is seen.
+        var n = str_len(text);
+        var hits = below(4);
+        var block = fl_alloc(n);
+        memcpy(block, str_data(text), n);
+        for (var k = 1; k < hits; k += 1) {
+            if (below(2) == 0) { store8(block + below(n), below(256)); } else { n = n - below(n); }
+        }
+        var cut = fl_alloc(n);
+        memcpy(cut, block, n);
+        fl_free(block);
+        try(cut, n, format);
+        fl_free(cut);
+        alloc_reset();
+    }
+    assert(loaded > ROUNDS / 10, "enough of them load");
+    assert_eq(lost, 0, "and none is another one after it was written");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

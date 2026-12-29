@@ -22,6 +22,20 @@ fn main(): i64 {
     var w: KiranWide;
     _kiran_wide_product_of(&w, 1.5, 2.0);
     if (_kiran_wide_f64(&w) != 3.0) { return 4; }
+    # Scenes, one that loads and one that doesn't: after the first few no memory is taken any more, but for the 96 bytes
+    # that the stdlib keeps of each arena. A suite can't see that, since tests are built with poisoned memory.
+    var good = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n---\nHello\n";
+    var bad = "name = \"S\"\n[[entities]]\nname = 5\n";
+    var used = 0;
+    for (var i = 0; i < 110; i += 1) {
+        if (i == 10) { used = alloc_used(); }
+        var u, scene = kiran_scene_load(good, strlen(good), KIRAN_SCENE_CYML, &err);
+        if (u == Err) { return 5; }
+        kiran_scene_free(scene);
+        u, scene = kiran_scene_load(bad, strlen(bad), KIRAN_SCENE_TOML, &err);
+        if (u == Ok) { return 6; }
+    }
+    if (alloc_used() - used > 200 * 96) { return 7; }
     return 0;
 }
 

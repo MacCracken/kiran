@@ -1,9 +1,9 @@
 # Kiran Architecture
 
 > This describes the Rust crate 1.1.0, which is being ported ([port plan](../development/kiran-port-plan.md)). What changes in 2.0.0: components have registered ids
-> ([ADR 007](../adr/007-component-ids-and-order.md)), each feature is a bundle of its own (plan §4.1), and there is no `full`. The page is rewritten as the modules arrive.
+> ([ADR 007](../adr/007-component-ids-and-order.md)), scenes are CYML or TOML, read by bayan ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)), each feature is a bundle of its own (plan §4.1), and there is no `full`. The page is rewritten as the modules arrive.
 >
-> There so far, in the order in which `cyrius.cyml` lists them, each using only those before it: `text.cyr` (texts of a limited length), `error.cyr` (codes, texts and the `Err` that every module returns), `memory.cyr` (memory that grows and is given back), `sum.cyr` (sums without any error, for all that adds up from frame to frame), `wide.cyr` (triple-doubles, for what is rounded once at the end) and `log.cyr` (events, under `-D KIRAN_LOGGING`).
+> There so far, in the order in which `cyrius.cyml` lists them, each using only those before it: `text.cyr` (texts of a limited length), `error.cyr` (codes, texts and the `Err` that every module returns), `memory.cyr` (memory that grows and is given back), `sum.cyr` (sums without any error, for all that adds up from frame to frame), `wide.cyr` (triple-doubles, for what is rounded once at the end), `table.cyr` (values out of a CYML or TOML file, with the line of a mistake, and back), `scene.cyr` (a scene file as records, loaded and written in both formats) and `log.cyr` (events, under `-D KIRAN_LOGGING`).
 
 ## Overview
 
@@ -15,7 +15,7 @@ Kiran is an AI-native game engine that orchestrates AGNOS shared crates into a u
 src/
 ├── Core (always available)
 │   ├── world.rs       — ECS world, Entity, EntityAllocator, GameClock, EventBus, Scheduler
-│   ├── scene.rs       — TOML scene format, hierarchy, prefabs, materials, spawning
+│   ├── scene.rs       — scene format, hierarchy, prefabs, materials, spawning
 │   ├── input.rs       — KeyCode, MouseButton, InputState, edge-triggered queries
 │   ├── render.rs      — Renderer trait, Camera, controllers (Orbit/Fly/Follow), NullRenderer
 │   ├── reload.rs      — FileWatcher, SceneReloader, ShaderReloader, apply_scene_diff
@@ -67,7 +67,7 @@ src/
 ## Data Flow
 
 ```
-Scene TOML → load_scene() → spawn_scene() → World (entities + components)
+Scene file → load_scene() → spawn_scene() → World (entities + components)
                                                 ↓
                                            Scheduler.run()
                                                 ↓
@@ -114,7 +114,7 @@ Scene TOML → load_scene() → spawn_scene() → World (entities + components)
 |-------|---------|
 | hisab | Math types (Vec3, Mat4, Quat) via glam re-exports |
 | serde + serde_json | Serialization |
-| toml | Scene file format |
+| toml | Scene file format; in 2.0.0 bayan |
 | anyhow + thiserror | Error handling |
 | tracing | Structured logging |
 | crossbeam-channel | Lock-free message passing |

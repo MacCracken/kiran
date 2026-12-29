@@ -22,13 +22,14 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | ADR | Title | Status |
 |---|---|---|
 | [001](001-ecs-vec-arena.md) | Vec arena storage for ECS components | Accepted; amended by 007 |
-| [002](002-toml-scene-format.md) | TOML for scene serialization | Accepted |
+| [002](002-toml-scene-format.md) | TOML for scene serialization | Accepted; 010 adds CYML |
 | [003](003-wasm-scripting-sandbox.md) | WASM via kavach/wasmtime for the scripting sandbox | Accepted; the sandbox superseded by 005 |
 | [004](004-feature-gate-isolation.md) | Strict feature gate isolation | Accepted; bundles take the place of gates |
 | [005](005-cyrius-port.md) | Port to Cyrius as 2.0.0 | Accepted |
 | [006](006-one-error-limit.md) | One error limit for every function | Accepted |
 | [007](007-component-ids-and-order.md) | Components have registered ids, and every order is written down | Accepted |
 | [008](008-exact-running-sums.md) | Running sums are exact | Accepted |
-| [009](009-errors-with-their-text-inside.md) | An error is a code, and its text lies in the caller's record | Accepted |
+| [009](009-errors-with-their-text-inside.md) | An error is a code, and its text lies in the caller's record | Proposed |
+| [010](010-scenes-in-cyml-and-toml.md) | Scenes are CYML or TOML | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

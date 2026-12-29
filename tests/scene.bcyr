@@ -1,0 +1,84 @@
+# scene.bcyr — what loading and writing a scene costs, in TOML as 1.1.0's benches have it, and the same scene in CYML.
+# rust benches/engine.rs: scene/load_10_entities, scene/load_100_entities, scene/scene_serialize
+
+var small = 0;                                             # 10 entities in TOML, a Str
+var large = 0;                                             # 100
+var small_cyml = 0;                                        # the same two in CYML
+var large_cyml = 0;
+var scene = 0;                                             # the 100, loaded
+
+# A scene of `n` entities in a grid.
+fn grid(n, cyml): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"Bench Scene\"\n");
+    for (var i = 0; i < n; i += 1) {
+        if (cyml == 1) {
+            str_builder_add_cstr(sb, "[[entries]]\nkind = \"entity\"\nid = \"Entity");
+        } else {
+            str_builder_add_cstr(sb, "\n[[entities]]\nname = \"Entity");
+        }
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\"\nposition = [");
+        str_builder_add_int(sb, i % 10);
+        str_builder_add_cstr(sb, ".0, ");
+        str_builder_add_int(sb, i / 10);
+        str_builder_add_cstr(sb, ".0, 0.0]\n");
+    }
+    return str_builder_build(sb);
+}
+
+# Loads it and drops it again.
+fn load(text: Str, format) {
+    var t, s = kiran_scene_load(str_data(text), str_len(text), format, 0);
+    return kiran_scene_free(s);
+}
+
+# See load.
+fn load_10() { return load(small, KIRAN_SCENE_TOML); }
+# See load.
+fn load_100() { return load(large, KIRAN_SCENE_TOML); }
+# See load.
+fn load_10_cyml() { return load(small_cyml, KIRAN_SCENE_CYML); }
+# See load.
+fn load_100_cyml() { return load(large_cyml, KIRAN_SCENE_CYML); }
+
+# Writes the 100.
+fn write(format) {
+    var al = arena_allocator_growable(65536);
+    var t, out = kiran_scene_write(scene, format, al, 0);
+    return arena_free(allocator_state(al));
+}
+
+# See write.
+fn write_100() { return write(KIRAN_SCENE_TOML); }
+# See write.
+fn write_100_cyml() { return write(KIRAN_SCENE_CYML); }
+
+# Runs one and says what it took.
+fn measure(name: cstring, what) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, 10, 40);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    small = grid(10, 0);
+    large = grid(100, 0);
+    small_cyml = grid(10, 1);
+    large_cyml = grid(100, 1);
+    var t, s = kiran_scene_load(str_data(large), str_len(large), KIRAN_SCENE_TOML, 0);
+    if (t == Err) { return 1; }
+    scene = s;
+    measure("scene/load_10_entities", &load_10);
+    measure("scene/load_100_entities", &load_100);
+    measure("scene/scene_serialize", &write_100);
+    measure("scene/load_10_entities_cyml", &load_10_cyml);
+    measure("scene/load_100_entities_cyml", &load_100_cyml);
+    measure("scene/write_100_entities_cyml", &write_100_cyml);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -1,6 +1,6 @@
 # 002 — TOML for Scene Serialization
 
-## Status: Accepted
+## Status: Accepted; since [010](010-scenes-in-cyml-and-toml.md) a scene can also be CYML, and in 2.0.0 bayan reads both
 
 ## Context
 

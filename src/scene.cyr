@@ -1,0 +1,754 @@
+# scene.cyr — what a scene file says, as records: loaded from CYML or TOML, and written as either (ADR 010). What a
+# scene holds is the same in both, and so are the records; only the layout differs. Putting a scene into a world is
+# not here.
+#
+#     var err: KiranError;
+#     var t, scene = kiran_scene_load(text, len, KIRAN_SCENE_CYML, &err);
+#     if (t == Err) { println(kiran_error_text(&err)); }
+#     ...
+#     kiran_scene_free(scene);
+#
+# A scene owns all its memory. A `Str` in it may be 0 where it says so.
+
+# The two kinds of files.
+enum KiranSceneFormat {
+    # A list: an entry for each prefab and entity, children by the id of their parent, and texts below `---`.
+    KIRAN_SCENE_CYML = 0;
+    # 1.1.0's: `[[prefabs]]`, `[[entities]]`, and `[[entities.children]]` inside of their parent.
+    KIRAN_SCENE_TOML = 1;
+}
+
+# The most bytes that a scene file may have, 1.1.0's limit.
+# rust src/scene.rs: load_scene
+const KIRAN_SCENE_BYTES_MOST = 10485760;
+
+# How many levels of entities a TOML scene is written with. bayan reads 128 tables and lists inside of each other:
+# two for each level, and up to three for the details of an entity. In CYML there is no limit.
+const KIRAN_SCENE_TOML_LEVELS = 62;
+
+# How a surface looks. `texture` is the path of a picture, or 0.
+# rust src/scene.rs: Material
+struct KiranMaterial { color: f32[4]; texture: Str; metallic: f32; roughness: f32; }
+
+# A sound that an entity makes. `spatial` and `looping` are 0 or 1.
+# rust src/scene.rs: SoundDef
+struct KiranSoundDef { source: Str; volume: f32; spatial; looping; }
+
+# Which sizes of a collider the file gives.
+enum KiranColliderHas {
+    KIRAN_COLLIDER_RADIUS = 1;
+    KIRAN_COLLIDER_HALF_HEIGHT = 2;
+    KIRAN_COLLIDER_HALF_EXTENTS = 4;
+    KIRAN_COLLIDER_POINT_A = 8;
+    KIRAN_COLLIDER_POINT_B = 16;
+}
+
+# The body of an entity and the shape it collides with: "ball", "box", "capsule" or "segment". `has` is a sum of
+# KIRAN_COLLIDER_*; a size that it doesn't have is 0.
+# rust src/scene.rs: PhysicsDef, ColliderDef
+struct KiranPhysicsDef {
+    body_type: Str;
+    shape: Str;
+    has;
+    radius: f64; half_height: f64; half_extents: f64[3]; point_a: f64[3]; point_b: f64[3];
+}
+
+# An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics.
+#
+# `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
+# is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none. `placed` is 1 when the file
+# gives a position. That is there twice, each rounded once from the decimal: as f64s for a body, and as f32s for
+# what is drawn (C5). `lit` is 1 when it has a light. `up` is its parent, or 0. `first` is its first child and
+# `next` its next sibling, in the order of the file.
+# rust src/scene.rs: EntityDef, PrefabDef
+struct KiranEntityDef {
+    id: Str; name: Str; prefab: Str; text: Str; tags;
+    material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef;
+    position: f64[3]; position32: f32[3]; placed;
+    light_intensity: f32; lit;
+    up: *KiranEntityDef; first: *KiranEntityDef; next: *KiranEntityDef;
+    last; parent: Str; at; at_len; mark;                   # while it is loaded or written
+}
+
+# A scene. `description` may be empty. `prefabs` and `entities` are vecs of KiranEntityDef in the order of the file,
+# children among the others, and `first` is the first entity that has no parent.
+# rust src/scene.rs: SceneDefinition
+struct KiranSceneDef {
+    al; name: Str; description: Str; prefabs; entities; first: *KiranEntityDef;
+    last; prefab_ids; entity_ids;
+}
+
+# ── records ────────────────────
+
+# An address as one of these records.
+#inline
+fn _kiran_entity_def(p): *KiranEntityDef { return p; }
+#inline
+fn _kiran_scene_def(p): *KiranSceneDef { return p; }
+#inline
+fn _kiran_material(p): *KiranMaterial { return p; }
+#inline
+fn _kiran_sound_def(p): *KiranSoundDef { return p; }
+#inline
+fn _kiran_physics_def(p): *KiranPhysicsDef { return p; }
+
+# `size` bytes of zeros from `al`, or 0.
+#must_use
+fn _kiran_zeros(al, size): i64 {
+    var p = alloc_via(al, size);
+    if (p != 0) { memset(p, 0, size); }
+    return p;
+}
+
+# White, neither metal nor mirror: 1.1.0's default.
+# rust src/scene.rs: Material::default
+fn kiran_material_default(m: *KiranMaterial): i64 {
+    for (var k = 0; k < 4; k += 1) { m.color[k] = f32_from(1.0); }
+    m.texture = 0;
+    m.metallic = f32_from(0.0);
+    m.roughness = f32_from(0.5);
+    return 0;
+}
+
+# An empty scene in the memory of `al`, or 0.
+#must_use
+fn _kiran_scene_new(al): *KiranSceneDef {
+    var s: *KiranSceneDef = _kiran_scene_def(_kiran_zeros(al, sizeof(KiranSceneDef)));
+    if (s == 0) { return s; }
+    s.al = al;
+    s.name = str_from_a(al, "");
+    s.description = s.name;
+    s.prefabs = vec_new_a(al);
+    s.entities = vec_new_a(al);
+    s.prefab_ids = map_new_str_a(al);
+    s.entity_ids = map_new_str_a(al);
+    if (s.name == 0 || s.prefabs == 0 || s.entities == 0 || s.prefab_ids == 0 || s.entity_ids == 0) {
+        return _kiran_scene_def(0);
+    }
+    return s;
+}
+
+# Adds an entity or a prefab with nothing in it at the end of the vec `list`, or returns 0.
+#must_use
+fn _kiran_scene_add(s: *KiranSceneDef, list): *KiranEntityDef {
+    var d: *KiranEntityDef = _kiran_entity_def(_kiran_zeros(s.al, sizeof(KiranEntityDef)));
+    if (d == 0) { return d; }
+    d.tags = vec_new_a(s.al);
+    if (d.tags == 0 || vec_push_a(s.al, list, d) < 0) { return _kiran_entity_def(0); }
+    return d;
+}
+
+# Puts d behind the other children of `up`, or behind the entities without a parent.
+fn _kiran_scene_hang(s: *KiranSceneDef, d: *KiranEntityDef, up: *KiranEntityDef): i64 {
+    d.up = up;
+    var before: *KiranEntityDef = _kiran_entity_def(s.last);
+    if (up != 0) { before = _kiran_entity_def(up.last); }
+    if (before != 0) { before.next = d; }
+    if (up != 0) {
+        if (before == 0) { up.first = d; }
+        up.last = d;
+        return 0;
+    }
+    if (before == 0) { s.first = d; }
+    s.last = d;
+    return 0;
+}
+
+# Gives the scene's memory back. Nothing of it may be used after that.
+fn kiran_scene_free(s: *KiranSceneDef): i64 {
+    if (s == 0) { return 0; }
+    return arena_free(allocator_state(s.al));
+}
+
+# The entity with this id, or 0.
+#must_use
+fn kiran_scene_entity(s: *KiranSceneDef, id: Str): *KiranEntityDef {
+    return _kiran_entity_def(map_get(s.entity_ids, id));
+}
+
+# The prefab with this id, which in a TOML file is its name, or 0.
+#must_use
+fn kiran_scene_prefab(s: *KiranSceneDef, id: Str): *KiranEntityDef {
+    return _kiran_entity_def(map_get(s.prefab_ids, id));
+}
+
+# ── what both kinds of files have ────────────────────
+# These return 1, or -1 with the error in `c`.
+
+# A text that has to be there.
+fn _kiran_scene_needs(c: *KiranTable, key: cstring, out: *i64): i64 {
+    var got = _kiran_table_text(c, key, out);
+    if (got != 0) { return got; }
+    return _kiran_table_fail_type(c, key, "missing: ");
+}
+
+# Reads [material].
+fn _kiran_scene_read_material(c: *KiranTable, d: *KiranEntityDef): i64 {
+    var got = _kiran_table_into(c, "material", "material");
+    if (got <= 0) { return got; }
+    var m: *KiranMaterial = _kiran_material(_kiran_zeros(c.al, sizeof(KiranMaterial)));
+    if (m == 0) { return _kiran_table_fail_memory(c); }
+    kiran_material_default(m);
+    var at = m;
+    var texture = 0;
+    if (_kiran_table_numbers(c, "color", 4, 0, at + offsetof(KiranMaterial, color)) < 0) { return -1; }
+    if (_kiran_table_text(c, "texture", &texture) < 0) { return -1; }
+    if (_kiran_table_numbers(c, "metallic", 1, 0, at + offsetof(KiranMaterial, metallic)) < 0) { return -1; }
+    if (_kiran_table_numbers(c, "roughness", 1, 0, at + offsetof(KiranMaterial, roughness)) < 0) { return -1; }
+    m.texture = texture;
+    d.material = m;
+    return 1;
+}
+
+# Reads [sound].
+fn _kiran_scene_read_sound(c: *KiranTable, d: *KiranEntityDef): i64 {
+    var got = _kiran_table_into(c, "sound", "sound");
+    if (got <= 0) { return got; }
+    var m: *KiranSoundDef = _kiran_sound_def(_kiran_zeros(c.al, sizeof(KiranSoundDef)));
+    if (m == 0) { return _kiran_table_fail_memory(c); }
+    var source = 0;
+    var spatial = 1;
+    var looping = 0;
+    m.volume = f32_from(1.0);
+    var at = m;
+    if (_kiran_scene_needs(c, "source", &source) < 0) { return -1; }
+    if (_kiran_table_numbers(c, "volume", 1, 0, at + offsetof(KiranSoundDef, volume)) < 0) { return -1; }
+    if (_kiran_table_flag(c, "spatial", &spatial) < 0 || _kiran_table_flag(c, "looping", &looping) < 0) { return -1; }
+    m.source = source;
+    m.spatial = spatial;
+    m.looping = looping;
+    d.sound = m;
+    return 1;
+}
+
+# Reads [physics] with [physics.collider].
+fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
+    var got = _kiran_table_into(c, "physics", "physics");
+    if (got <= 0) { return got; }
+    var m: *KiranPhysicsDef = _kiran_physics_def(_kiran_zeros(c.al, sizeof(KiranPhysicsDef)));
+    if (m == 0) { return _kiran_table_fail_memory(c); }
+    var body_type = 0;
+    var shape = 0;
+    var at = m;
+    if (_kiran_scene_needs(c, "body_type", &body_type) < 0) { return -1; }
+    got = _kiran_table_into(c, "collider", "physics.collider");
+    if (got == 0) { return _kiran_table_fail_type(c, "collider", "missing: "); }
+    if (got < 0 || _kiran_scene_needs(c, "shape", &shape) < 0) { return -1; }
+    var radius = _kiran_table_numbers(c, "radius", 1, at + offsetof(KiranPhysicsDef, radius), 0);
+    if (radius < 0) { return -1; }
+    var height = _kiran_table_numbers(c, "half_height", 1, at + offsetof(KiranPhysicsDef, half_height), 0);
+    if (height < 0) { return -1; }
+    var extents = _kiran_table_numbers(c, "half_extents", 3, at + offsetof(KiranPhysicsDef, half_extents), 0);
+    if (extents < 0) { return -1; }
+    var a = _kiran_table_numbers(c, "point_a", 3, at + offsetof(KiranPhysicsDef, point_a), 0);
+    if (a < 0) { return -1; }
+    var b = _kiran_table_numbers(c, "point_b", 3, at + offsetof(KiranPhysicsDef, point_b), 0);
+    if (b < 0) { return -1; }
+    m.has = radius * KIRAN_COLLIDER_RADIUS + height * KIRAN_COLLIDER_HALF_HEIGHT + extents * KIRAN_COLLIDER_HALF_EXTENTS
+    + a * KIRAN_COLLIDER_POINT_A + b * KIRAN_COLLIDER_POINT_B;
+    m.body_type = body_type;
+    m.shape = shape;
+    d.physics = m;
+    return 1;
+}
+
+# Reads what a prefab has as well as an entity, and for an entity the rest. Keys that a scene doesn't have are passed
+# over, as in 1.1.0.
+fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity): i64 {
+    var at = d;
+    var table = c.table;
+    var wide = at + offsetof(KiranEntityDef, position);
+    var got = _kiran_table_numbers(c, "position", 3, wide, at + offsetof(KiranEntityDef, position32));
+    if (got < 0) { return -1; }
+    d.placed = got;
+    got = _kiran_table_numbers(c, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity));
+    if (got < 0) { return -1; }
+    d.lit = got;
+    if (_kiran_table_texts(c, "tags", d.tags) < 0) { return -1; }
+    if (entity == 1) {
+        var prefab = 0;
+        if (_kiran_table_text(c, "prefab", &prefab) < 0) { return -1; }
+        d.prefab = prefab;
+        if (_kiran_scene_read_sound(c, d) < 0) { return -1; }
+        c.table = table;
+        c.section = "";
+        if (_kiran_scene_read_physics(c, d) < 0) { return -1; }
+        c.table = table;
+        c.section = "";
+    }
+    if (_kiran_scene_read_material(c, d) < 0) { return -1; }
+    c.table = table;
+    c.section = "";
+    return 1;
+}
+
+# Reads the scene's own name and description.
+fn _kiran_scene_read_own(c: *KiranTable, s: *KiranSceneDef): i64 {
+    var name = 0;
+    var description = s.description;
+    if (_kiran_scene_needs(c, "name", &name) < 0) { return -1; }
+    if (_kiran_table_text(c, "description", &description) < 0) { return -1; }
+    s.name = name;
+    s.description = description;
+    return 1;
+}
+
+# Enters d with its id into `ids`, where no other may have it.
+fn _kiran_scene_enter(c: *KiranTable, d: *KiranEntityDef, ids, key: cstring): i64 {
+    if (str_len(d.id) == 0) { return _kiran_table_fail_type(c, key, "must not be empty: "); }
+    if (map_has(ids, d.id) == 1) { return _kiran_table_fail_at(c, key, "this is used twice: ", d.id); }
+    if (map_set_a(c.al, ids, d.id, d) < 0) { return _kiran_table_fail_memory(c); }
+    return 1;
+}
+
+# ── CYML ────────────────────
+
+# Whether a CYML file that bayan has split has no `[[entries]]` line. The text below a `---` is then the file's own.
+#must_use
+fn _kiran_cyml_no_entries(doc): i64 {
+    if (bayan_cyml_doc_entry_count(doc) == 0) { return 1; }
+    if (bayan_cyml_doc_entry_count(doc) > 1) { return 0; }
+    return bayan_cyml_entry_header(bayan_cyml_doc_entry(doc, 0)) == bayan_cyml_doc_header(doc);
+}
+
+# Reads the entry e.
+fn _kiran_cyml_entry(c: *KiranTable, s: *KiranSceneDef, e): i64 {
+    if (_kiran_table_open(c, bayan_cyml_entry_header(e), bayan_cyml_entry_header_len(e)) < 0) { return -1; }
+    var kind = 0;
+    if (_kiran_scene_needs(c, "kind", &kind) < 0) { return -1; }
+    var entity = str_eq_cstr(kind, "entity");
+    if (entity == 0 && str_eq_cstr(kind, "prefab") == 0) {
+        return _kiran_table_fail_at(c, "kind", "there is no such kind: ", kind);
+    }
+    var list = s.prefabs;
+    var ids = s.prefab_ids;
+    if (entity == 1) {
+        list = s.entities;
+        ids = s.entity_ids;
+    }
+    var d: *KiranEntityDef = _kiran_scene_add(s, list);
+    if (d == 0) { return _kiran_table_fail_memory(c); }
+    d.at = c.head - c.text;
+    d.at_len = c.head_len;
+    var id = 0;
+    if (_kiran_scene_needs(c, "id", &id) < 0) { return -1; }
+    d.id = id;
+    d.name = id;
+    if (_kiran_scene_enter(c, d, ids, "id") < 0) { return -1; }
+    if (entity == 1) {
+        var name = id;
+        var parent = 0;
+        if (_kiran_table_text(c, "name", &name) < 0 || _kiran_table_text(c, "parent", &parent) < 0) { return -1; }
+        d.name = name;
+        d.parent = parent;
+    }
+    if (bayan_cyml_entry_body_len(e) > 0) {
+        d.text = str_new_a(c.al, bayan_cyml_entry_body(e), bayan_cyml_entry_body_len(e));
+        if (d.text != 0) { d.text = str_clone_a(c.al, d.text); }
+        if (d.text == 0) { return _kiran_table_fail_memory(c); }
+    }
+    return _kiran_scene_read_thing(c, d, entity);
+}
+
+# Fails over the parent of d.
+fn _kiran_cyml_fail_parent(c: *KiranTable, d: *KiranEntityDef, what: cstring): i64 {
+    c.head = c.text + d.at;
+    c.head_len = d.at_len;
+    c.section = "";
+    return _kiran_table_fail_at(c, "parent", what, d.parent);
+}
+
+# Finds everybody's parent, which may stand before or after them, and makes sure that no one is above themselves.
+fn _kiran_cyml_link(c: *KiranTable, s: *KiranSceneDef): i64 {
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, i));
+        var up: *KiranEntityDef = _kiran_entity_def(0);
+        if (d.parent != 0) {
+            up = kiran_scene_entity(s, d.parent);
+            if (up == 0) { return _kiran_cyml_fail_parent(c, d, "there is no such parent: "); }
+        }
+        _kiran_scene_hang(s, d, up);
+    }
+    # Everybody on the way up gets the number of the way. Who has it already closes a circle; who has another one was
+    # found to be right before.
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, i));
+        while (d != 0 && d.mark == 0) {
+            d.mark = i + 1;
+            d = d.up;
+        }
+        if (d != 0 && d.mark == i + 1) { return _kiran_cyml_fail_parent(c, d, "it is below itself, under: "); }
+    }
+    return 1;
+}
+
+# Reads a CYML file.
+fn _kiran_cyml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
+    # UPSTREAM(L18) — bayan checks the headers; its check of a whole text has only a private name.
+    var bad = _jp_utf8_bad(c.text, 0, c.len);
+    if (bad < c.len) { return _kiran_table_fail(c, c.text + bad, "this is no UTF-8", 0); }
+    var doc = bayan_cyml_parse_a(c.al, c.text, c.len);
+    if (doc == 0) { return _kiran_table_fail_memory(c); }
+    if (_kiran_table_open(c, bayan_cyml_doc_header(doc), bayan_cyml_doc_header_len(doc)) < 0) { return -1; }
+    if (_kiran_scene_read_own(c, s) < 0) { return -1; }
+    if (bayan_cyml_doc_entry_count(doc) == 0) { return 1; }
+    if (_kiran_cyml_no_entries(doc) == 1) {
+        var e = bayan_cyml_doc_entry(doc, 0);
+        if (bayan_cyml_entry_body_len(e) == 0) { return 1; }
+        var why = "this text belongs to no entry; what is said about a scene is its `description`";
+        return _kiran_table_fail(c, bayan_cyml_entry_body(e), why, 0);
+    }
+    for (var i = 0; i < bayan_cyml_doc_entry_count(doc); i += 1) {
+        if (_kiran_cyml_entry(c, s, bayan_cyml_doc_entry(doc, i)) < 0) { return -1; }
+    }
+    return _kiran_cyml_link(c, s);
+}
+
+# ── TOML ────────────────────
+
+# The list of tables under `key`, or 0. Whether that is an error is in `c.code`.
+fn _kiran_toml_list(c: *KiranTable, key: cstring): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(c.table, key);
+    if (v == 0) { return 0; }
+    var right = bayan_json_v_is_arr(v) == true;
+    for (var i = 0; i < bayan_json_v_arr_len(v) && right == 1; i += 1) {
+        right = bayan_json_v_is_obj(bayan_json_v_arr_get(v, i)) == true;
+    }
+    if (right == 1) { return v; }
+    _kiran_table_fail_type(c, key, "has to be a list of tables: ");
+    return 0;
+}
+
+# Reads the entity or prefab of the table that `c` is at. An entity's `id` and the `text` of both are not 1.1.0's:
+# they are there so that a scene that came from CYML loses nothing.
+fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, entity): i64 {
+    var name = 0;
+    var id = 0;
+    var text = 0;
+    if (_kiran_scene_needs(c, "name", &name) < 0 || _kiran_table_text(c, "text", &text) < 0) { return -1; }
+    d.name = name;
+    d.text = text;
+    if (entity == 0) {
+        # Of two prefabs with one name the first counts, as in 1.1.0; its validate_scene tells of the other.
+        d.id = name;
+        if (map_has(s.prefab_ids, name) == 0 && map_set_a(c.al, s.prefab_ids, name, d) < 0) {
+            return _kiran_table_fail_memory(c);
+        }
+    } else {
+        var got = _kiran_table_text(c, "id", &id);
+        if (got < 0) { return -1; }
+        d.id = id;
+        if (got == 1 && _kiran_scene_enter(c, d, s.entity_ids, "id") < 0) { return -1; }
+    }
+    return _kiran_scene_read_thing(c, d, entity);
+}
+
+# Reads the list of tables v: prefabs, or the entities below `up`, with their children.
+fn _kiran_toml_things(c: *KiranTable, s: *KiranSceneDef, v, entity, up: *KiranEntityDef): i64 {
+    var deep = vec_len(c.trail);
+    if (vec_push_a(c.al, c.trail, 0) < 0) { return _kiran_table_fail_memory(c); }
+    for (var i = 0; i < bayan_json_v_arr_len(v); i += 1) {
+        vec_set(c.trail, deep, i);
+        c.table = bayan_json_v_arr_get(v, i);
+        c.section = "";
+        var list = s.prefabs;
+        if (entity == 1) { list = s.entities; }
+        var d: *KiranEntityDef = _kiran_scene_add(s, list);
+        if (d == 0) { return _kiran_table_fail_memory(c); }
+        if (_kiran_toml_thing(c, s, d, entity) < 0) { return -1; }
+        if (entity == 0) { continue; }
+        _kiran_scene_hang(s, d, up);
+        var children = _kiran_toml_list(c, "children");
+        if (children == 0) {
+            if (c.code != 0) { return -1; }
+            continue;
+        }
+        # bayan has refused what is nested too deeply for this to be a danger to the stack.
+        if (_kiran_toml_things(c, s, children, 1, d) < 0) { return -1; }
+    }
+    vec_pop(c.trail);
+    return 1;
+}
+
+# Reads a TOML file.
+fn _kiran_toml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
+    if (_kiran_table_open(c, c.text, c.len) < 0 || _kiran_scene_read_own(c, s) < 0) { return -1; }
+    var top = c.table;
+    var prefabs = _kiran_toml_list(c, "prefabs");
+    var entities = _kiran_toml_list(c, "entities");
+    if (c.code != 0) { return -1; }
+    c.list = "prefabs";
+    if (prefabs != 0 && _kiran_toml_things(c, s, prefabs, 0, _kiran_entity_def(0)) < 0) { return -1; }
+    c.list = "entities";
+    if (entities != 0 && _kiran_toml_things(c, s, entities, 1, _kiran_entity_def(0)) < 0) { return -1; }
+    return 1;
+}
+
+# ── loading ────────────────────
+
+# Loads a scene into the memory of `al`. After a failure what it took there is of no use.
+fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
+    if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene");
+    }
+    if (len < 0 || (text == 0 && len > 0)) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a "
+          + "scene without a text"); }
+    if (len > KIRAN_SCENE_BYTES_MOST) { return _kiran_fail(err, KIRAN_ERR_SCENE, "larger than 10 MB"); }
+    if (len >= 3 && memeq(text, "\xEF\xBB\xBF", 3) == 1) {      # the mark that some editors put in front
+        text = text + 3;
+        len = len - 3;
+    }
+    var c: KiranTable;
+    memset(&c, 0, sizeof(KiranTable));
+    c.al = al;
+    c.text = text;
+    c.len = len;
+    c.section = "";
+    c.list = "";
+    c.err = err;
+    c.trail = vec_new_a(al);
+    var s: *KiranSceneDef = _kiran_scene_new(al);
+    if (c.trail == 0 || s == 0) { return _kiran_fail_memory(err); }
+    var got = 0;
+    if (format == KIRAN_SCENE_CYML) { got = _kiran_cyml_read(&c, s); } else { got = _kiran_toml_read(&c, s); }
+    if (got < 0) { return Err(c.code); }
+    return Ok(s);
+}
+
+# Loads a scene from the `len` bytes at `text`, a file of `format`. Returns `Ok` with a *KiranSceneDef, which
+# kiran_scene_free gives back, or `Err` with a code. `text` is not needed afterwards.
+# A mistake in what it says, such as a prefab that is not there, is none here (1.1.0's validate_scene lists those).
+fn kiran_scene_load(text, len, format, err: *KiranError): Result {
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_scene_load_a(al, text, len, format, err);
+    if (t == Err) {
+        arena_free(allocator_state(al));
+        return Err(v);
+    }
+    return Ok(v);
+}
+
+# ── writing ────────────────────
+
+# Adds the name of the list `deep` levels down, and `.section` behind it unless it is empty.
+fn _kiran_put_list(w: *KiranWriter, list: cstring, deep, section: cstring): i64 {
+    _kiran_put(w, list);
+    for (var i = 1; i < deep; i += 1) { _kiran_put(w, ".children"); }
+    if (deep > 0 && strlen(section) > 0) { _kiran_put(w, "."); }
+    return _kiran_put(w, section);
+}
+
+# Adds the line that begins the table `section` of a thing. In CYML `list` is "" and `deep` 0.
+fn _kiran_put_section(w: *KiranWriter, list: cstring, deep, section: cstring): i64 {
+    _kiran_put(w, "[");
+    _kiran_put_list(w, list, deep, section);
+    return _kiran_put(w, "]\n");
+}
+
+# Adds a size of a collider, `n` numbers at `p`, if it has the one that `which` is.
+fn _kiran_put_size(w: *KiranWriter, m: *KiranPhysicsDef, which, key: cstring, n, p): i64 {
+    if ((m.has & which) == 0) { return 0; }
+    return _kiran_put_numbers(w, key, n, p, 0);
+}
+
+# Adds what d has in both kinds of files.
+fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i64 {
+    var at = d;
+    if (d.prefab != 0) { _kiran_put_text(w, "prefab", d.prefab); }
+    if (d.placed == 1) {
+        var narrow = at + offsetof(KiranEntityDef, position32);
+        _kiran_put_numbers(w, "position", 3, at + offsetof(KiranEntityDef, position), narrow);
+    }
+    if (d.lit == 1) { _kiran_put_numbers(w, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity)); }
+    if (vec_len(d.tags) > 0) { _kiran_put_texts(w, "tags", d.tags); }
+    if (d.material != 0) {
+        var m: *KiranMaterial = d.material;
+        at = m;
+        _kiran_put_section(w, list, deep, "material");
+        _kiran_put_numbers(w, "color", 4, 0, at + offsetof(KiranMaterial, color));
+        if (m.texture != 0) { _kiran_put_text(w, "texture", m.texture); }
+        _kiran_put_numbers(w, "metallic", 1, 0, at + offsetof(KiranMaterial, metallic));
+        _kiran_put_numbers(w, "roughness", 1, 0, at + offsetof(KiranMaterial, roughness));
+    }
+    if (d.sound != 0) {
+        var m: *KiranSoundDef = d.sound;
+        at = m;
+        _kiran_put_section(w, list, deep, "sound");
+        _kiran_put_text(w, "source", m.source);
+        _kiran_put_numbers(w, "volume", 1, 0, at + offsetof(KiranSoundDef, volume));
+        _kiran_put_flag(w, "spatial", m.spatial);
+        _kiran_put_flag(w, "looping", m.looping);
+    }
+    if (d.physics == 0) { return 0; }
+    var m: *KiranPhysicsDef = d.physics;
+    at = m;
+    _kiran_put_section(w, list, deep, "physics");
+    _kiran_put_text(w, "body_type", m.body_type);
+    _kiran_put_section(w, list, deep, "physics.collider");
+    _kiran_put_text(w, "shape", m.shape);
+    _kiran_put_size(w, m, KIRAN_COLLIDER_RADIUS, "radius", 1, at + offsetof(KiranPhysicsDef, radius));
+    _kiran_put_size(w, m, KIRAN_COLLIDER_HALF_HEIGHT, "half_height", 1, at + offsetof(KiranPhysicsDef, half_height));
+    _kiran_put_size(w, m, KIRAN_COLLIDER_HALF_EXTENTS, "half_extents", 3, at + offsetof(KiranPhysicsDef, half_extents));
+    _kiran_put_size(w, m, KIRAN_COLLIDER_POINT_A, "point_a", 3, at + offsetof(KiranPhysicsDef, point_a));
+    return _kiran_put_size(w, m, KIRAN_COLLIDER_POINT_B, "point_b", 3, at + offsetof(KiranPhysicsDef, point_b));
+}
+
+# Gives every entity without an id one that nobody has: its name, or its name with `-2`, `-3` and so on. Returns 0, or
+# -1 when there is no memory. CYML needs them, and they stay.
+fn _kiran_scene_name_all(s: *KiranSceneDef): i64 {
+    var used = 0;                                          # how often a name was tried, by name
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, i));
+        if (d.id != 0) { continue; }
+        if (used == 0) {
+            used = map_new_str_a(s.al);
+            if (used == 0) { return -1; }
+        }
+        var base: Str = d.name;
+        if (str_len(base) == 0) { base = str_from_a(s.al, "entity"); }
+        if (base == 0) { return -1; }
+        var id: Str = base;
+        var n = map_get_or(used, base, 1);
+        while (n > 1 || map_has(s.entity_ids, id) == 1) {
+            if (n > 1) {
+                var sb = str_builder_new_a(s.al);
+                if (sb == 0 || str_builder_add_a(s.al, sb, base) < 0) { return -1; }
+                if (str_builder_putc_a(s.al, sb, 45) < 0 || str_builder_add_int_a(s.al, sb, n) < 0) { return -1; }
+                id = str_builder_build_a(s.al, sb);
+                if (id == 0) { return -1; }
+                if (map_has(s.entity_ids, id) == 0) { break; }
+            }
+            n = n + 1;
+        }
+        if (map_set_a(s.al, used, base, n + 1) < 0 || map_set_a(s.al, s.entity_ids, id, d) < 0) { return -1; }
+        d.id = id;
+    }
+    return 0;
+}
+
+# Whether the text has a line that begins an entry, as bayan would see it: there is no way to write one into a CYML
+# file.
+#must_use
+fn _kiran_cyml_text_breaks(w: *KiranWriter, text: Str): i64 {
+    var doc = bayan_cyml_parse_a(w.a, str_data(text), str_len(text));
+    if (doc == 0) {
+        w.bad = 1;
+        return 0;
+    }
+    return _kiran_cyml_no_entries(doc) == 0;
+}
+
+# Adds the entries of the vec `list`. Returns 0, or the one whose text can't be written.
+fn _kiran_cyml_put(w: *KiranWriter, list, kind: cstring): *KiranEntityDef {
+    for (var i = 0; i < vec_len(list) && w.bad == 0; i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(list, i));
+        _kiran_put(w, "[[entries]]\nkind = \"");
+        _kiran_put(w, kind);
+        _kiran_put(w, "\"\n");
+        _kiran_put_text(w, "id", d.id);
+        if (str_eq(d.name, d.id) == 0) { _kiran_put_text(w, "name", d.name); }
+        if (d.up != 0) {
+            var up: *KiranEntityDef = d.up;
+            _kiran_put_text(w, "parent", up.id);
+        }
+        _kiran_put_thing(w, d, "", 0);
+        if (d.text == 0) { continue; }
+        var text: Str = str_trim_a(w.a, d.text);           # as bayan does when it is read
+        if (text == 0) { w.bad = 1; }
+        if (w.bad == 1 || str_len(text) == 0) { continue; }
+        if (_kiran_cyml_text_breaks(w, text) == 1) { return d; }
+        _kiran_put(w, "---\n");
+        if (w.bad == 0 && str_builder_add_a(w.a, w.sb, text) < 0) { w.bad = 1; }
+        _kiran_put(w, "\n");
+    }
+    return _kiran_entity_def(0);
+}
+
+# Adds d as a table of `list`, and its id and text if it has them.
+fn _kiran_toml_put(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep, entity): i64 {
+    _kiran_put(w, "\n[[");
+    _kiran_put_list(w, list, deep, "");
+    _kiran_put(w, "]]\n");
+    if (entity == 1 && d.id != 0) { _kiran_put_text(w, "id", d.id); }
+    _kiran_put_text(w, "name", d.name);
+    if (d.text != 0) { _kiran_put_text(w, "text", d.text); }
+    return _kiran_put_thing(w, d, list, deep);
+}
+
+# Adds the entities with their children. Returns 0, or the first one that is too deep down.
+fn _kiran_toml_put_entities(w: *KiranWriter, s: *KiranSceneDef): *KiranEntityDef {
+    var deep = 1;
+    var d: *KiranEntityDef = s.first;
+    while (d != 0 && w.bad == 0) {
+        if (deep > KIRAN_SCENE_TOML_LEVELS) { return d; }
+        _kiran_toml_put(w, d, "entities", deep, 1);
+        if (d.first != 0) {
+            d = d.first;
+            deep = deep + 1;
+            continue;
+        }
+        while (d != 0 && d.next == 0) {
+            d = d.up;
+            deep = deep - 1;
+        }
+        if (d != 0) { d = d.next; }
+    }
+    return _kiran_entity_def(0);
+}
+
+# Writes the scene as a file of `format`, all from the memory of `a`. See kiran_scene_write.
+fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result {
+    var w: KiranWriter;
+    w.a = a;
+    w.sb = str_builder_new_a(a);
+    w.bad = w.sb == 0;
+    _kiran_put_text(&w, "name", s.name);
+    if (str_len(s.description) > 0) { _kiran_put_text(&w, "description", s.description); }
+    var why: cstring = "";
+    var wrong: *KiranEntityDef = _kiran_entity_def(0);
+    if (format == KIRAN_SCENE_CYML) {
+        if (_kiran_scene_name_all(s) < 0) { return _kiran_fail_memory(err); }
+        why = "its text has a line [[entries]], which CYML takes for the next entry: ";
+        wrong = _kiran_cyml_put(&w, s.prefabs, "prefab");
+        if (wrong == 0) { wrong = _kiran_cyml_put(&w, s.entities, "entity"); }
+    } else {
+        why = "TOML can't hold more than 62 levels of children, CYML can: ";
+        for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+            _kiran_toml_put(&w, _kiran_entity_def(vec_get(s.prefabs, i)), "prefabs", 1, 0);
+        }
+        wrong = _kiran_toml_put_entities(&w, s);
+    }
+    if (w.bad == 1) { return _kiran_fail_memory(err); }
+    if (wrong != 0) {
+        if (err != 0) {
+            var t: KiranText;
+            _kiran_error_begin(err, KIRAN_ERR_SCENE, &t);
+            _kiran_text_cstr(&t, why);
+            _kiran_text_bytes(&t, str_data(wrong.name), str_len(wrong.name));
+        }
+        return Err(KIRAN_ERR_SCENE);
+    }
+    var out: Str = str_builder_build_a(a, w.sb);
+    if (out == 0) { return _kiran_fail_memory(err); }
+    return Ok(out);
+}
+
+# Writes the scene as a file of `format`. Returns `Ok` with a Str from the Allocator `a`, or `Err` with a code. What
+# is written loads again as the same scene: every number is written with the digits that give it back, and blanks
+# around a text are the only thing that CYML drops. An entity without an id gets one when CYML is written, and keeps
+# it.
+fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
+    if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene");
+    }
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_scene_write_a(s, format, al, err);
+    var out: Str = 0;
+    if (t == Ok) { out = str_clone_a(a, v); }
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    if (out == 0) { return _kiran_fail_memory(err); }
+    return Ok(out);
+}

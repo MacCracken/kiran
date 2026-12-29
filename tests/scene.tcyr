@@ -1,0 +1,718 @@
+# scene.tcyr — scenes from CYML and TOML, and back (ADR 010): one scene in both, what a mistake says, and what may be
+# strange in a file. What the Rust tests do with a world is not here yet.
+
+const CYML = KIRAN_SCENE_CYML;
+const TOML = KIRAN_SCENE_TOML;
+
+var err = 0;                                               # a KiranError
+
+# The text of a C string.
+fn str(s: cstring): Str { return str_from(s); }
+
+# Loads `text`, or returns 0.
+fn loads(text: Str, format): *KiranSceneDef {
+    var t, s = kiran_scene_load(str_data(text), str_len(text), format, err);
+    if (t == Err) { return _kiran_scene_def(0); }
+    return _kiran_scene_def(s);
+}
+
+# See loads.
+fn load(text: cstring, format): *KiranSceneDef { return loads(str(text), format); }
+
+# Whether loading fails with this text.
+fn fails(text: cstring, format, why: cstring): i64 {
+    var t, code = kiran_scene_load(text, strlen(text), format, err);
+    if (t == Ok) { return 0; }
+    if (code == KIRAN_ERR_SCENE && streq(kiran_error_text(err), why) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# The scene as a file of `format`, or 0.
+fn written(s: *KiranSceneDef, format): Str {
+    if (s == 0) { return 0; }
+    var t, out = kiran_scene_write(s, format, default_alloc(), err);
+    if (t == Err) { return 0; }
+    return out;
+}
+
+# Whether `text`, loaded as `from`, is `want` when it is written as `to`.
+fn becomes(text: cstring, from, to, want: cstring): i64 {
+    var s: *KiranSceneDef = load(text, from);
+    var out: Str = written(s, to);
+    kiran_scene_free(s);
+    if (out == 0) {
+        println(kiran_error_text(err));
+        return 0;
+    }
+    if (str_eq_cstr(out, want) == 1) { return 1; }
+    print(str_data(out), str_len(out));
+    return 0;
+}
+
+# Entity number i of the scene.
+fn entity(s: *KiranSceneDef, i): *KiranEntityDef { return _kiran_entity_def(vec_get(s.entities, i)); }
+
+# Whether an f32 is this decimal.
+fn is32(x: f32, want: cstring): i64 { return _kiran_f32_bits(x) == f32_parse(want); }
+
+# One scene with everything that there is, in both formats as they are written.
+var whole_cyml: cstring = "name = \"Workshop\"\ndescription = \"One \\\"lamp\\\" over a table\"\n"
+    + "[[entries]]\nkind = \"prefab\"\nid = \"lamp\"\nlight_intensity = 2.5\ntags = [\"light\", \"in\\tdoor\"]\n"
+    + "[material]\ncolor = [1.0, 0.9, 0.7, 1.0]\nmetallic = 0.25\nroughness = 0.1\n---\nHangs in every room.\n"
+    + "[[entries]]\nkind = \"entity\"\nid = \"table\"\nname = \"Table\"\nposition = [0.1, 0.0, -2.5]\n"
+    + "[material]\ncolor = [0.8, 0.5, 0.2, 1.0]\ntexture = \"wood/oak.png\"\nmetallic = 0.0\nroughness = 0.7\n"
+    + "[physics]\nbody_type = \"static\"\n[physics.collider]\nshape = \"box\"\n"
+    + "half_extents = [1.0, 0.5, 1e-7]\n---\n"
+    + "Old oak.\n\n- one leg is short\n---\n主人公 sits here.\n"
+    + "[[entries]]\nkind = \"entity\"\nid = \"table.lamp\"\nparent = \"table\"\nprefab = \"lamp\"\n"
+    + "position = [0.0, 1.0, 0.0]\n"
+    + "[sound]\nsource = \"hum.wav\"\nvolume = 0.5\nspatial = false\nlooping = true\n"
+    + "[[entries]]\nkind = \"entity\"\nid = \"rope\"\n"
+    + "[physics]\nbody_type = \"dynamic\"\n[physics.collider]\nshape = \"capsule\"\nradius = 0.3\n"
+    + "half_height = 0.8\n"
+    + "point_a = [0.0, 0.0, 0.0]\npoint_b = [0.0, 2.0, 0.0]\n";
+
+var whole_toml: cstring = "name = \"Workshop\"\ndescription = \"One \\\"lamp\\\" over a table\"\n"
+    + "\n[[prefabs]]\nname = \"lamp\"\ntext = \"Hangs in every room.\"\nlight_intensity = 2.5\n"
+    + "tags = [\"light\", \"in\\tdoor\"]\n"
+    + "[prefabs.material]\ncolor = [1.0, 0.9, 0.7, 1.0]\nmetallic = 0.25\nroughness = 0.1\n"
+    + "\n[[entities]]\nid = \"table\"\nname = \"Table\"\n"
+    + "text = \"Old oak.\\n\\n- one leg is short\\n---\\n主人公 sits here.\"\nposition = [0.1, 0.0, -2.5]\n"
+    + "[entities.material]\ncolor = [0.8, 0.5, 0.2, 1.0]\ntexture = \"wood/oak.png\"\nmetallic = 0.0\n"
+    + "roughness = 0.7\n"
+    + "[entities.physics]\nbody_type = \"static\"\n[entities.physics.collider]\nshape = \"box\"\n"
+    + "half_extents = [1.0, 0.5, 1e-7]\n"
+    + "\n[[entities.children]]\nid = \"table.lamp\"\nname = \"table.lamp\"\nprefab = \"lamp\"\n"
+    + "position = [0.0, 1.0, 0.0]\n"
+    + "[entities.children.sound]\nsource = \"hum.wav\"\nvolume = 0.5\nspatial = false\nlooping = true\n"
+    + "\n[[entities]]\nid = \"rope\"\nname = \"rope\"\n"
+    + "[entities.physics]\nbody_type = \"dynamic\"\n[entities.physics.collider]\nshape = \"capsule\"\n"
+    + "radius = 0.3\nhalf_height = 0.8\n"
+    + "point_a = [0.0, 0.0, 0.0]\npoint_b = [0.0, 2.0, 0.0]\n";
+
+# Each format gives the other, letter for letter.
+fn test_both() {
+    test_group("both formats");
+    assert(becomes(whole_cyml, CYML, CYML, whole_cyml) == 1, "CYML comes back as it was");
+    assert(becomes(whole_toml, TOML, TOML, whole_toml) == 1, "and so does TOML");
+    assert(becomes(whole_cyml, CYML, TOML, whole_toml) == 1, "CYML becomes TOML");
+    assert(becomes(whole_toml, TOML, CYML, whole_cyml) == 1, "and TOML becomes CYML, with nothing lost");
+    var s: *KiranSceneDef = load(whole_cyml, CYML);
+    assert(vec_len(s.prefabs) == 1 && vec_len(s.entities) == 3, "one prefab and three entities");
+    var table: *KiranEntityDef = kiran_scene_entity(s, str("table"));
+    var lamp: *KiranEntityDef = kiran_scene_entity(s, str("table.lamp"));
+    assert(table == entity(s, 0) && lamp.up == table && table.first == lamp, "a "
+      + "child knows its parent, and it the child");
+    assert(s.first == table && table.next == entity(s, 2) && lamp.next == 0, "and "
+      + "who has no parent stands beside it");
+    assert(kiran_scene_prefab(s, lamp.prefab) == vec_get(s.prefabs, 0), "the prefab is found by its id");
+    assert(kiran_scene_entity(s, str("lamp")) == 0 && kiran_scene_prefab(s, str("table")) == 0, "but "
+      + "not among the others");
+    kiran_scene_free(s);
+    assert_eq(kiran_scene_free(_kiran_scene_def(0)), 0, "no scene is nothing to give back");
+    return 0;
+}
+
+# rust src/scene.rs: load_scene_basic, load_scene_entity_fields, load_scene_invalid_toml, load_scene_missing_name
+# rust src/scene.rs: scene_default_position, scene_with_sound, sound_def_defaults, scene_with_physics
+# rust src/scene.rs: scene_physics_capsule, material_default, scene_roundtrip_toml, serialization_skips_empty_fields
+# rust src/scene.rs: scene_definition_partial_eq
+fn test_of_1_1_0() {
+    test_group("the scenes of 1.1.0's tests");
+    var s: *KiranSceneDef = load("\nname = \"Test Level\"\ndescription = \"A simple test scene\"\n\n"
+      + "[[entities]]\nname = \"Player\"\nposition = [1.0, 2.0, 3.0]\ntags = [\"controllable\", \"hero\"]\n\n"
+      + "[[entities]]\nname = \"Sun\"\nposition = [0.0, 100.0, 0.0]\nlight_intensity = 1.5\n\n"
+      + "[[entities]]\nname = \"Rock\"\nposition = [5.0, 0.0, -2.0]\n", TOML);
+    assert(str_eq_cstr(s.name, "Test Level") == 1 && vec_len(s.entities) == 3, "a name and three entities");
+    var d: *KiranEntityDef = entity(s, 0);
+    assert(str_eq_cstr(d.name, "Player") == 1 && d.lit == 0 && d.id == 0, "the player has no light, and no id");
+    assert(d.position[0] == 1.0 && is32(d.position32[1], "2") == 1 && is32(d.position32[2], "3") == 1, "a place");
+    assert(vec_len(d.tags) == 2 && str_eq_cstr(vec_get(d.tags, 1), "hero") == 1, "and two tags");
+    d = entity(s, 1);
+    assert(d.lit == 1 && is32(d.light_intensity, "1.5") == 1, "the sun has a light");
+    kiran_scene_free(s);
+    assert(load("not valid toml {{{{", TOML) == 0, "no TOML");
+    assert(fails("description = \"no name field\"", TOML, "scene error: line 1: missing: name") == 1, "no name");
+
+    s = load("name = \"Defaults\"\n[[entities]]\nname = \"Beep\"\n[entities.sound]\nsource = \"beep.wav\"\n"
+      + "", TOML);
+    d = entity(s, 0);
+    var sound: *KiranSoundDef = d.sound;
+    assert(d.placed == 0 && is32(d.position32[2], "0") == 1, "without a place it is at the origin");
+    assert(is32(sound.volume, "1") == 1 && sound.spatial == 1 && sound.looping == 0, "a sound's defaults");
+    kiran_scene_free(s);
+    s = load("name = \"S\"\n[[entities]]\nname = \"Radio\"\nposition = [5.0, 1.0, 0.0]\n[entities.sound]\n"
+      + "source = \"sounds/music.ogg\"\nvolume = 0.7\nspatial = true\nlooping = true\n", TOML);
+    d = entity(s, 0);
+    sound = d.sound;
+    assert(str_eq_cstr(sound.source, "sounds/music.ogg") == 1 && is32(sound.volume, "0.7") == 1, "a sound");
+    assert(sound.spatial == 1 && sound.looping == 1, "that loops");
+    kiran_scene_free(s);
+
+    s = load("name = \"P\"\n[[entities]]\nname = \"Ball\"\nposition = [0.0, 10.0, 0.0]\n[entities.physics]\n"
+      + "body_type = \"dynamic\"\n[entities.physics.collider]\nshape = \"ball\"\nradius = 0.5\n\n"
+      + "[[entities]]\nname = \"Floor\"\n"
+      + "[entities.physics]\nbody_type = \"static\"\n[entities.physics.collider]\nshape = \"box\"\n"
+      + "half_extents = [50.0, 0.5, 50.0]\n[[entities]]\nname = \"Character\"\n[entities.physics]\n"
+      + "body_type = \"kinematic\"\n"
+      + "[entities.physics.collider]\nshape = \"capsule\"\nhalf_height = 0.8\nradius = 0.3\n", TOML);
+    d = entity(s, 0);
+    var body: *KiranPhysicsDef = d.physics;
+    assert(str_eq_cstr(body.body_type, "dynamic") == 1 && str_eq_cstr(body.shape, "ball") == 1, "a "
+      + "ball that falls");
+    assert(body.has == KIRAN_COLLIDER_RADIUS && body.radius == 0.5, "has a radius and nothing else");
+    d = entity(s, 1);
+    body = d.physics;
+    assert(body.has == KIRAN_COLLIDER_HALF_EXTENTS && body.half_extents[0] == 50.0, "a floor has extents");
+    assert(body.half_extents[1] == 0.5 && body.half_extents[2] == 50.0, "all three");
+    d = entity(s, 2);
+    body = d.physics;
+    assert(str_eq_cstr(body.body_type, "kinematic") == 1 && body.half_height == 0.8 && body.radius == 0.3, "a capsule");
+    kiran_scene_free(s);
+
+    var m: KiranMaterial;
+    kiran_material_default(&m);
+    assert(is32(m.color[0], "1") == 1 && is32(m.color[3], "1") == 1 && m.texture == 0, "white, "
+      + "without a picture");
+    assert(is32(m.metallic, "0") == 1 && is32(m.roughness, "0.5") == 1, "no metal, half rough");
+    var clean = "name = \"Clean\"\n\n[[entities]]\nname = \"Simple\"\n";
+    assert(becomes(clean, TOML, TOML, clean) == 1, "what an entity doesn't have is not written");
+    assert(becomes("name = \"A\"", TOML, TOML, "name = \"A\"\n") == 1, "a scene of nothing but its name");
+    return 0;
+}
+
+# Every way in which a CYML file can be wrong, with its line.
+fn test_mistakes_in_cyml() {
+    test_group("mistakes in CYML");
+    assert(fails("[[entries]]\nkind = \"entity\"\nid = \"a\"\n", CYML,
+        "scene error: line 1: missing: name") == 1, "no name");
+    assert(fails("description = \"x\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n", CYML,
+        "scene error: line 1: missing: name") == 1, "no name, in a header");
+    assert(fails("name = \"S\"\n[[entries]]\nid = \"a\"\n", CYML,
+        "scene error: line 3: missing: kind") == 1, "no kind");
+    assert(fails("name = \"S\"\n[[entries]]\n\n# who\nid = \"a\"\nkind = \"mob\"\n", CYML,
+        "scene error: line 6: there is no such kind: mob") == 1, "another kind");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\n---\nHello\n", CYML,
+        "scene error: line 3: missing: id") == 1, "no id");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"\"\n", CYML,
+        "scene error: line 4: must not be empty: id") == 1, "an empty id");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[[entries]]\nkind = \"entity\"\n"
+        + "id = \"a\"\n", CYML,
+        "scene error: line 7: this is used twice: a") == 1, "an id twice");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparent = \"b\"\n", CYML,
+        "scene error: line 5: there is no such parent: b") == 1, "no such parent");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparent = \"a\"\n", CYML,
+        "scene error: line 5: it is below itself, under: a") == 1, "its own parent");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparent = \"b\"\n[[entries]]\n"
+        + "kind = \"entity\"\nid = \"b\"\nparent = \"a\"\n", CYML,
+        "scene error: line 5: it is below itself, under: b") == 1, "a circle");
+    assert(fails("name = \"S\"\n[[entries]]\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n", CYML,
+        "scene error: line 2: missing: kind") == 1, "an entry with nothing in it");
+    assert(fails("name = \"S\"\n---\nHello\n", CYML,
+        "scene error: line 3: this text belongs to no entry; what "
+        + "is said about a scene is its `description`") == 1, "a text without an entry");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1.0, 2.0\n", CYML,
+        "scene error: line 5: unclosed array") == 1, "no TOML");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n\nname = Lamp\n", CYML,
+        "scene error: line 6: invalid value") == 1, "a word without quotes");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nname = \"b\"\nname = \"c\"\n", CYML,
+        "scene error: line 6: duplicate key") == 1, "a key twice");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nname = 5\n", CYML,
+        "scene error: line 5: has to be a text in quotes: name") == 1, "a number as a name");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nname = 2026-12-29\n", CYML,
+        "scene error: line 5: has to be a text in quotes: name") == 1, "a date as a name");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1.0, 2.0]\n", CYML,
+        "scene error: line 5: has to be a list of 3 numbers: position") == 1, "two numbers");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1.0, \"2\", 3]\n", CYML,
+        "scene error: line 5: has to be a list of 3 numbers: position") == 1, "a text among numbers");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nlight_intensity = \"1\"\n", CYML,
+        "scene error: line 5: has to be a number: light_intensity") == 1, "a light in quotes");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\ntags = \"a\"\n", CYML,
+        "scene error: line 5: has to be a list of texts in quotes: tags") == 1, "one tag");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\ntags = [\"a\", 1]\n", CYML,
+        "scene error: line 5: has to be a list of texts in quotes: tags") == 1, "a number among tags");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nmaterial = \"wood\"\n", CYML,
+        "scene error: line 5: has to be a table: material") == 1, "a material that is no table");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[material]\n\n"
+        + "color = [1, 1, 1]\n", CYML,
+        "scene error: line 7: has to be a list of 4 numbers: color") == 1, "three colours");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[sound]\nvolume = 1.0\n", CYML,
+        "scene error: line 3: missing: source") == 1, "a sound without a source");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[sound]\nsource = \"a\"\n"
+        + "looping = 1\n", CYML,
+        "scene error: line 7: has to be true or false: looping") == 1, "a loop that is a number");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[physics]\n"
+        + "body_type = \"static\"\n", CYML,
+        "scene error: line 3: missing: collider") == 1, "a body without a shape");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[physics]\nbody_type = \"static\"\n"
+        + "[physics.collider]\nradius = 1\n", CYML,
+        "scene error: line 3: missing: shape") == 1, "a collider without a shape");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nradius = 1\n[physics]\n"
+        + "body_type = \"static\"\n[physics.collider]\nshape = \"ball\"\nradius = \"1\"\n", CYML,
+        "scene error: line 10: has to be a number: radius") == 1, "a radius of texts");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nsound = { source = 1 }\n", CYML,
+        "scene error: line 3: has to be a text in quotes: source") == 1, "inside of a { }");
+    return 0;
+}
+
+# And a TOML file, where the same line may stand in many things.
+fn test_mistakes_in_toml() {
+    test_group("mistakes in TOML");
+    assert(fails("name = \"S\"\n[[entities]]\nposition = [1, 2, 3]\n", TOML,
+        "scene error: line 3: missing: name") == 1, "no name of an entity");
+    assert(fails("name = \"S\"\nentities = 5\n", TOML,
+        "scene error: line 2: has to be a list of tables: entities") == 1, "no list");
+    assert(fails("name = \"S\"\nentities = [1]\n", TOML,
+        "scene error: line 2: has to be a list of tables: entities") == 1, "a list of numbers");
+    assert(fails("name = \"S\"\n[prefabs]\nname = \"a\"\n", TOML,
+        "scene error: line 1: has to be a list of tables: prefabs") == 1, "a prefab that is a table");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities]]\nname = \"A\"\n"
+        + "light_intensity = true\n", TOML,
+        "scene error: line 6: has to be a number: light_intensity") == 1, "the second entity");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n[[entities]]\n"
+        + "name = \"A\"\n[[entities.children]]\nname = \"B\"\n[[entities.children]]\nname = 1\n", TOML,
+        "scene error: line 11: has to be a text in quotes: name") == 1, "a child of the second");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[entities.sound]\nsource = \"a\"\n[[entities]]\n"
+        + "name = \"A\"\n[entities.sound]\nsource = 1\n", TOML,
+        "scene error: line 9: has to be a text in quotes: source") == 1, "a table of the second");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[prefabs]]\nname = \"p\"\n[prefabs.material]\n"
+        + "metallic = \"x\"\n", TOML,
+        "scene error: line 7: has to be a number: metallic") == 1, "a prefab after entities");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n"
+        + "light_intensity = 1\n"
+        + "[[entities]]\nname = \"A\"\nlight_intensity = \"a\"\n", TOML,
+        "scene error: line 9: has to be a number: light_intensity") == 1, "not taken from a child");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nid = \"a\"\n[[entities]]\nname = \"A\"\n"
+        + "id = \"a\"\n", TOML,
+        "scene error: line 7: this is used twice: a") == 1, "an id twice");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nchildren = { name = \"B\" }\n", TOML,
+        "scene error: line 4: has to be a list of tables: children") == 1, "children that are no list");
+    assert(fails("name = \"S\"\nentities = [{ name = \"A\" }, { name = 1 }]\n", TOML,
+        "scene error: line 1: has to be a text in quotes: name") == 1, "in a list of { }");
+    assert(fails("name = \"S\"\ndescription = \"\xff\"\n", TOML,
+        "scene error: line 2: invalid utf-8") == 1, "a character that is none");
+    return 0;
+}
+
+# Mistakes that could be told with another's line, or not be seen at all.
+fn test_mistakes_of_others() {
+    test_group("mistakes among others");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1, 2, 3, 4]\n", CYML,
+        "scene error: line 5: has to be a list of 3 numbers: position") == 1, "four numbers");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[sound]\nvolume = 1\n[extra]\n"
+        + "source = 1\n", CYML,
+        "scene error: line 3: missing: source") == 1, "a key that is in another table");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nsound = { source = 1 }\n[[entities]]\n"
+        + "name = \"B\"\n[entities.sound]\n"
+        + "source = \"b\"\n", TOML, "scene error: line 3: has to "
+        + "be a text in quotes: source") == 1, "or with the next entity");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[[entries]]\n"
+        + "kind = \"entity\"\nid = \"b\"\nparent = \"c\"\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"c\"\nparent = \"b\"\n", CYML,
+        "scene error: line 8: it is below itself, under: c") == 1, "a circle behind one who is right");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nid = 5\n", TOML,
+        "scene error: line 4: has to be a text in quotes: id") == 1, "an id that is a number");
+    var late = "name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n"
+        + "[entities.sound]\nsource = 5\n";
+    assert(fails(late, TOML, "scene error: line 7: has to be a "
+        + "text in quotes: source") == 1, "a table behind the children");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nphysics = 5\n[sound]\n"
+        + "source = \"b\"\n", CYML,
+        "scene error: line 5: has to be a table: physics") == 1, "after another table was read");
+    return 0;
+}
+
+# What may look strange and is right.
+fn test_layout() {
+    test_group("layout");
+    var small = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparent = \"b\"\n---\nHi\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"b\"\n";
+    var s: *KiranSceneDef = load(small, CYML);
+    var a: *KiranEntityDef = entity(s, 0);
+    assert(a.up == entity(s, 1) && s.first == a.up, "a parent may come after its child");
+    kiran_scene_free(s);
+    assert(becomes(small, CYML, CYML, small) == 1, "and the order of the file stays");
+    var dos = "name = \"S\"\r\n[[entries]]\r\nkind = \"entity\"\r\nid = \"a\"\r\n---\r\nHi\r\n";
+    var unix = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n---\nHi\n";
+    assert(becomes(dos, CYML, CYML, unix) == 1, "lines may end as on Windows");
+    assert(becomes("\xEF\xBB\xBFname = \"S\"\n", CYML, CYML, "name = \"S\"\n") == 1, "a mark in front, in CYML");
+    assert(becomes("\xEF\xBB\xBFname = \"S\"\n", TOML, TOML, "name = \"S\"\n") == 1, "and in TOML");
+    assert(becomes("name = \"S\"\n---\n\n", CYML, CYML, "name = \"S\"\n") == 1, "a --- with nothing below it");
+    var words = "# about\nname = \"S\" # so\nfog = 5\n[[entries]]\n# who\nkind = \"entity\"\nid = \"a\"\n"
+        + "mood = \"blue\"\n[extra]\nx = 1\n---\n"
+        + "  Hi # there  \n\n";
+    assert(becomes(words, CYML, CYML, "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n---\n"
+        + "Hi # there\n") == 1,
+      "comments and keys that a scene doesn't have are passed over");
+    # What only looks like a header or a key, on the way to a mistake and to the digits of a number.
+    var trap = "name = \"S\"\n[[entities]]\nname = \"A\"\ntext = \"\"\"say \\\"\\\"\\\"\n[[entities]]\n"
+        + "light_intensity = 7\n\"\"\"\"\n"
+        + "fog = [\n[1, 2], # ]\n['''\n[\n''', \"]\"],\n]\nmud = { a = '[', b = \"\\\\\", c = \"\\\"[\" }\n"
+        + "# [[entities]]\n";
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, trap);
+    str_builder_add_cstr(sb, "light_intensity = 1.0000000596046447753906250000001\n");
+    s = loads(str_builder_build(sb), TOML);
+    var lit: *KiranEntityDef = s.first;
+    assert(is32(lit.light_intensity, "1.0000001") == 1, "texts and lists of several lines, on the way to digits");
+    assert(str_eq_cstr(lit.text, "say \"\"\"\n[[entities]]\nlight_intensity = 7\n"
+        + "\"") == 1, "which bayan reads as they are");
+    kiran_scene_free(s);
+    str_builder_add_cstr(sb, "[entities.sound]\nsource = 5\n");
+    s = loads(str_builder_build(sb), TOML);
+    assert(s == 0 && streq(kiran_error_text(err), "scene error: "
+        + "line 18: has to be a text in quotes: source") == 1,
+      "and on the way to a mistake");
+    # An id is used once for its kind.
+    s = load("name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"a\"\n[[entries]]\nkind = \"entity\"\n"
+      + "id = \"a\"\nprefab = \"a\"\n", CYML);
+    assert(s != 0, "a prefab and an entity may have one id");
+    kiran_scene_free(s);
+    s = load("name = \"S\"\n[[prefabs]]\nname = \"a\"\nlight_intensity = 1\n[[prefabs]]\nname = \"a\"\n", TOML);
+    assert(vec_len(s.prefabs) == 2 && kiran_scene_prefab(s, str("a")) == vec_get(s.prefabs, 0), "of "
+      + "two prefabs the first counts");
+    kiran_scene_free(s);
+    # What a key is written like makes no difference.
+    var spread = "name = \"S\"\nentities = [{ name = \"A\", physics "
+        + "= { body_type = \"static\", collider = { shape = \"ball\", radius = 1 } } }]\n";
+    var plain = "name = \"S\"\n[[entities]]\nname = \"A\"\nphysics.body_type = \"static\"\n"
+        + "physics.collider.shape = \"ball\"\n"
+        + "physics.collider.radius = 1\n";
+    var want = "name = \"S\"\n\n[[entities]]\nname = \"A\"\n[entities.physics]\nbody_type = \"static\"\n"
+        + "[entities.physics.collider]\n"
+        + "shape = \"ball\"\nradius = 1.0\n";
+    assert(becomes(spread, TOML, TOML, want) == 1, "lists and tables in one line");
+    assert(becomes(plain, TOML, TOML, want) == 1, "keys with dots");
+    return 0;
+}
+
+# What belongs to whom, and what stays when the file is gone.
+fn test_records() {
+    test_group("records");
+    var family = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[[entries]]\n"
+        + "kind = \"entity\"\nid = \"b\"\nparent = \"a\"\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"c\"\n[[entries]]\nkind = \"entity\"\nid = \"d\"\n"
+        + "parent = \"a\"\n---\nHello\n";
+    var n = strlen(family);
+    var file = alloc(n);
+    memcpy(file, family, n);
+    var t, v = kiran_scene_load(file, n, CYML, err);
+    memset(file, 120, n);
+    var s: *KiranSceneDef = _kiran_scene_def(v);
+    var d: *KiranEntityDef = entity(s, 3);
+    assert(str_eq_cstr(d.text, "Hello") == 1 && str_eq_cstr(d.id, "d") == 1, "nothing "
+      + "of a scene lies in the file");
+    var a: *KiranEntityDef = entity(s, 0);
+    var b: *KiranEntityDef = a.first;
+    assert(b == entity(s, 1) && b.next == d && d.next == 0, "two children, in the order of the file");
+    var toml = "name = \"S\"\n\n[[entities]]\nid = \"a\"\nname = \"a\"\n\n[[entities.children]]\n"
+        + "id = \"b\"\nname = \"b\"\n"
+        + "\n[[entities.children]]\nid = \"d\"\nname = \"d\"\ntext = \"Hello\"\n\n[[entities]]\nid = \"c\"\n"
+        + "name = \"c\"\n";
+    assert(str_eq_cstr(written(s, TOML), toml) == 1, "which TOML writes below their parent");
+    kiran_scene_free(s);
+    var sizes: i64[5];
+    sizes[0] = "radius = 2";
+    sizes[1] = "half_height = 2";
+    sizes[2] = "half_extents = [2, 2, 2]";
+    sizes[3] = "point_a = [2, 2, 2]";
+    sizes[4] = "point_b = [2, 2, 2]";
+    for (var k = 0; k < 5; k += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "name = \"S\"\n[[entities]]\nname = \"A\"\n[entities.physics]\n"
+          + "body_type = \"b\"\n");
+        str_builder_add_cstr(sb, "[entities.physics.collider]\nshape = \"s\"\n");
+        str_builder_add_cstr(sb, sizes[k]);
+        s = loads(str_builder_build(sb), TOML);
+        d = s.first;
+        var body: *KiranPhysicsDef = d.physics;
+        assert_eq(body.has, 1 << k, sizes[k]);
+        kiran_scene_free(s);
+    }
+    return 0;
+}
+
+# Entities from TOML have no ids, and CYML needs them.
+fn test_ids() {
+    test_group("ids that are made");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"Crate\"\n[[entities]]\n"
+      + "name = \"Crate\"\n[[entities]]\nname = \"\"\n"
+      + "[[entities]]\nname = \"x\"\nid = \"Crate-2\"\n[[entities]]\nname = \"Crate\"\n[[entities]]\n"
+      + "name = \"entity\"\n", TOML);
+    var first: Str = written(s, CYML);
+    var ids: cstring = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"Crate\"\n[[entries]]\n"
+        + "kind = \"entity\"\nid = \"Crate-3\"\nname = \"Crate\"\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"entity\"\nname = \"\"\n[[entries]]\nkind = \"entity\"\n"
+        + "id = \"Crate-2\"\nname = \"x\"\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"Crate-4\"\nname = \"Crate\"\n[[entries]]\n"
+        + "kind = \"entity\"\nid = \"entity-2\"\nname = \"entity\"\n";
+    assert(str_eq_cstr(first, ids) == 1, "the name, or the name with a number that nobody has");
+    assert(str_eq(first, written(s, CYML)) == 1, "and they stay");
+    assert(kiran_scene_entity(s, str("Crate-4")) == entity(s, 4), "they can be looked up");
+    kiran_scene_free(s);
+    return 0;
+}
+
+# Numbers are rounded once, on the way in and on the way out.
+fn test_numbers() {
+    test_group("numbers");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n"
+      + "position = [0.1, 9.81, 1_000]\n"
+      + "light_intensity = 1.0000000596046447753906250000001\n[material]\n"
+      + "color = [inf, -0.0, 0x1000001, 1.0000000596046447753906250000001]\n", CYML);
+    var d: *KiranEntityDef = entity(s, 0);
+    assert(d.position[0] == 0.1 && d.position[1] == 9.81 && d.position[2] == 1000.0, "a "
+      + "body's place is the decimal's f64 (C5)");
+    assert(is32(d.position32[0], "0.1") == 1 && is32(d.position32[1], "9.81") == 1, "and "
+      + "what is drawn has its f32");
+    assert(is32(d.light_intensity, "1.0000001") == 1, "beside the middle of two f32s (C25)");
+    var m: *KiranMaterial = d.material;
+    assert(is32(m.color[3], "1.0000001") == 1, "in a list as well");
+    assert(_kiran_f32_bits(m.color[0]) == 0x7F800000 && _kiran_f32_bits(m.color[1]) == 0x80000000, "an "
+      + "infinity and -0");
+    assert(is32(m.color[2], "16777216") == 1, "a hexadecimal one, in the middle between two");
+    kiran_scene_free(s);
+    s = load("name = \"S\"\n[[entities]]\nname = \"A\"\nlight_intensity = 1.0\n[[entities]]\nname = \"B\"\n"
+      + "light_intensity = 1.000000059604644775390625\n[[entities]]\nname = \"C\"\n"
+      + "light_intensity = 3.4028235677973366e38\n", TOML);
+    d = entity(s, 1);
+    assert(is32(d.light_intensity, "1") == 1, "exactly in the middle the even one counts");
+    d = entity(s, 2);
+    assert(_kiran_f32_bits(d.light_intensity) == 0x7F7FFFFF, "and the largest f32 is no infinity");
+    kiran_scene_free(s);
+    s = load("name = \"S\"\n[[entities]]\nname = \"A\"\n"
+      + "light_intensity = 1.000_000_059_604_644_775_390_625_000_1\n", TOML);
+    d = s.first;
+    assert(is32(d.light_intensity, "1.0000001") == 1, "digits with _ between them");
+    kiran_scene_free(s);
+    var odd = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [nan, inf, -inf]\n"
+        + "light_intensity = nan\n[physics]\n"
+        + "body_type = \"b\"\n[physics.collider]\nshape = \"s\"\nradius = nan\nhalf_height = 5e-324\n"
+        + "half_extents = [-inf, 1e300, -0.0]\n";
+    assert(becomes(odd, CYML, CYML, odd) == 1, "what is no number comes back, too");
+    # A place that a program has set: the f32 counts where the two differ.
+    s = load("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n", CYML);
+    d = entity(s, 0);
+    d.placed = 1;
+    d.position[0] = 0.1;
+    d.position32[0] = f32_from(0.1);
+    d.position32[1] = f32_from(0.3);
+    assert(str_eq_cstr(written(s, CYML), "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n"
+        + "position = [0.1, 0.3, 0.0]\n") == 1,
+      "both kinds of numbers have their fewest digits");
+    d.position[0] = 1.000000059604644775390625;
+    d.position32[0] = f32_from(1.0);
+    var middle: Str = written(s, CYML);
+    s = loads(middle, CYML);
+    d = s.first;
+    assert(is32(d.position32[0], "1") == 1, "and those of a middle don't give the other f32");
+    kiran_scene_free(s);
+    return 0;
+}
+
+# A chain of `n` entities, each the child of the one before it.
+fn chain(n): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    for (var i = 0; i < n; i += 1) {
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"entity\"\nid = \"");
+        str_builder_add_int(sb, i);
+        if (i > 0) {
+            str_builder_add_cstr(sb, "\"\nparent = \"");
+            str_builder_add_int(sb, i - 1);
+        }
+        str_builder_add_cstr(sb, "\"\n");
+    }
+    str_builder_add_cstr(sb, "[physics]\nbody_type = \"static\"\n[physics.collider]\nshape = \"box\"\n"
+      + "half_extents = [1.0, 1.0, 1.0]\n");
+    return str_builder_build(sb);
+}
+
+# How large and how deep a scene may be.
+fn test_limits() {
+    test_group("limits");
+    var s: *KiranSceneDef = loads(chain(20000), CYML);
+    var out: Str = written(s, CYML);
+    assert(s != 0 && str_eq(out, chain(20000)) == 1, "20,000 levels in CYML");
+    assert(written(s, TOML) == 0, "are too many for TOML");
+    var why = "scene error: TOML can't hold more than 62 levels of children, CYML can: 62";
+    assert(streq(kiran_error_text(err), why) == 1, "which says who is too deep");
+    kiran_scene_free(s);
+    s = loads(chain(62), CYML);
+    out = written(s, TOML);
+    kiran_scene_free(s);
+    s = loads(out, TOML);
+    assert(s != 0 && vec_len(s.entities) == 62, "62 levels load again, with a body in the last");
+    var d: *KiranEntityDef = entity(s, 61);
+    assert(d.physics != 0 && d.up == entity(s, 60), "which is there");
+    kiran_scene_free(s);
+
+    var big = alloc(KIRAN_SCENE_BYTES_MOST + 1);
+    memset(big, 10, KIRAN_SCENE_BYTES_MOST + 1);
+    memcpy(big, "name = \"S\"", 10);
+    var t, v = kiran_scene_load(big, KIRAN_SCENE_BYTES_MOST, CYML, err);
+    assert(t == Ok, "10 MB");
+    kiran_scene_free(v);
+    t, v = kiran_scene_load(big, KIRAN_SCENE_BYTES_MOST + 1, CYML, err);
+    assert(t == Err && streq(kiran_error_text(err), "scene error: "
+        + "larger than 10 MB") == 1, "and not a byte more");
+    t, v = kiran_scene_load("", 0, TOML, err);
+    assert(t == Err && v == KIRAN_ERR_SCENE, "an empty file has no name");
+    t, v = kiran_scene_load("", 0, CYML, 0);
+    assert(t == Err && v == KIRAN_ERR_SCENE, "and nobody has to want the text of an error");
+    t, v = kiran_scene_load("", -1, CYML, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "a negative length");
+    t, v = kiran_scene_load(0, 1, CYML, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "no text");
+    t, v = kiran_scene_load("", 0, 2, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "no such format to load");
+    s = load("name = \"S\"", TOML);
+    t, v = kiran_scene_write(s, 2, default_alloc(), err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "or to write");
+    kiran_scene_free(s);
+    return 0;
+}
+
+# A text that CYML can't hold.
+fn test_text() {
+    test_group("texts");
+    var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"A\"\n"
+      + "text = \"one\\n[[entries]]\\ntwo\"\n", TOML);
+    assert(written(s, CYML) == 0, "a line [[entries]] in a text");
+    var why = "scene error: its text has a line [[entries]], which CYML takes for the next entry: A";
+    assert(streq(kiran_error_text(err), why) == 1, "is an error and no broken file");
+    assert(written(s, TOML) != 0, "TOML can have it");
+    kiran_scene_free(s);
+    assert(becomes("name = \"S\"\n[[entities]]\nname = \"A\"\ntext = \"\\n hm \\t\"\n[[entities]]\n"
+        + "name = \"B\"\ntext = \" \"\n", TOML,
+        CYML, "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"A\"\n---\nhm\n[[entries]]\n"
+        + "kind = \"entity\"\nid = \"B\"\n") == 1,
+      "blanks around a text don't count in CYML");
+    var fine = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"A\"\n---\nsee [[entries]] and\n ---\n"
+        + "[[entries]] x\n";
+    assert(becomes(fine, CYML, CYML, fine) == 1, "in the middle of a line it is a text like any other");
+    var bad = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"A\"\n---\nfine\n\xC3(\n";
+    assert(fails(bad, CYML, "scene error: line 7: this is no UTF-8") == 1, "a text of characters that are none");
+    return 0;
+}
+
+var calls = 0;                                             # allocations of the allocator `once`
+var refuse = 0;                                            # which of them is refused, or 0
+
+# Refuses one allocation and serves all others. Whoever misses the refusal goes on, and nothing later gives it away.
+fn once_alloc(state, size): i64 {
+    calls = calls + 1;
+    if (calls == refuse) { return 0; }
+    return alloc(size);
+}
+
+# See once_alloc.
+fn once_realloc(state, old, old_size, size): i64 {
+    var p = once_alloc(state, size);
+    if (p != 0) { memcpy(p, old, old_size); }
+    return p;
+}
+
+# See once_alloc.
+fn once_free(state, p): i64 { return 0; }
+
+# See once_alloc.
+fn once_reset(state): i64 { return 0; }
+
+# An allocator that refuses allocation number n.
+fn once(n): i64 {
+    calls = 0;
+    refuse = n;
+    return allocator_new(&once_alloc, &once_realloc, &once_free, &once_reset, 0);
+}
+
+# Loads `text`; allocation number n is refused. Returns the scene, 0 when that is told, and -1 for another error.
+fn load_with(text: cstring, format, n): i64 {
+    var t, v = _kiran_scene_load_a(once(n), text, strlen(text), format, err);
+    if (t == Ok) { return v; }
+    if (v != KIRAN_ERR_OUT_OF_MEMORY || streq(kiran_error_text(err), "out of memory") == 0) { return -1; }
+    return 0;
+}
+
+# Writes the scene in the same way.
+fn write_with(s: *KiranSceneDef, format, n): i64 {
+    var t, v = _kiran_scene_write_a(s, format, once(n), err);
+    if (t == Ok) { return v; }
+    if (v != KIRAN_ERR_OUT_OF_MEMORY) { return -1; }
+    return 0;
+}
+
+# Every allocation refused once, on the way in and on the way out: never a crash, never a scene or a file that lacks
+# something, and always this error.
+fn refused(text: cstring, format): i64 {
+    var s = load_with(text, format, 0);
+    var all = calls;
+    var right = all > 30;
+    for (var n = 1; n <= all; n += 1) { right = right && load_with(text, format, n) == 0; }
+    for (var to = 0; to < 2; to += 1) {
+        refuse = 0;
+        write_with(_kiran_scene_def(s), to, 0);            # after it every entity has an id
+        right = right && write_with(_kiran_scene_def(s), to, 0) > 0;
+        all = calls;
+        for (var n = 1; n <= all; n += 1) { right = right && write_with(_kiran_scene_def(s), to, n) == 0; }
+    }
+    return right;
+}
+
+# See `refused`; and the ids that are made when a scene is written.
+fn test_memory() {
+    test_group("without memory");
+    assert(refused(whole_cyml, CYML) == 1, "a CYML scene");
+    assert(refused(whole_toml, TOML) == 1, "a TOML scene");
+    var middle = "name = \"S\"\n[[entities]]\nname = \"A\"\nlight_intensity = 1.0000000596046447753906250000001\n"
+        + "position = [1.0000000596046447753906250000001, 0, 0]\n";
+    assert(refused(middle, TOML) == 1, "numbers whose digits have to be read");
+    middle = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n"
+        + "light_intensity = 1.0000000596046447753906250000001\n";
+    assert(refused(middle, CYML) == 1, "in CYML as well");
+    # Each of these texts is longer than all before it, so that room is made just for it.
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"");
+    for (var i = 0; i < 300; i += 1) { str_builder_putc(sb, 97); }
+    str_builder_add_cstr(sb, "\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n---\n");
+    for (var i = 0; i < 3000; i += 1) { str_builder_putc(sb, 98); }
+    var long: Str = str_builder_build(sb);
+    assert(refused(str_cstr(long), CYML) == 1, "long texts");
+    var nameless = "name = \"S\"\n[[entities]]\nname = \"\"\n[[entities]]\nname = \"\"\n";
+    load_with(nameless, TOML, 0);
+    var before_ids = calls;
+    var right = 1;
+    var done = 0;
+    for (var n = 1; n < 200 && done == 0; n += 1) {
+        var s = load_with(nameless, TOML, 0);
+        refuse = before_ids + n;                           # the ids come from the memory of the scene
+        var t, v = _kiran_scene_write_a(_kiran_scene_def(s), CYML, default_alloc(), err);
+        if (t == Ok) { done = n; } else { right = right && v == KIRAN_ERR_OUT_OF_MEMORY; }
+    }
+    assert(right == 1 && done > 5 && calls < refuse, "ids that can't be made");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_both();
+    test_of_1_1_0();
+    test_mistakes_in_cyml();
+    test_mistakes_in_toml();
+    test_mistakes_of_others();
+    test_layout();
+    test_records();
+    test_ids();
+    test_numbers();
+    test_limits();
+    test_text();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

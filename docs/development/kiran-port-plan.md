@@ -60,7 +60,7 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 | D10 | Names | `kiran_*`, `Kiran*`, `KIRAN_*`, private `_kiran_*`. goonj already defines 6 functions `kiran_occlusion_*`, `KiranOcclusionEngine` and `KiranResLayout`; kiran uses those and defines none of them | Another prefix |
 | D11 | Component types | Rust finds a component by its type. Cyrius has no type identity at run time, so each type is registered once: `kiran_component_register(name, size, drop_fn)` returns its id | Names as keys: slower, and a typo compiles |
 | D12 | Order | Wherever 1.1.0's order came from a hash map (physics sync, debug shapes, archetype columns, profiler averages), the order is that of the entity index or of first registration | — |
-| D13 | Text and files | Scene TOML, JSON and error messages stay readable by and equal to 1.1.0's, except where a value in §3.3 changes | A new format |
+| D13 | Text and files | Scenes are CYML or TOML, both read by bayan as it is and both saved (the maintainer, 2026-12-29; [ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). The wording of errors and log lines is open | TOML alone: the plan until then |
 | D14 | Oracle | MPFR and exact fractions, in C++ and Python, sharing no code with the port | — |
 
 ### 0.3 When the port starts
@@ -144,7 +144,7 @@ in the gateway. A server that other machines reach now wants a token, which 1.1.
 | `Result<T, KiranError>` with 7 variants | `Result` with a kiran error code; the same message text from `kiran_error_text` |
 | `JobPool` catches a panicking job | Cyrius has no panics to catch. A job returns an error code, and a crash ends the program |
 | serde derives on 79 types | hand-written JSON on bayan |
-| `toml` crate for scenes | bayan 1.11's `bayan_toml_v_parse`: strict TOML 1.0, correctly rounded floats, nesting up to 128. It only reads; the writer for `save_scene` is kiran's own |
+| `toml` crate for scenes | CYML and TOML through bayan ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). bayan only reads, so the writers for `save_scene` are kiran's own |
 | `tracing` | sakshi, under `-D KIRAN_LOGGING` |
 | `reqwest` and `tokio` for `ai` | hoosh's client bundle on sandhi; blocking calls with timeouts |
 | `wasmtime` in the process | D8 |
@@ -272,8 +272,9 @@ needs neither.
 
 ### 4.2 Kept as they are
 
-- Every safety limit: 10 MB scene files, 77 levels in `save_scene`, 256 MB assets, 4,096 queued messages and 64 MB, 16,384 remembered
+- Every safety limit: 10 MB scene files, 256 MB assets, 4,096 queued messages and 64 MB, 16,384 remembered
   sequence numbers, 10,000 entities per snapshot, 1 MB input, 256-byte node ids, 1,024 script messages.
+- How deep a scene may be saved is another limit now: 62 levels in TOML, where 1.1.0 had 77, because bayan reads 128 tables and lists inside of each other. CYML has no limit.
 - The known limits in the [roadmap](roadmap.md). They are design questions, not accuracy, and stay on the roadmap for after 2.0.0. The
   two on scripting go away with D8.
 - `AssetPipeline::process`, documented as a pass-through.
@@ -331,11 +332,11 @@ is shown to the maintainer before the milestone that builds it.
 
 ### M1 — Foundation
 
-*Done when* a clock's sum over 1,000,000 ticks is exact on three targets, and every scene file of 1.1.0's tests is read and written back.
+*Done when* a clock's sum over 1,000,000 ticks is exact on three targets, and a scene with everything it can hold is read and written back, in CYML and in TOML.
 
 - [x] **1.1 Errors, memory, logging** (2026-12-29): the 7 errors with 1.1.0's texts and two of the port's own ([ADR 009](../adr/009-errors-with-their-text-inside.md)), memory that grows and is given back, and 1.1.0's log lines on sakshi under `-D KIRAN_LOGGING`. The first `dist/kiran.cyr`.
 - [x] **1.2 Exact sums and wide arithmetic** (2026-12-29): sums of f32s, of their products and of f64s, without any error; triple-doubles with +, −, ×, ÷ and √ to 2^-147; and `tests/answers.cyr`, the port's answers to the oracle, which opens the truth gate. The cost is P4's.
-- [ ] **1.3 JSON and TOML**: bayan reads both, the writers are kiran's. *C25*
+- [ ] **1.3 JSON, CYML and TOML**: bayan reads all three. Scenes are loaded from CYML and TOML into one record, and saved as either; no world is needed for that. *C5, C25*
 
 ### M2 — World (1,031 lines, 108 tests)
 
@@ -355,7 +356,7 @@ is shown to the maintainer before the milestone that builds it.
 
 ### M4 — Scene (1,189 lines, 99 tests)
 
-*Done when* every scene that 1.1.0 wrote loads, saves and loads again as the same scene, and a changed file shows up while the program runs.
+*Done when* every scene of 1.1.0's tests loads, saves and loads again as the same scene, in TOML and in CYML, and a changed file shows up while the program runs.
 
 - [ ] **4.1 Transforms and hierarchy.** *C17, C33, C42, C52*
 - [ ] **4.2 Reading scenes**: prefabs, materials, limits, handlers for physics and sound. *C5*
@@ -363,7 +364,7 @@ is shown to the maintainer before the milestone that builds it.
 
 ### M5 — Core complete (1,648 lines, 134 tests)
 
-*Done when* `kiran check` and `kiran run` work on 1.1.0's scenes with its texts, and salai's three modules (`scene`, `world`, `render`) exist.
+*Done when* `kiran check` and `kiran run` work on CYML and TOML scenes, and salai's three modules (`scene`, `world`, `render`) exist.
 
 - [ ] **5.1 Input.** *C36, C40, C41*
 - [ ] **5.2 Cameras and what they see.** *C1, C4, C15, C16, C18, C26, C37 to C39, C43 to C45, C49, C50, C52*
@@ -431,7 +432,7 @@ is shown to the maintainer before the milestone that builds it.
 - **Decisions**: inputs on the boundary and one ulp to each side.
 - **Bits**: one digest per module, equal on three targets and for any number of worker threads.
 - **Order**: the same world built in different insertion orders gives the same physics.
-- **Files**: every scene and message that 1.1.0 wrote is read back.
+- **Files**: every scene and message that kiran writes is read back as the same.
 - **Hostile input**: the four fuzz targets, and one for network messages.
 
 ---
@@ -464,6 +465,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L15 | bhava | A mood that doesn't drift: it is kept in f32 and multiplied each frame, 136 ulp off after 600 frames (C69, C70). Each single step is within the limit | 10.2 | listed; the maintainer decides |
 | L16 | shravan | **Sound files on Windows**: it calls `is_err`, which the stdlib doesn't have there, so a program that reaches a codec is refused; and its AAC encoder reads past a table, which ends the program there | 7.1 | filed 2026-12-29 in shravan's `docs/development/issues/`; the maintainer decides when |
 | L17 | ganita | Public names for the triple-double steps below its correctly rounded functions. kiran's `src/wide.cyr` and badal call them by their private ones (`_gcr_td_mul` and others), which a release may rename; the build would then fail | nothing | not filed: ganita is part of the stdlib, so it is for the discussion of L4 |
+| L18 | bayan | Its strict TOML reader keeps the f64 of a number and not where its text stands, as its JSON reader does, so an f32 would be rounded twice (C25); and a public name for its check of UTF-8, which kiran's `src/scene.cyr` calls by the private one, `_jp_utf8_bad`. Stand-in: the simple reader is asked for the digits, in the rare case that they matter | nothing | not filed: bayan is part of the stdlib, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

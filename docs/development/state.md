@@ -8,6 +8,17 @@
 
 **1.1.0** in `VERSION`, which stays there until the port's release milestone (M11) sets 2.0.0. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what is ported.
 
+## Questions for the maintainer
+
+On 2026-12-29 the maintainer stopped the work, because formats and wording had been chosen without asking them. **Ask before choosing a format or a wording, one question at a time, in plain words, with what each answer changes. And before writing anything, look whether a library here has it.**
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | How are scenes written? | 2026-12-29: in CYML as a list of entries, like cyrius-yeomans-descent's zone files, and in TOML as in 1.1.0. Both work ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)) |
+| 2 | Which format do network messages and component data have? 1.1.0 sent JSON. The compiler's `#derive(Serialize)` writes and reads JSON, with the same bytes on three targets, so nothing has to be written by hand, as the plan's §2.1 has it | open; the rest of phase 1.3 waits for it |
+| 3 | How are errors, log lines and the `kiran` command worded? Those in `src/error.cyr` and `src/log.cyr` are copied from 1.1.0; `entity Entity(3v1) does not exist` has Rust's debug form in it. And is an error a record with its text, or a code with one fixed sentence, as in katachi, hada and tawami ([ADR 009](../adr/009-errors-with-their-text-inside.md), only proposed)? | open |
+| 4 | May `KiranBuf` (`src/memory.cyr`) go? The stdlib's `vec`, `str_builder` and arenas do its work; scenes use them already. Only the tests use it | open |
+
 ## Port progress
 
 The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 12 milestones.
@@ -22,8 +33,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **0.6 The ledger and the gates** | done 2026-12-29 |
 | **1.1 Errors, memory, logging** | done 2026-12-29 |
 | **1.2 Exact sums and wide arithmetic** | done 2026-12-29 |
-| 1.3 JSON and TOML | next |
+| 1.3 JSON, CYML and TOML | scene files done 2026-12-29; JSON waits for question 2 |
 | M2 to M11 | — |
+
+### Phase 1.3, scene files, 2026-12-29
+
+- **`table.cyr` and `scene.cyr`**: a scene from CYML or TOML into one record, and back as either. 1.1.0's TOML scenes load as they are. bayan parses both; kiran takes the values, checks them, and says the line of a mistake.
+- **Memory**: a scene lies in one arena of the stdlib's, and goes with it. `KiranBuf` is not used.
+- **Numbers**: 1,500 decimals for each of the three references of scene files, none wrong, and the same bits by both formats (C5, C25).
+- **Tests**: 142 checks, among them 13 of the Rust tests; a fuzzer that breaks files at random and holds what loads against itself after it was written; every single allocation refused once.
+- **Mistakes on purpose**: 65. The first run on a green suite missed 19, which showed gaps in the tests, now closed. Six are left: two are leaks, which `tests/consumer.cyr` sees and a suite can't, and four change nothing that could be seen.
+- **Found by the fuzzer**: a number in the middle between two f32s was written with digits that give the other one, and a line inside of a text was taken for a header. Both are repaired.
+- **Known difference**: TOML scenes go 62 levels deep and not 77 (plan §4.2).
+- **Not here yet**: files by their path, `validate_scene`, and everything with a world. They stay in 4.2 and 4.3.
 
 ### Phase 1.2, 2026-12-29
 
@@ -115,11 +137,11 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 ## Source
 
 - **Rust 1.1.0**: 23,994 lines at `rust-old/`, 8,550 of them library code without tests, comments and blanks. Frozen.
-- **Cyrius**: `text`, `error`, `memory`, `sum`, `wide` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
+- **Cyrius**: `text`, `error`, `memory`, `sum`, `wide`, `table`, `scene` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
 
 ## Tests
 
-Seven suites with 144 checks, the answers to the oracle, two fuzzers and a benchmark. Of the 768 Rust tests none is ported yet: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
+Eight suites with 286 checks, the answers to the oracle, three fuzzers and two benchmarks. Of the 768 Rust tests 13 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
 
 ## Dependencies
 
