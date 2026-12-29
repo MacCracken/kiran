@@ -6,7 +6,7 @@
 | Phase | Tests | Public items | Benches | Examples | Fuzz targets |
 |---|---:|---:|---:|---:|---:|
 | 1.1, done |  | 2 of 2 |  |  |  |
-| 2.1 | 15 of 39 | 18 of 38 |  |  |  |
+| 2.1, done | 39 of 39 | 38 of 38 |  |  |  |
 | 2.2 | 0 of 27 | 0 of 30 |  |  |  |
 | 2.3 | 0 of 37 | 0 of 48 |  |  | 0 of 1 |
 | 2.4 | 0 of 7 | 0 of 6 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 3 of 119 | 0 of 8 |  |
-| **All** | 28 of 752 | 30 of 911 | 3 of 119 | 0 of 8 | 1 of 4 |
+| 11.1 |  |  | 12 of 119 | 0 of 8 |  |
+| **All** | 52 of 752 | 50 of 911 | 12 of 119 | 0 of 8 | 1 of 4 |
 
 ## Not carried
 
@@ -709,13 +709,13 @@
 | `src/world.rs` | `allocator_despawn_invalid` | 2.1 | `tests/world.tcyr:44` |
 | `src/world.rs` | `allocator_double_despawn` | 2.1 | `tests/world.tcyr:45` |
 | `src/world.rs` | `world_spawn_and_count` | 2.1 | `tests/world.tcyr:45` |
-| `src/world.rs` | `world_insert_get_component` | 2.1 |  |
-| `src/world.rs` | `world_get_missing_component` | 2.1 |  |
-| `src/world.rs` | `world_remove_component` | 2.1 |  |
-| `src/world.rs` | `world_despawn_removes_components` | 2.1 |  |
-| `src/world.rs` | `world_component_mut` | 2.1 |  |
-| `src/world.rs` | `world_insert_component_dead_entity` | 2.1 |  |
-| `src/world.rs` | `world_multiple_component_types` | 2.1 |  |
+| `src/world.rs` | `world_insert_get_component` | 2.1 | `tests/components.tcyr:90` |
+| `src/world.rs` | `world_get_missing_component` | 2.1 | `tests/components.tcyr:90` |
+| `src/world.rs` | `world_remove_component` | 2.1 | `tests/components.tcyr:91` |
+| `src/world.rs` | `world_despawn_removes_components` | 2.1 | `tests/components.tcyr:130` |
+| `src/world.rs` | `world_component_mut` | 2.1 | `tests/components.tcyr:90` |
+| `src/world.rs` | `world_insert_component_dead_entity` | 2.1 | `tests/components.tcyr:130` |
+| `src/world.rs` | `world_multiple_component_types` | 2.1 | `tests/components.tcyr:91` |
 | `src/world.rs` | `world_resources` | 2.2 |  |
 | `src/world.rs` | `world_missing_resource` | 2.2 |  |
 | `src/world.rs` | `clock_tick` | 2.4 |  |
@@ -726,13 +726,13 @@
 | `src/world.rs` | `event_bus_drain_empty` | 2.2 |  |
 | `src/world.rs` | `event_bus_clear` | 2.2 |  |
 | `src/world.rs` | `stress_spawn_despawn_1000` | 2.1 | `tests/world.tcyr:105` |
-| `src/world.rs` | `has_component` | 2.1 |  |
+| `src/world.rs` | `has_component` | 2.1 | `tests/components.tcyr:91` |
 | `src/world.rs` | `resource_replacement` | 2.2 |  |
 | `src/world.rs` | `clock_spike_frame` | 2.4 |  |
 | `src/world.rs` | `clock_zero_dt` | 2.4 |  |
 | `src/world.rs` | `event_bus_publish_after_drain` | 2.2 |  |
 | `src/world.rs` | `entity_boundary_values` | 2.1 | `tests/world.tcyr:28` |
-| `src/world.rs` | `world_component_overwrite` | 2.1 |  |
+| `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:91` |
 | `src/world.rs` | `alive_count_consistency` | 2.1 | `tests/world.tcyr:45` |
 | `src/world.rs` | `scheduler_runs_in_stage_order` | 2.3 |  |
 | `src/world.rs` | `scheduler_system_names` | 2.3 |  |
@@ -747,10 +747,10 @@
 | `src/world.rs` | `scheduler_chain_ordering` | 2.3 |  |
 | `src/world.rs` | `scheduler_cross_stage_independence` | 2.3 |  |
 | `src/world.rs` | `entity_from_id_roundtrip` | 2.1 | `tests/world.tcyr:28` |
-| `src/world.rs` | `get_component_mut_dead_entity` | 2.1 |  |
+| `src/world.rs` | `get_component_mut_dead_entity` | 2.1 | `tests/components.tcyr:130` |
 | `src/world.rs` | `resource_get_wrong_type` | 2.2 |  |
 | `src/world.rs` | `world_is_alive` | 2.1 | `tests/world.tcyr:45` |
-| `src/world.rs` | `remove_component_returns_none_if_missing` | 2.1 |  |
+| `src/world.rs` | `remove_component_returns_none_if_missing` | 2.1 | `tests/components.tcyr:92` |
 | `src/world.rs` | `event_bus_large_batch` | 2.2 |  |
 | `src/world.rs` | `resource_change_detection_basic` | 2.2 |  |
 | `src/world.rs` | `resource_change_on_mut_access` | 2.2 |  |
@@ -758,35 +758,35 @@
 | `src/world.rs` | `resource_change_multi_tick` | 2.2 |  |
 | `src/world.rs` | `resource_change_untracked_type` | 2.2 |  |
 | `src/world.rs` | `world_tick` | 2.1 | `tests/world.tcyr:123` |
-| `src/world.rs` | `query_single_component` | 2.1 |  |
-| `src/world.rs` | `query_two_components` | 2.1 |  |
-| `src/world.rs` | `query_empty_world` | 2.1 |  |
-| `src/world.rs` | `query_no_matches` | 2.1 |  |
-| `src/world.rs` | `query_excludes_despawned` | 2.1 |  |
-| `src/world.rs` | `query_1000_entities` | 2.1 |  |
+| `src/world.rs` | `query_single_component` | 2.1 | `tests/components.tcyr:232` |
+| `src/world.rs` | `query_two_components` | 2.1 | `tests/components.tcyr:232` |
+| `src/world.rs` | `query_empty_world` | 2.1 | `tests/components.tcyr:232` |
+| `src/world.rs` | `query_no_matches` | 2.1 | `tests/components.tcyr:232` |
+| `src/world.rs` | `query_excludes_despawned` | 2.1 | `tests/components.tcyr:233` |
+| `src/world.rs` | `query_1000_entities` | 2.1 | `tests/components.tcyr:233` |
 | `src/world.rs` | `commands_spawn` | 2.2 |  |
 | `src/world.rs` | `commands_despawn` | 2.2 |  |
 | `src/world.rs` | `commands_insert_component` | 2.2 |  |
 | `src/world.rs` | `commands_remove_component` | 2.2 |  |
 | `src/world.rs` | `commands_empty` | 2.2 |  |
 | `src/world.rs` | `commands_mixed` | 2.2 |  |
-| `src/world.rs` | `change_tracker_basic` | 2.1 |  |
-| `src/world.rs` | `change_tracker_added` | 2.1 |  |
-| `src/world.rs` | `change_tracker_clear_entity` | 2.1 |  |
-| `src/world.rs` | `change_tracker_different_types` | 2.1 |  |
+| `src/world.rs` | `change_tracker_basic` | 2.1 | `tests/components.tcyr:337` |
+| `src/world.rs` | `change_tracker_added` | 2.1 | `tests/components.tcyr:337` |
+| `src/world.rs` | `change_tracker_clear_entity` | 2.1 | `tests/components.tcyr:337` |
+| `src/world.rs` | `change_tracker_different_types` | 2.1 | `tests/components.tcyr:338` |
 | `src/world.rs` | `bundle_insert` | 2.2 |  |
 | `src/world.rs` | `bundle_dead_entity` | 2.2 |  |
 | `src/world.rs` | `bundle_empty` | 2.2 |  |
-| `src/world.rs` | `stale_handle_does_not_reach_new_entity` | 2.1 |  |
+| `src/world.rs` | `stale_handle_does_not_reach_new_entity` | 2.1 | `tests/components.tcyr:131` |
 | `src/world.rs` | `commands_skip_dead_entities` | 2.2 |  |
 | `src/world.rs` | `exhausted_slot_is_retired` | 2.1 | `tests/world.tcyr:87` |
 | `src/world.rs` | `resource_change_after_clear_counts_in_same_tick` | 2.2 |  |
-| `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 |  |
+| `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:338` |
 | `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 |  |
 | `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 |  |
 | `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 |  |
 | `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 |  |
-| `src/world.rs` | `doc 227` | 2.1 |  |
+| `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:233` |
 | `tests/cli.rs` | `check_counts_children` | 5.5 |  |
 | `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 |  |
 | `tests/cli.rs` | `run_reports_live_entities` | 5.5 |  |
@@ -1643,41 +1643,41 @@
 | `src/voice.rs` | `process_vocalize_requests` | 7.3 |  |
 | `src/world.rs` | `KiranError` | 1.1 | `src/error.cyr:14` |
 | `src/world.rs` | `Result` | 1.1 | `src/error.cyr:14` |
-| `src/world.rs` | `Entity` | 2.1 | `src/world.cyr:17` |
-| `src/world.rs` | `Entity::new` | 2.1 | `src/world.cyr:17` |
-| `src/world.rs` | `Entity::index` | 2.1 | `src/world.cyr:23` |
-| `src/world.rs` | `Entity::generation` | 2.1 | `src/world.cyr:29` |
-| `src/world.rs` | `Entity::id` | 2.1 | `src/world.cyr:17` |
-| `src/world.rs` | `Entity::from_id` | 2.1 | `src/world.cyr:17` |
-| `src/world.rs` | `Entity::display` | 2.1 | `src/world.cyr:38` |
-| `src/world.rs` | `EntityAllocator` | 2.1 | `src/world.cyr:51` |
-| `src/world.rs` | `EntityAllocator::default` | 2.1 | `src/world.cyr:59` |
-| `src/world.rs` | `EntityAllocator::spawn` | 2.1 | `src/world.cyr:81` |
-| `src/world.rs` | `EntityAllocator::despawn` | 2.1 | `src/world.cyr:120` |
-| `src/world.rs` | `EntityAllocator::is_alive` | 2.1 | `src/world.cyr:100` |
-| `src/world.rs` | `EntityAllocator::alive_count` | 2.1 | `src/world.cyr:132` |
-| `src/world.rs` | `World` | 2.1 |  |
-| `src/world.rs` | `World::default` | 2.1 |  |
-| `src/world.rs` | `World::new` | 2.1 |  |
-| `src/world.rs` | `World::spawn` | 2.1 | `src/world.cyr:170` |
-| `src/world.rs` | `World::despawn` | 2.1 |  |
-| `src/world.rs` | `World::is_alive` | 2.1 | `src/world.cyr:174` |
-| `src/world.rs` | `World::insert_component` | 2.1 |  |
-| `src/world.rs` | `World::has_component` | 2.1 |  |
-| `src/world.rs` | `World::get_component` | 2.1 |  |
-| `src/world.rs` | `World::get_component_mut` | 2.1 |  |
-| `src/world.rs` | `World::remove_component` | 2.1 |  |
+| `src/world.rs` | `Entity` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::new` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::index` | 2.1 | `src/world.cyr:32` |
+| `src/world.rs` | `Entity::generation` | 2.1 | `src/world.cyr:39` |
+| `src/world.rs` | `Entity::id` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::from_id` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::display` | 2.1 | `src/world.cyr:49` |
+| `src/world.rs` | `EntityAllocator` | 2.1 | `src/world.cyr:62` |
+| `src/world.rs` | `EntityAllocator::default` | 2.1 | `src/world.cyr:70` |
+| `src/world.rs` | `EntityAllocator::spawn` | 2.1 | `src/world.cyr:92` |
+| `src/world.rs` | `EntityAllocator::despawn` | 2.1 | `src/world.cyr:131` |
+| `src/world.rs` | `EntityAllocator::is_alive` | 2.1 | `src/world.cyr:111` |
+| `src/world.rs` | `EntityAllocator::alive_count` | 2.1 | `src/world.cyr:143` |
+| `src/world.rs` | `World` | 2.1 | `src/world.cyr:150` |
+| `src/world.rs` | `World::default` | 2.1 | `src/world.cyr:171` |
+| `src/world.rs` | `World::new` | 2.1 | `src/world.cyr:171` |
+| `src/world.rs` | `World::spawn` | 2.1 | `src/world.cyr:194` |
+| `src/world.rs` | `World::despawn` | 2.1 | `src/world.cyr:198` |
+| `src/world.rs` | `World::is_alive` | 2.1 | `src/world.cyr:209` |
+| `src/world.rs` | `World::insert_component` | 2.1 | `src/world.cyr:257` |
+| `src/world.rs` | `World::has_component` | 2.1 | `src/world.cyr:284` |
+| `src/world.rs` | `World::get_component` | 2.1 | `src/world.cyr:276` |
+| `src/world.rs` | `World::get_component_mut` | 2.1 | `src/world.cyr:276` |
+| `src/world.rs` | `World::remove_component` | 2.1 | `src/world.cyr:302` |
 | `src/world.rs` | `World::insert_resource` | 2.2 |  |
 | `src/world.rs` | `World::get_resource` | 2.2 |  |
 | `src/world.rs` | `World::get_resource_mut` | 2.2 |  |
 | `src/world.rs` | `World::is_resource_changed` | 2.2 |  |
 | `src/world.rs` | `World::clear_resource_changed` | 2.2 |  |
-| `src/world.rs` | `World::increment_tick` | 2.1 | `src/world.cyr:184` |
-| `src/world.rs` | `World::tick` | 2.1 | `src/world.cyr:191` |
-| `src/world.rs` | `World::entity_count` | 2.1 | `src/world.cyr:179` |
-| `src/world.rs` | `World::query` | 2.1 |  |
-| `src/world.rs` | `World::query2` | 2.1 |  |
-| `src/world.rs` | `World::query3` | 2.1 |  |
+| `src/world.rs` | `World::increment_tick` | 2.1 | `src/world.cyr:220` |
+| `src/world.rs` | `World::tick` | 2.1 | `src/world.cyr:227` |
+| `src/world.rs` | `World::entity_count` | 2.1 | `src/world.cyr:215` |
+| `src/world.rs` | `World::query` | 2.1 | `src/world.cyr:338` |
+| `src/world.rs` | `World::query2` | 2.1 | `src/world.cyr:350` |
+| `src/world.rs` | `World::query3` | 2.1 | `src/world.cyr:350` |
 | `src/world.rs` | `Commands` | 2.2 |  |
 | `src/world.rs` | `Commands::default` | 2.2 |  |
 | `src/world.rs` | `Commands::new` | 2.2 |  |
@@ -1690,14 +1690,14 @@
 | `src/world.rs` | `Commands::apply` | 2.2 |  |
 | `src/world.rs` | `CommandEntityBuilder` | 2.2 |  |
 | `src/world.rs` | `CommandEntityBuilder::with` | 2.2 |  |
-| `src/world.rs` | `ChangeTracker` | 2.1 |  |
-| `src/world.rs` | `ChangeTracker::default` | 2.1 |  |
-| `src/world.rs` | `ChangeTracker::new` | 2.1 |  |
-| `src/world.rs` | `ChangeTracker::mark_changed` | 2.1 |  |
-| `src/world.rs` | `ChangeTracker::mark_added` | 2.1 |  |
-| `src/world.rs` | `ChangeTracker::is_changed` | 2.1 |  |
-| `src/world.rs` | `ChangeTracker::is_added` | 2.1 |  |
-| `src/world.rs` | `ChangeTracker::clear_entity` | 2.1 |  |
+| `src/world.rs` | `ChangeTracker` | 2.1 | `src/changes.cyr:9` |
+| `src/world.rs` | `ChangeTracker::default` | 2.1 | `src/changes.cyr:32` |
+| `src/world.rs` | `ChangeTracker::new` | 2.1 | `src/changes.cyr:32` |
+| `src/world.rs` | `ChangeTracker::mark_changed` | 2.1 | `src/changes.cyr:82` |
+| `src/world.rs` | `ChangeTracker::mark_added` | 2.1 | `src/changes.cyr:89` |
+| `src/world.rs` | `ChangeTracker::is_changed` | 2.1 | `src/changes.cyr:96` |
+| `src/world.rs` | `ChangeTracker::is_added` | 2.1 | `src/changes.cyr:105` |
+| `src/world.rs` | `ChangeTracker::clear_entity` | 2.1 | `src/changes.cyr:114` |
 | `src/world.rs` | `SystemStage` | 2.3 |  |
 | `src/world.rs` | `System` | 2.3 |  |
 | `src/world.rs` | `System::run` | 2.3 |  |
@@ -1759,16 +1759,16 @@
 | `benches/dynamics.rs` | `dynamics/thermal/apply_heat` | 11.1 |  |
 | `benches/dynamics.rs` | `dynamics/thermal/with_phase` | 11.1 |  |
 | `benches/dynamics.rs` | `dynamics/aero/create` | 11.1 |  |
-| `benches/engine.rs` | `world/spawn_entity` | 11.1 |  |
-| `benches/engine.rs` | `world/spawn_despawn` | 11.1 |  |
-| `benches/engine.rs` | `world/insert_component` | 11.1 |  |
-| `benches/engine.rs` | `world/get_component` | 11.1 |  |
-| `benches/engine.rs` | `world/has_component` | 11.1 |  |
-| `benches/engine.rs` | `world/remove_component` | 11.1 |  |
-| `benches/engine.rs` | `world/entity_count` | 11.1 |  |
-| `benches/engine.rs` | `world/spawn_100_entities` | 11.1 |  |
+| `benches/engine.rs` | `world/spawn_entity` | 11.1 | `tests/world.bcyr:2` |
+| `benches/engine.rs` | `world/spawn_despawn` | 11.1 | `tests/world.bcyr:2` |
+| `benches/engine.rs` | `world/insert_component` | 11.1 | `tests/world.bcyr:2` |
+| `benches/engine.rs` | `world/get_component` | 11.1 | `tests/world.bcyr:2` |
+| `benches/engine.rs` | `world/has_component` | 11.1 | `tests/world.bcyr:3` |
+| `benches/engine.rs` | `world/remove_component` | 11.1 | `tests/world.bcyr:3` |
+| `benches/engine.rs` | `world/entity_count` | 11.1 | `tests/world.bcyr:3` |
+| `benches/engine.rs` | `world/spawn_100_entities` | 11.1 | `tests/world.bcyr:3` |
 | `benches/engine.rs` | `world/despawn_with_components` | 11.1 |  |
-| `benches/engine.rs` | `world/iterate_components` | 11.1 |  |
+| `benches/engine.rs` | `world/iterate_components` | 11.1 | `tests/world.bcyr:4` |
 | `benches/engine.rs` | `scene/load_10_entities` | 11.1 | `tests/scene.bcyr:2` |
 | `benches/engine.rs` | `scene/load_100_entities` | 11.1 | `tests/scene.bcyr:2` |
 | `benches/engine.rs` | `scene/spawn_10_entities` | 11.1 |  |

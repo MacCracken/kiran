@@ -1,0 +1,127 @@
+# changes.cyr — which components were added or changed, and in which step of the world. The world doesn't fill it in:
+# whoever changes a component marks it, and forgets an entity that is gone.
+#
+#     kiran_mark_changed<Health>(changes, crate, kiran_world_tick(world), &err)?;
+#     ...
+#     if (kiran_is_changed<Health>(changes, crate, last_look) == 1) { ... }
+
+# What was marked: for each type a KiranChange for each slot that has one.
+# rust src/world.rs: ChangeTracker
+struct KiranChanges { marks: KiranStores; }
+
+# One of them. Who it was, and in which step. All bits of an entity are turned over, so that 0 is nobody. An entity
+# takes the place of an earlier one in its slot, so this doesn't grow without end.
+struct KiranChange { changed; changed_at; added; added_at; }
+
+# An address as changes.
+#inline
+fn _kiran_changes(p): *KiranChanges { return p; }
+
+# An address as a change.
+#inline
+fn _kiran_change(p): *KiranChange { return p; }
+
+# The marks in it.
+#inline
+fn _kiran_changes_marks(c: *KiranChanges): *KiranStores {
+    var p = c;
+    return p + offsetof(KiranChanges, marks);
+}
+
+# Nothing marked yet: `Ok` with a *KiranChanges, which kiran_changes_free gives back, or `Err` without memory.
+# rust src/world.rs: ChangeTracker::new, ChangeTracker::default
+fn kiran_changes_new(err: *KiranError): Result {
+    var c: *KiranChanges = _kiran_changes(fl_alloc(sizeof(KiranChanges)));
+    if (c == 0) { return _kiran_fail_memory(err); }
+    if (_kiran_stores_init(_kiran_changes_marks(c)) == 1) { return Ok(c); }
+    fl_free(c);
+    return _kiran_fail_memory(err);
+}
+
+# Gives them back. 0 is none, and nothing is done.
+fn kiran_changes_free(c: *KiranChanges): i64 {
+    if (c == 0) { return 0; }
+    _kiran_stores_free(_kiran_changes_marks(c));
+    return fl_free(c);
+}
+
+# The marks of the entity's slot for the type, made if need be: `Ok` with a *KiranChange, or `Err`.
+fn _kiran_changes_need(c: *KiranChanges, entity, name: cstring, err: *KiranError): Result {
+    var k: *KiranStores = _kiran_changes_marks(c);
+    var s: *KiranStore = _kiran_store(_kiran_stores_need(k, name, sizeof(KiranChange), 0, err)?);
+    var p = _kiran_store_get(s, kiran_entity_index(entity));
+    if (p != 0) { return Ok(p); }
+    p = _kiran_store_put(s, kiran_entity_index(entity));
+    if (p == 0) { return _kiran_fail_memory(err); }
+    memset(p, 0, sizeof(KiranChange));
+    return Ok(p);
+}
+
+# The marks of the entity's slot for the type, or 0.
+#must_use
+fn _kiran_changes_find(c: *KiranChanges, entity, name: cstring): *KiranChange {
+    var s: *KiranStore = _kiran_stores_find(_kiran_changes_marks(c), name, sizeof(KiranChange));
+    if (s == 0) { return _kiran_change(0); }
+    return _kiran_change(_kiran_store_get(s, kiran_entity_index(entity)));
+}
+
+# See kiran_mark_changed.
+fn _kiran_changes_mark(c: *KiranChanges, entity, name: cstring, tick, added, err: *KiranError): Result {
+    var m: *KiranChange = _kiran_change(_kiran_changes_need(c, entity, name, err)?);
+    if (added == 1) {
+        m.added = ~entity;
+        m.added_at = tick;
+    } else {
+        m.changed = ~entity;
+        m.changed_at = tick;
+    }
+    return Ok(entity);
+}
+
+# Marks the entity's T as changed in this step. `Err` without memory.
+# rust src/world.rs: ChangeTracker::mark_changed
+fn kiran_mark_changed<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_changes_mark(c, entity, t.component_name(), tick, 0, err);
+}
+
+# Marks it as added in this step.
+# rust src/world.rs: ChangeTracker::mark_added
+fn kiran_mark_added<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_changes_mark(c, entity, t.component_name(), tick, 1, err);
+}
+
+# Whether the entity's T was changed after step `since`.
+# rust src/world.rs: ChangeTracker::is_changed
+#must_use
+fn kiran_is_changed<T: KiranComponent>(c: *KiranChanges, entity, since): i64 {
+    var t: *T = _kiran_as<T>(0);
+    var m: *KiranChange = _kiran_changes_find(c, entity, t.component_name());
+    return m != 0 && m.changed == ~entity && m.changed_at > since;
+}
+
+# Whether it was added after step `since`.
+# rust src/world.rs: ChangeTracker::is_added
+#must_use
+fn kiran_is_added<T: KiranComponent>(c: *KiranChanges, entity, since): i64 {
+    var t: *T = _kiran_as<T>(0);
+    var m: *KiranChange = _kiran_changes_find(c, entity, t.component_name());
+    return m != 0 && m.added == ~entity && m.added_at > since;
+}
+
+# Forgets all marks of an entity. Those of another one in the same slot stay.
+# rust src/world.rs: ChangeTracker::clear_entity
+fn kiran_changes_forget(c: *KiranChanges, entity): i64 {
+    var k: *KiranStores = _kiran_changes_marks(c);
+    var index = kiran_entity_index(entity);
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var s: *KiranStore = _kiran_store(vec_get(k.list, i));
+        var m: *KiranChange = _kiran_change(_kiran_store_get(s, index));
+        if (m == 0) { continue; }
+        if (m.changed == ~entity) { m.changed = 0; }
+        if (m.added == ~entity) { m.added = 0; }
+        if (m.changed == 0 && m.added == 0) { _kiran_store_forget(s, index); }
+    }
+    return 0;
+}

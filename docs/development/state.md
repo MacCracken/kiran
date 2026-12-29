@@ -18,7 +18,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 2 | Which format do network messages and component data have? | 2026-12-29: JSON, by the compiler's `#derive(Serialize)` ([ADR 011](../adr/011-json-by-the-compiler.md)) |
 | 3 | Do errors name what is wrong, or is there one fixed sentence for each kind? | 2026-12-29: they name it, in the wording of katachi, hada and tawami ([ADR 009](../adr/009-errors-with-their-text-inside.md)). Log lines and the `kiran` command speak the same way |
 | 4 | May `KiranBuf` go, since the stdlib does its work? | 2026-12-29: yes. It is deleted; what grows is the stdlib's `vec`, `str_builder` or an arena |
-| 5 | How does a game tell kiran about its own kinds of data (health, speed)? The plan (D11, ADR 007) has each registered with a number, because Cyrius knows no types at run time. That is not the whole truth: a type can say its name in a trait, and `kiran_get<Health>(world, crate)` finds it by that, on three targets (tested 2026-12-29). It costs 26 ns for each access where a number costs 7 | open |
+| 5 | How does a game tell kiran about its own kinds of data? | 2026-12-29: by type. A type says its name once and is found by it; no numbers ([ADR 007](../adr/007-component-ids-and-order.md)) |
 
 ## Port progress
 
@@ -35,8 +35,16 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **1.1 Errors, memory, logging** | done 2026-12-29 |
 | **1.2 Exact sums and wide arithmetic** | done 2026-12-29 |
 | **1.3 JSON, CYML and TOML** | done 2026-12-29 |
-| 2.1 Entities and components | entities done 2026-12-29; components wait for question 5 |
+| **2.1 Entities and components** | done 2026-12-29 |
 | 2.2 to M11 | — |
+
+### Phase 2.1, 2026-12-29
+
+- **`world.cyr`**: entities, components by their type, queries of up to eight types. **`store.cyr`** holds the values, in blocks that never move, and **`changes.cyr`** what was marked as changed.
+- **Looked for first**: impetus has a table of slots with generations, but it is part of the physics library, and the core does without physics. It also lets a generation begin again at 0, where 1.1.0 retires the slot. `vec`, `hashmap` and `freelist` are the stdlib's.
+- **D11 was wrong**: the plan had a registered number for each type. See ADR 007.
+- **Tests**: 121 checks with 39 of the Rust tests, and a fuzzer that holds 500 worlds against a plain copy, some of the calls without memory. 44 mistakes on purpose: three are left, which only make it slower.
+- **Speed**, on a machine with a load of 13, against 1.1.0's own records: `get_component` 33 ns (35), `insert_component` 85 (74), the values of 1,000 entities one by one 31 µs (36), a new entity 34 ns (9), and one that comes and goes 105 (17).
 
 ### Phase 1.3, 2026-12-29
 
@@ -144,11 +152,11 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 ## Source
 
 - **Rust 1.1.0**: 23,994 lines at `rust-old/`, 8,550 of them library code without tests, comments and blanks. Frozen.
-- **Cyrius**: `text`, `error`, `sum`, `wide`, `table`, `scene` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
+- **Cyrius**: `text`, `error`, `sum`, `wide`, `table`, `scene`, `store`, `world`, `changes` and `log`. `VERSION` says 1.1.0 until the release (M11), and so does the head of `dist/kiran.cyr`.
 
 ## Tests
 
-Nine suites with 326 checks, the answers to the oracle, two fuzzers and two benchmarks. Of the 768 Rust tests 13 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
+Ten suites with 406 checks, the answers to the oracle, three fuzzers and three benchmarks. Of the 768 Rust tests 52 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
 
 ## Dependencies
 

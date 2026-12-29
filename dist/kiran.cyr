@@ -1847,16 +1847,221 @@ fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     return Ok(out);
 }
 
+# --- store.cyr ---
+
+# store.cyr — values of one type for each entity that has one, and the types that there are. The world keeps its
+# components here, and KiranChanges what was marked.
+#
+# A type becomes a component by saying its name, once:
+#
+#     impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+#
+# It is found by that from then on (ADR 007), so the name has to be a text in quotes, and the type's own: no two types
+# of a program are called the same.
+
+# What a type says to be a component.
+trait KiranComponent {
+    # Its name, as a text in quotes.
+    fn component_name(self): cstring;
+    # The address of a fn that gives back what a value owns, `fn bag_drop(b: *Bag): i64`, if it owns anything. It is
+    # called when a value is replaced, removed or goes with its entity.
+    fn component_drop(self): i64 { return 0; }
+}
+
+# ── the values of one type ────────────────────
+
+# `pages` is a vec of blocks, one for each _KIRAN_PAGE slots, 0 where nobody has a value. A block has a bit for each
+# slot and behind them the values. It never moves, so the address of a value is good for as long as the value is
+# there. `size` is the type's, `stride` the bytes from one value to the next, `count` how many there are.
+struct KiranStore { name: cstring; size; stride; drop; pages; count; }
+
+const _KIRAN_PAGE = 256;
+const _KIRAN_PAGE_BITS = 32;                               # the bytes that they take
+
+# An address as a store.
+#inline
+fn _kiran_store(p): *KiranStore { return p; }
+
+# The address of the value in slot `index`, or 0.
+#must_use
+fn _kiran_store_get(s: *KiranStore, index): i64 {
+    var k = index >> 8;
+    if (k >= vec_len(s.pages)) { return 0; }
+    var page = vec_get(s.pages, k);
+    if (page == 0) { return 0; }
+    if (((load64(page + ((index >> 3) & 24)) >> (index & 63)) & 1) == 0) { return 0; }
+    return page + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
+}
+
+# Makes room for a value in slot `index`, where none is, and returns its address, or 0 without memory. What is there
+# has to be written.
+#must_use
+fn _kiran_store_put(s: *KiranStore, index): i64 {
+    var a = fl_allocator();
+    var k = index >> 8;
+    while (vec_len(s.pages) <= k) {
+        if (vec_push_a(a, s.pages, 0) < 0) { return 0; }
+    }
+    var page = vec_get(s.pages, k);
+    if (page == 0) {
+        page = fl_alloc(_KIRAN_PAGE_BITS + _KIRAN_PAGE * s.stride);
+        if (page == 0) { return 0; }
+        memset(page, 0, _KIRAN_PAGE_BITS);
+        vec_set(s.pages, k, page);
+    }
+    var word = page + ((index >> 3) & 24);
+    store64(word, load64(word) | (1 << (index & 63)));
+    s.count = s.count + 1;
+    return page + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
+}
+
+# Forgets the value in slot `index`, which is there. Returns its address: the bytes stay until somebody else gets
+# them.
+fn _kiran_store_forget(s: *KiranStore, index): i64 {
+    var page = vec_get(s.pages, index >> 8);
+    var word = page + ((index >> 3) & 24);
+    store64(word, load64(word) & ~(1 << (index & 63)));
+    s.count = s.count - 1;
+    return page + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
+}
+
+# Takes away the value in slot `index`, if there is one, with what it owns. Returns whether there was.
+fn _kiran_store_drop(s: *KiranStore, index): i64 {
+    if (_kiran_store_get(s, index) == 0) { return 0; }
+    var p = _kiran_store_forget(s, index);
+    if (s.drop != 0) { callptr(s.drop, p); }
+    return 1;
+}
+
+# The first slot from `index` on that has a value, or -1.
+#must_use
+fn _kiran_store_next(s: *KiranStore, index): i64 {
+    while ((index >> 8) < vec_len(s.pages)) {
+        var page = vec_get(s.pages, index >> 8);
+        if (page == 0) {
+            index = (index | 255) + 1;
+            continue;
+        }
+        var bits = load64(page + ((index >> 3) & 24)) >> (index & 63);
+        if ((bits & 1) == 1) { return index; }
+        if (bits != 0) { return index + _kiran_top_bit(bits & (0 - bits)); }
+        index = (index | 63) + 1;
+    }
+    return -1;
+}
+
+# ── the types ────────────────────
+
+# `list` is a vec of the stores in the order of their first value, and `by_name` finds them by the address of the name:
+# the same text in quotes is the same address wherever it stands in a program. Every access to a component looks one
+# up, so `near` remembers some that were found: in each of 16 places a name, and its store.
+struct KiranStores { list; by_name; near: i64[32]; }
+
+# Makes `k` empty. Returns 1, or 0 when there is no memory.
+#must_use
+fn _kiran_stores_init(k: *KiranStores): i64 {
+    memset(k, 0, sizeof(KiranStores));
+    k.list = vec_with_capacity_a(fl_allocator(), 0);
+    k.by_name = map_u64_new_a(fl_allocator());
+    if (k.list != 0 && k.by_name != 0) { return 1; }
+    _kiran_stores_free(k);
+    return 0;
+}
+
+# Gives everything back, and what the values own.
+fn _kiran_stores_free(k: *KiranStores): i64 {
+    var a = fl_allocator();
+    if (k.list != 0) {
+        for (var i = 0; i < vec_len(k.list); i += 1) {
+            var s: *KiranStore = _kiran_store(vec_get(k.list, i));
+            if (s.drop != 0) {
+                var at = _kiran_store_next(s, 0);
+                while (at >= 0) {
+                    _kiran_store_drop(s, at);
+                    at = _kiran_store_next(s, at + 1);
+                }
+            }
+            for (var j = 0; j < vec_len(s.pages); j += 1) {
+                if (vec_get(s.pages, j) != 0) { fl_free(vec_get(s.pages, j)); }
+            }
+            vec_free_a(a, s.pages);
+            fl_free(s);
+        }
+        vec_free_a(a, k.list);
+    }
+    if (k.by_name != 0) {
+        # UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
+        free_via(a, map_entries(k.by_name));
+        free_via(a, k.by_name);
+    }
+    k.list = 0;
+    k.by_name = 0;
+    return 0;
+}
+
+# The store of the type with this name and size, or 0 when no value of it was ever there.
+#must_use
+fn _kiran_stores_find(k: *KiranStores, name: cstring, size): *KiranStore {
+    var at = (name >> 2) & 30;
+    var s: *KiranStore = _kiran_store(k.near[at + 1]);
+    if (k.near[at] != name) {
+        s = _kiran_store(map_u64_get(k.by_name, name));
+        if (s == 0) { return s; }
+        k.near[at] = name;
+        k.near[at + 1] = s;
+    }
+    if (s == 0 || s.size != size) { return _kiran_store(0); }
+    return s;
+}
+
+# The store of a type, made if need be. `Ok` with it, or `Err`: without memory, or because the name is none or that of
+# another type.
+fn _kiran_stores_need(k: *KiranStores, name: cstring, size, drop, err: *KiranError): Result {
+    if (name == 0 || strlen(name) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a component has no name");
+    }
+    var s: *KiranStore = _kiran_store(map_u64_get(k.by_name, name));
+    if (s != 0) {
+        if (s.size == size && s.drop == drop) { return Ok(s); }
+        var why = "two types say that they are called ";
+        return _kiran_fail_about(err, KIRAN_ERR_INVALID_ARGUMENT, why, name, strlen(name));
+    }
+    var a = fl_allocator();
+    s = _kiran_store(fl_alloc(sizeof(KiranStore)));
+    if (s == 0) { return _kiran_fail_memory(err); }
+    s.name = name;
+    s.size = size;
+    s.stride = (size + 7) & ~7;
+    s.drop = drop;
+    s.count = 0;
+    s.pages = vec_with_capacity_a(a, 0);
+    if (s.pages != 0 && vec_push_a(a, k.list, s) == 0) {
+        if (map_u64_set_a(a, k.by_name, name, s) == 0) { return Ok(s); }
+        vec_pop(k.list);
+    }
+    vec_free_a(a, s.pages);
+    fl_free(s);
+    return _kiran_fail_memory(err);
+}
+
 # --- world.cyr ---
 
-# world.cyr — the world of a game: its entities, so far.
+# world.cyr — the world of a game: its entities, and what they have.
 #
-#     var err: KiranError;
-#     var world: *KiranWorld = kiran_world_new(&err)?;
+#     struct Health { hp; most; }
+#     impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+#
 #     var crate = kiran_spawn(world, &err)?;
-#     ...
-#     kiran_despawn(world, crate, &err)?;
-#     kiran_world_free(world);
+#     var health = Health { 70, 100 };
+#     kiran_set(world, crate, &health, &err)?;
+#     var h: *Health = kiran_get<Health>(world, crate);    # 0 when it has none
+#
+#     var q: KiranQuery;
+#     kiran_query<Health>(world, &q);                      # everybody who has a health,
+#     kiran_query_with<Speed>(&q);                         # and a speed as well
+#     while (kiran_query_next(&q) == 1) {
+#         var its: *Speed = kiran_query_get<Speed>(&q);    # and q.entity is who
+#     }
 #
 # An entity is a number, its id: the slot it has in the lower 32 bits, and in the upper ones how often that slot was
 # given out before, its generation. An id that is kept after its entity is gone is stale, and never means another one.
@@ -1868,18 +2073,21 @@ fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
 # rust src/world.rs: Entity, Entity::new, Entity::id, Entity::from_id
 #must_use
 #pure
+#inline
 fn kiran_entity(index, generation): i64 { return (generation << 32) | (index & 0xFFFFFFFF); }
 
 # The slot of an entity.
 # rust src/world.rs: Entity::index
 #must_use
 #pure
+#inline
 fn kiran_entity_index(entity): i64 { return entity & 0xFFFFFFFF; }
 
 # How often its slot was given out before.
 # rust src/world.rs: Entity::generation
 #must_use
 #pure
+#inline
 fn kiran_entity_generation(entity): i64 { return entity >> 32; }
 
 # The most bytes of an entity's text, with its NUL.
@@ -1896,14 +2104,14 @@ fn kiran_entity_text(entity, into): i64 {
 
 # ── slots ────────────────────
 
-# Gives out ids. `slots` is a vec with a word for each slot: twice its generation, and 1 more while its entity is alive.
-# `free` is a vec of the slots to be given out again, the last one first. It always has room for all of them, so that
-# taking an entity away needs no memory. `alive` counts the living.
+# Gives out ids. `slots` is a vec with a word for each slot: twice its generation, and 1 more while its entity is
+# alive. `free` is a vec of the slots to be given out again, the last one first. It always has room for all of them,
+# so that taking an entity away needs no memory. `alive` counts the living.
 # rust src/world.rs: EntityAllocator
 struct KiranEntities { slots; free; alive; }
 
-# Generations go to 2^32 - 1. A slot that has used them up is retired: given out again it would make its first id valid
-# once more.
+# Generations go to 2^32 - 1. A slot that has used them up is retired: given out again it would make its first id
+# valid once more.
 const _KIRAN_GENERATIONS = 0x100000000;
 
 # Makes `e` empty. Returns 1, or 0 when there is no memory.
@@ -1951,9 +2159,9 @@ fn kiran_entities_spawn(e: *KiranEntities, err: *KiranError): Result {
 # rust src/world.rs: EntityAllocator::is_alive
 #must_use
 fn kiran_entities_alive(e: *KiranEntities, entity): i64 {
-    var index = kiran_entity_index(entity);
-    if (index >= vec_len(e.slots)) { return 0; }
-    return vec_get(e.slots, index) == 2 * kiran_entity_generation(entity) + 1;
+    var slot = 0;
+    if (vec_try_get(e.slots, entity & 0xFFFFFFFF, &slot) == 0) { return 0; }
+    return slot == 2 * (entity >> 32) + 1;
 }
 
 # `Ok` for an entity that is alive. Otherwise `Err`, which tells one that is gone from one that never was (C32).
@@ -1987,7 +2195,8 @@ fn kiran_entities_count(e: *KiranEntities): i64 { return e.alive; }
 # ── the world ────────────────────
 
 # A world. `tick` counts its steps, for whoever wants to know what has changed since one.
-struct KiranWorld { entities: KiranEntities; tick; }
+# rust src/world.rs: World
+struct KiranWorld { entities: KiranEntities; components: KiranStores; tick; }
 
 # An address as a world.
 #inline
@@ -2000,12 +2209,23 @@ fn _kiran_world_entities(w: *KiranWorld): *KiranEntities {
     return p + offsetof(KiranWorld, entities);
 }
 
+# What they have.
+#inline
+fn _kiran_world_components(w: *KiranWorld): *KiranStores {
+    var p = w;
+    return p + offsetof(KiranWorld, components);
+}
+
+# rust src/world.rs: World::new, World::default
 # An empty world: `Ok` with a *KiranWorld, which kiran_world_free gives back, or `Err` without memory.
 fn kiran_world_new(err: *KiranError): Result {
     var w: *KiranWorld = _kiran_world(fl_alloc(sizeof(KiranWorld)));
     if (w == 0) { return _kiran_fail_memory(err); }
     w.tick = 0;
-    if (kiran_entities_init(_kiran_world_entities(w)) == 1) { return Ok(w); }
+    if (kiran_entities_init(_kiran_world_entities(w)) == 1) {
+        if (_kiran_stores_init(_kiran_world_components(w)) == 1) { return Ok(w); }
+        kiran_entities_drop(_kiran_world_entities(w));
+    }
     fl_free(w);
     return _kiran_fail_memory(err);
 }
@@ -2013,6 +2233,7 @@ fn kiran_world_new(err: *KiranError): Result {
 # Gives a world back with all that is in it. 0 is no world, and nothing is done.
 fn kiran_world_free(w: *KiranWorld): i64 {
     if (w == 0) { return 0; }
+    _kiran_stores_free(_kiran_world_components(w));
     kiran_entities_drop(_kiran_world_entities(w));
     return fl_free(w);
 }
@@ -2021,9 +2242,21 @@ fn kiran_world_free(w: *KiranWorld): i64 {
 # rust src/world.rs: World::spawn
 fn kiran_spawn(w: *KiranWorld, err: *KiranError): Result { return kiran_entities_spawn(_kiran_world_entities(w), err); }
 
+# Takes an entity out of the world, with all that it has. `Err` when it isn't there.
+# rust src/world.rs: World::despawn
+fn kiran_despawn(w: *KiranWorld, entity, err: *KiranError): Result {
+    kiran_entities_despawn(_kiran_world_entities(w), entity, err)?;
+    var k: *KiranStores = _kiran_world_components(w);
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        _kiran_store_drop(_kiran_store(vec_get(k.list, i)), kiran_entity_index(entity));
+    }
+    return Ok(entity);
+}
+
 # Whether an entity is in the world: not gone, and none that never was.
 # rust src/world.rs: World::is_alive
 #must_use
+#inline
 fn kiran_is_alive(w: *KiranWorld, entity): i64 { return kiran_entities_alive(_kiran_world_entities(w), entity); }
 
 # How many entities there are.
@@ -2042,6 +2275,301 @@ fn kiran_world_step(w: *KiranWorld): i64 {
 # rust src/world.rs: World::tick
 #must_use
 fn kiran_world_tick(w: *KiranWorld): i64 { return w.tick; }
+
+# ── components ────────────────────
+# What an entity has: one value of each type, at most. A type says its name to be one (KiranComponent).
+#
+# The address of a value is good until the value is replaced, removed or goes with its entity, whatever else is
+# added in the meantime.
+
+# See kiran_set.
+fn _kiran_component_set(w: *KiranWorld, entity, name: cstring, size, drop, value, err: *KiranError): Result {
+    _kiran_entities_need(_kiran_world_entities(w), entity, err)?;
+    var s: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_world_components(w), name, size, drop, err)?);
+    var index = kiran_entity_index(entity);
+    var p = _kiran_store_get(s, index);
+    if (p == value && p != 0) { return Ok(p); }
+    if (p != 0) {
+        if (drop != 0) { callptr(drop, p); }
+    } else {
+        p = _kiran_store_put(s, index);
+        if (p == 0) { return _kiran_fail_memory(err); }
+    }
+    memcpy(p, value, size);
+    return Ok(p);
+}
+
+# Gives the entity this value, in place of one of the same type that it had. The world keeps a copy, and from then
+# on what the value owns belongs to the world. `Ok` with the address of the copy; `Err` when the entity isn't there,
+# without memory, or when another type has the same name. Then the value is still the caller's.
+# rust src/world.rs: World::insert_component
+fn kiran_set<T: KiranComponent>(w: *KiranWorld, entity, value: *T, err: *KiranError): Result {
+    return _kiran_component_set(w, entity, value.component_name(), sizeof(T), value.component_drop(), value, err);
+}
+
+# See kiran_get.
+#must_use
+fn _kiran_component_get(w: *KiranWorld, entity, name: cstring, size): i64 {
+    if (kiran_is_alive(w, entity) == 0) { return 0; }
+    var s: *KiranStore = _kiran_stores_find(_kiran_world_components(w), name, size);
+    if (s == 0) { return 0; }
+    return _kiran_store_get(s, kiran_entity_index(entity));
+}
+
+# An address as a value of T.
+#inline
+fn _kiran_as<T>(p): *T { return p; }
+
+# The entity's value of this type, to read or to change, or 0: when it has none, or is gone.
+# rust src/world.rs: World::get_component, World::get_component_mut
+#must_use
+fn kiran_get<T: KiranComponent>(w: *KiranWorld, entity): *T {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_as<T>(_kiran_component_get(w, entity, t.component_name(), sizeof(T)));
+}
+
+# Whether the entity has a value of this type.
+# rust src/world.rs: World::has_component
+#must_use
+fn kiran_has<T: KiranComponent>(w: *KiranWorld, entity): i64 {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_component_get(w, entity, t.component_name(), sizeof(T)) != 0;
+}
+
+# See kiran_remove.
+fn _kiran_component_remove(w: *KiranWorld, entity, name: cstring, size, out): i64 {
+    if (_kiran_component_get(w, entity, name, size) == 0) { return 0; }
+    var s: *KiranStore = _kiran_stores_find(_kiran_world_components(w), name, size);
+    if (out == 0) { return _kiran_store_drop(s, kiran_entity_index(entity)); }
+    memcpy(out, _kiran_store_forget(s, kiran_entity_index(entity)), size);
+    return 1;
+}
+
+# Takes the entity's value of this type away. With `out` it is moved there, and what it owns with it; for 0 it is
+# given back. Returns whether there was one.
+# rust src/world.rs: World::remove_component
+fn kiran_remove<T: KiranComponent>(w: *KiranWorld, entity, out: *T): i64 {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_component_remove(w, entity, t.component_name(), sizeof(T), out);
+}
+
+# ── queries ────────────────────
+# Everybody who has all of some types, in the order of their slots. While one goes on, values may be changed, given
+# and taken, and entities may come and go. Who comes by then is met if their slot is still ahead.
+
+# The most types of a query.
+const KIRAN_QUERY_TYPES = 8;
+
+# Where a query is: at `entity`. `kinds` are the stores of its types, `many` of them, the one with the fewest values
+# first; `next` is the slot from where it goes on, and -1 at the end.
+struct KiranQuery { entity; world; many; next; kinds: i64[KIRAN_QUERY_TYPES]; }
+
+# Adds a type to a query that hasn't begun. A type that nobody has ends it at once.
+fn _kiran_query_add(q: *KiranQuery, name: cstring, size): i64 {
+    var w: *KiranWorld = _kiran_world(q.world);
+    var s: *KiranStore = _kiran_stores_find(_kiran_world_components(w), name, size);
+    if (s == 0 || q.many == KIRAN_QUERY_TYPES) {
+        q.next = -1;
+        return s == 0;
+    }
+    q.kinds[q.many] = s;
+    q.many = q.many + 1;
+    var first: *KiranStore = _kiran_store(q.kinds[0]);
+    if (s.count < first.count) {
+        q.kinds[q.many - 1] = first;
+        q.kinds[0] = s;
+    }
+    return 1;
+}
+
+# Begins a query for everybody who has an A.
+# rust src/world.rs: World::query
+fn kiran_query<A: KiranComponent>(w: *KiranWorld, q: *KiranQuery): i64 {
+    var a: *A = _kiran_as<A>(0);
+    q.entity = KIRAN_ENTITY_NONE;
+    q.world = w;
+    q.many = 0;
+    q.next = 0;
+    return _kiran_query_add(q, a.component_name(), sizeof(A));
+}
+
+# Before it goes on for the first time: only who has a B as well, for as many types as there is need of. Returns 1,
+# or 0 past KIRAN_QUERY_TYPES of them; then the query finds nobody.
+# rust src/world.rs: World::query2, World::query3
+fn kiran_query_with<B: KiranComponent>(q: *KiranQuery): i64 {
+    var b: *B = _kiran_as<B>(0);
+    return _kiran_query_add(q, b.component_name(), sizeof(B));
+}
+
+# Goes on to the next one. Returns 1 with them in `q.entity`, or 0 at the end.
+#must_use
+fn kiran_query_next(q: *KiranQuery): i64 {
+    var lead: *KiranStore = _kiran_store(q.kinds[0]);
+    while (q.next >= 0) {
+        var index = _kiran_store_next(lead, q.next);
+        if (index < 0) { break; }
+        q.next = index + 1;
+        var all = 1;
+        for (var k = 1; k < q.many && all == 1; k += 1) {
+            all = _kiran_store_get(_kiran_store(q.kinds[k]), index) != 0;
+        }
+        if (all == 0) { continue; }
+        var e: *KiranEntities = _kiran_world_entities(_kiran_world(q.world));
+        q.entity = kiran_entity(index, vec_get(e.slots, index) >> 1);
+        return 1;
+    }
+    q.next = -1;
+    q.entity = KIRAN_ENTITY_NONE;
+    return 0;
+}
+
+# See kiran_query_get.
+#must_use
+fn _kiran_query_find(q: *KiranQuery, name: cstring): i64 {
+    # Before the first one and after the last `q.entity` is none, whose slot nobody has.
+    for (var k = 0; k < q.many; k += 1) {
+        var s: *KiranStore = _kiran_store(q.kinds[k]);
+        if (s.name == name) { return _kiran_store_get(s, kiran_entity_index(q.entity)); }
+    }
+    return 0;
+}
+
+# The value of this type of whom the query is at, or 0 when the query isn't about it.
+#must_use
+fn kiran_query_get<T: KiranComponent>(q: *KiranQuery): *T {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_as<T>(_kiran_query_find(q, t.component_name()));
+}
+
+# --- changes.cyr ---
+
+# changes.cyr — which components were added or changed, and in which step of the world. The world doesn't fill it in:
+# whoever changes a component marks it, and forgets an entity that is gone.
+#
+#     kiran_mark_changed<Health>(changes, crate, kiran_world_tick(world), &err)?;
+#     ...
+#     if (kiran_is_changed<Health>(changes, crate, last_look) == 1) { ... }
+
+# What was marked: for each type a KiranChange for each slot that has one.
+# rust src/world.rs: ChangeTracker
+struct KiranChanges { marks: KiranStores; }
+
+# One of them. Who it was, and in which step. All bits of an entity are turned over, so that 0 is nobody. An entity
+# takes the place of an earlier one in its slot, so this doesn't grow without end.
+struct KiranChange { changed; changed_at; added; added_at; }
+
+# An address as changes.
+#inline
+fn _kiran_changes(p): *KiranChanges { return p; }
+
+# An address as a change.
+#inline
+fn _kiran_change(p): *KiranChange { return p; }
+
+# The marks in it.
+#inline
+fn _kiran_changes_marks(c: *KiranChanges): *KiranStores {
+    var p = c;
+    return p + offsetof(KiranChanges, marks);
+}
+
+# Nothing marked yet: `Ok` with a *KiranChanges, which kiran_changes_free gives back, or `Err` without memory.
+# rust src/world.rs: ChangeTracker::new, ChangeTracker::default
+fn kiran_changes_new(err: *KiranError): Result {
+    var c: *KiranChanges = _kiran_changes(fl_alloc(sizeof(KiranChanges)));
+    if (c == 0) { return _kiran_fail_memory(err); }
+    if (_kiran_stores_init(_kiran_changes_marks(c)) == 1) { return Ok(c); }
+    fl_free(c);
+    return _kiran_fail_memory(err);
+}
+
+# Gives them back. 0 is none, and nothing is done.
+fn kiran_changes_free(c: *KiranChanges): i64 {
+    if (c == 0) { return 0; }
+    _kiran_stores_free(_kiran_changes_marks(c));
+    return fl_free(c);
+}
+
+# The marks of the entity's slot for the type, made if need be: `Ok` with a *KiranChange, or `Err`.
+fn _kiran_changes_need(c: *KiranChanges, entity, name: cstring, err: *KiranError): Result {
+    var k: *KiranStores = _kiran_changes_marks(c);
+    var s: *KiranStore = _kiran_store(_kiran_stores_need(k, name, sizeof(KiranChange), 0, err)?);
+    var p = _kiran_store_get(s, kiran_entity_index(entity));
+    if (p != 0) { return Ok(p); }
+    p = _kiran_store_put(s, kiran_entity_index(entity));
+    if (p == 0) { return _kiran_fail_memory(err); }
+    memset(p, 0, sizeof(KiranChange));
+    return Ok(p);
+}
+
+# The marks of the entity's slot for the type, or 0.
+#must_use
+fn _kiran_changes_find(c: *KiranChanges, entity, name: cstring): *KiranChange {
+    var s: *KiranStore = _kiran_stores_find(_kiran_changes_marks(c), name, sizeof(KiranChange));
+    if (s == 0) { return _kiran_change(0); }
+    return _kiran_change(_kiran_store_get(s, kiran_entity_index(entity)));
+}
+
+# See kiran_mark_changed.
+fn _kiran_changes_mark(c: *KiranChanges, entity, name: cstring, tick, added, err: *KiranError): Result {
+    var m: *KiranChange = _kiran_change(_kiran_changes_need(c, entity, name, err)?);
+    if (added == 1) {
+        m.added = ~entity;
+        m.added_at = tick;
+    } else {
+        m.changed = ~entity;
+        m.changed_at = tick;
+    }
+    return Ok(entity);
+}
+
+# Marks the entity's T as changed in this step. `Err` without memory.
+# rust src/world.rs: ChangeTracker::mark_changed
+fn kiran_mark_changed<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_changes_mark(c, entity, t.component_name(), tick, 0, err);
+}
+
+# Marks it as added in this step.
+# rust src/world.rs: ChangeTracker::mark_added
+fn kiran_mark_added<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_changes_mark(c, entity, t.component_name(), tick, 1, err);
+}
+
+# Whether the entity's T was changed after step `since`.
+# rust src/world.rs: ChangeTracker::is_changed
+#must_use
+fn kiran_is_changed<T: KiranComponent>(c: *KiranChanges, entity, since): i64 {
+    var t: *T = _kiran_as<T>(0);
+    var m: *KiranChange = _kiran_changes_find(c, entity, t.component_name());
+    return m != 0 && m.changed == ~entity && m.changed_at > since;
+}
+
+# Whether it was added after step `since`.
+# rust src/world.rs: ChangeTracker::is_added
+#must_use
+fn kiran_is_added<T: KiranComponent>(c: *KiranChanges, entity, since): i64 {
+    var t: *T = _kiran_as<T>(0);
+    var m: *KiranChange = _kiran_changes_find(c, entity, t.component_name());
+    return m != 0 && m.added == ~entity && m.added_at > since;
+}
+
+# Forgets all marks of an entity. Those of another one in the same slot stay.
+# rust src/world.rs: ChangeTracker::clear_entity
+fn kiran_changes_forget(c: *KiranChanges, entity): i64 {
+    var k: *KiranStores = _kiran_changes_marks(c);
+    var index = kiran_entity_index(entity);
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var s: *KiranStore = _kiran_store(vec_get(k.list, i));
+        var m: *KiranChange = _kiran_change(_kiran_store_get(s, index));
+        if (m == 0) { continue; }
+        if (m.changed == ~entity) { m.changed = 0; }
+        if (m.added == ~entity) { m.added = 0; }
+        if (m.changed == 0 && m.added == 0) { _kiran_store_forget(s, index); }
+    }
+    return 0;
+}
 
 # --- log.cyr ---
 

@@ -27,7 +27,7 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [004](004-feature-gate-isolation.md) | Strict feature gate isolation | Accepted; bundles take the place of gates |
 | [005](005-cyrius-port.md) | Port to Cyrius as 2.0.0 | Accepted |
 | [006](006-one-error-limit.md) | One error limit for every function | Accepted |
-| [007](007-component-ids-and-order.md) | Components have registered ids, and every order is written down | Accepted |
+| [007](007-component-ids-and-order.md) | Components are found by their type, and every order is written down | Accepted |
 | [008](008-exact-running-sums.md) | Running sums are exact | Accepted |
 | [009](009-errors-with-their-text-inside.md) | An error is a code, and its text lies in the caller's record | Accepted |
 | [010](010-scenes-in-cyml-and-toml.md) | Scenes are CYML or TOML | Accepted |

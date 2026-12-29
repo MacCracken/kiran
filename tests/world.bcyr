@@ -1,0 +1,123 @@
+# world.bcyr — what a world costs: entities, a value by its type, and going through everybody who has some.
+# rust benches/engine.rs: world/spawn_entity, world/spawn_despawn, world/insert_component, world/get_component
+# rust benches/engine.rs: world/has_component, world/remove_component, world/entity_count, world/spawn_100_entities
+# rust benches/engine.rs: world/iterate_components
+
+struct Place { x: f32; y: f32; z: f32; }
+struct Health { hp; most; }
+# Place is a component.
+impl KiranComponent for Place { fn component_name(self): cstring { return "Place"; } }
+# Health is a component.
+impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+
+var growing = 0;                                           # a world that gets an entity with every call
+var world = 0;                                             # one with 1,000 entities that have both
+var sum = 0;
+
+# See the name of the measurement.
+fn spawn() {
+    var t, e = kiran_spawn(growing, 0);
+    return e;
+}
+# See spawn.
+fn spawn_despawn() {
+    var t, e = kiran_spawn(world, 0);
+    t, e = kiran_despawn(world, e, 0);
+    return t;
+}
+# See spawn.
+fn insert() {
+    var h = Health { 1, 2 };
+    var t, p = kiran_set(world, 500, &h, 0);
+    return t;
+}
+# See spawn.
+fn get() {
+    var h: *Health = kiran_get<Health>(world, 500);
+    sum = sum + h.hp;
+    return 0;
+}
+# See spawn.
+fn has() {
+    sum = sum + kiran_has<Health>(world, 500);
+    return 0;
+}
+# Set and taken away.
+fn remove() {
+    insert();
+    return kiran_remove<Health>(world, 500, _kiran_as<Health>(0));
+}
+# See spawn.
+fn count() {
+    sum = sum + kiran_entity_count(world);
+    return 0;
+}
+# A world with a hundred, each with a place.
+fn spawn_100() {
+    var t, w = kiran_world_new(0);
+    var p: Place;
+    memset(&p, 0, sizeof(Place));
+    for (var i = 0; i < 100; i += 1) {
+        var r, e = kiran_spawn(w, 0);
+        r, e = kiran_set(w, e, &p, 0);
+    }
+    return kiran_world_free(w);
+}
+# The place of each of a thousand, one after the other.
+fn iterate() {
+    var x: f32 = 0.0;
+    for (var i = 0; i < 1000; i += 1) {
+        var p: *Place = kiran_get<Place>(world, i);
+        if (p != 0) { x = x + p.x; }
+    }
+    return 0;
+}
+# Everybody who has both, of the thousand.
+fn walk() {
+    var q: KiranQuery;
+    kiran_query<Health>(world, &q);
+    kiran_query_with<Place>(&q);
+    while (kiran_query_next(&q) == 1) {
+        var h: *Health = kiran_query_get<Health>(&q);
+        sum = sum + h.hp;
+    }
+    return 0;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var t, w = kiran_world_new(0);
+    growing = w;
+    t, w = kiran_world_new(0);
+    world = w;
+    var h = Health { 1, 2 };
+    var p: Place;
+    memset(&p, 0, sizeof(Place));
+    for (var i = 0; i < 1000; i += 1) {
+        var r, e = kiran_spawn(world, 0);
+        var s, v = kiran_set(world, e, &h, 0);
+        s, v = kiran_set(world, e, &p, 0);
+    }
+    measure("world/spawn_entity", &spawn, 1000);
+    measure("world/spawn_despawn", &spawn_despawn, 1000);
+    measure("world/insert_component", &insert, 1000);
+    measure("world/get_component", &get, 1000);
+    measure("world/has_component", &has, 1000);
+    measure("world/remove_component", &remove, 1000);
+    measure("world/entity_count", &count, 1000);
+    measure("world/spawn_100_entities", &spawn_100, 10);
+    measure("world/iterate_components", &iterate, 10);
+    measure("world/query_two_types", &walk, 10);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

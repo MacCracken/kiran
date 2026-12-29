@@ -58,7 +58,7 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 | **D8** | **Scripting** | kavach's backend (3.14.10 today): it starts the `wasmtime` program in a sandbox. Linux only; elsewhere, or without `wasmtime`, scripting returns an error. Memory is now limited and output captured, which 1.1.0 could not do. | An interpreter of our own: a project of its own. |
 | D9 | Version | 2.0.0, one release with all features | A series of partial releases |
 | D10 | Names | `kiran_*`, `Kiran*`, `KIRAN_*`, private `_kiran_*`. goonj already defines 6 functions `kiran_occlusion_*`, `KiranOcclusionEngine` and `KiranResLayout`; kiran uses those and defines none of them | Another prefix |
-| D11 | Component types | Rust finds a component by its type. Cyrius has no type identity at run time, so each type is registered once: `kiran_component_register(name, size, drop_fn)` returns its id | Names as keys: slower, and a typo compiles |
+| D11 | Component types | A type says its name in a trait and is found by that: `kiran_get<Health>(world, crate)` ([ADR 007](../adr/007-component-ids-and-order.md); the maintainer, 2026-12-29, in place of a registered number for each type) | Registered numbers: a wrong one gives another type's bytes |
 | D12 | Order | Wherever 1.1.0's order came from a hash map (physics sync, debug shapes, archetype columns, profiler averages), the order is that of the entity index or of first registration | — |
 | D13 | Text and files | Scenes are CYML or TOML, both read by bayan as it is and both saved (the maintainer, 2026-12-29; [ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). Errors, log lines and the `kiran` command have a wording of their own, which names what is wrong ([ADR 009](../adr/009-errors-with-their-text-inside.md)) | TOML alone: the plan until then |
 | D14 | Oracle | MPFR and exact fractions, in C++ and Python, sharing no code with the port | — |
@@ -139,7 +139,7 @@ in the gateway. A server that other machines reach now wants a token, which 1.1.
 
 | Rust 1.1.0 | Cyrius 2.0.0 |
 |---|---|
-| `World` with `TypeId` and `Box<dyn Any>`; `query2::<A, B>()` | registered ids (D11); a component is a block of its registered size; queries take ids and walk entity indices |
+| `World` with `TypeId` and `Box<dyn Any>`; `query2::<A, B>()` | a type says its name in a trait and is its own key (D11); `kiran_query<A>` and `kiran_query_with<B>` walk entity indices |
 | Systems and commands as closures; `System`, `Renderer`, `GameState` traits | `cb(ctx, …)` through `callptr`; traits through `dyn` |
 | `Result<T, KiranError>` with 7 variants | `Result` with a kiran error code; a text that names what is wrong from `kiran_error_text` ([ADR 009](../adr/009-errors-with-their-text-inside.md)) |
 | `JobPool` catches a panicking job | Cyrius has no panics to catch. A job returns an error code, and a crash ends the program |
@@ -342,7 +342,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a game loop with entities, systems and events runs, and gives the same order whatever order things were made in.
 
-- [ ] **2.1 Entities and components**: registered ids, queries, change tracking. *C32*
+- [x] **2.1 Entities and components** (2026-12-29): entities, components by their type, queries, change tracking ([ADR 007](../adr/007-component-ids-and-order.md)). *C32*
 - [ ] **2.2 Commands, bundles, resources, events.**
 - [ ] **2.3 Systems, states, archetypes**: scheduler, state machine, columns. *C34*
 - [ ] **2.4 The clock**, with the rate as whole numbers. *C2, C14*
@@ -467,6 +467,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L17 | ganita | Public names for the triple-double steps below its correctly rounded functions. kiran's `src/wide.cyr` and badal call them by their private ones (`_gcr_td_mul` and others), which a release may rename; the build would then fail | nothing | not filed: ganita is part of the stdlib, so it is for the discussion of L4 |
 | L18 | bayan | Its strict TOML reader keeps the f64 of a number and not where its text stands, as its JSON reader does, so an f32 would be rounded twice (C25); and a public name for its check of UTF-8, which kiran's `src/scene.cyr` calls by the private one, `_jp_utf8_bad`. Stand-in: the simple reader is asked for the digits, in the rare case that they matter | nothing | not filed: bayan is part of the stdlib, so it is for the discussion of L4 |
 | L19 | ganita | Exact running sums. kiran's `src/sum.cyr` is mathematics that knows nothing of games, and other libraries can use it as well. Once a toolchain that kiran is pinned to carries ganita's, `sum.cyr` goes | nothing | filed 2026-12-29 at the maintainer's word, in ganita's `docs/development/issues/2026-12-29-exact-running-sums.md`, with `sum.cyr` to begin from |
+| L20 | cyrius | `map_free_a` in the stdlib's hashmap, as vec has `vec_free_a`. `src/store.cyr` gives the two blocks of a map back by hand | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

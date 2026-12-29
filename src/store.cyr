@@ -1,0 +1,194 @@
+# store.cyr — values of one type for each entity that has one, and the types that there are. The world keeps its
+# components here, and KiranChanges what was marked.
+#
+# A type becomes a component by saying its name, once:
+#
+#     impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+#
+# It is found by that from then on (ADR 007), so the name has to be a text in quotes, and the type's own: no two types
+# of a program are called the same.
+
+# What a type says to be a component.
+trait KiranComponent {
+    # Its name, as a text in quotes.
+    fn component_name(self): cstring;
+    # The address of a fn that gives back what a value owns, `fn bag_drop(b: *Bag): i64`, if it owns anything. It is
+    # called when a value is replaced, removed or goes with its entity.
+    fn component_drop(self): i64 { return 0; }
+}
+
+# ── the values of one type ────────────────────
+
+# `pages` is a vec of blocks, one for each _KIRAN_PAGE slots, 0 where nobody has a value. A block has a bit for each
+# slot and behind them the values. It never moves, so the address of a value is good for as long as the value is
+# there. `size` is the type's, `stride` the bytes from one value to the next, `count` how many there are.
+struct KiranStore { name: cstring; size; stride; drop; pages; count; }
+
+const _KIRAN_PAGE = 256;
+const _KIRAN_PAGE_BITS = 32;                               # the bytes that they take
+
+# An address as a store.
+#inline
+fn _kiran_store(p): *KiranStore { return p; }
+
+# The address of the value in slot `index`, or 0.
+#must_use
+fn _kiran_store_get(s: *KiranStore, index): i64 {
+    var k = index >> 8;
+    if (k >= vec_len(s.pages)) { return 0; }
+    var page = vec_get(s.pages, k);
+    if (page == 0) { return 0; }
+    if (((load64(page + ((index >> 3) & 24)) >> (index & 63)) & 1) == 0) { return 0; }
+    return page + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
+}
+
+# Makes room for a value in slot `index`, where none is, and returns its address, or 0 without memory. What is there
+# has to be written.
+#must_use
+fn _kiran_store_put(s: *KiranStore, index): i64 {
+    var a = fl_allocator();
+    var k = index >> 8;
+    while (vec_len(s.pages) <= k) {
+        if (vec_push_a(a, s.pages, 0) < 0) { return 0; }
+    }
+    var page = vec_get(s.pages, k);
+    if (page == 0) {
+        page = fl_alloc(_KIRAN_PAGE_BITS + _KIRAN_PAGE * s.stride);
+        if (page == 0) { return 0; }
+        memset(page, 0, _KIRAN_PAGE_BITS);
+        vec_set(s.pages, k, page);
+    }
+    var word = page + ((index >> 3) & 24);
+    store64(word, load64(word) | (1 << (index & 63)));
+    s.count = s.count + 1;
+    return page + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
+}
+
+# Forgets the value in slot `index`, which is there. Returns its address: the bytes stay until somebody else gets
+# them.
+fn _kiran_store_forget(s: *KiranStore, index): i64 {
+    var page = vec_get(s.pages, index >> 8);
+    var word = page + ((index >> 3) & 24);
+    store64(word, load64(word) & ~(1 << (index & 63)));
+    s.count = s.count - 1;
+    return page + _KIRAN_PAGE_BITS + (index & 255) * s.stride;
+}
+
+# Takes away the value in slot `index`, if there is one, with what it owns. Returns whether there was.
+fn _kiran_store_drop(s: *KiranStore, index): i64 {
+    if (_kiran_store_get(s, index) == 0) { return 0; }
+    var p = _kiran_store_forget(s, index);
+    if (s.drop != 0) { callptr(s.drop, p); }
+    return 1;
+}
+
+# The first slot from `index` on that has a value, or -1.
+#must_use
+fn _kiran_store_next(s: *KiranStore, index): i64 {
+    while ((index >> 8) < vec_len(s.pages)) {
+        var page = vec_get(s.pages, index >> 8);
+        if (page == 0) {
+            index = (index | 255) + 1;
+            continue;
+        }
+        var bits = load64(page + ((index >> 3) & 24)) >> (index & 63);
+        if ((bits & 1) == 1) { return index; }
+        if (bits != 0) { return index + _kiran_top_bit(bits & (0 - bits)); }
+        index = (index | 63) + 1;
+    }
+    return -1;
+}
+
+# ── the types ────────────────────
+
+# `list` is a vec of the stores in the order of their first value, and `by_name` finds them by the address of the name:
+# the same text in quotes is the same address wherever it stands in a program. Every access to a component looks one
+# up, so `near` remembers some that were found: in each of 16 places a name, and its store.
+struct KiranStores { list; by_name; near: i64[32]; }
+
+# Makes `k` empty. Returns 1, or 0 when there is no memory.
+#must_use
+fn _kiran_stores_init(k: *KiranStores): i64 {
+    memset(k, 0, sizeof(KiranStores));
+    k.list = vec_with_capacity_a(fl_allocator(), 0);
+    k.by_name = map_u64_new_a(fl_allocator());
+    if (k.list != 0 && k.by_name != 0) { return 1; }
+    _kiran_stores_free(k);
+    return 0;
+}
+
+# Gives everything back, and what the values own.
+fn _kiran_stores_free(k: *KiranStores): i64 {
+    var a = fl_allocator();
+    if (k.list != 0) {
+        for (var i = 0; i < vec_len(k.list); i += 1) {
+            var s: *KiranStore = _kiran_store(vec_get(k.list, i));
+            if (s.drop != 0) {
+                var at = _kiran_store_next(s, 0);
+                while (at >= 0) {
+                    _kiran_store_drop(s, at);
+                    at = _kiran_store_next(s, at + 1);
+                }
+            }
+            for (var j = 0; j < vec_len(s.pages); j += 1) {
+                if (vec_get(s.pages, j) != 0) { fl_free(vec_get(s.pages, j)); }
+            }
+            vec_free_a(a, s.pages);
+            fl_free(s);
+        }
+        vec_free_a(a, k.list);
+    }
+    if (k.by_name != 0) {
+        # UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
+        free_via(a, map_entries(k.by_name));
+        free_via(a, k.by_name);
+    }
+    k.list = 0;
+    k.by_name = 0;
+    return 0;
+}
+
+# The store of the type with this name and size, or 0 when no value of it was ever there.
+#must_use
+fn _kiran_stores_find(k: *KiranStores, name: cstring, size): *KiranStore {
+    var at = (name >> 2) & 30;
+    var s: *KiranStore = _kiran_store(k.near[at + 1]);
+    if (k.near[at] != name) {
+        s = _kiran_store(map_u64_get(k.by_name, name));
+        if (s == 0) { return s; }
+        k.near[at] = name;
+        k.near[at + 1] = s;
+    }
+    if (s == 0 || s.size != size) { return _kiran_store(0); }
+    return s;
+}
+
+# The store of a type, made if need be. `Ok` with it, or `Err`: without memory, or because the name is none or that of
+# another type.
+fn _kiran_stores_need(k: *KiranStores, name: cstring, size, drop, err: *KiranError): Result {
+    if (name == 0 || strlen(name) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a component has no name");
+    }
+    var s: *KiranStore = _kiran_store(map_u64_get(k.by_name, name));
+    if (s != 0) {
+        if (s.size == size && s.drop == drop) { return Ok(s); }
+        var why = "two types say that they are called ";
+        return _kiran_fail_about(err, KIRAN_ERR_INVALID_ARGUMENT, why, name, strlen(name));
+    }
+    var a = fl_allocator();
+    s = _kiran_store(fl_alloc(sizeof(KiranStore)));
+    if (s == 0) { return _kiran_fail_memory(err); }
+    s.name = name;
+    s.size = size;
+    s.stride = (size + 7) & ~7;
+    s.drop = drop;
+    s.count = 0;
+    s.pages = vec_with_capacity_a(a, 0);
+    if (s.pages != 0 && vec_push_a(a, k.list, s) == 0) {
+        if (map_u64_set_a(a, k.by_name, name, s) == 0) { return Ok(s); }
+        vec_pop(k.list);
+    }
+    vec_free_a(a, s.pages);
+    fl_free(s);
+    return _kiran_fail_memory(err);
+}

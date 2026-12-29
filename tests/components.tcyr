@@ -1,0 +1,464 @@
+# components.tcyr — what entities have, found by its type: set, read, taken away, given back; who has what; and
+# what was marked as changed.
+
+struct Health { hp; }
+struct Velocity { x: f64; y: f64; }
+struct Twin { hp; }                                        # the same fields as Health, and another type
+struct Tiny { a: u8; b: u8; c: u8; }
+struct Flag { }                                            # nothing but being there
+struct Bag { id; }                                         # owns something: giving it back is counted
+struct Liar { a; b; }                                      # says that it is a Health
+struct Copycat { hp; }                                     # the same, and is as large as one
+struct Nameless { a; }
+
+var dropped: i64[64];                                      # how often each bag was given back
+var err = 0;                                               # a KiranError
+
+# Gives a bag back.
+fn bag_drop(b: *Bag): i64 {
+    dropped[b.id] = dropped[b.id] + 1;
+    return 0;
+}
+
+# Health is a component.
+impl KiranComponent for Health { fn component_name(self): cstring { return "Health"; } }
+# Velocity is a component.
+impl KiranComponent for Velocity { fn component_name(self): cstring { return "Velocity"; } }
+# Twin is a component.
+impl KiranComponent for Twin { fn component_name(self): cstring { return "Twin"; } }
+# Tiny is a component.
+impl KiranComponent for Tiny { fn component_name(self): cstring { return "Tiny"; } }
+# Flag is a component.
+impl KiranComponent for Flag { fn component_name(self): cstring { return "Flag"; } }
+impl KiranComponent for Bag {
+    # Its name.
+    fn component_name(self): cstring { return "Bag"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &bag_drop; }
+}
+# Liar is a component.
+impl KiranComponent for Liar { fn component_name(self): cstring { return "Health"; } }
+impl KiranComponent for Copycat {
+    # Its name.
+    fn component_name(self): cstring { return "Health"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &bag_drop; }
+}
+# Nameless is a component.
+impl KiranComponent for Nameless { fn component_name(self): cstring { return ""; } }
+
+# An empty world.
+fn world(): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    return _kiran_world(w);
+}
+
+# A new entity.
+fn spawn(w: *KiranWorld): i64 {
+    var t, e = kiran_spawn(w, err);
+    return e;
+}
+
+# Gives the entity so much health. Returns whether it did.
+fn heal(w: *KiranWorld, entity, hp): i64 {
+    var h = Health { hp };
+    var t, p = kiran_set(w, entity, &h, err);
+    return t == Ok;
+}
+
+# Gives it a velocity.
+fn push(w: *KiranWorld, entity, x: f64): i64 {
+    var v = Velocity { x, 0.0 };
+    var t, p = kiran_set(w, entity, &v, err);
+    return t == Ok;
+}
+
+# Gives it a bag.
+fn give(w: *KiranWorld, entity, id): i64 {
+    var b = Bag { id };
+    var t, p = kiran_set(w, entity, &b, err);
+    return t == Ok;
+}
+
+# Its health, or -1.
+fn hp(w: *KiranWorld, entity): i64 {
+    var h: *Health = kiran_get<Health>(w, entity);
+    if (h == 0) { return -1; }
+    return h.hp;
+}
+
+# rust src/world.rs: world_insert_get_component, world_get_missing_component, world_component_mut
+# rust src/world.rs: world_multiple_component_types, world_component_overwrite, has_component, world_remove_component
+# rust src/world.rs: remove_component_returns_none_if_missing
+fn test_values() {
+    test_group("values");
+    var w: *KiranWorld = world();
+    assert_eq(hp(w, kiran_entity(0, 0)), -1, "nobody has nothing");
+    var e = spawn(w);
+    assert(hp(w, e) == -1 && kiran_has<Health>(w, e) == 0, "an entity begins with nothing");
+    assert(heal(w, e, 100) == 1 && hp(w, e) == 100 && kiran_has<Health>(w, e) == 1, "what is given is there");
+    assert(push(w, e, 3.0) == 1 && hp(w, e) == 100, "beside values of another type");
+    var v: *Velocity = kiran_get<Velocity>(w, e);
+    assert(v.x == 3.0, "which has its own");
+    assert(kiran_has<Twin>(w, e) == 0, "a type with the same fields is another one");
+    var h: *Health = kiran_get<Health>(w, e);
+    h.hp = h.hp + 5;
+    assert_eq(hp(w, e), 105, "it can be changed where it is");
+    assert(heal(w, e, 200) == 1 && hp(w, e) == 200, "and replaced");
+    var out: Health;
+    assert(kiran_remove<Health>(w, e, &out) == 1 && out.hp == 200, "who takes it away gets it");
+    assert(hp(w, e) == -1 && kiran_remove<Health>(w, e, &out) == 0, "once");
+    assert(kiran_remove<Twin>(w, e, _kiran_as<Twin>(0)) == 0, "what nobody ever had isn't there either");
+    var t = Tiny { 1, 2, 3 };
+    var f: Flag;
+    var r, p = kiran_set(w, e, &t, err);
+    var other = spawn(w);
+    t.a = 9;
+    r, p = kiran_set(w, other, &t, err);
+    var one: *Tiny = kiran_get<Tiny>(w, e);
+    assert(sizeof(Tiny) == 3 && one.a == 1 && one.b == 2 && one.c == 3, "three bytes, and no neighbour's");
+    var two: *Tiny = kiran_get<Tiny>(w, other);
+    var from = one;
+    var to = two;
+    assert(((from | to) & 7) == 0, "each at a place for whole words");
+    r, p = kiran_set(w, e, &f, err);
+    assert(r == Ok && kiran_has<Flag>(w, e) == 1 && kiran_has<Flag>(w, other) == 0, "a type of no bytes");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: world_insert_component_dead_entity, get_component_mut_dead_entity, world_despawn_removes_components
+# rust src/world.rs: stale_handle_does_not_reach_new_entity
+fn test_who_is_gone() {
+    test_group("who is gone");
+    var w: *KiranWorld = world();
+    var old = spawn(w);
+    heal(w, old, 75);
+    push(w, old, 1.0);
+    var t, v = kiran_despawn(w, old, err);
+    assert(t == Ok && kiran_entity_count(w) == 0 && hp(w, old) == -1, "who goes has nothing any more");
+    assert_eq(heal(w, old, 1), 0, "and gets nothing");
+    assert(streq(kiran_error_text(err), "this entity is gone already: 0v0") == 1, "which says why");
+    t, v = kiran_despawn(w, old, err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_DESPAWNED, "nor goes twice");
+    var new = spawn(w);
+    assert(new == kiran_entity(0, 1) && kiran_has<Velocity>(w, new) == 0, "who has the slot next inherits nothing");
+    heal(w, new, 7);
+    var out = Health { 1 };
+    assert(hp(w, old) == -1 && kiran_remove<Health>(w, old, &out) == 0 && out.hp == 1, "the old id reaches nothing");
+    assert_eq(hp(w, new), 7, "of the new one");
+    assert(heal(w, 999, 1) == 0 && err != 0, "who never was gets nothing");
+    assert(streq(kiran_error_text(err), "there is no such entity: 999v0") == 1, "for another reason");
+    kiran_world_free(w);
+    return 0;
+}
+
+# What a value owns is given back once, whichever way it goes.
+fn test_owners() {
+    test_group("what a value owns");
+    var w: *KiranWorld = world();
+    var a = spawn(w);
+    var b = spawn(w);
+    give(w, a, 1);
+    assert(give(w, a, 2) == 1 && dropped[1] == 1 && dropped[2] == 0, "given back when it is replaced");
+    var out: Bag;
+    assert(kiran_remove<Bag>(w, a, &out) == 1 && out.id == 2 && dropped[2] == 0, "not when it is taken");
+    give(w, a, 3);
+    assert(kiran_remove<Bag>(w, a, _kiran_as<Bag>(0)) == 1 && dropped[3] == 1, "but when nobody takes it");
+    give(w, a, 4);
+    var t, v = kiran_despawn(w, a, err);
+    assert(dropped[4] == 1, "when its entity goes");
+    assert(give(w, a, 5) == 0 && dropped[5] == 0, "not when it was never taken in");
+    give(w, b, 6);
+    var its: *Bag = kiran_get<Bag>(w, b);
+    t, v = kiran_set(w, b, its, err);
+    assert(t == Ok && dropped[6] == 0, "nor when it takes its own place");
+    for (var i = 0; i < 600; i += 1) { spawn(w); }
+    assert_eq(give(w, kiran_entity(600, 0), 7), 1, "a bag in another block");
+    kiran_world_free(w);
+    assert(dropped[6] == 1 && dropped[7] == 1 && dropped[4] == 1, "and with the world, wherever it lies");
+    return 0;
+}
+
+# Two types that say the same name, and one without.
+fn test_names() {
+    test_group("names");
+    var w: *KiranWorld = world();
+    var e = spawn(w);
+    heal(w, e, 5);
+    var liar = Liar { 1, 2 };
+    var t, code = kiran_set(w, e, &liar, err);
+    assert(t == Err && code == KIRAN_ERR_INVALID_ARGUMENT, "a name that another type has");
+    assert(streq(kiran_error_text(err), "two types say that they are called Health") == 1, "is told");
+    assert(kiran_has<Liar>(w, e) == 0 && hp(w, e) == 5, "and finds nothing");
+    var copycat = Copycat { 1 };
+    t, code = kiran_set(w, e, &copycat, err);
+    assert(t == Err && hp(w, e) == 5, "also with the same size, if it gives back something");
+    var nameless = Nameless { 1 };
+    t, code = kiran_set(w, e, &nameless, err);
+    assert(t == Err && streq(kiran_error_text(err), "a component has no name") == 1, "no name at all");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The address of a value stays, whatever else comes.
+fn test_addresses() {
+    test_group("addresses");
+    var w: *KiranWorld = world();
+    var first = spawn(w);
+    heal(w, first, 42);
+    var h: *Health = kiran_get<Health>(w, first);
+    for (var i = 0; i < 3000; i += 1) {
+        var e = spawn(w);
+        heal(w, e, i);
+        push(w, e, 1.0);
+    }
+    assert(kiran_get<Health>(w, first) == h && h.hp == 42, "after 3,000 others");
+    kiran_world_free(w);
+    return 0;
+}
+
+# Goes through a query and puts its entities and healths into one number, in their order.
+fn walk(q: *KiranQuery): i64 {
+    var sum = 0;
+    while (kiran_query_next(q) == 1) {
+        var h: *Health = kiran_query_get<Health>(q);
+        sum = sum * 1000 + kiran_entity_index(q.entity) * 100;
+        if (h != 0) { sum = sum + h.hp; }
+    }
+    return sum;
+}
+
+# rust src/world.rs: query_single_component, query_two_components, query_empty_world, query_no_matches
+# rust src/world.rs: query_excludes_despawned, query_1000_entities, doc 227
+fn test_queries() {
+    test_group("queries");
+    var w: *KiranWorld = world();
+    var q: KiranQuery;
+    kiran_query<Health>(w, &q);
+    assert(kiran_query_next(&q) == 0 && q.entity == KIRAN_ENTITY_NONE, "nobody in an empty world");
+    assert(kiran_query_next(&q) == 0 && kiran_query_get<Health>(&q) == 0, "nor when asked again");
+    var a = spawn(w);
+    var b = spawn(w);
+    var c = spawn(w);
+    var d = spawn(w);
+    heal(w, d, 4);
+    heal(w, a, 1);
+    heal(w, b, 2);
+    kiran_query<Health>(w, &q);
+    assert_eq(walk(&q), 001102304, "who has a health, by their slots and not by who was first");
+    kiran_query<Velocity>(w, &q);
+    assert_eq(kiran_query_next(&q), 0, "nobody has a velocity");
+    push(w, b, 1.0);
+    push(w, c, 2.0);
+    push(w, d, 3.0);
+    kiran_query<Health>(w, &q);
+    kiran_query_with<Velocity>(&q);
+    assert_eq(walk(&q), 102304, "who has both");
+    kiran_query<Velocity>(w, &q);
+    kiran_query_with<Health>(&q);
+    assert_eq(walk(&q), 102304, "the other way round it is the same");
+    kiran_query<Health>(w, &q);
+    kiran_query_with<Velocity>(&q);
+    kiran_query_with<Bag>(&q);
+    assert_eq(walk(&q), 0, "a bag as well has nobody");
+    give(w, d, 10);
+    kiran_query<Health>(w, &q);
+    kiran_query_with<Velocity>(&q);
+    kiran_query_with<Bag>(&q);
+    assert_eq(kiran_query_next(&q), 1, "until somebody has all three");
+    var v: *Velocity = kiran_query_get<Velocity>(&q);
+    var bag: *Bag = kiran_query_get<Bag>(&q);
+    assert(q.entity == d && v.x == 3.0 && bag.id == 10, "with each of the values");
+    assert(kiran_query_get<Twin>(&q) == 0 && kiran_query_next(&q) == 0, "and none that wasn't asked for");
+    var t, x = kiran_despawn(w, b, err);
+    kiran_query<Health>(w, &q);
+    assert_eq(walk(&q), 001304, "who is gone isn't met");
+    var again = spawn(w);
+    heal(w, again, 9);
+    kiran_query<Health>(w, &q);
+    assert(kiran_query_next(&q) == 1 && kiran_query_next(&q) == 1, "a new one is");
+    assert_eq(q.entity, kiran_entity(1, 1), "with its id");
+    kiran_query<Health>(w, &q);
+    for (var i = 1; i < KIRAN_QUERY_TYPES; i += 1) { assert_eq(kiran_query_with<Health>(&q), 1, "up to eight types"); }
+    assert(kiran_query_with<Health>(&q) == 0 && kiran_query_next(&q) == 0, "with a ninth it says so, and finds nobody");
+    kiran_world_free(w);
+    return 0;
+}
+
+# Slots far from each other, and changes while a query goes on.
+fn test_long_queries() {
+    test_group("long queries");
+    var w: *KiranWorld = world();
+    for (var i = 0; i < 3000; i += 1) { spawn(w); }
+    var at: i64[8];
+    at[0] = 0;
+    at[1] = 63;
+    at[2] = 64;
+    at[3] = 255;
+    at[4] = 256;
+    at[5] = 1500;
+    at[6] = 2559;
+    at[7] = 2999;
+    for (var i = 7; i >= 0; i = i - 1) { heal(w, kiran_entity(at[i], 0), i); }
+    var q: KiranQuery;
+    kiran_query<Health>(w, &q);
+    var right = 1;
+    for (var i = 0; i < 8; i += 1) {
+        right = right && kiran_query_next(&q) == 1 && kiran_entity_index(q.entity) == at[i];
+    }
+    assert(right == 1 && kiran_query_next(&q) == 0, "at every edge");
+    kiran_query<Health>(w, &q);
+    var met = 0;
+    while (kiran_query_next(&q) == 1) {
+        met = met + 1;
+        if (q.entity == 63) {
+            heal(w, 10, 1);                                # behind
+            heal(w, 100, 1);                               # ahead
+            kiran_remove<Health>(w, 256, _kiran_as<Health>(0));
+            kiran_remove<Health>(w, 63, _kiran_as<Health>(0));
+            var t, v = kiran_despawn(w, 1500, err);
+        }
+    }
+    assert_eq(met, 7, "one more ahead, two fewer, and the one behind too late");
+    for (var i = 0; i < 1000; i += 1) { heal(w, kiran_entity(i, 0), i); }
+    kiran_query<Health>(w, &q);
+    met = 0;
+    while (kiran_query_next(&q) == 1) {
+        var h: *Health = kiran_query_get<Health>(&q);
+        right = right && (q.entity > 999 || h.hp == q.entity);
+        met = met + 1;
+    }
+    assert(right == 1 && met == 1002, "a thousand, each with their own");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: change_tracker_basic, change_tracker_added, change_tracker_clear_entity
+# rust src/world.rs: change_tracker_different_types, change_tracker_tells_generations_apart
+fn test_changes() {
+    test_group("changes");
+    var t, made = kiran_changes_new(err);
+    var c: *KiranChanges = _kiran_changes(made);
+    var e = kiran_entity(0, 0);
+    assert(kiran_is_changed<Health>(c, e, 0) == 0 && kiran_is_added<Health>(c, e, -1) == 0, "nothing yet");
+    var r, v = kiran_mark_changed<Health>(c, e, 5, err);
+    assert(r == Ok && kiran_is_changed<Health>(c, e, 4) == 1, "changed in step 5 is after 4");
+    assert(kiran_is_changed<Health>(c, e, 5) == 0 && kiran_is_changed<Health>(c, e, 6) == 0, "and not after 5");
+    assert(kiran_is_changed<Velocity>(c, e, 4) == 0 && kiran_is_added<Health>(c, e, 0) == 0, "nothing else was");
+    r, v = kiran_mark_added<Health>(c, e, 3, err);
+    assert(kiran_is_added<Health>(c, e, 2) == 1 && kiran_is_added<Health>(c, e, 3) == 0, "added in 3");
+    assert_eq(kiran_is_changed<Health>(c, e, 4), 1, "which leaves the change");
+    r, v = kiran_mark_changed<Health>(c, e, 8, err);
+    assert(kiran_is_changed<Health>(c, e, 7) == 1, "a later change takes its place");
+    var next = kiran_entity(0, 1);
+    assert_eq(kiran_is_changed<Health>(c, next, 0), 0, "who has the slot next isn't changed");
+    r, v = kiran_mark_changed<Health>(c, next, 9, err);
+    assert(kiran_is_changed<Health>(c, next, 8) == 1 && kiran_is_changed<Health>(c, e, 0) == 0, "until they are");
+    assert_eq(kiran_is_added<Health>(c, e, 0), 1, "the other's being added is still known");
+    kiran_changes_forget(c, e);
+    assert_eq(kiran_is_added<Health>(c, e, 0), 0, "one can be forgotten");
+    assert_eq(kiran_is_changed<Health>(c, next, 8), 1, "and the other stays");
+    r, v = kiran_mark_added<Velocity>(c, next, 9, err);
+    kiran_changes_forget(c, next);
+    assert(kiran_is_changed<Health>(c, next, 0) == 0 && kiran_is_added<Velocity>(c, next, 0) == 0, "for every type");
+    r, v = kiran_mark_added<Health>(c, next, 2, err);
+    assert(kiran_is_changed<Health>(c, next, 0) == 0 && kiran_is_added<Health>(c, next, 1) == 1, "and it begins anew");
+    kiran_changes_forget(c, next);
+    r, v = kiran_mark_added<Velocity>(c, e, 2, err);
+    kiran_changes_forget(c, e);
+    assert_eq(kiran_is_added<Velocity>(c, e, 0), 0, "also if only the second type is marked");
+    kiran_changes_free(c);
+    assert_eq(kiran_changes_free(_kiran_changes(0)), 0, "none is nothing to give back");
+    return 0;
+}
+
+# More types than the map of names begins with, each refused at every allocation first.
+fn test_many_types() {
+    test_group("many types");
+    var w: *KiranWorld = world();
+    var k: *KiranStores = _kiran_world_components(w);
+    var names = alloc(800);                                # a name for each 8 bytes: "a", "b" and so on
+    memset(names, 0, 800);
+    var right = 1;
+    var tried = 0;
+    for (var i = 0; i < 100; i += 1) {
+        store8(names + 8 * i, 33 + i);
+        for (var n = 0; n < 9; n += 1) {
+            fl_fail_after(n);
+            var t, s = _kiran_stores_need(k, names + 8 * i, 8 + i, 0, err);
+            fl_fail_after(-1);
+            if (t == Ok) { n = 9; } else {
+                tried = tried + 1;
+                right = right && s == KIRAN_ERR_OUT_OF_MEMORY && vec_len(k.list) == i;
+                right = right && _kiran_stores_find(k, names + 8 * i, 8 + i) == 0;
+            }
+        }
+    }
+    for (var i = 0; i < 100; i += 1) {
+        var s: *KiranStore = _kiran_stores_find(k, names + 8 * i, 8 + i);
+        right = right && s != 0 && s.name == names + 8 * i && vec_get(k.list, i) == s;
+        right = right && _kiran_stores_find(k, names + 8 * i, 7) == 0;
+    }
+    assert(right == 1 && tried > 100, "a hundred, in the order in which they came");
+    kiran_world_free(w);
+    return 0;
+}
+
+# Every allocation refused, one after the other: an error each time, and nothing half done.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var tried = 0;
+    for (var n = 0; n < 20; n += 1) {
+        var w: *KiranWorld = world();
+        for (var i = 0; i < 300; i += 1) { spawn(w); }
+        fl_fail_after(n);
+        var got = heal(w, 299, 7);
+        fl_fail_after(-1);
+        if (got == 1) {
+            right = right && n > 3 && hp(w, 299) == 7;
+            n = 20;
+        } else {
+            tried = tried + 1;
+            right = right && streq(kiran_error_text(err), "out of memory") == 1 && hp(w, 299) == -1;
+            right = right && heal(w, 299, 8) == 1 && hp(w, 299) == 8;           # and nothing stands in the way later
+        }
+        kiran_world_free(w);
+    }
+    assert(right == 1 && tried > 3, "a component");
+    for (var n = 0; n < 8; n += 1) {
+        fl_fail_after(n);
+        var t, c = kiran_changes_new(err);
+        if (t == Ok) {
+            var r, v = kiran_mark_changed<Health>(_kiran_changes(c), 5, 1, err);
+            fl_fail_after(-1);
+            right = right && r == Err && kiran_is_changed<Health>(_kiran_changes(c), 5, 0) == 0;
+            kiran_changes_free(_kiran_changes(c));
+        }
+        fl_fail_after(-1);
+    }
+    assert_eq(right, 1, "a mark");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_values();
+    test_who_is_gone();
+    test_owners();
+    test_names();
+    test_addresses();
+    test_queries();
+    test_long_queries();
+    test_changes();
+    test_many_types();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
