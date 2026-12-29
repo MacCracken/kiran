@@ -181,7 +181,7 @@ fn kiran_scene_prefab(s: *KiranSceneDef, id: Str): *KiranEntityDef {
 fn _kiran_scene_needs(c: *KiranTable, key: cstring, out: *i64): i64 {
     var got = _kiran_table_text(c, key, out);
     if (got != 0) { return got; }
-    return _kiran_table_fail_type(c, key, "missing: ");
+    return _kiran_table_fail_key(c, key, " is missing");
 }
 
 # Reads [material].
@@ -234,7 +234,7 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     var at = m;
     if (_kiran_scene_needs(c, "body_type", &body_type) < 0) { return -1; }
     got = _kiran_table_into(c, "collider", "physics.collider");
-    if (got == 0) { return _kiran_table_fail_type(c, "collider", "missing: "); }
+    if (got == 0) { return _kiran_table_fail_key(c, "collider", " is missing"); }
     if (got < 0 || _kiran_scene_needs(c, "shape", &shape) < 0) { return -1; }
     var radius = _kiran_table_numbers(c, "radius", 1, at + offsetof(KiranPhysicsDef, radius), 0);
     if (radius < 0) { return -1; }
@@ -297,8 +297,8 @@ fn _kiran_scene_read_own(c: *KiranTable, s: *KiranSceneDef): i64 {
 
 # Enters d with its id into `ids`, where no other may have it.
 fn _kiran_scene_enter(c: *KiranTable, d: *KiranEntityDef, ids, key: cstring): i64 {
-    if (str_len(d.id) == 0) { return _kiran_table_fail_type(c, key, "must not be empty: "); }
-    if (map_has(ids, d.id) == 1) { return _kiran_table_fail_at(c, key, "this is used twice: ", d.id); }
+    if (str_len(d.id) == 0) { return _kiran_table_fail_key(c, key, " must not be empty"); }
+    if (map_has(ids, d.id) == 1) { return _kiran_table_fail_value(c, key, "this id is used twice: ", d.id); }
     if (map_set_a(c.al, ids, d.id, d) < 0) { return _kiran_table_fail_memory(c); }
     return 1;
 }
@@ -320,7 +320,7 @@ fn _kiran_cyml_entry(c: *KiranTable, s: *KiranSceneDef, e): i64 {
     if (_kiran_scene_needs(c, "kind", &kind) < 0) { return -1; }
     var entity = str_eq_cstr(kind, "entity");
     if (entity == 0 && str_eq_cstr(kind, "prefab") == 0) {
-        return _kiran_table_fail_at(c, "kind", "there is no such kind: ", kind);
+        return _kiran_table_fail_value(c, "kind", "there is no such kind: ", kind);
     }
     var list = s.prefabs;
     var ids = s.prefab_ids;
@@ -357,7 +357,7 @@ fn _kiran_cyml_fail_parent(c: *KiranTable, d: *KiranEntityDef, what: cstring): i
     c.head = c.text + d.at;
     c.head_len = d.at_len;
     c.section = "";
-    return _kiran_table_fail_at(c, "parent", what, d.parent);
+    return _kiran_table_fail_value(c, "parent", what, d.parent);
 }
 
 # Finds everybody's parent, which may stand before or after them, and makes sure that no one is above themselves.
@@ -379,7 +379,8 @@ fn _kiran_cyml_link(c: *KiranTable, s: *KiranSceneDef): i64 {
             d.mark = i + 1;
             d = d.up;
         }
-        if (d != 0 && d.mark == i + 1) { return _kiran_cyml_fail_parent(c, d, "it is below itself, under: "); }
+        if (d == 0 || d.mark != i + 1) { continue; }
+        return _kiran_cyml_fail_parent(c, d, "this parent leads back to the entity itself: ");
     }
     return 1;
 }
@@ -388,7 +389,7 @@ fn _kiran_cyml_link(c: *KiranTable, s: *KiranSceneDef): i64 {
 fn _kiran_cyml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
     # UPSTREAM(L18) — bayan checks the headers; its check of a whole text has only a private name.
     var bad = _jp_utf8_bad(c.text, 0, c.len);
-    if (bad < c.len) { return _kiran_table_fail(c, c.text + bad, "this is no UTF-8", 0); }
+    if (bad < c.len) { return _kiran_table_fail(c, c.text + bad, "this is no UTF-8", "", 0); }
     var doc = bayan_cyml_parse_a(c.al, c.text, c.len);
     if (doc == 0) { return _kiran_table_fail_memory(c); }
     if (_kiran_table_open(c, bayan_cyml_doc_header(doc), bayan_cyml_doc_header_len(doc)) < 0) { return -1; }
@@ -398,7 +399,7 @@ fn _kiran_cyml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
         var e = bayan_cyml_doc_entry(doc, 0);
         if (bayan_cyml_entry_body_len(e) == 0) { return 1; }
         var why = "this text belongs to no entry; what is said about a scene is its `description`";
-        return _kiran_table_fail(c, bayan_cyml_entry_body(e), why, 0);
+        return _kiran_table_fail(c, bayan_cyml_entry_body(e), why, "", 0);
     }
     for (var i = 0; i < bayan_cyml_doc_entry_count(doc); i += 1) {
         if (_kiran_cyml_entry(c, s, bayan_cyml_doc_entry(doc, i)) < 0) { return -1; }
@@ -417,7 +418,7 @@ fn _kiran_toml_list(c: *KiranTable, key: cstring): i64 {
         right = bayan_json_v_is_obj(bayan_json_v_arr_get(v, i)) == true;
     }
     if (right == 1) { return v; }
-    _kiran_table_fail_type(c, key, "has to be a list of tables: ");
+    _kiran_table_fail_key(c, key, " has to be a list of tables");
     return 0;
 }
 
@@ -491,11 +492,12 @@ fn _kiran_toml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
 # Loads a scene into the memory of `al`. After a failure what it took there is of no use.
 fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
     if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
-        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene");
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene: ", format);
     }
-    if (len < 0 || (text == 0 && len > 0)) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a "
-          + "scene without a text"); }
-    if (len > KIRAN_SCENE_BYTES_MOST) { return _kiran_fail(err, KIRAN_ERR_SCENE, "larger than 10 MB"); }
+    if (len < 0 || (text == 0 && len > 0)) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no text, or none of this length: ", len);
+    }
+    if (len > KIRAN_SCENE_BYTES_MOST) { return _kiran_fail(err, KIRAN_ERR_SCENE, "the scene is larger than 10 MB"); }
     if (len >= 3 && memeq(text, "\xEF\xBB\xBF", 3) == 1) {      # the mark that some editors put in front
         text = text + 3;
         len = len - 3;
@@ -707,15 +709,17 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
     w.bad = w.sb == 0;
     _kiran_put_text(&w, "name", s.name);
     if (str_len(s.description) > 0) { _kiran_put_text(&w, "description", s.description); }
+    var before: cstring = "";
     var why: cstring = "";
     var wrong: *KiranEntityDef = _kiran_entity_def(0);
     if (format == KIRAN_SCENE_CYML) {
         if (_kiran_scene_name_all(s) < 0) { return _kiran_fail_memory(err); }
-        why = "its text has a line [[entries]], which CYML takes for the next entry: ";
+        before = "the text of ";
+        why = " has a line [[entries]], which CYML takes for the next entry";
         wrong = _kiran_cyml_put(&w, s.prefabs, "prefab");
         if (wrong == 0) { wrong = _kiran_cyml_put(&w, s.entities, "entity"); }
     } else {
-        why = "TOML can't hold more than 62 levels of children, CYML can: ";
+        why = " is more than 62 levels deep, which TOML can't hold; CYML can";
         for (var i = 0; i < vec_len(s.prefabs); i += 1) {
             _kiran_toml_put(&w, _kiran_entity_def(vec_get(s.prefabs, i)), "prefabs", 1, 0);
         }
@@ -726,8 +730,9 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
         if (err != 0) {
             var t: KiranText;
             _kiran_error_begin(err, KIRAN_ERR_SCENE, &t);
-            _kiran_text_cstr(&t, why);
+            _kiran_text_cstr(&t, before);
             _kiran_text_bytes(&t, str_data(wrong.name), str_len(wrong.name));
+            _kiran_text_cstr(&t, why);
         }
         return Err(KIRAN_ERR_SCENE);
     }
@@ -742,7 +747,7 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
 # it.
 fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
-        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene");
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene: ", format);
     }
     var al = arena_allocator_growable(65536);
     if (al == 0) { return _kiran_fail_memory(err); }

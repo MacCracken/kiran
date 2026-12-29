@@ -29,7 +29,7 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [006](006-one-error-limit.md) | One error limit for every function | Accepted |
 | [007](007-component-ids-and-order.md) | Components have registered ids, and every order is written down | Accepted |
 | [008](008-exact-running-sums.md) | Running sums are exact | Accepted |
-| [009](009-errors-with-their-text-inside.md) | An error is a code, and its text lies in the caller's record | Proposed |
+| [009](009-errors-with-their-text-inside.md) | An error is a code, and its text lies in the caller's record | Accepted |
 | [010](010-scenes-in-cyml-and-toml.md) | Scenes are CYML or TOML | Accepted |
 | [011](011-json-by-the-compiler.md) | JSON is what the compiler generates | Accepted |
 

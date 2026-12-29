@@ -11,14 +11,14 @@ var decimal = 0;                                           # s: the text, a Str
 var args = 0;
 var name = 0;
 var name_len = 0;
-var said = KiranBuf { 0, 0, 0 };                           # all answers, written at the end
+var said = 0;                                              # a str_builder with all answers, written at the end
 
 # Whether the call is for this reference.
 fn asked(what: cstring): i64 { return strlen(what) == name_len && memeq(what, name, name_len) == 1; }
 
 # Puts `n` bytes into the answers.
 fn put(p, n): i64 {
-    if (_kiran_buf_append(&said, p, n, 1) == 0) { sys_exit_group(3); }
+    for (var i = 0; i < n; i += 1) { str_builder_putc(said, load8(p + i)); }
     return 0;
 }
 
@@ -242,16 +242,18 @@ fn read(p, e): i64 {
 # Takes the calls one by one.
 fn main(): i64 {
     alloc_init();
-    var text = KiranBuf { 0, 0, 0 };
+    said = str_builder_new();
+    var calls = str_builder_new();
+    var some = alloc(65536);
     var n = 1;
     while (n > 0) {
-        if (_kiran_buf_reserve(&text, text.len + 65536, 1) == 0) { return 4; }
-        n = sys_read(0, text.ptr + text.len, 65536);
-        if (n > 0) { text.len = text.len + n; }
+        n = sys_read(0, some, 65536);
+        if (n > 0) { str_builder_add(calls, str_new(some, n)); }
     }
     if (n < 0) { return 5; }
-    var p = text.ptr;
-    var end = p + text.len;
+    var text: Str = str_builder_build(calls);
+    var p = str_data(text);
+    var end = p + str_len(text);
     while (p < end) {
         var e = p;
         while (e < end && load8(e) > 32) { e = e + 1; }
@@ -268,8 +270,9 @@ fn main(): i64 {
         put("\n", 1);
         p = e + 1;
     }
-    for (var from = 0; from < said.len; from = from + n) {
-        n = sys_write(1, said.ptr + from, said.len - from);
+    var all: Str = str_builder_build(said);
+    for (var from = 0; from < str_len(all); from = from + n) {
+        n = sys_write(1, str_data(all) + from, str_len(all) - from);
         if (n <= 0) { return 2; }
     }
     return 0;

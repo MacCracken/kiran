@@ -5,7 +5,6 @@
 
 # Requires (compile-verified; the leaves of dist/kiran.deps):
 include "lib/float_text.cyr"
-include "lib/freelist.cyr"
 include "lib/bayan.cyr"
 include "lib/hashmap.cyr"
 
@@ -78,7 +77,8 @@ fn _kiran_text_entity(t: *KiranText, id): i64 {
 
 # --- error.cyr ---
 
-# error.cyr — what can go wrong in kiran: a code for the program, and the text that 1.1.0's `KiranError` has.
+# error.cyr — what can go wrong in kiran: a code for the program, and a text for whoever reads it, which names what is
+# wrong: the entity, the file, the key.
 #
 # A function that can fail returns `Ok(value)` or `Err(code)`, so `?` passes a failure on. It takes an `err:
 # *KiranError` last, or 0 from whoever does not care, and writes to it only when it fails:
@@ -123,8 +123,7 @@ const _KIRAN_ERROR_TEXT = 1008;
 # An error: its code, the id of the entity it is about, and its whole text.
 struct KiranError { code; entity; text: u8[_KIRAN_ERROR_TEXT]; }
 
-# The text of an error, as 1.1.0 prints it: `entity Entity(3v1) does not exist`. It lies in `err`, and only a failure
-# puts one there.
+# The text of an error: `there is no such entity: 3v1`. It lies in `err`, and only a failure puts one there.
 #must_use
 fn kiran_error_text(err: *KiranError): cstring {
     var p = err;
@@ -151,123 +150,68 @@ fn kiran_error_name(code): cstring {
     return "Unknown";
 }
 
-# What stands in front of the message, for the codes that have one.
-#must_use
-#pure
-fn _kiran_error_lead(code): cstring {
-    match code {
-        KIRAN_ERR_RESOURCE_NOT_FOUND => { return "resource of type `"; }
-        KIRAN_ERR_SCENE => { return "scene error: "; }
-        KIRAN_ERR_RENDER => { return "render error: "; }
-        KIRAN_ERR_INVALID_ARGUMENT => { return "invalid argument: "; }
-        _ => { return ""; }
-    }
-    return "";
-}
-
-# Begins the error `code` in `err`, which is not 0, with `t` to add the message to, piece by piece. The caller then
-# returns `Err(code)`.
+# Begins the error `code` in `err`, which is not 0, with `t` to add the text to, piece by piece. The caller then returns
+# `Err(code)`.
 fn _kiran_error_begin(err: *KiranError, code, t: *KiranText): i64 {
     err.code = code;
     err.entity = KIRAN_ENTITY_NONE;
-    _kiran_text_begin(t, kiran_error_text(err), _KIRAN_ERROR_TEXT);
-    return _kiran_text_cstr(t, _kiran_error_lead(code));
+    return _kiran_text_begin(t, kiran_error_text(err), _KIRAN_ERROR_TEXT);
 }
 
-# Fails with `code` and the `n` bytes at `p` as its message: for a missing resource the name of its type.
-fn _kiran_fail_bytes(err: *KiranError, code, p, n): Result {
+# Fails with `code`, and as its text `what` with the `n` bytes at `p` behind it: `there is no such file: ` and a path.
+fn _kiran_fail_about(err: *KiranError, code, what: cstring, p, n): Result {
     if (err != 0) {
         var t: KiranText;
         _kiran_error_begin(err, code, &t);
+        _kiran_text_cstr(&t, what);
         _kiran_text_bytes(&t, p, n);
-        if (code == KIRAN_ERR_RESOURCE_NOT_FOUND) { _kiran_text_cstr(&t, "` not found"); }
     }
     return Err(code);
 }
 
-# Fails with `code` and a C string as its message.
-fn _kiran_fail(err: *KiranError, code, message: cstring): Result {
-    return _kiran_fail_bytes(err, code, message, strlen(message));
+# Fails with `code` and a text that is complete.
+fn _kiran_fail(err: *KiranError, code, text: cstring): Result { return _kiran_fail_about(err, code, text, 0, 0); }
+
+# Fails with `code` over the number `x`, which stands behind `what`.
+fn _kiran_fail_number(err: *KiranError, code, what: cstring, x): Result {
+    var b: u8[24];
+    return _kiran_fail_about(err, code, what, &b, fmt_int_buf(x, &b));
 }
 
 # Fails because an allocation was refused.
 fn _kiran_fail_memory(err: *KiranError): Result { return _kiran_fail(err, KIRAN_ERR_OUT_OF_MEMORY, "out of memory"); }
 
-# Fails over an entity: KIRAN_ERR_ENTITY_NOT_FOUND, KIRAN_ERR_COMPONENT_NOT_FOUND or KIRAN_ERR_ENTITY_DESPAWNED.
+# Fails because the world has no resource of this name.
+fn _kiran_fail_resource(err: *KiranError, name: cstring): Result {
+    return _kiran_fail_about(err, KIRAN_ERR_RESOURCE_NOT_FOUND, "there is no such resource: ", name, strlen(name));
+}
+
+# Fails over an entity: KIRAN_ERR_ENTITY_NOT_FOUND, or KIRAN_ERR_ENTITY_DESPAWNED for one that there was.
 fn _kiran_fail_entity(err: *KiranError, code, entity): Result {
     if (err != 0) {
         var t: KiranText;
         _kiran_error_begin(err, code, &t);
         err.entity = entity;
-        var of = code == KIRAN_ERR_COMPONENT_NOT_FOUND;
-        if (of == 1) { _kiran_text_cstr(&t, "component not found for "); }
-        _kiran_text_cstr(&t, "entity Entity(");
+        var what: cstring = "there is no such entity: ";
+        if (code == KIRAN_ERR_ENTITY_DESPAWNED) { what = "this entity is gone already: "; }
+        _kiran_text_cstr(&t, what);
         _kiran_text_entity(&t, entity);
-        _kiran_text_cstr(&t, ")");
-        if (code == KIRAN_ERR_ENTITY_NOT_FOUND) { _kiran_text_cstr(&t, " does not exist"); }
-        if (code == KIRAN_ERR_ENTITY_DESPAWNED) { _kiran_text_cstr(&t, " has already been despawned"); }
     }
     return Err(code);
 }
 
-# --- memory.cyr ---
-
-# memory.cyr — memory that grows and is given back: what stands in for Rust's `Vec` and `String`. Its blocks come from
-# the stdlib's freelist, which takes each back by itself; `alloc` never does.
-
-# Holds records of one size, or bytes, one after the other. `ptr` is 0 while there is no block, `len` counts records,
-# and `cap` the bytes of the block. A new one has to go through kiran_buf_init first, since a local starts with
-# whatever the stack held.
-struct KiranBuf { ptr; len; cap; }
-
-# The most bytes that one may hold, 2^40: past any memory, and so small that no size worked out here overflows.
-const _KIRAN_BUF_MOST = 1099511627776;
-
-# Makes `b` empty. It frees nothing: this is for a new record.
-fn kiran_buf_init(b: *KiranBuf): i64 {
-    b.ptr = 0;
-    b.len = 0;
-    b.cap = 0;
-    return 0;
-}
-
-# Gives the memory back and leaves `b` empty, ready to be used again.
-fn kiran_buf_drop(b: *KiranBuf): i64 {
-    if (b.ptr != 0) { fl_free(b.ptr); }
-    return kiran_buf_init(b);
-}
-
-# Makes room for `need` records of `size` bytes, at least 1, in all. The block at least doubles, so that adding one at
-# a time copies each record a constant number of times. Returns 1, or 0 with `b` as it was: memory was refused, or
-# `need` is below 0 or past every limit.
-#must_use
-fn _kiran_buf_reserve(b: *KiranBuf, need, size): i64 {
-    if (need < 0 || need > _KIRAN_BUF_MOST / size) { return 0; }
-    var bytes = need * size;
-    if (bytes <= b.cap) { return 1; }
-    var cap = 2 * b.cap;
-    if (cap < 64) { cap = 64; }
-    if (cap < bytes) { cap = bytes; }
-    var p = fl_alloc(cap);
-    if (p == 0) { return 0; }
-    if (b.ptr != 0) {
-        memcpy(p, b.ptr, b.len * size);
-        fl_free(b.ptr);
+# Fails because the entity has no component of this name.
+fn _kiran_fail_component(err: *KiranError, entity, name: cstring): Result {
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, KIRAN_ERR_COMPONENT_NOT_FOUND, &t);
+        err.entity = entity;
+        _kiran_text_cstr(&t, "entity ");
+        _kiran_text_entity(&t, entity);
+        _kiran_text_cstr(&t, " has no component ");
+        _kiran_text_cstr(&t, name);
     }
-    b.ptr = p;
-    b.cap = cap;
-    return 1;
-}
-
-# Adds the `n` records of `size` bytes at `from`, which must not lie in `b`: its block may move. Returns 1, or 0 with
-# `b` as it was.
-#must_use
-fn _kiran_buf_append(b: *KiranBuf, from, n, size): i64 {
-    if (n < 0 || n > _KIRAN_BUF_MOST) { return 0; }
-    if (_kiran_buf_reserve(b, b.len + n, size) == 0) { return 0; }
-    if (n > 0) { memcpy(b.ptr + b.len * size, from, n * size); }
-    b.len = b.len + n;
-    return 1;
+    return Err(KIRAN_ERR_COMPONENT_NOT_FOUND);
 }
 
 # --- sum.cyr ---
@@ -275,6 +219,8 @@ fn _kiran_buf_append(b: *KiranBuf, from, n, size): i64 {
 # sum.cyr — sums that make no error (ADR 008): what a clock, a blend or a fade adds up from frame to frame. A sum is a
 # whole number in units of the smallest bit that any input can have, wide enough for all of them. Adding, taking away
 # and comparing are exact; it is rounded once, to the nearest number, where it is read.
+#
+# UPSTREAM(L19) — this belongs into ganita, and goes from here once it is there.
 #
 # There are three, by what goes in:
 #
@@ -858,8 +804,8 @@ fn _kiran_table_find(c: *KiranTable, key: cstring): i64 {
 
 # ── mistakes ────────────────────
 
-# Fails at the byte p of the file: `line 3: `, `what`, and behind it the text `about`, or nothing for 0. Returns -1.
-fn _kiran_table_fail(c: *KiranTable, p, what: cstring, about: Str): i64 {
+# Fails at the byte p of the file, with `line 3: ` and the three texts behind it; `about` may be 0. Returns -1.
+fn _kiran_table_fail(c: *KiranTable, p, name: cstring, what: cstring, about: Str): i64 {
     c.code = KIRAN_ERR_SCENE;
     if (c.err == 0) { return -1; }
     var line = 1;
@@ -869,6 +815,7 @@ fn _kiran_table_fail(c: *KiranTable, p, what: cstring, about: Str): i64 {
     _kiran_text_cstr(&t, "line ");
     _kiran_text_int(&t, line);
     _kiran_text_cstr(&t, ": ");
+    _kiran_text_cstr(&t, name);
     _kiran_text_cstr(&t, what);
     if (about != 0) { _kiran_text_bytes(&t, str_data(about), str_len(about)); }
     return -1;
@@ -881,16 +828,22 @@ fn _kiran_table_fail_memory(c: *KiranTable): i64 {
     return -1;
 }
 
-# Fails at `key`, or where the thing begins, with `what` and `about`. Returns -1.
-fn _kiran_table_fail_at(c: *KiranTable, key: cstring, what: cstring, about: Str): i64 {
+# The place of `key` in the file, or where the thing begins.
+#must_use
+fn _kiran_table_place(c: *KiranTable, key: cstring): i64 {
     var p = _kiran_table_find(c, key);
     if (p == 0) { p = _kiran_table_begin(c); }
-    return _kiran_table_fail(c, p, what, about);
+    return p;
 }
 
-# Fails because the value of `key` is not what it has to be. Returns -1.
-fn _kiran_table_fail_type(c: *KiranTable, key: cstring, what: cstring): i64 {
-    return _kiran_table_fail_at(c, key, what, str_from_a(c.al, key));
+# Fails over the value of `key`: `there is no such kind: ` and `about`. Returns -1.
+fn _kiran_table_fail_value(c: *KiranTable, key: cstring, what: cstring, about: Str): i64 {
+    return _kiran_table_fail(c, _kiran_table_place(c, key), "", what, about);
+}
+
+# Fails over `key` itself: `roughness` and ` has to be a number`. Returns -1.
+fn _kiran_table_fail_key(c: *KiranTable, key: cstring, what: cstring): i64 {
+    return _kiran_table_fail(c, _kiran_table_place(c, key), key, what, 0);
 }
 
 # ── tables ────────────────────
@@ -905,7 +858,7 @@ fn _kiran_table_open(c: *KiranTable, head, n): i64 {
     if (c.table != 0) { return 1; }
     var why = bayan_toml_v_state_error(&state);
     if (streq(why, "out of memory") == 1) { return _kiran_table_fail_memory(c); }
-    return _kiran_table_fail(c, head + bayan_toml_v_state_error_pos(&state), why, 0);
+    return _kiran_table_fail(c, head + bayan_toml_v_state_error_pos(&state), why, "", 0);
 }
 
 # Goes into the table `key` of the one that is being read, whose name in the thing is then `section`. Returns 1, 0
@@ -913,7 +866,7 @@ fn _kiran_table_open(c: *KiranTable, head, n): i64 {
 fn _kiran_table_into(c: *KiranTable, key: cstring, section: cstring): i64 {
     var v = bayan_json_v_obj_get_by_cstr(c.table, key);
     if (v == 0) { return 0; }
-    if (bayan_json_v_is_obj(v) == false) { return _kiran_table_fail_type(c, key, "has to be a table: "); }
+    if (bayan_json_v_is_obj(v) == false) { return _kiran_table_fail_key(c, key, " has to be a table"); }
     c.table = v;
     c.section = section;
     return 1;
@@ -929,7 +882,7 @@ fn _kiran_table_is_text(v): i64 { return bayan_json_v_is_str(v) == true && bayan
 fn _kiran_table_text(c: *KiranTable, key: cstring, out: *i64): i64 {
     var v = bayan_json_v_obj_get_by_cstr(c.table, key);
     if (v == 0) { return 0; }
-    if (_kiran_table_is_text(v) == 0) { return _kiran_table_fail_type(c, key, "has to be a text in quotes: "); }
+    if (_kiran_table_is_text(v) == 0) { return _kiran_table_fail_key(c, key, " has to be a text in quotes"); }
     out[0] = bayan_json_v_str(v);
     return 1;
 }
@@ -944,7 +897,7 @@ fn _kiran_table_texts(c: *KiranTable, key: cstring, out): i64 {
         right = _kiran_table_is_text(one);
         if (right == 1 && vec_push_a(c.al, out, bayan_json_v_str(one)) < 0) { return _kiran_table_fail_memory(c); }
     }
-    if (right == 0) { return _kiran_table_fail_type(c, key, "has to be a list of texts in quotes: "); }
+    if (right == 0) { return _kiran_table_fail_key(c, key, " has to be a list of texts in quotes"); }
     return 1;
 }
 
@@ -952,7 +905,7 @@ fn _kiran_table_texts(c: *KiranTable, key: cstring, out): i64 {
 fn _kiran_table_flag(c: *KiranTable, key: cstring, out: *i64): i64 {
     var v = bayan_json_v_obj_get_by_cstr(c.table, key);
     if (v == 0) { return 0; }
-    if (bayan_json_v_is_bool(v) == false) { return _kiran_table_fail_type(c, key, "has to be true or false: "); }
+    if (bayan_json_v_is_bool(v) == false) { return _kiran_table_fail_key(c, key, " has to be true or false"); }
     out[0] = bayan_json_v_bool(v);
     return 1;
 }
@@ -1032,9 +985,9 @@ fn _kiran_table_numbers(c: *KiranTable, key: cstring, n, wide: *f64, narrow: *f3
     if (c.code != 0) { return -1; }
     if (right == 1) { return 1; }
     match n {
-        1 => { return _kiran_table_fail_type(c, key, "has to be a number: "); }
-        3 => { return _kiran_table_fail_type(c, key, "has to be a list of 3 numbers: "); }
-        _ => { return _kiran_table_fail_type(c, key, "has to be a list of 4 numbers: "); }
+        1 => { return _kiran_table_fail_key(c, key, " has to be a number"); }
+        3 => { return _kiran_table_fail_key(c, key, " has to be a list of 3 numbers"); }
+        _ => { return _kiran_table_fail_key(c, key, " has to be a list of 4 numbers"); }
     }
     return -1;
 }
@@ -1314,7 +1267,7 @@ fn kiran_scene_prefab(s: *KiranSceneDef, id: Str): *KiranEntityDef {
 fn _kiran_scene_needs(c: *KiranTable, key: cstring, out: *i64): i64 {
     var got = _kiran_table_text(c, key, out);
     if (got != 0) { return got; }
-    return _kiran_table_fail_type(c, key, "missing: ");
+    return _kiran_table_fail_key(c, key, " is missing");
 }
 
 # Reads [material].
@@ -1367,7 +1320,7 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     var at = m;
     if (_kiran_scene_needs(c, "body_type", &body_type) < 0) { return -1; }
     got = _kiran_table_into(c, "collider", "physics.collider");
-    if (got == 0) { return _kiran_table_fail_type(c, "collider", "missing: "); }
+    if (got == 0) { return _kiran_table_fail_key(c, "collider", " is missing"); }
     if (got < 0 || _kiran_scene_needs(c, "shape", &shape) < 0) { return -1; }
     var radius = _kiran_table_numbers(c, "radius", 1, at + offsetof(KiranPhysicsDef, radius), 0);
     if (radius < 0) { return -1; }
@@ -1430,8 +1383,8 @@ fn _kiran_scene_read_own(c: *KiranTable, s: *KiranSceneDef): i64 {
 
 # Enters d with its id into `ids`, where no other may have it.
 fn _kiran_scene_enter(c: *KiranTable, d: *KiranEntityDef, ids, key: cstring): i64 {
-    if (str_len(d.id) == 0) { return _kiran_table_fail_type(c, key, "must not be empty: "); }
-    if (map_has(ids, d.id) == 1) { return _kiran_table_fail_at(c, key, "this is used twice: ", d.id); }
+    if (str_len(d.id) == 0) { return _kiran_table_fail_key(c, key, " must not be empty"); }
+    if (map_has(ids, d.id) == 1) { return _kiran_table_fail_value(c, key, "this id is used twice: ", d.id); }
     if (map_set_a(c.al, ids, d.id, d) < 0) { return _kiran_table_fail_memory(c); }
     return 1;
 }
@@ -1453,7 +1406,7 @@ fn _kiran_cyml_entry(c: *KiranTable, s: *KiranSceneDef, e): i64 {
     if (_kiran_scene_needs(c, "kind", &kind) < 0) { return -1; }
     var entity = str_eq_cstr(kind, "entity");
     if (entity == 0 && str_eq_cstr(kind, "prefab") == 0) {
-        return _kiran_table_fail_at(c, "kind", "there is no such kind: ", kind);
+        return _kiran_table_fail_value(c, "kind", "there is no such kind: ", kind);
     }
     var list = s.prefabs;
     var ids = s.prefab_ids;
@@ -1490,7 +1443,7 @@ fn _kiran_cyml_fail_parent(c: *KiranTable, d: *KiranEntityDef, what: cstring): i
     c.head = c.text + d.at;
     c.head_len = d.at_len;
     c.section = "";
-    return _kiran_table_fail_at(c, "parent", what, d.parent);
+    return _kiran_table_fail_value(c, "parent", what, d.parent);
 }
 
 # Finds everybody's parent, which may stand before or after them, and makes sure that no one is above themselves.
@@ -1512,7 +1465,8 @@ fn _kiran_cyml_link(c: *KiranTable, s: *KiranSceneDef): i64 {
             d.mark = i + 1;
             d = d.up;
         }
-        if (d != 0 && d.mark == i + 1) { return _kiran_cyml_fail_parent(c, d, "it is below itself, under: "); }
+        if (d == 0 || d.mark != i + 1) { continue; }
+        return _kiran_cyml_fail_parent(c, d, "this parent leads back to the entity itself: ");
     }
     return 1;
 }
@@ -1521,7 +1475,7 @@ fn _kiran_cyml_link(c: *KiranTable, s: *KiranSceneDef): i64 {
 fn _kiran_cyml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
     # UPSTREAM(L18) — bayan checks the headers; its check of a whole text has only a private name.
     var bad = _jp_utf8_bad(c.text, 0, c.len);
-    if (bad < c.len) { return _kiran_table_fail(c, c.text + bad, "this is no UTF-8", 0); }
+    if (bad < c.len) { return _kiran_table_fail(c, c.text + bad, "this is no UTF-8", "", 0); }
     var doc = bayan_cyml_parse_a(c.al, c.text, c.len);
     if (doc == 0) { return _kiran_table_fail_memory(c); }
     if (_kiran_table_open(c, bayan_cyml_doc_header(doc), bayan_cyml_doc_header_len(doc)) < 0) { return -1; }
@@ -1531,7 +1485,7 @@ fn _kiran_cyml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
         var e = bayan_cyml_doc_entry(doc, 0);
         if (bayan_cyml_entry_body_len(e) == 0) { return 1; }
         var why = "this text belongs to no entry; what is said about a scene is its `description`";
-        return _kiran_table_fail(c, bayan_cyml_entry_body(e), why, 0);
+        return _kiran_table_fail(c, bayan_cyml_entry_body(e), why, "", 0);
     }
     for (var i = 0; i < bayan_cyml_doc_entry_count(doc); i += 1) {
         if (_kiran_cyml_entry(c, s, bayan_cyml_doc_entry(doc, i)) < 0) { return -1; }
@@ -1550,7 +1504,7 @@ fn _kiran_toml_list(c: *KiranTable, key: cstring): i64 {
         right = bayan_json_v_is_obj(bayan_json_v_arr_get(v, i)) == true;
     }
     if (right == 1) { return v; }
-    _kiran_table_fail_type(c, key, "has to be a list of tables: ");
+    _kiran_table_fail_key(c, key, " has to be a list of tables");
     return 0;
 }
 
@@ -1624,11 +1578,12 @@ fn _kiran_toml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
 # Loads a scene into the memory of `al`. After a failure what it took there is of no use.
 fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
     if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
-        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene");
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene: ", format);
     }
-    if (len < 0 || (text == 0 && len > 0)) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a "
-          + "scene without a text"); }
-    if (len > KIRAN_SCENE_BYTES_MOST) { return _kiran_fail(err, KIRAN_ERR_SCENE, "larger than 10 MB"); }
+    if (len < 0 || (text == 0 && len > 0)) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no text, or none of this length: ", len);
+    }
+    if (len > KIRAN_SCENE_BYTES_MOST) { return _kiran_fail(err, KIRAN_ERR_SCENE, "the scene is larger than 10 MB"); }
     if (len >= 3 && memeq(text, "\xEF\xBB\xBF", 3) == 1) {      # the mark that some editors put in front
         text = text + 3;
         len = len - 3;
@@ -1840,15 +1795,17 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
     w.bad = w.sb == 0;
     _kiran_put_text(&w, "name", s.name);
     if (str_len(s.description) > 0) { _kiran_put_text(&w, "description", s.description); }
+    var before: cstring = "";
     var why: cstring = "";
     var wrong: *KiranEntityDef = _kiran_entity_def(0);
     if (format == KIRAN_SCENE_CYML) {
         if (_kiran_scene_name_all(s) < 0) { return _kiran_fail_memory(err); }
-        why = "its text has a line [[entries]], which CYML takes for the next entry: ";
+        before = "the text of ";
+        why = " has a line [[entries]], which CYML takes for the next entry";
         wrong = _kiran_cyml_put(&w, s.prefabs, "prefab");
         if (wrong == 0) { wrong = _kiran_cyml_put(&w, s.entities, "entity"); }
     } else {
-        why = "TOML can't hold more than 62 levels of children, CYML can: ";
+        why = " is more than 62 levels deep, which TOML can't hold; CYML can";
         for (var i = 0; i < vec_len(s.prefabs); i += 1) {
             _kiran_toml_put(&w, _kiran_entity_def(vec_get(s.prefabs, i)), "prefabs", 1, 0);
         }
@@ -1859,8 +1816,9 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
         if (err != 0) {
             var t: KiranText;
             _kiran_error_begin(err, KIRAN_ERR_SCENE, &t);
-            _kiran_text_cstr(&t, why);
+            _kiran_text_cstr(&t, before);
             _kiran_text_bytes(&t, str_data(wrong.name), str_len(wrong.name));
+            _kiran_text_cstr(&t, why);
         }
         return Err(KIRAN_ERR_SCENE);
     }
@@ -1875,7 +1833,7 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
 # it.
 fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
-        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene");
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene: ", format);
     }
     var al = arena_allocator_growable(65536);
     if (al == 0) { return _kiran_fail_memory(err); }
@@ -1890,17 +1848,17 @@ fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
 
 # --- log.cyr ---
 
-# log.cyr — the events that 1.1.0 passes to `tracing`, on the stdlib's sakshi. The whole file is compiled only with
+# log.cyr — what kiran tells while it runs, on the stdlib's sakshi. The whole file is compiled only with
 # `-D KIRAN_LOGGING`: without it kiran has no trace of logging, and needs no sakshi.
 #
-# An event is one line, in the order of tracing's own: where it comes from, what it says, and its values.
+# An event is one line, as raasta and pravash have it: where it comes from, what it says, and its values.
 #
-#     kiran::world: invalid frame time, using 0 dt=NaN
+#     kiran::world: the time of this frame is no number, 0 is used dt=NaN
 #
 # Whoever has one to tell writes, between `#ifdef KIRAN_LOGGING` and `#endif`:
 #
 #     var e: KiranEvent;
-#     _kiran_event(&e, SK_WARN, "kiran::world", "invalid frame time, using 0");
+#     _kiran_event(&e, SK_WARN, "kiran::world", "the time of this frame is no number, 0 is used");
 #     _kiran_event_f64(&e, "dt", dt);
 #     _kiran_event_end(&e);
 #

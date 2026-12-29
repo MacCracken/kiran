@@ -76,7 +76,7 @@ consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: te
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "a program with dist/kiran.cyr does not build $*"; }
     ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in a program with dist/kiran.cyr $*"
     # shellcheck disable=SC2086 # nothing, or a command
-    [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "entity Entity(3v1) does not exist" ] || bad "a program with dist/kiran.cyr goes wrong $*"
+    [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "there is no such entity: 3v1" ] || bad "a program with dist/kiran.cyr goes wrong $*"
 }
 part_dist() {
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib"; }
@@ -104,6 +104,11 @@ part_truth() {
     answers "" || return
     mkdir -p "$OUT/truth"
     python3 scripts/oracle/sweep.py --keep "$OUT/truth" "$OUT/answers.exe" > "$OUT/truth.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  ' "$OUT/truth.log" | head -12; bad "an answer past its limit, or another decision"; }
+    # Only what is answered gets asked, so that a function which has stopped answering would go unseen.
+    local name
+    for name in $(grep -o 'asked("[^"]*' tests/answers.cyr | cut -d'"' -f2 | sort -u); do
+        grep -q "^$name " "$OUT/truth/calls" || bad "$name is in tests/answers.cyr and is not answered"
+    done
     tail -1 "$OUT/truth.log"
     # The same calls on the other targets: every character of the answers is the same.
     local on="x86_64"

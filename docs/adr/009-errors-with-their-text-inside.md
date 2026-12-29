@@ -1,20 +1,22 @@
 # 009 — An error is a code, and its text lies in the caller's record
 
-**Status**: Proposed. It was built in phase 1.1 without being put to the maintainer, and its wording is copied from 1.1.0
+**Status**: Accepted (the maintainer, 2026-12-29: "Yes, name it"). It was built in phase 1.1 without being asked for, with texts copied from 1.1.0; those are gone
 **Date**: 2026-12-29
 
 ## Context
 
-1.1.0's functions return `Result<T, KiranError>`. An error there carries what it is about: an entity, a name or a message of any length. The texts have to stay the same (D13). In Cyrius a `Result` is two words, `Ok` or `Err` and one value, so the error itself does not fit in. The libraries that kiran stands on do it in different
+1.1.0's functions return `Result<T, KiranError>`. An error there carries what it is about: an entity, a name or a message of any length. In Cyrius a `Result` is two words, `Ok` or `Err` and one value, so the error itself does not fit in. The libraries that kiran stands on do it in different
 ways: some return a code, some `Err(code)`, and raasta fills a record whose message has memory of its own.
 
 ## Decision
 
 **A function that can fail returns `Ok(value)` or `Err(code)`, and takes `err: *KiranError` last, which may be 0.** It writes to the record only when it fails. `?` passes a failure on, and the record at the top still has its text.
 
+**The text names what is wrong**, the entity, the file or the key: `there is no such entity: 3v1`, `entity 3v1 has no component Health`, `line 28: there is no such parent: tabel`. It is worded as in katachi, hada, tawami and ayatsuri: a short sentence that begins small and has no full stop, "there is no such ...". Nothing stands in front of it to say what kind of error it is; the code does that. Log lines and the `kiran` command speak the same way.
+
 **The text lies in the record**, 1,007 bytes of it. The record is 1,024 bytes, usually on the stack. A longer text is cut at the end of a character and marked with `…`.
 
-Codes 1 to 7 are 1.1.0's variants in their order. The port has two more: `KIRAN_ERR_OUT_OF_MEMORY`, where Rust ends the process, and `KIRAN_ERR_INVALID_ARGUMENT`, for what Rust's types rule out.
+Codes 1 to 7 are 1.1.0's variants in their order, so that a program can still tell them apart. The port has two more: `KIRAN_ERR_OUT_OF_MEMORY`, where Rust ends the process, and `KIRAN_ERR_INVALID_ARGUMENT`, for what Rust's types rule out.
 
 ## Consequences
 
@@ -27,5 +29,6 @@ Codes 1 to 7 are 1.1.0's variants in their order. The port has two more: `KIRAN_
 ## Alternatives considered
 
 - **A message with memory of its own**, as raasta has it. Each record then has to be begun and dropped, on every way out of a function, and `out of memory` could not say so.
+- **A code and one fixed sentence for it**, as in katachi, hada and tawami. The calls are simpler, but `there is no such entity` is no help among hundreds.
 - **A code alone.** The text would have to be put together by the caller, who at the top of a program no longer knows which entity it was.
 - **The last error kept by the library.** Jobs run on several threads, and one would read another's error.

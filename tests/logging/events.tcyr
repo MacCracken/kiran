@@ -1,5 +1,4 @@
-# events.tcyr — the lines that kiran hands to sakshi, in the form of 1.1.0's with tracing: the module, the message, then
-# the values.
+# events.tcyr — the lines that kiran hands to sakshi: the module, the message, then the values.
 
 var line: u8[1024];
 var line_len = 0;
@@ -28,28 +27,29 @@ fn plain(level): i64 {
     return _kiran_event_end(&e);
 }
 
-# Lines of 1.1.0's (rust-old/src/world.rs, state.rs and scene.rs).
+# Lines with values of every kind.
 fn test_lines() {
     test_group("lines");
     var e: KiranEvent;
-    _kiran_event(&e, SK_WARN, "kiran::world", "invalid frame time, using 0");
+    _kiran_event(&e, SK_WARN, "kiran::world", "the time of this frame is no number, 0 is used");
     _kiran_event_f64(&e, "dt", F64_INFINITY - F64_INFINITY);
     _kiran_event_end(&e);
-    assert(said(SK_WARN, "kiran::world: invalid frame time, using 0 dt=NaN") == 1, "a number");
-    _kiran_event(&e, SK_DEBUG, "kiran::world", "skipped queued despawn: entity is not alive");
+    assert(said(SK_WARN, "kiran::world: the time of this frame is no number, 0 is used dt=NaN") == 1, "a number");
+    _kiran_event(&e, SK_DEBUG, "kiran::world", "an entity that was to go is gone already");
     _kiran_event_entity(&e, "entity", 0x100000003);
     _kiran_event_end(&e);
-    assert(said(SK_DEBUG, "kiran::world: skipped queued despawn: entity is not alive entity=3v1") == 1, "an entity");
-    _kiran_event(&e, SK_WARN, "kiran::state", "ignored transition to unknown state");
+    assert(said(SK_DEBUG, "kiran::world: an entity that was to go is gone already entity=3v1") == 1, "an entity");
+    _kiran_event(&e, SK_WARN, "kiran::state", "there is no such state to change to");
     _kiran_event_int(&e, "index", 9);
     _kiran_event_int(&e, "states", 2);
     _kiran_event_end(&e);
-    assert(said(SK_WARN, "kiran::state: ignored transition to unknown state index=9 states=2") == 1, "two values");
-    _kiran_event(&e, SK_WARN, "kiran::scene", "unknown prefab");
+    assert(said(SK_WARN, "kiran::state: there is no such state to change to index=9 states=2") == 1, "two values");
+    _kiran_event(&e, SK_WARN, "kiran::scene", "there is no such prefab");
     _kiran_event_bytes(&e, "entity", "Lamp", 4);
     _kiran_event_bytes(&e, "prefab", "lmap and more", 4);
     _kiran_event_end(&e);
-    assert(said(SK_WARN, "kiran::scene: unknown prefab entity=Lamp prefab=lmap") == 1, "texts by their length");
+    var line = "kiran::scene: there is no such prefab entity=Lamp prefab=lmap";
+    assert(said(SK_WARN, line) == 1, "texts by their length");
     return 0;
 }
 

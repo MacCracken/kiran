@@ -133,7 +133,7 @@ fn test_of_1_1_0() {
     assert(d.lit == 1 && is32(d.light_intensity, "1.5") == 1, "the sun has a light");
     kiran_scene_free(s);
     assert(load("not valid toml {{{{", TOML) == 0, "no TOML");
-    assert(fails("description = \"no name field\"", TOML, "scene error: line 1: missing: name") == 1, "no name");
+    assert(fails("description = \"no name field\"", TOML, "line 1: name is missing") == 1, "no name");
 
     s = load("name = \"Defaults\"\n[[entities]]\nname = \"Beep\"\n[entities.sound]\nsource = \"beep.wav\"\n"
       + "", TOML);
@@ -186,73 +186,73 @@ fn test_of_1_1_0() {
 fn test_mistakes_in_cyml() {
     test_group("mistakes in CYML");
     assert(fails("[[entries]]\nkind = \"entity\"\nid = \"a\"\n", CYML,
-        "scene error: line 1: missing: name") == 1, "no name");
+        "line 1: name is missing") == 1, "no name");
     assert(fails("description = \"x\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n", CYML,
-        "scene error: line 1: missing: name") == 1, "no name, in a header");
+        "line 1: name is missing") == 1, "no name, in a header");
     assert(fails("name = \"S\"\n[[entries]]\nid = \"a\"\n", CYML,
-        "scene error: line 3: missing: kind") == 1, "no kind");
+        "line 3: kind is missing") == 1, "no kind");
     assert(fails("name = \"S\"\n[[entries]]\n\n# who\nid = \"a\"\nkind = \"mob\"\n", CYML,
-        "scene error: line 6: there is no such kind: mob") == 1, "another kind");
+        "line 6: there is no such kind: mob") == 1, "another kind");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\n---\nHello\n", CYML,
-        "scene error: line 3: missing: id") == 1, "no id");
+        "line 3: id is missing") == 1, "no id");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"\"\n", CYML,
-        "scene error: line 4: must not be empty: id") == 1, "an empty id");
+        "line 4: id must not be empty") == 1, "an empty id");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[[entries]]\nkind = \"entity\"\n"
         + "id = \"a\"\n", CYML,
-        "scene error: line 7: this is used twice: a") == 1, "an id twice");
+        "line 7: this id is used twice: a") == 1, "an id twice");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparent = \"b\"\n", CYML,
-        "scene error: line 5: there is no such parent: b") == 1, "no such parent");
+        "line 5: there is no such parent: b") == 1, "no such parent");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparent = \"a\"\n", CYML,
-        "scene error: line 5: it is below itself, under: a") == 1, "its own parent");
+        "line 5: this parent leads back to the entity itself: a") == 1, "its own parent");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparent = \"b\"\n[[entries]]\n"
         + "kind = \"entity\"\nid = \"b\"\nparent = \"a\"\n", CYML,
-        "scene error: line 5: it is below itself, under: b") == 1, "a circle");
+        "line 5: this parent leads back to the entity itself: b") == 1, "a circle");
     assert(fails("name = \"S\"\n[[entries]]\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n", CYML,
-        "scene error: line 2: missing: kind") == 1, "an entry with nothing in it");
+        "line 2: kind is missing") == 1, "an entry with nothing in it");
     assert(fails("name = \"S\"\n---\nHello\n", CYML,
-        "scene error: line 3: this text belongs to no entry; what "
+        "line 3: this text belongs to no entry; what "
         + "is said about a scene is its `description`") == 1, "a text without an entry");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1.0, 2.0\n", CYML,
-        "scene error: line 5: unclosed array") == 1, "no TOML");
+        "line 5: unclosed array") == 1, "no TOML");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n\nname = Lamp\n", CYML,
-        "scene error: line 6: invalid value") == 1, "a word without quotes");
+        "line 6: invalid value") == 1, "a word without quotes");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nname = \"b\"\nname = \"c\"\n", CYML,
-        "scene error: line 6: duplicate key") == 1, "a key twice");
+        "line 6: duplicate key") == 1, "a key twice");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nname = 5\n", CYML,
-        "scene error: line 5: has to be a text in quotes: name") == 1, "a number as a name");
+        "line 5: name has to be a text in quotes") == 1, "a number as a name");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nname = 2026-12-29\n", CYML,
-        "scene error: line 5: has to be a text in quotes: name") == 1, "a date as a name");
+        "line 5: name has to be a text in quotes") == 1, "a date as a name");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1.0, 2.0]\n", CYML,
-        "scene error: line 5: has to be a list of 3 numbers: position") == 1, "two numbers");
+        "line 5: position has to be a list of 3 numbers") == 1, "two numbers");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1.0, \"2\", 3]\n", CYML,
-        "scene error: line 5: has to be a list of 3 numbers: position") == 1, "a text among numbers");
+        "line 5: position has to be a list of 3 numbers") == 1, "a text among numbers");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nlight_intensity = \"1\"\n", CYML,
-        "scene error: line 5: has to be a number: light_intensity") == 1, "a light in quotes");
+        "line 5: light_intensity has to be a number") == 1, "a light in quotes");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\ntags = \"a\"\n", CYML,
-        "scene error: line 5: has to be a list of texts in quotes: tags") == 1, "one tag");
+        "line 5: tags has to be a list of texts in quotes") == 1, "one tag");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\ntags = [\"a\", 1]\n", CYML,
-        "scene error: line 5: has to be a list of texts in quotes: tags") == 1, "a number among tags");
+        "line 5: tags has to be a list of texts in quotes") == 1, "a number among tags");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nmaterial = \"wood\"\n", CYML,
-        "scene error: line 5: has to be a table: material") == 1, "a material that is no table");
+        "line 5: material has to be a table") == 1, "a material that is no table");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[material]\n\n"
         + "color = [1, 1, 1]\n", CYML,
-        "scene error: line 7: has to be a list of 4 numbers: color") == 1, "three colours");
+        "line 7: color has to be a list of 4 numbers") == 1, "three colours");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[sound]\nvolume = 1.0\n", CYML,
-        "scene error: line 3: missing: source") == 1, "a sound without a source");
+        "line 3: source is missing") == 1, "a sound without a source");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[sound]\nsource = \"a\"\n"
         + "looping = 1\n", CYML,
-        "scene error: line 7: has to be true or false: looping") == 1, "a loop that is a number");
+        "line 7: looping has to be true or false") == 1, "a loop that is a number");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[physics]\n"
         + "body_type = \"static\"\n", CYML,
-        "scene error: line 3: missing: collider") == 1, "a body without a shape");
+        "line 3: collider is missing") == 1, "a body without a shape");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[physics]\nbody_type = \"static\"\n"
         + "[physics.collider]\nradius = 1\n", CYML,
-        "scene error: line 3: missing: shape") == 1, "a collider without a shape");
+        "line 3: shape is missing") == 1, "a collider without a shape");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nradius = 1\n[physics]\n"
         + "body_type = \"static\"\n[physics.collider]\nshape = \"ball\"\nradius = \"1\"\n", CYML,
-        "scene error: line 10: has to be a number: radius") == 1, "a radius of texts");
+        "line 10: radius has to be a number") == 1, "a radius of texts");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nsound = { source = 1 }\n", CYML,
-        "scene error: line 3: has to be a text in quotes: source") == 1, "inside of a { }");
+        "line 3: source has to be a text in quotes") == 1, "inside of a { }");
     return 0;
 }
 
@@ -260,38 +260,38 @@ fn test_mistakes_in_cyml() {
 fn test_mistakes_in_toml() {
     test_group("mistakes in TOML");
     assert(fails("name = \"S\"\n[[entities]]\nposition = [1, 2, 3]\n", TOML,
-        "scene error: line 3: missing: name") == 1, "no name of an entity");
+        "line 3: name is missing") == 1, "no name of an entity");
     assert(fails("name = \"S\"\nentities = 5\n", TOML,
-        "scene error: line 2: has to be a list of tables: entities") == 1, "no list");
+        "line 2: entities has to be a list of tables") == 1, "no list");
     assert(fails("name = \"S\"\nentities = [1]\n", TOML,
-        "scene error: line 2: has to be a list of tables: entities") == 1, "a list of numbers");
+        "line 2: entities has to be a list of tables") == 1, "a list of numbers");
     assert(fails("name = \"S\"\n[prefabs]\nname = \"a\"\n", TOML,
-        "scene error: line 1: has to be a list of tables: prefabs") == 1, "a prefab that is a table");
+        "line 1: prefabs has to be a list of tables") == 1, "a prefab that is a table");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities]]\nname = \"A\"\n"
         + "light_intensity = true\n", TOML,
-        "scene error: line 6: has to be a number: light_intensity") == 1, "the second entity");
+        "line 6: light_intensity has to be a number") == 1, "the second entity");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n[[entities]]\n"
         + "name = \"A\"\n[[entities.children]]\nname = \"B\"\n[[entities.children]]\nname = 1\n", TOML,
-        "scene error: line 11: has to be a text in quotes: name") == 1, "a child of the second");
+        "line 11: name has to be a text in quotes") == 1, "a child of the second");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[entities.sound]\nsource = \"a\"\n[[entities]]\n"
         + "name = \"A\"\n[entities.sound]\nsource = 1\n", TOML,
-        "scene error: line 9: has to be a text in quotes: source") == 1, "a table of the second");
+        "line 9: source has to be a text in quotes") == 1, "a table of the second");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[prefabs]]\nname = \"p\"\n[prefabs.material]\n"
         + "metallic = \"x\"\n", TOML,
-        "scene error: line 7: has to be a number: metallic") == 1, "a prefab after entities");
+        "line 7: metallic has to be a number") == 1, "a prefab after entities");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n"
         + "light_intensity = 1\n"
         + "[[entities]]\nname = \"A\"\nlight_intensity = \"a\"\n", TOML,
-        "scene error: line 9: has to be a number: light_intensity") == 1, "not taken from a child");
+        "line 9: light_intensity has to be a number") == 1, "not taken from a child");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nid = \"a\"\n[[entities]]\nname = \"A\"\n"
         + "id = \"a\"\n", TOML,
-        "scene error: line 7: this is used twice: a") == 1, "an id twice");
+        "line 7: this id is used twice: a") == 1, "an id twice");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nchildren = { name = \"B\" }\n", TOML,
-        "scene error: line 4: has to be a list of tables: children") == 1, "children that are no list");
+        "line 4: children has to be a list of tables") == 1, "children that are no list");
     assert(fails("name = \"S\"\nentities = [{ name = \"A\" }, { name = 1 }]\n", TOML,
-        "scene error: line 1: has to be a text in quotes: name") == 1, "in a list of { }");
+        "line 1: name has to be a text in quotes") == 1, "in a list of { }");
     assert(fails("name = \"S\"\ndescription = \"\xff\"\n", TOML,
-        "scene error: line 2: invalid utf-8") == 1, "a character that is none");
+        "line 2: invalid utf-8") == 1, "a character that is none");
     return 0;
 }
 
@@ -299,27 +299,26 @@ fn test_mistakes_in_toml() {
 fn test_mistakes_of_others() {
     test_group("mistakes among others");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nposition = [1, 2, 3, 4]\n", CYML,
-        "scene error: line 5: has to be a list of 3 numbers: position") == 1, "four numbers");
+        "line 5: position has to be a list of 3 numbers") == 1, "four numbers");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[sound]\nvolume = 1\n[extra]\n"
         + "source = 1\n", CYML,
-        "scene error: line 3: missing: source") == 1, "a key that is in another table");
+        "line 3: source is missing") == 1, "a key that is in another table");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nsound = { source = 1 }\n[[entities]]\n"
         + "name = \"B\"\n[entities.sound]\n"
-        + "source = \"b\"\n", TOML, "scene error: line 3: has to "
-        + "be a text in quotes: source") == 1, "or with the next entity");
+        + "source = \"b\"\n", TOML,
+        "line 3: source has to be a text in quotes") == 1, "or with the next entity");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[[entries]]\n"
         + "kind = \"entity\"\nid = \"b\"\nparent = \"c\"\n"
         + "[[entries]]\nkind = \"entity\"\nid = \"c\"\nparent = \"b\"\n", CYML,
-        "scene error: line 8: it is below itself, under: c") == 1, "a circle behind one who is right");
+        "line 8: this parent leads back to the entity itself: c") == 1, "a circle behind one who is right");
     assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nid = 5\n", TOML,
-        "scene error: line 4: has to be a text in quotes: id") == 1, "an id that is a number");
+        "line 4: id has to be a text in quotes") == 1, "an id that is a number");
     var late = "name = \"S\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n"
         + "[entities.sound]\nsource = 5\n";
-    assert(fails(late, TOML, "scene error: line 7: has to be a "
-        + "text in quotes: source") == 1, "a table behind the children");
+    assert(fails(late, TOML, "line 7: source has to be a text in quotes") == 1, "a table behind the children");
     assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nphysics = 5\n[sound]\n"
         + "source = \"b\"\n", CYML,
-        "scene error: line 5: has to be a table: physics") == 1, "after another table was read");
+        "line 5: physics has to be a table") == 1, "after another table was read");
     return 0;
 }
 
@@ -361,8 +360,7 @@ fn test_layout() {
     kiran_scene_free(s);
     str_builder_add_cstr(sb, "[entities.sound]\nsource = 5\n");
     s = loads(str_builder_build(sb), TOML);
-    assert(s == 0 && streq(kiran_error_text(err), "scene error: "
-        + "line 18: has to be a text in quotes: source") == 1,
+    assert(s == 0 && streq(kiran_error_text(err), "line 18: source has to be a text in quotes") == 1,
       "and on the way to a mistake");
     # An id is used once for its kind.
     s = load("name = \"S\"\n[[entries]]\nkind = \"prefab\"\nid = \"a\"\n[[entries]]\nkind = \"entity\"\n"
@@ -536,7 +534,7 @@ fn test_limits() {
     var out: Str = written(s, CYML);
     assert(s != 0 && str_eq(out, chain(20000)) == 1, "20,000 levels in CYML");
     assert(written(s, TOML) == 0, "are too many for TOML");
-    var why = "scene error: TOML can't hold more than 62 levels of children, CYML can: 62";
+    var why = "62 is more than 62 levels deep, which TOML can't hold; CYML can";
     assert(streq(kiran_error_text(err), why) == 1, "which says who is too deep");
     kiran_scene_free(s);
     s = loads(chain(62), CYML);
@@ -555,8 +553,7 @@ fn test_limits() {
     assert(t == Ok, "10 MB");
     kiran_scene_free(v);
     t, v = kiran_scene_load(big, KIRAN_SCENE_BYTES_MOST + 1, CYML, err);
-    assert(t == Err && streq(kiran_error_text(err), "scene error: "
-        + "larger than 10 MB") == 1, "and not a byte more");
+    assert(t == Err && streq(kiran_error_text(err), "the scene is larger than 10 MB") == 1, "and not a byte more");
     t, v = kiran_scene_load("", 0, TOML, err);
     assert(t == Err && v == KIRAN_ERR_SCENE, "an empty file has no name");
     t, v = kiran_scene_load("", 0, CYML, 0);
@@ -580,7 +577,7 @@ fn test_text() {
     var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"A\"\n"
       + "text = \"one\\n[[entries]]\\ntwo\"\n", TOML);
     assert(written(s, CYML) == 0, "a line [[entries]] in a text");
-    var why = "scene error: its text has a line [[entries]], which CYML takes for the next entry: A";
+    var why = "the text of A has a line [[entries]], which CYML takes for the next entry";
     assert(streq(kiran_error_text(err), why) == 1, "is an error and no broken file");
     assert(written(s, TOML) != 0, "TOML can have it");
     kiran_scene_free(s);
@@ -593,7 +590,7 @@ fn test_text() {
         + "[[entries]] x\n";
     assert(becomes(fine, CYML, CYML, fine) == 1, "in the middle of a line it is a text like any other");
     var bad = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"A\"\n---\nfine\n\xC3(\n";
-    assert(fails(bad, CYML, "scene error: line 7: this is no UTF-8") == 1, "a text of characters that are none");
+    assert(fails(bad, CYML, "line 7: this is no UTF-8") == 1, "a text of characters that are none");
     return 0;
 }
 

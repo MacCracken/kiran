@@ -28,5 +28,5 @@ It holds for clocks, blends, fades, interpolation and emitters. "Is a step due" 
 
 - **f64 sums.** The same loss, only later: a clock at 144 frames a second is off by 78,903 ulp after an hour.
 - **Compensated sums** (Kahan, Neumaier). Good for a value, but a comparison at the edge can still go wrong, and that is where a step is due or isn't.
-- **Expansions** (Shewchuk 1997): a list of f64s whose exact sum is the value. Exact as well, and a third quicker, but nobody can say beforehand how long the list gets.
+- **Expansions** (Shewchuk 1997): a list of f64s whose exact sum is the value. Exact as well, and a third quicker, but nobody can say beforehand how long the list gets. ganita has the one step of it that adds a number (`_gn_grow`, private, for `hypot`): its list gets longer with every number, and there is nothing that shortens it or rounds it to the nearest f32 or f64. This was not said when the decision was made. The maintainer wants such sums in ganita, where they are asked for since 2026-12-29 (L19 of the plan); until it has them, kiran keeps its own.
 - **Counting frames instead of time.** Frames have different lengths.

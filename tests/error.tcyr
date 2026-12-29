@@ -1,5 +1,4 @@
-# error.tcyr — kiran's errors and their texts. The texts are those that 1.1.0 declares for its variants
-# (rust-old/src/world.rs, `#[error("...")]`).
+# error.tcyr — kiran's errors and their texts, which name what is wrong.
 
 # Whether two C strings are the same.
 fn same(a: cstring, b: cstring): i64 { return strlen(a) == strlen(b) && memeq(a, b, strlen(a)) == 1; }
@@ -22,33 +21,34 @@ fn whole(p, n): i64 {
     return 1;
 }
 
-# The seven of 1.1.0, letter for letter, and the port's two.
+# What each of them says.
 fn test_texts() {
     test_group("texts");
     var err: KiranError;
     var t, code = _kiran_fail_entity(&err, KIRAN_ERR_ENTITY_NOT_FOUND, 0x100000003);
     assert(t == Err && code == KIRAN_ERR_ENTITY_NOT_FOUND, "a failure carries its code");
-    assert(same(kiran_error_text(&err), "entity Entity(3v1) does not exist") == 1, "EntityNotFound");
+    assert(same(kiran_error_text(&err), "there is no such entity: 3v1") == 1, "an entity that never was");
     assert(err.code == code && err.entity == 0x100000003, "and the record says which and whom");
-    t, code = _kiran_fail_entity(&err, KIRAN_ERR_COMPONENT_NOT_FOUND, 7);
-    assert(same(kiran_error_text(&err), "component not found for entity Entity(7v0)") == 1, "ComponentNotFound");
-    t, code = _kiran_fail(&err, KIRAN_ERR_RESOURCE_NOT_FOUND, "Gravity");
-    assert(same(kiran_error_text(&err), "resource of type `Gravity` not found") == 1, "ResourceNotFound");
-    assert_eq(err.entity, KIRAN_ENTITY_NONE, "which is about no entity");
     t, code = _kiran_fail_entity(&err, KIRAN_ERR_ENTITY_DESPAWNED, 0xFFFFFFFEFFFFFFFF);
-    var stale = "entity Entity(4294967295v4294967294) has already been despawned";
-    assert(same(kiran_error_text(&err), stale) == 1,
-      "EntityDespawned, with the largest index and generation");
-    t, code = _kiran_fail(&err, KIRAN_ERR_SCENE, "cannot parent entity to itself");
-    assert(same(kiran_error_text(&err), "scene error: cannot parent entity to itself") == 1, "Scene");
-    t, code = _kiran_fail(&err, KIRAN_ERR_RENDER, "not in a frame");
-    assert(same(kiran_error_text(&err), "render error: not in a frame") == 1, "Render");
-    t, code = _kiran_fail(&err, KIRAN_ERR_OTHER, "broken pipe");
-    assert(same(kiran_error_text(&err), "broken pipe") == 1, "Other is the message alone");
+    var gone = "this entity is gone already: 4294967295v4294967294";
+    assert(same(kiran_error_text(&err), gone) == 1, "one that was, with the largest index and generation");
+    assert(code == KIRAN_ERR_ENTITY_DESPAWNED && err.entity == 0xFFFFFFFEFFFFFFFF, "which has a code of its own");
+    t, code = _kiran_fail_component(&err, 7, "Health");
+    assert(same(kiran_error_text(&err), "entity 7v0 has no component Health") == 1, "a component");
+    assert(t == Err && code == KIRAN_ERR_COMPONENT_NOT_FOUND && err.code == code && err.entity == 7, "of whom");
+    t, code = _kiran_fail_resource(&err, "Gravity");
+    assert(same(kiran_error_text(&err), "there is no such resource: Gravity") == 1, "a resource");
+    assert(t == Err && code == KIRAN_ERR_RESOURCE_NOT_FOUND, "with its code");
+    assert_eq(err.entity, KIRAN_ENTITY_NONE, "which is about no entity");
+    t, code = _kiran_fail_about(&err, KIRAN_ERR_SCENE, "there is no such file: ", "a.cyml and more", 6);
+    assert(same(kiran_error_text(&err), "there is no such file: a.cyml") == 1, "a name by its length");
+    t, code = _kiran_fail_number(&err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format: ", -9223372036854775808);
+    assert(same(kiran_error_text(&err), "there is no such format: -9223372036854775808") == 1, "a number");
+    assert(t == Err && code == KIRAN_ERR_INVALID_ARGUMENT && err.code == code, "with the code that was given");
+    t, code = _kiran_fail(&err, KIRAN_ERR_RENDER, "no frame has begun");
+    assert(same(kiran_error_text(&err), "no frame has begun") == 1, "a text that is complete stands alone");
     t, code = _kiran_fail_memory(&err);
     assert(code == KIRAN_ERR_OUT_OF_MEMORY && same(kiran_error_text(&err), "out of memory") == 1, "no memory");
-    t, code = _kiran_fail(&err, KIRAN_ERR_INVALID_ARGUMENT, "no component has the id 9");
-    assert(same(kiran_error_text(&err), "invalid argument: no component has the id 9") == 1, "an argument");
     return 0;
 }
 
@@ -94,11 +94,13 @@ fn test_records() {
     assert(t == Ok && v == 6, "nothing fails");
     t, v = passes_on(1, &err);
     assert(t == Err && v == KIRAN_ERR_SCENE, "`?` passes the code on");
-    assert(same(kiran_error_text(&err), "scene error: on purpose") == 1, "and the text is there");
+    assert(same(kiran_error_text(&err), "on purpose") == 1, "and the text is there");
     t, v = passes_on(1, 0);
     assert(t == Err && v == KIRAN_ERR_SCENE, "without a record there is still the code");
     t, v = _kiran_fail_entity(0, KIRAN_ERR_ENTITY_DESPAWNED, 1);
     assert(t == Err && v == KIRAN_ERR_ENTITY_DESPAWNED, "for an entity as well");
+    t, v = _kiran_fail_component(0, 1, "Health");
+    assert(t == Err && v == KIRAN_ERR_COMPONENT_NOT_FOUND, "and for a component");
     t, v = _kiran_fail(&err, KIRAN_ERR_OTHER, "x");
     assert(same(kiran_error_text(&err), "x") == 1, "a shorter text replaces a longer one");
     assert_eq(sizeof(KiranError), 1024, "a record is 1,024 bytes");
@@ -121,18 +123,18 @@ fn test_long_texts() {
     var many: u8[2048];
     memset(&many, 'a', 2048);
     var text = kiran_error_text(err);
-    var t, code = _kiran_fail_bytes(err, KIRAN_ERR_OTHER, &many, 1007);
+    var t, code = _kiran_fail_about(err, KIRAN_ERR_OTHER, "", &many, 1007);
     assert(strlen(text) == 1007 && load8(text + 1006) == 'a', "1,007 bytes fit");
-    t, code = _kiran_fail_bytes(err, KIRAN_ERR_OTHER, &many, 1008);
+    t, code = _kiran_fail_about(err, KIRAN_ERR_OTHER, "", &many, 1008);
     assert(strlen(text) == 1007 && same(text + 1003, "a…") == 1, "of 1,008 the last ones give way to `…`");
-    t, code = _kiran_fail_bytes(err, KIRAN_ERR_SCENE, &many, 2048);
-    assert(strlen(text) == 1007 && memeq(text, "scene error: aaa", 16) == 1, "what stands in front counts too");
+    t, code = _kiran_fail_about(err, KIRAN_ERR_SCENE, "no such file: ", &many, 2048);
+    assert(strlen(text) == 1007 && memeq(text, "no such file: aa", 16) == 1, "what stands in front counts too");
     var signs = "aé€😀";                              # 1, 2, 3 and 4 bytes
     var wrong = 0;
     for (var from = 0; from < 10; from += 1) {
         # `from` letters move the signs over the cut, byte by byte.
         for (var i = 0; i < 1100; i += 10) { memcpy(&many + from + i, signs, 10); }
-        t, code = _kiran_fail_bytes(err, KIRAN_ERR_OTHER, &many, 1100);
+        t, code = _kiran_fail_about(err, KIRAN_ERR_OTHER, "", &many, 1100);
         var n = strlen(text);
         if (n < 1004 || n > 1007 || whole(text, n) == 0 || same(text + n - 3, "…") == 0) { wrong = wrong + 1; }
         if (memeq(text, &many, n - 3) == 0) { wrong = wrong + 1; }

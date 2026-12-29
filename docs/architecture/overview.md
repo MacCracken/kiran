@@ -3,7 +3,7 @@
 > This describes the Rust crate 1.1.0, which is being ported ([port plan](../development/kiran-port-plan.md)). What changes in 2.0.0: components have registered ids
 > ([ADR 007](../adr/007-component-ids-and-order.md)), scenes are CYML or TOML, read by bayan ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)), each feature is a bundle of its own (plan §4.1), and there is no `full`. The page is rewritten as the modules arrive.
 >
-> There so far, in the order in which `cyrius.cyml` lists them, each using only those before it: `text.cyr` (texts of a limited length), `error.cyr` (codes, texts and the `Err` that every module returns), `memory.cyr` (memory that grows and is given back), `sum.cyr` (sums without any error, for all that adds up from frame to frame), `wide.cyr` (triple-doubles, for what is rounded once at the end), `table.cyr` (values out of a CYML or TOML file, with the line of a mistake, and back), `scene.cyr` (a scene file as records, loaded and written in both formats) and `log.cyr` (events, under `-D KIRAN_LOGGING`).
+> There so far, in the order in which `cyrius.cyml` lists them, each using only those before it: `text.cyr` (texts of a limited length), `error.cyr` (codes, texts and the `Err` that every module returns), `sum.cyr` (sums without any error, for all that adds up from frame to frame), `wide.cyr` (triple-doubles, for what is rounded once at the end), `table.cyr` (values out of a CYML or TOML file, with the line of a mistake, and back), `scene.cyr` (a scene file as records, loaded and written in both formats) and `log.cyr` (events, under `-D KIRAN_LOGGING`).
 
 ## Overview
 

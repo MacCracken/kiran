@@ -144,8 +144,8 @@ fn _kiran_table_find(c: *KiranTable, key: cstring): i64 {
 
 # ── mistakes ────────────────────
 
-# Fails at the byte p of the file: `line 3: `, `what`, and behind it the text `about`, or nothing for 0. Returns -1.
-fn _kiran_table_fail(c: *KiranTable, p, what: cstring, about: Str): i64 {
+# Fails at the byte p of the file, with `line 3: ` and the three texts behind it; `about` may be 0. Returns -1.
+fn _kiran_table_fail(c: *KiranTable, p, name: cstring, what: cstring, about: Str): i64 {
     c.code = KIRAN_ERR_SCENE;
     if (c.err == 0) { return -1; }
     var line = 1;
@@ -155,6 +155,7 @@ fn _kiran_table_fail(c: *KiranTable, p, what: cstring, about: Str): i64 {
     _kiran_text_cstr(&t, "line ");
     _kiran_text_int(&t, line);
     _kiran_text_cstr(&t, ": ");
+    _kiran_text_cstr(&t, name);
     _kiran_text_cstr(&t, what);
     if (about != 0) { _kiran_text_bytes(&t, str_data(about), str_len(about)); }
     return -1;
@@ -167,16 +168,22 @@ fn _kiran_table_fail_memory(c: *KiranTable): i64 {
     return -1;
 }
 
-# Fails at `key`, or where the thing begins, with `what` and `about`. Returns -1.
-fn _kiran_table_fail_at(c: *KiranTable, key: cstring, what: cstring, about: Str): i64 {
+# The place of `key` in the file, or where the thing begins.
+#must_use
+fn _kiran_table_place(c: *KiranTable, key: cstring): i64 {
     var p = _kiran_table_find(c, key);
     if (p == 0) { p = _kiran_table_begin(c); }
-    return _kiran_table_fail(c, p, what, about);
+    return p;
 }
 
-# Fails because the value of `key` is not what it has to be. Returns -1.
-fn _kiran_table_fail_type(c: *KiranTable, key: cstring, what: cstring): i64 {
-    return _kiran_table_fail_at(c, key, what, str_from_a(c.al, key));
+# Fails over the value of `key`: `there is no such kind: ` and `about`. Returns -1.
+fn _kiran_table_fail_value(c: *KiranTable, key: cstring, what: cstring, about: Str): i64 {
+    return _kiran_table_fail(c, _kiran_table_place(c, key), "", what, about);
+}
+
+# Fails over `key` itself: `roughness` and ` has to be a number`. Returns -1.
+fn _kiran_table_fail_key(c: *KiranTable, key: cstring, what: cstring): i64 {
+    return _kiran_table_fail(c, _kiran_table_place(c, key), key, what, 0);
 }
 
 # ── tables ────────────────────
@@ -191,7 +198,7 @@ fn _kiran_table_open(c: *KiranTable, head, n): i64 {
     if (c.table != 0) { return 1; }
     var why = bayan_toml_v_state_error(&state);
     if (streq(why, "out of memory") == 1) { return _kiran_table_fail_memory(c); }
-    return _kiran_table_fail(c, head + bayan_toml_v_state_error_pos(&state), why, 0);
+    return _kiran_table_fail(c, head + bayan_toml_v_state_error_pos(&state), why, "", 0);
 }
 
 # Goes into the table `key` of the one that is being read, whose name in the thing is then `section`. Returns 1, 0
@@ -199,7 +206,7 @@ fn _kiran_table_open(c: *KiranTable, head, n): i64 {
 fn _kiran_table_into(c: *KiranTable, key: cstring, section: cstring): i64 {
     var v = bayan_json_v_obj_get_by_cstr(c.table, key);
     if (v == 0) { return 0; }
-    if (bayan_json_v_is_obj(v) == false) { return _kiran_table_fail_type(c, key, "has to be a table: "); }
+    if (bayan_json_v_is_obj(v) == false) { return _kiran_table_fail_key(c, key, " has to be a table"); }
     c.table = v;
     c.section = section;
     return 1;
@@ -215,7 +222,7 @@ fn _kiran_table_is_text(v): i64 { return bayan_json_v_is_str(v) == true && bayan
 fn _kiran_table_text(c: *KiranTable, key: cstring, out: *i64): i64 {
     var v = bayan_json_v_obj_get_by_cstr(c.table, key);
     if (v == 0) { return 0; }
-    if (_kiran_table_is_text(v) == 0) { return _kiran_table_fail_type(c, key, "has to be a text in quotes: "); }
+    if (_kiran_table_is_text(v) == 0) { return _kiran_table_fail_key(c, key, " has to be a text in quotes"); }
     out[0] = bayan_json_v_str(v);
     return 1;
 }
@@ -230,7 +237,7 @@ fn _kiran_table_texts(c: *KiranTable, key: cstring, out): i64 {
         right = _kiran_table_is_text(one);
         if (right == 1 && vec_push_a(c.al, out, bayan_json_v_str(one)) < 0) { return _kiran_table_fail_memory(c); }
     }
-    if (right == 0) { return _kiran_table_fail_type(c, key, "has to be a list of texts in quotes: "); }
+    if (right == 0) { return _kiran_table_fail_key(c, key, " has to be a list of texts in quotes"); }
     return 1;
 }
 
@@ -238,7 +245,7 @@ fn _kiran_table_texts(c: *KiranTable, key: cstring, out): i64 {
 fn _kiran_table_flag(c: *KiranTable, key: cstring, out: *i64): i64 {
     var v = bayan_json_v_obj_get_by_cstr(c.table, key);
     if (v == 0) { return 0; }
-    if (bayan_json_v_is_bool(v) == false) { return _kiran_table_fail_type(c, key, "has to be true or false: "); }
+    if (bayan_json_v_is_bool(v) == false) { return _kiran_table_fail_key(c, key, " has to be true or false"); }
     out[0] = bayan_json_v_bool(v);
     return 1;
 }
@@ -318,9 +325,9 @@ fn _kiran_table_numbers(c: *KiranTable, key: cstring, n, wide: *f64, narrow: *f3
     if (c.code != 0) { return -1; }
     if (right == 1) { return 1; }
     match n {
-        1 => { return _kiran_table_fail_type(c, key, "has to be a number: "); }
-        3 => { return _kiran_table_fail_type(c, key, "has to be a list of 3 numbers: "); }
-        _ => { return _kiran_table_fail_type(c, key, "has to be a list of 4 numbers: "); }
+        1 => { return _kiran_table_fail_key(c, key, " has to be a number"); }
+        3 => { return _kiran_table_fail_key(c, key, " has to be a list of 3 numbers"); }
+        _ => { return _kiran_table_fail_key(c, key, " has to be a list of 4 numbers"); }
     }
     return -1;
 }

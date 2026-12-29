@@ -60,7 +60,7 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 | D10 | Names | `kiran_*`, `Kiran*`, `KIRAN_*`, private `_kiran_*`. goonj already defines 6 functions `kiran_occlusion_*`, `KiranOcclusionEngine` and `KiranResLayout`; kiran uses those and defines none of them | Another prefix |
 | D11 | Component types | Rust finds a component by its type. Cyrius has no type identity at run time, so each type is registered once: `kiran_component_register(name, size, drop_fn)` returns its id | Names as keys: slower, and a typo compiles |
 | D12 | Order | Wherever 1.1.0's order came from a hash map (physics sync, debug shapes, archetype columns, profiler averages), the order is that of the entity index or of first registration | — |
-| D13 | Text and files | Scenes are CYML or TOML, both read by bayan as it is and both saved (the maintainer, 2026-12-29; [ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). The wording of errors and log lines is open | TOML alone: the plan until then |
+| D13 | Text and files | Scenes are CYML or TOML, both read by bayan as it is and both saved (the maintainer, 2026-12-29; [ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). Errors, log lines and the `kiran` command have a wording of their own, which names what is wrong ([ADR 009](../adr/009-errors-with-their-text-inside.md)) | TOML alone: the plan until then |
 | D14 | Oracle | MPFR and exact fractions, in C++ and Python, sharing no code with the port | — |
 
 ### 0.3 When the port starts
@@ -141,7 +141,7 @@ in the gateway. A server that other machines reach now wants a token, which 1.1.
 |---|---|
 | `World` with `TypeId` and `Box<dyn Any>`; `query2::<A, B>()` | registered ids (D11); a component is a block of its registered size; queries take ids and walk entity indices |
 | Systems and commands as closures; `System`, `Renderer`, `GameState` traits | `cb(ctx, …)` through `callptr`; traits through `dyn` |
-| `Result<T, KiranError>` with 7 variants | `Result` with a kiran error code; the same message text from `kiran_error_text` |
+| `Result<T, KiranError>` with 7 variants | `Result` with a kiran error code; a text that names what is wrong from `kiran_error_text` ([ADR 009](../adr/009-errors-with-their-text-inside.md)) |
 | `JobPool` catches a panicking job | Cyrius has no panics to catch. A job returns an error code, and a crash ends the program |
 | serde derives on 79 types | `#derive(Serialize)`, which generates JSON ([ADR 011](../adr/011-json-by-the-compiler.md)) |
 | `toml` crate for scenes | CYML and TOML through bayan ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). bayan only reads, so the writers for `save_scene` are kiran's own |
@@ -149,7 +149,7 @@ in the gateway. A server that other machines reach now wants a token, which 1.1.
 | `reqwest` and `tokio` for `ai` | hoosh's client bundle on sandhi; blocking calls with timeouts |
 | `wasmtime` in the process | D8 |
 | `winit` windows | soorat: the application owns a Wayland window. The GPU part of `rendering` is therefore Linux only |
-| `clap` | `kiran run` and `kiran check` parsed by hand, with the text that `tests/cli.rs` checks |
+| `clap` | `kiran run` and `kiran check`; what `tests/cli.rs` checks of them, in the wording of ADR 009. Whether a library here reads arguments already is looked at first |
 
 ### 2.2 How much fits in one program
 
@@ -334,7 +334,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a clock's sum over 1,000,000 ticks is exact on three targets, and a scene with everything it can hold is read and written back, in CYML and in TOML.
 
-- [x] **1.1 Errors, memory, logging** (2026-12-29): the 7 errors with 1.1.0's texts and two of the port's own ([ADR 009](../adr/009-errors-with-their-text-inside.md)), memory that grows and is given back, and 1.1.0's log lines on sakshi under `-D KIRAN_LOGGING`. The first `dist/kiran.cyr`.
+- [x] **1.1 Errors, memory, logging** (2026-12-29): the 7 errors of 1.1.0 and two of the port's own ([ADR 009](../adr/009-errors-with-their-text-inside.md)), and log lines on sakshi under `-D KIRAN_LOGGING`. The texts were reworded the same day, and memory that grows, `KiranBuf`, was taken out again: the stdlib has it. The first `dist/kiran.cyr`.
 - [x] **1.2 Exact sums and wide arithmetic** (2026-12-29): sums of f32s, of their products and of f64s, without any error; triple-doubles with +, −, ×, ÷ and √ to 2^-147; and `tests/answers.cyr`, the port's answers to the oracle, which opens the truth gate. The cost is P4's.
 - [x] **1.3 JSON, CYML and TOML** (2026-12-29): scenes are loaded from CYML and TOML into one record, and saved as either ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)); JSON is what the compiler generates ([ADR 011](../adr/011-json-by-the-compiler.md)). *C5, C25*
 
@@ -466,6 +466,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L16 | shravan | **Sound files on Windows**: it calls `is_err`, which the stdlib doesn't have there, so a program that reaches a codec is refused; and its AAC encoder reads past a table, which ends the program there | 7.1 | filed 2026-12-29 in shravan's `docs/development/issues/`; the maintainer decides when |
 | L17 | ganita | Public names for the triple-double steps below its correctly rounded functions. kiran's `src/wide.cyr` and badal call them by their private ones (`_gcr_td_mul` and others), which a release may rename; the build would then fail | nothing | not filed: ganita is part of the stdlib, so it is for the discussion of L4 |
 | L18 | bayan | Its strict TOML reader keeps the f64 of a number and not where its text stands, as its JSON reader does, so an f32 would be rounded twice (C25); and a public name for its check of UTF-8, which kiran's `src/scene.cyr` calls by the private one, `_jp_utf8_bad`. Stand-in: the simple reader is asked for the digits, in the rare case that they matter | nothing | not filed: bayan is part of the stdlib, so it is for the discussion of L4 |
+| L19 | ganita | Exact running sums. kiran's `src/sum.cyr` is mathematics that knows nothing of games, and other libraries can use it as well. Once a toolchain that kiran is pinned to carries ganita's, `sum.cyr` goes | nothing | filed 2026-12-29 at the maintainer's word, in ganita's `docs/development/issues/2026-12-29-exact-running-sums.md`, with `sum.cyr` to begin from |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

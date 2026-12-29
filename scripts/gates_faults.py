@@ -80,8 +80,8 @@ FAULTS = [
     ("hygiene", "a link to a heading that is not there", [("CONTRIBUTING.md", "## Setup", "[here](README.md#nowhere)\n\n## Setup")], "has no heading #nowhere"),
     ("hygiene", "a module that tests do not get", [("cyrius.cyml", '    "src/log.cyr",\n]', "]")], "name other modules"),
     ("hygiene", "a module that is in no bundle", [("src/lost.cyr", None, "# lost.cyr — nothing yet.\n")], "is not in [lib]"),
-    ("dist", "a bundle that is not current", [("src/error.cyr", "# What stands in front", "# That which stands in front")], "dist/ is not current"),
-    ("dist", "a bundle that says something else", [(f, '" does not exist"', '" is not there"') for f in ("src/error.cyr", "dist/kiran.cyr")], "goes wrong"),
+    ("dist", "a bundle that is not current", [("src/error.cyr", "# Fails because an allocation was refused.", "# Fails since an allocation was refused.")], "dist/ is not current"),
+    ("dist", "a bundle that says something else", [(f, '"there is no such entity: "', '"no such entity: "') for f in ("src/error.cyr", "dist/kiran.cyr")], "goes wrong"),
     ("dist", "a mistake that only logging compiles", [(f, "return sakshi_debug(t.at, t.len);", "return sakshi_debag(t.at, t.len);") for f in ("src/log.cyr", "dist/kiran.cyr")], "-D KIRAN_LOGGING"),
     ("ledger", "a comment that names no function", [("src/error.cyr", "KiranError, Result", "KiranError, Results")], "has no such item"),
     ("ledger", "a comment that names no test", [("tests/scaffold.tcyr", "# The harness.", "# rust src/world.rs: clock_tock\n# The harness.")], "has no such test"),
@@ -95,10 +95,11 @@ FAULTS = [
     ("oracle", "a judge that lets all pass", [("scripts/oracle/sweep.py", "if form.within(got, x):", "if True:")], "the judge"),
     ("truth", "a sum that is rounded the wrong way at a middle", [("src/sum.cyr", "(m & 1) == 1", "(m & 1) == 0")], "past its limit"),
     ("truth", "a product that drops its smallest part", [("src/wide.cyr", "_gcr_td_mul(a.h, a.m, a.l, b.h, b.m, b.l)", "_gcr_td_mul(a.h, a.m, 0.0, b.h, b.m, b.l)")], "past its limit"),
-    ("truth", "a program that answers nothing", [("tests/answers.cyr", "sums() == 0 && wides() == 0", "1 == 1")], "past its limit"),
+    ("truth", "a program that answers nothing", [("tests/answers.cyr", "sums() == 0 && wides() == 0 && scenes() == 0", "1 == 1")], "past its limit"),
+    ("truth", "a function that stops answering", [("tests/answers.cyr", "sums() == 0 && wides() == 0", "sums() == 0")], "is not answered"),
     ("truth aarch64", "another answer on aarch64", [("src/wide.cyr", "    return f32_from(odd);", "    #ifdef CYRIUS_ARCH_AARCH64\n    return f32_from(odd * 2.0);\n    #endif\n    return f32_from(odd);")], "other answers on aarch64"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0x3F7B993FE00D5376, \"e^", "0x3F7B993FE00D5377, \"e^")], "scaffold on elf"),
-    ("elf", "a check that fails in a folder below", [("tests/logging/events.tcyr", "using 0 dt=NaN", "using 0 dt=nan")], "logging-events on elf"),
+    ("elf", "a check that fails in a folder below", [("tests/logging/events.tcyr", "0 is used dt=NaN", "0 is used dt=nan")], "logging-events on elf"),
     ("elf", "a suite that ends early", [("tests/silent.tcyr", None, SILENT)], "silent"),
     ("elf", "a warning in a suite", [("tests/scaffold.tcyr", "# The harness.", ONE + "# The harness."), ("tests/scaffold.tcyr", MAIN, MAIN + "    one();\n")], "warnings in scaffold on elf"),
     ("bounds", "a subscript past the end", [("tests/scaffold.tcyr", CHECK, CHECK + "    var few: i64[2];\n    var k = 2 + load8(\"\");\n    few[k] = 0;\n")], "scaffold on bounds"),
@@ -106,7 +107,7 @@ FAULTS = [
     ("pe", "a check that fails on Windows alone", [on("CYRIUS_TARGET_WIN", '    assert_eq(1, 2, "only here");\n')], "scaffold on pe"),
     ("elf aarch64", "another line on aarch64, without a failure", [on("CYRIUS_ARCH_AARCH64", '    println("=== other ===");\n')], "=== same on aarch64: FAILED"),
     ("elf pe", "another line on Windows, without a failure", [on("CYRIUS_TARGET_WIN", '    println("=== other ===");\n')], "=== same on pe: FAILED"),
-    ("coverage", "functions that no suite enters", [("src/error.cyr", "# What stands in front", "".join(f"# Idle.\n#must_use\nfn kiran_idle_{k}(): i64 {{ return {k}; }}\n\n" for k in range(3)) + "# What stands in front")], "less than 80 %"),
+    ("coverage", "functions that no suite enters", [("src/error.cyr", "# Fails because an allocation was refused.", "".join(f"# Idle.\n#must_use\nfn kiran_idle_{k}(): i64 {{ return {k}; }}\n\n" for k in range(30)) + "# Fails because an allocation was refused.")], "less than 80 %"),
     ("bench", "a benchmark that ends with an error", [("tests/foundation.bcyr", "    return 0;\n}\n\nvar exit_code", "    return 3;\n}\n\nvar exit_code")], "benchmark tests/foundation.bcyr"),
     ("fuzz", "nothing, in a harness that stays inside", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 8, 1);\n    assert_eq(load64(p + 8), 1, \"inside\");", "assert_summary()"))], None),
     ("fuzz", "a write past the end", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);\n    assert_eq(1, 1, \"one\");", "assert_summary()"))], "fuzzing"),
@@ -114,7 +115,7 @@ FAULTS = [
     ("fuzz", "a harness that does not look at its last block", [("tests/reach.fcyr", None, FUZZER % ("store64(p + 16, 1);", "0"))], "ends without assert_summary()"),
 ]
 # In a copy: fewer cases, and the oracle's second program as it is built.
-QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/memory.fcyr", "ROUNDS = 3000", "ROUNDS = 30"),
+QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/scene.fcyr", "ROUNDS = 6000", "ROUNDS = 300"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
          ("scripts/gates.sh", "\"$OUT/answers.exe\" > \"$OUT/truth.log\"", "\"$OUT/answers.exe\" 40 > \"$OUT/truth.log\"")]
 

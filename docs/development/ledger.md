@@ -1641,8 +1641,8 @@
 | `src/voice.rs` | `VocalizeRequest::new` | 7.3 |  |
 | `src/voice.rs` | `process_speech_requests` | 7.3 |  |
 | `src/voice.rs` | `process_vocalize_requests` | 7.3 |  |
-| `src/world.rs` | `KiranError` | 1.1 | `src/error.cyr:13` |
-| `src/world.rs` | `Result` | 1.1 | `src/error.cyr:13` |
+| `src/world.rs` | `KiranError` | 1.1 | `src/error.cyr:14` |
+| `src/world.rs` | `Result` | 1.1 | `src/error.cyr:14` |
 | `src/world.rs` | `Entity` | 2.1 |  |
 | `src/world.rs` | `Entity::new` | 2.1 |  |
 | `src/world.rs` | `Entity::index` | 2.1 |  |
