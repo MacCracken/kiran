@@ -3,7 +3,7 @@
 # the results, or - for a function that is not ported yet. It gets each number exactly as its bits say, f32s as f64s,
 # and a decimal as its text.
 
-const ARGS = 600;
+const ARGS = 1000;
 
 var arg: f64[ARGS];                                        # f: the f32 as an f64; d: the f64
 var word: i64[ARGS];                                       # i: the whole number; f and d: the bits
@@ -279,6 +279,53 @@ fn lists(): i64 {
     return 1;
 }
 
+# The transform that ten arguments from k on are: size, turn, place.
+fn transform(t: *KiranTransform, k): i64 {
+    var q: HQuatf;
+    glam_quatf_set(&q, single(k + 3), single(k + 4), single(k + 5), single(k + 6));
+    kiran_transform_init(t);
+    kiran_transform_size(t, single(k), single(k + 1), single(k + 2));
+    kiran_transform_turn(t, &q);
+    return kiran_transform_move(t, single(k + 7), single(k + 8), single(k + 9));
+}
+
+# One matrix, or that of the last one of a chain. Returns 1 when the call was for one.
+fn transforms(): i64 {
+    var chain = asked("transform.propagate");
+    if (chain == 0 && asked("transform.matrix") == 0) { return 0; }
+    var t: KiranTransform;
+    var m: HMat4f;
+    var from = 0;
+    var r = Ok;
+    var world = 0;
+    if (chain == 1) {
+        r, world = kiran_world_new(0);
+        var last = KIRAN_ENTITY_NONE;
+        var v = 0;
+        for (var k = 0; k + 10 <= args; k += 10) {
+            var e = 0;
+            r, e = kiran_spawn(world, 0);
+            transform(&t, k);
+            r, v = kiran_set(world, e, &t, 0);
+            if (last != KIRAN_ENTITY_NONE) { r, v = kiran_set_parent(world, e, last, 0); }
+            last = e;
+        }
+        r, v = kiran_propagate_transforms(world, 0);
+        from = kiran_get<KiranGlobalTransform>(world, last);
+    } else {
+        transform(&t, 0);
+        kiran_transform_matrix(&t, &m);
+        from = &m;
+    }
+    for (var k = 0; k < 16; k += 1) {
+        put("f:", 2);
+        put_hex(load32(from + 4 * k));
+        put(" ", 1);
+    }
+    if (world != 0) { kiran_world_free(world); }
+    return 1;
+}
+
 # In which order the systems run: each writes its number down. Returns 1 when the call was for that.
 fn systems(): i64 {
     if (asked("world.order") == 0) { return 0; }
@@ -362,7 +409,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        var known = sums() | wides() | scenes();
+        var known = sums() | wides() | scenes() | transforms();
         if (known == 0 && clocks() == 0 && lists() == 0 && systems() == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;

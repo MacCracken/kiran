@@ -1,0 +1,535 @@
+# transform.tcyr — where entities are once they hang on others. What a matrix is for any transform and at the end of
+# any chain is the oracle's to judge (transform.matrix, transform.propagate); here it is who gets one, and from whom.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+
+# A new entity.
+fn spawn(): i64 {
+    var t, e = kiran_spawn(world, err);
+    return e;
+}
+# Puts one there, not turned.
+fn put(entity, x: f32, y: f32, z: f32): i64 {
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    kiran_transform_move(&t, x, y, z);
+    var r, v = kiran_set(world, entity, &t, err);
+    return r == Ok;
+}
+# A new one that is there.
+fn placed(x: f32, y: f32, z: f32): i64 {
+    var e = spawn();
+    put(e, x, y, z);
+    return e;
+}
+# Lets one hang on another.
+fn hang(child, parent): i64 {
+    var t, v = kiran_set_parent(world, child, parent, err);
+    return t == Ok;
+}
+# Names a parent by hand.
+fn claim(entity, parent): i64 {
+    var p = KiranParent { parent };
+    var t, v = kiran_set(world, entity, &p, err);
+    return t == Ok;
+}
+# Works all of them out. Returns how many there are.
+fn propagate(): i64 {
+    var t, v = kiran_propagate_transforms(world, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Whether an entity is there, as seen from the world.
+fn is_at(entity, x: f32, y: f32, z: f32): i64 {
+    var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, entity);
+    if (g == 0) { return 0; }
+    return g.matrix.w_axis.x == x && g.matrix.w_axis.y == y && g.matrix.w_axis.z == z;
+}
+# Whether it has no matrix.
+fn is_nowhere(entity): i64 { return kiran_has<KiranGlobalTransform>(world, entity) == 0; }
+# Whether a matrix has these 16 numbers, column after column.
+fn same(m, want: *f32): i64 {
+    var got: *f32 = _kiran_as<f32>(m);
+    for (var i = 0; i < 16; i += 1) {
+        if (_kiran_f32_bits(got[i]) != _kiran_f32_bits(want[i])) { return 0; }
+    }
+    return 1;
+}
+
+# rust src/scene.rs: transform_default, transform_from_position, transform_builder, transform_matrix_identity
+# rust src/scene.rs: transform_matrix_translation, global_transform_default, transform_as_component
+fn test_transform() {
+    test_group("one transform");
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    assert(t.position.x == 0.0 && t.position.y == 0.0 && t.position.z == 0.0, "in the middle");
+    assert(t.rotation.x == 0.0 && t.rotation.y == 0.0 && t.rotation.z == 0.0 && t.rotation.w == 1.0, "not turned");
+    assert(t.scale.x == 1.0 && t.scale.y == 1.0 && t.scale.z == 1.0, "as large as it is");
+    var one: f32[16];
+    for (var i = 0; i < 16; i += 1) { one[i] = f32_from(f64_from(i % 5 == 0)); }
+    var m: HMat4f;
+    kiran_transform_matrix(&t, &m);
+    assert(same(&m, &one) == 1, "moves nothing");
+    var g: KiranGlobalTransform;
+    memset(&g, 255, sizeof(KiranGlobalTransform));
+    kiran_global_transform_init(&g);
+    assert(same(&g, &one) == 1, "and so does a new matrix");
+    kiran_transform_move(&t, 5.0, 10.0, 15.0);
+    assert(t.position.x == 5.0 && t.position.y == 10.0 && t.position.z == 15.0 && t.scale.y == 1.0, "moved");
+    kiran_transform_matrix(&t, &m);
+    assert(m.w_axis.x == 5.0 && m.w_axis.y == 10.0 && m.w_axis.z == 15.0 && m.w_axis.w == 1.0, "in the last column");
+    kiran_transform_size(&t, 2.0, 3.0, 4.0);
+    assert(t.scale.x == 2.0 && t.scale.y == 3.0 && t.scale.z == 4.0 && t.position.x == 5.0, "made larger");
+    # A third of a turn about the line on which x, y and z are equal.
+    var q: HQuatf;
+    glam_quatf_set(&q, 0.5, 0.5, 0.5, 0.5);
+    kiran_transform_turn(&t, &q);
+    assert(t.rotation.x == 0.5 && t.rotation.w == 0.5 && t.scale.z == 4.0, "turned");
+    kiran_transform_matrix(&t, &m);
+    var want: f32[16];
+    memset(&want, 0, 64);
+    want[1] = 2.0;                                         # x goes to y, y to z and z to x
+    want[6] = 3.0;
+    want[8] = 4.0;
+    want[12] = 5.0;
+    want[13] = 10.0;
+    want[14] = 15.0;
+    want[15] = 1.0;
+    assert(same(&m, &want) == 1, "all of it, and no 0 below 0");
+    var e = placed(1.0, 2.0, 3.0);
+    var p: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    assert(p != 0 && p.position.z == 3.0, "it is a component");
+    kiran_transform_move(&t, _kiran_f32_of(0x7F800000), 0.0, 0.0);
+    kiran_transform_matrix(&t, &m);
+    assert(_kiran_f32_bits(m.w_axis.x) == 0x7F800000 && m.x_axis.y == 2.0, "what is no number stays by itself");
+    kiran_transform_size(&t, _kiran_f32_of(0xFFC00001), 1.0, 1.0);
+    kiran_transform_matrix(&t, &m);
+    assert(_kiran_f32_bits(m.x_axis.y) == 0x7FC00000 && m.y_axis.z == 1.0, "and is the same one everywhere");
+    return 0;
+}
+
+# rust src/scene.rs: propagate_transforms_basic, propagate_transforms_hierarchy, propagate_transforms_no_transform
+# rust src/scene.rs: transforms_propagate_below_plain_root
+fn test_chains() {
+    test_group("those that hang on others");
+    var t, w = kiran_world_new(err);
+    world = w;
+    assert(propagate() == 0, "nobody has one");
+    var plain = spawn();
+    assert(propagate() == 0 && is_nowhere(plain) == 1, "who has no transform gets no matrix");
+    var a = placed(10.0, 0.0, 0.0);
+    var b = placed(5.0, 1.0, 0.0);
+    assert(hang(b, a) == 1 && propagate() == 2, "two have one");
+    assert(is_at(a, 10.0, 0.0, 0.0) == 1 && is_at(b, 15.0, 1.0, 0.0) == 1, "a child is seen from its parent");
+    put(a, -10.0, 0.0, 0.0);
+    assert(propagate() == 2 && is_at(b, -5.0, 1.0, 0.0) == 1, "and goes where that goes");
+    # One without a transform between them, and one at the end.
+    var between = spawn();
+    var end = spawn();
+    assert(hang(between, a) == 1 && hang(b, between) == 1 && hang(end, b) == 1 && propagate() == 4,
+        "four have one now");
+    assert(is_at(between, -10.0, 0.0, 0.0) == 1 && is_at(b, -5.0, 1.0, 0.0) == 1,
+        "without its own it has its parent's");
+    assert(is_at(end, -5.0, 1.0, 0.0) == 1, "at the end as well");
+    # Nobody above has one.
+    var top = spawn();
+    var c = placed(1.0, 0.0, 0.0);
+    var d = placed(2.0, 0.0, 0.0);
+    assert(hang(c, top) == 1 && hang(d, c) == 1 && propagate() == 6, "below one without");
+    assert(is_nowhere(top) == 1 && is_at(c, 1.0, 0.0, 0.0) == 1 && is_at(d, 3.0, 0.0, 0.0) == 1,
+        "the first is the first");
+    var r, v = kiran_despawn(world, top, err);
+    put(c, 0.0, 7.0, 0.0);
+    assert(propagate() == 6 && is_at(c, 0.0, 7.0, 0.0) == 1 && is_at(d, 2.0, 7.0, 0.0) == 1,
+        "who hangs on nobody that is");
+    # Turned, and larger: what hangs on it goes with that.
+    var q: HQuatf;
+    glam_quatf_set(&q, 0.0, 0.0, 1.0, 0.0);                # half a turn about z
+    var big: KiranTransform;
+    kiran_transform_init(&big);
+    kiran_transform_size(&big, 2.0, 2.0, 2.0);
+    kiran_transform_turn(&big, &q);
+    r, v = kiran_set(world, c, &big, err);
+    assert(propagate() == 6 && is_at(d, -4.0, 0.0, 0.0) == 1, "turned around and twice as far");
+    kiran_world_free(world);
+    return 0;
+}
+
+# C33, and what goes round in a circle.
+fn test_by_hand() {
+    test_group("parents that were written by hand");
+    var t, w = kiran_world_new(err);
+    world = w;
+    var a = placed(1.0, 0.0, 0.0);
+    var b = placed(2.0, 0.0, 0.0);
+    claim(b, a);
+    assert(propagate() == 2 && is_at(b, 3.0, 0.0, 0.0) == 1, "count like any other");
+    var never = placed(4.0, 0.0, 0.0);
+    claim(never, kiran_entity(9999, 3));
+    assert(propagate() == 3 && is_at(never, 4.0, 0.0, 0.0) == 1, "one that never was is none");
+    # x and y hang on each other, z on x, and u on itself.
+    var x = placed(1.0, 1.0, 1.0);
+    var y = placed(1.0, 1.0, 1.0);
+    var z = placed(1.0, 1.0, 1.0);
+    var u = placed(1.0, 1.0, 1.0);
+    assert(propagate() == 7 && is_at(z, 1.0, 1.0, 1.0) == 1, "each by itself");
+    claim(x, y);
+    claim(y, x);
+    claim(z, x);
+    claim(u, u);
+    put(z, 9.0, 9.0, 9.0);
+    assert(propagate() == 3 && is_at(b, 3.0, 0.0, 0.0) == 1, "then a circle and what hangs on it are left out");
+    assert(is_at(x, 1.0, 1.0, 1.0) == 1 && is_at(y, 1.0, 1.0, 1.0) == 1, "and keep what they had");
+    assert(is_at(z, 1.0, 1.0, 1.0) == 1 && is_at(u, 1.0, 1.0, 1.0) == 1, "all of them");
+    kiran_remove_parent(world, y);
+    assert(propagate() == 6 && is_at(x, 2.0, 2.0, 2.0) == 1 && is_at(z, 11.0, 11.0, 11.0) == 1, "until it is open");
+    # A slot that somebody else has had.
+    var r, v = kiran_despawn(world, y, err);
+    var new = placed(50.0, 0.0, 0.0);
+    assert(kiran_entity_index(new) == kiran_entity_index(y), "the slot is used again");
+    assert(propagate() == 6 && is_at(x, 1.0, 1.0, 1.0) == 1, "and x hangs on nobody, not on the new one");
+    kiran_world_free(world);
+    return 0;
+}
+
+# rust src/scene.rs: transforms_propagate_through_deep_hierarchy
+fn test_deep() {
+    test_group("a hundred thousand in a row");
+    var t, w = kiran_world_new(err);
+    world = w;
+    var first = placed(1.0, 0.0, 0.0);
+    var last = first;
+    var right = 1;
+    for (var i = 1; i < 100000; i += 1) {
+        var e = spawn();
+        # Not by kiran_set_parent, which goes all the way up each time.
+        right = right & claim(e, last);
+        var c = KiranChildren { vec_with_capacity_a(fl_allocator(), 1) };
+        vec_push(c.list, e);
+        var r, v = kiran_set(world, last, &c, err);
+        if (i % 1000 == 0) { put(e, 0.0, 0.125, 0.0); }
+        last = e;
+    }
+    assert(right == 1 && propagate() == 100000 && is_at(last, 1.0, 12.375, 0.0) == 1,
+        "the last one is where it should be");
+    var r, v = kiran_despawn_tree(world, first, err);
+    assert(r == Ok && v == 100000 && kiran_entity_count(world) == 0, "and all of them go with the first");
+    kiran_world_free(world);
+    return 0;
+}
+
+# How many entities needed the 159 bits.
+fn exact(): i64 {
+    var p: *KiranSpotRound = kiran_resource<KiranSpotRound>(world);
+    return p.exact;
+}
+
+# Where the f64s can't tell.
+fn test_exact() {
+    test_group("parts that cancel out");
+    var t, w = kiran_world_new(err);
+    world = w;
+    # Turned, and back again, five times over. What is left is what the f32s of the quaternion are off.
+    var q: HQuatf;
+    glam_quatf_set(&q, 0.1, 0.2, 0.3, 0.92736185);
+    var last = KIRAN_ENTITY_NONE;
+    for (var i = 0; i < 10; i += 1) {
+        var one: KiranTransform;
+        kiran_transform_init(&one);
+        kiran_transform_turn(&one, &q);
+        q.x = -q.x;
+        q.y = -q.y;
+        q.z = -q.z;
+        var e = spawn();
+        var r, v = kiran_set(world, e, &one, err);
+        if (i > 0) { hang(e, last); }
+        last = e;
+    }
+    assert(propagate() == 10 && exact() > 0 && exact() < 10, "some of them");
+    var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, last);
+    var k: f32 = g.matrix.x_axis.x;
+    assert(k > 0.999999 && k < 1.000001 && f64_abs(f32_to(g.matrix.x_axis.y)) < 0.000001, "nearly where it began");
+    assert(g.matrix.x_axis.w == 0.0 && g.matrix.w_axis.w == 1.0 && is_at(last, 0.0, 0.0, 0.0) == 1, "in its place");
+    # There and back by the same way is 0, and no -0.
+    var a = placed(1000.1, -0.3, 7.7);
+    var b = placed(-1000.1, 0.3, -7.7);
+    assert(hang(b, a) == 1 && propagate() == 12 && is_at(b, 0.0, 0.0, 0.0) == 1, "exactly nothing is left");
+    g = kiran_get<KiranGlobalTransform>(world, b);
+    assert(_kiran_f32_bits(g.matrix.w_axis.x) == 0 && _kiran_f32_bits(g.matrix.w_axis.y) == 0, "with the bits of 0");
+    var plain = spawn();
+    assert(hang(plain, b) == 1 && propagate() == 13 && is_at(plain, 0.0, 0.0, 0.0) == 1, "nor for who hangs on that");
+    kiran_world_free(world);
+    return 0;
+}
+
+# A number in the middle between two f32s, where an f64 alone never says which is the nearest.
+fn test_middle() {
+    test_group("in the middle between two f32s");
+    var t, w = kiran_world_new(err);
+    world = w;
+    # 2 · x · y · 1.5 for x = (1 + 2^-23)/2 and y = 1/2 is 3/4 + 3/2 of what f32s there are apart.
+    var q: HQuatf;
+    glam_quatf_set(&q, _kiran_f32_of(0x3F000001), 0.5, 0.0, 0.0);
+    var one: KiranTransform;
+    kiran_transform_init(&one);
+    kiran_transform_turn(&one, &q);
+    kiran_transform_size(&one, 1.5, 1.0, 1.0);
+    var a = spawn();
+    var r, v = kiran_set(world, a, &one, err);
+    var plain = spawn();
+    assert(hang(plain, a) == 1 && propagate() == 2 && exact() == 2,
+        "is asked for once more, also for who has only that");
+    var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, a);
+    assert(_kiran_f32_bits(g.matrix.x_axis.y) == 0x3F400002, "and goes to the even one");
+    g = kiran_get<KiranGlobalTransform>(world, plain);
+    assert(_kiran_f32_bits(g.matrix.x_axis.y) == 0x3F400002, "for both");
+    # The same turn by itself, and one whose sums are 0 times -1.
+    var m: HMat4f;
+    kiran_transform_matrix(&one, &m);
+    assert(_kiran_f32_bits(m.x_axis.y) == 0x3F400002, "as well as for one alone");
+    kiran_transform_init(&one);
+    kiran_transform_size(&one, -1.0, 1.0, 1.0);
+    kiran_transform_matrix(&one, &m);
+    assert(m.x_axis.x == -1.0 && _kiran_f32_bits(m.x_axis.y) == 0, "a 0 has no sign");
+    kiran_despawn_tree(world, a, err);
+    a = spawn();
+    glam_quatf_set(&q, 0.0, 0.0, -0.6, 0.8);
+    kiran_transform_turn(&one, &q);
+    r, v = kiran_set(world, a, &one, err);
+    assert(propagate() == 1 && exact() == 0, "and is as sure as any other number");
+    kiran_world_free(world);
+    return 0;
+}
+
+var random = 88172645463325252;
+
+# A number from -1 to 1.
+fn one_of(): f64 {
+    random = random ^ (random << 13);
+    random = random ^ (random >> 7);
+    random = random ^ (random << 17);
+    return f64_from((random >> 1) % 2000001 - 1000000) / 1000000.0;
+}
+
+# The bound of a product by itself, with errors as large as the numbers: whatever the two matrices really are within
+# theirs, their product is within its own. With wild = 1 the child's is off as well, and then only the bound for each
+# element is looked at; with 0 also that for a row, for which the child has any turn and size.
+fn product_holds(wild): i64 {
+    var a: f64[12];
+    var ae: f64[12];
+    var an: f64[3];
+    var b: f64[12];
+    var be: f64[12];
+    var g: f64[12];
+    var e: f64[12];
+    var n: f64[3];
+    var ta: f64[12];                                       # what they really are
+    var tb: f64[12];
+    for (var i = 0; i < 12; i += 1) {
+        a[i] = one_of();
+        ae[i] = f64_abs(one_of());
+        b[i] = one_of() * 3.0;
+        be[i] = 0.0;
+        if (wild == 1 && i < 9) { be[i] = f64_abs(one_of()); }
+        var way: f64 = one_of();
+        if (random % 3 != 0) { way = 1.0 - 2.0 * f64_from(random & 1); }       # mostly as far off as it can be
+        ta[i] = a[i] + ae[i] * way;
+        tb[i] = b[i] + be[i] * way;
+    }
+    if (random % 2 == 0) {                                 # often one axis is much larger than the others
+        var axis = 3 * ((random >> 8) % 3);
+        for (var r = 0; r < 3; r += 1) {
+            b[axis + r] = b[axis + r] * 10.0;
+            tb[axis + r] = tb[axis + r] * 10.0;
+            be[axis + r] = be[axis + r] * 10.0;
+        }
+    }
+    for (var r = 0; r < 3; r += 1) {
+        an[r] = f64_sqrt(ae[r] * ae[r] + ae[r + 3] * ae[r + 3] + ae[r + 6] * ae[r + 6]);
+        if (wild == 1) { an[r] = 1000000.0; }
+    }
+    _kiran_spot_product(&g, &e, &n, &a, &ae, &an, &b, &be);
+    for (var r = 0; r < 3; r += 1) {
+        var row: f64 = 0.0;
+        for (var c = 0; c < 12; c += 3) {
+            var t: f64 = ta[r] * tb[c] + ta[r + 3] * tb[c + 1] + ta[r + 6] * tb[c + 2];
+            if (c == 9) { t = t + ta[r + 9]; }
+            var off: f64 = f64_abs(t - g[c + r]);
+            if (off > e[c + r] * 1.0000001) { return 0; }
+            if (c < 9) { row = row + off * off; }
+        }
+        if (f64_sqrt(row) > n[r] * 1.0000001) { return 0; }
+    }
+    return 1;
+}
+
+# The same for two that are exact: then it is off by what is rounded, and nothing else.
+fn rounding_holds(): i64 {
+    var a: f64[12];
+    var b: f64[12];
+    var none: f64[12];
+    var g: f64[12];
+    var e: f64[12];
+    var n: f64[3];
+    var wa: f64[36];
+    var wb: f64[36];
+    var wg: f64[36];
+    memset(&none, 0, 96);
+    for (var i = 0; i < 12; i += 1) {
+        a[i] = one_of() / 3.0;
+        b[i] = one_of() / 7.0;
+        _kiran_wide_set(_kiran_wides_at(&wa, i), a[i]);
+        _kiran_wide_set(_kiran_wides_at(&wb, i), b[i]);
+    }
+    _kiran_spot_product(&g, &e, &n, &a, &none, &none, &b, &none);
+    _kiran_wides_product(&wg, &wa, &wb);
+    for (var i = 0; i < 12; i += 1) {
+        var it: *KiranWide = _kiran_wides_at(&wg, i);
+        if (f64_abs((it.h - g[i]) + it.m) > e[i]) { return 0; }
+    }
+    return 1;
+}
+
+# Works out a chain that hangs on each other, slot after slot from 0 on, in 159 bits as well. Returns the largest
+# bound, or -1.0 when some matrix is further off than its own.
+fn check_bound(many): f64 {
+    var m: f64[36];
+    var l: f64[36];
+    var n: f64[36];
+    var rows: f64[3];
+    var most: f64 = 0.0;
+    for (var i = 0; i < many; i += 1) {
+        var own: *KiranTransform = kiran_get<KiranTransform>(world, kiran_entity(i, 0));
+        if (own != 0) {
+            _kiran_wides_local(own, &l);
+            if (i == 0) { memcpy(&m, &l, 288); } else {
+                _kiran_wides_product(&n, &m, &l);
+                memcpy(&m, &n, 288);
+            }
+        }
+        var p: *KiranSpot = kiran_get<KiranSpot>(world, kiran_entity(i, 0));
+        for (var k = 0; k < 12; k += 1) {
+            var it: *KiranWide = _kiran_wides_at(&m, k);
+            var off: f64 = f64_abs((it.h - p.g[k]) + it.m);
+            if (off > p.e[k]) { return -1.0; }
+            if (p.e[k] > most) { most = p.e[k]; }
+            var row = k % 3;
+            if (k == row) { rows[row] = 0.0; }
+            rows[row] = rows[row] + off * off;
+            if (k >= 6 && k < 9 && f64_sqrt(rows[row]) > p.n[row]) { return -1.0; }
+        }
+    }
+    return most;
+}
+
+# A chain of so many in a world of its own. Each is turned at random and moved by up to `step`, the first one by
+# `first` along x, and as large as `size` along z; every fortieth has no transform. For whole = 1 the turns have
+# length 1, and otherwise they are a sixth longer.
+fn long_way(many, first: f32, step: f64, size: f32, whole): i64 {
+    var t, w = kiran_world_new(err);
+    world = w;
+    var state = 88172645463325252;
+    var last = KIRAN_ENTITY_NONE;
+    for (var i = 0; i < many; i += 1) {
+        var x: f64[7];
+        for (var k = 0; k < 7; k += 1) {
+            state = state ^ (state << 13);
+            state = state ^ (state >> 7);
+            state = state ^ (state << 17);
+            x[k] = f64_from((state >> 1) % 2000001 - 1000000) / 1000000.0;
+        }
+        var e = spawn();
+        if (i % 40 != 39) {
+            var q: HQuatf;
+            glam_quatf_set(&q, f32_from(x[0]), f32_from(x[1]), f32_from(x[2]), f32_from(x[3]));
+            glam_quatf_normalize(&q, &q);
+            if (whole == 0) { glam_quatf_set(&q, q.x * 1.2, q.y * 1.2, q.z * 1.2, q.w * 1.2); }
+            var one: KiranTransform;
+            kiran_transform_init(&one);
+            kiran_transform_turn(&one, &q);
+            kiran_transform_size(&one, 1.0, 1.0, size);
+            kiran_transform_move(&one, f32_from(x[4] * step), f32_from(x[5] * step), f32_from(x[6] * step));
+            if (i == 0) { one.position.x = first; }
+            var r, v = kiran_set(world, e, &one, err);
+        }
+        if (i > 0) { claim(e, last); }
+        last = e;
+    }
+    return propagate();
+}
+
+# The bound: how far off a matrix can be after a long way. It must never be less than it is, or nobody would look
+# again; and if it were much more, everybody would.
+fn test_bound() {
+    test_group("how far off it can be");
+    var right = 0;
+    for (var i = 0; i < 20000; i += 1) { right = right + product_holds(i & 1); }
+    assert_eq(right, 20000, "a product is within its bound, however far off the two are");
+    right = 0;
+    for (var i = 0; i < 2000; i += 1) { right = right + rounding_holds(); }
+    assert_eq(right, 2000, "also when they aren't");
+    assert_eq(long_way(3000, 0.0, 1.0, 1.0, 1), 3000, "three thousand turns");
+    var most: f64 = check_bound(3000);
+    assert(most > 0.000000000001 && most < 0.000001, "no matrix is further off than its bound, which grows slowly");
+    assert(exact() > 0 && exact() < 1000, "so that even far out most need no more than the f64s");
+    kiran_world_free(world);
+    # Growing along one axis, by turns that aren't of length 1: errors grow with the size.
+    assert_eq(long_way(120, 0.0, 1.0, 1.3, 0), 120, "larger and larger");
+    assert(check_bound(120) >= 0.0, "the bound grows with it");
+    kiran_world_free(world);
+    # Small steps far from the middle, where each sum is rounded by more than the steps' own bounds.
+    assert_eq(long_way(400, 30000000.0, 0.001, 1.0, 1), 400, "small steps far out");
+    assert(check_bound(400) >= 0.0, "the way is part of it");
+    kiran_world_free(world);
+    return 0;
+}
+
+# Every allocation refused once.
+fn test_memory() {
+    test_group("without memory");
+    var t, w = kiran_world_new(err);
+    world = w;
+    var a = placed(1000.1, 0.0, 0.0);
+    var b = placed(-1000.1, 0.0, 0.0);
+    assert(hang(b, a) == 1, "two");
+    var n = 0;
+    while (n < 60) {
+        fl_fail_after(n);
+        var many = propagate();
+        fl_fail_after(-1);
+        if (many == 2) { break; }
+        var e: *KiranError = _kiran_as<KiranError>(err);
+        assert(many == -1 && e.code == KIRAN_ERR_OUT_OF_MEMORY, "it is told");
+        n = n + 1;
+    }
+    assert(n > 5 && is_at(b, 0.0, 0.0, 0.0) == 1 && exact() == 1, "and later all is there");
+    fl_fail_after(0);
+    put(a, 1000.5, 0.0, 0.0);
+    assert(propagate() == 2 && is_at(a, 1000.5, 0.0, 0.0) == 1, "from then on it needs none");
+    fl_fail_after(-1);
+    kiran_world_free(world);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var t, w = kiran_world_new(err);
+    world = w;
+    test_transform();
+    kiran_world_free(world);
+    test_chains();
+    test_by_hand();
+    test_deep();
+    test_exact();
+    test_middle();
+    test_bound();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

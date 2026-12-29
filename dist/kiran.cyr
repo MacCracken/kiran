@@ -5205,6 +5205,711 @@ fn kiran_jobs_scope(p: *KiranJobs, many, run, with, err: *KiranError): Result {
     return Ok(v);
 }
 
+# --- hierarchy.cyr ---
+
+# hierarchy.cyr — entities that hang on others: a sword on a hand, the hand on a figure.
+#
+#     kiran_set_parent(world, sword, hand, &err)?;          # it goes where the hand goes
+#     kiran_despawn_tree(world, figure, &err)?;             # with all that hangs on it
+#
+# Each entity has one parent at most, in its KiranParent, and a parent has the list of its children. The functions
+# here keep the two in step. Who writes a KiranParent by hand is moved along by kiran_propagate_transforms all the
+# same, but is on no list, and kiran_despawn_tree doesn't find it.
+
+# On whom an entity hangs. The parent may be gone; then it hangs on nobody.
+# rust src/scene.rs: Parent
+struct KiranParent { entity; }
+
+# Who hangs on an entity: a vec of their ids, in the order in which they came. One of them counts only if it names
+# this entity as its parent.
+# rust src/scene.rs: Children
+struct KiranChildren { list; }
+
+# Gives the list back.
+fn _kiran_children_drop(c: *KiranChildren): i64 {
+    vec_free_a(fl_allocator(), c.list);
+    c.list = 0;
+    return 0;
+}
+
+# A component.
+impl KiranComponent for KiranParent { fn component_name(self): cstring { return "KiranParent"; } }
+impl KiranComponent for KiranChildren {
+    # Its name.
+    fn component_name(self): cstring { return "KiranChildren"; }
+    # What gives the list back.
+    fn component_drop(self): i64 { return &_kiran_children_drop; }
+}
+
+# Whether `child` is there and names `parent` as its parent.
+#must_use
+fn _kiran_is_child_of(w: *KiranWorld, child, parent): i64 {
+    var p: *KiranParent = kiran_get<KiranParent>(w, child);
+    if (p == 0) { return 0; }
+    return p.entity == parent;
+}
+
+# Whether `above` is the parent of `entity`, or one of that one's, and so on. Parents may have been written by hand
+# and go round in a circle, so the way up ends after as many steps as there are entities.
+#must_use
+fn _kiran_hangs_on(w: *KiranWorld, entity, above): i64 {
+    for (var n = kiran_entity_count(w); n > 0; n = n - 1) {
+        var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+        if (p == 0) { return 0; }
+        if (p.entity == above) { return 1; }
+        entity = p.entity;
+    }
+    return 0;
+}
+
+# Fails because `child` can't hang on `parent`.
+fn _kiran_fail_circle(err: *KiranError, child, parent): Result {
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, KIRAN_ERR_SCENE, &t);
+        err.entity = child;
+        _kiran_text_cstr(&t, "entity ");
+        _kiran_text_entity(&t, child);
+        if (child == parent) { _kiran_text_cstr(&t, " can't hang on itself"); } else {
+            _kiran_text_cstr(&t, " can't hang on ");
+            _kiran_text_entity(&t, parent);
+            _kiran_text_cstr(&t, ", which hangs on it");
+        }
+    }
+    return Err(KIRAN_ERR_SCENE);
+}
+
+# The list of who hangs on `parent`, made if need be, with room for one more: `Ok` with it, or `Err` without memory.
+fn _kiran_children_need(w: *KiranWorld, parent, err: *KiranError): Result {
+    var a = fl_allocator();
+    var c: *KiranChildren = kiran_get<KiranChildren>(w, parent);
+    if (c == 0) {
+        var new = KiranChildren { vec_with_capacity_a(a, 4) };
+        if (new.list == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set(w, parent, &new, err);
+        if (t == Ok) { return Ok(new.list); }
+        _kiran_children_drop(&new);
+        return Err(v);
+    }
+    if (vec_len(c.list) < vec_cap(c.list)) { return Ok(c.list); }
+    if (vec_reserve_a(a, c.list, vec_len(c.list) + 4) < 0) { return _kiran_fail_memory(err); }
+    return Ok(c.list);
+}
+
+# Lets `child` hang on `parent`, as the last one on its list, and no longer on whom it did before. `Ok` with the
+# child; `Err` when one of the two isn't there, when the child would hang on itself, straight or by way of others, or
+# without memory. Then nothing has changed.
+# rust src/scene.rs: set_parent
+fn kiran_set_parent(w: *KiranWorld, child, parent, err: *KiranError): Result {
+    _kiran_entities_need(_kiran_world_entities(w), child, err)?;
+    _kiran_entities_need(_kiran_world_entities(w), parent, err)?;
+    if (child == parent || _kiran_hangs_on(w, parent, child) == 1) { return _kiran_fail_circle(err, child, parent); }
+    # First whatever can fail.
+    var list = _kiran_children_need(w, parent, err)?;
+    var one = KiranParent { parent };
+    var s: *KiranStore = _kiran_store(
+        _kiran_stores_need(_kiran_world_components(w), one.component_name(), sizeof(KiranParent), 0, err)?);
+    if (_kiran_store_reserve(s, kiran_entity_index(child)) == 0) { return _kiran_fail_memory(err); }
+    kiran_remove_parent(w, child);
+    vec_push(list, child);
+    kiran_set(w, child, &one, err)?;
+    return Ok(child);
+}
+
+# Lets `child` hang on nobody. Returns whether it hung on somebody.
+# rust src/scene.rs: remove_parent
+fn kiran_remove_parent(w: *KiranWorld, child): i64 {
+    var p: *KiranParent = kiran_get<KiranParent>(w, child);
+    if (p == 0) { return 0; }
+    var c: *KiranChildren = kiran_get<KiranChildren>(w, p.entity);
+    if (c != 0) {
+        var kept = 0;
+        for (var i = 0; i < vec_len(c.list); i += 1) {
+            if (vec_get(c.list, i) == child) { continue; }
+            vec_set(c.list, kept, vec_get(c.list, i));
+            kept = kept + 1;
+        }
+        vec_truncate(c.list, kept);
+    }
+    return kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0));
+}
+
+# Takes an entity out of the world with all that hangs on it, and off the list of its parent. kiran_despawn knows
+# nothing of all this, and leaves the children with a parent that is gone. `Ok` with how many went, or `Err` when the
+# entity isn't there. It needs no memory.
+# rust src/scene.rs: despawn_recursive
+fn kiran_despawn_tree(w: *KiranWorld, entity, err: *KiranError): Result {
+    _kiran_entities_need(_kiran_world_entities(w), entity, err)?;
+    kiran_remove_parent(w, entity);
+    # From child to child down to one that has none, which goes; then on from its parent. That finds its own way back
+    # and needs no list, and as the entity itself hangs on nobody any more, it can't go round in a circle.
+    var many = 0;
+    var at = entity;
+    while (1 == 1) {
+        var c: *KiranChildren = kiran_get<KiranChildren>(w, at);
+        if (c != 0 && vec_len(c.list) > 0) {
+            var child = vec_pop(c.list);
+            if (_kiran_is_child_of(w, child, at) == 1) { at = child; }
+            continue;
+        }
+        var up = KIRAN_ENTITY_NONE;
+        if (at != entity) {
+            var p: *KiranParent = kiran_get<KiranParent>(w, at);
+            up = p.entity;
+        }
+        kiran_despawn(w, at, err)?;
+        many = many + 1;
+        if (at == entity) { return Ok(many); }
+        at = up;
+    }
+    return Ok(many);
+}
+
+# --- transform.cyr ---
+
+# transform.cyr — where an entity is, how it is turned and how large, and where that puts it once it hangs on others.
+#
+#     var t: KiranTransform;
+#     kiran_transform_init(&t);
+#     kiran_transform_move(&t, 1.0, 2.0, 3.0);
+#     kiran_set(world, sword, &t, &err)?;
+#     ...
+#     kiran_propagate_transforms(world, &err)?;             # once in a frame, when all have moved
+#     var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, sword);
+#
+# Every element of a matrix is the f32 nearest to the exact one, also at the end of a long chain (C17, C42). It is
+# worked out in f64s, with a bound for how far off they can be. Where that can't tell which f32 is the nearest, it is
+# done once more with 159 bits, which happens once in millions, or where parts cancel out. That holds as long as the
+# sizes along a way don't multiply to less than 1e-270 or more than 1e270.
+
+# Where, how turned and how large, seen from the parent. The turn is a quaternion of length 1; one of another length
+# is taken as it is, by the same formula.
+# rust src/scene.rs: Transform
+struct KiranTransform { position: HVec3f; rotation: HQuatf; scale: HVec3f; }
+
+# The same as a matrix, seen from the world: what kiran_propagate_transforms makes of it and of the parents.
+# rust src/scene.rs: GlobalTransform
+struct KiranGlobalTransform { matrix: HMat4f; }
+
+# A component.
+impl KiranComponent for KiranTransform { fn component_name(self): cstring { return "KiranTransform"; } }
+# A component.
+impl KiranComponent for KiranGlobalTransform { fn component_name(self): cstring { return "KiranGlobalTransform"; } }
+
+# In the middle, not turned, and as large as it is.
+# rust src/scene.rs: Transform::default
+fn kiran_transform_init(t: *KiranTransform): i64 {
+    memset(t, 0, sizeof(KiranTransform));
+    t.rotation.w = 1.0;
+    return kiran_transform_size(t, 1.0, 1.0, 1.0);
+}
+
+# Puts it there. The rest stays.
+# rust src/scene.rs: Transform::from_position
+fn kiran_transform_move(t: *KiranTransform, x: f32, y: f32, z: f32): i64 {
+    t.position.x = x;
+    t.position.y = y;
+    t.position.z = z;
+    return 0;
+}
+
+# Turns it so, by a quaternion such as hisab's glam_quatf_from_axis_angle makes. The rest stays.
+# rust src/scene.rs: Transform::with_rotation
+fn kiran_transform_turn(t: *KiranTransform, q: *HQuatf): i64 {
+    t.rotation.x = q.x;
+    t.rotation.y = q.y;
+    t.rotation.z = q.z;
+    t.rotation.w = q.w;
+    return 0;
+}
+
+# Makes it so large along each axis. The rest stays.
+# rust src/scene.rs: Transform::with_scale
+fn kiran_transform_size(t: *KiranTransform, x: f32, y: f32, z: f32): i64 {
+    t.scale.x = x;
+    t.scale.y = y;
+    t.scale.z = z;
+    return 0;
+}
+
+# The matrix of an entity that isn't moved at all.
+# rust src/scene.rs: GlobalTransform::default
+fn kiran_global_transform_init(g: *KiranGlobalTransform): i64 {
+    var none: KiranTransform;
+    kiran_transform_init(&none);
+    return kiran_transform_matrix(&none, _kiran_global_matrix(g));
+}
+
+# The matrix in it.
+#inline
+fn _kiran_global_matrix(g: *KiranGlobalTransform): *HMat4f { return g; }
+
+# ── one matrix ────────────────────
+# Here a matrix is its upper three rows, column after column, 12 numbers: 3 · column + row. The fourth row is always
+# 0, 0, 0, 1. With each number in f64 goes how far it can be from the exact one.
+
+# What the rounding of a few operations comes to, 2^-50, with room for that of the bound itself.
+const _KIRAN_SPOT_ROOM = 0.00000000000000088817841970012523;
+
+# An address as f64s.
+#inline
+fn _kiran_f64s(p): *f64 { return p; }
+
+# 1 - 2(a² + b²) for two f32s, good to an ulp also when next to nothing is left of it: the squares are exact, and what
+# their sum and the difference lose is added again.
+#must_use
+#pure
+fn _kiran_turn_rest(a: f64, b: f64): f64 {
+    var h, l = _gcr_two_sum(a * a, b * b);
+    var p, q = _gcr_two_sum(1.0, -2.0 * h);
+    return p + (q - 2.0 * l);
+}
+
+# The matrix of a transform: T · R · S.
+fn _kiran_spot_local(t: *KiranTransform, g: *f64, e: *f64): i64 {
+    var x: f64 = f32_to(t.rotation.x);
+    var y: f64 = f32_to(t.rotation.y);
+    var z: f64 = f32_to(t.rotation.z);
+    var w: f64 = f32_to(t.rotation.w);
+    var sx: f64 = f32_to(t.scale.x);
+    var sy: f64 = f32_to(t.scale.y);
+    var sz: f64 = f32_to(t.scale.z);
+    # A product of two f32s is exact, so each sum of two is rounded once, and once more by the scale.
+    g[0] = _kiran_turn_rest(y, z) * sx;
+    g[1] = 2.0 * (x * y + w * z) * sx;
+    g[2] = 2.0 * (x * z - w * y) * sx;
+    g[3] = 2.0 * (x * y - w * z) * sy;
+    g[4] = _kiran_turn_rest(x, z) * sy;
+    g[5] = 2.0 * (y * z + w * x) * sy;
+    g[6] = 2.0 * (x * z + w * y) * sz;
+    g[7] = 2.0 * (y * z - w * x) * sz;
+    g[8] = _kiran_turn_rest(x, y) * sz;
+    for (var i = 0; i < 9; i += 1) { e[i] = f64_abs(g[i]) * _KIRAN_SPOT_ROOM; }
+    g[9] = f32_to(t.position.x);
+    g[10] = f32_to(t.position.y);
+    g[11] = f32_to(t.position.z);
+    e[9] = 0.0;
+    e[10] = 0.0;
+    e[11] = 0.0;
+    return 0;
+}
+
+# The most by which the turn and size of a matrix can make a vector longer: the root of the largest sum of a row of
+# Lᵀ·L (Gershgorin), with room for the rounding. For a turn alone that is 1.
+#must_use
+#pure
+fn _kiran_spot_stretch(l: *f64): f64 {
+    var a: f64 = l[0] * l[0] + l[1] * l[1] + l[2] * l[2];
+    var b: f64 = l[3] * l[3] + l[4] * l[4] + l[5] * l[5];
+    var c: f64 = l[6] * l[6] + l[7] * l[7] + l[8] * l[8];
+    var ab: f64 = f64_abs(l[0] * l[3] + l[1] * l[4] + l[2] * l[5]);
+    var ac: f64 = f64_abs(l[0] * l[6] + l[1] * l[7] + l[2] * l[8]);
+    var bc: f64 = f64_abs(l[3] * l[6] + l[4] * l[7] + l[5] * l[8]);
+    var most: f64 = a + ab + ac;
+    if (b + ab + bc > most) { most = b + ab + bc; }
+    if (c + ac + bc > most) { most = c + ac + bc; }
+    return f64_sqrt(most) * 1.000000001;
+}
+
+# g = a · b, for the matrix `a` of a parent and `b` of a child.
+#
+# There are two bounds for how far off it can be, and the smaller one counts. One goes element by element, by the same
+# products as the matrix: where that has a 0 it is 0 as well. But along a way with many turns it grows by nearly a
+# half each time. A turn doesn't make an error longer, though, it only turns it. So `an` and `n` hold for each row how
+# long the error of its first three elements can be, which grows by no more than the size does.
+fn _kiran_spot_product(g: *f64, e: *f64, n: *f64, a: *f64, ae: *f64, an: *f64, b: *f64, be: *f64): i64 {
+    var stretch: f64 = _kiran_spot_stretch(b);
+    for (var r = 0; r < 3; r += 1) {
+        var p: f64 = a[r];
+        var q: f64 = a[r + 3];
+        var s: f64 = a[r + 6];
+        var pp: f64 = f64_abs(p);
+        var qq: f64 = f64_abs(q);
+        var ss: f64 = f64_abs(s);
+        # What was off already, and what each product and sum is rounded by.
+        var po: f64 = ae[r] + pp * _KIRAN_SPOT_ROOM;
+        var qo: f64 = ae[r + 3] + qq * _KIRAN_SPOT_ROOM;
+        var so: f64 = ae[r + 6] + ss * _KIRAN_SPOT_ROOM;
+        var long: f64 = (an[r] + 4.0 * (pp + qq + ss) * _KIRAN_SPOT_ROOM) * stretch;
+        n[r] = long;
+        for (var c = 0; c < 9; c += 3) {
+            var x: f64 = b[c];
+            var y: f64 = b[c + 1];
+            var z: f64 = b[c + 2];
+            g[c + r] = p * x + q * y + s * z;
+            var o: f64 = po * f64_abs(x) + qo * f64_abs(y) + so * f64_abs(z);
+            o = o + (pp + ae[r]) * be[c] + (qq + ae[r + 3]) * be[c + 1] + (ss + ae[r + 6]) * be[c + 2];
+            if (o > long) { o = long; }
+            e[c + r] = o;
+        }
+        var x: f64 = b[9];
+        var y: f64 = b[10];
+        var z: f64 = b[11];
+        var t: f64 = a[r + 9];
+        g[r + 9] = p * x + q * y + s * z + t;
+        var o: f64 = po * f64_abs(x) + qo * f64_abs(y) + so * f64_abs(z);
+        e[r + 9] = o + ae[r + 9] + f64_abs(t) * _KIRAN_SPOT_ROOM;
+    }
+    return 0;
+}
+
+# Number i of a matrix in 159 bits.
+#inline
+fn _kiran_wides_at(w, i): *KiranWide { return w + i * sizeof(KiranWide); }
+
+# r = 2(a·b + c·d)·s for five f32s.
+fn _kiran_wide_turn(r: *KiranWide, a: f64, b: f64, c: f64, d: f64, s: f64): i64 {
+    var k: KiranWide;
+    _kiran_wide_set(&k, 2.0 * s);
+    _kiran_wide_sum_of(r, a * b, c * d);
+    return _kiran_wide_mul(r, r, &k);
+}
+
+# r = (1 - 2(a² + b²))·s for three f32s.
+fn _kiran_wide_turn_rest(r: *KiranWide, a: f64, b: f64, s: f64): i64 {
+    var k: KiranWide;
+    _kiran_wide_set(&k, -1.0);
+    _kiran_wide_turn(r, a, a, b, b, -1.0);                 # -2(a² + b²)
+    _kiran_wide_sub(r, r, &k);
+    _kiran_wide_set(&k, s);
+    return _kiran_wide_mul(r, r, &k);
+}
+
+# See _kiran_spot_local.
+fn _kiran_wides_local(t: *KiranTransform, g): i64 {
+    var x: f64 = f32_to(t.rotation.x);
+    var y: f64 = f32_to(t.rotation.y);
+    var z: f64 = f32_to(t.rotation.z);
+    var w: f64 = f32_to(t.rotation.w);
+    var sx: f64 = f32_to(t.scale.x);
+    var sy: f64 = f32_to(t.scale.y);
+    var sz: f64 = f32_to(t.scale.z);
+    _kiran_wide_turn_rest(_kiran_wides_at(g, 0), y, z, sx);
+    _kiran_wide_turn(_kiran_wides_at(g, 1), x, y, w, z, sx);
+    _kiran_wide_turn(_kiran_wides_at(g, 2), x, z, -w, y, sx);
+    _kiran_wide_turn(_kiran_wides_at(g, 3), x, y, -w, z, sy);
+    _kiran_wide_turn_rest(_kiran_wides_at(g, 4), x, z, sy);
+    _kiran_wide_turn(_kiran_wides_at(g, 5), y, z, w, x, sy);
+    _kiran_wide_turn(_kiran_wides_at(g, 6), x, z, w, y, sz);
+    _kiran_wide_turn(_kiran_wides_at(g, 7), y, z, -w, x, sz);
+    _kiran_wide_turn_rest(_kiran_wides_at(g, 8), x, y, sz);
+    _kiran_wide_set(_kiran_wides_at(g, 9), f32_to(t.position.x));
+    _kiran_wide_set(_kiran_wides_at(g, 10), f32_to(t.position.y));
+    return _kiran_wide_set(_kiran_wides_at(g, 11), f32_to(t.position.z));
+}
+
+# See _kiran_spot_product. `g` is another one than `a` and `b`.
+fn _kiran_wides_product(g, a, b): i64 {
+    var one: KiranWide;
+    for (var c = 0; c < 12; c += 3) {
+        for (var r = 0; r < 3; r += 1) {
+            var to: *KiranWide = _kiran_wides_at(g, c + r);
+            _kiran_wide_mul(to, _kiran_wides_at(a, r), _kiran_wides_at(b, c));
+            _kiran_wide_mul(&one, _kiran_wides_at(a, r + 3), _kiran_wides_at(b, c + 1));
+            _kiran_wide_add(to, to, &one);
+            _kiran_wide_mul(&one, _kiran_wides_at(a, r + 6), _kiran_wides_at(b, c + 2));
+            _kiran_wide_add(to, to, &one);
+            if (c == 9) { _kiran_wide_add(to, to, _kiran_wides_at(a, r + 9)); }
+        }
+    }
+    return 0;
+}
+
+# Whether an f64 that can be so far off the exact number says which f32 is the nearest.
+#must_use
+#pure
+fn _kiran_spot_sure(v: f64, off: f64): i64 {
+    var low = f32_from(v - off);                           # their bits
+    var high = f32_from(v + off);
+    if (low == high) { return (low & 0x7FFFFFFF) < 0x7F800000; }         # a NaN and an infinity say nothing
+    return ((low | high) & 0x7FFFFFFF) == 0;               # 0 and -0
+}
+
+# Whether that is so for all 12.
+#must_use
+fn _kiran_spot_all_sure(g: *f64, e: *f64): i64 {
+    for (var i = 0; i < 12; i += 1) {
+        if (_kiran_spot_sure(g[i], e[i]) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Rounds a matrix to f32s, from `wides` where the f64s aren't sure. There what is as small as the last of its 159 bits
+# can be is 0: parts that cancel out. `wides` may be 0 when all are sure.
+fn _kiran_spot_round(m: *HMat4f, g: *f64, e: *f64, wides): i64 {
+    var out: *f32 = _kiran_floats_of(m);
+    for (var i = 0; i < 12; i += 1) {
+        var to = i + i / 3;
+        if (_kiran_spot_sure(g[i], e[i]) == 1) {
+            out[to] = f32_from(g[i] + 0.0);                # no -0
+            continue;
+        }
+        var w: *KiranWide = _kiran_wides_at(wides, i);
+        out[to] = _kiran_wide_f32(w);
+        if (f64_abs(w.h) <= e[i] * 0.0000000000000000000000000008077935669463161) { out[to] = 0.0; }       # 2^-90
+    }
+    out[3] = 0.0;
+    out[7] = 0.0;
+    out[11] = 0.0;
+    out[15] = 1.0;
+    return 0;
+}
+
+# The matrix of a transform, first its size, then its turn, then its place: each element the f32 nearest to the exact
+# one. It doesn't look at any parent.
+# rust src/scene.rs: Transform::matrix
+fn kiran_transform_matrix(t: *KiranTransform, out: *HMat4f): i64 {
+    var g: f64[12];
+    var e: f64[12];
+    _kiran_spot_local(t, &g, &e);
+    if (_kiran_spot_all_sure(&g, &e) == 1) { return _kiran_spot_round(out, &g, &e, 0); }
+    var wides: f64[36];
+    _kiran_wides_local(t, &wides);
+    return _kiran_spot_round(out, &g, &e, &wides);
+}
+
+# ── all of a world ────────────────────
+
+# What is remembered of an entity while matrices are made: in which round it was looked at, what came out (a
+# _KIRAN_SPOT_*), the slot of its parent or -1, and the slot below it on the way that was gone up. `g` is its matrix
+# as seen from the world, and `e` and `n` how far off that can be, see _kiran_spot_product.
+struct KiranSpot { round; state; up; below; g: f64[12]; e: f64[12]; n: f64[3]; }
+
+# The same in 159 bits, for those that need it.
+struct KiranSpotWide { round; below; g: f64[36]; }
+
+# How often that was done in this world, and how many entities needed the 159 bits the last time.
+struct KiranSpotRound { round; exact; }
+
+# Three more for kiran's own use.
+impl KiranComponent for KiranSpot { fn component_name(self): cstring { return "KiranSpot"; } }
+# See KiranSpot.
+impl KiranComponent for KiranSpotWide { fn component_name(self): cstring { return "KiranSpotWide"; } }
+# See KiranSpot.
+impl KiranComponent for KiranSpotRound { fn component_name(self): cstring { return "KiranSpotRound"; } }
+
+enum KiranSpotState {
+    # On the way that is being gone up.
+    _KIRAN_SPOT_PATH = 0;
+    # Neither it nor anybody above has a transform.
+    _KIRAN_SPOT_NONE = 1;
+    # It has a matrix.
+    _KIRAN_SPOT_DONE = 2;
+    # It hangs on a circle, or is on one.
+    _KIRAN_SPOT_CIRCLE = 3;
+}
+
+# What a round works with: the stores of the types, the first two 0 when nobody has one.
+struct KiranSpots { world; round; transforms; parents; placed; wides; globals; many; exact; }
+
+# An address as a record.
+#inline
+fn _kiran_spot_of(p): *KiranSpot { return p; }
+
+# Its matrix.
+#inline
+fn _kiran_spot_of_g(p: *KiranSpot): *f64 {
+    var at = p;
+    return at + offsetof(KiranSpot, g);
+}
+
+# How far off it can be.
+#inline
+fn _kiran_spot_of_e(p: *KiranSpot): *f64 {
+    var at = p;
+    return at + offsetof(KiranSpot, e);
+}
+
+# How long the error of a row can be.
+#inline
+fn _kiran_spot_of_n(p: *KiranSpot): *f64 {
+    var at = p;
+    return at + offsetof(KiranSpot, n);
+}
+
+# An address as a record of 159 bits.
+#inline
+fn _kiran_spot_wide_of(p): *KiranSpotWide { return p; }
+
+# Its matrix.
+#inline
+fn _kiran_spot_wide_of_g(p: *KiranSpotWide): i64 {
+    var at = p;
+    return at + offsetof(KiranSpotWide, g);
+}
+
+# What is in slot `index`, made if need be with all bits 0, or 0 without memory.
+fn _kiran_spot_need(s: *KiranStore, index): i64 {
+    var p = _kiran_store_get(s, index);
+    if (p != 0) { return p; }
+    p = _kiran_store_put(s, index);
+    if (p != 0) { memset(p, 0, s.size); }
+    return p;
+}
+
+# The transform of the entity in slot `index`, or 0.
+#must_use
+fn _kiran_spot_own(q: *KiranSpots, index): *KiranTransform {
+    if (q.transforms == 0) { return _kiran_as<KiranTransform>(0); }
+    return _kiran_as<KiranTransform>(_kiran_store_get(_kiran_store(q.transforms), index));
+}
+
+# The slot of its parent, or -1: when it has none, or one that is gone.
+#must_use
+fn _kiran_spot_up(q: *KiranSpots, index): i64 {
+    if (q.parents == 0) { return -1; }
+    var p: *KiranParent = _kiran_as<KiranParent>(_kiran_store_get(_kiran_store(q.parents), index));
+    if (p == 0 || kiran_is_alive(_kiran_world(q.world), p.entity) == 0) { return -1; }
+    return kiran_entity_index(p.entity);
+}
+
+# The matrix of slot `index` in 159 bits, or 0 without memory. Whatever is above it gets one as well, once in a round.
+fn _kiran_spot_wide(q: *KiranSpots, index): i64 {
+    var s: *KiranStore = _kiran_store(q.wides);
+    var below = -1;
+    var at: *KiranSpotWide = _kiran_spot_wide_of(0);
+    while (1 == 1) {
+        at = _kiran_spot_wide_of(_kiran_spot_need(s, index));
+        if (at == 0) { return 0; }
+        if (at.round == q.round) { break; }
+        at.below = below;
+        var one: *KiranSpot = _kiran_spot_of(_kiran_store_get(_kiran_store(q.placed), index));
+        var above: *KiranSpot = _kiran_spot_of(0);
+        if (one.up >= 0) { above = _kiran_spot_of(_kiran_store_get(_kiran_store(q.placed), one.up)); }
+        if (above == 0 || above.state != _KIRAN_SPOT_DONE) {
+            _kiran_wides_local(_kiran_spot_own(q, index), _kiran_spot_wide_of_g(at));
+            at.round = q.round;
+            break;
+        }
+        below = index;
+        index = one.up;
+    }
+    var local: f64[36];
+    while (below >= 0) {
+        var next: *KiranSpotWide = _kiran_spot_wide_of(_kiran_store_get(s, below));
+        var own: *KiranTransform = _kiran_spot_own(q, below);
+        if (own == 0) { memcpy(_kiran_spot_wide_of_g(next), _kiran_spot_wide_of_g(at), 288); } else {
+            _kiran_wides_local(own, &local);
+            _kiran_wides_product(_kiran_spot_wide_of_g(next), _kiran_spot_wide_of_g(at), &local);
+        }
+        next.round = q.round;
+        at = next;
+        below = next.below;
+    }
+    return _kiran_spot_wide_of_g(at);
+}
+
+# Works out slot `index`, whose record is `p`, from the one above it, or from 0 when it hangs on nobody. Returns 1, or
+# 0 without memory.
+fn _kiran_spot_one(q: *KiranSpots, index, p: *KiranSpot, above: *KiranSpot): i64 {
+    var own: *KiranTransform = _kiran_spot_own(q, index);
+    var from = _KIRAN_SPOT_NONE;
+    if (above != 0) { from = above.state; }
+    if (from == _KIRAN_SPOT_CIRCLE || (from == _KIRAN_SPOT_NONE && own == 0)) {
+        p.state = from;
+        return 1;
+    }
+    var pg: *f64 = _kiran_spot_of_g(p);
+    var pe: *f64 = _kiran_spot_of_e(p);
+    if (own == 0) { memcpy(pg, _kiran_spot_of_g(above), 27 * 8); }     # `g`, `e` and `n`
+    elif (from == _KIRAN_SPOT_NONE) {
+        _kiran_spot_local(own, pg, pe);
+        for (var r = 0; r < 3; r += 1) { p.n[r] = pe[r] + pe[r + 3] + pe[r + 6]; }
+    } else {
+        var g: f64[12];
+        var e: f64[12];
+        _kiran_spot_local(own, &g, &e);
+        var ag: *f64 = _kiran_spot_of_g(above);
+        var ae: *f64 = _kiran_spot_of_e(above);
+        _kiran_spot_product(pg, pe, _kiran_spot_of_n(p), ag, ae, _kiran_spot_of_n(above), &g, &e);
+    }
+    p.state = _KIRAN_SPOT_DONE;
+    var wides = 0;
+    if (_kiran_spot_all_sure(pg, pe) == 0) {
+        wides = _kiran_spot_wide(q, index);
+        if (wides == 0) { return 0; }
+        q.exact = q.exact + 1;
+    }
+    var to: *KiranGlobalTransform = _kiran_as<KiranGlobalTransform>(_kiran_spot_need(_kiran_store(q.globals), index));
+    if (to == 0) { return 0; }
+    _kiran_spot_round(_kiran_global_matrix(to), pg, pe, wides);
+    q.many = q.many + 1;
+    return 1;
+}
+
+# Works out slot `index`, and whatever is above it, unless that was done in this round. Returns 1, or 0 without
+# memory.
+fn _kiran_spot(q: *KiranSpots, index): i64 {
+    var s: *KiranStore = _kiran_store(q.placed);
+    var below = -1;
+    var above: *KiranSpot = _kiran_spot_of(0);
+    # Up, until somebody is known or hangs on nobody.
+    while (index >= 0) {
+        var p: *KiranSpot = _kiran_spot_of(_kiran_spot_need(s, index));
+        if (p == 0) { return 0; }
+        if (p.round == q.round) {
+            # Who is on this very way has come round in a circle.
+            if (p.state == _KIRAN_SPOT_PATH) { p.state = _KIRAN_SPOT_CIRCLE; }
+            above = p;
+            break;
+        }
+        p.round = q.round;
+        p.state = _KIRAN_SPOT_PATH;
+        p.below = below;
+        p.up = _kiran_spot_up(q, index);
+        below = index;
+        index = p.up;
+    }
+    # And down again.
+    while (below >= 0) {
+        var p: *KiranSpot = _kiran_spot_of(_kiran_store_get(s, below));
+        if (_kiran_spot_one(q, below, p, above) == 0) { return 0; }
+        above = p;
+        below = p.below;
+    }
+    return 1;
+}
+
+# Gives a KiranGlobalTransform to everybody who has a KiranTransform, or hangs on somebody who does: the matrix of its
+# own transform behind those of all parents, each element the f32 nearest to the exact one. Without a transform of its
+# own an entity has its parent's. Who hangs on somebody that is gone hangs on nobody. In a circle there is nobody to
+# begin from, so whoever is on one or hangs on it keeps what it has. Once in a frame, after everything has moved.
+#
+# `Ok` with how many have one, or `Err` without memory; then some have the new one and some what they had.
+# rust src/scene.rs: propagate_transforms
+fn kiran_propagate_transforms(w: *KiranWorld, err: *KiranError): Result {
+    var k: *KiranStores = _kiran_world_components(w);
+    var q: KiranSpots;
+    q.world = w;
+    q.transforms = _kiran_stores_find(k, "KiranTransform", sizeof(KiranTransform));
+    q.parents = _kiran_stores_find(k, "KiranParent", sizeof(KiranParent));
+    q.many = 0;
+    q.exact = 0;
+    if (q.transforms == 0) { return Ok(0); }
+    q.placed = _kiran_stores_need(k, "KiranSpot", sizeof(KiranSpot), 0, err)?;
+    q.wides = _kiran_stores_need(k, "KiranSpotWide", sizeof(KiranSpotWide), 0, err)?;
+    q.globals = _kiran_stores_need(k, "KiranGlobalTransform", sizeof(KiranGlobalTransform), 0, err)?;
+    var round: *KiranSpotRound = kiran_resource<KiranSpotRound>(w);
+    if (round == 0) {
+        var first = KiranSpotRound { 0, 0 };
+        round = _kiran_as<KiranSpotRound>(kiran_set_resource(w, &first, err)?);
+    }
+    round.round = round.round + 1;
+    q.round = round.round;
+    for (var pass = 0; pass < 2; pass += 1) {
+        var s: *KiranStore = _kiran_store(q.transforms);
+        if (pass == 1) { s = _kiran_store(q.parents); }
+        if (s == 0) { break; }
+        var at = _kiran_store_next(s, 0);
+        while (at >= 0) {
+            if (_kiran_spot(&q, at) == 0) { return _kiran_fail_memory(err); }
+            at = _kiran_store_next(s, at + 1);
+        }
+    }
+    round.exact = q.exact;
+    return Ok(q.many);
+}
+
 # --- log.cyr ---
 
 # log.cyr — what kiran tells while it runs, on the stdlib's sakshi. The whole file is compiled only with

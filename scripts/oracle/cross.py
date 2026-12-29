@@ -81,6 +81,29 @@ def pose():
     return near(Q(1, 4), 4, 3) + turn() + near(-50, 50, 3)
 
 
+def chain():
+    """Poses that hang on each other; now and then each is undone by the next one, but for what rounding leaves, or all are
+    quarter turns, so that parts cancel out."""
+    way = random.random()
+    if way < 0.5:
+        return [x for _ in range(random.randrange(1, 9)) for x in pose()]
+    out = []
+    for _ in range(random.randrange(1, 5)):
+        if way < 0.75:                               # there and back
+            x, y, z, w = q = [float(F32.value(b)) for b in turn()]
+            p = [random.choice((1.5, -7.25, 100.125, 0.1)) for _ in range(3)]
+            n = x * x + y * y + z * z + w * w
+            t = [2 * (y * p[2] - z * p[1]), 2 * (z * p[0] - x * p[2]), 2 * (x * p[1] - y * p[0])]
+            back = [-(p[0] - w * t[0] + y * t[2] - z * t[1]) / n, -(p[1] - w * t[1] + z * t[0] - x * t[2]) / n, -(p[2] - w * t[2] + x * t[1] - y * t[0]) / n]
+            out += f(1, 1, 1, *q, *p) + f(1, 1, 1, -x, -y, -z, w, *back)
+        else:
+            axis = random.randrange(3)
+            half = [0, 0, 0]
+            half[axis] = random.choice((1, -1)) * 0.70710677
+            out += f(*[random.choice((1, 2, -1)) for _ in range(3)], *half, 0.70710677, *[random.choice((0, 1, -1, 3)) for _ in range(3)])
+    return out
+
+
 def camera():
     up = random.choice((f(0, 1, 0), f(0, 1, 0), near(-1, 1, 3), f(0, 0, 0), f(0, 0, 1)))
     where = near(-100, 100, 3)
@@ -204,7 +227,7 @@ CASES = {
     "fly.fly": lambda: near(1, 20) + near(-9, 9) + near(Q(-3, 2), Q(3, 2)) + near(-50, 50, 3) + near(-1, 1, 3) + near(0, Q(1, 10)) + [random.randrange(1, 50)],
     "follow.follow": lambda: near(0, 20) + near(-9, 9, 3) + near(-50, 50, 6) + near(Q(-1, 100), Q(1, 4)) + [random.randrange(1, 9)],
     "transform.matrix": pose,
-    "transform.propagate": lambda: [x for _ in range(random.randrange(1, 9)) for x in pose()],
+    "transform.propagate": chain,
     "nav.step": lambda: near(-20, 20, 4) + random.choice((f(0.5), near(0, 3))) + near(1, 10) + [random.randrange(2)],
     "npc.stimulate": lambda: near(-1, 1) + near(Q(-1, 2), Q(1, 2), random.randrange(1, 30)),
     "npc.decay": lambda: near(-1, 1) + near(0, Q(1, 20)) + [random.randrange(1, 600)],
@@ -272,6 +295,10 @@ EDGES = [
     ("sum.reaches", f(1) + d(1) + f(0.5, 0.5)), ("sum.reaches", f(1) + d(1) + f(0.5, 0.5, "-1e-45")), ("sum.reaches", f(-1) + d(-1) + f(-1, "-1e-45")), ("sum.reaches", f(0) + d(0)), ("sum.reaches", f("1e-45") + d("5e-324")),
     ("wide.sum", d(1, 0, 0, -1, 0, 0)), ("wide.product", d(0, 0, 0, 5, 0, 0)), ("wide.root", d(0, 0, 0)), ("wide.root", d(4, 0, 0)), ("wide.quotient", d(1, 0, 0, 3, 0, 0)), ("wide.exact", d(0, 0)), ("wide.exact", d(1, -1)),
     ("wide.rounded", d(0, 0, 0)), ("wide.rounded", d(1, "1.1102230246251565e-16", 0)), ("wide.rounded", d(1, "1.1102230246251565e-16", "1e-40")), ("wide.rounded", d(1, "1.1102230246251565e-16", "-1e-40")),
+    ("transform.matrix", f(1, 1, 1, 0, 0, 0, 1, 0, 0, 0)), ("transform.matrix", f(0, -1, 2, 0, 0, 0, 0, 1, 2, 3)), ("transform.matrix", f(1, 1, 1, "0.70710677", "0.70710677", 0, 0, 0, 0, 0)),
+    ("transform.matrix", f(1, 1, 1, 0, "0.70710635", "0.0007792111", 0, 0, 0, 0)),  # 1.2e-14 of 1 is left of the first element
+    ("transform.propagate", f(1, 1, 1, "0.1", "0.2", "0.3", "0.92736185", 0, 0, 0) * 3 + f(1, 1, 1, 0, 0, 0, 1, 12345686016, 0, 0) + f(1, 1, 1, 0, 0, 0, 1, -12345678848, 0, 0) + f(1, 1, 1, 0, 0, 0, 1, -7168, 0, 0)),
+    ("transform.propagate", f(1, 1, 1, 0, 0, 0, 1, 5, "1e30", "1e-30") + f(1, 1, 1, 0, 0, 0, 1, -5, "-1e30", "-1e-30")), ("transform.propagate", f("1e-30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 3 + f("1e30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 3),
     ("camera.view_matrix", f(1, 2, 3, 1, 2, 3, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 5, 0, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 0, 2, 0, 0, 0)),
     ("aabb.is_visible", unit + f(1, 0, 0, 2, 1, 1)), ("aabb.is_visible", unit + past + f(0, 0, 2, 1, 1)),
     ("aabb.is_visible", unit + f(-2, 0, 0, -1, 1, 1)), ("aabb.is_visible", unit + f(-2, 0, 0) + short + f(1, 1)),

@@ -1,0 +1,237 @@
+# hierarchy.tcyr — who hangs on whom: lists that keep in step, circles that aren't let in, and whole trees that go.
+
+struct Owned { id; }
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var given_back = 0;                                        # how many Owned were
+
+# Gives one back.
+fn owned_drop(o: *Owned): i64 {
+    given_back = given_back + 1;
+    return 0;
+}
+impl KiranComponent for Owned {
+    # Its name.
+    fn component_name(self): cstring { return "Owned"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &owned_drop; }
+}
+
+# A new entity.
+fn spawn(): i64 {
+    var t, e = kiran_spawn(world, err);
+    return e;
+}
+# Lets one hang on another. Returns whether it could.
+fn hang(child, parent): i64 {
+    var t, v = kiran_set_parent(world, child, parent, err);
+    return t == Ok && v == child;
+}
+# Its parent, or none.
+fn parent_of(entity): i64 {
+    var p: *KiranParent = kiran_get<KiranParent>(world, entity);
+    if (p == 0) { return KIRAN_ENTITY_NONE; }
+    return p.entity;
+}
+# How many are on its list, or -1 without one.
+fn children(entity): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, entity);
+    if (c == 0) { return -1; }
+    return vec_len(c.list);
+}
+# Number i on its list.
+fn child(entity, i): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, entity);
+    return vec_get(c.list, i);
+}
+# Puts an id on a list by hand.
+fn slip(entity, id): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, entity);
+    return vec_push_a(fl_allocator(), c.list, id);
+}
+# Names a parent by hand.
+fn claim(entity, parent): i64 {
+    var p = KiranParent { parent };
+    var t, v = kiran_set(world, entity, &p, err);
+    return t == Ok;
+}
+
+# rust src/scene.rs: set_parent_creates_relationship, set_parent_reparent, remove_parent_clears, multiple_children
+# rust src/scene.rs: set_parent_already_same_parent
+fn test_parents() {
+    test_group("parents");
+    var a = spawn();
+    var b = spawn();
+    var c = spawn();
+    assert(hang(c, a) == 1 && parent_of(c) == a && children(a) == 1 && child(a, 0) == c, "one hangs on another");
+    assert(children(c) == -1 && parent_of(a) == KIRAN_ENTITY_NONE, "and nobody on that one");
+    assert(hang(c, b) == 1 && parent_of(c) == b && children(a) == 0 && children(b) == 1, "then on a third");
+    assert(hang(c, b) == 1 && children(b) == 1 && child(b, 0) == c, "once more is no other");
+    assert(kiran_remove_parent(world, c) == 1 && parent_of(c) == KIRAN_ENTITY_NONE && children(b) == 0, "or on nobody");
+    assert(kiran_remove_parent(world, c) == 0, "which it does already");
+    var right = 1;
+    var many: i64[20];
+    for (var i = 0; i < 20; i += 1) {
+        many[i] = spawn();
+        right = right & hang(many[i], a);
+    }
+    for (var i = 0; i < 20; i += 1) { right = right & (child(a, i) == many[i]); }
+    assert(right == 1 && children(a) == 20, "twenty, in the order in which they came");
+    kiran_remove_parent(world, many[3]);
+    assert(children(a) == 19 && child(a, 2) == many[2] && child(a, 3) == many[4],
+        "one goes, and the others keep theirs");
+    assert(hang(many[5], a) == 1 && child(a, 18) == many[5] && child(a, 4) == many[6], "who comes again is the last");
+    slip(a, many[6]);
+    slip(a, many[6]);
+    kiran_remove_parent(world, many[6]);
+    assert_eq(children(a), 18, "one that is on it several times goes altogether");
+    return 0;
+}
+
+# rust src/scene.rs: set_parent_self_parenting_rejected, set_parent_rejects_cycles_and_dead_entities
+fn test_refused() {
+    test_group("refused");
+    var a = spawn();
+    var b = spawn();
+    var c = spawn();
+    assert(hang(b, a) == 1 && hang(c, b) == 1, "a chain of three");
+    assert(hang(a, a) == 0 && hang(a, b) == 0 && hang(a, c) == 0, "nobody hangs on itself, whichever way round");
+    var e: *KiranError = _kiran_as<KiranError>(err);
+    var text: KiranText;
+    var room: u8[128];
+    _kiran_text_begin(&text, &room, 128);
+    _kiran_text_cstr(&text, "entity ");
+    _kiran_text_entity(&text, a);
+    _kiran_text_cstr(&text, " can't hang on ");
+    _kiran_text_entity(&text, c);
+    _kiran_text_cstr(&text, ", which hangs on it");
+    assert(e.code == KIRAN_ERR_SCENE && e.entity == a, "it is told");
+    assert_streq(kiran_error_text(err), &room, "with both names");
+    var t, v = kiran_set_parent(world, b, b, err);
+    _kiran_text_begin(&text, &room, 128);
+    _kiran_text_cstr(&text, "entity ");
+    _kiran_text_entity(&text, b);
+    _kiran_text_cstr(&text, " can't hang on itself");
+    assert(t == Err && v == KIRAN_ERR_SCENE && streq(kiran_error_text(err), &room) == 1, "or with one");
+    t, v = kiran_set_parent(world, b, b, 0);
+    assert(t == Err && v == KIRAN_ERR_SCENE, "also when nobody wants to know why");
+    var gone = spawn();
+    t, v = kiran_despawn(world, gone, err);
+    t, v = kiran_set_parent(world, c, gone, err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_DESPAWNED, "who is gone is no parent");
+    t, v = kiran_set_parent(world, gone, a, err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_DESPAWNED, "and no child");
+    t, v = kiran_set_parent(world, c, kiran_entity(70000, 0), err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_NOT_FOUND, "nor is who never was");
+    assert(parent_of(a) == KIRAN_ENTITY_NONE && parent_of(b) == a && parent_of(c) == b, "nothing has changed");
+    assert(children(a) == 1 && children(b) == 1 && children(c) == -1, "on no list either");
+    # A circle that was written by hand, below which nobody is.
+    var x = spawn();
+    var y = spawn();
+    claim(x, y);
+    claim(y, x);
+    assert(hang(a, x) == 1 && hang(x, c) == 0, "the way up ends in a circle, too");
+    return 0;
+}
+
+# rust src/scene.rs: despawn_recursive_takes_the_whole_subtree
+fn test_trees() {
+    test_group("trees");
+    var before = kiran_entity_count(world);
+    var root = spawn();
+    var a = spawn();
+    var b = spawn();
+    var below = spawn();
+    var other = spawn();
+    assert(hang(a, root) == 1 && hang(b, root) == 1 && hang(below, a) == 1, "a tree");
+    # What a list says that isn't so takes nobody along.
+    slip(a, other);
+    slip(a, below);
+    slip(a, KIRAN_ENTITY_NONE);
+    var own = Owned { 1 };
+    var t, v = kiran_set(world, below, &own, err);
+    given_back = 0;
+    t, v = kiran_despawn_tree(world, a, err);
+    assert(t == Ok && v == 2 && given_back == 1, "two go, with what they own");
+    assert(kiran_is_alive(world, a) == 0 && kiran_is_alive(world, below) == 0, "the one and who hung on it");
+    assert(kiran_is_alive(world, root) == 1 && kiran_is_alive(world, b) == 1 && kiran_is_alive(world, other) == 1,
+        "no more");
+    assert(children(root) == 1 && child(root, 0) == b, "and it is off the list");
+    t, v = kiran_despawn_tree(world, a, err);
+    assert(t == Err && v == KIRAN_ERR_ENTITY_DESPAWNED, "once");
+    t, v = kiran_despawn_tree(world, root, err);
+    assert(t == Ok && v == 2 && kiran_entity_count(world) == before + 1, "the rest of it");
+    # A circle by hand, with lists that go round as well.
+    var x = spawn();
+    var y = spawn();
+    assert(hang(y, x) == 1, "one below another");
+    claim(x, y);
+    var list = KiranChildren { vec_with_capacity_a(fl_allocator(), 2) };
+    vec_push(list.list, x);
+    t, v = kiran_set(world, y, &list, err);
+    t, v = kiran_despawn_tree(world, y, err);
+    assert(t == Ok && v == 2 && kiran_entity_count(world) == before + 1, "a circle goes, too");
+    # Without memory.
+    var deep = spawn();
+    var top = deep;
+    var right = 1;
+    for (var i = 0; i < 300; i += 1) {
+        var next = spawn();
+        right = right & hang(next, deep) & hang(spawn(), deep);
+        deep = next;
+    }
+    fl_fail_after(0);
+    t, v = kiran_despawn_tree(world, top, err);
+    fl_fail_after(-1);
+    assert(right == 1 && t == Ok && v == 601 && kiran_entity_count(world) == before + 1, "it needs no memory");
+    return 0;
+}
+
+# Every allocation refused once: either it hangs there or nothing has changed.
+fn test_memory() {
+    test_group("without memory");
+    var t, w = kiran_world_new(err);
+    var before = world;
+    world = w;
+    var a = spawn();
+    var b = spawn();
+    var n = 0;
+    while (n < 40) {
+        fl_fail_after(n);
+        var could = hang(b, a);
+        fl_fail_after(-1);
+        if (could == 1) { break; }
+        assert(parent_of(b) == KIRAN_ENTITY_NONE && children(a) <= 0, "it hangs on nobody");
+        n = n + 1;
+    }
+    assert(n > 4 && parent_of(b) == a && children(a) == 1, "until there is some");
+    for (var i = 0; i < 3; i += 1) { hang(spawn(), a); }
+    var c = spawn();
+    fl_fail_after(0);
+    var could = hang(c, a);
+    fl_fail_after(-1);
+    assert(could == 0 && children(a) == 4 && parent_of(c) == KIRAN_ENTITY_NONE, "a list that is full");
+    assert(hang(c, a) == 1 && children(a) == 5, "gets longer");
+    kiran_world_free(world);
+    world = before;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var t, w = kiran_world_new(err);
+    world = w;
+    test_parents();
+    test_refused();
+    test_trees();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -358,7 +358,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* every scene of 1.1.0's tests loads, saves and loads again as the same scene, in TOML and in CYML, and a changed file shows up while the program runs.
 
-- [ ] **4.1 Transforms and hierarchy.** *C17, C33, C42, C52*
+- [x] **4.1 Transforms and hierarchy** (2026-12-29). Each element of a matrix is the f32 nearest to the exact one, at the end of any chain. *C17, C33, C42, C52*
 - [ ] **4.2 Reading scenes**: prefabs, materials, limits, handlers for physics and sound. *C5*
 - [ ] **4.3 Writing scenes, hot reload, the watcher**, and the scene fuzzer.
 

@@ -42,7 +42,18 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **2.4 The clock** | done 2026-12-29 |
 | **3.1 Pools, lists of f32s, points** | done 2026-12-29 |
 | **3.2 The job pool** | done 2026-12-29 |
-| 4.1 to M11 | — |
+| **4.1 Transforms and hierarchy** | done 2026-12-29 |
+| 4.2 to M11 | — |
+
+### Phase 4.1, 2026-12-29
+
+- **Transforms** (`transform.cyr`): a matrix is worked out in f64s, with a bound for how far off it can be. Where the bound can't tell which f32 is the nearest, it is done once more in 159 bits (`wide.cyr`). So every element is the nearest f32, at the end of any chain, for little more than f64s cost.
+- **Hierarchy** (`hierarchy.cyr`): who hangs on whom. A tree is taken out without any memory, whatever its depth.
+- **Looked for first**: positions, turns and matrices are hisab's `HVec3f`, `HQuatf` and `HMat4f`. Its functions don't fit: `glam_*` rounds step by step as 1.1.0 did, which is what C17 and C42 put right, and `m4_from_srt` brings each turn to length 1 first, which is another formula. soorat's `sr_compose_trs` is right for one matrix, but the core does without soorat. A search for functions had missed those that hisab declares `public fn`. The searches of the earlier phases were made again with that, and found nothing new.
+- **Other than 1.1.0**: C17, C33, C42 and C52. A parent that is gone is told from one that never was (C32).
+- **Found by the tests**: the first bound was right, but along a way with many turns it grew by nearly a half each time, so that from about 50 levels on everybody would have been worked out twice. There are two bounds now. And two results of `f32_from`, compared straight away, are compared by their bits: 0 and -0 differed, and simple turns took the slow way.
+- **Tests**: 108 more checks with all 20 Rust tests of this phase, and one more fuzzer. 6,007 answers about transforms, none wrong, among them there and back again, quarter turns, and one where 1.2e-14 of 1 is left. 67 mistakes on purpose: five can't be seen, and all others are noticed by now.
+- **Speed**: 1,000 entities in trees of three levels took 0.51 ms on a machine with a load of 5, against 1.1.0's own record of 0.17, and one matrix 0.19 µs. The last repairs came after that. With a load of 24, where reading a component takes twice as long as before, it is 1.25 ms and 0.5 µs; to be measured again when it is quiet.
 
 ### Phase 3.2, 2026-12-29
 

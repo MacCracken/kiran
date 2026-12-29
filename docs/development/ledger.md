@@ -12,7 +12,7 @@
 | 2.4, done | 7 of 7 | 6 of 6 |  |  |  |
 | 3.1, done | 29 of 29 | 50 of 50 |  |  |  |
 | 3.2, done | 13 of 13 | 6 of 6 |  |  |  |
-| 4.1 | 0 of 20 | 0 of 14 |  |  |  |
+| 4.1, done | 20 of 20 | 14 of 14 |  |  |  |
 | 4.2 | 11 of 34 | 10 of 25 |  |  | 0 of 1 |
 | 4.3 | 2 of 41 | 0 of 25 |  |  | 1 of 1 |
 | 5.1 | 0 of 33 | 0 of 46 |  |  | 0 of 1 |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 35 of 119 | 0 of 8 |  |
-| **All** | 165 of 751 | 190 of 904 | 35 of 119 | 0 of 8 | 2 of 4 |
+| 11.1 |  |  | 36 of 119 | 0 of 8 |  |
+| **All** | 185 of 751 | 204 of 904 | 36 of 119 | 0 of 8 | 2 of 4 |
 
 ## Not carried
 
@@ -600,10 +600,10 @@
 | `src/scene.rs` | `spawn_scene_tags_absent` | 4.2 |  |
 | `src/scene.rs` | `unicode_entity_names` | 4.2 |  |
 | `src/scene.rs` | `scene_default_position` | 4.2 | `tests/scene.tcyr:118` |
-| `src/scene.rs` | `set_parent_creates_relationship` | 4.1 |  |
-| `src/scene.rs` | `set_parent_reparent` | 4.1 |  |
-| `src/scene.rs` | `remove_parent_clears` | 4.1 |  |
-| `src/scene.rs` | `multiple_children` | 4.1 |  |
+| `src/scene.rs` | `set_parent_creates_relationship` | 4.1 | `tests/hierarchy.tcyr:60` |
+| `src/scene.rs` | `set_parent_reparent` | 4.1 | `tests/hierarchy.tcyr:60` |
+| `src/scene.rs` | `remove_parent_clears` | 4.1 | `tests/hierarchy.tcyr:60` |
+| `src/scene.rs` | `multiple_children` | 4.1 | `tests/hierarchy.tcyr:60` |
 | `src/scene.rs` | `scene_with_material` | 4.2 |  |
 | `src/scene.rs` | `material_default` | 4.2 | `tests/scene.tcyr:119` |
 | `src/scene.rs` | `scene_with_children` | 4.2 |  |
@@ -623,23 +623,23 @@
 | `src/scene.rs` | `toml_driven_physics_capsule_and_kinematic` | 6.1 |  |
 | `src/scene.rs` | `toml_driven_physics_segment` | 6.1 |  |
 | `src/scene.rs` | `toml_driven_physics_3d_position` | 6.1 |  |
-| `src/scene.rs` | `set_parent_self_parenting_rejected` | 4.1 |  |
-| `src/scene.rs` | `set_parent_already_same_parent` | 4.1 |  |
+| `src/scene.rs` | `set_parent_self_parenting_rejected` | 4.1 | `tests/hierarchy.tcyr:92` |
+| `src/scene.rs` | `set_parent_already_same_parent` | 4.1 | `tests/hierarchy.tcyr:61` |
 | `src/scene.rs` | `spawn_scene_1000_entities` | 4.2 |  |
-| `src/scene.rs` | `transform_default` | 4.1 |  |
-| `src/scene.rs` | `transform_from_position` | 4.1 |  |
-| `src/scene.rs` | `transform_builder` | 4.1 |  |
-| `src/scene.rs` | `transform_matrix_identity` | 4.1 |  |
-| `src/scene.rs` | `transform_matrix_translation` | 4.1 |  |
-| `src/scene.rs` | `global_transform_default` | 4.1 |  |
-| `src/scene.rs` | `propagate_transforms_basic` | 4.1 |  |
-| `src/scene.rs` | `propagate_transforms_hierarchy` | 4.1 |  |
-| `src/scene.rs` | `propagate_transforms_no_transform` | 4.1 |  |
-| `src/scene.rs` | `transform_as_component` | 4.1 |  |
-| `src/scene.rs` | `set_parent_rejects_cycles_and_dead_entities` | 4.1 |  |
-| `src/scene.rs` | `despawn_recursive_takes_the_whole_subtree` | 4.1 |  |
-| `src/scene.rs` | `transforms_propagate_below_plain_root` | 4.1 |  |
-| `src/scene.rs` | `transforms_propagate_through_deep_hierarchy` | 4.1 |  |
+| `src/scene.rs` | `transform_default` | 4.1 | `tests/transform.tcyr:60` |
+| `src/scene.rs` | `transform_from_position` | 4.1 | `tests/transform.tcyr:60` |
+| `src/scene.rs` | `transform_builder` | 4.1 | `tests/transform.tcyr:60` |
+| `src/scene.rs` | `transform_matrix_identity` | 4.1 | `tests/transform.tcyr:60` |
+| `src/scene.rs` | `transform_matrix_translation` | 4.1 | `tests/transform.tcyr:61` |
+| `src/scene.rs` | `global_transform_default` | 4.1 | `tests/transform.tcyr:61` |
+| `src/scene.rs` | `propagate_transforms_basic` | 4.1 | `tests/transform.tcyr:112` |
+| `src/scene.rs` | `propagate_transforms_hierarchy` | 4.1 | `tests/transform.tcyr:112` |
+| `src/scene.rs` | `propagate_transforms_no_transform` | 4.1 | `tests/transform.tcyr:112` |
+| `src/scene.rs` | `transform_as_component` | 4.1 | `tests/transform.tcyr:61` |
+| `src/scene.rs` | `set_parent_rejects_cycles_and_dead_entities` | 4.1 | `tests/hierarchy.tcyr:92` |
+| `src/scene.rs` | `despawn_recursive_takes_the_whole_subtree` | 4.1 | `tests/hierarchy.tcyr:138` |
+| `src/scene.rs` | `transforms_propagate_below_plain_root` | 4.1 | `tests/transform.tcyr:113` |
+| `src/scene.rs` | `transforms_propagate_through_deep_hierarchy` | 4.1 | `tests/transform.tcyr:196` |
 | `src/scene.rs` | `instance_scene_with_dead_parent_spawns_nothing` | 4.2 |  |
 | `src/scene.rs` | `save_keeps_children_once` | 4.3 |  |
 | `src/scene.rs` | `save_uses_transform_without_position` | 4.3 |  |
@@ -1554,27 +1554,27 @@
 | `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:65` |
 | `src/scene.rs` | `PrefabDef::json` | 4.2 |  |
 | `src/scene.rs` | `Position` | 4.2 |  |
-| `src/scene.rs` | `Transform` | 4.1 |  |
-| `src/scene.rs` | `Transform::default` | 4.1 |  |
-| `src/scene.rs` | `Transform::from_position` | 4.1 |  |
-| `src/scene.rs` | `Transform::with_rotation` | 4.1 |  |
-| `src/scene.rs` | `Transform::with_scale` | 4.1 |  |
-| `src/scene.rs` | `Transform::matrix` | 4.1 |  |
-| `src/scene.rs` | `GlobalTransform` | 4.1 |  |
-| `src/scene.rs` | `GlobalTransform::default` | 4.1 |  |
-| `src/scene.rs` | `propagate_transforms` | 4.1 |  |
+| `src/scene.rs` | `Transform` | 4.1 | `src/transform.cyr:18` |
+| `src/scene.rs` | `Transform::default` | 4.1 | `src/transform.cyr:31` |
+| `src/scene.rs` | `Transform::from_position` | 4.1 | `src/transform.cyr:39` |
+| `src/scene.rs` | `Transform::with_rotation` | 4.1 | `src/transform.cyr:48` |
+| `src/scene.rs` | `Transform::with_scale` | 4.1 | `src/transform.cyr:58` |
+| `src/scene.rs` | `Transform::matrix` | 4.1 | `src/transform.cyr:291` |
+| `src/scene.rs` | `GlobalTransform` | 4.1 | `src/transform.cyr:22` |
+| `src/scene.rs` | `GlobalTransform::default` | 4.1 | `src/transform.cyr:67` |
+| `src/scene.rs` | `propagate_transforms` | 4.1 | `src/transform.cyr:510` |
 | `src/scene.rs` | `Name` | 4.2 |  |
 | `src/scene.rs` | `LightComponent` | 4.2 |  |
 | `src/scene.rs` | `Tags` | 4.2 |  |
-| `src/scene.rs` | `Parent` | 4.1 |  |
-| `src/scene.rs` | `Children` | 4.1 |  |
+| `src/scene.rs` | `Parent` | 4.1 | `src/hierarchy.cyr:11` |
+| `src/scene.rs` | `Children` | 4.1 | `src/hierarchy.cyr:16` |
 | `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:31` |
 | `src/scene.rs` | `Material::json` | 4.2 | `src/scene.cyr:31` |
 | `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:106` |
 | `src/scene.rs` | `Material::to_material_uniforms` | 8.1 |  |
-| `src/scene.rs` | `set_parent` | 4.1 |  |
-| `src/scene.rs` | `despawn_recursive` | 4.1 |  |
-| `src/scene.rs` | `remove_parent` | 4.1 |  |
+| `src/scene.rs` | `set_parent` | 4.1 | `src/hierarchy.cyr:93` |
+| `src/scene.rs` | `despawn_recursive` | 4.1 | `src/hierarchy.cyr:131` |
+| `src/scene.rs` | `remove_parent` | 4.1 | `src/hierarchy.cyr:111` |
 | `src/scene.rs` | `load_scene` | 4.2 | `src/scene.cyr:22` |
 | `src/scene.rs` | `load_scene_file` | 4.2 |  |
 | `src/scene.rs` | `validate_scene` | 4.2 |  |
@@ -1797,7 +1797,7 @@
 | `benches/engine.rs` | `scheduler/run_4_systems` | 11.1 | `tests/scheduler.bcyr:2` |
 | `benches/engine.rs` | `scheduler/run_10_systems` | 11.1 | `tests/scheduler.bcyr:2` |
 | `benches/engine.rs` | `hierarchy/spawn_10_with_children` | 11.1 |  |
-| `benches/engine.rs` | `hierarchy/propagate_1000_transforms` | 11.1 |  |
+| `benches/engine.rs` | `hierarchy/propagate_1000_transforms` | 11.1 | `tests/hierarchy.bcyr:2` |
 | `benches/engine.rs` | `resources/get_resource` | 11.1 | `tests/events.bcyr:3` |
 | `benches/engine.rs` | `resources/get_resource_mut` | 11.1 | `tests/events.bcyr:3` |
 | `benches/engine.rs` | `reload/diff_update_10` | 11.1 |  |

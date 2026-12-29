@@ -1,0 +1,157 @@
+# hierarchy.cyr — entities that hang on others: a sword on a hand, the hand on a figure.
+#
+#     kiran_set_parent(world, sword, hand, &err)?;          # it goes where the hand goes
+#     kiran_despawn_tree(world, figure, &err)?;             # with all that hangs on it
+#
+# Each entity has one parent at most, in its KiranParent, and a parent has the list of its children. The functions
+# here keep the two in step. Who writes a KiranParent by hand is moved along by kiran_propagate_transforms all the
+# same, but is on no list, and kiran_despawn_tree doesn't find it.
+
+# On whom an entity hangs. The parent may be gone; then it hangs on nobody.
+# rust src/scene.rs: Parent
+struct KiranParent { entity; }
+
+# Who hangs on an entity: a vec of their ids, in the order in which they came. One of them counts only if it names
+# this entity as its parent.
+# rust src/scene.rs: Children
+struct KiranChildren { list; }
+
+# Gives the list back.
+fn _kiran_children_drop(c: *KiranChildren): i64 {
+    vec_free_a(fl_allocator(), c.list);
+    c.list = 0;
+    return 0;
+}
+
+# A component.
+impl KiranComponent for KiranParent { fn component_name(self): cstring { return "KiranParent"; } }
+impl KiranComponent for KiranChildren {
+    # Its name.
+    fn component_name(self): cstring { return "KiranChildren"; }
+    # What gives the list back.
+    fn component_drop(self): i64 { return &_kiran_children_drop; }
+}
+
+# Whether `child` is there and names `parent` as its parent.
+#must_use
+fn _kiran_is_child_of(w: *KiranWorld, child, parent): i64 {
+    var p: *KiranParent = kiran_get<KiranParent>(w, child);
+    if (p == 0) { return 0; }
+    return p.entity == parent;
+}
+
+# Whether `above` is the parent of `entity`, or one of that one's, and so on. Parents may have been written by hand
+# and go round in a circle, so the way up ends after as many steps as there are entities.
+#must_use
+fn _kiran_hangs_on(w: *KiranWorld, entity, above): i64 {
+    for (var n = kiran_entity_count(w); n > 0; n = n - 1) {
+        var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+        if (p == 0) { return 0; }
+        if (p.entity == above) { return 1; }
+        entity = p.entity;
+    }
+    return 0;
+}
+
+# Fails because `child` can't hang on `parent`.
+fn _kiran_fail_circle(err: *KiranError, child, parent): Result {
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, KIRAN_ERR_SCENE, &t);
+        err.entity = child;
+        _kiran_text_cstr(&t, "entity ");
+        _kiran_text_entity(&t, child);
+        if (child == parent) { _kiran_text_cstr(&t, " can't hang on itself"); } else {
+            _kiran_text_cstr(&t, " can't hang on ");
+            _kiran_text_entity(&t, parent);
+            _kiran_text_cstr(&t, ", which hangs on it");
+        }
+    }
+    return Err(KIRAN_ERR_SCENE);
+}
+
+# The list of who hangs on `parent`, made if need be, with room for one more: `Ok` with it, or `Err` without memory.
+fn _kiran_children_need(w: *KiranWorld, parent, err: *KiranError): Result {
+    var a = fl_allocator();
+    var c: *KiranChildren = kiran_get<KiranChildren>(w, parent);
+    if (c == 0) {
+        var new = KiranChildren { vec_with_capacity_a(a, 4) };
+        if (new.list == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set(w, parent, &new, err);
+        if (t == Ok) { return Ok(new.list); }
+        _kiran_children_drop(&new);
+        return Err(v);
+    }
+    if (vec_len(c.list) < vec_cap(c.list)) { return Ok(c.list); }
+    if (vec_reserve_a(a, c.list, vec_len(c.list) + 4) < 0) { return _kiran_fail_memory(err); }
+    return Ok(c.list);
+}
+
+# Lets `child` hang on `parent`, as the last one on its list, and no longer on whom it did before. `Ok` with the
+# child; `Err` when one of the two isn't there, when the child would hang on itself, straight or by way of others, or
+# without memory. Then nothing has changed.
+# rust src/scene.rs: set_parent
+fn kiran_set_parent(w: *KiranWorld, child, parent, err: *KiranError): Result {
+    _kiran_entities_need(_kiran_world_entities(w), child, err)?;
+    _kiran_entities_need(_kiran_world_entities(w), parent, err)?;
+    if (child == parent || _kiran_hangs_on(w, parent, child) == 1) { return _kiran_fail_circle(err, child, parent); }
+    # First whatever can fail.
+    var list = _kiran_children_need(w, parent, err)?;
+    var one = KiranParent { parent };
+    var s: *KiranStore = _kiran_store(
+        _kiran_stores_need(_kiran_world_components(w), one.component_name(), sizeof(KiranParent), 0, err)?);
+    if (_kiran_store_reserve(s, kiran_entity_index(child)) == 0) { return _kiran_fail_memory(err); }
+    kiran_remove_parent(w, child);
+    vec_push(list, child);
+    kiran_set(w, child, &one, err)?;
+    return Ok(child);
+}
+
+# Lets `child` hang on nobody. Returns whether it hung on somebody.
+# rust src/scene.rs: remove_parent
+fn kiran_remove_parent(w: *KiranWorld, child): i64 {
+    var p: *KiranParent = kiran_get<KiranParent>(w, child);
+    if (p == 0) { return 0; }
+    var c: *KiranChildren = kiran_get<KiranChildren>(w, p.entity);
+    if (c != 0) {
+        var kept = 0;
+        for (var i = 0; i < vec_len(c.list); i += 1) {
+            if (vec_get(c.list, i) == child) { continue; }
+            vec_set(c.list, kept, vec_get(c.list, i));
+            kept = kept + 1;
+        }
+        vec_truncate(c.list, kept);
+    }
+    return kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0));
+}
+
+# Takes an entity out of the world with all that hangs on it, and off the list of its parent. kiran_despawn knows
+# nothing of all this, and leaves the children with a parent that is gone. `Ok` with how many went, or `Err` when the
+# entity isn't there. It needs no memory.
+# rust src/scene.rs: despawn_recursive
+fn kiran_despawn_tree(w: *KiranWorld, entity, err: *KiranError): Result {
+    _kiran_entities_need(_kiran_world_entities(w), entity, err)?;
+    kiran_remove_parent(w, entity);
+    # From child to child down to one that has none, which goes; then on from its parent. That finds its own way back
+    # and needs no list, and as the entity itself hangs on nobody any more, it can't go round in a circle.
+    var many = 0;
+    var at = entity;
+    while (1 == 1) {
+        var c: *KiranChildren = kiran_get<KiranChildren>(w, at);
+        if (c != 0 && vec_len(c.list) > 0) {
+            var child = vec_pop(c.list);
+            if (_kiran_is_child_of(w, child, at) == 1) { at = child; }
+            continue;
+        }
+        var up = KIRAN_ENTITY_NONE;
+        if (at != entity) {
+            var p: *KiranParent = kiran_get<KiranParent>(w, at);
+            up = p.entity;
+        }
+        kiran_despawn(w, at, err)?;
+        many = many + 1;
+        if (at == entity) { return Ok(many); }
+        at = up;
+    }
+    return Ok(many);
+}
