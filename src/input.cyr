@@ -1,0 +1,550 @@
+# input.cyr — what the player does: keys, the mouse, a gamepad, touches and text. A window tells kiran of each thing
+# as it happens, and the game asks when it needs to know.
+#
+#     kiran_input_process(input, KiranKeyPressed(KIRAN_KEY_W), &err)?;                 # from the window
+#     ...
+#     if (kiran_is_key_pressed(input, KIRAN_KEY_W) == 1) { ... }                       # it is held
+#     if (kiran_is_key_just_pressed(input, KIRAN_KEY_SPACE) == 1) { ... }              # in this frame
+#     ...
+#     kiran_input_clear_frame(input);                                                  # when a frame begins
+#
+# "Just" pressed is what was pressed since the frame began, also when it was let go again before anybody asked.
+
+# ── what there is ────────────────────
+
+# A key, by the number that keyboards give it: its usage in the HID Usage Tables 1.4, page 0x07. bhumi and setu send
+# these numbers, and cylander's cyl_usage makes them of Linux's keycodes. A key is a place on the keyboard: the one
+# that has an A on it on a US keyboard. Others than these are counted as well, from 1 to 255. As JSON they have
+# 1.1.0's names.
+# rust src/input.rs: KeyCode, KeyCode::json
+#derive(Serialize, names = "A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, Key0, Enter, Escape, Backspace, Tab, Space, Minus, Equals, LeftBracket, RightBracket, Backslash, Semicolon, Apostrophe, Grave, Comma, Period, Slash, CapsLock, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, Insert, Home, PageUp, Delete, End, PageDown, Right, Left, Down, Up, LCtrl, LShift, LAlt, LSuper, RCtrl, RShift, RAlt, RSuper")
+enum KiranKey {
+    KIRAN_KEY_A = 0x04; KIRAN_KEY_B = 0x05; KIRAN_KEY_C = 0x06; KIRAN_KEY_D = 0x07; KIRAN_KEY_E = 0x08;
+    KIRAN_KEY_F = 0x09; KIRAN_KEY_G = 0x0A; KIRAN_KEY_H = 0x0B; KIRAN_KEY_I = 0x0C; KIRAN_KEY_J = 0x0D;
+    KIRAN_KEY_K = 0x0E; KIRAN_KEY_L = 0x0F; KIRAN_KEY_M = 0x10; KIRAN_KEY_N = 0x11; KIRAN_KEY_O = 0x12;
+    KIRAN_KEY_P = 0x13; KIRAN_KEY_Q = 0x14; KIRAN_KEY_R = 0x15; KIRAN_KEY_S = 0x16; KIRAN_KEY_T = 0x17;
+    KIRAN_KEY_U = 0x18; KIRAN_KEY_V = 0x19; KIRAN_KEY_W = 0x1A; KIRAN_KEY_X = 0x1B; KIRAN_KEY_Y = 0x1C;
+    KIRAN_KEY_Z = 0x1D;
+    # The digits above the letters.
+    KIRAN_KEY_1 = 0x1E; KIRAN_KEY_2 = 0x1F; KIRAN_KEY_3 = 0x20; KIRAN_KEY_4 = 0x21; KIRAN_KEY_5 = 0x22;
+    KIRAN_KEY_6 = 0x23; KIRAN_KEY_7 = 0x24; KIRAN_KEY_8 = 0x25; KIRAN_KEY_9 = 0x26; KIRAN_KEY_0 = 0x27;
+    KIRAN_KEY_ENTER = 0x28; KIRAN_KEY_ESCAPE = 0x29; KIRAN_KEY_BACKSPACE = 0x2A; KIRAN_KEY_TAB = 0x2B;
+    KIRAN_KEY_SPACE = 0x2C; KIRAN_KEY_MINUS = 0x2D; KIRAN_KEY_EQUALS = 0x2E; KIRAN_KEY_LEFT_BRACKET = 0x2F;
+    KIRAN_KEY_RIGHT_BRACKET = 0x30; KIRAN_KEY_BACKSLASH = 0x31; KIRAN_KEY_SEMICOLON = 0x33;
+    KIRAN_KEY_APOSTROPHE = 0x34; KIRAN_KEY_GRAVE = 0x35; KIRAN_KEY_COMMA = 0x36; KIRAN_KEY_PERIOD = 0x37;
+    KIRAN_KEY_SLASH = 0x38; KIRAN_KEY_CAPS_LOCK = 0x39;
+    KIRAN_KEY_F1 = 0x3A; KIRAN_KEY_F2 = 0x3B; KIRAN_KEY_F3 = 0x3C; KIRAN_KEY_F4 = 0x3D; KIRAN_KEY_F5 = 0x3E;
+    KIRAN_KEY_F6 = 0x3F; KIRAN_KEY_F7 = 0x40; KIRAN_KEY_F8 = 0x41; KIRAN_KEY_F9 = 0x42; KIRAN_KEY_F10 = 0x43;
+    KIRAN_KEY_F11 = 0x44; KIRAN_KEY_F12 = 0x45;
+    KIRAN_KEY_INSERT = 0x49; KIRAN_KEY_HOME = 0x4A; KIRAN_KEY_PAGE_UP = 0x4B; KIRAN_KEY_DELETE = 0x4C;
+    KIRAN_KEY_END = 0x4D; KIRAN_KEY_PAGE_DOWN = 0x4E;
+    KIRAN_KEY_RIGHT = 0x4F; KIRAN_KEY_LEFT = 0x50; KIRAN_KEY_DOWN = 0x51; KIRAN_KEY_UP = 0x52;
+    KIRAN_KEY_LEFT_CTRL = 0xE0; KIRAN_KEY_LEFT_SHIFT = 0xE1; KIRAN_KEY_LEFT_ALT = 0xE2; KIRAN_KEY_LEFT_SUPER = 0xE3;
+    KIRAN_KEY_RIGHT_CTRL = 0xE4; KIRAN_KEY_RIGHT_SHIFT = 0xE5; KIRAN_KEY_RIGHT_ALT = 0xE6;
+    KIRAN_KEY_RIGHT_SUPER = 0xE7;
+}
+
+# A button of the mouse, by its number in the same tables, page 0x09.
+# rust src/input.rs: MouseButton, MouseButton::json
+#derive(Serialize, names = "Left, Right, Middle, Back, Forward")
+enum KiranMouseButton {
+    KIRAN_MOUSE_LEFT = 1; KIRAN_MOUSE_RIGHT = 2; KIRAN_MOUSE_MIDDLE = 3; KIRAN_MOUSE_BACK = 4; KIRAN_MOUSE_FORWARD = 5;
+}
+
+# A button of a gamepad, by where it is: south is A or a cross, east B or a circle, west X or a square, and north Y or
+# a triangle. The sticks can be pressed as well.
+# rust src/input.rs: GamepadButton, GamepadButton::json
+#derive(Serialize, names = "South, East, West, North, DPadUp, DPadDown, DPadLeft, DPadRight, LeftBumper, RightBumper, LeftStick, RightStick, Start, Select, Home")
+enum KiranGamepadButton {
+    KIRAN_PAD_SOUTH = 1; KIRAN_PAD_EAST = 2; KIRAN_PAD_WEST = 3; KIRAN_PAD_NORTH = 4;
+    KIRAN_PAD_UP = 5; KIRAN_PAD_DOWN = 6; KIRAN_PAD_LEFT = 7; KIRAN_PAD_RIGHT = 8;
+    KIRAN_PAD_LEFT_BUMPER = 9; KIRAN_PAD_RIGHT_BUMPER = 10; KIRAN_PAD_LEFT_STICK = 11; KIRAN_PAD_RIGHT_STICK = 12;
+    KIRAN_PAD_START = 13; KIRAN_PAD_SELECT = 14; KIRAN_PAD_HOME = 15;
+}
+
+# What of a gamepad has a value from -1 to 1: the sticks, to the right and up or down, and the triggers.
+# rust src/input.rs: GamepadAxis, GamepadAxis::json
+#derive(Serialize, names = "LeftStickX, LeftStickY, RightStickX, RightStickY, LeftTrigger, RightTrigger")
+enum KiranGamepadAxis {
+    KIRAN_AXIS_LEFT_X = 1; KIRAN_AXIS_LEFT_Y = 2; KIRAN_AXIS_RIGHT_X = 3; KIRAN_AXIS_RIGHT_Y = 4;
+    KIRAN_AXIS_LEFT_TRIGGER = 5; KIRAN_AXIS_RIGHT_TRIGGER = 6;
+}
+
+# What a finger does.
+# rust src/input.rs: TouchPhase, TouchPhase::json
+#derive(Serialize, names = "Started, Moved, Ended, Cancelled")
+enum KiranTouchPhase {
+    KIRAN_TOUCH_STARTED = 1; KIRAN_TOUCH_MOVED = 2; KIRAN_TOUCH_ENDED = 3;
+    # The system has taken it away.
+    KIRAN_TOUCH_CANCELLED = 4;
+}
+
+const _KIRAN_KEYS = 256;                                   # and with them the numbers of buttons
+const _KIRAN_PAD_LAST = 15;
+const _KIRAN_AXES = 7;                                     # with the one that there isn't, 0
+
+# ── what happens ────────────────────
+
+# Where the mouse is.
+#derive(Serialize, serde_floats)
+struct KiranMousePlace { x: f64; y: f64; }
+# How far the wheel was turned, sideways and up.
+#derive(Serialize, serde_floats)
+struct KiranScroll { dx: f64; dy: f64; }
+# The value that an axis has now.
+#derive(Serialize, serde_floats)
+struct KiranAxisValue { axis: KiranGamepadAxis; value: f64; }
+# A finger, by a number that it keeps for as long as it is there.
+#derive(Serialize, serde_floats)
+struct KiranTouch { id: u64; x: f64; y: f64; phase: KiranTouchPhase; }
+
+# Something that happened. It is a value and takes no memory: `KiranKeyPressed(KIRAN_KEY_W)`. As JSON it is 1.1.0's,
+# and a key, a button or an axis that there isn't is refused.
+# rust src/input.rs: InputEvent, InputEvent::json
+#derive(Serialize, serde_floats, validate = _kiran_input_event_check, names = "KeyPressed, KeyReleased, MouseMoved, MouseButtonPressed, MouseButtonReleased, MouseScroll, GamepadButtonPressed, GamepadButtonReleased, GamepadAxisMoved, Touch, TextInput, CursorLock")
+enum KiranInputEvent: union {
+    KiranKeyPressed(KiranKey) = 1;
+    KiranKeyReleased(KiranKey) = 2;
+    KiranMouseMoved(KiranMousePlace) = 3;
+    KiranMousePressed(KiranMouseButton) = 4;
+    KiranMouseReleased(KiranMouseButton) = 5;
+    KiranMouseScrolled(KiranScroll) = 6;
+    KiranPadPressed(KiranGamepadButton) = 7;
+    KiranPadReleased(KiranGamepadButton) = 8;
+    KiranAxisMoved(KiranAxisValue) = 9;
+    KiranTouched(KiranTouch) = 10;
+    # Text that was typed, a character or more.
+    KiranTyped(Str) = 11;
+    # Whether the cursor is held in the window, for a game that looks around with the mouse.
+    KiranCursorLocked(bool) = 12;
+}
+
+# The mouse is at (x, y) now.
+#must_use
+fn kiran_mouse_moved(x: f64, y: f64): KiranInputEvent {
+    var at = KiranMousePlace { x, y };
+    return KiranMouseMoved(at);
+}
+# The wheel was turned.
+#must_use
+fn kiran_mouse_scrolled(dx: f64, dy: f64): KiranInputEvent {
+    var by = KiranScroll { dx, dy };
+    return KiranMouseScrolled(by);
+}
+# An axis has this value now.
+#must_use
+fn kiran_axis_moved(axis, value: f64): KiranInputEvent {
+    var a = KiranAxisValue { axis, value };
+    return KiranAxisMoved(a);
+}
+# A finger is at (x, y) now, or was.
+#must_use
+fn kiran_touched(id, x: f64, y: f64, phase): KiranInputEvent {
+    var t = KiranTouch { id, x, y, phase };
+    return KiranTouched(t);
+}
+
+# Whether x is a number.
+#inline
+fn _kiran_finite(x: f64): i64 { return x - x == 0.0; }
+
+# Whether what an event speaks of is there, and its numbers are some: 0 if so. The end of a touch counts wherever it
+# was, or the finger would stay for ever.
+fn _kiran_input_event_check(e: *KiranInputEvent): i64 {
+    var right = 1;
+    match e {
+        KiranKeyPressed(key) => { right = key > 0 && key < _KIRAN_KEYS; }
+        KiranKeyReleased(key) => { right = key > 0 && key < _KIRAN_KEYS; }
+        KiranMouseMoved(at) => { right = _kiran_finite(at.x) & _kiran_finite(at.y); }
+        KiranMousePressed(b) => { right = b > 0 && b <= KIRAN_MOUSE_FORWARD; }
+        KiranMouseReleased(b) => { right = b > 0 && b <= KIRAN_MOUSE_FORWARD; }
+        KiranMouseScrolled(by) => { right = _kiran_finite(by.dx) & _kiran_finite(by.dy); }
+        KiranPadPressed(b) => { right = b > 0 && b <= _KIRAN_PAD_LAST; }
+        KiranPadReleased(b) => { right = b > 0 && b <= _KIRAN_PAD_LAST; }
+        KiranAxisMoved(a) => { right = a.axis > 0 && a.axis < _KIRAN_AXES && _kiran_finite(a.value) == 1; }
+        KiranTouched(t) => {
+            right = t.phase >= KIRAN_TOUCH_STARTED && t.phase <= KIRAN_TOUCH_CANCELLED;
+            if (t.phase < KIRAN_TOUCH_ENDED) { right = right & _kiran_finite(t.x) & _kiran_finite(t.y); }
+        }
+        KiranTyped(text) => { right = text != 0; }
+        KiranCursorLocked(on) => { right = 1; }
+        _ => { right = 0; }
+    }
+    return right == 0;
+}
+
+# ── the state ────────────────────
+
+# What is held, what was just pressed and what was just let go: a bit for each number.
+struct KiranHeld { now: i64[4]; down: i64[4]; up: i64[4]; }
+
+# The state of a keyboard, a mouse, a gamepad and a touch screen. `axes` are by their numbers; `over` and `under` have
+# a bit for each that went past 0.5 or -0.5 since the frame began. The mouse was at `from` when it did, or where it
+# was first seen. `touches` is `touched` KiranTouch in the order in which they came, with room for `touch_room`;
+# `text` is `typed` bytes, and the last word is in what the player is.
+# rust src/input.rs: InputState
+struct KiranInput {
+    keys: KiranHeld; mouse: KiranHeld; pad: KiranHeld;
+    axes: f64[_KIRAN_AXES]; over; under;
+    x: f64; y: f64; from_x: f64; from_y: f64; seen;
+    scroll_x: KiranSum64; scroll_y: KiranSum64; scrolled;
+    touches: *KiranTouch; touched; touch_room;
+    text; typed; text_room;
+    locked; context: Str;
+}
+
+# The three groups.
+#inline
+fn _kiran_input_keys(i: *KiranInput): *KiranHeld {
+    var p = i;
+    return p + offsetof(KiranInput, keys);
+}
+#inline
+fn _kiran_input_mouse(i: *KiranInput): *KiranHeld {
+    var p = i;
+    return p + offsetof(KiranInput, mouse);
+}
+#inline
+fn _kiran_input_pad(i: *KiranInput): *KiranHeld {
+    var p = i;
+    return p + offsetof(KiranInput, pad);
+}
+
+# The two sums of the wheel.
+#inline
+fn _kiran_input_scroll_x(i: *KiranInput): *KiranSum64 {
+    var p = i;
+    return p + offsetof(KiranInput, scroll_x);
+}
+#inline
+fn _kiran_input_scroll_y(i: *KiranInput): *KiranSum64 {
+    var p = i;
+    return p + offsetof(KiranInput, scroll_y);
+}
+
+# Begins with nothing held, and the mouse at (0, 0). It takes no memory.
+# rust src/input.rs: InputState::new, InputState::default
+fn kiran_input_init(i: *KiranInput): i64 { return memset(i, 0, sizeof(KiranInput)); }
+
+# Gives its memory back, and begins anew.
+fn kiran_input_drop(i: *KiranInput): i64 {
+    if (i.touches != 0) { fl_free(i.touches); }
+    if (i.text != 0) { fl_free(i.text); }
+    _kiran_text_free(i.context);
+    return kiran_input_init(i);
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranInput {
+    # Its name.
+    fn component_name(self): cstring { return "KiranInput"; }
+    # What gives its memory back.
+    fn component_drop(self): i64 { return &kiran_input_drop; }
+}
+
+# Number n is held from now on. One that is held already isn't pressed once more.
+fn _kiran_held_press(h: *KiranHeld, n): i64 {
+    var bit = 1 << (n & 63);
+    n = n >> 6;
+    if ((h.now[n] & bit) == 0) { h.down[n] = h.down[n] | bit; }
+    h.now[n] = h.now[n] | bit;
+    return 1;
+}
+
+# Number n is let go.
+fn _kiran_held_release(h: *KiranHeld, n): i64 {
+    var bit = 1 << (n & 63);
+    n = n >> 6;
+    h.now[n] = h.now[n] & ~bit;
+    h.up[n] = h.up[n] | bit;
+    return 1;
+}
+
+# A new frame: nothing was just pressed or let go.
+fn _kiran_held_frame(h: *KiranHeld): i64 {
+    for (var k = 0; k < 4; k += 1) {
+        h.down[k] = 0;
+        h.up[k] = 0;
+    }
+    return 0;
+}
+
+# An axis has this value now, or the nearest one from -1 to 1.
+fn _kiran_input_axis(i: *KiranInput, axis, value: f64): i64 {
+    if (value > 1.0) { value = 1.0; }
+    if (value < -1.0) { value = -1.0; }
+    if (value > 0.5 && i.axes[axis] <= 0.5) { i.over = i.over | (1 << axis); }
+    if (value < -0.5 && i.axes[axis] >= -0.5) { i.under = i.under | (1 << axis); }
+    i.axes[axis] = value;
+    return 1;
+}
+
+# A buffer of the freelist's that is twice as large as `room` and has at least `need`, with the first `used` bytes of
+# `old`, which is given back; or 0, and `old` stays.
+#must_use
+fn _kiran_grown(old, used, room, need): i64 {
+    room = room * 2;
+    if (room < need) { room = need; }
+    var p = fl_alloc(room);
+    if (p == 0) { return 0; }
+    if (old != 0) {
+        memcpy(p, old, used);
+        fl_free(old);
+    }
+    return p;
+}
+
+# A finger moves, comes or goes.
+fn _kiran_input_touch(i: *KiranInput, t: *KiranTouch, err: *KiranError): Result {
+    var one: *KiranTouch = kiran_touch(i, t.id);
+    if (t.phase >= KIRAN_TOUCH_ENDED) {
+        if (one == 0) { return Ok(1); }
+        var p = one;
+        var end = i.touches;
+        end = end + i.touched * sizeof(KiranTouch);
+        memmove(p, p + sizeof(KiranTouch), end - p - sizeof(KiranTouch));
+        i.touched = i.touched - 1;
+        return Ok(1);
+    }
+    if (one == 0) {
+        if (i.touched == i.touch_room) {
+            var size = sizeof(KiranTouch);
+            var p = _kiran_grown(i.touches, i.touched * size, i.touch_room * size, 8 * size);
+            if (p == 0) { return _kiran_fail_memory(err); }
+            i.touches = p;
+            i.touch_room = i.touch_room * 2;
+            if (i.touch_room == 0) { i.touch_room = 8; }
+        }
+        i.touched = i.touched + 1;
+        one = kiran_touch_at(i, i.touched - 1);
+    }
+    memcpy(one, t, sizeof(KiranTouch));
+    return Ok(1);
+}
+
+# Text is typed.
+fn _kiran_input_type(i: *KiranInput, text: Str, err: *KiranError): Result {
+    var n = str_len(text);
+    if (i.typed + n > i.text_room) {
+        var need = i.typed + n + 32;
+        var p = _kiran_grown(i.text, i.typed, i.text_room, need);
+        if (p == 0) { return _kiran_fail_memory(err); }
+        i.text = p;
+        i.text_room = i.text_room * 2;
+        if (i.text_room < need) { i.text_room = need; }
+    }
+    memcpy(i.text + i.typed, str_data(text), n);
+    i.typed = i.typed + n;
+    return Ok(1);
+}
+
+# Takes note of what has happened. `Ok(1)`, or `Ok(0)` for what is passed over: a key, a button or an axis that there
+# isn't, or a number that is none, but for the end of a touch, which counts wherever it was. `Err` without memory,
+# which only a new finger and text need.
+# rust src/input.rs: InputState::process_event
+fn kiran_input_process(i: *KiranInput, e: KiranInputEvent, err: *KiranError): Result {
+    if (_kiran_input_event_check(&e) != 0) {
+        #ifdef KIRAN_LOGGING
+        var told: KiranEvent;
+        _kiran_event(&told, SK_WARN, "kiran::input", "an event is passed over: it has no such key, or no such number");
+        _kiran_event_int(&told, "kind", e.tag);
+        _kiran_event_end(&told);
+        #endif
+        return Ok(0);
+    }
+    match e {
+        KiranKeyPressed(key) => { _kiran_held_press(_kiran_input_keys(i), key); }
+        KiranKeyReleased(key) => { _kiran_held_release(_kiran_input_keys(i), key); }
+        KiranMouseMoved(at) => {
+            i.x = at.x;
+            i.y = at.y;
+            if (i.seen == 0) {
+                i.from_x = at.x;
+                i.from_y = at.y;
+                i.seen = 1;
+            }
+        }
+        KiranMousePressed(b) => { _kiran_held_press(_kiran_input_mouse(i), b); }
+        KiranMouseReleased(b) => { _kiran_held_release(_kiran_input_mouse(i), b); }
+        KiranMouseScrolled(by) => {
+            _kiran_sum64_add(_kiran_input_scroll_x(i), by.dx);
+            _kiran_sum64_add(_kiran_input_scroll_y(i), by.dy);
+            i.scrolled = 1;
+        }
+        KiranPadPressed(b) => { _kiran_held_press(_kiran_input_pad(i), b); }
+        KiranPadReleased(b) => { _kiran_held_release(_kiran_input_pad(i), b); }
+        KiranAxisMoved(a) => { _kiran_input_axis(i, a.axis, a.value); }
+        KiranTouched(t) => { return _kiran_input_touch(i, t, err); }
+        KiranTyped(text) => { return _kiran_input_type(i, text, err); }
+        KiranCursorLocked(on) => { i.locked = on != 0; }
+    }
+    return Ok(1);
+}
+
+# Begins a frame: nothing is just pressed or just let go any more, the mouse and the wheel haven't moved, and nothing
+# is typed. What is held stays held.
+# rust src/input.rs: InputState::clear_frame
+fn kiran_input_clear_frame(i: *KiranInput): i64 {
+    _kiran_held_frame(_kiran_input_keys(i));
+    _kiran_held_frame(_kiran_input_mouse(i));
+    _kiran_held_frame(_kiran_input_pad(i));
+    i.over = 0;
+    i.under = 0;
+    i.from_x = i.x;
+    i.from_y = i.y;
+    i.typed = 0;
+    if (i.scrolled == 0) { return 0; }
+    _kiran_sum64_clear(_kiran_input_scroll_x(i));
+    _kiran_sum64_clear(_kiran_input_scroll_y(i));
+    i.scrolled = 0;
+    return 0;
+}
+
+# ── asking ────────────────────
+
+# Whether number n has its bit at `bits`.
+#must_use
+fn _kiran_bit(bits: *i64, n): i64 {
+    if (n < 0 || n >= _KIRAN_KEYS) { return 0; }
+    return (bits[n >> 6] >> (n & 63)) & 1;
+}
+# Whether number n of a group is held, was just pressed, or was just let go.
+#must_use
+fn _kiran_held(h: *KiranHeld, n): i64 { return _kiran_bit(h, n); }
+#must_use
+fn _kiran_held_down(h: *KiranHeld, n): i64 {
+    var p = h;
+    return _kiran_bit(p + offsetof(KiranHeld, down), n);
+}
+#must_use
+fn _kiran_held_up(h: *KiranHeld, n): i64 {
+    var p = h;
+    return _kiran_bit(p + offsetof(KiranHeld, up), n);
+}
+
+# Whether a key is held.
+# rust src/input.rs: InputState::is_key_pressed
+#must_use
+fn kiran_is_key_pressed(i: *KiranInput, key): i64 { return _kiran_held(_kiran_input_keys(i), key); }
+# Whether it was pressed in this frame.
+# rust src/input.rs: InputState::is_key_just_pressed
+#must_use
+fn kiran_is_key_just_pressed(i: *KiranInput, key): i64 { return _kiran_held_down(_kiran_input_keys(i), key); }
+# Whether it was let go in this frame.
+# rust src/input.rs: InputState::is_key_just_released
+#must_use
+fn kiran_is_key_just_released(i: *KiranInput, key): i64 { return _kiran_held_up(_kiran_input_keys(i), key); }
+
+# The same of a button of the mouse.
+# rust src/input.rs: InputState::is_mouse_button_pressed
+#must_use
+fn kiran_is_mouse_button_pressed(i: *KiranInput, button): i64 { return _kiran_held(_kiran_input_mouse(i), button); }
+# See kiran_is_key_just_pressed.
+# rust src/input.rs: InputState::is_mouse_button_just_pressed
+#must_use
+fn kiran_is_mouse_button_just_pressed(i: *KiranInput, button): i64 {
+    return _kiran_held_down(_kiran_input_mouse(i), button);
+}
+# See kiran_is_key_just_released.
+# rust src/input.rs: InputState::is_mouse_button_just_released
+#must_use
+fn kiran_is_mouse_button_just_released(i: *KiranInput, button): i64 {
+    return _kiran_held_up(_kiran_input_mouse(i), button);
+}
+
+# The same of a button of the gamepad.
+# rust src/input.rs: InputState::is_gamepad_button_pressed
+#must_use
+fn kiran_is_gamepad_button_pressed(i: *KiranInput, button): i64 { return _kiran_held(_kiran_input_pad(i), button); }
+# See kiran_is_key_just_pressed.
+# rust src/input.rs: InputState::is_gamepad_button_just_pressed
+#must_use
+fn kiran_is_gamepad_button_just_pressed(i: *KiranInput, button): i64 {
+    return _kiran_held_down(_kiran_input_pad(i), button);
+}
+# See kiran_is_key_just_released.
+# rust src/input.rs: InputState::is_gamepad_button_just_released
+#must_use
+fn kiran_is_gamepad_button_just_released(i: *KiranInput, button): i64 {
+    return _kiran_held_up(_kiran_input_pad(i), button);
+}
+
+# The value of an axis, from -1 to 1. It is 0 until the axis moves, and for one that there isn't.
+# rust src/input.rs: InputState::gamepad_axis
+#must_use
+fn kiran_gamepad_axis(i: *KiranInput, axis): f64 {
+    if (axis < 0 || axis >= _KIRAN_AXES) { return 0.0; }
+    return i.axes[axis];
+}
+
+# Where the mouse is.
+# rust src/input.rs: InputState::mouse_position
+#must_use
+fn kiran_mouse_position(i: *KiranInput): (f64, f64) { return (i.x, i.y); }
+
+# How far the mouse has moved in this frame, rounded once, whatever way it took (C40). The first place where it is
+# seen is no way.
+# rust src/input.rs: InputState::mouse_delta
+#must_use
+fn kiran_mouse_delta(i: *KiranInput): (f64, f64) { return (i.x - i.from_x, i.y - i.from_y); }
+
+# How far the wheel was turned in this frame, all of it added up without any error (C41).
+# rust src/input.rs: InputState::scroll_delta
+#must_use
+fn kiran_scroll_delta(i: *KiranInput): (f64, f64) {
+    if (i.scrolled == 0) { return (0.0, 0.0); }
+    return (_kiran_sum64_f64(_kiran_input_scroll_x(i)), _kiran_sum64_f64(_kiran_input_scroll_y(i)));
+}
+
+# How many fingers there are.
+# rust src/input.rs: InputState::touches
+#must_use
+fn kiran_touch_count(i: *KiranInput): i64 { return i.touched; }
+
+# Finger number n, from 0 on, in the order in which they came, or 0. Its address is good until the next event.
+#must_use
+fn kiran_touch_at(i: *KiranInput, n): *KiranTouch {
+    if (n < 0 || n >= i.touched) { return _kiran_as<KiranTouch>(0); }
+    var p = i.touches;
+    return _kiran_as<KiranTouch>(p + n * sizeof(KiranTouch));
+}
+
+# The finger with this id, or 0.
+#must_use
+fn kiran_touch(i: *KiranInput, id): *KiranTouch {
+    for (var n = 0; n < i.touched; n += 1) {
+        var t: *KiranTouch = kiran_touch_at(i, n);
+        if (t.id == id) { return t; }
+    }
+    return _kiran_as<KiranTouch>(0);
+}
+
+# What was typed in this frame: how many bytes, and where they are, for a Str of them. They are good until the next
+# event.
+# rust src/input.rs: InputState::text_input
+#must_use
+fn kiran_text_input(i: *KiranInput): (i64, i64) { return (i.text, i.typed); }
+
+# Whether the cursor is held in the window.
+# rust src/input.rs: InputState::is_cursor_locked
+#must_use
+fn kiran_is_cursor_locked(i: *KiranInput): i64 { return i.locked; }
+
+# Says in what the player is, "menu" or "gameplay": a word of the game's own, which kiran only keeps. `Err` without
+# memory, and then it stays the one before.
+# rust src/input.rs: InputState::set_context
+fn kiran_input_set_context(i: *KiranInput, context: cstring, err: *KiranError): Result {
+    var given = Str { context, strlen(context) };
+    var own = _kiran_text_copy(&given);
+    if (own == 0) { return _kiran_fail_memory(err); }
+    _kiran_text_free(i.context);
+    i.context = own;
+    return Ok(1);
+}
+
+# In what the player is, or "" before anybody said it.
+#must_use
+fn kiran_input_context(i: *KiranInput): cstring {
+    if (i.context == 0) { return ""; }
+    return _kiran_text_c(i.context);
+}

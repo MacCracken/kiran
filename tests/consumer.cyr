@@ -49,6 +49,16 @@ fn main(): i64 {
         fl_free(z);
     }
     if (alloc_used() - used > 200 * 96) { return 12; }
+    # What a player's keys are, from JSON.
+    var keys = str_from("{\"bindings\":{\"jump\":[{\"Key\":\"Space\"}]}}");
+    for (var i = 0; i < 110; i += 1) {
+        if (i == 10) { used = alloc_used(); }
+        var actions: KiranActions;
+        y, z = kiran_actions_from_json(&actions, keys, &err);
+        if (y == Err) { return 13; }
+        kiran_actions_drop(&actions);
+    }
+    if (alloc_used() - used > 100 * 96) { return 14; }
     vec_free_a(fl_allocator(), roots);
     kiran_scene_free(scene);
     kiran_world_free(world);

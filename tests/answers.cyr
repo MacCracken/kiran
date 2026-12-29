@@ -248,6 +248,28 @@ fn turns(): i64 {
     return 1;
 }
 
+# The mouse and its wheel, along one axis. Returns 1 when the call was for one.
+fn inputs(): i64 {
+    var wheel = asked("input.scroll_delta");
+    if (wheel == 0 && asked("input.mouse_delta") == 0) { return 0; }
+    var i: KiranInput;
+    kiran_input_init(&i);
+    for (var k = 0; k < args; k += 1) {
+        # The other axis has to be the same.
+        var e: KiranInputEvent = kiran_mouse_moved(arg[k], arg[k]);
+        if (wheel == 1) { e = kiran_mouse_scrolled(arg[k], arg[k]); }
+        var t, v = kiran_input_process(&i, e, 0);
+        if (k == 0 && wheel == 0) { kiran_input_clear_frame(&i); }
+    }
+    var x, y = kiran_mouse_delta(&i);
+    if (wheel == 1) { x, y = kiran_scroll_delta(&i); }
+    if (_kiran_f64_bits(x) != _kiran_f64_bits(y)) { return put("i:0 i:0", 7) + 1; }
+    put("d:", 2);
+    put_hex(_kiran_f64_bits(x));
+    put(" ", 1);
+    return 1;
+}
+
 # A clock: what is due after each tick, or after all of them. Returns 1 when the call was for one.
 fn clocks(): i64 {
     var rate = asked("clock.steps_at_rate") | asked("clock.pending_at_rate");
@@ -443,7 +465,7 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        var known = sums() | wides() | scenes() | transforms() | turns();
+        var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
         if (known == 0 && clocks() == 0 && lists() == 0 && systems() == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;

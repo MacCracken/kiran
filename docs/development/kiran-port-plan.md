@@ -366,7 +366,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* `kiran check` and `kiran run` work on CYML and TOML scenes, and salai's three modules (`scene`, `world`, `render`) exist.
 
-- [ ] **5.1 Input.** *C36, C40, C41*
+- [x] **5.1 Input** (2026-12-29): keys by the numbers that windows send, the mouse, a gamepad, touches and text; actions, with their keys as JSON. *C36, C40, C41*
 - [ ] **5.2 Cameras and what they see.** *C1, C4, C15, C16, C18, C26, C37 to C39, C43 to C45, C49, C50, C52*
 - [ ] **5.3 Animation and gizmos.** *C6, C7, C13*
 - [ ] **5.4 Profiler and assets.** The two steps for textures write a line into the log, as in 1.1.0; hada takes them over in its release 0.6.0. *C30, C31, C35, C46 to C48*
@@ -473,6 +473,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L23 | cyrius | How many cores a program may run on. agnosai and mihi each have their own way, for Linux alone, and kiran's `kiran_cores` in `src/jobs.cyr` asks Windows as well | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
 | L24 | cyrius | Where an open file or folder really is. For Windows `lib/fs_win.cyr` has `win_handle_under`; for Linux there is nothing, nor a `realpath`, nor a name for the flag `O_PATH`. And on Windows a folder isn't "under" itself, for which kiran calls the private `_win_same_file`. kriya, hapi and mirshi each follow links by themselves. `src/files.cyr` asks `/proc/self/fd` | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
 | L25 | cyrius | `cyrius test --win` ends all that a finished suite leaves behind, and so also the wine server that it happened to start, on which other suites may still be running. They end with the code 0 and without their summary. A server that stays (`wineserver -p`) prevents it, as `scripts/gates.sh` has it | nothing | not filed: it is the tool's, so it is for the discussion of L4 |
+| L26 | cyrius | A `#derive(Serialize, names = "...")` can't be broken over several lines, and `cyrius lint` objects to one past 120 characters. The 83 keys take 500. `scripts/gates.sh` lets just such lines pass | nothing | not filed: it concerns the language, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

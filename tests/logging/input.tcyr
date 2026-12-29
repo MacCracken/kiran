@@ -1,0 +1,35 @@
+# input.tcyr — what is told of an event that can't be.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + (level == SK_WARN);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("events");
+    var i: KiranInput;
+    kiran_input_init(&i);
+    var t, v = kiran_input_process(&i, KiranKeyPressed(KIRAN_KEY_A), 0);
+    assert_eq(told, 0, "one that can be isn't told of");
+    t, v = kiran_input_process(&i, kiran_mouse_moved(F64_INFINITY, 0.0), 0);
+    assert_streq(&line, "kiran::input: an event is passed over: it has no such key, or no such number kind=3",
+        "but this one is");
+    t, v = kiran_input_process(&i, KiranKeyPressed(0), 0);
+    assert_eq(told, 2, "each time");
+    kiran_input_drop(&i);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

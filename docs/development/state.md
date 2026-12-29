@@ -48,7 +48,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **4.1 Transforms and hierarchy** | done 2026-12-29 |
 | **4.2 Reading scenes** | done 2026-12-29 |
 | **4.3 Writing scenes, hot reload** | done 2026-12-29 |
-| 5.1 to M11 | — |
+| **5.1 Input** | done 2026-12-29 |
+| 5.2 to M11 | — |
+
+### Phase 5.1, 2026-12-29
+
+- **Input** (`input.cyr`): a window tells kiran what happens, and the game asks. An event is a value and takes no memory; only new fingers and text need some.
+- **Actions** (`actions.cyr`): "jump", and the keys, buttons and sticks for it.
+- **Keys have the numbers that keyboards give them**: their usages in the HID tables. bhumi and setu send these, dhancha and crab read them, and cylander makes them of Linux's keycodes, so that a game needs no table. 1.1.0 had numbers of its own, which nobody saw. The buttons of a mouse are by the same tables.
+- **JSON** is the compiler's, with 1.1.0's names. The actions are a map by names that the game makes up, for which it has none; that part is put together of bayan's values. A key that there isn't is refused, with the action's name.
+- **Looked for first**: muharrir lets people change the keys of menus, and saves them as JSON, too. It knows typed characters and not what is held, no mouse and no gamepad. The games each have a table of their own for a few keys. None of it fits a game engine, and nothing else is there.
+- **Other than 1.1.0**: C36, C40 and C41. An event whose number is none, or whose key there isn't, is passed over, and the caller is told. Keys without a name in 1.1.0, such as those of a keypad, are counted by their numbers, but have no JSON. Text comes as text and not as single characters. Fingers are in the order in which they came (ADR 007).
+- **Tests**: 39 suites with 1,920 checks now, with all 33 Rust tests of this phase; 2,002 answers about the mouse and its wheel, none wrong; one more fuzzer, in which 90,000 events are held against a plain copy of the state. 75 mistakes on purpose: ten were left, eight of them gaps in the tests, now closed, and two that only cost time.
+- **Speed**, on a machine with a load of 10, against 1.1.0's last records: a key pressed and let go 91 ns (138), asked twice 22 (61), a new frame 55 (18), ten keys through two frames 0.9 µs (1.8), a button 149 ns (308). An action with three bindings takes 95 ns.
 
 ### Phase 4.3, 2026-12-29
 
@@ -259,7 +271,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-36 suites with 1,783 checks, the answers to the oracle, ten fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+39 suites with 1,920 checks, the answers to the oracle, eleven fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

@@ -1,0 +1,379 @@
+# actions.cyr — what a game wants the player to do, "jump", and the keys, buttons and sticks that do it.
+#
+#     kiran_actions_bind(actions, "jump", KiranBindKey(KIRAN_KEY_SPACE), &err)?;
+#     kiran_actions_bind(actions, "jump", KiranBindGamepad(KIRAN_PAD_SOUTH), &err)?;
+#     ...
+#     if (kiran_is_action_just_pressed(actions, "jump", input) == 1) { ... }
+
+# What does an action: a key, a button, or a stick or trigger that goes past half of its way, in the one direction or
+# the other. As JSON it is 1.1.0's: `{"Key":"Space"}`.
+# rust src/input.rs: InputBinding, InputBinding::json
+#derive(Serialize, names = "Key, Mouse, Gamepad, GamepadAxisPositive, GamepadAxisNegative")
+enum KiranInputBinding: union {
+    KiranBindKey(KiranKey) = 1;
+    KiranBindMouse(KiranMouseButton) = 2;
+    KiranBindGamepad(KiranGamepadButton) = 3;
+    KiranBindAxisPositive(KiranGamepadAxis) = 4;
+    KiranBindAxisNegative(KiranGamepadAxis) = 5;
+}
+
+# From here on a stick or a trigger counts as pressed, and from there on it has a value at all.
+const _KIRAN_AXIS_PRESSED = 0.5;
+const _KIRAN_AXIS_MOVED = 0.1;
+
+# An action: its name and `count` KiranInputBinding at `bindings`, in the order in which they were bound, with `room`.
+# rust src/input.rs: ActionName
+struct KiranAction { name: Str; bindings; count; room; }
+
+# The actions in the order in which they were first bound, a vec of the KiranAction, and by their names.
+# rust src/input.rs: ActionMap
+struct KiranActions { list; by_name; }
+
+# An address as an action.
+#inline
+fn _kiran_action(p): *KiranAction { return p; }
+
+# Begins without any. Returns 1, or 0 without memory.
+# rust src/input.rs: ActionMap::new, ActionMap::default
+#must_use
+fn kiran_actions_init(a: *KiranActions): i64 {
+    a.list = vec_with_capacity_a(fl_allocator(), 0);
+    a.by_name = map_new_str_a(fl_allocator());
+    if (a.list != 0 && a.by_name != 0) { return 1; }
+    kiran_actions_drop(a);
+    return 0;
+}
+
+# Gives the memory back.
+fn kiran_actions_drop(a: *KiranActions): i64 {
+    if (a.list != 0) {
+        for (var k = 0; k < vec_len(a.list); k += 1) { _kiran_action_free(_kiran_action(vec_get(a.list, k))); }
+    }
+    vec_free_a(fl_allocator(), a.list);
+    if (a.by_name != 0) { _kiran_map_free(a.by_name); }
+    a.list = 0;
+    a.by_name = 0;
+    return 0;
+}
+
+# Gives one back.
+fn _kiran_action_free(one: *KiranAction): i64 {
+    _kiran_text_free(one.name);
+    if (one.bindings != 0) { fl_free(one.bindings); }
+    return fl_free(one);
+}
+
+# They can be a resource of the world.
+impl KiranComponent for KiranActions {
+    # Their name.
+    fn component_name(self): cstring { return "KiranActions"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_actions_drop; }
+}
+
+# The action of this name, or 0.
+#must_use
+fn _kiran_actions_find(a: *KiranActions, name: cstring): *KiranAction {
+    var text = Str { name, strlen(name) };
+    return _kiran_action(map_get(a.by_name, &text));
+}
+
+# Binding number k of an action.
+#must_use
+fn _kiran_binding(one: *KiranAction, k): *KiranInputBinding { return one.bindings + k * sizeof(KiranInputBinding); }
+
+# Whether there is what a binding speaks of.
+#must_use
+fn _kiran_binding_right(b: *KiranInputBinding): i64 {
+    match b {
+        KiranBindKey(key) => { return key > 0 && key < _KIRAN_KEYS; }
+        KiranBindMouse(button) => { return button > 0 && button <= KIRAN_MOUSE_FORWARD; }
+        KiranBindGamepad(button) => { return button > 0 && button <= _KIRAN_PAD_LAST; }
+        KiranBindAxisPositive(axis) => { return axis > 0 && axis < _KIRAN_AXES; }
+        KiranBindAxisNegative(axis) => { return axis > 0 && axis < _KIRAN_AXES; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# Lets a key, a button or a stick do the action as well. `Err` when there is no such key, or without memory, and then
+# nothing has changed.
+# rust src/input.rs: ActionMap::bind
+fn kiran_actions_bind(a: *KiranActions, name: cstring, b: KiranInputBinding, err: *KiranError): Result {
+    var text = Str { name, strlen(name) };
+    return _kiran_actions_bind(a, &text, &b, err);
+}
+
+# See kiran_actions_bind. For `b` = 0 there is the action afterwards, and nothing more does it than before.
+fn _kiran_actions_bind(a: *KiranActions, name: Str, b: *KiranInputBinding, err: *KiranError): Result {
+    if (b != 0 && _kiran_binding_right(b) == 0) {
+        var why = "there is no such key, button or axis for this action: ";
+        return _kiran_fail_about(err, KIRAN_ERR_INVALID_ARGUMENT, why, str_data(name), str_len(name));
+    }
+    var one: *KiranAction = _kiran_action(map_get(a.by_name, name));
+    var new = one == 0;
+    if (new == 1) {
+        one = _kiran_action(fl_calloc(sizeof(KiranAction)));
+        if (one == 0) { return _kiran_fail_memory(err); }
+        one.name = _kiran_text_copy(name);
+    }
+    var size = sizeof(KiranInputBinding);
+    var right = one.name != 0;
+    if (right && one.count == one.room) {
+        var p = _kiran_grown(one.bindings, one.count * size, one.room * size, 2 * size);
+        right = p != 0;
+        if (right) {
+            one.bindings = p;
+            one.room = one.room * 2;
+            if (one.room == 0) { one.room = 2; }
+        }
+    }
+    if (right && new == 1) {
+        right = vec_reserve_a(fl_allocator(), a.list, 1) == 0
+        && map_set_a(fl_allocator(), a.by_name, one.name, one) == 0;
+        if (right) { vec_push(a.list, one); }
+    }
+    if (right == 0) {
+        if (new == 1) { _kiran_action_free(one); }
+        return _kiran_fail_memory(err);
+    }
+    if (b != 0) {
+        memcpy(_kiran_binding(one, one.count), b, size);
+        one.count = one.count + 1;
+    }
+    return Ok(one.count);
+}
+
+# How many actions there are.
+# rust src/input.rs: ActionMap::action_count
+#must_use
+fn kiran_action_count(a: *KiranActions): i64 { return vec_len(a.list); }
+
+# ── asking ────────────────────
+
+# Whether what a binding speaks of is held.
+#must_use
+fn _kiran_binding_pressed(b: *KiranInputBinding, i: *KiranInput): i64 {
+    match b {
+        KiranBindKey(key) => { return kiran_is_key_pressed(i, key); }
+        KiranBindMouse(button) => { return kiran_is_mouse_button_pressed(i, button); }
+        KiranBindGamepad(button) => { return kiran_is_gamepad_button_pressed(i, button); }
+        KiranBindAxisPositive(axis) => { return kiran_gamepad_axis(i, axis) > _KIRAN_AXIS_PRESSED; }
+        KiranBindAxisNegative(axis) => { return kiran_gamepad_axis(i, axis) < 0.0 - _KIRAN_AXIS_PRESSED; }
+    }
+    return 0;
+}
+
+# Whether it was pressed in this frame.
+#must_use
+fn _kiran_binding_just_pressed(b: *KiranInputBinding, i: *KiranInput): i64 {
+    match b {
+        KiranBindKey(key) => { return kiran_is_key_just_pressed(i, key); }
+        KiranBindMouse(button) => { return kiran_is_mouse_button_just_pressed(i, button); }
+        KiranBindGamepad(button) => { return kiran_is_gamepad_button_just_pressed(i, button); }
+        KiranBindAxisPositive(axis) => { return (i.over >> axis) & 1; }
+        KiranBindAxisNegative(axis) => { return (i.under >> axis) & 1; }
+    }
+    return 0;
+}
+
+# Whether an action is done now: whether any of what does it is held. 0 for one that nobody has bound.
+# rust src/input.rs: ActionMap::is_action_pressed
+#must_use
+fn kiran_is_action_pressed(a: *KiranActions, name: cstring, i: *KiranInput): i64 {
+    var one: *KiranAction = _kiran_actions_find(a, name);
+    if (one == 0) { return 0; }
+    for (var k = 0; k < one.count; k += 1) {
+        if (_kiran_binding_pressed(_kiran_binding(one, k), i) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Whether an action was begun in this frame, also when it is over by now: a stick that went past half of its way and
+# back counts as a key does that was pressed and let go (C36).
+# rust src/input.rs: ActionMap::is_action_just_pressed
+#must_use
+fn kiran_is_action_just_pressed(a: *KiranActions, name: cstring, i: *KiranInput): i64 {
+    var one: *KiranAction = _kiran_actions_find(a, name);
+    if (one == 0) { return 0; }
+    for (var k = 0; k < one.count; k += 1) {
+        if (_kiran_binding_just_pressed(_kiran_binding(one, k), i) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# How much an action is done: 1 for a key or a button that is held, and for a stick or a trigger its own value, with
+# its sign, whichever direction is bound. The first one that is held, or has moved by more than a tenth, says it. 0 if
+# none does.
+# rust src/input.rs: ActionMap::action_axis
+#must_use
+fn kiran_action_axis(a: *KiranActions, name: cstring, i: *KiranInput): f64 {
+    var one: *KiranAction = _kiran_actions_find(a, name);
+    if (one == 0) { return 0.0; }
+    for (var k = 0; k < one.count; k += 1) {
+        var b: *KiranInputBinding = _kiran_binding(one, k);
+        var axis = 0;
+        match b {
+            KiranBindAxisPositive(which) => { axis = which; }
+            KiranBindAxisNegative(which) => { axis = which; }
+            _ => { if (_kiran_binding_pressed(b, i) == 1) { return 1.0; } }
+        }
+        var value: f64 = kiran_gamepad_axis(i, axis);
+        if (f64_abs(value) > _KIRAN_AXIS_MOVED) { return value; }
+    }
+    return 0.0;
+}
+
+# ── JSON ────────────────────
+# For the keys that a player has chosen: `{"bindings":{"jump":[{"Key":"Space"},{"Gamepad":"South"}]}}`, as in 1.1.0.
+# The compiler has no JSON for names that a game makes up, so this much is put together here, of bayan's values and
+# the compiler's texts.
+
+# Whether a key has a name that JSON can say.
+#must_use
+fn _kiran_key_named(key): i64 {
+    if (key >= KIRAN_KEY_A && key <= KIRAN_KEY_F12) { return key != 0x32; }
+    if (key >= KIRAN_KEY_INSERT && key <= KIRAN_KEY_UP) { return 1; }
+    return key >= KIRAN_KEY_LEFT_CTRL && key <= KIRAN_KEY_RIGHT_SUPER;
+}
+
+# The actions as JSON, in the order in which they were first bound: `Ok` with a Str in the memory of `a`. `Err`
+# without memory, or for a key without a name.
+# rust src/input.rs: ActionMap::json
+fn kiran_actions_to_json(actions: *KiranActions, a, err: *KiranError): Result {
+    var sb = str_builder_new_a(a);
+    if (sb == 0 || str_builder_add_cstr_a(a, sb, "{\"bindings\":{") < 0) { return _kiran_fail_memory(err); }
+    for (var n = 0; n < vec_len(actions.list); n += 1) {
+        var one: *KiranAction = _kiran_action(vec_get(actions.list, n));
+        if (n > 0 && str_builder_putc_a(a, sb, 44) < 0) { return _kiran_fail_memory(err); }
+        if (str_builder_add_json_str_a(a, sb, one.name) < 0) { return _kiran_fail_memory(err); }
+        if (str_builder_add_cstr_a(a, sb, ":[") < 0) { return _kiran_fail_memory(err); }
+        for (var k = 0; k < one.count; k += 1) {
+            var b: *KiranInputBinding = _kiran_binding(one, k);
+            match b {
+                KiranBindKey(key) => {
+                    if (_kiran_key_named(key) == 0) {
+                        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "this key has no name: ", key);
+                    }
+                }
+                _ => { }
+            }
+            if (k > 0 && str_builder_putc_a(a, sb, 44) < 0) { return _kiran_fail_memory(err); }
+            if (KiranInputBinding_to_json_a(a, b, sb) < 0) { return _kiran_fail_memory(err); }
+        }
+        if (str_builder_putc_a(a, sb, 93) < 0) { return _kiran_fail_memory(err); }
+    }
+    if (str_builder_add_cstr_a(a, sb, "}}") < 0) { return _kiran_fail_memory(err); }
+    var text = str_builder_build_a(a, sb);
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
+}
+
+# Fails over the binding of an action.
+fn _kiran_fail_binding(err: *KiranError, action: Str, what: cstring, about: Str): Result {
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, KIRAN_ERR_OTHER, &t);
+        _kiran_text_cstr(&t, "action '");
+        _kiran_text_bytes(&t, str_data(action), str_len(action));
+        _kiran_text_cstr(&t, "': ");
+        _kiran_text_cstr(&t, what);
+        if (about != 0) { _kiran_text_bytes(&t, str_data(about), str_len(about)); }
+    }
+    return Err(KIRAN_ERR_OTHER);
+}
+
+# The binding of this kind, KiranBindKey to KiranBindAxisNegative, to the key, button or axis `code`.
+#must_use
+fn _kiran_binding_of(kind, code): KiranInputBinding {
+    if (kind == KiranBindKey) { return KiranBindKey(code); }
+    if (kind == KiranBindMouse) { return KiranBindMouse(code); }
+    if (kind == KiranBindGamepad) { return KiranBindGamepad(code); }
+    if (kind == KiranBindAxisPositive) { return KiranBindAxisPositive(code); }
+    return KiranBindAxisNegative(code);
+}
+
+# The kind of a binding by its name in JSON, or 0.
+#must_use
+fn _kiran_binding_kind(name: Str): i64 {
+    if (str_eq_cstr(name, "Key") == 1) { return KiranBindKey; }
+    if (str_eq_cstr(name, "Mouse") == 1) { return KiranBindMouse; }
+    if (str_eq_cstr(name, "Gamepad") == 1) { return KiranBindGamepad; }
+    if (str_eq_cstr(name, "GamepadAxisPositive") == 1) { return KiranBindAxisPositive; }
+    if (str_eq_cstr(name, "GamepadAxisNegative") == 1) { return KiranBindAxisNegative; }
+    return 0;
+}
+
+# The key, button or axis of this name, for a binding of this kind, or 0.
+#must_use
+fn _kiran_binding_code(kind, name: Str): i64 {
+    var text: u8[32];                                      # longer than every name
+    if (str_len(name) >= 32) { return 0; }
+    memcpy(&text, str_data(name), str_len(name));
+    text[str_len(name)] = 0;
+    var t = Err;
+    var code = 0;
+    if (kind == KiranBindKey) { t, code = KiranKey_from_json_str(&text); }
+    elif (kind == KiranBindMouse) { t, code = KiranMouseButton_from_json_str(&text); }
+    elif (kind == KiranBindGamepad) { t, code = KiranGamepadButton_from_json_str(&text); }
+    else { t, code = KiranGamepadAxis_from_json_str(&text); }
+    if (t == Err) { return 0; }
+    return code;
+}
+
+# Binds to the action what the JSON value v says.
+fn _kiran_binding_read(a: *KiranActions, action: Str, v, err: *KiranError): Result {
+    if (bayan_json_v_obj_len(v) != 1 || bayan_json_v_is_str(bayan_json_v_obj_val(v, 0)) == false) {
+        return _kiran_fail_binding(err, action, "a binding is like {\"Key\":\"Space\"}", 0);
+    }
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    var kind = _kiran_binding_kind(name);
+    if (kind == 0) { return _kiran_fail_binding(err, action, "there is no such kind of binding: ", name); }
+    var what: Str = bayan_json_v_str(bayan_json_v_obj_val(v, 0));
+    var code = _kiran_binding_code(kind, what);
+    if (code == 0) { return _kiran_fail_binding(err, action, "there is no such key, button or axis: ", what); }
+    var b: KiranInputBinding = _kiran_binding_of(kind, code);
+    return _kiran_actions_bind(a, action, &b, err);
+}
+
+# See kiran_actions_from_json. `al` is an arena, for the document.
+fn _kiran_actions_read(a: *KiranActions, al, text: Str, err: *KiranError): Result {
+    var state: u8[64];                                     # bayan_json_parse_state_size() is 48
+    var v = bayan_json_v_parse_ctx_a(al, &state, str_data(text), str_len(text));
+    if (v == 0) {
+        var why: cstring = bayan_json_state_error(&state);
+        return _kiran_fail_about(err, KIRAN_ERR_OTHER, "this is no JSON: ", why, strlen(why));
+    }
+    var all = bayan_json_v_obj_get_by_cstr(v, "bindings");
+    if (bayan_json_v_is_obj(all) == false) {
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "there are no `bindings` in it");
+    }
+    for (var n = 0; n < bayan_json_v_obj_len(all); n += 1) {
+        var name: Str = bayan_json_v_obj_key(all, n);
+        var list = bayan_json_v_obj_val(all, n);
+        if (bayan_json_v_is_arr(list) == false) {
+            return _kiran_fail_binding(err, name, "its bindings have to be a list", 0);
+        }
+        _kiran_actions_bind(a, name, _kiran_as<KiranInputBinding>(0), err)?;
+        for (var k = 0; k < bayan_json_v_arr_len(list); k += 1) {
+            _kiran_binding_read(a, name, bayan_json_v_arr_get(list, k), err)?;
+        }
+    }
+    return Ok(vec_len(a.list));
+}
+
+# Begins `actions` with what the JSON `text` says. `Ok` with how many there are. `Err` when it is no JSON, or speaks
+# of a key that there isn't, which is told with the action's name, or without memory; then `actions` is not begun.
+fn kiran_actions_from_json(actions: *KiranActions, text: Str, err: *KiranError): Result {
+    if (kiran_actions_init(actions) == 0) { return _kiran_fail_memory(err); }
+    var al = arena_allocator_growable(65536);
+    var t = Err;
+    var v = KIRAN_ERR_OUT_OF_MEMORY;
+    if (al == 0) { _kiran_fail_memory(err); } else {
+        t, v = _kiran_actions_read(actions, al, text, err);
+        arena_free(allocator_state(al));
+    }
+    if (t == Ok) { return Ok(v); }
+    kiran_actions_drop(actions);
+    return Err(v);
+}

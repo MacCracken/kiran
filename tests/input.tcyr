@@ -1,0 +1,371 @@
+# input.tcyr — keys, the mouse, a gamepad, touches and text: what is held, what was just pressed, how far things have
+# moved, what is passed over, and every event as JSON.
+
+var err = 0;                                               # a KiranError
+var i = 0;                                                 # the KiranInput of the test at hand
+
+# Begins anew.
+fn anew(): i64 { return kiran_input_drop(i); }
+# Something happens. Returns whether it was taken.
+fn on(e: KiranInputEvent): i64 {
+    var t, v = kiran_input_process(i, e, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# A new frame.
+fn frame(): i64 { return kiran_input_clear_frame(i); }
+# Whether a key is held, was just pressed and was just let go.
+fn key(k, now, down, up): i64 {
+    var right = kiran_is_key_pressed(i, k) == now && kiran_is_key_just_pressed(i, k) == down;
+    return right && kiran_is_key_just_released(i, k) == up;
+}
+# The same of a button of the mouse.
+fn mouse(b, now, down, up): i64 {
+    var right = kiran_is_mouse_button_pressed(i, b) == now && kiran_is_mouse_button_just_pressed(i, b) == down;
+    return right && kiran_is_mouse_button_just_released(i, b) == up;
+}
+# And of the gamepad.
+fn pad(b, now, down, up): i64 {
+    var right = kiran_is_gamepad_button_pressed(i, b) == now && kiran_is_gamepad_button_just_pressed(i, b) == down;
+    return right && kiran_is_gamepad_button_just_released(i, b) == up;
+}
+# Whether the mouse is there, and has moved so far.
+fn at(x: f64, y: f64, dx: f64, dy: f64): i64 {
+    var px, py = kiran_mouse_position(i);
+    var mx, my = kiran_mouse_delta(i);
+    return px == x && py == y && mx == dx && my == dy;
+}
+# Whether the wheel was turned so far.
+fn wheel(dx: f64, dy: f64): i64 {
+    var x, y = kiran_scroll_delta(i);
+    return x == dx && y == dy;
+}
+# Whether this was typed.
+fn typed(want: cstring): i64 {
+    var p, n = kiran_text_input(i);
+    return n == strlen(want) && memeq(p, want, n) == 1;
+}
+
+# rust src/input.rs: key_press_release, key_not_pressed, just_pressed_only_on_first_event, multiple_keys
+# rust src/input.rs: rapid_press_release_same_frame, clear_frame_resets_transient
+# rust src/input.rs: doc 527
+fn test_keys() {
+    test_group("keys");
+    anew();
+    assert(key(KIRAN_KEY_A, 0, 0, 0) == 1, "nothing at first");
+    assert(on(KiranKeyPressed(KIRAN_KEY_W)) == 1 && key(KIRAN_KEY_W, 1, 1, 0) == 1, "one is pressed");
+    assert(on(KiranKeyReleased(KIRAN_KEY_W)) == 1 && key(KIRAN_KEY_W, 0, 1, 1) == 1, "and let go in the same frame");
+    frame();
+    assert(key(KIRAN_KEY_W, 0, 0, 0) == 1, "of which the next one knows nothing");
+    on(KiranKeyPressed(KIRAN_KEY_A));
+    on(KiranKeyPressed(KIRAN_KEY_A));
+    on(KiranKeyPressed(KIRAN_KEY_LEFT_SHIFT));
+    assert(key(KIRAN_KEY_A, 1, 1, 0) == 1 && key(KIRAN_KEY_LEFT_SHIFT, 1, 1, 0) == 1,
+        "two at once, one of them told twice");
+    assert(key(KIRAN_KEY_S, 0, 0, 0) == 1, "and no other");
+    frame();
+    assert(key(KIRAN_KEY_A, 1, 0, 0) == 1, "it is held");
+    on(KiranKeyPressed(KIRAN_KEY_A));
+    assert(key(KIRAN_KEY_A, 1, 0, 0) == 1, "and isn't pressed again by being told again");
+    on(KiranKeyReleased(KIRAN_KEY_A));
+    on(KiranKeyPressed(KIRAN_KEY_A));
+    assert(key(KIRAN_KEY_A, 1, 1, 1) == 1, "but by being let go");
+    on(KiranKeyReleased(KIRAN_KEY_B));
+    assert(key(KIRAN_KEY_B, 0, 0, 1) == 1, "one that wasn't held is let go all the same");
+}
+
+# Every number is a key of its own.
+fn test_all_keys() {
+    test_group("all keys");
+    anew();
+    var right = 1;
+    for (var k = 1; k < 256; k += 1) {
+        right = right & on(KiranKeyPressed(k)) & key(k, 1, 1, 0);
+        for (var other = k + 1; other < 256; other += 61) { right = right & key(other, 0, 0, 0); }
+    }
+    frame();
+    for (var k = 1; k < 256; k += 1) {
+        right = right & key(k, 1, 0, 0) & on(KiranKeyReleased(k)) & key(k, 0, 0, 1);
+        if (k < 255) { right = right & key(k + 1, 1, 0, 0); }
+    }
+    assert(right == 1, "255 of them");
+    assert(on(KiranKeyPressed(0)) == 0 && on(KiranKeyPressed(256)) == 0 && on(KiranKeyReleased(-1)) == 0, "no others");
+    assert(key(0, 0, 0, 0) == 1 && key(256, 0, 0, 0) == 1 && key(-1, 0, 0, 0) == 1, "and nobody asks for them in vain");
+    # Those that the usage tables name: these are what a window sends.
+    assert(KIRAN_KEY_A == 4 && KIRAN_KEY_Z == 29 && KIRAN_KEY_1 == 30 && KIRAN_KEY_0 == 39, "letters and digits");
+    assert(KIRAN_KEY_ENTER == 40 && KIRAN_KEY_SPACE == 44 && KIRAN_KEY_F1 == 58 && KIRAN_KEY_F12 == 69, "and others");
+    assert(KIRAN_KEY_RIGHT == 79 && KIRAN_KEY_UP == 82 && KIRAN_KEY_LEFT_CTRL == 224 && KIRAN_KEY_RIGHT_SUPER == 231,
+        "arrows and those that are held with them");
+}
+
+# rust src/input.rs: mouse_moved, default_mouse_position, mouse_delta, mouse_delta_accumulates
+fn test_mouse() {
+    test_group("the mouse");
+    anew();
+    assert(at(0.0, 0.0, 0.0, 0.0) == 1, "at first");
+    assert(on(kiran_mouse_moved(100.0, 200.0)) == 1 && at(100.0, 200.0, 0.0, 0.0) == 1,
+        "where it is first seen is no way");
+    on(kiran_mouse_moved(130.0, 205.0));
+    assert(at(130.0, 205.0, 30.0, 5.0) == 1, "in the same frame");
+    frame();
+    assert(at(130.0, 205.0, 0.0, 0.0) == 1, "in the next one");
+    on(kiran_mouse_moved(110.0, 205.0));
+    on(kiran_mouse_moved(140.0, 200.0));
+    assert(at(140.0, 200.0, 10.0, -5.0) == 1, "from where it was to where it is");
+    # C40: whatever way it took.
+    anew();
+    on(kiran_mouse_moved(0.1, 0.0));
+    on(kiran_mouse_moved(1000.3, 0.0));
+    on(kiran_mouse_moved(0.4, 0.0));
+    assert(at(0.4, 0.0, 0.30000000000000004, 0.0) == 1, "there and back again");
+}
+
+# rust src/input.rs: mouse_button, mouse_button_edge_triggers, all_mouse_button_variants
+fn test_buttons() {
+    test_group("buttons");
+    anew();
+    on(KiranMousePressed(KIRAN_MOUSE_LEFT));
+    assert(mouse(KIRAN_MOUSE_LEFT, 1, 1, 0) == 1 && mouse(KIRAN_MOUSE_RIGHT, 0, 0, 0) == 1, "one");
+    frame();
+    assert(mouse(KIRAN_MOUSE_LEFT, 1, 0, 0) == 1, "is held");
+    on(KiranMouseReleased(KIRAN_MOUSE_LEFT));
+    assert(mouse(KIRAN_MOUSE_LEFT, 0, 0, 1) == 1, "and let go");
+    var right = 1;
+    for (var b = KIRAN_MOUSE_LEFT; b <= KIRAN_MOUSE_FORWARD; b += 1) { on(KiranMousePressed(b)); }
+    for (var b = KIRAN_MOUSE_LEFT; b <= KIRAN_MOUSE_FORWARD; b += 1) {
+        right = right & kiran_is_mouse_button_pressed(i, b);
+    }
+    assert(right == 1, "all five at once");
+    assert(on(KiranMousePressed(0)) == 0 && on(KiranMousePressed(6)) == 0 && on(KiranMouseReleased(0)) == 0,
+        "no others");
+    assert(key(KIRAN_MOUSE_LEFT, 0, 0, 0) == 1 && pad(KIRAN_MOUSE_LEFT, 0, 0, 0) == 1, "and none of them is a key");
+}
+
+# rust src/input.rs: mouse_scroll
+fn test_wheel() {
+    test_group("the wheel");
+    anew();
+    on(kiran_mouse_scrolled(0.0, 3.0));
+    on(kiran_mouse_scrolled(0.0, -1.0));
+    assert(wheel(0.0, 2.0) == 1, "up and down");
+    frame();
+    assert(wheel(0.0, 0.0) == 1, "in the next frame it is still");
+    # C41: without any error.
+    on(kiran_mouse_scrolled(0.1, 0.0));
+    on(kiran_mouse_scrolled(0.2, 0.0));
+    on(kiran_mouse_scrolled(-0.3, 1.0));
+    assert(wheel(f64_parse("2.7755575615628914e-17"), 1.0) == 1, "what is left of three that nearly cancel");
+}
+
+# rust src/input.rs: gamepad_button_press_release, gamepad_axis, gamepad_clear_frame
+fn test_gamepad() {
+    test_group("the gamepad");
+    anew();
+    on(KiranPadPressed(KIRAN_PAD_SOUTH));
+    assert(pad(KIRAN_PAD_SOUTH, 1, 1, 0) == 1, "a button");
+    on(KiranPadReleased(KIRAN_PAD_SOUTH));
+    assert(pad(KIRAN_PAD_SOUTH, 0, 1, 1) == 1, "is let go");
+    on(KiranPadPressed(KIRAN_PAD_HOME));
+    frame();
+    assert(pad(KIRAN_PAD_HOME, 1, 0, 0) == 1 && pad(KIRAN_PAD_SOUTH, 0, 0, 0) == 1, "another one is held");
+    assert(on(KiranPadPressed(0)) == 0 && on(KiranPadPressed(16)) == 0 && on(KiranPadReleased(99)) == 0, "no others");
+    assert(kiran_gamepad_axis(i, KIRAN_AXIS_LEFT_X) == 0.0, "a stick that never moved");
+    assert(on(kiran_axis_moved(KIRAN_AXIS_LEFT_X, 0.75)) == 1 && kiran_gamepad_axis(i, KIRAN_AXIS_LEFT_X) == 0.75,
+        "and does");
+    frame();
+    assert(kiran_gamepad_axis(i, KIRAN_AXIS_LEFT_X) == 0.75 && kiran_gamepad_axis(i, KIRAN_AXIS_LEFT_Y) == 0.0,
+        "stays there");
+    on(kiran_axis_moved(KIRAN_AXIS_RIGHT_TRIGGER, 40.0));
+    on(kiran_axis_moved(KIRAN_AXIS_LEFT_X, -1.5));
+    assert(kiran_gamepad_axis(i, KIRAN_AXIS_RIGHT_TRIGGER) == 1.0 && kiran_gamepad_axis(i, KIRAN_AXIS_LEFT_X) == -1.0,
+        "up to its end");
+    assert(on(kiran_axis_moved(0, 0.5)) == 0 && on(kiran_axis_moved(7, 0.5)) == 0, "no others");
+    assert(kiran_gamepad_axis(i, 0) == 0.0 && kiran_gamepad_axis(i, 7) == 0.0 && kiran_gamepad_axis(i, -1) == 0.0,
+        "which are 0");
+}
+
+# rust src/input.rs: touch_ends_wherever_it_was
+fn test_touches() {
+    test_group("touches");
+    anew();
+    var nan: f64 = F64_INFINITY - F64_INFINITY;
+    assert(kiran_touch_count(i) == 0 && kiran_touch(i, 1) == 0 && kiran_touch_at(i, 0) == 0, "none at first");
+    assert(on(kiran_touched(1, 1.0, 2.0, KIRAN_TOUCH_STARTED)) == 1 && kiran_touch_count(i) == 1, "a finger");
+    var t: *KiranTouch = kiran_touch(i, 1);
+    assert(t.x == 1.0 && t.y == 2.0 && t.phase == KIRAN_TOUCH_STARTED, "where it is");
+    assert(on(kiran_touched(1, nan, 0.0, KIRAN_TOUCH_MOVED)) == 0 && t.x == 1.0, "isn't at a number that is none");
+    assert(on(kiran_touched(1, 5.0, 0.0, KIRAN_TOUCH_MOVED)) == 1 && t.x == 5.0 && t.phase == KIRAN_TOUCH_MOVED,
+        "it moves");
+    frame();
+    assert(kiran_touch_count(i) == 1, "and stays from frame to frame");
+    assert(on(kiran_touched(1, nan, 0.0, KIRAN_TOUCH_ENDED)) == 1 && kiran_touch_count(i) == 0,
+        "but its end counts wherever it was");
+    assert(on(kiran_touched(1, 0.0, 0.0, KIRAN_TOUCH_CANCELLED)) == 1 && kiran_touch_count(i) == 0,
+        "also when it isn't there");
+    assert(on(kiran_touched(1, 0.0, 0.0, 0)) == 0 && on(kiran_touched(1, 0.0, 0.0, 5)) == 0,
+        "a finger does nothing else");
+    # Many, of which some go again; the others keep their order.
+    var right = 1;
+    for (var n = 0; n < 50; n += 1) {
+        right = right & on(kiran_touched(n * 7 - 20, f64_from(n), 0.0, KIRAN_TOUCH_STARTED));
+    }
+    for (var n = 0; n < 50; n += 3) { right = right & on(kiran_touched(n * 7 - 20, 0.0, 0.0, KIRAN_TOUCH_ENDED)); }
+    var k = 0;
+    for (var n = 0; n < 50; n += 1) {
+        t = kiran_touch(i, n * 7 - 20);
+        if (n % 3 == 0) {
+            right = right & (t == 0);
+            continue;
+        }
+        right = right & (t == kiran_touch_at(i, k) && t.x == f64_from(n));
+        k = k + 1;
+    }
+    assert(right == 1 && kiran_touch_count(i) == k && kiran_touch_at(i, k) == 0 && kiran_touch_at(i, -1) == 0,
+        "fifty, and a third goes");
+}
+
+# Text, the cursor, and what the player is in.
+fn test_rest() {
+    test_group("text and the rest");
+    anew();
+    assert(typed("") == 1, "nothing is typed");
+    on(KiranTyped(str_from("a")));
+    on(KiranTyped(str_from("主人公")));
+    assert(typed("a主人公") == 1, "two pieces of text");
+    var long = 1;
+    for (var n = 0; n < 500; n += 1) { long = long & on(KiranTyped(str_from("0123456789"))); }
+    var p, n = kiran_text_input(i);
+    assert(long == 1 && n == 5010 && memeq(p + 5000, "0123456789", 10) == 1, "a long one");
+    frame();
+    assert(typed("") == 1, "is gone with the frame");
+    assert(on(KiranTyped(0)) == 0, "no text is none");
+    assert(kiran_is_cursor_locked(i) == 0 && on(KiranCursorLocked(true)) == 1 && kiran_is_cursor_locked(i) == 1,
+        "the cursor is held");
+    frame();
+    assert(kiran_is_cursor_locked(i) == 1 && on(KiranCursorLocked(false)) == 1 && kiran_is_cursor_locked(i) == 0,
+        "until it isn't");
+    assert(streq(kiran_input_context(i), "") == 1, "nobody has said in what the player is");
+    var t, v = kiran_input_set_context(i, "gameplay", err);
+    t, v = kiran_input_set_context(i, "menu", err);
+    assert(t == Ok && streq(kiran_input_context(i), "menu") == 1, "in a menu");
+    fl_fail_after(0);
+    t, v = kiran_input_set_context(i, "ui", err);
+    var u = on(kiran_touched(1, 0.0, 0.0, KIRAN_TOUCH_STARTED));
+    anew();
+    var w = on(KiranTyped(str_from("a")));
+    fl_fail_after(-1);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && u == -1 && w == -1, "without memory");
+    assert(load64(err) == KIRAN_ERR_OUT_OF_MEMORY && typed("") == 1 && kiran_touch_count(i) == 0,
+        "nothing comes of it");
+}
+
+# rust src/input.rs: bad_values_do_not_stick
+fn test_bad() {
+    test_group("numbers that are none");
+    anew();
+    var inf: f64 = F64_INFINITY;
+    var nan: f64 = inf - inf;
+    on(kiran_mouse_moved(1.0, 2.0));
+    assert(on(kiran_mouse_moved(nan, 0.0)) == 0 && on(kiran_mouse_moved(0.0, inf)) == 0, "a place");
+    assert(on(kiran_mouse_scrolled(inf, 0.0)) == 0 && on(kiran_mouse_scrolled(0.0, nan)) == 0, "a way of the wheel");
+    assert(on(kiran_axis_moved(KIRAN_AXIS_LEFT_X, nan)) == 0 && on(kiran_axis_moved(KIRAN_AXIS_LEFT_X, -inf)) == 0,
+        "an axis");
+    on(kiran_mouse_moved(4.0, 2.0));
+    assert(at(4.0, 2.0, 3.0, 0.0) == 1 && wheel(0.0, 0.0) == 1 && kiran_gamepad_axis(i, KIRAN_AXIS_LEFT_X) == 0.0,
+        "leave no trace");
+}
+
+# Whether the event that this JSON says is written as the same; "" for one that is refused.
+fn json(text: cstring, want: cstring): i64 {
+    var p = KiranInputEvent_from_json_str(text);
+    if (p == 0) { return strlen(want) == 0; }
+    var sb = str_builder_new();
+    KiranInputEvent_to_json(p, sb);
+    if (str_eq_cstr(str_builder_build(sb), want) == 1) { return 1; }
+    var got: cstring = str_cstr(str_builder_build(sb));
+    println(got);
+    return 0;
+}
+# See json.
+fn same(text: cstring): i64 { return json(text, text); }
+
+# rust src/input.rs: serde_input_event, serde_mouse_event, serde_all_event_variants
+# rust src/input.rs: gamepad_button_serde, gamepad_event_serde
+fn test_json() {
+    test_group("JSON");
+    assert(same("{\"KeyPressed\":\"Escape\"}") == 1 && same("{\"KeyReleased\":\"Z\"}") == 1, "keys");
+    assert(same("{\"KeyPressed\":\"Key0\"}") == 1 && same("{\"KeyPressed\":\"LSuper\"}") == 1, "by 1.1.0's names");
+    assert(same("{\"MouseMoved\":{\"x\":42.0,\"y\":0.1}}") == 1
+        && same("{\"MouseScroll\":{\"dx\":-1.5,\"dy\":2.5}}") == 1,
+        "the mouse");
+    assert(same("{\"MouseButtonPressed\":\"Middle\"}") == 1 && same("{\"MouseButtonReleased\":\"Back\"}") == 1,
+        "its buttons");
+    assert(same("{\"GamepadButtonPressed\":\"South\"}") == 1 && same("{\"GamepadButtonReleased\":\"DPadLeft\"}") == 1,
+        "a gamepad");
+    assert(same("{\"GamepadAxisMoved\":{\"axis\":\"RightTrigger\",\"value\":0.5}}") == 1, "its axes");
+    assert(same("{\"Touch\":{\"id\":18446744073709551615,\"x\":1.0,\"y\":2.0,\"phase\":\"Cancelled\"}}") == 1,
+        "a finger");
+    assert(same("{\"TextInput\":\"主\"}") == 1 && same("{\"CursorLock\":true}") == 1, "text and the cursor");
+    assert(json("{\"KeyPressed\":\"Spce\"}", "") == 1 && json("{\"MouseButtonPressed\":\"Lft\"}", "") == 1,
+        "a key that isn't there");
+    assert(json("{\"GamepadAxisMoved\":{\"axis\":\"Up\",\"value\":0.5}}", "") == 1, "or an axis");
+    assert(json("{\"Touch\":{\"id\":1,\"x\":1.0,\"y\":2.0}}", "") == 1
+        && json("{\"MouseMoved\":{\"x\":null,\"y\":1.0}}", "") == 1,
+        "or lacks something");
+    assert(json("{\"Jump\":1}", "") == 1 && json("\"KeyPressed\"", "") == 1, "or something else");
+    # Every key by its name and back.
+    var right = 1;
+    var named = 0;
+    for (var k = 1; k < 256; k += 1) {
+        var sb = str_builder_new();
+        KiranKey_to_json(k, sb);
+        var name: Str = str_builder_build(sb);
+        if (str_eq_cstr(name, "null") == 1) {
+            right = right & (_kiran_key_named(k) == 0);
+            continue;
+        }
+        named = named + 1;
+        var t, back = KiranKey_from_json_str(str_cstr(name));
+        right = right & (t == Ok && back == k && _kiran_key_named(k) == 1);
+    }
+    assert(right == 1 && named == 83, "all 83 keys that have a name");
+}
+
+# In a world, as a resource, and given back with it.
+fn test_world() {
+    test_group("in a world");
+    var t, w = kiran_world_new(err);
+    var own: KiranInput;
+    kiran_input_init(&own);
+    var u, v = kiran_set_resource(w, &own, err);
+    var there: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    u, v = kiran_input_process(there, KiranKeyPressed(KIRAN_KEY_W), err);
+    u, v = kiran_input_process(there, KiranTyped(str_from("w")), err);
+    assert(u == Ok && kiran_is_key_pressed(kiran_resource<KiranInput>(w), KIRAN_KEY_W) == 1, "a system can ask for it");
+    kiran_world_free(w);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    i = alloc(sizeof(KiranInput));
+    kiran_input_init(i);
+    test_keys();
+    test_all_keys();
+    test_mouse();
+    test_buttons();
+    test_wheel();
+    test_gamepad();
+    test_touches();
+    test_rest();
+    test_bad();
+    test_json();
+    test_world();
+    anew();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

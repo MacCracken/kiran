@@ -1,0 +1,75 @@
+# input.bcyr — what it costs to take an event, to ask, and to begin a frame.
+# rust benches/engine.rs: input/process_key_event, input/query_key_state, input/clear_frame, input/process_10_keys
+# rust benches/engine.rs: input/mouse_button_edge
+
+var i = 0;                                                 # a KiranInput
+var a = 0;                                                 # a KiranActions
+var ten = "\x1a\x04\x16\x07\x2c\xe1\x08\x14\x09\x15";     # W, A, S, D, Space, Shift, E, Q, F and R
+
+# A key is pressed and let go.
+fn key() {
+    var t, v = kiran_input_process(i, KiranKeyPressed(KIRAN_KEY_W), 0);
+    t, v = kiran_input_process(i, KiranKeyReleased(KIRAN_KEY_W), 0);
+    return v;
+}
+# Whether one is held and was just pressed.
+fn query() { return kiran_is_key_pressed(i, KIRAN_KEY_W) + kiran_is_key_just_pressed(i, KIRAN_KEY_W); }
+# A new frame.
+fn clear() { return kiran_input_clear_frame(i); }
+# Ten keys are pressed and let go, each in a frame.
+fn keys() {
+    var t = 0;
+    var v = 0;
+    for (var k = 0; k < 10; k += 1) { t, v = kiran_input_process(i, KiranKeyPressed(load8(ten + k)), 0); }
+    kiran_input_clear_frame(i);
+    for (var k = 0; k < 10; k += 1) { t, v = kiran_input_process(i, KiranKeyReleased(load8(ten + k)), 0); }
+    kiran_input_clear_frame(i);
+    return v;
+}
+# A button of the mouse, held for a frame.
+fn button() {
+    var t, v = kiran_input_process(i, KiranMousePressed(KIRAN_MOUSE_LEFT), 0);
+    v = kiran_is_mouse_button_just_pressed(i, KIRAN_MOUSE_LEFT);
+    kiran_input_clear_frame(i);
+    t, v = kiran_input_process(i, KiranMouseReleased(KIRAN_MOUSE_LEFT), 0);
+    v = kiran_is_mouse_button_just_released(i, KIRAN_MOUSE_LEFT);
+    return kiran_input_clear_frame(i);
+}
+# Whether an action with three bindings is done.
+fn action() { return kiran_is_action_pressed(a, "jump", i); }
+# The wheel turns, and a frame begins.
+fn wheel() {
+    var t, v = kiran_input_process(i, kiran_mouse_scrolled(0.1, 1.0), 0);
+    var x, y = kiran_scroll_delta(i);
+    return kiran_input_clear_frame(i);
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, 1000, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    i = alloc(sizeof(KiranInput));
+    a = alloc(sizeof(KiranActions));
+    kiran_input_init(i);
+    if (kiran_actions_init(a) == 0) { return 1; }
+    var t, v = kiran_actions_bind(a, "jump", KiranBindGamepad(KIRAN_PAD_SOUTH), 0);
+    t, v = kiran_actions_bind(a, "jump", KiranBindAxisPositive(KIRAN_AXIS_LEFT_Y), 0);
+    t, v = kiran_actions_bind(a, "jump", KiranBindKey(KIRAN_KEY_SPACE), 0);
+    measure("input/process_key_event", &key);
+    measure("input/query_key_state", &query);
+    measure("input/clear_frame", &clear);
+    measure("input/process_10_keys", &keys);
+    measure("input/mouse_button_edge", &button);
+    measure("input/action_pressed", &action);
+    measure("input/scroll", &wheel);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

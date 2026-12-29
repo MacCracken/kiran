@@ -1,0 +1,270 @@
+# actions.tcyr — what the player wants to do, and the keys, buttons and sticks for it: whether it is done now or was
+# just begun, how much, and the bindings as JSON.
+
+var err = 0;                                               # a KiranError
+var a = 0;                                                 # the KiranActions of the test at hand
+var i = 0;                                                 # and its KiranInput
+
+# Begins anew.
+fn anew(): i64 {
+    kiran_actions_drop(a);
+    kiran_input_drop(i);
+    return kiran_actions_init(a);
+}
+# Something happens.
+fn on(e: KiranInputEvent): i64 {
+    var t, v = kiran_input_process(i, e, err);
+    return t == Ok && v == 1;
+}
+# Binds something to an action. Returns whether it could.
+fn bind(name: cstring, b: KiranInputBinding): i64 {
+    var t, v = kiran_actions_bind(a, name, b, err);
+    return t == Ok;
+}
+# Whether an action is done now, and was begun in this frame.
+fn done(name: cstring, now, just): i64 {
+    return kiran_is_action_pressed(a, name, i) == now && kiran_is_action_just_pressed(a, name, i) == just;
+}
+# How much.
+fn much(name: cstring): f64 { return kiran_action_axis(a, name, i); }
+# Whether the last error says this.
+fn said(what: cstring): i64 {
+    if (streq(kiran_error_text(err), what) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# rust src/input.rs: action_map_bind_and_check, action_map_just_pressed, action_map_unknown_action
+# rust src/input.rs: action_map_key_as_axis
+# rust src/input.rs: action_axis_covers_all_buttons
+fn test_keys() {
+    test_group("keys and buttons");
+    anew();
+    assert(kiran_action_count(a) == 0 && done("jump", 0, 0) == 1 && much("jump") == 0.0,
+        "an action that nobody has bound");
+    assert(bind("jump", KiranBindKey(KIRAN_KEY_SPACE)) == 1 && bind("jump", KiranBindGamepad(KIRAN_PAD_SOUTH)) == 1,
+        "two for one");
+    assert(bind("fire", KiranBindMouse(KIRAN_MOUSE_LEFT)) == 1 && kiran_action_count(a) == 2, "and one for another");
+    assert(done("jump", 0, 0) == 1 && done("fire", 0, 0) == 1 && much("jump") == 0.0, "nothing is done");
+    on(KiranKeyPressed(KIRAN_KEY_SPACE));
+    assert(done("jump", 1, 1) == 1 && much("jump") == 1.0 && done("fire", 0, 0) == 1, "the first of the two");
+    kiran_input_clear_frame(i);
+    assert(done("jump", 1, 0) == 1, "is held");
+    on(KiranPadPressed(KIRAN_PAD_SOUTH));
+    on(KiranKeyReleased(KIRAN_KEY_SPACE));
+    assert(done("jump", 1, 1) == 1 && much("jump") == 1.0, "then the second");
+    on(KiranMousePressed(KIRAN_MOUSE_LEFT));
+    on(KiranMouseReleased(KIRAN_MOUSE_LEFT));
+    assert(done("fire", 0, 1) == 1 && much("fire") == 0.0, "one that is over at once was begun");
+}
+
+# rust src/input.rs: action_map_gamepad_axis, axis_binding_is_just_pressed_once
+fn test_axes() {
+    test_group("sticks and triggers");
+    anew();
+    var x = KIRAN_AXIS_LEFT_X;
+    bind("right", KiranBindAxisPositive(x));
+    bind("left", KiranBindAxisNegative(x));
+    assert(much("right") == 0.0, "a stick in the middle");
+    on(kiran_axis_moved(x, 0.8));
+    assert(done("right", 1, 1) == 1 && done("left", 0, 0) == 1, "to the right");
+    assert(much("right") == 0.8 && much("left") == 0.8, "is as much for both, with its sign");
+    kiran_input_clear_frame(i);
+    on(kiran_axis_moved(x, 0.9));
+    assert(done("right", 1, 0) == 1, "further isn't once more");
+    on(kiran_axis_moved(x, -0.9));
+    assert(done("right", 0, 0) == 1 && done("left", 1, 1) == 1 && much("right") == -0.9, "to the left");
+    kiran_input_clear_frame(i);
+    on(kiran_axis_moved(x, -0.5));
+    assert(done("left", 0, 0) == 1 && much("left") == -0.5, "half of the way isn't enough");
+    on(kiran_axis_moved(x, -0.5000000000000001));
+    assert(done("left", 1, 1) == 1, "the least bit more is");
+    on(kiran_axis_moved(x, 0.5));
+    assert(done("right", 0, 0) == 1, "in either direction");
+    on(kiran_axis_moved(x, 0.5000000000000001));
+    assert(done("right", 1, 1) == 1, "of the two");
+    kiran_input_clear_frame(i);
+    on(kiran_axis_moved(x, 0.1));
+    assert(much("right") == 0.0, "a tenth is nothing");
+    on(kiran_axis_moved(x, -0.10000000000000002));
+    assert(much("right") == -0.10000000000000002, "and more is something");
+    # C36: there and back within one frame.
+    anew();
+    bind("brake", KiranBindAxisPositive(KIRAN_AXIS_LEFT_TRIGGER));
+    bind("back", KiranBindAxisNegative(KIRAN_AXIS_LEFT_Y));
+    on(kiran_axis_moved(KIRAN_AXIS_LEFT_TRIGGER, 1.0));
+    on(kiran_axis_moved(KIRAN_AXIS_LEFT_TRIGGER, 0.0));
+    on(kiran_axis_moved(KIRAN_AXIS_LEFT_Y, -1.0));
+    on(kiran_axis_moved(KIRAN_AXIS_LEFT_Y, 1.0));
+    assert(done("brake", 0, 1) == 1 && done("back", 0, 1) == 1,
+        "a trigger that was pulled for a moment counts as a key does");
+    kiran_input_clear_frame(i);
+    assert(done("brake", 0, 0) == 1 && done("back", 0, 0) == 1, "once");
+}
+
+# The first one that does it says how much, and none that isn't there.
+fn test_order() {
+    test_group("which one says it");
+    anew();
+    bind("go", KiranBindAxisPositive(KIRAN_AXIS_LEFT_Y));
+    bind("go", KiranBindKey(KIRAN_KEY_W));
+    bind("go", KiranBindAxisPositive(KIRAN_AXIS_RIGHT_Y));
+    on(kiran_axis_moved(KIRAN_AXIS_RIGHT_Y, 0.3));
+    assert(much("go") == 0.3 && done("go", 0, 0) == 1, "the last of three");
+    on(KiranKeyPressed(KIRAN_KEY_W));
+    assert(much("go") == 1.0 && done("go", 1, 1) == 1, "the second, before it");
+    on(kiran_axis_moved(KIRAN_AXIS_LEFT_Y, 0.2));
+    assert(much("go") == 0.2, "and the first");
+    assert(bind("go", KiranBindKey(0)) == 0 && said("there is no such key, button or axis for this action: go") == 1,
+        "no key");
+    assert(bind("go", KiranBindKey(256)) == 0 && bind("go", KiranBindMouse(0)) == 0
+        && bind("go", KiranBindMouse(6)) == 0,
+        "no button");
+    assert(bind("go", KiranBindGamepad(16)) == 0 && bind("go", KiranBindAxisPositive(7)) == 0, "nor another one");
+    assert(bind("new", KiranBindAxisNegative(0)) == 0 && kiran_action_count(a) == 1, "and no action comes of it");
+    var right = 1;
+    for (var n = 0; n < 200; n += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "action ");
+        str_builder_add_int(sb, n);
+        var name = str_cstr(str_builder_build(sb));
+        right = right & bind(name, KiranBindKey(1 + n % 255)) & bind(name, KiranBindKey(KIRAN_KEY_Z));
+    }
+    on(KiranKeyPressed(KIRAN_KEY_Z));
+    assert(right == 1 && kiran_action_count(a) == 201 && done("action 0", 1, 1) == 1 && done("action 199", 1, 1) == 1,
+        "two hundred");
+}
+
+# The actions as JSON, or "".
+fn written(): cstring {
+    var t, v = kiran_actions_to_json(a, default_alloc(), err);
+    if (t == Err) { return ""; }
+    return str_cstr(v);
+}
+# Reads them. Returns how many there are, or -1.
+fn read(text: cstring): i64 {
+    kiran_actions_drop(a);
+    var t, v = kiran_actions_from_json(a, str_from(text), err);
+    if (t == Err) { return -1; }
+    return v;
+}
+
+# rust src/input.rs: action_map_serde
+fn test_json() {
+    test_group("JSON");
+    anew();
+    assert(streq(written(), "{\"bindings\":{}}") == 1, "none");
+    bind("jump", KiranBindKey(KIRAN_KEY_SPACE));
+    bind("say \"hi\"", KiranBindMouse(KIRAN_MOUSE_BACK));
+    bind("jump", KiranBindGamepad(KIRAN_PAD_SOUTH));
+    bind("jump", KiranBindAxisPositive(KIRAN_AXIS_LEFT_Y));
+    bind("jump", KiranBindAxisNegative(KIRAN_AXIS_RIGHT_X));
+    var want = "{\"bindings\":{\"jump\":[{\"Key\":\"Space\"},{\"Gamepad\":\"South\"},"
+        + "{\"GamepadAxisPositive\":\"LeftStickY\"},"
+        + "{\"GamepadAxisNegative\":\"RightStickX\"}],\"say \\\"hi\\\"\":[{\"Mouse\":\"Back\"}]}}";
+    assert(streq(written(), want) == 1, "all kinds, in their order");
+    assert(read(want) == 2 && streq(written(), want) == 1, "and back");
+    on(KiranKeyPressed(KIRAN_KEY_SPACE));
+    assert(done("jump", 1, 1) == 1, "they do what they did");
+    assert(read(" { \"more\" : 1, \"bindings\" : { \"a\" : [ ] } } ") == 1 && done("a", 0, 0) == 1,
+        "one that nothing does");
+    assert(streq(written(), "{\"bindings\":{\"a\":[]}}") == 1, "is one all the same");
+    assert(read("{\"bindings\":{\"jump\":[{\"Key\":\"Spce\"}]}}") == -1, "a key that isn't there");
+    assert(said("action 'jump': there is no such key, button or axis: Spce") == 1 && a_is_empty() == 1, "is told");
+    assert(read("{\"bindings\":{\"jump\":[{\"Key\":\"A\"},{\"Keys\":\"B\"}]}}") == -1, "a kind that isn't there");
+    assert(said("action 'jump': there is no such kind of binding: Keys") == 1, "as well");
+    assert(read("{\"bindings\":{\"jump\":[\"Space\"]}}") == -1
+        && said("action 'jump': a binding is like {\"Key\":\"Space\"}") == 1,
+        "no binding");
+    assert(read("{\"bindings\":{\"jump\":[{\"Key\":\"A\",\"Mouse\":\"Left\"}]}}") == -1, "two in one");
+    assert(read("{\"bindings\":{\"jump\":[{\"Key\":1}]}}") == -1 && read("{\"bindings\":{\"jump\":[{}]}}") == -1,
+        "nor these");
+    assert(read("{\"bindings\":{\"jump\":\"Space\"}}") == -1
+        && said("action 'jump': its bindings have to be a list") == 1,
+        "no list");
+    assert(read("{\"actions\":{}}") == -1 && said("there are no `bindings` in it") == 1 && read("[]") == -1,
+        "something else");
+    assert(read("{\"bindings\":") == -1 && memeq(kiran_error_text(err), "this is no JSON: ", 17) == 1,
+        "no JSON at all");
+    assert(read("{\"bindings\":{\"j\":[{\"Key\":\"a name that is longer than any that a key could have\"}]}}") == -1,
+        "a long name");
+    assert(read("{\"bindings\":{\"j\":[{\"Mouse\":\"Space\"}]}}") == -1
+        && read("{\"bindings\":{\"j\":[{\"Key\":\"null\"}]}}") == -1,
+        "of another kind");
+    anew();
+    bind("keypad", KiranBindKey(0x58));
+    assert(streq(written(), "") == 1 && said("this key has no name: 88") == 1, "a key without a name can't be written");
+}
+# Whether there is nothing in `a`.
+fn a_is_empty(): i64 { return load64(a) == 0; }
+
+# Without memory nothing has changed.
+fn test_memory() {
+    test_group("memory");
+    var n = 0;
+    var right = 1;
+    var got = 0;
+    while (got == 0 && n < 50) {
+        anew();
+        fl_fail_after(n);
+        got = bind("jump", KiranBindKey(KIRAN_KEY_A));
+        fl_fail_after(-1);
+        if (got == 0) {
+            right = right & (load64(err) == KIRAN_ERR_OUT_OF_MEMORY && kiran_action_count(a) == 0
+                && done("jump", 0, 0));
+            n = n + 1;
+        }
+    }
+    assert(right == 1 && got == 1 && n >= 3, "a new action");
+    bind("jump", KiranBindKey(KIRAN_KEY_B));
+    fl_fail_after(0);
+    got = bind("jump", KiranBindKey(KIRAN_KEY_C));
+    fl_fail_after(-1);
+    on(KiranKeyPressed(KIRAN_KEY_C));
+    assert(got == 0 && done("jump", 0, 0) == 1, "one more key");
+    assert(bind("jump", KiranBindKey(KIRAN_KEY_C)) == 1 && done("jump", 1, 1) == 1, "until there is some");
+    kiran_actions_drop(a);
+    n = 0;
+    got = -1;
+    while (got < 0 && n < 50) {
+        fl_fail_after(n);
+        got = read("{\"bindings\":{\"a\":[{\"Key\":\"A\"},{\"Key\":\"B\"},{\"Key\":\"C\"}],\"b\":[{\"Key\":\"A\"}]}}");
+        fl_fail_after(-1);
+        if (got < 0) {
+            right = right & (load64(err) == KIRAN_ERR_OUT_OF_MEMORY);
+            n = n + 1;
+        }
+    }
+    assert(right == 1 && got == 2 && n > 5, "from JSON");
+    var t, v = kiran_actions_to_json(a, fail_after_n_allocs(1), err);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY, "or as JSON");
+    var u, w = kiran_world_new(err);
+    var own: KiranActions;
+    right = kiran_actions_init(&own);
+    t, v = kiran_set_resource(w, &own, err);
+    assert(right == 1 && t == Ok && kiran_action_count(kiran_resource<KiranActions>(w)) == 0,
+        "a resource of the world");
+    kiran_world_free(w);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    a = alloc(sizeof(KiranActions));
+    i = alloc(sizeof(KiranInput));
+    kiran_input_init(i);
+    if (kiran_actions_init(a) == 0) { return 1; }
+    test_keys();
+    test_axes();
+    test_order();
+    test_json();
+    test_memory();
+    kiran_actions_drop(a);
+    kiran_input_drop(i);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

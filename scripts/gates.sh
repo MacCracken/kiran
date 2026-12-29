@@ -38,7 +38,7 @@ part_hygiene() {
     local f
     for f in $(find src programs tests docs/examples scripts/probes -name '*.*cyr' 2> /dev/null | sort); do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
-        ! cyrius lint "$f" 2>&1 | grep 'warn line' || bad "lint of $f"
+        ! lints "$f" | grep . || bad "lint of $f"
         ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
     done
     cyrius build src/main.cyr "$OUT/kiran" > "$OUT/build.log" 2>&1 || { tail -5 "$OUT/build.log"; bad "the program does not build"; }
@@ -49,6 +49,12 @@ part_hygiene() {
     diff <(listed lib) <(listed build) || bad "[lib] and [build] of cyrius.cyml name other modules"
     diff <(listed lib | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is not in [lib]"
     python3 scripts/doc_links.py || bad "links"
+}
+# What cyrius lint objects to, but for a #derive that is too long: there is no way to break one (L26 of the plan).
+lints() {
+    cyrius lint "$1" 2>&1 | sed -n 's/^ *warn line \([0-9]*\): \(.*\)$/\1 \2/p' | while read -r n what; do
+        [ "$what" = "line exceeds 120 characters" ] && sed -n "${n}p" "$1" | grep -q '^#derive(' || echo "line $n: $what"
+    done
 }
 listed() { sed -n "/^\[$1\]/,/^\]/s/^    \"\(.*\)\",\$/\1/p" cyrius.cyml; } # the modules of a section of cyrius.cyml
 part_ledger() { python3 scripts/ledger.py --check || bad "the ledger"; }

@@ -119,6 +119,7 @@ FAULTS = [
 QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/scene.fcyr", "ROUNDS = 6000", "ROUNDS = 300"),
          ("tests/files.fcyr", "ROUNDS = 40000", "ROUNDS = 2000"),
          ("tests/scene_update.fcyr", "ROUNDS = 3000", "ROUNDS = 200"),
+         ("tests/input.fcyr", "ROUNDS = 300", "ROUNDS = 30"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
          ("scripts/gates.sh", "\"$OUT/answers.exe\" > \"$OUT/truth.log\"", "\"$OUT/answers.exe\" 40 > \"$OUT/truth.log\"")]
 

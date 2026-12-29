@@ -1,0 +1,307 @@
+# input.fcyr — random events, held against a plain copy of what is held, was just pressed, moved and typed. Some come
+# without memory, and some with keys and numbers that there aren't. Every event is also written as JSON and read
+# again.
+# rust fuzz/fuzz_targets/fuzz_input.rs: fuzz_input
+
+const ROUNDS = 300;
+const EVENTS = 300;
+
+var state = 88172645463325252;
+var wrong = 0;
+var taken = 0;
+var passed = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number as it can come: whole or not, and now and then none.
+fn number(): f64 {
+    var x: f64 = f64_from(below(65536) - 32768) / 32.0;
+    if (below(40) == 0) { x = F64_INFINITY; }
+    if (below(40) == 0) { x = F64_INFINITY - F64_INFINITY; }
+    return x;
+}
+
+# The plain copy: a byte for each number, for keys at 0, buttons at 300 and the gamepad's at 600.
+var held: i64[900];
+var down: i64[900];
+var up: i64[900];
+var axes: f64[8];
+var over: i64[8];
+var under: i64[8];
+var mouse: f64[4];                                         # where it is, and where it was when the frame began
+var seen = 0;
+var wheel = 0;                                             # in thirty-seconds
+var ids: i64[64];                                               # of the fingers, in their order
+var fingers = 0;
+var text = 0;                                              # how many bytes were typed
+
+# Forgets all.
+fn forget(): i64 {
+    for (var k = 0; k < 900; k += 1) {
+        held[k] = 0;
+        down[k] = 0;
+        up[k] = 0;
+    }
+    for (var k = 0; k < 8; k += 1) {
+        axes[k] = 0.0;
+        over[k] = 0;
+        under[k] = 0;
+    }
+    for (var k = 0; k < 4; k += 1) { mouse[k] = 0.0; }
+    seen = 0;
+    wheel = 0;
+    fingers = 0;
+    text = 0;
+    return 0;
+}
+# Begins a frame.
+fn frame(): i64 {
+    for (var k = 0; k < 900; k += 1) {
+        down[k] = 0;
+        up[k] = 0;
+    }
+    for (var k = 0; k < 8; k += 1) {
+        over[k] = 0;
+        under[k] = 0;
+    }
+    mouse[2] = mouse[0];
+    mouse[3] = mouse[1];
+    wheel = 0;
+    text = 0;
+    return 0;
+}
+# Presses or lets go.
+fn press(k, on): i64 {
+    if (on == 1 && held[k] == 0) { down[k] = 1; }
+    if (on == 0) { up[k] = 1; }
+    held[k] = on;
+    return 1;
+}
+# Whether a number is one.
+fn fine(x: f64): i64 { return x - x == 0.0; }
+
+# Holds the state against the copy.
+fn compare(i: *KiranInput): i64 {
+    for (var k = 0; k < 256; k += 1) {
+        var right = kiran_is_key_pressed(i, k) == held[k] && kiran_is_key_just_pressed(i, k) == down[k];
+        right = right && kiran_is_key_just_released(i, k) == up[k];
+        right = right && kiran_is_mouse_button_pressed(i, k) == held[300 + k];
+        right = right && kiran_is_mouse_button_just_pressed(i, k) == down[300 + k];
+        right = right && kiran_is_mouse_button_just_released(i, k) == up[300 + k];
+        right = right && kiran_is_gamepad_button_pressed(i, k) == held[600 + k];
+        right = right && kiran_is_gamepad_button_just_pressed(i, k) == down[600 + k];
+        right = right && kiran_is_gamepad_button_just_released(i, k) == up[600 + k];
+        if (right == 0) { wrong = wrong + 1; }
+    }
+    for (var k = 0; k < 8; k += 1) {
+        if (kiran_gamepad_axis(i, k) != axes[k]) { wrong = wrong + 1; }
+        if (((i.over >> k) & 1) != over[k] || ((i.under >> k) & 1) != under[k]) { wrong = wrong + 1; }
+    }
+    var x, y = kiran_mouse_position(i);
+    var dx, dy = kiran_mouse_delta(i);
+    if (x != mouse[0] || y != mouse[1] || dx != mouse[0] - mouse[2] || dy != mouse[1] - mouse[3]) { wrong = wrong + 1; }
+    x, y = kiran_scroll_delta(i);
+    if (x != 0.0 - y || y != f64_from(wheel) / 32.0) { wrong = wrong + 1; }
+    if (kiran_touch_count(i) != fingers) { wrong = wrong + 1; }
+    for (var k = 0; k < fingers; k += 1) {
+        var t: *KiranTouch = kiran_touch_at(i, k);
+        if (t == 0 || t.id != ids[k]) { wrong = wrong + 1; }
+    }
+    var p, n = kiran_text_input(i);
+    if (n != text) { wrong = wrong + 1; }
+    for (var k = 0; k < n; k += 1) {
+        if (load8(p + k) != 97) { wrong = wrong + 1; }
+    }
+    return 0;
+}
+
+# Writes an event as JSON and reads it again: it is the same, or refused as the state refuses it.
+fn json(e: *KiranInputEvent, good): i64 {
+    var sb = str_builder_new();
+    KiranInputEvent_to_json(e, sb);
+    var one: Str = str_builder_build(sb);
+    var back = KiranInputEvent_from_json_str(str_cstr(one));
+    if (back == 0) {
+        # A key without a name can't be said, and neither can a number that is none.
+        var silent = e.tag == KiranKeyPressed || e.tag == KiranKeyReleased || e.tag == KiranTouched;
+        if (good == 1 && silent == 0) { wrong = wrong + 1; }
+        return 0;
+    }
+    if (good == 0) { wrong = wrong + 1; }
+    sb = str_builder_new();
+    KiranInputEvent_to_json(back, sb);
+    if (str_eq(str_builder_build(sb), one) == 0) { wrong = wrong + 1; }
+    return 0;
+}
+
+# Something happens to both.
+fn happen(i: *KiranInput): i64 {
+    var good = 0;
+    var kind = below(12);
+    var n = below(8);
+    var x: f64 = number();
+    var y: f64 = number();
+    var e: KiranInputEvent = KiranCursorLocked(true);
+    if (kind == 0 || kind == 1) {
+        n = below(260);
+        good = n > 0 && n < 256;
+        if (kind == 0) { e = KiranKeyPressed(n); } else { e = KiranKeyReleased(n); }
+        if (good == 1) { press(n, kind == 0); }
+    } elif (kind == 2 || kind == 3) {
+        good = n > 0 && n < 6;
+        if (kind == 2) { e = KiranMousePressed(n); } else { e = KiranMouseReleased(n); }
+        if (good == 1) { press(300 + n, kind == 2); }
+    } elif (kind == 4 || kind == 5) {
+        n = below(18);
+        good = n > 0 && n < 16;
+        if (kind == 4) { e = KiranPadPressed(n); } else { e = KiranPadReleased(n); }
+        if (good == 1) { press(600 + n, kind == 4); }
+    } elif (kind == 6) {
+        e = kiran_mouse_moved(x, y);
+        good = fine(x) & fine(y);
+        if (good == 1) {
+            mouse[0] = x;
+            mouse[1] = y;
+            if (seen == 0) {
+                mouse[2] = x;
+                mouse[3] = y;
+            }
+            seen = 1;
+        }
+    } elif (kind == 7) {
+        e = kiran_mouse_scrolled(0.0 - x, x);
+        good = fine(x);
+        if (good == 1) { wheel = wheel + f64_to(x * 32.0); }
+    } elif (kind == 8) {
+        x = x / 1000.0;
+        e = kiran_axis_moved(n, x);
+        good = n > 0 && n < 7 && fine(x) == 1;
+        if (good == 1) {
+            if (x > 1.0) { x = 1.0; }
+            if (x < -1.0) { x = -1.0; }
+            if (x > 0.5 && axes[n] <= 0.5) { over[n] = 1; }
+            if (x < -0.5 && axes[n] >= -0.5) { under[n] = 1; }
+            axes[n] = x;
+        }
+    } elif (kind == 9) {
+        var phase = below(6);
+        var id = below(20);
+        e = kiran_touched(id, x, y, phase);
+        good = phase > 0 && phase < 5 && (phase > 2 || (fine(x) == 1 && fine(y) == 1));
+        if (good == 1) {
+            var at = 0;
+            while (at < fingers && ids[at] != id) { at = at + 1; }
+            if (phase > 2 && at < fingers) {
+                fingers = fingers - 1;
+                for (var k = at; k < fingers; k += 1) { ids[k] = ids[k + 1]; }
+            }
+            if (phase < 3 && at == fingers) {
+                ids[fingers] = id;
+                fingers = fingers + 1;
+            }
+        }
+    } elif (kind == 10) {
+        var sb = str_builder_new();
+        var many = below(40);
+        for (var k = 0; k < many; k += 1) { str_builder_putc(sb, 97); }
+        e = KiranTyped(str_builder_build(sb));
+        good = 1;
+        text = text + many;
+    } else { good = 1; }
+    json(&e, good);
+    var t, v = kiran_input_process(i, e, 0);
+    if (t == Err || v != good) { wrong = wrong + 1; }
+    taken = taken + good;
+    passed = passed + (good == 0);
+    return 0;
+}
+
+# Which binding, with one or two among them that can't be.
+fn binding(): KiranInputBinding {
+    var n = below(7);
+    match below(5) {
+        0 => { return KiranBindKey(below(258)); }
+        1 => { return KiranBindMouse(n); }
+        2 => { return KiranBindGamepad(n + 9); }
+        3 => { return KiranBindAxisPositive(n); }
+        _ => { return KiranBindAxisNegative(n); }
+    }
+    return KiranBindKey(0);
+}
+
+# Actions that are bound, written and read again, with some allocations refused. What was written comes back the same.
+fn actions(): i64 {
+    var i: KiranInput;
+    var a: KiranActions;
+    kiran_input_init(&i);
+    if (kiran_actions_init(&a) == 0) { return 0; }
+    var names = "jump\0fire\0left\0right\0";
+    for (var k = 0; k < 20; k += 1) {
+        if (below(4) == 0) { fl_fail_after(below(6)); }
+        var b: KiranInputBinding = binding();
+        var t, v = kiran_actions_bind(&a, names + 5 * below(3), b, 0);
+        t, v = kiran_input_set_context(&i, "menu", 0);
+        fl_fail_after(-1);
+    }
+    var t, v = kiran_actions_to_json(&a, default_alloc(), 0);
+    if (t == Ok) {
+        var other: KiranActions;
+        var refused = below(2);
+        if (refused == 1) { fl_fail_after(below(30)); }
+        var u, w = kiran_actions_from_json(&other, v, 0);
+        fl_fail_after(-1);
+        if (u == Err && refused == 0) { wrong = wrong + 1; }
+        if (u == Ok) {
+            var r, again = kiran_actions_to_json(&other, default_alloc(), 0);
+            if (r == Err || str_eq(v, again) == 0) { wrong = wrong + 1; }
+            kiran_actions_drop(&other);
+        }
+    }
+    kiran_actions_drop(&a);
+    return kiran_input_drop(&i);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var live = fl_live_count();
+    for (var r = 0; r < ROUNDS; r += 1) {
+        var i: KiranInput;
+        kiran_input_init(&i);
+        forget();
+        for (var k = 0; k < EVENTS; k += 1) {
+            happen(&i);
+            if (below(20) == 0) {
+                compare(&i);
+                kiran_input_clear_frame(&i);
+                frame();
+            }
+        }
+        compare(&i);
+        # Without memory a new finger and text are refused, and all else is as it was.
+        fl_fail_after(0);
+        var t, v = kiran_input_process(&i, kiran_touched(1000, 0.0, 0.0, KIRAN_TOUCH_STARTED), 0);
+        var u, w = kiran_input_process(&i, KiranKeyPressed(KIRAN_KEY_A), 0);
+        fl_fail_after(-1);
+        if (t == Ok) { ids[fingers] = 1000; fingers = fingers + 1; }
+        press(KIRAN_KEY_A, 1);
+        if (u == Err) { wrong = wrong + 1; }
+        compare(&i);
+        kiran_input_drop(&i);
+        actions();
+        alloc_reset();
+    }
+    assert(taken > ROUNDS * EVENTS / 2 && passed > ROUNDS * EVENTS / 20, "enough of both kinds");
+    assert_eq(wrong, 0, "the state is as the plain copy");
+    assert_eq(fl_live_count(), live, "and all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

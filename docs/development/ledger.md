@@ -15,7 +15,7 @@
 | 4.1, done | 20 of 20 | 14 of 14 |  |  |  |
 | 4.2, done | 34 of 34 | 18 of 18 |  |  | 1 of 1 |
 | 4.3, done | 41 of 41 | 25 of 25 |  |  | 1 of 1 |
-| 5.1 | 0 of 33 | 0 of 46 |  |  | 0 of 1 |
+| 5.1, done | 33 of 33 | 46 of 46 |  |  | 1 of 1 |
 | 5.2 | 0 of 39 | 0 of 49 |  |  |  |
 | 5.3 | 0 of 22 | 0 of 32 |  |  |  |
 | 5.4 | 0 of 41 | 0 of 58 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 39 of 119 | 0 of 8 |  |
-| **All** | 247 of 751 | 237 of 897 | 39 of 119 | 0 of 8 | 3 of 4 |
+| 11.1 |  |  | 44 of 119 | 0 of 8 |  |
+| **All** | 280 of 751 | 283 of 897 | 44 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -275,39 +275,39 @@
 | `src/gpu.rs` | `soorat_renderer_camera_persists_across_frames` | 8.1 |  |
 | `src/gpu.rs` | `exposure_scales_pixels` | 8.2 |  |
 | `src/gpu.rs` | `doc 152` | 8.2 |  |
-| `src/input.rs` | `key_press_release` | 5.1 |  |
-| `src/input.rs` | `key_not_pressed` | 5.1 |  |
-| `src/input.rs` | `mouse_moved` | 5.1 |  |
-| `src/input.rs` | `mouse_button` | 5.1 |  |
-| `src/input.rs` | `mouse_scroll` | 5.1 |  |
-| `src/input.rs` | `clear_frame_resets_transient` | 5.1 |  |
-| `src/input.rs` | `just_pressed_only_on_first_event` | 5.1 |  |
-| `src/input.rs` | `multiple_keys` | 5.1 |  |
-| `src/input.rs` | `default_mouse_position` | 5.1 |  |
-| `src/input.rs` | `serde_input_event` | 5.1 |  |
-| `src/input.rs` | `serde_mouse_event` | 5.1 |  |
-| `src/input.rs` | `mouse_button_edge_triggers` | 5.1 |  |
-| `src/input.rs` | `all_mouse_button_variants` | 5.1 |  |
-| `src/input.rs` | `rapid_press_release_same_frame` | 5.1 |  |
-| `src/input.rs` | `serde_all_event_variants` | 5.1 |  |
-| `src/input.rs` | `mouse_delta` | 5.1 |  |
-| `src/input.rs` | `mouse_delta_accumulates` | 5.1 |  |
-| `src/input.rs` | `gamepad_button_press_release` | 5.1 |  |
-| `src/input.rs` | `gamepad_axis` | 5.1 |  |
-| `src/input.rs` | `gamepad_clear_frame` | 5.1 |  |
-| `src/input.rs` | `action_map_bind_and_check` | 5.1 |  |
-| `src/input.rs` | `action_map_just_pressed` | 5.1 |  |
-| `src/input.rs` | `action_map_gamepad_axis` | 5.1 |  |
-| `src/input.rs` | `action_map_key_as_axis` | 5.1 |  |
-| `src/input.rs` | `action_map_unknown_action` | 5.1 |  |
-| `src/input.rs` | `action_map_serde` | 5.1 |  |
-| `src/input.rs` | `gamepad_button_serde` | 5.1 |  |
-| `src/input.rs` | `gamepad_event_serde` | 5.1 |  |
-| `src/input.rs` | `action_axis_covers_all_buttons` | 5.1 |  |
-| `src/input.rs` | `axis_binding_is_just_pressed_once` | 5.1 |  |
-| `src/input.rs` | `bad_values_do_not_stick` | 5.1 |  |
-| `src/input.rs` | `touch_ends_wherever_it_was` | 5.1 |  |
-| `src/input.rs` | `doc 527` | 5.1 |  |
+| `src/input.rs` | `key_press_release` | 5.1 | `tests/input.tcyr:49` |
+| `src/input.rs` | `key_not_pressed` | 5.1 | `tests/input.tcyr:49` |
+| `src/input.rs` | `mouse_moved` | 5.1 | `tests/input.tcyr:101` |
+| `src/input.rs` | `mouse_button` | 5.1 | `tests/input.tcyr:123` |
+| `src/input.rs` | `mouse_scroll` | 5.1 | `tests/input.tcyr:144` |
+| `src/input.rs` | `clear_frame_resets_transient` | 5.1 | `tests/input.tcyr:50` |
+| `src/input.rs` | `just_pressed_only_on_first_event` | 5.1 | `tests/input.tcyr:49` |
+| `src/input.rs` | `multiple_keys` | 5.1 | `tests/input.tcyr:49` |
+| `src/input.rs` | `default_mouse_position` | 5.1 | `tests/input.tcyr:101` |
+| `src/input.rs` | `serde_input_event` | 5.1 | `tests/input.tcyr:292` |
+| `src/input.rs` | `serde_mouse_event` | 5.1 | `tests/input.tcyr:292` |
+| `src/input.rs` | `mouse_button_edge_triggers` | 5.1 | `tests/input.tcyr:123` |
+| `src/input.rs` | `all_mouse_button_variants` | 5.1 | `tests/input.tcyr:123` |
+| `src/input.rs` | `rapid_press_release_same_frame` | 5.1 | `tests/input.tcyr:50` |
+| `src/input.rs` | `serde_all_event_variants` | 5.1 | `tests/input.tcyr:292` |
+| `src/input.rs` | `mouse_delta` | 5.1 | `tests/input.tcyr:101` |
+| `src/input.rs` | `mouse_delta_accumulates` | 5.1 | `tests/input.tcyr:101` |
+| `src/input.rs` | `gamepad_button_press_release` | 5.1 | `tests/input.tcyr:160` |
+| `src/input.rs` | `gamepad_axis` | 5.1 | `tests/input.tcyr:160` |
+| `src/input.rs` | `gamepad_clear_frame` | 5.1 | `tests/input.tcyr:160` |
+| `src/input.rs` | `action_map_bind_and_check` | 5.1 | `tests/actions.tcyr:37` |
+| `src/input.rs` | `action_map_just_pressed` | 5.1 | `tests/actions.tcyr:37` |
+| `src/input.rs` | `action_map_gamepad_axis` | 5.1 | `tests/actions.tcyr:61` |
+| `src/input.rs` | `action_map_key_as_axis` | 5.1 | `tests/actions.tcyr:38` |
+| `src/input.rs` | `action_map_unknown_action` | 5.1 | `tests/actions.tcyr:37` |
+| `src/input.rs` | `action_map_serde` | 5.1 | `tests/actions.tcyr:152` |
+| `src/input.rs` | `gamepad_button_serde` | 5.1 | `tests/input.tcyr:293` |
+| `src/input.rs` | `gamepad_event_serde` | 5.1 | `tests/input.tcyr:293` |
+| `src/input.rs` | `action_axis_covers_all_buttons` | 5.1 | `tests/actions.tcyr:39` |
+| `src/input.rs` | `axis_binding_is_just_pressed_once` | 5.1 | `tests/actions.tcyr:61` |
+| `src/input.rs` | `bad_values_do_not_stick` | 5.1 | `tests/input.tcyr:262` |
+| `src/input.rs` | `touch_ends_wherever_it_was` | 5.1 | `tests/input.tcyr:187` |
+| `src/input.rs` | `doc 527` | 5.1 | `tests/input.tcyr:51` |
 | `src/job.rs` | `pool_creates_workers` | 3.2 | `tests/jobs.tcyr:35` |
 | `src/job.rs` | `pool_auto` | 3.2 | `tests/jobs.tcyr:35` |
 | `src/job.rs` | `pool_submit_runs` | 3.2 | `tests/jobs.tcyr:35` |
@@ -1173,52 +1173,52 @@
 | `src/gpu.rs` | `SooratRenderer::mesh_count` | 8.1 |  |
 | `src/gpu.rs` | `SooratRenderer::config` | 8.1 |  |
 | `src/gpu.rs` | `SooratRenderer::default` | 8.1 |  |
-| `src/input.rs` | `KeyCode` | 5.1 |  |
-| `src/input.rs` | `KeyCode::json` | 5.1 |  |
-| `src/input.rs` | `MouseButton` | 5.1 |  |
-| `src/input.rs` | `MouseButton::json` | 5.1 |  |
-| `src/input.rs` | `GamepadButton` | 5.1 |  |
-| `src/input.rs` | `GamepadButton::json` | 5.1 |  |
-| `src/input.rs` | `GamepadAxis` | 5.1 |  |
-| `src/input.rs` | `GamepadAxis::json` | 5.1 |  |
-| `src/input.rs` | `InputEvent` | 5.1 |  |
-| `src/input.rs` | `InputEvent::json` | 5.1 |  |
-| `src/input.rs` | `TouchPhase` | 5.1 |  |
-| `src/input.rs` | `TouchPhase::json` | 5.1 |  |
-| `src/input.rs` | `ActionName` | 5.1 |  |
-| `src/input.rs` | `InputBinding` | 5.1 |  |
-| `src/input.rs` | `InputBinding::json` | 5.1 |  |
-| `src/input.rs` | `ActionMap` | 5.1 |  |
-| `src/input.rs` | `ActionMap::default` | 5.1 |  |
-| `src/input.rs` | `ActionMap::json` | 5.1 |  |
-| `src/input.rs` | `ActionMap::new` | 5.1 |  |
-| `src/input.rs` | `ActionMap::bind` | 5.1 |  |
-| `src/input.rs` | `ActionMap::is_action_pressed` | 5.1 |  |
-| `src/input.rs` | `ActionMap::is_action_just_pressed` | 5.1 |  |
-| `src/input.rs` | `ActionMap::action_axis` | 5.1 |  |
-| `src/input.rs` | `ActionMap::action_count` | 5.1 |  |
-| `src/input.rs` | `InputState` | 5.1 |  |
-| `src/input.rs` | `InputState::default` | 5.1 |  |
-| `src/input.rs` | `InputState::new` | 5.1 |  |
-| `src/input.rs` | `InputState::process_event` | 5.1 |  |
-| `src/input.rs` | `InputState::is_key_pressed` | 5.1 |  |
-| `src/input.rs` | `InputState::is_key_just_pressed` | 5.1 |  |
-| `src/input.rs` | `InputState::is_key_just_released` | 5.1 |  |
-| `src/input.rs` | `InputState::is_mouse_button_pressed` | 5.1 |  |
-| `src/input.rs` | `InputState::is_mouse_button_just_pressed` | 5.1 |  |
-| `src/input.rs` | `InputState::is_mouse_button_just_released` | 5.1 |  |
-| `src/input.rs` | `InputState::mouse_position` | 5.1 |  |
-| `src/input.rs` | `InputState::is_gamepad_button_pressed` | 5.1 |  |
-| `src/input.rs` | `InputState::is_gamepad_button_just_pressed` | 5.1 |  |
-| `src/input.rs` | `InputState::is_gamepad_button_just_released` | 5.1 |  |
-| `src/input.rs` | `InputState::gamepad_axis` | 5.1 |  |
-| `src/input.rs` | `InputState::mouse_delta` | 5.1 |  |
-| `src/input.rs` | `InputState::scroll_delta` | 5.1 |  |
-| `src/input.rs` | `InputState::touches` | 5.1 |  |
-| `src/input.rs` | `InputState::text_input` | 5.1 |  |
-| `src/input.rs` | `InputState::is_cursor_locked` | 5.1 |  |
-| `src/input.rs` | `InputState::set_context` | 5.1 |  |
-| `src/input.rs` | `InputState::clear_frame` | 5.1 |  |
+| `src/input.rs` | `KeyCode` | 5.1 | `src/input.cyr:19` |
+| `src/input.rs` | `KeyCode::json` | 5.1 | `src/input.cyr:19` |
+| `src/input.rs` | `MouseButton` | 5.1 | `src/input.cyr:48` |
+| `src/input.rs` | `MouseButton::json` | 5.1 | `src/input.cyr:48` |
+| `src/input.rs` | `GamepadButton` | 5.1 | `src/input.cyr:56` |
+| `src/input.rs` | `GamepadButton::json` | 5.1 | `src/input.cyr:56` |
+| `src/input.rs` | `GamepadAxis` | 5.1 | `src/input.cyr:66` |
+| `src/input.rs` | `GamepadAxis::json` | 5.1 | `src/input.cyr:66` |
+| `src/input.rs` | `InputEvent` | 5.1 | `src/input.cyr:103` |
+| `src/input.rs` | `InputEvent::json` | 5.1 | `src/input.cyr:103` |
+| `src/input.rs` | `TouchPhase` | 5.1 | `src/input.cyr:74` |
+| `src/input.rs` | `TouchPhase::json` | 5.1 | `src/input.cyr:74` |
+| `src/input.rs` | `ActionName` | 5.1 | `src/actions.cyr:25` |
+| `src/input.rs` | `InputBinding` | 5.1 | `src/actions.cyr:10` |
+| `src/input.rs` | `InputBinding::json` | 5.1 | `src/actions.cyr:10` |
+| `src/input.rs` | `ActionMap` | 5.1 | `src/actions.cyr:29` |
+| `src/input.rs` | `ActionMap::default` | 5.1 | `src/actions.cyr:37` |
+| `src/input.rs` | `ActionMap::json` | 5.1 | `src/actions.cyr:242` |
+| `src/input.rs` | `ActionMap::new` | 5.1 | `src/actions.cyr:37` |
+| `src/input.rs` | `ActionMap::bind` | 5.1 | `src/actions.cyr:101` |
+| `src/input.rs` | `ActionMap::is_action_pressed` | 5.1 | `src/actions.cyr:181` |
+| `src/input.rs` | `ActionMap::is_action_just_pressed` | 5.1 | `src/actions.cyr:194` |
+| `src/input.rs` | `ActionMap::action_axis` | 5.1 | `src/actions.cyr:208` |
+| `src/input.rs` | `ActionMap::action_count` | 5.1 | `src/actions.cyr:148` |
+| `src/input.rs` | `InputState` | 5.1 | `src/input.cyr:185` |
+| `src/input.rs` | `InputState::default` | 5.1 | `src/input.cyr:226` |
+| `src/input.rs` | `InputState::new` | 5.1 | `src/input.cyr:226` |
+| `src/input.rs` | `InputState::process_event` | 5.1 | `src/input.cyr:344` |
+| `src/input.rs` | `InputState::is_key_pressed` | 5.1 | `src/input.cyr:426` |
+| `src/input.rs` | `InputState::is_key_just_pressed` | 5.1 | `src/input.cyr:430` |
+| `src/input.rs` | `InputState::is_key_just_released` | 5.1 | `src/input.cyr:434` |
+| `src/input.rs` | `InputState::is_mouse_button_pressed` | 5.1 | `src/input.cyr:439` |
+| `src/input.rs` | `InputState::is_mouse_button_just_pressed` | 5.1 | `src/input.cyr:443` |
+| `src/input.rs` | `InputState::is_mouse_button_just_released` | 5.1 | `src/input.cyr:449` |
+| `src/input.rs` | `InputState::mouse_position` | 5.1 | `src/input.cyr:481` |
+| `src/input.rs` | `InputState::is_gamepad_button_pressed` | 5.1 | `src/input.cyr:456` |
+| `src/input.rs` | `InputState::is_gamepad_button_just_pressed` | 5.1 | `src/input.cyr:460` |
+| `src/input.rs` | `InputState::is_gamepad_button_just_released` | 5.1 | `src/input.cyr:466` |
+| `src/input.rs` | `InputState::gamepad_axis` | 5.1 | `src/input.cyr:473` |
+| `src/input.rs` | `InputState::mouse_delta` | 5.1 | `src/input.cyr:487` |
+| `src/input.rs` | `InputState::scroll_delta` | 5.1 | `src/input.cyr:492` |
+| `src/input.rs` | `InputState::touches` | 5.1 | `src/input.cyr:500` |
+| `src/input.rs` | `InputState::text_input` | 5.1 | `src/input.cyr:524` |
+| `src/input.rs` | `InputState::is_cursor_locked` | 5.1 | `src/input.cyr:529` |
+| `src/input.rs` | `InputState::set_context` | 5.1 | `src/input.cyr:535` |
+| `src/input.rs` | `InputState::clear_frame` | 5.1 | `src/input.cyr:386` |
 | `src/job.rs` | `JobPool` | 3.2 | `src/jobs.cyr:16` |
 | `src/job.rs` | `JobPool::new` | 3.2 | `src/jobs.cyr:168` |
 | `src/job.rs` | `JobPool::auto` | 3.2 | `src/jobs.cyr:60` |
@@ -1778,11 +1778,11 @@
 | `benches/engine.rs` | `scene/spawn_10_entities` | 11.1 | `tests/spawn.bcyr:3` |
 | `benches/engine.rs` | `scene/spawn_100_entities` | 11.1 | `tests/spawn.bcyr:3` |
 | `benches/engine.rs` | `scene/scene_serialize` | 11.1 | `tests/scene.bcyr:2` |
-| `benches/engine.rs` | `input/process_key_event` | 11.1 |  |
-| `benches/engine.rs` | `input/query_key_state` | 11.1 |  |
-| `benches/engine.rs` | `input/clear_frame` | 11.1 |  |
-| `benches/engine.rs` | `input/process_10_keys` | 11.1 |  |
-| `benches/engine.rs` | `input/mouse_button_edge` | 11.1 |  |
+| `benches/engine.rs` | `input/process_key_event` | 11.1 | `tests/input.bcyr:2` |
+| `benches/engine.rs` | `input/query_key_state` | 11.1 | `tests/input.bcyr:2` |
+| `benches/engine.rs` | `input/clear_frame` | 11.1 | `tests/input.bcyr:2` |
+| `benches/engine.rs` | `input/process_10_keys` | 11.1 | `tests/input.bcyr:2` |
+| `benches/engine.rs` | `input/mouse_button_edge` | 11.1 | `tests/input.bcyr:3` |
 | `benches/engine.rs` | `render/camera_view_projection` | 11.1 |  |
 | `benches/engine.rs` | `render/null_renderer_frame` | 11.1 |  |
 | `benches/engine.rs` | `render/orbit_controller_apply` | 11.1 |  |
@@ -1880,6 +1880,6 @@
 | File | Name | Phase | Ported by |
 |---|---|---|---|
 | `fuzz/fuzz_targets/fuzz_asset_path.rs` | `fuzz_asset_path` | 4.2 | `tests/files.fcyr:4` |
-| `fuzz/fuzz_targets/fuzz_input.rs` | `fuzz_input` | 5.1 |  |
+| `fuzz/fuzz_targets/fuzz_input.rs` | `fuzz_input` | 5.1 | `tests/input.fcyr:4` |
 | `fuzz/fuzz_targets/fuzz_scene_load.rs` | `fuzz_scene_load` | 4.3 | `tests/scene.fcyr:4` |
 | `fuzz/fuzz_targets/fuzz_world.rs` | `fuzz_world` | 2.3 | `tests/world.fcyr:2` |
