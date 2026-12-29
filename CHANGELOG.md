@@ -16,6 +16,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **core** — phase 1.1: `kiran_error_text` and the codes `KIRAN_ERR_*`, with 1.1.0's texts ([ADR 009](docs/adr/009-errors-with-their-text-inside.md)); `KiranBuf`; logging under `-D KIRAN_LOGGING`; the bundle `dist/kiran.cyr`
 - **core** — phase 1.2: exact sums of f32s, of their products and of f64s ([ADR 008](docs/adr/008-exact-running-sums.md)), triple-double arithmetic, and `tests/answers.cyr`, by which the oracle judges the port on every target
 - **scene** — scene files in **CYML and TOML**, loaded into one record and written as either, with nothing lost between the two: `kiran_scene_load`, `kiran_scene_write`, `kiran_scene_free` ([ADR 010](docs/adr/010-scenes-in-cyml-and-toml.md)). CYML is a list of entries with a text for each; TOML has 1.1.0's layout. bayan reads both, and a mistake is told with its line
+- **core** — JSON for messages and components is what the compiler generates ([ADR 011](docs/adr/011-json-by-the-compiler.md)); `KiranMaterial` is the first type that has it
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed

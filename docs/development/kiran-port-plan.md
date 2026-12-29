@@ -143,7 +143,7 @@ in the gateway. A server that other machines reach now wants a token, which 1.1.
 | Systems and commands as closures; `System`, `Renderer`, `GameState` traits | `cb(ctx, …)` through `callptr`; traits through `dyn` |
 | `Result<T, KiranError>` with 7 variants | `Result` with a kiran error code; the same message text from `kiran_error_text` |
 | `JobPool` catches a panicking job | Cyrius has no panics to catch. A job returns an error code, and a crash ends the program |
-| serde derives on 79 types | hand-written JSON on bayan |
+| serde derives on 79 types | `#derive(Serialize)`, which generates JSON ([ADR 011](../adr/011-json-by-the-compiler.md)) |
 | `toml` crate for scenes | CYML and TOML through bayan ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). bayan only reads, so the writers for `save_scene` are kiran's own |
 | `tracing` | sakshi, under `-D KIRAN_LOGGING` |
 | `reqwest` and `tokio` for `ai` | hoosh's client bundle on sandhi; blocking calls with timeouts |
@@ -336,7 +336,7 @@ is shown to the maintainer before the milestone that builds it.
 
 - [x] **1.1 Errors, memory, logging** (2026-12-29): the 7 errors with 1.1.0's texts and two of the port's own ([ADR 009](../adr/009-errors-with-their-text-inside.md)), memory that grows and is given back, and 1.1.0's log lines on sakshi under `-D KIRAN_LOGGING`. The first `dist/kiran.cyr`.
 - [x] **1.2 Exact sums and wide arithmetic** (2026-12-29): sums of f32s, of their products and of f64s, without any error; triple-doubles with +, −, ×, ÷ and √ to 2^-147; and `tests/answers.cyr`, the port's answers to the oracle, which opens the truth gate. The cost is P4's.
-- [ ] **1.3 JSON, CYML and TOML**: bayan reads all three. Scenes are loaded from CYML and TOML into one record, and saved as either; no world is needed for that. *C5, C25*
+- [x] **1.3 JSON, CYML and TOML** (2026-12-29): scenes are loaded from CYML and TOML into one record, and saved as either ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)); JSON is what the compiler generates ([ADR 011](../adr/011-json-by-the-compiler.md)). *C5, C25*
 
 ### M2 — World (1,031 lines, 108 tests)
 
@@ -401,7 +401,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* two programs keep one world in step over a lossy line, and a script can't get past its limits.
 
-- [ ] **9.1 Multiplayer.** *C9, C11, C19, C21, C27, C28, C55, C57*
+- [ ] **9.1 Multiplayer.** The generated JSON reader takes a message with missing fields for one with zeros, and keeps its memory: both are to be settled here (ADR 011), the first with the maintainer. *C9, C11, C19, C21, C27, C28, C55, C57*
 - [ ] **9.2 Scripts**, in kavach's sandbox (D8).
 - [ ] **9.3 Requests to a language model**, through hoosh's client.
 

@@ -1,0 +1,136 @@
+# json.tcyr — what kiran relies on in the JSON that the compiler generates (ADR 011): 1.1.0's network messages, which
+# have every shape that its types have, and the first type of the port's own. A new compiler is held to it as well.
+
+# As in rust-old/src/net.rs. The port's own come with phase 9.1.
+#derive(Serialize, serde_floats)
+struct State { entity_id: u64; position: f32[3]; owner: Str; }
+#derive(Serialize, serde_floats)
+struct Snapshot { tick: u64; entities: Vec<State>; }
+#derive(Serialize)
+struct Input { node_id: Str; tick: u64; payload: Str; }
+#derive(Serialize)
+struct Node { node_id: Str; }
+#derive(Serialize, names = "StateSnapshot, InputReplication, PlayerJoin")
+enum Message: union { MsgSnapshot(Snapshot); MsgInput(Input); MsgJoin(Node); }
+#derive(Serialize, names = "Unreliable, Reliable")
+enum Reliability { RELY_NOT; RELY_ON; }
+#derive(Serialize)
+struct Tagged { message: Message; reliability: Reliability; sequence: u64; }
+
+# An address as one of these.
+fn snapshot_at(p): *Snapshot { return p; }
+# See snapshot_at.
+fn state_at(p): *State { return p; }
+# See snapshot_at.
+fn material_at(p): *KiranMaterial { return p; }
+
+# Whether a tagged message is written as `want` once it was read; "" means that it is refused.
+fn tagged(text: cstring, want: cstring): i64 {
+    var p = Tagged_from_json_str(text);
+    if (p == 0) { return strlen(want) == 0; }
+    var sb = str_builder_new();
+    Tagged_to_json(p, sb);
+    return str_eq_cstr(str_builder_build(sb), want);
+}
+
+# The same for a snapshot.
+fn snapshot(text: cstring, want: cstring): i64 {
+    var p = Snapshot_from_json_str(text);
+    if (p == 0) { return strlen(want) == 0; }
+    var sb = str_builder_new();
+    Snapshot_to_json(p, sb);
+    return str_eq_cstr(str_builder_build(sb), want);
+}
+
+# What is written comes back as it was.
+fn test_messages() {
+    test_group("messages");
+    var state = "{\"message\":{\"StateSnapshot\":{\"tick\":7,\"entities\":["
+        + "{\"entity_id\":4294967299,\"position\":[0.1,2.0,-3.5],\"owner\":\"n1\"},"
+        + "{\"entity_id\":18446744073709551615,\"position\":[1e-7,0.0,16777216.0],\"owner\":null}]}},"
+        + "\"reliability\":\"Reliable\",\"sequence\":18446744073709551615}";
+    assert(tagged(state, state) == 1, "a snapshot, with ids and numbers of any size, in their fewest digits");
+    var input = "{\"message\":{\"InputReplication\":{\"node_id\":\"主人公\",\"tick\":1,"
+        + "\"payload\":\"a\\\"\\\\\\n\"}},\"reliability\":\"Unreliable\",\"sequence\":0}";
+    assert(tagged(input, input) == 1, "texts of any characters");
+    var join = "{\"message\":{\"PlayerJoin\":{\"node_id\":\"\"}},\"reliability\":\"Reliable\",\"sequence\":3}";
+    assert(tagged(join, join) == 1, "an empty text is no null");
+    return 0;
+}
+
+# What the reader refuses, and what it doesn't: a field that is missing or of another kind reads as 0, where 1.1.0
+# refused the message. Phase 9.1 has to deal with those.
+fn test_faulty() {
+    test_group("faulty messages");
+    assert(tagged("{\"message\":{\"Nobody\":{}},\"sequence\":1}", "") == 1, "no such message");
+    assert(tagged("{\"message\":\"PlayerJoin\"}", "") == 1, "a message without what belongs to it");
+    assert(snapshot("{\"tick\":1,\"entities\":[{\"position\":[1,2]}]}", "") == 1, "two numbers for three");
+    assert(snapshot("{\"tick\":1,\"tick\":2}", "") == 1, "a key twice");
+    assert(snapshot("{\"tick\":1,\"entities\":[", "") == 1, "a message that was cut off");
+    assert(snapshot("", "") == 1, "nothing");
+    var none = "{\"tick\":0,\"entities\":[]}";
+    assert(snapshot("{}", none) == 1 && snapshot("{\"tick\":\"9\",\"entities\":null}", none) == 1, "missing is 0");
+    var origin = "{\"tick\":1,\"entities\":[{\"entity_id\":5,\"position\":[0.0,0.0,0.0],\"owner\":null}]}";
+    var short = "{\"tick\":1,\"entities\":[{\"entity_id\":5}],\"more\":{\"a\":[1]}}";
+    assert(snapshot(short, origin) == 1, "and so is a place");
+    var s: *Snapshot = snapshot_at(Snapshot_from_json_str("{\"entities\":[{\"position\":[null,1e39,1]}]}"));
+    var e: *State = state_at(vec_get(s.entities, 0));
+    var x: f32 = e.position[0];
+    assert(x != x && _kiran_f32_bits(e.position[1]) == 0x7F800000, "null is a NaN, which no place may be");
+    return 0;
+}
+
+# The first type of the port that is JSON as well.
+fn test_material() {
+    test_group("a material");
+    var m: KiranMaterial;
+    kiran_material_default(&m);
+    var sb = str_builder_new();
+    KiranMaterial_to_json(&m, sb);
+    var plain = "{\"color\":[1.0,1.0,1.0,1.0],\"texture\":null,\"metallic\":0.0,\"roughness\":0.5}";
+    assert(str_eq_cstr(str_builder_build(sb), plain) == 1, "without a picture");
+    var oak = "{\"color\":[0.8,0.5,0.2,1.0],\"texture\":\"wood/oak.png\",\"metallic\":0.25,\"roughness\":0.7}";
+    var p: *KiranMaterial = material_at(KiranMaterial_from_json_str(oak));
+    assert(p != 0 && str_eq_cstr(p.texture, "wood/oak.png") == 1, "it is read");
+    assert(_kiran_f32_bits(p.color[0]) == f32_parse("0.8"), "with its numbers");
+    assert(_kiran_f32_bits(p.roughness) == f32_parse("0.7"), "each of them");
+    sb = str_builder_new();
+    KiranMaterial_to_json(p, sb);
+    assert(str_eq_cstr(str_builder_build(sb), oak) == 1, "and written as it was");
+    return 0;
+}
+
+# Where the memory goes: into the allocator of an open scope, and without one it stays on the heap for good.
+fn test_memory() {
+    test_group("memory");
+    var al = arena_allocator_growable(4096);
+    var text = "{\"tick\":1,\"entities\":[{\"entity_id\":5,\"position\":[1,2,3],\"owner\":\"x\"}]}";
+    assert_eq(alloc_push(al), 0, "a scope");
+    var before = arena_used(allocator_state(al));
+    var s: *Snapshot = snapshot_at(Snapshot_from_json_str(text));
+    var after = arena_used(allocator_state(al));
+    alloc_pop();
+    assert(s != 0 && s.tick == 1 && after > before, "a message that was read lies in it");
+    arena_free(allocator_state(al));
+    var m: KiranMaterial;
+    kiran_material_default(&m);
+    var none = test_allocator();
+    var sb = str_builder_new();
+    test_allocator_fail_after(none, 0);
+    assert_eq(KiranMaterial_to_json_a(none, &m, sb), -1, "a writer that gets no memory says so");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_messages();
+    test_faulty();
+    test_material();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

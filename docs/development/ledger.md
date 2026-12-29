@@ -13,7 +13,7 @@
 | 3.1 | 0 of 30 | 0 of 57 |  |  |  |
 | 3.2 | 0 of 13 | 0 of 6 |  |  |  |
 | 4.1 | 0 of 20 | 0 of 14 |  |  |  |
-| 4.2 | 11 of 34 | 9 of 25 |  |  | 0 of 1 |
+| 4.2 | 11 of 34 | 10 of 25 |  |  | 0 of 1 |
 | 4.3 | 2 of 41 | 0 of 25 |  |  | 1 of 1 |
 | 5.1 | 0 of 33 | 0 of 46 |  |  | 0 of 1 |
 | 5.2 | 0 of 39 | 0 of 49 |  |  |  |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 3 of 119 | 0 of 8 |  |
-| **All** | 13 of 752 | 11 of 911 | 3 of 119 | 0 of 8 | 1 of 4 |
+| **All** | 13 of 752 | 12 of 911 | 3 of 119 | 0 of 8 | 1 of 4 |
 
 ## Not carried
 
@@ -1539,17 +1539,17 @@
 | `src/render.rs` | `NullRenderer::default` | 5.2 |  |
 | `src/render.rs` | `NullRenderer::new` | 5.2 |  |
 | `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 |  |
-| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:75` |
+| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:77` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 |  |
-| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:63` |
+| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:65` |
 | `src/scene.rs` | `EntityDef::json` | 4.2 |  |
-| `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:48` |
+| `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:50` |
 | `src/scene.rs` | `PhysicsDef::json` | 4.2 |  |
-| `src/scene.rs` | `ColliderDef` | 4.2 | `src/scene.cyr:48` |
+| `src/scene.rs` | `ColliderDef` | 4.2 | `src/scene.cyr:50` |
 | `src/scene.rs` | `ColliderDef::json` | 4.2 |  |
-| `src/scene.rs` | `SoundDef` | 4.2 | `src/scene.cyr:34` |
+| `src/scene.rs` | `SoundDef` | 4.2 | `src/scene.cyr:36` |
 | `src/scene.rs` | `SoundDef::json` | 4.2 |  |
-| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:63` |
+| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:65` |
 | `src/scene.rs` | `PrefabDef::json` | 4.2 |  |
 | `src/scene.rs` | `Position` | 4.2 |  |
 | `src/scene.rs` | `Transform` | 4.1 |  |
@@ -1566,9 +1566,9 @@
 | `src/scene.rs` | `Tags` | 4.2 |  |
 | `src/scene.rs` | `Parent` | 4.1 |  |
 | `src/scene.rs` | `Children` | 4.1 |  |
-| `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:30` |
-| `src/scene.rs` | `Material::json` | 4.2 |  |
-| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:104` |
+| `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:31` |
+| `src/scene.rs` | `Material::json` | 4.2 | `src/scene.cyr:31` |
+| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:106` |
 | `src/scene.rs` | `Material::to_material_uniforms` | 8.1 |  |
 | `src/scene.rs` | `set_parent` | 4.1 |  |
 | `src/scene.rs` | `despawn_recursive` | 4.1 |  |
