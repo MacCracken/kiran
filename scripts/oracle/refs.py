@@ -399,7 +399,7 @@ def _(step, *ticks):
     return [elapsed, done, longest]
 
 
-@ref("clock.steps_at_rate", "kiran_clock_with_rate (D4): a step is seconds/steps", "iid*", "i")
+@ref("clock.steps_at_rate", "kiran_clock_set_rate (D4): a step is seconds/steps", "iid*", "i")
 def _(steps, seconds, *ticks):
     left, done = Q(0), 0
     for dt in ticks:
@@ -407,6 +407,16 @@ def _(steps, seconds, *ticks):
         while left >= seconds:
             left, done = left - seconds, done + 1
     return [done]
+
+
+@ref("clock.pending", "GameClock::pending_fixed_steps after some ticks, as an u32", "dd*", "i")
+def _(step, *ticks):
+    return [min(whole(sum((max(dt, Q(0)) for dt in ticks), Q(0)) / step), 2**32 - 1)]
+
+
+@ref("clock.pending_at_rate", "the same with a step of seconds/steps (D4)", "iid*", "i")
+def _(steps, seconds, *ticks):
+    return [min(whole(sum((max(dt, Q(0)) for dt in ticks), Q(0)) * steps / seconds), 2**32 - 1)]
 
 
 @ref("world.order", "Scheduler: how many systems, the stage and the name of each, and for each rule whose it is, whether it runs before or after, and whom (C34)", "i*", "i*")

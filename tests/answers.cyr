@@ -207,6 +207,41 @@ fn scenes(): i64 {
     return 1;
 }
 
+# A clock: what is due after each tick, or after all of them. Returns 1 when the call was for one.
+fn clocks(): i64 {
+    var rate = asked("clock.steps_at_rate") | asked("clock.pending_at_rate");
+    var pending = asked("clock.pending") | asked("clock.pending_at_rate");
+    if (rate == 0 && pending == 0 && asked("clock.steps") == 0) { return 0; }
+    var it: KiranClock;
+    var c: *KiranClock = &it;
+    kiran_clock_init(c);
+    var t = Ok;
+    var v = 0;
+    if (rate == 1) { t, v = kiran_clock_set_rate(c, word[0], word[1], 0); }
+    else { t, v = kiran_clock_set_timestep(c, arg[0], 0); }
+    var done = 0;
+    var longest = 0;
+    for (var k = 1 + rate; k < args; k += 1) {
+        kiran_clock_tick(c, arg[k]);
+        if (pending == 1) { continue; }
+        var told = kiran_clock_pending(c);
+        var due = 0;
+        while (kiran_clock_consume(c) == 1) { due = due + 1; }
+        if (told != due) { done = -1000000000; }           # which is no answer
+        done = done + due;
+        if (due > longest) { longest = due; }
+    }
+    if (pending == 1) { return put_int(kiran_clock_pending(c)) + 1; }
+    if (rate == 0) {
+        put("d:", 2);
+        put_hex(_kiran_f64_bits(c.elapsed));
+        put(" ", 1);
+    }
+    put_int(done);
+    if (rate == 0) { put_int(longest); }
+    return 1;
+}
+
 # In which order the systems run: each writes its number down. Returns 1 when the call was for that.
 fn systems(): i64 {
     if (asked("world.order") == 0) { return 0; }
@@ -290,7 +325,8 @@ fn main(): i64 {
             while (e < end && load8(e) > 32) { e = e + 1; }
             if (e > from) { read(from, e); }
         }
-        if (sums() == 0 && wides() == 0 && scenes() == 0 && systems() == 0) { put("-", 1); }
+        var known = sums() | wides() | scenes();
+        if (known == 0 && clocks() == 0 && systems() == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;
     }

@@ -28,7 +28,7 @@ Found during the hardening pass. Each needs a design decision or an upstream cha
 
 - [ ] **Systems at the same time** — they run one after another. 1.1.0's
       `Scheduler::run_parallel` was reserved and did nothing; the port leaves it out.
-- [ ] **`GameClock`** — no cap on the number of fixed steps after a long frame.
+- [ ] **`KiranClock`** — no cap on the number of fixed steps after a long frame, as in 1.1.0.
 - [ ] **`World`** — a resource can be replaced but not removed.
 - [ ] **`EventBus`** — draining consumes events, so only one system can read a type
       of event. Audio triggers and game logic compete for collision events.

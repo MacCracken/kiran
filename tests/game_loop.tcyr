@@ -1,0 +1,230 @@
+# game_loop.tcyr — a small game with all of a world in it: a clock, systems, events, states, and changes that wait. It
+# is put together in several orders and has to go the same way each time, to the last bit, on every target.
+
+struct Place { x: f64; }
+struct Speed { x: f64; }
+struct Life { left; }
+struct Hit { who; frame; }                                 # an event: somebody has reached a wall
+struct Score { hits; mark; }                               # a resource: what has happened so far, as one number
+struct Pause { steps; }                                    # a state in which nothing moves
+
+var err = 0;                                               # a KiranError
+var states = 0;                                            # the game's KiranStates
+var paused = 0;                                            # the number of its pause
+
+# Place is one.
+impl KiranComponent for Place { fn component_name(self): cstring { return "Place"; } }
+# Speed is one.
+impl KiranComponent for Speed { fn component_name(self): cstring { return "Speed"; } }
+# Life is one.
+impl KiranComponent for Life { fn component_name(self): cstring { return "Life"; } }
+# Hit is one.
+impl KiranComponent for Hit { fn component_name(self): cstring { return "Hit"; } }
+# Score is one.
+impl KiranComponent for Score { fn component_name(self): cstring { return "Score"; } }
+
+impl KiranState for Pause {
+    # Its name.
+    fn state_name(self): cstring { return "pause"; }
+    # Counts, and goes on with the game after a while.
+    fn state_update(self, world: *KiranWorld, err: *KiranError): Result {
+        self.steps = self.steps + 1;
+        if (self.steps % 20 == 0) { kiran_states_go(_kiran_as<KiranStates>(states), 0, err)?; }
+        return Ok(0);
+    }
+}
+
+# Mixes a number into the score's mark.
+fn mark(w: *KiranWorld, x): i64 {
+    var s: *Score = kiran_resource_mut<Score>(w);
+    s.mark = (s.mark ^ x) * 1099511628211;                 # FNV-1a's, by words
+    return 0;
+}
+
+# The frame begins: each takes another time, and every hundredth is a long one.
+fn begin(w: *KiranWorld, e: *KiranError): i64 {
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(w);
+    var ms = 7 + c.frame * 13 % 17;
+    if (c.frame % 100 == 99) { ms = 180; }
+    kiran_clock_tick(c, f64_from(ms) / 1000.0);
+    return 0;
+}
+
+# Bodies move, by whole steps, and turn around at a wall.
+fn move(w: *KiranWorld, e: *KiranError): i64 {
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(w);
+    var events: *KiranEvents = kiran_resource<KiranEvents>(w);
+    while (kiran_clock_consume(c) == 1) {
+        if (kiran_states_current(_kiran_as<KiranStates>(states)) == paused) { continue; }
+        var q: KiranQuery;
+        kiran_query<Place>(w, &q);
+        kiran_query_with<Speed>(&q);
+        while (kiran_query_next(&q) == 1) {
+            var p: *Place = kiran_query_get<Place>(&q);
+            var s: *Speed = kiran_query_get<Speed>(&q);
+            p.x = p.x + s.x * c.timestep;
+            if (p.x >= 0.0 && p.x <= 10.0) { continue; }
+            s.x = s.x * -0.9;
+            var hit = Hit { q.entity, c.frame };
+            var t, v = kiran_publish(events, &hit, e);
+            if (t == Err) { return v; }
+        }
+    }
+    return 0;
+}
+
+# Who has hit a wall loses a life. Without any left it goes, and another one comes.
+fn hurt(w: *KiranWorld, e: *KiranError): i64 {
+    var many = kiran_drain<Hit>(kiran_resource<KiranEvents>(w));
+    var later: *KiranCommands = kiran_resource<KiranCommands>(w);
+    for (var i = 0; i < many; i += 1) {
+        var hit: *Hit = kiran_drained<Hit>(kiran_resource<KiranEvents>(w), i);
+        mark(w, hit.who);
+        mark(w, hit.frame);
+        var score: *Score = kiran_resource_mut<Score>(w);
+        score.hits = score.hits + 1;
+        if (score.hits % 200 == 0) { var u, x = kiran_states_go(_kiran_as<KiranStates>(states), paused, e); }
+        var l: *Life = kiran_get<Life>(w, hit.who);
+        if (l == 0) { continue; }                          # who hit twice in one frame may be gone
+        l.left = l.left - 1;
+        if (l.left != 0) { continue; }
+        var t, v = kiran_commands_despawn(later, hit.who, e);
+        if (t == Err) { return v; }
+        t, v = kiran_commands_spawn(later, e);
+        if (t == Err) { return v; }
+        dress(v, score.hits, 0);
+    }
+    return 0;
+}
+
+# What waited happens.
+fn settle(w: *KiranWorld, e: *KiranError): i64 {
+    var t, v = kiran_commands_apply(kiran_resource<KiranCommands>(w), w, e);
+    if (t == Err) { return v; }
+    return 0;
+}
+
+# Everybody goes into the mark, bit by bit.
+fn show(w: *KiranWorld, e: *KiranError): i64 {
+    var q: KiranQuery;
+    kiran_query<Place>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var p: *Place = kiran_query_get<Place>(&q);
+        mark(w, q.entity);
+        mark(w, _kiran_f64_bits(p.x));
+    }
+    return 0;
+}
+
+# Puts all that number n has into a bundle, by 1 the last type first.
+fn dress(b: *KiranBundle, n, turned): i64 {
+    var p = Place { f64_from(n % 11) };
+    var s = Speed { f64_from(n * 7 % 23 - 11) + 0.1 };
+    var l = Life { 1 + n % 5 };
+    var t = Ok;
+    var v = 0;
+    if (turned == 1) { t, v = kiran_bundle_with(b, &l, err); }
+    t, v = kiran_bundle_with(b, &s, err);
+    if (turned == 0) { t, v = kiran_bundle_with(b, &l, err); }
+    if (n % 9 != 4) { t, v = kiran_bundle_with(b, &p, err); }
+    return 0;
+}
+
+# Adds a system. Returns its number.
+fn add(s: *KiranScheduler, name: cstring, stage, what): i64 {
+    var t, v = kiran_scheduler_add_fn(s, name, stage, what, err);
+    assert(t == Ok, name);
+    return v;
+}
+
+# Plays 2,000 frames of a game that is put together in one of eight ways. Returns its mark.
+fn play(way): i64 {
+    var turned = way & 1;                                  # who gets what in which order
+    var backwards = (way >> 1) & 1;                        # and who first
+    var mixed = (way >> 2) & 1;                            # which system is added first
+    var t, world = kiran_world_new(err);
+    var clock: KiranClock;
+    var events: KiranEvents;
+    var commands: KiranCommands;
+    var score = Score { 0, 0x4BF29CE484222325 };
+    kiran_clock_init(&clock);
+    assert(kiran_events_init(&events) == 1 && kiran_commands_init(&commands) == 1, "what a game has");
+    var r, v = kiran_clock_set_rate(&clock, 120, 1, err);
+    if (backwards == 1) { r, v = kiran_set_resource(world, &score, err); }
+    r, v = kiran_set_resource(world, &clock, err);
+    r, v = kiran_set_resource(world, &events, err);
+    r, v = kiran_set_resource(world, &commands, err);
+    if (backwards == 0) { r, v = kiran_set_resource(world, &score, err); }
+    var ids: i64[300];
+    for (var i = 0; i < 300; i += 1) {
+        r, v = kiran_spawn(world, err);
+        ids[i] = v;
+    }
+    for (var i = 0; i < 300; i += 1) {
+        var n = i;
+        if (backwards == 1) { n = 299 - i; }
+        var b: KiranBundle;
+        kiran_bundle_init(&b);
+        dress(&b, n, turned);
+        r, v = kiran_bundle_apply(&b, world, ids[n], err);
+    }
+    var it: KiranStates;
+    var pause = Pause { 0 };
+    states = &it;
+    assert(kiran_states_init(&it) == 1, "its states");
+    r, v = kiran_states_add_named(&it, "playing", err);
+    r, paused = kiran_states_add(&it, &pause, err);
+    var systems: KiranScheduler;
+    var s: *KiranScheduler = &systems;
+    assert(kiran_scheduler_init(s) == 1, "its systems");
+    if (mixed == 1) { add(s, "show", KIRAN_STAGE_RENDER, &show); }
+    var last = -1;
+    if (mixed == 1) { last = add(s, "settle", KIRAN_STAGE_GAME_LOGIC, &settle); }
+    add(s, "hurt", KIRAN_STAGE_GAME_LOGIC, &hurt);
+    add(s, "move", KIRAN_STAGE_PHYSICS, &move);
+    if (mixed == 0) { last = add(s, "settle", KIRAN_STAGE_GAME_LOGIC, &settle); }
+    add(s, "begin", KIRAN_STAGE_INPUT, &begin);
+    if (mixed == 0) { add(s, "show", KIRAN_STAGE_RENDER, &show); }
+    r, v = kiran_scheduler_after(s, last, "hurt", err);
+    var well = 1;
+    for (var i = 0; i < 2000; i += 1) {
+        r, v = kiran_scheduler_run(s, world, err);
+        well = well && r == Ok;
+        r, v = kiran_states_apply(&it, world, err);
+        well = well && r == Ok;
+        r, v = kiran_states_update(&it, world, err);
+        well = well && r == Ok;
+        kiran_world_step(world);
+    }
+    assert(well == 1, "every frame went well");
+    var end: *Score = kiran_resource<Score>(world);
+    var c: *KiranClock = kiran_resource<KiranClock>(world);
+    assert(c.frame == 2000 && kiran_world_tick(world) == 2000, "all of them were played");
+    var gone = 0;
+    for (var i = 0; i < 300; i += 1) { gone = gone + (kiran_is_alive(world, ids[i]) == 0); }
+    assert(end.hits > 3000 && pause.steps == 300 && gone > 200, "and a lot has happened");
+    assert_eq(kiran_entity_count(world), 300, "whoever goes is followed by another one");
+    var got = end.mark;
+    kiran_scheduler_drop(s);
+    kiran_states_drop(&it);
+    kiran_world_free(world);
+    return got;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_group("one game, put together in eight ways");
+    var first = play(0);
+    for (var way = 1; way < 8; way += 1) { assert_eq(play(way), first, "goes the same way"); }
+    # The gates hold what is printed on each target against the others.
+    var text: u8[24];
+    store8(&text + fmt_int_buf(first, &text), 0);
+    println(&text);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

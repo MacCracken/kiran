@@ -51,7 +51,7 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 | **D1** | **The error limit** | **1 ulp of the exact result, in the format the result is stored in**, for every function, with no allowance (§3.1). This is badal's accepted form. | 16 ulp plus the input's spread (pavan, khanij): looser, and unbounded near zero. ½ ulp (dravya): can't be proved for formulas of several inputs. |
 | **D2** | **Functions that call a dependency** | kiran adds no error of its own. A dependency's result that misses the limit in kiran's stored format is an upstream request, or kiran computes it itself. **Whole simulations** (a physics or fluid step) have no closed-form result to measure against: they are ported as the dependency documents them, with the same bits everywhere (§3.2). | Claim the limit for a solver's trajectory: nobody could check it. |
 | **D3** | **Follow camera** (C1) | The exact exponential `1 − e^(−smoothing·dt)`. The result then no longer depends on the frame rate. Games tuned to 1.1.0 catch up slightly slower. | Keep `smoothing·dt`. The crate does not document it as simplified. |
-| **D4** | **Fixed steps** (C2) | Exact on the f64s given. Beside it, a constructor that takes the rate as whole numbers, `kiran_clock_with_rate(steps, seconds)`, because no f64 is exactly 1/10 or 1/60. | Only the f64 form: `0.1` then gives 9 steps in 1 s, which is exact but surprises. |
+| **D4** | **Fixed steps** (C2) | Exact on the f64s given. Beside it, a call that takes the rate as whole numbers, `kiran_clock_set_rate(clock, steps, seconds, err)`, because no f64 is exactly 1/10 or 1/60. | Only the f64 form: `0.1` then gives 9 steps in 1 s, which is exact but surprises. |
 | **D5** | **Scene positions of physics bodies** (C5) | Read the decimal straight into the body's f64. | Go through f32, as 1.1.0 does. |
 | **D6** | **`full`** | Dropped. All bundles together do not compile in one program on 6.7.24 or 6.8.0 (§2.2). CI builds every feature bundle alone, and the combinations that fit. | Wait for higher compiler limits. They are to be requested upstream (L4), not waited for. |
 | **D7** | **Re-exports** | Not carried. Cyrius has one namespace: a program that lists prakash's bundle has prakash's names. The migration guide maps each old path to the new name. | Forwarding functions for several hundred names. |
@@ -345,7 +345,7 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **2.1 Entities and components** (2026-12-29): entities, components by their type, queries, change tracking ([ADR 007](../adr/007-component-ids-and-order.md)). *C32*
 - [x] **2.2 Commands, bundles, resources, events** (2026-12-29): each found by its type, on the storage of 2.1. A bundle is given whole or not at all.
 - [x] **2.3 Systems, states, archetypes** (2026-12-29): systems in an order that only their rules change, states, and tables of entities with the same types, whose columns are the blocks of 2.1. *C34*
-- [ ] **2.4 The clock**, with the rate as whole numbers. *C2, C14*
+- [x] **2.4 The clock** (2026-12-29), with the rate as whole numbers, and a small game that is put together in eight ways and goes the same way each time. *C2, C14*
 
 ### M3 — Pools and jobs (452 lines, 42 tests)
 

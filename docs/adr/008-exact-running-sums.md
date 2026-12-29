@@ -15,7 +15,7 @@ It has 6 words where the inputs are f32s, and 35 where they are f64s: room for a
 
 It holds for clocks, blends, fades, interpolation and emitters. "Is a step due" and "has the blend ended" compare exact values.
 
-**A rate can be given in whole numbers**: `kiran_clock_with_rate(steps, seconds)`. No f64 is exactly 1/10 or 1/60, so a step of 0.1 gives 9 steps in a second and not 10. That is exact for the number that was given, and not what anybody means. The old form stays beside it (D4).
+**A rate can be given in whole numbers**: `kiran_clock_set_rate(clock, 60, 1, err)`. No f64 is exactly 1/10 or 1/60, so a step of 0.1 gives 9 steps in a second and not 10. That is exact for the number that was given, and not what anybody means. The old form stays beside it (D4), and a new clock has it, with 1.0 / 60.0 as in 1.1.0: a game that adds frames of 1.0 / 60.0 gets one step in each. With a rate it would not, because that f64 is a little less than 1/60.
 
 ## Consequences
 

@@ -38,7 +38,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **2.1 Entities and components** | done 2026-12-29 |
 | **2.2 Commands, bundles, resources, events** | done 2026-12-29 |
 | **2.3 Systems, states, archetypes** | done 2026-12-29 |
-| 2.4 to M11 | — |
+| **2.4 The clock** | done 2026-12-29 |
+| 3.1 to M11 | — |
+
+### Phase 2.4, 2026-12-29
+
+M2 is complete: a game with a clock, systems, events, states and changes that wait goes the same way in whatever order it was put together, and gives the same bits on three targets (`tests/game_loop.tcyr`).
+
+- **The clock** (`clock.cyr`) stands on the exact sums of 1.2. How long a game has been running and how many steps are due is right after any number of frames.
+- **Looked for first**: cyrius-bb and cyrius-mine-cart pace their frames by sleeping, and impetus' emitters add up f64s of their own. None keeps the time of a game.
+- **Other than 1.1.0**: C2 and C14. A step that is no length above 0 is refused with an error that names it, and the clock keeps the steps that it has; 1.1.0 logged it and took 1/60 s. The step is no longer changed by writing a field but by a call, and what no step has used yet stays; between two rates it is rounded once.
+- **To know**: with a rate of 60 in 1 s, frames of `1.0 / 60.0` are a little too short, so 60 of them are 59 steps. A new clock therefore has the f64 as its step, as 1.1.0 did. The rate is for times that were measured.
+- **Tests**: 169 more checks with the 7 Rust tests of this phase; two more references, for how many steps wait after times of any size, 81 now. 7,514 answers about clocks and systems, none wrong. 37 mistakes on purpose: three were left, of which two were gaps in the tests, now closed, and one can't be seen.
+- **Speed**, on a machine with a load of 5, against 1.1.0's own records: a frame 175 ns (8), and with its steps 405 ns (9). That is once a frame.
 
 ### Phase 2.3, 2026-12-29
 

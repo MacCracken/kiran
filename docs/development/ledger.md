@@ -9,7 +9,7 @@
 | 2.1, done | 39 of 39 | 38 of 38 |  |  |  |
 | 2.2, done | 27 of 27 | 30 of 30 |  |  |  |
 | 2.3, done | 37 of 37 | 48 of 48 |  |  | 1 of 1 |
-| 2.4 | 0 of 7 | 0 of 6 |  |  |  |
+| 2.4, done | 7 of 7 | 6 of 6 |  |  |  |
 | 3.1 | 0 of 30 | 0 of 57 |  |  |  |
 | 3.2 | 0 of 13 | 0 of 6 |  |  |  |
 | 4.1 | 0 of 20 | 0 of 14 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 25 of 119 | 0 of 8 |  |
-| **All** | 116 of 752 | 128 of 911 | 25 of 119 | 0 of 8 | 2 of 4 |
+| 11.1 |  |  | 27 of 119 | 0 of 8 |  |
+| **All** | 123 of 752 | 134 of 911 | 27 of 119 | 0 of 8 | 2 of 4 |
 
 ## Not carried
 
@@ -718,9 +718,9 @@
 | `src/world.rs` | `world_multiple_component_types` | 2.1 | `tests/components.tcyr:91` |
 | `src/world.rs` | `world_resources` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `world_missing_resource` | 2.2 | `tests/resources.tcyr:53` |
-| `src/world.rs` | `clock_tick` | 2.4 |  |
-| `src/world.rs` | `clock_fixed_step` | 2.4 |  |
-| `src/world.rs` | `clock_no_fixed_step_when_below` | 2.4 |  |
+| `src/world.rs` | `clock_tick` | 2.4 | `tests/clock.tcyr:35` |
+| `src/world.rs` | `clock_fixed_step` | 2.4 | `tests/clock.tcyr:35` |
+| `src/world.rs` | `clock_no_fixed_step_when_below` | 2.4 | `tests/clock.tcyr:35` |
 | `src/world.rs` | `event_bus_publish_drain` | 2.2 | `tests/resources.tcyr:124` |
 | `src/world.rs` | `event_bus_different_types` | 2.2 | `tests/resources.tcyr:124` |
 | `src/world.rs` | `event_bus_drain_empty` | 2.2 | `tests/resources.tcyr:124` |
@@ -728,8 +728,8 @@
 | `src/world.rs` | `stress_spawn_despawn_1000` | 2.1 | `tests/world.tcyr:105` |
 | `src/world.rs` | `has_component` | 2.1 | `tests/components.tcyr:91` |
 | `src/world.rs` | `resource_replacement` | 2.2 | `tests/resources.tcyr:53` |
-| `src/world.rs` | `clock_spike_frame` | 2.4 |  |
-| `src/world.rs` | `clock_zero_dt` | 2.4 |  |
+| `src/world.rs` | `clock_spike_frame` | 2.4 | `tests/clock.tcyr:35` |
+| `src/world.rs` | `clock_zero_dt` | 2.4 | `tests/clock.tcyr:35` |
 | `src/world.rs` | `event_bus_publish_after_drain` | 2.2 | `tests/resources.tcyr:125` |
 | `src/world.rs` | `entity_boundary_values` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:91` |
@@ -784,8 +784,8 @@
 | `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:338` |
 | `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 | `tests/scheduler.tcyr:137` |
-| `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 |  |
-| `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 |  |
+| `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 | `tests/clock.tcyr:204` |
+| `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 | `tests/clock.tcyr:204` |
 | `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:233` |
 | `tests/cli.rs` | `check_counts_children` | 5.5 |  |
 | `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 |  |
@@ -1720,12 +1720,12 @@
 | `src/world.rs` | `Scheduler::system_names` | 2.3 | `src/scheduler.cyr:372` |
 | `src/world.rs` | `FnSystem` | 2.3 | `src/scheduler.cyr:44` |
 | `src/world.rs` | `FnSystem::new` | 2.3 | `src/scheduler.cyr:160` |
-| `src/world.rs` | `GameClock` | 2.4 |  |
-| `src/world.rs` | `GameClock::default` | 2.4 |  |
-| `src/world.rs` | `GameClock::with_timestep` | 2.4 |  |
-| `src/world.rs` | `GameClock::tick` | 2.4 |  |
-| `src/world.rs` | `GameClock::consume_fixed` | 2.4 |  |
-| `src/world.rs` | `GameClock::pending_fixed_steps` | 2.4 |  |
+| `src/world.rs` | `GameClock` | 2.4 | `src/clock.cyr:16` |
+| `src/world.rs` | `GameClock::default` | 2.4 | `src/clock.cyr:43` |
+| `src/world.rs` | `GameClock::with_timestep` | 2.4 | `src/clock.cyr:83` |
+| `src/world.rs` | `GameClock::tick` | 2.4 | `src/clock.cyr:124` |
+| `src/world.rs` | `GameClock::consume_fixed` | 2.4 | `src/clock.cyr:139` |
+| `src/world.rs` | `GameClock::pending_fixed_steps` | 2.4 | `src/clock.cyr:147` |
 | `src/world.rs` | `EventBus` | 2.2 | `src/events.cyr:15` |
 | `src/world.rs` | `EventBus::default` | 2.2 | `src/events.cyr:33` |
 | `src/world.rs` | `EventBus::new` | 2.2 | `src/events.cyr:33` |
@@ -1786,8 +1786,8 @@
 | `benches/engine.rs` | `render/follow_controller` | 11.1 |  |
 | `benches/engine.rs` | `render/aabb_is_visible_100` | 11.1 |  |
 | `benches/engine.rs` | `render/null_renderer_10_commands` | 11.1 |  |
-| `benches/engine.rs` | `clock/tick` | 11.1 |  |
-| `benches/engine.rs` | `clock/consume_fixed` | 11.1 |  |
+| `benches/engine.rs` | `clock/tick` | 11.1 | `tests/clock.bcyr:2` |
+| `benches/engine.rs` | `clock/consume_fixed` | 11.1 | `tests/clock.bcyr:2` |
 | `benches/engine.rs` | `events/publish_100` | 11.1 | `tests/events.bcyr:2` |
 | `benches/engine.rs` | `events/publish_drain_100` | 11.1 | `tests/events.bcyr:2` |
 | `benches/engine.rs` | `events/multi_type_publish_drain` | 11.1 | `tests/events.bcyr:2` |

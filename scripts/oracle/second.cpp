@@ -367,6 +367,19 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         }
         out(sum); out(before); out(longest);
     }},
+    // The largest number of steps that take no longer than the ticks did, bit by bit from the top.
+    {"clock.pending", [](const Args &a, Out &out) {
+        Q sum = 0, n = 0;
+        for (size_t k = 1; k < a.size(); k++) sum += most(a[k].q, Q(0));
+        for (Q bit = Q(1L << 31); bit >= 1; bit /= 2) if ((n + bit) * a[0].q <= sum) n += bit;
+        out(n);
+    }},
+    {"clock.pending_at_rate", [](const Args &a, Out &out) {
+        Q sum = 0, n = 0;
+        for (size_t k = 2; k < a.size(); k++) sum += most(a[k].q, Q(0));
+        for (Q bit = Q(1L << 31); bit >= 1; bit /= 2) if ((n + bit) * Q(a[1].i) / Q(a[0].i) <= sum) n += bit;
+        out(n);
+    }},
     {"clock.steps_at_rate", [](const Args &a, Out &out) {
         Q sum = 0;
         for (size_t k = 2; k < a.size(); k++) sum += most(a[k].q, Q(0));

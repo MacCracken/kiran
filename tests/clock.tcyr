@@ -1,0 +1,279 @@
+# clock.tcyr — the time of a game: right after a million frames, steps on the frame where they are due, and nothing that
+# can stop it. How many steps are due after any times is the oracle's to judge as well (clock.steps, clock.pending).
+
+var err = 0;                                               # a KiranError
+
+# A clock with this step.
+fn with(c: *KiranClock, seconds: f64): i64 {
+    kiran_clock_init(c);
+    var t, v = kiran_clock_set_timestep(c, seconds, err);
+    return t == Ok;
+}
+
+# The same by a rate.
+fn at_rate(c: *KiranClock, steps, seconds): i64 {
+    kiran_clock_init(c);
+    var t, v = kiran_clock_set_rate(c, steps, seconds, err);
+    return t == Ok;
+}
+
+# Does all steps that are due. Returns how many they were, or -1 if that isn't what was said before.
+fn all(c: *KiranClock): i64 {
+    var told = kiran_clock_pending(c);
+    var n = 0;
+    while (kiran_clock_consume(c) == 1) { n = n + 1; }
+    if (n != told || kiran_clock_pending(c) != 0) { return -1; }
+    return n;
+}
+
+# One frame, and then all steps.
+fn frame(c: *KiranClock, seconds: f64): i64 {
+    kiran_clock_tick(c, seconds);
+    return all(c);
+}
+
+# rust src/world.rs: clock_tick, clock_fixed_step, clock_no_fixed_step_when_below, clock_spike_frame, clock_zero_dt
+fn test_frames() {
+    test_group("frames");
+    var it: KiranClock;
+    var c: *KiranClock = &it;
+    kiran_clock_init(c);
+    assert(c.delta == 0.0 && c.elapsed == 0.0 && c.frame == 0 && c.timestep == 1.0 / 60.0, "a new clock");
+    assert(kiran_clock_pending(c) == 0 && kiran_clock_consume(c) == 0, "has nothing due");
+    kiran_clock_tick(c, 0.016);
+    assert(c.frame == 1 && c.delta == 0.016 && c.elapsed == 0.016, "a frame");
+    assert(kiran_clock_consume(c) == 0, "that is shorter than a step");
+    kiran_clock_tick(c, 0.001);
+    assert(c.frame == 2 && c.delta == 0.001 && c.elapsed == 0.017, "and one more");
+    assert(kiran_clock_pending(c) == 1 && kiran_clock_consume(c) == 1 && kiran_clock_consume(c) == 0, "make one step");
+    kiran_clock_init(c);
+    kiran_clock_tick(c, 0.033);
+    assert(kiran_clock_pending(c) == 1 && all(c) == 1, "a little less than two steps are one");
+    kiran_clock_init(c);
+    assert_eq(frame(c, 0.5), 30, "half a second at once is 30 steps");
+    kiran_clock_init(c);
+    kiran_clock_tick(c, 0.0);
+    assert(c.frame == 1 && c.delta == 0.0 && kiran_clock_consume(c) == 0, "a frame that took no time");
+    # C2: 1.1.0 did 59 of them, and said 60.
+    kiran_clock_init(c);
+    assert_eq(frame(c, 1.0), 60, "a second at once is 60");
+    kiran_clock_init(c);
+    var n = 0;
+    var each = 1;
+    for (var i = 0; i < 6000; i += 1) {
+        var due = frame(c, 1.0 / 60.0);
+        each = each && due == 1;
+        n = n + due;
+    }
+    assert(n == 6000 && each == 1, "and a step in each frame that is as long as one");
+    return 0;
+}
+
+# C14 and C2 of the register, and a million frames.
+fn test_long() {
+    test_group("a long game");
+    var it: KiranClock;
+    var c: *KiranClock = &it;
+    with(c, 1000.0);
+    for (var i = 0; i < 518400; i += 1) { kiran_clock_tick(c, 1.0 / 144.0); }
+    assert(c.elapsed == 3600.0 && c.frame == 518400, "an hour at 144 frames a second is 3600 s");
+    assert_eq(all(c), 3, "and three steps of 1000 s");
+    # 2^-10 s and 3 · 2^-10 s in turn: 1,000,000 frames are 2,000,000 · 2^-10 s, and a step is 5 · 2^-10 s.
+    with(c, 5.0 / 1024.0);
+    var n = 0;
+    var wrong = 0;
+    for (var i = 1; i <= 1000000; i += 1) {
+        kiran_clock_tick(c, f64_from(1 + 2 * (i & 1)) / 1024.0);
+        while (kiran_clock_consume(c) == 1) { n = n + 1; }
+        var units = 2 * i + (i & 1);                       # what they have taken by now
+        wrong = wrong + (n != units / 5) + (c.elapsed != f64_from(units) / 1024.0);
+    }
+    assert(wrong == 0 && n == 400000, "a million uneven frames, right after each of them");
+    return 0;
+}
+
+# D4: a step that no f64 is.
+fn test_rates() {
+    test_group("rates");
+    var it: KiranClock;
+    var c: *KiranClock = &it;
+    with(c, 0.1);
+    assert_eq(frame(c, 1.0), 9, "0.1 is a little more than 1/10, so it fits 9 times into 1");
+    at_rate(c, 10, 1);
+    assert(c.timestep == 0.1 && frame(c, 1.0) == 10, "ten in a second are ten");
+    at_rate(c, 60000, 1001);
+    assert_eq(frame(c, 1001.0), 60000, "television in America");
+    at_rate(c, 3, 7);
+    assert(c.timestep == 7.0 / 3.0 && frame(c, 7.0) == 3, "three in seven seconds");
+    at_rate(c, 10, 1);
+    var n = 0;
+    for (var i = 0; i < 1000; i += 1) { n = n + frame(c, 0.125); }
+    assert_eq(n, 1250, "125 s of them");
+    at_rate(c, 60, 1);
+    n = 0;
+    for (var i = 0; i < 60; i += 1) { n = n + frame(c, 1.0 / 60.0); }
+    assert_eq(n, 59, "60 frames of 1.0 / 60.0 are not quite a second");
+    at_rate(c, 0x7FFFFFFF, 1);
+    kiran_clock_tick(c, 1.0);
+    assert_eq(kiran_clock_pending(c), 0x7FFFFFFF, "the highest rate");
+    at_rate(c, 1, 0x7FFFFFFF);
+    kiran_clock_tick(c, 2147483646.5);
+    assert_eq(kiran_clock_pending(c), 0, "and the lowest");
+    assert_eq(frame(c, 0.5), 1, "just before and just after it is due");
+    return 0;
+}
+
+# How a step may change while the clock runs.
+fn test_change() {
+    test_group("another step on the way");
+    var it: KiranClock;
+    var c: *KiranClock = &it;
+    with(c, 0.5);
+    kiran_clock_tick(c, 0.75);
+    assert(kiran_clock_consume(c) == 1, "a quarter of a second is left");
+    var t, v = kiran_clock_set_timestep(c, 0.125, err);
+    assert(t == Ok && kiran_clock_pending(c) == 2 && c.elapsed == 0.75 && c.frame == 1, "which is two shorter steps");
+    t, v = kiran_clock_set_rate(c, 16, 1, err);
+    assert(t == Ok && kiran_clock_pending(c) == 4 && c.timestep == 0.0625, "or four by a rate");
+    t, v = kiran_clock_set_rate(c, 4, 1, err);
+    assert(kiran_clock_pending(c) == 1, "or one by another");
+    t, v = kiran_clock_set_timestep(c, 0.25, err);
+    assert(kiran_clock_pending(c) == 1 && all(c) == 1, "or one as it was");
+    # Ten in a second, of which half a step is left. That is 1/20 s, which no f64 is, and so it is rounded.
+    at_rate(c, 10, 1);
+    assert(frame(c, 0.25) == 2, "half a step is left");
+    t, v = kiran_clock_set_rate(c, 1000, 1, err);
+    assert(kiran_clock_pending(c) == 50, "which is fifty of a thousand");
+    t, v = kiran_clock_set_timestep(c, 1.0, err);
+    kiran_clock_tick(c, 0.9499999999999);
+    assert_eq(kiran_clock_consume(c), 0, "1/20 s are left as they were");
+    kiran_clock_tick(c, 0.0000000000002);
+    assert_eq(kiran_clock_consume(c), 1, "to the last digits");
+    at_rate(c, 3, 1);
+    kiran_clock_tick(c, 1000000000000000.0);
+    t, v = kiran_clock_set_timestep(c, 1000000000000000.0, err);
+    assert(kiran_clock_pending(c) == 1 && all(c) == 1, "a long time as well");
+    # Between two lengths nothing is rounded: 1 s and 2^-60 s are more than an f64 holds.
+    var tiny: f64 = _kiran_f64_of(0x3C30000000000000);
+    with(c, 4.0);
+    kiran_clock_tick(c, 1.0);
+    kiran_clock_tick(c, tiny);
+    t, v = kiran_clock_set_timestep(c, 1.0, err);
+    assert_eq(kiran_clock_consume(c), 1, "a second of it is used");
+    t, v = kiran_clock_set_timestep(c, tiny, err);
+    assert_eq(all(c), 1, "and 2^-60 s are left");
+    return 0;
+}
+
+# The same at random, in units of 2^-10 s: rates from 1 to 1024 in a second and steps of as long, so that whole numbers
+# say what is due.
+fn test_changes() {
+    test_group("other steps again and again");
+    var it: KiranClock;
+    var c: *KiranClock = &it;
+    with(c, 1.0);
+    var state = 88172645463325252;
+    var left = 0;
+    var step = 1024;
+    var wrong = 0;
+    for (var i = 0; i < 100000; i += 1) {
+        state = state ^ (state << 13);
+        state = state ^ (state >> 7);
+        state = state ^ (state << 17);
+        var n = (state >> 1) % 11;
+        if ((state >> 8) % 3 == 0) {
+            var t = Ok;
+            var v = 0;
+            step = 1024 >> n;
+            if ((state >> 16) % 2 == 0) { t, v = kiran_clock_set_rate(c, 1 << n, 1, err); }
+            else { t, v = kiran_clock_set_timestep(c, f64_from(step) / 1024.0, err); }
+            wrong = wrong + (t == Err);
+        }
+        var units = (state >> 24) % 300;
+        kiran_clock_tick(c, f64_from(units) / 1024.0);
+        left = left + units;
+        wrong = wrong + (kiran_clock_pending(c) != left / step);
+        if ((state >> 40) % 4 == 0) { continue; }
+        while (kiran_clock_consume(c) == 1) { left = left - step; }
+        wrong = wrong + (left < 0 || left >= step);
+    }
+    assert_eq(wrong, 0, "a hundred thousand times");
+    return 0;
+}
+
+# rust src/world.rs: clock_ends_fixed_loop_for_bad_input, clock_recovers_from_bad_frame_time
+fn test_bad() {
+    test_group("what is no time");
+    var it: KiranClock;
+    var c: *KiranClock = &it;
+    var none: f64 = F64_INFINITY - F64_INFINITY;
+    var bad: f64[5];
+    bad[0] = 0.0;
+    bad[1] = -1.0;
+    bad[2] = none;
+    bad[3] = F64_INFINITY;
+    bad[4] = -0.0;
+    for (var i = 0; i < 5; i += 1) {
+        assert_eq(with(c, bad[i]), 0, "is refused as a step");
+        assert(c.timestep == 1.0 / 60.0 && frame(c, 0.125) == 7, "and the clock keeps the one that it has");
+    }
+    with(c, -1.0);
+    assert_streq(kiran_error_text(err), "a step of a clock takes more than 0 s: -1.0", "is named");
+    assert_eq(at_rate(c, 0, 1), 0, "no steps");
+    assert_streq(kiran_error_text(err), "the steps of a clock are a number from 1 to 2147483647: 0", "are named");
+    assert_eq(at_rate(c, 60, -1), 0, "less than no seconds");
+    var text = "the seconds for the steps of a clock are a number from 1 to 2147483647: -1";
+    assert_streq(kiran_error_text(err), text, "as well");
+    assert_eq(at_rate(c, 60, 0), 0, "nor none");
+    assert(at_rate(c, 0x80000000, 1) == 0 && at_rate(c, 1, 0x80000000) == 0, "nor too many of either");
+    assert(c.timestep == 1.0 / 60.0 && c.steps == 1 && frame(c, 0.125) == 7, "nothing has changed");
+    kiran_clock_init(c);
+    var odd: f64[4];
+    odd[0] = none;
+    odd[1] = F64_INFINITY;
+    odd[2] = -5.0;
+    odd[3] = -F64_INFINITY;
+    for (var i = 0; i < 4; i += 1) {
+        kiran_clock_tick(c, odd[i]);
+        assert(c.delta == 0.0 && c.elapsed == 0.0 && c.frame == i + 1, "a frame of no time");
+    }
+    assert(kiran_clock_pending(c) == 0 && frame(c, 0.1) == 6, "and the clock goes on");
+    # More than anybody will do.
+    kiran_clock_init(c);
+    kiran_clock_tick(c, f64_parse("1e300"));
+    assert_eq(kiran_clock_pending(c), 4294967295, "no more are told than that");
+    return 0;
+}
+
+# As in 1.1.0's examples.
+fn test_resource() {
+    test_group("in a world");
+    var t, world = kiran_world_new(err);
+    var it: KiranClock;
+    with(&it, 0.25);
+    var r, p = kiran_set_resource(world, &it, err);
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(world);
+    kiran_clock_tick(c, 0.75);
+    c = kiran_resource<KiranClock>(world);
+    assert(r == Ok && c.elapsed == 0.75 && all(c) == 3, "a clock can be a resource");
+    kiran_world_free(world);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_frames();
+    test_long();
+    test_rates();
+    test_change();
+    test_changes();
+    test_bad();
+    test_resource();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

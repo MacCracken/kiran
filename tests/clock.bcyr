@@ -1,0 +1,35 @@
+# clock.bcyr — what a frame costs on the clock.
+# rust benches/engine.rs: clock/tick, clock/consume_fixed
+
+var clock = 0;                                             # the KiranClock that is measured
+
+# See the name of the measurement.
+fn tick() { return kiran_clock_tick(clock, 0.016); }
+# See tick.
+fn consume() {
+    var n = 0;
+    kiran_clock_tick(clock, 0.016);
+    while (kiran_clock_consume(clock) == 1) { n = n + 1; }
+    return n;
+}
+# See tick.
+fn pending() { return kiran_clock_pending(clock); }
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    clock = alloc(sizeof(KiranClock));
+    kiran_clock_init(clock);
+    measure("clock/tick", &tick, 1000);
+    kiran_clock_init(clock);
+    measure("clock/consume_fixed", &consume, 1000);
+    measure("clock/pending_fixed_steps", &pending, 100);
+    return 0;
+}

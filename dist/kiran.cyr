@@ -179,6 +179,15 @@ fn _kiran_fail_number(err: *KiranError, code, what: cstring, x): Result {
     return _kiran_fail_about(err, code, what, &b, fmt_int_buf(x, &b));
 }
 
+# The same over an f64.
+fn _kiran_fail_f64(err: *KiranError, code, what: cstring, x: f64): Result {
+    var b: u8[40];
+    var t: KiranText;
+    _kiran_text_begin(&t, &b, 40);
+    _kiran_text_f64(&t, x);
+    return _kiran_fail_about(err, code, what, &b, t.len);
+}
+
 # Fails because an allocation was refused.
 fn _kiran_fail_memory(err: *KiranError): Result { return _kiran_fail(err, KIRAN_ERR_OUT_OF_MEMORY, "out of memory"); }
 
@@ -2579,6 +2588,171 @@ fn _kiran_query_find(q: *KiranQuery, name: cstring): i64 {
 fn kiran_query_get<T: KiranComponent>(q: *KiranQuery): *T {
     var t: *T = _kiran_as<T>(0);
     return _kiran_as<T>(_kiran_query_find(q, t.component_name()));
+}
+
+# --- clock.cyr ---
+
+# clock.cyr — the time of a game: how long the last frame took, how long it has been running, and how many steps of one
+# length are due.
+#
+#     kiran_clock_init(clock);                              # steps of 1/60 s
+#     ...
+#     kiran_clock_tick(clock, seconds);                     # once in each frame, with what it took
+#     while (kiran_clock_consume(clock) == 1) { ... }       # the world moves on by clock.timestep
+#
+# Nothing gets lost in it, after a frame or after a year: times are added up without any error (ADR 008), and rounded
+# where they are read.
+
+# A clock. To read: `delta` is the time of the last frame, `elapsed` that of all frames, `frame` how many there were,
+# and `timestep` how long a step is, all in seconds. The rest is the clock's own: `total` is what `elapsed` is read
+# from. `left` is the time that no step has used yet, `steps` times over, and each step uses up `cost` of that. So a
+# step can be 1/60 s, which no f64 is: then 60 times the time is added up, and a step costs 1.
+# rust src/world.rs: GameClock
+struct KiranClock {
+    delta: f64; elapsed: f64; frame; timestep: f64;
+    steps; cost: f64; total: KiranSum64; left: KiranSum64;
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranClock {
+    # Its name.
+    fn component_name(self): cstring { return "KiranClock"; }
+}
+
+# What it adds up.
+#inline
+fn _kiran_clock_total(c: *KiranClock): *KiranSum64 {
+    var p = c;
+    return p + offsetof(KiranClock, total);
+}
+
+# What is left of it.
+#inline
+fn _kiran_clock_left(c: *KiranClock): *KiranSum64 {
+    var p = c;
+    return p + offsetof(KiranClock, left);
+}
+
+# A clock at 0, with steps of 1.0 / 60.0 s.
+# rust src/world.rs: GameClock::default
+fn kiran_clock_init(c: *KiranClock): i64 {
+    memset(c, 0, sizeof(KiranClock));
+    c.timestep = 1.0 / 60.0;
+    c.cost = c.timestep;
+    c.steps = 1;
+    return 0;
+}
+
+# Divides a sum that is not below 0 by n, from 1 to below 2^31. What is smaller than its unit, 2^-1074, is dropped.
+fn _kiran_clock_divide(s: *KiranSum64, n): i64 {
+    var w: *i64 = _kiran_sum_words(s);
+    var rest = 0;
+    for (var k = 34; k >= 0; k = k - 1) {
+        # By halves of a word, so that the rest and the next half stay below 2^63.
+        var high = (rest << 32) | (w[k] >> 32);
+        var low = ((high % n) << 32) | (w[k] & 0xFFFFFFFF);
+        w[k] = ((high / n) << 32) | (low / n);
+        rest = low % n;
+    }
+    return 0;
+}
+
+# From now on a step has this length. The time that no step has used yet stays; between two rates it is rounded once.
+fn _kiran_clock_set(c: *KiranClock, timestep: f64, steps, cost: f64): i64 {
+    if (steps != c.steps) {
+        _kiran_clock_divide(_kiran_clock_left(c), c.steps);
+        var rest: f64 = _kiran_sum64_f64(_kiran_clock_left(c));
+        _kiran_sum64_clear(_kiran_clock_left(c));
+        _kiran_sum64_add_times(_kiran_clock_left(c), rest, steps);
+    }
+    c.timestep = timestep;
+    c.steps = steps;
+    c.cost = cost;
+    return 0;
+}
+
+# From now on a step takes this many seconds. `Err` unless it is a number above 0; then the clock keeps the steps that
+# it has. The number is taken as it is, and 0.1 is a little more than 1/10: 9 such steps fit into a second. For ten
+# see kiran_clock_set_rate.
+# rust src/world.rs: GameClock::with_timestep
+fn kiran_clock_set_timestep(c: *KiranClock, seconds: f64, err: *KiranError): Result {
+    if (f64_is_finite(seconds) == 0 || seconds <= 0.0) {
+        return _kiran_fail_f64(err, KIRAN_ERR_INVALID_ARGUMENT, "a step of a clock takes more than 0 s: ", seconds);
+    }
+    _kiran_clock_set(c, seconds, 1, seconds);
+    return Ok(0);
+}
+
+# From now on there are so many steps in so many seconds: 60 and 1, or 60000 and 1001 for television in America. Both
+# are whole numbers from 1 to 2^31 - 1, and `Err` tells of any other; then the clock keeps the steps that it has. This
+# is for times that were measured. A frame of 1.0 / 60.0 is a little shorter than 1/60 s, so 60 of those are 59 steps
+# here.
+fn kiran_clock_set_rate(c: *KiranClock, steps, seconds, err: *KiranError): Result {
+    if (steps < 1 || steps > 0x7FFFFFFF) {
+        var what = "the steps of a clock are a number from 1 to 2147483647: ";
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, what, steps);
+    }
+    if (seconds < 1 || seconds > 0x7FFFFFFF) {
+        var what = "the seconds for the steps of a clock are a number from 1 to 2147483647: ";
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, what, seconds);
+    }
+    _kiran_clock_set(c, f64_from(seconds) / f64_from(steps), steps, f64_from(seconds));
+    return Ok(0);
+}
+
+# Tells of a frame that can't have taken so long.
+fn _kiran_clock_odd(dt: f64): i64 {
+    #ifdef KIRAN_LOGGING
+    var what: cstring = "the time of this frame is no number, 0 is used";
+    if (f64_is_finite(dt) == 1) { what = "the time of this frame is below 0, 0 is used"; }
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::world", what);
+    _kiran_event_f64(&e, "dt", dt);
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# A frame is over, and has taken `dt` seconds. Below 0, or when it is no number, it counts as 0: one bad frame must not
+# stop the clock for good.
+# rust src/world.rs: GameClock::tick
+fn kiran_clock_tick(c: *KiranClock, dt: f64): i64 {
+    if (f64_is_finite(dt) == 0 || dt < 0.0) {
+        _kiran_clock_odd(dt);
+        dt = 0.0;
+    }
+    c.delta = dt;
+    c.frame = c.frame + 1;
+    _kiran_sum64_add(_kiran_clock_total(c), dt);
+    c.elapsed = _kiran_sum64_f64(_kiran_clock_total(c));
+    _kiran_sum64_add_times(_kiran_clock_left(c), dt, c.steps);
+    return 0;
+}
+
+# Returns 1 when a step is due, which is then done, and else 0.
+# rust src/world.rs: GameClock::consume_fixed
+#must_use
+fn kiran_clock_consume(c: *KiranClock): i64 {
+    if (_kiran_sum64_reaches(_kiran_clock_left(c), c.cost) == 0) { return 0; }
+    return _kiran_sum64_take(_kiran_clock_left(c), c.cost);
+}
+
+# How many steps are due, 4294967295 at most.
+# rust src/world.rs: GameClock::pending_fixed_steps
+#must_use
+fn kiran_clock_pending(c: *KiranClock): i64 {
+    var m, at, minus = _kiran_f64_parts(c.cost);
+    var rest: KiranSum64 = *_kiran_clock_left(c);
+    var n = 0;
+    # Bit by bit from the top: whether so many more fit in.
+    for (var bit = 31; bit >= 0; bit = bit - 1) {
+        var less: KiranSum64 = rest;
+        _kiran_fixed_add(_kiran_sum_words(&less), 35, m, 0, at + bit, 1);
+        if (_kiran_fixed_sign(_kiran_sum_words(&less), 35) < 0) { continue; }
+        rest = less;
+        n = n | (1 << bit);
+    }
+    return n;
 }
 
 # --- changes.cyr ---
