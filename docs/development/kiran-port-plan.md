@@ -113,10 +113,10 @@ The newest tag of each; all have cyrius 6.7.24 in their manifest.
 |---|---|
 | core | hisab 3.6.0 |
 | `rendering` | soorat 2.1.1, prakash 2.16.0, ranga 2.5.0 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
-| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.4, naad 2.3.7, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
+| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.5 (its core bundle), naad 2.3.7, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
 | `voice` | svara 3.15.0, shabda 3.3.0, prani 2.4.0 (with naad, goonj, varna 2.7.0, shabdakosh 3.3.0) |
 | `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.2.0, raasta 2.1.0 |
-| `ai`, `scripting`, `multiplayer` | hoosh 3.0.4 (its client bundle), kavach 3.14.10, majra 2.13.1 |
+| `ai`, `scripting`, `multiplayer` | hoosh 3.0.4 (its client bundle), kavach 3.14.10, majra 2.13.2 (its relay bundle) |
 | `dynamics` | bijli 2.1.0, dravya 2.2.0, ushma 2.1.0, pavan 2.1.1 |
 | `behavior` | bhava 3.2.0, bodh 2.1.0, mastishk 2.1.0, jantu 2.2.0 |
 | `biology` | sharira 2.2.0, jivanu 2.1.0, rasayan 2.1.0, vanaspati 2.2.0 |
@@ -175,8 +175,8 @@ those are comments. Without them the game would fit, with 5 MB to spare; see L4.
 **Of 105 pairs of features two are refused**: `world` with `audio` (`mod_inverse`) and with `astronomy` (float literals). See L9. `chemistry` with `audio` and with
 `voice` was refused as well, until naad 2.3.7 gave its `fit_polynomial` another name (L5).
 
-**On aarch64 all 16 compile. On Windows 14 do.** `scripting` doesn't, as D8 expects. `multiplayer` doesn't either: majra has no Windows target. Its relay, the
-only part kiran calls, works there when it is taken by itself (L7).
+**On aarch64 all 16 compile. On Windows 15 do**, all but `scripting`, as D8 expects. `multiplayer` does since majra 2.13.2 has a bundle with just the relay, the
+only part that kiran calls (L7). An empty program says nothing about what is reached from it: sound compiles on Windows, but no codec works there yet (L16).
 
 Twelve names are defined twice; what each does is in the [probes](probes.md#p2--names-that-two-libraries-define). kiran calls none of them.
 
@@ -260,7 +260,7 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-voice` | `voice` | svara, shabda, prani; for these naad, goonj, varna, shabdakosh |
 | `kiran-media` | `media` | nothing (D15) |
 | `kiran-rendering` | `rendering` | soorat, prakash, ranga; mabda 4.5.4 |
-| `kiran-net` | `multiplayer` | majra. On Windows without the relay, unless majra has a bundle for it by then (L7) |
+| `kiran-net` | `multiplayer` | majra's relay bundle, on every target (L7) |
 | `kiran-script` | `scripting` | kavach |
 | `kiran-ai` | `ai` | hoosh's client bundle |
 | `kiran-behavior` | `behavior` | bhava, bodh, mastishk, jantu |
@@ -325,8 +325,8 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **0.1 Freeze and scaffold** (2026-12-29). `rust-old/`, `cyrius.cyml` on 6.7.24 with hisab, CI for three targets, `state.md`, `CLAUDE.md` for Cyrius, ADRs 005 to 008.
 - [x] **0.2 The probes** P1 to P7 (2026-12-29), answered in [`probes.md`](probes.md). No decision changes. Two pairs of features and the largest game don't compile, for reasons that lie in other projects (L4, L9).
 - [x] **0.3 The oracle** (2026-12-29), described in [its guide](../guides/oracle.md). 51 references, each checked by a second method. They confirm every row of §3.3 that can be worked out.
-- [x] **0.4 The conflict sweep of the core** (2026-12-29): `world` to `profiler`, 21 new rows in the [register](conflicts.md). C32 to C36 change an answer and are open for the maintainer.
-- [ ] **0.5 The conflict sweep of the rest**: physics, sound, network, sciences, and what the register lists as not swept.
+- [x] **0.4 The conflict sweep of the core** (2026-12-29): `world` to `profiler`, 21 new rows in the [register](conflicts.md). C32 to C36 change an answer; the maintainer accepted them.
+- [x] **0.5 The conflict sweep of the rest** (2026-12-29): physics, sound, network, colour and sciences, 23 new rows. C53 to C58 change an answer and are open for the maintainer. goonj 2.4.0 and raasta 2.1.0 get everything right that kiran asks of them.
 - [ ] **0.6 The ledgers and gates**: the test ledger, `scripts/gates.sh`, the planted faults.
 
 ### M1 — Foundation
@@ -341,23 +341,23 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a game loop with entities, systems and events runs, and gives the same order whatever order things were made in.
 
-- [ ] **2.1 Entities and components**: registered ids, queries, change tracking.
+- [ ] **2.1 Entities and components**: registered ids, queries, change tracking. *C32*
 - [ ] **2.2 Commands, bundles, resources, events.**
-- [ ] **2.3 Systems, states, archetypes**: scheduler, state machine, columns.
+- [ ] **2.3 Systems, states, archetypes**: scheduler, state machine, columns. *C34*
 - [ ] **2.4 The clock**, with the rate as whole numbers. *C2, C14*
 
 ### M3 — Pools and jobs (452 lines, 42 tests)
 
 *Done when* every pool's result is the same for any number of threads.
 
-- [ ] **3.1 Pools, frame arena, `SimdVec`, field-by-field types.** *C24*
+- [ ] **3.1 Pools, frame arena, `SimdVec`, field-by-field types.** *C24, C51*
 - [ ] **3.2 The job pool.**
 
 ### M4 — Scene (1,189 lines, 99 tests)
 
 *Done when* every scene that 1.1.0 wrote loads, saves and loads again as the same scene, and a changed file shows up while the program runs.
 
-- [ ] **4.1 Transforms and hierarchy.** *C17*
+- [ ] **4.1 Transforms and hierarchy.** *C17, C33, C42, C52*
 - [ ] **4.2 Reading scenes**: prefabs, materials, limits, handlers for physics and sound. *C5*
 - [ ] **4.3 Writing scenes, hot reload, the watcher**, and the scene fuzzer.
 
@@ -365,27 +365,27 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* `kiran check` and `kiran run` work on 1.1.0's scenes with its texts, and salai's three modules (`scene`, `world`, `render`) exist.
 
-- [ ] **5.1 Input.**
-- [ ] **5.2 Cameras and what they see.** *C1, C4, C15, C16, C18, C26*
+- [ ] **5.1 Input.** *C36, C40, C41*
+- [ ] **5.2 Cameras and what they see.** *C1, C4, C15, C16, C18, C26, C37 to C39, C43 to C45, C49, C50, C52*
 - [ ] **5.3 Animation and gizmos.** *C6, C7, C13*
-- [ ] **5.4 Profiler and assets.** The two steps for textures write a line into the log, as in 1.1.0; hada takes them over in its release 0.6.0. *C30, C31*
+- [ ] **5.4 Profiler and assets.** The two steps for textures write a line into the log, as in 1.1.0; hada takes them over in its release 0.6.0. *C30, C31, C35, C46 to C48*
 - [ ] **5.5 The `kiran` program.**
 
 ### M6 — Physics (878 lines, 81 tests)
 
 *Done when* a scene with bodies, water and a walking agent gives the same bits on three targets.
 
-- [ ] **6.1 Physics in 2D.**
+- [ ] **6.1 Physics in 2D.** *C53, C54, C73*
 - [ ] **6.2 Physics in 3D**, with free orientation.
-- [ ] **6.3 Fluids.** *C10, C29*
-- [ ] **6.4 Navigation**, on the raasta that is tagged by then.
+- [ ] **6.3 Fluids.** *C10, C29, C71*
+- [ ] **6.4 Navigation**, on the raasta that is tagged by then. *C58, C68, C75*
 
 ### M7 — Sound (924 lines, 72 tests)
 
 *Done when* a room of any shape has the reverberation of the volume it encloses, and a sound source and a voice play in it.
 
-- [ ] **7.1 Audio.** *C8, C20*
-- [ ] **7.2 Acoustics.** *C3, C23*
+- [ ] **7.1 Audio.** *C8, C20, C66, C74*
+- [ ] **7.2 Acoustics.** *C3, C23, C56, C59 to C65*
 - [ ] **7.3 Voice.**
 - [ ] **7.4 Media**: `MediaSource` and `PlaybackState`, without tarang (D15). It needs only M5.
 
@@ -394,13 +394,13 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* a scene is drawn in a window on Linux, and its picture agrees with one worked out by the oracle.
 
 - [ ] **8.1 The renderer on soorat**, with materials.
-- [ ] **8.2 Colour grading and the frame histogram**, on every target.
+- [ ] **8.2 Colour grading and the frame histogram**, on every target. *C67*
 
 ### M9 — Network, scripts, AI (1,032 lines, 101 tests)
 
 *Done when* two programs keep one world in step over a lossy line, and a script can't get past its limits.
 
-- [ ] **9.1 Multiplayer.** *C9, C11, C19, C21, C27, C28*
+- [ ] **9.1 Multiplayer.** *C9, C11, C19, C21, C27, C28, C55, C57*
 - [ ] **9.2 Scripts**, in kavach's sandbox (D8).
 - [ ] **9.3 Requests to a language model**, through hoosh's client.
 
@@ -409,8 +409,8 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* each science's functions agree with its library to the bit, or with the oracle where kiran computes.
 
 - [ ] **10.1 Dynamics.** *C12, C22*
-- [ ] **10.2 Behavior.**
-- [ ] **10.3 Biology and chemistry.**
+- [ ] **10.2 Behavior.** *C69, C70*
+- [ ] **10.3 Biology and chemistry.** *C72*
 - [ ] **10.4 Astronomy and world.**
 
 ### M11 — Release 2.0.0
@@ -454,13 +454,15 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L5 | naad | Another name for its `fit_polynomial`, which kept `chemistry` from `audio` and `voice` | M7, M10 | done 2026-12-29: 2.3.7, and both pairs compile |
 | L9 | sankhya | Another name for `mod_inverse` (abaco has one, too), which keeps `world` from `audio`; and a bundle without avatara, whose many numbers keep it from `astronomy` | M10 | listed; the maintainer decides when |
 | L10 | kimiya, tanmatra | `q_value` has another unit in each, and one silently replaces the other. Both plan prefixes at their 3.0.0 | games with `chemistry` | known there |
-| L11 | dhvani | A bundle without the bridges to svara, prani, shabda and nidhi, which `audio` doesn't have: 11 warnings | 7.1 | listed; the maintainer decides when |
+| L11 | dhvani | A bundle without the bridges to svara, prani, shabda and nidhi, which `audio` doesn't have: 11 warnings | 7.1 | done 2026-12-29: 2.12.5 has `dist/dhvani-core.cyr`. `cyrius deps` still brings a consumer all of dhvani's own dependencies; making them optional would be its 2.13.0 |
 | L12 | badal | Its test and comment on steep ground describe what pravash repaired in 2.1.0 | nothing | goes with badal's pin, which is the maintainer's |
 | L13 | impetus | Turning by the exact rotation of a step instead of adding a small one: a direction is off by up to 1e-4 after 10 s | after 2.0.0 | not filed |
 | L14 | kavach | A `wasmtime` that stays between calls, or compiled modules that are kept: each script takes 20 to 30 ms | after 2.0.0 | not filed |
 | L6 | goonj | The enclosed volume of any closed room (C3), so that kiran need not compute it | 7.2 | not filed |
-| L7 | majra | **The relay on Windows**, best as a bundle without the three modules that need a futex | 9.1 | filed 2026-12-28 in majra's `docs/development/issues/`; the maintainer decides when. Without it, `kiran_net_relay` and `kiran_net_broadcast_via_relay` answer with an error on Windows |
+| L7 | majra | **The relay on Windows**, as a bundle without the three modules that need a futex | 9.1 | done 2026-12-29: 2.13.2 has `dist/majra-relay.cyr`, and `multiplayer` compiles on all three targets |
 | L8 | hisab | A small bundle for vectors and matrices. All of hisab is 4.4 MB, a sixth of what a program may have, and every feature brings it | after 2.0.0 | hisab has an issue on the f32 vectors, written but not committed |
+| L15 | bhava | A mood that doesn't drift: it is kept in f32 and multiplied each frame, 136 ulp off after 600 frames (C69, C70). Each single step is within the limit | 10.2 | listed; the maintainer decides |
+| L16 | shravan | **Sound files on Windows**: it calls `is_err`, which the stdlib doesn't have there, so a program that reaches a codec is refused; and its AAC encoder reads past a table, which ends the program there | 7.1 | filed 2026-12-29 in shravan's `docs/development/issues/`; the maintainer decides when |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

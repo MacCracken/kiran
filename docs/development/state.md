@@ -18,16 +18,27 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **0.2 The probes P1 to P7** | done 2026-12-29 |
 | **0.3 The oracle** | done 2026-12-29 |
 | **0.4 The conflict sweep of the core** | done 2026-12-29 |
-| 0.5 The conflict sweep of the rest | next |
-| 0.6 The ledgers and gates | — |
+| **0.5 The conflict sweep of the rest** | done 2026-12-29 |
+| 0.6 The ledgers and gates | next |
 | M1 to M11 | — |
+
+### Phase 0.5, 2026-12-29
+
+Physics, sound, acoustics, network, navigation, fluids, colour, personality and the sciences are held against the oracle. The [register](conflicts.md) now covers all of 1.1.0.
+
+- **23 new rows**, C53 to C75: 6 change an answer, 15 only digits, 2 are lost to overflow.
+- **Open for the maintainer**: C53 to C58.
+- **References**: 66 now, by both methods. `cross.py` confirms 87 known conflicts. Of the values of 1.1.0 in them, all that the crate can be asked for were read off it again.
+- **The libraries that the port calls**: goonj 2.4.0 is right in 4,520 calls out of 4,520 and raasta 2.1.0 in 3,004 out of 3,004. bhava 3.2.0 keeps a mood in f32, which drifts (L15).
+- **A mistake of the oracle's own**, found by the sweep: a frame that is white to 80 % counted as overexposed. Both methods had it, because both were written from the same wrong reading. The frame is among the edges now.
+- **Released since**: majra 2.13.2 and dhvani 2.12.5. With their small bundles `audio` and `multiplayer` compile on all three targets, and nothing is missing from them (L7, L11). New on the list: sound files on Windows, in shravan (L16).
 
 ### Phase 0.4, 2026-12-29
 
 The core of 1.1.0, `world` to `profiler`, is held against the oracle. Every conflict is in the [register](conflicts.md), which has taken over the plan's table.
 
 - **21 new rows**, C32 to C52: 5 change an answer, 12 only digits, 4 are lost to overflow or underflow. 46,000 calls were made for them, with inputs as games have them, on edges, and with f32s of any size.
-- **Open for the maintainer**: C32 to C36. In each the documentation says one thing and the code does another.
+- **C32 to C36** change an answer: the documentation says one thing and the code does another. The maintainer accepted all five on 2026-12-29.
 - **References**: 57 now, 6 more than in 0.3, by both methods. `cross.py` confirms 66 known conflicts.
 - **The tool**: `scripts/oracle/sweep.py` takes any program that answers calls. A program that answers exactly passed all of 1,782 calls, and one that is a step off was caught in all of them. From M1 on it judges the port.
 - **1.1.0's side** was read off the crate, built outside `rust-old/`. Its 42 values in the core were run a second time and are as printed.
@@ -46,7 +57,7 @@ The [oracle](../guides/oracle.md) is in `scripts/oracle/`: 51 references, each w
 All seven probes are answered, in [`probes.md`](probes.md), and none changes a decision. `scripts/probes/run.py` runs a probe on three targets and compares; `scripts/port-fit.py` got `--sizes`, `--pairs` and `--missing`. P3 stays as a suite.
 
 - **Found missing**: abaco, sankoch and vani for `audio`, avatara for `world`.
-- **Gaps in parity that lie elsewhere**: two pairs of features and the largest game don't compile (plan §2.2). The repairs that this needs in other projects are in the plan's §9 (L5, L7, L9 and L11). naad's is released (2.3.7); the maintainer decides when the others run.
+- **Gaps in parity that lie elsewhere**: two pairs of features and the largest game don't compile (plan §2.2). The repairs that this needs in other projects are in the plan's §9 (L5, L7, L9 and L11). All but L9 are released.
 - **For the maintainer**: what concerns the language and its tools (L4) is collected, and not filed.
 
 ### Phase 0.1, 2026-12-29

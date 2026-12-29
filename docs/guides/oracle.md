@@ -71,6 +71,6 @@ when it is not one of the two numbers that the exact one lies between.
 - **Comparisons and single operations**: `AABB::contains_point` and `intersects`, `is_yielded`, the dead zone of an axis, `scale` and `add_assign` of the vectors. IEEE 754 rounds one operation right
 - **Constants from a source**, such as the metals of `MaterialBody` (C12): the citation is the reference
 
-## What comes later
+## What is left to the libraries
 
-The functions of `physics.rs`, the portals, directivity and reverberation, and the sciences get theirs in the sweep of phase 0.5, each before it is compared with 1.1.0.
+The steps of impetus and pravash, ranga's filters, the samples of goonj's reverberation and what hoosh and kavach do have no reference here. kiran only passes them on, so the library decides, and the check is that both give the same bits.

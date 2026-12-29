@@ -18,7 +18,7 @@ A constant is the decimal that its source prints (the plan, section 3.1), so 0.6
 import collections, re, sys
 from fractions import Fraction as Q
 
-from exact import F32, F64, cos, exp, less, pi, power, sin, sqrt, tan, whole
+from exact import F32, F64, cos, exp, less, ln, pi, power, sin, sqrt, tan, whole
 
 Ref = collections.namedtuple("Ref", "name rust args out work")
 REFS = {}
@@ -243,6 +243,37 @@ def _(*a):
     return m
 
 
+# ── nav.rs, personality.rs ───────────────────────────────────────────────────────────────────────────────────────────
+
+@ref("nav.step", "NavAgent::step: whether the waypoint is reached, and else the velocity toward it", "6fi", "i2f")
+def _(x, y, tx, ty, radius, speed, last):
+    """Straight to the waypoint at full speed. Within four radii of the last one the speed goes down with the distance."""
+    dx, dy = tx - x, ty - y
+    far2 = dx * dx + dy * dy
+    if far2 <= radius ** 2:
+        return [1, Q(0), Q(0)]
+    if last and far2 < (4 * radius) ** 2:
+        return [0, dx * speed / (4 * radius), dy * speed / (4 * radius)]
+    return [0, dx * speed / sqrt(far2), dy * speed / sqrt(far2)]
+
+
+@ref("npc.stimulate", "Personality::stimulate, one emotion, again and again", "ff*", "f")
+def _(mood, *by):
+    for x in by:
+        mood = limited(mood + limited(x, Q(-1), Q(1)), Q(-1), Q(1))
+    return [mood]
+
+
+@ref("npc.decay", "decay_all_moods, one emotion, n times", "2fi", "f")
+def _(mood, factor, n):
+    return [mood * (1 - limited(factor, Q(0), Q(1))) ** n]
+
+
+@ref("npc.intensity", "Personality::emotional_intensity: the length of the mood", "6f", "f")
+def _(*a):
+    return [sqrt(dot(a, a))]
+
+
 @ref("nav.reached", "NavAgent::step: whether a waypoint is within the arrival radius", "5f", "i")
 def _(x, y, tx, ty, radius):
     return [int((tx - x) ** 2 + (ty - y) ** 2 <= radius ** 2)]
@@ -383,6 +414,69 @@ def _(absorbs, *a):
     return [abs(volume), D("0.161") * abs(volume) / (area * absorbs)]
 
 
+@ref("sound.position", "AudioEngine::position_secs, after n buffers of 1,024 frames", "ii", "d")
+def _(buffers, rate):
+    return [Q(1024 * buffers, rate)]
+
+
+def angle(a, b):
+    """The cosine between two directions of any length."""
+    c = dot(a, b)
+    if not any(cross(a, b)):
+        return Q(1 if c > 0 else -1) if any(a) and any(b) else Q(1, 0)
+    return c / sqrt(dot(a, a) * dot(b, b))
+
+
+@ref("acoustics.directivity", "AcousticSource::gain_toward: all alike, cardioid, wide, super, figure of eight", "i3f3f", "f")
+def _(pattern, *a):
+    c = angle(a[:3], a[3:])
+    if pattern == 4:
+        return [-c if less(c, 0) else c]
+    base, share = [(1, 0), (D("0.5"), D("0.5")), (D("0.75"), D("0.25")), (D("0.37"), D("0.63"))][pattern]
+    gain = base + share * c
+    return [Q(0) if less(gain, 0) else gain]
+
+
+@ref("acoustics.wall", "WallTransmission::loss_db and coefficient, for hertz, kg/m2, critical hertz and loss factor", "4f", "2f")
+def _(hz, mass, critical, damping):
+    """The mass law and what goonj documents around and above the critical frequency, with 415 for the air's impedance."""
+    def lg(x):
+        return ln(x) / ln(10)
+    loss = 20 * lg(pi * hz * mass / 415) - 3
+    if hz >= 2 * critical:
+        loss = loss + 10 * lg(max(damping, D("0.001"))) + 5
+    elif hz >= critical / 2:
+        loss = loss + 10 * lg(damping + mass / (485 * sqrt(hz)))
+    if less(loss, 0):
+        return [Q(0), Q(1)]
+    return [loss, power(Q(10), -loss / 10)]
+
+
+@ref("acoustics.portal", "AcousticPortal::energy_transfer, for 63 to 8,000 Hz", "3f3f3f2f3ff", "8f")
+def _(*a):
+    source, at, normal, (width, height), listener, celsius = a[:3], a[3:6], a[6:9], a[9:11], a[11:14], a[14]
+    there, on = [q - p for p, q in zip(source, at)], [q - p for p, q in zip(at, listener)]
+    if not any(there) or not any(on) or width * height <= 0:
+        return [Q(0)] * 8
+    size = sqrt(width * height)
+    share = abs(dot(there, normal) * dot(on, normal)) / dot(normal, normal) / sqrt(dot(there, there) * dot(on, on))
+    spread = width * height / (4 * pi * dot(there, there) * dot(on, on))
+    if less(1, spread):
+        spread = Q(1)
+    out = []
+    for hz in (63, 125, 250, 500, 1000, 2000, 4000, 8000):
+        ratio = size * hz / speed_of_sound(celsius)
+        out.append(ratio / (1 + ratio) * share * spread)
+    return out
+
+
+@ref("acoustics.delays", "ReverbProcessor::for_room: the lengths of the delay lines, in samples", "3fi", "8i")
+def _(x, y, z, rate):
+    """There and back at 20 degrees, for each side and what goonj documents beside them, cut to whole samples."""
+    c = speed_of_sound(Q(20))
+    return [max(whole(2 * d * rate / c), 1) for d in (x, y, z, (x + y) / 2, (x + z) / 2, (y + z) / 2, (x + y + z) / 3, max(x, y, z))]
+
+
 @ref("acoustics.absorption", "AcousticsEngine::atmospheric_absorption_at, dB/m at one atmosphere", "3f", "f")
 def _(hz, humidity, celsius):
     """ISO 9613-1:1993, equations 3 to 5 and B.1 to B.3, with the constants as it prints them."""
@@ -445,8 +539,11 @@ def _(stops, pixel):
 
 @ref("histogram.average", "FrameHistogram::average_luminance, is_underexposed, is_overexposed", "d*", "dii")
 def _(*bins):
+    """The two limits are held against the average as it is returned. The f64 nearest to 0.8 is a hair more than 4/5, and a frame
+    that is white to 80 % is not above it."""
     mean = sum((Q(i, 255) * v for i, v in enumerate(bins)), Q(0))
-    return [mean, int(mean < D("0.2")), int(mean > D("0.8"))]
+    seen = F64.value(F64.nearest(mean))
+    return [mean, int(seen < F64.value(F64.text("0.2"))), int(seen > F64.value(F64.text("0.8")))]
 
 
 @ref("simd.sum", "SimdVec::sum", "f*", "f")

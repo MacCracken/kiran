@@ -255,6 +255,27 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         for (size_t k = a.size() - 10; k > 0; k -= 10) m = placed(a, k - 10) * m;
         print(m, out);
     }},
+    {"nav.step", [](const Args &a, Out &out) {
+        // The velocity as the way of one second: a share of the vector to the waypoint.
+        R dx = a[2].r - a[0].r, dy = a[3].r - a[1].r, far;
+        mpfr_hypot(far.v, dx.v, dy.v, MPFR_RNDN);
+        R reach = a[4].r; mpfr_abs(reach.v, reach.v, MPFR_RNDN);
+        if (far <= reach) { out.i(1); out(R(0)); out(R(0)); return; }
+        R share = a[5].r / (a[6].i && far < R(4) * reach ? R(4) * a[4].r : far);
+        out.i(0); out(share * dx); out(share * dy);
+    }},
+    {"npc.stimulate", [](const Args &a, Out &out) {
+        // Counted from -1 up.
+        Q up = a[0].q + 1;
+        for (size_t k = 1; k < a.size(); k++) { up += a[k].q > 1 ? Q(1) : a[k].q < -1 ? Q(-1) : a[k].q; up = up < 0 ? Q(0) : up > 2 ? Q(2) : up; }
+        out(Q(up - 1));
+    }},
+    {"npc.decay", [](const Args &a, Out &out) {
+        R left = R(1) - (a[1].q < 0 ? R(0) : a[1].q > 1 ? R(1) : a[1].r), m = a[0].r;
+        for (long n = 0; n < a[2].i; n++) m = m * left;
+        out(m);
+    }},
+    {"npc.intensity", [](const Args &a, Out &out) { R s; for (auto &x : a) mpfr_hypot(s.v, s.v, x.r.v, MPFR_RNDN); out(s); }},
     {"nav.reached", [](const Args &a, Out &out) {
         R far; mpfr_hypot(far.v, (a[2].r - a[0].r).v, (a[3].r - a[1].r).v, MPFR_RNDN);
         R r = a[4].r; mpfr_abs(r.v, r.v, MPFR_RNDN);
@@ -350,6 +371,46 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(volume);
         out(R(Q(volume * 161)) / (R(1000) * area * a[0].r));
     }},
+    {"sound.position", [](const Args &a, Out &out) { out(Q(Q(a[0].i) * Q(1024) / Q(a[1].i))); }},
+    {"acoustics.directivity", [](const Args &a, Out &out) {
+        // The angle from the three sides of the triangle that the two directions make.
+        V u = three(a, 1), v = three(a, 4), w = minus(u, v);
+        R c = (dot(u, u) + dot(v, v) - dot(w, w)) / (R(2) * Sqrt(dot(u, u) * dot(v, v)));
+        static const long base[] = {100, 50, 75, 37, 0}, share[] = {0, 50, 25, 63, 100};
+        R g = (R(base[a[0].i]) + R(share[a[0].i]) * c) / R(100);
+        if (a[0].i == 4) mpfr_abs(g.v, g.v, MPFR_RNDN);
+        out(g < R(0) ? R(0) : g);
+    }},
+    {"acoustics.wall", [](const Args &a, Out &out) {
+        // As the part of the energy that comes through, with the decibels last.
+        R x = Pi() * a[0].r * a[1].r / R(415), stopped = x * x * Exp10(R(Q(-3, 10)));
+        if (a[0].q >= a[2].q * 2) stopped = stopped * (a[3].q < Q(1, 1000) ? R(Q(1, 1000)) : a[3].r) * Sqrt(R(10));
+        else if (a[0].q * 2 >= a[2].q) stopped = stopped * (a[3].r + a[1].r / (R(485) * Sqrt(a[0].r)));
+        if (stopped < R(1)) stopped = R(1);
+        R lg; mpfr_log10(lg.v, stopped.v, MPFR_RNDN);
+        out(R(10) * lg);
+        out(R(1) / stopped);
+    }},
+    {"acoustics.portal", [](const Args &a, Out &out) {
+        V in = minus(three(a, 3), three(a, 0)), on = minus(three(a, 11), three(a, 3)), n = three(a, 6);
+        R area = a[9].r * a[10].r, r = dot(in, in), s = dot(on, on);
+        bool shut = area <= R(0) || zero(r) || zero(s);
+        // Both cosines and both squares of the distances in one: |in·n|·|on·n| / (|n|²·r^1.5·s^1.5).
+        R part;
+        if (!shut) {
+            part = dot(in, n) * dot(on, n) / dot(n, n) / Sqrt(r) / Sqrt(s);
+            mpfr_abs(part.v, part.v, MPFR_RNDN);
+            R spread = area / (R(4) * Pi() * r * s);
+            if (spread < R(1)) part = part * spread;
+        }
+        R c = R(Q((Q(331300) + Q(606) * a[14].q) / 1000));
+        for (long hz : {63, 125, 250, 500, 1000, 2000, 4000, 8000}) out(shut ? R(0) : part / (R(1) + c / (R(hz) * Sqrt(area))));
+    }},
+    {"acoustics.delays", [](const Args &a, Out &out) {
+        Q x = a[0].q, y = a[1].q, z = a[2].q, samples = Q(a[3].i * 2) * Q(100, 34342);  // 343.42 m/s
+        Q longest = most(x, most(y, z));
+        for (Q d : {x, y, z, Q((x + y) / 2), Q((x + z) / 2), Q((y + z) / 2), Q((x + y + z) / 3), longest}) out(most(floor(d * samples), Q(1)));
+    }},
     {"acoustics.absorption", [](const Args &a, Out &out) {
         // ISO 9613-1:1993, with every relaxation as 2·(f²/fr)/(1 + (f/fr)²) over 2·f², as its annex has it.
         R t = a[2].r + R("273.15"), t0("293.15"), f = a[0].r;
@@ -413,9 +474,14 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
     {"histogram.average", [](const Args &a, Out &out) {
         Q s = 0;
         for (size_t k = 0; k < a.size(); k++) s += Q(long(k)) * a[k].q;
-        out(Q(s / 255));
-        out.i(s < 51);
-        out.i(s > 204);
+        s /= 255;
+        mpfr_t near;
+        mpfr_init2(near, 53);
+        mpfr_set_q(near, s.get_mpq_t(), MPFR_RNDN);
+        out(s);
+        out.i(mpfr_get_d(near, MPFR_RNDN) < 0.2);
+        out.i(mpfr_get_d(near, MPFR_RNDN) > 0.8);
+        mpfr_clear(near);
     }},
     {"simd.sum", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k-- > 0;) s = s + a[k].r; out(s); }},
     {"simd.dot", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 2].r * a[k - 1].r; out(s); }},

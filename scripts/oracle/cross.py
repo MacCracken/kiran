@@ -4,6 +4,7 @@
 
     scripts/oracle/cross.py              30 cases for each function
     scripts/oracle/cross.py 200          as many as one likes; below 30 the known conflicts with an hour of frames stay out
+    scripts/oracle/cross.py 30 camera    only the functions whose names begin so
 
 Two results are the same when they agree to 2^-400 of their size, and round to the same number of the format that kiran
 stores. It builds second.cpp into build/ with g++, MPFR and GMP."""
@@ -59,6 +60,12 @@ def turn():
     q = [random.gauss(0, 1) for _ in range(4)]
     s = sum(x * x for x in q) ** 0.5
     return [F32.nearest(Q(x / s)) for x in q]
+
+
+def unit_vector():
+    v = [random.gauss(0, 1) for _ in range(3)]
+    s = sum(x * x for x in v) ** 0.5
+    return [F32.nearest(Q(x / s)) for x in v]
 
 
 def pose():
@@ -137,6 +144,10 @@ CASES = {
     "follow.follow": lambda: near(0, 20) + near(-9, 9, 3) + near(-50, 50, 6) + near(Q(-1, 100), Q(1, 4)) + [random.randrange(1, 9)],
     "transform.matrix": pose,
     "transform.propagate": lambda: [x for _ in range(random.randrange(1, 9)) for x in pose()],
+    "nav.step": lambda: near(-20, 20, 4) + random.choice((f(0.5), near(0, 3))) + near(1, 10) + [random.randrange(2)],
+    "npc.stimulate": lambda: near(-1, 1) + near(Q(-1, 2), Q(1, 2), random.randrange(1, 30)),
+    "npc.decay": lambda: near(-1, 1) + near(0, Q(1, 20)) + [random.randrange(1, 600)],
+    "npc.intensity": lambda: near(-1, 1, 6),
     "nav.reached": lambda: near(-2, 2, 4) + near(0, 3),
     "scene.number_f32": decimal,
     "scene.number_f64": decimal,
@@ -155,6 +166,11 @@ CASES = {
     "acoustics.distance_attenuation": lambda: near(0, 10) + random.choice((near(Q(1, 100), 500), f(0), wild(1, spread=40))),
     "acoustics.rt60": lambda: near(1, 5000) + near(Q(1, 2), 500),
     "acoustics.room": room,
+    "sound.position": lambda: [random.randrange(10**6), random.choice((44100, 48000, 22050, 96000))],
+    "acoustics.directivity": lambda: [random.randrange(5)] + unit_vector() + random.choice((unit_vector(), f(0, 0, -1))),
+    "acoustics.wall": lambda: near(20, 16000) + random.choice((f(10, 2500, 0.014), f(20, 2500, 0.02), f(350, 130, 0.01), f(15, 2000, 0.02), near(1, 400) + near(50, 5000) + near(0, Q(1, 5)))),
+    "acoustics.portal": lambda: near(-20, 20, 6) + unit_vector() + near(Q(1, 2), 4, 2) + near(-20, 20, 3) + near(-20, 40),
+    "acoustics.delays": lambda: random.choice((near(2, 60, 3), [F32.nearest(Q(random.randrange(4, 120), 2)) for _ in range(3)])) + [random.choice((44100, 48000))],
     "acoustics.absorption": lambda: near(50, 16000) + near(0, 100) + near(-20, 50),
     "net.interpolate": lambda: random.choice((near(-100, 100, 6), wild(6))) + random.choice((near(0, Q(1, 10), random.randrange(1, 20)), f(0.5), f(1), f(-1, 0.25), f(5))),
     "net.contains": lambda: near(-2, 2, 3) + near(0, 3) + near(-2, 2, 3) if random.random() < 0.7 else wild(7),
@@ -189,6 +205,12 @@ EDGES = [
     ("aabb.is_visible", unit + f(0, -2, 0, 1, -1, 1)), ("aabb.is_visible", unit + f(0, -2, 0, 1) + short + f(1)),
     ("aabb.is_visible", unit + f(0, 0, -1, 1, 1, 0)), ("aabb.is_visible", unit + f(0, 0, -1, 1, 1, "-1e-45")),
     ("aabb.is_visible", unit + f(0, 0, 1, 1, 1, 2)), ("aabb.is_visible", unit + f(0, 0) + past + f(1, 1, 2)),
+    ("nav.step", f(1, 1, 4, 5, 5, 3) + [0]), ("nav.step", f(0, 0, 3, 4, 1.25, 2) + [1]), ("nav.step", f(0, 0, 0, 0, 0, 2) + [1]), ("nav.step", f(0, 0, 3, 4, 1, 2) + [0]),
+    ("npc.stimulate", f(0.5, 5, -2)), ("npc.decay", f(1, 1) + [1]), ("npc.decay", f(-1, 2) + [3]), ("npc.intensity", f(0, 0, 0, 0, 0, 0)),
+    *(("acoustics.directivity", [p] + f(0, 0, z, 0, 0, -1)) for p in range(5) for z in (-1, 1)), ("acoustics.directivity", [4] + f(1, 0, 0, 0, 0, -1)), ("acoustics.directivity", [1] + f(3, 0, -3, 0, 0, -1)),
+    ("acoustics.wall", f(1250, 10, 2500, 0.014)), ("acoustics.wall", f(5000, 10, 2500, 0.014)), ("acoustics.wall", f(1, 1, 2500, 0.014)), ("acoustics.wall", f(9000, 10, 2500, 0)),
+    ("acoustics.portal", f(0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 2, 3, 0, 0, 20)), ("acoustics.portal", f(0, 0, 0, 0.1, 0, 0, 1, 0, 0, 1, 2, 0.2, 0, 0, 20)), ("acoustics.portal", f(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 2, 3, 0, 0, 20)),
+    ("acoustics.delays", f(0, 0, 0) + [48000]), ("sound.step_fade", f(0, 1) + [0] + f(1, "1e-39")),
     ("nav.reached", f(1, 1, 4, 5, 5)), ("nav.reached", f(0, 0, 0, 0, 0)), ("nav.reached", f(0.6, 0, 0, 0.8, 1)),
     ("clock.steps", d(0.25, 0.25, 0.125, 0.125, 1)), ("clock.steps", d(0.5, -1, 0, 0.5)), ("clock.steps_at_rate", [4, 1] + d(0.25, 0.125, 0.125, 1)),
     ("anim.tick", f(0.5, 1, 1, 0.25, 0.25)), ("anim.tick", f(0.5, 1, 1, 0.25, 0.25, 0.25)), ("anim.tick", f(0, 1, 2, 0)), ("anim.tick", f(0.5, 1, 1, -1)),
@@ -200,7 +222,7 @@ EDGES = [
     ("net.check_prediction", f(1, 2, 2, 0, 0, 0, 3)), ("net.check_prediction", f(1, 2, 2, 0, 0, 0, 2.9)), ("net.check_prediction", f(1, 1, 1, 1, 1, 1, 0)), ("net.check_prediction", f(1, 1, 1, 1, 1, 1, -1)),
     ("net.clock_sync", d(5, 1, 3, 1)), ("net.clock_sync", d(5, 1, 3, 0)), ("net.clock_sync", d(5)),
     ("grading.exposure", f(-1) + [1]), ("grading.exposure", f(-1) + [255]), ("grading.exposure", f(-3) + [4]), ("grading.exposure", f(-3) + [3]), ("grading.exposure", f(1) + [128]), ("grading.exposure", f("1.1920929e-7") + [77]), ("grading.exposure", f("1.192093e-7") + [255]),
-    ("histogram.average", d(*[0] * 51, 1, *[0] * 204)), ("histogram.average", d(*[0] * 204, 1, *[0] * 51)), ("histogram.average", d(*[0] * 256)),
+    ("histogram.average", d(*[0] * 51, 1, *[0] * 204)), ("histogram.average", d(*[0] * 204, 1, *[0] * 51)), ("histogram.average", d(*[0] * 256)), ("histogram.average", d("0.2", *[0] * 254, "0.8")), ("histogram.average", d("0.8", *[0] * 254, "0.2")),
     ("simd.sum", []), ("simd.sum", f(1, "1e30", -1, "-1e30")), ("simd.sum", f("3e38", "3e38", "-3e38")), ("simd.dot", []), ("simd.dot", f("1e30", "1e30", "-1e30", "1e30")),
     ("fly.rotate", f(0, 0, 0, 1.5)), ("fly.rotate", f(0, 0, 0, -2, 0, 1)), ("input.mouse_delta", d(5)), ("input.scroll_delta", []),
     ("profiler.system_text", [500]), ("profiler.system_text", [1500]), ("profiler.system_text", [0]), ("profiler.slow_text", [1, 2000]), ("profiler.slow_text", [3, 2000]), ("profiler.slow_text", [0, 7]),
@@ -286,6 +308,27 @@ KNOWN = [
     ("C51", "simd.dot", f("1e30", "1e30", "-1e30", "1e30"), 0, "0", None),
     ("C52", "fly.fly", f("1e30", 0, 0, 0, 0, 0, "1e10", 0, 0, "1e-10") + [1], 2, "1e30", None),
     ("C52", "transform.propagate", f("1e30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 2 + f("1e-30", 1, 1, 0, 0, 0, 1, 0, 0, 0), 0, "1e30", None),
+    ("C56", "acoustics.directivity", [1] + f(3, 0, -3, 0, 0, -1), 0, "0.8535534", "1.0"),
+    ("C56", "acoustics.portal", f(0, 0, 0, 1, 0, 0, 2, 0, 0, 1, 1, 3, 0, 0, 20), 4, "0.014808748", "0.059234988"),
+    ("C58", "nav.reached", f(0.6, 0, 0, 0.8, 1), 0, 0, 1),
+    ("C59", "acoustics.doppler", f(100, -30, 10, 30), 0, "112.52035", "112.520355"),
+    ("C60", "acoustics.distance_attenuation", f(0.1, 51), 0, "3.0594954e-06", "3.059495e-06"),
+    ("C61", "acoustics.rt60", f(48, 17), 0, "0.45458823", "0.4545882"),
+    ("C62", "acoustics.directivity", [1] + f(0.28, 0, 0.96, 0, 0, -1), 0, "0.020000001", "0.02000001"),
+    ("C63", "acoustics.wall", f(4000, 10, 2500, 0.014), 0, "28.184488", "28.18449"),
+    ("C63", "acoustics.wall", f(250, 350, 130, 0.01), 1, "8.173056e-05", "8.173066e-05"),
+    ("C64", "acoustics.portal", f(-5, 0, 2, 0, 0, 0, 1, 0, 0, 1, 2, 3, 0, 3, 20), 2, "0.0001015417", "0.000101541744"),
+    ("C65", "acoustics.delays", f(41, 56.5, 28) + [44100], 5, 10850, 10851),
+    ("C66", "sound.step_fade", f(1, 1) + [1] + f(0.1, 1) * 9, 1, "0.09999999", "0.09999993"),
+    ("C67", "histogram.average", d(*[0] * 35, "0.7", *[0] * 74, "0.3", *[0] * 145), 0, "0.22549019607843135", "0.2254901960784314"),
+    ("C68", "nav.step", f(0, 0, 8, 11, 0.5, 3) + [1], 1, "1.764515", "1.7645149"),
+    ("C69", "npc.stimulate", f(0) + f(0.1) * 7 + f(-0.1) * 7, 0, "0.0", "1.4901161e-08"),
+    ("C70", "npc.decay", f(1, 0.02) + [600], 0, "5.440584e-06", "5.440646e-06"),
+    ("C71", "fluid.buoyancy", f(0.7) + d(1000, 0, -9.81, 0) + f(0.5), 1, "3433.5", "3433.5002"),
+    ("C72", "plant.total_mass", d(0.2, 0.4, 0.3), 1, "0.9", "0.9000000000000001"),
+    ("C73", "physics.debug_shape", d(1, 0, 0, 3, 1, 0, 0), 0, "0.010007503399554543", "0.010007503399554585"),
+    ("C74", "sound.step_fade", f(0, 1) + [0] + f(1, "1e-39"), 1, "1.0", "0.0"),
+    ("C75", "nav.step", f(0, 0, "2e19", 0, 0.5, 5) + [0], 1, "5.0", "0.0"),
 ]
 
 
@@ -299,10 +342,11 @@ def main():
     os.makedirs(os.path.dirname(binary), exist_ok=True)
     if not os.path.exists(binary) or os.path.getmtime(binary) < os.path.getmtime(source):
         subprocess.run(["g++", "-O1", "-Wall", "-Wextra", "-std=c++20", source, "-lgmpxx", "-lmpfr", "-lgmp", "-o", binary], check=True)
-    jobs = [(name, CASES[name]()) for name in REFS for _ in range(count if REFS[name].args else 1)]
-    jobs += EDGES
+    names = [n for n in REFS if not sys.argv[2:] or n.startswith(tuple(sys.argv[2:]))]
+    jobs = [(name, CASES[name]()) for name in names for _ in range(count if REFS[name].args else 1)]
+    jobs += [e for e in EDGES if e[0] in names]
     known = len(jobs)
-    rows = [k for k in KNOWN if count >= 30 or len(k[2]) < 9999]
+    rows = [k for k in KNOWN if k[1] in names and (count >= 30 or len(k[2]) < 9999)]
     jobs += [(k[1], k[2]) for k in rows]
     text = "".join(f"{n} {' '.join(k + ':' + (str(b) if k in "is" else format(b, 'x')) for k, b in zip(kinds(REFS[n].args, len(a)), a))}\n" for n, a in jobs)
     lines = subprocess.run([binary], input=text, capture_output=True, text=True, check=True).stdout.splitlines()
@@ -352,7 +396,7 @@ def main():
             wrong += 1
             shown = got[i] if kind == "i" else form.show(mine)
             print(f"{row} {name}: {shown}, the register has {want}" + ("" if differs else f", and {rust} would pass"))
-    print(f"{len(REFS)} references, {known} cases: {numbers} numbers and {decisions} decisions by two methods; {len(rows)} known conflicts. Wrong: {wrong}")
+    print(f"{len(names)} references, {known} cases: {numbers} numbers and {decisions} decisions by two methods; {len(rows)} known conflicts. Wrong: {wrong}")
     sys.exit(wrong > 0)
 
 

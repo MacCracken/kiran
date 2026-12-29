@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan and accepted. C32 to C52 were found by the sweep of the core (phase 0.4, 2026-12-29). The sweep of the rest (phase 0.5) will add more.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), all in December 2026. Everything is accepted but C53 to C58, which wait for the maintainer.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, the others with the rule that accuracy wins.
+C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 with the rule that accuracy wins, and C32 to C36 by the maintainer on 2026-12-29.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -34,9 +34,7 @@ C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, the others 
 | | radius 1.9e19, point 2e19 away | inside | outside | the squares overflow |
 | **C12** | `MaterialBody::aluminum`, Young's modulus | 69 GPa | 68.9 GPa | no source in 1.1.0. 68.9 is the Aluminum Association's value for 6061-T6, as cited by dravya 2.0.1. The other three numbers agree, and so do all four of steel |
 
-### Open: for the maintainer
-
-In all five the documentation of 1.1.0 says one thing and the code does another. "Right" is what the documentation says, and what the port would do.
+In the next five the documentation of 1.1.0 says one thing and the code does another. "Right" is what the documentation says, and what the port does.
 
 | # | Call | Rust 1.1.0 | Right | Cause |
 |---|---|---|---|---|
@@ -45,6 +43,19 @@ In all five the documentation of 1.1.0 says one thing and the code does another.
 | **C34** | `Scheduler`: "late" after "early", and in the same stage "a" after "b" and "b" after "a" | late, early, a, b | early, late, a, b | one circle throws away every constraint of its stage. Documented: "respects before/after ordering constraints". Only those of the circle cannot be respected |
 | **C35** | `AssetRegistry::register` of a file that is not there yet, and written later | never reported by `poll_changes`, and its size stays 0 | reported once it is there | documented: "register an asset and start watching it". A watched file that goes missing and returns is reported already |
 | **C36** | `ActionMap::is_action_just_pressed`, a trigger that goes from 0 to 1 and back to 0 within one frame | false. For a key that is pressed and released within one frame it is true | true for both | documented: pressed "when the axis crosses the threshold". Only its values at the end of two frames are compared |
+
+### Open: for the maintainer
+
+"Right" is what the port would do.
+
+| # | Call | Rust 1.1.0 | Right | Cause |
+|---|---|---|---|---|
+| **C53** | `PhysicsEngine::debug_shapes`, a convex hull | no shape | its outline, as a kind of its own | documented "for all registered colliders". `DebugShapeKind` has no hull, so it is left out in silence |
+| **C54** | `debug_shapes`, a ball registered at (3, 4), whose entity has no `PhysicsPosition` | drawn at (0, 0) | drawn at (3, 4) | documented as "world-space position". The body knows where it is, and only the component is asked |
+| **C55** | `ReliableChannel`, messages 1, 3, 2 arriving in this order | handed on as 1, 3, 2 | 1, 2, 3 | documented: "guaranteed delivery with ordering". `receive` only tells a repeated message from a new one. The port would keep it as it is, and add a call that takes a message and hands on those whose turn it is |
+| **C56** | `AcousticSource::gain_toward`, a cardioid looking along −z, a listener toward (3, 0, −3)<br>`AcousticPortal`, a normal of length 2 | 1.0, as if it stood in front<br>4 times the energy | 0.8535534, as for (1, 0, −1) of length 1<br>the same as with length 1 | goonj wants directions of length 1. kiran's documentation doesn't say so, and nothing checks it. The port would bring both to length 1 |
+| **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
+| **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 
 ## B. The same answer with fewer wrong digits
 
@@ -79,9 +90,28 @@ In all five the documentation of 1.1.0 says one thing and the code does another.
 | C47 | `FrameProfiler::slow_frame_percentage`, 209 of 354 | 59.03954802259888 | 59.03954802259887 | 1.3 |
 | C48 | `FrameProfiler::overlay_text`, 68.0645 ms | 68.064 | 68.065 | a tie |
 | | the same, 273 slow frames of 400 (68.25 %) | 68.2 % | 68.3 % | a tie |
+| C59 | `AcousticsEngine::doppler_at_temp`, 100 Hz, −30 and 10 m/s, 30 °C | 112.520355 | 112.52035 | 1.3 |
+| C60 | `AcousticsEngine::distance_attenuation`, 0.1 W at 51 m | 3.059495e-6 | 3.0594954e-6 | 1.6 |
+| C61 | `RoomAcoustics`, RT60 of 48 m³ and 17 m² | 0.4545882 | 0.45458823 | 1.03 |
+| C62 | `AcousticSource::gain_toward`, a cardioid from behind, (0.28, 0, 0.96) | 0.02000001 | 0.020000001 | 5 |
+| C63 | `WallTransmission::loss_db`, 10 kg/m² at 4 kHz | 28.18449 | 28.184488 | 1.5 |
+| | `coefficient`, 150 mm of concrete at 250 Hz | 8.173066e-5 | 8.173056e-5 | 13 |
+| C64 | `AcousticPortal::energy_transfer`, from (−5, 0, 2) through 1 × 2 m at the origin to (3, 0, 3), 250 Hz | 1.01541744e-4 | 1.015417e-4 | 5.5 |
+| C65 | `ReverbProcessor::for_room`, 41 × 56.5 × 28 m at 44,100 Hz, the sixth delay line | 10,851 samples | 10,850 | 1 sample |
+| C66 | `SoundSource::step_fade`, 9 × 0.1 of 1 s | 0.09999993 | 0.09999999 | 8 |
+| C67 | `FrameHistogram::average_luminance`, 70 % at level 35 and 30 % at 110 | 0.2254901960784314 | 0.22549019607843135 | 1.5 |
+| C68 | `NavAgent::step`, toward (8, 11) at 3 m/s, x | 1.7645149 | 1.764515 | 1.4 |
+| C69 | `Personality::stimulate`, 7 × 0.1 and then 7 × −0.1 | 1.4901161e-8 | 0 | cancelled |
+| C70 | `decay_all_moods`, 600 frames of 0.02 | 5.440646e-6 | 5.440584e-6 | 136 |
+| C71 | `FluidBody::compute_buoyancy`, 0.7 m³, half under water | 3433.5002 | 3433.5 | 1.2 |
+| C72 | `PlantState::total_mass`, 0.2, 0.4 and 0.3 kg | 0.9000000000000001 | 0.9 | 1 |
+| C73 | `debug_shapes`, body at x = 1 turned by 3 rad, collider 1 m off, x | 0.010007503399554585 | 0.010007503399554543 | 24 |
 
 C21, C25 and C48 are within the limit: 1.1.0's value is one of the two neighbours, or as near as the other one. They are here because 1.1.0 rounds twice, and so the same half goes up in one case and down in the next: of 20,000 ties in the overlay 9,995
 went up. The port rounds once, and a tie away from zero, as `ColorGrading` does.
+
+C59 to C65 are goonj's functions, and C68 is raasta's. Their Cyrius versions, which the port calls, work in f64. They were held against the oracle as well, with one rounding to f32 at the end: goonj 2.4.0 was wrong in none of 4,520 calls, and raasta 2.1.0 in none of
+3,004. C69 and C70 are bhava's, and bhava 3.2.0 still keeps a mood in f32 ([plan](kiran-port-plan.md), §9, L15). One decay is within the limit, in all of 20,000; it is the mood that is kept from frame to frame that drifts.
 
 ## C. Lost to overflow or underflow, although the result fits
 
@@ -99,6 +129,8 @@ went up. The port rounds once, and a tie away from zero, as `ColorGrading` does.
 | | `SimdVec::dot`, 1e30·1e30 − 1e30·1e30 | NaN | 0 |
 | C52 | `FlyController::fly`, speed 1e30, forward 1e10, 1e-10 s | ∞ | 1e30 |
 | | `propagate_transforms`, scales 1e30, 1e30 and 1e-30 | ∞ | 1e30 |
+| C74 | `SoundSource::step_fade`, a fade in of 1e-39 s, after a frame of 1 s | still silent | at full volume |
+| C75 | `NavAgent::step`, a waypoint 2e19 away | stands still | walks at full speed |
 
 `view_matrix` loses the direction from 2^64 (1.8e19) up and from 2^-75 (2.6e-23) down, because the square of the length does not fit into an f32.
 
@@ -139,25 +171,54 @@ A threshold that is no number falls back to "16.67 ms". That is documented as it
 | `FrameProfiler::system_averages` | 77 | 2 ns |
 | `FrameProfiler::slow_frame_percentage` | 4 | 1.1 |
 
+| `doppler_at_temp` | 86 | 2.4 |
+| `distance_attenuation` | 26 | 1.6 |
+| `RoomAcoustics`, RT60 | 4 | 1.2 |
+| `atmospheric_absorption_at` | 461 | 58 |
+| `gain_toward` | 29 | 36 |
+| `WallTransmission` | 436 | 34 |
+| `AcousticPortal::energy_transfer` | 468 | 1,698 |
+| `ReverbProcessor::for_room` | 4 | 1 sample |
+| `SoundSource::step_fade` | 41 | 33 |
+| `AudioEngine::spatial_gain` | 33 | 451 |
+| `NetInterpolation` | 80 | 274 |
+| `InterestArea::contains` | 14, all another decision | — |
+| `PredictionBuffer::check_prediction` | 123, 3 of them another decision | ∞ for 113 |
+| `ClockSync` | 453 | — (C19) |
+| `FluidEmitter`, up to 89 frames | 1, another number of particles | — |
+| `FluidBody::compute_buoyancy` | 167 | ∞ or NaN for 53 |
+| `ThermalBody::apply_heat`, up to 59 times | 244 | 9 |
+| `PlantState::total_mass` | 7 | 1 |
+| `debug_shapes`, where a collider is | 20 | 19 |
+| `FrameHistogram::average_luminance` | 94 of 300 | 7 |
+| `NavAgent::step`, the velocity | 103 | 2.1 |
+| `Personality::stimulate`, up to 29 times | 132 | 496 |
+| `decay_all_moods`, up to 599 frames | 480 | 261 |
+| `emotional_intensity` | 7 | 1.2 |
+
+For `contains`, `check_prediction` and `compute_buoyancy` a third of the calls had numbers of any size. That is where most of their errors lie.
+
 A whole matrix counts as one call, and the worst values are elements that nearly cancel. `FollowController::follow` is not in the table, because D3 changes its formula.
 
 ## Looked at, no conflict
 
-- `archetype`, `asset`, `gizmos`, `job`, `reload` and `state` calculate nothing that is rounded. Where their documentation and their code part, there is a row above
+- `archetype`, `asset`, `gizmos`, `job`, `reload`, `state`, `ai`, `astronomy`, `chemistry`, `lore`, `media`, `script` and `voice` calculate nothing that is rounded. Where their documentation and their code part, there is a row above
 - `AABB::from_center`, `center`, `contains_point`, `intersects`. `is_visible` in 500 random cameras; its errors lie on the edge (C4)
 - Numbers in scene files that are kept as f64, and every position that `save_scene` writes, which `load_scene` reads back to the bit
-- The exposure table of `ColorGrading` (all 256,256 combinations of −5 to 5 stops and 256 levels), the 0.2 and 0.8 luminance limits on flat frames, `doppler` on three samples, and the standard atmosphere's 288.15 K and 101,325 Pa
+- The exposure table of `ColorGrading` (all 256,256 combinations of −5 to 5 stops and 256 levels), the two luminance limits, `speed_of_sound`, `spatial_pan`, the volume of a mix bus, `position_secs`, `PlantState::mature`, and the standard atmosphere's 288.15 K and 101,325 Pa
 - `near` equal to `far`, or a box of no width in `OrthoCamera`: there is no right value. 1.1.0 gives ∞ or NaN
 - An entity that loses its `Transform` keeps its last `GlobalTransform`. Nothing is documented against it
+- A waypoint nearer than 2^-23 (1.2e-7) with a smaller arrival radius: raasta documents it as reached and gives no velocity, in Rust and in Cyrius. In 1.1.0 the agent then stands there and never arrives. The port counts it as reached
 - `SimdVec::new().sum()` is −0.0 in 1.1.0, and 0.0 in the port. The two are equal
 
 **Orders that 1.1.0 leaves to chance.** They come from hash maps: `AssetRegistry::assets_of_type` gave 43 different orders in 50 runs, and `AssetRegistry::poll_changes`, `FileWatcher::poll_changes` and `SceneReloader::poll_and_reload` go through the
 same kind of map. The last decides which indices new entities get. The port takes the order of registration ([ADR 007](../adr/007-component-ids-and-order.md)).
 
-**Not swept yet** (phase 0.5): `physics.rs`, the portal, directivity and reverberation wrappers, frame histograms, sound and network beyond the rows above, and everything in `dynamics`, `personality`, `biology`, `chemistry`, `astronomy` and `lore` that is not
-named above.
+`PhysicsEngine::debug_shapes` gave 40 different orders in 50 runs, and `physics_step` goes through its bodies in such an order.
+
+**Left to the libraries.** Where kiran only passes a call on, the library decides, and the check is that both give the same bits: the steps of impetus and pravash, `ranga`'s filters, the samples of goonj's reverberation, hoosh and kavach (the plan, §3.2 and M10).
 
 ## Repeat it
 
-`scripts/oracle/sweep.py PROGRAM` sends calls to a program and holds its answers against the oracle. For this sweep the program was a small one around the frozen crate, built outside `rust-old/` and not kept, as no Rust goes into the tooling. From M1 on it is the
+`scripts/oracle/sweep.py PROGRAM` sends calls to a program and holds its answers against the oracle. For these sweeps the program was a small one around the frozen crate, built outside `rust-old/` and not kept, as no Rust goes into the tooling. From M1 on it is the
 port's own.
