@@ -7,6 +7,7 @@
 include "lib/float_text.cyr"
 include "lib/bayan.cyr"
 include "lib/hashmap.cyr"
+include "lib/freelist.cyr"
 
 # --- text.cyr ---
 
@@ -1845,6 +1846,202 @@ fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     if (out == 0) { return _kiran_fail_memory(err); }
     return Ok(out);
 }
+
+# --- world.cyr ---
+
+# world.cyr — the world of a game: its entities, so far.
+#
+#     var err: KiranError;
+#     var world: *KiranWorld = kiran_world_new(&err)?;
+#     var crate = kiran_spawn(world, &err)?;
+#     ...
+#     kiran_despawn(world, crate, &err)?;
+#     kiran_world_free(world);
+#
+# An entity is a number, its id: the slot it has in the lower 32 bits, and in the upper ones how often that slot was
+# given out before, its generation. An id that is kept after its entity is gone is stale, and never means another one.
+# As text it is `3v1`, slot 3 in generation 1.
+
+# ── ids ────────────────────
+
+# The id of slot `index` in `generation`, both below 2^32.
+# rust src/world.rs: Entity, Entity::new, Entity::id, Entity::from_id
+#must_use
+#pure
+fn kiran_entity(index, generation): i64 { return (generation << 32) | (index & 0xFFFFFFFF); }
+
+# The slot of an entity.
+# rust src/world.rs: Entity::index
+#must_use
+#pure
+fn kiran_entity_index(entity): i64 { return entity & 0xFFFFFFFF; }
+
+# How often its slot was given out before.
+# rust src/world.rs: Entity::generation
+#must_use
+#pure
+fn kiran_entity_generation(entity): i64 { return entity >> 32; }
+
+# The most bytes of an entity's text, with its NUL.
+const KIRAN_ENTITY_TEXT = 24;
+
+# Writes an entity as `3v1` into the KIRAN_ENTITY_TEXT bytes at `into`. Returns how long it is.
+# rust src/world.rs: Entity::display
+fn kiran_entity_text(entity, into): i64 {
+    var t: KiranText;
+    _kiran_text_begin(&t, into, KIRAN_ENTITY_TEXT);
+    _kiran_text_entity(&t, entity);
+    return t.len;
+}
+
+# ── slots ────────────────────
+
+# Gives out ids. `slots` is a vec with a word for each slot: twice its generation, and 1 more while its entity is alive.
+# `free` is a vec of the slots to be given out again, the last one first. It always has room for all of them, so that
+# taking an entity away needs no memory. `alive` counts the living.
+# rust src/world.rs: EntityAllocator
+struct KiranEntities { slots; free; alive; }
+
+# Generations go to 2^32 - 1. A slot that has used them up is retired: given out again it would make its first id valid
+# once more.
+const _KIRAN_GENERATIONS = 0x100000000;
+
+# Makes `e` empty. Returns 1, or 0 when there is no memory.
+# rust src/world.rs: EntityAllocator::default
+#must_use
+fn kiran_entities_init(e: *KiranEntities): i64 {
+    e.slots = vec_with_capacity_a(fl_allocator(), 0);
+    e.free = vec_with_capacity_a(fl_allocator(), 0);
+    e.alive = 0;
+    if (e.slots != 0 && e.free != 0) { return 1; }
+    kiran_entities_drop(e);
+    return 0;
+}
+
+# Gives the memory back.
+fn kiran_entities_drop(e: *KiranEntities): i64 {
+    vec_free_a(fl_allocator(), e.slots);
+    vec_free_a(fl_allocator(), e.free);
+    e.slots = 0;
+    e.free = 0;
+    e.alive = 0;
+    return 0;
+}
+
+# A new entity: in the slot that was left last, or else in a new one. `Ok` with its id, or `Err` without memory.
+# rust src/world.rs: EntityAllocator::spawn
+fn kiran_entities_spawn(e: *KiranEntities, err: *KiranError): Result {
+    if (vec_len(e.free) > 0) {
+        var index = vec_pop(e.free);
+        var slot = vec_get(e.slots, index);
+        vec_set(e.slots, index, slot | 1);
+        e.alive = e.alive + 1;
+        return Ok(kiran_entity(index, slot >> 1));
+    }
+    var a = fl_allocator();
+    var index = vec_len(e.slots);
+    if (index >= 0xFFFFFFFF) { return _kiran_fail(err, KIRAN_ERR_OTHER, "a world has 4294967295 entities at most"); }
+    if (vec_cap(e.free) <= index && vec_reserve_a(a, e.free, 2 * index + 16) < 0) { return _kiran_fail_memory(err); }
+    if (vec_push_a(a, e.slots, 1) < 0) { return _kiran_fail_memory(err); }
+    e.alive = e.alive + 1;
+    return Ok(kiran_entity(index, 0));
+}
+
+# Whether the entity is there: not gone, and none that never was.
+# rust src/world.rs: EntityAllocator::is_alive
+#must_use
+fn kiran_entities_alive(e: *KiranEntities, entity): i64 {
+    var index = kiran_entity_index(entity);
+    if (index >= vec_len(e.slots)) { return 0; }
+    return vec_get(e.slots, index) == 2 * kiran_entity_generation(entity) + 1;
+}
+
+# `Ok` for an entity that is alive. Otherwise `Err`, which tells one that is gone from one that never was (C32).
+fn _kiran_entities_need(e: *KiranEntities, entity, err: *KiranError): Result {
+    if (kiran_entities_alive(e, entity) == 1) { return Ok(entity); }
+    var index = kiran_entity_index(entity);
+    var code = KIRAN_ERR_ENTITY_NOT_FOUND;
+    if (index < vec_len(e.slots) && kiran_entity_generation(entity) < vec_get(e.slots, index) >> 1) {
+        code = KIRAN_ERR_ENTITY_DESPAWNED;
+    }
+    return _kiran_fail_entity(err, code, entity);
+}
+
+# Takes an entity away. From then on its id is stale. `Err` when it isn't there.
+# rust src/world.rs: EntityAllocator::despawn
+fn kiran_entities_despawn(e: *KiranEntities, entity, err: *KiranError): Result {
+    _kiran_entities_need(e, entity, err)?;
+    var index = kiran_entity_index(entity);
+    var next = kiran_entity_generation(entity) + 1;
+    vec_set(e.slots, index, 2 * next);
+    e.alive = e.alive - 1;
+    if (next < _KIRAN_GENERATIONS) { vec_push(e.free, index); }         # there is room, see KiranEntities
+    return Ok(entity);
+}
+
+# How many are alive.
+# rust src/world.rs: EntityAllocator::alive_count
+#must_use
+fn kiran_entities_count(e: *KiranEntities): i64 { return e.alive; }
+
+# ── the world ────────────────────
+
+# A world. `tick` counts its steps, for whoever wants to know what has changed since one.
+struct KiranWorld { entities: KiranEntities; tick; }
+
+# An address as a world.
+#inline
+fn _kiran_world(p): *KiranWorld { return p; }
+
+# The world's entities.
+#inline
+fn _kiran_world_entities(w: *KiranWorld): *KiranEntities {
+    var p = w;
+    return p + offsetof(KiranWorld, entities);
+}
+
+# An empty world: `Ok` with a *KiranWorld, which kiran_world_free gives back, or `Err` without memory.
+fn kiran_world_new(err: *KiranError): Result {
+    var w: *KiranWorld = _kiran_world(fl_alloc(sizeof(KiranWorld)));
+    if (w == 0) { return _kiran_fail_memory(err); }
+    w.tick = 0;
+    if (kiran_entities_init(_kiran_world_entities(w)) == 1) { return Ok(w); }
+    fl_free(w);
+    return _kiran_fail_memory(err);
+}
+
+# Gives a world back with all that is in it. 0 is no world, and nothing is done.
+fn kiran_world_free(w: *KiranWorld): i64 {
+    if (w == 0) { return 0; }
+    kiran_entities_drop(_kiran_world_entities(w));
+    return fl_free(w);
+}
+
+# A new entity, with nothing on it. `Ok` with its id, or `Err` without memory.
+# rust src/world.rs: World::spawn
+fn kiran_spawn(w: *KiranWorld, err: *KiranError): Result { return kiran_entities_spawn(_kiran_world_entities(w), err); }
+
+# Whether an entity is in the world: not gone, and none that never was.
+# rust src/world.rs: World::is_alive
+#must_use
+fn kiran_is_alive(w: *KiranWorld, entity): i64 { return kiran_entities_alive(_kiran_world_entities(w), entity); }
+
+# How many entities there are.
+# rust src/world.rs: World::entity_count
+#must_use
+fn kiran_entity_count(w: *KiranWorld): i64 { return kiran_entities_count(_kiran_world_entities(w)); }
+
+# Goes on by one step.
+# rust src/world.rs: World::increment_tick
+fn kiran_world_step(w: *KiranWorld): i64 {
+    w.tick = w.tick + 1;
+    return w.tick;
+}
+
+# The number of the step the world is at. It begins with 0.
+# rust src/world.rs: World::tick
+#must_use
+fn kiran_world_tick(w: *KiranWorld): i64 { return w.tick; }
 
 # --- log.cyr ---
 

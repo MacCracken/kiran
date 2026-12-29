@@ -20,11 +20,13 @@ modules = [
     "src/wide.cyr",
     "src/table.cyr",
     "src/scene.cyr",
+    "src/world.cyr",
     "src/log.cyr",
 ]
 
 # The stdlib modules, vendored into lib/ by `cyrius deps` and put in front of every compile. A module joins with its first
 # caller, so the list never names one that nothing uses. Besides what hisab's bundle needs:
+#   freelist    src/world.cyr: memory that a world gives back
 #   float_text  src/text.cyr: the text of an f64
 #   bayan       src/table.cyr, src/scene.cyr: reads CYML and TOML
 #   hashmap     src/scene.cyr: the entries of a scene by their ids
@@ -32,7 +34,7 @@ modules = [
 # Planned (docs/development/kiran-port-plan.md, §2.1 and §6):
 #   thread      the job pool (M3)
 [deps]
-stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "fnptr", "result", "math", "ganita", "float_text", "bayan", "hashmap"]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "fnptr", "result", "math", "ganita", "freelist", "float_text", "bayan", "hashmap"]
 
 # The one dependency of the core: vectors, matrices, quaternions, boxes and rays. The whole bundle and not single modules,
 # because a program resolves hisab once: a library that named a few modules and came first would leave the next one without
@@ -53,10 +55,11 @@ modules = [
     "src/wide.cyr",
     "src/table.cyr",
     "src/scene.cyr",
+    "src/world.cyr",
     "src/log.cyr",
 ]
 
-# Test, bench and fuzz compiles only. freelist: blocks that a fuzzer gives back one by one, and refusals on purpose.
+# Test, bench and fuzz compiles only.
 [test]
 timeout = 900        # seconds: under an emulator, on few cores and all at once, a long suite takes minutes
-stdlib = ["assert", "bench", "freelist"]
+stdlib = ["assert", "bench"]

@@ -1,0 +1,181 @@
+# world.tcyr — entities: their ids, how slots are given out again, and that a stale id never means another entity.
+
+var err = 0;                                               # a KiranError
+
+# An address as a world.
+fn world_at(p): *KiranWorld { return p; }
+
+# An empty world.
+fn world(): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    return world_at(w);
+}
+
+# A new entity, or -1.
+fn spawn(w: *KiranWorld): i64 {
+    var t, e = kiran_spawn(w, err);
+    if (t == Err) { return KIRAN_ENTITY_NONE; }
+    return e;
+}
+
+# The code with which an entity can't be taken away, or 0 when it was.
+fn despawn(w: *KiranWorld, entity): i64 {
+    var t, code = kiran_entities_despawn(_kiran_world_entities(w), entity, err);
+    if (t == Err) { return code; }
+    return 0;
+}
+
+# rust src/world.rs: entity_index_generation, entity_id_roundtrip, entity_from_id_roundtrip, entity_boundary_values
+# rust src/world.rs: entity_display
+fn test_ids() {
+    test_group("ids");
+    var e = kiran_entity(42, 7);
+    assert(kiran_entity_index(e) == 42 && kiran_entity_generation(e) == 7, "slot and generation");
+    assert_eq(e, 0x70000002A, "which are the two halves of the id");
+    var last = kiran_entity(0xFFFFFFFF, 0xFFFFFFFF);
+    assert(kiran_entity_index(last) == 0xFFFFFFFF && kiran_entity_generation(last) == 0xFFFFFFFF, "the largest");
+    assert(last == KIRAN_ENTITY_NONE && kiran_entity(0, 0) == 0, "is none, and the first is 0");
+    var text: u8[KIRAN_ENTITY_TEXT];
+    assert(kiran_entity_text(kiran_entity(5, 2), &text) == 3 && streq(&text, "5v2") == 1, "as a text");
+    assert(kiran_entity_text(last, &text) == 21 && streq(&text, "4294967295v4294967295") == 1, "the longest");
+    return 0;
+}
+
+# rust src/world.rs: allocator_spawn_sequential, allocator_despawn_and_recycle, allocator_despawn_invalid
+# rust src/world.rs: allocator_double_despawn, world_spawn_and_count, world_is_alive, alive_count_consistency
+fn test_life() {
+    test_group("life");
+    var w: *KiranWorld = world();
+    assert_eq(kiran_entity_count(w), 0, "a world begins empty");
+    var a = spawn(w);
+    var b = spawn(w);
+    var c = spawn(w);
+    assert(a == kiran_entity(0, 0) && b == kiran_entity(1, 0) && c == kiran_entity(2, 0), "slots in their order");
+    assert(kiran_entity_count(w) == 3 && kiran_is_alive(w, b) == 1, "all alive");
+    assert(despawn(w, b) == 0 && despawn(w, c) == 0, "two go");
+    assert(kiran_entity_count(w) == 1 && kiran_is_alive(w, b) == 0 && kiran_is_alive(w, a) == 1, "and one is left");
+    var d = spawn(w);
+    var e = spawn(w);
+    var f = spawn(w);
+    assert(d == kiran_entity(2, 1) && e == kiran_entity(1, 1), "the slot that was left last comes first");
+    assert(f == kiran_entity(3, 0), "and a new one when there is none");
+    assert(kiran_is_alive(w, c) == 0 && kiran_is_alive(w, d) == 1, "the old id doesn't mean the new entity");
+    kiran_world_free(w);
+    return 0;
+}
+
+# Who is gone, and who never was (C32).
+fn test_errors() {
+    test_group("who isn't there");
+    var w: *KiranWorld = world();
+    var a = spawn(w);
+    assert_eq(despawn(w, kiran_entity(999, 0)), KIRAN_ERR_ENTITY_NOT_FOUND, "a slot that there isn't");
+    assert(streq(kiran_error_text(err), "there is no such entity: 999v0") == 1, "says which");
+    assert_eq(despawn(w, kiran_entity(0, 1)), KIRAN_ERR_ENTITY_NOT_FOUND, "a generation that is still to come");
+    assert_eq(despawn(w, KIRAN_ENTITY_NONE), KIRAN_ERR_ENTITY_NOT_FOUND, "none");
+    assert_eq(despawn(w, a), 0, "who is there goes");
+    assert_eq(despawn(w, a), KIRAN_ERR_ENTITY_DESPAWNED, "once, and not again");
+    assert(streq(kiran_error_text(err), "this entity is gone already: 0v0") == 1, "which has another text");
+    assert_eq(despawn(w, kiran_entity(0, 1)), KIRAN_ERR_ENTITY_NOT_FOUND, "the next one isn't there yet");
+    var b = spawn(w);
+    assert(b == kiran_entity(0, 1) && despawn(w, a) == KIRAN_ERR_ENTITY_DESPAWNED, "the slot being used again");
+    assert(kiran_is_alive(w, b) == 1 && kiran_entity_count(w) == 1, "changes nothing for who has it now");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: exhausted_slot_is_retired
+fn test_last_generation() {
+    test_group("the last generation");
+    var w: *KiranWorld = world();
+    var first = spawn(w);
+    var e: *KiranEntities = _kiran_world_entities(w);
+    vec_set(e.slots, 0, 2 * 0xFFFFFFFE + 1);               # as after 4,294,967,294 others
+    assert_eq(despawn(w, kiran_entity(0, 0xFFFFFFFE)), 0, "the last but one goes");
+    var last = spawn(w);
+    assert_eq(last, kiran_entity(0, 0xFFFFFFFF), "and there is a last");
+    assert_eq(despawn(w, last), 0, "which goes");
+    assert_eq(spawn(w), kiran_entity(1, 0), "then the slot is retired");
+    assert(kiran_is_alive(w, first) == 0 && kiran_is_alive(w, last) == 0, "and none of its ids comes back");
+    assert_eq(despawn(w, last), KIRAN_ERR_ENTITY_DESPAWNED, "the last one is gone, too");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: stress_spawn_despawn_1000
+fn test_many() {
+    test_group("many");
+    var w: *KiranWorld = world();
+    var ids = vec_new();
+    for (var i = 0; i < 1000; i += 1) { vec_push(ids, spawn(w)); }
+    assert_eq(kiran_entity_count(w), 1000, "a thousand");
+    var right = 1;
+    for (var i = 1; i < 1000; i += 2) { right = right && despawn(w, vec_get(ids, i)) == 0; }
+    assert(right == 1 && kiran_entity_count(w) == 500, "every other one goes");
+    for (var i = 0; i < 500; i += 1) { right = right && kiran_entity_generation(spawn(w)) == 1; }
+    assert(right == 1 && kiran_entity_count(w) == 1000, "their slots are used again");
+    for (var i = 0; i < 1000; i += 1) { right = right && kiran_is_alive(w, vec_get(ids, i)) == (i % 2 == 0); }
+    assert_eq(right, 1, "and every old id knows whether it is stale");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust src/world.rs: world_tick
+fn test_steps() {
+    test_group("steps");
+    var w: *KiranWorld = world();
+    assert_eq(kiran_world_tick(w), 0, "a world begins at 0");
+    assert(kiran_world_step(w) == 1 && kiran_world_step(w) == 2 && kiran_world_tick(w) == 2, "and counts on");
+    kiran_world_free(w);
+    assert_eq(kiran_world_free(world_at(0)), 0, "no world is nothing to give back");
+    return 0;
+}
+
+# What happens when an allocation is refused.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    for (var n = 0; n < 3; n += 1) {
+        fl_fail_after(n);
+        var t, code = kiran_world_new(err);
+        right = right && t == Err && code == KIRAN_ERR_OUT_OF_MEMORY;
+    }
+    fl_fail_after(-1);
+    assert_eq(right, 1, "no world");
+    var w: *KiranWorld = world();
+    for (var n = 0; n < 2; n += 1) {
+        fl_fail_after(n);
+        right = right && spawn(w) == KIRAN_ENTITY_NONE && kiran_entity_count(w) == 0;
+    }
+    fl_fail_after(-1);
+    assert_eq(right, 1, "no entity, and none is counted");
+    assert_eq(spawn(w), 0, "the next one has the slot");
+    # Whoever goes needs no memory.
+    var ids = vec_new();
+    for (var i = 0; i < 5000; i += 1) { vec_push(ids, spawn(w)); }
+    fl_fail_after(0);
+    for (var i = 0; i < 5000; i += 1) { right = right && despawn(w, vec_get(ids, i)) == 0; }
+    for (var i = 0; i < 5000; i += 1) { right = right && spawn(w) != KIRAN_ENTITY_NONE; }
+    fl_fail_after(-1);
+    assert(right == 1 && kiran_entity_count(w) == 5001, "to go and to come back needs none");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_ids();
+    test_life();
+    test_errors();
+    test_last_generation();
+    test_many();
+    test_steps();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

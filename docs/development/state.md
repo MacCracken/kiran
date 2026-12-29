@@ -18,6 +18,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 2 | Which format do network messages and component data have? | 2026-12-29: JSON, by the compiler's `#derive(Serialize)` ([ADR 011](../adr/011-json-by-the-compiler.md)) |
 | 3 | Do errors name what is wrong, or is there one fixed sentence for each kind? | 2026-12-29: they name it, in the wording of katachi, hada and tawami ([ADR 009](../adr/009-errors-with-their-text-inside.md)). Log lines and the `kiran` command speak the same way |
 | 4 | May `KiranBuf` go, since the stdlib does its work? | 2026-12-29: yes. It is deleted; what grows is the stdlib's `vec`, `str_builder` or an arena |
+| 5 | How does a game tell kiran about its own kinds of data (health, speed)? The plan (D11, ADR 007) has each registered with a number, because Cyrius knows no types at run time. That is not the whole truth: a type can say its name in a trait, and `kiran_get<Health>(world, crate)` finds it by that, on three targets (tested 2026-12-29). It costs 26 ns for each access where a number costs 7 | open |
 
 ## Port progress
 
@@ -34,7 +35,8 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **1.1 Errors, memory, logging** | done 2026-12-29 |
 | **1.2 Exact sums and wide arithmetic** | done 2026-12-29 |
 | **1.3 JSON, CYML and TOML** | done 2026-12-29 |
-| M2 to M11 | — |
+| 2.1 Entities and components | entities done 2026-12-29; components wait for question 5 |
+| 2.2 to M11 | — |
 
 ### Phase 1.3, 2026-12-29
 
@@ -146,7 +148,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-Eight suites with 285 checks, the answers to the oracle, two fuzzers and two benchmarks. Of the 768 Rust tests 13 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
+Nine suites with 326 checks, the answers to the oracle, two fuzzers and two benchmarks. Of the 768 Rust tests 13 are ported: 752 are to be, and 16 are not carried, each with its reason in the [ledger](ledger.md).
 
 ## Dependencies
 
