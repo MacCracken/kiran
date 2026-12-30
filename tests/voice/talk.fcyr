@@ -1,0 +1,231 @@
+# talk.fcyr — random figures and animals that are given any bytes to say, in any voice, whose numbers are now and then
+# none: cut off, moved, removed and despawned, and with too little memory at times. What must hold at all times: every
+# sample is a number from -1 to 1, a world sounds the same to the last bit however its sound is fetched, all have said
+# everything in the end, and no memory is left behind.
+
+var err: *KiranError = 0;
+var one: *KiranWorld = 0;                                  # whose sound is fetched in one piece
+var other: *KiranWorld = 0;                                # and in pieces of any length
+var here: *f32 = 0;
+var there: *f32 = 0;
+var starved = 0;                                           # whether one of them had too little memory
+
+var loud = 0;                                              # how many samples weren't 0
+var wrong = 0;                                             # how many were no number or too large
+var apart = 0;                                             # how many were another one
+var texts = 0;                                             # how often somebody was saying something
+
+const MOST = 8;                                            # entities
+const FRAMES = 3000;
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from -size to size, now and then none, or 0.
+fn any(size: f64): f32 {
+    match below(40) {
+        0 => { return f32_from(F64_NAN); }
+        1 => { return f32_from(F64_INFINITY); }
+        2 => { return 0.0; }
+        3 => { return f32_from(size * 1000000000000000000000000000000.0); }
+        _ => { }
+    }
+    return f32_from(size * (f64_from(below(2000001)) - 1000000.0) / 1000000.0);
+}
+
+var text: u8[64];
+# A few words, a few bytes, or nothing.
+fn words(): Str {
+    var n = 0;
+    if (below(3) == 0) {
+        n = below(20);
+        for (var i = 0; i < n; i += 1) { store8(&text + i, below(256)); }
+        return str_new(&text, n);
+    }
+    var list: cstring = "halt, who, goes, there?, the king, 1984, Mr., gate!, morning., F.B.I., no, $5, 3rd, yes";
+    for (var k = 1 + below(3); k > 0; k = k - 1) {
+        var p, m = _kiran_doc_word(list, below(14));
+        memcpy(&text + n, p, m);
+        store8(&text + n + m, 32);
+        n = n + m + 1;
+    }
+    return str_new(&text, n);
+}
+
+# A new world that is heard.
+fn new_world(block): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_start(w, 16000, err);
+    t, v = kiran_voices_start(w, err);
+    t, v = kiran_audio_set_buffer_size(kiran_resource_mut<KiranAudio>(w), block, err);
+    for (var i = 0; i < MOST; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(w, err);
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+
+# Something happens to one of them, any.
+fn act(w: *KiranWorld): i64 {
+    var e = kiran_entity(below(MOST), 0);
+    if (kiran_is_alive(w, e) == 0) { e = kiran_entity(kiran_entity_index(e), 1); }
+    var t = Ok;
+    var v = 0;
+    var s: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, e);
+    var c: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, e);
+    match below(16) {
+        0 => { figure(w, e); }
+        1 => { figure(w, e); }
+        2 => { animal(w, e); }
+        3 => { animal(w, e); }
+        4 => { if (s != 0) { s.speaking = below(2) == 0; } }
+        5 => { if (c != 0) { c.vocalizing = below(2) == 0; } }
+        6 => {
+            var at: KiranTransform;
+            kiran_transform_init(&at);
+            kiran_transform_move(&at, any(60.0), any(3.0), any(60.0));
+            t, v = kiran_set(w, e, &at, err);
+        }
+        7 => {
+            kiran_audio_set_listener(kiran_resource_mut<KiranAudio>(w), e);
+        }
+        8 => { kiran_remove<KiranVoiceSource>(w, e, _kiran_as<KiranVoiceSource>(0)); }
+        9 => {
+            if (below(3) == 0) {
+                t, v = kiran_despawn(w, e, err);
+                t, v = kiran_spawn(w, err);
+            }
+        }
+        10 => { t, v = kiran_process_speech_requests(w, err); }
+        11 => {
+            var p, n = _kiran_doc_word(_KIRAN_CALLS_ABOUT, below(8));
+            t, v = kiran_vocalize(w, e, str_new(p, n), err);
+        }
+        12 => {
+            var p, n = _kiran_doc_word(_KIRAN_CALLS, below(14));
+            t, v = kiran_vocalize(w, e, str_new(p, n), err);
+        }
+        _ => { t, v = kiran_speak(w, e, words(), err); }
+    }
+    return t == Ok;
+}
+# Gives somebody a voice.
+fn figure(w: *KiranWorld, e): i64 {
+    var s: KiranVoiceSource;
+    if (kiran_voice_init(&s, words()) == 0) { return 0; }
+    s.of = below(3);
+    if (below(2) == 0) {
+        s.rate = any(3.0);
+        s.pitch_shift = any(20.0);
+        s.volume = any(1.0);
+        s.max_distance = any(100.0);
+        s.spatial = below(2) == 0;
+    }
+    var t, v = kiran_set(w, e, &s, err);
+    if (t == Err) { kiran_voice_drop(&s); }
+    return t == Ok;
+}
+# Or that of an animal, or of no such one.
+fn animal(w: *KiranWorld, e): i64 {
+    var p, n = _kiran_doc_word(_KIRAN_VOICE_SPECIES, below(26));
+    var s: KiranCreatureVoiceSource;
+    if (kiran_creature_init(&s, str_new(p, n)) == 0) { return 0; }
+    if (below(2) == 0) {
+        s.arousal = any(1.0);
+        s.fatigue = any(1.0);
+        s.volume = any(1.0);
+    }
+    var t, v = kiran_set(w, e, &s, err);
+    if (t == Err) { kiran_creature_drop(&s); }
+    return t == Ok;
+}
+
+# Fetches the next frames of both worlds and looks at them.
+fn listen(): i64 {
+    var t, v = kiran_audio_render(one, here, FRAMES, err);
+    var done = 0;
+    while (done < FRAMES) {
+        var n = 1 + below(900);
+        if (n > FRAMES - done) { n = FRAMES - done; }
+        t, v = kiran_audio_render(other, there + 2 * done, n, err);
+        done = done + n;
+    }
+    for (var i = 0; i < 2 * FRAMES; i += 1) {
+        var x: f64 = f32_to(here[i]);
+        loud = loud + (x != 0.0);
+        wrong = wrong + ((x >= -1.0 && x <= 1.0) == false);
+        if (starved == 0) { apart = apart + (here[i] != there[i]); }
+    }
+    for (var i = 0; i < MOST; i += 1) { texts = texts + (kiran_voice_text(one, kiran_entity(i, 0)) != 0); }
+    return 0;
+}
+# Lets all of them finish. Returns whether they have.
+fn quiet(w: *KiranWorld): i64 {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    var voices: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
+    for (var i = 0; i < 4000; i += 1) {
+        var t, v = kiran_audio_render(w, here, FRAMES, err);
+        if (vec_len(a.voices) + vec_len(a.tails) + vec_len(voices.waiting) == 0) { return 1; }
+    }
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    here = _kiran_floats_of(alloc(8 * FRAMES));
+    there = _kiran_floats_of(alloc(8 * FRAMES));
+    var live = 0;
+    var left = 0;
+    var noisy = 0;
+    for (var round = 0; round < 12; round += 1) {
+        var block = 16 + below(600);
+        one = new_world(block);
+        other = new_world(block);
+        starved = 0;
+        for (var turn = 0; turn < 40; turn += 1) {
+            # Every third world gets too little memory now and then.
+            var short = round % 3 == 2 && below(4) == 0;
+            var from = state;
+            if (short == 1) {
+                starved = 1;
+                fl_fail_after(below(12));
+            }
+            act(one);
+            act(one);
+            fl_fail_after(-1);
+            state = from;
+            act(other);
+            act(other);
+            if (turn % 2 == 0) { listen(); }
+        }
+        noisy = noisy + (quiet(one) == 0);
+        kiran_world_free(one);
+        kiran_world_free(other);
+        # What the libraries keep for good is there after the first few.
+        if (round == 5) { live = fl_live_count(); }
+        if (round == 11) { left = fl_live_count() - live; }
+    }
+    print("somebody spoke ", 15);
+    fmt_int(texts);
+    print(" times, samples ", 16);
+    fmt_int(loud);
+    println("");
+    assert(loud > 20000 && texts > 10, "there is something to hear");
+    assert(wrong == 0, "every sample is a number from -1 to 1");
+    assert(apart == 0, "it is the same however it is fetched");
+    assert(noisy == 0, "all have said everything");
+    assert(left == 0, "and no memory is left behind");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

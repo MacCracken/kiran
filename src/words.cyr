@@ -1,5 +1,5 @@
-# words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather
-# and machines. Each is a table with a few texts and numbers.
+# words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
+# machines and voices. Each is a table with a few texts and numbers.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     weather = { kind = "Rain", intensity = 0.5 }
@@ -20,12 +20,14 @@ enum KiranScenePart {
     # Its `weather` and its `machine`.
     KIRAN_SCENE_WEATHER = 5;
     KIRAN_SCENE_MACHINE = 6;
+    # Its `voice`, of somebody who speaks or of an animal.
+    KIRAN_SCENE_VOICE = 7;
 }
 
-const _KIRAN_SCENE_PARTS = 7;
+const _KIRAN_SCENE_PARTS = 8;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 5;
+const _KIRAN_SCENE_WORDS = 6;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -46,6 +48,7 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_WALL => { return "wall"; }
         KIRAN_SCENE_DOOR => { return "door"; }
         KIRAN_SCENE_WEATHER => { return "weather"; }
+        KIRAN_SCENE_VOICE => { return "voice"; }
         _ => { }
     }
     return "machine";
@@ -61,6 +64,9 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_WALL => { return "size=3!> of"; }
         KIRAN_SCENE_DOOR => { return "size=2!> open=1+"; }
         KIRAN_SCENE_WEATHER => { return "kind! of intensity=1+ variation=1# volume=1+ max_distance=1+ spatial=1?"; }
+        KIRAN_SCENE_VOICE => {
+            return "profile of species rate=1> pitch=1 volume=1+ max_distance=1+ spatial=1? arousal=1+ fatigue=1+";
+        }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -179,8 +185,17 @@ fn _kiran_mechanical_of(kind): cstring {
     return "";
 }
 
+# Who speaks.
+const _KIRAN_VOICE_OF = "male, female, child";
+
+# Which animals have a voice: prani's species in its order, its single ones in theirs, and what 1.1.0's documents call
+# a songbird.
+const _KIRAN_VOICE_SPECIES = "wolf, dog, cat, lion, songbird, crow, raptor, snake, crocodilian, cricket, bee, dragon, "
+    + "fantasy, alpha wolf, wolf pup, house cat, kitten, male lion, ancient dragon, young dragon, bald eagle, raven, "
+    + "field cricket, american alligator, bird";
+
 # The words that the text number i of a part has to be one of. `kind` is which its first text is, where there is a
-# `kind`, or -1. "" when there is nothing that it can be of.
+# `kind`, or -1. "" when there is nothing that it can be of, and 0 when it can be anything.
 #must_use
 fn _kiran_word_list(part, i, kind): cstring {
     match part {
@@ -194,10 +209,19 @@ fn _kiran_word_list(part, i, kind): cstring {
             if (i == 0) { return _KIRAN_MECHANICAL_NAMES; }
             return _kiran_mechanical_of(kind);
         }
+        KIRAN_SCENE_VOICE => {
+            if (i == 0) { return _kiran_word_any(); }
+            if (i == 1) { return _KIRAN_VOICE_OF; }
+            return _KIRAN_VOICE_SPECIES;
+        }
         _ => { }
     }
     return "";
 }
+
+# No list.
+#inline
+fn _kiran_word_any(): cstring { return 0; }
 
 # Which word of such a list a text is, from 0 on, in large letters or small, or -1. 0 for no text at all.
 #must_use
@@ -375,8 +399,10 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
         var full: u8[40];
         var name: cstring = _kiran_word_full(&full, part, &k);
         if (k.many == 0) {
-            var of = _kiran_word_of(_kiran_word_list(part, texts, kind), _kiran_word_text(m, texts));
-            if (of < 0) { _kiran_check_word(c, name, _kiran_word_text(m, texts), _kiran_word_list(part, texts, kind)); }
+            var list: cstring = _kiran_word_list(part, texts, kind);
+            var of = 0;
+            if (list != 0) { of = _kiran_word_of(list, _kiran_word_text(m, texts)); }
+            if (of < 0) { _kiran_check_word(c, name, _kiran_word_text(m, texts), list); }
             if (texts == 0) { kind = of; }
             texts = texts + 1;
         } else {
@@ -389,7 +415,26 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
         }
         p = _kiran_word_key(p, &k);
     }
+    if (part == KIRAN_SCENE_VOICE) { return _kiran_check_voice(c, m.has); }
     return 0;
+}
+
+# A voice is that of somebody who speaks, with `profile`, `of`, `rate` or `pitch`, or that of an animal, with
+# `species`, `arousal` or `fatigue`.
+fn _kiran_check_voice(c: *KiranSceneCheck, has): i64 {
+    var speaks = has & 27;
+    var animal = has & 772;
+    if (animal == 0) { return 0; }
+    var w: KiranWriter;
+    if ((has & 4) == 0) {
+        _kiran_check_begin(c, &w, "voice.species");
+        _kiran_put(&w, " is missing: arousal and fatigue are for an animal");
+        return _kiran_check_end(c, &w);
+    }
+    if (speaks == 0) { return 0; }
+    _kiran_check_begin(c, &w, "voice.species");
+    _kiran_put(&w, " is for an animal, and profile, of, rate and pitch are for somebody who speaks");
+    return _kiran_check_end(c, &w);
 }
 
 # A text that is none of these: `room.of can't be concreet, only: concrete, carpet, ...`.

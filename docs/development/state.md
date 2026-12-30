@@ -42,6 +42,9 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 26 | Can a level file describe rooms, walls and doors? | 2026-12-30: yes, with `room`, `wall` and `door`: a size around the entity's place, and `of` for what it is made of. A door finds its two rooms by itself. Only what is described like this muffles |
 | 27 | Can a level file say weather, machines and voices? | 2026-12-30: yes, with `weather`, `machine` and `voice` (7.3). Steady ones begin with the level. What a figure says comes from the game |
 | 28 | 1.1.0 only marks a film as playing. What does the port do without pictures? (7.4) | 2026-12-30: its time moves on, it ends or loops, and its sound track is heard from where the screen is. The pictures wait for tarang |
+| 29 | Does the front of a directional sound turn along with its entity (C91)? | 2026-12-30: yes. 1.1.0 keeps it fixed in the world |
+| 30 | How does a voice with a free name sound, such as "guard"? (7.3) | 2026-12-30: each name varies the voice a little, always the same way, and `of` says who speaks: `male`, `female` or `child`. A voice that the game registers under a name wins |
+| 31 | What happens to a new text while a figure still speaks? (7.3) | 2026-12-30: one after the other, and `speaking` = false cuts it off. Better interruptions come after the port |
 
 ## Port progress
 
@@ -78,7 +81,21 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **6.4 Navigation** | done 2026-12-29 |
 | **7.1 Audio** | done 2026-12-30 |
 | **7.2 Acoustics** | done 2026-12-30 |
-| 7.3, 7.4, M8 to M11 | — |
+| **7.3 Voice** | done 2026-12-30 |
+| 7.4, M8 to M11 | — |
+
+### Phase 7.3, 2026-12-30
+
+Figures that speak and animals that call: `dist/kiran-voice.cyr`, on svara 3.15.0, shabda 3.3.0 and prani 2.4.0, behind the bundle for audio ([ADR 018](../adr/018-figures-that-speak.md)).
+
+- **Who has a voice** (`voices.cyr`): 1.1.0's two components and two requests, with their JSON, and what the maintainer decided: `of` says who speaks, and the name varies it.
+- **A text** (`speech.cyr`), one sound at a time: as long as svara plans it, and as loud as Fletcher measured each sound in 1929. The table was read in the scan of his book, not taken from memory.
+- **A call** (`calls.cyr`), 5 ms at a time, of prani's parts. In a mode for the tests it is `crvoice_vocalize_with_intent` to the last bit, for more than 110 calls.
+- **In a world** (`talk.cyr`): one text after the other, cut off by `speaking` = false, with `voice` in levels, voices of the game's own and six languages.
+- **Seven faults in svara and prani** came to light by measuring what is heard: speech at twice the speed it was planned at, an s louder than a vowel, a vibrato that stands still, a vowel that takes ten times as long as others; a throat that begins anew every 20 ms, clicks where a mouth moves, and voices 40 dB apart. kiran stands in for all but the slow vowel. All are filed there (plan §9, L40 to L46), as is all else that dependencies have to repair: 22 issues in 13 repositories, at the maintainer's word.
+- **`A | B =>` in a `match` is one number** and not two alternatives. That was wrong in the room fuzzer of 7.2 as well, which did some things less often than it should. It does now, and 20 more beginnings of it pass.
+- **Tests**: 90 suites with 4,158 checks now, with all 11 Rust tests of this phase and its five benchmarks. One more fuzzer, 23 now, gives random figures and animals any bytes to say, cuts them off, moves and removes them, and takes memory away; its sound is fetched in pieces of other lengths. It played 24 more beginnings. 318 mistakes on purpose: 80 slipped through at first, of which some twelve showed gaps in the tests, now closed; the others change nothing that can be heard. Speech and the calls of all thirteen species have the same bits on x86_64, aarch64 and Windows, and the suites say the same on real machines.
+- **Speed**, for a block that is heard for 21 ms: 1.8 to 2.9 ms with eight who speak at once, and 1.5 to 2.3 with eight wolves that howl. A sentence takes 0.2 ms to begin, and a howl 2.9. Without the pieces a howl took 28 ms at once.
 
 ### Phase 7.2, 2026-12-30
 
@@ -425,7 +442,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-85 suites with 3,987 checks, the answers to the oracle, 22 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+90 suites with 4,158 checks, the answers to the oracle, 23 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

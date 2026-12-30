@@ -1,0 +1,371 @@
+# speech.tcyr — how a text is said: each sound as long as shabda and svara plan it and as loud as Fletcher measured
+# it, going over into the next one at their border; whose voice it is, how fast and how high; and without memory.
+
+var err: *KiranError = 0;
+var engine = 0;
+const RATE = 48000;
+
+# A text that is said as a whole: its samples go to `d`, all of them. 0 when that can't be.
+fn say(d: *KiranSoundData, text: cstring, who, higher: f64, speed: f64): *KiranSpeech {
+    var frames: i64[1];
+    var room: i64[1];
+    var why: i64[1];
+    var s: *KiranSpeech = _kiran_speech_begin(engine, str_from(text), who, higher, speed, RATE, &frames, &room, &why);
+    memset(d, 0, sizeof(KiranSoundData));
+    if (s == 0) { return s; }
+    d.samples = _kiran_floats_of(alloc(4 * frames[0]));
+    d.frames = frames[0];
+    d.channels = 1;
+    d.mask = -1;
+    while (_kiran_speech_step(s, d, 0) == 1) { }
+    return s;
+}
+# How loud frames from..to are, as the root of their mean square.
+fn loud(d: *KiranSoundData, from, to): f64 {
+    var sum: f64 = 0.0;
+    for (var i = from; i < to; i += 1) { sum = sum + f32_to(d.samples[i]) * f32_to(d.samples[i]); }
+    return f64_sqrt(sum / f64_from(to - from));
+}
+# Whether two numbers are as near as `by` parts of the second.
+fn like(a: f64, b: f64, by: f64): i64 {
+    if (f64_abs(a - b) <= f64_abs(b) * by) { return 1; }
+    fmt_float(a, 5);
+    print(" for ", 5);
+    fmt_float(b, 5);
+    println("");
+    return 0;
+}
+
+# All of it is as long as its sounds are by their plan, and each is in its place.
+fn test_long() {
+    test_group("as long as planned");
+    var d: KiranSoundData;
+    var text = "The birch canoe slid on the smooth planks.";
+    var s: *KiranSpeech = say(&d, text, svara_voice_new_male(), 1.0, 1.0);
+    var events = svara_sequence_events(s.sequence);
+    var all: f64 = 0.0;
+    for (var i = 0; i < s.many; i += 1) {
+        var long: f64 = svara_seq_duration_at(events, i, 1.0);
+        all = all + long * f64_from(RATE);
+    }
+    assert(s != 0 && s.given == d.frames && f64_abs(all - f64_from(d.frames)) <= f64_from(s.many),
+      "to one frame a sound");
+    # Eight words, without the pause after them: 150 to 220 in a minute, as people speak.
+    var words: f64 = 8.0 * 60.0 / (f64_from(d.frames) / f64_from(RATE) - 0.27);
+    assert(words > 150.0 && words < 220.0, "as fast as people speak");
+    # Twice as fast is half as long, and by the plan of svara's own stream.
+    var half: KiranSoundData;
+    var fast: *KiranSpeech = say(&half, text, svara_voice_new_male(), 1.0, 2.0);
+    assert(like(2.0 * f64_from(half.frames), f64_from(d.frames), 0.001) == 1, "twice as fast is half as long");
+    _kiran_speech_drop(s);
+    _kiran_speech_drop(fast);
+}
+
+# A single sound by itself, and two that follow each other.
+fn test_loud() {
+    test_group("as loud as measured");
+    var d: KiranSoundData;
+    var s: *KiranSpeech = say(&d, "Zoo. Sigh. Off. Moon. Sofa. China.", svara_voice_new_male(), 1.0, 1.0);
+    var events = svara_sequence_events(s.sequence);
+    var right = 1;
+    var from = 0;
+    var many = 0;
+    for (var i = 0; i < s.many; i += 1) {
+        var e = vec_get(events, i);
+        var n = _kiran_speech_long(s, events, i);
+        var phoneme = SvPhonemeEvent_phoneme(e);
+        var class = svara_phoneme_class(phoneme);
+        # Away from its borders there is nothing but the sound itself. Of one that is held back and let go, and of one
+        # that glides from one vowel to another, a part isn't like the whole.
+        if (class == SVARA_CLASS_FRICATIVE || class == SVARA_CLASS_VOWEL || class == SVARA_CLASS_NASAL) {
+            var power: f64 = _kiran_speech_power(phoneme, class);
+            if (class == SVARA_CLASS_VOWEL) {
+                if (SvPhonemeEvent_stress(e) == SVARA_STRESS_SECONDARY) { power = power / 1.8708; }
+                if (SvPhonemeEvent_stress(e) == SVARA_STRESS_UNSTRESSED) { power = power / 3.5; }
+            }
+            var is: f64 = loud(&d, from + n / 2 - 600, from + n / 2 + 600);
+            var want: f64 = 0.15 * f64_sqrt(power / 680.0);
+            # It swells and fades and quivers, so in its middle it isn't just as loud as on the whole.
+            if ((is > 0.5 * want && is < 1.7 * want) == false) {
+                fmt_int(phoneme);
+                print(": ", 2);
+                fmt_float(is, 4);
+                print(" for ", 5);
+                fmt_float(want, 4);
+                println("");
+                right = 0;
+            }
+            many = many + 1;
+        }
+        from = from + n;
+    }
+    assert(many >= 13 && right == 1, "each as loud as in speech");
+    assert(_kiran_speech_power(SVARA_PH_FRIC_S, SVARA_CLASS_FRICATIVE) == 16.0
+      && _kiran_speech_power(SVARA_PH_FRIC_Z, SVARA_CLASS_FRICATIVE) == 16.0
+      && _kiran_speech_power(SVARA_PH_VOWEL_OPEN_O, SVARA_CLASS_VOWEL) == 680.0
+      && _kiran_speech_power(SVARA_PH_APPROX_J, SVARA_CLASS_APPROXIMANT) == 210.0
+      && _kiran_speech_power(SVARA_PH_FRIC_TH, SVARA_CLASS_FRICATIVE) == 1.0
+      && _kiran_speech_power(SVARA_PH_VOWEL_LONG_I, SVARA_CLASS_VOWEL) == 220.0, "by Fletcher's table");
+    # All sounds that there are have some power, and none more than the loudest.
+    right = 1;
+    for (var p = 0; p < SVARA_PH_SILENCE; p += 1) {
+        var x: f64 = _kiran_speech_power(p, svara_phoneme_class(p));
+        right = right & (x >= 1.0) & (x <= 680.0);
+    }
+    assert(right == 1, "and all others by their class");
+    # Where two meet, neither a hole nor a jump.
+    var least: f64 = 1.0;
+    var most: f64 = 0.0;
+    for (var i = 480; i < d.frames; i += 1) { most = f64_max(most, f64_abs(f32_to(d.samples[i]))); }
+    if ((most > 0.2 && most < 0.95) == false) {
+        fmt_float(most, 3);
+        println(" at most");
+    }
+    assert(most > 0.2 && most < 0.95, "without being pressed down");
+    _kiran_speech_drop(s);
+}
+
+# A vowel goes through the nose when an m, an n or an ng comes after it.
+fn test_nose() {
+    test_group("through the nose");
+    var d: KiranSoundData;
+    var right = 1;
+    var al = _kiran_heap_open();
+    for (var k = 0; k < 2; k += 1) {
+        var text: cstring = "moon";
+        if (k == 1) { text = "boot"; }
+        var s: *KiranSpeech = say(&d, text, svara_voice_new_male(), 1.0, 1.0);
+        var events = svara_sequence_events(s.sequence);
+        var one: KiranSpeech = *s;
+        one.maker = svara_synthctx_new(s.voice, s.rate);
+        var bad = svara_synthctx_ensure_buffer(one.maker, s.longest + 1);
+        bad = _kiran_speech_sound(&one, events, 1, 4000);
+        var x: *f64 = _kiran_f64s(svara_synthctx_buffer(one.maker));
+        # The same as if nothing came after it.
+        var alone: KiranSpeech = one;
+        alone.many = 2;
+        alone.maker = svara_synthctx_new(s.voice, s.rate);
+        bad = svara_synthctx_ensure_buffer(alone.maker, s.longest + 1);
+        bad = _kiran_speech_sound(&alone, events, 1, 4000);
+        var y: *f64 = _kiran_f64s(svara_synthctx_buffer(alone.maker));
+        var other = 0;
+        for (var i = 0; i < 4000; i += 1) { other = other + (x[i] != y[i]); }
+        right = right & ((other > 1000) == (k == 0)) & (svara_phoneme_class(SvPhonemeEvent_phoneme(vec_get(events, 1)))
+          == SVARA_CLASS_VOWEL);
+    }
+    _kiran_heap_close(al);
+    _kiran_heap_free(al);
+    assert(right == 1, "that of moon, and not that of boot");
+}
+
+# How sounds are put together is svara's own crossfade, over the sounds that another maker makes.
+fn test_joined() {
+    test_group("put together");
+    var d: KiranSoundData;
+    var al = _kiran_heap_open();
+    var s: *KiranSpeech = say(&d, "Good morning.", svara_voice_new_female(), 1.0, 1.0);
+    var events = svara_sequence_events(s.sequence);
+    var other: KiranSpeech = *s;
+    other.maker = svara_synthctx_new(s.voice, s.rate);
+    var parts = vec_new();
+    var overs = vec_new();
+    var before = 0;
+    var bad = svara_synthctx_ensure_buffer(other.maker, s.longest + 1);
+    for (var i = 0; i < s.many; i += 1) {
+        var n = _kiran_speech_long(s, events, i);
+        var after = 0;
+        if (i + 1 < s.many) {
+            after = _kiran_speech_over(s, events, i, n, _kiran_speech_long(s, events, i + 1));
+            vec_push(overs, after);
+        }
+        n = n + (before - before / 2) + after / 2;
+        bad = _kiran_speech_sound(&other, events, i, n);
+        var part = vec_new();
+        var x = svara_synthctx_buffer(other.maker);
+        for (var k = 0; k < n; k += 1) { vec_push(part, load64(x + 8 * k)); }
+        vec_push(parts, part);
+        before = after;
+    }
+    var want = svara_seq_crossfade(parts, overs);
+    var right = vec_len(want) == d.frames;
+    for (var i = 0; i < d.frames && right == 1; i += 1) {
+        var x: f64 = vec_get(want, i);
+        right = d.samples[i] == f32_from(x);
+    }
+    assert(right == 1 && d.frames > 20000, "as svara does, to the last bit");
+    _kiran_heap_close(al);
+    _kiran_heap_free(al);
+}
+
+# How many hertz the strongest tone between two others has, in frames from..to.
+fn hertz(d: *KiranSoundData, from, to, low: f64, high: f64): f64 {
+    var most: f64 = 0.0;
+    var is: f64 = 0.0;
+    for (var hz: f64 = low; hz < high; hz += 1.0) {
+        var c: f64 = 0.0;
+        var s: f64 = 0.0;
+        for (var i = from; i < to; i += 4) {
+            var x: f64 = f32_to(d.samples[i]);
+            c = c + x * f64_cos(6.283185307179586 * hz * f64_from(i) / f64_from(RATE));
+            s = s + x * f64_sin(6.283185307179586 * hz * f64_from(i) / f64_from(RATE));
+        }
+        if (c * c + s * s > most) {
+            most = c * c + s * s;
+            is = hz;
+        }
+    }
+    return is;
+}
+# Whose voice it is.
+fn test_voices() {
+    test_group("whose voice");
+    var name: Str = str_from("guard");
+    var guard = _kiran_speech_voice(KIRAN_SPEAKER_MALE, name);
+    var again = _kiran_speech_voice(KIRAN_SPEAKER_MALE, str_from("GUARD"));
+    assert(memeq(guard, again, sizeof(SvVoiceProfile)) == 1, "a name always has the same voice");
+    assert(memeq(guard, svara_voice_new_male(), sizeof(SvVoiceProfile)) == 0, "which isn't the plain one");
+    var right = 1;
+    var plain = "male, female, child, default";
+    for (var k = 0; k < 4; k += 1) {
+        var p, n = _kiran_doc_word(plain, k);
+        var word = Str { p, n };
+        right = right & memeq(_kiran_speech_voice(KIRAN_SPEAKER_CHILD, &word), svara_voice_new_child(),
+          sizeof(SvVoiceProfile));
+    }
+    right = right & memeq(_kiran_speech_voice(KIRAN_SPEAKER_FEMALE, str_from("")), svara_voice_new_female(),
+      sizeof(SvVoiceProfile));
+    assert(right == 1, "but for the plain ones");
+    # 500 names: two semitones, 5 % and 0.03 at most, and all over that range.
+    var low: f64 = 10.0;
+    var high: f64 = 0.0;
+    var small: f64 = 10.0;
+    var large: f64 = 0.0;
+    var breath: f64 = 0.0;
+    var mean: f64 = 0.0;
+    for (var i = 0; i < 500; i += 1) {
+        var text: u8[8];
+        store8(&text, 97 + i % 26);
+        store8(&text + 1, 97 + i / 26);
+        var word = Str { &text, 2 };
+        var v = _kiran_speech_voice(KIRAN_SPEAKER_MALE, &word);
+        var f0: f64 = SvVoiceProfile_base_f0(v);
+        var scale: f64 = SvVoiceProfile_formant_scale(v);
+        var b: f64 = SvVoiceProfile_breathiness(v);
+        low = f64_min(low, f0 / 120.0);
+        high = f64_max(high, f0 / 120.0);
+        small = f64_min(small, scale);
+        large = f64_max(large, scale);
+        breath = f64_max(breath, b);
+        mean = mean + f0 / 120.0 / 500.0;
+    }
+    assert(low < 0.9 && low > 0.8908 && high > 1.11 && high < 1.1225 && like(mean, 1.0, 0.02) == 1,
+      "up to two semitones");
+    assert(small < 0.952 && small >= 0.95 && large > 1.048 && large <= 1.05, "a smaller head or a larger one");
+    assert(breath > 0.048 && breath <= 0.0501, "and some breath");
+    # As high as svara plans it, and twelve semitones higher.
+    var d: KiranSoundData;
+    var s: *KiranSpeech = say(&d, "ah", svara_voice_new_male(), 1.0, 0.25);
+    var one: f64 = hertz(&d, 4000, 23200, 90.0, 180.0);
+    _kiran_speech_drop(s);
+    s = say(&d, "ah", svara_voice_new_male(), _kiran_speech_semitones(12.0), 0.25);
+    var other: f64 = hertz(&d, 4000, 23200, 180.0, 360.0);
+    var usual: f64 = svara_seq_stress_f0(120.0, SvPhonemeEvent_stress(vec_get(svara_sequence_events(s.sequence), 0)));
+    assert(like(one, usual, 0.02) == 1 && like(other, 2.0 * usual, 0.02) == 1, "twelve semitones are an octave");
+    _kiran_speech_drop(s);
+    # What is no height or no speed.
+    s = say(&d, "ah", svara_voice_new_male(), 1000.0, 1.0);
+    var f0: f64 = SvVoiceProfile_base_f0(s.voice);
+    assert(s != 0 && f0 == 1800.0, "as high as svara can");
+    _kiran_speech_drop(s);
+    s = say(&d, "ah", svara_voice_new_male(), F64_NAN, 1.0);
+    f0 = SvVoiceProfile_base_f0(s.voice);
+    assert(s != 0 && f0 == 20.0, "or as low");
+    _kiran_speech_drop(s);
+    assert(_kiran_speech_speed(0.0) == 0.0 && _kiran_speech_speed(f32_from(F64_NAN)) == 0.0
+      && _kiran_speech_speed(f32_from(-1.0)) == 0.0 && _kiran_speech_speed(0.01) == 0.1
+      && _kiran_speech_speed(1000.0) == 10.0 && _kiran_speech_speed(1.5) == 1.5, "ten times as fast at most");
+}
+
+# What can't be said.
+fn test_nothing() {
+    test_group("nothing to say");
+    var d: KiranSoundData;
+    var right = 1;
+    assert(say(&d, "", svara_voice_new_male(), 1.0, 1.0) == 0, "an empty text");
+    assert(say(&d, "  \t ", svara_voice_new_male(), 1.0, 1.0) == 0, "white space");
+    assert(say(&d, "a", svara_voice_new_male(), 1.0, 0.0) == 0, "at no speed");
+    # Any bytes are taken, and something finite comes of them.
+    var text: u8[64];
+    var seed = 12345;
+    var said = 0;
+    for (var i = 0; i < 60; i += 1) {
+        for (var k = 0; k < 40; k += 1) {
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+            store8(&text + k, 1 + (seed >> 8) % 255);
+        }
+        store8(&text + 40, 0);
+        var s: *KiranSpeech = say(&d, &text, svara_voice_new_male(), 1.0, 1.0);
+        if (s == 0) { continue; }
+        said = said + 1;
+        var most: f64 = 0.0;
+        for (var k = 0; k < d.frames; k += 1) {
+            if (f64_is_finite(f32_to(d.samples[k])) == 0) { right = 0; }
+            most = f64_max(most, f64_abs(f32_to(d.samples[k])));
+        }
+        right = right & (most < 1.5) & (s.given == d.frames);
+        _kiran_speech_drop(s);
+    }
+    assert(right == 1 && said > 20, "and whatever else, somehow");
+}
+
+# Without memory nothing is said, and it says so.
+fn test_memory() {
+    test_group("without memory");
+    var frames: i64[1];
+    var room: i64[1];
+    var why: i64[1];
+    var right = 1;
+    var s: *KiranSpeech = _kiran_speech(0);
+    var who = svara_voice_new_male();
+    var n = 0;
+    while (n < 40 && s == 0) {
+        fl_fail_after(n);
+        s = _kiran_speech_begin(engine, str_from("Yes, my lord."), who, 1.0, 1.0, RATE, &frames, &room, &why);
+        fl_fail_after(-1);
+        if (s == 0) { right = right & (why[0] == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && s != 0 && n > 1, "it says so");
+    # Only what is about to be heard is made.
+    var d: KiranSoundData;
+    memset(&d, 0, sizeof(KiranSoundData));
+    d.samples = _kiran_floats_of(alloc(4 * frames[0]));
+    memset(d.samples, 0, 4 * frames[0]);
+    d.frames = frames[0];
+    d.mask = -1;
+    while (s.given + s.longest < 24000) { right = right & _kiran_speech_step(s, &d, 24000); }
+    var some = 0;
+    for (var i = 0; i < s.given; i += 1) { some = some | (d.samples[i] != 0.0); }
+    while (_kiran_speech_step(s, &d, 24000) == 1) { }
+    assert(right == 1 && some == 0 && loud(&d, 26000, 40000) > 0.01 && s.given == frames[0], "what is over isn't made");
+    _kiran_speech_drop(s);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    engine = shabda_g2p_new(SHABDA_LANG_ENGLISH);
+    test_long();
+    test_loud();
+    test_nose();
+    test_joined();
+    test_voices();
+    test_nothing();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

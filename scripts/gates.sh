@@ -33,6 +33,8 @@ JOBS=${JOBS:-4}
 have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
 lacks() { [ -z "${CI:-}" ] || bad "$1, and CI has to have it"; echo "SKIPPED: $1"; } # something is missing here
+# The warnings in a log. UPSTREAM(L44): that all libraries together have more than 128 KB of tables is none; it is gone once dead code is taken out.
+warned() { grep 'warning:' "$1" | grep -v 'warning: large static data'; }
 room() { while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done; } # until one more may start
 
 part_hygiene() {
@@ -43,7 +45,7 @@ part_hygiene() {
         ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
     done
     cyrius build src/main.cyr "$OUT/kiran" > "$OUT/build.log" 2>&1 || { tail -5 "$OUT/build.log"; bad "the program does not build"; }
-    ! grep 'warning:' "$OUT/build.log" || bad "warnings in the program"
+    ! warned "$OUT/build.log" || bad "warnings in the program"
     [ "$("$OUT/kiran" --version)" = "kiran $(cat VERSION)" ] || bad "the program does not run, or has another version than VERSION"
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
     # What is compiled here gets the library's modules by [build], and the bundle by [lib].
@@ -64,6 +66,7 @@ part_hygiene() {
     named "lib.audio lib.audio-files" tests/audio
     named "lib.audio lib.audio-made" tests/audio_made
     named "lib.audio lib.audio-made lib.acoustics" tests/acoustics
+    named "lib.audio lib.voice" tests/voice tests/voice_logging
     named "lib.physics lib.audio lib.audio-bodies" tests/audio_bodies
     python3 scripts/doc_links.py || bad "links"
 }
@@ -93,7 +96,7 @@ part_oracle() {
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -111,7 +114,7 @@ consumer() { # consumer <program> <what it says> <how to run> <more stdlib modul
     cp $BUNDLES dist/*.cyr "$d/lib/"
     shift 4
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$log" 2>&1 || { tail -5 "$log"; bad "$program.cyr does not build with dist/ $*"; }
-    ! grep 'warning:' "$log" || bad "warnings in $program.cyr with dist/ $*"
+    ! warned "$log" || bad "warnings in $program.cyr with dist/ $*"
     # shellcheck disable=SC2086 # nothing, or a command
     [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "$says" ] || bad "$program.cyr goes wrong with dist/ $*"
 }
@@ -124,6 +127,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_navigation "two guards have changed places" "$@"
     beside consumer_audio "somebody hums in the rain" "$@"
     beside consumer_acoustics "a door is opened" "$@"
+    beside consumer_voice "a guard speaks, and a wolf answers" "$@"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
 }
@@ -154,7 +158,7 @@ session() { # session <target> <how to run> [flag of the target]: calls what tes
     local line code
     # shellcheck disable=SC2086 # nothing, or a flag; nothing, or a command; and the words of a line
     cyrius build ${3:-} src/main.cyr "$OUT/kiran.exe" > "$OUT/program.log" 2>&1 || { tail -5 "$OUT/program.log"; bad "the program does not build on $1"; }
-    ! grep 'warning:' "$OUT/program.log" || bad "warnings in the program on $1"
+    ! warned "$OUT/program.log" || bad "warnings in the program on $1"
     grep '^\$ kiran' tests/program.txt | while IFS= read -r line; do
         printf '\n%s\n' "$line"
         # shellcheck disable=SC2086
@@ -175,7 +179,7 @@ part_bench() {
     for f in $(find tests -name '*.bcyr' | sort); do
         log="$OUT/bench-$(suite "$f").log"
         cyrius bench "$f" > "$log" 2>&1 || { tail -5 "$log"; bad "benchmark $f"; }
-        ! grep 'warning:' "$log" || bad "warnings in $f"
+        ! warned "$log" || bad "warnings in $f"
         grep ' avg (' "$log" | sed 's/^ */    /; s/ (min.*//'
     done
 }
@@ -202,7 +206,7 @@ answers() { # answers <program> <flag of a target>: builds tests/<program>.cyr f
     # UPSTREAM(L34): with dead code taken out, as cyrius.cyml has it, a program with dhvani is refused on x86_64 though nothing is wrong.
     # shellcheck disable=SC2086 # nothing, or a flag
     CYRIUS_DCE=0 cyrius build $2 "tests/$1.cyr" "$OUT/$1.exe" > "$OUT/$1.log" 2>&1 || { tail -5 "$OUT/$1.log"; bad "the answers do not build $2"; }
-    ! grep 'warning:' "$OUT/$1.log" || bad "warnings in the answers $2"
+    ! warned "$OUT/$1.log" || bad "warnings in the answers $2"
 }
 alike() { # alike <program> <target> <how to run>
     "$3" "$OUT/$1.exe" < "$OUT/truth-$1/calls" 2> /dev/null | tr -d '\r' | cmp - "$OUT/truth-$1/answers" || bad "other answers on $2"
@@ -224,7 +228,7 @@ suites() { # suites <name> [flags...]: every suite, each with a log of its own
         s=$(suite "$f")
         [ ! -e "$dir/$s.failed" ] || { grep -E 'FAIL|error' "$dir/$s.log" | head -10; bad "$s on $name"; }
         grep -qE '^[1-9][0-9]* passed, 0 failed \(' <(tr -d '\r' < "$dir/$s.log") || bad "$s didn't run on $name"
-        ! grep 'warning:' "$dir/$s.log" || bad "warnings in $s on $name"
+        ! warned "$dir/$s.log" || bad "warnings in $s on $name"
     done
     # What the suites say themselves begins with the first group's name; before it stands what cyrius says.
     for f in "$dir"/*.log; do echo "$(basename "$f" .log)"; tr -d '\r' < "$f" | sed -n '/^=== /,$p'; done > "$OUT/$name.told"
@@ -268,7 +272,7 @@ part_fuzz() {
     for f in $(find tests -name '*.fcyr' | sort); do
         log="$OUT/fuzz-$(suite "$f").log"
         [ ! -e "$log.failed" ] || { grep -v '^note' "$log" | tail -5; bad "fuzzing, $f"; }
-        ! grep 'warning:' "$log" || bad "warnings in $f"
+        ! warned "$log" || bad "warnings in $f"
     done
     echo "$(find tests -name '*.fcyr' | wc -l) fuzzers"
 }

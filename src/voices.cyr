@@ -1,0 +1,407 @@
+# voices.cyr — who has a voice: figures that speak and animals that call, and what a game gives them to say. talk.cyr
+# lets them be heard, with speech.cyr and calls.cyr. A program lists them behind the bundle for audio, with naad,
+# goonj, svara, varna, shabdakosh, shabda and prani before them.
+#
+#     var voice: KiranVoiceSource;
+#     if (kiran_voice_init(&voice, str_from("guard")) == 0) { return 1; }
+#     kiran_set(world, guard, &voice, &err)?;
+#     ...
+#     kiran_speak(world, guard, str_from("Halt! Who goes there?"), &err)?;
+
+# ── figures ────────────────────
+
+# Who speaks. Append-only.
+enum KiranSpeaker {
+    KIRAN_SPEAKER_MALE = 0;
+    KIRAN_SPEAKER_FEMALE = 1;
+    KIRAN_SPEAKER_CHILD = 2;
+}
+
+# The voice of a figure. `profile_name` is whose it is, a text of the component's own: each name varies the voice of a
+# man, a woman or a child, whichever `of` is, a little and always in the same way. A game can have voices of its own
+# under a name: kiran_voices_profile.
+#
+# `rate` is how many times as fast somebody speaks, and `pitch_shift` how many semitones higher. A `spatial` voice is
+# heard from where the entity is and as far as `max_distance` metres, and others are the same everywhere, as that of a
+# narrator. While somebody is `speaking` they are heard; it goes off when they have said all that they were given. To
+# cut them off, set it to false: what they were still going to say is forgotten.
+# rust src/voice.rs: VoiceSource
+struct KiranVoiceSource {
+    profile_name: Str; of: KiranSpeaker; rate: f32; pitch_shift: f32; volume: f32; max_distance: f32; spatial: bool;
+    speaking: bool;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_voice_drop(s: *KiranVoiceSource): i64 { return _kiran_text_free(s.profile_name); }
+
+# A component.
+impl KiranComponent for KiranVoiceSource {
+    # Its name.
+    fn component_name(self): cstring { return "KiranVoiceSource"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_voice_drop; }
+}
+
+# A voice of this name, as fast, as high and as loud as it is by itself, that is heard from where the entity is, up to
+# 50 m. "male", "female" and "child" are the plain ones, and so is "default", which is a man's. Returns 1, or 0
+# without memory.
+# rust src/voice.rs: VoiceSource::new, VoiceSource::default
+#must_use
+fn kiran_voice_init(s: *KiranVoiceSource, profile: Str): i64 {
+    memset(s, 0, sizeof(KiranVoiceSource));
+    s.rate = 1.0;
+    s.volume = 1.0;
+    s.max_distance = 50.0;
+    s.spatial = true;
+    s.of = _kiran_voice_named(profile);
+    s.profile_name = _kiran_text_copy(profile);
+    return s.profile_name != 0;
+}
+# Who has a voice of this name when nothing else is said.
+#must_use
+fn _kiran_voice_named(profile: Str): i64 {
+    var of = _kiran_word_of(_KIRAN_VOICE_OF, profile);
+    if (of < 0) { return KIRAN_SPEAKER_MALE; }
+    return of;
+}
+# Who speaks: "male", "female" or "child". Returns 1, or 0 for another word.
+#must_use
+fn kiran_voice_of(s: *KiranVoiceSource, name: cstring): i64 {
+    var of = _kiran_word_of(_KIRAN_VOICE_OF, str_from(name));
+    if (of < 0) { return 0; }
+    s.of = of;
+    return 1;
+}
+# How many times as fast as by themselves they speak.
+# rust src/voice.rs: VoiceSource::with_rate
+fn kiran_voice_rate(s: *KiranVoiceSource, rate: f32): i64 {
+    s.rate = rate;
+    return 0;
+}
+# How many semitones higher.
+# rust src/voice.rs: VoiceSource::with_pitch_shift
+fn kiran_voice_pitch(s: *KiranVoiceSource, semitones: f32): i64 {
+    s.pitch_shift = semitones;
+    return 0;
+}
+# How loud.
+# rust src/voice.rs: VoiceSource::with_volume
+fn kiran_voice_volume(s: *KiranVoiceSource, volume: f32): i64 {
+    s.volume = volume;
+    return 0;
+}
+
+# ── animals ────────────────────
+
+# The voice of an animal. `species_name` is what it is, a text of the component's own: "wolf", or a single one such as
+# "wolf pup". `arousal` is how agitated it is, from 0 to 1, by which it gets louder and hoarser, and `fatigue` how
+# tired its voice, by which it gets lower and quieter. `vocalizing` is what `speaking` is for a figure.
+# rust src/voice.rs: CreatureVoiceSource
+struct KiranCreatureVoiceSource {
+    species_name: Str; arousal: f32; fatigue: f32; volume: f32; max_distance: f32; spatial: bool; vocalizing: bool;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_creature_drop(s: *KiranCreatureVoiceSource): i64 { return _kiran_text_free(s.species_name); }
+
+# A component.
+impl KiranComponent for KiranCreatureVoiceSource {
+    # Its name.
+    fn component_name(self): cstring { return "KiranCreatureVoiceSource"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_creature_drop; }
+}
+
+# The voice of one that is calm and rested. Returns 1, or 0 without memory.
+# rust src/voice.rs: CreatureVoiceSource::new
+#must_use
+fn kiran_creature_init(s: *KiranCreatureVoiceSource, species: Str): i64 {
+    memset(s, 0, sizeof(KiranCreatureVoiceSource));
+    s.volume = 1.0;
+    s.max_distance = 50.0;
+    s.spatial = true;
+    s.species_name = _kiran_text_copy(species);
+    return s.species_name != 0;
+}
+# From 0 to 1.
+#must_use
+fn _kiran_voice_part(x: f32): f32 {
+    if (x < 0.0) { return 0.0; }
+    if (x > 1.0) { return 1.0; }
+    return x;
+}
+# How agitated it is.
+# rust src/voice.rs: CreatureVoiceSource::with_arousal
+fn kiran_creature_arousal(s: *KiranCreatureVoiceSource, arousal: f32): i64 {
+    s.arousal = _kiran_voice_part(arousal);
+    return 0;
+}
+# How tired its voice is.
+# rust src/voice.rs: CreatureVoiceSource::with_fatigue
+fn kiran_creature_fatigue(s: *KiranCreatureVoiceSource, fatigue: f32): i64 {
+    s.fatigue = _kiran_voice_part(fatigue);
+    return 0;
+}
+# How loud it is.
+# rust src/voice.rs: CreatureVoiceSource::with_volume
+fn kiran_creature_volume(s: *KiranCreatureVoiceSource, volume: f32): i64 {
+    s.volume = volume;
+    return 0;
+}
+
+# ── what they are to say ────────────────────
+
+# How long a text can be that is spoken, in bytes: some three minutes. One that is longer is given in parts.
+const KIRAN_SPEECH_MOST = 4096;
+
+# That an entity is to speak: an event. Its text goes with it.
+# rust src/voice.rs: SpeechRequest
+struct KiranSpeechRequest { entity; text: Str; }
+# Gives its text back.
+fn _kiran_speech_request_drop(r: *KiranSpeechRequest): i64 { return _kiran_text_free(r.text); }
+# An event.
+impl KiranComponent for KiranSpeechRequest {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSpeechRequest"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_speech_request_drop; }
+}
+
+# That an animal is to call: an event. `intent` is a call, such as "howl", or what it is about, such as "alarm".
+# rust src/voice.rs: VocalizeRequest
+struct KiranVocalizeRequest { entity; intent: Str; }
+# Gives its text back.
+fn _kiran_vocalize_request_drop(r: *KiranVocalizeRequest): i64 { return _kiran_text_free(r.intent); }
+# An event.
+impl KiranComponent for KiranVocalizeRequest {
+    # Its name.
+    fn component_name(self): cstring { return "KiranVocalizeRequest"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_vocalize_request_drop; }
+}
+
+# Lets an entity with a KiranVoiceSource say this, behind what it was given before. `Ok` with 1, or with 0 in a world
+# without KiranEvents; `Err` for more than KIRAN_SPEECH_MOST bytes, or without memory.
+# rust src/voice.rs: SpeechRequest::new
+fn kiran_speak(w: *KiranWorld, entity, text: Str, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    if (str_len(text) > KIRAN_SPEECH_MOST) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
+          "a text that is spoken has 4096 bytes at most, not ", str_len(text));
+    }
+    var r: KiranSpeechRequest;
+    r.entity = entity;
+    r.text = _kiran_text_copy(text);
+    if (r.text == 0) { return _kiran_fail_memory(err); }
+    var t, v = kiran_publish(events, &r, err);
+    if (t == Ok) { return Ok(1); }
+    _kiran_text_free(r.text);
+    return Err(v);
+}
+
+# Lets an animal with a KiranCreatureVoiceSource call, behind the calls that it was given before. `intent` is a call:
+# howl, bark, growl, roar, hiss, chirp, trill, whine, rumble, purr, yelp, screech, stridulate or buzz. Or it is what
+# the call is about: alarm, territorial, mating, distress, idle, threat or social; each species has a call for each of
+# these. `Ok` and `Err` are as those of kiran_speak.
+# rust src/voice.rs: VocalizeRequest::new
+fn kiran_vocalize(w: *KiranWorld, entity, intent: Str, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var r: KiranVocalizeRequest;
+    r.entity = entity;
+    r.intent = _kiran_text_copy(intent);
+    if (r.intent == 0) { return _kiran_fail_memory(err); }
+    var t, v = kiran_publish(events, &r, err);
+    if (t == Ok) { return Ok(1); }
+    _kiran_text_free(r.intent);
+    return Err(v);
+}
+
+# Tells of a request for somebody who has no voice.
+fn _kiran_voice_missing(what: cstring, entity): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::voice", what);
+    _kiran_event_entity(&e, "entity", entity);
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+# Tells how many there were.
+fn _kiran_voice_counted(what: cstring, many): i64 {
+    #ifdef KIRAN_LOGGING
+    if (many == 0) { return 0; }
+    var e: KiranEvent;
+    _kiran_event(&e, SK_INFO, "kiran::voice", what);
+    _kiran_event_int(&e, "count", many);
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Takes the KiranSpeechRequests that wait, and marks those who are to speak as `speaking`. `Ok` with how many there
+# are: kiran_drained<KiranSpeechRequest> has them, number 0 first, for a game that shows them as text or speaks them
+# itself. One for an entity without a KiranVoiceSource is told in the log, and comes behind them. `Err` without
+# memory.
+#
+# With kiran_voices_start what they say is heard, and kiran_audio_render calls this by itself for all that wait then.
+# rust src/voice.rs: process_speech_requests
+fn kiran_process_speech_requests(w: *KiranWorld, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var n = kiran_drain<KiranSpeechRequest>(events);
+    var many = 0;
+    var short = 0;
+    for (var i = 0; i < n; i += 1) {
+        var r: *KiranSpeechRequest = kiran_drained<KiranSpeechRequest>(events, i);
+        var s: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, r.entity);
+        if (s == 0) {
+            _kiran_voice_missing("speech request for entity without VoiceSource", r.entity);
+            continue;
+        }
+        if (_kiran_talk_say(w, _KIRAN_VOICE_SPEECH, r.entity, r.text, s.speaking) == 0) {
+            short = 1;
+            continue;
+        }
+        s.speaking = true;
+        _kiran_voice_swap(r, kiran_drained<KiranSpeechRequest>(events, many));
+        many = many + 1;
+    }
+    _kiran_voice_counted("processed speech requests", many);
+    if (short == 1) { return _kiran_fail_memory(err); }
+    return Ok(many);
+}
+# Lets two requests change places: an entity and a text each.
+fn _kiran_voice_swap(a, b): i64 {
+    var kept: i64[2];
+    memcpy(&kept, a, 16);
+    memcpy(a, b, 16);
+    memcpy(b, &kept, 16);
+    return 0;
+}
+
+# The same for the KiranVocalizeRequests of animals, which are `vocalizing` then.
+# rust src/voice.rs: process_vocalize_requests
+fn kiran_process_vocalize_requests(w: *KiranWorld, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var n = kiran_drain<KiranVocalizeRequest>(events);
+    var many = 0;
+    var short = 0;
+    for (var i = 0; i < n; i += 1) {
+        var r: *KiranVocalizeRequest = kiran_drained<KiranVocalizeRequest>(events, i);
+        var s: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, r.entity);
+        if (s == 0) {
+            _kiran_voice_missing("vocalize request for entity without CreatureVoiceSource", r.entity);
+            continue;
+        }
+        if (_kiran_talk_say(w, _KIRAN_VOICE_CALL, r.entity, r.intent, s.vocalizing) == 0) {
+            short = 1;
+            continue;
+        }
+        s.vocalizing = true;
+        _kiran_voice_swap(r, kiran_drained<KiranVocalizeRequest>(events, many));
+        many = many + 1;
+    }
+    _kiran_voice_counted("processed vocalize requests", many);
+    if (short == 1) { return _kiran_fail_memory(err); }
+    return Ok(many);
+}
+
+# ── JSON ────────────────────
+
+# A voice as JSON: `Ok` with a Str in the memory of `al`, `Err` without memory. Whether it speaks isn't in it. What
+# 1.1.0 doesn't have is only there when it isn't what it is at first.
+# rust src/voice.rs: VoiceSource::json
+fn kiran_voice_to_json(s: *KiranVoiceSource, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = str_builder_add_cstr_a(al, sb, "{\"profile_name\":") | str_builder_add_json_str_a(al, sb, s.profile_name);
+    if (s.of != _kiran_voice_named(s.profile_name)) {
+        bad = bad | _kiran_sound_put_word(al, sb, ",\"of\":", _KIRAN_VOICE_OF, s.of);
+    }
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"rate\":", s.rate);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"pitch_shift\":", s.pitch_shift);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", s.volume);
+    if (s.max_distance != 50.0) { bad = bad | _kiran_sound_put_number(al, sb, ",\"max_distance\":", s.max_distance); }
+    if (s.spatial == false) { bad = bad | _kiran_sound_put_yes(al, sb, ",\"spatial\":", s.spatial); }
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# See kiran_voice_from_json. `al` is an arena, for the document.
+fn _kiran_voice_read(s: *KiranVoiceSource, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    memset(s, 0, sizeof(KiranVoiceSource));
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var name = _kiran_doc_text(&d, v, "profile_name")?;
+    var rate = _kiran_doc_number(&d, v, "rate", 1)?;
+    var pitch = _kiran_doc_number(&d, v, "pitch_shift", 1)?;
+    var volume = _kiran_doc_number(&d, v, "volume", 1)?;
+    var of = _kiran_doc_choice(&d, v, "of", _KIRAN_VOICE_OF, 0)?;
+    var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
+    var spatial = _kiran_doc_yes(&d, v, "spatial", 1)?;
+    if (kiran_voice_init(s, name) == 0) { return _kiran_fail_memory(err); }
+    if (bayan_json_v_obj_get_by_cstr(v, "of") != 0) { s.of = of; }
+    s.rate = _kiran_f32_of(rate);
+    s.pitch_shift = _kiran_f32_of(pitch);
+    s.volume = _kiran_f32_of(volume);
+    if (bayan_json_v_obj_get_by_cstr(v, "max_distance") != 0) { s.max_distance = _kiran_f32_of(reach); }
+    s.spatial = spatial == 1;
+    return Ok(0);
+}
+# Makes `s` the voice that a JSON text says. `Err` for what is none, with where, or without memory; then `s` is
+# nothing that has to be given back.
+# rust src/voice.rs: VoiceSource::json
+fn kiran_voice_from_json(s: *KiranVoiceSource, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_voice_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}
+
+# An animal's voice as JSON.
+# rust src/voice.rs: CreatureVoiceSource::json
+fn kiran_creature_to_json(s: *KiranCreatureVoiceSource, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = str_builder_add_cstr_a(al, sb, "{\"species_name\":") | str_builder_add_json_str_a(al, sb, s.species_name);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"arousal\":", s.arousal);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"fatigue\":", s.fatigue);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", s.volume);
+    if (s.max_distance != 50.0) { bad = bad | _kiran_sound_put_number(al, sb, ",\"max_distance\":", s.max_distance); }
+    if (s.spatial == false) { bad = bad | _kiran_sound_put_yes(al, sb, ",\"spatial\":", s.spatial); }
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# See kiran_creature_from_json. `al` is an arena, for the document.
+fn _kiran_creature_read(s: *KiranCreatureVoiceSource, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    memset(s, 0, sizeof(KiranCreatureVoiceSource));
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var name = _kiran_doc_text(&d, v, "species_name")?;
+    var arousal = _kiran_doc_number(&d, v, "arousal", 1)?;
+    var fatigue = _kiran_doc_number(&d, v, "fatigue", 1)?;
+    var volume = _kiran_doc_number(&d, v, "volume", 1)?;
+    var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
+    var spatial = _kiran_doc_yes(&d, v, "spatial", 1)?;
+    if (kiran_creature_init(s, name) == 0) { return _kiran_fail_memory(err); }
+    s.arousal = _kiran_f32_of(arousal);
+    s.fatigue = _kiran_f32_of(fatigue);
+    s.volume = _kiran_f32_of(volume);
+    if (bayan_json_v_obj_get_by_cstr(v, "max_distance") != 0) { s.max_distance = _kiran_f32_of(reach); }
+    s.spatial = spatial == 1;
+    return Ok(0);
+}
+# Makes `s` the one that a JSON text says. See kiran_voice_from_json.
+# rust src/voice.rs: CreatureVoiceSource::json
+fn kiran_creature_from_json(s: *KiranCreatureVoiceSource, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_creature_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}

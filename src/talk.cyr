@@ -1,0 +1,522 @@
+# talk.cyr — lets figures and animals be heard: each says what it was given, one after the other, from where it is.
+#
+#     kiran_audio_start(world, 48000, &err)?;
+#     kiran_voices_start(world, &err)?;
+#     ...
+#     kiran_speak(world, guard, str_from("Halt! Who goes there?"), &err)?;
+#     kiran_vocalize(world, wolf, str_from("howl"), &err)?;
+
+# Something that waits until an entity has said what it is saying: `kind` is speech or a call.
+struct KiranWaiting { kind; entity; text: Str; }
+# An address as one.
+#inline
+fn _kiran_waiting(p): *KiranWaiting { return p; }
+
+# A voice that the game has under a name: svara's.
+struct KiranOwnVoice { name: Str; voice: i64[9]; }
+# An address as one.
+#inline
+fn _kiran_own_voice(p): *KiranOwnVoice { return p; }
+
+# What voices need, a resource. `engine` is shabda's, for texts in one language, `waiting` what is still to be said,
+# in its order, `own` the voices of the game, `calls` how many calls there have been, and `begun` how many voices have
+# begun in this block.
+struct KiranVoices { engine; waiting; own; calls; begun; }
+
+# Gives the memory back. The words that shabda knows stay: they are there once for a program.
+fn _kiran_voices_drop(v: *KiranVoices): i64 {
+    if (v.waiting != 0) {
+        for (var i = 0; i < vec_len(v.waiting); i += 1) { _kiran_waiting_free(vec_get(v.waiting, i)); }
+        vec_free_a(fl_allocator(), v.waiting);
+    }
+    if (v.own != 0) {
+        for (var i = 0; i < vec_len(v.own); i += 1) { _kiran_own_voice_free(vec_get(v.own, i)); }
+        vec_free_a(fl_allocator(), v.own);
+    }
+    return 0;
+}
+# Gives back what waits.
+fn _kiran_waiting_free(p): i64 {
+    var q: *KiranWaiting = _kiran_waiting(p);
+    if (q.text != 0) { _kiran_text_free(q.text); }
+    return fl_free(q);
+}
+# Gives a voice of the game back.
+fn _kiran_own_voice_free(p): i64 {
+    var o: *KiranOwnVoice = _kiran_own_voice(p);
+    if (o.name != 0) { _kiran_text_free(o.name); }
+    return fl_free(o);
+}
+
+# A resource.
+impl KiranComponent for KiranVoices {
+    # Its name.
+    fn component_name(self): cstring { return "KiranVoices"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_voices_drop; }
+}
+
+# ── what waits ────────────────────
+
+# Lets an entity say this once it has said what it was given before. One that isn't `speaks` any more was cut off:
+# what it was saying ends now, and what waited is forgotten. Returns 1, also when nobody lets voices be heard, or 0
+# without memory.
+fn _kiran_talk_say(w: *KiranWorld, kind, entity, text: Str, speaks: bool): i64 {
+    var v: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
+    if (v == 0) { return 1; }
+    var p = fl_alloc(sizeof(KiranWaiting));
+    if (p == 0) { return 0; }
+    var q: *KiranWaiting = _kiran_waiting(p);
+    q.kind = kind;
+    q.entity = entity;
+    q.text = _kiran_text_copy(text);
+    if (speaks == false) { _kiran_talk_forget(w, v, kind, entity); }
+    if (q.text != 0 && vec_push_a(fl_allocator(), v.waiting, q) >= 0) { return 1; }
+    _kiran_waiting_free(q);
+    return 0;
+}
+# Forgets what an entity was going to say, and cuts off what it is saying.
+fn _kiran_talk_forget(w: *KiranWorld, v: *KiranVoices, kind, entity): i64 {
+    for (var i = vec_len(v.waiting) - 1; i >= 0; i = i - 1) {
+        var q: *KiranWaiting = _kiran_waiting(vec_get(v.waiting, i));
+        if (q.kind != kind || q.entity != entity) { continue; }
+        _kiran_waiting_free(q);
+        vec_remove(v.waiting, i);
+    }
+    var says: *KiranSaying = _kiran_talk_now(w, kind, entity);
+    if (says != 0) { says.over = 1; }
+    return 0;
+}
+# What an entity is saying at the moment, or 0.
+#must_use
+fn _kiran_talk_now(w: *KiranWorld, kind, entity): *KiranSaying {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    if (a == 0) { return _kiran_saying(0); }
+    var key = (kind << 40) | kiran_entity_index(entity);
+    for (var i = 0; i < vec_len(a.voices); i += 1) {
+        var v: *KiranVoice = _kiran_voice(vec_get(a.voices, i));
+        if (v.key == key && v.entity == entity) { return _kiran_saying(v.work); }
+    }
+    return _kiran_saying(0);
+}
+# The place of the first that waits for this entity, or -1.
+#must_use
+fn _kiran_talk_next(v: *KiranVoices, kind, entity): i64 {
+    for (var i = 0; i < vec_len(v.waiting); i += 1) {
+        var q: *KiranWaiting = _kiran_waiting(vec_get(v.waiting, i));
+        if (q.kind == kind && q.entity == entity) { return i; }
+    }
+    return -1;
+}
+
+# What an entity is saying at the moment, for a game that shows it as well: a text that is the engine's, until the
+# next kiran_audio_render, or 0 when it says nothing. Between two texts it is the one that comes.
+#must_use
+fn kiran_voice_text(w: *KiranWorld, entity): Str {
+    var says: *KiranSaying = _kiran_talk_now(w, _KIRAN_VOICE_SPEECH, entity);
+    if (says != 0) { if (says.over == 0) { return says.text; } }
+    var v: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
+    if (v == 0) { return 0; }
+    var next = _kiran_talk_next(v, _KIRAN_VOICE_SPEECH, entity);
+    if (next < 0) { return 0; }
+    return _kiran_waiting(vec_get(v.waiting, next)).text;
+}
+
+# ── who speaks ────────────────────
+
+# Gives svara's voice `profile` this name: every KiranVoiceSource with it speaks like that, whatever its `of` is. It
+# is copied, and takes the place of another one with this name. `Err` without kiran_voices_start or without memory.
+#
+#     var smith = svara_voice_with_breathiness(svara_voice_new_male(), 0.2);
+#     kiran_voices_profile(world, str_from("smith"), smith, &err)?;
+fn kiran_voices_profile(w: *KiranWorld, name: Str, profile, err: *KiranError): Result {
+    var v: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
+    if (v == 0) { return _kiran_fail_resource(err, "KiranVoices"); }
+    var o: *KiranOwnVoice = _kiran_voices_own(v, name);
+    if (o == 0) {
+        o = _kiran_own_voice(fl_alloc(sizeof(KiranOwnVoice)));
+        if (o == 0) { return _kiran_fail_memory(err); }
+        o.name = _kiran_text_copy(name);
+        if (o.name == 0 || vec_push_a(fl_allocator(), v.own, o) < 0) {
+            _kiran_own_voice_free(o);
+            return _kiran_fail_memory(err);
+        }
+    }
+    var at = o;
+    var copied = svara_voice_copy_into(profile, at + offsetof(KiranOwnVoice, voice));
+    return Ok(0);
+}
+# The game's voice of this name, or 0.
+#must_use
+fn _kiran_voices_own(v: *KiranVoices, name: Str): *KiranOwnVoice {
+    for (var i = 0; i < vec_len(v.own); i += 1) {
+        var o: *KiranOwnVoice = _kiran_own_voice(vec_get(v.own, i));
+        if (str_eq(o.name, name) == 1) { return o; }
+    }
+    return _kiran_own_voice(0);
+}
+
+# Lets all texts be in this language from now on: one of shabda's SHABDA_LANG_*, for English, Spanish, German, Hindi,
+# Arabic or Sanskrit. `Err` without kiran_voices_start, or for a language that it doesn't know.
+fn kiran_voices_language(w: *KiranWorld, language, err: *KiranError): Result {
+    var v: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
+    if (v == 0) { return _kiran_fail_resource(err, "KiranVoices"); }
+    if (language < SHABDA_LANG_ENGLISH || language > SHABDA_LANG_SANSKRIT) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such language: ", language);
+    }
+    if (shabda_g2p_language(v.engine) == language) { return Ok(0); }
+    v.engine = shabda_g2p_new(language);
+    return Ok(0);
+}
+
+# ── being heard ────────────────────
+
+# Tells of something that can't be said.
+fn _kiran_talk_silent(what: cstring, entity, text: Str): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::voice", what);
+    _kiran_event_entity(&e, "entity", entity);
+    _kiran_event_bytes(&e, "text", str_data(text), str_len(text));
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Sees to it that a voice has all that the next block needs, and a little more, so that what there is to do is spread
+# evenly: the mixer calls it before every block.
+fn _kiran_talk_feed(a: *KiranAudio, v: *KiranVoice): i64 {
+    var place = f64_to(_kiran_sum64_f64(_kiran_voice_place(v)));
+    var most: f64 = f64_max(v.shift, v.shifted);
+    var needs = place + f64_to(f64_from(a.buffer_size) * most) + 4;
+    var c: *KiranSoundData = v.data;
+    var room = c.mask + 1 - v.length;
+    var extra = 0;
+    var given = _kiran_talk_given(v);
+    while (given < c.frames && given - place + 4 <= room) {
+        if (given >= needs) {
+            if (extra == 1 || given >= needs + a.buffer_size) { break; }
+            extra = 1;
+        }
+        var more = 0;
+        if (v.key >> 40 == _KIRAN_VOICE_SPEECH) { more = _kiran_speech_step(_kiran_speech(v.work), c, place - 4); }
+        else { more = _kiran_call_step(_kiran_call(v.work), c, place - 4); }
+        given = _kiran_talk_given(v);
+        if (more <= 0) {
+            # It ends here, whatever was planned.
+            c.frames = given;
+            break;
+        }
+    }
+    return 1;
+}
+# How many frames of it are finished.
+#must_use
+fn _kiran_talk_given(v: *KiranVoice): i64 {
+    if (v.key >> 40 == _KIRAN_VOICE_SPEECH) { return _kiran_speech(v.work).given; }
+    return _kiran_call(v.work).given;
+}
+
+# Gives back what such a voice has: the mixer calls it at its end.
+fn _kiran_talk_drop(v: *KiranVoice): i64 {
+    if (v.data != 0) {
+        fl_free(v.data.samples);
+        fl_free(v.data);
+    }
+    if (v.work == 0) { return 0; }
+    if (v.key >> 40 == _KIRAN_VOICE_SPEECH) { return _kiran_speech_drop(_kiran_speech(v.work)); }
+    return _kiran_call_drop(_kiran_call(v.work));
+}
+
+# Gives a new voice what an entity is to say. Returns 1, 0 without memory, or -1 when that can't be said.
+fn _kiran_talk_begin(w: *KiranWorld, a: *KiranAudio, t: *KiranVoices, v: *KiranVoice, q: *KiranWaiting): i64 {
+    var frames: i64[1];
+    var room: i64[1];
+    var why: i64[1];
+    v.drop = &_kiran_talk_drop;
+    if (q.kind == _KIRAN_VOICE_SPEECH) {
+        var s: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, q.entity);
+        var al = _kiran_heap_open();
+        if (al == 0) { return 0; }
+        var own: *KiranOwnVoice = _kiran_voices_own(t, s.profile_name);
+        var who = own;
+        if (own == 0) { who = _kiran_speech_voice(s.of, s.profile_name); } else {
+            who = who + offsetof(KiranOwnVoice, voice);
+        }
+        _kiran_heap_close(al);
+        v.work = _kiran_speech_begin(t.engine, q.text, who, _kiran_speech_semitones(f32_to(s.pitch_shift)),
+          _kiran_speech_speed(s.rate), a.sample_rate, &frames, &room, &why);
+        _kiran_heap_free(al);
+    } else {
+        var s: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, q.entity);
+        var k = -1;
+        if (str_len(s.species_name) > 0) { k = _kiran_word_of(_KIRAN_VOICE_SPECIES, s.species_name); }
+        if (k < 0) { return -1; }
+        v.work = _kiran_call_begin(k, q.text, s.arousal, s.fatigue, kiran_entity_index(q.entity), t.calls,
+          a.sample_rate, &frames, &room, &why);
+        t.calls = t.calls + 1;
+    }
+    if (v.work == 0) {
+        if (why[0] == KIRAN_ERR_OUT_OF_MEMORY) { return 0; }
+        return -1;
+    }
+    # What is made at a time, and what a block takes of one that comes nearer as fast as can be.
+    var needs = room[0] + 8 * a.buffer_size + 16;
+    var size = 1;
+    while (size < needs) { size = size * 2; }
+    var d: *KiranSoundData = _kiran_sound_data(fl_alloc(sizeof(KiranSoundData)));
+    if (d == 0) { return 0; }
+    memset(d, 0, sizeof(KiranSoundData));
+    v.data = d;
+    d.samples = _kiran_floats_of(fl_alloc(sizeof(f32) * size));
+    if (d.samples == 0) { return 0; }
+    memset(d.samples, 0, sizeof(f32) * size);
+    d.frames = frames[0];
+    d.channels = 1;
+    d.mask = size - 1;
+    v.length = room[0];                                    # so many frames may come at once
+    v.feed = &_kiran_talk_feed;
+    return 1;
+}
+
+# How many begin in one block at most: it is where most of the work is, up to 3 ms for a howl. A pack that is to howl
+# begins one after the other, 21 ms apart.
+const _KIRAN_TALK_BEGIN = 2;
+
+# Mixes what an entity says, for one block. `on` is whether it is to speak, and the rest is as for _kiran_voice_hear.
+# Returns whether it still has something to say.
+fn _kiran_talk_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, k: *i64, kind, entity, on: bool, spatial,
+  most: f64, loud: f64): i64 {
+    var t: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
+    var key = (kind << 40) | kiran_entity_index(entity);
+    var v: *KiranVoice = _kiran_voice_seek(a, k, key, entity);
+    if (on == false) { _kiran_talk_forget(w, t, kind, entity); }
+    if (v != 0 && _kiran_saying(v.work).over == 1) {
+        _kiran_voice_end(a, k[0]);
+        v = _kiran_voice(0);
+    }
+    while (v == 0) {
+        var next = _kiran_talk_next(t, kind, entity);
+        if (next < 0) { return 0; }
+        if (t.begun >= _KIRAN_TALK_BEGIN) { return 1; }
+        t.begun = t.begun + 1;
+        v = _kiran_voice_new(a, k[0], key, entity);
+        if (v == 0) { return 1; }                          # it begins with the next block
+        var q: *KiranWaiting = _kiran_waiting(vec_get(t.waiting, next));
+        var begun = _kiran_talk_begin(w, a, t, v, q);
+        if (begun < 1) {
+            vec_remove(a.voices, k[0]);
+            _kiran_voice_free(a, v);
+            v = _kiran_voice(0);
+            if (begun == 0) { return 1; }
+            _kiran_talk_silent("this can't be said", entity, q.text);
+        }
+        _kiran_waiting_free(q);
+        vec_remove(t.waiting, next);
+    }
+    var to: f64[2];
+    _kiran_voice_hear(w, a, ears, v, spatial, most, loud, &to);
+    _kiran_voice_mix(a, v, to[0], to[1]);
+    if (_kiran_voice_on(a, v) == 0) {
+        vec_remove(a.voices, k[0]);
+        _kiran_voice_free(a, v);
+        return _kiran_talk_next(t, kind, entity) >= 0;
+    }
+    k[0] = k[0] + 1;
+    return 1;
+}
+
+# Mixes all who have something to say, and takes what they are given to say before that.
+fn _kiran_talk_all(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *KiranMixBusVolumes, k: *i64): i64 {
+    var voices: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
+    voices.begun = 0;
+    for (var i = vec_len(voices.waiting) - 1; i >= 0; i = i - 1) {
+        # Who is gone, or has no voice any more, says nothing more.
+        var q: *KiranWaiting = _kiran_waiting(vec_get(voices.waiting, i));
+        var there = kiran_get<KiranVoiceSource>(w, q.entity) != 0;
+        if (q.kind == _KIRAN_VOICE_CALL) { there = kiran_get<KiranCreatureVoiceSource>(w, q.entity) != 0; }
+        if (there == 1) { continue; }
+        _kiran_waiting_free(q);
+        vec_remove(voices.waiting, i);
+    }
+    # Without memory what couldn't be taken is lost, and the others speak.
+    var t, v = kiran_process_speech_requests(w, _kiran_as<KiranError>(0));
+    t, v = kiran_process_vocalize_requests(w, _kiran_as<KiranError>(0));
+    var q: KiranQuery;
+    var master: f64 = f32_to(a.master_volume);
+    kiran_query<KiranVoiceSource>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var s: *KiranVoiceSource = kiran_query_get<KiranVoiceSource>(&q);
+        var loud: f64 = f32_to(s.volume) * f32_to(kiran_bus_effective(buses, KIRAN_BUS_DIALOGUE)) * master;
+        s.speaking = _kiran_talk_mix(w, a, ears, k, _KIRAN_VOICE_SPEECH, q.entity, s.speaking, s.spatial,
+          f32_to(s.max_distance), loud) == 1;
+    }
+    kiran_query<KiranCreatureVoiceSource>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var s: *KiranCreatureVoiceSource = kiran_query_get<KiranCreatureVoiceSource>(&q);
+        var loud: f64 = f32_to(s.volume) * f32_to(kiran_bus_effective(buses, KIRAN_BUS_SFX)) * master;
+        s.vocalizing = _kiran_talk_mix(w, a, ears, k, _KIRAN_VOICE_CALL, q.entity, s.vocalizing, s.spatial,
+          f32_to(s.max_distance), loud) == 1;
+    }
+    return 0;
+}
+
+# ── voices in scenes ────────────────────
+
+# Fails without memory, as a handler does.
+fn _kiran_talk_no_memory(err: *KiranError): i64 {
+    var t, code = _kiran_fail_memory(err);
+    return code;
+}
+
+# Does for kiran_scene_handle what there is to do for the `voice` of an entity: with `species` it is that of an
+# animal, and else that of a figure. What the scene doesn't say is as kiran_voice_init has it, or as the game has it
+# by now.
+fn _kiran_talk_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_VOICE - _KIRAN_SCENE_WORD]);
+    var animal = 0;
+    if (d != 0) { animal = d.has >> 2 & 1; }
+    if (d == 0 || animal == 1) { kiran_remove<KiranVoiceSource>(w, one.entity, _kiran_as<KiranVoiceSource>(0)); }
+    if (d == 0 || animal == 0) {
+        kiran_remove<KiranCreatureVoiceSource>(w, one.entity, _kiran_as<KiranCreatureVoiceSource>(0));
+    }
+    if (d == 0) { return 0; }
+    if (animal == 1) { return _kiran_talk_animal(w, one, d, err); }
+    var s: KiranVoiceSource;
+    var now: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, one.entity);
+    var name: Str = str_from("");
+    if (now != 0) { name = now.profile_name; }
+    if (_kiran_word_text(d, 0) != 0) { name = _kiran_word_text(d, 0); }
+    if (kiran_voice_init(&s, name) == 0) { return _kiran_talk_no_memory(err); }
+    if (now != 0) {
+        var kept: Str = s.profile_name;
+        var of = s.of;
+        var same = str_eq(now.profile_name, name);
+        memcpy(&s, now, sizeof(KiranVoiceSource));
+        s.profile_name = kept;
+        if (same == 0) { s.of = of; }
+    }
+    if (_kiran_word_text(d, 1) != 0) {
+        var of = _kiran_word_of(_KIRAN_VOICE_OF, _kiran_word_text(d, 1));
+        if (of >= 0) { s.of = of; }
+        else { _kiran_talk_silent("nobody has such a voice", one.entity, _kiran_word_text(d, 1)); }
+    }
+    s.rate = _kiran_word_number(d, 3, 0, s.rate);
+    s.pitch_shift = _kiran_word_number(d, 4, 1, s.pitch_shift);
+    s.volume = _kiran_word_number(d, 5, 2, s.volume);
+    s.max_distance = _kiran_word_number(d, 6, 3, s.max_distance);
+    # Whoever has no place in the file is a narrator, who is heard everywhere.
+    if (now == 0 && one.placed == 0) { s.spatial = false; }
+    if ((d.has >> 7 & 1) == 1) { s.spatial = d.numbers[4] != 0.0; }
+    var t, v = kiran_set(w, one.entity, &s, err);
+    if (t == Ok) { return 0; }
+    kiran_voice_drop(&s);
+    return v;
+}
+# The same for an animal.
+fn _kiran_talk_animal(w: *KiranWorld, one: *KiranSpawned, d: *KiranWordDef, err: *KiranError): i64 {
+    var s: KiranCreatureVoiceSource;
+    var now: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, one.entity);
+    var species: Str = _kiran_word_text(d, 2);
+    if (_kiran_word_of(_KIRAN_VOICE_SPECIES, species) < 0) {
+        _kiran_talk_silent("there is no such animal with a voice", one.entity, species);
+    }
+    if (kiran_creature_init(&s, species) == 0) { return _kiran_talk_no_memory(err); }
+    if (now != 0) {
+        var kept: Str = s.species_name;
+        memcpy(&s, now, sizeof(KiranCreatureVoiceSource));
+        s.species_name = kept;
+    }
+    s.volume = _kiran_word_number(d, 5, 2, s.volume);
+    s.max_distance = _kiran_word_number(d, 6, 3, s.max_distance);
+    if (now == 0 && one.placed == 0) { s.spatial = false; }
+    if ((d.has >> 7 & 1) == 1) { s.spatial = d.numbers[4] != 0.0; }
+    s.arousal = _kiran_word_number(d, 8, 5, s.arousal);
+    s.fatigue = _kiran_word_number(d, 9, 6, s.fatigue);
+    var t, v = kiran_set(w, one.entity, &s, err);
+    if (t == Ok) { return 0; }
+    kiran_creature_drop(&s);
+    return v;
+}
+
+# Says for kiran_scene_handle_saving what the voice of an entity is by now.
+fn _kiran_talk_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var s: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, one.entity);
+    var c: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, one.entity);
+    one.def.words[KIRAN_SCENE_VOICE - _KIRAN_SCENE_WORD] = 0;
+    if (s == 0 && c == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) { return _kiran_talk_no_memory(err); }
+    # An entity can only say one of the two, and that is the figure's.
+    if (s != 0) {
+        if (str_len(s.profile_name) > 0) {
+            d.texts[0] = s.profile_name;
+            d.has = 1;
+        }
+        if (s.of != _kiran_voice_named(s.profile_name)) {
+            var said = _kiran_word_say_text(d, 1, 1, _KIRAN_VOICE_OF, s.of, one.al);
+            if (said == 0) { return _kiran_talk_no_memory(err); }
+        }
+        _kiran_word_say(d, 3, 0, s.rate, 1.0);
+        _kiran_word_say(d, 4, 1, s.pitch_shift, 0.0);
+        _kiran_word_say(d, 5, 2, s.volume, 1.0);
+        _kiran_word_say(d, 6, 3, s.max_distance, 50.0);
+        if (s.spatial == false) { d.has = d.has | 128; }
+    } else {
+        d.texts[2] = c.species_name;
+        d.has = 4;
+        _kiran_word_say(d, 5, 2, c.volume, 1.0);
+        _kiran_word_say(d, 6, 3, c.max_distance, 50.0);
+        _kiran_word_say(d, 8, 5, c.arousal, 0.0);
+        _kiran_word_say(d, 9, 6, c.fatigue, 0.0);
+        if (c.spatial == false) { d.has = d.has | 128; }
+    }
+    one.def.words[KIRAN_SCENE_VOICE - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+
+# ── the start ────────────────────
+
+# How many frames there have to be in a second. With fewer svara can't make the sounds that hiss.
+const KIRAN_VOICE_RATE_MIN = 16000;
+
+# Lets figures and animals be heard from now on, also those that a scene has from then on: what they are given by
+# kiran_speak and kiran_vocalize they say one after the other. It takes some 10 ms, as the words of a language have to
+# be made ready. A world without KiranEvents gets them. `Err` without kiran_audio_start, when that has fewer than
+# KIRAN_VOICE_RATE_MIN frames in a second, or without memory.
+fn kiran_voices_start(w: *KiranWorld, err: *KiranError): Result {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    if (a.sample_rate < KIRAN_VOICE_RATE_MIN) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
+          "voices take 16000 samples in a second or more, not ", a.sample_rate);
+    }
+    if (kiran_resource<KiranVoices>(w) != 0) { return Ok(0); }
+    if (kiran_resource<KiranEvents>(w) == 0) {
+        var events: KiranEvents;
+        if (kiran_events_init(&events) == 0) { return _kiran_fail_memory(err); }
+        var t, code = kiran_set_resource(w, &events, err);
+        if (t == Err) {
+            kiran_events_drop(&events);
+            return Err(code);
+        }
+    }
+    kiran_scene_handle(w, KIRAN_SCENE_VOICE, &_kiran_talk_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_VOICE, &_kiran_talk_saved, err)?;
+    var v: KiranVoices;
+    memset(&v, 0, sizeof(KiranVoices));
+    v.waiting = vec_new_a(fl_allocator());
+    v.own = vec_new_a(fl_allocator());
+    if (v.waiting == 0 || v.own == 0) {
+        _kiran_voices_drop(&v);
+        return _kiran_fail_memory(err);
+    }
+    v.engine = shabda_g2p_new(SHABDA_LANG_ENGLISH);
+    var t, code = kiran_set_resource(w, &v, err);
+    if (t == Err) {
+        _kiran_voices_drop(&v);
+        return Err(code);
+    }
+    a.speak = &_kiran_talk_all;
+    return Ok(0);
+}

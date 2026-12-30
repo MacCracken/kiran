@@ -1,0 +1,259 @@
+# voices.tcyr — who has a voice and what they are told to say: 1.1.0's own tests, the requests in their order, and the
+# voices as JSON.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+
+# A new world with events.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var e: KiranEvents;
+    if (kiran_events_init(&e) == 0) { return 0; }
+    var v = 0;
+    t, v = kiran_set_resource(world, &e, err);
+    return t == Ok;
+}
+# An entity that speaks.
+fn speaker(name: cstring): i64 {
+    var t, e = kiran_spawn(world, err);
+    var s: KiranVoiceSource;
+    if (kiran_voice_init(&s, str_from(name)) == 0) { return -1; }
+    var v = 0;
+    t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# One that is an animal.
+fn animal(name: cstring): i64 {
+    var t, e = kiran_spawn(world, err);
+    var s: KiranCreatureVoiceSource;
+    if (kiran_creature_init(&s, str_from(name)) == 0) { return -1; }
+    var v = 0;
+    t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+
+# rust src/voice.rs: voice_source_builder, voice_source_default, voice_as_component, doc 114
+fn test_figures() {
+    test_group("figures");
+    var s: KiranVoiceSource;
+    var right = kiran_voice_init(&s, str_from("narrator"));
+    assert(right == 1 && s.rate == 1.0 && s.pitch_shift == 0.0 && s.volume == 1.0 && s.speaking == false, "as it is");
+    assert(s.spatial == true && s.max_distance == 50.0 && s.of == KIRAN_SPEAKER_MALE, "heard from where it is");
+    kiran_voice_rate(&s, 1.2);
+    kiran_voice_pitch(&s, f32_from(-2.0));
+    kiran_voice_volume(&s, 0.8);
+    assert(str_eq_cstr(s.profile_name, "narrator") == 1 && s.rate == f32_from(1.2) && s.pitch_shift == f32_from(-2.0)
+      && s.volume == f32_from(0.8) && s.speaking == false, "as the game wants it");
+    assert(kiran_voice_of(&s, "Female") == 1 && s.of == KIRAN_SPEAKER_FEMALE && kiran_voice_of(&s, "robot") == 0
+      && s.of == KIRAN_SPEAKER_FEMALE, "a man, a woman or a child");
+    kiran_voice_drop(&s);
+    right = kiran_voice_init(&s, str_from("default"));
+    assert(right == 1 && str_eq_cstr(s.profile_name, "default") == 1 && s.rate == 1.0 && s.of == 0, "the default one");
+    kiran_voice_drop(&s);
+    right = kiran_voice_init(&s, str_from("child"));
+    assert(right == 1 && s.of == KIRAN_SPEAKER_CHILD, "whoever is called a child is one");
+    kiran_voice_drop(&s);
+    right = new_world();
+    var e = speaker("bard");
+    assert(right == 1 && kiran_get<KiranVoiceSource>(world, e) != 0, "a component");
+    fl_fail_after(0);
+    right = kiran_voice_init(&s, str_from("guard"));
+    fl_fail_after(-1);
+    assert(right == 0, "without memory there is none");
+}
+
+# rust src/voice.rs: creature_voice_builder, creature_voice_clamps, creature_voice_as_component, doc 186
+fn test_animals() {
+    test_group("animals");
+    var s: KiranCreatureVoiceSource;
+    var right = kiran_creature_init(&s, str_from("wolf"));
+    assert(right == 1 && str_eq_cstr(s.species_name, "wolf") == 1 && s.arousal == 0.0 && s.fatigue == 0.0
+      && s.volume == 1.0 && s.vocalizing == false, "calm and rested");
+    kiran_creature_arousal(&s, 0.7);
+    kiran_creature_fatigue(&s, 0.3);
+    kiran_creature_volume(&s, 0.9);
+    assert(s.arousal == f32_from(0.7) && s.fatigue == f32_from(0.3) && s.volume == f32_from(0.9)
+      && s.vocalizing == false, "as the game wants it");
+    kiran_creature_arousal(&s, 5.0);
+    kiran_creature_fatigue(&s, f32_from(-1.0));
+    assert(s.arousal == 1.0 && s.fatigue == 0.0, "from 0 to 1");
+    kiran_creature_arousal(&s, f32_from(F64_NAN));
+    assert(s.arousal != s.arousal, "what is no number stays none, as in Rust");
+    kiran_creature_drop(&s);
+    right = new_world();
+    var e = animal("cat");
+    assert(right == 1 && kiran_get<KiranCreatureVoiceSource>(world, e) != 0, "a component");
+}
+
+# rust src/voice.rs: speech_request_system, vocalize_request_system, process_requests_hands_back_text
+fn test_requests() {
+    test_group("requests");
+    var right = new_world();
+    var mute = kiran_entity(77, 0);
+    var t, v = kiran_spawn(world, err);
+    mute = v;
+    var one = speaker("narrator");
+    var other = speaker("guard");
+    var wolf = animal("wolf");
+    # One without a voice comes between them.
+    t, v = kiran_speak(world, one, str_from("hello"), err);
+    assert(t == Ok && v == 1, "somebody is to speak");
+    t, v = kiran_speak(world, mute, str_from("nothing"), err);
+    t, v = kiran_speak(world, other, str_from("Halt!"), err);
+    t, v = kiran_speak(world, one, str_from("again"), err);
+    t, v = kiran_vocalize(world, wolf, str_from("howl"), err);
+    t, v = kiran_vocalize(world, one, str_from("bark"), err);
+    t, v = kiran_process_speech_requests(world, err);
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    var a: *KiranSpeechRequest = kiran_drained<KiranSpeechRequest>(events, 0);
+    var b: *KiranSpeechRequest = kiran_drained<KiranSpeechRequest>(events, 1);
+    var c: *KiranSpeechRequest = kiran_drained<KiranSpeechRequest>(events, 2);
+    var d: *KiranSpeechRequest = kiran_drained<KiranSpeechRequest>(events, 3);
+    assert(t == Ok && v == 3, "three can");
+    assert(a.entity == one && str_eq_cstr(a.text, "hello") == 1 && b.entity == other && str_eq_cstr(b.text,
+        "Halt!") == 1
+      && c.entity == one && str_eq_cstr(c.text, "again") == 1, "in their order, with their texts");
+    assert(d.entity == mute, "and who has no voice behind them");
+    assert(kiran_get<KiranVoiceSource>(world, one).speaking && kiran_get<KiranVoiceSource>(world, other).speaking
+      && kiran_get<KiranCreatureVoiceSource>(world, wolf).vocalizing == false, "they are speaking");
+    t, v = kiran_process_vocalize_requests(world, err);
+    var h: *KiranVocalizeRequest = kiran_drained<KiranVocalizeRequest>(events, 0);
+    assert(t == Ok && v == 1 && h.entity == wolf && str_eq_cstr(h.intent, "howl") == 1
+      && kiran_get<KiranCreatureVoiceSource>(world, wolf).vocalizing, "and the wolf calls");
+    t, v = kiran_process_speech_requests(world, err);
+    assert(t == Ok && v == 0, "once");
+    assert(right == 1 && kiran_get<KiranVoiceSource>(world, one).speaking,
+      "without anybody who lets them be heard they go on");
+    # What can't be.
+    var long = alloc(KIRAN_SPEECH_MOST + 2);
+    memset(long, 97, KIRAN_SPEECH_MOST + 1);
+    var text = Str { long, KIRAN_SPEECH_MOST + 1 };
+    text.len = KIRAN_SPEECH_MOST;
+    t, v = kiran_speak(world, one, &text, err);
+    assert(t == Ok && v == 1, "a long speech");
+    text.len = KIRAN_SPEECH_MOST + 1;
+    t, v = kiran_speak(world, one, &text, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT
+      && streq(kiran_error_text(err), "a text that is spoken has 4096 bytes at most, not 4097") == 1, "a novel");
+    var u, w = kiran_world_new(err);
+    t, v = kiran_speak(w, 0, str_from("a"), err);
+    assert(t == Ok && v == 0, "nor in a world without events");
+    t, v = kiran_process_speech_requests(w, err);
+    assert(t == Ok && v == 0, "where nobody asks for anything");
+    kiran_world_free(w);
+    right = 1;
+    t = Err;
+    var n = 0;
+    while (t == Err && n < 20) {
+        fl_fail_after(n);
+        t, v = kiran_speak(world, one, str_from("more"), err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 1, "or without memory");
+}
+
+# Whether `t` and `v` are Ok and this text.
+fn is_text(t, v, want: cstring): i64 {
+    if (t == Ok && str_eq_cstr(v, want) == 1) { return 1; }
+    if (t == Ok) { println(str_data(v)); } else { println(kiran_error_text(err)); }
+    return 0;
+}
+# Whether it is Err and says this.
+fn says(t, want: cstring): i64 {
+    if (t == Err && streq(kiran_error_text(err), want) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+# Both kinds of voices as texts, and what is none.
+fn test_json() {
+    test_group("JSON");
+    var al = default_alloc();
+    var s: KiranVoiceSource;
+    var o: KiranVoiceSource;
+    var right = kiran_voice_init(&s, str_from("nar\"rator"));
+    kiran_voice_rate(&s, 1.2);
+    kiran_voice_pitch(&s, f32_from(-2.0));
+    s.speaking = true;
+    var t, v = kiran_voice_to_json(&s, al, err);
+    var want = "{\"profile_name\":\"nar\\\"rator\",\"rate\":1.2,\"pitch_shift\":-2.0,\"volume\":1.0}";
+    assert(right == 1 && is_text(t, v, want) == 1, "a voice as 1.1.0 has it");
+    t, v = kiran_voice_from_json(&o, str_from(want), err);
+    assert(t == Ok && str_eq(o.profile_name, s.profile_name) == 1 && o.rate == s.rate && o.pitch_shift == s.pitch_shift
+      && o.volume == 1.0 && o.speaking == false && o.spatial == true && o.max_distance == 50.0, "and back");
+    kiran_voice_drop(&o);
+    s.of = KIRAN_SPEAKER_FEMALE;
+    s.spatial = false;
+    s.max_distance = 80.0;
+    t, v = kiran_voice_to_json(&s, al, err);
+    want = "{\"profile_name\":\"nar\\\"rator\",\"of\":\"female\",\"rate\":1.2,\"pitch_shift\":-2.0,\"volume\":1.0,"
+        + "\"max_distance\":80.0,\"spatial\":false}";
+    assert(is_text(t, v, want) == 1, "with what 1.1.0 doesn't have");
+    t, v = kiran_voice_from_json(&o, str_from(want), err);
+    assert(t == Ok && o.of == KIRAN_SPEAKER_FEMALE && o.spatial == false && o.max_distance == 80.0, "and that back");
+    kiran_voice_drop(&o);
+    kiran_voice_drop(&s);
+    # A man who is called "female" stays one.
+    right = kiran_voice_init(&s, str_from("female"));
+    t, v = kiran_voice_to_json(&s, al, err);
+    assert(is_text(t, v, "{\"profile_name\":\"female\",\"rate\":1.0,\"pitch_shift\":0.0,\"volume\":1.0}") == 1,
+      "a woman");
+    s.of = KIRAN_SPEAKER_MALE;
+    t, v = kiran_voice_to_json(&s, al, err);
+    kiran_voice_drop(&s);
+    t, v = kiran_voice_from_json(&s, v, err);
+    assert(right == 1 && t == Ok && s.of == KIRAN_SPEAKER_MALE, "or a man of that name");
+    kiran_voice_drop(&s);
+    t, v = kiran_voice_from_json(&s, str_from("{\"profile_name\":\"a\",\"pitch_shift\":0,\"volume\":1}"), err);
+    assert(says(t, "rate has to be a number") == 1, "without a rate");
+    t, v = kiran_voice_from_json(&s, str_from("{\"rate\":1,\"pitch_shift\":0,\"volume\":1}"), err);
+    assert(says(t, "profile_name has to be a text") == 1, "without a name");
+    t, v = kiran_voice_from_json(&s, str_from("{\"profile_name\":\"a\",\"rate\":1,\"pitch_shift\":0,\"volume\":1,"
+        + "\"of\":\"robot\"}"), err);
+    assert(says(t, "of has to be one of these: male, female, child") == 1, "of a robot");
+
+    var c: KiranCreatureVoiceSource;
+    right = kiran_creature_init(&c, str_from("wolf"));
+    kiran_creature_arousal(&c, 0.5);
+    t, v = kiran_creature_to_json(&c, al, err);
+    want = "{\"species_name\":\"wolf\",\"arousal\":0.5,\"fatigue\":0.0,\"volume\":1.0}";
+    assert(right == 1 && is_text(t, v, want) == 1, "an animal as 1.1.0 has it");
+    kiran_creature_drop(&c);
+    t, v = kiran_creature_from_json(&c, str_from(want), err);
+    assert(t == Ok && str_eq_cstr(c.species_name, "wolf") == 1 && c.arousal == 0.5 && c.vocalizing == false
+      && c.spatial == true && c.max_distance == 50.0, "and back");
+    c.spatial = false;
+    c.max_distance = 200.0;
+    t, v = kiran_creature_to_json(&c, al, err);
+    want = "{\"species_name\":\"wolf\",\"arousal\":0.5,\"fatigue\":0.0,\"volume\":1.0,\"max_distance\":200.0,"
+        + "\"spatial\":false}";
+    assert(is_text(t, v, want) == 1, "with what 1.1.0 doesn't have");
+    kiran_creature_drop(&c);
+    t, v = kiran_creature_from_json(&c, str_from(want), err);
+    assert(t == Ok && c.spatial == false && c.max_distance == 200.0, "and that back");
+    kiran_creature_drop(&c);
+    t, v = kiran_creature_from_json(&c, str_from("{\"species_name\":\"wolf\",\"arousal\":\"much\",\"fatigue\":0,"
+        + "\"volume\":1}"), err);
+    assert(says(t, "arousal has to be a number") == 1, "of one that is agitated in words");
+    t, v = kiran_creature_from_json(&c, str_from("[]"), err);
+    assert(says(t, "a sound has to be a JSON object") == 1, "or of a list");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_figures();
+    test_animals();
+    test_requests();
+    test_json();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

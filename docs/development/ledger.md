@@ -26,7 +26,7 @@
 | 6.4, done | 12 of 12 | 8 of 8 |  |  |  |
 | 7.1, done | 31 of 31 | 69 of 69 |  |  |  |
 | 7.2, done | 22 of 22 | 40 of 40 |  |  |  |
-| 7.3 | 0 of 11 | 0 of 19 |  |  |  |
+| 7.3, done | 11 of 11 | 19 of 19 |  |  |  |
 | 7.4 | 0 of 5 | 0 of 9 |  |  |  |
 | 8.1 | 0 of 19 | 0 of 12 |  |  |  |
 | 8.2 | 0 of 2 | 0 of 21 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 62 of 119 | 0 of 8 |  |
-| **All** | 544 of 751 | 603 of 897 | 62 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 67 of 119 | 0 of 8 |  |
+| **All** | 555 of 751 | 622 of 897 | 67 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -694,17 +694,17 @@
 | `src/state.rs` | `state_machine_update` | 2.3 | `tests/states.tcyr:75` |
 | `src/state.rs` | `enter_and_exit_run_once_per_transition` | 2.3 | `tests/states.tcyr:128` |
 | `src/state.rs` | `doc 35` | 2.3 | `tests/states.tcyr:74` |
-| `src/voice.rs` | `voice_source_builder` | 7.3 |  |
-| `src/voice.rs` | `voice_source_default` | 7.3 |  |
-| `src/voice.rs` | `creature_voice_builder` | 7.3 |  |
-| `src/voice.rs` | `creature_voice_clamps` | 7.3 |  |
-| `src/voice.rs` | `speech_request_system` | 7.3 |  |
-| `src/voice.rs` | `vocalize_request_system` | 7.3 |  |
-| `src/voice.rs` | `voice_as_component` | 7.3 |  |
-| `src/voice.rs` | `creature_voice_as_component` | 7.3 |  |
-| `src/voice.rs` | `process_requests_hands_back_text` | 7.3 |  |
-| `src/voice.rs` | `doc 114` | 7.3 |  |
-| `src/voice.rs` | `doc 186` | 7.3 |  |
+| `src/voice.rs` | `voice_source_builder` | 7.3 | `tests/voice/voices.tcyr:37` |
+| `src/voice.rs` | `voice_source_default` | 7.3 | `tests/voice/voices.tcyr:37` |
+| `src/voice.rs` | `creature_voice_builder` | 7.3 | `tests/voice/voices.tcyr:67` |
+| `src/voice.rs` | `creature_voice_clamps` | 7.3 | `tests/voice/voices.tcyr:67` |
+| `src/voice.rs` | `speech_request_system` | 7.3 | `tests/voice/voices.tcyr:90` |
+| `src/voice.rs` | `vocalize_request_system` | 7.3 | `tests/voice/voices.tcyr:90` |
+| `src/voice.rs` | `voice_as_component` | 7.3 | `tests/voice/voices.tcyr:37` |
+| `src/voice.rs` | `creature_voice_as_component` | 7.3 | `tests/voice/voices.tcyr:67` |
+| `src/voice.rs` | `process_requests_hands_back_text` | 7.3 | `tests/voice/voices.tcyr:90` |
+| `src/voice.rs` | `doc 114` | 7.3 | `tests/voice/voices.tcyr:37` |
+| `src/voice.rs` | `doc 186` | 7.3 | `tests/voice/voices.tcyr:67` |
 | `src/world.rs` | `entity_index_generation` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `entity_id_roundtrip` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `entity_display` | 2.1 | `tests/world.tcyr:29` |
@@ -999,19 +999,19 @@
 | `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 | `src/sounds.cyr:509` |
 | `src/audio.rs` | `SoundTrigger::on_action` | 7.1 | `src/sounds.cyr:520` |
 | `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 | `src/sounds.cyr:526` |
-| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:54` |
-| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:119` |
-| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:209` |
-| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:216` |
-| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:220` |
-| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:224` |
-| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:228` |
-| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:239` |
-| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:239` |
-| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:234` |
+| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:58` |
+| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:131` |
+| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:221` |
+| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:228` |
+| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:232` |
+| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:236` |
+| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:240` |
+| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:251` |
+| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:251` |
+| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:246` |
 | `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 | `src/sounds.cyr:436` |
 | `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 | `src/sounds.cyr:451` |
-| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:119` |
+| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:131` |
 | `src/audio.rs` | `MixBus` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::default` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::json` | 7.1 | `src/sounds.cyr:25` |
@@ -1026,16 +1026,16 @@
 | `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
 | `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
 | `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:128` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:141` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:134` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:147` |
 | `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
 | `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
 | `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:157` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:168` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:163` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:174` |
 | `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
 | `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
@@ -1626,25 +1626,25 @@
 | `src/state.rs` | `StateMachine::state_count` | 2.3 | `src/states.cyr:178` |
 | `src/state.rs` | `NamedState` | 2.3 | `src/states.cyr:30` |
 | `src/state.rs` | `NamedState::json` | 2.3 | `src/states.cyr:30` |
-| `src/voice.rs` | `VoiceSource` | 7.3 |  |
-| `src/voice.rs` | `VoiceSource::json` | 7.3 |  |
-| `src/voice.rs` | `VoiceSource::new` | 7.3 |  |
-| `src/voice.rs` | `VoiceSource::with_rate` | 7.3 |  |
-| `src/voice.rs` | `VoiceSource::with_pitch_shift` | 7.3 |  |
-| `src/voice.rs` | `VoiceSource::with_volume` | 7.3 |  |
-| `src/voice.rs` | `VoiceSource::default` | 7.3 |  |
-| `src/voice.rs` | `CreatureVoiceSource` | 7.3 |  |
-| `src/voice.rs` | `CreatureVoiceSource::json` | 7.3 |  |
-| `src/voice.rs` | `CreatureVoiceSource::new` | 7.3 |  |
-| `src/voice.rs` | `CreatureVoiceSource::with_arousal` | 7.3 |  |
-| `src/voice.rs` | `CreatureVoiceSource::with_fatigue` | 7.3 |  |
-| `src/voice.rs` | `CreatureVoiceSource::with_volume` | 7.3 |  |
-| `src/voice.rs` | `SpeechRequest` | 7.3 |  |
-| `src/voice.rs` | `SpeechRequest::new` | 7.3 |  |
-| `src/voice.rs` | `VocalizeRequest` | 7.3 |  |
-| `src/voice.rs` | `VocalizeRequest::new` | 7.3 |  |
-| `src/voice.rs` | `process_speech_requests` | 7.3 |  |
-| `src/voice.rs` | `process_vocalize_requests` | 7.3 |  |
+| `src/voice.rs` | `VoiceSource` | 7.3 | `src/voices.cyr:28` |
+| `src/voice.rs` | `VoiceSource::json` | 7.3 | `src/voices.cyr:316` |
+| `src/voice.rs` | `VoiceSource::new` | 7.3 | `src/voices.cyr:48` |
+| `src/voice.rs` | `VoiceSource::with_rate` | 7.3 | `src/voices.cyr:76` |
+| `src/voice.rs` | `VoiceSource::with_pitch_shift` | 7.3 | `src/voices.cyr:82` |
+| `src/voice.rs` | `VoiceSource::with_volume` | 7.3 | `src/voices.cyr:88` |
+| `src/voice.rs` | `VoiceSource::default` | 7.3 | `src/voices.cyr:48` |
+| `src/voice.rs` | `CreatureVoiceSource` | 7.3 | `src/voices.cyr:99` |
+| `src/voice.rs` | `CreatureVoiceSource::json` | 7.3 | `src/voices.cyr:366` |
+| `src/voice.rs` | `CreatureVoiceSource::new` | 7.3 | `src/voices.cyr:116` |
+| `src/voice.rs` | `CreatureVoiceSource::with_arousal` | 7.3 | `src/voices.cyr:134` |
+| `src/voice.rs` | `CreatureVoiceSource::with_fatigue` | 7.3 | `src/voices.cyr:140` |
+| `src/voice.rs` | `CreatureVoiceSource::with_volume` | 7.3 | `src/voices.cyr:146` |
+| `src/voice.rs` | `SpeechRequest` | 7.3 | `src/voices.cyr:158` |
+| `src/voice.rs` | `SpeechRequest::new` | 7.3 | `src/voices.cyr:185` |
+| `src/voice.rs` | `VocalizeRequest` | 7.3 | `src/voices.cyr:171` |
+| `src/voice.rs` | `VocalizeRequest::new` | 7.3 | `src/voices.cyr:207` |
+| `src/voice.rs` | `process_speech_requests` | 7.3 | `src/voices.cyr:249` |
+| `src/voice.rs` | `process_vocalize_requests` | 7.3 | `src/voices.cyr:285` |
 | `src/world.rs` | `KiranError` | 1.1 | `src/error.cyr:14` |
 | `src/world.rs` | `Result` | 1.1 | `src/error.cyr:14` |
 | `src/world.rs` | `Entity` | 2.1 | `src/world.cyr:25` |
@@ -1856,11 +1856,11 @@
 | `benches/science.rs` | `science/lore/culture_profile_builder` | 11.1 |  |
 | `benches/science.rs` | `science/lore/stochastic_uniform` | 11.1 |  |
 | `benches/science.rs` | `science/lore/stochastic_normal` | 11.1 |  |
-| `benches/voice_bench.rs` | `voice/voice_source_create` | 11.1 |  |
-| `benches/voice_bench.rs` | `voice/voice_source_builder` | 11.1 |  |
-| `benches/voice_bench.rs` | `voice/creature_voice_create` | 11.1 |  |
-| `benches/voice_bench.rs` | `voice/creature_voice_builder` | 11.1 |  |
-| `benches/voice_bench.rs` | `voice/voice_insert_component` | 11.1 |  |
+| `benches/voice_bench.rs` | `voice/voice_source_create` | 11.1 | `tests/voice/talk.bcyr:3` |
+| `benches/voice_bench.rs` | `voice/voice_source_builder` | 11.1 | `tests/voice/talk.bcyr:3` |
+| `benches/voice_bench.rs` | `voice/creature_voice_create` | 11.1 | `tests/voice/talk.bcyr:3` |
+| `benches/voice_bench.rs` | `voice/creature_voice_builder` | 11.1 | `tests/voice/talk.bcyr:4` |
+| `benches/voice_bench.rs` | `voice/voice_insert_component` | 11.1 | `tests/voice/talk.bcyr:4` |
 
 ## Examples
 

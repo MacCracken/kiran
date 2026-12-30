@@ -175,7 +175,9 @@ fn happen(w: *KiranWorld, e): i64 {
         14 => { t, v = kiran_set_parent(w, e, kiran_entity(below(MOST), 0), err); }
         15 => { kiran_remove<KiranEnvironmentSound>(w, e, _kiran_as<KiranEnvironmentSound>(0)); }
         16 => { a.master_volume = part(); }
-        17 | 18 | 19 => { t = shut_in(w, e); }
+        17 => { t = shut_in(w, e); }
+        18 => { t = shut_in(w, e); }
+        19 => { t = shut_in(w, e); }
         20 => {
             var wall: KiranWall;
             if (below(2) == 0) {
@@ -186,14 +188,8 @@ fn happen(w: *KiranWorld, e): i64 {
             kiran_wall_size(&wall, any(8.0), any(5.0), any(2.0));
             t, v = kiran_set(w, e, &wall, err);
         }
-        21 | 22 => {
-            var door: KiranDoor;
-            kiran_door_init(&door, any(3.0), any(3.0));
-            if (below(3) == 0) { for (var k = 0; k < 3; k += 1) { door.normal[k] = any(1.0); } }
-            if (below(5) == 0) { door.room_a = kiran_entity(below(MOST), 0); }
-            door.open = part();
-            t, v = kiran_set(w, e, &door, err);
-        }
+        21 => { t = open_door(w, e); }
+        22 => { t = open_door(w, e); }
         23 => {
             var from: KiranAcousticSource;
             kiran_source_cardioid(&from, any(1.0), any(1.0), any(1.0), any(120.0));
@@ -206,11 +202,8 @@ fn happen(w: *KiranWorld, e): i64 {
             of.walls = below(4) > 0;
             of.shifts = below(4) > 0;
         }
-        25 | 26 => {
-            # Somebody goes on, for some pictures.
-            var at: *KiranTransform = kiran_get<KiranTransform>(w, e);
-            if (at != 0) { kiran_transform_move(at, any(3.0), any(1.0), any(3.0)); }
-        }
+        25 => { go_on(w, e); }
+        26 => { go_on(w, e); }
         27 => { kiran_remove<KiranRoom>(w, e, _kiran_as<KiranRoom>(0)); }
         28 => { kiran_remove<KiranDoor>(w, e, _kiran_as<KiranDoor>(0)); }
         _ => {
@@ -272,6 +265,23 @@ fn furnish(w: *KiranWorld): i64 {
     t, v = kiran_audio_give(a, str_from("a"), p, 400, 1, 16000, err);
     fl_free(p);
     return right;
+}
+
+# Gives somebody a door, any.
+fn open_door(w: *KiranWorld, e): i64 {
+    var door: KiranDoor;
+    kiran_door_init(&door, any(3.0), any(3.0));
+    if (below(3) == 0) { for (var k = 0; k < 3; k += 1) { door.normal[k] = any(1.0); } }
+    if (below(5) == 0) { door.room_a = kiran_entity(below(MOST), 0); }
+    door.open = part();
+    var t, v = kiran_set(w, e, &door, err);
+    return t;
+}
+# Lets somebody go on, for some pictures.
+fn go_on(w: *KiranWorld, e): i64 {
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, e);
+    if (at == 0) { return 0; }
+    return kiran_transform_move(at, any(3.0), any(1.0), any(3.0));
 }
 
 # Several things happen to one of them, any.

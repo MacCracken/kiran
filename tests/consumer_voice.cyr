@@ -1,0 +1,76 @@
+# consumer_voice.cyr — a program that takes all that is needed for voices: hisab, the core, abaco, dhvani and the
+# bundle for audio, what speech and calls are made with, and the one for voices. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/goonj.cyr"
+include "lib/naad.cyr"
+include "lib/svara.cyr"
+include "lib/varna.cyr"
+include "lib/shabdakosh.cyr"
+include "lib/shabda.cyr"
+include "lib/prani.cyr"
+include "lib/kiran-voice.cyr"
+
+const FRAMES = 800;
+
+# An address as f32s.
+fn floats(p): *f32 { return p; }
+
+const LEVEL = "name = \"Gate\"\n[[entities]]\nname = \"Guard\"\nposition = [2, 0, 0]\nvoice = { profile = \"guard\" }\n"
+    + "[[entities]]\nname = \"Wolf\"\nposition = [-2, 0, 0]\nvoice = { species = \"wolf\" }\n"
+    + "[[entities]]\nname = \"Me\"\n";
+
+# Ends with 0 when a guard is heard on the right until he has spoken, and then a wolf on the left.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var out: *f32 = floats(alloc(8 * FRAMES));
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_start(world, 48000, err);
+    if (t == Err) { return 1; }
+    t, v = kiran_voices_start(world, err);
+    if (t == Err) { return 2; }
+    var scene = 0;
+    t, scene = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err);
+    if (t == Err) { return 3; }
+    var roots = 0;
+    t, roots = kiran_scene_spawn(world, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { return 4; }
+    kiran_scene_free(scene);
+    kiran_audio_set_listener(kiran_resource_mut<KiranAudio>(world), vec_get(roots, 2));
+    var guard = vec_get(roots, 0);
+    var wolf = vec_get(roots, 1);
+    for (var k = 0; k < 2; k += 1) {
+        if (k == 0) { t, v = kiran_speak(world, guard, str_from("Halt! Who goes there?"), err); }
+        else { t, v = kiran_vocalize(world, wolf, str_from("howl"), err); }
+        if (t == Err) { return 5; }
+        var left: f64 = 0.0;
+        var right: f64 = 0.0;
+        var many = 0;
+        var goes = 1;
+        while (goes == 1 && many < 600) {
+            t, v = kiran_audio_render(world, out, FRAMES, err);
+            for (var i = 0; i < FRAMES; i += 1) {
+                left = left + f32_to(out[2 * i]) * f32_to(out[2 * i]);
+                right = right + f32_to(out[2 * i + 1]) * f32_to(out[2 * i + 1]);
+            }
+            many = many + 1;
+            goes = kiran_get<KiranVoiceSource>(world, guard).speaking
+            || kiran_get<KiranCreatureVoiceSource>(world, wolf).vocalizing;
+        }
+        if (many < 40 || many >= 600) { return 6; }
+        if (k == 0 && (right > 1.0 && right > 100.0 * left) == false) { return 7; }
+        if (k == 1 && (left > 1.0 && left > 100.0 * right) == false) { return 8; }
+    }
+    kiran_world_free(world);
+    println("a guard speaks, and a wolf answers");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

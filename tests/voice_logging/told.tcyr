@@ -1,0 +1,73 @@
+# told.tcyr — what voices tell: requests that were taken, one for somebody without a voice, and what can't be said.
+
+var line: u8[1024];
+var before: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write of voices, and the line before it.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 13 || memeq(msg, "kiran::voice:", 13) == 0) { return 0; }
+    memcpy(&before, &line, 1024);
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+# Whether this is what was told last, and the so many-th line.
+fn said(n, text: cstring): i64 {
+    if (told == n && streq(&line, text) == 1) { return 1; }
+    fmt_int(told);
+    print(" ", 1);
+    println(&line);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what voices tell");
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var v = 0;
+    t, v = kiran_audio_start(w, 16000, &err);
+    t, v = kiran_voices_start(w, &err);
+    assert(t == Ok && told == 0, "nothing at first");
+    var mute = 0;
+    t, mute = kiran_spawn(w, &err);
+    var one = 0;
+    t, one = kiran_spawn(w, &err);
+    var s: KiranVoiceSource;
+    var c: KiranCreatureVoiceSource;
+    var made = kiran_voice_init(&s, str_from("guard")) & kiran_creature_init(&c, str_from("snake"));
+    t, v = kiran_set(w, one, &s, &err);
+    t, v = kiran_set(w, one, &c, &err);
+    t, v = kiran_process_speech_requests(w, &err);
+    assert(made == 1 && told == 0, "nor without requests");
+    t, v = kiran_speak(w, mute, str_from("a"), &err);
+    t, v = kiran_process_speech_requests(w, &err);
+    assert(said(1, "kiran::voice: speech request for entity without VoiceSource entity=0v0") == 1,
+      "somebody without a voice");
+    t, v = kiran_speak(w, one, str_from("..."), &err);
+    t, v = kiran_speak(w, one, str_from(" "), &err);
+    t, v = kiran_process_speech_requests(w, &err);
+    assert(said(2, "kiran::voice: processed speech requests count=2") == 1, "how many were taken");
+    t, v = kiran_vocalize(w, mute, str_from("a"), &err);
+    t, v = kiran_vocalize(w, one, str_from("howl"), &err);
+    t, v = kiran_process_vocalize_requests(w, &err);
+    assert(said(4, "kiran::voice: processed vocalize requests count=1") == 1
+      && streq(&before, "kiran::voice: vocalize request for entity without CreatureVoiceSource entity=0v0") == 1,
+      "of animals as well");
+    var out: *f32 = _kiran_floats_of(alloc(8 * 16000));
+    for (var i = 0; i < 16; i += 1) { t, v = kiran_audio_render(w, out, 1000, &err); }
+    assert(said(6, "kiran::voice: this can't be said entity=1v0 text= ") == 1
+      && streq(&before, "kiran::voice: this can't be said entity=1v0 text=howl") == 1,
+      "a howl of a snake at once, and an empty text when it is its turn");
+    kiran_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

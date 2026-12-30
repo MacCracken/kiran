@@ -1,0 +1,593 @@
+# talk.tcyr — figures and animals that are heard in a world: one text after the other, cut off, from where they are,
+# however the sound is fetched; voices of the game's own; and voices in level files.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var audio: *KiranAudio = 0;
+var out: *f32 = 0;                                         # what was rendered: left and right
+var made = 0;                                              # how many frames of it
+var roots = 0;
+
+const RATE = 48000;
+const MOST = 960000;
+
+# A new world in which somebody listens at (0, 0, 0) and voices are heard.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, RATE, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    t, v = kiran_voices_start(world, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    kiran_audio_set_listener(audio, spawn(0.0, 0.0));
+    made = 0;
+    return t == Ok;
+}
+# An entity at a place.
+fn spawn(x: f32, z: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, 0.0, z);
+    var v = 0;
+    t, v = kiran_set(world, e, &at, err);
+    return e;
+}
+# Somebody there who speaks.
+fn speaker(name: cstring, x: f32, z: f32): i64 {
+    var e = spawn(x, z);
+    var s: KiranVoiceSource;
+    if (kiran_voice_init(&s, str_from(name)) == 0) { return -1; }
+    var t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# An animal there.
+fn animal(name: cstring, x: f32, z: f32): i64 {
+    var e = spawn(x, z);
+    var s: KiranCreatureVoiceSource;
+    if (kiran_creature_init(&s, str_from(name)) == 0) { return -1; }
+    var t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# Its voice.
+fn voice(e): *KiranVoiceSource { return kiran_get<KiranVoiceSource>(world, e); }
+# That of an animal.
+fn throat(e): *KiranCreatureVoiceSource { return kiran_get<KiranCreatureVoiceSource>(world, e); }
+# Gives somebody something to say.
+fn say(e, text: cstring): i64 {
+    var t, v = kiran_speak(world, e, str_from(text), err);
+    return t == Ok;
+}
+# And an animal something to call.
+fn call(e, what: cstring): i64 {
+    var t, v = kiran_vocalize(world, e, str_from(what), err);
+    return t == Ok;
+}
+# Makes n frames more.
+fn go(n): i64 {
+    if (made + n > MOST) { made = 0; }
+    var t, v = kiran_audio_render(world, out + 2 * made, n, err);
+    made = made + n;
+    if (t == Err) { return -1; }
+    return v;
+}
+# Goes on until somebody has said everything, in steps of 800 frames. Returns how many frames that took.
+fn finish(e): i64 {
+    var n = 0;
+    while (n < 800000) {
+        go(800);
+        n = n + 800;
+        if (voice(e) != 0) { if (voice(e).speaking == false) { return n; } } elif (throat(e).vocalizing == false) {
+            return n;
+        }
+    }
+    return -1;
+}
+# How loud the last n frames were on one side, as the root of their mean square.
+fn loud(side, n): f64 {
+    var sum: f64 = 0.0;
+    for (var i = made - n; i < made; i += 1) { sum = sum + f32_to(out[2 * i + side]) * f32_to(out[2 * i + side]); }
+    return f64_sqrt(sum / f64_from(n));
+}
+# Whether somebody is saying this.
+fn says(e, want: cstring): i64 {
+    var text = kiran_voice_text(world, e);
+    if (text == 0) { return 0; }
+    return str_eq_cstr(text, want);
+}
+# Whether two numbers are as near as `by` parts of the second.
+fn like(a: f64, b: f64, by: f64): i64 {
+    if (f64_abs(a - b) <= f64_abs(b) * by) { return 1; }
+    fmt_float(a, 5);
+    print(" for ", 5);
+    fmt_float(b, 5);
+    println("");
+    return 0;
+}
+
+# Who has something to say says it, and one thing after the other.
+fn test_order() {
+    test_group("one after the other");
+    var right = new_world();
+    var e = speaker("guard", 1.0, 0.0);
+    assert(right == 1 && kiran_voice_text(world, e) == 0, "at first nobody speaks");
+    say(e, "Halt!");
+    go(1);
+    assert(voice(e).speaking && says(e, "Halt!"), "then somebody does");
+    var one = finish(e);
+    assert(one > 10000 && loud(0, 800) == 0.0 && kiran_voice_text(world, e) == 0, "until it is said");
+    say(e, "Who goes there?");
+    var other = finish(e);
+    # Both at once are as long as one after the other.
+    say(e, "Halt!");
+    say(e, "Who goes there?");
+    go(1024);
+    assert(says(e, "Halt!"), "the first comes first");
+    var all = 1024;
+    while (says(e, "Halt!") == 1) {
+        go(800);
+        all = all + 800;
+    }
+    assert(voice(e).speaking && says(e, "Who goes there?"), "and then the second");
+    all = all + finish(e);
+    assert(all > one + other - 4000 && all < one + other + 4000, "that takes as long as both");
+    # Two people speak at the same time.
+    var friend = speaker("friend", f32_from(-1.0), 0.0);
+    say(e, "Good morning.");
+    say(friend, "Good morning.");
+    go(1024);
+    assert(voice(e).speaking && voice(friend).speaking, "two at once");
+    finish(e);
+    finish(friend);
+    # Animals as well.
+    var dog = animal("dog", 0.0, 2.0);
+    call(dog, "bark");
+    call(dog, "bark");
+    call(dog, "alarm");
+    go(800);
+    assert(throat(dog).vocalizing, "a dog barks");
+    all = 800 + finish(dog);
+    # One of prani's barks is 0.15 seconds, 0.7 times as long when it is an alarm, and each begins with a block.
+    assert(all > 3 * 5040 && all < 3 * 5040 + 4 * 1024 + 1600, "three times");
+}
+
+# Cut off, and told something else.
+fn test_off() {
+    test_group("cut off");
+    var right = new_world();
+    var e = speaker("guard", 1.0, 0.0);
+    say(e, "The king has closed this gate until the morning, and nobody may pass.");
+    say(e, "Not even you.");
+    go(24000);
+    var before: f64 = loud(1, 4000);
+    voice(e).speaking = false;
+    go(4096);
+    assert(before > 0.005 && loud(1, 1000) == 0.0 && kiran_voice_text(world, e) == 0, "at once");
+    go(48000);
+    assert(loud(1, 48000) == 0.0 && voice(e).speaking == false, "what was to come is forgotten");
+    # Of two who speak only the one.
+    var friend = speaker("friend", f32_from(-1.0), 0.0);
+    say(e, "The king has closed this gate until the morning, and nobody may pass.");
+    say(friend, "The king has closed this gate until the morning, and nobody may pass.");
+    go(24000);
+    voice(friend).speaking = false;
+    go(4096);
+    assert(voice(e).speaking && kiran_voice_text(world, friend) == 0 && loud(0, 1000) < 0.05 * loud(1, 1000),
+      "one of two");
+    voice(e).speaking = false;
+    go(4096);
+    # In the same frame something else.
+    say(e, "The king has closed this gate until the morning, and nobody may pass.");
+    say(e, "Not even you.");
+    go(24000);
+    voice(e).speaking = false;
+    say(e, "Halt!");
+    go(1100);
+    assert(voice(e).speaking && says(e, "Halt!"), "or for something else");
+    var rest = finish(e);
+    assert(rest > 10000 && rest < 40000, "which is all that is said then");
+    # No jump where it is cut off: no two samples are farther from each other than in speech.
+    say(e, "Aaah");
+    go(6000);
+    var most: f64 = 0.0;
+    for (var i = made - 4000; i < made; i += 1) {
+        most = f64_max(most, f64_abs(f32_to(out[2 * i + 1]) - f32_to(out[2 * i - 1])));
+    }
+    voice(e).speaking = false;
+    go(4096);
+    var jump: f64 = 0.0;
+    for (var i = made - 4096; i < made; i += 1) {
+        jump = f64_max(jump, f64_abs(f32_to(out[2 * i + 1]) - f32_to(out[2 * i - 1])));
+    }
+    assert(most > 0.001 && jump <= 1.5 * most, "it fades");
+    # Whoever is gone says nothing more, and what they were going to say is gone with them.
+    say(e, "The king has closed this gate until the morning.");
+    say(e, "Not even you.");
+    go(12000);
+    var t, v = kiran_despawn(world, e, err);
+    go(4096);
+    var voices: *KiranVoices = kiran_resource_mut<KiranVoices>(world);
+    assert(right == 1 && loud(1, 1000) == 0.0 && vec_len(voices.waiting) == 0 && vec_len(audio.voices) == 0, "gone");
+    # And who loses the voice.
+    e = speaker("guard", 1.0, 0.0);
+    say(e, "The king has closed this gate.");
+    say(e, "Not even you.");
+    go(12000);
+    kiran_remove<KiranVoiceSource>(world, e, _kiran_as<KiranVoiceSource>(0));
+    go(4096);
+    assert(loud(1, 1000) == 0.0 && vec_len(voices.waiting) == 0, "or without a voice");
+}
+
+# Where it comes from, how loud and on which bus.
+fn test_place() {
+    test_group("from where they are");
+    var right = new_world();
+    var e = speaker("guard", 10.0, 0.0);
+    say(e, "Aaah");
+    go(6000);
+    var near: f64 = loud(1, 4000);
+    assert(near > 0.01 && loud(0, 4000) < 0.05 * near, "on the right");
+    finish(e);
+    e = speaker("guard", 25.0, 0.0);
+    say(e, "Aaah");
+    go(6000);
+    # In a straight line until 50 metres: 0.5 for 0.8. It begins with a block, so it isn't the same part of it.
+    assert(like(loud(1, 4000), near * 0.625, 0.05) == 1, "quieter from farther away");
+    voice(e).volume = 0.5;
+    finish(e);
+    say(e, "Aaah");
+    go(6000);
+    assert(like(loud(1, 4000), near * 0.3125, 0.05) == 1, "or because it speaks more quietly");
+    finish(e);
+    # A narrator is everywhere.
+    var teller = speaker("guard", 500.0, 0.0);
+    voice(teller).spatial = false;
+    say(teller, "Aaah");
+    go(6000);
+    assert(like(loud(0, 4000), loud(1, 4000), 0.0) == 1 && like(loud(1, 4000), near / 0.8, 0.05) == 1, "or everywhere");
+    finish(teller);
+    # Speech is dialogue, and animals are effects.
+    var buses: KiranMixBusVolumes;
+    kiran_bus_init(&buses);
+    kiran_bus_mute(&buses, KIRAN_BUS_DIALOGUE);
+    var t, v = kiran_set_resource(world, &buses, err);
+    say(teller, "Aaah");
+    var wolf = animal("wolf", 1.0, 0.0);
+    go(6000);
+    assert(loud(0, 4000) == 0.0 && voice(teller).speaking, "without dialogue nobody is heard to speak");
+    call(wolf, "howl");
+    go(24000);
+    assert(loud(1, 4000) > 0.01, "but a wolf is");
+    # Who comes near in the middle of a sentence is heard from there on, as if they had been heard all the time.
+    kiran_bus_init(kiran_resource_mut<KiranMixBusVolumes>(world));
+    right = new_world();
+    var far = speaker("guard", 1000.0, 0.0);
+    var close = speaker("guard", 5.0, 0.0);
+    say(far, "The king has closed this gate until the morning, and nobody may pass.");
+    go(48000);
+    assert(loud(1, 48000) == 0.0 && voice(far).speaking, "far away nobody hears it");
+    kiran_transform_move(kiran_get<KiranTransform>(world, far), 5.0, 0.0, 0.0);
+    var rest = 48000 + finish(far);
+    say(close, "The king has closed this gate until the morning, and nobody may pass.");
+    var whole = finish(close);
+    assert(right == 1 && rest > whole - 1000 && rest < whole + 1000, "but it is said at the same speed");
+}
+
+# How much is fetched at a time changes nothing, nor how long a block is, but for when it begins.
+fn test_pieces() {
+    test_group("in pieces");
+    var was: *f32 = _kiran_floats_of(alloc(8 * 96000));
+    var right = 1;
+    for (var k = 0; k < 2; k += 1) {
+        right = right & new_world();
+        var e = speaker("guard", 3.0, 2.0);
+        var wolf = animal("wolf", f32_from(-4.0), 1.0);
+        say(e, "Who goes there?");
+        say(e, "Halt!");
+        call(wolf, "howl");
+        call(wolf, "growl");
+        if (k == 0) {
+            go(96000);
+            memcpy(was, out, 8 * 96000);
+            continue;
+        }
+        var some = 1;
+        while (made < 96000) {
+            some = some * 7 % 2003 + 1;
+            if (some > 96000 - made) { some = 96000 - made; }
+            go(some);
+        }
+    }
+    for (var i = 0; i < 2 * 96000 && right == 1; i += 1) { right = was[i] == out[i]; }
+    assert(right == 1, "the same to the last bit");
+    # What comes nearer is heard higher, as every sound is: with a shift by hand.
+    right = new_world();
+    var e = speaker("guard", 3.0, 0.0);
+    say(e, "The king has closed this gate until the morning.");
+    var usual = finish(e);
+    say(e, "The king has closed this gate until the morning.");
+    var n = 0;
+    while (voice(e).speaking || n == 0) {
+        go(1024);
+        n = n + 1024;
+        for (var i = 0; i < vec_len(audio.voices); i += 1) { _kiran_voice(vec_get(audio.voices, i)).shift = 1.25; }
+    }
+    assert(right == 1 && like(f64_from(n) * 1.25, f64_from(usual), 0.03) == 1, "and it takes as much less time");
+}
+
+# Voices of the game's own, and other languages.
+fn test_own() {
+    test_group("voices of the game's own");
+    var right = new_world();
+    var deep = svara_voice_with_f0(svara_voice_new_male(), 60.0);
+    var t, v = kiran_voices_profile(world, str_from("giant"), deep, err);
+    var voices: *KiranVoices = kiran_resource_mut<KiranVoices>(world);
+    var own: *KiranOwnVoice = _kiran_voices_own(voices, str_from("giant"));
+    assert(t == Ok && own != 0 && vec_len(voices.own) == 1, "one under a name");
+    t, v = kiran_voices_profile(world, str_from("giant"), svara_voice_with_f0(svara_voice_new_male(), 50.0), err);
+    var at = own;
+    var f0: f64 = SvVoiceProfile_base_f0(at + offsetof(KiranOwnVoice, voice));
+    assert(t == Ok && vec_len(voices.own) == 1 && f0 == 50.0, "or another in its place");
+    var e = speaker("giant", 1.0, 0.0);
+    say(e, "Aaah");
+    go(800);
+    var work: *KiranSpeech = _kiran_speech(_kiran_voice(vec_get(audio.voices, 0)).work);
+    f0 = SvVoiceProfile_base_f0(work.voice);
+    assert(right == 1 && f0 == 50.0, "is what speaks");
+    voice(e).pitch_shift = 12.0;
+    finish(e);
+    say(e, "Aaah");
+    go(800);
+    work = _kiran_speech(_kiran_voice(vec_get(audio.voices, 0)).work);
+    f0 = SvVoiceProfile_base_f0(work.voice);
+    assert(f0 == 100.0, "an octave higher");
+    var english = work.many;
+    finish(e);
+    t, v = kiran_voices_language(world, SHABDA_LANG_GERMAN, err);
+    say(e, "Guten Morgen, wer geht da?");
+    var german = finish(e);
+    assert(t == Ok && german > 40000, "in German");
+    t, v = kiran_voices_language(world, 17, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "but not in number 17");
+    var u, w = kiran_world_new(err);
+    t, v = kiran_voices_profile(w, str_from("giant"), deep, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "nor where no voice is heard");
+    t, v = kiran_voices_language(w, 0, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "in any language");
+    t, v = kiran_voices_start(w, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "that takes kiran_audio_start");
+    t, v = kiran_audio_start(w, 8000, err);
+    t, v = kiran_voices_start(w, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "at a rate that has room for an s");
+    kiran_world_free(w);
+}
+
+# What can't be said is left out, and the rest is said.
+fn test_wrong() {
+    test_group("what can't be said");
+    var right = new_world();
+    var e = speaker("guard", 1.0, 0.0);
+    say(e, "");
+    say(e, "Halt!");
+    say(e, "   ");
+    go(800);
+    assert(says(e, "Halt!"), "an empty text");
+    var rest = finish(e);
+    var snake = animal("snake", 1.0, 0.0);
+    call(snake, "howl");
+    call(snake, "sing");
+    go(800);
+    assert(right == 1 && rest > 0 && throat(snake).vocalizing == false, "a snake that howls or sings");
+    var thing = animal("teapot", 1.0, 0.0);
+    call(thing, "alarm");
+    go(800);
+    assert(throat(thing).vocalizing == false, "or a teapot");
+    voice(e).rate = 0.0;
+    say(e, "Halt!");
+    go(800);
+    assert(voice(e).speaking == false && vec_len(audio.voices) == 0, "or at no speed");
+    voice(e).rate = f32_from(F64_NAN);
+    voice(e).pitch_shift = f32_from(F64_INFINITY);
+    voice(e).volume = f32_from(F64_NAN);
+    say(e, "Halt!");
+    go(800);
+    voice(e).rate = 1.0;
+    say(e, "Halt!");
+    rest = finish(e);
+    assert(rest > 0 && loud(0, 800) == 0.0, "nor with numbers that are none");
+}
+
+# Without memory it is said later.
+fn test_memory() {
+    test_group("without memory");
+    var right = new_world();
+    var e = speaker("guard", 1.0, 0.0);
+    var dog = animal("dog", 1.0, 0.0);
+    var t = Err;
+    var v = 0;
+    say(e, "Yes, my lord.");
+    call(dog, "bark");
+    t, v = kiran_process_speech_requests(world, err);
+    t, v = kiran_process_vocalize_requests(world, err);
+    for (var n = 0; n < 30; n += 1) {
+        fl_fail_after(n);
+        go(1024);
+        fl_fail_after(-1);
+        if (n < 3) { right = right & voice(e).speaking & throat(dog).vocalizing; }
+    }
+    finish(e);
+    assert(right == 1 && loud(0, 800) == 0.0 && throat(dog).vocalizing == false, "it waits until there is some");
+    var u = Err;
+    var w = 0;
+    var tries = 0;
+    right = 1;
+    while (u == Err && tries < 60) {
+        var x, y = kiran_world_new(err);
+        x, v = kiran_audio_start(y, RATE, err);
+        fl_fail_after(tries);
+        u, w = kiran_voices_start(y, err);
+        fl_fail_after(-1);
+        if (u == Err) { right = right & (w == KIRAN_ERR_OUT_OF_MEMORY); }
+        kiran_world_free(y);
+        tries = tries + 1;
+    }
+    assert(right == 1 && u == Ok && tries > 3, "and nothing begins without");
+}
+
+# Reads a scene.
+fn load(text: Str, format): *KiranSceneDef {
+    var t, s = kiran_scene_load(str_data(text), str_len(text), format, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+# Number i of its entities.
+fn root(i): i64 { return vec_get(roots, i); }
+# Voices in level files.
+fn test_scenes() {
+    test_group("in a level");
+    var right = new_world();
+    var s: *KiranSceneDef = load(str_from("name = \"S\"\n[[entities]]\nname = \"Guard\"\nposition = [1, 0, 0]\n"
+        + "voice = { profile = \"guard\", of = \"Female\", rate = 1.1, pitch = -2, volume = 0.5 }\n"
+        + "[[entities]]\nname = \"Teller\"\nvoice = { profile = \"narrator\" }\n"
+        + "[[entities]]\nname = \"Wolf\"\nposition = [0, 0, 5]\n"
+        + "voice = { species = \"wolf pup\", arousal = 0.5, fatigue = 0.25, max_distance = 200 }\n"
+        + "[[entities]]\nname = \"Girl\"\nposition = [2, 0, 0]\nvoice = { of = \"child\" }\n"
+        + "[[entities]]\nname = \"Mute\"\n"
+        + "[[entities]]\nname = \"Crickets\"\nvoice = { species = \"cricket\" }\n"
+        + "[[entities]]\nname = \"Alex\"\nposition = [1, 0, 0]\n"
+        + "voice = { profile = \"female\", of = \"male\", spatial = false }\n"),
+      KIRAN_SCENE_TOML);
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    roots = v;
+    var guard: *KiranVoiceSource = voice(root(0));
+    assert(right == 1 && t == Ok && str_eq_cstr(guard.profile_name, "guard") == 1 && guard.of == KIRAN_SPEAKER_FEMALE
+      && guard.rate == f32_from(1.1) && guard.pitch_shift == f32_from(-2.0) && guard.volume == 0.5 && guard.spatial,
+      "a guard");
+    assert(voice(root(1)).spatial == false && str_eq_cstr(voice(root(1)).profile_name, "narrator") == 1
+      && voice(root(1)).rate == 1.0, "a narrator, who has no place, is heard everywhere");
+    var wolf: *KiranCreatureVoiceSource = throat(root(2));
+    assert(str_eq_cstr(wolf.species_name, "wolf pup") == 1 && wolf.arousal == 0.5 && wolf.fatigue == 0.25
+      && wolf.max_distance == 200.0 && wolf.spatial && voice(root(2)) == 0, "a wolf pup");
+    assert(voice(root(3)).of == KIRAN_SPEAKER_CHILD && str_len(voice(root(3)).profile_name) == 0,
+      "a girl without a name");
+    assert(voice(root(4)) == 0 && throat(root(4)) == 0, "and somebody without a voice");
+    assert(throat(root(5)).spatial == false && throat(root(5)).arousal == 0.0, "crickets that are everywhere");
+    assert(voice(root(6)).of == KIRAN_SPEAKER_MALE && voice(root(6)).spatial == false,
+      "a man whose voice is called female");
+    say(root(0), "Halt!");
+    call(root(2), "howl");
+    go(6000);
+    assert(voice(root(0)).speaking && throat(root(2)).vocalizing && loud(1, 4000) > 0.001, "are heard");
+    # Saved in both formats and read again it is the same.
+    for (var format = 0; format < 2; format += 1) {
+        t, v = kiran_scene_save(world, roots, str_from("S"), format, default_alloc(), err);
+        var again: *KiranSceneDef = _kiran_scene_def(0);
+        if (t == Ok) { again = load(v, format); } else { println(kiran_error_text(err)); }
+        var same = again != 0;
+        for (var i = 0; i < 5 && same == 1; i += 1) {
+            var a: *KiranWordDef = _kiran_word_def(_kiran_entity_def(vec_get(again.entities, i)).words[5]);
+            var b: *KiranWordDef = _kiran_word_def(_kiran_entity_def(vec_get(s.entities, i)).words[5]);
+            if (i == 1) {
+                # That somebody is heard everywhere has to be said, as a saved entity has a place.
+                same = a.has == 129 && a.numbers[4] == 0.0;
+                continue;
+            }
+            if (i == 0) {
+                # `of` is said in small letters.
+                same = a.has == b.has && str_eq_cstr(_kiran_word_text(a, 1), "female") == 1
+                && str_eq(_kiran_word_text(a, 0), _kiran_word_text(b, 0)) == 1
+                && memeq(_kiran_word_numbers(a, 0), _kiran_word_numbers(b, 0), 32) == 1;
+                continue;
+            }
+            same = _kiran_word_same(a, b);
+        }
+        assert(same == 1, "saved and read again they are the same");
+        if (again != 0) { kiran_scene_free(again); }
+    }
+    # The level changes while the game runs: what it says otherwise is otherwise, and what the game has made of the
+    # rest stays.
+    voice(root(0)).volume = 0.25;
+    voice(root(0)).speaking = true;
+    voice(root(3)).pitch_shift = 3.0;
+    var other: *KiranSceneDef = load(str_from("name = \"S\"\n[[entities]]\nname = \"Guard\"\nposition = [1, 0, 0]\n"
+        + "voice = { profile = \"male\", rate = 1.5 }\n"
+        + "[[entities]]\nname = \"Teller\"\nvoice = { species = \"crow\" }\n"
+        + "[[entities]]\nname = \"Wolf\"\nposition = [0, 0, 5]\nvoice = { profile = \"werewolf\" }\n"
+        + "[[entities]]\nname = \"Girl\"\nposition = [2, 0, 0]\nvoice = { of = \"child\" }\n"
+        + "[[entities]]\nname = \"Mute\"\nvoice = { of = \"female\" }\n"
+        + "[[entities]]\nname = \"Crickets\"\n"
+        + "[[entities]]\nname = \"Alex\"\nposition = [1, 0, 0]\nvoice = { profile = \"female\", rate = 0.5 }\n"),
+      KIRAN_SCENE_TOML);
+    t, v = kiran_scene_update(world, other, roots, default_alloc(), err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    guard = voice(root(0));
+    assert(t == Ok && str_eq_cstr(guard.profile_name, "male") == 1 && guard.of == KIRAN_SPEAKER_MALE
+      && guard.rate == 1.5
+      && guard.volume == 0.25 && guard.speaking, "another guard");
+    assert(voice(root(1)) == 0 && str_eq_cstr(throat(root(1)).species_name, "crow") == 1,
+      "a teller who is a crow by now");
+    assert(throat(root(2)) == 0 && str_eq_cstr(voice(root(2)).profile_name, "werewolf") == 1, "a wolf who speaks");
+    assert(voice(root(3)).pitch_shift == 3.0 && voice(root(3)).of == KIRAN_SPEAKER_CHILD, "a girl who is as she was");
+    assert(voice(root(4)).of == KIRAN_SPEAKER_FEMALE && throat(root(5)) == 0, "one has a voice now, and one has none");
+    # The name hasn't changed, and so the game's word on who speaks is as good as before.
+    assert(voice(root(6)).of == KIRAN_SPEAKER_MALE && voice(root(6)).rate == 0.5, "and Alex is still a man");
+    kiran_scene_free(other);
+    kiran_scene_free(s);
+}
+
+# What is wrong with a voice in a file.
+fn mistake(text: cstring): cstring {
+    var s: *KiranSceneDef = load(str_from(text), KIRAN_SCENE_TOML);
+    if (s == 0) { return kiran_error_text(err); }
+    var t, list = kiran_scene_check(s, default_alloc(), err);
+    var said: cstring = "nothing";
+    if (t == Ok && vec_len(list) > 0) { said = str_data(vec_get(list, 0)); }
+    return said;
+}
+# What kiran_scene_check says of a voice.
+fn test_mistakes() {
+    test_group("mistakes in a level");
+    assert(streq(mistake("name = \"S\"\n[[entities]]\nname = \"A\"\n"
+          + "voice = { profile = \"whoever\", of = \"male\" }\n"), "nothing") == 1,
+      "any name will do");
+    var said: cstring = mistake("name = \"S\"\n[[entities]]\nname = \"A\"\nvoice = { of = \"robot\" }\n");
+    assert(streq(said, "entity 'A': voice.of can't be robot, only: male, female, child") == 1, "of a robot");
+    said = mistake("name = \"S\"\n[[entities]]\nname = \"A\"\nvoice = { species = \"wolf\", rate = 2 }\n");
+    assert(streq(said, "entity 'A': voice.species is for an animal, and profile, of, rate and pitch are for somebody "
+        + "who speaks") == 1, "an animal that speaks");
+    said = mistake("name = \"S\"\n[[entities]]\nname = \"A\"\nvoice = { arousal = 1 }\n");
+    assert(streq(said, "entity 'A': voice.species is missing: arousal and fatigue are for an animal") == 1,
+      "agitated, but what");
+    said = mistake("name = \"S\"\n[[entities]]\nname = \"A\"\nvoice = { rate = 0 }\n");
+    assert(streq(said, "entity 'A': voice.rate has to be above 0: 0.0") == 1, "at no speed");
+    said = mistake("name = \"S\"\n[[entities]]\nname = \"A\"\nvoice = { species = \"teapot\" }\n");
+    assert(streq(said, "nothing") == 0, "a teapot");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * MOST));
+    test_order();
+    test_off();
+    test_place();
+    test_pieces();
+    test_own();
+    test_wrong();
+    test_memory();
+    test_scenes();
+    test_mistakes();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

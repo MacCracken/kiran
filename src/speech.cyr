@@ -1,0 +1,354 @@
+# speech.cyr — says a text: shabda finds how its words are spoken, and svara makes the sounds of them, one after the
+# other and only when they are about to be heard. A sentence takes some 10 ms for each second of it, and a frame of a
+# game has 16 for everything.
+#
+# UPSTREAM(L42) — how the sounds are put together is kiran's, as svara's own way speaks twice as fast as it plans to,
+# and hisses 20 dB louder than it speaks; both are on its roadmap. Here a sentence lasts as long as planned, and each
+# sound is as loud as Fletcher measured it.
+
+# What is said by a voice, or called: what every `work` of a voice begins with. `over` is 1 when it is to be cut off,
+# `text` is a copy of what was asked for, and `arena` the memory of what the libraries make of it.
+struct KiranSaying { over; text: Str; arena; }
+# An address as one.
+#inline
+fn _kiran_saying(p): *KiranSaying { return p; }
+
+# A text that is being said. `sequence` are svara's sounds for it, `many` of them, of which number `next` comes next,
+# `voice` who speaks, and `maker` what makes one after the other, `speed` times as fast and at `rate` frames a second.
+# Each goes over into the next: `least` is how many frames that takes unless one of them is shorter, `hold` how many
+# at most, and `before` how many it took the last time. `longest` is how many frames one sound has at most. `given`
+# frames are finished, and `pending` more are made that may still change.
+struct KiranSpeech {
+    over; text: Str; arena; sequence; many; next; voice; maker; speed: f64; rate: f64; least; hold; before;
+    pending; given; longest;
+}
+# An address as one.
+#inline
+fn _kiran_speech(p): *KiranSpeech { return p; }
+
+# ── whose voice ────────────────────
+
+# A number from -1 to 1 for a name, large letters or small: another one for each `k`, and always the same.
+#must_use
+fn _kiran_speech_trait(name: Str, k): f64 {
+    var h = 0xCBF29CE484222325 + k * 0x9E3779B97F4A7C15;
+    for (var i = 0; i < str_len(name); i += 1) {
+        h = (h ^ _kiran_word_small(load8(str_data(name) + i))) * 0x100000001B3;
+    }
+    h = (h ^ (h >> 32)) * 0xFF51AFD7ED558CCD;
+    h = h ^ (h >> 33);
+    return f64_from(h & 0xFFFFF) / 524287.5 - 1.0;
+}
+
+# Whether a name is one of those for the plain voices, which it doesn't vary.
+#must_use
+fn _kiran_speech_plain(name: Str): i64 {
+    if (str_len(name) == 0) { return 1; }
+    return _kiran_word_of("male, female, child, default", name) >= 0;
+}
+
+# svara's voice for a man, a woman or a child of this name: up to two semitones higher or lower, with a head and a
+# throat up to 5 % smaller or larger, and up to 0.03 breathier. From alloc().
+#must_use
+fn _kiran_speech_voice(of, name: Str): i64 {
+    var v = 0;
+    match of {
+        KIRAN_SPEAKER_FEMALE => { v = svara_voice_new_female(); }
+        KIRAN_SPEAKER_CHILD => { v = svara_voice_new_child(); }
+        _ => { v = svara_voice_new_male(); }
+    }
+    if (_kiran_speech_plain(name) == 1) { return v; }
+    var f0: f64 = SvVoiceProfile_base_f0(v);
+    var scale: f64 = SvVoiceProfile_formant_scale(v);
+    var breath: f64 = SvVoiceProfile_breathiness(v);
+    SvVoiceProfile_set_base_f0(v, f0 * _kiran_speech_semitones(2.0 * _kiran_speech_trait(name, 0)));
+    SvVoiceProfile_set_formant_scale(v, scale * (1.0 + 0.05 * _kiran_speech_trait(name, 1)));
+    SvVoiceProfile_set_breathiness(v, breath + 0.015 * (1.0 + _kiran_speech_trait(name, 2)));
+    return v;
+}
+# How many times as high so many semitones are.
+#must_use
+fn _kiran_speech_semitones(x: f64): f64 { return ganita_f64_pow_cr(2.0, x / 12.0); }
+
+# ── what is said ────────────────────
+
+# How fast somebody can speak: between a tenth and ten times as fast as by themselves. 0 for what is no speed.
+#must_use
+fn _kiran_speech_speed(rate: f32): f64 {
+    var x: f64 = f32_to(rate);
+    if ((x > 0.0) == false) { return 0.0; }
+    if (x < 0.1) { return 0.1; }
+    if (x > 10.0) { return 10.0; }
+    return x;
+}
+
+# Begins to say a text: with shabda's `engine`, by svara's voice `who`, `higher` times as high. How many frames it
+# takes goes to `frames`, and how many of them have to be kept at a time to `room`. Returns it, or 0 with the reason
+# in `why`: KIRAN_ERR_OUT_OF_MEMORY, or KIRAN_ERR_OTHER when there is nothing in it that can be said.
+#
+# UPSTREAM(L40) — shabda ends the program when it gets no memory, and svara doesn't look whether it has got some. So
+# there is room for all that they can want before they are asked: 3.2 KB for each byte of a text, says shabda.
+fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, frames: *i64, room: *i64,
+  why: *i64): *KiranSpeech {
+    why[0] = KIRAN_ERR_OUT_OF_MEMORY;
+    var s: *KiranSpeech = _kiran_speech(fl_alloc(sizeof(KiranSpeech)));
+    if (s == 0) { return s; }
+    memset(s, 0, sizeof(KiranSpeech));
+    s.text = _kiran_text_copy(text);
+    s.speed = speed;
+    s.rate = f64_from(rate);
+    var al = 0;
+    if (s.text != 0) { al = _kiran_heap_open_for(65536 + 3300 * str_len(text)); }
+    if (al == 0) {
+        _kiran_speech_drop(s);
+        return _kiran_speech(0);
+    }
+    var events: i64[1];
+    events[0] = 0;
+    var bad = shabda_convert_a(al, engine, str_data(s.text), &events);
+    _kiran_heap_close(al);
+    var many = 0;
+    if (shabda_is_err(bad) == 0 && events[0] != 0) { many = vec_len(events[0]); }
+    var right = many > 0 && speed > 0.0;
+    if (right == 1) { right = _kiran_speech_plan(s, events[0], who, higher, frames, room); }
+    _kiran_heap_free(al);
+    if (right == 1) { return s; }
+    if (right == 0) { why[0] = KIRAN_ERR_OTHER; }
+    _kiran_speech_drop(s);
+    return _kiran_speech(0);
+}
+
+# Makes the plan for these sounds, and all that saying them takes. Returns 1, 0 when svara can't say them, or -1
+# without memory.
+fn _kiran_speech_plan(s: *KiranSpeech, events, who, higher: f64, frames: *i64, room: *i64): i64 {
+    # The longest of them comes first, by how fast it is said, as that is what the memory goes by.
+    var longest: f64 = 0.0;
+    for (var i = 0; i < vec_len(events); i += 1) {
+        var long: f64 = SvPhonemeEvent_duration(vec_get(events, i));
+        if (long > longest) { longest = long; }
+    }
+    longest = longest * 2.3 / s.speed * s.rate;            # stressed, and once more for its borders
+    if ((longest < 16777216.0) == false) { return 0; }
+    s.arena = _kiran_heap_open_for(65536 + 128 * vec_len(events) + 40 * f64_to(longest));
+    if (s.arena == 0) { return -1; }
+    s.sequence = svara_sequence_new();
+    for (var i = 0; i < vec_len(events); i += 1) {
+        var long: f64 = SvPhonemeEvent_duration(vec_get(events, i));
+        if (long != 0.0) { svara_sequence_push(s.sequence, vec_get(events, i)); }
+    }
+    s.many = svara_sequence_len(s.sequence);
+    s.voice = svara_seq_voice_clone(who);
+    var f0: f64 = SvVoiceProfile_base_f0(who);
+    # With the 10 % that a stressed sound is higher, svara goes from 20 to 2,000 hertz.
+    f0 = f0 * higher;
+    if (f0 > 1800.0) { f0 = 1800.0; }
+    if ((f0 > 20.0) == false) { f0 = 20.0; }
+    SvVoiceProfile_set_base_f0(s.voice, f0);
+    # UPSTREAM(L45) — svara's vibrato stands still, at its lowest: a voice is 4 % too low by it. Without it, it is
+    # right.
+    SvVoiceProfile_set_vibrato_rate(s.voice, 0.0);
+    s.maker = svara_synthctx_new(s.voice, s.rate);
+    var right = s.many > 0 && svara_is_err(s.maker) == 0;
+    if (right == 1) { right = _kiran_speech_measure(s, frames); }
+    if (right == 1) {
+        # svara makes these when it needs them, and then it would be too late to hear that there is no memory.
+        right = svara_synthctx_ensure_buffer(s.maker, s.longest + 1) != 0
+        && svara_seq_xf_room(s.maker, 0, 2 * s.longest + s.hold + 1) != 0;
+        if (right == 0) { right = -1; }
+    }
+    _kiran_heap_close(s.arena);
+    room[0] = 2 * s.longest + s.hold;
+    return right;
+}
+
+# How long sound i is by its plan, in frames, or a number below 0 when svara can't say it.
+#must_use
+fn _kiran_speech_long(s: *KiranSpeech, events, i): i64 {
+    var e = vec_get(events, i);
+    var f0: f64 = svara_seq_stress_f0(SvVoiceProfile_base_f0(s.voice), SvPhonemeEvent_stress(e));
+    return svara_synthctx_count_for(SvPhonemeEvent_phoneme(e), f0, svara_seq_duration_at(events, i, s.speed), s.rate);
+}
+# In how many frames sound i goes over into the next one, by how long the two are. That is as svara has it, but never
+# as long as one of them.
+#must_use
+fn _kiran_speech_over(s: *KiranSpeech, events, i, one, other): i64 {
+    if (i < 0 || i + 1 >= s.many) { return 0; }
+    var n = svara_seq_crossfade_len(events, i, one, other, s.least);
+    if (n >= one) { n = one - 1; }
+    if (n >= other) { n = other - 1; }
+    if (n < 0) { return 0; }
+    return n;
+}
+
+# Works out how long all of it is, and what its sounds take at most. Returns 1, or 0 when svara can't say one of them.
+fn _kiran_speech_measure(s: *KiranSpeech, frames: *i64): i64 {
+    var events = svara_sequence_events(s.sequence);
+    s.least = svara_seq_min_crossfade_at(s.sequence, s.rate, s.speed);
+    var all = 0;
+    var last = 0;
+    for (var i = 0; i < s.many; i += 1) {
+        var n = _kiran_speech_long(s, events, i);
+        if (n < 0) { return 0; }
+        var over = _kiran_speech_over(s, events, i - 1, last, n);
+        if (over > s.hold) { s.hold = over; }
+        if (n > s.longest) { s.longest = n; }
+        all = all + n;
+        last = n;
+    }
+    s.longest = s.longest + s.hold + 1;
+    frames[0] = all;
+    return all > 0;
+}
+
+# Makes the next sound, and puts all that is finished then into `d`. Each is made longer by half of the time in which
+# it goes over into its neighbours, so that this lies around the border between the two, and nothing gets shorter. Of
+# what is over before frame `from` nobody hears anything, so that is silence there, and costs nothing. Returns 1, 0
+# when there is no more, or -1 when svara can't.
+#
+# UPSTREAM(L40) — a step of svara_sequence_stream, which only makes a whole sentence at a time.
+fn _kiran_speech_step(s: *KiranSpeech, d: *KiranSoundData, from): i64 {
+    if (s.next >= s.many) { return 0; }
+    var i = s.next;
+    var events = svara_sequence_events(s.sequence);
+    var n = _kiran_speech_long(s, events, i);
+    var after = 0;
+    if (i + 1 < s.many) { after = _kiran_speech_over(s, events, i, n, _kiran_speech_long(s, events, i + 1)); }
+    n = n + (s.before - s.before / 2) + after / 2;
+    var al = _kiran_heap_again(s.arena);
+    var made = svara_seq_xf_room(s.maker, s.pending, s.pending + n);
+    var right = 1;
+    if (s.given + s.pending + n <= from) { svara_formant_zero_buf(svara_synthctx_buffer(s.maker), n); } else {
+        right = _kiran_speech_sound(s, events, i, n);
+    }
+    _kiran_heap_close(al);
+    if (right == 0 || made == 0) { return -1; }
+    var p = svara_seq_xf_segment(made, s.pending, s.given, svara_synthctx_buffer(s.maker), n, i, s.many, s.before,
+      after);
+    # The next one may still reach back by `hold` frames.
+    var ready = p - s.hold;
+    if (i + 1 == s.many) { ready = p; }
+    if (ready < 0) { ready = 0; }
+    var x: *f64 = _kiran_f64s(made);
+    for (var k = 0; k < ready; k += 1) { d.samples[(s.given + k) & d.mask] = f32_from(x[k]); }
+    for (var k = ready; k < p; k += 1) { x[k - ready] = x[k]; }
+    s.given = s.given + ready;
+    s.pending = p - ready;
+    s.before = after;
+    s.next = i + 1;
+    return 1;
+}
+# Lets svara make sound i, into its buffer, n frames long, and as loud as it is in speech. Returns 1, or 0 when it
+# can't.
+fn _kiran_speech_sound(s: *KiranSpeech, events, i, n): i64 {
+    if (n == 0) { return 1; }
+    var e = vec_get(events, i);
+    var phoneme = SvPhonemeEvent_phoneme(e);
+    var stress = SvPhonemeEvent_stress(e);
+    var voice: i64[sizeof(SvVoiceProfile) / 8];
+    var nose: i64[sizeof(SvNasalization) / 8];
+    var who = svara_voice_copy_into(s.voice, &voice);
+    SvVoiceProfile_set_base_f0(who, svara_seq_stress_f0(SvVoiceProfile_base_f0(s.voice), stress));
+    # A vowel before a sound through the nose goes through it as well.
+    var through = 0;
+    var class = svara_phoneme_class(phoneme);
+    var vowel = class == SVARA_CLASS_VOWEL || class == SVARA_CLASS_DIPHTHONG;
+    if (vowel == 1 && i + 1 < s.many) {
+        through = svara_nasalization_for_nasal_into(SvPhonemeEvent_phoneme(vec_get(events, i + 1)), &nose);
+    }
+    # Half a frame more, so that no rounding makes it one less.
+    var long: f64 = (f64_from(n) + 0.5) / s.rate;
+    var made = svara_synthctx_synthesize_toned(s.maker, phoneme, who, long, through, SvPhonemeEvent_tone(e));
+    if (made != n) { return 0; }
+    var x: *f64 = _kiran_f64s(svara_synthctx_buffer(s.maker));
+    var sum: f64 = 0.0;
+    for (var k = 0; k < n; k += 1) { sum = sum + x[k] * x[k]; }
+    if ((sum > 0.0) == false) { return 1; }
+    var power: f64 = _kiran_speech_power(phoneme, class);
+    if (vowel == 1 && stress != SVARA_STRESS_PRIMARY) {
+        power = power / 3.5;
+        # Half way between the two, in decibels.
+        if (stress == SVARA_STRESS_SECONDARY) { power = power * 1.8708286933869707; }
+    }
+    var by: f64 = _KIRAN_SPEECH_LOUD * f64_sqrt(power / 680.0 / (sum / f64_from(n)));
+    for (var k = 0; k < n; k += 1) { x[k] = x[k] * by; }
+    return 1;
+}
+
+# How loud the loudest vowel is, as the root of its mean square: peaks go up to some four times that.
+const _KIRAN_SPEECH_LOUD = 0.15;
+
+# How much power a sound has in speech, 680 for the loudest: Harvey Fletcher, Speech and Hearing (1929), table X on
+# page 74. He says there that a diphthong has about that of its two vowels, and a stressed vowel three or four times
+# that of another one. He has no h, w and y, for which those are taken that are made alike, and none that English
+# doesn't have: these have that of others of their class.
+#must_use
+fn _kiran_speech_power(phoneme, class): f64 {
+    match phoneme {
+        SVARA_PH_VOWEL_A => { return 600.0; }
+        SVARA_PH_VOWEL_OPEN_A => { return 600.0; }
+        SVARA_PH_VOWEL_OPEN_O => { return 680.0; }
+        SVARA_PH_VOWEL_CUP_V => { return 510.0; }
+        SVARA_PH_VOWEL_SCHWA => { return 510.0; }
+        SVARA_PH_VOWEL_ASH => { return 490.0; }
+        SVARA_PH_VOWEL_O => { return 470.0; }
+        SVARA_PH_DIPH_OU => { return 470.0; }
+        SVARA_PH_VOWEL_NEAR_U => { return 460.0; }
+        SVARA_PH_VOWEL_E => { return 370.0; }
+        SVARA_PH_DIPH_EI => { return 370.0; }
+        SVARA_PH_VOWEL_OPEN_E => { return 350.0; }
+        SVARA_PH_VOWEL_U => { return 310.0; }
+        SVARA_PH_VOWEL_NEAR_I => { return 260.0; }
+        SVARA_PH_VOWEL_I => { return 220.0; }
+        SVARA_PH_VOWEL_LONG_I => { return 220.0; }
+        SVARA_PH_DIPH_AI => { return 430.0; }
+        SVARA_PH_DIPH_AU => { return 530.0; }
+        SVARA_PH_DIPH_OI => { return 470.0; }
+        SVARA_PH_VOWEL_BIRD => { return 210.0; }
+        SVARA_PH_APPROX_R => { return 210.0; }
+        SVARA_PH_APPROX_W => { return 210.0; }
+        SVARA_PH_APPROX_J => { return 210.0; }
+        SVARA_PH_LATERAL_L => { return 100.0; }
+        SVARA_PH_FRIC_SH => { return 80.0; }
+        SVARA_PH_NASAL_NG => { return 73.0; }
+        SVARA_PH_NASAL_M => { return 52.0; }
+        SVARA_PH_AFFR_CH => { return 42.0; }
+        SVARA_PH_NASAL_N => { return 36.0; }
+        SVARA_PH_AFFR_J => { return 23.0; }
+        SVARA_PH_FRIC_ZH => { return 20.0; }
+        SVARA_PH_FRIC_Z => { return 16.0; }
+        SVARA_PH_FRIC_S => { return 16.0; }
+        SVARA_PH_PLOSIVE_T => { return 15.0; }
+        SVARA_PH_PLOSIVE_G => { return 15.0; }
+        SVARA_PH_PLOSIVE_K => { return 13.0; }
+        SVARA_PH_FRIC_V => { return 12.0; }
+        SVARA_PH_FRIC_DH => { return 11.0; }
+        SVARA_PH_PLOSIVE_B => { return 7.0; }
+        SVARA_PH_PLOSIVE_D => { return 7.0; }
+        SVARA_PH_TAP_FLAP => { return 7.0; }
+        SVARA_PH_PLOSIVE_P => { return 6.0; }
+        SVARA_PH_GLOTTAL_STOP => { return 6.0; }
+        SVARA_PH_FRIC_F => { return 5.0; }
+        SVARA_PH_FRIC_H => { return 5.0; }
+        SVARA_PH_FRIC_GLOTTAL_H => { return 5.0; }
+        SVARA_PH_FRIC_TH => { return 1.0; }
+        _ => { }
+    }
+    match class {
+        SVARA_CLASS_VOWEL => { return 370.0; }
+        SVARA_CLASS_APPROXIMANT => { return 210.0; }
+        SVARA_CLASS_TRILL => { return 210.0; }
+        SVARA_CLASS_LATERAL => { return 100.0; }
+        SVARA_CLASS_NASAL => { return 52.0; }
+        SVARA_CLASS_AFFRICATE => { return 32.0; }
+        SVARA_CLASS_FRICATIVE => { return 16.0; }
+        _ => { }
+    }
+    return 10.0;                                           # what is held back and let go
+}
+
+# Gives a text back that is being said.
+fn _kiran_speech_drop(s: *KiranSpeech): i64 {
+    if (s.text != 0) { _kiran_text_free(s.text); }
+    _kiran_heap_free(s.arena);
+    return fl_free(s);
+}

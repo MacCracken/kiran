@@ -132,6 +132,11 @@ never stopped.
 - [ ] **The natural fade** — a sound gets quieter in a straight line until its largest distance, as in 1.1.0. In air it
       is half as loud at twice the distance. That should become a choice for each sound: levels are tuned to the
       straight line (the maintainer, 2026-12-30).
+- [ ] **Better interruptions** (the maintainer, 2026-12-30) — figures say what they are given one after the other, and one is cut off by
+  setting its `speaking` to false. Later an urgent shout breaks in by itself, a figure can be interrupted by another one, and goes on
+  afterwards with what it was going to say.
+- [ ] **Voices that rise and fall** — a question ends higher and a statement lower. svara has the curves (`svara_prosody_from_pattern`) and
+  shabda knows a question; neither uses them when a sentence is spoken, so every sentence is as even as the next.
 - [ ] **Rooms that sound more like rooms** — high sounds fade before low ones; a cathedral is heard from outside; the air takes
       from what is far away; and a crate in the way counts, for whoever wants that. What there is, is in
       [ADR 017](../adr/017-rooms-that-are-heard.md).

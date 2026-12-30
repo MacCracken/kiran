@@ -1,0 +1,168 @@
+# talk.bcyr — what voices cost: blocks of 1,024 frames at 48,000 in a second, each of which is heard for 21 ms; what
+# it takes to begin a sentence. 1.1.0 has no such benchmark, as nobody was heard; it measures the components, as here.
+# rust benches/voice_bench.rs: voice/voice_source_create, voice/voice_source_builder, voice/creature_voice_create
+# rust benches/voice_bench.rs: voice/creature_voice_builder, voice/voice_insert_component
+
+var err: *KiranError = 0;
+var crowd: *KiranWorld = 0;
+var pack: *KiranWorld = 0;
+var someone: *KiranWorld = 0;
+var guards: i64[8];
+var wolves: i64[8];
+var teller = 0;
+var bard = 0;
+var out: *f32 = 0;
+var most = 0;                                              # the longest block, in nanoseconds
+
+# A world that is heard.
+fn new_world(): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_start(w, 48000, err);
+    t, v = kiran_voices_start(w, err);
+    return _kiran_as<KiranWorld>(w);
+}
+# Somebody in it who speaks.
+fn figure(w: *KiranWorld, name: Str): i64 {
+    var t, e = kiran_spawn(w, err);
+    var s: KiranVoiceSource;
+    var right = kiran_voice_init(&s, name);
+    var v = 0;
+    t, v = kiran_set(w, e, &s, err);
+    return e;
+}
+# Or a wolf.
+fn wolf(w: *KiranWorld): i64 {
+    var t, e = kiran_spawn(w, err);
+    var s: KiranCreatureVoiceSource;
+    var right = kiran_creature_init(&s, str_from("wolf"));
+    var v = 0;
+    t, v = kiran_set(w, e, &s, err);
+    return e;
+}
+# Makes a block of a world's sound.
+fn block(w: *KiranWorld): i64 {
+    var from = clock_now_ns();
+    var t, v = kiran_audio_render(w, out, 1024, err);
+    var took = clock_now_ns() - from;
+    if (took > most) { most = took; }
+    return t;
+}
+const SENTENCE = "The king has closed this gate until the morning, and nobody may pass.";
+# Eight people who speak all the time.
+fn play_crowd() {
+    for (var i = 0; i < 8; i += 1) {
+        if (kiran_get<KiranVoiceSource>(crowd, guards[i]).speaking) { continue; }
+        var t, v = kiran_speak(crowd, guards[i], str_from(SENTENCE), err);
+    }
+    return block(crowd);
+}
+# Eight wolves that howl all the time.
+fn play_pack() {
+    for (var i = 0; i < 8; i += 1) {
+        if (kiran_get<KiranCreatureVoiceSource>(pack, wolves[i]).vocalizing) { continue; }
+        var t, v = kiran_vocalize(pack, wolves[i], str_from("howl"), err);
+    }
+    return block(pack);
+}
+# The block in which somebody begins to speak.
+fn play_begin() {
+    kiran_get<KiranVoiceSource>(someone, teller).speaking = false;
+    var t, v = kiran_speak(someone, teller, str_from(SENTENCE), err);
+    return block(someone);
+}
+
+# A figure's voice, given back at once.
+fn voice_create() {
+    var s: KiranVoiceSource;
+    var right = kiran_voice_init(&s, str_from("narrator"));
+    kiran_voice_drop(&s);
+    return right;
+}
+# The same with all that can be said of it.
+fn voice_build() {
+    var s: KiranVoiceSource;
+    var right = kiran_voice_init(&s, str_from("guard"));
+    kiran_voice_rate(&s, 1.2);
+    kiran_voice_pitch(&s, f32_from(-2.0));
+    kiran_voice_volume(&s, 0.8);
+    kiran_voice_drop(&s);
+    return right;
+}
+# An animal's.
+fn creature_create() {
+    var s: KiranCreatureVoiceSource;
+    var right = kiran_creature_init(&s, str_from("wolf"));
+    kiran_creature_drop(&s);
+    return right;
+}
+# The same with all that can be said of it.
+fn creature_build() {
+    var s: KiranCreatureVoiceSource;
+    var right = kiran_creature_init(&s, str_from("bird"));
+    kiran_creature_arousal(&s, 0.7);
+    kiran_creature_fatigue(&s, 0.3);
+    kiran_creature_volume(&s, 0.9);
+    kiran_creature_drop(&s);
+    return right;
+}
+# One that takes the place of what an entity had.
+fn voice_insert() {
+    var s: KiranVoiceSource;
+    var right = kiran_voice_init(&s, str_from("bard"));
+    var t, v = kiran_set(someone, bard, &s, err);
+    return t;
+}
+# Runs one of these, and says what it took.
+fn small(name: cstring, what) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, 1000, 40);
+    return bench_report(b);
+}
+
+# Runs one, and says what it took and how long the longest block was.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    most = 0;
+    bench_run_batch(b, what, times, 40);
+    bench_report(b);
+    print("    the longest block took ", 27);
+    fmt_int(most / 1000);
+    println(" us");
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * 1024));
+    crowd = new_world();
+    pack = new_world();
+    someone = new_world();
+    var names = "ann, bob, cid, dan, eve, fay, gus, hal";
+    for (var i = 0; i < 8; i += 1) {
+        var p, n = _kiran_doc_word(names, i);
+        guards[i] = figure(crowd, str_new(p, n));
+        wolves[i] = wolf(pack);
+    }
+    teller = figure(someone, str_from("male"));
+    small("voice/voice_source_create", &voice_create);
+    small("voice/voice_source_builder", &voice_build);
+    small("voice/creature_voice_create", &creature_create);
+    small("voice/creature_voice_builder", &creature_build);
+    bard = figure(someone, str_from("male"));
+    small("voice/voice_insert_component", &voice_insert);
+    measure("voice/block_8_who_speak", &play_crowd, 5);
+    measure("voice/block_8_that_howl", &play_pack, 5);
+    measure("voice/block_that_begins_a_sentence", &play_begin, 5);
+    var right = play_crowd() == Ok && play_pack() == Ok && play_begin() == Ok;
+    right = right && kiran_get<KiranVoiceSource>(crowd, guards[0]).speaking;
+    kiran_world_free(crowd);
+    kiran_world_free(pack);
+    kiran_world_free(someone);
+    return right == 0;                                     # nothing that is there has been measured then
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);
