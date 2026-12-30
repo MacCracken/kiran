@@ -2,83 +2,155 @@
 
 > **Kiran** (Sanskrit: किरण — ray of light) — AI-native game engine for AGNOS
 
-## Current State
+What comes after the port to Cyrius, by version. Where the port stands is in [state.md](state.md), and what is still to
+come in it in the [port plan](kiran-port-plan.md). Known security gaps are in the [threat model](threat-model.md).
 
-- 47 optional dependencies across 16 feature gates
-- Core, integrations, documentation, fuzz targets and supply-chain checks in place
-- Hardening pass finished in December 2026
+**Which version an item is in is a proposal** of 2026-12-29. The maintainer asked for the four items of 2.1.0 to 2.3.0
+early in 2.x, and has yet to confirm the rest.
 
-See [CHANGELOG.md](../../CHANGELOG.md) for detailed history and the
-[threat model](threat-model.md) for known security gaps.
+| Version | What it is about |
+|---|---|
+| [2.0.0](#200--the-port) | the port |
+| [2.0.x](#20x--what-a-game-trips-over) | what a game trips over, each small |
+| [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input |
+| [2.2.0](#220--menus-and-text) | menus and text in a running game |
+| [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs |
+| [2.4.0](#240--for-whoever-makes-games) | for whoever makes games |
+| [2.5.0](#250--several-machines-and-cores) | several machines and cores |
+| [2.6.0](#260--better-models) | better models for sound, plants, bodies and colour |
+| [2.x.x](#2xx--when-somebody-asks) | when somebody asks |
 
-## Known Limits
+## 2.0.0 — The port
 
-Found during the hardening pass. Each needs a design decision or an upstream change.
+Milestones M6 to M11 of the [port plan](kiran-port-plan.md#6-milestones-and-phases). Three limits of 1.1.0 are settled on
+the way there:
 
-### Upstream
+- [ ] **3D body rotation** — impetus exposed rotation about the z axis only. Phase 6.2.
+- [ ] **WASM sandbox** — kavach 1.0.1, its last Rust release, requires wasmtime 42, which has
+      open security advisories and gets no more fixes. The port uses kavach's Cyrius version, which starts
+      the `wasmtime` program in a sandbox, on Linux (the plan's D8). Phase 9.2.
+- [ ] **Script input and output** — a module could not receive the message or state it is run
+      for, nor return a new state, and its memory was not limited. By D8 memory is limited now and
+      output captured. Phase 9.2 sees what is still missing, and that goes into 2.0.x.
 
-- [ ] **WASM sandbox** — kavach 1.0.1 is its last Rust release and requires wasmtime
-      42, which has open security advisories and gets no more fixes. The `scripting`
-      feature needs another backend before it can run untrusted modules.
-- [ ] **Script input and output** — a module cannot receive the message or state it
-      is run for, nor return a new state. Its memory is not limited.
-- [ ] **3D body rotation** — impetus exposes rotation about the z axis only.
+salai and joshua wait for 2.0.0. The maintainer plans both after it, in their own repositories.
 
-### Core
+## 2.0.x — What a game trips over
 
-- [ ] **Systems at the same time** — they run one after another. 1.1.0's
-      `Scheduler::run_parallel` was reserved and did nothing; the port leaves it out.
-- [ ] **`KiranClock`** — no cap on the number of fixed steps after a long frame, as in 1.1.0.
-- [ ] **`World`** — a resource can be replaced but not removed.
-- [ ] **`EventBus`** — draining consumes events, so only one system can read a type
+Each stands on its own, and comes when it is done.
+
+- [ ] **Events for several systems** — draining consumes events, so only one system can read a type
       of event. Audio triggers and game logic compete for collision events.
-
-### Scenes and physics
-
-- [ ] **Prefab overrides** — an entity can't take a light, tags or a surface of its prefab
-      away. Its place, turn and size it can set to anything since the port's phase 4.2.
-- [ ] **Position sync** — `PhysicsPosition` is separate from the `KiranTransform`; games copy
-      it themselves, also before a scene is saved.
+- [ ] **One place for a body** — a `KiranBodyPlace` is separate from the `KiranTransform`, as in 1.1.0;
+      games copy it themselves, to draw a body where it has got to and before a scene is saved. Bodies on
+      a table that the game moves are the same question ([ADR 013](../adr/013-bodies-from-a-scene.md)).
+- [ ] **A cap on fixed steps** — `KiranClock` has none after a long frame, as in 1.1.0, so a game that is
+      slow once can fall further behind with every frame.
+- [ ] **Resources that go** — a resource of the world can be replaced but not removed.
 - [ ] **Hot reload** — an entity that the game attached to a replaced one stays, but
       without a parent.
-
-### Multiplayer
-
-- [ ] **Removed entities** — a `StateDelta` cannot say that an entity is gone.
-      Needs a change of the wire format.
-
-## After the Cyrius Port
-
-1.1.0 is the last Rust release, so these wait for 2.0.0 (see the
-[port plan](kiran-port-plan.md)). The ideas come from a look at
-[bloodshot](https://github.com/anomalyco/bloodshot) on 2026-12-27; none of its code is used.
-
 - [ ] **Faster cameras** — a camera's matrix takes 6 µs, as all of it is worked out without
-      any error first. f64s with a bound, as for transforms, would do it nearly always.
+      any error first. f64s with a bound, as for transforms, would do it nearly always. It is the first
+      of what phase 11.1 will list as slower than 1.1.0.
 - [ ] **An animation that loops for days** — its time is an f32 since its beginning, as in 1.1.0. After six
       days that has steps of 0.06 s, and the picture jerks. The exact time is there; with a clip's length
       it could be told within the clip.
+
+## 2.1.0 — A game that runs
+
+*Done when* a small game opens a window, is played with keys and mouse, and the same game runs without a window and
+gives the same bits.
+
+- [ ] **The game loop** — `kiran run` only loads a scene and says what is there. Clock, input, scheduler and
+      renderer are there, and nothing ties them together.
+  - It works **without a window from the start**: joshua runs games without a screen.
+  - salai's play button uses **the same loop**, so another program has to be able to drive it, pause it and stop it.
+  - `kiran run` then plays the scene, and what it says today becomes a word of its own.
+- [ ] **A window and its input** — nothing feeds `KiranInput` from a real window.
+  - Whoever has a window of their own, as salai does, **hands its input to the game**. `KiranInput` takes events
+    from anybody, and keys by their HID usages, which cylander, setu and bhumi send.
+  - **Open**: who makes the window that soorat draws on. soorat takes one from the application, as libwayland's
+    `wl_display` and `wl_surface`. cylander opens a window on Wayland and AGNOS with keys and pointer, but speaks
+    Wayland by itself, without libwayland, and takes finished pixels.
+  - **Open**: gamepads. `KiranInput` knows them, and no library here reads one.
 - [ ] **Files that are read in the background** — `kiran_loader_poll` reads in the thread that asks, as
       in 1.1.0, so a large file holds up its frame. The job pool could read them meanwhile.
+
+## 2.2.0 — Menus and text
+
+*Done when* a game shows a menu that is worked with keys and mouse, and a line of text that changes in every frame.
+
+- [ ] **Menus and text in a running game** — salai lays them out, and kiran shows them. To be decided first, from
+      what is there:
+  - soorat has panels and labels as sprites, and text of a bitmap font with characters of one width. It has no
+    input for them, and no layout.
+  - dhancha has widgets, layout, focus and text with rekha's scalable faces. It is made for desktop programs: it
+    draws into a surface of its own, and speaks to AGNOS's compositor and not to Wayland.
+
+It needs the window and the input of 2.1.0.
+
+## 2.3.0 — Saving a running game
+
+*Done when* a game that is saved in the middle, and loaded by another process, goes on to the same bits as one that was
+never stopped.
+
+- [ ] **Saving a running game** — a scene can be saved, and that is something else: a game has components of its own,
+      a clock, bodies and sounds. impetus can already save and restore a whole world. What kiran adds up without any error
+      has to keep more than the numbers that are read from it.
+- [ ] **Recorded runs** — store the poses of every fixed step and read them at any step
+      or between two, for replays, debugging and tests. Deterministic replay, [below](#2xx--when-somebody-asks), would
+      build on this.
+
+## 2.4.0 — For whoever makes games
+
+- [ ] **Problems as JSON** — `kiran check --json` with entity path, field and message,
+      so that salai and coding agents need not parse text.
 - [ ] **Scene check that runs the scene** — `kiran check` only reads the file. Given a
       number of steps, it could also run physics without graphics and list bodies with
       non-finite positions, sudden jumps, or a fall out of the world. A game's systems
       live in its own code, so this is also needed as a library call that takes a world
-      and a scheduler.
-- [ ] **Problems as JSON** — `kiran check --json` with entity path, field and message,
-      so that salai and coding agents need not parse text.
-- [ ] **Recorded runs** — store the poses of every fixed step and read them at any step
-      or between two, for replays, debugging and tests. impetus 2.1.0 can already save and
-      restore a whole world. Deterministic replay, below, would build on this.
+      and a scheduler. It uses the loop of 2.1.0.
 - [ ] **API catalog** — a generated, searchable list of functions with signature,
       description and example, for coding agents that write games.
+- [ ] **Prefab overrides** — an entity can't take a light, tags or a surface of its prefab
+      away. Its place, turn and size it can set to anything since the port's phase 4.2.
 
-## Future Features (demand-gated)
+## 2.5.0 — Several machines and cores
 
-These ship only when a consumer (joshua, salai, or community) requests them:
+- [ ] **Removed entities** — a `StateDelta` cannot say that an entity is gone.
+      Needs a change of the wire format, so old and new programs have to tell each other apart.
+- [ ] **Systems at the same time** — they run one after another. 1.1.0's
+      `Scheduler::run_parallel` was reserved and did nothing; the port leaves it out. The result has to be the same
+      for any number of threads, as the job pool's is.
+
+## 2.6.0 — Better models
+
+- [ ] **What 1.1.0 documents as simplified**, and the port keeps so: the nine models of the
+      [port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later), from the speed of
+      sound to the filter for clocks in a network. Each changes results, so each is a conflict of its own.
+
+## 2.x.x — When somebody asks
+
+These come once a consumer (joshua, salai, or community) requests them:
 
 - [ ] VR/XR support
-- [ ] Deterministic replay / rollback netcode
+- [ ] Deterministic replay / rollback netcode, on the recorded runs of 2.3.0
 - [ ] GPU compute pipeline (particle systems, cloth, hair)
 - [ ] Procedural generation framework
 - [ ] Editor protocol (for salai)
+- [ ] Playing media, once tarang is ported
+
+## Not decided
+
+- **Drawing on Windows.** The core runs there, and all features but scripts compile there. The part that draws on a
+  graphics card is Linux only, as soorat takes a Wayland window.
+
+## Not kiran's
+
+- **Shipping a game**, as a program that somebody can download and start, is salai's. At most kiran gives the player
+  that goes into it.
+- **What other libraries bring** is in their own roadmaps: hada's textures, katachi's models, ayatsuri's movements and
+  tawami's cloth.
+
+Recorded runs, the check that runs, problems as JSON and the API catalog come from a look at
+[bloodshot](https://github.com/anomalyco/bloodshot) on 2026-12-27; none of its code is used.

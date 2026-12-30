@@ -1,0 +1,68 @@
+# told.tcyr — what physics tells: bodies that go, numbers that are none, words in a scene that nobody knows, and
+# shapes that a scene has no words for.
+
+var line: u8[1024];
+var told = 0;
+var err = 0;                                               # a KiranError
+
+# Keeps what sakshi would write of physics.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 15 || memeq(msg, "kiran::physics:", 15) == 0) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+
+# Whether this is what was told last, and the so many-th line.
+fn said(n, text: cstring): i64 {
+    if (told == n && streq(&line, text) == 1) { return 1; }
+    println(&line);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what physics tells");
+    var t, w = kiran_world_new(err);
+    var u, v = kiran_physics_start(w, 0, err);
+    var room = "name = \"R\"\n[[entities]]\nname = \"A\"\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n";
+    var x, s = kiran_scene_load(room, strlen(room), KIRAN_SCENE_TOML, err);
+    var y, roots = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    u, v = kiran_physics_step(w, err);
+    assert(u == Ok && told == 0, "an ordinary body isn't told of");
+    var a = vec_get(roots, 0);
+    var p: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, a);
+    p.position[0] = F64_NAN;
+    u, v = kiran_physics_step(w, err);
+    assert(said(1, "kiran::physics: a place or a speed that is no number is passed over entity=0v0") == 1, "no number");
+    var points: f64[6];
+    for (var i = 0; i < 6; i += 1) { points[i] = f64_from(i); }
+    var hull: KiranCollider;
+    var right = kiran_collider_hull(&hull, &points, 2);
+    u, v = kiran_set(w, a, &hull, err);
+    u, v = kiran_scene_save(w, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(right == 1 && u == Ok
+      && said(2, "kiran::physics: a scene has no hulls, so this body isn't saved entity=0v0") == 1, "a hull");
+    u, v = kiran_despawn(w, a, err);
+    u, v = kiran_physics_step(w, err);
+    assert(said(3, "kiran::physics: the bodies of entities that are gone are taken away bodies=1") == 1, "who is gone");
+    room = "name = \"R\"\n[[entities]]\nname = \"A\"\n"
+        + "physics = { body_type = \"dynmic\", collider = { shape = \"box\" } }\n"
+        + "[[entities]]\nname = \"B\"\nphysics = { body_type = \"static\", collider = { shape = \"bal\" } }\n";
+    x, s = kiran_scene_load(room, strlen(room), KIRAN_SCENE_TOML, err);
+    y, roots = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    assert(told == 5 && kiran_physics_count(kiran_resource_mut<KiranPhysics>(w)) == 2, "two words that nobody knows");
+    assert(said(5, "kiran::physics: an unknown shape is a ball entity=1v0 word=bal") == 1, "each with the word");
+    kiran_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

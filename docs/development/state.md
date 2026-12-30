@@ -26,6 +26,8 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 10 | An animation that is to play once plays for ever in 1.1.0. Does it stop at its end? | 2026-12-29: yes, and it stays in its last pose. The game says how long it is ([ADR 012](../adr/012-animations-that-end-and-begin.md), C78; ayatsuri's R7) |
 | 11 | When one animation goes over into another, when does the new one begin? | 2026-12-29: when the blend begins, and no longer when it is over ([ADR 012](../adr/012-animations-that-end-and-begin.md), C79) |
 | 12 | Does `kiran check` count the lights and tags that entities have from a prefab? | 2026-12-29: yes, so its numbers are those of the game (C80) |
+| 13 | A scene has a crate twice as large. Does what it collides with grow along? | 2026-12-29: yes, also when it is the table under it that is larger ([ADR 013](../adr/013-bodies-from-a-scene.md), C81) |
+| 14 | In a 2D game, may the third number of a body's place be a layer? 1.1.0 sets it back to 0 with each step | 2026-12-29: yes, it stays as the game has it (C82) |
 
 ## Port progress
 
@@ -56,13 +58,27 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **5.3 Animation and gizmos** | done 2026-12-29 |
 | **5.4 Profiler and assets** | done 2026-12-29 |
 | **5.5 The `kiran` program** | done 2026-12-29 |
-| M6 to M11 | — |
+| **6.1 Physics in 2D** | done 2026-12-29 |
+| 6.2 to 6.4, M7 to M11 | — |
+
+### Phase 6.1, 2026-12-29
+
+The first bundle beside the core, `dist/kiran-physics.cyr`, on impetus 2.1.0. A game without bodies carries none of it.
+
+- **Bodies** (`bodies.cyr`, `physics.cyr`): what an entity says of its body and of what it collides with, and a step that hands over what the game has written since the last one, number by number, and tells who has met and who has parted. Bodies are gone through in the order of their entities, so whoever registers them in another order gets the same game, to the last bit. A body is woken when what it lies on goes or moves, and not pushed by that.
+- **Bodies from a scene** (`physics_scene.cyr`): in the world, turned and as large as the entity is there, however many it hangs on ([ADR 013](../adr/013-bodies-from-a-scene.md), C81). When the scene changes, a body that is only elsewhere is moved and keeps its speed, also when it was the table under it. Saved is what the body is by then.
+- **Outlines** for an editor (`physics_shapes.cyr`): hulls are among them (C53), and they are where the body is and not where a component says (C54).
+- **The core** tells handlers more than before: how far an entity is turned and how large it is, that something above it has changed, and that it is about to go. And whoever knows what a body or a sound is by now can say so when a scene is saved (`kiran_scene_handle_saving`).
+- **Against the oracle**: outlines, and place, turn and size of a scene's bodies, by two methods, over what games have and over all sizes of numbers: none is more than 1 ulp off. The first version told with some parents that are stretched 10^54 times more one way than the other whether a body is mirrored, and was wrong; it computes that another way now.
+- **Looked for first**: impetus has all shapes, materials, rays, particles and events; kiran adds none of its own. What it lacks is in the plan's §9 (L27, L28). It crashed without memory over a hull; kiran asks for the room first.
+- **Tests**: 59 suites with 2,818 checks now, with all 49 Rust tests of this phase, eight of them of scenes and reloading. The fuzzer plays 1,200 random games against a plain list of who has a body and who touches whom, and changes 800 random scenes into others, whose bodies then have to be where a new world has them. 420 mistakes on purpose in the four files: 75 got through at first. Some twenty of them showed gaps, now closed, such as damping that no test looked at; the rest change nothing that can be seen, or only a line of the log.
+- **Speed**, on a machine with a load of 6: a step with 100 bodies takes 119 µs (1.1.0's last record: 127), of which 86 are impetus's own. A body is registered in 1.4 µs, an outline takes 59 ns, and 100 bodies on 100 turned tables are spawned in 3.6 ms, 36 µs each.
 
 ### Phase 5.5, 2026-12-29
 
 With it **M5 is done, and the core is complete**: `kiran check` and `kiran run` work on CYML and TOML scenes, and salai's three modules, `scene`, `world` and `render`, are there.
 
-- **The program** (`programs/kiran.cyr`, `src/main.cyr`): `kiran run` loads a scene, puts it into a world and says what is there, as in 1.1.0; it plays no game. `kiran check` looks for mistakes. What the program does is in no bundle, so a game carries none of it. `cyrius distlib` puts the modules of `[build]` into a bundle as well as those of `[lib]`, so its file is in neither list.
+- **The program** (`programs/kiran.cyr`, `src/main.cyr`): `kiran run` loads a scene, puts it into a world and says what is there, as in 1.1.0; it plays no game. `kiran check` looks for mistakes. What the program does is in no bundle, so a game carries none of it. `cyrius distlib` makes the core's bundle of the modules in `[build]`, so its file isn't there.
 - **Looked for first**: the stdlib reads the words of a command line (`args`, `flags`), and does so here. hada, katachi and ayatsuri say what is wrong behind their name, and give 2 for a wrong command line; kiran does the same.
 - **Other than 1.1.0**: C80. `run` tells a scene's mistakes as well; 1.1.0 wrote some of them into its log, which its program showed. `--help` and `--version` are there as before, in kiran's own words.
 - **The version** stands in `programs/kiran.cyr` as in `VERSION`, and the gate compares the two. Until M11 it is 1.1.0.

@@ -20,7 +20,7 @@
 | 5.3, done | 22 of 22 | 32 of 32 |  |  |  |
 | 5.4, done | 41 of 41 | 58 of 58 |  |  |  |
 | 5.5, done | 25 of 25 |  |  |  |  |
-| 6.1 | 0 of 49 | 0 of 43 |  |  |  |
+| 6.1, done | 49 of 49 | 43 of 43 |  |  |  |
 | 6.2 | 0 of 2 |  |  |  |  |
 | 6.3 | 0 of 21 | 0 of 21 |  |  |  |
 | 6.4 | 0 of 12 | 0 of 8 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 57 of 119 | 0 of 8 |  |
-| **All** | 407 of 751 | 422 of 897 | 57 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 58 of 119 | 0 of 8 |  |
+| **All** | 456 of 751 | 465 of 897 | 58 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -427,49 +427,49 @@
 | `src/personality.rs` | `mood_blend_multiple_emotions` | 10.2 |  |
 | `src/personality.rs` | `doc 239` | 10.2 |  |
 | `src/personality.rs` | `doc 346` | 10.2 |  |
-| `src/physics.rs` | `create_physics_engine` | 6.1 |  |
-| `src/physics.rs` | `register_entity` | 6.1 |  |
-| `src/physics.rs` | `unregister_entity` | 6.1 |  |
-| `src/physics.rs` | `physics_step_updates_position` | 6.1 |  |
-| `src/physics.rs` | `component_builders` | 6.1 |  |
-| `src/physics.rs` | `apply_force_to_entity` | 6.1 |  |
-| `src/physics.rs` | `entity_count` | 6.1 |  |
-| `src/physics.rs` | `debug_shapes_basic` | 6.1 |  |
-| `src/physics.rs` | `debug_shapes_multiple_types` | 6.1 |  |
-| `src/physics.rs` | `collider_with_layer_mask` | 6.1 |  |
-| `src/physics.rs` | `collider_with_mass_builder` | 6.1 |  |
-| `src/physics.rs` | `debug_shapes_capsule` | 6.1 |  |
-| `src/physics.rs` | `debug_shapes_empty_engine` | 6.1 |  |
-| `src/physics.rs` | `debug_shapes_no_collider_component` | 6.1 |  |
-| `src/physics.rs` | `raycast_miss` | 6.1 |  |
-| `src/physics.rs` | `raycast_hit` | 6.1 |  |
-| `src/physics.rs` | `spawn_particle_basic` | 6.1 |  |
-| `src/physics.rs` | `physics_step_updates_velocity` | 6.1 |  |
-| `src/physics.rs` | `apply_force_to_nonexistent_entity` | 6.1 |  |
-| `src/physics.rs` | `unregister_nonexistent_entity` | 6.1 |  |
-| `src/physics.rs` | `lookup_unregistered_entity` | 6.1 |  |
-| `src/physics.rs` | `register_twice_replaces_body` | 6.1 |  |
-| `src/physics.rs` | `despawned_entity_loses_its_body` | 6.1 |  |
-| `src/physics.rs` | `velocity_component_moves_body` | 6.1 |  |
-| `src/physics.rs` | `position_component_moves_kinematic_body` | 6.1 |  |
-| `src/physics.rs` | `non_finite_component_does_not_reach_engine` | 6.1 |  |
-| `src/physics.rs` | `debug_shape_includes_collider_offset` | 6.1 |  |
-| `src/physics.rs` | `static_body_does_not_fall` | 6.1 |  |
-| `src/physics.rs` | `physics_step_no_engine_resource` | 6.1 |  |
-| `src/physics.rs` | `register_multiple_body_types` | 6.1 |  |
-| `src/physics.rs` | `collider_segment` | 6.1 |  |
-| `src/physics.rs` | `collider_convex_hull` | 6.1 |  |
+| `src/physics.rs` | `create_physics_engine` | 6.1 | `tests/physics/bodies.tcyr:160` |
+| `src/physics.rs` | `register_entity` | 6.1 | `tests/physics/bodies.tcyr:160` |
+| `src/physics.rs` | `unregister_entity` | 6.1 | `tests/physics/bodies.tcyr:160` |
+| `src/physics.rs` | `physics_step_updates_position` | 6.1 | `tests/physics/steps.tcyr:114` |
+| `src/physics.rs` | `component_builders` | 6.1 | `tests/physics/bodies.tcyr:35` |
+| `src/physics.rs` | `apply_force_to_entity` | 6.1 | `tests/physics/bodies.tcyr:271` |
+| `src/physics.rs` | `entity_count` | 6.1 | `tests/physics/bodies.tcyr:161` |
+| `src/physics.rs` | `debug_shapes_basic` | 6.1 | `tests/physics/outlines.tcyr:39` |
+| `src/physics.rs` | `debug_shapes_multiple_types` | 6.1 | `tests/physics/outlines.tcyr:39` |
+| `src/physics.rs` | `collider_with_layer_mask` | 6.1 | `tests/physics/bodies.tcyr:35` |
+| `src/physics.rs` | `collider_with_mass_builder` | 6.1 | `tests/physics/bodies.tcyr:35` |
+| `src/physics.rs` | `debug_shapes_capsule` | 6.1 | `tests/physics/outlines.tcyr:39` |
+| `src/physics.rs` | `debug_shapes_empty_engine` | 6.1 | `tests/physics/outlines.tcyr:116` |
+| `src/physics.rs` | `debug_shapes_no_collider_component` | 6.1 | `tests/physics/outlines.tcyr:116` |
+| `src/physics.rs` | `raycast_miss` | 6.1 | `tests/physics/bodies.tcyr:299` |
+| `src/physics.rs` | `raycast_hit` | 6.1 | `tests/physics/bodies.tcyr:299` |
+| `src/physics.rs` | `spawn_particle_basic` | 6.1 | `tests/physics/bodies.tcyr:271` |
+| `src/physics.rs` | `physics_step_updates_velocity` | 6.1 | `tests/physics/steps.tcyr:114` |
+| `src/physics.rs` | `apply_force_to_nonexistent_entity` | 6.1 | `tests/physics/bodies.tcyr:271` |
+| `src/physics.rs` | `unregister_nonexistent_entity` | 6.1 | `tests/physics/bodies.tcyr:162` |
+| `src/physics.rs` | `lookup_unregistered_entity` | 6.1 | `tests/physics/bodies.tcyr:162` |
+| `src/physics.rs` | `register_twice_replaces_body` | 6.1 | `tests/physics/bodies.tcyr:161` |
+| `src/physics.rs` | `despawned_entity_loses_its_body` | 6.1 | `tests/physics/steps.tcyr:301` |
+| `src/physics.rs` | `velocity_component_moves_body` | 6.1 | `tests/physics/steps.tcyr:192` |
+| `src/physics.rs` | `position_component_moves_kinematic_body` | 6.1 | `tests/physics/steps.tcyr:192` |
+| `src/physics.rs` | `non_finite_component_does_not_reach_engine` | 6.1 | `tests/physics/steps.tcyr:193` |
+| `src/physics.rs` | `debug_shape_includes_collider_offset` | 6.1 | `tests/physics/outlines.tcyr:92` |
+| `src/physics.rs` | `static_body_does_not_fall` | 6.1 | `tests/physics/steps.tcyr:114` |
+| `src/physics.rs` | `physics_step_no_engine_resource` | 6.1 | `tests/physics/steps.tcyr:115` |
+| `src/physics.rs` | `register_multiple_body_types` | 6.1 | `tests/physics/bodies.tcyr:162` |
+| `src/physics.rs` | `collider_segment` | 6.1 | `tests/physics/bodies.tcyr:91` |
+| `src/physics.rs` | `collider_convex_hull` | 6.1 | `tests/physics/bodies.tcyr:91` |
 | `src/physics.rs` | `register_entity_3d_position` | 6.2 |  |
 | `src/physics.rs` | `physics_step_3d_gravity` | 6.2 |  |
-| `src/physics.rs` | `debug_shapes_segment` | 6.1 |  |
-| `src/physics.rs` | `moving_a_body_keeps_impulses` | 6.1 |  |
-| `src/physics.rs` | `added_components_are_filled_in` | 6.1 |  |
-| `src/physics.rs` | `sleeping_body_falls_when_platform_leaves` | 6.1 |  |
-| `src/physics.rs` | `despawned_platform_ends_contact_and_drops_load` | 6.1 |  |
-| `src/physics.rs` | `layer_in_unused_dimension_does_not_wake` | 6.1 |  |
-| `src/physics.rs` | `moving_platform_pushes_sleeping_body` | 6.1 |  |
-| `src/physics.rs` | `contacts_end_once` | 6.1 |  |
-| `src/physics.rs` | `removing_both_partners_ends_contact_once` | 6.1 |  |
+| `src/physics.rs` | `debug_shapes_segment` | 6.1 | `tests/physics/outlines.tcyr:39` |
+| `src/physics.rs` | `moving_a_body_keeps_impulses` | 6.1 | `tests/physics/steps.tcyr:255` |
+| `src/physics.rs` | `added_components_are_filled_in` | 6.1 | `tests/physics/steps.tcyr:278` |
+| `src/physics.rs` | `sleeping_body_falls_when_platform_leaves` | 6.1 | `tests/physics/steps.tcyr:329` |
+| `src/physics.rs` | `despawned_platform_ends_contact_and_drops_load` | 6.1 | `tests/physics/steps.tcyr:329` |
+| `src/physics.rs` | `layer_in_unused_dimension_does_not_wake` | 6.1 | `tests/physics/steps.tcyr:235` |
+| `src/physics.rs` | `moving_platform_pushes_sleeping_body` | 6.1 | `tests/physics/steps.tcyr:388` |
+| `src/physics.rs` | `contacts_end_once` | 6.1 | `tests/physics/steps.tcyr:403` |
+| `src/physics.rs` | `removing_both_partners_ends_contact_once` | 6.1 | `tests/physics/steps.tcyr:330` |
 | `src/pool.rs` | `pool_acquire_release` | 3.1 | `tests/pool.tcyr:52` |
 | `src/pool.rs` | `pool_reuses_objects` | 3.1 | `tests/pool.tcyr:52` |
 | `src/pool.rs` | `pool_with_capacity` | 3.1 | `tests/pool.tcyr:52` |
@@ -539,7 +539,7 @@
 | `src/reload.rs` | `diff_resolves_prefabs` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_covers_children_and_keeps_runtime_ones` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_matches_repeated_names_in_order` | 4.3 | `tests/scene_update.tcyr:138` |
-| `src/reload.rs` | `diff_covers_physics_and_sound` | 6.1 |  |
+| `src/reload.rs` | `diff_covers_physics_and_sound` | 6.1 | `tests/physics/scenes.tcyr:279` |
 | `src/reload.rs` | `watcher_sees_older_replacement` | 4.3 | `tests/watch.tcyr:56` |
 | `src/reload.rs` | `reload_replaces_whole_scene` | 4.3 | `tests/reload.tcyr:62` |
 | `src/reload.rs` | `failed_first_load_is_not_watched` | 4.3 | `tests/reload.tcyr:87` |
@@ -548,7 +548,7 @@
 | `src/reload.rs` | `diff_leaves_instanced_scenes_alone` | 4.3 | `tests/scene_update.tcyr:176` |
 | `src/reload.rs` | `reload_keeps_what_the_game_attached` | 4.3 | `tests/reload.tcyr:97` |
 | `src/reload.rs` | `reload_rejects_link_out_of_cwd` | 4.3 | `tests/reload.tcyr:116` |
-| `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 |  |
+| `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 | `tests/physics/scenes.tcyr:279` |
 | `src/reload.rs` | `entities_below_a_despawned_one_are_replaced` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_accepts_repeated_and_nested_entries` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_keeps_unchanged_sounds` | 7.1 |  |
@@ -621,10 +621,10 @@
 | `src/scene.rs` | `scene_physics_capsule` | 4.2 | `tests/scene.tcyr:119` |
 | `src/scene.rs` | `full_featured_entity` | 4.2 | `tests/spawn.tcyr:316` |
 | `src/scene.rs` | `scene_definition_partial_eq` | 4.2 | `tests/scene.tcyr:120` |
-| `src/scene.rs` | `toml_driven_physics_spawn` | 6.1 |  |
-| `src/scene.rs` | `toml_driven_physics_capsule_and_kinematic` | 6.1 |  |
-| `src/scene.rs` | `toml_driven_physics_segment` | 6.1 |  |
-| `src/scene.rs` | `toml_driven_physics_3d_position` | 6.1 |  |
+| `src/scene.rs` | `toml_driven_physics_spawn` | 6.1 | `tests/physics/scenes.tcyr:96` |
+| `src/scene.rs` | `toml_driven_physics_capsule_and_kinematic` | 6.1 | `tests/physics/scenes.tcyr:96` |
+| `src/scene.rs` | `toml_driven_physics_segment` | 6.1 | `tests/physics/scenes.tcyr:96` |
+| `src/scene.rs` | `toml_driven_physics_3d_position` | 6.1 | `tests/physics/scenes.tcyr:97` |
 | `src/scene.rs` | `set_parent_self_parenting_rejected` | 4.1 | `tests/hierarchy.tcyr:92` |
 | `src/scene.rs` | `set_parent_already_same_parent` | 4.1 | `tests/hierarchy.tcyr:61` |
 | `src/scene.rs` | `spawn_scene_1000_entities` | 4.2 | `tests/spawn.tcyr:402` |
@@ -645,12 +645,12 @@
 | `src/scene.rs` | `instance_scene_with_dead_parent_spawns_nothing` | 4.2 | `tests/spawn.tcyr:377` |
 | `src/scene.rs` | `save_keeps_children_once` | 4.3 | `tests/scene_save.tcyr:160` |
 | `src/scene.rs` | `save_uses_transform_without_position` | 4.3 | `tests/scene_save.tcyr:179` |
-| `src/scene.rs` | `save_keeps_physics_and_sound` | 6.1 |  |
+| `src/scene.rs` | `save_keeps_physics_and_sound` | 6.1 | `tests/physics/scenes.tcyr:367` |
 | `src/scene.rs` | `validate_scene_lists_mistakes` | 4.2 | `tests/scene_check.tcyr:42` |
 | `src/scene.rs` | `scene_file_errors_name_the_file` | 4.2 | `tests/scene.tcyr:728` |
 | `src/scene.rs` | `save_covers_every_listed_live_entity` | 4.3 | `tests/scene_save.tcyr:199` |
 | `src/scene.rs` | `save_depth_matches_what_loads` | 4.3 | `tests/scene_save.tcyr:234` |
-| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 |  |
+| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 | `tests/physics/scenes.tcyr:411` |
 | `src/scene.rs` | `validate_scene_shortens_long_paths` | 4.2 | `tests/scene_check.tcyr:178` |
 | `src/scene.rs` | `doc 176` | 4.2 | `tests/spawn.tcyr:109` |
 | `src/scene.rs` | `doc 520` | 4.2 | `tests/scene_check.tcyr:43` |
@@ -1354,49 +1354,49 @@
 | `src/personality.rs` | `CreatureBehavior` | 10.2 |  |
 | `src/personality.rs` | `CreatureBehavior::new` | 10.2 |  |
 | `src/personality.rs` | `CreatureBehavior::default` | 10.2 |  |
-| `src/physics.rs` | `RigidBody` | 6.1 |  |
-| `src/physics.rs` | `RigidBody::dynamic` | 6.1 |  |
-| `src/physics.rs` | `RigidBody::fixed` | 6.1 |  |
-| `src/physics.rs` | `RigidBody::kinematic` | 6.1 |  |
-| `src/physics.rs` | `RigidBody::with_damping` | 6.1 |  |
-| `src/physics.rs` | `RigidBody::with_fixed_rotation` | 6.1 |  |
-| `src/physics.rs` | `RigidBody::with_gravity_scale` | 6.1 |  |
-| `src/physics.rs` | `Collider` | 6.1 |  |
-| `src/physics.rs` | `Collider::ball` | 6.1 |  |
-| `src/physics.rs` | `Collider::cuboid` | 6.1 |  |
-| `src/physics.rs` | `Collider::capsule` | 6.1 |  |
-| `src/physics.rs` | `Collider::segment` | 6.1 |  |
-| `src/physics.rs` | `Collider::convex_hull` | 6.1 |  |
-| `src/physics.rs` | `Collider::with_material` | 6.1 |  |
-| `src/physics.rs` | `Collider::with_offset` | 6.1 |  |
-| `src/physics.rs` | `Collider::sensor` | 6.1 |  |
-| `src/physics.rs` | `Collider::with_mass` | 6.1 |  |
-| `src/physics.rs` | `Collider::with_layer` | 6.1 |  |
-| `src/physics.rs` | `Collider::with_mask` | 6.1 |  |
-| `src/physics.rs` | `Velocity` | 6.1 |  |
-| `src/physics.rs` | `Velocity::default` | 6.1 |  |
-| `src/physics.rs` | `PhysicsPosition` | 6.1 |  |
-| `src/physics.rs` | `PhysicsPosition::default` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::new` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::with_config` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::register` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::unregister` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::entity_count` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::apply_force` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::apply_impulse` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::body_handle` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::entity_for_body` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::raycast` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::spawn_particle` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::collision_events` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::default` | 6.1 |  |
-| `src/physics.rs` | `PhysicsCollisionEvent` | 6.1 |  |
-| `src/physics.rs` | `DebugShape` | 6.1 |  |
-| `src/physics.rs` | `DebugShapeKind` | 6.1 |  |
-| `src/physics.rs` | `PhysicsEngine::debug_shapes` | 6.1 |  |
-| `src/physics.rs` | `RaycastHit` | 6.1 |  |
-| `src/physics.rs` | `physics_step` | 6.1 |  |
+| `src/physics.rs` | `RigidBody` | 6.1 | `src/bodies.cyr:16` |
+| `src/physics.rs` | `RigidBody::dynamic` | 6.1 | `src/bodies.cyr:62` |
+| `src/physics.rs` | `RigidBody::fixed` | 6.1 | `src/bodies.cyr:66` |
+| `src/physics.rs` | `RigidBody::kinematic` | 6.1 | `src/bodies.cyr:70` |
+| `src/physics.rs` | `RigidBody::with_damping` | 6.1 | `src/bodies.cyr:74` |
+| `src/physics.rs` | `RigidBody::with_fixed_rotation` | 6.1 | `src/bodies.cyr:82` |
+| `src/physics.rs` | `RigidBody::with_gravity_scale` | 6.1 | `src/bodies.cyr:89` |
+| `src/physics.rs` | `Collider` | 6.1 | `src/bodies.cyr:25` |
+| `src/physics.rs` | `Collider::ball` | 6.1 | `src/bodies.cyr:122` |
+| `src/physics.rs` | `Collider::cuboid` | 6.1 | `src/bodies.cyr:128` |
+| `src/physics.rs` | `Collider::capsule` | 6.1 | `src/bodies.cyr:134` |
+| `src/physics.rs` | `Collider::segment` | 6.1 | `src/bodies.cyr:140` |
+| `src/physics.rs` | `Collider::convex_hull` | 6.1 | `src/bodies.cyr:147` |
+| `src/physics.rs` | `Collider::with_material` | 6.1 | `src/bodies.cyr:164` |
+| `src/physics.rs` | `Collider::with_offset` | 6.1 | `src/bodies.cyr:171` |
+| `src/physics.rs` | `Collider::sensor` | 6.1 | `src/bodies.cyr:178` |
+| `src/physics.rs` | `Collider::with_mass` | 6.1 | `src/bodies.cyr:185` |
+| `src/physics.rs` | `Collider::with_layer` | 6.1 | `src/bodies.cyr:193` |
+| `src/physics.rs` | `Collider::with_mask` | 6.1 | `src/bodies.cyr:200` |
+| `src/physics.rs` | `Velocity` | 6.1 | `src/bodies.cyr:29` |
+| `src/physics.rs` | `Velocity::default` | 6.1 | `src/bodies.cyr:97` |
+| `src/physics.rs` | `PhysicsPosition` | 6.1 | `src/bodies.cyr:34` |
+| `src/physics.rs` | `PhysicsPosition::default` | 6.1 | `src/bodies.cyr:101` |
+| `src/physics.rs` | `PhysicsEngine` | 6.1 | `src/physics.cyr:54` |
+| `src/physics.rs` | `PhysicsEngine::new` | 6.1 | `src/physics.cyr:91` |
+| `src/physics.rs` | `PhysicsEngine::with_config` | 6.1 | `src/physics.cyr:91` |
+| `src/physics.rs` | `PhysicsEngine::register` | 6.1 | `src/physics.cyr:343` |
+| `src/physics.rs` | `PhysicsEngine::unregister` | 6.1 | `src/physics.cyr:277` |
+| `src/physics.rs` | `PhysicsEngine::entity_count` | 6.1 | `src/physics.cyr:161` |
+| `src/physics.rs` | `PhysicsEngine::apply_force` | 6.1 | `src/physics.cyr:410` |
+| `src/physics.rs` | `PhysicsEngine::apply_impulse` | 6.1 | `src/physics.cyr:420` |
+| `src/physics.rs` | `PhysicsEngine::body_handle` | 6.1 | `src/physics.cyr:166` |
+| `src/physics.rs` | `PhysicsEngine::entity_for_body` | 6.1 | `src/physics.cyr:175` |
+| `src/physics.rs` | `PhysicsEngine::raycast` | 6.1 | `src/physics.cyr:430` |
+| `src/physics.rs` | `PhysicsEngine::spawn_particle` | 6.1 | `src/physics.cyr:445` |
+| `src/physics.rs` | `PhysicsEngine::collision_events` | 6.1 | `src/physics.cyr:458` |
+| `src/physics.rs` | `PhysicsEngine::default` | 6.1 | `src/physics.cyr:91` |
+| `src/physics.rs` | `PhysicsCollisionEvent` | 6.1 | `src/physics.cyr:24` |
+| `src/physics.rs` | `DebugShape` | 6.1 | `src/physics_shapes.cyr:6` |
+| `src/physics.rs` | `DebugShapeKind` | 6.1 | `src/physics_shapes.cyr:6` |
+| `src/physics.rs` | `PhysicsEngine::debug_shapes` | 6.1 | `src/physics_shapes.cyr:54` |
+| `src/physics.rs` | `RaycastHit` | 6.1 | `src/physics.cyr:31` |
+| `src/physics.rs` | `physics_step` | 6.1 | `src/physics.cyr:589` |
 | `src/pool.rs` | `Pool` | 3.1 | `src/pool.cyr:17` |
 | `src/pool.rs` | `Pool::new` | 3.1 | `src/pool.cyr:40` |
 | `src/pool.rs` | `Pool::with_capacity` | 3.1 | `src/pool.cyr:135` |
@@ -1493,7 +1493,7 @@
 | `src/reload.rs` | `ShaderReloader::poll_changes` | 4.3 | `src/reload.cyr:256` |
 | `src/reload.rs` | `ShaderReloader::poll_and_notify` | 4.3 | `src/reload.cyr:262` |
 | `src/reload.rs` | `ShaderReloader::watch_count` | 4.3 | `src/reload.cyr:291` |
-| `src/reload.rs` | `apply_scene_diff` | 4.3 | `src/scene_update.cyr:412` |
+| `src/reload.rs` | `apply_scene_diff` | 4.3 | `src/scene_update.cyr:418` |
 | `src/render.rs` | `RenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::json` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::default` | 5.2 | `src/render.cyr:17` |
@@ -1580,9 +1580,9 @@
 | `src/scene.rs` | `load_scene` | 4.2 | `src/scene.cyr:22` |
 | `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:559` |
 | `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:203` |
-| `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:177` |
-| `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:394` |
-| `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:394` |
+| `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:204` |
+| `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:454` |
+| `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:454` |
 | `src/script.rs` | `Script` | 9.2 |  |
 | `src/script.rs` | `Script::json` | 9.2 |  |
 | `src/script.rs` | `Script::new` | 9.2 |  |
@@ -1837,7 +1837,7 @@
 | `benches/engine.rs` | `archetype/get_component` | 11.1 | `tests/archetypes.bcyr:2` |
 | `benches/engine.rs` | `job/scope_100_jobs` | 11.1 | `tests/jobs.bcyr:2` |
 | `benches/engine.rs` | `job/scope_1000_jobs` | 11.1 | `tests/jobs.bcyr:2` |
-| `benches/engine.rs` | `physics/step_100_bodies` | 11.1 |  |
+| `benches/engine.rs` | `physics/step_100_bodies` | 11.1 | `tests/physics/physics.bcyr:2` |
 | `benches/personality.rs` | `personality/create` | 11.1 |  |
 | `benches/personality.rs` | `personality/stimulate` | 11.1 |  |
 | `benches/personality.rs` | `personality/decay` | 11.1 |  |

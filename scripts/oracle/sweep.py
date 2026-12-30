@@ -47,6 +47,8 @@ def whole_range():
         "follow.follow": [F32.text("5")] + some(9) + [F32.text("0.1"), 3],
         "simd.sum": some(12), "simd.dot": some(12), "simd.each": some(9), "scene.saved": some(1),
         "turn.set": wild(3, F64, size) + wild(1, F64, 80), "turn.saved": wild(3, F64, size) + wild(1, F64, 40),
+        "physics.debug_shape": wild(3, F64, size or 200) + wild(1, F64, 60) + wild(3, F64, size or 200),
+        "physics.scene_body": wild(3, F64, size or 200) + wild(3, F64, size or 200) + wild(1, F64, 60) + some(3) + pose,
     }
 
 

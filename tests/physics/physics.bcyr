@@ -1,0 +1,106 @@
+# physics.bcyr — what a step costs beside impetus's own, and a scene with bodies.
+# rust benches/engine.rs: physics/step_100_bodies
+
+var world = 0;                                             # a KiranWorld with 100 balls, far apart
+var bare = 0;                                              # an ImPhysicsWorld with the same, without kiran
+var level = 0;                                             # a KiranSceneDef of 100 crates on tables
+var physics = 0;                                           # the KiranPhysics of `world`
+var one = 0;                                               # an entity of `world`
+
+# Makes both worlds.
+fn make(): i64 {
+    var t, w = kiran_world_new(0);
+    world = w;
+    var u, p = kiran_physics_start(world, 0, 0);
+    physics = p;
+    bare = alloc(sizeof(ImPhysicsWorld));
+    var b: ImPhysicsWorld = ImPhysicsWorld_new(ImWorldConfig_default());
+    memcpy(bare, &b, sizeof(ImPhysicsWorld));
+    var alone: *ImPhysicsWorld = _kiran_as<ImPhysicsWorld>(bare);
+    var body: KiranBody;
+    var ball: KiranCollider;
+    kiran_body_dynamic(&body);
+    kiran_collider_ball(&ball, 0.5);
+    for (var i = 0; i < 100; i += 1) {
+        var at: KiranBodyPlace;
+        var v, e = kiran_spawn(world, 0);
+        kiran_body_place_init(&at, 10.0 * f64_from(i), 0.0, 0.0);
+        v, u = kiran_physics_register(_kiran_as<KiranPhysics>(physics), e, &body, &at, &ball, 0);
+        v, u = kiran_set(world, e, &at, 0);
+        one = e;
+        var d: ImBodyDesc = ImBodyDesc_default();
+        d.position = ImVec3_new(10.0 * f64_from(i), 0.0, 0.0);
+        v, u = alone.add_collider(alone.add_body(d), ImColliderDesc_new(ImColliderShape_ball(0.5)));
+    }
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"L\"\n");
+    for (var i = 0; i < 100; i += 1) {
+        str_builder_add_cstr(sb, "[[entities]]\nname = \"T\"\nposition = [3, 0, 0]\nturn = [0, 0, 1, 30]\n"
+          + "[[entities.children]]\nname = \"C\"\nposition = [0, 1, 0]\nturn = [0, 0, 1, 20]\n"
+          + "[entities.children.physics]\nbody_type = \"dynamic\"\n"
+          + "[entities.children.physics.collider]\nshape = \"box\"\n");
+    }
+    var text: Str = str_builder_build(sb);
+    var x, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_TOML, 0);
+    level = s;
+    return 0;
+}
+
+# impetus alone: 100 bodies.
+fn alone() {
+    var w: *ImPhysicsWorld = _kiran_as<ImPhysicsWorld>(bare);
+    w.step();
+    return 0;
+}
+# The same in a world.
+fn step() {
+    var t, v = kiran_physics_step(world, 0);
+    return v;
+}
+# Where a collider's outline is.
+fn outline() {
+    var o: KiranOutline;
+    return kiran_physics_outline(_kiran_as<KiranPhysics>(physics), world, one, &o);
+}
+# A new body in place of the one that there is.
+fn register() {
+    var body: KiranBody;
+    var ball: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_dynamic(&body);
+    kiran_collider_ball(&ball, 0.5);
+    kiran_body_place_init(&at, 990.0, 0.0, 0.0);
+    var t, v = kiran_physics_register(_kiran_as<KiranPhysics>(physics), one, &body, &at, &ball, 0);
+    return v;
+}
+# A scene with 100 bodies on turned tables, in a world of its own.
+fn spawn() {
+    var t, w = kiran_world_new(0);
+    var u, p = kiran_physics_start(w, 0, 0);
+    var v, roots = kiran_scene_spawn(w, _kiran_as<KiranSceneDef>(level), KIRAN_ENTITY_NONE, fl_allocator(), 0);
+    vec_free_a(fl_allocator(), roots);
+    kiran_world_free(w);
+    return p;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    make();
+    measure("impetus/step_100_bodies", &alone, 20);
+    measure("physics/step_100_bodies", &step, 20);
+    measure("physics/outline", &outline, 200);
+    measure("physics/register", &register, 100);
+    measure("physics/spawn_100_on_tables", &spawn, 1);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

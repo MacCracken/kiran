@@ -5,13 +5,14 @@
 # `root` is the entity at the top of its tree in the scene, or itself, and leads there even when those in between are
 # gone. `parent` is whom it hangs on in the scene; the game may have hung it elsewhere since. `index` says where it
 # stands among the others, and `group` is the first entity of all that were spawned together. `called` is its id in
-# the file, and `id` is 1, or else its name. `sound` and `physics` are copies, or 0. `position` and `turn` are where
-# the file or its prefab puts it, and `turned` and `sized` whether they give a turn and a size.
+# the file, and `id` is 1, or else its name. `sound` and `physics` are copies, or 0. `position`, `turn` and `size` are
+# where the file or its prefab puts it, how turned and how large, and `turned` and `sized` whether they give a turn and
+# a size.
 struct KiranSceneOrigin {
     root; parent; index; group;
     called: Str; id;
     sound: *KiranSoundDef; physics: *KiranPhysicsDef;
-    position: f64[3]; turn: f64[4]; turned; sized;
+    position: f64[3]; turn: f64[4]; turned; size: f32[3]; sized;
 }
 
 # A copy of a sound with texts of its own, or 0 without memory.
@@ -71,6 +72,18 @@ fn _kiran_physics_same(a: *KiranPhysicsDef, b: *KiranPhysicsDef): i64 {
     var p = a;
     var q = b;
     return memeq(p + from, q + from, sizeof(KiranPhysicsDef) - from) == 1;
+}
+
+# What a scene says of an entity's place otherwise than another version of it, both not 0: 1 for the place, the turn or
+# the size, or whom it hangs on, and 2 more when it is the turn.
+#must_use
+fn _kiran_origin_moved(a: *KiranSceneOrigin, b: *KiranSceneOrigin): i64 {
+    var other = a.parent != b.parent || a.sized != b.sized;
+    for (var k = 0; k < 3; k += 1) { other = other || a.position[k] != b.position[k] || a.size[k] != b.size[k]; }
+    var turned = a.turned != b.turned;
+    for (var k = 0; k < 4; k += 1) { turned = turned || a.turn[k] != b.turn[k]; }
+    if (turned) { return 3; }
+    return other;
 }
 
 # Gives back what it owns.

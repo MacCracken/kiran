@@ -1,0 +1,557 @@
+# scenes.tcyr — bodies from a scene: which kind and shape, where they are, how far turned and how large below others,
+# what becomes of them when the scene changes, and what is saved.
+
+const CYML = KIRAN_SCENE_CYML;
+const TOML = KIRAN_SCENE_TOML;
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+
+# Loads a scene in TOML, of which `text` is all but its name.
+fn load(text: cstring): *KiranSceneDef {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, text);
+    var whole: Str = str_builder_build(sb);
+    var t, s = kiran_scene_load(str_data(whole), str_len(whole), TOML, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+
+# A new world whose scenes have bodies.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var u, v = kiran_physics_start(world, 0, err);
+    return u == Ok && v == kiran_resource<KiranPhysics>(world);
+}
+
+# Spawns a scene into a new world.
+fn spawn(text: cstring): i64 {
+    anew();
+    var s: *KiranSceneDef = load(text);
+    if (s == 0) { return 0; }
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    roots = v;
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok;
+}
+
+# Brings the world in line with another version of it.
+fn update(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok;
+}
+
+# Who is at the top, and who hangs on somebody.
+fn root(i): i64 { return vec_get(roots, i); }
+# See root.
+fn child(e, i): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, e);
+    return vec_get(c.list, i);
+}
+
+# The world's KiranPhysics.
+fn physics(): *KiranPhysics { return kiran_resource_mut<KiranPhysics>(world); }
+# impetus's number for its body.
+fn body(e): i64 { return kiran_physics_body(physics(), e); }
+# How many bodies impetus has.
+fn bodies(): i64 { return kiran_physics_world(physics()).body_count(); }
+# What an entity has.
+fn kind(e): i64 {
+    var b: *KiranBody = kiran_get<KiranBody>(world, e);
+    if (b == 0) { return -1; }
+    return b.kind;
+}
+# See kind.
+fn collider(e): *KiranCollider { return kiran_get<KiranCollider>(world, e); }
+# See kind.
+fn place(e): *KiranBodyPlace { return kiran_get<KiranBodyPlace>(world, e); }
+
+# Whether the body is at this place, for impetus and for its component, and turned by so much.
+fn at(e, x: f64, y: f64, z: f64, turn: f64): i64 {
+    var p: *KiranBodyPlace = place(e);
+    var s: ImBodyState;
+    var t, v = kiran_physics_world(physics()).get_body_state(body(e), &s);
+    if (p == 0 || t == Err) { return 0; }
+    var same = s.position.x == p.position[0] && s.position.y == p.position[1] && s.rotation == p.rotation;
+    return same && p.position[0] == x && p.position[1] == y && p.position[2] == z && p.rotation == turn;
+}
+
+# Whether it is so large along its axes.
+fn large(e, x: f64, y: f64, z: f64): i64 {
+    var c: *KiranCollider = collider(e);
+    return c.size[0] == x && c.size[1] == y && c.size[2] == z;
+}
+
+# rust src/scene.rs: toml_driven_physics_spawn, toml_driven_physics_capsule_and_kinematic, toml_driven_physics_segment
+# rust src/scene.rs: toml_driven_physics_3d_position
+fn test_kinds() {
+    test_group("kinds and shapes");
+    assert(spawn("[[entities]]\nname = \"Ball\"\nposition = [0.0, 10.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n"
+        + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.75\n"
+        + "[[entities]]\nname = \"Floor\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"static\"\n"
+        + "[entities.physics.collider]\nshape = \"box\"\nhalf_extents = [50.0, 0.5, 40.0]\n"
+        + "[[entities]]\nname = \"Figure\"\nposition = [5.0, 20.0, -10.0]\n[entities.physics]\nbody_type = \"kinematic\"\n"
+        + "[entities.physics.collider]\nshape = \"capsule\"\nhalf_height = 0.8\nradius = 0.3\n"
+        + "[[entities]]\nname = \"Wall\"\n[entities.physics]\nbody_type = \"static\"\n[entities.physics.collider]\n"
+        + "shape = \"segment\"\npoint_a = [0.0, 1.0, 0.0]\npoint_b = [10.0, 0.0, 0.0]\n") == 1, "a scene");
+    var c: *KiranCollider = collider(root(0));
+    assert(kind(root(0)) == IM_BODY_DYNAMIC && c.desc.shape.kind == IM_SHAPE_BALL && c.desc.shape.radius == 0.75
+      && at(root(0), 0.0, 10.0, 0.0, 0.0) == 1 && kiran_get<KiranVelocity>(world, root(0)) != 0, "a ball that falls");
+    c = collider(root(1));
+    var h: ImVec3 = c.desc.shape.half_extents;
+    assert(kind(root(1)) == IM_BODY_STATIC && c.desc.shape.kind == IM_SHAPE_BOX && h.x == 50.0 && h.y == 0.5
+      && h.z == 40.0, "a floor");
+    c = collider(root(2));
+    assert(kind(root(2)) == IM_BODY_KINEMATIC && c.desc.shape.kind == IM_SHAPE_CAPSULE && c.desc.shape.half_height == 0.8
+      && c.desc.shape.radius == 0.3 && at(root(2), 5.0, 20.0, -10.0, 0.0) == 1, "a figure");
+    c = collider(root(3));
+    var a: ImVec3 = c.desc.shape.a;
+    var b: ImVec3 = c.desc.shape.b;
+    assert(c.desc.shape.kind == IM_SHAPE_SEGMENT && a.x == 0.0 && a.y == 1.0 && b.x == 10.0 && b.y == 0.0, "a wall");
+    assert(bodies() == 4 && kiran_physics_count(physics()) == 4, "all are in impetus's world");
+
+    # What is left out.
+    spawn("[[entities]]\nname = \"A\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n"
+      + "[[entities]]\nname = \"B\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"box\" } }\n"
+      + "[[entities]]\nname = \"C\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"capsule\" } }\n"
+      + "[[entities]]\nname = \"D\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"segment\" } }\n"
+      + "[[entities]]\nname = \"E\"\nphysics = { body_type = \"dynmic\", collider = { shape = \"bal\", radius = 9 } }\n");
+    c = collider(root(0));
+    assert(c.desc.shape.radius == 0.5, "a ball of 0.5");
+    c = collider(root(1));
+    h = c.desc.shape.half_extents;
+    assert(h.x == 0.5 && h.y == 0.5 && h.z == 0.5, "a box of 1");
+    c = collider(root(2));
+    assert(c.desc.shape.half_height == 0.5 && c.desc.shape.radius == 0.25, "a capsule");
+    c = collider(root(3));
+    a = c.desc.shape.a;
+    b = c.desc.shape.b;
+    assert(a.x == 0.0 && a.y == 0.0 && a.z == 0.0 && b.x == 1.0 && b.y == 0.0 && b.z == 0.0, "a line to the right");
+    c = collider(root(4));
+    assert(kind(root(4)) == IM_BODY_DYNAMIC && c.desc.shape.kind == IM_SHAPE_BALL && c.desc.shape.radius == 0.5,
+      "and for words that nobody knows a ball that falls");
+    var t, v = kiran_physics_step(world, err);
+    assert(t == Ok && v == 1, "it steps");
+}
+
+# Both texts, one behind the other.
+fn join(a: cstring, b: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, a);
+    str_builder_add_cstr(sb, b);
+    return str_cstr(str_builder_build(sb));
+}
+
+# A crate below others. `above` is all that comes before it.
+fn crate(above: cstring, more: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, above);
+    str_builder_add_cstr(sb, "name = \"Crate\"\n");
+    str_builder_add_cstr(sb, more);
+    str_builder_add_cstr(sb, "physics = { body_type = \"dynamic\", collider = { shape = \"box\" } }\n");
+    return str_cstr(str_builder_build(sb));
+}
+
+# A crate at the top.
+fn alone(more: cstring): i64 {
+    spawn(crate("[[entities]]\n", more));
+    return root(0);
+}
+
+# A table and a crate on it, and what the scene says more of the two.
+fn table(above: cstring, more: cstring): cstring {
+    var head: cstring = join("[[entities]]\nname = \"Table\"\n", above);
+    return crate(join(head, "[[entities.children]]\n"), more);
+}
+
+# Spawns them. Returns the crate.
+fn on_table(above: cstring, more: cstring): i64 {
+    spawn(table(above, more));
+    return child(root(0), 0);
+}
+
+const QUARTER = 1.5707963267948966;
+const HALF = 3.141592653589793;
+
+# How far a body is turned and how large it is.
+fn test_turns() {
+    test_group("turns and sizes");
+    var e = alone("position = [0.1, 9.81, 0.3]\n");
+    assert(at(e, 0.1, 9.81, 0.3, 0.0) == 1 && large(e, 1.0, 1.0, 1.0) == 1, "as the file says, in f64s");
+    e = alone("turn = [0, 0, 1, 90]\n");
+    assert(at(e, 0.0, 0.0, 0.0, QUARTER) == 1 && large(e, 1.0, 1.0, 1.0) == 1, "a quarter");
+    e = alone("turn = [0, 0, 1, -90]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.0 - QUARTER) == 1, "the other way");
+    e = alone("turn = [0, 0, -2, 90]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.0 - QUARTER) == 1, "or around the axis's other end");
+    e = alone("turn = [0, 0, 1, 180]\n");
+    assert(at(e, 0.0, 0.0, 0.0, HALF) == 1, "a half");
+    e = alone("turn = [0, 0, 1, -180]\n");
+    assert(at(e, 0.0, 0.0, 0.0, HALF) == 1, "which is the same both ways");
+    e = alone("turn = [0, 0, 1, 750]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.5235987755982989) == 1, "more than once around");
+    e = alone("turn = [0, 0, 3, 1e-9]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.000000000017453292519943298) == 1, "next to nothing");
+    e = alone("size = [2, 3, 4]\nturn = [0, 0, 1, 30]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.5235987755982989) == 1 && large(e, 2.0, 3.0, 4.0) == 1, "with a size");
+    # Out of the picture.
+    e = alone("turn = [0, 1, 0, 180]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.0) == 1 && large(e, -1.0, 1.0, 1.0) == 1, "who looks the other way is mirrored");
+    e = alone("turn = [1, 0, 0, 180]\n");
+    assert(at(e, 0.0, 0.0, 0.0, HALF) == 1 && large(e, -1.0, 1.0, 1.0) == 1, "who stands on their head is turned as well");
+    e = alone("turn = [0, 1, 0, 45]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.0) == 1 && large(e, 1.0, 1.0, 1.0) == 1, "half a look aside turns nobody");
+    e = alone("turn = [1, 0, 0, 90]\n");
+    assert(at(e, 0.0, 0.0, 0.0, 0.0) == 1, "and who lies down on their back lies straight");
+    e = alone("size = [-1, 2, 1]\nturn = [0, 0, 1, 90]\n");
+    assert(at(e, 0.0, 0.0, 0.0, QUARTER) == 1 && large(e, -1.0, 2.0, 1.0) == 1, "a mirrored one");
+    e = alone("size = [1, -2, 1]\nturn = [0, 0, 1, 90]\n");
+    assert(at(e, 0.0, 0.0, 0.0, QUARTER) == 1 && large(e, 1.0, -2.0, 1.0) == 1, "either way");
+}
+
+# The same below others.
+fn test_above() {
+    test_group("on a table");
+    var e = on_table("position = [5, 0, 0]\n", "position = [0.1, 1.0, 0.0]\n");
+    assert(at(e, 5.1, 1.0, 0.0, 0.0) == 1, "it is where the table is");
+    e = on_table("position = [5, 0, 0]\nsize = [2, 2, 2]\n", "position = [0.5, 1.0, 0.0]\nsize = [1, 3, 1]\n");
+    assert(at(e, 6.0, 2.0, 0.0, 0.0) == 1 && large(e, 2.0, 6.0, 2.0) == 1, "and as many times as large");
+    var c: *KiranCollider = collider(e);
+    var h: ImVec3 = c.desc.shape.half_extents;
+    assert(h.x == 0.5 && h.y == 0.5, "whatever the file says of its shape");
+    e = on_table("position = [5, 0, 0]\nturn = [0, 0, 1, 90]\n", "position = [2, 1, 0]\nturn = [0, 0, 1, 90]\n");
+    assert(at(e, 4.0, 2.0, 0.0, HALF) == 1 && large(e, 1.0, 1.0, 1.0) == 1, "and turns with it");
+    e = on_table("position = [5, 0, 0]\nturn = [0, 0, 1, 90]\n", "turn = [0, 0, 1, -90]\n");
+    assert(at(e, 5.0, 0.0, 0.0, 0.0) == 1, "or back");
+    e = on_table("size = [3, 1, 1]\nturn = [0, 0, 1, 90]\n", "turn = [0, 0, 1, 90]\n");
+    assert(at(e, 0.0, 0.0, 0.0, HALF) == 1 && large(e, 1.0, 3.0, 1.0) == 1, "wide where the table is wide");
+    e = on_table("size = [-1, 1, 1]\n", "position = [2, 0, 0]\nturn = [0, 0, 1, 90]\n");
+    assert(at(e, -2.0, 0.0, 0.0, 0.0 - QUARTER) == 1 && large(e, -1.0, 1.0, 1.0) == 1, "in a mirror all turns the other way");
+    # A table that is turned by 30 degrees, in f32s: a crate on it is still one of 1.
+    e = on_table("turn = [0, 0, 1, 30]\n", "position = [2, 0, 0]\n");
+    var p: *KiranBodyPlace = place(e);
+    assert(large(e, 1.0, 1.0, 1.0) == 1 && f64_abs(p.rotation - 0.5235987755982989) < 0.0000001
+      && f64_abs(p.position[1] - 1.0) < 0.0000001, "rounding makes nobody smaller");
+
+    # A scene that is spawned below somebody else.
+    anew();
+    var t, hand = kiran_spawn(world, err);
+    var there: KiranTransform;
+    kiran_transform_init(&there);
+    kiran_transform_move(&there, f32_from(1.0), f32_from(2.0), f32_from(3.0));
+    kiran_set(world, hand, &there, err);
+    var s: *KiranSceneDef = load(crate("[[entities]]\n", "position = [1, 1, 1]\n"));
+    var u, v = kiran_scene_spawn(world, s, hand, default_alloc(), err);
+    assert(u == Ok && at(vec_get(v, 0), 2.0, 3.0, 4.0, 0.0) == 1, "below what the game has made");
+    # On a circle, which only a hand-written KiranParent makes.
+    var first = vec_get(v, 0);
+    var circle = KiranParent { first };
+    kiran_set(world, hand, &circle, err);
+    u, v = kiran_scene_spawn(world, s, hand, default_alloc(), err);
+    assert(u == Err && streq(kiran_error_text(err), "entity 'Crate': it hangs on itself, by way of others") == 1,
+      "but not on a circle");
+}
+
+# A ball whose scene says its height, its size and how bright it is.
+fn lit(height: cstring, radius: cstring, light: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Ball\"\nposition = [0.0, ");
+    str_builder_add_cstr(sb, height);
+    str_builder_add_cstr(sb, ", 0.0]\nlight_intensity = ");
+    str_builder_add_cstr(sb, light);
+    str_builder_add_cstr(sb, "\nphysics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = ");
+    str_builder_add_cstr(sb, radius);
+    str_builder_add_cstr(sb, " } }\n");
+    return str_cstr(str_builder_build(sb));
+}
+
+# rust src/reload.rs: diff_covers_physics_and_sound, diff_keeps_unchanged_bodies
+fn test_changed() {
+    test_group("a scene that changes");
+    var full = "[[entities]]\nname = \"A\"\nposition = [0.0, 9.0, 0.0]\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n";
+    spawn("[[entities]]\nname = \"A\"\n");
+    update(full);
+    update(full);
+    assert(bodies() == 1 && at(root(0), 0.0, 9.0, 0.0, 0.0) == 1, "somebody gets a body, once");
+    update("[[entities]]\nname = \"A\"\n");
+    assert(bodies() == 0 && kind(root(0)) == -1 && collider(root(0)) == 0 && place(root(0)) == 0
+      && kiran_get<KiranVelocity>(world, root(0)) == 0, "and has none any more");
+    var b: KiranBody;
+    kiran_body_dynamic(&b);
+    kiran_set(world, root(0), &b, err);
+    update("[[entities]]\nname = \"A\"\n");
+    assert(kind(root(0)) == IM_BODY_DYNAMIC, "what the game has added itself stays");
+
+    spawn(lit("5.0", "1.0", "1.0"));
+    var e = root(0);
+    var handle = body(e);
+    var c: *KiranCollider = collider(e);
+    c.desc.collision_mask = 7;
+    var v: *KiranVelocity = kiran_get<KiranVelocity>(world, e);
+    v.linear[0] = 3.0;
+    var p: *KiranBodyPlace = place(e);
+    p.position[1] = 1.0;
+    p.rotation = 0.5;
+    update(lit("5.0", "1.0", "2.0"));
+    p = place(e);
+    assert(p.position[1] == 1.0 && body(e) == handle, "another light leaves the body where it is");
+    update(lit("8.0", "1.0", "2.0"));
+    p = place(e);
+    v = kiran_get<KiranVelocity>(world, e);
+    c = collider(e);
+    assert(p.position[1] == 8.0 && body(e) == handle, "another place moves it");
+    assert(v.linear[0] == 3.0 && c.desc.collision_mask == 7 && p.rotation == 0.5, "with everything else as it was");
+    var t, n = kiran_physics_step(world, err);
+    p = place(e);
+    assert(p.position[1] < 8.0 && p.position[1] > 7.9, "for impetus as well");
+    update(lit("8.0", "2.0", "2.0"));
+    assert(body(e) != handle && bodies() == 1, "another shape is another body");
+    update("");
+    assert(bodies() == 0 && kiran_physics_count(physics()) == 0, "who goes takes theirs along at once");
+}
+
+# A crate on a table whose scene changes the table.
+fn test_changed_above() {
+    test_group("a table that changes");
+    var e = on_table("position = [5, 0, 0]\n", "position = [0, 1, 0]\n");
+    var handle = body(e);
+    var p: *KiranBodyPlace = place(e);
+    p.rotation = 0.25;
+    update(table("position = [7, 0, 0]\n", "position = [0, 1, 0]\n"));
+    p = place(e);
+    assert(body(e) == handle && p.position[0] == 7.0 && p.position[1] == 1.0 && p.rotation == 0.25, "is taken along");
+    update(table("position = [7, 0, 0]\nturn = [0, 0, 1, 90]\n", "position = [0, 1, 0]\n"));
+    p = place(e);
+    assert(body(e) == handle && p.position[0] == 6.0 && p.position[1] == 0.0 && p.rotation == QUARTER, "turns with it");
+    update(table("position = [7, 0, 0]\nsize = [2, 2, 2]\n", "position = [0, 1, 0]\n"));
+    assert(body(e) != handle && at(e, 7.0, 2.0, 0.0, 0.0) == 1 && large(e, 2.0, 2.0, 2.0) == 1, "and grows with it");
+}
+
+# The world as a scene, all but the first line, which is its name.
+fn saved(): cstring {
+    var t, text = kiran_scene_save(world, roots, str_from("S"), TOML, default_alloc(), err);
+    if (t == Err) { return kiran_error_text(err); }
+    var s: Str = text;
+    var from = str_data(s);
+    return from + 12;                                      # name = "S", and two ends of a line
+}
+# Whether it is saved like this.
+fn becomes(want: cstring): i64 {
+    var got: cstring = saved();
+    if (streq(got, want) == 1) { return 1; }
+    println(got);
+    return 0;
+}
+
+const FOUR = "[[entities]]\nname = \"Ball\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n"
+    + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.75\n\n"
+    + "[[entities]]\nname = \"Floor\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"static\"\n"
+    + "[entities.physics.collider]\nshape = \"box\"\nhalf_extents = [5.0, 1.0, 4.0]\n\n"
+    + "[[entities]]\nname = \"Lift\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"kinematic\"\n"
+    + "[entities.physics.collider]\nshape = \"capsule\"\nradius = 0.5\nhalf_height = 1.0\n\n"
+    + "[[entities]]\nname = \"Edge\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"static\"\n"
+    + "[entities.physics.collider]\nshape = \"segment\"\npoint_a = [0.5, -1.0, 0.25]\npoint_b = [3.0, 2.0, -0.5]\n";
+
+# rust src/scene.rs: save_keeps_physics_and_sound
+fn test_saved() {
+    test_group("what is saved");
+    spawn(FOUR);
+    assert(becomes(FOUR) == 1, "every shape there is");
+    # The same from what the game has made itself, without a word from a scene.
+    for (var i = 0; i < 4; i += 1) {
+        var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(world, root(i));
+        _kiran_physics_free(o.physics);
+        o.physics = _kiran_physics_def(0);
+    }
+    assert(becomes(FOUR) == 1, "in the same words when the game has made it");
+
+    var word = "[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n"
+        + "[entities.physics.collider]\nshape = \"ball\"\n";
+    spawn(word);
+    assert(becomes(word) == 1, "what the scene leaves out stays out");
+    var c: *KiranCollider = collider(root(0));
+    kiran_collider_ball(c, 0.25);
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n"
+        + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.25\n") == 1, "until the game changes it");
+    var b: *KiranBody = kiran_get<KiranBody>(world, root(0));
+    kiran_collider_ball(collider(root(0)), 0.5);
+    b.kind = IM_BODY_STATIC;
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"static\"\n"
+        + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.5\n") == 1, "or the kind of body");
+    var points: f64[6];
+    for (var i = 0; i < 6; i += 1) { points[i] = f64_from(i); }
+    var hull: KiranCollider;
+    var right = kiran_collider_hull(&hull, &points, 2);
+    kiran_set(world, root(0), &hull, err);
+    assert(right == 1 && becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n") == 1, "a hull has no words");
+    kiran_remove<KiranBody>(world, root(0), _kiran_as<KiranBody>(0));
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n") == 1, "and who has no body has none");
+
+    # A crate that is larger because of its table is saved as it was written.
+    var larger = "[[entities]]\nname = \"Table\"\nposition = [5.0, 0.0, 0.0]\nsize = [2.0, 2.0, 2.0]\n\n"
+        + "[[entities.children]]\nname = \"Crate\"\nposition = [0.0, 1.0, 0.0]\n[entities.children.physics]\n"
+        + "body_type = \"dynamic\"\n[entities.children.physics.collider]\nshape = \"ball\"\nradius = 0.5\n";
+    spawn(larger);
+    assert(becomes(larger) == 1, "sizes from above stay above");
+}
+
+# An entity with a KiranBodyPlace and no KiranTransform.
+# rust src/scene.rs: save_uses_body_position_without_position
+fn test_saved_place() {
+    test_group("where a body is saved");
+    anew();
+    var t, e = kiran_spawn(world, err);
+    var p: KiranBodyPlace;
+    kiran_body_place_init(&p, 1.0, 2.0, 3.0);
+    kiran_set(world, e, &p, err);
+    roots = vec_new();
+    vec_push(roots, e);
+    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 3.0]\n") == 1, "where it is");
+    var now: *KiranBodyPlace = place(e);
+    now.rotation = QUARTER;
+    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 3.0]\nturn = [0.0, 0.0, 1.0, 90.0]\n") == 1,
+      "and how far turned");
+    var there: KiranTransform;
+    kiran_transform_init(&there);
+    kiran_transform_move(&there, f32_from(1.0), f32_from(1.0), f32_from(1.0));
+    kiran_set(world, e, &there, err);
+    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 1.0, 1.0]\n") == 1, "a KiranTransform says it first");
+
+    # Seen from a table that is elsewhere, turned and larger.
+    kiran_remove<KiranTransform>(world, e, _kiran_as<KiranTransform>(0));
+    var u, table = kiran_spawn(world, err);
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, 90.0);
+    kiran_transform_init(&there);
+    kiran_transform_move(&there, f32_from(5.0), f32_from(0.0), f32_from(0.0));
+    kiran_transform_turn(&there, &q);
+    kiran_transform_size(&there, f32_from(2.0), f32_from(2.0), f32_from(2.0));
+    kiran_set(world, table, &there, err);
+    kiran_set_parent(world, e, table, err);
+    vec_set(roots, 0, table);
+    var turned = "[[entities]]\nname = \"entity_1\"\nposition = [5.0, 0.0, 0.0]\nturn = [0.0, 0.0, 1.0, 90.0]\n"
+        + "size = [2.0, 2.0, 2.0]\n\n";
+    assert(becomes(join(turned, "[[entities.children]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 1.5]\n")) == 1,
+      "seen from its table");
+    now = place(e);
+    now.rotation = HALF;
+    assert(becomes(join(turned, "[[entities.children]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 1.5]\n"
+          + "turn = [0.0, 0.0, 1.0, 90.0]\n")) == 1, "also how far it is turned");
+}
+
+# And from one that is mirrored: what turns to the left in the world turns to the right there.
+fn test_saved_mirrored() {
+    test_group("where a body is saved in a mirror");
+    anew();
+    var t, table = kiran_spawn(world, err);
+    var u, e = kiran_spawn(world, err);
+    var there: KiranTransform;
+    var p: KiranBodyPlace;
+    kiran_transform_init(&there);
+    kiran_transform_move(&there, f32_from(5.0), f32_from(0.0), f32_from(0.0));
+    kiran_transform_size(&there, f32_from(-2.0), f32_from(1.0), f32_from(1.0));
+    kiran_body_place_init(&p, 1.0, 2.0, 0.0);
+    p.rotation = QUARTER;
+    kiran_set(world, table, &there, err);
+    kiran_set(world, e, &p, err);
+    kiran_set_parent(world, e, table, err);
+    roots = vec_new();
+    vec_push(roots, table);
+    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [5.0, 0.0, 0.0]\nsize = [-2.0, 1.0, 1.0]\n\n"
+        + "[[entities.children]]\nname = \"entity_1\"\nposition = [2.0, 2.0, 0.0]\nturn = [0.0, 0.0, 1.0, -90.0]\n") == 1,
+      "the other way round");
+    # One that is flat: there is no place in it that comes out here.
+    kiran_transform_size(kiran_get<KiranTransform>(world, table), f32_from(0.0), f32_from(1.0), f32_from(1.0));
+    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [5.0, 0.0, 0.0]\nsize = [0.0, 1.0, 1.0]\n\n"
+        + "[[entities.children]]\nname = \"entity_1\"\n") == 1, "and none where all is flat");
+}
+
+# Without memory a scene is not spawned, and no body is left of it.
+fn test_memory() {
+    test_group("without memory");
+    var s: *KiranSceneDef = load(FOUR);
+    anew();
+    var right = 1;
+    var t = Err;
+    var n = 0;
+    while (t == Err && n < 400) {
+        anew();
+        fl_fail_after(n);
+        var u, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        t = u;
+        if (t == Err) {
+            right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_entity_count(world) == 0);
+            var x, y = kiran_physics_step(world, err);
+            right = right & (x == Ok) & (bodies() == 0) & (kiran_physics_count(physics()) == 0);
+        }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 20 && bodies() == 4, "wherever it runs out");
+
+    # A body whose words the scene doesn't have: they need memory.
+    spawn("[[entities]]\nname = \"A\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n");
+    kiran_collider_box(collider(root(0)), 1.0, 2.0, 3.0);
+    right = 1;
+    t = Err;
+    n = 0;
+    while (t == Err && n < 100) {
+        fail_after_n_allocs(n);
+        var u, v = kiran_scene_save(world, roots, str_from("S"), TOML, fl_allocator(), err);
+        fail_after_n_allocs(-1);
+        t = u;
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok, "nor is one saved by half");
+
+    # A KiranPhysics in a world.
+    right = 1;
+    t = Err;
+    n = 0;
+    var x, w = kiran_world_new(err);
+    while (t == Err && n < 100) {
+        var live = fl_live_count();
+        fl_fail_after(n);
+        var u, v = kiran_physics_start(w, 0, err);
+        fl_fail_after(-1);
+        t = u;
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 5 && kiran_resource<KiranPhysics>(w) != 0, "a KiranPhysics comes whole");
+    kiran_world_free(w);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_kinds();
+    test_turns();
+    test_above();
+    test_changed();
+    test_changed_above();
+    test_saved();
+    test_saved_place();
+    test_saved_mirrored();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -315,6 +315,43 @@ def tan(x):
     return Fraction(0) if _exactly(x) and x == 0 else sin(x) / cos(x)
 
 
+def _atan(t):
+    """The arctangent of t, for |t| not much above 1: half the angle three times over, and then Gregory's series."""
+    for _ in range(3):
+        t = t / (1 + sqrt(1 + t * t))
+    t = _real(t)
+
+    def bounds(p):
+        q = p + 24
+        out = []
+        for x in t.bounds(q):                        # it changes by no more than its argument, and goes the same way
+            term, total, n = x, 0, 0
+            while term:
+                total += (term // (2 * n + 1)) * (-1) ** n
+                term = term * x * x >> 2 * q
+                n += 1
+                if term == -1:                       # what is below 0 is rounded down for ever
+                    break
+            out.append((total - 2 * n - 2, total + 2 * n + 2))
+        return _down(8 * out[0][0], 1 << 24), _up(8 * out[1][1], 1 << 24)
+    return Real(bounds)
+
+
+def atan2(y, x):
+    """The angle of the point (x, y), above -pi and up to pi. A number that is 0 has to be exact."""
+    y, x = (Fraction(v) if _exactly(v) else v for v in (y, x))
+    if _exactly(y) and y == 0:
+        return Fraction(0) if less(0, x) else pi
+    p, a, b = 64, _real(y), _real(x)
+    while max(-a.bounds(p)[1], a.bounds(p)[0], -b.bounds(p)[1], b.bounds(p)[0]) < 1 << 32:
+        p *= 2                                       # until it is seen which one is larger; it may be either of two alike
+        if p > LIMIT:
+            raise Undecided("the angle of what may be nowhere")
+    if abs(a.bounds(p)[0]) > abs(b.bounds(p)[0]):
+        return pi * Fraction(sign(y), 2) - _atan(x / y)
+    return _atan(y / x) + (0 if less(0, x) else pi * sign(y))
+
+
 def _ask(x, answer):
     """Narrows the bounds of x until answer(low, high), with Fractions, is not None."""
     if _exactly(x):

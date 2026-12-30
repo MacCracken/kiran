@@ -186,6 +186,18 @@ static void around(const Args &a, Out &out) {
     out(c);
 }
 
+// Where the turn of a quaternion brings v: v + 2(w·(u × v) + u × (u × v)) / (|u|² + w²).
+static V swung(const V &v, const V &u, const R &w) {
+    auto cross = [](const V &a, const V &b) { return V{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+    if (zero(u[0]) && zero(u[1]) && zero(u[2])) return v;
+    V once = cross(u, v), twice = cross(u, once), o;
+    R n = dot(u, u) + w * w;
+    for (int k = 0; k < 3; k++) o.push_back(v[k] + R(2) * (w * once[k] + twice[k]) / n);
+    return o;
+}
+// Whether x is no more than what rounding leaves of numbers of this size.
+static bool gone(const R &x, const R &size) { R a, b; mpfr_abs(a.v, x.v, MPFR_RNDN); mpfr_mul_2si(b.v, size.v, -16000, MPFR_RNDN); return a <= b; }
+
 static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
     {"sum.f32", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
     {"sum.products", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 1].r * a[k - 2].r; nearest(s, out); }},
@@ -710,6 +722,42 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(a[0].r + far * Cos(at + a[3].r));
         out(a[1].r + far * Sin(at + a[3].r));
         out(Q(a[2].q + a[6].q));
+    }},
+    {"physics.scene_body", [](const Args &a, Out &out) {
+        // Each axis of the entity goes its own way up, as a vector that every parent stretches, turns and lets go on.
+        V at = three(a, 0), u = three(a, 3);
+        R s, c, far = Sqrt(dot(u, u));
+        mpfr_sinu(s.v, a[6].r.v, 720, MPFR_RNDN);
+        mpfr_cosu(c.v, a[6].r.v, 720, MPFR_RNDN);
+        std::vector<V> axis(3, V(3));
+        bool other[3];
+        for (int k = 0; k < 3; k++) {
+            axis[k][k] = a[7 + k].r;
+            other[k] = a[7 + k].q < 0;
+            if (!zero(far)) axis[k] = swung(axis[k], along(u, s / far), c);
+        }
+        for (size_t p = 10; p < a.size(); p += 10) {
+            auto up = [&](V v) { for (int k = 0; k < 3; k++) v[k] = v[k] * a[p + k].r; return swung(v, three(a, p + 3), a[p + 6].r); };
+            at = up(at);
+            for (int k = 0; k < 3; k++) { at[k] = at[k] + a[p + 7 + k].r; axis[k] = up(axis[k]); other[k] ^= a[p + k].q < 0; }
+        }
+        V size;
+        for (auto &v : axis) size.push_back(Sqrt(dot(v, v)));
+        for (int k = 0; k < 3; k++) for (int i = 0; i < 2; i++) if (gone(axis[k][i], size[k])) axis[k][i] = R(0);
+        const V &right = axis[0], &high = axis[1];
+        R turn;
+        if (!zero(high[0]) || !zero(high[1])) {
+            // How far the upright axis is from upright.
+            if (other[1]) mpfr_atan2(turn.v, high[0].v, (-high[1]).v, MPFR_RNDN); else mpfr_atan2(turn.v, (-high[0]).v, high[1].v, MPFR_RNDN);
+            R way = right[0] * high[1] - right[1] * high[0];
+            if (!gone(way, size[0] * size[1])) other[0] = other[1] ^ (way < R(0));
+        } else if (!zero(right[0]) || !zero(right[1])) {
+            if (other[0]) mpfr_atan2(turn.v, (-right[1]).v, (-right[0]).v, MPFR_RNDN); else mpfr_atan2(turn.v, right[1].v, right[0].v, MPFR_RNDN);
+        }
+        if (zero(turn - Pi()) || zero(turn + Pi())) turn = Pi();     // -0 upright on its head is the same as 0
+        for (auto &x : at) out(x);
+        out(turn);
+        for (int k = 0; k < 3; k++) out(other[k] ? -size[k] : size[k]);
     }},
 };
 

@@ -19,7 +19,7 @@ A constant is the decimal that its source prints (the plan, section 3.1), so 0.6
 import collections, heapq, re, sys
 from fractions import Fraction as Q
 
-from exact import F32, F64, cos, exp, less, ln, pi, power, sin, sqrt, tan, whole
+from exact import F32, F64, atan2, cos, exp, less, ln, pi, power, sign, sin, sqrt, tan, whole
 
 Ref = collections.namedtuple("Ref", "name rust args out work")
 Wide = collections.namedtuple("Wide", "exact size")    # a result of kind w
@@ -866,6 +866,57 @@ def _(leaf, stem, root):
 def _(x, y, z, turn, ox, oy, oz):
     s, c = sin(turn), cos(turn)
     return [x + ox * c - oy * s, y + ox * s + oy * c, z + oz]
+
+
+def swung(x, y, z, degrees):
+    """Where a turn around an axis brings the three axes: Rodrigues' formula. Written as a root, what is rational is seen to be."""
+    far2 = x * x + y * y + z * z
+    if not far2:
+        return [[Q(1), Q(0), Q(0)], [Q(0), Q(1), Q(0)], [Q(0), Q(0), Q(1)]]
+    degrees %= 360
+    c = {0: Q(1), 60: Q(1, 2), 90: Q(0), 120: Q(-1, 2), 180: Q(-1), 240: Q(-1, 2), 270: Q(0), 300: Q(1, 2)}.get(degrees)
+    if c is None:
+        c, s = cos(degrees * pi / 180), sin(degrees * pi / 180) / sqrt(far2)
+    else:
+        s = sqrt((1 - c * c) / far2) * (1 if degrees <= 180 else -1)
+    a, less_ = (x, y, z), [[Q(0), z, -y], [-z, Q(0), x], [y, -x, Q(0)]]
+    return [[a[i] * a[k] / far2 + s * less_[k][i] + (int(i == k) - a[i] * a[k] / far2) * c for i in range(3)] for k in range(3)]
+
+
+@ref("physics.scene_body", "apply_physics_def, with what 1.1.0 leaves out: a body's place, its turn around z and its size, from a scene and all above it, the nearest one first", "3d4d3f10f*", "7d")
+def _(*a):
+    """How the world sees the entity's axes tells all of it. The upright one says how far it is turned in the picture, or if that
+    points out of it the one to the right. Whichever of the two is then mirrored makes up for what a turn can't do."""
+    at, axes, own = list(a[:3]), swung(*a[3:7]), a[7:10]
+    mirrored = [1 if s >= 0 else -1 for s in own]
+    above = [[Q(int(i == k)) for i in range(3)] for k in range(3)]     # three columns, without the entity itself
+    for k in range(10, len(a), 10):
+        sizes, (x, y, z, w), to = a[k:k + 3], a[k + 3:k + 7], a[k + 7:k + 10]
+        n = x * x + y * y + z * z + w * w or Q(1)
+        w2 = w * w if any((x, y, z)) else n                            # no turn at all, also without any length
+        turn = [[w2 + x * x - y * y - z * z, 2 * (w * z + x * y), 2 * (x * z - w * y)], [2 * (x * y - w * z), w2 + y * y - x * x - z * z, 2 * (y * z + w * x)],
+                [2 * (x * z + w * y), 2 * (y * z - w * x), w2 + z * z - x * x - y * y]]
+        def through(v):
+            return [sum((turn[c][r] * sizes[c] * v[c] / n for c in range(3)), Q(0)) for r in range(3)]
+        at = [p + q for p, q in zip(through(at), to)]
+        above = [through(v) for v in above]
+        mirrored = [m * (1 if s >= 0 else -1) for m, s in zip(mirrored, sizes)]
+    seen = [[sum((above[c][r] * v[c] for c in range(3)), Q(0)) * s for r in range(3)] for v, s in zip(axes, own)]
+    # A turn makes nothing longer, so what is as large each way above leaves a size of the entity's own as it is.
+    grown = [[dot(u, v) for v in above] for u in above]
+    size = []
+    for v, s in zip(axes, own):
+        rest = sum(((grown[i][j] - (grown[0][0] if i == j else 0)) * v[i] * v[j] for i in range(3) for j in range(3)), Q(0))
+        size.append(sqrt((grown[0][0] + rest) * s * s))
+    (rx, ry), (ux, uy) = seen[0][:2], seen[1][:2]
+    if sign(ux) or sign(uy):
+        turn = atan2(-ux * mirrored[1], uy * mirrored[1])
+        way = sign(rx * uy - ry * ux)
+        if way:
+            mirrored[0] = mirrored[1] * way
+    else:
+        turn = atan2(ry * mirrored[0], rx * mirrored[0]) if sign(rx) or sign(ry) else Q(0)
+    return at + [turn] + [m * s for m, s in zip(mirrored, size)]
 
 
 def main():

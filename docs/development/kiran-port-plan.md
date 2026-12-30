@@ -253,7 +253,7 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | Bundle | Rust feature | Needs |
 |---|---|---|
 | `dist/kiran.cyr` | the core: `world`, `archetype`, `pool`, `job`, `state`, `scene`, `reload`, `asset`, `input`, `render`, `animation`, `gizmos`, `profiler` | hisab |
-| `kiran-physics`, `kiran-physics-3d` | `physics`, `physics-3d` | impetus, or its bundle impetus-3d |
+| `kiran-physics`, `kiran-physics-3d` | `physics`, `physics-3d` | the core, and impetus, or its bundle impetus-3d |
 | `kiran-fluids` | `fluids` | pravash |
 | `kiran-navigation` | `navigation` | raasta |
 | `kiran-audio` (with acoustics) | `audio` | dhvani, naad, shravan, goonj, garjan, ghurni; for these abaco and sankoch |
@@ -376,8 +376,8 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a scene with bodies, water and a walking agent gives the same bits on three targets.
 
-- [ ] **6.1 Physics in 2D.** Its handler gets a body's place as the scene has it, seen from whom the entity hangs on; a body knows no such thing, so the place in the world has to be worked out first. *C53, C54, C73*
-- [ ] **6.2 Physics in 3D**, with free orientation.
+- [x] **6.1 Physics in 2D** (2026-12-29): bodies, what they collide with, a step that takes over what the game writes and tells who has met and parted, rays, and outlines for an editor. A body from a scene is where its entity is in the world, turned and as large ([ADR 013](../adr/013-bodies-from-a-scene.md)). The second bundle, `dist/kiran-physics.cyr`. *C5, C53, C54, C73, C81, C82*
+- [ ] **6.2 Physics in 3D**, with free orientation. `_kiran_body_spot_flat` in `src/physics_scene.cyr` is what makes a body of 6.1 flat, and `_KIRAN_MOTION_OURS` in `src/physics.cyr` what leaves the third number to the game.
 - [ ] **6.3 Fluids.** *C10, C29, C71*
 - [ ] **6.4 Navigation**, on the raasta that is tagged by then. *C58, C68, C75*
 
@@ -385,7 +385,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a room of any shape has the reverberation of the volume it encloses, and a sound source and a voice play in it.
 
-- [ ] **7.1 Audio.** *C8, C20, C66, C74*
+- [ ] **7.1 Audio.** Also the sounds of `diff_covers_physics_and_sound` and `save_keeps_physics_and_sound`, whose bodies are ported in 6.1. *C8, C20, C66, C74*
 - [ ] **7.2 Acoustics.** *C3, C23, C56, C59 to C65*
 - [ ] **7.3 Voice.**
 - [ ] **7.4 Media**: `MediaSource` and `PlaybackState`, without tarang (D15). It needs only M5.
@@ -474,6 +474,9 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L24 | cyrius | Where an open file or folder really is. For Windows `lib/fs_win.cyr` has `win_handle_under`; for Linux there is nothing, nor a `realpath`, nor a name for the flag `O_PATH`. And on Windows a folder isn't "under" itself, for which kiran calls the private `_win_same_file`. kriya, hapi and mirshi each follow links by themselves. `src/files.cyr` asks `/proc/self/fd` | nothing | not filed: it is the stdlib's, so it is for the discussion of L4 |
 | L25 | cyrius | `cyrius test --win` ends all that a finished suite leaves behind, and so also the wine server that it happened to start, on which other suites may still be running. They end with the code 0 and without their summary. A server that stays (`wineserver -p`) prevents it, as `scripts/gates.sh` has it | nothing | not filed: it is the tool's, so it is for the discussion of L4 |
 | L26 | cyrius | A `#derive(Serialize, names = "...")` can't be broken over several lines, and `cyrius lint` objects to one past 120 characters. The 83 keys take 500. `scripts/gates.sh` lets just such lines pass | nothing | not filed: it concerns the language, so it is for the discussion of L4 |
+| L27 | impetus | A call that reads a collider back: its shape, its offset, what it is made of. kiran's outlines show what the engine has, and get it by impetus's private names (`_im_b2_as_coll`, `_colliders`) | nothing | not filed; the maintainer decides when |
+| L28 | impetus | Without memory `add_collider` crashes over a hull, takes one without its points, or keeps a collider that its body doesn't know of; and `ImPhysicsWorld_new` doesn't say when it had none. kiran asks for the room before it calls, and looks whether all is there afterwards | nothing | not filed; the maintainer decides when |
+| L29 | cyrius | `cyrius distlib` tries each bundle by itself, so one that builds on another of the same library can't pass: it writes `dist/kiran-physics.cyr`, says that it does not compile, and ends with 1. bhava has the same with its `store`. A line in the manifest that names what a bundle is tried with would do. `--check` is right, and `scripts/gates.sh` builds a program with all of them | nothing | not filed: it is the tool's, so it is for the discussion of L4 |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 
@@ -494,4 +497,4 @@ Each row that is not filed is checked against the target's issues and CHANGELOG 
 
 ## 11. After 2.0.0
 
-Playing media, once tarang is ported (§1.2); the better models of §3.5; the known limits of the roadmap; speed; salai and joshua on the bundles; the zugot recipe.
+By version in the [roadmap](roadmap.md): the known limits, a game loop with a window and input, menus, saving, the better models of §3.5, playing media once tarang is ported (§1.2). Speed: what phase 11.1 finds slower. salai and joshua move to the bundles by plans of their own. The zugot recipe.

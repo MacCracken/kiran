@@ -1,0 +1,147 @@
+# outlines.tcyr — where colliders are, for an editor: each shape, as large and as far turned as it is in the world.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+
+# The world's KiranPhysics.
+fn physics(): *KiranPhysics { return kiran_resource_mut<KiranPhysics>(world); }
+
+# A new world with bodies.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var p: KiranPhysics;
+    kiran_physics_init(&p, 0, err);
+    kiran_set_resource(world, &p, err);
+    return t == Ok;
+}
+
+# A new entity with a fixed body at (x, y, z), turned this far, with a component of each kind, if `whole` is 1.
+fn made(x: f64, y: f64, z: f64, turn: f64, c: *KiranCollider, whole): i64 {
+    var t, e = kiran_spawn(world, err);
+    var b: KiranBody;
+    var at: KiranBodyPlace;
+    kiran_body_fixed(&b);
+    kiran_body_place_init(&at, x, y, z);
+    at.rotation = turn;
+    kiran_physics_register(physics(), e, &b, &at, c, err);
+    kiran_set(world, e, c, err);
+    if (whole == 1) { kiran_set(world, e, &at, err); }
+    return e;
+}
+
+# Whether the outline is there, at this place.
+fn at(o: *KiranOutline, x: f64, y: f64, z: f64): i64 {
+    return o.position[0] == x && o.position[1] == y && o.position[2] == z;
+}
+
+# rust src/physics.rs: debug_shapes_basic, debug_shapes_multiple_types, debug_shapes_capsule, debug_shapes_segment
+fn test_shapes() {
+    test_group("shapes");
+    anew();
+    var c: KiranCollider;
+    var o: KiranOutline;
+    kiran_collider_ball(&c, 2.0);
+    var ball = made(5.0, 10.0, 1.0, 0.5, &c, 1);
+    assert(kiran_physics_outline(physics(), world, ball, &o) == 1 && o.entity == ball && o.shape.kind == IM_SHAPE_BALL
+      && o.shape.radius == 2.0 && o.rotation == 0.5 && at(&o, 5.0, 10.0, 1.0) == 1, "a ball");
+    kiran_collider_box(&c, 2.0, 3.0, 4.0);
+    kiran_collider_size(&c, 2.0, 1.0, 1.0);
+    var box = made(0.0, 0.0, 0.0, 0.0, &c, 1);
+    var right = kiran_physics_outline(physics(), world, box, &o);
+    var h: ImVec3 = o.shape.half_extents;
+    assert(right == 1 && o.shape.kind == IM_SHAPE_BOX && h.x == 4.0 && h.y == 3.0 && h.z == 4.0,
+      "a box, as large as it is");
+    kiran_collider_capsule(&c, 0.8, 0.3);
+    var capsule = made(0.0, 0.0, 0.0, 0.0, &c, 1);
+    assert(kiran_physics_outline(physics(), world, capsule, &o) == 1 && o.shape.kind == IM_SHAPE_CAPSULE
+      && o.shape.half_height == 0.8 && o.shape.radius == 0.3, "a capsule");
+    kiran_collider_segment(&c, ImVec3_new(0.0, 0.0, 0.0), ImVec3_new(10.0, 0.0, 0.0));
+    var line = made(0.0, 0.0, 0.0, 0.0, &c, 1);
+    right = kiran_physics_outline(physics(), world, line, &o);
+    var b: ImVec3 = o.shape.b;
+    assert(right == 1 && o.shape.kind == IM_SHAPE_SEGMENT && b.x == 10.0 && b.y == 0.0, "a line");
+    var points: f64[9];
+    for (var i = 0; i < 9; i += 1) { points[i] = 0.0; }
+    points[3] = 1.0;
+    points[7] = 1.0;
+    right = kiran_collider_hull(&c, &points, 3);
+    kiran_collider_size(&c, 3.0, 2.0, 1.0);
+    var hull = made(0.0, 0.0, 0.0, 0.0, &c, 1);
+    right = right & kiran_physics_outline(physics(), world, hull, &o);
+    var q: *f64 = _kiran_f64s(o.shape.points);
+    assert(right == 1 && o.shape.kind == IM_SHAPE_CONVEX_HULL && o.shape.point_count == 3 && q[3] == 3.0 && q[7] == 2.0,
+      "and a hull");
+
+    var t, list = kiran_physics_outlines(physics(), world, default_alloc(), err);
+    var who: i64[5];
+    who[0] = ball;
+    who[1] = box;
+    who[2] = capsule;
+    who[3] = line;
+    who[4] = hull;
+    right = t == Ok && vec_len(list) == 5;
+    for (var i = 0; i < 5 && right == 1; i += 1) {
+        var one: *KiranOutline = _kiran_as<KiranOutline>(vec_get(list, i));
+        right = one.entity == who[i];
+    }
+    assert(right == 1, "all of them, in the order of the entities");
+}
+
+# rust src/physics.rs: debug_shape_includes_collider_offset
+fn test_places() {
+    test_group("places");
+    anew();
+    var c: KiranCollider;
+    var o: KiranOutline;
+    kiran_collider_ball(&c, 1.0);
+    kiran_collider_offset(&c, 1.0, 0.0, 0.0);
+    var e = made(5.0, 0.0, 0.0, 1.5707963267948966, &c, 1);
+    # The f64 nearest to a quarter is 6.1e-17 less than one, and that much is left of the cosine.
+    var right = kiran_physics_outline(physics(), world, e, &o);
+    assert(right == 1 && o.position[0] == 5.0 && o.position[1] == 1.0, "one that sits beside its body turns with it");
+    kiran_collider_offset(&c, 2.0, 1.0, 3.0);
+    kiran_collider_size(&c, 1.0, 3.0, 2.0);
+    e = made(0.0, 0.0, 1.0, 3.141592653589793, &c, 1);
+    right = kiran_physics_outline(physics(), world, e, &o);
+    assert(right == 1 && at(&o, -2.0000000000000004, -2.9999999999999996, 7.0) == 1, "as far away as it is large");
+    # The body knows where it is, whether a component says so or not.
+    kiran_collider_ball(&c, 1.0);
+    e = made(3.0, 4.0, 5.0, 0.0, &c, 0);
+    right = kiran_physics_outline(physics(), world, e, &o);
+    assert(right == 1 && at(&o, 3.0, 4.0, 5.0) == 1, "without a KiranBodyPlace");
+}
+
+# rust src/physics.rs: debug_shapes_empty_engine, debug_shapes_no_collider_component
+fn test_none() {
+    test_group("none");
+    anew();
+    var t, list = kiran_physics_outlines(physics(), world, default_alloc(), err);
+    assert(t == Ok && vec_len(list) == 0, "without a body");
+    var c: KiranCollider;
+    var o: KiranOutline;
+    kiran_collider_ball(&c, 1.0);
+    var e = made(0.0, 0.0, 0.0, 0.0, &c, 1);
+    kiran_remove<KiranCollider>(world, e, _kiran_as<KiranCollider>(0));
+    t, list = kiran_physics_outlines(physics(), world, default_alloc(), err);
+    assert(t == Ok && vec_len(list) == 0 && kiran_physics_outline(physics(), world, e, &o) == 0, "or a KiranCollider");
+    var u, other = kiran_spawn(world, err);
+    kiran_set(world, other, &c, err);
+    assert(kiran_physics_outline(physics(), world, other, &o) == 0, "or a body in the world");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_shapes();
+    test_places();
+    test_none();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

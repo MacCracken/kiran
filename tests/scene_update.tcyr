@@ -324,6 +324,8 @@ var had = 0;                                               # whether there was o
 var has = 0;                                               # and is one now
 var moved = 0;
 var where: f64 = 0.0;                                      # the second number of its place
+var turned = 0;
+var degrees: f64 = 0.0;
 var volume: f32 = 0.0;                                     # what the sound was before
 var trouble = KIRAN_ENTITY_NONE;                           # for whom a handler fails
 # Notes what it is told of a sound.
@@ -344,6 +346,8 @@ fn move(w: *KiranWorld, one: *KiranSpawned, e: *KiranError): i64 {
     has = one.def.physics != 0;
     moved = one.moved;
     where = one.position[1];
+    turned = one.turned;
+    degrees = one.turn[3];
     return (one.entity == trouble) * 1234;
 }
 
@@ -383,7 +387,7 @@ fn test_handlers() {
     assert(told[1] == 2 && had == 1 && has == 1 && moved == 1 && where == 8.1, "but of another place");
     update("[[entities]]\nname = \"A\"\nposition = [0, 8.1, 0]\nturn = [0, 0, 1, 9]\n"
       + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 1 } }\n");
-    assert(told[1] == 3 && moved == 1, "or of a turn");
+    assert(told[1] == 3 && moved == 3 && turned == 1 && degrees == 9.0, "or of a turn");
     update("[[entities]]\nname = \"A\"\nposition = [0, 9, 0]\nturn = [0, 0, 1, 9]\n"
       + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 2 } }\n");
     assert(told[1] == 4 && moved == 0, "another size is another body");
@@ -398,6 +402,81 @@ fn test_handlers() {
     assert(told[1] == 8 && had == 1 && has == 0, "none any more");
     update("[[entities]]\nname = \"A\"\nposition = [0, 2, 0]\n");
     assert(told[1] == 8, "then a place is nothing to tell");
+}
+
+var last = 0;                                              # for whom a handler was called last
+var alive = 0;                                             # and whether they were there
+
+# Notes who it is about.
+fn note_who(w: *KiranWorld, one: *KiranSpawned, e: *KiranError): i64 {
+    told[0] = told[0] + 1;
+    last = one.entity;
+    alive = kiran_is_alive(w, one.entity);
+    had = one.before != 0;
+    has = one.def.sound != 0 || one.def.physics != 0;
+    where = one.position[1];
+    return one.entity == trouble;
+}
+
+# Who isn't in the scene any more is told of before they go, if the scene gave them a sound or a body.
+fn test_handlers_gone() {
+    test_group("handlers and who goes");
+    spawn("[[entities]]\nname = \"A\"\nposition = [0, 7, 0]\nphysics = { body_type = \"static\", "
+      + "collider = { shape = \"ball\" } }\n[[entities]]\nname = \"B\"\nsound = { source = \"s\" }\n"
+      + "[[entities]]\nname = \"C\"\n");
+    kiran_scene_handle(world, KIRAN_SCENE_PHYSICS, &note_who, err);
+    var a = root(0);
+    var b = root(1);
+    told[0] = 0;
+    trouble = a;                                           # whatever they answer
+    update("[[entities]]\nname = \"B\"\nsound = { source = \"s\" }\n[[entities]]\nname = \"C\"\n");
+    trouble = KIRAN_ENTITY_NONE;
+    assert(told[0] == 1 && last == a && alive == 1 && had == 1 && has == 0 && where == 7.0, "a body, before it goes");
+    assert(kiran_is_alive(world, a) == 0 && vec_len(roots) == 2, "then it goes");
+    kiran_scene_handle(world, KIRAN_SCENE_SOUND, &note_who, err);
+    update("[[entities]]\nname = \"C\"\n");
+    assert(told[0] == 2 && last == b && alive == 1 && had == 1 && has == 0 && kiran_is_alive(world, b) == 0, "a sound");
+    update("");
+    assert(told[0] == 2 && many() == 0, "and nothing of who had neither");
+}
+
+# A table, a shelf on it, and on that a crate with a body, of which only the crate's handler is told. `table` and
+# `shelf` are what the scene says more of those two.
+fn pile(table: cstring, shelf: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Table\"\n");
+    str_builder_add_cstr(sb, table);
+    str_builder_add_cstr(sb, "[[entities.children]]\nname = \"Shelf\"\n");
+    str_builder_add_cstr(sb, shelf);
+    str_builder_add_cstr(sb, "[[entities.children.children]]\nname = \"Crate\"\nposition = [0, 1, 0]\n");
+    str_builder_add_cstr(sb, "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n");
+    return str_cstr(str_builder_build(sb));
+}
+
+# A body is told of when somebody whom it hangs on is elsewhere, turned otherwise or of another size.
+fn test_handlers_above() {
+    test_group("handlers and who is above");
+    spawn(pile("", ""));
+    kiran_scene_handle(world, KIRAN_SCENE_PHYSICS, &move, err);
+    told[1] = 0;
+    update(pile("light_intensity = 1\n", "tags = [\"a\"]\n"));
+    assert(told[1] == 0, "a light above it is nothing to tell");
+    update(pile("position = [1, 0, 0]\n", ""));
+    assert(told[1] == 1 && moved == 1 && had == 1 && where == 1.0 && turned == 0, "a table that is elsewhere is");
+    update(pile("position = [1, 0, 0]\n", ""));
+    assert(told[1] == 1, "once");
+    update(pile("position = [1, 0, 0]\n", "turn = [0, 0, 1, 90]\n"));
+    assert(told[1] == 2 && moved == 3 && turned == 0, "and a shelf that is turned");
+    update(pile("position = [1, 0, 0]\nsize = [2, 2, 2]\n", "turn = [0, 0, 1, 90]\n"));
+    assert(told[1] == 3 && moved == 1, "and a table that is larger");
+    update(pile("position = [1, 0, 0]\nsize = [2, 3, 2]\n", "turn = [0, 0, 1, 90]\n"));
+    assert(told[1] == 4 && moved == 1, "or higher");
+    update(pile("position = [1, 0, 0]\nsize = [2, 3, 2]\nturn = [0, 1, 0, 10]\n", "turn = [0, 0, 1, 90]\n"));
+    assert(told[1] == 5 && moved == 3, "all the way up");
+    # The same crate, on somebody new.
+    update("[[entities]]\nname = \"Table\"\n[[entities.children]]\nname = \"Crate\"\nposition = [0, 1, 0]\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n");
+    assert(moved == 0 && had == 0, "a crate elsewhere in the tree is another one");
 }
 
 # One handler that fails stops nobody else.
@@ -496,6 +575,8 @@ fn main() {
     test_ids();
     test_turns();
     test_handlers();
+    test_handlers_above();
+    test_handlers_gone();
     test_trouble();
     test_many();
     test_memory();

@@ -48,7 +48,12 @@ part_hygiene() {
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
     # What is compiled here gets the library's modules by [build], and the bundle by [lib].
     diff <(listed lib) <(listed build) || bad "[lib] and [build] of cyrius.cyml name other modules"
-    diff <(listed lib | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is not in [lib]"
+    diff <({ listed lib; listed lib.physics; } | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is in no bundle, or in two"
+    # The suites and the answers name the modules of the other bundle themselves.
+    for f in tests/physics tests/physics_logging; do
+        diff <(listed lib.physics) <(sed -n 's|^ *"../../\(src/.*\)",$|\1|p' "$f/test.cyml") || bad "$f/test.cyml and [lib.physics] name other modules"
+    done
+    diff <(listed lib.physics) <(sed -n 's|^include "\(src/.*\)"$|\1|p' tests/answers.cyr) || bad "tests/answers.cyr and [lib.physics] name other modules"
     python3 scripts/doc_links.py || bad "links"
 }
 # What cyrius lint objects to, but for a #derive that is too long: there is no way to break one (L26 of the plan).
@@ -67,32 +72,38 @@ part_oracle() {
     tail -1 "$OUT/oracle-faults.log"
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
-consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: tests/consumer.cyr in a project of its own
-    local d="$OUT/consumer" how=$2 leaf leaves
+consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
+    local d="$OUT/consumer" program=$1 says=$2 how=$3 leaf leaves
     # hisab comes with kiran, and brings what it needs itself: dist/kiran.deps lists only what is needed besides.
-    leaves="\"syscalls\"$3"
-    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr) $(grep -v '^#' dist/kiran.deps); do leaves="$leaves, \"$leaf\""; done
+    leaves="\"syscalls\"$4"
+    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
-    cp tests/consumer.cyr "$d/main.cyr"
+    cp "tests/$program.cyr" "$d/main.cyr"
     (cd "$d" && cyrius deps) > "$OUT/consumer.log" 2>&1 || { tail -3 "$OUT/consumer.log"; bad "the consumer's dependencies"; }
-    cp lib/hisab.cyr dist/kiran.cyr "$d/lib/"
-    shift 3
-    (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "a program with dist/kiran.cyr does not build $*"; }
-    ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in a program with dist/kiran.cyr $*"
+    cp lib/hisab.cyr lib/impetus.cyr dist/*.cyr "$d/lib/"
+    shift 4
+    (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "$program.cyr does not build with dist/ $*"; }
+    ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in $program.cyr with dist/ $*"
     # shellcheck disable=SC2086 # nothing, or a command
-    [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "there is no such entity: 3v1" ] || bad "a program with dist/kiran.cyr goes wrong $*"
+    [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "$says" ] || bad "$program.cyr goes wrong with dist/ $*"
+}
+consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one with the core alone, and one with physics
+    consumer consumer "there is no such entity: 3v1" "$@"
+    consumer consumer_physics "a ball rests on a floor" "$@"
 }
 part_dist() {
     ! grep -q '_kiran_program' dist/kiran.cyr || bad "the program is in the bundle"
-    cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib"; }
-    consumer plain "" ""
-    consumer logging "" ', "sakshi"' -D KIRAN_LOGGING
+    # `cyrius distlib --all` writes dist/kiran-physics.cyr and then says that it does not compile: it tries it without
+    # the core and impetus. Whether it does with them is what the programs here find out.
+    cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib --all"; }
+    consumers "" ""
+    consumers "" ', "sakshi"' -D KIRAN_LOGGING
     local on="x86_64"
-    if have qemu-aarch64; then consumer aarch64 qemu-aarch64 "" --aarch64; on="$on, aarch64"; fi
-    if have wine; then wine_ready; consumer windows wine "" --win; on="$on, Windows"; fi
+    if have qemu-aarch64; then consumers qemu-aarch64 "" --aarch64; on="$on, aarch64"; fi
+    if have wine; then wine_ready; consumers wine "" --win; on="$on, Windows"; fi
     echo "dist/ is current, and a program can use it on $on"
 }
 part_program() {

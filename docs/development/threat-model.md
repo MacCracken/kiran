@@ -134,6 +134,10 @@
 - **A small scene that takes much memory.** Every entity gets its own copy of
   its prefab's tags, texts and texture path, so 10 MB of file can ask for far
   more, as in 1.1.0. If it is refused, nothing of the scene is spawned.
+- **Bodies with strange numbers.** A number without an end is refused when a body
+  is made, and passed over when a game writes one later, so none gets into a step.
+  How long a step takes is impetus's: a scene of 10 MB can have bodies enough to
+  slow a game down, all in one place if it wants to.
 - **No content signing.** Assets are not cryptographically signed. A
   compromised asset directory could serve modified files. Relevant for
   distribution pipelines; not in scope for the engine runtime.

@@ -5,7 +5,7 @@ import os, random, struct, sys
 from fractions import Fraction
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from exact import F32, F64, Real, Undecided, _real, cos, exp, less, ln, pi, power, sign, sin, sqrt, tan, whole
+from exact import F32, F64, Real, Undecided, _real, atan2, cos, exp, less, ln, pi, power, sign, sin, sqrt, tan, whole
 
 random.seed(20261229)
 done = 0
@@ -61,6 +61,8 @@ for x, digits in ((pi, "3.141592653589793238462643383279502884197169399375105820
     d = Fraction(digits)
     check(not less(x, d) and less(x, d + Fraction(1, 10**(len(digits.split(".")[1])))), f"the digits {digits[:12]}…")
 
+check(not less(atan2(1, 2), Fraction("0.463647609000806116214256231461")) and less(atan2(1, 2), Fraction("0.463647609000806116214256231462")), "OEIS A073000")
+
 # Bounds: narrow, and the narrower ones inside the wider.
 args = [Fraction(random.randrange(-10**9, 10**9), 10**random.randrange(3, 12)) for _ in range(60)] + [Fraction(1, 2**140), Fraction(-7, 10**30), Fraction(710)]
 for q in args:
@@ -69,6 +71,7 @@ for q in args:
         made.append(exp(q))
     if q:
         made.append(ln(abs(q)))
+        made += [atan2(q, 3), atan2(-3, q), atan2(q, sqrt(2)), atan2(q, q * pi)]
     for x in made:
         x = _real(x)
         (a, b), (c, d) = x.bounds(200), x.bounds(400)

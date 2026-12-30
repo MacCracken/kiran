@@ -1,0 +1,49 @@
+# consumer_physics.cyr — a program that takes kiran's core and its physics as a game does: hisab, the core, impetus, and
+# the bundle for physics. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus.cyr"
+include "lib/kiran-physics.cyr"
+
+# Ends with 0 when a ball that a scene lets fall comes to rest where it has to, and no memory is lost on the way.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var room = "name = \"R\"\n[[entities]]\nname = \"Floor\"\n[entities.physics]\nbody_type = \"static\"\n"
+        + "[entities.physics.collider]\nshape = \"box\"\nhalf_extents = [9, 1, 9]\n"
+        + "[[entities]]\nname = \"Ball\"\nposition = [0, 3, 0]\nsize = [2, 2, 2]\n[entities.physics]\n"
+        + "body_type = \"dynamic\"\n[entities.physics.collider]\nshape = \"ball\"\nradius = 0.25\n";
+    var t, scene = kiran_scene_load(room, strlen(room), KIRAN_SCENE_TOML, &err);
+    if (t == Err) { return 1; }
+    var u, world = kiran_world_new(&err);
+    var v = 0;
+    t, v = kiran_physics_start(world, 0, &err);
+    if (u == Err || t == Err) { return 2; }
+    var r, roots = kiran_scene_spawn(world, scene, KIRAN_ENTITY_NONE, fl_allocator(), &err);
+    if (r == Err || kiran_physics_count(kiran_resource_mut<KiranPhysics>(world)) != 2) { return 3; }
+    var ball = vec_get(roots, 1);
+    for (var i = 0; i < 300; i += 1) {
+        t, v = kiran_physics_step(world, &err);
+        if (t == Err) { return 4; }
+    }
+    var at: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, ball);
+    if (f64_abs(at.position[1] - 1.5) > 0.02) { return 5; }
+    var used = alloc_used();
+    for (var i = 0; i < 300; i += 1) {
+        t, v = kiran_physics_step(world, &err);
+        if (t == Err) { return 6; }
+    }
+    if (alloc_used() != used) { return 7; }
+    var o: KiranOutline;
+    if (kiran_physics_outline(kiran_resource_mut<KiranPhysics>(world), world, ball, &o) == 0) { return 8; }
+    if (o.shape.radius != 0.5) { return 9; }
+    println("a ball rests on a floor");
+    vec_free_a(fl_allocator(), roots);
+    kiran_scene_free(scene);
+    kiran_world_free(world);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

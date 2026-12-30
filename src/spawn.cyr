@@ -24,14 +24,27 @@ enum KiranScenePart {
 const _KIRAN_SCENE_PARTS = 2;
 
 # An entity whose sound or body the scene has just given, changed or taken away. `def` is what the scene says of it,
-# with `def.sound` and `def.physics`, which are 0 when it has none any more. `position` is where it is, from its
-# prefab if it doesn't say so itself, as the f64s that the file means: a body begins there, and not where the f32s of
-# the KiranTransform are (C5). `before` is the *KiranSoundDef or *KiranPhysicsDef that the scene gave it earlier, or
-# 0, and `moved` is 1 for a body that is still the same, and only in another place or turned otherwise.
-struct KiranSpawned { entity; def: *KiranEntityDef; position: f64[3]; before; moved; }
+# with `def.sound` and `def.physics`, which are 0 when it has none any more. `position` is where it is, seen from whom
+# it hangs on, and `turn` an axis and degrees when `turned` is 1: from its prefab if it doesn't say so itself, and as
+# the f64s that the file means. A body begins there, and not where the f32s of the KiranTransform are (C5).
+#
+# `before` is the *KiranSoundDef or *KiranPhysicsDef that the scene gave it earlier, or 0. `moved` is 1 for a body that
+# is still the same, when the scene has it in another place now, turned otherwise or of another size, or somebody whom
+# it hangs on; and 3 when one of them is turned otherwise. `size` is how large the scene has it, 1 for as it is. When an
+# entity goes because the scene has it no more, `def` says no more than its name, and it is still there.
+struct KiranSpawned {
+    entity; def: *KiranEntityDef;
+    position: f64[3]; turn: f64[4]; turned; size: f32[3];
+    before; moved;
+}
 
-# Who does something with a sound or a body, by KIRAN_SCENE_*: a function, or 0. It is a resource of the world.
-struct KiranSceneHandlers { call: i64[_KIRAN_SCENE_PARTS]; }
+# An entity that is saved. `def` is its entry, with all that the core knows of it. What is put into that comes from the
+# memory of `al`.
+struct KiranSaved { entity; def: *KiranEntityDef; al; }
+
+# Who does something with a sound or a body, by KIRAN_SCENE_*: a function, or 0; and who says what it is by now. It is
+# a resource of the world.
+struct KiranSceneHandlers { call: i64[_KIRAN_SCENE_PARTS]; save: i64[_KIRAN_SCENE_PARTS]; }
 
 # A resource.
 impl KiranComponent for KiranSceneHandlers { fn component_name(self): cstring { return "KiranSceneHandlers"; } }
@@ -41,6 +54,23 @@ impl KiranComponent for KiranSceneHandlers { fn component_name(self): cstring { 
 # *KiranError)`, called once everything else is on the entity, which it may give more but has to leave where it is. It
 # returns 0, or the code that it has put into `err`, and then nothing of the scene is spawned. 0 for `call` ends it.
 fn kiran_scene_handle(w: *KiranWorld, part, call, err: *KiranError): Result {
+    var h: *KiranSceneHandlers = _kiran_as<KiranSceneHandlers>(_kiran_scene_handlers(w, part, err)?);
+    h.call[part] = call;
+    return Ok(part);
+}
+
+# Lets `call` say what this part of an entity is by now, a KIRAN_SCENE_*, whenever one is saved. It is a function
+# `fn(world: *KiranWorld, one: *KiranSaved, err: *KiranError)` that puts it into `one.def`, where there is what its
+# scene gave it, or 0. It returns 0, or the code that it has put into `err`, and then nothing is saved. 0 for `call`
+# ends it: what its scene gave it is saved.
+fn kiran_scene_handle_saving(w: *KiranWorld, part, call, err: *KiranError): Result {
+    var h: *KiranSceneHandlers = _kiran_as<KiranSceneHandlers>(_kiran_scene_handlers(w, part, err)?);
+    h.save[part] = call;
+    return Ok(part);
+}
+
+# The world's handlers, which it gets with the first one: `Ok` with their address.
+fn _kiran_scene_handlers(w: *KiranWorld, part, err: *KiranError): Result {
     if (part < 0 || part >= _KIRAN_SCENE_PARTS) {
         return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such part of a scene: ", part);
     }
@@ -50,8 +80,7 @@ fn kiran_scene_handle(w: *KiranWorld, part, call, err: *KiranError): Result {
         memset(&new, 0, sizeof(KiranSceneHandlers));
         h = _kiran_as<KiranSceneHandlers>(kiran_set_resource(w, &new, err)?);
     }
-    h.call[part] = call;
-    return Ok(part);
+    return Ok(h);
 }
 
 # Fails with what a handler failed with, and whose sound or body it was.
@@ -77,23 +106,51 @@ fn _kiran_spawn_part(w: *KiranWorld, one: *KiranSpawned, part, err: *KiranError)
     return _kiran_fail_spawned(err, one.def, code, &why);
 }
 
+# Tells the handlers that the sound and the body go that an entity has from its scene, because it goes itself. Whatever
+# they answer, it goes.
+fn _kiran_spawn_tell_gone(w: *KiranWorld, entity): i64 {
+    var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
+    if (o == 0) { return 0; }
+    var d: KiranEntityDef;
+    memset(&d, 0, sizeof(KiranEntityDef));
+    d.name = o.called;
+    var one: KiranSpawned;
+    memset(&one, 0, sizeof(KiranSpawned));
+    one.entity = entity;
+    one.def = &d;
+    for (var k = 0; k < 3; k += 1) {
+        one.position[k] = o.position[k];
+        one.size[k] = o.size[k];
+    }
+    if (o.sound != 0) {
+        one.before = o.sound;
+        var t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_SOUND, 0);
+    }
+    if (o.physics != 0) {
+        one.before = o.physics;
+        var t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, 0);
+    }
+    return 1;
+}
+
 # Tells the handlers what d says of the entity's sound and body, if that is something else than `before`, which may be
-# 0. Both are told, and the first failure is what is told of them.
-fn _kiran_spawn_tell(w: *KiranWorld, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, err: *KiranError): Result {
+# 0, or if the scene has `moved` it, see KiranSpawned. Both are told, and the first failure is what is told of them.
+fn _kiran_spawn_tell(w: *KiranWorld, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, moved, err: *KiranError)
+: Result {
     var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
     var sound: *KiranSoundDef = _kiran_sound_def(0);
     var physics: *KiranPhysicsDef = _kiran_physics_def(0);
-    var there = 1;
     if (before != 0) {
         sound = before.sound;
         physics = before.physics;
-        for (var k = 0; k < 3; k += 1) { there = there & (now.position[k] == before.position[k]); }
-        for (var k = 0; k < 4; k += 1) { there = there & (now.turn[k] == before.turn[k]); }
     }
     var one: KiranSpawned;
     one.entity = entity;
     one.def = d;
     for (var k = 0; k < 3; k += 1) { one.position[k] = now.position[k]; }
+    for (var k = 0; k < 4; k += 1) { one.turn[k] = now.turn[k]; }
+    one.turned = now.turned;
+    for (var k = 0; k < 3; k += 1) { one.size[k] = now.size[k]; }
     var t = Ok;
     var v = 0;
     if (_kiran_sound_same(sound, d.sound) == 0) {
@@ -102,9 +159,9 @@ fn _kiran_spawn_tell(w: *KiranWorld, entity, d: *KiranEntityDef, before: *KiranS
         t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_SOUND, err);
     }
     var same = _kiran_physics_same(physics, d.physics);
-    if (same == 0 || (physics != 0 && there == 0)) {
+    if (same == 0 || (physics != 0 && moved != 0)) {
         one.before = physics;
-        one.moved = same;
+        one.moved = same * moved;
         if (t == Ok) { t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, err); }
         else { var u, x = _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, 0); }
     }
@@ -232,6 +289,9 @@ fn _kiran_parts_make(p: *KiranParts, d: *KiranEntityDef, prefab: *KiranEntityDef
         var o: *KiranSceneOrigin = _kiran_as<KiranSceneOrigin>(_kiran_part(p, _KIRAN_PART_ORIGIN));
         p.has[_KIRAN_PART_ORIGIN] = 1;
         o.sized = size.sized;
+        o.size[0] = at.scale.x;
+        o.size[1] = at.scale.y;
+        o.size[2] = at.scale.z;
         right = _kiran_parts_origin(o, d, place, turn);
     }
     if (right == 1 && tagged > 0) {
@@ -336,7 +396,7 @@ fn _kiran_parts_whose(w: *KiranWorld, p: *KiranParts, entity, up, index, group):
 # Spawns the entity d, which hangs on `up` in the scene, or else on `parent`; either may be none. The handlers aren't
 # told yet. `Ok` with it, or `Err` without memory, and then it isn't there.
 fn _kiran_spawn_one(w: *KiranWorld, s: *KiranSceneDef, d: *KiranEntityDef, up, parent, index, group,
-    err: *KiranError): Result {
+  err: *KiranError): Result {
     var p: KiranParts;
     if (_kiran_parts_make(&p, d, _kiran_spawn_prefab(s, d)) == 0) { return _kiran_fail_memory(err); }
     var t, v = kiran_spawn(w, err);
@@ -366,7 +426,7 @@ fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: 
         var entity = _kiran_spawn_one(w, s, d, up, parent, many, group, err)?;
         if (d.up == 0) { vec_push(roots, entity); }        # there is room for it
         if (group == KIRAN_ENTITY_NONE) { group = entity; }
-        if (d.sound != 0 || d.physics != 0) { _kiran_spawn_tell(w, entity, d, _kiran_as<KiranSceneOrigin>(0), err)?; }
+        if (d.sound != 0 || d.physics != 0) { _kiran_spawn_tell(w, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, err)?; }
         many = many + 1;
         if (d.first != 0) {
             if (vec_push_a(fl_allocator(), way, up) < 0) { return _kiran_fail_memory(err); }

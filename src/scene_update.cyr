@@ -18,11 +18,12 @@ struct KiranOld {
 }
 
 # An entry of the new version, and who it is: `old`, or 0 for somebody new. `parts` is what it gets, and `before` what
-# it remembered of the earlier version, once that is replaced.
+# it remembered of the earlier version, once that is replaced. `moved` is what the scene has changed of its place, or of
+# that of somebody above it (_kiran_origin_moved).
 struct KiranFit {
     d: *KiranEntityDef; old: *KiranOld; entity; index;
     up: *KiranFit; first: *KiranFit; next: *KiranFit;
-    parts: *KiranParts; before: *KiranSceneOrigin;
+    parts: *KiranParts; before: *KiranSceneOrigin; moved;
 }
 
 # All that an update works with. It lies in the arena `al`. `olds` is a vec of the KiranOld, and `by_entity` finds
@@ -278,13 +279,14 @@ fn _kiran_update_give(u: *KiranUpdate, f: *KiranFit): i64 {
     return _kiran_parts_give(f.entity, p);
 }
 
-# Takes away everybody of ours who isn't kept. What the game has hung on them stays, and hangs on nobody then. It
-# needs no memory.
+# Takes away everybody of ours who isn't kept, with their sounds and bodies. What the game has hung on them stays, and
+# hangs on nobody then. It needs no memory.
 fn _kiran_update_remove(u: *KiranUpdate): i64 {
     var w: *KiranWorld = u.w;
     for (var i = 0; i < vec_len(u.olds); i += 1) {
         var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
         if (one.ours == 0 || one.kept == 1) { continue; }
+        _kiran_spawn_tell_gone(w, one.entity);
         var on: *KiranChildren = kiran_get<KiranChildren>(w, one.entity);
         while (on != 0 && vec_len(on.list) > 0) {
             var child = vec_pop(on.list);
@@ -386,8 +388,12 @@ fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
     var t = Ok;
     var v = all;
     for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = _kiran_fit_next(f)) {
-        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, 0); } else {
-            var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, err);
+        if (f.up != 0) { f.moved = f.up.moved; }           # which comes before it
+        if (f.before != 0) {
+            f.moved = f.moved | _kiran_origin_moved(kiran_get<KiranSceneOrigin>(u.w, f.entity), f.before);
+        }
+        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, f.moved, 0); } else {
+            var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, f.moved, err);
             if (r == Err) {
                 t = Err;
                 v = x;

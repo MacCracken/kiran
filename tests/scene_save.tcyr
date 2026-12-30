@@ -330,6 +330,57 @@ fn test_memory() {
     assert(right, "each allocation refused once");
 }
 
+var asked = 0;                                             # how many sounds and bodies somebody was asked for
+var mood = 0;                                              # what they answer: 1 for another one, 2 for none, 3 fails
+# Says what a body is by now.
+fn body_now(w: *KiranWorld, one: *KiranSaved, e: *KiranError): i64 {
+    asked = asked + 1;
+    var d: *KiranEntityDef = one.def;
+    if (mood == 1) {
+        var m: *KiranPhysicsDef = _kiran_physics_def(_kiran_zeros(one.al, sizeof(KiranPhysicsDef)));
+        m.body_type = str_from("static");
+        m.shape = str_from("ball");
+        m.has = KIRAN_COLLIDER_RADIUS;
+        m.radius = 0.1;
+        d.physics = m;
+    }
+    if (mood == 2) { d.physics = _kiran_physics_def(0); }
+    if (mood == 3) {
+        var t, code = _kiran_fail(e, KIRAN_ERR_OTHER, "no idea");
+        return code;
+    }
+    return 0;
+}
+
+# Who knows what a body is by now says it, and else it is what the scene gave.
+fn test_now() {
+    test_group("what a body is by now");
+    anew();
+    var crate = "name = \"S\"\n\n[[entities]]\nname = \"Crate\"\nposition = [0.0, 0.0, 0.0]\n"
+        + "[entities.physics]\nbody_type = \"dynamic\"\n[entities.physics.collider]\nshape = \"ball\"\nradius = 2.0\n";
+    assert(stays(crate, KIRAN_SCENE_TOML) == 1, "without anybody it is the scene's");
+    var t, v = kiran_scene_handle_saving(world, KIRAN_SCENE_PHYSICS, &body_now, err);
+    assert(t == Ok && v == KIRAN_SCENE_PHYSICS, "somebody who knows");
+    mood = 0;
+    asked = 0;
+    assert(is(saved("S", KIRAN_SCENE_TOML), crate) == 1 && asked == 1, "is asked, and may leave it");
+    mood = 1;
+    var other = "name = \"S\"\n\n[[entities]]\nname = \"Crate\"\nposition = [0.0, 0.0, 0.0]\n"
+        + "[entities.physics]\nbody_type = \"static\"\n[entities.physics.collider]\nshape = \"ball\"\nradius = 0.1\n";
+    assert(is(saved("S", KIRAN_SCENE_TOML), other) == 1, "or say another one");
+    mood = 2;
+    var none = "name = \"S\"\n\n[[entities]]\nname = \"Crate\"\nposition = [0.0, 0.0, 0.0]\n";
+    assert(is(saved("S", KIRAN_SCENE_TOML), none) == 1, "or that there is none");
+    mood = 3;
+    var u, w = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(u == Err && w == KIRAN_ERR_OTHER && streq(kiran_error_text(err), "entity 'Crate': no idea") == 1,
+      "who fails says why");
+    t, v = kiran_scene_handle_saving(world, 2, &body_now, err);
+    assert(t == Err && streq(kiran_error_text(err), "there is no such part of a scene: 2") == 1, "no other part");
+    t, v = kiran_scene_handle_saving(world, KIRAN_SCENE_PHYSICS, 0, err);
+    assert(t == Ok && is(saved("S", KIRAN_SCENE_TOML), crate) == 1, "and nobody any more");
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -343,6 +394,7 @@ fn main() {
     test_deep();
     test_ids();
     test_memory();
+    test_now();
     return assert_summary();
 }
 

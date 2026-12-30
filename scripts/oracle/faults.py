@@ -12,6 +12,7 @@ WORK = os.path.join(COPY, "scripts", "oracle")
 # The reference that has to disagree, what is wrong, the file, and what is put in place of what.
 FAULTS = [
     ("transform.matrix", "a sign in the turn of a quaternion", "refs.py", "2 * (x * y + w * z)", "2 * (x * y - w * z)"),
+    ("physics.scene_body", "a body that is turned the other way", "refs.py", "turn = atan2(-ux * mirrored[1]", "turn = atan2(ux * mirrored[1]"),
     ("camera.projection_matrix", "near in place of far in the depth", "refs.py", "r = far / (near - far)", "r = near / (near - far)"),
     ("acoustics.absorption", "the last digit of a constant of ISO 9613-1", "refs.py", 'D("4.6151")', 'D("4.6152")'),
     ("clock.steps", "a step that is due exactly now", "refs.py", "while left >= step:", "while left > step:"),
