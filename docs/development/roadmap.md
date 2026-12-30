@@ -53,6 +53,8 @@ Found during the hardening pass. Each needs a design decision or an upstream cha
 [port plan](kiran-port-plan.md)). The ideas come from a look at
 [bloodshot](https://github.com/anomalyco/bloodshot) on 2026-12-27; none of its code is used.
 
+- [ ] **Faster cameras** — a camera's matrix takes 6 µs, as all of it is worked out without
+      any error first. f64s with a bound, as for transforms, would do it nearly always.
 - [ ] **Scene check that runs the scene** — `kiran check` only reads the file. Given a
       number of steps, it could also run physics without graphics and list bodies with
       non-finite positions, sudden jumps, or a fall out of the world. A game's systems

@@ -1,0 +1,280 @@
+# camera.fcyr — random cameras and boxes, held against plain f64s: whatever is clearly in the picture has to count as
+# seen, and a box that is clearly beyond one edge must not. Then cameras that fly, turn and follow, against the same
+# sums in f64s, with numbers among them that are none, and the renderer that remembers, now and then without memory.
+
+const CAMERAS = 8000;
+const BOXES = 16;
+const FLIGHTS = 1500;
+
+var state = 88172645463325252;
+var wrong = 0;
+var shown = 0;
+var hidden = 0;
+var stayed = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from -size to size.
+fn number(size: f64): f32 { return f32_from((f64_from(below(1 << 40)) / 549755813888.0 - 1.0) * size); }
+# A number that is none, or has no end.
+fn odd(): f32 {
+    if (below(2) == 0) { return f32_from(F64_NAN); }
+    if (below(2) == 0) { return f32_from(F64_INFINITY); }
+    return f32_from(-F64_INFINITY);
+}
+
+# ── what a camera sees, once more ────────────────────
+
+var axes: f64[9];                                          # right, up and ahead
+var eye: f64[3];
+var lens: f64[4];                                          # to the side, up, near and far
+
+# r = a × b, of length 1. Returns 0 when that is nearly nothing.
+fn across(r: *f64, a: *f64, b: *f64): i64 {
+    var x: f64 = a[1] * b[2] - a[2] * b[1];
+    var y: f64 = a[2] * b[0] - a[0] * b[2];
+    var z: f64 = a[0] * b[1] - a[1] * b[0];
+    var long: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (long < 0.001) { return 0; }
+    r[0] = x / long;
+    r[1] = y / long;
+    r[2] = z / long;
+    return 1;
+}
+# Works out the directions of a camera. Returns 0 when it is nearly where it looks, or looks nearly along its up.
+fn look(c: *KiranCamera): i64 {
+    var at: *f32 = _kiran_floats_of(c);
+    var up: f64[3];
+    var none: f64[3];
+    for (var i = 0; i < 3; i += 1) {
+        eye[i] = f32_to(at[i]);
+        axes[6 + i] = f32_to(at[3 + i]) - eye[i];
+        up[i] = f32_to(at[6 + i]);
+    }
+    if (across(&axes, &axes + 48, &up) == 0) { return 0; }
+    if (across(&axes + 24, &axes, &axes + 48) == 0) { return 0; }
+    # right × up is behind it.
+    if (across(&axes + 48, &axes + 24, &axes) == 0) { return 0; }
+    var half: f64 = f32_to(c.fov_y) * 0.5;
+    lens[1] = f64_cos(half) / f64_sin(half);
+    lens[0] = lens[1] / f32_to(c.aspect);
+    lens[2] = f32_to(c.near);
+    lens[3] = f32_to(c.far);
+    return 1;
+}
+# How far a place is before edge k of the picture, below 0 for beyond it.
+fn before(k, x: f64, y: f64, z: f64): f64 {
+    var way: f64[3];
+    for (var i = 0; i < 3; i += 1) {
+        var a: f64 = axes[3 * i] * (x - eye[0]) + axes[3 * i + 1] * (y - eye[1]);
+        way[i] = a + axes[3 * i + 2] * (z - eye[2]);
+    }
+    if (k == 4) { return way[2] - lens[2]; }
+    if (k == 5) { return lens[3] - way[2]; }
+    var side: f64 = way[k / 2] * lens[k / 2];
+    if ((k & 1) == 1) { side = 0.0 - side; }
+    return way[2] + side;
+}
+
+# What the answer for a box has to be: 1 when a place in it is clearly in the picture, 0 when all of it is clearly
+# beyond one edge, and -1 when that can't be said so easily.
+fn plain(b: *KiranBox): i64 {
+    var at: *f32 = _kiran_box_floats(b);
+    var room: f64 = 0.0001;
+    for (var n = 0; n < 12; n += 1) {
+        var p: f64[3];
+        for (var i = 0; i < 3; i += 1) {
+            var part: f64 = f64_from(below(1001)) / 1000.0;
+            p[i] = f32_to(at[i]) * part + f32_to(at[i + 3]) * (1.0 - part);
+        }
+        var in_all = 1;
+        for (var k = 0; k < 6; k += 1) {
+            if (before(k, p[0], p[1], p[2]) < room) { in_all = 0; }
+        }
+        if (in_all == 1) { return 1; }
+    }
+    for (var k = 0; k < 6; k += 1) {
+        var out = 1;
+        for (var n = 0; n < 8; n += 1) {
+            var x: f64 = f32_to(at[3 * (n & 1)]);
+            var y: f64 = f32_to(at[1 + 3 * ((n >> 1) & 1)]);
+            if (before(k, x, y, f32_to(at[2 + 3 * (n >> 2)])) > -room) { out = 0; }
+        }
+        if (out == 1) { return 0; }
+    }
+    return -1;
+}
+
+# One camera and some boxes. Now and then something of the camera is none; then nothing may be hidden by it but what is
+# beyond an edge that is still known, so only that it answers is looked at.
+fn camera(): i64 {
+    var c: KiranCamera;
+    var f: KiranFrustum;
+    var g: KiranFrustum;
+    var m: HMat4f;
+    kiran_camera_init(&c);
+    var at: *f32 = _kiran_floats_of(&c);
+    for (var i = 0; i < 6; i += 1) { at[i] = number(20.0); }
+    if (below(2) == 0) {
+        for (var i = 6; i < 9; i += 1) { at[i] = number(1.0); }
+    }
+    c.fov_y = f32_from(0.2 + f64_abs(f32_to(number(2.5))));
+    c.aspect = f32_from(0.5 + f64_abs(f32_to(number(2.0))));
+    c.near = f32_from(0.01 + f64_abs(f32_to(number(1.0))));
+    c.far = f32_from(5.0 + f64_abs(f32_to(number(60.0))));
+    if (below(10) == 0) { memcpy(at + 3, at, 12); }
+    if (below(10) == 0) { memcpy(at + 6, at + 3, 12); }
+    var whole = below(8) > 0;
+    if (whole == 0) { at[below(13)] = odd(); }
+    kiran_frustum_of_camera(&f, &c);
+    kiran_camera_view_projection(&c, &m);
+    kiran_frustum_of_matrix(&g, &m);
+    var known = whole == 1 && look(&c) == 1;
+    for (var n = 0; n < BOXES; n += 1) {
+        var b: KiranBox;
+        var center: HVec3f;
+        var half: HVec3f;
+        hvec3f_set(&center, number(40.0), number(40.0), number(40.0));
+        hvec3f_set(&half, number(6.0), number(6.0), number(6.0));
+        kiran_box_around(&b, &center, &half);
+        var seen = kiran_frustum_sees(&f, &b);
+        var by_matrix = kiran_frustum_sees(&g, &b);
+        if (below(20) == 0) {
+            var side: *f32 = _kiran_box_floats(&b);
+            side[below(6)] = odd();
+            if (kiran_frustum_sees(&f, &b) != 1) { wrong = wrong + 1; }
+            continue;
+        }
+        if (known == 0) { continue; }
+        var right = plain(&b);
+        if (right == -1) { continue; }
+        shown = shown + right;
+        hidden = hidden + (right == 0);
+        if (seen != right || by_matrix != right) { wrong = wrong + 1; }
+    }
+    return 0;
+}
+
+# ── what moves ────────────────────
+
+# Whether two numbers are as near as f64s and f32s can be after some thousand steps.
+fn near(x: f32, y: f64): i64 { return f64_abs(f32_to(x) - y) <= 0.0001 + f64_abs(y) * 0.000001; }
+
+# A camera that flies and turns for a while, or follows. Now and then the game puts it somewhere else.
+fn flight(): i64 {
+    var c: KiranCamera;
+    var f: KiranFly;
+    var w: KiranFollow;
+    var at: *f32 = _kiran_floats_of(&c);
+    var p: f64[3];
+    kiran_camera_init(&c);
+    kiran_fly_init(&f);
+    kiran_follow_init(&w);
+    for (var i = 0; i < 3; i += 1) { p[i] = f32_to(at[i]); }
+    var yaw: f64 = 0.0;
+    var pitch: f64 = 0.0;
+    for (var n = 0; n < 60; n += 1) {
+        var a: f32[4];
+        for (var i = 0; i < 4; i += 1) { a[i] = number(1.0); }
+        kiran_fly_rotate(&f, a[0], a[1]);
+        yaw = yaw + f32_to(a[0]);
+        pitch = pitch + f32_to(a[1]);
+        if (pitch > 1.5) { pitch = 1.5; }
+        if (pitch < -1.5) { pitch = -1.5; }
+        kiran_fly_rotate(&f, odd(), odd());
+        if (near(f.yaw, yaw) == 0 || near(f.pitch, pitch) == 0) { wrong = wrong + 1; }
+        var before: KiranCamera = c;
+        if (below(6) == 0) {
+            var which = below(4);
+            a[which] = odd();
+            if (kiran_fly_move(&f, &c, a[0], a[1], a[2], a[3]) != 0) { wrong = wrong + 1; }
+            if (memeq(&before, &c, sizeof(KiranCamera)) == 0) { wrong = wrong + 1; }
+            stayed = stayed + 1;
+            continue;
+        }
+        if (below(12) == 0) {
+            var k = below(3);
+            at[k] = number(50.0);
+            p[k] = f32_to(at[k]);
+        }
+        var y: f64 = f32_to(f.yaw);
+        var q: f64 = f32_to(f.pitch);
+        if (below(3) > 0) {
+            if (kiran_fly_move(&f, &c, a[0], a[1], a[2], a[3]) != 1) { wrong = wrong + 1; }
+            var way: f64 = 10.0 * f32_to(a[3]);
+            p[0] = p[0] + way * (f32_to(a[0]) * f64_cos(q) * f64_sin(y) - f32_to(a[1]) * f64_cos(y));
+            p[1] = p[1] + way * (f32_to(a[0]) * f64_sin(q) + f32_to(a[2]));
+            p[2] = p[2] + way * (f32_to(a[0]) * f64_cos(q) * f64_cos(y) + f32_to(a[1]) * f64_sin(y));
+        } else {
+            var goal: HVec3f;
+            hvec3f_set(&goal, number(20.0), number(20.0), number(20.0));
+            var to: *f32 = _kiran_floats_of(&goal);
+            if (kiran_follow_move(&w, &c, &goal, a[3]) != 1) { wrong = wrong + 1; }
+            var left: f64 = 1.0;
+            if (a[3] > 0.0) { left = f64_exp(-5.0 * f32_to(a[3])); }
+            for (var i = 0; i < 3; i += 1) {
+                var end: f64 = f32_to(to[i]) + 5.0 * f64_from(i);
+                p[i] = end + (p[i] - end) * left;
+            }
+        }
+        for (var i = 0; i < 3; i += 1) {
+            if (near(at[i], p[i]) == 0) { wrong = wrong + 1; }
+        }
+    }
+    return 0;
+}
+
+# Frames for the renderer that remembers, with some allocations refused.
+fn frames(): i64 {
+    var own: KiranNullRenderer;
+    var c: KiranRenderConfig;
+    var err: KiranError;
+    kiran_null_renderer_init(&own);
+    kiran_render_config_init(&c);
+    var r: dyn KiranRenderer = &own;
+    var t, v = r.renderer_start(&c, &err);
+    for (var n = 0; n < 4; n += 1) {
+        t, v = r.renderer_begin(&err);
+        var many = 0;
+        if (below(2) == 0) { fl_fail_after(below(4)); }
+        for (var k = below(80); k > 0; k = k - 1) {
+            t, v = r.renderer_submit(kiran_draw_clear(f32_from(f64_from(many)), 0.0, 0.0, 1.0), &err);
+            if (t == Ok) { many = many + 1; }
+        }
+        fl_fail_after(-1);
+        if (own.count != many) { wrong = wrong + 1; }
+        for (var k = 0; k < own.count; k += 1) {
+            match *kiran_null_renderer_draw(&own, k) {
+                KiranDrawClear(x) => { if (f32_to(x.color[0]) != f64_from(k)) { wrong = wrong + 1; } }
+                _ => { wrong = wrong + 1; }
+            }
+        }
+        t, v = r.renderer_end(&err);
+    }
+    return kiran_null_renderer_drop(&own);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var live = fl_live_count();
+    for (var n = 0; n < CAMERAS; n += 1) { camera(); }
+    assert(shown > CAMERAS && hidden > 3 * CAMERAS, "enough of both kinds");
+    assert_eq(wrong, 0, "what is in the picture is seen, and what is beyond its edge is not");
+    for (var n = 0; n < FLIGHTS; n += 1) { flight(); }
+    assert(stayed > 5 * FLIGHTS, "enough numbers that are none");
+    assert_eq(wrong, 0, "cameras are where plain sums have them");
+    for (var n = 0; n < FLIGHTS; n += 1) { frames(); }
+    assert_eq(wrong, 0, "a frame has what it was told");
+    assert_eq(fl_live_count(), live, "and all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

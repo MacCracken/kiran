@@ -199,6 +199,25 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
     {"wide.root", [](const Args &a, Out &out) { R r; mpfr_rec_sqrt(r.v, all(a, 0).v, MPFR_RNDN); out(zero(all(a, 0)) ? R(0) : R(1) / r); }},
     {"wide.exact", [](const Args &a, Out &out) { out(Q(a[1].q + a[0].q)); out(Q(a[1].q * a[0].q)); }},
     {"wide.rounded", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
+    {"wide.sincos", [](const Args &a, Out &out) {
+        // From the tangent of the half: 2t/(1 + t²) and (1 - t²)/(1 + t²).
+        R t = Tan(a[0].r / R(2)), k = R(1) + t * t;
+        out(R(2) * t / k);
+        out((R(1) - t) * (R(1) + t) / k);
+    }},
+    {"wide.decay", [](const Args &a, Out &out) { out(R(1) / Exp(a[0].r)); out(-Expm1(-a[0].r)); }},
+    {"exact.sum", [](const Args &a, Out &out) {
+        // What is added and what is taken away, each by itself.
+        Q s[2];
+        for (size_t k = a.size(); k > 0; k -= 4) s[a[k - 4].q != 0] += a[k - 1].q * a[k - 2].q * a[k - 3].q;
+        out.i(cmp(s[0], s[1]) > 0 ? 1 : cmp(s[0], s[1]) < 0 ? -1 : 0);
+        out(Q(s[0] - s[1]));
+    }},
+    {"exact.root_sum", [](const Args &a, Out &out) {
+        R far;
+        mpfr_hypot(far.v, a[3].r.v, a[4].r.v, MPFR_RNDN);
+        out(a[2].r * far + a[1].r * a[0].r);
+    }},
     {"camera.default", [](const Args &, Out &out) { R r; mpfr_const_pi(r.v, MPFR_RNDN); out(R(60) * r / R(180)); out(Q(16, 9)); }},
     {"camera.view_matrix", [](const Args &a, Out &out) { print(view(three(a, 0), three(a, 3), three(a, 6)), out); }},
     {"camera.projection_matrix", [](const Args &a, Out &out) { print(perspective(a[0].r, a[1].r, a[2].r, a[3].r), out); }},
@@ -279,6 +298,31 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         for (long n = 0; n < a[10].i; n++) for (int i = 0; i < 3; i++) at[i] = at[i] + step[i];
         for (auto &x : at) out(x);
         for (int i = 0; i < 3; i++) out(at[i] + f[i]);
+    }},
+    {"fly.flights", [](const Args &a, Out &out) {
+        // Each way by sums of angles, and the last one first.
+        V at(3), f(3);
+        for (size_t k = a.size(); k > 4; k -= 6) {
+            const Arg *t = &a[k - 6];
+            R y = t[0].r, p = t[1].r, way = a[0].r * t[5].r;
+            V g = {(Sin(y + p) + Sin(y - p)) / R(2), Sin(p), (Cos(y + p) + Cos(y - p)) / R(2)}, r = {-Cos(y), R(0), Sin(y)};
+            for (size_t i = 0; i < 3; i++) at[i] = at[i] + way * (g[i] * t[2].r + r[i] * t[3].r + (i == 1 ? t[4].r : R(0)));
+            if (k == a.size()) f = g;
+        }
+        for (size_t i = 0; i < 3; i++) at[i] = at[i] + a[1 + i].r;
+        for (auto &x : at) out(x);
+        for (size_t i = 0; i < 3; i++) out(at[i] + f[i]);
+    }},
+    {"follow.path", [](const Args &a, Out &out) {
+        // How much each place where the camera wanted to be counts in the end: what of it is left after the frames behind it.
+        V at(3);
+        R left(1);
+        for (size_t k = a.size(); k > 7; k -= 4) {
+            R stays = Exp(-R(most(a[0].q * a[k - 1].q, Q(0))));
+            for (size_t i = 0; i < 3; i++) at[i] = at[i] + left * (R(1) - stays) * (a[k - 4 + i].r + a[1 + i].r);
+            left = left * stays;
+        }
+        for (size_t i = 0; i < 3; i++) out(at[i] + left * a[4 + i].r);
     }},
     {"follow.follow", [](const Args &a, Out &out) {
         // After n frames e^(-n·s·dt) of the way is left.

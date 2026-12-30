@@ -1,5 +1,5 @@
-# wide.tcyr — what wide arithmetic does where there is no number to be right about, with operands that are the result as
-# well, and through a formula that loses most of its digits. How right single steps are is the oracle's to judge.
+# wide.tcyr — what wide arithmetic does where there is no number to be right about, with operands that are the result
+# as well, and through a formula that loses most of its digits. How right single steps are is the oracle's to judge.
 
 # Whether a is x, with nothing behind it.
 fn is(a: *KiranWide, x: f64): i64 {
@@ -152,6 +152,28 @@ fn test_a_long_way() {
     return 0;
 }
 
+# Sines, and what is left of a decay, where they have no value of their own.
+fn test_functions() {
+    test_group("functions");
+    var a: KiranWide;
+    var b: KiranWide;
+    _kiran_wide_sincos(&a, &b, F64_INFINITY);
+    assert(is(&a, F64_NAN) == 1 && is(&b, F64_NAN) == 1, "an angle without an end has no sine");
+    _kiran_wide_sincos(&a, &b, F64_NAN);
+    assert(is(&a, F64_NAN) == 1 && is(&b, F64_NAN) == 1, "nor has one that is no number");
+    _kiran_wide_sincos(&a, &b, 0.0);
+    assert(is(&a, 0.0) == 1 && is(&b, 1.0) == 1, "at 0 they are 0 and 1");
+    _kiran_wide_decay(&a, &b, 0.0);
+    assert(is(&a, 1.0) == 1 && is(&b, 0.0) == 1, "after no time all is left");
+    _kiran_wide_decay(&a, &b, -3.0);
+    assert(is(&a, 1.0) == 1 && is(&b, 0.0) == 1, "and after less than none");
+    _kiran_wide_decay(&a, &b, 600.0);
+    assert(is(&a, 0.0) == 1 && is(&b, 1.0) == 1, "after a very long one nothing");
+    _kiran_wide_decay(&a, &b, F64_INFINITY);
+    assert(is(&a, 0.0) == 1 && is(&b, 1.0) == 1, "or without an end");
+    return 0;
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -159,6 +181,7 @@ fn main() {
     test_normal_form();
     test_in_place();
     test_a_long_way();
+    test_functions();
     return assert_summary();
 }
 

@@ -1,0 +1,113 @@
+# camera.bcyr — what a camera costs once in a frame, each box that is held against it, what moves it, and a frame of
+# the renderer that only remembers.
+# rust benches/engine.rs: render/camera_view_projection, render/aabb_is_visible_100, render/orbit_controller_apply
+# rust benches/engine.rs: render/fly_controller_move, render/follow_controller, render/null_renderer_frame
+# rust benches/engine.rs: render/null_renderer_10_commands
+
+var camera: i64[16];
+var matrix: i64[8];
+var frustum: i64[100];
+var boxes: f32[600];
+var orbit = 0;                                             # a KiranOrbit
+var fly = 0;                                               # a KiranFly
+var follow = 0;                                            # a KiranFollow
+var renderer = 0;                                          # a KiranNullRenderer
+
+# Box i of the hundred.
+fn box(i): *KiranBox { return &boxes + 24 * i; }
+# See the name of the measurement.
+fn view_projection() { return kiran_camera_view_projection(&camera, &matrix); }
+# See view_projection.
+fn view() { return kiran_camera_view(&camera, &matrix); }
+# See view_projection.
+fn planes() { return kiran_frustum_of_camera(&frustum, &camera); }
+# See view_projection.
+fn boxes_and_matrix() {
+    var n = 0;
+    for (var i = 0; i < 100; i += 1) { n = n + kiran_box_is_visible(box(i), &matrix); }
+    return n;
+}
+# See view_projection.
+fn boxes_and_camera() {
+    var n = 0;
+    for (var i = 0; i < 100; i += 1) { n = n + kiran_frustum_sees(&frustum, box(i)); }
+    return n;
+}
+
+# See view_projection.
+fn around() { return kiran_orbit_apply(orbit, &camera); }
+# See view_projection.
+fn turned() { return kiran_orbit_rotate(orbit, 0.01, 0.005); }
+# See view_projection.
+fn flown() { return kiran_fly_move(fly, &camera, 1.0, 0.5, 0.0, 0.016); }
+# See view_projection.
+fn followed() {
+    var goal: HVec3f;
+    hvec3f_set(&goal, 10.0, 0.0, 5.0);
+    return kiran_follow_move(follow, &camera, &goal, 0.016);
+}
+# A frame with `many` things in it.
+fn frame(many): i64 {
+    var err: KiranError;
+    var own: *KiranNullRenderer = _kiran_as<KiranNullRenderer>(renderer);
+    var r: dyn KiranRenderer = own;
+    var t, v = r.renderer_begin(&err);
+    for (var i = 0; i < many; i += 1) { t, v = r.renderer_submit(kiran_draw_clear(0.0, 0.0, 0.0, 1.0), &err); }
+    t, v = r.renderer_end(&err);
+    return v;
+}
+# See view_projection.
+fn one() { return frame(1); }
+# See view_projection.
+fn ten() { return frame(10); }
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    kiran_camera_init(&camera);
+    kiran_camera_view_projection(&camera, &matrix);
+    kiran_frustum_of_camera(&frustum, &camera);
+    var half: HVec3f;
+    hvec3f_set(&half, 1.0, 1.0, 1.0);
+    # As in 1.1.0: a row of boxes from left to right, of which it sees some.
+    for (var i = 0; i < 100; i += 1) {
+        var at: HVec3f;
+        hvec3f_set(&at, f32_from(f64_from(i - 50)), 0.0, 0.0);
+        kiran_box_around(box(i), &at, &half);
+    }
+    measure("render/camera_view_projection", &view_projection, 2000);
+    measure("render/camera_view", &view, 2000);
+    measure("render/frustum_of_camera", &planes, 2000);
+    measure("render/aabb_is_visible_100", &boxes_and_matrix, 500);
+    measure("render/frustum_sees_100", &boxes_and_camera, 500);
+    orbit = alloc(sizeof(KiranOrbit));
+    fly = alloc(sizeof(KiranFly));
+    follow = alloc(sizeof(KiranFollow));
+    renderer = alloc(sizeof(KiranNullRenderer));
+    kiran_orbit_init(orbit);
+    kiran_fly_init(fly);
+    kiran_follow_init(follow);
+    kiran_null_renderer_init(renderer);
+    var err: KiranError;
+    var c: KiranRenderConfig;
+    kiran_render_config_init(&c);
+    var own: *KiranNullRenderer = _kiran_as<KiranNullRenderer>(renderer);
+    var t, v = own.renderer_start(&c, &err);
+    measure("render/orbit_controller_apply", &around, 1000);
+    measure("render/orbit_controller_rotate", &turned, 1000);
+    measure("render/fly_controller_move", &flown, 1000);
+    measure("render/follow_controller", &followed, 1000);
+    measure("render/null_renderer_frame", &one, 1000);
+    measure("render/null_renderer_10_commands", &ten, 1000);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

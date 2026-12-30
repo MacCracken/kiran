@@ -1,0 +1,212 @@
+# render.tcyr — what is to be drawn, as values and as JSON, and the renderer that only remembers it.
+
+# What was written as JSON.
+var said = 0;
+
+# Whether the text that was written is this one.
+fn is_said(want: cstring): i64 {
+    var text: Str = str_builder_build(said);
+    return str_eq_cstr(text, want);
+}
+# A new text.
+fn listen(): i64 {
+    said = str_builder_new();
+    return said;
+}
+# An address as one of these.
+fn config_at(p): *KiranRenderConfig { return p; }
+# See config_at.
+fn sprite_at(p): *KiranSprite { return p; }
+# See config_at.
+fn mesh_at(p): *KiranMesh { return p; }
+
+# rust src/render.rs: render_config_serde_roundtrip, render_config_default
+fn test_config() {
+    test_group("a window");
+    var c: KiranRenderConfig;
+    kiran_render_config_init(&c);
+    assert(c.width == 1280 && c.height == 720 && c.vsync == true && c.fullscreen == false, "a new one");
+    KiranRenderConfig_to_json(&c, listen());
+    var text = "{\"width\":1280,\"height\":720,\"vsync\":true,\"fullscreen\":false,\"title\":\"Kiran\"}";
+    assert(is_said(text) == 1, "as 1.1.0 writes it");
+    text = "{\"title\":\"A \\\"game\\\"\",\"width\":4294967295,\"height\":1,\"vsync\":false,\"fullscreen\":true}";
+    var p = KiranRenderConfig_from_json_str(text);
+    assert(p != 0, "and read");
+    var r: *KiranRenderConfig = config_at(p);
+    assert(r.width == 4294967295 && r.height == 1 && r.vsync == false && r.fullscreen == true, "in any order");
+    assert(str_eq_cstr(r.title, "A \"game\"") == 1, "with its title");
+    assert(KiranRenderConfig_from_json_str("{\"width\":") == 0, "but not half of one");
+    return 0;
+}
+
+# rust src/render.rs: sprite_desc_serde, mesh_desc_serde
+fn test_json() {
+    test_group("things as JSON");
+    var s: KiranSprite;
+    memset(&s, 0, sizeof(KiranSprite));
+    s.texture_id = 42;
+    s.x = 100.0;
+    s.y = 200.0;
+    s.width = 64.0;
+    s.height = 64.0;
+    s.rotation = 1.57;
+    for (var i = 0; i < 4; i += 1) { s.color[i] = 1.0; }
+    s.color[2] = 0.1;
+    KiranSprite_to_json(&s, listen());
+    var text = "{\"texture_id\":42,\"x\":100.0,\"y\":200.0,\"width\":64.0,\"height\":64.0,\"rotation\":1.57,"
+        + "\"color\":[1.0,1.0,0.1,1.0]}";
+    assert(is_said(text) == 1, "a picture as 1.1.0 writes it");
+    var t: *KiranSprite = sprite_at(KiranSprite_from_json_str(text));
+    assert(t != 0 && memeq(t, &s, sizeof(KiranSprite)) == 1, "and the same again");
+    var m: KiranMesh;
+    memset(&m, 0, sizeof(KiranMesh));
+    m.mesh_id = 7;
+    m.material_id = 3;
+    for (var i = 0; i < 16; i += 1) { m.transform[i] = f32_from(f64_from(i % 5 == 0)); }
+    KiranMesh_to_json(&m, listen());
+    text = "{\"mesh_id\":7,\"transform\":[1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0],"
+        + "\"material_id\":3}";
+    assert(is_said(text) == 1, "a mesh");
+    var n: *KiranMesh = mesh_at(KiranMesh_from_json_str(text));
+    assert(n != 0 && memeq(n, &m, sizeof(KiranMesh)) == 1, "and the same again");
+    assert(KiranMesh_from_json_str("{\"mesh_id\":7,\"transform\":[1.0,0.0]}") == 0, "but not half of a matrix");
+    return 0;
+}
+
+# What a function that fails says.
+fn says(t, err: *KiranError, want: cstring): i64 {
+    if (t != Err) { return 0; }
+    return err.code == KIRAN_ERR_RENDER && streq(kiran_error_text(err), want) == 1;
+}
+
+# rust src/render.rs: null_renderer_lifecycle, null_renderer_begin_without_init, null_renderer_submit_outside_frame
+# rust src/render.rs: null_renderer_multiple_frames, null_renderer_shutdown, null_renderer_end_frame_without_begin
+fn test_null() {
+    test_group("a renderer that remembers");
+    var own: KiranNullRenderer;
+    var c: KiranRenderConfig;
+    var err: KiranError;
+    kiran_null_renderer_init(&own);
+    kiran_render_config_init(&c);
+    var r: dyn KiranRenderer = &own;
+    assert(own.ready == 0 && own.frames == 0 && own.count == 0, "a new one has nothing");
+    var t, v = r.renderer_begin(&err);
+    assert(says(t, &err, "the renderer has not been started") == 1, "and has to be started");
+    t, v = own.renderer_begin(0);
+    assert(t == Err && v == KIRAN_ERR_RENDER, "also for those who don't ask why");
+    t, v = r.renderer_start(&c, &err);
+    assert(t == Ok && own.ready == 1, "started");
+    t, v = r.renderer_submit(kiran_draw_clear(0.0, 0.0, 0.0, 1.0), &err);
+    assert(says(t, &err, "there is no frame to draw in") == 1, "nothing is drawn between two frames");
+    t, v = r.renderer_end(&err);
+    assert(says(t, &err, "there is no frame to end") == 1, "and none ends that hasn't begun");
+    for (var i = 1; i <= 3; i += 1) {
+        t, v = r.renderer_begin(&err);
+        t, v = r.renderer_submit(kiran_draw_clear(0.1, 0.2, 0.3, 1.0), &err);
+        assert(t == Ok && v == 1 && own.count == 1, "it counts what it is told");
+        t, v = r.renderer_end(&err);
+        assert(t == Ok && v == i && own.frames == i && own.count == 1, "and its frames");
+    }
+    t, v = r.renderer_end(&err);
+    assert(t == Err && own.frames == 3, "each once");
+    t, v = r.renderer_begin(&err);
+    t, v = r.renderer_stop(&err);
+    assert(t == Ok && own.ready == 0, "stopped");
+    t, v = r.renderer_submit(kiran_draw_clear(0.0, 0.0, 0.0, 1.0), &err);
+    assert(t == Err, "in the middle of a frame as well");
+    kiran_null_renderer_drop(&own);
+    return 0;
+}
+
+# What it was told is there to look at, in the same order.
+fn test_things() {
+    test_group("what was drawn");
+    var own: KiranNullRenderer;
+    var c: KiranRenderConfig;
+    var err: KiranError;
+    kiran_null_renderer_init(&own);
+    kiran_render_config_init(&c);
+    var r: dyn KiranRenderer = &own;
+    var t, v = r.renderer_start(&c, &err);
+    t, v = r.renderer_begin(&err);
+    var camera: KiranCamera;
+    kiran_camera_init(&camera);
+    camera.fov_y = 0.5;
+    var s: KiranSprite;
+    var m: KiranMesh;
+    memset(&s, 0, sizeof(KiranSprite));
+    memset(&m, 0, sizeof(KiranMesh));
+    m.transform[15] = 2.5;
+    t, v = r.renderer_submit(KiranDrawCamera(camera), &err);
+    t, v = r.renderer_submit(kiran_draw_clear(0.25, 0.5, 0.75, 1.0), &err);
+    for (var i = 0; i < 100; i += 1) {
+        s.texture_id = i;
+        m.material_id = i;
+        t, v = r.renderer_submit(KiranDrawSprite(s), &err);
+        t, v = r.renderer_submit(KiranDrawMesh(m), &err);
+    }
+    assert(own.count == 202 && kiran_null_renderer_draw(&own, 202) == 0, "all of it");
+    assert(kiran_null_renderer_draw(&own, -1) == 0, "and no more");
+    var right = 0;
+    for (var i = 0; i < own.count; i += 1) {
+        match *kiran_null_renderer_draw(&own, i) {
+            KiranDrawCamera(x) => { right = right + (i == 0 && x.fov_y == 0.5 && x.position.z == 10.0); }
+            KiranDrawClear(x) => {
+                right = right + (i == 1 && x.color[0] == 0.25 && x.color[1] == 0.5 && x.color[2] == 0.75);
+                right = right - (x.color[3] != 1.0);
+            }
+            KiranDrawSprite(x) => { right = right + ((i & 1) == 0 && x.texture_id == (i - 2) / 2); }
+            KiranDrawMesh(x) => {
+                right = right + ((i & 1) == 1 && x.material_id == (i - 2) / 2 && x.transform[15] == 2.5);
+            }
+        }
+    }
+    assert(right == 202, "in its order");
+    var kinds = kiran_null_renderer_draw(&own, 0);
+    var each = sizeof(KiranDraw);
+    assert(load64(kinds) == 4 && load64(kinds + each) == 1, "their numbers stay what they are");
+    assert(load64(kinds + 2 * each) == 2 && load64(kinds + 3 * each) == 3, "for whoever keeps them");
+    t, v = r.renderer_end(&err);
+    assert(own.count == 202, "it stays until the next frame");
+    t, v = r.renderer_begin(&err);
+    assert(own.count == 0 && kiran_null_renderer_draw(&own, 0) == 0, "begins");
+    kiran_null_renderer_drop(&own);
+    assert(own.draws == 0 && own.ready == 0, "and is given back");
+    return 0;
+}
+
+# What to draw can lie on an entity.
+fn test_component() {
+    test_group("in a world");
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var u, e = kiran_spawn(w, &err);
+    var s: KiranSprite;
+    var m: KiranMesh;
+    memset(&s, 0, sizeof(KiranSprite));
+    memset(&m, 0, sizeof(KiranMesh));
+    s.texture_id = 5;
+    m.mesh_id = 6;
+    u, t = kiran_set(w, e, &s, &err);
+    u, t = kiran_set(w, e, &m, &err);
+    var a: *KiranSprite = kiran_get<KiranSprite>(w, e);
+    var b: *KiranMesh = kiran_get<KiranMesh>(w, e);
+    assert(a != 0 && b != 0 && a.texture_id == 5 && b.mesh_id == 6, "a picture and a mesh");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_config();
+    test_json();
+    test_null();
+    test_things();
+    test_component();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

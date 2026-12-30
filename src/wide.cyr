@@ -82,6 +82,75 @@ fn _kiran_wide_sqrt(r: *KiranWide, a: *KiranWide): i64 {
     return _kiran_wide_keep(r, s[0], s[1], s[2], plain);   # of 0 the steps make a NaN, and `plain` is 0
 }
 
+# ── functions ────────────────────
+# ganita works them out in the same three f64s for the few numbers where two don't tell how to round.
+
+# The sine and the cosine of x, each to 2^-147 of itself; NaNs when x has no end.
+fn _kiran_wide_sincos(s: *KiranWide, c: *KiranWide, x: f64): i64 {
+    var far = _kiran_f64_bits(f64_abs(x));
+    if (far >= 0x7FF0000000000000) {
+        _kiran_wide_set(s, F64_NAN);
+        return _kiran_wide_set(c, F64_NAN);
+    }
+    if (far < 0x3E40000000000000) {
+        # Below 2^-27 the next terms are too small to matter: x - x³/6 + x⁵/120, and 1 - x²/2 + x⁴/24.
+        var x2: KiranWide;
+        var k: KiranWide;
+        _kiran_wide_product_of(&x2, x, x);
+        var x4: f64 = x2.h * x2.h;
+        _kiran_wide_set(&k, 6.0);
+        _kiran_wide_div(&k, &x2, &k);
+        _kiran_wide_set(s, x4 / 120.0);
+        _kiran_wide_sub(s, s, &k);
+        _kiran_wide_set(&k, x);
+        _kiran_wide_mul(s, s, &k);
+        _kiran_wide_add(s, s, &k);
+        _kiran_wide_set(&k, 0.5);
+        _kiran_wide_mul(&x2, &x2, &k);
+        _kiran_wide_set(&k, x4 / 24.0);
+        _kiran_wide_sub(c, &k, &x2);
+        _kiran_wide_set(&k, 1.0);
+        return _kiran_wide_add(c, c, &k);
+    }
+    var rest: f64[3];
+    var both: f64[6];
+    var quarter = _gcr_sc_reduce_acc(far, &rest);
+    _gcr_sc_acc_td(quarter & 3, rest[0], rest[1], rest[2], 1, &both);
+    var sign: f64 = 1.0;
+    if (x < 0.0) { sign = -1.0; }
+    _kiran_wide_keep(s, sign * both[0], sign * both[1], sign * both[2], both[0]);
+    return _kiran_wide_keep(c, both[3], both[4], both[5], both[3]);
+}
+
+# What is left of 1 after it has decayed for x, e^-x, and what is gone, 1 - e^-x, each to 2^-147 of itself. x is not
+# below 0. From 600 on, where less than 2^-865 is left, all is gone.
+fn _kiran_wide_decay(left: *KiranWide, gone: *KiranWide, x: f64): i64 {
+    _kiran_wide_set(left, 1.0);
+    _kiran_wide_set(gone, 0.0);
+    if (x >= 600.0) {
+        _kiran_wide_set(gone, 1.0);
+        return _kiran_wide_set(left, 0.0);
+    }
+    if (x <= 0.0) { return 0; }
+    var e: f64[3];
+    if (x < 0.00000000000000011102230246251565) {          # 2^-53
+        # x - x²/2 + x³/6
+        var half: KiranWide;
+        _kiran_wide_product_of(gone, x, x * 0.5);
+        _kiran_wide_set(&half, x * x * x / 6.0);
+        _kiran_wide_sub(gone, &half, gone);
+        _kiran_wide_set(&half, x);
+        _kiran_wide_add(gone, gone, &half);
+    } else {
+        _gcr_expm1_td(-x, &e);
+        _kiran_wide_keep(gone, -e[0], -e[1], -e[2], -e[0]);
+    }
+    if (x < 1.0) { return _kiran_wide_sub(left, left, gone); }
+    var power = _gcr_exp_acc_core(-x, 0.0, 0.0, &e);
+    var by: f64 = _kiran_f64_of((power + 1023) << 52);
+    return _kiran_wide_keep(left, e[0] * by, e[1] * by, e[2] * by, e[0] * by);
+}
+
 # ── rounding ────────────────────
 
 # The f64 nearest to a, and 0 for -0. Every NaN comes out as the same one: processors differ in its sign.

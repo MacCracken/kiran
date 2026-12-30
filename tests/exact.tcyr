@@ -1,0 +1,139 @@
+# exact.tcyr — whole numbers of many words, where what is carried goes a long way. Sums and products of f32s, and
+# roots, are the oracle's to judge (exact.*); such rows of ones come up there once in a lifetime.
+
+# x = the number of `many` words that are all ones, 2^(64·many) - 1, or a 1 behind so many words of 0.
+fn ones(x: *KiranExact, many): i64 {
+    memset(x, 0x55, sizeof(KiranExact));
+    for (var i = 0; i < many; i += 1) { x.w[i] = -1; }
+    x.minus = 0;
+    x.from = 0;
+    x.to = many;
+    x.unit = 0;
+    return 0;
+}
+# See ones.
+fn power(x: *KiranExact, many): i64 {
+    memset(x, 0x55, sizeof(KiranExact));
+    for (var i = 0; i < many; i += 1) { x.w[i] = 0; }
+    x.w[many] = 1;
+    x.minus = 0;
+    x.from = many;
+    x.to = many + 1;
+    x.unit = 0;
+    return 0;
+}
+# Whether x has these ends and this sign, and `want` in its words.
+fn is_exact(x: *KiranExact, minus, from, to, want: *i64): i64 {
+    if (x.minus != minus || x.from != from || x.to != to) { return 0; }
+    for (var i = 0; i < to; i += 1) {
+        if (x.w[i] != want[i]) { return 0; }
+    }
+    return 1;
+}
+
+# (2^(64·n) - 1)² is 2^(128·n) - 2^(64·n + 1) + 1.
+fn test_products() {
+    test_group("products");
+    var a: KiranExact;
+    var b: KiranExact;
+    var r: KiranExact;
+    var want: i64[40];
+    var wrong = 0;
+    for (var n = 1; n <= 16; n += 1) {
+        for (var i = 0; i < 2 * n; i += 1) {
+            want[i] = 0;
+            if (i > n) { want[i] = -1; }
+        }
+        want[n] = -2;
+        want[0] = 1;
+        ones(&a, n);
+        ones(&b, n);
+        b.minus = n & 1;
+        memset(&r, 0x55, sizeof(KiranExact));
+        _kiran_exact_mul(&r, &a, &b);
+        wrong = wrong + (is_exact(&r, n & 1, 0, 2 * n, &want) == 0);
+    }
+    assert_eq(wrong, 0, "of ones, up to 32 words long");
+    for (var i = 0; i < 40; i += 1) { want[i] = 0; }
+    want[12] = 1;
+    power(&a, 5);
+    power(&b, 7);
+    _kiran_exact_mul(&r, &a, &b);
+    assert(is_exact(&r, 0, 12, 13, &want) == 1, "of powers of 2");
+    _kiran_exact_set(&a, 0.0);
+    _kiran_exact_mul(&r, &a, &b);
+    assert(r.to == 0 && r.from == 0 && r.minus == 0, "with 0");
+    return 0;
+}
+
+# 2^(64·n) - 1 + 1 and back again.
+fn test_sums() {
+    test_group("sums");
+    var a: KiranExact;
+    var b: KiranExact;
+    var one: KiranExact;
+    var want: i64[40];
+    var row: i64[40];
+    var wrong = 0;
+    power(&one, 0);
+    for (var n = 1; n <= 30; n += 1) {
+        for (var i = 0; i < 40; i += 1) {
+            want[i] = i == n;
+            row[i] = -1;
+        }
+        ones(&a, n);
+        _kiran_exact_add(&a, &one, 0);
+        wrong = wrong + (is_exact(&a, 0, n, n + 1, &want) == 0);
+        _kiran_exact_add(&a, &one, 1);
+        wrong = wrong + (is_exact(&a, 0, 0, n, &row) == 0);
+        # The other way round, with the larger one behind the minus.
+        a = one;
+        power(&b, n);
+        _kiran_exact_add(&a, &b, 1);
+        wrong = wrong + (is_exact(&a, 1, 0, n, &row) == 0);
+        _kiran_exact_add(&a, &one, 1);
+        wrong = wrong + (is_exact(&a, 1, n, n + 1, &want) == 0);
+        _kiran_exact_add(&a, &b, 0);
+        wrong = wrong + ((a.to == 0 && a.from == 0 && a.minus == 0) == 0);
+        # Two rows of ones: 2^(64·n + 1) - 2.
+        ones(&a, n);
+        ones(&b, n);
+        row[0] = -2;
+        row[n] = 1;
+        _kiran_exact_add(&a, &b, 0);
+        wrong = wrong + (is_exact(&a, 0, 0, n + 1, &row) == 0);
+    }
+    assert_eq(wrong, 0, "that carry through 30 words");
+    return 0;
+}
+
+# What is no number of its own, and the parts of a wide one.
+fn test_edges() {
+    test_group("edges");
+    var a: KiranExact;
+    var w: KiranWide;
+    _kiran_exact_set(&a, f32_from(F64_NAN));
+    assert(a.to == 0 && _kiran_exact_sign(&a) == 0, "a NaN is 0");
+    _kiran_exact_set(&a, f32_from(-F64_INFINITY));
+    assert(a.to == 0 && _kiran_exact_sign(&a) == 0, "and so is an infinity");
+    _kiran_exact_turn(&a, 1);
+    assert(a.minus == 0, "0 has no sign");
+    ones(&a, 3);
+    a.unit = -192;
+    _kiran_exact_wide(&w, &a);
+    assert(w.h == 1.0 && w.m == -_kiran_f64_of(0x3600000000000000), "159 ones are 1 - 2^-159");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_products();
+    test_sums();
+    test_edges();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

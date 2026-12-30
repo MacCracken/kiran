@@ -1,0 +1,231 @@
+# exact.cyr — products and sums of f32s that make no error, whatever cancels out. A direction, a distance and the side
+# of a plane that a corner lies on are sums of products, divided by a root. What is above the line is worked out
+# exactly, so that a result that is nearly 0 has all of its digits, and one that is 0 is 0.
+#
+# UPSTREAM(L19) — like src/sum.cyr this is mathematics that belongs into ganita, and goes from here once it is there.
+#
+# A KiranExact is a whole number times a power of 2: its words up to below `to`, the lowest first, times 2^unit, and
+# with `minus` its opposite. Those below `from` are 0, and what is in the words from `to` on says nothing. Both are 0
+# for 0. An f32 has the unit 2^-149, and a product the
+# product of both, so all that is added has as many f32s in each of its products: areas to areas. There is room for
+# products of 6 f32s, and for the sums and differences of a few such products.
+
+const _KIRAN_EXACT_WORDS = 34;
+
+struct KiranExact { minus; from; to; unit; w: i64[_KIRAN_EXACT_WORDS]; }
+
+# A place or a direction.
+struct KiranExactPoint { x: KiranExact; y: KiranExact; z: KiranExact; }
+
+# Coordinate i of one.
+#inline
+fn _kiran_exact_at(p: *KiranExactPoint, i): *KiranExact {
+    var at = p;
+    return at + i * sizeof(KiranExact);
+}
+
+# Its words.
+#inline
+fn _kiran_exact_words(x: *KiranExact): *i64 {
+    var at = x;
+    return at + offsetof(KiranExact, w);
+}
+
+# Sets both ends, for words that may be 0 at either of them, from 0 up to below `to`.
+fn _kiran_exact_trim(r: *KiranExact, to): i64 {
+    var w: *i64 = _kiran_exact_words(r);
+    var from = 0;
+    while (to > 0 && w[to - 1] == 0) { to = to - 1; }
+    while (from < to && w[from] == 0) { from = from + 1; }
+    r.from = from;
+    r.to = to;
+    if (to == 0) { r.minus = 0; }
+    return 0;
+}
+
+# r = x, and 0 for an infinity or a NaN: who can have one asks first.
+fn _kiran_exact_set(r: *KiranExact, x: f32): i64 {
+    var m, at, minus = _kiran_f32_parts(x);
+    if (at < 0) { at = 0; }
+    var w: *i64 = _kiran_exact_words(r);
+    var k = at >> 6;
+    var by = at & 63;
+    for (var i = 0; i < k; i += 1) { w[i] = 0; }
+    w[k] = m << by;
+    w[k + 1] = 0;
+    if (by > 40) { w[k + 1] = m >> (64 - by); }            # 24 digits from there on
+    r.minus = minus;
+    r.unit = -149;
+    return _kiran_exact_trim(r, k + 2);
+}
+
+# Adds a product, its two halves, to the words from `at` on. What is carried finds an end in a word that is there.
+fn _kiran_exact_put(at: *i64, low, high): i64 {
+    var s = at[0] + low;
+    at[0] = s;
+    var carry = _kiran_below(s, low);
+    high = high + carry;                                   # never past the end: a product's upper half is not all ones
+    s = at[1] + high;
+    at[1] = s;
+    carry = _kiran_below(s, high);
+    for (var k = 2; carry == 1; k += 1) {
+        at[k] = at[k] + 1;
+        carry = at[k] == 0;
+    }
+    return 0;
+}
+
+# r = a · b, another one than both.
+fn _kiran_exact_mul(r: *KiranExact, a: *KiranExact, b: *KiranExact): i64 {
+    var w: *i64 = _kiran_exact_words(r);
+    var u: *i64 = _kiran_exact_words(a);
+    var v: *i64 = _kiran_exact_words(b);
+    var to = a.to + b.to;
+    for (var i = 0; i < to; i += 1) { w[i] = 0; }
+    r.unit = a.unit + b.unit;
+    r.minus = a.minus ^ b.minus;
+    for (var i = a.from; i < a.to; i += 1) {
+        for (var k = b.from; k < b.to; k += 1) {
+            # mulh64 is the upper half of a product, of numbers without a sign.
+            _kiran_exact_put(w + i + k, u[i] * v[k], mulh64(u[i], v[k]));
+        }
+    }
+    return _kiran_exact_trim(r, to);
+}
+
+# -1, 0 or 1: whether the words of a make less than those of b, the same, or more.
+#must_use
+fn _kiran_exact_size_order(a: *KiranExact, b: *KiranExact): i64 {
+    if (a.to != b.to) { return (a.to > b.to) - (a.to < b.to); }
+    for (var k = a.to - 1; k >= 0; k = k - 1) {
+        if (a.w[k] != b.w[k]) { return 1 - 2 * _kiran_below(a.w[k], b.w[k]); }
+    }
+    return 0;
+}
+
+# r = r + b, or r - b with minus = 1. Both have the same unit.
+fn _kiran_exact_add(r: *KiranExact, b: *KiranExact, minus): i64 {
+    if (b.to == 0) { return 0; }
+    var w: *i64 = _kiran_exact_words(r);
+    var v: *i64 = _kiran_exact_words(b);
+    var sign = b.minus ^ minus;
+    var to = r.to;
+    if (b.to > to) { to = b.to; }
+    for (var k = r.to; k <= to; k += 1) { w[k] = 0; }
+    if (r.to == 0) { r.minus = sign; }
+    if (r.minus == sign) {
+        var carry = 0;
+        for (var k = b.from; k < b.to || carry == 1; k += 1) {
+            var x = carry;
+            if (k < b.to) { x = x + v[k]; }
+            if (carry == 1 && x == 0) { continue; }        # a word of ones and the carry: that changes only the next
+            w[k] = w[k] + x;
+            carry = _kiran_below(w[k], x);
+        }
+        return _kiran_exact_trim(r, to + 1);
+    }
+    # Of two with other signs the smaller is taken from the larger, whose sign stays.
+    var turn = _kiran_exact_size_order(r, b) < 0;
+    if (turn == 1) { r.minus = sign; }
+    var borrow = 0;
+    for (var k = 0; k < to; k += 1) {
+        var x = w[k];
+        var y = 0;
+        if (k < b.to) { y = v[k]; }
+        if (turn == 1) {
+            y = x;
+            x = v[k];
+        }
+        w[k] = x - y - borrow;
+        borrow = _kiran_below(x, y) | (x == y && borrow == 1);
+    }
+    return _kiran_exact_trim(r, to);
+}
+
+# r = a · b + c · d, or a · b - c · d with minus = 1. r is another one than all of them.
+fn _kiran_exact_pair(r: *KiranExact, a: *KiranExact, b: *KiranExact, c: *KiranExact, d: *KiranExact, minus): i64 {
+    var one: KiranExact;
+    _kiran_exact_mul(r, a, b);
+    _kiran_exact_mul(&one, c, d);
+    return _kiran_exact_add(r, &one, minus);
+}
+
+# r = a · b, for two directions.
+fn _kiran_exact_dot(r: *KiranExact, a: *KiranExactPoint, b: *KiranExactPoint): i64 {
+    var one: KiranExact;
+    _kiran_exact_mul(r, _kiran_exact_at(a, 0), _kiran_exact_at(b, 0));
+    for (var i = 1; i < 3; i += 1) {
+        _kiran_exact_mul(&one, _kiran_exact_at(a, i), _kiran_exact_at(b, i));
+        _kiran_exact_add(r, &one, 0);
+    }
+    return 0;
+}
+
+# r = a × b, another one than both.
+fn _kiran_exact_cross(r: *KiranExactPoint, a: *KiranExactPoint, b: *KiranExactPoint): i64 {
+    for (var i = 0; i < 3; i += 1) {
+        var j = (i + 1) % 3;
+        var k = (i + 2) % 3;
+        var aj: *KiranExact = _kiran_exact_at(a, j);
+        var ak: *KiranExact = _kiran_exact_at(a, k);
+        _kiran_exact_pair(_kiran_exact_at(r, i), aj, _kiran_exact_at(b, k), ak, _kiran_exact_at(b, j), 1);
+    }
+    return 0;
+}
+
+# -1, 0 or 1.
+#must_use
+fn _kiran_exact_sign(x: *KiranExact): i64 {
+    if (x.to == 0) { return 0; }
+    return 1 - 2 * x.minus;
+}
+
+# r = -r with minus = 1, and else r. 0 stays 0.
+fn _kiran_exact_turn(r: *KiranExact, minus): i64 {
+    if (r.to > 0) { r.minus = r.minus ^ minus; }
+    return 0;
+}
+
+# r = x, but for less than 2^-157 of it.
+fn _kiran_exact_wide(r: *KiranWide, x: *KiranExact): i64 {
+    var part: f64[3];
+    var top = 64 * x.to;                                   # the place behind the highest digit
+    if (x.to > 0) { top = top - 63 + _kiran_top_bit(x.w[x.to - 1]); }
+    for (var k = 0; k < 3; k += 1) {
+        part[k] = 0.0;
+        # 53 digits from `at` on, or as many as there are.
+        var at = top - 53 * (k + 1);
+        var many = 53;
+        if (at < 0) {
+            many = 53 + at;
+            at = 0;
+        }
+        if (many <= 0) { continue; }
+        var digits = x.w[at >> 6] >> (at & 63);
+        if ((at & 63) > 11) { digits = digits | (x.w[(at >> 6) + 1] << (64 - (at & 63))); }
+        digits = digits & ((1 << many) - 1);
+        part[k] = f64_from(digits) * _kiran_f64_of((at + x.unit + 1023) << 52);
+        if (x.minus == 1) { part[k] = -part[k]; }
+    }
+    return _kiran_wide_keep(r, part[0], part[1], part[2], part[0]);
+}
+
+# r = a + c · √d, for d above 0, to 2^-140 of itself. Where both parts cancel out it is (a² - c²d) / (a - c√d), which
+# has an exact number above the line, and below it nothing that cancels.
+fn _kiran_exact_root_sum(r: *KiranWide, a: *KiranExact, c: *KiranExact, d: *KiranExact): i64 {
+    var x: KiranWide;
+    var root: KiranWide;
+    _kiran_exact_wide(&x, a);
+    _kiran_exact_wide(r, c);
+    _kiran_exact_wide(&root, d);
+    _kiran_wide_sqrt(&root, &root);
+    _kiran_wide_mul(&root, &root, r);
+    if (_kiran_exact_sign(a) * _kiran_exact_sign(c) >= 0) { return _kiran_wide_add(r, &x, &root); }
+    var above: KiranExact;
+    var c2: KiranExact;
+    _kiran_exact_mul(&c2, c, c);
+    _kiran_exact_pair(&above, a, a, &c2, d, 1);
+    _kiran_wide_sub(&x, &x, &root);
+    _kiran_exact_wide(r, &above);
+    return _kiran_wide_div(r, r, &x);
+}

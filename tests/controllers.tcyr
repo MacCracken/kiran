@@ -1,0 +1,373 @@
+# controllers.tcyr — what moves a camera. Where it is after any number of frames is the oracle's to judge (orbit.*,
+# fly.*, follow.*); here it is what a game sees of it, what it changes itself, and what comes of numbers that are none.
+
+const FRAME: f32 = 0.016666666666666666;
+
+# A number that is none, and one that has no end.
+fn none(): f32 { return f32_from(F64_NAN); }
+# See none.
+fn endless(): f32 { return f32_from(F64_INFINITY); }
+# Where a camera is, and where it looks.
+fn place(c: *KiranCamera): *HVec3f { return c; }
+# See place.
+fn goal_of(c: *KiranCamera): *HVec3f {
+    var p = c;
+    return p + offsetof(KiranCamera, target);
+}
+# How far apart two places are.
+fn apart(a: *HVec3f, x: f64, y: f64, z: f64): f64 {
+    x = x - f32_to(a.x);
+    y = y - f32_to(a.y);
+    z = z - f32_to(a.z);
+    return f64_sqrt(x * x + y * y + z * z);
+}
+# Whether a place is this one.
+fn is_at(a: *HVec3f, x: f32, y: f32, z: f32): i64 { return a.x == x && a.y == y && a.z == z; }
+
+# rust src/render.rs: orbit_controller_apply, orbit_controller_rotate, orbit_controller_zoom_clamp
+# rust src/render.rs: orbit_controller_pitch_clamp
+fn test_orbit() {
+    test_group("around a place");
+    var c: KiranCamera;
+    var o: KiranOrbit;
+    kiran_camera_init(&c);
+    kiran_orbit_init(&o);
+    assert(o.distance == 10.0 && o.yaw == 0.0 && o.pitch == 0.3, "a new one is 10 away and a little above");
+    assert(o.target.x == 0.0 && o.target.y == 0.0 && o.target.z == 0.0, "around the middle");
+    assert(o.min_pitch == -1.4 && o.max_pitch == 1.4 && o.min_distance == 1.0 && o.max_distance == 100.0, "limits");
+    o.target.x = 3.0;
+    o.target.y = -2.0;
+    o.target.z = 7.0;
+    kiran_orbit_apply(&o, &c);
+    assert(f64_abs(apart(place(&c), 3.0, -2.0, 7.0) - 10.0) < 0.00001, "the camera is as far from it");
+    var looks = c.target.x == 3.0 && c.target.y == -2.0 && c.target.z == 7.0;
+    assert(looks == 1 && c.position.x == 3.0 && c.position.y > -2.0, "and looks there");
+    kiran_orbit_rotate(&o, 0.5, 0.2);
+    assert(o.yaw == 0.5 && o.pitch == 0.5, "turned");
+    kiran_orbit_rotate(&o, 0.0, 100.0);
+    assert(o.pitch == 1.4 && o.yaw == 0.5, "not past the top");
+    kiran_orbit_rotate(&o, 0.0, -200.0);
+    assert(o.pitch == -1.4, "or the bottom");
+    kiran_orbit_rotate(&o, 0.0, 0.4);
+    assert(o.pitch == -1.0, "and from there on again");
+    kiran_orbit_zoom(&o, 2.5);
+    assert(o.distance == 7.5, "nearer");
+    kiran_orbit_zoom(&o, 1000.0);
+    assert(o.distance == 1.0, "not too near");
+    kiran_orbit_zoom(&o, -1000.0);
+    assert(o.distance == 100.0, "nor too far");
+    return 0;
+}
+
+# rust src/render.rs: controllers_accept_odd_limits
+fn test_limits() {
+    test_group("odd limits");
+    var o: KiranOrbit;
+    kiran_orbit_init(&o);
+    o.min_pitch = 1.0;
+    o.max_pitch = -1.0;
+    o.max_distance = none();
+    kiran_orbit_rotate(&o, 0.1, 0.1);
+    assert(o.pitch == -1.0, "the wrong way round, the upper one counts");
+    kiran_orbit_zoom(&o, -1000.0);
+    assert(o.distance == 1010.0, "one that is no number is none");
+    o.min_distance = none();
+    kiran_orbit_zoom(&o, 2000.0);
+    assert(o.distance == -990.0, "below as well");
+    o.min_pitch = -endless();
+    o.max_pitch = endless();
+    kiran_orbit_rotate(&o, 0.0, 50.0);
+    assert(o.pitch == 49.0, "and one that has no end neither");
+    o.min_pitch = endless();
+    o.max_pitch = 0.5;
+    kiran_orbit_rotate(&o, 0.0, 1.0);
+    assert(o.pitch == 0.5, "a lower one without an end: the upper one counts");
+    o.max_pitch = none();
+    kiran_orbit_rotate(&o, 0.0, 1.0);
+    assert(o.pitch == endless(), "and without that it goes there");
+    kiran_orbit_rotate(&o, 0.0, -1.0);
+    assert(o.pitch == endless(), "where it stays");
+    o.pitch = 0.25;
+    o.min_pitch = -1.0;
+    kiran_orbit_rotate(&o, 0.0, 0.25);
+    assert(o.pitch == 0.5, "until the game puts it somewhere else");
+    kiran_orbit_rotate(&o, none(), none());
+    kiran_orbit_rotate(&o, endless(), endless());
+    assert(o.pitch == 0.5 && o.yaw == 0.1, "an angle that is no number turns nothing");
+    return 0;
+}
+
+# What a game writes there itself counts, and what is added goes on from it.
+fn test_written() {
+    test_group("numbers of the game's own");
+    var o: KiranOrbit;
+    kiran_orbit_init(&o);
+    for (var i = 0; i < 1000; i += 1) { kiran_orbit_rotate(&o, 0.001, 0.0); }
+    # rust: 0.9999907
+    assert(o.yaw == 1.0, "a thousand small turns are one");
+    o.yaw = 5.0;
+    kiran_orbit_rotate(&o, 0.5, 0.0);
+    assert(o.yaw == 5.5, "from another angle it goes on");
+    o.pitch = 9.0;
+    kiran_orbit_rotate(&o, 0.0, -0.5);
+    assert(o.pitch == 1.4, "also from one beyond the limits");
+    var copy: KiranOrbit = o;
+    kiran_orbit_rotate(&o, 0.25, 0.0);
+    kiran_orbit_rotate(&copy, 0.25, 0.0);
+    assert(copy.yaw == o.yaw && o.yaw == 5.75, "a copy goes on by itself");
+    return 0;
+}
+
+# At a limit it stands exactly there, whatever was too much, and goes back from it. The steps are less than half of
+# what an f32 can tell there, so only the bits show it.
+fn test_at_limits() {
+    test_group("at a limit");
+    var o: KiranOrbit;
+    var bits = _kiran_f32_bits(1.4);
+    var small: f32 = 0.00000005;
+    kiran_orbit_init(&o);
+    o.pitch = 1.4;
+    kiran_orbit_rotate(&o, 0.0, small);
+    kiran_orbit_rotate(&o, 0.0, -0.00000008);
+    assert_eq(_kiran_f32_bits(o.pitch), bits - 1, "the upper one");
+    o.pitch = -1.4;
+    kiran_orbit_rotate(&o, 0.0, -small);
+    kiran_orbit_rotate(&o, 0.0, 0.00000008);
+    assert_eq(_kiran_f32_bits(o.pitch) & 0x7FFFFFFF, bits - 1, "and the lower one");
+    return 0;
+}
+
+# What a controller leaves alone, and the sign of 0.
+fn test_untouched() {
+    test_group("the rest of the camera");
+    var c: KiranCamera;
+    var d: KiranCamera;
+    var o: KiranOrbit;
+    var f: KiranFly;
+    var w: KiranFollow;
+    var way: f32[4];
+    kiran_camera_init(&c);
+    kiran_camera_init(&d);
+    kiran_orbit_init(&o);
+    kiran_fly_init(&f);
+    kiran_follow_init(&w);
+    o.yaw = 1.0;
+    f.yaw = 1.0;
+    f.pitch = 1.0;
+    var after = 24;                                        # behind its place and where it looks
+    var p = &c;
+    var q = &d;
+    kiran_orbit_apply(&o, &c);
+    assert(c.position.x != 0.0 && memeq(p + after, q + after, sizeof(KiranCamera) - after) == 1, "stays, orbiting");
+    kiran_fly_move(&f, &c, 1.0, 1.0, 1.0, 1.0);
+    assert(memeq(p + after, q + after, sizeof(KiranCamera) - after) == 1, "flying");
+    var goal: HVec3f;
+    hvec3f_set(&goal, 1.0, 2.0, 3.0);
+    kiran_follow_move(&w, &c, &goal, 1.0);
+    assert(memeq(p + after, q + after, sizeof(KiranCamera) - after) == 1, "and following");
+    way[3] = 7.0;
+    kiran_fly_forward(&f, &way);
+    assert(way[1] > 0.8 && way[3] == 7.0, "nothing is written behind a direction");
+    kiran_fly_right(&f, &way);
+    assert(way[1] == 0.0 && way[3] == 7.0, "or behind the one to the right");
+    f.yaw = -0.0;
+    f.pitch = -0.0;
+    kiran_fly_forward(&f, &way);
+    assert(_kiran_f32_bits(way[0]) == 0 && _kiran_f32_bits(way[1]) == 0, "0 has no sign");
+    kiran_fly_right(&f, &way);
+    assert(_kiran_f32_bits(way[2]) == 0, "to the right as well");
+    w.offset.y = 0.0;
+    w.offset.z = 0.0;
+    hvec3f_set(&goal, 0.0, 0.0, 0.0);
+    kiran_camera_move(&c, _kiran_f32_of(0x80000001), 0.0, 0.0);
+    kiran_follow_move(&w, &c, &goal, 1.0);
+    assert(_kiran_f32_bits(c.position.x) == 0, "nor has what is left of a very small way");
+    return 0;
+}
+
+# rust src/render.rs: fly_controller_forward, fly_controller_move, fly_controller_rotate, fly_controller_pitch_clamp
+# rust src/render.rs: right_matches_cross_product
+fn test_fly() {
+    test_group("free");
+    var c: KiranCamera;
+    var f: KiranFly;
+    var a: HVec3f;
+    var b: HVec3f;
+    kiran_camera_init(&c);
+    kiran_fly_init(&f);
+    assert(f.speed == 10.0 && f.yaw == 0.0 && f.pitch == 0.0, "a new one flies 10 in a second");
+    kiran_fly_forward(&f, &a);
+    assert(is_at(&a, 0.0, 0.0, 1.0) == 1, "looks along z");
+    kiran_fly_right(&f, &a);
+    assert(is_at(&a, -1.0, 0.0, 0.0) == 1, "and has -x to its right");
+    assert(kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 1.0) == 1, "it flies");
+    assert(is_at(place(&c), 0.0, 5.0, 20.0) == 1 && is_at(goal_of(&c), 0.0, 5.0, 21.0) == 1, "ahead");
+    kiran_fly_move(&f, &c, 0.0, 0.5, 0.0, 1.0);
+    assert(is_at(place(&c), -5.0, 5.0, 20.0) == 1, "to the right at half the speed");
+    kiran_fly_move(&f, &c, 0.0, 0.0, -1.0, 0.5);
+    assert(is_at(place(&c), -5.0, 0.0, 20.0) == 1 && is_at(goal_of(&c), -5.0, 0.0, 21.0) == 1, "and down");
+    kiran_fly_rotate(&f, 1.0, 0.5);
+    assert(f.yaw == 1.0 && f.pitch == 0.5, "turned");
+    kiran_fly_rotate(&f, 0.0, 100.0);
+    assert(f.pitch == 1.5, "not quite to the top");
+    kiran_fly_rotate(&f, 0.0, -100.0);
+    assert(f.pitch == -1.5, "nor to the bottom");
+    f.yaw = 0.7;
+    f.pitch = 0.4;
+    kiran_fly_forward(&f, &a);
+    kiran_fly_right(&f, &b);
+    var level: f64 = f64_sqrt(f32_to(a.x) * f32_to(a.x) + f32_to(a.z) * f32_to(a.z));
+    # ahead × up, of length 1
+    assert(apart(&b, -(f32_to(a.z) / level), 0.0, f32_to(a.x) / level) < 0.000001, "right is upright to ahead and up");
+    f.pitch = 1.5707963267948966;
+    f.yaw = 0.0;
+    kiran_fly_right(&f, &b);
+    assert(is_at(&b, -1.0, 0.0, 0.0) == 1, "whatever the pitch");
+    return 0;
+}
+
+# Hours of it, and what the game does in between.
+fn test_far() {
+    test_group("a long flight");
+    var c: KiranCamera;
+    var f: KiranFly;
+    kiran_camera_init(&c);
+    kiran_camera_move(&c, 0.0, 0.0, 0.0);
+    kiran_fly_init(&f);
+    f.yaw = 0.7;
+    f.pitch = 0.4;
+    for (var i = 0; i < 6000; i += 1) { kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, FRAME); }
+    # rust: 593.3808 (C15)
+    assert(f64_abs(f32_to(c.position.x) - 593.36383) < 0.00004, "after 100 seconds it is where it should be");
+    for (var i = 0; i < 6000; i += 1) { kiran_fly_move(&f, &c, -1.0, 0.0, 0.0, FRAME); }
+    assert(is_at(place(&c), 0.0, 0.0, 0.0) == 1, "and back again it is where it was");
+    kiran_camera_move(&c, 100.0, 0.0, 0.0);
+    kiran_fly_move(&f, &c, 0.0, 0.0, 1.0, 1.0);
+    assert(is_at(place(&c), 100.0, 10.0, 0.0) == 1, "from another place it goes on");
+    var before: KiranCamera = c;
+    var ok = 0;
+    ok = ok + kiran_fly_move(&f, &c, none(), 0.0, 0.0, 1.0) + kiran_fly_move(&f, &c, 0.0, endless(), 0.0, 1.0);
+    ok = ok + kiran_fly_move(&f, &c, 0.0, 0.0, none(), 1.0) + kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, endless());
+    f.speed = none();
+    ok = ok + kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 1.0);
+    f.speed = 10.0;
+    f.yaw = endless();
+    ok = ok + kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 1.0);
+    f.yaw = 0.0;
+    f.pitch = none();
+    ok = ok + kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 1.0);
+    f.pitch = 0.0;
+    assert(ok == 0 && memeq(&before, &c, sizeof(KiranCamera)) == 1, "what is no number moves nothing");
+    c.position.y = none();
+    assert(kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 1.0) == 0, "a camera that is nowhere");
+    assert(kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 1.0) == 0 && c.position.x == 100.0, "stays there");
+    c.position.y = 0.0;
+    assert(kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 1.0) == 1 && c.position.z == 10.0, "until it is somewhere");
+    f.speed = f32_from(f64_parse("3e38"));
+    kiran_fly_move(&f, &c, 1.0, 0.0, 0.0, 2.0);
+    assert(c.position.z == endless(), "beyond the last number");
+    kiran_fly_move(&f, &c, -1.0, 0.0, 0.0, 2.0);
+    assert(c.position.z == 10.0, "it finds its way back");
+    return 0;
+}
+
+# rust src/render.rs: follow_controller_moves_camera, follow_controller_smooth, controllers_accept_odd_limits
+fn test_follow() {
+    test_group("behind somebody");
+    var c: KiranCamera;
+    var f: KiranFollow;
+    var goal: HVec3f;
+    kiran_camera_init(&c);
+    kiran_follow_init(&f);
+    assert(f.offset.x == 0.0 && f.offset.y == 5.0 && f.offset.z == 10.0 && f.smoothing == 5.0, "a new one");
+    hvec3f_set(&goal, 100.0, 0.0, 0.0);
+    assert(kiran_follow_move(&f, &c, &goal, FRAME) == 1, "follows");
+    assert(c.position.x > 0.0 && apart(place(&c), 100.0, 5.0, 10.0) > 1.0, "not all at once");
+    hvec3f_set(&goal, 10.0, 0.0, 5.0);
+    for (var i = 0; i < 100; i += 1) { kiran_follow_move(&f, &c, &goal, FRAME); }
+    assert(apart(place(&c), 10.0, 5.0, 15.0) < 0.5, "comes near");
+    assert(is_at(goal_of(&c), 10.0, 0.0, 5.0) == 1, "and looks there");
+    for (var i = 0; i < 10; i += 1) { kiran_follow_move(&f, &c, &goal, 10.0); }
+    assert(is_at(place(&c), 10.0, 5.0, 15.0) == 1, "in the end it is there");
+
+    var fast: KiranCamera;
+    var slow: KiranCamera;
+    var a: KiranFollow;
+    var b: KiranFollow;
+    kiran_camera_init(&fast);
+    kiran_camera_init(&slow);
+    kiran_follow_init(&a);
+    kiran_follow_init(&b);
+    for (var i = 0; i < 256; i += 1) { kiran_follow_move(&a, &fast, &goal, 0.00390625); }
+    for (var i = 0; i < 8; i += 1) { kiran_follow_move(&b, &slow, &goal, 0.125); }
+    # rust: the slower the frames, the sooner (C1)
+    assert(is_at(place(&fast), slow.position.x, slow.position.y, slow.position.z) == 1, "at any frame rate");
+
+    kiran_camera_init(&c);
+    hvec3f_set(&goal, 1.0, 1.0, 1.0);
+    kiran_follow_move(&f, &c, &goal, -1.0);
+    assert(is_at(place(&c), 0.0, 5.0, 10.0) == 1 && c.target.x == 1.0, "a time below 0 moves nothing");
+    kiran_follow_move(&f, &c, &goal, none());
+    assert(is_at(place(&c), 0.0, 5.0, 10.0) == 1, "nor does one that is no number");
+    kiran_follow_move(&f, &c, &goal, endless());
+    assert(is_at(place(&c), 1.0, 6.0, 11.0) == 1, "and one without an end moves all of the way");
+    var before: KiranCamera = c;
+    hvec3f_set(&goal, 1.0, none(), 1.0);
+    var ok = kiran_follow_move(&f, &c, &goal, 1.0);
+    hvec3f_set(&goal, 1.0, 1.0, 1.0);
+    f.offset.z = endless();
+    ok = ok + kiran_follow_move(&f, &c, &goal, 1.0);
+    f.offset.z = 10.0;
+    assert(ok == 0 && memeq(&before, &c, sizeof(KiranCamera)) == 1, "somebody who is nowhere is not followed");
+    c.position.x = none();
+    ok = kiran_follow_move(&f, &c, &goal, 1.0) + kiran_follow_move(&f, &c, &goal, 1.0);
+    assert(ok == 0 && c.position.y == 6.0, "nor does a camera follow that is nowhere");
+    c.position.x = 9.0;
+    kiran_follow_move(&f, &c, &goal, 1000.0);
+    assert(is_at(place(&c), 1.0, 6.0, 11.0) == 1, "until it is somewhere");
+    return 0;
+}
+
+# Controllers are components like any other.
+fn test_component() {
+    test_group("in a world");
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var u, e = kiran_spawn(w, &err);
+    var o: KiranOrbit;
+    var f: KiranFly;
+    var b: KiranFollow;
+    kiran_orbit_init(&o);
+    kiran_fly_init(&f);
+    kiran_follow_init(&b);
+    kiran_orbit_rotate(&o, 0.1, 0.0);
+    u, t = kiran_set(w, e, &o, &err);
+    u, t = kiran_set(w, e, &f, &err);
+    u, t = kiran_set(w, e, &b, &err);
+    var orbit: *KiranOrbit = kiran_get<KiranOrbit>(w, e);
+    kiran_orbit_rotate(orbit, 0.1, 0.0);
+    var fly: *KiranFly = kiran_get<KiranFly>(w, e);
+    var follow: *KiranFollow = kiran_get<KiranFollow>(w, e);
+    assert(orbit.yaw == 0.2 && fly.speed == 10.0 && follow.smoothing == 5.0, "all three on an entity");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_orbit();
+    test_limits();
+    test_written();
+    test_at_limits();
+    test_untouched();
+    test_fly();
+    test_far();
+    test_follow();
+    test_component();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -119,6 +119,51 @@ fn sums(): i64 {
     return 0;
 }
 
+# a · b + c · √(d² + e²), for five f32s.
+fn exact_root_sum(r: *KiranWide): i64 {
+    var x: KiranExactPoint;
+    var y: KiranExactPoint;
+    var area: KiranExact;
+    var square: KiranExact;
+    _kiran_exact_set(_kiran_exact_at(&x, 0), single(0));
+    _kiran_exact_set(_kiran_exact_at(&x, 1), single(1));
+    _kiran_exact_mul(&area, _kiran_exact_at(&x, 0), _kiran_exact_at(&x, 1));
+    _kiran_exact_set(_kiran_exact_at(&y, 0), single(3));
+    _kiran_exact_set(_kiran_exact_at(&y, 1), single(4));
+    _kiran_exact_set(_kiran_exact_at(&y, 2), 0.0);
+    _kiran_exact_dot(&square, &y, &y);
+    _kiran_exact_set(_kiran_exact_at(&x, 2), single(2));
+    _kiran_exact_root_sum(r, &area, _kiran_exact_at(&x, 2), &square);
+    put_wide(r);
+    return 1;
+}
+
+# Products of three f32s, added or taken away.
+fn exact_sum(r: *KiranWide): i64 {
+    var sum: KiranExact;
+    var area: KiranExact;
+    var product: KiranExact;
+    var x: KiranExactPoint;
+    # What it had in its words before must not matter.
+    memset(&sum, 255, sizeof(KiranExact));
+    memset(&area, 255, sizeof(KiranExact));
+    memset(&product, 255, sizeof(KiranExact));
+    memset(&x, 255, sizeof(KiranExactPoint));
+    _kiran_exact_set(&product, 0.0);
+    _kiran_exact_mul(&area, &product, &product);
+    _kiran_exact_mul(&sum, &area, &product);
+    for (var k = 0; k < args; k += 4) {
+        for (var i = 0; i < 3; i += 1) { _kiran_exact_set(_kiran_exact_at(&x, i), single(k + 1 + i)); }
+        _kiran_exact_mul(&area, _kiran_exact_at(&x, 0), _kiran_exact_at(&x, 1));
+        _kiran_exact_mul(&product, &area, _kiran_exact_at(&x, 2));
+        _kiran_exact_add(&sum, &product, arg[k] != 0.0);
+    }
+    put_int(_kiran_exact_sign(&sum));
+    _kiran_exact_wide(r, &sum);
+    put_wide(r);
+    return 1;
+}
+
 # Wide arithmetic. Returns 1 when the call was for it.
 fn wides(): i64 {
     var a: KiranWide;
@@ -131,6 +176,16 @@ fn wides(): i64 {
         put_wide(&r);
         return 1;
     }
+    if (asked("wide.sincos") == 1 || asked("wide.decay") == 1) {
+        if (asked("wide.decay") == 1) { _kiran_wide_decay(&a, &b, arg[0]); } else {
+            _kiran_wide_sincos(&a, &b, arg[0]);
+        }
+        put_wide(&a);
+        put_wide(&b);
+        return 1;
+    }
+    if (asked("exact.root_sum") == 1) { return exact_root_sum(&r); }
+    if (asked("exact.sum") == 1) { return exact_sum(&r); }
     if (name_len < 5 || memeq(name, "wide.", 5) == 0 || args < 3) { return 0; }
     take_wide(&a, 0);
     if (asked("wide.rounded") == 1) {
@@ -268,6 +323,195 @@ fn inputs(): i64 {
     put_hex(_kiran_f64_bits(x));
     put(" ", 1);
     return 1;
+}
+
+# A camera with its three places at argument 0.
+fn take_camera(c: *KiranCamera): i64 {
+    kiran_camera_init(c);
+    kiran_camera_move(c, single(0), single(1), single(2));
+    kiran_camera_look_at(c, single(3), single(4), single(5));
+    c.up.x = single(6);
+    c.up.y = single(7);
+    c.up.z = single(8);
+    return 9;
+}
+
+# And its lens, at argument k.
+fn take_lens(c: *KiranCamera, k): i64 {
+    c.fov_y = single(k);
+    c.aspect = single(k + 1);
+    c.near = single(k + 2);
+    c.far = single(k + 3);
+    return k + 4;
+}
+
+# Six numbers as a box, from argument k on.
+fn take_box(b: *KiranBox, k): i64 {
+    var at: *f32 = _kiran_box_floats(b);
+    for (var i = 0; i < 6; i += 1) { at[i] = single(k + i); }
+    return k + 6;
+}
+
+# Puts `many` f32s.
+fn put_floats(at: *f32, many): i64 {
+    for (var i = 0; i < many; i += 1) { put_f32(at[i]); }
+    return 1;
+}
+
+# Cameras and boxes. Returns 1 when the call was for one.
+fn cameras(): i64 {
+    var c: KiranCamera;
+    var m: HMat4f;
+    var b: KiranBox;
+    if (asked("camera.default") == 1) {
+        kiran_camera_init(&c);
+        put_f32(c.fov_y);
+        put_f32(c.aspect);
+        return 1;
+    }
+    if (asked("camera.projection_matrix") == 1) {
+        kiran_camera_init(&c);
+        take_lens(&c, 0);
+        kiran_camera_projection(&c, &m);
+        return put_floats(&m, 16);
+    }
+    if (asked("ortho.projection_matrix") == 1) {
+        var o = KiranOrthoCamera { single(0), single(1), single(2), single(3), single(4), single(5) };
+        kiran_ortho_projection(&o, &m);
+        return put_floats(&m, 16);
+    }
+    if (asked("camera.view_matrix") == 1) {
+        take_camera(&c);
+        kiran_camera_view(&c, &m);
+        return put_floats(&m, 16);
+    }
+    if (asked("camera.view_projection") == 1) {
+        take_lens(&c, take_camera(&c));
+        kiran_camera_view_projection(&c, &m);
+        return put_floats(&m, 16);
+    }
+    if (asked("aabb.is_visible") == 1) {
+        var at: *f32 = _kiran_floats_of(&m);
+        for (var i = 0; i < 16; i += 1) { at[i] = single(i); }
+        take_box(&b, 16);
+        put_int(kiran_box_is_visible(&b, &m));
+        return 1;
+    }
+    if (asked("aabb.is_visible_from") == 1) {
+        var f: KiranFrustum;
+        take_box(&b, take_lens(&c, take_camera(&c)));
+        kiran_frustum_of_camera(&f, &c);
+        put_int(kiran_frustum_sees(&f, &b));
+        return 1;
+    }
+    if (asked("aabb.center") == 1) {
+        take_box(&b, 0);
+        var middle: HVec3f;
+        kiran_box_center(&b, &middle);
+        return put_floats(&middle, 3);
+    }
+    if (asked("aabb.from_center") == 1) {
+        var center: HVec3f;
+        var half: HVec3f;
+        hvec3f_set(&center, single(0), single(1), single(2));
+        hvec3f_set(&half, single(3), single(4), single(5));
+        kiran_box_around(&b, &center, &half);
+        return put_floats(&b, 6);
+    }
+    return 0;
+}
+
+# What moves a camera. Returns 1 when the call was for it.
+fn controllers(): i64 {
+    var c: KiranCamera;
+    var o: KiranOrbit;
+    var f: KiranFly;
+    var w: KiranFollow;
+    kiran_camera_init(&c);
+    kiran_orbit_init(&o);
+    kiran_fly_init(&f);
+    kiran_follow_init(&w);
+    if (asked("orbit.rotate") == 1) {
+        o.yaw = single(0);
+        o.pitch = single(1);
+        o.min_pitch = single(2);
+        o.max_pitch = single(3);
+        for (var k = 4; k < args; k += 2) { kiran_orbit_rotate(&o, single(k), single(k + 1)); }
+        put_f32(o.yaw);
+        put_f32(o.pitch);
+        return 1;
+    }
+    if (asked("orbit.zoom") == 1) {
+        o.distance = single(0);
+        o.min_distance = single(1);
+        o.max_distance = single(2);
+        for (var k = 3; k < args; k += 1) { kiran_orbit_zoom(&o, single(k)); }
+        put_f32(o.distance);
+        return 1;
+    }
+    if (asked("orbit.apply") == 1) {
+        o.distance = single(0);
+        o.yaw = single(1);
+        o.pitch = single(2);
+        o.target.x = single(3);
+        o.target.y = single(4);
+        o.target.z = single(5);
+        kiran_orbit_apply(&o, &c);
+        return put_floats(&c, 3);
+    }
+    if (asked("fly.rotate") == 1) {
+        f.yaw = single(0);
+        f.pitch = single(1);
+        for (var k = 2; k < args; k += 2) { kiran_fly_rotate(&f, single(k), single(k + 1)); }
+        put_f32(f.yaw);
+        put_f32(f.pitch);
+        return 1;
+    }
+    if (asked("fly.directions") == 1) {
+        var way: HVec3f;
+        f.yaw = single(0);
+        f.pitch = single(1);
+        kiran_fly_forward(&f, &way);
+        put_floats(&way, 3);
+        kiran_fly_right(&f, &way);
+        return put_floats(&way, 3);
+    }
+    if (asked("fly.fly") == 1) {
+        f.speed = single(0);
+        f.yaw = single(1);
+        f.pitch = single(2);
+        kiran_camera_move(&c, single(3), single(4), single(5));
+        for (var k = 0; k < word[10]; k += 1) { kiran_fly_move(&f, &c, single(6), single(7), single(8), single(9)); }
+        return put_floats(&c, 6);
+    }
+    if (asked("fly.flights") == 1) {
+        f.speed = single(0);
+        kiran_camera_move(&c, single(1), single(2), single(3));
+        for (var k = 4; k < args; k += 6) {
+            f.yaw = single(k);
+            f.pitch = single(k + 1);
+            kiran_fly_move(&f, &c, single(k + 2), single(k + 3), single(k + 4), single(k + 5));
+        }
+        return put_floats(&c, 6);
+    }
+    var path = asked("follow.path");
+    if (path == 0 && asked("follow.follow") == 0) { return 0; }
+    var goal: HVec3f;
+    w.smoothing = single(0);
+    w.offset.x = single(1);
+    w.offset.y = single(2);
+    w.offset.z = single(3);
+    kiran_camera_move(&c, single(4), single(5), single(6));
+    if (path == 1) {
+        for (var k = 7; k < args; k += 4) {
+            hvec3f_set(&goal, single(k), single(k + 1), single(k + 2));
+            kiran_follow_move(&w, &c, &goal, single(k + 3));
+        }
+    } else {
+        hvec3f_set(&goal, single(7), single(8), single(9));
+        for (var k = 0; k < word[11]; k += 1) { kiran_follow_move(&w, &c, &goal, single(10)); }
+    }
+    return put_floats(&c, 3);
 }
 
 # A clock: what is due after each tick, or after all of them. Returns 1 when the call was for one.
@@ -466,7 +710,8 @@ fn main(): i64 {
             if (e > from) { read(from, e); }
         }
         var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
-        if (known == 0 && clocks() == 0 && lists() == 0 && systems() == 0) { put("-", 1); }
+        if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
+        if (known == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;
     }

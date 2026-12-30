@@ -1,0 +1,317 @@
+# frustum.cyr — boxes around what is in the world, and whether a camera sees them, so that only those are drawn.
+#
+#     var f: KiranFrustum;
+#     kiran_frustum_of_camera(&f, &camera);                 # once in a frame
+#     ...
+#     if (kiran_frustum_sees(&f, &box) == 1) { ... }        # for everything there is
+#
+# A box that can be seen is never left out, not even one that only touches the edge of the picture (C4, C50). The
+# other way round nothing is promised: a box beside a corner of the view can count as seen.
+#
+# What a camera sees lies between six planes, and a box is out of sight when all of it is beyond one of them. That is
+# worked out in f64s, with a bound for how far off they can be. Where the bound can't tell, it is done once more
+# without any error.
+
+# A box along the axes of the world: its smallest corner and its largest one.
+# rust src/render.rs: AABB
+struct KiranBox { min: HVec3f; max: HVec3f; }
+
+# A component.
+impl KiranComponent for KiranBox { fn component_name(self): cstring { return "KiranBox"; } }
+
+# The six numbers of a box.
+#inline
+fn _kiran_box_floats(b: *KiranBox): *f32 { return b; }
+
+# The box between these two corners.
+# rust src/render.rs: AABB::new
+fn kiran_box_set(b: *KiranBox, min: *HVec3f, max: *HVec3f): i64 {
+    b.min = *min;
+    b.max = *max;
+    return 0;
+}
+
+# The box that goes so far to both sides of a place. A size below 0 is taken as if it was above.
+# rust src/render.rs: AABB::from_center
+fn kiran_box_around(b: *KiranBox, center: *HVec3f, half: *HVec3f): i64 {
+    var out: *f32 = _kiran_box_floats(b);
+    var at: *f32 = _kiran_floats_of(center);
+    var size: *f32 = _kiran_floats_of(half);
+    for (var i = 0; i < 3; i += 1) {
+        var x: f64 = f32_to(at[i]);
+        var h: f64 = f64_abs(f32_to(size[i]));
+        out[i] = f32_from(x - h);
+        out[i + 3] = f32_from(x + h);
+    }
+    return 0;
+}
+
+# Whether a place is in the box, or on its edge.
+# rust src/render.rs: AABB::contains_point
+#must_use
+fn kiran_box_contains(b: *KiranBox, x: f32, y: f32, z: f32): i64 {
+    if ((x >= b.min.x && x <= b.max.x) == 0) { return 0; }
+    return y >= b.min.y && y <= b.max.y && z >= b.min.z && z <= b.max.z;
+}
+
+# Whether two boxes have anything in common, if only an edge.
+# rust src/render.rs: AABB::intersects
+#must_use
+fn kiran_box_intersects(a: *KiranBox, b: *KiranBox): i64 {
+    var p: *f32 = _kiran_box_floats(a);
+    var q: *f32 = _kiran_box_floats(b);
+    for (var i = 0; i < 3; i += 1) {
+        if ((p[i] <= q[i + 3] && p[i + 3] >= q[i]) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Its middle.
+# rust src/render.rs: AABB::center
+fn kiran_box_center(b: *KiranBox, out: *HVec3f): i64 {
+    var at: *f32 = _kiran_box_floats(b);
+    var to: *f32 = _kiran_floats_of(out);
+    for (var i = 0; i < 3; i += 1) { to[i] = f32_from((f32_to(at[i]) + f32_to(at[i + 3])) * 0.5); }
+    return 0;
+}
+
+# ── what is seen ────────────────────
+
+# What a camera sees, or a matrix. There are six planes, left, right, below, above, near and far, each with 8 numbers
+# in `n`: a place is before one when x·n0 + y·n1 + z·n2 + n3 is not below 0. x, y and z are counted from `eye`. n4 to
+# n6 are n0 to n2 without their signs. The sum can be off by n7, for the largest of x, y and z, and by `off` besides.
+# The rest is what it was made from.
+struct KiranFrustum { n: f64[48]; off: f64[6]; eye: f64[3]; of_camera; camera: KiranCamera; matrix: HMat4f; }
+
+# How far off that can be, as a part of the sum of all that goes into it: 2^-48. Each part has fewer than twenty
+# roundings to f64s behind it, of 2^-53 each.
+const _KIRAN_FRUSTUM_ROOM = 0.0000000000000035527136788005009;
+
+# The numbers of plane k.
+#inline
+fn _kiran_frustum_plane(f: *KiranFrustum, k): *f64 {
+    var p = f;
+    return p + 64 * k;
+}
+
+# Its camera.
+#inline
+fn _kiran_frustum_camera(f: *KiranFrustum): *KiranCamera {
+    var p = f;
+    return p + offsetof(KiranFrustum, camera);
+}
+
+# Its matrix.
+#inline
+fn _kiran_frustum_matrix(f: *KiranFrustum): *HMat4f {
+    var p = f;
+    return p + offsetof(KiranFrustum, matrix);
+}
+
+# Sets number i of plane k to a + b.
+fn _kiran_frustum_set(f: *KiranFrustum, k, i, a: f64, b: f64): i64 {
+    var n: *f64 = _kiran_frustum_plane(f, k);
+    var size: f64 = (f64_abs(a) + f64_abs(b)) * _KIRAN_FRUSTUM_ROOM;
+    n[i] = a + b;
+    if (i == 0) { n[7] = 0.0; }
+    if (i == 3) { f.off[k] = size; } else {
+        n[4 + i] = f64_abs(a + b);
+        n[7] = n[7] + size;
+    }
+    return 0;
+}
+
+# Sees to it that a plane with something in it that is no number hides nothing.
+fn _kiran_frustum_settle(f: *KiranFrustum): i64 {
+    for (var k = 0; k < 6; k += 1) {
+        var n: *f64 = _kiran_frustum_plane(f, k);
+        var sum: f64 = n[7] + f.off[k];
+        if (sum - sum == 0.0) { continue; }
+        for (var i = 0; i < 8; i += 1) { n[i] = 0.0; }
+        n[3] = 1.0;
+        f.off[k] = 0.0;
+    }
+    return 0;
+}
+
+# What is seen by a matrix such as kiran_camera_view_projection or kiran_ortho_projection makes: also what a light
+# sees that throws shadows. Something in it that is no number hides nothing.
+fn kiran_frustum_of_matrix(f: *KiranFrustum, m: *HMat4f): i64 {
+    var at: *f32 = _kiran_floats_of(m);
+    memcpy(_kiran_frustum_matrix(f), m, sizeof(HMat4f));
+    f.of_camera = 0;
+    for (var i = 0; i < 3; i += 1) { f.eye[i] = 0.0; }
+    for (var k = 0; k < 6; k += 1) {
+        # The row for w, and the one for x, y or z added to it or taken away. Near is where z is 0.
+        var plus: f64 = 1.0;
+        if ((k & 1) == 1) { plus = -1.0; }
+        for (var i = 0; i < 4; i += 1) {
+            var w: f64 = 0.0;
+            if (k != 4) { w = f32_to(at[4 * i + 3]); }
+            _kiran_frustum_set(f, k, i, w, plus * f32_to(at[4 * i + (k >> 1)]));
+        }
+    }
+    return _kiran_frustum_settle(f);
+}
+
+# What a camera sees. It goes by the camera itself and not by its matrix, whose elements are rounded: only so a box at
+# the very edge is told right. A camera that is nowhere, or that is infinitely narrow, hides nothing.
+fn kiran_frustum_of_camera(f: *KiranFrustum, c: *KiranCamera): i64 {
+    memcpy(_kiran_frustum_camera(f), c, sizeof(KiranCamera));
+    f.of_camera = 1;
+    var lens: KiranLens;
+    _kiran_lens_set(&lens, c);
+    var near: f64 = f32_to(c.near);
+    var far: f64 = f32_to(c.far);
+    var l: KiranLook;
+    var way: KiranWide[3];
+    var there = _kiran_all_finite(_kiran_floats_of(c), 9);
+    if (there == 1) { _kiran_look_set(&l, c); }
+    f.eye[0] = f32_to(c.position.x);
+    f.eye[1] = f32_to(c.position.y);
+    f.eye[2] = f32_to(c.position.z);
+    for (var i = 0; i < 3; i += 1) {
+        var ahead: f64 = F64_NAN;
+        var side: f64[2];
+        side[0] = F64_NAN;
+        side[1] = F64_NAN;
+        if (there == 1) {
+            _kiran_look_axis(&l, i, &way);
+            side[0] = _kiran_wide_at(&way, 0).h * lens.x;
+            side[1] = _kiran_wide_at(&way, 1).h * lens.y;
+            ahead = _kiran_wide_at(&way, 2).h;
+        }
+        for (var k = 0; k < 6; k += 1) {
+            var x: f64 = 0.0;
+            var w: f64 = ahead;
+            if (k < 4) { x = side[k / 2]; }
+            if (k == 1 || k == 3) { x = -x; }
+            if (k == 4) { w = -(ahead * lens.deep); }
+            if (k == 5) { w = ahead * (near / (near - far)); }
+            _kiran_frustum_set(f, k, i, w, x);
+        }
+    }
+    for (var k = 0; k < 6; k += 1) {
+        var w: f64 = 0.0;
+        if (k == 4) { w = lens.deep * near; }
+        if (k == 5) { w = -(lens.deep * near); }
+        _kiran_frustum_set(f, k, 3, w, 0.0);
+    }
+    return _kiran_frustum_settle(f);
+}
+
+# Whether a corner is before plane k of a matrix, or on it, without any error: x·m0 + y·m4 + z·m8 + m12 for each of
+# the rows that the plane is made of.
+#must_use
+fn _kiran_frustum_matrix_side(f: *KiranFrustum, k, corner: *f32): i64 {
+    var m: *f32 = _kiran_floats_of(_kiran_frustum_matrix(f));
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    for (var i = 0; i < 4; i += 1) {
+        var x: f32 = 1.0;
+        if (i < 3) { x = corner[i]; }
+        if (k != 4) { _kiran_sum_products_add(&s, m[4 * i + 3], x); }
+        if (k == 1 || k == 3 || k == 5) { x = -x; }
+        _kiran_sum_products_add(&s, m[4 * i + k / 2], x);
+    }
+    return _kiran_fixed_sign(_kiran_sum_words(&s), 10) >= 0;
+}
+
+# The same for plane k of a camera that looks along `l`. What is before the left or the right plane is not more than
+# ahead·tan(fov / 2)·aspect to the side. The tangent is never a fraction, so that no corner is quite on such a plane
+# but the camera's own place; one that is nearer to it than 2^-130 of its way counts as before it.
+#must_use
+fn _kiran_frustum_camera_side(f: *KiranFrustum, l: *KiranLook, k, corner: *f32): i64 {
+    var c: *KiranCamera = _kiran_frustum_camera(f);
+    var q: KiranExactPoint;
+    _kiran_exact_point(&q, corner);
+    _kiran_exact_from(&q, _kiran_look_point(l, _KIRAN_LOOK_EYE));
+    var near: f64 = f32_to(c.near);
+    var far: f64 = f32_to(c.far);
+    var r: KiranWide;
+    if (k >= 4) {
+        # far·(near - depth) / (near - far), and near·(depth - far) / (near - far).
+        var plane: f32 = c.near;
+        var turn: f64 = -far;
+        if (k == 5) {
+            plane = c.far;
+            turn = near;
+        }
+        _kiran_look_beyond(l, &q, plane, &r);
+        if (near < far) { turn = -turn; }
+        return (turn < 0.0 && r.h > 0.0) == 0 && (turn > 0.0 && r.h < 0.0) == 0;
+    }
+    var way: KiranWide[3];
+    var s: KiranWide;
+    var t: KiranWide;
+    _kiran_look_way(l, &q, &way);
+    _kiran_wide_sincos(&s, &t, f32_to(c.fov_y) * 0.5);
+    _kiran_wide_div(&t, &t, &s);
+    _kiran_wide_mul(&t, &t, _kiran_wide_at(&way, k / 2));
+    if (k < 2) {
+        _kiran_wide_set(&s, f32_to(c.aspect));
+        _kiran_wide_div(&t, &t, &s);
+    }
+    var depth: *KiranWide = _kiran_wide_at(&way, 2);
+    if (k == 1 || k == 3) { _kiran_wide_sub(&r, depth, &t); } else { _kiran_wide_add(&r, depth, &t); }
+    var room: f64 = (f64_abs(t.h) + f64_abs(depth.h)) * 0.0000000000000000000000000000000000000007346839692639297;
+    return r.h >= -room;
+}
+
+# Whether a corner of a box is before plane k, or on it, without any error.
+#must_use
+fn _kiran_frustum_reaches(f: *KiranFrustum, k, at: *f32): i64 {
+    var l: KiranLook;
+    if (f.of_camera == 1) { _kiran_look_set(&l, _kiran_frustum_camera(f)); }
+    for (var which = 0; which < 8; which += 1) {
+        var corner: f32[3];
+        for (var i = 0; i < 3; i += 1) { corner[i] = at[i + 3 * ((which >> i) & 1)]; }
+        if (f.of_camera == 1) {
+            if (_kiran_frustum_camera_side(f, &l, k, &corner) == 1) { return 1; }
+        } elif (_kiran_frustum_matrix_side(f, k, &corner) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Whether any of a box may be seen: 0 only if all of it is beyond one of the six planes. A box with a corner that is
+# no number, or has no end, counts as seen.
+#must_use
+fn kiran_frustum_sees(f: *KiranFrustum, b: *KiranBox): i64 {
+    var x: f64 = f32_to(b.min.x) - f.eye[0];
+    var y: f64 = f32_to(b.min.y) - f.eye[1];
+    var z: f64 = f32_to(b.min.z) - f.eye[2];
+    var hx: f64 = f32_to(b.max.x) - f.eye[0];
+    var hy: f64 = f32_to(b.max.y) - f.eye[1];
+    var hz: f64 = f32_to(b.max.z) - f.eye[2];
+    var sum: f64 = x + y + z + hx + hy + hz;
+    if (sum - sum != 0.0) { return 1; }
+    # The largest of them all, and then the middle of the box and half its size.
+    var far: f64 = f64_max(f64_max(f64_abs(x), f64_abs(hx)), f64_max(f64_abs(y), f64_abs(hy)));
+    far = f64_max(far, f64_max(f64_abs(z), f64_abs(hz)));
+    var cx: f64 = (x + hx) * 0.5;
+    var cy: f64 = (y + hy) * 0.5;
+    var cz: f64 = (z + hz) * 0.5;
+    hx = f64_abs(hx - x) * 0.5;
+    hy = f64_abs(hy - y) * 0.5;
+    hz = f64_abs(hz - z) * 0.5;
+    var n: *f64 = _kiran_frustum_plane(f, 0);
+    for (var k = 0; k < 6; k += 1) {
+        # The corner that lies farthest before the plane.
+        sum = n[0] * cx + n[1] * cy + n[2] * cz + n[3] + (n[4] * hx + n[5] * hy + n[6] * hz);
+        var off: f64 = n[7] * far + f.off[k];
+        if (sum <= off) {
+            if (sum < -off || _kiran_frustum_reaches(f, k, _kiran_box_floats(b)) == 0) { return 0; }
+        }
+        n = n + 8;
+    }
+    return 1;
+}
+
+# The same for one box and a matrix. For more boxes make a KiranFrustum of it.
+# rust src/render.rs: AABB::is_visible
+#must_use
+fn kiran_box_is_visible(b: *KiranBox, m: *HMat4f): i64 {
+    var f: KiranFrustum;
+    kiran_frustum_of_matrix(&f, m);
+    return kiran_frustum_sees(&f, b);
+}

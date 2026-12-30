@@ -1,0 +1,318 @@
+# controllers.cyr — what moves a camera: around a place, freely like somebody who flies, or behind whatever it
+# follows.
+#
+#     var orbit: KiranOrbit;
+#     kiran_orbit_init(&orbit);
+#     kiran_orbit_rotate(&orbit, dx * 0.01, dy * 0.01);     # whenever the mouse moves
+#     kiran_orbit_apply(&orbit, &camera);
+#
+# A little is added in every frame, for hours. So a controller keeps the exact value behind each number that it moves,
+# and the number is the f32 nearest to it, at any frame rate (C1, C15, C37 to C39). The numbers are there to read and
+# to write: from another one that a game puts there it goes on.
+
+# ── numbers that move ────────────────────
+
+# Makes the sum x and nothing else. Returns 0 when that is no number or has no end; then it is 0.
+fn _kiran_moving_put(s: *KiranSum32, x: f32): i64 {
+    _kiran_sum32_clear(s);
+    return _kiran_sum32_add(s, x);
+}
+
+# The number `now` with `by` added to it, but not below `low` and then not above `high`. A limit that is no number is
+# none.
+#must_use
+fn _kiran_moving_add(s: *KiranSum32, now: f32, by: f32, low: f32, high: f32): f32 {
+    # From another number than the one that it was read as it begins anew.
+    if (_kiran_f32_bits(_kiran_sum32_f32(s)) != _kiran_f32_bits(now)) {
+        if (_kiran_moving_put(s, now) == 0) { return now; }
+    }
+    _kiran_sum32_add(s, by);
+    var x: f32 = _kiran_sum32_f32(s);
+    if (low == low && _kiran_sum32_reaches(s, low) == 0) {
+        x = low;
+        _kiran_moving_put(s, x);
+    }
+    if (high == high && (_kiran_sum32_reaches(s, high) == 1 || x > high)) {
+        x = high;
+        _kiran_moving_put(s, x);
+    }
+    return x;
+}
+
+# What a camera with this yaw and pitch looks along, three KiranWide at `out`, and then the sine and the cosine of the
+# yaw. At 0, 0 it looks along z.
+fn _kiran_ahead(yaw: f32, pitch: f32, out: *KiranWide): i64 {
+    var sine: KiranWide;
+    var cosine: KiranWide;
+    _kiran_wide_sincos(_kiran_wide_at(out, 3), _kiran_wide_at(out, 4), f32_to(yaw));
+    _kiran_wide_sincos(&sine, &cosine, f32_to(pitch));
+    _kiran_wide_mul(_kiran_wide_at(out, 0), &cosine, _kiran_wide_at(out, 3));
+    _kiran_wide_mul(_kiran_wide_at(out, 2), &cosine, _kiran_wide_at(out, 4));
+    var above: *KiranWide = _kiran_wide_at(out, 1);
+    *above = sine;
+    return 0;
+}
+
+# The f32 nearest to a wide number, and 0 for -0.
+#must_use
+fn _kiran_wide_plain(x: *KiranWide): f32 {
+    var y: f32 = _kiran_wide_f32(x);
+    if (y == 0.0) { return 0.0; }
+    return y;
+}
+
+# ── around a place ────────────────────
+
+# A camera that goes around `target`, `distance` away: `yaw` to the side and `pitch` up, both in radians. What is
+# behind the limits is the controller's own.
+# rust src/render.rs: OrbitController
+struct KiranOrbit {
+    distance: f32; yaw: f32; pitch: f32; target: HVec3f;
+    min_pitch: f32; max_pitch: f32; min_distance: f32; max_distance: f32;
+    sums: i64[18];
+}
+
+# A component.
+impl KiranComponent for KiranOrbit { fn component_name(self): cstring { return "KiranOrbit"; } }
+
+# The exact values behind its yaw, its pitch and its distance.
+#inline
+fn _kiran_orbit_sum(o: *KiranOrbit, k): *KiranSum32 {
+    var p = o;
+    return p + offsetof(KiranOrbit, sums) + k * sizeof(KiranSum32);
+}
+
+# 10 away from the middle, a little above it, and nearly to the top and the bottom. It can come as near as 1 and go as
+# far as 100.
+# rust src/render.rs: OrbitController::default
+fn kiran_orbit_init(o: *KiranOrbit): i64 {
+    memset(o, 0, sizeof(KiranOrbit));
+    o.distance = 10.0;
+    o.pitch = 0.3;
+    o.min_pitch = -1.4;
+    o.max_pitch = 1.4;
+    o.min_distance = 1.0;
+    o.max_distance = 100.0;
+    return 0;
+}
+
+# Turns it so far to the side and up. An angle that is no number, or has no end, turns nothing.
+# rust src/render.rs: OrbitController::rotate
+fn kiran_orbit_rotate(o: *KiranOrbit, dyaw: f32, dpitch: f32): i64 {
+    var none: f32 = f32_from(F64_NAN);
+    o.yaw = _kiran_moving_add(_kiran_orbit_sum(o, 0), o.yaw, dyaw, none, none);
+    o.pitch = _kiran_moving_add(_kiran_orbit_sum(o, 1), o.pitch, dpitch, o.min_pitch, o.max_pitch);
+    return 0;
+}
+
+# Brings it so much nearer, or takes it away with a number below 0.
+# rust src/render.rs: OrbitController::zoom
+fn kiran_orbit_zoom(o: *KiranOrbit, delta: f32): i64 {
+    var by: f32 = -delta;
+    o.distance = _kiran_moving_add(_kiran_orbit_sum(o, 2), o.distance, by, o.min_distance, o.max_distance);
+    return 0;
+}
+
+# Puts the camera where the controller has it, and lets it look at the target.
+# rust src/render.rs: OrbitController::apply
+fn kiran_orbit_apply(o: *KiranOrbit, c: *KiranCamera): i64 {
+    var ahead: KiranWide[5];
+    var middle: *f32 = _kiran_floats_of(o);
+    var at: *f32 = _kiran_floats_of(c);
+    var far: KiranWide;
+    var x: KiranWide;
+    _kiran_ahead(o.yaw, o.pitch, &ahead);
+    _kiran_wide_set(&far, f32_to(o.distance));
+    c.target = o.target;
+    for (var i = 0; i < 3; i += 1) {
+        _kiran_wide_mul(&x, _kiran_wide_at(&ahead, i), &far);
+        var from: KiranWide;
+        _kiran_wide_set(&from, f32_to(middle[3 + i]));
+        _kiran_wide_add(&x, &x, &from);
+        at[i] = _kiran_wide_plain(&x);
+    }
+    return 0;
+}
+
+# ── free ────────────────────
+
+# A camera that flies, `speed` in a second. It looks `yaw` to the side and `pitch` up, in radians. What is behind them
+# is the controller's own.
+# rust src/render.rs: FlyController
+struct KiranFly { speed: f32; yaw: f32; pitch: f32; sums: i64[12]; at: i64[105]; }
+
+# A component.
+impl KiranComponent for KiranFly { fn component_name(self): cstring { return "KiranFly"; } }
+
+# The exact values behind its yaw and its pitch.
+#inline
+fn _kiran_fly_sum(f: *KiranFly, k): *KiranSum32 {
+    var p = f;
+    return p + offsetof(KiranFly, sums) + k * sizeof(KiranSum32);
+}
+
+# The exact place of the camera along axis i.
+#inline
+fn _kiran_fly_at(f: *KiranFly, i): *KiranSum64 {
+    var p = f;
+    return p + offsetof(KiranFly, at) + i * sizeof(KiranSum64);
+}
+
+# 10 in a second, along z.
+# rust src/render.rs: FlyController::default
+fn kiran_fly_init(f: *KiranFly): i64 {
+    memset(f, 0, sizeof(KiranFly));
+    f.speed = 10.0;
+    return 0;
+}
+
+# Turns it so far to the side and up, but not quite to the top or the bottom: 1.5 is 86 degrees. An angle that is no
+# number, or has no end, turns nothing.
+# rust src/render.rs: FlyController::rotate
+fn kiran_fly_rotate(f: *KiranFly, dyaw: f32, dpitch: f32): i64 {
+    var none: f32 = f32_from(F64_NAN);
+    f.yaw = _kiran_moving_add(_kiran_fly_sum(f, 0), f.yaw, dyaw, none, none);
+    f.pitch = _kiran_moving_add(_kiran_fly_sum(f, 1), f.pitch, dpitch, -1.5, 1.5);
+    return 0;
+}
+
+# The direction that it looks in, of length 1.
+# rust src/render.rs: FlyController::forward
+fn kiran_fly_forward(f: *KiranFly, out: *HVec3f): i64 {
+    var ahead: KiranWide[5];
+    var to: *f32 = _kiran_floats_of(out);
+    _kiran_ahead(f.yaw, f.pitch, &ahead);
+    for (var i = 0; i < 3; i += 1) { to[i] = _kiran_wide_plain(_kiran_wide_at(&ahead, i)); }
+    return 0;
+}
+
+# The direction to its right, of length 1. It is level, whatever the pitch.
+# rust src/render.rs: FlyController::right
+fn kiran_fly_right(f: *KiranFly, out: *HVec3f): i64 {
+    var s, c = ganita_f64_sincos_cr(f32_to(f.yaw));
+    out.x = _kiran_plain_f32(-c);
+    out.y = 0.0;
+    out.z = _kiran_plain_f32(s);
+    return 0;
+}
+
+# Adds a wide number to a place.
+fn _kiran_fly_add(s: *KiranSum64, x: *KiranWide): i64 {
+    _kiran_sum64_add(s, x.h);
+    _kiran_sum64_add(s, x.m);
+    return _kiran_sum64_add(s, x.l);
+}
+
+# Goes on from where the camera is, `place`, unless that is what the exact place was read as; then also from beyond
+# the last f32. Returns 0 when it is nowhere.
+fn _kiran_fly_from(f: *KiranFly, place: *f32): i64 {
+    for (var i = 0; i < 3; i += 1) {
+        var s: *KiranSum64 = _kiran_fly_at(f, i);
+        if (_kiran_f32_bits(_kiran_sum64_f32(s)) == _kiran_f32_bits(place[i])) { continue; }
+        _kiran_sum64_clear(s);
+        if (_kiran_sum64_add(s, f32_to(place[i])) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Flies for `dt` seconds: `forward`, `right` and straight `up`, 1 at full speed and below 0 the other way. The camera
+# then looks where the controller does. Returns 1, or 0 when one of the numbers is none or has no end, the camera's
+# place with them; then nothing changes.
+# rust src/render.rs: FlyController::fly
+fn kiran_fly_move(f: *KiranFly, c: *KiranCamera, forward: f32, right: f32, up: f32, dt: f32): i64 {
+    var place: *f32 = _kiran_floats_of(c);
+    var sum: f64 = f32_to(forward) + f32_to(right) + f32_to(up) + f32_to(dt) + f32_to(f.speed) + f32_to(f.yaw);
+    sum = sum + f32_to(f.pitch);
+    if (sum - sum != 0.0 || _kiran_fly_from(f, place) == 0) { return 0; }
+    var ahead: KiranWide[5];
+    var way: KiranWide;
+    var x: KiranWide;
+    var y: KiranWide;
+    _kiran_ahead(f.yaw, f.pitch, &ahead);
+    _kiran_wide_product_of(&way, f32_to(f.speed), f32_to(dt));
+    var amount: f64[3];
+    amount[0] = f32_to(forward);
+    amount[1] = f32_to(right);
+    amount[2] = f32_to(up);
+    for (var i = 0; i < 3; i += 1) {
+        var s: *KiranSum64 = _kiran_fly_at(f, i);
+        _kiran_wide_set(&y, amount[0]);
+        _kiran_wide_mul(&y, &y, &way);
+        _kiran_wide_mul(&x, &y, _kiran_wide_at(&ahead, i));
+        _kiran_fly_add(s, &x);
+        # To the right it is (-cos yaw, 0, sin yaw), and up only y.
+        var by: f64 = amount[1];
+        if (i == 0) { by = -by; }
+        if (i == 1) { by = amount[2]; }
+        _kiran_wide_set(&y, by);
+        _kiran_wide_mul(&y, &y, &way);
+        if (i != 1) { _kiran_wide_mul(&y, &y, _kiran_wide_at(&ahead, 4 - i / 2)); }
+        _kiran_fly_add(s, &y);
+        place[i] = _kiran_sum64_f32(s);
+        var there: KiranSum64 = *s;
+        _kiran_fly_add(&there, _kiran_wide_at(&ahead, i));
+        place[3 + i] = _kiran_sum64_f32(&there);
+    }
+    return 1;
+}
+
+# ── behind somebody ────────────────────
+
+# A camera that follows somebody, `offset` away from them. The larger `smoothing` is, the sooner it catches up: in a
+# second all but e^-smoothing of the way, 0.7 % with 5, whatever the frames are (C1). `at` is the controller's own.
+# rust src/render.rs: FollowController
+struct KiranFollow { offset: HVec3f; smoothing: f32; at: f64[9]; }
+
+# A component.
+impl KiranComponent for KiranFollow { fn component_name(self): cstring { return "KiranFollow"; } }
+
+# The exact place of the camera.
+#inline
+fn _kiran_follow_at(f: *KiranFollow): *KiranWide {
+    var p = f;
+    return p + offsetof(KiranFollow, at);
+}
+
+# 5 above them and 10 before.
+# rust src/render.rs: FollowController::default
+fn kiran_follow_init(f: *KiranFollow): i64 {
+    memset(f, 0, sizeof(KiranFollow));
+    f.offset.y = 5.0;
+    f.offset.z = 10.0;
+    f.smoothing = 5.0;
+    return 0;
+}
+
+# Follows for `dt` seconds whom it finds at `target`, and looks there. A time below 0, or one that is no number, moves
+# nothing. Returns 1, or 0 when a place is no number or has no end; then nothing changes.
+# rust src/render.rs: FollowController::follow
+fn kiran_follow_move(f: *KiranFollow, c: *KiranCamera, target: *HVec3f, dt: f32): i64 {
+    var place: *f32 = _kiran_floats_of(c);
+    var goal: *f32 = _kiran_floats_of(target);
+    var offset: *f32 = _kiran_floats_of(f);
+    if (_kiran_all_finite(goal, 3) == 0 || _kiran_all_finite(offset, 3) == 0) { return 0; }
+    for (var i = 0; i < 3; i += 1) {
+        # From where the camera is, unless that is what the exact place was read as.
+        var at: *KiranWide = _kiran_wide_at(_kiran_follow_at(f), i);
+        if (_kiran_f32_bits(_kiran_wide_plain(at)) == _kiran_f32_bits(place[i])) { continue; }
+        if (_kiran_all_finite(place + i, 1) == 0) { return 0; }
+        _kiran_wide_set(at, f32_to(place[i]));
+    }
+    var gone: KiranWide;
+    var left: KiranWide;
+    var time: f64 = f32_to(f.smoothing) * f32_to(dt);
+    if (time != time) { time = 0.0; }
+    _kiran_wide_decay(&left, &gone, time);
+    for (var i = 0; i < 3; i += 1) {
+        var at: *KiranWide = _kiran_wide_at(_kiran_follow_at(f), i);
+        # What is left of the place that it had, and what is gone of the way to the other one.
+        var there: KiranWide;
+        _kiran_wide_sum_of(&there, f32_to(goal[i]), f32_to(offset[i]));
+        _kiran_wide_mul(&there, &there, &gone);
+        _kiran_wide_mul(at, at, &left);
+        _kiran_wide_add(at, at, &there);
+        place[i] = _kiran_wide_plain(at);
+        place[3 + i] = goal[i];
+    }
+    return 1;
+}

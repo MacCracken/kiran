@@ -13,7 +13,7 @@ from fractions import Fraction as Q
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from exact import F32, F64, _exactly, _real
+from exact import F32, F64, _exactly, _real, tan
 from refs import REFS, kinds, results
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -122,6 +122,130 @@ def box():
     return [F32.nearest(p[0]) for p in pairs] + [F32.nearest(p[1]) for p in pairs]
 
 
+def camera_axes(c):
+    """What a camera looks along, and to its right and up, as Python's own floats: near enough to find an edge."""
+    v = [float(F32.value(b)) for b in c]
+    p, d, u = v[:3], [b - a for a, b in zip(v[:3], v[3:6])], v[6:9]
+    if not any(d):
+        d = [0.0, 0.0, -1.0]
+    side = across(d, u)
+    if not any(side):
+        side = across(d, [1.0, 0.0, 0.0] if abs(d[0]) < abs(d[1]) + abs(d[2]) else [0.0, 1.0, 0.0])
+    above = across(side, d)
+    return p, [[x / math.hypot(*w) for x in w] for w in (d, side, above)], v[9:]
+
+
+def across(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def planes_of(c):
+    """The six planes of a camera's view, (x, y, z, w): a point is before one when x·px + y·py + z·pz + w >= 0."""
+    p, (ahead, right, above), (fov, aspect, close, far) = camera_axes(c)
+    h = 1 / math.tan(fov / 2)
+    out = [([g * a + b for a, b in zip(side, ahead)], 0.0) for side, g in ((right, h / aspect), (right, -h / aspect), (above, h), (above, -h))]
+    out += [(ahead, -close), ([-a for a in ahead], far)]
+    return [n + [w - sum(a * b for a, b in zip(n, p))] for n, w in out]
+
+
+def planes(m):
+    """Those of a matrix by columns."""
+    v = [float(F32.value(b)) for b in m]
+    rows = [v[r::4] for r in range(4)]
+    return [[a + s * b for a, b in zip(rows[3], rows[r])] for r in (0, 1) for s in (1, -1)] + [rows[2], [a - b for a, b in zip(rows[3], rows[2])]]
+
+
+def at_the_edge(sides):
+    """A box beyond one plane but for its corner, which is as near to the plane as f32s can be, before or behind it."""
+    n = random.choice(sides)
+    far, near_corner = [random.uniform(-30, 30) for _ in range(3)], []
+    k = max(range(3), key=lambda i: abs(n[i]))
+    if n[k] == 0:
+        return box()
+    far[k] = -(sum(n[i] * far[i] for i in range(3) if i != k) + n[3]) / n[k]
+    corner = [F32.nearest(Q(x)) if abs(x) < 1e30 else 0 for x in far]
+    corner[k] = corner[k] + random.randrange(-2, 3) if corner[k] & ~F32.sign > 2 else corner[k]
+    other = [F32.nearest(F32.value(b) - Q(random.uniform(0.01, 5)) * (1 if a > 0 else -1)) for a, b in zip(n, corner)]
+    pairs = [(b, a) if x > 0 else (a, b) for a, b, x in zip(corner, other, n)]
+    return [a for a, _ in pairs] + [b for _, b in pairs]
+
+
+def hair_of_matrix():
+    """A matrix and a box that lies beyond one of its planes but for a hair's breadth, or for not even that: less than an f64 can
+    tell from none beside the 1 that it is taken from."""
+    k, tiny = random.randrange(6), random.choice((1, -1)) * Q(1, 1 << random.randrange(49, 100))
+    m = [Q(int(i % 5 == 0)) for i in range(16)]
+    low, high = [Q(0)] * 3, [Q(1, 2)] * 3
+    if k < 4:                                        # x or y is beyond -1 or 1, and moved
+        low[k // 2], high[k // 2] = (Q(1), Q(2)) if k % 2 else (Q(-2), Q(-1))
+        m[12 + k // 2] = tiny
+    elif k == 4:                                     # z - 1 with a little of x
+        m[14], m[2], high[2] = Q(-1), tiny, Q(1)
+    else:
+        m[14], low[2], high[2] = tiny, Q(1), Q(2)
+    return [F32.nearest(x) for x in m + low + high]
+
+
+def hair_of_camera():
+    """The same for a camera that looks along -z. It stands beside 0 by so little that the edge goes past the box's corner. Of some
+    lenses the one that leaves the least between them."""
+    k, best = random.randrange(6), None
+    eye, low, high = [Q(0)] * 3, [Q(-1, 8), Q(-1, 8), Q(-8)], [Q(1, 8), Q(1, 8), Q(-7)]
+    for _ in range(24 if k < 4 else 1):
+        fov, aspect = (F32.value(b) for b in near(Q(1, 2), 2, 2))
+        edge = Q((8 * (aspect if k < 2 else 1) * tan(fov / 2)).bounds(200)[0], 1 << 200)
+        corner = F32.value(F32.nearest(edge))
+        beside = F32.value(F32.nearest(corner - edge))
+        if best is None or abs(corner - beside - edge) < best[0]:
+            best = abs(corner - beside - edge), fov, aspect, corner, beside
+    _, fov, aspect, corner, beside = best
+    if k < 4:
+        side = 1 if k % 2 else -1
+        eye[k // 2] = side * beside
+        low[k // 2], high[k // 2] = (corner, corner + 1) if k % 2 else (-corner - 1, -corner)
+    else:
+        eye[2] = random.choice((1, -1)) * Q(1, 1 << random.randrange(46, 90))
+        low[2], high[2] = (Q(-1), Q(-1, 2)) if k == 4 else (Q(-20), Q(-16))
+    return [F32.nearest(x) for x in eye + eye[:2] + [Q(-7), Q(0), Q(1), Q(0), fov, aspect, Q(1), Q(16)] + low + high]
+
+
+def quarters():
+    """An angle that is nearly so many quarters of a circle, where nothing is left of the sine or the cosine."""
+    return [F64.nearest(F64.value(F64.nearest(Q(random.randrange(-2000, 2000)) * Q(math.pi) / 2)) + random.choice((Q(0), Q(1, 1 << 40))))]
+
+
+def cancelled():
+    """Numbers of which next to nothing is left, or nothing: c·√(d² + e²) is about -a·b."""
+    if random.random() < 0.4:
+        x, y, z = random.choice(((3, 4, 5), (5, 12, 13), (8, 15, 17), (7, 24, 25), (0, 1, 1)))
+        s = Q(2) ** random.randrange(-40, 40)
+        c = random.choice(near(-9, 9))
+        return [c ^ F32.sign, F32.nearest(z * s), c, F32.nearest(x * s), F32.nearest(y * s)]
+    a, c, x, y = (F32.value(b) for b in near(1, 9, 4))
+    return [F32.nearest(-c * Q(math.hypot(x, y)) / a), F32.nearest(a), F32.nearest(c), F32.nearest(x), F32.nearest(y)]
+
+
+def volumes():
+    """Products of three f32s that are added or taken away: of any size, or powers of 2 and their neighbours, whose sums are long
+    rows of ones and zeros. Now and then all are taken away again, in another order, but for the last bit of one."""
+    form = random.choice((lambda: near(-9, 9)[0], lambda: wild()[0], lambda: random.randrange(1, 255) << 23 | random.choice((0, 0, 1, (1 << 23) - 1)) | random.getrandbits(1) << 31))
+    out = [[random.choice(f(0, 1)), form(), form(), form()] for _ in range(random.randrange(1, 12))]
+    if random.random() < 0.5:
+        back = [[a ^ F32.text("1")] + random.sample(b, 3) for a, *b in random.sample(out, len(out))]
+        if random.random() < 0.5:
+            back[0][1] ^= 1
+        out += back
+    return [b if F32.finite(b) else 0 for t in out for b in t]
+
+
+def flights():
+    """Frames of a flight. Now and then it goes there and back again, by the same way."""
+    out = [near(-9, 9) + near(Q(-3, 2), Q(3, 2)) + near(-1, 1, 3) + near(0, Q(1, 10)) for _ in range(random.randrange(1, 12))]
+    if random.random() < 0.4:
+        out += [t[:2] + [b ^ F32.sign for b in t[2:5]] + t[5:] for t in random.sample(out, len(out))]
+    return [x for t in out for x in t]
+
+
 def room():
     """A box that is turned and rounded, or a tetrahedron, as triangles that are wound the same way round."""
     if random.random() < 0.3:
@@ -221,6 +345,10 @@ CASES = {
     "wide.root": lambda: [b & ~F64.sign if i == 0 else b for i, b in enumerate(three())],
     "wide.exact": lambda: wild(2, F64, 200),
     "wide.rounded": lambda: random.choice((three(), three(20), three(20), wild(3, F64, 140), halfway())),
+    "wide.sincos": lambda: random.choice((near(-9, 9, 1, F64), [F64.nearest(F32.value(b)) for b in near(-9, 9)], wild(1, F64, 60), quarters())),
+    "wide.decay": lambda: [b & ~F64.sign for b in random.choice((near(0, 3, 1, F64), near(0, Q(1, 5), 1, F64), wild(1, F64, 9), near(0, Q(1, 1 << random.randrange(1, 200)), 1, F64)))],
+    "exact.sum": lambda: volumes(),
+    "exact.root_sum": lambda: random.choice((near(-9, 9, 5), wild(5), cancelled())),
     "camera.default": lambda: [],
     "camera.view_matrix": camera,
     "camera.projection_matrix": lens,
@@ -228,14 +356,16 @@ CASES = {
     "ortho.projection_matrix": lambda: near(-100, 0) + near(1, 2000) + near(1, 2000) + near(-100, 0) + near(-10, 0) + near(1, 100),
     "aabb.from_center": lambda: random.choice((near(-100, 100, 6), wild(6))),
     "aabb.center": lambda: random.choice((near(-100, 100, 6), wild(6))),
-    "aabb.is_visible": lambda: near(-3, 3, 16) + box(),
-    "aabb.is_visible_from": lambda: camera() + lens() + box(),
+    "aabb.is_visible": lambda: hair_of_matrix() if random.random() < 0.3 else (lambda m: m + (box() if random.random() < 0.5 else at_the_edge(planes(m))))(near(-3, 3, 16)),
+    "aabb.is_visible_from": lambda: hair_of_camera() if random.random() < 0.3 else (lambda c: c + (box() if random.random() < 0.4 else at_the_edge(planes_of(c))))(camera() + lens()),
     "orbit.rotate": lambda: near(-3, 3) + near(-1, 1) + f(-1.4, 1.4) + near(Q(-1, 2), Q(1, 2), 2 * random.randrange(1, 60)),
     "orbit.zoom": lambda: near(1, 100) + f(1, 100) + near(-9, 9, random.randrange(1, 60)),
     "orbit.apply": lambda: near(1, 100) + near(-9, 9, 2) + near(-50, 50, 3),
     "fly.rotate": lambda: near(-3, 3) + near(-1, 1) + near(Q(-1, 2), Q(1, 2), 2 * random.randrange(1, 60)),
     "fly.directions": lambda: near(-9, 9) + near(Q(-3, 2), Q(3, 2)),
     "fly.fly": lambda: near(1, 20) + near(-9, 9) + near(Q(-3, 2), Q(3, 2)) + near(-50, 50, 3) + near(-1, 1, 3) + near(0, Q(1, 10)) + [random.randrange(1, 50)],
+    "fly.flights": lambda: near(1, 20) + near(-50, 50, 3) + flights(),
+    "follow.path": lambda: near(0, 20) + near(-9, 9, 3) + near(-50, 50, 3) + [x for _ in range(random.randrange(1, 12)) for x in near(-50, 50, 3) + near(Q(-1, 100), Q(1, 4))],
     "follow.follow": lambda: near(0, 20) + near(-9, 9, 3) + near(-50, 50, 6) + near(Q(-1, 100), Q(1, 4)) + [random.randrange(1, 9)],
     "transform.matrix": pose,
     "transform.propagate": chain,
@@ -316,6 +446,20 @@ EDGES = [
     ("transform.propagate", f(1, 1, 1, "0.1", "0.2", "0.3", "0.92736185", 0, 0, 0) * 3 + f(1, 1, 1, 0, 0, 0, 1, 12345686016, 0, 0) + f(1, 1, 1, 0, 0, 0, 1, -12345678848, 0, 0) + f(1, 1, 1, 0, 0, 0, 1, -7168, 0, 0)),
     ("transform.propagate", f(1, 1, 1, 0, 0, 0, 1, 5, "1e30", "1e-30") + f(1, 1, 1, 0, 0, 0, 1, -5, "-1e30", "-1e-30")), ("transform.propagate", f("1e-30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 3 + f("1e30", 1, 1, 0, 0, 0, 1, 0, 0, 0) * 3),
     ("camera.view_matrix", f(1, 2, 3, 1, 2, 3, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 5, 0, 0, 1, 0)), ("camera.view_matrix", f(0, 0, 0, 0, 0, 2, 0, 0, 0)),
+    ("camera.view_matrix", f(1, 2, 3, 0, 0, 0, 1, 2, 3)), ("camera.view_matrix", f(1, 2, 3, 0, 0, 0, -2, -4, -6)), ("camera.view_matrix", f(5, 7, -3, 5, 1, -3, 0, 1, 0)), ("camera.view_matrix", f(-1, -2, -3, 1, 2, 3, 1, 2, 3)),
+    ("camera.view_matrix", f(0.1, 0.2, 0.3, 0.2, 0.4, 0.6, 1, 2, 3)), ("camera.view_matrix", f(1, 1, 1, 2, 2, 2, 1, 1, "1.0000001")), ("camera.view_matrix", f(0, 0, 0, 1, 1, "1e-30", 1, 1, 0)), ("camera.view_matrix", f(3, 4, 0, -4, 3, 9, 0, 0, 1)),
+    ("camera.view_projection", f(0, 0, 3, 0, 0, 0, 0, 1, 0, 1, 1, 3, 9)), ("camera.view_projection", f(0, 3, 4, 0, 0, 0, 0, 1, 0, 1, 1, 5, 9)), ("camera.view_projection", f(0, 3, 4, 0, 0, 0, 0, 1, 0, 1, 1, "5.0000005", 9)),
+    *(("aabb.is_visible_from", f(0, 0, 0, *way, 0, 1, 0, 1, 1, 5, 25) + f(*a)) for way, a in (((0, 0, -7), (-1, -1, -5, 1, 1, -1)), ((0, 0, -7), (-1, -1, "-4.9999995", 1, 1, -1)), ((0, 0, -7), (-1, -1, -30, 1, 1, -25)), ((0, 0, -7), (-1, -1, -30, 1, 1, "-25.000002")),
+                                                                              ((0, 3, 4), (0, 0, 0, 1, 3, 4)), ((0, 3, 4), (0, 0, 0, 1, 3, "3.9999998")), ((0, 3, 4), (0, 15, 20, 1, 16, 21)), ((0, 3, 4), (0, 15, "20.000002", 1, 16, 21)))),
+    *(("aabb.is_visible_from", f(1, 2, 3, *to, *up, 1, 1, *deep) + f(*a)) for to, up, deep, a in (((1, 2, 0), (0, 1, 0), (1, 9), (1, 2, 3, 1, 2, 3)), ((1, 2, 3), (0, 1, 0), (1, 9), (0, 0, 0, 2, 4, 1)), ((1, 0, 3), (0, 1, 0), (1, 9), (0, 0, 2, 2, 1, 4)), ((1, 2, 0), (0, 1, 0), (9, 1), (0, 0, 0, 2, 4, 1)), ((1, 2, 0), (0, 1, 0), (-1, 9), (0, 0, 0, 2, 4, 1)))),
+    ("wide.sincos", d(0)), ("wide.sincos", d("1e-300")), ("wide.sincos", d("7.450580596923828e-09")), ("wide.sincos", d("-7.450580596923827e-09")), ("wide.sincos", d("3.4028234663852886e38")), ("wide.sincos", d("1.5707963267948966")),
+    ("wide.decay", d(0)), ("wide.decay", d("1e-300")), ("wide.decay", d("1.1102230246251565e-16")), ("wide.decay", d("1.1102230246251564e-16")), ("wide.decay", d("0.015625")), ("wide.decay", d("599.9999999999999")),
+    ("exact.sum", []), ("exact.sum", f(1, 0, 5, 5, 0, 0, 0, 0)), ("exact.sum", f(0, *["3.4028235e38"] * 3) * 9), ("exact.sum", f(0, *["1e-45"] * 3, 1, *["1e-45"] * 3, 0, 1, 1, -1)),
+    ("exact.root_sum", f(0, 1, 0, 1, 1)), ("exact.root_sum", f(-5, 1, 1, 3, 4)), ("exact.root_sum", f(-5, "1.0000001", 1, 3, 4)), ("exact.root_sum", f(1, 1, 0, 0, 0)), ("exact.root_sum", f("3.4028235e38", "3.4028235e38", "-3.4028235e38", "3.4028235e38", 0)), ("exact.root_sum", f("1e-45", "1e-45", "1e-45", "1e-45", 0)),
+    ("exact.root_sum", f("3.4028235e38", "3.4028235e38", "-3.4028235e38", "3.4028235e38", "1e-45")),
+    ("fly.flights", f(10, 0, 0, 0, 0.7, 0.4, 1, 1, 1, 0.016, 0.7, 0.4, -1, -1, -1, 0.016)), ("fly.flights", f("1e30", 0, 0, 0, 1, 1, "1e30", 0, 0, "1e30", 1, 1, "-1e30", 0, 0, "1e30", 0, 0, 0, 0, 1, "1e-30")),
+    ("follow.path", f(5, 0, 0, 0, 1, 2, 3, 4, 5, 6, 0)), ("follow.path", f(5, 0, 0, 0, "1e-30", 0, 0, "1e30", 0, 0, 0)), ("follow.path", f(5, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1000)), ("follow.path", f(-5, 1, 0, 0, 1, 0, 0, -1, 0, 0, 1)),
+    ("follow.path", f("1e-20", 0, 0, 0, 1, 1, 1, "3e38", 0, 0, "1e-19")),
     ("aabb.is_visible", unit + f(1, 0, 0, 2, 1, 1)), ("aabb.is_visible", unit + past + f(0, 0, 2, 1, 1)),
     ("aabb.is_visible", unit + f(-2, 0, 0, -1, 1, 1)), ("aabb.is_visible", unit + f(-2, 0, 0) + short + f(1, 1)),
     ("aabb.is_visible", unit + f(0, 1, 0, 1, 2, 1)), ("aabb.is_visible", unit + f(0) + past + f(0, 1, 2, 1)),

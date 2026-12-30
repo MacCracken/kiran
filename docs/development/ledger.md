@@ -16,7 +16,7 @@
 | 4.2, done | 34 of 34 | 18 of 18 |  |  | 1 of 1 |
 | 4.3, done | 41 of 41 | 25 of 25 |  |  | 1 of 1 |
 | 5.1, done | 33 of 33 | 46 of 46 |  |  | 1 of 1 |
-| 5.2 | 0 of 39 | 0 of 49 |  |  |  |
+| 5.2, done | 39 of 39 | 49 of 49 |  |  |  |
 | 5.3 | 0 of 22 | 0 of 32 |  |  |  |
 | 5.4 | 0 of 41 | 0 of 58 |  |  |  |
 | 5.5 | 0 of 25 |  |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 44 of 119 | 0 of 8 |  |
-| **All** | 280 of 751 | 283 of 897 | 44 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 51 of 119 | 0 of 8 |  |
+| **All** | 319 of 751 | 332 of 897 | 51 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -552,45 +552,45 @@
 | `src/reload.rs` | `entities_below_a_despawned_one_are_replaced` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_accepts_repeated_and_nested_entries` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_keeps_unchanged_sounds` | 7.1 |  |
-| `src/render.rs` | `camera_default_matrices` | 5.2 |  |
-| `src/render.rs` | `camera_view_projection` | 5.2 |  |
-| `src/render.rs` | `null_renderer_lifecycle` | 5.2 |  |
-| `src/render.rs` | `null_renderer_begin_without_init` | 5.2 |  |
-| `src/render.rs` | `null_renderer_submit_outside_frame` | 5.2 |  |
-| `src/render.rs` | `null_renderer_multiple_frames` | 5.2 |  |
-| `src/render.rs` | `null_renderer_shutdown` | 5.2 |  |
-| `src/render.rs` | `null_renderer_end_frame_without_begin` | 5.2 |  |
-| `src/render.rs` | `render_config_serde_roundtrip` | 5.2 |  |
-| `src/render.rs` | `render_config_default` | 5.2 |  |
-| `src/render.rs` | `orbit_controller_apply` | 5.2 |  |
-| `src/render.rs` | `orbit_controller_rotate` | 5.2 |  |
-| `src/render.rs` | `orbit_controller_zoom_clamp` | 5.2 |  |
-| `src/render.rs` | `orbit_controller_pitch_clamp` | 5.2 |  |
-| `src/render.rs` | `fly_controller_forward` | 5.2 |  |
-| `src/render.rs` | `fly_controller_move` | 5.2 |  |
-| `src/render.rs` | `fly_controller_rotate` | 5.2 |  |
-| `src/render.rs` | `fly_controller_pitch_clamp` | 5.2 |  |
-| `src/render.rs` | `follow_controller_moves_camera` | 5.2 |  |
-| `src/render.rs` | `follow_controller_smooth` | 5.2 |  |
-| `src/render.rs` | `camera_custom_params` | 5.2 |  |
-| `src/render.rs` | `sprite_desc_serde` | 5.2 |  |
-| `src/render.rs` | `mesh_desc_serde` | 5.2 |  |
-| `src/render.rs` | `ortho_camera_from_screen` | 5.2 |  |
-| `src/render.rs` | `ortho_camera_centered` | 5.2 |  |
-| `src/render.rs` | `ortho_camera_projection_not_identity` | 5.2 |  |
-| `src/render.rs` | `ortho_camera_default` | 5.2 |  |
-| `src/render.rs` | `aabb_contains_point` | 5.2 |  |
-| `src/render.rs` | `aabb_from_center` | 5.2 |  |
-| `src/render.rs` | `aabb_intersects` | 5.2 |  |
-| `src/render.rs` | `aabb_center` | 5.2 |  |
-| `src/render.rs` | `aabb_visible_identity` | 5.2 |  |
-| `src/render.rs` | `aabb_visible_far_away` | 5.2 |  |
-| `src/render.rs` | `box_around_camera_is_visible` | 5.2 |  |
-| `src/render.rs` | `box_beyond_one_plane_is_culled` | 5.2 |  |
-| `src/render.rs` | `degenerate_camera_has_finite_view` | 5.2 |  |
-| `src/render.rs` | `controllers_accept_odd_limits` | 5.2 |  |
-| `src/render.rs` | `right_matches_cross_product` | 5.2 |  |
-| `src/render.rs` | `doc 65` | 5.2 |  |
+| `src/render.rs` | `camera_default_matrices` | 5.2 | `tests/camera.tcyr:35` |
+| `src/render.rs` | `camera_view_projection` | 5.2 | `tests/camera.tcyr:64` |
+| `src/render.rs` | `null_renderer_lifecycle` | 5.2 | `tests/render.tcyr:82` |
+| `src/render.rs` | `null_renderer_begin_without_init` | 5.2 | `tests/render.tcyr:82` |
+| `src/render.rs` | `null_renderer_submit_outside_frame` | 5.2 | `tests/render.tcyr:82` |
+| `src/render.rs` | `null_renderer_multiple_frames` | 5.2 | `tests/render.tcyr:83` |
+| `src/render.rs` | `null_renderer_shutdown` | 5.2 | `tests/render.tcyr:83` |
+| `src/render.rs` | `null_renderer_end_frame_without_begin` | 5.2 | `tests/render.tcyr:83` |
+| `src/render.rs` | `render_config_serde_roundtrip` | 5.2 | `tests/render.tcyr:23` |
+| `src/render.rs` | `render_config_default` | 5.2 | `tests/render.tcyr:23` |
+| `src/render.rs` | `orbit_controller_apply` | 5.2 | `tests/controllers.tcyr:27` |
+| `src/render.rs` | `orbit_controller_rotate` | 5.2 | `tests/controllers.tcyr:27` |
+| `src/render.rs` | `orbit_controller_zoom_clamp` | 5.2 | `tests/controllers.tcyr:27` |
+| `src/render.rs` | `orbit_controller_pitch_clamp` | 5.2 | `tests/controllers.tcyr:28` |
+| `src/render.rs` | `fly_controller_forward` | 5.2 | `tests/controllers.tcyr:188` |
+| `src/render.rs` | `fly_controller_move` | 5.2 | `tests/controllers.tcyr:188` |
+| `src/render.rs` | `fly_controller_rotate` | 5.2 | `tests/controllers.tcyr:188` |
+| `src/render.rs` | `fly_controller_pitch_clamp` | 5.2 | `tests/controllers.tcyr:188` |
+| `src/render.rs` | `follow_controller_moves_camera` | 5.2 | `tests/controllers.tcyr:274` |
+| `src/render.rs` | `follow_controller_smooth` | 5.2 | `tests/controllers.tcyr:274` |
+| `src/render.rs` | `camera_custom_params` | 5.2 | `tests/camera.tcyr:35` |
+| `src/render.rs` | `sprite_desc_serde` | 5.2 | `tests/render.tcyr:42` |
+| `src/render.rs` | `mesh_desc_serde` | 5.2 | `tests/render.tcyr:42` |
+| `src/render.rs` | `ortho_camera_from_screen` | 5.2 | `tests/camera.tcyr:169` |
+| `src/render.rs` | `ortho_camera_centered` | 5.2 | `tests/camera.tcyr:169` |
+| `src/render.rs` | `ortho_camera_projection_not_identity` | 5.2 | `tests/camera.tcyr:169` |
+| `src/render.rs` | `ortho_camera_default` | 5.2 | `tests/camera.tcyr:170` |
+| `src/render.rs` | `aabb_contains_point` | 5.2 | `tests/frustum.tcyr:45` |
+| `src/render.rs` | `aabb_from_center` | 5.2 | `tests/frustum.tcyr:45` |
+| `src/render.rs` | `aabb_intersects` | 5.2 | `tests/frustum.tcyr:45` |
+| `src/render.rs` | `aabb_center` | 5.2 | `tests/frustum.tcyr:45` |
+| `src/render.rs` | `aabb_visible_identity` | 5.2 | `tests/frustum.tcyr:109` |
+| `src/render.rs` | `aabb_visible_far_away` | 5.2 | `tests/frustum.tcyr:109` |
+| `src/render.rs` | `box_around_camera_is_visible` | 5.2 | `tests/frustum.tcyr:109` |
+| `src/render.rs` | `box_beyond_one_plane_is_culled` | 5.2 | `tests/frustum.tcyr:110` |
+| `src/render.rs` | `degenerate_camera_has_finite_view` | 5.2 | `tests/camera.tcyr:107` |
+| `src/render.rs` | `controllers_accept_odd_limits` | 5.2 | `tests/controllers.tcyr:62` |
+| `src/render.rs` | `right_matches_cross_product` | 5.2 | `tests/controllers.tcyr:189` |
+| `src/render.rs` | `doc 65` | 5.2 | `tests/camera.tcyr:35` |
 | `src/scene.rs` | `load_scene_basic` | 4.2 | `tests/scene.tcyr:117` |
 | `src/scene.rs` | `load_scene_entity_fields` | 4.2 | `tests/scene.tcyr:117` |
 | `src/scene.rs` | `load_scene_invalid_toml` | 4.2 | `tests/scene.tcyr:117` |
@@ -1494,55 +1494,55 @@
 | `src/reload.rs` | `ShaderReloader::poll_and_notify` | 4.3 | `src/reload.cyr:262` |
 | `src/reload.rs` | `ShaderReloader::watch_count` | 4.3 | `src/reload.cyr:291` |
 | `src/reload.rs` | `apply_scene_diff` | 4.3 | `src/scene_update.cyr:412` |
-| `src/render.rs` | `RenderConfig` | 5.2 |  |
-| `src/render.rs` | `RenderConfig::json` | 5.2 |  |
-| `src/render.rs` | `RenderConfig::default` | 5.2 |  |
-| `src/render.rs` | `Camera` | 5.2 |  |
-| `src/render.rs` | `Camera::default` | 5.2 |  |
-| `src/render.rs` | `Camera::view_matrix` | 5.2 |  |
-| `src/render.rs` | `Camera::projection_matrix` | 5.2 |  |
-| `src/render.rs` | `Camera::view_projection` | 5.2 |  |
-| `src/render.rs` | `OrthoCamera` | 5.2 |  |
-| `src/render.rs` | `OrthoCamera::from_screen` | 5.2 |  |
-| `src/render.rs` | `OrthoCamera::centered` | 5.2 |  |
-| `src/render.rs` | `OrthoCamera::projection_matrix` | 5.2 |  |
-| `src/render.rs` | `OrthoCamera::default` | 5.2 |  |
-| `src/render.rs` | `AABB` | 5.2 |  |
-| `src/render.rs` | `AABB::new` | 5.2 |  |
-| `src/render.rs` | `AABB::from_center` | 5.2 |  |
-| `src/render.rs` | `AABB::contains_point` | 5.2 |  |
-| `src/render.rs` | `AABB::intersects` | 5.2 |  |
-| `src/render.rs` | `AABB::center` | 5.2 |  |
-| `src/render.rs` | `AABB::is_visible` | 5.2 |  |
-| `src/render.rs` | `OrbitController` | 5.2 |  |
-| `src/render.rs` | `OrbitController::default` | 5.2 |  |
-| `src/render.rs` | `OrbitController::rotate` | 5.2 |  |
-| `src/render.rs` | `OrbitController::zoom` | 5.2 |  |
-| `src/render.rs` | `OrbitController::apply` | 5.2 |  |
-| `src/render.rs` | `FlyController` | 5.2 |  |
-| `src/render.rs` | `FlyController::default` | 5.2 |  |
-| `src/render.rs` | `FlyController::rotate` | 5.2 |  |
-| `src/render.rs` | `FlyController::forward` | 5.2 |  |
-| `src/render.rs` | `FlyController::right` | 5.2 |  |
-| `src/render.rs` | `FlyController::fly` | 5.2 |  |
-| `src/render.rs` | `FollowController` | 5.2 |  |
-| `src/render.rs` | `FollowController::default` | 5.2 |  |
-| `src/render.rs` | `FollowController::follow` | 5.2 |  |
-| `src/render.rs` | `SpriteDesc` | 5.2 |  |
-| `src/render.rs` | `SpriteDesc::json` | 5.2 |  |
-| `src/render.rs` | `MeshDesc` | 5.2 |  |
-| `src/render.rs` | `MeshDesc::json` | 5.2 |  |
-| `src/render.rs` | `DrawCommand` | 5.2 |  |
-| `src/render.rs` | `Renderer` | 5.2 |  |
-| `src/render.rs` | `Renderer::init` | 5.2 |  |
-| `src/render.rs` | `Renderer::begin_frame` | 5.2 |  |
-| `src/render.rs` | `Renderer::submit` | 5.2 |  |
-| `src/render.rs` | `Renderer::end_frame` | 5.2 |  |
-| `src/render.rs` | `Renderer::shutdown` | 5.2 |  |
-| `src/render.rs` | `NullRenderer` | 5.2 |  |
-| `src/render.rs` | `NullRenderer::default` | 5.2 |  |
-| `src/render.rs` | `NullRenderer::new` | 5.2 |  |
-| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 |  |
+| `src/render.rs` | `RenderConfig` | 5.2 | `src/render.cyr:12` |
+| `src/render.rs` | `RenderConfig::json` | 5.2 | `src/render.cyr:12` |
+| `src/render.rs` | `RenderConfig::default` | 5.2 | `src/render.cyr:17` |
+| `src/render.rs` | `Camera` | 5.2 | `src/camera.cyr:17` |
+| `src/render.rs` | `Camera::default` | 5.2 | `src/camera.cyr:30` |
+| `src/render.rs` | `Camera::view_matrix` | 5.2 | `src/camera.cyr:319` |
+| `src/render.rs` | `Camera::projection_matrix` | 5.2 | `src/camera.cyr:332` |
+| `src/render.rs` | `Camera::view_projection` | 5.2 | `src/camera.cyr:324` |
+| `src/render.rs` | `OrthoCamera` | 5.2 | `src/camera.cyr:21` |
+| `src/render.rs` | `OrthoCamera::from_screen` | 5.2 | `src/camera.cyr:353` |
+| `src/render.rs` | `OrthoCamera::centered` | 5.2 | `src/camera.cyr:365` |
+| `src/render.rs` | `OrthoCamera::projection_matrix` | 5.2 | `src/camera.cyr:377` |
+| `src/render.rs` | `OrthoCamera::default` | 5.2 | `src/camera.cyr:349` |
+| `src/render.rs` | `AABB` | 5.2 | `src/frustum.cyr:16` |
+| `src/render.rs` | `AABB::new` | 5.2 | `src/frustum.cyr:27` |
+| `src/render.rs` | `AABB::from_center` | 5.2 | `src/frustum.cyr:35` |
+| `src/render.rs` | `AABB::contains_point` | 5.2 | `src/frustum.cyr:50` |
+| `src/render.rs` | `AABB::intersects` | 5.2 | `src/frustum.cyr:58` |
+| `src/render.rs` | `AABB::center` | 5.2 | `src/frustum.cyr:70` |
+| `src/render.rs` | `AABB::is_visible` | 5.2 | `src/frustum.cyr:311` |
+| `src/render.rs` | `OrbitController` | 5.2 | `src/controllers.cyr:68` |
+| `src/render.rs` | `OrbitController::default` | 5.2 | `src/controllers.cyr:87` |
+| `src/render.rs` | `OrbitController::rotate` | 5.2 | `src/controllers.cyr:100` |
+| `src/render.rs` | `OrbitController::zoom` | 5.2 | `src/controllers.cyr:109` |
+| `src/render.rs` | `OrbitController::apply` | 5.2 | `src/controllers.cyr:117` |
+| `src/render.rs` | `FlyController` | 5.2 | `src/controllers.cyr:141` |
+| `src/render.rs` | `FlyController::default` | 5.2 | `src/controllers.cyr:162` |
+| `src/render.rs` | `FlyController::rotate` | 5.2 | `src/controllers.cyr:171` |
+| `src/render.rs` | `FlyController::forward` | 5.2 | `src/controllers.cyr:180` |
+| `src/render.rs` | `FlyController::right` | 5.2 | `src/controllers.cyr:190` |
+| `src/render.rs` | `FlyController::fly` | 5.2 | `src/controllers.cyr:221` |
+| `src/render.rs` | `FollowController` | 5.2 | `src/controllers.cyr:263` |
+| `src/render.rs` | `FollowController::default` | 5.2 | `src/controllers.cyr:277` |
+| `src/render.rs` | `FollowController::follow` | 5.2 | `src/controllers.cyr:288` |
+| `src/render.rs` | `SpriteDesc` | 5.2 | `src/render.cyr:29` |
+| `src/render.rs` | `SpriteDesc::json` | 5.2 | `src/render.cyr:29` |
+| `src/render.rs` | `MeshDesc` | 5.2 | `src/render.cyr:36` |
+| `src/render.rs` | `MeshDesc::json` | 5.2 | `src/render.cyr:36` |
+| `src/render.rs` | `DrawCommand` | 5.2 | `src/render.cyr:49` |
+| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:72` |
+| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:75` |
+| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:78` |
+| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:81` |
+| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:84` |
+| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:87` |
+| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:93` |
+| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:97` |
+| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:97` |
+| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:107` |
 | `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:80` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
 | `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:66` |
@@ -1783,13 +1783,13 @@
 | `benches/engine.rs` | `input/clear_frame` | 11.1 | `tests/input.bcyr:2` |
 | `benches/engine.rs` | `input/process_10_keys` | 11.1 | `tests/input.bcyr:2` |
 | `benches/engine.rs` | `input/mouse_button_edge` | 11.1 | `tests/input.bcyr:3` |
-| `benches/engine.rs` | `render/camera_view_projection` | 11.1 |  |
-| `benches/engine.rs` | `render/null_renderer_frame` | 11.1 |  |
-| `benches/engine.rs` | `render/orbit_controller_apply` | 11.1 |  |
-| `benches/engine.rs` | `render/fly_controller_move` | 11.1 |  |
-| `benches/engine.rs` | `render/follow_controller` | 11.1 |  |
-| `benches/engine.rs` | `render/aabb_is_visible_100` | 11.1 |  |
-| `benches/engine.rs` | `render/null_renderer_10_commands` | 11.1 |  |
+| `benches/engine.rs` | `render/camera_view_projection` | 11.1 | `tests/camera.bcyr:3` |
+| `benches/engine.rs` | `render/null_renderer_frame` | 11.1 | `tests/camera.bcyr:4` |
+| `benches/engine.rs` | `render/orbit_controller_apply` | 11.1 | `tests/camera.bcyr:3` |
+| `benches/engine.rs` | `render/fly_controller_move` | 11.1 | `tests/camera.bcyr:4` |
+| `benches/engine.rs` | `render/follow_controller` | 11.1 | `tests/camera.bcyr:4` |
+| `benches/engine.rs` | `render/aabb_is_visible_100` | 11.1 | `tests/camera.bcyr:3` |
+| `benches/engine.rs` | `render/null_renderer_10_commands` | 11.1 | `tests/camera.bcyr:5` |
 | `benches/engine.rs` | `clock/tick` | 11.1 | `tests/clock.bcyr:2` |
 | `benches/engine.rs` | `clock/consume_fixed` | 11.1 | `tests/clock.bcyr:2` |
 | `benches/engine.rs` | `events/publish_100` | 11.1 | `tests/events.bcyr:2` |

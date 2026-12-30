@@ -150,6 +150,29 @@ def _(*a):
     return both(sum(a, Q(0)))
 
 
+@ref("wide.sincos", "the port: sine and cosine of an f64, to 2^-147 of themselves", "d", "2w")
+def _(x):
+    return [Wide(sin(x), sin(x)), Wide(cos(x), cos(x))]
+
+
+@ref("wide.decay", "the port: e^-x, and what is gone, 1 - e^-x", "d", "2w")
+def _(x):
+    left = exp(-x)
+    return [Wide(left, left), Wide(1 - left, 1 - left)]
+
+
+@ref("exact.sum", "the port: a sum of products of three f32s, each added, or taken away where the f32 before it is not 0", "4f*", "iw")
+def _(*a):
+    x = sum((a[k + 1] * a[k + 2] * a[k + 3] * (-1 if a[k] else 1) for k in range(0, len(a), 4)), Q(0))
+    return [(x > 0) - (x < 0), Wide(x, x)]
+
+
+@ref("exact.root_sum", "the port: a·b + c·√(d² + e²), however little is left of it", "5f", "w")
+def _(a, b, c, d, e):
+    x = a * b + c * sqrt(d * d + e * e)
+    return [Wide(x, x)]
+
+
 # ── render.rs ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @ref("camera.default", "Camera::default", "", "2f")
@@ -157,38 +180,40 @@ def _():
     return [pi / 3, Q(16, 9)]                        # a view 60 degrees high, 16 to 9
 
 
-def view(p, target, up):
-    """The matrix from the world to the camera: its rows are the directions right, up and back. All of their components are
-    a fraction over a root of a fraction, so what is 0 is known to be 0."""
+def root_sum(a, c, square):
+    """a + c·√square, for fractions: 0 where it is 0, and not only as near to it as one likes."""
+    if a * a == c * c * square and a * c <= 0:
+        return Q(0)
+    return a + c * sqrt(square)
+
+
+def looking(p, target, up):
+    """How far a way goes to the right of a camera, up from it, and ahead: a function of the way. Every answer is a fraction
+    over a root, or a sum of two such, so what is 0 is known to be 0."""
     d = [b - a for a, b in zip(p, target)]
     if not any(d):
         d = [Q(0), Q(0), Q(-1)]
-    side = cross(d, up)
-    if not any(side):
-        # Some other direction that is upright to d: Duff and others, "Building an Orthonormal Basis, Revisited", JCGT 2017,
-        # which is what 1.1.0 takes.
-        n = 1 / sqrt(dot(d, d))
-        x, y, z = (a * n for a in d)
-        s = 1 if d[2] >= 0 else -1
-        a = -1 / (s + z)
-        up = [x * y * a, s + y * y * a, -y]
-        f = [x, y, z]
-        side = cross(f, up)
-        n = 1 / sqrt(dot(side, side))
-        right = [a * n for a in side]
-        above = cross(right, f)
-        back = [-a for a in f]
-    else:
-        above = cross(side, d)
-        length, across = sqrt(dot(d, d)), sqrt(dot(side, side))
-        right = [a / across for a in side]
-        both = sqrt(dot(d, d) * dot(side, side))
-        above = [a / both for a in above]
-        back = [-a / length for a in d]
-        move = [-dot(side, p) / across, -dot(cross(side, d), p) / both, dot(d, p) / length]
-        return [x for c in range(3) for x in (right[c], above[c], back[c], Q(0))] + move + [Q(1)]
-    move = [-dot(r, p) for r in (right, above, back)]
-    return [x for c in range(3) for x in (right[c], above[c], back[c], Q(0))] + move + [Q(1)]
+    far2, side = dot(d, d), cross(d, up)
+    if any(side):
+        above, across2 = cross(side, d), dot(side, side)
+        return lambda q: [dot(side, q) / sqrt(across2), dot(above, q) / sqrt(across2 * far2), dot(d, q) / sqrt(far2)]
+    # Some other direction that is upright to d: Duff and others, "Building an Orthonormal Basis, Revisited", JCGT 2017, which is
+    # what 1.1.0 takes. For n = d/|d| and s, the sign of n.z, up is (-s·n.x·n.y/(1 + |n.z|), s - s·n.y²/(1 + |n.z|), -n.y), and right is
+    # (n.x²/(1 + |n.z|) - 1, n.x·n.y/(1 + |n.z|), s·n.x). Below both stand times |d|·(|d| + |d.z|), in parts without a root and with one.
+    x, y, z = d
+    s = 1 if z >= 0 else -1
+    right = [-(y * y + z * z), x * y, x * z], [-abs(z), Q(0), s * x]
+    above = [-s * x * y, s * (x * x + z * z), -y * abs(z)], [Q(0), z, -y]
+    size = sqrt(far2) * (sqrt(far2) + abs(z))
+    return lambda q: [root_sum(dot(right[0], q), dot(right[1], q), far2) / size, root_sum(dot(above[0], q), dot(above[1], q), far2) / size, dot(d, q) / sqrt(far2)]
+
+
+def view(p, target, up):
+    """The matrix from the world to the camera: its rows are the directions right, up and back."""
+    axes = looking(p, target, up)
+    one = Q(1)
+    columns = [axes(q) for q in ([one, 0, 0], [0, one, 0], [0, 0, one])] + [[-x for x in axes(p)]]
+    return [x for k, (right, above, ahead) in enumerate(columns) for x in (right, above, -ahead, Q(k == 3))]
 
 
 def perspective(fov, aspect, near, far):
@@ -231,22 +256,27 @@ def _(*a):
     return [(x + y) / 2 for x, y in zip(a[:3], a[3:])]
 
 
-def seen(m, low, high):
-    """0 if all of the box lies beyond one of the six planes: -w <= x <= w, -w <= y <= w, 0 <= z <= w."""
-    corners = [[(low, high)[k >> i & 1][i] for i in range(3)] for k in range(8)]
-    clips = [[sum((m[4 * c + r] * p[c] for c in range(3)), m[12 + r]) for r in range(4)] for p in corners]
+def corners(low, high):
+    return [[(low, high)[k >> i & 1][i] for i in range(3)] for k in range(8)]
+
+
+def seen(clips):
+    """0 if all corners of a box lie beyond one of the six planes: -w <= x <= w, -w <= y <= w, 0 <= z <= w."""
     planes = [lambda c: c[0] + c[3], lambda c: c[3] - c[0], lambda c: c[1] + c[3], lambda c: c[3] - c[1], lambda c: c[2], lambda c: c[3] - c[2]]
     return [int(not any(all(less(plane(c), 0) for c in clips) for plane in planes))]
 
 
 @ref("aabb.is_visible", "AABB::is_visible, for the matrix that is given", "16f6f", "i")
 def _(*a):
-    return seen(a[:16], a[16:19], a[19:])
+    return seen([[sum((a[4 * c + r] * p[c] for c in range(3)), a[12 + r]) for r in range(4)] for p in corners(a[16:19], a[19:])])
 
 
 @ref("aabb.is_visible_from", "AABB::is_visible, for the camera itself", "3f3f3f4f6f", "i")
 def _(*a):
-    return seen(times(perspective(*a[9:13]), view(a[:3], a[3:6], a[6:9])), a[13:16], a[16:])
+    p, (fov, aspect, near, far) = a[:3], a[9:13]
+    axes, h, r = looking(p, a[3:6], a[6:9]), 1 / tan(fov / 2), far / (near - far)
+    ways = [axes([x - y for x, y in zip(c, p)]) for c in corners(a[13:16], a[16:])]
+    return seen([[h / aspect * right, h * above, r * (near - ahead), ahead] for right, above, ahead in ways])
 
 
 @ref("orbit.rotate", "OrbitController::rotate, again and again", "4f2f*", "2f")
@@ -288,6 +318,31 @@ def _(speed, yaw, pitch, x, y, z, forward, right, up, dt, n):
     way = n * speed * dt
     at = [p + way * (a * forward + b * right + c * up) for p, a, b, c in zip((x, y, z), f, r, (0, 1, 0))]
     return at + [p + a for p, a in zip(at, f)]
+
+
+@ref("fly.flights", "FlyController::fly, one frame after the other, each with its own yaw, pitch and length", "4f6f*", "6f")
+def _(speed, x, y, z, *a):
+    ahead, aside = {}, {}                            # how far in each direction: what goes there and back again is 0
+    for k in range(0, len(a), 6):
+        yaw, pitch, forward, right, up, dt = a[k:k + 6]
+        ahead[yaw, pitch] = ahead.get((yaw, pitch), 0) + speed * dt * forward
+        aside[yaw] = aside.get(yaw, 0) + speed * dt * right
+        y = y + speed * dt * up
+    for (yaw, pitch), way in ahead.items():
+        x, y, z = x + way * (cos(pitch) * sin(yaw)), y + way * sin(pitch), z + way * (cos(pitch) * cos(yaw))
+    for yaw, way in aside.items():
+        x, z = x - way * cos(yaw), z + way * sin(yaw)
+    yaw, pitch = a[-6:-4]
+    return [x, y, z, x + cos(pitch) * sin(yaw), y + sin(pitch), z + cos(pitch) * cos(yaw)]
+
+
+@ref("follow.path", "FollowController::follow, a target that moves, and frames of any length", "f3f3f4f*", "3f")
+def _(smoothing, *a):
+    offset, at = a[:3], a[3:6]
+    for k in range(6, len(a), 4):
+        left = exp(-max(smoothing * a[k + 3], Q(0)))
+        at = [t + o + (p - t - o) * left for p, t, o in zip(at, a[k:k + 3], offset)]
+    return at
 
 
 @ref("follow.follow", "FollowController::follow, n times, with the exponential of D3", "f3f3f3ffi", "3f")

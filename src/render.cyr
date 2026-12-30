@@ -1,0 +1,156 @@
+# render.cyr — what is to be drawn: pictures, meshes, and from which camera, for whatever it is that draws.
+#
+#     r.renderer_begin(&err)?;
+#     r.renderer_submit(KiranDrawCamera(camera), &err)?;
+#     r.renderer_submit(KiranDrawMesh(mesh), &err)?;
+#     r.renderer_end(&err)?;
+#
+# `r` is a KiranRenderer. The one here, KiranNullRenderer, draws nothing and remembers what it was told: for tests, and
+# for a server that has no screen. The one for a graphics card is in the bundle for rendering.
+
+# The window that a renderer draws in, and how. The title is the game's.
+# rust src/render.rs: RenderConfig, RenderConfig::json
+#derive(Serialize)
+struct KiranRenderConfig { width: u32; height: u32; vsync: bool; fullscreen: bool; title: Str; }
+
+# A window of 1280 by 720 with the name Kiran, that waits for the screen.
+# rust src/render.rs: RenderConfig::default
+fn kiran_render_config_init(c: *KiranRenderConfig): i64 {
+    c.width = 1280;
+    c.height = 720;
+    c.vsync = true;
+    c.fullscreen = false;
+    c.title = str_from("Kiran");
+    return 0;
+}
+
+# A picture on the screen: which one, where, how large, turned by so many radians, and what its colours are multiplied
+# by, red, green, blue and how solid it is.
+# rust src/render.rs: SpriteDesc, SpriteDesc::json
+#derive(Serialize, serde_floats)
+struct KiranSprite {
+    texture_id: u64; x: f32; y: f32; width: f32; height: f32; rotation: f32; color: f32[4];
+}
+
+# A mesh in the world: which one, where, as a matrix column after column, and of what material.
+# rust src/render.rs: MeshDesc, MeshDesc::json
+#derive(Serialize, serde_floats)
+struct KiranMesh { mesh_id: u64; transform: f32[16]; material_id: u64; }
+
+# A component.
+impl KiranComponent for KiranSprite { fn component_name(self): cstring { return "KiranSprite"; } }
+# A component.
+impl KiranComponent for KiranMesh { fn component_name(self): cstring { return "KiranMesh"; } }
+
+# Red, green, blue and how solid.
+struct KiranClearColor { color: f32[4]; }
+
+# Something to draw. It is a value and takes no memory.
+# rust src/render.rs: DrawCommand
+enum KiranDraw: union {
+    # Fills everything with a colour, see kiran_draw_clear.
+    KiranDrawClear(KiranClearColor) = 1;
+    KiranDrawSprite(KiranSprite) = 2;
+    KiranDrawMesh(KiranMesh) = 3;
+    # From here on the world is seen from this camera.
+    KiranDrawCamera(KiranCamera) = 4;
+}
+
+# Fills everything with this colour.
+#must_use
+fn kiran_draw_clear(red: f32, green: f32, blue: f32, solid: f32): KiranDraw {
+    var c: KiranClearColor;
+    c.color[0] = red;
+    c.color[1] = green;
+    c.color[2] = blue;
+    c.color[3] = solid;
+    return KiranDrawClear(c);
+}
+
+# What a type says to be a renderer. Each frame begins, gets what is to be drawn, and ends. Through a `dyn` it takes an
+# error from everybody, and no 0 for who doesn't ask why (L21).
+# rust src/render.rs: Renderer
+trait KiranRenderer {
+    # Gets ready to draw.
+    # rust src/render.rs: Renderer::init
+    fn renderer_start(self, config: *KiranRenderConfig, err: *KiranError): Result;
+    # A frame begins.
+    # rust src/render.rs: Renderer::begin_frame
+    fn renderer_begin(self, err: *KiranError): Result;
+    # Draws something in it.
+    # rust src/render.rs: Renderer::submit
+    fn renderer_submit(self, draw: KiranDraw, err: *KiranError): Result;
+    # The frame is over, and is shown.
+    # rust src/render.rs: Renderer::end_frame
+    fn renderer_end(self, err: *KiranError): Result;
+    # Gives back all that it has.
+    # rust src/render.rs: Renderer::shutdown
+    fn renderer_stop(self, err: *KiranError): Result;
+}
+
+# A renderer that draws nothing. To read: whether it is `ready`, how many `frames` are over, and what the last one was
+# told, `count` of the KiranDraw, see kiran_null_renderer_draw. The rest is its own.
+# rust src/render.rs: NullRenderer
+struct KiranNullRenderer { ready; frames; count; in_frame; room; draws; }
+
+# Begins without anything. It takes memory with the first thing that is drawn.
+# rust src/render.rs: NullRenderer::new, NullRenderer::default
+fn kiran_null_renderer_init(r: *KiranNullRenderer): i64 { return memset(r, 0, sizeof(KiranNullRenderer)); }
+
+# Gives the memory back.
+fn kiran_null_renderer_drop(r: *KiranNullRenderer): i64 {
+    fl_free(r.draws);
+    return kiran_null_renderer_init(r);
+}
+
+# Thing i that the last frame was told, or 0. It stays there until the next frame begins.
+# rust src/render.rs: NullRenderer::last_frame_command_count
+#must_use
+fn kiran_null_renderer_draw(r: *KiranNullRenderer, i): *KiranDraw {
+    if (i < 0 || i >= r.count) { return _kiran_as<KiranDraw>(0); }
+    return _kiran_as<KiranDraw>(r.draws + i * sizeof(KiranDraw));
+}
+
+impl KiranRenderer for KiranNullRenderer {
+    # Is ready from now on.
+    fn renderer_start(self, config: *KiranRenderConfig, err: *KiranError): Result {
+        self.ready = 1;
+        return Ok(0);
+    }
+    # Forgets the frame before.
+    fn renderer_begin(self, err: *KiranError): Result {
+        if (self.ready == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "the renderer has not been started"); }
+        self.count = 0;
+        self.in_frame = 1;
+        return Ok(0);
+    }
+    # Remembers it.
+    fn renderer_submit(self, draw: KiranDraw, err: *KiranError): Result {
+        if (self.in_frame == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "there is no frame to draw in"); }
+        if (self.count == self.room) {
+            var room = 2 * self.room + 8;
+            var more = fl_alloc(room * sizeof(KiranDraw));
+            if (more == 0) { return _kiran_fail_memory(err); }
+            memcpy(more, self.draws, self.count * sizeof(KiranDraw));
+            fl_free(self.draws);
+            self.draws = more;
+            self.room = room;
+        }
+        memcpy(self.draws + self.count * sizeof(KiranDraw), &draw, sizeof(KiranDraw));
+        self.count = self.count + 1;
+        return Ok(self.count);
+    }
+    # Counts it.
+    fn renderer_end(self, err: *KiranError): Result {
+        if (self.in_frame == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "there is no frame to end"); }
+        self.in_frame = 0;
+        self.frames = self.frames + 1;
+        return Ok(self.frames);
+    }
+    # Is not ready any more.
+    fn renderer_stop(self, err: *KiranError): Result {
+        self.ready = 0;
+        self.in_frame = 0;
+        return Ok(0);
+    }
+}

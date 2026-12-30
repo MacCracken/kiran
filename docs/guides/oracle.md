@@ -41,6 +41,7 @@ What "another way" means:
 | View matrix | cross products | Gram and Schmidt |
 | Quaternion to matrix | the usual nine formulas | Rodrigues: 1 + 2w[v] + 2[v]² |
 | Orbit and fly | products of sines and cosines | sums of angles |
+| Following | frame by frame | how much each frame counts in the end |
 | Visible boxes | all eight corners | the corner farthest along each plane |
 | Volume and area of a room | tetrahedra and cross products | projected areas and Heron |
 

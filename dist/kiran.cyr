@@ -679,6 +679,75 @@ fn _kiran_wide_sqrt(r: *KiranWide, a: *KiranWide): i64 {
     return _kiran_wide_keep(r, s[0], s[1], s[2], plain);   # of 0 the steps make a NaN, and `plain` is 0
 }
 
+# ── functions ────────────────────
+# ganita works them out in the same three f64s for the few numbers where two don't tell how to round.
+
+# The sine and the cosine of x, each to 2^-147 of itself; NaNs when x has no end.
+fn _kiran_wide_sincos(s: *KiranWide, c: *KiranWide, x: f64): i64 {
+    var far = _kiran_f64_bits(f64_abs(x));
+    if (far >= 0x7FF0000000000000) {
+        _kiran_wide_set(s, F64_NAN);
+        return _kiran_wide_set(c, F64_NAN);
+    }
+    if (far < 0x3E40000000000000) {
+        # Below 2^-27 the next terms are too small to matter: x - x³/6 + x⁵/120, and 1 - x²/2 + x⁴/24.
+        var x2: KiranWide;
+        var k: KiranWide;
+        _kiran_wide_product_of(&x2, x, x);
+        var x4: f64 = x2.h * x2.h;
+        _kiran_wide_set(&k, 6.0);
+        _kiran_wide_div(&k, &x2, &k);
+        _kiran_wide_set(s, x4 / 120.0);
+        _kiran_wide_sub(s, s, &k);
+        _kiran_wide_set(&k, x);
+        _kiran_wide_mul(s, s, &k);
+        _kiran_wide_add(s, s, &k);
+        _kiran_wide_set(&k, 0.5);
+        _kiran_wide_mul(&x2, &x2, &k);
+        _kiran_wide_set(&k, x4 / 24.0);
+        _kiran_wide_sub(c, &k, &x2);
+        _kiran_wide_set(&k, 1.0);
+        return _kiran_wide_add(c, c, &k);
+    }
+    var rest: f64[3];
+    var both: f64[6];
+    var quarter = _gcr_sc_reduce_acc(far, &rest);
+    _gcr_sc_acc_td(quarter & 3, rest[0], rest[1], rest[2], 1, &both);
+    var sign: f64 = 1.0;
+    if (x < 0.0) { sign = -1.0; }
+    _kiran_wide_keep(s, sign * both[0], sign * both[1], sign * both[2], both[0]);
+    return _kiran_wide_keep(c, both[3], both[4], both[5], both[3]);
+}
+
+# What is left of 1 after it has decayed for x, e^-x, and what is gone, 1 - e^-x, each to 2^-147 of itself. x is not
+# below 0. From 600 on, where less than 2^-865 is left, all is gone.
+fn _kiran_wide_decay(left: *KiranWide, gone: *KiranWide, x: f64): i64 {
+    _kiran_wide_set(left, 1.0);
+    _kiran_wide_set(gone, 0.0);
+    if (x >= 600.0) {
+        _kiran_wide_set(gone, 1.0);
+        return _kiran_wide_set(left, 0.0);
+    }
+    if (x <= 0.0) { return 0; }
+    var e: f64[3];
+    if (x < 0.00000000000000011102230246251565) {          # 2^-53
+        # x - x²/2 + x³/6
+        var half: KiranWide;
+        _kiran_wide_product_of(gone, x, x * 0.5);
+        _kiran_wide_set(&half, x * x * x / 6.0);
+        _kiran_wide_sub(gone, &half, gone);
+        _kiran_wide_set(&half, x);
+        _kiran_wide_add(gone, gone, &half);
+    } else {
+        _gcr_expm1_td(-x, &e);
+        _kiran_wide_keep(gone, -e[0], -e[1], -e[2], -e[0]);
+    }
+    if (x < 1.0) { return _kiran_wide_sub(left, left, gone); }
+    var power = _gcr_exp_acc_core(-x, 0.0, 0.0, &e);
+    var by: f64 = _kiran_f64_of((power + 1023) << 52);
+    return _kiran_wide_keep(left, e[0] * by, e[1] * by, e[2] * by, e[0] * by);
+}
+
 # ── rounding ────────────────────
 
 # The f64 nearest to a, and 0 for -0. Every NaN comes out as the same one: processors differ in its sign.
@@ -698,6 +767,240 @@ fn _kiran_wide_f32(a: *KiranWide): f32 {
     var low: f64 = _gcr_ro_sum(a.m, a.l);
     var odd: f64 = _gcr_ro_sum(a.h, low);
     return f32_from(odd);
+}
+
+# --- exact.cyr ---
+
+# exact.cyr — products and sums of f32s that make no error, whatever cancels out. A direction, a distance and the side
+# of a plane that a corner lies on are sums of products, divided by a root. What is above the line is worked out
+# exactly, so that a result that is nearly 0 has all of its digits, and one that is 0 is 0.
+#
+# UPSTREAM(L19) — like src/sum.cyr this is mathematics that belongs into ganita, and goes from here once it is there.
+#
+# A KiranExact is a whole number times a power of 2: its words up to below `to`, the lowest first, times 2^unit, and
+# with `minus` its opposite. Those below `from` are 0, and what is in the words from `to` on says nothing. Both are 0
+# for 0. An f32 has the unit 2^-149, and a product the
+# product of both, so all that is added has as many f32s in each of its products: areas to areas. There is room for
+# products of 6 f32s, and for the sums and differences of a few such products.
+
+const _KIRAN_EXACT_WORDS = 34;
+
+struct KiranExact { minus; from; to; unit; w: i64[_KIRAN_EXACT_WORDS]; }
+
+# A place or a direction.
+struct KiranExactPoint { x: KiranExact; y: KiranExact; z: KiranExact; }
+
+# Coordinate i of one.
+#inline
+fn _kiran_exact_at(p: *KiranExactPoint, i): *KiranExact {
+    var at = p;
+    return at + i * sizeof(KiranExact);
+}
+
+# Its words.
+#inline
+fn _kiran_exact_words(x: *KiranExact): *i64 {
+    var at = x;
+    return at + offsetof(KiranExact, w);
+}
+
+# Sets both ends, for words that may be 0 at either of them, from 0 up to below `to`.
+fn _kiran_exact_trim(r: *KiranExact, to): i64 {
+    var w: *i64 = _kiran_exact_words(r);
+    var from = 0;
+    while (to > 0 && w[to - 1] == 0) { to = to - 1; }
+    while (from < to && w[from] == 0) { from = from + 1; }
+    r.from = from;
+    r.to = to;
+    if (to == 0) { r.minus = 0; }
+    return 0;
+}
+
+# r = x, and 0 for an infinity or a NaN: who can have one asks first.
+fn _kiran_exact_set(r: *KiranExact, x: f32): i64 {
+    var m, at, minus = _kiran_f32_parts(x);
+    if (at < 0) { at = 0; }
+    var w: *i64 = _kiran_exact_words(r);
+    var k = at >> 6;
+    var by = at & 63;
+    for (var i = 0; i < k; i += 1) { w[i] = 0; }
+    w[k] = m << by;
+    w[k + 1] = 0;
+    if (by > 40) { w[k + 1] = m >> (64 - by); }            # 24 digits from there on
+    r.minus = minus;
+    r.unit = -149;
+    return _kiran_exact_trim(r, k + 2);
+}
+
+# Adds a product, its two halves, to the words from `at` on. What is carried finds an end in a word that is there.
+fn _kiran_exact_put(at: *i64, low, high): i64 {
+    var s = at[0] + low;
+    at[0] = s;
+    var carry = _kiran_below(s, low);
+    high = high + carry;                                   # never past the end: a product's upper half is not all ones
+    s = at[1] + high;
+    at[1] = s;
+    carry = _kiran_below(s, high);
+    for (var k = 2; carry == 1; k += 1) {
+        at[k] = at[k] + 1;
+        carry = at[k] == 0;
+    }
+    return 0;
+}
+
+# r = a · b, another one than both.
+fn _kiran_exact_mul(r: *KiranExact, a: *KiranExact, b: *KiranExact): i64 {
+    var w: *i64 = _kiran_exact_words(r);
+    var u: *i64 = _kiran_exact_words(a);
+    var v: *i64 = _kiran_exact_words(b);
+    var to = a.to + b.to;
+    for (var i = 0; i < to; i += 1) { w[i] = 0; }
+    r.unit = a.unit + b.unit;
+    r.minus = a.minus ^ b.minus;
+    for (var i = a.from; i < a.to; i += 1) {
+        for (var k = b.from; k < b.to; k += 1) {
+            # mulh64 is the upper half of a product, of numbers without a sign.
+            _kiran_exact_put(w + i + k, u[i] * v[k], mulh64(u[i], v[k]));
+        }
+    }
+    return _kiran_exact_trim(r, to);
+}
+
+# -1, 0 or 1: whether the words of a make less than those of b, the same, or more.
+#must_use
+fn _kiran_exact_size_order(a: *KiranExact, b: *KiranExact): i64 {
+    if (a.to != b.to) { return (a.to > b.to) - (a.to < b.to); }
+    for (var k = a.to - 1; k >= 0; k = k - 1) {
+        if (a.w[k] != b.w[k]) { return 1 - 2 * _kiran_below(a.w[k], b.w[k]); }
+    }
+    return 0;
+}
+
+# r = r + b, or r - b with minus = 1. Both have the same unit.
+fn _kiran_exact_add(r: *KiranExact, b: *KiranExact, minus): i64 {
+    if (b.to == 0) { return 0; }
+    var w: *i64 = _kiran_exact_words(r);
+    var v: *i64 = _kiran_exact_words(b);
+    var sign = b.minus ^ minus;
+    var to = r.to;
+    if (b.to > to) { to = b.to; }
+    for (var k = r.to; k <= to; k += 1) { w[k] = 0; }
+    if (r.to == 0) { r.minus = sign; }
+    if (r.minus == sign) {
+        var carry = 0;
+        for (var k = b.from; k < b.to || carry == 1; k += 1) {
+            var x = carry;
+            if (k < b.to) { x = x + v[k]; }
+            if (carry == 1 && x == 0) { continue; }        # a word of ones and the carry: that changes only the next
+            w[k] = w[k] + x;
+            carry = _kiran_below(w[k], x);
+        }
+        return _kiran_exact_trim(r, to + 1);
+    }
+    # Of two with other signs the smaller is taken from the larger, whose sign stays.
+    var turn = _kiran_exact_size_order(r, b) < 0;
+    if (turn == 1) { r.minus = sign; }
+    var borrow = 0;
+    for (var k = 0; k < to; k += 1) {
+        var x = w[k];
+        var y = 0;
+        if (k < b.to) { y = v[k]; }
+        if (turn == 1) {
+            y = x;
+            x = v[k];
+        }
+        w[k] = x - y - borrow;
+        borrow = _kiran_below(x, y) | (x == y && borrow == 1);
+    }
+    return _kiran_exact_trim(r, to);
+}
+
+# r = a · b + c · d, or a · b - c · d with minus = 1. r is another one than all of them.
+fn _kiran_exact_pair(r: *KiranExact, a: *KiranExact, b: *KiranExact, c: *KiranExact, d: *KiranExact, minus): i64 {
+    var one: KiranExact;
+    _kiran_exact_mul(r, a, b);
+    _kiran_exact_mul(&one, c, d);
+    return _kiran_exact_add(r, &one, minus);
+}
+
+# r = a · b, for two directions.
+fn _kiran_exact_dot(r: *KiranExact, a: *KiranExactPoint, b: *KiranExactPoint): i64 {
+    var one: KiranExact;
+    _kiran_exact_mul(r, _kiran_exact_at(a, 0), _kiran_exact_at(b, 0));
+    for (var i = 1; i < 3; i += 1) {
+        _kiran_exact_mul(&one, _kiran_exact_at(a, i), _kiran_exact_at(b, i));
+        _kiran_exact_add(r, &one, 0);
+    }
+    return 0;
+}
+
+# r = a × b, another one than both.
+fn _kiran_exact_cross(r: *KiranExactPoint, a: *KiranExactPoint, b: *KiranExactPoint): i64 {
+    for (var i = 0; i < 3; i += 1) {
+        var j = (i + 1) % 3;
+        var k = (i + 2) % 3;
+        var aj: *KiranExact = _kiran_exact_at(a, j);
+        var ak: *KiranExact = _kiran_exact_at(a, k);
+        _kiran_exact_pair(_kiran_exact_at(r, i), aj, _kiran_exact_at(b, k), ak, _kiran_exact_at(b, j), 1);
+    }
+    return 0;
+}
+
+# -1, 0 or 1.
+#must_use
+fn _kiran_exact_sign(x: *KiranExact): i64 {
+    if (x.to == 0) { return 0; }
+    return 1 - 2 * x.minus;
+}
+
+# r = -r with minus = 1, and else r. 0 stays 0.
+fn _kiran_exact_turn(r: *KiranExact, minus): i64 {
+    if (r.to > 0) { r.minus = r.minus ^ minus; }
+    return 0;
+}
+
+# r = x, but for less than 2^-157 of it.
+fn _kiran_exact_wide(r: *KiranWide, x: *KiranExact): i64 {
+    var part: f64[3];
+    var top = 64 * x.to;                                   # the place behind the highest digit
+    if (x.to > 0) { top = top - 63 + _kiran_top_bit(x.w[x.to - 1]); }
+    for (var k = 0; k < 3; k += 1) {
+        part[k] = 0.0;
+        # 53 digits from `at` on, or as many as there are.
+        var at = top - 53 * (k + 1);
+        var many = 53;
+        if (at < 0) {
+            many = 53 + at;
+            at = 0;
+        }
+        if (many <= 0) { continue; }
+        var digits = x.w[at >> 6] >> (at & 63);
+        if ((at & 63) > 11) { digits = digits | (x.w[(at >> 6) + 1] << (64 - (at & 63))); }
+        digits = digits & ((1 << many) - 1);
+        part[k] = f64_from(digits) * _kiran_f64_of((at + x.unit + 1023) << 52);
+        if (x.minus == 1) { part[k] = -part[k]; }
+    }
+    return _kiran_wide_keep(r, part[0], part[1], part[2], part[0]);
+}
+
+# r = a + c · √d, for d above 0, to 2^-140 of itself. Where both parts cancel out it is (a² - c²d) / (a - c√d), which
+# has an exact number above the line, and below it nothing that cancels.
+fn _kiran_exact_root_sum(r: *KiranWide, a: *KiranExact, c: *KiranExact, d: *KiranExact): i64 {
+    var x: KiranWide;
+    var root: KiranWide;
+    _kiran_exact_wide(&x, a);
+    _kiran_exact_wide(r, c);
+    _kiran_exact_wide(&root, d);
+    _kiran_wide_sqrt(&root, &root);
+    _kiran_wide_mul(&root, &root, r);
+    if (_kiran_exact_sign(a) * _kiran_exact_sign(c) >= 0) { return _kiran_wide_add(r, &x, &root); }
+    var above: KiranExact;
+    var c2: KiranExact;
+    _kiran_exact_mul(&c2, c, c);
+    _kiran_exact_pair(&above, a, a, &c2, d, 1);
+    _kiran_wide_sub(&x, &x, &root);
+    _kiran_exact_wide(r, &above);
+    return _kiran_wide_div(r, r, &x);
 }
 
 # --- files.cyr ---
@@ -9345,6 +9648,1201 @@ fn kiran_actions_from_json(actions: *KiranActions, text: Str, err: *KiranError):
     if (t == Ok) { return Ok(v); }
     kiran_actions_drop(actions);
     return Err(v);
+}
+
+# --- camera.cyr ---
+
+# camera.cyr — where a camera is and what it looks at, and the matrices that bring the world in front of it.
+#
+#     var c: KiranCamera;
+#     kiran_camera_init(&c);
+#     kiran_camera_move(&c, 0.0, 2.0, 6.0);
+#     kiran_camera_look_at(&c, 0.0, 1.0, 0.0);
+#     var m: HMat4f;
+#     kiran_camera_view_projection(&c, &m);
+#
+# A camera's own directions are x to the right, y up and z behind it. Depth goes from 0 at the near plane to 1 at the
+# far one, as in Vulkan and WebGPU. Matrices are kept column after column, and every element is one of the two f32s
+# around the exact one, however far away the camera is and however much cancels out (C18, C43, C44, C49).
+
+# A camera. It is at `position` and looks at `target`, and `up` is what it takes for up: any direction that isn't the
+# one that it looks in. `fov_y` is how much of the world it sees from top to bottom, in radians, `aspect` how many
+# times as wide as high that is, and it sees what is from `near` to `far` away.
+# rust src/render.rs: Camera
+struct KiranCamera { position: HVec3f; target: HVec3f; up: HVec3f; fov_y: f32; aspect: f32; near: f32; far: f32; }
+
+# A camera without perspective, for a game that is flat: what its borders are, and from where to where it sees.
+# rust src/render.rs: OrthoCamera
+struct KiranOrthoCamera { left: f32; right: f32; bottom: f32; top: f32; near: f32; far: f32; }
+
+# A component, or a resource of the world.
+impl KiranComponent for KiranCamera { fn component_name(self): cstring { return "KiranCamera"; } }
+# See KiranCamera.
+impl KiranComponent for KiranOrthoCamera { fn component_name(self): cstring { return "KiranOrthoCamera"; } }
+
+# A camera 10 before the middle and 5 above it that looks there: 60 degrees, 16 to 9, from 0.1 to 1000.
+# rust src/render.rs: Camera::default
+fn kiran_camera_init(c: *KiranCamera): i64 {
+    kiran_camera_move(c, 0.0, 5.0, 10.0);
+    kiran_camera_look_at(c, 0.0, 0.0, 0.0);
+    c.up.x = 0.0;
+    c.up.y = 1.0;
+    c.up.z = 0.0;
+    c.fov_y = 1.0471975511965976;                          # π / 3
+    c.aspect = 1.7777777777777777;                         # 16 / 9
+    c.near = 0.1;
+    c.far = 1000.0;
+    return 0;
+}
+
+# Puts it there. It goes on looking at the same place.
+fn kiran_camera_move(c: *KiranCamera, x: f32, y: f32, z: f32): i64 {
+    c.position.x = x;
+    c.position.y = y;
+    c.position.z = z;
+    return 0;
+}
+
+# Lets it look there.
+fn kiran_camera_look_at(c: *KiranCamera, x: f32, y: f32, z: f32): i64 {
+    c.target.x = x;
+    c.target.y = y;
+    c.target.z = z;
+    return 0;
+}
+
+# The f32 nearest to x, and 0 for -0.
+#must_use
+#inline
+fn _kiran_plain_f32(x: f64): f32 { return f32_from(x + 0.0); }
+
+# ── what it looks along ────────────────────
+
+# What a camera looks along, without any rounding: where it is, `ahead` as far as its target, and `side` and `above`,
+# which are at right angles to that and to each other. Then 1 over the length of each of these three, the length of
+# `ahead`, and the square of that. `askew` is 1 when there is no `side`: the camera looks where up is, or has no up.
+struct KiranLook {
+    eye: KiranExactPoint; ahead: KiranExactPoint; side: KiranExactPoint; above: KiranExactPoint;
+    by_ahead: KiranWide; by_side: KiranWide; by_above: KiranWide; far: KiranWide; far2: KiranExact; askew;
+}
+
+# The points of it by number.
+const _KIRAN_LOOK_EYE = 0;
+const _KIRAN_LOOK_AHEAD = 1;
+const _KIRAN_LOOK_SIDE = 2;
+const _KIRAN_LOOK_ABOVE = 3;
+
+# One of them.
+#inline
+fn _kiran_look_point(l: *KiranLook, k): *KiranExactPoint {
+    var p = l;
+    return p + k * sizeof(KiranExactPoint);
+}
+
+# 1 over the length of point k.
+#inline
+fn _kiran_look_by(l: *KiranLook, k): *KiranWide {
+    var p = l;
+    return p + offsetof(KiranLook, by_ahead) + (k - _KIRAN_LOOK_AHEAD) * sizeof(KiranWide);
+}
+
+# The length of `ahead`.
+#inline
+fn _kiran_look_far(l: *KiranLook): *KiranWide {
+    var p = l;
+    return p + offsetof(KiranLook, far);
+}
+
+# The square of it.
+#inline
+fn _kiran_look_far2(l: *KiranLook): *KiranExact {
+    var p = l;
+    return p + offsetof(KiranLook, far2);
+}
+
+# r = the place or direction at `at`, three f32s.
+fn _kiran_exact_point(r: *KiranExactPoint, at: *f32): i64 {
+    for (var i = 0; i < 3; i += 1) { _kiran_exact_set(_kiran_exact_at(r, i), at[i]); }
+    return 0;
+}
+
+# r = r - b.
+fn _kiran_exact_from(r: *KiranExactPoint, b: *KiranExactPoint): i64 {
+    for (var i = 0; i < 3; i += 1) { _kiran_exact_add(_kiran_exact_at(r, i), _kiran_exact_at(b, i), 1); }
+    return 0;
+}
+
+# Whether it is 0, 0, 0.
+#must_use
+fn _kiran_exact_nowhere(p: *KiranExactPoint): i64 {
+    for (var i = 0; i < 3; i += 1) {
+        if (_kiran_exact_sign(_kiran_exact_at(p, i)) != 0) { return 0; }
+    }
+    return 1;
+}
+
+# Whether `many` f32s are numbers and have an end.
+#must_use
+fn _kiran_all_finite(at: *f32, many): i64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < many; i += 1) { sum = sum + f32_to(at[i]); }
+    return sum - sum == 0.0;
+}
+
+# Fills one in, from a camera whose places are finite. It looks along -z when it is where it looks.
+fn _kiran_look_set(l: *KiranLook, c: *KiranCamera): i64 {
+    var at: *f32 = _kiran_floats_of(c);
+    var eye: *KiranExactPoint = _kiran_look_point(l, _KIRAN_LOOK_EYE);
+    var ahead: *KiranExactPoint = _kiran_look_point(l, _KIRAN_LOOK_AHEAD);
+    var side: *KiranExactPoint = _kiran_look_point(l, _KIRAN_LOOK_SIDE);
+    var up: KiranExactPoint;
+    var side2: KiranExact;
+    _kiran_exact_point(eye, at);
+    _kiran_exact_point(ahead, at + 3);
+    _kiran_exact_point(&up, at + 6);
+    _kiran_exact_from(ahead, eye);
+    if (_kiran_exact_nowhere(ahead) == 1) { _kiran_exact_set(_kiran_exact_at(ahead, 2), -1.0); }
+    var one: KiranWide;
+    _kiran_wide_set(&one, 1.0);
+    var far: *KiranWide = _kiran_look_far(l);
+    var by_ahead: *KiranWide = _kiran_look_by(l, _KIRAN_LOOK_AHEAD);
+    _kiran_exact_dot(_kiran_look_far2(l), ahead, ahead);
+    _kiran_exact_wide(far, _kiran_look_far2(l));
+    _kiran_wide_sqrt(far, far);
+    _kiran_wide_div(by_ahead, &one, far);
+    _kiran_exact_cross(side, ahead, &up);
+    l.askew = _kiran_exact_nowhere(side);
+    if (l.askew == 1) { return 0; }
+    var by_side: *KiranWide = _kiran_look_by(l, _KIRAN_LOOK_SIDE);
+    _kiran_exact_dot(&side2, side, side);
+    _kiran_exact_wide(by_side, &side2);
+    _kiran_wide_sqrt(by_side, by_side);
+    _kiran_wide_div(by_side, &one, by_side);
+    _kiran_wide_mul(_kiran_look_by(l, _KIRAN_LOOK_ABOVE), by_side, by_ahead);
+    return _kiran_exact_cross(_kiran_look_point(l, _KIRAN_LOOK_ABOVE), side, ahead);
+}
+
+# Wide number i of a few in a row.
+#inline
+fn _kiran_wide_at(p: *KiranWide, i): *KiranWide {
+    var at = p;
+    return at + i * sizeof(KiranWide);
+}
+
+# How far a way q goes to the right of the camera, up from it, and ahead, into three KiranWide at `out`: each to 2^-140
+# of itself, and 0 where it is 0.
+#
+# Without a `side` some other direction has to be up. It is the one that 1.1.0 takes, from Duff and others, "Building an
+# Orthonormal Basis, Revisited", JCGT 2017. With d for `ahead`, m = d × q, n = d × m, and s the sign of d.z, q goes
+# n.x - s·m.y·|d| to the right and -s·n.y - m.x·|d| up, both over |d|·(|d| + |d.z|).
+fn _kiran_look_way(l: *KiranLook, q: *KiranExactPoint, out: *KiranWide): i64 {
+    var ahead: *KiranExactPoint = _kiran_look_point(l, _KIRAN_LOOK_AHEAD);
+    var x: KiranExact;
+    var right: *KiranWide = _kiran_wide_at(out, 0);
+    var above: *KiranWide = _kiran_wide_at(out, 1);
+    if (l.askew == 0) {
+        _kiran_exact_dot(&x, _kiran_look_point(l, _KIRAN_LOOK_SIDE), q);
+        _kiran_exact_wide(right, &x);
+        _kiran_wide_mul(right, right, _kiran_look_by(l, _KIRAN_LOOK_SIDE));
+        _kiran_exact_dot(&x, _kiran_look_point(l, _KIRAN_LOOK_ABOVE), q);
+        _kiran_exact_wide(above, &x);
+        _kiran_wide_mul(above, above, _kiran_look_by(l, _KIRAN_LOOK_ABOVE));
+    } else {
+        var m: KiranExactPoint;
+        var n: KiranExactPoint;
+        var z: *KiranExact = _kiran_exact_at(ahead, 2);
+        _kiran_exact_cross(&m, ahead, q);
+        _kiran_exact_cross(&n, ahead, &m);
+        # -s·m.y, -s·n.y and -m.x.
+        var turned = z.minus ^ 1;
+        _kiran_exact_turn(_kiran_exact_at(&m, 1), turned);
+        _kiran_exact_turn(_kiran_exact_at(&n, 1), turned);
+        _kiran_exact_turn(_kiran_exact_at(&m, 0), 1);
+        var far2: *KiranExact = _kiran_look_far2(l);
+        _kiran_exact_root_sum(right, _kiran_exact_at(&n, 0), _kiran_exact_at(&m, 1), far2);
+        _kiran_exact_root_sum(above, _kiran_exact_at(&n, 1), _kiran_exact_at(&m, 0), far2);
+        var size: KiranWide;
+        var far: *KiranWide = _kiran_look_far(l);
+        _kiran_exact_wide(&size, z);
+        if (z.minus == 1) { _kiran_wide_sub(&size, far, &size); } else { _kiran_wide_add(&size, far, &size); }
+        _kiran_wide_mul(&size, &size, far);
+        _kiran_wide_div(right, right, &size);
+        _kiran_wide_div(above, above, &size);
+    }
+    var depth: *KiranWide = _kiran_wide_at(out, 2);
+    _kiran_exact_dot(&x, ahead, q);
+    _kiran_exact_wide(depth, &x);
+    return _kiran_wide_mul(depth, depth, _kiran_look_by(l, _KIRAN_LOOK_AHEAD));
+}
+
+# The same for a way of 1 along axis i of the world.
+fn _kiran_look_axis(l: *KiranLook, i, out: *KiranWide): i64 {
+    if (l.askew == 1) {
+        var q: KiranExactPoint;
+        for (var k = 0; k < 3; k += 1) { _kiran_exact_set(_kiran_exact_at(&q, k), f32_from(f64_from(i == k))); }
+        return _kiran_look_way(l, &q, out);
+    }
+    for (var k = 0; k < 3; k += 1) {
+        var from = _KIRAN_LOOK_SIDE + k;                   # right, up, and then ahead
+        if (k == 2) { from = _KIRAN_LOOK_AHEAD; }
+        var r: *KiranWide = _kiran_wide_at(out, k);
+        _kiran_exact_wide(r, _kiran_exact_at(_kiran_look_point(l, from), i));
+        _kiran_wide_mul(r, r, _kiran_look_by(l, from));
+    }
+    return 0;
+}
+
+# r = how much farther ahead the end of the way q is than a plane that is `depth` ahead, below 0 for before it: to
+# 2^-140 of itself, and 0 where it is 0. No number for a plane that is nowhere.
+fn _kiran_look_beyond(l: *KiranLook, q: *KiranExactPoint, depth: f32, r: *KiranWide): i64 {
+    if (f64_is_finite(f32_to(depth)) == 0) { return _kiran_wide_set(r, F64_NAN); }
+    var x: KiranExact;
+    var plane: KiranExact;
+    _kiran_exact_dot(&x, _kiran_look_point(l, _KIRAN_LOOK_AHEAD), q);
+    _kiran_exact_set(&plane, depth);
+    _kiran_exact_turn(&plane, 1);
+    _kiran_exact_root_sum(r, &x, &plane, _kiran_look_far2(l));
+    return _kiran_wide_mul(r, r, _kiran_look_by(l, _KIRAN_LOOK_AHEAD));
+}
+
+# ── its matrices ────────────────────
+
+# What a projection makes of right, up and ahead: x and y by these factors, and depth `near` to 0 and `far` to 1, where
+# `deep` is far / (near - far).
+struct KiranLens { x: f64; y: f64; deep: f64; }
+
+# Fills one in from a camera. A camera that is infinitely narrow, or whose planes are the same, has none: something in
+# it is no number then, or has no end.
+fn _kiran_lens_set(p: *KiranLens, c: *KiranCamera): i64 {
+    var near: f64 = f32_to(c.near);
+    var far: f64 = f32_to(c.far);
+    p.y = 1.0 / ganita_f64_tan_cr(f32_to(c.fov_y) * 0.5);
+    p.x = p.y / f32_to(c.aspect);
+    p.deep = far / (near - far);
+    return 0;
+}
+
+# A matrix without anything in it that is a number: what comes of a camera that is nowhere.
+fn _kiran_matrix_none(out: *HMat4f): i64 {
+    var m: *f32 = _kiran_floats_of(out);
+    for (var i = 0; i < 16; i += 1) { m[i] = f32_from(F64_NAN); }
+    return 0;
+}
+
+# The matrix that brings the world to the camera, and with a lens that projects it.
+fn _kiran_camera_matrix(c: *KiranCamera, lens: *KiranLens, out: *HMat4f): i64 {
+    if (_kiran_all_finite(_kiran_floats_of(c), 9) == 0) { return _kiran_matrix_none(out); }
+    var m: *f32 = _kiran_floats_of(out);
+    var l: KiranLook;
+    _kiran_look_set(&l, c);
+    for (var k = 0; k < 4; k += 1) {
+        # The three directions of the world, and the way from the camera to its middle.
+        var q: KiranExactPoint;
+        var way: f64[9];
+        if (k < 3) { _kiran_look_axis(&l, k, &way); } else {
+            for (var i = 0; i < 3; i += 1) { _kiran_exact_set(_kiran_exact_at(&q, i), 0.0); }
+            _kiran_exact_from(&q, _kiran_look_point(&l, _KIRAN_LOOK_EYE));
+            _kiran_look_way(&l, &q, &way);
+        }
+        var right: f64 = way[0];
+        var above: f64 = way[3];
+        var ahead: f64 = way[6];
+        var last: f64 = f64_from(k == 3);
+        if (lens == 0) { ahead = -ahead; } else {
+            right = right * lens.x;
+            above = above * lens.y;
+            last = ahead;
+            if (k == 3) {
+                var r: KiranWide;
+                _kiran_look_beyond(&l, &q, c.near, &r);
+                ahead = r.h;
+            }
+            ahead = -(ahead * lens.deep);
+        }
+        m[4 * k] = _kiran_plain_f32(right);
+        m[4 * k + 1] = _kiran_plain_f32(above);
+        m[4 * k + 2] = _kiran_plain_f32(ahead);
+        m[4 * k + 3] = _kiran_plain_f32(last);
+    }
+    return 0;
+}
+
+# The matrix from the world to the camera. It looks along -z when it is where it looks, and takes some other direction
+# for up when it looks along its own, or has none. A camera with a place that is no number, or has no end, has no
+# matrix either: every element is a NaN.
+# rust src/render.rs: Camera::view_matrix
+fn kiran_camera_view(c: *KiranCamera, out: *HMat4f): i64 { return _kiran_camera_matrix(c, 0, out); }
+
+# Both in one: from the world to what is seen. Each element is rounded once, and not the two matrices and then their
+# product.
+# rust src/render.rs: Camera::view_projection
+fn kiran_camera_view_projection(c: *KiranCamera, out: *HMat4f): i64 {
+    var lens: KiranLens;
+    _kiran_lens_set(&lens, c);
+    return _kiran_camera_matrix(c, &lens, out);
+}
+
+# The matrix from the camera to what is seen.
+# rust src/render.rs: Camera::projection_matrix
+fn kiran_camera_projection(c: *KiranCamera, out: *HMat4f): i64 {
+    var m: *f32 = _kiran_floats_of(out);
+    var lens: KiranLens;
+    _kiran_lens_set(&lens, c);
+    for (var i = 0; i < 16; i += 1) { m[i] = 0.0; }
+    m[0] = _kiran_plain_f32(lens.x);
+    m[5] = _kiran_plain_f32(lens.y);
+    m[10] = _kiran_plain_f32(lens.deep);
+    m[11] = -1.0;
+    m[14] = _kiran_plain_f32(lens.deep * f32_to(c.near));
+    return 0;
+}
+
+# ── without perspective ────────────────────
+
+# The camera for a screen of 1280 by 720.
+# rust src/render.rs: OrthoCamera::default
+fn kiran_ortho_init(c: *KiranOrthoCamera): i64 { return kiran_ortho_screen(c, 1280.0, 720.0); }
+
+# One that is as large as a screen: 0, 0 is its upper left corner, and y goes down.
+# rust src/render.rs: OrthoCamera::from_screen
+fn kiran_ortho_screen(c: *KiranOrthoCamera, width: f32, height: f32): i64 {
+    c.left = 0.0;
+    c.right = width;
+    c.bottom = height;
+    c.top = 0.0;
+    c.near = -1.0;
+    c.far = 1.0;
+    return 0;
+}
+
+# One with 0, 0 in its middle, that sees so far to each side, up and down, and y goes up.
+# rust src/render.rs: OrthoCamera::centered
+fn kiran_ortho_centered(c: *KiranOrthoCamera, half_width: f32, half_height: f32): i64 {
+    c.left = -half_width;
+    c.right = half_width;
+    c.bottom = -half_height;
+    c.top = half_height;
+    c.near = -1.0;
+    c.far = 1.0;
+    return 0;
+}
+
+# Its matrix.
+# rust src/render.rs: OrthoCamera::projection_matrix
+fn kiran_ortho_projection(c: *KiranOrthoCamera, out: *HMat4f): i64 {
+    var m: *f32 = _kiran_floats_of(out);
+    var wide: f64 = f32_to(c.right) - f32_to(c.left);
+    var high: f64 = f32_to(c.top) - f32_to(c.bottom);
+    var deep: f64 = f32_to(c.near) - f32_to(c.far);
+    for (var i = 0; i < 16; i += 1) { m[i] = 0.0; }
+    m[0] = _kiran_plain_f32(2.0 / wide);
+    m[5] = _kiran_plain_f32(2.0 / high);
+    m[10] = _kiran_plain_f32(1.0 / deep);
+    m[12] = _kiran_plain_f32(-((f32_to(c.left) + f32_to(c.right)) / wide));
+    m[13] = _kiran_plain_f32(-((f32_to(c.top) + f32_to(c.bottom)) / high));
+    m[14] = _kiran_plain_f32(f32_to(c.near) / deep);
+    m[15] = 1.0;
+    return 0;
+}
+
+# --- frustum.cyr ---
+
+# frustum.cyr — boxes around what is in the world, and whether a camera sees them, so that only those are drawn.
+#
+#     var f: KiranFrustum;
+#     kiran_frustum_of_camera(&f, &camera);                 # once in a frame
+#     ...
+#     if (kiran_frustum_sees(&f, &box) == 1) { ... }        # for everything there is
+#
+# A box that can be seen is never left out, not even one that only touches the edge of the picture (C4, C50). The
+# other way round nothing is promised: a box beside a corner of the view can count as seen.
+#
+# What a camera sees lies between six planes, and a box is out of sight when all of it is beyond one of them. That is
+# worked out in f64s, with a bound for how far off they can be. Where the bound can't tell, it is done once more
+# without any error.
+
+# A box along the axes of the world: its smallest corner and its largest one.
+# rust src/render.rs: AABB
+struct KiranBox { min: HVec3f; max: HVec3f; }
+
+# A component.
+impl KiranComponent for KiranBox { fn component_name(self): cstring { return "KiranBox"; } }
+
+# The six numbers of a box.
+#inline
+fn _kiran_box_floats(b: *KiranBox): *f32 { return b; }
+
+# The box between these two corners.
+# rust src/render.rs: AABB::new
+fn kiran_box_set(b: *KiranBox, min: *HVec3f, max: *HVec3f): i64 {
+    b.min = *min;
+    b.max = *max;
+    return 0;
+}
+
+# The box that goes so far to both sides of a place. A size below 0 is taken as if it was above.
+# rust src/render.rs: AABB::from_center
+fn kiran_box_around(b: *KiranBox, center: *HVec3f, half: *HVec3f): i64 {
+    var out: *f32 = _kiran_box_floats(b);
+    var at: *f32 = _kiran_floats_of(center);
+    var size: *f32 = _kiran_floats_of(half);
+    for (var i = 0; i < 3; i += 1) {
+        var x: f64 = f32_to(at[i]);
+        var h: f64 = f64_abs(f32_to(size[i]));
+        out[i] = f32_from(x - h);
+        out[i + 3] = f32_from(x + h);
+    }
+    return 0;
+}
+
+# Whether a place is in the box, or on its edge.
+# rust src/render.rs: AABB::contains_point
+#must_use
+fn kiran_box_contains(b: *KiranBox, x: f32, y: f32, z: f32): i64 {
+    if ((x >= b.min.x && x <= b.max.x) == 0) { return 0; }
+    return y >= b.min.y && y <= b.max.y && z >= b.min.z && z <= b.max.z;
+}
+
+# Whether two boxes have anything in common, if only an edge.
+# rust src/render.rs: AABB::intersects
+#must_use
+fn kiran_box_intersects(a: *KiranBox, b: *KiranBox): i64 {
+    var p: *f32 = _kiran_box_floats(a);
+    var q: *f32 = _kiran_box_floats(b);
+    for (var i = 0; i < 3; i += 1) {
+        if ((p[i] <= q[i + 3] && p[i + 3] >= q[i]) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Its middle.
+# rust src/render.rs: AABB::center
+fn kiran_box_center(b: *KiranBox, out: *HVec3f): i64 {
+    var at: *f32 = _kiran_box_floats(b);
+    var to: *f32 = _kiran_floats_of(out);
+    for (var i = 0; i < 3; i += 1) { to[i] = f32_from((f32_to(at[i]) + f32_to(at[i + 3])) * 0.5); }
+    return 0;
+}
+
+# ── what is seen ────────────────────
+
+# What a camera sees, or a matrix. There are six planes, left, right, below, above, near and far, each with 8 numbers
+# in `n`: a place is before one when x·n0 + y·n1 + z·n2 + n3 is not below 0. x, y and z are counted from `eye`. n4 to
+# n6 are n0 to n2 without their signs. The sum can be off by n7, for the largest of x, y and z, and by `off` besides.
+# The rest is what it was made from.
+struct KiranFrustum { n: f64[48]; off: f64[6]; eye: f64[3]; of_camera; camera: KiranCamera; matrix: HMat4f; }
+
+# How far off that can be, as a part of the sum of all that goes into it: 2^-48. Each part has fewer than twenty
+# roundings to f64s behind it, of 2^-53 each.
+const _KIRAN_FRUSTUM_ROOM = 0.0000000000000035527136788005009;
+
+# The numbers of plane k.
+#inline
+fn _kiran_frustum_plane(f: *KiranFrustum, k): *f64 {
+    var p = f;
+    return p + 64 * k;
+}
+
+# Its camera.
+#inline
+fn _kiran_frustum_camera(f: *KiranFrustum): *KiranCamera {
+    var p = f;
+    return p + offsetof(KiranFrustum, camera);
+}
+
+# Its matrix.
+#inline
+fn _kiran_frustum_matrix(f: *KiranFrustum): *HMat4f {
+    var p = f;
+    return p + offsetof(KiranFrustum, matrix);
+}
+
+# Sets number i of plane k to a + b.
+fn _kiran_frustum_set(f: *KiranFrustum, k, i, a: f64, b: f64): i64 {
+    var n: *f64 = _kiran_frustum_plane(f, k);
+    var size: f64 = (f64_abs(a) + f64_abs(b)) * _KIRAN_FRUSTUM_ROOM;
+    n[i] = a + b;
+    if (i == 0) { n[7] = 0.0; }
+    if (i == 3) { f.off[k] = size; } else {
+        n[4 + i] = f64_abs(a + b);
+        n[7] = n[7] + size;
+    }
+    return 0;
+}
+
+# Sees to it that a plane with something in it that is no number hides nothing.
+fn _kiran_frustum_settle(f: *KiranFrustum): i64 {
+    for (var k = 0; k < 6; k += 1) {
+        var n: *f64 = _kiran_frustum_plane(f, k);
+        var sum: f64 = n[7] + f.off[k];
+        if (sum - sum == 0.0) { continue; }
+        for (var i = 0; i < 8; i += 1) { n[i] = 0.0; }
+        n[3] = 1.0;
+        f.off[k] = 0.0;
+    }
+    return 0;
+}
+
+# What is seen by a matrix such as kiran_camera_view_projection or kiran_ortho_projection makes: also what a light
+# sees that throws shadows. Something in it that is no number hides nothing.
+fn kiran_frustum_of_matrix(f: *KiranFrustum, m: *HMat4f): i64 {
+    var at: *f32 = _kiran_floats_of(m);
+    memcpy(_kiran_frustum_matrix(f), m, sizeof(HMat4f));
+    f.of_camera = 0;
+    for (var i = 0; i < 3; i += 1) { f.eye[i] = 0.0; }
+    for (var k = 0; k < 6; k += 1) {
+        # The row for w, and the one for x, y or z added to it or taken away. Near is where z is 0.
+        var plus: f64 = 1.0;
+        if ((k & 1) == 1) { plus = -1.0; }
+        for (var i = 0; i < 4; i += 1) {
+            var w: f64 = 0.0;
+            if (k != 4) { w = f32_to(at[4 * i + 3]); }
+            _kiran_frustum_set(f, k, i, w, plus * f32_to(at[4 * i + (k >> 1)]));
+        }
+    }
+    return _kiran_frustum_settle(f);
+}
+
+# What a camera sees. It goes by the camera itself and not by its matrix, whose elements are rounded: only so a box at
+# the very edge is told right. A camera that is nowhere, or that is infinitely narrow, hides nothing.
+fn kiran_frustum_of_camera(f: *KiranFrustum, c: *KiranCamera): i64 {
+    memcpy(_kiran_frustum_camera(f), c, sizeof(KiranCamera));
+    f.of_camera = 1;
+    var lens: KiranLens;
+    _kiran_lens_set(&lens, c);
+    var near: f64 = f32_to(c.near);
+    var far: f64 = f32_to(c.far);
+    var l: KiranLook;
+    var way: KiranWide[3];
+    var there = _kiran_all_finite(_kiran_floats_of(c), 9);
+    if (there == 1) { _kiran_look_set(&l, c); }
+    f.eye[0] = f32_to(c.position.x);
+    f.eye[1] = f32_to(c.position.y);
+    f.eye[2] = f32_to(c.position.z);
+    for (var i = 0; i < 3; i += 1) {
+        var ahead: f64 = F64_NAN;
+        var side: f64[2];
+        side[0] = F64_NAN;
+        side[1] = F64_NAN;
+        if (there == 1) {
+            _kiran_look_axis(&l, i, &way);
+            side[0] = _kiran_wide_at(&way, 0).h * lens.x;
+            side[1] = _kiran_wide_at(&way, 1).h * lens.y;
+            ahead = _kiran_wide_at(&way, 2).h;
+        }
+        for (var k = 0; k < 6; k += 1) {
+            var x: f64 = 0.0;
+            var w: f64 = ahead;
+            if (k < 4) { x = side[k / 2]; }
+            if (k == 1 || k == 3) { x = -x; }
+            if (k == 4) { w = -(ahead * lens.deep); }
+            if (k == 5) { w = ahead * (near / (near - far)); }
+            _kiran_frustum_set(f, k, i, w, x);
+        }
+    }
+    for (var k = 0; k < 6; k += 1) {
+        var w: f64 = 0.0;
+        if (k == 4) { w = lens.deep * near; }
+        if (k == 5) { w = -(lens.deep * near); }
+        _kiran_frustum_set(f, k, 3, w, 0.0);
+    }
+    return _kiran_frustum_settle(f);
+}
+
+# Whether a corner is before plane k of a matrix, or on it, without any error: x·m0 + y·m4 + z·m8 + m12 for each of
+# the rows that the plane is made of.
+#must_use
+fn _kiran_frustum_matrix_side(f: *KiranFrustum, k, corner: *f32): i64 {
+    var m: *f32 = _kiran_floats_of(_kiran_frustum_matrix(f));
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    for (var i = 0; i < 4; i += 1) {
+        var x: f32 = 1.0;
+        if (i < 3) { x = corner[i]; }
+        if (k != 4) { _kiran_sum_products_add(&s, m[4 * i + 3], x); }
+        if (k == 1 || k == 3 || k == 5) { x = -x; }
+        _kiran_sum_products_add(&s, m[4 * i + k / 2], x);
+    }
+    return _kiran_fixed_sign(_kiran_sum_words(&s), 10) >= 0;
+}
+
+# The same for plane k of a camera that looks along `l`. What is before the left or the right plane is not more than
+# ahead·tan(fov / 2)·aspect to the side. The tangent is never a fraction, so that no corner is quite on such a plane
+# but the camera's own place; one that is nearer to it than 2^-130 of its way counts as before it.
+#must_use
+fn _kiran_frustum_camera_side(f: *KiranFrustum, l: *KiranLook, k, corner: *f32): i64 {
+    var c: *KiranCamera = _kiran_frustum_camera(f);
+    var q: KiranExactPoint;
+    _kiran_exact_point(&q, corner);
+    _kiran_exact_from(&q, _kiran_look_point(l, _KIRAN_LOOK_EYE));
+    var near: f64 = f32_to(c.near);
+    var far: f64 = f32_to(c.far);
+    var r: KiranWide;
+    if (k >= 4) {
+        # far·(near - depth) / (near - far), and near·(depth - far) / (near - far).
+        var plane: f32 = c.near;
+        var turn: f64 = -far;
+        if (k == 5) {
+            plane = c.far;
+            turn = near;
+        }
+        _kiran_look_beyond(l, &q, plane, &r);
+        if (near < far) { turn = -turn; }
+        return (turn < 0.0 && r.h > 0.0) == 0 && (turn > 0.0 && r.h < 0.0) == 0;
+    }
+    var way: KiranWide[3];
+    var s: KiranWide;
+    var t: KiranWide;
+    _kiran_look_way(l, &q, &way);
+    _kiran_wide_sincos(&s, &t, f32_to(c.fov_y) * 0.5);
+    _kiran_wide_div(&t, &t, &s);
+    _kiran_wide_mul(&t, &t, _kiran_wide_at(&way, k / 2));
+    if (k < 2) {
+        _kiran_wide_set(&s, f32_to(c.aspect));
+        _kiran_wide_div(&t, &t, &s);
+    }
+    var depth: *KiranWide = _kiran_wide_at(&way, 2);
+    if (k == 1 || k == 3) { _kiran_wide_sub(&r, depth, &t); } else { _kiran_wide_add(&r, depth, &t); }
+    var room: f64 = (f64_abs(t.h) + f64_abs(depth.h)) * 0.0000000000000000000000000000000000000007346839692639297;
+    return r.h >= -room;
+}
+
+# Whether a corner of a box is before plane k, or on it, without any error.
+#must_use
+fn _kiran_frustum_reaches(f: *KiranFrustum, k, at: *f32): i64 {
+    var l: KiranLook;
+    if (f.of_camera == 1) { _kiran_look_set(&l, _kiran_frustum_camera(f)); }
+    for (var which = 0; which < 8; which += 1) {
+        var corner: f32[3];
+        for (var i = 0; i < 3; i += 1) { corner[i] = at[i + 3 * ((which >> i) & 1)]; }
+        if (f.of_camera == 1) {
+            if (_kiran_frustum_camera_side(f, &l, k, &corner) == 1) { return 1; }
+        } elif (_kiran_frustum_matrix_side(f, k, &corner) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# Whether any of a box may be seen: 0 only if all of it is beyond one of the six planes. A box with a corner that is
+# no number, or has no end, counts as seen.
+#must_use
+fn kiran_frustum_sees(f: *KiranFrustum, b: *KiranBox): i64 {
+    var x: f64 = f32_to(b.min.x) - f.eye[0];
+    var y: f64 = f32_to(b.min.y) - f.eye[1];
+    var z: f64 = f32_to(b.min.z) - f.eye[2];
+    var hx: f64 = f32_to(b.max.x) - f.eye[0];
+    var hy: f64 = f32_to(b.max.y) - f.eye[1];
+    var hz: f64 = f32_to(b.max.z) - f.eye[2];
+    var sum: f64 = x + y + z + hx + hy + hz;
+    if (sum - sum != 0.0) { return 1; }
+    # The largest of them all, and then the middle of the box and half its size.
+    var far: f64 = f64_max(f64_max(f64_abs(x), f64_abs(hx)), f64_max(f64_abs(y), f64_abs(hy)));
+    far = f64_max(far, f64_max(f64_abs(z), f64_abs(hz)));
+    var cx: f64 = (x + hx) * 0.5;
+    var cy: f64 = (y + hy) * 0.5;
+    var cz: f64 = (z + hz) * 0.5;
+    hx = f64_abs(hx - x) * 0.5;
+    hy = f64_abs(hy - y) * 0.5;
+    hz = f64_abs(hz - z) * 0.5;
+    var n: *f64 = _kiran_frustum_plane(f, 0);
+    for (var k = 0; k < 6; k += 1) {
+        # The corner that lies farthest before the plane.
+        sum = n[0] * cx + n[1] * cy + n[2] * cz + n[3] + (n[4] * hx + n[5] * hy + n[6] * hz);
+        var off: f64 = n[7] * far + f.off[k];
+        if (sum <= off) {
+            if (sum < -off || _kiran_frustum_reaches(f, k, _kiran_box_floats(b)) == 0) { return 0; }
+        }
+        n = n + 8;
+    }
+    return 1;
+}
+
+# The same for one box and a matrix. For more boxes make a KiranFrustum of it.
+# rust src/render.rs: AABB::is_visible
+#must_use
+fn kiran_box_is_visible(b: *KiranBox, m: *HMat4f): i64 {
+    var f: KiranFrustum;
+    kiran_frustum_of_matrix(&f, m);
+    return kiran_frustum_sees(&f, b);
+}
+
+# --- controllers.cyr ---
+
+# controllers.cyr — what moves a camera: around a place, freely like somebody who flies, or behind whatever it
+# follows.
+#
+#     var orbit: KiranOrbit;
+#     kiran_orbit_init(&orbit);
+#     kiran_orbit_rotate(&orbit, dx * 0.01, dy * 0.01);     # whenever the mouse moves
+#     kiran_orbit_apply(&orbit, &camera);
+#
+# A little is added in every frame, for hours. So a controller keeps the exact value behind each number that it moves,
+# and the number is the f32 nearest to it, at any frame rate (C1, C15, C37 to C39). The numbers are there to read and
+# to write: from another one that a game puts there it goes on.
+
+# ── numbers that move ────────────────────
+
+# Makes the sum x and nothing else. Returns 0 when that is no number or has no end; then it is 0.
+fn _kiran_moving_put(s: *KiranSum32, x: f32): i64 {
+    _kiran_sum32_clear(s);
+    return _kiran_sum32_add(s, x);
+}
+
+# The number `now` with `by` added to it, but not below `low` and then not above `high`. A limit that is no number is
+# none.
+#must_use
+fn _kiran_moving_add(s: *KiranSum32, now: f32, by: f32, low: f32, high: f32): f32 {
+    # From another number than the one that it was read as it begins anew.
+    if (_kiran_f32_bits(_kiran_sum32_f32(s)) != _kiran_f32_bits(now)) {
+        if (_kiran_moving_put(s, now) == 0) { return now; }
+    }
+    _kiran_sum32_add(s, by);
+    var x: f32 = _kiran_sum32_f32(s);
+    if (low == low && _kiran_sum32_reaches(s, low) == 0) {
+        x = low;
+        _kiran_moving_put(s, x);
+    }
+    if (high == high && (_kiran_sum32_reaches(s, high) == 1 || x > high)) {
+        x = high;
+        _kiran_moving_put(s, x);
+    }
+    return x;
+}
+
+# What a camera with this yaw and pitch looks along, three KiranWide at `out`, and then the sine and the cosine of the
+# yaw. At 0, 0 it looks along z.
+fn _kiran_ahead(yaw: f32, pitch: f32, out: *KiranWide): i64 {
+    var sine: KiranWide;
+    var cosine: KiranWide;
+    _kiran_wide_sincos(_kiran_wide_at(out, 3), _kiran_wide_at(out, 4), f32_to(yaw));
+    _kiran_wide_sincos(&sine, &cosine, f32_to(pitch));
+    _kiran_wide_mul(_kiran_wide_at(out, 0), &cosine, _kiran_wide_at(out, 3));
+    _kiran_wide_mul(_kiran_wide_at(out, 2), &cosine, _kiran_wide_at(out, 4));
+    var above: *KiranWide = _kiran_wide_at(out, 1);
+    *above = sine;
+    return 0;
+}
+
+# The f32 nearest to a wide number, and 0 for -0.
+#must_use
+fn _kiran_wide_plain(x: *KiranWide): f32 {
+    var y: f32 = _kiran_wide_f32(x);
+    if (y == 0.0) { return 0.0; }
+    return y;
+}
+
+# ── around a place ────────────────────
+
+# A camera that goes around `target`, `distance` away: `yaw` to the side and `pitch` up, both in radians. What is
+# behind the limits is the controller's own.
+# rust src/render.rs: OrbitController
+struct KiranOrbit {
+    distance: f32; yaw: f32; pitch: f32; target: HVec3f;
+    min_pitch: f32; max_pitch: f32; min_distance: f32; max_distance: f32;
+    sums: i64[18];
+}
+
+# A component.
+impl KiranComponent for KiranOrbit { fn component_name(self): cstring { return "KiranOrbit"; } }
+
+# The exact values behind its yaw, its pitch and its distance.
+#inline
+fn _kiran_orbit_sum(o: *KiranOrbit, k): *KiranSum32 {
+    var p = o;
+    return p + offsetof(KiranOrbit, sums) + k * sizeof(KiranSum32);
+}
+
+# 10 away from the middle, a little above it, and nearly to the top and the bottom. It can come as near as 1 and go as
+# far as 100.
+# rust src/render.rs: OrbitController::default
+fn kiran_orbit_init(o: *KiranOrbit): i64 {
+    memset(o, 0, sizeof(KiranOrbit));
+    o.distance = 10.0;
+    o.pitch = 0.3;
+    o.min_pitch = -1.4;
+    o.max_pitch = 1.4;
+    o.min_distance = 1.0;
+    o.max_distance = 100.0;
+    return 0;
+}
+
+# Turns it so far to the side and up. An angle that is no number, or has no end, turns nothing.
+# rust src/render.rs: OrbitController::rotate
+fn kiran_orbit_rotate(o: *KiranOrbit, dyaw: f32, dpitch: f32): i64 {
+    var none: f32 = f32_from(F64_NAN);
+    o.yaw = _kiran_moving_add(_kiran_orbit_sum(o, 0), o.yaw, dyaw, none, none);
+    o.pitch = _kiran_moving_add(_kiran_orbit_sum(o, 1), o.pitch, dpitch, o.min_pitch, o.max_pitch);
+    return 0;
+}
+
+# Brings it so much nearer, or takes it away with a number below 0.
+# rust src/render.rs: OrbitController::zoom
+fn kiran_orbit_zoom(o: *KiranOrbit, delta: f32): i64 {
+    var by: f32 = -delta;
+    o.distance = _kiran_moving_add(_kiran_orbit_sum(o, 2), o.distance, by, o.min_distance, o.max_distance);
+    return 0;
+}
+
+# Puts the camera where the controller has it, and lets it look at the target.
+# rust src/render.rs: OrbitController::apply
+fn kiran_orbit_apply(o: *KiranOrbit, c: *KiranCamera): i64 {
+    var ahead: KiranWide[5];
+    var middle: *f32 = _kiran_floats_of(o);
+    var at: *f32 = _kiran_floats_of(c);
+    var far: KiranWide;
+    var x: KiranWide;
+    _kiran_ahead(o.yaw, o.pitch, &ahead);
+    _kiran_wide_set(&far, f32_to(o.distance));
+    c.target = o.target;
+    for (var i = 0; i < 3; i += 1) {
+        _kiran_wide_mul(&x, _kiran_wide_at(&ahead, i), &far);
+        var from: KiranWide;
+        _kiran_wide_set(&from, f32_to(middle[3 + i]));
+        _kiran_wide_add(&x, &x, &from);
+        at[i] = _kiran_wide_plain(&x);
+    }
+    return 0;
+}
+
+# ── free ────────────────────
+
+# A camera that flies, `speed` in a second. It looks `yaw` to the side and `pitch` up, in radians. What is behind them
+# is the controller's own.
+# rust src/render.rs: FlyController
+struct KiranFly { speed: f32; yaw: f32; pitch: f32; sums: i64[12]; at: i64[105]; }
+
+# A component.
+impl KiranComponent for KiranFly { fn component_name(self): cstring { return "KiranFly"; } }
+
+# The exact values behind its yaw and its pitch.
+#inline
+fn _kiran_fly_sum(f: *KiranFly, k): *KiranSum32 {
+    var p = f;
+    return p + offsetof(KiranFly, sums) + k * sizeof(KiranSum32);
+}
+
+# The exact place of the camera along axis i.
+#inline
+fn _kiran_fly_at(f: *KiranFly, i): *KiranSum64 {
+    var p = f;
+    return p + offsetof(KiranFly, at) + i * sizeof(KiranSum64);
+}
+
+# 10 in a second, along z.
+# rust src/render.rs: FlyController::default
+fn kiran_fly_init(f: *KiranFly): i64 {
+    memset(f, 0, sizeof(KiranFly));
+    f.speed = 10.0;
+    return 0;
+}
+
+# Turns it so far to the side and up, but not quite to the top or the bottom: 1.5 is 86 degrees. An angle that is no
+# number, or has no end, turns nothing.
+# rust src/render.rs: FlyController::rotate
+fn kiran_fly_rotate(f: *KiranFly, dyaw: f32, dpitch: f32): i64 {
+    var none: f32 = f32_from(F64_NAN);
+    f.yaw = _kiran_moving_add(_kiran_fly_sum(f, 0), f.yaw, dyaw, none, none);
+    f.pitch = _kiran_moving_add(_kiran_fly_sum(f, 1), f.pitch, dpitch, -1.5, 1.5);
+    return 0;
+}
+
+# The direction that it looks in, of length 1.
+# rust src/render.rs: FlyController::forward
+fn kiran_fly_forward(f: *KiranFly, out: *HVec3f): i64 {
+    var ahead: KiranWide[5];
+    var to: *f32 = _kiran_floats_of(out);
+    _kiran_ahead(f.yaw, f.pitch, &ahead);
+    for (var i = 0; i < 3; i += 1) { to[i] = _kiran_wide_plain(_kiran_wide_at(&ahead, i)); }
+    return 0;
+}
+
+# The direction to its right, of length 1. It is level, whatever the pitch.
+# rust src/render.rs: FlyController::right
+fn kiran_fly_right(f: *KiranFly, out: *HVec3f): i64 {
+    var s, c = ganita_f64_sincos_cr(f32_to(f.yaw));
+    out.x = _kiran_plain_f32(-c);
+    out.y = 0.0;
+    out.z = _kiran_plain_f32(s);
+    return 0;
+}
+
+# Adds a wide number to a place.
+fn _kiran_fly_add(s: *KiranSum64, x: *KiranWide): i64 {
+    _kiran_sum64_add(s, x.h);
+    _kiran_sum64_add(s, x.m);
+    return _kiran_sum64_add(s, x.l);
+}
+
+# Goes on from where the camera is, `place`, unless that is what the exact place was read as; then also from beyond
+# the last f32. Returns 0 when it is nowhere.
+fn _kiran_fly_from(f: *KiranFly, place: *f32): i64 {
+    for (var i = 0; i < 3; i += 1) {
+        var s: *KiranSum64 = _kiran_fly_at(f, i);
+        if (_kiran_f32_bits(_kiran_sum64_f32(s)) == _kiran_f32_bits(place[i])) { continue; }
+        _kiran_sum64_clear(s);
+        if (_kiran_sum64_add(s, f32_to(place[i])) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Flies for `dt` seconds: `forward`, `right` and straight `up`, 1 at full speed and below 0 the other way. The camera
+# then looks where the controller does. Returns 1, or 0 when one of the numbers is none or has no end, the camera's
+# place with them; then nothing changes.
+# rust src/render.rs: FlyController::fly
+fn kiran_fly_move(f: *KiranFly, c: *KiranCamera, forward: f32, right: f32, up: f32, dt: f32): i64 {
+    var place: *f32 = _kiran_floats_of(c);
+    var sum: f64 = f32_to(forward) + f32_to(right) + f32_to(up) + f32_to(dt) + f32_to(f.speed) + f32_to(f.yaw);
+    sum = sum + f32_to(f.pitch);
+    if (sum - sum != 0.0 || _kiran_fly_from(f, place) == 0) { return 0; }
+    var ahead: KiranWide[5];
+    var way: KiranWide;
+    var x: KiranWide;
+    var y: KiranWide;
+    _kiran_ahead(f.yaw, f.pitch, &ahead);
+    _kiran_wide_product_of(&way, f32_to(f.speed), f32_to(dt));
+    var amount: f64[3];
+    amount[0] = f32_to(forward);
+    amount[1] = f32_to(right);
+    amount[2] = f32_to(up);
+    for (var i = 0; i < 3; i += 1) {
+        var s: *KiranSum64 = _kiran_fly_at(f, i);
+        _kiran_wide_set(&y, amount[0]);
+        _kiran_wide_mul(&y, &y, &way);
+        _kiran_wide_mul(&x, &y, _kiran_wide_at(&ahead, i));
+        _kiran_fly_add(s, &x);
+        # To the right it is (-cos yaw, 0, sin yaw), and up only y.
+        var by: f64 = amount[1];
+        if (i == 0) { by = -by; }
+        if (i == 1) { by = amount[2]; }
+        _kiran_wide_set(&y, by);
+        _kiran_wide_mul(&y, &y, &way);
+        if (i != 1) { _kiran_wide_mul(&y, &y, _kiran_wide_at(&ahead, 4 - i / 2)); }
+        _kiran_fly_add(s, &y);
+        place[i] = _kiran_sum64_f32(s);
+        var there: KiranSum64 = *s;
+        _kiran_fly_add(&there, _kiran_wide_at(&ahead, i));
+        place[3 + i] = _kiran_sum64_f32(&there);
+    }
+    return 1;
+}
+
+# ── behind somebody ────────────────────
+
+# A camera that follows somebody, `offset` away from them. The larger `smoothing` is, the sooner it catches up: in a
+# second all but e^-smoothing of the way, 0.7 % with 5, whatever the frames are (C1). `at` is the controller's own.
+# rust src/render.rs: FollowController
+struct KiranFollow { offset: HVec3f; smoothing: f32; at: f64[9]; }
+
+# A component.
+impl KiranComponent for KiranFollow { fn component_name(self): cstring { return "KiranFollow"; } }
+
+# The exact place of the camera.
+#inline
+fn _kiran_follow_at(f: *KiranFollow): *KiranWide {
+    var p = f;
+    return p + offsetof(KiranFollow, at);
+}
+
+# 5 above them and 10 before.
+# rust src/render.rs: FollowController::default
+fn kiran_follow_init(f: *KiranFollow): i64 {
+    memset(f, 0, sizeof(KiranFollow));
+    f.offset.y = 5.0;
+    f.offset.z = 10.0;
+    f.smoothing = 5.0;
+    return 0;
+}
+
+# Follows for `dt` seconds whom it finds at `target`, and looks there. A time below 0, or one that is no number, moves
+# nothing. Returns 1, or 0 when a place is no number or has no end; then nothing changes.
+# rust src/render.rs: FollowController::follow
+fn kiran_follow_move(f: *KiranFollow, c: *KiranCamera, target: *HVec3f, dt: f32): i64 {
+    var place: *f32 = _kiran_floats_of(c);
+    var goal: *f32 = _kiran_floats_of(target);
+    var offset: *f32 = _kiran_floats_of(f);
+    if (_kiran_all_finite(goal, 3) == 0 || _kiran_all_finite(offset, 3) == 0) { return 0; }
+    for (var i = 0; i < 3; i += 1) {
+        # From where the camera is, unless that is what the exact place was read as.
+        var at: *KiranWide = _kiran_wide_at(_kiran_follow_at(f), i);
+        if (_kiran_f32_bits(_kiran_wide_plain(at)) == _kiran_f32_bits(place[i])) { continue; }
+        if (_kiran_all_finite(place + i, 1) == 0) { return 0; }
+        _kiran_wide_set(at, f32_to(place[i]));
+    }
+    var gone: KiranWide;
+    var left: KiranWide;
+    var time: f64 = f32_to(f.smoothing) * f32_to(dt);
+    if (time != time) { time = 0.0; }
+    _kiran_wide_decay(&left, &gone, time);
+    for (var i = 0; i < 3; i += 1) {
+        var at: *KiranWide = _kiran_wide_at(_kiran_follow_at(f), i);
+        # What is left of the place that it had, and what is gone of the way to the other one.
+        var there: KiranWide;
+        _kiran_wide_sum_of(&there, f32_to(goal[i]), f32_to(offset[i]));
+        _kiran_wide_mul(&there, &there, &gone);
+        _kiran_wide_mul(at, at, &left);
+        _kiran_wide_add(at, at, &there);
+        place[i] = _kiran_wide_plain(at);
+        place[3 + i] = goal[i];
+    }
+    return 1;
+}
+
+# --- render.cyr ---
+
+# render.cyr — what is to be drawn: pictures, meshes, and from which camera, for whatever it is that draws.
+#
+#     r.renderer_begin(&err)?;
+#     r.renderer_submit(KiranDrawCamera(camera), &err)?;
+#     r.renderer_submit(KiranDrawMesh(mesh), &err)?;
+#     r.renderer_end(&err)?;
+#
+# `r` is a KiranRenderer. The one here, KiranNullRenderer, draws nothing and remembers what it was told: for tests, and
+# for a server that has no screen. The one for a graphics card is in the bundle for rendering.
+
+# The window that a renderer draws in, and how. The title is the game's.
+# rust src/render.rs: RenderConfig, RenderConfig::json
+#derive(Serialize)
+struct KiranRenderConfig { width: u32; height: u32; vsync: bool; fullscreen: bool; title: Str; }
+
+# A window of 1280 by 720 with the name Kiran, that waits for the screen.
+# rust src/render.rs: RenderConfig::default
+fn kiran_render_config_init(c: *KiranRenderConfig): i64 {
+    c.width = 1280;
+    c.height = 720;
+    c.vsync = true;
+    c.fullscreen = false;
+    c.title = str_from("Kiran");
+    return 0;
+}
+
+# A picture on the screen: which one, where, how large, turned by so many radians, and what its colours are multiplied
+# by, red, green, blue and how solid it is.
+# rust src/render.rs: SpriteDesc, SpriteDesc::json
+#derive(Serialize, serde_floats)
+struct KiranSprite {
+    texture_id: u64; x: f32; y: f32; width: f32; height: f32; rotation: f32; color: f32[4];
+}
+
+# A mesh in the world: which one, where, as a matrix column after column, and of what material.
+# rust src/render.rs: MeshDesc, MeshDesc::json
+#derive(Serialize, serde_floats)
+struct KiranMesh { mesh_id: u64; transform: f32[16]; material_id: u64; }
+
+# A component.
+impl KiranComponent for KiranSprite { fn component_name(self): cstring { return "KiranSprite"; } }
+# A component.
+impl KiranComponent for KiranMesh { fn component_name(self): cstring { return "KiranMesh"; } }
+
+# Red, green, blue and how solid.
+struct KiranClearColor { color: f32[4]; }
+
+# Something to draw. It is a value and takes no memory.
+# rust src/render.rs: DrawCommand
+enum KiranDraw: union {
+    # Fills everything with a colour, see kiran_draw_clear.
+    KiranDrawClear(KiranClearColor) = 1;
+    KiranDrawSprite(KiranSprite) = 2;
+    KiranDrawMesh(KiranMesh) = 3;
+    # From here on the world is seen from this camera.
+    KiranDrawCamera(KiranCamera) = 4;
+}
+
+# Fills everything with this colour.
+#must_use
+fn kiran_draw_clear(red: f32, green: f32, blue: f32, solid: f32): KiranDraw {
+    var c: KiranClearColor;
+    c.color[0] = red;
+    c.color[1] = green;
+    c.color[2] = blue;
+    c.color[3] = solid;
+    return KiranDrawClear(c);
+}
+
+# What a type says to be a renderer. Each frame begins, gets what is to be drawn, and ends. Through a `dyn` it takes an
+# error from everybody, and no 0 for who doesn't ask why (L21).
+# rust src/render.rs: Renderer
+trait KiranRenderer {
+    # Gets ready to draw.
+    # rust src/render.rs: Renderer::init
+    fn renderer_start(self, config: *KiranRenderConfig, err: *KiranError): Result;
+    # A frame begins.
+    # rust src/render.rs: Renderer::begin_frame
+    fn renderer_begin(self, err: *KiranError): Result;
+    # Draws something in it.
+    # rust src/render.rs: Renderer::submit
+    fn renderer_submit(self, draw: KiranDraw, err: *KiranError): Result;
+    # The frame is over, and is shown.
+    # rust src/render.rs: Renderer::end_frame
+    fn renderer_end(self, err: *KiranError): Result;
+    # Gives back all that it has.
+    # rust src/render.rs: Renderer::shutdown
+    fn renderer_stop(self, err: *KiranError): Result;
+}
+
+# A renderer that draws nothing. To read: whether it is `ready`, how many `frames` are over, and what the last one was
+# told, `count` of the KiranDraw, see kiran_null_renderer_draw. The rest is its own.
+# rust src/render.rs: NullRenderer
+struct KiranNullRenderer { ready; frames; count; in_frame; room; draws; }
+
+# Begins without anything. It takes memory with the first thing that is drawn.
+# rust src/render.rs: NullRenderer::new, NullRenderer::default
+fn kiran_null_renderer_init(r: *KiranNullRenderer): i64 { return memset(r, 0, sizeof(KiranNullRenderer)); }
+
+# Gives the memory back.
+fn kiran_null_renderer_drop(r: *KiranNullRenderer): i64 {
+    fl_free(r.draws);
+    return kiran_null_renderer_init(r);
+}
+
+# Thing i that the last frame was told, or 0. It stays there until the next frame begins.
+# rust src/render.rs: NullRenderer::last_frame_command_count
+#must_use
+fn kiran_null_renderer_draw(r: *KiranNullRenderer, i): *KiranDraw {
+    if (i < 0 || i >= r.count) { return _kiran_as<KiranDraw>(0); }
+    return _kiran_as<KiranDraw>(r.draws + i * sizeof(KiranDraw));
+}
+
+impl KiranRenderer for KiranNullRenderer {
+    # Is ready from now on.
+    fn renderer_start(self, config: *KiranRenderConfig, err: *KiranError): Result {
+        self.ready = 1;
+        return Ok(0);
+    }
+    # Forgets the frame before.
+    fn renderer_begin(self, err: *KiranError): Result {
+        if (self.ready == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "the renderer has not been started"); }
+        self.count = 0;
+        self.in_frame = 1;
+        return Ok(0);
+    }
+    # Remembers it.
+    fn renderer_submit(self, draw: KiranDraw, err: *KiranError): Result {
+        if (self.in_frame == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "there is no frame to draw in"); }
+        if (self.count == self.room) {
+            var room = 2 * self.room + 8;
+            var more = fl_alloc(room * sizeof(KiranDraw));
+            if (more == 0) { return _kiran_fail_memory(err); }
+            memcpy(more, self.draws, self.count * sizeof(KiranDraw));
+            fl_free(self.draws);
+            self.draws = more;
+            self.room = room;
+        }
+        memcpy(self.draws + self.count * sizeof(KiranDraw), &draw, sizeof(KiranDraw));
+        self.count = self.count + 1;
+        return Ok(self.count);
+    }
+    # Counts it.
+    fn renderer_end(self, err: *KiranError): Result {
+        if (self.in_frame == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "there is no frame to end"); }
+        self.in_frame = 0;
+        self.frames = self.frames + 1;
+        return Ok(self.frames);
+    }
+    # Is not ready any more.
+    fn renderer_stop(self, err: *KiranError): Result {
+        self.ready = 0;
+        self.in_frame = 0;
+        return Ok(0);
+    }
 }
 
 # --- log.cyr ---

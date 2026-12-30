@@ -1,0 +1,234 @@
+# camera.tcyr — the camera and its matrices. What each element has to be is the oracle's to judge (camera.*, ortho.*,
+# exact.*); here it is what a game sees of it, and what comes of numbers that are none.
+
+var m: i64[9];                                             # a HMat4f, and a word behind it
+
+# Element i of the matrix, column after column.
+fn element(i): f32 {
+    var at: *f32 = _kiran_floats_of(&m);
+    return at[i];
+}
+# Whether the matrix has these 16 numbers, bit by bit.
+fn is_matrix(want: *f32): i64 {
+    for (var i = 0; i < 16; i += 1) {
+        if (_kiran_f32_bits(element(i)) != _kiran_f32_bits(want[i])) { return 0; }
+    }
+    return 1;
+}
+# Whether every element is a number that has an end, or none is a number.
+fn is_finite(): i64 { return _kiran_all_finite(&m, 16); }
+# See is_finite.
+fn is_none(): i64 {
+    for (var i = 0; i < 16; i += 1) {
+        if (_kiran_f32_bits(element(i)) != 0x7FC00000) { return 0; }
+    }
+    return 1;
+}
+# Where the matrix puts a place: number `row` of the result, before anything is divided.
+fn put(row, x: f64, y: f64, z: f64): f64 {
+    var a: f64 = f32_to(element(row)) * x + f32_to(element(4 + row)) * y;
+    return a + f32_to(element(8 + row)) * z + f32_to(element(12 + row));
+}
+# Whether two numbers are nearly the same.
+fn near(x: f64, y: f64): i64 { return f64_abs(x - y) < 0.00001; }
+
+# rust src/render.rs: camera_default_matrices, camera_custom_params, doc 65
+fn test_default() {
+    test_group("a new camera");
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    assert(c.position.x == 0.0 && c.position.y == 5.0 && c.position.z == 10.0, "is before the middle and above it");
+    assert(c.target.x == 0.0 && c.target.y == 0.0 && c.target.z == 0.0, "looks there");
+    assert(c.up.x == 0.0 && c.up.y == 1.0 && c.up.z == 0.0, "with its up on top");
+    assert(c.near == 0.1 && c.far == 1000.0, "from near to far");
+    assert(_kiran_f32_bits(c.fov_y) == 0x3F860A92 && _kiran_f32_bits(c.aspect) == 0x3FE38E39, "60 degrees, 16 to 9");
+    kiran_camera_view(&c, &m);
+    assert(is_finite() == 1 && element(0) == 1.0 && element(5) != 1.0, "has a view");
+    assert(near(put(2, 0.0, 0.0, 0.0), -f64_sqrt(125.0)) == 1, "with what it looks at before it");
+    kiran_camera_projection(&c, &m);
+    assert(element(11) == -1.0 && element(15) == 0.0 && element(5) != 1.0, "and a projection");
+    kiran_camera_move(&c, 0.0, 0.0, 5.0);
+    c.fov_y = 1.5707963267948966;
+    c.aspect = 1.0;
+    c.near = 0.01;
+    c.far = 100.0;
+    kiran_camera_view_projection(&c, &m);
+    # Looking along -z with a right angle, what is as far to the side as ahead is on the edge.
+    assert(near(put(0, 3.0, 0.0, 2.0) / put(3, 3.0, 0.0, 2.0), 1.0) == 1, "of its own");
+    assert(near(put(1, 0.0, -2.5, 0.0) / put(3, 0.0, -2.5, 0.0), -0.5) == 1, "in both directions");
+    assert(near(put(2, 0.0, 0.0, 4.99), 0.0) == 1, "0 at the near plane");
+    assert(near(put(2, 0.0, 0.0, -95.0) / put(3, 0.0, 0.0, -95.0), 1.0) == 1, "and 1 at the far one");
+    return 0;
+}
+
+# rust src/render.rs: camera_view_projection
+fn test_both() {
+    test_group("view and projection in one");
+    var c: KiranCamera;
+    # At right angles and with powers of 2 nothing is rounded, so that both ways give the same.
+    kiran_camera_init(&c);
+    kiran_camera_move(&c, 1.0, 2.0, 8.0);
+    kiran_camera_look_at(&c, 1.0, 2.0, 0.0);
+    c.near = 1.0;
+    c.far = 2.0;
+    var view: HMat4f;
+    var lens: HMat4f;
+    var want: HMat4f;
+    kiran_camera_view(&c, &view);
+    kiran_camera_projection(&c, &lens);
+    glam_mat4f_mul_mat4(&want, &lens, &view);
+    kiran_camera_view_projection(&c, &m);
+    var same = 1;
+    var at: *f32 = _kiran_floats_of(&want);
+    for (var i = 0; i < 16; i += 1) {
+        if (f32_to(element(i)) != f32_to(at[i])) { same = 0; }
+    }
+    assert(same == 1, "are one after the other");
+    return 0;
+}
+
+# A camera at (0, 5, 10) has to have a finite view, and to look along (x, y, z).
+fn looks(c: *KiranCamera, x: f64, y: f64, z: f64): i64 {
+    kiran_camera_view(c, &m);
+    if (is_finite() == 0 || near(put(0, 0.0, 5.0, 10.0), 0.0) == 0) { return 0; }
+    var ahead: f64 = put(2, x, 5.0 + y, 10.0 + z);
+    # Its three directions are of length 1 and upright to each other.
+    var a: f64 = 0.0;
+    var b: f64 = 0.0;
+    var d: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        a = a + f32_to(element(4 * k)) * f32_to(element(4 * k));
+        b = b + f32_to(element(4 * k + 1)) * f32_to(element(4 * k + 1));
+        d = d + f32_to(element(4 * k)) * f32_to(element(4 * k + 1));
+    }
+    return near(ahead, -1.0) == 1 && near(a, 1.0) == 1 && near(b, 1.0) == 1 && near(d, 0.0) == 1;
+}
+
+# rust src/render.rs: degenerate_camera_has_finite_view
+fn test_odd() {
+    test_group("odd cameras");
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    kiran_camera_look_at(&c, 0.0, 5.0, 10.0);
+    assert(looks(&c, 0.0, 0.0, -1.0) == 1, "one that is where it looks, looks along -z");
+    kiran_camera_look_at(&c, 0.0, 6.0, 10.0);
+    assert(looks(&c, 0.0, 1.0, 0.0) == 1, "one that looks up along its up");
+    kiran_camera_look_at(&c, 0.0, -20.0, 10.0);
+    assert(looks(&c, 0.0, -1.0, 0.0) == 1, "one that looks down, as on a map");
+    assert(element(0) == -1.0 && element(9) == 1.0, "turned as in 1.1.0: z goes up in the picture");
+    kiran_camera_look_at(&c, 0.0, 5.0, 0.0);
+    c.up.y = 0.0;
+    assert(looks(&c, 0.0, 0.0, -1.0) == 1, "one without an up");
+    c.up.y = f32_from(F64_INFINITY);
+    kiran_camera_view(&c, &m);
+    assert(is_none() == 1, "one with an up that has no end has no view");
+    kiran_camera_init(&c);
+    c.position.x = f32_from(F64_NAN);
+    kiran_camera_view_projection(&c, &m);
+    assert(is_none() == 1, "nor has one that is nowhere");
+    kiran_camera_init(&c);
+    c.near = f32_from(F64_NAN);
+    kiran_camera_view_projection(&c, &m);
+    assert(is_finite() == 0 && element(0) > 0.9 && element(10) != element(10),
+        "without a near plane there is no depth");
+    kiran_camera_init(&c);
+    kiran_camera_move(&c, 0.0, 0.0, 0.0);
+    kiran_camera_look_at(&c, 20000000000000000000.0, 0.0, 0.0);
+    kiran_camera_view(&c, &m);
+    # rust: along -z (C49)
+    assert(element(8) == 1.0 && element(2) == -1.0 && element(10) == 0.0, "one that looks very far");
+    return 0;
+}
+
+# What only a part of a camera is needed for, and what lies behind the matrix.
+fn test_parts() {
+    test_group("parts of it");
+    var c: KiranCamera;
+    var o: KiranOrthoCamera;
+    kiran_camera_init(&c);
+    kiran_ortho_init(&o);
+    m[8] = 0x5555555555555555;
+    c.fov_y = f32_from(F64_NAN);
+    kiran_camera_view_projection(&c, &m);
+    assert(element(0) != element(0) && element(10) < 0.0 && element(15) > 0.0, "without an angle there is a depth");
+    kiran_camera_view(&c, &m);
+    assert(is_finite() == 1, "and a view");
+    kiran_camera_projection(&c, &m);
+    assert(element(10) < 0.0 && element(1) == 0.0, "the projection as well");
+    kiran_camera_init(&c);
+    c.near = f32_from(F64_INFINITY);
+    kiran_camera_view_projection(&c, &m);
+    assert(element(14) != element(14) && element(0) > 0.9, "a near plane that is nowhere");
+    c.position.x = f32_from(F64_NAN);
+    kiran_camera_view(&c, &m);
+    kiran_ortho_projection(&o, &m);
+    assert_eq(m[8], 0x5555555555555555, "nothing is written behind the matrix");
+    return 0;
+}
+
+# rust src/render.rs: ortho_camera_from_screen, ortho_camera_centered, ortho_camera_projection_not_identity
+# rust src/render.rs: ortho_camera_default
+fn test_ortho() {
+    test_group("a flat camera");
+    var o: KiranOrthoCamera;
+    kiran_ortho_screen(&o, 800.0, 600.0);
+    assert(o.left == 0.0 && o.right == 800.0 && o.top == 0.0 && o.bottom == 600.0, "as large as the screen");
+    assert(o.near == -1.0 && o.far == 1.0, "with room before it and behind it");
+    kiran_ortho_projection(&o, &m);
+    assert(put(0, 0.0, 0.0, 0.0) == -1.0 && put(1, 0.0, 0.0, 0.0) == 1.0, "0, 0 is the upper left corner");
+    assert(near(put(0, 800.0, 600.0, 0.0), 1.0) == 1 && near(put(1, 800.0, 600.0, 0.0), -1.0) == 1, "y goes down");
+    kiran_ortho_centered(&o, 10.0, 7.5);
+    assert(o.left == -10.0 && o.right == 10.0 && o.top == 7.5 && o.bottom == -7.5, "with 0, 0 in its middle");
+    assert(o.near == -1.0 && o.far == 1.0, "and as deep");
+    kiran_ortho_projection(&o, &m);
+    var want: f32[16];
+    memset(&want, 0, 64);
+    want[0] = 0.1;
+    want[5] = 0.13333333333333333;
+    want[10] = -0.5;
+    want[14] = 0.5;
+    want[15] = 1.0;
+    assert(is_matrix(&want) == 1, "without a -0");
+    kiran_ortho_init(&o);
+    assert(o.right == 1280.0 && o.bottom == 720.0 && o.left == 0.0, "a new one");
+    kiran_ortho_projection(&o, &m);
+    assert(element(0) != 1.0 && element(5) < 0.0, "has a projection");
+    return 0;
+}
+
+# A camera is a component like any other.
+fn test_component() {
+    test_group("in a world");
+    var c: KiranCamera;
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var u, e = kiran_spawn(w, &err);
+    var o: KiranOrthoCamera;
+    kiran_camera_init(&c);
+    kiran_ortho_init(&o);
+    c.far = 77.0;
+    u, t = kiran_set(w, e, &c, &err);
+    u, t = kiran_set_resource(w, &o, &err);
+    var got: *KiranCamera = kiran_get<KiranCamera>(w, e);
+    var flat: *KiranOrthoCamera = kiran_resource<KiranOrthoCamera>(w);
+    assert(got != 0 && got.far == 77.0, "a camera on an entity");
+    assert(flat != 0 && flat.right == 1280.0, "and one of the world");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_default();
+    test_both();
+    test_odd();
+    test_parts();
+    test_ortho();
+    test_component();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

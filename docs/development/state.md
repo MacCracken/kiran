@@ -49,7 +49,21 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **4.2 Reading scenes** | done 2026-12-29 |
 | **4.3 Writing scenes, hot reload** | done 2026-12-29 |
 | **5.1 Input** | done 2026-12-29 |
-| 5.2 to M11 | — |
+| **5.2 Cameras and what they see** | done 2026-12-29 |
+| 5.3 to M11 | — |
+
+### Phase 5.2, 2026-12-29
+
+- **Cameras** (`camera.cyr`): the matrices of a camera, with perspective and flat. What lies above the line of each fraction is worked out without any error (`exact.cyr`), so that an element that is nearly 0 is right, and one that is 0 is 0.
+- **What they see** (`frustum.cyr`): boxes, and whether a camera or a matrix has them in its picture. f64s answer nearly always, with a bound for how far off they can be; where that can't tell, it is done once more without any error.
+- **What moves them** (`controllers.cyr`): around a place, free, or behind somebody. The exact value behind each number is kept from frame to frame.
+- **What is drawn** (`render.cyr`): pictures, meshes, colours and cameras as values, what a type has to do to be a renderer, and the one that only remembers. The renderer for graphics cards comes with 8.1.
+- **Looked for first**: hisab has no frustum and leaves it to kiran. Its projections have OpenGL's depth of -1 to 1, where 1.1.0 and soorat have 0 to 1, and its view matrix loses digits of the camera's place when they cancel out. katachi's camera frames one model, and bsp's frustum is flat and in fixed point. Vectors and matrices are hisab's; sines and exponentials to 159 bits are ganita's (L17). Exact products are in no library for others to call, and are noted for ganita with the exact sums (L19).
+- **Other than 1.1.0**: C1, C4, C15, C16, C18, C26, C37 to C39, C43 to C45, C49, C50 and C52. A box is asked about by the camera itself, and not only by its matrix, whose rounded elements can't tell about the very edge. A game may write a yaw or a place itself, and what is added goes on from there. A frame with a number that is none moves nothing, where 1.1.0 made the camera's place a NaN for good. A camera that is nowhere has a matrix of NaNs and hides nothing.
+- **To know**: for many boxes make one `KiranFrustum` in a frame. `kiran_box_is_visible`, which is 1.1.0's call, makes a new one for each box and takes six times as long.
+- **Found by the tests**: a camera whose near plane is a NaN wrote past its memory. A camera that flew beyond the last f32 was stuck there. At a limit a controller kept what was too much, up to half of what an f32 can tell.
+- **Tests**: 44 suites with 2,119 checks now, with all 39 Rust tests of this phase; six more references, 90 now, among them flights with turns, and boxes a hair's breadth from an edge; 14,167 answers, none wrong. One more fuzzer, in which 128,000 boxes and 1,500 flights are held against plain f64s. 330 mistakes on purpose: 53 were left. 16 of them were gaps in the tests, now closed, and five showed lines that did nothing, which are gone. The others change nothing that can be seen.
+- **Speed**, on a machine with a load of 14, against 1.1.0's last records: a camera's matrix 6.0 µs (0.1), and what 100 boxes are held against 3.8; the 100 boxes 5.2 (3.4). A step around a place takes 3.2 µs, one of flying 4.7 and one of following 2.3 (all three below 0.01). A frame with one thing in it 75 ns (19), with ten 560 (120). All but the boxes happen once in a frame, and at 60 frames a second a frame has 16,667 µs. Accepted by the maintainer (plan, §8), and on the [roadmap](roadmap.md) for after 2.0.0
 
 ### Phase 5.1, 2026-12-29
 

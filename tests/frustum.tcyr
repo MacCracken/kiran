@@ -1,0 +1,248 @@
+# frustum.tcyr — boxes, and which of them are seen. Whether a box at the very edge is told right is the oracle's to
+# judge (aabb.*); here it is what a game sees of it, and what comes of numbers that are none.
+
+var matrix: i64[8];                                        # a HMat4f
+
+# A box from its six numbers.
+fn make(b: *KiranBox, x: f32, y: f32, z: f32, a: f32, c: f32, d: f32): i64 {
+    var min: HVec3f;
+    var max: HVec3f;
+    hvec3f_set(&min, x, y, z);
+    hvec3f_set(&max, a, c, d);
+    return kiran_box_set(b, &min, &max);
+}
+# A box around a place, as large to every side.
+fn around(b: *KiranBox, x: f32, y: f32, z: f32, half: f32): i64 {
+    var center: HVec3f;
+    var size: HVec3f;
+    hvec3f_set(&center, x, y, z);
+    hvec3f_set(&size, half, half, half);
+    return kiran_box_around(b, &center, &size);
+}
+# Whether a box has these corners.
+fn is_box(b: *KiranBox, x: f32, y: f32, z: f32, a: f32, c: f32, d: f32): i64 {
+    return b.min.x == x && b.min.y == y && b.min.z == z && b.max.x == a && b.max.y == c && b.max.z == d;
+}
+# Whether a box around a place is seen: by the camera, and by its matrix. 2 when they don't agree.
+fn seen(c: *KiranCamera, x: f32, y: f32, z: f32, half: f32): i64 {
+    var b: KiranBox;
+    var f: KiranFrustum;
+    memset(&f, 0x55, sizeof(KiranFrustum));                # what was there before must not matter
+    around(&b, x, y, z, half);
+    kiran_frustum_of_camera(&f, c);
+    var by_camera = kiran_frustum_sees(&f, &b);
+    kiran_camera_view_projection(c, &matrix);
+    if (kiran_box_is_visible(&b, &matrix) != by_camera) { return 2; }
+    return by_camera;
+}
+# The matrix that changes nothing.
+fn identity(): i64 {
+    var at: *f32 = _kiran_floats_of(&matrix);
+    for (var i = 0; i < 16; i += 1) { at[i] = f32_from(f64_from(i % 5 == 0)); }
+    return 0;
+}
+
+# rust src/render.rs: aabb_contains_point, aabb_from_center, aabb_intersects, aabb_center
+fn test_boxes() {
+    test_group("boxes");
+    var a: KiranBox;
+    var b: KiranBox;
+    var at: HVec3f;
+    make(&a, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    assert(is_box(&a, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0) == 1, "from corner to corner");
+    assert(kiran_box_contains(&a, 0.5, 0.5, 0.5) == 1, "a place in it");
+    assert(kiran_box_contains(&a, 0.0, 1.0, 0.0) == 1, "and one on its edge");
+    var out = 0;
+    for (var i = 0; i < 6; i += 1) {
+        var p: f32[3];
+        for (var k = 0; k < 3; k += 1) { p[k] = 0.5; }
+        p[i / 2] = 1.5;
+        if ((i & 1) == 1) { p[i / 2] = -0.5; }
+        out = out + kiran_box_contains(&a, p[0], p[1], p[2]);
+    }
+    assert(out == 0, "one beyond any of its sides is not");
+    var none: f32 = f32_from(F64_NAN);
+    out = kiran_box_contains(&a, none, 0.5, 0.5) + kiran_box_contains(&a, 0.5, none, 0.5);
+    assert(out + kiran_box_contains(&a, 0.5, 0.5, none) == 0, "nor is what is no place");
+    make(&b, none, 0.0, 0.0, 1.0, 1.0, 1.0);
+    assert(kiran_box_contains(&b, 0.5, 0.5, 0.5) == 0 && kiran_box_intersects(&a, &b) == 0, "and a box that is none");
+
+    around(&b, 5.0, 5.0, 5.0, 1.0);
+    assert(is_box(&b, 4.0, 4.0, 4.0, 6.0, 6.0, 6.0) == 1, "around a place");
+    around(&b, 5.0, 5.0, 5.0, -1.0);
+    assert(is_box(&b, 4.0, 4.0, 4.0, 6.0, 6.0, 6.0) == 1, "with a size below 0 as well");
+
+    make(&b, 0.5, 0.5, 0.5, 1.5, 1.5, 1.5);
+    assert(kiran_box_intersects(&a, &b) == 1 && kiran_box_intersects(&b, &a) == 1, "two that share a part");
+    make(&b, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0);
+    assert(kiran_box_intersects(&a, &b) == 1 && kiran_box_intersects(&b, &a) == 1, "or only a corner");
+    make(&b, 5.0, 5.0, 5.0, 6.0, 6.0, 6.0);
+    assert(kiran_box_intersects(&a, &b) == 0, "two that don't");
+    out = 0;
+    for (var i = 0; i < 3; i += 1) {
+        # Beside each other along one axis only.
+        make(&b, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+        var side: *f32 = _kiran_box_floats(&b);
+        side[i] = 1.25;
+        side[i + 3] = 2.0;
+        out = out + kiran_box_intersects(&a, &b) + kiran_box_intersects(&b, &a);
+    }
+    assert(out == 0, "nor two that lie beside each other");
+
+    make(&b, 2.0, 4.0, 6.0, 4.0, 8.0, 10.0);
+    kiran_box_center(&b, &at);
+    assert(at.x == 3.0 && at.y == 6.0 && at.z == 8.0, "the middle");
+    var huge: f32 = f32_from(f64_parse("3e38"));
+    make(&b, huge, 0.0, -huge, huge, 0.0, -huge);
+    kiran_box_center(&b, &at);
+    # rust: an infinity (C26)
+    assert(at.x == huge && at.y == 0.0 && at.z == -huge, "also of one that is very far away");
+    var room: f32[8];
+    for (var i = 0; i < 8; i += 1) { room[i] = 7.0; }
+    kiran_box_center(&b, &room);
+    assert(room[2] == -huge && room[3] == 7.0, "nothing is written behind a place");
+    around(&room, 1.0, 1.0, 1.0, 1.0);
+    assert(room[5] == 2.0 && room[6] == 7.0, "or behind a box");
+    return 0;
+}
+
+# rust src/render.rs: aabb_visible_identity, aabb_visible_far_away, box_around_camera_is_visible
+# rust src/render.rs: box_beyond_one_plane_is_culled
+fn test_seen() {
+    test_group("what is seen");
+    var b: KiranBox;
+    var c: KiranCamera;
+    identity();
+    make(&b, -0.5, -0.5, 0.0, 0.5, 0.5, 0.5);
+    assert(kiran_box_is_visible(&b, &matrix) == 1, "where the picture itself is");
+    kiran_camera_init(&c);
+    assert(seen(&c, 0.0, 0.0, 0.0, 1.0) == 1, "what a camera looks at");
+    assert(seen(&c, 1000.5, 1000.5, 1000.5, 0.5) == 0, "not what is far behind it");
+    assert(seen(&c, 0.0, 0.0, 0.0, 500.0) == 1, "what it is in the middle of");
+    make(&b, -300.0, -1.0, -300.0, 300.0, 0.0, 300.0);
+    kiran_camera_view_projection(&c, &matrix);
+    assert(kiran_box_is_visible(&b, &matrix) == 1, "a floor that goes on past the edges");
+
+    kiran_camera_move(&c, 0.0, 0.0, 0.0);
+    kiran_camera_look_at(&c, 0.0, 0.0, -1.0);
+    assert(seen(&c, 0.0, 0.0, -10.0, 1.0) == 1, "what is ahead");
+    assert(seen(&c, 0.0, 0.0, 50.0, 1.0) == 0, "not what is behind");
+    assert(seen(&c, 0.0, 0.0, -2000.0, 1.0) == 0, "what is too far");
+    assert(seen(&c, -100.0, 0.0, -10.0, 1.0) == 0 && seen(&c, 100.0, 0.0, -10.0, 1.0) == 0, "to the sides");
+    assert(seen(&c, 0.0, -100.0, -10.0, 1.0) == 0 && seen(&c, 0.0, 100.0, -10.0, 1.0) == 0, "below or above");
+    return 0;
+}
+
+# A flat camera, and the edges of what it sees, which are at whole numbers.
+fn test_flat() {
+    test_group("a flat camera");
+    var b: KiranBox;
+    var o: KiranOrthoCamera;
+    kiran_ortho_screen(&o, 512.0, 256.0);
+    kiran_ortho_projection(&o, &matrix);
+    var f: KiranFrustum;
+    memset(&f, 0x55, sizeof(KiranFrustum));
+    make(&b, 512.0, 0.0, 0.0, 600.0, 10.0, 0.0);
+    assert(kiran_box_is_visible(&b, &matrix) == 1, "what only touches the edge is seen");
+    b.min.x = 512.0625;
+    assert(kiran_box_is_visible(&b, &matrix) == 0, "and what doesn't is not");
+    make(&b, 0.0, -10.0, 0.0, 10.0, 0.0, 0.0);
+    assert(kiran_box_is_visible(&b, &matrix) == 1, "above");
+    b.max.y = -0.0625;
+    assert(kiran_box_is_visible(&b, &matrix) == 0, "beyond that");
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    kiran_frustum_of_camera(&f, &c);
+    kiran_frustum_of_matrix(&f, &matrix);                  # and no longer of the camera
+    make(&b, 0.0, 0.0, 1.0, 10.0, 10.0, 5.0);
+    assert(kiran_frustum_sees(&f, &b) == 1, "right before it");
+    b.min.z = 1.0625;
+    assert(kiran_frustum_sees(&f, &b) == 0, "and too near");
+    return 0;
+}
+
+# What can't be told counts as seen: better to draw too much.
+fn test_odd() {
+    test_group("what can't be told");
+    var b: KiranBox;
+    var c: KiranCamera;
+    var f: KiranFrustum;
+    var none: f32 = f32_from(F64_NAN);
+    kiran_camera_init(&c);
+    kiran_frustum_of_camera(&f, &c);
+    var hidden = 0;
+    var shown = 0;
+    for (var i = 0; i < 6; i += 1) {
+        around(&b, 1000.0, 1000.0, 1000.0, 1.0);
+        hidden = hidden + kiran_frustum_sees(&f, &b);
+        var side: *f32 = _kiran_box_floats(&b);
+        side[i] = none;
+        shown = shown + kiran_frustum_sees(&f, &b);
+        side[i] = f32_from(F64_INFINITY);
+        shown = shown + kiran_frustum_sees(&f, &b);
+    }
+    assert(hidden == 0 && shown == 12, "a box with a corner that is none, or has no end");
+    around(&b, 1000.0, 1000.0, 1000.0, 1.0);
+    c.position.y = none;
+    kiran_frustum_of_camera(&f, &c);
+    assert(kiran_frustum_sees(&f, &b) == 1, "a camera that is nowhere");
+    kiran_camera_view_projection(&c, &matrix);
+    assert(kiran_box_is_visible(&b, &matrix) == 1, "and its matrix");
+    kiran_camera_init(&c);
+    c.fov_y = 0.0;
+    kiran_frustum_of_camera(&f, &c);
+    around(&b, 100.0, 0.0, 0.0, 1.0);
+    assert(kiran_frustum_sees(&f, &b) == 1, "one that is infinitely narrow");
+    around(&b, 0.0, 0.0, 2000.0, 1.0);
+    assert(kiran_frustum_sees(&f, &b) == 0, "but it still sees nothing behind it");
+    kiran_camera_init(&c);
+    c.near = 5.0;
+    c.far = 5.0;
+    kiran_frustum_of_camera(&f, &c);
+    around(&b, 0.0, 0.0, 0.0, 1.0);
+    assert(kiran_frustum_sees(&f, &b) == 1, "one that ends where it begins");
+    around(&b, 100.0, 0.0, 0.0, 1.0);
+    assert(kiran_frustum_sees(&f, &b) == 0, "also to the sides");
+    return 0;
+}
+
+# A matrix of zeros puts everything on every plane, and beyond none.
+fn test_nothing() {
+    test_group("a matrix of zeros");
+    var b: KiranBox;
+    memset(&matrix, 0, 64);
+    around(&b, 3.0, 4.0, 5.0, 1.0);
+    assert(kiran_box_is_visible(&b, &matrix) == 1, "hides nothing");
+    return 0;
+}
+
+# A box is a component like any other.
+fn test_component() {
+    test_group("in a world");
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var u, e = kiran_spawn(w, &err);
+    var b: KiranBox;
+    around(&b, 1.0, 2.0, 3.0, 1.0);
+    u, t = kiran_set(w, e, &b, &err);
+    var got: *KiranBox = kiran_get<KiranBox>(w, e);
+    assert(got != 0 && is_box(got, 0.0, 1.0, 2.0, 2.0, 3.0, 4.0) == 1, "a box on an entity");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_boxes();
+    test_seen();
+    test_flat();
+    test_odd();
+    test_nothing();
+    test_component();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
