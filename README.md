@@ -6,7 +6,7 @@
 
 > **Kiran** (Sanskrit: किरण — ray of light) — AI-native game engine for AGNOS
 
-> **Status: being ported from Rust to Cyrius, as 2.0.0.** The core is there up to cameras and animation: entities, scenes, input, and what a game draws. Where it stands is in [`state.md`](docs/development/state.md), and what comes when in the
+> **Status: being ported from Rust to Cyrius, as 2.0.0.** The core is there: entities, scenes, input, cameras, animation, a game's files, and the program `kiran`. Where it stands is in [`state.md`](docs/development/state.md), and what comes when in the
 > [port plan](docs/development/kiran-port-plan.md).
 
 Until 2.0.0, use the Rust crate: `kiran = "1"`. 1.1.0 is its last release. It stays on crates.io, and its examples and guides are in [`rust-old/`](rust-old/README.md).
@@ -84,6 +84,8 @@ kiran (engine orchestration)
 cyrius deps                                # vendors lib/, hisab included
 cyrius build src/main.cyr build/kiran
 cyrius test
+build/kiran check tests/scenes/room.cyml   # looks for mistakes in a scene
+build/kiran run tests/scenes/room.cyml     # puts it into a world, and says what is there
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the checks for all three targets.

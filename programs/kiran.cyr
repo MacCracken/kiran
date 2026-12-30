@@ -1,0 +1,210 @@
+# kiran.cyr — what the command `kiran` does. It belongs to the program and is in no bundle: src/main.cyr hands over the
+# words of the command line and writes what comes of them.
+#
+#     kiran run levels/one.cyml      loads a scene, puts it into a world, and says what is there
+#     kiran check levels/one.cyml    looks for mistakes in a scene
+#
+# Whoever calls it gets 0, or 1 when a scene can't be loaded or has mistakes, and 2 when the command line is wrong.
+
+# The version, as VERSION has it. The gate compares the two.
+#must_use
+fn _kiran_program_version(): cstring { return "1.1.0"; }
+
+# Says how the command is used.
+fn _kiran_program_usage(w: *KiranWriter): i64 {
+    _kiran_put(w, "usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there\n");
+    _kiran_put(w, "       kiran check SCENE    looks for mistakes in a scene\n");
+    _kiran_put(w, "       kiran --help         says this\n");
+    _kiran_put(w, "       kiran --version      says which kiran this is\n");
+    return _kiran_put(w, "SCENE is a CYML or a TOML file\n");
+}
+
+# Says that something is wrong, `what` and then `about`, unless that is 0. Returns `code`.
+fn _kiran_program_fails(told: *KiranWriter, what: cstring, about: cstring, code): i64 {
+    _kiran_put(told, "kiran: ");
+    _kiran_put(told, what);
+    if (about != 0) { _kiran_put(told, about); }
+    _kiran_put(told, "\n");
+    return code;
+}
+
+# Adds a whole number.
+fn _kiran_put_whole(w: *KiranWriter, n): i64 {
+    var digits: u8[24];
+    digits[fmt_int_buf(n, &digits)] = 0;
+    return _kiran_put(w, &digits);
+}
+
+# Adds an f32 as somebody reads it, by its fewest digits: 5 and not 5.0.
+fn _kiran_put_shown(w: *KiranWriter, x: f32): i64 {
+    var digits: u8[49];
+    digits[bayan_f32_to_display(_kiran_f32_bits(x), &digits)] = 0;
+    return _kiran_put(w, &digits);
+}
+
+# Adds a number of things: `1 problem`, or `2 problems`.
+fn _kiran_put_count(w: *KiranWriter, n, one: cstring, more: cstring): i64 {
+    _kiran_put_whole(w, n);
+    if (n == 1) { return _kiran_put(w, one); }
+    return _kiran_put(w, more);
+}
+
+# Says what an entity of a scene is: its id, its name, where it is, its light and its tags.
+fn _kiran_program_entity(w: *KiranWorld, entity, out: *KiranWriter): i64 {
+    var id: u8[48];
+    var t: KiranText;
+    _kiran_text_begin(&t, &id, 48);
+    _kiran_text_entity(&t, entity);
+    _kiran_put(out, "  [");
+    _kiran_put(out, &id);
+    _kiran_put(out, "] ");
+    var name: *KiranName = kiran_get<KiranName>(w, entity);
+    if (name == 0) { _kiran_put(out, "(unnamed)"); } else { _kiran_put_str(out, name.text); }
+    var place: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (place != 0) {
+        _kiran_put(out, " @ (");
+        _kiran_put_shown(out, place.position.x);
+        _kiran_put(out, ", ");
+        _kiran_put_shown(out, place.position.y);
+        _kiran_put(out, ", ");
+        _kiran_put_shown(out, place.position.z);
+        _kiran_put(out, ")");
+    }
+    var light: *KiranLight = kiran_get<KiranLight>(w, entity);
+    if (light != 0) {
+        _kiran_put(out, " light=");
+        _kiran_put_shown(out, light.intensity);
+    }
+    var tags: *KiranTags = kiran_get<KiranTags>(w, entity);
+    if (tags != 0 && vec_len(tags.list) > 0) {
+        for (var i = 0; i < vec_len(tags.list); i += 1) {
+            if (i == 0) { _kiran_put(out, " tags=["); } else { _kiran_put(out, ", "); }
+            _kiran_put_str(out, vec_get(tags.list, i));
+        }
+        _kiran_put(out, "]");
+    }
+    return _kiran_put(out, "\n");
+}
+
+# Lists the mistakes in a scene: `Ok` with how many there are, or `Err`.
+fn _kiran_program_problems(s: *KiranSceneDef, told: *KiranWriter, err: *KiranError): Result {
+    var problems = kiran_scene_check(s, default_alloc(), err)?;
+    for (var i = 0; i < vec_len(problems); i += 1) {
+        _kiran_put_str(told, vec_get(problems, i));
+        _kiran_put(told, "\n");
+    }
+    return Ok(vec_len(problems));
+}
+
+# Puts a scene into a new world and says what is there: `Ok(0)`, or `Err`. Its mistakes are told as well, and passed
+# over.
+fn _kiran_program_spawn(s: *KiranSceneDef, out: *KiranWriter, told: *KiranWriter, err: *KiranError): Result {
+    _kiran_program_problems(s, told, err)?;
+    var w: *KiranWorld = _kiran_world(kiran_world_new(err)?);
+    var t, roots = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Ok) {
+        _kiran_put(out, "Scene: ");
+        _kiran_put_str(out, s.name);
+        _kiran_put(out, "\n");
+        if (str_len(s.description) > 0) {
+            _kiran_put(out, "  ");
+            _kiran_put_str(out, s.description);
+            _kiran_put(out, "\n");
+        }
+        _kiran_put(out, "Spawned ");
+        _kiran_put_count(out, vec_len(roots), " top-level entity:\n", " top-level entities:\n");
+        for (var i = 0; i < vec_len(roots); i += 1) { _kiran_program_entity(w, vec_get(roots, i), out); }
+        _kiran_put(out, "World: ");
+        _kiran_put_count(out, kiran_entity_count(w), " live entity\n", " live entities\n");
+    }
+    kiran_world_free(w);
+    if (t == Err) { return Err(roots); }
+    return Ok(0);
+}
+
+# Says what a scene has, or what is wrong with it: `Ok` with how many mistakes there are, or `Err`.
+fn _kiran_program_look(s: *KiranSceneDef, out: *KiranWriter, told: *KiranWriter, err: *KiranError): Result {
+    var n = _kiran_program_problems(s, told, err)?;
+    if (n > 0) {
+        _kiran_put(told, "kiran: scene '");
+        _kiran_put_str(told, s.name);
+        _kiran_put(told, "' has ");
+        _kiran_put_count(told, n, " problem\n", " problems\n");
+        return Ok(n);
+    }
+    var lights = 0;
+    var tagged = 0;
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, i));
+        # What it has from its prefab counts as well (C80).
+        var from: *KiranEntityDef = _kiran_entity_def(0);
+        if (d.prefab != 0) { from = kiran_scene_prefab(s, d.prefab); }
+        lights = lights + (d.lit == 1 || (from != 0 && from.lit == 1));
+        tagged = tagged + (vec_len(d.tags) > 0 || (from != 0 && vec_len(from.tags) > 0));
+    }
+    _kiran_put(out, "Scene '");
+    _kiran_put_str(out, s.name);
+    _kiran_put(out, "' is valid.\n  Entities: ");
+    _kiran_put_whole(out, vec_len(s.entities));
+    _kiran_put(out, "\n  Lights:   ");
+    _kiran_put_whole(out, lights);
+    _kiran_put(out, "\n  Tagged:   ");
+    _kiran_put_whole(out, tagged);
+    _kiran_put(out, "\n");
+    return Ok(0);
+}
+
+# Runs or checks the scene in this file.
+fn _kiran_program_scene(path: cstring, check, out: *KiranWriter, told: *KiranWriter): i64 {
+    var err: KiranError;
+    var t, s = kiran_scene_load_file(path, &err);
+    if (t == Err) { return _kiran_program_fails(told, kiran_error_text(&err), 0, 1); }
+    var n = 0;
+    if (check == 1) { t, n = _kiran_program_look(_kiran_scene_def(s), out, told, &err); }
+    else { t, n = _kiran_program_spawn(_kiran_scene_def(s), out, told, &err); }
+    kiran_scene_free(_kiran_scene_def(s));
+    if (t == Err) { return _kiran_program_fails(told, kiran_error_text(&err), 0, 1); }
+    return n > 0;
+}
+
+# Does what the command line says, `count` C strings at `words` of which the first is the program. What it has to say
+# goes to `out`, and what is wrong to `told`. Returns the exit code.
+fn _kiran_program(count, words, out: *KiranWriter, told: *KiranWriter): i64 {
+    var f = flags_new();
+    if (f == 0) { return _kiran_program_fails(told, "out of memory", 0, 1); }
+    var help = flags_add_bool(f, 104, "help", 0, 0);
+    var version = flags_add_bool(f, 86, "version", 0, 0);
+    if (flags_parse(f, count, words) != 0) {
+        var code = flags_error(f);
+        if (code == FLAG_ERR_NOMEM) { return _kiran_program_fails(told, "out of memory", 0, 1); }
+        var what = "there is no such option: ";
+        if (code == FLAG_ERR_UNEXPECTED_VALUE) { what = "this option takes no value: "; }
+        _kiran_program_fails(told, what, flags_error_arg(f), 2);
+        _kiran_program_usage(told);
+        return 2;
+    }
+    var many = flags_positional_count(f);
+    var command: cstring = "";
+    if (many > 0) { command = flags_positional(f, 0); }
+    if (flags_get_bool(f, help) == 1 || streq(command, "help") == 1) {
+        _kiran_program_usage(out);
+        return 0;
+    }
+    if (flags_get_bool(f, version) == 1) {
+        _kiran_put(out, "kiran ");
+        _kiran_put(out, _kiran_program_version());
+        _kiran_put(out, "\n");
+        return 0;
+    }
+    var check = streq(command, "check");
+    if (check == 0 && streq(command, "run") == 0) {
+        if (many > 0) { _kiran_program_fails(told, "there is no such command: ", command, 2); }
+        _kiran_program_usage(told);
+        return 2;
+    }
+    if (many != 2) {
+        _kiran_program_usage(told);
+        return 2;
+    }
+    return _kiran_program_scene(flags_positional(f, 1), check, out, told);
+}

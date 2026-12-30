@@ -370,7 +370,7 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **5.2 Cameras and what they see** (2026-12-29), what moves them, and what is to be drawn, for whatever it is that draws. A box is asked about by the camera itself, and by a matrix. *C1, C4, C15, C16, C18, C26, C37 to C39, C43 to C45, C49, C50, C52*
 - [x] **5.3 Animation and gizmos** (2026-12-29): which animation plays and how one goes over into the next, shapes that show what a game knows. One that plays once ends, and the next one begins with its blend (the maintainer, [ADR 012](../adr/012-animations-that-end-and-begin.md)). *C6, C7, C13, C78, C79*
 - [x] **5.4 Profiler and assets** (2026-12-29): how long frames take and the systems in them; a game's files with their kinds, sizes and changes, read a few in each frame; and the steps that prepare them. The two steps for textures write a line into the log, as in 1.1.0; hada takes them over in its release 0.6.0. *C30, C31, C35, C46 to C48*
-- [ ] **5.5 The `kiran` program.**
+- [x] **5.5 The `kiran` program** (2026-12-29): `kiran run` and `kiran check` for CYML and TOML, on the stdlib's `args` and `flags`; and 1.1.0's tests that use the core's parts together. *C80*
 
 ### M6 — Physics (878 lines, 81 tests)
 

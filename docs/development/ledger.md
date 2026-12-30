@@ -19,7 +19,7 @@
 | 5.2, done | 39 of 39 | 49 of 49 |  |  |  |
 | 5.3, done | 22 of 22 | 32 of 32 |  |  |  |
 | 5.4, done | 41 of 41 | 58 of 58 |  |  |  |
-| 5.5 | 0 of 25 |  |  |  |  |
+| 5.5, done | 25 of 25 |  |  |  |  |
 | 6.1 | 0 of 49 | 0 of 43 |  |  |  |
 | 6.2 | 0 of 2 |  |  |  |  |
 | 6.3 | 0 of 21 | 0 of 21 |  |  |  |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 57 of 119 | 0 of 8 |  |
-| **All** | 382 of 751 | 422 of 897 | 57 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 407 of 751 | 422 of 897 | 57 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -791,36 +791,36 @@
 | `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 | `tests/clock.tcyr:204` |
 | `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 | `tests/clock.tcyr:204` |
 | `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:233` |
-| `tests/cli.rs` | `check_counts_children` | 5.5 |  |
-| `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 |  |
-| `tests/cli.rs` | `run_reports_live_entities` | 5.5 |  |
-| `tests/cli.rs` | `missing_file_is_an_error` | 5.5 |  |
-| `tests/cli.rs` | `deep_nesting_does_not_crash` | 5.5 |  |
-| `tests/integration.rs` | `scene_load_spawn_query` | 5.5 |  |
-| `tests/integration.rs` | `world_lifecycle_spawn_despawn` | 5.5 |  |
-| `tests/integration.rs` | `clock_drives_fixed_updates` | 5.5 |  |
-| `tests/integration.rs` | `input_state_multi_frame` | 5.5 |  |
-| `tests/integration.rs` | `null_renderer_full_frame` | 5.5 |  |
-| `tests/integration.rs` | `event_bus_cross_system` | 5.5 |  |
-| `tests/integration.rs` | `scene_and_world_resources` | 5.5 |  |
-| `tests/integration.rs` | `scene_toml_roundtrip` | 5.5 |  |
-| `tests/integration.rs` | `input_serde_roundtrip` | 5.5 |  |
-| `tests/integration.rs` | `stress_spawn_despawn_respawn` | 5.5 |  |
-| `tests/integration.rs` | `has_component_integration` | 5.5 |  |
-| `tests/integration.rs` | `mouse_button_edge_triggers_multi_frame` | 5.5 |  |
-| `tests/integration.rs` | `game_loop_simulation` | 5.5 |  |
-| `tests/integration.rs` | `scheduler_scene_input_combined` | 5.5 |  |
-| `tests/integration.rs` | `reload_diff_integration` | 5.5 |  |
-| `tests/integration.rs` | `entity_from_id_integration` | 5.5 |  |
+| `tests/cli.rs` | `check_counts_children` | 5.5 | `tests/program.tcyr:58` |
+| `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 | `tests/program.tcyr:93` |
+| `tests/cli.rs` | `run_reports_live_entities` | 5.5 | `tests/program.tcyr:58` |
+| `tests/cli.rs` | `missing_file_is_an_error` | 5.5 | `tests/program.tcyr:93` |
+| `tests/cli.rs` | `deep_nesting_does_not_crash` | 5.5 | `tests/program.tcyr:144` |
+| `tests/integration.rs` | `scene_load_spawn_query` | 5.5 | `tests/integration.tcyr:68` |
+| `tests/integration.rs` | `world_lifecycle_spawn_despawn` | 5.5 | `tests/integration.tcyr:158` |
+| `tests/integration.rs` | `clock_drives_fixed_updates` | 5.5 | `tests/integration.tcyr:256` |
+| `tests/integration.rs` | `input_state_multi_frame` | 5.5 | `tests/integration.tcyr:286` |
+| `tests/integration.rs` | `null_renderer_full_frame` | 5.5 | `tests/integration.tcyr:330` |
+| `tests/integration.rs` | `event_bus_cross_system` | 5.5 | `tests/integration.tcyr:226` |
+| `tests/integration.rs` | `scene_and_world_resources` | 5.5 | `tests/integration.tcyr:68` |
+| `tests/integration.rs` | `scene_toml_roundtrip` | 5.5 | `tests/integration.tcyr:101` |
+| `tests/integration.rs` | `input_serde_roundtrip` | 5.5 | `tests/integration.tcyr:286` |
+| `tests/integration.rs` | `stress_spawn_despawn_respawn` | 5.5 | `tests/integration.tcyr:158` |
+| `tests/integration.rs` | `has_component_integration` | 5.5 | `tests/integration.tcyr:158` |
+| `tests/integration.rs` | `mouse_button_edge_triggers_multi_frame` | 5.5 | `tests/integration.tcyr:286` |
+| `tests/integration.rs` | `game_loop_simulation` | 5.5 | `tests/integration.tcyr:256` |
+| `tests/integration.rs` | `scheduler_scene_input_combined` | 5.5 | `tests/integration.tcyr:363` |
+| `tests/integration.rs` | `reload_diff_integration` | 5.5 | `tests/integration.tcyr:139` |
+| `tests/integration.rs` | `entity_from_id_integration` | 5.5 | `tests/integration.tcyr:159` |
 | `tests/integration.rs` | `soorat_renderer_full_data_flow` | 8.1 |  |
 | `tests/integration.rs` | `soorat_renderer_scene_to_sprites` | 8.1 |  |
 | `tests/integration.rs` | `soorat_re_exports_complete` | 8.1 | not carried |
 | `tests/integration.rs` | `material_to_uniforms` | 8.1 |  |
 | `tests/integration.rs` | `draw_params_re_exported` | 8.1 | not carried |
-| `tests/integration.rs` | `scene_save_roundtrip` | 5.5 |  |
-| `tests/integration.rs` | `scene_instance_as_child` | 5.5 |  |
-| `tests/integration.rs` | `bundle_integration` | 5.5 |  |
-| `tests/integration.rs` | `game_state_machine_integration` | 5.5 |  |
+| `tests/integration.rs` | `scene_save_roundtrip` | 5.5 | `tests/integration.tcyr:101` |
+| `tests/integration.rs` | `scene_instance_as_child` | 5.5 | `tests/integration.tcyr:68` |
+| `tests/integration.rs` | `bundle_integration` | 5.5 | `tests/integration.tcyr:159` |
+| `tests/integration.rs` | `game_state_machine_integration` | 5.5 | `tests/integration.tcyr:363` |
 
 ## Public items
 

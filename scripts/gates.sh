@@ -10,6 +10,7 @@
 #   ledger    scripts/ledger.py: nothing of 1.1.0 is missing that is due
 #   oracle    exact arithmetic, the references by two methods, faults planted in them, and the judge that `truth` uses
 #   dist      dist/ is current, and a program in a project of its own can use it, on every target, with logging and without
+#   program   the program `kiran` does what tests/program.txt says, on every target
 #   coverage  the suites enter at least 80 % of the public functions
 #   bench     every tests/*.bcyr runs. How fast is for whoever reads it, on a quiet machine
 #   truth     the port's own answers (tests/answers.cyr) against the oracle, and the same ones on every target
@@ -43,7 +44,7 @@ part_hygiene() {
     done
     cyrius build src/main.cyr "$OUT/kiran" > "$OUT/build.log" 2>&1 || { tail -5 "$OUT/build.log"; bad "the program does not build"; }
     ! grep 'warning:' "$OUT/build.log" || bad "warnings in the program"
-    "$OUT/kiran" > "$OUT/kiran.log" 2>&1 || bad "the program does not run"
+    [ "$("$OUT/kiran" --version)" = "kiran $(cat VERSION)" ] || bad "the program does not run, or has another version than VERSION"
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
     # What is compiled here gets the library's modules by [build], and the bundle by [lib].
     diff <(listed lib) <(listed build) || bad "[lib] and [build] of cyrius.cyml name other modules"
@@ -85,6 +86,7 @@ consumer() { # consumer <name> <how to run> <more stdlib modules> [flags...]: te
     [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "there is no such entity: 3v1" ] || bad "a program with dist/kiran.cyr goes wrong $*"
 }
 part_dist() {
+    ! grep -q '_kiran_program' dist/kiran.cyr || bad "the program is in the bundle"
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib"; }
     consumer plain "" ""
     consumer logging "" ', "sakshi"' -D KIRAN_LOGGING
@@ -92,6 +94,29 @@ part_dist() {
     if have qemu-aarch64; then consumer aarch64 qemu-aarch64 "" --aarch64; on="$on, aarch64"; fi
     if have wine; then wine_ready; consumer windows wine "" --win; on="$on, Windows"; fi
     echo "dist/ is current, and a program can use it on $on"
+}
+part_program() {
+    session x86_64 ""
+    local on="x86_64"
+    if have qemu-aarch64; then session aarch64 qemu-aarch64 --aarch64; on="$on, aarch64"; fi
+    if have wine; then wine_ready; session Windows wine --win; on="$on, Windows"; fi
+    echo "$(grep -c '^\$ kiran' tests/program.txt) command lines, the same on $on"
+}
+session() { # session <target> <how to run> [flag of the target]: calls what tests/program.txt calls, and compares
+    local line code
+    # shellcheck disable=SC2086 # nothing, or a flag; nothing, or a command; and the words of a line
+    cyrius build ${3:-} src/main.cyr "$OUT/kiran.exe" > "$OUT/program.log" 2>&1 || { tail -5 "$OUT/program.log"; bad "the program does not build on $1"; }
+    ! grep 'warning:' "$OUT/program.log" || bad "warnings in the program on $1"
+    grep '^\$ kiran' tests/program.txt | while IFS= read -r line; do
+        printf '\n%s\n' "$line"
+        # shellcheck disable=SC2086
+        $2 "$OUT/kiran.exe" ${line#??kiran} < /dev/null 2>&1
+        code=$?
+        echo "[$code]"
+    done > "$OUT/program.said"                       # no pipe: wine leaves servers behind that would hold it open
+    tr -d '\r' < "$OUT/program.said" > "$OUT/program.told"
+    diff <(tail -n +3 tests/program.txt) "$OUT/program.told" | head -8 | grep . && bad "the program says something else on $1"
+    return 0
 }
 part_coverage() {
     cyrius coverage --exec --min 80 > "$OUT/coverage.log" 2>&1 || { tail -5 "$OUT/coverage.log"; bad "less than 80 % of the functions are entered"; }
@@ -197,7 +222,7 @@ part_fuzz() {
 }
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene ledger dist truth elf bounds aarch64 pe coverage bench fuzz oracle)
+[ $# -gt 0 ] || PARTS=(hygiene ledger dist program truth elf bounds aarch64 pe coverage bench fuzz oracle)
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }
 done

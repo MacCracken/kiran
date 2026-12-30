@@ -70,13 +70,15 @@ def on(macro, code):
 
 # (part, what is planted, [(file, old text or None for a new file, new text)], what the gate has to say)
 FAULTS = [
-    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "oracle", "elf", "bounds", "aarch64", "pe", "truth", "coverage", "bench", "fuzz")),
+    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "program", "oracle", "elf", "bounds", "aarch64", "pe", "truth", "coverage", "bench", "fuzz")),
     ("hygiene", "an edited file in lib/", [("lib/hisab.cyr", "\n", "\n# edited\n")], "=== lock: FAILED"),
     ("hygiene", "a badly formatted line", [("src/main.cyr", "    alloc_init();", "      alloc_init();")], "format of src/main.cyr"),
-    ("hygiene", "a line that is too long", [("src/main.cyr", "# Prints that line;", "#" + " long" * 25 + "\n# Prints that line;")], "lint of src/main.cyr"),
+    ("hygiene", "a line that is too long", [("src/main.cyr", "# Says what the program", "#" + " long" * 25 + "\n# Says what the program")], "lint of src/main.cyr"),
     ("hygiene", "a function without a comment", [("src/main.cyr", "var r = main();", "fn idle() { return 0; }\n\nvar r = main();")], "without a comment"),
-    ("hygiene", "a warning in the program", [("src/main.cyr", "# Prints that line;", ONE + "# Prints that line;"), ("src/main.cyr", "    return 0;", "    one();\n    return 0;")], "warnings in the program"),
-    ("hygiene", "a program that ends with an error", [("src/main.cyr", "    return 0;", "    return 3;")], "does not run"),
+    ("hygiene", "a warning in the program", [("src/main.cyr", "# Says what the program", ONE + "# Says what the program"), ("src/main.cyr", "    args_init();", "    args_init();\n    one();")], "warnings in the program"),
+    ("hygiene", "a program with another version", [("programs/kiran.cyr", 'cstring { return "', 'cstring { return "9')], "another version than VERSION"),
+    ("program", "another word in what the program says", [("programs/kiran.cyr", '" live entity\\n"', '" living entity\\n"')], "says something else on x86_64"),
+    ("program", "another exit code", [("programs/kiran.cyr", "return n > 0;", "return 0;")], "says something else on x86_64"),
     ("hygiene", "a link to a file that is not there", [("CONTRIBUTING.md", "## Setup", "[here](docs/nowhere.md)\n\n## Setup")], "there is no docs/nowhere.md"),
     ("hygiene", "a link to a heading that is not there", [("CONTRIBUTING.md", "## Setup", "[here](README.md#nowhere)\n\n## Setup")], "has no heading #nowhere"),
     ("hygiene", "a module that tests do not get", [("cyrius.cyml", '    "src/log.cyr",\n]', "]")], "name other modules"),

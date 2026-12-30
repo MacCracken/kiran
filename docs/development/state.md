@@ -25,6 +25,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 9 | Can a scene file say how somebody is turned and how large? | 2026-12-29: yes, as in ayatsuri's files: `turn = [0, 0, 1, 60]` and `size = [2, 2, 2]` ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). 1.1.0's scenes can't, and a saved one would have lost both |
 | 10 | An animation that is to play once plays for ever in 1.1.0. Does it stop at its end? | 2026-12-29: yes, and it stays in its last pose. The game says how long it is ([ADR 012](../adr/012-animations-that-end-and-begin.md), C78; ayatsuri's R7) |
 | 11 | When one animation goes over into another, when does the new one begin? | 2026-12-29: when the blend begins, and no longer when it is over ([ADR 012](../adr/012-animations-that-end-and-begin.md), C79) |
+| 12 | Does `kiran check` count the lights and tags that entities have from a prefab? | 2026-12-29: yes, so its numbers are those of the game (C80) |
 
 ## Port progress
 
@@ -54,7 +55,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **5.2 Cameras and what they see** | done 2026-12-29 |
 | **5.3 Animation and gizmos** | done 2026-12-29 |
 | **5.4 Profiler and assets** | done 2026-12-29 |
-| 5.5 to M11 | — |
+| **5.5 The `kiran` program** | done 2026-12-29 |
+| M6 to M11 | — |
+
+### Phase 5.5, 2026-12-29
+
+With it **M5 is done, and the core is complete**: `kiran check` and `kiran run` work on CYML and TOML scenes, and salai's three modules, `scene`, `world` and `render`, are there.
+
+- **The program** (`programs/kiran.cyr`, `src/main.cyr`): `kiran run` loads a scene, puts it into a world and says what is there, as in 1.1.0; it plays no game. `kiran check` looks for mistakes. What the program does is in no bundle, so a game carries none of it. `cyrius distlib` puts the modules of `[build]` into a bundle as well as those of `[lib]`, so its file is in neither list.
+- **Looked for first**: the stdlib reads the words of a command line (`args`, `flags`), and does so here. hada, katachi and ayatsuri say what is wrong behind their name, and give 2 for a wrong command line; kiran does the same.
+- **Other than 1.1.0**: C80. `run` tells a scene's mistakes as well; 1.1.0 wrote some of them into its log, which its program showed. `--help` and `--version` are there as before, in kiran's own words.
+- **The version** stands in `programs/kiran.cyr` as in `VERSION`, and the gate compares the two. Until M11 it is 1.1.0.
+- **A new gate, `program`**: it calls the program with the 21 command lines of `tests/program.txt`, on three targets, and compares every character and the exit code.
+- **Tests**: 54 suites with 2,587 checks now, with all 25 Rust tests of this phase: five of the program and 20 that use the core's parts together. 178 mistakes on purpose in the program: 23 were left. Six were gaps, now closed; the gate `program` sees four of the others, and the rest change nothing that can be seen.
 
 ### Phase 5.4, 2026-12-29
 

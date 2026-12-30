@@ -1,0 +1,421 @@
+# integration.tcyr — parts of kiran used together, as a game does it: scenes in a world, with a clock, input, events,
+# systems, states and a renderer.
+
+var err: *KiranError = 0;
+
+struct Damage { target; amount: f32; }
+struct Death { entity; }
+struct Ticks { n; }
+# Damage is an event.
+impl KiranComponent for Damage { fn component_name(self): cstring { return "Damage"; } }
+# So is Death.
+impl KiranComponent for Death { fn component_name(self): cstring { return "Death"; } }
+# Ticks is a resource.
+impl KiranComponent for Ticks { fn component_name(self): cstring { return "Ticks"; } }
+
+# A new world.
+fn world(): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    if (t == Err) { return _kiran_world(0); }
+    return _kiran_world(w);
+}
+# A scene in TOML, or 0.
+fn load(text: cstring): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+# Puts one into the world, below `parent` or below nobody. Returns the vec of those at its top.
+fn put_below(w: *KiranWorld, text: cstring, parent): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, roots = kiran_scene_spawn(w, s, parent, default_alloc(), err);
+    kiran_scene_free(s);
+    if (t == Err) { return 0; }
+    return roots;
+}
+# See put_below.
+fn put(w: *KiranWorld, text: cstring): i64 { return put_below(w, text, KIRAN_ENTITY_NONE); }
+# Whether an entity is called this.
+fn named(w: *KiranWorld, entity, want: cstring): i64 {
+    var n: *KiranName = kiran_get<KiranName>(w, entity);
+    return n != 0 && str_eq_cstr(n.text, want) == 1;
+}
+# Names an entity.
+fn name(w: *KiranWorld, entity, text: cstring): i64 {
+    var n: KiranName;
+    if (kiran_name_init(&n, str_from(text)) == 0) { return 0; }
+    var t, v = kiran_set(w, entity, &n, err);
+    return t == Ok;
+}
+# Where an entity is along x.
+fn x_of(w: *KiranWorld, entity): f64 {
+    var p: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (p == 0) { return F64_NAN; }
+    return f32_to(p.position.x);
+}
+# Puts it somewhere along x.
+fn move_to(w: *KiranWorld, entity, x: f32): i64 {
+    var p: KiranTransform;
+    kiran_transform_init(&p);
+    p.position.x = x;
+    var t, v = kiran_set(w, entity, &p, err);
+    return t == Ok;
+}
+
+# rust tests/integration.rs: scene_load_spawn_query, scene_and_world_resources, scene_instance_as_child
+fn test_scenes() {
+    test_group("scenes in a world");
+    var w: *KiranWorld = world();
+    var roots = put(w, "name = \"Integration Test\"\ndescription = \"Cross-module test scene\"\n"
+      + "[[entities]]\nname = \"Hero\"\nposition = [5.0, 0.0, 3.0]\ntags = [\"player\", \"controllable\"]\n"
+      + "[[entities]]\nname = \"Torch\"\nposition = [0.0, 2.0, 0.0]\nlight_intensity = 0.8\n"
+      + "[[entities]]\nname = \"Boulder\"\nposition = [10.0, 0.0, -5.0]\n");
+    assert(kiran_entity_count(w) == 3 && vec_len(roots) == 3, "three of them");
+    var hero = vec_get(roots, 0);
+    var tags: *KiranTags = kiran_get<KiranTags>(w, hero);
+    assert(named(w, hero, "Hero") == 1 && x_of(w, hero) == 5.0 && kiran_tags_has(tags, str_from("player")) == 1,
+      "a hero");
+    var torch: *KiranLight = kiran_get<KiranLight>(w, vec_get(roots, 1));
+    assert(torch.intensity == 0.8, "a torch");
+    var boulder = vec_get(roots, 2);
+    assert(kiran_has<KiranLight>(w, boulder) == 0 && kiran_has<KiranTags>(w, boulder) == 0, "and a stone");
+    var c: KiranClock;
+    kiran_clock_init(&c);
+    var t, v = kiran_clock_set_timestep(&c, 1.0 / 120.0, err);
+    t, v = kiran_set_resource(w, &c, err);
+    put(w, "name = \"Resource Test\"\n[[entities]]\nname = \"Player\"\nposition = [0.0, 0.0, 0.0]\n");
+    assert(kiran_entity_count(w) == 4 && kiran_resource<KiranClock>(w).timestep == 1.0 / 120.0,
+      "a clock stays as it is");
+    var child = "name = \"Child Scene\"\n[[entities]]\nname = \"Bullet\"\nposition = [1.0, 0.0, 0.0]\n";
+    var below = put_below(w, child, hero);
+    assert(vec_len(below) == 1 && kiran_entity_count(w) == 5, "a scene below somebody");
+    var bullet = vec_get(below, 0);
+    assert(named(w, bullet, "Bullet") == 1 && kiran_get<KiranParent>(w, bullet).entity == hero, "hangs on them");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust tests/integration.rs: scene_toml_roundtrip, scene_save_roundtrip
+fn test_saving() {
+    test_group("scenes that are written");
+    var s: *KiranSceneDef = load("name = \"Roundtrip\"\ndescription = \"Testing serialization\"\n"
+      + "[[entities]]\nname = \"A\"\nposition = [1.0, 2.0, 3.0]\nlight_intensity = 0.5\ntags = [\"tag1\"]\n"
+      + "[[entities]]\nname = \"B\"\n");
+    var t, text = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(t == Ok, "a scene is written");
+    kiran_scene_free(s);
+    s = load(str_cstr(text));
+    assert(str_eq_cstr(s.name, "Roundtrip") == 1 && vec_len(s.entities) == 2, "and read again");
+    var a: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, 0));
+    var b: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, 1));
+    assert(a.lit == 1 && a.light_intensity == 0.5 && b.lit == 0 && vec_len(b.tags) == 0, "with all that it had");
+    kiran_scene_free(s);
+    var w: *KiranWorld = world();
+    var roots = put(w, "name = \"Save Test\"\n[[entities]]\nname = \"Player\"\nposition = [1.0, 2.0, 3.0]\n"
+      + "tags = [\"hero\"]\n[[entities]]\nname = \"Light\"\nposition = [0.0, 10.0, 0.0]\nlight_intensity = 1.5\n");
+    var formats: i64[2];
+    formats[0] = KIRAN_SCENE_TOML;
+    formats[1] = KIRAN_SCENE_CYML;
+    var right = 1;
+    for (var i = 0; i < 2; i += 1) {
+        t, text = kiran_scene_save(w, roots, str_from("Save Test"), formats[i], default_alloc(), err);
+        right = right & (t == Ok);
+        var u, again = kiran_scene_load(str_data(text), str_len(text), formats[i], err);
+        right = right & (u == Ok);
+        s = _kiran_scene_def(again);
+        a = _kiran_entity_def(vec_get(s.entities, 0));
+        right = right & (vec_len(s.entities) == 2 && str_eq_cstr(a.name, "Player") == 1 && vec_len(a.tags) == 1);
+        right = right & (a.position[1] == 2.0 && _kiran_entity_def(vec_get(s.entities, 1)).light_intensity == 1.5);
+        kiran_scene_free(s);
+    }
+    assert(right == 1, "a world as well, in both formats");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust tests/integration.rs: reload_diff_integration
+fn test_update() {
+    test_group("a scene that has changed");
+    var w: *KiranWorld = world();
+    var roots = put(w, "name = \"Reload Test\"\n[[entities]]\nname = \"Player\"\nposition = [0.0, 0.0, 0.0]\n"
+      + "[[entities]]\nname = \"Enemy\"\nposition = [10.0, 0.0, 0.0]\n");
+    var player = vec_get(roots, 0);
+    var enemy = vec_get(roots, 1);
+    var s: *KiranSceneDef = load("name = \"Reload Test\"\n[[entities]]\nname = \"Player\"\nposition = [5.0, 0.0, 0.0]\n"
+      + "[[entities]]\nname = \"NPC\"\nposition = [20.0, 0.0, 0.0]\n");
+    var t, many = kiran_scene_update(w, s, roots, default_alloc(), err);
+    assert(t == Ok && many == 2 && vec_len(roots) == 2 && kiran_entity_count(w) == 2, "two, as before");
+    assert(vec_get(roots, 0) == player && x_of(w, player) == 5.0 && named(w, player, "Player") == 1, "one has moved");
+    assert(kiran_is_alive(w, enemy) == 0 && named(w, vec_get(roots, 1), "NPC") == 1, "one has gone and one has come");
+    kiran_scene_free(s);
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust tests/integration.rs: world_lifecycle_spawn_despawn, stress_spawn_despawn_respawn, has_component_integration
+# rust tests/integration.rs: entity_from_id_integration, bundle_integration
+fn test_entities() {
+    test_group("entities");
+    var w: *KiranWorld = world();
+    var t, a = kiran_spawn(w, err);
+    var u, b = kiran_spawn(w, err);
+    var v, c = kiran_spawn(w, err);
+    assert(name(w, a, "A") == 1 && name(w, b, "B") == 1 && name(w, c, "C") == 1, "three with names");
+    var x = 0;
+    t, x = kiran_despawn(w, b, err);
+    assert(kiran_entity_count(w) == 2 && kiran_has<KiranName>(w, b) == 0, "one goes with its name");
+    assert(named(w, a, "A") == 1 && named(w, c, "C") == 1, "the others keep theirs");
+    t, x = kiran_spawn(w, err);
+    assert(kiran_entity_index(x) == kiran_entity_index(b) && kiran_entity_generation(x) == 1,
+      "its place is used again");
+    assert(kiran_is_alive(w, kiran_entity(kiran_entity_index(b), 1)) == 1 && kiran_is_alive(w, b) == 0,
+      "by somebody else");
+    assert(kiran_has<KiranName>(w, x) == 0 && kiran_has<KiranTransform>(w, x) == 0, "who has nothing yet");
+    name(w, x, "test");
+    assert(kiran_has<KiranName>(w, x) == 1 && kiran_has<KiranTransform>(w, x) == 0, "a name");
+    move_to(w, x, 0.0);
+    assert(kiran_has<KiranName>(w, x) == 1 && kiran_has<KiranTransform>(w, x) == 1, "and a place");
+    var old: KiranName;
+    assert(kiran_remove<KiranName>(w, x, &old) == 1 && kiran_name_drop(&old) >= 0, "the name is taken away");
+    assert(kiran_has<KiranName>(w, x) == 0 && kiran_has<KiranTransform>(w, x) == 1, "and the place stays");
+    kiran_world_free(w);
+    # A bundle.
+    w = world();
+    t, a = kiran_spawn(w, err);
+    var bundle: KiranBundle;
+    var n: KiranName;
+    var p: KiranTransform;
+    kiran_bundle_init(&bundle);
+    var right = kiran_name_init(&n, str_from("Bundled"));
+    kiran_transform_init(&p);
+    p.position.x = 5.0;
+    t, x = kiran_bundle_with(&bundle, &n, err);
+    right = right & (t == Ok);
+    t, x = kiran_bundle_with(&bundle, &p, err);
+    right = right & (t == Ok);
+    t, x = kiran_bundle_apply(&bundle, w, a, err);
+    assert(right == 1 && t == Ok && named(w, a, "Bundled") == 1 && x_of(w, a) == 5.0, "all at once");
+    kiran_bundle_drop(&bundle);
+    kiran_world_free(w);
+    # Many.
+    w = world();
+    var all = vec_new();
+    right = 1;
+    for (var i = 0; i < 500; i += 1) {
+        t, x = kiran_spawn(w, err);
+        right = right & name(w, x, "entity") & move_to(w, x, f32_from(f64_from(i)));
+        vec_push(all, x);
+    }
+    assert(right == 1 && kiran_entity_count(w) == 500, "five hundred");
+    for (var i = 0; i < 500; i += 2) { t, x = kiran_despawn(w, vec_get(all, i), err); }
+    assert(kiran_entity_count(w) == 250, "every other one goes");
+    for (var i = 0; i < 250; i += 1) {
+        t, x = kiran_spawn(w, err);
+        right = right & (kiran_entity_generation(x) == 1 && name(w, x, "recycled") == 1);
+    }
+    assert(right == 1 && kiran_entity_count(w) == 500, "and all places are used again");
+    for (var i = 1; i < 500; i += 2) { right = right & (x_of(w, vec_get(all, i)) == f64_from(i)); }
+    assert(right == 1, "while the others stay where they are");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust tests/integration.rs: event_bus_cross_system
+fn test_events() {
+    test_group("events from one system to the next");
+    var w: *KiranWorld = world();
+    var own: KiranEvents;
+    var right = kiran_events_init(&own);
+    var t, v = kiran_set_resource(w, &own, err);
+    var e: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var d: Damage;
+    d.target = 1;
+    d.amount = 50.0;
+    t, v = kiran_publish(e, &d, err);
+    d.target = 2;
+    d.amount = 100.0;
+    t, v = kiran_publish(e, &d, err);
+    var many = kiran_drain<Damage>(e);
+    for (var i = 0; i < many; i += 1) {
+        var hit: *Damage = kiran_drained<Damage>(e, i);
+        if (hit.amount >= 100.0) {
+            var gone: Death;
+            gone.entity = hit.target;
+            t, v = kiran_publish(e, &gone, err);
+        }
+    }
+    assert(right == 1 && many == 2 && kiran_drain<Damage>(e) == 0, "two are hit");
+    assert(kiran_drain<Death>(e) == 1 && kiran_drained<Death>(e, 0).entity == 2, "and one doesn't survive it");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust tests/integration.rs: clock_drives_fixed_updates, game_loop_simulation
+fn test_loop() {
+    test_group("a game that goes on");
+    var c: KiranClock;
+    kiran_clock_init(&c);
+    var steps = 0;
+    for (var i = 0; i < 6; i += 1) {
+        kiran_clock_tick(&c, 1.0 / 60.0);
+        while (kiran_clock_consume(&c) == 1) { steps = steps + 1; }
+    }
+    assert(steps == 6 && c.frame == 6 && c.elapsed == 0.1, "six frames are six steps and a tenth of a second");
+    var w: *KiranWorld = world();
+    kiran_clock_init(&c);
+    var t, v = kiran_set_resource(w, &c, err);
+    var own: KiranEvents;
+    var right = kiran_events_init(&own);
+    t, v = kiran_set_resource(w, &own, err);
+    var roots = put(w, "name = \"Game Loop Test\"\n[[entities]]\nname = \"Player\"\nposition = [0.0, 0.0, 0.0]\n");
+    var player = vec_get(roots, 0);
+    for (var i = 1; i <= 10; i += 1) {
+        kiran_clock_tick(kiran_resource_mut<KiranClock>(w), 1.0 / 60.0);
+        var p: *KiranTransform = kiran_get<KiranTransform>(w, player);
+        p.position.x = p.position.x + 1.0;
+        right = right & (x_of(w, player) == f64_from(i));
+    }
+    assert(right == 1 && kiran_resource<KiranClock>(w).frame == 10 && x_of(w, player) == 10.0, "ten frames");
+    kiran_world_free(w);
+    return 0;
+}
+
+# rust tests/integration.rs: input_state_multi_frame, mouse_button_edge_triggers_multi_frame, input_serde_roundtrip
+fn test_input() {
+    test_group("input over several frames");
+    var i: KiranInput;
+    kiran_input_init(&i);
+    var t, v = kiran_input_process(&i, KiranKeyPressed(KIRAN_KEY_W), err);
+    t, v = kiran_input_process(&i, KiranKeyPressed(KIRAN_KEY_SPACE), err);
+    assert(kiran_is_key_just_pressed(&i, KIRAN_KEY_W) == 1 && kiran_is_key_pressed(&i, KIRAN_KEY_SPACE) == 1,
+      "two keys");
+    kiran_input_clear_frame(&i);
+    t, v = kiran_input_process(&i, KiranKeyReleased(KIRAN_KEY_SPACE), err);
+    assert(kiran_is_key_pressed(&i, KIRAN_KEY_W) == 1 && kiran_is_key_just_pressed(&i, KIRAN_KEY_W) == 0,
+      "one is held");
+    assert(kiran_is_key_just_released(&i, KIRAN_KEY_SPACE) == 1, "and one let go");
+    kiran_input_clear_frame(&i);
+    t, v = kiran_input_process(&i, kiran_mouse_moved(640.0, 360.0), err);
+    t, v = kiran_input_process(&i, KiranMousePressed(KIRAN_MOUSE_LEFT), err);
+    var x, y = kiran_mouse_position(&i);
+    var left = kiran_is_mouse_button_just_pressed(&i, KIRAN_MOUSE_LEFT) == 1
+    && kiran_is_mouse_button_pressed(&i, KIRAN_MOUSE_LEFT) == 1;
+    assert(x == 640.0 && y == 360.0 && left, "the mouse");
+    kiran_input_clear_frame(&i);
+    assert(kiran_is_mouse_button_just_pressed(&i, KIRAN_MOUSE_LEFT) == 0
+      && kiran_is_mouse_button_pressed(&i, KIRAN_MOUSE_LEFT) == 1,
+      "is held");
+    t, v = kiran_input_process(&i, KiranMouseReleased(KIRAN_MOUSE_LEFT), err);
+    assert(kiran_is_mouse_button_just_released(&i, KIRAN_MOUSE_LEFT) == 1
+      && kiran_is_mouse_button_pressed(&i, KIRAN_MOUSE_LEFT) == 0,
+      "and let go");
+    kiran_input_drop(&i);
+    var right = 1;
+    for (var k = 0; k < 3; k += 1) {
+        var e: KiranInputEvent = KiranKeyPressed(KIRAN_KEY_W);
+        if (k == 1) { e = kiran_mouse_moved(100.0, 200.0); }
+        if (k == 2) { e = kiran_mouse_scrolled(0.0, -3.0); }
+        var sb = str_builder_new();
+        KiranInputEvent_to_json(&e, sb);
+        var back = KiranInputEvent_from_json_str(str_cstr(str_builder_build(sb)));
+        right = right & (back != 0 && memeq(back, &e, sizeof(KiranInputEvent)) == 1);
+    }
+    assert(right == 1, "events as JSON, and the same again");
+    return 0;
+}
+
+# rust tests/integration.rs: null_renderer_full_frame
+fn test_renderer() {
+    test_group("a frame that is drawn");
+    var own: KiranNullRenderer;
+    var c: KiranRenderConfig;
+    var camera: KiranCamera;
+    kiran_null_renderer_init(&own);
+    kiran_render_config_init(&c);
+    kiran_camera_init(&camera);
+    var r: dyn KiranRenderer = &own;
+    var t, v = r.renderer_start(&c, err);
+    t, v = r.renderer_begin(err);
+    t, v = r.renderer_submit(kiran_draw_clear(0.1, 0.1, 0.2, 1.0), err);
+    t, v = r.renderer_submit(KiranDrawCamera(camera), err);
+    t, v = r.renderer_end(err);
+    assert(t == Ok && own.frames == 1 && own.count == 2, "a colour and a camera");
+    t, v = r.renderer_stop(err);
+    assert(t == Ok && own.ready == 0, "and no more");
+    kiran_null_renderer_drop(&own);
+    return 0;
+}
+
+# A frame begins.
+fn tick(w: *KiranWorld, e: *KiranError): i64 {
+    kiran_clock_tick(kiran_resource_mut<KiranClock>(w), 1.0 / 60.0);
+    return 0;
+}
+# What was pressed is over.
+fn forget(w: *KiranWorld, e: *KiranError): i64 {
+    kiran_input_clear_frame(kiran_resource_mut<KiranInput>(w));
+    return 0;
+}
+
+# rust tests/integration.rs: scheduler_scene_input_combined, game_state_machine_integration
+fn test_systems() {
+    test_group("systems and states");
+    var w: *KiranWorld = world();
+    var roots = put(w, "name = \"Scheduler Integration\"\n"
+      + "[[entities]]\nname = \"Player\"\nposition = [0.0, 0.0, 0.0]\n");
+    var c: KiranClock;
+    var i: KiranInput;
+    kiran_clock_init(&c);
+    kiran_input_init(&i);
+    var t, v = kiran_input_process(&i, KiranKeyPressed(KIRAN_KEY_W), err);
+    t, v = kiran_set_resource(w, &c, err);
+    t, v = kiran_set_resource(w, &i, err);
+    var s: KiranScheduler;
+    var right = kiran_scheduler_init(&s);
+    t, v = kiran_scheduler_add_fn(&s, "clock_tick", KIRAN_STAGE_INPUT, &tick, err);
+    t, v = kiran_scheduler_add_fn(&s, "input_clear", KIRAN_STAGE_INPUT, &forget, err);
+    for (var n = 0; n < 5; n += 1) {
+        t, v = kiran_scheduler_run(&s, w, err);
+        right = right & (t == Ok);
+    }
+    assert(right == 1 && kiran_resource<KiranClock>(w).frame == 5, "five frames");
+    assert(kiran_is_key_just_pressed(kiran_resource<KiranInput>(w), KIRAN_KEY_W) == 0,
+      "in which a key was pressed once");
+    assert(kiran_is_alive(w, vec_get(roots, 0)) == 1, "and the player is still there");
+    kiran_scheduler_drop(&s);
+    var m: KiranStates;
+    right = kiran_states_init(&m);
+    t, v = kiran_states_add_named(&m, "menu", err);
+    var playing = 0;
+    t, playing = kiran_states_add_named(&m, "playing", err);
+    assert(right == 1 && streq(kiran_states_name(&m), "menu") == 1, "it begins with the menu");
+    t, v = kiran_states_go(&m, playing, err);
+    t, v = kiran_states_apply(&m, w, err);
+    assert(streq(kiran_states_name(&m), "playing") == 1, "and then it is played");
+    kiran_states_drop(&m);
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_scenes();
+    test_saving();
+    test_update();
+    test_entities();
+    test_events();
+    test_loop();
+    test_input();
+    test_renderer();
+    test_systems();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
