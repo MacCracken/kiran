@@ -48,18 +48,23 @@ part_hygiene() {
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
     # What is compiled here gets the library's modules by [build], and the bundle by [lib].
     diff <(listed lib) <(listed build) || bad "[lib] and [build] of cyrius.cyml name other modules"
-    diff <({ listed lib; { listed lib.physics; listed lib.physics-3d; } | sort -u; } | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is in no bundle, or in the core and another one"
-    # Those of the bundles for physics are named by the suites and the answers themselves.
-    named lib.physics tests/physics tests/physics_logging tests/answers.cyr
-    named lib.physics-3d tests/physics_3d tests/answers_3d.cyr
+    diff <({ listed lib; for f in $(sed -n 's/^\[\(lib\..*\)\]$/\1/p' cyrius.cyml); do listed "$f"; done | sort -u; } | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is in no bundle, or in the core and another one"
+    # Those of the other bundles are named by the suites and the answers themselves.
+    named "lib.physics" tests/physics tests/physics_logging
+    named "lib.physics lib.fluids" tests/answers.cyr
+    named "lib.physics-3d" tests/physics_3d tests/answers_3d.cyr
+    named "lib.fluids" tests/fluids
+    named "lib.physics lib.fluids lib.fluid-bodies" tests/fluid_bodies
+    named "lib.physics-3d lib.fluids lib.fluid-bodies" tests/fluid_bodies_3d
     python3 scripts/doc_links.py || bad "links"
 }
-named() { # named <section> <files, or folders of suites>...: whether each of them names the modules of this section
-    local s=$1 f
+named() { # named <sections> <files, or folders of suites>...: whether each of them names the modules of these sections
+    local s=$1 f one
     shift
     for f in "$@"; do
         [ ! -d "$f" ] || f="$f/test.cyml"
-        diff <(listed "$s") <(sed -n 's/^include "\(src\/.*\)"$/\1/p; s/^ *"..\/..\/\(src\/.*\)",$/\1/p' "$f") || bad "$f and [$s] name other modules"
+        # shellcheck disable=SC2086 # sections have no spaces
+        diff <(for one in $s; do listed "$one"; done) <(sed -n 's/^include "\(src\/.*\)"$/\1/p; s/^ *"..\/..\/\(src\/.*\)",$/\1/p' "$f") || bad "$f and [$s] name other modules"
     done
 }
 # What cyrius lint objects to, but for a #derive that is too long: there is no way to break one (L26 of the plan).
@@ -82,29 +87,30 @@ consumer() { # consumer <program> <what it says> <how to run> <more stdlib modul
     local d="$OUT/consumer" program=$1 says=$2 how=$3 leaf leaves
     # hisab comes with kiran, and brings what it needs itself: dist/kiran.deps lists only what is needed besides.
     leaves="\"syscalls\"$4"
-    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus*.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
+    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
     cp "tests/$program.cyr" "$d/main.cyr"
     (cd "$d" && cyrius deps) > "$OUT/consumer.log" 2>&1 || { tail -3 "$OUT/consumer.log"; bad "the consumer's dependencies"; }
-    cp lib/hisab.cyr lib/impetus*.cyr dist/*.cyr "$d/lib/"
+    cp lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr dist/*.cyr "$d/lib/"
     shift 4
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "$program.cyr does not build with dist/ $*"; }
     ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in $program.cyr with dist/ $*"
     # shellcheck disable=SC2086 # nothing, or a command
     [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "$says" ] || bad "$program.cyr goes wrong with dist/ $*"
 }
-consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one with the core alone, and two with physics
+consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one with the core alone, and with each bundle
     consumer consumer "there is no such entity: 3v1" "$@"
     consumer consumer_physics "a ball rests on a floor" "$@"
     consumer consumer_physics_3d "a ball rests on a floor" "$@"
+    consumer consumer_fluids "a ball floats" "$@"
 }
 part_dist() {
     ! grep -q '_kiran_program' dist/kiran.cyr || bad "the program is in the bundle"
-    # `cyrius distlib --all` writes those for physics and then says that they do not compile: it tries them without
-    # the core and impetus. Whether they do with them is what the programs here find out.
+    # `cyrius distlib --all` writes those behind the core and then says that they do not compile: it tries them without
+    # the core and what they stand on. Whether they do with them is what the programs here find out.
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib --all"; }
     consumers "" ""
     consumers "" ', "sakshi"' -D KIRAN_LOGGING

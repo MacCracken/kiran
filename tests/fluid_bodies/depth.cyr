@@ -1,0 +1,56 @@
+# depth.cyr — how deep things float, and that water rights them, for depth.tcyr here and in ../fluid_bodies_3d. A
+# suite says itself how a place is turned: lean.
+
+include "tests/fluid_bodies/sea.cyr"
+
+var fast: f64 = 0.0;                                       # how fast it was at the most while `mean` looked
+# How much of it is under water in the mean of so many steps.
+fn mean(e, steps): f64 {
+    var sum: f64 = 0.0;
+    fast = 0.0;
+    for (var i = 0; i < steps; i += 1) {
+        if ((go(1) & look(e)) == 0) { return F64_NAN; }
+        sum = sum + f32_to(wet(e).under) / f64_from(steps);
+        if (f64_abs(state.linear_velocity.y) > fast) { fast = f64_abs(state.linear_velocity.y); }
+    }
+    return sum;
+}
+
+# How deep things float: by their weight, whether they push the water or not.
+fn test_depth() {
+    test_group("how deep");
+    new_sea(0.8);
+    go(20);
+    ball(0.7, 0.5);
+    var e = put();
+    go(90);
+    assert(near(mean(e, 30), 0.5, 0.04), "half as heavy as water, half of it is under");
+    assert(fast < 0.25 && state.position.x > 0.2 && state.position.x < 1.0, "and it lies there");
+    var weight: f64 = 1000.0 * 9.81 * f32_to(wet(e).volume);
+    assert(wet(e).submerged == true && near(f32_to(wet(e).buoyancy_force[1]), weight * f32_to(wet(e).under), 0.01)
+      && wet(e).buoyancy_force[0] == 0.0 && wet(e).buoyancy_force[2] == 0.0, "lifted by what the water there weighs");
+    kiran_despawn(world, e, err);
+    crate(0.4, 0.2, 0.2, 0.8);
+    says.calm = true;
+    e = put();
+    go(40);
+    # It goes up and down in 2π · √(0.32 m / g), which are 68 steps.
+    assert(near(mean(e, 68), 0.8, 0.03), "or four fifths, for one that is calm");
+}
+
+# A plank that stands in the water falls over, and lies flat.
+fn test_righted() {
+    test_group("righted");
+    new_sea(0.8);
+    crate(0.65, 0.4, 0.1, 0.4);
+    says.calm = true;
+    lean(1.1);
+    var e = put();
+    var right = go(5) & look(e);
+    var axes: f64[9];
+    _kiran_motion_axes(state, &axes);
+    var before: f64 = f64_abs(axes[4]);
+    right = right & go(120) & look(e);
+    _kiran_motion_axes(state, &axes);
+    assert(right == 1 && before < 0.6 && f64_abs(axes[4]) > 0.99, "a plank lies flat after a while");
+}

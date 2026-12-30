@@ -1,0 +1,165 @@
+# afloat.tcyr — things that float, in three dimensions: all that ../fluid_bodies/afloat.cyr has, in deep water, and
+# what turns about more than one axis.
+
+include "tests/fluid_bodies/afloat.cyr"
+
+# How deep the pool is.
+const DEEP = 0.8;
+
+# Lets the body whose state was looked at turn this fast around z.
+fn spin(by: f64): i64 {
+    state.angular_velocity = ImVec3_new(0.0, 0.0, by);
+    return 0;
+}
+# How fast it turns.
+fn spun(): f64 { return state.angular_velocity.z; }
+
+# A crate of 10, 20 and 30 cm to each side stands on each of its three kinds of sides.
+fn test_sides() {
+    test_group("which side is up");
+    var right = 1;
+    var q: f64 = 0.5;
+    for (var i = 0; i < 3; i += 1) {
+        new_sea(0.0);
+        kiran_body_dynamic(body);
+        kiran_body_place_init(place, 0.6, 0.5, 0.4);
+        kiran_collider_box(shape, 0.1, 0.2, 0.3);
+        filled(0.048, 0.5);
+        if (i == 1) { place.rotation = ImQuat_new(q, q, q, q); }                 # x is up
+        if (i == 2) { place.rotation = ImQuat_new(0.0 - q, 0.0 - q, 0.0 - q, q); }                                # z is
+        var e = put();
+        drop(0.55, 0.5, 1000.0);
+        right = right & hold() & look(e);
+        var high: f64 = 0.2;
+        if (i == 1) { high = 0.1; }
+        if (i == 2) { high = 0.3; }
+        right = right & near(f32_to(wet(e).under), (high + 0.05) / (2.0 * high), 0.000001);
+        var s: ImVec3 = state.angular_velocity;
+        right = right & near(s.x, 0.0, 0.000001) & near(s.y, 0.0, 0.000001) & near(s.z, 0.0, 0.000001);
+    }
+    assert(right == 1, "it is as deep as it is high that way");
+    # Down is to the front, and it stands on its largest side.
+    new_sea(0.0);
+    water.config.gravity = PvVec3_new(0.0, 0.0, 10.0);
+    kiran_body_place_init(place, 0.6, 0.5, 0.4);
+    kiran_collider_box(shape, 0.3, 0.2, 0.1);
+    filled(0.048, 0.5);
+    var e = put();
+    drop(0.55, 0.5, 1000.0);
+    right = hold() & look(e);
+    assert(right == 1 && near(f32_to(wet(e).under), 0.75, 0.000001) && wet(e).buoyancy_force[2] < 0.0
+      && wet(e).buoyancy_force[1] == 0.0, "or to the front, if that is down");
+}
+
+# The level is that of eight sides, whichever way is up.
+fn test_eight() {
+    test_group("eight sides");
+    var right = 1;
+    for (var i = 0; i < 5; i += 1) {
+        new_sea(0.0);
+        ball(0.6, 0.5);
+        put();
+        var up: f64[3];
+        up[0] = 0.0;
+        up[1] = 1.0;
+        up[2] = 0.0;
+        if (i == 1) { up[0] = 1.0; up[1] = 0.0; }
+        if (i == 2) { up[0] = 0.48; up[1] = 0.64; up[2] = 0.6; }
+        if (i == 3) { up[0] = 0.0; up[1] = 0.0; up[2] = -1.0; }
+        if (i == 4) { up[0] = 0.8; up[1] = -0.6; }
+        # Two directions square to it, turned by a sixteenth from those that the code has, wherever these are.
+        var p: KiranPouring;
+        for (var k = 0; k < 3; k += 1) { p.along[k] = up[k]; }
+        _kiran_tap_across(&p, 0);
+        var code = _kiran_floaters_begin(world, water, err);
+        var o: *KiranFloater = _kiran_floater_at(water, 0);
+        for (var n = 0; n < 16; n += 1) {
+            var sin, cos = ganita_f64_sincos_cr(0.39269908169872414 * f64_from(n) + 0.19634954084936207);
+            var high: f64 = 0.01 * f64_from(n);
+            var at: f64[3];
+            for (var k = 0; k < 3; k += 1) {
+                at[k] = o.middle[k] + 0.3 * (cos * p.across[k] + sin * p.over[k]) + high * up[k];
+            }
+            var a: *PvFluidParticle = drop(at[0], at[1], 1000.0);
+            a.position.z = at[2];
+            a.velocity = PvVec3_new(up[0], up[1], up[2]);
+        }
+        right = right & (code == 0) & (_kiran_floater_look(water, o, &up, 0) == 1) & (o.sides == 255) & (o.near == 16);
+        # Of the two drops to a side the higher one counts: those at 1, 3 ... 15 cm, or 2, 4 ... 14 and 15 cm.
+        var level: f64 = _kiran_floater_level(water, o);
+        right = right & (level > 0.05 + 0.079999) & (level < 0.05 + 0.0887501);
+        for (var k = 0; k < 3; k += 1) { right = right & near(o.current[k], up[k], 0.000001); }
+    }
+    assert(right == 1, "each of them counts once");
+}
+
+# A drop that is pushed to the front, by a crate that comes from behind.
+fn test_front() {
+    test_group("to the front");
+    new_sea(0.0);
+    crate(0.5, 0.2, 0.2, 0.5);
+    var e = put();
+    look(e);
+    state.linear_velocity.z = 2.0;
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
+    water.config.dt = 0.000001;
+    var a: *PvFluidParticle = drop(0.6, 0.5, 1000.0);
+    a.position.z = 0.55;
+    var code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_touch(water);
+    var o: *KiranFloater = _kiran_floater_at(water, 0);
+    assert(code == 0 && near(a.position.z, 0.6, 0.00001) && near(a.velocity.z, 2.0, 0.000001)
+      && near(o.paid[2], -2.0, 0.000001), "for which it pays");
+    # One that is turned: by 3, 4 and 5 around y, so that its front is to the right.
+    kiran_despawn(world, e, err);
+    kiran_fluid_clear(water);
+    crate(0.5, 0.2, 0.2, 0.5);
+    place.rotation = ImQuat_new(0.0, 0.31622776601683794, 0.0, 0.9486832980505138);
+    put();
+    a = drop(0.6 + 0.15 * 0.6, 0.5, 1000.0);
+    a.position.z = 0.4 + 0.15 * 0.8;
+    code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_touch(water);
+    assert(code == 0 && near(a.position.x, 0.6 + 0.2 * 0.6, 0.00001) && near(a.position.z, 0.4 + 0.2 * 0.8, 0.00001),
+      "the way that it is turned");
+}
+
+# What the axes of a body are, and how fast its points are.
+fn test_axes() {
+    test_group("axes");
+    var s: ImBodyState;
+    memset(&s, 0, sizeof(ImBodyState));
+    s.rotation = ImQuat_new(0.5, 0.5, 0.5, 0.5);           # x to y, y to z, z to x
+    var axes: f64[9];
+    _kiran_motion_axes(&s, &axes);
+    var right = 1;
+    for (var k = 0; k < 9; k += 1) {
+        var want: f64 = 0.0;
+        if (k == 1 || k == 5 || k == 6) { want = 1.0; }
+        right = right & (axes[k] == want);
+    }
+    assert(right == 1, "a third of a turn");
+    s.linear_velocity = ImVec3_new(1.0, 2.0, 3.0);
+    s.angular_velocity = ImVec3_new(0.0, 0.0, 2.0);
+    var fast: f64[3];
+    _kiran_motion_speed(&s, 1.0, 0.0, 5.0, &fast);
+    assert(fast[0] == 1.0 && fast[1] == 4.0 && fast[2] == 3.0, "a point that is taken around");
+    s.angular_velocity = ImVec3_new(3.0, 5.0, 0.0);
+    _kiran_motion_speed(&s, 0.0, 1.0, 2.0, &fast);
+    assert(fast[0] == 11.0 && fast[1] == -4.0 && fast[2] == 6.0, "about any axis");
+}
+
+# The harness.
+fn main() {
+    test_all();
+    test_axes();
+    test_sides();
+    test_eight();
+    test_front();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

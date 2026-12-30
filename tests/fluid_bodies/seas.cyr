@@ -1,0 +1,230 @@
+# seas.cyr — random worlds with water, taps and things that float, for the fuzzers here and in ../fluid_bodies_3d.
+# What must hold at all times: each drop is somewhere inside the walls, each tap has no more than it may, a flow says
+# when it goes wrong, and no memory is left behind. A fuzzer says itself how deep its water may be: DEPTH.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var water: *KiranFluid = 0;
+var broken = 0;                                            # a drop has a speed that is no number
+
+var state = 88172645463325252;
+# The next random word (Marsaglia's xorshift).
+fn next(): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return state;
+}
+# A whole number from 0 to below n.
+fn upto(n): i64 { return (next() >> 1) % n; }
+# A number from -size to size.
+fn some(size: f64): f64 { return size * (f64_from(upto(2000001)) - 1000000.0) / 1000000.0; }
+# The same, but now and then one that is none, or far too large.
+fn any(size: f64): f32 {
+    match upto(24) {
+        0 => { return f32_from(F64_NAN); }
+        1 => { return f32_from(F64_INFINITY); }
+        2 => { return f32_from(some(1.0) * 1000000000000000000000000000000.0); }
+        3 => { return 0.0; }
+        _ => { }
+    }
+    return f32_from(some(size));
+}
+
+# A new world with water.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    if (upto(8) > 0) { t, v = kiran_physics_start(world, 0, err); }
+    var f: KiranFluid;
+    var deep: f64 = 0.0;
+    if (upto(2) == 1) { deep = DEPTH; }
+    t, v = kiran_fluid_pool(&f, PvVec3_new(-0.5, -0.5, 0.0), PvVec3_new(0.5, 0.5, deep), 0.1, 0, err);
+    t, v = kiran_fluid_fill(&f, PvVec3_new(-0.5, -0.5, 0.0), PvVec3_new(0.5, some(0.3), deep), err);
+    if (upto(16) == 0) {
+        kiran_fluid_free(&f);
+        t, v = kiran_fluid_water_2d(&f, err);
+    }
+    t, v = kiran_set_resource(world, &f, err);
+    water = kiran_resource_mut<KiranFluid>(world);
+    if (upto(8) > 0) { t, v = kiran_fluid_carry(world, err); }
+    return t == Ok;
+}
+
+# Gives an entity a tap.
+fn some_tap(e): i64 {
+    var m: KiranFluidMaterial;
+    var tap: KiranFluidEmitter;
+    kiran_fluid_material(&m, &PV_FLUID_MATERIAL_OIL);
+    kiran_fluid_emitter_init(&tap, &m);
+    kiran_fluid_emitter_rate(&tap, any(200.0));
+    kiran_fluid_emitter_velocity(&tap, any(3.0), any(3.0), any(3.0));
+    kiran_fluid_emitter_spread(&tap, any(4.0));
+    kiran_fluid_emitter_most(&tap, upto(40) - 2);
+    if (upto(8) == 0) { tap.active = false; }
+    var t, v = kiran_set(world, e, &tap, err);
+    return t == Ok;
+}
+
+# Gives an entity a place.
+fn some_place(e): i64 {
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, any(0.6), any(0.6), any(0.6));
+    kiran_transform_size(&at, any(2.0), any(2.0), any(2.0));
+    at.rotation.x = any(1.0);
+    at.rotation.w = any(1.0);
+    var t, v = kiran_set(world, e, &at, err);
+    return t == Ok;
+}
+
+# Makes an entity something that floats, or sinks.
+fn some_thing(e): i64 {
+    var f: KiranFluidBody;
+    kiran_fluid_body_init(&f, any(0.02));
+    kiran_fluid_body_drag(&f, any(2.0));
+    kiran_fluid_body_calm(&f, upto(2) == 1);
+    var t, v = kiran_set(world, e, &f, err);
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(world);
+    if (p == 0) { return t == Ok; }
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    match upto(4) {
+        0 => { kiran_body_fixed(&b); }
+        1 => { kiran_body_kinematic(&b); }
+        _ => { kiran_body_dynamic(&b); }
+    }
+    kiran_body_place_init(&at, some(0.6), some(0.6), some(0.3));
+    match upto(5) {
+        0 => { kiran_collider_ball(&c, 0.01 + f64_abs(some(0.2))); }
+        1 => { kiran_collider_capsule(&c, f64_abs(some(0.2)), 0.01 + f64_abs(some(0.2))); }
+        2 => {
+            var from: ImVec3 = ImVec3_new(some(0.2), some(0.2), 0.0);
+            kiran_collider_segment(&c, from, ImVec3_new(some(0.2), some(0.2), 0.0));
+        }
+        3 => {
+            var points: f64[12];
+            for (var i = 0; i < 12; i += 1) { points[i] = some(0.2); }
+            if (kiran_collider_hull(&c, &points, 4) == 0) { return 0; }
+        }
+        _ => { kiran_collider_box(&c, 0.01 + f64_abs(some(0.2)), 0.01 + f64_abs(some(0.2)), 0.1); }
+    }
+    if (upto(2) == 1) { kiran_collider_offset(&c, some(0.2), some(0.2), 0.0); }
+    if (upto(2) == 1) { kiran_collider_mass(&c, 0.001 + f64_abs(some(20.0))); }
+    t, v = kiran_physics_register(p, e, &b, &at, &c, err);
+    kiran_collider_drop(&c);
+    t, v = kiran_set(world, e, &at, err);
+    return t == Ok;
+}
+
+# Whether all is as it must be.
+fn right(): i64 {
+    var low: PvVec3 = water.config.bounds_min;
+    var high: PvVec3 = water.config.bounds_max;
+    if (water.count < 0 || water.count > water.room) { return 0; }
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        # What a tap has just made outside goes to the wall with the first step, which comes at once.
+        var within = p.position.x >= low.x && p.position.x <= high.x && p.position.y >= low.y && p.position.y <= high.y;
+        if (within == false) { return 0; }
+        # A flow that is too short for a step doesn't notice one that is broken.
+        if (broken == 0 && f64_is_finite(p.velocity.x + p.velocity.y + p.velocity.z) == 0) { return 0; }
+    }
+    var q: KiranQuery;
+    kiran_query<KiranFluidEmitter>(world, &q);
+    while (kiran_query_next(&q) == 1) {
+        var e: *KiranFluidEmitter = kiran_query_get<KiranFluidEmitter>(&q);
+        if (e.alive < 0 || e.poured < 0) { return 0; }
+    }
+    return 1;
+}
+
+# Does something with the world. Returns whether all is right afterwards.
+fn act(): i64 {
+    var t = Ok;
+    var v = 0;
+    var e = kiran_entity(upto(8), 0);
+    if (kiran_is_alive(world, e) == 0) {
+        t, e = kiran_spawn(world, err);
+        if (t == Err) { return 0; }
+    }
+    match upto(12) {
+        0 => { some_tap(e); }
+        1 => { some_place(e); }
+        2 => { some_thing(e); }
+        3 => { kiran_fluid_remove(water, upto(100) - 5); }
+        4 => { if (upto(8) == 0) { kiran_fluid_clear(water); } }
+        5 => { water.config.gravity = PvVec3_new(some(10.0), some(10.0), some(10.0)); }
+        6 => { if (upto(4) == 0) { t, v = kiran_despawn(world, e, err); } }
+        7 => {
+            if (upto(20) == 0 && water.count > 0) {
+                var p: *PvFluidParticle = kiran_fluid_particle(water, upto(water.count));
+                p.velocity = PvVec3_new(F64_NAN, 0.0, 0.0);
+            }
+        }
+        _ => { }
+    }
+    broken = 0;
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        broken = broken | (p.velocity.x != p.velocity.x);
+    }
+    # Now and then memory is short.
+    var short = upto(4) == 0;
+    if (short == 1) { fl_fail_after(upto(12)); }
+    t, v = kiran_fluid_flow(world, f64_abs(some(0.03)), err);
+    fl_fail_after(-1);
+    if (t == Err && (v == KIRAN_ERR_OUT_OF_MEMORY || broken == 1)) {
+        # Drops that have just come out wait for their first step, and one that is broken stays so.
+        flows = flows + 1;
+        return new_world();
+    }
+    if (t == Err || (broken == 1 && v > 0)) {
+        println(kiran_error_text(err));
+        return 0;
+    }
+    if (kiran_resource<KiranPhysics>(world) != 0) { t, v = kiran_physics_step(world, err); }
+    return right();
+}
+var flows = 0;                                             # how many went wrong, as they should
+
+# Begins with water and fills it, with memory for so many requests only: what has been got goes back.
+fn begin_short(): i64 {
+    for (var n = 0; n < 24; n += 1) {
+        var f: KiranFluid;
+        fl_fail_after(n);
+        var t, v = kiran_fluid_pool(&f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.5, 0.5, 0.0), 0.1, 0, err);
+        if (t == Ok) { t, v = kiran_fluid_fill(&f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.5, 0.3, 0.0), err); }
+        if (t == Ok) { t, v = kiran_fluid_advance(&f, err); }
+        if (t == Err) { flows = flows + 1; }
+        fl_fail_after(-1);
+        kiran_fluid_free(&f);
+    }
+    return 0;
+}
+
+# Plays with a few worlds.
+fn play(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var well = 1;
+    var before = fl_live_count();
+    for (var i = 0; i < 12 && well == 1; i += 1) {
+        well = new_world();
+        for (var k = 0; k < 60 && well == 1; k += 1) { well = act(); }
+        if (well == 0) {
+            print("world ", 6);
+            fmt_int(i);
+            println(" is not as it must be");
+        }
+    }
+    kiran_world_free(world);
+    begin_short();
+    assert(well == 1, "all is as it must be");
+    assert(flows > 5, "some flows have failed");
+    assert_eq(fl_live_count(), before, "no memory is left behind");
+    return 0;
+}

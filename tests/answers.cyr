@@ -3,12 +3,14 @@
 
 include "lib/impetus.cyr"
 include "src/bodies.cyr"
-include "src/body_spot.cyr"
 include "src/motion_2d.cyr"
 include "src/physics.cyr"
 include "src/physics_shapes.cyr"
 include "src/body_spot_2d.cyr"
 include "src/physics_scene.cyr"
+include "lib/pravash.cyr"
+include "src/fluids.cyr"
+include "src/taps.cyr"
 include "tests/oracle_calls.cyr"
 
 # Sums. Returns 1 when the call was for one.
@@ -738,11 +740,40 @@ fn profilers(): i64 {
     return known;
 }
 
+# Water: how many drops are due, the last time and in all, and how strongly something is lifted. Returns 1 when the
+# call was for one of these.
+fn fluids(): i64 {
+    if (asked("fluid.emit") == 1) {
+        var e: KiranFluidEmitter;
+        var m: KiranFluidMaterial;
+        kiran_fluid_material(&m, &PV_FLUID_MATERIAL_WATER);
+        kiran_fluid_emitter_init(&e, &m);
+        kiran_fluid_emitter_rate(&e, single(0));
+        kiran_fluid_emitter_most(&e, word[1]);
+        var last = 0;
+        var all = 0;
+        for (var k = 2; k < args; k += 1) {
+            last = kiran_fluid_emitter_due(&e, single(k));
+            all = all + last;
+        }
+        put_int(last);
+        put_int(all);
+        return 1;
+    }
+    if (asked("fluid.buoyancy") == 0) { return 0; }
+    var b: KiranFluidBody;
+    var force: f32[3];
+    kiran_fluid_body_init(&b, single(0));
+    kiran_fluid_body_buoyancy(&b, arg[1], arg[2], arg[3], arg[4], single(5), &force);
+    for (var k = 0; k < 3; k += 1) { put_f32(force[k]); }
+    return 1;
+}
+
 # Answers a call, if it is for a function that is here.
 fn answer(): i64 {
     var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
     if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
-    if (known == 0) { known = animations() | profilers() | bodies(); }
+    if (known == 0) { known = animations() | profilers() | bodies() | fluids(); }
     return known;
 }
 

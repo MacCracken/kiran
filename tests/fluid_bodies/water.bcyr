@@ -1,0 +1,102 @@
+# water.bcyr — what water costs: a step of 1,000 drops beside pravash's own, a frame of a pool with a tap, on one
+# thread and on four, and with ten things that float in it. 1.1.0 has no benchmark for it.
+
+var sea: *KiranFluid = 0;                                  # 1,000 drops in a flat pool, 2 m wide, at rest
+var world: *KiranWorld = 0;                                # the same in a world, with a tap
+var full: *KiranWorld = 0;                                 # and with ten balls
+
+# A pool of 2 m with 1,000 drops in it.
+fn pool(f: *KiranFluid): i64 {
+    var t, v = kiran_fluid_pool(f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(2.0, 1.0, 0.0), 0.02, 0, 0);
+    t, v = kiran_fluid_fill(f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(2.0, 0.2, 0.0), 0);
+    return v;
+}
+
+# A world with such a pool, a tap that has poured all it may, and so many balls.
+fn new_world(balls): *KiranWorld {
+    var t, w = kiran_world_new(0);
+    var f: KiranFluid;
+    var v = 0;
+    var e = 0;
+    t, v = kiran_physics_start(w, 0, 0);
+    pool(&f);
+    t, v = kiran_set_resource(w, &f, 0);
+    t, v = kiran_fluid_carry(w, 0);
+    var m: KiranFluidMaterial;
+    var tap: KiranFluidEmitter;
+    kiran_fluid_material(&m, &PV_FLUID_MATERIAL_WATER);
+    kiran_fluid_emitter_init(&tap, &m);
+    kiran_fluid_emitter_most(&tap, 0);
+    t, e = kiran_spawn(w, 0);
+    t, v = kiran_set(w, e, &tap, 0);
+    for (var i = 0; i < balls; i += 1) {
+        var b: KiranBody;
+        var c: KiranCollider;
+        var at: KiranBodyPlace;
+        var says: KiranFluidBody;
+        kiran_body_dynamic(&b);
+        kiran_collider_ball(&c, 0.05);
+        kiran_collider_mass(&c, 0.26);
+        kiran_body_place_init(&at, 0.1 + 0.2 * f64_from(i), 0.18, 0.0);
+        kiran_fluid_body_init(&says, 0.000523598776);
+        t, e = kiran_spawn(w, 0);
+        t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(w), e, &b, &at, &c, 0);
+        t, v = kiran_set(w, e, &at, 0);
+        t, v = kiran_set(w, e, &says, 0);
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+
+# pravash's own step.
+fn step_of_pravash() {
+    sea.free = false;
+    var t, v = kiran_fluid_advance(sea, 0);
+    return v;
+}
+# The one without a pull.
+fn step() {
+    sea.free = true;
+    var t, v = kiran_fluid_advance(sea, 0);
+    return v;
+}
+# A frame of the world.
+fn frame() {
+    var t, v = kiran_fluid_flow(world, 0.016666666666666666, 0);
+    return v;
+}
+# A frame of the one with balls.
+fn frame_full() {
+    var t, v = kiran_fluid_flow(full, 0.016666666666666666, 0);
+    t, v = kiran_physics_step(full, 0);
+    return v;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 20);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sea = _kiran_as<KiranFluid>(alloc(sizeof(KiranFluid)));
+    pool(sea);
+    world = new_world(0);
+    full = new_world(10);
+    measure("pravash/step_1000_drops", &step_of_pravash, 5);
+    kiran_fluid_free(sea);
+    pool(sea);
+    measure("fluids/step_1000_drops", &step, 5);
+    measure("fluids/frame_1000_drops", &frame, 1);
+    measure("fluids/frame_with_10_floating", &frame_full, 1);
+    var f: *KiranFluid = kiran_resource_mut<KiranFluid>(world);
+    f.solver.set_threads(4);
+    measure("fluids/frame_on_4_threads", &frame, 1);
+    var steps = frame();
+    kiran_world_free(world);
+    kiran_world_free(full);
+    kiran_fluid_free(sea);
+    return steps < 5;                                      # nothing that is there has been measured then
+}

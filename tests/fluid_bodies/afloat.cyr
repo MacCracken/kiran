@@ -1,0 +1,615 @@
+# afloat.cyr — bodies in the water of a world, for afloat.tcyr here and in ../fluid_bodies_3d: how they are slowed and
+# pushed, what they do to the water, and that nothing goes wrong with numbers that are none or without memory. How
+# deep they float is in depth.cyr.
+
+include "tests/fluid_bodies/sea.cyr"
+
+# Puts a drop into the water by hand, as dense as this.
+fn drop(x: f64, y: f64, density: f64): *PvFluidParticle {
+    var p: PvFluidParticle = PvFluidParticle_new(PvVec3_new(x, y, DEEP / 2.0), 1.0);
+    p.density = density;
+    var t, i = kiran_fluid_add(water, &p, err);
+    return kiran_fluid_particle(water, i);
+}
+# Lets the water do to the bodies what it does at the end of a flow, but doesn't let it flow: then a step of physics.
+fn hold(): i64 {
+    var code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_end(world, water, TICK);
+    var t, v = kiran_physics_step(world, err);
+    return code == 0 && t == Ok;
+}
+
+# The level is halfway between both sides, and half a drop higher.
+fn test_level() {
+    test_group("the level, by hand");
+    new_sea(0.0);
+    water.config.gravity = PvVec3_new(0.0, -10.0, 0.0);
+    crate(0.5, 0.2, 0.2, 0.5);
+    var e = put();
+    drop(0.5, 0.45, 1000.0);
+    drop(0.5, 0.2, 1000.0);
+    drop(0.7, 0.55, 1000.0);
+    drop(0.65, 0.95, 500.0);                               # in a splash
+    drop(0.0, 0.95, 1000.0);                               # too far away
+    var right = hold() & look(e);
+    # At 0.5 + 0.05: 25 cm of 40 cm are under water.
+    assert(right == 1 && wet(e).under == 0.625 && near(f32_to(wet(e).buoyancy_force[1]), 0.625 * 10000.0 * 0.064, 0.001),
+      "five eighths");
+    # Half as heavy as water: 1.25 times its weight lifts it.
+    assert(near(state.linear_velocity.y, (12.5 - 9.81) * TICK, 0.000001) && near(state.linear_velocity.x, 0.0, 0.000001),
+      "and it goes up by that");
+    # To the side it is slowed by the square of its speed, and by that of a wave: √(g · 40 cm), all of it when half is
+    # under.
+    var fast: f64 = 0.5;
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), sideways(e, fast));
+    state.position.y = 0.5;
+    state.linear_velocity.y = 0.0;
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
+    right = hold() & look(e);
+    var by: f64 = 0.5 * 1000.0 * 0.5 * 0.16 * 0.625 * fast * (fast + 2.0 * 4.0 * 0.625 * 0.375) * TICK / 32.0;
+    assert(right == 1 && near(fast - state.linear_velocity.x, by, by * 0.0001), "it makes waves");
+    kiran_despawn(world, e, err);
+    # The same with all of it turned: down is to the right.
+    kiran_fluid_clear(water);
+    water.config.gravity = PvVec3_new(10.0, 0.0, 0.0);
+    crate(0.5, 0.2, 0.2, 0.5);
+    e = put();
+    drop(0.65, 0.4, 1000.0);
+    drop(0.55, 0.6, 1000.0);
+    right = hold();
+    assert(right == 1 && wet(e).under == 0.625 && wet(e).buoyancy_force[0] < 0.0, "whichever way is down");
+    water.config.gravity = PvVec3_new(0.5, 0.0, 0.0);
+    right = hold();
+    assert(right == 1 && near(f32_to(wet(e).under), 0.625, 0.02) && wet(e).buoyancy_force[0] < 0.0,
+      "also on a small moon");
+    # Without gravity y is up, and what is there still slows it. A corner outside of the walls is not in the water.
+    water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+    right = look(e);
+    var deep: f64 = (0.55 - state.position.y + 0.2) / 0.4;
+    right = right & hold();
+    assert(right == 1 && near(f32_to(wet(e).under), deep, 0.00001) && deep < 0.7, "or none is");
+    kiran_despawn(world, e, err);
+    kiran_fluid_clear(water);
+    crate(0.5, 0.2, 0.2, 0.5);
+    place.position[0] = 1.2;
+    e = put();
+    drop(1.1, 0.95, 1000.0);
+    right = hold();
+    assert(right == 1 && wet(e).under == 0.5, "half of it is outside of the pool");
+    kiran_despawn(world, e, err);
+    crate(1.2, 0.2, 0.2, 0.5);
+    place.position[0] = 1.0;
+    e = put();
+    right = hold();
+    assert(right == 1 && wet(e).under == 0.0, "nor above it");
+}
+
+# What turns in the water turns slower, and stays where it is.
+fn test_spin() {
+    test_group("what turns");
+    new_sea(0.0);
+    water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+    crate(0.5, 0.2, 0.05, 1.0);
+    kiran_body_gravity(body, 0.0);
+    var e = put();
+    var p: *PvFluidParticle = drop(0.6, 0.9, 1000.0);
+    look(e);
+    spin(4.0);
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
+    var right = hold() & look(e);
+    # Four parts along x at ±5 and ±15 cm, four along y at ±1.25 and ±3.75 cm, each slowed by the square of its speed.
+    var sum: f64 = 0.0;
+    var square: f64 = 0.0;
+    for (var i = 0; i < 4; i += 1) {
+        for (var k = 0; k < 4; k += 1) {
+            var x: f64 = 0.1 * f64_from(i) - 0.15;
+            var y: f64 = 0.025 * f64_from(k) - 0.0375;
+            var far: f64 = f64_sqrt(x * x + y * y);
+            sum = sum + far * far * far / 16.0;
+        }
+    }
+    var volume: f64 = f32_to(says.volume);
+    var by: f64 = 0.5 * 1000.0 * 0.5 * f64_exp(f64_ln(volume) * 2.0 / 3.0) * sum * 16.0 * TICK;
+    var heavy: f64 = 1000.0 * volume * (0.04 + 0.0025) / 3.0;
+    assert(right == 1 && near(4.0 - spun(), by / heavy, by / heavy * 0.0001) && near(state.linear_velocity.x, 0.0, 0.000001)
+      && near(state.linear_velocity.y, 0.0, 0.000001), "is slowed by each of its parts");
+    # And where the water goes by, it is taken along.
+    p.velocity = PvVec3_new(1.0, 0.5, 0.0);
+    spin(0.0);
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
+    right = hold() & look(e);
+    var pull: f64 = 0.5 * 1000.0 * 0.5 * f64_exp(f64_ln(volume) * 2.0 / 3.0) * f64_sqrt(1.25) * TICK / (1000.0 * volume);
+    assert(right == 1 && near(state.linear_velocity.x, pull, pull * 0.0001)
+      && near(state.linear_velocity.y, 0.5 * pull, pull * 0.0001) && near(spun(), 0.0, 0.000001), "by a current");
+}
+
+# A drop that is inside goes to the nearest side, and no slower than that; one that is faster keeps its speed.
+fn test_drops() {
+    test_group("drops, by hand");
+    new_sea(0.0);
+    crate(0.5, 0.2, 0.1, 0.5);
+    var e = put();
+    look(e);
+    state.linear_velocity.x = 1.0;
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
+    var a: *PvFluidParticle = drop(0.75, 0.52, 1000.0);
+    a.velocity = PvVec3_new(-1.0, 3.0, 0.0);
+    a = drop(0.5, 0.57, 1000.0);
+    a.velocity = PvVec3_new(0.0, 0.5, 0.0);
+    a = drop(0.6, 0.35, 1000.0);
+    a.velocity = PvVec3_new(0.0, 1.0, 0.0);
+    water.config.dt = 0.01;
+    var code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_touch(water);
+    var o: *KiranFloater = _kiran_floater_at(water, 0);
+    assert(code == 0 && o.hits == 2 && near(o.middle[0], 0.61, 0.000001), "two are inside");
+    a = kiran_fluid_particle(water, 0);
+    assert(near(a.position.x, 0.81, 0.000001) && a.position.y == 0.52 && near(a.velocity.x, 1.0, 0.000001)
+      && a.velocity.y == 3.0, "one is taken along at its side");
+    assert(near(o.paid[0], -2.0, 0.000001) && near(o.paid[1], 0.0, 0.000001), "for which it pays");
+    a = kiran_fluid_particle(water, 1);
+    assert(near(a.position.y, 0.6, 0.000001) && a.position.x == 0.5 && a.velocity.y == 0.5 && a.velocity.x == 0.0,
+      "one leaves above, as fast as it was");
+    a = kiran_fluid_particle(water, 2);
+    assert(a.position.y == 0.35 && a.velocity.y == 1.0, "one is outside");
+    # Two bodies push each its own.
+    kiran_fluid_clear(water);
+    ball(0.5, 0.5);
+    place.position[0] = 0.2;
+    put();
+    ball(0.5, 0.5);
+    place.position[0] = 1.0;
+    put();
+    drop(0.21, 0.5, 1000.0);
+    drop(1.01, 0.5, 1000.0);
+    code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_touch(water);
+    assert(code == 0 && near(kiran_fluid_particle(water, 0).position.x, 0.4, 0.000001)
+      && near(kiran_fluid_particle(water, 1).position.x, 1.2, 0.000001), "each of two balls");
+    # What it pays all the time is water that leans against it: from a flow of two seconds on all of it.
+    o.paid[0] = 3.0;
+    o.paid[1] = -8.0;
+    _kiran_floater_pay(physics, o, 0.1);
+    assert(near(wet(e).leaned[0], 6.0, 0.000001) && near(wet(e).leaned[1], -16.0, 0.000001),
+      "a fifth of it after 0.1 s");
+    _kiran_floater_pay(physics, o, 2.0);
+    assert(wet(e).leaned[0] == 1.5 && wet(e).leaned[1] == -4.0, "and all after a while");
+}
+
+# How a step changes the speed of something that is all under water.
+fn test_slowed() {
+    test_group("slowed");
+    new_sea(0.8);
+    assert(go(60) == 1, "still water");
+    var fast: f64[2];
+    for (var i = 0; i < 2; i += 1) {
+        ball(0.3, 3.0);
+        says.calm = true;
+        kiran_fluid_body_drag(says, f32_from(0.4 * f64_from(i)));
+        var e = put();
+        kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), sideways(e, 4.0));
+        go(1);
+        look(e);
+        fast[i] = state.linear_velocity.x;
+        # A third of its weight is lifted, and the rest makes it fall.
+        if (i == 0) { assert(near(state.linear_velocity.y, -9.81 * TICK * 2.0 / 3.0, 0.0001), "a stone sinks slower"); }
+        assert(wet(e).under == 1.0, "all of it is under");
+        kiran_despawn(world, e, err);
+    }
+    # ½ · ρ · c · A · v² for a step, with the area of a side of a cube that is as large, and three times the mass of
+    # it.
+    var volume: f64 = f32_to(says.volume);
+    var area: f64 = f64_exp(f64_ln(volume) * 2.0 / 3.0);
+    var by: f64 = 0.5 * 1000.0 * f32_to(f32_from(0.4)) * area * 16.0 * TICK / (3000.0 * volume);
+    assert(near(fast[0], 4.0, 0.000001) && near(fast[0] - fast[1], by, by * 0.03), "by the square of how fast it is");
+    # However strongly it is slowed, it doesn't go back.
+    ball(0.3, 0.01);
+    says.calm = true;
+    kiran_fluid_body_drag(says, f32_from(f64_parse("1e30")));
+    body.has_gravity_scale = 1;
+    body.gravity_scale = 0.0;
+    water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+    var e = put();
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), sideways(e, 4.0));
+    go(1);
+    look(e);
+    assert(near(state.linear_velocity.x, 0.0, 0.2), "at the most it stops");
+}
+
+# The state of a body, but that it goes to the side this fast.
+fn sideways(e, fast: f64): *ImBodyState {
+    look(e);
+    state.linear_velocity.x = fast;
+    return state;
+}
+
+# What water gets, the body loses.
+fn test_paid() {
+    test_group("water that is pushed");
+    new_sea(0.8);
+    water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+    ball(0.5, 2.0);
+    kiran_body_gravity(body, 0.0);
+    kiran_fluid_body_drag(says, 0.0);
+    var e = put();
+    look(e);
+    state.linear_velocity.x = 1.0;
+    state.linear_velocity.y = -2.0;
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
+    var heavy: f64 = 2000.0 * f32_to(says.volume);
+    var mass: f64 = 1.0 / physics.world.backend._body(kiran_physics_body(physics, e)).inv_mass;
+    assert(near(mass, heavy, heavy * 0.000001), "a ball of 67 kg");
+    var t, v = kiran_fluid_flow(world, water.config.dt, err);
+    # It has moved the drops out of its way.
+    var o: *KiranFloater = _kiran_floater_at(water, 0);
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var inside = 0;
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        x = x + p.mass * p.velocity.x;
+        y = y + p.mass * p.velocity.y;
+        var dx: f64 = p.position.x - o.middle[0];
+        var dy: f64 = p.position.y - o.middle[1];
+        var dz: f64 = p.position.z - o.middle[2];
+        inside = inside + (dx * dx + dy * dy + dz * dz < 0.0399999);
+    }
+    assert(v == 1 && o.hits > 3 && inside == 0, "no drop is inside of it");
+    t, v = kiran_physics_step(world, err);
+    look(e);
+    # The step of physics is longer than that of the water, so that it gets the push for longer.
+    var by: f64 = TICK / water.config.dt;
+    assert(x > 0.0 && y < 0.0 && near((1.0 - state.linear_velocity.x) * mass, x * by, 0.000001)
+      && near((-2.0 - state.linear_velocity.y) * mass, y * by, 0.000001), "it loses what they get");
+}
+
+# All bits of all drops.
+fn bits(): i64 {
+    var h = 1469598103934665603;
+    var all: *i64 = _kiran_as<i64>(water.particles);
+    for (var i = 0; i < water.count * (sizeof(PvFluidParticle) / 8); i += 1) { h = (h ^ all[i]) * 1099511628211; }
+    return h;
+}
+
+# One that is calm leaves the water alone, and one that isn't splashes.
+fn test_calm() {
+    test_group("splashing");
+    var was: i64[3];
+    for (var i = 0; i < 3; i += 1) {
+        new_sea(0.4);
+        ball(0.6, 0.5);
+        says.calm = i == 1;
+        if (i > 0) { put(); }
+        go(20);
+        was[i] = bits();
+    }
+    assert(was[0] == was[1], "a calm one doesn't touch a drop");
+    assert(was[0] != was[2], "another one does");
+}
+
+# What lies on the bottom doesn't push a drop through it.
+fn test_walls() {
+    test_group("walls");
+    new_sea(0.4);
+    ball(0.1, 5.0);
+    kiran_body_fixed(body);
+    place.position[0] = 0.1;
+    put();
+    var right = 1;
+    for (var i = 0; i < 10; i += 1) {
+        right = right & go(1);
+        for (var k = 0; k < water.count; k += 1) {
+            var p: *PvFluidParticle = kiran_fluid_particle(water, k);
+            right = right & (p.position.x >= 0.0) & (p.position.y >= 0.0);
+        }
+    }
+    assert(right == 1, "no drop leaves");
+}
+
+# What stands still or is moved by the game isn't moved by the water, but moves it.
+fn test_fixed() {
+    test_group("what nothing moves");
+    new_sea(0.4);
+    ball(0.2, 0.1);
+    kiran_body_fixed(body);
+    var e = put();
+    var alone = bits();
+    var right = go(30) & look(e);
+    assert(right == 1 && state.position.y == 0.2 && wet(e).submerged == true && wet(e).buoyancy_force[1] > 0.0
+      && bits() != alone, "a rock stays");
+    new_sea(0.4);
+    ball(0.2, 0.1);
+    place.position[0] = 0.0;
+    kiran_body_kinematic(body);
+    e = put();
+    look(e);
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), sideways(e, 2.0));
+    go(20);
+    look(e);
+    var x: f64 = 0.0;
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        x = x + p.velocity.x / f64_from(water.count);
+    }
+    assert(state.linear_velocity.x == 2.0 && near(state.position.x, 2.0 * TICK * 20.0, 0.000001) && x > 0.1,
+      "what the game moves takes the water along");
+}
+
+# Where there is no water, nothing is lifted.
+fn test_dry() {
+    test_group("out of the water");
+    new_sea(0.4);
+    ball(1.1, 0.5);
+    says.leaned[1] = 1000.0;
+    var e = put();
+    go(1);
+    look(e);
+    assert(wet(e).submerged == false && wet(e).under == 0.0 && wet(e).buoyancy_force[1] == 0.0 && wet(e).leaned[1] == 0.0
+      && near(state.linear_velocity.y, -9.81 * TICK, 0.000001), "above it falls");
+    ball(-0.5, 0.5);
+    var f = put();
+    go(1);
+    look(f);
+    assert(wet(f).submerged == false && near(state.linear_velocity.y, -9.81 * TICK, 0.000001), "and so it does below");
+    # One that has been in the water and leaves it.
+    ball(0.3, 0.5);
+    var h = put();
+    go(1);
+    var before = wet(h).submerged;
+    look(h);
+    state.position.y = 1.1;
+    kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, h), state);
+    go(1);
+    assert(before == true && wet(h).submerged == false && wet(h).under == 0.0 && wet(h).buoyancy_force[1] == 0.0,
+      "and what has left it");
+    kiran_fluid_clear(water);
+    ball(0.2, 0.5);
+    var g = put();
+    go(1);
+    assert(wet(g).submerged == false, "or in a pool without water");
+    water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+    var t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.2, 0.4, DEEP), err);
+    go(1);
+    assert(wet(g).submerged == true && wet(g).buoyancy_force[1] == 0.0, "without gravity water lifts nothing");
+    # Water that falls to the side, as in a tank that is turned: that side is down.
+    new_sea(0.8);
+    water.config.gravity = PvVec3_new(9.81, 0.0, 0.0);
+    ball(0.3, 0.5);
+    e = put();
+    go(1);
+    assert(wet(e).buoyancy_force[0] < 0.0 && wet(e).buoyancy_force[1] == 0.0, "it lifts against its own gravity");
+}
+
+# A current takes along what floats.
+fn test_current() {
+    test_group("a current");
+    new_sea(0.8);
+    water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        p.velocity = PvVec3_new(1.0, 0.0, 0.0);
+    }
+    ball(0.4, 0.5);
+    says.calm = true;
+    kiran_body_gravity(body, 0.0);
+    var e = put();
+    go(5);
+    look(e);
+    assert(state.linear_velocity.x > 0.05 && state.linear_velocity.x < 1.0, "takes a ball along");
+}
+
+# Numbers that are none.
+fn test_odd() {
+    test_group("odd numbers");
+    var right = 1;
+    for (var i = 0; i < 6; i += 1) {
+        new_sea(0.4);
+        ball(0.2, 0.5);
+        match i {
+            0 => { says.volume = f32_from(F64_NAN); }
+            1 => { says.volume = -1.0; }
+            2 => { says.volume = f32_from(F64_INFINITY); }
+            3 => { says.volume = 0.0; }
+            4 => { says.drag_coefficient = f32_from(F64_NAN); }
+            5 => { says.drag_coefficient = -1.0; }
+        }
+        var e = put();
+        right = right & go(3) & look(e) & f64_is_finite(state.position.y + state.linear_velocity.y);
+        right = right & (wet(e).submerged == (i > 3));
+        # What is slowed by less than nothing isn't slowed: it goes to the side as fast as before.
+        if (i > 3) {
+            kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), sideways(e, 0.5));
+            says = wet(e);
+            says.calm = true;
+            right = right & go(1) & look(e) & near(state.linear_velocity.x, 0.5, 0.02);
+        }
+    }
+    assert(right == 1, "lift and slow nothing");
+    # A KiranFluidBody without a body, and a world without physics.
+    new_sea(0.4);
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    ball(0.2, 0.5);
+    t, v = kiran_set(world, e, says, err);
+    assert(go(2) == 1 && wet(e).submerged == false, "one without a body is left alone");
+    t, v = kiran_world_new(err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(v);
+    t, v = kiran_fluid_carry(w, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "nothing floats where there is no water");
+    var f: KiranFluid;
+    t, v = kiran_fluid_pool(&f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.2, 1.2, DEEP), 0.1, 0, err);
+    t, v = kiran_set_resource(w, &f, err);
+    t, v = kiran_fluid_carry(w, err);
+    var k = 0;
+    t, k = kiran_spawn(w, err);
+    t, v = kiran_set(w, k, says, err);
+    t, v = kiran_fluid_flow(w, TICK, err);
+    assert(t == Ok && v > 0, "nor without physics");
+    kiran_world_free(w);
+}
+
+# How deep a place is inside of the next shape, and which way is out.
+var out: f64[3];
+# See there.
+fn inside(x: f64, y: f64, z: f64): f64 {
+    var o: KiranFloater;
+    var beside: f64[3];
+    var half: f64[3];
+    _kiran_shape_half(shape_of(), &half, &beside);
+    for (var k = 0; k < 3; k += 1) { o.half[k] = half[k]; }
+    o.kind = shape.desc.shape.kind;
+    return _kiran_floater_inside(&o, x - beside[0], y - beside[1], z - beside[2], &out);
+}
+# The shape of the next thing.
+fn shape_of(): *ImColliderShape {
+    var at = shape;
+    return at + offsetof(KiranCollider, desc) + offsetof(ImColliderDesc, shape);
+}
+
+# Each kind of shape by itself, and in the water.
+fn test_shapes() {
+    test_group("shapes");
+    kiran_collider_ball(shape, 2.0);
+    assert(inside(0.0, 1.5, 0.0) == 0.5 && out[0] == 0.0 && out[1] == 1.0 && inside(2.0, 0.0, 0.0) == 0.0
+      && inside(-1.0, 0.0, 0.0) == 1.0 && out[0] == -1.0 && inside(0.0, 0.0, 0.0) == 2.0 && out[0] == 1.0, "a ball");
+    kiran_collider_capsule(shape, 1.0, 0.5);
+    assert(inside(0.25, 0.75, 0.0) == 0.25 && out[0] == 1.0 && inside(0.0, 1.25, 0.0) == 0.25 && out[1] == 1.0
+      && inside(0.0, -1.25, 0.0) == 0.25 && out[1] == -1.0 && inside(0.0, 1.5, 0.0) == 0.0
+      && inside(0.4, 1.4, 0.0) == 0.0 && inside(0.25, -0.95, 0.0) == 0.25 && out[0] == 1.0 && out[1] == 0.0, "a capsule");
+    kiran_collider_box(shape, 1.0, 2.0, 3.0);
+    assert(inside(0.75, 0.0, 0.0) == 0.25 && out[0] == 1.0 && inside(0.0, -1.75, 0.0) == 0.25 && out[1] == -1.0
+      && out[0] == 0.0 && inside(1.5, 0.0, 0.0) == -0.5, "a box");
+    var corners: f64[12];
+    for (var i = 0; i < 12; i += 1) { corners[i] = 0.0; }
+    corners[0] = 1.0;
+    corners[1] = 1.0;
+    corners[2] = 1.0;
+    corners[3] = 4.0;
+    corners[7] = 2.0;
+    corners[11] = 6.0;
+    var made = kiran_collider_hull(shape, &corners, 4);
+    assert(made == 1 && inside(3.75, 1.0, 3.0) == 0.25 && out[0] == 1.0 && inside(2.0, 0.25, 3.0) == 0.25 && out[1] == -1.0,
+      "a hull is the box around it");
+    corners[0] = -3.0;
+    corners[1] = 7.0;
+    corners[2] = 2.0;
+    corners[3] = 5.0;
+    corners[4] = -4.0;
+    corners[5] = 9.0;
+    corners[6] = 1.0;
+    corners[7] = 0.5;
+    corners[8] = -8.0;
+    corners[9] = 0.0;
+    corners[10] = 3.0;
+    corners[11] = 6.0;
+    var half: f64[3];
+    var middle: f64[3];
+    kiran_collider_drop(shape);
+    made = kiran_collider_hull(shape, &corners, 4);
+    _kiran_shape_half(shape_of(), &half, &middle);
+    assert(half[0] == 4.0 && half[1] == 5.5 && half[2] == 8.5 && middle[0] == 1.0 && middle[1] == 1.5 && middle[2] == 0.5,
+      "whatever its corners are");
+    kiran_collider_drop(shape);
+    kiran_collider_segment(shape, ImVec3_new(0.0, 0.0, 0.0), ImVec3_new(2.0, 0.0, 0.0));
+    assert(inside(1.0, 0.1, 0.0) <= 0.0 && inside(1.0, 0.0, 0.0) == 0.0, "a line has no inside");
+    # In a world: one whose shape sits beside its body, and is no ball.
+    new_sea(0.8);
+    ball(0.1, 0.5);
+    kiran_collider_capsule(shape, 0.05, 0.1);
+    kiran_collider_offset(shape, 0.1, 0.3, 0.0);
+    var e = put();
+    go(1);
+    var o: *KiranFloater = _kiran_floater_at(water, 0);
+    assert(near(o.middle[0], 0.7, 0.01) && near(o.middle[1], 0.4, 0.01) && near(o.origin[1], 0.1, 0.01)
+      && wet(e).under == 1.0, "one beside its body");
+    kiran_despawn(world, e, err);
+    var points: f64[12];
+    for (var i = 0; i < 12; i += 1) { points[i] = 0.1; }
+    points[3] = 0.3;
+    points[7] = 0.5;
+    points[11] = 0.3;
+    ball(0.1, 0.5);
+    if (kiran_collider_hull(shape, &points, 4) == 1) { e = put(); }
+    kiran_collider_drop(shape);
+    go(1);
+    o = _kiran_floater_at(water, 0);
+    assert(near(o.middle[0], 0.8, 0.01) && near(o.middle[1], 0.4, 0.01) && near(o.half[0], 0.1, 0.000001)
+      && near(o.half[1], 0.2, 0.000001) && near(o.origin[0], 0.6, 0.01), "a hull that is beside it");
+}
+
+# Two worlds that are the same go the same way, whoever was first.
+fn test_same() {
+    test_group("the same every time");
+    var was: i64[2];
+    var where: f64[2];
+    for (var i = 0; i < 2; i += 1) {
+        new_sea(0.4);
+        var t, a = kiran_spawn(world, err);
+        var b = 0;
+        t, b = kiran_spawn(world, err);
+        for (var k = 0; k < 2; k += 1) {
+            ball(0.6, 0.5);
+            var e = a;
+            place.position[0] = 0.3;
+            if (k != i) {
+                e = b;
+                place.position[0] = 0.9;
+            }
+            var v = 0;
+            t, v = kiran_set(world, e, says, err);
+            # Bodies in the same order: that one is physics' own.
+            if (k == 1) {
+                place.position[0] = 0.3;
+                t, v = kiran_physics_register(physics, a, body, place, shape, err);
+                place.position[0] = 0.9;
+                t, v = kiran_physics_register(physics, b, body, place, shape, err);
+            }
+        }
+        go(15);
+        look(b);
+        was[i] = bits();
+        where[i] = state.position.y;
+    }
+    assert(was[0] == was[1] && where[0] == where[1], "to the last bit");
+}
+
+# Nothing is half done without memory.
+fn test_memory() {
+    test_group("without memory");
+    new_sea(0.4);
+    ball(0.3, 0.5);
+    var e = put();
+    var right = 1;
+    var n = 0;
+    var t = Err;
+    var v = 0;
+    while (t == Err && n < 60) {
+        fl_fail_after(n);
+        t, v = kiran_fluid_flow(world, TICK, err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 3, "it says so, and goes on afterwards");
+    assert(go(3) == 1 && wet(e).submerged == true, "with the ball");
+}
+
+# What the suites have in common.
+fn test_all() {
+    begin();
+    test_shapes();
+    test_level();
+    test_spin();
+    test_drops();
+    test_slowed();
+    test_paid();
+    test_calm();
+    test_walls();
+    test_fixed();
+    test_dry();
+    test_current();
+    test_odd();
+    test_same();
+    test_memory();
+    return 0;
+}

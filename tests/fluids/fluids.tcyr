@@ -1,0 +1,415 @@
+# fluids.tcyr — water as drops: what a tap and a thing in the water say, what they are worth in numbers, how drops
+# come and go, a pool that lies still, and that nothing is left when there is no memory.
+
+var err = 0;                                               # a KiranError
+var water: *KiranFluid = 0;
+var tap: *KiranFluidEmitter = 0;
+
+# The liquid that most tests use.
+fn liquid(from: *PvFluidMaterial): *KiranFluidMaterial {
+    var m: *KiranFluidMaterial = _kiran_as<KiranFluidMaterial>(alloc(sizeof(KiranFluidMaterial)));
+    kiran_fluid_material(m, from);
+    return m;
+}
+
+# A new tap of water.
+fn new_tap(): *KiranFluidEmitter {
+    kiran_fluid_emitter_init(tap, liquid(&PV_FLUID_MATERIAL_WATER));
+    return tap;
+}
+
+# rust src/fluids.rs: fluid_emitter_new, fluid_emitter_builders
+fn test_tap() {
+    test_group("what a tap says");
+    var e: *KiranFluidEmitter = new_tap();
+    assert(e.active == true && e.rate == 100.0 && e.max_particles == 1000 && e.velocity[0] == 0.0
+      && e.velocity[1] == -1.0 && e.velocity[2] == 0.0 && e.spread == 0.1 && e.material.density == 1000.0,
+      "water, straight down");
+    kiran_fluid_emitter_init(e, liquid(&PV_FLUID_MATERIAL_OIL));
+    kiran_fluid_emitter_rate(e, 50.0);
+    kiran_fluid_emitter_velocity(e, 1.0, 0.0, 0.0);
+    kiran_fluid_emitter_spread(e, 0.5);
+    kiran_fluid_emitter_most(e, 500);
+    assert(e.rate == 50.0 && e.velocity[0] == 1.0 && e.velocity[1] == 0.0 && e.spread == 0.5 && e.max_particles == 500
+      && e.material.density == PV_FLUID_MATERIAL_OIL.density, "oil, to the side");
+}
+
+# So many drops a tap has to make after dt.
+fn due(dt: f32): i64 { return kiran_fluid_emitter_due(tap, dt); }
+
+# rust src/fluids.rs: fluid_emitter_particles_to_emit, fluid_emitter_inactive, fluid_emitter_accumulates
+# rust src/fluids.rs: emitter_limits_and_survives_bad_input
+fn test_due() {
+    test_group("how many drops are due");
+    new_tap();
+    tap.rate = 60.0;
+    var frame: f32 = f32_from(1.0 / 60.0);
+    assert(due(frame) == 1, "one in a frame");
+    new_tap();
+    tap.active = false;
+    assert(due(1.0) == 0, "none from one that is closed");
+    new_tap();
+    tap.rate = 30.0;
+    assert(due(frame) + due(frame) == 1, "one in two frames");
+    new_tap();
+    tap.rate = 1.0;
+    var all = 0;
+    for (var i = 0; i < 59; i += 1) { all = all + due(frame); }
+    assert(all == 0 && due(frame) == 1, "one in a second, and not a frame too late");
+    new_tap();
+    kiran_fluid_emitter_rate(tap, 1000.0);
+    kiran_fluid_emitter_most(tap, 5);
+    var nan: f32 = f32_from(F64_NAN);
+    var inf: f32 = f32_from(F64_INFINITY);
+    assert(due(1.0) == 5, "no more than it may have");
+    assert(due(nan) == 0 && due(-1.0) == 0 && due(inf) == 0 && due(0.0) == 0, "nothing for what is no time");
+    assert(due(0.003) == 3, "and it goes on");
+    tap.rate = nan;
+    assert(due(1.0) == 0, "nor for what is no rate");
+    tap.rate = f32_from(f64_parse("3e38"));
+    kiran_fluid_emitter_most(tap, 0x7FFFFFFFFFFFFFFF);
+    assert(due(f32_from(f64_parse("3e38"))) == 0x7FFFFFFFFFFFFFFF, "as many as there are numbers");
+    kiran_fluid_emitter_most(tap, -1);
+    assert(due(f32_from(f64_parse("3e38"))) == 0x7FFFFFFFFFFFFFFF, "also when JSON allows more than that");
+    tap.rate = 0.5;
+    assert(due(1.0) == 0 && due(1.0) == 1, "after which it still counts right");
+}
+
+var pushed: f32[3];
+# How strongly water of this density lifts something of so many m³, upward.
+fn lifted(volume: f32, density: f64, pull: f64, part: f32): f32 {
+    var b: KiranFluidBody;
+    kiran_fluid_body_init(&b, volume);
+    kiran_fluid_body_buoyancy(&b, density, 0.0, 0.0 - pull, 0.0, part, &pushed);
+    return pushed[1];
+}
+
+# rust src/fluids.rs: fluid_body_new, fluid_body_buoyancy, fluid_body_partial_submersion, buoyancy_limits_submersion
+fn test_body() {
+    test_group("a thing in the water");
+    var b: KiranFluidBody;
+    kiran_fluid_body_init(&b, 0.5);
+    assert(b.volume == 0.5 && b.submerged == false && b.drag_coefficient == 0.5 && b.calm == false && b.under == 0.0,
+      "what it says");
+    kiran_fluid_body_drag(&b, 0.75);
+    kiran_fluid_body_calm(&b, true);
+    assert(b.drag_coefficient == 0.75 && b.calm == true, "slowed more, and calm");
+    assert(lifted(1.0, 1000.0, 9.81, 1.0) == 9810.0 && pushed[0] == 0.0 && pushed[2] == 0.0, "a cubic metre of water");
+    assert(lifted(1.0, 1000.0, 9.81, 0.5) == 4905.0, "or half of it");
+    assert(lifted(0.7, 1000.0, 9.81, 0.5) == 3433.5, "to the last digit");
+    assert(lifted(1.0, 1000.0, 10.0, 3.0) == 10000.0 && lifted(1.0, 1000.0, 10.0, -1.0) == 0.0,
+      "all of it at the most");
+    assert(lifted(f32_from(f64_parse("1e30")), 10000000000.0, 0.00001, 1.0) == f32_from(f64_parse("1e35")),
+      "however large the numbers are");
+    var nan: f32 = lifted(1.0, F64_NAN, 10.0, 1.0);
+    assert(nan != nan, "none stays none");
+}
+
+# rust src/fluids.rs: fluid_emitter_serde, fluid_body_serde
+fn test_json() {
+    test_group("JSON");
+    var e: *KiranFluidEmitter = new_tap();
+    kiran_fluid_emitter_rate(e, 200.0);
+    e.poured = 7;
+    var sb = str_builder_new();
+    KiranFluidEmitterDef_to_json(_kiran_as<KiranFluidEmitterDef>(e), sb);
+    var text: Str = str_builder_build(sb);
+    var want = "{\"material\":{\"density\":1000.0,\"viscosity\":0.001,\"surface_tension\":0.072,"
+        + "\"speed_of_sound\":1480.0},\"rate\":200.0,\"velocity\":[0.0,-1.0,0.0],\"spread\":0.1,\"max_particles\":1000,"
+        + "\"active\":true}";
+    assert(str_eq_cstr(text, want) == 1, "a tap, as 1.1.0 writes it");
+    var d: *KiranFluidEmitterDef = _kiran_as<KiranFluidEmitterDef>(KiranFluidEmitterDef_from_json_str(want));
+    var back: KiranFluidEmitter;
+    kiran_fluid_emitter_from(&back, d);
+    assert(back.rate == 200.0 && back.velocity[1] == -1.0 && back.active == true && back.poured == 0
+      && back.material.viscosity == 0.001 && back.max_particles == 1000, "and back, at its beginning");
+    var b: KiranFluidBody;
+    kiran_fluid_body_init(&b, 2.5);
+    kiran_fluid_body_drag(&b, 0.75);
+    sb = str_builder_new();
+    KiranFluidBodyDef_to_json(_kiran_as<KiranFluidBodyDef>(&b), sb);
+    text = str_builder_build(sb);
+    assert(str_eq_cstr(text, "{\"volume\":2.5,\"drag_coefficient\":0.75,\"calm\":false}") == 1, "a thing in the water");
+    var c: KiranFluidBody;
+    kiran_fluid_body_from(&c, _kiran_as<KiranFluidBodyDef>(
+        KiranFluidBodyDef_from_json_str("{\"volume\":2.5,\"drag_coefficient\":0.75}")));
+    assert(c.volume == 2.5 && c.drag_coefficient == 0.75 && c.calm == false && c.under == 0.0, "and one from 1.1.0");
+}
+
+# A new drop.
+fn drop(x: f64, y: f64, mass: f64): i64 {
+    var p: PvFluidParticle = PvFluidParticle_new_2d(x, y, mass);
+    var t, i = kiran_fluid_add(water, &p, err);
+    if (t == Err) { return -1; }
+    return i;
+}
+# How high drop i is.
+fn height(i): f64 {
+    var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+    return p.position.y;
+}
+
+# rust src/fluids.rs: fluid_simulation_new, fluid_simulation_add_particle, fluid_simulation_step
+# rust src/fluids.rs: fluid_simulation_inactive, fluid_simulation_clear
+fn test_drops() {
+    test_group("drops");
+    var t, v = kiran_fluid_water_2d(water, err);
+    assert(t == Ok && water.active == true && kiran_fluid_count(water) == 0 && water.config.dt == 0.001, "none yet");
+    t, v = kiran_fluid_advance(water, err);
+    assert(t == Ok && v == 0, "which is nothing to do");
+    assert(drop(0.5, 0.8, 1.0) == 0 && kiran_fluid_count(water) == 1, "one");
+    t, v = kiran_fluid_advance(water, err);
+    assert(t == Ok && v == 1 && height(0) == 0.8 - 9.81 * 0.001 * 0.001, "falls");
+    water.active = false;
+    var before: f64 = height(0);
+    t, v = kiran_fluid_advance(water, err);
+    assert(t == Ok && v == 0 && height(0) == before, "and stays when nothing is to flow");
+    assert(kiran_fluid_particle(water, 1) == 0 && kiran_fluid_particle(water, -1) == 0, "there is no other");
+    drop(0.1, 0.2, 1.0);
+    drop(0.1, 0.3, 1.0);
+    assert(kiran_fluid_remove(water, 0) == 1 && kiran_fluid_count(water) == 2 && height(0) == 0.3 && height(1) == 0.2
+      && kiran_fluid_remove(water, 2) == 0 && kiran_fluid_remove(water, -1) == 0,
+      "one goes, and the last is in its place");
+    kiran_fluid_clear(water);
+    assert(kiran_fluid_count(water) == 0 && kiran_fluid_particle(water, 0) == 0, "all go");
+    for (var i = 0; i < 300; i += 1) { drop(0.001 * f64_from(i), 0.5, 1.0); }
+    var right = 1;
+    for (var i = 0; i < 300; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        right = right & (p.position.x == 0.001 * f64_from(i));
+    }
+    assert(right == 1 && kiran_fluid_count(water) == 300, "as many as one likes");
+    kiran_fluid_free(water);
+}
+
+# rust src/fluids.rs: fluid_emitter_as_component, fluid_body_as_component, fluid_simulation_as_resource
+# rust src/fluids.rs: step_fluid_system
+fn test_world() {
+    test_group("in a world");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    var e = 0;
+    t, v = kiran_fluid_step(w, err);
+    assert(t == Ok && v == 0, "without water nothing is done");
+    t, e = kiran_spawn(w, err);
+    var b: KiranFluidBody;
+    kiran_fluid_body_init(&b, 0.1);
+    t, v = kiran_set(w, e, new_tap(), err);
+    t, v = kiran_set(w, e, &b, err);
+    assert(kiran_get<KiranFluidEmitter>(w, e) != 0 && kiran_get<KiranFluidBody>(w, e) != 0, "a tap that floats");
+    t, v = kiran_fluid_water_2d(water, err);
+    drop(0.5, 0.8, 1.0);
+    t, v = kiran_set_resource(w, water, err);
+    t, v = kiran_fluid_step(w, err);
+    var f: *KiranFluid = kiran_resource_mut<KiranFluid>(w);
+    var p: *PvFluidParticle = kiran_fluid_particle(f, 0);
+    assert(t == Ok && v == 1 && kiran_fluid_count(f) == 1 && p.position.y < 0.8, "its water flows");
+    kiran_world_free(w);
+    memset(water, 0, sizeof(KiranFluid));
+}
+
+# The highest drop, the fastest, and how dense all are in the middle.
+var top: f64 = 0.0;
+var fast: f64 = 0.0;
+var dense: f64 = 0.0;
+# Finds them.
+fn look(): i64 {
+    top = 0.0;
+    fast = 0.0;
+    dense = 0.0;
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        if (p.position.y > top) { top = p.position.y; }
+        if (p.speed() > fast) { fast = p.speed(); }
+        dense = dense + p.density / f64_from(water.count);
+    }
+    return 0;
+}
+
+# A pool lies still, flat and deep.
+fn test_pool() {
+    test_group("a pool");
+    var t, v = kiran_fluid_pool(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.8, 0.6, 0.0), 0.05, 0, err);
+    assert(t == Ok && water.free == true && water.distance == 0.05, "flat");
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.8, 0.3, 0.0), err);
+    assert(t == Ok && v == 96 && water.count == 96, "of 16 by 6 drops");
+    for (var i = 0; i < 1000; i += 1) { t, v = kiran_fluid_advance(water, err); }
+    look();
+    # Drops pack closer at a wall, which is empty to them: a pool settles by a row or two.
+    assert(t == Ok && fast < 0.1 && top > 0.17 && top < 0.225 && f64_abs(dense - 1000.0) < 40.0, "lies still");
+    kiran_fluid_free(water);
+    t, v = kiran_fluid_pool(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.4, 0.5, 0.4), 0.05, 0, err);
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.4, 0.25, 0.4), err);
+    assert(t == Ok && v == 320 && f64_abs(water.drop - 1000.0 * 0.05 * 0.05 * 0.05) < 0.02,
+      "a deep one of 8 by 5 by 8");
+    for (var i = 0; i < 400; i += 1) { t, v = kiran_fluid_advance(water, err); }
+    look();
+    assert(t == Ok && fast < 0.1 && top > 0.09 && top < 0.15 && f64_abs(dense - 1000.0) < 40.0, "as well");
+    kiran_fluid_free(water);
+    t, v = kiran_fluid_pool(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.5, 0.5, 0.0), 0.05,
+      liquid(&PV_FLUID_MATERIAL_LAVA), err);
+    assert(t == Ok && water.viscosity == PV_FLUID_MATERIAL_LAVA.viscosity && water.config.rest_density
+      == PV_FLUID_MATERIAL_LAVA.density, "what is thick by itself stays as thick");
+    kiran_fluid_free(water);
+}
+
+# Two drops with air around them: in a pool they don't pull at each other, but they slow each other.
+fn test_thin() {
+    test_group("two drops in the air");
+    var fast: f64[3];
+    for (var i = 0; i < 3; i += 1) {
+        var t, v = kiran_fluid_pool(water, PvVec3_new(-1.0, -1.0, 2.0), PvVec3_new(1.0, 1.0, 2.0), 0.05, 0, err);
+        water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+        if (i == 1) { water.free = false; }
+        drop(0.0, 0.0, 0.1);
+        drop(0.05, 0.0, 0.1);
+        var p: *PvFluidParticle = kiran_fluid_particle(water, 1);
+        if (i == 2) { p.velocity = PvVec3_new(0.0, 0.5, 0.0); }
+        t, v = kiran_fluid_advance(water, err);
+        assert(t == Ok && v == 2, "a step");
+        fast[i] = p.velocity.x;
+        if (i == 2) { fast[i] = p.velocity.y; }
+        assert(p.density > 100.0 && p.density < 1000.0, "they are thinner than water");
+        if (i < 2) { kiran_fluid_free(water); }
+    }
+    assert(fast[0] == 0.0 && fast[1] < -1.0, "pravash's do pull");
+    # Müller's kernel: μ · m · 45 / (π · h⁶) · (h - r), by the density of water twice.
+    var h: f64 = water.config.smoothing_radius;
+    var by: f64 = water.viscosity * 0.1 * 45.0 / (3.141592653589793 * h * h * h * h * h * h) * (h - 0.05) / 1000000.0;
+    by = by * 0.5 * water.config.dt;
+    assert(by > 0.0001 && f64_abs((0.5 - fast[2]) - by) < by * 0.000000001, "as if they were as dense as water");
+    kiran_fluid_free(water);
+}
+
+# Where the drops are with which water is filled in.
+fn test_fill() {
+    test_group("filled in");
+    var t, v = kiran_fluid_pool(water, PvVec3_new(-1.0, -1.0, -1.0), PvVec3_new(1.0, 1.0, 1.0), 0.1, 0, err);
+    t, v = kiran_fluid_fill(water, PvVec3_new(-0.4, 0.2, 0.5), PvVec3_new(-0.2, 0.5, 0.6), err);
+    var right = v == 6;
+    for (var i = 0; i < 2; i += 1) {
+        for (var k = 0; k < 3; k += 1) {
+            var here = 0;
+            for (var n = 0; n < water.count; n += 1) {
+                var p: *PvFluidParticle = kiran_fluid_particle(water, n);
+                here = here + (f64_abs(p.position.x - (-0.35 + 0.1 * f64_from(i))) < 0.000001
+                  && f64_abs(p.position.y - (0.25 + 0.1 * f64_from(k))) < 0.000001
+                  && f64_abs(p.position.z - 0.55) < 0.000001);
+            }
+            right = right & (here == 1);
+        }
+    }
+    assert(t == Ok && right == 1 && water.from[5] == KIRAN_ENTITY_NONE, "in rows, half a drop from each side");
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.1, 0.1, 0.1), err);
+    assert(t == Ok && v == 1 && water.count == 7, "or one drop");
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.01, 0.1, 0.1), err);
+    assert(t == Ok && v == 0, "or none, where there is no room for one");
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.1, 1000000000.0, 0.1), err);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && water.count == 7, "or an error, for more than fit anywhere");
+    kiran_fluid_free(water);
+    t, v = kiran_fluid_pool(water, PvVec3_new(0.0, 0.0, 3.0), PvVec3_new(1.0, 1.0, 3.0), 0.1, 0, err);
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 3.0), PvVec3_new(0.1, 0.1, 9.0), err);
+    var q: *PvFluidParticle = kiran_fluid_particle(water, 0);
+    assert(t == Ok && v == 1 && q.position.z == 3.0, "flat water is in its plane");
+    kiran_fluid_free(water);
+}
+
+# What can't be, and what goes wrong.
+fn test_wrong() {
+    test_group("what can't be");
+    var c: PvFluidConfig = PvFluidConfig_water_2d();
+    c.dt = 0.0;
+    var t, v = kiran_fluid_init(water, &c, 1.0, err);
+    assert(t == Err && streq(kiran_error_text(err), "water can't flow with these settings: invalid timestep") == 1,
+      "no time");
+    c = PvFluidConfig_water_2d();
+    t, v = kiran_fluid_init(water, &c, -1.0, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "thinner than nothing");
+    t, v = kiran_fluid_pool(water, PvVec3_new(1.0, 0.0, 0.0), PvVec3_new(0.0, 1.0, 0.0), 0.1, 0, err);
+    assert(t == Err, "a pool that is turned inside out");
+    t, v = kiran_fluid_pool(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.0, 1.0, 0.0), 0.0, 0, err);
+    assert(t == Err, "drops without a size");
+    t, v = kiran_fluid_pool(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.0, 1.0, 0.0), 0.1, 0, err);
+    drop(0.5, 0.5, 1.0);
+    drop(0.55, 0.5, 1.0);
+    var p: *PvFluidParticle = kiran_fluid_particle(water, 0);
+    p.velocity = PvVec3_new(F64_NAN, 0.0, 0.0);
+    t, v = kiran_fluid_advance(water, err);
+    assert(t == Err && v == KIRAN_ERR_OTHER && streq(kiran_error_text(err), "the water can't flow on: ") == 0
+      && memeq(kiran_error_text(err), "the water can't flow on: ", 25) == 1, "a speed that is no number is told");
+    kiran_fluid_free(water);
+    kiran_fluid_water_2d(water, err);
+    drop(0.5, 0.5, 1.0);
+    drop(0.51, 0.5, 1.0);
+    p = kiran_fluid_particle(water, 0);
+    p.velocity = PvVec3_new(F64_NAN, 0.0, 0.0);
+    t, v = kiran_fluid_advance(water, err);
+    assert(t == Err, "also by pravash itself");
+    kiran_fluid_free(water);
+}
+
+# Nothing is left without memory, and what was there still is.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var t = Err;
+    var n = 0;
+    while (t == Err && n < 50) {
+        fl_fail_after(n);
+        var u, v = kiran_fluid_pool(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.0, 1.0, 0.0), 0.1, 0, err);
+        fl_fail_after(-1);
+        t = u;
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 1, "a pool");
+    t = Err;
+    n = 0;
+    while (t == Err && n < 50) {
+        fl_fail_after(n);
+        var u, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.0, 0.5, 0.0), err);
+        fl_fail_after(-1);
+        t = u;
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (water.count == 0); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 2 && water.count == 50, "its water");
+    var before: f64 = height(7);
+    t = Err;
+    n = 0;
+    while (t == Err && n < 50) {
+        fl_fail_after(n);
+        var u, v = kiran_fluid_advance(water, err);
+        fl_fail_after(-1);
+        t = u;
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (height(7) == before); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 3 && height(7) != before, "a step");
+    kiran_fluid_free(water);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    water = _kiran_as<KiranFluid>(alloc(sizeof(KiranFluid)));
+    memset(water, 0, sizeof(KiranFluid));
+    tap = _kiran_as<KiranFluidEmitter>(alloc(sizeof(KiranFluidEmitter)));
+    test_tap();
+    test_due();
+    test_body();
+    test_json();
+    test_drops();
+    test_world();
+    test_pool();
+    test_thin();
+    test_fill();
+    test_wrong();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

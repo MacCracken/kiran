@@ -22,7 +22,7 @@
 | 5.5, done | 25 of 25 |  |  |  |  |
 | 6.1, done | 49 of 49 | 43 of 43 |  |  |  |
 | 6.2, done | 2 of 2 |  |  |  |  |
-| 6.3 | 0 of 21 | 0 of 21 |  |  |  |
+| 6.3, done | 21 of 21 | 21 of 21 |  |  |  |
 | 6.4 | 0 of 12 | 0 of 8 |  |  |  |
 | 7.1 | 0 of 31 | 0 of 69 |  |  |  |
 | 7.2 | 0 of 22 | 0 of 40 |  |  |  |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 58 of 119 | 0 of 8 |  |
-| **All** | 458 of 751 | 465 of 897 | 58 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 479 of 751 | 486 of 897 | 58 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -230,28 +230,28 @@
 | `src/dynamics.rs` | `doc 223` | 10.1 |  |
 | `src/dynamics.rs` | `doc 295` | 10.1 |  |
 | `src/dynamics.rs` | `doc 373` | 10.1 |  |
-| `src/fluids.rs` | `fluid_emitter_new` | 6.3 |  |
-| `src/fluids.rs` | `fluid_emitter_builders` | 6.3 |  |
-| `src/fluids.rs` | `fluid_emitter_particles_to_emit` | 6.3 |  |
-| `src/fluids.rs` | `fluid_emitter_inactive` | 6.3 |  |
-| `src/fluids.rs` | `fluid_emitter_accumulates` | 6.3 |  |
-| `src/fluids.rs` | `fluid_body_new` | 6.3 |  |
-| `src/fluids.rs` | `fluid_body_buoyancy` | 6.3 |  |
-| `src/fluids.rs` | `fluid_body_partial_submersion` | 6.3 |  |
-| `src/fluids.rs` | `fluid_simulation_new` | 6.3 |  |
-| `src/fluids.rs` | `fluid_simulation_add_particle` | 6.3 |  |
-| `src/fluids.rs` | `fluid_simulation_step` | 6.3 |  |
-| `src/fluids.rs` | `fluid_simulation_inactive` | 6.3 |  |
-| `src/fluids.rs` | `fluid_simulation_clear` | 6.3 |  |
-| `src/fluids.rs` | `fluid_emitter_as_component` | 6.3 |  |
-| `src/fluids.rs` | `fluid_body_as_component` | 6.3 |  |
-| `src/fluids.rs` | `fluid_simulation_as_resource` | 6.3 |  |
-| `src/fluids.rs` | `step_fluid_system` | 6.3 |  |
+| `src/fluids.rs` | `fluid_emitter_new` | 6.3 | `tests/fluids/fluids.tcyr:21` |
+| `src/fluids.rs` | `fluid_emitter_builders` | 6.3 | `tests/fluids/fluids.tcyr:21` |
+| `src/fluids.rs` | `fluid_emitter_particles_to_emit` | 6.3 | `tests/fluids/fluids.tcyr:40` |
+| `src/fluids.rs` | `fluid_emitter_inactive` | 6.3 | `tests/fluids/fluids.tcyr:40` |
+| `src/fluids.rs` | `fluid_emitter_accumulates` | 6.3 | `tests/fluids/fluids.tcyr:40` |
+| `src/fluids.rs` | `fluid_body_new` | 6.3 | `tests/fluids/fluids.tcyr:87` |
+| `src/fluids.rs` | `fluid_body_buoyancy` | 6.3 | `tests/fluids/fluids.tcyr:87` |
+| `src/fluids.rs` | `fluid_body_partial_submersion` | 6.3 | `tests/fluids/fluids.tcyr:87` |
+| `src/fluids.rs` | `fluid_simulation_new` | 6.3 | `tests/fluids/fluids.tcyr:152` |
+| `src/fluids.rs` | `fluid_simulation_add_particle` | 6.3 | `tests/fluids/fluids.tcyr:152` |
+| `src/fluids.rs` | `fluid_simulation_step` | 6.3 | `tests/fluids/fluids.tcyr:152` |
+| `src/fluids.rs` | `fluid_simulation_inactive` | 6.3 | `tests/fluids/fluids.tcyr:153` |
+| `src/fluids.rs` | `fluid_simulation_clear` | 6.3 | `tests/fluids/fluids.tcyr:153` |
+| `src/fluids.rs` | `fluid_emitter_as_component` | 6.3 | `tests/fluids/fluids.tcyr:185` |
+| `src/fluids.rs` | `fluid_body_as_component` | 6.3 | `tests/fluids/fluids.tcyr:185` |
+| `src/fluids.rs` | `fluid_simulation_as_resource` | 6.3 | `tests/fluids/fluids.tcyr:185` |
+| `src/fluids.rs` | `step_fluid_system` | 6.3 | `tests/fluids/fluids.tcyr:186` |
 | `src/fluids.rs` | `fluid_material_presets` | 6.3 | not carried |
-| `src/fluids.rs` | `fluid_emitter_serde` | 6.3 |  |
-| `src/fluids.rs` | `fluid_body_serde` | 6.3 |  |
-| `src/fluids.rs` | `emitter_limits_and_survives_bad_input` | 6.3 |  |
-| `src/fluids.rs` | `buoyancy_limits_submersion` | 6.3 |  |
+| `src/fluids.rs` | `fluid_emitter_serde` | 6.3 | `tests/fluids/fluids.tcyr:108` |
+| `src/fluids.rs` | `fluid_body_serde` | 6.3 | `tests/fluids/fluids.tcyr:108` |
+| `src/fluids.rs` | `emitter_limits_and_survives_bad_input` | 6.3 | `tests/fluids/fluids.tcyr:41` |
+| `src/fluids.rs` | `buoyancy_limits_submersion` | 6.3 | `tests/fluids/fluids.tcyr:87` |
 | `src/gizmos.rs` | `gizmos_default` | 5.3 | `tests/gizmos.tcyr:24` |
 | `src/gizmos.rs` | `gizmos_draw_shapes` | 5.3 | `tests/gizmos.tcyr:24` |
 | `src/gizmos.rs` | `gizmos_clear` | 5.3 | `tests/gizmos.tcyr:24` |
@@ -1107,27 +1107,27 @@
 | `src/dynamics.rs` | `AeroSurface::new` | 10.1 |  |
 | `src/dynamics.rs` | `AeroSurface::with_oswald` | 10.1 |  |
 | `src/dynamics.rs` | `AeroSurface::with_aoa` | 10.1 |  |
-| `src/fluids.rs` | `FluidEmitter` | 6.3 |  |
-| `src/fluids.rs` | `FluidEmitter::json` | 6.3 |  |
-| `src/fluids.rs` | `FluidEmitter::new` | 6.3 |  |
-| `src/fluids.rs` | `FluidEmitter::with_rate` | 6.3 |  |
-| `src/fluids.rs` | `FluidEmitter::with_velocity` | 6.3 |  |
-| `src/fluids.rs` | `FluidEmitter::with_spread` | 6.3 |  |
-| `src/fluids.rs` | `FluidEmitter::with_max_particles` | 6.3 |  |
-| `src/fluids.rs` | `FluidEmitter::particles_to_emit` | 6.3 |  |
-| `src/fluids.rs` | `FluidBody` | 6.3 |  |
-| `src/fluids.rs` | `FluidBody::json` | 6.3 |  |
-| `src/fluids.rs` | `FluidBody::new` | 6.3 |  |
-| `src/fluids.rs` | `FluidBody::with_drag` | 6.3 |  |
-| `src/fluids.rs` | `FluidBody::compute_buoyancy` | 6.3 |  |
-| `src/fluids.rs` | `FluidSimulation` | 6.3 |  |
-| `src/fluids.rs` | `FluidSimulation::new` | 6.3 |  |
-| `src/fluids.rs` | `FluidSimulation::water_2d` | 6.3 |  |
-| `src/fluids.rs` | `FluidSimulation::step` | 6.3 |  |
-| `src/fluids.rs` | `FluidSimulation::particle_count` | 6.3 |  |
-| `src/fluids.rs` | `FluidSimulation::add_particle` | 6.3 |  |
-| `src/fluids.rs` | `FluidSimulation::clear` | 6.3 |  |
-| `src/fluids.rs` | `step_fluid_simulation` | 6.3 |  |
+| `src/fluids.rs` | `FluidEmitter` | 6.3 | `src/fluids.cyr:33` |
+| `src/fluids.rs` | `FluidEmitter::json` | 6.3 | `src/fluids.cyr:20` |
+| `src/fluids.rs` | `FluidEmitter::new` | 6.3 | `src/fluids.cyr:94` |
+| `src/fluids.rs` | `FluidEmitter::with_rate` | 6.3 | `src/fluids.cyr:114` |
+| `src/fluids.rs` | `FluidEmitter::with_velocity` | 6.3 | `src/fluids.cyr:121` |
+| `src/fluids.rs` | `FluidEmitter::with_spread` | 6.3 | `src/fluids.cyr:130` |
+| `src/fluids.rs` | `FluidEmitter::with_max_particles` | 6.3 | `src/fluids.cyr:137` |
+| `src/fluids.rs` | `FluidEmitter::particles_to_emit` | 6.3 | `src/fluids.cyr:187` |
+| `src/fluids.rs` | `FluidBody` | 6.3 | `src/fluids.cyr:49` |
+| `src/fluids.rs` | `FluidBody::json` | 6.3 | `src/fluids.cyr:40` |
+| `src/fluids.rs` | `FluidBody::new` | 6.3 | `src/fluids.cyr:194` |
+| `src/fluids.rs` | `FluidBody::with_drag` | 6.3 | `src/fluids.cyr:210` |
+| `src/fluids.rs` | `FluidBody::compute_buoyancy` | 6.3 | `src/fluids.cyr:224` |
+| `src/fluids.rs` | `FluidSimulation` | 6.3 | `src/fluids.cyr:62` |
+| `src/fluids.rs` | `FluidSimulation::new` | 6.3 | `src/fluids.cyr:319` |
+| `src/fluids.rs` | `FluidSimulation::water_2d` | 6.3 | `src/fluids.cyr:341` |
+| `src/fluids.rs` | `FluidSimulation::step` | 6.3 | `src/fluids.cyr:570` |
+| `src/fluids.rs` | `FluidSimulation::particle_count` | 6.3 | `src/fluids.cyr:395` |
+| `src/fluids.rs` | `FluidSimulation::add_particle` | 6.3 | `src/fluids.cyr:435` |
+| `src/fluids.rs` | `FluidSimulation::clear` | 6.3 | `src/fluids.cyr:454` |
+| `src/fluids.rs` | `step_fluid_simulation` | 6.3 | `src/fluids.cyr:591` |
 | `src/gizmos.rs` | `GizmoCommand` | 5.3 | `src/gizmos.cyr:22` |
 | `src/gizmos.rs` | `Gizmos` | 5.3 | `src/gizmos.cyr:32` |
 | `src/gizmos.rs` | `Gizmos::default` | 5.3 | `src/gizmos.cyr:36` |

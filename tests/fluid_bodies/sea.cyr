@@ -1,0 +1,101 @@
+# sea.cyr — water of a world with something in it, for the suites of both kinds of physics here and in
+# ../fluid_bodies_3d. A suite says itself how deep its pool is.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var water: *KiranFluid = 0;
+var physics: *KiranPhysics = 0;
+
+# How long a step is.
+const TICK = 0.016666666666666666;
+
+# A new world with water in it: 1.2 m wide, with drops 10 cm apart, filled up to `full`. Things float in it.
+fn new_sea(full: f64): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_physics_start(world, 0, err);
+    physics = kiran_resource_mut<KiranPhysics>(world);
+    var f: KiranFluid;
+    t, v = kiran_fluid_pool(&f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.2, 1.2, DEEP), 0.1, 0, err);
+    t, v = kiran_set_resource(world, &f, err);
+    water = kiran_resource_mut<KiranFluid>(world);
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.2, full, DEEP), err);
+    t, v = kiran_fluid_carry(world, err);
+    assert(t == Ok, "water for things to float in");
+    return 0;
+}
+
+# What the next thing is like.
+var body: *KiranBody = 0;
+var shape: *KiranCollider = 0;
+var place: *KiranBodyPlace = 0;
+var says: *KiranFluidBody = 0;
+
+# The next thing is a ball with a radius of 20 cm in the middle at the height y, which weighs this share of the water
+# that it takes the place of.
+fn ball(y: f64, share: f64): i64 {
+    kiran_body_dynamic(body);
+    kiran_body_place_init(place, 0.6, y, DEEP / 2.0);
+    kiran_collider_ball(shape, 0.2);
+    return filled(4.0 / 3.0 * 3.141592653589793 * 0.008, share);
+}
+# Or a box this large, from its middle.
+fn crate(y: f64, x: f64, high: f64, share: f64): i64 {
+    kiran_body_dynamic(body);
+    kiran_body_place_init(place, 0.6, y, DEEP / 2.0);
+    kiran_collider_box(shape, x, high, 0.2);
+    return filled(x * high * 0.2 * 8.0, share);
+}
+# It has this volume.
+fn filled(volume: f64, share: f64): i64 {
+    kiran_collider_mass(shape, share * 1000.0 * volume);
+    return kiran_fluid_body_init(says, f32_from(volume));
+}
+
+# Puts it into the world. Returns its entity.
+fn put(): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    t, v = kiran_physics_register(physics, e, body, place, shape, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    t, v = kiran_set(world, e, place, err);
+    t, v = kiran_set(world, e, says, err);
+    return e;
+}
+
+var state: *ImBodyState = 0;                               # how impetus has the body that was looked at
+# Looks at a body.
+fn look(e): i64 {
+    var t, v = kiran_physics_world(physics).get_body_state(kiran_physics_body(physics, e), state);
+    return t == Ok;
+}
+# What the water says of it.
+fn wet(e): *KiranFluidBody { return kiran_get<KiranFluidBody>(world, e); }
+
+# Lets the world go on for so many steps. Returns 1, or 0 when something went wrong.
+fn go(steps): i64 {
+    for (var i = 0; i < steps; i += 1) {
+        var t, v = kiran_fluid_flow(world, TICK, err);
+        if (t == Err) { return 0; }
+        t, v = kiran_physics_step(world, err);
+        if (t == Err) { return 0; }
+    }
+    return 1;
+}
+
+# How far apart two numbers may be.
+fn near(a: f64, b: f64, by: f64): i64 { return f64_abs(a - b) <= by; }
+
+# What the tests work with.
+fn begin() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    body = _kiran_as<KiranBody>(alloc(sizeof(KiranBody)));
+    shape = _kiran_as<KiranCollider>(alloc(sizeof(KiranCollider)));
+    place = _kiran_as<KiranBodyPlace>(alloc(sizeof(KiranBodyPlace)));
+    says = _kiran_as<KiranFluidBody>(alloc(sizeof(KiranFluidBody)));
+    state = _kiran_as<ImBodyState>(alloc(sizeof(ImBodyState)));
+    return 0;
+}

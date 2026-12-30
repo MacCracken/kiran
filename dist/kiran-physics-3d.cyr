@@ -241,440 +241,6 @@ fn _kiran_collider_sized(c: *KiranCollider, d: *ImColliderDesc, points: *f64): i
     return 0;
 }
 
-# --- body_spot.cyr ---
-
-# body_spot.cyr — where an entity of a scene is in the world, and how large, from the whole way up of what it hangs on:
-# for its body, which hangs on nobody. All in 159 bits, and rounded once at the end. How it is turned is worked out in
-# body_spot_2d.cyr or body_spot_3d.cyr.
-
-# How an entity is seen from the world, in 159 bits: a matrix as in transform.cyr, how large the sums can have been
-# that each of its numbers is what is left of, and 1 or -1 for each axis, whether it is mirrored. `rounded` is 1 when
-# something in it was: from then on what is next to nothing is nothing.
-#
-# `area` and `area_most` are the same for what it makes of areas: its column c is the cross of the two other columns
-# of the turn and size in `g`. How large the picture's plane is afterwards, and whether it is seen from behind, can't
-# be told from `g` when it is stretched far more one way than the other. Of a product only the last column is there.
-struct KiranBodySpot {
-    g: f64[36]; area: f64[27]; most: f64[12]; area_most: f64[9]; mirrored: f64[3]; rounded;
-}
-
-# The matrix in it.
-#inline
-fn _kiran_spot_wides(s: *KiranBodySpot): i64 { return s; }
-
-# What it makes of areas.
-#inline
-fn _kiran_spot_areas(s: *KiranBodySpot): i64 {
-    var at = s;
-    return at + offsetof(KiranBodySpot, area);
-}
-
-# What the noise of parts that cancel out is to them, at the most: 2^-140.
-const _KIRAN_BODY_NOISE = 0.00000000000000000000000000000000000000000071746481373430634;
-# And what is nothing beside the larger numbers of a place that is written into a file: 2^-100.
-const _KIRAN_BODY_NOTHING = 0.00000000000000000000000000000078886090522101181;
-# π as three f64s.
-const _KIRAN_PI_H = 3.141592653589793;
-const _KIRAN_PI_M = 0.00000000000000012246467991473532;
-const _KIRAN_PI_L = 0.0000000000000000000000000000000029947698097183397;           # less that much
-
-# Turns by degrees of any size: their sine and cosine, each to 2^-140 of itself. Quarters of a circle are exact.
-fn _kiran_wide_degrees(s: *KiranWide, c: *KiranWide, degrees: f64): i64 {
-    var rest: f64 = ganita_f64_fmod(degrees, 360.0);
-    var quarters = f64_to(f64_round(rest / 90.0));
-    rest = rest - f64_from(quarters) * 90.0;               # exact, and at most 45
-    # rest · π / 180 = x + d, with x an f64: then sin(x + d) = s + d·(c - d·s/2), and cos likewise.
-    var pi: KiranWide;
-    var d: KiranWide;
-    var one: KiranWide;
-    _kiran_wide_keep(&pi, _KIRAN_PI_H, _KIRAN_PI_M, 0.0 - _KIRAN_PI_L, _KIRAN_PI_H);
-    _kiran_wide_set(&one, rest);
-    _kiran_wide_mul(&d, &pi, &one);
-    _kiran_wide_set(&one, 180.0);
-    _kiran_wide_div(&d, &d, &one);
-    var x: f64 = _kiran_wide_f64(&d);
-    _kiran_wide_set(&one, x);
-    _kiran_wide_sub(&d, &d, &one);
-    var sin: KiranWide;
-    var cos: KiranWide;
-    _kiran_wide_sincos(&sin, &cos, x);
-    var half: KiranWide;
-    _kiran_wide_set(&half, d.h * 0.5);
-    var by: KiranWide;
-    _kiran_wide_mul(&by, &sin, &half);
-    _kiran_wide_sub(&by, &cos, &by);
-    _kiran_wide_mul(&by, &by, &d);                         # what the sine gains
-    _kiran_wide_mul(&one, &cos, &half);
-    _kiran_wide_add(&one, &sin, &one);
-    _kiran_wide_mul(&one, &one, &d);                       # and the cosine loses
-    _kiran_wide_add(&sin, &sin, &by);
-    _kiran_wide_sub(&cos, &cos, &one);
-    var none: KiranWide;
-    _kiran_wide_set(&none, 0.0);
-    match quarters & 3 {
-        0 => {
-            *s = sin;
-            *c = cos;
-        }
-        1 => {
-            *s = cos;
-            _kiran_wide_sub(c, &none, &sin);
-        }
-        2 => {
-            _kiran_wide_sub(s, &none, &sin);
-            _kiran_wide_sub(c, &none, &cos);
-        }
-        _ => {
-            _kiran_wide_sub(s, &none, &cos);
-            *c = sin;
-        }
-    }
-    return 0;
-}
-
-# r = (a·b + sign · c·d) for four f64s.
-fn _kiran_wide_pair(r: *KiranWide, a: f64, b: f64, c: f64, d: f64): i64 {
-    var one: KiranWide;
-    _kiran_wide_product_of(r, a, b);
-    _kiran_wide_product_of(&one, c, d);
-    return _kiran_wide_add(r, r, &one);
-}
-
-# The matrix of a turn as a quaternion, whatever its length, and of a size. The length is divided by at the end, so
-# what cancels out is 0. Without any length it isn't turned.
-fn _kiran_body_spot_turned(s: *KiranBodySpot, q: *f64, size: *f64): i64 {
-    var g = _kiran_spot_wides(s);
-    var x: f64 = q[0];
-    var y: f64 = q[1];
-    var z: f64 = q[2];
-    var w: f64 = q[3];
-    if (x == 0.0 && y == 0.0 && z == 0.0) { w = 1.0; } else { s.rounded = 1; }
-    var one: KiranWide;
-    _kiran_wide_pair(_kiran_wides_at(g, 0), w, w, x, x);
-    _kiran_wide_pair(&one, y, y, z, z);
-    var length: KiranWide;
-    _kiran_wide_add(&length, _kiran_wides_at(g, 0), &one);
-    _kiran_wide_sub(_kiran_wides_at(g, 0), _kiran_wides_at(g, 0), &one);
-    _kiran_wide_pair(_kiran_wides_at(g, 4), w, w, y, y);
-    _kiran_wide_pair(&one, x, x, z, z);
-    _kiran_wide_sub(_kiran_wides_at(g, 4), _kiran_wides_at(g, 4), &one);
-    _kiran_wide_pair(_kiran_wides_at(g, 8), w, w, z, z);
-    _kiran_wide_pair(&one, x, x, y, y);
-    _kiran_wide_sub(_kiran_wides_at(g, 8), _kiran_wides_at(g, 8), &one);
-    _kiran_wide_pair(_kiran_wides_at(g, 1), 2.0 * x, y, 2.0 * w, z);
-    _kiran_wide_pair(_kiran_wides_at(g, 2), 2.0 * x, z, -2.0 * w, y);
-    _kiran_wide_pair(_kiran_wides_at(g, 3), 2.0 * x, y, -2.0 * w, z);
-    _kiran_wide_pair(_kiran_wides_at(g, 5), 2.0 * y, z, 2.0 * w, x);
-    _kiran_wide_pair(_kiran_wides_at(g, 6), 2.0 * x, z, 2.0 * w, y);
-    _kiran_wide_pair(_kiran_wides_at(g, 7), 2.0 * y, z, -2.0 * w, x);
-    # Squares of f32s are exact and so are their sums, so these are no noise, however small.
-    for (var i = 0; i < 9; i += 1) { s.most[i] = f64_abs(_kiran_wides_at(g, i).h); }
-    return _kiran_body_spot_sized(s, &length, size);
-}
-
-# Divides the turn in s by `length` and makes it as large as `size` says. `most` has how large the parts are that its
-# numbers are what is left of.
-fn _kiran_body_spot_sized(s: *KiranBodySpot, length: *KiranWide, size: *f64): i64 {
-    var g = _kiran_spot_wides(s);
-    var by: KiranWide;
-    for (var i = 0; i < 9; i += 1) {
-        var at: *KiranWide = _kiran_wides_at(g, i);
-        var c = i / 3;
-        var others: f64 = size[(c + 1) % 3] * size[(c + 2) % 3];         # exact, for two f32s
-        var most: f64 = s.most[i] / length.h;
-        _kiran_wide_div(at, at, length);
-        _kiran_wide_set(&by, others);
-        _kiran_wide_mul(_kiran_wides_at(_kiran_spot_areas(s), i), at, &by);
-        s.area_most[i] = most * f64_abs(others);
-        _kiran_wide_set(&by, size[c]);
-        _kiran_wide_mul(at, at, &by);
-        s.most[i] = most * f64_abs(size[c]);
-    }
-    for (var k = 0; k < 3; k += 1) {
-        s.mirrored[k] = 1.0;
-        if (size[k] < 0.0) { s.mirrored[k] = -1.0; }
-    }
-    return 0;
-}
-
-# Puts it at a place.
-fn _kiran_body_spot_at(s: *KiranBodySpot, x: f64, y: f64, z: f64): i64 {
-    var g = _kiran_spot_wides(s);
-    _kiran_wide_set(_kiran_wides_at(g, 9), x);
-    _kiran_wide_set(_kiran_wides_at(g, 10), y);
-    _kiran_wide_set(_kiran_wides_at(g, 11), z);
-    s.most[9] = f64_abs(x);
-    s.most[10] = f64_abs(y);
-    s.most[11] = f64_abs(z);
-    return 0;
-}
-
-# How a transform is seen from what it hangs on. Its quaternion is one of f32s, and counts as the turn that it is
-# nearest to: one of length 1.
-fn _kiran_body_spot_local(s: *KiranBodySpot, t: *KiranTransform): i64 {
-    var q: f64[4];
-    var size: f64[3];
-    q[0] = f32_to(t.rotation.x);
-    q[1] = f32_to(t.rotation.y);
-    q[2] = f32_to(t.rotation.z);
-    q[3] = f32_to(t.rotation.w);
-    size[0] = f32_to(t.scale.x);
-    size[1] = f32_to(t.scale.y);
-    size[2] = f32_to(t.scale.z);
-    s.rounded = 0;
-    _kiran_body_spot_turned(s, &q, &size);
-    return _kiran_body_spot_at(s, f32_to(t.position.x), f32_to(t.position.y), f32_to(t.position.z));
-}
-
-# The same for what a scene says: a place in f64s, and a turn as an axis and degrees.
-fn _kiran_body_spot_written(s: *KiranBodySpot, one: *KiranSpawned): i64 {
-    var g = _kiran_spot_wides(s);
-    var size: f64[3];
-    var q: f64[4];
-    for (var k = 0; k < 3; k += 1) {
-        size[k] = f32_to(one.size[k]);
-        q[k] = 0.0;
-    }
-    q[3] = 1.0;
-    s.rounded = 0;
-    var most: f64 = 0.0;
-    for (var k = 0; k < 3; k += 1) {
-        if (f64_abs(one.turn[k]) > most) { most = f64_abs(one.turn[k]); }
-    }
-    _kiran_body_spot_at(s, one.position[0], one.position[1], one.position[2]);
-    if (one.turned == 0 || most == 0.0 || f64_is_finite(most) == 0 || f64_is_finite(one.turn[3]) == 0) {
-        return _kiran_body_spot_turned(s, &q, &size);
-    }
-    # Rodrigues: c·1 + (1 - c)·a·aᵀ/|a|² + s·[a]/|a|. All of it times |a|², which is divided by at the end. The axis
-    # is brought near 1 by a power of 2, so that nothing is too large or too small.
-    var by: f64 = _kiran_near_one(most);
-    var a: f64[3];
-    for (var k = 0; k < 3; k += 1) { a[k] = one.turn[k] * by * _kiran_near_one(most * by); }
-    var sin: KiranWide;
-    var cos: KiranWide;
-    var rest: KiranWide;
-    var length: KiranWide;
-    var k: KiranWide;
-    _kiran_wide_degrees(&sin, &cos, one.turn[3]);
-    _kiran_wide_set(&k, 1.0);
-    _kiran_wide_sub(&rest, &k, &cos);
-    _kiran_wide_pair(&length, a[0], a[0], a[1], a[1]);
-    _kiran_wide_product_of(&k, a[2], a[2]);
-    _kiran_wide_add(&length, &length, &k);
-    _kiran_wide_mul(&cos, &cos, &length);
-    _kiran_wide_sqrt(&k, &length);
-    _kiran_wide_mul(&sin, &sin, &k);
-    for (var c = 0; c < 3; c += 1) {
-        for (var r = 0; r < 3; r += 1) {
-            var to: *KiranWide = _kiran_wides_at(g, 3 * c + r);
-            _kiran_wide_product_of(to, a[r], a[c]);
-            _kiran_wide_mul(to, to, &rest);
-            if (r == c) {
-                s.most[3 * c + r] = f64_abs(to.h) + f64_abs(cos.h);
-                _kiran_wide_add(to, to, &cos);
-                continue;
-            }
-            # Row r, column c of the cross with a: a's third number, plus when r follows c.
-            var third: f64 = a[3 - r - c];
-            if ((c + 1) % 3 != r) { third = 0.0 - third; }
-            _kiran_wide_set(&k, third);
-            _kiran_wide_mul(&k, &k, &sin);
-            s.most[3 * c + r] = f64_abs(to.h) + f64_abs(k.h);
-            _kiran_wide_add(to, to, &k);
-        }
-    }
-    s.rounded = 1;
-    return _kiran_body_spot_sized(s, &length, &size);
-}
-
-# The power of 2 that brings x, which is above 0, to between 1 and 2, or as near to it as an f64 can.
-#must_use
-fn _kiran_near_one(x: f64): f64 {
-    var up = 2046 - (_kiran_f64_bits(x) >> 52);
-    if (up < 1) { up = 1; }
-    if (up > 2046) { up = 2046; }
-    return _kiran_f64_of(up << 52);
-}
-
-# s, seen from where `up` is seen from.
-fn _kiran_body_spot_below(s: *KiranBodySpot, up: *KiranBodySpot): i64 {
-    var from: KiranBodySpot = *s;
-    _kiran_wides_product(_kiran_spot_wides(s), _kiran_spot_wides(up), _kiran_spot_wides(&from));
-    for (var c = 0; c < 12; c += 3) {
-        for (var r = 0; r < 3; r += 1) {
-            var o: f64 = up.most[r] * from.most[c] + up.most[r + 3] * from.most[c + 1];
-            o = o + up.most[r + 6] * from.most[c + 2];
-            if (c == 9) { o = o + up.most[r + 9]; }
-            s.most[c + r] = o;
-        }
-    }
-    for (var r = 0; r < 3; r += 1) {
-        var sum: KiranWide;
-        var one: KiranWide;
-        var o: f64 = 0.0;
-        _kiran_wide_set(&sum, 0.0);
-        for (var k = 0; k < 3; k += 1) {
-            var plane: *KiranWide = _kiran_wides_at(_kiran_spot_areas(&from), 6 + k);
-            _kiran_wide_mul(&one, _kiran_wides_at(_kiran_spot_areas(up), 3 * k + r), plane);
-            _kiran_wide_add(&sum, &sum, &one);
-            o = o + up.area_most[3 * k + r] * from.area_most[6 + k];
-        }
-        *_kiran_wides_at(_kiran_spot_areas(s), 6 + r) = sum;
-        s.area_most[6 + r] = o;
-    }
-    for (var k = 0; k < 3; k += 1) { s.mirrored[k] = from.mirrored[k] * up.mirrored[k]; }
-    s.rounded = from.rounded | up.rounded;
-    return 0;
-}
-
-# s, as seen from what `entity` hangs on, seen from the world. Returns how many of those above have a KiranTransform,
-# or -1 when they go round in a circle.
-fn _kiran_body_spot_up(w: *KiranWorld, entity, s: *KiranBodySpot): i64 {
-    var many = 0;
-    var steps = kiran_entity_count(w);
-    var p: *KiranParent = kiran_get<KiranParent>(w, entity);
-    while (p != 0) {
-        var above = p.entity;
-        if (kiran_is_alive(w, above) == 0) { return many; }
-        if (steps == 0) { return -1; }
-        steps = steps - 1;
-        var t: *KiranTransform = kiran_get<KiranTransform>(w, above);
-        if (t != 0) {
-            var up: KiranBodySpot;
-            _kiran_body_spot_local(&up, t);
-            _kiran_body_spot_below(s, &up);
-            many = many + 1;
-        }
-        p = kiran_get<KiranParent>(w, above);
-    }
-    return many;
-}
-
-# Number i of it as an f64: 0 for what is only left over from rounding.
-#must_use
-fn _kiran_body_spot_number(s: *KiranBodySpot, i): f64 {
-    var at: *KiranWide = _kiran_wides_at(_kiran_spot_wides(s), i);
-    if (s.rounded == 1 && f64_abs(at.h) <= s.most[i] * _KIRAN_BODY_NOISE) { return 0.0; }
-    return _kiran_wide_f64(at);
-}
-
-# The angle whose tangent is y / x, for a point (x, y) in its quarter: from -π, which it never is, to π. One step of
-# Newton's from the f64 nearest to it makes it good to 2^-140, and then it is rounded.
-#must_use
-fn _kiran_wide_angle(y: *KiranWide, x: *KiranWide): f64 {
-    if (y.h == 0.0) {
-        if (x.h >= 0.0) { return 0.0; }
-        return 3.141592653589793;
-    }
-    var by: KiranWide;
-    var most: f64 = f64_abs(x.h);
-    if (f64_abs(y.h) > most) { most = f64_abs(y.h); }
-    _kiran_wide_set(&by, _kiran_near_one(most));
-    var a: KiranWide;
-    var b: KiranWide;
-    _kiran_wide_mul(&a, x, &by);
-    _kiran_wide_mul(&b, y, &by);
-    var near: f64 = ganita_f64_atan2_cr(b.h, a.h);
-    if (near == 0.0) { return near; }                      # too small for an f64
-    var length: KiranWide;
-    var one: KiranWide;
-    _kiran_wide_mul(&length, &a, &a);
-    _kiran_wide_mul(&one, &b, &b);
-    _kiran_wide_add(&length, &length, &one);
-    _kiran_wide_sqrt(&length, &length);
-    var s: KiranWide;
-    var c: KiranWide;
-    _kiran_wide_sincos(&s, &c, near);
-    _kiran_wide_mul(&b, &b, &c);
-    _kiran_wide_mul(&a, &a, &s);
-    _kiran_wide_sub(&b, &b, &a);
-    _kiran_wide_div(&b, &b, &length);
-    _kiran_wide_set(&one, near);
-    _kiran_wide_add(&b, &b, &one);
-    return _kiran_wide_f64(&b);
-}
-
-# How long column c of it is: how large the entity is along that axis.
-#must_use
-fn _kiran_body_spot_size(s: *KiranBodySpot, c): f64 {
-    var g = _kiran_spot_wides(s);
-    var most: f64 = 0.0;
-    for (var r = 0; r < 3; r += 1) {
-        var x: f64 = f64_abs(_kiran_body_spot_number(s, 3 * c + r));
-        if (x > most) { most = x; }
-    }
-    if (most == 0.0 || f64_is_finite(most) == 0) { return most; }
-    var near: f64 = _kiran_near_one(most);
-    var by: KiranWide;
-    var sum: KiranWide;
-    var one: KiranWide;
-    _kiran_wide_set(&by, near);
-    _kiran_wide_set(&sum, 0.0);
-    for (var r = 0; r < 3; r += 1) {
-        _kiran_wide_mul(&one, _kiran_wides_at(g, 3 * c + r), &by);
-        _kiran_wide_mul(&one, &one, &one);
-        _kiran_wide_add(&sum, &sum, &one);
-    }
-    _kiran_wide_sqrt(&sum, &sum);
-    _kiran_wide_set(&by, 1.0 / near);
-    _kiran_wide_mul(&sum, &sum, &by);
-    return _kiran_wide_f64(&sum);
-}
-
-# The place `out` that s puts at `at`, by Cramer's rule. Returns 0 when there is none: something there is flat.
-fn _kiran_body_spot_back(s: *KiranBodySpot, at: *f64, out: *f64): i64 {
-    var g = _kiran_spot_wides(s);
-    var rest: f64[9];                                      # from s's own place to there
-    var one: KiranWide;
-    for (var k = 0; k < 3; k += 1) {
-        _kiran_wide_set(&one, at[k]);
-        _kiran_wide_sub(_kiran_wides_at(&rest, k), &one, _kiran_wides_at(g, 9 + k));
-    }
-    var whole: KiranWide;
-    _kiran_wides_volume(&whole, _kiran_wides_at(g, 0), _kiran_wides_at(g, 3), _kiran_wides_at(g, 6));
-    var room: f64 = (s.most[0] + s.most[1] + s.most[2]) * (s.most[3] + s.most[4] + s.most[5])
-    * (s.most[6] + s.most[7] + s.most[8]) * _KIRAN_BODY_NOISE;
-    if (f64_abs(whole.h) <= room || f64_is_finite(whole.h) == 0) { return 0; }
-    var most: f64 = 0.0;
-    for (var k = 0; k < 3; k += 1) {
-        var a = _kiran_wides_at(g, 0);
-        var b = _kiran_wides_at(g, 3);
-        var c = _kiran_wides_at(g, 6);
-        match k {
-            0 => { a = &rest; }
-            1 => { b = &rest; }
-            _ => { c = &rest; }
-        }
-        _kiran_wides_volume(&one, a, b, c);
-        _kiran_wide_div(&one, &one, &whole);
-        out[k] = _kiran_wide_f64(&one);
-        if (f64_abs(out[k]) > most) { most = f64_abs(out[k]); }
-    }
-    for (var k = 0; k < 3; k += 1) {
-        if (f64_abs(out[k]) <= most * _KIRAN_BODY_NOTHING) { out[k] = 0.0; }
-    }
-    return 1;
-}
-
-# r = a · (b × c), for three columns of three numbers in 159 bits.
-fn _kiran_wides_volume(r: *KiranWide, a, b, c): i64 {
-    var sum: KiranWide;
-    _kiran_wide_set(&sum, 0.0);
-    for (var k = 0; k < 3; k += 1) {
-        var i = (k + 1) % 3;
-        var j = (k + 2) % 3;
-        var p: KiranWide;
-        var q: KiranWide;
-        _kiran_wide_mul(&p, _kiran_wides_at(b, i), _kiran_wides_at(c, j));
-        _kiran_wide_mul(&q, _kiran_wides_at(b, j), _kiran_wides_at(c, i));
-        _kiran_wide_sub(&p, &p, &q);
-        _kiran_wide_mul(&p, &p, _kiran_wides_at(a, k));
-        _kiran_wide_add(&sum, &sum, &p);
-    }
-    *r = sum;
-    return 0;
-}
-
 # --- motion_3d.cyr ---
 
 # motion_3d.cyr — where a body is and how fast, in three dimensions, where it turns freely. See motion_2d.cyr.
@@ -900,6 +466,46 @@ fn _kiran_quat_beside(p: *KiranBodyPlace, q: ImQuat, o: ImVec3): i64 {
         p.position[r] = _kiran_wide_f64(&one);
     }
     return 1;
+}
+
+# ── for water ────────────────────
+
+# How many dimensions a body has.
+const _KIRAN_DIMENSIONS = 3;
+
+# The three axes of a body in the state s, one after the other, as the world sees them: nine f64s.
+fn _kiran_motion_axes(s: *ImBodyState, axes: *f64): i64 {
+    var x: f64 = s.rotation.x;
+    var y: f64 = s.rotation.y;
+    var z: f64 = s.rotation.z;
+    var w: f64 = s.rotation.w;
+    axes[0] = 1.0 - 2.0 * (y * y + z * z);
+    axes[1] = 2.0 * (x * y + w * z);
+    axes[2] = 2.0 * (x * z - w * y);
+    axes[3] = 2.0 * (x * y - w * z);
+    axes[4] = 1.0 - 2.0 * (x * x + z * z);
+    axes[5] = 2.0 * (y * z + w * x);
+    axes[6] = 2.0 * (x * z + w * y);
+    axes[7] = 2.0 * (y * z - w * x);
+    axes[8] = 1.0 - 2.0 * (x * x + y * y);
+    return 0;
+}
+
+# How fast a point of a body in the state s is that lies (x, y, z) from its middle, as the world sees both: into
+# `out`.
+fn _kiran_motion_speed(s: *ImBodyState, x: f64, y: f64, z: f64, out: *f64): i64 {
+    out[0] = s.linear_velocity.x + (s.angular_velocity.y * z - s.angular_velocity.z * y);
+    out[1] = s.linear_velocity.y + (s.angular_velocity.z * x - s.angular_velocity.x * z);
+    out[2] = s.linear_velocity.z + (s.angular_velocity.x * y - s.angular_velocity.y * x);
+    return 0;
+}
+
+# Where a collider sits on its body, by impetus's record of it at `at`.
+fn _kiran_im_offset(at, out: *f64): i64 {
+    out[0] = _kiran_im_collider(at).offset.x;
+    out[1] = _kiran_im_collider(at).offset.y;
+    out[2] = _kiran_im_collider(at).offset.z;
+    return 0;
 }
 
 # --- physics.cyr ---

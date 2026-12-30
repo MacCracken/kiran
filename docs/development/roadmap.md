@@ -129,6 +129,12 @@ never stopped.
       [port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later), from the speed of
       sound to the filter for clocks in a network. Each changes results, so each is a conflict of its own.
 
+- [ ] **More water for the same time** — 500 drops are what a game at 60 frames a second can have on one core
+      ([ADR 014](../adr/014-taps-and-things-that-float.md)). pravash has other methods, with a grid or by columns, that
+      take fewer steps for a lake.
+- [ ] **What floats, by its real shape** — a hull floats as the box around it, and water that hits a bow doesn't turn
+      the boat.
+
 ## 2.x.x — When somebody asks
 
 These come once a consumer (joshua, salai, or community) requests them:

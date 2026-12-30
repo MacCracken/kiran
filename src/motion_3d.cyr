@@ -222,3 +222,43 @@ fn _kiran_quat_beside(p: *KiranBodyPlace, q: ImQuat, o: ImVec3): i64 {
     }
     return 1;
 }
+
+# ── for water ────────────────────
+
+# How many dimensions a body has.
+const _KIRAN_DIMENSIONS = 3;
+
+# The three axes of a body in the state s, one after the other, as the world sees them: nine f64s.
+fn _kiran_motion_axes(s: *ImBodyState, axes: *f64): i64 {
+    var x: f64 = s.rotation.x;
+    var y: f64 = s.rotation.y;
+    var z: f64 = s.rotation.z;
+    var w: f64 = s.rotation.w;
+    axes[0] = 1.0 - 2.0 * (y * y + z * z);
+    axes[1] = 2.0 * (x * y + w * z);
+    axes[2] = 2.0 * (x * z - w * y);
+    axes[3] = 2.0 * (x * y - w * z);
+    axes[4] = 1.0 - 2.0 * (x * x + z * z);
+    axes[5] = 2.0 * (y * z + w * x);
+    axes[6] = 2.0 * (x * z + w * y);
+    axes[7] = 2.0 * (y * z - w * x);
+    axes[8] = 1.0 - 2.0 * (x * x + y * y);
+    return 0;
+}
+
+# How fast a point of a body in the state s is that lies (x, y, z) from its middle, as the world sees both: into
+# `out`.
+fn _kiran_motion_speed(s: *ImBodyState, x: f64, y: f64, z: f64, out: *f64): i64 {
+    out[0] = s.linear_velocity.x + (s.angular_velocity.y * z - s.angular_velocity.z * y);
+    out[1] = s.linear_velocity.y + (s.angular_velocity.z * x - s.angular_velocity.x * z);
+    out[2] = s.linear_velocity.z + (s.angular_velocity.x * y - s.angular_velocity.y * x);
+    return 0;
+}
+
+# Where a collider sits on its body, by impetus's record of it at `at`.
+fn _kiran_im_offset(at, out: *f64): i64 {
+    out[0] = _kiran_im_collider(at).offset.x;
+    out[1] = _kiran_im_collider(at).offset.y;
+    out[2] = _kiran_im_collider(at).offset.z;
+    return 0;
+}

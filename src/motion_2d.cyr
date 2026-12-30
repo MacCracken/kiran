@@ -139,3 +139,40 @@ fn _kiran_turned_sum(at: f64, x: f64, a: *KiranWide, y: f64, b: *KiranWide): f64
     _kiran_wide_add(&sum, &sum, &one);
     return _kiran_wide_f64(&sum);
 }
+
+# ── for water ────────────────────
+
+# How many dimensions a body has.
+const _KIRAN_DIMENSIONS = 2;
+
+# The three axes of a body in the state s, one after the other, as the world sees them: nine f64s.
+fn _kiran_motion_axes(s: *ImBodyState, axes: *f64): i64 {
+    var sin, cos = ganita_f64_sincos_cr(s.rotation);
+    axes[0] = cos;
+    axes[1] = sin;
+    axes[2] = 0.0;
+    axes[3] = 0.0 - sin;
+    axes[4] = cos;
+    axes[5] = 0.0;
+    axes[6] = 0.0;
+    axes[7] = 0.0;
+    axes[8] = 1.0;
+    return 0;
+}
+
+# How fast a point of a body in the state s is that lies (x, y, z) from its middle, as the world sees both: into
+# `out`.
+fn _kiran_motion_speed(s: *ImBodyState, x: f64, y: f64, z: f64, out: *f64): i64 {
+    out[0] = s.linear_velocity.x - s.angular_velocity * y;
+    out[1] = s.linear_velocity.y + s.angular_velocity * x;
+    out[2] = 0.0;
+    return 0;
+}
+
+# Where a collider sits on its body, by impetus's record of it at `at`.
+fn _kiran_im_offset(at, out: *f64): i64 {
+    out[0] = _kiran_im_collider(at).offset.x;
+    out[1] = _kiran_im_collider(at).offset.y;
+    out[2] = 0.0;
+    return 0;
+}

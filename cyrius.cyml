@@ -42,6 +42,7 @@ modules = [
     "src/scene_check.cyr",
     "src/origin.cyr",
     "src/spawn.cyr",
+    "src/body_spot.cyr",
     "src/scene_update.cyr",
     "src/scene_save.cyr",
     "src/watch.cyr",
@@ -99,10 +100,18 @@ tag = "2.1.0"
 modules = ["dist/impetus-3d.cyr"]
 optional = true
 
+# Water, by itself and as something that things float in.
+[deps.pravash]
+git = "https://github.com/MacCracken/pravash.git"
+tag = "2.2.0"
+modules = ["dist/pravash.cyr"]
+optional = true
+
 [features]
 default = []
 physics = ["impetus"]
 physics-3d = ["impetus-3d"]
+fluids = ["pravash"]
 
 # dist/kiran.cyr, the core (§4.1): its modules in dependency order, and no src/ file includes another. `cyrius distlib --all`
 # writes it and the others. The other bundles follow as [lib.<name>] with their milestones.
@@ -135,6 +144,7 @@ modules = [
     "src/scene_check.cyr",
     "src/origin.cyr",
     "src/spawn.cyr",
+    "src/body_spot.cyr",
     "src/scene_update.cyr",
     "src/scene_save.cyr",
     "src/watch.cyr",
@@ -158,7 +168,6 @@ modules = [
 [lib.physics]
 modules = [
     "src/bodies.cyr",
-    "src/body_spot.cyr",
     "src/motion_2d.cyr",
     "src/physics.cyr",
     "src/physics_shapes.cyr",
@@ -170,12 +179,24 @@ modules = [
 [lib.physics-3d]
 modules = [
     "src/bodies.cyr",
-    "src/body_spot.cyr",
     "src/motion_3d.cyr",
     "src/physics.cyr",
     "src/physics_shapes.cyr",
     "src/body_spot_3d.cyr",
     "src/physics_scene.cyr",
+]
+
+# dist/kiran-fluids.cyr: water as drops, and taps. A program lists it behind the core and pravash's bundle.
+[lib.fluids]
+modules = [
+    "src/fluids.cyr",
+    "src/taps.cyr",
+]
+
+# dist/kiran-fluid-bodies.cyr: things that float. It goes behind kiran-fluids.cyr and one of the bundles for physics.
+[lib.fluid-bodies]
+modules = [
+    "src/fluid_bodies.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

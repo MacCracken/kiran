@@ -28,6 +28,8 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 12 | Does `kiran check` count the lights and tags that entities have from a prefab? | 2026-12-29: yes, so its numbers are those of the game (C80) |
 | 13 | A scene has a crate twice as large. Does what it collides with grow along? | 2026-12-29: yes, also when it is the table under it that is larger ([ADR 013](../adr/013-bodies-from-a-scene.md), C81) |
 | 14 | In a 2D game, may the third number of a body's place be a layer? 1.1.0 sets it back to 0 with each step | 2026-12-29: yes, it stays as the game has it (C82) |
+| 15 | 1.1.0's taps only count their drops, and its floating things only calculate their lift. Does the port do more? | 2026-12-29: yes, now. Taps pour by themselves, and water lifts and slows bodies by itself ([ADR 014](../adr/014-taps-and-things-that-float.md), C84, C85) |
+| 16 | Does a thing that floats push the water? | 2026-12-29: yes, so that it splashes and makes waves; a game can turn that off for each body |
 
 ## Port progress
 
@@ -60,7 +62,21 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **5.5 The `kiran` program** | done 2026-12-29 |
 | **6.1 Physics in 2D** | done 2026-12-29 |
 | **6.2 Physics in 3D** | done 2026-12-29 |
-| 6.3 and 6.4, M7 to M11 | — |
+| **6.3 Fluids** | done 2026-12-29 |
+| 6.4, M7 to M11 | — |
+
+### Phase 6.3, 2026-12-29
+
+Water, on pravash 2.2.0: `dist/kiran-fluids.cyr`, and `dist/kiran-fluid-bodies.cyr` for what floats in it, behind either kind of physics.
+
+- **Water** (`fluids.cyr`): a `KiranFluid` is a resource of the world, with 1.1.0's functions and settings (`kiran_fluid_water_2d`) and with a new `kiran_fluid_pool`, in which water comes to rest. In 1.1.0's settings a pool boils.
+- **Taps** (`taps.cyr`): an entity with a `KiranFluidEmitter` pours where it is and as it is turned, side by side as wide as its water needs, and waits at `max_particles`. How many drops are due is exact, however long a game runs (C10).
+- **What floats** (`fluid_bodies.cyr`): after `kiran_fluid_carry` a body with a `KiranFluidBody` is lifted part by part, so that a crate that has tipped rights itself; it is slowed, taken along by a current, and splashes unless it is `calm`. How all this is worked out, and where it is simple, is in [ADR 014](../adr/014-taps-and-things-that-float.md).
+- **Against the oracle**: how many drops are due, and the lift of something of a given size, over all numbers that there are. None is more than 1 ulp off, up to 2^63 drops.
+- **Two gaps in pravash** (plan §9, L30 and L31): thin water pulls itself together, for which kiran has a step of its own made of pravash's parts, and drops crowd at walls, so that a pool settles by a row or two.
+- **Tests**: 69 suites with 3,339 checks now, with all 21 Rust tests of this phase, and 24,003 answers about drops and lifts, none wrong. Two more fuzzers play 12 worlds each with taps, bodies and too little memory, and played 480 more once; they found drops that a body had pushed through the floor. 460 mistakes on purpose: 138 were left, some thirty of them gaps in the tests, now closed; the others change nothing that can be seen, or the oracle and the fuzzers catch them. The seven suites that matter here say the same, line for line, on a real Windows and on a real ARM machine.
+- **Speed**, with a load of 4: 1,000 drops in a flat pool take 27 ms for a 60th of a second, in 18 steps of 1.4 ms, and 19 ms on four threads. pravash's own step takes 1.5 ms. Ten balls that float in it don't show. So a game at 60 frames a second can have about 500 drops of water. 1.1.0 has no benchmark for it.
+- **Seen on the way**: under load the wine server crashed once, and once a check of paths failed there that has nothing to do with this phase. Neither came back in two whole runs and six of that suite, nor on a real Windows.
 
 ### Phase 6.2, 2026-12-29
 
@@ -353,11 +369,13 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-39 suites with 1,920 checks, the answers to the oracle, eleven fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+69 suites with 3,339 checks, the answers to the oracle, 18 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
 - **hisab** 3.6.0, the whole bundle
+- **impetus** 2.1.0 for physics, one of its two bundles
+- **pravash** 2.2.0 for fluids
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

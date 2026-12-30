@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, and C83 from phase 6.2, all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, and C84 and C85 from phase 6.3, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, and C32 to C36, C53 to C58 and C76 to C82 by the maintainer on 2026-12-29.
+C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, and C32 to C36, C53 to C58, C76 to C82, C84 and C85 by the maintainer on 2026-12-29.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the c
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 
-C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78 is what it left undone, and in C82 it does something else than its own comment says. The maintainer wants something else.
+C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 and C85 are what it left undone, and in C82 it does something else than its own comment says. The maintainer wants something else.
 
 | # | Call | Rust 1.1.0 | Port | Why |
 |---|---|---|---|---|
@@ -62,6 +62,8 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78 is what it left undone, 
 | **C81** | `spawn_scene`, a crate with a body at `[0, 1, 0]` on a table at `[5, 0, 0]`, the table with `size = [2, 2, 2]` | the body is at (0, 1), and its box as large as written | at (5, 2), and twice as large | the place of the entity itself is taken for that in the world. A size is new in the port, and the maintainer wants it to count for bodies as well ([ADR 013](../adr/013-bodies-from-a-scene.md)) |
 | **C82** | `physics_step` in 2D, a body at (5, 20, −10), or a layer that the game writes into the third number | 0 there after the first step | −10, and the layer | a comment in `physics.rs` says that a game may keep a layer there; the step writes back what a 2D body has, which is 0 |
 | **C83** | `physics-3d`, a crate that has tipped onto its back, by 90° around x; then the game moves it by 1 m | it stands upright again, and its spin around x and y is gone | it lies on its back, 1 m farther | impetus gave out one angle, that around z, and took one. Documented as a limitation. The port keeps the whole turn, as a quaternion |
+| **C84** | a `FluidEmitter` of 60 particles/s on an entity at (0.5, 0.9), and `step_fluid_system` for a second | no particle; `particles_to_emit` says how many a game has to make | 60, from (0.5, 0.9) and the way the entity is turned | nothing joins the emitter to the simulation. The maintainer wants it joined ([ADR 014](../adr/014-taps-and-things-that-float.md)) |
+| **C85** | a `FluidBody` half as heavy as water, with a rigid body, in a pool | it falls to the bottom; `compute_buoyancy` says how strongly it would be lifted | it floats, half under water, and makes waves | the same |
 
 ## B. The same answer with fewer wrong digits
 

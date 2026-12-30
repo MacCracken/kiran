@@ -1,0 +1,501 @@
+# taps.tcyr — taps that pour into the water of a world: where their drops come out, which way, how many, that they
+# stop and go on, that water stays calm meanwhile, and what is left when something fails.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var water: *KiranFluid = 0;
+
+# A new world with an empty pool of 1 m by 1 m, as deep as z.
+fn new_pool(z: f64, distance: f64): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var f: KiranFluid;
+    var v = 0;
+    t, v = kiran_fluid_pool(&f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.0, 1.0, z), distance, 0, err);
+    assert(t == Ok, "a pool");
+    t, v = kiran_set_resource(world, &f, err);
+    water = kiran_resource_mut<KiranFluid>(world);
+    return 0;
+}
+
+# A new entity with a tap, at (x, y, z).
+fn tap_at(x: f32, y: f32, z: f32, rate: f32, most): i64 {
+    var t, e = kiran_spawn(world, err);
+    var m: KiranFluidMaterial;
+    kiran_fluid_material(&m, &PV_FLUID_MATERIAL_WATER);
+    var tap: KiranFluidEmitter;
+    kiran_fluid_emitter_init(&tap, &m);
+    kiran_fluid_emitter_rate(&tap, rate);
+    kiran_fluid_emitter_spread(&tap, 0.0);
+    kiran_fluid_emitter_most(&tap, most);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, y, z);
+    var v = 0;
+    t, v = kiran_set(world, e, &at, err);
+    t, v = kiran_set(world, e, &tap, err);
+    return e;
+}
+# The tap of an entity.
+fn tap_of(e): *KiranFluidEmitter { return kiran_get<KiranFluidEmitter>(world, e); }
+# Where it is.
+fn place_of(e): *KiranTransform { return kiran_get<KiranTransform>(world, e); }
+
+# Lets the water flow. Returns the number of steps, or -1.
+fn flow(seconds: f64): i64 {
+    var t, v = kiran_fluid_flow(world, seconds, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Turns off all that moves drops but their speed: they are where they came out, and a step on.
+fn still(): i64 {
+    water.config.gravity = PvVec3_new(0.0, 0.0, 0.0);
+    return 0;
+}
+
+# How far apart two numbers may be.
+fn near(a: f64, b: f64, by: f64): i64 { return f64_abs(a - b) <= by; }
+
+# How many drops come out.
+fn test_many() {
+    test_group("how many");
+    new_pool(0.0, 0.05);
+    var e = tap_at(0.5, 0.9, 0.0, 60.0, 1000);
+    var dt: f64 = water.config.dt;
+    var steps = 0;
+    for (var i = 0; i < 30; i += 1) { steps = steps + flow(1.0 / 60.0); }
+    var before = 0;
+    # In all of its steps, and no drop too few or too many.
+    var due = f64_to(f64_floor(f64_from(steps) * dt * 60.0));
+    assert(water.count == due && due >= 29 && due <= 30, "sixty a second for half a second");
+    assert(tap_of(e).poured == due && tap_of(e).alive == due, "the tap knows it");
+    var right = 1;
+    for (var i = 0; i < water.count; i += 1) { right = right & (water.from[i] == e); }
+    assert(right == 1, "and the drops know the tap");
+    assert(flow(dt * 0.5) + flow(dt * 0.5) == 1, "half a step twice is one");
+    tap_of(e).rate = 0.5;
+    before = water.count;
+    flow(2.05);
+    assert(water.count == before + 1, "half a drop a second");
+    tap_of(e).active = false;
+    before = water.count;
+    flow(0.5);
+    assert(water.count == before, "none from a tap that is closed");
+}
+
+# What a tap has poured is counted, and it waits.
+fn test_most() {
+    test_group("no more than it may");
+    new_pool(0.0, 0.05);
+    var e = tap_at(0.5, 0.9, 0.0, 200.0, 10);
+    var other = tap_at(0.2, 0.9, 0.0, 200.0, 5);
+    flow(0.5);
+    assert(water.count == 15 && tap_of(e).alive == 10 && tap_of(other).alive == 5, "ten and five");
+    var gone = 0;
+    for (var i = water.count - 1; i >= 0; i = i - 1) {
+        if (gone < 3 && water.from[i] == e) { gone = gone + kiran_fluid_remove(water, i); }
+    }
+    assert(gone == 3 && water.count == 12, "three go");
+    flow(0.1);
+    assert(water.count == 15 && tap_of(e).alive == 10 && tap_of(e).poured == 13, "and three come");
+    tap_of(e).max_particles = 4;
+    flow(0.1);
+    assert(water.count == 15 && tap_of(e).alive == 10, "none goes when it may have fewer");
+    kiran_despawn(world, e, err);
+    flow(0.1);
+    assert(water.count == 15 && tap_of(other).alive == 5, "its drops stay when it goes");
+    kiran_fluid_clear(water);
+    flow(0.1);
+    assert(water.count == 5, "and the other fills up again");
+}
+
+var mean: f64[6];                                          # where the drops are on the whole, and how fast
+# Finds that.
+fn look(): i64 {
+    for (var k = 0; k < 6; k += 1) { mean[k] = 0.0; }
+    var n: f64 = f64_from(water.count);
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        mean[0] = mean[0] + p.position.x / n;
+        mean[1] = mean[1] + p.position.y / n;
+        mean[2] = mean[2] + p.position.z / n;
+        mean[3] = mean[3] + p.velocity.x / n;
+        mean[4] = mean[4] + p.velocity.y / n;
+        mean[5] = mean[5] + p.velocity.z / n;
+    }
+    return 0;
+}
+
+# Where the drops come out, and which way.
+fn test_where() {
+    test_group("where, and which way");
+    new_pool(0.0, 0.05);
+    still();
+    var e = tap_at(0.5, 0.6, 0.0, 20.0, 1000);
+    flow(0.12);
+    look();
+    assert(water.count == 2 && near(mean[0], 0.5, 0.05) && mean[1] < 0.6 && mean[1] > 0.4
+      && near(mean[3], 0.0, 0.000001) && near(mean[4], -1.0, 0.000001), "down from where it is");
+    # A quarter of a turn to the left: what went down goes to the right.
+    new_pool(0.0, 0.05);
+    still();
+    e = tap_at(0.5, 0.6, 0.0, 20.0, 1000);
+    var half: f64 = 0.7071067811865476;
+    place_of(e).rotation.w = f32_from(half);
+    place_of(e).rotation.z = f32_from(half);
+    kiran_transform_size(place_of(e), 3.0, 3.0, 3.0);
+    flow(0.12);
+    look();
+    assert(water.count == 2 && near(mean[3], 1.0, 0.000001) && near(mean[4], 0.0, 0.000001) && mean[0] > 0.5
+      && near(mean[1], 0.6, 0.05), "turned, and no faster for being larger");
+    new_pool(0.0, 0.05);
+    still();
+    e = tap_at(0.2, 0.5, 0.0, 20.0, 1000);
+    kiran_fluid_emitter_velocity(tap_of(e), 3.0, 4.0, 0.0);
+    flow(0.06);
+    look();
+    assert(water.count == 1 && near(mean[3], 3.0, 0.000001) && near(mean[4], 4.0, 0.000001), "as fast as it says");
+    # On something that is moved and turned itself.
+    new_pool(0.0, 0.05);
+    still();
+    e = tap_at(0.2, 0.0, 0.0, 20.0, 1000);
+    var t, v = kiran_spawn(world, err);
+    var on = v;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, 0.5, 0.5, 0.0);
+    at.rotation.w = f32_from(half);
+    at.rotation.z = f32_from(half);
+    t, v = kiran_set(world, on, &at, err);
+    t, v = kiran_set_parent(world, e, on, err);
+    flow(0.12);
+    look();
+    assert(t == Ok && water.count == 2 && near(mean[1], 0.7, 0.05) && mean[0] > 0.5 && near(mean[3], 1.0, 0.000001),
+      "where what it sits on takes it");
+    # Without a place it is at the corner of the world, which is a corner of the pool.
+    new_pool(0.0, 0.05);
+    still();
+    e = tap_at(0.5, 0.5, 0.0, 20.0, 1000);
+    var none: *KiranTransform = 0;
+    kiran_remove<KiranTransform>(world, e, none);
+    flow(0.12);
+    look();
+    assert(water.count == 2 && near(mean[0], 0.0, 0.06) && mean[1] == 0.0, "at 0 without a place");
+}
+
+# How wide a jet is, and how far it opens.
+fn test_wide() {
+    test_group("how wide");
+    new_pool(0.0, 0.05);
+    still();
+    var e = tap_at(0.5, 0.5, 0.0, 400.0, 1000);            # 1 m² of water a second, at 1 m a second: 1 m, or 8 drops
+    var steps = flow(0.1);
+    var low: f64 = 1.0;
+    var high: f64 = 0.0;
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        if (p.position.x < low) { low = p.position.x; }
+        if (p.position.x > high) { high = p.position.x; }
+    }
+    # They are more than there is room for, and push each other to the sides.
+    assert(water.count > 30 && low > 0.1 && low < 0.36 && high < 0.9 && high > 0.64, "eight drops at the most");
+    # In flat water, half open: as far to the one side as to the other.
+    new_pool(0.0, 0.05);
+    still();
+    e = tap_at(0.5, 0.5, 0.0, 100.0, 1000);
+    kiran_fluid_emitter_spread(tap_of(e), 1.0);
+    var sum: f64 = 0.0;
+    var wide: f64 = 0.0;
+    for (var i = 0; i < 100; i += 1) {
+        kiran_fluid_clear(water);
+        var room = _kiran_fluid_reserve(water, 1);
+        var p: KiranPouring;
+        p.entity = e;
+        p.tap = tap_of(e);
+        if ((room & _kiran_tap_find(world, water, &p)) == 0) { sum = 9.0; }
+        _kiran_tap_drop(water, &p);
+        var q: *PvFluidParticle = kiran_fluid_particle(water, 0);
+        sum = sum + q.velocity.x / 100.0;
+        if (f64_abs(q.velocity.x) > wide) { wide = f64_abs(q.velocity.x); }
+    }
+    assert(near(sum, 0.0, 0.02) && wide > 0.45 && wide <= 0.4794256, "to both sides alike");        # sin(0.5)
+    # In depth, half open: all within a ball of drops, and within half of 1 radian of straight down.
+    new_pool(1.0, 0.05);
+    still();
+    e = tap_at(0.5, 0.9, 0.5, 50.0, 1000);
+    kiran_fluid_emitter_spread(tap_of(e), 1.0);
+    kiran_fluid_emitter_velocity(tap_of(e), 0.0, -3.0, 0.0);
+    var right = 1;
+    var far: f64 = 0.0;
+    var x: f64 = 0.0;
+    var z: f64 = 0.0;
+    for (var i = 0; i < 200; i += 1) {
+        kiran_fluid_clear(water);
+        var room = _kiran_fluid_reserve(water, 1);
+        var p: KiranPouring;
+        p.entity = e;
+        p.tap = tap_of(e);
+        right = right & room & _kiran_tap_find(world, water, &p);
+        _kiran_tap_drop(water, &p);
+        var q: *PvFluidParticle = kiran_fluid_particle(water, 0);
+        var lean: f64 = 0.0 - q.velocity.y / 3.0;          # its cosine
+        right = right & near(q.speed(), 3.0, 0.000001) & (lean >= 0.8775) & (q.position.y == p.at[1]);
+        if (lean < 0.9) { far = far + 1.0; }
+        x = x + q.velocity.x / 200.0;
+        z = z + q.velocity.z / 200.0;
+        # 50 drops of 0.05³ m³ a second at 3 m a second.
+        var dx: f64 = q.position.x - 0.5;
+        var dz: f64 = q.position.z - 0.5;
+        right = right & (3.141592653589793 * (dx * dx + dz * dz) <= 50.0 * 0.000125 / 3.0 + 0.000001);
+    }
+    assert(right == 1, "a round jet, as wide as it needs, and as fast to all sides");
+    assert(far > 25.0 && far < 50.0, "evenly over how far it opens");
+    assert(near(x, 0.0, 0.05) && near(z, 0.0, 0.05), "and to all sides alike");
+}
+
+# The directions beside a jet are square to it and to each other, and a metre long.
+fn test_beside() {
+    test_group("beside a jet");
+    var right = 1;
+    for (var i = 0; i < 8; i += 1) {
+        var p: KiranPouring;
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        var z: f64 = 0.0;
+        match i {
+            0 => { x = 1.0; }
+            1 => { y = -1.0; }
+            2 => { z = 1.0; }
+            3 => { z = -1.0; }
+            4 => { x = 0.6; z = 0.8; }
+            5 => { x = 0.48; y = -0.64; z = 0.6; }
+            6 => { y = 0.05; z = 0.9987492177719089; }
+            _ => { x = -0.8; y = 0.6; }
+        }
+        p.along[0] = x;
+        p.along[1] = y;
+        p.along[2] = z;
+        _kiran_tap_across(&p, 0);
+        var sums: f64[5];
+        for (var k = 0; k < 5; k += 1) { sums[k] = 0.0; }
+        for (var k = 0; k < 3; k += 1) {
+            sums[0] = sums[0] + p.along[k] * p.across[k];
+            sums[1] = sums[1] + p.along[k] * p.over[k];
+            sums[2] = sums[2] + p.across[k] * p.over[k];
+            sums[3] = sums[3] + p.across[k] * p.across[k];
+            sums[4] = sums[4] + p.over[k] * p.over[k];
+        }
+        var tiny: f64 = 0.000000000000001;
+        right = right & near(sums[0], 0.0, tiny) & near(sums[1], 0.0, tiny) & near(sums[2], 0.0, tiny);
+        right = right & near(sums[3], 1.0, tiny) & near(sums[4], 1.0, tiny);
+        if (i == 0) {
+            _kiran_tap_across(&p, 1);
+            right = right & (p.across[0] == 0.0) & (p.across[1] == 1.0) & (p.across[2] == 0.0);
+        }
+    }
+    assert(right == 1, "are two directions square to it");
+}
+
+# Jets along each axis, in depth.
+fn test_ways() {
+    test_group("every way");
+    var right = 1;
+    for (var k = 0; k < 6; k += 1) {
+        new_pool(1.0, 0.1);
+        still();
+        var e = tap_at(0.5, 0.5, 0.5, 30.0, 1000);
+        var way: f32[3];
+        for (var c = 0; c < 3; c += 1) { way[c] = 0.0; }
+        way[k % 3] = 1.0;
+        if (k > 2) { way[k % 3] = -1.0; }
+        kiran_fluid_emitter_velocity(tap_of(e), way[0], way[1], way[2]);
+        flow(0.1);
+        look();
+        right = right & (water.count > 1);
+        for (var c = 0; c < 3; c += 1) { right = right & near(mean[3 + c], f32_to(way[c]), 0.2); }
+    }
+    assert(right == 1, "along x, y and z, there and back");
+    new_pool(0.0, 0.05);
+    still();
+    var e = tap_at(0.5, 0.5, 0.0, 20.0, 1000);
+    kiran_fluid_emitter_velocity(tap_of(e), 0.0, 0.0, 5.0);
+    flow(0.12);
+    look();
+    assert(water.count == 2 && mean[3] == 0.0 && mean[4] == 0.0 && mean[5] == 0.0,
+      "flat water has no depth to pour into");
+}
+
+# What is no tap that pours.
+fn test_odd() {
+    test_group("taps that can't");
+    var nan: f32 = f32_from(F64_NAN);
+    var inf: f32 = f32_from(F64_INFINITY);
+    for (var k = 0; k < 8; k += 1) {
+        new_pool(0.0, 0.05);
+        var e = tap_at(0.5, 0.5, 0.0, 100.0, 1000);
+        match k {
+            0 => { tap_of(e).rate = nan; }
+            1 => { tap_of(e).rate = -5.0; }
+            2 => { tap_of(e).velocity[1] = inf; }
+            3 => { tap_of(e).spread = nan; }
+            4 => { place_of(e).position.x = nan; }
+            5 => { tap_of(e).max_particles = 0; }
+            6 => { tap_of(e).rate = inf; }
+            7 => { tap_of(e).velocity[0] = nan; }
+        }
+        var steps = flow(0.1);
+        assert(steps > 0 && water.count == 0, "nothing comes, and the water flows");
+    }
+    # One that is squashed flat has no direction any more, and drips.
+    new_pool(0.0, 0.05);
+    still();
+    var flat = tap_at(0.5, 0.5, 0.0, 20.0, 1000);
+    kiran_transform_size(place_of(flat), 1.0, 0.0, 1.0);
+    flow(0.12);
+    look();
+    assert(water.count == 2 && mean[3] == 0.0 && mean[4] == 0.0 && near(mean[1], 0.5, 0.1),
+      "one that is squashed drips");
+    new_pool(0.0, 0.05);
+    var e = tap_at(0.5, 0.5, 0.0, 100.0, 1000);
+    tap_of(e).spread = -3.0;
+    tap_of(e).rate = 20.0;
+    still();
+    flow(0.12);
+    var right = 1;
+    for (var i = 0; i < water.count; i += 1) {
+        var p: *PvFluidParticle = kiran_fluid_particle(water, i);
+        right = right & (p.velocity.y < 0.0) & (f64_abs(p.velocity.x) < 0.01);
+    }
+    assert(water.count == 2 && right == 1, "less open than not at all is not at all");
+    assert(flow(F64_NAN) == 0 && flow(-1.0) == 0 && flow(0.0) == 0 && flow(F64_INFINITY) == 0, "no time, no water");
+    water.active = false;
+    assert(flow(1.0) == 0, "nor when it is to stand still");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_fluid_flow(w, 1.0, err);
+    assert(t == Ok && v == 0, "nor in a world without any");
+    kiran_world_free(w);
+}
+
+# All bits of all drops.
+fn bits(): i64 {
+    var h = 1469598103934665603;
+    var all: *i64 = _kiran_as<i64>(water.particles);
+    for (var i = 0; i < water.count * (sizeof(PvFluidParticle) / 8); i += 1) { h = (h ^ all[i]) * 1099511628211; }
+    return h;
+}
+
+# Water stays calm while it pours, and is the same every time.
+fn test_calm() {
+    test_group("a pool that fills");
+    var first = 0;
+    for (var round = 0; round < 2; round += 1) {
+        new_pool(0.0, 0.05);
+        if (round == 1) { water.solver.set_threads(2); }
+        var e = tap_at(0.5, 0.9, 0.0, 100.0, 120);
+        kiran_fluid_emitter_spread(tap_of(e), 0.2);
+        var fast: f64 = 0.0;
+        for (var i = 0; i < 150; i += 1) {
+            flow(1.0 / 60.0);
+            for (var k = 0; k < water.count; k += 1) {
+                var p: *PvFluidParticle = kiran_fluid_particle(water, k);
+                if (p.speed() > fast) { fast = p.speed(); }
+            }
+        }
+        # From 1 m/s it gets to 4.3 m/s on the way down, and what hits a dry floor shoots away along it, faster than
+        # that.
+        assert(water.count == 120 && fast > 4.0 && fast < 8.6, "no drop is twice as fast as what falls");
+        if (round == 0) { first = bits(); }
+    }
+    assert(first == bits(), "the same bits again, on two threads");
+}
+
+var told = 0;                                              # by the hooks: 1, 2 and 3 in their order
+# Begins a flow.
+fn begins(w, f, e): i64 {
+    told = told * 10 + 1;
+    return 0;
+}
+# Begins none.
+fn fails(w, f, e): i64 {
+    var t, code = _kiran_fail_memory(e);
+    return code;
+}
+# Is told after each step.
+fn touches(f): i64 {
+    if (told % 10 != 2) { told = told * 10 + 2; }
+    return 0;
+}
+# Ends it.
+fn ends(w, f, seconds: f64): i64 {
+    if (seconds == 0.02) { told = told * 10 + 3; }
+    return 0;
+}
+
+# Who takes part in a flow is told, and what goes wrong is passed on.
+fn test_part() {
+    test_group("who takes part");
+    new_pool(0.0, 0.05);
+    var e = tap_at(0.5, 0.5, 0.0, 100.0, 1000);
+    water.begin = &begins;
+    water.touch = &touches;
+    water.end = &ends;
+    var steps = flow(0.02);
+    assert(steps > 0 && told == 123, "at the beginning, after each step, and at the end");
+    var before = water.count;
+    var poured = tap_of(e).poured;
+    water.begin = &fails;
+    told = 0;
+    assert(flow(0.02) == -1 && told == 0 && water.count == before && tap_of(e).poured == poured, "it can stop a flow");
+    water.begin = &begins;
+    var p: *PvFluidParticle = kiran_fluid_particle(water, 0);
+    p.velocity = PvVec3_new(F64_NAN, 0.0, 0.0);
+    assert(flow(0.02) == -1 && told % 10 != 3, "nor does one end that has gone wrong");
+}
+
+# Nothing is half done without memory.
+fn test_memory() {
+    test_group("without memory");
+    new_pool(0.0, 0.05);
+    var e = tap_at(0.5, 0.5, 0.0, 400.0, 12);
+    var right = 1;
+    var n = 0;
+    var steps = -1;
+    var kept = 0;
+    while (steps < 0 && n < 60) {
+        var before = water.count;
+        fl_fail_after(n);
+        steps = flow(0.03);
+        fl_fail_after(-1);
+        if (steps < 0) {
+            right = right & (err.code == KIRAN_ERR_OUT_OF_MEMORY);
+            if (water.count == before) { kept = kept + 1; }
+        }
+        n = n + 1;
+    }
+    assert(right == 1 && steps > 0 && n > 3 && kept >= 2, "it says so, and flows on afterwards");
+    assert(water.count == 12 && tap_of(e).alive == 12, "with all drops");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_many();
+    test_most();
+    test_where();
+    test_wide();
+    test_beside();
+    test_ways();
+    test_odd();
+    test_calm();
+    test_part();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

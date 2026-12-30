@@ -1,0 +1,260 @@
+# taps.cyr — lets the water of a world flow, and its taps pour into it.
+#
+# A tap is a KiranFluidEmitter on an entity. Its drops come out where the entity is in the world. New drops come side
+# by side, over an opening that is as wide as the water needs which comes out: so many drops at that speed are then as
+# far apart as they lie in a pool. Where each comes out follows from how many came before it, by the golden ratio and
+# the like (Roberts, 2018), so a game pours the same way every time and everywhere.
+
+# A tap that pours in a flow: whose, where in the world and which way, how fast, and how wide its opening is: a width
+# in flat water, and else an area. `across` and `over` are two directions square to its jet.
+struct KiranPouring {
+    entity; tap: *KiranFluidEmitter;
+    at: f64[3]; along: f64[3]; across: f64[3]; over: f64[3];
+    speed: f64; open: f64; tilt: f64;
+}
+
+# An address as one of these.
+#inline
+fn _kiran_pouring(p): *KiranPouring { return p; }
+
+# A number from 0 to below 1 for drop k, spread evenly over all drops: the fraction of k times one of four constants,
+# by the root of x⁵ = x + 1.
+#must_use
+fn _kiran_even(k, which): f64 {
+    var by = 0xDB4F0B9175AE2165;
+    match which {
+        1 => { by = 0xBBE0563303A4615F; }
+        2 => { by = 0xA0F2EC75A1FE1575; }
+        3 => { by = 0x89E182857D9ED689; }
+        _ => { }
+    }
+    return f64_from((k * by) >> 11) * 0.00000000000000011102230246251565;          # 2^-53
+}
+
+# Whether the numbers of a tap are some, so that it can pour.
+#must_use
+fn _kiran_tap_right(e: *KiranFluidEmitter): i64 {
+    var sum: f64 = f32_to(e.rate) + f32_to(e.spread);
+    for (var k = 0; k < 3; k += 1) { sum = sum + f32_to(e.velocity[k]); }
+    return sum - sum == 0.0;
+}
+
+# Finds where a tap is and which way it pours. Returns 1, or 0 when it can't pour.
+#must_use
+fn _kiran_tap_find(w: *KiranWorld, f: *KiranFluid, p: *KiranPouring): i64 {
+    var e: *KiranFluidEmitter = p.tap;
+    if (e.active == false || _kiran_tap_right(e) == 0 || e.rate <= f32_from(0.0)) { return 0; }
+    var s: KiranBodySpot;
+    var own: KiranTransform;
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, p.entity);
+    if (t == 0) {
+        kiran_transform_init(&own);
+        t = &own;
+    }
+    _kiran_body_spot_local(&s, t);
+    if (_kiran_body_spot_up(w, p.entity, &s) < 0) { return 0; }
+    var flat = _kiran_fluid_flat(f);
+    # How it is turned, but not how large it is: a tap of twice the size doesn't pour twice as fast.
+    for (var k = 0; k < 3; k += 1) {
+        p.at[k] = _kiran_body_spot_number(&s, 9 + k);
+        p.along[k] = 0.0;
+    }
+    for (var c = 0; c < 3; c += 1) {
+        var size: f64 = _kiran_body_spot_size(&s, c);
+        if (size == 0.0) { continue; }
+        for (var k = 0; k < 3; k += 1) {
+            p.along[k] = p.along[k] + _kiran_body_spot_number(&s, 3 * c + k) / size * f32_to(e.velocity[c]);
+        }
+    }
+    if (flat == 1) {
+        p.at[2] = f.config.bounds_min.z;
+        p.along[2] = 0.0;
+    }
+    p.speed = f64_sqrt(p.along[0] * p.along[0] + p.along[1] * p.along[1] + p.along[2] * p.along[2]);
+    if (f64_is_finite(p.speed + p.at[0] + p.at[1] + p.at[2]) == 0) { return 0; }
+    if (p.speed == 0.0) { p.along[1] = -1.0; } else {
+        for (var k = 0; k < 3; k += 1) { p.along[k] = p.along[k] / p.speed; }
+    }
+    _kiran_tap_across(p, flat);
+    # So much room is needed in a second for what comes out, and this is over how much of an opening it comes. A jet
+    # that hardly moves would need a very wide one, so it gets no more than eight drops side by side.
+    var d: f64 = f.distance;
+    var rate: f64 = f32_to(e.rate);
+    p.open = 8.0 * d;
+    if (flat == 0) { p.open = p.open * p.open; }
+    var need: f64 = rate * d * d;
+    if (flat == 0) { need = need * d; }
+    if (need < p.open * p.speed) { p.open = need / p.speed; }
+    p.tilt = f32_to(e.spread) * 0.5;
+    if (p.tilt < 0.0) { p.tilt = 0.0; }
+    if (p.tilt > 3.141592653589793) { p.tilt = 3.141592653589793; }
+    return 1;
+}
+
+# Finds two directions square to the jet of a tap and to each other. In flat water the first one lies in its plane.
+fn _kiran_tap_across(p: *KiranPouring, flat): i64 {
+    var x: f64 = p.along[0];
+    var y: f64 = p.along[1];
+    var z: f64 = p.along[2];
+    # The cross with z, or with x when the jet goes along z.
+    var a: f64 = 0.0 - y;
+    var b: f64 = x;
+    var c: f64 = 0.0;
+    if (flat == 0 && a * a + b * b < 0.01) {
+        a = 0.0;
+        b = 0.0 - z;
+        c = y;
+    }
+    var far: f64 = f64_sqrt(a * a + b * b + c * c);
+    p.across[0] = a / far;
+    p.across[1] = b / far;
+    p.across[2] = c / far;
+    p.over[0] = y * p.across[2] - z * p.across[1];
+    p.over[1] = z * p.across[0] - x * p.across[2];
+    p.over[2] = x * p.across[1] - y * p.across[0];
+    return 0;
+}
+
+# Makes the next drop of a tap. There is room for it.
+fn _kiran_tap_drop(f: *KiranFluid, p: *KiranPouring): i64 {
+    var e: *KiranFluidEmitter = p.tap;
+    var k = e.poured;
+    var one: f64 = _kiran_even(k, 0);
+    var way: f64 = _kiran_even(k, 1);
+    var beside: f64 = (one - 0.5) * p.open;                # along `across`
+    var above: f64 = 0.0;                                  # and along `over`
+    var ahead: f64 = 1.0;                                  # of the direction: along the jet, `across` and `over`
+    var side: f64 = 0.0;
+    var up: f64 = 0.0;
+    if (_kiran_fluid_flat(f) == 1) {
+        side, ahead = ganita_f64_sincos_cr((2.0 * way - 1.0) * p.tilt);
+    } else {
+        var far: f64 = f64_sqrt(p.open * one * 0.3183098861837907);                # π · r² is a part of the area
+        var s, c = ganita_f64_sincos_cr(6.283185307179586 * way);
+        beside = far * c;
+        above = far * s;
+        # Evenly over the cap of a ball that the jet opens to: every height of it has as much of it (Archimedes).
+        var t, cap = ganita_f64_sincos_cr(p.tilt);
+        ahead = 1.0 - _kiran_even(k, 2) * (1.0 - cap);
+        var rest: f64 = 1.0 - ahead * ahead;
+        if (rest > 0.0) { rest = f64_sqrt(rest); } else { rest = 0.0; }
+        var u, v = ganita_f64_sincos_cr(6.283185307179586 * _kiran_even(k, 3));
+        side = rest * v;
+        up = rest * u;
+    }
+    var at: f64[3];
+    var fast: f64[3];
+    for (var i = 0; i < 3; i += 1) {
+        at[i] = p.at[i] + beside * p.across[i] + above * p.over[i];
+        fast[i] = p.speed * (ahead * p.along[i] + side * p.across[i] + up * p.over[i]);
+    }
+    var q: PvFluidParticle = PvFluidParticle_new(PvVec3_new(at[0], at[1], at[2]), f.drop);
+    q.velocity = PvVec3_new(fast[0], fast[1], fast[2]);
+    *(f.particles + f.count) = q;
+    f.from[f.count] = p.entity;
+    f.count = f.count + 1;
+    e.poured = e.poured + 1;
+    e.alive = e.alive + 1;
+    return 0;
+}
+
+# Counts for every tap how many of its drops are there.
+fn _kiran_taps_count(w: *KiranWorld, f: *KiranFluid): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranFluidEmitter>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var e: *KiranFluidEmitter = kiran_query_get<KiranFluidEmitter>(&q);
+        e.alive = 0;
+    }
+    var last = KIRAN_ENTITY_NONE;                          # most drops are beside others from the same tap
+    var tap: *KiranFluidEmitter = _kiran_as<KiranFluidEmitter>(0);
+    for (var i = 0; i < f.count; i += 1) {
+        var from = f.from[i];
+        if (from == KIRAN_ENTITY_NONE) { continue; }
+        if (from != last) {
+            last = from;
+            tap = kiran_get<KiranFluidEmitter>(w, from);
+        }
+        if (tap != 0) { tap.alive = tap.alive + 1; }
+    }
+    return 0;
+}
+
+# Finds the taps that pour, in the order of their entities: a vec of KiranPouring in `al`, and makes room for all that
+# they can pour in so many seconds. `Err` without memory.
+fn _kiran_taps_begin(w: *KiranWorld, f: *KiranFluid, seconds: f64, al, err: *KiranError): Result {
+    var list = vec_new_a(al);
+    if (list == 0) { return _kiran_fail_memory(err); }
+    _kiran_taps_count(w, f);
+    var more = 0;
+    var q: KiranQuery;
+    kiran_query<KiranFluidEmitter>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var p: *KiranPouring = _kiran_pouring(alloc_via(al, sizeof(KiranPouring)));
+        if (p == 0) { return _kiran_fail_memory(err); }
+        p.entity = q.entity;
+        p.tap = kiran_query_get<KiranFluidEmitter>(&q);
+        if (_kiran_tap_find(w, f, p) == 0) { continue; }
+        var e: *KiranFluidEmitter = p.tap;
+        var most = _kiran_emitter_most(e) - e.alive;
+        var due: f64 = f32_to(e.rate) * seconds + 2.0;     # with what has been waiting, and what is rounded
+        if (due < f64_from(most)) { most = f64_to(due); }
+        if (most > 0) { more = more + most; }
+        if (vec_push_a(al, list, p) < 0) { return _kiran_fail_memory(err); }
+    }
+    if (_kiran_fluid_reserve(f, more) == 0) { return _kiran_fail_memory(err); }
+    return Ok(list);
+}
+
+# Lets the taps of the list pour for one step.
+fn _kiran_taps_pour(f: *KiranFluid, list): i64 {
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var p: *KiranPouring = _kiran_pouring(vec_get(list, i));
+        var e: *KiranFluidEmitter = p.tap;
+        var due = _kiran_emitter_due(e, f.config.dt);
+        while (due > 0 && e.alive < _kiran_emitter_most(e) && f.count < f.room) {
+            _kiran_tap_drop(f, p);
+            due = due - 1;
+        }
+    }
+    return 0;
+}
+
+# See kiran_fluid_flow. `al` is an arena.
+fn _kiran_fluid_flow(w: *KiranWorld, f: *KiranFluid, seconds: f64, al, err: *KiranError): Result {
+    var taps = _kiran_taps_begin(w, f, seconds + f.config.dt, al, err)?;
+    if (f.begin != 0) {
+        var code = callptr(f.begin, w, f, err);
+        if (code != 0) { return Err(code); }
+    }
+    kiran_clock_tick(_kiran_fluid_clock(f), seconds);
+    var steps = 0;
+    while (kiran_clock_consume(_kiran_fluid_clock(f)) == 1) {
+        _kiran_taps_pour(f, taps);
+        var t, v = kiran_fluid_advance(f, err);
+        if (t == Err) { return Err(v); }
+        if (f.touch != 0) { callptr(f.touch, f); }
+        steps = steps + 1;
+    }
+    if (f.end != 0) { callptr(f.end, w, f, seconds); }
+    return Ok(steps);
+}
+
+# Lets the water of the world's KiranFluid flow for so many seconds, in as many steps as that takes; what is left over
+# counts the next time. Taps pour meanwhile, and what floats is lifted and slowed if kiran_fluid_carry was called.
+# Call it with the length of a step before each kiran_physics_step, or once in a frame.
+#
+# `Ok` with how many steps the water took, 0 without water or when it isn't active. `Err` without memory, or when the
+# water can't flow on, see kiran_fluid_advance: the steps before that are done, the rest of the time counts the next
+# time, and what floats gets nothing of it.
+fn kiran_fluid_flow(w: *KiranWorld, seconds: f64, err: *KiranError): Result {
+    var f: *KiranFluid = kiran_resource_mut<KiranFluid>(w);
+    if (f == 0) { return Ok(0); }
+    if (f.active == false || f64_is_finite(seconds) == 0 || seconds <= 0.0) { return Ok(0); }
+    var al = arena_allocator_growable(16384);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_fluid_flow(w, f, seconds, al, err);
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}

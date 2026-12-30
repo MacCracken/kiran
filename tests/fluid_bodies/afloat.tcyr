@@ -1,0 +1,108 @@
+# afloat.tcyr — things that float, in two dimensions: all that afloat.cyr has, in flat water, and a flat body in water
+# that is deep.
+
+include "tests/fluid_bodies/afloat.cyr"
+
+# How deep the pool is.
+const DEEP = 0.0;
+
+# Lets the body whose state was looked at turn this fast.
+fn spin(by: f64): i64 {
+    state.angular_velocity = by;
+    return 0;
+}
+# How fast it turns.
+fn spun(): f64 { return state.angular_velocity; }
+
+# What the axes of a body are, and what is turned as down is.
+fn test_axes() {
+    test_group("axes");
+    var s: ImBodyState;
+    memset(&s, 0, sizeof(ImBodyState));
+    s.rotation = 0.5;
+    var axes: f64[9];
+    _kiran_motion_axes(&s, &axes);
+    assert(near(axes[0], 0.8775825618903728, 0.000000000000001) && near(axes[1], 0.479425538604203, 0.000000000000001)
+      && axes[3] == 0.0 - axes[1] && axes[4] == axes[0] && axes[2] == 0.0 && axes[5] == 0.0 && axes[6] == 0.0
+      && axes[7] == 0.0 && axes[8] == 1.0, "turned around z");
+    s.angular_velocity = 2.0;
+    s.linear_velocity.x = 1.0;
+    s.linear_velocity.y = 2.0;
+    var fast: f64[3];
+    _kiran_motion_speed(&s, 1.0, 3.0, 5.0, &fast);
+    assert(fast[0] == -5.0 && fast[1] == 4.0 && fast[2] == 0.0, "a point that is taken around");
+    # Down is between right and down, and the crate lies that way too: by 3 and 4, and 5.
+    new_sea(0.0);
+    water.config.gravity = PvVec3_new(6.0, -8.0, 0.0);
+    crate(0.5, 0.2, 0.2, 0.5);
+    place.rotation = 0.6435011087932844;
+    var e = put();
+    drop(0.6 - 0.1 * 0.8, 0.5 - 0.1 * 0.6, 1000.0);
+    drop(0.6 + 0.1 * 0.8 - 0.1 * 0.6, 0.5 + 0.1 * 0.6 + 0.1 * 0.8, 1000.0);
+    var right = hold() & look(e);
+    # The one is as high as the middle and the other 10 cm higher: half of that, and 5 cm.
+    assert(right == 1 && near(f32_to(wet(e).under), 0.75, 0.000001) && near(state.angular_velocity, 0.0, 0.000001)
+      && near(f32_to(wet(e).buoyancy_force[0]), -0.75 * 6000.0 * 0.064, 0.001), "three quarters of a crate on a slope");
+    # A drop inside leaves by the side that is nearest.
+    kiran_fluid_clear(water);
+    water.config.dt = 0.000001;
+    look(e);
+    var x: f64 = state.position.x + 0.15 * 0.8 - 0.05 * 0.6;
+    var y: f64 = state.position.y + 0.15 * 0.6 + 0.05 * 0.8;
+    var a: *PvFluidParticle = drop(x, y, 1000.0);
+    var code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_touch(water);
+    assert(code == 0 && near(a.position.x, x + 0.05 * 0.8, 0.00001) && near(a.position.y, y + 0.05 * 0.6, 0.00001),
+      "and pushes a drop the way it is turned");
+    kiran_fluid_clear(water);
+    x = state.position.x - 0.16 * 0.6;
+    y = state.position.y + 0.16 * 0.8;
+    a = drop(x, y, 1000.0);
+    code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_touch(water);
+    assert(code == 0 && near(a.position.x, x - 0.04 * 0.6, 0.00001) && near(a.position.y, y + 0.04 * 0.8, 0.00001),
+      "by any side");
+}
+
+# Water with depth, and bodies that have none: they are as deep as the game's layer, and are pushed in their plane.
+fn test_layer() {
+    test_group("flat things in deep water");
+    new_sea(0.4);
+    var f: KiranFluid;
+    var t, v = kiran_fluid_pool(&f, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.8, 0.8, 0.4), 0.1, 0, err);
+    t, v = kiran_set_resource(world, &f, err);
+    water = kiran_resource_mut<KiranFluid>(world);
+    t, v = kiran_fluid_fill(water, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(0.8, 0.6, 0.4), err);
+    t, v = kiran_fluid_carry(world, err);
+    ball(0.3, 0.5);
+    place.position[0] = 0.4;
+    place.position[2] = 0.2;
+    var e = put();
+    var right = go(10) & look(e);
+    assert(t == Ok && right == 1 && wet(e).submerged == true && state.linear_velocity.y > 0.0, "are lifted");
+    var p: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, e);
+    assert(f64_is_finite(state.position.x + state.position.y) == 1 && p.position[2] == 0.2, "and stay in their layer");
+    # They reach through all of the water.
+    kiran_fluid_clear(water);
+    look(e);
+    var a: *PvFluidParticle = drop(state.position.x + 0.1, state.position.y, 1000.0);
+    a.position.z = 0.39;
+    var code = _kiran_floaters_begin(world, water, err);
+    _kiran_floaters_touch(water);
+    var o: *KiranFloater = _kiran_floater_at(water, 0);
+    assert(code == 0 && o.hits == 1 && a.position.z == 0.39 && a.position.x > state.position.x + 0.19,
+      "all through it");
+}
+
+# The harness.
+fn main() {
+    test_all();
+    test_layer();
+    test_axes();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

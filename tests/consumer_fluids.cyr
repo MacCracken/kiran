@@ -1,0 +1,80 @@
+# consumer_fluids.cyr — a program that takes all that is needed for things that float: hisab, the core, impetus and
+# the bundle for physics, pravash and the bundle for fluids, and the one for things that float. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus.cyr"
+include "lib/kiran-physics.cyr"
+include "lib/pravash.cyr"
+include "lib/kiran-fluids.cyr"
+include "lib/kiran-fluid-bodies.cyr"
+
+# Ends with 0 when a tap fills a pool, and a ball that is half as heavy as water floats in it half out of it.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, world = kiran_world_new(&err);
+    var v = 0;
+    var e = 0;
+    t, v = kiran_physics_start(world, 0, &err);
+    if (t == Err) { return 1; }
+    var pool: KiranFluid;
+    t, v = kiran_fluid_pool(&pool, PvVec3_new(0.0, 0.0, 0.0), PvVec3_new(1.2, 1.2, 0.0), 0.1, 0, &err);
+    if (t == Err) { return 2; }
+    t, v = kiran_set_resource(world, &pool, &err);
+    t, v = kiran_fluid_carry(world, &err);
+    if (t == Err) { return 3; }
+    var water: KiranFluidMaterial;
+    var tap: KiranFluidEmitter;
+    var where: KiranTransform;
+    kiran_fluid_material(&water, &PV_FLUID_MATERIAL_WATER);
+    kiran_fluid_emitter_init(&tap, &water);
+    kiran_fluid_emitter_most(&tap, 90);
+    kiran_transform_init(&where);
+    kiran_transform_move(&where, 0.2, 1.1, 0.0);
+    t, e = kiran_spawn(world, &err);
+    t, v = kiran_set(world, e, &where, &err);
+    t, v = kiran_set(world, e, &tap, &err);
+    var body: KiranBody;
+    var ball: KiranCollider;
+    var at: KiranBodyPlace;
+    var floats: KiranFluidBody;
+    kiran_body_dynamic(&body);
+    kiran_collider_ball(&ball, 0.2);
+    kiran_collider_mass(&ball, 16.755);
+    kiran_body_place_init(&at, 0.7, 0.21, 0.0);
+    kiran_fluid_body_init(&floats, 0.03351);
+    t, e = kiran_spawn(world, &err);
+    t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), e, &body, &at, &ball, &err);
+    if (t == Err) { return 4; }
+    t, v = kiran_set(world, e, &at, &err);
+    t, v = kiran_set(world, e, &floats, &err);
+    # The walls of a pool hold its water. For what floats there are walls in physics: a floor, and one to each side.
+    kiran_body_fixed(&body);
+    kiran_collider_box(&ball, 0.6, 2.0, 0.5);
+    for (var i = 0; i < 3; i += 1) {
+        var wall = 0;
+        t, wall = kiran_spawn(world, &err);
+        kiran_body_place_init(&at, 0.6 + 1.2 * f64_from(i - 1), 0.6, 0.0);
+        if (i == 1) { at.position[1] = -2.0; }
+        t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), wall, &body, &at, &ball, &err);
+        if (t == Err) { return 5; }
+    }
+    var sum: f64 = 0.0;
+    for (var i = 0; i < 360; i += 1) {
+        t, v = kiran_fluid_flow(world, 1.0 / 60.0, &err);
+        if (t == Err) { return 6; }
+        t, v = kiran_physics_step(world, &err);
+        if (t == Err) { return 7; }
+        var says: *KiranFluidBody = kiran_get<KiranFluidBody>(world, e);
+        if (i >= 300) { sum = sum + f32_to(says.under) / 60.0; }
+    }
+    if (kiran_fluid_count(kiran_resource_mut<KiranFluid>(world)) != 90) { return 8; }
+    if (f64_abs(sum - 0.5) > 0.06) { return 9; }
+    println("a ball floats");
+    kiran_world_free(world);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
