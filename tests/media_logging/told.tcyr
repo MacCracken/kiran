@@ -1,0 +1,63 @@
+# told.tcyr — what films tell: one that there is, one that can't be played, and one whose sound can't be read.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write of films.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 13 || memeq(msg, "kiran::media:", 13) == 0) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+# Whether this is what was told last, and the so many-th line.
+fn said(n, text: cstring): i64 {
+    if (told == n && streq(&line, text) == 1) { return 1; }
+    fmt_int(told);
+    print(" ", 1);
+    println(&line);
+    return 0;
+}
+
+# A world in which this film is played for a block.
+fn play(name: cstring): i64 {
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var v = 0;
+    var e = 0;
+    t, v = kiran_audio_start(w, 48000, &err);
+    t, v = kiran_media_start(w, &err);
+    t, e = kiran_spawn(w, &err);
+    var s: KiranMediaSource;
+    told = 0;
+    if (kiran_media_init(&s, str_from(name)) == 0) { return 0; }
+    kiran_media_play(&s);
+    t, v = kiran_set(w, e, &s, &err);
+    var out = alloc(8 * 2048);
+    t, v = kiran_audio_render(w, out, 2048, &err);
+    kiran_world_free(w);
+    return t == Ok;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what films tell");
+    assert(play("tests/media/film.mp4") == 1
+      && said(1, "kiran::media: created media source source=tests/media/film.mp4") == 1, "that there is one");
+    assert(play("tests/media/film.webm") == 1
+      && said(2, "kiran::media: a film can't be played source=tests/media/film.webm error=tests/media/film.webm: "
+        + "it is of no kind that can be read") == 1, "why it can't be played, once");
+    assert(play("tests/media/film_opus.mp4") == 1
+      && said(2, "kiran::media: the sound of a film can't be read source=tests/media/film_opus.mp4") == 1,
+      "that its sound can't be read");
+    assert(play("tests/media/film_silent.mp4") == 1 && told == 1, "but not of one that has none");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

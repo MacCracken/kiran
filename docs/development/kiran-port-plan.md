@@ -102,8 +102,8 @@ The maintainer's order: raasta's audit (2.0.1), its bridges (2.1.0), then tarang
 | drishti | nothing directly; tarang does | — |
 | tarang | nothing: see D15 | perhaps the start (G2) |
 
-**Playing media is not part of the port.** 1.1.0 has the component that says what is to be played, and no system that plays it. Once tarang is ported,
-that is a new feature, after 2.0.0 (§11).
+**Showing films is not part of the port.** 1.1.0 has the component that says what is to be played, and no system that plays it. Since phase 7.4 a film's time
+goes on and its sound is heard. Its pictures are a new feature, after 2.0.0, once tarang is ported (§11).
 
 ### 1.3 The dependencies on 2026-12-28
 
@@ -264,7 +264,7 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-acoustics` | `audio` | `kiran-audio`, and goonj |
 | `kiran-audio-bodies` | `audio` | `kiran-audio`, and `kiran-physics` or `kiran-physics-3d` |
 | `kiran-voice` | `voice` | `kiran-audio`, goonj, naad, svara, varna, shabdakosh, shabda and prani |
-| `kiran-media` | `media` | nothing (D15) |
+| `kiran-media` | `media` | `kiran-audio-files`; its pictures wait for tarang (D15) |
 | `kiran-rendering` | `rendering` | soorat, prakash, ranga; mabda 4.5.4 |
 | `kiran-net` | `multiplayer` | majra's relay bundle, on every target (L7) |
 | `kiran-script` | `scripting` | kavach |
@@ -394,7 +394,7 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **7.1 Audio** (2026-12-30): `dist/kiran-audio.cyr`, which makes the finished sound of a world, left and right; and beside it `kiran-audio-files`, sounds from files, `kiran-audio-made`, weather and machines, and `kiran-audio-bodies`, collisions that are heard ([ADR 016](../adr/016-sound-that-is-finished.md)). *C8, C20, C66, C74, C87 to C89*
 - [x] **7.2 Acoustics** (2026-12-30): `dist/kiran-acoustics.cyr`, rooms, walls, doors and the pitch of what moves, which are heard by themselves ([ADR 017](../adr/017-rooms-that-are-heard.md)); and `room`, `wall`, `door`, `weather` and `machine` in levels. *C3, C23, C56, C59 to C65, C90, C91*
 - [x] **7.3 Voice** (2026-12-30): `dist/kiran-voice.cyr`, figures that speak and animals that call, which are heard by themselves ([ADR 018](../adr/018-figures-that-speak.md)); and `voice` in levels. *C92*
-- [ ] **7.4 Media**: `MediaSource` and `PlaybackState`, without tarang (D15). It needs only M5.
+- [x] **7.4 Media** (2026-12-30): `dist/kiran-media.cyr`, films whose time goes on, and whose sound is heard from where the screen is ([ADR 019](../adr/019-films-without-pictures.md)). The pictures wait for tarang (D15). *C93*
 
 ### M8 — Rendering (334 lines, 17 tests)
 
@@ -500,6 +500,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L44 | cyrius | The warning about large static data counts tables of constants, of which ganita has 53 KB and shabdakosh 30, and everything that nobody calls. A program with voices gets it at 142 KB, and nothing is wrong. With dead code taken out it is gone, but see L34 | nothing: `scripts/gates.sh` lets just this line pass | not filed: it is the language's, and waits for the next pins |
 | L45 | svara | **A vibrato that moves.** It goes on by one sample for each period of the voice, so it stands still at its lowest, and every voice is 4 % too low. kiran turns it off | nothing | filed 2026-12-30 in svara: `the-vibrato-stands-still` |
 | L46 | svara | **A diphthong as fast as any other sound.** On a context, which a stream needs, it takes 7 ms, and the others less than 1: its filters are worked out for every sample, where svara's other path does so for every 64th | nothing: one person who speaks takes up to 7 ms of a frame, for one block in ten | filed 2026-12-30 in svara: `a-diphthong-on-a-context-takes-ten-times-as-long` |
+| L47 | shravan | **The sound of a film, packet by packet.** `mp4_decode_track` only decodes a track whole: 8 ms and 0.8 MB for each second. kiran does it with what shravan does that with itself, and so with private names (`src/film_sound.cyr`). And noise in AAC that is the same each time: shravan's goes on where the last decode has ended | nothing | filed 2026-12-30 in shravan: `a-film-packet-by-packet` and `noise-in-aac-differs-each-time` |
+| L48 | dhvani | **Another rate for less.** `dh_rsr_frac_frame` works out the weights of its filter anew for each frame, though they come again every 160 frames from 44,100 to 48,000 | a film with 44,100 frames a second takes 1.7 ms of a block of 21, and 0.28 without that | filed 2026-12-30 in dhvani: `the-streaming-resampler-works-out-its-weights-for-each-frame` |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 
@@ -520,4 +522,4 @@ Each row that is not filed is checked against the target's issues and CHANGELOG 
 
 ## 11. After 2.0.0
 
-By version in the [roadmap](roadmap.md): the known limits, a game loop with a window and input, menus, saving, the better models of §3.5, playing media once tarang is ported (§1.2). Speed: what phase 11.1 finds slower. salai and joshua move to the bundles by plans of their own. The zugot recipe.
+By version in the [roadmap](roadmap.md): the known limits, a game loop with a window and input, menus, saving, the better models of §3.5, the pictures of films once tarang is ported (§1.2). Speed: what phase 11.1 finds slower. salai and joshua move to the bundles by plans of their own. The zugot recipe.

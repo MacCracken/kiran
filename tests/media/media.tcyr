@@ -1,0 +1,150 @@
+# media.tcyr — which film an entity shows, and how far it is: 1.1.0's own tests, what a game does with it, and films
+# as JSON.
+
+var err: *KiranError = 0;
+
+# rust src/media.rs: media_source_builder, media_source_default_state, doc 78
+fn test_sources() {
+    test_group("films");
+    var s: KiranMediaSource;
+    var right = kiran_media_init(&s, str_from("music/theme.ogg"));
+    assert(right == 1 && s.state == KIRAN_MEDIA_IDLE && s.volume == 1.0 && s.looping == false, "as it is");
+    assert(s.spatial == true && s.max_distance == 50.0 && s.position_secs == 0.0 && s.duration_secs == 0.0,
+      "heard from where it is, and at its start");
+    kiran_media_drop(&s);
+    right = kiran_media_init(&s, str_from("video/intro.mp4"));
+    kiran_media_volume(&s, 0.8);
+    kiran_media_looping(&s, true);
+    assert(right == 1 && str_eq_cstr(s.source, "video/intro.mp4") == 1 && s.volume == f32_from(0.8) && s.looping
+      && s.state == KIRAN_MEDIA_IDLE && kiran_media_is_playing(&s) == 0, "as the game wants it");
+    kiran_media_drop(&s);
+    fl_fail_after(0);
+    right = kiran_media_init(&s, str_from("a"));
+    fl_fail_after(-1);
+    assert(right == 0, "without memory there is none");
+}
+
+# rust src/media.rs: media_source_volume_clamp
+fn test_volume() {
+    test_group("how loud");
+    var s: KiranMediaSource;
+    var right = kiran_media_init(&s, str_from("test.wav"));
+    kiran_media_volume(&s, 5.0);
+    assert(right == 1 && s.volume == 1.0, "not louder than it is");
+    kiran_media_volume(&s, f32_from(-1.0));
+    assert(s.volume == 0.0, "nor less than silent");
+    kiran_media_drop(&s);
+}
+
+# rust src/media.rs: media_source_as_component
+fn test_component() {
+    test_group("a component");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var e = 0;
+    t, e = kiran_spawn(world, err);
+    var s: KiranMediaSource;
+    var right = kiran_media_init(&s, str_from("cutscene.mp4"));
+    var v = 0;
+    t, v = kiran_set(world, e, &s, err);
+    assert(right == 1 && t == Ok && kiran_has<KiranMediaSource>(world, e) == 1, "an entity has one");
+    assert(str_eq_cstr(kiran_get<KiranMediaSource>(world, e).source, "cutscene.mp4") == 1, "that film");
+    kiran_world_free(world);
+}
+
+# What a game does with one.
+fn test_states() {
+    test_group("play, pause, stop");
+    var s: KiranMediaSource;
+    var right = kiran_media_init(&s, str_from("a.mp4"));
+    kiran_media_pause(&s);
+    assert(right == 1 && s.state == KIRAN_MEDIA_IDLE, "what doesn't go on can't be held");
+    kiran_media_play(&s);
+    assert(kiran_media_is_playing(&s) == 1, "it goes on");
+    s.position_secs = 2.5;
+    kiran_media_pause(&s);
+    assert(s.state == KIRAN_MEDIA_PAUSED && kiran_media_is_playing(&s) == 0 && s.position_secs == 2.5,
+      "it is held there");
+    kiran_media_play(&s);
+    kiran_media_stop(&s);
+    assert(s.state == KIRAN_MEDIA_IDLE && s.position_secs == 0.0, "it is back at its start");
+    kiran_media_drop(&s);
+}
+
+# What a film is as JSON.
+fn json_of(s: *KiranMediaSource, al): Str {
+    var t, text = kiran_media_to_json(s, al, err);
+    if (t == Err) { return str_from("Err"); }
+    return text;
+}
+# Whether a text is refused as a film.
+fn refused(text: cstring): i64 {
+    var s: KiranMediaSource;
+    var t, v = kiran_media_from_json(&s, str_from(text), err);
+    if (t == Ok) { kiran_media_drop(&s); }
+    return t == Err;
+}
+# Films as JSON, as 1.1.0 writes them.
+fn test_json() {
+    test_group("JSON");
+    var al = default_alloc();
+    var s: KiranMediaSource;
+    var right = kiran_media_init(&s, str_from("a \"b\".mp4"));
+    kiran_media_play(&s);
+    kiran_media_volume(&s, 0.5);
+    s.position_secs = 3.0;
+    s.duration_secs = 4.0;
+    var one = "{\"source\":\"a \\\"b\\\".mp4\",\"state\":\"Playing\",\"volume\":0.5,\"looping\":false}";
+    assert(right == 1 && str_eq_cstr(json_of(&s, al), one) == 1, "what 1.1.0 writes, without where it is");
+    kiran_media_drop(&s);
+    var t, v = kiran_media_from_json(&s, str_from(one), err);
+    assert(t == Ok && str_eq_cstr(s.source, "a \"b\".mp4") == 1 && s.state == KIRAN_MEDIA_PLAYING && s.volume == 0.5
+      && s.looping == false && s.spatial && s.max_distance == 50.0 && s.position_secs == 0.0, "and reads");
+    s.spatial = false;
+    s.max_distance = 12.5;
+    s.looping = true;
+    s.state = KIRAN_MEDIA_ERROR;
+    var other = json_of(&s, al);
+    assert(str_eq_cstr(other, "{\"source\":\"a \\\"b\\\".mp4\",\"state\":\"Error\",\"volume\":0.5,\"looping\":true,"
+        + "\"max_distance\":12.5,\"spatial\":false}") == 1, "what it doesn't have is there when it differs");
+    kiran_media_drop(&s);
+    t, v = kiran_media_from_json(&s, other, err);
+    assert(t == Ok && s.spatial == false && s.max_distance == 12.5 && s.looping && s.state == KIRAN_MEDIA_ERROR,
+      "again");
+    for (var i = KIRAN_MEDIA_IDLE; i <= KIRAN_MEDIA_ERROR; i += 1) {
+        s.state = i;
+        var back: KiranMediaSource;
+        t, v = kiran_media_from_json(&back, json_of(&s, al), err);
+        assert(t == Ok && back.state == i, "every state");
+        kiran_media_drop(&back);
+    }
+    assert(refused("{\"source\":\"a\",\"state\":\"Playing\",\"volume\":1}") == 1
+      && refused("{\"source\":\"a\",\"state\":\"Playing\",\"looping\":true}") == 1
+      && refused("{\"source\":\"a\",\"volume\":1,\"looping\":true}") == 1
+      && refused("{\"state\":\"Idle\",\"volume\":1,\"looping\":true}") == 1, "nothing of it can be left out");
+    assert(refused("{\"source\":\"a\",\"state\":\"playing\",\"volume\":1,\"looping\":true}") == 1
+      && refused("{\"source\":\"a\",\"state\":\"Idle\",\"volume\":1,\"looping\":1}") == 1
+      && refused("[]") == 1 && refused("") == 1, "nor be something else");
+    fl_fail_after(0);
+    var nothing = refused(one);
+    fl_fail_after(-1);
+    assert(nothing == 1, "nor without memory");
+    kiran_media_drop(&s);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    var e: KiranError;
+    err = &e;
+    test_sources();
+    test_volume();
+    test_component();
+    test_states();
+    test_json();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

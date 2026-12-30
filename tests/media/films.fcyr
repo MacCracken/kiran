@@ -1,0 +1,250 @@
+# films.fcyr — films with random bytes in them, most often in their tables, and cut off anywhere, that are played,
+# held, put elsewhere, begun again and swapped, in blocks of any length, and with too little memory at times. What
+# must hold at all times: every sample is a number from -1 to 1, a world sounds the same to the last bit however its
+# sound is fetched, a film is never past its end, one that is over or broken is silent, and no memory is left behind.
+
+var err: *KiranError = 0;
+var one: *KiranWorld = 0;                                  # whose sound is fetched in one piece
+var other: *KiranWorld = 0;                                # and in pieces of any length
+var here: *f32 = 0;
+var there: *f32 = 0;
+var starved = 0;                                           # whether one of them had too little memory
+
+var loud = 0;                                              # how many samples weren't 0
+var wrong = 0;                                             # how many were no number or too large
+var apart = 0;                                             # how many were another one
+var late = 0;                                              # how often a film was before its start or past its end
+var played = 0;                                            # how often one was played
+var broken = 0;                                            # and how often one couldn't be
+
+const MOST = 3;                                            # screens
+const FRAMES = 3000;
+const NAMES = "film.mp4, film_44100.mp4, film_alac.mov, film_late.mp4, film_silent.mp4, film_six.mp4, film_noise.mp4";
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from -size to size, now and then none, or 0.
+fn any(size: f64): f64 {
+    match below(40) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return 0.0; }
+        3 => { return size * 1000000000000000000000000000000.0; }
+        _ => { }
+    }
+    return size * (f64_from(below(2000001)) - 1000000.0) / 1000000.0;
+}
+
+var path: u8[64];
+# The file of screen k.
+fn file_of(k): cstring {
+    var t: KiranText;
+    _kiran_text_begin(&t, &path, 64);
+    _kiran_text_cstr(&t, "build/fuzz-film-");
+    _kiran_text_int(&t, sys_getpid());
+    _kiran_text_cstr(&t, "-");
+    _kiran_text_int(&t, k);
+    _kiran_text_cstr(&t, ".mp4");
+    return &path;
+}
+# Where these four letters are among n bytes, or 0.
+fn find(p, n, letters: cstring): i64 {
+    for (var i = 0; i + 4 <= n; i += 1) { if (memeq(p + i, letters, 4) == 1) { return i; } }
+    return 0;
+}
+# Makes a film for screen k, of one that is whole: with up to a few bytes of it, or of its table, or numbers in that,
+# that are others, and at times cut off.
+fn film_for(k): i64 {
+    var from: u8[64];
+    var t: KiranText;
+    var p, m = _kiran_doc_word(NAMES, below(7));
+    _kiran_text_begin(&t, &from, 64);
+    _kiran_text_cstr(&t, "tests/media/");
+    _kiran_text_bytes(&t, p, m);
+    var n: i64[1];
+    var bytes = file_read_whole_a(fl_allocator(), &from, 1000000, &n);
+    if (bytes == 0) { return 0; }
+    var table = find(bytes, n[0], "moov");
+    var long = _kiran_film_u32(bytes + table - 4) - 4;
+    for (var i = below(4) * below(4); i > 0; i = i - 1) {
+        var at = below(n[0] - 4);
+        if (below(4) != 0) { at = table + below(long - 4); }
+        match below(6) {
+            0 => { store8(bytes + at, below(256)); }
+            1 => { store8(bytes + at, load8(bytes + at) ^ (1 << below(8))); }
+            2 => { _kiran_film_put(bytes + at, 0xFFFFFFFF); }
+            3 => { _kiran_film_put(bytes + at, 0x7FFFFFFF); }
+            4 => { _kiran_film_put(bytes + at, below(300)); }
+            _ => { _kiran_film_put(bytes + at, 0); }
+        }
+    }
+    if (below(12) == 0) { n[0] = below(n[0]); }
+    file_write_all(file_of(k), bytes, n[0]);
+    fl_free(bytes);
+    return 1;
+}
+
+# A new world with screens. Each shows its film in both worlds.
+fn new_world(rate, block): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_start(w, rate, err);
+    t, v = kiran_media_start(w, err);
+    t, v = kiran_audio_set_buffer_size(kiran_resource_mut<KiranAudio>(w), block, err);
+    for (var i = 0; i < MOST; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(w, err);
+        show(w, e, i);
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+# Lets an entity show film number k.
+fn show(w: *KiranWorld, e, k): i64 {
+    var s: KiranMediaSource;
+    if (kiran_media_init(&s, str_from(file_of(k))) == 0) { return 0; }
+    kiran_media_play(&s);
+    var t, v = kiran_set(w, e, &s, err);
+    if (t == Err) { kiran_media_drop(&s); }
+    return t == Ok;
+}
+
+# Something happens to one of the screens, any.
+fn act(w: *KiranWorld): i64 {
+    var e = kiran_entity(below(MOST), 0);
+    var t = Ok;
+    var v = 0;
+    var s: *KiranMediaSource = kiran_get<KiranMediaSource>(w, e);
+    var what = below(14);
+    if (s == 0) { return show(w, e, below(MOST)); }
+    match what {
+        0 => { kiran_media_pause(s); }
+        1 => { kiran_media_stop(s); }
+        2 => { s.position_secs = any(2.0); }
+        3 => { s.looping = below(2) == 0; }
+        4 => { s.volume = f32_from(any(1.0)); }
+        5 => { s.volume = 0.0; }
+        6 => {
+            var at: KiranTransform;
+            kiran_transform_init(&at);
+            kiran_transform_move(&at, any(60.0), any(3.0), any(60.0));
+            t, v = kiran_set(w, e, &at, err);
+        }
+        7 => { kiran_audio_set_listener(kiran_resource_mut<KiranAudio>(w), e); }
+        8 => { kiran_remove<KiranMediaSource>(w, e, _kiran_as<KiranMediaSource>(0)); }
+        9 => { t, v = kiran_media_probe(w, s, err); }
+        10 => { t = kiran_media_source(s, str_from(file_of(below(MOST)))); }
+        11 => { s.state = below(5); }
+        12 => { s.spatial = below(2) == 0; }
+        _ => { kiran_media_play(s); }
+    }
+    return t == Ok;
+}
+
+# Fetches the next frames of both worlds and looks at them.
+fn listen(): i64 {
+    var t, v = kiran_audio_render(one, here, FRAMES, err);
+    var done = 0;
+    while (done < FRAMES) {
+        var n = 1 + below(900);
+        if (n > FRAMES - done) { n = FRAMES - done; }
+        t, v = kiran_audio_render(other, there + 2 * done, n, err);
+        done = done + n;
+    }
+    for (var i = 0; i < 2 * FRAMES; i += 1) {
+        var x: f64 = f32_to(here[i]);
+        loud = loud + (x != 0.0);
+        wrong = wrong + ((x >= -1.0 && x <= 1.0) == false);
+        if (starved == 0) { apart = apart + (here[i] != there[i]); }
+    }
+    for (var i = 0; i < MOST; i += 1) {
+        var s: *KiranMediaSource = kiran_get<KiranMediaSource>(one, kiran_entity(i, 0));
+        if (s == 0) { continue; }
+        played = played + (s.state == KIRAN_MEDIA_PLAYING);
+        broken = broken + (s.state == KIRAN_MEDIA_ERROR);
+        if (s.state == KIRAN_MEDIA_PLAYING) {
+            late = late + ((s.position_secs >= 0.0 && s.position_secs <= s.duration_secs) == false);
+        }
+    }
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    here = _kiran_floats_of(alloc(8 * FRAMES));
+    there = _kiran_floats_of(alloc(8 * FRAMES));
+    var live = 0;
+    var left = 0;
+    var noisy = 0;
+    for (var round = 0; round < 32; round += 1) {
+        for (var i = 0; i < MOST; i += 1) { film_for(i); }
+        var block = 16 + below(600);
+        # Another rate takes most of the time.
+        var rate = 48000;
+        if (round % 4 == 1) { rate = 16000; }
+        one = new_world(rate, block);
+        other = new_world(rate, block);
+        starved = 0;
+        for (var turn = 0; turn < 14; turn += 1) {
+            # Every third world gets too little memory now and then.
+            var short = round % 3 == 2 && below(4) == 0;
+            var from = state;
+            if (short == 1) {
+                starved = 1;
+                fl_fail_after(below(12));
+            }
+            for (var k = below(4); k > 0; k = k - 1) { act(one); }
+            fl_fail_after(-1);
+            var to = state;
+            state = from;
+            if (short == 1) { below(12); }
+            for (var k = below(4); k > 0; k = k - 1) { act(other); }
+            state = to;
+            if (below(5) == 0) {
+                block = 16 + below(3000);
+                var t, v = kiran_audio_set_buffer_size(kiran_resource_mut<KiranAudio>(one), block, err);
+                t, v = kiran_audio_set_buffer_size(kiran_resource_mut<KiranAudio>(other), block, err);
+            }
+            listen();
+        }
+        for (var i = 0; i < MOST; i += 1) {
+            var s: *KiranMediaSource = kiran_get<KiranMediaSource>(one, kiran_entity(i, 0));
+            if (s != 0) { kiran_media_stop(s); }
+        }
+        for (var i = 0; i < 4; i += 1) { var t, v = kiran_audio_render(one, here, FRAMES, err); }
+        for (var i = 0; i < 2 * FRAMES; i += 1) { noisy = noisy + (here[i] != 0.0); }
+        kiran_world_free(one);
+        kiran_world_free(other);
+        # What the libraries keep for good is there after the first few.
+        # shravan has what it needed for the last packet until the next one.
+        _aac_frame_begin();
+        _aac_frame_end();
+        if (round == 15) { live = fl_live_count(); }
+        if (round == 31) { left = fl_live_count() - live; }
+    }
+    for (var i = 0; i < MOST; i += 1) { xunlink(file_of(i)); }
+    fmt_int(loud);
+    print(" samples, ", 10);
+    fmt_int(played);
+    print(" times played, ", 15);
+    fmt_int(broken);
+    println(" broken");
+    assert(loud > 100000 && played > 100 && broken > 20, "some are heard and some can't be");
+    assert(wrong == 0, "every sample is a number from -1 to 1");
+    assert(apart == 0, "it is the same however it is fetched");
+    assert(late == 0, "none is past its end");
+    assert(noisy == 0, "what is stopped is silent");
+    assert(left == 0, "and no memory is left behind");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -39,5 +39,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [016](016-sound-that-is-finished.md) | kiran makes the finished sound | Accepted |
 | [017](017-rooms-that-are-heard.md) | Rooms, walls, doors and speed are heard | Accepted |
 | [018](018-figures-that-speak.md) | Figures speak and animals call | Accepted |
+| [019](019-films-without-pictures.md) | Films go on and are heard, before there are pictures | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

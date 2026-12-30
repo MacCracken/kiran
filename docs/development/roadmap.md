@@ -162,7 +162,8 @@ These come once a consumer (joshua, salai, or community) requests them:
       yet. A ponytail as a chain of bones (ayatsuri's 8.2) needs no new drawing and can come first
 - [ ] Procedural generation framework
 - [ ] Editor protocol (for salai)
-- [ ] Playing media, once tarang is ported
+- [ ] The pictures of films, once tarang is ported. Their time and their sound are there since the port
+      ([ADR 019](../adr/019-films-without-pictures.md))
 
 ## Not decided
 

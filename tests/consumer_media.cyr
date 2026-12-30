@@ -1,0 +1,52 @@
+# consumer_media.cyr — a program that takes all that is needed for films: hisab, the core, abaco, dhvani and the
+# bundle for audio, sankoch and shravan with the one for files, and the one for films. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/shravan.cyr"
+include "lib/kiran-audio-files.cyr"
+include "lib/kiran-media.cyr"
+
+const FRAMES = 800;
+
+# An address as f32s.
+fn floats(p): *f32 { return p; }
+
+# Ends with 0 when a film is heard for two rounds of a second and a half, and says where it is.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var out: *f32 = floats(alloc(8 * FRAMES));
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_start(world, 48000, err);
+    if (t == Err) { return 1; }
+    t, v = kiran_media_start(world, err);
+    if (t == Err) { return 2; }
+    var screen = 0;
+    t, screen = kiran_spawn(world, err);
+    var intro: KiranMediaSource;
+    if (kiran_media_init(&intro, str_from("tests/media/film.mp4")) == 0) { return 3; }
+    kiran_media_looping(&intro, true);
+    kiran_media_play(&intro);
+    t, v = kiran_set(world, screen, &intro, err);
+    if (t == Err) { return 4; }
+    for (var k = 0; k < 180; k += 1) {
+        t, v = kiran_audio_render(world, out, FRAMES, err);
+        var sum: f64 = 0.0;
+        for (var i = 0; i < FRAMES; i += 1) { sum = sum + f32_to(out[2 * i]) * f32_to(out[2 * i]); }
+        if (t == Err || v != 1 || sum < 1.0) { return 5; }
+    }
+    var film: *KiranMediaSource = kiran_get<KiranMediaSource>(world, screen);
+    if (film.duration_secs != 1.5 || film.position_secs > 0.1 || kiran_media_is_playing(film) == 0) { return 6; }
+    kiran_world_free(world);
+    println("a film has begun again");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

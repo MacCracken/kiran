@@ -16,6 +16,8 @@
 > `dist/kiran-acoustics.cyr` goes behind goonj's bundle and `kiran-audio.cyr`: `acoustics.cyr` (rooms, walls, doors, sources and echoes as numbers) and `rooms.cyr`, which gives the mixer a `KiranHall`: functions that say before each block who is in which room, how each voice is heard from there, and what echoes ([ADR 017](../adr/017-rooms-that-are-heard.md)). In the core, `words.cyr` describes in one line each what a level can say of a room, a wall, a door, weather, a machine and a voice; by that all six are read, written, checked, copied and compared.
 >
 > `dist/kiran-voice.cyr` goes behind the bundles of goonj, naad, svara, varna, shabdakosh, shabda and prani, and `kiran-audio.cyr`: `voices.cyr` (who has a voice, and what they are given to say), `speech.cyr` (a text as sounds, one after the other), `calls.cyr` (an animal's call, 5 ms at a time) and `talk.cyr`, which adds them to a block. A voice of the mixer's that is made while it is heard has a `feed`: a function that sees to it before each block that the next samples are there. They are in a ring, of which `mask` says how large it is ([ADR 018](../adr/018-figures-that-speak.md)).
+>
+> `dist/kiran-media.cyr` goes behind `kiran-audio-files.cyr`: `media.cyr` (which film an entity shows, and how far it is), `film_sound.cyr` (opens a film and decodes its sound, packet by packet) and `films.cyr`, which adds films to a block and lets their time go on by it ([ADR 019](../adr/019-films-without-pictures.md)). The three bundles that add something to a block besides files each have a place among the mixer's `makers`, in a fixed order.
 
 ## Overview
 

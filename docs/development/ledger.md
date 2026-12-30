@@ -27,7 +27,7 @@
 | 7.1, done | 31 of 31 | 69 of 69 |  |  |  |
 | 7.2, done | 22 of 22 | 40 of 40 |  |  |  |
 | 7.3, done | 11 of 11 | 19 of 19 |  |  |  |
-| 7.4 | 0 of 5 | 0 of 9 |  |  |  |
+| 7.4, done | 5 of 5 | 9 of 9 |  |  |  |
 | 8.1 | 0 of 19 | 0 of 12 |  |  |  |
 | 8.2 | 0 of 2 | 0 of 21 |  |  |  |
 | 9.1 | 0 of 61 | 0 of 80 |  |  |  |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 67 of 119 | 0 of 8 |  |
-| **All** | 555 of 751 | 622 of 897 | 67 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 560 of 751 | 631 of 897 | 67 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -328,11 +328,11 @@
 | `src/lore.rs` | `stochastic_as_component` | 10.4 |  |
 | `src/lore.rs` | `doc 138` | 10.4 |  |
 | `src/lore.rs` | `doc 203` | 10.4 |  |
-| `src/media.rs` | `media_source_builder` | 7.4 |  |
-| `src/media.rs` | `media_source_default_state` | 7.4 |  |
-| `src/media.rs` | `media_source_volume_clamp` | 7.4 |  |
-| `src/media.rs` | `media_source_as_component` | 7.4 |  |
-| `src/media.rs` | `doc 78` | 7.4 |  |
+| `src/media.rs` | `media_source_builder` | 7.4 | `tests/media/media.tcyr:6` |
+| `src/media.rs` | `media_source_default_state` | 7.4 | `tests/media/media.tcyr:6` |
+| `src/media.rs` | `media_source_volume_clamp` | 7.4 | `tests/media/media.tcyr:27` |
+| `src/media.rs` | `media_source_as_component` | 7.4 | `tests/media/media.tcyr:39` |
+| `src/media.rs` | `doc 78` | 7.4 | `tests/media/media.tcyr:6` |
 | `src/nav.rs` | `nav_agent_new` | 6.4 | `tests/nav/nav.tcyr:35` |
 | `src/nav.rs` | `nav_agent_set_path` | 6.4 | `tests/nav/nav.tcyr:35` |
 | `src/nav.rs` | `nav_agent_stop` | 6.4 | `tests/nav/nav.tcyr:35` |
@@ -999,19 +999,19 @@
 | `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 | `src/sounds.cyr:509` |
 | `src/audio.rs` | `SoundTrigger::on_action` | 7.1 | `src/sounds.cyr:520` |
 | `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 | `src/sounds.cyr:526` |
-| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:58` |
-| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:131` |
-| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:221` |
-| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:228` |
-| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:232` |
-| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:236` |
-| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:240` |
-| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:251` |
-| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:251` |
-| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:246` |
+| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:66` |
+| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:139` |
+| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:229` |
+| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:236` |
+| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:240` |
+| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:244` |
+| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:248` |
+| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:259` |
+| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:259` |
+| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:254` |
 | `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 | `src/sounds.cyr:436` |
 | `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 | `src/sounds.cyr:451` |
-| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:131` |
+| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:139` |
 | `src/audio.rs` | `MixBus` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::default` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::json` | 7.1 | `src/sounds.cyr:25` |
@@ -1234,15 +1234,15 @@
 | `src/lore.rs` | `StochasticSource::uniform` | 10.4 |  |
 | `src/lore.rs` | `StochasticSource::normal` | 10.4 |  |
 | `src/lore.rs` | `StochasticSource::poisson` | 10.4 |  |
-| `src/media.rs` | `MediaSource` | 7.4 |  |
-| `src/media.rs` | `MediaSource::json` | 7.4 |  |
-| `src/media.rs` | `PlaybackState` | 7.4 |  |
-| `src/media.rs` | `PlaybackState::default` | 7.4 |  |
-| `src/media.rs` | `PlaybackState::json` | 7.4 |  |
-| `src/media.rs` | `MediaSource::new` | 7.4 |  |
-| `src/media.rs` | `MediaSource::with_volume` | 7.4 |  |
-| `src/media.rs` | `MediaSource::with_looping` | 7.4 |  |
-| `src/media.rs` | `MediaSource::is_playing` | 7.4 |  |
+| `src/media.rs` | `MediaSource` | 7.4 | `src/media.cyr:35` |
+| `src/media.rs` | `MediaSource::json` | 7.4 | `src/media.cyr:131` |
+| `src/media.rs` | `PlaybackState` | 7.4 | `src/media.cyr:10` |
+| `src/media.rs` | `PlaybackState::default` | 7.4 | `src/media.cyr:10` |
+| `src/media.rs` | `PlaybackState::json` | 7.4 | `src/media.cyr:23` |
+| `src/media.rs` | `MediaSource::new` | 7.4 | `src/media.cyr:54` |
+| `src/media.rs` | `MediaSource::with_volume` | 7.4 | `src/media.cyr:71` |
+| `src/media.rs` | `MediaSource::with_looping` | 7.4 | `src/media.cyr:79` |
+| `src/media.rs` | `MediaSource::is_playing` | 7.4 | `src/media.cyr:106` |
 | `src/nav.rs` | `NavAgent` | 6.4 | `src/nav.cyr:24` |
 | `src/nav.rs` | `NavAgent::new` | 6.4 | `src/nav.cyr:53` |
 | `src/nav.rs` | `NavAgent::set_path` | 6.4 | `src/nav.cyr:65` |

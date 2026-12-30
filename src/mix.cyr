@@ -49,17 +49,25 @@ struct KiranHall { note; enter; hear; pass; leave; free; drop; }
 # how loud it is close by, and `to` what it is on the left and on the right.
 struct KiranHeard { placed; most: f64; loud: f64; to: f64[2]; }
 
+# Who adds to a block besides the sounds of files: a function of another bundle each, `make(world, audio, ears, buses,
+# k)`. They come in this order, which is that of the kinds of voices, as what they add is.
+const _KIRAN_MAKES_SOUNDS = 0;
+const _KIRAN_MAKES_SPEECH = 1;
+const _KIRAN_MAKES_FILMS = 2;
+const _KIRAN_MAKERS = 3;
+
 # Makes the sound of a world, a resource. `master_volume` is for all of it, `sample_rate` how many frames there are in
 # a second, and `buffer_size` how many in a block. `listener` is whose ears these are, once `has_listener` is 1.
 #
 # `clock` and `graph` are dhvani's. `files` has the sounds, `voices` those that are heard and `tails` those that end.
 # `ready` has the last block, of which `waiting` frames are still to be fetched, and `heard` how many sounds were in
-# it. `load`, `make`, `play` and `speak` are functions of the other bundles, or 0, and `hall` a KiranHall of theirs.
+# it. `load` and `play` are functions of the other bundles, or 0, `makers` what they add to a block, and `hall` a
+# KiranHall of theirs.
 # rust src/audio.rs: AudioEngine
 struct KiranAudio {
     master_volume: f32; sample_rate; buffer_size; listener; has_listener;
     clock; graph; input; processor; left; right; both; one; limiter; arena;
-    files; voices; tails; ready: *f32; waiting; heard; load; make; play; speak; hall: *KiranHall;
+    files; voices; tails; ready: *f32; waiting; heard; load; play; makers: i64[_KIRAN_MAKERS]; hall: *KiranHall;
 }
 
 # An address as a sound.
@@ -631,13 +639,15 @@ fn _kiran_voice_hear(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *Kiran
 
 # ── voices ────────────────────
 
-# What a voice is of, in its key: a file, weather, a machine, or the two below.
+# What a voice is of, in its key: a file, weather, a machine, or the three below.
 const _KIRAN_VOICE_FILE = 0;
 const _KIRAN_VOICE_ENVIRONMENT = 1;
 const _KIRAN_VOICE_MECHANICAL = 2;
 # Somebody who speaks, or an animal.
 const _KIRAN_VOICE_SPEECH = 3;
 const _KIRAN_VOICE_CALL = 4;
+# A film.
+const _KIRAN_VOICE_FILM = 5;
 
 # Gives a voice back.
 fn _kiran_voice_free(a: *KiranAudio, p): i64 {
@@ -924,8 +934,9 @@ fn _kiran_audio_block(w: *KiranWorld, a: *KiranAudio): i64 {
     var k: i64[1];
     k[0] = 0;
     _kiran_audio_files(w, a, &ears, buses, &k);
-    if (a.make != 0) { callptr(a.make, w, a, &ears, buses, &k); }
-    if (a.speak != 0) { callptr(a.speak, w, a, &ears, buses, &k); }
+    for (var i = 0; i < _KIRAN_MAKERS; i += 1) {
+        if (a.makers[i] != 0) { callptr(a.makers[i], w, a, &ears, buses, &k); }
+    }
     while (k[0] < vec_len(a.voices)) { _kiran_voice_end(a, k[0]); }
     _kiran_audio_tails(w, a, &ears);
     if (a.hall != 0) { callptr(a.hall.leave, w, a); }

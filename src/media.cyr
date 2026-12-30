@@ -1,0 +1,174 @@
+# media.cyr — films: which file an entity shows, how loud, and how far it has got. films.cyr lets their time move on
+# and their sound be heard; the pictures wait for tarang. A program lists both behind the bundle for sound files.
+#
+#     var intro: KiranMediaSource;
+#     if (kiran_media_init(&intro, str_from("cutscenes/intro.mp4")) == 0) { return 1; }
+#     kiran_media_play(&intro);
+#     kiran_set(world, screen, &intro, &err)?;
+
+# How far a film is. Append-only.
+# rust src/media.rs: PlaybackState, PlaybackState::default
+enum KiranPlaybackState {
+    # Not begun yet, or put back.
+    KIRAN_MEDIA_IDLE = 0;
+    KIRAN_MEDIA_PLAYING = 1;
+    KIRAN_MEDIA_PAUSED = 2;
+    # At its end.
+    KIRAN_MEDIA_FINISHED = 3;
+    # It can't be played; the log says why.
+    KIRAN_MEDIA_ERROR = 4;
+}
+
+# Their names in JSON.
+# rust src/media.rs: PlaybackState::json
+const _KIRAN_MEDIA_STATES = "Idle, Playing, Paused, Finished, Error";
+
+# A film that an entity shows, or a sound that is played like one: from the file `source`, whose text is the
+# component's own. `volume` goes from 0 to 1. Its sound comes from where the entity is and is heard as far as
+# `max_distance` metres, or everywhere in stereo if the entity has no place or this isn't `spatial`, as for a
+# cutscene.
+#
+# `state` can be set at any time: PLAYING lets it go on, PAUSED holds it, and IDLE ends it. At its end one that isn't
+# `looping` is FINISHED, and begins from its start when it is played again. `position_secs` is how many seconds of it
+# are over; a game that writes another number there lets it go on from that one. `duration_secs` is how long it is,
+# once it was opened: when it begins, or by kiran_media_probe.
+# rust src/media.rs: MediaSource
+struct KiranMediaSource {
+    source: Str; state: KiranPlaybackState; volume: f32; looping: bool; position_secs: f64; duration_secs: f64;
+    max_distance: f32; spatial: bool;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_media_drop(s: *KiranMediaSource): i64 { return _kiran_text_free(s.source); }
+
+# A component.
+impl KiranComponent for KiranMediaSource {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMediaSource"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_media_drop; }
+}
+
+# A film from this file that hasn't begun: as loud as it is, once, and heard from where the entity is, up to 50 m.
+# Returns 1, or 0 without memory.
+# rust src/media.rs: MediaSource::new
+#must_use
+fn kiran_media_init(s: *KiranMediaSource, source: Str): i64 {
+    memset(s, 0, sizeof(KiranMediaSource));
+    s.volume = 1.0;
+    s.max_distance = 50.0;
+    s.spatial = true;
+    s.source = _kiran_text_copy(source);
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_TRACE, "kiran::media", "created media source");
+    _kiran_event_bytes(&e, "source", str_data(source), str_len(source));
+    _kiran_event_end(&e);
+    #endif
+    return s.source != 0;
+}
+# How loud it is, from 0 to 1.
+# rust src/media.rs: MediaSource::with_volume
+fn kiran_media_volume(s: *KiranMediaSource, volume: f32): i64 {
+    if (volume < 0.0) { volume = 0.0; }
+    if (volume > 1.0) { volume = 1.0; }
+    s.volume = volume;
+    return 0;
+}
+# Whether it begins again at its end.
+# rust src/media.rs: MediaSource::with_looping
+fn kiran_media_looping(s: *KiranMediaSource, looping: bool): i64 {
+    s.looping = looping;
+    return 0;
+}
+# Another film for the same screen, from its start. Returns 1, or 0 without memory: then it stays the one that it was.
+#must_use
+fn kiran_media_source(s: *KiranMediaSource, source: Str): i64 {
+    var text = _kiran_text_copy(source);
+    if (text == 0) { return 0; }
+    _kiran_text_free(s.source);
+    s.source = text;
+    s.position_secs = 0.0;
+    s.duration_secs = 0.0;
+    return 1;
+}
+# As loud everywhere and in stereo, as for a cutscene.
+fn kiran_media_flat(s: *KiranMediaSource): i64 {
+    s.spatial = false;
+    return 0;
+}
+# From how many metres on it isn't heard any more.
+fn kiran_media_reach(s: *KiranMediaSource, distance: f32): i64 {
+    s.max_distance = distance;
+    return 0;
+}
+# Whether it is going on, and is neither held nor at its end.
+# rust src/media.rs: MediaSource::is_playing
+#must_use
+fn kiran_media_is_playing(s: *KiranMediaSource): i64 { return s.state == KIRAN_MEDIA_PLAYING; }
+
+# Lets it go on, from its start if it is at its end.
+fn kiran_media_play(s: *KiranMediaSource): i64 {
+    s.state = KIRAN_MEDIA_PLAYING;
+    return 0;
+}
+# Holds it, if it is going on.
+fn kiran_media_pause(s: *KiranMediaSource): i64 {
+    if (s.state == KIRAN_MEDIA_PLAYING) { s.state = KIRAN_MEDIA_PAUSED; }
+    return 0;
+}
+# Ends it, and puts it back to its start.
+fn kiran_media_stop(s: *KiranMediaSource): i64 {
+    s.state = KIRAN_MEDIA_IDLE;
+    s.position_secs = 0.0;
+    return 0;
+}
+
+# ── JSON ────────────────────
+
+# A film as JSON: `Ok` with a Str in the memory of `al`, `Err` without memory. How far it has got and how long it is
+# aren't in it. What 1.1.0 doesn't have is only there when it isn't what it is at first.
+# rust src/media.rs: MediaSource::json
+fn kiran_media_to_json(s: *KiranMediaSource, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = str_builder_add_cstr_a(al, sb, "{\"source\":") | str_builder_add_json_str_a(al, sb, s.source);
+    bad = bad | _kiran_sound_put_word(al, sb, ",\"state\":", _KIRAN_MEDIA_STATES, s.state);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", s.volume);
+    bad = bad | _kiran_sound_put_yes(al, sb, ",\"looping\":", s.looping);
+    if (s.max_distance != 50.0) { bad = bad | _kiran_sound_put_number(al, sb, ",\"max_distance\":", s.max_distance); }
+    if (s.spatial == false) { bad = bad | _kiran_sound_put_yes(al, sb, ",\"spatial\":", s.spatial); }
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# See kiran_media_from_json. `al` is an arena, for the document.
+fn _kiran_media_read(s: *KiranMediaSource, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    memset(s, 0, sizeof(KiranMediaSource));
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var source = _kiran_doc_text(&d, v, "source")?;
+    var state = _kiran_doc_choice(&d, v, "state", _KIRAN_MEDIA_STATES, -1)?;
+    var volume = _kiran_doc_number(&d, v, "volume", 1)?;
+    var looping = _kiran_doc_yes(&d, v, "looping", 2)?;
+    if (looping == 2) { return _kiran_doc_wrong(&d, "looping", "true or false"); }
+    var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
+    var spatial = _kiran_doc_yes(&d, v, "spatial", 1)?;
+    if (kiran_media_init(s, source) == 0) { return _kiran_fail_memory(err); }
+    s.state = state;
+    s.volume = _kiran_f32_of(volume);
+    s.looping = looping == 1;
+    if (bayan_json_v_obj_get_by_cstr(v, "max_distance") != 0) { s.max_distance = _kiran_f32_of(reach); }
+    s.spatial = spatial == 1;
+    return Ok(0);
+}
+# Makes `s` the film that a JSON text says. `Err` for what is none, with where, or without memory; then `s` is nothing
+# that has to be given back.
+# rust src/media.rs: MediaSource::json
+fn kiran_media_from_json(s: *KiranMediaSource, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_media_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}

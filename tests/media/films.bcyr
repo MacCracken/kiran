@@ -1,0 +1,92 @@
+# films.bcyr — what a film costs: blocks of 1,024 frames at 48,000 in a second, each of which is heard for 21 ms; and
+# what it takes to open one. 1.1.0 has no benchmark for films.
+
+var err: *KiranError = 0;
+var out: *f32 = 0;
+var plain: *KiranWorld = 0;
+var other: *KiranWorld = 0;
+var quiet: *KiranWorld = 0;
+var most = 0;                                              # the longest block, in nanoseconds
+var film: *KiranMediaSource = 0;                          # that of the first world, and of the second
+var film_other: *KiranMediaSource = 0;
+
+# A world in which a film is played again and again.
+fn cinema(name: cstring, volume: f32): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    var e = 0;
+    t, v = kiran_audio_start(w, 48000, err);
+    t, v = kiran_media_start(w, err);
+    t, e = kiran_spawn(w, err);
+    var s: KiranMediaSource;
+    if (kiran_media_init(&s, str_from(name)) == 0) { return _kiran_as<KiranWorld>(0); }
+    kiran_media_looping(&s, true);
+    kiran_media_volume(&s, volume);
+    kiran_media_play(&s);
+    t, v = kiran_set(w, e, &s, err);
+    film = kiran_get<KiranMediaSource>(w, e);
+    block(w);
+    return _kiran_as<KiranWorld>(w);
+}
+# Makes a block of a world's sound.
+fn block(w: *KiranWorld): i64 {
+    var from = clock_now_ns();
+    var t, v = kiran_audio_render(w, out, 1024, err);
+    var took = clock_now_ns() - from;
+    if (took > most) { most = took; }
+    return t;
+}
+# With sound at the engine's rate, at another one, and that nobody hears.
+fn play_plain() { return block(plain); }
+# See play_plain.
+fn play_other() { return block(other); }
+# See play_plain.
+fn play_quiet() { return block(quiet); }
+# Lets it begin anew, from another place on.
+fn begin_plain() {
+    film.position_secs = 0.5;
+    return block(plain);
+}
+# See begin_plain.
+fn begin_other() {
+    film_other.position_secs = 0.5;
+    return block(other);
+}
+# Opens a film and closes it.
+fn open() {
+    var t, v = kiran_media_probe(plain, film, err);
+    return t;
+}
+# Runs one of them so many times, and says what the longest block took.
+fn measure(name: cstring, what, times): i64 {
+    var b = bench_new(name);
+    most = 0;
+    bench_run_batch(b, what, times, 40);
+    bench_report(b);
+    if (most == 0) { return 0; }
+    print("    the longest block took ", 27);
+    fmt_int(most / 1000);
+    println(" us");
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * 1024));
+    other = cinema("tests/media/film_44100.mp4", 1.0);
+    film_other = film;
+    quiet = cinema("tests/media/film.mp4", 0.0);
+    plain = cinema("tests/media/film.mp4", 1.0);
+    measure("a block of a film at the engine's rate", &play_plain, 50);
+    measure("a block of a film at another rate", &play_other, 20);
+    measure("a block of a film that nobody hears", &play_quiet, 1000);
+    measure("a block in which one begins", &begin_plain, 20);
+    measure("a block in which one at another rate begins", &begin_other, 20);
+    measure("opening a film", &open, 20);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

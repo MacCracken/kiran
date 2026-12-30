@@ -67,6 +67,7 @@ part_hygiene() {
     named "lib.audio lib.audio-made" tests/audio_made
     named "lib.audio lib.audio-made lib.acoustics" tests/acoustics
     named "lib.audio lib.voice" tests/voice tests/voice_logging
+    named "lib.audio lib.audio-files lib.media" tests/media tests/media_logging
     named "lib.physics lib.audio lib.audio-bodies" tests/audio_bodies
     python3 scripts/doc_links.py || bad "links"
 }
@@ -128,6 +129,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_audio "somebody hums in the rain" "$@"
     beside consumer_acoustics "a door is opened" "$@"
     beside consumer_voice "a guard speaks, and a wolf answers" "$@"
+    beside consumer_media "a film has begun again" "$@"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
 }

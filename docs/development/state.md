@@ -45,6 +45,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 29 | Does the front of a directional sound turn along with its entity (C91)? | 2026-12-30: yes. 1.1.0 keeps it fixed in the world |
 | 30 | How does a voice with a free name sound, such as "guard"? (7.3) | 2026-12-30: each name varies the voice a little, always the same way, and `of` says who speaks: `male`, `female` or `child`. A voice that the game registers under a name wins |
 | 31 | What happens to a new text while a figure still speaks? (7.3) | 2026-12-30: one after the other, and `speaking` = false cuts it off. Better interruptions come after the port |
+| 32 | Does a level file get a word for films, as it has for sounds, weather and voices? (7.4) | open; it is asked together with the questions about rendering (M8) |
 
 ## Port progress
 
@@ -82,7 +83,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **7.1 Audio** | done 2026-12-30 |
 | **7.2 Acoustics** | done 2026-12-30 |
 | **7.3 Voice** | done 2026-12-30 |
-| 7.4, M8 to M11 | — |
+| **7.4 Media** | done 2026-12-30 |
+| M8 to M11 | — |
+
+### Phase 7.4, 2026-12-30
+
+Films whose time goes on and whose sound is heard: `dist/kiran-media.cyr`, behind the bundle for sound files ([ADR 019](../adr/019-films-without-pictures.md)). With this milestone M7, sound, is complete.
+
+- **Which film, and how far** (`media.cyr`): 1.1.0's component with its states and its JSON; `kiran_media_play`, `kiran_media_pause`, `kiran_media_stop`, and `kiran_media_source` for another film.
+- **Its sound, packet by packet** (`film_sound.cyr`): of a film only the table is read, and then each packet when it is about to be heard. The samples are those of the film decoded whole, to the last bit, and at 48,000 frames a second those of ffmpeg.
+- **Its time** (`films.cyr`): it goes on with the sound by a block at a time, stops, ends, begins again, or goes on from where a game puts it. A film that nobody hears costs next to nothing, and is at the right place when somebody comes.
+- **Three things to repair in dependencies** are filed: in shravan a way to decode packet by packet, and noise that is the same each time; in dhvani a filter that is worked out anew for each frame (plan §9, L47 and L48).
+- **Tests**: 93 suites with 4,285 checks now, with all 5 Rust tests of this phase; the films for them are made by `scripts/test_films.sh`. One more fuzzer, 24 now, puts random numbers into films and plays them in blocks of any length and with too little memory; it found that a film which was taken away and given again went on in its middle. It played 12 more beginnings. 202 mistakes on purpose: 76 weren't noticed at first, of which some eight showed gaps in the tests, now closed, and a few were code that nobody needed, now gone. The sound of eight films has the same bits on x86_64, aarch64 and Windows, and the suites say the same on real machines.
+- **Speed**, for a block that is heard for 21 ms: 0.28 ms for a film with 48,000 frames a second, 1.7 with 44,100, and 0.05 when nobody hears it. The block in which one begins takes 0.8 ms, and 7 with 44,100.
 
 ### Phase 7.3, 2026-12-30
 
@@ -442,7 +455,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-90 suites with 4,158 checks, the answers to the oracle, 23 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+93 suites with 4,285 checks, the answers to the oracle, 24 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
