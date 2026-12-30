@@ -308,6 +308,9 @@ fn _kiran_motion_none(place: *KiranBodyPlace, changed): i64 {
     return q.x == 0.0 && q.y == 0.0 && q.z == 0.0 && q.w == 0.0;
 }
 
+# 2^200.
+const _KIRAN_QUAT_UP = 1606938044258990275541962092341162602522202993782792835301376.0;
+
 # The quaternion of length 1 that is the same turn as q, which isn't 0: each number within 1 ulp of the exact one.
 #must_use
 fn _kiran_quat_unit(q: ImQuat): ImQuat {
@@ -324,9 +327,15 @@ fn _kiran_quat_unit(q: ImQuat): ImQuat {
     var by: f64 = _kiran_near_one(most);
     var sum: KiranWide;
     var one: KiranWide;
+    var tiny: i64[4];
     _kiran_wide_set(&sum, 0.0);
     for (var k = 0; k < 4; k += 1) {
+        # One that is so small beside the largest that it loses digits here is 2^200 times as large until the end, or it
+        # would be rounded twice. To the length it adds nothing.
+        tiny[k] = f64_abs(n[k]) * _KIRAN_QUAT_UP * _KIRAN_QUAT_UP * _KIRAN_QUAT_UP * _KIRAN_QUAT_UP < most;
+        if (tiny[k] == 1) { n[k] = n[k] * _KIRAN_QUAT_UP; }
         n[k] = n[k] * by * _kiran_near_one(most * by);
+        if (tiny[k] == 1) { continue; }
         _kiran_wide_product_of(&one, n[k], n[k]);
         _kiran_wide_add(&sum, &sum, &one);
     }
@@ -334,7 +343,11 @@ fn _kiran_quat_unit(q: ImQuat): ImQuat {
     for (var k = 0; k < 4; k += 1) {
         _kiran_wide_set(&one, n[k]);
         _kiran_wide_div(&one, &one, &sum);
-        n[k] = _kiran_wide_f64(&one);
+        if (tiny[k] == 0) { n[k] = _kiran_wide_f64(&one); } else {
+            # To odd first, as in _kiran_wide_f32.
+            var odd: f64 = _gcr_ro_sum(one.h, _gcr_ro_sum(one.m, one.l));
+            n[k] = odd / _KIRAN_QUAT_UP + 0.0;             # and 0 for -0
+        }
     }
     return ImQuat_new(n[0], n[1], n[2], n[3]);
 }

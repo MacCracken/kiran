@@ -1,0 +1,79 @@
+# consumer_audio.cyr — a program that takes all that is needed for sound: hisab, the core, impetus and the bundle for
+# physics, abaco, dhvani and the bundle for audio, and those for sound files, for sounds that are made and for
+# collisions that are heard, with what these stand on. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus.cyr"
+include "lib/kiran-physics.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/shravan.cyr"
+include "lib/kiran-audio-files.cyr"
+include "lib/goonj.cyr"
+include "lib/naad.cyr"
+include "lib/garjan.cyr"
+include "lib/ghurni.cyr"
+include "lib/kiran-audio-made.cyr"
+include "lib/kiran-audio-bodies.cyr"
+
+const RATE = 22050;
+const FRAMES = 4096;
+
+# An address as f32s.
+fn floats(p): *f32 { return p; }
+# How loud these frames are: the mean of the squares.
+fn power(p: *f32): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < 2 * FRAMES; i += 1) { sum = sum + f32_to(p[i]) * f32_to(p[i]); }
+    return sum / f64_from(2 * FRAMES);
+}
+
+# Ends with 0 when a sound that was written into a file is heard from there, with rain on top.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var out: *f32 = floats(alloc(8 * FRAMES));
+    var path: cstring = "build/consumer-hum.wav";
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_physics_start(world, 0, err);
+    if (t == Err) { return 1; }
+    t, v = kiran_audio_start(world, RATE, err);
+    if (t == Err) { return 2; }
+    t, v = kiran_audio_read_files(world, err);
+    if (t == Err) { return 3; }
+    t, v = kiran_audio_make_sounds(world, err);
+    if (t == Err) { return 4; }
+    t, v = kiran_audio_hear_bodies(world, err);
+    if (t == Err) { return 5; }
+
+    for (var i = 0; i < 2 * FRAMES; i += 1) { out[i] = f32_from(f64_from((i / 2 * 5) % 256 - 128) / 512.0); }
+    t, v = kiran_audio_save(path, out, FRAMES, RATE, err);
+    if (t == Err) { return 6; }
+    var e = 0;
+    t, e = kiran_spawn(world, err);
+    var hum: KiranSoundSource;
+    if (kiran_sound_init(&hum, str_from(path)) == 0) { return 7; }
+    kiran_sound_flat(&hum);
+    kiran_sound_play(&hum);
+    t, v = kiran_set(world, e, &hum, err);
+    t, v = kiran_audio_render(world, out, FRAMES, err);
+    xunlink(path);
+    if (t == Err || out[2] != f32_from(0.0 - 123.0 / 512.0)) { return 8; }
+    var alone: f64 = power(out);
+
+    var rain: KiranEnvironmentSound;
+    kiran_environment_init(&rain, KIRAN_SOUND_RAIN);
+    t, v = kiran_set(world, e, &rain, err);
+    t, v = kiran_audio_render(world, out, FRAMES, err);
+    if (t == Err || v != 1 || power(out) < 0.0000001 || power(out) > alone) { return 9; }
+    kiran_world_free(world);
+    println("somebody hums in the rain");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

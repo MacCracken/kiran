@@ -36,5 +36,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [013](013-bodies-from-a-scene.md) | A body from a scene is where its entity is, turned and as large | Accepted |
 | [014](014-taps-and-things-that-float.md) | Taps pour and things float by themselves | Accepted |
 | [015](015-people-who-walk.md) | People walk along their paths by themselves, and step aside | Accepted |
+| [016](016-sound-that-is-finished.md) | kiran makes the finished sound | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

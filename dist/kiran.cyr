@@ -11393,6 +11393,116 @@ impl KiranRenderer for KiranNullRenderer {
     }
 }
 
+# --- document.cyr ---
+
+# document.cyr — JSON whose numbers may be missing, for the types that 1.1.0 reads so. The compiler has JSON for types
+# in which all has to be there (ADR 011); these put the frame around its texts together themselves, and read by
+# bayan's tree.
+
+# Puts a number into a text.
+fn _kiran_doc_put(sb, x: f32, al): i64 {
+    var digits: u8[32];
+    var n = bayan_f32_to_json_serde(_kiran_f32_bits(x), &digits);
+    var text = Str { &digits, n };
+    return str_builder_add_a(al, sb, &text);
+}
+
+# A document that is read: its text, where errors go, and the list and the place in it that is looked at, or 0.
+struct KiranDoc { text; err: *KiranError; list: cstring; at; }
+
+# Fails over what is at `key`: "nodes[2].speed has to be a number".
+fn _kiran_doc_wrong(d: *KiranDoc, key: cstring, what: cstring): Result {
+    if (d.err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
+        if (d.list != 0) {
+            _kiran_text_cstr(&t, d.list);
+            _kiran_text_cstr(&t, "[");
+            _kiran_text_int(&t, d.at);
+            _kiran_text_cstr(&t, "]");
+            if (key != 0) { _kiran_text_cstr(&t, "."); }
+        }
+        if (key != 0) { _kiran_text_cstr(&t, key); }
+        _kiran_text_cstr(&t, " has to be ");
+        _kiran_text_cstr(&t, what);
+    }
+    return Err(KIRAN_ERR_OTHER);
+}
+
+# The whole number at `key`, or `missing` when there is nothing; -1 for one that has to be there.
+fn _kiran_doc_whole(d: *KiranDoc, v, key: cstring, missing): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && missing >= 0) { return Ok(missing); }
+    if (bayan_json_v_is_uint(x) == true || (bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0)) {
+        return Ok(bayan_json_v_uint(x));
+    }
+    return _kiran_doc_wrong(d, key, "a whole number, 0 or more");
+}
+
+# The f32 at `key`, as its bits, rounded once from its digits; 0 when there is nothing, unless it has to be there. For
+# `null` it is no number.
+fn _kiran_doc_number(d: *KiranDoc, v, key: cstring, needed): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && needed == 0) { return Ok(0); }
+    if (bayan_json_v_is_null(x) == true) { return Ok(0x7FC00000); }
+    var n = bayan_json_v_num_len(x);
+    if (n == 0) { return _kiran_doc_wrong(d, key, "a number"); }
+    return Ok(f32_parse_n(d.text + bayan_json_v_num_pos(x), n));
+}
+
+# The text at `key`, a Str.
+fn _kiran_doc_text(d: *KiranDoc, v, key: cstring): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (bayan_json_v_is_str(x) == false) { return _kiran_doc_wrong(d, key, "a text"); }
+    return Ok(bayan_json_v_str(x));
+}
+
+# Whether what is at `key` is true, or `missing` when there is nothing.
+fn _kiran_doc_yes(d: *KiranDoc, v, key: cstring, missing): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0) { return Ok(missing); }
+    if (bayan_json_v_is_bool(x) == false) { return _kiran_doc_wrong(d, key, "true or false"); }
+    return Ok(bayan_json_v_bool(x) == 1);
+}
+
+# Word k of a list such as "Red, Green, Blue": where it begins and how long it is. A length of 0 for one that isn't
+# there.
+fn _kiran_doc_word(list: cstring, k): (i64, i64) {
+    var p: i64 = list;
+    while (k > 0 && load8(p) != 0) {
+        if (load8(p) == 44) { k = k - 1; }
+        p = p + 1;
+    }
+    while (load8(p) == 32) { p = p + 1; }
+    var n = 0;
+    while (load8(p + n) != 0 && load8(p + n) != 44) { n = n + 1; }
+    return (p, n);
+}
+
+# Which word of such a list the text at `key` is, from 0 on, or `missing` when there is nothing. It has to be one of
+# them.
+fn _kiran_doc_choice(d: *KiranDoc, v, key: cstring, list: cstring, missing): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && missing >= 0) { return Ok(missing); }
+    if (bayan_json_v_is_str(x) == true) {
+        var text: Str = bayan_json_v_str(x);
+        var n = 1;
+        for (var k = 0; n > 0; k += 1) {
+            var p = 0;
+            p, n = _kiran_doc_word(list, k);
+            if (n > 0 && n == str_len(text) && memeq(p, str_data(text), n) == 1) { return Ok(k); }
+        }
+    }
+    if (d.err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
+        _kiran_text_cstr(&t, key);
+        _kiran_text_cstr(&t, " has to be one of these: ");
+        _kiran_text_cstr(&t, list);
+    }
+    return Err(KIRAN_ERR_OTHER);
+}
+
 # --- animation.cyr ---
 
 # animation.cyr — which animation somebody plays, and how one goes over into the next.
@@ -11446,8 +11556,8 @@ struct KiranAnimState {
 }
 
 # What to show: the clip `clip_index` at `time`, and when `blending` is 1 the clip `blend_index` at `blend_time` as
-# well, of which there is `blend_alpha`, from 0 to 1, and the rest of the first. once and blend_once: 1 for a clip that
-# is not to begin again. Past its end it shows its last pose.
+# well, of which there is `blend_alpha`, from 0 to 1, and the rest of the first. once and blend_once: 1 for a clip
+# that is not to begin again. Past its end it shows its last pose.
 # rust src/animation.rs: AnimPlayback
 struct KiranAnimPlayback {
     clip_index; time: f32; once; blending; blend_index; blend_time: f32; blend_once; blend_alpha: f32;
@@ -11531,8 +11641,8 @@ fn kiran_anim_add(a: *KiranAnimState, name: cstring, clip_index, err: *KiranErro
     return _kiran_anim_add(a, &text, clip_index, 1.0, true, 0.0, err);
 }
 
-# The same for one that plays once and then stays as it is at its end, `length` seconds after its beginning. With 0 for
-# a length that is not known, its time goes on, and only what draws it can stop at the end.
+# The same for one that plays once and then stays as it is at its end, `length` seconds after its beginning. With 0
+# for a length that is not known, its time goes on, and only what draws it can stop at the end.
 # rust src/animation.rs: AnimNode::once
 fn kiran_anim_add_once(a: *KiranAnimState, name: cstring, clip_index, length: f32, err: *KiranError): Result {
     var text = Str { name, strlen(name) };
@@ -11541,7 +11651,7 @@ fn kiran_anim_add_once(a: *KiranAnimState, name: cstring, clip_index, length: f3
 
 # Both of them.
 fn _kiran_anim_add(a: *KiranAnimState, name: Str, clip_index, speed: f32, looping: bool, length: f32,
-    err: *KiranError): Result {
+  err: *KiranError): Result {
     var size = sizeof(KiranAnimNode);
     var own: Str = _kiran_text_copy(name);
     if (own == 0) { return _kiran_fail_memory(err); }
@@ -11565,8 +11675,8 @@ fn _kiran_anim_add(a: *KiranAnimState, name: Str, clip_index, speed: f32, loopin
 }
 
 # Lets the animation `from` go over into `to` within `duration` seconds, at once for 0, when `trigger` is on. When
-# several could, it is the one that was connected first. An animation that isn't there never comes, but it may be added
-# later. `Err` without memory, and then nothing has changed.
+# several could, it is the one that was connected first. An animation that isn't there never comes, but it may be
+# added later. `Err` without memory, and then nothing has changed.
 # rust src/animation.rs: AnimState::add_transition
 fn kiran_anim_connect(a: *KiranAnimState, from, to, duration: f32, trigger: cstring, err: *KiranError): Result {
     var text = Str { trigger, strlen(trigger) };
@@ -11795,16 +11905,8 @@ fn kiran_anim_is_over(a: *KiranAnimState): i64 {
 # one when it is missing. What is read goes on from the numbers as they are written, which are the nearest f32s.
 # The compiler has no JSON for numbers that may be missing, so the frame around its texts is put together here.
 
-# Puts a number into a text.
-fn _kiran_anim_put(sb, x: f32, al): i64 {
-    var digits: u8[32];
-    var n = bayan_f32_to_json_serde(_kiran_f32_bits(x), &digits);
-    var text = Str { &digits, n };
-    return str_builder_add_a(al, sb, &text);
-}
-
-# The animations and where they are as JSON: `Ok` with a Str in the memory of `al`, `Err` without memory. A number that
-# is none, or has no end, is `null`.
+# The animations and where they are as JSON: `Ok` with a Str in the memory of `al`, `Err` without memory. A number
+# that is none, or has no end, is `null`.
 # rust src/animation.rs: AnimState::json
 fn kiran_anim_to_json(a: *KiranAnimState, al, err: *KiranError): Result {
     var sb = str_builder_new_a(al);
@@ -11821,16 +11923,16 @@ fn kiran_anim_to_json(a: *KiranAnimState, al, err: *KiranError): Result {
         bad = bad | KiranAnimTransition_to_json_a(al, kiran_anim_transition(a, i), sb);
     }
     bad = bad | str_builder_add_cstr_a(al, sb, "],\"current\":") | str_builder_add_int_a(al, sb, a.current);
-    bad = bad | str_builder_add_cstr_a(al, sb, ",\"time\":") | _kiran_anim_put(sb, a.time, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"time\":") | _kiran_doc_put(sb, a.time, al);
     bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_target\":");
     if (a.target == 0) { bad = bad | str_builder_add_cstr_a(al, sb, "null"); }
     else { bad = bad | str_builder_add_int_a(al, sb, a.target - 1); }
-    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_alpha\":") | _kiran_anim_put(sb, a.alpha, al);
-    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_duration\":") | _kiran_anim_put(sb, a.duration, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_alpha\":") | _kiran_doc_put(sb, a.alpha, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_duration\":") | _kiran_doc_put(sb, a.duration, al);
     bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_trigger\":");
     if (a.trigger == 0) { bad = bad | str_builder_add_cstr_a(al, sb, "null"); }
     else { bad = bad | str_builder_add_json_str_a(al, sb, _kiran_anim_param_at(a, a.trigger - 1).name); }
-    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_time\":") | _kiran_anim_put(sb, a.target_time, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_time\":") | _kiran_doc_put(sb, a.target_time, al);
     bad = bad | str_builder_add_cstr_a(al, sb, ",\"params\":[");
     for (var i = 0; i < a.param_count; i += 1) {
         if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
@@ -11843,77 +11945,27 @@ fn kiran_anim_to_json(a: *KiranAnimState, al, err: *KiranError): Result {
     return Ok(text);
 }
 
-# A document that is read: its text, where errors go, and the list and the place in it that is looked at, or 0.
-struct KiranAnimDoc { text; err: *KiranError; list: cstring; at; }
-
-# Fails over what is at `key`: "nodes[2].speed has to be a number".
-fn _kiran_anim_wrong(d: *KiranAnimDoc, key: cstring, what: cstring): Result {
-    if (d.err != 0) {
-        var t: KiranText;
-        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
-        if (d.list != 0) {
-            _kiran_text_cstr(&t, d.list);
-            _kiran_text_cstr(&t, "[");
-            _kiran_text_int(&t, d.at);
-            _kiran_text_cstr(&t, "]");
-            if (key != 0) { _kiran_text_cstr(&t, "."); }
-        }
-        if (key != 0) { _kiran_text_cstr(&t, key); }
-        _kiran_text_cstr(&t, " has to be ");
-        _kiran_text_cstr(&t, what);
-    }
-    return Err(KIRAN_ERR_OTHER);
-}
-
-# The whole number at `key`, or `missing` when there is nothing; -1 for one that has to be there.
-fn _kiran_anim_whole(d: *KiranAnimDoc, v, key: cstring, missing): Result {
-    var x = bayan_json_v_obj_get_by_cstr(v, key);
-    if (x == 0 && missing >= 0) { return Ok(missing); }
-    if (bayan_json_v_is_uint(x) == true || (bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0)) {
-        return Ok(bayan_json_v_uint(x));
-    }
-    return _kiran_anim_wrong(d, key, "a whole number, 0 or more");
-}
-
-# The f32 at `key`, as its bits, rounded once from its digits; 0 when there is nothing, unless it has to be there. For
-# `null` it is no number.
-fn _kiran_anim_number(d: *KiranAnimDoc, v, key: cstring, needed): Result {
-    var x = bayan_json_v_obj_get_by_cstr(v, key);
-    if (x == 0 && needed == 0) { return Ok(0); }
-    if (bayan_json_v_is_null(x) == true) { return Ok(0x7FC00000); }
-    var n = bayan_json_v_num_len(x);
-    if (n == 0) { return _kiran_anim_wrong(d, key, "a number"); }
-    return Ok(f32_parse_n(d.text + bayan_json_v_num_pos(x), n));
-}
-
-# The text at `key`, a Str.
-fn _kiran_anim_text(d: *KiranAnimDoc, v, key: cstring): Result {
-    var x = bayan_json_v_obj_get_by_cstr(v, key);
-    if (bayan_json_v_is_str(x) == false) { return _kiran_anim_wrong(d, key, "a text"); }
-    return Ok(bayan_json_v_str(x));
-}
-
 # The list at `key`, or 0 when there is nothing and none is needed.
-fn _kiran_anim_list(d: *KiranAnimDoc, v, key: cstring, needed): Result {
+fn _kiran_anim_list(d: *KiranDoc, v, key: cstring, needed): Result {
     d.list = 0;
     var x = bayan_json_v_obj_get_by_cstr(v, key);
     if (x == 0 && needed == 0) { return Ok(0); }
-    if (bayan_json_v_is_arr(x) == false) { return _kiran_anim_wrong(d, key, "a list"); }
+    if (bayan_json_v_is_arr(x) == false) { return _kiran_doc_wrong(d, key, "a list"); }
     d.list = key;
     return Ok(x);
 }
 
 # Reads the animations and their transitions, and what is on.
-fn _kiran_anim_read_lists(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
+fn _kiran_anim_read_lists(a: *KiranAnimState, d: *KiranDoc, v): Result {
     var list = _kiran_anim_list(d, v, "nodes", 1)?;
     for (d.at = 0; d.at < bayan_json_v_arr_len(list); d.at = d.at + 1) {
         var one = bayan_json_v_arr_get(list, d.at);
-        var name = _kiran_anim_text(d, one, "name")?;
-        var clip = _kiran_anim_whole(d, one, "clip_index", -1)?;
-        var speed = _kiran_anim_number(d, one, "speed", 1)?;
+        var name = _kiran_doc_text(d, one, "name")?;
+        var clip = _kiran_doc_whole(d, one, "clip_index", -1)?;
+        var speed = _kiran_doc_number(d, one, "speed", 1)?;
         var again = bayan_json_v_obj_get_by_cstr(one, "looping");
-        if (bayan_json_v_is_bool(again) == false) { return _kiran_anim_wrong(d, "looping", "true or false"); }
-        var length = _kiran_anim_number(d, one, "length", 0)?;
+        if (bayan_json_v_is_bool(again) == false) { return _kiran_doc_wrong(d, "looping", "true or false"); }
+        var length = _kiran_doc_number(d, one, "length", 0)?;
         var loops: bool = bayan_json_v_bool(again) == 1;
         _kiran_anim_add(a, name, clip, _kiran_f32_of(speed), loops, _kiran_f32_of(length), d.err)?;
     }
@@ -11924,7 +11976,7 @@ fn _kiran_anim_read_lists(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
         var name = bayan_json_v_arr_get(one, 0);
         var on = bayan_json_v_arr_get(one, 1);
         if (bayan_json_v_arr_len(one) != 2 || bayan_json_v_is_str(name) == false || bayan_json_v_is_bool(on) == false) {
-            return _kiran_anim_wrong(d, 0, "a name and true or false");
+            return _kiran_doc_wrong(d, 0, "a name and true or false");
         }
         var k = _kiran_anim_param(a, bayan_json_v_str(name));
         if (k < 0) { return _kiran_fail_memory(d.err); }
@@ -11933,10 +11985,10 @@ fn _kiran_anim_read_lists(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
     list = _kiran_anim_list(d, v, "transitions", 0)?;
     for (d.at = 0; d.at < bayan_json_v_arr_len(list); d.at = d.at + 1) {
         var one = bayan_json_v_arr_get(list, d.at);
-        var from = _kiran_anim_whole(d, one, "from", -1)?;
-        var to = _kiran_anim_whole(d, one, "to", -1)?;
-        var duration = _kiran_anim_number(d, one, "duration", 1)?;
-        var trigger = _kiran_anim_text(d, one, "trigger")?;
+        var from = _kiran_doc_whole(d, one, "from", -1)?;
+        var to = _kiran_doc_whole(d, one, "to", -1)?;
+        var duration = _kiran_doc_number(d, one, "duration", 1)?;
+        var trigger = _kiran_doc_text(d, one, "trigger")?;
         _kiran_anim_connect(a, from, to, _kiran_f32_of(duration), trigger, d.err)?;
     }
     d.list = 0;
@@ -11944,15 +11996,15 @@ fn _kiran_anim_read_lists(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
 }
 
 # Reads the blend, when there is one.
-fn _kiran_anim_read_blend(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
+fn _kiran_anim_read_blend(a: *KiranAnimState, d: *KiranDoc, v): Result {
     var target = bayan_json_v_obj_get_by_cstr(v, "blend_target");
-    var alpha = _kiran_anim_number(d, v, "blend_alpha", 0)?;
-    var duration = _kiran_anim_number(d, v, "blend_duration", 0)?;
-    var time = _kiran_anim_number(d, v, "blend_time", 0)?;
+    var alpha = _kiran_doc_number(d, v, "blend_alpha", 0)?;
+    var duration = _kiran_doc_number(d, v, "blend_duration", 0)?;
+    var time = _kiran_doc_number(d, v, "blend_time", 0)?;
     a.duration = _kiran_f32_of(duration);
     if (target == 0 || bayan_json_v_is_null(target) == true) { return Ok(0); }
-    var to = _kiran_anim_whole(d, v, "blend_target", -1)?;
-    if (to < 0 || to >= a.count) { return _kiran_anim_wrong(d, "blend_target", "the number of an animation"); }
+    var to = _kiran_doc_whole(d, v, "blend_target", -1)?;
+    if (to < 0 || to >= a.count) { return _kiran_doc_wrong(d, "blend_target", "the number of an animation"); }
     a.target = to + 1;
     a.alpha = _kiran_f32_of(alpha);
     a.target_time = _kiran_f32_of(time);
@@ -11970,21 +12022,21 @@ fn _kiran_anim_read_blend(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
 # See kiran_anim_from_json. `al` is an arena, for the document.
 fn _kiran_anim_read(a: *KiranAnimState, al, text: Str, err: *KiranError): Result {
     var state: u8[64];                                     # bayan_json_parse_state_size() is 48
-    var d = KiranAnimDoc { str_data(text), err, 0, 0 };
+    var d = KiranDoc { str_data(text), err, 0, 0 };
     var v = bayan_json_v_parse_ctx_a(al, &state, str_data(text), str_len(text));
     if (v == 0) {
         var why: cstring = bayan_json_state_error(&state);
         return _kiran_fail_about(err, KIRAN_ERR_OTHER, "this is no JSON: ", why, strlen(why));
     }
     _kiran_anim_read_lists(a, &d, v)?;
-    a.current = _kiran_anim_whole(&d, v, "current", 0)?;
-    var time = _kiran_anim_number(&d, v, "time", 0)?;
+    a.current = _kiran_doc_whole(&d, v, "current", 0)?;
+    var time = _kiran_doc_number(&d, v, "time", 0)?;
     a.time = _kiran_f32_of(time);
     return _kiran_anim_read_blend(a, &d, v);
 }
 
-# Begins `a` with what the JSON `text` says: `Ok` with how many animations it has. `Err` when it is no JSON, or what it
-# says is wrong, which is told, or without memory; then `a` is not begun.
+# Begins `a` with what the JSON `text` says: `Ok` with how many animations it has. `Err` when it is no JSON, or what
+# it says is wrong, which is told, or without memory; then `a` is not begun.
 fn kiran_anim_from_json(a: *KiranAnimState, text: Str, err: *KiranError): Result {
     kiran_anim_init(a);
     var al = arena_allocator_growable(65536);

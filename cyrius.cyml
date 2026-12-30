@@ -53,6 +53,7 @@ modules = [
     "src/frustum.cyr",
     "src/controllers.cyr",
     "src/render.cyr",
+    "src/document.cyr",
     "src/animation.cyr",
     "src/gizmos.cyr",
     "src/profiler.cyr",
@@ -114,12 +115,69 @@ tag = "2.1.0"
 modules = ["dist/raasta.cyr"]
 optional = true
 
+# Mathematics that dhvani stands on.
+[deps.abaco]
+git = "https://github.com/MacCracken/abaco.git"
+tag = "2.11.0"
+modules = ["dist/abaco.cyr"]
+optional = true
+
+# Mixing, left and right, and other rates: the part of dhvani that needs only abaco.
+[deps.dhvani]
+git = "https://github.com/MacCracken/dhvani.git"
+tag = "2.12.5"
+modules = ["dist/dhvani-core.cyr"]
+optional = true
+
+# Oscillators, filters and noise, for garjan and ghurni, and how a sound is read between two samples.
+[deps.naad]
+git = "https://github.com/MacCracken/naad.git"
+tag = "2.3.7"
+modules = ["dist/naad.cyr"]
+optional = true
+
+# How sound goes through a room, and the air for garjan.
+[deps.goonj]
+git = "https://github.com/MacCracken/goonj.git"
+tag = "2.4.0"
+modules = ["dist/goonj.cyr"]
+optional = true
+
+# Weather, water, fire, footsteps and impacts.
+[deps.garjan]
+git = "https://github.com/MacCracken/garjan.git"
+tag = "2.9.0"
+modules = ["dist/garjan.cyr"]
+optional = true
+
+# Engines, motors, gears and turbines.
+[deps.ghurni]
+git = "https://github.com/MacCracken/ghurni.git"
+tag = "2.8.1"
+modules = ["dist/ghurni.cyr"]
+optional = true
+
+# What compressed notes in sound files need: only this part of it, as the whole has a function that shravan has as well.
+[deps.sankoch]
+git = "https://github.com/MacCracken/sankoch.git"
+tag = "2.10.2"
+modules = ["dist/sankoch-zlib.cyr"]
+optional = true
+
+# Sound files.
+[deps.shravan]
+git = "https://github.com/MacCracken/shravan.git"
+tag = "2.12.7"
+modules = ["dist/shravan.cyr"]
+optional = true
+
 [features]
 default = []
 physics = ["impetus"]
 physics-3d = ["impetus-3d"]
 fluids = ["pravash"]
 navigation = ["raasta"]
+audio = ["abaco", "dhvani", "naad", "goonj", "garjan", "ghurni", "sankoch", "shravan"]
 
 # dist/kiran.cyr, the core (§4.1): its modules in dependency order, and no src/ file includes another. `cyrius distlib --all`
 # writes it and the others. The other bundles follow as [lib.<name>] with their milestones.
@@ -163,6 +221,7 @@ modules = [
     "src/frustum.cyr",
     "src/controllers.cyr",
     "src/render.cyr",
+    "src/document.cyr",
     "src/animation.cyr",
     "src/gizmos.cyr",
     "src/profiler.cyr",
@@ -219,6 +278,33 @@ modules = [
 [lib.navigation-bodies]
 modules = [
     "src/walk_bodies.cyr",
+]
+
+# dist/kiran-audio.cyr: sounds, and what is heard of them. A program lists it behind the core, abaco's bundle and
+# dhvani-core.cyr.
+[lib.audio]
+modules = [
+    "src/sounds.cyr",
+    "src/mix.cyr",
+]
+
+# dist/kiran-audio-files.cyr: sounds from files. It goes behind kiran-audio.cyr, sankoch-zlib.cyr and shravan's bundle.
+[lib.audio-files]
+modules = [
+    "src/sound_files.cyr",
+]
+
+# dist/kiran-audio-made.cyr: weather and machines. It goes behind kiran-audio.cyr and the bundles of goonj, naad, garjan and
+# ghurni, in this order.
+[lib.audio-made]
+modules = [
+    "src/sound_made.cyr",
+]
+
+# dist/kiran-audio-bodies.cyr: collisions that are heard. It goes behind kiran-audio.cyr and one of the bundles for physics.
+[lib.audio-bodies]
+modules = [
+    "src/sound_bodies.cyr",
 ]
 
 # Test, bench and fuzz compiles only.

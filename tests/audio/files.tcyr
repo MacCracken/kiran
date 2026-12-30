@@ -1,0 +1,173 @@
+# files.tcyr — sounds that are read from files: WAV and FLAC to the last bit, what is said of a file that is broken or
+# isn't there, and finished sound that is written. The files are made in a folder of the test's own below build/.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var audio: *KiranAudio = 0;
+var top: cstring = "";                                     # that folder: build/sounds-123
+
+# A path in it.
+fn at(name: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, top);
+    str_builder_add_cstr(sb, "/");
+    str_builder_add_cstr(sb, name);
+    return str_cstr(str_builder_build(sb));
+}
+# Sample i of a test sound: all are whole 32768ths, which 16 bits hold exactly.
+fn sample(i): f64 { return f64_from((i * 7919) % 60000 - 30000) / 32768.0; }
+# So many of them as a vec of f64s, for shravan.
+fn samples(n): i64 {
+    var v = vec_new();
+    for (var i = 0; i < n; i += 1) { vec_push(v, _kiran_f64_bits(sample(i))); }
+    return v;
+}
+# Writes bytes into a file of the folder.
+fn write(name: cstring, bytes, n): i64 { return file_write_all(at(name), bytes, n) == n; }
+# Loads a file of the folder. Returns how many frames, or -1.
+fn load(name: cstring): i64 {
+    var t, v = kiran_audio_load(audio, str_from(at(name)), err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Whether the last error says this of a file of the folder.
+fn says(name: cstring, what: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, at(name));
+    str_builder_add_cstr(sb, what);
+    if (streq(kiran_error_text(err), str_cstr(str_builder_build(sb))) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# Sound that comes from files.
+fn test_read() {
+    test_group("files");
+    var bytes = alloc(200000);
+    var n = wav_encode(samples(2000), 8000, 2, PCM_I16, bytes);
+    assert(write("a.wav", bytes, n) == 1, "a WAV file");
+    n = flac_encode(samples(2000), 8000, 2, 16, bytes);
+    assert(write("a.flac", bytes, n) == 1, "and a FLAC file");
+    assert(load("a.wav") == 1000 && load("a.flac") == 1000, "are read");
+    # shravan keeps its tables from the first time.
+    var path: Str = str_from(at("a.flac"));
+    var used = alloc_used();
+    for (var i = 0; i < 20; i += 1) {
+        kiran_audio_forget(audio, path);
+        var t, v = kiran_audio_load(audio, path, err);
+    }
+    # 96 bytes are the stdlib's, see _kiran_heap_open.
+    assert(alloc_used() - used == 20 * 96, "and nothing is left of it");
+    var out: f32[2048];
+    for (var k = 0; k < 2; k += 1) {
+        var t, e = kiran_spawn(world, err);
+        var v = 0;
+        var s: KiranSoundSource;
+        var name: cstring = "a.wav";
+        if (k == 1) { name = "a.flac"; }
+        if (kiran_sound_init(&s, str_from(at(name))) == 0) { return 1; }
+        kiran_sound_flat(&s);
+        kiran_sound_play(&s);
+        t, v = kiran_set(world, e, &s, err);
+        t, v = kiran_audio_render(world, &out, 1024, err);
+        var right = 1;
+        for (var i = 0; i < 2000; i += 1) { right = right & (f32_to(out[i]) == sample(i)); }
+        assert(t == Ok && right == 1 && out[2000] == 0.0, "to the last bit");
+    }
+    # Another rate: half a second stays half a second.
+    n = wav_encode(samples(11025), 22050, 1, PCM_I16, bytes);
+    assert(write("b.wav", bytes, n) == 1 && load("b.wav") == 4000, "at another rate");
+}
+
+# What is said of a file.
+fn test_broken() {
+    test_group("files that aren't sounds");
+    assert(load("none.wav") == -1 && err.code == KIRAN_ERR_FILE, "one that isn't there");
+    write("text.wav", "this is no sound", 16);
+    assert(load("text.wav") == -1 && says("text.wav", ": it is of no kind that can be read") == 1, "one of words");
+    var bytes = alloc(50000);
+    var n = wav_encode(samples(1000), 8000, 1, PCM_I16, bytes);
+    write("short.wav", bytes, 20);
+    assert(load("short.wav") == -1 && err.code == KIRAN_ERR_FILE, "one that ends too soon");
+    # One that says it has a frame in a second.
+    n = wav_encode(samples(20000), 1, 1, PCM_I16, bytes);
+    write("slow.wav", bytes, n);
+    assert(load("slow.wav") == -1 && says("slow.wav", ": it is too long") == 1, "one that lasts for hours");
+    n = wav_encode(samples(1000), 8000, 1, PCM_I16, bytes);
+    # It can be read once it is whole.
+    write("short.wav", bytes, n);
+    assert(load("short.wav") == 1000, "until it is whole");
+    var t, v = kiran_audio_load(audio, str_from("/etc/passwd"), err);
+    assert(t == Err && v != 0, "and none from elsewhere");
+    var u, w = kiran_world_new(err);
+    t, v = kiran_audio_read_files(w, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "nor where nothing is heard");
+    kiran_world_free(w);
+}
+
+# Finished sound as a file.
+fn test_written() {
+    test_group("what is written");
+    var some: f32[200];
+    for (var i = 0; i < 200; i += 1) { some[i] = f32_from(sample(i)); }
+    var t, v = kiran_audio_save(at("out.wav"), &some, 100, 8000, err);
+    assert(t == Ok && v == 444 && load("out.wav") == 100, "a WAV file of 100 frames");
+    var d: *KiranSoundData = _kiran_audio_find(audio, str_from(at("out.wav")));
+    var right = d.channels == 2;
+    for (var i = 0; i < 200; i += 1) { right = right & (d.samples[i] == some[i]); }
+    assert(right == 1, "with just these samples");
+    t, v = kiran_audio_save(at("nowhere/out.wav"), &some, 100, 8000, err);
+    assert(t == Err && v == KIRAN_ERR_FILE, "but not into a folder that isn't there");
+}
+
+# Without memory a file is read the next time.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var n = 0;
+    var got = -1;
+    kiran_audio_forget(audio, str_from(at("a.wav")));
+    while (got < 0 && n < 40) {
+        fl_fail_after(n);
+        got = load("a.wav");
+        fl_fail_after(-1);
+        if (got < 0) { right = right & (err.code == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && got == 1000 && n > 2, "it says so, and then it is there");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/sounds-");
+    str_builder_add_int(sb, sys_getpid());
+    top = str_cstr(str_builder_build(sb));
+    xmkdir_p(top, 0x1C0);
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, 8000, err);
+    t, v = kiran_audio_read_files(world, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    test_read();
+    test_broken();
+    test_written();
+    test_memory();
+    kiran_world_free(world);
+    xunlink(at("a.wav"));
+    xunlink(at("a.flac"));
+    xunlink(at("b.wav"));
+    xunlink(at("text.wav"));
+    xunlink(at("short.wav"));
+    xunlink(at("slow.wav"));
+    xunlink(at("out.wav"));
+    assert(xrmdir(top) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

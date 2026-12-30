@@ -1,0 +1,451 @@
+# sounds.tcyr — what a game says of its sounds: a source and its fade, volumes, how loud and how far to the side, what
+# sets a sound off, and their JSON.
+
+var err: *KiranError = 0;
+var s: *KiranSoundSource = 0;
+
+# A new sound.
+fn anew(path: cstring): i64 {
+    kiran_sound_drop(s);
+    return kiran_sound_init(s, str_from(path));
+}
+# Lets the fade go on. Returns how loud it is.
+fn fade(dt: f32, duration: f32): f32 { return kiran_sound_step_fade(s, dt, duration); }
+
+# rust src/audio.rs: sound_source_builder, sound_source_non_spatial, sound_source_default
+fn test_source() {
+    test_group("a sound");
+    assert(anew("sounds/hit.wav") == 1 && s.volume == 1.0 && s.spatial == true && s.looping == false
+      && s.playing == false
+      && s.pitch == 1.0 && s.max_distance == 50.0 && s.bus == KIRAN_BUS_SFX && s.fade == 1.0, "as it is at first");
+    kiran_sound_volume(s, 0.8);
+    kiran_sound_looping(s, true);
+    kiran_sound_reach(s, 100.0);
+    kiran_sound_pitch(s, 1.5);
+    kiran_sound_bus(s, KIRAN_BUS_MUSIC);
+    assert(str_eq_cstr(s.source, "sounds/hit.wav") == 1 && s.volume == 0.8 && s.looping == true
+      && s.max_distance == 100.0
+      && s.pitch == 1.5 && s.bus == KIRAN_BUS_MUSIC && s.spatial == true, "as it was told");
+    kiran_sound_flat(s);
+    assert(s.spatial == false, "everywhere the same");
+    assert(kiran_sound_source(s, str_from("other.wav")) == 1 && str_eq_cstr(s.source, "other.wav") == 1
+      && s.again == true,
+      "from another file");
+    kiran_sound_play(s);
+    assert(s.playing == true, "it plays");
+    kiran_sound_stop(s);
+    assert(s.playing == false, "and doesn't");
+}
+
+# rust src/audio.rs: fade_out_reaches_silence_and_stops, fade_accepts_odd_durations, play_restarts_after_fade_out
+fn test_fade() {
+    test_group("a fade");
+    anew("music.ogg");
+    s.volume = 0.5;
+    s.playing = true;
+    kiran_sound_fade_out(s);
+    assert(fade(0.5, 1.0) == 0.25 && s.playing == true && fade(0.5, 1.0) == 0.0 && s.playing == false,
+      "out, and it stops");
+    kiran_sound_fade_in(s);
+    assert(fade(0.5, 1.0) == 0.25 && fade(9.0, 1.0) == 0.5 && s.playing == true, "and in again");
+    var nan: f32 = f32_from(F64_NAN);
+    for (var i = 0; i < 3; i += 1) {
+        var odd: f32 = nan;
+        if (i == 0) { odd = 0.0; }
+        if (i == 1) { odd = -1.0; }
+        anew("a.ogg");
+        kiran_sound_fade_in(s);
+        assert(fade(0.016, odd) == 1.0, "one that takes no time is over at once");
+    }
+    kiran_sound_fade_in(s);
+    assert(fade(nan, 1.0) == 0.0 && fade(-1.0, 1.0) == 0.0 && fade(f32_from(F64_INFINITY), 1.0) == 0.0,
+      "no time, no fade");
+    assert(fade(1.0, f32_from(f64_parse("1e-39"))) == 1.0, "nor is any so short that it doesn't end");
+    anew("music.ogg");
+    s.playing = true;
+    kiran_sound_fade_out(s);
+    assert(fade(1.0, 1.0) == 0.0, "silent");
+    kiran_sound_play(s);
+    assert(fade(0.1, 1.0) == 1.0 && s.playing == true, "and as loud as before when it is played again");
+    # C8, C66: a second is 60 frames, and nine tenths of it are nine tenths.
+    var many = 0;
+    s.fading_out = true;
+    while (s.playing && many < 100) {
+        fade(f32_from(1.0 / 60.0), 1.0);
+        many = many + 1;
+    }
+    assert(many == 60, "60 frames");
+    kiran_sound_play(s);
+    s.fading_out = true;
+    for (var i = 0; i < 9; i += 1) { fade(0.1, 1.0); }
+    assert(s.fade == f32_from(0.09999999), "a tenth is left");
+    kiran_sound_fade_in(s);
+    for (var i = 0; i < 3; i += 1) { fade(1.0, 3.0); }
+    assert(s.fade == 1.0, "three thirds are all of it");
+    # What the game writes there counts.
+    s.fade = 0.25;
+    assert(fade(0.25, 1.0) == 0.5, "it goes on from what the game says");
+}
+
+# rust src/audio.rs: spatial_gain_calculation, spatial_pan_calculation, spatial_gain_negative_distance
+# rust src/audio.rs: nan_volume_and_distance
+fn test_where() {
+    test_group("how loud, and which side");
+    assert(kiran_audio_gain(0.0, 50.0) == 1.0 && kiran_audio_gain(25.0, 50.0) == 0.5
+      && kiran_audio_gain(50.0, 50.0) == 0.0
+      && kiran_audio_gain(100.0, 50.0) == 0.0 && kiran_audio_gain(-5.0, 50.0) == 1.0, "less and less");
+    assert(kiran_audio_gain(99.9, 100.0) == f32_from(0.0009999848), "to the last digit");
+    assert(kiran_audio_pan(0.0, 50.0) == 0.0 && kiran_audio_pan(25.0, 50.0) == 0.5
+      && kiran_audio_pan(-25.0, 50.0) == -0.5
+      && kiran_audio_pan(100.0, 50.0) == 1.0 && kiran_audio_pan(-100.0, 50.0) == -1.0
+      && kiran_audio_pan(10.0, 0.0) == 0.0, "to the side");
+    var nan: f32 = f32_from(F64_NAN);
+    var inf: f32 = f32_from(F64_INFINITY);
+    assert(kiran_audio_gain(nan, 10.0) == 0.0 && kiran_audio_gain(1.0, nan) == 0.0 && kiran_audio_pan(nan, 10.0) == 0.0
+      && kiran_audio_pan(1.0, nan) == 0.0 && kiran_audio_pan(inf, inf) == 0.0,
+      "silent and in the middle for what is none");
+    assert(kiran_audio_gain(1000.0, inf) == 1.0, "heard however far away");
+}
+
+# rust src/audio.rs: mix_bus_defaults, mix_bus_set_get, mix_bus_effective_volume, mix_bus_mute, mix_bus_clamp
+# rust src/audio.rs: nan_volume_and_distance
+fn test_buses() {
+    test_group("volumes");
+    var v: KiranMixBusVolumes;
+    kiran_bus_init(&v);
+    assert(kiran_bus_get(&v, KIRAN_BUS_MASTER) == 1.0 && kiran_bus_get(&v, KIRAN_BUS_MUSIC) == 0.7
+      && kiran_bus_get(&v, KIRAN_BUS_SFX) == 1.0 && kiran_bus_get(&v, KIRAN_BUS_AMBIENT) == 0.5
+      && kiran_bus_get(&v, KIRAN_BUS_DIALOGUE) == 1.0 && kiran_bus_get(&v, KIRAN_BUS_UI) == 0.8, "at first");
+    kiran_bus_set(&v, KIRAN_BUS_MUSIC, 0.3);
+    assert(kiran_bus_get(&v, KIRAN_BUS_MUSIC) == 0.3, "music");
+    kiran_bus_set(&v, KIRAN_BUS_MASTER, 0.5);
+    kiran_bus_set(&v, KIRAN_BUS_SFX, 0.8);
+    assert(kiran_bus_effective(&v, KIRAN_BUS_SFX) == 0.4 && kiran_bus_effective(&v, KIRAN_BUS_MASTER) == 0.5,
+      "times that of all");
+    kiran_bus_mute(&v, KIRAN_BUS_MUSIC);
+    assert(kiran_bus_get(&v, KIRAN_BUS_MUSIC) == 0.0 && kiran_bus_effective(&v, KIRAN_BUS_MUSIC) == 0.0, "off");
+    kiran_bus_set(&v, KIRAN_BUS_SFX, 2.0);
+    assert(kiran_bus_get(&v, KIRAN_BUS_SFX) == 1.0, "1 at the most");
+    kiran_bus_set(&v, KIRAN_BUS_SFX, -1.0);
+    assert(kiran_bus_get(&v, KIRAN_BUS_SFX) == 0.0, "and 0 at the least");
+    assert(kiran_bus_set(&v, KIRAN_BUS_MASTER, f32_from(F64_NAN)) == 0 && kiran_bus_get(&v, KIRAN_BUS_MASTER) == 0.5,
+      "what is no number changes nothing");
+    assert(kiran_bus_set(&v, 6, 0.5) == 0 && kiran_bus_set(&v, -1, 0.5) == 0 && kiran_bus_get(&v, 6) == 1.0
+      && kiran_bus_get(&v, -1) == 1.0, "nor is there another one");
+}
+
+# No Rust test: 1.1.0 has none for SoundPool.
+fn test_pool() {
+    test_group("how many at once");
+    var p: KiranSoundPool;
+    kiran_sound_pool_init(&p, 2);
+    assert(kiran_sound_pool_play(&p) == 1 && kiran_sound_pool_is_full(&p) == 0 && kiran_sound_pool_play(&p) == 1
+      && kiran_sound_pool_is_full(&p) == 1 && kiran_sound_pool_play(&p) == 0 && p.active == 2, "two, and no more");
+    kiran_sound_pool_release(&p);
+    assert(kiran_sound_pool_play(&p) == 1, "until one is over");
+    for (var i = 0; i < 4; i += 1) { kiran_sound_pool_release(&p); }
+    assert(p.active == 0, "never less than none");
+}
+
+var world: *KiranWorld = 0;
+# A new world with an entity that has the sound `path` and a trigger for `action`. Returns the entity.
+fn stage(path: cstring, action: cstring, other: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var events: KiranEvents;
+    var v = kiran_events_init(&events);
+    t, v = kiran_set_resource(world, &events, err);
+    var e = 0;
+    t, e = kiran_spawn(world, err);
+    var one: KiranSoundSource;
+    var trigger: KiranSoundTrigger;
+    if (kiran_sound_init(&one, str_from(path)) == 0) { return -1; }
+    if (kiran_trigger_on_action(&trigger, str_from(action), str_from(other)) == 0) { return -1; }
+    t, v = kiran_set(world, e, &one, err);
+    t, v = kiran_set(world, e, &trigger, err);
+    return e;
+}
+# Says that an entity does something, and lets sounds be set off. Returns how many were.
+fn does(e, action: cstring): i64 {
+    var t, v = kiran_sound_action(world, e, str_from(action), err);
+    if (t == Err) { return -1; }
+    t, v = kiran_sound_triggers(world, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# The sound of an entity.
+fn sound(e): *KiranSoundSource { return kiran_get<KiranSoundSource>(world, e); }
+
+# rust src/audio.rs: sound_trigger_collision, sound_trigger_action, action_event_triggers_sound
+# rust src/audio.rs: sound_source_as_component
+# rust src/audio.rs: action_trigger_updates_source_path, wrong_action_does_not_trigger, trigger_restores_faded_source
+# rust src/audio.rs: audio_listener_component
+fn test_triggers() {
+    test_group("what sets a sound off");
+    var t: KiranSoundTrigger;
+    assert(kiran_trigger_on_collision(&t, str_from("sounds/bump.wav")) == 1 && t.kind == KIRAN_TRIGGER_COLLISION_START,
+      "somebody met");
+    kiran_trigger_volume(&t, 0.5);
+    assert(t.volume == 0.5, "half as loud");
+    kiran_trigger_drop(&t);
+    assert(kiran_trigger_on_parting(&t, str_from("a.wav")) == 1 && t.kind == KIRAN_TRIGGER_COLLISION_STOP,
+      "somebody left");
+    kiran_trigger_drop(&t);
+    assert(kiran_trigger_on_action(&t, str_from("jump"), str_from("sounds/jump.wav")) == 1
+      && t.kind == KIRAN_TRIGGER_ACTION
+      && str_eq_cstr(t.action, "jump") == 1, "a word");
+    kiran_trigger_drop(&t);
+    var e = stage("placeholder.wav", "attack", "sounds/sword.wav");
+    assert(sound(e) != 0 && str_eq_cstr(sound(e).source, "placeholder.wav") == 1, "a component");
+    assert(does(e, "jump") == 0 && sound(e).playing == false && str_eq_cstr(sound(e).source, "placeholder.wav") == 1,
+      "another word does nothing");
+    assert(does(e, "attack") == 1 && sound(e).playing == true && str_eq_cstr(sound(e).source, "sounds/sword.wav") == 1,
+      "the right one plays its file");
+    assert(kiran_event_count<KiranSoundAction>(kiran_resource_mut<KiranEvents>(world)) == 0 && does(e, "none") == 0,
+      "once");
+    e = stage("a.ogg", "hit", "hit.wav");
+    kiran_sound_fade_out(sound(e));
+    kiran_sound_step_fade(sound(e), 1.0, 1.0);
+    assert(does(e, "hit") == 1 && sound(e).playing == true && kiran_sound_step_fade(sound(e), 0.016, 1.0) == 1.0,
+      "also one that was faded out");
+    # A sound that is made, and one without anything.
+    var other = 0;
+    var u = 0;
+    var v = 0;
+    u, other = kiran_spawn(world, err);
+    assert(does(other, "hit") == 0, "who has no trigger has nothing to do");
+    var blow: KiranEnvironmentSound;
+    kiran_environment_init(&blow, KIRAN_SOUND_IMPACT);
+    blow.active = false;
+    u = kiran_trigger_on_action(&t, str_from("hit"), str_from(""));
+    u, v = kiran_set(world, other, &t, err);
+    assert(does(other, "hit") == 0, "nor who has no sound");
+    u, v = kiran_set(world, other, &blow, err);
+    assert(does(other, "hit") == 1 && kiran_get<KiranEnvironmentSound>(world, other).active == true,
+      "or makes its own");
+    var here: KiranAudioListener;
+    here.nothing = 0;
+    u, v = kiran_set(world, other, &here, err);
+    assert(kiran_has<KiranAudioListener>(world, other) == 1, "and somebody listens");
+    u, v = kiran_world_new(err);
+    var empty: *KiranWorld = _kiran_as<KiranWorld>(v);
+    u, v = kiran_sound_action(empty, 0, str_from("a"), err);
+    assert(u == Ok && v == 0, "without events nothing is said");
+    u, v = kiran_sound_triggers(empty, err);
+    assert(u == Ok && v == 0, "and nothing heard");
+    kiran_world_free(empty);
+}
+
+# Whether a text is this.
+fn is_text(t, v, want: cstring): i64 {
+    var got: Str = v;
+    if (t == Ok && str_eq_cstr(got, want) == 1) { return 1; }
+    if (t == Ok) { str_println(got); }
+    return 0;
+}
+
+# How many of these words, each in quotes and with a space behind it, are the kinds of a sound by their numbers.
+fn kinds(names: cstring, machines, al): i64 {
+    var k = 0;
+    while (load8(names) != 0) {
+        var n = 1;
+        while (load8(names + n) != 32) { n = n + 1; }
+        var t = Ok;
+        var v = 0;
+        if (machines == 1) {
+            var m: KiranMechanicalSound;
+            kiran_mechanical_init(&m, k);
+            t, v = kiran_mechanical_to_json(&m, al, err);
+        } else {
+            var e: KiranEnvironmentSound;
+            kiran_environment_init(&e, k);
+            t, v = kiran_environment_to_json(&e, al, err);
+        }
+        var got: Str = v;
+        if (t == Err || memeq(str_data(got) + 8, names, n) == 0) { return -1; }
+        names = names + n + 1;
+        k = k + 1;
+    }
+    return k;
+}
+
+# rust src/audio.rs: sound_source_serde_roundtrip, sound_trigger_serde_roundtrip, mix_bus_serde
+# rust src/audio.rs: loaded_sound_source_is_audible
+fn test_json() {
+    test_group("JSON");
+    var al = arena_allocator_growable(4096);
+    anew("test.wav");
+    s.volume = 0.7;
+    s.looping = true;
+    s.playing = true;
+    s.bus = KIRAN_BUS_DIALOGUE;
+    var t, v = kiran_sound_to_json(s, al, err);
+    var want = "{\"source\":\"test.wav\",\"volume\":0.7,\"pitch\":1.0,\"spatial\":true,\"looping\":true,"
+        + "\"max_distance\":50.0,\"bus\":\"Dialogue\"}";
+    assert(is_text(t, v, want) == 1, "as 1.1.0 writes it");
+    var back: KiranSoundSource;
+    t, v = kiran_sound_from_json(&back, str_from(want), err);
+    assert(t == Ok && str_eq_cstr(back.source, "test.wav") == 1 && back.volume == 0.7 && back.looping == true
+      && back.bus == KIRAN_BUS_DIALOGUE && back.playing == false && back.fade == 1.0, "and back");
+    kiran_sound_drop(&back);
+    t, v = kiran_sound_from_json(&back,
+      str_from("{\"source\": \"a.ogg\", \"volume\": 1.0, \"spatial\": false, \"looping\": false}"), err);
+    assert(t == Ok && back.pitch == 1.0 && back.max_distance == 50.0 && back.bus == KIRAN_BUS_SFX
+      && back.spatial == false
+      && kiran_sound_step_fade(&back, 0.016, 1.0) == 1.0, "one with less in it is audible");
+    kiran_sound_drop(&back);
+    t, v = kiran_sound_from_json(&back, str_from("{\"source\": \"a.ogg\", \"volume\": 1.0, \"bus\": \"Musik\"}"), err);
+    assert(t == Err && streq(kiran_error_text(err),
+        "bus has to be one of these: Master, Music, SFX, Ambient, Dialogue, UI") == 1, "a wrong word is told");
+    t, v = kiran_sound_from_json(&back, str_from("{\"volume\": 1.0}"), err);
+    assert(t == Err && streq(kiran_error_text(err), "source has to be a text") == 1, "and what is missing");
+    t, v = kiran_sound_from_json(&back, str_from("{\"source\": "), err);
+    assert(t == Err && memeq(kiran_error_text(err), "this is no JSON: ", 17) == 1, "and what is none");
+    t, v = kiran_sound_from_json(&back, str_from("[1]"), err);
+    assert(t == Err && streq(kiran_error_text(err), "a sound has to be a JSON object") == 1, "or another thing");
+
+    var e: KiranEnvironmentSound;
+    kiran_environment_init(&e, KIRAN_SOUND_FOOTSTEP);
+    assert(kiran_environment_of(&e, "Snow") == 1 && e.of == 3 && kiran_environment_of(&e, "Cheese") == 0 && e.of == 3,
+      "footsteps on snow");
+    kiran_environment_intensity(&e, 0.6);
+    kiran_environment_variation(&e, 7);
+    want = "{\"kind\":\"Footstep\",\"of\":\"Snow\",\"intensity\":0.6,\"variation\":7,\"volume\":1.0,\"active\":true}";
+    t, v = kiran_environment_to_json(&e, al, err);
+    assert(is_text(t, v, want) == 1, "as text");
+    var f: KiranEnvironmentSound;
+    t, v = kiran_environment_from_json(&f, str_from(want), err);
+    assert(t == Ok && f.kind == KIRAN_SOUND_FOOTSTEP && f.of == 3 && f.intensity == 0.6 && f.variation == 7
+      && f.active == true && f.max_distance == 50.0, "and back");
+    want = "{\"kind\":\"Rain\",\"intensity\":1.0,\"variation\":18446744073709551615,\"volume\":0.25,\"active\":false,"
+        + "\"max_distance\":80.0}";
+    kiran_environment_init(&e, KIRAN_SOUND_RAIN);
+    kiran_environment_variation(&e, -1);
+    kiran_environment_volume(&e, 0.25);
+    e.active = false;
+    e.max_distance = 80.0;
+    t, v = kiran_environment_to_json(&e, al, err);
+    assert(is_text(t, v, want) == 1, "rain is of nothing");
+    t, v = kiran_environment_from_json(&f, str_from(want), err);
+    assert(t == Ok && f.variation == e.variation && f.max_distance == 80.0 && f.active == false && f.of == 0,
+      "and back");
+    t, v = kiran_environment_from_json(&f,
+      str_from("{\"kind\":\"Impact\",\"of\":\"Snow\",\"intensity\":1.0,\"volume\":1.0}"), err);
+    assert(t == Err && memeq(kiran_error_text(err), "of has to be one of these: Metal, Wood, Stone", 45) == 1,
+      "nothing is hit that is snow");
+
+    var m: KiranMechanicalSound;
+    kiran_mechanical_init(&m, KIRAN_SOUND_ENGINE);
+    assert(m.rpm == 0.0 && m.load == 0.0 && m.active == true && kiran_mechanical_of(&m, "Diesel") == 1
+      && kiran_mechanical_of(&m, "Steam") == 0, "an engine");
+    kiran_mechanical_rpm(&m, 3000.0);
+    kiran_mechanical_load(&m, 0.5);
+    kiran_mechanical_volume(&m, 0.75);
+    want = "{\"kind\":\"Engine\",\"of\":\"Diesel\",\"rpm\":3000.0,\"load\":0.5,\"volume\":0.75,\"active\":true}";
+    t, v = kiran_mechanical_to_json(&m, al, err);
+    assert(is_text(t, v, want) == 1, "as text");
+    var n: KiranMechanicalSound;
+    t, v = kiran_mechanical_from_json(&n, str_from(want), err);
+    assert(t == Ok && n.kind == KIRAN_SOUND_ENGINE && n.of == 1 && n.rpm == 3000.0 && n.load == 0.5 && n.volume == 0.75,
+      "and back");
+    t, v = kiran_mechanical_from_json(&n,
+      str_from("{\"kind\":\"Belt\",\"rpm\":1.0,\"load\":0.0,\"volume\":1.0,\"max_distance\":9.0}"), err);
+    assert(t == Ok && n.kind == KIRAN_SOUND_BELT && n.of == 0 && n.max_distance == 9.0 && n.active == true,
+      "1.1.0's too");
+
+    # What isn't said, and every kind by its number and its word.
+    t, v = kiran_environment_from_json(&f, str_from("{\"kind\":\"Wind\",\"intensity\":0.5,\"volume\":1.0}"), err);
+    assert(t == Ok && f.active == true && f.variation == 0 && f.max_distance == 50.0, "all else is usual");
+    t, v = kiran_environment_from_json(&f, str_from("{\"kind\":\"Wind\",\"volume\":1.0}"), err);
+    assert(t == Err, "but how strong it is has to be said");
+    var weather = "\"Thunder\" \"Rain\" \"Wind\" \"Fire\" \"Water\" \"Ambient\" \"Footstep\" \"Impact\" ";
+    var machines = "\"Engine\" \"Motor\" \"Gear\" \"Turbine\" \"Chain\" \"Belt\" ";
+    assert(kinds(weather, 0, al) == 8 && kinds(machines, 1, al) == 6, "the kinds");
+    assert(KIRAN_SOUND_THUNDER == 0 && KIRAN_SOUND_RAIN == 1 && KIRAN_SOUND_WIND == 2 && KIRAN_SOUND_FIRE == 3
+      && KIRAN_SOUND_WATER == 4 && KIRAN_SOUND_AMBIENT == 5 && KIRAN_SOUND_FOOTSTEP == 6 && KIRAN_SOUND_IMPACT == 7,
+      "of weather");
+    assert(KIRAN_SOUND_ENGINE == 0 && KIRAN_SOUND_MOTOR == 1 && KIRAN_SOUND_GEAR == 2 && KIRAN_SOUND_TURBINE == 3
+      && KIRAN_SOUND_CHAIN == 4 && KIRAN_SOUND_BELT == 5, "and machines");
+    assert(KIRAN_TRIGGER_COLLISION_START == 0 && KIRAN_TRIGGER_COLLISION_STOP == 1 && KIRAN_TRIGGER_ACTION == 2,
+      "and what sets a sound off");
+
+    var g: KiranSoundTrigger;
+    var h: KiranSoundTrigger;
+    t = kiran_trigger_on_action(&g, str_from("jump"), str_from("sounds/jump.wav"));
+    g.volume = 0.8;
+    want = "{\"kind\":{\"Action\":\"jump\"},\"source\":\"sounds/jump.wav\",\"volume\":0.8}";
+    t, v = kiran_trigger_to_json(&g, al, err);
+    assert(is_text(t, v, want) == 1, "a trigger with a word");
+    kiran_trigger_drop(&g);
+    t, v = kiran_trigger_from_json(&h, str_from(want), err);
+    assert(t == Ok && h.kind == KIRAN_TRIGGER_ACTION && str_eq_cstr(h.action, "jump") == 1
+      && str_eq_cstr(h.source, "sounds/jump.wav") == 1 && h.volume == 0.8, "and back");
+    kiran_trigger_drop(&h);
+    want = "{\"kind\":\"CollisionStop\",\"source\":\"a.wav\",\"volume\":1.0}";
+    t, v = kiran_trigger_from_json(&h, str_from(want), err);
+    assert(t == Ok && h.kind == KIRAN_TRIGGER_COLLISION_STOP && h.action == 0, "and one without");
+    t, v = kiran_trigger_to_json(&h, al, err);
+    assert(is_text(t, v, want) == 1, "as text");
+    kiran_trigger_drop(&h);
+    t, v = kiran_trigger_from_json(&h, str_from("{\"kind\":{\"Action\":5},\"source\":\"a\",\"volume\":1.0}"), err);
+    assert(t == Err && streq(kiran_error_text(err), "kind.Action has to be a text") == 1, "a word is a text");
+    arena_free(allocator_state(al));
+}
+
+# Without memory nothing is lost, and nothing half done.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var e = stage("a.wav", "hit", "hit.wav");
+    for (var n = 0; n < 4; n += 1) {
+        fl_fail_after(n);
+        var got = does(e, "hit");
+        fl_fail_after(-1);
+        if (got < 0) { right = right & (err.code == KIRAN_ERR_OUT_OF_MEMORY); }
+        right = right & (sound(e).source != 0);
+    }
+    assert(right == 1 && does(e, "hit") == 1, "a sound that is set off");
+    var text = str_from("{\"source\":\"a.wav\",\"volume\":1.0}");
+    var back: KiranSoundSource;
+    var t = Err;
+    var v = 0;
+    var n = 0;
+    while (t == Err && n < 20) {
+        fl_fail_after(n);
+        t, v = kiran_sound_from_json(&back, text, err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY || v == KIRAN_ERR_OTHER) & (back.source == 0); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok, "or that is read");
+    kiran_sound_drop(&back);
+    var g: KiranSoundTrigger;
+    fl_fail_after(1);
+    var made = kiran_trigger_on_action(&g, str_from("a"), str_from("b"));
+    fl_fail_after(-1);
+    assert(made == 0 && g.source == 0 && g.action == 0, "or a trigger");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    s = _kiran_as<KiranSoundSource>(alloc(sizeof(KiranSoundSource)));
+    memset(s, 0, sizeof(KiranSoundSource));
+    test_source();
+    test_fade();
+    test_where();
+    test_buses();
+    test_pool();
+    test_triggers();
+    test_json();
+    test_memory();
+    kiran_sound_drop(s);
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

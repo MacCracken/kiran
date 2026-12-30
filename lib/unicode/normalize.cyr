@@ -1,0 +1,650 @@
+# lib/unicode/normalize.cyr — Unicode 18.0.0 normalization
+# (NFC / NFD / NFKC / NFKD).
+#
+# Public API:
+#   NormalForm enum                  — NFC=0, NFD=1, NFKC=2, NFKD=3.
+#                                      K-forms (compatibility
+#                                      normalization) shipped at v5.8.60
+#                                      after v5.8.59 raised the
+#                                      str_data heap cap from 256 KB to
+#                                      2 MB to fit the ~445 KB compat-
+#                                      decomposition table.
+#   unicode_canonical_combining_class(cp)
+#                                    → int 0..255. Returns 0 (default
+#                                      "starter") if cp not in the CCC
+#                                      table.
+#   unicode_canonical_decomp(cp, out_buf, cap)
+#                                    → int (count, 1..3). Writes the
+#                                      canonical 1-step decomposition
+#                                      to out_buf as i64 slots; returns
+#                                      the number of cps written. If cp
+#                                      has no canonical decomp, returns
+#                                      1 with out_buf[0] = cp. Hangul
+#                                      handled algorithmically (returns
+#                                      2 for LV, 3 for LVT — UAX #15 §5
+#                                      documented exception to the
+#                                      "≤2 cps" canonical-decomp rule).
+#   unicode_compat_decomp(cp, out_buf, cap)
+#                                    → int (count, 1..18). Writes the
+#                                      compatibility 1-step
+#                                      decomposition to out_buf. Falls
+#                                      back to canonical decomp if cp
+#                                      has no compat mapping. Max 18
+#                                      cps for U+FDFA (Arabic ligature
+#                                      "salaam alayhi wa-sallam").
+#   unicode_compose(cp1, cp2)        → int (cp_composed) or 0 if no
+#                                      composition. Includes Hangul
+#                                      L+V→LV and LV+T→LVT algorithms.
+#                                      Same composition pass for NFC
+#                                      and NFKC per UAX #15 §1.3.
+#   str_normalize(s, form)           → Str (0 when an allocation is
+#                                      refused). Text already in the
+#                                      form is copied; each segment
+#                                      that may change (a starter and
+#                                      the code points after it that
+#                                      can move or compose onto it):
+#                                      1. Recursively decompose every
+#                                         cp (canonical for NFC/NFD,
+#                                         compat for NFKC/NFKD).
+#                                      2. Apply canonical reordering
+#                                         (sort consecutive non-starters
+#                                         by CCC).
+#                                      3. If form is NFC or NFKC:
+#                                         re-compose pairs greedily.
+#                                      4. Re-encode to UTF-8.
+#   str_eq_normalized(a, b, form)    → 1 if normalize(a) == normalize(b)
+#                                      byte-for-byte, else 0. Useful for
+#                                      filename compare on macOS (NFD
+#                                      on disk vs NFC in source).
+
+include "lib/unicode/_decode.cyr"
+include "lib/unicode/_normalize_data.cyr"
+# 6.6.9: str_normalize / str_eq_normalized take and build Str values (alloc, str_new, str_data,
+# str_len, str_eq) and this file included neither module. CHANGELOG [6.6.9]
+include "lib/alloc.cyr"
+include "lib/str.cyr"
+
+# NormalForm enum — passed to str_normalize / str_eq_normalized.
+# K-forms shipped at v5.8.60 once str_data cap was raised at .59.
+enum NormalForm {
+    NFC = 0;
+    NFD = 1;
+    NFKC = 2;
+    NFKD = 3;
+}
+
+# Compat decomposition uses a 2-table split (IDX + DATA) to keep size
+# at ~87 KB instead of 445 KB fixed-width-padded. Generator-side detail
+# in programs/gen_unicode_data.cyr; runtime lookup is binary search on
+# the sorted IDX → indirect read into the variable-width DATA blob.
+# IDX record stride = 6 (cp u24) + 6 (data_off u24) = 12 hex chars.
+# Max compat decomp length = 18 cps (U+FDFA Arabic ligature), past the canonical 1-step maximum of
+# 3 (a Hangul LVT syllable): a const, for it sizes the decomposition walk's stack step buffer
+# (6.7.21; the walk took a heap step buffer per code point).
+var _UC_COMPAT_IDX_REC_CHARS = 12;
+const _UC_COMPAT_MAX_CPS = 18;
+
+# str_normalize works on one segment at a time, in this many code points on its stack; a longer
+# segment takes a heap block of its own size. CHANGELOG [6.7.22]
+const _UC_SEG_CPS = 32;
+
+# A code point in a segment: the code point in the low 21 bits, its
+# combining class from bit 55 up, so that a starter's slot is the plain code point. The bits
+# between are the sort's.
+const _UC_SLOT_CP = 0x1FFFFF;
+const _UC_SLOT_CCC = 55;
+
+# Hangul algorithm constants (UAX #15 §10).
+# Hangul syllables compose deterministically — L (initial consonant) +
+# V (medial vowel) + optional T (final consonant) → S (precomposed
+# syllable). No table needed; the math below covers all 11172 syllables.
+var _UC_HANGUL_LBASE = 0x1100;
+var _UC_HANGUL_VBASE = 0x1161;
+var _UC_HANGUL_TBASE = 0x11A7;
+var _UC_HANGUL_LCOUNT = 19;
+var _UC_HANGUL_VCOUNT = 21;
+var _UC_HANGUL_TCOUNT = 28;
+var _UC_HANGUL_NCOUNT = 588;       # VCOUNT * TCOUNT
+var _UC_HANGUL_SBASE = 0xAC00;
+var _UC_HANGUL_SCOUNT = 11172;     # LCOUNT * NCOUNT
+
+# ────────
+
+# Canonical Combining Class — 0 (starter) by default; lookup miss → 0.
+fn unicode_canonical_combining_class(cp) {
+    if (cp < 0x300) { return 0; }       # the first mark there is
+    if (cp > 1114111) { return 0; }
+    var lo = 0;
+    var hi = _UNICODE_CCC_RECORD_COUNT - 1;
+    while (lo <= hi) {
+        var mid = (lo + hi) / 2;
+        var p_idx = mid / _UNICODE_CCC_RECORDS_PER_PIECE;
+        var p_off = (mid - p_idx * _UNICODE_CCC_RECORDS_PER_PIECE) * 8;
+        var piece = _uc_ccc_piece(p_idx);
+        var src = _uc_u24(piece, p_off);
+        if (cp < src) { hi = mid - 1; }
+        else {
+            if (cp > src) { lo = mid + 1; }
+            else { return _uc_hex2(piece, p_off + 6); }
+        }
+    }
+    return 0;
+}
+
+# Hangul decompose — returns 2 (LV) or 3 (LVT) and writes to out_buf.
+# Caller must have verified cp is in [SBASE, SBASE+SCOUNT) before calling.
+fn _uc_hangul_decompose(cp, out_buf, cap) {
+    var s_index = cp - _UC_HANGUL_SBASE;
+    var l = _UC_HANGUL_LBASE + s_index / _UC_HANGUL_NCOUNT;
+    var v = _UC_HANGUL_VBASE + (s_index - (s_index / _UC_HANGUL_NCOUNT) * _UC_HANGUL_NCOUNT) / _UC_HANGUL_TCOUNT;
+    var t_index = s_index - (s_index / _UC_HANGUL_TCOUNT) * _UC_HANGUL_TCOUNT;
+    store64(out_buf, l);
+    store64(out_buf + 8, v);
+    if (t_index == 0) {
+        return 2;
+    }
+    if (cap < 3) { return 0; }
+    store64(out_buf + 16, _UC_HANGUL_TBASE + t_index);
+    return 3;
+}
+
+# Canonical 1-step decomposition (NFD building block).
+fn unicode_canonical_decomp(cp, out_buf, cap) {
+    if (cap < 2) { return 0; }
+    if (cp < 0 || cp > 1114111) {
+        store64(out_buf, cp);
+        return 1;
+    }
+    # Hangul: algorithmic.
+    if (cp >= _UC_HANGUL_SBASE) {
+        if (cp < _UC_HANGUL_SBASE + _UC_HANGUL_SCOUNT) {
+            return _uc_hangul_decompose(cp, out_buf, cap);
+        }
+    }
+    # General: binary search canon table.
+    var lo = 0;
+    var hi = _UNICODE_CANON_RECORD_COUNT - 1;
+    while (lo <= hi) {
+        var mid = (lo + hi) / 2;
+        var p_idx = mid / _UNICODE_CANON_RECORDS_PER_PIECE;
+        var p_off = (mid - p_idx * _UNICODE_CANON_RECORDS_PER_PIECE) * 20;
+        var piece = _uc_canon_piece(p_idx);
+        var src = _uc_u24(piece, p_off);
+        if (cp < src) { hi = mid - 1; }
+        else {
+            if (cp > src) { lo = mid + 1; }
+            else {
+                var n = _uc_hex2(piece, p_off + 6);
+                store64(out_buf, _uc_u24(piece, p_off + 8));
+                if (n >= 2) { store64(out_buf + 8, _uc_u24(piece, p_off + 14)); }
+                return n;
+            }
+        }
+    }
+    # No decomp — identity.
+    store64(out_buf, cp);
+    return 1;
+}
+
+# Compatibility 1-step decomposition (NFKD building block).
+# Falls back to canonical decomp if cp has no compat mapping (UAX #15
+# semantics: compat decomp = compat-or-canonical for any given cp).
+# Hangul handled algorithmically (same as canonical).
+#
+# Lookup is two-step: binary search the sorted IDX (cp u24, data_off
+# u24) for cp, then index into the DATA blob at the returned offset to
+# read count + cps. The IDX/DATA split saves ~360 KB vs the fixed-width
+# 116-char-per-record encoding (compat distribution is heavily 1-cp,
+# 2685 / 3833 records — fixed-width pads 100+ chars of zeros each).
+fn unicode_compat_decomp(cp, out_buf, cap) {
+    if (cap < 2) { return 0; }
+    if (cp < 0 || cp > 1114111) {
+        store64(out_buf, cp);
+        return 1;
+    }
+    # Hangul: algorithmic — compat fold reuses canonical decomp.
+    if (cp >= _UC_HANGUL_SBASE) {
+        if (cp < _UC_HANGUL_SBASE + _UC_HANGUL_SCOUNT) {
+            return _uc_hangul_decompose(cp, out_buf, cap);
+        }
+    }
+    # IDX binary search.
+    var lo = 0;
+    var hi = _UNICODE_COMPAT_IDX_RECORD_COUNT - 1;
+    while (lo <= hi) {
+        var mid = (lo + hi) / 2;
+        var p_idx = mid / _UNICODE_COMPAT_IDX_RECORDS_PER_PIECE;
+        var p_off = (mid - p_idx * _UNICODE_COMPAT_IDX_RECORDS_PER_PIECE) * _UC_COMPAT_IDX_REC_CHARS;
+        var piece = _uc_compat_idx_piece(p_idx);
+        var src = _uc_u24(piece, p_off);
+        if (cp < src) { hi = mid - 1; }
+        else {
+            if (cp > src) { lo = mid + 1; }
+            else {
+                # Hit — read data_off, then DATA[data_off] = count + cps.
+                var data_off = _uc_u24(piece, p_off + 6);
+                var n = _uc_hex2(_UNICODE_COMPAT_DATA, data_off);
+                if (cap < n) { return 0; }
+                var i = 0;
+                while (i < n) {
+                    store64(out_buf + i * 8,
+                      _uc_u24(_UNICODE_COMPAT_DATA, data_off + 2 + i * 6));
+                    i = i + 1;
+                }
+                return n;
+            }
+        }
+    }
+    # No compat mapping → canonical fallback.
+    return unicode_canonical_decomp(cp, out_buf, cap);
+}
+
+# Composition lookup — Hangul algorithmic + general table.
+fn unicode_compose(cp1, cp2) {
+    # Hangul L + V → LV
+    if (cp1 >= _UC_HANGUL_LBASE) {
+        if (cp1 < _UC_HANGUL_LBASE + _UC_HANGUL_LCOUNT) {
+            if (cp2 >= _UC_HANGUL_VBASE) {
+                if (cp2 < _UC_HANGUL_VBASE + _UC_HANGUL_VCOUNT) {
+                    var l_idx = cp1 - _UC_HANGUL_LBASE;
+                    var v_idx = cp2 - _UC_HANGUL_VBASE;
+                    return _UC_HANGUL_SBASE + (l_idx * _UC_HANGUL_VCOUNT + v_idx) * _UC_HANGUL_TCOUNT;
+                }
+            }
+        }
+    }
+    # Hangul LV + T → LVT
+    if (cp1 >= _UC_HANGUL_SBASE) {
+        if (cp1 < _UC_HANGUL_SBASE + _UC_HANGUL_SCOUNT) {
+            var s_idx = cp1 - _UC_HANGUL_SBASE;
+            # LV (i.e. T-less) has s_idx % TCOUNT == 0
+            if (s_idx - (s_idx / _UC_HANGUL_TCOUNT) * _UC_HANGUL_TCOUNT == 0) {
+                if (cp2 > _UC_HANGUL_TBASE) {
+                    if (cp2 < _UC_HANGUL_TBASE + _UC_HANGUL_TCOUNT) {
+                        return cp1 + (cp2 - _UC_HANGUL_TBASE);
+                    }
+                }
+            }
+        }
+    }
+    # General table, sorted by (cp1, cp2): one binary search on the pair (it searched cp1, then
+    # walked cp1's run twice). CHANGELOG [6.7.22]
+    var lo = 0;
+    var hi = _UNICODE_COMPOSE_RECORD_COUNT - 1;
+    while (lo <= hi) {
+        var mid = (lo + hi) / 2;
+        var p_idx = mid / _UNICODE_COMPOSE_RECORDS_PER_PIECE;
+        var p_off = (mid - p_idx * _UNICODE_COMPOSE_RECORDS_PER_PIECE) * 18;
+        var piece = _uc_compose_piece(p_idx);
+        var d = cp1 - _uc_u24(piece, p_off);
+        if (d == 0) { d = cp2 - _uc_u24(piece, p_off + 6); }
+        if (d == 0) { return _uc_u24(piece, p_off + 12); }
+        if (d < 0) { hi = mid - 1; }
+        else { lo = mid + 1; }
+    }
+    return 0;
+}
+
+# UTF-8 codec helpers `_uc_emit_utf8` + `_uc_decode_utf8` live in the
+# included `lib/unicode/_decode.cyr`. v5.8.55 lifted both fns out of
+# the per-module duplicates that previously lived here (with the
+# `_uc_nz_*` synthetic-collision-dodge prefix) and in casefold.cyr —
+# the prior copies were byte-identical modulo whitespace.
+
+# ────────
+# Append cp's full decomposition (compatibility when `compat` is 1, else canonical) to the `n`
+# slots at buf, each with its combining class, and return the new count. Past `cap` it stores
+# nothing and goes on counting, so the count is the room a caller must come back with. The step
+# buffer is on the stack: the walk allocates nothing and cannot fail. The compatibility step falls
+# back to the canonical one, so one walk covers both (UAX #15 §1.3). CHANGELOG [6.7.22]
+fn _uc_seg_push(cp, compat, buf, n, cap) {
+    if (cp < 0xA0) {                    # no decomposition and no class below U+00A0
+        if (n < cap) { store64(buf + n * 8, cp); }
+        return n + 1;
+    }
+    var step_buf[_UC_COMPAT_MAX_CPS * 8];
+    var k = 0;
+    if (compat == 1) { k = unicode_compat_decomp(cp, &step_buf, _UC_COMPAT_MAX_CPS); }
+    else { k = unicode_canonical_decomp(cp, &step_buf, _UC_COMPAT_MAX_CPS); }
+    if (k == 1) {
+        if (load64(&step_buf) == cp) {
+            # Fixed point — cp itself.
+            if (n < cap) {
+                store64(buf + n * 8, cp | (unicode_canonical_combining_class(cp) << _UC_SLOT_CCC));
+            }
+            return n + 1;
+        }
+    }
+    var i = 0;
+    while (i < k) {
+        n = _uc_seg_push(load64(&step_buf + i * 8), compat, buf, n, cap);
+        i = i + 1;
+    }
+    return n;
+}
+
+# ────────
+# Canonical ordering: consecutive non-starters (CCC > 0) are sorted by class, equal classes keeping
+# their order. Starters (CCC == 0) do not move and stop runs.
+
+# Sift the slot at `i` down the max-heap of the n slots at buf.
+fn _uc_sift_down(buf, i, n) {
+    var v = load64(buf + i * 8);
+    var kid = i * 2 + 1;
+    while (kid < n) {
+        if (kid + 1 < n) {
+            if (load64(buf + kid * 8 + 8) > load64(buf + kid * 8)) { kid = kid + 1; }
+        }
+        if (load64(buf + kid * 8) <= v) { break; }
+        store64(buf + i * 8, load64(buf + kid * 8));
+        i = kid;
+        kid = i * 2 + 1;
+    }
+    store64(buf + i * 8, v);
+    return 0;
+}
+
+# Sort the run of n marks at buf (slots: code point and class) by class, stably and in place. A
+# short run by insertion. A long one gets each mark's place in the run between the class and the
+# code point, which makes the slots distinct and their plain order the stable one, and a heap sort:
+# stepping back one pair at a time took a minute over 64 KB of marks. CHANGELOG [6.7.22]
+fn _uc_sort_marks(buf, n) {
+    var i = 1;
+    while (i < n) {
+        if ((load64(buf + i * 8 - 8) >> _UC_SLOT_CCC) > (load64(buf + i * 8) >> _UC_SLOT_CCC)) { break; }
+        i = i + 1;
+    }
+    if (i >= n) { return 0; }           # in order already
+    if (n <= _UC_SEG_CPS) {
+        while (i < n) {
+            var v = load64(buf + i * 8);
+            var ccc = v >> _UC_SLOT_CCC;
+            var j = i;
+            while (j > 0 && (load64(buf + j * 8 - 8) >> _UC_SLOT_CCC) > ccc) {
+                store64(buf + j * 8, load64(buf + j * 8 - 8));
+                j = j - 1;
+            }
+            store64(buf + j * 8, v);
+            i = i + 1;
+        }
+        return 0;
+    }
+    i = 0;
+    while (i < n) { store64(buf + i * 8, load64(buf + i * 8) | (i << 21)); i = i + 1; }
+    i = n / 2;
+    while (i > 0) { i = i - 1; _uc_sift_down(buf, i, n); }
+    var end = n - 1;
+    while (end > 0) {
+        var top = load64(buf);
+        store64(buf, load64(buf + end * 8));
+        store64(buf + end * 8, top);
+        _uc_sift_down(buf, 0, end);
+        end = end - 1;
+    }
+    var keep = (255 << _UC_SLOT_CCC) | _UC_SLOT_CP;
+    i = 0;
+    while (i < n) { store64(buf + i * 8, load64(buf + i * 8) & keep); i = i + 1; }
+    return 0;
+}
+
+# Put the n slots at buf (code point and class) in canonical order.
+fn _uc_seg_reorder(buf, n) {
+    var i = 0;
+    while (i < n) {
+        var start = i;
+        while (i < n && (load64(buf + i * 8) >> _UC_SLOT_CCC) != 0) { i = i + 1; }
+        if (i - start > 1) { _uc_sort_marks(buf + start * 8, i - start); }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Put the n plain code points at buf (i64 slots) in canonical order. niyama's fuzzy engine calls
+# this one by name.
+fn _uc_canonical_reorder(buf, n) {
+    var i = 0;
+    while (i < n) {
+        var start = i;
+        while (i < n) {
+            var cp = load64(buf + i * 8);
+            var ccc = unicode_canonical_combining_class(cp);
+            if (ccc == 0) { break; }
+            store64(buf + i * 8, cp | (ccc << _UC_SLOT_CCC));
+            i = i + 1;
+        }
+        if (i - start > 1) { _uc_sort_marks(buf + start * 8, i - start); }
+        while (start < i) {
+            store64(buf + start * 8, load64(buf + start * 8) & _UC_SLOT_CP);
+            start = start + 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+# ────────
+# Walk the n reordered slots at buf greedily composing pairs (UAX #15 §10). Writes the composed
+# sequence in place; returns its length.
+
+fn _uc_compose_pass(buf, n) {
+    if (n == 0) { return 0; }
+    var starter_pos = 0;          # slot of the current starter in buf
+    var starter = load64(buf) & _UC_SLOT_CP;
+    var write_pos = 1;
+    var last_ccc = 0;             # CCC of last non-starter written after starter
+    var i = 1;
+    while (i < n) {
+        var slot = load64(buf + i * 8);
+        var cp = slot & _UC_SLOT_CP;
+        var cp_ccc = slot >> _UC_SLOT_CCC;
+        i = i + 1;
+        # Composition is blocked when a prior non-starter with CCC >= cp's
+        # CCC sits between starter and cp (UAX #15 §4 "Canonical Ordering
+        # Behavior" + the compose-blocking rule).
+        if (last_ccc == 0 || last_ccc < cp_ccc) {
+            var composed = unicode_compose(starter, cp);
+            if (composed != 0) {
+                # Replace the starter slot in-place; cp is consumed. A composite is a starter.
+                starter = composed;
+                store64(buf + starter_pos * 8, starter);
+                continue;
+            }
+        }
+        # Not composing — keep cp at write_pos.
+        store64(buf + write_pos * 8, slot);
+        if (cp_ccc == 0) {
+            # cp is a new starter — anchor for subsequent compositions.
+            starter_pos = write_pos;
+            starter = cp;
+        }
+        last_ccc = cp_ccc;
+        write_pos = write_pos + 1;
+    }
+    return write_pos;
+}
+
+# ────────
+# What a form does with a code point (_normalize_data.cyr's NORM_<form> tables, which
+# programs/gen_unicode_data.cyr derives from the decompositions, classes and compositions):
+#   0  it normalizes to itself and nothing before it can change it: it is copied — unless a class 2
+#      follows, and then it is the starter of that segment
+#   1  it starts a segment and normalizes to something else
+#   2  it is, or begins with, a mark or a code point that composes backward: it belongs to the
+#      segment before it
+# Cut before every class 0 and 1, a text normalizes piece by piece. CHANGELOG [6.7.22]
+
+# The state one str_normalize keeps on its stack: the range its last lookup fell in (text stays in
+# one script, so most lookups end there), the segment buffer, and how much of the text was already
+# in form.
+const _UC_ST_LO = 0;
+const _UC_ST_HI = 8;
+const _UC_ST_CLASS = 16;
+const _UC_ST_TAB = 24;          # the form's table and its record count
+const _UC_ST_TAB_N = 32;
+const _UC_ST_BUF = 40;          # the segment's slots and how many fit
+const _UC_ST_CAP = 48;
+const _UC_ST_KEEP = 56;         # the bytes before the first segment
+const _UC_ST_END = 64;          # the offset past the segment _uc_seg_gather read
+const _UC_ST_SIZE = 72;
+
+# cp's class in the state's form.
+fn _uc_norm_class(cp, st) {
+    if (cp >= load64(st + _UC_ST_LO) && cp <= load64(st + _UC_ST_HI)) { return load64(st + _UC_ST_CLASS); }
+    var tab = load64(st + _UC_ST_TAB);
+    var lo = 0;
+    var hi = load64(st + _UC_ST_TAB_N) - 1;
+    var from = 0;                       # the gap around cp, narrowed as the search goes
+    var to = _UC_SLOT_CP;
+    var cls = 0;
+    while (lo <= hi) {
+        var mid = (lo + hi) / 2;
+        var first = _uc_u24(tab, mid * 14);
+        if (cp < first) { hi = mid - 1; to = first - 1; }
+        else {
+            var last = _uc_u24(tab, mid * 14 + 6);
+            if (cp > last) { lo = mid + 1; from = last + 1; }
+            else {
+                from = first;
+                to = last;
+                cls = _uc_hex2(tab, mid * 14 + 12);
+                break;
+            }
+        }
+    }
+    store64(st + _UC_ST_LO, from);
+    store64(st + _UC_ST_HI, to);
+    store64(st + _UC_ST_CLASS, cls);
+    return cls;
+}
+
+# Decompose the segment that starts at src[at]: that code point and every class 2 after it. Returns
+# its code points (more than the buffer's cap when it did not fit) and leaves the offset past it in
+# the state.
+fn _uc_seg_gather(src, src_len, at, compat, st) {
+    var buf = load64(st + _UC_ST_BUF);
+    var cap = load64(st + _UC_ST_CAP);
+    var cp_slot[8];
+    var i = at + _uc_decode_utf8(src, at, src_len, &cp_slot);
+    var n = _uc_seg_push(load64(&cp_slot), compat, buf, 0, cap);
+    while (i < src_len && load8(src + i) >= 128) {
+        var consumed = _uc_utf8_step(src, i, src_len, &cp_slot);
+        if (consumed < 0) { break; }            # U+FFFD starts a segment
+        if (_uc_norm_class(load64(&cp_slot), st) != 2) { break; }
+        n = _uc_seg_push(load64(&cp_slot), compat, buf, n, cap);
+        i = i + consumed;
+    }
+    store64(st + _UC_ST_END, i);
+    return n;
+}
+
+# Normalize src[from .. src_len) to `form` at dst + from and return the length of the whole, the
+# first `from` bytes included (they are in form). dst 0 writes nothing: the counting pass, which
+# also leaves the bytes before the first segment, and the segment buffer the writing pass needs, in
+# the state. -1 when a long segment's buffer is refused.
+fn _uc_norm_walk(src, src_len, from, form, dst, st) {
+    var composes = 0;
+    var compat = 0;
+    if (form == NFC || form == NFKC) { composes = 1; }
+    if (form == NFKC || form == NFKD) { compat = 1; }
+    var cp_slot[8];
+    var run = from;                     # src[run .. i) is in form and not copied yet
+    var i = from;
+    var oi = from;
+    while (i < src_len) {
+        i = _uc_ascii_end(src, i, src_len);
+        if (i >= src_len) { break; }
+        # Bytes that are not UTF-8 (a step below 0) become U+FFFD: never copied. Their length cannot
+        # tell them, for a character cut after 3 bytes is as long as U+FFFD. CHANGELOG [6.7.23]
+        var step = _uc_utf8_step(src, i, src_len, &cp_slot);
+        var cls = _uc_norm_class(load64(&cp_slot), st);
+        if (cls == 0 && step > 0) { i = i + step; continue; }
+        var at = i;
+        if (cls == 2 && i > run) {
+            # The code point before it, the last of the run, is this segment's starter.
+            at = at - 1;
+            while ((load8(src + at) & 0xC0) == 0x80) { at = at - 1; }
+        }
+        if (dst == 0) {
+            if (load64(st + _UC_ST_KEEP) > at) { store64(st + _UC_ST_KEEP, at); }
+        } else {
+            memcpy(dst + oi, src + run, at - run);
+        }
+        oi = oi + at - run;
+        var n = _uc_seg_gather(src, src_len, at, compat, st);
+        if (n > load64(st + _UC_ST_CAP)) {
+            var big = alloc(n * 8);
+            if (big == 0) { return 0 - 1; }
+            store64(st + _UC_ST_BUF, big);
+            store64(st + _UC_ST_CAP, n);
+            _uc_seg_gather(src, src_len, at, compat, st);
+        }
+        var buf = load64(st + _UC_ST_BUF);
+        _uc_seg_reorder(buf, n);
+        if (composes == 1) { n = _uc_compose_pass(buf, n); }
+        var k = 0;
+        while (k < n) {
+            var o = load64(buf + k * 8) & _UC_SLOT_CP;
+            if (dst == 0) { oi = oi + _uc_utf8_len(o); }
+            else { oi = oi + _uc_emit_utf8(dst + oi, o); }
+            k = k + 1;
+        }
+        i = load64(st + _UC_ST_END);
+        run = i;
+    }
+    if (dst != 0) { memcpy(dst + oi, src + run, src_len - run); }
+    return oi + src_len - run;
+}
+
+# A new Str holding `s` in normal form `form` (NFC, NFD, NFKC or NFKD — UAX #15). A sequence that is
+# not UTF-8 becomes one U+FFFD (lib/unicode/utf8.cyr: strict, 6.7.23). Text already in the form is
+# copied; the rest goes a segment at a time. A counting pass sizes the result, so a call takes the
+# text, a NUL after it and the 16-byte Str header (it took 24 bytes, or 144 for a K-form, for every
+# input byte), and for a segment past _UC_SEG_CPS code points a block of 8 bytes each. 0 when an
+# allocation is refused.
+# CHANGELOG [6.7.22]
+fn str_normalize(s, form) {
+    var src = str_data(s);
+    var src_len = str_len(s);
+    var seg: i64[_UC_SEG_CPS];
+    var st[_UC_ST_SIZE];
+    store64(&st + _UC_ST_LO, 1);        # an empty range: the first lookup searches
+    store64(&st + _UC_ST_HI, 0);
+    store64(&st + _UC_ST_CLASS, 0);
+    store64(&st + _UC_ST_TAB, _UNICODE_NORM_NFD);
+    store64(&st + _UC_ST_TAB_N, _UNICODE_NORM_NFD_COUNT);
+    if (form == NFC) {
+        store64(&st + _UC_ST_TAB, _UNICODE_NORM_NFC);
+        store64(&st + _UC_ST_TAB_N, _UNICODE_NORM_NFC_COUNT);
+    }
+    if (form == NFKC) {
+        store64(&st + _UC_ST_TAB, _UNICODE_NORM_NFKC);
+        store64(&st + _UC_ST_TAB_N, _UNICODE_NORM_NFKC_COUNT);
+    }
+    if (form == NFKD) {
+        store64(&st + _UC_ST_TAB, _UNICODE_NORM_NFKD);
+        store64(&st + _UC_ST_TAB_N, _UNICODE_NORM_NFKD_COUNT);
+    }
+    store64(&st + _UC_ST_BUF, &seg);
+    store64(&st + _UC_ST_CAP, _UC_SEG_CPS);
+    store64(&st + _UC_ST_KEEP, src_len);
+    var total = _uc_norm_walk(src, src_len, 0, form, 0, &st);
+    if (total < 0) { return 0; }
+    var out = alloc(total + 1);
+    if (out == 0) { return 0; }
+    var keep = load64(&st + _UC_ST_KEEP);
+    memcpy(out, src, keep);
+    if (keep < src_len) { _uc_norm_walk(src, src_len, keep, form, out, &st); }
+    store8(out + total, 0);
+    return str_new(out, total);
+}
+
+# 1 when `a` and `b` are byte-for-byte equal in normal form `form`, else 0 (macOS filenames: NFD on
+# disk, NFC in source). 0 too when an allocation is refused: it read the refused Str (SIGSEGV).
+# CHANGELOG [6.7.22]
+fn str_eq_normalized(a, b, form) {
+    var na = str_normalize(a, form);
+    if (na == 0) { return 0; }
+    var nb = str_normalize(b, form);
+    if (nb == 0) { return 0; }
+    return str_eq(na, nb);
+}

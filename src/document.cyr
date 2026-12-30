@@ -1,0 +1,107 @@
+# document.cyr — JSON whose numbers may be missing, for the types that 1.1.0 reads so. The compiler has JSON for types
+# in which all has to be there (ADR 011); these put the frame around its texts together themselves, and read by
+# bayan's tree.
+
+# Puts a number into a text.
+fn _kiran_doc_put(sb, x: f32, al): i64 {
+    var digits: u8[32];
+    var n = bayan_f32_to_json_serde(_kiran_f32_bits(x), &digits);
+    var text = Str { &digits, n };
+    return str_builder_add_a(al, sb, &text);
+}
+
+# A document that is read: its text, where errors go, and the list and the place in it that is looked at, or 0.
+struct KiranDoc { text; err: *KiranError; list: cstring; at; }
+
+# Fails over what is at `key`: "nodes[2].speed has to be a number".
+fn _kiran_doc_wrong(d: *KiranDoc, key: cstring, what: cstring): Result {
+    if (d.err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
+        if (d.list != 0) {
+            _kiran_text_cstr(&t, d.list);
+            _kiran_text_cstr(&t, "[");
+            _kiran_text_int(&t, d.at);
+            _kiran_text_cstr(&t, "]");
+            if (key != 0) { _kiran_text_cstr(&t, "."); }
+        }
+        if (key != 0) { _kiran_text_cstr(&t, key); }
+        _kiran_text_cstr(&t, " has to be ");
+        _kiran_text_cstr(&t, what);
+    }
+    return Err(KIRAN_ERR_OTHER);
+}
+
+# The whole number at `key`, or `missing` when there is nothing; -1 for one that has to be there.
+fn _kiran_doc_whole(d: *KiranDoc, v, key: cstring, missing): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && missing >= 0) { return Ok(missing); }
+    if (bayan_json_v_is_uint(x) == true || (bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0)) {
+        return Ok(bayan_json_v_uint(x));
+    }
+    return _kiran_doc_wrong(d, key, "a whole number, 0 or more");
+}
+
+# The f32 at `key`, as its bits, rounded once from its digits; 0 when there is nothing, unless it has to be there. For
+# `null` it is no number.
+fn _kiran_doc_number(d: *KiranDoc, v, key: cstring, needed): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && needed == 0) { return Ok(0); }
+    if (bayan_json_v_is_null(x) == true) { return Ok(0x7FC00000); }
+    var n = bayan_json_v_num_len(x);
+    if (n == 0) { return _kiran_doc_wrong(d, key, "a number"); }
+    return Ok(f32_parse_n(d.text + bayan_json_v_num_pos(x), n));
+}
+
+# The text at `key`, a Str.
+fn _kiran_doc_text(d: *KiranDoc, v, key: cstring): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (bayan_json_v_is_str(x) == false) { return _kiran_doc_wrong(d, key, "a text"); }
+    return Ok(bayan_json_v_str(x));
+}
+
+# Whether what is at `key` is true, or `missing` when there is nothing.
+fn _kiran_doc_yes(d: *KiranDoc, v, key: cstring, missing): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0) { return Ok(missing); }
+    if (bayan_json_v_is_bool(x) == false) { return _kiran_doc_wrong(d, key, "true or false"); }
+    return Ok(bayan_json_v_bool(x) == 1);
+}
+
+# Word k of a list such as "Red, Green, Blue": where it begins and how long it is. A length of 0 for one that isn't
+# there.
+fn _kiran_doc_word(list: cstring, k): (i64, i64) {
+    var p: i64 = list;
+    while (k > 0 && load8(p) != 0) {
+        if (load8(p) == 44) { k = k - 1; }
+        p = p + 1;
+    }
+    while (load8(p) == 32) { p = p + 1; }
+    var n = 0;
+    while (load8(p + n) != 0 && load8(p + n) != 44) { n = n + 1; }
+    return (p, n);
+}
+
+# Which word of such a list the text at `key` is, from 0 on, or `missing` when there is nothing. It has to be one of
+# them.
+fn _kiran_doc_choice(d: *KiranDoc, v, key: cstring, list: cstring, missing): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && missing >= 0) { return Ok(missing); }
+    if (bayan_json_v_is_str(x) == true) {
+        var text: Str = bayan_json_v_str(x);
+        var n = 1;
+        for (var k = 0; n > 0; k += 1) {
+            var p = 0;
+            p, n = _kiran_doc_word(list, k);
+            if (n > 0 && n == str_len(text) && memeq(p, str_data(text), n) == 1) { return Ok(k); }
+        }
+    }
+    if (d.err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
+        _kiran_text_cstr(&t, key);
+        _kiran_text_cstr(&t, " has to be one of these: ");
+        _kiran_text_cstr(&t, list);
+    }
+    return Err(KIRAN_ERR_OTHER);
+}

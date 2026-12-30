@@ -51,7 +51,7 @@ part_hygiene() {
     diff <({ listed lib; for f in $(sed -n 's/^\[\(lib\..*\)\]$/\1/p' cyrius.cyml); do listed "$f"; done | sort -u; } | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is in no bundle, or in the core and another one"
     # Those of the other bundles are named by the suites and the answers themselves.
     named "lib.physics" tests/physics tests/physics_logging
-    named "lib.physics lib.fluids lib.navigation" tests/answers.cyr
+    named "lib.physics lib.fluids lib.navigation lib.audio" tests/answers.cyr
     named "lib.physics-3d" tests/physics_3d tests/answers_3d.cyr
     named "lib.fluids" tests/fluids
     named "lib.physics lib.fluids lib.fluid-bodies" tests/fluid_bodies
@@ -59,6 +59,10 @@ part_hygiene() {
     named "lib.navigation" tests/nav tests/nav_logging
     named "lib.physics lib.navigation lib.navigation-bodies" tests/nav_bodies
     named "lib.physics-3d lib.navigation lib.navigation-bodies" tests/nav_bodies_3d
+    named "lib.audio" tests/audio_logging
+    named "lib.audio lib.audio-files" tests/audio
+    named "lib.audio lib.audio-made" tests/audio_made
+    named "lib.physics lib.audio lib.audio-bodies" tests/audio_bodies
     python3 scripts/doc_links.py || bad "links"
 }
 named() { # named <sections> <files, or folders of suites>...: whether each of them names the modules of these sections
@@ -86,30 +90,43 @@ part_oracle() {
     tail -1 "$OUT/oracle-faults.log"
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
+# What the bundles in dist/ stand on.
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
-    local d="$OUT/consumer" program=$1 says=$2 how=$3 leaf leaves
+    local program=$1 says=$2 how=$3 leaf leaves
+    local d="$OUT/$program" log="$OUT/$program.log"
     # hisab comes with kiran, and brings what it needs itself: dist/kiran.deps lists only what is needed besides.
     leaves="\"syscalls\"$4"
-    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr lib/raasta.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
+    # shellcheck disable=SC2013,SC2086 # files and words without spaces
+    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' $BUNDLES) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
     cp "tests/$program.cyr" "$d/main.cyr"
-    (cd "$d" && cyrius deps) > "$OUT/consumer.log" 2>&1 || { tail -3 "$OUT/consumer.log"; bad "the consumer's dependencies"; }
-    cp lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr lib/raasta.cyr dist/*.cyr "$d/lib/"
+    (cd "$d" && cyrius deps) > "$log" 2>&1 || { tail -3 "$log"; bad "the consumer's dependencies"; }
+    # shellcheck disable=SC2086 # files without spaces
+    cp $BUNDLES dist/*.cyr "$d/lib/"
     shift 4
-    (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "$program.cyr does not build with dist/ $*"; }
-    ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in $program.cyr with dist/ $*"
+    (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$log" 2>&1 || { tail -5 "$log"; bad "$program.cyr does not build with dist/ $*"; }
+    ! grep 'warning:' "$log" || bad "warnings in $program.cyr with dist/ $*"
     # shellcheck disable=SC2086 # nothing, or a command
     [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "$says" ] || bad "$program.cyr goes wrong with dist/ $*"
 }
 consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one with the core alone, and with each bundle
-    consumer consumer "there is no such entity: 3v1" "$@"
-    consumer consumer_physics "a ball rests on a floor" "$@"
-    consumer consumer_physics_3d "a ball rests on a floor" "$@"
-    consumer consumer_fluids "a ball floats" "$@"
-    consumer consumer_navigation "two guards have changed places" "$@"
+    rm -f "$OUT/consumer.failed"
+    beside consumer "there is no such entity: 3v1" "$@"
+    beside consumer_physics "a ball rests on a floor" "$@"
+    beside consumer_physics_3d "a ball rests on a floor" "$@"
+    beside consumer_fluids "a ball floats" "$@"
+    beside consumer_navigation "two guards have changed places" "$@"
+    beside consumer_audio "somebody hums in the rain" "$@"
+    wait
+    [ ! -e "$OUT/consumer.failed" ] || exit 1
+}
+beside() { # the same as consumer, while others are built
+    room
+    { (consumer "$@") || touch "$OUT/consumer.failed"; } &
 }
 part_dist() {
     ! grep -q '_kiran_program' dist/kiran.cyr || bad "the program is in the bundle"
@@ -179,8 +196,9 @@ truth() { # truth <program>: what tests/<program>.cyr answers, against the oracl
     echo "$p: $(tail -1 "$OUT/truth-$p.log")"
 }
 answers() { # answers <program> <flag of a target>: builds tests/<program>.cyr for it
+    # UPSTREAM(L34): with dead code taken out, as cyrius.cyml has it, a program with dhvani is refused on x86_64 though nothing is wrong.
     # shellcheck disable=SC2086 # nothing, or a flag
-    cyrius build $2 "tests/$1.cyr" "$OUT/$1.exe" > "$OUT/$1.log" 2>&1 || { tail -5 "$OUT/$1.log"; bad "the answers do not build $2"; }
+    CYRIUS_DCE=0 cyrius build $2 "tests/$1.cyr" "$OUT/$1.exe" > "$OUT/$1.log" 2>&1 || { tail -5 "$OUT/$1.log"; bad "the answers do not build $2"; }
     ! grep 'warning:' "$OUT/$1.log" || bad "warnings in the answers $2"
 }
 alike() { # alike <program> <target> <how to run>

@@ -129,6 +129,9 @@ never stopped.
       [port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later), from the speed of
       sound to the filter for clocks in a network. Each changes results, so each is a conflict of its own.
 
+- [ ] **The natural fade** — a sound gets quieter in a straight line until its largest distance, as in 1.1.0. In air it
+      is half as loud at twice the distance. That should become a choice for each sound: levels are tuned to the
+      straight line (the maintainer, 2026-12-30).
 - [ ] **More water for the same time** — 500 drops are what a game at 60 frames a second can have on one core
       ([ADR 014](../adr/014-taps-and-things-that-float.md)). pravash has other methods, with a grid or by columns, that
       take fewer steps for a lake.

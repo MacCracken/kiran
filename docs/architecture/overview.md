@@ -10,6 +10,8 @@
 > A game that has water lists pravash's bundle and `dist/kiran-fluids.cyr`: `fluids.cyr` (what an entity says of a tap or of a thing in the water, the drops, and a step of them) and `taps.cyr` (a flow: taps pour and the water goes on, for as long as it is told). `dist/kiran-fluid-bodies.cyr`, behind that and physics, is `fluid_bodies.cyr`: `kiran_fluid_carry` puts three functions into the `KiranFluid`, which a flow calls when it begins, after each step and when it ends. So neither bundle knows of the other ([ADR 014](../adr/014-taps-and-things-that-float.md)).
 >
 > A game with people who go somewhere lists raasta's bundle and `dist/kiran-navigation.cyr`: `nav.cyr` (who goes where, and how fast from here) and `walk.cyr` (sends somebody over a grid or a mesh, and lets everybody walk and step aside). `dist/kiran-navigation-bodies.cyr`, behind that and physics, is `walk_bodies.cyr`: `kiran_nav_carry` puts two functions into the `KiranNav`, one that finds somebody's body and one that pushes it ([ADR 015](../adr/015-people-who-walk.md)).
+>
+> A game that is heard lists abaco's bundle, dhvani-core.cyr and `dist/kiran-audio.cyr`: `sounds.cyr` (what makes a sound, and what sets it off) and `mix.cyr` (`kiran_audio_render`, which makes blocks of left and right of all that is heard). Three more go behind it. `kiran-audio-files.cyr` is `sound_files.cyr`: it gives the `KiranAudio` a function that reads a file by shravan. `kiran-audio-made.cyr` is `sound_made.cyr`: one that adds weather and machines to a block. `kiran-audio-bodies.cyr` is `sound_bodies.cyr`: one that says which collisions there were. So none of them knows another ([ADR 016](../adr/016-sound-that-is-finished.md)).
 
 ## Overview
 

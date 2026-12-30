@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. CLAUDE.md is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-29
+**Last updated**: 2026-12-30
 
 ## Version
 
@@ -10,7 +10,7 @@
 
 ## Questions for the maintainer
 
-On 2026-12-29 the maintainer stopped the work, because formats and wording had been chosen without asking them. **Ask before choosing a format or a wording, one question at a time, in plain words, with what each answer changes. And before writing anything, look whether a library here has it.**
+On 2026-12-29 the maintainer stopped the work, because formats and wording had been chosen without asking them. **Ask before choosing a format or a wording: all open questions of a milestone together, in plain words, each with how it works today, what every answer changes, what it costs, and which one is recommended and why** (the maintainer, 2026-12-30). **And before writing anything, look whether a library here has it.**
 
 | # | Question | Answer |
 |---|---|---|
@@ -32,6 +32,13 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 16 | Does a thing that floats push the water? | 2026-12-29: yes, so that it splashes and makes waves; a game can turn that off for each body |
 | 17 | 1.1.0 only says which way somebody with a path should go. Does the port let them walk? | 2026-12-29: yes, by themselves; with a body they are pushed along and stop at walls ([ADR 015](../adr/015-people-who-walk.md), C86) |
 | 18 | Do two who walk toward each other step aside? | 2026-12-29: yes, and it can be turned off for each |
+| 19 | 1.1.0 only marks a sound as playing. Does the port make the sound? | 2026-12-30: yes: it reads the files, makes weather and machines, and mixes all of it into finished stereo |
+| 20 | Does kiran play it through the loudspeaker? | 2026-12-30: with 2.1.0, together with the game loop. Until then the game gets the finished sound |
+| 21 | Which sounds of a level start by themselves? | 2026-12-30: those that loop |
+| 22 | How does one hear where a sound is? | 2026-12-30: left and right by its direction; loudness falls in a straight line, as in 1.1.0. The natural fade comes later, on the roadmap |
+| 23 | How does a game say what somebody walks on, or what was hit? | 2026-12-30: by a new word in the data, `of`: `"of": "Snow"`. Without it, the first of the list |
+| 24 | Do rooms, walls and doors change what is heard, by themselves? (7.2) | 2026-12-30: yes: echo, muffling, open doors, and the pitch of what passes. It can be turned off |
+| 25 | Do figures speak what a game gives them to say? (7.3) | 2026-12-30: yes, and the mark that they speak goes off when they have finished. Animals as well |
 
 ## Port progress
 
@@ -66,7 +73,23 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **6.2 Physics in 3D** | done 2026-12-29 |
 | **6.3 Fluids** | done 2026-12-29 |
 | **6.4 Navigation** | done 2026-12-29 |
-| M7 to M11 | — |
+| **7.1 Audio** | done 2026-12-30 |
+| 7.2 to 7.4, M8 to M11 | — |
+
+### Phase 7.1, 2026-12-30
+
+The finished sound of a world, on dhvani 2.12.5: `dist/kiran-audio.cyr`, and three bundles that go behind it, for sound files, for weather and machines, and for collisions that are heard.
+
+- **What makes a sound** (`sounds.cyr`): 1.1.0's components, with their JSON, their fades (C66, C74) and what sets a sound off. New is `of`, what a sound is of.
+- **What is heard** (`mix.cyr`): `kiran_audio_render` makes left and right of all of it, in blocks of 1,024 frames, and the same to the last bit however many one asks for at a time. A sound whose speed is 1 comes out as it went in, to the last bit. Left and right go by the direction (C88), for a camera or anybody else who listens.
+- **From files** (`sound_files.cyr`), by shravan: also on Windows, where the port has a stand-in for a function that is missing there (plan §9, L16). And `kiran_audio_save` writes a WAV file.
+- **Made** (`sound_made.cyr`), by garjan and ghurni: 32 kinds of weather, water, footsteps and blows, and 15 of machines.
+- **How it is simple** is in [ADR 016](../adr/016-sound-that-is-finished.md): two loudspeakers know no front and back, a sound is read whole, and loudness is a straight line.
+- **Against the oracle**: fades, loudness by distance, both sides by the direction, volumes and the clock, over all numbers that there are. The two sides are new in both references: once by roots of fractions, once by MPFR's arc tangent, sine and cosine.
+- **Found on the way**: shravan reads and writes silence until its constants are set up (L36), which the first test of a file saw. A file with a frame in a second would have become gigabytes. garjan can't make some of its sounds with fewer than 16,000 frames in a second. And the compiler refuses a program with dhvani when dead code is to be taken out, though nothing is wrong (L34).
+- **Tests**: 81 suites with 3,721 checks now, with all 30 Rust tests of this phase, one more reference, 98 now, and 22,807 answers, none wrong. One more fuzzer plays 24 random worlds with every kind of sound, two of each, whose sound is fetched in pieces of other lengths, and played 576 more once. About 400 mistakes on purpose: some twenty showed gaps in the tests, now closed, such as a blow that lost half its samples; the others change nothing that can be heard, or the oracle and the fuzzer catch them. The seven suites say the same, line for line, on a real Windows and on a real ARM machine, and files of ten kinds that ffmpeg has made are read alike on all three targets.
+- **From phase 6.2**: another row of random numbers for the oracle showed a quaternion of length 1 that was 1.09 ulp off, in a number 10^315 times smaller than the largest. It was rounded twice, and is rounded once now
+- **Speed**, on a machine with cores to spare (with all of them taken by others it was 2 to 2.6 times as long): a block of 1,024 frames at 48,000 a second, which is heard for 21 ms, takes 0.52 ms with 32 sounds that are everywhere, 0.91 with 32 that have a place, 1.7 with 32 at another speed, 0.14 with rain and 0.40 with an engine. 1.1.0 has no benchmark for it.
 
 ### Phase 6.4, 2026-12-29
 
@@ -385,7 +408,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-74 suites with 3,492 checks, the answers to the oracle, 20 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+81 suites with 3,721 checks, the answers to the oracle, 21 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -393,6 +416,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **impetus** 2.1.0 for physics, one of its two bundles
 - **pravash** 2.2.0 for fluids
 - **raasta** 2.1.0 for navigation
+- **dhvani** 2.12.5 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

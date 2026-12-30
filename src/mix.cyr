@@ -1,0 +1,974 @@
+# mix.cyr — makes the sound of a world: all that plays, each as loud as it is where the listener stands and from the
+# side on which it is, mixed into finished stereo. dhvani does the mixing.
+#
+#     kiran_audio_start(world, 48000, &err)?;
+#     ...
+#     var out: f32[1600];                                  # 800 frames of left and right: a 60th of a second
+#     kiran_audio_render(world, &out, 800, &err)?;
+#
+# Sounds come from files with sound_files.cyr, and weather and machines with sound_made.cyr, each a bundle of its own.
+# A game can also hand in a sound itself: kiran_audio_give.
+#
+# It is worked out in blocks of `buffer_size` frames. What changes from one to the next, how loud a sound is and on
+# which side, goes over a whole block and doesn't jump; a sound that stops, or whose entity is gone, is silent after
+# one more.
+
+# A sound that was read: `samples`, f32s for the engine's rate, each frame one after the other. `bad` is what went
+# wrong with it, and then it has none.
+struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; }
+
+# A sound that is heard. `key` is what it is and of whom, and all are in its order. `data` is what it plays, `place`
+# how many frames of that are over, without any error, `pitch` how fast, and `left` and `right` how loud it was at the
+# end of the last block; `begun` that there was one, and `flat` that a stereo sound keeps its two sides.
+#
+# The rest is for a sound that is made. `synth` makes it, in the memory of `arena`: what it is, what of, how strong
+# and which variation. One that is heard `once` goes on until `length` frames are over, or its data, whatever becomes
+# of its entity: as loud as `loud`, and no farther than `most` metres.
+struct KiranVoice {
+    entity; key; data: *KiranSoundData; place: i64[35]; pitch: f64; looping: bool; begun; left: f64; right: f64; flat;
+    synth; arena; kind; of; strength; variation: u64; once; length; loud: f64; most: f64;
+}
+
+# Makes the sound of a world, a resource. `master_volume` is for all of it, `sample_rate` how many frames there are in
+# a second, and `buffer_size` how many in a block. `listener` is whose ears these are, once `has_listener` is 1.
+#
+# `clock` and `graph` are dhvani's. `files` has the sounds, `voices` those that are heard and `tails` those that end.
+# `ready` has the last block, of which `waiting` frames are still to be fetched, and `heard` how many sounds were in
+# it. `load`, `make`, `play` and `unmake` are functions of the other bundles, or 0.
+# rust src/audio.rs: AudioEngine
+struct KiranAudio {
+    master_volume: f32; sample_rate; buffer_size; listener; has_listener;
+    clock; graph; input; processor; left; right; both; one; limiter; arena;
+    files; voices; tails; ready: *f32; waiting; heard; load; make; play; unmake;
+}
+
+# An address as a sound.
+#inline
+fn _kiran_sound_data(p): *KiranSoundData { return p; }
+# An address as a voice.
+#inline
+fn _kiran_voice(p): *KiranVoice { return p; }
+# How far a voice is.
+#inline
+fn _kiran_voice_place(v: *KiranVoice): *KiranSum64 {
+    var at = v;
+    return at + offsetof(KiranVoice, place);
+}
+
+# ── an engine ────────────────────
+
+# Lets all that is asked for with alloc() come from memory of its own, so that it can be given back: until
+# _kiran_heap_close. Returns that memory, or 0 when there is none to be had.
+#
+# UPSTREAM(L33) — dhvani, garjan, ghurni and shravan only know alloc(), which never gives anything back. Of such
+# memory the stdlib keeps 96 bytes each time, for good. And once a game has started a thread it doesn't lead alloc()
+# elsewhere any more; then all that they take is lost.
+fn _kiran_heap_open(): i64 {
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return 0; }
+    if (alloc_push(al) == 0) { return al; }
+    arena_free(allocator_state(al));
+    return 0;
+}
+# Ends that.
+fn _kiran_heap_close(al): i64 {
+    if (al == 0) { return 0; }
+    return alloc_pop();
+}
+# Gives such memory back.
+fn _kiran_heap_free(al): i64 {
+    if (al == 0) { return 0; }
+    return arena_free(allocator_state(al));
+}
+
+# Makes what an engine works with, from alloc(). Returns 1, or 0 without memory.
+fn _kiran_audio_parts(a: *KiranAudio): i64 {
+    a.clock = dhvani_clock_new(a.sample_rate);
+    a.graph = dhvani_graph_new();
+    a.left = dhvani_buffer_silence(1, a.buffer_size, a.sample_rate);
+    a.right = dhvani_buffer_silence(1, a.buffer_size, a.sample_rate);
+    a.both = dhvani_buffer_silence(2, a.buffer_size, a.sample_rate);
+    a.one = dhvani_buffer_silence(1, a.buffer_size, a.sample_rate);
+    # What is louder than it can be is pressed down, and all else stays as it is to the last bit.
+    a.limiter = dhvani_lim_new(dhvani_limparams_new(0.0, 50.0, 0.0, 1.0), a.sample_rate);
+    if (a.clock == 0 || a.graph == 0 || a.left == 0 || a.right == 0 || a.both == 0 || a.one == 0 || a.limiter == 0) {
+        return 0;
+    }
+    dhvani_clock_start(a.clock);
+    return 1;
+}
+
+# Makes an engine for so many frames in a second, 1,024 to a block. `Err` for a rate that dhvani doesn't know, from 1
+# to 768,000, or without memory.
+# rust src/audio.rs: AudioEngine::new, AudioEngine::default
+fn kiran_audio_init(a: *KiranAudio, sample_rate, err: *KiranError): Result {
+    memset(a, 0, sizeof(KiranAudio));
+    if (sample_rate < 1 || sample_rate > 768000) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
+          "no sound has so many samples in a second: ", sample_rate);
+    }
+    a.master_volume = 1.0;
+    a.sample_rate = sample_rate;
+    a.buffer_size = 1024;
+    a.listener = KIRAN_ENTITY_NONE;
+    a.arena = _kiran_heap_open();
+    var made = _kiran_audio_parts(a);
+    _kiran_heap_close(a.arena);
+    a.files = vec_new_a(fl_allocator());
+    a.voices = vec_new_a(fl_allocator());
+    a.tails = vec_new_a(fl_allocator());
+    a.ready = fl_alloc(2 * sizeof(f32) * a.buffer_size);
+    if (made == 0 || a.files == 0 || a.voices == 0 || a.tails == 0 || a.ready == 0) {
+        kiran_audio_drop(a);
+        return _kiran_fail_memory(err);
+    }
+    return Ok(0);
+}
+
+# Makes the blocks this long, from 16 frames to 65,536. A sound begins with a block, so with shorter ones it comes
+# sooner after it was started, and there is a little more to do. Call it before a graph is put to use: that is another
+# one afterwards. `Err` for another length or without memory, and then nothing has changed.
+fn kiran_audio_set_buffer_size(a: *KiranAudio, frames, err: *KiranError): Result {
+    if (frames < 16 || frames > 65536) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
+          "a block of sound can't have so many frames: ", frames);
+    }
+    var other: KiranAudio;
+    memset(&other, 0, sizeof(KiranAudio));
+    other.sample_rate = a.sample_rate;
+    other.buffer_size = frames;
+    var ready: *f32 = _kiran_floats_of(fl_alloc(2 * sizeof(f32) * frames));
+    other.arena = _kiran_heap_open();
+    var made = _kiran_audio_parts(&other);
+    _kiran_heap_close(other.arena);
+    if (made == 0 || ready == 0) {
+        _kiran_heap_free(other.arena);
+        fl_free(ready);
+        return _kiran_fail_memory(err);
+    }
+    dhvani_clock_advance(other.clock, dhvani_clock_position_samples(a.clock));
+    _kiran_heap_free(a.arena);
+    fl_free(a.ready);
+    a.arena = other.arena;
+    a.clock = other.clock;
+    a.graph = other.graph;
+    a.left = other.left;
+    a.right = other.right;
+    a.both = other.both;
+    a.one = other.one;
+    a.limiter = other.limiter;
+    a.input = 0;
+    a.processor = 0;
+    a.ready = ready;
+    a.waiting = 0;
+    a.buffer_size = frames;
+    return Ok(0);
+}
+
+# Gives the memory back.
+fn kiran_audio_drop(a: *KiranAudio): i64 {
+    if (a.voices != 0) {
+        for (var i = 0; i < vec_len(a.voices); i += 1) { _kiran_voice_free(a, vec_get(a.voices, i)); }
+    }
+    if (a.tails != 0) { for (var i = 0; i < vec_len(a.tails); i += 1) { _kiran_voice_free(a, vec_get(a.tails, i)); } }
+    if (a.files != 0) { for (var i = 0; i < vec_len(a.files); i += 1) { _kiran_sound_data_free(vec_get(a.files, i)); } }
+    if (a.voices != 0) { vec_free_a(fl_allocator(), a.voices); }
+    if (a.tails != 0) { vec_free_a(fl_allocator(), a.tails); }
+    if (a.files != 0) { vec_free_a(fl_allocator(), a.files); }
+    fl_free(a.ready);
+    _kiran_heap_free(a.arena);
+    return memset(a, 0, sizeof(KiranAudio));
+}
+
+# A resource.
+impl KiranComponent for KiranAudio {
+    # Its name.
+    fn component_name(self): cstring { return "KiranAudio"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_audio_drop; }
+}
+
+# Says whose ears these are. Until then they are those of the entity with a KiranAudioListener.
+# rust src/audio.rs: AudioEngine::set_listener
+fn kiran_audio_set_listener(a: *KiranAudio, entity): i64 {
+    a.listener = entity;
+    a.has_listener = 1;
+    return 0;
+}
+# Whose they are, by kiran_audio_set_listener, or KIRAN_ENTITY_NONE.
+# rust src/audio.rs: AudioEngine::listener
+#must_use
+fn kiran_audio_listener(a: *KiranAudio): i64 { return a.listener; }
+# How many frames there are in a second.
+# rust src/audio.rs: AudioEngine::sample_rate
+#must_use
+fn kiran_audio_sample_rate(a: *KiranAudio): i64 { return a.sample_rate; }
+# How many there are in a block.
+# rust src/audio.rs: AudioEngine::buffer_size
+#must_use
+fn kiran_audio_buffer_size(a: *KiranAudio): i64 { return a.buffer_size; }
+# How many seconds of sound have been made.
+# rust src/audio.rs: AudioEngine::position_secs
+#must_use
+fn kiran_audio_position(a: *KiranAudio): f64 {
+    return f64_from(dhvani_clock_position_samples(a.clock)) / f64_from(a.sample_rate);
+}
+# Lets a block's time go by without making its sound.
+# rust src/audio.rs: AudioEngine::advance
+fn kiran_audio_advance(a: *KiranAudio): i64 { return dhvani_clock_advance(a.clock, a.buffer_size); }
+
+# dhvani's graph, for a game that changes the finished sound: an echo, or how things are heard under water. Its node 0
+# is what kiran has mixed, once kiran_audio_graph_ready was called; what comes out of the last node is heard.
+# rust src/audio.rs: AudioEngine::graph, AudioEngine::graph_mut
+#must_use
+fn kiran_audio_graph(a: *KiranAudio): i64 { return a.graph; }
+
+# Puts the graph to use as it is now: call it after each change of its nodes or of what goes where. The game adds its
+# nodes with dhvani_graph_add_node, from number 1 on, and leads 0 into them with dhvani_graph_connect. `Err` when it
+# goes in a circle or leads nowhere, or without memory; then what was heard before still is.
+fn kiran_audio_graph_ready(a: *KiranAudio, err: *KiranError): Result {
+    if (a.input == 0) {
+        var node = dhvani_input_graph_node(2, a.sample_rate, a.buffer_size);
+        var made = dhvani_graph_proc_new(2, a.sample_rate, a.buffer_size);
+        if (node == 0 || made == 0) { return _kiran_fail_memory(err); }
+        if (dhvani_graph_add_node(a.graph, 0, node) != DHVANI_ERR_NONE) { return _kiran_fail_memory(err); }
+        a.input = node;
+        a.processor = made;
+    }
+    var plan = dhvani_graph_compile(a.graph);
+    if (plan == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "the graph of a sound goes in a circle, or nowhere");
+    }
+    dhvani_swap_handle_swap(dhvani_graph_proc_swap_handle(a.processor), plan);
+    return Ok(0);
+}
+
+# ── sounds that were read ────────────────────
+
+# Gives a sound back.
+fn _kiran_sound_data_free(p): i64 {
+    var d: *KiranSoundData = _kiran_sound_data(p);
+    _kiran_text_free(d.path);
+    fl_free(d.samples);
+    return fl_free(d);
+}
+
+# The sound of this path, or 0 when it wasn't read yet.
+#must_use
+fn _kiran_audio_find(a: *KiranAudio, path: Str): *KiranSoundData {
+    for (var i = 0; i < vec_len(a.files); i += 1) {
+        var d: *KiranSoundData = _kiran_sound_data(vec_get(a.files, i));
+        if (str_len(d.path) == str_len(path) && memeq(str_data(d.path), str_data(path), str_len(path)) == 1) {
+            return d;
+        }
+    }
+    return _kiran_sound_data(0);
+}
+
+# The same, and a new one without samples if there is none; 0 without memory.
+#must_use
+fn _kiran_audio_entry(a: *KiranAudio, path: Str): *KiranSoundData {
+    var d: *KiranSoundData = _kiran_audio_find(a, path);
+    if (d != 0) { return d; }
+    d = _kiran_sound_data(fl_alloc(sizeof(KiranSoundData)));
+    if (d == 0) { return d; }
+    memset(d, 0, sizeof(KiranSoundData));
+    d.path = _kiran_text_copy(path);
+    if (d.path != 0 && vec_push_a(fl_allocator(), a.files, d) >= 0) { return d; }
+    _kiran_sound_data_free(d);
+    return _kiran_sound_data(0);
+}
+
+# Keeps the samples of a dhvani buffer as those of a sound: for the engine's rate, and in no more than two channels;
+# of more it is their mean. Call it between _kiran_heap_open and _kiran_heap_close. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_audio_keep(a: *KiranAudio, d: *KiranSoundData, buffer): i64 {
+    if (buffer == 0) { return 0; }
+    if (dhvani_buffer_sample_rate(buffer) != a.sample_rate) {
+        buffer = dhvani_resample_multistage(buffer, a.sample_rate, DH_RESAMPLE_GOOD);
+        if (buffer == 0) { return 0; }
+    }
+    var frames = dhvani_buffer_frames(buffer);
+    var channels = dhvani_buffer_channels(buffer);
+    var kept = channels;
+    if (channels > 2) { kept = 1; }
+    var to: *f32 = _kiran_floats_of(fl_alloc(sizeof(f32) * kept * frames + 1));
+    if (to == 0) { return 0; }
+    var from: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
+    if (channels == kept) { for (var i = 0; i < kept * frames; i += 1) { to[i] = f32_from(from[i]); } } else {
+        for (var i = 0; i < frames; i += 1) {
+            var sum: f64 = 0.0;
+            for (var c = 0; c < channels; c += 1) { sum = sum + from[channels * i + c]; }
+            to[i] = f32_from(sum / f64_from(channels));
+        }
+    }
+    fl_free(d.samples);
+    d.samples = to;
+    d.frames = frames;
+    d.channels = kept;
+    d.bad = 0;
+    return 1;
+}
+
+# How many samples a sound can have at the engine's rate, all channels together: 512 MB, or 23 minutes in stereo at
+# 48,000 frames a second.
+const KIRAN_SOUND_MOST = 134217728;
+
+# Whether one of so many frames at this rate would have more. A small file can say that it has one frame in a second.
+#must_use
+fn _kiran_audio_too_long(a: *KiranAudio, frames, channels, rate): i64 {
+    if (frames > KIRAN_SOUND_MOST) { return 1; }
+    var many: f64 = f64_from(frames) * f64_from(channels) * f64_from(a.sample_rate) / f64_from(rate);
+    return many > f64_from(KIRAN_SOUND_MOST);
+}
+
+# Hands a sound to the engine that isn't in a file, under the name `path`: `frames` times `channels` f32s, each frame
+# one after the other, at this rate. They are copied, and take the place of what had this name. `Err` for less than
+# one channel or more than 32, for a rate that there isn't, for more than KIRAN_SOUND_MOST samples, or without memory.
+fn kiran_audio_give(a: *KiranAudio, path: Str, samples: *f32, frames, channels, rate, err: *KiranError): Result {
+    if (frames < 0 || channels < 1 || channels > 32 || rate < 1 || rate > 768000) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a sound has 1 to 32 channels, and a rate of 1 to 768000");
+    }
+    if (_kiran_audio_too_long(a, frames, channels, rate) == 1) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this sound is too long");
+    }
+    var d: *KiranSoundData = _kiran_audio_entry(a, path);
+    if (d == 0) { return _kiran_fail_memory(err); }
+    var al = _kiran_heap_open();
+    var buffer = dhvani_buffer_silence(channels, frames, rate);
+    if (buffer != 0) {
+        var to: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
+        for (var i = 0; i < channels * frames; i += 1) { to[i] = f32_to(samples[i]); }
+    }
+    var kept = _kiran_audio_keep(a, d, buffer);
+    _kiran_heap_close(al);
+    _kiran_heap_free(al);
+    if (kept == 0) { return _kiran_fail_memory(err); }
+    return Ok(d.frames);
+}
+
+# Reads a sound before it is needed, so that no frame waits for it: `Ok` with how many frames it has, also when it was
+# read before. `Err` with what is wrong with the file; it is read again the next time that somebody calls this.
+fn kiran_audio_load(a: *KiranAudio, path: Str, err: *KiranError): Result {
+    var d: *KiranSoundData = _kiran_audio_entry(a, path);
+    if (d == 0) { return _kiran_fail_memory(err); }
+    if (d.samples != 0) { return Ok(d.frames); }
+    if (a.load == 0) {
+        d.bad = KIRAN_ERR_FILE;
+        return _kiran_fail_about(err, KIRAN_ERR_FILE, "nobody here reads sound files: ", str_data(path), str_len(path));
+    }
+    var code = callptr(a.load, a, d, err);
+    if (code == 0) { return Ok(d.frames); }
+    # Memory may be there the next time.
+    d.bad = code;
+    if (code == KIRAN_ERR_OUT_OF_MEMORY) { d.bad = 0; }
+    return Err(code);
+}
+
+# Gives the memory of a sound back. Where it is still heard it is silent from now on. Returns whether there was one.
+fn kiran_audio_forget(a: *KiranAudio, path: Str): i64 {
+    var d: *KiranSoundData = _kiran_audio_find(a, path);
+    if (d == 0) { return 0; }
+    for (var i = 0; i < vec_len(a.voices); i += 1) { _kiran_voice_lose(vec_get(a.voices, i), d); }
+    for (var i = 0; i < vec_len(a.tails); i += 1) { _kiran_voice_lose(vec_get(a.tails, i), d); }
+    for (var i = 0; i < vec_len(a.files); i += 1) {
+        if (vec_get(a.files, i) == d) {
+            vec_remove(a.files, i);
+            break;
+        }
+    }
+    _kiran_sound_data_free(d);
+    return 1;
+}
+# Takes a sound from a voice that plays it.
+fn _kiran_voice_lose(p, d: *KiranSoundData): i64 {
+    var v: *KiranVoice = _kiran_voice(p);
+    if (v.data == d) { v.data = _kiran_sound_data(0); }
+    return 0;
+}
+
+# ── who hears what ────────────────────
+
+# Where the ears are, and which way is right for them, of any length: three KiranWides each. `on` is 0 when nobody
+# listens: then every sound is as if it were everywhere.
+struct KiranEars { on; at: f64[9]; right: f64[9]; }
+
+# The first of its place's three numbers; those of what is right for it come behind them.
+#inline
+fn _kiran_ears_wides(e: *KiranEars): i64 {
+    var p = e;
+    return p + offsetof(KiranEars, at);
+}
+
+# Where an entity is in the world, into three KiranWides, and into three more which way its x points, if `right` isn't
+# 0. Returns 1, or 0 when it has no place.
+#must_use
+fn _kiran_sound_where(w: *KiranWorld, entity, at, right): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (t == 0) { return 0; }
+    var s: KiranBodySpot;
+    _kiran_body_spot_local(&s, t);
+    if (_kiran_body_spot_up(w, entity, &s) < 0) { return 0; }
+    var from = _kiran_spot_wides(&s);
+    memcpy(at, _kiran_wides_at(from, 9), 3 * sizeof(KiranWide));
+    if (_kiran_wides_finite(at) == 0) { return 0; }
+    if (right == 0) { return 1; }
+    memcpy(right, from, 3 * sizeof(KiranWide));
+    return _kiran_wides_finite(right);
+}
+# Whether three KiranWides are numbers.
+#must_use
+fn _kiran_wides_finite(p): i64 {
+    var sum: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) { sum = sum + _kiran_wide_f64(_kiran_wides_at(p, k)) * 0.0; }
+    return sum == 0.0;
+}
+
+# Finds the ears: of the entity that was named, or of the first with a KiranAudioListener. One that is a camera hears
+# from where that is.
+fn _kiran_ears_find(w: *KiranWorld, a: *KiranAudio, e: *KiranEars): i64 {
+    var who = KIRAN_ENTITY_NONE;
+    if (a.has_listener == 1 && kiran_is_alive(w, a.listener) == 1) { who = a.listener; } else {
+        var q: KiranQuery;
+        kiran_query<KiranAudioListener>(w, &q);
+        if (kiran_query_next(&q) == 1) { who = q.entity; }
+    }
+    e.on = 0;
+    if (who == KIRAN_ENTITY_NONE) { return 0; }
+    var at = _kiran_ears_wides(e);
+    var right = _kiran_wides_at(at, 3);
+    var c: *KiranCamera = kiran_get<KiranCamera>(w, who);
+    if (c == 0) {
+        e.on = _kiran_sound_where(w, who, at, right);
+        return e.on;
+    }
+    var from = c;
+    var p: *f32 = _kiran_floats_of(from + offsetof(KiranCamera, position));
+    var target: *f32 = _kiran_floats_of(from + offsetof(KiranCamera, target));
+    var up: *f32 = _kiran_floats_of(from + offsetof(KiranCamera, up));
+    # What it looks along, times what is up for it.
+    var look: f64[9];
+    var above: f64[9];
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_set(_kiran_wides_at(at, k), f32_to(p[k]));
+        _kiran_wide_sum_of(_kiran_wides_at(&look, k), f32_to(target[k]), 0.0 - f32_to(p[k]));
+        _kiran_wide_set(_kiran_wides_at(&above, k), f32_to(up[k]));
+    }
+    _kiran_wides_cross(right, &look, &above);
+    e.on = _kiran_wides_finite(at) & _kiran_wides_finite(right);
+    return e.on;
+}
+# to = a × b, of three KiranWides each.
+fn _kiran_wides_cross(to, a, b): i64 {
+    var one: KiranWide;
+    var other: KiranWide;
+    for (var k = 0; k < 3; k += 1) {
+        var i = (k + 1) % 3;
+        var j = (k + 2) % 3;
+        _kiran_wide_mul(&one, _kiran_wides_at(a, i), _kiran_wides_at(b, j));
+        _kiran_wide_mul(&other, _kiran_wides_at(a, j), _kiran_wides_at(b, i));
+        _kiran_wide_sub(_kiran_wides_at(to, k), &one, &other);
+    }
+    return 0;
+}
+# to = a · b.
+fn _kiran_wides_dot(to: *KiranWide, a, b): i64 {
+    var one: KiranWide;
+    _kiran_wide_set(to, 0.0);
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_mul(&one, _kiran_wides_at(a, k), _kiran_wides_at(b, k));
+        _kiran_wide_add(to, to, &one);
+    }
+    return 0;
+}
+
+# How loud a sound is on the left and on the right that is at `at`, three KiranWides, and as loud as `loud` close by,
+# into two f64s.
+#
+# With s from -1 for left to 1 for right, these are √((1 - s) / 2) and √((1 + s) / 2): together as much power as in
+# front, wherever it is, and evenly from one side to the other as it goes around. s is how far it is to the right, in
+# shares of its distance; nearer than a metre, in metres, so that it comes to the middle and doesn't jump from one ear
+# to the other when somebody walks past.
+#
+# Of 1 - |s| nothing would be left when it is close to 0, so this comes from the part of the way that isn't sideways,
+# n: with m for the longer of |way| and 1, (1 - |s|) / 2 = (n² + max(0, 1 - |way|²)) / (2m · (m + |s|m)).
+fn _kiran_ears_sides(e: *KiranEars, at, most: f64, loud: f64, out: *f64): i64 {
+    out[0] = 0.0;
+    out[1] = 0.0;
+    var ears = _kiran_ears_wides(e);
+    var right = _kiran_wides_at(ears, 3);
+    var way: f64[9];
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_sub(_kiran_wides_at(&way, k), _kiran_wides_at(at, k), _kiran_wides_at(ears, k));
+    }
+    var far: KiranWide;                                    # |way|²
+    var x: KiranWide;
+    var y: KiranWide;
+    _kiran_wides_dot(&far, &way, &way);
+    # As kiran_audio_gain has it: (most - |way|) / most.
+    var gain: KiranWide;
+    _kiran_wide_sqrt(&x, &far);
+    if ((x.h < F64_INFINITY && most > 0.0) == false) { return 0; }
+    _kiran_wide_set(&gain, 1.0);
+    if (most < F64_INFINITY) {
+        _kiran_wide_set(&y, most);
+        _kiran_wide_sub(&x, &y, &x);
+        if ((x.h > 0.0) == false) { return 0; }
+        _kiran_wide_div(&gain, &x, &y);
+    }
+    var one: KiranWide;
+    var sideways: KiranWide;
+    var length: KiranWide;                                 # of `right`, squared
+    var rest: KiranWide;                                   # n² + max(0, 1 - |way|²), times that
+    var across: f64[9];
+    _kiran_wide_set(&one, 1.0);
+    _kiran_wides_dot(&sideways, &way, right);
+    _kiran_wides_dot(&length, right, right);
+    if (length.h == 0.0) {
+        # Nothing is right for these ears.
+        _kiran_wide_set(&length, 1.0);
+        _kiran_wide_set(&rest, 1.0);
+        _kiran_wide_set(&x, 1.0);
+        _kiran_wide_set(&sideways, 0.0);
+    } else {
+        _kiran_wides_cross(&across, &way, right);
+        _kiran_wides_dot(&rest, &across, &across);
+        _kiran_wide_sub(&y, &one, &far);
+        if (y.h > 0.0) {
+            _kiran_wide_mul(&y, &y, &length);
+            _kiran_wide_add(&rest, &rest, &y);
+            _kiran_wide_sqrt(&x, &length);
+        } else {
+            _kiran_wide_mul(&y, &far, &length);
+            _kiran_wide_sqrt(&x, &y);
+        }
+    }
+    # x is m times the length of `right`, and so are these two.
+    var to_right = sideways.h >= 0.0;
+    if (to_right == 0) {
+        _kiran_wide_set(&y, 0.0);
+        _kiran_wide_sub(&sideways, &y, &sideways);
+    }
+    _kiran_wide_add(&sideways, &sideways, &x);
+    _kiran_wide_add(&x, &x, &x);
+    _kiran_wide_div(&y, &sideways, &x);
+    out[to_right] = _kiran_ears_side(&y, &gain, loud);
+    _kiran_wide_mul(&x, &x, &sideways);
+    _kiran_wide_div(&y, &rest, &x);
+    out[1 - to_right] = _kiran_ears_side(&y, &gain, loud);
+    return 1;
+}
+# loud · gain · √x.
+#must_use
+fn _kiran_ears_side(x: *KiranWide, gain: *KiranWide, loud: f64): f64 {
+    var r: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_sqrt(&r, x);
+    _kiran_wide_mul(&r, &r, gain);
+    _kiran_wide_set(&by, loud);
+    _kiran_wide_mul(&r, &r, &by);
+    return _kiran_wide_f64(&r);
+}
+
+# How loud a sound of this volume is on the left and on the right for these ears, into two f64s: by where the entity
+# is if it is `spatial` and has a place, and else the same on both.
+fn _kiran_ears_hear(w: *KiranWorld, e: *KiranEars, entity, spatial, most: f64, loud: f64, out: *f64): i64 {
+    if (f64_is_finite(loud) == 0) { loud = 0.0; }
+    out[0] = loud;
+    out[1] = loud;
+    var at: f64[9];
+    if (spatial == 0 || e.on == 0) { return 0; }
+    if (_kiran_sound_where(w, entity, &at, 0) == 0) { return 0; }
+    return _kiran_ears_sides(e, &at, most, loud, out);
+}
+
+# ── voices ────────────────────
+
+# What a voice is of, in its key: a file, weather or a machine.
+const _KIRAN_VOICE_FILE = 0;
+const _KIRAN_VOICE_ENVIRONMENT = 1;
+const _KIRAN_VOICE_MECHANICAL = 2;
+
+# Gives a voice back.
+fn _kiran_voice_free(a: *KiranAudio, p): i64 {
+    var v: *KiranVoice = _kiran_voice(p);
+    _kiran_heap_free(v.arena);
+    return fl_free(v);
+}
+
+# The voice with this key and entity at place `k` of the list or behind it, which moves up to there; 0 when there is
+# none. Those before it have nobody to speak for any more, and end.
+fn _kiran_voice_seek(a: *KiranAudio, k: *i64, key, entity): *KiranVoice {
+    while (k[0] < vec_len(a.voices)) {
+        var v: *KiranVoice = _kiran_voice(vec_get(a.voices, k[0]));
+        if (v.key > key) { break; }
+        if (v.key == key && v.entity == entity) { return v; }
+        _kiran_voice_end(a, k[0]);
+    }
+    return _kiran_voice(0);
+}
+
+# Lets the voice at place k end: it is heard for one more block and gets silent in it.
+fn _kiran_voice_end(a: *KiranAudio, k): i64 {
+    var p = vec_get(a.voices, k);
+    vec_remove(a.voices, k);
+    # Without memory for that it ends at once.
+    if (vec_push_a(fl_allocator(), a.tails, p) < 0) { return _kiran_voice_free(a, p); }
+    return 0;
+}
+
+# A new voice at place k, or 0 without memory: then it begins with the next block.
+fn _kiran_voice_new(a: *KiranAudio, k, key, entity): *KiranVoice {
+    var p = fl_alloc(sizeof(KiranVoice));
+    if (p == 0) { return _kiran_voice(0); }
+    memset(p, 0, sizeof(KiranVoice));
+    if (vec_push_a(fl_allocator(), a.voices, p) < 0) {
+        fl_free(p);
+        return _kiran_voice(0);
+    }
+    for (var i = vec_len(a.voices) - 1; i > k; i = i - 1) { vec_set(a.voices, i, vec_get(a.voices, i - 1)); }
+    vec_set(a.voices, k, p);
+    var v: *KiranVoice = _kiran_voice(p);
+    v.key = key;
+    v.entity = entity;
+    v.pitch = 1.0;
+    return v;
+}
+
+# Sample i of channel c, for one that loops from its other end on, and else 0 outside.
+#must_use
+fn _kiran_voice_sample(v: *KiranVoice, i, c): f64 {
+    var d: *KiranSoundData = v.data;
+    if (i < 0 || i >= d.frames) {
+        if (v.looping == false) { return 0.0; }
+        i = i % d.frames;
+        if (i < 0) { i = i + d.frames; }
+    }
+    return f32_to(d.samples[d.channels * i + c]);
+}
+
+# Fills the engine's `one` with what channel c of a voice gives in this block, or with the mean of both for c = -1.
+fn _kiran_voice_fill(a: *KiranAudio, v: *KiranVoice, c): i64 {
+    var to: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(a.one)));
+    var both = c < 0 && v.data.channels == 2;
+    if (c < 0 || c >= v.data.channels) { c = 0; }
+    var at: f64 = _kiran_sum64_f64(_kiran_voice_place(v));
+    for (var i = 0; i < a.buffer_size; i += 1) {
+        var x: f64 = at + f64_from(i) * v.pitch;
+        var whole: f64 = f64_floor(x);
+        var k = f64_to(whole);
+        var part: f64 = x - whole;
+        # At its own speed a sound is just what is in the file. Between two samples it goes along a smooth curve.
+        to[i] = _kiran_voice_between(v, k, part, c);
+        if (both == 1) { to[i] = (to[i] + _kiran_voice_between(v, k, part, 1)) * 0.5; }
+    }
+    return 0;
+}
+# What channel c is at sample k and a part of the way to the next.
+#must_use
+fn _kiran_voice_between(v: *KiranVoice, k, part: f64, c): f64 {
+    var y: f64 = _kiran_voice_sample(v, k, c);
+    if (part == 0.0) { return y; }
+    return f64_cubic(_kiran_voice_sample(v, k - 1, c), y, _kiran_voice_sample(v, k + 1, c),
+      _kiran_voice_sample(v, k + 2, c), part);
+}
+
+# Adds a block of a voice to the mix, going over to these volumes on the left and on the right. A voice begins with
+# them: what is loud from its first moment on, such as a blow, isn't softened. Nothing is worked out for what is
+# silent.
+fn _kiran_voice_mix(a: *KiranAudio, v: *KiranVoice, left: f64, right: f64): i64 {
+    if (v.begun == 0) {
+        v.left = left;
+        v.right = right;
+        v.begun = 1;
+    }
+    var some = v.left != 0.0 || v.right != 0.0 || left != 0.0 || right != 0.0;
+    var from_left: f64 = v.left;
+    var from_right: f64 = v.right;
+    v.left = left;
+    v.right = right;
+    if (some == 0) { return 0; }
+    a.heard = a.heard + 1;
+    if (v.synth != 0) { callptr(a.play, a, v); } else {
+        if (v.data == 0 || v.pitch == 0.0) { return 0; }
+        if (v.flat == 1 && v.data.channels == 2) {
+            _kiran_voice_fill(a, v, 1);
+            dhvani_buffer_add_into_ramp(a.right, a.one, from_right, right);
+            _kiran_voice_fill(a, v, 0);
+            dhvani_buffer_add_into_ramp(a.left, a.one, from_left, left);
+            return 1;
+        }
+        _kiran_voice_fill(a, v, -1);
+    }
+    dhvani_buffer_add_into_ramp(a.left, a.one, from_left, left);
+    dhvani_buffer_add_into_ramp(a.right, a.one, from_right, right);
+    return 1;
+}
+
+# Takes a voice on by a block. Returns 1, or 0 when it is at its end.
+fn _kiran_voice_on(a: *KiranAudio, v: *KiranVoice): i64 {
+    if (v.synth != 0) {
+        v.length = v.length - a.buffer_size;
+        return v.once == 0 || v.length > 0;
+    }
+    if (v.data == 0) { return 0; }
+    if (v.data.frames == 0) { return 0; }
+    var by: KiranWide;
+    var place: *KiranSum64 = _kiran_voice_place(v);
+    _kiran_wide_product_of(&by, f64_from(a.buffer_size), v.pitch);
+    _kiran_sum64_add(place, by.h);
+    _kiran_sum64_add(place, by.m);
+    var all: f64 = f64_from(v.data.frames);
+    if (_kiran_sum64_reaches(place, all) == 0) { return 1; }
+    if (v.looping == false) { return 0; }
+    # Whole rounds go. The nearest f64 can be one more than there are.
+    var rounds: f64 = f64_floor(_kiran_sum64_f64(place) / all);
+    if (_kiran_sum64_reaches(place, rounds * all) == 0) { rounds = rounds - 1.0; }
+    _kiran_sum64_take(place, rounds * all);
+    return 1;
+}
+
+# How fast a sound goes: as it says, up to 256 times, and not at all for what is no speed.
+#must_use
+fn _kiran_voice_speed(pitch: f32): f64 {
+    var x: f64 = f32_to(pitch);
+    if ((x > 0.0) == false) { return 0.0; }
+    if (x > 256.0) { return 256.0; }
+    return x;
+}
+
+# ── a block ────────────────────
+
+# Tells of a sound that can't be played.
+fn _kiran_audio_silent(path: Str, why: *KiranError): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::audio", "a sound can't be played");
+    _kiran_event_bytes(&e, "path", str_data(path), str_len(path));
+    _kiran_event_bytes(&e, "error", kiran_error_text(why), strlen(kiran_error_text(why)));
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Mixes what comes from files.
+fn _kiran_audio_files(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *KiranMixBusVolumes, k: *i64): i64 {
+    var q: KiranQuery;
+    var span: f64 = f64_from(a.buffer_size) / f64_from(a.sample_rate);
+    kiran_query<KiranSoundSource>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var s: *KiranSoundSource = kiran_query_get<KiranSoundSource>(&q);
+        var key = (_KIRAN_VOICE_FILE << 40) | kiran_entity_index(q.entity);
+        var v: *KiranVoice = _kiran_voice_seek(a, k, key, q.entity);
+        if (s.playing == false) {
+            if (v != 0) { _kiran_voice_end(a, k[0]); }
+            continue;
+        }
+        if (v != 0 && s.again) {
+            _kiran_voice_end(a, k[0]);
+            v = _kiran_voice(0);
+        }
+        if (v == 0) {
+            var d: *KiranSoundData = _kiran_audio_find(a, s.source);
+            var err: KiranError;
+            if (d == 0 || (d.samples == 0 && d.bad == 0)) {
+                var t, code = kiran_audio_load(a, s.source, &err);
+                d = _kiran_audio_find(a, s.source);
+                if (t == Err) {
+                    if (code == KIRAN_ERR_OUT_OF_MEMORY) { continue; }           # it is tried again with the next block
+                    _kiran_audio_silent(s.source, &err);
+                }
+            }
+            if (d.bad != 0) {
+                s.playing = false;
+                continue;
+            }
+            v = _kiran_voice_new(a, k[0], key, q.entity);
+            if (v == 0) { continue; }
+            v.data = d;
+            s.again = false;
+        }
+        v.pitch = _kiran_voice_speed(s.pitch);
+        v.looping = s.looping;
+        var before: f64 = f32_to(s.fade);
+        if (s.fade != 1.0 || s.fading_out) { _kiran_sound_fade(s, span, f32_to(s.fade_time)); }
+        var loud: f64 = f32_to(s.volume) * f32_to(kiran_bus_effective(buses, s.bus)) * f32_to(a.master_volume);
+        var to: f64[2];
+        _kiran_ears_hear(w, ears, q.entity, s.spatial, f32_to(s.max_distance), loud * f32_to(s.fade), &to);
+        if (v.begun == 0 && before != f32_to(s.fade)) {
+            # It begins as loud as it was faded in, and goes from there.
+            var from: f64[2];
+            _kiran_ears_hear(w, ears, q.entity, s.spatial, f32_to(s.max_distance), loud * before, &from);
+            v.left = from[0];
+            v.right = from[1];
+            v.begun = 1;
+        }
+        v.flat = s.spatial == false;
+        _kiran_voice_mix(a, v, to[0], to[1]);
+        if (_kiran_voice_on(a, v) == 0) {
+            s.playing = false;
+            vec_remove(a.voices, k[0]);
+            _kiran_voice_free(a, v);
+            continue;
+        }
+        # One that was faded out is silent at the end of this block already.
+        k[0] = k[0] + 1;
+    }
+    return 0;
+}
+
+# Mixes what is over, once more and down to silence; and what is heard once, until it is over.
+fn _kiran_audio_tails(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars): i64 {
+    var kept = 0;
+    for (var i = 0; i < vec_len(a.tails); i += 1) {
+        var v: *KiranVoice = _kiran_voice(vec_get(a.tails, i));
+        var goes = 0;
+        if (v.once == 1) {
+            var to: f64[2];
+            to[0] = v.left;
+            to[1] = v.right;
+            # When its entity is gone it stays where that was.
+            if (kiran_is_alive(w, v.entity) == 1) { _kiran_ears_hear(w, ears, v.entity, 1, v.most, v.loud, &to); }
+            _kiran_voice_mix(a, v, to[0], to[1]);
+            goes = _kiran_voice_on(a, v);
+        } elif (v.begun == 1) { _kiran_voice_mix(a, v, 0.0, 0.0); }
+        if (goes == 1) {
+            vec_set(a.tails, kept, v);
+            kept = kept + 1;
+        } else { _kiran_voice_free(a, v); }
+    }
+    return vec_truncate(a.tails, kept);
+}
+
+# Makes the next block, into `ready`.
+fn _kiran_audio_block(w: *KiranWorld, a: *KiranAudio): i64 {
+    var ears: KiranEars;
+    _kiran_ears_find(w, a, &ears);
+    var own: KiranMixBusVolumes;
+    var buses: *KiranMixBusVolumes = kiran_resource<KiranMixBusVolumes>(w);
+    if (buses == 0) {
+        kiran_bus_init(&own);
+        buses = &own;
+    }
+    dhvani_buffer_clear(a.left);
+    dhvani_buffer_clear(a.right);
+    a.heard = 0;
+    var k: i64[1];
+    k[0] = 0;
+    _kiran_audio_files(w, a, &ears, buses, &k);
+    if (a.make != 0) { callptr(a.make, w, a, &ears, buses, &k); }
+    while (k[0] < vec_len(a.voices)) { _kiran_voice_end(a, k[0]); }
+    _kiran_audio_tails(w, a, &ears);
+    var left: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(a.left)));
+    var right: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(a.right)));
+    var buffer = a.both;
+    var both: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
+    for (var i = 0; i < a.buffer_size; i += 1) {
+        both[2 * i] = left[i];
+        both[2 * i + 1] = right[i];
+    }
+    if (a.processor != 0) {
+        dhvani_input_graph_node_push(a.input, buffer);
+        var changed = dhvani_graph_proc_process(a.processor);
+        if (changed != 0) { buffer = changed; }
+    }
+    dhvani_lim_process(a.limiter, buffer);
+    both = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
+    for (var i = 0; i < 2 * a.buffer_size; i += 1) { a.ready[i] = f32_from(both[i]); }
+    a.waiting = a.buffer_size;
+    return dhvani_clock_advance(a.clock, a.buffer_size);
+}
+
+# Makes the next `frames` frames of a world's sound: two f32s for each at `out`, left and right, from -1 to 1. Call it
+# as often as sound is needed; how many frames one asks for at a time changes nothing in them. Whatever plays goes on
+# meanwhile, fades fade, and `playing` goes off at the end of a sound.
+#
+# `Ok` with how many sounds are heard at the end of it, or `Err` without kiran_audio_start. A file that can't be read
+# is told in the log, and its sound stops; kiran_audio_load says why. Without memory a sound begins later.
+fn kiran_audio_render(w: *KiranWorld, out: *f32, frames, err: *KiranError): Result {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    var done = 0;
+    while (done < frames) {
+        if (a.waiting == 0) { _kiran_audio_block(w, a); }
+        var n = frames - done;
+        if (n > a.waiting) { n = a.waiting; }
+        memcpy(out + 2 * done, a.ready + 2 * (a.buffer_size - a.waiting), 2 * n * sizeof(f32));
+        a.waiting = a.waiting - n;
+        done = done + n;
+    }
+    return Ok(a.heard);
+}
+
+# ── sounds in scenes ────────────────────
+
+# Does for kiran_scene_handle what there is to do for the sound of an entity. All that the game has made of it stays,
+# and whether it plays. One that is new and loops begins to play (the maintainer, 2026-12-30).
+fn _kiran_audio_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranSoundDef = one.def.sound;
+    if (d == 0) {
+        kiran_remove<KiranSoundSource>(w, one.entity, _kiran_as<KiranSoundSource>(0));
+        return 0;
+    }
+    var s: *KiranSoundSource = kiran_get<KiranSoundSource>(w, one.entity);
+    if (s != 0) {
+        var other = str_len(s.source) != str_len(d.source);
+        if (other == 0) { other = memeq(str_data(s.source), str_data(d.source), str_len(d.source)) == 0; }
+        if (other == 1 && kiran_sound_source(s, d.source) == 0) {
+            var t, code = _kiran_fail_memory(err);
+            return code;
+        }
+        s.volume = d.volume;
+        s.spatial = d.spatial == 1;
+        s.looping = d.looping == 1;
+        return 0;
+    }
+    var made: KiranSoundSource;
+    if (kiran_sound_init(&made, d.source) == 0) {
+        var t, code = _kiran_fail_memory(err);
+        return code;
+    }
+    made.volume = d.volume;
+    made.spatial = d.spatial == 1;
+    made.looping = d.looping == 1;
+    if (made.looping) { kiran_sound_play(&made); }
+    var t, v = kiran_set(w, one.entity, &made, err);
+    if (t == Err) {
+        kiran_sound_drop(&made);
+        return v;
+    }
+    return 0;
+}
+
+# Says for kiran_scene_handle_saving what the sound of an entity is by now.
+fn _kiran_audio_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var s: *KiranSoundSource = kiran_get<KiranSoundSource>(w, one.entity);
+    one.def.sound = _kiran_sound_def(0);
+    if (s == 0) { return 0; }
+    var d: *KiranSoundDef = _kiran_sound_def(alloc_via(one.al, sizeof(KiranSoundDef)));
+    if (d == 0) {
+        var t, code = _kiran_fail_memory(err);
+        return code;
+    }
+    d.source = s.source;
+    d.volume = s.volume;
+    d.spatial = s.spatial;
+    d.looping = s.looping;
+    one.def.sound = d;
+    return 0;
+}
+
+# Lets a world be heard, with so many frames in a second: it gets a KiranAudio, and the sounds of scenes that are
+# spawned from now on become KiranSoundSources, of which those that loop play at once. `Ok` with the KiranAudio.
+fn kiran_audio_start(w: *KiranWorld, sample_rate, err: *KiranError): Result {
+    var a: KiranAudio;
+    kiran_audio_init(&a, sample_rate, err)?;
+    var t, v = kiran_set_resource(w, &a, err);
+    if (t == Err) {
+        kiran_audio_drop(&a);
+        return Err(v);
+    }
+    kiran_scene_handle(w, KIRAN_SCENE_SOUND, &_kiran_audio_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_SOUND, &_kiran_audio_saved, err)?;
+    return Ok(v);
+}

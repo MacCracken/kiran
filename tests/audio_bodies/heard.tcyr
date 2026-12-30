@@ -1,0 +1,149 @@
+# heard.tcyr — physics and sound in one world: collisions that are heard, and scenes that have both.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var roots = 0;
+
+# A new world in which bodies fall and are heard.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_physics_start(world, 0, err);
+    var a = t == Ok;
+    t, v = kiran_audio_start(world, 8000, err);
+    a = a && t == Ok;
+    t, v = kiran_audio_hear_bodies(world, err);
+    var events: KiranEvents;
+    a = a && t == Ok && kiran_events_init(&events) == 1;
+    t, v = kiran_set_resource(world, &events, err);
+    return a && t == Ok;
+}
+# Loads a scene in TOML.
+fn load(text: cstring): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+# Spawns it.
+fn spawn(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    roots = v;
+    return t == Ok;
+}
+# Brings the world in line with it.
+fn update(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    return t == Ok;
+}
+# Root i, and its sound.
+fn root(i): i64 { return vec_get(roots, i); }
+# See root.
+fn sound(i): *KiranSoundSource { return kiran_get<KiranSoundSource>(world, root(i)); }
+
+# A ball that falls onto a floor.
+fn test_bump() {
+    test_group("who bumps into somebody");
+    assert(new_world() == 1, "a world with both");
+    spawn("name = \"S\"\n[[entities]]\nname = \"Floor\"\n"
+      + "physics = { body_type = \"static\", collider = { shape = \"box\", "
+      + "half_extents = [5.0, 1.0, 5.0] } }\n[[entities]]\nname = \"Ball\"\nposition = [0.0, 2.0, 0.0]\n"
+      + "sound = { source = \"none.wav\" }\nphysics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n");
+    var bump: KiranSoundTrigger;
+    var u = kiran_trigger_on_collision(&bump, str_from("bump.wav"));
+    bump.volume = 0.25;
+    var t, v = kiran_set(world, root(1), &bump, err);
+    var off = 0;
+    var steps = 0;
+    while (off == 0 && steps < 120) {
+        t, v = kiran_physics_step(world, err);
+        t, off = kiran_sound_triggers(world, err);
+        steps = steps + 1;
+    }
+    assert(off == 1 && steps > 5 && sound(1).playing == true && sound(1).volume == 0.25
+      && str_eq_cstr(sound(1).source, "bump.wav") == 1, "is heard");
+    var c: *KiranCollision = kiran_drained<KiranCollision>(kiran_resource_mut<KiranEvents>(world), 0);
+    assert(c != 0 && c.kind == KIRAN_COLLISION_STARTED, "and others can still see it");
+    # The floor hears when somebody leaves it.
+    var away: KiranSoundTrigger;
+    var left: KiranSoundSource;
+    u = kiran_trigger_on_parting(&away, str_from("away.wav")) & kiran_sound_init(&left, str_from("none.wav"));
+    t, v = kiran_set(world, root(0), &away, err);
+    t, v = kiran_set(world, root(0), &left, err);
+    t, v = kiran_despawn(world, root(1), err);
+    t, v = kiran_physics_step(world, err);
+    t, off = kiran_sound_triggers(world, err);
+    assert(u == 1 && off == 1 && sound(0).playing == true && str_eq_cstr(sound(0).source, "away.wav") == 1,
+      "one who has gone is missed");
+}
+
+# rust src/reload.rs: diff_covers_physics_and_sound
+fn test_changed() {
+    test_group("a scene that changes");
+    new_world();
+    var plain = "name = \"S\"\n[[entities]]\nname = \"A\"\n";
+    var full = "name = \"S\"\n[[entities]]\nname = \"A\"\nposition = [0.0, 9.0, 0.0]\n"
+        + "sound = { source = \"a.wav\", volume = 0.5 }\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n";
+    spawn(plain);
+    update(full);
+    sound(0).playing = true;
+    update(full);
+    var p: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, root(0));
+    assert(kiran_physics_count(kiran_resource_mut<KiranPhysics>(world)) == 1 && p.position[1] == 9.0
+      && sound(0).playing == true && sound(0).volume == 0.5, "a body and a sound, which goes on playing");
+    update(plain);
+    assert(kiran_physics_count(kiran_resource_mut<KiranPhysics>(world)) == 0 && sound(0) == 0, "and neither");
+    var mine: KiranSoundSource;
+    var u = kiran_sound_init(&mine, str_from("mine.wav"));
+    var t, v = kiran_set(world, root(0), &mine, err);
+    update(plain);
+    assert(u == 1 && t == Ok && sound(0) != 0, "what the game has added stays");
+}
+
+# rust src/scene.rs: save_keeps_physics_and_sound
+fn test_saved() {
+    test_group("what is saved");
+    var text = "name = \"Things\"\n[[entities]]\nname = \"Ball\"\nposition = [0, 0, 0]\n"
+        + "sound = { source = \"ball.wav\", volume = 0.5, spatial = false, looping = true }\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.75 } }\n"
+        + "[[entities]]\nname = \"Floor\"\nposition = [0, 0, 0]\n"
+        + "physics = { body_type = \"static\", collider = { shape = \"box\", "
+        + "half_extents = [5.0, 1.0, 5.0] } }\n[[entities]]\nname = \"Lift\"\nposition = [0, 0, 0]\n"
+        + "physics = { body_type = \"kinematic\", "
+        + "collider = { shape = \"capsule\", radius = 0.5, half_height = 1.0 } }\n[[entities]]\n"
+        + "name = \"Edge\"\nposition = [0, 0, 0]\n"
+        + "physics = { body_type = \"static\", collider = { shape = \"segment\", point_a = [0.0, 0.0, 0.0], "
+        + "point_b = [3.0, 0.0, 0.0] } }\n";
+    new_world();
+    spawn(text);
+    var t, v = kiran_scene_save(world, roots, str_from("Things"), KIRAN_SCENE_TOML, default_alloc(), err);
+    var got: Str = v;
+    var s: *KiranSceneDef = load(text);
+    var u, w = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(t == Ok && u == Ok && str_eq(got, _kiran_as<Str>(w)) == 1, "bodies and sounds");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_bump();
+    test_changed();
+    test_saved();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

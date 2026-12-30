@@ -539,6 +539,21 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         Q x = a[0].q, m = a[1].q;
         out(m <= 0 ? Q(0) : x >= m ? Q(1) : x <= -m ? Q(-1) : Q(x / m));
     }},
+    {"sound.sides", [](const Args &a, Out &out) {
+        // By angles: how far round it is from straight ahead, halved, and the sine and cosine of that and 45 degrees.
+        V way = minus(three(a, 6), three(a, 0)), right = three(a, 3);
+        R far = Sqrt(dot(way, way)), length = Sqrt(dot(right, right)), side = dot(way, right), m = a[9].r;
+        if (m <= R(0) || m <= far) { out(Q(0)); out(Q(0)); return; }
+        R ahead = 0;
+        if (!zero(length)) {
+            R from = far < R(1) ? length : R(far * length), up = R(from * from) - side * side;
+            mpfr_atan2(ahead.v, side.v, Sqrt(up < R(0) ? R(0) : up).v, MPFR_RNDN);
+        }
+        R turn = (Pi() / R(2) + ahead) / R(2), gain = (m - far) / m;
+        // Straight to one side nothing is left but the last of the digits.
+        auto none = [](const R &x) { return !zero(x) && mpfr_get_exp(x.v) < -4000 ? R(0) : x; };
+        out(none(gain * Cos(turn))); out(none(gain * Sin(turn)));
+    }},
     {"sound.effective", [](const Args &a, Out &out) { out(Q(a[1].q * a[0].q)); }},
     {"acoustics.speed_of_sound", [](const Args &a, Out &out) { out(Q((dec("331300", "1") + Q(606) * a[0].q) / 1000)); }},
     {"acoustics.doppler", [](const Args &a, Out &out) {

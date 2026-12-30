@@ -587,6 +587,23 @@ def _(x, most):
     return [limited(x / most, Q(-1), Q(1)) if most > 0 else Q(0)]
 
 
+@ref("sound.sides", "the port: how loud a sound is on the left and on the right: ears, what is right for them, the sound, how far it reaches", "10f", "2d")
+def _(*a):
+    ears, right, at, most = a[:3], a[3:6], a[6:9], a[9]
+    way = [x - y for x, y in zip(at, ears)]
+    far, length, side = dot(way, way), dot(right, right), dot(way, right)
+    if most <= 0 or far >= most * most:
+        return [Q(0), Q(0)]
+    gain = 1 - sqrt(far) / most
+    if not length:
+        return [gain * sqrt(Q(1, 2))] * 2
+    # s = side / (the longer of the way and a metre), and 1 - s and 1 + s as (m² - side²) / (m · (m ± side)).
+    m2 = length * max(far, Q(1))
+    m = sqrt(m2)
+    small, large = sqrt((m2 - side * side) / (2 * m * (m + abs(side)))), sqrt((m + abs(side)) / (2 * m))
+    return [gain * small, gain * large] if side >= 0 else [gain * large, gain * small]
+
+
 @ref("sound.effective", "MixBusVolumes::effective", "2f", "f")
 def _(bus, master):
     return [bus * master]

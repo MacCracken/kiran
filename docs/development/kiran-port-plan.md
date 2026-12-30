@@ -258,7 +258,10 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-fluid-bodies` | new: things that float | `kiran-fluids`, and `kiran-physics` or `kiran-physics-3d` |
 | `kiran-navigation` | `navigation` | the core, and raasta |
 | `kiran-navigation-bodies` | new: people who walk as bodies | `kiran-navigation`, and `kiran-physics` or `kiran-physics-3d` |
-| `kiran-audio` (with acoustics) | `audio` | dhvani, naad, shravan, goonj, garjan, ghurni; for these abaco and sankoch |
+| `kiran-audio` | `audio` | the core, abaco and dhvani-core |
+| `kiran-audio-files` | `audio` | `kiran-audio`, sankoch-zlib and shravan |
+| `kiran-audio-made` | `audio` | `kiran-audio`, goonj, naad, garjan and ghurni |
+| `kiran-audio-bodies` | `audio` | `kiran-audio`, and `kiran-physics` or `kiran-physics-3d` |
 | `kiran-voice` | `voice` | svara, shabda, prani; for these naad, goonj, varna, shabdakosh |
 | `kiran-media` | `media` | nothing (D15) |
 | `kiran-rendering` | `rendering` | soorat, prakash, ranga; mabda 4.5.4 |
@@ -387,7 +390,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a room of any shape has the reverberation of the volume it encloses, and a sound source and a voice play in it.
 
-- [ ] **7.1 Audio.** Also the sounds of `diff_covers_physics_and_sound` and `save_keeps_physics_and_sound`, whose bodies are ported in 6.1. *C8, C20, C66, C74*
+- [x] **7.1 Audio** (2026-12-30): `dist/kiran-audio.cyr`, which makes the finished sound of a world, left and right; and beside it `kiran-audio-files`, sounds from files, `kiran-audio-made`, weather and machines, and `kiran-audio-bodies`, collisions that are heard ([ADR 016](../adr/016-sound-that-is-finished.md)). *C8, C20, C66, C74, C87 to C89*
 - [ ] **7.2 Acoustics.** *C3, C23, C56, C59 to C65*
 - [ ] **7.3 Voice.**
 - [ ] **7.4 Media**: `MediaSource` and `PlaybackState`, without tarang (D15). It needs only M5.
@@ -465,7 +468,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L7 | majra | **The relay on Windows**, as a bundle without the three modules that need a futex | 9.1 | done 2026-12-29: 2.13.2 has `dist/majra-relay.cyr`, and `multiplayer` compiles on all three targets |
 | L8 | hisab | A small bundle for vectors and matrices. All of hisab is 4.4 MB, a sixth of what a program may have, and every feature brings it | after 2.0.0 | hisab has an issue on the f32 vectors, written but not committed |
 | L15 | bhava | A mood that doesn't drift: it is kept in f32 and multiplied each frame, 136 ulp off after 600 frames (C69, C70). Each single step is within the limit | 10.2 | listed; the maintainer decides |
-| L16 | shravan | **Sound files on Windows**: it calls `is_err`, which the stdlib doesn't have there, so a program that reaches a codec is refused; and its AAC encoder reads past a table, which ends the program there | 7.1 | filed 2026-12-29 in shravan's `docs/development/issues/`; the maintainer decides when |
+| L16 | shravan | **Sound files on Windows**: it calls `is_err`, which the stdlib doesn't have there, so a program that reaches a codec is refused; and its AAC encoder reads past a table, which ends the program there | 7.1 | filed 2026-12-29 in shravan's `docs/development/issues/`; the maintainer decides when. Until then `src/sound_files.cyr` has an `is_err` for Windows, with which reading and writing work there; kiran doesn't write AAC |
 | L17 | ganita | Public names for the triple-double steps below its correctly rounded functions. kiran's `src/wide.cyr` and badal call them by their private ones (`_gcr_td_mul` and others; since phase 5.2 also those for sines and exponentials, `_gcr_sc_acc_td` and `_gcr_expm1_td`), which a release may rename; the build would then fail | nothing | not filed: ganita is part of the stdlib, so it is for the discussion of L4 |
 | L18 | bayan | Its strict TOML reader keeps the f64 of a number and not where its text stands, as its JSON reader does, so an f32 would be rounded twice (C25); and a public name for its check of UTF-8, which kiran's `src/scene.cyr` calls by the private one, `_jp_utf8_bad`. Stand-in: the simple reader is asked for the digits, in the rare case that they matter | nothing | not filed: bayan is part of the stdlib, so it is for the discussion of L4 |
 | L19 | ganita | Exact running sums. kiran's `src/sum.cyr` is mathematics that knows nothing of games, and other libraries can use it as well. Once a toolchain that kiran is pinned to carries ganita's, `sum.cyr` goes. Since phase 5.2 the same holds for `src/exact.cyr`, products and sums of f32s without any error, which isn't in the issue there yet. hisab has such sums for itself, for four products at most (`_m4_xsum`) | nothing | filed 2026-12-29 at the maintainer's word, in ganita's `docs/development/issues/2026-12-29-exact-running-sums.md`, with `sum.cyr` to begin from |
@@ -482,6 +485,11 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L30 | pravash | A step for water with air above it. In `PvSphSolver.step` a drop that is thinner than water at rest has a pressure below 0 and pulls the others, so that the drops of a tap pull each other up to 50 m/s. A setting that ends the pressure at 0 would do. `_kiran_fluid_free_step` is the same step with that, made of pravash's private parts, and as fast | nothing | not filed; the maintainer decides when |
 | L31 | pravash | Walls that count. To the solver a wall is empty space, so drops crowd at it, and a pool settles by one or two rows of drops. Drops in the wall, or a density that knows of it (Akinci and others, 2012), would do | nothing | not filed; the maintainer decides when |
 | L32 | raasta | A public call that appends to a `RaastaBuf`. raasta gives its lists out as these and takes them back, but puts something into one only by the private `_raasta_buf_append`, which kiran uses for paths | nothing | not filed; the maintainer decides when |
+| L33 | dhvani, garjan, ghurni, shravan, and cyrius | Memory that can be given back. The four ask `alloc()`, which keeps everything. kiran leads that into an arena for each sound (`_kiran_heap_open`), but the stdlib does so only until the program's first thread is started, after which all of it is lost, and it keeps 96 bytes of each arena in any case. A constructor that takes an allocator, as hisab's have it, or a scope for one thread would do | nothing | not filed; the maintainer decides when |
+| L34 | cyrius | **`dce = true` refuses a program with dhvani on x86_64**: "dead-code elimination corrupted 3 live function bodies". Nothing is corrupted. `wp_compact` in `src/common/ir.cyr` keeps the jump tables of functions that it has taken out, and `_fx_audit_live` then finds these numbers inside functions that have moved there. Dropping the tables of what is gone would do; without them every function passes. Other targets build | nothing: such a program is built with `CYRIUS_DCE=0` and carries 5 MB that it doesn't use | not filed; the maintainer decides when |
+| L35 | naad, garjan | The same bits on ARM. 5 of 47 sounds differ there in the last digit of an f64 (rain at its strongest, thunder, two kinds of water, footsteps on sand), as `f64_exp` does. ganita's correctly rounded one would do | nothing | not filed; the maintainer decides when |
+| L36 | shravan | Constants that set themselves up. Until somebody calls `shravan_init_constants()`, WAV and FLAC files are read and written as silence, and it says that all is well. Its other tables are made when they are first needed | nothing: kiran calls it | not filed; the maintainer decides when |
+| L37 | shravan | **Vorbis**, which most `.ogg` files of games have. Only those with Opus are read; the others are told to be of no kind that can be read | such files have to be converted | not filed; the maintainer decides when |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

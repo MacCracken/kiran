@@ -24,7 +24,7 @@
 | 6.2, done | 2 of 2 |  |  |  |  |
 | 6.3, done | 21 of 21 | 21 of 21 |  |  |  |
 | 6.4, done | 12 of 12 | 8 of 8 |  |  |  |
-| 7.1 | 0 of 31 | 0 of 69 |  |  |  |
+| 7.1, done | 31 of 31 | 69 of 69 |  |  |  |
 | 7.2 | 0 of 22 | 0 of 40 |  |  |  |
 | 7.3 | 0 of 11 | 0 of 19 |  |  |  |
 | 7.4 | 0 of 5 | 0 of 9 |  |  |  |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 62 of 119 | 0 of 8 |  |
-| **All** | 491 of 751 | 494 of 897 | 62 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 522 of 751 | 563 of 897 | 62 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -164,36 +164,36 @@
 | `src/astronomy.rs` | `weather_as_component` | 10.4 |  |
 | `src/astronomy.rs` | `doc 159` | 10.4 |  |
 | `src/astronomy.rs` | `doc 260` | 10.4 |  |
-| `src/audio.rs` | `sound_source_builder` | 7.1 |  |
-| `src/audio.rs` | `sound_source_non_spatial` | 7.1 |  |
-| `src/audio.rs` | `sound_source_default` | 7.1 |  |
-| `src/audio.rs` | `sound_trigger_collision` | 7.1 |  |
-| `src/audio.rs` | `sound_trigger_action` | 7.1 |  |
-| `src/audio.rs` | `audio_engine_defaults` | 7.1 |  |
-| `src/audio.rs` | `audio_engine_set_listener` | 7.1 |  |
-| `src/audio.rs` | `audio_engine_advance` | 7.1 |  |
-| `src/audio.rs` | `spatial_gain_calculation` | 7.1 |  |
-| `src/audio.rs` | `spatial_pan_calculation` | 7.1 |  |
-| `src/audio.rs` | `sound_source_serde_roundtrip` | 7.1 |  |
-| `src/audio.rs` | `action_event_triggers_sound` | 7.1 |  |
-| `src/audio.rs` | `sound_source_as_component` | 7.1 |  |
-| `src/audio.rs` | `action_trigger_updates_source_path` | 7.1 |  |
-| `src/audio.rs` | `wrong_action_does_not_trigger` | 7.1 |  |
-| `src/audio.rs` | `audio_listener_component` | 7.1 |  |
-| `src/audio.rs` | `sound_trigger_serde_roundtrip` | 7.1 |  |
-| `src/audio.rs` | `spatial_gain_negative_distance` | 7.1 |  |
-| `src/audio.rs` | `mix_bus_defaults` | 7.1 |  |
-| `src/audio.rs` | `mix_bus_set_get` | 7.1 |  |
-| `src/audio.rs` | `mix_bus_effective_volume` | 7.1 |  |
-| `src/audio.rs` | `mix_bus_mute` | 7.1 |  |
-| `src/audio.rs` | `mix_bus_clamp` | 7.1 |  |
-| `src/audio.rs` | `mix_bus_serde` | 7.1 |  |
-| `src/audio.rs` | `fade_out_reaches_silence_and_stops` | 7.1 |  |
-| `src/audio.rs` | `fade_accepts_odd_durations` | 7.1 |  |
-| `src/audio.rs` | `loaded_sound_source_is_audible` | 7.1 |  |
-| `src/audio.rs` | `trigger_restores_faded_source` | 7.1 |  |
-| `src/audio.rs` | `nan_volume_and_distance` | 7.1 |  |
-| `src/audio.rs` | `play_restarts_after_fade_out` | 7.1 |  |
+| `src/audio.rs` | `sound_source_builder` | 7.1 | `tests/audio/sounds.tcyr:15` |
+| `src/audio.rs` | `sound_source_non_spatial` | 7.1 | `tests/audio/sounds.tcyr:15` |
+| `src/audio.rs` | `sound_source_default` | 7.1 | `tests/audio/sounds.tcyr:15` |
+| `src/audio.rs` | `sound_trigger_collision` | 7.1 | `tests/audio/sounds.tcyr:180` |
+| `src/audio.rs` | `sound_trigger_action` | 7.1 | `tests/audio/sounds.tcyr:180` |
+| `src/audio.rs` | `audio_engine_defaults` | 7.1 | `tests/audio/mix.tcyr:80` |
+| `src/audio.rs` | `audio_engine_set_listener` | 7.1 | `tests/audio/mix.tcyr:80` |
+| `src/audio.rs` | `audio_engine_advance` | 7.1 | `tests/audio/mix.tcyr:80` |
+| `src/audio.rs` | `spatial_gain_calculation` | 7.1 | `tests/audio/sounds.tcyr:90` |
+| `src/audio.rs` | `spatial_pan_calculation` | 7.1 | `tests/audio/sounds.tcyr:90` |
+| `src/audio.rs` | `sound_source_serde_roundtrip` | 7.1 | `tests/audio/sounds.tcyr:273` |
+| `src/audio.rs` | `action_event_triggers_sound` | 7.1 | `tests/audio/sounds.tcyr:180` |
+| `src/audio.rs` | `sound_source_as_component` | 7.1 | `tests/audio/sounds.tcyr:181` |
+| `src/audio.rs` | `action_trigger_updates_source_path` | 7.1 | `tests/audio/sounds.tcyr:182` |
+| `src/audio.rs` | `wrong_action_does_not_trigger` | 7.1 | `tests/audio/sounds.tcyr:182` |
+| `src/audio.rs` | `audio_listener_component` | 7.1 | `tests/audio/sounds.tcyr:183` |
+| `src/audio.rs` | `sound_trigger_serde_roundtrip` | 7.1 | `tests/audio/sounds.tcyr:273` |
+| `src/audio.rs` | `spatial_gain_negative_distance` | 7.1 | `tests/audio/sounds.tcyr:90` |
+| `src/audio.rs` | `mix_bus_defaults` | 7.1 | `tests/audio/sounds.tcyr:110` |
+| `src/audio.rs` | `mix_bus_set_get` | 7.1 | `tests/audio/sounds.tcyr:110` |
+| `src/audio.rs` | `mix_bus_effective_volume` | 7.1 | `tests/audio/sounds.tcyr:110` |
+| `src/audio.rs` | `mix_bus_mute` | 7.1 | `tests/audio/sounds.tcyr:110` |
+| `src/audio.rs` | `mix_bus_clamp` | 7.1 | `tests/audio/sounds.tcyr:110` |
+| `src/audio.rs` | `mix_bus_serde` | 7.1 | `tests/audio/sounds.tcyr:273` |
+| `src/audio.rs` | `fade_out_reaches_silence_and_stops` | 7.1 | `tests/audio/sounds.tcyr:40` |
+| `src/audio.rs` | `fade_accepts_odd_durations` | 7.1 | `tests/audio/sounds.tcyr:40` |
+| `src/audio.rs` | `loaded_sound_source_is_audible` | 7.1 | `tests/audio/sounds.tcyr:274` |
+| `src/audio.rs` | `trigger_restores_faded_source` | 7.1 | `tests/audio/sounds.tcyr:182` |
+| `src/audio.rs` | `nan_volume_and_distance` | 7.1 | `tests/audio/sounds.tcyr:91` |
+| `src/audio.rs` | `play_restarts_after_fade_out` | 7.1 | `tests/audio/sounds.tcyr:40` |
 | `src/biology.rs` | `physiology_builder` | 10.3 |  |
 | `src/biology.rs` | `microbe_builder` | 10.3 |  |
 | `src/biology.rs` | `metabolic_homeostasis` | 10.3 |  |
@@ -539,7 +539,7 @@
 | `src/reload.rs` | `diff_resolves_prefabs` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_covers_children_and_keeps_runtime_ones` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_matches_repeated_names_in_order` | 4.3 | `tests/scene_update.tcyr:138` |
-| `src/reload.rs` | `diff_covers_physics_and_sound` | 6.1 | `tests/physics/scenes.tcyr:279` |
+| `src/reload.rs` | `diff_covers_physics_and_sound` | 6.1 | `tests/audio_bodies/heard.tcyr:88` |
 | `src/reload.rs` | `watcher_sees_older_replacement` | 4.3 | `tests/watch.tcyr:56` |
 | `src/reload.rs` | `reload_replaces_whole_scene` | 4.3 | `tests/reload.tcyr:62` |
 | `src/reload.rs` | `failed_first_load_is_not_watched` | 4.3 | `tests/reload.tcyr:87` |
@@ -551,7 +551,7 @@
 | `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 | `tests/physics/scenes.tcyr:279` |
 | `src/reload.rs` | `entities_below_a_despawned_one_are_replaced` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_accepts_repeated_and_nested_entries` | 4.3 | `tests/scene_update.tcyr:211` |
-| `src/reload.rs` | `diff_keeps_unchanged_sounds` | 7.1 |  |
+| `src/reload.rs` | `diff_keeps_unchanged_sounds` | 7.1 | `tests/audio/scenes.tcyr:68` |
 | `src/render.rs` | `camera_default_matrices` | 5.2 | `tests/camera.tcyr:35` |
 | `src/render.rs` | `camera_view_projection` | 5.2 | `tests/camera.tcyr:64` |
 | `src/render.rs` | `null_renderer_lifecycle` | 5.2 | `tests/render.tcyr:82` |
@@ -645,7 +645,7 @@
 | `src/scene.rs` | `instance_scene_with_dead_parent_spawns_nothing` | 4.2 | `tests/spawn.tcyr:377` |
 | `src/scene.rs` | `save_keeps_children_once` | 4.3 | `tests/scene_save.tcyr:160` |
 | `src/scene.rs` | `save_uses_transform_without_position` | 4.3 | `tests/scene_save.tcyr:179` |
-| `src/scene.rs` | `save_keeps_physics_and_sound` | 6.1 | `tests/physics/scenes.tcyr:367` |
+| `src/scene.rs` | `save_keeps_physics_and_sound` | 6.1 | `tests/audio_bodies/heard.tcyr:112` |
 | `src/scene.rs` | `validate_scene_lists_mistakes` | 4.2 | `tests/scene_check.tcyr:42` |
 | `src/scene.rs` | `scene_file_errors_name_the_file` | 4.2 | `tests/scene.tcyr:728` |
 | `src/scene.rs` | `save_covers_every_listed_live_entity` | 4.3 | `tests/scene_save.tcyr:199` |
@@ -886,7 +886,7 @@
 | `src/animation.rs` | `AnimTransition::json` | 5.3 | `src/animation.cyr:26` |
 | `src/animation.rs` | `AnimState` | 5.3 | `src/animation.cyr:43` |
 | `src/animation.rs` | `AnimState::default` | 5.3 | `src/animation.cyr:60` |
-| `src/animation.rs` | `AnimState::json` | 5.3 | `src/animation.cyr:411` |
+| `src/animation.rs` | `AnimState::json` | 5.3 | `src/animation.cyr:403` |
 | `src/animation.rs` | `AnimState::new` | 5.3 | `src/animation.cyr:60` |
 | `src/animation.rs` | `AnimState::add_node` | 5.3 | `src/animation.cyr:131` |
 | `src/animation.rs` | `AnimState::add_transition` | 5.3 | `src/animation.cyr:173` |
@@ -971,75 +971,75 @@
 | `src/astronomy.rs` | `WeatherZone::with_humidity` | 10.4 |  |
 | `src/astronomy.rs` | `WeatherZone::with_wind` | 10.4 |  |
 | `src/astronomy.rs` | `WeatherZone::with_condition` | 10.4 |  |
-| `src/audio.rs` | `SoundSource` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::json` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::default` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::new` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::with_volume` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::with_looping` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::non_spatial` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::with_max_distance` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::with_pitch` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::with_bus` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::fade_in` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::play` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::fade_out` | 7.1 |  |
-| `src/audio.rs` | `SoundSource::step_fade` | 7.1 |  |
-| `src/audio.rs` | `SoundPool` | 7.1 |  |
-| `src/audio.rs` | `SoundPool::new` | 7.1 |  |
-| `src/audio.rs` | `SoundPool::try_play` | 7.1 |  |
-| `src/audio.rs` | `SoundPool::release` | 7.1 |  |
-| `src/audio.rs` | `SoundPool::is_full` | 7.1 |  |
-| `src/audio.rs` | `AudioListener` | 7.1 |  |
-| `src/audio.rs` | `AudioListener::default` | 7.1 |  |
-| `src/audio.rs` | `TriggerKind` | 7.1 |  |
-| `src/audio.rs` | `TriggerKind::json` | 7.1 |  |
-| `src/audio.rs` | `SoundTrigger` | 7.1 |  |
-| `src/audio.rs` | `SoundTrigger::json` | 7.1 |  |
-| `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 |  |
-| `src/audio.rs` | `SoundTrigger::on_action` | 7.1 |  |
-| `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::new` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::listener` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::graph` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::advance` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 |  |
-| `src/audio.rs` | `AudioEngine::default` | 7.1 |  |
-| `src/audio.rs` | `MixBus` | 7.1 |  |
-| `src/audio.rs` | `MixBus::default` | 7.1 |  |
-| `src/audio.rs` | `MixBus::json` | 7.1 |  |
-| `src/audio.rs` | `MixBusVolumes` | 7.1 |  |
-| `src/audio.rs` | `MixBusVolumes::default` | 7.1 |  |
-| `src/audio.rs` | `MixBusVolumes::new` | 7.1 |  |
-| `src/audio.rs` | `MixBusVolumes::set` | 7.1 |  |
-| `src/audio.rs` | `MixBusVolumes::get` | 7.1 |  |
-| `src/audio.rs` | `MixBusVolumes::effective` | 7.1 |  |
-| `src/audio.rs` | `MixBusVolumes::mute` | 7.1 |  |
-| `src/audio.rs` | `SoundActionEvent` | 7.1 |  |
-| `src/audio.rs` | `process_sound_triggers` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSound` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSound::json` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSound::new` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 |  |
-| `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSound` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSound::json` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSound::new` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSound::with_load` | 7.1 |  |
-| `src/audio.rs` | `MechanicalSound::with_volume` | 7.1 |  |
+| `src/audio.rs` | `SoundSource` | 7.1 | `src/sounds.cyr:38` |
+| `src/audio.rs` | `SoundSource::json` | 7.1 | `src/sounds.cyr:686` |
+| `src/audio.rs` | `SoundSource::default` | 7.1 | `src/sounds.cyr:57` |
+| `src/audio.rs` | `SoundSource::new` | 7.1 | `src/sounds.cyr:57` |
+| `src/audio.rs` | `SoundSource::with_volume` | 7.1 | `src/sounds.cyr:85` |
+| `src/audio.rs` | `SoundSource::with_looping` | 7.1 | `src/sounds.cyr:91` |
+| `src/audio.rs` | `SoundSource::non_spatial` | 7.1 | `src/sounds.cyr:97` |
+| `src/audio.rs` | `SoundSource::with_max_distance` | 7.1 | `src/sounds.cyr:103` |
+| `src/audio.rs` | `SoundSource::with_pitch` | 7.1 | `src/sounds.cyr:109` |
+| `src/audio.rs` | `SoundSource::with_bus` | 7.1 | `src/sounds.cyr:115` |
+| `src/audio.rs` | `SoundSource::fade_in` | 7.1 | `src/sounds.cyr:136` |
+| `src/audio.rs` | `SoundSource::play` | 7.1 | `src/sounds.cyr:122` |
+| `src/audio.rs` | `SoundSource::fade_out` | 7.1 | `src/sounds.cyr:144` |
+| `src/audio.rs` | `SoundSource::step_fade` | 7.1 | `src/sounds.cyr:165` |
+| `src/audio.rs` | `SoundPool` | 7.1 | `src/sounds.cyr:211` |
+| `src/audio.rs` | `SoundPool::new` | 7.1 | `src/sounds.cyr:215` |
+| `src/audio.rs` | `SoundPool::try_play` | 7.1 | `src/sounds.cyr:222` |
+| `src/audio.rs` | `SoundPool::release` | 7.1 | `src/sounds.cyr:230` |
+| `src/audio.rs` | `SoundPool::is_full` | 7.1 | `src/sounds.cyr:236` |
+| `src/audio.rs` | `AudioListener` | 7.1 | `src/sounds.cyr:475` |
+| `src/audio.rs` | `AudioListener::default` | 7.1 | `src/sounds.cyr:475` |
+| `src/audio.rs` | `TriggerKind` | 7.1 | `src/sounds.cyr:510` |
+| `src/audio.rs` | `TriggerKind::json` | 7.1 | `src/sounds.cyr:848` |
+| `src/audio.rs` | `SoundTrigger` | 7.1 | `src/sounds.cyr:522` |
+| `src/audio.rs` | `SoundTrigger::json` | 7.1 | `src/sounds.cyr:848` |
+| `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 | `src/sounds.cyr:554` |
+| `src/audio.rs` | `SoundTrigger::on_action` | 7.1 | `src/sounds.cyr:565` |
+| `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 | `src/sounds.cyr:571` |
+| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:38` |
+| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:103` |
+| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:192` |
+| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:199` |
+| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:203` |
+| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:207` |
+| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:211` |
+| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:222` |
+| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:222` |
+| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:217` |
+| `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 | `src/sounds.cyr:481` |
+| `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 | `src/sounds.cyr:496` |
+| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:103` |
+| `src/audio.rs` | `MixBus` | 7.1 | `src/sounds.cyr:12` |
+| `src/audio.rs` | `MixBus::default` | 7.1 | `src/sounds.cyr:12` |
+| `src/audio.rs` | `MixBus::json` | 7.1 | `src/sounds.cyr:25` |
+| `src/audio.rs` | `MixBusVolumes` | 7.1 | `src/sounds.cyr:244` |
+| `src/audio.rs` | `MixBusVolumes::default` | 7.1 | `src/sounds.cyr:251` |
+| `src/audio.rs` | `MixBusVolumes::new` | 7.1 | `src/sounds.cyr:251` |
+| `src/audio.rs` | `MixBusVolumes::set` | 7.1 | `src/sounds.cyr:272` |
+| `src/audio.rs` | `MixBusVolumes::get` | 7.1 | `src/sounds.cyr:282` |
+| `src/audio.rs` | `MixBusVolumes::effective` | 7.1 | `src/sounds.cyr:289` |
+| `src/audio.rs` | `MixBusVolumes::mute` | 7.1 | `src/sounds.cyr:296` |
+| `src/audio.rs` | `SoundActionEvent` | 7.1 | `src/sounds.cyr:578` |
+| `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:633` |
+| `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:334` |
+| `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:753` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/sounds.cyr:302` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/sounds.cyr:315` |
+| `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:345` |
+| `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:361` |
+| `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:367` |
+| `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:373` |
+| `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:409` |
+| `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:803` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/sounds.cyr:382` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/sounds.cyr:393` |
+| `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:420` |
+| `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:435` |
+| `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:441` |
+| `src/audio.rs` | `MechanicalSound::with_volume` | 7.1 | `src/sounds.cyr:447` |
 | `src/biology.rs` | `Physiology` | 10.3 |  |
 | `src/biology.rs` | `Physiology::json` | 10.3 |  |
 | `src/biology.rs` | `PhysiologyGait` | 10.3 |  |

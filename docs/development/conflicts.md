@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, and C86 from phase 6.4, all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, and C87 to C89 from phase 7.1, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, and C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29.
+C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C89 by them on 2026-12-30.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the c
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 
-C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78 and C84 to C86 are what it left undone, and in C82 it does something else than its own comment says. The maintainer wants something else.
+C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87 and C89 are what it left undone, in C82 it does something else than its own comment says, and C88 is another measure. The maintainer wants something else.
 
 | # | Call | Rust 1.1.0 | Port | Why |
 |---|---|---|---|---|
@@ -65,6 +65,9 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78 and C84 to C86 are what 
 | **C84** | a `FluidEmitter` of 60 particles/s on an entity at (0.5, 0.9), and `step_fluid_system` for a second | no particle; `particles_to_emit` says how many a game has to make | 60, from (0.5, 0.9) and the way the entity is turned | nothing joins the emitter to the simulation. The maintainer wants it joined ([ADR 014](../adr/014-taps-and-things-that-float.md)) |
 | **C85** | a `FluidBody` half as heavy as water, with a rigid body, in a pool | it falls to the bottom; `compute_buoyancy` says how strongly it would be lifted | it floats, half under water, and makes waves | the same |
 | **C86** | two `NavAgent`s with a path to where the other one is, for as long as that takes | both stand where they are; `step` says which way they should go | both are there, and have passed each other | nothing moves an agent. The maintainer wants them to walk, and to step aside ([ADR 015](../adr/015-people-who-walk.md)) |
+| **C87** | a `SoundSource` that is `playing`, a second long, after two seconds<br>an `EnvironmentSound` or a `MechanicalSound` | nothing is heard, and `playing` is still true: `AudioEngine::advance` only moves the clock | it was heard, and `playing` is false<br>rain, thunder and engines are heard | nothing makes a sound of them. The maintainer wants kiran to make the finished one ([ADR 016](../adr/016-sound-that-is-finished.md)) |
+| **C88** | how far to the side a sound is, 5 m to the right and 5 m ahead, with a largest distance of 50 m | `spatial_pan` 0.1, nearly in the middle | 0.3827 of it on the left and 0.9239 on the right, as for anything at 45° | metres to the side in shares of the largest distance, so that a sound with a long reach is always in the middle. The maintainer wants the direction to count. `kiran_audio_pan` still gives 1.1.0's number |
+| **C89** | a sound of a scene with `looping = true`, once the scene is spawned | silent until the game plays it | plays | `playing` is false for every sound from a scene. The maintainer wants those that loop to begin by themselves |
 
 ## B. The same answer with fewer wrong digits
 

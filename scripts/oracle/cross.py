@@ -94,6 +94,16 @@ def unit_vector():
     return [F32.nearest(Q(x / s)) for x in v]
 
 
+def sides():
+    """Somebody who listens and a sound around them: near, far, almost straight to one side, or exactly."""
+    ears, right = near(-20, 20, 3), random.choice((unit_vector(), near(-9, 9, 3), f(1, 0, 0)))
+    away = random.choice((near(-30, 30, 3), near(-1, 1, 3), [F32.nearest(F32.value(x) * random.randrange(-20, 21)) for x in right]))
+    at = [F32.nearest(F32.value(x) + F32.value(y) + Q(random.choice((0, 0, 1, -3)), 1 << random.randrange(4, 30))) for x, y in zip(ears, away)]
+    if random.random() < 0.3:
+        ears, at = f(0, 0, 0), away                      # exact: nothing was rounded in between
+    return ears + right + at + random.choice((f(50), near(1, 100)))
+
+
 def pose():
     return near(Q(1, 4), 4, 3) + turn() + near(-50, 50, 3)
 
@@ -420,6 +430,7 @@ CASES = {
     "sound.step_fade": lambda: near(0, 1) + near(0, 1) + [random.randrange(2)] + [x for t in frames() for x in (t, random.choice((F32.text("1"), F32.text("0.3"), F32.text("2"), F32.text("0") if random.random() < 0.02 else F32.text("1.5"))))],
     "sound.spatial_gain": lambda: random.choice((near(0, 120) + f(100), wild(2))),
     "sound.spatial_pan": lambda: random.choice((near(-60, 60) + f(50), wild(2))),
+    "sound.sides": lambda: sides(),
     "sound.effective": lambda: near(0, 1, 2),
     "acoustics.speed_of_sound": lambda: near(-60, 60),
     "acoustics.doppler": lambda: near(20, 20000) + near(-100, 100, 2) + near(-40, 50),
@@ -534,6 +545,9 @@ EDGES = [
     ("anim.once", f(1, 0, 1, "0.99999994", "1e-10", "1e-10")), ("anim.once", f(1, 0, "0.9999999", 1, "1e-10", 1)), ("anim.once", f(1, 1, 1, 0)), ("anim.once", f(1, 0.5, 1, 0)),
     ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 4), ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 3), ("sound.step_fade", f(0, 1) + [0] + f(0.25, 1) * 4),
     ("sound.spatial_gain", f(100, 100)), ("sound.spatial_gain", f(0, 100)), ("sound.spatial_gain", f(-5, 100)), ("sound.spatial_gain", f(0, 0)), ("sound.spatial_gain", f(-1, 0)),
+    *(("sound.sides", f(*x)) for x in ((0, 0, 0, 1, 0, 0, 10, 0, 0, 50), (0, 0, 0, 1, 0, 0, -10, 0, 0, 50), (0, 0, 0, 1, 0, 0, 0, 0, -10, 50), (1, 2, 3, 1, 0, 0, 1, 2, 3, 50), (0, 0, 0, 1, 0, 0, 0.5, 0, 0, 50), (0, 0, 0, 1, 0, 0, -1, 0, 0, 50),
+        (0, 0, 0, 0, 0, 0, 10, 0, 0, 50), (0, 0, 0, 1, 0, 0, 50, 0, 0, 50), (0, 0, 0, 1, 0, 0, 5, 0, 0, 0), (0, 0, 0, 1, 0, 0, 0, 0, 0, 0), (0, 0, 0, 1, 0, 0, 5, 0, 0, -3), (0, 0, 0, 3, 0, 4, 6, 0, 8, 20), (0, 0, 0, 3, 0, 4, -6, 0, -8, 20),
+        (0, 0, 0, 0.1, 0.2, 0.3, 0.7, 1.4, 2.1, 9), (0, 0, 0, 1, 0, 0, -10, "1e-6", 0, 50), (0, 0, 0, 1, 0, 0, 10, "1e-20", 0, 50))),
     ("sound.spatial_pan", f(50, 50)), ("sound.spatial_pan", f(-50, 50)), ("sound.spatial_pan", f(3, 0)), ("sound.spatial_pan", f(3, -1)),
     ("net.interpolate", f(1, 2, 3, 4, 5, 6, 0.5, 0.5)), ("net.interpolate", f(1, 2, 3, 4, 5, 6, 1) + short),
     ("net.contains", f(0, 0, 0, 3, 1, 2, 2)), ("net.contains", f(1, 1, 1, 0, 1, 1, 1)), ("net.contains", f(1, 1, 1, -1, 1, 1, 1)), ("net.contains", f("1e-30", 0, 0, 0, 0, 0, 0)),
@@ -561,7 +575,8 @@ sixtieth, thirtieth, frame144 = F32.nearest(Q(1, 60)), F32.nearest(Q(1, 30)), F3
 follow = f(5, 0, 0, 0, 0, 0, 0, 1, 0, 0)
 EDGES += [("physics3.scene_body", a) for n, a in EDGES if n == "physics.scene_body"]
 EDGES += [("physics3.scene_body", d(1, 2, 3, *axis, degrees) + f(1, 1, 1)) for axis in ((0, 0, 1), (0, -2, 0), (1, 2, 2), (1, 1, 0)) for degrees in (-450, -360, -90, 270, 360, 450, 540, 630, 720, "89.99999999999999")]
-EDGES += [("physics3.unit", d(*q)) for q in ((0, 0, 0, 1), (0, 0, 0, -5), (1, 1, 1, 1), ("1e300", "1e300", 0, "-1e300"), ("5e-324", 0, 0, "5e-324"), ("1e-300", 0, 0, 1), (0.6, 0, 0, 0.8))]
+EDGES += [("physics3.unit", d(*q)) for q in ((0, 0, 0, 1), (0, 0, 0, -5), (1, 1, 1, 1), ("1e300", "1e300", 0, "-1e300"), ("5e-324", 0, 0, "5e-324"), ("1e-300", 0, 0, 1), (0.6, 0, 0, 0.8),
+    ("-2.5296212816862643e-168", "9.731829376673503e-26", "-2.7561176742441987e-179", "-2.346993633295203e147"), ("1e-310", 0, 0, 3), ("-1e-323", 0, 0, 3), ("5e-324", "1e-100", 0, "1.7e308"))]
 EDGES += [("physics3.outline", d(*q)) for q in ((1, 2, 3, 0, 0, 0, 1, 4, 5, 6), (0, 0, 0, 1, 0, 0, 1, 0, 1, 1), (-1, 0, 0, 0, 0, 1, 1, 0, -1, 0), (0, 0, 0, 0, 0, 1, 3, 3, 4, 0), (0, 0, 0, 1, 2, 3, 4, "1e300", "1e-300", 0), ("1.1", 0, 0, 0, 0, "0.7071067811865476", "0.7071067811865476", 0, "1.1", 0), ("0.1", "0.2", "0.3", "0.5", "0.5", "0.5", "0.5", "-0.3", "-0.1", "-0.2"))]
 
 link = f(1, 1, 1, 0.1, 0.2, 0.3, 0.92736185, 0.1, 1.7, -0.3)

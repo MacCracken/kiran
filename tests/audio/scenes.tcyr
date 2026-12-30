@@ -1,0 +1,159 @@
+# scenes.tcyr — sounds from a scene: which begin to play, what becomes of them when the scene changes, and what is
+# saved.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var roots = 0;                                             # the vec of the last spawn
+
+# Loads a scene in TOML, of which `text` is all but its name.
+fn load(text: cstring): *KiranSceneDef {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, text);
+    var whole: Str = str_builder_build(sb);
+    var t, s = kiran_scene_load(str_data(whole), str_len(whole), KIRAN_SCENE_TOML, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+# Spawns a scene into a new world that is heard.
+fn spawn(text: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, 8000, err);
+    var s: *KiranSceneDef = load(text);
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    roots = v;
+    return t == Ok;
+}
+# Brings the world in line with another version of it.
+fn update(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    return t == Ok;
+}
+# Whether the world is saved as this text.
+fn becomes(text: cstring): i64 {
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Err) { return 0; }
+    var got: Str = v;
+    var s: *KiranSceneDef = load(text);
+    var u, w = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    kiran_scene_free(s);
+    var want: Str = w;
+    if (str_eq(got, want) == 1) { return 1; }
+    str_println(got);
+    return 0;
+}
+# The sound of root i.
+fn sound(i): *KiranSoundSource { return kiran_get<KiranSoundSource>(world, vec_get(roots, i)); }
+
+# A hum of this volume by this light.
+fn hum(volume: cstring, light: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Hum\"\nlight_intensity = ");
+    str_builder_add_cstr(sb, light);
+    str_builder_add_cstr(sb, "\nsound = { source = \"hum.ogg\", volume = ");
+    str_builder_add_cstr(sb, volume);
+    str_builder_add_cstr(sb, " }\n");
+    return str_cstr(str_builder_build(sb));
+}
+
+# rust src/reload.rs: diff_keeps_unchanged_sounds
+fn test_changed() {
+    test_group("a scene that changes");
+    spawn(hum("0.5", "1.0"));
+    assert(sound(0).volume == 0.5 && sound(0).spatial == true && sound(0).looping == false, "as the scene says");
+    sound(0).volume = 0.0;
+    update(hum("0.5", "2.0"));
+    assert(sound(0).volume == 0.0, "another light leaves what the game has done");
+    update(hum("0.7", "2.0"));
+    assert(sound(0).volume == 0.7, "another volume counts");
+    update("[[entities]]\nname = \"Hum\"\n");
+    assert(sound(0) == 0, "and a sound goes");
+    update(hum("0.7", "2.0"));
+    assert(sound(0) != 0 && sound(0).playing == false, "and comes");
+}
+
+# The maintainer, 2026-12-30: what loops plays from the start.
+fn test_starts() {
+    test_group("which begin to play");
+    spawn("[[entities]]\nname = \"Machine\"\nsound = { source = \"hum.wav\", looping = true, spatial = false }\n"
+      + "[[entities]]\nname = \"Door\"\nsound = { source = \"door.wav\" }\n");
+    assert(sound(0).playing == true && sound(0).looping == true && sound(0).spatial == false, "one that loops");
+    assert(sound(1).playing == false, "and no other");
+    kiran_sound_stop(sound(0));
+    kiran_sound_play(sound(1));
+    update("[[entities]]\nname = \"Machine\"\nsound = { source = \"other.wav\", looping = true }\n"
+      + "[[entities]]\nname = \"Door\"\nsound = { source = \"door.wav\", volume = 0.5 }\n");
+    assert(sound(0).playing == false && str_eq_cstr(sound(0).source, "other.wav") == 1 && sound(0).spatial == true
+      && sound(0).looping == true
+      && sound(1).playing == true && sound(1).volume == 0.5, "a change leaves the game's word on that");
+}
+
+# What a sound is by now.
+fn test_saved() {
+    test_group("what is saved");
+    var text = "[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "sound = { source = \"ball.wav\", volume = 0.5, spatial = false, "
+        + "looping = true }\n[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n";
+    spawn(text);
+    assert(becomes(text) == 1, "as it was");
+    sound(0).volume = 0.25;
+    sound(0).looping = false;
+    sound(0).spatial = true;
+    var got = kiran_sound_source(sound(0), str_from("b.wav"));
+    assert(got == 1 && becomes("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "sound = { source = \"b.wav\", volume = 0.25, spatial = true, "
+        + "looping = false }\n[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n") == 1, "as the game has made it");
+    kiran_remove<KiranSoundSource>(world, vec_get(roots, 0), _kiran_as<KiranSoundSource>(0));
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n[[entities]]\nname = \"B\"\n"
+        + "position = [0, 0, 0]\n") == 1,
+      "or not at all");
+}
+
+# A sound of a scene is there whole or the scene isn't.
+fn test_memory() {
+    test_group("without memory");
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, 8000, err);
+    var s: *KiranSceneDef = load("[[entities]]\nname = \"A\"\nsound = { source = \"a.wav\", looping = true }\n");
+    var right = 1;
+    var n = 0;
+    t = Err;
+    while (t == Err && n < 60) {
+        fl_fail_after(n);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_entity_count(world) == 0); }
+        n = n + 1;
+    }
+    roots = v;
+    assert(right == 1 && t == Ok && n > 3 && sound(0).playing == true, "nobody is there without their sound");
+    kiran_scene_free(s);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_changed();
+    test_starts();
+    test_saved();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

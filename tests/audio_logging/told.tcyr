@@ -1,0 +1,57 @@
+# told.tcyr — what audio tells: a volume that is none, and a sound that can't be played.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write of audio.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 13 || memeq(msg, "kiran::audio:", 13) == 0) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+# Whether this is what was told last, and the so many-th line.
+fn said(n, text: cstring): i64 {
+    if (told == n && streq(&line, text) == 1) { return 1; }
+    println(&line);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what audio tells");
+    var v: KiranMixBusVolumes;
+    kiran_bus_init(&v);
+    kiran_bus_set(&v, KIRAN_BUS_MUSIC, 0.5);
+    assert(told == 0, "an ordinary volume isn't told of");
+    kiran_bus_set(&v, KIRAN_BUS_MUSIC, f32_from(F64_NAN));
+    assert(said(1, "kiran::audio: a volume that is no number is left out bus=1") == 1, "one that is none is");
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var u = 0;
+    t, u = kiran_audio_start(w, 8000, &err);
+    var e = 0;
+    t, e = kiran_spawn(w, &err);
+    var s: KiranSoundSource;
+    var made = kiran_sound_init(&s, str_from("none.wav"));
+    kiran_sound_play(&s);
+    t, u = kiran_set(w, e, &s, &err);
+    var out: f32[64];
+    t, u = kiran_audio_render(w, &out, 32, &err);
+    assert(made == 1 && said(2,
+        "kiran::audio: a sound can't be played path=none.wav error=nobody here reads sound files: none.wav") == 1,
+      "and a sound that nobody can read");
+    kiran_sound_play(kiran_get<KiranSoundSource>(w, e));
+    t, u = kiran_audio_render(w, &out, 32, &err);
+    assert(told == 2, "once");
+    kiran_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

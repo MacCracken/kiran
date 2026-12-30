@@ -1,0 +1,315 @@
+# made.tcyr — sounds that come from no file: every kind of weather, footsteps, impact and machine is heard, as strong
+# as it is said to be, for as long as it lasts, and in memory that is given back.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var audio: *KiranAudio = 0;
+var out: *f32 = 0;
+
+const RATE = 22050;
+const FRAMES = 11264;                                      # 11 blocks: half a second
+
+# A new world whose weather is heard.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, RATE, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    t, v = kiran_audio_make_sounds(world, err);
+    var buses: KiranMixBusVolumes;
+    kiran_bus_init(&buses);
+    buses.volumes[KIRAN_BUS_AMBIENT] = 1.0;
+    t, v = kiran_set_resource(world, &buses, err);
+    return t == Ok;
+}
+# Somebody with a sound of this kind and of this.
+fn weather(kind, of, strength: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var s: KiranEnvironmentSound;
+    kiran_environment_init(&s, kind);
+    s.of = of;
+    s.intensity = strength;
+    t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# Its sound.
+fn env(e): *KiranEnvironmentSound { return kiran_get<KiranEnvironmentSound>(world, e); }
+# A machine that turns this fast.
+fn machine(kind, of, rpm: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var s: KiranMechanicalSound;
+    kiran_mechanical_init(&s, kind);
+    s.of = of;
+    s.rpm = rpm;
+    s.load = 0.5;
+    t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# Makes n frames. Returns how many sounds are heard.
+fn go(n): i64 {
+    var t, v = kiran_audio_render(world, out, n, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# How loud the last n frames were on the left: the mean of their squares, and its root.
+fn loud(n): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < n; i += 1) { sum = sum + f32_to(out[2 * i]) * f32_to(out[2 * i]); }
+    return f64_sqrt(sum / f64_from(n));
+}
+# How many words there are in a list.
+fn words(list: cstring): i64 {
+    var n = 1;
+    var k = 0;
+    while (n > 0) {
+        var p = 0;
+        p, n = _kiran_doc_word(list, k);
+        k = k + (n > 0);
+    }
+    return k;
+}
+
+# Every kind there is.
+fn test_kinds() {
+    test_group("weather and footsteps");
+    var right = 1;
+    var many = 0;
+    for (var kind = 0; kind < 8; kind += 1) {
+        var most = words(_kiran_environment_of(kind));
+        if (most == 0) { most = 1; }
+        for (var of = 0; of < most; of += 1) {
+            new_world();
+            var e = weather(kind, of, 1.0);
+            var heard = go(FRAMES);
+            var strong: f64 = loud(FRAMES);
+            if (strong < 0.0001 || strong > 0.8) {
+                right = 0;
+                fmt_int(kind);
+                print(" of ", 4);
+                fmt_int(of);
+                print(" is ", 4);
+                fmt_float(strong, 6);
+                println("");
+            }
+            many = many + 1;
+        }
+    }
+    assert(right == 1 && many == 32, "all 32 are heard");
+    test_group("machines");
+    many = 0;
+    for (var kind = 0; kind < 6; kind += 1) {
+        var most = words(_kiran_mechanical_of(kind));
+        if (most == 0) { most = 1; }
+        for (var of = 0; of < most; of += 1) {
+            new_world();
+            machine(kind, of, 3000.0);
+            var heard = go(FRAMES);
+            if (heard != 1 || loud(FRAMES) < 0.0001 || loud(FRAMES) > 0.8) { right = 0; }
+            many = many + 1;
+        }
+    }
+    assert(right == 1 && many == 15, "all 15 are");
+}
+
+# How strong it is.
+fn test_strength() {
+    test_group("how strong");
+    var was: f64 = 0.0;
+    var right = 1;
+    for (var k = 0; k <= 10; k += 1) {
+        new_world();
+        weather(KIRAN_SOUND_RAIN, 0, f32_from(0.1 * f64_from(k)));
+        go(FRAMES);
+        if (k == 0) { right = loud(FRAMES) == 0.0; } else { right = right & (loud(FRAMES) > was); }
+        was = loud(FRAMES);
+    }
+    assert(right == 1, "more rain is louder, and none is silent");
+    new_world();
+    var e = weather(KIRAN_SOUND_WIND, 0, 0.5);
+    go(FRAMES);
+    env(e).intensity = 1.0;
+    assert(go(1024) == 2 && go(1024) == 1, "one goes over into the other");
+    env(e).active = false;
+    assert(go(1024) == 1 && go(1024) == 0 && loud(1024) == 0.0, "and it calms down");
+    env(e).active = true;
+    env(e).intensity = f32_from(F64_NAN);
+    assert(go(1024) == 0, "what is no strength is none");
+    e = machine(KIRAN_SOUND_MOTOR, 0, 0.0);
+    assert(go(1024) == 0, "what stands still is silent");
+    kiran_get<KiranMechanicalSound>(world, e).rpm = 1500.0;
+    assert(go(1024) == 1, "until it turns");
+    kiran_get<KiranMechanicalSound>(world, e).rpm = f32_from(F64_INFINITY);
+    assert(go(1024) == 1 && go(1024) == 0, "and nothing turns without an end");
+}
+
+# Those that are heard once.
+fn test_once() {
+    test_group("once");
+    new_world();
+    var e = weather(KIRAN_SOUND_IMPACT, 4, 1.0);
+    env(e).volume = 0.25;                                  # so that nothing is pressed down
+    assert(go(1024) == 1 && env(e).active == false && loud(1024) > 0.01, "a blow on glass");
+    # As garjan makes it.
+    var s = impact_new(4, f64_from(RATE));
+    var made = impact_synthesize_velocity(s, IMPACT_SHATTER, 1.0);
+    var same = vec_len(made) > 1024;
+    var by: f64 = f32_to(env(e).volume);
+    for (var i = 0; i < 1024 && same == 1; i += 1) {
+        var x: f64 = by * f32_to(f32_from(_kiran_f64_of(vec_get(made, i))));
+        same = f64_abs(f32_to(out[2 * i]) - x) < 0.0000001;
+    }
+    assert(same == 1, "just as garjan makes it");
+    env(e).active = true;
+    assert(go(1024) == 2, "and another one, while the first still rings");
+    var t, v = kiran_despawn(world, e, err);
+    assert(go(1024) == 2, "also when what was hit is gone");
+    var blocks = 0;
+    while (go(1024) > 0 && blocks < 200) { blocks = blocks + 1; }
+    assert(blocks < 200, "until they have faded away");
+    e = weather(KIRAN_SOUND_THUNDER, 0, 0.1);
+    go(1024);
+    # A kilometre away: three seconds after the light.
+    var still = 1;
+    for (var i = 0; i < 60; i += 1) {
+        go(1024);
+        still = still & (loud(1024) < 0.000001);
+    }
+    for (var i = 0; i < 10; i += 1) { go(1024); }
+    assert(still == 1 && loud(1024) > 0.00001 && env(e).active == false, "thunder comes after a while");
+    blocks = 0;
+    while (go(1024) > 0 && blocks < 400) { blocks = blocks + 1; }
+    assert(blocks > 50 && blocks < 400, "and rolls");
+}
+
+# Several in one world.
+fn test_many() {
+    test_group("many at once");
+    var alone: f64[4];
+    var right = 1;
+    var both: f64 = 0.0;
+    for (var k = 0; k < 5; k += 1) {
+        new_world();
+        if (k == 0 || k == 4) { weather(KIRAN_SOUND_WIND, 0, 1.0); }
+        if (k == 1 || k == 4) { weather(KIRAN_SOUND_RAIN, 0, 0.75); }
+        if (k == 2 || k == 4) { machine(KIRAN_SOUND_GEAR, 1, 900.0); }
+        if (k == 3 || k == 4) { machine(KIRAN_SOUND_BELT, 0, 1200.0); }
+        # Nobody begins again in the second half.
+        right = right & (go(FRAMES) == 1 + 3 * (k == 4)) & (go(FRAMES) == 1 + 3 * (k == 4));
+        if (k < 4) { alone[k] = f32_to(out[8000]); } else { both = f32_to(out[8000]); }
+    }
+    assert(right == 1, "each of them is heard");
+    assert(f64_abs(both - (alone[0] + alone[1] + alone[2] + alone[3])) < 0.000001, "and all go on together");
+}
+
+# How long thunder is heard: 100 m away at its strongest.
+fn test_thunder() {
+    test_group("thunder");
+    new_world();
+    weather(KIRAN_SOUND_THUNDER, 0, 1.0);
+    var early = go(1024) == 1 && loud(1024) == 0.0;        # 0.29 s until it is here
+    var blocks = 1;
+    while (go(1024) > 0 && blocks < 400) { blocks = blocks + 1; }
+    # 100 / 343.375 + 0.05 + 4.7 · 0.6 s are 68 blocks, and one more in which it ends.
+    assert(early && blocks == 69, "from the first to the last");
+}
+
+# Variations, and the same again.
+fn test_vary() {
+    test_group("variations");
+    var sums: f64[4];
+    for (var k = 0; k < 4; k += 1) {
+        new_world();
+        var e = weather(KIRAN_SOUND_RAIN, 0, 1.0);
+        if (k == 1) { env(e).variation = 1; }
+        if (k == 2) { env(e).variation = 2; }
+        go(FRAMES);
+        sums[k] = 0.0;
+        for (var i = 0; i < FRAMES; i += 1) { sums[k] = sums[k] + f32_to(out[2 * i]) * f64_from(i % 7); }
+    }
+    assert(sums[0] != sums[1] && sums[1] != sums[2] && sums[0] != sums[2], "each is another rain");
+    assert(sums[0] == sums[3], "and the same one is the same every time");
+}
+
+# Where it is.
+fn test_place() {
+    test_group("where");
+    new_world();
+    var t, who = kiran_spawn(world, err);
+    var v = 0;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    t, v = kiran_set(world, who, &at, err);
+    kiran_audio_set_listener(audio, who);
+    var e = weather(KIRAN_SOUND_FIRE, 0, 1.0);
+    go(4096);
+    assert(loud(4096) > 0.0001, "everywhere without a place");
+    new_world();
+    t, who = kiran_spawn(world, err);
+    t, v = kiran_set(world, who, &at, err);
+    kiran_audio_set_listener(audio, who);
+    e = weather(KIRAN_SOUND_FIRE, 0, 1.0);
+    kiran_transform_move(&at, 5.0, 0.0, 0.0);
+    t, v = kiran_set(world, e, &at, err);
+    go(4096);
+    var sum: f64 = 0.0;
+    for (var i = 0; i < 4096; i += 1) { sum = sum + f64_abs(f32_to(out[2 * i + 1])); }
+    assert(loud(4096) < 0.000001 && sum > 0.1, "to the right with one");
+}
+
+# Nothing is kept for good, and without memory it is quiet.
+fn test_memory() {
+    test_group("memory");
+    new_world();
+    var e = weather(KIRAN_SOUND_RAIN, 0, 1.0);
+    go(1024);
+    var used = alloc_used();
+    for (var i = 0; i < 40; i += 1) {
+        env(e).intensity = f32_from(0.25 * f64_from(1 + i % 4));
+        go(1024);
+    }
+    assert(alloc_used() - used <= 40 * 96, "forty rains leave nothing behind");
+    new_world();
+    e = weather(KIRAN_SOUND_IMPACT, 0, 1.0);
+    fl_fail_after(0);
+    var heard = go(1024);
+    fl_fail_after(-1);
+    assert(heard == 0 && env(e).active == true && go(1024) == 1, "without any a blow comes later");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_make_sounds(w, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "and nowhere where nothing is heard");
+    t, v = kiran_audio_start(w, KIRAN_MADE_RATE_MIN - 1, err);
+    t, v = kiran_audio_make_sounds(w, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT
+      && streq(kiran_error_text(err), "weather and machines take 16000 samples in a second or more, not 15999") == 1,
+      "nor with too few samples");
+    t, v = kiran_audio_start(w, KIRAN_MADE_RATE_MIN, err);
+    t, v = kiran_audio_make_sounds(w, err);
+    assert(t == Ok, "but with one more");
+    kiran_world_free(w);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * FRAMES));
+    test_kinds();
+    test_strength();
+    test_once();
+    test_many();
+    test_thunder();
+    test_vary();
+    test_place();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

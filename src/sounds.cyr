@@ -1,0 +1,888 @@
+# sounds.cyr — what a game says of its sounds: which file an entity plays and how loud, which weather or machine it
+# is, what sets a sound off, and how loud music, effects and speech are. mix.cyr makes the sound.
+#
+#     var hum: KiranSoundSource;
+#     if (kiran_sound_init(&hum, str_from("sounds/hum.wav")) == 0) { return 1; }
+#     kiran_sound_looping(&hum, true);
+#     kiran_sound_play(&hum);
+#     kiran_set(world, machine, &hum, &err)?;
+
+# What a sound belongs to, each with a volume of its own. The master volume scales all others. Append-only: these are
+# never renumbered.
+# rust src/audio.rs: MixBus, MixBus::default
+enum KiranMixBus {
+    KIRAN_BUS_MASTER = 0;
+    KIRAN_BUS_MUSIC = 1;
+    # Effects, which every sound is at first.
+    KIRAN_BUS_SFX = 2;
+    KIRAN_BUS_AMBIENT = 3;
+    KIRAN_BUS_DIALOGUE = 4;
+    KIRAN_BUS_UI = 5;
+}
+const _KIRAN_BUSES = 6;
+
+# Their names in JSON.
+# rust src/audio.rs: MixBus::json
+const _KIRAN_BUS_NAMES = "Master, Music, SFX, Ambient, Dialogue, UI";
+
+# ── a sound from a file ────────────────────
+
+# A sound that an entity makes, from the file `source`, whose text is the component's own. `volume` is 1 for as loud
+# as the file is, and `pitch` 2 for twice as fast and an octave higher. A `spatial` one is heard from where the entity
+# is, and not at all from `max_distance` metres on; others are the same everywhere.
+#
+# `playing` says that it is to be heard, and goes off at the end of one that doesn't loop. `fade` is how far it is
+# faded in, 0 for silent, and `fading_out` which way that goes: by itself in `fade_time` seconds, which are 1 at
+# first. `again` lets it begin from its start. `level` and `seen` are the fade without any error, and what it was
+# rounded to.
+# rust src/audio.rs: SoundSource
+struct KiranSoundSource {
+    source: Str; volume: f32; pitch: f32; spatial: bool; looping: bool; max_distance: f32; bus: KiranMixBus;
+    playing: bool; fade: f32; fading_out: bool; fade_time: f32; again: bool; level: f64[3]; seen: f32;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_sound_drop(s: *KiranSoundSource): i64 { return _kiran_text_free(s.source); }
+
+# A component.
+impl KiranComponent for KiranSoundSource {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSoundSource"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_sound_drop; }
+}
+
+# A sound from this file that isn't playing yet: as loud as it is, heard from where the entity is, up to 50 m. Returns
+# 1, or 0 without memory.
+# rust src/audio.rs: SoundSource::new, SoundSource::default
+#must_use
+fn kiran_sound_init(s: *KiranSoundSource, source: Str): i64 {
+    memset(s, 0, sizeof(KiranSoundSource));
+    s.volume = 1.0;
+    s.pitch = 1.0;
+    s.spatial = true;
+    s.max_distance = 50.0;
+    s.bus = KIRAN_BUS_SFX;
+    s.fade = 1.0;
+    s.fade_time = 1.0;
+    _kiran_sound_level(s, 1.0);
+    s.source = _kiran_text_copy(source);
+    return s.source != 0;
+}
+
+# Lets it be from another file, from its beginning on. Returns 1, or 0 without memory, and then nothing has changed.
+#must_use
+fn kiran_sound_source(s: *KiranSoundSource, source: Str): i64 {
+    var text = _kiran_text_copy(source);
+    if (text == 0) { return 0; }
+    _kiran_text_free(s.source);
+    s.source = text;
+    s.again = true;
+    return 1;
+}
+
+# How loud it is.
+# rust src/audio.rs: SoundSource::with_volume
+fn kiran_sound_volume(s: *KiranSoundSource, volume: f32): i64 {
+    s.volume = volume;
+    return 0;
+}
+# Whether it begins again at its end.
+# rust src/audio.rs: SoundSource::with_looping
+fn kiran_sound_looping(s: *KiranSoundSource, looping: bool): i64 {
+    s.looping = looping;
+    return 0;
+}
+# Lets it be the same everywhere, as music is.
+# rust src/audio.rs: SoundSource::non_spatial
+fn kiran_sound_flat(s: *KiranSoundSource): i64 {
+    s.spatial = false;
+    return 0;
+}
+# From how many metres on it isn't heard any more.
+# rust src/audio.rs: SoundSource::with_max_distance
+fn kiran_sound_reach(s: *KiranSoundSource, distance: f32): i64 {
+    s.max_distance = distance;
+    return 0;
+}
+# How many times as fast it is played.
+# rust src/audio.rs: SoundSource::with_pitch
+fn kiran_sound_pitch(s: *KiranSoundSource, pitch: f32): i64 {
+    s.pitch = pitch;
+    return 0;
+}
+# What it belongs to.
+# rust src/audio.rs: SoundSource::with_bus
+fn kiran_sound_bus(s: *KiranSoundSource, bus): i64 {
+    s.bus = bus;
+    return 0;
+}
+
+# Plays it from its beginning, at its full volume.
+# rust src/audio.rs: SoundSource::play
+fn kiran_sound_play(s: *KiranSoundSource): i64 {
+    s.playing = true;
+    s.again = true;
+    s.fading_out = false;
+    s.fade = 1.0;
+    return _kiran_sound_level(s, 1.0);
+}
+# Lets it be silent. What plays next begins from the start.
+fn kiran_sound_stop(s: *KiranSoundSource): i64 {
+    s.playing = false;
+    return 0;
+}
+# Lets it get louder from silence on, in its `fade_time`. One that isn't playing begins from its start.
+# rust src/audio.rs: SoundSource::fade_in
+fn kiran_sound_fade_in(s: *KiranSoundSource): i64 {
+    s.playing = true;
+    s.fading_out = false;
+    s.fade = 0.0;
+    return _kiran_sound_level(s, 0.0);
+}
+# Lets it get quieter from where it is, and stop once it is silent.
+# rust src/audio.rs: SoundSource::fade_out
+fn kiran_sound_fade_out(s: *KiranSoundSource): i64 {
+    s.fading_out = true;
+    return 0;
+}
+
+# The fade without any error.
+#inline
+fn _kiran_sound_exact(s: *KiranSoundSource): *KiranWide {
+    var at = s;
+    return at + offsetof(KiranSoundSource, level);
+}
+# Sets it.
+fn _kiran_sound_level(s: *KiranSoundSource, x: f64): i64 {
+    s.seen = f32_from(x);
+    return _kiran_wide_set(_kiran_sound_exact(s), x);
+}
+
+# Lets the fade go on by dt seconds, when a whole one takes `duration`; one that takes no time is over at once. At 0
+# the sound stops. Returns how loud it is then: `volume` times the fade. A sound fades by itself while it is mixed;
+# this is for a game that does without that. A time that is none, or below 0, changes nothing.
+# rust src/audio.rs: SoundSource::step_fade
+fn kiran_sound_step_fade(s: *KiranSoundSource, dt: f32, duration: f32): f32 {
+    return _kiran_sound_fade(s, f32_to(dt), f32_to(duration));
+}
+
+# The same for times of any length.
+fn _kiran_sound_fade(s: *KiranSoundSource, dt: f64, duration: f64): f32 {
+    var level: *KiranWide = _kiran_sound_exact(s);
+    # The game has written another fade there, and it goes on from that.
+    if (s.fade != s.seen) { _kiran_wide_set(level, f32_to(s.fade)); }
+    var step: KiranWide;
+    _kiran_wide_set(&step, 1.0);
+    if (duration > 0.0) {
+        var all: KiranWide;
+        _kiran_wide_set(&step, 0.0);
+        if (f64_is_finite(dt) == 1 && dt > 0.0) { _kiran_wide_set(&step, dt); }
+        _kiran_wide_set(&all, duration);
+        _kiran_wide_div(&step, &step, &all);
+        # More than there is to fade is all of it.
+        if (step.h > 2.0) { _kiran_wide_set(&step, 2.0); }
+    }
+    if (s.fading_out) { _kiran_wide_sub(level, level, &step); } else { _kiran_wide_add(level, level, &step); }
+    # A share like a third has no end in binary. Three of them are the whole all the same: what is nearer to it than
+    # any sum of such shares can be is there.
+    var tiny: f64 = 0.0000000000000000000000000000000000000001;                 # 1e-40
+    if (s.fading_out) {
+        if (level.h < tiny) { _kiran_wide_set(level, 0.0); }
+    } else {
+        var left: KiranWide;
+        _kiran_wide_set(&left, 1.0);
+        _kiran_wide_sub(&left, &left, level);
+        if (left.h < tiny) { _kiran_wide_set(level, 1.0); }
+    }
+    s.fade = _kiran_wide_f32(level);
+    s.seen = s.fade;
+    if (s.fading_out && level.h == 0.0) { s.playing = false; }
+    var loud: KiranWide;
+    _kiran_wide_set(&loud, f32_to(s.volume));
+    _kiran_wide_mul(&loud, &loud, level);
+    return _kiran_wide_f32(&loud);
+}
+
+# ── how many at once ────────────────────
+
+# How many sounds of a kind may be heard at once, and how many are: a game asks before it plays one, and says when one
+# is over.
+# rust src/audio.rs: SoundPool
+struct KiranSoundPool { max_voices; active; }
+
+# So many at once.
+# rust src/audio.rs: SoundPool::new
+fn kiran_sound_pool_init(p: *KiranSoundPool, most): i64 {
+    p.max_voices = most;
+    p.active = 0;
+    return 0;
+}
+# Whether another one may be played, which is counted then.
+# rust src/audio.rs: SoundPool::try_play
+#must_use
+fn kiran_sound_pool_play(p: *KiranSoundPool): i64 {
+    if (p.active >= p.max_voices) { return 0; }
+    p.active = p.active + 1;
+    return 1;
+}
+# One of them is over.
+# rust src/audio.rs: SoundPool::release
+fn kiran_sound_pool_release(p: *KiranSoundPool): i64 {
+    if (p.active > 0) { p.active = p.active - 1; }
+    return 0;
+}
+# Whether no other one may be played.
+# rust src/audio.rs: SoundPool::is_full
+#must_use
+fn kiran_sound_pool_is_full(p: *KiranSoundPool): i64 { return p.active >= p.max_voices; }
+
+# ── volumes ────────────────────
+
+# How loud music, effects and the others are, from 0 to 1, by KiranMixBus. A resource of the world; without it each is
+# as in a new one.
+# rust src/audio.rs: MixBusVolumes
+struct KiranMixBusVolumes { volumes: f32[_KIRAN_BUSES]; }
+
+# A resource.
+impl KiranComponent for KiranMixBusVolumes { fn component_name(self): cstring { return "KiranMixBusVolumes"; } }
+
+# Music at 0.7, surroundings at 0.5, the sounds of menus at 0.8, and all else at 1.
+# rust src/audio.rs: MixBusVolumes::new, MixBusVolumes::default
+fn kiran_bus_init(v: *KiranMixBusVolumes): i64 {
+    for (var i = 0; i < _KIRAN_BUSES; i += 1) { v.volumes[i] = 1.0; }
+    v.volumes[KIRAN_BUS_MUSIC] = 0.7;
+    v.volumes[KIRAN_BUS_AMBIENT] = 0.5;
+    v.volumes[KIRAN_BUS_UI] = 0.8;
+    return 0;
+}
+
+# Tells of a volume that is none.
+fn _kiran_bus_odd(bus): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::audio", "a volume that is no number is left out");
+    _kiran_event_int(&e, "bus", bus);
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Sets a volume: 0 for less than that, and 1 for more. One that is no number changes nothing.
+# rust src/audio.rs: MixBusVolumes::set
+fn kiran_bus_set(v: *KiranMixBusVolumes, bus, volume: f32): i64 {
+    if (bus < 0 || bus >= _KIRAN_BUSES) { return 0; }
+    if (volume != volume) { return _kiran_bus_odd(bus); }
+    if (volume < 0.0) { volume = 0.0; }
+    if (volume > 1.0) { volume = 1.0; }
+    v.volumes[bus] = volume;
+    return 1;
+}
+# A volume; 1 for a bus that there isn't.
+# rust src/audio.rs: MixBusVolumes::get
+#must_use
+fn kiran_bus_get(v: *KiranMixBusVolumes, bus): f32 {
+    if (bus < 0 || bus >= _KIRAN_BUSES) { return 1.0; }
+    return v.volumes[bus];
+}
+# How loud what belongs to it is in the end: its volume times the master's.
+# rust src/audio.rs: MixBusVolumes::effective
+#must_use
+fn kiran_bus_effective(v: *KiranMixBusVolumes, bus): f32 {
+    if (bus == KIRAN_BUS_MASTER) { return kiran_bus_get(v, KIRAN_BUS_MASTER); }
+    return f32_from(f32_to(kiran_bus_get(v, bus)) * f32_to(kiran_bus_get(v, KIRAN_BUS_MASTER)));
+}
+# Turns one off.
+# rust src/audio.rs: MixBusVolumes::mute
+fn kiran_bus_mute(v: *KiranMixBusVolumes, bus): i64 { return kiran_bus_set(v, bus, 0.0); }
+
+# ── weather, water, footsteps ────────────────────
+
+# What makes such a sound. Append-only.
+# rust src/audio.rs: EnvironmentSoundKind
+enum KiranEnvironmentKind {
+    KIRAN_SOUND_THUNDER = 0;
+    KIRAN_SOUND_RAIN = 1;
+    KIRAN_SOUND_WIND = 2;
+    KIRAN_SOUND_FIRE = 3;
+    KIRAN_SOUND_WATER = 4;
+    KIRAN_SOUND_AMBIENT = 5;
+    KIRAN_SOUND_FOOTSTEP = 6;
+    KIRAN_SOUND_IMPACT = 7;
+}
+
+# Their names in JSON.
+# rust src/audio.rs: EnvironmentSoundKind::json
+const _KIRAN_ENVIRONMENT_NAMES = "Thunder, Rain, Wind, Fire, Water, Ambient, Footstep, Impact";
+
+# What each can be of, by its number: `of` is one of these, from 0 on. garjan has the same in this order.
+fn _kiran_environment_of(kind): cstring {
+    match kind {
+        KIRAN_SOUND_WATER => { return "Stream, Drip, Splash, Waves"; }
+        KIRAN_SOUND_AMBIENT => { return "Forest, City, Ocean, Cave, Desert, Night"; }
+        KIRAN_SOUND_FOOTSTEP => { return "Gravel, Sand, Mud, Snow, Wood, Metal, Tile, Wet"; }
+        KIRAN_SOUND_IMPACT => { return "Metal, Wood, Stone, Earth, Glass, Fabric, Leaf, Water, Plastic, Ceramic"; }
+        _ => { }
+    }
+    return "";
+}
+
+# A sound that is made and not read from a file: `kind` is what makes it, `of` what that is of, such as snow for
+# footsteps, `intensity` how strong it is, from 0 to 1, and `variation` any number: another one sounds a little
+# different. While it is `active` it is heard, from where the entity is and as far as `max_distance` metres, or
+# everywhere if the entity has no place, as rain does. A thunder and an impact are heard once, and `active` goes off.
+# rust src/audio.rs: EnvironmentSound
+struct KiranEnvironmentSound {
+    kind: KiranEnvironmentKind; of; intensity: f32; variation: u64; volume: f32; active: bool; max_distance: f32;
+}
+# A component.
+impl KiranComponent for KiranEnvironmentSound {
+    # Its name.
+    fn component_name(self): cstring { return "KiranEnvironmentSound"; }
+}
+
+# One of this kind, of the first that it can be of, that is heard at once and as strong as it can be.
+# rust src/audio.rs: EnvironmentSound::new
+fn kiran_environment_init(s: *KiranEnvironmentSound, kind): i64 {
+    memset(s, 0, sizeof(KiranEnvironmentSound));
+    s.kind = kind;
+    s.intensity = 1.0;
+    s.volume = 1.0;
+    s.active = true;
+    s.max_distance = 50.0;
+    return 0;
+}
+# What it is of, by its name: "Snow". Returns 1, or 0 when this kind can't be of that.
+#must_use
+fn kiran_environment_of(s: *KiranEnvironmentSound, name: cstring): i64 {
+    return _kiran_sound_of(_kiran_environment_of(s.kind), name, _kiran_ints(s, offsetof(KiranEnvironmentSound, of)));
+}
+# How strong it is.
+# rust src/audio.rs: EnvironmentSound::with_intensity
+fn kiran_environment_intensity(s: *KiranEnvironmentSound, intensity: f32): i64 {
+    s.intensity = intensity;
+    return 0;
+}
+# Which of its variations it is.
+# rust src/audio.rs: EnvironmentSound::with_variation
+fn kiran_environment_variation(s: *KiranEnvironmentSound, variation): i64 {
+    s.variation = variation;
+    return 0;
+}
+# How loud it is.
+# rust src/audio.rs: EnvironmentSound::with_volume
+fn kiran_environment_volume(s: *KiranEnvironmentSound, volume: f32): i64 {
+    s.volume = volume;
+    return 0;
+}
+
+# ── machines ────────────────────
+
+# What runs. Append-only.
+# rust src/audio.rs: MechanicalSoundKind
+enum KiranMechanicalKind {
+    KIRAN_SOUND_ENGINE = 0;
+    KIRAN_SOUND_MOTOR = 1;
+    KIRAN_SOUND_GEAR = 2;
+    KIRAN_SOUND_TURBINE = 3;
+    KIRAN_SOUND_CHAIN = 4;
+    KIRAN_SOUND_BELT = 5;
+}
+
+# Their names in JSON.
+# rust src/audio.rs: MechanicalSoundKind::json
+const _KIRAN_MECHANICAL_NAMES = "Engine, Motor, Gear, Turbine, Chain, Belt";
+
+# What each can be of, as for the weather. ghurni has the same in this order.
+fn _kiran_mechanical_of(kind): cstring {
+    match kind {
+        KIRAN_SOUND_ENGINE => { return "Gasoline, Diesel, TwoStroke, Hybrid"; }
+        KIRAN_SOUND_MOTOR => { return "DcBrushed, AcInduction, Brushless, Servo"; }
+        KIRAN_SOUND_GEAR => { return "Steel, CastIron, Brass, Nylon"; }
+        _ => { }
+    }
+    return "";
+}
+
+# A machine that is heard: how many times a minute it turns, and how much it has to pull, from 0 to 1. The rest is as
+# for a KiranEnvironmentSound.
+# rust src/audio.rs: MechanicalSound
+struct KiranMechanicalSound {
+    kind: KiranMechanicalKind; of; rpm: f32; load: f32; volume: f32; active: bool; max_distance: f32;
+}
+# A component.
+impl KiranComponent for KiranMechanicalSound {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMechanicalSound"; }
+}
+
+# One of this kind that stands still.
+# rust src/audio.rs: MechanicalSound::new
+fn kiran_mechanical_init(s: *KiranMechanicalSound, kind): i64 {
+    memset(s, 0, sizeof(KiranMechanicalSound));
+    s.kind = kind;
+    s.volume = 1.0;
+    s.active = true;
+    s.max_distance = 50.0;
+    return 0;
+}
+# What it is of, by its name: "Diesel". Returns 1, or 0 when this kind can't be of that.
+#must_use
+fn kiran_mechanical_of(s: *KiranMechanicalSound, name: cstring): i64 {
+    return _kiran_sound_of(_kiran_mechanical_of(s.kind), name, _kiran_ints(s, offsetof(KiranMechanicalSound, of)));
+}
+# How many times a minute it turns.
+# rust src/audio.rs: MechanicalSound::with_rpm
+fn kiran_mechanical_rpm(s: *KiranMechanicalSound, rpm: f32): i64 {
+    s.rpm = rpm;
+    return 0;
+}
+# How much it has to pull.
+# rust src/audio.rs: MechanicalSound::with_load
+fn kiran_mechanical_load(s: *KiranMechanicalSound, load: f32): i64 {
+    s.load = load;
+    return 0;
+}
+# How loud it is.
+# rust src/audio.rs: MechanicalSound::with_volume
+fn kiran_mechanical_volume(s: *KiranMechanicalSound, volume: f32): i64 {
+    s.volume = volume;
+    return 0;
+}
+
+# The word `at` bytes behind an address.
+#inline
+fn _kiran_ints(p, at): *i64 { return p + at; }
+
+# Puts which word of the list `name` is into `out`. Returns 1, or 0 when it is none.
+#must_use
+fn _kiran_sound_of(list: cstring, name: cstring, out: *i64): i64 {
+    var n = 1;
+    for (var k = 0; n > 0; k += 1) {
+        var p = 0;
+        p, n = _kiran_doc_word(list, k);
+        if (n > 0 && n == strlen(name) && memeq(p, name, n) == 1) {
+            out[0] = k;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+# ── who hears ────────────────────
+
+# That sound is heard from where this entity is. Only one of them counts, the one with the smallest index.
+# rust src/audio.rs: AudioListener, AudioListener::default
+struct KiranAudioListener { nothing; }
+# A component.
+impl KiranComponent for KiranAudioListener { fn component_name(self): cstring { return "KiranAudioListener"; } }
+
+# How loud a sound is at this distance: less and less in a straight line, and silent from `most` on.
+# rust src/audio.rs: AudioEngine::spatial_gain
+#must_use
+fn kiran_audio_gain(distance: f32, most: f32): f32 {
+    return f32_from(_kiran_audio_gain(f32_to(distance), f32_to(most)));
+}
+# The same in f64s.
+#must_use
+fn _kiran_audio_gain(distance: f64, most: f64): f64 {
+    if ((distance < most) == false || most < 0.0) { return 0.0; }
+    if (distance <= 0.0 || most == F64_INFINITY) { return 1.0; }
+    return (most - distance) / most;
+}
+
+# How far to the side a sound is by 1.1.0's measure, from -1 for left to 1 for right: by how many metres, in shares of
+# `most`. kiran_audio_render doesn't use it: it goes by the direction (ADR 016).
+# rust src/audio.rs: AudioEngine::spatial_pan
+#must_use
+fn kiran_audio_pan(x: f32, most: f32): f32 {
+    if (x != x || (most > 0.0) == false) { return 0.0; }
+    var side: f64 = f32_to(x) / f32_to(most);
+    if (side != side) { return 0.0; }                      # both without an end
+    if (side < -1.0) { return -1.0; }
+    if (side > 1.0) { return 1.0; }
+    return f32_from(side);
+}
+
+# ── what sets a sound off ────────────────────
+
+# When a KiranSoundTrigger acts. Append-only.
+# rust src/audio.rs: TriggerKind
+enum KiranTriggerKind {
+    # When the entity meets somebody.
+    KIRAN_TRIGGER_COLLISION_START = 0;
+    # When they part.
+    KIRAN_TRIGGER_COLLISION_STOP = 1;
+    # When the game says the word: kiran_sound_action.
+    KIRAN_TRIGGER_ACTION = 2;
+}
+
+# Lets the entity's KiranSoundSource play the file `source` at this volume when something happens. `action` is the
+# word for it, or 0.
+# rust src/audio.rs: SoundTrigger
+struct KiranSoundTrigger { kind: KiranTriggerKind; action: Str; source: Str; volume: f32; }
+
+# Gives its texts back, of one that no world has taken.
+fn kiran_trigger_drop(t: *KiranSoundTrigger): i64 {
+    _kiran_text_free(t.action);
+    return _kiran_text_free(t.source);
+}
+# A component.
+impl KiranComponent for KiranSoundTrigger {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSoundTrigger"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_trigger_drop; }
+}
+
+# One of this kind. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_trigger_init(t: *KiranSoundTrigger, kind, action: Str, source: Str): i64 {
+    memset(t, 0, sizeof(KiranSoundTrigger));
+    t.kind = kind;
+    t.volume = 1.0;
+    t.source = _kiran_text_copy(source);
+    if (t.source == 0) { return 0; }
+    if (kind != KIRAN_TRIGGER_ACTION) { return 1; }
+    t.action = _kiran_text_copy(action);
+    if (t.action != 0) { return 1; }
+    kiran_trigger_drop(t);
+    memset(t, 0, sizeof(KiranSoundTrigger));
+    return 0;
+}
+# Plays the file when the entity meets somebody. Returns 1, or 0 without memory.
+# rust src/audio.rs: SoundTrigger::on_collision
+#must_use
+fn kiran_trigger_on_collision(t: *KiranSoundTrigger, source: Str): i64 {
+    return _kiran_trigger_init(t, KIRAN_TRIGGER_COLLISION_START, _kiran_as<Str>(0), source);
+}
+# Plays it when the entity and somebody part.
+#must_use
+fn kiran_trigger_on_parting(t: *KiranSoundTrigger, source: Str): i64 {
+    return _kiran_trigger_init(t, KIRAN_TRIGGER_COLLISION_STOP, _kiran_as<Str>(0), source);
+}
+# Plays it when the game says this word.
+# rust src/audio.rs: SoundTrigger::on_action
+#must_use
+fn kiran_trigger_on_action(t: *KiranSoundTrigger, action: Str, source: Str): i64 {
+    return _kiran_trigger_init(t, KIRAN_TRIGGER_ACTION, action, source);
+}
+# How loud.
+# rust src/audio.rs: SoundTrigger::with_volume
+fn kiran_trigger_volume(t: *KiranSoundTrigger, volume: f32): i64 {
+    t.volume = volume;
+    return 0;
+}
+
+# That an entity does something: an event. Its text goes with it.
+# rust src/audio.rs: SoundActionEvent
+struct KiranSoundAction { action: Str; entity; }
+# Gives its text back.
+fn _kiran_sound_action_drop(a: *KiranSoundAction): i64 { return _kiran_text_free(a.action); }
+# An event.
+impl KiranComponent for KiranSoundAction {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSoundAction"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_sound_action_drop; }
+}
+
+# Publishes that an entity does something, such as "jump". `Ok` with 1, or with 0 in a world without KiranEvents.
+fn kiran_sound_action(w: *KiranWorld, entity, action: Str, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var a: KiranSoundAction;
+    a.entity = entity;
+    a.action = _kiran_text_copy(action);
+    if (a.action == 0) { return _kiran_fail_memory(err); }
+    var t, v = kiran_publish(events, &a, err);
+    if (t == Err) {
+        _kiran_text_free(a.action);
+        return Err(v);
+    }
+    return Ok(1);
+}
+
+# Sets an entity's sound off, if its trigger is for this: with the trigger's file and volume. One that has no
+# KiranSoundSource but a sound that is made, such as an impact, makes that. Returns 1 when it did, 0 when there is
+# nothing to do, and -1 without memory.
+fn _kiran_sound_set_off(w: *KiranWorld, entity, kind, action: Str): i64 {
+    var t: *KiranSoundTrigger = kiran_get<KiranSoundTrigger>(w, entity);
+    if (t == 0) { return 0; }
+    if (t.kind != kind) { return 0; }
+    if (kind == KIRAN_TRIGGER_ACTION) {
+        if (str_len(t.action) != str_len(action)) { return 0; }
+        if (memeq(str_data(t.action), str_data(action), str_len(action)) == 0) { return 0; }
+    }
+    var s: *KiranSoundSource = kiran_get<KiranSoundSource>(w, entity);
+    if (s == 0) {
+        var made: *KiranEnvironmentSound = kiran_get<KiranEnvironmentSound>(w, entity);
+        if (made == 0) { return 0; }
+        made.active = true;
+        return 1;
+    }
+    if (kiran_sound_source(s, t.source) == 0) { return -1; }
+    s.volume = t.volume;
+    kiran_sound_play(s);
+    return 1;
+}
+
+# Sets off every sound for which something has happened: it takes the KiranSoundActions, and with audio_bodies.cyr the
+# KiranCollisions, which others can still see with kiran_drained. Call it once in a frame. `Ok` with how many sounds
+# were set off; `Err` without memory, for the one that it happened to, and the others play.
+# rust src/audio.rs: process_sound_triggers
+fn kiran_sound_triggers(w: *KiranWorld, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var many = 0;
+    var short = 0;
+    var a: *KiranSoundHooks = kiran_resource_mut<KiranSoundHooks>(w);
+    if (a != 0 && a.collided != 0) { many = callptr(a.collided, w, events, &short); }
+    var n = kiran_drain<KiranSoundAction>(events);
+    for (var i = 0; i < n; i += 1) {
+        var e: *KiranSoundAction = kiran_drained<KiranSoundAction>(events, i);
+        var did = _kiran_sound_set_off(w, e.entity, KIRAN_TRIGGER_ACTION, e.action);
+        if (did < 0) { short = 1; } else { many = many + did; }
+    }
+    if (short == 1) { return _kiran_fail_memory(err); }
+    return Ok(many);
+}
+
+# What other bundles do for sounds, a resource: `collided` is a function that sets off the sounds of those who have
+# met.
+struct KiranSoundHooks { collided; }
+# A resource.
+impl KiranComponent for KiranSoundHooks { fn component_name(self): cstring { return "KiranSoundHooks"; } }
+
+# ── JSON ────────────────────
+# 1.1.0's, and for the sounds that are made two things more: `of`, for a kind that can be of something, and
+# `max_distance` when it isn't 50. What is missing is as in a new one.
+
+# Ends a text: `Ok` with a Str in the memory of `al`, or `Err` when one of its parts got none.
+fn _kiran_sound_text(sb, bad, al, err: *KiranError): Result {
+    var text = 0;
+    if (bad >= 0) { text = str_builder_build_a(al, sb); }
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
+}
+# Puts a key and one of the words of a list.
+fn _kiran_sound_put_word(al, sb, key: cstring, list: cstring, k): i64 {
+    var p, n = _kiran_doc_word(list, k);
+    var word = Str { p, n };
+    return str_builder_add_cstr_a(al, sb, key) | str_builder_add_json_str_a(al, sb, &word);
+}
+# Puts a key and a number.
+fn _kiran_sound_put_number(al, sb, key: cstring, x: f32): i64 {
+    return str_builder_add_cstr_a(al, sb, key) | _kiran_doc_put(sb, x, al);
+}
+# Puts a key and whether.
+fn _kiran_sound_put_yes(al, sb, key: cstring, yes: bool): i64 {
+    var word: cstring = "false";
+    if (yes) { word = "true"; }
+    return str_builder_add_cstr_a(al, sb, key) | str_builder_add_cstr_a(al, sb, word);
+}
+
+# A sound as JSON: `Ok` with a Str in the memory of `al`, `Err` without memory. Whether it plays isn't in it.
+# rust src/audio.rs: SoundSource::json
+fn kiran_sound_to_json(s: *KiranSoundSource, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = str_builder_add_cstr_a(al, sb, "{\"source\":") | str_builder_add_json_str_a(al, sb, s.source);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", s.volume);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"pitch\":", s.pitch);
+    bad = bad | _kiran_sound_put_yes(al, sb, ",\"spatial\":", s.spatial);
+    bad = bad | _kiran_sound_put_yes(al, sb, ",\"looping\":", s.looping);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"max_distance\":", s.max_distance);
+    bad = bad | _kiran_sound_put_word(al, sb, ",\"bus\":", _KIRAN_BUS_NAMES, s.bus);
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+
+# Opens a document. `Ok` with bayan's value, or `Err` with where it goes wrong.
+fn _kiran_sound_open(d: *KiranDoc, text: Str, al, err: *KiranError): Result {
+    d.text = str_data(text);
+    d.err = err;
+    d.list = 0;
+    d.at = 0;
+    var state: u8[64];                                     # bayan_json_parse_state_size() is 48
+    var v = bayan_json_v_parse_ctx_a(al, &state, str_data(text), str_len(text));
+    if (v == 0) {
+        var why: cstring = bayan_json_state_error(&state);
+        return _kiran_fail_about(err, KIRAN_ERR_OTHER, "this is no JSON: ", why, strlen(why));
+    }
+    if (bayan_json_v_is_obj(v) == false) {
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "a sound has to be a JSON object");
+    }
+    return Ok(v);
+}
+
+# See kiran_sound_from_json. `al` is an arena, for the document.
+fn _kiran_sound_read(s: *KiranSoundSource, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    memset(s, 0, sizeof(KiranSoundSource));
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var source = _kiran_doc_text(&d, v, "source")?;
+    var volume = _kiran_doc_number(&d, v, "volume", 1)?;
+    var pitch = _kiran_doc_number(&d, v, "pitch", 0)?;
+    var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
+    var spatial = _kiran_doc_yes(&d, v, "spatial", 1)?;
+    var looping = _kiran_doc_yes(&d, v, "looping", 0)?;
+    var bus = _kiran_doc_choice(&d, v, "bus", _KIRAN_BUS_NAMES, KIRAN_BUS_SFX)?;
+    if (kiran_sound_init(s, source) == 0) { return _kiran_fail_memory(err); }
+    s.volume = _kiran_f32_of(volume);
+    if (bayan_json_v_obj_get_by_cstr(v, "pitch") != 0) { s.pitch = _kiran_f32_of(pitch); }
+    if (bayan_json_v_obj_get_by_cstr(v, "max_distance") != 0) { s.max_distance = _kiran_f32_of(reach); }
+    s.spatial = spatial == 1;
+    s.looping = looping == 1;
+    s.bus = bus;
+    return Ok(0);
+}
+# Makes `s` the sound that a JSON text says. `Err` for what is none, with where, or
+# without memory; then `s` is nothing that has to be given back.
+# rust src/audio.rs: SoundSource::json
+fn kiran_sound_from_json(s: *KiranSoundSource, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_sound_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}
+
+# A sound that is made as JSON.
+# rust src/audio.rs: EnvironmentSound::json
+fn kiran_environment_to_json(s: *KiranEnvironmentSound, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = _kiran_sound_put_word(al, sb, "{\"kind\":", _KIRAN_ENVIRONMENT_NAMES, s.kind);
+    var list: cstring = _kiran_environment_of(s.kind);
+    if (load8(list) != 0) { bad = bad | _kiran_sound_put_word(al, sb, ",\"of\":", list, s.of); }
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"intensity\":", s.intensity);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"variation\":");
+    # A number with all 64 bits is above what an i64 can be: its last digit by itself, and those before it.
+    var most: i64 = s.variation;
+    if (most < 0) {
+        var ten = (most >> 1) / 5;
+        bad = bad | str_builder_add_int_a(al, sb, ten);
+        most = most - 10 * ten;
+    }
+    bad = bad | str_builder_add_int_a(al, sb, most);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", s.volume);
+    bad = bad | _kiran_sound_put_yes(al, sb, ",\"active\":", s.active);
+    if (s.max_distance != 50.0) { bad = bad | _kiran_sound_put_number(al, sb, ",\"max_distance\":", s.max_distance); }
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# See kiran_environment_from_json. `al` is an arena, for the document.
+fn _kiran_environment_read(s: *KiranEnvironmentSound, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    kiran_environment_init(s, KIRAN_SOUND_THUNDER);
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    s.kind = _kiran_doc_choice(&d, v, "kind", _KIRAN_ENVIRONMENT_NAMES, -1)?;
+    s.of = _kiran_doc_choice(&d, v, "of", _kiran_environment_of(s.kind), 0)?;
+    s.intensity = _kiran_f32_of(_kiran_doc_number(&d, v, "intensity", 1)?);
+    s.variation = _kiran_doc_whole(&d, v, "variation", 0)?;
+    s.volume = _kiran_f32_of(_kiran_doc_number(&d, v, "volume", 1)?);
+    s.active = _kiran_doc_yes(&d, v, "active", 1)? == 1;
+    var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
+    if (bayan_json_v_obj_get_by_cstr(v, "max_distance") != 0) { s.max_distance = _kiran_f32_of(reach); }
+    return Ok(0);
+}
+# Makes `s` the one that a JSON text says. See kiran_sound_from_json.
+# rust src/audio.rs: EnvironmentSound::json
+fn kiran_environment_from_json(s: *KiranEnvironmentSound, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_environment_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}
+
+# A machine as JSON.
+# rust src/audio.rs: MechanicalSound::json
+fn kiran_mechanical_to_json(s: *KiranMechanicalSound, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = _kiran_sound_put_word(al, sb, "{\"kind\":", _KIRAN_MECHANICAL_NAMES, s.kind);
+    var list: cstring = _kiran_mechanical_of(s.kind);
+    if (load8(list) != 0) { bad = bad | _kiran_sound_put_word(al, sb, ",\"of\":", list, s.of); }
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"rpm\":", s.rpm);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"load\":", s.load);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", s.volume);
+    bad = bad | _kiran_sound_put_yes(al, sb, ",\"active\":", s.active);
+    if (s.max_distance != 50.0) { bad = bad | _kiran_sound_put_number(al, sb, ",\"max_distance\":", s.max_distance); }
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# See kiran_mechanical_from_json. `al` is an arena, for the document.
+fn _kiran_mechanical_read(s: *KiranMechanicalSound, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    kiran_mechanical_init(s, KIRAN_SOUND_ENGINE);
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    s.kind = _kiran_doc_choice(&d, v, "kind", _KIRAN_MECHANICAL_NAMES, -1)?;
+    s.of = _kiran_doc_choice(&d, v, "of", _kiran_mechanical_of(s.kind), 0)?;
+    s.rpm = _kiran_f32_of(_kiran_doc_number(&d, v, "rpm", 1)?);
+    s.load = _kiran_f32_of(_kiran_doc_number(&d, v, "load", 1)?);
+    s.volume = _kiran_f32_of(_kiran_doc_number(&d, v, "volume", 1)?);
+    s.active = _kiran_doc_yes(&d, v, "active", 1)? == 1;
+    var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
+    if (bayan_json_v_obj_get_by_cstr(v, "max_distance") != 0) { s.max_distance = _kiran_f32_of(reach); }
+    return Ok(0);
+}
+# Makes `s` the one that a JSON text says. See kiran_sound_from_json.
+# rust src/audio.rs: MechanicalSound::json
+fn kiran_mechanical_from_json(s: *KiranMechanicalSound, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_mechanical_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}
+
+# The kinds of triggers without a word, in JSON.
+const _KIRAN_TRIGGER_NAMES = "CollisionStart, CollisionStop";
+
+# A trigger as JSON: its kind is `"CollisionStart"`, `"CollisionStop"` or `{"Action":"jump"}`.
+# rust src/audio.rs: SoundTrigger::json, TriggerKind::json
+fn kiran_trigger_to_json(t: *KiranSoundTrigger, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = 0;
+    if (t.kind == KIRAN_TRIGGER_ACTION) {
+        bad = str_builder_add_cstr_a(al, sb, "{\"kind\":{\"Action\":") | str_builder_add_json_str_a(al, sb, t.action);
+        bad = bad | str_builder_putc_a(al, sb, 125);
+    } else { bad = _kiran_sound_put_word(al, sb, "{\"kind\":", _KIRAN_TRIGGER_NAMES, t.kind); }
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"source\":") | str_builder_add_json_str_a(al, sb, t.source);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", t.volume) | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# See kiran_trigger_from_json. `al` is an arena, for the document.
+fn _kiran_trigger_read(t: *KiranSoundTrigger, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    memset(t, 0, sizeof(KiranSoundTrigger));
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var source = _kiran_doc_text(&d, v, "source")?;
+    var volume = _kiran_doc_number(&d, v, "volume", 1)?;
+    var kind = KIRAN_TRIGGER_ACTION;
+    var action = bayan_json_v_obj_get_by_cstr(bayan_json_v_obj_get_by_cstr(v, "kind"), "Action");
+    var word: Str = _kiran_as<Str>(0);
+    if (action == 0) { kind = _kiran_doc_choice(&d, v, "kind", _KIRAN_TRIGGER_NAMES, -1)?; } else {
+        if (bayan_json_v_is_str(action) == false) { return _kiran_doc_wrong(&d, "kind.Action", "a text"); }
+        word = _kiran_as<Str>(bayan_json_v_str(action));
+    }
+    if (_kiran_trigger_init(t, kind, word, source) == 0) { return _kiran_fail_memory(err); }
+    t.volume = _kiran_f32_of(volume);
+    return Ok(0);
+}
+# Makes `t` the trigger that a JSON text says. See kiran_sound_from_json.
+# rust src/audio.rs: SoundTrigger::json, TriggerKind::json
+fn kiran_trigger_from_json(t: *KiranSoundTrigger, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_trigger_read(t, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}

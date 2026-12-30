@@ -14,6 +14,10 @@ include "src/taps.cyr"
 include "lib/raasta.cyr"
 include "src/nav.cyr"
 include "src/walk.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "src/sounds.cyr"
+include "src/mix.cyr"
 include "tests/oracle_calls.cyr"
 
 # Sums. Returns 1 when the call was for one.
@@ -772,8 +776,8 @@ fn fluids(): i64 {
     return 1;
 }
 
-# Somebody on their way: whether the next point is reached, and else how fast to go. Returns 1 when the call was for one
-# of these.
+# Somebody on their way: whether the next point is reached, and else how fast to go. Returns 1 when the call was for
+# one of these.
 fn ways(): i64 {
     var step = asked("nav.step");
     if (step == 0 && asked("nav.reached") == 0) { return 0; }
@@ -806,11 +810,76 @@ fn ways(): i64 {
     return 1;
 }
 
+# What is heard. Returns 1 when the call was for one of these.
+fn heard(): i64 {
+    if (asked("sound.step_fade") == 1) {
+        var s: KiranSoundSource;
+        if (kiran_sound_init(&s, str_from("a.wav")) == 0) { return 1; }
+        kiran_sound_play(&s);
+        s.volume = single(1);
+        s.fade = single(0);
+        s.fading_out = word[2] == 1;
+        var stopped = 0;
+        var loud: f32 = 0.0;
+        for (var k = 3; k < args; k += 2) {
+            loud = kiran_sound_step_fade(&s, single(k), single(k + 1));
+            if (s.playing == false && stopped == 0) { stopped = (k - 3) / 2 + 1; }
+        }
+        put_f32(loud);
+        put_f32(s.fade);
+        put_int(stopped);
+        kiran_sound_drop(&s);
+        return 1;
+    }
+    if (asked("sound.sides") == 1) {
+        var e: KiranEars;
+        var at: f64[9];
+        var out: f64[2];
+        e.on = 1;
+        for (var k = 0; k < 9; k += 1) {
+            var to = _kiran_wides_at(_kiran_ears_wides(&e), k);
+            if (k > 5) { to = _kiran_wides_at(&at, k - 6); }
+            _kiran_wide_set(to, arg[k]);
+        }
+        _kiran_ears_sides(&e, &at, arg[9], 1.0, &out);
+        put_f64(out[0]);
+        put_f64(out[1]);
+        return 1;
+    }
+    if (asked("sound.effective") == 1) {
+        var v: KiranMixBusVolumes;
+        kiran_bus_init(&v);
+        kiran_bus_set(&v, KIRAN_BUS_MUSIC, single(0));
+        kiran_bus_set(&v, KIRAN_BUS_MASTER, single(1));
+        put_f32(kiran_bus_effective(&v, KIRAN_BUS_MUSIC));
+        return 1;
+    }
+    if (asked("sound.spatial_gain") == 1) {
+        put_f32(kiran_audio_gain(single(0), single(1)));
+        return 1;
+    }
+    if (asked("sound.spatial_pan") == 1) {
+        put_f32(kiran_audio_pan(single(0), single(1)));
+        return 1;
+    }
+    if (asked("sound.position") == 0) { return 0; }
+    var a: KiranAudio;
+    var t, v = kiran_audio_init(&a, word[1], 0);
+    # All blocks but the last at once.
+    if (word[0] > 0) {
+        dhvani_clock_advance(a.clock, 1024 * (word[0] - 1));
+        kiran_audio_advance(&a);
+    }
+    put_f64(kiran_audio_position(&a));
+    kiran_audio_drop(&a);
+    return 1;
+}
+
 # Answers a call, if it is for a function that is here.
 fn answer(): i64 {
     var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
     if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
-    if (known == 0) { known = animations() | profilers() | bodies() | fluids() | ways(); }
+    if (known == 0) { known = animations() | profilers() | bodies() | fluids() | ways() | heard(); }
     return known;
 }
 

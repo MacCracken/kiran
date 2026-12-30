@@ -1,0 +1,634 @@
+# mix.tcyr — the finished sound of a world: what comes out for sounds whose samples are known, to the last bit where
+# that can be said; where sounds are, how they move, end and fade; and that nothing gets into it that is no number.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var audio: *KiranAudio = 0;
+var out: *f32 = 0;                                         # what was rendered: left and right
+var made = 0;                                              # how many frames of it
+
+const RATE = 8000;
+const BLOCK = 64;
+const MOST = 20000;
+
+# A new world that is heard, with short blocks.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, RATE, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    var u = Err;
+    u, v = kiran_audio_set_buffer_size(audio, BLOCK, err);
+    made = 0;
+    return t == Ok && u == Ok;
+}
+
+# Sample i of the sound "ramp": a number that is in no other place.
+fn ramp(i): f32 { return f32_from((f64_from(i) + 1.0) / 1024.0); }
+# Gives the engine a sound of n frames that goes up, in one channel, or in two of which the right one goes down.
+fn give(path: cstring, n, channels): i64 {
+    var p: *f32 = _kiran_floats_of(alloc(4 * n * channels + 4));
+    for (var i = 0; i < n; i += 1) {
+        p[channels * i] = ramp(i);
+        if (channels == 2) { p[2 * i + 1] = 0.0 - ramp(i); }
+    }
+    var t, v = kiran_audio_give(audio, str_from(path), p, n, channels, RATE, err);
+    return t == Ok;
+}
+
+# An entity that plays this sound, everywhere the same.
+fn play(path: cstring): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var s: KiranSoundSource;
+    if (kiran_sound_init(&s, str_from(path)) == 0) { return -1; }
+    kiran_sound_flat(&s);
+    kiran_sound_play(&s);
+    t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# Its sound.
+fn sound(e): *KiranSoundSource { return kiran_get<KiranSoundSource>(world, e); }
+# Puts an entity at a place.
+fn put(e, x: f32, y: f32, z: f32): i64 {
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, y, z);
+    var t, v = kiran_set(world, e, &at, err);
+    return t == Ok;
+}
+# Somebody who listens at a place.
+fn listen(x: f32, y: f32, z: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    put(e, x, y, z);
+    kiran_audio_set_listener(audio, e);
+    return e;
+}
+
+# Makes n frames more. Returns how many sounds are heard, or -1.
+fn go(n): i64 {
+    var t, v = kiran_audio_render(world, out + 2 * made, n, err);
+    made = made + n;
+    if (t == Err) { return -1; }
+    return v;
+}
+# Whether two numbers are this near.
+fn near(a: f64, b: f64, by: f64): i64 { return f64_abs(a - b) <= by; }
+
+# rust src/audio.rs: audio_engine_defaults, audio_engine_set_listener, audio_engine_advance
+fn test_engine() {
+    test_group("an engine");
+    var a: KiranAudio;
+    var t, v = kiran_audio_init(&a, 44100, err);
+    assert(t == Ok && kiran_audio_sample_rate(&a) == 44100 && kiran_audio_buffer_size(&a) == 1024
+      && a.master_volume == 1.0
+      && kiran_audio_listener(&a) == KIRAN_ENTITY_NONE, "as it is at first");
+    kiran_audio_set_listener(&a, kiran_entity(5, 0));
+    assert(kiran_audio_listener(&a) == kiran_entity(5, 0), "somebody listens");
+    assert(kiran_audio_position(&a) == 0.0, "nothing was made yet");
+    kiran_audio_advance(&a);
+    assert(kiran_audio_position(&a) == 1024.0 / 44100.0, "a block is over");
+    t, v = kiran_audio_set_buffer_size(&a, 256, err);
+    assert(t == Ok && kiran_audio_buffer_size(&a) == 256 && kiran_audio_position(&a) == 1024.0 / 44100.0,
+      "shorter ones");
+    t, v = kiran_audio_set_buffer_size(&a, 8, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && kiran_audio_buffer_size(&a) == 256, "but not too short");
+    kiran_audio_drop(&a);
+    t, v = kiran_audio_init(&a, 0, err);
+    assert(t == Err && streq(kiran_error_text(err), "no sound has so many samples in a second: 0") == 1,
+      "nor at no rate");
+    var u, w = kiran_world_new(err);
+    t, v = kiran_audio_render(w, out, 8, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "a world without one makes no sound");
+    kiran_world_free(w);
+}
+
+# A sound comes out as it went in.
+fn test_plain() {
+    test_group("as it is");
+    new_world();
+    give("ramp", 100, 1);
+    var e = play("ramp");
+    assert(go(64) == 1 && sound(e).playing == true, "it is heard");
+    go(136);
+    var right = 1;
+    for (var i = 0; i < 200; i += 1) {
+        var want: f32 = 0.0;
+        if (i < 100) { want = ramp(i); }
+        right = right & (out[2 * i] == want) & (out[2 * i + 1] == want);
+    }
+    assert(right == 1 && sound(e).playing == false && go(64) == 0,
+      "to the last bit on both sides, and then it is over");
+    new_world();
+    give("both", 100, 2);
+    e = play("both");
+    go(100);
+    right = 1;
+    for (var i = 0; i < 100; i += 1) { right = right & (out[2 * i] == ramp(i)) & (out[2 * i + 1] == 0.0 - ramp(i)); }
+    assert(right == 1, "a stereo sound on its two sides");
+    # A half of a half of a half.
+    new_world();
+    give("ramp", 100, 1);
+    e = play("ramp");
+    var v: KiranMixBusVolumes;
+    kiran_bus_init(&v);
+    kiran_bus_set(&v, KIRAN_BUS_UI, 0.5);
+    var t, u = kiran_set_resource(world, &v, err);
+    sound(e).bus = KIRAN_BUS_UI;
+    sound(e).volume = 0.5;
+    audio.master_volume = 0.5;
+    var f = play("ramp");
+    go(100);
+    right = 1;
+    for (var i = 0; i < 100; i += 1) { right = right & (f32_to(out[2 * i]) == f32_to(ramp(i)) * 0.625); }
+    assert(right == 1, "by all volumes, and added to the other one");
+    # However many frames one asks for at a time.
+    var was: f32[400];
+    for (var round = 0; round < 2; round += 1) {
+        new_world();
+        give("ramp", 150, 1);
+        e = play("ramp");
+        sound(e).looping = true;
+        sound(e).pitch = 0.7;
+        if (round == 0) { go(200); } else {
+            for (var i = 0; i < 40; i += 1) { go(3 + 2 * (i & 1) + (i & 2)); }
+        }
+        for (var i = 0; i < 400; i += 1) {
+            if (round == 0) { was[i] = out[i]; } else { right = right & (was[i] == out[i]); }
+        }
+    }
+    assert(right == 1 && made == 200, "in one piece or in forty");
+}
+
+# Around and around, and faster or slower.
+fn test_pitch() {
+    test_group("loops and speeds");
+    new_world();
+    give("ramp", 100, 1);
+    var e = play("ramp");
+    sound(e).looping = true;
+    go(1000);
+    var right = 1;
+    for (var i = 0; i < 1000; i += 1) { right = right & (out[2 * i] == ramp(i % 100)); }
+    assert(right == 1 && sound(e).playing == true, "ten times, without a gap");
+    new_world();
+    give("ramp", 100, 1);
+    e = play("ramp");
+    sound(e).pitch = 2.0;
+    go(64);
+    for (var i = 0; i < 64; i += 1) {
+        var want: f32 = 0.0;
+        if (i < 50) { want = ramp(2 * i); }
+        right = right & (out[2 * i] == want);
+    }
+    assert(right == 1 && sound(e).playing == false, "twice as fast is every other one");
+    new_world();
+    give("ramp", 100, 1);
+    e = play("ramp");
+    sound(e).pitch = 0.5;
+    go(200);
+    for (var i = 4; i < 190; i += 1) {
+        var want: f64 = (f64_from(i) * 0.5 + 1.0) / 1024.0;
+        right = right & near(f32_to(out[2 * i]), want, 0.0000001);
+    }
+    assert(right == 1, "half as fast is what lies between them as well");
+    # No faster than 256 times, and then around many times in each block.
+    new_world();
+    give("ramp", 100, 1);
+    e = play("ramp");
+    sound(e).pitch = 300.0;
+    sound(e).looping = true;
+    go(500);
+    for (var i = 0; i < 500; i += 1) { right = right & (out[2 * i] == ramp(256 * i % 100)); }
+    assert(right == 1, "very fast is around and around");
+    # Speeds that are none stand still, and one is as fast as can be.
+    for (var k = 0; k < 3; k += 1) {
+        new_world();
+        give("ramp", 100, 1);
+        e = play("ramp");
+        var odd: f64 = F64_NAN;
+        if (k == 1) { odd = -1.0; }
+        if (k == 2) { odd = F64_INFINITY; }
+        sound(e).pitch = f32_from(odd);
+        go(64);
+        right = right & (sound(e).playing == (k < 2)) & (k == 2 || out[2] == 0.0);
+    }
+    assert(right == 1, "what is no speed stands still");
+}
+
+# How loud it is on both sides, in shares of the sample.
+var left: f64 = 0.0;
+var right_side: f64 = 0.0;
+# Finds that at frame i.
+fn hear(i): i64 {
+    var s: f64 = f32_to(ramp(i));
+    left = f32_to(out[2 * i]) / s;
+    right_side = f32_to(out[2 * i + 1]) / s;
+    return 0;
+}
+# A new world with a sound at this place, for somebody who listens at 0. Makes a block of it.
+fn from(x: f32, y: f32, z: f32): i64 {
+    new_world();
+    give("ramp", 500, 1);
+    listen(0.0, 0.0, 0.0);
+    var e = play("ramp");
+    sound(e).spatial = true;
+    put(e, x, y, z);
+    go(64);
+    hear(40);
+    return e;
+}
+
+# Where a sound is.
+fn test_place() {
+    test_group("where it is");
+    from(10.0, 0.0, 0.0);
+    assert(near(left, 0.0, 0.000001) && near(right_side, 0.8, 0.000001),
+      "10 m to the right: a fifth quieter, and only there");
+    from(-25.0, 0.0, 0.0);
+    assert(near(left, 0.5, 0.000001) && near(right_side, 0.0, 0.000001), "25 m to the left: half as loud");
+    var half: f64 = 0.7071067811865476;
+    from(0.0, 0.0, -10.0);
+    assert(near(left, 0.8 * half, 0.000001) && near(right_side, left, 0.000001), "in front");
+    from(0.0, 0.0, 10.0);
+    assert(near(left, 0.8 * half, 0.000001) && near(right_side, left, 0.000001), "behind, which two ears can't tell");
+    from(6.0, 0.0, -8.0);
+    # √(1.6 / 2) and √(0.4 / 2)
+    assert(near(right_side, 0.8 * 0.8944271909999159, 0.000001) && near(left, 0.8 * 0.4472135954999579, 0.000001),
+      "a little to the right");
+    from(0.5, 0.0, 0.0);
+    assert(near(right_side, 0.99 * 0.8660254037844386, 0.000001) && near(left, 0.99 * 0.5, 0.000001),
+      "so near that it isn't only there");
+    from(0.0, 0.0, 0.0);
+    assert(near(left, half, 0.000001) && near(right_side, half, 0.000001), "in one's head");
+    from(50.0, 0.0, 0.0);
+    assert(left == 0.0 && right_side == 0.0, "too far away");
+    var e = from(10.0, 0.0, 0.0);
+    sound(e).max_distance = 20.0;
+    go(128);
+    hear(140);
+    assert(near(right_side, 0.5, 0.000001), "one that doesn't reach so far");
+    sound(e).max_distance = f32_from(F64_INFINITY);
+    go(128);
+    hear(270);
+    assert(near(right_side, 1.0, 0.000001), "and one that reaches everywhere");
+    # Somebody who has turned to the left, a quarter around y: what was in front is to the right.
+    e = from(0.0, 0.0, -10.0);
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, kiran_audio_listener(audio));
+    t.rotation.w = f32_from(half);
+    t.rotation.y = f32_from(half);
+    t.scale.x = 3.0;
+    go(128);
+    hear(140);
+    assert(near(right_side, 0.8, 0.000001) && near(left, 0.0, 0.000001), "for somebody who has turned");
+    t.scale.x = 0.0;
+    go(128);
+    hear(300);
+    assert(near(left, 0.8 * half, 0.000001) && near(right_side, left, 0.000001), "or has no right side at all");
+    # Somebody who hangs on something that is moved.
+    e = from(10.0, 0.0, 0.0);
+    var u, ship = kiran_spawn(world, err);
+    var v = 0;
+    put(ship, 20.0, 0.0, 0.0);
+    u, v = kiran_set_parent(world, kiran_audio_listener(audio), ship, err);
+    go(128);
+    hear(140);
+    assert(near(left, 0.8, 0.000001) && near(right_side, 0.0, 0.000001), "on a ship on its other side");
+    # A camera hears from where it is.
+    e = from(10.0, 0.0, 0.0);
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    c.position.x = 10.0;
+    c.position.y = 0.0;
+    c.position.z = 10.0;
+    c.target.x = 20.0;
+    c.target.y = 0.0;
+    c.target.z = 10.0;
+    u, v = kiran_set(world, kiran_audio_listener(audio), &c, err);
+    go(128);
+    hear(140);
+    assert(near(left, 0.8, 0.000001) && near(right_side, 0.0, 0.000001),
+      "a camera that looks to the right has it on its left");
+}
+
+# Whoever has no place, or nobody to hear them.
+fn test_nowhere() {
+    test_group("nowhere");
+    new_world();
+    give("ramp", 500, 1);
+    var e = play("ramp");
+    sound(e).spatial = true;
+    put(e, 40.0, 0.0, 0.0);
+    go(64);
+    hear(40);
+    assert(left == 1.0 && right_side == 1.0, "without anybody who listens it is everywhere");
+    var t, who = kiran_spawn(world, err);
+    var v = 0;
+    var here: KiranAudioListener;
+    here.nothing = 0;
+    t, v = kiran_set(world, who, &here, err);
+    go(64);
+    hear(100);
+    assert(left == 1.0, "and so it is for somebody who is nowhere");
+    put(who, 0.0, 0.0, 0.0);
+    go(128);
+    hear(240);
+    assert(near(right_side, 0.2, 0.000001) && near(left, 0.0, 0.000001), "the first who listens");
+    var none: *KiranTransform = 0;
+    kiran_remove<KiranTransform>(world, e, none);
+    go(128);
+    hear(360);
+    assert(left == 1.0 && right_side == 1.0, "a sound without a place is everywhere as well");
+    # A stereo sound from a place is its middle.
+    new_world();
+    give("both", 500, 2);
+    listen(0.0, 0.0, 0.0);
+    e = play("both");
+    sound(e).spatial = true;
+    put(e, 5.0, 0.0, 0.0);
+    go(64);
+    var right = 1;
+    for (var i = 0; i < 128; i += 1) { right = right & (out[i] == 0.0); }
+    assert(right == 1, "of which here nothing is left");
+}
+
+# Nothing jumps.
+fn test_smooth() {
+    test_group("what changes");
+    var e = from(-10.0, 0.0, 0.0);
+    put(e, 10.0, 0.0, 0.0);
+    go(128);
+    # The last frame of a block is as loud as what it goes to.
+    hear(63);
+    assert(near(left, 0.8, 0.000001) && near(right_side, 0.0, 0.000001), "from one side");
+    hear(95);
+    assert(near(left, 0.4, 0.000001) && near(right_side, 0.4, 0.000001), "over a block");
+    hear(127);
+    assert(near(left, 0.0, 0.000001) && near(right_side, 0.8, 0.000001), "to the other");
+    # Stopped, and gone.
+    for (var k = 0; k < 3; k += 1) {
+        new_world();
+        give("ramp", 1000, 1);
+        e = play("ramp");
+        go(64);
+        var t = Ok;
+        var v = 0;
+        if (k == 0) { kiran_sound_stop(sound(e)); }
+        if (k == 1) { t, v = kiran_despawn(world, e, err); }
+        if (k == 2) { kiran_remove<KiranSoundSource>(world, e, _kiran_as<KiranSoundSource>(0)); }
+        go(128);
+        hear(95);
+        var middle: f64 = left;
+        hear(127);
+        assert(near(middle, 0.5, 0.000001) && left == 0.0 && out[256] == 0.0 && go(64) == 0, "it ends within a block");
+    }
+    # Played again before it is over: the old one goes while the new one begins.
+    new_world();
+    give("ramp", 1000, 1);
+    e = play("ramp");
+    go(64);
+    kiran_sound_play(sound(e));
+    assert(go(64) == 2, "two at once");
+    var want: f64 = f32_to(ramp(95)) * 0.5 + f32_to(ramp(31));
+    assert(near(f32_to(out[2 * 95]), want, 0.0000001) && go(64) == 1 && out[2 * 128] == ramp(64),
+      "and then the new one");
+    # Somebody new with the number of one who has gone.
+    new_world();
+    give("ramp", 1000, 1);
+    e = play("ramp");
+    go(64);
+    var t, v = kiran_despawn(world, e, err);
+    var other = play("ramp");
+    assert(kiran_entity_index(other) == kiran_entity_index(e) && go(64) == 2, "somebody else in their place");
+    assert(near(f32_to(out[2 * 95]), want, 0.0000001), "begins at the beginning");
+    e = other;
+    go(64);
+    # Another file.
+    give("flat", 10, 2);
+    var got = kiran_sound_source(sound(e), str_from("flat"));
+    go(64);
+    # The first frame of the old one is a 64th quieter by now.
+    want = f32_to(ramp(128)) * 63.0 / 64.0 - f32_to(ramp(0));
+    assert(got == 1 && near(f32_to(out[2 * 192 + 1]), want, 0.0000001), "or from another file");
+}
+
+# Fades run by themselves.
+fn test_fades() {
+    test_group("fades");
+    new_world();
+    give("ramp", 1000, 1);
+    var e = play("ramp");
+    kiran_sound_fade_in(sound(e));
+    sound(e).fade_time = 0.064;                            # 512 frames
+    go(512);
+    hear(255);
+    var middle: f64 = left;
+    hear(499);
+    assert(near(middle, 0.5, 0.000001) && near(left, 500.0 / 512.0, 0.000001) && sound(e).fade > 0.99999, "in");
+    kiran_sound_fade_out(sound(e));
+    go(512);
+    hear(767);
+    assert(near(left, 0.5, 0.000001) && sound(e).playing == false && sound(e).fade == 0.0 && go(64) == 0, "and out");
+    # From full loudness it begins with nothing as well.
+    kiran_sound_play(sound(e));
+    go(64);
+    kiran_sound_fade_in(sound(e));
+    var from: f32 = sound(e).fade;
+    go(512);
+    assert(from == 0.0 && sound(e).fade > 0.99999, "in, once more");
+}
+
+# Other rates, more channels, and what is too loud.
+fn test_given() {
+    test_group("what a game hands in");
+    new_world();
+    # A tone of 440 Hz at another rate stays one.
+    var p: *f32 = _kiran_floats_of(alloc(4 * 11025));
+    for (var i = 0; i < 11025; i += 1) {
+        p[i] = f32_from(0.5 * f64_sin(6.283185307179586 * 440.0 * f64_from(i) / 22050.0));
+    }
+    var t, v = kiran_audio_give(audio, str_from("tone"), p, 11025, 1, 22050, err);
+    assert(t == Ok && v == 4000, "half a second is half a second");
+    play("tone");
+    go(4000);
+    var most: f64 = 0.0;
+    for (var i = 500; i < 3500; i += 1) {
+        var off: f64 = f64_abs(f32_to(out[2 * i]) - 0.5 * f64_sin(6.283185307179586 * 440.0 * f64_from(i) / 8000.0));
+        if (off > most) { most = off; }
+    }
+    assert(most < 0.0001, "and as high as before");
+    new_world();
+    var four: f32[8];
+    for (var i = 0; i < 8; i += 1) { four[i] = f32_from(f64_from(i) * 0.125); }
+    t, v = kiran_audio_give(audio, str_from("four"), &four, 2, 4, RATE, err);
+    assert(t == Ok && v == 2, "taken");
+    play("four");
+    go(64);
+    assert(out[0] == 0.1875 && out[1] == 0.1875 && out[2] == 0.6875, "four channels are their mean");
+    # Two that are too loud together.
+    new_world();
+    var loud: f32[1024];
+    for (var i = 0; i < 1024; i += 1) { loud[i] = 0.8; }
+    t, v = kiran_audio_give(audio, str_from("loud"), &loud, 1024, 1, RATE, err);
+    play("loud");
+    go(64);
+    var alone: f32 = out[100];
+    play("loud");
+    go(512);
+    var right = 1;
+    for (var i = 0; i < 1000; i += 1) { right = right & (out[i] <= 1.0) & (out[i] >= -1.0); }
+    assert(alone == 0.8 && right == 1 && out[1000] > 0.9, "one is as it is, and two are as loud as can be");
+    t, v = kiran_audio_give(audio, str_from("bad"), &loud, 10, 0, RATE, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "no channel is no sound");
+    t, v = kiran_audio_give(audio, str_from("bad"), &loud, 10, 1, 0, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "nor is one without a rate");
+    t, v = kiran_audio_give(audio, str_from("bad"), &loud, 1024, 33, RATE, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "or with more channels than there are");
+    t, v = kiran_audio_give(audio, str_from("bad"), &loud, 20000, 1, 1, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && streq(kiran_error_text(err), "this sound is too long") == 1,
+      "five hours are too many");
+    t, v = kiran_audio_give(audio, str_from("fast"), &loud, 1024, 1, 768000, err);
+    assert(t == Ok && v == 11, "the fastest there is");
+    t, v = kiran_audio_give(audio, str_from("none"), &loud, 0, 1, RATE, err);
+    var none = play("none");
+    assert(t == Ok && v == 0 && go(64) >= 0 && sound(none).playing == false, "one of nothing is over at once");
+    # The same name again, while it plays.
+    t, v = kiran_audio_give(audio, str_from("loud"), &loud, 4, 1, RATE, err);
+    assert(t == Ok && go(64) >= 0 && go(64) == 0, "a shorter one in its place ends it");
+    assert(kiran_audio_forget(audio, str_from("loud")) == 1 && kiran_audio_forget(audio, str_from("loud")) == 0,
+      "given back");
+    var e = play("ramp");
+    give("ramp", 1000, 1);
+    go(64);
+    kiran_audio_forget(audio, str_from("ramp"));
+    assert(go(64) >= 0 && sound(e).playing == false && out[2 * made - 2] == 0.0, "also while it plays");
+}
+
+# A game's own effect.
+fn test_graph() {
+    test_group("the graph");
+    new_world();
+    give("ramp", 1000, 1);
+    play("ramp");
+    var g = kiran_audio_graph(audio);
+    dhvani_graph_add_node(g, 1, dhvani_gain_graph_node(0.5));
+    var t, v = kiran_audio_graph_ready(audio, err);
+    assert(t == Ok, "is put to use");
+    dhvani_graph_connect(g, 0, 1);
+    t, v = kiran_audio_graph_ready(audio, err);
+    go(128);
+    hear(100);
+    assert(t == Ok && near(left, 0.5, 0.000001) && near(right_side, 0.5, 0.000001), "half as loud");
+    dhvani_graph_connect(g, 1, 0);
+    t, v = kiran_audio_graph_ready(audio, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "one in a circle isn't");
+    go(64);
+    hear(180);
+    assert(near(left, 0.5, 0.000001), "and what was there before still is");
+}
+
+# Nothing that is no number gets out.
+fn test_odd() {
+    test_group("odd numbers");
+    var right = 1;
+    for (var k = 0; k < 8; k += 1) {
+        var e = from(3.0, 0.0, 0.0);
+        var nan: f32 = f32_from(F64_NAN);
+        var inf: f32 = f32_from(F64_INFINITY);
+        var at: *KiranTransform = kiran_get<KiranTransform>(world, e);
+        var ears: *KiranTransform = kiran_get<KiranTransform>(world, kiran_audio_listener(audio));
+        match k {
+            0 => { sound(e).volume = nan; }
+            1 => { sound(e).volume = inf; }
+            2 => { sound(e).max_distance = nan; }
+            3 => { at.position.x = inf; }
+            4 => { ears.position.y = nan; }
+            5 => { audio.master_volume = nan; }
+            6 => { ears.scale.x = 0.0; }
+            7 => { sound(e).fade = nan; }
+        }
+        go(200);
+        for (var i = 0; i < 2 * made; i += 1) {
+            right = right & f64_is_finite(f32_to(out[i])) & (f64_abs(f32_to(out[i])) <= 1.0);
+        }
+    }
+    assert(right == 1, "all that is heard is a number");
+}
+
+# What can't be read stops, and is told by who asks.
+fn test_missing() {
+    test_group("no such sound");
+    new_world();
+    var e = play("nothing.wav");
+    assert(go(64) == 0 && sound(e).playing == false, "it stops");
+    var t, v = kiran_audio_load(audio, str_from("nothing.wav"), err);
+    assert(t == Err && v == KIRAN_ERR_FILE && streq(kiran_error_text(err),
+        "nobody here reads sound files: nothing.wav") == 1,
+      "since nobody reads files here");
+    give("nothing.wav", 100, 1);
+    t, v = kiran_audio_load(audio, str_from("nothing.wav"), err);
+    kiran_sound_play(sound(e));
+    assert(t == Ok && v == 100 && go(64) == 1, "until somebody hands it in");
+}
+
+# Without memory a sound comes later, and nothing is lost.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var t = Err;
+    var v = 0;
+    var n = 0;
+    while (t == Err && n < 60) {
+        var a: KiranAudio;
+        fl_fail_after(n);
+        t, v = kiran_audio_init(&a, RATE, err);
+        fl_fail_after(-1);
+        if (t == Err) {
+            right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (a.voices == 0);
+        } else {
+            kiran_audio_drop(&a);
+        }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 3, "an engine is there whole or not at all");
+    new_world();
+    give("ramp", 1000, 1);
+    var e = play("ramp");
+    fl_fail_after(0);
+    var got = go(64);
+    fl_fail_after(-1);
+    assert(got == 0 && sound(e).playing == true && out[10] == 0.0, "nothing is heard yet");
+    assert(go(64) == 1 && out[2 * 64] == ramp(0), "and then from its beginning");
+    fl_fail_after(0);
+    kiran_sound_stop(sound(e));
+    got = go(64);
+    fl_fail_after(-1);
+    assert(got >= 0 && go(64) == 0, "and it ends all the same");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * MOST));
+    test_engine();
+    test_plain();
+    test_pitch();
+    test_place();
+    test_nowhere();
+    test_smooth();
+    test_fades();
+    test_given();
+    test_graph();
+    test_odd();
+    test_missing();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
