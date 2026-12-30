@@ -9,7 +9,8 @@ include "lib/freelist.cyr"
 
 # --- bodies.cyr ---
 
-# bodies.cyr — what an entity says of its body: how it moves, what it collides with, where it is and how fast.
+# bodies.cyr — what an entity says of its body: how it moves, and what it collides with. Where it is and how fast is in
+# motion_2d.cyr or motion_3d.cyr.
 #
 #     var body: KiranBody;
 #     var ball: KiranCollider;
@@ -17,9 +18,9 @@ include "lib/freelist.cyr"
 #     kiran_collider_ball(&ball, 0.5);
 #     kiran_physics_register(physics, entity, &body, &place, &ball, &err)?;
 #
-# Lengths are metres, times seconds, masses kilograms and angles radians, all as f64s. This is the bundle for physics,
-# on impetus: kinds of bodies, shapes and materials are its own. In 2D it goes by x and y, turns around z, and leaves
-# the third number of a place as it is.
+# Lengths are metres, times seconds, masses kilograms and angles radians, all as f64s. Kinds of bodies, shapes and
+# materials are impetus's own. This and most of what follows is in both bundles for physics, the one for two dimensions
+# and the one for three.
 
 # How a body moves. `kind` is an ImBodyType. `linear_damping` and `angular_damping` are how much of its speed it loses,
 # and `fixed_rotation` is 1 when nothing that hits it turns it. `gravity_scale` is how many times the world's gravity
@@ -36,21 +37,8 @@ struct KiranBody {
 # rust src/physics.rs: Collider
 struct KiranCollider { desc: ImColliderDesc; size: f64[3]; }
 
-# How fast a body is, along each axis and around z. What the game writes there counts from the next step on.
-# rust src/physics.rs: Velocity
-struct KiranVelocity { linear: f64[3]; angular: f64; }
-
-# Where a body is, in the world and not seen from any parent, and how far it is turned around z. What the game writes
-# there counts from the next step on.
-# rust src/physics.rs: PhysicsPosition
-struct KiranBodyPlace { position: f64[3]; rotation: f64; }
-
 # A component.
 impl KiranComponent for KiranBody { fn component_name(self): cstring { return "KiranBody"; } }
-# A component.
-impl KiranComponent for KiranVelocity { fn component_name(self): cstring { return "KiranVelocity"; } }
-# A component.
-impl KiranComponent for KiranBodyPlace { fn component_name(self): cstring { return "KiranBodyPlace"; } }
 
 impl KiranComponent for KiranCollider {
     # Its name.
@@ -101,20 +89,6 @@ fn kiran_body_upright(b: *KiranBody): i64 {
 fn kiran_body_gravity(b: *KiranBody, scale: f64): i64 {
     b.has_gravity_scale = 1;
     b.gravity_scale = scale;
-    return 0;
-}
-
-# At rest.
-# rust src/physics.rs: Velocity::default
-fn kiran_velocity_init(v: *KiranVelocity): i64 { return memset(v, 0, sizeof(KiranVelocity)); }
-
-# At this place, and not turned. `kiran_body_place_init(p, 0.0, 0.0, 0.0)` is in the middle.
-# rust src/physics.rs: PhysicsPosition::default
-fn kiran_body_place_init(p: *KiranBodyPlace, x: f64, y: f64, z: f64): i64 {
-    p.position[0] = x;
-    p.position[1] = y;
-    p.position[2] = z;
-    p.rotation = 0.0;
     return 0;
 }
 
@@ -267,710 +241,11 @@ fn _kiran_collider_sized(c: *KiranCollider, d: *ImColliderDesc, points: *f64): i
     return 0;
 }
 
-# --- physics.cyr ---
+# --- body_spot.cyr ---
 
-# physics.cyr — bodies that fall, collide and rest: impetus's world, and which entity has which body in it.
-#
-#     var physics: KiranPhysics;
-#     kiran_physics_init(&physics, 0, &err)?;
-#     kiran_set_resource(world, &physics, &err)?;
-#     ...
-#     while (kiran_clock_consume(clock) == 1) { kiran_physics_step(world, &err)?; }
-#
-# Between two steps the game may write where a body is and how fast (KiranBodyPlace, KiranVelocity), number by number:
-# what it leaves alone goes on. After a step both say what has become of it, and KiranCollision events who has met whom.
-# Bodies are gone through in the order of their entities, so a game goes the same way every time and everywhere.
-#
-# In 2D the third number of a place and of a speed is the game's own: it can be a layer. Nothing here changes it.
-
-# What happened between two entities.
-enum KiranCollisionKind {
-    # They have begun to touch.
-    KIRAN_COLLISION_STARTED = 1;
-    # They no longer do, or one of them is gone.
-    KIRAN_COLLISION_STOPPED = 2;
-}
-
-# An event: `a` and `b` have met, or parted. One of them may be gone since the last step.
-# rust src/physics.rs: PhysicsCollisionEvent
-struct KiranCollision { kind; a; b; }
-
-# An event.
-impl KiranComponent for KiranCollision { fn component_name(self): cstring { return "KiranCollision"; } }
-
-# What a ray hits first: who, where, which way that surface looks, and how far from the ray's beginning.
-# rust src/physics.rs: RaycastHit
-struct KiranRayHit { entity; point: ImVec3; normal: ImVec3; distance: f64; }
-
-# Bits for the numbers of a motion: three of the place, the turn, three of the speed, and the spin.
-const _KIRAN_MOTION = 8;
-const _KIRAN_MOTION_PLACE = 0x0F;
-const _KIRAN_MOTION_SPEED = 0xF0;
-# Those that a body in 2D has: not the third of the place and of the speed.
-const _KIRAN_MOTION_OURS = 0xBB;
-
-# The body of an entity. `synced` is its motion as it was last exchanged with its components, and `has` a sum of
-# _KIRAN_MOTION_PLACE and _KIRAN_MOTION_SPEED for those that hold it: not one that was added since. `changed` has a bit
-# for each number that the game has written since. `gone` is 1 when its entity is, and while it is being taken away.
-struct KiranPhysicsBody { entity; body; collider; synced: f64[_KIRAN_MOTION]; has; changed; kinematic; gone; }
-
-# Whose a body or a collider of impetus is. `marked` is the round of the KiranPhysics while those that touch it are
-# looked for.
-struct KiranPhysicsOwner { handle; entity; marked; }
-
-# Bodies and who has them, a resource of the world. `world` is impetus's, see kiran_physics_world. `bodies` has the
-# KiranPhysicsBody by the entities' numbers, and `by_body` and `by_collider` whose each is by impetus's. `ended` is a vec
-# of 2 · n entities, whose touching ended because one was taken away: the next step tells of them. `round` goes up each
-# time that those are looked for who touch somebody.
-# rust src/physics.rs: PhysicsEngine
-struct KiranPhysics {
-    world: ImPhysicsWorld; bodies: KiranStore; by_body: KiranStore; by_collider: KiranStore; ended; round;
-}
-
-# An address as one of these.
-#inline
-fn _kiran_physics_body(p): *KiranPhysicsBody { return p; }
-#inline
-fn _kiran_physics_owner(p): *KiranPhysicsOwner { return p; }
-
-# impetus's world, for all that kiran has no call for: joints, emitters, fields of force. Bodies that are added there
-# have no entity, and nothing is told of them.
-#must_use
-fn kiran_physics_world(p: *KiranPhysics): *ImPhysicsWorld { return p; }
-
-# The bodies.
-#inline
-fn _kiran_physics_bodies(p: *KiranPhysics): *KiranStore {
-    var at = p;
-    return at + offsetof(KiranPhysics, bodies);
-}
-# Whose a body is.
-#inline
-fn _kiran_physics_by_body(p: *KiranPhysics): *KiranStore {
-    var at = p;
-    return at + offsetof(KiranPhysics, by_body);
-}
-# Whose a collider is.
-#inline
-fn _kiran_physics_by_collider(p: *KiranPhysics): *KiranStore {
-    var at = p;
-    return at + offsetof(KiranPhysics, by_collider);
-}
-
-# Begins without a body, by impetus's settings, or by its defaults for 0: 60 steps a second, and gravity of 9.81
-# downwards. `Err` for settings that it can't work with, or without memory.
-# rust src/physics.rs: PhysicsEngine::new, PhysicsEngine::with_config, PhysicsEngine::default
-fn kiran_physics_init(p: *KiranPhysics, config: *ImWorldConfig, err: *KiranError): Result {
-    var c: ImWorldConfig = ImWorldConfig_default();
-    if (config != 0) { c = *config; }
-    memset(p, 0, sizeof(KiranPhysics));
-    p.round = 1;
-    var t, v = ImPhysicsWorld_try_new(c, kiran_physics_world(p));
-    if (t == Err) {
-        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "impetus can't work with these settings for a world");
-    }
-    p.ended = vec_with_capacity_a(fl_allocator(), 0);
-    # impetus doesn't say when there was no memory for these.
-    var right = p.ended != 0 && p.world.backend.bodies != 0 && p.world.backend.colliders != 0
-    && p.world.backend.joints != 0;
-    right = right && _kiran_store_init(_kiran_physics_bodies(p), "bodies", sizeof(KiranPhysicsBody), 0, _KIRAN_PAGE) == 1;
-    right = right && _kiran_store_init(_kiran_physics_by_body(p), "by_body", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
-    right = right
-    && _kiran_store_init(_kiran_physics_by_collider(p), "by_collider", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
-    if (right) { return Ok(0); }
-    kiran_physics_drop(p);
-    return _kiran_fail_memory(err);
-}
-
-# Gives the memory back.
-fn kiran_physics_drop(p: *KiranPhysics): i64 {
-    p.world.free();
-    _kiran_store_free(_kiran_physics_bodies(p));
-    _kiran_store_free(_kiran_physics_by_body(p));
-    _kiran_store_free(_kiran_physics_by_collider(p));
-    vec_free_a(fl_allocator(), p.ended);
-    return memset(p, 0, sizeof(KiranPhysics));
-}
-
-# It is a resource of the world.
-impl KiranComponent for KiranPhysics {
-    # Its name.
-    fn component_name(self): cstring { return "KiranPhysics"; }
-    # What gives it back.
-    fn component_drop(self): i64 { return &kiran_physics_drop; }
-}
-
-# ── who has which body ────────────────────
-
-# The record of an entity's body, or 0.
-#must_use
-fn _kiran_physics_of(p: *KiranPhysics, entity): *KiranPhysicsBody {
-    var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(_kiran_physics_bodies(p), kiran_entity_index(entity)));
-    if (b == 0 || b.entity != entity) { return _kiran_physics_body(0); }
-    return b;
-}
-
-# Whose the body or the collider `handle` is, by one of the two tables, or 0.
-#must_use
-fn _kiran_physics_whose(s: *KiranStore, handle): *KiranPhysicsOwner {
-    var o: *KiranPhysicsOwner = _kiran_physics_owner(_kiran_store_get(s, handle & 0xFFFFFFFF));
-    if (o == 0 || o.handle != handle) { return _kiran_physics_owner(0); }
-    return o;
-}
-
-# Notes whose it is. There is room for it.
-fn _kiran_physics_own(s: *KiranStore, handle, entity): i64 {
-    var o: *KiranPhysicsOwner = _kiran_physics_owner(_kiran_store_put(s, handle & 0xFFFFFFFF));
-    if (o == 0) { return 0; }
-    o.handle = handle;
-    o.entity = entity;
-    o.marked = 0;
-    return 1;
-}
-
-# How many entities have a body.
-# rust src/physics.rs: PhysicsEngine::entity_count
-#must_use
-fn kiran_physics_count(p: *KiranPhysics): i64 { return p.bodies.count; }
-
-# impetus's number for the body of an entity, or -1.
-# rust src/physics.rs: PhysicsEngine::body_handle
-#must_use
-fn kiran_physics_body(p: *KiranPhysics, entity): i64 {
-    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
-    if (b == 0) { return -1; }
-    return b.body;
-}
-
-# The entity that has this body of impetus's, or KIRAN_ENTITY_NONE.
-# rust src/physics.rs: PhysicsEngine::entity_for_body
-#must_use
-fn kiran_physics_entity(p: *KiranPhysics, body): i64 {
-    var o: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_body(p), body);
-    if (o == 0) { return KIRAN_ENTITY_NONE; }
-    return o.entity;
-}
-
-# ── taking bodies away ────────────────────
-
-# impetus's events of the last step: where they are, and how many.
-#must_use
-fn _kiran_physics_events(p: *KiranPhysics): (i64, i64) {
-    var at, n = p.world.collision_events();
-    return (at, n);
-}
-
-# Goes through the pairs that touched at the end of the last step, and of which one is marked. Wakes both: impetus
-# doesn't notice when what a sleeping body lies on is moved away. Those of whom one is `gone` are noted as parted, for
-# which there is room. The marks count no more.
-fn _kiran_physics_wake(p: *KiranPhysics): i64 {
-    var owners: *KiranStore = _kiran_physics_by_collider(p);
-    var at, n = _kiran_physics_events(p);
-    for (var i = 0; i < n; i += 1) {
-        var e: *ImCollisionEvent = _kiran_as<ImCollisionEvent>(at + i * sizeof(ImCollisionEvent));
-        if (e.kind == IM_EVENT_STOPPED) { continue; }
-        var a: *KiranPhysicsOwner = _kiran_physics_whose(owners, e.collider_a);
-        var b: *KiranPhysicsOwner = _kiran_physics_whose(owners, e.collider_b);
-        if (a == 0 || b == 0) { continue; }
-        if (a.marked != p.round && b.marked != p.round) { continue; }
-        var one: *KiranPhysicsBody = _kiran_physics_of(p, a.entity);
-        var two: *KiranPhysicsBody = _kiran_physics_of(p, b.entity);
-        p.world.apply_force(one.body, ImForce_new(0.0, 0.0, 0.0));
-        p.world.apply_force(two.body, ImForce_new(0.0, 0.0, 0.0));
-        if (one.gone + two.gone > 0) {
-            vec_push(p.ended, a.entity);
-            vec_push(p.ended, b.entity);
-        }
-    }
-    p.round = p.round + 1;
-    return 0;
-}
-
-# Marks the collider of a body, for _kiran_physics_wake.
-fn _kiran_physics_mark(p: *KiranPhysics, b: *KiranPhysicsBody): i64 {
-    var o: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), b.collider);
-    o.marked = p.round;
-    return 0;
-}
-
-# Makes sure that there is room to note whom the bodies touched that are about to go.
-fn _kiran_physics_ending(p: *KiranPhysics, err: *KiranError): Result {
-    var at, n = _kiran_physics_events(p);
-    if (vec_reserve_a(fl_allocator(), p.ended, 2 * n) < 0) { return _kiran_fail_memory(err); }
-    return Ok(0);
-}
-
-# Takes a body away that nobody touches any more.
-fn _kiran_physics_forget(p: *KiranPhysics, b: *KiranPhysicsBody): i64 {
-    p.world.remove_body(b.body);
-    _kiran_store_forget(_kiran_physics_by_body(p), b.body & 0xFFFFFFFF);
-    _kiran_store_forget(_kiran_physics_by_collider(p), b.collider & 0xFFFFFFFF);
-    _kiran_store_forget(_kiran_physics_bodies(p), kiran_entity_index(b.entity));
-    return 0;
-}
-
-# Takes away this one. `Err` without memory, and then it is still there.
-fn _kiran_physics_remove(p: *KiranPhysics, b: *KiranPhysicsBody, err: *KiranError): Result {
-    _kiran_physics_ending(p, err)?;
-    b.gone = 1;
-    _kiran_physics_mark(p, b);
-    _kiran_physics_wake(p);
-    return Ok(_kiran_physics_forget(p, b));
-}
-
-# Takes away the bodies of all whose entities are gone. `Ok` with how many; `Err` without memory, and then all are still
-# there.
-fn _kiran_physics_remove_gone(p: *KiranPhysics, w: *KiranWorld, err: *KiranError): Result {
-    var all: *KiranStore = _kiran_physics_bodies(p);
-    var many = 0;
-    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
-        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
-        b.gone = kiran_is_alive(w, b.entity) == 0;
-        many = many + b.gone;
-    }
-    if (many == 0) { return Ok(0); }
-    _kiran_physics_ending(p, err)?;
-    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
-        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
-        if (b.gone == 1) { _kiran_physics_mark(p, b); }
-    }
-    _kiran_physics_wake(p);
-    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
-        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
-        if (b.gone == 1) { _kiran_physics_forget(p, b); }
-    }
-    return Ok(many);
-}
-
-# Takes an entity's body away. What it touched is woken, and the next step tells that they have parted. `Ok` with 1, or
-# with 0 when it had none. `Err` without memory, and then it still has it. For an entity that is gone the next step does
-# it by itself.
-# rust src/physics.rs: PhysicsEngine::unregister
-fn kiran_physics_unregister(p: *KiranPhysics, entity, err: *KiranError): Result {
-    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
-    if (b == 0) { return Ok(0); }
-    _kiran_physics_remove(p, b, err)?;
-    return Ok(1);
-}
-
-# ── giving bodies ────────────────────
-
-# Whether all numbers of a body, its place and its collider are some.
-#must_use
-fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranCollider): i64 {
-    var n: f64[16];
-    n[0] = body.linear_damping;
-    n[1] = body.angular_damping;
-    n[2] = body.gravity_scale;
-    n[3] = c.desc.shape.radius;
-    n[4] = c.desc.shape.half_height;
-    n[5] = c.desc.mass;
-    n[6] = c.desc.offset.x;
-    n[7] = c.desc.offset.y;
-    n[8] = c.desc.offset.z;
-    for (var k = 0; k < 3; k += 1) {
-        n[9 + k] = c.size[k];
-        n[12 + k] = place.position[k];
-    }
-    n[15] = place.rotation;
-    var h: ImVec3 = c.desc.shape.half_extents;
-    var a: ImVec3 = c.desc.shape.a;
-    var b: ImVec3 = c.desc.shape.b;
-    return _kiran_f64s_finite(&n, 16) == 1 && _kiran_f64s_finite(&h, 3) == 1 && _kiran_f64s_finite(&a, 3) == 1
-    && _kiran_f64s_finite(&b, 3) == 1
-    && _kiran_f64s_finite(_kiran_f64s(c.desc.shape.points), 3 * c.desc.shape.point_count) == 1;
-}
-
-# impetus's own record of a collider, or 0.
-# UPSTREAM(L27) — impetus has no call that reads a collider back.
-#must_use
-fn _kiran_physics_collider(p: *KiranPhysics, collider): *ImCollider2d {
-    return _im_b2_as_coll(p.world.backend._colliders().get(collider));
-}
-
-# Makes sure that there is room for a collider of so many points on the new body `handle`. Returns 1, or 0 without
-# memory.
-# UPSTREAM(L28) — without memory impetus crashes over a hull, or takes it without its points, or keeps a collider that
-# its body doesn't know of. So all that it is going to need is asked for before it begins.
-#must_use
-fn _kiran_physics_room(p: *KiranPhysics, handle, points): i64 {
-    var list: *ImWordList = p.world.backend._list(handle & 0xFFFFFFFF);
-    if (list == 0) { return 0; }
-    if (list.reserve(1) == 0) { return 0; }
-    if (points == 0) { return 1; }
-    var a = fl_alloc(24 * points);
-    var b = fl_alloc(16 * points);
-    fl_free(a);
-    fl_free(b);
-    return a != 0 && b != 0;
-}
-
-# Gives an entity a body, in place of the one that it may have. It is at rest there. With the first step it takes over
-# what the entity's KiranBodyPlace and KiranVelocity say, if it has them; one that is added later is filled in by the
-# step after that, and counts from then on. What the entity's KiranBody and KiranCollider say isn't looked at any more.
-#
-# `Ok` with impetus's number for it. `Err` when a number is none or has no end, and then nothing has changed, or without
-# memory: then it has none.
-# rust src/physics.rs: PhysicsEngine::register
-fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *KiranBodyPlace, c: *KiranCollider,
-  err: *KiranError): Result {
-    if (_kiran_physics_right(body, place, c) == 0) {
-        var t, v = _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a body, its place or its collider has a number without an end");
-        if (err != 0) { err.entity = entity; }
-        return Err(v);
-    }
-    var index = kiran_entity_index(entity);
-    var all: *KiranStore = _kiran_physics_bodies(p);
-    # Also that of somebody who is gone, and had this place in the world.
-    var old: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, index));
-    if (old != 0) { _kiran_physics_remove(p, old, err)?; }
-    if (_kiran_store_reserve(all, index) == 0) { return _kiran_fail_memory(err); }
-    var points = 0;
-    if (c.desc.shape.point_count > 0) {
-        points = fl_alloc(24 * c.desc.shape.point_count);
-        if (points == 0) { return _kiran_fail_memory(err); }
-    }
-    var d: ImBodyDesc = ImBodyDesc_default();
-    d.body_type = body.kind;
-    d.position = ImVec3_new(place.position[0], place.position[1], place.position[2]);
-    d.rotation = place.rotation;
-    d.linear_damping = body.linear_damping;
-    d.angular_damping = body.angular_damping;
-    d.fixed_rotation = body.fixed_rotation;
-    d.has_gravity_scale = body.has_gravity_scale;
-    d.gravity_scale = body.gravity_scale;
-    var handle = p.world.add_body(d);
-    var right = handle != -1;
-    if (right) { right = _kiran_physics_room(p, handle, c.desc.shape.point_count) == 1; }
-    var collider = -1;
-    if (right) {
-        var shape: ImColliderDesc;
-        _kiran_collider_sized(c, &shape, _kiran_f64s(points));
-        var t, h = p.world.add_collider(handle, shape);
-        right = t == Ok;
-        collider = h;
-        if (right) { right = _kiran_physics_collider(p, h).shape.point_count == shape.shape.point_count; }
-    }
-    fl_free(points);
-    var owned = 0;
-    if (right) {
-        owned = _kiran_physics_own(_kiran_physics_by_body(p), handle, entity);
-        right = owned == 1 && _kiran_physics_own(_kiran_physics_by_collider(p), collider, entity) == 1;
-    }
-    if (right == 0) {
-        if (handle != -1) { p.world.remove_body(handle); }
-        if (owned == 1) { _kiran_store_forget(_kiran_physics_by_body(p), handle & 0xFFFFFFFF); }
-        return _kiran_fail_memory(err);
-    }
-    var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_put(all, index));
-    memset(b, 0, sizeof(KiranPhysicsBody));
-    b.entity = entity;
-    b.body = handle;
-    b.collider = collider;
-    for (var k = 0; k < 3; k += 1) { b.synced[k] = place.position[k]; }
-    b.synced[3] = place.rotation;
-    b.has = _KIRAN_MOTION_PLACE | _KIRAN_MOTION_SPEED;
-    b.kinematic = body.kind == IM_BODY_KINEMATIC;
-    return Ok(handle);
-}
-
-# ── what the game does with them ────────────────────
-
-# Pushes an entity's body until the next step, as long as that takes: ImForce_new(x, y, z) in newtons. Returns 1, or 0
-# when it has none.
-# rust src/physics.rs: PhysicsEngine::apply_force
-fn kiran_physics_push(p: *KiranPhysics, entity, force: ImForce): i64 {
-    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
-    if (b == 0) { return 0; }
-    p.world.apply_force(b.body, force);
-    return 1;
-}
-
-# Hits an entity's body, which is faster at once: ImImpulse_new(x, y, z) in newton-seconds. Returns 1, or 0 when it has
-# none.
-# rust src/physics.rs: PhysicsEngine::apply_impulse
-fn kiran_physics_hit(p: *KiranPhysics, entity, impulse: ImImpulse): i64 {
-    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
-    if (b == 0) { return 0; }
-    p.world.apply_impulse(b.body, impulse);
-    return 1;
-}
-
-# Whom a ray hits first that begins at `origin`, goes in this direction and `most` metres far. Returns 1 and fills
-# `out`, or 0 when that is nobody, or a body without an entity.
-# rust src/physics.rs: PhysicsEngine::raycast
-#must_use
-fn kiran_physics_raycast(p: *KiranPhysics, origin: ImVec3, direction: ImVec3, most: f64, out: *KiranRayHit): i64 {
-    var hit: ImRayHit;
-    if (p.world.raycast(origin, direction, most, &hit) == 0) { return 0; }
-    var o: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), hit.collider);
-    if (o == 0) { return 0; }
-    out.entity = o.entity;
-    out.point = hit.point;
-    out.normal = hit.normal;
-    out.distance = hit.distance;
-    return 1;
-}
-
-# Adds a particle, ImParticle_new(place, velocity, seconds). Returns impetus's number for it.
-# rust src/physics.rs: PhysicsEngine::spawn_particle
-fn kiran_physics_particle(p: *KiranPhysics, one: ImParticle): i64 { return p.world.spawn_particle(one); }
-
-# How many events the last step had, also of those who only go on touching.
-#must_use
-fn kiran_physics_event_count(p: *KiranPhysics): i64 {
-    var at, n = _kiran_physics_events(p);
-    return n;
-}
-
-# Event i of the last step: returns 1 and fills `out`, or 0 when it is none: there is no such number, two only go on
-# touching, or one of them is no entity. Those who have parted because one was taken away are only told by
-# kiran_physics_step.
-# rust src/physics.rs: PhysicsEngine::collision_events
-#must_use
-fn kiran_physics_event(p: *KiranPhysics, i, out: *KiranCollision): i64 {
-    var at, n = _kiran_physics_events(p);
-    if (i < 0 || i >= n) { return 0; }
-    var e: *ImCollisionEvent = _kiran_as<ImCollisionEvent>(at + i * sizeof(ImCollisionEvent));
-    if (e.kind == IM_EVENT_ONGOING) { return 0; }
-    var a: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), e.collider_a);
-    var b: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), e.collider_b);
-    if (a == 0 || b == 0) { return 0; }
-    out.kind = KIRAN_COLLISION_STARTED;
-    if (e.kind == IM_EVENT_STOPPED) { out.kind = KIRAN_COLLISION_STOPPED; }
-    out.a = a.entity;
-    out.b = b.entity;
-    return 1;
-}
-
-# ── a step ────────────────────
-
-# Number k of a motion as the components have it. `place` and `speed` may be 0 for one that isn't asked.
-#must_use
-fn _kiran_motion_of(place: *KiranBodyPlace, speed: *KiranVelocity, k): f64 {
-    if (k < 3) { return place.position[k]; }
-    if (k == 3) { return place.rotation; }
-    if (k < 7) { return speed.linear[k - 4]; }
-    return speed.angular;
-}
-
-# Finds what the game has written into the components of a body since the last step, and marks it when it moves: what
-# lies on it has to notice. A number that is none counts for nothing, and so do all others with it.
-fn _kiran_physics_look(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
-    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
-    var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, b.entity);
-    var there = 0;
-    if (place != 0) { there = _KIRAN_MOTION_PLACE; }
-    if (speed != 0) { there = there | _KIRAN_MOTION_SPEED; }
-    var ask = b.has & there & _KIRAN_MOTION_OURS;
-    b.has = there;
-    b.changed = 0;
-    var sum: f64 = 0.0;
-    for (var k = 0; k < _KIRAN_MOTION; k += 1) {
-        if (((ask >> k) & 1) == 0) { continue; }
-        var x: f64 = _kiran_motion_of(place, speed, k);
-        if (x == b.synced[k]) { continue; }
-        b.changed = b.changed | (1 << k);
-        sum = sum + (x - x);
-    }
-    if (sum != 0.0) {                                      # a NaN
-        b.changed = 0;
-        #ifdef KIRAN_LOGGING
-        var e: KiranEvent;
-        _kiran_event(&e, SK_WARN, "kiran::physics", "a place or a speed that is no number is passed over");
-        _kiran_event_entity(&e, "entity", b.entity);
-        _kiran_event_end(&e);
-        #endif
-    }
-    var moves = b.synced[4] != 0.0 || b.synced[5] != 0.0 || b.synced[7] != 0.0;
-    if (b.changed == 0 && (b.kinematic == 0 || moves == 0)) { return 0; }
-    _kiran_physics_mark(p, b);
-    return 1;
-}
-
-# Hands over what the game has written. What it has left alone stays as impetus has it, with what has hit it since.
-fn _kiran_physics_hand_over(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
-    var s: ImBodyState;
-    var t, v = p.world.get_body_state(b.body, &s);
-    if (t == Err) { return 0; }
-    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
-    var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, b.entity);
-    if ((b.changed & 1) != 0) { s.position.x = place.position[0]; }
-    if ((b.changed & 2) != 0) { s.position.y = place.position[1]; }
-    if ((b.changed & 8) != 0) { s.rotation = place.rotation; }
-    if ((b.changed & 16) != 0) { s.linear_velocity.x = speed.linear[0]; }
-    if ((b.changed & 32) != 0) { s.linear_velocity.y = speed.linear[1]; }
-    if ((b.changed & 128) != 0) { s.angular_velocity = speed.angular; }
-    t, v = p.world.set_body_state(b.body, s);
-    return t == Ok;
-}
-
-# Takes what has become of a body, and writes it into its components: not the third number of a place or a speed, which
-# is the game's.
-fn _kiran_physics_take(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
-    var s: ImBodyState;
-    var t, v = p.world.get_body_state(b.body, &s);
-    if (t == Err) { return 0; }
-    b.synced[0] = s.position.x;
-    b.synced[1] = s.position.y;
-    b.synced[3] = s.rotation;
-    b.synced[4] = s.linear_velocity.x;
-    b.synced[5] = s.linear_velocity.y;
-    b.synced[7] = s.angular_velocity;
-    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
-    if (place != 0) {
-        place.position[0] = b.synced[0];
-        place.position[1] = b.synced[1];
-        place.rotation = b.synced[3];
-        b.synced[2] = place.position[2];
-    }
-    var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, b.entity);
-    if (speed != 0) {
-        speed.linear[0] = b.synced[4];
-        speed.linear[1] = b.synced[5];
-        speed.angular = b.synced[7];
-    }
-    return 1;
-}
-
-# Tells of who has met and who has parted, in the world's KiranEvents.
-fn _kiran_physics_tell(p: *KiranPhysics, w: *KiranWorld, err: *KiranError): Result {
-    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
-    if (events == 0) { return Ok(0); }
-    var one: KiranCollision;
-    one.kind = KIRAN_COLLISION_STOPPED;
-    for (var i = 0; i < vec_len(p.ended); i += 2) {
-        one.a = vec_get(p.ended, i);
-        one.b = vec_get(p.ended, i + 1);
-        kiran_publish(events, &one, err)?;
-    }
-    for (var i = 0; i < kiran_physics_event_count(p); i += 1) {
-        if (kiran_physics_event(p, i, &one) == 1) { kiran_publish(events, &one, err)?; }
-    }
-    return Ok(0);
-}
-
-# One step of the world's KiranPhysics, as long as its settings say, 1/60 s by default. Bodies of entities that are gone
-# go, what the game has written into KiranBodyPlace and KiranVelocity since the last step is handed over, and then all
-# goes on. Afterwards the two say what has become of each body, and the world's KiranEvents, if there are any, get a
-# KiranCollision for each two that have met or parted.
-#
-# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory: before the step, and then nothing has
-# changed, or after it, and then not all is told that has happened.
-# rust src/physics.rs: physics_step
-fn kiran_physics_step(w: *KiranWorld, err: *KiranError): Result {
-    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
-    if (p == 0) { return Ok(0); }
-    var all: *KiranStore = _kiran_physics_bodies(p);
-    var gone = _kiran_physics_remove_gone(p, w, err)?;
-    #ifdef KIRAN_LOGGING
-    if (gone > 0) {
-        var e: KiranEvent;
-        _kiran_event(&e, SK_DEBUG, "kiran::physics", "the bodies of entities that are gone are taken away");
-        _kiran_event_int(&e, "bodies", gone);
-        _kiran_event_end(&e);
-    }
-    #endif
-    var moved = 0;
-    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
-        moved = moved | _kiran_physics_look(p, w, _kiran_physics_body(_kiran_store_get(all, i)));
-    }
-    if (moved == 1) { _kiran_physics_wake(p); }
-    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
-        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
-        if (b.changed != 0) { _kiran_physics_hand_over(p, w, b); }
-    }
-    p.world.step();
-    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
-        _kiran_physics_take(p, w, _kiran_physics_body(_kiran_store_get(all, i)));
-    }
-    var t, v = _kiran_physics_tell(p, w, err);
-    vec_truncate(p.ended, 0);
-    if (t == Err) { return Err(v); }
-    return Ok(1);
-}
-
-# --- physics_shapes.cyr ---
-
-# physics_shapes.cyr — where the colliders of a world are, for an editor to draw their outlines.
-
-# The outline of an entity's collider. `shape` is impetus's, as large as it is there: its `kind` is an ImShapeKind, and
-# the points of a hull belong to the KiranPhysics, as long as the body is there. `position` is where its middle is in
-# the world, and `rotation` how far it is turned around z.
-# rust src/physics.rs: DebugShape, DebugShapeKind
-struct KiranOutline { entity; shape: ImColliderShape; position: f64[3]; rotation: f64; }
-
-# The outline of the entity's collider, into `out`. Returns 1, or 0 when it has none: no body, or no KiranCollider.
-# Its place is that of the body itself, and each number of it is within 1 ulp of the exact one.
-#must_use
-fn kiran_physics_outline(p: *KiranPhysics, w: *KiranWorld, entity, out: *KiranOutline): i64 {
-    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
-    var c: *KiranCollider = kiran_get<KiranCollider>(w, entity);
-    if (b == 0 || c == 0) { return 0; }
-    var there: *ImCollider2d = _kiran_physics_collider(p, b.collider);
-    var s: ImBodyState;
-    var t, v = p.world.get_body_state(b.body, &s);
-    if (there == 0 || t == Err) { return 0; }
-    out.entity = entity;
-    out.shape = there.shape;
-    out.rotation = s.rotation;
-    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, entity);
-    var z: f64 = b.synced[2];
-    if (place != 0) { z = place.position[2]; }
-    out.position[2] = z + c.desc.offset.z * c.size[2];
-    # The offset is seen from the body, so it turns with it.
-    var x: f64 = there.offset.x;
-    var y: f64 = there.offset.y;
-    var sin: KiranWide;
-    var cos: KiranWide;
-    _kiran_wide_sincos(&sin, &cos, s.rotation);
-    out.position[0] = _kiran_turned_sum(s.position.x, x, &cos, 0.0 - y, &sin);
-    out.position[1] = _kiran_turned_sum(s.position.y, x, &sin, y, &cos);
-    return 1;
-}
-
-# at + x · a + y · b.
-#must_use
-fn _kiran_turned_sum(at: f64, x: f64, a: *KiranWide, y: f64, b: *KiranWide): f64 {
-    var sum: KiranWide;
-    var one: KiranWide;
-    _kiran_wide_set(&one, x);
-    _kiran_wide_mul(&sum, &one, a);
-    _kiran_wide_set(&one, y);
-    _kiran_wide_mul(&one, &one, b);
-    _kiran_wide_add(&sum, &sum, &one);
-    _kiran_wide_set(&one, at);
-    _kiran_wide_add(&sum, &sum, &one);
-    return _kiran_wide_f64(&sum);
-}
-
-# All outlines there are, in the order of the entities: `Ok` with a vec of *KiranOutline, in the memory of `al`.
-# rust src/physics.rs: PhysicsEngine::debug_shapes
-fn kiran_physics_outlines(p: *KiranPhysics, w: *KiranWorld, al, err: *KiranError): Result {
-    var list = vec_new_a(al);
-    if (list == 0) { return _kiran_fail_memory(err); }
-    var all: *KiranStore = _kiran_physics_bodies(p);
-    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
-        var one: KiranOutline;
-        if (kiran_physics_outline(p, w, _kiran_physics_body(_kiran_store_get(all, i)).entity, &one) == 0) { continue; }
-        var copy = alloc_via(al, sizeof(KiranOutline));
-        if (copy == 0 || vec_push_a(al, list, copy) < 0) { return _kiran_fail_memory(err); }
-        memcpy(copy, &one, sizeof(KiranOutline));
-    }
-    return Ok(list);
-}
-
-# --- physics_scene.cyr ---
-
-# physics_scene.cyr — bodies from a scene, and back into one.
-#
-#     kiran_physics_start(world, 0, &err)?;                # before the scene is spawned
-#     kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, a, &err)?;
-#
-# An entity whose scene gives it a `physics` gets a KiranBody, a KiranCollider, a KiranBodyPlace and a KiranVelocity,
-# and is registered. A body is in the world and hangs on nobody, so its place, its turn and its size are worked out
-# from the whole way up: a crate on a table that is twice as large is twice as large itself. In 2D a body is turned
-# around z only. What tips it out of the picture makes it narrower or flips it, and turns it no further.
+# body_spot.cyr — where an entity of a scene is in the world, and how large, from the whole way up of what it hangs on:
+# for its body, which hangs on nobody. All in 159 bits, and rounded once at the end. How it is turned is worked out in
+# body_spot_2d.cyr or body_spot_3d.cyr.
 
 # How an entity is seen from the world, in 159 bits: a matrix as in transform.cyr, how large the sums can have been
 # that each of its numbers is what is left of, and 1 or -1 for each axis, whether it is mirrored. `rounded` is 1 when
@@ -1346,6 +621,843 @@ fn _kiran_body_spot_size(s: *KiranBodySpot, c): f64 {
     return _kiran_wide_f64(&sum);
 }
 
+# The place `out` that s puts at `at`, by Cramer's rule. Returns 0 when there is none: something there is flat.
+fn _kiran_body_spot_back(s: *KiranBodySpot, at: *f64, out: *f64): i64 {
+    var g = _kiran_spot_wides(s);
+    var rest: f64[9];                                      # from s's own place to there
+    var one: KiranWide;
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_set(&one, at[k]);
+        _kiran_wide_sub(_kiran_wides_at(&rest, k), &one, _kiran_wides_at(g, 9 + k));
+    }
+    var whole: KiranWide;
+    _kiran_wides_volume(&whole, _kiran_wides_at(g, 0), _kiran_wides_at(g, 3), _kiran_wides_at(g, 6));
+    var room: f64 = (s.most[0] + s.most[1] + s.most[2]) * (s.most[3] + s.most[4] + s.most[5])
+    * (s.most[6] + s.most[7] + s.most[8]) * _KIRAN_BODY_NOISE;
+    if (f64_abs(whole.h) <= room || f64_is_finite(whole.h) == 0) { return 0; }
+    var most: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        var a = _kiran_wides_at(g, 0);
+        var b = _kiran_wides_at(g, 3);
+        var c = _kiran_wides_at(g, 6);
+        match k {
+            0 => { a = &rest; }
+            1 => { b = &rest; }
+            _ => { c = &rest; }
+        }
+        _kiran_wides_volume(&one, a, b, c);
+        _kiran_wide_div(&one, &one, &whole);
+        out[k] = _kiran_wide_f64(&one);
+        if (f64_abs(out[k]) > most) { most = f64_abs(out[k]); }
+    }
+    for (var k = 0; k < 3; k += 1) {
+        if (f64_abs(out[k]) <= most * _KIRAN_BODY_NOTHING) { out[k] = 0.0; }
+    }
+    return 1;
+}
+
+# r = a · (b × c), for three columns of three numbers in 159 bits.
+fn _kiran_wides_volume(r: *KiranWide, a, b, c): i64 {
+    var sum: KiranWide;
+    _kiran_wide_set(&sum, 0.0);
+    for (var k = 0; k < 3; k += 1) {
+        var i = (k + 1) % 3;
+        var j = (k + 2) % 3;
+        var p: KiranWide;
+        var q: KiranWide;
+        _kiran_wide_mul(&p, _kiran_wides_at(b, i), _kiran_wides_at(c, j));
+        _kiran_wide_mul(&q, _kiran_wides_at(b, j), _kiran_wides_at(c, i));
+        _kiran_wide_sub(&p, &p, &q);
+        _kiran_wide_mul(&p, &p, _kiran_wides_at(a, k));
+        _kiran_wide_add(&sum, &sum, &p);
+    }
+    *r = sum;
+    return 0;
+}
+
+# --- motion_2d.cyr ---
+
+# motion_2d.cyr — where a body is and how fast, in two dimensions. It goes by x and y and turns around z. The third
+# number of a place and of a speed is the game's own: it can be a layer. Nothing here changes it.
+#
+# motion_3d.cyr is the same for three. A program has one of the two, and what comes after them works with either.
+
+# How fast a body is, along each axis and around z. What the game writes there counts from the next step on.
+# rust src/physics.rs: Velocity
+struct KiranVelocity { linear: f64[3]; angular: f64; }
+
+# Where a body is, in the world and not seen from any parent, and how far it is turned around z. What the game writes
+# there counts from the next step on.
+# rust src/physics.rs: PhysicsPosition
+struct KiranBodyPlace { position: f64[3]; rotation: f64; }
+
+# A component.
+impl KiranComponent for KiranVelocity { fn component_name(self): cstring { return "KiranVelocity"; } }
+# A component.
+impl KiranComponent for KiranBodyPlace { fn component_name(self): cstring { return "KiranBodyPlace"; } }
+
+# At rest.
+# rust src/physics.rs: Velocity::default
+fn kiran_velocity_init(v: *KiranVelocity): i64 { return memset(v, 0, sizeof(KiranVelocity)); }
+
+# At this place, and not turned. `kiran_body_place_init(p, 0.0, 0.0, 0.0)` is in the middle.
+# rust src/physics.rs: PhysicsPosition::default
+fn kiran_body_place_init(p: *KiranBodyPlace, x: f64, y: f64, z: f64): i64 {
+    p.position[0] = x;
+    p.position[1] = y;
+    p.position[2] = z;
+    p.rotation = 0.0;
+    return 0;
+}
+
+# ── for a step ────────────────────
+
+# The numbers of a motion: three of the place, the turn, three of the speed, and the spin. The masks have a bit for
+# each of a KiranBodyPlace, and of a KiranVelocity.
+const _KIRAN_MOTION = 8;
+const _KIRAN_MOTION_PLACE = 0x0F;
+const _KIRAN_MOTION_SPEED = 0xF0;
+# Those that a body has: not the third of the place and of the speed.
+const _KIRAN_MOTION_OURS = 0xBB;
+
+# Number k of a motion as the components have it. `place` or `speed` may be 0 for one that isn't asked.
+#must_use
+fn _kiran_motion_of(place: *KiranBodyPlace, speed: *KiranVelocity, k): f64 {
+    if (k < 3) { return place.position[k]; }
+    if (k == 3) { return place.rotation; }
+    if (k < 7) { return speed.linear[k - 4]; }
+    return speed.angular;
+}
+
+# Whether what the game has written, by the bits in `changed`, is no turn at all: here every number is one.
+#must_use
+fn _kiran_motion_none(place: *KiranBodyPlace, changed): i64 { return 0; }
+
+# Lets impetus's description of a body begin at a place.
+fn _kiran_motion_desc(d: *ImBodyDesc, place: *KiranBodyPlace): i64 {
+    d.position = ImVec3_new(place.position[0], place.position[1], place.position[2]);
+    d.rotation = place.rotation;
+    return 0;
+}
+
+# What there is left to do for that once the body is there. The motion m is that of a body at rest there.
+fn _kiran_motion_begin(w: *ImPhysicsWorld, body, place: *KiranBodyPlace, m: *f64): i64 {
+    for (var k = 0; k < 4; k += 1) { m[k] = _kiran_motion_of(place, _kiran_as<KiranVelocity>(0), k); }
+    return 0;
+}
+
+# Puts what the game has written into the state of a body.
+fn _kiran_motion_change(s: *ImBodyState, place: *KiranBodyPlace, speed: *KiranVelocity, changed): i64 {
+    if ((changed & 1) != 0) { s.position.x = place.position[0]; }
+    if ((changed & 2) != 0) { s.position.y = place.position[1]; }
+    if ((changed & 8) != 0) { s.rotation = place.rotation; }
+    if ((changed & 16) != 0) { s.linear_velocity.x = speed.linear[0]; }
+    if ((changed & 32) != 0) { s.linear_velocity.y = speed.linear[1]; }
+    if ((changed & 128) != 0) { s.angular_velocity = speed.angular; }
+    return 0;
+}
+
+# Takes what has become of a body, into the motion m and into its components, of which either may be 0.
+fn _kiran_motion_take(m: *f64, s: *ImBodyState, place: *KiranBodyPlace, speed: *KiranVelocity): i64 {
+    m[0] = s.position.x;
+    m[1] = s.position.y;
+    m[3] = s.rotation;
+    m[4] = s.linear_velocity.x;
+    m[5] = s.linear_velocity.y;
+    m[7] = s.angular_velocity;
+    if (place != 0) {
+        place.position[0] = m[0];
+        place.position[1] = m[1];
+        place.rotation = m[3];
+        m[2] = place.position[2];
+    }
+    if (speed != 0) {
+        speed.linear[0] = m[4];
+        speed.linear[1] = m[5];
+        speed.angular = m[7];
+    }
+    return 0;
+}
+
+# ── for outlines ────────────────────
+
+# impetus's record of a collider.
+#inline
+fn _kiran_im_collider(at): *ImCollider2d { return at; }
+
+# Where the collider `c`, impetus's record of which is at `at`, is on a body in the state s with the motion m: into
+# `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.
+fn _kiran_motion_beside(out: *KiranBodyPlace, s: *ImBodyState, at, m: *f64, place: *KiranBodyPlace,
+  c: *KiranCollider): i64 {
+    var z: f64 = m[2];
+    if (place != 0) { z = place.position[2]; }
+    out.position[2] = z + c.desc.offset.z * c.size[2];
+    out.rotation = s.rotation;
+    # The offset is seen from the body, so it turns with it.
+    var x: f64 = _kiran_im_collider(at).offset.x;
+    var y: f64 = _kiran_im_collider(at).offset.y;
+    var sin: KiranWide;
+    var cos: KiranWide;
+    _kiran_wide_sincos(&sin, &cos, s.rotation);
+    out.position[0] = _kiran_turned_sum(s.position.x, x, &cos, 0.0 - y, &sin);
+    out.position[1] = _kiran_turned_sum(s.position.y, x, &sin, y, &cos);
+    return 0;
+}
+
+# at + x · a + y · b.
+#must_use
+fn _kiran_turned_sum(at: f64, x: f64, a: *KiranWide, y: f64, b: *KiranWide): f64 {
+    var sum: KiranWide;
+    var one: KiranWide;
+    _kiran_wide_set(&one, x);
+    _kiran_wide_mul(&sum, &one, a);
+    _kiran_wide_set(&one, y);
+    _kiran_wide_mul(&one, &one, b);
+    _kiran_wide_add(&sum, &sum, &one);
+    _kiran_wide_set(&one, at);
+    _kiran_wide_add(&sum, &sum, &one);
+    return _kiran_wide_f64(&sum);
+}
+
+# --- physics.cyr ---
+
+# physics.cyr — bodies that fall, collide and rest: impetus's world, and which entity has which body in it.
+#
+#     var physics: KiranPhysics;
+#     kiran_physics_init(&physics, 0, &err)?;
+#     kiran_set_resource(world, &physics, &err)?;
+#     ...
+#     while (kiran_clock_consume(clock) == 1) { kiran_physics_step(world, &err)?; }
+#
+# Between two steps the game may write where a body is and how fast (KiranBodyPlace, KiranVelocity), number by number:
+# what it leaves alone goes on. After a step both say what has become of it, and KiranCollision events who has met whom.
+# Bodies are gone through in the order of their entities, so a game goes the same way every time and everywhere.
+
+# What happened between two entities.
+enum KiranCollisionKind {
+    # They have begun to touch.
+    KIRAN_COLLISION_STARTED = 1;
+    # They no longer do, or one of them is gone.
+    KIRAN_COLLISION_STOPPED = 2;
+}
+
+# An event: `a` and `b` have met, or parted. One of them may be gone since the last step.
+# rust src/physics.rs: PhysicsCollisionEvent
+struct KiranCollision { kind; a; b; }
+
+# An event.
+impl KiranComponent for KiranCollision { fn component_name(self): cstring { return "KiranCollision"; } }
+
+# What a ray hits first: who, where, which way that surface looks, and how far from the ray's beginning.
+# rust src/physics.rs: RaycastHit
+struct KiranRayHit { entity; point: ImVec3; normal: ImVec3; distance: f64; }
+
+# The body of an entity. `synced` is its motion as it was last exchanged with its components, and `has` a sum of
+# _KIRAN_MOTION_PLACE and _KIRAN_MOTION_SPEED for those that hold it: not one that was added since. `changed` has a bit
+# for each number that the game has written since. `gone` is 1 when its entity is, and while it is being taken away.
+struct KiranPhysicsBody { entity; body; collider; synced: f64[_KIRAN_MOTION]; has; changed; kinematic; gone; }
+
+# The motion in it.
+#inline
+fn _kiran_synced(b: *KiranPhysicsBody): *f64 {
+    var at = b;
+    return at + offsetof(KiranPhysicsBody, synced);
+}
+
+# Whose a body or a collider of impetus is. `marked` is the round of the KiranPhysics while those that touch it are
+# looked for.
+struct KiranPhysicsOwner { handle; entity; marked; }
+
+# Bodies and who has them, a resource of the world. `world` is impetus's, see kiran_physics_world. `bodies` has the
+# KiranPhysicsBody by the entities' numbers, and `by_body` and `by_collider` whose each is by impetus's. `ended` is a vec
+# of 2 · n entities, whose touching ended because one was taken away: the next step tells of them. `round` goes up each
+# time that those are looked for who touch somebody.
+# rust src/physics.rs: PhysicsEngine
+struct KiranPhysics {
+    world: ImPhysicsWorld; bodies: KiranStore; by_body: KiranStore; by_collider: KiranStore; ended; round;
+}
+
+# An address as one of these.
+#inline
+fn _kiran_physics_body(p): *KiranPhysicsBody { return p; }
+#inline
+fn _kiran_physics_owner(p): *KiranPhysicsOwner { return p; }
+
+# impetus's world, for all that kiran has no call for: joints, emitters, fields of force. Bodies that are added there
+# have no entity, and nothing is told of them.
+#must_use
+fn kiran_physics_world(p: *KiranPhysics): *ImPhysicsWorld { return p; }
+
+# The bodies.
+#inline
+fn _kiran_physics_bodies(p: *KiranPhysics): *KiranStore {
+    var at = p;
+    return at + offsetof(KiranPhysics, bodies);
+}
+# Whose a body is.
+#inline
+fn _kiran_physics_by_body(p: *KiranPhysics): *KiranStore {
+    var at = p;
+    return at + offsetof(KiranPhysics, by_body);
+}
+# Whose a collider is.
+#inline
+fn _kiran_physics_by_collider(p: *KiranPhysics): *KiranStore {
+    var at = p;
+    return at + offsetof(KiranPhysics, by_collider);
+}
+
+# Begins without a body, by impetus's settings, or by its defaults for 0: 60 steps a second, and gravity of 9.81
+# downwards. `Err` for settings that it can't work with, or without memory.
+# rust src/physics.rs: PhysicsEngine::new, PhysicsEngine::with_config, PhysicsEngine::default
+fn kiran_physics_init(p: *KiranPhysics, config: *ImWorldConfig, err: *KiranError): Result {
+    var c: ImWorldConfig = ImWorldConfig_default();
+    if (config != 0) { c = *config; }
+    memset(p, 0, sizeof(KiranPhysics));
+    p.round = 1;
+    var t, v = ImPhysicsWorld_try_new(c, kiran_physics_world(p));
+    if (t == Err) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "impetus can't work with these settings for a world");
+    }
+    p.ended = vec_with_capacity_a(fl_allocator(), 0);
+    # impetus doesn't say when there was no memory for these.
+    var right = p.ended != 0 && p.world.backend.bodies != 0 && p.world.backend.colliders != 0
+    && p.world.backend.joints != 0;
+    right = right && _kiran_store_init(_kiran_physics_bodies(p), "bodies", sizeof(KiranPhysicsBody), 0, _KIRAN_PAGE) == 1;
+    right = right && _kiran_store_init(_kiran_physics_by_body(p), "by_body", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
+    right = right
+    && _kiran_store_init(_kiran_physics_by_collider(p), "by_collider", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
+    if (right) { return Ok(0); }
+    kiran_physics_drop(p);
+    return _kiran_fail_memory(err);
+}
+
+# Gives the memory back.
+fn kiran_physics_drop(p: *KiranPhysics): i64 {
+    p.world.free();
+    _kiran_store_free(_kiran_physics_bodies(p));
+    _kiran_store_free(_kiran_physics_by_body(p));
+    _kiran_store_free(_kiran_physics_by_collider(p));
+    vec_free_a(fl_allocator(), p.ended);
+    return memset(p, 0, sizeof(KiranPhysics));
+}
+
+# It is a resource of the world.
+impl KiranComponent for KiranPhysics {
+    # Its name.
+    fn component_name(self): cstring { return "KiranPhysics"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_physics_drop; }
+}
+
+# ── who has which body ────────────────────
+
+# The record of an entity's body, or 0.
+#must_use
+fn _kiran_physics_of(p: *KiranPhysics, entity): *KiranPhysicsBody {
+    var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(_kiran_physics_bodies(p), kiran_entity_index(entity)));
+    if (b == 0 || b.entity != entity) { return _kiran_physics_body(0); }
+    return b;
+}
+
+# Whose the body or the collider `handle` is, by one of the two tables, or 0.
+#must_use
+fn _kiran_physics_whose(s: *KiranStore, handle): *KiranPhysicsOwner {
+    var o: *KiranPhysicsOwner = _kiran_physics_owner(_kiran_store_get(s, handle & 0xFFFFFFFF));
+    if (o == 0 || o.handle != handle) { return _kiran_physics_owner(0); }
+    return o;
+}
+
+# Notes whose it is. There is room for it.
+fn _kiran_physics_own(s: *KiranStore, handle, entity): i64 {
+    var o: *KiranPhysicsOwner = _kiran_physics_owner(_kiran_store_put(s, handle & 0xFFFFFFFF));
+    if (o == 0) { return 0; }
+    o.handle = handle;
+    o.entity = entity;
+    o.marked = 0;
+    return 1;
+}
+
+# How many entities have a body.
+# rust src/physics.rs: PhysicsEngine::entity_count
+#must_use
+fn kiran_physics_count(p: *KiranPhysics): i64 { return p.bodies.count; }
+
+# impetus's number for the body of an entity, or -1.
+# rust src/physics.rs: PhysicsEngine::body_handle
+#must_use
+fn kiran_physics_body(p: *KiranPhysics, entity): i64 {
+    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
+    if (b == 0) { return -1; }
+    return b.body;
+}
+
+# The entity that has this body of impetus's, or KIRAN_ENTITY_NONE.
+# rust src/physics.rs: PhysicsEngine::entity_for_body
+#must_use
+fn kiran_physics_entity(p: *KiranPhysics, body): i64 {
+    var o: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_body(p), body);
+    if (o == 0) { return KIRAN_ENTITY_NONE; }
+    return o.entity;
+}
+
+# ── taking bodies away ────────────────────
+
+# impetus's events of the last step: where they are, and how many.
+#must_use
+fn _kiran_physics_events(p: *KiranPhysics): (i64, i64) {
+    var at, n = p.world.collision_events();
+    return (at, n);
+}
+
+# Goes through the pairs that touched at the end of the last step, and of which one is marked. Wakes both: impetus
+# doesn't notice when what a sleeping body lies on is moved away. Those of whom one is `gone` are noted as parted, for
+# which there is room. The marks count no more.
+fn _kiran_physics_wake(p: *KiranPhysics): i64 {
+    var owners: *KiranStore = _kiran_physics_by_collider(p);
+    var at, n = _kiran_physics_events(p);
+    for (var i = 0; i < n; i += 1) {
+        var e: *ImCollisionEvent = _kiran_as<ImCollisionEvent>(at + i * sizeof(ImCollisionEvent));
+        if (e.kind == IM_EVENT_STOPPED) { continue; }
+        var a: *KiranPhysicsOwner = _kiran_physics_whose(owners, e.collider_a);
+        var b: *KiranPhysicsOwner = _kiran_physics_whose(owners, e.collider_b);
+        if (a == 0 || b == 0) { continue; }
+        if (a.marked != p.round && b.marked != p.round) { continue; }
+        var one: *KiranPhysicsBody = _kiran_physics_of(p, a.entity);
+        var two: *KiranPhysicsBody = _kiran_physics_of(p, b.entity);
+        p.world.apply_force(one.body, ImForce_new(0.0, 0.0, 0.0));
+        p.world.apply_force(two.body, ImForce_new(0.0, 0.0, 0.0));
+        if (one.gone + two.gone > 0) {
+            vec_push(p.ended, a.entity);
+            vec_push(p.ended, b.entity);
+        }
+    }
+    p.round = p.round + 1;
+    return 0;
+}
+
+# Marks the collider of a body, for _kiran_physics_wake.
+fn _kiran_physics_mark(p: *KiranPhysics, b: *KiranPhysicsBody): i64 {
+    var o: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), b.collider);
+    o.marked = p.round;
+    return 0;
+}
+
+# Makes sure that there is room to note whom the bodies touched that are about to go.
+fn _kiran_physics_ending(p: *KiranPhysics, err: *KiranError): Result {
+    var at, n = _kiran_physics_events(p);
+    if (vec_reserve_a(fl_allocator(), p.ended, 2 * n) < 0) { return _kiran_fail_memory(err); }
+    return Ok(0);
+}
+
+# Takes a body away that nobody touches any more.
+fn _kiran_physics_forget(p: *KiranPhysics, b: *KiranPhysicsBody): i64 {
+    p.world.remove_body(b.body);
+    _kiran_store_forget(_kiran_physics_by_body(p), b.body & 0xFFFFFFFF);
+    _kiran_store_forget(_kiran_physics_by_collider(p), b.collider & 0xFFFFFFFF);
+    _kiran_store_forget(_kiran_physics_bodies(p), kiran_entity_index(b.entity));
+    return 0;
+}
+
+# Takes away this one. `Err` without memory, and then it is still there.
+fn _kiran_physics_remove(p: *KiranPhysics, b: *KiranPhysicsBody, err: *KiranError): Result {
+    _kiran_physics_ending(p, err)?;
+    b.gone = 1;
+    _kiran_physics_mark(p, b);
+    _kiran_physics_wake(p);
+    return Ok(_kiran_physics_forget(p, b));
+}
+
+# Takes away the bodies of all whose entities are gone. `Ok` with how many; `Err` without memory, and then all are still
+# there.
+fn _kiran_physics_remove_gone(p: *KiranPhysics, w: *KiranWorld, err: *KiranError): Result {
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    var many = 0;
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+        b.gone = kiran_is_alive(w, b.entity) == 0;
+        many = many + b.gone;
+    }
+    if (many == 0) { return Ok(0); }
+    _kiran_physics_ending(p, err)?;
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+        if (b.gone == 1) { _kiran_physics_mark(p, b); }
+    }
+    _kiran_physics_wake(p);
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+        if (b.gone == 1) { _kiran_physics_forget(p, b); }
+    }
+    return Ok(many);
+}
+
+# Takes an entity's body away. What it touched is woken, and the next step tells that they have parted. `Ok` with 1, or
+# with 0 when it had none. `Err` without memory, and then it still has it. For an entity that is gone the next step does
+# it by itself.
+# rust src/physics.rs: PhysicsEngine::unregister
+fn kiran_physics_unregister(p: *KiranPhysics, entity, err: *KiranError): Result {
+    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
+    if (b == 0) { return Ok(0); }
+    _kiran_physics_remove(p, b, err)?;
+    return Ok(1);
+}
+
+# ── giving bodies ────────────────────
+
+# Whether all numbers of a body, its place and its collider are some.
+#must_use
+fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranCollider): i64 {
+    var n: f64[12];
+    n[0] = body.linear_damping;
+    n[1] = body.angular_damping;
+    n[2] = body.gravity_scale;
+    n[3] = c.desc.shape.radius;
+    n[4] = c.desc.shape.half_height;
+    n[5] = c.desc.mass;
+    n[6] = c.desc.offset.x;
+    n[7] = c.desc.offset.y;
+    n[8] = c.desc.offset.z;
+    for (var k = 0; k < 3; k += 1) { n[9 + k] = c.size[k]; }
+    var h: ImVec3 = c.desc.shape.half_extents;
+    var a: ImVec3 = c.desc.shape.a;
+    var b: ImVec3 = c.desc.shape.b;
+    return _kiran_f64s_finite(&n, 12) == 1 && _kiran_f64s_finite(_kiran_f64s(place), sizeof(KiranBodyPlace) / 8) == 1
+    && _kiran_motion_none(place, _KIRAN_MOTION_PLACE) == 0 && _kiran_f64s_finite(&h, 3) == 1 && _kiran_f64s_finite(&a, 3) == 1
+    && _kiran_f64s_finite(&b, 3) == 1
+    && _kiran_f64s_finite(_kiran_f64s(c.desc.shape.points), 3 * c.desc.shape.point_count) == 1;
+}
+
+# impetus's own record of a collider, or 0.
+# UPSTREAM(L27) — impetus has no call that reads a collider back.
+#must_use
+fn _kiran_physics_collider(p: *KiranPhysics, collider): i64 { return p.world.backend._colliders().get(collider); }
+
+# Makes sure that there is room for a collider of so many points on the new body `handle`. Returns 1, or 0 without
+# memory.
+# UPSTREAM(L28) — without memory impetus crashes over a hull, or takes it without its points, or keeps a collider that
+# its body doesn't know of. So all that it is going to need is asked for before it begins.
+#must_use
+fn _kiran_physics_room(p: *KiranPhysics, handle, points): i64 {
+    var list: *ImWordList = p.world.backend._list(handle & 0xFFFFFFFF);
+    if (list == 0) { return 0; }
+    if (list.reserve(1) == 0) { return 0; }
+    if (points == 0) { return 1; }
+    var a = fl_alloc(24 * points);
+    var b = fl_alloc(16 * points);
+    fl_free(a);
+    fl_free(b);
+    return a != 0 && b != 0;
+}
+
+# Gives an entity a body, in place of the one that it may have. It is at rest there. With the first step it takes over
+# what the entity's KiranBodyPlace and KiranVelocity say, if it has them; one that is added later is filled in by the
+# step after that, and counts from then on. What the entity's KiranBody and KiranCollider say isn't looked at any more.
+#
+# `Ok` with impetus's number for it. `Err` when a number is none or has no end, and then nothing has changed, or without
+# memory: then it has none.
+# rust src/physics.rs: PhysicsEngine::register
+fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *KiranBodyPlace, c: *KiranCollider,
+  err: *KiranError): Result {
+    if (_kiran_physics_right(body, place, c) == 0) {
+        var t, v = _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a body, its place or its collider has a number without an end");
+        if (err != 0) { err.entity = entity; }
+        return Err(v);
+    }
+    var index = kiran_entity_index(entity);
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    # Also that of somebody who is gone, and had this place in the world.
+    var old: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, index));
+    if (old != 0) { _kiran_physics_remove(p, old, err)?; }
+    if (_kiran_store_reserve(all, index) == 0) { return _kiran_fail_memory(err); }
+    var points = 0;
+    if (c.desc.shape.point_count > 0) {
+        points = fl_alloc(24 * c.desc.shape.point_count);
+        if (points == 0) { return _kiran_fail_memory(err); }
+    }
+    var d: ImBodyDesc = ImBodyDesc_default();
+    d.body_type = body.kind;
+    _kiran_motion_desc(&d, place);
+    d.linear_damping = body.linear_damping;
+    d.angular_damping = body.angular_damping;
+    d.fixed_rotation = body.fixed_rotation;
+    d.has_gravity_scale = body.has_gravity_scale;
+    d.gravity_scale = body.gravity_scale;
+    var handle = p.world.add_body(d);
+    var right = handle != -1;
+    if (right) { right = _kiran_physics_room(p, handle, c.desc.shape.point_count) == 1; }
+    var collider = -1;
+    if (right) {
+        var shape: ImColliderDesc;
+        _kiran_collider_sized(c, &shape, _kiran_f64s(points));
+        var t, h = p.world.add_collider(handle, shape);
+        right = t == Ok;
+        collider = h;
+        if (right) { right = _kiran_im_collider(_kiran_physics_collider(p, h)).shape.point_count == shape.shape.point_count; }
+    }
+    fl_free(points);
+    var owned = 0;
+    if (right) {
+        owned = _kiran_physics_own(_kiran_physics_by_body(p), handle, entity);
+        right = owned == 1 && _kiran_physics_own(_kiran_physics_by_collider(p), collider, entity) == 1;
+    }
+    if (right == 0) {
+        if (handle != -1) { p.world.remove_body(handle); }
+        if (owned == 1) { _kiran_store_forget(_kiran_physics_by_body(p), handle & 0xFFFFFFFF); }
+        return _kiran_fail_memory(err);
+    }
+    var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_put(all, index));
+    memset(b, 0, sizeof(KiranPhysicsBody));
+    b.entity = entity;
+    b.body = handle;
+    b.collider = collider;
+    _kiran_motion_begin(kiran_physics_world(p), handle, place, _kiran_synced(b));
+    b.has = _KIRAN_MOTION_PLACE | _KIRAN_MOTION_SPEED;
+    b.kinematic = body.kind == IM_BODY_KINEMATIC;
+    return Ok(handle);
+}
+
+# ── what the game does with them ────────────────────
+
+# Pushes an entity's body until the next step, as long as that takes: ImForce_new(x, y, z) in newtons. Returns 1, or 0
+# when it has none.
+# rust src/physics.rs: PhysicsEngine::apply_force
+fn kiran_physics_push(p: *KiranPhysics, entity, force: ImForce): i64 {
+    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
+    if (b == 0) { return 0; }
+    p.world.apply_force(b.body, force);
+    return 1;
+}
+
+# Hits an entity's body, which is faster at once: ImImpulse_new(x, y, z) in newton-seconds. Returns 1, or 0 when it has
+# none.
+# rust src/physics.rs: PhysicsEngine::apply_impulse
+fn kiran_physics_hit(p: *KiranPhysics, entity, impulse: ImImpulse): i64 {
+    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
+    if (b == 0) { return 0; }
+    p.world.apply_impulse(b.body, impulse);
+    return 1;
+}
+
+# Whom a ray hits first that begins at `origin`, goes in this direction and `most` metres far. Returns 1 and fills
+# `out`, or 0 when that is nobody, or a body without an entity.
+# rust src/physics.rs: PhysicsEngine::raycast
+#must_use
+fn kiran_physics_raycast(p: *KiranPhysics, origin: ImVec3, direction: ImVec3, most: f64, out: *KiranRayHit): i64 {
+    var hit: ImRayHit;
+    if (p.world.raycast(origin, direction, most, &hit) == 0) { return 0; }
+    var o: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), hit.collider);
+    if (o == 0) { return 0; }
+    out.entity = o.entity;
+    out.point = hit.point;
+    out.normal = hit.normal;
+    out.distance = hit.distance;
+    return 1;
+}
+
+# Adds a particle, ImParticle_new(place, velocity, seconds). Returns impetus's number for it.
+# rust src/physics.rs: PhysicsEngine::spawn_particle
+fn kiran_physics_particle(p: *KiranPhysics, one: ImParticle): i64 { return p.world.spawn_particle(one); }
+
+# How many events the last step had, also of those who only go on touching.
+#must_use
+fn kiran_physics_event_count(p: *KiranPhysics): i64 {
+    var at, n = _kiran_physics_events(p);
+    return n;
+}
+
+# Event i of the last step: returns 1 and fills `out`, or 0 when it is none: there is no such number, two only go on
+# touching, or one of them is no entity. Those who have parted because one was taken away are only told by
+# kiran_physics_step.
+# rust src/physics.rs: PhysicsEngine::collision_events
+#must_use
+fn kiran_physics_event(p: *KiranPhysics, i, out: *KiranCollision): i64 {
+    var at, n = _kiran_physics_events(p);
+    if (i < 0 || i >= n) { return 0; }
+    var e: *ImCollisionEvent = _kiran_as<ImCollisionEvent>(at + i * sizeof(ImCollisionEvent));
+    if (e.kind == IM_EVENT_ONGOING) { return 0; }
+    var a: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), e.collider_a);
+    var b: *KiranPhysicsOwner = _kiran_physics_whose(_kiran_physics_by_collider(p), e.collider_b);
+    if (a == 0 || b == 0) { return 0; }
+    out.kind = KIRAN_COLLISION_STARTED;
+    if (e.kind == IM_EVENT_STOPPED) { out.kind = KIRAN_COLLISION_STOPPED; }
+    out.a = a.entity;
+    out.b = b.entity;
+    return 1;
+}
+
+# ── a step ────────────────────
+
+# Finds what the game has written into the components of a body since the last step, and marks it when it moves: what
+# lies on it has to notice. A number that is none counts for nothing, and so do all others with it.
+fn _kiran_physics_look(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
+    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
+    var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, b.entity);
+    var there = 0;
+    if (place != 0) { there = _KIRAN_MOTION_PLACE; }
+    if (speed != 0) { there = there | _KIRAN_MOTION_SPEED; }
+    var ask = b.has & there & _KIRAN_MOTION_OURS;
+    b.has = there;
+    b.changed = 0;
+    var sum: f64 = 0.0;
+    for (var k = 0; k < _KIRAN_MOTION; k += 1) {
+        if (((ask >> k) & 1) == 0) { continue; }
+        var x: f64 = _kiran_motion_of(place, speed, k);
+        if (x == b.synced[k]) { continue; }
+        b.changed = b.changed | (1 << k);
+        sum = sum + (x - x);
+    }
+    if (sum != 0.0 || _kiran_motion_none(place, b.changed) == 1) {       # a NaN, or no turn
+        b.changed = 0;
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::physics", "a place or a speed that is no number is passed over");
+        _kiran_event_entity(&e, "entity", b.entity);
+        _kiran_event_end(&e);
+        #endif
+    }
+    var moves = 0;
+    for (var k = 0; k < _KIRAN_MOTION; k += 1) {
+        if (((_KIRAN_MOTION_SPEED >> k) & 1) == 1 && b.synced[k] != 0.0) { moves = 1; }
+    }
+    if (b.changed == 0 && (b.kinematic == 0 || moves == 0)) { return 0; }
+    _kiran_physics_mark(p, b);
+    return 1;
+}
+
+# Hands over what the game has written. What it has left alone stays as impetus has it, with what has hit it since.
+fn _kiran_physics_hand_over(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
+    var s: ImBodyState;
+    var t, v = p.world.get_body_state(b.body, &s);
+    if (t == Err) { return 0; }
+    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
+    var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, b.entity);
+    _kiran_motion_change(&s, place, speed, b.changed);
+    t, v = p.world.set_body_state(b.body, s);
+    return t == Ok;
+}
+
+# Takes what has become of a body, and writes it into its components.
+fn _kiran_physics_take(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
+    var s: ImBodyState;
+    var t, v = p.world.get_body_state(b.body, &s);
+    if (t == Err) { return 0; }
+    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
+    return _kiran_motion_take(_kiran_synced(b), &s, place, kiran_get<KiranVelocity>(w, b.entity));
+}
+
+# Tells of who has met and who has parted, in the world's KiranEvents.
+fn _kiran_physics_tell(p: *KiranPhysics, w: *KiranWorld, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var one: KiranCollision;
+    one.kind = KIRAN_COLLISION_STOPPED;
+    for (var i = 0; i < vec_len(p.ended); i += 2) {
+        one.a = vec_get(p.ended, i);
+        one.b = vec_get(p.ended, i + 1);
+        kiran_publish(events, &one, err)?;
+    }
+    for (var i = 0; i < kiran_physics_event_count(p); i += 1) {
+        if (kiran_physics_event(p, i, &one) == 1) { kiran_publish(events, &one, err)?; }
+    }
+    return Ok(0);
+}
+
+# One step of the world's KiranPhysics, as long as its settings say, 1/60 s by default. Bodies of entities that are gone
+# go, what the game has written into KiranBodyPlace and KiranVelocity since the last step is handed over, and then all
+# goes on. Afterwards the two say what has become of each body, and the world's KiranEvents, if there are any, get a
+# KiranCollision for each two that have met or parted.
+#
+# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory: before the step, and then nothing has
+# changed, or after it, and then not all is told that has happened.
+# rust src/physics.rs: physics_step
+fn kiran_physics_step(w: *KiranWorld, err: *KiranError): Result {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (p == 0) { return Ok(0); }
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    var gone = _kiran_physics_remove_gone(p, w, err)?;
+    #ifdef KIRAN_LOGGING
+    if (gone > 0) {
+        var e: KiranEvent;
+        _kiran_event(&e, SK_DEBUG, "kiran::physics", "the bodies of entities that are gone are taken away");
+        _kiran_event_int(&e, "bodies", gone);
+        _kiran_event_end(&e);
+    }
+    #endif
+    var moved = 0;
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        moved = moved | _kiran_physics_look(p, w, _kiran_physics_body(_kiran_store_get(all, i)));
+    }
+    if (moved == 1) { _kiran_physics_wake(p); }
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+        if (b.changed != 0) { _kiran_physics_hand_over(p, w, b); }
+    }
+    p.world.step();
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        _kiran_physics_take(p, w, _kiran_physics_body(_kiran_store_get(all, i)));
+    }
+    var t, v = _kiran_physics_tell(p, w, err);
+    vec_truncate(p.ended, 0);
+    if (t == Err) { return Err(v); }
+    return Ok(1);
+}
+
+# --- physics_shapes.cyr ---
+
+# physics_shapes.cyr — where the colliders of a world are, for an editor to draw their outlines.
+
+# The outline of an entity's collider. `shape` is impetus's, as large as it is there: its `kind` is an ImShapeKind, and
+# the points of a hull belong to the KiranPhysics, as long as the body is there. `place` is where its middle is in the
+# world, and how it is turned.
+# rust src/physics.rs: DebugShape, DebugShapeKind
+struct KiranOutline { entity; shape: ImColliderShape; place: KiranBodyPlace; }
+
+# The place in it.
+#inline
+fn _kiran_outline_place(o: *KiranOutline): *KiranBodyPlace {
+    var at = o;
+    return at + offsetof(KiranOutline, place);
+}
+
+# The outline of the entity's collider, into `out`. Returns 1, or 0 when it has none: no body, or no KiranCollider.
+# Its place is that of the body itself, and each number of it is within 1 ulp of the exact one.
+#must_use
+fn kiran_physics_outline(p: *KiranPhysics, w: *KiranWorld, entity, out: *KiranOutline): i64 {
+    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
+    var c: *KiranCollider = kiran_get<KiranCollider>(w, entity);
+    if (b == 0 || c == 0) { return 0; }
+    var there = _kiran_physics_collider(p, b.collider);
+    var s: ImBodyState;
+    var t, v = p.world.get_body_state(b.body, &s);
+    if (there == 0 || t == Err) { return 0; }
+    out.entity = entity;
+    out.shape = _kiran_im_collider(there).shape;
+    _kiran_motion_beside(_kiran_outline_place(out), &s, there, _kiran_synced(b), kiran_get<KiranBodyPlace>(w, entity), c);
+    return 1;
+}
+
+# All outlines there are, in the order of the entities: `Ok` with a vec of *KiranOutline, in the memory of `al`.
+# rust src/physics.rs: PhysicsEngine::debug_shapes
+fn kiran_physics_outlines(p: *KiranPhysics, w: *KiranWorld, al, err: *KiranError): Result {
+    var list = vec_new_a(al);
+    if (list == 0) { return _kiran_fail_memory(err); }
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        var one: KiranOutline;
+        if (kiran_physics_outline(p, w, _kiran_physics_body(_kiran_store_get(all, i)).entity, &one) == 0) { continue; }
+        var copy = alloc_via(al, sizeof(KiranOutline));
+        if (copy == 0 || vec_push_a(al, list, copy) < 0) { return _kiran_fail_memory(err); }
+        memcpy(copy, &one, sizeof(KiranOutline));
+    }
+    return Ok(list);
+}
+
+# --- body_spot_2d.cyr ---
+
+# body_spot_2d.cyr — how a body from a scene lies in the picture, in two dimensions. It is turned around z only. What
+# tips it out of the picture makes it narrower or flips it, and turns it no further.
+
 # What a body in 2D has of it: its place, its turn around z, and its size along each of its axes, below 0 where it is
 # mirrored. A figure that is turned around y to look the other way stands as it did, and is mirrored: so it is the
 # upright axis that says how far it is turned, and the other one only where that points straight out of the picture.
@@ -1384,6 +1496,39 @@ fn _kiran_body_spot_flat(s: *KiranBodySpot, place: *KiranBodyPlace, size: *f64):
     size[0] = f64_abs(size[0]) * way;
     return 0;
 }
+
+# See _kiran_body_spot_flat, for the entity that the scene has given a body, seen from the world by s.
+fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot, place: *KiranBodyPlace,
+  size: *f64): i64 {
+    return _kiran_body_spot_flat(s, place, size);
+}
+
+# Says in d how the body at `place` is turned, seen from what the entity hangs on, which is seen from the world by
+# `up`.
+fn _kiran_body_spot_save_turn(w: *KiranWorld, entity, d: *KiranEntityDef, place: *KiranBodyPlace,
+  up: *KiranBodySpot): i64 {
+    var above: KiranBodyPlace;
+    var size: f64[3];
+    _kiran_body_spot_flat(up, &above, &size);
+    var turn: f64 = place.rotation - above.rotation;
+    if (size[0] * size[1] < 0.0) { turn = 0.0 - turn; }
+    if (turn == 0.0) { return 0; }
+    d.turned = 1;
+    d.turn[2] = 1.0;
+    d.turn[3] = turn * 57.29577951308232;                  # 180 / π
+    return 1;
+}
+
+# --- physics_scene.cyr ---
+
+# physics_scene.cyr — bodies from a scene, and back into one.
+#
+#     kiran_physics_start(world, 0, &err)?;                # before the scene is spawned
+#     kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, a, &err)?;
+#
+# An entity whose scene gives it a `physics` gets a KiranBody, a KiranCollider, a KiranBodyPlace and a KiranVelocity,
+# and is registered. A body is in the world and hangs on nobody, so its place, its turn and its size are worked out
+# from the whole way up (body_spot.cyr): a crate on a table that is twice as large is twice as large itself.
 
 # ── from a scene ────────────────────
 
@@ -1474,7 +1619,7 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
     }
     var place: KiranBodyPlace;
     var size: f64[3];
-    _kiran_body_spot_flat(&s, &place, &size);
+    _kiran_body_spot_place(w, one, &s, &place, &size);
     var now: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, entity);
     var has: *KiranCollider = kiran_get<KiranCollider>(w, entity);
     if (one.moved != 0 && now != 0 && has != 0) {
@@ -1561,80 +1706,16 @@ fn _kiran_physics_save_place(w: *KiranWorld, entity, d: *KiranEntityDef, place: 
     var none: KiranTransform;
     kiran_transform_init(&none);
     _kiran_body_spot_local(&up, &none);
-    var from: KiranBodyPlace;
-    kiran_body_place_init(&from, place.position[0], place.position[1], place.position[2]);
-    var turn: f64 = place.rotation;
-    if (_kiran_body_spot_up(w, entity, &up) > 0) {
-        var size: f64[3];
-        _kiran_body_spot_flat(&up, &from, &size);
-        turn = turn - from.rotation;
-        if (size[0] * size[1] < 0.0) { turn = 0.0 - turn; }
-        if (_kiran_body_spot_back(&up, _kiran_as<f64>(place), _kiran_as<f64>(&from)) == 0) { return 0; }
-    }
+    var at: f64[3];
+    for (var k = 0; k < 3; k += 1) { at[k] = place.position[k]; }
+    var many = _kiran_body_spot_up(w, entity, &up);
+    if (many > 0 && _kiran_body_spot_back(&up, _kiran_f64s(place), &at) == 0) { return 0; }
     d.placed = 1;
     for (var k = 0; k < 3; k += 1) {
-        d.position[k] = from.position[k];
-        d.position32[k] = f32_from(from.position[k]);
+        d.position[k] = at[k];
+        d.position32[k] = f32_from(at[k]);
     }
-    if (turn == 0.0) { return 1; }
-    d.turned = 1;
-    d.turn[2] = 1.0;
-    d.turn[3] = turn * 57.29577951308232;                  # 180 / π
-    return 1;
-}
-
-# The place `out` that s puts at `at`, by Cramer's rule. Returns 0 when there is none: something there is flat.
-fn _kiran_body_spot_back(s: *KiranBodySpot, at: *f64, out: *f64): i64 {
-    var g = _kiran_spot_wides(s);
-    var rest: f64[9];                                      # from s's own place to there
-    var one: KiranWide;
-    for (var k = 0; k < 3; k += 1) {
-        _kiran_wide_set(&one, at[k]);
-        _kiran_wide_sub(_kiran_wides_at(&rest, k), &one, _kiran_wides_at(g, 9 + k));
-    }
-    var whole: KiranWide;
-    _kiran_wides_volume(&whole, _kiran_wides_at(g, 0), _kiran_wides_at(g, 3), _kiran_wides_at(g, 6));
-    var room: f64 = (s.most[0] + s.most[1] + s.most[2]) * (s.most[3] + s.most[4] + s.most[5])
-    * (s.most[6] + s.most[7] + s.most[8]) * _KIRAN_BODY_NOISE;
-    if (f64_abs(whole.h) <= room || f64_is_finite(whole.h) == 0) { return 0; }
-    var most: f64 = 0.0;
-    for (var k = 0; k < 3; k += 1) {
-        var a = _kiran_wides_at(g, 0);
-        var b = _kiran_wides_at(g, 3);
-        var c = _kiran_wides_at(g, 6);
-        match k {
-            0 => { a = &rest; }
-            1 => { b = &rest; }
-            _ => { c = &rest; }
-        }
-        _kiran_wides_volume(&one, a, b, c);
-        _kiran_wide_div(&one, &one, &whole);
-        out[k] = _kiran_wide_f64(&one);
-        if (f64_abs(out[k]) > most) { most = f64_abs(out[k]); }
-    }
-    for (var k = 0; k < 3; k += 1) {
-        if (f64_abs(out[k]) <= most * _KIRAN_BODY_NOTHING) { out[k] = 0.0; }
-    }
-    return 1;
-}
-
-# r = a · (b × c), for three columns of three numbers in 159 bits.
-fn _kiran_wides_volume(r: *KiranWide, a, b, c): i64 {
-    var sum: KiranWide;
-    _kiran_wide_set(&sum, 0.0);
-    for (var k = 0; k < 3; k += 1) {
-        var i = (k + 1) % 3;
-        var j = (k + 2) % 3;
-        var p: KiranWide;
-        var q: KiranWide;
-        _kiran_wide_mul(&p, _kiran_wides_at(b, i), _kiran_wides_at(c, j));
-        _kiran_wide_mul(&q, _kiran_wides_at(b, j), _kiran_wides_at(c, i));
-        _kiran_wide_sub(&p, &p, &q);
-        _kiran_wide_mul(&p, &p, _kiran_wides_at(a, k));
-        _kiran_wide_add(&sum, &sum, &p);
-    }
-    *r = sum;
-    return 0;
+    return _kiran_body_spot_save_turn(w, entity, d, place, &up);
 }
 
 # Says for kiran_scene_handle_saving what the body of an entity is by now: what its KiranBody and KiranCollider say,

@@ -25,7 +25,7 @@ early in 2.x, and has yet to confirm the rest.
 Milestones M6 to M11 of the [port plan](kiran-port-plan.md#6-milestones-and-phases). Three limits of 1.1.0 are settled on
 the way there:
 
-- [ ] **3D body rotation** — impetus exposed rotation about the z axis only. Phase 6.2.
+- [x] **3D body rotation** — impetus exposed rotation about the z axis only. Phase 6.2 (2026-12-29).
 - [ ] **WASM sandbox** — kavach 1.0.1, its last Rust release, requires wasmtime 42, which has
       open security advisories and gets no more fixes. The port uses kavach's Cyrius version, which starts
       the `wasmtime` program in a sandbox, on Linux (the plan's D8). Phase 9.2.

@@ -1,10 +1,17 @@
 # physics_shapes.cyr — where the colliders of a world are, for an editor to draw their outlines.
 
 # The outline of an entity's collider. `shape` is impetus's, as large as it is there: its `kind` is an ImShapeKind, and
-# the points of a hull belong to the KiranPhysics, as long as the body is there. `position` is where its middle is in
-# the world, and `rotation` how far it is turned around z.
+# the points of a hull belong to the KiranPhysics, as long as the body is there. `place` is where its middle is in the
+# world, and how it is turned.
 # rust src/physics.rs: DebugShape, DebugShapeKind
-struct KiranOutline { entity; shape: ImColliderShape; position: f64[3]; rotation: f64; }
+struct KiranOutline { entity; shape: ImColliderShape; place: KiranBodyPlace; }
+
+# The place in it.
+#inline
+fn _kiran_outline_place(o: *KiranOutline): *KiranBodyPlace {
+    var at = o;
+    return at + offsetof(KiranOutline, place);
+}
 
 # The outline of the entity's collider, into `out`. Returns 1, or 0 when it has none: no body, or no KiranCollider.
 # Its place is that of the body itself, and each number of it is within 1 ulp of the exact one.
@@ -13,41 +20,14 @@ fn kiran_physics_outline(p: *KiranPhysics, w: *KiranWorld, entity, out: *KiranOu
     var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
     var c: *KiranCollider = kiran_get<KiranCollider>(w, entity);
     if (b == 0 || c == 0) { return 0; }
-    var there: *ImCollider2d = _kiran_physics_collider(p, b.collider);
+    var there = _kiran_physics_collider(p, b.collider);
     var s: ImBodyState;
     var t, v = p.world.get_body_state(b.body, &s);
     if (there == 0 || t == Err) { return 0; }
     out.entity = entity;
-    out.shape = there.shape;
-    out.rotation = s.rotation;
-    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, entity);
-    var z: f64 = b.synced[2];
-    if (place != 0) { z = place.position[2]; }
-    out.position[2] = z + c.desc.offset.z * c.size[2];
-    # The offset is seen from the body, so it turns with it.
-    var x: f64 = there.offset.x;
-    var y: f64 = there.offset.y;
-    var sin: KiranWide;
-    var cos: KiranWide;
-    _kiran_wide_sincos(&sin, &cos, s.rotation);
-    out.position[0] = _kiran_turned_sum(s.position.x, x, &cos, 0.0 - y, &sin);
-    out.position[1] = _kiran_turned_sum(s.position.y, x, &sin, y, &cos);
+    out.shape = _kiran_im_collider(there).shape;
+    _kiran_motion_beside(_kiran_outline_place(out), &s, there, _kiran_synced(b), kiran_get<KiranBodyPlace>(w, entity), c);
     return 1;
-}
-
-# at + x · a + y · b.
-#must_use
-fn _kiran_turned_sum(at: f64, x: f64, a: *KiranWide, y: f64, b: *KiranWide): f64 {
-    var sum: KiranWide;
-    var one: KiranWide;
-    _kiran_wide_set(&one, x);
-    _kiran_wide_mul(&sum, &one, a);
-    _kiran_wide_set(&one, y);
-    _kiran_wide_mul(&one, &one, b);
-    _kiran_wide_add(&sum, &sum, &one);
-    _kiran_wide_set(&one, at);
-    _kiran_wide_add(&sum, &sum, &one);
-    return _kiran_wide_f64(&sum);
 }
 
 # All outlines there are, in the order of the entities: `Ok` with a vec of *KiranOutline, in the memory of `al`.

@@ -1,0 +1,257 @@
+# body_spot_3d.cyr — how a body from a scene is turned in three dimensions: as its entity is in the world, by all the
+# turns on the way up. A size that isn't the same along each axis would make a slanted box below a turn; a body has
+# right angles, so there it is turned as if the size were the same all around.
+
+# A turn as a quaternion x, y, z, w in 159 bits, of any length but 0, and how large the sums can have been that each of
+# its numbers is what is left of. `flipped` is -1 for each axis along which what is below it is mirrored, else 1.
+struct KiranBodyTurn { q: f64[12]; most: f64[4]; flipped: f64[3]; }
+
+# The quaternion in it.
+#inline
+fn _kiran_turn_wides(t: *KiranBodyTurn): i64 { return t; }
+
+# The turn of four f64s, and of a size of which only the signs count. Nothing but 0 is no turn.
+fn _kiran_body_turn_set(t: *KiranBodyTurn, q: *f64, size: *f64): i64 {
+    var none = q[0] == 0.0 && q[1] == 0.0 && q[2] == 0.0 && q[3] == 0.0;
+    for (var k = 0; k < 4; k += 1) {
+        _kiran_wide_set(_kiran_wides_at(_kiran_turn_wides(t), k), q[k]);
+        t.most[k] = f64_abs(q[k]);
+    }
+    if (none) {
+        _kiran_wide_set(_kiran_wides_at(_kiran_turn_wides(t), 3), 1.0);
+        t.most[3] = 1.0;
+    }
+    for (var k = 0; k < 3; k += 1) {
+        t.flipped[k] = 1.0;
+        if (size[k] < 0.0) { t.flipped[k] = -1.0; }
+    }
+    return 0;
+}
+
+# The turn that a scene says of an entity, an axis and degrees.
+fn _kiran_body_turn_written(t: *KiranBodyTurn, turned, turn: *f64, size: *f32): i64 {
+    var q: f64[4];
+    var large: f64[3];
+    var most: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        q[k] = 0.0;
+        large[k] = f32_to(size[k]);
+        if (f64_abs(turn[k]) > most) { most = f64_abs(turn[k]); }
+    }
+    q[3] = 1.0;
+    _kiran_body_turn_set(t, &q, &large);
+    if (turned == 0 || most == 0.0 || f64_is_finite(most) == 0 || f64_is_finite(turn[3]) == 0) { return 0; }
+    # (a · sin, |a| · cos) of half the angle. The axis is brought near 1 by a power of 2.
+    var by: f64 = _kiran_near_one(most);
+    var sin: KiranWide;
+    var cos: KiranWide;
+    var length: KiranWide;
+    var one: KiranWide;
+    _kiran_wide_degrees(&sin, &cos, turn[3] * 0.5);
+    _kiran_wide_set(&length, 0.0);
+    for (var k = 0; k < 3; k += 1) {
+        var a: f64 = turn[k] * by * _kiran_near_one(most * by);
+        _kiran_wide_product_of(&one, a, a);
+        _kiran_wide_add(&length, &length, &one);
+        _kiran_wide_set(&one, a);
+        _kiran_wide_mul(_kiran_wides_at(_kiran_turn_wides(t), k), &one, &sin);
+    }
+    _kiran_wide_sqrt(&length, &length);
+    _kiran_wide_mul(_kiran_wides_at(_kiran_turn_wides(t), 3), &length, &cos);
+    for (var k = 0; k < 4; k += 1) { t.most[k] = f64_abs(_kiran_wides_at(_kiran_turn_wides(t), k).h); }
+    return 1;
+}
+
+# t = a · t, a quaternion product: first t, and then a. In a mirror along some of its axes, which the size of what is
+# above can be, a turn goes the other way around: its axis is mirrored as well, and changes sides once for each.
+fn _kiran_body_turn_after(t: *KiranBodyTurn, a: *KiranBodyTurn): i64 {
+    var b: KiranBodyTurn = *t;
+    var odd: f64 = a.flipped[0] * a.flipped[1] * a.flipped[2];
+    var none: KiranWide;
+    _kiran_wide_set(&none, 0.0);
+    for (var k = 0; k < 3; k += 1) {
+        var at: *KiranWide = _kiran_wides_at(_kiran_turn_wides(&b), k);
+        if (odd * a.flipped[k] < 0.0) { _kiran_wide_sub(at, &none, at); }
+        t.flipped[k] = b.flipped[k] * a.flipped[k];
+    }
+    for (var k = 0; k < 4; k += 1) { _kiran_body_turn_row(t, a, &b, k); }
+    return 0;
+}
+
+# Number k of a · b: w = aw·bw - ax·bx - ay·by - az·bz, and x = aw·bx + ax·bw + ay·bz - az·by, and so on around.
+fn _kiran_body_turn_row(t: *KiranBodyTurn, a: *KiranBodyTurn, b: *KiranBodyTurn, k): i64 {
+    var g = _kiran_turn_wides(a);
+    var h = _kiran_turn_wides(b);
+    var i = (k + 1) % 3;
+    var j = (k + 2) % 3;
+    var sum: KiranWide;
+    var one: KiranWide;
+    var most: f64 = 0.0;
+    _kiran_wide_set(&sum, 0.0);
+    for (var n = 0; n < 4; n += 1) {
+        # Which of a and which of b, and whether it is taken away.
+        var p = 3;
+        var q = 3;
+        var minus = 0;
+        if (k == 3) {
+            p = n;
+            q = n;
+            minus = n < 3;
+        } else {
+            match n {
+                0 => { q = k; }
+                1 => { p = k; }
+                2 => {
+                    p = i;
+                    q = j;
+                }
+                _ => {
+                    p = j;
+                    q = i;
+                    minus = 1;
+                }
+            }
+        }
+        _kiran_wide_mul(&one, _kiran_wides_at(g, p), _kiran_wides_at(h, q));
+        if (minus == 1) { _kiran_wide_sub(&sum, &sum, &one); } else { _kiran_wide_add(&sum, &sum, &one); }
+        most = most + a.most[p] * b.most[q];
+    }
+    *_kiran_wides_at(_kiran_turn_wides(t), k) = sum;
+    t.most[k] = most;
+    return 0;
+}
+
+# The turn of a transform.
+fn _kiran_body_turn_local(t: *KiranBodyTurn, from: *KiranTransform): i64 {
+    var q: f64[4];
+    var size: f64[3];
+    q[0] = f32_to(from.rotation.x);
+    q[1] = f32_to(from.rotation.y);
+    q[2] = f32_to(from.rotation.z);
+    q[3] = f32_to(from.rotation.w);
+    size[0] = f32_to(from.scale.x);
+    size[1] = f32_to(from.scale.y);
+    size[2] = f32_to(from.scale.z);
+    return _kiran_body_turn_set(t, &q, &size);
+}
+
+# t, as seen from what `entity` hangs on, seen from the world. That there is no circle is known.
+fn _kiran_body_turn_up(w: *KiranWorld, entity, t: *KiranBodyTurn): i64 {
+    var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+    while (p != 0) {
+        var above = p.entity;
+        if (kiran_is_alive(w, above) == 0) { return 0; }
+        var from: *KiranTransform = kiran_get<KiranTransform>(w, above);
+        if (from != 0) {
+            var a: KiranBodyTurn;
+            _kiran_body_turn_local(&a, from);
+            _kiran_body_turn_after(t, &a);
+        }
+        p = kiran_get<KiranParent>(w, above);
+    }
+    return 0;
+}
+
+# t as a quaternion of length 1, each number within 1 ulp of the exact one. Of the two that are the same turn it is the
+# one whose last number is above 0, or if that is 0 the first of the others that isn't.
+#must_use
+fn _kiran_body_turn_quat(t: *KiranBodyTurn): ImQuat {
+    var g = _kiran_turn_wides(t);
+    var sum: KiranWide;
+    var one: KiranWide;
+    var top: f64 = 0.0;
+    var sign: f64 = 0.0;
+    for (var k = 0; k < 4; k += 1) {
+        var at: *KiranWide = _kiran_wides_at(g, k);
+        if (f64_abs(at.h) <= t.most[k] * _KIRAN_BODY_NOISE) { _kiran_wide_set(at, 0.0); }
+        if (f64_abs(at.h) > top) { top = f64_abs(at.h); }
+        if (sign == 0.0 || (k == 3 && at.h != 0.0)) { sign = at.h; }
+    }
+    var by: f64 = _kiran_near_one(top);
+    if (sign < 0.0) { by = 0.0 - by; }
+    _kiran_wide_set(&sum, 0.0);
+    for (var k = 0; k < 4; k += 1) {
+        var at: *KiranWide = _kiran_wides_at(g, k);
+        _kiran_wide_set(&one, by);
+        _kiran_wide_mul(at, at, &one);
+        _kiran_wide_mul(&one, at, at);
+        _kiran_wide_add(&sum, &sum, &one);
+    }
+    _kiran_wide_sqrt(&sum, &sum);
+    var n: f64[4];
+    for (var k = 0; k < 4; k += 1) {
+        _kiran_wide_div(&one, _kiran_wides_at(g, k), &sum);
+        n[k] = _kiran_wide_f64(&one);
+    }
+    return ImQuat_new(n[0], n[1], n[2], n[3]);
+}
+
+# Turns a place around the axis (x, y, z), which may have any length, by so many degrees, as `turn` in a scene does.
+# Returns 1, or 0 when that is no turn: without an axis, or when a number is none or has no end. Then it isn't turned.
+fn kiran_body_place_turn(p: *KiranBodyPlace, x: f64, y: f64, z: f64, degrees: f64): i64 {
+    var turn: f64[4];
+    var size: f32[3];
+    turn[0] = x;
+    turn[1] = y;
+    turn[2] = z;
+    turn[3] = degrees;
+    for (var k = 0; k < 3; k += 1) { size[k] = f32_from(1.0); }
+    p.rotation = ImQuat_identity();
+    if (_kiran_f64s_finite(&turn, 4) == 0) { return 0; }
+    var t: KiranBodyTurn;
+    if (_kiran_body_turn_written(&t, 1, &turn, &size) == 0) { return 0; }
+    p.rotation = _kiran_body_turn_quat(&t);
+    return 1;
+}
+
+# What a body has of the entity that the scene has given it, which is seen from the world by s: its place, its turn, and
+# its size along each of its axes, below 0 where it is mirrored.
+fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot, place: *KiranBodyPlace,
+  size: *f64): i64 {
+    for (var k = 0; k < 3; k += 1) {
+        place.position[k] = _kiran_body_spot_number(s, 9 + k);
+        size[k] = _kiran_body_spot_size(s, k) * s.mirrored[k];
+    }
+    var t: KiranBodyTurn;
+    var at = one;
+    _kiran_body_turn_written(&t, one.turned, at + offsetof(KiranSpawned, turn), at + offsetof(KiranSpawned, size));
+    _kiran_body_turn_up(w, one.entity, &t);
+    place.rotation = _kiran_body_turn_quat(&t);
+    return 0;
+}
+
+# Says in d how the body at `place` is turned, seen from what the entity hangs on, which is seen from the world by `up`.
+fn _kiran_body_spot_save_turn(w: *KiranWorld, entity, d: *KiranEntityDef, place: *KiranBodyPlace,
+  up: *KiranBodySpot): i64 {
+    var above: KiranBodyTurn;
+    var t: KiranBodyTurn;
+    var none: KiranTransform;
+    kiran_transform_init(&none);
+    _kiran_body_turn_local(&above, &none);
+    _kiran_body_turn_up(w, entity, &above);
+    var q: f64[4];
+    var size: f64[3];
+    for (var k = 0; k < 4; k += 1) { q[k] = _kiran_motion_of(place, _kiran_as<KiranVelocity>(0), 3 + k); }
+    for (var k = 0; k < 3; k += 1) { size[k] = 1.0; }
+    _kiran_body_turn_set(&t, &q, &size);
+    # Back by the turn above, and then out of its mirror.
+    var zero: KiranWide;
+    _kiran_wide_set(&zero, 0.0);
+    var back: KiranBodyTurn = above;
+    var odd: f64 = above.flipped[0] * above.flipped[1] * above.flipped[2];
+    for (var k = 0; k < 3; k += 1) {
+        var at: *KiranWide = _kiran_wides_at(_kiran_turn_wides(&back), k);
+        _kiran_wide_sub(at, &zero, at);
+        back.flipped[k] = 1.0;
+    }
+    _kiran_body_turn_after(&t, &back);
+    var u: ImQuat = _kiran_body_turn_quat(&t);
+    var far: f64 = f64_sqrt(u.x * u.x + u.y * u.y + u.z * u.z);
+    if (far == 0.0) { return 0; }
+    d.turned = 1;
+    d.turn[0] = u.x / far * odd * above.flipped[0] + 0.0;
+    d.turn[1] = u.y / far * odd * above.flipped[1] + 0.0;
+    d.turn[2] = u.z / far * odd * above.flipped[2] + 0.0;
+    d.turn[3] = ganita_f64_atan2_cr(far, u.w) * 114.59155902616465;     # 360 / π
+    return 1;
+}

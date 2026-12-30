@@ -198,6 +198,43 @@ static V swung(const V &v, const V &u, const R &w) {
 // Whether x is no more than what rounding leaves of numbers of this size.
 static bool gone(const R &x, const R &size) { R a, b; mpfr_abs(a.v, x.v, MPFR_RNDN); mpfr_mul_2si(b.v, size.v, -16000, MPFR_RNDN); return a <= b; }
 
+// Each axis of an entity of a scene goes its own way up, as a vector that every parent stretches, turns and lets go on.
+struct Climbed { V at; std::vector<V> axis; bool other[3]; V size; };
+static Climbed climbed(const Args &a) {
+    Climbed o{three(a, 0), std::vector<V>(3, V(3)), {}, {}};
+    V u = three(a, 3);
+    R s, c, far = Sqrt(dot(u, u));
+    mpfr_sinu(s.v, a[6].r.v, 720, MPFR_RNDN);
+    mpfr_cosu(c.v, a[6].r.v, 720, MPFR_RNDN);
+    for (int k = 0; k < 3; k++) {
+        o.axis[k][k] = a[7 + k].r;
+        o.other[k] = a[7 + k].q < 0;
+        if (!zero(far)) o.axis[k] = swung(o.axis[k], along(u, s / far), c);
+    }
+    for (size_t p = 10; p < a.size(); p += 10) {
+        auto up = [&](V v) { for (int k = 0; k < 3; k++) v[k] = v[k] * a[p + k].r; return swung(v, three(a, p + 3), a[p + 6].r); };
+        o.at = up(o.at);
+        for (int k = 0; k < 3; k++) { o.at[k] = o.at[k] + a[p + 7 + k].r; o.axis[k] = up(o.axis[k]); o.other[k] ^= a[p + k].q < 0; }
+    }
+    for (auto &v : o.axis) o.size.push_back(Sqrt(dot(v, v)));
+    return o;
+}
+// The three axes after a turn, without any size: from the leaf up, each mirror along the way pulled out to the right of all turns.
+static std::vector<V> turned_axes(const Args &a) {
+    V u = three(a, 3);
+    R s, c, far = Sqrt(dot(u, u));
+    mpfr_sinu(s.v, a[6].r.v, 720, MPFR_RNDN);
+    mpfr_cosu(c.v, a[6].r.v, 720, MPFR_RNDN);
+    std::vector<V> axis(3, V(3));
+    for (int k = 0; k < 3; k++) { axis[k][k] = R(1); if (!zero(far)) axis[k] = swung(axis[k], along(u, s / far), c); }
+    for (size_t p = 10; p < a.size(); p += 10)
+        for (int k = 0; k < 3; k++) {
+            for (int i = 0; i < 3; i++) if ((a[p + i].q < 0) != (a[p + k].q < 0)) axis[k][i] = -axis[k][i];     // the mirror on both sides
+            axis[k] = swung(axis[k], three(a, p + 3), a[p + 6].r);
+        }
+    return axis;
+}
+
 static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
     {"sum.f32", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
     {"sum.products", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 1].r * a[k - 2].r; nearest(s, out); }},
@@ -724,25 +761,10 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(Q(a[2].q + a[6].q));
     }},
     {"physics.scene_body", [](const Args &a, Out &out) {
-        // Each axis of the entity goes its own way up, as a vector that every parent stretches, turns and lets go on.
-        V at = three(a, 0), u = three(a, 3);
-        R s, c, far = Sqrt(dot(u, u));
-        mpfr_sinu(s.v, a[6].r.v, 720, MPFR_RNDN);
-        mpfr_cosu(c.v, a[6].r.v, 720, MPFR_RNDN);
-        std::vector<V> axis(3, V(3));
-        bool other[3];
-        for (int k = 0; k < 3; k++) {
-            axis[k][k] = a[7 + k].r;
-            other[k] = a[7 + k].q < 0;
-            if (!zero(far)) axis[k] = swung(axis[k], along(u, s / far), c);
-        }
-        for (size_t p = 10; p < a.size(); p += 10) {
-            auto up = [&](V v) { for (int k = 0; k < 3; k++) v[k] = v[k] * a[p + k].r; return swung(v, three(a, p + 3), a[p + 6].r); };
-            at = up(at);
-            for (int k = 0; k < 3; k++) { at[k] = at[k] + a[p + 7 + k].r; axis[k] = up(axis[k]); other[k] ^= a[p + k].q < 0; }
-        }
-        V size;
-        for (auto &v : axis) size.push_back(Sqrt(dot(v, v)));
+        Climbed e = climbed(a);
+        V &at = e.at, &size = e.size;
+        std::vector<V> &axis = e.axis;
+        bool *other = e.other;
         for (int k = 0; k < 3; k++) for (int i = 0; i < 2; i++) if (gone(axis[k][i], size[k])) axis[k][i] = R(0);
         const V &right = axis[0], &high = axis[1];
         R turn;
@@ -758,6 +780,35 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         for (auto &x : at) out(x);
         out(turn);
         for (int k = 0; k < 3; k++) out(other[k] ? -size[k] : size[k]);
+    }},
+    {"physics3.outline", [](const Args &a, Out &out) {
+        V o = swung(three(a, 7), three(a, 3), a[6].r);
+        for (int k = 0; k < 3; k++) out(a[k].r + o[k]);
+    }},
+    {"physics3.unit", [](const Args &a, Out &out) {
+        R far; for (auto &x : a) mpfr_hypot(far.v, far.v, x.r.v, MPFR_RNDN);
+        for (auto &x : a) out(x.r / far);
+    }},
+    {"physics3.scene_body", [](const Args &a, Out &out) {
+        Climbed e = climbed(a);
+        for (auto &x : e.at) out(x);
+        // The turn out of its matrix (Shepperd, 1978): the largest of the four numbers first, as the root of what the diagonal
+        // says of its square, and the others by the sums and differences beside the diagonal.
+        std::vector<V> m = turned_axes(a);                           // m[column][row]
+        R square[4] = {R(1) + m[0][0] - m[1][1] - m[2][2], R(1) - m[0][0] + m[1][1] - m[2][2], R(1) - m[0][0] - m[1][1] + m[2][2], R(1) + m[0][0] + m[1][1] + m[2][2]};
+        int top = 0;
+        for (int k = 1; k < 4; k++) if (square[top] < square[k]) top = k;
+        R far = Sqrt(square[top]);
+        V q(4);
+        auto plus = [&](int i, int j) { return (m[i][j] + m[j][i]) / far; };
+        auto less = [&](int i, int j) { return (m[i][j] - m[j][i]) / far; };       // twice w times the third
+        V twice = {less(1, 2), less(2, 0), less(0, 1)};
+        for (int k = 0; k < 3; k++) q[k] = k == top ? far : top == 3 ? twice[k] : plus(k, top);
+        q[3] = top == 3 ? far : twice[top];
+        int way = 0;
+        for (int k : {3, 0, 1, 2}) { if (gone(q[k], R(2))) q[k] = R(0); if (!way && !zero(q[k])) way = q[k] < R(0) ? -1 : 1; }
+        for (auto &x : q) out(R(way) * x / R(2));
+        for (int k = 0; k < 3; k++) out(e.other[k] ? -e.size[k] : e.size[k]);
     }},
 };
 

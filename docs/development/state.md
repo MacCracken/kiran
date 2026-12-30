@@ -59,7 +59,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **5.4 Profiler and assets** | done 2026-12-29 |
 | **5.5 The `kiran` program** | done 2026-12-29 |
 | **6.1 Physics in 2D** | done 2026-12-29 |
-| 6.2 to 6.4, M7 to M11 | — |
+| **6.2 Physics in 3D** | done 2026-12-29 |
+| 6.3 and 6.4, M7 to M11 | — |
+
+### Phase 6.2, 2026-12-29
+
+The same for three dimensions, `dist/kiran-physics-3d.cyr`, on impetus's 3D bundle. A program has one of the two.
+
+- **Bodies turn freely** (`motion_3d.cyr`): a `KiranBodyPlace` has a quaternion and a `KiranVelocity` three spins. 1.1.0 knew the angle around z alone, and stood a body upright again when the game moved it (C83). A quaternion of another length than 1 counts as the turn it stands for, and one of nothing but 0 as none. `kiran_body_place_turn` takes an axis and degrees, as a scene does.
+- **Bodies from a scene** (`body_spot_3d.cyr`): all the turns on the way up, one after the other, also in a mirror ([ADR 013](../adr/013-bodies-from-a-scene.md)). A saved one says its axis and degrees.
+- **What is shared**: bodies, colliders, the step, events, rays, outlines and scenes are the same files in both bundles. For that 6.1's files were cut anew, and an outline has a `place` now, in both.
+- **Against the oracle**: outlines, a quaternion of length 1, and place, turn and size of a scene's bodies, by two methods: Hamilton's product in exact numbers, and matrices with Shepperd's way back in MPFR. None is more than 1 ulp off.
+- **Tests**: 63 suites with 2,997 checks now. 1.1.0 ran its tests of physics for both kinds, so the port's suites are shared, too (`tests/physics/*.cyr`), with the two Rust tests that only 3D has. The fuzzer plays its games in 3D as well. The ledger and the gates know files that suites share, two programs that answer the oracle, and three that use a bundle. Mistakes on purpose in the files for bodies showed a few gaps, now closed, and some code that nothing needed, now gone. Of the last 240, 33 got through: one was a table that lies exactly half around, which is an edge for the oracle now; the rest change nothing that can be seen.
+- **Speed**, on a machine with a load of 12: a step with 100 bodies takes 420 µs, of which 360 are impetus's own (2D there: 139 and 95). An outline beside its body takes 6 µs, a body is registered in 6.2, and 100 bodies on 100 turned tables are spawned in 5.7 ms.
 
 ### Phase 6.1, 2026-12-29
 
@@ -72,7 +84,7 @@ The first bundle beside the core, `dist/kiran-physics.cyr`, on impetus 2.1.0. A 
 - **Against the oracle**: outlines, and place, turn and size of a scene's bodies, by two methods, over what games have and over all sizes of numbers: none is more than 1 ulp off. The first version told with some parents that are stretched 10^54 times more one way than the other whether a body is mirrored, and was wrong; it computes that another way now.
 - **Looked for first**: impetus has all shapes, materials, rays, particles and events; kiran adds none of its own. What it lacks is in the plan's §9 (L27, L28). It crashed without memory over a hull; kiran asks for the room first.
 - **Tests**: 59 suites with 2,818 checks now, with all 49 Rust tests of this phase, eight of them of scenes and reloading. The fuzzer plays 1,200 random games against a plain list of who has a body and who touches whom, and changes 800 random scenes into others, whose bodies then have to be where a new world has them. 420 mistakes on purpose in the four files: 75 got through at first. Some twenty of them showed gaps, now closed, such as damping that no test looked at; the rest change nothing that can be seen, or only a line of the log.
-- **Speed**, on a machine with a load of 6: a step with 100 bodies takes 119 µs (1.1.0's last record: 127), of which 86 are impetus's own. A body is registered in 1.4 µs, an outline takes 59 ns, and 100 bodies on 100 turned tables are spawned in 3.6 ms, 36 µs each.
+- **Speed**, on a machine with a load of 6: a step with 100 bodies takes 119 µs (1.1.0's last record: 127), of which 86 are impetus's own. A body is registered in 1.4 µs, an outline takes 1.8 µs (59 ns stood here first, for an entity without one), and 100 bodies on 100 turned tables are spawned in 3.6 ms, 36 µs each.
 
 ### Phase 5.5, 2026-12-29
 

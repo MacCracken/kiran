@@ -49,6 +49,8 @@ def whole_range():
         "turn.set": wild(3, F64, size) + wild(1, F64, 80), "turn.saved": wild(3, F64, size) + wild(1, F64, 40),
         "physics.debug_shape": wild(3, F64, size or 200) + wild(1, F64, 60) + wild(3, F64, size or 200),
         "physics.scene_body": wild(3, F64, size or 200) + wild(3, F64, size or 200) + wild(1, F64, 60) + some(3) + pose,
+        "physics3.outline": wild(3, F64, size or 200) + wild(4, F64, 20) + wild(3, F64, size or 200), "physics3.unit": wild(4, F64, random.choice((None, 200, 20))),
+        "physics3.scene_body": wild(3, F64, size or 200) + wild(3, F64, size or 200) + wild(1, F64, 60) + some(3) + pose,
     }
 
 

@@ -883,10 +883,9 @@ def swung(x, y, z, degrees):
     return [[a[i] * a[k] / far2 + s * less_[k][i] + (int(i == k) - a[i] * a[k] / far2) * c for i in range(3)] for k in range(3)]
 
 
-@ref("physics.scene_body", "apply_physics_def, with what 1.1.0 leaves out: a body's place, its turn around z and its size, from a scene and all above it, the nearest one first", "3d4d3f10f*", "7d")
-def _(*a):
-    """How the world sees the entity's axes tells all of it. The upright one says how far it is turned in the picture, or if that
-    points out of it the one to the right. Whichever of the two is then mirrored makes up for what a turn can't do."""
+def climbed(a):
+    """An entity as a scene has it, seen from all that it hangs on, the nearest one first: where it is, how long each of its axes
+    is there, whether that is mirrored, and the axes, as the world sees them."""
     at, axes, own = list(a[:3]), swung(*a[3:7]), a[7:10]
     mirrored = [1 if s >= 0 else -1 for s in own]
     above = [[Q(int(i == k)) for i in range(3)] for k in range(3)]     # three columns, without the entity itself
@@ -908,6 +907,14 @@ def _(*a):
     for v, s in zip(axes, own):
         rest = sum(((grown[i][j] - (grown[0][0] if i == j else 0)) * v[i] * v[j] for i in range(3) for j in range(3)), Q(0))
         size.append(sqrt((grown[0][0] + rest) * s * s))
+    return at, size, mirrored, seen
+
+
+@ref("physics.scene_body", "apply_physics_def, with what 1.1.0 leaves out: a body's place, its turn around z and its size, from a scene and all above it, the nearest one first", "3d4d3f10f*", "7d")
+def _(*a):
+    """How the world sees the entity's axes tells all of it. The upright one says how far it is turned in the picture, or if that
+    points out of it the one to the right. Whichever of the two is then mirrored makes up for what a turn can't do."""
+    at, size, mirrored, seen = climbed(a)
     (rx, ry), (ux, uy) = seen[0][:2], seen[1][:2]
     if sign(ux) or sign(uy):
         turn = atan2(-ux * mirrored[1], uy * mirrored[1])
@@ -917,6 +924,54 @@ def _(*a):
     else:
         turn = atan2(ry * mirrored[0], rx * mirrored[0]) if sign(rx) or sign(ry) else Q(0)
     return at + [turn] + [m * s for m, s in zip(mirrored, size)]
+
+
+@ref("physics3.outline", "PhysicsEngine::debug_shapes in 3D: where a collider is on a body, by the body's place and its turn, a quaternion, and the offset", "3d4d3d", "3d")
+def _(px, py, pz, x, y, z, w, *o):
+    n = x * x + y * y + z * z + w * w
+    rows = [[w * w + x * x - y * y - z * z, 2 * (x * y - w * z), 2 * (x * z + w * y)], [2 * (w * z + x * y), w * w + y * y - x * x - z * z, 2 * (y * z - w * x)], [2 * (x * z - w * y), 2 * (y * z + w * x), w * w + z * z - x * x - y * y]]
+    return [p + dot(row, o) / n for p, row in zip((px, py, pz), rows)]
+
+
+@ref("physics3.unit", "the port: a quaternion that a game writes, brought to length 1", "4d", "4d")
+def _(*q):
+    return [x / sqrt(dot(q, q)) for x in q]
+
+
+@ref("physics3.scene_body", "the port: a body in 3D, its place, its turn as a quaternion and its size, from a scene and all above it, the nearest one first", "3d4d3f10f*", "10d")
+def _(*a):
+    """The turns on the way up, one after the other, as Hamilton's product of quaternions. What hangs on something mirrored is
+    seen in that mirror, where a turn around an axis goes the other way around the axis's image."""
+    at, size, mirrored, _seen = climbed(a)
+    far2, degrees = dot(a[3:6], a[3:6]), a[6] % 720
+    if not far2:
+        q, n = [Q(0), Q(0), Q(0), Q(1)], Q(1)
+    elif degrees % 180 == 90:                        # the sine and cosine of half the angle are alike, but for their signs
+        q, n = [v if degrees < 360 else -v for v in a[3:6]] + [sqrt(far2) * (1 if degrees in (90, 630) else -1)], far2 * 2
+    else:                                            # by the cosine of the whole, which can be rational, and with roots of all of it
+        whole_ = {0: Q(1), 60: Q(1, 2), 120: Q(-1, 2), 180: Q(-1), 240: Q(-1, 2), 300: Q(1, 2)}.get(degrees % 360)
+        if whole_ is None:
+            s, c = sin(degrees * pi / 360) / sqrt(far2), cos(degrees * pi / 360)
+        else:
+            s, c = sqrt((1 - whole_) / 2 / far2) * (1 if degrees < 360 else -1), sqrt((1 + whole_) / 2) * (1 if degrees < 180 or degrees > 540 else -1)
+        q, n = [v * s for v in a[3:6]] + [c], Q(1)
+    def after(a, b):
+        """Hamilton's product: the turn b, and then a."""
+        (x, y, z, w), (i, j, l, r) = a, b
+        return [w * i + x * r + y * l - z * j, w * j + y * r + z * i - x * l, w * l + z * r + x * j - y * i, w * r - x * i - y * j - z * l]
+    def mirrored_by(q, flip):
+        return [v * f * flip[0] * flip[1] * flip[2] for v, f in zip(q, flip)] + [q[3]]
+    # First all that is above, which is rational, so that what cancels out there is seen to be 0.
+    above, flips = [Q(0), Q(0), Q(0), Q(1)], [1, 1, 1]
+    for k in range(10, len(a), 10):
+        flip, turn = [1 if v >= 0 else -1 for v in a[k:k + 3]], a[k + 3:k + 7]
+        turn = turn if any(turn) else [Q(0), Q(0), Q(0), Q(1)]
+        above = after(turn, mirrored_by(above, flip))
+        flips, n = [f * g for f, g in zip(flips, flip)], n * dot(turn, turn)
+    q = after(above, mirrored_by(q, flips))
+    # q and -q are the same turn. This is the one that ends above 0, or that has its first number above it.
+    way = sign(q[3]) or sign(q[0]) or sign(q[1]) or sign(q[2])
+    return at + [way * v / sqrt(n) for v in q] + [m * s for m, s in zip(mirrored, size)]
 
 
 def main():

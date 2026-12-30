@@ -202,21 +202,34 @@ def never_run(text):
     return {n for n, o in enumerate(owner) if o not in reached}
 
 
+def lines_of(path):
+    """[(where, line)] of a file, with those of the files from tests/ that a suite includes in their place."""
+    out, where = [], os.path.relpath(path, ROOT)
+    with open(path) as f:
+        for n, line in enumerate(f.read().split("\n"), 1):
+            if where.endswith("tcyr") and (m := re.match(r'include "(tests/\S+)"', line)):
+                out += lines_of(os.path.join(ROOT, m[1]))
+            else:
+                out.append((f"{where}:{n}", line))
+    return out
+
+
 def ported():
     """{(kind, file, name): where}, and what is wrong with the comments that say so."""
     out, wrong = {}, []
     for path in sorted(p for d in ("src", "tests", "programs") for p in glob.glob(os.path.join(ROOT, d, "**", "*.*cyr"), recursive=True)):
         where = os.path.relpath(path, ROOT)
         kind = next(k for k, end in KINDS.items() if where.endswith(end))
-        with open(path) as f:
-            text = f.read()
-        idle = never_run(text) if kind != "item" else ()
-        for n, line in enumerate(text.split("\n"), 1):
+        if kind == "item" and where.startswith("tests"):
+            continue                                 # counts where it is included
+        lines = lines_of(path)
+        idle = never_run("\n".join(line for _, line in lines)) if kind != "item" else ()
+        for n, (at, line) in enumerate(lines, 1):
             if m := MARK.match(line):
                 for name in m[2].split(", "):
-                    out.setdefault((kind, m[1], name.strip()), f"{where}:{n}")
+                    out.setdefault((kind, m[1], name.strip()), at)
                 if n in idle:
-                    wrong.append(f"{where}:{n} stands over a function that never runs")
+                    wrong.append(f"{at} stands over a function that never runs")
     for path in glob.glob(os.path.join(ROOT, "docs", "examples", "*.cyr")):
         name = os.path.basename(path)[:-4]
         if os.path.exists(os.path.join(ROOT, "rust-old", "examples", name + ".rs")):

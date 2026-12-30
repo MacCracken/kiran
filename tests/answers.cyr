@@ -1,90 +1,15 @@
-# answers.cyr — what the port answers to the oracle: the program that scripts/oracle/sweep.py asks (the gate `truth`).
-# It reads calls from its standard input, a reference's name and its arguments as kind:bits, and prints the bits of
-# the results, or - for a function that is not ported yet. It gets each number exactly as its bits say, f32s as f64s,
-# and a decimal as its text.
+# answers.cyr — what the port answers to the oracle: the program that scripts/oracle/sweep.py asks (the gate `truth`),
+# by oracle_calls.cyr. Physics in three dimensions is in answers_3d.cyr, as no program has both kinds.
 
 include "lib/impetus.cyr"
 include "src/bodies.cyr"
+include "src/body_spot.cyr"
+include "src/motion_2d.cyr"
 include "src/physics.cyr"
 include "src/physics_shapes.cyr"
+include "src/body_spot_2d.cyr"
 include "src/physics_scene.cyr"
-
-const ARGS = 1000;
-
-var arg: f64[ARGS];                                        # f: the f32 as an f64; d: the f64
-var word: i64[ARGS];                                       # i: the whole number; f and d: the bits
-var decimal = 0;                                           # s: the text, a Str
-var args = 0;
-var name = 0;
-var name_len = 0;
-var said = 0;                                              # a str_builder with all answers, written at the end
-
-# Whether the call is for this reference.
-fn asked(what: cstring): i64 { return strlen(what) == name_len && memeq(what, name, name_len) == 1; }
-
-# Puts `n` bytes into the answers.
-fn put(p, n): i64 {
-    for (var i = 0; i < n; i += 1) { str_builder_putc(said, load8(p + i)); }
-    return 0;
-}
-
-# Puts a word in hexadecimal.
-fn put_hex(x): i64 {
-    var b: u8[16];
-    var n = 16;
-    while (n == 16 || x != 0) {
-        n = n - 1;
-        var c = x & 15;
-        if (c < 10) { b[n] = 48 + c; } else { b[n] = 87 + c; }
-        x = x >> 4;
-        if (n == 0) { break; }
-    }
-    return put(&b + n, 16 - n);
-}
-
-# Puts a whole number as a result.
-fn put_int(n): i64 {
-    var b: u8[24];
-    put("i:", 2);
-    put(&b, fmt_int_buf(n, &b));
-    return put(" ", 1);
-}
-
-# Puts an f32 as a result.
-fn put_f32(x: f32): i64 {
-    put("f:", 2);
-    put_hex(_kiran_f32_bits(x));
-    return put(" ", 1);
-}
-
-# Puts an f64 as a result.
-fn put_f64(x: f64): i64 {
-    put("d:", 2);
-    put_hex(_kiran_f64_bits(x));
-    return put(" ", 1);
-}
-
-# Puts a triple-double as a result.
-fn put_wide(r: *KiranWide): i64 {
-    put("w:", 2);
-    put_hex(_kiran_f64_bits(r.h));
-    put(",", 1);
-    put_hex(_kiran_f64_bits(r.m));
-    put(",", 1);
-    put_hex(_kiran_f64_bits(r.l));
-    return put(" ", 1);
-}
-
-# The f32 that argument k is.
-fn single(k): f32 { return _kiran_f32_of(word[k]); }
-
-# The three arguments from k on as a triple-double, as they are.
-fn take_wide(r: *KiranWide, k): i64 {
-    r.h = arg[k];
-    r.m = arg[k + 1];
-    r.l = arg[k + 2];
-    return 0;
-}
+include "tests/oracle_calls.cyr"
 
 # Sums. Returns 1 when the call was for one.
 fn sums(): i64 {
@@ -592,16 +517,6 @@ fn lists(): i64 {
     return 1;
 }
 
-# The transform that ten arguments from k on are: size, turn, place.
-fn transform(t: *KiranTransform, k): i64 {
-    var q: HQuatf;
-    glam_quatf_set(&q, single(k + 3), single(k + 4), single(k + 5), single(k + 6));
-    kiran_transform_init(t);
-    kiran_transform_size(t, single(k), single(k + 1), single(k + 2));
-    kiran_transform_turn(t, &q);
-    return kiran_transform_move(t, single(k + 7), single(k + 8), single(k + 9));
-}
-
 # Where the outline of a collider is, and where a body from a scene is, how far turned and how large. Returns 1 when
 # the call was for one.
 fn bodies(): i64 {
@@ -625,8 +540,8 @@ fn bodies(): i64 {
         r, v = kiran_set(world, e, &c, 0);
         var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(world);
         r, v = kiran_physics_register(p, e, &body, &place, &c, 0);
-        if (kiran_physics_outline(p, world, e, &o) == 0) { o.position[0] = F64_NAN; }
-        for (var k = 0; k < 3; k += 1) { put_f64(o.position[k]); }
+        if (kiran_physics_outline(p, world, e, &o) == 0) { o.place.position[0] = F64_NAN; }
+        for (var k = 0; k < 3; k += 1) { put_f64(o.place.position[k]); }
         kiran_world_free(world);
         return 1;
     }
@@ -823,78 +738,18 @@ fn profilers(): i64 {
     return known;
 }
 
-# The digit that a character is, in hexadecimal.
-fn digit(c): i64 {
-    if (c >= 97) { return c - 87; }
-    return c - 48;
-}
-
-# Reads one argument, the bytes from p to before e.
-fn read(p, e): i64 {
-    var kind = load8(p);
-    if (kind == 115) {                                     # s
-        decimal = str_new(p + 2, e - p - 2);
-        return 0;
-    }
-    var base = 16;
-    if (kind == 105) { base = 10; }                        # i
-    var v = 0;
-    var minus = 0;
-    for (var q = p + 2; q < e; q += 1) {
-        var c = load8(q);
-        if (c == 45) { minus = 1; } else { v = v * base + digit(c); }
-    }
-    if (minus == 1) { v = 0 - v; }
-    if (args < ARGS) {
-        word[args] = v;
-        arg[args] = 0.0;
-        if (kind == 102) { arg[args] = f32_to(v); }        # f
-        if (kind == 100) { arg[args] = _kiran_f64_of(v); }  # d
-        args = args + 1;
-    }
-    return 0;
+# Answers a call, if it is for a function that is here.
+fn answer(): i64 {
+    var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
+    if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
+    if (known == 0) { known = animations() | profilers() | bodies(); }
+    return known;
 }
 
 # Takes the calls one by one.
 fn main(): i64 {
     alloc_init();
-    said = str_builder_new();
-    var calls = str_builder_new();
-    var some = alloc(65536);
-    var n = 1;
-    while (n > 0) {
-        n = sys_read(0, some, 65536);
-        if (n > 0) { str_builder_add(calls, str_new(some, n)); }
-    }
-    if (n < 0) { return 5; }
-    var text: Str = str_builder_build(calls);
-    var p = str_data(text);
-    var end = p + str_len(text);
-    while (p < end) {
-        var e = p;
-        while (e < end && load8(e) > 32) { e = e + 1; }
-        name = p;
-        name_len = e - p;
-        args = 0;
-        while (e < end && load8(e) != 10) {
-            while (e < end && load8(e) == 32) { e = e + 1; }
-            var from = e;
-            while (e < end && load8(e) > 32) { e = e + 1; }
-            if (e > from) { read(from, e); }
-        }
-        var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
-        if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
-        if (known == 0) { known = animations() | profilers() | bodies(); }
-        if (known == 0) { put("-", 1); }
-        put("\n", 1);
-        p = e + 1;
-    }
-    var all: Str = str_builder_build(said);
-    for (var from = 0; from < str_len(all); from = from + n) {
-        n = sys_write(1, str_data(all) + from, str_len(all) - from);
-        if (n <= 0) { return 2; }
-    }
-    return 0;
+    return answer_all(&answer);
 }
 
 var r = main();

@@ -13,7 +13,7 @@
 #   program   the program `kiran` does what tests/program.txt says, on every target
 #   coverage  the suites enter at least 80 % of the public functions
 #   bench     every tests/*.bcyr runs. How fast is for whoever reads it, on a quiet machine
-#   truth     the port's own answers (tests/answers.cyr) against the oracle, and the same ones on every target
+#   truth     the port's own answers (tests/answers.cyr, tests/answers_3d.cyr) against the oracle, and the same ones on every target
 #   elf, bounds, aarch64, pe    every suite on x86_64, with checked bounds, on aarch64 (qemu) and on Windows (wine)
 #   fuzz      every tests/**/*.fcyr, twice, with memory poisoned in two ways: a write past a block is seen, and a read as well
 # After them, `same` compares what the suites printed on each target with x86_64: every line has to be equal.
@@ -48,13 +48,19 @@ part_hygiene() {
     cyrius vet src/main.cyr > "$OUT/vet.log" 2>&1 || { tail -5 "$OUT/vet.log"; bad "cyrius vet"; }
     # What is compiled here gets the library's modules by [build], and the bundle by [lib].
     diff <(listed lib) <(listed build) || bad "[lib] and [build] of cyrius.cyml name other modules"
-    diff <({ listed lib; listed lib.physics; } | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is in no bundle, or in two"
-    # The suites and the answers name the modules of the other bundle themselves.
-    for f in tests/physics tests/physics_logging; do
-        diff <(listed lib.physics) <(sed -n 's|^ *"../../\(src/.*\)",$|\1|p' "$f/test.cyml") || bad "$f/test.cyml and [lib.physics] name other modules"
-    done
-    diff <(listed lib.physics) <(sed -n 's|^include "\(src/.*\)"$|\1|p' tests/answers.cyr) || bad "tests/answers.cyr and [lib.physics] name other modules"
+    diff <({ listed lib; { listed lib.physics; listed lib.physics-3d; } | sort -u; } | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is in no bundle, or in the core and another one"
+    # Those of the bundles for physics are named by the suites and the answers themselves.
+    named lib.physics tests/physics tests/physics_logging tests/answers.cyr
+    named lib.physics-3d tests/physics_3d tests/answers_3d.cyr
     python3 scripts/doc_links.py || bad "links"
+}
+named() { # named <section> <files, or folders of suites>...: whether each of them names the modules of this section
+    local s=$1 f
+    shift
+    for f in "$@"; do
+        [ ! -d "$f" ] || f="$f/test.cyml"
+        diff <(listed "$s") <(sed -n 's/^include "\(src\/.*\)"$/\1/p; s/^ *"..\/..\/\(src\/.*\)",$/\1/p' "$f") || bad "$f and [$s] name other modules"
+    done
 }
 # What cyrius lint objects to, but for a #derive that is too long: there is no way to break one (L26 of the plan).
 lints() {
@@ -76,28 +82,29 @@ consumer() { # consumer <program> <what it says> <how to run> <more stdlib modul
     local d="$OUT/consumer" program=$1 says=$2 how=$3 leaf leaves
     # hisab comes with kiran, and brings what it needs itself: dist/kiran.deps lists only what is needed besides.
     leaves="\"syscalls\"$4"
-    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
+    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus*.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
     cp "tests/$program.cyr" "$d/main.cyr"
     (cd "$d" && cyrius deps) > "$OUT/consumer.log" 2>&1 || { tail -3 "$OUT/consumer.log"; bad "the consumer's dependencies"; }
-    cp lib/hisab.cyr lib/impetus.cyr dist/*.cyr "$d/lib/"
+    cp lib/hisab.cyr lib/impetus*.cyr dist/*.cyr "$d/lib/"
     shift 4
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "$program.cyr does not build with dist/ $*"; }
     ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in $program.cyr with dist/ $*"
     # shellcheck disable=SC2086 # nothing, or a command
     [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "$says" ] || bad "$program.cyr goes wrong with dist/ $*"
 }
-consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one with the core alone, and one with physics
+consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one with the core alone, and two with physics
     consumer consumer "there is no such entity: 3v1" "$@"
     consumer consumer_physics "a ball rests on a floor" "$@"
+    consumer consumer_physics_3d "a ball rests on a floor" "$@"
 }
 part_dist() {
     ! grep -q '_kiran_program' dist/kiran.cyr || bad "the program is in the bundle"
-    # `cyrius distlib --all` writes dist/kiran-physics.cyr and then says that it does not compile: it tries it without
-    # the core and impetus. Whether it does with them is what the programs here find out.
+    # `cyrius distlib --all` writes those for physics and then says that they do not compile: it tries them without
+    # the core and impetus. Whether they do with them is what the programs here find out.
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib --all"; }
     consumers "" ""
     consumers "" ', "sakshi"' -D KIRAN_LOGGING
@@ -136,38 +143,41 @@ part_coverage() {
 part_bench() {
     local f log
     for f in $(find tests -name '*.bcyr' | sort); do
-        log="$OUT/bench-$(basename "$f" .bcyr).log"
+        log="$OUT/bench-$(suite "$f").log"
         cyrius bench "$f" > "$log" 2>&1 || { tail -5 "$log"; bad "benchmark $f"; }
         ! grep 'warning:' "$log" || bad "warnings in $f"
         grep ' avg (' "$log" | sed 's/^ */    /; s/ (min.*//'
     done
 }
 part_truth() {
-    answers "" || return
-    mkdir -p "$OUT/truth"
-    python3 scripts/oracle/sweep.py --keep "$OUT/truth" "$OUT/answers.exe" > "$OUT/truth.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  ' "$OUT/truth.log" | head -12; bad "an answer past its limit, or another decision"; }
-    # Only what is answered gets asked, so that a function which has stopped answering would go unseen.
-    local name
-    for name in $(grep -o 'asked("[^"]*' tests/answers.cyr | cut -d'"' -f2 | sort -u); do
-        grep -q "^$name " "$OUT/truth/calls" || bad "$name is in tests/answers.cyr and is not answered"
-    done
-    tail -1 "$OUT/truth.log"
+    local p on="x86_64"
+    for p in answers answers_3d; do truth "$p"; done
     # The same calls on the other targets: every character of the answers is the same.
-    local on="x86_64"
-    if have qemu-aarch64; then answers --aarch64; alike aarch64 qemu-aarch64; on="$on, aarch64"; fi
-    if have wine; then wine_ready; answers --win; alike Windows wine; on="$on, Windows"; fi
+    if have qemu-aarch64; then for p in answers answers_3d; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi
+    if have wine; then wine_ready; for p in answers answers_3d; do answers "$p" --win; alike "$p" Windows wine; done; on="$on, Windows"; fi
     echo "the same answers on $on"
 }
-answers() { # answers <flag of a target>: builds tests/answers.cyr for it
-    # shellcheck disable=SC2086 # nothing, or a flag
-    cyrius build $1 tests/answers.cyr "$OUT/answers.exe" > "$OUT/answers.log" 2>&1 || { tail -5 "$OUT/answers.log"; bad "the answers do not build $1"; }
-    ! grep 'warning:' "$OUT/answers.log" || bad "warnings in the answers $1"
+truth() { # truth <program>: what tests/<program>.cyr answers, against the oracle
+    local p=$1 name
+    answers "$p" ""
+    mkdir -p "$OUT/truth-$p"
+    python3 scripts/oracle/sweep.py --keep "$OUT/truth-$p" "$OUT/$p.exe" > "$OUT/truth-$p.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  ' "$OUT/truth-$p.log" | head -12; bad "an answer past its limit, or another decision"; }
+    # Only what is answered gets asked, so that a function which has stopped answering would go unseen.
+    for name in $(grep -o 'asked("[^"]*' "tests/$p.cyr" | cut -d'"' -f2 | sort -u); do
+        grep -q "^$name " "$OUT/truth-$p/calls" || bad "$name is in tests/$p.cyr and is not answered"
+    done
+    echo "$p: $(tail -1 "$OUT/truth-$p.log")"
 }
-alike() { # alike <target> <how to run>
-    "$2" "$OUT/answers.exe" < "$OUT/truth/calls" 2> /dev/null | tr -d '\r' | cmp - "$OUT/truth/answers" || bad "other answers on $1"
+answers() { # answers <program> <flag of a target>: builds tests/<program>.cyr for it
+    # shellcheck disable=SC2086 # nothing, or a flag
+    cyrius build $2 "tests/$1.cyr" "$OUT/$1.exe" > "$OUT/$1.log" 2>&1 || { tail -5 "$OUT/$1.log"; bad "the answers do not build $2"; }
+    ! grep 'warning:' "$OUT/$1.log" || bad "warnings in the answers $2"
+}
+alike() { # alike <program> <target> <how to run>
+    "$3" "$OUT/$1.exe" < "$OUT/truth-$1/calls" 2> /dev/null | tr -d '\r' | cmp - "$OUT/truth-$1/answers" || bad "other answers on $2"
 }
 
-suite() { local s=${1#tests/}; s=${s%.tcyr}; echo "${s//\//-}"; } # tests/logging/events.tcyr is logging-events
+suite() { local s=${1#tests/}; s=${s%.*cyr}; echo "${s//\//-}"; } # tests/logging/events.tcyr is logging-events
 suites() { # suites <name> [flags...]: every suite, each with a log of its own
     local name=$1 dir="$OUT/$1" f s
     shift
@@ -219,13 +229,13 @@ part_fuzz() {
     done
     for f in $(find tests -name '*.fcyr' | sort); do
         room
-        log="$OUT/fuzz-$(basename "$f" .fcyr).log"
+        log="$OUT/fuzz-$(suite "$f").log"
         rm -f "$log.failed"
         { cyrius fuzz --poison=ab "$f" > "$log" 2>&1 || touch "$log.failed"; } &
     done
     wait
     for f in $(find tests -name '*.fcyr' | sort); do
-        log="$OUT/fuzz-$(basename "$f" .fcyr).log"
+        log="$OUT/fuzz-$(suite "$f").log"
         [ ! -e "$log.failed" ] || { grep -v '^note' "$log" | tail -5; bad "fuzzing, $f"; }
         ! grep 'warning:' "$log" || bad "warnings in $f"
     done

@@ -1,0 +1,63 @@
+# body_spot_2d.cyr — how a body from a scene lies in the picture, in two dimensions. It is turned around z only. What
+# tips it out of the picture makes it narrower or flips it, and turns it no further.
+
+# What a body in 2D has of it: its place, its turn around z, and its size along each of its axes, below 0 where it is
+# mirrored. A figure that is turned around y to look the other way stands as it did, and is mirrored: so it is the
+# upright axis that says how far it is turned, and the other one only where that points straight out of the picture.
+fn _kiran_body_spot_flat(s: *KiranBodySpot, place: *KiranBodyPlace, size: *f64): i64 {
+    var g = _kiran_spot_wides(s);
+    for (var k = 0; k < 3; k += 1) {
+        place.position[k] = _kiran_body_spot_number(s, 9 + k);
+        size[k] = _kiran_body_spot_size(s, k) * s.mirrored[k];
+    }
+    var none: KiranWide;
+    var x: KiranWide;
+    var y: KiranWide;
+    _kiran_wide_set(&none, 0.0);
+    # Column c, as far as it is in the picture.
+    var c = 1;
+    if (_kiran_body_spot_number(s, 3) == 0.0 && _kiran_body_spot_number(s, 4) == 0.0) { c = 0; }
+    for (var k = 0; k < 2; k += 1) {
+        var to: *KiranWide = &x;
+        if (k == 1) { to = &y; }
+        *to = none;
+        if (_kiran_body_spot_number(s, 3 * c + k) == 0.0) { continue; }
+        *to = *_kiran_wides_at(g, 3 * c + k);
+        if (s.mirrored[c] < 0.0) { _kiran_wide_sub(to, &none, to); }
+    }
+    if (c == 0) {
+        place.rotation = _kiran_wide_angle(&y, &x);
+        return 0;
+    }
+    _kiran_wide_sub(&x, &none, &x);
+    place.rotation = _kiran_wide_angle(&x, &y);
+    # Whether the picture is seen from behind tells whether x is mirrored.
+    var plane: *KiranWide = _kiran_wides_at(_kiran_spot_areas(s), 8);
+    if (plane.h == 0.0 || (s.rounded == 1 && f64_abs(plane.h) <= s.area_most[8] * _KIRAN_BODY_NOISE)) { return 0; }
+    var way: f64 = s.mirrored[1];
+    if (plane.h < 0.0) { way = 0.0 - way; }
+    size[0] = f64_abs(size[0]) * way;
+    return 0;
+}
+
+# See _kiran_body_spot_flat, for the entity that the scene has given a body, seen from the world by s.
+fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot, place: *KiranBodyPlace,
+  size: *f64): i64 {
+    return _kiran_body_spot_flat(s, place, size);
+}
+
+# Says in d how the body at `place` is turned, seen from what the entity hangs on, which is seen from the world by
+# `up`.
+fn _kiran_body_spot_save_turn(w: *KiranWorld, entity, d: *KiranEntityDef, place: *KiranBodyPlace,
+  up: *KiranBodySpot): i64 {
+    var above: KiranBodyPlace;
+    var size: f64[3];
+    _kiran_body_spot_flat(up, &above, &size);
+    var turn: f64 = place.rotation - above.rotation;
+    if (size[0] * size[1] < 0.0) { turn = 0.0 - turn; }
+    if (turn == 0.0) { return 0; }
+    d.turned = 1;
+    d.turn[2] = 1.0;
+    d.turn[3] = turn * 57.29577951308232;                  # 180 / π
+    return 1;
+}

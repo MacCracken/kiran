@@ -7,7 +7,7 @@ Kiran is being ported from Rust to Cyrius ([port plan](docs/development/kiran-po
 ```sh
 git clone https://github.com/MacCracken/kiran
 cd kiran
-cyrius deps --features physics             # vendors the pinned stdlib, hisab and impetus into lib/
+cyrius deps --features physics,physics-3d  # vendors the pinned stdlib, hisab and impetus into lib/
 cyrius build src/main.cyr build/kiran
 cyrius test
 ```

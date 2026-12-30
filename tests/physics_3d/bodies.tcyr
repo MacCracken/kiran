@@ -1,0 +1,74 @@
+# bodies.tcyr — bodies and what they collide with, in three dimensions: all that ../physics/bodies.cyr has, and turns.
+
+include "tests/physics/bodies.cyr"
+
+# A turn that is no number: in one of its four, each time in another.
+fn turn_badly(p: *KiranBodyPlace, bad: f64): i64 {
+    var q: ImQuat = ImQuat_new(0.0, 0.0, 0.0, 1.0);
+    match which & 3 {
+        0 => { q.x = bad; }
+        1 => { q.y = bad; }
+        2 => { q.z = bad; }
+        _ => { q.w = bad; }
+    }
+    which = which + 1;
+    p.rotation = q;
+    return 0;
+}
+var which = 0;
+
+# How impetus has a body.
+fn state(n, s: *ImBodyState): i64 {
+    var t, v = kiran_physics_world(physics).get_body_state(kiran_physics_body(physics, who(n)), s);
+    return t == Ok;
+}
+
+# rust src/physics.rs: register_entity_3d_position
+fn test_turned() {
+    test_group("places and turns");
+    anew();
+    var v: KiranVelocity;
+    var at: KiranBodyPlace;
+    kiran_velocity_init(&v);
+    kiran_body_place_init(&at, 5.0, 10.0, 15.0);
+    var q: ImQuat = at.rotation;
+    assert(v.angular[0] == 0.0 && v.angular[1] == 0.0 && v.angular[2] == 0.0 && q.x == 0.0 && q.y == 0.0 && q.z == 0.0
+      && q.w == 1.0, "nothing is turned or turns to begin with");
+    var b: KiranBody;
+    var c: KiranCollider;
+    var s: ImBodyState;
+    kiran_body_dynamic(&b);
+    kiran_collider_ball(&c, 1.0);
+    var t, h = kiran_physics_register(physics, who(1), &b, &at, &c, err);
+    assert(t == Ok && state(1, &s) == 1 && s.position.x == 5.0 && s.position.y == 10.0 && s.position.z == 15.0,
+      "a place in depth");
+    kiran_body_place_turn(&at, 0.0, 1.0, 0.0, 180.0);
+    t, h = kiran_physics_register(physics, who(1), &b, &at, &c, err);
+    assert(t == Ok && state(1, &s) == 1 && s.rotation.y == 1.0 && s.rotation.w == 0.0, "a turn");
+    at.rotation = ImQuat_new(0.0, 0.0, 3.0, 4.0);
+    t, h = kiran_physics_register(physics, who(1), &b, &at, &c, err);
+    assert(t == Ok && state(1, &s) == 1 && s.rotation.z == 0.6 && s.rotation.w == 0.8, "of any length");
+    at.rotation = ImQuat_new(0.0, 0.0, 0.0, 0.0);
+    t, h = kiran_physics_register(physics, who(1), &b, &at, &c, err);
+    assert(t == Err && h == KIRAN_ERR_INVALID_ARGUMENT && state(1, &s) == 1 && s.rotation.w == 0.8, "but 0");
+    for (var k = 0; k < 4; k += 1) {
+        turn_badly(&at, F64_NAN);
+        t, h = kiran_physics_register(physics, who(1), &b, &at, &c, err);
+        assert(t == Err, "nor what is no number");
+    }
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    physics = _kiran_as<KiranPhysics>(alloc(sizeof(KiranPhysics)));
+    memset(physics, 0, sizeof(KiranPhysics));
+    test_bodies();
+    test_turned();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

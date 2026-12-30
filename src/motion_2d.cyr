@@ -1,0 +1,141 @@
+# motion_2d.cyr — where a body is and how fast, in two dimensions. It goes by x and y and turns around z. The third
+# number of a place and of a speed is the game's own: it can be a layer. Nothing here changes it.
+#
+# motion_3d.cyr is the same for three. A program has one of the two, and what comes after them works with either.
+
+# How fast a body is, along each axis and around z. What the game writes there counts from the next step on.
+# rust src/physics.rs: Velocity
+struct KiranVelocity { linear: f64[3]; angular: f64; }
+
+# Where a body is, in the world and not seen from any parent, and how far it is turned around z. What the game writes
+# there counts from the next step on.
+# rust src/physics.rs: PhysicsPosition
+struct KiranBodyPlace { position: f64[3]; rotation: f64; }
+
+# A component.
+impl KiranComponent for KiranVelocity { fn component_name(self): cstring { return "KiranVelocity"; } }
+# A component.
+impl KiranComponent for KiranBodyPlace { fn component_name(self): cstring { return "KiranBodyPlace"; } }
+
+# At rest.
+# rust src/physics.rs: Velocity::default
+fn kiran_velocity_init(v: *KiranVelocity): i64 { return memset(v, 0, sizeof(KiranVelocity)); }
+
+# At this place, and not turned. `kiran_body_place_init(p, 0.0, 0.0, 0.0)` is in the middle.
+# rust src/physics.rs: PhysicsPosition::default
+fn kiran_body_place_init(p: *KiranBodyPlace, x: f64, y: f64, z: f64): i64 {
+    p.position[0] = x;
+    p.position[1] = y;
+    p.position[2] = z;
+    p.rotation = 0.0;
+    return 0;
+}
+
+# ── for a step ────────────────────
+
+# The numbers of a motion: three of the place, the turn, three of the speed, and the spin. The masks have a bit for
+# each of a KiranBodyPlace, and of a KiranVelocity.
+const _KIRAN_MOTION = 8;
+const _KIRAN_MOTION_PLACE = 0x0F;
+const _KIRAN_MOTION_SPEED = 0xF0;
+# Those that a body has: not the third of the place and of the speed.
+const _KIRAN_MOTION_OURS = 0xBB;
+
+# Number k of a motion as the components have it. `place` or `speed` may be 0 for one that isn't asked.
+#must_use
+fn _kiran_motion_of(place: *KiranBodyPlace, speed: *KiranVelocity, k): f64 {
+    if (k < 3) { return place.position[k]; }
+    if (k == 3) { return place.rotation; }
+    if (k < 7) { return speed.linear[k - 4]; }
+    return speed.angular;
+}
+
+# Whether what the game has written, by the bits in `changed`, is no turn at all: here every number is one.
+#must_use
+fn _kiran_motion_none(place: *KiranBodyPlace, changed): i64 { return 0; }
+
+# Lets impetus's description of a body begin at a place.
+fn _kiran_motion_desc(d: *ImBodyDesc, place: *KiranBodyPlace): i64 {
+    d.position = ImVec3_new(place.position[0], place.position[1], place.position[2]);
+    d.rotation = place.rotation;
+    return 0;
+}
+
+# What there is left to do for that once the body is there. The motion m is that of a body at rest there.
+fn _kiran_motion_begin(w: *ImPhysicsWorld, body, place: *KiranBodyPlace, m: *f64): i64 {
+    for (var k = 0; k < 4; k += 1) { m[k] = _kiran_motion_of(place, _kiran_as<KiranVelocity>(0), k); }
+    return 0;
+}
+
+# Puts what the game has written into the state of a body.
+fn _kiran_motion_change(s: *ImBodyState, place: *KiranBodyPlace, speed: *KiranVelocity, changed): i64 {
+    if ((changed & 1) != 0) { s.position.x = place.position[0]; }
+    if ((changed & 2) != 0) { s.position.y = place.position[1]; }
+    if ((changed & 8) != 0) { s.rotation = place.rotation; }
+    if ((changed & 16) != 0) { s.linear_velocity.x = speed.linear[0]; }
+    if ((changed & 32) != 0) { s.linear_velocity.y = speed.linear[1]; }
+    if ((changed & 128) != 0) { s.angular_velocity = speed.angular; }
+    return 0;
+}
+
+# Takes what has become of a body, into the motion m and into its components, of which either may be 0.
+fn _kiran_motion_take(m: *f64, s: *ImBodyState, place: *KiranBodyPlace, speed: *KiranVelocity): i64 {
+    m[0] = s.position.x;
+    m[1] = s.position.y;
+    m[3] = s.rotation;
+    m[4] = s.linear_velocity.x;
+    m[5] = s.linear_velocity.y;
+    m[7] = s.angular_velocity;
+    if (place != 0) {
+        place.position[0] = m[0];
+        place.position[1] = m[1];
+        place.rotation = m[3];
+        m[2] = place.position[2];
+    }
+    if (speed != 0) {
+        speed.linear[0] = m[4];
+        speed.linear[1] = m[5];
+        speed.angular = m[7];
+    }
+    return 0;
+}
+
+# ── for outlines ────────────────────
+
+# impetus's record of a collider.
+#inline
+fn _kiran_im_collider(at): *ImCollider2d { return at; }
+
+# Where the collider `c`, impetus's record of which is at `at`, is on a body in the state s with the motion m: into
+# `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.
+fn _kiran_motion_beside(out: *KiranBodyPlace, s: *ImBodyState, at, m: *f64, place: *KiranBodyPlace,
+  c: *KiranCollider): i64 {
+    var z: f64 = m[2];
+    if (place != 0) { z = place.position[2]; }
+    out.position[2] = z + c.desc.offset.z * c.size[2];
+    out.rotation = s.rotation;
+    # The offset is seen from the body, so it turns with it.
+    var x: f64 = _kiran_im_collider(at).offset.x;
+    var y: f64 = _kiran_im_collider(at).offset.y;
+    var sin: KiranWide;
+    var cos: KiranWide;
+    _kiran_wide_sincos(&sin, &cos, s.rotation);
+    out.position[0] = _kiran_turned_sum(s.position.x, x, &cos, 0.0 - y, &sin);
+    out.position[1] = _kiran_turned_sum(s.position.y, x, &sin, y, &cos);
+    return 0;
+}
+
+# at + x · a + y · b.
+#must_use
+fn _kiran_turned_sum(at: f64, x: f64, a: *KiranWide, y: f64, b: *KiranWide): f64 {
+    var sum: KiranWide;
+    var one: KiranWide;
+    _kiran_wide_set(&one, x);
+    _kiran_wide_mul(&sum, &one, a);
+    _kiran_wide_set(&one, y);
+    _kiran_wide_mul(&one, &one, b);
+    _kiran_wide_add(&sum, &sum, &one);
+    _kiran_wide_set(&one, at);
+    _kiran_wide_add(&sum, &sum, &one);
+    return _kiran_wide_f64(&sum);
+}

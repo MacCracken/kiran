@@ -81,6 +81,13 @@ def turn():
     return [F32.nearest(Q(x / s)) for x in q]
 
 
+def turn_f64():
+    """The same in f64s, as a body has it."""
+    q = [random.gauss(0, 1) for _ in range(4)]
+    s = sum(x * x for x in q) ** 0.5
+    return [F64.nearest(Q(x / s)) for x in q]
+
+
 def unit_vector():
     v = [random.gauss(0, 1) for _ in range(3)]
     s = sum(x * x for x in v) ** 0.5
@@ -449,6 +456,9 @@ CASES = {
     "plant.total_mass": lambda: random.choice((near(0, 30, 3, F64), wild(3, F64))),
     "physics.debug_shape": lambda: near(-50, 50, 3, F64) + near(-9, 9, 1, F64) + near(-3, 3, 3, F64),
     "physics.scene_body": scene_body,
+    "physics3.outline": lambda: near(-50, 50, 3, F64) + turn_f64() + near(-3, 3, 3, F64),
+    "physics3.unit": lambda: random.choice((turn_f64(), near(-2, 2, 4, F64), d(0, 0, 1, 1), d(0, 3, 0, -4))),
+    "physics3.scene_body": scene_body,
 }
 
 # Right on an edge, where < and <= part, or where there is nothing to divide by.
@@ -491,6 +501,7 @@ EDGES = [
     *(("physics.scene_body", d(0, 0, 0, 0, 0, 0, 0) + f(1, 1, 1, 1, 1, 1, 0, 0, 0, 1, x, y, 0, 1, 1, 1, 0, 0, 1, 3, 0, 0, 0)) for x, y in ((3, 4), (4, -3))),
     *(("physics.scene_body", d(1, 0, 0, 0, 0, 0, 0) + f(1, 1, 1, 1, 1, 1, 0, a, 0, 3, 0, 0, 0, 1, 1, 1, 0, b, 0, 2, 0, 0, 0)) for a, b in ((1, 1), (-1, -1))),  # a quarter around y in two turns: seen from the side
     *(("physics.scene_body", d(1, 0, 0, 0, 0, 0, 0) + f(1, 1, 1, 1, 1, 1, 0, a, 0, 2, 0, 0, 0, 1, 1, 1, 0, b, 0, 3, 0, 0, 0)) for a, b in ((1, 1), (-1, -1))),
+    *(("physics.scene_body", d(1, 2, 3, 0, 0, 1, 30) + f(1, 2, 3, 2, 1, 1, *half, 0, 1, 1, 1)) for half in ((1, 0, 0), (0, 2, 0), (0, 0, -3))),    # half around, by a quaternion that ends in 0
     ("physics.scene_body", d("1e-60", 0, 0, 0, 0, 0, 0) + f(1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, -1, 0, 0)), ("physics.debug_shape", d(-1, 0, 0, 0, 1, 0, 0)), ("physics.debug_shape", d(0, 0, 0, "1e300", 1, 2, 3)), ("physics.debug_shape", d(1, 1, 1, "5e-324", 0, 1, 0)),
     ("wide.sincos", d(0)), ("wide.sincos", d("1e-300")), ("wide.sincos", d("7.450580596923828e-09")), ("wide.sincos", d("-7.450580596923827e-09")), ("wide.sincos", d("3.4028234663852886e38")), ("wide.sincos", d("1.5707963267948966")),
     ("wide.decay", d(0)), ("wide.decay", d("1e-300")), ("wide.decay", d("1.1102230246251565e-16")), ("wide.decay", d("1.1102230246251564e-16")), ("wide.decay", d("0.015625")), ("wide.decay", d("599.9999999999999")),
@@ -547,6 +558,11 @@ EDGES = [
 
 sixtieth, thirtieth, frame144 = F32.nearest(Q(1, 60)), F32.nearest(Q(1, 30)), F32.nearest(Q(1, 144))
 follow = f(5, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+EDGES += [("physics3.scene_body", a) for n, a in EDGES if n == "physics.scene_body"]
+EDGES += [("physics3.scene_body", d(1, 2, 3, *axis, degrees) + f(1, 1, 1)) for axis in ((0, 0, 1), (0, -2, 0), (1, 2, 2), (1, 1, 0)) for degrees in (-450, -360, -90, 270, 360, 450, 540, 630, 720, "89.99999999999999")]
+EDGES += [("physics3.unit", d(*q)) for q in ((0, 0, 0, 1), (0, 0, 0, -5), (1, 1, 1, 1), ("1e300", "1e300", 0, "-1e300"), ("5e-324", 0, 0, "5e-324"), ("1e-300", 0, 0, 1), (0.6, 0, 0, 0.8))]
+EDGES += [("physics3.outline", d(*q)) for q in ((1, 2, 3, 0, 0, 0, 1, 4, 5, 6), (0, 0, 0, 1, 0, 0, 1, 0, 1, 1), (-1, 0, 0, 0, 0, 1, 1, 0, -1, 0), (0, 0, 0, 0, 0, 1, 3, 3, 4, 0), (0, 0, 0, 1, 2, 3, 4, "1e300", "1e-300", 0), ("1.1", 0, 0, 0, 0, "0.7071067811865476", "0.7071067811865476", 0, "1.1", 0), ("0.1", "0.2", "0.3", "0.5", "0.5", "0.5", "0.5", "-0.3", "-0.1", "-0.2"))]
+
 link = f(1, 1, 1, 0.1, 0.2, 0.3, 0.92736185, 0.1, 1.7, -0.3)
 sync = d(0) + [F64.nearest(17 * 10**11 + Q(x)) for x in ("0.1", "500.3", "40.7")]
 KNOWN = [

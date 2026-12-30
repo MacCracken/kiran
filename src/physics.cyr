@@ -9,8 +9,6 @@
 # Between two steps the game may write where a body is and how fast (KiranBodyPlace, KiranVelocity), number by number:
 # what it leaves alone goes on. After a step both say what has become of it, and KiranCollision events who has met whom.
 # Bodies are gone through in the order of their entities, so a game goes the same way every time and everywhere.
-#
-# In 2D the third number of a place and of a speed is the game's own: it can be a layer. Nothing here changes it.
 
 # What happened between two entities.
 enum KiranCollisionKind {
@@ -31,17 +29,17 @@ impl KiranComponent for KiranCollision { fn component_name(self): cstring { retu
 # rust src/physics.rs: RaycastHit
 struct KiranRayHit { entity; point: ImVec3; normal: ImVec3; distance: f64; }
 
-# Bits for the numbers of a motion: three of the place, the turn, three of the speed, and the spin.
-const _KIRAN_MOTION = 8;
-const _KIRAN_MOTION_PLACE = 0x0F;
-const _KIRAN_MOTION_SPEED = 0xF0;
-# Those that a body in 2D has: not the third of the place and of the speed.
-const _KIRAN_MOTION_OURS = 0xBB;
-
 # The body of an entity. `synced` is its motion as it was last exchanged with its components, and `has` a sum of
 # _KIRAN_MOTION_PLACE and _KIRAN_MOTION_SPEED for those that hold it: not one that was added since. `changed` has a bit
 # for each number that the game has written since. `gone` is 1 when its entity is, and while it is being taken away.
 struct KiranPhysicsBody { entity; body; collider; synced: f64[_KIRAN_MOTION]; has; changed; kinematic; gone; }
+
+# The motion in it.
+#inline
+fn _kiran_synced(b: *KiranPhysicsBody): *f64 {
+    var at = b;
+    return at + offsetof(KiranPhysicsBody, synced);
+}
 
 # Whose a body or a collider of impetus is. `marked` is the round of the KiranPhysics while those that touch it are
 # looked for.
@@ -287,7 +285,7 @@ fn kiran_physics_unregister(p: *KiranPhysics, entity, err: *KiranError): Result 
 # Whether all numbers of a body, its place and its collider are some.
 #must_use
 fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranCollider): i64 {
-    var n: f64[16];
+    var n: f64[12];
     n[0] = body.linear_damping;
     n[1] = body.angular_damping;
     n[2] = body.gravity_scale;
@@ -297,15 +295,12 @@ fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranColli
     n[6] = c.desc.offset.x;
     n[7] = c.desc.offset.y;
     n[8] = c.desc.offset.z;
-    for (var k = 0; k < 3; k += 1) {
-        n[9 + k] = c.size[k];
-        n[12 + k] = place.position[k];
-    }
-    n[15] = place.rotation;
+    for (var k = 0; k < 3; k += 1) { n[9 + k] = c.size[k]; }
     var h: ImVec3 = c.desc.shape.half_extents;
     var a: ImVec3 = c.desc.shape.a;
     var b: ImVec3 = c.desc.shape.b;
-    return _kiran_f64s_finite(&n, 16) == 1 && _kiran_f64s_finite(&h, 3) == 1 && _kiran_f64s_finite(&a, 3) == 1
+    return _kiran_f64s_finite(&n, 12) == 1 && _kiran_f64s_finite(_kiran_f64s(place), sizeof(KiranBodyPlace) / 8) == 1
+    && _kiran_motion_none(place, _KIRAN_MOTION_PLACE) == 0 && _kiran_f64s_finite(&h, 3) == 1 && _kiran_f64s_finite(&a, 3) == 1
     && _kiran_f64s_finite(&b, 3) == 1
     && _kiran_f64s_finite(_kiran_f64s(c.desc.shape.points), 3 * c.desc.shape.point_count) == 1;
 }
@@ -313,9 +308,7 @@ fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranColli
 # impetus's own record of a collider, or 0.
 # UPSTREAM(L27) — impetus has no call that reads a collider back.
 #must_use
-fn _kiran_physics_collider(p: *KiranPhysics, collider): *ImCollider2d {
-    return _im_b2_as_coll(p.world.backend._colliders().get(collider));
-}
+fn _kiran_physics_collider(p: *KiranPhysics, collider): i64 { return p.world.backend._colliders().get(collider); }
 
 # Makes sure that there is room for a collider of so many points on the new body `handle`. Returns 1, or 0 without
 # memory.
@@ -361,8 +354,7 @@ fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *Ki
     }
     var d: ImBodyDesc = ImBodyDesc_default();
     d.body_type = body.kind;
-    d.position = ImVec3_new(place.position[0], place.position[1], place.position[2]);
-    d.rotation = place.rotation;
+    _kiran_motion_desc(&d, place);
     d.linear_damping = body.linear_damping;
     d.angular_damping = body.angular_damping;
     d.fixed_rotation = body.fixed_rotation;
@@ -378,7 +370,7 @@ fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *Ki
         var t, h = p.world.add_collider(handle, shape);
         right = t == Ok;
         collider = h;
-        if (right) { right = _kiran_physics_collider(p, h).shape.point_count == shape.shape.point_count; }
+        if (right) { right = _kiran_im_collider(_kiran_physics_collider(p, h)).shape.point_count == shape.shape.point_count; }
     }
     fl_free(points);
     var owned = 0;
@@ -396,8 +388,7 @@ fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *Ki
     b.entity = entity;
     b.body = handle;
     b.collider = collider;
-    for (var k = 0; k < 3; k += 1) { b.synced[k] = place.position[k]; }
-    b.synced[3] = place.rotation;
+    _kiran_motion_begin(kiran_physics_world(p), handle, place, _kiran_synced(b));
     b.has = _KIRAN_MOTION_PLACE | _KIRAN_MOTION_SPEED;
     b.kinematic = body.kind == IM_BODY_KINEMATIC;
     return Ok(handle);
@@ -474,15 +465,6 @@ fn kiran_physics_event(p: *KiranPhysics, i, out: *KiranCollision): i64 {
 
 # ── a step ────────────────────
 
-# Number k of a motion as the components have it. `place` and `speed` may be 0 for one that isn't asked.
-#must_use
-fn _kiran_motion_of(place: *KiranBodyPlace, speed: *KiranVelocity, k): f64 {
-    if (k < 3) { return place.position[k]; }
-    if (k == 3) { return place.rotation; }
-    if (k < 7) { return speed.linear[k - 4]; }
-    return speed.angular;
-}
-
 # Finds what the game has written into the components of a body since the last step, and marks it when it moves: what
 # lies on it has to notice. A number that is none counts for nothing, and so do all others with it.
 fn _kiran_physics_look(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
@@ -502,7 +484,7 @@ fn _kiran_physics_look(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): 
         b.changed = b.changed | (1 << k);
         sum = sum + (x - x);
     }
-    if (sum != 0.0) {                                      # a NaN
+    if (sum != 0.0 || _kiran_motion_none(place, b.changed) == 1) {       # a NaN, or no turn
         b.changed = 0;
         #ifdef KIRAN_LOGGING
         var e: KiranEvent;
@@ -511,7 +493,10 @@ fn _kiran_physics_look(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): 
         _kiran_event_end(&e);
         #endif
     }
-    var moves = b.synced[4] != 0.0 || b.synced[5] != 0.0 || b.synced[7] != 0.0;
+    var moves = 0;
+    for (var k = 0; k < _KIRAN_MOTION; k += 1) {
+        if (((_KIRAN_MOTION_SPEED >> k) & 1) == 1 && b.synced[k] != 0.0) { moves = 1; }
+    }
     if (b.changed == 0 && (b.kinematic == 0 || moves == 0)) { return 0; }
     _kiran_physics_mark(p, b);
     return 1;
@@ -524,42 +509,18 @@ fn _kiran_physics_hand_over(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBo
     if (t == Err) { return 0; }
     var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
     var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, b.entity);
-    if ((b.changed & 1) != 0) { s.position.x = place.position[0]; }
-    if ((b.changed & 2) != 0) { s.position.y = place.position[1]; }
-    if ((b.changed & 8) != 0) { s.rotation = place.rotation; }
-    if ((b.changed & 16) != 0) { s.linear_velocity.x = speed.linear[0]; }
-    if ((b.changed & 32) != 0) { s.linear_velocity.y = speed.linear[1]; }
-    if ((b.changed & 128) != 0) { s.angular_velocity = speed.angular; }
+    _kiran_motion_change(&s, place, speed, b.changed);
     t, v = p.world.set_body_state(b.body, s);
     return t == Ok;
 }
 
-# Takes what has become of a body, and writes it into its components: not the third number of a place or a speed, which
-# is the game's.
+# Takes what has become of a body, and writes it into its components.
 fn _kiran_physics_take(p: *KiranPhysics, w: *KiranWorld, b: *KiranPhysicsBody): i64 {
     var s: ImBodyState;
     var t, v = p.world.get_body_state(b.body, &s);
     if (t == Err) { return 0; }
-    b.synced[0] = s.position.x;
-    b.synced[1] = s.position.y;
-    b.synced[3] = s.rotation;
-    b.synced[4] = s.linear_velocity.x;
-    b.synced[5] = s.linear_velocity.y;
-    b.synced[7] = s.angular_velocity;
     var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
-    if (place != 0) {
-        place.position[0] = b.synced[0];
-        place.position[1] = b.synced[1];
-        place.rotation = b.synced[3];
-        b.synced[2] = place.position[2];
-    }
-    var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, b.entity);
-    if (speed != 0) {
-        speed.linear[0] = b.synced[4];
-        speed.linear[1] = b.synced[5];
-        speed.angular = b.synced[7];
-    }
-    return 1;
+    return _kiran_motion_take(_kiran_synced(b), &s, place, kiran_get<KiranVelocity>(w, b.entity));
 }
 
 # Tells of who has met and who has parted, in the world's KiranEvents.

@@ -1,0 +1,108 @@
+# answers_3d.cyr — what the port answers to the oracle about physics in three dimensions. See answers.cyr.
+
+include "lib/impetus-3d.cyr"
+include "src/bodies.cyr"
+include "src/body_spot.cyr"
+include "src/motion_3d.cyr"
+include "src/physics.cyr"
+include "src/physics_shapes.cyr"
+include "src/body_spot_3d.cyr"
+include "src/physics_scene.cyr"
+include "tests/oracle_calls.cyr"
+
+# Puts a place: three numbers, and the four of its turn.
+fn put_place(p: *KiranBodyPlace): i64 {
+    for (var k = 0; k < 7; k += 1) { put_f64(_kiran_motion_of(p, _kiran_as<KiranVelocity>(0), k)); }
+    return 7;
+}
+
+# Where the outline of a collider is on a body that is turned. Returns 1 when the call was for it.
+fn outline(): i64 {
+    if (asked("physics3.outline") == 0) { return 0; }
+    var r, world = kiran_world_new(0);
+    var v = 0;
+    var e = 0;
+    r, e = kiran_spawn(world, 0);
+    r, v = kiran_physics_start(world, 0, 0);
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(world);
+    var body: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_dynamic(&body);
+    kiran_body_place_init(&at, arg[0], arg[1], arg[2]);
+    kiran_collider_ball(&c, 1.0);
+    kiran_collider_offset(&c, arg[7], arg[8], arg[9]);
+    r, v = kiran_set(world, e, &c, 0);
+    r, v = kiran_physics_register(p, e, &body, &at, &c, 0);
+    # The turn goes to impetus as it is.
+    var s: ImBodyState;
+    r, v = kiran_physics_world(p).get_body_state(kiran_physics_body(p, e), &s);
+    s.rotation = ImQuat_new(arg[3], arg[4], arg[5], arg[6]);
+    r, v = kiran_physics_world(p).set_body_state(kiran_physics_body(p, e), s);
+    var o: KiranOutline;
+    if (kiran_physics_outline(p, world, e, &o) == 0) { return 0; }
+    for (var k = 0; k < 3; k += 1) { put_f64(o.place.position[k]); }
+    kiran_world_free(world);
+    return 1;
+}
+
+# A turn that a game writes, as the body gets it. Returns 1 when the call was for it.
+fn unit(): i64 {
+    if (asked("physics3.unit") == 0) { return 0; }
+    var q: ImQuat = _kiran_quat_unit(ImQuat_new(arg[0], arg[1], arg[2], arg[3]));
+    put_f64(q.x);
+    put_f64(q.y);
+    put_f64(q.z);
+    put_f64(q.w);
+    return 1;
+}
+
+# Where a body from a scene is, how turned and how large. Returns 1 when the call was for it.
+fn scene_body(): i64 {
+    if (asked("physics3.scene_body") == 0) { return 0; }
+    var r, world = kiran_world_new(0);
+    var v = 0;
+    var e = 0;
+    r, e = kiran_spawn(world, 0);
+    var one: KiranSpawned;
+    memset(&one, 0, sizeof(KiranSpawned));
+    one.entity = e;
+    for (var k = 0; k < 3; k += 1) {
+        one.position[k] = arg[k];
+        one.size[k] = single(7 + k);
+    }
+    for (var k = 0; k < 4; k += 1) { one.turn[k] = arg[3 + k]; }
+    one.turned = 1;
+    var below = e;
+    for (var k = 10; k + 10 <= args; k += 10) {
+        var t: KiranTransform;
+        var above = 0;
+        r, above = kiran_spawn(world, 0);
+        transform(&t, k);
+        r, v = kiran_set(world, above, &t, 0);
+        r, v = kiran_set_parent(world, below, above, 0);
+        below = above;
+    }
+    var s: KiranBodySpot;
+    var place: KiranBodyPlace;
+    var size: f64[3];
+    _kiran_body_spot_written(&s, &one);
+    if (_kiran_body_spot_up(world, e, &s) != (args - 10) / 10) { return 0; }
+    _kiran_body_spot_place(world, &one, &s, &place, &size);
+    put_place(&place);
+    for (var k = 0; k < 3; k += 1) { put_f64(size[k]); }
+    kiran_world_free(world);
+    return 1;
+}
+
+# Answers a call, if it is for a function that is here.
+fn answer(): i64 { return outline() | unit() | scene_body(); }
+
+# Takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    return answer_all(&answer);
+}
+
+var r = main();
+sys_exit_group(r);

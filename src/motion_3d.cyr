@@ -1,0 +1,224 @@
+# motion_3d.cyr — where a body is and how fast, in three dimensions, where it turns freely. See motion_2d.cyr.
+
+# How fast a body is, along each axis, and around each: a spin of (0, 2, 0) turns it around y by 2 radians a second.
+# What the game writes there counts from the next step on.
+struct KiranVelocity { linear: f64[3]; angular: f64[3]; }
+
+# Where a body is, in the world and not seen from any parent, and how it is turned, as a quaternion: impetus has some
+# to begin with, such as ImQuat_from_rotation_y(angle), and kiran_body_place_turn takes an axis and degrees. One of
+# another length than 1 counts as the turn it stands for. What the game writes there counts from the next step on.
+struct KiranBodyPlace { position: f64[3]; rotation: ImQuat; }
+
+# A component.
+impl KiranComponent for KiranVelocity { fn component_name(self): cstring { return "KiranVelocity"; } }
+# A component.
+impl KiranComponent for KiranBodyPlace { fn component_name(self): cstring { return "KiranBodyPlace"; } }
+
+# At rest.
+fn kiran_velocity_init(v: *KiranVelocity): i64 { return memset(v, 0, sizeof(KiranVelocity)); }
+
+# At this place, and not turned. `kiran_body_place_init(p, 0.0, 0.0, 0.0)` is in the middle.
+fn kiran_body_place_init(p: *KiranBodyPlace, x: f64, y: f64, z: f64): i64 {
+    p.position[0] = x;
+    p.position[1] = y;
+    p.position[2] = z;
+    p.rotation = ImQuat_identity();
+    return 0;
+}
+
+# ── for a step ────────────────────
+
+# The numbers of a motion: three of the place, the four of the turn, three of the speed, and three of the spin. The
+# masks have a bit for each of a KiranBodyPlace, and of a KiranVelocity.
+const _KIRAN_MOTION = 13;
+const _KIRAN_MOTION_PLACE = 0x007F;
+const _KIRAN_MOTION_SPEED = 0x1F80;
+# Those that a body has: all of them.
+const _KIRAN_MOTION_OURS = 0x1FFF;
+# The four of the turn.
+const _KIRAN_MOTION_TURN = 0x0078;
+
+# Number k of a motion as the components have it. `place` or `speed` may be 0 for one that isn't asked.
+#must_use
+fn _kiran_motion_of(place: *KiranBodyPlace, speed: *KiranVelocity, k): f64 {
+    if (k < 3) { return place.position[k]; }
+    if (k < 7) {
+        var q: ImQuat = place.rotation;
+        match k {
+            3 => { return q.x; }
+            4 => { return q.y; }
+            5 => { return q.z; }
+            _ => { return q.w; }
+        }
+    }
+    if (k < 10) { return speed.linear[k - 7]; }
+    return speed.angular[k - 10];
+}
+
+# Whether what the game has written, by the bits in `changed`, is no turn at all: a quaternion of nothing but 0.
+#must_use
+fn _kiran_motion_none(place: *KiranBodyPlace, changed): i64 {
+    if ((changed & _KIRAN_MOTION_TURN) == 0) { return 0; }
+    var q: ImQuat = place.rotation;
+    return q.x == 0.0 && q.y == 0.0 && q.z == 0.0 && q.w == 0.0;
+}
+
+# The quaternion of length 1 that is the same turn as q, which isn't 0: each number within 1 ulp of the exact one.
+#must_use
+fn _kiran_quat_unit(q: ImQuat): ImQuat {
+    var n: f64[4];
+    n[0] = q.x;
+    n[1] = q.y;
+    n[2] = q.z;
+    n[3] = q.w;
+    var most: f64 = 0.0;
+    for (var k = 0; k < 4; k += 1) {
+        if (f64_abs(n[k]) > most) { most = f64_abs(n[k]); }
+    }
+    # Near 1 first, by a power of 2, so that no square is too large or too small.
+    var by: f64 = _kiran_near_one(most);
+    var sum: KiranWide;
+    var one: KiranWide;
+    _kiran_wide_set(&sum, 0.0);
+    for (var k = 0; k < 4; k += 1) {
+        n[k] = n[k] * by * _kiran_near_one(most * by);
+        _kiran_wide_product_of(&one, n[k], n[k]);
+        _kiran_wide_add(&sum, &sum, &one);
+    }
+    _kiran_wide_sqrt(&sum, &sum);
+    for (var k = 0; k < 4; k += 1) {
+        _kiran_wide_set(&one, n[k]);
+        _kiran_wide_div(&one, &one, &sum);
+        n[k] = _kiran_wide_f64(&one);
+    }
+    return ImQuat_new(n[0], n[1], n[2], n[3]);
+}
+
+# Lets impetus's description of a body begin at a place. It has no words for a turn but around z.
+fn _kiran_motion_desc(d: *ImBodyDesc, place: *KiranBodyPlace): i64 {
+    d.position = ImVec3_new(place.position[0], place.position[1], place.position[2]);
+    return 0;
+}
+
+# What there is left to do for that once the body is there. The motion m is that of a body at rest there.
+fn _kiran_motion_begin(w: *ImPhysicsWorld, body, place: *KiranBodyPlace, m: *f64): i64 {
+    var s: ImBodyState;
+    var t, v = w.get_body_state(body, &s);
+    if (t == Err) { return 0; }
+    s.rotation = _kiran_quat_unit(place.rotation);
+    t, v = w.set_body_state(body, s);
+    # As the game has it, so that it isn't taken for something new.
+    for (var k = 0; k < 7; k += 1) { m[k] = _kiran_motion_of(place, _kiran_as<KiranVelocity>(0), k); }
+    return t == Ok;
+}
+
+# Puts what the game has written into the state of a body.
+fn _kiran_motion_change(s: *ImBodyState, place: *KiranBodyPlace, speed: *KiranVelocity, changed): i64 {
+    if ((changed & 1) != 0) { s.position.x = place.position[0]; }
+    if ((changed & 2) != 0) { s.position.y = place.position[1]; }
+    if ((changed & 4) != 0) { s.position.z = place.position[2]; }
+    # The four belong together. Nothing turns a body between two steps but the game, so all of them are there.
+    if ((changed & _KIRAN_MOTION_TURN) != 0) { s.rotation = _kiran_quat_unit(place.rotation); }
+    if ((changed & 0x080) != 0) { s.linear_velocity.x = speed.linear[0]; }
+    if ((changed & 0x100) != 0) { s.linear_velocity.y = speed.linear[1]; }
+    if ((changed & 0x200) != 0) { s.linear_velocity.z = speed.linear[2]; }
+    if ((changed & 0x400) != 0) { s.angular_velocity.x = speed.angular[0]; }
+    if ((changed & 0x800) != 0) { s.angular_velocity.y = speed.angular[1]; }
+    if ((changed & 0x1000) != 0) { s.angular_velocity.z = speed.angular[2]; }
+    return 0;
+}
+
+# Takes what has become of a body, into the motion m and into its components, of which either may be 0.
+fn _kiran_motion_take(m: *f64, s: *ImBodyState, place: *KiranBodyPlace, speed: *KiranVelocity): i64 {
+    m[0] = s.position.x;
+    m[1] = s.position.y;
+    m[2] = s.position.z;
+    m[3] = s.rotation.x;
+    m[4] = s.rotation.y;
+    m[5] = s.rotation.z;
+    m[6] = s.rotation.w;
+    m[7] = s.linear_velocity.x;
+    m[8] = s.linear_velocity.y;
+    m[9] = s.linear_velocity.z;
+    m[10] = s.angular_velocity.x;
+    m[11] = s.angular_velocity.y;
+    m[12] = s.angular_velocity.z;
+    if (place != 0) {
+        for (var k = 0; k < 3; k += 1) { place.position[k] = m[k]; }
+        place.rotation = s.rotation;
+    }
+    if (speed != 0) {
+        for (var k = 0; k < 3; k += 1) {
+            speed.linear[k] = m[7 + k];
+            speed.angular[k] = m[10 + k];
+        }
+    }
+    return 0;
+}
+
+# ── for outlines ────────────────────
+
+# impetus's record of a collider.
+#inline
+fn _kiran_im_collider(at): *ImCollider3d { return at; }
+
+# Where the collider `c`, impetus's record of which is at `at`, is on a body in the state s with the motion m: into
+# `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.
+fn _kiran_motion_beside(out: *KiranBodyPlace, s: *ImBodyState, at, m: *f64, place: *KiranBodyPlace,
+  c: *KiranCollider): i64 {
+    out.rotation = s.rotation;
+    out.position[0] = s.position.x;
+    out.position[1] = s.position.y;
+    out.position[2] = s.position.z;
+    var o: ImVec3 = _kiran_im_collider(at).offset;
+    if (o.x == 0.0 && o.y == 0.0 && o.z == 0.0) { return 0; }
+    return _kiran_quat_beside(out, s.rotation, o);
+}
+
+# Moves a place by an offset that is seen from a body which the quaternion q turns: p + R·o, with R·|q|² from the
+# squares and products of q. All of it is one sum, over |q|², so that what cancels out leaves nothing.
+fn _kiran_quat_beside(p: *KiranBodyPlace, q: ImQuat, o: ImVec3): i64 {
+    var x: f64 = q.x;
+    var y: f64 = q.y;
+    var z: f64 = q.z;
+    var w: f64 = q.w;
+    var turn: f64[36];
+    var some: KiranWide;
+    var others: KiranWide;
+    var length: KiranWide;
+    # The diagonal: w² + x² - y² - z², and so on around.
+    _kiran_wide_pair(&some, w, w, x, x);
+    _kiran_wide_pair(&others, y, y, z, z);
+    _kiran_wide_add(&length, &some, &others);
+    _kiran_wide_sub(_kiran_wides_at(&turn, 0), &some, &others);
+    _kiran_wide_pair(&some, w, w, y, y);
+    _kiran_wide_pair(&others, x, x, z, z);
+    _kiran_wide_sub(_kiran_wides_at(&turn, 4), &some, &others);
+    _kiran_wide_pair(&some, w, w, z, z);
+    _kiran_wide_pair(&others, x, x, y, y);
+    _kiran_wide_sub(_kiran_wides_at(&turn, 8), &some, &others);
+    # Beside it, row after row: 2(xy - wz), 2(xz + wy), and so on.
+    _kiran_wide_pair(_kiran_wides_at(&turn, 1), 2.0 * x, y, -2.0 * w, z);
+    _kiran_wide_pair(_kiran_wides_at(&turn, 2), 2.0 * x, z, 2.0 * w, y);
+    _kiran_wide_pair(_kiran_wides_at(&turn, 3), 2.0 * x, y, 2.0 * w, z);
+    _kiran_wide_pair(_kiran_wides_at(&turn, 5), 2.0 * y, z, -2.0 * w, x);
+    _kiran_wide_pair(_kiran_wides_at(&turn, 6), 2.0 * x, z, -2.0 * w, y);
+    _kiran_wide_pair(_kiran_wides_at(&turn, 7), 2.0 * y, z, 2.0 * w, x);
+    for (var r = 0; r < 3; r += 1) {
+        var sum: KiranWide;
+        var one: KiranWide;
+        _kiran_wide_set(&one, p.position[r]);
+        _kiran_wide_mul(&sum, &one, &length);
+        for (var k = 0; k < 3; k += 1) {
+            var far: f64 = o.x;
+            if (k == 1) { far = o.y; }
+            if (k == 2) { far = o.z; }
+            _kiran_wide_set(&one, far);
+            _kiran_wide_mul(&one, &one, _kiran_wides_at(&turn, 3 * r + k));
+            _kiran_wide_add(&sum, &sum, &one);
+        }
+        _kiran_wide_div(&one, &sum, &length);
+        p.position[r] = _kiran_wide_f64(&one);
+    }
+    return 1;
+}

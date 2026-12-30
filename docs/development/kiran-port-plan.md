@@ -377,7 +377,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* a scene with bodies, water and a walking agent gives the same bits on three targets.
 
 - [x] **6.1 Physics in 2D** (2026-12-29): bodies, what they collide with, a step that takes over what the game writes and tells who has met and parted, rays, and outlines for an editor. A body from a scene is where its entity is in the world, turned and as large ([ADR 013](../adr/013-bodies-from-a-scene.md)). The second bundle, `dist/kiran-physics.cyr`. *C5, C53, C54, C73, C81, C82*
-- [ ] **6.2 Physics in 3D**, with free orientation. `_kiran_body_spot_flat` in `src/physics_scene.cyr` is what makes a body of 6.1 flat, and `_KIRAN_MOTION_OURS` in `src/physics.cyr` what leaves the third number to the game.
+- [x] **6.2 Physics in 3D** (2026-12-29), where bodies turn freely: `dist/kiran-physics-3d.cyr`, on impetus's other bundle. What differs between two dimensions and three is in `motion_2d.cyr` and `motion_3d.cyr`, and `body_spot_2d.cyr` and `body_spot_3d.cyr`; all else is shared, and so are the suites. *C83*
 - [ ] **6.3 Fluids.** *C10, C29, C71*
 - [ ] **6.4 Navigation**, on the raasta that is tagged by then. *C58, C68, C75*
 

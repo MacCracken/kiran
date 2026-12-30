@@ -1,0 +1,43 @@
+# physics.fcyr — random games and scenes with bodies in three dimensions: see ../physics/games.cyr.
+
+include "tests/physics/games.cyr"
+
+# Not far apart in depth, so that they meet.
+fn some_depth(): f64 { return some(1) / 4.0; }
+# Turns a place somehow, and now and then by what is no turn or not of length 1.
+fn some_turn(p: *KiranBodyPlace): i64 {
+    p.rotation = ImQuat_new(some(1), some(1), some(1), 1.0 + f64_abs(some(1)));
+    return 0;
+}
+# Gives it a spin that is no number.
+fn spin_badly(v: *KiranVelocity): i64 {
+    v.angular[below(3)] = F64_INFINITY;
+    return 0;
+}
+# A number that has no end if one of its turn has none, or if that isn't of length 1.
+fn turn_sum(p: *KiranBodyPlace): f64 {
+    var q: ImQuat = p.rotation;
+    var n: f64 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (f64_abs(n - 1.0) > 0.000000001) { return F64_INFINITY; }
+    return n;
+}
+# How a scene begins to say a turn: all but the degrees.
+fn some_axis(): cstring {
+    match below(4) {
+        0 => { return "turn = [1, 0, 0, "; }
+        1 => { return "turn = [0, 1, 0, "; }
+        2 => { return "turn = [0, 0, 1, "; }
+        _ => { return "turn = [1, -2, 3, "; }
+    }
+    return "";
+}
+
+# The harness.
+fn main() {
+    play();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

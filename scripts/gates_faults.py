@@ -84,10 +84,12 @@ FAULTS = [
     ("hygiene", "a module that tests do not get", [("cyrius.cyml", '    "src/log.cyr",\n]', "]")], "name other modules"),
     ("hygiene", "a module that is in no bundle", [("src/lost.cyr", None, "# lost.cyr — nothing yet.\n")], "is in no bundle"),
     ("hygiene", "a module that the tests of physics do not get", [("tests/physics/test.cyml", '    "../../src/physics_scene.cyr",\n', "")], "tests/physics/test.cyml and [lib.physics] name other modules"),
+    ("hygiene", "a module of 3D that its answers do not get", [("tests/answers_3d.cyr", 'include "src/motion_3d.cyr"\n', "")], "tests/answers_3d.cyr and [lib.physics-3d] name other modules"),
     ("hygiene", "a module that the answers do not get", [("tests/answers.cyr", 'include "src/physics_shapes.cyr"\n', "")], "tests/answers.cyr and [lib.physics] name other modules"),
     ("dist", "a bundle that is not current", [("src/error.cyr", "# Fails because an allocation was refused.", "# Fails since an allocation was refused.")], "dist/ is not current"),
     ("dist", "a bundle that says something else", [(f, '"there is no such entity: "', '"no such entity: "') for f in ("src/error.cyr", "dist/kiran.cyr")], "goes wrong"),
-    ("dist", "physics that stands still", [(f, "    p.world.step();\n", "") for f in ("src/physics.cyr", "dist/kiran-physics.cyr")], "consumer_physics.cyr goes wrong"),
+    ("dist", "physics that stands still", [(f, "    p.world.step();\n", "") for f in ("src/physics.cyr", "dist/kiran-physics.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics.cyr goes wrong"),
+    ("dist", "a body in 3D that is never turned", [(f, "    s.rotation = _kiran_quat_unit(place.rotation);\n", "") for f in ("src/motion_3d.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics_3d.cyr goes wrong"),
     ("dist", "a mistake that only logging compiles", [(f, "return sakshi_debug(t.at, t.len);", "return sakshi_debag(t.at, t.len);") for f in ("src/log.cyr", "dist/kiran.cyr")], "-D KIRAN_LOGGING"),
     ("ledger", "a comment that names no function", [("src/error.cyr", "KiranError, Result", "KiranError, Results")], "has no such item"),
     ("ledger", "a comment that names no test", [("tests/scaffold.tcyr", "# The harness.", "# rust src/world.rs: clock_tock\n# The harness.")], "has no such test"),
@@ -101,8 +103,9 @@ FAULTS = [
     ("oracle", "a judge that lets all pass", [("scripts/oracle/sweep.py", "if form.within(got, x):", "if True:")], "the judge"),
     ("truth", "a sum that is rounded the wrong way at a middle", [("src/sum.cyr", "(m & 1) == 1", "(m & 1) == 0")], "past its limit"),
     ("truth", "a product that drops its smallest part", [("src/wide.cyr", "_gcr_td_mul(a.h, a.m, a.l, b.h, b.m, b.l)", "_gcr_td_mul(a.h, a.m, 0.0, b.h, b.m, b.l)")], "past its limit"),
-    ("truth", "a body that is turned the wrong way", [("src/physics_scene.cyr", "    _kiran_wide_sub(&x, &none, &x);\n", "")], "past its limit"),
-    ("truth", "a program that answers nothing", [("tests/answers.cyr", "known == 0) { put(", "1 == 1) { put(")], "past its limit"),
+    ("truth", "a body that is turned the wrong way", [("src/body_spot_2d.cyr", "    _kiran_wide_sub(&x, &none, &x);\n", "")], "past its limit"),
+    ("truth", "a turn in 3D that is not seen in the mirror", [("src/body_spot_3d.cyr", "if (odd * a.flipped[k] < 0.0)", "if (0.0 > 1.0)")], "past its limit"),
+    ("truth", "a program that answers nothing", [("tests/oracle_calls.cyr", "callptr(answer) == 0) { put(", "1 == 1) { put(")], "past its limit"),
     ("truth", "a function that stops answering", [("tests/answers.cyr", "sums() | wides() | scenes()", "sums() | scenes()")], "is not answered"),
     ("truth aarch64", "another answer on aarch64", [("src/wide.cyr", "    return f32_from(odd);", "    #ifdef CYRIUS_ARCH_AARCH64\n    return f32_from(odd * 2.0);\n    #endif\n    return f32_from(odd);")], "other answers on aarch64"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0x3F7B993FE00D5376, \"e^", "0x3F7B993FE00D5377, \"e^")], "scaffold on elf"),
@@ -126,12 +129,12 @@ QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/scene.fc
          ("tests/files.fcyr", "ROUNDS = 40000", "ROUNDS = 2000"),
          ("tests/scene_update.fcyr", "ROUNDS = 3000", "ROUNDS = 200"),
          ("tests/input.fcyr", "ROUNDS = 300", "ROUNDS = 30"),
-         ("tests/physics/physics.fcyr", "ROUNDS = 1200", "ROUNDS = 400"),
+         ("tests/physics/games.cyr", "ROUNDS = 1200", "ROUNDS = 400"),
          ("tests/camera.fcyr", "CAMERAS = 8000", "CAMERAS = 800"),
          ("tests/animation.fcyr", "FIGURES = 4000", "FIGURES = 400"),
          ("tests/assets.fcyr", "FOLDERS = 600", "FOLDERS = 60"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
-         ("scripts/gates.sh", "\"$OUT/answers.exe\" > \"$OUT/truth.log\"", "\"$OUT/answers.exe\" 40 > \"$OUT/truth.log\"")]
+         ("scripts/gates.sh", "\"$OUT/$p.exe\" > \"$OUT/truth-$p.log\"", "\"$OUT/$p.exe\" 40 > \"$OUT/truth-$p.log\"")]
 
 
 def edit(where, file, old, new):

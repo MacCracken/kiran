@@ -50,7 +50,7 @@ named in `refs.py`.
 
 ## Hold a program against it
 
-The port answers through `tests/answers.cyr`. A new function gets its lines there, and the gate `truth` then holds it to its reference, on x86_64 by the oracle and on aarch64 and Windows by the same calls, whose answers have to be the same to the last character.
+The port answers through `tests/answers.cyr`, and about physics in three dimensions through `tests/answers_3d.cyr`, as no program has both kinds. A new function gets its lines there, and the gate `truth` then holds it to its reference, on x86_64 by the oracle and on aarch64 and Windows by the same calls, whose answers have to be the same to the last character.
 
 ```sh
 cyrius build tests/answers.cyr build/answers

@@ -1,4 +1,5 @@
-# bodies.cyr — what an entity says of its body: how it moves, what it collides with, where it is and how fast.
+# bodies.cyr — what an entity says of its body: how it moves, and what it collides with. Where it is and how fast is in
+# motion_2d.cyr or motion_3d.cyr.
 #
 #     var body: KiranBody;
 #     var ball: KiranCollider;
@@ -6,9 +7,9 @@
 #     kiran_collider_ball(&ball, 0.5);
 #     kiran_physics_register(physics, entity, &body, &place, &ball, &err)?;
 #
-# Lengths are metres, times seconds, masses kilograms and angles radians, all as f64s. This is the bundle for physics,
-# on impetus: kinds of bodies, shapes and materials are its own. In 2D it goes by x and y, turns around z, and leaves
-# the third number of a place as it is.
+# Lengths are metres, times seconds, masses kilograms and angles radians, all as f64s. Kinds of bodies, shapes and
+# materials are impetus's own. This and most of what follows is in both bundles for physics, the one for two dimensions
+# and the one for three.
 
 # How a body moves. `kind` is an ImBodyType. `linear_damping` and `angular_damping` are how much of its speed it loses,
 # and `fixed_rotation` is 1 when nothing that hits it turns it. `gravity_scale` is how many times the world's gravity
@@ -25,21 +26,8 @@ struct KiranBody {
 # rust src/physics.rs: Collider
 struct KiranCollider { desc: ImColliderDesc; size: f64[3]; }
 
-# How fast a body is, along each axis and around z. What the game writes there counts from the next step on.
-# rust src/physics.rs: Velocity
-struct KiranVelocity { linear: f64[3]; angular: f64; }
-
-# Where a body is, in the world and not seen from any parent, and how far it is turned around z. What the game writes
-# there counts from the next step on.
-# rust src/physics.rs: PhysicsPosition
-struct KiranBodyPlace { position: f64[3]; rotation: f64; }
-
 # A component.
 impl KiranComponent for KiranBody { fn component_name(self): cstring { return "KiranBody"; } }
-# A component.
-impl KiranComponent for KiranVelocity { fn component_name(self): cstring { return "KiranVelocity"; } }
-# A component.
-impl KiranComponent for KiranBodyPlace { fn component_name(self): cstring { return "KiranBodyPlace"; } }
 
 impl KiranComponent for KiranCollider {
     # Its name.
@@ -90,20 +78,6 @@ fn kiran_body_upright(b: *KiranBody): i64 {
 fn kiran_body_gravity(b: *KiranBody, scale: f64): i64 {
     b.has_gravity_scale = 1;
     b.gravity_scale = scale;
-    return 0;
-}
-
-# At rest.
-# rust src/physics.rs: Velocity::default
-fn kiran_velocity_init(v: *KiranVelocity): i64 { return memset(v, 0, sizeof(KiranVelocity)); }
-
-# At this place, and not turned. `kiran_body_place_init(p, 0.0, 0.0, 0.0)` is in the middle.
-# rust src/physics.rs: PhysicsPosition::default
-fn kiran_body_place_init(p: *KiranBodyPlace, x: f64, y: f64, z: f64): i64 {
-    p.position[0] = x;
-    p.position[1] = y;
-    p.position[2] = z;
-    p.rotation = 0.0;
     return 0;
 }
 

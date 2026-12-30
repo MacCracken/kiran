@@ -33,7 +33,7 @@ fn made(x: f64, y: f64, z: f64, turn: f64, c: *KiranCollider, whole): i64 {
 
 # Whether the outline is there, at this place.
 fn at(o: *KiranOutline, x: f64, y: f64, z: f64): i64 {
-    return o.position[0] == x && o.position[1] == y && o.position[2] == z;
+    return o.place.position[0] == x && o.place.position[1] == y && o.place.position[2] == z;
 }
 
 # rust src/physics.rs: debug_shapes_basic, debug_shapes_multiple_types, debug_shapes_capsule, debug_shapes_segment
@@ -45,7 +45,7 @@ fn test_shapes() {
     kiran_collider_ball(&c, 2.0);
     var ball = made(5.0, 10.0, 1.0, 0.5, &c, 1);
     assert(kiran_physics_outline(physics(), world, ball, &o) == 1 && o.entity == ball && o.shape.kind == IM_SHAPE_BALL
-      && o.shape.radius == 2.0 && o.rotation == 0.5 && at(&o, 5.0, 10.0, 1.0) == 1, "a ball");
+      && o.shape.radius == 2.0 && o.place.rotation == 0.5 && at(&o, 5.0, 10.0, 1.0) == 1, "a ball");
     kiran_collider_box(&c, 2.0, 3.0, 4.0);
     kiran_collider_size(&c, 2.0, 1.0, 1.0);
     var box = made(0.0, 0.0, 0.0, 0.0, &c, 1);
@@ -100,7 +100,8 @@ fn test_places() {
     var e = made(5.0, 0.0, 0.0, 1.5707963267948966, &c, 1);
     # The f64 nearest to a quarter is 6.1e-17 less than one, and that much is left of the cosine.
     var right = kiran_physics_outline(physics(), world, e, &o);
-    assert(right == 1 && o.position[0] == 5.0 && o.position[1] == 1.0, "one that sits beside its body turns with it");
+    assert(right == 1 && o.place.position[0] == 5.0 && o.place.position[1] == 1.0,
+      "one that sits beside its body turns with it");
     kiran_collider_offset(&c, 2.0, 1.0, 3.0);
     kiran_collider_size(&c, 1.0, 3.0, 2.0);
     e = made(0.0, 0.0, 1.0, 3.141592653589793, &c, 1);
@@ -111,6 +112,14 @@ fn test_places() {
     e = made(3.0, 4.0, 5.0, 0.0, &c, 0);
     right = kiran_physics_outline(physics(), world, e, &o);
     assert(right == 1 && at(&o, 3.0, 4.0, 5.0) == 1, "without a KiranBodyPlace");
+    # And which layer it was on last.
+    e = made(3.0, 4.0, 5.0, 0.5, &c, 1);
+    var p: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, e);
+    p.position[2] = 9.0;
+    var t, v = kiran_physics_step(world, err);
+    kiran_remove<KiranBodyPlace>(world, e, _kiran_as<KiranBodyPlace>(0));
+    right = kiran_physics_outline(physics(), world, e, &o);
+    assert(t == Ok && right == 1 && at(&o, 3.0, 4.0, 9.0) == 1 && o.place.rotation == 0.5, "with its layer");
 }
 
 # rust src/physics.rs: debug_shapes_empty_engine, debug_shapes_no_collider_component

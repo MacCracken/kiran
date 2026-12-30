@@ -1,0 +1,419 @@
+# bodies.cyr — bodies and what they collide with, for the suites of both kinds of physics (bodies.tcyr here and in
+# ../physics_3d): what each call says of them, who has which body, pushes, rays, and that nothing is left when there is
+# no memory. A suite says itself what a turn is that is no number: turn_badly.
+
+var err = 0;                                               # a KiranError
+var physics: *KiranPhysics = 0;
+
+# Whom a test calls number n of generation 0.
+fn who(n): i64 { return kiran_entity(n, 0); }
+
+# A new KiranPhysics.
+fn anew(): i64 {
+    kiran_physics_drop(physics);
+    var t, v = kiran_physics_init(physics, 0, err);
+    return t == Ok;
+}
+
+# Gives entity n a body at (x, y).
+fn body(n, b: *KiranBody, x: f64, y: f64, c: *KiranCollider): i64 {
+    var at: KiranBodyPlace;
+    kiran_body_place_init(&at, x, y, 0.0);
+    var t, v = kiran_physics_register(physics, who(n), b, &at, c, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok;
+}
+
+# The same for a ball of this size that falls.
+fn ball(n, x: f64, y: f64, radius: f64): i64 {
+    var b: KiranBody;
+    var c: KiranCollider;
+    kiran_body_dynamic(&b);
+    kiran_collider_ball(&c, radius);
+    return body(n, &b, x, y, &c);
+}
+
+# rust src/physics.rs: component_builders, collider_with_layer_mask, collider_with_mass_builder
+fn test_words() {
+    test_group("what is said of a body");
+    var b: KiranBody;
+    kiran_body_fixed(&b);
+    assert(b.kind == IM_BODY_STATIC, "fixed");
+    kiran_body_kinematic(&b);
+    assert(b.kind == IM_BODY_KINEMATIC, "moved by the game");
+    kiran_body_dynamic(&b);
+    assert(b.kind == IM_BODY_DYNAMIC && b.fixed_rotation == 0 && b.has_gravity_scale == 0 && b.linear_damping == 0.0
+      && b.angular_damping == 0.0 && b.gravity_scale == 1.0, "moved by forces, and slowed by nothing");
+    kiran_body_damp(&b, 0.1, 0.05);
+    kiran_body_upright(&b);
+    kiran_body_gravity(&b, 0.5);
+    assert(b.linear_damping == 0.1 && b.angular_damping == 0.05 && b.fixed_rotation == 1 && b.has_gravity_scale == 1
+      && b.gravity_scale == 0.5, "all of it");
+
+    var c: KiranCollider;
+    kiran_collider_box(&c, 1.0, 2.0, 3.0);
+    var h: ImVec3 = c.desc.shape.half_extents;
+    assert(c.desc.shape.kind == IM_SHAPE_BOX && h.x == 1.0 && h.y == 2.0 && h.z == 3.0, "a box");
+    assert(c.desc.is_sensor == 0 && c.desc.has_mass == 0 && c.desc.collision_layer == 0xFFFFFFFF
+      && c.desc.collision_mask == 0xFFFFFFFF && c.size[0] == 1.0 && c.size[1] == 1.0 && c.size[2] == 1.0, "as it is");
+    kiran_collider_material(&c, ImPhysicsMaterial_rubber());
+    kiran_collider_offset(&c, 0.0, 1.0, 0.0);
+    kiran_collider_sensor(&c);
+    var rubber: ImPhysicsMaterial = ImPhysicsMaterial_rubber();
+    assert(c.desc.is_sensor == 1 && c.desc.offset.y == 1.0 && c.desc.offset.x == 0.0
+      && c.desc.material.restitution == rubber.restitution, "of rubber, higher up, and only a sensor");
+    kiran_collider_layer(&c, 1);
+    kiran_collider_mask(&c, 2);
+    assert(c.desc.collision_layer == 1 && c.desc.collision_mask == 2, "layers");
+    kiran_collider_layer(&c, 0 - 1);
+    kiran_collider_mask(&c, 0x1FFFFFFFF);
+    assert(c.desc.collision_layer == 0xFFFFFFFF && c.desc.collision_mask == 0xFFFFFFFF, "of which there are 32");
+    kiran_collider_mass(&c, 5.0);
+    assert(c.desc.has_mass == 1 && c.desc.mass == 5.0, "a mass");
+
+    var v: KiranVelocity;
+    kiran_velocity_init(&v);
+    var p: KiranBodyPlace;
+    kiran_body_place_init(&p, 1.0, 2.0, 3.0);
+    assert(v.linear[0] == 0.0 && v.linear[1] == 0.0 && v.linear[2] == 0.0, "at rest");
+    assert(p.position[0] == 1.0 && p.position[1] == 2.0 && p.position[2] == 3.0, "a place");
+}
+
+# Three points, each time anew.
+fn triangle(): *f64 {
+    var p: *f64 = _kiran_f64s(alloc(72));
+    for (var i = 0; i < 9; i += 1) { p[i] = 0.0; }
+    p[3] = 1.0;
+    p[6] = 0.5;
+    p[7] = 1.0;
+    return p;
+}
+
+# rust src/physics.rs: collider_segment, collider_convex_hull
+fn test_shapes() {
+    test_group("shapes");
+    var c: KiranCollider;
+    kiran_collider_segment(&c, ImVec3_new(0.0, 0.0, 0.0), ImVec3_new(10.0, 5.0, 0.0));
+    var a: ImVec3 = c.desc.shape.a;
+    var b: ImVec3 = c.desc.shape.b;
+    assert(c.desc.shape.kind == IM_SHAPE_SEGMENT && a.x == 0.0 && a.y == 0.0 && b.x == 10.0 && b.y == 5.0, "a line");
+    var points: *f64 = triangle();
+    var live = fl_live_count();
+    assert(kiran_collider_hull(&c, points, 3) == 1, "a hull");
+    points[3] = 9.0;
+    var q: *f64 = _kiran_f64s(c.desc.shape.points);
+    assert(c.desc.shape.kind == IM_SHAPE_CONVEX_HULL && c.desc.shape.point_count == 3 && q[3] == 1.0 && q[7] == 1.0,
+      "has points of its own");
+    kiran_collider_drop(&c);
+    kiran_collider_drop(&c);
+    assert(c.desc.shape.points == 0 && c.desc.shape.point_count == 0 && fl_live_count() == live,
+      "which it gives back, once");
+    assert(kiran_collider_hull(&c, points, 1) == 1 && c.desc.shape.point_count == 1, "one is enough");
+    kiran_collider_drop(&c);
+    assert(kiran_collider_hull(&c, points, 0) == 0 && c.desc.shape.point_count == 0
+      && kiran_collider_hull(&c, points, -3) == 0, "and there is none without points");
+}
+
+# How large a collider is that is `x`, `y`, `z` times as large as its shape says.
+fn sized(c: *KiranCollider, d: *ImColliderDesc, points: *f64, x: f64, y: f64, z: f64): i64 {
+    kiran_collider_size(c, x, y, z);
+    return _kiran_collider_sized(c, d, points);
+}
+
+# What each shape makes of a size.
+fn test_sizes() {
+    test_group("sizes");
+    var c: KiranCollider;
+    var d: ImColliderDesc;
+    kiran_collider_ball(&c, 0.5);
+    kiran_collider_offset(&c, 1.0, 1.0, 1.0);
+    sized(&c, &d, 0, 2.0, 3.0, 4.0);
+    assert(d.shape.radius == 2.0 && c.desc.shape.radius == 0.5, "a ball stays round, and takes the largest");
+    assert(d.offset.x == 2.0 && d.offset.y == 3.0 && d.offset.z == 4.0, "it sits as much farther out");
+    sized(&c, &d, 0, 6.0, 3.0, 4.0);
+    assert(d.shape.radius == 3.0, "whichever that is");
+    sized(&c, &d, 0, 6.0, -8.0, 4.0);
+    assert(d.shape.radius == 4.0 && d.offset.y == -8.0, "also when it is mirrored");
+    kiran_collider_box(&c, 1.0, 2.0, 3.0);
+    sized(&c, &d, 0, 2.0, 0.5, -4.0);
+    var h: ImVec3 = d.shape.half_extents;
+    assert(h.x == 2.0 && h.y == 1.0 && h.z == 12.0, "a box is as large along each side");
+    kiran_collider_capsule(&c, 1.0, 0.25);
+    sized(&c, &d, 0, 2.0, -3.0, 4.0);
+    assert(d.shape.half_height == 3.0 && d.shape.radius == 1.0, "a capsule is as long as it is high");
+    sized(&c, &d, 0, 8.0, 3.0, 4.0);
+    assert(d.shape.radius == 2.0, "and as thick as the larger of the others");
+    kiran_collider_segment(&c, ImVec3_new(1.0, 2.0, 3.0), ImVec3_new(-1.0, 0.0, 1.0));
+    sized(&c, &d, 0, 2.0, -3.0, 4.0);
+    var a: ImVec3 = d.shape.a;
+    var b: ImVec3 = d.shape.b;
+    assert(a.x == 2.0 && a.y == -6.0 && a.z == 12.0 && b.x == -2.0 && b.y == 0.0 && b.z == 4.0, "a line's two ends");
+    var points: f64[6];
+    for (var i = 0; i < 6; i += 1) { points[i] = f64_from(i + 1); }
+    var room: f64[6];
+    var right = kiran_collider_hull(&c, &points, 2);
+    sized(&c, &d, &room, 2.0, 3.0, -1.0);
+    assert(right == 1 && room[0] == 2.0 && room[1] == 6.0 && room[2] == -3.0 && room[3] == 8.0 && room[4] == 15.0
+      && room[5] == -6.0, "and all points of a hull");
+    kiran_collider_drop(&c);
+}
+
+# rust src/physics.rs: create_physics_engine, register_entity, unregister_entity
+# rust src/physics.rs: entity_count, register_twice_replaces_body
+# rust src/physics.rs: unregister_nonexistent_entity, lookup_unregistered_entity, register_multiple_body_types
+fn test_who() {
+    test_group("who has which body");
+    anew();
+    var w: *ImPhysicsWorld = kiran_physics_world(physics);
+    assert(w.body_count() == 0 && kiran_physics_count(physics) == 0, "nobody yet");
+    assert(kiran_physics_body(physics, who(42)) == -1, "so there is no body to be had");
+    assert(kiran_physics_entity(physics, 999) == KIRAN_ENTITY_NONE && kiran_physics_entity(physics, -1)
+      == KIRAN_ENTITY_NONE, "nor whose it is");
+    assert(ball(42, 0.0, 10.0, 0.5) == 1 && w.body_count() == 1 && kiran_physics_count(physics) == 1, "one");
+    var handle = kiran_physics_body(physics, who(42));
+    assert(handle != -1 && kiran_physics_entity(physics, handle) == who(42), "has it");
+    assert(kiran_physics_body(physics, kiran_entity(42, 1)) == -1, "and not who came later");
+    var t, v = kiran_physics_unregister(physics, who(999), err);
+    assert(t == Ok && v == 0 && kiran_physics_count(physics) == 1, "nobody else's goes");
+    t, v = kiran_physics_unregister(physics, who(42), err);
+    assert(t == Ok && v == 1 && w.body_count() == 0 && kiran_physics_count(physics) == 0
+      && kiran_physics_body(physics, who(42)) == -1 && kiran_physics_entity(physics, handle) == KIRAN_ENTITY_NONE,
+      "until it is taken away");
+
+    ball(1, 0.0, 0.0, 1.0);
+    handle = kiran_physics_body(physics, who(1));
+    ball(1, 0.0, 0.0, 1.0);
+    assert(w.body_count() == 1 && kiran_physics_count(physics) == 1 && kiran_physics_body(physics, who(1)) != handle,
+      "a second one is in place of the first");
+    # Who comes after somebody who is gone gets its place in the world, and its number.
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_fixed(&b);
+    kiran_body_place_init(&at, 0.0, 0.0, 0.0);
+    kiran_collider_box(&c, 1.0, 1.0, 1.0);
+    t, v = kiran_physics_register(physics, kiran_entity(1, 5), &b, &at, &c, err);
+    assert(t == Ok && w.body_count() == 1 && kiran_physics_body(physics, who(1)) == -1
+      && kiran_physics_body(physics, kiran_entity(1, 5)) == v, "also for somebody new of the same number");
+
+    anew();
+    kiran_collider_capsule(&c, 0.5, 0.25);
+    ball(1, 0.0, 0.0, 1.0);
+    kiran_body_kinematic(&b);
+    assert(body(3, &b, 0.0, 0.0, &c) == 1, "another kind");
+    kiran_body_fixed(&b);
+    kiran_collider_box(&c, 1.0, 1.0, 1.0);
+    assert(body(2, &b, 0.0, 0.0, &c) == 1 && kiran_physics_count(physics) == 3 && w.body_count() == 3, "and a third");
+}
+
+# A number without an end changes nothing.
+fn test_refused() {
+    test_group("what is no number");
+    anew();
+    ball(7, 1.0, 2.0, 0.5);
+    var handle = kiran_physics_body(physics, who(7));
+    var bad: f64 = F64_INFINITY;
+    var many = 0;
+    for (var k = 0; k < 48; k += 1) {
+        var b: KiranBody;
+        var at: KiranBodyPlace;
+        var c: KiranCollider;
+        kiran_body_dynamic(&b);
+        kiran_body_place_init(&at, 0.0, 0.0, 0.0);
+        kiran_collider_ball(&c, 1.0);
+        if (k == 24) { bad = F64_NAN; }
+        match k % 24 {
+            0 => { at.position[0] = bad; }
+            1 => { at.position[1] = bad; }
+            2 => { at.position[2] = bad; }
+            3 => { turn_badly(&at, bad); }
+            4 => { b.linear_damping = bad; }
+            5 => { b.angular_damping = bad; }
+            6 => { b.gravity_scale = 0.0 - bad; }
+            7 => { c.desc.shape.radius = bad; }
+            8 => { c.size[0] = bad; }
+            9 => { c.size[1] = bad; }
+            10 => { c.size[2] = bad; }
+            11 => { c.desc.offset.x = bad; }
+            12 => { c.desc.offset.y = bad; }
+            13 => { c.desc.offset.z = bad; }
+            14 => { c.desc.mass = bad; }
+            15 => { kiran_collider_box(&c, bad, 1.0, 1.0); }
+            16 => { kiran_collider_box(&c, 1.0, bad, 1.0); }
+            17 => { kiran_collider_box(&c, 1.0, 1.0, bad); }
+            18 => { kiran_collider_capsule(&c, bad, 1.0); }
+            19 => { kiran_collider_capsule(&c, 1.0, bad); }
+            20 => { kiran_collider_segment(&c, ImVec3_new(bad, 0.0, 0.0), ImVec3_new(1.0, 0.0, 0.0)); }
+            21 => { kiran_collider_segment(&c, ImVec3_new(0.0, bad, 0.0), ImVec3_new(1.0, 0.0, 0.0)); }
+            22 => { kiran_collider_segment(&c, ImVec3_new(0.0, 0.0, 0.0), ImVec3_new(1.0, bad, 0.0)); }
+            _ => { kiran_collider_segment(&c, ImVec3_new(0.0, 0.0, 0.0), ImVec3_new(1.0, 0.0, bad)); }
+        }
+        var t, v = kiran_physics_register(physics, who(7), &b, &at, &c, err);
+        many = many + (t == Err && v == KIRAN_ERR_INVALID_ARGUMENT);
+    }
+    assert(many == 48, "each is refused");
+    var e: *KiranError = _kiran_as<KiranError>(err);
+    assert(streq(kiran_error_text(err), "a body, its place or its collider has a number without an end") == 1
+      && e.entity == who(7), "in words");
+    assert(kiran_physics_body(physics, who(7)) == handle && kiran_physics_count(physics) == 1, "and all is as before");
+    var points: *f64 = triangle();
+    points[4] = bad;
+    var b: KiranBody;
+    var at: KiranBodyPlace;
+    var c: KiranCollider;
+    kiran_body_dynamic(&b);
+    kiran_body_place_init(&at, 0.0, 0.0, 0.0);
+    var right = kiran_collider_hull(&c, points, 2);
+    var t, v = kiran_physics_register(physics, who(7), &b, &at, &c, err);
+    assert(right == 1 && t == Err, "a point of a hull as well");
+    kiran_collider_drop(&c);
+}
+
+# rust src/physics.rs: apply_force_to_entity, apply_force_to_nonexistent_entity, spawn_particle_basic
+fn test_push() {
+    test_group("pushes");
+    anew();
+    var b: KiranBody;
+    var c: KiranCollider;
+    kiran_body_dynamic(&b);
+    kiran_body_gravity(&b, 0.0);
+    kiran_collider_ball(&c, 1.0);
+    kiran_collider_mass(&c, 2.0);
+    body(1, &b, 0.0, 0.0, &c);
+    assert(kiran_physics_push(physics, who(1), ImForce_new(12.0, 0.0, 0.0)) == 1
+      && kiran_physics_hit(physics, who(1), ImImpulse_new(0.0, 5.0, 0.0)) == 1, "one that is there");
+    var w: *ImPhysicsWorld = kiran_physics_world(physics);
+    w.step();
+    var s: ImBodyState;
+    var t, v = w.get_body_state(kiran_physics_body(physics, who(1)), &s);
+    var x: f64 = s.linear_velocity.x;
+    var y: f64 = s.linear_velocity.y;
+    assert(t == Ok && f64_abs(x - 0.1) < 0.000000001 && f64_abs(y - 2.5) < 0.000000001,
+      "is as much faster as its mass lets it be");
+    assert(kiran_physics_push(physics, who(999), ImForce_new(1.0, 0.0, 0.0)) == 0
+      && kiran_physics_hit(physics, who(999), ImImpulse_new(0.0, 1.0, 0.0)) == 0, "and nobody who isn't");
+    var one = kiran_physics_particle(physics, ImParticle_new(ImVec3_new(0.0, 10.0, 0.0), ImVec3_zero(), 5.0));
+    var two = kiran_physics_particle(physics, ImParticle_new(ImVec3_new(0.0, 10.0, 0.0), ImVec3_zero(), 5.0));
+    assert(one != two && w.particles.len == 2, "particles");
+}
+
+# rust src/physics.rs: raycast_miss, raycast_hit
+fn test_rays() {
+    test_group("rays");
+    anew();
+    var hit: KiranRayHit;
+    var from: ImVec3 = ImVec3_zero();
+    var right: ImVec3 = ImVec3_new(1.0, 0.0, 0.0);
+    assert(kiran_physics_raycast(physics, from, right, 100.0, &hit) == 0, "nobody is there");
+    var b: KiranBody;
+    var c: KiranCollider;
+    kiran_body_fixed(&b);
+    kiran_collider_ball(&c, 1.0);
+    body(1, &b, 10.0, 0.0, &c);
+    body(2, &b, 20.0, 0.0, &c);
+    assert(kiran_physics_raycast(physics, from, right, 100.0, &hit) == 1 && hit.entity == who(1) && hit.distance == 9.0,
+      "the first one");
+    assert(hit.point.x == 9.0 && hit.point.y == 0.0 && hit.normal.x == -1.0 && hit.normal.y == 0.0,
+      "where, and which way");
+    assert(kiran_physics_raycast(physics, from, right, 8.9, &hit) == 0, "not farther than it goes");
+    assert(kiran_physics_raycast(physics, from, ImVec3_new(-1.0, 0.0, 0.0), 100.0, &hit) == 0, "nor behind it");
+    # One that only impetus knows of.
+    var w: *ImPhysicsWorld = kiran_physics_world(physics);
+    var d: ImBodyDesc = ImBodyDesc_default();
+    d.body_type = IM_BODY_STATIC;
+    d.position = ImVec3_new(5.0, 0.0, 0.0);
+    var handle = w.add_body(d);
+    var t, v = w.add_collider(handle, ImColliderDesc_new(ImColliderShape_ball(1.0)));
+    assert(t == Ok && kiran_physics_raycast(physics, from, right, 100.0, &hit) == 0,
+      "one without an entity is in the way");
+    assert(kiran_physics_entity(physics, handle) == KIRAN_ENTITY_NONE && kiran_physics_count(physics) == 2,
+      "and isn't counted");
+}
+
+# Settings for the world.
+fn test_settings() {
+    test_group("settings");
+    var c: ImWorldConfig = ImWorldConfig_default();
+    c.gravity = ImVec3_new(0.0, -1.0, 0.0);
+    kiran_physics_drop(physics);
+    var t, v = kiran_physics_init(physics, &c, err);
+    var w: *ImPhysicsWorld = kiran_physics_world(physics);
+    var used: *ImWorldConfig = w.config();
+    assert(t == Ok && used.gravity.y == -1.0, "others");
+    c.timestep = 0.0;
+    var other: KiranPhysics;
+    t, v = kiran_physics_init(&other, &c, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && streq(kiran_error_text(err),
+        "impetus can't work with these settings for a world") == 1, "or none that work");
+}
+
+# Without memory, wherever it runs out, nothing is left, and what was there still is.
+fn test_memory() {
+    test_group("without memory");
+    kiran_physics_drop(physics);
+    var before = fl_live_count();
+    var right = 1;
+    var n = 0;
+    var t = Err;
+    while (t == Err && n < 100) {
+        fl_fail_after(n);
+        var u, v = kiran_physics_init(physics, 0, err);
+        t = u;
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (fl_live_count() == before); }
+        n = n + 1;
+    }
+    assert(right == 1 && n > 5 && t == Ok, "a world");
+    ball(1, 0.0, 0.0, 1.0);
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    var points: *f64 = triangle();
+    kiran_body_dynamic(&b);
+    kiran_body_place_init(&at, 3.0, 0.0, 0.0);
+    kiran_collider_ball(&c, 1.0);
+    n = 0;
+    t = Err;
+    while (t == Err && n < 100) {
+        fl_fail_after(n);
+        var u, v = kiran_physics_register(physics, who(700), &b, &at, &c, err);
+        t = u;
+        fl_fail_after(-1);
+        if (t == Err) {
+            right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_physics_count(physics) == 1);
+            right = right & (kiran_physics_world(physics).body_count() == 1);
+            right = right & (kiran_physics_body(physics, who(700)) == -1);
+        }
+        n = n + 1;
+    }
+    assert(right == 1 && n > 2 && t == Ok && kiran_physics_count(physics) == 2, "a body");
+    # A hull, up to where impetus begins: it can't do without memory there.
+    right = kiran_collider_hull(&c, points, 3);
+    var handle = kiran_physics_body(physics, who(1));
+    for (var k = 0; k < 5; k += 1) {
+        # The third time all is there but the second of the two that make sure of the room, and then the hull's own.
+        fl_fail_after(k - (k > 2));
+        var u, v = kiran_physics_register(physics, who(800), &b, &at, &c, err);
+        fl_fail_after(-1);
+        right = right & (u == Err) & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_physics_count(physics) == 2);
+    }
+    var u, v = kiran_physics_register(physics, who(800), &b, &at, &c, err);
+    assert(right == 1 && u == Ok && kiran_physics_count(physics) == 3 && kiran_physics_body(physics, who(1)) == handle,
+      "a hull");
+    kiran_collider_drop(&c);
+    kiran_physics_drop(physics);
+    assert(fl_live_count() == before, "and all of it comes back");
+}
+
+# All of them.
+fn test_bodies() {
+    test_words();
+    test_shapes();
+    test_sizes();
+    test_who();
+    test_refused();
+    test_push();
+    test_rays();
+    test_settings();
+    test_memory();
+}

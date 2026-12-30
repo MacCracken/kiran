@@ -1,0 +1,157 @@
+# steps.tcyr — bodies in a world, step by step, in three dimensions: all that ../physics/steps.cyr has, depth, turns around
+# every axis, and that a game goes the same way every time and everywhere.
+
+include "tests/physics/steps.cyr"
+
+# How fast a body turns around z, and how far it is turned when it is turned around nothing else.
+fn spin(v: *KiranVelocity): f64 { return v.angular[2]; }
+# See spin.
+fn set_spin(v: *KiranVelocity, x: f64): i64 {
+    v.angular[2] = x;
+    return 0;
+}
+# See spin.
+fn turned(p: *KiranBodyPlace): f64 {
+    var q: ImQuat = p.rotation;
+    return 2.0 * ganita_f64_atan2_cr(q.z, q.w);
+}
+# See spin.
+fn set_turned(p: *KiranBodyPlace, x: f64): i64 {
+    p.rotation = ImQuat_from_rotation_z(x);
+    return 0;
+}
+
+# Whether two numbers are the same but for what a step's rounding does.
+fn near(x: f64, y: f64): i64 { return f64_abs(x - y) < 0.000000001; }
+
+# rust src/physics.rs: physics_step_3d_gravity
+fn test_depth() {
+    test_group("the third dimension");
+    anew(0);
+    var b: KiranBody;
+    var c: KiranCollider;
+    kiran_body_dynamic(&b);
+    kiran_collider_ball(&c, 0.5);
+    var e = made(&b, 5.0, 20.0, &c);
+    var p: *KiranBodyPlace = place(e);
+    p.position[2] = -3.0;
+    steps(60);
+    p = place(e);
+    assert(f64_abs(p.position[1] - (20.0 - 9.81 * 1830.0 / 3600.0)) < 0.000000001 && p.position[0] == 5.0
+      && p.position[2] == -3.0, "what falls goes down only");
+    var v: *KiranVelocity = speed(e);
+    v.linear[2] = 6.0;
+    steps(30);
+    p = place(e);
+    assert(near(p.position[2], 0.0) == 1, "and forward when it is told to");
+    p.position[2] = 40.0;
+    steps(1);
+    p = place(e);
+    var hit: KiranRayHit;
+    var from: ImVec3 = ImVec3_new(5.0, p.position[1], 0.0);
+    assert(near(p.position[2], 40.1) == 1
+      && kiran_physics_raycast(physics(), from, ImVec3_new(0.0, 0.0, 1.0), 100.0, &hit) == 1 && hit.entity == e
+      && near(hit.distance, 39.6) == 1 && hit.normal.z == -1.0, "a place, as impetus has it");
+}
+
+# About each axis: a box turns by itself, and keeps its spin.
+fn test_free() {
+    test_group("turning freely");
+    var config: ImWorldConfig = ImWorldConfig_default();
+    config.gravity = ImVec3_zero();
+    anew(&config);
+    for (var axis = 0; axis < 3; axis += 1) {
+        var e = ball(IM_BODY_DYNAMIC, 5.0 * f64_from(axis), 0.0);
+        var v: *KiranVelocity = speed(e);
+        v.angular[axis] = 0.5;
+        steps(60);
+        var p: *KiranBodyPlace = place(e);
+        v = speed(e);
+        var q: f64[4];
+        for (var k = 0; k < 4; k += 1) { q[k] = _kiran_motion_of(p, v, 3 + k); }
+        # After a second, half the angle is 0.25: sin 0.24740395925452294, cos 0.96891242171064478.
+        var right = near(v.angular[axis], 0.5) == 1 && f64_abs(q[3] - 0.9689124217106448) < 0.00001;
+        for (var k = 0; k < 3; k += 1) {
+            var want: f64 = 0.0;
+            if (k == axis) { want = 0.24740395925452294; }
+            right = right && f64_abs(q[k] - want) < 0.00001;
+        }
+        assert(right, "a ball turns around each axis alike");
+    }
+    # A place that a game writes.
+    var e = ball(IM_BODY_DYNAMIC, 0.0, 20.0);
+    var p: *KiranBodyPlace = place(e);
+    assert(kiran_body_place_turn(p, 0.0, 3.0, 0.0, 90.0) == 1, "a quarter around y");
+    steps(1);
+    p = place(e);
+    var q: ImQuat = p.rotation;
+    assert(q.x == 0.0 && q.y == 0.7071067811865476 && q.z == 0.0 && q.w == 0.7071067811865476, "is taken over");
+    p.rotation = ImQuat_new(0.0, 0.0, -30.0, 40.0);
+    steps(1);
+    p = place(e);
+    q = p.rotation;
+    assert(q.x == 0.0 && q.y == 0.0 && q.z == -0.6 && q.w == 0.8, "one of any length counts as one of 1");
+    p.rotation = ImQuat_new(0.0, 0.0, 0.0, 0.0);
+    p.position[0] = 3.0;
+    assert(steps(1) == 1, "none is passed over");
+    p = place(e);
+    q = p.rotation;
+    assert(q.z == -0.6 && q.w == 0.8 && p.position[0] == 0.0, "with what comes with it");
+    assert(kiran_body_place_turn(p, 0.0, 0.0, 0.0, 90.0) == 0 && kiran_body_place_turn(p, 1.0, 0.0, 0.0, F64_NAN) == 0,
+      "and there is none without an axis or a number");
+    q = p.rotation;
+    assert(q.w == 1.0 && q.x == 0.0, "then it isn't turned");
+}
+
+# A box that is hit beside its middle, in depth.
+fn test_hit() {
+    test_group("hit in depth");
+    var config: ImWorldConfig = ImWorldConfig_default();
+    config.gravity = ImVec3_zero();
+    anew(&config);
+    var e = box(IM_BODY_DYNAMIC, 0.0, 0.0, 0.5, 0.5);      # a cube of 1 m and 1 kg: 1/6 kg m² around each axis
+    kiran_physics_hit(physics(), e, ImImpulse_at_point(0.0, 0.0, 0.5, 0.0, 0.25, 0.0));
+    steps(1);
+    var v: *KiranVelocity = speed(e);
+    assert(near(v.linear[2], 0.5) == 1 && near(v.angular[0], 0.75) == 1 && v.angular[1] == 0.0 && v.angular[2] == 0.0,
+      "above the middle it tips back");
+    # A quarter turn around y: what was its front looks to the side now.
+    var p: *KiranBodyPlace = place(e);
+    kiran_body_place_turn(p, 0.0, 1.0, 0.0, 45.0);
+    v = speed(e);
+    for (var k = 0; k < 3; k += 1) {
+        v.linear[k] = 0.0;
+        v.angular[k] = 0.0;
+        p.position[k] = 0.0;
+    }
+    steps(1);
+    var hit: KiranRayHit;
+    var there = kiran_physics_raycast(physics(), ImVec3_new(-5.0, 0.0, 0.0), ImVec3_new(1.0, 0.0, 0.0), 50.0, &hit);
+    assert(there == 1 && near(hit.distance, 5.0 - 0.7071067811865476) == 1, "and a turned one is met at its edge");
+}
+
+# The same bits.
+fn test_again() {
+    test_group("again");
+    var one = pile(0);
+    assert(one == pile(0), "the same world goes the same way");
+    assert(one == pile(1), "in whatever order its bodies came");
+    assert(one == -4060486519717005326, "the same bits on every target");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_steps();
+    test_depth();
+    test_free();
+    test_hit();
+    test_again();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

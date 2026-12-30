@@ -1,0 +1,78 @@
+# outlines.tcyr — where colliders are in three dimensions, for an editor.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+
+# The world's KiranPhysics.
+fn physics(): *KiranPhysics { return kiran_resource_mut<KiranPhysics>(world); }
+
+# A new entity with a fixed body at (x, y, z), turned around an axis by so many degrees.
+fn made(x: f64, y: f64, z: f64, a: *f64, degrees: f64, c: *KiranCollider): i64 {
+    var t, e = kiran_spawn(world, err);
+    var b: KiranBody;
+    var at: KiranBodyPlace;
+    kiran_body_fixed(&b);
+    kiran_body_place_init(&at, x, y, z);
+    if (degrees != 0.0) { kiran_body_place_turn(&at, a[0], a[1], a[2], degrees); }
+    kiran_physics_register(physics(), e, &b, &at, c, err);
+    kiran_set(world, e, c, err);
+    return e;
+}
+
+# An axis.
+fn axis(x: f64, y: f64, z: f64): *f64 {
+    var a: *f64 = _kiran_f64s(alloc(24));
+    a[0] = x;
+    a[1] = y;
+    a[2] = z;
+    return a;
+}
+
+# Whether the outline is at this place.
+fn at(o: *KiranOutline, x: f64, y: f64, z: f64): i64 {
+    return o.place.position[0] == x && o.place.position[1] == y && o.place.position[2] == z;
+}
+
+# Every shape, each beside its body.
+fn test_outlines() {
+    test_group("outlines");
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_physics_start(world, 0, err);
+    var c: KiranCollider;
+    var o: KiranOutline;
+    kiran_collider_ball(&c, 2.0);
+    kiran_collider_offset(&c, 1.0, 0.0, 0.0);
+    var ball = made(5.0, 10.0, 1.0, axis(0.0, 0.0, 0.0), 0.0, &c);
+    assert(kiran_physics_outline(physics(), world, ball, &o) == 1 && o.entity == ball && o.shape.kind == IM_SHAPE_BALL
+      && o.shape.radius == 2.0 && at(&o, 6.0, 10.0, 1.0) == 1, "one that isn't turned");
+    kiran_collider_box(&c, 2.0, 3.0, 4.0);
+    kiran_collider_offset(&c, 1.0, 2.0, 3.0);
+    kiran_collider_size(&c, 1.0, 1.0, 2.0);
+    var box = made(0.0, 0.0, 0.0, axis(0.0, 5.0, 0.0), 90.0, &c);
+    var right = kiran_physics_outline(physics(), world, box, &o);
+    var h: ImVec3 = o.shape.half_extents;
+    var q: ImQuat = o.place.rotation;
+    assert(right == 1 && o.shape.kind == IM_SHAPE_BOX && h.z == 8.0 && at(&o, 6.0, 2.0, -1.0) == 1,
+      "a quarter around y");
+    assert(q.y == 0.7071067811865476 && q.w == 0.7071067811865476, "and it says how it is turned");
+    var both = made(1.0, 1.0, 1.0, axis(1.0, 1.0, 1.0), 120.0, &c);
+    assert(kiran_physics_outline(physics(), world, both, &o) == 1 && at(&o, 7.0, 2.0, 3.0) == 1, "around all three");
+    var list = 0;
+    t, list = kiran_physics_outlines(physics(), world, default_alloc(), err);
+    assert(t == Ok && vec_len(list) == 3, "all there are");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_outlines();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -13,12 +13,12 @@ cyrius test                              # tests/*.tcyr
 
 ## Layout
 
-- `src/` — the library, and `main.cyr`, where the program begins. `[lib]` in `cyrius.cyml` names the core's modules in their order, from the first one on, and `[lib.physics]` those of the bundle for physics.
-- `dist/` — the bundles, as games list them: `kiran.cyr`, the core, and `kiran-physics.cyr`. `cyrius distlib --all` writes them, and then says that the second doesn't compile: it tries it without the core and impetus. The gate `dist` builds a program with all of them.
-- `tests/` — the suites (`.tcyr`), benchmarks (`.bcyr`) and fuzzers (`.fcyr`), what the program says (`program.txt`), and the scenes for that. `tests/logging/` is compiled with logging, `tests/physics/` with impetus and the bundle for physics, and `tests/physics_logging/` with both; the `test.cyml` in each says so.
+- `src/` — the library, and `main.cyr`, where the program begins. `[lib]` in `cyrius.cyml` names the core's modules in their order, from the first one on, and `[lib.physics]` and `[lib.physics-3d]` those of the two bundles for physics.
+- `dist/` — the bundles, as games list them: `kiran.cyr`, the core, and `kiran-physics.cyr` or `kiran-physics-3d.cyr`. `cyrius distlib --all` writes them, and then says that those for physics don't compile: it tries them without the core and impetus. The gate `dist` builds a program with all of them.
+- `tests/` — the suites (`.tcyr`), benchmarks (`.bcyr`) and fuzzers (`.fcyr`), what the program says (`program.txt`), and the scenes for that. `tests/logging/` is compiled with logging, `tests/physics/` with impetus and the bundle for physics in 2D, `tests/physics_3d/` with those for 3D, and `tests/physics_logging/` with physics and logging; the `test.cyml` in each says so.
 - `programs/kiran.cyr` — what the program does. It is in no bundle, so no game carries it.
 - `rust-old/` — the crate 1.1.0, frozen. It says which features there are. It is not a reference for values: those come from exact mathematics and cited sources ([ADR 006](../adr/006-one-error-limit.md)).
-- `lib/` — what `cyrius deps --features physics` vendors. Never edited. The program itself needs only what `cyrius deps` brings.
+- `lib/` — what `cyrius deps --features physics,physics-3d` vendors. Never edited. The program itself needs only what `cyrius deps` brings.
 - `scripts/port-fit.py` — whether a set of features fits in one program.
 
 ## A function, from Rust to Cyrius
