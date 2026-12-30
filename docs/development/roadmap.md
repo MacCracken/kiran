@@ -132,6 +132,9 @@ never stopped.
 - [ ] **More water for the same time** — 500 drops are what a game at 60 frames a second can have on one core
       ([ADR 014](../adr/014-taps-and-things-that-float.md)). pravash has other methods, with a grid or by columns, that
       take fewer steps for a lake.
+- [ ] **People who see walls and crates** — stepping aside knows only of other people, and a crate in the way isn't walked
+      around ([ADR 015](../adr/015-people-who-walk.md)). raasta steers single walkers past obstacles, and finds ways anew
+      when a map has changed.
 - [ ] **What floats, by its real shape** — a hull floats as the box around it, and water that hits a bow doesn't turn
       the boat.
 

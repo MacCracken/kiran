@@ -30,6 +30,8 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 14 | In a 2D game, may the third number of a body's place be a layer? 1.1.0 sets it back to 0 with each step | 2026-12-29: yes, it stays as the game has it (C82) |
 | 15 | 1.1.0's taps only count their drops, and its floating things only calculate their lift. Does the port do more? | 2026-12-29: yes, now. Taps pour by themselves, and water lifts and slows bodies by itself ([ADR 014](../adr/014-taps-and-things-that-float.md), C84, C85) |
 | 16 | Does a thing that floats push the water? | 2026-12-29: yes, so that it splashes and makes waves; a game can turn that off for each body |
+| 17 | 1.1.0 only says which way somebody with a path should go. Does the port let them walk? | 2026-12-29: yes, by themselves; with a body they are pushed along and stop at walls ([ADR 015](../adr/015-people-who-walk.md), C86) |
+| 18 | Do two who walk toward each other step aside? | 2026-12-29: yes, and it can be turned off for each |
 
 ## Port progress
 
@@ -63,7 +65,21 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **6.1 Physics in 2D** | done 2026-12-29 |
 | **6.2 Physics in 3D** | done 2026-12-29 |
 | **6.3 Fluids** | done 2026-12-29 |
-| 6.4, M7 to M11 | — |
+| **6.4 Navigation** | done 2026-12-29 |
+| M7 to M11 | — |
+
+### Phase 6.4, 2026-12-29
+
+People who go somewhere, on raasta 2.1.0: `dist/kiran-navigation.cyr`, and `dist/kiran-navigation-bodies.cyr` for those who have a body, behind either kind of physics. With it M6 is complete.
+
+- **Who goes where** (`nav.cyr`): a `KiranNavAgent` with 1.1.0's functions. A point is reached by the exact distance (C58), and the way there is raasta's.
+- **Walking** (`walk.cyr`): `kiran_nav_go_over_grid` and `kiran_nav_go_over_mesh` send somebody from where they are, and `kiran_nav_walk` lets everybody walk. They stop at each point on the way however long a frame is, step aside for each other, make way when they stand, and go back afterwards. Of 47 who are sent to one place all come to rest around it.
+- **With a body** (`walk_bodies.cyr`): walls stop them, they push crates, and a blow carries them off for a while.
+- **How it is simple** is in [ADR 015](../adr/015-people-who-walk.md): stepping aside knows of no walls, and nobody walks around a crate that has been pushed into the way.
+- **Against the oracle**: whether a point is reached and how fast to go, over all numbers that there are: 24,011 answers, none wrong. Both references know now that a point nearer than 2^-23 counts as reached, as raasta documents it.
+- **A gap in raasta** (plan §9, L32): nothing public puts a point into a `RaastaBuf`.
+- **Tests**: 74 suites with 3,492 checks now, with all 12 Rust tests of this phase; four more there were of raasta's own types, which are not carried. Two more fuzzers with 100 worlds each, and 3,200 more once: ships, walls, people who are moved about, and too little memory. They found that a speed without an end went nowhere. 410 mistakes on purpose: 117 were left, about twenty of them gaps in the tests, now closed, and closing one of these showed a real mistake: who waited beside a place that was taken never went there. The others change nothing that can be seen, or the oracle and the fuzzers catch them. The suites say the same, line for line, on a real Windows and on a real ARM machine.
+- **Speed**: a hundred people who meet nobody take 94 µs in a frame, and 490 µs close together. A step of one takes 68 ns. A way over 20 by 20 cells takes 8 µs, over 50 by 50 22 µs, and the field for all of 20 by 20 cells 69 µs; those three are raasta's own.
 
 ### Phase 6.3, 2026-12-29
 
@@ -369,13 +385,14 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-69 suites with 3,339 checks, the answers to the oracle, 18 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+74 suites with 3,492 checks, the answers to the oracle, 20 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
 - **hisab** 3.6.0, the whole bundle
 - **impetus** 2.1.0 for physics, one of its two bundles
 - **pravash** 2.2.0 for fluids
+- **raasta** 2.1.0 for navigation
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

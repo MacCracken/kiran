@@ -1,0 +1,35 @@
+# walkers.tcyr — people who walk as bodies in two dimensions, seen from above: all that walkers.cyr has.
+
+include "tests/nav_bodies/walkers.cyr"
+
+# The ground.
+const GROUND = 0;                                          # KIRAN_GROUND_XY
+
+# A place on it.
+fn stand_at(at: *KiranBodyPlace, x: f64, y: f64): i64 { return kiran_body_place_init(at, x, y, 0.0); }
+# There is nothing else in a world.
+fn more(): i64 { return 0; }
+
+# Bodies here have no z to walk on.
+fn test_flat() {
+    test_group("the ground of a flat world");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_nav_start(w, KIRAN_GROUND_XZ, err);
+    t, v = kiran_nav_carry(w, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT
+      && streq(kiran_error_text(err), "bodies in two dimensions walk on x and y") == 1, "is x and y");
+    kiran_world_free(w);
+}
+
+# The harness.
+fn main() {
+    test_all();
+    test_flat();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

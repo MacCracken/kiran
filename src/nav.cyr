@@ -1,0 +1,245 @@
+# nav.cyr — who goes somewhere: a path, how near is near enough, and the way to go from here. The ways themselves are
+# raasta's, over a RaastaNavGrid or a RaastaNavMesh. walk.cyr lets everybody walk.
+#
+#     var guard: KiranNavAgent;
+#     kiran_nav_agent_init(&guard, 1.5);
+#     kiran_set(world, e, &guard, &err)?;
+#     kiran_nav_start(world, KIRAN_GROUND_XZ, &err)?;
+#     kiran_nav_go_over_grid(world, e, &grid, 12.0, 4.5, &err)?;           # 1 when there is a way
+#     ...
+#     while (kiran_clock_consume(clock) == 1) { kiran_nav_walk(world, 1.0 / 60.0, &err)?; }
+
+# Somebody who goes along `path`, HVec2f records on the ground, at `max_speed` metres a second at the most. A point of
+# it is reached within `arrival_radius`, and `path_index` is the one that comes next. `arrived` says that there is
+# nowhere to go.
+#
+# `radius` is half as wide as they are: others who have one step aside for them, and they for others. With 0, as at
+# first, nobody does. `grip` is for a body: how quickly it can change its speed, in metres a second for each second.
+# `velocity` is how fast they went over the ground in the last kiran_nav_walk, and which way: for whoever turns them
+# that way, or lets them swing their legs.
+#
+# `aside` says that they have stepped aside from where they had arrived, and `stuck` for how many seconds they have
+# hardly moved although they want to. `kept` and `place` are where a walk has left
+# them, `place` without any error.
+# rust src/nav.rs: NavAgent
+struct KiranNavAgent {
+    max_speed: f32; arrival_radius: f32; radius: f32; grip: f32; velocity: HVec2f;
+    path: RaastaBuf; path_index; arrived: bool; aside: bool; stuck: f64; kept: HVec2f; place: i64[70];
+}
+
+# The path in it.
+#inline
+fn _kiran_nav_path(a: *KiranNavAgent): *RaastaBuf {
+    var at = a;
+    return at + offsetof(KiranNavAgent, path);
+}
+
+# Point k of the path.
+#inline
+fn _kiran_nav_point(a: *KiranNavAgent, k): *HVec2f { return a.path.ptr + k * sizeof(HVec2f); }
+
+# Gives the path back.
+fn kiran_nav_agent_drop(a: *KiranNavAgent): i64 { return raasta_buf_drop(_kiran_nav_path(a)); }
+
+# A component.
+impl KiranComponent for KiranNavAgent {
+    # Its name.
+    fn component_name(self): cstring { return "KiranNavAgent"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_nav_agent_drop; }
+}
+
+# Somebody who stands, and can go this fast.
+# rust src/nav.rs: NavAgent::new
+fn kiran_nav_agent_init(a: *KiranNavAgent, max_speed: f32): i64 {
+    memset(a, 0, sizeof(KiranNavAgent));
+    a.max_speed = max_speed;
+    a.arrival_radius = 0.5;
+    a.grip = 10.0;
+    a.arrived = true;
+    return raasta_buf_init(_kiran_nav_path(a), 0);
+}
+
+# Sends them along the n points at `points`, HVec2f records, in place of the path that they had. Without a point they
+# stand. `Err` for a point that is nowhere, at which nobody can arrive, or without memory; then nothing has changed.
+# rust src/nav.rs: NavAgent::set_path
+fn kiran_nav_agent_set_path(a: *KiranNavAgent, points: *HVec2f, n, err: *KiranError): Result {
+    for (var i = 0; i < n; i += 1) {
+        var one: *HVec2f = points + i;
+        if (f64_is_finite(f32_to(one.x) + f32_to(one.y)) == 0) {
+            return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a path to a point that is nowhere");
+        }
+    }
+    var path: RaastaBuf;
+    raasta_buf_init(&path, 0);
+    if (n > 0) {
+        # UPSTREAM(L32) — raasta gives its lists out as RaastaBufs, but has no public call that puts something into
+        # one.
+        if (_raasta_buf_append(&path, points, n, sizeof(HVec2f)) != RAASTA_ERR_NONE) { return _kiran_fail_memory(err); }
+    }
+    _kiran_nav_take(a, &path);
+    return Ok(0);
+}
+
+# Sends them along a path that is made already, which is theirs from then on.
+fn _kiran_nav_take(a: *KiranNavAgent, path: *RaastaBuf): i64 {
+    raasta_buf_drop(_kiran_nav_path(a));
+    a.path = *path;
+    a.path_index = 0;
+    a.arrived = path.len == 0;
+    a.aside = false;
+    a.stuck = 0.0;
+    return 0;
+}
+
+# Lets them stand where they are, without a path.
+# rust src/nav.rs: NavAgent::stop
+fn kiran_nav_agent_stop(a: *KiranNavAgent): i64 {
+    var none: RaastaBuf;
+    raasta_buf_init(&none, 0);
+    return _kiran_nav_take(a, &none);
+}
+
+# The point that they go to, into `out`. Returns 1, or 0 when there is none.
+# rust src/nav.rs: NavAgent::current_target
+#must_use
+fn kiran_nav_agent_target(a: *KiranNavAgent, out: *HVec2f): i64 {
+    if (kiran_nav_agent_remaining(a) == 0) { return 0; }
+    *out = *_kiran_nav_point(a, a.path_index);
+    return 1;
+}
+
+# How many points are still to come.
+# rust src/nav.rs: NavAgent::remaining_waypoints
+#must_use
+fn kiran_nav_agent_remaining(a: *KiranNavAgent): i64 {
+    if (a.arrived || a.path_index >= a.path.len) { return 0; }
+    return a.path.len - a.path_index;
+}
+
+# Whether `at` is no farther from `to` than the radius, by their exact distance.
+#must_use
+fn _kiran_nav_within(at: *HVec2f, to: *HVec2f, radius: f32): i64 {
+    var dx: f64 = f32_to(to.x) - f32_to(at.x);
+    var dy: f64 = f32_to(to.y) - f32_to(at.y);
+    var far: f64 = dx * dx + dy * dy;
+    var most: f64 = f32_to(radius) * f32_to(radius);
+    # Each of the two is within 2^-51 of itself, so mostly this tells.
+    var hair: f64 = far * 0.0000000000000017763568394002505;                     # 2^-49
+    if (far + hair < most) { return 1; }
+    if (far - hair > most) { return 0; }
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    _kiran_nav_square(&s, to.x, at.x);
+    _kiran_nav_square(&s, to.y, at.y);
+    _kiran_sum_products_add(&s, 0.0 - radius, radius);
+    return _kiran_sum_products_sign(&s) <= 0;
+}
+
+# Adds (a - b)² to a sum.
+fn _kiran_nav_square(s: *KiranSumProducts, a: f32, b: f32): i64 {
+    _kiran_sum_products_add(s, a, a);
+    _kiran_sum_products_add(s, b, b);
+    _kiran_sum_products_add(s, 0.0 - a, b);
+    return _kiran_sum_products_add(s, 0.0 - a, b);
+}
+
+# Whether `at` is so near to `to` that raasta sees no way between them any more.
+#must_use
+fn _kiran_nav_there(at: *HVec2f, to: *HVec2f): i64 {
+    var dx: f64 = f32_to(to.x) - f32_to(at.x);
+    var dy: f64 = f32_to(to.y) - f32_to(at.y);
+    return f64_sqrt(dx * dx + dy * dy) < 0.00000011920928955078125;            # 2^-23
+}
+
+# The velocity from `at` to `to`, into `out`: at full speed, or for the last point slower within four radii of it, in
+# proportion to how far it is.
+fn _kiran_nav_steer(a: *KiranNavAgent, at: *HVec2f, to: *HVec2f, last, out: *RaastaSteerOutput): i64 {
+    var b: RaastaSteerBehavior;
+    var from: HVec2f = *at;
+    var goal: HVec2f = *to;
+    var wide: f32 = f32_from(f64_abs(f32_to(a.arrival_radius)));
+    raasta_steer_output_default(out);
+    if (last == 0) { raasta_steer_behavior_seek(&b, &goal); } else {
+        if (f32_to(wide) > 80000000000000000000000000000000000000.0) {
+            # Four times that is no f32. All of it 16 times as small is the same way at the same speed.
+            from.x = from.x * 0.0625;
+            from.y = from.y * 0.0625;
+            goal.x = goal.x * 0.0625;
+            goal.y = goal.y * 0.0625;
+            wide = wide * 0.0625;
+        }
+        raasta_steer_behavior_arrive(&b, &goal, wide * 4.0);
+    }
+    return raasta_compute_steer(&b, &from, a.max_speed, out);
+}
+
+# Tells of a place that is none.
+fn _kiran_nav_nowhere(at: *HVec2f): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::nav", "nobody can go from a place that is no number");
+    _kiran_event_f64(&e, "x", f32_to(at.x));
+    _kiran_event_f64(&e, "y", f32_to(at.y));
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Says how fast to go and which way from `at`, into `out`, and takes note of each point of the path that is reached:
+# also of several at once. It is no velocity for whoever has arrived, and for a place that is no number, which reaches
+# nothing. Returns whether they are still on their way. kiran_nav_walk asks this for everybody; it is for a game that
+# moves somebody itself.
+# rust src/nav.rs: NavAgent::step
+fn kiran_nav_agent_step(a: *KiranNavAgent, at: *HVec2f, out: *RaastaSteerOutput): i64 {
+    raasta_steer_output_default(out);
+    if (a.arrived) { return 0; }
+    if (f64_is_finite(f32_to(at.x) + f32_to(at.y) + f32_to(a.arrival_radius)) == 0) {
+        _kiran_nav_nowhere(at);
+        return 1;
+    }
+    while (a.path_index < a.path.len) {
+        var to: *HVec2f = _kiran_nav_point(a, a.path_index);
+        if (_kiran_nav_within(at, to, a.arrival_radius) == 0 && _kiran_nav_there(at, to) == 0) {
+            _kiran_nav_steer(a, at, to, a.path_index == a.path.len - 1, out);
+            return 1;
+        }
+        a.path_index = a.path_index + 1;
+    }
+    a.arrived = true;
+    return 0;
+}
+
+# Sends an entity over a grid, from the cell `start` to the cell `goal`, by the middles of the cells between. `Ok`
+# with 1; or with 0 when there is no way, or when it has no KiranNavAgent, and then it goes on as before. `Err`
+# without memory. kiran_nav_go_over_grid begins where the entity is.
+# rust src/nav.rs: request_grid_path
+fn kiran_nav_request_grid(w: *KiranWorld, entity, grid: *RaastaNavGrid, start: *RaastaGridPos, goal: *RaastaGridPos,
+  err: *KiranError): Result {
+    var a: *KiranNavAgent = kiran_get<KiranNavAgent>(w, entity);
+    if (a == 0) { return Ok(0); }
+    var path: RaastaBuf;
+    if (_kiran_nav_cells(grid, start, goal, &path) == 0) { return _kiran_fail_memory(err); }
+    if (path.len == 0) { return Ok(0); }
+    _kiran_nav_take(a, &path);
+    return Ok(1);
+}
+
+# The middles of the cells of a cheapest way over a grid, into `path`, which is new: none when there is no way.
+# Returns 1, or 0 without memory.
+#must_use
+fn _kiran_nav_cells(grid: *RaastaNavGrid, start: *RaastaGridPos, goal: *RaastaGridPos, path: *RaastaBuf): i64 {
+    var cells: RaastaBuf;
+    raasta_buf_init(&cells, 0);
+    raasta_buf_init(path, 0);
+    var e = raasta_nav_grid_find_path(grid, start, goal, &cells, 0);
+    for (var k = 0; k < cells.len && e == RAASTA_ERR_NONE; k += 1) {
+        var middle: HVec2f;
+        raasta_nav_grid_grid_to_world(grid, cells.ptr + k * sizeof(RaastaGridPos), &middle);
+        e = _raasta_buf_append(path, &middle, 1, sizeof(HVec2f));
+    }
+    raasta_buf_drop(&cells);
+    if (e == RAASTA_ERR_NONE) { return 1; }
+    raasta_buf_drop(path);
+    return 0;
+}

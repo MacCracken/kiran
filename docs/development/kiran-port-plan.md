@@ -256,7 +256,8 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-physics`, `kiran-physics-3d` | `physics`, `physics-3d` | the core, and impetus, or its bundle impetus-3d |
 | `kiran-fluids` | `fluids` | the core, and pravash |
 | `kiran-fluid-bodies` | new: things that float | `kiran-fluids`, and `kiran-physics` or `kiran-physics-3d` |
-| `kiran-navigation` | `navigation` | raasta |
+| `kiran-navigation` | `navigation` | the core, and raasta |
+| `kiran-navigation-bodies` | new: people who walk as bodies | `kiran-navigation`, and `kiran-physics` or `kiran-physics-3d` |
 | `kiran-audio` (with acoustics) | `audio` | dhvani, naad, shravan, goonj, garjan, ghurni; for these abaco and sankoch |
 | `kiran-voice` | `voice` | svara, shabda, prani; for these naad, goonj, varna, shabdakosh |
 | `kiran-media` | `media` | nothing (D15) |
@@ -380,7 +381,7 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **6.1 Physics in 2D** (2026-12-29): bodies, what they collide with, a step that takes over what the game writes and tells who has met and parted, rays, and outlines for an editor. A body from a scene is where its entity is in the world, turned and as large ([ADR 013](../adr/013-bodies-from-a-scene.md)). The second bundle, `dist/kiran-physics.cyr`. *C5, C53, C54, C73, C81, C82*
 - [x] **6.2 Physics in 3D** (2026-12-29), where bodies turn freely: `dist/kiran-physics-3d.cyr`, on impetus's other bundle. What differs between two dimensions and three is in `motion_2d.cyr` and `motion_3d.cyr`, and `body_spot_2d.cyr` and `body_spot_3d.cyr`; all else is shared, and so are the suites. *C83*
 - [x] **6.3 Fluids** (2026-12-29): `dist/kiran-fluids.cyr`, water, and taps that pour into it; and `dist/kiran-fluid-bodies.cyr`, by which bodies float in it, for either kind of physics ([ADR 014](../adr/014-taps-and-things-that-float.md)). *C10, C29, C71, C84, C85*
-- [ ] **6.4 Navigation**, on the raasta that is tagged by then. *C58, C68, C75*
+- [x] **6.4 Navigation** (2026-12-29), on raasta 2.1.0: `dist/kiran-navigation.cyr`, ways, and people who walk them and step aside for each other; and `dist/kiran-navigation-bodies.cyr`, by which they walk as bodies, for either kind of physics ([ADR 015](../adr/015-people-who-walk.md)). *C58, C68, C75, C86*
 
 ### M7 — Sound (924 lines, 72 tests)
 
@@ -480,6 +481,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L29 | cyrius | `cyrius distlib` tries each bundle by itself, so one that builds on another of the same library can't pass: it writes `dist/kiran-physics.cyr`, says that it does not compile, and ends with 1. bhava has the same with its `store`. A line in the manifest that names what a bundle is tried with would do. `--check` is right, and `scripts/gates.sh` builds a program with all of them | nothing | not filed: it is the tool's, so it is for the discussion of L4 |
 | L30 | pravash | A step for water with air above it. In `PvSphSolver.step` a drop that is thinner than water at rest has a pressure below 0 and pulls the others, so that the drops of a tap pull each other up to 50 m/s. A setting that ends the pressure at 0 would do. `_kiran_fluid_free_step` is the same step with that, made of pravash's private parts, and as fast | nothing | not filed; the maintainer decides when |
 | L31 | pravash | Walls that count. To the solver a wall is empty space, so drops crowd at it, and a pool settles by one or two rows of drops. Drops in the wall, or a density that knows of it (Akinci and others, 2012), would do | nothing | not filed; the maintainer decides when |
+| L32 | raasta | A public call that appends to a `RaastaBuf`. raasta gives its lists out as these and takes them back, but puts something into one only by the private `_raasta_buf_append`, which kiran uses for paths | nothing | not filed; the maintainer decides when |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

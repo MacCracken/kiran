@@ -1,0 +1,268 @@
+# walkers.cyr — people who walk as bodies, for walkers.tcyr here and in ../nav_bodies_3d: they arrive, stop at walls,
+# push crates, are knocked about, and pass each other. A suite says itself which ground it is (GROUND), where on it
+# and how high somebody stands (stand_at), and how a body is anything else (more).
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var physics: *KiranPhysics = 0;
+var state: *ImBodyState = 0;                               # how impetus has the body that was looked at
+
+# How long a step is.
+const TICK = 0.016666666666666666;
+
+# A new world in which people walk as bodies.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    var c: ImWorldConfig = ImWorldConfig_default();
+    if (GROUND == KIRAN_GROUND_XY) { c.gravity = ImVec3_new(0.0, 0.0, 0.0); }
+    t, v = kiran_physics_start(world, &c, err);
+    var a = t == Ok;
+    t, v = kiran_nav_start(world, GROUND, err);
+    a = a && t == Ok;
+    t, v = kiran_nav_carry(world, err);
+    physics = kiran_resource_mut<KiranPhysics>(world);
+    assert(a == 1 && t == Ok, "a world to walk in");
+    more();
+    return 0;
+}
+
+# A crate or a wall at (x, y) of the ground, this large from its middle. Returns its entity.
+fn crate(x: f64, y: f64, wide: f64, long: f64, moves): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    if (moves == 1) { kiran_body_dynamic(&b); } else { kiran_body_fixed(&b); }
+    if (GROUND == KIRAN_GROUND_XY) { kiran_collider_box(&c, wide, long, 0.5); } else {
+        kiran_collider_box(&c, wide, 0.5, long);
+    }
+    kiran_collider_mass(&c, 20.0);
+    stand_at(&at, x, y);
+    t, v = kiran_physics_register(physics, e, &b, &at, &c, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return e;
+}
+
+# Somebody at (x, y) of the ground who goes to (gx, gy) at 1.5 m/s. `kind` is what sort of a body they have.
+fn person(x: f64, y: f64, gx: f32, gy: f32, kind): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_dynamic(&b);
+    if (kind == IM_BODY_STATIC) { kiran_body_fixed(&b); }
+    if (kind == IM_BODY_KINEMATIC) { kiran_body_kinematic(&b); }
+    if (GROUND == KIRAN_GROUND_XY) { kiran_collider_ball(&c, 0.3); } else { kiran_collider_capsule(&c, 0.2, 0.3); }
+    kiran_collider_mass(&c, 70.0);
+    kiran_nav_walker(&b, &c);
+    stand_at(&at, x, y);
+    t, v = kiran_physics_register(physics, e, &b, &at, &c, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    t, v = kiran_set(world, e, &at, err);
+    var a: KiranNavAgent;
+    var to: HVec2f;
+    kiran_nav_agent_init(&a, 1.5);
+    a.radius = 0.35;
+    a.arrival_radius = 0.1;
+    to.x = gx;
+    to.y = gy;
+    t, v = kiran_nav_agent_set_path(&a, &to, 1, err);
+    t, v = kiran_set(world, e, &a, err);
+    return e;
+}
+
+# The agent of an entity.
+fn agent(e): *KiranNavAgent { return kiran_get<KiranNavAgent>(world, e); }
+# Looks at a body.
+fn look(e): i64 {
+    var t, v = kiran_physics_world(physics).get_body_state(kiran_physics_body(physics, e), state);
+    return t == Ok;
+}
+# Where it is: the first number of the ground.
+fn px(e): f64 {
+    look(e);
+    return state.position.x;
+}
+# And the second.
+fn py(e): f64 {
+    look(e);
+    if (GROUND == KIRAN_GROUND_XY) { return state.position.y; }
+    return state.position.z;
+}
+# Gives it a blow: so much faster along the second number.
+fn blow(e, by: f64): i64 {
+    look(e);
+    if (GROUND == KIRAN_GROUND_XY) { state.linear_velocity.y = by; } else { state.linear_velocity.z = by; }
+    var t, v = kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
+    return t == Ok;
+}
+# How far apart two are.
+fn apart(a, b): f64 { return f64_sqrt((px(a) - px(b)) * (px(a) - px(b)) + (py(a) - py(b)) * (py(a) - py(b))); }
+
+# Lets the world go on. Returns how many are on their way afterwards, or -1.
+fn go(steps): i64 {
+    var on = 0;
+    for (var i = 0; i < steps; i += 1) {
+        var t, v = kiran_nav_walk(world, TICK, err);
+        if (t == Err) { return -1; }
+        on = v;
+        t, v = kiran_physics_step(world, err);
+        if (t == Err) { return -1; }
+    }
+    return on;
+}
+
+# Whether two numbers are this near.
+fn near(a: f64, b: f64, by: f64): i64 { return f64_abs(a - b) <= by; }
+
+# To a place, from a standing start.
+fn test_there() {
+    test_group("as a body");
+    new_world();
+    var e = person(0.0, 0.0, 3.0, 0.0, IM_BODY_DYNAMIC);
+    go(1);
+    look(e);
+    assert(near(state.linear_velocity.x, 10.0 * TICK, 0.000001)
+      && near(f32_to(agent(e).velocity.x), 10.0 * TICK, 0.000001),
+      "they gather speed by their grip");
+    go(60);
+    look(e);
+    assert(near(state.linear_velocity.x, 1.5, 0.01) && px(e) > 1.2 && px(e) < 1.5, "and then walk");
+    var on = go(150);
+    look(e);
+    assert(on == 0 && agent(e).arrived == true && near(px(e), 3.0, 0.11) && near(state.linear_velocity.x, 0.0, 0.01),
+      "there");
+    var x: f64 = px(e);
+    go(60);
+    assert(near(px(e), x, 0.001), "where they stay");
+    agent(e).grip = f32_from(F64_INFINITY);
+    var to: HVec2f;
+    to.x = 0.0;
+    to.y = 0.0;
+    var t, v = kiran_nav_agent_set_path(agent(e), &to, 1, err);
+    go(1);
+    look(e);
+    assert(near(state.linear_velocity.x, -1.5, 0.01), "with no end to it at once");
+    agent(e).grip = f32_from(F64_NAN);
+    kiran_nav_agent_stop(agent(e));
+    go(3);
+    look(e);
+    assert(near(state.linear_velocity.x, -1.5, 0.05), "and without any they slide on");
+}
+
+# A wall, a crate and a blow.
+fn test_stopped() {
+    test_group("walls, crates and blows");
+    new_world();
+    crate(2.0, 0.0, 0.5, 2.0, 0);
+    var e = person(0.0, 0.0, 4.0, 0.0, IM_BODY_DYNAMIC);
+    var on = go(240);
+    assert(on == 1 && px(e) > 1.0 && px(e) < 1.25 && agent(e).arrived == false, "nobody walks through a wall");
+    new_world();
+    var box = crate(2.0, 0.0, 0.2, 0.2, 1);
+    e = person(0.0, 0.0, 4.0, 0.0, IM_BODY_DYNAMIC);
+    go(300);
+    assert(agent(e).arrived == true && f64_abs(px(box) - 2.0) + f64_abs(py(box)) > 0.3, "a crate is pushed away");
+    new_world();
+    e = person(0.0, 0.0, 6.0, 0.0, IM_BODY_DYNAMIC);
+    go(60);
+    blow(e, 5.0);
+    go(1);
+    look(e);
+    var side: f64 = state.linear_velocity.y + state.linear_velocity.z;
+    assert(side > 4.0 && side < 5.0, "a blow carries them away");
+    var most: f64 = 0.0;
+    for (var i = 0; i < 300; i += 1) {
+        go(1);
+        if (py(e) > most) { most = py(e); }
+    }
+    assert(most > 0.8 && most < 2.0 && agent(e).arrived == true && near(py(e), 0.0, 0.11),
+      "and they come back from it");
+}
+
+# Bodies that forces don't move.
+fn test_kinds() {
+    test_group("other bodies");
+    new_world();
+    var a = person(0.0, 0.0, 3.0, 0.0, IM_BODY_STATIC);
+    var b = person(0.0, 5.0, 3.0, 5.0, IM_BODY_KINEMATIC);
+    go(60);
+    assert(px(a) == 0.0 && py(a) == 0.0, "one that is fixed stays");
+    assert(px(b) > 1.2 && px(b) < 1.5 && near(py(b), 5.0, 0.000001), "one that only the game moves walks");
+    # One without a body, who walks beside them.
+    var t, c = kiran_spawn(world, err);
+    var v = 0;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    t, v = kiran_set(world, c, &at, err);
+    var n: KiranNavAgent;
+    var to: HVec2f;
+    kiran_nav_agent_init(&n, 1.5);
+    n.arrival_radius = 0.1;
+    to.x = 3.0;
+    to.y = 0.0;
+    t, v = kiran_nav_agent_set_path(&n, &to, 1, err);
+    t, v = kiran_set(world, c, &n, err);
+    go(60);
+    var there: *KiranTransform = kiran_get<KiranTransform>(world, c);
+    assert(near(f32_to(there.position.x), 1.5, 0.0001), "and so does one who has none");
+}
+
+# Two with bodies who meet, and one with a body and one without.
+fn test_meet() {
+    test_group("two bodies that meet");
+    new_world();
+    var a = person(-3.0, 0.0, 3.0, 0.0, IM_BODY_DYNAMIC);
+    var b = person(3.0, 0.0, -3.0, 0.0, IM_BODY_DYNAMIC);
+    var least: f64 = 9.0;
+    for (var i = 0; i < 360; i += 1) {
+        go(1);
+        if (apart(a, b) < least) { least = apart(a, b); }
+    }
+    assert(agent(a).arrived == true && agent(b).arrived == true && least > 0.65, "pass each other without a touch");
+    # The same bits every time.
+    var was: f64 = px(a);
+    new_world();
+    a = person(-3.0, 0.0, 3.0, 0.0, IM_BODY_DYNAMIC);
+    b = person(3.0, 0.0, -3.0, 0.0, IM_BODY_DYNAMIC);
+    go(360);
+    assert(px(a) == was, "the same way every time");
+}
+
+# What can't be.
+fn test_wrong() {
+    test_group("what can't be");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    var made: *KiranWorld = _kiran_as<KiranWorld>(w);
+    t, v = kiran_nav_carry(made, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "nobody walks in this world yet");
+    t, v = kiran_nav_start(made, GROUND, err);
+    t, v = kiran_nav_carry(made, err);
+    var e = 0;
+    t, e = kiran_spawn(made, err);
+    var a: KiranNavAgent;
+    kiran_nav_agent_init(&a, 1.0);
+    t, v = kiran_set(made, e, &a, err);
+    t, v = kiran_nav_walk(made, TICK, err);
+    assert(t == Ok && v == 0, "without physics nobody has a body");
+    kiran_world_free(made);
+}
+
+# What the suites have in common.
+fn test_all() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    state = _kiran_as<ImBodyState>(alloc(sizeof(ImBodyState)));
+    test_there();
+    test_stopped();
+    test_kinds();
+    test_meet();
+    test_wrong();
+    return 0;
+}

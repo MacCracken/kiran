@@ -379,10 +379,11 @@ def _(*a):
 
 @ref("nav.step", "NavAgent::step: whether the waypoint is reached, and else the velocity toward it", "6fi", "i2f")
 def _(x, y, tx, ty, radius, speed, last):
-    """Straight to the waypoint at full speed. Within four radii of the last one the speed goes down with the distance."""
+    """Straight to the waypoint at full speed. Within four radii of the last one the speed goes down with the distance.
+    Nearer than 2^-23 raasta knows no way any more, and it is reached."""
     dx, dy = tx - x, ty - y
     far2 = dx * dx + dy * dy
-    if far2 <= radius ** 2:
+    if far2 <= radius ** 2 or far2 < Q(1, 1 << 46):
         return [1, Q(0), Q(0)]
     if last and far2 < (4 * radius) ** 2:
         return [0, dx * speed / (4 * radius), dy * speed / (4 * radius)]
@@ -408,7 +409,8 @@ def _(*a):
 
 @ref("nav.reached", "NavAgent::step: whether a waypoint is within the arrival radius", "5f", "i")
 def _(x, y, tx, ty, radius):
-    return [int((tx - x) ** 2 + (ty - y) ** 2 <= radius ** 2)]
+    far2 = (tx - x) ** 2 + (ty - y) ** 2
+    return [int(far2 <= radius ** 2 or far2 < Q(1, 1 << 46))]
 
 
 @ref("scene.number_f32", "SceneDefinition: a decimal that is kept as f32", "s", "f")

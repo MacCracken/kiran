@@ -23,7 +23,7 @@
 | 6.1, done | 49 of 49 | 43 of 43 |  |  |  |
 | 6.2, done | 2 of 2 |  |  |  |  |
 | 6.3, done | 21 of 21 | 21 of 21 |  |  |  |
-| 6.4 | 0 of 12 | 0 of 8 |  |  |  |
+| 6.4, done | 12 of 12 | 8 of 8 |  |  |  |
 | 7.1 | 0 of 31 | 0 of 69 |  |  |  |
 | 7.2 | 0 of 22 | 0 of 40 |  |  |  |
 | 7.3 | 0 of 11 | 0 of 19 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 58 of 119 | 0 of 8 |  |
-| **All** | 479 of 751 | 486 of 897 | 58 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 62 of 119 | 0 of 8 |  |
+| **All** | 491 of 751 | 494 of 897 | 62 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -333,22 +333,22 @@
 | `src/media.rs` | `media_source_volume_clamp` | 7.4 |  |
 | `src/media.rs` | `media_source_as_component` | 7.4 |  |
 | `src/media.rs` | `doc 78` | 7.4 |  |
-| `src/nav.rs` | `nav_agent_new` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_set_path` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_stop` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_step_toward_target` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_reaches_waypoint` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_arrives_at_destination` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_empty_path` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_as_component` | 6.4 |  |
-| `src/nav.rs` | `request_grid_path_works` | 6.4 |  |
-| `src/nav.rs` | `request_grid_path_blocked` | 6.4 |  |
+| `src/nav.rs` | `nav_agent_new` | 6.4 | `tests/nav/nav.tcyr:35` |
+| `src/nav.rs` | `nav_agent_set_path` | 6.4 | `tests/nav/nav.tcyr:35` |
+| `src/nav.rs` | `nav_agent_stop` | 6.4 | `tests/nav/nav.tcyr:35` |
+| `src/nav.rs` | `nav_agent_step_toward_target` | 6.4 | `tests/nav/nav.tcyr:62` |
+| `src/nav.rs` | `nav_agent_reaches_waypoint` | 6.4 | `tests/nav/nav.tcyr:62` |
+| `src/nav.rs` | `nav_agent_arrives_at_destination` | 6.4 | `tests/nav/nav.tcyr:62` |
+| `src/nav.rs` | `nav_agent_empty_path` | 6.4 | `tests/nav/nav.tcyr:35` |
+| `src/nav.rs` | `nav_agent_as_component` | 6.4 | `tests/nav/nav.tcyr:164` |
+| `src/nav.rs` | `request_grid_path_works` | 6.4 | `tests/nav/nav.tcyr:164` |
+| `src/nav.rs` | `request_grid_path_blocked` | 6.4 | `tests/nav/nav.tcyr:164` |
 | `src/nav.rs` | `nav_grid_reexport` | 6.4 | not carried |
 | `src/nav.rs` | `nav_mesh_reexport` | 6.4 | not carried |
 | `src/nav.rs` | `steer_reexport` | 6.4 | not carried |
 | `src/nav.rs` | `smooth_reexport` | 6.4 | not carried |
-| `src/nav.rs` | `nav_agent_with_zero_radius_arrives` | 6.4 |  |
-| `src/nav.rs` | `nav_agent_keeps_path_on_nan_position` | 6.4 |  |
+| `src/nav.rs` | `nav_agent_with_zero_radius_arrives` | 6.4 | `tests/nav/nav.tcyr:63` |
+| `src/nav.rs` | `nav_agent_keeps_path_on_nan_position` | 6.4 | `tests/nav/nav.tcyr:63` |
 | `src/net.rs` | `net_state_server` | 9.1 |  |
 | `src/net.rs` | `net_state_client` | 9.1 |  |
 | `src/net.rs` | `net_state_peers` | 9.1 |  |
@@ -1243,14 +1243,14 @@
 | `src/media.rs` | `MediaSource::with_volume` | 7.4 |  |
 | `src/media.rs` | `MediaSource::with_looping` | 7.4 |  |
 | `src/media.rs` | `MediaSource::is_playing` | 7.4 |  |
-| `src/nav.rs` | `NavAgent` | 6.4 |  |
-| `src/nav.rs` | `NavAgent::new` | 6.4 |  |
-| `src/nav.rs` | `NavAgent::set_path` | 6.4 |  |
-| `src/nav.rs` | `NavAgent::stop` | 6.4 |  |
-| `src/nav.rs` | `NavAgent::current_target` | 6.4 |  |
-| `src/nav.rs` | `NavAgent::step` | 6.4 |  |
-| `src/nav.rs` | `NavAgent::remaining_waypoints` | 6.4 |  |
-| `src/nav.rs` | `request_grid_path` | 6.4 |  |
+| `src/nav.rs` | `NavAgent` | 6.4 | `src/nav.cyr:24` |
+| `src/nav.rs` | `NavAgent::new` | 6.4 | `src/nav.cyr:53` |
+| `src/nav.rs` | `NavAgent::set_path` | 6.4 | `src/nav.cyr:65` |
+| `src/nav.rs` | `NavAgent::stop` | 6.4 | `src/nav.cyr:96` |
+| `src/nav.rs` | `NavAgent::current_target` | 6.4 | `src/nav.cyr:104` |
+| `src/nav.rs` | `NavAgent::step` | 6.4 | `src/nav.cyr:193` |
+| `src/nav.rs` | `NavAgent::remaining_waypoints` | 6.4 | `src/nav.cyr:113` |
+| `src/nav.rs` | `request_grid_path` | 6.4 | `src/nav.cyr:216` |
 | `src/net.rs` | `NodeId` | 9.1 |  |
 | `src/net.rs` | `NetRole` | 9.1 |  |
 | `src/net.rs` | `NetRole::default` | 9.1 |  |
@@ -1816,10 +1816,10 @@
 | `benches/engine.rs` | `animation/tick_no_transition` | 11.1 | `tests/animation.bcyr:3` |
 | `benches/engine.rs` | `animation/tick_with_blend` | 11.1 | `tests/animation.bcyr:3` |
 | `benches/engine.rs` | `animation/evaluate_10_transitions` | 11.1 | `tests/animation.bcyr:3` |
-| `benches/engine.rs` | `navigation/grid_astar_20x20` | 11.1 |  |
-| `benches/engine.rs` | `navigation/grid_astar_50x50` | 11.1 |  |
-| `benches/engine.rs` | `navigation/flow_field_20x20` | 11.1 |  |
-| `benches/engine.rs` | `navigation/nav_agent_step` | 11.1 |  |
+| `benches/engine.rs` | `navigation/grid_astar_20x20` | 11.1 | `tests/nav/nav.bcyr:3` |
+| `benches/engine.rs` | `navigation/grid_astar_50x50` | 11.1 | `tests/nav/nav.bcyr:3` |
+| `benches/engine.rs` | `navigation/flow_field_20x20` | 11.1 | `tests/nav/nav.bcyr:3` |
+| `benches/engine.rs` | `navigation/nav_agent_step` | 11.1 | `tests/nav/nav.bcyr:4` |
 | `benches/engine.rs` | `asset/register_100_assets` | 11.1 | `tests/assets.bcyr:2` |
 | `benches/engine.rs` | `asset/lookup_by_path` | 11.1 | `tests/assets.bcyr:2` |
 | `benches/engine.rs` | `asset/preprocess_pipeline_steps_for` | 11.1 | `tests/assets.bcyr:2` |

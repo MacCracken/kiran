@@ -1,0 +1,52 @@
+# walkers.tcyr — people who walk as bodies in three dimensions, on a floor: all that ../nav_bodies/walkers.cyr has,
+# and what falls.
+
+include "tests/nav_bodies/walkers.cyr"
+
+# The ground.
+const GROUND = 1;                                          # KIRAN_GROUND_XZ
+
+# A place on it, half a metre above the floor.
+fn stand_at(at: *KiranBodyPlace, x: f64, y: f64): i64 { return kiran_body_place_init(at, x, 0.5, y); }
+# A world has a floor.
+fn more(): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_fixed(&b);
+    kiran_collider_box(&c, 10.0, 0.5, 10.0);
+    kiran_body_place_init(&at, 0.0, -0.5, 0.0);
+    t, v = kiran_physics_register(physics, e, &b, &at, &c, err);
+    return t == Ok;
+}
+
+# Who walks off an edge falls, and as fast as anything else.
+fn test_falls() {
+    test_group("over the edge");
+    new_world();
+    var e = person(8.0, 0.0, 14.0, 0.0, IM_BODY_DYNAMIC);
+    go(60);
+    look(e);
+    assert(near(state.position.y, 0.5, 0.01) && near(state.rotation.w, 1.0, 0.000001), "upright, on the floor");
+    go(120);
+    look(e);
+    var fall: f64 = state.linear_velocity.y;
+    go(1);
+    look(e);
+    assert(state.position.y < -0.5 && near(state.linear_velocity.y, fall - 9.81 * TICK, 0.000001), "down they go");
+    assert(near(state.linear_velocity.x, 1.5, 0.01), "and forward still");
+}
+
+# The harness.
+fn main() {
+    test_all();
+    test_falls();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

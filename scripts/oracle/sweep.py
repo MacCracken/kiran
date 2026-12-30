@@ -50,6 +50,7 @@ def whole_range():
         "physics.debug_shape": wild(3, F64, size or 200) + wild(1, F64, 60) + wild(3, F64, size or 200),
         "physics.scene_body": wild(3, F64, size or 200) + wild(3, F64, size or 200) + wild(1, F64, 60) + some(3) + pose,
         "physics3.outline": wild(3, F64, size or 200) + wild(4, F64, 20) + wild(3, F64, size or 200), "physics3.unit": wild(4, F64, random.choice((None, 200, 20))),
+        "nav.step": some(4) + [b & ~F32.sign for b in some(2)] + [random.randrange(2)], "nav.reached": random.choice((some(5), base[:2] + close[:2] + some(1))),
         "fluid.emit": [b & ~F32.sign for b in some(1)] + [random.choice((3, 1000, 1 << 59))] + some(random.randrange(1, 9)),
         "fluid.buoyancy": some(1) + wild(4, F64, size or 400) + [F32.nearest(Q(random.randrange(-200, 1200), 1000))],
         "physics3.scene_body": wild(3, F64, size or 200) + wild(3, F64, size or 200) + wild(1, F64, 60) + some(3) + pose,

@@ -523,6 +523,7 @@ EDGES = [
     ("acoustics.wall", f(1250, 10, 2500, 0.014)), ("acoustics.wall", f(5000, 10, 2500, 0.014)), ("acoustics.wall", f(1, 1, 2500, 0.014)), ("acoustics.wall", f(9000, 10, 2500, 0)),
     ("acoustics.portal", f(0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 2, 3, 0, 0, 20)), ("acoustics.portal", f(0, 0, 0, 0.1, 0, 0, 1, 0, 0, 1, 2, 0.2, 0, 0, 20)), ("acoustics.portal", f(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 2, 3, 0, 0, 20)),
     ("acoustics.delays", f(0, 0, 0) + [48000]), ("sound.step_fade", f(0, 1) + [0] + f(1, "1e-39")),
+    ("nav.reached", f("1e-7", 0, 0, 0, "1e-9")), ("nav.reached", f("1.2e-7", 0, 0, 0, "1e-9")), ("nav.step", f("1e-7", 0, 0, 0, 0, 2) + [0]), ("nav.step", f("1.2e-7", 0, 0, 0, 0, 2) + [1]),
     ("nav.reached", f(1, 1, 4, 5, 5)), ("nav.reached", f(0, 0, 0, 0, 0)), ("nav.reached", f(0.6, 0, 0, 0.8, 1)),
     ("world.order", [1, 0, 0, 0, 0, 0]), ("world.order", [3, 0, 0, 0, 1, 0, 2, 2, 0, 0, 1, 1, 1, 2, 0, 0, 1]),
     ("clock.steps", d(0.25, 0.25, 0.125, 0.125, 1)), ("clock.steps", d(0.5, -1, 0, 0.5)), ("clock.steps_at_rate", [4, 1] + d(0.25, 0.125, 0.125, 1)),

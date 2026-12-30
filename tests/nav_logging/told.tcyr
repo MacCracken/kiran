@@ -1,0 +1,41 @@
+# told.tcyr — what navigation tells: a place that is none.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write of navigation.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 11 || memeq(msg, "kiran::nav:", 11) == 0) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("what navigation tells");
+    var a: KiranNavAgent;
+    var at: HVec2f;
+    var out: RaastaSteerOutput;
+    kiran_nav_agent_init(&a, 1.0);
+    at.x = 1.0;
+    at.y = 2.0;
+    var t, v = kiran_nav_agent_set_path(&a, &at, 1, 0);
+    at.x = 0.0;
+    kiran_nav_agent_step(&a, &at, &out);
+    assert(t == Ok && told == 0, "an ordinary step isn't told of");
+    at.x = f32_from(F64_NAN);
+    kiran_nav_agent_step(&a, &at, &out);
+    assert(told == 1 && streq(&line, "kiran::nav: nobody can go from a place that is no number x=NaN y=2.0") == 1,
+      "no place is");
+    kiran_nav_agent_drop(&a);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,578 @@
+# walk.tcyr — people who walk by themselves: along a path to its end, for any length of a frame, on either kind of
+# ground, around walls, and around each other; and what happens when the game moves somebody, or there is no memory.
+
+var err: *KiranError = 0;
+var made = 0;                                                # what raasta says
+var world: *KiranWorld = 0;
+
+# A new world in which people walk on this ground.
+fn new_world(ground): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_nav_start(world, ground, err);
+    return t == Ok;
+}
+
+# Somebody at (x, y) of the ground x and y who goes to (gx, gy) at a metre a second, and is so wide.
+fn person(x: f32, y: f32, gx: f32, gy: f32, radius: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var a: KiranNavAgent;
+    var to: HVec2f;
+    kiran_nav_agent_init(&a, 1.0);
+    a.radius = radius;
+    a.arrival_radius = 0.125;
+    to.x = gx;
+    to.y = gy;
+    t, v = kiran_nav_agent_set_path(&a, &to, 1, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, y, 0.0);
+    t, v = kiran_set(world, e, &at, err);
+    t, v = kiran_set(world, e, &a, err);
+    return e;
+}
+# The agent of an entity.
+fn agent(e): *KiranNavAgent { return kiran_get<KiranNavAgent>(world, e); }
+# Its place: its first number.
+fn px(e): f64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    return f32_to(t.position.x);
+}
+# Its second one.
+fn py(e): f64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    return f32_to(t.position.y);
+}
+# Its third one.
+fn pz(e): f64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    return f32_to(t.position.z);
+}
+# How far apart two are.
+fn apart(a, b): f64 { return f64_sqrt((px(a) - px(b)) * (px(a) - px(b)) + (py(a) - py(b)) * (py(a) - py(b))); }
+
+# Lets them walk. Returns how many are still on their way, or -1.
+fn walk(seconds: f64): i64 {
+    var t, v = kiran_nav_walk(world, seconds, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+
+# Whether two numbers are this near.
+fn near(a: f64, b: f64, by: f64): i64 { return f64_abs(a - b) <= by; }
+
+# Straight to a point.
+fn test_straight() {
+    test_group("straight on");
+    new_world(KIRAN_GROUND_XY);
+    var e = person(0.0, 0.0, 10.0, 0.0, 0.0);
+    var right = 1;
+    for (var i = 1; i <= 90; i += 1) {
+        right = right & (walk(0.1) == 1);
+        # As far as a tenth of a second takes them that often, rounded once.
+        right = right & (px(e) == f32_to(f32_from(f64_from(i) * 0.1))) & (py(e) == 0.0);
+    }
+    assert(right == 1 && agent(e).velocity.x == 1.0, "after 90 steps as far as in one");
+    var steps = 0;
+    while (walk(0.1) == 1 && steps < 100) { steps = steps + 1; }
+    assert(agent(e).arrived == true && near(px(e), 10.0, 0.125) && steps < 40, "there");
+    var before: f64 = px(e);
+    assert(walk(0.1) == 0 && px(e) == before && agent(e).velocity.x == 0.0, "and there they stay");
+    # Frames that are far too long: they stop at each point on the way.
+    var way: f32[6];
+    way[0] = 3.0;
+    way[1] = 0.0;
+    way[2] = 3.0;
+    way[3] = 4.0;
+    way[4] = 0.0;
+    way[5] = 4.0;
+    e = person(0.0, 0.0, 1.0, 0.0, 0.0);
+    agent(e).arrival_radius = 0.0;
+    var t, v = kiran_nav_agent_set_path(agent(e), &way, 3, err);
+    walk(100.0);
+    assert(px(e) == 3.0 && py(e) == 0.0, "one");
+    walk(100.0);
+    assert(px(e) == 3.0 && py(e) == 4.0, "two");
+    walk(100.0);
+    assert(px(e) == 0.0 && py(e) == 4.0 && walk(100.0) == 0 && agent(e).arrived == true, "three");
+}
+
+# On the ground of a game in which y is up.
+fn test_ground() {
+    test_group("the ground");
+    new_world(KIRAN_GROUND_XZ);
+    var e = person(0.0, 7.0, 2.0, 3.0, 0.0);
+    for (var i = 0; i < 100; i += 1) { walk(0.1); }
+    assert(near(px(e), 2.0, 0.125) && py(e) == 7.0 && near(pz(e), 3.0, 0.125), "x and z, and as high as before");
+    var t, v = kiran_nav_start(world, 2, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT
+      && streq(kiran_error_text(err), "there is no such ground: 2") == 1,
+      "there is no third one");
+    var u, w = kiran_world_new(err);
+    t, v = kiran_nav_walk(w, 0.1, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND
+      && streq(kiran_error_text(err), "there is no such resource: KiranNav") == 1,
+      "without any nobody walks");
+    var out: HVec2f;
+    var grid: RaastaNavGrid;
+    raasta_nav_grid_init(&grid, 0);
+    t, v = kiran_nav_go_over_grid(w, 0, &grid, 1.0, 1.0, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "or is sent");
+    kiran_world_free(w);
+}
+
+# Who is moved by the game goes on from there.
+fn test_moved() {
+    test_group("moved by the game");
+    new_world(KIRAN_GROUND_XY);
+    var e = person(0.0, 0.0, 4.0, 0.0, 0.0);
+    walk(0.5);
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    t.position.y = 3.0;
+    walk(0.5);
+    assert(px(e) > 0.5 && px(e) < 1.0 && py(e) < 3.0 && py(e) > 2.5, "from there on to the same place");
+    for (var i = 0; i < 100; i += 1) { walk(0.1); }
+    assert(near(px(e), 4.0, 0.125) && near(py(e), 0.0, 0.125), "where they arrive");
+    t.position.x = 9.0;
+    walk(0.1);
+    assert(px(e) == 9.0, "and from where they aren't fetched back");
+    var f = person(1.0, 1.0, 5.0, 1.0, 0.0);
+    t = kiran_get<KiranTransform>(world, f);
+    t.position.x = f32_from(F64_NAN);
+    assert(walk(0.1) == 1 && px(f) != px(f) && agent(f).velocity.x == 0.0, "nobody goes from no place");
+    t.position.x = 1.0;
+    walk(0.5);
+    assert(px(f) == 1.5, "but from the next one");
+    agent(f).max_speed = f32_from(F64_NAN);
+    walk(0.5);
+    assert(px(f) == 1.5, "nor at a speed that is none");
+    agent(f).max_speed = f32_from(F64_INFINITY);
+    walk(0.5);
+    assert(px(f) == 5.0 && py(f) == 1.0 && walk(0.5) == 0, "without an end to it they are there");
+    t.position.x = 1.5;
+    f = person(1.5, 1.0, 5.0, 1.0, 0.0);
+    assert(walk(F64_NAN) == 0 && walk(-1.0) == 0 && walk(0.0) == 0 && walk(F64_INFINITY) == 0 && px(f) == 1.5,
+      "nor in no time");
+    var g = person(0.0, 0.0, 1.0, 0.0, 0.3);
+    var none: *KiranTransform = 0;
+    kiran_remove<KiranTransform>(world, g, none);
+    assert(walk(0.5) == 1 && px(f) == 2.0, "who is nowhere stays there, and the others walk");
+}
+
+# Two who meet, in each of eight directions.
+fn test_meet() {
+    test_group("two who meet");
+    var right = 1;
+    var both = 1;
+    var least: f64 = 9.0;
+    for (var k = 0; k < 8; k += 1) {
+        new_world(KIRAN_GROUND_XY);
+        var sin, cos = ganita_f64_sincos_cr(0.7853981633974483 * f64_from(k));
+        var x: f32 = f32_from(4.0 * cos);
+        var y: f32 = f32_from(4.0 * sin);
+        var a = person(x, y, 0.0 - x, 0.0 - y, 0.3);
+        var b = person(0.0 - x, 0.0 - y, x, y, 0.4);
+        var steps = 0;
+        while (walk(0.02) > 0 && steps < 1000) {
+            steps = steps + 1;
+            if (apart(a, b) < least) { least = apart(a, b); }
+        }
+        both = both & agent(a).arrived & agent(b).arrived & (steps < 600);
+    }
+    assert(both == 1, "both arrive, and soon");
+    assert(least > 0.6999 && least < 0.75, "past each other, as near as they are wide");
+    # Without a look ahead people look as far as at first.
+    new_world(KIRAN_GROUND_XY);
+    var n: *KiranNav = kiran_resource_mut<KiranNav>(world);
+    n.horizon = 0.0;
+    var a = person(-2.0, 0.0, 2.0, 0.0, 0.3);
+    var b = person(2.0, 0.0, -2.0, 0.0, 0.3);
+    var most: f64 = 0.0;
+    for (var i = 0; i < 100; i += 1) {
+        walk(0.02);
+        if (f64_abs(py(a)) > most) { most = f64_abs(py(a)); }
+    }
+    assert(most > 0.1 && apart(a, b) > 0.5999, "they look two seconds ahead if nobody says how far");
+    new_world(KIRAN_GROUND_XY);
+    a = person(-2.0, 0.0, 2.0, 0.0, 0.3);
+    b = person(2.0, 0.0, -2.0, 0.0, 0.0);
+    for (var i = 0; i < 100; i += 1) { walk(0.02); }
+    assert(py(a) == 0.0 && py(b) == 0.0 && apart(a, b) < 0.1, "who has no width is nobody's trouble");
+    # Nobody is in the way: not a hair's breadth to the side.
+    new_world(KIRAN_GROUND_XY);
+    a = person(0.0, 0.0, 5.0, 0.0, 0.3);
+    b = person(0.0, 50.0, 5.0, 50.0, 0.3);
+    for (var i = 0; i < 100; i += 1) { walk(0.02); }
+    assert(py(a) == 0.0 && py(b) == 50.0 && near(px(a), 2.0, 0.000001), "far from others they go straight");
+}
+
+# One who stands in the way, or has arrived.
+fn test_stands() {
+    test_group("one who stands");
+    new_world(KIRAN_GROUND_XY);
+    var a = person(0.0, 0.0, 6.0, 0.0, 0.4);
+    var b = person(3.0, 0.0, 3.0, 0.0, 0.4);
+    var least: f64 = 9.0;
+    var most: f64 = 0.0;
+    for (var i = 0; i < 700; i += 1) {
+        walk(0.02);
+        if (apart(a, b) < least) { least = apart(a, b); }
+        if (f64_abs(py(b)) > most) { most = f64_abs(py(b)); }
+    }
+    assert(agent(a).arrived == true && least > 0.7999, "is passed");
+    assert(agent(b).arrived == true && most > 0.0 && agent(b).aside == false && near(px(b), 3.0, 0.125)
+      && near(py(b), 0.0, 0.125),
+      "makes way, and is back at the place afterwards");
+    # One who was told to stop has no place to go back to.
+    new_world(KIRAN_GROUND_XY);
+    a = person(0.0, 0.0, 6.0, 0.0, 0.4);
+    b = person(3.0, 0.01, 3.0, 0.0, 0.4);
+    kiran_nav_agent_stop(agent(b));
+    for (var i = 0; i < 700; i += 1) { walk(0.02); }
+    assert(agent(a).arrived == true && agent(b).aside == false && agent(b).velocity.x == 0.0
+      && agent(b).velocity.y == 0.0,
+      "or stays where they have been pushed to");
+    # One whose place is where somebody else stands.
+    new_world(KIRAN_GROUND_XY);
+    a = person(0.0, 0.0, 6.0, 0.0, 0.4);
+    b = person(6.2, 0.0, 6.2, 0.0, 0.3);
+    for (var i = 0; i < 700; i += 1) { walk(0.02); }
+    assert(agent(a).arrived == true && near(px(a), 6.0, 0.125) && agent(b).aside == true && agent(b).velocity.x == 0.0
+      && apart(a, b) > 0.6999 && apart(a, b) < 0.9, "gets there, and the other waits beside them");
+    kiran_despawn(world, a, err);
+    for (var i = 0; i < 100; i += 1) { walk(0.02); }
+    assert(agent(b).aside == false && near(px(b), 6.2, 0.125) && near(py(b), 0.0, 0.125), "until there is room again");
+    # Three who are sent to the same place.
+    new_world(KIRAN_GROUND_XY);
+    a = person(0.0, 0.0, 4.0, 0.0, 0.3);
+    b = person(0.0, 1.0, 4.0, 0.0, 0.3);
+    var c = person(8.0, 0.5, 4.0, 0.0, 0.3);
+    agent(a).max_speed = 2.0;
+    agent(b).max_speed = 2.0;
+    agent(c).max_speed = 2.0;
+    for (var i = 0; i < 1000; i += 1) { walk(0.02); }
+    var x: f64 = px(a);
+    var y: f64 = py(a);
+    walk(0.02);
+    assert(walk(0.02) == 0 && apart(a, b) > 0.5999 && apart(b, c) > 0.5999 && apart(a, c) > 0.5999,
+      "stand beside each other");
+    assert(px(a) == x && py(a) == y, "and are at rest");
+    var there = -1;
+    for (var i = 0; i < 3; i += 1) {
+        var one = a;
+        if (i == 1) { one = b; }
+        if (i == 2) { one = c; }
+        if (agent(one).aside == false) { there = one; }
+    }
+    if (there != -1) { kiran_despawn(world, there, err); }
+    for (var i = 0; i < 300; i += 1) { walk(0.02); }
+    var on = 0;
+    for (var i = 0; i < 3; i += 1) {
+        var one = a;
+        if (i == 1) { one = b; }
+        if (i == 2) { one = c; }
+        if (one == there || kiran_is_alive(world, one) == 0) { continue; }
+        on = on + (near(px(one), 4.0, 0.125) && near(py(one), 0.0, 0.125));
+    }
+    assert(there != -1 && on == 1, "when the one who is there leaves, another one takes the place");
+}
+
+# A crowd that crosses another one.
+fn test_crowd() {
+    test_group("two groups");
+    new_world(KIRAN_GROUND_XY);
+    var who: i64[16];
+    for (var i = 0; i < 8; i += 1) {
+        var y: f32 = f32_from(f64_from(i % 4) * 0.9 - 1.35);
+        var x: f32 = f32_from(5.0 + 0.9 * f64_from(i / 4));
+        who[i] = person(0.0 - x, y, x, y, 0.25);
+        who[i + 8] = person(x, y, 0.0 - x, y, 0.25);
+    }
+    var steps = 0;
+    var least: f64 = 9.0;
+    while (walk(0.05) > 0 && steps < 1200) {
+        steps = steps + 1;
+        for (var i = 0; i < 16; i += 1) {
+            for (var k = 0; k < i; k += 1) {
+                if (apart(who[i], who[k]) < least) { least = apart(who[i], who[k]); }
+            }
+        }
+    }
+    var there = 0;
+    for (var i = 0; i < 16; i += 1) { there = there + agent(who[i]).arrived; }
+    assert(there == 16 && steps < 700, "all come through");
+    assert(least > 0.499, "and nobody through anybody");
+}
+
+# Eleven people from all around who are sent to the same place: they come to rest about it, and soon.
+fn test_ring() {
+    test_group("all to one place");
+    new_world(KIRAN_GROUND_XY);
+    var who: i64[11];
+    for (var i = 0; i < 11; i += 1) {
+        var sin, cos = ganita_f64_sincos_cr(2.4 * f64_from(i));
+        var far: f64 = 4.0 + 0.5 * f64_from(i % 5) + 0.1 * f64_from(i);
+        who[i] = person(f32_from(far * cos), f32_from(far * sin), 0.0, 0.0, 0.3);
+    }
+    var steps = 0;
+    while (walk(0.02) > 0 && steps < 2000) { steps = steps + 1; }
+    for (var i = 0; i < 100; i += 1) { walk(0.02); }
+    var least: f64 = 9.0;
+    var most: f64 = 0.0;
+    var right = 1;
+    for (var i = 0; i < 11; i += 1) {
+        for (var k = 0; k < i; k += 1) {
+            if (apart(who[i], who[k]) < least) { least = apart(who[i], who[k]); }
+        }
+        var d: f64 = f64_sqrt(px(who[i]) * px(who[i]) + py(who[i]) * py(who[i]));
+        if (d > most) { most = d; }
+        right = right & agent(who[i]).arrived & (agent(who[i]).velocity.x == 0.0) & (agent(who[i]).velocity.y == 0.0);
+    }
+    assert(right == 1 && steps < 500, "all are there, and at rest");
+    assert(least > 0.5999 && most < 1.6, "close together, and nobody in anybody");
+    # The one in the middle leaves.
+    var middle = -1;
+    var many = 0;
+    for (var i = 0; i < 11; i += 1) {
+        many = many + (agent(who[i]).aside == false);
+        if (near(px(who[i]), 0.0, 0.09) && near(py(who[i]), 0.0, 0.09)) { middle = i; }
+    }
+    assert(middle != -1 && many == 1 && agent(who[middle]).aside == false, "one is there, and ten wait beside them");
+    kiran_despawn(world, who[middle], err);
+    for (var i = 0; i < 250; i += 1) { walk(0.02); }
+    var on = 0;
+    for (var i = 0; i < 11; i += 1) {
+        if (i == middle) { continue; }
+        on = on + (px(who[i]) * px(who[i]) + py(who[i]) * py(who[i]) <= 0.015625);
+    }
+    assert(on == 1, "then another one goes there");
+}
+
+# One who can't quite get to their place.
+fn test_squeezed() {
+    test_group("between two others");
+    new_world(KIRAN_GROUND_XY);
+    var a = person(4.319, -0.314, 4.0, 0.0, 0.3);
+    var b = person(3.642, -0.444, 4.0, 0.0, 0.3);
+    var c = person(3.9, 0.12, 4.0, 0.0, 0.3);
+    for (var i = 0; i < 2; i += 1) {
+        var one = a;
+        if (i == 1) { one = b; }
+        agent(one).arrived = true;
+        agent(one).aside = true;
+        agent(one).path_index = 1;
+    }
+    var steps = 0;
+    while (walk(0.02) > 0 && steps < 1000) { steps = steps + 1; }
+    assert(agent(c).arrived == true && agent(c).aside == false && steps > 20 && steps < 150, "that is near enough");
+    # One who stands on the way to it, at a place of their own.
+    new_world(KIRAN_GROUND_XY);
+    a = person(4.0, 0.7, 4.0, 0.7, 0.3);
+    b = person(4.0, 5.0, 4.0, 0.0, 0.3);
+    for (var i = 0; i < 700; i += 1) { walk(0.02); }
+    assert(agent(b).arrived == true && agent(b).aside == false && near(px(b), 4.0, 0.125) && near(py(b), 0.0, 0.125),
+      "but past others they go all the way");
+}
+
+# Those on a ship see only each other.
+fn test_ship() {
+    test_group("on a ship");
+    new_world(KIRAN_GROUND_XY);
+    var a = person(-2.0, 0.0, 2.0, 0.0, 0.3);
+    var b = person(2.0, 0.0, -2.0, 0.0, 0.3);
+    var c = person(2.0, 0.0, -2.0, 0.0, 0.3);
+    var d = person(-2.0, 0.0, 2.0, 0.0, 0.3);
+    var t, ship = kiran_spawn(world, err);
+    var v = 0;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, 100.0, 50.0, 0.0);
+    t, v = kiran_set(world, ship, &at, err);
+    t, v = kiran_set_parent(world, a, ship, err);
+    t, v = kiran_set_parent(world, b, ship, err);
+    var least: f64 = 9.0;
+    var ashore: f64 = 9.0;
+    for (var i = 0; i < 300; i += 1) {
+        walk(0.02);
+        if (apart(a, b) < least) { least = apart(a, b); }
+        if (apart(c, d) < ashore) { ashore = apart(c, d); }
+    }
+    assert(least > 0.5999 && agent(a).arrived == true && agent(b).arrived == true, "two pass each other");
+    assert(ashore > 0.5999 && agent(c).arrived == true && agent(d).arrived == true, "and two ashore");
+    assert(px(a) == px(d) && py(a) == py(d), "each as if the others weren't there");
+}
+
+# Around a wall, by the cells of a grid.
+fn test_grid() {
+    test_group("over a grid");
+    new_world(KIRAN_GROUND_XY);
+    var grid: RaastaNavGrid;
+    raasta_nav_grid_init(&grid, 0);
+    made = raasta_nav_grid_new(&grid, 10, 8, 0.5);
+    raasta_nav_grid_block_rect(&grid, 4, 0, 5, 5);
+    var e = person(1.1, 0.6, 1.1, 0.6, 0.0);
+    var t, v = kiran_nav_go_over_grid(world, e, &grid, 4.3, 0.7, err);
+    var end: *HVec2f = _kiran_nav_point(agent(e), agent(e).path.len - 1);
+    assert(t == Ok && v == 1 && agent(e).path_index == 1 && agent(e).arrived == false && end.x == f32_from(4.3)
+      && end.y == f32_from(0.7), "sent to the place itself");
+    var right = 1;
+    var steps = 0;
+    while (walk(0.05) > 0 && steps < 1000) {
+        steps = steps + 1;
+        right = right & raasta_nav_grid_is_walkable(&grid, f64_to(px(e) / 0.5), f64_to(py(e) / 0.5));
+    }
+    assert(right == 1 && near(px(e), 4.3, 0.125) && near(py(e), 0.7, 0.125) && steps > 100,
+      "around the wall, to the place itself");
+    t, v = kiran_nav_go_over_grid(world, e, &grid, 4.4, 0.6, err);
+    assert(t == Ok && v == 1 && agent(e).path.len == 1 && kiran_nav_agent_remaining(agent(e)) == 1,
+      "within a cell straight");
+    t, v = kiran_nav_go_over_grid(world, e, &grid, 2.2, 0.7, err);
+    assert(t == Ok && v == 0 && agent(e).path.len == 1, "not into the wall");
+    t, v = kiran_nav_go_over_grid(world, e, &grid, f32_from(F64_NAN), 0.7, err);
+    assert(t == Ok && v == 0 && agent(e).path.len == 1, "nor to no place");
+    t, v = kiran_nav_go_over_grid(world, e, &grid, 99.0, 0.7, err);
+    assert(t == Ok && v == 0, "nor off the grid");
+    var at: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    at.position.x = 2.4;
+    at.position.y = 1.2;
+    t, v = kiran_nav_go_over_grid(world, e, &grid, 4.3, 0.7, err);
+    steps = 0;
+    while (walk(0.05) > 0 && steps < 1000) { steps = steps + 1; }
+    assert(v == 1 && near(px(e), 4.3, 0.125), "whoever is in the wall comes out of it");
+    at.position.x = f32_from(F64_NAN);
+    t, v = kiran_nav_go_over_grid(world, e, &grid, 4.3, 0.7, err);
+    assert(t == Ok && v == 0, "and who is nowhere stays there");
+    var other = 0;
+    t, other = kiran_spawn(world, err);
+    t, v = kiran_nav_go_over_grid(world, other, &grid, 4.3, 0.7, err);
+    assert(t == Ok && v == 0, "nobody without a KiranNavAgent is sent");
+    raasta_nav_grid_drop(&grid);
+}
+
+# Around a wall, over a mesh: from corner to corner, and as far from the wall as they are wide.
+fn test_mesh() {
+    test_group("over a mesh");
+    new_world(KIRAN_GROUND_XY);
+    # A room of 6 by 4 m with a wall from below in its middle, 1 m thick and 2 m long.
+    var outline: f32[16];
+    for (var k = 0; k < 16; k += 1) { outline[k] = 0.0; }
+    outline[2] = 2.5;
+    outline[4] = 2.5;
+    outline[5] = 2.0;
+    outline[6] = 3.5;
+    outline[7] = 2.0;
+    outline[8] = 3.5;
+    outline[10] = 6.0;
+    outline[12] = 6.0;
+    outline[13] = 4.0;
+    outline[15] = 4.0;
+    var mesh: RaastaNavMesh;
+    raasta_nav_mesh_init(&mesh, 0);
+    assert(raasta_nav_mesh_bake(&mesh, &outline, 8, 0) == RAASTA_ERR_NONE && raasta_nav_mesh_poly_count(&mesh) > 1,
+      "a room");
+    var e = person(1.0, 0.5, 1.0, 0.5, 0.4);
+    var t, v = kiran_nav_go_over_mesh(world, e, &mesh, 5.0, 0.5, err);
+    assert(t == Ok && v == 1 && agent(e).path.len > 2 && agent(e).path.len < 12, "sent, by few points");
+    var least: f64 = 9.0;
+    var steps = 0;
+    while (walk(0.05) > 0 && steps < 1000) {
+        steps = steps + 1;
+        var dx: f64 = f64_abs(px(e) - 3.0) - 0.5;
+        var dy: f64 = py(e) - 2.0;
+        if (dx < 0.0) { dx = 0.0; }
+        if (dy < 0.0) { dy = 0.0; }
+        if (f64_sqrt(dx * dx + dy * dy) < least) { least = f64_sqrt(dx * dx + dy * dy); }
+    }
+    assert(near(px(e), 5.0, 0.125) && near(py(e), 0.5, 0.125), "there");
+    # A corner is reached an eighth of a metre before it is, and cut by as much at the most.
+    assert(least > 0.27 && least < 0.45, "and past the wall without touching it");
+    t, v = kiran_nav_go_over_mesh(world, e, &mesh, 3.0, 1.0, err);
+    assert(t == Ok && v == 0 && agent(e).arrived == true, "not into the wall");
+    t, v = kiran_nav_go_over_mesh(world, e, &mesh, 3.0, f32_from(F64_INFINITY), err);
+    assert(t == Ok && v == 0, "nor to no place");
+    t, v = kiran_nav_go_over_mesh(world, e, &mesh, 5.1, 0.6, err);
+    assert(t == Ok && v == 1 && kiran_nav_agent_remaining(agent(e)) == 1, "straight, where nothing is between");
+    # Nothing is half done without memory.
+    var right = 1;
+    var n = 0;
+    t = Err;
+    while (t == Err && n < 200) {
+        fl_fail_after(n);
+        t, v = kiran_nav_go_over_mesh(world, e, &mesh, 1.0, 0.5, err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_nav_agent_remaining(agent(e)) == 1); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && v == 1 && n > 5, "and without memory they keep the way they have");
+    raasta_nav_mesh_drop(&mesh);
+}
+
+# Nobody moves without memory.
+fn test_memory() {
+    test_group("without memory");
+    new_world(KIRAN_GROUND_XY);
+    var a = person(-1.0, 0.0, 1.0, 0.0, 0.3);
+    var b = person(1.0, 0.0, -1.0, 0.0, 0.3);
+    var right = 1;
+    var n = 0;
+    var on = -1;
+    while (on < 0 && n < 60) {
+        fl_fail_after(n);
+        on = walk(0.1);
+        fl_fail_after(-1);
+        if (on < 0) { right = right & (err.code == KIRAN_ERR_OUT_OF_MEMORY) & (px(a) == -1.0) & (px(b) == 1.0); }
+        n = n + 1;
+    }
+    assert(right == 1 && on == 2 && n > 3 && px(a) > -1.0 && px(b) < 1.0, "nobody walks, and then both do");
+    var grid: RaastaNavGrid;
+    raasta_nav_grid_init(&grid, 0);
+    made = raasta_nav_grid_new(&grid, 8, 8, 0.5);
+    raasta_nav_grid_set_walkable(&grid, 2, 2, 0);
+    var c = person(0.2, 0.2, 9.0, 9.0, 0.0);
+    n = 0;
+    var t = Err;
+    var v = 0;
+    while (t == Err && n < 60) {
+        fl_fail_after(n);
+        t, v = kiran_nav_go_over_grid(world, c, &grid, 3.2, 3.2, err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (agent(c).path.len == 1); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && v == 1 && n > 3 && agent(c).path.len > 4,
+      "a way over a grid is there whole or not at all");
+    raasta_nav_grid_drop(&grid);
+    # A world that people walk in needs memory only once.
+    for (var i = 0; i < 20; i += 1) { walk(0.05); }
+    fl_fail_after(0);
+    on = walk(0.05);
+    fl_fail_after(-1);
+    assert(on >= 0, "after a while a walk takes none");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_straight();
+    test_ground();
+    test_moved();
+    test_meet();
+    test_stands();
+    test_crowd();
+    test_ring();
+    test_squeezed();
+    test_ship();
+    test_grid();
+    test_mesh();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

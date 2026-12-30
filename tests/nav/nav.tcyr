@@ -1,0 +1,259 @@
+# nav.tcyr — somebody who follows a path: what they are at first, where they go from where they are, when a point is
+# reached, ways over a grid, and that nothing is lost without memory.
+
+var err: *KiranError = 0;
+var made = 0;                                                # what raasta says
+var guard: *KiranNavAgent = 0;
+var out: *RaastaSteerOutput = 0;
+
+# A new guard, who can go 5 m a second.
+fn anew(): i64 {
+    kiran_nav_agent_drop(guard);
+    return kiran_nav_agent_init(guard, 5.0);
+}
+# Sends the guard along up to three points on the x axis: those that are above 0.
+fn send(a: f32, b: f32, c: f32): i64 {
+    var p: f32[6];
+    p[0] = a;
+    p[1] = 0.0;
+    p[2] = b;
+    p[3] = 0.0;
+    p[4] = c;
+    p[5] = 0.0;
+    var many = (a > 0.0) + (b > 0.0) + (c > 0.0);
+    var t, v = kiran_nav_agent_set_path(guard, &p, many, err);
+    return t == Ok;
+}
+# Asks which way to go from (x, y).
+fn from(x: f32, y: f32): i64 {
+    var at: HVec2f;
+    at.x = x;
+    at.y = y;
+    return kiran_nav_agent_step(guard, &at, out);
+}
+
+# rust src/nav.rs: nav_agent_new, nav_agent_set_path, nav_agent_stop, nav_agent_empty_path
+fn test_paths() {
+    test_group("a path");
+    anew();
+    var to: HVec2f;
+    assert(guard.arrived == true && guard.path.len == 0 && guard.max_speed == 5.0 && guard.arrival_radius == 0.5
+      && guard.radius == 0.0 && guard.grip == 10.0, "nowhere to go at first");
+    assert(kiran_nav_agent_target(guard, &to) == 0 && kiran_nav_agent_remaining(guard) == 0, "to no place");
+    assert(send(1.0, 2.0, 3.0) == 1 && guard.arrived == false && kiran_nav_agent_remaining(guard) == 3, "three points");
+    assert(kiran_nav_agent_target(guard, &to) == 1 && to.x == 1.0 && to.y == 0.0, "the first of them");
+    guard.aside = true;
+    assert(send(1.0, 2.0, 3.0) == 1 && guard.aside == false, "a new path begins anew");
+    kiran_nav_agent_stop(guard);
+    assert(guard.arrived == true && guard.path.len == 0 && kiran_nav_agent_target(guard, &to) == 0, "stopped");
+    assert(send(0.0, 0.0, 0.0) == 1 && guard.arrived == true && from(0.0, 0.0) == 0 && out.velocity.x == 0.0
+      && out.velocity.y == 0.0, "no point is no way");
+    send(1.0, 2.0, 0.0);
+    var bad: f32[4];
+    bad[0] = 1.0;
+    bad[1] = 1.0;
+    bad[2] = 2.0;
+    bad[3] = f32_from(F64_INFINITY);
+    var t, v = kiran_nav_agent_set_path(guard, &bad, 2, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && kiran_nav_agent_remaining(guard) == 2
+      && streq(kiran_error_text(err), "a path to a point that is nowhere") == 1, "nobody can arrive there");
+}
+
+# rust src/nav.rs: nav_agent_step_toward_target, nav_agent_reaches_waypoint, nav_agent_arrives_at_destination
+# rust src/nav.rs: nav_agent_with_zero_radius_arrives, nav_agent_keeps_path_on_nan_position
+fn test_step() {
+    test_group("a step");
+    anew();
+    send(10.0, 0.0, 0.0);
+    assert(from(0.0, 0.0) == 1 && out.velocity.x == 5.0 && out.velocity.y == 0.0, "at full speed");
+    assert(from(9.0, 0.0) == 1 && out.velocity.x == 2.5, "slower near the end");
+    guard.arrival_radius = 1.0;
+    send(1.0, 5.0, 0.0);
+    assert(from(0.8, 0.0) == 1 && guard.path_index == 1 && guard.arrived == false && out.velocity.x > 0.0,
+      "one is reached");
+    send(0.5, 0.0, 0.0);
+    assert(from(0.2, 0.0) == 0 && guard.arrived == true && out.velocity.x == 0.0, "there");
+    send(0.5, 1.0, 1.5);
+    assert(from(0.75, 0.0) == 0 && guard.path_index == 3 && kiran_nav_agent_remaining(guard) == 0, "all three at once");
+    guard.arrival_radius = 0.0;
+    send(1.0, 0.0, 0.0);
+    assert(from(0.0, 0.0) == 1 && from(1.0, 0.0) == 0 && guard.arrived == true, "to the point itself");
+    guard.arrival_radius = f32_from(0.0000000001);
+    send(f32_from(0.0000001), 0.0, 0.0);
+    assert(from(0.0, 0.0) == 0, "so near is there");
+    var nan: f32 = f32_from(F64_NAN);
+    guard.arrival_radius = 0.5;
+    send(1.0, 2.0, 0.0);
+    assert(from(nan, 0.0) == 1 && guard.arrived == false && kiran_nav_agent_remaining(guard) == 2
+      && out.velocity.x == 0.0,
+      "from no place there is no way, and it isn't forgotten");
+    guard.arrival_radius = nan;
+    assert(from(0.0, 0.0) == 1 && out.velocity.x == 0.0 && kiran_nav_agent_remaining(guard) == 2,
+      "nor with such a radius");
+    guard.arrival_radius = -0.5;
+    assert(from(0.6, 0.0) == 1 && kiran_nav_agent_remaining(guard) == 1, "one below 0 is as far");
+}
+
+# C58, C68 and C75: with exact distances.
+fn test_exact() {
+    test_group("to the last digit");
+    anew();
+    guard.arrival_radius = 1.0;
+    var p: f32[2];
+    p[0] = 0.0;
+    p[1] = 0.8;
+    var t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+    assert(from(0.6, 0.0) == 1, "1.00000002 is more than 1");
+    # A metre and 2^-60 more or less, along x and along y: no f64 can tell.
+    var tiny: f32 = f32_from(f64_parse("8.673617379884035e-19"));
+    p[1] = 0.0;
+    var right = 1;
+    for (var i = 0; i < 2; i += 1) {
+        p[i] = 1.0;
+        p[1 - i] = 0.0;
+        t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+        if (i == 0) { right = right & from(0.0 - tiny, 0.0) & (from(tiny, 0.0) == 0); } else {
+            right = right & from(0.0, 0.0 - tiny) & (from(0.0, tiny) == 0);
+        }
+    }
+    assert(right == 1, "nor is a hair more, and a hair less is there");
+    p[0] = 3.0;
+    p[1] = 4.0;
+    guard.arrival_radius = 5.0;
+    t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+    assert(from(0.0, 0.0) == 0, "5 is 5");
+    p[0] = 8.0;
+    p[1] = 11.0;
+    guard.arrival_radius = 0.5;
+    guard.max_speed = 3.0;
+    t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+    assert(from(0.0, 0.0) == 1 && out.velocity.x == 1.764515, "24 / √185");
+    p[0] = 20000000000000000000.0;
+    p[1] = 0.0;
+    t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+    assert(from(0.0, 0.0) == 1 && out.velocity.x == 3.0, "however far it is");
+    p[0] = f32_from(f64_parse("3e38"));
+    guard.arrival_radius = f32_from(f64_parse("1e38"));
+    t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+    assert(from(0.0, 0.0) == 1 && out.velocity.x == 2.25, "or how wide");
+    p[1] = p[0];
+    p[0] = 0.0;
+    t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+    assert(from(0.0, 0.0) == 1 && out.velocity.y == 2.25, "that way or the other");
+    assert(from(0.0, p[1] * 0.5) == 1 && out.velocity.y == 1.125, "from anywhere");
+    p[0] = p[1];
+    p[1] = 0.0;
+    t, v = kiran_nav_agent_set_path(guard, &p, 1, err);
+    assert(from(p[0] * 0.5, 0.0) == 1 && out.velocity.x == 1.125, "along x as well");
+}
+
+var world: *KiranWorld = 0;
+# A new world with a guard. Returns their entity.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var e = 0;
+    t, e = kiran_spawn(world, err);
+    var a: KiranNavAgent;
+    kiran_nav_agent_init(&a, 5.0);
+    t, w = kiran_set(world, e, &a, err);
+    return e;
+}
+
+# rust src/nav.rs: nav_agent_as_component, request_grid_path_works, request_grid_path_blocked
+fn test_grid() {
+    test_group("over a grid");
+    var e = new_world();
+    var a: *KiranNavAgent = kiran_get<KiranNavAgent>(world, e);
+    assert(a != 0 && a.arrived == true, "a component");
+    var grid: RaastaNavGrid;
+    raasta_nav_grid_init(&grid, 0);
+    assert(raasta_nav_grid_new(&grid, 10, 10, 1.0) == RAASTA_ERR_NONE, "10 by 10 cells");
+    var from: RaastaGridPos;
+    var to: RaastaGridPos;
+    made = raasta_grid_pos_new(&from, 0, 0);
+    made = raasta_grid_pos_new(&to, 9, 9);
+    var t, v = kiran_nav_request_grid(world, e, &grid, &from, &to, err);
+    var right = a.path.len == 10;
+    for (var k = 0; k < a.path.len; k += 1) {
+        var p: *HVec2f = _kiran_nav_point(a, k);
+        right = right & (p.x == f32_from(f64_from(k) + 0.5)) & (p.y == p.x);
+    }
+    assert(t == Ok && v == 1 && a.arrived == false && right == 1, "from middle to middle");
+    var other = 0;
+    t, other = kiran_spawn(world, err);
+    t, v = kiran_nav_request_grid(world, other, &grid, &from, &to, err);
+    assert(t == Ok && v == 0, "nobody there goes anywhere");
+    raasta_nav_grid_drop(&grid);
+    e = new_world();
+    a = kiran_get<KiranNavAgent>(world, e);
+    made = raasta_nav_grid_new(&grid, 5, 1, 1.0);
+    raasta_nav_grid_set_walkable(&grid, 2, 0, 0);
+    made = raasta_grid_pos_new(&to, 4, 0);
+    t, v = kiran_nav_request_grid(world, e, &grid, &from, &to, err);
+    assert(t == Ok && v == 0 && a.arrived == true, "a wall across the only way");
+    made = raasta_grid_pos_new(&to, 1, 0);
+    t, v = kiran_nav_request_grid(world, e, &grid, &from, &to, err);
+    made = raasta_grid_pos_new(&to, 4, 0);
+    t, v = kiran_nav_request_grid(world, e, &grid, &from, &to, err);
+    assert(t == Ok && v == 0 && kiran_nav_agent_remaining(a) == 2, "who has a way already keeps it");
+    raasta_nav_grid_drop(&grid);
+}
+
+# Nothing is half done without memory.
+fn test_memory() {
+    test_group("without memory");
+    var e = new_world();
+    var a: *KiranNavAgent = kiran_get<KiranNavAgent>(world, e);
+    var grid: RaastaNavGrid;
+    raasta_nav_grid_init(&grid, 0);
+    made = raasta_nav_grid_new(&grid, 6, 6, 1.0);
+    raasta_nav_grid_set_walkable(&grid, 2, 2, 0);
+    var from: RaastaGridPos;
+    var to: RaastaGridPos;
+    made = raasta_grid_pos_new(&from, 0, 0);
+    made = raasta_grid_pos_new(&to, 5, 5);
+    var right = 1;
+    var t = Err;
+    var v = 0;
+    var n = 0;
+    while (t == Err && n < 60) {
+        fl_fail_after(n);
+        t, v = kiran_nav_request_grid(world, e, &grid, &from, &to, err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (a.path.len == 0) & a.arrived; }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && v == 1 && n > 2, "no way is lost over a grid");
+    var p: HVec2f;
+    p.x = 1.0;
+    p.y = 2.0;
+    var before = a.path.len;
+    fl_fail_after(0);
+    t, v = kiran_nav_agent_set_path(a, &p, 1, err);
+    fl_fail_after(-1);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && a.path.len == before, "nor by another one");
+    raasta_nav_grid_drop(&grid);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    guard = _kiran_as<KiranNavAgent>(alloc(sizeof(KiranNavAgent)));
+    out = _kiran_as<RaastaSteerOutput>(alloc(sizeof(RaastaSteerOutput)));
+    kiran_nav_agent_init(guard, 5.0);
+    test_paths();
+    test_step();
+    test_exact();
+    test_grid();
+    test_memory();
+    kiran_nav_agent_drop(guard);
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

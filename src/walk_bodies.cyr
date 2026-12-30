@@ -1,0 +1,84 @@
+# walk_bodies.cyr — people who walk as bodies: kiran_nav_walk says how fast they want to go, and physics moves them,
+# stops them at walls, lets them push crates and be knocked about. A program lists it behind the bundle for navigation
+# and one of those for physics.
+#
+#     kiran_physics_start(world, 0, &err)?;
+#     kiran_nav_start(world, KIRAN_GROUND_XZ, &err)?;
+#     kiran_nav_carry(world, &err)?;
+#     ...
+#     while (kiran_clock_consume(clock) == 1) {
+#         kiran_nav_walk(world, 1.0 / 60.0, &err)?;        # as long as a step of physics
+#         kiran_physics_step(world, &err)?;
+#     }
+
+# Makes a body and its collider those of somebody who walks: they don't fall over, and the floor doesn't hold them
+# back. With impetus's own friction it would take some 0.08 m/s in each step from whoever slides over it, and people
+# slide.
+fn kiran_nav_walker(b: *KiranBody, c: *KiranCollider): i64 {
+    kiran_body_upright(b);
+    c.desc.material.friction = 0.0;
+    c.desc.material.friction_combine = IM_COMBINE_MULTIPLY;
+    return 0;
+}
+
+# Finds the body of a walker, and where it is and how fast over the ground. Returns 1, or 0 when they have none.
+fn _kiran_walker_body(w: *KiranWorld, n: *KiranNav, p: *KiranWalker): i64 {
+    var physics: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (physics == 0) { return 0; }
+    var b: *KiranPhysicsBody = _kiran_physics_of(physics, p.entity);
+    if (b == 0) { return 0; }
+    var s: ImBodyState;
+    var t, v = physics.world.get_body_state(b.body, &s);
+    if (t == Err) { return 0; }
+    p.x = s.position.x;
+    p.vx = s.linear_velocity.x;
+    p.y = s.position.y;
+    p.vy = s.linear_velocity.y;
+    if (n.ground == KIRAN_GROUND_XZ) {
+        p.y = s.position.z;
+        p.vy = s.linear_velocity.z;
+    }
+    return 1;
+}
+
+# Gives the body of a walker the velocity over the ground that is nearest to the one they want and that their grip
+# allows. How it falls and turns stays as it is. One that has it already is left alone, so that it can fall asleep.
+fn _kiran_walker_push(w: *KiranWorld, n: *KiranNav, p: *KiranWalker, seconds: f64): i64 {
+    var physics: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var b: *KiranPhysicsBody = _kiran_physics_of(physics, p.entity);
+    var s: ImBodyState;
+    var t, v = physics.world.get_body_state(b.body, &s);
+    if (t == Err || s.body_type == IM_BODY_STATIC) { return 0; }
+    var x: f64 = f32_to(p.goes.x);
+    var y: f64 = f32_to(p.goes.y);
+    var dx: f64 = x - p.vx;
+    var dy: f64 = y - p.vy;
+    var by: f64 = f64_sqrt(dx * dx + dy * dy);
+    var most: f64 = f32_to(p.agent.grip) * seconds;
+    if ((most >= 0.0) == false) { most = 0.0; }
+    if (by > most) {
+        x = p.vx + dx * (most / by);
+        y = p.vy + dy * (most / by);
+    }
+    if (f64_is_finite(x + y) == 0 || (x == p.vx && y == p.vy)) { return 0; }
+    if (n.ground == KIRAN_GROUND_XZ) { s.linear_velocity = ImVec3_new(x, s.linear_velocity.y, y); } else {
+        s.linear_velocity = ImVec3_new(x, y, s.linear_velocity.z);
+    }
+    t, v = physics.world.set_body_state(b.body, s);
+    p.goes.x = f32_from(x);
+    p.goes.y = f32_from(y);
+    return 1;
+}
+
+# Lets those who have a body walk as one from now on. `Ok`, or `Err` without kiran_nav_start, and when bodies in two
+# dimensions are to walk on a ground of x and z, which they don't have.
+fn kiran_nav_carry(w: *KiranWorld, err: *KiranError): Result {
+    var n: *KiranNav = kiran_resource_mut<KiranNav>(w);
+    if (n == 0) { return _kiran_fail_resource(err, "KiranNav"); }
+    if (_KIRAN_DIMENSIONS == 2 && n.ground != KIRAN_GROUND_XY) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "bodies in two dimensions walk on x and y");
+    }
+    n.find = &_kiran_walker_body;
+    n.go = &_kiran_walker_push;
+    return Ok(0);
+}

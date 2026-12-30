@@ -1,0 +1,99 @@
+# consumer_navigation.cyr — a program that takes all that is needed for people who walk as bodies: hisab, the core, impetus
+# and the bundle for physics, raasta and the bundle for navigation, and the one for walking bodies. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus-3d.cyr"
+include "lib/kiran-physics-3d.cyr"
+include "lib/raasta.cyr"
+include "lib/kiran-navigation.cyr"
+include "lib/kiran-navigation-bodies.cyr"
+
+var world = 0;                                             # a KiranWorld
+var err = 0;                                               # a KiranError
+
+# Something that stands still, this large from its middle.
+fn block(x: f64, y: f64, z: f64, wide: f64, high: f64, long: f64): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_fixed(&b);
+    kiran_collider_box(&c, wide, high, long);
+    kiran_body_place_init(&at, x, y, z);
+    t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), e, &b, &at, &c, err);
+    return t == Ok;
+}
+
+# A guard at (x, z), who is sent to (gx, gz) over the grid. Returns the entity, or -1.
+fn guard(grid: *RaastaNavGrid, x: f64, z: f64, gx: f32, gz: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_dynamic(&b);
+    kiran_collider_capsule(&c, 0.5, 0.3);
+    kiran_collider_mass(&c, 70.0);
+    kiran_nav_walker(&b, &c);
+    kiran_body_place_init(&at, x, 0.8, z);
+    t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), e, &b, &at, &c, err);
+    if (t == Err) { return -1; }
+    var a: KiranNavAgent;
+    kiran_nav_agent_init(&a, 1.5);
+    a.radius = 0.35;
+    a.arrival_radius = 0.2;
+    t, v = kiran_set(world, e, &a, err);
+    t, v = kiran_nav_go_over_grid(world, e, grid, gx, gz, err);
+    if (t == Err || v != 1) { return -1; }
+    return e;
+}
+
+# Whether a guard has arrived near (x, z).
+fn there(e, x: f64, z: f64): i64 {
+    var s: ImBodyState;
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(world);
+    var t, v = kiran_physics_world(p).get_body_state(kiran_physics_body(p, e), &s);
+    var a: *KiranNavAgent = kiran_get<KiranNavAgent>(world, e);
+    return a.arrived && f64_abs(s.position.x - x) < 0.8 && f64_abs(s.position.z - z) < 0.8;
+}
+
+# Ends with 0 when two guards walk around a wall, past each other, to where the other one was.
+fn main(): i64 {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_physics_start(world, 0, err);
+    if (t == Err) { return 1; }
+    t, v = kiran_nav_start(world, KIRAN_GROUND_XZ, err);
+    if (t == Err) { return 2; }
+    t, v = kiran_nav_carry(world, err);
+    if (t == Err) { return 3; }
+    # A yard of 10 by 6 m, and a wall from one side that leaves 3 m.
+    if (block(5.0, -0.5, 3.0, 5.0, 0.5, 3.0) == 0 || block(5.0, 1.0, 1.5, 0.5, 1.0, 1.5) == 0) { return 4; }
+    var grid: RaastaNavGrid;
+    raasta_nav_grid_init(&grid, 0);
+    if (raasta_nav_grid_new(&grid, 10, 6, 1.0) != RAASTA_ERR_NONE) { return 5; }
+    raasta_nav_grid_block_rect(&grid, 4, 0, 5, 3);
+    var a = guard(&grid, 1.5, 1.5, 8.5, 1.5);
+    var b = guard(&grid, 8.5, 1.5, 1.5, 1.5);
+    if (a < 0 || b < 0) { return 6; }
+    var on = 2;
+    for (var i = 0; i < 1200 && on > 0; i += 1) {
+        t, on = kiran_nav_walk(world, 1.0 / 60.0, err);
+        if (t == Err) { return 7; }
+        t, v = kiran_physics_step(world, err);
+        if (t == Err) { return 8; }
+    }
+    if (there(a, 8.5, 1.5) == 0 || there(b, 1.5, 1.5) == 0) { return 9; }
+    println("two guards have changed places");
+    raasta_nav_grid_drop(&grid);
+    kiran_world_free(world);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

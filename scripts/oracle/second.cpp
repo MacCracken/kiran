@@ -390,7 +390,7 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         R dx = a[2].r - a[0].r, dy = a[3].r - a[1].r, far;
         mpfr_hypot(far.v, dx.v, dy.v, MPFR_RNDN);
         R reach = a[4].r; mpfr_abs(reach.v, reach.v, MPFR_RNDN);
-        if (far <= reach) { out.i(1); out(R(0)); out(R(0)); return; }
+        if (far <= reach || far < R(Q(1, 1 << 23))) { out.i(1); out(R(0)); out(R(0)); return; }
         R share = a[5].r / (a[6].i && far < R(4) * reach ? R(4) * a[4].r : far);
         out.i(0); out(share * dx); out(share * dy);
     }},
@@ -409,7 +409,7 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
     {"nav.reached", [](const Args &a, Out &out) {
         R far; mpfr_hypot(far.v, (a[2].r - a[0].r).v, (a[3].r - a[1].r).v, MPFR_RNDN);
         R r = a[4].r; mpfr_abs(r.v, r.v, MPFR_RNDN);
-        out.i(far <= r);
+        out.i(far <= r || far < R(Q(1, 1 << 23)));
     }},
     {"scene.number_f32", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},
     {"scene.number_f64", [](const Args &a, Out &out) { out(decimal(a[0].s)); }},

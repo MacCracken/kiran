@@ -51,11 +51,14 @@ part_hygiene() {
     diff <({ listed lib; for f in $(sed -n 's/^\[\(lib\..*\)\]$/\1/p' cyrius.cyml); do listed "$f"; done | sort -u; } | sort) <(ls src/*.cyr | grep -v '^src/main.cyr$' | sort) || bad "a module of src/ is in no bundle, or in the core and another one"
     # Those of the other bundles are named by the suites and the answers themselves.
     named "lib.physics" tests/physics tests/physics_logging
-    named "lib.physics lib.fluids" tests/answers.cyr
+    named "lib.physics lib.fluids lib.navigation" tests/answers.cyr
     named "lib.physics-3d" tests/physics_3d tests/answers_3d.cyr
     named "lib.fluids" tests/fluids
     named "lib.physics lib.fluids lib.fluid-bodies" tests/fluid_bodies
     named "lib.physics-3d lib.fluids lib.fluid-bodies" tests/fluid_bodies_3d
+    named "lib.navigation" tests/nav tests/nav_logging
+    named "lib.physics lib.navigation lib.navigation-bodies" tests/nav_bodies
+    named "lib.physics-3d lib.navigation lib.navigation-bodies" tests/nav_bodies_3d
     python3 scripts/doc_links.py || bad "links"
 }
 named() { # named <sections> <files, or folders of suites>...: whether each of them names the modules of these sections
@@ -87,14 +90,14 @@ consumer() { # consumer <program> <what it says> <how to run> <more stdlib modul
     local d="$OUT/consumer" program=$1 says=$2 how=$3 leaf leaves
     # hisab comes with kiran, and brings what it needs itself: dist/kiran.deps lists only what is needed besides.
     leaves="\"syscalls\"$4"
-    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
+    for leaf in $(sed -n 's|^include "lib/\(.*\)\.cyr"$|\1|p' lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr lib/raasta.cyr) $(cat dist/*.deps | grep -v '^#'); do leaves="$leaves, \"$leaf\""; done
     rm -rf "$d"
     mkdir -p "$d/build"
     printf '[package]\nname = "consumer"\nversion = "0.0.0"\ncyrius = "%s"\n[build]\nentry = "main.cyr"\noutput = "build/consumer"\n[deps]\nstdlib = [%s]\n' \
         "$(sed -n 's/^cyrius = "\(.*\)"/\1/p' cyrius.cyml)" "$leaves" > "$d/cyrius.cyml"
     cp "tests/$program.cyr" "$d/main.cyr"
     (cd "$d" && cyrius deps) > "$OUT/consumer.log" 2>&1 || { tail -3 "$OUT/consumer.log"; bad "the consumer's dependencies"; }
-    cp lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr dist/*.cyr "$d/lib/"
+    cp lib/hisab.cyr lib/impetus*.cyr lib/pravash.cyr lib/raasta.cyr dist/*.cyr "$d/lib/"
     shift 4
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$OUT/consumer.log" 2>&1 || { tail -5 "$OUT/consumer.log"; bad "$program.cyr does not build with dist/ $*"; }
     ! grep 'warning:' "$OUT/consumer.log" || bad "warnings in $program.cyr with dist/ $*"
@@ -106,6 +109,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     consumer consumer_physics "a ball rests on a floor" "$@"
     consumer consumer_physics_3d "a ball rests on a floor" "$@"
     consumer consumer_fluids "a ball floats" "$@"
+    consumer consumer_navigation "two guards have changed places" "$@"
 }
 part_dist() {
     ! grep -q '_kiran_program' dist/kiran.cyr || bad "the program is in the bundle"

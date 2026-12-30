@@ -1,0 +1,215 @@
+# crowds.cyr — random worlds in which people walk, for the fuzzers here and in ../nav_bodies_3d: with bodies and
+# without, on ships and on the ground, over a grid with random walls, moved about by the game, and with too little
+# memory now and then. What must hold at all times: whoever is told to have arrived has, one without a body is where
+# all their steps together lead to, nobody is ever faster than they can go, nobody moves when a walk goes wrong, and
+# no memory is left behind.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var physics: *KiranPhysics = 0;
+var grid: *RaastaNavGrid = 0;
+var ground = 0;
+var walked = 0;
+var refused = 0;
+var arrived = 0;
+
+const MOST = 14;
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from -size to size.
+fn some(size: f64): f64 { return size * (f64_from(below(2000001)) - 1000000.0) / 1000000.0; }
+# The same, but now and then one that is none, or 0.
+fn any(size: f64): f32 {
+    match below(30) {
+        0 => { return f32_from(F64_NAN); }
+        1 => { return f32_from(F64_INFINITY); }
+        2 => { return 0.0; }
+        3 => { return f32_from(some(1.0) * 1000000000000000000000000000000.0); }
+        _ => { }
+    }
+    return f32_from(some(size));
+}
+
+# A new world, and a grid with random walls.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    ground = KIRAN_GROUND_XY;
+    if (DEEP == 1 && below(2) == 1) { ground = KIRAN_GROUND_XZ; }
+    if (below(4) > 0) { t, v = kiran_physics_start(world, 0, err); }
+    physics = kiran_resource_mut<KiranPhysics>(world);
+    t, v = kiran_nav_start(world, ground, err);
+    if (below(4) > 0) { t, v = kiran_nav_carry(world, err); }
+    raasta_nav_grid_drop(grid);
+    var made = raasta_nav_grid_new(grid, 8, 8, 1.0);
+    for (var i = 0; i < 12; i += 1) { raasta_nav_grid_set_walkable(grid, below(8), below(8), 0); }
+    return t == Ok && made == RAASTA_ERR_NONE;
+}
+
+# Makes an entity somebody who walks, with a place, a body or both.
+fn some_person(e): i64 {
+    var a: KiranNavAgent;
+    kiran_nav_agent_init(&a, any(3.0));
+    if (below(2) == 1) { a.radius = any(0.6); }
+    if (below(2) == 1) { a.arrival_radius = any(0.5); }
+    if (below(4) == 1) { a.grip = any(20.0); }
+    var t, v = kiran_set(world, e, &a, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, any(8.0), any(8.0), any(8.0));
+    if (below(8) > 0) { t, v = kiran_set(world, e, &at, err); }
+    if (physics == 0 || below(2) == 0) { return t == Ok; }
+    var b: KiranBody;
+    var c: KiranCollider;
+    var place: KiranBodyPlace;
+    kiran_body_dynamic(&b);
+    if (below(6) == 0) { kiran_body_fixed(&b); }
+    if (below(6) == 0) { kiran_body_kinematic(&b); }
+    kiran_collider_ball(&c, 0.05 + f64_abs(some(0.4)));
+    kiran_nav_walker(&b, &c);
+    kiran_body_place_init(&place, some(8.0), some(8.0), some(8.0));
+    t, v = kiran_physics_register(physics, e, &b, &place, &c, err);
+    return t == Ok;
+}
+
+# Sends somebody somewhere, in one of three ways, with too little memory now and then. An error leaves them on their
+# way.
+fn send(e): i64 {
+    var a: *KiranNavAgent = kiran_get<KiranNavAgent>(world, e);
+    if (a == 0) { return 1; }
+    var before = a.path.ptr;
+    var long = a.path.len;
+    if (below(4) == 0) { fl_fail_after(below(8)); }
+    var t = Ok;
+    var v = 0;
+    var points: f32[8];
+    match below(3) {
+        0 => {
+            var x: f32 = f32_from(4.0 + some(4.5));
+            t, v = kiran_nav_go_over_grid(world, e, grid, x, f32_from(4.0 + some(4.5)), err);
+        }
+        1 => {
+            for (var i = 0; i < 8; i += 1) { points[i] = f32_from(some(8.0)); }
+            if (below(20) == 0) { points[3] = f32_from(F64_NAN); }
+            t, v = kiran_nav_agent_set_path(a, &points, below(5), err);
+        }
+        _ => { kiran_nav_agent_stop(a); }
+    }
+    fl_fail_after(-1);
+    if (t == Err) {
+        refused = refused + 1;
+        return a.path.ptr == before && a.path.len == long;
+    }
+    return 1;
+}
+
+var where: f32[56];                                        # where everybody is, before a walk
+# Takes note of that.
+fn note(): i64 {
+    for (var i = 0; i < MOST; i += 1) {
+        var t: *KiranTransform = kiran_get<KiranTransform>(world, kiran_entity(i, 0));
+        if (t == 0) { continue; }
+        where[2 * i] = t.position.x;
+        where[2 * i + 1] = t.position.y;
+        if (ground == KIRAN_GROUND_XZ) { where[2 * i + 1] = t.position.z; }
+    }
+    return 0;
+}
+
+# Whether somebody has moved as their velocity says, or not at all after a walk that went wrong.
+fn followed(i, seconds: f64, wrong): i64 {
+    var e = kiran_entity(i, 0);
+    var a: *KiranNavAgent = kiran_get<KiranNavAgent>(world, e);
+    var t: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    if (a == 0 || t == 0) { return 1; }
+    var y: f32 = t.position.y;
+    if (ground == KIRAN_GROUND_XZ) { y = t.position.z; }
+    var x0: f64 = f32_to(where[2 * i]);
+    var y0: f64 = f32_to(where[2 * i + 1]);
+    var dx: f64 = f32_to(t.position.x) - x0;
+    var dy: f64 = f32_to(y) - y0;
+    if (f64_is_finite(x0 + y0) == 0) { return 1; }
+    if (wrong == 1) { return dx == 0.0 && dy == 0.0; }
+    if (a.arrived && a.path_index < a.path.len && a.aside == false) { return 0; }
+    arrived = arrived + a.arrived;
+    if (physics != 0 && kiran_physics_body(physics, e) != -1) { return 1; }
+    # Each place is an f32, and off by half of its last digit at the most.
+    var hair: f64 = (f64_abs(x0) + f64_abs(y0) + f64_abs(dx) + f64_abs(dy)) * 0.000000119209;
+    var vx: f64 = f32_to(a.velocity.x);
+    var vy: f64 = f32_to(a.velocity.y);
+    if (f64_abs(dx - vx * seconds) > hair || f64_abs(dy - vy * seconds) > hair) { return 0; }
+    var most: f64 = f64_abs(f32_to(a.max_speed)) * 1.000001;
+    return f64_is_finite(most) == 0 || vx * vx + vy * vy <= most * most;
+}
+
+# Does something with the world. Returns whether all is right afterwards.
+fn act(): i64 {
+    var e = kiran_entity(below(MOST), 0);
+    var t = Ok;
+    var v = 0;
+    if (kiran_is_alive(world, e) == 0) {
+        t, e = kiran_spawn(world, err);
+        if (t == Err) { return 0; }
+        some_person(e);
+    }
+    var right = 1;
+    match below(10) {
+        0 => { some_person(e); }
+        1 => { t, v = kiran_set_parent(world, e, kiran_entity(below(MOST), 0), err); }
+        2 => { kiran_remove_parent(world, e); }
+        3 => {
+            var at: *KiranTransform = kiran_get<KiranTransform>(world, e);
+            if (at != 0) { at.position.x = any(8.0); }
+        }
+        4 => { raasta_nav_grid_set_walkable(grid, below(8), below(8), below(2)); }
+        5 => { if (below(6) == 0) { t, v = kiran_despawn_tree(world, e, err); } }
+        _ => { right = send(e); }
+    }
+    note();
+    var seconds: f64 = f64_abs(some(0.1));
+    if (below(20) == 0) { seconds = f64_abs(some(100.0)); }
+    var short = below(6) == 0;
+    if (short == 1) { fl_fail_after(below(6)); }
+    t, v = kiran_nav_walk(world, seconds, err);
+    fl_fail_after(-1);
+    if (t == Err && (short == 0 || v != KIRAN_ERR_OUT_OF_MEMORY)) { return 0; }
+    refused = refused + (t == Err);
+    walked = walked + (t == Ok);
+    for (var i = 0; i < MOST && right == 1; i += 1) { right = followed(i, seconds, t == Err); }
+    if (physics != 0) { t, v = kiran_physics_step(world, err); }
+    return right;
+}
+
+# Plays with some worlds.
+fn play(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    grid = _kiran_as<RaastaNavGrid>(alloc(sizeof(RaastaNavGrid)));
+    raasta_nav_grid_init(grid, 0);
+    var before = fl_live_count();
+    var well = 1;
+    for (var i = 0; i < 100 && well == 1; i += 1) {
+        well = new_world();
+        for (var k = 0; k < 150 && well == 1; k += 1) { well = act(); }
+        if (well == 0) {
+            print("world ", 6);
+            fmt_int(i);
+            println(" is not as it must be");
+        }
+    }
+    kiran_world_free(world);
+    raasta_nav_grid_drop(grid);
+    assert(well == 1, "all is as it must be");
+    assert(walked > 10000 && refused > 100 && arrived > 1000, "a lot has happened");
+    assert_eq(fl_live_count(), before, "no memory is left behind");
+    return 0;
+}

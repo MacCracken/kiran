@@ -11,6 +11,9 @@ include "src/physics_scene.cyr"
 include "lib/pravash.cyr"
 include "src/fluids.cyr"
 include "src/taps.cyr"
+include "lib/raasta.cyr"
+include "src/nav.cyr"
+include "src/walk.cyr"
 include "tests/oracle_calls.cyr"
 
 # Sums. Returns 1 when the call was for one.
@@ -769,11 +772,45 @@ fn fluids(): i64 {
     return 1;
 }
 
+# Somebody on their way: whether the next point is reached, and else how fast to go. Returns 1 when the call was for one
+# of these.
+fn ways(): i64 {
+    var step = asked("nav.step");
+    if (step == 0 && asked("nav.reached") == 0) { return 0; }
+    var a: KiranNavAgent;
+    var at: HVec2f;
+    var to: HVec2f;
+    var out: RaastaSteerOutput;
+    var speed: f32 = 1.0;
+    var points: HVec2f[2];
+    if (step == 1) { speed = single(5); }
+    kiran_nav_agent_init(&a, speed);
+    a.arrival_radius = single(4);
+    at.x = single(0);
+    at.y = single(1);
+    to.x = single(2);
+    to.y = single(3);
+    *(&points) = to;
+    *(&points + sizeof(HVec2f)) = to;
+    # The last one, or one before another at the same place.
+    var many = 2;
+    if (step == 1 && word[6] == 1) { many = 1; }
+    var t, v = kiran_nav_agent_set_path(&a, &points, many, 0);
+    var on = kiran_nav_agent_step(&a, &at, &out);
+    put_int(on == 0);
+    if (step == 1) {
+        put_f32(out.velocity.x);
+        put_f32(out.velocity.y);
+    }
+    kiran_nav_agent_drop(&a);
+    return 1;
+}
+
 # Answers a call, if it is for a function that is here.
 fn answer(): i64 {
     var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
     if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
-    if (known == 0) { known = animations() | profilers() | bodies() | fluids(); }
+    if (known == 0) { known = animations() | profilers() | bodies() | fluids() | ways(); }
     return known;
 }
 

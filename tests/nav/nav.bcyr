@@ -1,0 +1,120 @@
+# nav.bcyr — what ways cost, as 1.1.0 measures it, and people who walk: a hundred who meet nobody, and a hundred in a
+# crowd.
+# rust benches/engine.rs: navigation/grid_astar_20x20, navigation/grid_astar_50x50, navigation/flow_field_20x20
+# rust benches/engine.rs: navigation/nav_agent_step
+
+var small: *RaastaNavGrid = 0;                             # 20 by 20 cells
+var large: *RaastaNavGrid = 0;                             # 50 by 50
+var guard: *KiranNavAgent = 0;
+var alone: *KiranWorld = 0;                                # a hundred people, far from each other
+var crowd: *KiranWorld = 0;                                # and a hundred close together
+var steps = 0;
+
+# A way across a grid.
+fn across(g: *RaastaNavGrid, n): i64 {
+    var from: RaastaGridPos;
+    var to: RaastaGridPos;
+    var path: RaastaBuf;
+    var made = raasta_grid_pos_new(&from, 0, 0) | raasta_grid_pos_new(&to, n - 1, n - 1);
+    raasta_buf_init(&path, 0);
+    made = made | raasta_nav_grid_find_path(g, &from, &to, &path, 0);
+    steps = path.len;
+    raasta_buf_drop(&path);
+    return made;
+}
+# Over the small one.
+fn over_small() { return across(small, 20); }
+# Over the large one.
+fn over_large() { return across(large, 50); }
+# A step for each cell of the small one.
+fn flow() {
+    var to: RaastaGridPos;
+    var field: RaastaBuf;
+    var made = raasta_grid_pos_new(&to, 19, 19);
+    raasta_buf_init(&field, 0);
+    made = made | raasta_nav_grid_flow_field(small, &to, &field, 0);
+    raasta_buf_drop(&field);
+    return made;
+}
+# A step of one guard.
+fn step() {
+    var at: HVec2f;
+    var out: RaastaSteerOutput;
+    at.x = 0.0;
+    at.y = 0.0;
+    return kiran_nav_agent_step(guard, &at, &out);
+}
+
+# A world with a hundred people who walk to the right, so far apart and so wide.
+fn new_world(apart: f64, radius: f32): *KiranWorld {
+    var t, w = kiran_world_new(0);
+    var v = 0;
+    var e = 0;
+    t, v = kiran_nav_start(w, KIRAN_GROUND_XY, 0);
+    for (var i = 0; i < 100; i += 1) {
+        var a: KiranNavAgent;
+        var to: HVec2f;
+        var at: KiranTransform;
+        kiran_nav_agent_init(&a, 1.0);
+        a.radius = radius;
+        kiran_transform_init(&at);
+        kiran_transform_move(&at, f32_from(apart * f64_from(i % 10)), f32_from(apart * f64_from(i / 10)), 0.0);
+        to.x = f32_from(100000.0);
+        to.y = at.position.y;
+        t, e = kiran_spawn(w, 0);
+        t, v = kiran_nav_agent_set_path(&a, &to, 1, 0);
+        t, v = kiran_set(w, e, &at, 0);
+        t, v = kiran_set(w, e, &a, 0);
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+# They walk for a frame.
+fn walk() {
+    var t, v = kiran_nav_walk(alone, 0.016666666666666666, 0);
+    return v;
+}
+# The others do.
+fn walk_crowd() {
+    var t, v = kiran_nav_walk(crowd, 0.016666666666666666, 0);
+    return v;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    small = _kiran_as<RaastaNavGrid>(alloc(sizeof(RaastaNavGrid)));
+    large = _kiran_as<RaastaNavGrid>(alloc(sizeof(RaastaNavGrid)));
+    guard = _kiran_as<KiranNavAgent>(alloc(sizeof(KiranNavAgent)));
+    raasta_nav_grid_init(small, 0);
+    raasta_nav_grid_init(large, 0);
+    var made = raasta_nav_grid_new(small, 20, 20, 1.0) | raasta_nav_grid_new(large, 50, 50, 1.0);
+    var way: f32[8];
+    for (var k = 0; k < 4; k += 1) {
+        way[2 * k] = f32_from(5.0 * f64_from(k + 1));
+        way[2 * k + 1] = f32_from(5.0 * f64_from(k));
+    }
+    kiran_nav_agent_init(guard, 5.0);
+    var t, v = kiran_nav_agent_set_path(guard, &way, 4, 0);
+    alone = new_world(20.0, 0.3);
+    crowd = new_world(0.8, 0.3);
+    measure("navigation/grid_astar_20x20", &over_small, 5);
+    measure("navigation/grid_astar_50x50", &over_large, 1);
+    measure("navigation/flow_field_20x20", &flow, 5);
+    measure("navigation/nav_agent_step", &step, 1000);
+    measure("navigation/walk_100_alone", &walk, 5);
+    measure("navigation/walk_100_in_a_crowd", &walk_crowd, 5);
+    var right = made == RAASTA_ERR_NONE && over_large() == RAASTA_ERR_NONE && steps == 50 && walk() == 100;
+    kiran_world_free(alone);
+    kiran_world_free(crowd);
+    kiran_nav_agent_drop(guard);
+    raasta_nav_grid_drop(small);
+    raasta_nav_grid_drop(large);
+    return right == 0;                                     # nothing that is there has been measured then
+}
