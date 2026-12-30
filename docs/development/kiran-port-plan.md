@@ -265,7 +265,8 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-audio-bodies` | `audio` | `kiran-audio`, and `kiran-physics` or `kiran-physics-3d` |
 | `kiran-voice` | `voice` | `kiran-audio`, goonj, naad, svara, varna, shabdakosh, shabda and prani |
 | `kiran-media` | `media` | `kiran-audio-files`; its pictures wait for tarang (D15) |
-| `kiran-rendering` | `rendering` | soorat, prakash, ranga; mabda 4.5.4 |
+| `kiran-models` | `rendering` | the core, soorat's bundle `soorat-gltf`, sankoch-zlib and chitra; it needs no graphics card, and runs on every target |
+| `kiran-rendering` | `rendering` | `kiran-models`, behind soorat's bundle `soorat-gpu-gltf` in the place of the other, and mabda 4.5.4; on Linux, in a program that `scripts/graphics.sh` puts together |
 | `kiran-net` | `multiplayer` | majra's relay bundle, on every target (L7) |
 | `kiran-script` | `scripting` | kavach |
 | `kiran-ai` | `ai` | hoosh's client bundle |
@@ -400,7 +401,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* a scene is drawn in a window on Linux, and its picture agrees with one worked out by the oracle.
 
-- [ ] **8.1 The renderer on soorat**, with materials, the clips of `KiranAnimPlayback` and the shapes of `KiranGizmos`. soorat takes a clip's time modulo its length, so one that plays once has to be stopped just before its end.
+- [x] **8.1 The renderer on soorat** (2026-12-30): `dist/kiran-models.cyr` and `dist/kiran-rendering.cyr`, which draw all that is visible in a world: models, figures that move, lights, shadows, pictures and lines ([ADR 020](../adr/020-levels-that-are-seen.md)); `model`, `picture`, `light`, `camera` and `film` in levels; and the viewer `kiran-show`. *C94, C95*
 - [ ] **8.2 Colour grading and the frame histogram**, on every target. *C67*
 
 ### M9 — Network, scripts, AI (1,032 lines, 101 tests)
@@ -502,6 +503,13 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L46 | svara | **A diphthong as fast as any other sound.** On a context, which a stream needs, it takes 7 ms, and the others less than 1: its filters are worked out for every sample, where svara's other path does so for every 64th | nothing: one person who speaks takes up to 7 ms of a frame, for one block in ten | filed 2026-12-30 in svara: `a-diphthong-on-a-context-takes-ten-times-as-long` |
 | L47 | shravan | **The sound of a film, packet by packet.** `mp4_decode_track` only decodes a track whole: 8 ms and 0.8 MB for each second. kiran does it with what shravan does that with itself, and so with private names (`src/film_sound.cyr`). And noise in AAC that is the same each time: shravan's goes on where the last decode has ended | nothing | filed 2026-12-30 in shravan: `a-film-packet-by-packet` and `noise-in-aac-differs-each-time` |
 | L48 | dhvani | **Another rate for less.** `dh_rsr_frac_frame` works out the weights of its filter anew for each frame, though they come again every 160 frames from 44,100 to 48,000 | a film with 44,100 frames a second takes 1.7 ms of a block of 21, and 0.28 without that | filed 2026-12-30 in dhvani: `the-streaming-resampler-works-out-its-weights-for-each-frame` |
+| L49 | soorat | **Where the pieces of a model are, and of what they are.** Its reader gives the shapes of a file and keeps the rest to itself: places, surfaces and whether one sees through them, which bones bend a corner, what the bones hang on. `src/models.cyr` takes that from what the reader has left, by private names | nothing | filed 2026-12-30 in soorat: `where-the-pieces-of-a-model-are`. A session of the maintainer's works on 2.1.2 with this and L50 to L55, but for L54 |
+| L50 | soorat | **Pictures for more than the colour**: metalness and roughness, bumps, glow. Where a file has the first, kiran takes the surface for no metal | models look flatter than they are | filed 2026-12-30 in soorat: `pictures-for-more-than-the-colour` |
+| L51 | soorat | **A pipeline for meshes that bones bend.** It has the shader and nothing that draws with it, as in Rust. kiran bends each corner itself (`src/figures.cyr`), which takes 0.24 µs | crowds | filed 2026-12-30 in soorat: `a-pipeline-for-meshes-that-bones-bend` |
+| L52 | soorat | **More than 64 meshes that throw a shadow.** Its shadow pass takes 64 and clears what was there. `src/card.cyr` does the others with soorat's own steps | nothing | filed 2026-12-30 in soorat: `more-than-64-meshes-with-shadows` |
+| L53 | soorat | **Tightly packed bytes**: a valid file whose vertices have four bytes for their bones, and that doesn't say how far these are apart, is refused. `src/models.cyr` then says it, and asks once more | nothing | filed 2026-12-30 in soorat: `tightly-packed-bytes-are-refused` |
+| L54 | soorat | **More than one surface in a pass.** The mesh pipeline has one place for a surface and one for the lights. kiran makes up to 32 more pipelines that share all but these (`_kiran_card_set`); without them 100 surfaces took 7 ms and now 1.4 | nothing | on its roadmap for 2.2.0 |
+| L55 | soorat | **Bones without memory**: where it works out a place without any error, and there is no memory for that, it crashes. Nobody outside can do anything about it | nothing, but for the moment in which memory runs out | filed 2026-12-30 in soorat: `bones-without-memory-crash` |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

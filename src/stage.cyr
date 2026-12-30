@@ -1,0 +1,550 @@
+# stage.cyr — tells a renderer in each frame what there is to see in a world: from which camera, in which light, the
+# models, the figures as they move, the pictures, and the lines of a KiranGizmos.
+#
+#     kiran_stage_start(world, &err)?;                      # before levels are spawned
+#     ...
+#     kiran_stage_draw(world, renderer, 1280, 720, &err)?;  # once in a frame, when all have moved
+#
+# It needs no graphics card, and works with every KiranRenderer. That for a card is in soorat.cyr.
+
+# How a world is shown. A resource.
+#
+# To set: `shadows`, whether the sun throws any, and `gizmos`, whether there are lines. For `ambient` below 0 the
+# light from all sides is what suits the other lights, and for `has_sky` 0 so is the colour behind everything; see
+# kiran_stage_sky.
+#
+# `figures` are those who can be bent, by their entities, and `frame` counts what was drawn.
+struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; }
+
+# Somebody who can be bent: of which model, how, and the numbers that their pieces have on the shelf, 0 for one that
+# no bone bends. `seen` is the frame in which they were there last.
+struct KiranStaged { entity; model: *KiranShelfModel; figure: *KiranFigure; ids; seen; }
+
+# An address as one.
+#inline
+fn _kiran_staged(p): *KiranStaged { return p; }
+
+# Gives somebody back, without their numbers.
+fn _kiran_staged_free(p): i64 {
+    var a: *KiranStaged = _kiran_staged(p);
+    kiran_figure_drop(a.figure);
+    fl_free(a.ids);
+    return fl_free(a);
+}
+# Gives a stage back.
+fn kiran_stage_drop(s: *KiranStage): i64 {
+    if (s.figures == 0) { return 0; }
+    for (var i = 0; i < vec_len(s.figures); i += 1) { _kiran_staged_free(vec_get(s.figures, i)); }
+    vec_free_a(fl_allocator(), s.figures);
+    s.figures = 0;
+    return 0;
+}
+
+# A resource.
+impl KiranComponent for KiranStage {
+    # Its name.
+    fn component_name(self): cstring { return "KiranStage"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_stage_drop; }
+}
+
+# Lets a world be shown from now on, and the entities of levels look like what the levels say of them. `Ok` with its
+# *KiranStage, or `Err` without memory.
+fn kiran_stage_start(w: *KiranWorld, err: *KiranError): Result {
+    var old: *KiranStage = kiran_resource_mut<KiranStage>(w);
+    if (old != 0) { return Ok(old); }
+    kiran_looks_start(w, err)?;
+    if (kiran_resource<KiranShelf>(w) == 0) {
+        var shelf: KiranShelf;
+        if (kiran_shelf_init(&shelf) == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &shelf, err);
+        if (t == Err) {
+            kiran_shelf_drop(&shelf);
+            return Err(v);
+        }
+    }
+    var s: KiranStage;
+    memset(&s, 0, sizeof(KiranStage));
+    s.shadows = true;
+    s.gizmos = true;
+    s.ambient = f32_from(-1.0);
+    s.figures = vec_with_capacity_a(fl_allocator(), 0);
+    if (s.figures == 0) { return _kiran_fail_memory(err); }
+    var t, v = kiran_set_resource(w, &s, err);
+    if (t == Ok) { return Ok(v); }
+    kiran_stage_drop(&s);
+    return Err(v);
+}
+
+# The colour that is seen behind everything, from 0 to 1.
+fn kiran_stage_sky(s: *KiranStage, red: f32, green: f32, blue: f32): i64 {
+    s.sky.red = red;
+    s.sky.green = green;
+    s.sky.blue = blue;
+    s.sky.solid = 1.0;
+    s.has_sky = 1;
+    return 0;
+}
+
+# ── the camera ────────────────────
+
+# Where an entity is as a matrix, seen from the world, or 0 without a place.
+#must_use
+fn _kiran_stage_place(w: *KiranWorld, entity): *f32 {
+    return _kiran_floats_of(kiran_get<KiranGlobalTransform>(w, entity));
+}
+
+# From which camera a world is seen, on a screen that is so many times as wide as high: from the KiranCamera that the
+# game has put into it as a resource, or from the first entity with a KiranView that is on, or from where every camera
+# begins. Returns 0 for that, 1 for an entity, and 2 for the game's. kiran_propagate_transforms has to be done.
+fn kiran_stage_camera(w: *KiranWorld, aspect: f64, out: *KiranCamera): i64 {
+    var own: *KiranCamera = kiran_resource<KiranCamera>(w);
+    kiran_camera_init(out);
+    if (own != 0) { *out = *own; }
+    out.aspect = f32_from(aspect);
+    if (own != 0) { return 2; }
+    var q: KiranQuery;
+    kiran_query<KiranView>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var v: *KiranView = kiran_query_get<KiranView>(&q);
+        var m: *f32 = _kiran_stage_place(w, q.entity);
+        if (v.on == false || m == 0) { continue; }
+        kiran_camera_move(out, m[12], m[13], m[14]);
+        # It looks along its -z. The place that it looks at is so far away that rounding it turns nothing.
+        var far: f64 = 1.0 + f64_abs(f32_to(m[12])) + f64_abs(f32_to(m[13])) + f64_abs(f32_to(m[14]));
+        var x: f64 = f32_to(m[12]) - far * f32_to(m[8]);
+        var y: f64 = f32_to(m[13]) - far * f32_to(m[9]);
+        var z: f64 = f32_to(m[14]) - far * f32_to(m[10]);
+        kiran_camera_look_at(out, f32_from(x), f32_from(y), f32_from(z));
+        out.up.x = m[4];
+        out.up.y = m[5];
+        out.up.z = m[6];
+        var half: f64 = f32_to(v.fov) * 0.017453292519943295;                 # π / 180
+        out.fov_y = f32_from(half);
+        out.near = v.near;
+        out.far = v.far;
+        return 1;
+    }
+    return 0;
+}
+
+# The box around what lies between `low` and `high` and is put somewhere by the matrix t: its smallest corner in the
+# six f32s at `out`, and then its largest. Returns 1, or 0 when it is nowhere that can be said.
+fn _kiran_stage_box(t: *f32, low: *f32, high: *f32, out: *f32): i64 {
+    var all: f64 = 0.0;
+    for (var r = 0; r < 3; r += 1) {
+        var middle: f64 = f32_to(t[12 + r]);
+        var half: f64 = 0.0;
+        for (var c = 0; c < 3; c += 1) {
+            var x: f64 = f32_to(t[4 * c + r]);
+            middle = middle + x * (f32_to(low[c]) + f32_to(high[c])) * 0.5;
+            half = half + f64_abs(x) * (f32_to(high[c]) - f32_to(low[c])) * 0.5;
+        }
+        # A little more, for what is rounded.
+        half = half + (f64_abs(middle) + half) * 0.000001;
+        out[r] = f32_from(middle - half);
+        out[3 + r] = f32_from(middle + half);
+        all = all + middle + half;
+    }
+    return f64_is_finite(all);
+}
+
+# Finds a camera that sees all models of a world, from before them, a little from the right and from above, on a
+# screen of this size: for a level that has none, or an editor. `Ok` with how many there are, and for none the camera
+# is that of the beginning. `Err` without kiran_stage_start, or without memory.
+fn kiran_stage_see_all(w: *KiranWorld, width, height, out: *KiranCamera, err: *KiranError): Result {
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(w);
+    if (shelf == 0) { return _kiran_fail_resource(err, "KiranStage"); }
+    kiran_propagate_transforms(w, err)?;
+    _kiran_stage_fetch(w, shelf, err)?;
+    kiran_camera_init(out);
+    out.aspect = f32_from(f64_from(width) / f64_from(height));
+    var low: f64[3];
+    var high: f64[3];
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranModel>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranModel = kiran_query_get<KiranModel>(&q);
+        if (m.visible == false) { continue; }
+        var got: *KiranShelfModel = _kiran_shelf_model(_kiran_stage_model(shelf, m, err)?);
+        var place: *f32 = _kiran_stage_place(w, q.entity);
+        for (var i = 0; got != 0 && i < got.file.piece_count; i += 1) {
+            var p: *KiranPiece = kiran_model_piece(got.file, i);
+            var from = p;
+            var at: f32[16];
+            var box: f32[6];
+            if (place == 0) { memcpy(&at, _kiran_piece_place(p), 64); }
+            else { _kiran_figure_times(place, _kiran_floats_of(_kiran_piece_place(p)), &at); }
+            if (_kiran_stage_box(&at, _kiran_floats_of(from + offsetof(KiranPiece, low)),
+                _kiran_floats_of(from + offsetof(KiranPiece, high)), &box) == 0) { continue; }
+            for (var k = 0; k < 3; k += 1) {
+                if (many == 0 || f32_to(box[k]) < low[k]) { low[k] = f32_to(box[k]); }
+                if (many == 0 || f32_to(box[3 + k]) > high[k]) { high[k] = f32_to(box[3 + k]); }
+            }
+            many = many + 1;
+        }
+    }
+    if (many == 0) { return Ok(0); }
+    # From so far away that the ball around it all fits into what the camera sees, also from side to side.
+    var size: f64 = 0.0;
+    var middle: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        middle[k] = (low[k] + high[k]) * 0.5;
+        size = size + (high[k] - low[k]) * (high[k] - low[k]) * 0.25;
+    }
+    size = f64_sqrt(size);
+    var narrow: f64 = 0.5;                                 # the sine of half of 60 degrees
+    if (width < height) { narrow = 0.5 * f64_from(width) / f64_from(height); }
+    var far: f64 = f64_max(size / narrow, 0.01);
+    kiran_camera_look_at(out, f32_from(middle[0]), f32_from(middle[1]), f32_from(middle[2]));
+    kiran_camera_move(out, f32_from(middle[0] + far * 0.42), f32_from(middle[1] + far * 0.36),
+      f32_from(middle[2] + far * 0.83));
+    out.near = f32_from(far * 0.01);
+    out.far = f32_from(far * 100.0);
+    return Ok(many);
+}
+
+# ── light ────────────────────
+
+# Tells of the lights: `Ok` with 1 for a world with a sun, and 2 for one with other lights only. One without any gets
+# a sun from above, behind the camera's left shoulder.
+fn _kiran_stage_lights(w: *KiranWorld, r: dyn KiranRenderer, err: *KiranError): Result {
+    var q: KiranQuery;
+    var suns = 0;
+    var many = 0;
+    var one: KiranLit;
+    kiran_query<KiranLight>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var l: *KiranLight = kiran_query_get<KiranLight>(&q);
+        var m: *f32 = _kiran_stage_place(w, q.entity);
+        many = many + 1;
+        suns = suns + (l.of == KIRAN_LIGHT_SUN);
+        if (m == 0) { continue; }
+        one.light = *l;
+        one.position.x = m[12];
+        one.position.y = m[13];
+        one.position.z = m[14];
+        one.direction.x = f32_from(f64_neg(f32_to(m[8])));
+        one.direction.y = f32_from(f64_neg(f32_to(m[9])));
+        one.direction.z = f32_from(f64_neg(f32_to(m[10])));
+        r.renderer_submit(KiranDrawLight(one), err)?;
+    }
+    if (many > 0) { return Ok(2 - (suns > 0)); }
+    memset(&one, 0, sizeof(KiranLit));
+    kiran_light_init(_kiran_as<KiranLight>(&one), 1.0);
+    one.light.of = KIRAN_LIGHT_SUN;
+    one.direction.x = f32_from(-0.4);
+    one.direction.y = f32_from(-1.0);
+    one.direction.z = f32_from(-0.6);
+    r.renderer_submit(KiranDrawLight(one), err)?;
+    return Ok(1);
+}
+
+# Tells of what is behind everything and of the light from all sides: by day the sky is blue and light comes from all
+# of it, and where there are only lamps it is dark but for a faint glow.
+fn _kiran_stage_sky(s: *KiranStage, r: dyn KiranRenderer, day, err: *KiranError): Result {
+    var sky = KiranColor { f32_from(0.25), f32_from(0.45), f32_from(0.8), 1.0 };
+    var night = KiranColor { f32_from(0.01), f32_from(0.01), f32_from(0.015), 1.0 };
+    if (day == 0) { sky = night; }
+    var glow: f64 = 0.35;
+    if (day == 0) { glow = 0.03; }
+    if (s.ambient >= 0.0) { glow = f32_to(s.ambient); }
+    if (s.has_sky == 1) { sky = s.sky; }
+    r.renderer_submit(KiranDrawClear(sky), err)?;
+    var g = f32_from(glow);
+    var all = KiranColor { g, g, g, 1.0 };
+    return r.renderer_submit(KiranDrawAmbient(all), err);
+}
+
+# ── models ────────────────────
+
+# The model of an entity on the shelf, read if need be: `Ok` with it, or with 0 for one that can't be read.
+fn _kiran_stage_model(shelf: *KiranShelf, m: *KiranModel, err: *KiranError): Result {
+    var got: *KiranShelfModel = _kiran_shelf_model(0);
+    if (m.shape != KIRAN_SHAPE_NONE) { got = _kiran_shelf_model(kiran_shelf_simple(shelf, m.shape, err)?); }
+    elif (m.source != 0) { got = _kiran_shelf_model(kiran_shelf_model(shelf, m.source, err)?); }
+    if (got == 0 || got.file == 0) { return Ok(0); }
+    return Ok(got);
+}
+
+# Reads all that will be needed: models, and the pictures on surfaces. That comes first, as the shelf has what stays
+# before what is only there for a frame.
+fn _kiran_stage_fetch(w: *KiranWorld, shelf: *KiranShelf, err: *KiranError): Result {
+    var q: KiranQuery;
+    kiran_query<KiranModel>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranModel = kiran_query_get<KiranModel>(&q);
+        if (m.visible) { _kiran_stage_model(shelf, m, err)?; }
+    }
+    return Ok(0);
+}
+
+# Somebody who can be bent, at place k of the list or behind it, which moves up to there: `Ok` with their
+# *KiranStaged, who is new if need be. The list is in the order of the entities, as the query is.
+fn _kiran_stage_figure(s: *KiranStage, shelf: *KiranShelf, k: *i64, entity, m: *KiranShelfModel,
+  err: *KiranError): Result {
+    while (k[0] < vec_len(s.figures)) {
+        var a: *KiranStaged = _kiran_staged(vec_get(s.figures, k[0]));
+        if (kiran_entity_index(a.entity) > kiran_entity_index(entity)) { break; }
+        if (a.entity == entity && a.model == m) {
+            k[0] = k[0] + 1;
+            return Ok(a);
+        }
+        _kiran_stage_leave(s, shelf, k[0]);
+    }
+    var n = m.file.piece_count;
+    var a: *KiranStaged = _kiran_staged(fl_alloc(sizeof(KiranStaged)));
+    if (a == 0) { return _kiran_fail_memory(err); }
+    memset(a, 0, sizeof(KiranStaged));
+    a.entity = entity;
+    a.model = m;
+    a.ids = fl_alloc(8 * n + 8);
+    var t, v = kiran_figure_new(m.file, err);
+    if (t == Ok) { a.figure = _kiran_figure(v); }
+    var right = a.ids != 0 && t == Ok;
+    if (a.ids != 0) { memset(a.ids, 0, 8 * n + 8); }
+    for (var i = 0; i < n && right == 1; i += 1) {
+        var bent = kiran_figure_bend(a.figure, i);
+        if (bent == 0) { continue; }
+        var p: *KiranPiece = kiran_model_piece(m.file, i);
+        var low: f32[3];
+        var high: f32[3];
+        _kiran_stage_measure(bent, p.vertex_count, &low, &high);
+        var id = kiran_shelf_add_mesh(shelf, bent, p.vertex_count, p.indices, p.index_count, &low, &high);
+        store64(a.ids + 8 * i, id);
+        right = id != 0;
+    }
+    if (right == 1 && vec_push_a(fl_allocator(), s.figures, a) >= 0) {
+        for (var i = vec_len(s.figures) - 1; i > k[0]; i = i - 1) {
+            vec_set(s.figures, i, vec_get(s.figures, i - 1));
+        }
+        vec_set(s.figures, k[0], a);
+        k[0] = k[0] + 1;
+        return Ok(a);
+    }
+    for (var i = 0; a.ids != 0 && i < n; i += 1) { kiran_shelf_remove_mesh(shelf, load64(a.ids + 8 * i)); }
+    _kiran_staged_free(a);
+    return _kiran_fail_memory(err);
+}
+# Lets the one at place k go.
+fn _kiran_stage_leave(s: *KiranStage, shelf: *KiranShelf, k): i64 {
+    var a: *KiranStaged = _kiran_staged(vec_get(s.figures, k));
+    for (var i = 0; i < a.model.file.piece_count; i += 1) { kiran_shelf_remove_mesh(shelf, load64(a.ids + 8 * i)); }
+    vec_remove(s.figures, k);
+    return _kiran_staged_free(a);
+}
+# Between which corners so many vertices lie.
+fn _kiran_stage_measure(vertices, n, low: *f32, high: *f32): i64 {
+    for (var i = 0; i < n; i += 1) {
+        var v: *f32 = _kiran_floats_of(vertices + i * sizeof(SrVertex3D));
+        for (var c = 0; c < 3; c += 1) {
+            if (i == 0 || v[c] < low[c]) { low[c] = v[c]; }
+            if (i == 0 || v[c] > high[c]) { high[c] = v[c]; }
+        }
+    }
+    return 0;
+}
+# Bends somebody as their KiranAnimState says.
+fn _kiran_stage_move(w: *KiranWorld, shelf: *KiranShelf, a: *KiranStaged): i64 {
+    var state: *KiranAnimState = kiran_get<KiranAnimState>(w, a.entity);
+    var shown: KiranAnimPlayback;
+    if (state == 0) { return 0; }
+    kiran_anim_playback(state, &shown);
+    if (kiran_figure_pose(a.figure, &shown) == 0) { return 0; }
+    for (var i = 0; i < a.model.file.piece_count; i += 1) {
+        var mesh: *KiranShelfMesh = kiran_shelf_mesh(shelf, load64(a.ids + 8 * i));
+        if (mesh == 0) { continue; }
+        var bent = kiran_figure_bend(a.figure, i);
+        var at = mesh;
+        var low: *f32 = _kiran_floats_of(at + offsetof(KiranShelfMesh, low));
+        var high: *f32 = _kiran_floats_of(at + offsetof(KiranShelfMesh, high));
+        _kiran_stage_measure(bent, mesh.vertex_count, low, high);
+        mesh.version = mesh.version + 1;
+    }
+    return 1;
+}
+
+# The number of an entity's own surface, for this frame: `Ok` with it, or with 0 when it has none.
+fn _kiran_stage_surface(w: *KiranWorld, shelf: *KiranShelf, entity, err: *KiranError): Result {
+    var m: *KiranMaterial = kiran_get<KiranMaterial>(w, entity);
+    if (m == 0) { return Ok(0); }
+    var one: KiranShelfSurface;
+    memset(&one, 0, sizeof(KiranShelfSurface));
+    for (var c = 0; c < 4; c += 1) { one.color[c] = m.color[c]; }
+    one.metallic = m.metallic;
+    one.roughness = m.roughness;
+    one.picture = 0;
+    if (m.texture != 0) { one.picture = kiran_shelf_picture(shelf, m.texture, err)?; }
+    # A KiranMaterial doesn't say whether one can see through it. That is so when its colour or its picture isn't
+    # solid.
+    var shown: *KiranShelfPicture = kiran_shelf_pixels(shelf, one.picture);
+    if (one.color[3] < 1.0 || (shown != 0 && shown.through == 1)) { one.through = KIRAN_THROUGH_PARTLY; }
+    var id = kiran_shelf_surface_like(shelf, &one);
+    if (id == 0) { return _kiran_fail_memory(err); }
+    return Ok(id);
+}
+
+# Tells of the models. An entity's own surface goes before those of its model.
+fn _kiran_stage_models(w: *KiranWorld, s: *KiranStage, shelf: *KiranShelf, r: dyn KiranRenderer,
+  err: *KiranError): Result {
+    var q: KiranQuery;
+    var k: i64[1];
+    k[0] = 0;
+    kiran_query<KiranModel>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranModel = kiran_query_get<KiranModel>(&q);
+        if (m.visible == false) { continue; }
+        var model: *KiranShelfModel = _kiran_shelf_model(_kiran_stage_model(shelf, m, err)?);
+        if (model == 0) { continue; }
+        var file: *KiranModelFile = model.file;
+        var who: *KiranStaged = _kiran_staged(0);
+        if (kiran_model_bends(file) == 1) {
+            who = _kiran_staged(_kiran_stage_figure(s, shelf, &k, q.entity, model, err)?);
+            _kiran_stage_move(w, shelf, who);
+        }
+        var own = _kiran_stage_surface(w, shelf, q.entity, err)?;
+        var place: *f32 = _kiran_stage_place(w, q.entity);
+        for (var i = 0; i < file.piece_count; i += 1) {
+            var p: *KiranPiece = kiran_model_piece(file, i);
+            var one: KiranMesh;
+            one.mesh_id = model.mesh + i;
+            if (who != 0 && load64(who.ids + 8 * i) != 0) { one.mesh_id = load64(who.ids + 8 * i); }
+            one.material_id = own;
+            if (own == 0 && p.surface >= 0) { one.material_id = model.surface + p.surface; }
+            var at = &one + offsetof(KiranMesh, transform);
+            if (place == 0) { memcpy(at, _kiran_piece_place(p), 64); }
+            else { _kiran_figure_times(place, _kiran_floats_of(_kiran_piece_place(p)), _kiran_floats_of(at)); }
+            var draw = KiranDrawMesh(one);
+            if (m.shadow == false) { draw = KiranDrawMeshBare(one); }
+            r.renderer_submit(draw, err)?;
+        }
+    }
+    while (k[0] < vec_len(s.figures)) { _kiran_stage_leave(s, shelf, k[0]); }
+    return Ok(0);
+}
+
+# ── pictures ────────────────────
+
+# A picture that is to be drawn, and how near it is.
+struct KiranStagedPicture { sprite: KiranSprite; z: f32; order; }
+# An address as one.
+#inline
+fn _kiran_staged_picture(p): *KiranStagedPicture { return p; }
+# Which of two comes first: the farther one, and of two that are as far the one whose entity came first.
+fn _kiran_stage_nearer(a, b): i64 {
+    var x: *KiranStagedPicture = _kiran_staged_picture(a);
+    var y: *KiranStagedPicture = _kiran_staged_picture(b);
+    if (x.z < y.z) { return -1; }
+    if (x.z > y.z) { return 1; }
+    return x.order - y.order;
+}
+
+# Puts together what is to be drawn of a picture, of `m`, which is where its entity is. Returns 1, or 0 when there is
+# nothing to be seen of it.
+fn _kiran_stage_picture(w: *KiranWorld, shelf: *KiranShelf, entity, p: *KiranPicture, id, out: *KiranSprite): i64 {
+    var shown: *KiranShelfPicture = kiran_shelf_pixels(shelf, id);
+    if (shown == 0) { return 0; }
+    var m: *f32 = _kiran_stage_place(w, entity);
+    out.texture_id = id;
+    out.x = 0.0;
+    out.y = 0.0;
+    out.rotation = 0.0;
+    var wide: f64 = f32_to(p.width);
+    var high: f64 = f32_to(p.height);
+    if (wide == 0.0 && high == 0.0) {
+        wide = f64_from(shown.width);
+        high = f64_from(shown.height);
+    }
+    if (m != 0) {
+        out.x = m[12];
+        out.y = m[13];
+        # The entity can be larger and turned.
+        wide = wide * f64_sqrt(f32_to(m[0]) * f32_to(m[0]) + f32_to(m[1]) * f32_to(m[1]) + f32_to(m[2]) * f32_to(m[2]));
+        high = high * f64_sqrt(f32_to(m[4]) * f32_to(m[4]) + f32_to(m[5]) * f32_to(m[5]) + f32_to(m[6]) * f32_to(m[6]));
+        if (m[1] != 0.0 || m[0] < 0.0) { out.rotation = f32_from(f64_atan2(f32_to(m[1]), f32_to(m[0]))); }
+    }
+    out.width = f32_from(wide);
+    out.height = f32_from(high);
+    var c: *KiranMaterial = kiran_get<KiranMaterial>(w, entity);
+    for (var i = 0; i < 4; i += 1) {
+        out.color[i] = 1.0;
+        if (c != 0) { out.color[i] = c.color[i]; }
+    }
+    return 1;
+}
+# Tells of the pictures, the farthest first.
+fn _kiran_stage_pictures(w: *KiranWorld, shelf: *KiranShelf, r: dyn KiranRenderer, err: *KiranError): Result {
+    var q: KiranQuery;
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var list = vec_new_a(al);
+    var t = Ok;
+    var v = 0;
+    if (list == 0) { t, v = _kiran_fail_memory(err); }
+    kiran_query<KiranPicture>(w, &q);
+    while (t == Ok && kiran_query_next(&q) == 1) {
+        var p: *KiranPicture = kiran_query_get<KiranPicture>(&q);
+        if (p.visible == false) { continue; }
+        t, v = kiran_shelf_picture(shelf, p.source, err);
+        if (t == Err) { break; }
+        var one: *KiranStagedPicture = _kiran_staged_picture(alloc_via(al, sizeof(KiranStagedPicture)));
+        if (one == 0 || vec_push_a(al, list, one) < 0) {
+            t, v = _kiran_fail_memory(err);
+            break;
+        }
+        var m: *f32 = _kiran_stage_place(w, q.entity);
+        one.order = vec_len(list);
+        one.z = 0.0;
+        if (m != 0) { one.z = m[14]; }
+        var sprite: *KiranSprite = _kiran_as<KiranSprite>(vec_get(list, vec_len(list) - 1));
+        if (_kiran_stage_picture(w, shelf, q.entity, p, v, sprite) == 0) { vec_truncate(list, vec_len(list) - 1); }
+    }
+    if (t == Ok) { vec_sort_by(list, &_kiran_stage_nearer); }
+    for (var i = 0; t == Ok && i < vec_len(list); i += 1) {
+        t, v = r.renderer_submit(KiranDrawSprite(_kiran_staged_picture(vec_get(list, i)).sprite), err);
+    }
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# ── a frame ────────────────────
+
+# Tells a renderer what there is to see of a world, on a screen of `width` times `height` pixels: one frame, which it
+# then shows. Everybody is where they are after kiran_propagate_transforms, which this does itself. `Ok`; `Err`
+# without kiran_stage_start, without memory, or with what the renderer says.
+#
+# A model or a picture that can't be read isn't drawn, and the log says why, once.
+fn kiran_stage_draw(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *KiranError): Result {
+    kiran_stage_begin(w, r, width, height, err)?;
+    return r.renderer_end(err);
+}
+# The same, but the frame stays open for things of the game's own: whoever calls it adds them with `renderer_submit`,
+# and ends the frame with `renderer_end`.
+fn kiran_stage_begin(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *KiranError): Result {
+    var s: *KiranStage = kiran_resource_mut<KiranStage>(w);
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(w);
+    if (s == 0 || shelf == 0) { return _kiran_fail_resource(err, "KiranStage"); }
+    if (width < 1 || height < 1) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a picture has at least one pixel each way");
+    }
+    kiran_propagate_transforms(w, err)?;
+    kiran_shelf_begin(shelf);
+    _kiran_stage_fetch(w, shelf, err)?;
+    s.frame = s.frame + 1;
+    r.renderer_begin(err)?;
+    var camera: KiranCamera;
+    kiran_stage_camera(w, f64_from(width) / f64_from(height), &camera);
+    r.renderer_submit(KiranDrawCamera(camera), err)?;
+    var lit = _kiran_stage_lights(w, r, err)?;
+    _kiran_stage_sky(s, r, lit == 1, err)?;
+    _kiran_stage_models(w, s, shelf, r, err)?;
+    _kiran_stage_pictures(w, shelf, r, err)?;
+    var lines: *KiranGizmos = kiran_resource<KiranGizmos>(w);
+    if (s.gizmos && lines != 0) {
+        var all = KiranDrawn { lines };
+        r.renderer_submit(KiranDrawGizmos(all), err)?;
+    }
+    return Ok(0);
+}

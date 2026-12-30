@@ -1,0 +1,161 @@
+# glb.cyr — puts a .glb file together for the suites beside it: from its JSON, and what its buffer has.
+
+var glb_bytes: u8[8192];
+var glb_len = 0;
+var glb_data: u8[4096];
+var glb_data_len = 0;
+
+# Adds a number to the buffer: an f32, or whole ones in one, two or four bytes. Each returns where it stands.
+fn put_f32(x: f64): i64 {
+    store32(&glb_data + glb_data_len, _kiran_f32_bits(f32_from(x)));
+    glb_data_len = glb_data_len + 4;
+    return glb_data_len - 4;
+}
+# See put_f32.
+fn put_u8(x): i64 {
+    store8(&glb_data + glb_data_len, x);
+    glb_data_len = glb_data_len + 1;
+    return glb_data_len - 1;
+}
+# See put_f32.
+fn put_u16(x): i64 {
+    store16(&glb_data + glb_data_len, x);
+    glb_data_len = glb_data_len + 2;
+    return glb_data_len - 2;
+}
+# Three f32s.
+fn put_three(x: f64, y: f64, z: f64): i64 {
+    var at = put_f32(x);
+    put_f32(y);
+    put_f32(z);
+    return at;
+}
+# Puts the file together. The JSON and the buffer are filled up to whole fours. Returns how long it is.
+fn glb(json: cstring): i64 {
+    var n = strlen(json);
+    while (glb_data_len % 4 != 0) { put_u8(0); }
+    memcpy(&glb_bytes + 20, json, n);
+    while (n % 4 != 0) {
+        store8(&glb_bytes + 20 + n, 32);
+        n = n + 1;
+    }
+    store32(&glb_bytes, 0x46546C67);                       # "glTF"
+    store32(&glb_bytes + 4, 2);
+    store32(&glb_bytes + 12, n);
+    store32(&glb_bytes + 16, 0x4E4F534A);                  # "JSON"
+    glb_len = 20 + n;
+    if (glb_data_len > 0) {
+        store32(&glb_bytes + glb_len, glb_data_len);
+        store32(&glb_bytes + glb_len + 4, 0x004E4942);     # "BIN"
+        memcpy(&glb_bytes + glb_len + 8, &glb_data, glb_data_len);
+        glb_len = glb_len + 8 + glb_data_len;
+    }
+    store32(&glb_bytes + 8, glb_len);
+    glb_data_len = 0;
+    return glb_len;
+}
+
+# Two bones, of which the second hangs on the first, and that on a node that is no bone; three corners without
+# normals, whose order the indices turn around.
+const BONES = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0,3]}],"
+    + "\"nodes\":[{\"children\":[1],\"scale\":[2,2,2],\"translation\":[0,0,1]},{\"children\":[2]},"
+    + "{\"translation\":[0,1,0]},{\"mesh\":0,\"skin\":0,\"translation\":[50,50,50]}],"
+    + "\"skins\":[{\"joints\":[1,2]}],"
+    + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":2},\"indices\":3}]}],"
+    + "\"animations\":[{\"channels\":[{\"sampler\":0,\"target\":{\"node\":2,\"path\":\"translation\"}}],"
+    + "\"samplers\":[{\"input\":4,\"output\":5}]}],"
+    + "\"buffers\":[{\"byteLength\":104}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},"
+    + "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":12},"
+    + "{\"buffer\":0,\"byteOffset\":48,\"byteLength\":12},"
+    + "{\"buffer\":0,\"byteOffset\":60,\"byteLength\":3},"
+    + "{\"buffer\":0,\"byteOffset\":64,\"byteLength\":8},"
+    + "{\"buffer\":0,\"byteOffset\":72,\"byteLength\":24}],"
+    + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],"
+    + "\"max\":[1,1,0]},"
+    + "{\"bufferView\":1,\"componentType\":5121,\"count\":3,\"type\":\"VEC4\"},"
+    + "{\"bufferView\":2,\"componentType\":5121,\"normalized\":true,\"count\":3,\"type\":\"VEC4\"},"
+    + "{\"bufferView\":3,\"componentType\":5121,\"count\":3,\"type\":\"SCALAR\"},"
+    + "{\"bufferView\":4,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},"
+    + "{\"bufferView\":5,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"}]}";
+# What its buffer has.
+fn bones_data(): i64 {
+    put_three(0.0, 0.0, 0.0);
+    put_three(1.0, 0.0, 0.0);
+    put_three(0.0, 1.0, 0.0);
+    for (var i = 0; i < 3; i += 1) {
+        put_u8(0);
+        put_u8(1);
+        put_u8(0);
+        put_u8(0);
+    }
+    for (var i = 0; i < 3; i += 1) {
+        put_u8(255 - 51 * i);
+        put_u8(51 * i);
+        put_u8(0);
+        put_u8(0);
+    }
+    put_u8(2);
+    put_u8(0);
+    put_u8(1);
+    put_u8(0);
+    put_f32(0.0);
+    put_f32(1.0);
+    put_three(0.0, 1.0, 0.0);
+    put_three(0.0, 1.0, 4.0);
+    put_f32(0.0);
+    put_f32(0.0);
+    return 0;
+}
+
+# Seven squares that lie beside each other, each 2 m large and seen from above, with the same picture, of four columns
+# that are ever less solid: as glass; with holes, from both sides; solid although its colour isn't; with holes and
+# without a picture, once too thin and once thick enough; with other holes; and solid.
+const LEAVES = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0,1,2,3,4,5,6]}],"
+    + "\"nodes\":[{\"mesh\":0"
+    + ",\"translation\":[-7.5,0,0]},{\"mesh\":1,\"translation\":[-5.0,0,0]},{\"mesh\":2,\"translation\":[-2.5,0,0]}"
+    + ",{\"mesh\":3,\"translation\":[0.0,0,0]},{\"mesh\":4,\"translation\":[2.5,0,0]},{\"mesh\":5,\"translation\":["
+    + "5.0,0,0]},{\"mesh\":6,\"translation\":[7.5,0,0]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\""
+    + ":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,\"material\":0}]},{\"primitives\":[{\"attributes\":{"
+    + "\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,\"material\":1}]},{\"primitives\":[{"
+    + "\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,\"material\":2}]},{"
+    + "\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,\"material\":3}"
+    + "]},{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,"
+    + "\"material\":4}]},{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},"
+    + "\"indices\":3,\"material\":5}]},{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\""
+    + ":2},\"indices\":3,\"material\":6}]}],\"materials\":[{\"alphaMode\":\"BLEND\",\"pbrMetallicRoughness\":{"
+    + "\"baseColorFactor\":[1,1,1,0.5],\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0}},{\"alphaMode\":"
+    + "\"MASK\",\"alphaCutoff\":0.45,\"doubleSided\":true,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\""
+    + ":0},\"metallicFactor\":0}},{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,0.5],\"baseColorTexture\":{"
+    + "\"index\":0},\"metallicFactor\":0}},{\"alphaMode\":\"MASK\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1"
+    + ",0,0,0.4],\"metallicFactor\":0}},{\"alphaMode\":\"MASK\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,0,"
+    + "0,0.6],\"metallicFactor\":0}},{\"alphaMode\":\"MASK\",\"alphaCutoff\":0.45,\"pbrMetallicRoughness\":{"
+    + "\"baseColorFactor\":[1,1,1,0.5],\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0}},{\"alphaMode\":"
+    + "\"OPAQUE\",\"doubleSided\":false,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},"
+    + "\"metallicFactor\":0}}],\"textures\":[{\"source\":0}],\"images\":[{\"bufferView\":4,\"mimeType\":"
+    + "\"image/png\"}],\"buffers\":[{\"byteLength\":221}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":48},{"
+    + "\"buffer\":0,\"byteOffset\":48,\"byteLength\":48},{\"buffer\":0,\"byteOffset\":96,\"byteLength\":32},{"
+    + "\"buffer\":0,\"byteOffset\":128,\"byteLength\":12},{\"buffer\":0,\"byteOffset\":140,\"byteLength\":81}],"
+    + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\",\"min\":[-1,0,-1],"
+    + "\"max\":[1,0,1]},{\"bufferView\":1,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"},{\"bufferView\":2,"
+    + "\"componentType\":5126,\"count\":4,\"type\":\"VEC2\"},{\"bufferView\":3,\"componentType\":5123,\"count\":6,"
+    + "\"type\":\"SCALAR\"}]}";
+# What its buffer has.
+fn leaves_data(): i64 {
+    for (var i = 0; i < 4; i += 1) { put_three(f64_from(i % 2 * 2 - 1), 0.0, f64_from(i / 2 * 2 - 1)); }
+    for (var i = 0; i < 4; i += 1) { put_three(0.0, 1.0, 0.0); }
+    for (var i = 0; i < 4; i += 1) {
+        put_f32(f64_from(i % 2));
+        put_f32(f64_from(i / 2));
+    }
+    # 0 2 1 and 1 2 3: against the clock, seen from above.
+    put_u16(0);
+    put_u16(2);
+    put_u16(1);
+    put_u16(1);
+    put_u16(2);
+    put_u16(3);
+    var file: u8[256];
+    var n = file_read_all("tests/models/holes.png", &file, 256);
+    for (var i = 0; i < n; i += 1) { put_u8(load8(&file + i)); }
+    return n;
+}

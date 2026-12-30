@@ -9,6 +9,7 @@ var made = 0;                                              # how many frames of 
 var whole: *f64 = 0;                                       # what shravan makes of a film as a whole
 var whole_frames = 0;
 var whole_channels = 0;
+var roots = 0;                                             # the entities of a level
 
 const MOST = 480000;
 
@@ -685,6 +686,63 @@ fn test_others() {
     kiran_world_free(w);
 }
 
+# Loads a level with one entity that says this, or brings it into the world where it is already.
+fn level(says: cstring, again): i64 {
+    var text: u8[512];
+    var t: KiranText;
+    _kiran_text_begin(&t, &text, 512);
+    _kiran_text_cstr(&t, "name = \"S\"\n[[entities]]\nname = \"Screen\"\n");
+    _kiran_text_cstr(&t, says);
+    var u, s = kiran_scene_load(&text, strlen(&text), KIRAN_SCENE_TOML, err);
+    if (u == Err) { return -1; }
+    var v = 0;
+    if (again == 1) { u, v = kiran_scene_update(world, s, roots, default_alloc(), err); }
+    else {
+        u, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        roots = v;
+    }
+    kiran_scene_free(s);
+    if (u == Err) {
+        println(kiran_error_text(err));
+        return -1;
+    }
+    return vec_get(roots, 0);
+}
+# Whether the level is saved with this for its film.
+fn saves(want: cstring): i64 {
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Ok && str_ends_with(v, str_from(want)) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+# Films in levels.
+fn test_levels() {
+    test_group("in a level");
+    var right = new_world(48000);
+    var e = level("position = [1, 0, 0]\nfilm = { source = \"tests/media/film.mp4\", looping = true, volume = "
+      + "0.5 }\n", 0);
+    assert(right == 1 && e >= 0 && kiran_media_is_playing(film(e)) == 1 && film(e).volume == 0.5 && film(e).spatial,
+      "one that loops is played from the start");
+    run(4000);
+    var at: f64 = film(e).position_secs;
+    assert(at > 0.08 && loud(1, 4000) > 0.0, "and heard");
+    assert(saves("[entities.film]\nsource = \"tests/media/film.mp4\"\nlooping = true\nvolume = 0.5\n") == 1, "saved");
+    level("position = [1, 0, 0]\nfilm = { source = \"tests/media/film.mp4\", max_distance = 5 }\n", 1);
+    assert(film(e).max_distance == 5.0 && film(e).position_secs == at && film(e).looping
+      && film(e).volume == 0.5, "it goes on when the level changes what else there is of it");
+    assert(saves("[entities.film]\nsource = \"tests/media/film.mp4\"\nlooping = true\nvolume = 0.5\nmax_distance = "
+        + "5.0\n") == 1, "with all that it has");
+    level("position = [1, 0, 0]\nfilm = { source = \"tests/media/film_alac.mov\" }\n", 1);
+    assert(film(e).position_secs == 0.0 && str_eq_cstr(film(e).source, "tests/media/film_alac.mov") == 1,
+      "another one begins at its start");
+    level("position = [1, 0, 0]\n", 1);
+    assert(film(e) == 0, "and one that is gone is gone");
+    right = new_world(48000);
+    e = level("film = { source = \"a.mp4\" }\n", 0);
+    assert(right == 1 && film(e).state == KIRAN_MEDIA_IDLE && film(e).spatial == false, "any other waits for the game");
+    assert(saves("[entities.film]\nsource = \"a.mp4\"\nspatial = false\n") == 1, "without a place it is everywhere");
+}
+
 # Whatever memory there isn't, nothing breaks, and the film is played once there is some again.
 fn test_memory() {
     test_group("without memory");
@@ -722,6 +780,7 @@ fn main(): i64 {
     test_unheard();
     test_places();
     test_others();
+    test_levels();
     test_memory();
     test_blocks();
     return assert_summary();

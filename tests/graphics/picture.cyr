@@ -1,0 +1,61 @@
+# picture.cyr — draws a level on the graphics card for scripts/oracle/picture.py, which works out the same picture by
+# itself and compares the two. It is built by scripts/graphics.sh and writes the pixels into the file that it is
+# given: red, green, blue and how solid, a byte each, line by line from above.
+#
+# There is a floor, a ball, a sun, a lamp and a spotlight, and light from all sides.
+
+const LEVEL = "name = \"Picture\"\n"
+    + "[[entities]]\nname = \"Floor\"\nmodel = { shape = \"plane\" }\nsize = [40, 1, 40]\n"
+    + "material = { color = [0.6, 0.5, 0.4, 1], roughness = 0.8 }\n"
+    + "[[entities]]\nname = \"Ball\"\nposition = [0.5, 1, -1]\nmodel = { shape = \"ball\" }\nsize = [2, 2, 2]\n"
+    + "material = { color = [0.2, 0.4, 0.7, 1], roughness = 0.4, metallic = 0.25 }\n"
+    + "[[entities]]\nname = \"Sun\"\nturn = [1, 0, 0, -60]\nlight = { of = \"sun\", intensity = 0.8, color = "
+    + "[1, 0.95, 0.9] }\n"
+    + "[[entities]]\nname = \"Lamp\"\nposition = [-2.5, 1.5, 0.5]\nlight = { intensity = 1.2, color = [1, 0.5, 0.2] }\n"
+    + "[[entities]]\nname = \"Spot\"\nposition = [3, 4, 1]\nturn = [1, 0, 0, -90]\n"
+    + "light = { of = \"spot\", intensity = 6, angle = 40, color = [0.3, 0.6, 1], max_distance = 9 }\n"
+    + "[[entities]]\nname = \"Eye\"\nposition = [0, 2.5, 6]\nturn = [1, 0, 0, -15]\ncamera = { fov = 50, near "
+    + "= 0.5, far = 100 }\n";
+
+const WIDE = 320;
+const HIGH = 180;
+
+# Says what went wrong. Returns 1.
+fn wrong(why: cstring): i64 {
+    println(why);
+    return 1;
+}
+# Draws it.
+fn mabda_main(table, card): i64 {
+    args_init();
+    wgpu_ffi_init_table(table);
+    if (card == 0) { return 77; }
+    var u, ctx = gpu_context_from_preinit(card);
+    if (ctx == 0) { return 77; }
+    var err: KiranError;
+    var t, v = kiran_world_new(&err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(v);
+    t, v = kiran_stage_start(w, &err);
+    if (t == Err) { return wrong(kiran_error_text(&err)); }
+    var stage: *KiranStage = _kiran_as<KiranStage>(v);
+    stage.ambient = 0.25;
+    kiran_stage_sky(stage, 0.125, 0.25, 0.5);
+    var s = 0;
+    t, s = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, &err);
+    if (t == Ok) { t, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), &err); }
+    if (t == Err) { return wrong(kiran_error_text(&err)); }
+    var r: KiranSooratRenderer;
+    var c: KiranRenderConfig;
+    kiran_render_config_init(&c);
+    if (kiran_soorat_init(&r) == 0) { return wrong("out of memory"); }
+    t, v = kiran_soorat_open(&r, ctx, kiran_resource_mut<KiranShelf>(w), WIDE, HIGH, &err);
+    if (t == Ok) { t, v = r.renderer_start(&c, &err); }
+    if (t == Ok) { t, v = kiran_stage_draw(w, &r, WIDE, HIGH, &err); }
+    if (t == Err) { return wrong(kiran_error_text(&err)); }
+    var pixels = alloc(4 * WIDE * HIGH);
+    if (gpu_render_target_read(ctx, r.card.target, pixels, 4 * WIDE * HIGH) != 0) { return wrong("it can't be read"); }
+    if (file_write_all(argv(1), pixels, 4 * WIDE * HIGH) != 4 * WIDE * HIGH) { return wrong("it can't be written"); }
+    kiran_soorat_drop(&r);
+    kiran_world_free(w);
+    return 0;
+}

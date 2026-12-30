@@ -1,0 +1,252 @@
+# looks.cyr — what is seen of an entity: a model or a simple shape, a picture, and the camera; and how levels say it.
+# What it has for a surface is a KiranMaterial, and how it shines a KiranLight, both of the core.
+#
+#     var m: KiranModel;
+#     if (kiran_model_init(&m, str_from("models/guard.glb")) == 0) { return 1; }
+#     kiran_set(world, guard, &m, &err)?;
+#
+#     model = { source = "models/guard.glb" }                    # the same in a level
+#     model = { shape = "ball" }
+#
+# What draws them is in stage.cyr.
+
+# The simple shapes: each is 1 m large along each axis, with its middle where the entity is. Append-only.
+enum KiranShape {
+    # None: the model is in a file.
+    KIRAN_SHAPE_NONE = 0;
+    KIRAN_SHAPE_BOX = 1;
+    KIRAN_SHAPE_BALL = 2;
+    # It stands along y.
+    KIRAN_SHAPE_CYLINDER = 3;
+    # It lies, and is seen from above.
+    KIRAN_SHAPE_PLANE = 4;
+}
+
+# What an entity looks like: a model from the .glb file `source`, whose text is the component's own, or a `shape`.
+# When it isn't `visible` it isn't drawn, and it throws a `shadow` in the sun if that is true.
+struct KiranModel { source: Str; shape: KiranShape; visible: bool; shadow: bool; }
+
+# A picture on the screen, from the file `source`, whose text is the component's own: `width` times `height` pixels
+# large, or as large as it is in the file when they are 0. Its upper left corner is where the entity is, x pixels from
+# the left and y from above; its z says which picture lies on which, the greater on the lesser. The entity's turn
+# about z turns it about its middle, and its KiranMaterial colours it.
+struct KiranPicture { source: Str; width: f32; height: f32; visible: bool; }
+
+# A camera, where the entity is. It looks along the entity's -z, with its y for up, and sees `fov` degrees from above
+# to below, from `near` metres to `far`. The first one that is `on` is used.
+struct KiranView { fov: f32; near: f32; far: f32; on: bool; }
+
+# Gives its text back, of one that no world has taken.
+fn kiran_model_drop(m: *KiranModel): i64 {
+    if (m.source == 0) { return 0; }
+    return _kiran_text_free(m.source);
+}
+# The same for a picture.
+fn kiran_picture_drop(p: *KiranPicture): i64 { return _kiran_text_free(p.source); }
+
+# Components.
+impl KiranComponent for KiranModel {
+    # Its name.
+    fn component_name(self): cstring { return "KiranModel"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_model_drop; }
+}
+impl KiranComponent for KiranPicture {
+    # Its name.
+    fn component_name(self): cstring { return "KiranPicture"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_picture_drop; }
+}
+impl KiranComponent for KiranView {
+    # Its name.
+    fn component_name(self): cstring { return "KiranView"; }
+}
+
+# The model in this file, visible and with a shadow. Returns 1, or 0 without memory.
+#must_use
+fn kiran_model_init(m: *KiranModel, source: Str): i64 {
+    kiran_model_shape(m, KIRAN_SHAPE_NONE);
+    m.source = _kiran_text_copy(source);
+    return m.source != 0;
+}
+# A simple shape instead.
+fn kiran_model_shape(m: *KiranModel, shape): i64 {
+    m.source = _kiran_as<Str>(0);
+    m.shape = shape;
+    m.visible = true;
+    m.shadow = true;
+    return 0;
+}
+# The picture in this file, as large as it is there. Returns 1, or 0 without memory.
+#must_use
+fn kiran_picture_init(p: *KiranPicture, source: Str): i64 {
+    p.width = 0.0;
+    p.height = 0.0;
+    p.visible = true;
+    p.source = _kiran_text_copy(source);
+    return p.source != 0;
+}
+# A camera that sees 60 degrees, from 10 cm to 1 km.
+fn kiran_view_init(v: *KiranView): i64 {
+    v.fov = 60.0;
+    v.near = 0.1;
+    v.far = 1000.0;
+    v.on = true;
+    return 0;
+}
+
+# ── in levels ────────────────────
+
+# Fails for want of memory: the code of that.
+fn _kiran_looks_no_memory(err: *KiranError): i64 {
+    var t, v = _kiran_fail_memory(err);
+    return v;
+}
+# What a level says of this part of an entity, or 0.
+#must_use
+fn _kiran_looks_said(def: *KiranEntityDef, part): *KiranWordDef {
+    return _kiran_word_def(def.words[part - _KIRAN_SCENE_WORD]);
+}
+# A record for what this part of an entity is by now, in the entry `def`, or 0 without memory.
+#must_use
+fn _kiran_looks_record(one: *KiranSaved, part): *KiranWordDef {
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    one.def.words[part - _KIRAN_SCENE_WORD] = d;
+    return d;
+}
+# Says that number i, that of key `key`, is yes or no, unless it is yes, which it is when nothing is said.
+fn _kiran_looks_say_no(d: *KiranWordDef, key, i, yes): i64 {
+    if (yes == 1) { return 0; }
+    d.numbers[i] = 0.0;
+    d.has = d.has | (1 << key);
+    return 0;
+}
+
+# Does for kiran_scene_handle what there is to do for the `model` of an entity. What the level doesn't say stays as
+# the game has it by now.
+fn _kiran_looks_model(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_looks_said(one.def, KIRAN_SCENE_MODEL);
+    if (d == 0) {
+        kiran_remove<KiranModel>(w, one.entity, _kiran_as<KiranModel>(0));
+        return 0;
+    }
+    var m: KiranModel;
+    var now: *KiranModel = kiran_get<KiranModel>(w, one.entity);
+    if (_kiran_word_text(d, 0) != 0) {
+        if (kiran_model_init(&m, _kiran_word_text(d, 0)) == 0) { return _kiran_looks_no_memory(err); }
+    } else {
+        var shape = _kiran_word_of(_KIRAN_MODEL_SHAPES, _kiran_word_text(d, 1));
+        if (shape < 0) { shape = 0; }                      # kiran check tells it; it is a box
+        kiran_model_shape(&m, shape + 1);
+    }
+    if (now != 0) {
+        m.visible = now.visible;
+        m.shadow = now.shadow;
+    }
+    if ((d.has >> 2 & 1) == 1) { m.visible = d.numbers[0] != 0.0; }
+    if ((d.has >> 3 & 1) == 1) { m.shadow = d.numbers[1] != 0.0; }
+    var t, v = kiran_set(w, one.entity, &m, err);
+    if (t == Ok) { return 0; }
+    kiran_model_drop(&m);
+    return v;
+}
+# Says for kiran_scene_handle_saving what it is by now.
+fn _kiran_looks_model_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var m: *KiranModel = kiran_get<KiranModel>(w, one.entity);
+    one.def.words[KIRAN_SCENE_MODEL - _KIRAN_SCENE_WORD] = 0;
+    if (m == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_looks_record(one, KIRAN_SCENE_MODEL);
+    if (d == 0) { return _kiran_looks_no_memory(err); }
+    if (m.shape == KIRAN_SHAPE_NONE) {
+        d.texts[0] = m.source;
+        d.has = 1;
+    } elif (_kiran_word_say_text(d, 1, 1, _KIRAN_MODEL_SHAPES, m.shape - 1, one.al) == 0) {
+        return _kiran_looks_no_memory(err);
+    }
+    _kiran_looks_say_no(d, 2, 0, m.visible);
+    return _kiran_looks_say_no(d, 3, 1, m.shadow);
+}
+
+# The same for its `picture`.
+fn _kiran_looks_picture(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_looks_said(one.def, KIRAN_SCENE_PICTURE);
+    if (d == 0) {
+        kiran_remove<KiranPicture>(w, one.entity, _kiran_as<KiranPicture>(0));
+        return 0;
+    }
+    var p: KiranPicture;
+    if (kiran_picture_init(&p, _kiran_word_text(d, 0)) == 0) { return _kiran_looks_no_memory(err); }
+    var now: *KiranPicture = kiran_get<KiranPicture>(w, one.entity);
+    if (now != 0) {
+        p.width = now.width;
+        p.height = now.height;
+        p.visible = now.visible;
+    }
+    p.width = _kiran_word_number(d, 1, 0, p.width);
+    p.height = _kiran_word_number(d, 1, 1, p.height);
+    if ((d.has >> 2 & 1) == 1) { p.visible = d.numbers[2] != 0.0; }
+    var t, v = kiran_set(w, one.entity, &p, err);
+    if (t == Ok) { return 0; }
+    kiran_picture_drop(&p);
+    return v;
+}
+# And what it is by now.
+fn _kiran_looks_picture_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var p: *KiranPicture = kiran_get<KiranPicture>(w, one.entity);
+    one.def.words[KIRAN_SCENE_PICTURE - _KIRAN_SCENE_WORD] = 0;
+    if (p == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_looks_record(one, KIRAN_SCENE_PICTURE);
+    if (d == 0) { return _kiran_looks_no_memory(err); }
+    d.texts[0] = p.source;
+    d.has = 1;
+    if (p.width != 0.0 || p.height != 0.0) {
+        d.numbers[0] = p.width;
+        d.numbers[1] = p.height;
+        d.has = d.has | 2;
+    }
+    return _kiran_looks_say_no(d, 2, 2, p.visible);
+}
+
+# The same for its `camera`.
+fn _kiran_looks_camera(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_looks_said(one.def, KIRAN_SCENE_CAMERA);
+    if (d == 0) {
+        kiran_remove<KiranView>(w, one.entity, _kiran_as<KiranView>(0));
+        return 0;
+    }
+    var c: KiranView;
+    var now: *KiranView = kiran_get<KiranView>(w, one.entity);
+    kiran_view_init(&c);
+    if (now != 0) { c = *now; }
+    c.fov = _kiran_word_number(d, 0, 0, c.fov);
+    c.near = _kiran_word_number(d, 1, 1, c.near);
+    c.far = _kiran_word_number(d, 2, 2, c.far);
+    var t, v = kiran_set(w, one.entity, &c, err);
+    if (t == Ok) { return 0; }
+    return v;
+}
+# And what it is by now.
+fn _kiran_looks_camera_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var c: *KiranView = kiran_get<KiranView>(w, one.entity);
+    one.def.words[KIRAN_SCENE_CAMERA - _KIRAN_SCENE_WORD] = 0;
+    if (c == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_looks_record(one, KIRAN_SCENE_CAMERA);
+    if (d == 0) { return _kiran_looks_no_memory(err); }
+    _kiran_word_say(d, 0, 0, c.fov, 60.0);
+    _kiran_word_say(d, 1, 1, c.near, 0.1);
+    _kiran_word_say(d, 2, 2, c.far, 1000.0);
+    return 0;
+}
+
+# Lets the entities of levels look like what the levels say of them from now on: `model`, `picture` and `camera`.
+# Their `light` and `material` the core has already. Whoever draws calls it (kiran_stage_start); a program without a
+# screen that wants to know what somebody looks like can as well. `Ok`, or `Err` without memory.
+fn kiran_looks_start(w: *KiranWorld, err: *KiranError): Result {
+    kiran_scene_handle(w, KIRAN_SCENE_MODEL, &_kiran_looks_model, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_MODEL, &_kiran_looks_model_saved, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_PICTURE, &_kiran_looks_picture, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_PICTURE, &_kiran_looks_picture_saved, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_CAMERA, &_kiran_looks_camera, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_CAMERA, &_kiran_looks_camera_saved, err)?;
+    return Ok(0);
+}

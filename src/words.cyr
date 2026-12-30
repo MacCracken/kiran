@@ -1,11 +1,12 @@
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
-# machines and voices. Each is a table with a few texts and numbers.
+# machines, voices, films, and what is seen: a model, a picture, a light and a camera. Each is a table with a few
+# texts and numbers.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
-#     weather = { kind = "Rain", intensity = 0.5 }
+#     model = { source = "models/guard.glb" }
 #
 # All of them are described here in one line each, by which they are read, written, checked, copied and compared. What
-# they do is for whoever asks for them by kiran_scene_handle.
+# they do is for whoever asks for them by kiran_scene_handle. Only a light is the core's own, a KiranLight.
 
 # What of an entity in a scene is for somebody else.
 enum KiranScenePart {
@@ -22,12 +23,19 @@ enum KiranScenePart {
     KIRAN_SCENE_MACHINE = 6;
     # Its `voice`, of somebody who speaks or of an animal.
     KIRAN_SCENE_VOICE = 7;
+    # Its `model`, `picture`, `light` and `camera`.
+    KIRAN_SCENE_MODEL = 8;
+    KIRAN_SCENE_PICTURE = 9;
+    KIRAN_SCENE_LIGHT = 10;
+    KIRAN_SCENE_CAMERA = 11;
+    # Its `film`.
+    KIRAN_SCENE_FILM = 12;
 }
 
-const _KIRAN_SCENE_PARTS = 8;
+const _KIRAN_SCENE_PARTS = 13;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 6;
+const _KIRAN_SCENE_WORDS = 11;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -49,6 +57,11 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_DOOR => { return "door"; }
         KIRAN_SCENE_WEATHER => { return "weather"; }
         KIRAN_SCENE_VOICE => { return "voice"; }
+        KIRAN_SCENE_MODEL => { return "model"; }
+        KIRAN_SCENE_PICTURE => { return "picture"; }
+        KIRAN_SCENE_LIGHT => { return "light"; }
+        KIRAN_SCENE_CAMERA => { return "camera"; }
+        KIRAN_SCENE_FILM => { return "film"; }
         _ => { }
     }
     return "machine";
@@ -67,6 +80,11 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_VOICE => {
             return "profile of species rate=1> pitch=1 volume=1+ max_distance=1+ spatial=1? arousal=1+ fatigue=1+";
         }
+        KIRAN_SCENE_MODEL => { return "source shape visible=1? shadow=1?"; }
+        KIRAN_SCENE_PICTURE => { return "source! size=2> visible=1?"; }
+        KIRAN_SCENE_LIGHT => { return "of intensity=1+ color=3+ max_distance=1+ angle=1>"; }
+        KIRAN_SCENE_CAMERA => { return "fov=1> near=1> far=1>"; }
+        KIRAN_SCENE_FILM => { return "source! looping=1? volume=1+ max_distance=1+ spatial=1?"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -194,6 +212,10 @@ const _KIRAN_VOICE_SPECIES = "wolf, dog, cat, lion, songbird, crow, raptor, snak
     + "fantasy, alpha wolf, wolf pup, house cat, kitten, male lion, ancient dragon, young dragon, bald eagle, raven, "
     + "field cricket, american alligator, bird";
 
+# The simple shapes that a model can be, 1 m large each way, and the kinds of light.
+const _KIRAN_MODEL_SHAPES = "box, ball, cylinder, plane";
+const _KIRAN_LIGHT_OF = "lamp, sun, spot";
+
 # The words that the text number i of a part has to be one of. `kind` is which its first text is, where there is a
 # `kind`, or -1. "" when there is nothing that it can be of, and 0 when it can be anything.
 #must_use
@@ -214,6 +236,13 @@ fn _kiran_word_list(part, i, kind): cstring {
             if (i == 1) { return _KIRAN_VOICE_OF; }
             return _KIRAN_VOICE_SPECIES;
         }
+        KIRAN_SCENE_MODEL => {
+            if (i == 0) { return _kiran_word_any(); }
+            return _KIRAN_MODEL_SHAPES;
+        }
+        KIRAN_SCENE_PICTURE => { return _kiran_word_any(); }
+        KIRAN_SCENE_LIGHT => { return _KIRAN_LIGHT_OF; }
+        KIRAN_SCENE_FILM => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -415,7 +444,28 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
         }
         p = _kiran_word_key(p, &k);
     }
-    if (part == KIRAN_SCENE_VOICE) { return _kiran_check_voice(c, m.has); }
+    match part {
+        KIRAN_SCENE_VOICE => { return _kiran_check_voice(c, m.has); }
+        KIRAN_SCENE_MODEL => {
+            if ((m.has & 3) == 0) { _kiran_check_text(c, "a model needs a source or a shape", 0); }
+            if ((m.has & 3) == 3) { _kiran_check_text(c, "a model has a source or a shape, and not both", 0); }
+        }
+        KIRAN_SCENE_LIGHT => {
+            if (c.d.lit == 1) { _kiran_check_text(c, "light and light_intensity say the same, so one has to go", 0); }
+            if ((m.has & 16) != 0 && m.numbers[5] > 180.0) {
+                _kiran_check_text(c, "light.angle has to be 180 or less", 0);
+            }
+        }
+        KIRAN_SCENE_CAMERA => {
+            if ((m.has & 1) != 0 && m.numbers[0] >= 180.0) {
+                _kiran_check_text(c, "camera.fov has to be below 180", 0);
+            }
+            if ((m.has & 6) == 6 && m.numbers[1] >= m.numbers[2]) {
+                _kiran_check_text(c, "camera.near has to be less than camera.far", 0);
+            }
+        }
+        _ => { }
+    }
     return 0;
 }
 

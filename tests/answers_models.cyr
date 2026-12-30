@@ -1,0 +1,92 @@
+# answers_models.cyr — what the port answers to the oracle about models and figures. See answers.cyr.
+
+include "lib/soorat-gltf.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/chitra.cyr"
+include "src/looks.cyr"
+include "src/models.cyr"
+include "src/figures.cyr"
+include "src/shelf.cyr"
+include "src/stage.cyr"
+include "tests/oracle_calls.cyr"
+
+# A corner and its normal, bent by four bones. Returns 1 when the call was for it.
+fn bend(): i64 {
+    if (asked("figure.bend") == 0) { return 0; }
+    # A model with one piece, of one corner, and a figure of it whose bones are where the call says.
+    var m: KiranModelFile;
+    var p: KiranPiece;
+    var f: KiranFigure;
+    var corner: SrVertex3D;
+    var bent: SrVertex3D;
+    var who: SrSkeleton;
+    var places: f32[64];
+    var weights: f32[4];
+    var bones: u8[8];
+    var first: i64[1];
+    var list: i64[1];
+    memset(&m, 0, sizeof(KiranModelFile));
+    memset(&p, 0, sizeof(KiranPiece));
+    memset(&corner, 0, sizeof(SrVertex3D));
+    for (var k = 0; k < 4; k += 1) {
+        weights[k] = single(k);
+        store16(&bones + 2 * k, k);
+    }
+    for (var k = 0; k < 64; k += 1) { places[k] = single(4 + k); }
+    for (var k = 0; k < 6; k += 1) { store32(&corner + 4 * k, _kiran_f32_bits(single(68 + k))); }
+    memcpy(&bent, &corner, sizeof(SrVertex3D));
+    who.joints = 0;
+    who.joint_count = 4;
+    m.pieces = &p;
+    m.piece_count = 1;
+    m.skeletons = &who;
+    m.skeleton_count = 1;
+    p.vertices = &corner;
+    p.vertex_count = 1;
+    p.weights = &weights;
+    p.joints = &bones;
+    for (var c = 0; c < 3; c += 1) {
+        p.low[c] = single(68 + c);
+        p.high[c] = single(68 + c);
+    }
+    first[0] = 0;
+    list[0] = &bent;
+    f.model = &m;
+    f.places = &places;
+    f.firsts = &first;
+    f.bent = &list;
+    var out: *f32 = _kiran_floats_of(kiran_figure_bend(&f, 0));
+    for (var k = 0; k < 6; k += 1) { put_f32(out[k]); }
+    return 1;
+}
+
+# Where a piece is, and what is between two poses. Returns 1 when the call was for one of them.
+fn places(): i64 {
+    if (asked("model.place") == 1) {
+        var a: f32[16];
+        var b: f32[16];
+        var out: f32[16];
+        for (var k = 0; k < 16; k += 1) {
+            a[k] = single(k);
+            b[k] = single(16 + k);
+        }
+        _kiran_figure_times(&a, &b, &out);
+        for (var k = 0; k < 16; k += 1) { put_f32(out[k]); }
+        return 1;
+    }
+    if (asked("figure.between") == 0) { return 0; }
+    put_f32(_kiran_figure_between(single(0), single(1), single(2)));
+    return 1;
+}
+
+# Answers a call, if it is for a function that is here.
+fn answer(): i64 { return bend() | places(); }
+
+# Takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    return answer_all(&answer);
+}
+
+var r = main();
+sys_exit_group(r);

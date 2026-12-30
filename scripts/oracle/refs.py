@@ -375,6 +375,30 @@ def _(*a):
     return m
 
 
+# ── the port's models: src/figures.cyr and src/stage.cyr ─────────────────────────────────────────────────────────────
+
+@ref("model.place", "the port: where a piece of a model is, by the entity's matrix and its own", "32f", "16f")
+def _(*a):
+    return times(a[:16], a[16:])
+
+
+@ref("figure.between", "the port: a part of the way from one pose to another", "3f", "f")
+def _(a, b, part):
+    return [a + (b - a) * part]
+
+
+@ref("figure.bend", "the port: a corner and its normal, bent by four bones: how much of each, their matrices, the two", "74f", "6f")
+def _(*a):
+    all_of = sum(a[:4], Q(0))
+    if all_of <= 0:
+        return list(a[68:])                          # it hangs on nothing
+    out = []
+    for x, one in ((a[68:71], 1), (a[71:74], 0)):
+        for r in range(3):
+            out.append(sum((a[b] * (sum((a[4 + 16 * b + 4 * c + r] * x[c] for c in range(3)), Q(0)) + one * a[4 + 16 * b + 12 + r]) for b in range(4)), Q(0)) / all_of)
+    return out
+
+
 # ── nav.rs, personality.rs ───────────────────────────────────────────────────────────────────────────────────────────
 
 @ref("nav.step", "NavAgent::step: whether the waypoint is reached, and else the velocity toward it", "6fi", "i2f")

@@ -7,12 +7,12 @@ Kiran is being ported from Rust to Cyrius ([port plan](docs/development/kiran-po
 ```sh
 git clone https://github.com/MacCracken/kiran
 cd kiran
-cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice  # vendors the pinned stdlib, hisab, impetus, pravash, raasta, dhvani and what makes sounds into lib/
+cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,rendering  # vendors the pinned stdlib, hisab, impetus, pravash, raasta, dhvani, what makes sounds, soorat and mabda into lib/
 cyrius build src/main.cyr build/kiran
 cyrius test
 ```
 
-You need the Cyrius toolchain at the version pinned in `cyrius.cyml`. The runs for the other targets need `qemu-aarch64` and `wine`. The [oracle](docs/guides/oracle.md) needs Python 3, GMP, MPFR and a C++ compiler. No Rust.
+You need the Cyrius toolchain at the version pinned in `cyrius.cyml`. The runs for the other targets need `qemu-aarch64` and `wine`. The [oracle](docs/guides/oracle.md) needs Python 3, NumPy, GMP, MPFR and a C++ compiler. What draws needs a graphics card, gcc, and mabda with its library beside this folder ([how](docs/guides/graphics.md)); without them that check is skipped. No Rust.
 
 ## Development process
 

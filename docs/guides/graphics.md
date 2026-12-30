@@ -1,0 +1,78 @@
+# How to draw a world
+
+What is behind it is in [ADR 020](../adr/020-levels-that-are-seen.md).
+
+## Look at a level
+
+```sh
+cyrius deps --features models,rendering
+bash scripts/graphics.sh --own programs/show.cyr build/kiran-show
+build/kiran-show docs/examples/evening.cyml                          # in a window, on a Wayland desktop
+build/kiran-show docs/examples/evening.cyml --picture evening.png    # into a file, without a screen
+build/kiran-show models/guard.glb --picture guard.png --time 0.5     # a model, half a second into its first movement
+```
+
+`scripts/graphics.sh` needs gcc, objcopy, git and python3, and mabda beside this folder (or where `$MABDA` says) with its graphics library, which mabda's `deps/fetch-wgpu.sh` gets. A program that draws has no `main`: mabda's starter, which is written in C, finds the graphics card and calls `mabda_main(table, card)`.
+
+## What a level can say
+
+```toml
+[[entities]]
+name = "Guard"
+position = [2, 0, -3]
+model = { source = "models/guard.glb" }            # or shape = "box", "ball", "cylinder", "plane"; visible, shadow
+material = { color = [0.8, 0.2, 0.2, 1] }          # instead of what the file says
+
+[[entities]]
+name = "Sun"
+turn = [1, 0, 0, -50]                              # it shines along -z, as a camera looks
+light = { of = "sun", intensity = 1, color = [1, 0.95, 0.9] }
+
+[[entities]]
+name = "Lamp"
+position = [0, 2, 0]
+light = { of = "lamp", intensity = 2, max_distance = 10 }    # light_intensity = 2 is the same in white
+
+[[entities]]
+name = "Coin"
+position = [20, 20, 0]                             # pixels from the upper left corner; z says what lies on what
+picture = { source = "coin.png", size = [32, 32] }
+
+[[entities]]
+name = "Eye"
+position = [0, 2, 6]
+camera = { fov = 60, near = 0.1, far = 500 }
+
+[[entities]]
+name = "Screen"
+position = [0, 2, -8]
+film = { source = "intro.mp4", looping = true }    # heard, and not seen yet
+```
+
+All of these can be in a prefab as well, for every entity that names it: `docs/examples/evening.cyml` has a tree. An entity's own word goes before its prefab's.
+
+`light = { of = "spot", angle = 40 }` is a cone. A level without any light has daylight, and one without a camera is seen from where every camera begins, 10 metres in front of the middle.
+
+## In a game
+
+A game lists `lib/soorat-gpu-gltf.cyr`, `kiran-models.cyr` and `kiran-rendering.cyr` behind the core. [`tests/graphics/consumer.cyr`](../../tests/graphics/consumer.cyr) is a whole program.
+
+```
+kiran_stage_start(world, &err)?;                                   # before levels are spawned
+kiran_soorat_init(&r);
+kiran_soorat_open(&r, ctx, kiran_resource_mut<KiranShelf>(world), 1280, 720, &err)?;
+r.renderer_start(&config, &err)?;
+...
+kiran_stage_draw(world, &r, 1280, 720, &err)?;                     # each frame
+kiran_soorat_save(&r, "picture.png", &err)?;
+```
+
+- **Into a window**: `kiran_soorat_open_window` takes an `SrWindow` of soorat's, and `kiran_soorat_resize` tells it of another size. `programs/show.cyr` shows how one is made.
+- **Shadows** of one entity: `shadow = false` in its `KiranModel`. Of all: `r.shadows = false`.
+- **Smooth edges** cost four times as many points: `kiran_soorat_smooth(&r, 0, &err)` does without.
+- **The sky and the light from all sides**: `kiran_stage_sky(stage, red, green, blue)`, and `stage.ambient`.
+- **A camera of the game's**: a `KiranCamera` as a resource goes before those of entities. `kiran_stage_see_all` finds one that sees everything.
+- **Things of the game's own**: `kiran_stage_begin` in the place of `kiran_stage_draw` leaves the frame open. Add what you like with `r.renderer_submit(KiranDrawMesh(m), &err)`, and end it with `r.renderer_end(&err)`. What the numbers in a `KiranMesh` or a `KiranSprite` mean is on the shelf: `kiran_shelf_add_mesh`, `kiran_shelf_surface_like`, `kiran_shelf_picture`.
+- **Who can't be shown** is in the log, once for each file, when it is compiled with `-D KIRAN_LOGGING`.
+
+Without a graphics card `dist/kiran-models.cyr` is enough. It stands on `lib/soorat-gltf.cyr`, sankoch-zlib and chitra, and tells a `KiranNullRenderer` or a renderer of your own the same.

@@ -301,8 +301,13 @@ fn _kiran_parts_make(p: *KiranParts, d: *KiranEntityDef, prefab: *KiranEntityDef
     if (size.sized == 1) { kiran_transform_size(at, size.size[0], size.size[1], size.size[2]); }
     p.has[_KIRAN_PART_PLACE] = 1;
     var shines: *KiranLight = _kiran_as<KiranLight>(_kiran_part(p, _KIRAN_PART_LIGHT));
-    shines.intensity = light.light_intensity;
+    kiran_light_init(shines, light.light_intensity);
     p.has[_KIRAN_PART_LIGHT] = light.lit;
+    var says: *KiranWordDef = _kiran_word_def(d.words[KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD]);
+    if (says != 0) {
+        _kiran_light_read(shines, says);
+        p.has[_KIRAN_PART_LIGHT] = 1;
+    }
 
     var right = kiran_name_init(_kiran_part(p, _KIRAN_PART_NAME), d.name);
     p.has[_KIRAN_PART_NAME] = right;
@@ -383,7 +388,8 @@ fn _kiran_parts_give(entity, p: *KiranParts): i64 {
 
 # ── spawning ────────────────────
 
-# The prefab of d, or 0.
+# The prefab of d, or 0. What it says of what is seen is lent to d, for words that d doesn't say itself. Whoever has a
+# `light_intensity` has said what light they are.
 #must_use
 fn _kiran_spawn_prefab(s: *KiranSceneDef, d: *KiranEntityDef): *KiranEntityDef {
     if (d.prefab == 0) { return _kiran_entity_def(0); }
@@ -397,6 +403,12 @@ fn _kiran_spawn_prefab(s: *KiranSceneDef, d: *KiranEntityDef): *KiranEntityDef {
         _kiran_event_end(&e);
     }
     #endif
+    for (var k = 0; prefab != 0 && k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (d.words[k] != 0 || prefab.words[k] == 0) { continue; }
+        if (_KIRAN_SCENE_WORD + k == KIRAN_SCENE_LIGHT && d.lit == 1) { continue; }
+        d.words[k] = prefab.words[k];
+        d.lent = d.lent | 1 << k;
+    }
     return prefab;
 }
 

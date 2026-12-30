@@ -1,0 +1,642 @@
+# stage.tcyr — what a renderer is told of a world: the camera, the lights, the models, the figures that move, the
+# pictures and the lines, in this order; and what is on the shelf for it.
+
+include "tests/models/glb.cyr"
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var stage: *KiranStage = 0;
+var shelf: *KiranShelf = 0;
+var told: *KiranNullRenderer = 0;
+
+# A new world that can be shown.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    t, w = kiran_stage_start(world, err);
+    stage = _kiran_as<KiranStage>(w);
+    shelf = kiran_resource_mut<KiranShelf>(world);
+    kiran_null_renderer_drop(told);
+    var r: dyn KiranRenderer = told;
+    var c: KiranRenderConfig;
+    kiran_render_config_init(&c);
+    var u, v = r.renderer_start(&c, err);
+    return t == Ok && u == Ok;
+}
+# Shows it once. Returns how much was told, or -1.
+fn show(): i64 {
+    var t, v = kiran_stage_draw(world, told, 200, 100, err);
+    if (t == Err) { return -1; }
+    return told.count;
+}
+# An entity here that is turned about y so many degrees, or anywhere for `placed` 0.
+fn spawn(placed, x: f64, y: f64, z: f64, turn: f64): i64 {
+    var t, e = kiran_spawn(world, err);
+    if (placed == 0) { return e; }
+    var at: KiranTransform;
+    var q: HQuatf;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, f32_from(x), f32_from(y), f32_from(z));
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, turn);
+    kiran_transform_turn(&at, &q);
+    var v = 0;
+    t, v = kiran_set(world, e, &at, err);
+    return e;
+}
+# One with a simple shape.
+fn shape(kind, x: f64): i64 {
+    var e = spawn(1, x, 0.0, 0.0, 0.0);
+    var m: KiranModel;
+    kiran_model_shape(&m, kind);
+    var t, v = kiran_set(world, e, &m, err);
+    return e;
+}
+# Gives an entity a light of this kind.
+fn shine(e, of, much: f64): i64 {
+    var l: KiranLight;
+    kiran_light_init(&l, f32_from(much));
+    l.of = of;
+    var t, v = kiran_set(world, e, &l, err);
+    return t == Ok;
+}
+# Gives it a surface.
+fn paint(e, red: f64, solid: f64): i64 {
+    var m: KiranMaterial;
+    memset(&m, 0, sizeof(KiranMaterial));
+    m.color[0] = f32_from(red);
+    m.color[3] = f32_from(solid);
+    m.roughness = 0.5;
+    var t, v = kiran_set(world, e, &m, err);
+    return t == Ok;
+}
+
+# What kind thing i is that was told, a KiranDraw's number, or 0.
+fn kind(i): i64 {
+    var d = kiran_null_renderer_draw(told, i);
+    if (d == 0) { return 0; }
+    return load64(d);
+}
+# Thing i as what it is.
+fn as_mesh(i): *KiranMesh {
+    match *kiran_null_renderer_draw(told, i) {
+        KiranDrawMesh(x) => { return x; }
+        KiranDrawMeshBare(x) => { return x; }
+        _ => { }
+    }
+    return _kiran_as<KiranMesh>(0);
+}
+# See as_mesh.
+fn as_light(i): *KiranLit {
+    match *kiran_null_renderer_draw(told, i) {
+        KiranDrawLight(x) => { return x; }
+        _ => { }
+    }
+    return _kiran_as<KiranLit>(0);
+}
+# See as_mesh.
+fn as_camera(i): *KiranCamera {
+    match *kiran_null_renderer_draw(told, i) {
+        KiranDrawCamera(x) => { return x; }
+        _ => { }
+    }
+    return _kiran_as<KiranCamera>(0);
+}
+# See as_mesh.
+fn as_sprite(i): *KiranSprite {
+    match *kiran_null_renderer_draw(told, i) {
+        KiranDrawSprite(x) => { return x; }
+        _ => { }
+    }
+    return _kiran_as<KiranSprite>(0);
+}
+# See as_mesh.
+fn as_color(i): *KiranColor {
+    match *kiran_null_renderer_draw(told, i) {
+        KiranDrawClear(x) => { return x; }
+        KiranDrawAmbient(x) => { return x; }
+        _ => { }
+    }
+    return _kiran_as<KiranColor>(0);
+}
+# Whether two numbers are the same but for the last digits.
+fn like(a: f32, b: f64): i64 { return f64_abs(f32_to(a) - b) < 0.0001; }
+
+# An empty world: a camera, daylight, a sky.
+fn test_empty() {
+    test_group("an empty world");
+    var right = new_world();
+    assert(right == 1 && show() == 4 && kind(0) == 4 && kind(1) == 5 && kind(2) == 1 && kind(3) == 6, "in this order");
+    var c: *KiranCamera = as_camera(0);
+    assert(c.position.y == 5.0 && c.position.z == 10.0 && c.aspect == 2.0,
+      "from where every camera begins, twice as wide");
+    var l: *KiranLit = as_light(1);
+    assert(l.light.of == KIRAN_LIGHT_SUN && l.light.intensity == 1.0 && l.direction.y == -1.0, "by day");
+    assert(as_color(2).blue == f32_from(0.8) && as_color(3).red == f32_from(0.35), "under a blue sky");
+    assert(told.frames == 1 && show() == 4 && told.frames == 2, "each frame anew");
+    var t, v = kiran_stage_draw(world, told, 0, 100, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "not on a screen of nothing");
+    var w = 0;
+    t, w = kiran_world_new(err);
+    t, v = kiran_stage_draw(w, told, 1, 1, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "nor in a world that isn't on a stage");
+    kiran_world_free(w);
+    t, v = kiran_stage_start(world, err);
+    assert(t == Ok && v == stage, "which it is once");
+}
+
+# From where one sees.
+fn test_cameras() {
+    test_group("cameras");
+    var right = new_world();
+    var e = spawn(1, 1.0, 2.0, 3.0, 90.0);
+    var c: KiranView;
+    kiran_view_init(&c);
+    c.fov = 90.0;
+    c.near = 0.5;
+    c.far = 20.0;
+    var t, v = kiran_set(world, e, &c, err);
+    show();
+    var k: *KiranCamera = as_camera(0);
+    assert(right == 1 && k.position.x == 1.0 && k.position.y == 2.0 && k.position.z == 3.0, "where the entity is");
+    # Turned by a quarter to the left it looks along -x.
+    assert(k.target.x < k.position.x && like(k.target.y, 2.0) == 1 && like(k.target.z, 3.0) == 1, "along its -z");
+    assert(like(k.fov_y, 1.5707963267948966) == 1 && k.near == 0.5 && k.far == 20.0 && k.up.y == 1.0, "with its lens");
+    var other = spawn(1, 9.0, 0.0, 0.0, 0.0);
+    t, v = kiran_set(world, other, &c, err);
+    show();
+    assert(as_camera(0).position.x == 1.0, "the first one");
+    kiran_get<KiranView>(world, e).on = false;
+    show();
+    # Before it in the order there is one that is nowhere.
+    t, v = kiran_despawn(world, e, err);
+    e = spawn(0, 0.0, 0.0, 0.0, 0.0);
+    t, v = kiran_set(world, e, &c, err);
+    show();
+    assert(kiran_entity_index(e) < kiran_entity_index(other), "whoever is nowhere sees nothing");
+    assert(as_camera(0).position.x == 9.0, "that is on");
+    var own: KiranCamera;
+    kiran_camera_init(&own);
+    own.position.x = 77.0;
+    t, v = kiran_set_resource(world, &own, err);
+    show();
+    assert(as_camera(0).position.x == 77.0 && as_camera(0).aspect == 2.0, "and the game's before all");
+}
+
+# Lights.
+fn test_lights() {
+    test_group("lights");
+    var right = new_world();
+    var lamp = spawn(1, 1.0, 2.0, 3.0, 0.0);
+    shine(lamp, KIRAN_LIGHT_LAMP, 1.5);
+    assert(right == 1 && show() == 4, "one is enough");
+    var l: *KiranLit = as_light(1);
+    assert(l.light.intensity == 1.5 && l.position.x == 1.0 && l.position.z == 3.0, "where it is");
+    assert(as_color(2).blue == f32_from(0.015) && as_color(3).red == f32_from(0.03), "and else it is night");
+    var sun = spawn(1, 0.0, 9.0, 0.0, 90.0);
+    shine(sun, KIRAN_LIGHT_SUN, 2.0);
+    assert(show() == 5 && as_light(2).light.of == KIRAN_LIGHT_SUN && like(as_light(2).direction.x, f64_neg(1.0)) == 1,
+      "a sun shines to where it looks");
+    assert(as_color(3).blue == f32_from(0.8), "and makes day");
+    var bare = spawn(0, 0.0, 0.0, 0.0, 0.0);
+    shine(bare, KIRAN_LIGHT_LAMP, 1.0);
+    assert(show() == 5, "one without a place shines nowhere");
+    kiran_stage_sky(stage, 0.5, 0.25, 1.0);
+    stage.ambient = 0.125;
+    show();
+    assert(as_color(3).red == 0.5 && as_color(3).green == 0.25 && as_color(4).blue == 0.125, "both can be set");
+}
+
+# Models and their surfaces.
+fn test_models() {
+    test_group("models");
+    var right = new_world();
+    var a = shape(KIRAN_SHAPE_BOX, 1.0);
+    var b = shape(KIRAN_SHAPE_BALL, 2.0);
+    var c = shape(KIRAN_SHAPE_BOX, 3.0);
+    assert(right == 1 && show() == 7 && kind(4) == 3 && kind(5) == 3 && kind(6) == 3, "three");
+    assert(as_mesh(4).mesh_id == as_mesh(6).mesh_id && as_mesh(4).mesh_id != as_mesh(5).mesh_id,
+      "two of them are alike");
+    assert(as_mesh(4).transform[12] == 1.0 && as_mesh(5).transform[12] == 2.0 && as_mesh(5).transform[0] == 1.0,
+      "where they are");
+    assert(as_mesh(4).material_id == 0 && kiran_shelf_surface(shelf, 0) == 0, "of nothing particular");
+    paint(b, 0.25, 0.5);
+    show();
+    var s: *KiranShelfSurface = kiran_shelf_surface(shelf, as_mesh(5).material_id);
+    assert(s != 0 && s.color[0] == 0.25 && s.color[3] == 0.5 && s.roughness == 0.5 && s.picture == 0,
+      "or as it is painted");
+    for (var i = 0; i < 50; i += 1) { show(); }
+    assert(shelf.surface_count == 1 && vec_len(shelf.models) == 2 && vec_len(shelf.meshes) == 2,
+      "which costs nothing more");
+    kiran_get<KiranModel>(world, a).visible = false;
+    kiran_get<KiranModel>(world, c).shadow = false;
+    assert(show() == 6 && kind(4) == 3 && kind(5) == 7, "one is hidden, and one has no shadow");
+    # Who has no place is in the middle; and who hangs on somebody goes along.
+    var d = spawn(0, 0.0, 0.0, 0.0, 0.0);
+    var m: KiranModel;
+    kiran_model_shape(&m, KIRAN_SHAPE_PLANE);
+    var t, v = kiran_set(world, d, &m, err);
+    show();
+    assert(as_mesh(6).transform[12] == 0.0 && as_mesh(6).transform[0] == 1.0, "one without a place");
+    t, v = kiran_set_parent(world, b, c, err);
+    show();
+    assert(as_mesh(4).transform[12] == 5.0, "one that hangs on another");
+}
+
+var path_of: u8[64];
+# A name for a file of this run.
+fn temporary(end: cstring): cstring {
+    var text: KiranText;
+    _kiran_text_begin(&text, &path_of, 64);
+    _kiran_text_cstr(&text, "build/stage-");
+    _kiran_text_int(&text, sys_getpid());
+    _kiran_text_cstr(&text, end);
+    return &path_of;
+}
+# An entity with a model from a file.
+fn from_file(path: cstring, x: f64): i64 {
+    var e = spawn(1, x, 0.0, 0.0, 0.0);
+    var m: KiranModel;
+    if (kiran_model_init(&m, str_from(path)) == 0) { return -1; }
+    var t, v = kiran_set(world, e, &m, err);
+    return e;
+}
+# Where corner i of a shape on the shelf is, along z.
+fn deep(id, i): f32 {
+    var v: *f32 = _kiran_floats_of(kiran_shelf_mesh(shelf, id).vertices + i * sizeof(SrVertex3D));
+    return v[2];
+}
+# Figures from a file, which move each by themselves.
+fn test_figures() {
+    test_group("figures");
+    bones_data();
+    var n = glb(BONES);
+    var path = temporary(".glb");
+    file_write_all(path, &glb_bytes, n);
+    var right = new_world();
+    var a = from_file(path, 1.0);
+    var b = from_file(path, 2.0);
+    assert(right == 1 && show() == 6 && as_mesh(4).mesh_id != as_mesh(5).mesh_id && vec_len(shelf.models) == 1,
+      "two of one file, each with a shape of their own");
+    var one = as_mesh(4).mesh_id;
+    var other = as_mesh(5).mesh_id;
+    assert(like(deep(one, 0), 1.0) == 1 && like(deep(other, 0), 1.0) == 1, "at rest");
+    var s: KiranAnimState;
+    kiran_anim_init(&s);
+    var t, v = kiran_anim_add(&s, "walk", 0, err);
+    kiran_anim_tick(&s, 0.5);
+    t, v = kiran_set(world, b, &s, err);
+    var version = kiran_shelf_mesh(shelf, other).version;
+    show();
+    assert(like(deep(one, 0), 1.0) == 1 && like(deep(other, 0), 2.6) == 1, "one of them moves");
+    var m: *KiranShelfMesh = kiran_shelf_mesh(shelf, other);
+    assert(m.version == version + 1 && like(m.high[2], 2.6) == 1, "and says that it has");
+    t, v = kiran_despawn(world, a, err);
+    assert(show() == 5 && as_mesh(4).mesh_id == other && kiran_shelf_mesh(shelf, one).vertices == 0, "one goes");
+    var c = from_file(path, 3.0);
+    show();
+    assert(vec_len(stage.figures) == 2 && vec_len(shelf.meshes) == 3 && like(deep(one, 0), 1.0) == 1,
+      "and the next gets the place");
+    kiran_get<KiranModel>(world, c).visible = false;
+    kiran_get<KiranModel>(world, b).visible = false;
+    assert(show() == 4 && vec_len(stage.figures) == 0, "who isn't seen isn't bent");
+    xunlink(path);
+    # A file that can't be read is asked for once.
+    var bad = from_file("tests/models/nothing.glb", 0.0);
+    assert(show() == 4 && show() == 4 && vec_len(shelf.models) == 2, "a model that there isn't");
+    assert(bad >= 0, "leaves the rest alone");
+}
+
+# How solid the picture with this number is in each of its four columns, one after the other as digits of 3.
+fn columns(id): i64 {
+    var p: *KiranShelfPicture = kiran_shelf_pixels(shelf, id);
+    if (p == 0 || p.width != 4 || p.height != 4) { return -1; }
+    var n = 0;
+    for (var i = 0; i < 4; i += 1) { n = 1000 * n + load8(p.pixels + 4 * i + 3); }
+    return n;
+}
+# What one can see through, and what is cut out.
+fn test_leaves() {
+    test_group("leaves and glass");
+    var bytes = leaves_data();
+    var n = glb(LEAVES);
+    var path = temporary(".glb");
+    file_write_all(path, &glb_bytes, n);
+    var right = new_world();
+    var e = from_file(path, 0.0);
+    assert(right == 1 && bytes > 0 && show() == 11 && vec_len(shelf.pictures) == 4 && shelf.fixed == 7,
+      "seven surfaces, for which one picture is there in four ways");
+    assert(as_mesh(4).material_id == 1 && as_mesh(10).material_id == 7, "each piece has its own");
+    var s: i64[8];
+    for (var i = 1; i < 8; i += 1) { s[i] = kiran_shelf_surface(shelf, i); }
+    var one: *KiranShelfSurface = _kiran_shelf_surface(s[1]);
+    assert(columns(one.picture) == 255128100000 && one.through == KIRAN_THROUGH_PARTLY && one.color[3] == 0.5
+      && kiran_shelf_pixels(shelf, one.picture).through == 1, "glass, as the file has it");
+    one = _kiran_shelf_surface(s[2]);
+    assert(columns(one.picture) == 255255000000 && one.through == KIRAN_THROUGH_HOLES && one.color[3] == 1.0, "leaves");
+    one = _kiran_shelf_surface(s[3]);
+    assert(columns(one.picture) == 255255255255 && one.through == KIRAN_THROUGH_NOT
+      && kiran_shelf_pixels(shelf, one.picture).through == 0, "and solid");
+    assert(_kiran_shelf_surface(s[7]).picture == one.picture, "which two of them share");
+    assert(_kiran_shelf_surface(s[4]).picture == 0 && _kiran_shelf_surface(s[4]).color[3] == 0.0, "nothing there");
+    one = _kiran_shelf_surface(s[6]);
+    assert(columns(one.picture) == 255000000000 && one.color[3] == 1.0,
+      "a colour that is thin itself makes larger holes");
+    # An entity's own surface doesn't say it.
+    paint(e, 0.5, 1.0);
+    show();
+    one = kiran_shelf_surface(shelf, as_mesh(4).material_id);
+    assert(one.through == KIRAN_THROUGH_NOT, "a solid colour is solid");
+    paint(e, 0.5, 0.75);
+    show();
+    one = kiran_shelf_surface(shelf, as_mesh(4).material_id);
+    assert(one.through == KIRAN_THROUGH_PARTLY, "a thin one isn't");
+    paint(e, 0.5, 1.0);
+    kiran_get<KiranMaterial>(world, e).texture = str_from("tests/models/red.png");
+    show();
+    one = kiran_shelf_surface(shelf, as_mesh(4).material_id);
+    assert(one.picture == 5 && one.through == KIRAN_THROUGH_NOT, "nor has a solid picture any holes");
+    kiran_get<KiranMaterial>(world, e).texture = str_from("tests/models/holes.png");
+    show();
+    one = kiran_shelf_surface(shelf, as_mesh(4).material_id);
+    assert(one.picture == 6 && one.through == KIRAN_THROUGH_PARTLY, "but this one has");
+    kiran_get<KiranMaterial>(world, e).texture = _kiran_as<Str>(0);
+    xunlink(path);
+}
+
+# An entity with a picture.
+fn picture(path: cstring, x: f64, z: f64): i64 {
+    var e = spawn(1, x, 7.0, z, 0.0);
+    var p: KiranPicture;
+    if (kiran_picture_init(&p, str_from(path)) == 0) { return -1; }
+    var t, v = kiran_set(world, e, &p, err);
+    return e;
+}
+# Pictures.
+fn test_pictures() {
+    test_group("pictures");
+    var right = new_world();
+    var a = picture("tests/models/red.png", 1.0, 5.0);
+    var b = picture("tests/models/red.png", 2.0, -5.0);
+    var c = picture("tests/models/red.png", 3.0, 5.0);
+    assert(right == 1 && show() == 7 && as_sprite(4).x == 2.0 && as_sprite(5).x == 1.0 && as_sprite(6).x == 3.0,
+      "the farthest first, and else as they came");
+    var s: *KiranSprite = as_sprite(4);
+    assert(s.width == 8.0 && s.height == 4.0 && s.y == 7.0 && s.rotation == 0.0 && s.color[0] == 1.0
+      && s.color[3] == 1.0
+      && s.texture_id == 1, "as large as in the file, and in its colours");
+    var p: *KiranShelfPicture = kiran_shelf_pixels(shelf, 1);
+    assert(p.width == 8 && p.height == 4 && load8(p.pixels) > 250 && load8(p.pixels + 1) < 5
+      && load8(p.pixels + 3) == 255,
+      "which is red");
+    kiran_get<KiranPicture>(world, b).width = 100.0;
+    kiran_get<KiranPicture>(world, b).height = 50.0;
+    paint(b, 0.5, 0.25);
+    var at: *KiranTransform = kiran_get<KiranTransform>(world, b);
+    kiran_transform_size(at, 2.0, 3.0, 1.0);
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, 90.0);
+    kiran_transform_turn(at, &q);
+    show();
+    s = as_sprite(4);
+    assert(like(s.width, 200.0) == 1 && like(s.height, 150.0) == 1 && like(s.rotation, 1.5707963267948966) == 1
+      && s.color[0] == 0.5 && s.color[3] == 0.25, "larger, turned and painted");
+    # Turned about y it is as wide as before.
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 60.0);
+    kiran_transform_turn(at, &q);
+    show();
+    s = as_sprite(4);
+    assert(like(s.width, 200.0) == 1 && like(s.height, 150.0) == 1 && s.rotation == 0.0, "and never narrower");
+    kiran_get<KiranPicture>(world, a).visible = false;
+    picture("tests/models/nothing.png", 0.0, 0.0);
+    picture("tests/models/test.cyml", 0.0, 0.0);
+    assert(show() == 6 && show() == 6 && vec_len(shelf.pictures) == 3, "neither what is hidden nor what is none");
+    assert(kiran_shelf_pixels(shelf, 2) == 0 && kiran_shelf_pixels(shelf, 9) == 0 && c >= 0, "which has no pixels");
+}
+
+# Lines on top.
+fn test_lines() {
+    test_group("lines");
+    var right = new_world();
+    var g: KiranGizmos;
+    kiran_gizmos_init(&g);
+    var t, v = kiran_set_resource(world, &g, err);
+    assert(right == 1 && t == Ok && show() == 5 && kind(4) == 8, "they come last");
+    stage.gizmos = false;
+    assert(show() == 4, "unless they are off");
+}
+
+# What is there and what isn't, of a picture that is cut out.
+fn test_cut() {
+    test_group("a picture that is cut out");
+    var bytes: u8[16];
+    var p: KiranShelfPicture;
+    memset(&p, 0, sizeof(KiranShelfPicture));
+    for (var i = 0; i < 4; i += 1) { store32(&bytes + 4 * i, (49 + i) << 24 | 7); }
+    p.pixels = &bytes;
+    p.width = 2;
+    p.height = 2;
+    _kiran_picture_cut(&p, 0.2);
+    assert(load32(&bytes) == 7 && load32(&bytes + 4) == 7 && load32(&bytes + 8) == (255 << 24 | 7)
+      && load32(&bytes + 12) == (255 << 24 | 7) && p.through == 1, "just as solid as is asked for is solid");
+    _kiran_picture_cut(&p, -1.0);
+    assert(load32(&bytes) == (255 << 24 | 7) && p.through == 0, "or all of it");
+}
+
+# The box around something that is turned, and larger along one axis.
+fn test_box() {
+    test_group("the box around something");
+    var m: f32[16];
+    var low: f32[3];
+    var high: f32[3];
+    var box: f32[6];
+    memset(&m, 0, 64);
+    # x goes to y and is doubled, y to -x, z stays; and then 10, 20, 30 on.
+    m[1] = 2.0;
+    m[4] = f32_from(-1.0);
+    m[10] = 1.0;
+    m[12] = 10.0;
+    m[13] = 20.0;
+    m[14] = 30.0;
+    low[0] = f32_from(-1.0);
+    low[1] = 0.0;
+    low[2] = 2.0;
+    high[0] = 3.0;
+    high[1] = 1.0;
+    high[2] = 2.5;
+    assert(_kiran_stage_box(&m, &low, &high, &box) == 1 && like(box[0], 9.0) == 1 && like(box[1], 18.0) == 1
+      && like(box[2], 32.0) == 1 && like(box[3], 10.0) == 1 && like(box[4], 26.0) == 1 && like(box[5], 32.5) == 1,
+      "is that of its corners");
+    m[12] = f32_from(F64_NAN);
+    assert(_kiran_stage_box(&m, &low, &high, &box) == 0, "and none for what is nowhere");
+}
+
+# Many surfaces in a frame, and places that others have left.
+fn test_shelf() {
+    test_group("the shelf");
+    var right = new_world();
+    var one: KiranShelfSurface;
+    memset(&one, 0, sizeof(KiranShelfSurface));
+    var wrong = 0;
+    for (var frame = 0; frame < 3; frame += 1) {
+        kiran_shelf_begin(shelf);
+        for (var i = 0; i < 300; i += 1) {
+            one.color[1] = f32_from(f64_from(i % 150));
+            if (kiran_shelf_surface_like(shelf, &one) != i % 150 + 1) { wrong = wrong + 1; }
+        }
+        for (var i = 1; i <= 150; i += 1) {
+            if (f32_to(kiran_shelf_surface(shelf, i).color[1]) != f64_from(i - 1)) { wrong = wrong + 1; }
+        }
+    }
+    assert(right == 1 && wrong == 0 && shelf.surface_count == 150, "what is alike has one number");
+    var low: f32[3];
+    memset(&low, 0, 12);
+    var here: u8[8];
+    for (var i = 0; i < 4; i += 1) {
+        wrong = wrong + (kiran_shelf_add_mesh(shelf, &here, 1, &here, 0, &low, &low) != i + 1);
+    }
+    kiran_shelf_remove_mesh(shelf, 2);
+    kiran_shelf_remove_mesh(shelf, 3);
+    wrong = wrong + (kiran_shelf_remove_mesh(shelf, 3) != 0);
+    var next: i64[4];
+    for (var i = 0; i < 4; i += 1) { next[i] = kiran_shelf_add_mesh(shelf, &here, 1, &here, 0, &low, &low); }
+    if (next[0] != 2 || next[1] != 3 || next[2] != 5 || next[3] != 6) { wrong = wrong + 1; }
+    assert(wrong == 0, "places that are free are taken first");
+}
+
+# What a game adds to a frame.
+fn test_own() {
+    test_group("things of the game's own");
+    var right = new_world();
+    shape(KIRAN_SHAPE_BOX, 0.0);
+    var t, v = kiran_stage_begin(world, told, 100, 100, err);
+    var frames = told.frames;
+    var corners: f32[36];
+    var order: u8[12];
+    var low: f32[3];
+    var high: f32[3];
+    var one: KiranShelfSurface;
+    memset(&corners, 0, 144);
+    memset(&low, 0, 12);
+    memset(&high, 0, 12);
+    memset(&one, 0, sizeof(KiranShelfSurface));
+    for (var i = 0; i < 3; i += 1) { store32(&order + 4 * i, i); }
+    var m: KiranMesh;
+    memset(&m, 0, sizeof(KiranMesh));
+    m.mesh_id = kiran_shelf_add_mesh(shelf, &corners, 3, &order, 3, &low, &high);
+    m.material_id = kiran_shelf_surface_like(shelf, &one);
+    var u, x = told.renderer_submit(KiranDrawMesh(m), err);
+    var last: *KiranMesh = as_mesh(5);
+    assert(right == 1 && t == Ok && u == Ok && told.count == 6 && last.mesh_id == 2 && last.material_id == 1,
+      "come behind all others");
+    assert(kiran_shelf_surface_like(shelf, &one) == 1, "and share a surface that is the same");
+    u, x = told.renderer_end(err);
+    assert(u == Ok && told.frames == frames + 1 && show() == 5, "in this frame only");
+}
+
+# A camera that sees all of it.
+fn test_all() {
+    test_group("a camera that sees all");
+    var right = new_world();
+    var c: KiranCamera;
+    var t, v = kiran_stage_see_all(world, 200, 100, &c, err);
+    assert(right == 1 && t == Ok && v == 0 && c.position.z == 10.0, "of nothing");
+    for (var turn = 0; turn < 2; turn += 1) {
+        shape(KIRAN_SHAPE_BOX, 10.0 * f64_from(turn));
+        shape(KIRAN_SHAPE_BALL, -4.0);
+        t, v = kiran_stage_see_all(world, 200 - 150 * turn, 100, &c, err);
+        var f: KiranFrustum;
+        kiran_frustum_of_camera(&f, &c);
+        # Every corner of what there is.
+        var seen = 0;
+        for (var i = 0; i < 8; i += 1) {
+            var b: KiranBox;
+            b.min.x = f32_from(-4.5 + (5.0 + 10.0 * f64_from(turn)) * f64_from(i & 1));
+            b.min.y = f32_from(f64_from(i >> 1 & 1) - 0.5);
+            b.min.z = f32_from(f64_from(i >> 2) - 0.5);
+            b.max = b.min;
+            seen = seen + kiran_frustum_sees(&f, &b);
+        }
+        assert(t == Ok && v == 2 + 2 * turn && seen == 8, "on a wide screen, and on a narrow one");
+        assert(c.position.y > c.target.y && c.position.x > c.target.x && c.position.z > c.target.z,
+          "a little from above and from the right");
+    }
+    # One that is nowhere is in the middle.
+    right = new_world();
+    var e = spawn(0, 0.0, 0.0, 0.0, 0.0);
+    var m: KiranModel;
+    kiran_model_shape(&m, KIRAN_SHAPE_BOX);
+    t, v = kiran_set(world, e, &m, err);
+    t, v = kiran_stage_see_all(world, 200, 100, &c, err);
+    assert(right == 1 && t == Ok && v == 1 && c.target.x == 0.0 && c.target.y == 0.0, "also of what has no place");
+}
+
+# Without memory a frame isn't drawn, and the next one is.
+fn test_memory() {
+    test_group("without memory");
+    bones_data();
+    var n = glb(BONES);
+    var path = temporary(".glb");
+    file_write_all(path, &glb_bytes, n);
+    var right = 1;
+    var late = 0;
+    for (var k = 0; k < 120; k += 1) {
+        right = right & new_world();
+        from_file(path, 1.0);
+        paint(shape(KIRAN_SHAPE_BALL, 2.0), 0.5, 1.0);
+        picture("tests/models/red.png", 1.0, 5.0);
+        fl_fail_after(k);
+        var got = show();
+        fl_fail_after(-1);
+        if (got < 0) { late = late + 1; }
+        if (show() != 7) { right = 0; }
+    }
+    assert(right == 1 && late > 20, "all of it is there once there is some");
+    # Whatever was missing, nothing of it is left behind when the world goes.
+    var live: i64[3];
+    fl_poison_enable();                                    # which counts what there is
+    for (var round = 0; round < 3; round += 1) {
+        for (var k = 0; k < 120; k += 1) {
+            right = right & new_world();
+            from_file(path, 1.0);
+            paint(shape(KIRAN_SHAPE_BALL, 2.0), 0.5, 1.0);
+            picture("tests/models/red.png", 1.0, 5.0);
+            fl_fail_after(k);
+            show();
+            fl_fail_after(-1);
+        }
+        live[round] = fl_live_count();
+    }
+    xunlink(path);
+    fl_poison_disable();
+    assert(right == 1 && live[2] == live[1] && live[1] > 0, "and nothing is left behind");
+    kiran_world_free(world);
+    kiran_null_renderer_drop(told);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    told = _kiran_as<KiranNullRenderer>(alloc(sizeof(KiranNullRenderer)));
+    kiran_null_renderer_init(told);
+    test_empty();
+    test_cameras();
+    test_lights();
+    test_models();
+    test_figures();
+    test_leaves();
+    test_pictures();
+    test_lines();
+    test_own();
+    test_cut();
+    test_box();
+    test_shelf();
+    test_all();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

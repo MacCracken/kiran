@@ -33,6 +33,8 @@ fn piece(i): cstring {
         8 => { return "[sound]\nsource = \"s\"\n"; }
         9 => { return "[physics]\nbody_type = \"static\"\n[physics.collider]\nshape = \"ball\"\n"; }
         10 => { return "---\nA text.\n"; }
+        30 => { return "light = { of = \"sun\", color = [1, 0, 0.1], intensity = 0.3 }\n"; }
+        31 => { return "light = { angle = 50, max_distance = 0.1, of = \"spot\" }\nmodel = { shape = \"box\" }\n"; }
         _ => { return ""; }
     }
     return "";
@@ -45,7 +47,7 @@ fn scene(): *KiranSceneDef {
     str_builder_add_cstr(sb, "name = \"S\"\n");
     if (below(2) == 0) {
         str_builder_add_cstr(sb, "[[entries]]\nkind = \"prefab\"\nid = \"p\"\nposition = [5, 0, 0]\n"
-            + "turn = [0, 1, 0, 90]\ntags = [\"b\", \"c\"]\n");
+          + "turn = [0, 1, 0, 90]\ntags = [\"b\", \"c\"]\n");
     }
     var used = 0;
     var last = 0;
@@ -66,7 +68,9 @@ fn scene(): *KiranSceneDef {
         str_builder_add_cstr(sb, piece(below(2) + 11 * (groups & 1)));
         str_builder_add_cstr(sb, piece(2 + below(2) + 11 * ((groups >> 1) & 1)));
         for (var g = 4; g < 11; g += 1) {
-            if (below(3) == 0) { str_builder_add_cstr(sb, piece(g)); }
+            var one = g;
+            if (g == 4 && below(2) == 0) { one = 30 + below(2); }
+            if (below(3) == 0) { str_builder_add_cstr(sb, piece(one)); }
         }
         if (used == 0 || below(2) == 0) { last = k; }
         used = used | (1 << k);
@@ -119,6 +123,7 @@ fn world_with(s: *KiranSceneDef, roots): i64 {
     var t, w = kiran_world_new(0);
     kiran_scene_handle(w, KIRAN_SCENE_SOUND, &handle, 0);
     kiran_scene_handle(w, KIRAN_SCENE_PHYSICS, &handle, 0);
+    kiran_scene_handle(w, KIRAN_SCENE_MODEL, &handle, 0);
     var u, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), 0);
     if (t == Err || u == Err) { return 0; }
     for (var i = 0; i < vec_len(v); i += 1) { vec_push(roots, vec_get(v, i)); }

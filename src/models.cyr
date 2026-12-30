@@ -1,0 +1,677 @@
+# models.cyr — reads a model from a .glb or .gltf file, by soorat: its pieces with their surfaces and places, its
+# pictures, its bones and its movements. It needs no graphics card; what draws a model is in stage.cyr.
+#
+#     var file: *KiranModelFile = _kiran_as<KiranModelFile>(kiran_model_load(str_from("models/guard.glb"), &err)?);
+#     ...
+#     kiran_model_unload(file);
+#
+# UPSTREAM(L49) — soorat gives the shapes of a file and its movements. Where its pieces are, of what surface they are,
+# and which bones bend them it reads as well, but keeps to itself, and what can be seen through or from behind it
+# doesn't look for. Here that is taken from what its reader has left, by private names.
+
+# How many bytes a file with a model can have, and how many all that comes out of it: a file can describe far more
+# than it has.
+const KIRAN_MODEL_MOST = 268435456;
+
+# How many parts of a model can hang on each other, and how many bones a skeleton can have: soorat works out no more.
+const _KIRAN_MODEL_DEEP = 128;
+
+# Whether one can see through a surface: append-only.
+enum KiranSeeThrough {
+    KIRAN_THROUGH_NOT = 0;
+    # As far as its colour and its picture say: glass.
+    KIRAN_THROUGH_PARTLY = 1;
+    # A picture that is cut out, as leaves are: each point of it is there or isn't.
+    KIRAN_THROUGH_HOLES = 2;
+}
+
+# Of what a piece is: a colour, how much of a metal it is and how rough, from 0 to 1, and `picture`, the number of the
+# file's picture that is on it, or -1. Of one with holes only what is at least as solid as `cut` says is there. When
+# `both` is 1 it is seen from behind as well.
+struct KiranSurface {
+    color: f32[4]; metallic: f32; roughness: f32; picture; through: KiranSeeThrough; cut: f32; both;
+}
+
+# A piece of a model: `vertices` has soorat's SrVertex3D and `indices` u32s, three for each triangle. `surface` is the
+# number of its surface, or -1 when the file doesn't say, and `place` the matrix of where it is in the model. It lies
+# between `low` and `high`, before it is put there.
+#
+# When `skin` isn't -1 it is bent by the bones of that skeleton: each vertex has four in `joints`, as u16s, and how
+# much of each in `weights`, as f32s. Such a piece has no place of its own.
+struct KiranPiece {
+    vertices; vertex_count; indices; index_count; surface; place: f32[16]; low: f32[3]; high: f32[3];
+    skin; joints; weights;
+}
+
+# A model. `pictures` has two i64s for each: where its bytes are and how many, as a PNG or JPEG file has them.
+# `skeletons` has SrSkeletons and `clips` SrAnimationClips, whose joints are those of the first skeleton. `above` has
+# for each skeleton a list with a matrix for each bone, or 0: that of what it hangs on which is no bone.
+struct KiranModelFile {
+    limit: i64[7]; pieces; piece_count; surfaces; surface_count; pictures; picture_count;
+    skeletons; skeleton_count; clips; clip_count; above;
+}
+
+# An address as one of these.
+#inline
+fn _kiran_model_file(p): *KiranModelFile { return p; }
+#inline
+fn _kiran_piece(p): *KiranPiece { return p; }
+#inline
+fn _kiran_surface(p): *KiranSurface { return p; }
+# Piece i of a model.
+#must_use
+fn kiran_model_piece(m: *KiranModelFile, i): *KiranPiece { return _kiran_piece(m.pieces + i * sizeof(KiranPiece)); }
+# Surface i of it.
+#must_use
+fn kiran_model_surface(m: *KiranModelFile, i): *KiranSurface {
+    return _kiran_surface(m.surfaces + i * sizeof(KiranSurface));
+}
+# Where the matrix of a piece is.
+#inline
+fn _kiran_piece_place(p: *KiranPiece): i64 {
+    var at = p;
+    return at + offsetof(KiranPiece, place);
+}
+
+# Gives a model back.
+fn kiran_model_unload(m: *KiranModelFile): i64 {
+    if (m == 0) { return 0; }
+    if (m.limit[5] != 0) { arena_free(allocator_state(m.limit[5])); }
+    return fl_free(m);
+}
+
+# ── memory with a limit ────────────────────
+
+# A model's memory is an arena that gives no more than KIRAN_MODEL_MOST bytes. `limit` is an allocator as the stdlib
+# has them, four functions and what they are called with, which is `limit` itself, and behind these the arena and how
+# many bytes are left.
+fn _kiran_model_memory(m: *KiranModelFile): i64 {
+    var at = m;
+    return at + offsetof(KiranModelFile, limit);
+}
+# Makes it. Returns 1, or 0 without memory.
+fn _kiran_model_memory_init(m: *KiranModelFile): i64 {
+    m.limit[0] = &_kiran_limited_alloc;
+    m.limit[1] = &_kiran_limited_again;
+    m.limit[2] = &_kiran_limited_free;
+    m.limit[3] = &_kiran_limited_reset;
+    m.limit[4] = _kiran_model_memory(m);
+    m.limit[5] = arena_allocator_growable(65536);
+    m.limit[6] = KIRAN_MODEL_MOST;
+    return m.limit[5] != 0;
+}
+# Gives some.
+fn _kiran_limited_alloc(state, size): i64 {
+    if (size < 0 || size > load64(state + 48)) { return 0; }
+    store64(state + 48, load64(state + 48) - size);
+    return alloc_via(load64(state + 40), size);
+}
+# Gives another piece for one that has become too small.
+fn _kiran_limited_again(state, p, size, more): i64 {
+    var q = _kiran_limited_alloc(state, more);
+    if (q == 0) { return 0; }
+    if (p != 0 && size > 0) {
+        var n = size;
+        if (n > more) { n = more; }
+        memcpy(q, p, n);
+    }
+    return q;
+}
+# Single pieces aren't given back.
+fn _kiran_limited_free(state, p): i64 { return 0; }
+# Nor all of them before the end.
+fn _kiran_limited_reset(state): i64 { return 0; }
+
+# ── places ────────────────────
+
+# Where a node of the file is, by itself and all that it hangs on, as a matrix in the 64 bytes at `out`. Returns 1, or
+# 0 without memory or when more than 128 hang on each other.
+fn _kiran_model_place(node, out, al): i64 {
+    var chain: i64[_KIRAN_MODEL_DEEP];
+    var n = 0;
+    while (node >= 0) {
+        if (n == _KIRAN_MODEL_DEEP) { return 0; }
+        chain[n] = node;
+        n = n + 1;
+        node = load64(_sr_gc_par + 8 * node);
+    }
+    if (n == 0) {
+        memcpy(out, SR_IDENTITY_MAT4, 64);
+        return 1;
+    }
+    var joints = alloc_via(al, n * sizeof(SrJoint));
+    var places = alloc_via(al, n * 64);
+    if (joints == 0 || places == 0) { return 0; }
+    for (var i = 0; i < n; i += 1) {
+        var j = joints + i * sizeof(SrJoint);
+        if (_sr_gl_joint(_sr_gl_item(SR_GL_C_NODES, chain[n - 1 - i]), SR_IDENTITY_MAT4, j) == 0) { return 0; }
+        store64(j, i - 1);
+    }
+    if (sr_world_transforms(joints, n, places) != n) { return 0; }
+    memcpy(out, places + 64 * (n - 1), 64);
+    return 1;
+}
+
+# Whether a node is in the scene that the file is to be seen with: the one that it names, or the first one. In a file
+# without any scene everything is.
+#must_use
+fn _kiran_model_shown(node): i64 {
+    var many = _sr_gl_n(SR_GL_C_SCENES);
+    if (many == 0) { return 1; }
+    while (load64(_sr_gc_par + 8 * node) >= 0) { node = load64(_sr_gc_par + 8 * node); }
+    var which = _sr_jint_or(_sr_gl_root, "scene", 0);
+    var list = _sr_jopt(_sr_gl_item(SR_GL_C_SCENES, which), "nodes");
+    for (var i = 0; list != 0 && i < _sr_jlen(list); i += 1) { if (_sr_jint(_sr_jat(list, i)) == node) { return 1; } }
+    return 0;
+}
+
+# ── surfaces ────────────────────
+
+# A number of an object of the file, or what it is when it isn't there.
+#must_use
+fn _kiran_model_number(obj, key: cstring, i, missing: f32): f32 {
+    if (obj == 0) { return missing; }
+    var v = _sr_jopt(obj, key);
+    if (v == 0) { return missing; }
+    if (i >= 0) { v = _sr_jat(v, i); }
+    var x: f64 = 0.0;
+    if (_sr_jtag(v) == JTAG_INT) { x = f64_from(bayan_json_v_int(v)); } else { x = bayan_json_v_float(v); }
+    return f32_from(x);
+}
+# The picture that such a part of a surface has, or -1.
+#must_use
+fn _kiran_model_picture(obj, key: cstring): i64 {
+    if (obj == 0) { return -1; }
+    var info = _sr_jopt(obj, key);
+    if (info == 0) { return -1; }
+    return _sr_jidx(_sr_gl_item(SR_GL_C_TEXTURES, _sr_jidx(info, "index")), "source");
+}
+# Reads the surfaces. Returns 1, or 0 without memory.
+fn _kiran_model_surfaces(m: *KiranModelFile): i64 {
+    m.surface_count = _sr_gl_n(SR_GL_C_MATERIALS);
+    m.surfaces = alloc_via(_kiran_model_memory(m), m.surface_count * sizeof(KiranSurface) + 8);
+    if (m.surfaces == 0) { return 0; }
+    for (var i = 0; i < m.surface_count; i += 1) {
+        var from = _sr_jopt(_sr_gl_item(SR_GL_C_MATERIALS, i), "pbrMetallicRoughness");
+        var s: *KiranSurface = kiran_model_surface(m, i);
+        for (var c = 0; c < 4; c += 1) { s.color[c] = _kiran_model_number(from, "baseColorFactor", c, 1.0); }
+        s.metallic = _kiran_model_number(from, "metallicFactor", -1, 1.0);
+        s.roughness = _kiran_model_number(from, "roughnessFactor", -1, 1.0);
+        s.picture = _kiran_model_picture(from, "baseColorTexture");
+        # UPSTREAM(L50) — soorat has one number for how much of a metal a surface is. Where the file has a picture of
+        # that, it is mostly a picture of what is none.
+        if (_kiran_model_picture(from, "metallicRoughnessTexture") >= 0) { s.metallic = 0.0; }
+        _kiran_model_through(s, _sr_gl_item(SR_GL_C_MATERIALS, i));
+    }
+    return 1;
+}
+# Reads whether one can see through a surface, and whether it is seen from behind. When the file doesn't say that one
+# can, it is solid whatever its colour says.
+fn _kiran_model_through(s: *KiranSurface, from): i64 {
+    var how = _sr_jopt(from, "alphaMode");
+    s.through = KIRAN_THROUGH_NOT;
+    s.cut = _kiran_model_number(from, "alphaCutoff", -1, 0.5);
+    var both = _sr_jopt(from, "doubleSided");
+    s.both = both != 0 && _sr_jtag(both) == JTAG_BOOL && bayan_json_v_bool(both) == 1;
+    if (how != 0 && _sr_jstr_is(how, "BLEND") == 1) { s.through = KIRAN_THROUGH_PARTLY; }
+    if (how != 0 && _sr_jstr_is(how, "MASK") == 1) {
+        if (s.picture >= 0) { s.through = KIRAN_THROUGH_HOLES; }
+        elif (s.color[3] < s.cut) {
+            # Without a picture it is there or isn't as a whole.
+            s.color[3] = 0.0;
+            s.through = KIRAN_THROUGH_PARTLY;
+        }
+    }
+    if (s.through == KIRAN_THROUGH_NOT) { s.color[3] = 1.0; }
+    return 0;
+}
+
+# ── pieces ────────────────────
+
+# Whether soorat's reader has kept this one of the pieces of a mesh.
+#must_use
+fn _kiran_model_kept(piece): i64 {
+    return _sr_jint_or(piece, "mode", 4) == 4 && _sr_gl_attr(_sr_jg(piece, "attributes"), 1, 0) >= 0;
+}
+
+# Between which corners the vertices of a piece lie.
+fn _kiran_piece_measure(p: *KiranPiece): i64 {
+    for (var i = 0; i < p.vertex_count; i += 1) {
+        var v: *f32 = _kiran_floats_of(p.vertices + i * sizeof(SrVertex3D));
+        for (var c = 0; c < 3; c += 1) {
+            if (i == 0 || v[c] < p.low[c]) { p.low[c] = v[c]; }
+            if (i == 0 || v[c] > p.high[c]) { p.high[c] = v[c]; }
+        }
+    }
+    return 0;
+}
+
+# Reads which bones bend a piece: four for each vertex, and how much of each. A file can name more than four for one;
+# those are passed over. Returns 1, or 0 when that isn't in the file or there is no memory for it.
+fn _kiran_piece_bones(m: *KiranModelFile, p: *KiranPiece, from): i64 {
+    var parts = _sr_jg(from, "attributes");
+    var bones = _sr_jidx(parts, "JOINTS_0");
+    var much = _sr_jidx(parts, "WEIGHTS_0");
+    if (bones < 0 || much < 0) { return 0; }
+    var al = _kiran_model_memory(m);
+    p.joints = alloc_via(al, 8 * p.vertex_count + 8);
+    p.weights = alloc_via(al, 16 * p.vertex_count + 8);
+    if (p.joints == 0 || p.weights == 0) { return 0; }
+    # Without normals in the file each triangle got vertices of its own, in the order of the indices.
+    var own = _sr_gl_attr(parts, 2, 0) < 0;
+    var order = 0;
+    var order_type = 0;
+    var ii = _sr_jidx(from, "indices");
+    if (own == 1 && ii >= 0) {
+        order_type = _sr_gl_ctype(ii);
+        if (_sr_gl_read(ii, _sr_gc_csize(order_type)) == 0) { return 0; }
+        order = _sr_gl_rd;
+    }
+    var bone_type = _sr_gl_ctype(bones);
+    var bone_size = _sr_gc_csize(bone_type);
+    if (_sr_gl_read(bones, 4 * bone_size) == 0) { return 0; }
+    var bone_at = _sr_gl_rd;
+    var much_type = _sr_gl_ctype(much);
+    var much_size = 4 * _sr_gc_csize(much_type);
+    if (_sr_gl_read(much, much_size) == 0) { return 0; }
+    var much_at = _sr_gl_rd;
+    var most = kiran_model_bones(m, p.skin);
+    for (var i = 0; i < p.vertex_count; i += 1) {
+        var k = i;
+        if (order != 0) { k = _sr_gc_comp(order + i * _sr_gc_csize(order_type), order_type); }
+        for (var c = 0; c < 4; c += 1) {
+            var bone = _sr_gc_comp(bone_at + (4 * k + c) * bone_size, bone_type);
+            var w = _sr_gl_norm(much_type, much_at + k * much_size, c);
+            if (bone >= most) {
+                bone = 0;
+                w = 0;
+            }
+            store16(p.joints + 8 * i + 2 * c, bone);
+            store32(p.weights + 16 * i + 4 * c, w);
+        }
+    }
+    return 1;
+}
+# How many bones skeleton i of a model has, of those that can be moved.
+#must_use
+fn kiran_model_bones(m: *KiranModelFile, i): i64 {
+    var n = load64(m.skeletons + i * sizeof(SrSkeleton) + 8);
+    if (n > _KIRAN_MODEL_DEEP) { return _KIRAN_MODEL_DEEP; }
+    return n;
+}
+
+# Gives a piece that is seen from both sides a second one of each: what draws it leaves out whatever turns its back to
+# the camera. Those of the other side go around the other way, and their normals point there. Returns 1, or 0 without
+# memory.
+fn _kiran_piece_both(m: *KiranModelFile, p: *KiranPiece): i64 {
+    var al = _kiran_model_memory(m);
+    var n = p.vertex_count;
+    var many = p.index_count;
+    var size = sizeof(SrVertex3D);
+    var vertices = alloc_via(al, 2 * n * size + 8);
+    var indices = alloc_via(al, 8 * many + 8);
+    if (vertices == 0 || indices == 0) { return 0; }
+    memcpy(vertices, p.vertices, n * size);
+    memcpy(vertices + n * size, p.vertices, n * size);
+    for (var i = n; i < 2 * n; i += 1) {
+        var normal: *f32 = _kiran_floats_of(vertices + i * size + offsetof(SrVertex3D, normal));
+        for (var c = 0; c < 3; c += 1) { normal[c] = f32_from(f64_neg(f32_to(normal[c]))); }
+    }
+    memcpy(indices, p.indices, 4 * many);
+    for (var i = 0; i + 2 < many; i += 3) {
+        store32(indices + 4 * (many + i), n + load32(p.indices + 4 * i));
+        store32(indices + 4 * (many + i + 1), n + load32(p.indices + 4 * i + 8));
+        store32(indices + 4 * (many + i + 2), n + load32(p.indices + 4 * i + 4));
+    }
+    if (p.skin >= 0) {
+        var joints = alloc_via(al, 16 * n + 8);
+        var weights = alloc_via(al, 32 * n + 8);
+        if (joints == 0 || weights == 0) { return 0; }
+        memcpy(joints, p.joints, 8 * n);
+        memcpy(joints + 8 * n, p.joints, 8 * n);
+        memcpy(weights, p.weights, 16 * n);
+        memcpy(weights + 16 * n, p.weights, 16 * n);
+        p.joints = joints;
+        p.weights = weights;
+    }
+    p.vertices = vertices;
+    p.vertex_count = 2 * n;
+    p.indices = indices;
+    p.index_count = 2 * many;
+    return 1;
+}
+
+# Puts together the pieces: for each part of the file that is seen, those of its mesh. `shapes` is what soorat has
+# read. Returns 1, or 0 without memory or when too many parts hang on each other.
+fn _kiran_model_pieces(m: *KiranModelFile, shapes: *SrGltfMeshes): i64 {
+    var al = _kiran_model_memory(m);
+    var meshes = _sr_gl_n(SR_GL_C_MESHES);
+    # The first piece of each mesh in soorat's list.
+    var firsts = alloc_via(al, 8 * meshes + 8);
+    if (firsts == 0) { return 0; }
+    var n = 0;
+    for (var i = 0; i < meshes; i += 1) {
+        store64(firsts + 8 * i, n);
+        var list = _sr_jg(_sr_gl_item(SR_GL_C_MESHES, i), "primitives");
+        for (var k = 0; k < _sr_jlen(list); k += 1) { n = n + _kiran_model_kept(_sr_jat(list, k)); }
+    }
+    if (n != shapes.mesh_count) { return 0; }
+    var room = 0;
+    for (var pass = 0; pass < 2; pass += 1) {
+        if (pass == 1) {
+            m.pieces = alloc_via(al, room * sizeof(KiranPiece) + 8);
+            if (m.pieces == 0) { return 0; }
+        }
+        for (var node = 0; node < _sr_gl_n(SR_GL_C_NODES); node += 1) {
+            var from = _sr_gl_item(SR_GL_C_NODES, node);
+            var mesh = _sr_jidx(from, "mesh");
+            if (mesh < 0 || _kiran_model_shown(node) == 0) { continue; }
+            var list = _sr_jg(_sr_gl_item(SR_GL_C_MESHES, mesh), "primitives");
+            var which = load64(firsts + 8 * mesh);
+            for (var k = 0; k < _sr_jlen(list); k += 1) {
+                if (_kiran_model_kept(_sr_jat(list, k)) == 0) { continue; }
+                if (pass == 0) { room = room + 1; }
+                elif (_kiran_model_piece(m, shapes, which, _sr_jat(list, k), node, _sr_jidx(from, "skin")) == 0) {
+                    return 0;
+                }
+                which = which + 1;
+            }
+        }
+    }
+    return 1;
+}
+# One of them: number `which` of soorat's list, from the file's piece `from`, on this node, with this skin or -1.
+fn _kiran_model_piece(m: *KiranModelFile, shapes: *SrGltfMeshes, which, from, node, skin): i64 {
+    var p: *KiranPiece = kiran_model_piece(m, m.piece_count);
+    memset(p, 0, sizeof(KiranPiece));
+    memcpy(p, shapes.meshes + which * sizeof(SrMeshData), 32);
+    p.surface = load64(shapes.meshes + which * sizeof(SrMeshData) + 32);
+    if (p.surface == SR_MATERIAL_NONE) { p.surface = -1; }
+    _kiran_piece_measure(p);
+    p.skin = skin;
+    if (skin >= 0 && _kiran_piece_bones(m, p, from) == 0) { p.skin = -1; }
+    if (p.surface >= 0 && kiran_model_surface(m, p.surface).both == 1 && _kiran_piece_both(m, p) == 0) { return 0; }
+    if (p.skin >= 0) { node = -1; }                        # its bones say where it is
+    if (_kiran_model_place(node, _kiran_piece_place(p), _kiran_model_memory(m)) == 0) { return 0; }
+    m.piece_count = m.piece_count + 1;
+    return 1;
+}
+
+# Finds what the bones hang on that is no bone: `above`. Returns 1, or 0 without memory.
+fn _kiran_model_above(m: *KiranModelFile): i64 {
+    var al = _kiran_model_memory(m);
+    m.above = alloc_via(al, 8 * m.skeleton_count + 8);
+    if (m.above == 0) { return 0; }
+    for (var s = 0; s < m.skeleton_count; s += 1) {
+        var n = load64(m.skeletons + s * sizeof(SrSkeleton) + 8);
+        var bones = _sr_jg(_sr_gl_item(SR_GL_C_SKINS, s), "joints");
+        var list = alloc_via(al, 8 * n + 8);
+        store64(m.above + 8 * s, list);
+        if (list == 0) { return 0; }
+        for (var i = 0; i < n; i += 1) {
+            store64(list + 8 * i, 0);
+            if (load64(load64(m.skeletons + s * sizeof(SrSkeleton)) + i * sizeof(SrJoint)) >= 0) { continue; }
+            var up = load64(_sr_gc_par + 8 * _sr_jint(_sr_jat(bones, i)));
+            if (up < 0) { continue; }
+            var place = alloc_via(al, 64);
+            if (place == 0 || _kiran_model_place(up, place, al) == 0) { return 0; }
+            store64(list + 8 * i, place);
+        }
+    }
+    return 1;
+}
+
+# ── files that say less than soorat wants ────────────────────
+
+# UPSTREAM(L53) — a vertex can have four numbers of one byte or two each, such as which bones bend it, and when the
+# file doesn't say how far these are apart they stand one behind the other. soorat refuses that, and with it many
+# figures, though the specification and Khronos's own checker allow it. So kiran says how far, and asks once more.
+const _KIRAN_MODEL_UNSAID = "a vertex attribute accessor is not 4-byte aligned";
+
+# Where the next thing in a JSON text begins, from p on and before `end`, past what is only space.
+#must_use
+fn _kiran_model_past(p, end): i64 {
+    while (p < end && load8(p) <= 32) { p = p + 1; }
+    return p;
+}
+# Past the value at p, whatever it is: a text, a number, or all of a list or an object.
+#must_use
+fn _kiran_model_past_value(p, end): i64 {
+    var deep = 0;
+    while (p < end) {
+        var c = load8(p);
+        if (c == 34) {
+            p = p + 1;
+            while (p < end && load8(p) != 34) { p = p + 1 + (load8(p) == 92); }
+        }
+        if (c == 91 || c == 123) { deep = deep + 1; }
+        if (c == 93 || c == 125) { deep = deep - 1; }
+        if (deep < 0 || (deep == 0 && c == 44)) { return p; }
+        p = p + 1;
+        if (deep == 0 && (c == 34 || c == 93 || c == 125)) { return p; }
+    }
+    return end;
+}
+# Where the list of this name begins in the object that a JSON text is: at what is behind its bracket, or 0.
+#must_use
+fn _kiran_model_list(p, end, name: cstring): i64 {
+    p = _kiran_model_past(p, end);
+    if (p >= end || load8(p) != 123) { return 0; }
+    p = p + 1;
+    var n = strlen(name);
+    while (p < end) {
+        p = _kiran_model_past(p, end);
+        if (p >= end || load8(p) != 34) { return 0; }
+        var key = p + 1;
+        p = _kiran_model_past(_kiran_model_past_value(p, end), end);
+        if (p >= end || load8(p) != 58) { return 0; }
+        p = _kiran_model_past(p + 1, end);
+        if (end - key > n && memeq(key, name, n) == 1 && load8(key + n) == 34) {
+            if (p < end && load8(p) == 91) { return p + 1; }
+            return 0;
+        }
+        p = _kiran_model_past(_kiran_model_past_value(p, end), end);
+        if (p >= end || load8(p) != 44) { return 0; }
+        p = p + 1;
+    }
+    return 0;
+}
+
+# How far apart the values of a file's accessor are that stand one behind the other, when it is one of a vertex, or 0
+# for one that says it, or needn't.
+#must_use
+fn _kiran_model_apart(accessor): i64 {
+    var type = _sr_jint_or(accessor, "componentType", 5126);
+    var size = 4;
+    if (type == 5120 || type == 5121) { size = 1; }
+    if (type == 5122 || type == 5123) { size = 2; }
+    var many = 0;
+    var kind = _sr_jopt(accessor, "type");
+    if (_sr_jstr_is(kind, "VEC2") == 1) { many = 2; }
+    if (_sr_jstr_is(kind, "VEC4") == 1) { many = 4; }
+    if (size == 4 || size * many % 4 != 0) { return 0; }
+    return size * many;
+}
+# Marks in the list `views`, an i64 for each of `many`, how far apart its values are, for those that the vertices of
+# the file use and that don't say it.
+fn _kiran_model_mark(root, views, many): i64 {
+    var accessors = _sr_jopt(root, "accessors");
+    var list = _sr_jopt(root, "bufferViews");
+    var meshes = _sr_jopt(root, "meshes");
+    for (var i = 0; meshes != 0 && i < _sr_jlen(meshes); i += 1) {
+        var pieces = _sr_jopt(_sr_jat(meshes, i), "primitives");
+        for (var k = 0; pieces != 0 && k < _sr_jlen(pieces); k += 1) {
+            var parts = _sr_jopt(_sr_jat(pieces, k), "attributes");
+            for (var n = 0; parts != 0 && n < bayan_json_v_obj_len(parts); n += 1) {
+                var which = _sr_jint(bayan_json_v_obj_val(parts, n));
+                if (which < 0 || which >= _sr_jlen(accessors)) { continue; }
+                var view = _sr_jidx(_sr_jat(accessors, which), "bufferView");
+                if (view < 0 || view >= many || _sr_jopt(_sr_jat(list, view), "byteStride") != 0) { continue; }
+                store64(views + 8 * view, _kiran_model_apart(_sr_jat(accessors, which)));
+            }
+        }
+    }
+    return 0;
+}
+
+# The same file with what it leaves out: in the memory of `al`, with how long it is in `n`; or 0 when there is nothing
+# to be said, or no memory.
+fn _kiran_model_said(bytes, len, al, n: *i64): i64 {
+    var glb = len >= 20 && memeq(bytes, "glTF", 4) == 1;
+    var text = bytes;
+    var long = len;
+    if (glb == 1) {
+        text = bytes + 20;
+        long = load32(bytes + 12);
+        if (long > len - 20) { return 0; }
+    }
+    var root = bayan_json_v_parse_buf_a(al, text, long);
+    var list = _kiran_model_list(text, text + long, "bufferViews");
+    if (root == 0 || list == 0) { return 0; }
+    var many = _sr_jlen(_sr_jopt(root, "bufferViews"));
+    var views = alloc_via(al, 8 * many + 8);
+    var new = alloc_via(al, len + 32 * many + 8);
+    if (views == 0 || new == 0) { return 0; }
+    memset(views, 0, 8 * many + 8);
+    _kiran_model_mark(root, views, many);
+    # The text up to the list, then each of its objects with the number in front, and then all that is left.
+    var to = new + (text - bytes);
+    var from = text;
+    var end = text + long;
+    var p = list;
+    for (var i = 0; i < many; i += 1) {
+        p = _kiran_model_past(p, end);
+        if (p >= end || load8(p) != 123) { return 0; }
+        var apart = load64(views + 8 * i);
+        if (apart > 0) {
+            memcpy(to, from, p + 1 - from);
+            to = to + (p + 1 - from);
+            from = p + 1;
+            var t: KiranText;
+            _kiran_text_begin(&t, to, 24);
+            _kiran_text_cstr(&t, "\"byteStride\":");
+            _kiran_text_int(&t, apart);
+            _kiran_text_cstr(&t, ",");
+            to = to + strlen(to);
+        }
+        p = _kiran_model_past(_kiran_model_past_value(p, end), end) + 1;
+    }
+    memcpy(to, from, end - from);
+    to = to + (end - from);
+    if (glb == 0) {
+        n[0] = to - new;
+        return new;
+    }
+    memcpy(new, bytes, 20);
+    while ((to - new) % 4 != 0) {
+        store8(to, 32);
+        to = to + 1;
+    }
+    store32(new + 12, to - new - 20);
+    memcpy(to, text + long, len - 20 - long);
+    n[0] = to - new + len - 20 - long;
+    store32(new + 8, n[0]);
+    return new;
+}
+
+# ── a file ────────────────────
+
+# Reads a model from the `len` bytes at `bytes`, which aren't needed any more afterwards; `name` is for the error.
+# `Ok` with a *KiranModelFile for kiran_model_unload; `Err` with KIRAN_ERR_FILE for what is no model or a broken one,
+# with why, or without memory.
+fn kiran_model_read(bytes, len, name: Str, err: *KiranError): Result {
+    var m: *KiranModelFile = _kiran_model_file(fl_alloc(sizeof(KiranModelFile)));
+    if (m == 0) { return _kiran_fail_memory(err); }
+    memset(m, 0, sizeof(KiranModelFile));
+    var why: cstring = 0;
+    if (_kiran_model_memory_init(m) == 1) { why = _kiran_model_all(m, bytes, len); }
+    if (why != 0 && load8(why) == 0) { return Ok(m); }
+    kiran_model_unload(m);
+    if (why == 0) { return _kiran_fail_memory(err); }
+    return _kiran_model_broken(name, why, err);
+}
+# Reads all of it into m. "" when that went well, what is wrong with the file, or 0 without memory.
+fn _kiran_model_all(m: *KiranModelFile, bytes, len): cstring {
+    var al = _kiran_model_memory(m);
+    var moves: SrGltfAnimations;
+    var shapes: SrGltfMeshes;
+    if (sr_load_gltf_animations(bytes, len, al, &moves) != 0) {
+        if (streq(sr_gltf_last_error(), _KIRAN_MODEL_UNSAID) == 0) { return sr_gltf_last_error(); }
+        var n: i64[1];
+        bytes = _kiran_model_said(bytes, len, al, &n);
+        if (bytes == 0) { return _KIRAN_MODEL_UNSAID; }
+        len = n[0];
+        if (sr_load_gltf_animations(bytes, len, al, &moves) != 0) { return sr_gltf_last_error(); }
+    }
+    m.skeletons = moves.skeletons;
+    m.skeleton_count = moves.skeleton_count;
+    m.clips = moves.clips;
+    m.clip_count = moves.clip_count;
+    # What its reader leaves is that of the last call, which is this one.
+    if (sr_load_gltf_meshes(bytes, len, al, &shapes) != 0) { return sr_gltf_last_error(); }
+    m.pictures = shapes.images;
+    m.picture_count = shapes.image_count;
+    if (_kiran_model_surfaces(m) == 0) { return 0; }
+    if (_kiran_model_above(m) == 0) { return 0; }
+    if (_kiran_model_pieces(m, &shapes) == 0) { return 0; }
+    return "";
+}
+# Fails over a file: "models/guard.glb: it is broken: ...".
+fn _kiran_model_broken(name: Str, why: cstring, err: *KiranError): Result {
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, KIRAN_ERR_FILE, &t);
+        _kiran_text_bytes(&t, str_data(name), str_len(name));
+        _kiran_text_cstr(&t, ": this is no model that can be read: ");
+        _kiran_text_cstr(&t, why);
+    }
+    return Err(KIRAN_ERR_FILE);
+}
+
+# Reads a model from its file, which has to be in the working directory, as every asset (kiran_asset_path_check).
+# Answers as kiran_model_read does.
+fn kiran_model_load(path: Str, err: *KiranError): Result {
+    kiran_asset_path_check(path, err)?;
+    var n: i64[1];
+    var name: cstring = _kiran_text_c(path);
+    var bytes = _kiran_file_read(name, KIRAN_ASSET_MOST, &n, err)?;
+    var t, v = kiran_model_read(bytes, n[0], path, err);
+    fl_free(bytes);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+
+# One of the simple shapes as a model with one piece: `Ok` with a *KiranModelFile, or `Err` without memory.
+fn kiran_model_simple(shape, err: *KiranError): Result {
+    if (shape < KIRAN_SHAPE_BOX || shape > KIRAN_SHAPE_PLANE) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such shape: ", shape);
+    }
+    var m: *KiranModelFile = _kiran_model_file(fl_alloc(sizeof(KiranModelFile)));
+    if (m == 0) { return _kiran_fail_memory(err); }
+    memset(m, 0, sizeof(KiranModelFile));
+    if (_kiran_model_memory_init(m) == 1) {
+        var al = _kiran_model_memory(m);
+        var made: SrMeshData;
+        var right = 0;
+        match shape {
+            KIRAN_SHAPE_BOX => { right = sr_cube(al, &made); }
+            KIRAN_SHAPE_BALL => { right = sr_sphere(48, 24, al, &made); }
+            KIRAN_SHAPE_CYLINDER => { right = sr_cylinder(48, al, &made); }
+            _ => { right = sr_plane(1, al, &made); }
+        }
+        m.pieces = alloc_via(al, sizeof(KiranPiece));
+        if (right != 0 && m.pieces != 0) {
+            var p: *KiranPiece = kiran_model_piece(m, 0);
+            memset(p, 0, sizeof(KiranPiece));
+            memcpy(p, &made, 32);
+            p.surface = -1;
+            p.skin = -1;
+            memcpy(_kiran_piece_place(p), SR_IDENTITY_MAT4, 64);
+            _kiran_piece_measure(p);
+            m.piece_count = 1;
+            return Ok(m);
+        }
+    }
+    kiran_model_unload(m);
+    return _kiran_fail_memory(err);
+}

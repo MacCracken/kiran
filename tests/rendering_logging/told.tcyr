@@ -1,0 +1,66 @@
+# told.tcyr — what the renderer tells, and which models and pictures can't be shown.
+
+var line: u8[1024];
+var told = 0;
+
+# Keeps what sakshi would write of rendering.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 14 || memeq(msg, "kiran::render:", 14) == 0) { return 0; }
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    told = told + 1;
+    return 0;
+}
+# Whether this is what was told last, and the so many-th line.
+fn said(n, text: cstring): i64 {
+    if (told == n && streq(&line, text) == 1) { return 1; }
+    fmt_int(told);
+    print(" ", 1);
+    println(&line);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    var err: KiranError;
+    var r: KiranSooratRenderer;
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    test_group("what the renderer tells");
+    var right = kiran_soorat_init(&r);
+    var t, v = r.renderer_start(&how, &err);
+    assert(right == 1 && t == Ok
+      && said(1, "kiran::render: soorat renderer initialized width=1280 height=720 vsync=1") == 1, "that it is ready");
+    var world: *KiranWorld = _kiran_as<KiranWorld>(0);
+    t, v = kiran_world_new(&err);
+    world = _kiran_as<KiranWorld>(v);
+    t, v = kiran_stage_start(world, &err);
+    var e = 0;
+    t, e = kiran_spawn(world, &err);
+    var m: KiranModel;
+    var p: KiranPicture;
+    right = kiran_model_init(&m, str_from("tests/models/nothing.glb"));
+    t, v = kiran_set(world, e, &m, &err);
+    t, v = kiran_stage_draw(world, &r, 64, 64, &err);
+    assert(right == 1 && t == Ok && said(2, "kiran::render: a model can't be shown path=tests/models/nothing.glb "
+        + "error=there is no such file: tests/models/nothing.glb") == 1, "which model it can't show");
+    right = kiran_picture_init(&p, str_from("tests/models/test.cyml"));
+    t, v = kiran_set(world, e, &p, &err);
+    t, v = kiran_stage_draw(world, &r, 64, 64, &err);
+    assert(right == 1 && t == Ok && said(3, "kiran::render: a picture can't be shown path=tests/models/test.cyml "
+        + "error=it is no picture that can be read") == 1, "and which picture");
+    t, v = kiran_stage_draw(world, &r, 64, 64, &err);
+    assert(t == Ok && told == 3, "each once");
+    kiran_world_free(world);
+    t, v = r.renderer_stop(&err);
+    assert(t == Ok && said(4, "kiran::render: soorat renderer shut down") == 1, "and that it isn't ready any more");
+    kiran_soorat_drop(&r);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

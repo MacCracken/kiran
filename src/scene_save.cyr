@@ -118,9 +118,16 @@ fn _kiran_save_one(c: *KiranSaving, entity, up: *KiranEntityDef): *KiranEntityDe
     }
     _kiran_save_place(c, entity, d, o);
     var l: *KiranLight = kiran_get<KiranLight>(c.w, entity);
-    if (l != 0) {
+    # A white lamp is said as in 1.1.0, unless its scene has said it with the word.
+    var word = KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD;
+    var worded = d.words[word] != 0;
+    d.words[word] = 0;
+    if (l != 0 && worded == 0 && _kiran_light_is_plain(l) == 1) {
         d.lit = 1;
         d.light_intensity = l.intensity;
+    } elif (l != 0) {
+        d.words[word] = _kiran_light_say(l, s.al);
+        if (d.words[word] == 0) { return none; }
     }
     var tags: *KiranTags = kiran_get<KiranTags>(c.w, entity);
     if (tags != 0) { d.tags = tags.list; }

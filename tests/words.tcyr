@@ -1,5 +1,5 @@
-# words.tcyr — rooms, walls, doors, weather and machines in scene files: read and written in both formats, their
-# mistakes, and how an entity gets them, keeps them and loses them.
+# words.tcyr — rooms, walls, doors, weather and machines in scene files, and models, pictures, lights, cameras and
+# films: read and written in both formats, their mistakes, and how an entity gets them, keeps them and loses them.
 
 const CYML = KIRAN_SCENE_CYML;
 const TOML = KIRAN_SCENE_TOML;
@@ -76,6 +76,154 @@ fn test_files() {
     s = load(all, TOML);
     assert(s != 0 && writes(s, TOML, all) == 1, "all that can be said");
     kiran_scene_free(s);
+}
+
+const SEEN = "name = \"S\"\n\n[[entities]]\nname = \"Guard\"\n[entities.model]\nsource = \"guard.glb\"\n"
+    + "visible = false\nshadow = true\n[entities.film]\nsource = \"a.mp4\"\nlooping = true\nvolume = 0.5\n"
+    + "max_distance = 9.0\nspatial = false\n\n[[entities]]\nname = \"Ball\"\n[entities.model]\nshape = \"ball\"\n"
+    + "\n[[entities]]\nname = \"Coin\"\n[entities.picture]\nsource = \"coin.png\"\nsize = [32.0, "
+    + "16.0]\nvisible = true\n"
+    + "\n[[entities]]\nname = \"Torch\"\n[entities.light]\nof = \"spot\"\nintensity = 5.0\ncolor = [1.0, 0.5, 0.25]\n"
+    + "max_distance = 12.0\nangle = 60.0\n\n[[entities]]\nname = \"Eye\"\n[entities.camera]\nfov = 60.0\nnear = 0.5\n"
+    + "far = 200.0\n";
+
+# Reads a scene, and writes and reads it in the other format as well: whether nothing is lost.
+fn both(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text, TOML);
+    if (s == 0) { return 0; }
+    var right = writes(s, TOML, text);
+    var t, v = kiran_scene_write(s, CYML, default_alloc(), err);
+    var again: *KiranSceneDef = load(str_cstr(v), CYML);
+    for (var i = 0; i < vec_len(s.entities) && again != 0; i += 1) {
+        for (var part = KIRAN_SCENE_ROOM; part < _KIRAN_SCENE_PARTS; part += 1) {
+            right = right & _kiran_word_same(word(s, i, part), word(again, i, part));
+        }
+    }
+    kiran_scene_free(s);
+    if (again == 0) { return 0; }
+    kiran_scene_free(again);
+    return right;
+}
+var text_of: u8[512];
+# A scene with one entity, A, that says this.
+fn entity(says: cstring): cstring {
+    var t: KiranText;
+    _kiran_text_begin(&t, &text_of, 512);
+    _kiran_text_cstr(&t, "name = \"S\"\n[[entities]]\nname = \"A\"\n");
+    _kiran_text_cstr(&t, says);
+    return &text_of;
+}
+# What is seen of an entity.
+fn test_seen() {
+    test_group("models, pictures, lights, cameras and films");
+    assert(both(SEEN) == 1, "all that can be said, in both kinds of files");
+    var s: *KiranSceneDef = load(SEEN, TOML);
+    var m: *KiranWordDef = word(s, 0, KIRAN_SCENE_MODEL);
+    assert(m.has == 13 && m.numbers[0] == 0.0 && m.numbers[1] == 1.0, "what is hidden, and has a shadow");
+    kiran_scene_free(s);
+    assert(fails(entity("picture = { size = [1, 1] }\n"), TOML, "line 3: picture.source is missing") == 1,
+      "a picture of nothing");
+    assert(fails(entity("film = { looping = true }\n"), TOML, "line 3: film.source is missing") == 1, "and a film");
+    assert(mistakes(SEEN, "") == 0, "no mistakes");
+    assert(mistakes(entity("model = { visible = true }\n"), "entity 'A': a model needs a source or a shape") == 1,
+      "a model of nothing");
+    assert(mistakes(entity("model = { source = \"a\", shape = \"box\" }\n"),
+        "entity 'A': a model has a source or a shape, and not both") == 1, "or of two things");
+    assert(mistakes(entity("model = { shape = \"cone\" }\n"),
+        "entity 'A': model.shape can't be cone, only: box, ball, cylinder, plane") == 1, "a shape that there isn't");
+    assert(mistakes(entity("light = { of = \"moon\" }\n"), "entity 'A': light.of can't be moon, only: lamp, sun, spot")
+      == 1, "a light that there isn't");
+    assert(mistakes(entity("light_intensity = 1\nlight = { of = \"sun\" }\n"),
+        "entity 'A': light and light_intensity say the same, so one has to go") == 1, "a light twice");
+    assert(mistakes(entity("light = { of = \"spot\", angle = 181 }\n"), "entity 'A': light.angle has to be 180 or less")
+      == 1, "a cone that is more than half of all");
+    assert(mistakes(entity("camera = { fov = 180 }\n"), "entity 'A': camera.fov has to be below 180") == 1,
+      "a camera that sees too much");
+    assert(mistakes(entity("camera = { near = 5, far = 5 }\n"), "entity 'A': camera.near has to be less than "
+        + "camera.far")
+      == 1, "or nothing");
+}
+
+# What prefabs say of what is seen.
+fn test_prefabs() {
+    test_group("prefabs with a model");
+    var text = "name = \"S\"\n[[prefabs]]\nname = \"tree\"\nmodel = { shape = \"cylinder\" }\nlight = { "
+        + "intensity = 2 }\n"
+        + "room = { size = [1, 1, 1] }\n[[entities]]\nname = \"A\"\nprefab = \"tree\"\n[[entities]]\nname = \"B\"\n"
+        + "prefab = \"tree\"\nmodel = { shape = \"ball\" }\n";
+    var s: *KiranSceneDef = load(text, TOML);
+    var tree: *KiranEntityDef = kiran_scene_prefab(s, str_from("tree"));
+    var model = KIRAN_SCENE_MODEL - KIRAN_SCENE_ROOM;
+    assert(tree.words[model] != 0 && tree.words[0] == 0 && word(s, 0, KIRAN_SCENE_MODEL) == 0,
+      "it is the prefab's, which can't have a room");
+    var t, before = kiran_scene_write(s, TOML, default_alloc(), err);
+    var v = 0;
+    if (world != 0) { kiran_world_free(world); }
+    t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    assert(t == Ok && word(s, 0, KIRAN_SCENE_MODEL) == tree.words[model]
+      && word(s, 1, KIRAN_SCENE_MODEL) != tree.words[model], "whoever says nothing else has it from there");
+    var after = 0;
+    t, after = kiran_scene_write(s, TOML, default_alloc(), err);
+    assert(str_eq(before, after) == 1 && str_contains(before, str_from("[prefabs.model]")) == 1,
+      "and the file says it once");
+    kiran_scene_free(s);
+    kiran_world_free(world);
+    world = _kiran_as<KiranWorld>(0);
+    text = "name = \"S\"\n[[prefabs]]\nname = \"tree\"\nmodel = { shape = \"cone\" }\n[[entities]]\nname = \"A\"\n"
+        + "prefab = \"tree\"\n[[entities]]\nname = \"B\"\nprefab = \"tree\"\n";
+    assert(mistakes(text, "prefab 'tree': model.shape can't be cone, only: box, ball, cylinder, plane") == 1,
+      "its mistakes are its own");
+}
+
+# The light of an entity in a world that is loaded from this.
+fn light_of(text: cstring): *KiranLight {
+    if (world != 0) { kiran_world_free(world); }
+    var t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    var s: *KiranSceneDef = load(text, TOML);
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    return kiran_get<KiranLight>(world, vec_get(roots, 0));
+}
+# Whether that entity is saved with this for its light.
+fn saves(want: cstring): i64 {
+    var t, v = kiran_scene_save(world, roots, str_from("S"), TOML, default_alloc(), err);
+    if (t == Ok && str_contains(v, str_from(want)) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+# What the core makes of a light.
+fn test_lights() {
+    test_group("lights");
+    var l: *KiranLight = light_of(entity("light_intensity = 1.5\n"));
+    assert(l.intensity == 1.5 && l.of == KIRAN_LIGHT_LAMP && l.color[0] == 1.0 && l.color[2] == 1.0
+      && l.max_distance == 0.0, "a number is a white lamp");
+    assert(saves("\nlight_intensity = 1.5\n") == 1, "and is saved as one");
+    l.color[1] = 0.5;
+    assert(saves("[entities.light]\nintensity = 1.5\ncolor = [1.0, 0.5, 1.0]\n") == 1, "until it has a colour");
+    l = light_of(entity("light = { of = \"Sun\", intensity = 3, color = [1, 0.9, 0.8] }\n"));
+    assert(l.of == KIRAN_LIGHT_SUN && l.intensity == 3.0 && l.color[1] == f32_from(0.9), "a sun");
+    assert(saves("[entities.light]\nof = \"sun\"\nintensity = 3.0\ncolor = [1.0, 0.9, 0.8]\n") == 1, "is saved as one");
+    l = light_of(entity("light = { of = \"spot\", max_distance = 8, angle = 30 }\n"));
+    assert(l.of == KIRAN_LIGHT_SPOT && l.intensity == 1.0 && l.max_distance == 8.0 && l.angle == 30.0, "a spotlight");
+    assert(saves("[entities.light]\nof = \"spot\"\nintensity = 1.0\nmax_distance = 8.0\nangle = 30.0\n") == 1,
+      "with its cone");
+    l = light_of(entity("light = {}\n"));
+    assert(l.of == KIRAN_LIGHT_LAMP && l.intensity == 1.0, "a lamp that says nothing");
+    assert(saves("[entities.light]\nintensity = 1.0\n") == 1, "stays one");
+    l = light_of("name = \"S\"\n[[prefabs]]\nname = \"lamp\"\nlight_intensity = 7\n[[entities]]\nname = "
+      + "\"A\"\nprefab = \"lamp\"\n"
+      + "light = { of = \"sun\" }\n");
+    assert(l.of == KIRAN_LIGHT_SUN && l.intensity == 1.0, "an entity's own goes before its prefab's");
+    l = light_of(entity("prefab = \"lamp\"\n[[prefabs]]\nname = \"lamp\"\nlight = { of = \"spot\", angle = 20 }\n"));
+    assert(l != 0 && l.of == KIRAN_LIGHT_SPOT && l.angle == 20.0, "which can be any light");
+    l = light_of(entity("prefab = \"lamp\"\nlight_intensity = 2\n[[prefabs]]\nname = \"lamp\"\nlight = { of = "
+        + "\"spot\" }\n"));
+    assert(l.of == KIRAN_LIGHT_LAMP && l.intensity == 2.0, "and a number of its own is a white lamp all the same");
+    kiran_world_free(world);
+    world = _kiran_as<KiranWorld>(0);
 }
 
 # What a file has to have.
@@ -238,6 +386,9 @@ fn main() {
     test_files();
     test_wrong();
     test_check();
+    test_seen();
+    test_prefabs();
+    test_lights();
     test_told();
     test_memory();
     return assert_summary();

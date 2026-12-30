@@ -1020,11 +1020,77 @@ fn _kiran_film_block(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *Kiran
     return _kiran_voice_on(a, v);
 }
 
-# Lets the films of a world be played from now on: their time moves on with the sound that kiran_audio_render makes,
-# and they are heard. Sounds can come from files then as well, as with kiran_audio_read_files. `Err` without
-# kiran_audio_start.
+# ── films in scenes ────────────────────
+
+# Fails for want of memory: the code of that.
+fn _kiran_films_no_memory(err: *KiranError): i64 {
+    var t, v = _kiran_fail_memory(err);
+    return v;
+}
+
+# Does for kiran_scene_handle what there is to do for the `film` of an entity. What the scene doesn't say stays as the
+# game has it by now, and so does how far it is, unless it is another film. One that is new and loops is played from
+# the start, as a sound is; any other waits for the game.
+fn _kiran_films_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_FILM - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranMediaSource>(w, one.entity, _kiran_as<KiranMediaSource>(0));
+        return 0;
+    }
+    var s: KiranMediaSource;
+    var now: *KiranMediaSource = kiran_get<KiranMediaSource>(w, one.entity);
+    var name: Str = _kiran_word_text(d, 0);
+    if (kiran_media_init(&s, name) == 0) { return _kiran_films_no_memory(err); }
+    if (now != 0) {
+        var kept: Str = s.source;
+        var same = str_eq(now.source, name);
+        memcpy(&s, now, sizeof(KiranMediaSource));
+        s.source = kept;
+        if (same == 0) {
+            s.position_secs = 0.0;
+            s.duration_secs = 0.0;
+        }
+    }
+    if ((d.has >> 1 & 1) == 1) { s.looping = d.numbers[0] != 0.0; }
+    if ((d.has >> 2 & 1) == 1) { kiran_media_volume(&s, d.numbers[1]); }
+    s.max_distance = _kiran_word_number(d, 3, 2, s.max_distance);
+    # One that has no place in the file is heard everywhere.
+    if (now == 0 && one.placed == 0) { s.spatial = false; }
+    if ((d.has >> 4 & 1) == 1) { s.spatial = d.numbers[3] != 0.0; }
+    if (now == 0 && s.looping) { kiran_media_play(&s); }
+    var t, v = kiran_set(w, one.entity, &s, err);
+    if (t == Ok) { return 0; }
+    kiran_media_drop(&s);
+    return v;
+}
+
+# Says for kiran_scene_handle_saving what the film of an entity is by now.
+fn _kiran_films_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var s: *KiranMediaSource = kiran_get<KiranMediaSource>(w, one.entity);
+    one.def.words[KIRAN_SCENE_FILM - _KIRAN_SCENE_WORD] = 0;
+    if (s == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) { return _kiran_films_no_memory(err); }
+    d.texts[0] = s.source;
+    d.has = 1;
+    if (s.looping) {
+        d.numbers[0] = 1.0;
+        d.has = d.has | 2;
+    }
+    _kiran_word_say(d, 2, 1, s.volume, 1.0);
+    _kiran_word_say(d, 3, 2, s.max_distance, 50.0);
+    if (s.spatial == false) { d.has = d.has | 16; }
+    one.def.words[KIRAN_SCENE_FILM - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+
+# Lets the films of a world be played from now on, also those that a scene has from then on (`film`): their time moves
+# on with the sound that kiran_audio_render makes, and they are heard. Sounds can come from files then as well, as
+# with kiran_audio_read_files. `Err` without kiran_audio_start, or without memory.
 fn kiran_media_start(w: *KiranWorld, err: *KiranError): Result {
     kiran_audio_read_files(w, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_FILM, &_kiran_films_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_FILM, &_kiran_films_saved, err)?;
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
     a.makers[_KIRAN_MAKES_FILMS] = &_kiran_films_mix;
     return Ok(0);

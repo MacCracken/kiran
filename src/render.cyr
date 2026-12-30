@@ -5,8 +5,8 @@
 #     r.renderer_submit(KiranDrawMesh(mesh), &err)?;
 #     r.renderer_end(&err)?;
 #
-# `r` is a KiranRenderer. The one here, KiranNullRenderer, draws nothing and remembers what it was told: for tests, and
-# for a server that has no screen. The one for a graphics card is in the bundle for rendering.
+# `r` is a KiranRenderer. The one here, KiranNullRenderer, draws nothing and remembers what it was told: for tests,
+# and for a server that has no screen. The one for a graphics card is in the bundle for rendering.
 
 # The window that a renderer draws in, and how. The title is the game's.
 # rust src/render.rs: RenderConfig, RenderConfig::json
@@ -45,7 +45,13 @@ impl KiranComponent for KiranMesh { fn component_name(self): cstring { return "K
 # A colour: how much red, green and blue, and how solid it is, from 0 to 1.
 struct KiranColor { red: f32; green: f32; blue: f32; solid: f32; }
 
-# Something to draw. It is a value and takes no memory.
+# A light in the world: what it is, where, and into which direction it shines, if it does that.
+struct KiranLit { light: KiranLight; position: HVec3f; direction: HVec3f; }
+
+# The shapes of a KiranGizmos, `shapes`, which has to stay as it is until the frame is over.
+struct KiranDrawn { shapes; }
+
+# Something to draw. It is a value and takes no memory. Append-only.
 # rust src/render.rs: DrawCommand
 enum KiranDraw: union {
     # Fills everything with a colour, see kiran_draw_clear.
@@ -54,6 +60,14 @@ enum KiranDraw: union {
     KiranDrawMesh(KiranMesh) = 3;
     # From here on the world is seen from this camera.
     KiranDrawCamera(KiranCamera) = 4;
+    # A light for this frame.
+    KiranDrawLight(KiranLit) = 5;
+    # How much light there is everywhere, from all sides.
+    KiranDrawAmbient(KiranColor) = 6;
+    # A mesh that throws no shadow.
+    KiranDrawMeshBare(KiranMesh) = 7;
+    # Lines on top of the picture.
+    KiranDrawGizmos(KiranDrawn) = 8;
 }
 
 # Fills everything with this colour.
@@ -63,8 +77,8 @@ fn kiran_draw_clear(red: f32, green: f32, blue: f32, solid: f32): KiranDraw {
     return KiranDrawClear(c);
 }
 
-# What a type says to be a renderer. Each frame begins, gets what is to be drawn, and ends. Through a `dyn` it takes an
-# error from everybody, and no 0 for who doesn't ask why (L21).
+# What a type says to be a renderer. Each frame begins, gets what is to be drawn, and ends. Through a `dyn` it takes
+# an error from everybody, and no 0 for who doesn't ask why (L21).
 # rust src/render.rs: Renderer
 trait KiranRenderer {
     # Gets ready to draw.

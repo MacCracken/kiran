@@ -1,5 +1,5 @@
-# kiran.cyr — what the command `kiran` does. It belongs to the program and is in no bundle: src/main.cyr hands over the
-# words of the command line and writes what comes of them.
+# kiran.cyr — what the command `kiran` does. It belongs to the program and is in no bundle: src/main.cyr hands over
+# the words of the command line and writes what comes of them.
 #
 #     kiran run levels/one.cyml      loads a scene, puts it into a world, and says what is there
 #     kiran check levels/one.cyml    looks for mistakes in a scene
@@ -139,7 +139,9 @@ fn _kiran_program_look(s: *KiranSceneDef, out: *KiranWriter, told: *KiranWriter,
         # What it has from its prefab counts as well (C80).
         var from: *KiranEntityDef = _kiran_entity_def(0);
         if (d.prefab != 0) { from = kiran_scene_prefab(s, d.prefab); }
-        lights = lights + (d.lit == 1 || (from != 0 && from.lit == 1));
+        var word = KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD;
+        var shines = d.lit == 1 || d.words[word] != 0;
+        lights = lights + (shines == 1 || (from != 0 && (from.lit == 1 || from.words[word] != 0)));
         tagged = tagged + (vec_len(d.tags) > 0 || (from != 0 && vec_len(from.tags) > 0));
     }
     _kiran_put(out, "Scene '");

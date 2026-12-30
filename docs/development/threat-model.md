@@ -116,6 +116,7 @@
 | Oversized scenes, or very deep ones | 10 MB at most. Reading, checking, spawning and despawning need no stack for the depth of a CYML scene; bayan refuses TOML that is nested too deeply | `src/scene.cyr`, `src/spawn.cyr` |
 | A small sound file that becomes very large | shravan stops at 67,108,864 samples, and kiran refuses a sound that would have more than `KIRAN_SOUND_MOST` at the engine's rate: one that says it has a frame in a second would grow 48,000 times. The reason is told, and the entity stays silent | `src/sound_files.cyr`, `src/mix.cyr` |
 | A film with a table that lies | Its table has 64 MB at most, a packet 1 MB, and its sound a rate of 4,000 at least. Each packet that isn't there or is broken is silent, and the film goes on. A fuzzer puts random numbers into tables and packets | `src/film_sound.cyr` |
+| A small model that becomes very large, or lies about itself | All that comes out of a file has `KIRAN_MODEL_MOST` (256 MB) at most, and the pixels of its pictures 1 GB together and 256 MB each. soorat refuses a number that points outside of the file. A fuzzer puts random bytes into models and their pictures, shows them, and looks whether every corner that a triangle names is there | `src/models.cyr`, `src/shelf.cyr` |
 | Path swapped between request and load | `AsyncAssetLoader::poll` and `SceneReloader` validate right before reading, and so do `kiran_loader_poll` and `kiran_scene_reloader_poll` | `asset.rs`, `reload.rs`; `src/loader.cyr`, `src/reload.cyr` |
 | Unexpected file types | `AssetType` classification; unknown types are loadable but typed. In the port `KiranAssetKind` | `asset.rs`; `src/assets.cyr` |
 | Commands from a file | A pipeline's `Custom` step holds a command for whoever builds. kiran runs none | `asset.rs`; `src/preprocess.cyr` |
@@ -140,6 +141,8 @@
   is made, and passed over when a game writes one later, so none gets into a step.
   How long a step takes is impetus's: a scene of 10 MB can have bodies enough to
   slow a game down, all in one place if it wants to.
+- **What a graphics card's driver makes of it.** A model goes to the card as it is in the file, with numbers of any
+  size. kiran leaves out what lies nowhere that can be said, and the rest is mabda's, wgpu-native's and the driver's.
 - **No content signing.** Assets are not cryptographically signed. A
   compromised asset directory could serve modified files. Relevant for
   distribution pipelines; not in scope for the engine runtime.

@@ -70,7 +70,7 @@ def on(macro, code):
 
 # (part, what is planted, [(file, old text or None for a new file, new text)], what the gate has to say)
 FAULTS = [
-    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "program", "oracle", "elf", "bounds", "aarch64", "pe", "truth", "coverage", "bench", "fuzz")),
+    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "program", "oracle", "elf", "bounds", "aarch64", "pe", "truth", "coverage", "bench", "fuzz", "graphics")),
     ("hygiene", "an edited file in lib/", [("lib/hisab.cyr", "\n", "\n# edited\n")], "=== lock: FAILED"),
     ("hygiene", "a badly formatted line", [("src/main.cyr", "    alloc_init();", "      alloc_init();")], "format of src/main.cyr"),
     ("hygiene", "a line that is too long", [("src/main.cyr", "# Says what the program", "#" + " long" * 25 + "\n# Says what the program")], "lint of src/main.cyr"),
@@ -87,6 +87,7 @@ FAULTS = [
     ("hygiene", "a module of 3D that its answers do not get", [("tests/answers_3d.cyr", 'include "src/motion_3d.cyr"\n', "")], "tests/answers_3d.cyr and [lib.physics-3d lib.audio lib.acoustics] name other modules"),
     ("hygiene", "a module that the answers do not get", [("tests/answers.cyr", 'include "src/physics_shapes.cyr"\n', "")], "tests/answers.cyr and [lib.physics lib.fluids lib.navigation lib.audio] name other modules"),
     ("hygiene", "a module of 3D that what floats does not get", [("tests/fluid_bodies_3d/test.cyml", '    "../../src/motion_3d.cyr",\n', "")], "tests/fluid_bodies_3d/test.cyml and [lib.physics-3d lib.fluids lib.fluid-bodies] name other modules"),
+    ("hygiene", "a module of what is seen that its tests do not get", [("tests/models/test.cyml", '    "../../src/stage.cyr",\n', "")], "tests/models/test.cyml and [lib.models] name other modules"),
     ("dist", "a bundle that is not current", [("src/error.cyr", "# Fails because an allocation was refused.", "# Fails since an allocation was refused.")], "dist/ is not current"),
     ("dist", "a bundle that says something else", [(f, '"there is no such entity: "', '"no such entity: "') for f in ("src/error.cyr", "dist/kiran.cyr")], "goes wrong"),
     ("dist", "physics that stands still", [(f, "    p.world.step();\n", "") for f in ("src/physics.cyr", "dist/kiran-physics.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics.cyr goes wrong"),
@@ -97,6 +98,7 @@ FAULTS = [
     ("dist", "a door that lets nothing through", [(f, "    r.area = 4.0 * size * r.open;\n", "    r.area = 0.0 * size * r.open;\n") for f in ("src/rooms.cyr", "dist/kiran-acoustics.cyr")], "consumer_acoustics.cyr goes wrong"),
     ("dist", "a film without its sound", [(f, "    a.makers[_KIRAN_MAKES_FILMS] = &_kiran_films_mix;\n", "    a.makers[_KIRAN_MAKES_FILMS] = 0;\n") for f in ("src/films.cyr", "dist/kiran-media.cyr")], "consumer_media.cyr goes wrong"),
     ("dist", "a guard who says nothing", [(f, "    a.makers[_KIRAN_MAKES_SPEECH] = &_kiran_talk_all;\n", "    a.makers[_KIRAN_MAKES_SPEECH] = 0;\n") for f in ("src/talk.cyr", "dist/kiran-voice.cyr")], "consumer_voice.cyr goes wrong"),
+    ("dist", "a ball that nobody shows", [(f, "    _kiran_stage_models(w, s, shelf, r, err)?;\n", "") for f in ("src/stage.cyr", "dist/kiran-models.cyr")], "consumer_models.cyr goes wrong"),
     ("dist", "a mistake that only logging compiles", [(f, "return sakshi_debug(t.at, t.len);", "return sakshi_debag(t.at, t.len);") for f in ("src/log.cyr", "dist/kiran.cyr")], "-D KIRAN_LOGGING"),
     ("ledger", "a comment that names no function", [("src/error.cyr", "KiranError, Result", "KiranError, Results")], "has no such item"),
     ("ledger", "a comment that names no test", [("tests/scaffold.tcyr", "# The harness.", "# rust src/world.rs: clock_tock\n# The harness.")], "has no such test"),
@@ -116,9 +118,13 @@ FAULTS = [
     ("truth", "a sound that jumps from one ear to the other", [("src/mix.cyr", "        if (y.h > 0.0) {\n            _kiran_wide_mul(&y, &y, &length);\n", "        if (y.h > 1.0) {\n            _kiran_wide_mul(&y, &y, &length);\n")], "past its limit"),
     ("truth", "a room whose walls are taken for the box around them", [("src/acoustics.cyr", "    if (r.whole == 0) { _kiran_wide_set(&volume, _kiran_room_around(r)); }\n", "    _kiran_wide_set(&volume, _kiran_room_around(r));\n")], "past its limit"),
     ("truth", "a place that is reached a hair too early", [("src/nav.cyr", "    if (far - hair > most) { return 0; }", "    if (far * 0.999999 > most) { return 0; }"), ("src/nav.cyr", "    return _kiran_sum_products_sign(&s) <= 0;", "    return 1;")], "past its limit"),
+    ("truth", "a figure that is bent a hair too far", [("src/figures.cyr", "            to[c] = f32_from(place);\n", "            to[c] = f32_from(place * 1.0000003);\n")], "past its limit"),
     ("truth", "a program that answers nothing", [("tests/oracle_calls.cyr", "callptr(answer) == 0) { put(", "1 == 1) { put(")], "past its limit"),
     ("truth", "a function that stops answering", [("tests/answers.cyr", "sums() | wides() | scenes()", "sums() | scenes()")], "is not answered"),
     ("truth aarch64", "another answer on aarch64", [("src/wide.cyr", "    return f32_from(odd);", "    #ifdef CYRIUS_ARCH_AARCH64\n    return f32_from(odd * 2.0);\n    #endif\n    return f32_from(odd);")], "other answers on aarch64"),
+    ("graphics", "a program that draws in the dark", [(f, "const _KIRAN_SOORAT_BRIGHT = 0.6;", "const _KIRAN_SOORAT_BRIGHT = 0.0;") for f in ("src/card.cyr", "dist/kiran-rendering.cyr")], "a program that draws goes wrong"),
+    ("graphics", "shadows of the last 64 alone", [("src/card.cyr", "GPU_LOAD_LOAD, one", "GPU_LOAD_CLEAR, one")], "what is drawn is wrong"),
+    ("graphics", "a lamp that is a little too bright", [("src/card.cyr", "{ much = much * 2.0; }", "{ much = much * 2.1; }")], "another one than the oracle's"),
     ("elf", "a check that fails", [("tests/scaffold.tcyr", "0x3F7B993FE00D5376, \"e^", "0x3F7B993FE00D5377, \"e^")], "scaffold on elf"),
     ("elf", "a check that fails in a folder below", [("tests/logging/events.tcyr", "0 is used dt=NaN", "0 is used dt=nan")], "logging-events on elf"),
     ("elf", "a suite that ends early", [("tests/silent.tcyr", None, SILENT)], "silent"),
@@ -144,6 +150,7 @@ QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/scene.fc
          ("tests/camera.fcyr", "CAMERAS = 8000", "CAMERAS = 800"),
          ("tests/animation.fcyr", "FIGURES = 4000", "FIGURES = 400"),
          ("tests/assets.fcyr", "FOLDERS = 600", "FOLDERS = 60"),
+         ("tests/models/models.fcyr", "ROUNDS = 6000", "ROUNDS = 800"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
          ("scripts/gates.sh", "\"$OUT/$p.exe\" > \"$OUT/truth-$p.log\"", "\"$OUT/$p.exe\" 40 > \"$OUT/truth-$p.log\"")]
 
@@ -174,6 +181,7 @@ def plant(job):
     for e in edits + QUICK:
         edit(where, *e)
     env = dict(os.environ, JOBS="2")
+    env.setdefault("MABDA", os.path.join(os.path.dirname(ROOT), "mabda"))
     if os.path.isfile(os.path.join(ROOT, "build", "gates", "wine", "system.reg")):
         env["WINEPREFIX"] = os.path.join(ROOT, "build", "gates", "wine")
     r = subprocess.run(["bash", "scripts/gates.sh", *parts.split()], cwd=where, env=env, capture_output=True, text=True)

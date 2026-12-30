@@ -13,7 +13,9 @@
 #   program   the program `kiran` does what tests/program.txt says, on every target
 #   coverage  the suites enter at least 80 % of the public functions
 #   bench     every tests/*.bcyr runs. How fast is for whoever reads it, on a quiet machine
-#   truth     the port's own answers (tests/answers.cyr, tests/answers_3d.cyr) against the oracle, and the same ones on every target
+#   truth     the port's own answers (tests/answers*.cyr) against the oracle, and the same ones on every target
+#   graphics  what is drawn on a graphics card: tests/graphics/ and the viewer, and a picture against the oracle's. It needs a card,
+#             gcc, and mabda beside this folder or where $MABDA says, and is in no job of CI
 #   elf, bounds, aarch64, pe    every suite on x86_64, with checked bounds, on aarch64 (qemu) and on Windows (wine)
 #   fuzz      every tests/**/*.fcyr, twice, with memory poisoned in two ways: a write past a block is seen, and a read as well
 # After them, `same` compares what the suites printed on each target with x86_64: every line has to be equal.
@@ -34,7 +36,8 @@ have() { command -v "$1" > /dev/null; }
 bad() { echo "FAILED: $*"; exit 1; }
 lacks() { [ -z "${CI:-}" ] || bad "$1, and CI has to have it"; echo "SKIPPED: $1"; } # something is missing here
 # The warnings in a log. UPSTREAM(L44): that all libraries together have more than 128 KB of tables is none; it is gone once dead code is taken out.
-warned() { grep 'warning:' "$1" | grep -v 'warning: large static data'; }
+# Nor is it one that mabda asks a graphics card by calls that Windows hasn't: what draws is for Linux, and its suites need no card.
+warned() { grep 'warning:' "$1" | grep -v 'warning: large static data\|lib/mabda.cyr:.* is not routed on CYRIUS_TARGET_WIN'; }
 room() { while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done; } # until one more may start
 
 part_hygiene() {
@@ -69,6 +72,8 @@ part_hygiene() {
     named "lib.audio lib.voice" tests/voice tests/voice_logging
     named "lib.audio lib.audio-files lib.media" tests/media tests/media_logging
     named "lib.physics lib.audio lib.audio-bodies" tests/audio_bodies
+    named "lib.models" tests/models tests/answers_models.cyr
+    named "lib.models lib.rendering" tests/rendering tests/rendering_logging
     python3 scripts/doc_links.py || bad "links"
 }
 named() { # named <sections> <files, or folders of suites>...: whether each of them names the modules of these sections
@@ -97,7 +102,7 @@ part_oracle() {
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -130,6 +135,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_acoustics "a door is opened" "$@"
     beside consumer_voice "a guard speaks, and a wolf answers" "$@"
     beside consumer_media "a film has begun again" "$@"
+    beside consumer_models "a ball is seen by day" "$@"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
 }
@@ -187,10 +193,10 @@ part_bench() {
 }
 part_truth() {
     local p on="x86_64"
-    for p in answers answers_3d; do truth "$p"; done
+    for p in answers answers_3d answers_models; do truth "$p"; done
     # The same calls on the other targets: every character of the answers is the same.
-    if have qemu-aarch64; then for p in answers answers_3d; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi
-    if have wine; then wine_ready; for p in answers answers_3d; do answers "$p" --win; alike "$p" Windows wine; done; on="$on, Windows"; fi
+    if have qemu-aarch64; then for p in answers answers_3d answers_models; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi
+    if have wine; then wine_ready; for p in answers answers_3d answers_models; do answers "$p" --win; alike "$p" Windows wine; done; on="$on, Windows"; fi
     echo "the same answers on $on"
 }
 truth() { # truth <program>: what tests/<program>.cyr answers, against the oracle
@@ -212,6 +218,34 @@ answers() { # answers <program> <flag of a target>: builds tests/<program>.cyr f
 }
 alike() { # alike <program> <target> <how to run>
     "$3" "$OUT/$1.exe" < "$OUT/truth-$1/calls" 2> /dev/null | tr -d '\r' | cmp - "$OUT/truth-$1/answers" || bad "other answers on $2"
+}
+part_graphics() {
+    local p code library="${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a"
+    if ! have gcc || ! have objcopy || [ ! -f "$library" ]; then lacks "no gcc, or no $library"; return; fi
+    rm -f "$OUT"/draw-*
+    for p in frames picture consumer; do graphic "tests/graphics/$p.cyr" "$p" & done
+    graphic programs/show.cyr show &
+    wait
+    for p in frames picture consumer show; do [ -x "$OUT/draw-$p" ] || { head -5 "$OUT/draw-$p.told"; bad "$p does not build for a graphics card"; }; done
+    for p in frames picture consumer show; do ! warned "$OUT/draw-$p.log" || bad "warnings in $p"; done
+    "$OUT/draw-consumer" > "$OUT/draw-consumer.told" 2>&1
+    code=$?
+    [ $code -ne 77 ] || { lacks "no graphics card"; return; }
+    [ $code -eq 0 ] && grep -q '^a red box is drawn$' "$OUT/draw-consumer.told" || { tail -3 "$OUT/draw-consumer.told"; bad "a program that draws goes wrong with dist/"; }
+    "$OUT/draw-frames" > "$OUT/draw-frames.told" 2>&1 || { grep FAIL "$OUT/draw-frames.told" | head -8; bad "what is drawn is wrong"; }
+    grep ' passed, 0 failed (' "$OUT/draw-frames.told" || bad "the frames didn't get to their end"
+    "$OUT/draw-picture" "$OUT/picture.raw" > "$OUT/draw-picture.told" 2>&1 || { tail -3 "$OUT/draw-picture.told"; bad "the picture can't be drawn"; }
+    python3 scripts/oracle/picture.py "$OUT/picture.raw" || bad "the picture is another one than the oracle's"
+    "$OUT/draw-show" docs/examples/evening.cyml --picture "$OUT/evening.png" --size 320x180 > "$OUT/draw-show.told" 2>&1 || { tail -3 "$OUT/draw-show.told"; bad "the viewer can't show docs/examples/evening.cyml"; }
+    [ "$(od -An -tx1 -j16 -N8 "$OUT/evening.png" | tr -d ' ')" = 00000140000000b4 ] || bad "the viewer's picture has another size"
+    "$OUT/draw-show" docs/examples/none.cyml --picture "$OUT/none.png" > /dev/null 2>&1
+    [ $? -eq 1 ] || bad "the viewer shows a level that there isn't"
+}
+graphic() { # graphic <program> <name>: builds one that draws
+    local own=--own
+    [ "$2" != consumer ] || own=                      # it takes the bundles
+    # shellcheck disable=SC2086 # nothing, or a flag
+    bash scripts/graphics.sh $own "$1" "$OUT/draw-$2" > "$OUT/draw-$2.told" 2>&1
 }
 
 suite() { local s=${1#tests/}; s=${s%.*cyr}; echo "${s//\//-}"; } # tests/logging/events.tcyr is logging-events
@@ -280,7 +314,7 @@ part_fuzz() {
 }
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene ledger dist program truth elf bounds aarch64 pe coverage bench fuzz oracle)
+[ $# -gt 0 ] || PARTS=(hygiene ledger dist program truth elf bounds aarch64 pe coverage bench fuzz graphics oracle)
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }
 done

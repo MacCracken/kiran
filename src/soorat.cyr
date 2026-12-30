@@ -1,0 +1,259 @@
+# soorat.cyr — the renderer for a graphics card, on soorat. It takes what it is told in a frame and draws it: the
+# models with light and shadow, lines on top, and the pictures.
+#
+#     var r: KiranSooratRenderer;
+#     kiran_soorat_init(&r);
+#     kiran_soorat_open(&r, context, kiran_resource_mut<KiranShelf>(world), 1280, 720, &err)?;
+#     r.renderer_start(&config, &err)?;
+#     ...
+#     kiran_stage_draw(world, &r, 1280, 720, &err)?;        # each frame
+#     kiran_soorat_save(&r, "picture.png", &err)?;          # if it is to be kept
+#
+# Without a card, before kiran_soorat_open, it only remembers what it was told, as in 1.1.0. A program that draws is
+# put together with mabda's C starter, which hands over the card (scripts/graphics.sh, docs/guides/graphics.md).
+
+# How large the picture is that says where the sun is seen from: so many points each way. And how far from its middle
+# it goes at most, in metres.
+const _KIRAN_SOORAT_SHADOW = 2048;
+const _KIRAN_SOORAT_SHADOW_REACH = 30;
+
+# What the renderer has on the card of a shape: soorat's SrMesh, of this version and with so many vertices. Each shape
+# has two of these, the second one for where it is seen in a mirror.
+struct KiranCardMesh { mesh; version; vertex_count; index_count; }
+
+# How many surfaces can be drawn in one go, and with each how many meshes.
+const _KIRAN_SOORAT_SETS = 32;
+const _KIRAN_SOORAT_SLOTS = 64;
+
+# All that it has on the card. `target` is the picture that it draws into when there is no window, `size` so many
+# times as wide and high as what is shown the models are drawn, 1 or 2, `deep` how far away each point of that is, and
+# `flat` the same for the lines. `sets` are mesh pipelines that share all with `mesh_pipe` but the places on the card
+# for a surface, the lights and the meshes, and `seen_of` says in which frame each has got the lights last.
+struct KiranCard {
+    ctx; shelf: *KiranShelf; width; height; size; format; window; target; frame_buffer; deep; flat; shadow;
+    meshes; mesh_pipe; shadow_pipe; post; line_pipe; sprite_pipe; pass;
+    images; image_groups; image_room; white; shadow_group; around; around_color; around_map; table; lines; order;
+    sets: i64[_KIRAN_SOORAT_SETS]; seen_of: i64[_KIRAN_SOORAT_SETS]; frame; lit; sunlit;
+}
+
+# The renderer. To read: whether it is `ready`, how many `frames` are over, and what the last one was told; see the
+# functions below. The rest is its own.
+# rust src/gpu.rs: SooratRenderer
+struct KiranSooratRenderer {
+    ready; in_frame; frames; config: KiranRenderConfig; clear: KiranColor; has_camera; camera: KiranCamera;
+    sprites; meshes; lights; ambient: KiranColor; shapes; card: *KiranCard; shadows: bool; exposure: f32;
+}
+
+# A mesh that is to be drawn, whether it throws no shadow, and the how-many-th it is; and what is worked out for it:
+# the box around it in the world, whether the camera sees it, how far it is, whether it is `mirrored`, and whether one
+# sees `through` it, a KIRAN_THROUGH_*.
+struct KiranQueued { mesh: KiranMesh; bare; order; box: KiranBox; seen; far: f64; mirrored; through; }
+#inline
+fn _kiran_queued(p): *KiranQueued { return p; }
+#inline
+fn _kiran_card(p): *KiranCard { return p; }
+
+# ── as in 1.1.0 ────────────────────
+
+# A renderer without a card. Returns 1, or 0 without memory.
+# rust src/gpu.rs: SooratRenderer::new, SooratRenderer::default
+#must_use
+fn kiran_soorat_init(r: *KiranSooratRenderer): i64 {
+    memset(r, 0, sizeof(KiranSooratRenderer));
+    var al = fl_allocator();
+    r.sprites = SrSpriteBatch_new();
+    r.meshes = vec_with_capacity_a(al, 0);
+    r.lights = vec_with_capacity_a(al, 0);
+    r.shadows = true;
+    r.exposure = 1.0;
+    kiran_render_config_init(_kiran_soorat_config(r));
+    _kiran_soorat_blue(r);
+    if (r.sprites != 0 && r.meshes != 0 && r.lights != 0) { return 1; }
+    kiran_soorat_drop(r);
+    return 0;
+}
+# Behind everything it is cornflower blue until somebody says something else.
+fn _kiran_soorat_blue(r: *KiranSooratRenderer): i64 {
+    return memcpy(kiran_soorat_clear_color(r), SR_COLOR_CORNFLOWER_BLUE, sizeof(KiranColor));
+}
+# Gives it back, and what it has on the card. The window and the card itself stay the program's.
+fn kiran_soorat_drop(r: *KiranSooratRenderer): i64 {
+    kiran_soorat_close(r);
+    var al = fl_allocator();
+    _kiran_soorat_forget(r);
+    if (r.meshes != 0) { vec_free_a(al, r.meshes); }
+    if (r.lights != 0) { vec_free_a(al, r.lights); }
+    if (r.sprites != 0) { SrSpriteBatch_drop(r.sprites); }
+    return memset(r, 0, sizeof(KiranSooratRenderer));
+}
+# Forgets what the last frame was told.
+fn _kiran_soorat_forget(r: *KiranSooratRenderer): i64 {
+    if (r.sprites != 0) { SrSpriteBatch_clear(r.sprites); }
+    for (var i = 0; r.meshes != 0 && i < vec_len(r.meshes); i += 1) { fl_free(vec_get(r.meshes, i)); }
+    for (var i = 0; r.lights != 0 && i < vec_len(r.lights); i += 1) { fl_free(vec_get(r.lights, i)); }
+    if (r.meshes != 0) { vec_truncate(r.meshes, 0); }
+    if (r.lights != 0) { vec_truncate(r.lights, 0); }
+    r.shapes = 0;
+    return 0;
+}
+
+# What it was started with.
+# rust src/gpu.rs: SooratRenderer::config
+#must_use
+fn _kiran_soorat_config(r: *KiranSooratRenderer): *KiranRenderConfig {
+    var at = r;
+    return at + offsetof(KiranSooratRenderer, config);
+}
+# The same for whoever only reads it.
+#must_use
+fn kiran_soorat_config(r: *KiranSooratRenderer): *KiranRenderConfig { return _kiran_soorat_config(r); }
+# What is behind everything.
+# rust src/gpu.rs: SooratRenderer::clear_color
+#must_use
+fn kiran_soorat_clear_color(r: *KiranSooratRenderer): *KiranColor {
+    var at = r;
+    return at + offsetof(KiranSooratRenderer, clear);
+}
+# How many pictures there are in this frame, or were in the last one.
+# rust src/gpu.rs: SooratRenderer::sprite_count
+#must_use
+fn kiran_soorat_sprite_count(r: *KiranSooratRenderer): i64 { return SrSpriteBatch_len(r.sprites); }
+# Those as soorat has them, an SrSpriteBatch.
+# rust src/gpu.rs: SooratRenderer::sprite_batch
+#must_use
+fn kiran_soorat_sprites(r: *KiranSooratRenderer): i64 { return r.sprites; }
+# How many frames are over.
+# rust src/gpu.rs: SooratRenderer::frame_count
+#must_use
+fn kiran_soorat_frame_count(r: *KiranSooratRenderer): i64 { return r.frames; }
+# From where the world is seen, or 0 before anybody has said that. It stays from frame to frame.
+# rust src/gpu.rs: SooratRenderer::camera
+#must_use
+fn kiran_soorat_camera(r: *KiranSooratRenderer): *KiranCamera {
+    if (r.has_camera == 0) { return _kiran_as<KiranCamera>(0); }
+    var at = r;
+    return at + offsetof(KiranSooratRenderer, camera);
+}
+# How many meshes there are in this frame.
+# rust src/gpu.rs: SooratRenderer::mesh_count
+#must_use
+fn kiran_soorat_mesh_count(r: *KiranSooratRenderer): i64 { return vec_len(r.meshes); }
+# Mesh i of it, or 0.
+# rust src/gpu.rs: SooratRenderer::mesh_queue
+#must_use
+fn kiran_soorat_mesh(r: *KiranSooratRenderer, i): *KiranMesh {
+    if (i < 0 || i >= vec_len(r.meshes)) { return _kiran_as<KiranMesh>(0); }
+    return _kiran_as<KiranMesh>(vec_get(r.meshes, i));
+}
+# A KiranMaterial as soorat has it for the card, in the SrMaterialUniforms at `out`.
+# rust src/scene.rs: Material::to_material_uniforms
+fn kiran_material_uniforms(m: *KiranMaterial, out: *SrMaterialUniforms): i64 {
+    memset(out, 0, sizeof(SrMaterialUniforms));
+    var at = m;
+    memcpy(out, at + offsetof(KiranMaterial, color), 16);
+    out.metallic = m.metallic;
+    out.roughness = m.roughness;
+    return 0;
+}
+
+# Keeps a mesh for the end of the frame. Returns 1, or 0 without memory.
+fn _kiran_soorat_keep(r: *KiranSooratRenderer, mesh: *KiranMesh, bare): i64 {
+    var q: *KiranQueued = _kiran_queued(fl_alloc(sizeof(KiranQueued)));
+    if (q == 0) { return 0; }
+    memset(q, 0, sizeof(KiranQueued));
+    memcpy(q, mesh, sizeof(KiranMesh));
+    q.bare = bare;
+    q.order = vec_len(r.meshes);
+    if (vec_push_a(fl_allocator(), r.meshes, q) >= 0) { return 1; }
+    fl_free(q);
+    return 0;
+}
+# Keeps a picture. Returns as _kiran_soorat_keep.
+fn _kiran_soorat_keep_sprite(r: *KiranSooratRenderer, s: *KiranSprite): i64 {
+    var one: SrSprite;
+    SrSprite_new(_kiran_f32_bits(s.x), _kiran_f32_bits(s.y), _kiran_f32_bits(s.width), _kiran_f32_bits(s.height), &one);
+    var at = s;
+    SrSprite_with_color(&one, at + offsetof(KiranSprite, color));
+    SrSprite_with_rotation(&one, _kiran_f32_bits(s.rotation));
+    SrSprite_with_texture(&one, s.texture_id);
+    return SrSpriteBatch_push(r.sprites, &one);
+}
+
+impl KiranRenderer for KiranSooratRenderer {
+    # Is ready from now on.
+    fn renderer_start(self, config: *KiranRenderConfig, err: *KiranError): Result {
+        var own: *KiranRenderConfig = _kiran_soorat_config(self);
+        *own = *config;
+        self.ready = 1;
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_INFO, "kiran::render", "soorat renderer initialized");
+        _kiran_event_int(&e, "width", config.width);
+        _kiran_event_int(&e, "height", config.height);
+        _kiran_event_int(&e, "vsync", config.vsync);
+        _kiran_event_end(&e);
+        #endif
+        return Ok(0);
+    }
+    # Forgets the frame before, but for the camera.
+    fn renderer_begin(self, err: *KiranError): Result {
+        if (self.ready == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "the renderer has not been started"); }
+        _kiran_soorat_forget(self);
+        _kiran_soorat_blue(self);
+        self.ambient.red = 0.0;
+        self.ambient.green = 0.0;
+        self.ambient.blue = 0.0;
+        self.in_frame = 1;
+        return Ok(0);
+    }
+    # Keeps it for the end of the frame.
+    fn renderer_submit(self, draw: KiranDraw, err: *KiranError): Result {
+        if (self.in_frame == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "there is no frame to draw in"); }
+        var right = 1;
+        match draw {
+            KiranDrawClear(x) => { self.clear = *x; }
+            KiranDrawSprite(x) => { right = _kiran_soorat_keep_sprite(self, x); }
+            KiranDrawMesh(x) => { right = _kiran_soorat_keep(self, x, 0); }
+            KiranDrawMeshBare(x) => { right = _kiran_soorat_keep(self, x, 1); }
+            KiranDrawCamera(x) => {
+                self.camera = *x;
+                self.has_camera = 1;
+            }
+            KiranDrawLight(x) => {
+                var l = fl_alloc(sizeof(KiranLit));
+                right = l != 0;
+                if (l != 0) {
+                    memcpy(l, x, sizeof(KiranLit));
+                    if (vec_push_a(fl_allocator(), self.lights, l) < 0) {
+                        fl_free(l);
+                        right = 0;
+                    }
+                }
+            }
+            KiranDrawAmbient(x) => { self.ambient = *x; }
+            KiranDrawGizmos(x) => { self.shapes = x.shapes; }
+        }
+        if (right == 0) { return _kiran_fail_memory(err); }
+        return Ok(0);
+    }
+    # Draws all of it, if there is a card, and counts it.
+    fn renderer_end(self, err: *KiranError): Result {
+        if (self.in_frame == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "there is no frame to end"); }
+        self.in_frame = 0;
+        SrSpriteBatch_sort_by_z(self.sprites);
+        if (self.card != 0) { _kiran_card_draw(self, err)?; }
+        self.frames = self.frames + 1;
+        return Ok(self.frames);
+    }
+    # Is not ready any more.
+    fn renderer_stop(self, err: *KiranError): Result {
+        self.ready = 0;
+        self.in_frame = 0;
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_INFO, "kiran::render", "soorat renderer shut down");
+        _kiran_event_end(&e);
+        #endif
+        return Ok(0);
+    }
+}

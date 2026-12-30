@@ -1696,13 +1696,14 @@ fn _kiran_put_numbers(w: *KiranWriter, key: cstring, n, wide: *f64, narrow: *f32
 # --- words.cyr ---
 
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
-# machines and voices. Each is a table with a few texts and numbers.
+# machines, voices, films, and what is seen: a model, a picture, a light and a camera. Each is a table with a few
+# texts and numbers.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
-#     weather = { kind = "Rain", intensity = 0.5 }
+#     model = { source = "models/guard.glb" }
 #
 # All of them are described here in one line each, by which they are read, written, checked, copied and compared. What
-# they do is for whoever asks for them by kiran_scene_handle.
+# they do is for whoever asks for them by kiran_scene_handle. Only a light is the core's own, a KiranLight.
 
 # What of an entity in a scene is for somebody else.
 enum KiranScenePart {
@@ -1719,12 +1720,19 @@ enum KiranScenePart {
     KIRAN_SCENE_MACHINE = 6;
     # Its `voice`, of somebody who speaks or of an animal.
     KIRAN_SCENE_VOICE = 7;
+    # Its `model`, `picture`, `light` and `camera`.
+    KIRAN_SCENE_MODEL = 8;
+    KIRAN_SCENE_PICTURE = 9;
+    KIRAN_SCENE_LIGHT = 10;
+    KIRAN_SCENE_CAMERA = 11;
+    # Its `film`.
+    KIRAN_SCENE_FILM = 12;
 }
 
-const _KIRAN_SCENE_PARTS = 8;
+const _KIRAN_SCENE_PARTS = 13;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 6;
+const _KIRAN_SCENE_WORDS = 11;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -1746,6 +1754,11 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_DOOR => { return "door"; }
         KIRAN_SCENE_WEATHER => { return "weather"; }
         KIRAN_SCENE_VOICE => { return "voice"; }
+        KIRAN_SCENE_MODEL => { return "model"; }
+        KIRAN_SCENE_PICTURE => { return "picture"; }
+        KIRAN_SCENE_LIGHT => { return "light"; }
+        KIRAN_SCENE_CAMERA => { return "camera"; }
+        KIRAN_SCENE_FILM => { return "film"; }
         _ => { }
     }
     return "machine";
@@ -1764,6 +1777,11 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_VOICE => {
             return "profile of species rate=1> pitch=1 volume=1+ max_distance=1+ spatial=1? arousal=1+ fatigue=1+";
         }
+        KIRAN_SCENE_MODEL => { return "source shape visible=1? shadow=1?"; }
+        KIRAN_SCENE_PICTURE => { return "source! size=2> visible=1?"; }
+        KIRAN_SCENE_LIGHT => { return "of intensity=1+ color=3+ max_distance=1+ angle=1>"; }
+        KIRAN_SCENE_CAMERA => { return "fov=1> near=1> far=1>"; }
+        KIRAN_SCENE_FILM => { return "source! looping=1? volume=1+ max_distance=1+ spatial=1?"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -1891,6 +1909,10 @@ const _KIRAN_VOICE_SPECIES = "wolf, dog, cat, lion, songbird, crow, raptor, snak
     + "fantasy, alpha wolf, wolf pup, house cat, kitten, male lion, ancient dragon, young dragon, bald eagle, raven, "
     + "field cricket, american alligator, bird";
 
+# The simple shapes that a model can be, 1 m large each way, and the kinds of light.
+const _KIRAN_MODEL_SHAPES = "box, ball, cylinder, plane";
+const _KIRAN_LIGHT_OF = "lamp, sun, spot";
+
 # The words that the text number i of a part has to be one of. `kind` is which its first text is, where there is a
 # `kind`, or -1. "" when there is nothing that it can be of, and 0 when it can be anything.
 #must_use
@@ -1911,6 +1933,13 @@ fn _kiran_word_list(part, i, kind): cstring {
             if (i == 1) { return _KIRAN_VOICE_OF; }
             return _KIRAN_VOICE_SPECIES;
         }
+        KIRAN_SCENE_MODEL => {
+            if (i == 0) { return _kiran_word_any(); }
+            return _KIRAN_MODEL_SHAPES;
+        }
+        KIRAN_SCENE_PICTURE => { return _kiran_word_any(); }
+        KIRAN_SCENE_LIGHT => { return _KIRAN_LIGHT_OF; }
+        KIRAN_SCENE_FILM => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -2112,7 +2141,28 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
         }
         p = _kiran_word_key(p, &k);
     }
-    if (part == KIRAN_SCENE_VOICE) { return _kiran_check_voice(c, m.has); }
+    match part {
+        KIRAN_SCENE_VOICE => { return _kiran_check_voice(c, m.has); }
+        KIRAN_SCENE_MODEL => {
+            if ((m.has & 3) == 0) { _kiran_check_text(c, "a model needs a source or a shape", 0); }
+            if ((m.has & 3) == 3) { _kiran_check_text(c, "a model has a source or a shape, and not both", 0); }
+        }
+        KIRAN_SCENE_LIGHT => {
+            if (c.d.lit == 1) { _kiran_check_text(c, "light and light_intensity say the same, so one has to go", 0); }
+            if ((m.has & 16) != 0 && m.numbers[5] > 180.0) {
+                _kiran_check_text(c, "light.angle has to be 180 or less", 0);
+            }
+        }
+        KIRAN_SCENE_CAMERA => {
+            if ((m.has & 1) != 0 && m.numbers[0] >= 180.0) {
+                _kiran_check_text(c, "camera.fov has to be below 180", 0);
+            }
+            if ((m.has & 6) == 6 && m.numbers[1] >= m.numbers[2]) {
+                _kiran_check_text(c, "camera.near has to be less than camera.far", 0);
+            }
+        }
+        _ => { }
+    }
     return 0;
 }
 
@@ -2206,11 +2256,13 @@ struct KiranPhysicsDef {
     radius: f64; half_height: f64; half_extents: f64[3]; point_a: f64[3]; point_b: f64[3];
 }
 
-# An entity or a prefab of a scene. A prefab has no parent, prefab, sound, physics or words.
+# An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics, and of the words only those for
+# what is seen: from KIRAN_SCENE_MODEL on.
 #
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
 # is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none, and so are the `words`: a
-# KiranWordDef for each KIRAN_SCENE_* from KIRAN_SCENE_ROOM on. `placed` is 1 when the file
+# KiranWordDef for each KIRAN_SCENE_* from KIRAN_SCENE_ROOM on. `lent` has a bit for each word that an entity which was
+# spawned has from its prefab. `placed` is 1 when the file
 # gives a position. That is there twice, each rounded once from the decimal: as f64s for a body, and as f32s for
 # what is drawn (C5). `turned` is 1 when it gives a `turn`: an axis and degrees, for kiran_turn_set. `sized` is 1 when
 # it gives a `size`, how large along each axis. `lit` is 1 when it has a light. `up` is its parent, or 0. `first` is
@@ -2218,7 +2270,7 @@ struct KiranPhysicsDef {
 # rust src/scene.rs: EntityDef, PrefabDef
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
-    material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS];
+    material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS]; lent;
     position: f64[3]; position32: f32[3]; placed;
     turn: f64[4]; turned;
     size: f32[3]; sized;
@@ -2438,13 +2490,14 @@ fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity): i64 {
         if (_kiran_scene_read_physics(c, d) < 0) { return -1; }
         c.table = table;
         c.section = "";
-        for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-            var word = 0;
-            if (_kiran_word_read(c, _KIRAN_SCENE_WORD + k, &word) < 0) { return -1; }
-            d.words[k] = word;
-            c.table = table;
-            c.section = "";
-        }
+    }
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (entity == 0 && _KIRAN_SCENE_WORD + k < KIRAN_SCENE_MODEL) { continue; }
+        var word = 0;
+        if (_kiran_word_read(c, _KIRAN_SCENE_WORD + k, &word) < 0) { return -1; }
+        d.words[k] = word;
+        c.table = table;
+        c.section = "";
     }
     if (_kiran_scene_read_material(c, d) < 0) { return -1; }
     c.table = table;
@@ -2792,7 +2845,7 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
         _kiran_put_flag(w, "looping", m.looping);
     }
     for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-        if (d.words[k] == 0) { continue; }
+        if (d.words[k] == 0 || (d.lent >> k & 1) == 1) { continue; }
         _kiran_put_section(w, list, deep, _kiran_word_name(_KIRAN_SCENE_WORD + k));
         _kiran_word_put(w, _KIRAN_SCENE_WORD + k, _kiran_word_def(d.words[k]));
     }
@@ -7157,9 +7210,65 @@ struct KiranNote { text: Str; }
 # rust src/scene.rs: Tags
 struct KiranTags { list; }
 
-# How brightly an entity shines.
+# What kind of light somebody has. Append-only.
+enum KiranLightKind {
+    # It shines all around from where the entity is, and gets weaker with the distance, as a bulb does.
+    KIRAN_LIGHT_LAMP = 0;
+    # It shines on everything evenly, from far away.
+    KIRAN_LIGHT_SUN = 1;
+    # It shines from where the entity is into one direction.
+    KIRAN_LIGHT_SPOT = 2;
+}
+
+# An entity that shines. `intensity` is how brightly, `of` what it is, and `color` how much red, green and blue it
+# has. A sun and a spotlight shine to where the entity looks, along its -z. A lamp and a spotlight reach
+# `max_distance` metres, or without an end for 0, and a spotlight has a cone of `angle` degrees from one side to the
+# other.
 # rust src/scene.rs: LightComponent
-struct KiranLight { intensity: f32; }
+struct KiranLight { intensity: f32; of: KiranLightKind; color: f32[3]; max_distance: f32; angle: f32; }
+
+# A white lamp, this bright.
+fn kiran_light_init(l: *KiranLight, intensity: f32): i64 {
+    l.intensity = intensity;
+    l.of = KIRAN_LIGHT_LAMP;
+    for (var i = 0; i < 3; i += 1) { l.color[i] = 1.0; }
+    l.max_distance = 0.0;
+    l.angle = 45.0;
+    return 0;
+}
+# Whether it is such a lamp, whatever its intensity.
+#must_use
+fn _kiran_light_is_plain(l: *KiranLight): i64 {
+    return l.of == KIRAN_LIGHT_LAMP && l.color[0] == 1.0 && l.color[1] == 1.0 && l.color[2] == 1.0
+    && l.max_distance == 0.0;
+}
+# What a scene says with `light`. A word that there isn't is a lamp.
+fn _kiran_light_read(l: *KiranLight, d: *KiranWordDef): i64 {
+    kiran_light_init(l, _kiran_word_number(d, 1, 0, 1.0));
+    var of = _kiran_word_of(_KIRAN_LIGHT_OF, _kiran_word_text(d, 0));
+    if (of > 0) { l.of = of; }
+    for (var i = 0; i < 3; i += 1) { l.color[i] = _kiran_word_number(d, 2, 1 + i, 1.0); }
+    l.max_distance = _kiran_word_number(d, 3, 4, 0.0);
+    l.angle = _kiran_word_number(d, 4, 5, 45.0);
+    return 0;
+}
+# And the other way round, in the memory of `al`: a record, or 0 without memory.
+#must_use
+fn _kiran_light_say(l: *KiranLight, al): *KiranWordDef {
+    var none: *KiranWordDef = _kiran_word_def(0);
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(al, sizeof(KiranWordDef)));
+    if (d == 0) { return none; }
+    if (l.of != KIRAN_LIGHT_LAMP && _kiran_word_say_text(d, 0, 0, _KIRAN_LIGHT_OF, l.of, al) == 0) { return none; }
+    d.numbers[0] = l.intensity;
+    d.has = d.has | 2;
+    if (l.color[0] != 1.0 || l.color[1] != 1.0 || l.color[2] != 1.0) {
+        for (var i = 0; i < 3; i += 1) { d.numbers[1 + i] = l.color[i]; }
+        d.has = d.has | 4;
+    }
+    _kiran_word_say(d, 3, 4, l.max_distance, 0.0);
+    if (l.of == KIRAN_LIGHT_SPOT) { _kiran_word_say(d, 4, 5, l.angle, 45.0); }
+    return d;
+}
 
 # A text's own copy, or 0 without memory. The Str and its bytes are one block, with a 0 behind them.
 #must_use
@@ -7482,6 +7591,15 @@ fn _kiran_check_physics(c: *KiranSceneCheck): i64 {
     return _kiran_check_size(c, KIRAN_COLLIDER_POINT_B, "physics.collider.point_b", finite, 3, b);
 }
 
+# What the words say that it has itself.
+fn _kiran_check_words(c: *KiranSceneCheck): i64 {
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (c.d.words[k] == 0 || (c.d.lent >> k & 1) == 1) { continue; }
+        _kiran_word_check(c, _KIRAN_SCENE_WORD + k, _kiran_word_def(c.d.words[k]));
+    }
+    return 0;
+}
+
 # Lists the mistakes of a scene that kiran_scene_spawn passes over: `entity 'table/lamp': there is no such prefab:
 # lmap`. `Ok` with a vec of Strs in the memory of `a`, which is empty when there are none, or `Err` without memory.
 # They stand in the order of the file, those of the prefabs first.
@@ -7493,6 +7611,7 @@ fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
         c.d = _kiran_entity_def(vec_get(s.prefabs, i));
         if (kiran_scene_prefab(s, c.d.id) != c.d) { _kiran_check_text(&c, "there is another prefab of this name", 0); }
         _kiran_check_thing(&c);
+        _kiran_check_words(&c);
     }
     c.prefab = 0;
     for (var i = 0; i < vec_len(s.entities); i += 1) {
@@ -7507,9 +7626,7 @@ fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
             _kiran_check_numbers(&c, "sound.volume", _KIRAN_CHECK_NOT_BELOW_0, 1, 0, volume);
         }
         if (c.d.physics != 0) { _kiran_check_physics(&c); }
-        for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-            if (c.d.words[k] != 0) { _kiran_word_check(&c, _KIRAN_SCENE_WORD + k, _kiran_word_def(c.d.words[k])); }
-        }
+        _kiran_check_words(&c);
     }
     if (c.bad == 1) { return _kiran_fail_memory(err); }
     return Ok(c.out);
@@ -7926,8 +8043,13 @@ fn _kiran_parts_make(p: *KiranParts, d: *KiranEntityDef, prefab: *KiranEntityDef
     if (size.sized == 1) { kiran_transform_size(at, size.size[0], size.size[1], size.size[2]); }
     p.has[_KIRAN_PART_PLACE] = 1;
     var shines: *KiranLight = _kiran_as<KiranLight>(_kiran_part(p, _KIRAN_PART_LIGHT));
-    shines.intensity = light.light_intensity;
+    kiran_light_init(shines, light.light_intensity);
     p.has[_KIRAN_PART_LIGHT] = light.lit;
+    var says: *KiranWordDef = _kiran_word_def(d.words[KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD]);
+    if (says != 0) {
+        _kiran_light_read(shines, says);
+        p.has[_KIRAN_PART_LIGHT] = 1;
+    }
 
     var right = kiran_name_init(_kiran_part(p, _KIRAN_PART_NAME), d.name);
     p.has[_KIRAN_PART_NAME] = right;
@@ -8008,7 +8130,8 @@ fn _kiran_parts_give(entity, p: *KiranParts): i64 {
 
 # ── spawning ────────────────────
 
-# The prefab of d, or 0.
+# The prefab of d, or 0. What it says of what is seen is lent to d, for words that d doesn't say itself. Whoever has a
+# `light_intensity` has said what light they are.
 #must_use
 fn _kiran_spawn_prefab(s: *KiranSceneDef, d: *KiranEntityDef): *KiranEntityDef {
     if (d.prefab == 0) { return _kiran_entity_def(0); }
@@ -8022,6 +8145,12 @@ fn _kiran_spawn_prefab(s: *KiranSceneDef, d: *KiranEntityDef): *KiranEntityDef {
         _kiran_event_end(&e);
     }
     #endif
+    for (var k = 0; prefab != 0 && k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (d.words[k] != 0 || prefab.words[k] == 0) { continue; }
+        if (_KIRAN_SCENE_WORD + k == KIRAN_SCENE_LIGHT && d.lit == 1) { continue; }
+        d.words[k] = prefab.words[k];
+        d.lent = d.lent | 1 << k;
+    }
     return prefab;
 }
 
@@ -9169,9 +9298,16 @@ fn _kiran_save_one(c: *KiranSaving, entity, up: *KiranEntityDef): *KiranEntityDe
     }
     _kiran_save_place(c, entity, d, o);
     var l: *KiranLight = kiran_get<KiranLight>(c.w, entity);
-    if (l != 0) {
+    # A white lamp is said as in 1.1.0, unless its scene has said it with the word.
+    var word = KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD;
+    var worded = d.words[word] != 0;
+    d.words[word] = 0;
+    if (l != 0 && worded == 0 && _kiran_light_is_plain(l) == 1) {
         d.lit = 1;
         d.light_intensity = l.intensity;
+    } elif (l != 0) {
+        d.words[word] = _kiran_light_say(l, s.al);
+        if (d.words[word] == 0) { return none; }
     }
     var tags: *KiranTags = kiran_get<KiranTags>(c.w, entity);
     if (tags != 0) { d.tags = tags.list; }
@@ -11741,8 +11877,8 @@ fn kiran_follow_move(f: *KiranFollow, c: *KiranCamera, target: *HVec3f, dt: f32)
 #     r.renderer_submit(KiranDrawMesh(mesh), &err)?;
 #     r.renderer_end(&err)?;
 #
-# `r` is a KiranRenderer. The one here, KiranNullRenderer, draws nothing and remembers what it was told: for tests, and
-# for a server that has no screen. The one for a graphics card is in the bundle for rendering.
+# `r` is a KiranRenderer. The one here, KiranNullRenderer, draws nothing and remembers what it was told: for tests,
+# and for a server that has no screen. The one for a graphics card is in the bundle for rendering.
 
 # The window that a renderer draws in, and how. The title is the game's.
 # rust src/render.rs: RenderConfig, RenderConfig::json
@@ -11781,7 +11917,13 @@ impl KiranComponent for KiranMesh { fn component_name(self): cstring { return "K
 # A colour: how much red, green and blue, and how solid it is, from 0 to 1.
 struct KiranColor { red: f32; green: f32; blue: f32; solid: f32; }
 
-# Something to draw. It is a value and takes no memory.
+# A light in the world: what it is, where, and into which direction it shines, if it does that.
+struct KiranLit { light: KiranLight; position: HVec3f; direction: HVec3f; }
+
+# The shapes of a KiranGizmos, `shapes`, which has to stay as it is until the frame is over.
+struct KiranDrawn { shapes; }
+
+# Something to draw. It is a value and takes no memory. Append-only.
 # rust src/render.rs: DrawCommand
 enum KiranDraw: union {
     # Fills everything with a colour, see kiran_draw_clear.
@@ -11790,6 +11932,14 @@ enum KiranDraw: union {
     KiranDrawMesh(KiranMesh) = 3;
     # From here on the world is seen from this camera.
     KiranDrawCamera(KiranCamera) = 4;
+    # A light for this frame.
+    KiranDrawLight(KiranLit) = 5;
+    # How much light there is everywhere, from all sides.
+    KiranDrawAmbient(KiranColor) = 6;
+    # A mesh that throws no shadow.
+    KiranDrawMeshBare(KiranMesh) = 7;
+    # Lines on top of the picture.
+    KiranDrawGizmos(KiranDrawn) = 8;
 }
 
 # Fills everything with this colour.
@@ -11799,8 +11949,8 @@ fn kiran_draw_clear(red: f32, green: f32, blue: f32, solid: f32): KiranDraw {
     return KiranDrawClear(c);
 }
 
-# What a type says to be a renderer. Each frame begins, gets what is to be drawn, and ends. Through a `dyn` it takes an
-# error from everybody, and no 0 for who doesn't ask why (L21).
+# What a type says to be a renderer. Each frame begins, gets what is to be drawn, and ends. Through a `dyn` it takes
+# an error from everybody, and no 0 for who doesn't ask why (L21).
 # rust src/render.rs: Renderer
 trait KiranRenderer {
     # Gets ready to draw.

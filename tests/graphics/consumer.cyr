@@ -1,0 +1,50 @@
+# consumer.cyr — a program in the way of tests/consumer.cyr that draws on a graphics card with the bundles in dist/.
+# It is built by scripts/graphics.sh and shows what is in docs/guides/graphics.md.
+
+include "lib/hisab.cyr"
+include "dist/kiran.cyr"
+include "lib/soorat-gpu-gltf.cyr"
+include "dist/kiran-models.cyr"
+include "dist/kiran-rendering.cyr"
+
+# Shows a red box on blue, and looks at the pixel in the middle and at the one in the corner.
+fn mabda_main(table, card): i64 {
+    wgpu_ffi_init_table(table);
+    if (card == 0) { return 77; }
+    var u, ctx = gpu_context_from_preinit(card);
+    if (ctx == 0) { return 77; }
+    var err: KiranError;
+    var t, world = kiran_world_new(&err);
+    var v = 0;
+    t, v = kiran_stage_start(world, &err);
+    var box = 0;
+    t, box = kiran_spawn(world, &err);
+    var m: KiranModel;
+    kiran_model_shape(&m, KIRAN_SHAPE_BOX);
+    var c: KiranMaterial;
+    memset(&c, 0, sizeof(KiranMaterial));
+    c.color[0] = 1.0;
+    c.color[3] = 1.0;
+    c.roughness = 1.0;
+    t, v = kiran_set(world, box, &m, &err);
+    t, v = kiran_set(world, box, &c, &err);
+    var r: KiranSooratRenderer;
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    if (kiran_soorat_init(&r) == 0) { return 1; }
+    t, v = kiran_soorat_open(&r, ctx, kiran_resource_mut<KiranShelf>(world), 65, 65, &err);
+    if (t == Ok) { t, v = r.renderer_start(&how, &err); }
+    if (t == Ok) { t, v = kiran_stage_draw(world, &r, 65, 65, &err); }
+    if (t == Err) {
+        println(kiran_error_text(&err));
+        return 1;
+    }
+    var pixels: u8[16900];
+    if (gpu_render_target_read(ctx, r.card.target, &pixels, 16900) != 0) { return 1; }
+    var middle = &pixels + 4 * (32 * 65 + 32);
+    if (load8(middle) < 120 || load8(middle + 1) > 60 || load8(&pixels + 2) < load8(&pixels)) { return 1; }
+    kiran_soorat_drop(&r);
+    kiran_world_free(world);
+    println("a red box is drawn");
+    return 0;
+}

@@ -1,0 +1,326 @@
+# models.tcyr — what is read of a model's file: its pieces and where they are, their surfaces and pictures, the bones
+# that bend them, and what can't be read.
+
+include "tests/models/glb.cyr"
+
+var err: *KiranError = 0;
+var model: *KiranModelFile = 0;
+
+# Reads what glb has put together. Returns 1, or 0 with why in `err`.
+fn read(json: cstring): i64 {
+    kiran_model_unload(model);
+    model = _kiran_model_file(0);
+    var n = glb(json);
+    var t, v = kiran_model_read(&glb_bytes, n, str_from("a.glb"), err);
+    if (t == Err) { return 0; }
+    model = _kiran_model_file(v);
+    return 1;
+}
+
+# A triangle in two pieces, of which one is lines; a chain of three nodes with everything that a node can say; one
+# that is mirrored; one that is in no scene; surfaces with all, some and no numbers.
+const PLACES = "{\"asset\":{\"version\":\"2.0\"},\"scene\":1,\"scenes\":[{\"nodes\":[4]},{\"nodes\":[0,3]}],"
+    + "\"nodes\":[{\"children\":[1],\"translation\":[1,2,3],\"rotation\":[0,0.6,0,0.8],\"scale\":[2,2,2]},"
+    + "{\"children\":[2],\"translation\":[0.1,0.2,0.3],\"rotation\":[0.6,0,0,0.8]},"
+    + "{\"mesh\":0,\"scale\":[1,3,0.5],\"translation\":[-4,0,0.7]},"
+    + "{\"mesh\":1,\"matrix\":[2,0,0,0,0,2,0,0,0,0,2,0,5,6,7,1]},{\"mesh\":0}],"
+    + "\"meshes\":[{\"primitives\":[{\"mode\":3,\"attributes\":{\"POSITION\":0}},"
+    + "{\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"indices\":2,\"material\":1}]},"
+    + "{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":1},{\"attributes\":{\"POSITION\":0}}]}],"
+    + "\"materials\":[{\"alphaMode\":\"BLEND\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.1,0.2,0.3,0.4],"
+    + "\"metallicFactor\":0.5,"
+    + "\"roughnessFactor\":0.25,\"baseColorTexture\":{\"index\":1}}},{},"
+    + "{\"pbrMetallicRoughness\":{\"metallicRoughnessTexture\":{\"index\":1},\"roughnessFactor\":1}}],"
+    + "\"textures\":[{},{\"source\":0}],\"images\":[{\"bufferView\":1,\"mimeType\":\"image/png\"}],"
+    + "\"buffers\":[{\"byteLength\":84}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},"
+    + "{\"buffer\":0,\"byteOffset\":78,\"byteLength\":5},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":36},"
+    + "{\"buffer\":0,\"byteOffset\":72,\"byteLength\":6}],"
+    + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[-1,0,"
+    + "-0.5],\"max\":[1,2,0.25]},"
+    + "{\"bufferView\":2,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},"
+    + "{\"bufferView\":3,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"}]}";
+# What its buffer has.
+fn places_data(): i64 {
+    put_three(-1.0, 0.0, 0.0);
+    put_three(1.0, 0.0, -0.5);
+    put_three(0.0, 2.0, 0.25);
+    for (var i = 0; i < 3; i += 1) { put_three(0.0, 0.0, 1.0); }
+    put_u16(0);
+    put_u16(1);
+    put_u16(2);
+    for (var i = 0; i < 6; i += 1) { put_u8(65 + i); }
+    return 0;
+}
+
+# An entity at a place, turned and so large, that hangs on another or on nobody.
+fn spot(w: *KiranWorld, up, x: f64, y: f64, z: f64, turn, a: f64, b: f64, c: f64): i64 {
+    var t, e = kiran_spawn(w, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, f32_from(x), f32_from(y), f32_from(z));
+    kiran_transform_size(&at, f32_from(a), f32_from(b), f32_from(c));
+    at.rotation.w = 1.0;
+    if (turn == 1) { at.rotation.y = f32_from(0.6); }
+    if (turn == 2) { at.rotation.x = f32_from(0.6); }
+    if (turn > 0) { at.rotation.w = f32_from(0.8); }
+    var v = 0;
+    t, v = kiran_set(w, e, &at, err);
+    if (up >= 0) { t, v = kiran_set_parent(w, e, up, err); }
+    return e;
+}
+# Pieces and where they are.
+fn test_places() {
+    test_group("pieces");
+    places_data();
+    var right = read(PLACES);
+    if (right == 0) { println(kiran_error_text(err)); }
+    assert(right == 1 && model.piece_count == 3, "those that are triangles, of what is in the scene");
+    # The same chain in a world, whose places are exact.
+    var t, v = kiran_world_new(err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(v);
+    var a = spot(w, -1, 1.0, 2.0, 3.0, 1, 2.0, 2.0, 2.0);
+    var b = spot(w, a, 0.1, 0.2, 0.3, 2, 1.0, 1.0, 1.0);
+    var c = spot(w, b, -4.0, 0.0, 0.7, 0, 1.0, 3.0, 0.5);
+    t, v = kiran_propagate_transforms(w, err);
+    var p: *KiranPiece = kiran_model_piece(model, 0);
+    assert(memeq(_kiran_piece_place(p), kiran_get<KiranGlobalTransform>(w, c), 64) == 1,
+      "where the whole chain puts it");
+    kiran_world_free(w);
+    assert(p.vertex_count == 3 && p.index_count == 3 && p.surface == 1 && p.skin == -1, "with its normals");
+    assert(p.low[0] == -1.0 && p.low[1] == 0.0 && p.low[2] == -0.5 && p.high[0] == 1.0 && p.high[1] == 2.0
+      && p.high[2] == 0.25, "between its corners");
+    p = kiran_model_piece(model, 1);
+    assert(p.place[0] == 2.0 && p.place[5] == 2.0 && p.place[12] == 5.0 && p.place[13] == 6.0 && p.place[14] == 7.0
+      && p.place[15] == 1.0 && p.place[1] == 0.0, "a matrix is what it says");
+    assert(p.surface == 1 && kiran_model_piece(model, 2).surface == -1, "one without a surface");
+}
+# Surfaces and pictures.
+fn test_surfaces() {
+    test_group("surfaces");
+    var s: *KiranSurface = kiran_model_surface(model, 0);
+    assert(model.surface_count == 3 && s.color[0] == f32_from(0.1) && s.color[3] == f32_from(0.4) && s.metallic == 0.5
+      && s.roughness == 0.25 && s.picture == 0, "all that can be said");
+    s = kiran_model_surface(model, 1);
+    assert(s.color[0] == 1.0 && s.color[3] == 1.0 && s.metallic == 1.0 && s.roughness == 1.0 && s.picture == -1,
+      "and what it is when nothing is said, by the specification");
+    s = kiran_model_surface(model, 2);
+    assert(s.metallic == 0.0 && s.roughness == 1.0, "a picture of how much of a metal it is, which isn't used yet");
+    assert(model.picture_count == 1 && load64(model.pictures + 8) == 5 && load8(load64(model.pictures)) == 65
+      && load8(load64(model.pictures) + 4) == 69, "a picture as its file has it");
+}
+
+# What one can see through, and what is seen from both sides.
+fn test_through() {
+    test_group("what one sees through");
+    leaves_data();
+    var right = read(LEAVES);
+    if (right == 0) { println(kiran_error_text(err)); }
+    var s: *KiranSurface = kiran_model_surface(model, 0);
+    assert(right == 1 && s.through == KIRAN_THROUGH_PARTLY && s.color[3] == 0.5 && s.both == 0, "glass");
+    s = kiran_model_surface(model, 1);
+    assert(s.through == KIRAN_THROUGH_HOLES && s.cut == f32_from(0.45) && s.color[3] == 1.0 && s.both == 1, "leaves");
+    s = kiran_model_surface(model, 2);
+    assert(s.through == KIRAN_THROUGH_NOT && s.color[3] == 1.0, "nothing is glass that doesn't say so");
+    s = kiran_model_surface(model, 3);
+    assert(s.through == KIRAN_THROUGH_PARTLY && s.color[3] == 0.0, "holes without a picture: it isn't there");
+    s = kiran_model_surface(model, 4);
+    assert(s.through == KIRAN_THROUGH_NOT && s.color[3] == 1.0 && s.cut == 0.5, "or it is");
+    var p: *KiranPiece = kiran_model_piece(model, 1);
+    assert(p.vertex_count == 8 && p.index_count == 12 && kiran_model_piece(model, 6).vertex_count == 4,
+      "from both sides there is twice as much");
+    var wrong = 0;
+    for (var i = 0; i < 4; i += 1) {
+        var a: *f32 = _kiran_floats_of(p.vertices + i * sizeof(SrVertex3D));
+        var b: *f32 = _kiran_floats_of(p.vertices + (4 + i) * sizeof(SrVertex3D));
+        for (var c = 0; c < 12; c += 1) {
+            if (c == 4) { if (a[c] != 1.0 || b[c] != -1.0) { wrong = wrong + 1; } }
+            elif (a[c] != b[c]) { wrong = wrong + 1; }
+        }
+    }
+    assert(wrong == 0, "the same corners, whose normals point the other way");
+    for (var i = 0; i < 6; i += 3) {
+        if (load32(p.indices + 24 + 4 * i) != 4 + load32(p.indices + 4 * i)) { wrong = wrong + 1; }
+        if (load32(p.indices + 28 + 4 * i) != 4 + load32(p.indices + 8 + 4 * i)) { wrong = wrong + 1; }
+        if (load32(p.indices + 32 + 4 * i) != 4 + load32(p.indices + 4 + 4 * i)) { wrong = wrong + 1; }
+    }
+    assert(wrong == 0, "around the other way");
+}
+# A figure that is seen from both sides: the bones of its other side are the same.
+fn test_both_bones() {
+    var json: u8[4096];
+    var t: KiranText;
+    _kiran_text_begin(&t, &json, 4096);
+    var at = str_index_of_cstr(str_from(BONES), "\"indices\":3");
+    _kiran_text_bytes(&t, BONES, at);
+    _kiran_text_cstr(&t, "\"material\":0,");
+    var end = str_index_of_cstr(str_from(BONES), "\"animations\"");
+    _kiran_text_bytes(&t, BONES + at, end - at);
+    _kiran_text_cstr(&t, "\"materials\":[{\"doubleSided\":true}],");
+    _kiran_text_cstr(&t, BONES + end);
+    bones_data();
+    var right = read(&json);
+    if (right == 0) { println(kiran_error_text(err)); }
+    var p: *KiranPiece = kiran_model_piece(model, 0);
+    assert(right == 1 && p.vertex_count == 6 && p.skin == 0 && memeq(p.joints, p.joints + 24, 24) == 1
+      && memeq(p.weights, p.weights + 48, 48) == 1, "and so are their weights");
+}
+
+# Bones and weights.
+fn test_bones() {
+    test_group("bones");
+    bones_data();
+    var right = read(BONES);
+    if (right == 0) { println(kiran_error_text(err)); }
+    assert(right == 1 && model.skeleton_count == 1 && kiran_model_bones(model, 0) == 2 && model.clip_count == 1,
+      "two bones and a movement");
+    var p: *KiranPiece = kiran_model_piece(model, 0);
+    assert(p.skin == 0 && p.place[12] == 0.0 && p.place[0] == 1.0, "a piece that bones bend has no place of its own");
+    var w: *f32 = _kiran_floats_of(p.weights);
+    assert(w[0] == f32_from(153.0 / 255.0) && w[1] == f32_from(102.0 / 255.0) && w[4] == 1.0 && w[5] == 0.0
+      && w[8] == f32_from(204.0 / 255.0), "how much of each, in the order of the triangles");
+    assert(load16(p.joints) == 0 && load16(p.joints + 2) == 1, "and which");
+    var above = load64(model.above);
+    assert(load64(above) != 0 && load64(above + 8) == 0, "what the first hangs on is no bone");
+    var m: *f32 = _kiran_floats_of(load64(above));
+    assert(m[0] == 2.0 && m[14] == 1.0, "and is where it is");
+}
+
+# Whether the last file was refused with this at the end of why.
+fn refused(json: cstring, why: cstring): i64 {
+    if (read(json) == 1) { return 0; }
+    var said: Str = str_from(kiran_error_text(err));
+    if (str_starts_with(said, str_from("a.glb: this is no model that can be read: ")) == 1
+      && str_contains(said, str_from(why)) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+# What can't be read, and what has nothing in it.
+fn test_wrong() {
+    test_group("what is no model");
+    assert(refused("{", "JSON") == 1 || refused("{", "") == 1, "no JSON");
+    assert(refused("{\"asset\":{\"version\":\"1.0\"}}", "") == 1, "an old one");
+    var n = glb("{\"asset\":{\"version\":\"2.0\"}}");
+    var t, v = kiran_model_read(&glb_bytes, n - 1, str_from("a.glb"), err);
+    assert(t == Err && v == KIRAN_ERR_FILE, "one that ends too soon");
+    t, v = kiran_model_read(&glb_bytes, 0, str_from("a.glb"), err);
+    assert(t == Err, "nothing");
+    assert(read("{\"asset\":{\"version\":\"2.0\"}}") == 1 && model.piece_count == 0 && model.surface_count == 0,
+      "one that has nothing in it is a model of nothing");
+    t, v = kiran_model_load(str_from("tests/models/nothing.glb"), err);
+    assert(t == Err && v == KIRAN_ERR_FILE, "a file that there isn't");
+    t, v = kiran_model_load(str_from("../a.glb"), err);
+    assert(t == Err && v == KIRAN_ERR_FILE, "or that is outside");
+    t, v = kiran_model_load(str_from("tests/models/test.cyml"), err);
+    assert(t == Err && v == KIRAN_ERR_FILE, "or another kind of file");
+    # Nodes without a scene, and a scene that names none.
+    places_data();
+    assert(read("{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":"
+        + "[{\"attributes\":{\"POSITION\":0}}]}],\"buffers\":[{\"byteLength\":84}],\"bufferViews\":[{\"buffer\":0,"
+        + "\"byteLength\":36}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+        + "\"min\":[-1,0,-0.5],\"max\":[1,2,0.25]}]}") == 1 && model.piece_count == 0, "a scene with nothing in it");
+    places_data();
+    assert(read("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":"
+        + "[{\"attributes\":{\"POSITION\":0}}]}],\"buffers\":[{\"byteLength\":84}],\"bufferViews\":[{\"buffer\":0,"
+        + "\"byteLength\":36}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+        + "\"min\":[-1,0,-0.5],\"max\":[1,2,0.25]}]}") == 1 && model.piece_count == 1, "no scene at all: everything");
+}
+
+# The simple shapes.
+fn test_shapes() {
+    test_group("simple shapes");
+    for (var shape = KIRAN_SHAPE_BOX; shape <= KIRAN_SHAPE_PLANE; shape += 1) {
+        var t, v = kiran_model_simple(shape, err);
+        var m: *KiranModelFile = _kiran_model_file(v);
+        var p: *KiranPiece = kiran_model_piece(m, 0);
+        var high: f32 = 0.5;
+        if (shape == KIRAN_SHAPE_PLANE) { high = 0.0; }
+        assert(t == Ok && m.piece_count == 1 && p.low[0] == -0.5 && p.high[0] == 0.5 && p.low[2] == -0.5
+          && p.high[2] == 0.5 && p.high[1] == high && p.surface == -1 && p.skin == -1 && p.index_count % 3 == 0,
+          "one metre large, around its middle");
+        # Every triangle is seen from outside: its corners go around against the clock.
+        var wrong = 0;
+        for (var i = 0; i < p.index_count; i += 3) {
+            var a: *f32 = _kiran_floats_of(p.vertices + sizeof(SrVertex3D) * load32(p.indices + 4 * i));
+            var b: *f32 = _kiran_floats_of(p.vertices + sizeof(SrVertex3D) * load32(p.indices + 4 * i + 4));
+            var c: *f32 = _kiran_floats_of(p.vertices + sizeof(SrVertex3D) * load32(p.indices + 4 * i + 8));
+            var e: f64[6];
+            for (var k = 0; k < 3; k += 1) {
+                e[k] = f32_to(b[k]) - f32_to(a[k]);
+                e[3 + k] = f32_to(c[k]) - f32_to(a[k]);
+            }
+            var out: f64 = (e[1] * e[5] - e[2] * e[4]) * f32_to(a[3]) + (e[2] * e[3] - e[0] * e[5]) * f32_to(a[4])
+            + (e[0] * e[4] - e[1] * e[3]) * f32_to(a[5]);
+            if (out < 0.0) { wrong = wrong + 1; }
+        }
+        assert(wrong == 0, "and seen from outside");
+        kiran_model_unload(m);
+    }
+    var t, v = kiran_model_simple(KIRAN_SHAPE_NONE, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "no shape is none");
+    t, v = kiran_model_simple(5, err);
+    assert(t == Err, "nor is one that there isn't");
+}
+
+# A model's memory, which ends somewhere.
+fn test_limit() {
+    test_group("a model's memory");
+    var t, v = kiran_model_simple(KIRAN_SHAPE_PLANE, err);
+    var m: *KiranModelFile = _kiran_model_file(v);
+    var al = _kiran_model_memory(m);
+    var p = alloc_via(al, 16);
+    store64(p, 11);
+    store64(p + 8, 12);
+    var q = realloc_via(al, p, 16, 100);
+    assert(t == Ok && q != 0 && q != p && load64(q) == 11 && load64(q + 8) == 12,
+      "a larger piece has what was in the smaller");
+    q = realloc_via(al, p, 16, 8);
+    assert(q != 0 && load64(q) == 11, "and a smaller one what fits");
+    var left = m.limit[6];
+    assert(alloc_via(al, left + 1) == 0 && m.limit[6] == left && alloc_via(al, -1) == 0, "none that is too large");
+    m.limit[6] = 24;
+    assert(alloc_via(al, 24) != 0 && alloc_via(al, 8) == 0 && realloc_via(al, p, 16, 32) == 0, "nor any at the end");
+    kiran_model_unload(m);
+}
+
+# Without memory there is no model, and nothing is left behind.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var got = 0;
+    var n = 0;
+    while (got == 0 && n < 100) {
+        bones_data();
+        fl_fail_after(n);
+        got = read(BONES);
+        fl_fail_after(-1);
+        n = n + 1;
+    }
+    assert(got == 1 && n > 1, "none, and then one");
+    # A file that says more than it has: a hundred million corners of nothing.
+    assert(refused("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":"
+        + "[{\"attributes\":{\"POSITION\":0}}]}],"
+        + "\"accessors\":[{\"componentType\":5126,\"count\":100000000,\"type\":\"VEC3\","
+        + "\"min\":[0,0,0],\"max\":[0,0,0]}]}", "too large") == 1, "one that would take all memory");
+    kiran_model_unload(model);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    sakshi_set_level(SK_ERROR);                            # soorat warns of a piece of lines, with the time
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_places();
+    test_surfaces();
+    test_through();
+    test_both_bones();
+    test_bones();
+    test_wrong();
+    test_shapes();
+    test_limit();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

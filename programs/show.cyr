@@ -1,0 +1,236 @@
+# show.cyr — `kiran-show`: looks at a level, or at a model. It is a program of its own and in no bundle, as it needs a
+# graphics card and is put together by scripts/graphics.sh, with mabda's starter and its library.
+#
+#     kiran-show levels/one.toml                       in a window, on a Wayland desktop
+#     kiran-show levels/one.toml --picture one.png     into a picture, without any screen
+#     kiran-show models/stool.glb --picture stool.png
+#
+# There is nothing to press or to click: it only shows. The window ends when it is closed. What plays in a figure
+# plays, the first movement of its file; nothing else moves, and nothing is heard. From a level without a camera one
+# sees all there is, from a camera that goes around it.
+#
+# It ends with 0, 1 when something can't be loaded or drawn, and 2 for a wrong command line.
+
+# What it was told to do.
+struct KiranShow { file: cstring; picture: cstring; width; height; time: f64; }
+
+# Writes a text to the screen, or to where mistakes go.
+fn _kiran_show_say(to, text: cstring): i64 { return file_write(to, text, strlen(text)); }
+
+# Says what is wrong, with what it is about, or 0. Returns `code`.
+fn _kiran_show_fails(what: cstring, about: cstring, code): i64 {
+    _kiran_show_say(2, "kiran-show: ");
+    _kiran_show_say(2, what);
+    if (about != 0) { _kiran_show_say(2, about); }
+    _kiran_show_say(2, "\n");
+    return code;
+}
+# Says how it is used. Returns `code`.
+fn _kiran_show_usage(to, code): i64 {
+    _kiran_show_say(to, "usage: kiran-show FILE [--picture FILE.png] [--size 1280x720] [--time SECONDS]\n"
+      + "FILE is a level, in CYML or TOML, or a model, a .glb or .gltf file\n"
+      + "without --picture it is shown in a window, on a Wayland desktop\n");
+    return code;
+}
+
+# Reads a whole number at p. Returns where it ends, or 0 when there is none.
+fn _kiran_show_whole(p, out: *i64): i64 {
+    var n = 0;
+    var from = p;
+    while (load8(p) >= 48 && load8(p) < 58 && p - from < 5) {
+        n = 10 * n + load8(p) - 48;
+        p = p + 1;
+    }
+    out[0] = n;
+    if (p == from) { return 0; }
+    return p;
+}
+# Reads the command line. Returns -1, or the code to end with.
+fn _kiran_show_told(s: *KiranShow): i64 {
+    memset(s, 0, sizeof(KiranShow));
+    s.width = 1280;
+    s.height = 720;
+    var words = alloc(8 * argc() + 8);
+    var f = flags_new();
+    if (words == 0 || f == 0) { return _kiran_show_fails("out of memory", 0, 1); }
+    for (var i = 0; i < argc(); i += 1) { store64(words + 8 * i, argv(i)); }
+    var help = flags_add_bool(f, 104, "help", 0, 0);
+    var picture = flags_add_str(f, 112, "picture", 0, 0);
+    var size = flags_add_str(f, 115, "size", 0, 0);
+    var time = flags_add_str(f, 116, "time", 0, 0);
+    if (flags_parse(f, argc(), words) != 0) {
+        _kiran_show_fails("this isn't understood: ", flags_error_arg(f), 2);
+        return _kiran_show_usage(2, 2);
+    }
+    if (flags_get_bool(f, help) == 1) { return _kiran_show_usage(1, 0); }
+    if (flags_positional_count(f) != 1) { return _kiran_show_usage(2, 2); }
+    s.file = flags_positional(f, 0);
+    s.picture = flags_get_str(f, picture);
+    var how: cstring = flags_get_str(f, size);
+    if (how != 0) {
+        var wide: i64[1];
+        var high: i64[1];
+        var p = _kiran_show_whole(how, &wide);
+        if (p != 0 && load8(p) == 120) { p = _kiran_show_whole(p + 1, &high); } else { p = 0; }
+        if (p == 0 || load8(p) != 0 || wide[0] < 1 || high[0] < 1 || wide[0] > 8192 || high[0] > 8192) {
+            return _kiran_show_fails("a size is like 1280x720, up to 8192 each way, and not ", how, 2);
+        }
+        s.width = wide[0];
+        s.height = high[0];
+    }
+    how = flags_get_str(f, time);
+    if (how != 0) {
+        var x: i64[1];
+        if (f64_parse_ok(how, &x) == 0) {
+            return _kiran_show_fails("this is no number of seconds: ", how, 2);
+        }
+        s.time = _kiran_f64_of(x[0]);
+    }
+    return -1;
+}
+
+# Whether a file is a model, by the end of its name.
+#must_use
+fn _kiran_show_is_model(path: cstring): i64 {
+    var s: Str = str_from(path);
+    return str_ends_with(s, str_from(".glb")) | str_ends_with(s, str_from(".gltf"));
+}
+# Puts what there is to show into a world. `Ok`, or `Err` with what is wrong with it.
+fn _kiran_show_load(w: *KiranWorld, s: *KiranShow, err: *KiranError): Result {
+    if (_kiran_show_is_model(s.file) == 0) {
+        var scene = kiran_scene_load_file(s.file, err)?;
+        var t, v = kiran_scene_spawn(w, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+        kiran_scene_free(scene);
+        if (t == Err) { return Err(v); }
+    } else {
+        # That it can't be read is said here, and not only in the log.
+        var file = kiran_model_load(str_from(s.file), err)?;
+        kiran_model_unload(_kiran_model_file(file));
+        var one = kiran_spawn(w, err)?;
+        var m: KiranModel;
+        if (kiran_model_init(&m, str_from(s.file)) == 0) { return _kiran_fail_memory(err); }
+        kiran_set(w, one, &m, err)?;
+    }
+    # Whoever can move does: the first movement of their file.
+    var q: KiranQuery;
+    kiran_query<KiranModel>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var a: KiranAnimState;
+        kiran_anim_init(&a);
+        kiran_anim_add(&a, "first", 0, err)?;
+        kiran_set(w, q.entity, &a, err)?;
+    }
+    return Ok(0);
+}
+# Lets time go on for all who move.
+fn _kiran_show_tick(w: *KiranWorld, seconds: f64): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranAnimState>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        kiran_anim_tick(kiran_query_get<KiranAnimState>(&q), f32_from(seconds));
+    }
+    return 0;
+}
+
+# Whether a level has a camera of its own.
+#must_use
+fn _kiran_show_has_camera(w: *KiranWorld): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranView>(w, &q);
+    return kiran_query_next(&q);
+}
+# Puts a camera into the world that sees all of it, `turn` radians around it.
+fn _kiran_show_around(w: *KiranWorld, s: *KiranShow, turn: f64, err: *KiranError): Result {
+    var c: KiranCamera;
+    kiran_stage_see_all(w, s.width, s.height, &c, err)?;
+    var x: f64 = f32_to(c.position.x) - f32_to(c.target.x);
+    var z: f64 = f32_to(c.position.z) - f32_to(c.target.z);
+    var sine: f64 = f64_sin(turn);
+    var cosine: f64 = f64_cos(turn);
+    c.position.x = f32_from(f32_to(c.target.x) + x * cosine + z * sine);
+    c.position.z = f32_from(f32_to(c.target.z) + z * cosine - x * sine);
+    return kiran_set_resource(w, &c, err);
+}
+
+# Draws one picture and writes it.
+fn _kiran_show_picture(w: *KiranWorld, r: *KiranSooratRenderer, ctx, s: *KiranShow, err: *KiranError): Result {
+    kiran_soorat_open(r, ctx, kiran_resource_mut<KiranShelf>(w), s.width, s.height, err)?;
+    _kiran_show_tick(w, s.time);
+    if (_kiran_show_has_camera(w) == 0) { _kiran_show_around(w, s, 0.0, err)?; }
+    kiran_stage_draw(w, r, s.width, s.height, err)?;
+    return kiran_soorat_save(r, s.picture, err);
+}
+
+# Fails with what mabda's window client says.
+fn _kiran_show_no_window(err: *KiranError): Result {
+    var why: cstring = wlc_reason();
+    if (why == 0) { why = "nobody says why"; }
+    return _kiran_fail_about(err, KIRAN_ERR_RENDER, "there is no window to be had: ", why, strlen(why));
+}
+# Takes over how large the window is.
+fn _kiran_show_size(s: *KiranShow, surface): i64 {
+    var wide: i64[1];
+    var high: i64[1];
+    wlc_window_size(surface, &wide, &high);
+    s.width = wide[0];
+    s.height = high[0];
+    return 0;
+}
+# Shows it in a window until that is closed.
+fn _kiran_show_window(w: *KiranWorld, r: *KiranSooratRenderer, ctx, s: *KiranShow, err: *KiranError): Result {
+    if (wlc_connect() < 1) { return _kiran_show_no_window(err); }
+    var surface = wlc_window_new("Kiran", s.width, s.height);
+    if (surface == 0) { return _kiran_show_no_window(err); }
+    _kiran_show_size(s, surface);
+    var how: SrWindowConfig;
+    SrWindowConfig_new("Kiran", 5, s.width, s.height, &how);
+    var t, window = SrWindow_new_with_gpu(ctx, wlc_display(), wlc_window_surface(surface), s.width, s.height, &how);
+    if (is_ok(t) == 0) { return _kiran_fail(err, KIRAN_ERR_RENDER, "the graphics card can't draw into this window"); }
+    kiran_soorat_open_window(r, ctx, kiran_resource_mut<KiranShelf>(w), window, err)?;
+    var own = _kiran_show_has_camera(w);
+    var from = clock_now_ns();
+    var last: f64 = 0.0;
+    while (wlc_window_closed(surface) == 0) {
+        var now: f64 = f64_from(clock_now_ns() - from) / 1000000000.0;
+        _kiran_show_tick(w, now - last);
+        last = now;
+        _kiran_show_size(s, surface);
+        kiran_soorat_resize(r, s.width, s.height, err)?;
+        if (own == 0) { _kiran_show_around(w, s, now * 0.2, err)?; }
+        kiran_stage_draw(w, r, s.width, s.height, err)?;
+        wlc_pump();
+    }
+    kiran_soorat_close(r);
+    SrWindow_drop(window);
+    wlc_window_destroy(surface);
+    wlc_disconnect();
+    return Ok(0);
+}
+
+# What mabda's starter calls: with the functions of its library, and the graphics card, or 0 when there is none.
+fn mabda_main(table, card): i64 {
+    args_init();
+    var s: KiranShow;
+    var code = _kiran_show_told(&s);
+    if (code >= 0) { return code; }
+    wgpu_ffi_init_table(table);
+    if (card == 0) { return _kiran_show_fails("there is no graphics card", 0, 1); }
+    var u, ctx = gpu_context_from_preinit(card);
+    if (ctx == 0) { return _kiran_show_fails("the graphics card can't be used", 0, 1); }
+    var err: KiranError;
+    var r: KiranSooratRenderer;
+    var config: KiranRenderConfig;
+    var t, v = kiran_world_new(&err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(v);
+    if (t == Ok) { t, v = kiran_stage_start(w, &err); }
+    if (t == Ok) { t, v = _kiran_show_load(w, &s, &err); }
+    if (kiran_soorat_init(&r) == 0) { return _kiran_show_fails("out of memory", 0, 1); }
+    kiran_render_config_init(&config);
+    if (t == Ok) { t, v = r.renderer_start(&config, &err); }
+    if (t == Ok && s.picture != 0) { t, v = _kiran_show_picture(w, &r, ctx, &s, &err); }
+    elif (t == Ok) { t, v = _kiran_show_window(w, &r, ctx, &s, &err); }
+    kiran_soorat_drop(&r);
+    kiran_world_free(w);
+    if (t == Ok) { return 0; }
+    return _kiran_show_fails(kiran_error_text(&err), 0, 1);
+}

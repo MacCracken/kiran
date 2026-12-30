@@ -40,6 +40,13 @@ fn piece(i): cstring {
         14 => { return "tags = [\"a\", \"b\"]\n"; }
         15 => { return "主人公 walks.\n"; }
         16 => { return "text = \"\"\"a\n[[entries]]\n---\nb\"\"\"\n"; }
+        17 => {
+            return "light = { of = \"sun\", color = [1, 1e300, 0.1], intensity = 1.0000000596046447753906250000001 }\n";
+        }
+        18 => { return "light = { of = \"moon\", angle = 200 }\nlight_intensity = 2\n"; }
+        19 => { return "model = { shape = \"ball\", shadow = false }\ncamera = { fov = 1e300, near = 0 }\n"; }
+        20 => { return "model = { source = \"a.glb\" }\npicture = { source = \"p.png\", size = [0, -1] }\n"; }
+        21 => { return "film = { source = \"f\", looping = true }\n"; }
         _ => { return "\n"; }
     }
     return "";
@@ -70,7 +77,7 @@ fn file(format): Str {
             if (below(3) == 0) { letter(sb, "id"); }
         }
         var more = below(4);
-        for (var k = 0; k < more; k += 1) { str_builder_add_cstr(sb, piece(below(18))); }
+        for (var k = 0; k < more; k += 1) { str_builder_add_cstr(sb, piece(below(23))); }
     }
     return str_builder_build(sb);
 }
@@ -87,6 +94,7 @@ fn spawn(s: *KiranSceneDef): i64 {
     var w: *KiranWorld = _kiran_world(v);
     kiran_scene_handle(w, KIRAN_SCENE_SOUND, &handle, 0);
     kiran_scene_handle(w, KIRAN_SCENE_PHYSICS, &handle, 0);
+    kiran_scene_handle(w, KIRAN_SCENE_MODEL, &handle, 0);
     var u, up = kiran_spawn(w, 0);
     if (below(2) == 0) { up = KIRAN_ENTITY_NONE; }
     for (var again = 0; again < 2; again += 1) {

@@ -1,0 +1,257 @@
+# models.fcyr — models with random bytes in them, in their JSON, among their numbers and in their pictures, and cut
+# off anywhere, that are shown, moved, painted, hidden and swapped, with too little memory at times. What must hold at
+# all times: a file is read or refused, every triangle has corners that there are, every number of a mesh, a surface
+# and a picture that a renderer is told is on the shelf, whoever isn't shown any more leaves nothing behind, and a
+# file is read the same way each time.
+
+include "tests/models/glb.cyr"
+
+const ROUNDS = 6000;
+const MOST = 5;                                            # entities
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var told: *KiranNullRenderer = 0;
+var wrong = 0;                                             # what must not be, and was
+var good = 0;                                              # how many files could be read
+var bad = 0;                                               # and how many not
+var shown = 0;                                             # how many meshes were drawn
+var starved = 0;                                           # how many frames had too little memory
+
+# Whether this world has too little memory at times. UPSTREAM(L55) — soorat works out where bones are without any
+# error when they are far apart, and without memory for that it crashes. So a world that is poor has nobody with bones
+# here; those of stage.tcyr are close together, and can be.
+var poor = 0;
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+var path: u8[64];
+# The file of entity k.
+fn file_of(k): cstring {
+    var t: KiranText;
+    _kiran_text_begin(&t, &path, 64);
+    _kiran_text_cstr(&t, "build/fuzz-model-");
+    _kiran_text_int(&t, sys_getpid());
+    _kiran_text_cstr(&t, "-");
+    _kiran_text_int(&t, k);
+    _kiran_text_cstr(&t, ".glb");
+    return &path;
+}
+# Puts another number for one that stands in the JSON at p or behind it.
+fn renumber(p, end): i64 {
+    while (p < end && (load8(p) < 48 || load8(p) > 57)) { p = p + 1; }
+    if (p >= end) { return 0; }
+    match below(6) {
+        0 => { store8(p, 48 + below(10)); }
+        1 => { store8(p, 45); }
+        2 => { store8(p, 57); }
+        3 => { store8(p, 48); }
+        4 => { store8(p, 101); }
+        _ => { store8(p, 46); }
+    }
+    return 1;
+}
+# Makes a file for entity k in glb_bytes, of one of two that are whole: with up to a few bytes of it that are others,
+# and at times cut off. Returns how long it is.
+fn model_for(k): i64 {
+    var n = 0;
+    if (poor == 0 && below(3) != 0) {
+        bones_data();
+        n = glb(BONES);
+    } else {
+        leaves_data();
+        n = glb(LEAVES);
+    }
+    var text = &glb_bytes + 20;
+    var long = load32(&glb_bytes + 12);
+    for (var i = below(4) * below(3); i > 0; i = i - 1) {
+        match below(5) {
+            0 => { renumber(text + below(long), text + long); }
+            1 => { renumber(text + below(long), text + long); }
+            2 => { store8(text + long + below(n - 20 - long), below(256)); }
+            3 => {
+                var at = text + long + below(n - 20 - long) / 4 * 4;
+                if (at + 4 <= &glb_bytes + n) { store32(at, below(2) * 0x7FC00000 | below(4294967296)); }
+            }
+            _ => { if (below(6) == 0) { store8(&glb_bytes + below(n), below(256)); } }
+        }
+    }
+    if (below(20) == 0) { n = below(n); }
+    return n;
+}
+
+# Looks at all that a file has. Returns something that sums it up.
+fn look_at(m: *KiranModelFile): i64 {
+    var sum = m.piece_count;
+    for (var i = 0; i < m.piece_count; i += 1) {
+        var p: *KiranPiece = kiran_model_piece(m, i);
+        for (var k = 0; k < p.index_count; k += 1) {
+            if (load32(p.indices + 4 * k) >= p.vertex_count) { wrong = wrong + 1; }
+        }
+        for (var k = 0; k < p.vertex_count * sizeof(SrVertex3D); k += 8) {
+            sum = hash_u64(sum ^ load64(p.vertices + k));
+        }
+        if (p.surface < -1 || p.surface >= m.surface_count) { wrong = wrong + 1; }
+        if (p.skin < -1 || p.skin >= m.skeleton_count) { wrong = wrong + 1; }
+        for (var k = 0; p.skin >= 0 && k < 4 * p.vertex_count; k += 1) {
+            if (load16(p.joints + 2 * k) >= kiran_model_bones(m, p.skin)) { wrong = wrong + 1; }
+        }
+    }
+    for (var i = 0; i < m.surface_count; i += 1) {
+        var s: *KiranSurface = kiran_model_surface(m, i);
+        if (s.picture >= m.picture_count || (s.through == KIRAN_THROUGH_NOT && s.color[3] != 1.0)) {
+            wrong = wrong + 1;
+        }
+    }
+    return sum;
+}
+# Reads a file twice.
+fn read_twice(n): i64 {
+    var sums: i64[2];
+    for (var i = 0; i < 2; i += 1) {
+        sums[i] = 0;
+        var t, v = kiran_model_read(&glb_bytes, n, str_from("a.glb"), err);
+        if (t == Err) {
+            if (v != KIRAN_ERR_FILE) { wrong = wrong + 1; }
+            continue;
+        }
+        sums[i] = look_at(_kiran_model_file(v));
+        kiran_model_unload(_kiran_model_file(v));
+    }
+    if (sums[0] != sums[1]) { wrong = wrong + 1; }
+    if (sums[0] == 0) { bad = bad + 1; } else { good = good + 1; }
+    return 0;
+}
+
+# Whether what the renderer was told is there.
+fn check(): i64 {
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    for (var i = 0; i < told.count; i += 1) {
+        match *kiran_null_renderer_draw(told, i) {
+            KiranDrawMesh(m) => {
+                shown = shown + 1;
+                var s: *KiranShelfMesh = kiran_shelf_mesh(shelf, m.mesh_id);
+                if (s == 0 || s.vertices == 0) { wrong = wrong + 1; }
+                if (m.material_id < 0 || m.material_id > shelf.surface_count) { wrong = wrong + 1; }
+                var p: *KiranShelfSurface = kiran_shelf_surface(shelf, m.material_id);
+                if (p != 0 && (p.picture < 0 || p.picture > vec_len(shelf.pictures))) { wrong = wrong + 1; }
+            }
+            _ => { }
+        }
+    }
+    return 0;
+}
+
+# Something happens to an entity.
+fn act(e, k): i64 {
+    var m: *KiranModel = kiran_get<KiranModel>(world, e);
+    if (m == 0) { return 0; }
+    var t = Ok;
+    var v = 0;
+    match below(5) {
+        0 => { m.visible = m.visible == false; }
+        1 => {
+            var s: KiranAnimState;
+            kiran_anim_init(&s);
+            t, v = kiran_anim_add(&s, "one", below(3), err);
+            t, v = kiran_set(world, e, &s, err);
+        }
+        2 => {
+            var c: KiranMaterial;
+            memset(&c, 0, sizeof(KiranMaterial));
+            c.color[3] = f32_from(f64_from(below(3)) / 2.0);
+            t, v = kiran_set(world, e, &c, err);
+        }
+        3 => { t, v = kiran_despawn(world, e, err); }
+        _ => {
+            var next: KiranModel;
+            if (kiran_model_init(&next, str_from(file_of(below(MOST)))) == 1) {
+                t, v = kiran_set(world, e, &next, err);
+            }
+        }
+    }
+    return t == Ok;
+}
+# A world with an entity for each of the files, for some frames.
+fn play(): i64 {
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    t, w = kiran_stage_start(world, err);
+    var who: i64[MOST];
+    poor = below(4) == 0;
+    for (var k = 0; k < MOST; k += 1) {
+        var n = model_for(k);
+        read_twice(n);
+        file_write_all(file_of(k), &glb_bytes, n);
+        t, w = kiran_spawn(world, err);
+        who[k] = w;
+        var m: KiranModel;
+        if (kiran_model_init(&m, str_from(file_of(k))) == 1) { t, w = kiran_set(world, who[k], &m, err); }
+    }
+    for (var frame = 0; frame < 6; frame += 1) {
+        var k = below(MOST);
+        act(who[k], k);
+        var q: KiranQuery;
+        kiran_query<KiranAnimState>(world, &q);
+        while (kiran_query_next(&q) == 1) { kiran_anim_tick(kiran_query_get<KiranAnimState>(&q), 0.1); }
+        if (poor == 1 && below(2) == 0) { fl_fail_after(below(60)); }
+        var u, v = kiran_stage_draw(world, told, 64, 64, err);
+        fl_fail_after(-1);
+        if (u == Ok) { check(); } else {
+            starved = starved + 1;
+            if (v != KIRAN_ERR_OUT_OF_MEMORY) { wrong = wrong + 1; }
+        }
+        var c: KiranCamera;
+        u, v = kiran_stage_see_all(world, 64, 64, &c, err);
+        if (u == Err || f64_is_finite(f32_to(c.position.x)) == 0) { wrong = wrong + 1; }
+    }
+    # Nobody is left, and so there is nobody who is bent.
+    for (var k = 0; k < MOST; k += 1) { t, w = kiran_despawn(world, who[k], err); }
+    t, w = kiran_stage_draw(world, told, 64, 64, err);
+    if (t == Err || vec_len(kiran_resource<KiranStage>(world).figures) != 0) { wrong = wrong + 1; }
+    kiran_world_free(world);
+    for (var k = 0; k < MOST; k += 1) { xunlink(file_of(k)); }
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    sakshi_set_level(SK_FATAL);
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    told = _kiran_as<KiranNullRenderer>(alloc(sizeof(KiranNullRenderer)));
+    kiran_null_renderer_init(told);
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    var t, v = told.renderer_start(&how, err);
+    var live = 0;
+    for (var i = 0; i < ROUNDS / 40; i += 1) {
+        play();
+        # The libraries keep some of their tables from the first time on.
+        if (i == ROUNDS / 80) { live = fl_live_count(); }
+        if (i > ROUNDS / 80 && fl_live_count() != live) { wrong = wrong + 1; }
+    }
+    kiran_null_renderer_drop(told);
+    assert_eq(wrong, 0, "nothing that must not be");
+    assert(good > ROUNDS / 40 && bad > ROUNDS / 80 && shown > ROUNDS && starved > 0, "some of everything");
+    fmt_int(good);
+    print(" good files, ", 13);
+    fmt_int(bad);
+    print(" bad ones, ", 11);
+    fmt_int(shown);
+    print(" meshes, ", 9);
+    fmt_int(starved);
+    println(" frames without memory");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

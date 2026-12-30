@@ -207,6 +207,34 @@ tag = "2.4.0"
 modules = ["dist/prani.cyr"]
 optional = true
 
+# Models: what a glTF file has of shapes, surfaces, bones and movements. This bundle needs no graphics card, and works on
+# every target.
+[deps.soorat]
+git = "https://github.com/MacCracken/soorat.git"
+tag = "2.1.1"
+modules = ["dist/soorat-gltf.cyr"]
+optional = true
+
+# The same with all that draws on a graphics card, on Linux. A program has one of the two.
+[deps.soorat-gpu]
+git = "https://github.com/MacCracken/soorat.git"
+tag = "2.1.1"
+modules = ["dist/soorat-gpu-gltf.cyr"]
+optional = true
+
+# What soorat draws through, and what reads its pictures. Their versions are those that soorat names.
+[deps.mabda]
+git = "https://github.com/MacCracken/mabda.git"
+tag = "4.5.4"
+modules = ["dist/mabda.cyr", "dist/mabda-wlclient.cyr"]
+optional = true
+
+[deps.chitra]
+git = "https://github.com/MacCracken/chitra.git"
+tag = "1.4.2"
+modules = ["dist/chitra.cyr"]
+optional = true
+
 [features]
 default = []
 physics = ["impetus"]
@@ -216,6 +244,8 @@ navigation = ["raasta"]
 audio = ["abaco", "dhvani", "naad", "goonj", "garjan", "ghurni", "sankoch", "shravan"]
 voice = ["abaco", "dhvani", "naad", "goonj", "svara", "varna", "shabdakosh", "shabda", "prani"]
 media = ["abaco", "dhvani", "sankoch", "shravan"]
+models = ["soorat"]
+rendering = ["soorat", "soorat-gpu", "mabda", "chitra", "sankoch"]
 
 # dist/kiran.cyr, the core (§4.1): its modules in dependency order, and no src/ file includes another. `cyrius distlib --all`
 # writes it and the others. The other bundles follow as [lib.<name>] with their milestones.
@@ -365,6 +395,26 @@ modules = [
     "src/media.cyr",
     "src/film_sound.cyr",
     "src/films.cyr",
+]
+
+# dist/kiran-models.cyr: what is seen of a world, for every renderer: models, figures that move, pictures. It goes behind
+# soorat-gltf.cyr or soorat-gpu-gltf.cyr, sankoch-zlib.cyr and chitra.cyr, and needs no graphics card.
+[lib.models]
+modules = [
+    "src/looks.cyr",
+    "src/models.cyr",
+    "src/figures.cyr",
+    "src/shelf.cyr",
+    "src/stage.cyr",
+]
+
+# dist/kiran-rendering.cyr: the renderer for a graphics card, on Linux. It goes behind soorat-gpu-gltf.cyr and
+# kiran-models.cyr, in a program that scripts/graphics.sh or the like puts together.
+[lib.rendering]
+modules = [
+    "src/reflections.cyr",
+    "src/soorat.cyr",
+    "src/card.cyr",
 ]
 
 # dist/kiran-audio-bodies.cyr: collisions that are heard. It goes behind kiran-audio.cyr and one of the bundles for physics.

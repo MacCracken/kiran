@@ -45,7 +45,13 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 29 | Does the front of a directional sound turn along with its entity (C91)? | 2026-12-30: yes. 1.1.0 keeps it fixed in the world |
 | 30 | How does a voice with a free name sound, such as "guard"? (7.3) | 2026-12-30: each name varies the voice a little, always the same way, and `of` says who speaks: `male`, `female` or `child`. A voice that the game registers under a name wins |
 | 31 | What happens to a new text while a figure still speaks? (7.3) | 2026-12-30: one after the other, and `speaking` = false cuts it off. Better interruptions come after the port |
-| 32 | Does a level file get a word for films, as it has for sounds, weather and voices? (7.4) | open; it is asked together with the questions about rendering (M8) |
+| 32 | Does a level file get a word for films, as it has for sounds, weather and voices? | 2026-12-30: yes, `film`, with 8.1 |
+| 33 | 1.1.0's renderer only keeps a list. How much does kiran draw by itself? (8.1) | 2026-12-30: all that is visible: every entity with a model, a shape or a picture, with light, shadows and debug lines. A game can add things, hide an entity, or turn shadows off |
+| 34 | What can a level file say about what is seen? (8.1) | 2026-12-30: `model` (a `.glb` or a simple shape), `picture`, `light` (sun, lamp or spotlight, with a colour), `camera`, and `film` |
+| 35 | What does `light_intensity` mean, and what does one see without any light? (8.1) | 2026-12-30: a white lamp where the entity is. A level without any light gets a soft daylight from above |
+| 36 | soorat can't draw a bent figure. Do figures move? (8.1) | 2026-12-30: yes: kiran bends them itself until soorat can, and changes over when the pin moves. Filed in soorat |
+| 37 | Where does the picture go? (8.1) | 2026-12-30: into a window that a game hands over, or into a picture. And a small viewer, `kiran-show`, opens a plain window or writes a PNG without a screen. It stays apart from the `kiran` command, as it needs mabda's C starter |
+| 38 | Does colour grading change what is on the screen? (8.2) | 2026-12-30: exposure does at once. The others need more of soorat's shader; that is filed there, and until then the log says once that they aren't shown |
 
 ## Port progress
 
@@ -84,7 +90,22 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **7.2 Acoustics** | done 2026-12-30 |
 | **7.3 Voice** | done 2026-12-30 |
 | **7.4 Media** | done 2026-12-30 |
-| M8 to M11 | — |
+| **8.1 The renderer** | done 2026-12-30 |
+| 8.2, M9 to M11 | — |
+
+### Phase 8.1, 2026-12-30
+
+kiran draws all that is visible in a world: `dist/kiran-models.cyr`, which works out what there is to see, and `dist/kiran-rendering.cyr`, which draws it on a graphics card ([ADR 020](../adr/020-levels-that-are-seen.md), [guide](../guides/graphics.md)).
+
+- **What is seen of an entity** (`looks.cyr`): a model or a simple shape, a picture, a camera; a light is now a lamp, a sun or a spotlight with a colour. Levels say it in five words, `model`, `picture`, `light`, `camera` and `film`, which are read, written, checked and compared like the others, and which prefabs can have too.
+- **Models from files** (`models.cyr`): pieces and where they are, surfaces, glass, leaves with holes, what is seen from both sides, bones and movements; limited in how much a file can ask for.
+- **Figures that move** (`figures.cyr`), each corner within 1 ulp, until soorat has a pipeline for them.
+- **A frame** (`stage.cyr`) for every `KiranRenderer`, with daylight where a level has no light. A game can leave it open and add things of its own.
+- **On the card** (`soorat.cyr`, `card.cyr`): lights, shadows, up to 32 surfaces in one go, smooth edges, lines, pictures; into a window or into a PNG.
+- **`kiran-show`**, the viewer. Its window wasn't tried here, as this machine has no Wayland desktop running for it; into a picture it was.
+- **Six things to repair in soorat** are filed there (plan §9, L49 to L55), and a session of its own works on them as 2.1.2. kiran changes over when the pin moves.
+- **Tests**: 99 suites with 4,574 checks now, with 19 Rust tests of this phase; two that only name what 1.1.0 re-exports are not carried. The gate `graphics` is new: it draws on this machine's card (Radeon), looks at pixels in 55 checks, and holds one picture against `scripts/oracle/picture.py`, which works it out by itself. Running the suites on ARM found a record that was one number too short, which nothing had shown on x86_64; counting what is left in memory found a figure that asked its model after that was gone; and looking at the example level found a tree without a trunk and faint shadows on a ball. A fuzzer puts random bytes into models; it played 48 more beginnings, and found that soorat crashes when memory runs out while it works out bones. 574 mistakes on purpose: 160 weren't noticed at first, of which some twenty showed gaps, now closed. One of them led to shadows that were missing in large levels seen from far above. The suites say the same on real Windows and ARM machines.
+- **Speed** at 1280 × 720, of the processor: 0.7 ms for one thing, 1.5 for a hundred with as many surfaces, 8 for a thousand of two shapes, 1 of which is kiran telling the renderer. A figure takes 0.24 µs for each of its corners.
 
 ### Phase 7.4, 2026-12-30
 
@@ -160,7 +181,7 @@ Water, on pravash 2.2.0: `dist/kiran-fluids.cyr`, and `dist/kiran-fluid-bodies.c
 - **What floats** (`fluid_bodies.cyr`): after `kiran_fluid_carry` a body with a `KiranFluidBody` is lifted part by part, so that a crate that has tipped rights itself; it is slowed, taken along by a current, and splashes unless it is `calm`. How all this is worked out, and where it is simple, is in [ADR 014](../adr/014-taps-and-things-that-float.md).
 - **Against the oracle**: how many drops are due, and the lift of something of a given size, over all numbers that there are. None is more than 1 ulp off, up to 2^63 drops.
 - **Two gaps in pravash** (plan §9, L30 and L31): thin water pulls itself together, for which kiran has a step of its own made of pravash's parts, and drops crowd at walls, so that a pool settles by a row or two.
-- **Tests**: 69 suites with 3,339 checks now, with all 21 Rust tests of this phase, and 24,003 answers about drops and lifts, none wrong. Two more fuzzers play 12 worlds each with taps, bodies and too little memory, and played 480 more once; they found drops that a body had pushed through the floor. 460 mistakes on purpose: 138 were left, some thirty of them gaps in the tests, now closed; the others change nothing that can be seen, or the oracle and the fuzzers catch them. The seven suites that matter here say the same, line for line, on a real Windows and on a real ARM machine.
+- **Tests**: 69 suites with 3,339 checks now, with 19 Rust tests of this phase; two that only name what 1.1.0 re-exports are not carried, and 24,003 answers about drops and lifts, none wrong. Two more fuzzers play 12 worlds each with taps, bodies and too little memory, and played 480 more once; they found drops that a body had pushed through the floor. 460 mistakes on purpose: 138 were left, some thirty of them gaps in the tests, now closed; the others change nothing that can be seen, or the oracle and the fuzzers catch them. The seven suites that matter here say the same, line for line, on a real Windows and on a real ARM machine.
 - **Speed**, with a load of 4: 1,000 drops in a flat pool take 27 ms for a 60th of a second, in 18 steps of 1.4 ms, and 19 ms on four threads. pravash's own step takes 1.5 ms. Ten balls that float in it don't show. So a game at 60 frames a second can have about 500 drops of water. 1.1.0 has no benchmark for it.
 - **Seen on the way**: under load the wine server crashed once, and once a check of paths failed there that has nothing to do with this phase. Neither came back in two whole runs and six of that suite, nor on a real Windows.
 
@@ -455,7 +476,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-93 suites with 4,285 checks, the answers to the oracle, 24 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+99 suites with 4,574 checks, the answers to the oracle, 25 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -464,6 +485,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **pravash** 2.2.0 for fluids
 - **raasta** 2.1.0 for navigation
 - **dhvani** 2.12.5 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
+- **soorat** 2.1.1 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.4.2 for what is seen
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

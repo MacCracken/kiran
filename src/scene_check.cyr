@@ -197,6 +197,15 @@ fn _kiran_check_physics(c: *KiranSceneCheck): i64 {
     return _kiran_check_size(c, KIRAN_COLLIDER_POINT_B, "physics.collider.point_b", finite, 3, b);
 }
 
+# What the words say that it has itself.
+fn _kiran_check_words(c: *KiranSceneCheck): i64 {
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (c.d.words[k] == 0 || (c.d.lent >> k & 1) == 1) { continue; }
+        _kiran_word_check(c, _KIRAN_SCENE_WORD + k, _kiran_word_def(c.d.words[k]));
+    }
+    return 0;
+}
+
 # Lists the mistakes of a scene that kiran_scene_spawn passes over: `entity 'table/lamp': there is no such prefab:
 # lmap`. `Ok` with a vec of Strs in the memory of `a`, which is empty when there are none, or `Err` without memory.
 # They stand in the order of the file, those of the prefabs first.
@@ -208,6 +217,7 @@ fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
         c.d = _kiran_entity_def(vec_get(s.prefabs, i));
         if (kiran_scene_prefab(s, c.d.id) != c.d) { _kiran_check_text(&c, "there is another prefab of this name", 0); }
         _kiran_check_thing(&c);
+        _kiran_check_words(&c);
     }
     c.prefab = 0;
     for (var i = 0; i < vec_len(s.entities); i += 1) {
@@ -222,9 +232,7 @@ fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
             _kiran_check_numbers(&c, "sound.volume", _KIRAN_CHECK_NOT_BELOW_0, 1, 0, volume);
         }
         if (c.d.physics != 0) { _kiran_check_physics(&c); }
-        for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-            if (c.d.words[k] != 0) { _kiran_word_check(&c, _KIRAN_SCENE_WORD + k, _kiran_word_def(c.d.words[k])); }
-        }
+        _kiran_check_words(&c);
     }
     if (c.bad == 1) { return _kiran_fail_memory(err); }
     return Ok(c.out);

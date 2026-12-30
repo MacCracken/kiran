@@ -1,0 +1,200 @@
+# looks.tcyr — what entities look like, as levels say it: models, shapes, pictures and cameras, how they are saved,
+# and what happens when a level changes.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var roots = 0;
+var text: u8[1024];
+
+# A new world whose levels have looks.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    t, w = kiran_looks_start(world, err);
+    return t == Ok;
+}
+# Loads a level with one entity that says this, or brings it into the world where it is already.
+fn level(says: cstring, again): i64 {
+    var t: KiranText;
+    _kiran_text_begin(&t, &text, 1024);
+    _kiran_text_cstr(&t, "name = \"S\"\n[[entities]]\nname = \"A\"\n");
+    _kiran_text_cstr(&t, says);
+    var u, s = kiran_scene_load(&text, strlen(&text), KIRAN_SCENE_TOML, err);
+    if (u == Err) { return -1; }
+    var v = 0;
+    if (again == 1) { u, v = kiran_scene_update(world, s, roots, default_alloc(), err); }
+    else {
+        u, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        roots = v;
+    }
+    kiran_scene_free(s);
+    if (u == Err) { return -1; }
+    return vec_get(roots, 0);
+}
+# Whether the level is saved with this at its end.
+fn saves(want: cstring): i64 {
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Ok && str_ends_with(v, str_from(want)) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+
+# What a prefab says, and what becomes of it when the level changes.
+fn test_prefabs() {
+    test_group("from a prefab");
+    var right = new_world();
+    var e = level("prefab = \"tree\"\n[[prefabs]]\nname = \"tree\"\nmodel = { shape = \"cylinder\", shadow = "
+      + "false }\n", 0);
+    var m: *KiranModel = kiran_get<KiranModel>(world, e);
+    assert(right == 1 && m != 0 && m.shape == KIRAN_SHAPE_CYLINDER && m.shadow == false, "a tree");
+    assert(saves("[entities.model]\nshape = \"cylinder\"\nshadow = false\n") == 1, "is its own when it is saved");
+    level("prefab = \"tree\"\n[[prefabs]]\nname = \"tree\"\nmodel = { shape = \"box\" }\n", 1);
+    assert(kiran_get<KiranModel>(world, e).shape == KIRAN_SHAPE_BOX, "another tree for all who have it");
+    level("prefab = \"tree\"\nmodel = { shape = \"ball\" }\n[[prefabs]]\nname = \"tree\"\nmodel = { shape = "
+      + "\"box\" }\n", 1);
+    assert(kiran_get<KiranModel>(world, e).shape == KIRAN_SHAPE_BALL, "or one of its own");
+    level("prefab = \"tree\"\n[[prefabs]]\nname = \"tree\"\n", 1);
+    assert(kiran_get<KiranModel>(world, e) == 0, "and none at last");
+}
+# What a level hides.
+fn test_hidden() {
+    test_group("hidden");
+    var right = new_world();
+    var e = level("model = { shape = \"box\", visible = false }\npicture = { source = \"a.png\", size = [0, 5], "
+      + "visible = false }\n", 0);
+    var m: *KiranModel = kiran_get<KiranModel>(world, e);
+    var p: *KiranPicture = kiran_get<KiranPicture>(world, e);
+    assert(right == 1 && m.visible == false && m.shadow && p.visible == false && p.width == 0.0 && p.height == 5.0,
+      "from the start");
+    assert(saves("[entities.model]\nshape = \"box\"\nvisible = false\n[entities.picture]\nsource = \"a.png\"\n"
+        + "size = [0.0, 5.0]\nvisible = false\n") == 1, "and saved so");
+    m.visible = true;
+    p.visible = true;
+    assert(saves("[entities.model]\nshape = \"box\"\n[entities.picture]\nsource = \"a.png\"\nsize = [0.0, 5.0]\n")
+      == 1, "or shown by the game");
+}
+
+# Models and shapes.
+fn test_models() {
+    test_group("models");
+    var right = new_world();
+    var e = level("model = { source = \"a.glb\" }\n", 0);
+    var m: *KiranModel = kiran_get<KiranModel>(world, e);
+    assert(right == 1 && m != 0 && str_eq_cstr(m.source, "a.glb") == 1 && m.shape == KIRAN_SHAPE_NONE && m.visible
+      && m.shadow, "from a file, visible and with a shadow");
+    assert(saves("[entities.model]\nsource = \"a.glb\"\n") == 1, "saved");
+    m.visible = false;
+    level("model = { source = \"b.glb\", shadow = false }\n", 1);
+    m = kiran_get<KiranModel>(world, e);
+    assert(str_eq_cstr(m.source, "b.glb") == 1 && m.visible == false && m.shadow == false,
+      "another file, and what the game has made of it stays");
+    assert(saves("[entities.model]\nsource = \"b.glb\"\nvisible = false\nshadow = false\n") == 1, "both are said");
+    level("model = { shape = \"Ball\" }\n", 1);
+    m = kiran_get<KiranModel>(world, e);
+    assert(m.shape == KIRAN_SHAPE_BALL && m.source == 0, "a shape in its place");
+    assert(saves("[entities.model]\nshape = \"ball\"\nvisible = false\nshadow = false\n") == 1, "saved by its name");
+    level("", 1);
+    assert(kiran_get<KiranModel>(world, e) == 0, "and nothing");
+    var names = "box, ball, cylinder, plane";
+    for (var i = 0; i < 4; i += 1) {
+        right = new_world();
+        var p, n = _kiran_doc_word(names, i);
+        var t: KiranText;
+        var says: u8[64];
+        _kiran_text_begin(&t, &says, 64);
+        _kiran_text_cstr(&t, "model = { shape = \"");
+        _kiran_text_bytes(&t, p, n);
+        _kiran_text_cstr(&t, "\" }\n");
+        e = level(&says, 0);
+        assert(right == 1 && kiran_get<KiranModel>(world, e).shape == i + 1, "each shape");
+    }
+    right = new_world();
+    e = level("model = { shape = \"cone\" }\n", 0);
+    assert(right == 1 && kiran_get<KiranModel>(world, e).shape == KIRAN_SHAPE_BOX, "one that there isn't is a box");
+}
+
+# Pictures.
+fn test_pictures() {
+    test_group("pictures");
+    var right = new_world();
+    var e = level("picture = { source = \"a.png\" }\n", 0);
+    var p: *KiranPicture = kiran_get<KiranPicture>(world, e);
+    assert(right == 1 && p != 0 && str_eq_cstr(p.source, "a.png") == 1 && p.width == 0.0 && p.height == 0.0
+      && p.visible,
+      "as large as it is");
+    assert(saves("[entities.picture]\nsource = \"a.png\"\n") == 1, "saved");
+    level("picture = { source = \"a.png\", size = [32, 16], visible = false }\n", 1);
+    p = kiran_get<KiranPicture>(world, e);
+    assert(p.width == 32.0 && p.height == 16.0 && p.visible == false, "or so large, and hidden");
+    level("picture = { source = \"b.png\" }\n", 1);
+    p = kiran_get<KiranPicture>(world, e);
+    assert(p.width == 32.0 && str_eq_cstr(p.source, "b.png") == 1, "what isn't said stays");
+    assert(saves("[entities.picture]\nsource = \"b.png\"\nsize = [32.0, 16.0]\nvisible = false\n") == 1, "all of it");
+    level("", 1);
+    assert(kiran_get<KiranPicture>(world, e) == 0, "and nothing");
+}
+
+# Cameras.
+fn test_cameras() {
+    test_group("cameras");
+    var right = new_world();
+    var e = level("camera = {}\n", 0);
+    var c: *KiranView = kiran_get<KiranView>(world, e);
+    assert(right == 1 && c != 0 && c.fov == 60.0 && c.near == f32_from(0.1) && c.far == 1000.0 && c.on,
+      "one that says nothing");
+    assert(saves("[entities.camera]\n") == 1, "is saved so");
+    level("camera = { fov = 45, far = 50 }\n", 1);
+    c = kiran_get<KiranView>(world, e);
+    c.on = false;
+    assert(c.fov == 45.0 && c.near == f32_from(0.1) && c.far == 50.0, "another lens");
+    level("camera = { near = 1 }\n", 1);
+    c = kiran_get<KiranView>(world, e);
+    assert(c.near == 1.0 && c.fov == 45.0 && c.on == false, "what isn't said stays");
+    assert(saves("[entities.camera]\nfov = 45.0\nnear = 1.0\nfar = 50.0\n") == 1, "saved");
+    level("", 1);
+    assert(kiran_get<KiranView>(world, e) == 0, "and nothing");
+}
+
+# Without memory all of a level is there or nothing.
+fn test_memory() {
+    test_group("without memory");
+    var says = "model = { source = \"a.glb\" }\npicture = { source = \"a.png\" }\ncamera = { fov = 40 }\n";
+    var right = 1;
+    var e = -1;
+    var n = 0;
+    while (e < 0 && n < 200) {
+        right = right & new_world();
+        fl_fail_after(n);
+        e = level(says, 0);
+        fl_fail_after(-1);
+        if (e < 0) { right = right & (kiran_entity_count(world) == 0); }
+        n = n + 1;
+    }
+    assert(right == 1 && e >= 0 && n > 10, "all of it or nothing");
+    fl_fail_after(0);
+    var t, v = kiran_looks_start(world, err);
+    var m: KiranModel;
+    var p: KiranPicture;
+    right = kiran_model_init(&m, str_from("a")) | kiran_picture_init(&p, str_from("a"));
+    fl_fail_after(-1);
+    assert(right == 0, "nor is there a component");
+    kiran_model_drop(&m);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_models();
+    test_pictures();
+    test_cameras();
+    test_memory();
+    test_prefabs();
+    test_hidden();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,47 @@
+# consumer_models.cyr — a program that takes all that is needed for models: hisab, the core, soorat's reader, sankoch
+# and chitra, and the bundle for models. It needs no graphics card. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/soorat-gltf.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/chitra.cyr"
+include "lib/kiran-models.cyr"
+
+const LEVEL = "name = \"One\"\n[[entities]]\nname = \"Ball\"\nposition = [0, 1, 0]\nmodel = { shape = \"ball\" }\n"
+    + "[[entities]]\nname = \"Sign\"\npicture = { source = \"tests/models/red.png\" }\n";
+
+# Ends with 0 when a renderer is told of a ball and a picture, in daylight.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_stage_start(world, err);
+    if (t == Err) { return 1; }
+    var level = 0;
+    t, level = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err);
+    if (t == Err) { return 2; }
+    t, v = kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { return 3; }
+    var r: KiranNullRenderer;
+    var how: KiranRenderConfig;
+    kiran_null_renderer_init(&r);
+    kiran_render_config_init(&how);
+    t, v = r.renderer_start(&how, err);
+    t, v = kiran_stage_draw(world, &r, 640, 360, err);
+    # The camera, the sun, the sky, the light from all sides, the ball and the picture.
+    if (t == Err || r.count != 6) { return 4; }
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    var ball: *KiranShelfMesh = kiran_shelf_mesh(shelf, 1);
+    var sign: *KiranShelfPicture = kiran_shelf_pixels(shelf, 1);
+    if (ball == 0 || ball.high[1] != 0.5 || sign == 0 || sign.width != 8) { return 5; }
+    kiran_null_renderer_drop(&r);
+    kiran_scene_free(level);
+    kiran_world_free(world);
+    println("a ball is seen by day");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

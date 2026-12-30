@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, and C93 from phase 7.4, all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, C93 from phase 7.4, and C94 and C95 from phase 8.1, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C93 by them on 2026-12-30.
+C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C95 by them on 2026-12-30.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the c
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 
-C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C92 and C93 are what it left undone, in C82 it does something else than its own comment says, C88 is another measure, and C91 another meaning. The maintainer wants something else.
+C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90 and C92 to C95 are what it left undone, in C82 it does something else than its own comment says, C88 is another measure, and C91 another meaning. The maintainer wants something else.
 
 | # | Call | Rust 1.1.0 | Port | Why |
 |---|---|---|---|---|
@@ -72,6 +72,8 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C
 | **C91** | `AcousticSource::front` of an entity that has turned by 90° | documented as "world space": it stays, until the game writes another one | it turns with the entity | somebody who turns speaks to somebody else. For an entity that isn't turned both are the same |
 | **C92** | `VoiceSource::speaking` after `process_speech_requests` with "Halt!", a second later; `CreatureVoiceSource::vocalizing` the same | `true`, for good: nothing takes it back, and nothing is heard | `false`: it was said in 0.6 seconds, and heard from where the figure is | 1.1.0 hands the texts to the game and re-exports the libraries that could say them. The maintainer wants them to be heard ([ADR 018](../adr/018-figures-that-speak.md)). Without `kiran_voices_start` it is as in 1.1.0 |
 | **C93** | `MediaSource` with a film of 1.5 seconds, set to `Playing`, two seconds later | `Playing` at second 0, for good: nothing plays it, and nothing is heard | `Finished` at second 1.5: its sound was heard from where the entity is | 1.1.0 only has the component. The maintainer wants its time to go on and its sound to be heard, and the pictures to wait for tarang ([ADR 019](../adr/019-films-without-pictures.md)). Without `kiran_media_start` it is as in 1.1.0 |
+| **C94** | `SooratRenderer` between `begin_frame` and `end_frame`, told of a mesh and a sprite | they are in a list, and nothing is drawn: `end_frame` counts the frame | a picture of them, with light and shadow, once the renderer has a graphics card; and `kiran_stage_draw` tells it of all that is visible in a world | nothing in 1.1.0 says what a mesh's number stands for, nor draws. The maintainer wants one call that draws a level ([ADR 020](../adr/020-levels-that-are-seen.md)). Without a card it is as in 1.1.0 |
+| **C95** | an entity of a scene with `light_intensity = 0.8`, and a scene without any light | a number that nobody looks at | a white lamp where the entity is; and soft daylight from above | the scene format says how bright, and not what. The maintainer has settled it ([ADR 020](../adr/020-levels-that-are-seen.md)) |
 
 ## B. The same answer with fewer wrong digits
 

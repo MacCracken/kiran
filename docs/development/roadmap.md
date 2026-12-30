@@ -140,13 +140,17 @@ never stopped.
 - [ ] **Rooms that sound more like rooms** — high sounds fade before low ones; a cathedral is heard from outside; the air takes
       from what is far away; and a crate in the way counts, for whoever wants that. What there is, is in
       [ADR 017](../adr/017-rooms-that-are-heard.md).
-- [ ] **Prefabs with a sound, a body or a room** — a torch that always crackles. A prefab can't have any of these, as in 1.1.0.
+- [ ] **Prefabs with a sound, a body or a room** — a torch that always crackles. A prefab can't have any of these, as in 1.1.0;
+      a model, a picture and a light it can.
 - [ ] **More water for the same time** — 500 drops are what a game at 60 frames a second can have on one core
       ([ADR 014](../adr/014-taps-and-things-that-float.md)). pravash has other methods, with a grid or by columns, that
       take fewer steps for a lake.
 - [ ] **People who see walls and crates** — stepping aside knows only of other people, and a crate in the way isn't walked
       around ([ADR 015](../adr/015-people-who-walk.md)). raasta steers single walkers past obstacles, and finds ways anew
       when a map has changed.
+- [ ] **Better pictures** — bumps, glow and metal from a model's own pictures (soorat, L50); shadows of lamps and not only of
+      the sun; shadows of leaves with their holes; and a sky that is more than a colour. What there is, is in
+      [ADR 020](../adr/020-levels-that-are-seen.md).
 - [ ] **What floats, by its real shape** — a hull floats as the box around it, and water that hits a bow doesn't turn
       the boat.
 
