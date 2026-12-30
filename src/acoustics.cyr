@@ -1,0 +1,1394 @@
+# acoustics.cyr — rooms, walls, doors and what a sound does in them, by goonj: how long a room echoes, what a wall
+# lets through at which pitch, how much gets through an opening, and how a sound changes that moves. A program lists
+# it behind the bundle for audio and goonj's. rooms.cyr lets all of it be heard.
+#
+#     var hall: KiranRoom;
+#     var stone: KiranSurface;
+#     kiran_surface_of(&stone, "concrete");
+#     kiran_room_shoebox(&hall, 10.0, 8.0, 3.0, &stone);
+#     fmt_float(f32_to(hall.rt60), 1);                     # 14.4 seconds until an echo is gone
+#
+# Numbers for each of goonj's eight bands stand for 63, 125, 250, 500, 1000, 2000, 4000 and 8000 hertz.
+
+# How many bands there are.
+const KIRAN_BANDS = 8;
+
+# ── surfaces ────────────────────
+
+# What a wall is covered with: how much of a sound it swallows at each pitch, from 0 to 1, and how much it scatters.
+# `name` isn't its own: a room that gets such a wall copies it.
+struct KiranSurface { name: Str; absorption: f32[KIRAN_BANDS]; scattering: f32; }
+
+# goonj's materials, in the order of _KIRAN_ROOM_OF: made once, and kept.
+var _kiran_surfaces: i64[7];
+var _kiran_surface_names: i64[7];
+
+# One of goonj's: concrete, carpet, glass, wood, curtain, drywall or tile. Returns 1, or 0 when there is no such one,
+# or no memory.
+#must_use
+fn kiran_surface_of(s: *KiranSurface, of: cstring): i64 {
+    memset(s, 0, sizeof(KiranSurface));
+    var name = Str { of, strlen(of) };
+    var k = _kiran_word_of(_KIRAN_ROOM_OF, &name);
+    if (k < 0) { return 0; }
+    if (_kiran_surfaces[k] == 0) {
+        # goonj ends the program without memory, so it is asked for first.
+        if (alloc(AM_SIZE) == 0) { return 0; }
+        match k {
+            0 => { _kiran_surfaces[k] = acoustic_material_concrete(); }
+            1 => { _kiran_surfaces[k] = acoustic_material_carpet(); }
+            2 => { _kiran_surfaces[k] = acoustic_material_glass(); }
+            3 => { _kiran_surfaces[k] = acoustic_material_wood(); }
+            4 => { _kiran_surfaces[k] = acoustic_material_curtain(); }
+            5 => { _kiran_surfaces[k] = acoustic_material_drywall(); }
+            _ => { _kiran_surfaces[k] = acoustic_material_tile(); }
+        }
+    }
+    var m = _kiran_surfaces[k];
+    if (_kiran_surface_names[k] == 0) { _kiran_surface_names[k] = str_from(am_name(m)); }
+    s.name = _kiran_surface_names[k];
+    if (s.name == 0) { return 0; }
+    for (var b = 0; b < KIRAN_BANDS; b += 1) { s.absorption[b] = f32_from(_kiran_f64_of(am_absorption_band(m, b))); }
+    s.scattering = f32_from(_kiran_f64_of(am_scattering(m)));
+    return 1;
+}
+
+# One of the game's own. `Err` for a number that isn't from 0 to 1.
+fn kiran_surface_init(s: *KiranSurface, name: Str, absorption: *f32, scattering: f32, err: *KiranError): Result {
+    var right = scattering >= 0.0 && scattering <= 1.0;
+    for (var b = 0; b < KIRAN_BANDS; b += 1) {
+        right = right && absorption[b] >= 0.0 && absorption[b] <= 1.0;
+        s.absorption[b] = absorption[b];
+    }
+    s.name = name;
+    s.scattering = scattering;
+    if (right) { return Ok(0); }
+    return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "what a surface swallows and scatters is from 0 to 1");
+}
+
+# ── rooms ────────────────────
+
+# A wall of a room: a flat piece with at least three corners, that is nowhere hollow, seen from the room's entity.
+# `normal` points out of the room. The rest is its surface.
+struct KiranRoomWall {
+    points: *f32; many; normal: f32[3]; name: Str; absorption: f32[KIRAN_BANDS]; scattering: f32;
+}
+
+# A room: its walls, the air in it, in degrees Celsius and percent, and how long an echo takes until a millionth of it
+# is left, in seconds. `whole` is 1 when they leave no hole. `density`, `critical` and `damping` are what its walls
+# are built of, as for a KiranWall; with a density of 0 a sound bends around them. It is a component.
+# rust src/acoustics.rs: RoomAcoustics
+struct KiranRoom {
+    walls: *KiranRoomWall; many; temperature: f32; humidity: f32; rt60: f32; volume: f32; whole;
+    density: f32; critical: f32; damping: f32;
+}
+# A component.
+impl KiranComponent for KiranRoom {
+    # Its name.
+    fn component_name(self): cstring { return "KiranRoom"; }
+    # What gives its walls back.
+    fn component_drop(self): i64 { return &kiran_room_drop; }
+}
+
+# An address as a wall of a room.
+#inline
+fn _kiran_room_wall(p): *KiranRoomWall { return p; }
+
+# A room without walls, at 20 degrees and 50 percent.
+fn kiran_room_init(r: *KiranRoom): i64 {
+    memset(r, 0, sizeof(KiranRoom));
+    r.temperature = 20.0;
+    r.humidity = 50.0;
+    return 0;
+}
+
+# Gives its walls back.
+fn kiran_room_drop(r: *KiranRoom): i64 {
+    for (var i = 0; i < r.many; i += 1) {
+        var w: *KiranRoomWall = r.walls + i;
+        fl_free(w.points);
+        _kiran_text_free(w.name);
+    }
+    fl_free(r.walls);
+    r.walls = _kiran_room_wall(0);
+    r.many = 0;
+    return 0;
+}
+
+# Adds a wall with these corners, three f32s each, one after the other around it. `normal` points out of the room; 0
+# for it when the corners go round against the clock, seen from outside. Call kiran_room_update after the last one.
+# Returns 1, or 0 for less than three corners or without memory.
+#must_use
+fn kiran_room_add(r: *KiranRoom, points: *f32, many, normal: *f32, s: *KiranSurface): i64 {
+    if (many < 3) { return 0; }
+    var all = fl_alloc((r.many + 1) * sizeof(KiranRoomWall));
+    var mine: *f32 = _kiran_floats_of(fl_alloc(3 * many * sizeof(f32)));
+    var name: Str = _kiran_text_copy(s.name);
+    if (all == 0 || mine == 0 || name == 0) {
+        fl_free(all);
+        fl_free(mine);
+        _kiran_text_free(name);
+        return 0;
+    }
+    if (r.many > 0) { memcpy(all, r.walls, r.many * sizeof(KiranRoomWall)); }
+    fl_free(r.walls);
+    r.walls = _kiran_room_wall(all);
+    var w: *KiranRoomWall = r.walls + r.many;
+    r.many = r.many + 1;
+    memcpy(mine, points, 3 * many * sizeof(f32));
+    w.points = mine;
+    w.many = many;
+    w.name = name;
+    for (var b = 0; b < KIRAN_BANDS; b += 1) { w.absorption[b] = s.absorption[b]; }
+    w.scattering = s.scattering;
+    var out: f64[3];
+    _kiran_room_facing(w, &out);
+    var size: f64 = f64_sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+    for (var k = 0; k < 3; k += 1) {
+        w.normal[k] = 0.0;
+        if (normal != 0) { w.normal[k] = normal[k]; } elif (size > 0.0) { w.normal[k] = f32_from(out[k] / size); }
+    }
+    return 1;
+}
+# Where a wall faces by its corners, as long as twice its area: a normal of any length, into three f64s.
+fn _kiran_room_facing(w: *KiranRoomWall, out: *f64): i64 {
+    out[0] = 0.0;
+    out[1] = 0.0;
+    out[2] = 0.0;
+    var p: *f32 = w.points;
+    for (var i = 1; i + 1 < w.many; i += 1) {
+        var a: f64[3];
+        var b: f64[3];
+        for (var k = 0; k < 3; k += 1) {
+            a[k] = f32_to(p[3 * i + k]) - f32_to(p[k]);
+            b[k] = f32_to(p[3 * i + 3 + k]) - f32_to(p[k]);
+        }
+        out[0] = out[0] + a[1] * b[2] - a[2] * b[1];
+        out[1] = out[1] + a[2] * b[0] - a[0] * b[2];
+        out[2] = out[2] + a[0] * b[1] - a[1] * b[0];
+    }
+    return 0;
+}
+
+# A room with six walls from (0, 0, 0) on: `length` along x, `width` along z and `height` along y, all of one kind.
+# Returns 1, or 0 without memory.
+# rust src/acoustics.rs: RoomAcoustics::shoebox
+#must_use
+fn kiran_room_shoebox(r: *KiranRoom, length: f32, width: f32, height: f32, s: *KiranSurface): i64 {
+    var size: f32[3];
+    var from: f32[3];
+    size[0] = length;
+    size[1] = height;
+    size[2] = width;
+    from[0] = 0.0;
+    from[1] = 0.0;
+    from[2] = 0.0;
+    return _kiran_room_six(r, &from, &size, s, s, s);
+}
+# A room this large along x, y and z with its entity in the middle, as a scene has it. Its floor and its ceiling can
+# be of something else than its walls. Returns 1, or 0 without memory.
+#must_use
+fn kiran_room_box(r: *KiranRoom, x: f32, y: f32, z: f32, s: *KiranSurface, floor: *KiranSurface,
+  ceiling: *KiranSurface): i64 {
+    var size: f32[3];
+    var from: f32[3];
+    size[0] = x;
+    size[1] = y;
+    size[2] = z;
+    for (var k = 0; k < 3; k += 1) { from[k] = f32_from(0.0 - 0.5 * f32_to(size[k])); }
+    return _kiran_room_six(r, &from, &size, s, floor, ceiling);
+}
+# See the two above. The walls are in goonj's order, and each begins at the corner where goonj's does.
+fn _kiran_room_six(r: *KiranRoom, from: *f32, size: *f32, s: *KiranSurface, floor: *KiranSurface,
+  ceiling: *KiranSurface): i64 {
+    kiran_room_init(r);
+    # The corners of each, as x, y and z: 1 for the far side.
+    var corners = "000100101001" + "011111110010" + "010110100000" + "001101111011" + "000001011010" + "110111101100";
+    var out: f32[3];
+    for (var i = 0; i < 6; i += 1) {
+        var p: f32[12];
+        for (var k = 0; k < 12; k += 1) {
+            p[k] = from[k % 3];
+            if (load8(corners + 12 * i + k) == 49) { p[k] = f32_from(f32_to(from[k % 3]) + f32_to(size[k % 3])); }
+        }
+        var of: *KiranSurface = s;
+        if (i == 0) { of = floor; }
+        if (i == 1) { of = ceiling; }
+        # Down, up, to the front, to the back, to the left and to the right.
+        for (var k = 0; k < 3; k += 1) { out[k] = 0.0; }
+        match i {
+            0 => { out[1] = -1.0; }
+            1 => { out[1] = 1.0; }
+            2 => { out[2] = -1.0; }
+            3 => { out[2] = 1.0; }
+            4 => { out[0] = -1.0; }
+            _ => { out[0] = 1.0; }
+        }
+        if (kiran_room_add(r, &p, 4, &out, of) == 0) {
+            kiran_room_drop(r);
+            return 0;
+        }
+    }
+    _kiran_room_built(r, s.name);
+    kiran_room_update(r);
+    return 1;
+}
+# Says what the walls of a room are built of that are covered with this: of concrete below concrete and tiles, glass
+# is glass, and drywall is below all else.
+fn _kiran_room_built(r: *KiranRoom, of: Str): i64 {
+    var w: KiranWall;
+    var named: cstring = "drywall";
+    if (str_eq_cstr(of, "concrete") == 1 || str_eq_cstr(of, "tile") == 1) { named = "concrete"; }
+    if (str_eq_cstr(of, "glass") == 1) { named = "glass"; }
+    var known = kiran_wall_of(&w, named);
+    r.density = w.density;
+    r.critical = w.critical;
+    r.damping = w.damping;
+    return known;
+}
+
+# A room of its own with the same walls, for another entity. Returns 1, or 0 without memory.
+#must_use
+fn kiran_room_copy(to: *KiranRoom, from: *KiranRoom): i64 {
+    memcpy(to, from, sizeof(KiranRoom));
+    to.walls = _kiran_room_wall(0);
+    to.many = 0;
+    for (var i = 0; i < from.many; i += 1) {
+        var w: *KiranRoomWall = from.walls + i;
+        var s: KiranSurface;
+        s.name = w.name;
+        s.scattering = w.scattering;
+        for (var b = 0; b < KIRAN_BANDS; b += 1) { s.absorption[b] = w.absorption[b]; }
+        var at = w;
+        if (kiran_room_add(to, w.points, w.many, _kiran_floats_of(at + offsetof(KiranRoomWall, normal)), &s) == 0) {
+            kiran_room_drop(to);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+# Works out how much air there is in a room and how long it echoes, by Sabine: call it after its walls have changed.
+# The air is what the walls enclose, whatever shape that has (C3). When they leave a hole there is no telling, and it
+# is the air of the box around them, as goonj has it.
+# rust src/acoustics.rs: RoomAcoustics::from_room, RoomAcoustics::update_rt60
+fn kiran_room_update(r: *KiranRoom): i64 {
+    var volume: KiranWide;
+    var absorbs: KiranWide;
+    _kiran_wide_set(&volume, 0.0);
+    _kiran_wide_set(&absorbs, 0.0);
+    var hole: f64[3];
+    var area: f64 = 0.0;
+    var origin: *f32 = _kiran_floats_of(0);
+    for (var k = 0; k < 3; k += 1) { hole[k] = 0.0; }
+    for (var i = 0; i < r.many; i += 1) {
+        var w: *KiranRoomWall = r.walls + i;
+        if (origin == 0) { origin = w.points; }
+        var out: f64[3];
+        _kiran_room_facing(w, &out);
+        # A wall whose corners go round the other way counts as if they didn't.
+        var turned = 0;
+        if (out[0] * f32_to(w.normal[0]) + out[1] * f32_to(w.normal[1]) + out[2] * f32_to(w.normal[2]) < 0.0) {
+            turned = 1;
+        }
+        for (var k = 0; k < 3; k += 1) {
+            if (turned == 1) { hole[k] = hole[k] - out[k]; } else { hole[k] = hole[k] + out[k]; }
+        }
+        var size: KiranWide;
+        _kiran_room_part(w, origin, turned, &volume, &size);
+        area = area + size.h;
+        var sum: f64 = 0.0;
+        for (var b = 0; b < KIRAN_BANDS; b += 1) { sum = sum + f32_to(w.absorption[b]); }
+        var by: KiranWide;
+        _kiran_wide_set(&by, sum * 0.125);
+        _kiran_wide_mul(&size, &size, &by);
+        _kiran_wide_add(&absorbs, &absorbs, &size);
+    }
+    var open: f64 = f64_sqrt(hole[0] * hole[0] + hole[1] * hole[1] + hole[2] * hole[2]);
+    r.whole = r.many > 0 && open <= area * 0.001;
+    if (r.whole == 0) { _kiran_wide_set(&volume, _kiran_room_around(r)); }
+    if (volume.h < 0.0) {
+        var none: KiranWide;
+        _kiran_wide_set(&none, 0.0);
+        _kiran_wide_sub(&volume, &none, &volume);
+    }
+    r.volume = _kiran_wide_f32(&volume);
+    r.rt60 = f32_from(F64_INFINITY);                       # nothing swallows anything
+    if (absorbs.h > 0.0) {
+        var sabine: KiranWide;
+        _kiran_wide_set(&sabine, 0.161);
+        _kiran_wide_mul(&volume, &volume, &sabine);
+        _kiran_wide_div(&volume, &volume, &absorbs);
+        r.rt60 = _kiran_wide_f32(&volume);
+    }
+    return 0;
+}
+# Adds to `volume` what is between a wall and `origin`, a third of a prism for each of its triangles, and puts its
+# area into `size`.
+fn _kiran_room_part(w: *KiranRoomWall, origin: *f32, turned, volume: *KiranWide, size: *KiranWide): i64 {
+    var p: *f32 = w.points;
+    var half: KiranWide;
+    var sixth: KiranWide;
+    var six: KiranWide;
+    _kiran_wide_set(&half, 0.5);
+    _kiran_wide_set(&six, 6.0);
+    _kiran_wide_set(size, 0.0);
+    for (var i = 1; i + 1 < w.many; i += 1) {
+        var a: f64[9];
+        var b: f64[9];
+        var to: f64[9];
+        var out: f64[9];
+        for (var k = 0; k < 3; k += 1) {
+            var here: f64 = f32_to(p[k]);
+            _kiran_wide_sum_of(_kiran_wides_at(&a, k), f32_to(p[3 * i + k]), 0.0 - here);
+            _kiran_wide_sum_of(_kiran_wides_at(&b, k), f32_to(p[3 * i + 3 + k]), 0.0 - here);
+            _kiran_wide_sum_of(_kiran_wides_at(&to, k), here, 0.0 - f32_to(origin[k]));
+        }
+        _kiran_wides_cross(&out, &a, &b);
+        var one: KiranWide;
+        _kiran_wides_dot(&one, &out, &out);
+        _kiran_wide_sqrt(&one, &one);
+        _kiran_wide_mul(&one, &one, &half);
+        _kiran_wide_add(size, size, &one);
+        _kiran_wides_dot(&one, &to, &out);
+        _kiran_wide_div(&sixth, &one, &six);
+        if (turned == 1) { _kiran_wide_sub(volume, volume, &sixth); } else { _kiran_wide_add(volume, volume, &sixth); }
+    }
+    return 0;
+}
+# The air in the box around all corners.
+#must_use
+fn _kiran_room_around(r: *KiranRoom): f64 {
+    var size: f64[3];
+    _kiran_room_size(r, &size);
+    return size[0] * size[1] * size[2];
+}
+# How large that box is along x, y and z, into three f64s.
+fn _kiran_room_size(r: *KiranRoom, size: *f64): i64 {
+    for (var k = 0; k < 3; k += 1) {
+        var low: f64 = F64_INFINITY;
+        var high: f64 = 0.0 - F64_INFINITY;
+        for (var i = 0; i < r.many; i += 1) {
+            var w: *KiranRoomWall = r.walls + i;
+            for (var j = 0; j < w.many; j += 1) {
+                var x: f64 = f32_to(w.points[3 * j + k]);
+                if (x < low) { low = x; }
+                if (x > high) { high = x; }
+            }
+        }
+        size[k] = 0.0;
+        if (high > low) { size[k] = high - low; }
+    }
+    return 0;
+}
+
+# ── where a sound goes ────────────────────
+
+# How loud a source is in each direction. `KIRAN_DIRECTIVITY_MEASURED` is by a table.
+# rust src/acoustics.rs: AcousticSource
+enum KiranDirectivity {
+    KIRAN_DIRECTIVITY_OMNIDIRECTIONAL = 0;
+    KIRAN_DIRECTIVITY_CARDIOID = 1;
+    KIRAN_DIRECTIVITY_SUBCARDIOID = 2;
+    KIRAN_DIRECTIVITY_SUPERCARDIOID = 3;
+    KIRAN_DIRECTIVITY_FIGURE8 = 4;
+    KIRAN_DIRECTIVITY_MEASURED = 5;
+}
+# Their names in JSON.
+const _KIRAN_DIRECTIVITY_NAMES = "Omnidirectional, Cardioid, Subcardioid, Supercardioid, Figure8, Tabulated";
+
+# What was measured of a source: `gains` for each band has how loud it is at each of the angles, in radians, all
+# `azimuths` for the first of the `elevations`, then for the next. A gain that isn't there is 1.
+struct KiranMeasured {
+    azimuths: *f32; many_azimuths; elevations: *f32; many_elevations; gains: i64[KIRAN_BANDS];
+    many_gains: i64[KIRAN_BANDS];
+}
+# An address as one.
+#inline
+fn _kiran_measured(p): *KiranMeasured { return p; }
+
+# How an entity sends out its sound: in which way, with its front along `front` seen from the entity, and how loud it
+# is at one metre, in decibels: 85 is what is as loud as its file. `measured` is its table, which goes with it, or 0.
+# rust src/acoustics.rs: AcousticSource
+struct KiranAcousticSource {
+    directivity: KiranDirectivity; measured: *KiranMeasured; front: f32[3]; power_db: f32;
+}
+# A component.
+impl KiranComponent for KiranAcousticSource {
+    # Its name.
+    fn component_name(self): cstring { return "KiranAcousticSource"; }
+    # What gives its table back.
+    fn component_drop(self): i64 { return &kiran_source_drop; }
+}
+# Gives its table back.
+fn kiran_source_drop(s: *KiranAcousticSource): i64 {
+    _kiran_measured_free(s.measured);
+    s.measured = _kiran_measured(0);
+    return 0;
+}
+
+# One that is as loud on all sides, with so many decibels.
+# rust src/acoustics.rs: AcousticSource::omnidirectional, AcousticSource::default
+fn kiran_source_init(s: *KiranAcousticSource, power_db: f32): i64 {
+    memset(s, 0, sizeof(KiranAcousticSource));
+    s.front[2] = -1.0;
+    s.power_db = power_db;
+    return 0;
+}
+# One that is loudest in front and silent behind, as somebody who speaks.
+# rust src/acoustics.rs: AcousticSource::cardioid
+fn kiran_source_cardioid(s: *KiranAcousticSource, x: f32, y: f32, z: f32, power_db: f32): i64 {
+    kiran_source_init(s, power_db);
+    s.directivity = KIRAN_DIRECTIVITY_CARDIOID;
+    return kiran_source_front(s, x, y, z);
+}
+# Says in which way it is loud, a KIRAN_DIRECTIVITY_*.
+# rust src/acoustics.rs: AcousticSource::with_directivity
+fn kiran_source_directivity(s: *KiranAcousticSource, directivity): i64 {
+    s.directivity = directivity;
+    return 0;
+}
+# Says where its front is.
+# rust src/acoustics.rs: AcousticSource::with_front
+fn kiran_source_front(s: *KiranAcousticSource, x: f32, y: f32, z: f32): i64 {
+    s.front[0] = x;
+    s.front[1] = y;
+    s.front[2] = z;
+    return 0;
+}
+
+# A copy of some f32s, or 0 without memory.
+#must_use
+fn _kiran_floats_copy(from: *f32, many): *f32 {
+    var p: *f32 = _kiran_floats_of(fl_alloc(many * sizeof(f32) + 1));
+    if (p != 0 && many > 0) { memcpy(p, from, many * sizeof(f32)); }
+    return p;
+}
+# A table of these angles, without gains, or 0 without memory.
+#must_use
+fn _kiran_measured_new(azimuths: *f32, many_azimuths, elevations: *f32, many_elevations): *KiranMeasured {
+    var m: *KiranMeasured = _kiran_measured(fl_alloc(sizeof(KiranMeasured)));
+    if (m == 0) { return m; }
+    memset(m, 0, sizeof(KiranMeasured));
+    m.azimuths = _kiran_floats_copy(azimuths, many_azimuths);
+    m.many_azimuths = many_azimuths;
+    m.elevations = _kiran_floats_copy(elevations, many_elevations);
+    m.many_elevations = many_elevations;
+    if (m.azimuths != 0 && m.elevations != 0) { return m; }
+    _kiran_measured_free(m);
+    return _kiran_measured(0);
+}
+# Gives it the gains of a band. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_measured_band(m: *KiranMeasured, band, gains: *f32, many): i64 {
+    m.gains[band] = _kiran_floats_copy(gains, many);
+    m.many_gains[band] = many;
+    return m.gains[band] != 0;
+}
+# Gives a table back. It may be 0.
+fn _kiran_measured_free(m: *KiranMeasured): i64 {
+    if (m == 0) { return 0; }
+    fl_free(m.azimuths);
+    fl_free(m.elevations);
+    for (var b = 0; b < KIRAN_BANDS; b += 1) { fl_free(m.gains[b]); }
+    return fl_free(m);
+}
+# Lets a source be as loud as somebody has measured it: at `many_azimuths` times `many_elevations` angles in radians,
+# with `gains` for all of them in the first band, then in the next. All of it is copied. Returns 1, or 0 without
+# memory.
+#must_use
+fn kiran_source_measured(s: *KiranAcousticSource, azimuths: *f32, many_azimuths, elevations: *f32, many_elevations,
+  gains: *f32): i64 {
+    var m: *KiranMeasured = _kiran_measured_new(azimuths, many_azimuths, elevations, many_elevations);
+    if (m == 0) { return 0; }
+    var each = many_azimuths * many_elevations;
+    for (var b = 0; b < KIRAN_BANDS; b += 1) {
+        if (_kiran_measured_band(m, b, gains + b * each, each) == 0) {
+            _kiran_measured_free(m);
+            return 0;
+        }
+    }
+    _kiran_measured_free(s.measured);
+    s.measured = m;
+    s.directivity = KIRAN_DIRECTIVITY_MEASURED;
+    return 1;
+}
+# Which of these is nearest to x, the first of several.
+#must_use
+fn _kiran_nearest(list: *f32, many, x: f64): i64 {
+    var best = 0;
+    for (var i = 1; i < many; i += 1) {
+        if (f64_abs(f32_to(list[i]) - x) < f64_abs(f32_to(list[best]) - x)) { best = i; }
+    }
+    return best;
+}
+
+# How loud it is toward `direction`, in shares of how loud it is in front, in each band: eight f32s at `out`. Neither
+# direction has to have the length 1 (C56). Only a table has other shares for other bands.
+# rust src/acoustics.rs: AcousticSource::gain_per_band
+fn kiran_source_gains(s: *KiranAcousticSource, x: f32, y: f32, z: f32, out: *f32): i64 {
+    var m: *KiranMeasured = s.measured;
+    var one: f32 = 1.0;
+    if (s.directivity != KIRAN_DIRECTIVITY_MEASURED) { one = kiran_source_gain(s, x, y, z); }
+    for (var b = 0; b < KIRAN_BANDS; b += 1) { out[b] = one; }
+    if (s.directivity != KIRAN_DIRECTIVITY_MEASURED || m == 0) { return 0; }
+    if (m.many_azimuths == 0 || m.many_elevations == 0) { return 0; }
+    # goonj goes by the angle from the front alone, at the elevation nearest to 0.
+    var c: KiranWide;
+    var small: KiranWide;
+    _kiran_source_angle(s, x, y, z, &c, &small);
+    var at = _kiran_nearest(m.elevations, m.many_elevations, 0.0) * m.many_azimuths
+    + _kiran_nearest(m.azimuths, m.many_azimuths, ganita_f64_acos_cr(_kiran_wide_f64(&c)));
+    for (var b = 0; b < KIRAN_BANDS; b += 1) {
+        var gains: *f32 = _kiran_floats_of(m.gains[b]);
+        if (at < m.many_gains[b]) { out[b] = gains[at]; }
+    }
+    return 1;
+}
+
+# How loud it is toward `direction` on the whole.
+# rust src/acoustics.rs: AcousticSource::gain_toward
+#must_use
+fn kiran_source_gain(s: *KiranAcousticSource, x: f32, y: f32, z: f32): f32 {
+    if (s.directivity == KIRAN_DIRECTIVITY_OMNIDIRECTIONAL) { return 1.0; }
+    if (s.directivity == KIRAN_DIRECTIVITY_MEASURED) {
+        var each: f32[KIRAN_BANDS];
+        kiran_source_gains(s, x, y, z, &each);
+        var sum: f64 = 0.0;
+        for (var b = 0; b < KIRAN_BANDS; b += 1) { sum = sum + f32_to(each[b]); }
+        return f32_from(sum * 0.125);
+    }
+    var c: KiranWide;
+    var behind: KiranWide;                                 # half of 1 + c
+    _kiran_source_angle(s, x, y, z, &c, &behind);
+    var share: KiranWide;
+    var base: KiranWide;
+    match s.directivity {
+        KIRAN_DIRECTIVITY_CARDIOID => { return _kiran_wide_f32(&behind); }
+        KIRAN_DIRECTIVITY_FIGURE8 => { return f32_from(f64_abs(_kiran_wide_f64(&c))); }
+        KIRAN_DIRECTIVITY_SUBCARDIOID => {
+            _kiran_wide_set(&share, 0.25);
+            _kiran_wide_set(&base, 0.75);
+        }
+        _ => {
+            # 0.37 and 0.63 have no end in binary: 37 and 63 hundredths.
+            _kiran_wide_set(&share, 63.0);
+            _kiran_wide_set(&base, 37.0);
+        }
+    }
+    _kiran_wide_mul(&c, &c, &share);
+    _kiran_wide_add(&c, &c, &base);
+    if (base.h == 37.0) {
+        _kiran_wide_set(&share, 100.0);
+        _kiran_wide_div(&c, &c, &share);
+    }
+    if (c.h <= 0.0) { return 0.0; }
+    return _kiran_wide_f32(&c);
+}
+# The cosine of the angle between its front and this direction, and half of 1 more than that. From behind that is what
+# is left of two numbers that cancel out, so it comes from the part that is across.
+fn _kiran_source_angle(s: *KiranAcousticSource, x: f32, y: f32, z: f32, c: *KiranWide, half: *KiranWide): i64 {
+    var a: f64[9];
+    var b: f64[9];
+    for (var k = 0; k < 3; k += 1) { _kiran_wide_set(_kiran_wides_at(&b, k), f32_to(s.front[k])); }
+    _kiran_wide_set(_kiran_wides_at(&a, 0), f32_to(x));
+    _kiran_wide_set(_kiran_wides_at(&a, 1), f32_to(y));
+    _kiran_wide_set(_kiran_wides_at(&a, 2), f32_to(z));
+    var one: KiranWide;
+    var other: KiranWide;
+    var sizes: KiranWide;                                  # both lengths, squared
+    _kiran_wides_dot(&one, &a, &a);
+    _kiran_wides_dot(&other, &b, &b);
+    _kiran_wide_mul(&sizes, &one, &other);
+    _kiran_wide_set(c, 0.0);
+    _kiran_wide_set(half, 0.5);
+    # What has no direction is to the side.
+    if ((sizes.h > 0.0 && sizes.h < F64_INFINITY) == false) { return 0; }
+    _kiran_wides_dot(c, &a, &b);
+    _kiran_wide_sqrt(&one, &sizes);
+    _kiran_wide_div(c, c, &one);
+    if (c.h > 1.0) { _kiran_wide_set(c, 1.0); }
+    if (c.h < -1.0) { _kiran_wide_set(c, -1.0); }
+    var by: KiranWide;
+    _kiran_wide_set(&one, 1.0);
+    if (c.h >= 0.0) {
+        _kiran_wide_add(&by, &one, c);
+        _kiran_wide_set(&one, 0.5);
+        return _kiran_wide_mul(half, &by, &one);
+    }
+    var across: f64[9];
+    _kiran_wides_cross(&across, &a, &b);
+    _kiran_wides_dot(&other, &across, &across);
+    _kiran_wide_div(&other, &other, &sizes);
+    _kiran_wide_sub(&by, &one, c);
+    _kiran_wide_add(&by, &by, &by);
+    return _kiran_wide_div(half, &other, &by);
+}
+
+# ── doors ────────────────────
+
+# An opening between two rooms, a door or a window: its middle and where it leads, seen from its entity, how wide and
+# high it is, and how far it is open, from 0 to 1. `room_a` and `room_b` are the entities of its rooms, or
+# KIRAN_ENTITY_NONE for whoever is there. It is a component.
+# rust src/acoustics.rs: AcousticPortal
+struct KiranDoor {
+    position: f32[3]; normal: f32[3]; width: f32; height: f32; open: f32; room_a; room_b;
+}
+# A component.
+impl KiranComponent for KiranDoor {
+    # Its name.
+    fn component_name(self): cstring { return "KiranDoor"; }
+}
+
+# One where its entity is, wide open, that leads along z.
+fn kiran_door_init(d: *KiranDoor, width: f32, height: f32): i64 {
+    memset(d, 0, sizeof(KiranDoor));
+    d.normal[2] = 1.0;
+    d.width = width;
+    d.height = height;
+    d.open = 1.0;
+    d.room_a = KIRAN_ENTITY_NONE;
+    d.room_b = KIRAN_ENTITY_NONE;
+    return 0;
+}
+# One between two rooms, at `position` and through to `normal`, three f32s each.
+# rust src/acoustics.rs: AcousticPortal::new
+fn kiran_door_between(d: *KiranDoor, position: *f32, normal: *f32, width: f32, height: f32, a, b): i64 {
+    kiran_door_init(d, width, height);
+    for (var k = 0; k < 3; k += 1) {
+        d.position[k] = position[k];
+        d.normal[k] = normal[k];
+    }
+    d.room_a = a;
+    d.room_b = b;
+    return 0;
+}
+# How large its opening is, in square metres.
+#must_use
+fn kiran_door_area(d: *KiranDoor): f32 { return f32_from(_kiran_door_wide(d) * f32_to(d.height)); }
+# How wide it is open.
+#must_use
+fn _kiran_door_wide(d: *KiranDoor): f64 {
+    var open: f64 = f32_to(d.open);
+    if ((open > 0.0) == false) { return 0.0; }
+    if (open > 1.0) { return f32_to(d.width); }
+    return f32_to(d.width) * open;
+}
+
+# How much of the energy of a sound at `source` gets through a door to `listener`, three f32s each and seen from where
+# the door is, in each band: eight f32s at `out`. What is higher gets through more easily, and what goes straight
+# through. The door's `normal` doesn't have to have the length 1 (C56).
+# rust src/acoustics.rs: AcousticPortal::energy_transfer
+fn kiran_door_energy(d: *KiranDoor, source: *f32, listener: *f32, celsius: f32, out: *f32): i64 {
+    for (var b = 0; b < KIRAN_BANDS; b += 1) { out[b] = 0.0; }
+    var there: f64 = 0.0;                                  # squared, as the next two
+    var on: f64 = 0.0;
+    var size: f64 = 0.0;
+    var toward: f64 = 0.0;
+    var through: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        var a: f64 = f32_to(d.position[k]) - f32_to(source[k]);
+        var b: f64 = f32_to(listener[k]) - f32_to(d.position[k]);
+        var n: f64 = f32_to(d.normal[k]);
+        there = there + a * a;
+        on = on + b * b;
+        size = size + n * n;
+        toward = toward + a * n;
+        through = through + b * n;
+    }
+    var area: f64 = _kiran_door_wide(d) * f32_to(d.height);
+    if ((area > 0.0 && there > 0.0 && on > 0.0 && size > 0.0) == false) { return 0; }
+    var spread: f64 = area / (12.566370614359172 * there * on);
+    if (spread > 1.0) { spread = 1.0; }
+    var share: f64 = f64_abs(toward / f64_sqrt(there * size)) * f64_abs(through / f64_sqrt(on * size)) * spread;
+    for (var b = 0; b < KIRAN_BANDS; b += 1) { out[b] = f32_from(_kiran_door_band(area, b, f32_to(celsius)) * share); }
+    return 1;
+}
+# How much of band b gets through an opening this large that is hit straight on: nothing of what is much longer than
+# it is wide, and all of what is much shorter.
+#must_use
+fn _kiran_door_band(area: f64, b, celsius: f64): f64 {
+    var c: f64 = _kiran_f64_of(speed_of_sound(celsius));
+    var ratio: f64 = f64_sqrt(area) * _kiran_f64_of(frequency_band(b)) / c;
+    return ratio / (1.0 + ratio);
+}
+
+# ── walls ────────────────────
+
+# A wall that isn't a room's: as large as `size` along x, y and z, with its entity in the middle. It is built of so
+# many kilograms in a square metre, and lets through more around `critical` hertz, less so with more `damping`. It is
+# a component.
+# rust src/acoustics.rs: WallTransmission
+struct KiranWall { size: f32[3]; density: f32; critical: f32; damping: f32; }
+# A component.
+impl KiranComponent for KiranWall {
+    # Its name.
+    fn component_name(self): cstring { return "KiranWall"; }
+}
+
+# One that is built of this, a metre wide and high.
+# rust src/acoustics.rs: WallTransmission::new
+fn kiran_wall_init(w: *KiranWall, density: f32, critical: f32, damping: f32): i64 {
+    w.density = density;
+    w.critical = critical;
+    w.damping = damping;
+    return kiran_wall_size(w, 1.0, 1.0, 0.1);
+}
+# One of goonj's: concrete 15 cm thick, glass of 6 mm, drywall or double drywall. Returns 1, or 0 when there is no
+# such one, and then it is concrete.
+#must_use
+fn kiran_wall_of(w: *KiranWall, of: cstring): i64 {
+    var name = Str { of, strlen(of) };
+    var k = _kiran_word_of(_KIRAN_WALL_OF, &name);
+    match k {
+        1 => { kiran_wall_init(w, 15.0, 2000.0, 0.02); }
+        2 => { kiran_wall_init(w, 10.0, 2500.0, 0.014); }
+        3 => { kiran_wall_init(w, 20.0, 2500.0, 0.02); }
+        _ => { kiran_wall_init(w, 350.0, 130.0, 0.01); }
+    }
+    return k >= 0;
+}
+# How large it is.
+fn kiran_wall_size(w: *KiranWall, x: f32, y: f32, z: f32): i64 {
+    w.size[0] = x;
+    w.size[1] = y;
+    w.size[2] = z;
+    return 0;
+}
+
+# How many decibels are lost through what is built like this at so many hertz.
+#must_use
+fn _kiran_wall_loss(density: f32, critical: f32, damping: f32, hz: f64): f64 {
+    var built: WallConstruction;                           # goonj's, on the stack
+    var at = &built;
+    WallConstruction_set_surface_density(at, f32_to(density));
+    WallConstruction_set_critical_frequency(at, f32_to(critical));
+    WallConstruction_set_loss_factor(at, f32_to(damping));
+    return _kiran_f64_of(transmission_loss_db(at, hz));
+}
+# How many decibels a wall takes from a sound of so many hertz.
+# rust src/acoustics.rs: WallTransmission::loss_db
+#must_use
+fn kiran_wall_loss(w: *KiranWall, hz: f32): f32 {
+    return f32_from(_kiran_wall_loss(w.density, w.critical, w.damping, f32_to(hz)));
+}
+# Which share of its energy gets through.
+# rust src/acoustics.rs: WallTransmission::coefficient
+#must_use
+fn kiran_wall_coefficient(w: *KiranWall, hz: f32): f32 {
+    var loss: f64 = _kiran_wall_loss(w.density, w.critical, w.damping, f32_to(hz));
+    return f32_from(ganita_f64_pow_cr(10.0, loss * -0.1));
+}
+
+# ── an echo ────────────────────
+
+# Eight sounds that go round and into each other, which is what a room's echo is in the end. goonj's Fdn, in memory of
+# kiran's own: goonj would end the program without memory, and could give none back. `lengths` are how many samples
+# each goes, and `gains` what is left of it each time.
+# rust src/acoustics.rs: ReverbProcessor, ReverbProcessor::config
+struct KiranReverb { fdn; lengths: i64[8]; gains: f64[8]; many; rt60: f32; sample_rate; }
+
+# How long a way round can be, in samples: that there and back in a room of 15 km at 48,000 in a second. All eight
+# take 268 MB then.
+const KIRAN_REVERB_MOST = 4194304;
+
+# One of so many ways round, at most 8, each so many samples long. What is left each time is in `gains`, f64s, or for
+# 0 as much as lets it fade to a millionth in `rt60` seconds. `Err` for none, for too many or too long ones, or
+# without memory.
+# rust src/acoustics.rs: ReverbProcessor::new
+fn kiran_reverb_init(r: *KiranReverb, lengths: *i64, many, gains: *f64, rt60: f32, sample_rate, err: *KiranError)
+: Result {
+    memset(r, 0, sizeof(KiranReverb));
+    if (many < 1 || many > 8 || sample_rate < 1) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "an echo has 1 to 8 ways round, and a rate above 0");
+    }
+    for (var i = 0; i < many; i += 1) {
+        if (lengths[i] > KIRAN_REVERB_MOST) {
+            return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this is too far around for an echo");
+        }
+    }
+    r.many = many;
+    r.rt60 = rt60;
+    r.sample_rate = sample_rate;
+    var fl = fl_allocator();
+    var fdn = fl_alloc(sizeof(Fdn));
+    if (fdn == 0) { return _kiran_fail_memory(err); }
+    memset(fdn, 0, sizeof(Fdn));
+    r.fdn = fdn;
+    Fdn_set_delay_lines(fdn, vec_with_capacity_a(fl, many));
+    Fdn_set_write_positions(fdn, _kiran_reverb_zeros(many));
+    Fdn_set_feedback_gains(fdn, _kiran_reverb_zeros(many));
+    Fdn_set_scratch(fdn, _kiran_reverb_zeros(many));
+    Fdn_set_sample_rate(fdn, sample_rate);
+    var right = Fdn_delay_lines(fdn) != 0 && Fdn_write_positions(fdn) != 0 && Fdn_feedback_gains(fdn) != 0
+    && Fdn_scratch(fdn) != 0;
+    for (var i = 0; i < many && right == 1; i += 1) {
+        r.lengths[i] = lengths[i];
+        if (r.lengths[i] < 1) { r.lengths[i] = 1; }
+        if (gains != 0) {
+            r.gains[i] = gains[i];
+        } else {
+            r.gains[i] = _kiran_reverb_gain(r.lengths[i], rt60, sample_rate);
+        }
+        vec_set(Fdn_feedback_gains(fdn), i, _kiran_f64_bits(r.gains[i]));
+        var line = _kiran_reverb_zeros(r.lengths[i]);
+        right = line != 0;
+        if (right == 1) { vec_push(Fdn_delay_lines(fdn), line); }
+    }
+    if (right == 1) { return Ok(0); }
+    kiran_reverb_drop(r);
+    return _kiran_fail_memory(err);
+}
+# A vec of so many zeros, or 0 without memory.
+#must_use
+fn _kiran_reverb_zeros(many): i64 {
+    var fl = fl_allocator();
+    var p = fl_alloc(8 * many);
+    if (p == 0) { return 0; }
+    memset(p, 0, 8 * many);
+    var v = vec_from_buf_a(fl, p, many, many);
+    if (v == 0) { fl_free(p); }
+    return v;
+}
+# What is left of a sound after so many samples if after rt60 seconds a millionth of its energy is.
+#must_use
+fn _kiran_reverb_gain(length, rt60: f32, sample_rate): f64 {
+    if ((rt60 > 0.0) == false) { return 0.0; }
+    return ganita_f64_pow_cr(10.0, -3.0 * (f64_from(length) / f64_from(sample_rate)) / f32_to(rt60));
+}
+
+# One for a room this large, by goonj's rule: the ways there and back along each side, and some between them. `Err`
+# is kiran_reverb_init's.
+# rust src/acoustics.rs: ReverbProcessor::for_room
+fn kiran_reverb_for_room(r: *KiranReverb, length: f32, width: f32, height: f32, rt60: f32, sample_rate,
+  err: *KiranError)
+: Result {
+    var lengths: i64[8];
+    _kiran_reverb_lengths(f32_to(length), f32_to(width), f32_to(height), sample_rate, &lengths);
+    return kiran_reverb_init(r, &lengths, 8, _kiran_f64s(0), rt60, sample_rate, err);
+}
+# The eight ways round in such a room, in samples.
+fn _kiran_reverb_lengths(x: f64, y: f64, z: f64, sample_rate, out: *i64): i64 {
+    var c: f64 = _kiran_f64_of(speed_of_sound(20.0));
+    var most: f64 = f64_max(f64_max(x, y), z);
+    out[0] = _delay_samples(x, c, sample_rate);
+    out[1] = _delay_samples(y, c, sample_rate);
+    out[2] = _delay_samples(z, c, sample_rate);
+    out[3] = _delay_samples((x + y) * 0.5, c, sample_rate);
+    out[4] = _delay_samples((x + z) * 0.5, c, sample_rate);
+    out[5] = _delay_samples((y + z) * 0.5, c, sample_rate);
+    out[6] = _delay_samples((x + y + z) / 3.0, c, sample_rate);
+    out[7] = _delay_samples(most, c, sample_rate);
+    return 0;
+}
+
+# Gives its memory back.
+fn kiran_reverb_drop(r: *KiranReverb): i64 {
+    if (r.fdn == 0) { return 0; }
+    var fl = fl_allocator();
+    var lines = Fdn_delay_lines(r.fdn);
+    if (lines != 0) { for (var i = 0; i < vec_len(lines); i += 1) { vec_free_a(fl, vec_get(lines, i)); } }
+    vec_free_a(fl, lines);
+    vec_free_a(fl, Fdn_write_positions(r.fdn));
+    vec_free_a(fl, Fdn_feedback_gains(r.fdn));
+    vec_free_a(fl, Fdn_scratch(r.fdn));
+    fl_free(r.fdn);
+    r.fdn = 0;
+    return 0;
+}
+# What comes out when this sample goes in.
+# rust src/acoustics.rs: ReverbProcessor::process_sample
+fn kiran_reverb_sample(r: *KiranReverb, x: f32): f32 {
+    return f32_from(_kiran_f64_of(fdn_process_sample(r.fdn, f32_to(x))));
+}
+# The same for `many` samples at `from`, into `out`, which may be the same place.
+# rust src/acoustics.rs: ReverbProcessor::process_buffer
+fn kiran_reverb_samples(r: *KiranReverb, from: *f32, out: *f32, many): i64 {
+    for (var i = 0; i < many; i += 1) { out[i] = kiran_reverb_sample(r, from[i]); }
+    return 0;
+}
+# Lets it be silent.
+# rust src/acoustics.rs: ReverbProcessor::reset
+fn kiran_reverb_reset(r: *KiranReverb): i64 { return fdn_reset(r.fdn); }
+
+# ── what a sound does in the air ────────────────────
+
+# How strong a sound of so many watts is at a distance, in watts for a square metre.
+# rust src/acoustics.rs: AcousticsEngine::distance_attenuation
+#must_use
+fn kiran_sound_intensity(power: f32, distance: f32): f32 {
+    return f32_from(_kiran_f64_of(inverse_square_law(f32_to(power), f32_to(distance))));
+}
+# How high a sound of so many hertz is heard at 20 degrees when its source goes away with so many metres in a second,
+# and who hears it comes nearer with so many.
+# rust src/acoustics.rs: AcousticsEngine::doppler
+#must_use
+fn kiran_sound_shifted(hz: f32, source: f32, listener: f32): f32 {
+    return kiran_sound_shifted_at(hz, source, listener, 20.0);
+}
+# The same at another temperature.
+# rust src/acoustics.rs: AcousticsEngine::doppler_at_temp
+#must_use
+fn kiran_sound_shifted_at(hz: f32, source: f32, listener: f32, celsius: f32): f32 {
+    var c = speed_of_sound(f32_to(celsius));
+    return f32_from(_kiran_f64_of(doppler_shift(f32_to(hz), f32_to(source), f32_to(listener), c)));
+}
+
+# ── the engine ────────────────────
+
+# What a wall takes from a sound that has to go around it: whether there is one in the way, and how many decibels are
+# left out, 0 or below, on the whole and in each band.
+struct KiranOcclusion { occluded; loss_db: f32; bands: f32[KIRAN_BANDS]; }
+
+# How a world sounds where it is described: a resource. `room` is one that the game asks about, and `temperature` that
+# of its air. `echo` is how loud rooms echo, 1 for as they would and 0 for not at all. Walls and doors count while
+# `walls` is true, and how fast things move while `shifts` is, once kiran_acoustics_start was called.
+# rust src/acoustics.rs: AcousticsEngine, AcousticsEngine::temperature
+struct KiranAcoustics {
+    room: KiranRoom; temperature: f32; echo: f32; walls: bool; shifts: bool;
+}
+# A resource.
+impl KiranComponent for KiranAcoustics {
+    # Its name.
+    fn component_name(self): cstring { return "KiranAcoustics"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_acoustics_drop; }
+}
+
+# The room of an engine.
+# rust src/acoustics.rs: AcousticsEngine::room
+#inline
+fn kiran_acoustics_room(a: *KiranAcoustics): *KiranRoom {
+    var at = a;
+    return at + offsetof(KiranAcoustics, room);
+}
+
+# One for this room, which it copies, or for none with 0. Returns 1, or 0 without memory.
+# rust src/acoustics.rs: AcousticsEngine::new, AcousticsEngine::from_room_acoustics
+#must_use
+fn kiran_acoustics_init(a: *KiranAcoustics, room: *KiranRoom): i64 {
+    memset(a, 0, sizeof(KiranAcoustics));
+    a.temperature = 20.0;
+    a.echo = 1.0;
+    a.walls = true;
+    a.shifts = true;
+    kiran_room_init(kiran_acoustics_room(a));
+    if (room == 0) { return 1; }
+    a.temperature = room.temperature;
+    return kiran_room_copy(kiran_acoustics_room(a), room);
+}
+# Gives it back.
+fn kiran_acoustics_drop(a: *KiranAcoustics): i64 {
+    return kiran_room_drop(kiran_acoustics_room(a));
+}
+
+# Whether a wall of its room is between two places, three f32s each, and what that takes away: a sound bends around
+# edges, the less the higher it is. Returns whether there is one.
+# rust src/acoustics.rs: AcousticsEngine::query_occlusion
+fn kiran_acoustics_query(a: *KiranAcoustics, source: *f32, listener: *f32, out: *KiranOcclusion): i64 {
+    memset(out, 0, sizeof(KiranOcclusion));
+    var from: f64[3];
+    var to: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        from[k] = f32_to(source[k]);
+        to[k] = f32_to(listener[k]);
+    }
+    var r: *KiranRoom = kiran_acoustics_room(a);
+    var hits: f64[1];
+    for (var i = 0; i < r.many && out.occluded == 0; i += 1) {
+        out.occluded = _kiran_room_hit(r.walls + i, &from, &to, &hits);
+    }
+    if (out.occluded == 0) { return 0; }
+    var sum: f64 = 0.0;
+    for (var b = 0; b < KIRAN_BANDS; b += 1) {
+        var loss: f64 = _kiran_bend_loss(b, f32_to(a.temperature));
+        out.bands[b] = f32_from(loss);
+        sum = sum + loss;
+    }
+    out.loss_db = f32_from(sum * 0.125);
+    return 1;
+}
+# How many decibels are left out in band b behind an edge, by goonj, for one that is an eighth of a turn out of the
+# way.
+#must_use
+fn _kiran_bend_loss(b, celsius: f64): f64 {
+    return _kiran_f64_of(edge_diffraction_loss(frequency_band(b), 0.7853981633974483, celsius));
+}
+# Whether a wall is between two places, both not on it, and at which share of the way, into `at`.
+#must_use
+fn _kiran_room_hit(w: *KiranRoomWall, from: *f64, to: *f64, at: *f64): i64 {
+    var out: f64[3];
+    _kiran_room_facing(w, &out);
+    var p: *f32 = w.points;
+    var before: f64 = 0.0;                                 # how far each is from its plane, by the length of `out`
+    var after: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        before = before + out[k] * (from[k] - f32_to(p[k]));
+        after = after + out[k] * (to[k] - f32_to(p[k]));
+    }
+    if ((before > 0.0 && after < 0.0) == false && (before < 0.0 && after > 0.0) == false) { return 0; }
+    var part: f64 = before / (before - after);
+    at[0] = part;
+    var x: f64[3];
+    for (var k = 0; k < 3; k += 1) { x[k] = from[k] + part * (to[k] - from[k]); }
+    # Inside of it when it is on the same side of every edge.
+    var sides = 0;
+    for (var i = 0; i < w.many; i += 1) {
+        var j = (i + 1) % w.many;
+        var e: f64[3];
+        var d: f64[3];
+        for (var k = 0; k < 3; k += 1) {
+            e[k] = f32_to(p[3 * j + k]) - f32_to(p[3 * i + k]);
+            d[k] = x[k] - f32_to(p[3 * i + k]);
+        }
+        var side: f64 = (e[1] * d[2] - e[2] * d[1]) * out[0] + (e[2] * d[0] - e[0] * d[2]) * out[1]
+        + (e[0] * d[1] - e[1] * d[0]) * out[2];
+        if (side > 0.0) { sides = sides | 1; }
+        if (side < 0.0) { sides = sides | 2; }
+    }
+    return sides != 3;
+}
+
+# How many decibels the air of its room takes from a sound of so many hertz on each metre, at this humidity in
+# percent, by ISO 9613-1 (C23).
+# rust src/acoustics.rs: AcousticsEngine::atmospheric_absorption_at
+#must_use
+fn kiran_acoustics_absorption(a: *KiranAcoustics, hz: f32, humidity: f32): f32 {
+    return f32_from(_kiran_f64_of(atmospheric_absorption(f32_to(hz), f32_to(humidity), f32_to(a.temperature), 1.0)));
+}
+
+# Gives the world's engine the first room there is, and the world an engine if it has none. Without a room nothing
+# changes. `Ok` with whether there was one, or `Err` without memory.
+# rust src/acoustics.rs: rebuild_acoustics_engine
+fn kiran_acoustics_rebuild(w: *KiranWorld, err: *KiranError): Result {
+    var q: KiranQuery;
+    kiran_query<KiranRoom>(w, &q);
+    if (kiran_query_next(&q) == 0) { return Ok(0); }
+    var room: *KiranRoom = kiran_query_get<KiranRoom>(&q);
+    var a: *KiranAcoustics = kiran_resource_mut<KiranAcoustics>(w);
+    if (a == 0) {
+        var new: KiranAcoustics;
+        if (kiran_acoustics_init(&new, room) == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &new, err);
+        if (t == Err) {
+            kiran_acoustics_drop(&new);
+            return Err(v);
+        }
+        return Ok(1);
+    }
+    var other: KiranRoom;
+    if (kiran_room_copy(&other, room) == 0) { return _kiran_fail_memory(err); }
+    kiran_room_drop(kiran_acoustics_room(a));
+    memcpy(kiran_acoustics_room(a), &other, sizeof(KiranRoom));
+    a.temperature = room.temperature;
+    return Ok(1);
+}
+
+# ── JSON ────────────────────
+
+# Adds `key` and a list of f32s.
+fn _kiran_acoustics_put_list(al, sb, key: cstring, p: *f32, many): i64 {
+    var bad = str_builder_add_cstr_a(al, sb, key) | str_builder_putc_a(al, sb, 91);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | _kiran_doc_put(sb, p[i], al);
+    }
+    return bad | str_builder_putc_a(al, sb, 93);
+}
+# Adds what something is built of, as goonj's WallConstruction.
+fn _kiran_acoustics_put_built(al, sb, density: f32, critical: f32, damping: f32): i64 {
+    return _kiran_sound_put_number(al, sb, "\"construction\":{\"surface_density\":", density)
+    | _kiran_sound_put_number(al, sb, ",\"critical_frequency\":", critical)
+    | _kiran_sound_put_number(al, sb, ",\"loss_factor\":", damping) | str_builder_putc_a(al, sb, 125);
+}
+# Reads as many f32s as the list at `key` of the table v has, exactly `many` for `many` of 0 or more, into a block
+# that is to be given back, and how many there are into `count`. `Ok` with the block.
+fn _kiran_acoustics_list(d: *KiranDoc, v, key: cstring, many, count: *i64): Result {
+    var list = bayan_json_v_obj_get_by_cstr(v, key);
+    if (bayan_json_v_is_arr(list) == false) { return _kiran_doc_wrong(d, key, "a list of numbers"); }
+    var n = bayan_json_v_arr_len(list);
+    if (many >= 0 && n != many) { return _kiran_doc_wrong(d, key, "a list of so many numbers"); }
+    var p: *f32 = _kiran_floats_of(fl_alloc(4 * n + 4));
+    if (p == 0) { return _kiran_fail_memory(d.err); }
+    for (var i = 0; i < n; i += 1) {
+        var x = bayan_json_v_arr_get(list, i);
+        var digits = bayan_json_v_num_len(x);
+        if (digits == 0) {
+            fl_free(p);
+            return _kiran_doc_wrong(d, key, "a list of numbers");
+        }
+        p[i] = _kiran_f32_of(f32_parse_n(d.text + bayan_json_v_num_pos(x), digits));
+    }
+    count[0] = n;
+    return Ok(p);
+}
+# The same for a list of a fixed length, into the f32s at `out`.
+fn _kiran_acoustics_floats(d: *KiranDoc, v, key: cstring, many, out: *f32): Result {
+    var n: i64[1];
+    var p = _kiran_acoustics_list(d, v, key, many, &n)?;
+    memcpy(out, p, 4 * many);
+    fl_free(p);
+    return Ok(0);
+}
+# The table at `key`.
+fn _kiran_acoustics_table(d: *KiranDoc, v, key: cstring): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (bayan_json_v_is_obj(x) == false) { return _kiran_doc_wrong(d, key, "an object"); }
+    return Ok(x);
+}
+# Reads what something is built of.
+fn _kiran_acoustics_built(d: *KiranDoc, v, density: *f32, critical: *f32, damping: *f32): Result {
+    var x = _kiran_acoustics_table(d, v, "construction")?;
+    density[0] = _kiran_f32_of(_kiran_doc_number(d, x, "surface_density", 1)?);
+    critical[0] = _kiran_f32_of(_kiran_doc_number(d, x, "critical_frequency", 1)?);
+    damping[0] = _kiran_f32_of(_kiran_doc_number(d, x, "loss_factor", 1)?);
+    return Ok(0);
+}
+# A room as JSON, as 1.1.0 writes one, and with a `construction` when its walls are built of something. `Ok` with a
+# Str in the memory of `al`.
+# rust src/acoustics.rs: RoomAcoustics::json
+fn kiran_room_to_json(r: *KiranRoom, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = str_builder_add_cstr_a(al, sb, "{\"room\":{\"geometry\":{\"walls\":[");
+    for (var i = 0; i < r.many; i += 1) {
+        var w: *KiranRoomWall = r.walls + i;
+        var at = w;
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | str_builder_add_cstr_a(al, sb, "{\"vertices\":[");
+        for (var k = 0; k < w.many; k += 1) {
+            var before: cstring = ",";
+            if (k == 0) { before = ""; }
+            bad = bad | _kiran_acoustics_put_list(al, sb, before, w.points + 3 * k, 3);
+        }
+        bad = bad | str_builder_add_cstr_a(al, sb, "],\"material\":{\"name\":");
+        bad = bad | str_builder_add_json_str_a(al, sb, w.name);
+        bad = bad | _kiran_acoustics_put_list(al, sb, ",\"absorption\":",
+          _kiran_floats_of(at + offsetof(KiranRoomWall, absorption)), KIRAN_BANDS);
+        bad = bad | _kiran_sound_put_number(al, sb, ",\"scattering\":", w.scattering);
+        bad = bad | _kiran_acoustics_put_list(al, sb, "},\"normal\":",
+          _kiran_floats_of(at + offsetof(KiranRoomWall, normal)), 3);
+        bad = bad | str_builder_putc_a(al, sb, 125);
+    }
+    bad = bad | _kiran_sound_put_number(al, sb, "]},\"temperature_celsius\":", r.temperature);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"humidity_percent\":", r.humidity);
+    bad = bad | _kiran_sound_put_number(al, sb, "},\"rt60\":", r.rt60);
+    if (r.density > 0.0) {
+        bad = bad | str_builder_putc_a(al, sb, 44);
+        bad = bad | _kiran_acoustics_put_built(al, sb, r.density, r.critical, r.damping);
+    }
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+
+# Reads the wall v of a list, and gives it to the room.
+fn _kiran_room_read_wall(r: *KiranRoom, d: *KiranDoc, v, err: *KiranError): Result {
+    if (bayan_json_v_is_obj(v) == false) { return _kiran_doc_wrong(d, 0, "an object"); }
+    var s: KiranSurface;
+    var normal: f32[3];
+    var at = &s;
+    var material = _kiran_acoustics_table(d, v, "material")?;
+    s.name = _kiran_doc_text(d, material, "name")?;
+    _kiran_acoustics_floats(d, material, "absorption", KIRAN_BANDS, _kiran_floats_of(at + offsetof(KiranSurface,
+          absorption)))?;
+    s.scattering = _kiran_f32_of(_kiran_doc_number(d, material, "scattering", 1)?);
+    _kiran_acoustics_floats(d, v, "normal", 3, &normal)?;
+    var corners = bayan_json_v_obj_get_by_cstr(v, "vertices");
+    var many = bayan_json_v_arr_len(corners);
+    if (bayan_json_v_is_arr(corners) == false || many < 3) {
+        return _kiran_doc_wrong(d, "vertices", "3 corners or more");
+    }
+    var p: *f32 = _kiran_floats_of(fl_alloc(12 * many));
+    if (p == 0) { return _kiran_fail_memory(err); }
+    for (var i = 0; i < many; i += 1) {
+        var corner = bayan_json_v_arr_get(corners, i);
+        var right = bayan_json_v_is_arr(corner) == true && bayan_json_v_arr_len(corner) == 3;
+        for (var k = 0; k < 3 && right == 1; k += 1) {
+            var x = bayan_json_v_arr_get(corner, k);
+            right = bayan_json_v_num_len(x) > 0;
+            if (right == 1) {
+                p[3 * i + k] = _kiran_f32_of(f32_parse_n(d.text + bayan_json_v_num_pos(x), bayan_json_v_num_len(x)));
+            }
+        }
+        if (right == 0) {
+            fl_free(p);
+            return _kiran_doc_wrong(d, "vertices", "lists of 3 numbers");
+        }
+    }
+    var added = kiran_room_add(r, p, many, &normal, &s);
+    fl_free(p);
+    if (added == 0) { return _kiran_fail_memory(err); }
+    return Ok(0);
+}
+# See kiran_room_from_json. `al` is an arena, for the document.
+fn _kiran_room_read(r: *KiranRoom, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var room = _kiran_acoustics_table(&d, v, "room")?;
+    var geometry = _kiran_acoustics_table(&d, room, "geometry")?;
+    var temperature = _kiran_doc_number(&d, room, "temperature_celsius", 1)?;
+    var humidity = _kiran_doc_number(&d, room, "humidity_percent", 1)?;
+    var rt60 = _kiran_doc_number(&d, v, "rt60", 1)?;
+    var walls = bayan_json_v_obj_get_by_cstr(geometry, "walls");
+    if (bayan_json_v_is_arr(walls) == false) { return _kiran_doc_wrong(&d, "walls", "a list"); }
+    if (bayan_json_v_obj_get_by_cstr(v, "construction") != 0) {
+        var built: f32[3];
+        _kiran_acoustics_built(&d, v, &built, &built + 4, &built + 8)?;
+        r.density = built[0];
+        r.critical = built[1];
+        r.damping = built[2];
+    }
+    d.list = "walls";
+    for (d.at = 0; d.at < bayan_json_v_arr_len(walls); d.at = d.at + 1) {
+        _kiran_room_read_wall(r, &d, bayan_json_v_arr_get(walls, d.at), err)?;
+    }
+    kiran_room_update(r);
+    r.temperature = _kiran_f32_of(temperature);
+    r.humidity = _kiran_f32_of(humidity);
+    # What it says, as 1.1.0 does; `null` is one that never ends.
+    r.rt60 = _kiran_f32_of(rt60);
+    if (r.rt60 != r.rt60) { r.rt60 = f32_from(F64_INFINITY); }
+    return Ok(0);
+}
+# A room from such a text. `Err` with what is wrong, and then there is none.
+fn kiran_room_from_json(r: *KiranRoom, text: Str, err: *KiranError): Result {
+    kiran_room_init(r);
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_room_read(r, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Ok) { return Ok(0); }
+    kiran_room_drop(r);
+    return Err(code);
+}
+
+# A source as JSON, as 1.1.0 writes one. `Ok` with a Str in the memory of `al`.
+# rust src/acoustics.rs: AcousticSource::json
+fn kiran_source_to_json(s: *KiranAcousticSource, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = 0;
+    var m: *KiranMeasured = s.measured;
+    if (s.directivity == KIRAN_DIRECTIVITY_MEASURED && m != 0) {
+        bad = str_builder_add_cstr_a(al, sb, "{\"directivity\":{\"Tabulated\":{");
+        bad = bad | _kiran_acoustics_put_list(al, sb, "\"azimuths\":", m.azimuths, m.many_azimuths);
+        bad = bad | _kiran_acoustics_put_list(al, sb, ",\"elevations\":", m.elevations, m.many_elevations);
+        bad = bad | str_builder_add_cstr_a(al, sb, ",\"gains\":[");
+        for (var b = 0; b < KIRAN_BANDS; b += 1) {
+            var before: cstring = ",";
+            if (b == 0) { before = ""; }
+            bad = bad | _kiran_acoustics_put_list(al, sb, before, _kiran_floats_of(m.gains[b]), m.many_gains[b]);
+        }
+        bad = bad | str_builder_add_cstr_a(al, sb, "]}}");
+    } else { bad = _kiran_sound_put_word(al, sb, "{\"directivity\":", _KIRAN_DIRECTIVITY_NAMES, s.directivity); }
+    var at = s;
+    bad = bad | _kiran_acoustics_put_list(al, sb, ",\"front\":",
+      _kiran_floats_of(at + offsetof(KiranAcousticSource, front)), 3);
+    bad = bad | _kiran_sound_put_number(al, sb, ",\"power_db\":", s.power_db);
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# Reads what was measured, the table v, into a new table for `s`.
+fn _kiran_source_read_measured(s: *KiranAcousticSource, d: *KiranDoc, v, err: *KiranError): Result {
+    var many: i64[1];
+    var up: i64[1];
+    var t, azimuths = _kiran_acoustics_list(d, v, "azimuths", -1, &many);
+    if (t == Err) { return Err(azimuths); }
+    var elevations = 0;
+    t, elevations = _kiran_acoustics_list(d, v, "elevations", -1, &up);
+    if (t == Err) {
+        fl_free(azimuths);
+        return Err(elevations);
+    }
+    s.measured = _kiran_measured_new(_kiran_floats_of(azimuths), many[0], _kiran_floats_of(elevations), up[0]);
+    fl_free(azimuths);
+    fl_free(elevations);
+    if (s.measured == 0) { return _kiran_fail_memory(err); }
+    s.directivity = KIRAN_DIRECTIVITY_MEASURED;
+    var gains = bayan_json_v_obj_get_by_cstr(v, "gains");
+    if (bayan_json_v_is_arr(gains) == false || bayan_json_v_arr_len(gains) != KIRAN_BANDS) {
+        return _kiran_doc_wrong(d, "gains", "8 lists of numbers");
+    }
+    for (var b = 0; b < KIRAN_BANDS; b += 1) {
+        var list = bayan_json_v_arr_get(gains, b);
+        var n = bayan_json_v_arr_len(list);
+        var right = bayan_json_v_is_arr(list) == true;
+        var p: *f32 = _kiran_floats_of(fl_alloc(4 * n + 4));
+        if (p == 0) { return _kiran_fail_memory(err); }
+        for (var i = 0; i < n && right == 1; i += 1) {
+            var x = bayan_json_v_arr_get(list, i);
+            right = bayan_json_v_num_len(x) > 0;
+            if (right == 1) {
+                p[i] = _kiran_f32_of(f32_parse_n(d.text + bayan_json_v_num_pos(x), bayan_json_v_num_len(x)));
+            }
+        }
+        var kept = right == 1 && _kiran_measured_band(s.measured, b, p, n) == 1;
+        fl_free(p);
+        if (right == 0) { return _kiran_doc_wrong(d, "gains", "8 lists of numbers"); }
+        if (kept == 0) { return _kiran_fail_memory(err); }
+    }
+    return Ok(0);
+}
+# See kiran_source_from_json. `al` is an arena, for the document.
+fn _kiran_source_read(s: *KiranAcousticSource, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var way = bayan_json_v_obj_get_by_cstr(v, "directivity");
+    if (bayan_json_v_is_obj(way) == true) {
+        _kiran_source_read_measured(s, &d, _kiran_acoustics_table(&d, way, "Tabulated")?, err)?;
+    } else {
+        s.directivity = _kiran_doc_choice(&d, v, "directivity", _KIRAN_DIRECTIVITY_NAMES, -1)?;
+        if (s.directivity == KIRAN_DIRECTIVITY_MEASURED) {
+            return _kiran_doc_wrong(&d, "directivity", "an object with its table");
+        }
+    }
+    var at = s;
+    _kiran_acoustics_floats(&d, v, "front", 3, _kiran_floats_of(at + offsetof(KiranAcousticSource, front)))?;
+    s.power_db = _kiran_f32_of(_kiran_doc_number(&d, v, "power_db", 1)?);
+    return Ok(0);
+}
+# A source from such a text. `Err` with what is wrong, and then it is none.
+fn kiran_source_from_json(s: *KiranAcousticSource, text: Str, err: *KiranError): Result {
+    kiran_source_init(s, 85.0);
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_source_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Ok) { return Ok(0); }
+    kiran_source_drop(s);
+    return Err(code);
+}
+
+# What a wall is built of as JSON, as 1.1.0 writes it, and its `size`. `Ok` with a Str in the memory of `al`.
+# rust src/acoustics.rs: WallTransmission::json
+fn kiran_wall_to_json(w: *KiranWall, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var at = w;
+    var bad = str_builder_putc_a(al, sb, 123) | _kiran_acoustics_put_built(al, sb, w.density, w.critical, w.damping);
+    bad = bad | _kiran_acoustics_put_list(al, sb, ",\"size\":", _kiran_floats_of(at + offsetof(KiranWall, size)), 3);
+    bad = bad | str_builder_putc_a(al, sb, 125);
+    return _kiran_sound_text(sb, bad, al, err);
+}
+# See kiran_wall_from_json. `al` is an arena, for the document.
+fn _kiran_wall_read(w: *KiranWall, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    var v = _kiran_sound_open(&d, text, al, err)?;
+    var built: f32[3];
+    var at = w;
+    _kiran_acoustics_built(&d, v, &built, &built + 4, &built + 8)?;
+    kiran_wall_init(w, built[0], built[1], built[2]);
+    if (bayan_json_v_obj_get_by_cstr(v, "size") != 0) {
+        _kiran_acoustics_floats(&d, v, "size", 3, _kiran_floats_of(at + offsetof(KiranWall, size)))?;
+    }
+    return Ok(0);
+}
+# A wall from such a text, or from 1.1.0's, a metre wide and high then. `Err` with what is wrong.
+fn kiran_wall_from_json(w: *KiranWall, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var u, code = _kiran_wall_read(w, al, text, err);
+    arena_free(allocator_state(al));
+    if (u == Err) { return Err(code); }
+    return Ok(0);
+}

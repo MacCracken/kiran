@@ -39,6 +39,9 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 23 | How does a game say what somebody walks on, or what was hit? | 2026-12-30: by a new word in the data, `of`: `"of": "Snow"`. Without it, the first of the list |
 | 24 | Do rooms, walls and doors change what is heard, by themselves? (7.2) | 2026-12-30: yes: echo, muffling, open doors, and the pitch of what passes. It can be turned off |
 | 25 | Do figures speak what a game gives them to say? (7.3) | 2026-12-30: yes, and the mark that they speak goes off when they have finished. Animals as well |
+| 26 | Can a level file describe rooms, walls and doors? | 2026-12-30: yes, with `room`, `wall` and `door`: a size around the entity's place, and `of` for what it is made of. A door finds its two rooms by itself. Only what is described like this muffles |
+| 27 | Can a level file say weather, machines and voices? | 2026-12-30: yes, with `weather`, `machine` and `voice` (7.3). Steady ones begin with the level. What a figure says comes from the game |
+| 28 | 1.1.0 only marks a film as playing. What does the port do without pictures? (7.4) | 2026-12-30: its time moves on, it ends or loops, and its sound track is heard from where the screen is. The pictures wait for tarang |
 
 ## Port progress
 
@@ -74,7 +77,21 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **6.3 Fluids** | done 2026-12-29 |
 | **6.4 Navigation** | done 2026-12-29 |
 | **7.1 Audio** | done 2026-12-30 |
-| 7.2 to 7.4, M8 to M11 | — |
+| **7.2 Acoustics** | done 2026-12-30 |
+| 7.3, 7.4, M8 to M11 | — |
+
+### Phase 7.2, 2026-12-30
+
+Rooms, walls and doors that are heard: `dist/kiran-acoustics.cyr`, behind goonj 2.4.0 and the bundle for audio; and words for them in levels.
+
+- **As numbers** (`acoustics.cyr`): 1.1.0's rooms, sources, openings, walls, engine and echo, with their JSON. The air in a room is what its walls enclose, whichever way they are turned (C3), and directions needn't have the length 1 (C56).
+- **As sound** (`rooms.cyr`): who is in which room, what is between a sound and the ears, through which doors it gets there, what echoes, and how fast things move. How that is worked out, and where it is simple, is in [ADR 017](../adr/017-rooms-that-are-heard.md).
+- **In levels** (`words.cyr`): `room`, `wall`, `door`, `weather` and `machine`, each described in one line, by which it is read, written, checked, copied and compared. `voice` follows with 7.3.
+- **Against the oracle**: eight functions over 3,220 calls, none wrong. How loud goonj's network of delays gets was worked out a second time in Python: by the formula for independent delays it would have been up to 1.8 times too loud, so it is measured when a room is entered.
+- **goonj ends the program when memory is out** (plan §9, L39), and never gives any back. kiran makes the parts of its network itself, and what is between two places as well; both were compared with goonj's own.
+- **Tests**: 85 suites with 3,987 checks now, with all 22 Rust tests of this phase, and 24,427 answers, none wrong. What is heard is held against the formulas of ADR 017: through walls in all eight bands, through doors, hatches and windows, over three doors and not over four, in warm and in cold air. The same house tilted and far away, or built half as large on something twice as large, sounds the same. One more fuzzer, 22 now, plays 24 random worlds with rooms, doors and walls that come and go, two of each, whose sound is fetched in pieces of other lengths, and played 576 more once. About 800 mistakes on purpose: 225 slipped through at first. Some twenty of them showed gaps in the tests, now closed: the listener was always at 0, 0, 0 and never moved up or down, and rooms were never made larger by their entity. The others change nothing that can be heard, or the oracle and the fuzzer are there for them. All suites of this phase say the same, line for line, on a real Windows and on a real ARM machine
+- **The fuzzer led to three faults**, repaired: an empty sound that goes round ended the program (from 7.1), and how high something is heard depended on how much sound is fetched at a time, for what had just begun and when somebody else began to listen
+- **Speed**, for a block that is heard for 21 ms, with 32 sounds: 1.1 ms without rooms, 1.7 in one, 3.2 in a house of nine rooms with doors, and 3.0 when all sounds move. A block in which the listener comes into another room takes 6.7. Measured three times, on a machine that other work kept busy
 
 ### Phase 7.1, 2026-12-30
 
@@ -408,7 +425,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-81 suites with 3,721 checks, the answers to the oracle, 21 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+85 suites with 3,987 checks, the answers to the oracle, 22 fuzzers, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

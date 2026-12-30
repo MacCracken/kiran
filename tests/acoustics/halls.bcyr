@@ -1,0 +1,125 @@
+# halls.bcyr — what rooms, walls and doors cost: blocks of 1,024 frames at 48,000 in a second, each of which is heard
+# for 21 ms, with 32 sounds around somebody. 1.1.0 has no such benchmark, as it let none of this be heard.
+
+var plain: *KiranWorld = 0;
+var hall: *KiranWorld = 0;
+var house: *KiranWorld = 0;
+var moving: *KiranWorld = 0;
+var other: *KiranWorld = 0;
+var out: *f32 = 0;
+var heard = 0;
+var far: f64 = 0.0;
+var some: i64[32];
+
+# An entity at a place.
+fn spawn(w: *KiranWorld, x: f64, y: f64, z: f64): i64 {
+    var at: KiranTransform;
+    var t, e = kiran_spawn(w, 0);
+    var v = 0;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, f32_from(x), f32_from(y), f32_from(z));
+    t, v = kiran_set(w, e, &at, 0);
+    return e;
+}
+# A room of 8 by 3 by 8 metres there.
+fn room(w: *KiranWorld, x: f64, z: f64): i64 {
+    var r: KiranRoom;
+    var s: KiranSurface;
+    var right = kiran_surface_of(&s, "drywall") & kiran_room_box(&r, 8.0, 3.0, 8.0, &s, &s, &s);
+    var t, v = kiran_set(w, spawn(w, x, 0.0, z), &r, 0);
+    return right;
+}
+# A world with somebody who listens, and 32 sounds around them, in so many rooms beside each other with a door each.
+fn new_world(rooms, on): *KiranWorld {
+    var t, w = kiran_world_new(0);
+    var v = 0;
+    t, v = kiran_audio_start(w, 48000, 0);
+    if (on == 1) { t, v = kiran_acoustics_start(w, 0); }
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    var p: *f32 = _kiran_floats_of(alloc(4 * 48000));
+    for (var i = 0; i < 48000; i += 1) { p[i] = f32_from(0.02 * f64_sin(f64_from(i) * 0.05)); }
+    t, v = kiran_audio_give(a, str_from("hum"), p, 48000, 1, 48000, 0);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    kiran_audio_set_listener(a, spawn(world, 0.0, 0.0, 0.0));
+    for (var i = 0; i < rooms; i += 1) {
+        room(world, 8.0 * f64_from(i % 3 - 1), 8.0 * f64_from(i / 3 - 1));
+        var d: KiranDoor;
+        kiran_door_init(&d, 1.0, 2.0);
+        t, v = kiran_set(world, spawn(world, 8.0 * f64_from(i % 3 - 1), 0.0, 8.0 * f64_from(i / 3) - 4.0), &d, 0);
+    }
+    for (var i = 0; i < 32; i += 1) {
+        var s: KiranSoundSource;
+        var made = kiran_sound_init(&s, str_from("hum"));
+        kiran_sound_looping(&s, true);
+        kiran_sound_play(&s);
+        var x: f64 = f64_from(i % 8) - 3.5;
+        var z: f64 = f64_from(i / 8) - 1.5;
+        if (rooms > 1) {
+            x = 3.0 * x;
+            z = 7.0 * z;
+        }
+        some[i] = spawn(world, x, 0.0, z);
+        t, v = kiran_set(world, some[i], &s, 0);
+    }
+    return world;
+}
+# Makes a block of a world's sound.
+fn block(w: *KiranWorld): i64 {
+    var t, v = kiran_audio_render(w, out, 1024, 0);
+    heard = v;
+    return t;
+}
+# See block.
+fn play_plain() { return block(plain); }
+# See block.
+fn play_hall() { return block(hall); }
+# See block.
+fn play_house() { return block(house); }
+# The same while all of them go on.
+fn play_moving() {
+    far = far + 0.1;
+    for (var i = 0; i < 32; i += 1) { kiran_get<KiranTransform>(moving, some[i]).position.y = f32_from(far); }
+    if (far > 20.0) { far = 0.0; }
+    return block(moving);
+}
+# Somebody who comes into another room with every block: what an echo costs to begin with.
+fn play_enter() {
+    far = far + 1.0;
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(other);
+    var at: *KiranTransform = kiran_get<KiranTransform>(other, kiran_audio_listener(a));
+    at.position.x = f32_from(8.0 * f64_from(f64_to(far) & 1));
+    return block(other);
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 40);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    out = _kiran_floats_of(alloc(8 * 1024));
+    plain = new_world(0, 0);
+    hall = new_world(1, 1);
+    house = new_world(9, 1);
+    other = new_world(9, 1);
+    moving = new_world(0, 1);
+    measure("acoustics/block_32_plain", &play_plain, 5);
+    measure("acoustics/block_32_in_a_room", &play_hall, 5);
+    measure("acoustics/block_32_in_nine_rooms", &play_house, 5);
+    measure("acoustics/block_32_that_move", &play_moving, 5);
+    measure("acoustics/block_32_and_another_room", &play_enter, 5);
+    var right = play_plain() == Ok && heard == 32;
+    right = right && play_hall() == Ok && heard == 32;
+    right = right && play_house() == Ok && heard > 20;
+    right = right && play_moving() == Ok && heard == 32 && play_enter() == Ok;
+    kiran_world_free(plain);
+    kiran_world_free(hall);
+    kiran_world_free(house);
+    kiran_world_free(moving);
+    kiran_world_free(other);
+    return right == 0;                                     # nothing that is there has been measured then
+}

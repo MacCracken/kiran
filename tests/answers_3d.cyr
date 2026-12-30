@@ -1,4 +1,5 @@
-# answers_3d.cyr — what the port answers to the oracle about physics in three dimensions. See answers.cyr.
+# answers_3d.cyr — what the port answers to the oracle about physics in three dimensions, and about rooms, which don't
+# go well with the first program: goonj and pravash have a function of the same name (L38). See answers.cyr.
 
 include "lib/impetus-3d.cyr"
 include "src/bodies.cyr"
@@ -7,6 +8,13 @@ include "src/physics.cyr"
 include "src/physics_shapes.cyr"
 include "src/body_spot_3d.cyr"
 include "src/physics_scene.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "src/sounds.cyr"
+include "src/mix.cyr"
+include "lib/goonj.cyr"
+include "src/acoustics.cyr"
+include "src/rooms.cyr"
 include "tests/oracle_calls.cyr"
 
 # Puts a place: three numbers, and the four of its turn.
@@ -94,8 +102,77 @@ fn scene_body(): i64 {
     return 1;
 }
 
+# Rooms, walls and doors. Returns 1 when the call was for one of these.
+fn halls(): i64 {
+    if (asked("acoustics.room") == 1) {
+        var r: KiranRoom;
+        var s: KiranSurface;
+        kiran_room_init(&r);
+        s.name = str_from("a");
+        s.scattering = 0.0;
+        for (var b = 0; b < KIRAN_BANDS; b += 1) { s.absorption[b] = single(0); }
+        var right = 1;
+        for (var k = 1; k < args; k += 9) {
+            var p: f32[9];
+            for (var i = 0; i < 9; i += 1) { p[i] = single(k + i); }
+            right = right & kiran_room_add(&r, &p, 3, _kiran_floats_of(0), &s);
+        }
+        kiran_room_update(&r);
+        put_f32(r.volume);
+        put_f32(r.rt60);
+        kiran_room_drop(&r);
+        return right;
+    }
+    if (asked("acoustics.doppler") == 1) {
+        put_f32(kiran_sound_shifted_at(single(0), single(1), single(2), single(3)));
+        return 1;
+    }
+    if (asked("acoustics.distance_attenuation") == 1) {
+        put_f32(kiran_sound_intensity(single(0), single(1)));
+        return 1;
+    }
+    if (asked("acoustics.directivity") == 1) {
+        var s: KiranAcousticSource;
+        kiran_source_init(&s, 85.0);
+        kiran_source_directivity(&s, word[0]);
+        kiran_source_front(&s, single(4), single(5), single(6));
+        put_f32(kiran_source_gain(&s, single(1), single(2), single(3)));
+        return 1;
+    }
+    if (asked("acoustics.wall") == 1) {
+        var w: KiranWall;
+        kiran_wall_init(&w, single(1), single(2), single(3));
+        put_f32(kiran_wall_loss(&w, single(0)));
+        put_f32(kiran_wall_coefficient(&w, single(0)));
+        return 1;
+    }
+    if (asked("acoustics.portal") == 1) {
+        var d: KiranDoor;
+        var p: f32[14];
+        var out: f32[8];
+        for (var k = 0; k < 14; k += 1) { p[k] = single(k); }
+        kiran_door_between(&d, &p + 12, &p + 24, p[9], p[10], KIRAN_ENTITY_NONE, KIRAN_ENTITY_NONE);
+        kiran_door_energy(&d, &p, &p + 44, single(14), &out);
+        for (var b = 0; b < KIRAN_BANDS; b += 1) { put_f32(out[b]); }
+        return 1;
+    }
+    if (asked("acoustics.delays") == 1) {
+        var lengths: i64[8];
+        _kiran_reverb_lengths(arg[0], arg[1], arg[2], word[3], &lengths);
+        for (var k = 0; k < 8; k += 1) { put_int(lengths[k]); }
+        return 1;
+    }
+    if (asked("acoustics.absorption") == 0) { return 0; }
+    var a: KiranAcoustics;
+    if (kiran_acoustics_init(&a, _kiran_as<KiranRoom>(0)) == 0) { return 0; }
+    a.temperature = single(2);
+    put_f32(kiran_acoustics_absorption(&a, single(0), single(1)));
+    kiran_acoustics_drop(&a);
+    return 1;
+}
+
 # Answers a call, if it is for a function that is here.
-fn answer(): i64 { return outline() | unit() | scene_body(); }
+fn answer(): i64 { return outline() | unit() | scene_body() | halls(); }
 
 # Takes the calls one by one.
 fn main(): i64 {

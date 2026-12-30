@@ -55,10 +55,11 @@ struct KiranPhysicsDef {
     radius: f64; half_height: f64; half_extents: f64[3]; point_a: f64[3]; point_b: f64[3];
 }
 
-# An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics.
+# An entity or a prefab of a scene. A prefab has no parent, prefab, sound, physics or words.
 #
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
-# is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none. `placed` is 1 when the file
+# is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none, and so are the `words`: a
+# KiranWordDef for each KIRAN_SCENE_* from KIRAN_SCENE_ROOM on. `placed` is 1 when the file
 # gives a position. That is there twice, each rounded once from the decimal: as f64s for a body, and as f32s for
 # what is drawn (C5). `turned` is 1 when it gives a `turn`: an axis and degrees, for kiran_turn_set. `sized` is 1 when
 # it gives a `size`, how large along each axis. `lit` is 1 when it has a light. `up` is its parent, or 0. `first` is
@@ -66,7 +67,7 @@ struct KiranPhysicsDef {
 # rust src/scene.rs: EntityDef, PrefabDef
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
-    material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef;
+    material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS];
     position: f64[3]; position32: f32[3]; placed;
     turn: f64[4]; turned;
     size: f32[3]; sized;
@@ -286,6 +287,13 @@ fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity): i64 {
         if (_kiran_scene_read_physics(c, d) < 0) { return -1; }
         c.table = table;
         c.section = "";
+        for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+            var word = 0;
+            if (_kiran_word_read(c, _KIRAN_SCENE_WORD + k, &word) < 0) { return -1; }
+            d.words[k] = word;
+            c.table = table;
+            c.section = "";
+        }
     }
     if (_kiran_scene_read_material(c, d) < 0) { return -1; }
     c.table = table;
@@ -569,7 +577,7 @@ fn kiran_scene_load_file(path: cstring, err: *KiranError): Result {
     if (format < 0) {
         fl_free(v);
         return _kiran_fail_about(err, KIRAN_ERR_SCENE, "the name of a scene's file ends with .cyml or .toml: ", path,
-            strlen(path));
+          strlen(path));
     }
     var why: KiranError;
     var got, s = kiran_scene_load(v, len, format, &why);
@@ -631,6 +639,11 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
         _kiran_put_numbers(w, "volume", 1, 0, at + offsetof(KiranSoundDef, volume));
         _kiran_put_flag(w, "spatial", m.spatial);
         _kiran_put_flag(w, "looping", m.looping);
+    }
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (d.words[k] == 0) { continue; }
+        _kiran_put_section(w, list, deep, _kiran_word_name(_KIRAN_SCENE_WORD + k));
+        _kiran_word_put(w, _KIRAN_SCENE_WORD + k, _kiran_word_def(d.words[k]));
     }
     if (d.physics == 0) { return 0; }
     var m: *KiranPhysicsDef = d.physics;

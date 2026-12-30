@@ -1,0 +1,406 @@
+# words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather
+# and machines. Each is a table with a few texts and numbers.
+#
+#     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
+#     weather = { kind = "Rain", intensity = 0.5 }
+#
+# All of them are described here in one line each, by which they are read, written, checked, copied and compared. What
+# they do is for whoever asks for them by kiran_scene_handle.
+
+# What of an entity in a scene is for somebody else.
+enum KiranScenePart {
+    # Its `sound`.
+    KIRAN_SCENE_SOUND = 0;
+    # Its `physics`.
+    KIRAN_SCENE_PHYSICS = 1;
+    # Its `room`, `wall` and `door`.
+    KIRAN_SCENE_ROOM = 2;
+    KIRAN_SCENE_WALL = 3;
+    KIRAN_SCENE_DOOR = 4;
+    # Its `weather` and its `machine`.
+    KIRAN_SCENE_WEATHER = 5;
+    KIRAN_SCENE_MACHINE = 6;
+}
+
+const _KIRAN_SCENE_PARTS = 7;
+
+# How many of them are words, and which is the first.
+const _KIRAN_SCENE_WORDS = 5;
+const _KIRAN_SCENE_WORD = 2;
+
+# What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
+# those of all keys, one after the other; what the file doesn't give is 0.
+struct KiranWordDef { has; texts: i64[3]; numbers: f32[8]; }
+
+# An address as such a record.
+#inline
+fn _kiran_word_def(p): *KiranWordDef { return p; }
+
+# ── what there is ────────────────────
+
+# The word itself.
+#must_use
+fn _kiran_word_name(part): cstring {
+    match part {
+        KIRAN_SCENE_ROOM => { return "room"; }
+        KIRAN_SCENE_WALL => { return "wall"; }
+        KIRAN_SCENE_DOOR => { return "door"; }
+        KIRAN_SCENE_WEATHER => { return "weather"; }
+        _ => { }
+    }
+    return "machine";
+}
+
+# Its keys. One with a `=` has so many numbers, and any other a text. `!` marks one that has to be there. Its numbers
+# have to be above 0 for `>`, 0 or more for `+`, and whole and 0 or more for `#`. For `?` it is `true` or `false`, and
+# its number 1 or 0.
+#must_use
+fn _kiran_word_keys(part): cstring {
+    match part {
+        KIRAN_SCENE_ROOM => { return "size=3!> of floor ceiling temperature=1 humidity=1+"; }
+        KIRAN_SCENE_WALL => { return "size=3!> of"; }
+        KIRAN_SCENE_DOOR => { return "size=2!> open=1+"; }
+        KIRAN_SCENE_WEATHER => { return "kind! of intensity=1+ variation=1# volume=1+ max_distance=1+ spatial=1?"; }
+        _ => { }
+    }
+    return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
+}
+
+# One of these keys: its name, how many numbers it has, or 0 for a text, whether it has to be there, and which of the
+# marks its numbers have, or 0.
+struct KiranWordKey { name: u8[24]; many; needed; rule; }
+
+# Reads the key that begins at p. Returns where the next one begins, or 0 when there is none at p.
+fn _kiran_word_key(p, k: *KiranWordKey): i64 {
+    if (load8(p) == 0) { return 0; }
+    var at = k;
+    var name = at + offsetof(KiranWordKey, name);
+    var n = 0;
+    while (load8(p) >= 95) {                               # letters, and _
+        store8(name + n, load8(p));
+        n = n + 1;
+        p = p + 1;
+    }
+    store8(name + n, 0);
+    k.many = 0;
+    k.needed = 0;
+    k.rule = 0;
+    while (load8(p) > 32) {
+        var c = load8(p);
+        if (c >= 48 && c < 58) { k.many = c - 48; } elif (c == 33) { k.needed = 1; } elif (c != 61) { k.rule = c; }
+        p = p + 1;
+    }
+    if (load8(p) == 32) { p = p + 1; }
+    return p;
+}
+# Its name.
+#inline
+fn _kiran_word_key_name(k: *KiranWordKey): cstring {
+    var at = k;
+    return at + offsetof(KiranWordKey, name);
+}
+# Its name behind that of the word, `room.size`, in the 40 bytes at `to`.
+fn _kiran_word_full(to, part, k: *KiranWordKey): cstring {
+    var t: KiranText;
+    _kiran_text_begin(&t, to, 40);
+    _kiran_text_cstr(&t, _kiran_word_name(part));
+    _kiran_text_cstr(&t, ".");
+    _kiran_text_cstr(&t, _kiran_word_key_name(k));
+    return to;
+}
+# Where its first number is.
+#inline
+fn _kiran_word_numbers(d: *KiranWordDef, i): *f32 {
+    var at = d;
+    return _kiran_floats_at(at + offsetof(KiranWordDef, numbers), i);
+}
+# An address of f32s, i further on.
+#inline
+fn _kiran_floats_at(p, i): *f32 { return p + 4 * i; }
+
+# ── the lists of words ────────────────────
+
+# What a room can be of, by goonj's materials, and what its walls or a wall in it.
+const _KIRAN_ROOM_OF = "concrete, carpet, glass, wood, curtain, drywall, tile";
+const _KIRAN_WALL_OF = "concrete, glass, drywall, double drywall";
+
+# What makes such a sound. Append-only.
+# rust src/audio.rs: EnvironmentSoundKind
+enum KiranEnvironmentKind {
+    KIRAN_SOUND_THUNDER = 0;
+    KIRAN_SOUND_RAIN = 1;
+    KIRAN_SOUND_WIND = 2;
+    KIRAN_SOUND_FIRE = 3;
+    KIRAN_SOUND_WATER = 4;
+    KIRAN_SOUND_AMBIENT = 5;
+    KIRAN_SOUND_FOOTSTEP = 6;
+    KIRAN_SOUND_IMPACT = 7;
+}
+
+# Their names in JSON.
+# rust src/audio.rs: EnvironmentSoundKind::json
+const _KIRAN_ENVIRONMENT_NAMES = "Thunder, Rain, Wind, Fire, Water, Ambient, Footstep, Impact";
+
+# What each can be of, by its number: `of` is one of these, from 0 on. garjan has the same in this order.
+fn _kiran_environment_of(kind): cstring {
+    match kind {
+        KIRAN_SOUND_WATER => { return "Stream, Drip, Splash, Waves"; }
+        KIRAN_SOUND_AMBIENT => { return "Forest, City, Ocean, Cave, Desert, Night"; }
+        KIRAN_SOUND_FOOTSTEP => { return "Gravel, Sand, Mud, Snow, Wood, Metal, Tile, Wet"; }
+        KIRAN_SOUND_IMPACT => { return "Metal, Wood, Stone, Earth, Glass, Fabric, Leaf, Water, Plastic, Ceramic"; }
+        _ => { }
+    }
+    return "";
+}
+
+# What runs. Append-only.
+# rust src/audio.rs: MechanicalSoundKind
+enum KiranMechanicalKind {
+    KIRAN_SOUND_ENGINE = 0;
+    KIRAN_SOUND_MOTOR = 1;
+    KIRAN_SOUND_GEAR = 2;
+    KIRAN_SOUND_TURBINE = 3;
+    KIRAN_SOUND_CHAIN = 4;
+    KIRAN_SOUND_BELT = 5;
+}
+
+# Their names in JSON.
+# rust src/audio.rs: MechanicalSoundKind::json
+const _KIRAN_MECHANICAL_NAMES = "Engine, Motor, Gear, Turbine, Chain, Belt";
+
+# What each can be of, as for the weather. ghurni has the same in this order.
+fn _kiran_mechanical_of(kind): cstring {
+    match kind {
+        KIRAN_SOUND_ENGINE => { return "Gasoline, Diesel, TwoStroke, Hybrid"; }
+        KIRAN_SOUND_MOTOR => { return "DcBrushed, AcInduction, Brushless, Servo"; }
+        KIRAN_SOUND_GEAR => { return "Steel, CastIron, Brass, Nylon"; }
+        _ => { }
+    }
+    return "";
+}
+
+# The words that the text number i of a part has to be one of. `kind` is which its first text is, where there is a
+# `kind`, or -1. "" when there is nothing that it can be of.
+#must_use
+fn _kiran_word_list(part, i, kind): cstring {
+    match part {
+        KIRAN_SCENE_ROOM => { return _KIRAN_ROOM_OF; }
+        KIRAN_SCENE_WALL => { return _KIRAN_WALL_OF; }
+        KIRAN_SCENE_WEATHER => {
+            if (i == 0) { return _KIRAN_ENVIRONMENT_NAMES; }
+            return _kiran_environment_of(kind);
+        }
+        KIRAN_SCENE_MACHINE => {
+            if (i == 0) { return _KIRAN_MECHANICAL_NAMES; }
+            return _kiran_mechanical_of(kind);
+        }
+        _ => { }
+    }
+    return "";
+}
+
+# Which word of such a list a text is, from 0 on, in large letters or small, or -1. 0 for no text at all.
+#must_use
+fn _kiran_word_of(list: cstring, text: Str): i64 {
+    if (text == 0) { return 0; }
+    var n = 1;
+    for (var k = 0; n > 0; k += 1) {
+        var p = 0;
+        p, n = _kiran_doc_word(list, k);
+        var same = n > 0 && n == str_len(text);
+        for (var i = 0; i < n && same == 1; i += 1) {
+            same = _kiran_word_small(load8(p + i)) == _kiran_word_small(load8(str_data(text) + i));
+        }
+        if (same == 1) { return k; }
+    }
+    return -1;
+}
+# A letter from A to Z as the small one.
+#must_use
+fn _kiran_word_small(c): i64 {
+    if (c >= 65 && c <= 90) { return c + 32; }
+    return c;
+}
+
+# ── what a bundle does with them ────────────────────
+
+# Number i of its texts, a Str or 0.
+#must_use
+fn _kiran_word_text(d: *KiranWordDef, i): Str { return d.texts[i]; }
+
+# Number i of its numbers, which is that of key `key`, or `missing` when the file doesn't give it.
+#must_use
+fn _kiran_word_number(d: *KiranWordDef, key, i, missing: f32): f32 {
+    if ((d.has >> key & 1) == 0) { return missing; }
+    return d.numbers[i];
+}
+
+# Says number i, that of key `key`, in a record that is going to be saved, unless it is what it is when nothing is
+# said.
+fn _kiran_word_say(d: *KiranWordDef, key, i, x: f32, missing: f32): i64 {
+    if (x == missing) { return 0; }
+    d.numbers[i] = x;
+    d.has = d.has | (1 << key);
+    return 0;
+}
+# Says text i, that of key `key`: word k of a list, in the memory of `al`. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_word_say_text(d: *KiranWordDef, key, i, list: cstring, k, al): i64 {
+    var p, n = _kiran_doc_word(list, k);
+    if (n == 0) { return 1; }
+    var text: Str = str_new_a(al, p, n);
+    if (text == 0) { return 0; }
+    d.texts[i] = text;
+    d.has = d.has | (1 << key);
+    return 1;
+}
+
+# ── copies ────────────────────
+
+# A copy with texts of its own, or 0 without memory.
+#must_use
+fn _kiran_word_copy(from: *KiranWordDef): *KiranWordDef {
+    var m: *KiranWordDef = _kiran_word_def(fl_alloc(sizeof(KiranWordDef)));
+    if (m == 0) { return m; }
+    memcpy(m, from, sizeof(KiranWordDef));
+    var right = 1;
+    for (var i = 0; i < 3; i += 1) {
+        if (from.texts[i] == 0) { continue; }
+        m.texts[i] = _kiran_text_copy(from.texts[i]);
+        right = right & (m.texts[i] != 0);
+    }
+    if (right == 1) { return m; }
+    _kiran_word_free(m);
+    return _kiran_word_def(0);
+}
+
+# Gives such a copy back. It may be 0.
+fn _kiran_word_free(m: *KiranWordDef): i64 {
+    if (m == 0) { return 0; }
+    for (var i = 0; i < 3; i += 1) {
+        if (m.texts[i] != 0) { _kiran_text_free(m.texts[i]); }
+    }
+    return fl_free(m);
+}
+
+# Whether two are the same. Both may be 0.
+#must_use
+fn _kiran_word_same(a: *KiranWordDef, b: *KiranWordDef): i64 {
+    if (a == 0 || b == 0) { return a == b; }
+    if (a.has != b.has) { return 0; }
+    for (var i = 0; i < 3; i += 1) {
+        if (a.texts[i] == 0 || b.texts[i] == 0) {
+            if (a.texts[i] != b.texts[i]) { return 0; }
+            continue;
+        }
+        if (str_eq(_kiran_word_text(a, i), _kiran_word_text(b, i)) == 0) { return 0; }
+    }
+    return memeq(_kiran_word_numbers(a, 0), _kiran_word_numbers(b, 0), 32) == 1;
+}
+
+# ── reading and writing ────────────────────
+
+# Reads the table of this part of an entity, if the file has it. Returns 1, 0, or -1 with the error in `c`.
+fn _kiran_word_read(c: *KiranTable, part, out: *i64): i64 {
+    var name: cstring = _kiran_word_name(part);
+    var got = _kiran_table_into(c, name, name);
+    if (got <= 0) { return got; }
+    var m: *KiranWordDef = _kiran_word_def(_kiran_zeros(c.al, sizeof(KiranWordDef)));
+    if (m == 0) { return _kiran_table_fail_memory(c); }
+    var k: KiranWordKey;
+    var p = _kiran_word_key(_kiran_word_keys(part), &k);
+    var texts = 0;
+    var numbers = 0;
+    for (var bit = 0; p != 0; bit += 1) {
+        var key: cstring = _kiran_word_key_name(&k);
+        if (k.many == 0) {
+            var text = 0;
+            got = _kiran_table_text(c, key, &text);
+            m.texts[texts] = text;
+            texts = texts + 1;
+        } elif (k.rule == 63) {
+            var yes = 0;
+            got = _kiran_table_flag(c, key, &yes);
+            m.numbers[numbers] = f32_from(f64_from(yes));
+            numbers = numbers + 1;
+        } else {
+            got = _kiran_table_numbers(c, key, k.many, 0, _kiran_word_numbers(m, numbers));
+            numbers = numbers + k.many;
+        }
+        if (got < 0) { return -1; }
+        if (got == 0 && k.needed == 1) {
+            var full: u8[40];
+            return _kiran_table_fail(c, _kiran_table_place(c, key), _kiran_word_full(&full, part, &k),
+              " is missing", 0);
+        }
+        m.has = m.has | (got << bit);
+        p = _kiran_word_key(p, &k);
+    }
+    out[0] = m;
+    return 1;
+}
+
+# Adds what such a table says, line by line.
+fn _kiran_word_put(w: *KiranWriter, part, m: *KiranWordDef): i64 {
+    var k: KiranWordKey;
+    var p = _kiran_word_key(_kiran_word_keys(part), &k);
+    var texts = 0;
+    var numbers = 0;
+    for (var bit = 0; p != 0; bit += 1) {
+        var key: cstring = _kiran_word_key_name(&k);
+        var has = m.has >> bit & 1;
+        if (k.many == 0) {
+            if (has == 1) { _kiran_put_text(w, key, _kiran_word_text(m, texts)); }
+            texts = texts + 1;
+        } else {
+            if (has == 1 && k.rule == 63) { _kiran_put_flag(w, key, m.numbers[numbers] != 0.0); }
+            elif (has == 1) { _kiran_put_numbers(w, key, k.many, 0, _kiran_word_numbers(m, numbers)); }
+            numbers = numbers + k.many;
+        }
+        p = _kiran_word_key(p, &k);
+    }
+    return 0;
+}
+
+# ── mistakes ────────────────────
+
+# Looks at what an entity has of this part.
+fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
+    var k: KiranWordKey;
+    var p = _kiran_word_key(_kiran_word_keys(part), &k);
+    var texts = 0;
+    var numbers = 0;
+    var kind = -1;
+    for (var bit = 0; p != 0; bit += 1) {
+        var full: u8[40];
+        var name: cstring = _kiran_word_full(&full, part, &k);
+        if (k.many == 0) {
+            var of = _kiran_word_of(_kiran_word_list(part, texts, kind), _kiran_word_text(m, texts));
+            if (of < 0) { _kiran_check_word(c, name, _kiran_word_text(m, texts), _kiran_word_list(part, texts, kind)); }
+            if (texts == 0) { kind = of; }
+            texts = texts + 1;
+        } else {
+            var x: *f32 = _kiran_word_numbers(m, numbers);
+            var rule = _KIRAN_CHECK_FINITE;
+            if (k.rule == 62) { rule = _KIRAN_CHECK_ABOVE_0; }
+            if (k.rule == 43 || k.rule == 35) { rule = _KIRAN_CHECK_NOT_BELOW_0; }
+            if ((m.has >> bit & 1) == 1) { _kiran_check_numbers(c, name, rule, k.many, _kiran_f64s(0), x); }
+            numbers = numbers + k.many;
+        }
+        p = _kiran_word_key(p, &k);
+    }
+    return 0;
+}
+
+# A text that is none of these: `room.of can't be concreet, only: concrete, carpet, ...`.
+fn _kiran_check_word(c: *KiranSceneCheck, key: cstring, text: Str, list: cstring): i64 {
+    var w: KiranWriter;
+    _kiran_check_begin(c, &w, key);
+    _kiran_put(&w, " can't be ");
+    _kiran_put_str(&w, text);
+    if (load8(list) == 0) { _kiran_put(&w, ", as this kind is of nothing"); } else {
+        _kiran_put(&w, ", only: ");
+        _kiran_put(&w, list);
+    }
+    return _kiran_check_end(c, &w);
+}

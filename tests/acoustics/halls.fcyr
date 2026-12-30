@@ -1,0 +1,382 @@
+# halls.fcyr — random worlds full of rooms, walls, doors and sounds, on each other and in each other, whose numbers
+# are now and then none: moved about, opened and shut, left and entered, and with too little memory at times. What
+# must hold at all times: every sample is a number from -1 to 1, a world sounds the same to the last bit however its
+# sound is fetched, it gets quiet when everything stops, and no memory is left behind.
+
+var err: *KiranError = 0;
+var one: *KiranWorld = 0;                                  # whose sound is fetched in one piece
+var other: *KiranWorld = 0;                                # and in pieces of any length
+var here: *f32 = 0;
+var there: *f32 = 0;
+var starved = 0;                                           # whether one of them had too little memory
+
+var loud = 0;                                              # how many samples weren't 0
+var wrong = 0;                                             # how many were no number or too large
+var apart = 0;                                             # how many were another one
+var inside = 0;                                            # how often somebody listened in a room that echoes
+
+const MOST = 9;                                            # entities
+const FRAMES = 700;
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from -size to size, now and then none, or 0.
+fn any(size: f64): f32 {
+    match below(40) {
+        0 => { return f32_from(F64_NAN); }
+        1 => { return f32_from(F64_INFINITY); }
+        2 => { return 0.0; }
+        3 => { return f32_from(size * 1000000000000000000000000000000.0); }
+        _ => { }
+    }
+    return f32_from(size * (f64_from(below(2000001)) - 1000000.0) / 1000000.0);
+}
+# A number from 0 to 1, with exceptions.
+fn part(): f32 {
+    var x: f32 = any(1.0);
+    if (x < 0.0) { return 0.0 - x; }
+    return x;
+}
+# The name of one of four sounds, of which the last is nowhere.
+fn name(): Str {
+    match below(4) {
+        0 => { return str_from("a"); }
+        1 => { return str_from("b"); }
+        2 => { return str_from("c"); }
+        _ => { }
+    }
+    return str_from("nowhere");
+}
+
+# A new world that is heard.
+fn new_world(rate, block): *KiranWorld {
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_start(w, rate, err);
+    t, v = kiran_audio_make_sounds(w, err);
+    t, v = kiran_acoustics_start(w, err);
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    t, v = kiran_audio_set_buffer_size(a, block, err);
+    for (var i = 0; i < MOST; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(w, err);
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+
+# Gives the engine a sound of any length.
+fn give(w: *KiranWorld): i64 {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    var n = below(400);
+    var channels = 1 + below(3);
+    var p: *f32 = _kiran_floats_of(fl_alloc(4 * n * channels + 4));
+    if (p == 0) { return 0; }
+    for (var i = 0; i < n * channels; i += 1) { p[i] = f32_from(f64_from(below(2001) - 1000) / 1100.0); }
+    var rate = 16000;
+    if (below(8) == 0) { rate = 11025; }
+    var t, v = kiran_audio_give(a, name(), p, n, channels, rate, err);
+    fl_free(p);
+    return t == Ok;
+}
+
+# Gives an entity a room: a box, one of any walls, or one with a hole.
+fn shut_in(w: *KiranWorld, e): i64 {
+    var r: KiranRoom;
+    var s: KiranSurface;
+    var each: f32[8];
+    for (var b = 0; b < 8; b += 1) { each[b] = f32_from(f64_from(below(101)) / 100.0); }
+    var t, v = kiran_surface_init(&s, str_from("a"), &each, 0.5, err);
+    if (below(3) > 0) {
+        if (kiran_room_box(&r, any(20.0), any(8.0), any(20.0), &s, &s, &s) == 0) { return Err; }
+    } else {
+        kiran_room_init(&r);
+        var many = below(9);
+        for (var i = 0; i < many; i += 1) {
+            var p: f32[15];
+            for (var k = 0; k < 15; k += 1) { p[k] = any(9.0); }
+            if (kiran_room_add(&r, &p, 3 + below(3), _kiran_floats_of(0), &s) == 0) { break; }
+        }
+        kiran_room_update(&r);
+    }
+    r.temperature = any(40.0);
+    if (below(4) == 0) { r.rt60 = any(9.0); }
+    if (below(4) == 0) { r.density = any(300.0); }
+    t, v = kiran_set(w, e, &r, err);
+    if (t == Err) { kiran_room_drop(&r); }
+    return t;
+}
+
+# Something happens to entity e.
+fn happen(w: *KiranWorld, e): i64 {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    var t = Ok;
+    var v = 0;
+    var s: *KiranSoundSource = kiran_get<KiranSoundSource>(w, e);
+    match below(30) {
+        0 => {
+            var new: KiranSoundSource;
+            if (kiran_sound_init(&new, name()) == 0) { return 0; }
+            new.volume = part();
+            new.pitch = any(3.0);
+            new.looping = below(2) == 1;
+            new.spatial = below(3) > 0;
+            new.max_distance = any(60.0);
+            new.playing = below(4) > 0;
+            t, v = kiran_set(w, e, &new, err);
+            if (t == Err) { kiran_sound_drop(&new); }
+        }
+        1 => {
+            var at: KiranTransform;
+            kiran_transform_init(&at);
+            kiran_transform_move(&at, any(20.0), any(20.0), any(20.0));
+            if (below(3) == 0) { at.scale.x = any(2.0); }
+            t, v = kiran_set(w, e, &at, err);
+        }
+        2 => {
+            var rain: KiranEnvironmentSound;
+            kiran_environment_init(&rain, below(8));
+            rain.of = below(4);
+            rain.intensity = part();
+            rain.variation = below(3);
+            rain.volume = part();
+            t, v = kiran_set(w, e, &rain, err);
+        }
+        3 => {
+            var machine: KiranMechanicalSound;
+            kiran_mechanical_init(&machine, below(6));
+            machine.of = below(4);
+            machine.rpm = any(6000.0);
+            machine.load = part();
+            t, v = kiran_set(w, e, &machine, err);
+        }
+        4 => { if (s != 0) { kiran_sound_play(s); } }
+        5 => { if (s != 0) { kiran_sound_stop(s); } }
+        6 => { if (s != 0) { kiran_sound_fade_in(s); } }
+        7 => { if (s != 0) { kiran_sound_fade_out(s); } }
+        8 => { if (s != 0) { v = kiran_sound_source(s, name()); } }
+        9 => { if (s != 0) { s.fade_time = any(0.2); } }
+        10 => { give(w); }
+        11 => { kiran_audio_forget(a, name()); }
+        12 => { kiran_audio_set_listener(a, kiran_entity(below(MOST), below(2))); }
+        13 => {
+            var c: KiranCamera;
+            kiran_camera_init(&c);
+            c.position.x = any(9.0);
+            c.target.x = any(9.0);
+            if (below(3) == 0) { c.up.y = any(1.0); }
+            t, v = kiran_set(w, e, &c, err);
+        }
+        14 => { t, v = kiran_set_parent(w, e, kiran_entity(below(MOST), 0), err); }
+        15 => { kiran_remove<KiranEnvironmentSound>(w, e, _kiran_as<KiranEnvironmentSound>(0)); }
+        16 => { a.master_volume = part(); }
+        17 | 18 | 19 => { t = shut_in(w, e); }
+        20 => {
+            var wall: KiranWall;
+            if (below(2) == 0) {
+                v = kiran_wall_of(&wall, "drywall");
+            } else {
+                kiran_wall_init(&wall, any(400.0), any(3000.0), part());
+            }
+            kiran_wall_size(&wall, any(8.0), any(5.0), any(2.0));
+            t, v = kiran_set(w, e, &wall, err);
+        }
+        21 | 22 => {
+            var door: KiranDoor;
+            kiran_door_init(&door, any(3.0), any(3.0));
+            if (below(3) == 0) { for (var k = 0; k < 3; k += 1) { door.normal[k] = any(1.0); } }
+            if (below(5) == 0) { door.room_a = kiran_entity(below(MOST), 0); }
+            door.open = part();
+            t, v = kiran_set(w, e, &door, err);
+        }
+        23 => {
+            var from: KiranAcousticSource;
+            kiran_source_cardioid(&from, any(1.0), any(1.0), any(1.0), any(120.0));
+            kiran_source_directivity(&from, below(6));
+            t, v = kiran_set(w, e, &from, err);
+        }
+        24 => {
+            var of: *KiranAcoustics = kiran_resource_mut<KiranAcoustics>(w);
+            of.echo = part();
+            of.walls = below(4) > 0;
+            of.shifts = below(4) > 0;
+        }
+        25 | 26 => {
+            # Somebody goes on, for some pictures.
+            var at: *KiranTransform = kiran_get<KiranTransform>(w, e);
+            if (at != 0) { kiran_transform_move(at, any(3.0), any(1.0), any(3.0)); }
+        }
+        27 => { kiran_remove<KiranRoom>(w, e, _kiran_as<KiranRoom>(0)); }
+        28 => { kiran_remove<KiranDoor>(w, e, _kiran_as<KiranDoor>(0)); }
+        _ => {
+            t, v = kiran_despawn(w, e, err);
+            t, v = kiran_spawn(w, err);
+        }
+    }
+    return t == Ok;
+}
+# Begins a world with a house: two rooms with a door between them, a wall, somebody who listens in one, and sounds in
+# both.
+fn furnish(w: *KiranWorld): i64 {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    var s: KiranSurface;
+    var right = kiran_surface_of(&s, "drywall");
+    var t = Ok;
+    var v = 0;
+    for (var i = 0; i < 7; i += 1) {
+        var e = kiran_entity(i, 0);
+        var at: KiranTransform;
+        kiran_transform_init(&at);
+        match i {
+            2 => { kiran_transform_move(&at, 9.0, 0.0, 0.0); }
+            3 => { kiran_transform_move(&at, 4.5, 0.0, 1.0); }
+            4 => { kiran_transform_move(&at, 1.0, 0.0, -1.0); }
+            5 => { kiran_transform_move(&at, 8.0, 0.0, 2.0); }
+            6 => { kiran_transform_move(&at, 2.0, 0.0, 2.0); }
+            _ => { }
+        }
+        t, v = kiran_set(w, e, &at, err);
+        if (i == 1 || i == 2) {
+            var r: KiranRoom;
+            right = right & kiran_room_box(&r, 9.0, 4.0, 9.0, &s, &s, &s);
+            t, v = kiran_set(w, e, &r, err);
+        }
+        if (i == 3) {
+            var d: KiranDoor;
+            kiran_door_init(&d, 1.0, 2.0);
+            d.normal[0] = 1.0;
+            d.normal[2] = 0.0;
+            t, v = kiran_set(w, e, &d, err);
+        }
+        if (i == 4) {
+            var x: KiranWall;
+            right = right & kiran_wall_of(&x, "glass");
+            t, v = kiran_set(w, e, &x, err);
+        }
+        if (i > 4) {
+            var hum: KiranSoundSource;
+            right = right & kiran_sound_init(&hum, str_from("a"));
+            kiran_sound_looping(&hum, true);
+            kiran_sound_play(&hum);
+            t, v = kiran_set(w, e, &hum, err);
+        }
+    }
+    kiran_audio_set_listener(a, kiran_entity(0, 0));
+    var p: *f32 = _kiran_floats_of(fl_alloc(4 * 400));
+    for (var i = 0; i < 400; i += 1) { p[i] = f32_from(f64_from(i * 37 % 100 - 50) / 200.0); }
+    t, v = kiran_audio_give(a, str_from("a"), p, 400, 1, 16000, err);
+    fl_free(p);
+    return right;
+}
+
+# Several things happen to one of them, any.
+fn act(w: *KiranWorld): i64 {
+    for (var i = 0; i < 4; i += 1) {
+        var index = below(MOST);
+        var e = kiran_entity(index, 0);
+        for (var k = 0; k < 6 && kiran_is_alive(w, e) == 0; k += 1) { e = kiran_entity(index, k); }
+        if (kiran_is_alive(w, e) == 1) { happen(w, e); }
+    }
+    return 0;
+}
+
+# Fetches the sound of both, and compares.
+fn listen(): i64 {
+    var t, heard = kiran_audio_render(one, here, FRAMES, err);
+    var got = 0;
+    while (got < FRAMES) {
+        var n = 1 + below(200);
+        if (n > FRAMES - got) { n = FRAMES - got; }
+        t, heard = kiran_audio_render(other, there + 2 * got, n, err);
+        got = got + n;
+    }
+    for (var i = 0; i < 2 * FRAMES; i += 1) {
+        var x: f64 = f32_to(here[i]);
+        if (x != 0.0) { loud = loud + 1; }
+        if ((f64_abs(x) <= 1.0) == false) { wrong = wrong + 1; }
+        if (starved == 0 && here[i] != there[i]) { apart = apart + 1; }
+    }
+    var p = kiran_resource_mut<KiranAudio>(one).hall;
+    var h: *KiranHalls = _kiran_halls(p);
+    inside = inside + (h.ear_room >= 0 && h.echo != 0 && h.doors_many > 0);
+    return heard;
+}
+
+# Everything stops. Returns whether nothing is heard after a while.
+fn quiet(w: *KiranWorld): i64 {
+    for (var i = 0; i < MOST; i += 1) {
+        for (var k = 0; k < 300; k += 1) {
+            var e = kiran_entity(i, k);
+            if (kiran_is_alive(w, e) == 1) {
+                var t, v = kiran_despawn(w, e, err);
+                break;
+            }
+        }
+    }
+    # Thunder from far away rolls for most of a minute.
+    for (var i = 0; i < 2000; i += 1) {
+        var t, heard = kiran_audio_render(w, here, FRAMES, err);
+        if (t == Ok && heard == 0) { return 1; }
+    }
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    here = _kiran_floats_of(alloc(8 * FRAMES));
+    there = _kiran_floats_of(alloc(8 * FRAMES));
+    var live = 0;
+    var left = 0;
+    var noisy = 0;
+    for (var round = 0; round < 24; round += 1) {
+        var block = 16 + below(300);
+        one = new_world(16000, block);
+        other = new_world(16000, block);
+        furnish(one);
+        furnish(other);
+        starved = 0;
+        for (var turn = 0; turn < 12; turn += 1) {
+            # Every third world gets too little memory now and then.
+            var short = round % 3 == 2 && below(3) == 0;
+            var from = state;
+            if (short == 1) {
+                starved = 1;
+                fl_fail_after(below(30));
+            }
+            act(one);
+            fl_fail_after(-1);
+            state = from;
+            act(other);
+            listen();
+        }
+        kiran_resource_mut<KiranAcoustics>(one).echo = 0.0;
+        noisy = noisy + (quiet(one) == 0);
+        kiran_world_free(one);
+        kiran_world_free(other);
+        # What the libraries keep for good is there after the first few.
+        if (round == 11) { live = fl_live_count(); }
+        if (round == 23) { left = fl_live_count() - live; }
+    }
+    print("in a room ", 10);
+    fmt_int(inside);
+    print(" times, samples ", 16);
+    fmt_int(loud);
+    println("");
+    assert(loud > 50000 && inside > 15, "there is something to hear, also in rooms");
+    assert(wrong == 0, "every sample is a number from -1 to 1");
+    assert(apart == 0, "it is the same however it is fetched");
+    assert(noisy == 0, "all gets quiet");
+    assert(left == 0, "and no memory is left behind");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

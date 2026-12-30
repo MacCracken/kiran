@@ -261,6 +261,7 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-audio` | `audio` | the core, abaco and dhvani-core |
 | `kiran-audio-files` | `audio` | `kiran-audio`, sankoch-zlib and shravan |
 | `kiran-audio-made` | `audio` | `kiran-audio`, goonj, naad, garjan and ghurni |
+| `kiran-acoustics` | `audio` | `kiran-audio`, and goonj |
 | `kiran-audio-bodies` | `audio` | `kiran-audio`, and `kiran-physics` or `kiran-physics-3d` |
 | `kiran-voice` | `voice` | svara, shabda, prani; for these naad, goonj, varna, shabdakosh |
 | `kiran-media` | `media` | nothing (D15) |
@@ -391,7 +392,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* a room of any shape has the reverberation of the volume it encloses, and a sound source and a voice play in it.
 
 - [x] **7.1 Audio** (2026-12-30): `dist/kiran-audio.cyr`, which makes the finished sound of a world, left and right; and beside it `kiran-audio-files`, sounds from files, `kiran-audio-made`, weather and machines, and `kiran-audio-bodies`, collisions that are heard ([ADR 016](../adr/016-sound-that-is-finished.md)). *C8, C20, C66, C74, C87 to C89*
-- [ ] **7.2 Acoustics.** *C3, C23, C56, C59 to C65*
+- [x] **7.2 Acoustics** (2026-12-30): `dist/kiran-acoustics.cyr`, rooms, walls, doors and the pitch of what moves, which are heard by themselves ([ADR 017](../adr/017-rooms-that-are-heard.md)); and `room`, `wall`, `door`, `weather` and `machine` in levels. *C3, C23, C56, C59 to C65, C90, C91*
 - [ ] **7.3 Voice.**
 - [ ] **7.4 Media**: `MediaSource` and `PlaybackState`, without tarang (D15). It needs only M5.
 
@@ -464,7 +465,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L12 | badal | Its test and comment on steep ground describe what pravash repaired in 2.1.0 | nothing | goes with badal's pin, which is the maintainer's |
 | L13 | impetus | Turning by the exact rotation of a step instead of adding a small one: a direction is off by up to 1e-4 after 10 s | after 2.0.0 | not filed |
 | L14 | kavach | A `wasmtime` that stays between calls, or compiled modules that are kept: each script takes 20 to 30 ms | after 2.0.0 | not filed |
-| L6 | goonj | The enclosed volume of any closed room (C3), so that kiran need not compute it | 7.2 | not filed |
+| L6 | goonj | The enclosed volume of any closed room (C3), so that kiran need not compute it | 7.2 | not filed. kiran computes it since phase 7.2, to the nearest f32 |
 | L7 | majra | **The relay on Windows**, as a bundle without the three modules that need a futex | 9.1 | done 2026-12-29: 2.13.2 has `dist/majra-relay.cyr`, and `multiplayer` compiles on all three targets |
 | L8 | hisab | A small bundle for vectors and matrices. All of hisab is 4.4 MB, a sixth of what a program may have, and every feature brings it | after 2.0.0 | hisab has an issue on the f32 vectors, written but not committed |
 | L15 | bhava | A mood that doesn't drift: it is kept in f32 and multiplied each frame, 136 ulp off after 600 frames (C69, C70). Each single step is within the limit | 10.2 | listed; the maintainer decides |
@@ -490,6 +491,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L35 | naad, garjan | The same bits on ARM. 5 of 47 sounds differ there in the last digit of an f64 (rain at its strongest, thunder, two kinds of water, footsteps on sand), as `f64_exp` does. ganita's correctly rounded one would do | nothing | not filed; the maintainer decides when |
 | L36 | shravan | Constants that set themselves up. Until somebody calls `shravan_init_constants()`, WAV and FLAC files are read and written as silence, and it says that all is well. Its other tables are made when they are first needed | nothing: kiran calls it | not filed; the maintainer decides when |
 | L37 | shravan | **Vorbis**, which most `.ogg` files of games have. Only those with Opus are read; the others are told to be of no kind that can be read | such files have to be converted | not filed; the maintainer decides when |
+| L38 | goonj, pravash | Another name for one of their two `logging_init`. A program with water and rooms, or with water and weather, gets the warning that the last one wins | nothing: neither is called | not filed; the maintainer decides when |
+| L39 | goonj | An error in place of the end. `goonj_alloc` ends the program when there is no memory, so a room or an echo that is too large takes the game with it. Constructors that take an allocator, and answer 0, would do | nothing: kiran makes the parts of an `Fdn` itself and keeps to goonj's functions that need no memory | not filed; the maintainer decides when |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first.
 

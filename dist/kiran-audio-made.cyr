@@ -216,11 +216,14 @@ fn _kiran_made_shot(a: *KiranAudio, s: *KiranEnvironmentSound, entity, part: f64
     v.variation = s.variation;
     v.strength = f64_to(f64_ceil(part * f64_from(_KIRAN_MADE_STEPS)));
     v.pitch = 1.0;
+    v.shift = 1.0;
+    v.shifted = 1.0;
     v.once = 1;
     v.loud = part;                                         # how strong, while it is made
     if (_kiran_made_begin(a, v) == 1) {
         v.loud = loud;
         v.most = f32_to(s.max_distance);
+        v.flat = s.spatial == false;
         if (vec_push_a(fl_allocator(), a.tails, v) >= 0) { return 1; }
     }
     return _kiran_voice_free(a, v);
@@ -269,7 +272,7 @@ fn _kiran_made_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *Kir
         if (v == 0) { continue; }
         # Between two steps it is only louder.
         loud = loud * part * f64_from(_KIRAN_MADE_STEPS) / f64_from(strength);
-        _kiran_ears_hear(w, ears, q.entity, 1, f32_to(s.max_distance), loud, &to);
+        _kiran_voice_hear(w, a, ears, v, s.spatial, f32_to(s.max_distance), loud, &to);
         _kiran_voice_mix(a, v, to[0], to[1]);
         k[0] = k[0] + 1;
     }
@@ -282,7 +285,10 @@ fn _kiran_made_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *Kir
         if (s.active == false || f64_is_finite(rpm) == 0 || rpm <= 0.0) { continue; }
         var v: *KiranVoice = _kiran_made_voice(a, k, key, q.entity, s.kind, s.of, 0, 0);
         if (v == 0) { continue; }
-        ghurni_synth_set_rpm(_kiran_made_tag(s.kind), v.synth, rpm);
+        var loud: f64 = f32_to(s.volume) * f32_to(kiran_bus_effective(buses, KIRAN_BUS_SFX)) * master;
+        _kiran_voice_hear(w, a, ears, v, 1, f32_to(s.max_distance), loud, &to);
+        # One that comes nearer is heard as if it turned faster.
+        ghurni_synth_set_rpm(_kiran_made_tag(s.kind), v.synth, rpm * v.shift);
         var load: f64 = _kiran_made_part(s.load);
         match s.kind {
             KIRAN_SOUND_ENGINE => { ghurni_engine_set_load(v.synth, load); }
@@ -290,11 +296,134 @@ fn _kiran_made_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *Kir
             KIRAN_SOUND_GEAR => { ghurni_gear_set_load(v.synth, load); }
             _ => { }
         }
-        var loud: f64 = f32_to(s.volume) * f32_to(kiran_bus_effective(buses, KIRAN_BUS_SFX)) * master;
-        _kiran_ears_hear(w, ears, q.entity, 1, f32_to(s.max_distance), loud, &to);
         _kiran_voice_mix(a, v, to[0], to[1]);
         k[0] = k[0] + 1;
     }
+    return 0;
+}
+
+# ── weather and machines in scenes ────────────────────
+
+# Tells of a word that means nothing, which kiran_scene_check finds as well.
+fn _kiran_made_unknown(entity, word: Str): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::audio", "there is no such sound that is made");
+    _kiran_event_entity(&e, "entity", entity);
+    if (word != 0) { _kiran_event_bytes(&e, "word", str_data(word), str_len(word)); }
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Does for kiran_scene_handle what there is to do for the `weather` of an entity. What the scene doesn't say is as
+# kiran_environment_init has it, or as the game has it by now. What goes on for as long as one lets it begins at once;
+# thunder, blows, splashes and footsteps wait for the game (the maintainer, 2026-12-30).
+fn _kiran_weather_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_WEATHER - _KIRAN_SCENE_WORD]);
+    var kind = -1;
+    var of = 0;
+    if (d != 0) {
+        kind = _kiran_word_of(_KIRAN_ENVIRONMENT_NAMES, _kiran_word_text(d, 0));
+        of = _kiran_word_of(_kiran_environment_of(kind), _kiran_word_text(d, 1));
+        if (kind < 0) { _kiran_made_unknown(one.entity, _kiran_word_text(d, 0)); }
+        elif (of < 0) { _kiran_made_unknown(one.entity, _kiran_word_text(d, 1)); }
+    }
+    if (kind < 0 || of < 0) {
+        kiran_remove<KiranEnvironmentSound>(w, one.entity, _kiran_as<KiranEnvironmentSound>(0));
+        return 0;
+    }
+    var s: KiranEnvironmentSound;
+    var now: *KiranEnvironmentSound = kiran_get<KiranEnvironmentSound>(w, one.entity);
+    kiran_environment_init(&s, kind);
+    s.active = _kiran_made_once(kind, of) == 0 && kind != KIRAN_SOUND_FOOTSTEP;
+    if (now != 0) { memcpy(&s, now, sizeof(KiranEnvironmentSound)); }
+    s.kind = kind;
+    s.of = of;
+    s.intensity = _kiran_word_number(d, 2, 0, s.intensity);
+    s.variation = f64_to(f32_to(_kiran_word_number(d, 3, 1, f32_from(f64_from(s.variation)))));
+    s.volume = _kiran_word_number(d, 4, 2, s.volume);
+    s.max_distance = _kiran_word_number(d, 5, 3, s.max_distance);
+    # Weather for which the file gives no place is everywhere, though its entity has one, as all from a scene do.
+    if (now == 0 && one.placed == 0) { s.spatial = _kiran_sound_weather(kind, of) == 0; }
+    if ((d.has >> 6 & 1) == 1) { s.spatial = d.numbers[4] != 0.0; }
+    var t, v = kiran_set(w, one.entity, &s, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# Says for kiran_scene_handle_saving what it is by now.
+fn _kiran_weather_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var s: *KiranEnvironmentSound = kiran_get<KiranEnvironmentSound>(w, one.entity);
+    one.def.words[KIRAN_SCENE_WEATHER - _KIRAN_SCENE_WORD] = 0;
+    if (s == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) { return _kiran_made_no_memory(err); }
+    var first: KiranEnvironmentSound;
+    kiran_environment_init(&first, s.kind);
+    var right = _kiran_word_say_text(d, 0, 0, _KIRAN_ENVIRONMENT_NAMES, s.kind, one.al);
+    if (s.of != 0) { right = right & _kiran_word_say_text(d, 1, 1, _kiran_environment_of(s.kind), s.of, one.al); }
+    if (right == 0) { return _kiran_made_no_memory(err); }
+    _kiran_word_say(d, 2, 0, s.intensity, first.intensity);
+    _kiran_word_say(d, 3, 1, f32_from(f64_from(s.variation)), 0.0);
+    _kiran_word_say(d, 4, 2, s.volume, first.volume);
+    _kiran_word_say(d, 5, 3, s.max_distance, first.max_distance);
+    # A saved entity always has a place, so this has to be said.
+    if (s.spatial == false) { d.has = d.has | 64; }
+    one.def.words[KIRAN_SCENE_WEATHER - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+# Fails without memory, as a handler does.
+fn _kiran_made_no_memory(err: *KiranError): i64 {
+    var t, code = _kiran_fail_memory(err);
+    return code;
+}
+
+# The same for the `machine` of an entity, which runs from the start.
+fn _kiran_machine_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_MACHINE - _KIRAN_SCENE_WORD]);
+    var kind = -1;
+    var of = 0;
+    if (d != 0) {
+        kind = _kiran_word_of(_KIRAN_MECHANICAL_NAMES, _kiran_word_text(d, 0));
+        of = _kiran_word_of(_kiran_mechanical_of(kind), _kiran_word_text(d, 1));
+        if (kind < 0) { _kiran_made_unknown(one.entity, _kiran_word_text(d, 0)); }
+        elif (of < 0) { _kiran_made_unknown(one.entity, _kiran_word_text(d, 1)); }
+    }
+    if (kind < 0 || of < 0) {
+        kiran_remove<KiranMechanicalSound>(w, one.entity, _kiran_as<KiranMechanicalSound>(0));
+        return 0;
+    }
+    var s: KiranMechanicalSound;
+    var now: *KiranMechanicalSound = kiran_get<KiranMechanicalSound>(w, one.entity);
+    kiran_mechanical_init(&s, kind);
+    if (now != 0) { memcpy(&s, now, sizeof(KiranMechanicalSound)); }
+    s.kind = kind;
+    s.of = of;
+    s.rpm = _kiran_word_number(d, 2, 0, s.rpm);
+    s.load = _kiran_word_number(d, 3, 1, s.load);
+    s.volume = _kiran_word_number(d, 4, 2, s.volume);
+    s.max_distance = _kiran_word_number(d, 5, 3, s.max_distance);
+    var t, v = kiran_set(w, one.entity, &s, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# And what that is by now. How fast it turns is always said.
+fn _kiran_machine_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var s: *KiranMechanicalSound = kiran_get<KiranMechanicalSound>(w, one.entity);
+    one.def.words[KIRAN_SCENE_MACHINE - _KIRAN_SCENE_WORD] = 0;
+    if (s == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) { return _kiran_made_no_memory(err); }
+    var first: KiranMechanicalSound;
+    kiran_mechanical_init(&first, s.kind);
+    var right = _kiran_word_say_text(d, 0, 0, _KIRAN_MECHANICAL_NAMES, s.kind, one.al);
+    if (s.of != 0) { right = right & _kiran_word_say_text(d, 1, 1, _kiran_mechanical_of(s.kind), s.of, one.al); }
+    if (right == 0) { return _kiran_made_no_memory(err); }
+    _kiran_word_say(d, 2, 0, s.rpm, f32_from(F64_NAN));
+    _kiran_word_say(d, 3, 1, s.load, first.load);
+    _kiran_word_say(d, 4, 2, s.volume, first.volume);
+    _kiran_word_say(d, 5, 3, s.max_distance, first.max_distance);
+    one.def.words[KIRAN_SCENE_MACHINE - _KIRAN_SCENE_WORD] = d;
     return 0;
 }
 
@@ -302,8 +431,8 @@ fn _kiran_made_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *Kir
 # some floors and what is all around: their filters are above what such a sound can hold.
 const KIRAN_MADE_RATE_MIN = 16000;
 
-# Lets the weather and the machines of a world be heard from now on. `Err` without kiran_audio_start, or when that has
-# fewer than KIRAN_MADE_RATE_MIN frames in a second.
+# Lets the weather and the machines of a world be heard from now on, also those that a scene has from then on. `Err`
+# without kiran_audio_start, or when that has fewer than KIRAN_MADE_RATE_MIN frames in a second.
 fn kiran_audio_make_sounds(w: *KiranWorld, err: *KiranError): Result {
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
     if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
@@ -311,6 +440,10 @@ fn kiran_audio_make_sounds(w: *KiranWorld, err: *KiranError): Result {
         return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
           "weather and machines take 16000 samples in a second or more, not ", a.sample_rate);
     }
+    kiran_scene_handle(w, KIRAN_SCENE_WEATHER, &_kiran_weather_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_WEATHER, &_kiran_weather_saved, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_MACHINE, &_kiran_machine_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_MACHINE, &_kiran_machine_saved, err)?;
     a.make = &_kiran_made_mix;
     a.play = &_kiran_made_play;
     return Ok(0);

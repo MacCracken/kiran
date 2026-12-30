@@ -307,7 +307,8 @@ fn test_json() {
 
     var e: KiranEnvironmentSound;
     kiran_environment_init(&e, KIRAN_SOUND_FOOTSTEP);
-    assert(kiran_environment_of(&e, "Snow") == 1 && e.of == 3 && kiran_environment_of(&e, "Cheese") == 0 && e.of == 3,
+    assert(kiran_environment_of(&e, "Snow") == 1 && e.of == 3 && kiran_environment_of(&e, "Cheese") == 0
+      && kiran_environment_of(&e, "Smow") == 0 && e.of == 3,
       "footsteps on snow");
     kiran_environment_intensity(&e, 0.6);
     kiran_environment_variation(&e, 7);
@@ -359,6 +360,12 @@ fn test_json() {
     assert(t == Ok && f.active == true && f.variation == 0 && f.max_distance == 50.0, "all else is usual");
     t, v = kiran_environment_from_json(&f, str_from("{\"kind\":\"Wind\",\"volume\":1.0}"), err);
     assert(t == Err, "but how strong it is has to be said");
+    t, v = kiran_environment_from_json(&f,
+      str_from("{\"kind\":\"Rain\",\"intensity\":0.5,\"volume\":1.0,\"spatial\":false}"), err);
+    assert(t == Ok && f.spatial == false, "or that it is everywhere");
+    want = "{\"kind\":\"Rain\",\"intensity\":0.5,\"variation\":0,\"volume\":1.0,\"active\":true,\"spatial\":false}";
+    t, v = kiran_environment_to_json(&f, al, err);
+    assert(is_text(t, v, want) == 1, "which it says");
     var weather = "\"Thunder\" \"Rain\" \"Wind\" \"Fire\" \"Water\" \"Ambient\" \"Footstep\" \"Impact\" ";
     var machines = "\"Engine\" \"Motor\" \"Gear\" \"Turbine\" \"Chain\" \"Belt\" ";
     assert(kinds(weather, 0, al) == 8 && kinds(machines, 1, al) == 6, "the kinds");

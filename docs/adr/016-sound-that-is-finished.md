@@ -43,7 +43,7 @@ dhvani, garjan, ghurni and shravan only know `alloc()`, which gives nothing back
 - **Negative** — A sound is read when it is first heard, and that frame waits for it. `kiran_audio_load` reads it before.
 - **Negative** — An `.ogg` file is read when it has Opus in it, and not with Vorbis, which is more common (L37). WAV, FLAC, AIFF, MP3, AAC and M4A files are read on every target.
 - **Negative** — A sound with more than two channels becomes their mean.
-- **Negative** — In front and behind sound the same, and so do above and below: two loudspeakers can't tell them apart. Walls, rooms and doors come with phase 7.2.
+- **Negative** — In front and behind sound the same, and so do above and below: two loudspeakers can't tell them apart. Walls, rooms and doors are in [ADR 017](017-rooms-that-are-heard.md).
 - **Negative** — Weather and machines take 16,000 frames in a second or more. `kiran_audio_make_sounds` says so.
 - **Negative** — For now a game with sound is built without `dce = true` on x86_64, or cyrius refuses it (L34). It is up to 5 MB larger then.
 - **Negative** — What a sound that is made needs is lost memory once the game has started a thread, and 96 bytes each time in any case (L33).

@@ -25,7 +25,7 @@
 | 6.3, done | 21 of 21 | 21 of 21 |  |  |  |
 | 6.4, done | 12 of 12 | 8 of 8 |  |  |  |
 | 7.1, done | 31 of 31 | 69 of 69 |  |  |  |
-| 7.2 | 0 of 22 | 0 of 40 |  |  |  |
+| 7.2, done | 22 of 22 | 40 of 40 |  |  |  |
 | 7.3 | 0 of 11 | 0 of 19 |  |  |  |
 | 7.4 | 0 of 5 | 0 of 9 |  |  |  |
 | 8.1 | 0 of 19 | 0 of 12 |  |  |  |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 62 of 119 | 0 of 8 |  |
-| **All** | 522 of 751 | 563 of 897 | 62 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 544 of 751 | 603 of 897 | 62 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -53,31 +53,31 @@
 
 | File | Name | Phase | Ported by |
 |---|---|---|---|
-| `src/acoustics.rs` | `room_acoustics_shoebox` | 7.2 |  |
-| `src/acoustics.rs` | `room_acoustics_from_room` | 7.2 |  |
-| `src/acoustics.rs` | `room_acoustics_update_rt60` | 7.2 |  |
-| `src/acoustics.rs` | `room_acoustics_serde_roundtrip` | 7.2 |  |
-| `src/acoustics.rs` | `acoustic_source_default` | 7.2 |  |
-| `src/acoustics.rs` | `acoustic_source_omnidirectional` | 7.2 |  |
-| `src/acoustics.rs` | `acoustic_source_cardioid` | 7.2 |  |
-| `src/acoustics.rs` | `acoustic_source_builder` | 7.2 |  |
-| `src/acoustics.rs` | `acoustic_source_per_band_gains` | 7.2 |  |
-| `src/acoustics.rs` | `acoustic_portal_creation` | 7.2 |  |
-| `src/acoustics.rs` | `acoustic_portal_energy_transfer` | 7.2 |  |
-| `src/acoustics.rs` | `wall_transmission_presets` | 7.2 |  |
-| `src/acoustics.rs` | `wall_transmission_frequency_dependent` | 7.2 |  |
-| `src/acoustics.rs` | `acoustics_engine_creation` | 7.2 |  |
-| `src/acoustics.rs` | `acoustics_engine_from_room_acoustics` | 7.2 |  |
-| `src/acoustics.rs` | `acoustics_engine_unoccluded_query` | 7.2 |  |
-| `src/acoustics.rs` | `acoustics_engine_distance_attenuation` | 7.2 |  |
-| `src/acoustics.rs` | `acoustics_engine_doppler` | 7.2 |  |
-| `src/acoustics.rs` | `acoustics_engine_atmospheric_absorption` | 7.2 |  |
-| `src/acoustics.rs` | `reverb_processor_for_room` | 7.2 |  |
-| `src/acoustics.rs` | `reverb_processor_reset` | 7.2 |  |
+| `src/acoustics.rs` | `room_acoustics_shoebox` | 7.2 | `tests/acoustics/rooms.tcyr:28` |
+| `src/acoustics.rs` | `room_acoustics_from_room` | 7.2 | `tests/acoustics/rooms.tcyr:28` |
+| `src/acoustics.rs` | `room_acoustics_update_rt60` | 7.2 | `tests/acoustics/rooms.tcyr:28` |
+| `src/acoustics.rs` | `room_acoustics_serde_roundtrip` | 7.2 | `tests/acoustics/rooms.tcyr:464` |
+| `src/acoustics.rs` | `acoustic_source_default` | 7.2 | `tests/acoustics/rooms.tcyr:148` |
+| `src/acoustics.rs` | `acoustic_source_omnidirectional` | 7.2 | `tests/acoustics/rooms.tcyr:148` |
+| `src/acoustics.rs` | `acoustic_source_cardioid` | 7.2 | `tests/acoustics/rooms.tcyr:148` |
+| `src/acoustics.rs` | `acoustic_source_builder` | 7.2 | `tests/acoustics/rooms.tcyr:149` |
+| `src/acoustics.rs` | `acoustic_source_per_band_gains` | 7.2 | `tests/acoustics/rooms.tcyr:149` |
+| `src/acoustics.rs` | `acoustic_portal_creation` | 7.2 | `tests/acoustics/rooms.tcyr:194` |
+| `src/acoustics.rs` | `acoustic_portal_energy_transfer` | 7.2 | `tests/acoustics/rooms.tcyr:194` |
+| `src/acoustics.rs` | `wall_transmission_presets` | 7.2 | `tests/acoustics/rooms.tcyr:241` |
+| `src/acoustics.rs` | `wall_transmission_frequency_dependent` | 7.2 | `tests/acoustics/rooms.tcyr:241` |
+| `src/acoustics.rs` | `acoustics_engine_creation` | 7.2 | `tests/acoustics/rooms.tcyr:272` |
+| `src/acoustics.rs` | `acoustics_engine_from_room_acoustics` | 7.2 | `tests/acoustics/rooms.tcyr:272` |
+| `src/acoustics.rs` | `acoustics_engine_unoccluded_query` | 7.2 | `tests/acoustics/rooms.tcyr:273` |
+| `src/acoustics.rs` | `acoustics_engine_distance_attenuation` | 7.2 | `tests/acoustics/rooms.tcyr:273` |
+| `src/acoustics.rs` | `acoustics_engine_doppler` | 7.2 | `tests/acoustics/rooms.tcyr:274` |
+| `src/acoustics.rs` | `acoustics_engine_atmospheric_absorption` | 7.2 | `tests/acoustics/rooms.tcyr:274` |
+| `src/acoustics.rs` | `reverb_processor_for_room` | 7.2 | `tests/acoustics/rooms.tcyr:417` |
+| `src/acoustics.rs` | `reverb_processor_reset` | 7.2 | `tests/acoustics/rooms.tcyr:417` |
 | `src/acoustics.rs` | `coupled_rooms_decay` | 7.2 | not carried |
 | `src/acoustics.rs` | `ir_generation_basic` | 7.2 | not carried |
 | `src/acoustics.rs` | `bformat_encoding` | 7.2 | not carried |
-| `src/acoustics.rs` | `rebuild_engine_from_world` | 7.2 |  |
+| `src/acoustics.rs` | `rebuild_engine_from_world` | 7.2 | `tests/acoustics/rooms.tcyr:556` |
 | `src/acoustics.rs` | `speed_of_sound_standard` | 7.2 | not carried |
 | `src/acoustics.rs` | `sabine_rt60_positive` | 7.2 | not carried |
 | `src/acoustics.rs` | `diffraction_loss_negative` | 7.2 | not carried |
@@ -826,46 +826,46 @@
 
 | File | Name | Phase | Ported by |
 |---|---|---|---|
-| `src/acoustics.rs` | `RoomAcoustics` | 7.2 |  |
-| `src/acoustics.rs` | `RoomAcoustics::json` | 7.2 |  |
-| `src/acoustics.rs` | `RoomAcoustics::shoebox` | 7.2 |  |
-| `src/acoustics.rs` | `RoomAcoustics::from_room` | 7.2 |  |
-| `src/acoustics.rs` | `RoomAcoustics::update_rt60` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::json` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::default` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::omnidirectional` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::cardioid` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::with_directivity` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::with_front` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::gain_toward` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticSource::gain_per_band` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticPortal` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticPortal::new` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticPortal::energy_transfer` | 7.2 |  |
-| `src/acoustics.rs` | `WallTransmission` | 7.2 |  |
-| `src/acoustics.rs` | `WallTransmission::json` | 7.2 |  |
-| `src/acoustics.rs` | `WallTransmission::new` | 7.2 |  |
-| `src/acoustics.rs` | `WallTransmission::loss_db` | 7.2 |  |
-| `src/acoustics.rs` | `WallTransmission::coefficient` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::new` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::from_room_acoustics` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::query_occlusion` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::distance_attenuation` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::doppler` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::doppler_at_temp` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::atmospheric_absorption_at` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::room` | 7.2 |  |
-| `src/acoustics.rs` | `AcousticsEngine::temperature` | 7.2 |  |
-| `src/acoustics.rs` | `ReverbProcessor` | 7.2 |  |
-| `src/acoustics.rs` | `ReverbProcessor::new` | 7.2 |  |
-| `src/acoustics.rs` | `ReverbProcessor::for_room` | 7.2 |  |
-| `src/acoustics.rs` | `ReverbProcessor::process_sample` | 7.2 |  |
-| `src/acoustics.rs` | `ReverbProcessor::process_buffer` | 7.2 |  |
-| `src/acoustics.rs` | `ReverbProcessor::reset` | 7.2 |  |
-| `src/acoustics.rs` | `ReverbProcessor::config` | 7.2 |  |
-| `src/acoustics.rs` | `rebuild_acoustics_engine` | 7.2 |  |
+| `src/acoustics.rs` | `RoomAcoustics` | 7.2 | `src/acoustics.cyr:80` |
+| `src/acoustics.rs` | `RoomAcoustics::json` | 7.2 | `src/acoustics.cyr:1149` |
+| `src/acoustics.rs` | `RoomAcoustics::shoebox` | 7.2 | `src/acoustics.cyr:175` |
+| `src/acoustics.rs` | `RoomAcoustics::from_room` | 7.2 | `src/acoustics.cyr:274` |
+| `src/acoustics.rs` | `RoomAcoustics::update_rt60` | 7.2 | `src/acoustics.cyr:274` |
+| `src/acoustics.rs` | `AcousticSource` | 7.2 | `src/acoustics.cyr:388` |
+| `src/acoustics.rs` | `AcousticSource::json` | 7.2 | `src/acoustics.cyr:1266` |
+| `src/acoustics.rs` | `AcousticSource::default` | 7.2 | `src/acoustics.cyr:431` |
+| `src/acoustics.rs` | `AcousticSource::omnidirectional` | 7.2 | `src/acoustics.cyr:431` |
+| `src/acoustics.rs` | `AcousticSource::cardioid` | 7.2 | `src/acoustics.cyr:439` |
+| `src/acoustics.rs` | `AcousticSource::with_directivity` | 7.2 | `src/acoustics.cyr:446` |
+| `src/acoustics.rs` | `AcousticSource::with_front` | 7.2 | `src/acoustics.cyr:452` |
+| `src/acoustics.rs` | `AcousticSource::gain_toward` | 7.2 | `src/acoustics.cyr:550` |
+| `src/acoustics.rs` | `AcousticSource::gain_per_band` | 7.2 | `src/acoustics.cyr:528` |
+| `src/acoustics.rs` | `AcousticPortal` | 7.2 | `src/acoustics.cyr:633` |
+| `src/acoustics.rs` | `AcousticPortal::new` | 7.2 | `src/acoustics.cyr:655` |
+| `src/acoustics.rs` | `AcousticPortal::energy_transfer` | 7.2 | `src/acoustics.cyr:681` |
+| `src/acoustics.rs` | `WallTransmission` | 7.2 | `src/acoustics.cyr:721` |
+| `src/acoustics.rs` | `WallTransmission::json` | 7.2 | `src/acoustics.cyr:1363` |
+| `src/acoustics.rs` | `WallTransmission::new` | 7.2 | `src/acoustics.cyr:730` |
+| `src/acoustics.rs` | `WallTransmission::loss_db` | 7.2 | `src/acoustics.cyr:770` |
+| `src/acoustics.rs` | `WallTransmission::coefficient` | 7.2 | `src/acoustics.cyr:776` |
+| `src/acoustics.rs` | `AcousticsEngine` | 7.2 | `src/acoustics.cyr:946` |
+| `src/acoustics.rs` | `AcousticsEngine::new` | 7.2 | `src/acoustics.cyr:967` |
+| `src/acoustics.rs` | `AcousticsEngine::from_room_acoustics` | 7.2 | `src/acoustics.cyr:967` |
+| `src/acoustics.rs` | `AcousticsEngine::query_occlusion` | 7.2 | `src/acoustics.cyr:987` |
+| `src/acoustics.rs` | `AcousticsEngine::distance_attenuation` | 7.2 | `src/acoustics.cyr:917` |
+| `src/acoustics.rs` | `AcousticsEngine::doppler` | 7.2 | `src/acoustics.cyr:924` |
+| `src/acoustics.rs` | `AcousticsEngine::doppler_at_temp` | 7.2 | `src/acoustics.cyr:930` |
+| `src/acoustics.rs` | `AcousticsEngine::atmospheric_absorption_at` | 7.2 | `src/acoustics.cyr:1054` |
+| `src/acoustics.rs` | `AcousticsEngine::room` | 7.2 | `src/acoustics.cyr:959` |
+| `src/acoustics.rs` | `AcousticsEngine::temperature` | 7.2 | `src/acoustics.cyr:946` |
+| `src/acoustics.rs` | `ReverbProcessor` | 7.2 | `src/acoustics.cyr:788` |
+| `src/acoustics.rs` | `ReverbProcessor::new` | 7.2 | `src/acoustics.cyr:798` |
+| `src/acoustics.rs` | `ReverbProcessor::for_room` | 7.2 | `src/acoustics.cyr:862` |
+| `src/acoustics.rs` | `ReverbProcessor::process_sample` | 7.2 | `src/acoustics.cyr:900` |
+| `src/acoustics.rs` | `ReverbProcessor::process_buffer` | 7.2 | `src/acoustics.cyr:905` |
+| `src/acoustics.rs` | `ReverbProcessor::reset` | 7.2 | `src/acoustics.cyr:911` |
+| `src/acoustics.rs` | `ReverbProcessor::config` | 7.2 | `src/acoustics.cyr:788` |
+| `src/acoustics.rs` | `rebuild_acoustics_engine` | 7.2 | `src/acoustics.cyr:1062` |
 | `src/ai.rs` | `DaimonConfig` | 9.3 |  |
 | `src/ai.rs` | `DaimonConfig::json` | 9.3 |  |
 | `src/ai.rs` | `DaimonConfig::default` | 9.3 |  |
@@ -972,7 +972,7 @@
 | `src/astronomy.rs` | `WeatherZone::with_wind` | 10.4 |  |
 | `src/astronomy.rs` | `WeatherZone::with_condition` | 10.4 |  |
 | `src/audio.rs` | `SoundSource` | 7.1 | `src/sounds.cyr:38` |
-| `src/audio.rs` | `SoundSource::json` | 7.1 | `src/sounds.cyr:686` |
+| `src/audio.rs` | `SoundSource::json` | 7.1 | `src/sounds.cyr:641` |
 | `src/audio.rs` | `SoundSource::default` | 7.1 | `src/sounds.cyr:57` |
 | `src/audio.rs` | `SoundSource::new` | 7.1 | `src/sounds.cyr:57` |
 | `src/audio.rs` | `SoundSource::with_volume` | 7.1 | `src/sounds.cyr:85` |
@@ -990,28 +990,28 @@
 | `src/audio.rs` | `SoundPool::try_play` | 7.1 | `src/sounds.cyr:222` |
 | `src/audio.rs` | `SoundPool::release` | 7.1 | `src/sounds.cyr:230` |
 | `src/audio.rs` | `SoundPool::is_full` | 7.1 | `src/sounds.cyr:236` |
-| `src/audio.rs` | `AudioListener` | 7.1 | `src/sounds.cyr:475` |
-| `src/audio.rs` | `AudioListener::default` | 7.1 | `src/sounds.cyr:475` |
-| `src/audio.rs` | `TriggerKind` | 7.1 | `src/sounds.cyr:510` |
-| `src/audio.rs` | `TriggerKind::json` | 7.1 | `src/sounds.cyr:848` |
-| `src/audio.rs` | `SoundTrigger` | 7.1 | `src/sounds.cyr:522` |
-| `src/audio.rs` | `SoundTrigger::json` | 7.1 | `src/sounds.cyr:848` |
-| `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 | `src/sounds.cyr:554` |
-| `src/audio.rs` | `SoundTrigger::on_action` | 7.1 | `src/sounds.cyr:565` |
-| `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 | `src/sounds.cyr:571` |
-| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:38` |
-| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:103` |
-| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:192` |
-| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:199` |
-| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:203` |
-| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:207` |
-| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:211` |
-| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:222` |
-| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:222` |
-| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:217` |
-| `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 | `src/sounds.cyr:481` |
-| `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 | `src/sounds.cyr:496` |
-| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:103` |
+| `src/audio.rs` | `AudioListener` | 7.1 | `src/sounds.cyr:430` |
+| `src/audio.rs` | `AudioListener::default` | 7.1 | `src/sounds.cyr:430` |
+| `src/audio.rs` | `TriggerKind` | 7.1 | `src/sounds.cyr:465` |
+| `src/audio.rs` | `TriggerKind::json` | 7.1 | `src/sounds.cyr:805` |
+| `src/audio.rs` | `SoundTrigger` | 7.1 | `src/sounds.cyr:477` |
+| `src/audio.rs` | `SoundTrigger::json` | 7.1 | `src/sounds.cyr:805` |
+| `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 | `src/sounds.cyr:509` |
+| `src/audio.rs` | `SoundTrigger::on_action` | 7.1 | `src/sounds.cyr:520` |
+| `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 | `src/sounds.cyr:526` |
+| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:54` |
+| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:119` |
+| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:209` |
+| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:216` |
+| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:220` |
+| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:224` |
+| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:228` |
+| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:239` |
+| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:239` |
+| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:234` |
+| `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 | `src/sounds.cyr:436` |
+| `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 | `src/sounds.cyr:451` |
+| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:119` |
 | `src/audio.rs` | `MixBus` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::default` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::json` | 7.1 | `src/sounds.cyr:25` |
@@ -1022,24 +1022,24 @@
 | `src/audio.rs` | `MixBusVolumes::get` | 7.1 | `src/sounds.cyr:282` |
 | `src/audio.rs` | `MixBusVolumes::effective` | 7.1 | `src/sounds.cyr:289` |
 | `src/audio.rs` | `MixBusVolumes::mute` | 7.1 | `src/sounds.cyr:296` |
-| `src/audio.rs` | `SoundActionEvent` | 7.1 | `src/sounds.cyr:578` |
-| `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:633` |
-| `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:334` |
-| `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:753` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/sounds.cyr:302` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/sounds.cyr:315` |
-| `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:345` |
-| `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:361` |
-| `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:367` |
-| `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:373` |
-| `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:409` |
-| `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:803` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/sounds.cyr:382` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/sounds.cyr:393` |
-| `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:420` |
-| `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:435` |
-| `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:441` |
-| `src/audio.rs` | `MechanicalSound::with_volume` | 7.1 | `src/sounds.cyr:447` |
+| `src/audio.rs` | `SoundActionEvent` | 7.1 | `src/sounds.cyr:533` |
+| `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
+| `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
+| `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:128` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:141` |
+| `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
+| `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
+| `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
+| `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
+| `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
+| `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:157` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:168` |
+| `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
+| `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
+| `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
+| `src/audio.rs` | `MechanicalSound::with_volume` | 7.1 | `src/sounds.cyr:402` |
 | `src/biology.rs` | `Physiology` | 10.3 |  |
 | `src/biology.rs` | `Physiology::json` | 10.3 |  |
 | `src/biology.rs` | `PhysiologyGait` | 10.3 |  |
@@ -1543,9 +1543,9 @@
 | `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:93` |
 | `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:93` |
 | `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:103` |
-| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:80` |
+| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:81` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
-| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:66` |
+| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:67` |
 | `src/scene.rs` | `EntityDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:50` |
 | `src/scene.rs` | `PhysicsDef::json` | 4.2 | not carried |
@@ -1553,7 +1553,7 @@
 | `src/scene.rs` | `ColliderDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `SoundDef` | 4.2 | `src/scene.cyr:36` |
 | `src/scene.rs` | `SoundDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:66` |
+| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:67` |
 | `src/scene.rs` | `PrefabDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `Position` | 4.2 | not carried |
 | `src/scene.rs` | `Transform` | 4.1 | `src/transform.cyr:18` |
@@ -1572,17 +1572,17 @@
 | `src/scene.rs` | `Children` | 4.1 | `src/hierarchy.cyr:16` |
 | `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:31` |
 | `src/scene.rs` | `Material::json` | 4.2 | `src/scene.cyr:31` |
-| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:109` |
+| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:110` |
 | `src/scene.rs` | `Material::to_material_uniforms` | 8.1 |  |
 | `src/scene.rs` | `set_parent` | 4.1 | `src/hierarchy.cyr:93` |
 | `src/scene.rs` | `despawn_recursive` | 4.1 | `src/hierarchy.cyr:136` |
 | `src/scene.rs` | `remove_parent` | 4.1 | `src/hierarchy.cyr:116` |
 | `src/scene.rs` | `load_scene` | 4.2 | `src/scene.cyr:22` |
-| `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:559` |
+| `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:567` |
 | `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:203` |
-| `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:204` |
-| `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:454` |
-| `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:454` |
+| `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:205` |
+| `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:475` |
+| `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:475` |
 | `src/script.rs` | `Script` | 9.2 |  |
 | `src/script.rs` | `Script::json` | 9.2 |  |
 | `src/script.rs` | `Script::new` | 9.2 |  |

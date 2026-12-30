@@ -132,6 +132,10 @@ never stopped.
 - [ ] **The natural fade** — a sound gets quieter in a straight line until its largest distance, as in 1.1.0. In air it
       is half as loud at twice the distance. That should become a choice for each sound: levels are tuned to the
       straight line (the maintainer, 2026-12-30).
+- [ ] **Rooms that sound more like rooms** — high sounds fade before low ones; a cathedral is heard from outside; the air takes
+      from what is far away; and a crate in the way counts, for whoever wants that. What there is, is in
+      [ADR 017](../adr/017-rooms-that-are-heard.md).
+- [ ] **Prefabs with a sound, a body or a room** — a torch that always crackles. A prefab can't have any of these, as in 1.1.0.
 - [ ] **More water for the same time** — 500 drops are what a game at 60 frames a second can have on one core
       ([ADR 014](../adr/014-taps-and-things-that-float.md)). pravash has other methods, with a grid or by columns, that
       take fewer steps for a lake.
@@ -148,6 +152,9 @@ These come once a consumer (joshua, salai, or community) requests them:
 - [ ] VR/XR support
 - [ ] Deterministic replay / rollback netcode, on the recorded runs of 2.3.0
 - [ ] GPU compute pipeline (particle systems, cloth, hair)
+- [ ] **Hair on a figure** (asked for by the maintainer, 2026-12-30) — a component for it, once the libraries have it: how it moves
+      is tawami's 0.7.0, where it grows and how it is combed ayatsuri's 0.7.0, and drawing it soorat's, who hasn't planned it
+      yet. A ponytail as a chain of bones (ayatsuri's 8.2) needs no new drawing and can come first
 - [ ] Procedural generation framework
 - [ ] Editor protocol (for salai)
 - [ ] Playing media, once tarang is ported
@@ -162,7 +169,7 @@ These come once a consumer (joshua, salai, or community) requests them:
 - **Shipping a game**, as a program that somebody can download and start, is salai's. At most kiran gives the player
   that goes into it.
 - **What other libraries bring** is in their own roadmaps: hada's textures, katachi's models, ayatsuri's movements and
-  tawami's cloth.
+  tawami's cloth and hair.
 
 Recorded runs, the check that runs, problems as JSON and the API catalog come from a look at
 [bloodshot](https://github.com/anomalyco/bloodshot) on 2026-12-27; none of its code is used.

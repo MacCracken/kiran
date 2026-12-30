@@ -12,6 +12,8 @@
 > A game with people who go somewhere lists raasta's bundle and `dist/kiran-navigation.cyr`: `nav.cyr` (who goes where, and how fast from here) and `walk.cyr` (sends somebody over a grid or a mesh, and lets everybody walk and step aside). `dist/kiran-navigation-bodies.cyr`, behind that and physics, is `walk_bodies.cyr`: `kiran_nav_carry` puts two functions into the `KiranNav`, one that finds somebody's body and one that pushes it ([ADR 015](../adr/015-people-who-walk.md)).
 >
 > A game that is heard lists abaco's bundle, dhvani-core.cyr and `dist/kiran-audio.cyr`: `sounds.cyr` (what makes a sound, and what sets it off) and `mix.cyr` (`kiran_audio_render`, which makes blocks of left and right of all that is heard). Three more go behind it. `kiran-audio-files.cyr` is `sound_files.cyr`: it gives the `KiranAudio` a function that reads a file by shravan. `kiran-audio-made.cyr` is `sound_made.cyr`: one that adds weather and machines to a block. `kiran-audio-bodies.cyr` is `sound_bodies.cyr`: one that says which collisions there were. So none of them knows another ([ADR 016](../adr/016-sound-that-is-finished.md)).
+>
+> `dist/kiran-acoustics.cyr` goes behind goonj's bundle and `kiran-audio.cyr`: `acoustics.cyr` (rooms, walls, doors, sources and echoes as numbers) and `rooms.cyr`, which gives the mixer a `KiranHall`: functions that say before each block who is in which room, how each voice is heard from there, and what echoes ([ADR 017](../adr/017-rooms-that-are-heard.md)). In the core, `words.cyr` describes in one line each what a level can say of a room, a wall, a door, weather and a machine; by that all five are read, written, checked, copied and compared.
 
 ## Overview
 

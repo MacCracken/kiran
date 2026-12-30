@@ -17,6 +17,8 @@
 
 **Both can say how somebody is turned and how large** (the maintainer, 2026-12-29), as in ayatsuri's files: `turn = [0, 0, 1, 60]` is an axis and degrees, and `size = [2, 2, 2]` how large along each axis. 1.1.0's scenes had neither. Since an entity from a scene has a `KiranTransform` (C77), a scene that was saved would have lost both.
 
+**A level can also say `room`, `wall`, `door`, `weather` and `machine`** (the maintainer, 2026-12-30), next to `sound` and `physics`. What they mean is in [ADR 017](017-rooms-that-are-heard.md). 1.1.0 passes over them.
+
 ## Consequences
 
 - **Positive** — 1.1.0's scenes load as they are, and its tests are carried with their files.

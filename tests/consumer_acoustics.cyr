@@ -1,0 +1,66 @@
+# consumer_acoustics.cyr — a program that takes all that is needed for rooms and walls: hisab, the core, abaco, dhvani
+# and the bundle for audio, goonj and the one for acoustics. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/goonj.cyr"
+include "lib/kiran-acoustics.cyr"
+
+const FRAMES = 24000;
+
+# An address as f32s.
+fn floats(p): *f32 { return p; }
+# How loud these frames are: the mean of the squares of the last half.
+fn power(p: *f32): f64 {
+    var sum: f64 = 0.0;
+    for (var i = FRAMES; i < 2 * FRAMES; i += 1) { sum = sum + f32_to(p[i]) * f32_to(p[i]); }
+    return sum / f64_from(FRAMES);
+}
+
+const LEVEL = "name = \"House\"\n[[entities]]\nname = \"Hall\"\nroom = { size = [6, 3, 6], of = \"wood\" }\n"
+    + "[[entities]]\nname = \"Kitchen\"\nposition = [6, 0, 0]\nroom = { size = [6, 3, 6], of = \"tile\" }\n"
+    + "[[entities]]\nname = \"Door\"\nposition = [3, 0, 2]\nturn = [0, 1, 0, 90]\ndoor = { size = [1, 2], open = 0 }\n"
+    + "[[entities]]\nname = \"Radio\"\nposition = [6, 0, 0]\nsound = { source = \"radio\", looping = true }\n"
+    + "[[entities]]\nname = \"Me\"\n";
+
+# Ends with 0 when a radio in the kitchen is heard better once its door is open, and still better in the kitchen.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var out: *f32 = floats(alloc(8 * FRAMES));
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_start(world, 48000, err);
+    if (t == Err) { return 1; }
+    t, v = kiran_acoustics_start(world, err);
+    if (t == Err) { return 2; }
+    for (var i = 0; i < 4800; i += 1) { out[i] = f32_from(0.1 * f64_sin(f64_from(i) * 0.1308996938995747)); }
+    t, v = kiran_audio_give(kiran_resource_mut<KiranAudio>(world), str_from("radio"), out, 4800, 1, 48000, err);
+    if (t == Err) { return 3; }
+    var scene = 0;
+    t, scene = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err);
+    if (t == Err) { return 4; }
+    var roots = 0;
+    t, roots = kiran_scene_spawn(world, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { return 5; }
+    kiran_scene_free(scene);
+    kiran_audio_set_listener(kiran_resource_mut<KiranAudio>(world), vec_get(roots, 4));
+    var each: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        if (k == 1) { kiran_get<KiranDoor>(world, vec_get(roots, 2)).open = 1.0; }
+        if (k == 2) { kiran_transform_move(kiran_get<KiranTransform>(world, vec_get(roots, 4)), 6.0, 0.0, 2.0); }
+        t, v = kiran_audio_render(world, out, FRAMES, err);
+        t, v = kiran_audio_render(world, out, FRAMES, err);
+        each[k] = power(out);
+    }
+    if (each[0] <= 0.0 || each[1] < 4.0 * each[0] || each[2] < 4.0 * each[1]) { return 6; }
+    kiran_world_free(world);
+    println("a door is opened");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

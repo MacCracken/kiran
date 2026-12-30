@@ -1,0 +1,248 @@
+# words.tcyr — rooms, walls, doors, weather and machines in scene files: read and written in both formats, their
+# mistakes, and how an entity gets them, keeps them and loses them.
+
+const CYML = KIRAN_SCENE_CYML;
+const TOML = KIRAN_SCENE_TOML;
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var roots = 0;
+
+# A scene from such a file, or 0.
+fn load(text: cstring, format): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), format, err);
+    if (t == Err) { return _kiran_scene_def(0); }
+    return _kiran_scene_def(s);
+}
+# What entity i has of this part.
+fn word(s: *KiranSceneDef, i, part): *KiranWordDef {
+    var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, i));
+    return _kiran_word_def(d.words[part - _KIRAN_SCENE_WORD]);
+}
+# Whether this text can't be loaded, and that is said of it.
+fn fails(text: cstring, format, why: cstring): i64 {
+    if (load(text, format) != 0) { return 0; }
+    if (streq(kiran_error_text(err), why) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+# Whether a scene is written as this text.
+fn writes(s: *KiranSceneDef, format, want: cstring): i64 {
+    var t, v = kiran_scene_write(s, format, default_alloc(), err);
+    if (t == Ok && str_eq_cstr(v, want) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+
+const HALL = "name = \"S\"\n\n[[entities]]\nname = \"Hall\"\n"
+    + "room = { size = [20, 6, 12.5], of = \"tile\", floor = \"carpet\" }\n"
+    + "[[entities]]\nname = \"Door\"\ndoor = { size = [1, 2] }\nwall = { of = \"glass\", size = [1, 2, 3] }\n"
+    + "[[entities]]\nname = \"Sky\"\n[entities.weather]\nkind = \"Rain\"\nintensity = 0.1\n";
+
+# Both kinds of files.
+fn test_files() {
+    test_group("rooms and weather in a file");
+    var s: *KiranSceneDef = load(HALL, TOML);
+    var room: *KiranWordDef = word(s, 0, KIRAN_SCENE_ROOM);
+    assert(room.numbers[0] == 20.0 && room.numbers[1] == 6.0 && room.numbers[2] == 12.5
+      && str_eq_cstr(_kiran_word_text(room, 0), "tile") == 1 && str_eq_cstr(_kiran_word_text(room, 1), "carpet") == 1
+      && room.texts[2] == 0 && room.has == 7, "a room");
+    assert(word(s, 0, KIRAN_SCENE_WALL) == 0 && word(s, 0, KIRAN_SCENE_WEATHER) == 0, "is nothing else");
+    var door: *KiranWordDef = word(s, 1, KIRAN_SCENE_DOOR);
+    assert(door.numbers[1] == 2.0 && _kiran_word_number(door, 1, 2, 1.0) == 1.0, "a door that says nothing is open");
+    assert(word(s, 1, KIRAN_SCENE_WALL) != 0 && word(s, 2, KIRAN_SCENE_WEATHER).numbers[0] == 0.1, "a wall and rain");
+    var cyml = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"Hall\"\n[room]\nsize = [20.0, 6.0, 12.5]\n"
+        + "of = \"tile\"\nfloor = \"carpet\"\n[[entries]]\nkind = \"entity\"\nid = \"Door\"\n[wall]\n"
+        + "size = [1.0, 2.0, 3.0]\nof = \"glass\"\n[door]\nsize = [1.0, 2.0]\n[[entries]]\nkind = \"entity\"\n"
+        + "id = \"Sky\"\n[weather]\nkind = \"Rain\"\nintensity = 0.1\n";
+    assert(writes(s, CYML, cyml) == 1, "written as CYML");
+    var again: *KiranSceneDef = load(cyml, CYML);
+    var toml = "name = \"S\"\n\n[[entities]]\nid = \"Hall\"\nname = \"Hall\"\n[entities.room]\n"
+        + "size = [20.0, 6.0, 12.5]\n"
+        + "of = \"tile\"\nfloor = \"carpet\"\n\n[[entities]]\nid = \"Door\"\nname = \"Door\"\n[entities.wall]\n"
+        + "size = [1.0, 2.0, 3.0]\nof = \"glass\"\n[entities.door]\nsize = [1.0, 2.0]\n\n[[entities]]\nid = \"Sky\"\n"
+        + "name = \"Sky\"\n[entities.weather]\nkind = \"Rain\"\nintensity = 0.1\n";
+    assert(again != 0 && writes(again, TOML, toml) == 1, "and back as TOML");
+    kiran_scene_free(s);
+    kiran_scene_free(again);
+    # All keys there are.
+    var all = "name = \"S\"\n\n[[entities]]\nname = \"A\"\n[entities.room]\nsize = [1.0, 2.0, 3.0]\nof = \"wood\"\n"
+        + "floor = \"tile\"\nceiling = \"glass\"\ntemperature = -5.0\nhumidity = 80.0\n[entities.door]\n"
+        + "size = [1.0, 2.0]\n"
+        + "open = 0.25\n[entities.weather]\nkind = \"Footstep\"\nof = \"Snow\"\nintensity = 0.5\nvariation = 7.0\n"
+        + "volume = 2.0\nmax_distance = 30.0\nspatial = true\n[entities.machine]\nkind = \"Engine\"\n"
+        + "of = \"Diesel\"\nrpm = 1500.0\n"
+        + "load = 0.4\nvolume = 0.5\nmax_distance = 100.0\n";
+    s = load(all, TOML);
+    assert(s != 0 && writes(s, TOML, all) == 1, "all that can be said");
+    kiran_scene_free(s);
+}
+
+# What a file has to have.
+fn test_wrong() {
+    test_group("what can't be loaded");
+    var head = "name = \"S\"\n[[entities]]\nname = \"A\"\n";
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nroom = { of = \"tile\" }\n", TOML,
+        "line 3: room.size is missing") == 1, "a room without a size");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\n[entities.door]\nsize = [1, 2, 3]\n", TOML,
+        "line 5: size has to be a list of 2 numbers") == 1, "a door has two");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[weather]\nintensity = 1\n", CYML,
+        "line 3: weather.kind is missing") == 1, "weather of no kind");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nmachine = { kind = \"Gear\" }\n", CYML,
+        "line 3: machine.rpm is missing") == 1, "a machine that doesn't say how fast");
+    assert(fails("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nwall = 5\n", CYML,
+        "line 5: wall has to be a table") == 1, "a wall that is a number");
+}
+
+# How many mistakes such a scene has, of which this is the first.
+fn mistakes(text: cstring, first: cstring): i64 {
+    var s: *KiranSceneDef = load(text, TOML);
+    if (s == 0) { return -1; }
+    var t, list = kiran_scene_check(s, default_alloc(), err);
+    kiran_scene_free(s);
+    if (vec_len(list) == 0) { return 0; }
+    if (str_eq_cstr(vec_get(list, 0), first) == 0) {
+        str_println(vec_get(list, 0));
+        return -1;
+    }
+    return vec_len(list);
+}
+# What is found when one looks.
+fn test_check() {
+    test_group("mistakes");
+    assert(mistakes(HALL, "") == 0, "none");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nroom = { size = [1, 2, 3], of = \"concreet\" }\n",
+        "entity 'A': room.of can't be concreet, only: concrete, carpet, glass, wood, curtain, drywall, tile") == 1,
+      "a word that nobody knows");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\n"
+        + "room = { size = [1, 0, 3], floor = \"x\", humidity = -1 }\n",
+        "entity 'A': room.size has to be above 0: [1.0, 0.0, 3.0]") == 3, "a size, a floor and the air");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nweather = { kind = \"rain\", of = \"Snow\" }\n",
+        "entity 'A': weather.of can't be Snow, as this kind is of nothing") == 1, "rain is of nothing, "
+      + "in small letters");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nweather = { kind = \"Hail\" }\n"
+        + "machine = { kind = \"Gear\","
+        + " of = \"Diesel\", rpm = 1 }\n"
+        + "door = { size = [1, 1], open = -1 }\n", "entity 'A': door.open has to be 0 or more: -1.0") == 3,
+      "three more");
+}
+
+var told: u8[512];
+var many = 0;
+# Writes down what it is told: which part, whether there is something now, and whether there was before.
+fn note(part, one: *KiranSpawned): i64 {
+    var now = one.def.words[part - _KIRAN_SCENE_WORD] != 0;
+    store8(&told + many, 48 + part);
+    store8(&told + many + 1, 48 + now);
+    store8(&told + many + 2, 48 + (one.before != 0));
+    store8(&told + many + 3, 32);
+    many = many + 4;
+    store8(&told + many, 0);
+    return 0;
+}
+# For rooms.
+fn note_room(w, one: *KiranSpawned, e): i64 { return note(KIRAN_SCENE_ROOM, one); }
+# For weather. One fails.
+fn note_weather(w, one: *KiranSpawned, e: *KiranError): i64 {
+    note(KIRAN_SCENE_WEATHER, one);
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_WEATHER - _KIRAN_SCENE_WORD]);
+    if (d == 0) { return 0; }
+    if (str_eq_cstr(_kiran_word_text(d, 0), "bad") == 0) { return 0; }
+    var t, code = _kiran_fail(e, KIRAN_ERR_OTHER, "no such weather");
+    return code;
+}
+# Whether they were told this since the last time.
+fn heard(what: cstring): i64 {
+    var right = streq(&told, what);
+    if (right == 0) { println(&told); }
+    many = 0;
+    store8(&told, 0);
+    return right;
+}
+# Brings the world in line with a scene.
+fn update(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text, TOML);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    return t == Ok;
+}
+
+# Who asks for them is told, and only of what is another.
+fn test_told() {
+    test_group("who is told");
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_scene_handle(world, KIRAN_SCENE_ROOM, &note_room, err);
+    t, v = kiran_scene_handle(world, KIRAN_SCENE_WEATHER, &note_weather, err);
+    var s: *KiranSceneDef = load(HALL, TOML);
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(t == Ok && heard("210 510 ") == 1, "of a room and of rain");
+    update(HALL);
+    assert(heard("") == 1, "not of the same once more");
+    var head = "name = \"S\"\n[[entities]]\nname = \"Hall\"\nroom = { size = [20, 6, 12.5], of = \"tile\" }\n";
+    update(head);
+    assert(heard("501 211 ") == 1, "of rain that goes and a room that is another");
+    update("name = \"S\"\n[[entities]]\nname = \"Hall\"\n");
+    assert(heard("201 ") == 1, "of a room that goes");
+    s = load("name = \"S\"\n[[entities]]\nname = \"X\"\nweather = { kind = \"bad\" }\n", TOML);
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(t == Err && streq(kiran_error_text(err), "entity 'X': no such weather") == 1, "and one who can't says so");
+    heard("510 ");
+    # Without anybody who says what a word is by now it is saved as it was loaded.
+    s = load(HALL, TOML);
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    t, v = kiran_scene_save(world, roots, str_from("S"), TOML, default_alloc(), err);
+    var got: *KiranSceneDef = load(str_cstr(v), TOML);
+    var same = 1;
+    for (var i = 0; i < 3; i += 1) {
+        for (var part = KIRAN_SCENE_ROOM; part < _KIRAN_SCENE_PARTS; part += 1) {
+            same = same & _kiran_word_same(word(s, i, part), word(got, i, part));
+        }
+    }
+    kiran_scene_free(s);
+    kiran_scene_free(got);
+    assert(same == 1, "all of it is saved");
+    kiran_world_free(world);
+}
+
+# The same without memory.
+fn test_memory() {
+    test_group("without memory");
+    var right = 1;
+    var t = Err;
+    var v = 0;
+    var s: *KiranSceneDef = load(HALL, TOML);
+    var w = 0;
+    var u, x = kiran_world_new(err);
+    w = x;
+    var n = 0;
+    while (t == Err && n < 200) {
+        fl_fail_after(n);
+        t, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_entity_count(w) == 0); }
+        n = n + 1;
+    }
+    kiran_scene_free(s);
+    kiran_world_free(w);
+    assert(right == 1 && t == Ok && n > 10, "all of a scene or nothing");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_files();
+    test_wrong();
+    test_check();
+    test_told();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

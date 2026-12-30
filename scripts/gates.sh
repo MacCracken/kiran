@@ -52,7 +52,8 @@ part_hygiene() {
     # Those of the other bundles are named by the suites and the answers themselves.
     named "lib.physics" tests/physics tests/physics_logging
     named "lib.physics lib.fluids lib.navigation lib.audio" tests/answers.cyr
-    named "lib.physics-3d" tests/physics_3d tests/answers_3d.cyr
+    named "lib.physics-3d" tests/physics_3d
+    named "lib.physics-3d lib.audio lib.acoustics" tests/answers_3d.cyr
     named "lib.fluids" tests/fluids
     named "lib.physics lib.fluids lib.fluid-bodies" tests/fluid_bodies
     named "lib.physics-3d lib.fluids lib.fluid-bodies" tests/fluid_bodies_3d
@@ -62,6 +63,7 @@ part_hygiene() {
     named "lib.audio" tests/audio_logging
     named "lib.audio lib.audio-files" tests/audio
     named "lib.audio lib.audio-made" tests/audio_made
+    named "lib.audio lib.audio-made lib.acoustics" tests/acoustics
     named "lib.physics lib.audio lib.audio-bodies" tests/audio_bodies
     python3 scripts/doc_links.py || bad "links"
 }
@@ -121,6 +123,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_fluids "a ball floats" "$@"
     beside consumer_navigation "two guards have changed places" "$@"
     beside consumer_audio "somebody hums in the rain" "$@"
+    beside consumer_acoustics "a door is opened" "$@"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
 }

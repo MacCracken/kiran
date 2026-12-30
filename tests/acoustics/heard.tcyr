@@ -1,0 +1,903 @@
+# heard.tcyr — what is heard of rooms, walls, doors and speed: against the formulas of ADR 017, for sounds whose
+# samples are known, and that nothing changes where there is nothing of all that.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var audio: *KiranAudio = 0;
+var halls: *KiranAcoustics = 0;
+var ears = 0;
+var out: *f32 = 0;                                         # what was rendered: left and right
+var made = 0;                                              # how many frames of it
+
+const RATE = 48000;
+const MOST = 700000;
+
+# A new world in which somebody listens at (0, 0, 0), with rooms and all that if `on` is 1.
+fn new_world(on): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, RATE, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    if (on == 1) {
+        t, v = kiran_acoustics_start(world, err);
+        if (t == Err) { println(kiran_error_text(err)); }
+        halls = kiran_resource_mut<KiranAcoustics>(world);
+    }
+    ears = spawn(0.0, 0.0, 0.0);
+    kiran_audio_set_listener(audio, ears);
+    made = 0;
+    return 1;
+}
+# An entity at a place.
+fn spawn(x: f32, y: f32, z: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    put(e, x, y, z);
+    return e;
+}
+# Puts it elsewhere.
+fn put(e, x: f32, y: f32, z: f32): i64 {
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, y, z);
+    var t, v = kiran_set(world, e, &at, err);
+    return t == Ok;
+}
+# Gives the engine a tone of so many hertz that is a second long and can go round, of an amplitude of a tenth.
+fn tone(name: cstring, hz: f64): i64 {
+    var p: *f32 = _kiran_floats_of(fl_alloc(4 * RATE));
+    for (var i = 0; i < RATE; i += 1) {
+        p[i] = f32_from(0.1 * f64_sin(6.283185307179586 * hz * f64_from(i) / f64_from(RATE)));
+    }
+    var t, v = kiran_audio_give(audio, str_from(name), p, RATE, 1, RATE, err);
+    fl_free(p);
+    return t == Ok;
+}
+# Somebody at a place who makes this sound, over and over.
+fn sounds(name: cstring, x: f32, y: f32, z: f32): i64 {
+    var e = spawn(x, y, z);
+    var s: KiranSoundSource;
+    if (kiran_sound_init(&s, str_from(name)) == 0) { return -1; }
+    kiran_sound_looping(&s, true);
+    kiran_sound_play(&s);
+    var t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# A room this large around a place, of this.
+fn room(x: f32, y: f32, z: f32, wide: f32, high: f32, long: f32, of: cstring): i64 {
+    var e = spawn(x, y, z);
+    var r: KiranRoom;
+    var s: KiranSurface;
+    if ((kiran_surface_of(&s, of) & kiran_room_box(&r, wide, high, long, &s, &s, &s)) == 0) { return -1; }
+    var t, v = kiran_set(world, e, &r, err);
+    return e;
+}
+# Makes n frames more.
+fn go(n): i64 {
+    var t, v = kiran_audio_render(world, out + 2 * made, n, err);
+    made = made + n;
+    if (t == Err) { return -1; }
+    return v;
+}
+# How loud the last n frames were on one side, as the root of their mean square.
+fn loud(side, n): f64 {
+    var sum: f64 = 0.0;
+    for (var i = made - n; i < made; i += 1) { sum = sum + f32_to(out[2 * i + side]) * f32_to(out[2 * i + side]); }
+    return f64_sqrt(sum / f64_from(n));
+}
+# How loud both were together.
+fn both(n): f64 { return f64_sqrt(loud(0, n) * loud(0, n) + loud(1, n) * loud(1, n)); }
+# How many hertz the last n frames had, by how often they went up through 0.
+fn hertz(n): f64 {
+    var first = -1;
+    var last = -1;
+    var times = 0;
+    for (var i = made - n + 1; i < made; i += 1) {
+        var a: f64 = f32_to(out[2 * i - 2]) + f32_to(out[2 * i - 1]);
+        var b: f64 = f32_to(out[2 * i]) + f32_to(out[2 * i + 1]);
+        if ((a < 0.0 && b >= 0.0) == false) { continue; }
+        if (first < 0) { first = i; } else { times = times + 1; }
+        last = i;
+    }
+    if (times == 0) { return 0.0; }
+    return f64_from(times) * f64_from(RATE) / f64_from(last - first);
+}
+# Whether two numbers are as near as `by` parts of the second.
+fn like(a: f64, b: f64, by: f64): i64 {
+    if (f64_abs(a - b) <= f64_abs(b) * by) { return 1; }
+    fmt_float(a, 6);
+    print(" for ", 5);
+    fmt_float(b, 6);
+    println("");
+    return 0;
+}
+
+# Where there is nothing, nothing changes.
+fn test_nothing() {
+    test_group("without rooms");
+    var was: *f32 = _kiran_floats_of(alloc(8 * 5000));
+    var right = 1;
+    for (var on = 0; on < 2; on += 1) {
+        new_world(on);
+        tone("a", 440.0);
+        sounds("a", 5.0, 0.0, 3.0);
+        sounds("a", -9.0, 2.0, 1.0);
+        if (on == 1) { room(100.0, 0.0, 0.0, 5.0, 5.0, 5.0, "tile"); }
+        go(5000);
+        for (var i = 0; i < 10000; i += 1) {
+            if (on == 0) { was[i] = out[i]; } else { right = right & (was[i] == out[i]); }
+        }
+    }
+    assert(right == 1 && both(1000) > 0.01, "to the last bit");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_acoustics_start(w, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "and nowhere where nothing is heard");
+    kiran_world_free(w);
+}
+
+# How many decibels less b is than a.
+fn less(a: f64, b: f64): f64 { return 20.0 * ganita_f64_log10_cr(a / b); }
+
+# A wall between a sound and an ear.
+fn test_walls() {
+    test_group("a wall");
+    var w: KiranWall;
+    for (var of = 0; of < 4; of += 1) {
+        # One filter stands for eight bands. What gets duller evenly it meets; where glass and drywall let more
+        # through around one pitch it goes across the dip.
+        var name: cstring = "drywall";
+        var off: f64 = 9.7;
+        if (of == 1) { name = "glass"; }
+        if (of == 2) {
+            name = "concrete";
+            off = 3.5;
+        }
+        if (of == 3) { name = "double drywall"; }
+        var known = kiran_wall_of(&w, name);
+        kiran_wall_size(&w, 4.0, 3.0, 0.2);
+        for (var k = 0; k < KIRAN_BANDS; k += 1) {
+            var hz: f64 = _kiran_f64_of(frequency_band(k));
+            new_world(1);
+            tone("a", hz);
+            sounds("a", 0.0, 0.0, -8.0);
+            go(24000);
+            var free: f64 = both(12000);
+            var e = spawn(0.0, 0.0, -4.0);
+            var t, v = kiran_set(world, e, &w, err);
+            go(24000);
+            var want: f64 = f32_to(kiran_wall_loss(&w, f32_from(hz)));
+            var got: f64 = less(free, both(12000));
+            if (f64_abs(got - want) >= off) {
+                fmt_float(hz, 0);
+                print(" ", 1);
+                fmt_float(want, 2);
+                print(" ", 1);
+                fmt_float(got, 2);
+                println("");
+            }
+            assert(known == 1 && f64_abs(got - want) < off, "takes what goonj says");
+            # Whoever stands beside it hears the sound as before.
+            put(e, 5.0, 0.0, -4.0);
+            go(24000);
+            assert(like(both(12000), free, 0.0001) == 1, "and nothing from beside it");
+        }
+    }
+    # Two behind each other take twice as much; two that are one take as much as the better one.
+    var known = kiran_wall_of(&w, "drywall");
+    kiran_wall_size(&w, 4.0, 3.0, 0.2);
+    var takes: f64[4];
+    for (var k = 0; k < 4; k += 1) {
+        new_world(1);
+        tone("a", 1000.0);
+        sounds("a", 0.0, 0.0, -8.0);
+        if (k == 0) {
+            go(24000);
+            takes[0] = both(12000);
+            continue;
+        }
+        var t, v = kiran_set(world, spawn(0.0, 0.0, -4.0), &w, err);
+        if (k == 2) { t, v = kiran_set(world, spawn(0.0, 0.0, -2.0), &w, err); }
+        if (k == 3) { t, v = kiran_set(world, spawn(0.0, 0.0, -4.1), &w, err); }
+        go(24000);
+        takes[k] = less(takes[0], both(12000));
+    }
+    assert(f64_abs(takes[2] - 2.0 * takes[1]) < 4.0, "two take twice as much");
+    assert(f64_abs(takes[3] - takes[1]) < 0.01, "side by side they are one");
+    # It can be turned off.
+    halls.walls = false;
+    go(24000);
+    assert(like(both(12000), takes[0], 0.0001) == 1, "unless walls don't count");
+    # One in which the sound itself is, such as a clock on it, takes nothing.
+    new_world(1);
+    tone("a", 1000.0);
+    var e = sounds("a", 0.0, 0.0, -8.0);
+    var t, v = kiran_set(world, e, &w, err);
+    go(24000);
+    assert(like(both(12000), takes[0], 0.0001) == 1, "or for what hangs on it");
+}
+
+# Whether nothing jumps in the last n frames: no sample is farther from the one before than such a tone goes in one
+# step.
+fn smooth(n, hz: f64, most: f64): i64 {
+    var step: f64 = most * 6.283185307179586 * hz / f64_from(RATE) * 1.6;
+    for (var i = made - n + 1; i < made; i += 1) {
+        if (f64_abs(f32_to(out[2 * i]) - f32_to(out[2 * i - 2])) > step) { return 0; }
+    }
+    return 1;
+}
+# Doors, and rooms side by side.
+fn test_doors() {
+    test_group("a door");
+    new_world(1);
+    halls.echo = 0.0;
+    tone("a", 1000.0);
+    # Two rooms with a wall between them at z = -3. The sound is in the other one, off to the side.
+    room(0.0, 0.0, 0.0, 6.0, 3.0, 6.0, "drywall");
+    room(0.0, 0.0, -6.0, 6.0, 3.0, 6.0, "drywall");
+    sounds("a", 2.0, 0.0, -6.0);
+    go(24000);
+    var shut: f64 = both(12000);
+    var from: f64 = loud(1, 12000) / loud(0, 12000);
+    var free: f64 = 0.1 * 0.7071067811865476 * (1.0 - f64_sqrt(40.0) / 50.0);
+    assert(f64_abs(less(free, shut) - 34.58) < 6.0, "without a door it is behind one wall, not two");
+    var door = spawn(-2.0, 0.0, -3.0);
+    var d: KiranDoor;
+    kiran_door_init(&d, 1.0, 2.0);
+    var t, v = kiran_set(world, door, &d, err);
+    go(24000);
+    var open: f64 = both(12000);
+    assert(open > 3.0 * shut && open < free, "an open one lets some of it through");
+    assert(smooth(24000, 1000.0, 0.1) == 1, "without a click");
+    assert(from > 1.3 && loud(1, 12000) < 0.8 * loud(0, 12000), "and then it comes from the door");
+    kiran_get<KiranDoor>(world, door).open = 0.5;
+    go(24000);
+    assert(both(12000) < 0.8 * open && both(12000) > shut, "half open, less");
+    kiran_get<KiranDoor>(world, door).open = 0.0;
+    go(24000);
+    assert(like(both(12000), shut, 0.001) == 1, "shut, as without it");
+    # Straight through the opening nothing is in the way.
+    kiran_get<KiranDoor>(world, door).open = 1.0;
+    put(door, 1.0, 0.0, -3.0);
+    go(24000);
+    assert(like(both(12000), free, 0.0001) == 1, "nothing is lost in a straight line");
+    # The two rooms can be said instead of found.
+    put(door, -2.0, 0.0, -3.0);
+    kiran_get<KiranDoor>(world, door).room_a = door;
+    go(24000);
+    assert(like(both(12000), shut, 0.02) == 1, "a door that leads elsewhere lets nothing in");
+}
+
+# What gets from x to the listener at 0 through one opening of `area` whose middle is at d, with this normal, as a
+# share of the energy of something as loud close by that reaches 50 metres: ADR 017, for 1,000 hertz.
+fn through(x: *f64, d: *f64, n: *f64, area: f64): f64 {
+    var a: f64 = 0.0;
+    var b: f64 = 0.0;
+    var slant: f64 = 0.0;
+    var slants: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        a = a + (d[k] - x[k]) * (d[k] - x[k]);
+        b = b + d[k] * d[k];
+        slant = slant + (d[k] - x[k]) * n[k];
+        slants = slants - d[k] * n[k];
+    }
+    a = f64_sqrt(a);
+    b = f64_sqrt(b);
+    var share: f64 = area * f64_abs(slant / a) * f64_abs(slants / b) * (a + b) * (a + b);
+    share = share / (3.141592653589793 * a * a * b * b);
+    if (share > 1.0) { share = 1.0; }
+    var ratio: f64 = f64_sqrt(area) * 1000.0 / 343.42;
+    var gain: f64 = 1.0 - (a + b) / 50.0;
+    return share * ratio / (1.0 + ratio) * gain * gain;
+}
+# How loud a tone of 1,000 hertz is that comes through a door like this, in a wall of concrete at z = -3 or, for one
+# that leads up, at y = 1.5.
+fn test_opening() {
+    test_group("as much as the formula says");
+    for (var k = 0; k < 5; k += 1) {
+        new_world(1);
+        halls.echo = 0.0;
+        tone("a", 1000.0);
+        var x: f64[3];
+        var at: f64[3];
+        var n: f64[3];
+        var d: KiranDoor;
+        for (var i = 0; i < 3; i += 1) {
+            x[i] = 0.0;
+            at[i] = 0.0;
+            n[i] = 0.0;
+        }
+        var here = room(0.0, 0.0, 0.0, 6.0, 3.0, 6.0, "concrete");
+        kiran_door_init(&d, 1.0, 1.0);
+        match k {
+            0 => {
+                room(0.0, 0.0, -6.0, 6.0, 3.0, 6.0, "concrete");
+                x[0] = 2.0;
+                x[2] = -6.0;
+                at[0] = -2.0;
+                at[1] = 1.0;                               # high up
+                at[2] = -3.0;
+                n[2] = 1.0;
+            }
+            1 => {
+                room(0.0, 3.0, 0.0, 6.0, 3.0, 6.0, "concrete");
+                x[0] = 2.0;
+                x[1] = 3.0;
+                at[0] = -1.0;
+                at[1] = 1.5;
+                at[2] = 1.0;
+                n[1] = 1.0;                                # a hatch
+                d.normal[1] = 1.0;
+                d.normal[2] = 0.0;
+            }
+            2 => {
+                # Outside, and an opening that isn't where its entity is.
+                x[0] = 20.0;
+                x[2] = -20.0;
+                at[0] = -2.0;
+                at[2] = -3.0;
+                n[2] = 1.0;
+                d.position[0] = -1.0;
+                d.position[1] = 0.5;
+            }
+            3 => {
+                # In a wall so thick that the room behind it isn't found, and has to be said.
+                d.room_a = room(0.0, 0.0, -7.0, 6.0, 3.0, 6.0, "concrete");
+                x[0] = 2.0;
+                x[2] = -7.0;
+                at[0] = -2.0;
+                at[2] = -3.4;
+                n[2] = 1.0;
+            }
+            _ => {
+                # Rooms that are said.
+                d.room_b = room(0.0, 0.0, -6.0, 6.0, 3.0, 6.0, "concrete");
+                d.room_a = here;
+                x[0] = 2.0;
+                x[2] = -6.0;
+                at[0] = -2.0;
+                at[2] = -3.0;
+                n[2] = 1.0;
+                d.normal[2] = 5.0;
+            }
+        }
+        sounds("a", f32_from(x[0]), f32_from(x[1]), f32_from(x[2]));
+        var y: f64[3];
+        for (var i = 0; i < 3; i += 1) { y[i] = at[i] - f32_to(d.position[i]); }
+        var t, v = kiran_set(world, spawn(f32_from(y[0]), f32_from(y[1]), f32_from(y[2])), &d, err);
+        go(24000);
+        var want: f64 = 0.1 * 0.7071067811865476 * f64_sqrt(through(&x, &at, &n, 1.0));
+        assert(like(both(12000), want, 0.06) == 1, "through a door, a hatch, a window and a door with its rooms");
+    }
+    # Close to a wall it is behind it as well.
+    new_world(1);
+    halls.echo = 0.0;
+    tone("a", 1000.0);
+    room(0.0, 0.0, 0.0, 6.0, 3.0, 6.0, "concrete");
+    var e = sounds("a", 0.0, 0.0, -3.01);
+    go(24000);
+    var behind: f64 = both(12000);
+    put(e, 0.0, 0.0, -2.99);
+    go(24000);
+    assert(behind < 0.01 * both(12000), "a centimetre behind a wall is behind it");
+}
+
+# Puts what e is at a place in the house: a child of `carrier`, `by` times as far from its middle, turned by so many
+# degrees about y.
+fn place(carrier, by: f64, e, x: f64, y: f64, z: f64, degrees: f64): i64 {
+    put(e, f32_from(by * x), f32_from(by * y), f32_from(by * z));
+    kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(kiran_get<KiranTransform>(world, e))), 0.0, 1.0, 0.0, degrees);
+    var t, v = kiran_set_parent(world, e, carrier, err);
+    return t == Ok;
+}
+# A house of two rooms with a door and a wall, somebody who listens in one, one sound there, one that goes through the
+# other room, and one outside, all on one entity. What is heard of it goes to `to`. With `others` there is a house
+# next door that came first, and the sound is fetched in two pieces.
+fn house(carrier: *KiranTransform, by: f64, others, to: *f32): i64 {
+    new_world(1);
+    tone("a", 700.0);
+    tone("b", 1100.0);
+    tone("c", 300.0);
+    var c = spawn(0.0, 0.0, 0.0);
+    var t, v = kiran_set(world, c, carrier, err);
+    var b: f32 = f32_from(by);
+    var right = place(c, by, ears, 1.0, 0.25, -0.5, 30.0);
+    var d: KiranDoor;
+    kiran_door_init(&d, b, 2.0 * b);
+    var w: KiranWall;
+    right = right & kiran_wall_of(&w, "glass");
+    kiran_wall_size(&w, 2.0 * b, 3.0 * b, 0.1 * b);
+    if (others == 1) {
+        room(100.0, 0.0, 0.0, 6.0, 3.0, 6.0, "tile");
+        t, v = kiran_set(world, spawn(100.0, 0.0, 3.0), &d, err);
+        t, v = kiran_set(world, spawn(100.0, 0.0, 1.0), &w, err);
+    }
+    right = right & place(c, by, room(0.0, 0.0, 0.0, 8.0 * b, 3.0 * b, 6.0 * b, "wood"), 0.0, 0.0, 0.0, 0.0);
+    right = right & place(c, by, room(0.0, 0.0, 0.0, 5.0 * b, 4.0 * b, 8.0 * b, "concrete"), 6.5, 0.5, 1.0, 0.0);
+    var door = spawn(0.0, 0.0, 0.0);
+    t, v = kiran_set(world, door, &d, err);
+    right = right & place(c, by, door, 4.0, 0.0, 1.5, 90.0);
+    var wall = spawn(0.0, 0.0, 0.0);
+    t, v = kiran_set(world, wall, &w, err);
+    right = right & place(c, by, wall, -1.5, 0.0, 0.0, 70.0);
+    right = right & place(c, by, sounds("a", 0.0, 0.0, 0.0), -3.0, 0.0, 0.5, 0.0);
+    var goes = sounds("b", 0.0, 0.0, 0.0);
+    right = right & place(c, by, goes, 8.0, 1.0, -2.0, 0.0);
+    right = right & place(c, by, sounds("c", 0.0, 0.0, 0.0), -1.0, 0.0, -9.0, 0.0);
+    for (var i = 0; i < 60; i += 1) {
+        var x: f64 = f64_from(i) / 60.0;
+        right = right & place(c, by, goes, 8.0 - 3.5 * x, 1.0 - 0.5 * x, -2.0 + 4.0 * x, 0.0);
+        right = right & place(c, by, ears, 1.0 + 0.5 * x, 0.25 + 0.75 * x, -0.5 - x, 30.0);
+        if (others == 1) {
+            go(500);
+            go(300);
+        } else { go(800); }
+    }
+    memcpy(to, out, 8 * 48000);
+    return right;
+}
+# It is the same house wherever it is, however it is turned, and whether it is built so large or made so large.
+fn test_elsewhere() {
+    test_group("the same house elsewhere");
+    var was: *f32 = _kiran_floats_of(alloc(8 * 48000));
+    var is: *f32 = _kiran_floats_of(alloc(8 * 48000));
+    var c: KiranTransform;
+    kiran_transform_init(&c);
+    var right = house(&c, 1.0, 0, was);
+    var sides: f64[2];
+    sides[0] = loud(0, 24000);
+    sides[1] = loud(1, 24000);
+    assert(right == 1 && sides[0] > 0.005 && sides[1] > 0.005, "with something to hear");
+    for (var k = 0; k < 4; k += 1) {
+        var by: f64 = 1.0;
+        kiran_transform_init(&c);
+        if (k == 0 || k == 2) {
+            kiran_transform_move(&c, 12.0, -7.0, 30.0);
+            kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(&c)), 1.0, 2.0, 3.0, 137.0);
+        }
+        if (k == 1 || k == 2) {
+            kiran_transform_size(&c, 2.0, 2.0, 2.0);
+            by = 0.5;
+        }
+        right = house(&c, by, k == 3, is);
+        var off: f64 = 0.0;
+        for (var i = 0; i < 96000; i += 1) { off = f64_max(off, f64_abs(f32_to(was[i]) - f32_to(is[i]))); }
+        if (off >= 0.0001) {
+            fmt_int(k);
+            print(" is off by ", 11);
+            fmt_float(off, 6);
+            println("");
+        }
+        assert(right == 1 && off < 0.0001,
+          "tilted and far away, half as large on something twice as large, both, or with others");
+    }
+}
+
+# A third room between them.
+fn test_ways() {
+    test_group("two doors");
+    new_world(1);
+    halls.echo = 0.0;
+    tone("a", 1000.0);
+    room(0.0, 0.0, 0.0, 6.0, 3.0, 6.0, "concrete");
+    room(0.0, 0.0, -4.0, 6.0, 3.0, 2.0, "concrete");
+    room(0.0, 0.0, -8.0, 6.0, 3.0, 6.0, "concrete");
+    var who = sounds("a", 2.0, 0.0, -8.0);
+    go(24000);
+    var shut: f64 = both(12000);
+    var d: KiranDoor;
+    kiran_door_init(&d, 1.0, 2.0);
+    var one = spawn(-2.0, 0.0, -3.0);
+    var t, v = kiran_set(world, one, &d, err);
+    go(24000);
+    assert(like(both(12000), shut, 0.05) == 1, "one door isn't enough");
+    var other = spawn(-1.0, 0.0, -5.0);
+    t, v = kiran_set(world, other, &d, err);
+    go(24000);
+    assert(both(12000) > 5.0 * shut && loud(1, 12000) < 0.7 * loud(0, 12000),
+      "two let it through, and it comes from the last");
+    var two: f64 = both(12000);
+    # A fourth room: over three doors, and no more.
+    room(6.0, 0.0, -8.0, 6.0, 3.0, 6.0, "concrete");
+    var third = spawn(3.0, 0.0, -8.0);
+    kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(kiran_get<KiranTransform>(world, third))), 0.0, 1.0, 0.0, 90.0);
+    t, v = kiran_set(world, third, &d, err);
+    put(who, 5.0, 0.0, -9.0);
+    go(24000);
+    var three: f64 = both(12000);
+    room(12.0, 0.0, -8.0, 6.0, 3.0, 6.0, "concrete");
+    var last = spawn(9.0, 0.0, -8.0);
+    kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(kiran_get<KiranTransform>(world, last))), 0.0, 1.0, 0.0, 90.0);
+    t, v = kiran_set(world, last, &d, err);
+    put(who, 11.0, 0.0, -9.0);
+    go(24000);
+    assert(three < two && three > 3.0 * shut && both(12000) < 0.1 * three, "over three doors, and no more");
+}
+
+# How high a sound is that moves.
+fn test_shift() {
+    test_group("what passes");
+    new_world(1);
+    tone("a", 1000.0);
+    var e = sounds("a", 0.0, 0.0, -45.0);
+    kiran_get<KiranSoundSource>(world, e).max_distance = 1000.0;
+    # 30 metres a second, 60 pictures in one, and sound for each.
+    var z: f64 = -45.0;
+    for (var i = 0; i < 60; i += 1) {
+        put(e, 0.0, 0.0, f32_from(z));
+        go(800);
+        z = z + 0.5;
+    }
+    var want: f64 = 1000.0 * f32_to(kiran_sound_shifted(1.0, -30.0, 0.0));
+    assert(like(hertz(24000), want, 0.0005) == 1, "is higher as it comes");
+    # What it was worked out from in pieces is the same.
+    var kept: *f32 = _kiran_floats_of(alloc(8 * 48000));
+    memcpy(kept, out, 8 * 48000);
+    new_world(1);
+    tone("a", 1000.0);
+    e = sounds("a", 0.0, 0.0, -45.0);
+    kiran_get<KiranSoundSource>(world, e).max_distance = 1000.0;
+    z = -45.0;
+    for (var i = 0; i < 60; i += 1) {
+        put(e, 0.0, 0.0, f32_from(z));
+        go(100);
+        go(650);
+        go(50);
+        z = z + 0.5;
+    }
+    var right = 1;
+    for (var i = 0; i < 96000; i += 1) { right = right & (kept[i] == out[i]); }
+    assert(right == 1, "however its sound is fetched");
+    z = 5.0;
+    for (var i = 0; i < 60; i += 1) {
+        put(e, 0.0, 0.0, f32_from(z));
+        go(800);
+        z = z + 0.5;
+    }
+    want = 1000.0 * f32_to(kiran_sound_shifted(1.0, 30.0, 0.0));
+    assert(like(hertz(24000), want, 0.0005) == 1, "and lower as it goes");
+    go(24000);
+    assert(like(hertz(9600), 1000.0, 0.0005) == 1, "as it is when it stops");
+    # Somebody who walks toward it.
+    z = 0.0;
+    put(e, 0.0, 0.0, -200.0);
+    for (var i = 0; i < 60; i += 1) {
+        put(ears, 0.0, 0.0, f32_from(z));
+        go(800);
+        z = z - 0.25;
+    }
+    want = 1000.0 * f32_to(kiran_sound_shifted(1.0, 0.0, 15.0));
+    assert(like(hertz(24000), want, 0.0005) == 1, "for somebody who comes nearer");
+    # One that is put elsewhere.
+    go(24000);
+    put(e, 0.0, 0.0, -40.0);
+    go(9600);
+    assert(like(hertz(4800), 1000.0, 0.0005) == 1, "what is put elsewhere doesn't pass");
+    var me = spawn(3.0, 0.0, 0.0);
+    kiran_audio_set_listener(audio, me);
+    go(4800);
+    assert(like(hertz(4000), 1000.0, 0.0005) == 1, "nor does anything when somebody else listens");
+    halls.shifts = false;
+    for (var i = 0; i < 30; i += 1) {
+        put(e, 0.0, 0.0, f32_from(-40.0 + 0.5 * f64_from(i)));
+        go(800);
+    }
+    assert(like(hertz(9600), 1000.0, 0.0005) == 1, "and it can be turned off");
+}
+
+# In warm air sound is faster. What moves is heard higher for as long as a picture lasts, also when there are few.
+fn test_air() {
+    test_group("warm and cold air");
+    var each: f64[2];
+    for (var k = 0; k < 2; k += 1) {
+        new_world(1);
+        halls.echo = 0.0;
+        tone("a", 1000.0);
+        var hall = room(0.0, 0.0, 0.0, 200.0, 50.0, 200.0, "carpet");
+        kiran_get<KiranRoom>(world, hall).temperature = 60.0;
+        if (k == 1) { kiran_get<KiranRoom>(world, hall).temperature = f32_from(-60.0); }
+        var e = sounds("a", 0.0, 0.0, -45.0);
+        # 60 pictures in a second, or 10.
+        var many = 60 - 50 * k;
+        for (var i = 0; i < many; i += 1) {
+            put(e, 0.0, 0.0, f32_from(-45.0 + 30.0 * f64_from(i) / f64_from(many)));
+            go(48000 / many);
+        }
+        each[k] = hertz(24000);
+    }
+    assert(like(each[0], 1000.0 * f32_to(kiran_sound_shifted_at(1.0, -30.0, 0.0, 60.0)), 0.0005) == 1, "at 60 degrees");
+    assert(like(each[1], 1000.0 * f32_to(kiran_sound_shifted_at(1.0, -30.0, 0.0, -60.0)), 0.0005) == 1,
+      "and 60 below 0");
+}
+
+# How long and how loud a room echoes.
+fn test_echo() {
+    test_group("an echo");
+    # A click of one sample in a hall of tiles, and in a room of carpets.
+    var times: f64[2];
+    for (var k = 0; k < 2; k += 1) {
+        new_world(1);
+        var click: f32[2];
+        click[0] = 1.0;
+        click[1] = 0.0;
+        var t, v = kiran_audio_give(audio, str_from("click"), &click, 1, 1, RATE, err);
+        var hall = 0;
+        if (k == 0) {
+            hall = room(0.0, 0.0, 0.0, 12.0, 6.0, 9.0, "wood");
+        } else {
+            hall = room(0.0, 0.0, 0.0, 5.0, 3.0, 4.0, "carpet");
+        }
+        var e = sounds("click", 1.0, 0.0, -2.0);
+        kiran_get<KiranSoundSource>(world, e).looping = false;
+        var rt60: f64 = f32_to(kiran_get<KiranRoom>(world, hall).rt60);
+        # The energy in a tenth of a second soon after, and again later: 60 decibels for each rt60.
+        go(1024);
+        var step: f64 = 0.4 * rt60;
+        go(9600);
+        var first: f64 = both(4800);
+        go(f64_to(step * f64_from(RATE)));
+        var second: f64 = both(4800);
+        times[k] = 60.0 * step / less(first, second);
+        assert(first > 0.0 && like(times[k], rt60, 0.12) == 1, "takes as long as the room says");
+        assert(loud(0, 4800) != loud(1, 4800), "and is another one for each ear");
+    }
+    assert(times[0] > 4.0 * times[1], "longer among wood than among carpets");
+    # A steady sound: as loud as the walls let it become.
+    new_world(1);
+    tone("a", 1000.0);
+    var noise: *f32 = _kiran_floats_of(fl_alloc(4 * RATE));
+    var seed = 1;
+    for (var i = 0; i < RATE; i += 1) {
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+        noise[i] = f32_from((f64_from(seed >> 8 & 0xFFFF) / 65536.0 - 0.5) * 0.2);
+    }
+    var t, v = kiran_audio_give(audio, str_from("noise"), noise, RATE, 1, RATE, err);
+    var kept: *f32 = noise;
+    var e = sounds("noise", 0.0, 0.0, -1.0);
+    go(48000);
+    var alone: f64 = both(24000);
+    var hall = room(0.0, 0.0, 0.0, 6.0, 3.0, 5.0, "drywall");
+    go(144000);
+    var together: f64 = both(48000);
+    var r: *KiranRoom = kiran_get<KiranRoom>(world, hall);
+    # 126 square metres, of which 0.1275 swallow: A, and √(16π·(1 - α) / A) / 4.
+    var takes: f64 = 0.161 * 90.0 / f32_to(r.rt60);
+    var want: f64 = 0.25 * f64_sqrt(50.26548245743669 * (1.0 - takes / 126.0) / takes) * f64_sqrt(0.98) / 0.98;
+    var echo: f64 = f64_sqrt(together * together - alone * alone) / alone;
+    assert(like(echo, want, 0.15) == 1, "as loud as such a room makes it");
+    # What it adds for each ear. The sound itself is the same for both.
+    var ear: f64[2];
+    for (var k = 0; k < 2; k += 1) { ear[k] = f64_sqrt(loud(k, 48000) * loud(k, 48000) - 0.5 * alone * alone); }
+    assert(like(ear[0], ear[1], 0.15) == 1, "for one ear and for the other");
+    halls.echo = 0.5;
+    go(96000);
+    together = both(48000);
+    assert(like(f64_sqrt(together * together - alone * alone) / alone, want * 0.5, 0.15) == 1, "or half as loud");
+    for (var k = 0; k < 3; k += 1) {
+        halls.echo = f32_from(0.0 - f64_from(k));
+        if (k == 2) { halls.echo = f32_from(F64_INFINITY); }
+        go(48000);
+        assert(like(both(24000), alone, 0.0001) == 1, "or not at all, as with less than nothing or without end");
+    }
+    # Among concrete it lasts for seconds, and is as loud as the sound itself, which is the most there is.
+    halls.echo = 1.0;
+    t, v = kiran_despawn(world, hall, err);
+    hall = room(0.0, 0.0, 0.0, 6.0, 3.0, 5.0, "concrete");
+    made = 0;
+    go(300000);
+    together = both(96000);
+    assert(f32_to(kiran_get<KiranRoom>(world, hall).rt60) > 4.0, "a long one");
+    assert(like(f64_sqrt(together * together - alone * alone) / alone, f64_sqrt(0.98) / 0.98, 0.15) == 1,
+      "is as loud as the sound");
+    for (var k = 0; k < 2; k += 1) { ear[k] = f64_sqrt(loud(k, 96000) * loud(k, 96000) - 0.5 * alone * alone); }
+    assert(like(ear[0], ear[1], 0.15) == 1, "for both ears");
+    # What comes in through a door echoes as well, and an echo that is made louder doesn't click.
+    new_world(1);
+    tone("a", 1000.0);
+    room(0.0, 0.0, 0.0, 6.0, 3.0, 6.0, "wood");
+    room(0.0, 0.0, -6.0, 6.0, 3.0, 6.0, "concrete");
+    var d: KiranDoor;
+    kiran_door_init(&d, 1.0, 2.0);
+    t, v = kiran_set(world, spawn(-2.0, 0.0, -3.0), &d, err);
+    sounds("a", 2.0, 0.0, -6.0);
+    halls.echo = 0.0;
+    go(48000);
+    var dry: f64 = both(9600);
+    halls.echo = 1.0;
+    go(96000);
+    assert(smooth(143000, 1000.0, 0.1) == 1, "nothing clicks");
+    var p = audio.hall;
+    var h: *KiranHalls = _kiran_halls(p);
+    var wet: f64 = f64_sqrt(f64_abs(both(9600) * both(9600) - dry * dry));
+    assert(wet > 0.05 * dry && h.echo != 0 && h.fed == 1, "what comes through a door echoes");
+    new_world(1);
+    t, v = kiran_audio_give(audio, str_from("noise"), kept, RATE, 1, RATE, err);
+    e = sounds("noise", 0.0, 0.0, -1.0);
+    room(0.0, 0.0, 0.0, 6.0, 3.0, 5.0, "drywall");
+    # Whoever leaves the room takes a moment of it along.
+    halls.echo = 1.0;
+    go(96000);
+    kiran_sound_stop(kiran_get<KiranSoundSource>(world, e));
+    go(4096);
+    var inside: f64 = both(2048);
+    put(ears, 0.0, 0.0, 50.0);
+    go(2048);
+    var after: f64 = both(1024);
+    go(24000);
+    assert(inside > 0.0 && after > 0.0 && after < inside && both(4800) == 0.0, "outside it is gone after a moment");
+    put(ears, 0.0, 0.0, 0.0);
+    kiran_sound_play(kiran_get<KiranSoundSource>(world, e));
+    go(48000);
+    assert(both(9600) > alone, "and it is there again inside");
+    fl_free(kept);
+}
+
+# Which room it is.
+fn test_which() {
+    test_group("which room");
+    new_world(1);
+    tone("a", 1000.0);
+    var click: f32[1];
+    click[0] = 1.0;
+    var t, v = kiran_audio_give(audio, str_from("click"), &click, 1, 1, RATE, err);
+    # A closet in a hall that hangs on a ship which is turned and twice as large.
+    var ship = spawn(100.0, 0.0, 0.0);
+    var s: *KiranTransform = kiran_get<KiranTransform>(world, ship);
+    kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(s)), 0.0, 1.0, 0.0, 30.0);
+    kiran_transform_size(s, 2.0, 2.0, 2.0);
+    var hall = room(0.0, 0.0, 0.0, 10.0, 4.0, 10.0, "wood");
+    var closet = room(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, "carpet");
+    t, v = kiran_set_parent(world, hall, ship, err);
+    t, v = kiran_set_parent(world, closet, ship, err);
+    put(ears, 100.0, 0.0, 0.0);
+    go(1024);
+    var p = audio.hall;
+    var h: *KiranHalls = _kiran_halls(p);
+    assert(h.rooms_many == 2 && _kiran_here_room(h, h.ear_room).entity == closet, "the smallest one around the ear");
+    assert(like(_kiran_here_room(h, h.ear_room).volume, 8.0, 0.000001) == 1, "as large as it is in the world");
+    put(ears, 108.0, 0.0, 0.0);
+    go(1024);
+    assert(_kiran_here_room(h, h.ear_room).entity == hall && like(h.echo.volume, 3200.0, 0.000001) == 1,
+      "then the hall");
+    # A room twice as large in each direction echoes twice as long.
+    assert(like(f32_to(h.echo.left.rt60), 2.0 * f32_to(kiran_get<KiranRoom>(world, hall).rt60), 0.00001) == 1,
+      "for longer");
+    put(ears, 118.0, 0.0, 0.0);
+    go(1024);
+    assert(h.ear_room == -1 && h.echo == 0, "and outside none");
+    # An L: around its corner a sound bends, and a wall lets less through.
+    new_world(1);
+    halls.echo = 0.0;
+    tone("a", 4000.0);
+    assert(corner() > 0, "a room with a corner");
+    var e = sounds("a", 6.0, 0.0, 0.0);
+    put(ears, 0.0, 0.0, 6.0);
+    go(24000);
+    var bent: f64 = both(12000);
+    var far: f64 = f64_sqrt(72.0);
+    var free: f64 = 0.1 * 0.7071067811865476 * (1.0 - far / 50.0);
+    # goonj: 10 dB at 4,000 hertz behind an edge.
+    assert(less(free, bent) > 5.0 && less(free, bent) < 13.0, "around a corner it is a little duller");
+}
+# The turn of a KiranTransform.
+fn _kiran_turn_of(t: *KiranTransform): i64 {
+    var p = t;
+    return p + offsetof(KiranTransform, rotation);
+}
+# Makes a room like an L, 8 metres along x and z and 2 wide, with somebody at both ends. Returns its entity.
+fn corner(): i64 {
+    var x: f64[6];
+    var z: f64[6];
+    x[0] = -1.0;
+    z[0] = -1.0;
+    x[1] = 7.0;
+    z[1] = -1.0;
+    x[2] = 7.0;
+    z[2] = 1.0;
+    x[3] = 1.0;
+    z[3] = 1.0;
+    x[4] = 1.0;
+    z[4] = 7.0;
+    x[5] = -1.0;
+    z[5] = 7.0;
+    var r: KiranRoom;
+    var s: KiranSurface;
+    kiran_room_init(&r);
+    var right = kiran_surface_of(&s, "drywall");
+    var normal: f32[3];
+    for (var i = 0; i < 6; i += 1) {
+        var j = (i + 1) % 6;
+        var p: f32[12];
+        for (var k = 0; k < 4; k += 1) {
+            var at = i;
+            if (k == 1 || k == 2) { at = j; }
+            p[3 * k] = f32_from(x[at]);
+            p[3 * k + 1] = -1.5;
+            if (k > 1) { p[3 * k + 1] = 1.5; }
+            p[3 * k + 2] = f32_from(z[at]);
+        }
+        normal[0] = f32_from(z[j] - z[i]);
+        normal[1] = 0.0;
+        normal[2] = f32_from(x[i] - x[j]);
+        right = right & kiran_room_add(&r, &p, 4, &normal, &s);
+    }
+    # The floor and the ceiling in two pieces each, as none may be hollow.
+    for (var i = 0; i < 4; i += 1) {
+        var p: f32[12];
+        var high: f64 = -1.5;
+        if (i > 1) { high = 1.5; }
+        var x1: f64 = 7.0;
+        var z0: f64 = -1.0;
+        var z1: f64 = 1.0;
+        if ((i & 1) == 1) {
+            x1 = 1.0;
+            z0 = 1.0;
+            z1 = 7.0;
+        }
+        for (var k = 0; k < 4; k += 1) {
+            p[3 * k] = -1.0;
+            if (k == 1 || k == 2) { p[3 * k] = f32_from(x1); }
+            p[3 * k + 1] = f32_from(high);
+            p[3 * k + 2] = f32_from(z0);
+            if (k > 1) { p[3 * k + 2] = f32_from(z1); }
+        }
+        normal[0] = 0.0;
+        normal[1] = f32_from(high);
+        normal[2] = 0.0;
+        right = right & kiran_room_add(&r, &p, 4, &normal, &s);
+    }
+    kiran_room_update(&r);
+    if (right == 0 || r.whole == 0 || like(f32_to(r.volume), 84.0, 0.000001) == 0) { return 0; }
+    var e = spawn(0.0, 0.0, 0.0);
+    var t, v = kiran_set(world, e, &r, err);
+    return e + 1;
+}
+
+# Who speaks to somebody else.
+fn test_sources() {
+    test_group("who speaks");
+    new_world(1);
+    tone("a", 500.0);
+    var e = sounds("a", 0.0, 0.0, 5.0);
+    go(9600);
+    var free: f64 = both(4800);
+    var s: KiranAcousticSource;
+    kiran_source_cardioid(&s, 0.0, 0.0, -1.0, 85.0);
+    var t, v = kiran_set(world, e, &s, err);
+    go(9600);
+    assert(like(both(4800), free, 0.0001) == 1, "to the listener is as loud as before");
+    kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(kiran_get<KiranTransform>(world, e))), 0.0, 1.0, 0.0, 90.0);
+    go(9600);
+    assert(like(both(4800), 0.5 * free, 0.0001) == 1, "to the side half as loud, as they have turned");
+    kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(kiran_get<KiranTransform>(world, e))), 0.0, 1.0, 0.0, 180.0);
+    go(9600);
+    assert(both(4800) < 0.00001 * free, "and away is silent");
+    kiran_source_init(kiran_get<KiranAcousticSource>(world, e), 91.02059991327963);
+    go(9600);
+    assert(like(both(4800), 2.0 * free, 0.0001) == 1, "6 decibels more are twice as loud");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * MOST));
+    test_nothing();
+    test_walls();
+    test_doors();
+    test_opening();
+    test_ways();
+    test_elsewhere();
+    test_shift();
+    test_air();
+    test_echo();
+    test_which();
+    test_sources();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

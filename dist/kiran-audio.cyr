@@ -310,42 +310,15 @@ fn kiran_bus_mute(v: *KiranMixBusVolumes, bus): i64 { return kiran_bus_set(v, bu
 
 # ── weather, water, footsteps ────────────────────
 
-# What makes such a sound. Append-only.
-# rust src/audio.rs: EnvironmentSoundKind
-enum KiranEnvironmentKind {
-    KIRAN_SOUND_THUNDER = 0;
-    KIRAN_SOUND_RAIN = 1;
-    KIRAN_SOUND_WIND = 2;
-    KIRAN_SOUND_FIRE = 3;
-    KIRAN_SOUND_WATER = 4;
-    KIRAN_SOUND_AMBIENT = 5;
-    KIRAN_SOUND_FOOTSTEP = 6;
-    KIRAN_SOUND_IMPACT = 7;
-}
-
-# Their names in JSON.
-# rust src/audio.rs: EnvironmentSoundKind::json
-const _KIRAN_ENVIRONMENT_NAMES = "Thunder, Rain, Wind, Fire, Water, Ambient, Footstep, Impact";
-
-# What each can be of, by its number: `of` is one of these, from 0 on. garjan has the same in this order.
-fn _kiran_environment_of(kind): cstring {
-    match kind {
-        KIRAN_SOUND_WATER => { return "Stream, Drip, Splash, Waves"; }
-        KIRAN_SOUND_AMBIENT => { return "Forest, City, Ocean, Cave, Desert, Night"; }
-        KIRAN_SOUND_FOOTSTEP => { return "Gravel, Sand, Mud, Snow, Wood, Metal, Tile, Wet"; }
-        KIRAN_SOUND_IMPACT => { return "Metal, Wood, Stone, Earth, Glass, Fabric, Leaf, Water, Plastic, Ceramic"; }
-        _ => { }
-    }
-    return "";
-}
-
 # A sound that is made and not read from a file: `kind` is what makes it, `of` what that is of, such as snow for
 # footsteps, `intensity` how strong it is, from 0 to 1, and `variation` any number: another one sounds a little
 # different. While it is `active` it is heard, from where the entity is and as far as `max_distance` metres, or
-# everywhere if the entity has no place, as rain does. A thunder and an impact are heard once, and `active` goes off.
+# everywhere if the entity has no place or this isn't `spatial`, as rain does. A thunder and an impact are heard once,
+# and `active` goes off.
 # rust src/audio.rs: EnvironmentSound
 struct KiranEnvironmentSound {
     kind: KiranEnvironmentKind; of; intensity: f32; variation: u64; volume: f32; active: bool; max_distance: f32;
+    spatial: bool;
 }
 # A component.
 impl KiranComponent for KiranEnvironmentSound {
@@ -362,6 +335,7 @@ fn kiran_environment_init(s: *KiranEnvironmentSound, kind): i64 {
     s.volume = 1.0;
     s.active = true;
     s.max_distance = 50.0;
+    s.spatial = true;
     return 0;
 }
 # What it is of, by its name: "Snow". Returns 1, or 0 when this kind can't be of that.
@@ -388,33 +362,14 @@ fn kiran_environment_volume(s: *KiranEnvironmentSound, volume: f32): i64 {
     return 0;
 }
 
+# Whether it is all around, outside: rain, wind, thunder, and surroundings but for a cave.
+#must_use
+fn _kiran_sound_weather(kind, of): i64 {
+    if (kind == KIRAN_SOUND_AMBIENT) { return of != 3; }
+    return kind == KIRAN_SOUND_THUNDER || kind == KIRAN_SOUND_RAIN || kind == KIRAN_SOUND_WIND;
+}
+
 # ── machines ────────────────────
-
-# What runs. Append-only.
-# rust src/audio.rs: MechanicalSoundKind
-enum KiranMechanicalKind {
-    KIRAN_SOUND_ENGINE = 0;
-    KIRAN_SOUND_MOTOR = 1;
-    KIRAN_SOUND_GEAR = 2;
-    KIRAN_SOUND_TURBINE = 3;
-    KIRAN_SOUND_CHAIN = 4;
-    KIRAN_SOUND_BELT = 5;
-}
-
-# Their names in JSON.
-# rust src/audio.rs: MechanicalSoundKind::json
-const _KIRAN_MECHANICAL_NAMES = "Engine, Motor, Gear, Turbine, Chain, Belt";
-
-# What each can be of, as for the weather. ghurni has the same in this order.
-fn _kiran_mechanical_of(kind): cstring {
-    match kind {
-        KIRAN_SOUND_ENGINE => { return "Gasoline, Diesel, TwoStroke, Hybrid"; }
-        KIRAN_SOUND_MOTOR => { return "DcBrushed, AcInduction, Brushless, Servo"; }
-        KIRAN_SOUND_GEAR => { return "Steel, CastIron, Brass, Nylon"; }
-        _ => { }
-    }
-    return "";
-}
 
 # A machine that is heard: how many times a minute it turns, and how much it has to pull, from 0 to 1. The rest is as
 # for a KiranEnvironmentSound.
@@ -782,6 +737,7 @@ fn kiran_environment_to_json(s: *KiranEnvironmentSound, al, err: *KiranError): R
     bad = bad | _kiran_sound_put_number(al, sb, ",\"volume\":", s.volume);
     bad = bad | _kiran_sound_put_yes(al, sb, ",\"active\":", s.active);
     if (s.max_distance != 50.0) { bad = bad | _kiran_sound_put_number(al, sb, ",\"max_distance\":", s.max_distance); }
+    if (s.spatial == false) { bad = bad | _kiran_sound_put_yes(al, sb, ",\"spatial\":", s.spatial); }
     bad = bad | str_builder_putc_a(al, sb, 125);
     return _kiran_sound_text(sb, bad, al, err);
 }
@@ -796,6 +752,7 @@ fn _kiran_environment_read(s: *KiranEnvironmentSound, al, text: Str, err: *Kiran
     s.variation = _kiran_doc_whole(&d, v, "variation", 0)?;
     s.volume = _kiran_f32_of(_kiran_doc_number(&d, v, "volume", 1)?);
     s.active = _kiran_doc_yes(&d, v, "active", 1)? == 1;
+    s.spatial = _kiran_doc_yes(&d, v, "spatial", 1)? == 1;
     var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
     if (bayan_json_v_obj_get_by_cstr(v, "max_distance") != 0) { s.max_distance = _kiran_f32_of(reach); }
     return Ok(0);
@@ -927,22 +884,38 @@ struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; }
 # The rest is for a sound that is made. `synth` makes it, in the memory of `arena`: what it is, what of, how strong
 # and which variation. One that is heard `once` goes on until `length` frames are over, or its data, whatever becomes
 # of its entity: as loud as `loud`, and no farther than `most` metres.
+#
+# `shift` is how many times as high it is heard because it moves, 1 when it doesn't, and `shifted` how many at the end
+# of the last block. `hall` is what rooms.cyr keeps of it, or 0.
 struct KiranVoice {
     entity; key; data: *KiranSoundData; place: i64[35]; pitch: f64; looping: bool; begun; left: f64; right: f64; flat;
     synth; arena; kind; of; strength; variation: u64; once; length; loud: f64; most: f64;
+    shift: f64; shifted: f64; hall;
 }
+
+# What changes a sound on its way to the ears: functions of the bundle for acoustics.
+#
+# `note(world, audio, frames)` is called whenever sound is fetched, `enter(world, audio, ears)` before a block and
+# `leave(world, audio)` after it. `hear(world, audio, ears, voice, call)` changes how loud a voice is on both sides,
+# by a KiranHeard, and `pass(audio, voice)` its block in the engine's `one`. `free(voice)` gives back what it kept of
+# one, and `drop(hall)` all of it, which is the engine's.
+struct KiranHall { note; enter; hear; pass; leave; free; drop; }
+
+# How a voice is heard: `placed` is 1 when it comes from a place, which is not farther than `most` metres then, `loud`
+# how loud it is close by, and `to` what it is on the left and on the right.
+struct KiranHeard { placed; most: f64; loud: f64; to: f64[2]; }
 
 # Makes the sound of a world, a resource. `master_volume` is for all of it, `sample_rate` how many frames there are in
 # a second, and `buffer_size` how many in a block. `listener` is whose ears these are, once `has_listener` is 1.
 #
 # `clock` and `graph` are dhvani's. `files` has the sounds, `voices` those that are heard and `tails` those that end.
 # `ready` has the last block, of which `waiting` frames are still to be fetched, and `heard` how many sounds were in
-# it. `load`, `make`, `play` and `unmake` are functions of the other bundles, or 0.
+# it. `load`, `make` and `play` are functions of the other bundles, or 0, and `hall` a KiranHall of theirs.
 # rust src/audio.rs: AudioEngine
 struct KiranAudio {
     master_volume: f32; sample_rate; buffer_size; listener; has_listener;
     clock; graph; input; processor; left; right; both; one; limiter; arena;
-    files; voices; tails; ready: *f32; waiting; heard; load; make; play; unmake;
+    files; voices; tails; ready: *f32; waiting; heard; load; make; play; hall: *KiranHall;
 }
 
 # An address as a sound.
@@ -1075,6 +1048,7 @@ fn kiran_audio_drop(a: *KiranAudio): i64 {
     }
     if (a.tails != 0) { for (var i = 0; i < vec_len(a.tails); i += 1) { _kiran_voice_free(a, vec_get(a.tails, i)); } }
     if (a.files != 0) { for (var i = 0; i < vec_len(a.files); i += 1) { _kiran_sound_data_free(vec_get(a.files, i)); } }
+    if (a.hall != 0) { callptr(a.hall.drop, a.hall); }
     if (a.voices != 0) { vec_free_a(fl_allocator(), a.voices); }
     if (a.tails != 0) { vec_free_a(fl_allocator(), a.tails); }
     if (a.files != 0) { vec_free_a(fl_allocator(), a.files); }
@@ -1292,9 +1266,9 @@ fn _kiran_voice_lose(p, d: *KiranSoundData): i64 {
 
 # ── who hears what ────────────────────
 
-# Where the ears are, and which way is right for them, of any length: three KiranWides each. `on` is 0 when nobody
-# listens: then every sound is as if it were everywhere.
-struct KiranEars { on; at: f64[9]; right: f64[9]; }
+# Where the ears of the entity `who` are, and which way is right for them, of any length: three KiranWides each. `on`
+# is 0 when nobody listens: then every sound is as if it were everywhere.
+struct KiranEars { on; who; at: f64[9]; right: f64[9]; }
 
 # The first of its place's three numbers; those of what is right for it come behind them.
 #inline
@@ -1337,6 +1311,7 @@ fn _kiran_ears_find(w: *KiranWorld, a: *KiranAudio, e: *KiranEars): i64 {
         if (kiran_query_next(&q) == 1) { who = q.entity; }
     }
     e.on = 0;
+    e.who = who;
     if (who == KIRAN_ENTITY_NONE) { return 0; }
     var at = _kiran_ears_wides(e);
     var right = _kiran_wides_at(at, 3);
@@ -1485,6 +1460,22 @@ fn _kiran_ears_hear(w: *KiranWorld, e: *KiranEars, entity, spatial, most: f64, l
     return _kiran_ears_sides(e, &at, most, loud, out);
 }
 
+# The same for a voice, by the rooms around it as well: into the two f64s at `out`.
+fn _kiran_voice_hear(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *KiranVoice, spatial, most: f64, loud: f64,
+  out: *f64): i64 {
+    var h: KiranHeard;
+    h.placed = _kiran_ears_hear(w, ears, v.entity, spatial, most, loud, out);
+    if (a.hall == 0) { return h.placed; }
+    h.most = most;
+    h.loud = loud;
+    h.to[0] = out[0];
+    h.to[1] = out[1];
+    callptr(a.hall.hear, w, a, ears, v, &h);
+    out[0] = h.to[0];
+    out[1] = h.to[1];
+    return h.placed;
+}
+
 # ── voices ────────────────────
 
 # What a voice is of, in its key: a file, weather or a machine.
@@ -1495,6 +1486,7 @@ const _KIRAN_VOICE_MECHANICAL = 2;
 # Gives a voice back.
 fn _kiran_voice_free(a: *KiranAudio, p): i64 {
     var v: *KiranVoice = _kiran_voice(p);
+    if (v.hall != 0 && a.hall != 0) { callptr(a.hall.free, v); }
     _kiran_heap_free(v.arena);
     return fl_free(v);
 }
@@ -1535,6 +1527,8 @@ fn _kiran_voice_new(a: *KiranAudio, k, key, entity): *KiranVoice {
     v.key = key;
     v.entity = entity;
     v.pitch = 1.0;
+    v.shift = 1.0;
+    v.shifted = 1.0;
     return v;
 }
 
@@ -1551,13 +1545,16 @@ fn _kiran_voice_sample(v: *KiranVoice, i, c): f64 {
 }
 
 # Fills the engine's `one` with what channel c of a voice gives in this block, or with the mean of both for c = -1.
+# When it is heard higher or lower as it moves, it goes over from the one to the other within the block.
 fn _kiran_voice_fill(a: *KiranAudio, v: *KiranVoice, c): i64 {
     var to: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(a.one)));
     var both = c < 0 && v.data.channels == 2;
     if (c < 0 || c >= v.data.channels) { c = 0; }
     var at: f64 = _kiran_sum64_f64(_kiran_voice_place(v));
+    var speed: f64 = v.pitch * v.shifted;
+    var more: f64 = (v.pitch * v.shift - speed) / f64_from(2 * a.buffer_size);
     for (var i = 0; i < a.buffer_size; i += 1) {
-        var x: f64 = at + f64_from(i) * v.pitch;
+        var x: f64 = at + f64_from(i) * speed + f64_from(i * i) * more;
         var whole: f64 = f64_floor(x);
         var k = f64_to(whole);
         var part: f64 = x - whole;
@@ -1592,8 +1589,11 @@ fn _kiran_voice_mix(a: *KiranAudio, v: *KiranVoice, left: f64, right: f64): i64 
     v.right = right;
     if (some == 0) { return 0; }
     a.heard = a.heard + 1;
+    var pass = 0;
+    if (v.hall != 0 && a.hall != 0) { pass = a.hall.pass; }
     if (v.synth != 0) { callptr(a.play, a, v); } else {
         if (v.data == 0 || v.pitch == 0.0) { return 0; }
+        if (v.data.frames == 0) { return 0; }              # there is nothing to go around in
         if (v.flat == 1 && v.data.channels == 2) {
             _kiran_voice_fill(a, v, 1);
             dhvani_buffer_add_into_ramp(a.right, a.one, from_right, right);
@@ -1603,6 +1603,7 @@ fn _kiran_voice_mix(a: *KiranAudio, v: *KiranVoice, left: f64, right: f64): i64 
         }
         _kiran_voice_fill(a, v, -1);
     }
+    if (pass != 0) { callptr(pass, a, v); }
     dhvani_buffer_add_into_ramp(a.left, a.one, from_left, left);
     dhvani_buffer_add_into_ramp(a.right, a.one, from_right, right);
     return 1;
@@ -1618,7 +1619,10 @@ fn _kiran_voice_on(a: *KiranAudio, v: *KiranVoice): i64 {
     if (v.data.frames == 0) { return 0; }
     var by: KiranWide;
     var place: *KiranSum64 = _kiran_voice_place(v);
-    _kiran_wide_product_of(&by, f64_from(a.buffer_size), v.pitch);
+    var speed: f64 = v.pitch * v.shift;
+    if (v.shift != v.shifted) { speed = (v.pitch * v.shifted + speed) * 0.5; }
+    v.shifted = v.shift;
+    _kiran_wide_product_of(&by, f64_from(a.buffer_size), speed);
     _kiran_sum64_add(place, by.h);
     _kiran_sum64_add(place, by.m);
     var all: f64 = f64_from(v.data.frames);
@@ -1697,11 +1701,11 @@ fn _kiran_audio_files(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *
         if (s.fade != 1.0 || s.fading_out) { _kiran_sound_fade(s, span, f32_to(s.fade_time)); }
         var loud: f64 = f32_to(s.volume) * f32_to(kiran_bus_effective(buses, s.bus)) * f32_to(a.master_volume);
         var to: f64[2];
-        _kiran_ears_hear(w, ears, q.entity, s.spatial, f32_to(s.max_distance), loud * f32_to(s.fade), &to);
+        _kiran_voice_hear(w, a, ears, v, s.spatial, f32_to(s.max_distance), loud * f32_to(s.fade), &to);
         if (v.begun == 0 && before != f32_to(s.fade)) {
             # It begins as loud as it was faded in, and goes from there.
             var from: f64[2];
-            _kiran_ears_hear(w, ears, q.entity, s.spatial, f32_to(s.max_distance), loud * before, &from);
+            _kiran_voice_hear(w, a, ears, v, s.spatial, f32_to(s.max_distance), loud * before, &from);
             v.left = from[0];
             v.right = from[1];
             v.begun = 1;
@@ -1731,7 +1735,9 @@ fn _kiran_audio_tails(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars): i64 {
             to[0] = v.left;
             to[1] = v.right;
             # When its entity is gone it stays where that was.
-            if (kiran_is_alive(w, v.entity) == 1) { _kiran_ears_hear(w, ears, v.entity, 1, v.most, v.loud, &to); }
+            if (kiran_is_alive(w, v.entity) == 1) {
+                _kiran_voice_hear(w, a, ears, v, v.flat == 0, v.most, v.loud, &to);
+            }
             _kiran_voice_mix(a, v, to[0], to[1]);
             goes = _kiran_voice_on(a, v);
         } elif (v.begun == 1) { _kiran_voice_mix(a, v, 0.0, 0.0); }
@@ -1756,12 +1762,14 @@ fn _kiran_audio_block(w: *KiranWorld, a: *KiranAudio): i64 {
     dhvani_buffer_clear(a.left);
     dhvani_buffer_clear(a.right);
     a.heard = 0;
+    if (a.hall != 0) { callptr(a.hall.enter, w, a, &ears); }
     var k: i64[1];
     k[0] = 0;
     _kiran_audio_files(w, a, &ears, buses, &k);
     if (a.make != 0) { callptr(a.make, w, a, &ears, buses, &k); }
     while (k[0] < vec_len(a.voices)) { _kiran_voice_end(a, k[0]); }
     _kiran_audio_tails(w, a, &ears);
+    if (a.hall != 0) { callptr(a.hall.leave, w, a); }
     var left: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(a.left)));
     var right: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(a.right)));
     var buffer = a.both;
@@ -1791,6 +1799,7 @@ fn _kiran_audio_block(w: *KiranWorld, a: *KiranAudio): i64 {
 fn kiran_audio_render(w: *KiranWorld, out: *f32, frames, err: *KiranError): Result {
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
     if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    if (a.hall != 0) { callptr(a.hall.note, w, a, frames); }
     var done = 0;
     while (done < frames) {
         if (a.waiting == 0) { _kiran_audio_block(w, a); }

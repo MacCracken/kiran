@@ -1,0 +1,309 @@
+# scenes.tcyr — rooms, walls, doors, weather and machines from a level file: what they become, what the game may
+# change, what is saved, and rain that is heard inside.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var audio: *KiranAudio = 0;
+var roots = 0;
+var out: *f32 = 0;
+
+const FRAMES = 11264;
+
+# Loads a scene in TOML, of which `text` is all but its name.
+fn load(text: cstring): *KiranSceneDef {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, text);
+    var whole: Str = str_builder_build(sb);
+    var t, s = kiran_scene_load(str_data(whole), str_len(whole), KIRAN_SCENE_TOML, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+# Spawns a scene into a new world in which all of it is heard.
+fn spawn(text: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, 22050, err);
+    t, v = kiran_audio_make_sounds(world, err);
+    t, v = kiran_acoustics_start(world, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    var s: *KiranSceneDef = load(text);
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    roots = v;
+    return t == Ok;
+}
+# Brings the world in line with another version of it.
+fn update(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    return t == Ok;
+}
+# Whether the world is saved as this text.
+fn becomes(text: cstring): i64 {
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Err) { return 0; }
+    var s: *KiranSceneDef = load(text);
+    var u, w = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    kiran_scene_free(s);
+    if (str_eq(_kiran_as<Str>(v), _kiran_as<Str>(w)) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+# Entity i at the top.
+fn root(i): i64 { return vec_get(roots, i); }
+
+# Rooms, walls and doors.
+fn test_rooms() {
+    test_group("a room in a level");
+    var text = "[[entities]]\nname = \"Hall\"\nposition = [0, 3, 0]\n"
+        + "room = { size = [20, 6, 12], of = \"tile\", floor = \"carpet\" }\n"
+        + "[[entities]]\nname = \"Partition\"\nposition = [4, 1.5, 0]\n"
+        + "wall = { size = [0.25, 3, 6], of = \"double drywall\" }\n"
+        + "[[entities]]\nname = \"Door\"\nposition = [10, 1, 0]\nturn = [0, 1, 0, 90]\ndoor = { size = [1, 2] }\n";
+    assert(spawn(text) == 1, "is loaded");
+    var r: *KiranRoom = kiran_get<KiranRoom>(world, root(0));
+    var floor: *KiranRoomWall = r.walls;
+    var side: *KiranRoomWall = r.walls + 3;
+    assert(r != 0 && r.volume == 1440.0 && r.rt60 > 1.0 && str_eq_cstr(floor.name, "carpet") == 1
+      && str_eq_cstr(side.name, "tile") == 1 && r.density == 350.0, "a hall with a carpet");
+    var w: *KiranWall = kiran_get<KiranWall>(world, root(1));
+    var d: *KiranDoor = kiran_get<KiranDoor>(world, root(2));
+    assert(w.density == 20.0 && w.size[2] == 6.0 && d.width == 1.0 && d.height == 2.0 && d.open == 1.0,
+      "a wall and a door");
+    assert(becomes(text) == 1, "saved as it was");
+    # The game opens and shuts the door, and that stays when something else changes.
+    d.open = 0.25;
+    var other = "[[entities]]\nname = \"Hall\"\nposition = [0, 3, 0]\nroom = { size = [20, 6, 12], of = \"wood\" }\n"
+        + "[[entities]]\nname = \"Partition\"\nposition = [4, 1.5, 0]\nwall = { size = [0.25, 3, 6], of = \"glass\" }\n"
+        + "[[entities]]\nname = \"Door\"\nposition = [10, 1, 0]\nturn = [0, 1, 0, 90]\ndoor = { size = [1.5, 2] }\n";
+    update(other);
+    r = kiran_get<KiranRoom>(world, root(0));
+    d = kiran_get<KiranDoor>(world, root(2));
+    floor = r.walls;
+    assert(str_eq_cstr(floor.name, "wood") == 1 && r.density == 10.0 && d.width == 1.5 && d.open == 0.25
+      && kiran_get<KiranWall>(world, root(1)).density == 15.0, "what the scene changes changes");
+    var third = "[[entities]]\nname = \"Hall\"\nposition = [0, 3, 0]\n"
+        + "room = { size = [20, 6, 12], of = \"wood\", humidity = 80 }\n"
+        + "[[entities]]\nname = \"Partition\"\nposition = [4, 1.5, 0]\nwall = { size = [0.25, 3, 6], of = \"glass\" }\n"
+        + "[[entities]]\nname = \"Door\"\nposition = [10, 1, 0]\nturn = [0, 1, 0, 90]\n"
+        + "door = { size = [1.5, 2], open = 0.25 }\n";
+    r.humidity = 80.0;
+    assert(becomes(third) == 1, "saved as the game has it");
+    # What no level file can say isn't there.
+    d.position[0] = 1.0;
+    kiran_get<KiranWall>(world, root(1)).density = 3.0;
+    floor.points[0] = 5.0;
+    assert(becomes("[[entities]]\nname = \"Hall\"\nposition = [0, 3, 0]\n[[entities]]\nname = \"Partition\"\n"
+        + "position = [4, 1.5, 0]\n"
+        + "[[entities]]\nname = \"Door\"\nposition = [10, 1, 0]\n"
+        + "turn = [0, 1, 0, 90]\n") == 1, "but for shapes it has no words for");
+    update("[[entities]]\nname = \"Hall\"\n[[entities]]\nname = \"Partition\"\n[[entities]]\nname = \"Door\"\n");
+    assert(kiran_get<KiranRoom>(world, root(0)) == 0 && kiran_get<KiranWall>(world, root(1)) == 0
+      && kiran_get<KiranDoor>(world, root(2)) == 0, "and gone when the scene has none");
+    spawn("[[entities]]\nname = \"A\"\nroom = { size = [1, 2, 3], of = \"concreet\" }\n"
+      + "wall = { size = [1, 1, 1], of = \"x\" }\n"
+      + "[[entities]]\nname = \"B\"\nroom = { size = [1, 2, 3], floor = \"y\" }\n");
+    assert(kiran_get<KiranRoom>(world, root(0)) == 0 && kiran_get<KiranWall>(world, root(0)) == 0
+      && kiran_get<KiranRoom>(world, root(1)) == 0, "what is of nothing known isn't there");
+}
+
+# Weather and machines.
+fn test_weather() {
+    test_group("weather in a level");
+    var text = "[[entities]]\nname = \"Sky\"\nweather = { kind = \"Rain\", intensity = 0.5 }\n"
+        + "[[entities]]\nname = \"Steps\"\nweather = { kind = \"Footstep\", of = \"Snow\", variation = 3 }\n"
+        + "[[entities]]\nname = \"Generator\"\nposition = [-8, 0, 1]\n"
+        + "machine = { kind = \"Engine\", of = \"Diesel\", rpm = 1500, load = 0.5 }\n"
+        + "[[entities]]\nname = \"Glass\"\n"
+        + "weather = { kind = \"Impact\", of = \"Glass\", volume = 0.5, max_distance = 20 }\n";
+    assert(spawn(text) == 1, "is loaded");
+    var rain: *KiranEnvironmentSound = kiran_get<KiranEnvironmentSound>(world, root(0));
+    var steps: *KiranEnvironmentSound = kiran_get<KiranEnvironmentSound>(world, root(1));
+    var glass: *KiranEnvironmentSound = kiran_get<KiranEnvironmentSound>(world, root(3));
+    var engine: *KiranMechanicalSound = kiran_get<KiranMechanicalSound>(world, root(2));
+    assert(rain.active == true && rain.intensity == 0.5 && rain.volume == 1.0, "it rains at once");
+    assert(rain.spatial == false && steps.spatial == true && glass.spatial == true,
+      "everywhere, as the file gives no place");
+    # Also when somebody is far from where its entity is.
+    var t, me = kiran_spawn(world, err);
+    var v = 0;
+    var far: KiranTransform;
+    kiran_transform_init(&far);
+    kiran_transform_move(&far, 900.0, 0.0, 0.0);
+    t, v = kiran_set(world, me, &far, err);
+    kiran_audio_set_listener(audio, me);
+    engine.active = false;
+    go();
+    assert(go() == 1 && loud() > 0.0001, "and is heard there");
+    engine.active = true;
+    assert(engine.active == true && engine.of == 1 && engine.rpm == 1500.0, "and a generator runs");
+    assert(steps.active == false && steps.of == 3 && steps.variation == 3 && glass.active == false
+      && glass.max_distance == 20.0,
+      "nobody walks yet, and nothing breaks");
+    # Every entity has a place in a saved scene, so the rain says that it is everywhere.
+    var all = "[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\n"
+        + "weather = { kind = \"Rain\", intensity = 0.5, spatial = false }\n"
+        + "[[entities]]\nname = \"Steps\"\nposition = [0, 0, 0]\n"
+        + "weather = { kind = \"Footstep\", of = \"Snow\", variation = 3 }\n"
+        + "[[entities]]\nname = \"Generator\"\nposition = [-8, 0, 1]\n"
+        + "machine = { kind = \"Engine\", of = \"Diesel\", rpm = 1500, load = 0.5 }\n"
+        + "[[entities]]\nname = \"Glass\"\nposition = [0, 0, 0]\n"
+        + "weather = { kind = \"Impact\", of = \"Glass\", volume = 0.5, max_distance = 20 }\n";
+    assert(becomes(all) == 1, "saved as it was");
+    spawn(all);
+    assert(becomes(all) == 1 && kiran_get<KiranEnvironmentSound>(world, root(0)).spatial == false,
+      "and the same once more");
+    spawn("[[prefabs]]\nname = \"Mill\"\nposition = [5, 0, 0]\n[[entities]]\nname = \"A\"\nprefab = \"Mill\"\n"
+      + "weather = { kind = \"Wind\" }\n"
+      + "[[entities]]\nname = \"B\"\nweather = { kind = \"Ambient\", of = \"Cave\" }\n");
+    assert(kiran_get<KiranEnvironmentSound>(world, root(0)).spatial == true
+      && kiran_get<KiranEnvironmentSound>(world, root(1)).spatial == true,
+      "one that its prefab puts somewhere is there, and so is a cave");
+    spawn(text);
+    steps = kiran_get<KiranEnvironmentSound>(world, root(1));
+    engine = kiran_get<KiranMechanicalSound>(world, root(2));
+    steps.active = true;
+    engine.rpm = 900.0;
+    update("[[entities]]\nname = \"Sky\"\nweather = { kind = \"Wind\", intensity = 0.75 }\n[[entities]]\n"
+      + "name = \"Steps\"\n"
+      + "weather = { kind = \"Footstep\", of = \"Sand\" }\n[[entities]]\nname = \"Generator\"\n"
+      + "position = [-8, 0, 1]\n"
+      + "machine = { kind = \"Engine\", of = \"Diesel\", rpm = 1500, load = 0.5 }\n[[entities]]\nname = \"Glass\"\n");
+    rain = kiran_get<KiranEnvironmentSound>(world, root(0));
+    steps = kiran_get<KiranEnvironmentSound>(world, root(1));
+    assert(rain.kind == KIRAN_SOUND_WIND && rain.intensity == 0.75 && steps.of == 1 && steps.active == true
+      && steps.variation == 3,
+      "a change leaves the game's word on the rest");
+    assert(kiran_get<KiranMechanicalSound>(world, root(2)).rpm == 900.0
+      && kiran_get<KiranEnvironmentSound>(world, root(3)) == 0,
+      "and what stays the same stays the game's");
+    spawn("[[entities]]\nname = \"A\"\nweather = { kind = \"Hail\" }\n"
+      + "machine = { kind = \"Gear\", of = \"Paper\", rpm = 1 }\n");
+    assert(kiran_get<KiranEnvironmentSound>(world, root(0)) == 0
+      && kiran_get<KiranMechanicalSound>(world, root(0)) == 0,
+      "what nobody can make isn't there");
+}
+
+# How loud the last frames were, as the root of their mean square.
+fn loud(): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < 2 * FRAMES; i += 1) { sum = sum + f32_to(out[i]) * f32_to(out[i]); }
+    return f64_sqrt(sum / f64_from(2 * FRAMES));
+}
+# Makes some frames.
+fn go(): i64 {
+    var t, v = kiran_audio_render(world, out, FRAMES, err);
+    return v;
+}
+# Rain on a roof.
+fn test_inside() {
+    test_group("rain outside");
+    spawn("[[entities]]\nname = \"Hall\"\nroom = { size = [6, 3, 6], of = \"concrete\" }\n[[entities]]\n"
+      + "name = \"Me\"\nposition = [50, 0, 0]\n"
+      + "[[entities]]\nname = \"Window\"\nposition = [3, 0, 0]\nturn = [0, 1, 0, 90]\n"
+      + "door = { size = [1, 1], open = 0 }\n");
+    kiran_audio_set_listener(audio, root(1));
+    var t, sky = kiran_spawn(world, err);
+    var v = 0;
+    var rain: KiranEnvironmentSound;
+    kiran_environment_init(&rain, KIRAN_SOUND_RAIN);
+    rain.volume = 4.0;
+    t, v = kiran_set(world, sky, &rain, err);
+    go();
+    go();
+    var free: f64 = loud();
+    kiran_transform_move(kiran_get<KiranTransform>(world, root(1)), 1.0, 0.0, 0.0);
+    go();
+    go();
+    var inside: f64 = loud();
+    assert(free > 0.001 && inside < 0.05 * free, "is hardly heard behind concrete");
+    kiran_get<KiranDoor>(world, root(2)).open = 1.0;
+    go();
+    go();
+    var left: f64 = 0.0;
+    var right: f64 = 0.0;
+    for (var i = 0; i < FRAMES; i += 1) {
+        left = left + f64_abs(f32_to(out[2 * i]));
+        right = right + f64_abs(f32_to(out[2 * i + 1]));
+    }
+    # 1 m² that is hit straight on, 2 metres away: 1 / 4π of what falls on it, and of that 0.75 around 1,000 hertz.
+    assert(loud() > 0.17 * free && loud() < 0.23 * free && right > 2.0 * left,
+      "but through a window, from where that is");
+    # It is as good a window from its other side, and one in the wall across counts, too.
+    var window: *KiranDoor = kiran_get<KiranDoor>(world, root(2));
+    var one: f64 = loud();
+    for (var k = 0; k < 3; k += 1) { window.normal[k] = f32_from(0.0 - f32_to(window.normal[k])); }
+    go();
+    go();
+    assert(loud() > 0.8 * one && loud() < 1.25 * one, "whichever way it faces");
+    var second: KiranDoor = *window;
+    var at: KiranTransform = *kiran_get<KiranTransform>(world, root(2));
+    kiran_transform_move(&at, -3.0, 0.0, 0.0);             # in the wall across
+    var t2, other = kiran_spawn(world, err);
+    t, v = kiran_set(world, other, &at, err);
+    t, v = kiran_set(world, other, &second, err);
+    go();
+    go();
+    var too: f64 = 0.0;
+    for (var i = 0; i < FRAMES; i += 1) { too = too + f64_abs(f32_to(out[2 * i])); }
+    assert(too > 1.5 * left, "one on the left as well is heard on the left");
+    t, v = kiran_despawn(world, other, err);
+    # What is all around in a cave is inside.
+    var cave: KiranEnvironmentSound;
+    kiran_environment_init(&cave, KIRAN_SOUND_AMBIENT);
+    var known = kiran_environment_of(&cave, "Cave");
+    t, v = kiran_set(world, sky, &cave, err);
+    go();
+    go();
+    var here: f64 = loud();
+    kiran_transform_move(kiran_get<KiranTransform>(world, root(1)), 50.0, 0.0, 0.0);
+    go();
+    go();
+    assert(known == 1 && here > 0.3 * loud(), "a cave is no weather");
+}
+
+# All of a scene is there, or nothing of it.
+fn test_memory() {
+    test_group("without memory");
+    spawn("");
+    var s: *KiranSceneDef = load("[[entities]]\nname = \"A\"\nroom = { size = [1, 2, 3], of = \"tile\" }\n"
+      + "wall = { size = [1, 1, 1] }\n"
+      + "door = { size = [1, 1] }\nweather = { kind = \"Rain\" }\nmachine = { kind = \"Gear\", rpm = 5 }\n");
+    var right = 1;
+    var t = Err;
+    var v = 0;
+    var n = 0;
+    while (t == Err && n < 200) {
+        fl_fail_after(n);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_entity_count(world) == 0); }
+        n = n + 1;
+    }
+    kiran_scene_free(s);
+    assert(right == 1 && t == Ok && n > 20 && kiran_get<KiranDoor>(world, vec_get(v, 0)) != 0, "a room and all else");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * FRAMES));
+    test_rooms();
+    test_weather();
+    test_inside();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
