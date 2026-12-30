@@ -26,6 +26,7 @@ FAULTS = [
     ("scene.number_f32", "a decimal that is rounded twice", "refs.py", 'def _(decimal):\n    return [decimal]\n\n\n@ref("scene.number_f64"', 'def _(decimal):\n    return [F64.value(F64.nearest(decimal))]\n\n\n@ref("scene.number_f64"'),
     ("anim.once", "a clip that goes on past its end", "refs.py", "            now = length\n", "            pass\n"),
     ("anim.tick", "a new clip that begins when its blend is over", "refs.py", "now, new, ended = new, Q(0), k", "now, new, ended = Q(0), Q(0), k"),
+    ("profiler.overlay", "a number on the screen that is cut off", "refs.py", "return whole(x + Q(1, 2))", "return whole(x)"),
     ("turn.set", "a turn past half around, the other way", "refs.py", "if 180 < degrees < 540", "if 180 < degrees < 360"),
     ("world.order", "the last system that is ready in place of the first", "refs.py", "u = heapq.heappop(ready)[1]", "u = ready.pop()[1]"),
     ("world.order", "a circle that takes everybody's rules", "refs.py", "sum(part[u] != part[v] and v in later[u]", "sum(len(set(part.values())) == n and v in later[u]"),

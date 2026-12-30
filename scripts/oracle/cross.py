@@ -424,6 +424,8 @@ CASES = {
     "simd.dot": lambda: random.choice((near(-9, 9, 40), wild(40, spread=60), wild(8))),
     "profiler.average_fps": lambda: [random.randrange(10**6, 4 * 10**7) for _ in range(random.randrange(1, 130))],
     "profiler.default_limit": lambda: [],
+    "profiler.slow": lambda: (lambda t: [F64.nearest(Q(t + random.choice((0, 0, 1, -1)), 10**6))] + [t + random.randrange(-2, 3) for _ in range(9)])(random.randrange(10**4, 10**8)),
+    "profiler.overlay": lambda: random.choice(([random.randrange(10**6, 4 * 10**7) for _ in range(random.randrange(1, 130))], [16666667] * random.randrange(1, 9), [5000 * random.randrange(1, 9999)], [random.randrange(2000) for _ in range(random.randrange(1, 9))])),
     "profiler.system_average": lambda: [random.randrange(10**3, 10**7) for _ in range(random.randrange(1, 90))],
     "profiler.slow_percentage": lambda: (lambda n: [random.randrange(n + 1), n])(random.randrange(1, 10**6)),
     "profiler.system_text": lambda: random.choice(([random.randrange(10**8)], [1000 * random.randrange(10**5) + 500])),
@@ -503,6 +505,9 @@ EDGES = [
     ("simd.sum", []), ("simd.sum", f(1, "1e30", -1, "-1e30")), ("simd.sum", f("3e38", "3e38", "-3e38")), ("simd.dot", []), ("simd.each", f(1, "3.4028235e38", "-1e-45", 0)), ("simd.dot", f("1e30", "1e30", "-1e30", "1e30")),
     ("fly.rotate", f(0, 0, 0, 1.5)), ("fly.rotate", f(0, 0, 0, -2, 0, 1)), ("input.mouse_delta", d(5)), ("input.scroll_delta", []),
     ("profiler.system_text", [500]), ("profiler.system_text", [1500]), ("profiler.system_text", [0]), ("profiler.slow_text", [1, 2000]), ("profiler.slow_text", [3, 2000]), ("profiler.slow_text", [0, 7]),
+    ("profiler.slow", d("16.666666666666668") + [16666666, 16666667]), ("profiler.slow", d(0) + [0, 1]), ("profiler.slow", d("1e300") + [2**62]), ("profiler.slow", d("5e-324") + [0, 1]), ("profiler.slow", d(1) + [1000000, 1000001]),
+    ("profiler.slow", d("4.000001") + [4000000, 4000001, 4000002]), ("profiler.slow", d("9223372036854.7") + [2**63 - 1024, 2**63 - 1]), ("profiler.slow", d("9300000000000") + [2**63 - 1]),
+    ("profiler.overlay", [0]), ("profiler.overlay", [0, 0, 1]), ("profiler.overlay", [400000000]), ("profiler.overlay", [2000000000]), ("profiler.overlay", [5000]), ("profiler.overlay", [4999]), ("profiler.overlay", [2**61, 2**61, 2**61 - 1]),
     ("fluid.emit", f(1) + [9] + f(0.5, 0.5)), ("fluid.emit", f(4) + [2] + f(1, 0.5, 0.25)), ("fluid.emit", f(-3) + [2] + f(1)),
     ("thermal.apply_heat", d(10, 2, 4, -80, 8)), ("thermal.apply_heat", d(10, 2, 4, -88, 8)),
 ]

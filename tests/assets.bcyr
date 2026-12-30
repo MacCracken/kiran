@@ -1,0 +1,72 @@
+# assets.bcyr — what it costs to look after a game's files, and to take the times of its systems.
+# rust benches/engine.rs: asset/register_100_assets, asset/lookup_by_path, asset/preprocess_pipeline_steps_for
+
+var names: i64[100];                                       # assets/texture_0.png and so on
+var assets: i64[4];
+var pipeline: i64[2];
+var profiler: i64[24];
+
+# See the name of the measurement.
+fn hundred() {
+    var r: KiranAssets;
+    var n = kiran_assets_init(&r);
+    for (var i = 0; i < 100; i += 1) {
+        var t, v = kiran_assets_register(&r, names[i], KIRAN_ASSET_TEXTURE, 0);
+        n = n + v;
+    }
+    kiran_assets_drop(&r);
+    return n;
+}
+# See hundred.
+fn lookup() { return kiran_assets_find(&assets, "assets/texture_50.png"); }
+# See hundred.
+fn look() { return kiran_assets_poll(&assets); }
+# See hundred.
+fn steps() {
+    var n = 0;
+    for (var i = kiran_pipeline_next(&pipeline, 1, -1); i >= 0; i = kiran_pipeline_next(&pipeline, 1, i)) { n = n + i; }
+    return n;
+}
+# See hundred.
+fn frame() {
+    kiran_profiler_begin(&profiler);
+    var n = 0;
+    for (var i = 0; i < 10; i += 1) { n = n + kiran_profiler_record(&profiler, names[i], 1000 * i); }
+    return kiran_profiler_end(&profiler) + n;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    for (var i = 0; i < 100; i += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, "assets/texture_");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, ".png");
+        names[i] = str_cstr(str_builder_build(sb));
+    }
+    var right = kiran_assets_init(&assets) + kiran_pipeline_init(&pipeline) + kiran_profiler_init(&profiler);
+    var t = Ok;
+    var v = 0;
+    for (var i = 0; i < 100; i += 1) { t, v = kiran_assets_register(&assets, names[i], KIRAN_ASSET_TEXTURE, 0); }
+    for (var i = 0; i < 10; i += 1) {
+        t, v = kiran_pipeline_add(&pipeline, KIRAN_ASSET_TEXTURE, KiranStepGenerateMipmaps(), 0);
+        t, v = kiran_pipeline_add(&pipeline, KIRAN_ASSET_MODEL, KiranStepOptimizeMesh(), 0);
+    }
+    measure("asset/register_100_assets", &hundred, 1);
+    measure("asset/lookup_by_path", &lookup, 1000);
+    measure("asset/poll_100_missing", &look, 5);
+    measure("asset/preprocess_pipeline_steps_for", &steps, 1000);
+    measure("profiler/frame_with_10_systems", &frame, 200);
+    return right != 3;
+}
+
+var r = main();
+sys_exit_group(r);

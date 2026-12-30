@@ -1,0 +1,301 @@
+# assets.fcyr — random paths, whose plain form is held against one that is worked out name by name; files that come,
+# change and go, against what was done to them; the profiler against plain sums; and pipelines as JSON, whole and with
+# bytes changed. Now and then there is no memory.
+
+const PATHS = 60000;
+const FOLDERS = 600;
+const FRAMES = 60000;
+const TEXTS = 12000;
+
+var state = 88172645463325252;
+var wrong = 0;
+var err: *KiranError = 0;
+var top = 0;                                               # a folder of its own: build/assets-fuzz-123
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# A path of a few names, slashes and points.
+fn some_path(to, most): i64 {
+    var n = below(most);
+    for (var i = 0; i < n; i += 1) { store8(to + i, load8("//..ab.c/" + below(9))); }
+    store8(to + n, 0);
+    return n;
+}
+# The same as _kiran_path_plain, another way: name by name into a text.
+fn plain_again(path: cstring): cstring {
+    var sb = str_builder_new();
+    var n = strlen(path);
+    var any = 0;
+    if (n > 0 && load8(path) == 47) { str_builder_putc(sb, 47); }
+    var i = 0;
+    while (i < n) {
+        while (i < n && load8(path + i) == 47) { i = i + 1; }
+        var from = i;
+        while (i < n && load8(path + i) != 47) { i = i + 1; }
+        if (i == from || (i == from + 1 && load8(path + from) == 46)) { continue; }
+        if (any == 1) { str_builder_putc(sb, 47); }
+        for (var k = from; k < i; k += 1) { str_builder_putc(sb, load8(path + k)); }
+        any = 1;
+    }
+    var out: cstring = str_cstr(str_builder_build(sb));
+    if (load8(out) == 0) { return "."; }
+    return out;
+}
+# Paths.
+fn paths(): i64 {
+    var short = 0;
+    for (var n = 0; n < PATHS; n += 1) {
+        var path: u8[32];
+        var plain: u8[_KIRAN_PATH];
+        some_path(&path, 24);
+        var len = _kiran_path_plain(&path, &plain);
+        var want: cstring = plain_again(&path);
+        if (len != strlen(want) || streq(&plain, want) == 0) { wrong = wrong + 1; }
+        # Twice is once.
+        var twice: u8[_KIRAN_PATH];
+        if (_kiran_path_plain(&plain, &twice) != len || streq(&plain, &twice) == 0) { wrong = wrong + 1; }
+        short = short + (len < strlen(&path));
+        var kind = kiran_asset_kind_of_path(&path);
+        if (kind != KIRAN_ASSET_OTHER) { wrong = wrong + 1; }
+    }
+    return short;
+}
+
+const FILES = 8;
+
+# A name for file k in the folder.
+fn file_name(k): cstring {
+    var sb = str_builder_new();
+    str_builder_add(sb, top);
+    str_builder_add_cstr(sb, "/");
+    str_builder_add_int(sb, k);
+    str_builder_add_cstr(sb, ".png");
+    return str_cstr(str_builder_build(sb));
+}
+# Files that come, grow and go, while the registry looks and the loader reads.
+fn folder(): i64 {
+    var r: KiranAssets;
+    var l: KiranLoader;
+    var names: i64[FILES];
+    var size: i64[FILES];                                  # -1 for one that isn't there
+    var seen: i64[FILES];                                  # what the registry has seen of it, or -1
+    var number: i64[FILES];                                # its number, or 0
+    var wanted: i64[64];
+    var want = 0;
+    # Without memory it gives back what it had by then.
+    fl_fail_after(below(4));
+    if (kiran_assets_init(&r) == 1) { kiran_assets_drop(&r); }
+    fl_fail_after(-1);
+    if (kiran_assets_init(&r) == 0) { wrong = wrong + 1; }
+    kiran_loader_init(&l);
+    for (var k = 0; k < FILES; k += 1) {
+        names[k] = file_name(k);
+        size[k] = -1;
+        number[k] = 0;
+        seen[k] = -1;
+    }
+    for (var n = 0; n < 40; n += 1) {
+        var k = below(FILES);
+        var what = below(10);
+        if (what < 4) {
+            # One more byte than ever before, so that it has another size whatever its time is.
+            size[k] = 1 + n + below(2) * 100;
+            var bytes: u8[256];
+            memset(&bytes, 65 + k, 256);
+            file_write_all(names[k], &bytes, size[k]);
+        } elif (what == 4) {
+            xunlink(names[k]);
+            size[k] = -1;
+        } elif (what < 7) {
+            if (below(3) == 0) { fl_fail_after(below(4)); }
+            var t, v = kiran_assets_register_auto(&r, names[k], err);
+            fl_fail_after(-1);
+            if (t == Ok) {
+                if (number[k] == 0) {
+                    number[k] = v;
+                    seen[k] = size[k];
+                    if (v != kiran_assets_count(&r) || kiran_asset_is_changed(&r, v) != 0) { wrong = wrong + 1; }
+                }
+                if (number[k] != v) { wrong = wrong + 1; }
+            } elif (err.code != KIRAN_ERR_OUT_OF_MEMORY || number[k] != 0) { wrong = wrong + 1; }
+        } elif (what == 7) {
+            if (below(4) == 0) { fl_fail_after(below(3)); }
+            var added = kiran_loader_add(&l, k, names[k]);
+            fl_fail_after(-1);
+            if (added == 1) {
+                wanted[want] = k;
+                want = want + 1;
+            }
+        } elif (what == 8) {
+            var many = below(4);
+            kiran_loader_poll(&l, many);
+            var from = 0;
+            var one: *KiranLoad = kiran_loader_take(&l);
+            while (one != 0) {
+                k = wanted[from];
+                from = from + 1;
+                if (one.handle != k || (one.status == KIRAN_LOAD_READY) != (size[k] >= 0)) { wrong = wrong + 1; }
+                if (size[k] >= 0) {
+                    var same = one.size == size[k] && load8(one.data + size[k] - 1) == 65 + k;
+                    if (same == 0) { wrong = wrong + 1; }
+                }
+                kiran_load_free(one);
+                one = kiran_loader_take(&l);
+            }
+            want = want - from;
+            for (var i = 0; i < want; i += 1) { wanted[i] = wanted[i + from]; }
+            if (kiran_loader_pending(&l) != want) { wrong = wrong + 1; }
+        } else {
+            var list = kiran_assets_poll(&r);
+            var told = 0;
+            for (var h = 1; h <= kiran_assets_count(&r); h += 1) {
+                for (var i = 0; i < FILES; i += 1) {
+                    if (number[i] != h) { continue; }
+                    var new = size[i] >= 0 && size[i] != seen[i];
+                    # A file that was written again with as many bytes may be told as well.
+                    if (new && kiran_asset_is_changed(&r, h) == 0) { wrong = wrong + 1; }
+                    if (size[i] < 0 && kiran_asset_is_changed(&r, h) == 1) { wrong = wrong + 1; }
+                    if (size[i] >= 0) {
+                        seen[i] = size[i];
+                        if (kiran_asset(&r, h).size != size[i]) { wrong = wrong + 1; }
+                    }
+                    if (kiran_asset_is_changed(&r, h) == 1) {
+                        if (vec_get(list, told) != h) { wrong = wrong + 1; }
+                        told = told + 1;
+                    }
+                }
+            }
+            if (told != vec_len(list)) { wrong = wrong + 1; }
+        }
+    }
+    # What nobody takes goes with it.
+    kiran_loader_add(&l, 0, names[0]);
+    kiran_loader_poll(&l, 1 + below(9));
+    for (var k = 0; k < FILES; k += 1) { xunlink(names[k]); }
+    kiran_loader_drop(&l);
+    kiran_assets_drop(&r);
+    return 0;
+}
+
+const SYSTEMS = 24;
+
+# Frames with systems, against plain sums.
+fn frames(): i64 {
+    var p: KiranProfiler;
+    var last: i64[16];
+    var mean: f64[SYSTEMS];
+    var known: i64[SYSTEMS];
+    var name: u8[4];
+    memcpy(&name, "s-a", 4);
+    var room = 1 + below(16);
+    var systems = 1 + below(SYSTEMS);
+    var done = kiran_profiler_init_with(&p, room, 10.0);
+    if (done == 0) { wrong = wrong + 1; }
+    for (var k = 0; k < SYSTEMS; k += 1) { known[k] = 0; }
+    var slow = 0;
+    for (var n = 0; n < 200; n += 1) {
+        kiran_profiler_begin(&p);
+        for (var i = below(2 * systems); i > 0; i = i - 1) {
+            var k = below(systems);
+            name[2] = 97 + k;
+            var took = below(20000000);
+            if (below(8) == 0) { fl_fail_after(0); }
+            var right = kiran_profiler_record(&p, &name, took);
+            fl_fail_after(-1);
+            if (right == 0) { continue; }
+            if (known[k] == 0) { mean[k] = f64_from(took); } else { mean[k] = mean[k] * 0.9 + f64_from(took) * 0.1; }
+            known[k] = 1;
+        }
+        var long = below(20000000);
+        last[n % room] = long;
+        slow = slow + (long > 10000000);
+        _kiran_profiler_frame(&p, long);
+        var sum = 0;
+        var worst = 0;
+        var held = n + 1;
+        if (held > room) { held = room; }
+        for (var i = 0; i < held; i += 1) {
+            sum = sum + last[i];
+            if (last[i] > worst) { worst = last[i]; }
+        }
+        if (kiran_profiler_average(&p) != (2 * sum + held) / (2 * held)) { wrong = wrong + 1; }
+        if (kiran_profiler_worst(&p) != worst || p.slow_frames != slow) { wrong = wrong + 1; }
+        for (var k = 0; k < systems; k += 1) {
+            name[2] = 97 + k;
+            var got = kiran_profiler_system_average(&p, &name);
+            if (known[k] == 0) { if (got != -1) { wrong = wrong + 1; } }
+            elif (f64_abs(f64_from(got) - mean[k]) > 0.51) { wrong = wrong + 1; }
+        }
+    }
+    return kiran_profiler_drop(&p);
+}
+
+# Pipelines as JSON with a byte that is another one: read or refused, and what is read can be done and written again.
+fn texts(): i64 {
+    var good = "{\"steps\":[[\"Texture\",\"GenerateMipmaps\"],[\"Model\",{\"Custom\":{\"command\":\"x\"}}],"
+        + "[\"Texture\",{\"CompressTexture\":{\"format\":\"bc7\",\"quality\":80}}]]}";
+    var n = strlen(good);
+    var bytes: u8[256];
+    var read = 0;
+    for (var k = 0; k < TEXTS; k += 1) {
+        memcpy(&bytes, good, n + 1);
+        for (var i = below(3); i >= 0; i = i - 1) {
+            bytes[below(n)] = load8("0123456789{}[]:,\"-TMCGxqs \\u" + below(28));
+        }
+        if (below(6) == 0) { bytes[below(n)] = 0; }
+        var p: *KiranPipeline = _kiran_as<KiranPipeline>(KiranPipeline_from_json_str(&bytes));
+        if (p != 0) {
+            read = read + 1;
+            var b = KiranBytes { 0, 0 };
+            for (var kind = 1; kind < 8; kind += 1) {
+                var t, v = kiran_pipeline_run(p, kind, &b, default_alloc(), err);
+                if (t == Err) { wrong = wrong + 1; }
+            }
+            var sb = str_builder_new();
+            KiranPipeline_to_json(p, sb);
+            var text = str_builder_build(sb);
+            p = _kiran_as<KiranPipeline>(KiranPipeline_from_json_str(str_cstr(text)));
+            sb = str_builder_new();
+            if (p == 0) { wrong = wrong + 1; } else {
+                KiranPipeline_to_json(p, sb);
+                if (str_eq(text, str_builder_build(sb)) == 0) { wrong = wrong + 1; }
+            }
+        }
+    }
+    return read;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var live = fl_live_count();
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/assets-fuzz-");
+    str_builder_add_int(sb, sys_getpid());
+    top = str_builder_build(sb);
+    var name: cstring = str_cstr(top);
+    xmkdir_p(name, 0x1C0);
+    assert(paths() > PATHS / 4, "many paths have a shorter form");
+    assert_eq(wrong, 0, "and it is the right one");
+    for (var n = 0; n < FOLDERS; n += 1) { folder(); }
+    assert_eq(wrong, 0, "files are told of when they change, and read as they are");
+    for (var n = 0; n < FRAMES / 200; n += 1) { frames(); }
+    assert_eq(wrong, 0, "times are what plain sums have");
+    var read = texts();
+    assert(read > TEXTS / 50 && read < TEXTS * 9 / 10, "some texts are read and some are not");
+    assert_eq(wrong, 0, "and what is read comes back");
+    assert(xrmdir(name) == 0, "no file is left");
+    assert_eq(fl_live_count(), live, "and all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

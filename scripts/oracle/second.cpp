@@ -662,6 +662,23 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         Q x = Q(1000 * a[0].i) / Q(a[1].i), low = floor(x), up = x - low, down = low + 1 - x;
         out(up < down ? low : Q(low + 1));
     }},
+    {"profiler.slow", [](const Args &a, Out &out) {
+        long n = 0;                                  // a whole number is above the limit when it is above its whole part
+        for (size_t k = 1; k < a.size(); k++) n += Q(a[k].i) >= floor(a[0].q * 1000000) + 1;
+        out.i(n);
+    }},
+    {"profiler.overlay", [](const Args &a, Out &out) {
+        // The largest number of units that is not past the value and half a unit, found bit by bit from the top.
+        Q n = long(a.size()), sum = 0, worst = 0;
+        for (auto &x : a) { sum += Q(x.i); worst = most(worst, Q(x.i)); }
+        auto units = [](const Q &x, const Q &of) {   // x / of
+            Q u = 0;
+            for (Q bit = Q(1L << 62); bit >= 1; bit /= 2) if ((u + bit - Q(1, 2)) * of <= x) u += bit;
+            return u;
+        };
+        out(sum == 0 ? Q(0) : units(n * 1000000000, sum)); out(units(sum, n * 10000)); out(units(worst, Q(10000)));
+        out(Q(sum / n));
+    }},
     {"fluid.emit", [](const Args &a, Out &out) {
         // By the end of each tick as many are out as the whole part of rate · time; the limit cuts what a tick gives.
         Q sum = 0, before = 0, last = 0, total = 0;

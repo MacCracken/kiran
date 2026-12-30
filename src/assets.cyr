@@ -1,0 +1,310 @@
+# assets.cyr — the files that a game uses: a number for each, what kind it is, how large, and whether it has changed.
+#
+#     var brick = kiran_assets_register_auto(&assets, "textures/brick.png", &err)?;
+#     ...
+#     var changed = kiran_assets_poll(&assets);              # now and then: a vec of their numbers
+#
+# A path is kept in its plain form: `textures/./brick.png` and `textures//brick.png` are the file textures/brick.png.
+
+# What a file is. As JSON it is its name, `"Texture"`.
+# rust src/asset.rs: AssetType, AssetType::json
+#derive(Serialize, names = "Texture, Sound, Scene, Shader, Model, Script, Other")
+enum KiranAssetKind {
+    KIRAN_ASSET_TEXTURE = 1;
+    KIRAN_ASSET_SOUND = 2;
+    KIRAN_ASSET_SCENE = 3;
+    KIRAN_ASSET_SHADER = 4;
+    KIRAN_ASSET_MODEL = 5;
+    KIRAN_ASSET_SCRIPT = 6;
+    KIRAN_ASSET_OTHER = 7;
+}
+
+# The number that no asset has. Those of assets begin with 1, and are never used again. As JSON it is a number.
+# rust src/asset.rs: AssetHandle, AssetHandle::json, AssetHandle::NONE, AssetHandle::is_valid
+const KIRAN_NO_ASSET = 0;
+
+# An asset. To read: its number, its path, its kind, how many bytes its file had at the last look, 0 when it wasn't
+# there, and whether that look found it `changed`. `time` and `stamp` are what the file had then, or -1.
+# rust src/asset.rs: AssetEntry
+struct KiranAsset { handle; path: Str; kind: KiranAssetKind; size; changed; time; stamp; }
+
+# The assets. `list` is a vec of the KiranAsset by their numbers, `by_path` finds them, and `changed` is what the last
+# look returned, with room for all.
+# rust src/asset.rs: AssetRegistry
+struct KiranAssets { list; by_path; changed; }
+
+# An address as an asset.
+#inline
+fn _kiran_asset(p): *KiranAsset { return p; }
+
+# Begins without any. Returns 1, or 0 without memory.
+# rust src/asset.rs: AssetRegistry::new, AssetRegistry::default
+#must_use
+fn kiran_assets_init(r: *KiranAssets): i64 {
+    var a = fl_allocator();
+    r.list = vec_with_capacity_a(a, 0);
+    r.by_path = map_new_str_a(a);
+    r.changed = vec_with_capacity_a(a, 0);
+    if (r.list != 0 && r.by_path != 0 && r.changed != 0) { return 1; }
+    kiran_assets_drop(r);
+    return 0;
+}
+
+# Gives the memory back.
+fn kiran_assets_drop(r: *KiranAssets): i64 {
+    if (r.list != 0) {
+        for (var i = 0; i < vec_len(r.list); i += 1) { _kiran_asset_free(_kiran_asset(vec_get(r.list, i))); }
+    }
+    vec_free_a(fl_allocator(), r.list);
+    vec_free_a(fl_allocator(), r.changed);
+    if (r.by_path != 0) { _kiran_map_free(r.by_path); }
+    r.list = 0;
+    r.changed = 0;
+    r.by_path = 0;
+    return 0;
+}
+
+# Gives one back.
+fn _kiran_asset_free(one: *KiranAsset): i64 {
+    _kiran_text_free(one.path);
+    return fl_free(one);
+}
+
+# They can be a resource of the world.
+impl KiranComponent for KiranAssets {
+    # Their name.
+    fn component_name(self): cstring { return "KiranAssets"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_assets_drop; }
+}
+
+# ── kinds ────────────────────
+
+# Whether the `n` bytes at p are this text, whose letters are small, if capitals count as small.
+#must_use
+fn _kiran_is_word(p, n, want: cstring): i64 {
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(p + i);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        if (c != load8(want + i)) { return 0; }            # also at its end
+    }
+    return load8(want + n) == 0;
+}
+
+# The kind of a file by what stands behind the last point of its name, `n` bytes at p.
+#must_use
+fn _kiran_asset_kind(p, n): i64 {
+    if (_kiran_is_word(p, n, "png") | _kiran_is_word(p, n, "jpg") | _kiran_is_word(p, n, "jpeg")
+        | _kiran_is_word(p, n, "bmp") | _kiran_is_word(p, n, "tga")) {
+        return KIRAN_ASSET_TEXTURE;
+    }
+    if (_kiran_is_word(p, n, "wav") | _kiran_is_word(p, n, "ogg") | _kiran_is_word(p, n, "mp3")
+        | _kiran_is_word(p, n, "flac")) {
+        return KIRAN_ASSET_SOUND;
+    }
+    if (_kiran_is_word(p, n, "cyml") | _kiran_is_word(p, n, "toml")) { return KIRAN_ASSET_SCENE; }
+    if (_kiran_is_word(p, n, "wgsl") | _kiran_is_word(p, n, "glsl") | _kiran_is_word(p, n, "hlsl")) {
+        return KIRAN_ASSET_SHADER;
+    }
+    if (_kiran_is_word(p, n, "gltf") | _kiran_is_word(p, n, "glb") | _kiran_is_word(p, n, "obj")
+        | _kiran_is_word(p, n, "fbx")) {
+        return KIRAN_ASSET_MODEL;
+    }
+    if (_kiran_is_word(p, n, "wasm")) { return KIRAN_ASSET_SCRIPT; }
+    return KIRAN_ASSET_OTHER;
+}
+
+# The kind of a file by the ending of its name, "png" or "PNG", without the point. A scene is a CYML or a TOML file
+# (ADR 010). KIRAN_ASSET_OTHER for one that is not known.
+# rust src/asset.rs: AssetType::from_extension
+#must_use
+fn kiran_asset_kind_of(ending: cstring): i64 { return _kiran_asset_kind(ending, strlen(ending)); }
+
+# The same for a whole path. A name that only begins with a point, like .gitignore, has no ending.
+#must_use
+fn kiran_asset_kind_of_path(path: cstring): i64 {
+    var n = strlen(path);
+    var end = n;
+    while (end > 0 && _kiran_is_slash(load8(path + end - 1)) == 1) { end = end - 1; }
+    for (var i = end - 1; i > 0 && _kiran_is_slash(load8(path + i)) == 0; i = i - 1) {
+        if (load8(path + i) != 46) { continue; }
+        if (_kiran_is_slash(load8(path + i - 1)) == 1) { break; }
+        return _kiran_asset_kind(path + i + 1, end - i - 1);
+    }
+    return KIRAN_ASSET_OTHER;
+}
+
+# ── who there is ────────────────────
+
+# The plain form of a path into the _KIRAN_PATH bytes at `to`: without `.` between two slashes, with one slash where
+# there are several and none behind, and `/` on Windows as well. Returns how many bytes it has, or -1 when it is longer.
+#must_use
+fn _kiran_path_plain(path: cstring, to): i64 {
+    var n = strlen(path);
+    if (n >= _KIRAN_PATH) { return -1; }
+    var root = _kiran_path_root(path, n);
+    var out = 0;
+    # `C:` and the one slash behind it, or only the slash.
+    for (var i = 0; i < root; i += 1) {
+        if (_kiran_is_slash(load8(path + i)) == 1) {
+            store8(to + out, 47);
+            out = out + 1;
+            break;
+        }
+        store8(to + out, load8(path + i));
+        out = out + 1;
+    }
+    var begins = out;
+    var from = root;
+    for (var i = root; i <= n; i += 1) {
+        if (i < n && _kiran_is_slash(load8(path + i)) == 0) { continue; }
+        var long = i - from;
+        if (long > 0 && (long > 1 || load8(path + from) != 46)) {
+            if (out > begins) {
+                store8(to + out, 47);
+                out = out + 1;
+            }
+            memcpy(to + out, path + from, long);
+            out = out + long;
+        }
+        from = i + 1;
+    }
+    if (out == 0) {                                        # the working directory
+        store8(to, 46);
+        out = 1;
+    }
+    store8(to + out, 0);
+    return out;
+}
+
+# The asset of this path, or 0.
+#must_use
+fn _kiran_assets_find(r: *KiranAssets, path: cstring): *KiranAsset {
+    var plain: u8[_KIRAN_PATH];
+    var n = _kiran_path_plain(path, &plain);
+    if (n < 0) { return _kiran_asset(0); }
+    var name = Str { &plain, n };
+    return _kiran_asset(map_get(r.by_path, &name));
+}
+
+# Gives a file a number and looks after it from now on, also when it isn't there yet: `Ok` with the number, the same as
+# before for a file that has one. The path has to stay in the working directory (kiran_asset_path_check). `Err` if not,
+# without memory, or for a kind that there isn't.
+# rust src/asset.rs: AssetRegistry::register
+fn kiran_assets_register(r: *KiranAssets, path: cstring, kind, err: *KiranError): Result {
+    if (kind < KIRAN_ASSET_TEXTURE || kind > KIRAN_ASSET_OTHER) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such kind of asset: ", kind);
+    }
+    var given = Str { path, strlen(path) };
+    kiran_asset_path_check(&given, err)?;
+    var plain: u8[_KIRAN_PATH];
+    var name = Str { &plain, _kiran_path_plain(path, &plain) };
+    var one: *KiranAsset = _kiran_asset(map_get(r.by_path, &name));
+    if (one != 0) { return Ok(one.handle); }
+    var a = fl_allocator();
+    if (vec_reserve_a(a, r.list, 1) < 0) { return _kiran_fail_memory(err); }
+    var more = vec_len(r.list) + 1 - vec_len(r.changed);
+    if (vec_reserve_a(a, r.changed, more) < 0) { return _kiran_fail_memory(err); }
+    one = _kiran_asset(fl_alloc(sizeof(KiranAsset)));
+    if (one == 0) { return _kiran_fail_memory(err); }
+    one.path = _kiran_text_copy(&name);
+    if (one.path == 0 || map_set_a(a, r.by_path, one.path, one) < 0) {
+        _kiran_asset_free(one);
+        return _kiran_fail_memory(err);
+    }
+    vec_push(r.list, one);
+    one.handle = vec_len(r.list);
+    one.kind = kind;
+    one.changed = 0;
+    var stamp: i64[2];
+    stamp[0] = -1;
+    stamp[1] = -1;
+    one.size = 0;
+    if (_kiran_file_stamp(_kiran_text_c(one.path), &stamp) == 1) { one.size = stamp[1]; }
+    one.time = stamp[0];
+    one.stamp = stamp[1];
+    return Ok(one.handle);
+}
+
+# The same, with the kind that the ending of the name says.
+# rust src/asset.rs: AssetRegistry::register_auto
+fn kiran_assets_register_auto(r: *KiranAssets, path: cstring, err: *KiranError): Result {
+    return kiran_assets_register(r, path, kiran_asset_kind_of_path(path), err);
+}
+
+# The number of the file at `path`, or KIRAN_NO_ASSET.
+# rust src/asset.rs: AssetRegistry::handle_for
+#must_use
+fn kiran_assets_find(r: *KiranAssets, path: cstring): i64 {
+    var one: *KiranAsset = _kiran_assets_find(r, path);
+    if (one == 0) { return KIRAN_NO_ASSET; }
+    return one.handle;
+}
+
+# The asset with this number, or 0. It stays where it is.
+# rust src/asset.rs: AssetRegistry::get, AssetRegistry::path_for
+#must_use
+fn kiran_asset(r: *KiranAssets, handle): *KiranAsset {
+    if (handle < 1 || handle > vec_len(r.list)) { return _kiran_asset(0); }
+    return _kiran_asset(vec_get(r.list, handle - 1));
+}
+
+# How many there are.
+# rust src/asset.rs: AssetRegistry::count
+#must_use
+fn kiran_assets_count(r: *KiranAssets): i64 { return vec_len(r.list); }
+
+# The number of the next asset of this kind behind number `after`, or KIRAN_NO_ASSET when there is none:
+#
+#     for (var h = kiran_assets_next(r, kind, 0); h != 0; h = kiran_assets_next(r, kind, h)) { ... }
+# rust src/asset.rs: AssetRegistry::assets_of_type
+#must_use
+fn kiran_assets_next(r: *KiranAssets, kind, after): i64 {
+    if (after < 0) { after = 0; }
+    for (var i = after; i < vec_len(r.list); i += 1) {
+        if (_kiran_asset(vec_get(r.list, i)).kind == kind) { return i + 1; }
+    }
+    return KIRAN_NO_ASSET;
+}
+
+# How many bytes all of them have together.
+# rust src/asset.rs: AssetRegistry::total_size_bytes
+#must_use
+fn kiran_assets_size(r: *KiranAssets): i64 {
+    var sum = 0;
+    for (var i = 0; i < vec_len(r.list); i += 1) { sum = sum + _kiran_asset(vec_get(r.list, i)).size; }
+    return sum;
+}
+
+# ── what has changed ────────────────────
+
+# Looks at all of them. Returns a vec with the numbers of those that have changed since the last look, in their order,
+# and of those that are there for the first time (C35). A file has changed when its time or its size is another one;
+# one that is gone is passed over until it is back. The vec is the registry's, and good until the next look or the next
+# file. It needs no memory.
+# rust src/asset.rs: AssetRegistry::poll_changes
+fn kiran_assets_poll(r: *KiranAssets): i64 {
+    vec_truncate(r.changed, 0);
+    for (var i = 0; i < vec_len(r.list); i += 1) {
+        var one: *KiranAsset = _kiran_asset(vec_get(r.list, i));
+        var stamp: i64[2];
+        one.changed = 0;
+        if (_kiran_file_stamp(_kiran_text_c(one.path), &stamp) == 0) { continue; }
+        if (stamp[0] == one.time && stamp[1] == one.stamp) { continue; }
+        one.time = stamp[0];
+        one.stamp = stamp[1];
+        one.size = stamp[1];
+        one.changed = 1;
+        vec_push(r.changed, one.handle);                   # there is room for it
+    }
+    return r.changed;
+}
+
+# Whether the last look found it changed.
+# rust src/asset.rs: AssetRegistry::is_dirty
+#must_use
+fn kiran_asset_is_changed(r: *KiranAssets, handle): i64 {
+    var one: *KiranAsset = kiran_asset(r, handle);
+    if (one == 0) { return 0; }
+    return one.changed;
+}

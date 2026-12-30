@@ -1,0 +1,40 @@
+# loader.tcyr — what is told of files that are asked for and read.
+
+var line: u8[1024];
+var level_of = 0;
+var told = 0;
+
+# Keeps what sakshi would write.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    memcpy(&line, msg, msg_len);
+    store8(&line + msg_len, 0);
+    level_of = level;
+    told = told + 1;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_TRACE);
+    test_group("files");
+    var l: KiranLoader;
+    kiran_loader_init(&l);
+    kiran_loader_add(&l, 7, "VERSION");
+    assert_streq(&line, "kiran::asset: a file is asked for asset=7 path=VERSION", "one that is wanted");
+    assert(told == 1 && level_of == SK_DEBUG, "quietly");
+    kiran_loader_poll(&l, 1);
+    assert_streq(&line, "kiran::asset: a file is read asset=7 path=VERSION bytes=6", "one that is there");
+    assert(told == 2 && level_of == SK_INFO, "once");
+    kiran_loader_add(&l, 8, "not/there.png");
+    kiran_loader_poll(&l, 1);
+    assert_streq(&line, "kiran::asset: there is no such file: not/there.png asset=8", "and one that isn't, with why");
+    assert(told == 4 && level_of == SK_WARN, "louder");
+    kiran_loader_drop(&l);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

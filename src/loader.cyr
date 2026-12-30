@@ -1,0 +1,190 @@
+# loader.cyr — files that are read a few in each frame, so that a game with many of them doesn't stand still.
+#
+#     kiran_loader_add(&loader, brick, "textures/brick.png");
+#     ...
+#     kiran_loader_poll(&loader, 2);                         # in each frame: reads two at most
+#     for (var one = kiran_loader_take(&loader); one != 0; one = kiran_loader_take(&loader)) {
+#         if (one.status == KIRAN_LOAD_READY) { ... }        # one.data, one.size
+#         kiran_load_free(one);
+#     }
+#
+# Each file is read whole, and by the thread that asks: one that is large takes its time.
+
+# How many bytes a file may have: 256 MiB.
+const KIRAN_ASSET_MOST = 0x10000000;
+
+# How far a file is.
+# rust src/asset.rs: LoadStatus
+enum KiranLoadStatus {
+    KIRAN_LOAD_PENDING = 1;
+    # Being read. Nobody sees this as long as a file is read by the thread that asks.
+    KIRAN_LOAD_LOADING = 2;
+    KIRAN_LOAD_READY = 3;
+    KIRAN_LOAD_FAILED = 4;
+}
+
+# A file that is wanted: the number of its asset, or whatever else the game knows it by, and its path. Once it is
+# KIRAN_LOAD_READY its `size` bytes are at `data`, and when it has KIRAN_LOAD_FAILED `error` says why, see
+# kiran_load_error. `next` is the loader's.
+# rust src/asset.rs: AsyncLoadRequest
+struct KiranLoad { handle; path: Str; status: KiranLoadStatus; data; size; next; error: KiranError; }
+
+# Files that are wanted, from `first` to `last`, and those that are done, in the order in which they were asked for.
+# rust src/asset.rs: AsyncAssetLoader
+struct KiranLoader { first; last; pending; done_first; done_last; done; }
+
+# An address as such a file.
+#inline
+fn _kiran_load(p): *KiranLoad { return p; }
+
+# Why it failed, to write into and to read.
+#must_use
+#inline
+fn _kiran_load_error(one: *KiranLoad): *KiranError {
+    var p = one;
+    return p + offsetof(KiranLoad, error);
+}
+
+# Begins without any.
+# rust src/asset.rs: AsyncAssetLoader::new, AsyncAssetLoader::default
+fn kiran_loader_init(l: *KiranLoader): i64 { return memset(l, 0, sizeof(KiranLoader)); }
+
+# Gives the memory back, also of what nobody has taken.
+fn kiran_loader_drop(l: *KiranLoader): i64 {
+    _kiran_loads_free(l.first);
+    _kiran_loads_free(l.done_first);
+    return kiran_loader_init(l);
+}
+
+# Gives this one back and all behind it.
+fn _kiran_loads_free(p): i64 {
+    while (p != 0) {
+        var next = _kiran_load(p).next;
+        kiran_load_free(_kiran_load(p));
+        p = next;
+    }
+    return 0;
+}
+
+# Gives back a file that was taken, with its bytes. Whoever wants to keep these sets `data` to 0, and calls fl_free for
+# them later.
+fn kiran_load_free(one: *KiranLoad): i64 {
+    _kiran_text_free(one.path);
+    fl_free(one.data);
+    return fl_free(one);
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranLoader {
+    # Its name.
+    fn component_name(self): cstring { return "KiranLoader"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_loader_drop; }
+}
+
+# Asks for the file at `path`. Returns 1, or 0 without memory. Whether the path is a right one is seen when it is read.
+# rust src/asset.rs: AsyncAssetLoader::load
+fn kiran_loader_add(l: *KiranLoader, handle, path: cstring): i64 {
+    var one: *KiranLoad = _kiran_load(fl_calloc(sizeof(KiranLoad)));
+    if (one == 0) { return 0; }
+    var name = Str { path, strlen(path) };
+    one.path = _kiran_text_copy(&name);
+    if (one.path == 0) {
+        fl_free(one);
+        return 0;
+    }
+    one.handle = handle;
+    one.status = KIRAN_LOAD_PENDING;
+    if (l.last == 0) { l.first = one; } else { _kiran_load(l.last).next = one; }
+    l.last = one;
+    l.pending = l.pending + 1;
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_DEBUG, "kiran::asset", "a file is asked for");
+    _kiran_event_int(&e, "asset", handle);
+    _kiran_event_bytes(&e, "path", path, strlen(path));
+    _kiran_event_end(&e);
+    #endif
+    return 1;
+}
+
+# Reads one.
+fn _kiran_load_read(one: *KiranLoad): i64 {
+    var err: *KiranError = _kiran_load_error(one);
+    var size: i64[1];
+    # Here and not when it was asked for: a link may have come in between.
+    var t, v = kiran_asset_path_check(one.path, err);
+    if (t == Ok) { t, v = _kiran_file_read(_kiran_text_c(one.path), KIRAN_ASSET_MOST, &size, err); }
+    if (t == Ok) {
+        one.data = v;
+        one.size = size[0];
+        one.status = KIRAN_LOAD_READY;
+    } else { one.status = KIRAN_LOAD_FAILED; }
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    if (t == Ok) { _kiran_event(&e, SK_INFO, "kiran::asset", "a file is read"); }
+    else { _kiran_event(&e, SK_WARN, "kiran::asset", kiran_error_text(err)); }
+    _kiran_event_int(&e, "asset", one.handle);
+    if (t == Ok) {
+        _kiran_event_bytes(&e, "path", str_data(one.path), str_len(one.path));
+        _kiran_event_int(&e, "bytes", one.size);
+    }
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Reads the next files, `most` at most, in the order in which they were asked for. A path that leads out of the working
+# directory fails, and so does what is no ordinary file, or has more than KIRAN_ASSET_MOST bytes. Returns how many are
+# done by this, read or failed.
+# rust src/asset.rs: AsyncAssetLoader::poll
+fn kiran_loader_poll(l: *KiranLoader, most): i64 {
+    var n = 0;
+    while (n < most && l.first != 0) {
+        var one: *KiranLoad = _kiran_load(l.first);
+        l.first = one.next;
+        if (l.first == 0) { l.last = 0; }
+        one.next = 0;
+        _kiran_load_read(one);
+        if (l.done_last == 0) { l.done_first = one; } else { _kiran_load(l.done_last).next = one; }
+        l.done_last = one;
+        n = n + 1;
+    }
+    l.pending = l.pending - n;
+    l.done = l.done + n;
+    return n;
+}
+
+# Takes the next file that is done, for kiran_load_free, or 0.
+# rust src/asset.rs: AsyncAssetLoader::drain_completed
+#must_use
+fn kiran_loader_take(l: *KiranLoader): *KiranLoad {
+    var one: *KiranLoad = _kiran_load(l.done_first);
+    if (one == 0) { return one; }
+    l.done_first = one.next;
+    if (l.done_first == 0) { l.done_last = 0; }
+    l.done = l.done - 1;
+    return one;
+}
+
+# Why a file couldn't be read: `there is no such file: textures/brik.png`. "" for one that could.
+#must_use
+fn kiran_load_error(one: *KiranLoad): cstring {
+    if (one.status != KIRAN_LOAD_FAILED) { return ""; }
+    return kiran_error_text(_kiran_load_error(one));
+}
+
+# How many files are still to be read.
+# rust src/asset.rs: AsyncAssetLoader::pending_count
+#must_use
+fn kiran_loader_pending(l: *KiranLoader): i64 { return l.pending; }
+
+# How many are done and wait to be taken.
+# rust src/asset.rs: AsyncAssetLoader::completed_count
+#must_use
+fn kiran_loader_done(l: *KiranLoader): i64 { return l.done; }
+
+# Whether there are any still to be read.
+# rust src/asset.rs: AsyncAssetLoader::is_busy
+#must_use
+fn kiran_loader_is_busy(l: *KiranLoader): i64 { return l.pending > 0; }

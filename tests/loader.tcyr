@@ -1,0 +1,181 @@
+# loader.tcyr — files that are read a few at a time: in which order, what fails and why, and who owns the bytes. Files
+# are made in a folder of the test's own below build/, and taken away again.
+
+var l: *KiranLoader = 0;
+var top: cstring = "";                                     # that folder: build/loader-123
+
+# A path in the test's folder.
+fn in_top(name: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, top);
+    str_builder_add_cstr(sb, "/");
+    str_builder_add_cstr(sb, name);
+    return str_cstr(str_builder_build(sb));
+}
+# Writes a file.
+fn write(path: cstring, text: cstring): i64 { return file_write_all(path, text, strlen(text)); }
+# Whether the next file that is done is this one, with these bytes, or fails with these words; and gives it back.
+fn next_is(handle, status, text: cstring): i64 {
+    var one: *KiranLoad = kiran_loader_take(l);
+    if (one == 0) { return 0; }
+    var right = one.handle == handle && one.status == status;
+    if (status == KIRAN_LOAD_READY) {
+        right = right && one.size == strlen(text) && memeq(one.data, text, one.size) == 1
+        && streq(kiran_load_error(one), "") == 1;
+    } else {
+        right = right && one.data == 0 && one.size == 0 && streq(kiran_load_error(one), text) == 1;
+        if (right == 0) { println(kiran_load_error(one)); }
+    }
+    kiran_load_free(one);
+    return right;
+}
+
+# rust src/asset.rs: async_loader_new, async_loader_queue, async_loader_poll_missing_file, async_loader_poll_limit
+# rust src/asset.rs: async_loader_drain_clears, load_status_variants
+fn test_queue() {
+    test_group("the queue");
+    assert(kiran_loader_pending(l) == 0 && kiran_loader_done(l) == 0 && kiran_loader_is_busy(l) == 0, "nothing to do");
+    assert(kiran_loader_poll(l, 10) == 0 && kiran_loader_take(l) == 0, "nothing is done");
+    assert(kiran_loader_add(l, 1, "/nonexistent/path/file.png") == 1, "one is wanted");
+    assert(kiran_loader_pending(l) == 1 && kiran_loader_is_busy(l) == 1 && kiran_loader_take(l) == 0,
+      "and not read yet");
+    assert(_kiran_load(l.first).status == KIRAN_LOAD_PENDING, "but remembered");
+    assert(kiran_loader_poll(l, 0) == 0 && kiran_loader_poll(l, -3) == 0 && kiran_loader_pending(l) == 1,
+      "none at once");
+    assert(kiran_loader_poll(l, 10) == 1 && kiran_loader_pending(l) == 0 && kiran_loader_done(l) == 1,
+      "then it is done");
+    assert(kiran_loader_is_busy(l) == 0, "and there is no more to do");
+    var why = "this path leads out of the working directory: /nonexistent/path/file.png";
+    assert(next_is(1, KIRAN_LOAD_FAILED, why) == 1, "it says why it failed");
+    assert(kiran_loader_done(l) == 0 && kiran_loader_take(l) == 0, "and is taken once");
+    var right = 1;
+    for (var i = 0; i < 5; i += 1) { right = right & kiran_loader_add(l, i + 1, "not/there.png"); }
+    assert(right == 1 && kiran_loader_poll(l, 2) == 2, "two of five");
+    assert(kiran_loader_done(l) == 2 && kiran_loader_pending(l) == 3, "three are left");
+    why = "there is no such file: not/there.png";
+    assert(next_is(1, KIRAN_LOAD_FAILED, why) == 1 && next_is(2, KIRAN_LOAD_FAILED, why) == 1, "in their order");
+    assert(kiran_loader_take(l) == 0 && kiran_loader_poll(l, 2) == 2 && kiran_loader_add(l, 6, "not/there.png") == 1,
+      "one comes in between");
+    assert(kiran_loader_poll(l, 9) == 2 && next_is(3, KIRAN_LOAD_FAILED, why) == 1, "the first");
+    assert(next_is(4, KIRAN_LOAD_FAILED, why) == 1 && next_is(5, KIRAN_LOAD_FAILED, why) == 1, "and the others");
+    assert(next_is(6, KIRAN_LOAD_FAILED, why) == 1 && kiran_loader_take(l) == 0, "and it is the last");
+    return 0;
+}
+
+# rust src/asset.rs: loader_keeps_order_and_checks_paths
+fn test_files() {
+    test_group("files");
+    var a = in_top("a.txt");
+    var b = in_top("b.txt");
+    write(a, "the first");
+    write(b, "");
+    kiran_loader_add(l, 1, a);
+    kiran_loader_add(l, 2, "/etc/passwd");
+    kiran_loader_add(l, 3, top);
+    kiran_loader_add(l, 4, b);
+    kiran_loader_add(l, 5, "../a");
+    kiran_loader_add(l, 1, a);
+    assert(kiran_loader_poll(l, 1) == 1 && kiran_loader_poll(l, 10) == 5, "one and then all");
+    assert(next_is(1, KIRAN_LOAD_READY, "the first") == 1, "a file");
+    assert(next_is(2, KIRAN_LOAD_FAILED, "this path leads out of the working directory: /etc/passwd") == 1,
+      "one outside");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "this is a folder and no file: ");
+    str_builder_add_cstr(sb, top);
+    assert(next_is(3, KIRAN_LOAD_FAILED, str_cstr(str_builder_build(sb))) == 1, "a folder");
+    assert(next_is(4, KIRAN_LOAD_READY, "") == 1, "an empty file");
+    assert(next_is(5, KIRAN_LOAD_FAILED, "a path may not have .. in it: ../a") == 1, "one above");
+    # Whoever takes the bytes keeps them.
+    var one: *KiranLoad = kiran_loader_take(l);
+    var bytes = one.data;
+    one.data = 0;
+    kiran_load_free(one);
+    assert(memeq(bytes, "the first", 9) == 1, "the same one again, and its bytes stay");
+    fl_free(bytes);
+    # It is the file at the time when it is read.
+    kiran_loader_add(l, 7, a);
+    write(a, "by now");
+    kiran_loader_poll(l, 1);
+    assert(next_is(7, KIRAN_LOAD_READY, "by now") == 1, "as it is when it is read");
+    # And the path as well: a link that has come in between.
+    kiran_loader_add(l, 8, b);
+    xunlink(b);
+    if (xsymlink("/", b) == 0) {
+        kiran_loader_poll(l, 1);
+        one = kiran_loader_take(l);
+        assert(one.status == KIRAN_LOAD_FAILED && memeq(kiran_load_error(one), "this path leads out", 19) == 1,
+          "a link that leads out");
+        kiran_load_free(one);
+        if (xunlink(b) != 0) { xrmdir(b); }                # Windows has links to folders apart
+    }
+    # 256 MiB and a byte, most of which nobody has written.
+    var fd = file_open(b, O_WRONLY | O_CREAT | O_TRUNC, 0x180);
+    xlseek(fd, KIRAN_ASSET_MOST, 0);
+    file_write(fd, "x", 1);
+    file_close(fd);
+    kiran_loader_add(l, 9, b);
+    kiran_loader_poll(l, 1);
+    sb = str_builder_new();
+    str_builder_add_cstr(sb, "this file has more than 268435456 bytes: ");
+    str_builder_add_cstr(sb, b);
+    assert(next_is(9, KIRAN_LOAD_FAILED, str_cstr(str_builder_build(sb))) == 1, "one that is too large");
+    xunlink(a);
+    xunlink(b);
+    return 0;
+}
+
+# What nobody takes goes with the loader, and without memory it says so.
+fn test_memory() {
+    test_group("memory");
+    var a = in_top("a.txt");
+    write(a, "bytes");
+    fl_fail_after(0);
+    assert(kiran_loader_add(l, 1, a) == 0, "no room to remember it");
+    fl_fail_after(1);
+    assert(kiran_loader_add(l, 1, a) == 0 && kiran_loader_pending(l) == 0, "or its path");
+    fl_fail_after(-1);
+    kiran_loader_add(l, 1, a);
+    fl_fail_after(0);
+    kiran_loader_poll(l, 1);
+    fl_fail_after(-1);
+    assert(next_is(1, KIRAN_LOAD_FAILED, "out of memory") == 1, "or for its bytes");
+    kiran_loader_add(l, 1, a);
+    kiran_loader_add(l, 2, a);
+    kiran_loader_add(l, 3, a);
+    kiran_loader_poll(l, 2);
+    kiran_loader_drop(l);
+    assert(kiran_loader_pending(l) == 0 && kiran_loader_done(l) == 0 && kiran_loader_take(l) == 0, "nothing is left");
+    xunlink(a);
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    var own: KiranLoader;
+    kiran_loader_init(&own);
+    kiran_loader_add(&own, 1, "not/there");
+    var v = 0;
+    t, v = kiran_set_resource(w, &own, &err);
+    assert(t == Ok && kiran_loader_pending(kiran_resource<KiranLoader>(w)) == 1,
+      "as a resource it goes with the world");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    l = _kiran_as<KiranLoader>(alloc(sizeof(KiranLoader)));
+    kiran_loader_init(l);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/loader-");
+    str_builder_add_int(sb, sys_getpid());
+    top = str_cstr(str_builder_build(sb));
+    xmkdir_p(top, 0x1C0);
+    test_queue();
+    test_files();
+    test_memory();
+    assert(xrmdir(top) == 0, "nothing is left of the files");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

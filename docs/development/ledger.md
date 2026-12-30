@@ -18,7 +18,7 @@
 | 5.1, done | 33 of 33 | 46 of 46 |  |  | 1 of 1 |
 | 5.2, done | 39 of 39 | 49 of 49 |  |  |  |
 | 5.3, done | 22 of 22 | 32 of 32 |  |  |  |
-| 5.4 | 0 of 41 | 0 of 58 |  |  |  |
+| 5.4, done | 41 of 41 | 58 of 58 |  |  |  |
 | 5.5 | 0 of 25 |  |  |  |  |
 | 6.1 | 0 of 49 | 0 of 43 |  |  |  |
 | 6.2 | 0 of 2 |  |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 54 of 119 | 0 of 8 |  |
-| **All** | 341 of 751 | 364 of 897 | 54 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 57 of 119 | 0 of 8 |  |
+| **All** | 382 of 751 | 422 of 897 | 57 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -126,36 +126,36 @@
 | `src/archetype.rs` | `large_archetype_iteration` | 2.3 | `tests/archetypes.tcyr:350` |
 | `src/archetype.rs` | `reinsert_replaces_entity` | 2.3 | `tests/archetypes.tcyr:198` |
 | `src/archetype.rs` | `repeated_type_keeps_columns_aligned` | 2.3 | `tests/archetypes.tcyr:198` |
-| `src/asset.rs` | `asset_handle_none` | 5.4 |  |
-| `src/asset.rs` | `asset_type_from_extension` | 5.4 |  |
-| `src/asset.rs` | `registry_register` | 5.4 |  |
-| `src/asset.rs` | `registry_register_auto` | 5.4 |  |
-| `src/asset.rs` | `registry_duplicate_returns_same_handle` | 5.4 |  |
-| `src/asset.rs` | `registry_handle_for` | 5.4 |  |
-| `src/asset.rs` | `registry_path_for` | 5.4 |  |
-| `src/asset.rs` | `registry_assets_of_type` | 5.4 |  |
-| `src/asset.rs` | `registry_poll_no_changes` | 5.4 |  |
-| `src/asset.rs` | `asset_handle_serde` | 5.4 |  |
-| `src/asset.rs` | `asset_type_serde` | 5.4 |  |
-| `src/asset.rs` | `async_loader_new` | 5.4 |  |
-| `src/asset.rs` | `async_loader_queue` | 5.4 |  |
-| `src/asset.rs` | `async_loader_poll_missing_file` | 5.4 |  |
-| `src/asset.rs` | `async_loader_poll_limit` | 5.4 |  |
-| `src/asset.rs` | `async_loader_drain_clears` | 5.4 |  |
-| `src/asset.rs` | `preprocess_pipeline_new` | 5.4 |  |
-| `src/asset.rs` | `preprocess_pipeline_add_steps` | 5.4 |  |
-| `src/asset.rs` | `preprocess_pipeline_steps_for` | 5.4 |  |
-| `src/asset.rs` | `preprocess_pipeline_process` | 5.4 |  |
-| `src/asset.rs` | `preprocess_pipeline_process_no_steps` | 5.4 |  |
-| `src/asset.rs` | `preprocess_pipeline_serde` | 5.4 |  |
-| `src/asset.rs` | `load_status_variants` | 5.4 |  |
-| `src/asset.rs` | `registry_as_world_resource` | 5.4 |  |
+| `src/asset.rs` | `asset_handle_none` | 5.4 | `tests/assets.tcyr:83` |
+| `src/asset.rs` | `asset_type_from_extension` | 5.4 | `tests/assets.tcyr:45` |
+| `src/asset.rs` | `registry_register` | 5.4 | `tests/assets.tcyr:83` |
+| `src/asset.rs` | `registry_register_auto` | 5.4 | `tests/assets.tcyr:83` |
+| `src/asset.rs` | `registry_duplicate_returns_same_handle` | 5.4 | `tests/assets.tcyr:84` |
+| `src/asset.rs` | `registry_handle_for` | 5.4 | `tests/assets.tcyr:85` |
+| `src/asset.rs` | `registry_path_for` | 5.4 | `tests/assets.tcyr:85` |
+| `src/asset.rs` | `registry_assets_of_type` | 5.4 | `tests/assets.tcyr:85` |
+| `src/asset.rs` | `registry_poll_no_changes` | 5.4 | `tests/assets.tcyr:85` |
+| `src/asset.rs` | `asset_handle_serde` | 5.4 | `tests/assets.tcyr:200` |
+| `src/asset.rs` | `asset_type_serde` | 5.4 | `tests/assets.tcyr:200` |
+| `src/asset.rs` | `async_loader_new` | 5.4 | `tests/loader.tcyr:33` |
+| `src/asset.rs` | `async_loader_queue` | 5.4 | `tests/loader.tcyr:33` |
+| `src/asset.rs` | `async_loader_poll_missing_file` | 5.4 | `tests/loader.tcyr:33` |
+| `src/asset.rs` | `async_loader_poll_limit` | 5.4 | `tests/loader.tcyr:33` |
+| `src/asset.rs` | `async_loader_drain_clears` | 5.4 | `tests/loader.tcyr:34` |
+| `src/asset.rs` | `preprocess_pipeline_new` | 5.4 | `tests/preprocess.tcyr:42` |
+| `src/asset.rs` | `preprocess_pipeline_add_steps` | 5.4 | `tests/preprocess.tcyr:42` |
+| `src/asset.rs` | `preprocess_pipeline_steps_for` | 5.4 | `tests/preprocess.tcyr:42` |
+| `src/asset.rs` | `preprocess_pipeline_process` | 5.4 | `tests/preprocess.tcyr:76` |
+| `src/asset.rs` | `preprocess_pipeline_process_no_steps` | 5.4 | `tests/preprocess.tcyr:76` |
+| `src/asset.rs` | `preprocess_pipeline_serde` | 5.4 | `tests/preprocess.tcyr:105` |
+| `src/asset.rs` | `load_status_variants` | 5.4 | `tests/loader.tcyr:34` |
+| `src/asset.rs` | `registry_as_world_resource` | 5.4 | `tests/assets.tcyr:268` |
 | `src/asset.rs` | `paths_outside_cwd_are_rejected` | 4.2 | `tests/files.tcyr:66` |
 | `src/asset.rs` | `links_out_of_cwd_are_rejected` | 4.2 | `tests/files.tcyr:139` |
-| `src/asset.rs` | `loader_keeps_order_and_checks_paths` | 5.4 |  |
+| `src/asset.rs` | `loader_keeps_order_and_checks_paths` | 5.4 | `tests/loader.tcyr:65` |
 | `src/asset.rs` | `read_limit_is_exact` | 4.2 | `tests/files.tcyr:236` |
-| `src/asset.rs` | `registry_updates_size_of_changed_file` | 5.4 |  |
-| `src/asset.rs` | `doc 176` | 5.4 |  |
+| `src/asset.rs` | `registry_updates_size_of_changed_file` | 5.4 | `tests/assets.tcyr:164` |
+| `src/asset.rs` | `doc 176` | 5.4 | `tests/assets.tcyr:85` |
 | `src/astronomy.rs` | `celestial_circular` | 10.4 |  |
 | `src/astronomy.rs` | `celestial_elliptical` | 10.4 |  |
 | `src/astronomy.rs` | `weather_standard` | 10.4 |  |
@@ -500,20 +500,20 @@
 | `src/pool.rs` | `pool_as_world_resource` | 3.1 | `tests/pool.tcyr:170` |
 | `src/pool.rs` | `arena_as_world_resource` | 3.1 | `tests/frame_memory.tcyr:57` |
 | `src/pool.rs` | `doc 208` | 3.1 | `tests/floats.tcyr:55` |
-| `src/profiler.rs` | `profiler_default` | 5.4 |  |
-| `src/profiler.rs` | `profiler_frame_lifecycle` | 5.4 |  |
-| `src/profiler.rs` | `profiler_time_system` | 5.4 |  |
-| `src/profiler.rs` | `profiler_average_fps` | 5.4 |  |
-| `src/profiler.rs` | `profiler_slow_frame_detection` | 5.4 |  |
-| `src/profiler.rs` | `profiler_no_slow_frames` | 5.4 |  |
-| `src/profiler.rs` | `profiler_worst_frame` | 5.4 |  |
-| `src/profiler.rs` | `profiler_system_averages` | 5.4 |  |
-| `src/profiler.rs` | `profiler_history_wraps` | 5.4 |  |
-| `src/profiler.rs` | `profiler_accepts_odd_settings` | 5.4 |  |
-| `src/profiler.rs` | `end_without_begin_is_not_a_frame` | 5.4 |  |
-| `src/profiler.rs` | `profiler_as_world_resource` | 5.4 |  |
-| `src/profiler.rs` | `overlay_text_basic` | 5.4 |  |
-| `src/profiler.rs` | `overlay_text_empty` | 5.4 |  |
+| `src/profiler.rs` | `profiler_default` | 5.4 | `tests/profiler.tcyr:31` |
+| `src/profiler.rs` | `profiler_frame_lifecycle` | 5.4 | `tests/profiler.tcyr:47` |
+| `src/profiler.rs` | `profiler_time_system` | 5.4 | `tests/profiler.tcyr:47` |
+| `src/profiler.rs` | `profiler_average_fps` | 5.4 | `tests/profiler.tcyr:47` |
+| `src/profiler.rs` | `profiler_slow_frame_detection` | 5.4 | `tests/profiler.tcyr:48` |
+| `src/profiler.rs` | `profiler_no_slow_frames` | 5.4 | `tests/profiler.tcyr:48` |
+| `src/profiler.rs` | `profiler_worst_frame` | 5.4 | `tests/profiler.tcyr:48` |
+| `src/profiler.rs` | `profiler_system_averages` | 5.4 | `tests/profiler.tcyr:135` |
+| `src/profiler.rs` | `profiler_history_wraps` | 5.4 | `tests/profiler.tcyr:71` |
+| `src/profiler.rs` | `profiler_accepts_odd_settings` | 5.4 | `tests/profiler.tcyr:71` |
+| `src/profiler.rs` | `end_without_begin_is_not_a_frame` | 5.4 | `tests/profiler.tcyr:31` |
+| `src/profiler.rs` | `profiler_as_world_resource` | 5.4 | `tests/profiler.tcyr:257` |
+| `src/profiler.rs` | `overlay_text_basic` | 5.4 | `tests/profiler.tcyr:194` |
+| `src/profiler.rs` | `overlay_text_empty` | 5.4 | `tests/profiler.tcyr:31` |
 | `src/reload.rs` | `file_watcher_basics` | 4.3 | `tests/watch.tcyr:38` |
 | `src/reload.rs` | `file_watcher_poll_no_changes` | 4.3 | `tests/watch.tcyr:38` |
 | `src/reload.rs` | `scene_reloader_new` | 4.3 | `tests/reload.tcyr:62` |
@@ -914,48 +914,48 @@
 | `src/archetype.rs` | `ArchetypeStore::archetype_count` | 2.3 | `src/archetypes.cyr:325` |
 | `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | 2.3 | `src/archetypes.cyr:337` |
 | `src/asset.rs` | `validate_asset_path` | 4.2 | `src/files.cyr:147` |
-| `src/asset.rs` | `AssetHandle` | 5.4 |  |
-| `src/asset.rs` | `AssetHandle::json` | 5.4 |  |
-| `src/asset.rs` | `AssetHandle::NONE` | 5.4 |  |
-| `src/asset.rs` | `AssetHandle::is_valid` | 5.4 |  |
-| `src/asset.rs` | `AssetEntry` | 5.4 |  |
-| `src/asset.rs` | `AssetType` | 5.4 |  |
-| `src/asset.rs` | `AssetType::json` | 5.4 |  |
-| `src/asset.rs` | `AssetType::from_extension` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::new` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::register` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::register_auto` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::handle_for` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::get` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::path_for` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::count` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::poll_changes` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::is_dirty` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::total_size_bytes` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::assets_of_type` | 5.4 |  |
-| `src/asset.rs` | `AssetRegistry::default` | 5.4 |  |
-| `src/asset.rs` | `LoadStatus` | 5.4 |  |
-| `src/asset.rs` | `AsyncLoadRequest` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::default` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::new` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::load` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::poll` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::drain_completed` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::pending_count` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::completed_count` | 5.4 |  |
-| `src/asset.rs` | `AsyncAssetLoader::is_busy` | 5.4 |  |
-| `src/asset.rs` | `PreprocessStep` | 5.4 |  |
-| `src/asset.rs` | `PreprocessStep::json` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline::default` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline::json` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline::new` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline::add_step` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline::steps_for` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline::process` | 5.4 |  |
-| `src/asset.rs` | `PreprocessPipeline::step_count` | 5.4 |  |
+| `src/asset.rs` | `AssetHandle` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetHandle::json` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetHandle::NONE` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetHandle::is_valid` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetEntry` | 5.4 | `src/assets.cyr:28` |
+| `src/asset.rs` | `AssetType` | 5.4 | `src/assets.cyr:10` |
+| `src/asset.rs` | `AssetType::json` | 5.4 | `src/assets.cyr:10` |
+| `src/asset.rs` | `AssetType::from_extension` | 5.4 | `src/assets.cyr:119` |
+| `src/asset.rs` | `AssetRegistry` | 5.4 | `src/assets.cyr:33` |
+| `src/asset.rs` | `AssetRegistry::new` | 5.4 | `src/assets.cyr:41` |
+| `src/asset.rs` | `AssetRegistry::register` | 5.4 | `src/assets.cyr:193` |
+| `src/asset.rs` | `AssetRegistry::register_auto` | 5.4 | `src/assets.cyr:230` |
+| `src/asset.rs` | `AssetRegistry::handle_for` | 5.4 | `src/assets.cyr:236` |
+| `src/asset.rs` | `AssetRegistry::get` | 5.4 | `src/assets.cyr:245` |
+| `src/asset.rs` | `AssetRegistry::path_for` | 5.4 | `src/assets.cyr:245` |
+| `src/asset.rs` | `AssetRegistry::count` | 5.4 | `src/assets.cyr:253` |
+| `src/asset.rs` | `AssetRegistry::poll_changes` | 5.4 | `src/assets.cyr:285` |
+| `src/asset.rs` | `AssetRegistry::is_dirty` | 5.4 | `src/assets.cyr:304` |
+| `src/asset.rs` | `AssetRegistry::total_size_bytes` | 5.4 | `src/assets.cyr:271` |
+| `src/asset.rs` | `AssetRegistry::assets_of_type` | 5.4 | `src/assets.cyr:260` |
+| `src/asset.rs` | `AssetRegistry::default` | 5.4 | `src/assets.cyr:41` |
+| `src/asset.rs` | `LoadStatus` | 5.4 | `src/loader.cyr:17` |
+| `src/asset.rs` | `AsyncLoadRequest` | 5.4 | `src/loader.cyr:29` |
+| `src/asset.rs` | `AsyncAssetLoader` | 5.4 | `src/loader.cyr:33` |
+| `src/asset.rs` | `AsyncAssetLoader::default` | 5.4 | `src/loader.cyr:49` |
+| `src/asset.rs` | `AsyncAssetLoader::new` | 5.4 | `src/loader.cyr:49` |
+| `src/asset.rs` | `AsyncAssetLoader::load` | 5.4 | `src/loader.cyr:86` |
+| `src/asset.rs` | `AsyncAssetLoader::poll` | 5.4 | `src/loader.cyr:140` |
+| `src/asset.rs` | `AsyncAssetLoader::drain_completed` | 5.4 | `src/loader.cyr:159` |
+| `src/asset.rs` | `AsyncAssetLoader::pending_count` | 5.4 | `src/loader.cyr:178` |
+| `src/asset.rs` | `AsyncAssetLoader::completed_count` | 5.4 | `src/loader.cyr:183` |
+| `src/asset.rs` | `AsyncAssetLoader::is_busy` | 5.4 | `src/loader.cyr:188` |
+| `src/asset.rs` | `PreprocessStep` | 5.4 | `src/preprocess.cyr:22` |
+| `src/asset.rs` | `PreprocessStep::json` | 5.4 | `src/preprocess.cyr:22` |
+| `src/asset.rs` | `PreprocessPipeline` | 5.4 | `src/preprocess.cyr:42` |
+| `src/asset.rs` | `PreprocessPipeline::default` | 5.4 | `src/preprocess.cyr:87` |
+| `src/asset.rs` | `PreprocessPipeline::json` | 5.4 | `src/preprocess.cyr:42` |
+| `src/asset.rs` | `PreprocessPipeline::new` | 5.4 | `src/preprocess.cyr:87` |
+| `src/asset.rs` | `PreprocessPipeline::add_step` | 5.4 | `src/preprocess.cyr:96` |
+| `src/asset.rs` | `PreprocessPipeline::steps_for` | 5.4 | `src/preprocess.cyr:139` |
+| `src/asset.rs` | `PreprocessPipeline::process` | 5.4 | `src/preprocess.cyr:155` |
+| `src/asset.rs` | `PreprocessPipeline::step_count` | 5.4 | `src/preprocess.cyr:125` |
 | `src/astronomy.rs` | `CelestialBody` | 10.4 |  |
 | `src/astronomy.rs` | `CelestialBody::json` | 10.4 |  |
 | `src/astronomy.rs` | `CelestialBody::circular` | 10.4 |  |
@@ -1454,22 +1454,22 @@
 | `src/pool.rs` | `Soa3d::translate` | 3.1 | `src/floats.cyr:298` |
 | `src/pool.rs` | `Soa3d::add_velocities` | 3.1 | `src/floats.cyr:306` |
 | `src/pool.rs` | `Soa3d::clear` | 3.1 | `src/floats.cyr:314` |
-| `src/profiler.rs` | `SystemTiming` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::new` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::begin_frame` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::record_system` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::time_system` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::end_frame` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::average_frame_time` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::average_fps` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::worst_frame_time` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::system_averages` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::current_frame_timings` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::slow_threshold` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::slow_frame_percentage` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::overlay_text` | 5.4 |  |
-| `src/profiler.rs` | `FrameProfiler::default` | 5.4 |  |
+| `src/profiler.rs` | `SystemTiming` | 5.4 | `src/profiler.cyr:17` |
+| `src/profiler.rs` | `FrameProfiler` | 5.4 | `src/profiler.cyr:23` |
+| `src/profiler.rs` | `FrameProfiler::new` | 5.4 | `src/profiler.cyr:43` |
+| `src/profiler.rs` | `FrameProfiler::begin_frame` | 5.4 | `src/profiler.cyr:137` |
+| `src/profiler.rs` | `FrameProfiler::record_system` | 5.4 | `src/profiler.cyr:174` |
+| `src/profiler.rs` | `FrameProfiler::time_system` | 5.4 | `src/profiler.cyr:196` |
+| `src/profiler.rs` | `FrameProfiler::end_frame` | 5.4 | `src/profiler.cyr:205` |
+| `src/profiler.rs` | `FrameProfiler::average_frame_time` | 5.4 | `src/profiler.cyr:266` |
+| `src/profiler.rs` | `FrameProfiler::average_fps` | 5.4 | `src/profiler.cyr:274` |
+| `src/profiler.rs` | `FrameProfiler::worst_frame_time` | 5.4 | `src/profiler.cyr:287` |
+| `src/profiler.rs` | `FrameProfiler::system_averages` | 5.4 | `src/profiler.cyr:303` |
+| `src/profiler.rs` | `FrameProfiler::current_frame_timings` | 5.4 | `src/profiler.cyr:326` |
+| `src/profiler.rs` | `FrameProfiler::slow_threshold` | 5.4 | `src/profiler.cyr:334` |
+| `src/profiler.rs` | `FrameProfiler::slow_frame_percentage` | 5.4 | `src/profiler.cyr:339` |
+| `src/profiler.rs` | `FrameProfiler::overlay_text` | 5.4 | `src/profiler.cyr:369` |
+| `src/profiler.rs` | `FrameProfiler::default` | 5.4 | `src/profiler.cyr:37` |
 | `src/reload.rs` | `FileWatcher` | 4.3 | `src/watch.cyr:15` |
 | `src/reload.rs` | `FileWatcher::default` | 4.3 | `src/watch.cyr:23` |
 | `src/reload.rs` | `FileWatcher::new` | 4.3 | `src/watch.cyr:23` |
@@ -1820,9 +1820,9 @@
 | `benches/engine.rs` | `navigation/grid_astar_50x50` | 11.1 |  |
 | `benches/engine.rs` | `navigation/flow_field_20x20` | 11.1 |  |
 | `benches/engine.rs` | `navigation/nav_agent_step` | 11.1 |  |
-| `benches/engine.rs` | `asset/register_100_assets` | 11.1 |  |
-| `benches/engine.rs` | `asset/lookup_by_path` | 11.1 |  |
-| `benches/engine.rs` | `asset/preprocess_pipeline_steps_for` | 11.1 |  |
+| `benches/engine.rs` | `asset/register_100_assets` | 11.1 | `tests/assets.bcyr:2` |
+| `benches/engine.rs` | `asset/lookup_by_path` | 11.1 | `tests/assets.bcyr:2` |
+| `benches/engine.rs` | `asset/preprocess_pipeline_steps_for` | 11.1 | `tests/assets.bcyr:2` |
 | `benches/engine.rs` | `scheduler_ordering/run_10_systems_ordered` | 11.1 | `tests/scheduler.bcyr:3` |
 | `benches/engine.rs` | `scheduler_ordering/run_50_systems_4_stages` | 11.1 | `tests/scheduler.bcyr:3` |
 | `benches/engine.rs` | `pool/acquire_release_100` | 11.1 | `tests/pool.bcyr:2` |

@@ -1,0 +1,148 @@
+# preprocess.tcyr — the steps for a game's files: which ones there are for a kind, what a build writes down about
+# them, and all of it as JSON.
+
+var p: *KiranPipeline = 0;
+var err: *KiranError = 0;
+
+# Adds a step. Returns how many there are, or -1.
+fn add(kind, step: KiranPreprocessStep): i64 {
+    var t, v = kiran_pipeline_add(p, kind, step, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# The step that packs a texture.
+fn pack(format: cstring, quality): KiranPreprocessStep {
+    var c = KiranCompress { str_from(format), quality };
+    return KiranStepCompressTexture(c);
+}
+# A command.
+fn command(text: cstring): KiranPreprocessStep {
+    var c = KiranCustom { str_from(text) };
+    return KiranStepCustom(c);
+}
+# What a build writes down for this kind, the lines with `; ` in between.
+fn lines(kind): cstring {
+    var bytes = KiranBytes { "abcd", 4 };
+    var t, v = kiran_pipeline_run(p, kind, &bytes, default_alloc(), err);
+    if (t == Err || bytes.size != 4 || memeq(bytes.data, "abcd", 4) == 0) { return "wrong"; }
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(v); i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, "; "); }
+        str_builder_add(sb, vec_get(v, i));
+    }
+    return str_cstr(str_builder_build(sb));
+}
+# As JSON.
+fn written(): cstring {
+    var sb = str_builder_new();
+    KiranPipeline_to_json(p, sb);
+    return str_cstr(str_builder_build(sb));
+}
+
+# rust src/asset.rs: preprocess_pipeline_new, preprocess_pipeline_add_steps, preprocess_pipeline_steps_for
+fn test_steps() {
+    test_group("steps");
+    assert(kiran_pipeline_count(p) == 0 && kiran_pipeline_next(p, KIRAN_ASSET_TEXTURE, -1) == -1, "none at first");
+    assert(add(KIRAN_ASSET_TEXTURE, KiranStepGenerateMipmaps()) == 1, "one for textures");
+    assert(add(KIRAN_ASSET_MODEL, KiranStepOptimizeMesh()) == 2, "one for models");
+    assert(add(KIRAN_ASSET_TEXTURE, pack("astc", 90)) == 3, "and another one for textures");
+    var first = kiran_pipeline_next(p, KIRAN_ASSET_TEXTURE, -1);
+    var second = kiran_pipeline_next(p, KIRAN_ASSET_TEXTURE, first);
+    assert(first == 0 && second == 2 && kiran_pipeline_next(p, KIRAN_ASSET_TEXTURE, second) == -1, "two of them");
+    assert(kiran_pipeline_next(p, KIRAN_ASSET_MODEL, -1) == 1 && kiran_pipeline_next(p, KIRAN_ASSET_MODEL, 1) == -1,
+      "one");
+    assert(kiran_pipeline_next(p, KIRAN_ASSET_SOUND, -1) == -1, "and none for sounds");
+    assert(kiran_pipeline_next(p, KIRAN_ASSET_TEXTURE, -9) == 0 && kiran_pipeline_next(p, KIRAN_ASSET_TEXTURE, 9) == -1,
+      "from anywhere");
+    assert(kiran_pipeline_step(p, 1).kind == KIRAN_ASSET_MODEL, "each with its kind");
+    assert(kiran_pipeline_step(p, 3) == 0 && kiran_pipeline_step(p, -1) == 0, "and no others");
+    assert(add(0, KiranStepOptimizeMesh()) == -1, "no kind");
+    assert(streq(kiran_error_text(err), "there is no such kind of asset: 0") == 1, "is told");
+    assert(add(8, KiranStepOptimizeMesh()) == -1 && add(KIRAN_ASSET_TEXTURE, pack("bc7", 101)) == -1, "too good");
+    assert(streq(kiran_error_text(err), "the quality of a texture is a number from 0 to 100: 101") == 1, "as well");
+    assert(add(KIRAN_ASSET_TEXTURE, pack("bc7", -1)) == -1 && kiran_pipeline_count(p) == 3, "or too bad");
+    var nothing: KiranPreprocessStep;
+    memset(&nothing, 0, sizeof(KiranPreprocessStep));
+    assert(add(KIRAN_ASSET_MODEL, nothing) == -1 && kiran_pipeline_count(p) == 3, "or no step at all");
+    var none: KiranCustom;
+    none.command = 0;
+    assert(add(KIRAN_ASSET_MODEL, KiranStepCustom(none)) == -1, "or without its text");
+    assert(streq(kiran_error_text(err), "this is no step for assets, or its text is missing") == 1, "too");
+    assert(add(KIRAN_ASSET_TEXTURE, pack("bc7", 0)) == 4 && add(KIRAN_ASSET_TEXTURE, pack("bc7", 100)) == 5,
+      "from the worst to the best");
+    return 0;
+}
+
+# rust src/asset.rs: preprocess_pipeline_process, preprocess_pipeline_process_no_steps
+fn test_run() {
+    test_group("what is written down");
+    assert(kiran_pipeline_init(p) == 1 && streq(lines(KIRAN_ASSET_TEXTURE), "") == 1, "nothing");
+    add(KIRAN_ASSET_TEXTURE, KiranStepGenerateMipmaps());
+    add(KIRAN_ASSET_TEXTURE, pack("bc7", 80));
+    add(KIRAN_ASSET_MODEL, KiranStepOptimizeMesh());
+    add(KIRAN_ASSET_MODEL, KiranStepStripAnimations());
+    add(KIRAN_ASSET_MODEL, command("squeeze \"it\""));
+    assert_streq(lines(KIRAN_ASSET_TEXTURE), "generate_mipmaps; compress_texture(bc7, q=80)", "for a texture");
+    assert_streq(lines(KIRAN_ASSET_MODEL), "optimize_mesh; strip_animations; custom(squeeze \"it\")", "for a model");
+    assert_streq(lines(KIRAN_ASSET_SOUND), "", "for a sound");
+    var bytes = KiranBytes { 0, 0 };
+    var got = Err;
+    var right = 1;
+    var n = 0;
+    for (n = 0; got == Err && n < 99; n += 1) {
+        var t, v = kiran_pipeline_run(p, KIRAN_ASSET_MODEL, &bytes, fail_after_n_allocs(n), err);
+        got = t;
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+        else {
+            right = right & (vec_len(v) == 3 && vec_cap(v) >= 3);
+            for (var i = 0; i < vec_len(v); i += 1) { right = right & (vec_get(v, i) != 0); }
+        }
+    }
+    assert(got == Ok && right == 1 && n > 6, "without memory it says so");
+    return 0;
+}
+
+# rust src/asset.rs: preprocess_pipeline_serde
+fn test_json() {
+    test_group("JSON");
+    var right = kiran_pipeline_init(p);
+    assert(right == 1 && streq(written(), "{\"steps\":[]}") == 1, "none");
+    add(KIRAN_ASSET_TEXTURE, KiranStepGenerateMipmaps());
+    add(KIRAN_ASSET_MODEL, KiranStepOptimizeMesh());
+    add(KIRAN_ASSET_TEXTURE, command("optipng"));
+    add(KIRAN_ASSET_OTHER, KiranStepStripAnimations());
+    add(KIRAN_ASSET_SCRIPT, pack("bc7", 80));
+    var want = "{\"steps\":[[\"Texture\",\"GenerateMipmaps\"],[\"Model\",\"OptimizeMesh\"],"
+        + "[\"Texture\",{\"Custom\":{\"command\":\"optipng\"}}],[\"Other\",\"StripAnimations\"],"
+        + "[\"Script\",{\"CompressTexture\":{\"format\":\"bc7\",\"quality\":80}}]]}";
+    assert_streq(written(), want, "as 1.1.0 writes it");
+    p = _kiran_as<KiranPipeline>(KiranPipeline_from_json_str(want));
+    assert(p != 0 && kiran_pipeline_count(p) == 5 && streq(written(), want) == 1, "and the same again");
+    assert(add(KIRAN_ASSET_SOUND, command("oggenc")) == 6, "with one more");
+    assert_streq(lines(KIRAN_ASSET_TEXTURE), "generate_mipmaps; custom(optipng)", "which can be done");
+    assert(KiranPipeline_from_json_str("{\"steps\":[[\"Texture\",\"Shrink\"]]}") == 0, "no such step");
+    assert(KiranPipeline_from_json_str("{\"steps\":[[\"Picture\",\"OptimizeMesh\"]]}") == 0, "no such kind");
+    assert(KiranPipeline_from_json_str("{\"steps\":[[\"Texture\"]]}") == 0, "a kind without a step");
+    assert(KiranPipeline_from_json_str("{\"steps\":[[\"Texture\",{\"Custom\":{}}]]}") == 0, "a command that is none");
+    want = "{\"steps\":[[\"Texture\",{\"CompressTexture\":{\"format\":\"bc7\",\"quality\":300}}]]}";
+    assert(KiranPipeline_from_json_str(want) == 0, "better than the best");
+    want = "{\"steps\":[[\"Texture\",{\"CompressTexture\":{\"quality\":30}}]]}";
+    assert(KiranPipeline_from_json_str(want) == 0 && KiranPipeline_from_json_str("{\"steps\":[") == 0, "or half of it");
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    p = _kiran_as<KiranPipeline>(alloc(sizeof(KiranPipeline)));
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    if (kiran_pipeline_init(p) == 0) { return 1; }
+    test_steps();
+    test_run();
+    test_json();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

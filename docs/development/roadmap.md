@@ -58,6 +58,8 @@ Found during the hardening pass. Each needs a design decision or an upstream cha
 - [ ] **An animation that loops for days** — its time is an f32 since its beginning, as in 1.1.0. After six
       days that has steps of 0.06 s, and the picture jerks. The exact time is there; with a clip's length
       it could be told within the clip.
+- [ ] **Files that are read in the background** — `kiran_loader_poll` reads in the thread that asks, as
+      in 1.1.0, so a large file holds up its frame. The job pool could read them meanwhile.
 - [ ] **Scene check that runs the scene** — `kiran check` only reads the file. Given a
       number of steps, it could also run physics without graphics and list bodies with
       non-finite positions, sudden jumps, or a fall out of the world. A game's systems

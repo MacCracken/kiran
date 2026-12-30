@@ -122,6 +122,7 @@ QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/scene.fc
          ("tests/input.fcyr", "ROUNDS = 300", "ROUNDS = 30"),
          ("tests/camera.fcyr", "CAMERAS = 8000", "CAMERAS = 800"),
          ("tests/animation.fcyr", "FIGURES = 4000", "FIGURES = 400"),
+         ("tests/assets.fcyr", "FOLDERS = 600", "FOLDERS = 60"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
          ("scripts/gates.sh", "\"$OUT/answers.exe\" > \"$OUT/truth.log\"", "\"$OUT/answers.exe\" 40 > \"$OUT/truth.log\"")]
 

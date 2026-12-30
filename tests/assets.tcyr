@@ -1,0 +1,307 @@
+# assets.tcyr — the files that a game uses: their numbers, kinds and sizes, and which have changed. Files are made in
+# a folder of the test's own below build/, and taken away again.
+
+var r: *KiranAssets = 0;
+var err: *KiranError = 0;
+var top: cstring = "";                                     # that folder: build/assets-123
+
+# A path in the test's folder.
+fn in_top(name: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, top);
+    str_builder_add_cstr(sb, "/");
+    str_builder_add_cstr(sb, name);
+    return str_cstr(str_builder_build(sb));
+}
+# Writes a file.
+fn write(path: cstring, text: cstring): i64 { return file_write_all(path, text, strlen(text)); }
+# Begins anew.
+fn anew(): i64 {
+    kiran_assets_drop(r);
+    return kiran_assets_init(r);
+}
+# Its number, or -1.
+fn register(path: cstring, kind): i64 {
+    var t, v = kiran_assets_register(r, path, kind, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# See register.
+fn auto(path: cstring): i64 {
+    var t, v = kiran_assets_register_auto(r, path, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# The numbers of those that have changed, each a digit: 13 for the first and the third.
+fn changed(): i64 {
+    var list = kiran_assets_poll(r);
+    var x = 0;
+    for (var i = 0; i < vec_len(list); i += 1) { x = x * 10 + vec_get(list, i); }
+    return x;
+}
+# Whether the last error says this.
+fn said(what: cstring): i64 { return streq(kiran_error_text(err), what); }
+
+# rust src/asset.rs: asset_type_from_extension
+fn test_kinds() {
+    test_group("kinds");
+    var texture = kiran_asset_kind_of("png") == KIRAN_ASSET_TEXTURE && kiran_asset_kind_of("JPG") == KIRAN_ASSET_TEXTURE
+    && kiran_asset_kind_of("jpeg") == KIRAN_ASSET_TEXTURE && kiran_asset_kind_of("bmp") == KIRAN_ASSET_TEXTURE
+    && kiran_asset_kind_of("tGa") == KIRAN_ASSET_TEXTURE;
+    assert(texture, "pictures");
+    var sound = kiran_asset_kind_of("wav") == KIRAN_ASSET_SOUND && kiran_asset_kind_of("ogg") == KIRAN_ASSET_SOUND
+    && kiran_asset_kind_of("mp3") == KIRAN_ASSET_SOUND && kiran_asset_kind_of("FLAC") == KIRAN_ASSET_SOUND;
+    assert(sound, "sounds");
+    assert(kiran_asset_kind_of("toml") == KIRAN_ASSET_SCENE && kiran_asset_kind_of("cyml") == KIRAN_ASSET_SCENE,
+      "scenes, in both formats");
+    var shader = kiran_asset_kind_of("wgsl") == KIRAN_ASSET_SHADER && kiran_asset_kind_of("glsl") == KIRAN_ASSET_SHADER
+    && kiran_asset_kind_of("hlsl") == KIRAN_ASSET_SHADER;
+    assert(shader, "shaders");
+    var model = kiran_asset_kind_of("gltf") == KIRAN_ASSET_MODEL && kiran_asset_kind_of("glb") == KIRAN_ASSET_MODEL
+    && kiran_asset_kind_of("obj") == KIRAN_ASSET_MODEL && kiran_asset_kind_of("fbx") == KIRAN_ASSET_MODEL;
+    assert(model && kiran_asset_kind_of("wasm") == KIRAN_ASSET_SCRIPT, "models and scripts");
+    var other = kiran_asset_kind_of("xyz") == KIRAN_ASSET_OTHER && kiran_asset_kind_of("") == KIRAN_ASSET_OTHER
+    && kiran_asset_kind_of("pn") == KIRAN_ASSET_OTHER && kiran_asset_kind_of("pngs") == KIRAN_ASSET_OTHER
+    && kiran_asset_kind_of(".png") == KIRAN_ASSET_OTHER && kiran_asset_kind_of("p[g") == KIRAN_ASSET_OTHER
+    && kiran_asset_kind_of("ang") == KIRAN_ASSET_OTHER;
+    assert(other, "and nothing else");
+    test_group("by their paths");
+    assert(kiran_asset_kind_of_path("a/b.toml/brick.PNG") == KIRAN_ASSET_TEXTURE, "the last ending");
+    assert(kiran_asset_kind_of_path("song.png.ogg") == KIRAN_ASSET_SOUND, "of several");
+    assert(kiran_asset_kind_of_path("b.png/") == KIRAN_ASSET_TEXTURE, "with a slash behind it");
+    assert(kiran_asset_kind_of_path("b.png/file") == KIRAN_ASSET_OTHER, "but not that of a folder");
+    assert(kiran_asset_kind_of_path(".png") == KIRAN_ASSET_OTHER
+      && kiran_asset_kind_of_path("a/.png") == KIRAN_ASSET_OTHER,
+      "a name that begins with a point has none");
+    assert(kiran_asset_kind_of_path("..png") == KIRAN_ASSET_TEXTURE
+      && kiran_asset_kind_of_path("a.") == KIRAN_ASSET_OTHER
+      && kiran_asset_kind_of_path("") == KIRAN_ASSET_OTHER && kiran_asset_kind_of_path("/") == KIRAN_ASSET_OTHER,
+      "odd names");
+    return 0;
+}
+
+# rust src/asset.rs: asset_handle_none, registry_register, registry_register_auto
+# rust src/asset.rs: registry_duplicate_returns_same_handle
+# rust src/asset.rs: registry_handle_for, registry_path_for, registry_assets_of_type, registry_poll_no_changes, doc 176
+fn test_registry() {
+    test_group("numbers");
+    anew();
+    assert(kiran_assets_count(r) == 0 && changed() == 0 && kiran_assets_size(r) == 0, "none at first");
+    assert(kiran_asset(r, KIRAN_NO_ASSET) == 0 && kiran_asset(r, 1) == 0 && kiran_asset(r, -1) == 0, "nobody is there");
+    assert(register("textures/brick.png", KIRAN_ASSET_TEXTURE) == 1 && auto("sounds/explosion.wav") == 2, "from 1 on");
+    assert(kiran_assets_count(r) == 2 && kiran_asset(r, 2).kind == KIRAN_ASSET_SOUND, "each with its kind");
+    var one: *KiranAsset = kiran_asset(r, 1);
+    assert(one.handle == 1 && one.kind == KIRAN_ASSET_TEXTURE && one.size == 0, "and a size, once it is there");
+    assert(str_eq_cstr(one.path, "textures/brick.png") == 1, "by its path");
+    assert(register("textures/brick.png", KIRAN_ASSET_MODEL) == 1 && kiran_asset(r, 1).kind == KIRAN_ASSET_TEXTURE,
+      "twice is once");
+    assert(kiran_assets_count(r) == 2 && kiran_assets_find(r, "textures/brick.png") == 1, "it is found");
+    assert(kiran_assets_find(r, "missing.toml") == KIRAN_NO_ASSET, "and nothing else");
+    assert(auto("textures/wood.png") == 3 && auto("notes") == 4, "two more");
+    assert(kiran_assets_next(r, KIRAN_ASSET_TEXTURE, 0) == 1 && kiran_assets_next(r, KIRAN_ASSET_TEXTURE, 1) == 3
+      && kiran_assets_next(r, KIRAN_ASSET_TEXTURE, 3) == KIRAN_NO_ASSET, "two textures, in their order");
+    assert(kiran_assets_next(r, KIRAN_ASSET_TEXTURE, -7) == 1, "from the first on");
+    assert(kiran_assets_next(r, KIRAN_ASSET_SOUND, -7) == 2 && kiran_assets_next(r, KIRAN_ASSET_SOUND, 99) == 0,
+      "one sound");
+    assert(kiran_assets_next(r, KIRAN_ASSET_SCENE, 0) == 0 && kiran_assets_next(r, KIRAN_ASSET_OTHER, 0) == 4,
+      "no scene");
+    assert(kiran_asset_is_changed(r, 1) == 0 && kiran_asset_is_changed(r, 0) == 0 && kiran_asset_is_changed(r, 9) == 0,
+      "none has changed");
+    assert(register("../secret.png", KIRAN_ASSET_TEXTURE) == -1
+      && said("a path may not have .. in it: ../secret.png") == 1,
+      "a path that leads out is refused");
+    assert(auto("/etc/passwd") == -1 && kiran_assets_count(r) == 4, "whether it is there or not");
+    assert(register("a.png", 0) == -1 && said("there is no such kind of asset: 0") == 1, "so is no kind");
+    assert(register("a.png", 8) == -1 && kiran_assets_find(r, "a.png") == 0, "or another one");
+    return 0;
+}
+
+# One file is one asset, however its path is written.
+fn test_paths() {
+    test_group("paths");
+    anew();
+    assert(auto("a/b.png") == 1 && auto("a//b.png") == 1 && auto("a/./b.png") == 1 && auto("./a/b.png") == 1
+      && auto(".//a/././/b.png/") == 1, "with slashes and points");
+    assert(kiran_assets_find(r, "./a//b.png") == 1 && kiran_assets_count(r) == 1, "it is found by each");
+    assert(auto("a/.b.png") == 2 && auto("a/b..png") == 3 && auto("a/b.png/c") == 4 && auto("a/b.pn") == 5,
+      "others aren't it");
+    assert(auto(".") == 6 && auto("./") == 6 && auto("") == 6, "the folder itself");
+    assert(str_eq_cstr(kiran_asset(r, 6).path, ".") == 1, "is a point");
+    var plain: u8[4096];
+    #ifndef CYRIUS_TARGET_WIN
+    var here: u8[4096];
+    assert(sys_getcwd(&here, 4000) > 0, "where that is");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, &here);
+    str_builder_add_cstr(sb, "//a/./b.png");
+    var whole = str_cstr(str_builder_build(sb));
+    assert(auto(whole) == 7, "by its whole path it is another one, as in 1.1.0");
+    sb = str_builder_new();
+    str_builder_add_cstr(sb, &here);
+    str_builder_add_cstr(sb, "/a/b.png");
+    assert(auto(str_cstr(str_builder_build(sb))) == 7, "and the same one again");
+    #endif
+    assert(_kiran_path_plain("/../a", &plain) == 5 && streq(&plain, "/../a") == 1, "what leads up stays");
+    assert(_kiran_path_plain("//a//b/", &plain) == 4 && streq(&plain, "/a/b") == 1, "one slash in front");
+    assert(_kiran_path_plain("/", &plain) == 1 && streq(&plain, "/") == 1, "or alone");
+    #ifdef CYRIUS_TARGET_WIN
+    assert(auto("a\\b.png") == 1 && auto(".\\a\\\\b.png") == 1, "either slash");
+    assert(_kiran_path_plain("C:\\\\a\\.\\b", &plain) == 6 && streq(&plain, "C:/a/b") == 1, "on a drive");
+    assert(_kiran_path_plain("C:a", &plain) == 3 && streq(&plain, "C:a") == 1, "in the folder of a drive");
+    #endif
+    var long = alloc(5001);
+    memset(long, 97, 5000);
+    store8(long + 5000, 0);
+    assert(auto(long) == -1 && kiran_assets_find(r, long) == 0, "one that is too long");
+    store8(long + 4096, 0);
+    assert(auto(long) == -1 && kiran_assets_find(r, long) == 0, "by a byte");
+    assert(_kiran_path_plain(long, &plain) == -1, "for which there is no room");
+    store8(long + 4095, 0);
+    assert(_kiran_path_plain(long, &plain) == 4095 && strlen(&plain) == 4095, "and one that just has it");
+    return 0;
+}
+
+# rust src/asset.rs: registry_updates_size_of_changed_file
+fn test_changes() {
+    test_group("changes");
+    anew();
+    var a = in_top("a.png");
+    var b = in_top("b.wav");
+    write(a, "123");
+    assert(auto(a) == 1 && auto(b) == 2, "one that is there and one that isn't");
+    assert(kiran_assets_size(r) == 3 && changed() == 0, "three bytes");
+    write(a, "12345");
+    assert(changed() == 1 && kiran_assets_size(r) == 5 && kiran_asset_is_changed(r, 1) == 1, "five by now");
+    assert(kiran_asset_is_changed(r, 2) == 0 && changed() == 0 && kiran_asset_is_changed(r, 1) == 0, "told once");
+    write(b, "now");
+    assert(changed() == 2 && kiran_asset(r, 2).size == 3 && kiran_assets_size(r) == 8, "one that comes is told (C35)");
+    assert(changed() == 0, "once as well");
+    write(b, "");
+    write(a, "1");
+    assert(changed() == 12 && kiran_assets_size(r) == 1, "both, in their order");
+    var c = in_top("c");
+    write(c, "");
+    assert(auto(c) == 3 && changed() == 0, "an empty file is there");
+    xunlink(a);
+    assert(changed() == 0 && kiran_assets_size(r) == 1, "one that is gone is passed over");
+    write(a, "back again");
+    assert(changed() == 1 && kiran_assets_size(r) == 10, "until it is back");
+    sleep_ms(30);
+    write(a, "same bytes");
+    fl_fail_after(0);
+    assert(changed() == 1, "the same size, but newer, and without any memory");
+    fl_fail_after(-1);
+    xunlink(a);
+    xunlink(b);
+    xunlink(c);
+    return 0;
+}
+
+# rust src/asset.rs: asset_handle_serde, asset_type_serde
+#derive(Serialize)
+struct Brick { asset: u64; kind: KiranAssetKind; }
+
+# See Brick.
+fn test_json() {
+    test_group("JSON");
+    var right = 1;
+    var names: i64[8];
+    names[1] = "Texture";
+    names[2] = "Sound";
+    names[3] = "Scene";
+    names[4] = "Shader";
+    names[5] = "Model";
+    names[6] = "Script";
+    names[7] = "Other";
+    for (var k = 1; k < 8; k += 1) {
+        var b: Brick;
+        b.asset = 41 + k;
+        b.kind = k;
+        var sb = str_builder_new();
+        Brick_to_json(&b, sb);
+        var text: Str = str_builder_build(sb);
+        var want = str_builder_new();
+        str_builder_add_cstr(want, "{\"asset\":");
+        str_builder_add_int(want, 41 + k);
+        str_builder_add_cstr(want, ",\"kind\":\"");
+        str_builder_add_cstr(want, names[k]);
+        str_builder_add_cstr(want, "\"}");
+        right = right & str_eq(text, str_builder_build(want));
+        var back: *Brick = _kiran_as<Brick>(Brick_from_json_str(str_cstr(text)));
+        right = right & (back.asset == 41 + k && back.kind == k);
+    }
+    assert(right == 1, "numbers and kinds, as 1.1.0 writes them");
+    return 0;
+}
+
+# Without memory it says so, and there is no asset.
+fn test_memory() {
+    test_group("memory");
+    var n = 0;
+    var right = 1;
+    var got = -1;
+    while (got < 0 && n < 50) {
+        anew();
+        fl_fail_after(n);
+        got = auto("a.png");
+        fl_fail_after(-1);
+        if (got < 0) {
+            right = right & (err.code == KIRAN_ERR_OUT_OF_MEMORY && kiran_assets_count(r) == 0 && changed() == 0);
+            right = right & (kiran_assets_find(r, "a.png") == 0);
+            n = n + 1;
+        }
+    }
+    assert(right == 1 && got == 1 && n > 2, "an asset");
+    right = 0;
+    for (n = 0; right == 0 && n < 50; n += 1) {
+        kiran_assets_drop(r);
+        fl_fail_after(n);
+        right = kiran_assets_init(r);
+        fl_fail_after(-1);
+    }
+    assert(r.list != 0 && r.by_path != 0 && r.changed != 0 && n > 2, "or the registry");
+    kiran_assets_drop(r);
+    assert(r.list == 0 && r.by_path == 0 && r.changed == 0, "of which nothing is left");
+    return 0;
+}
+
+# rust src/asset.rs: registry_as_world_resource
+fn test_resource() {
+    test_group("in the world");
+    var t, w = kiran_world_new(err);
+    var own: KiranAssets;
+    var right = kiran_assets_init(&own);
+    var v = 0;
+    t, v = kiran_assets_register_auto(&own, "game.toml", err);
+    t, v = kiran_set_resource(w, &own, err);
+    assert(right == 1 && t == Ok && kiran_assets_count(kiran_resource<KiranAssets>(w)) == 1, "a resource");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    r = _kiran_as<KiranAssets>(alloc(sizeof(KiranAssets)));
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/assets-");
+    str_builder_add_int(sb, sys_getpid());
+    top = str_cstr(str_builder_build(sb));
+    xmkdir_p(top, 0x1C0);
+    if (kiran_assets_init(r) == 0) { return 1; }
+    test_kinds();
+    test_registry();
+    test_paths();
+    test_changes();
+    test_json();
+    test_memory();
+    test_resource();
+    kiran_assets_drop(r);
+    assert(xrmdir(top) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

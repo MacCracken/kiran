@@ -53,7 +53,20 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **5.1 Input** | done 2026-12-29 |
 | **5.2 Cameras and what they see** | done 2026-12-29 |
 | **5.3 Animation and gizmos** | done 2026-12-29 |
-| 5.4 to M11 | — |
+| **5.4 Profiler and assets** | done 2026-12-29 |
+| 5.5 to M11 | — |
+
+### Phase 5.4, 2026-12-29
+
+- **The profiler** (`profiler.cyr`): how long the last frames took, how many were slow, the systems in the present one, and an average for each, with a text for the screen. Times are whole nanoseconds; the average of a system is kept as a triple-double, so it doesn't stand still when it is a few nanoseconds off.
+- **Assets** (`assets.cyr`): a number for each file of a game, its kind by the ending of its name, its size, and whether it has changed. Files that aren't there yet are told of once they are.
+- **The loader** (`loader.cyr`): reads files in the order in which they were asked for, so many in each frame, checks each path right before, and hands over the bytes or says why not.
+- **The pipeline** (`preprocess.cyr`): the steps for a game's files as a list, with 1.1.0's JSON, which the compiler reads and writes. A step only says what it would do, as in 1.1.0. **hada can put its two in now**: `kiran_pipeline_run` is the place.
+- **Looked for first**: hada makes textures from a list of rules, and looks after its own sources; it doesn't know a game's other files. mabda takes the times of the graphics card, and games such as encom-hits hold their own frames to 60 a second, without a record of them. The clock, reading files, maps and JSON are the stdlib's.
+- **Other than 1.1.0**: C30, C31, C35 and C46 to C48. A path is kept in its plain form, so that `a/./b.png` is `a/b.png`; 1.1.0 did so, but not for `./a/b.png`. A CYML file is a scene (ADR 010). A quality past 100 is refused, and so is a kind that there isn't, in a call as in JSON. An asset that can't be had is an error that says why, where 1.1.0 gave the number 0.
+- **To know**: a frame is slow past a 60th of a second. On a screen with 60 pictures a second about every other frame is a little longer than that, so a game that waits for the screen wants a higher limit: `kiran_profiler_init_with`. It was no other in 1.1.0, whose limit was 0.003 ms higher.
+- **Tests**: 52 suites with 2,499 checks now, two of the new ones for log lines, with all 41 Rust tests of this phase, two more references, 93 now, and 17,207 answers, none wrong. One more fuzzer: 60,000 paths against their plain form worked out name by name, files that come, change and go in 600 folders, frames against plain sums, and 12,000 damaged pipelines as JSON. 686 mistakes on purpose: 92 were left. Seventeen were gaps in the tests, now closed, and two lines did nothing and are gone. The others change nothing that can be seen.
+- **Speed**, on a machine with a load of 6, against 1.1.0's last records: 100 files are registered in 0.64 ms (1.2 to 6.6), one is found by its path in 0.15 µs (0.11), the steps for a kind in 0.13 (0.12). A look at 100 files that aren't there takes 55 µs. The profiler takes 0.8 µs for each system in a frame, which 1.1.0 never measured
 
 ### Phase 5.3, 2026-12-29
 

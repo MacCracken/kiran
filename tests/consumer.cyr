@@ -92,6 +92,26 @@ fn main(): i64 {
     y, z = kiran_gizmos_line(&gizmos, &from, &to, &red, &err);
     if (y == Err || kiran_gizmos_count(&gizmos) != 1) { return 19; }
     kiran_gizmos_drop(&gizmos);
+    # The files that it has, what is done to them, and how long that takes.
+    var assets: KiranAssets;
+    var loader: KiranLoader;
+    var profiler: KiranProfiler;
+    if (kiran_assets_init(&assets) == 0 || kiran_profiler_init(&profiler) == 0) { return 20; }
+    y, z = kiran_assets_register_auto(&assets, "./main.cyr", &err);
+    if (y == Err || kiran_asset(&assets, z).size == 0) { return 21; }
+    kiran_loader_init(&loader);
+    if (kiran_loader_add(&loader, z, "main.cyr") == 0 || kiran_loader_poll(&loader, 1) != 1) { return 22; }
+    var one: *KiranLoad = kiran_loader_take(&loader);
+    if (one.status != KIRAN_LOAD_READY || one.size != kiran_asset(&assets, 1).size) { return 23; }
+    kiran_load_free(one);
+    var steps: *KiranPipeline = _kiran_as<KiranPipeline>(
+      KiranPipeline_from_json_str("{\"steps\":[[\"Texture\",\"GenerateMipmaps\"]]}"));
+    if (steps == 0 || kiran_pipeline_count(steps) != 1) { return 24; }
+    kiran_profiler_begin(&profiler);
+    if (kiran_profiler_time(&profiler, "nothing", || 5) != 5 || kiran_profiler_end(&profiler) != 1) { return 25; }
+    kiran_profiler_drop(&profiler);
+    kiran_loader_drop(&loader);
+    kiran_assets_drop(&assets);
     vec_free_a(fl_allocator(), roots);
     kiran_scene_free(scene);
     kiran_world_free(world);

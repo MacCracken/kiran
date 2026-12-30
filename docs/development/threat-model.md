@@ -110,12 +110,13 @@
 |--------|-----------|----------|
 | Path traversal (`../../../etc/passwd`) | `validate_asset_path` rejects `..` components and verifies canonical path stays under cwd. A path that cannot be resolved is rejected; a missing file is judged by its closest existing directory. In the port `kiran_asset_path_check`, which says why it refuses one | `asset.rs`; `src/files.cyr` |
 | Symlink escape | Canonicalization resolves symlinks; result checked against cwd. The port opens the path without reading anything, and asks the system where that really is | `asset.rs`; `src/files.cyr` |
-| Oversized assets | `MAX_ASSET_FILE_SIZE` (256 MB) cap, enforced while reading | `asset.rs` |
+| Oversized assets | `MAX_ASSET_FILE_SIZE` (256 MB) cap, enforced while reading. In the port `KIRAN_ASSET_MOST` | `asset.rs`; `src/loader.cyr` |
 | Pipes and devices as assets or scenes | Only regular files are read, and at most as many bytes as are allowed. On Windows what has no end to go to, such as a console, is refused | `asset.rs`; `src/files.cyr` |
 | A path to another machine (`\\server\share`) | Whoever opens one on Windows connects to that machine and sends it login data, so checking such a path would be enough to give them away. In the port it is refused without asking anybody. 1.1.0 looks there | `src/files.cyr` |
 | Oversized scenes, or very deep ones | 10 MB at most. Reading, checking, spawning and despawning need no stack for the depth of a CYML scene; bayan refuses TOML that is nested too deeply | `src/scene.cyr`, `src/spawn.cyr` |
-| Path swapped between request and load | `AsyncAssetLoader::poll` and `SceneReloader` validate right before reading, and so does `kiran_scene_reloader_poll` | `asset.rs`, `reload.rs`; `src/reload.cyr` |
-| Unexpected file types | `AssetType` classification; unknown types are loadable but typed | `asset.rs` |
+| Path swapped between request and load | `AsyncAssetLoader::poll` and `SceneReloader` validate right before reading, and so do `kiran_loader_poll` and `kiran_scene_reloader_poll` | `asset.rs`, `reload.rs`; `src/loader.cyr`, `src/reload.cyr` |
+| Unexpected file types | `AssetType` classification; unknown types are loadable but typed. In the port `KiranAssetKind` | `asset.rs`; `src/assets.cyr` |
+| Commands from a file | A pipeline's `Custom` step holds a command for whoever builds. kiran runs none | `asset.rs`; `src/preprocess.cyr` |
 
 ### Residual risks
 

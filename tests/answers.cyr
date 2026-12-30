@@ -51,6 +51,13 @@ fn put_f32(x: f32): i64 {
     return put(" ", 1);
 }
 
+# Puts an f64 as a result.
+fn put_f64(x: f64): i64 {
+    put("d:", 2);
+    put_hex(_kiran_f64_bits(x));
+    return put(" ", 1);
+}
+
 # Puts a triple-double as a result.
 fn put_wide(r: *KiranWide): i64 {
     put("w:", 2);
@@ -691,6 +698,67 @@ fn animations(): i64 {
     return 1;
 }
 
+# How long frames take. Returns 1 when the call was for them.
+fn profilers(): i64 {
+    if (name_len < 9 || memeq(name, "profiler.", 9) == 0) { return 0; }
+    var p: KiranProfiler;
+    if (kiran_profiler_init(&p) == 0) { return 0; }
+    var known = 1;
+    if (asked("profiler.default_limit") == 1) {
+        put_f64(kiran_profiler_slow_limit(&p));
+    } elif (asked("profiler.average_fps") == 1) {
+        kiran_profiler_drop(&p);
+        if (kiran_profiler_init_with(&p, args, 1.0) == 0) { return 0; }
+        for (var k = 0; k < args; k += 1) { _kiran_profiler_frame(&p, word[k]); }
+        put_f64(kiran_profiler_fps(&p));
+    } elif (asked("profiler.system_average") == 1) {
+        for (var k = 0; k < args; k += 1) {
+            kiran_profiler_begin(&p);
+            kiran_profiler_record(&p, "a", word[k]);
+            kiran_profiler_end(&p);
+        }
+        put("n:", 2);
+        var digits: u8[24];
+        put(&digits, fmt_int_buf(kiran_profiler_system_average(&p, "a"), &digits));
+        put(" ", 1);
+    } elif (asked("profiler.slow_percentage") == 1) {
+        p.slow_frames = word[0];
+        p.frames = word[1];
+        put_f64(kiran_profiler_slow_percent(&p));
+    } elif (asked("profiler.slow") == 1) {
+        kiran_profiler_drop(&p);
+        if (kiran_profiler_init_with(&p, 1, arg[0]) == 0) { return 0; }
+        for (var k = 1; k < args; k += 1) { _kiran_profiler_frame(&p, word[k]); }
+        put_int(p.slow_frames);
+    } elif (asked("profiler.overlay") == 1) {
+        kiran_profiler_drop(&p);
+        if (kiran_profiler_init_with(&p, args, 1.0) == 0) { return 0; }
+        for (var k = 0; k < args; k += 1) { _kiran_profiler_frame(&p, word[k]); }
+        var t, text = kiran_profiler_text(&p, 7, default_alloc(), 0);
+        # Its first three numbers, without their points.
+        var at = str_data(text);
+        for (var k = 0; k < 3; k += 1) {
+            while (load8(at) < 48 || load8(at) > 57) { at = at + 1; }
+            var x = 0;
+            for (var c = load8(at); c == 46 || (c >= 48 && c <= 57); c = load8(at)) {
+                if (c != 46) { x = x * 10 + c - 48; }
+                at = at + 1;
+            }
+            put_int(x);
+        }
+        put("n:", 2);
+        var digits: u8[24];
+        put(&digits, fmt_int_buf(kiran_profiler_average(&p), &digits));
+        put(" ", 1);
+    } elif (asked("profiler.system_text") == 1) {
+        put_int(_kiran_ratio(word[0], 1000000, 3));
+    } elif (asked("profiler.slow_text") == 1) {
+        put_int(_kiran_ratio(100 * word[0], word[1], 1));
+    } else { known = 0; }
+    kiran_profiler_drop(&p);
+    return known;
+}
+
 # The digit that a character is, in hexadecimal.
 fn digit(c): i64 {
     if (c >= 97) { return c - 87; }
@@ -751,7 +819,8 @@ fn main(): i64 {
             if (e > from) { read(from, e); }
         }
         var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
-        if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers() | animations(); }
+        if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
+        if (known == 0) { known = animations() | profilers(); }
         if (known == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;

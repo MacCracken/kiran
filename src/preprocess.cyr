@@ -1,0 +1,183 @@
+# preprocess.cyr — what is done to a game's files before it runs: textures are made smaller, meshes quicker to draw.
+#
+#     var texture = KiranCompress { str_from("bc7"), 80 };
+#     kiran_pipeline_add(&p, KIRAN_ASSET_TEXTURE, KiranStepCompressTexture(texture), &err)?;
+#     kiran_pipeline_add(&p, KIRAN_ASSET_TEXTURE, KiranStepGenerateMipmaps(), &err)?;
+#     var done = kiran_pipeline_run(&p, KIRAN_ASSET_TEXTURE, &bytes, al, &err)?;
+#
+# This is the list of steps, and what a build writes down about them. No step changes a file yet: 1.1.0 had none that
+# did. The two for textures are hada's work, once it is in the engine.
+#
+# A program makes its pipeline once, or reads it, and keeps it: what is in it is the heap's for good (ADR 011).
+
+# A texture's format, as whoever compresses it calls it, and how good it has to be, from 0 to 100.
+#derive(Serialize)
+struct KiranCompress { format: Str; quality; }
+
+# A command for whoever builds. kiran runs none.
+#derive(Serialize)
+struct KiranCustom { command: Str; }
+
+# A step. As JSON it is `"OptimizeMesh"`, or `{"CompressTexture":{"format":"bc7","quality":80}}`.
+# rust src/asset.rs: PreprocessStep, PreprocessStep::json
+#derive(Serialize, names = "CompressTexture, OptimizeMesh, GenerateMipmaps, StripAnimations, Custom")
+enum KiranPreprocessStep: union {
+    # Packs a texture for the graphics card.
+    KiranStepCompressTexture(KiranCompress) = 1;
+    # Puts the triangles of a mesh into the order that is drawn quickest.
+    KiranStepOptimizeMesh() = 2;
+    # Makes the smaller versions of a texture, for what is far away.
+    KiranStepGenerateMipmaps() = 3;
+    # Leaves out animations that nobody plays.
+    KiranStepStripAnimations() = 4;
+    KiranStepCustom(KiranCustom) = 5;
+}
+
+# A step and the kind of assets that it is for. As JSON it is `["Texture","GenerateMipmaps"]`.
+#derive(Serialize, array)
+struct KiranPipelineStep { kind: KiranAssetKind; step: KiranPreprocessStep; }
+
+# Steps in the order in which they are done. `KiranPipeline_from_json_str` reads what `KiranPipeline_to_json` writes,
+# and refuses what _kiran_pipeline_check does.
+# rust src/asset.rs: PreprocessPipeline, PreprocessPipeline::json
+#derive(Serialize, validate = _kiran_pipeline_check)
+struct KiranPipeline { steps: Vec<KiranPipelineStep>; }
+
+# It can be a resource of the world.
+impl KiranComponent for KiranPipeline { fn component_name(self): cstring { return "KiranPipeline"; } }
+
+# An address as a step with its kind.
+#inline
+fn _kiran_pipeline_step(p): *KiranPipelineStep { return p; }
+
+# The step in it.
+#must_use
+#inline
+fn _kiran_step_of(one: *KiranPipelineStep): *KiranPreprocessStep {
+    var p = one;
+    return p + offsetof(KiranPipelineStep, step);
+}
+
+# Whether a step is one that can be done: 1, or 0 for one that there isn't, or without its texts, or with a quality that
+# is none.
+#must_use
+fn _kiran_step_right(s: *KiranPreprocessStep): i64 {
+    match s {
+        KiranStepCompressTexture(x) => { return x.format != 0 && x.quality >= 0 && x.quality <= 100; }
+        KiranStepOptimizeMesh() => { return 1; }
+        KiranStepGenerateMipmaps() => { return 1; }
+        KiranStepStripAnimations() => { return 1; }
+        KiranStepCustom(x) => { return x.command != 0; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 0 when a pipeline that was read has only right steps, each for a kind that there is.
+fn _kiran_pipeline_check(p: *KiranPipeline): i64 {
+    for (var i = 0; i < vec_len(p.steps); i += 1) {
+        var one: *KiranPipelineStep = _kiran_pipeline_step(vec_get(p.steps, i));
+        if (one.kind < KIRAN_ASSET_TEXTURE || one.kind > KIRAN_ASSET_OTHER) { return 1; }
+        if (_kiran_step_right(_kiran_step_of(one)) == 0) { return 1; }
+    }
+    return 0;
+}
+
+# Begins without any step. Returns 1, or 0 without memory.
+# rust src/asset.rs: PreprocessPipeline::new, PreprocessPipeline::default
+#must_use
+fn kiran_pipeline_init(p: *KiranPipeline): i64 {
+    p.steps = vec_with_capacity_a(default_alloc(), 0);
+    return p.steps != 0;
+}
+
+# Adds a step for assets of this kind, behind the others: `Ok` with how many there are. Its texts have to stay as they
+# are. `Err` for a kind or a quality that there isn't, or without memory.
+# rust src/asset.rs: PreprocessPipeline::add_step
+fn kiran_pipeline_add(p: *KiranPipeline, kind, step: KiranPreprocessStep, err: *KiranError): Result {
+    if (kind < KIRAN_ASSET_TEXTURE || kind > KIRAN_ASSET_OTHER) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such kind of asset: ", kind);
+    }
+    match step {
+        KiranStepCompressTexture(x) => {
+            if (x.quality < 0 || x.quality > 100) {
+                var why = "the quality of a texture is a number from 0 to 100: ";
+                return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, why, x.quality);
+            }
+        }
+        _ => { }
+    }
+    if (_kiran_step_right(&step) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this is no step for assets, or its text is missing");
+    }
+    var a = default_alloc();
+    if (vec_reserve_a(a, p.steps, 1) < 0) { return _kiran_fail_memory(err); }
+    var at = alloc_via(a, sizeof(KiranPipelineStep));
+    if (at == 0) { return _kiran_fail_memory(err); }
+    var one: *KiranPipelineStep = _kiran_pipeline_step(at);
+    one.kind = kind;
+    one.step = step;
+    vec_push(p.steps, at);
+    return Ok(vec_len(p.steps));
+}
+
+# How many steps there are.
+# rust src/asset.rs: PreprocessPipeline::step_count
+#must_use
+fn kiran_pipeline_count(p: *KiranPipeline): i64 { return vec_len(p.steps); }
+
+# Step i with its kind, or 0.
+#must_use
+fn kiran_pipeline_step(p: *KiranPipeline, i): *KiranPipelineStep {
+    if (i < 0 || i >= vec_len(p.steps)) { return _kiran_pipeline_step(0); }
+    return _kiran_pipeline_step(vec_get(p.steps, i));
+}
+
+# Which step comes next for assets of this kind, behind step `after`, or -1:
+#
+#     for (var i = kiran_pipeline_next(p, kind, -1); i >= 0; i = kiran_pipeline_next(p, kind, i)) { ... }
+# rust src/asset.rs: PreprocessPipeline::steps_for
+#must_use
+fn kiran_pipeline_next(p: *KiranPipeline, kind, after): i64 {
+    if (after < -1) { after = -1; }
+    for (var i = after + 1; i < vec_len(p.steps); i += 1) {
+        if (_kiran_pipeline_step(vec_get(p.steps, i)).kind == kind) { return i; }
+    }
+    return -1;
+}
+
+# The bytes of a file.
+struct KiranBytes { data; size; }
+
+# Takes the bytes of an asset through the steps for its kind: `Ok` with a vec of what was done, a line for each as a
+# Str, `compress_texture(bc7, q=80)`. All of that is in the memory of `al`. For now the bytes stay as they are, see
+# above. `Err` without memory.
+# rust src/asset.rs: PreprocessPipeline::process
+fn kiran_pipeline_run(p: *KiranPipeline, kind, bytes: *KiranBytes, al, err: *KiranError): Result {
+    var out = vec_with_capacity_a(al, 0);
+    if (out == 0) { return _kiran_fail_memory(err); }
+    for (var i = kiran_pipeline_next(p, kind, -1); i >= 0; i = kiran_pipeline_next(p, kind, i)) {
+        var sb = str_builder_new_a(al);
+        if (sb == 0) { return _kiran_fail_memory(err); }
+        var bad = 0;
+        match _kiran_step_of(kiran_pipeline_step(p, i)) {
+            KiranStepCompressTexture(x) => {
+                bad = str_builder_add_cstr_a(al, sb, "compress_texture(") | str_builder_add_a(al, sb, x.format);
+                bad = bad | str_builder_add_cstr_a(al, sb, ", q=") | str_builder_add_int_a(al, sb, x.quality);
+                bad = bad | str_builder_putc_a(al, sb, 41);
+            }
+            KiranStepOptimizeMesh() => { bad = str_builder_add_cstr_a(al, sb, "optimize_mesh"); }
+            KiranStepGenerateMipmaps() => { bad = str_builder_add_cstr_a(al, sb, "generate_mipmaps"); }
+            KiranStepStripAnimations() => { bad = str_builder_add_cstr_a(al, sb, "strip_animations"); }
+            KiranStepCustom(x) => {
+                bad = str_builder_add_cstr_a(al, sb, "custom(") | str_builder_add_a(al, sb, x.command);
+                bad = bad | str_builder_putc_a(al, sb, 41);
+            }
+        }
+        var line = 0;
+        if (bad >= 0) { line = str_builder_build_a(al, sb); }
+        if (line == 0 || vec_reserve_a(al, out, 1) < 0) { return _kiran_fail_memory(err); }
+        vec_push(out, line);
+    }
+    return Ok(out);
+}

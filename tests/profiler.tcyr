@@ -1,0 +1,291 @@
+# profiler.tcyr — how long frames take and the systems in them. What comes of the numbers is the oracle's to judge
+# (profiler.*); here it is what is counted, what is remembered, and the text for the screen.
+
+var p: *KiranProfiler = 0;
+var err: *KiranError = 0;
+var calls = 0;
+
+# Begins anew, with the last `history` frames and this limit in milliseconds.
+fn anew(history, slow_ms: f64): i64 {
+    kiran_profiler_drop(p);
+    return kiran_profiler_init_with(p, history, slow_ms);
+}
+# A frame that took so many nanoseconds.
+fn frame(nanoseconds): i64 { return _kiran_profiler_frame(p, nanoseconds); }
+# Whether the text for the screen is this one.
+fn shows(want: cstring): i64 {
+    var t, v = kiran_profiler_text(p, 42, default_alloc(), err);
+    if (t == Err) { return 0; }
+    if (str_eq_cstr(v, want) == 1) { return 1; }
+    var got: cstring = str_cstr(v);
+    println(got);
+    return 0;
+}
+# Waits for a millisecond, and counts.
+fn work(): i64 {
+    sleep_ms(1);
+    calls = calls + 1;
+    return 42;
+}
+
+# rust src/profiler.rs: profiler_default, end_without_begin_is_not_a_frame, overlay_text_empty
+fn test_new() {
+    test_group("a new one");
+    kiran_profiler_drop(p);
+    assert(kiran_profiler_init(p) == 1 && p.frames == 0 && p.slow_frames == 0, "has seen nothing");
+    assert(kiran_profiler_fps(p) == 0.0 && kiran_profiler_average(p) == 0 && kiran_profiler_worst(p) == 0, "all is 0");
+    assert(kiran_profiler_slow_percent(p) == 0.0, "nothing was slow");
+    assert(kiran_profiler_slow_limit(p) == 1000.0 / 60.0, "slow is longer than a 60th of a second (C31)");
+    assert(kiran_profiler_timing_count(p) == 0 && kiran_profiler_timing(p, 0) == 0, "no system in this frame");
+    assert(kiran_profiler_system_count(p) == 0 && kiran_profiler_system(p, 0) == 0, "or in any");
+    assert(kiran_profiler_system_average(p, "physics") == -1, "so it has no average");
+    assert(kiran_profiler_end(p) == 0 && p.frames == 0 && kiran_profiler_fps(p) == 0.0, "no end without a beginning");
+    assert(shows("FPS: 0 | Frame: 0.00ms | Worst: 0.00ms | Entities: 42") == 1, "which the screen shows");
+    return 0;
+}
+
+# rust src/profiler.rs: profiler_frame_lifecycle, profiler_time_system, profiler_average_fps
+# rust src/profiler.rs: profiler_slow_frame_detection, profiler_no_slow_frames, profiler_worst_frame
+fn test_clock() {
+    test_group("by the clock");
+    anew(10, 0.001);
+    kiran_profiler_begin(p);
+    assert(kiran_profiler_time(p, "compute", &work) == 42 && calls == 1, "it does the work");
+    assert(kiran_profiler_record(p, "render", 1000) == 1 && kiran_profiler_timing_count(p) == 2, "and notes two");
+    assert(kiran_profiler_end(p) == 1 && p.frames == 1 && p.slow_frames == 1, "a slow frame");
+    var one: *KiranTiming = kiran_profiler_timing(p, 0);
+    assert(str_eq_cstr(one.name, "compute") == 1 && one.nanoseconds >= 900000, "that took a millisecond");
+    assert(kiran_profiler_worst(p) >= one.nanoseconds && kiran_profiler_fps(p) > 0.0, "and the frame no less");
+    assert(kiran_profiler_slow_percent(p) == 100.0 && kiran_profiler_end(p) == 0, "it is over once");
+    kiran_profiler_begin(p);
+    assert(kiran_profiler_timing_count(p) == 0, "the next one begins without any");
+    assert(kiran_profiler_time(p, "closure", || 7) == 7, "a closure will do");
+    kiran_profiler_end(p);
+    anew(10, 1000.0);
+    kiran_profiler_begin(p);
+    kiran_profiler_end(p);
+    assert(p.frames == 1 && p.slow_frames == 0 && kiran_profiler_slow_percent(p) == 0.0, "a quick one");
+    return 0;
+}
+
+# rust src/profiler.rs: profiler_history_wraps, profiler_accepts_odd_settings
+fn test_history() {
+    test_group("the last frames");
+    anew(5, 100.0);
+    for (var i = 1; i <= 20; i += 1) { frame(i * 1000); }
+    assert(p.frames == 20 && kiran_profiler_average(p) == 18000, "five of twenty");
+    assert(kiran_profiler_worst(p) == 20000, "the longest");
+    frame(1);
+    frame(1);
+    assert(kiran_profiler_average(p) == 11400, "57,002 ns by 5 is 11,400.4");
+    frame(1);
+    frame(1);
+    assert(kiran_profiler_worst(p) == 20000, "the last of them");
+    frame(1);
+    assert(kiran_profiler_worst(p) == 1 && kiran_profiler_average(p) == 1, "goes as well");
+    assert(kiran_profiler_fps(p) == 1000000000.0, "as many as there are nanoseconds");
+    var sizes: i64[3];
+    sizes[0] = 0;
+    sizes[1] = -5;
+    sizes[2] = 1;
+    var right = 1;
+    for (var i = 0; i < 3; i += 1) {
+        right = right & anew(sizes[i], 100.0);
+        frame(10);
+        frame(20);
+        frame(31);
+        right = right & (p.frames == 3 && kiran_profiler_average(p) == 31);
+    }
+    assert(right == 1, "one at least");
+    assert(anew(0x2000000000000000, 1.0) == 0, "and no more than there is memory for");
+    return 0;
+}
+
+# What is slow, to the nanosecond.
+# rust src/profiler.rs: profiler_accepts_odd_settings
+fn test_slow() {
+    test_group("slow frames");
+    anew(10, 0.5);
+    frame(500000);
+    assert(p.slow_frames == 0, "right at the limit is not slow");
+    frame(500001);
+    assert(p.slow_frames == 1 && kiran_profiler_slow_percent(p) == 50.0, "a nanosecond more is");
+    var bad: f64[3];
+    bad[0] = -1.0;
+    bad[1] = F64_NAN;
+    bad[2] = -F64_INFINITY;
+    var right = 1;
+    for (var i = 0; i < 3; i += 1) {
+        anew(10, bad[i]);
+        frame(16666666);
+        frame(16666667);
+        right = right & (kiran_profiler_slow_limit(p) == 1000.0 / 60.0 && p.slow_frames == 1);
+    }
+    assert(right == 1, "a limit that is none is a 60th of a second");
+    anew(10, F64_INFINITY);
+    frame(0x7FFFFFFFFFFFFFFF);
+    assert(p.slow_frames == 0 && kiran_profiler_slow_limit(p) == F64_INFINITY, "without a limit nothing is slow");
+    anew(10, 0.0);
+    frame(0);
+    frame(1);
+    assert(p.slow_frames == 1, "and with 0 all that takes any time");
+    return 0;
+}
+
+# rust src/profiler.rs: profiler_system_averages
+fn test_systems() {
+    test_group("systems");
+    anew(10, 100.0);
+    for (var i = 0; i < 10; i += 1) {
+        kiran_profiler_begin(p);
+        kiran_profiler_record(p, "physics", 100000);
+        assert(i > 0 || kiran_profiler_system_average(p, "physics") == -1, "none before the frame is over");
+        kiran_profiler_record(p, "render", 200000);
+        kiran_profiler_end(p);
+    }
+    assert(kiran_profiler_system_average(p, "physics") == 100000, "always the same");
+    assert(kiran_profiler_system_average(p, "render") == 200000, "for each");
+    kiran_profiler_begin(p);
+    kiran_profiler_record(p, "render", 100000);
+    kiran_profiler_record(p, "sound", 7);
+    kiran_profiler_record(p, "physics", -5);
+    kiran_profiler_record(p, "render", 100000);
+    assert(kiran_profiler_timing(p, 2).nanoseconds == 0, "nothing takes less than no time");
+    kiran_profiler_end(p);
+    assert(kiran_profiler_system_average(p, "render") == 181000, "twice in a frame is two times: 190,000 and then");
+    assert(kiran_profiler_system_average(p, "physics") == 90000, "in any order");
+    assert(kiran_profiler_system_count(p) == 3, "three by now");
+    var one: *KiranProfiled = kiran_profiler_system(p, 2);
+    assert(str_eq_cstr(one.name, "sound") == 1 && one.average == 7, "in the order in which they came");
+    assert(kiran_profiler_system(p, 3) == 0 && kiran_profiler_system(p, -1) == 0, "and no more");
+    assert(kiran_profiler_timing(p, 4) == 0 && kiran_profiler_timing(p, -1) == 0, "four times in this frame");
+    kiran_profiler_begin(p);
+    kiran_profiler_record(p, "physic", 1);
+    kiran_profiler_end(p);
+    assert(kiran_profiler_system_count(p) == 4, "each by its whole name");
+    kiran_profiler_begin(p);
+    kiran_profiler_record(p, "idle", 0);
+    kiran_profiler_record(p, "idle", 1000);
+    kiran_profiler_end(p);
+    assert(kiran_profiler_system_average(p, "idle") == 100, "an average of 0 is one as well");
+    # Many, and then in another order.
+    anew(4, 100.0);
+    var name: u8[4];
+    name[2] = 0;
+    var right = 1;
+    for (var n = 0; n < 3; n += 1) {
+        kiran_profiler_begin(p);
+        for (var i = 0; i < 100; i += 1) {
+            var k = i;
+            if (n == 2) { k = i * 37 % 100; }
+            name[0] = 48 + k / 10;
+            name[1] = 48 + k % 10;
+            right = right & kiran_profiler_record(p, &name, 1000 + k);
+        }
+        kiran_profiler_end(p);
+        if (n == 0) { fl_fail_after(0); }
+    }
+    fl_fail_after(-1);
+    for (var k = 0; k < 100; k += 1) { right = right & (kiran_profiler_system(p, k).average == 1000 + k); }
+    assert(right == 1 && kiran_profiler_system_count(p) == 100, "a hundred, and after one frame without any memory");
+    return 0;
+}
+
+# rust src/profiler.rs: overlay_text_basic
+fn test_text() {
+    test_group("the text");
+    anew(120, 100.0);
+    kiran_profiler_begin(p);
+    kiran_profiler_record(p, "physics", 500000);
+    kiran_profiler_record(p, "render", 2000000);
+    frame(16666667);
+    assert(shows("FPS: 60 | Frame: 16.67ms | Worst: 16.67ms | Entities: 42\nSystems:\n  physics 0.500ms\n"
+        + "  render 2.000ms") == 1,
+      "a frame at 60 a second");
+    frame(128064500);
+    kiran_profiler_begin(p);
+    kiran_profiler_record(p, "a", 68064500);
+    kiran_profiler_record(p, "b", 499);
+    kiran_profiler_record(p, "c", 500);
+    assert(shows("FPS: 14 | Frame: 72.37ms | Worst: 128.06ms | Entities: 42\nSystems:\n  a 68.065ms\n  b 0.000ms\n"
+        + "  c 0.001ms\nSlow: 1 (50.0%)") == 1,
+      "a half goes up (C48)");
+    kiran_profiler_begin(p);
+    kiran_profiler_record(p, "one", 1000000);
+    p.slow_frames = 0;
+    assert(shows("FPS: 14 | Frame: 72.37ms | Worst: 128.06ms | Entities: 42\nSystems:\n  one 1.000ms") == 1, "one");
+    kiran_profiler_begin(p);
+    p.frames = 400;
+    p.slow_frames = 273;
+    assert(shows("FPS: 14 | Frame: 72.37ms | Worst: 128.06ms | Entities: 42\nSlow: 273 (68.3%)") == 1,
+      "68.25 % as well");
+    anew(1, 1000000.0);
+    frame(12345678901234);
+    assert(shows("FPS: 0 | Frame: 12345678.90ms | Worst: 12345678.90ms | Entities: 42\nSlow: 1 (100.0%)") == 1,
+      "hours");
+    return 0;
+}
+
+# Without memory it says so, and all else goes on.
+fn test_memory() {
+    test_group("memory");
+    var n = 0;
+    var right = 1;
+    var done = 0;
+    while (done == 0 && n < 50) {
+        kiran_profiler_drop(p);
+        fl_fail_after(n);
+        done = kiran_profiler_init(p);
+        if (done == 1) { done = kiran_profiler_record(p, "one", 5); }
+        fl_fail_after(-1);
+        if (done == 0) {
+            right = right & (kiran_profiler_timing_count(p) == 0);
+            n = n + 1;
+        }
+    }
+    assert(right == 1 && done == 1 && n == 4, "a profiler and a system");
+    var got = Err;
+    for (n = 0; got == Err && n < 50; n += 1) {
+        var t, v = kiran_profiler_text(p, 1, fail_after_n_allocs(n), err);
+        got = t;
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+    }
+    assert(right == 1 && got == Ok && n > 2, "or a text");
+    return 0;
+}
+
+# rust src/profiler.rs: profiler_as_world_resource
+fn test_resource() {
+    test_group("in the world");
+    var t, w = kiran_world_new(err);
+    var own: KiranProfiler;
+    var right = kiran_profiler_init(&own);
+    kiran_profiler_record(&own, "physics", 1);
+    var v = 0;
+    t, v = kiran_set_resource(w, &own, err);
+    assert(right == 1 && t == Ok && kiran_resource<KiranProfiler>(w).frames == 0, "a resource");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    p = _kiran_as<KiranProfiler>(alloc(sizeof(KiranProfiler)));
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    memset(p, 0, sizeof(KiranProfiler));
+    test_new();
+    test_clock();
+    test_history();
+    test_slow();
+    test_systems();
+    test_text();
+    test_memory();
+    test_resource();
+    kiran_profiler_drop(p);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

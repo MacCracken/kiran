@@ -11596,6 +11596,1101 @@ fn kiran_gizmos_point(g: *KiranGizmos, position: *HVec3f, size: f32, color: *Kir
     return kiran_gizmos_draw(g, KiranGizmoPoint(s), err);
 }
 
+# --- profiler.cyr ---
+
+# profiler.cyr — how long frames take, and the systems in them, for a line on the screen or for whoever looks for what
+# is slow.
+#
+#     kiran_profiler_begin(p);
+#     kiran_profiler_time(p, "physics", &physics);           # or kiran_profiler_record, with what was measured
+#     kiran_profiler_end(p);
+#     ...
+#     var text = kiran_profiler_text(p, kiran_entity_count(w), al, &err)?;     # FPS: 60 | Frame: 16.67ms | ...
+#
+# Times are whole nanoseconds, of a clock that only goes forwards. What is worked out from them is rounded once.
+
+# A system: its name, and its average in nanoseconds, of which a new frame counts for a tenth and all earlier ones for
+# the rest; -1 until a frame with it is over. `mean` is that average, unrounded.
+struct KiranProfiled { name: Str; average; mean: KiranWide; }
+
+# How long a system took in this frame: its name, and the number of the KiranProfiled.
+# rust src/profiler.rs: SystemTiming
+struct KiranTiming { name: Str; nanoseconds; system; }
+
+# The times of frames. To read: how many `frames` are over, and how many of them were slow, `slow_frames`. The rest is
+# its own. `history` is a ring with the last frames, `room` at most and `held` by now, the oldest at `oldest` once it
+# is full; `sum` is that of all in it. A frame is slow past `limit` nanoseconds, and `slow_ms` is what that comes from.
+# rust src/profiler.rs: FrameProfiler
+struct KiranProfiler {
+    frames; slow_frames;
+    history; room; held; oldest; sum;
+    slow_ms: f64; limit;
+    started; start;
+    systems; system_count; system_room; timings; timing_count; timing_room;
+}
+
+# How long a frame may take at 60 frames a second, in milliseconds.
+const _KIRAN_FRAME_MS = 16.666666666666668;
+
+# Begins with room for 120 frames, of which those are slow that take longer than a 60th of a second. Returns 1, or 0
+# without memory.
+# rust src/profiler.rs: FrameProfiler::default
+#must_use
+fn kiran_profiler_init(p: *KiranProfiler): i64 { return kiran_profiler_init_with(p, 120, _KIRAN_FRAME_MS); }
+
+# The same for the last `history` frames, at least 1, and with another limit in milliseconds. One below 0, or one that
+# is no number, is a 60th of a second.
+# rust src/profiler.rs: FrameProfiler::new
+#must_use
+fn kiran_profiler_init_with(p: *KiranProfiler, history, slow_ms: f64): i64 {
+    memset(p, 0, sizeof(KiranProfiler));
+    if (history < 1) { history = 1; }
+    if (slow_ms >= 0.0) { } else {
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::profiler", "this is no limit for a slow frame, a 60th of a second is used");
+        _kiran_event_f64(&e, "limit_ms", slow_ms);
+        _kiran_event_end(&e);
+        #endif
+        slow_ms = _KIRAN_FRAME_MS;
+    }
+    p.slow_ms = slow_ms;
+    p.limit = _kiran_whole_below(slow_ms, 1000000.0);
+    p.room = history;
+    if (history > 0x0FFFFFFFFFFFFFFF) { return 0; }
+    p.history = fl_alloc(8 * history);
+    return p.history != 0;
+}
+
+# Gives the memory back.
+fn kiran_profiler_drop(p: *KiranProfiler): i64 {
+    for (var i = 0; i < p.system_count; i += 1) { _kiran_text_free(_kiran_profiled(p, i).name); }
+    fl_free(p.history);
+    fl_free(p.systems);
+    fl_free(p.timings);
+    return memset(p, 0, sizeof(KiranProfiler));
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranProfiler {
+    # Its name.
+    fn component_name(self): cstring { return "KiranProfiler"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_profiler_drop; }
+}
+
+# ── numbers ────────────────────
+
+# A whole number that is not below 0 as a wide one.
+fn _kiran_wide_whole(r: *KiranWide, n): i64 {
+    return _kiran_wide_sum_of(r, f64_from(n >> 32) * 4294967296.0, f64_from(n & 0xFFFFFFFF));
+}
+
+# The largest whole number that is not above x · y, for both 0 or more; the largest there is for a product past 2^63.
+#must_use
+fn _kiran_whole_below(x: f64, y: f64): i64 {
+    if (x * y >= 9223372036854775808.0) { return 0x7FFFFFFFFFFFFFFF; }
+    var product: KiranWide;
+    _kiran_wide_product_of(&product, x, y);
+    var n = f64_to(product.h);
+    # What is left of it decides, below or above a whole number.
+    if (product.h - f64_from(n) + product.m < 0.0) { n = n - 1; }
+    return n;
+}
+
+# The whole number nearest to a wide one from 0 to below 2^63.
+#must_use
+fn _kiran_wide_nearest(x: *KiranWide): i64 {
+    var n = f64_to(x.h);
+    return n + f64_to(f64_floor(x.h - f64_from(n) + x.m + 0.5));
+}
+
+# n / of · 10^digits as the nearest whole number, and the one above for a half. of > 0, n is not below 0, and neither
+# passes 2^53 by the 1000 that digits may bring.
+#must_use
+fn _kiran_ratio(n, of, digits): i64 {
+    var whole = n / of;
+    var rest = n % of;
+    for (var i = 0; i < digits; i += 1) {
+        whole = whole * 10 + rest * 10 / of;
+        rest = rest * 10 % of;
+    }
+    return whole + (rest >= of - rest);
+}
+
+# ── frames ────────────────────
+
+# System i, which there is.
+#must_use
+#inline
+fn _kiran_profiled(p: *KiranProfiler, i): *KiranProfiled { return p.systems + i * sizeof(KiranProfiled); }
+
+# The average of a system, unrounded.
+#must_use
+#inline
+fn _kiran_profiled_mean(one: *KiranProfiled): *KiranWide {
+    var p = one;
+    return p + offsetof(KiranProfiled, mean);
+}
+
+# A frame begins, and forgets what the systems took in the one before.
+# rust src/profiler.rs: FrameProfiler::begin_frame
+fn kiran_profiler_begin(p: *KiranProfiler): i64 {
+    p.timing_count = 0;
+    p.started = 1;
+    p.start = sys_clock_monotonic_ns();
+    return 0;
+}
+
+# The number of the system of this name, or -1 without memory for a new one.
+fn _kiran_profiler_system(p: *KiranProfiler, name: cstring): i64 {
+    # They come in the same order in every frame, so it is looked for from the one on that came after the last.
+    var from = 0;
+    if (p.timing_count > 0) { from = kiran_profiler_timing(p, p.timing_count - 1).system + 1; }
+    for (var k = 0; k < p.system_count; k += 1) {
+        var i = from + k;
+        if (i >= p.system_count) { i = i - p.system_count; }
+        if (str_eq_cstr(_kiran_profiled(p, i).name, name) == 1) { return i; }
+    }
+    if (p.system_count == p.system_room) {
+        var size = sizeof(KiranProfiled);
+        var more = _kiran_grown(p.systems, p.system_count * size, p.system_room * size, 8 * size);
+        if (more == 0) { return -1; }
+        p.systems = more;
+        p.system_room = p.system_room * 2 + 8 * (p.system_room == 0);
+    }
+    var text = Str { name, strlen(name) };
+    var own: Str = _kiran_text_copy(&text);
+    if (own == 0) { return -1; }
+    var one: *KiranProfiled = _kiran_profiled(p, p.system_count);
+    one.name = own;
+    one.average = -1;
+    p.system_count = p.system_count + 1;
+    return p.system_count - 1;
+}
+
+# Notes that the system `name` took so many nanoseconds in this frame; below 0 counts as 0. Returns 1, or 0 when there
+# is no memory for it: only a new name needs any, and a frame with more systems than any before.
+# rust src/profiler.rs: FrameProfiler::record_system
+fn kiran_profiler_record(p: *KiranProfiler, name: cstring, nanoseconds): i64 {
+    var system = _kiran_profiler_system(p, name);
+    if (system < 0) { return 0; }
+    if (p.timing_count == p.timing_room) {
+        var size = sizeof(KiranTiming);
+        var more = _kiran_grown(p.timings, p.timing_count * size, p.timing_room * size, 8 * size);
+        if (more == 0) { return 0; }
+        p.timings = more;
+        p.timing_room = p.timing_room * 2 + 8 * (p.timing_room == 0);
+    }
+    if (nanoseconds < 0) { nanoseconds = 0; }
+    p.timing_count = p.timing_count + 1;
+    var one: *KiranTiming = kiran_profiler_timing(p, p.timing_count - 1);
+    one.name = _kiran_profiled(p, system).name;
+    one.nanoseconds = nanoseconds;
+    one.system = system;
+    return 1;
+}
+
+# Calls `what`, a function or a closure without arguments, and notes what it took under this name. Returns what that
+# returns.
+# rust src/profiler.rs: FrameProfiler::time_system
+fn kiran_profiler_time(p: *KiranProfiler, name: cstring, what): i64 {
+    var from = sys_clock_monotonic_ns();
+    var out = callptr(what);
+    kiran_profiler_record(p, name, sys_clock_monotonic_ns() - from);
+    return out;
+}
+
+# The frame is over. Returns 1, or 0 and does nothing when none has begun.
+# rust src/profiler.rs: FrameProfiler::end_frame
+fn kiran_profiler_end(p: *KiranProfiler): i64 {
+    if (p.started == 0) {
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_DEBUG, "kiran::profiler", "a frame ends that has not begun");
+        _kiran_event_end(&e);
+        #endif
+        return 0;
+    }
+    p.started = 0;
+    return _kiran_profiler_frame(p, sys_clock_monotonic_ns() - p.start);
+}
+
+# A frame that took so long is over.
+fn _kiran_profiler_frame(p: *KiranProfiler, nanoseconds): i64 {
+    p.frames = p.frames + 1;
+    if (nanoseconds > p.limit) {
+        p.slow_frames = p.slow_frames + 1;
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::profiler", "a slow frame");
+        _kiran_event_f64(&e, "ms", f64_from(nanoseconds) / 1000000.0);
+        _kiran_event_f64(&e, "limit_ms", p.slow_ms);
+        _kiran_event_end(&e);
+        #endif
+    }
+    if (p.held == p.room) {
+        var at = p.history + 8 * p.oldest;
+        p.sum = p.sum - load64(at);
+        store64(at, nanoseconds);
+        p.oldest = p.oldest + 1;
+        if (p.oldest == p.room) { p.oldest = 0; }
+    } else {
+        store64(p.history + 8 * p.held, nanoseconds);
+        p.held = p.held + 1;
+    }
+    p.sum = p.sum + nanoseconds;
+    for (var i = 0; i < p.timing_count; i += 1) {
+        var t: *KiranTiming = kiran_profiler_timing(p, i);
+        var one: *KiranProfiled = _kiran_profiled(p, t.system);
+        var mean: *KiranWide = _kiran_profiled_mean(one);
+        var now: KiranWide;
+        _kiran_wide_whole(&now, t.nanoseconds);
+        if (one.average < 0) { *mean = now; }
+        else {
+            # A tenth of the way from the average to this one.
+            var ten: KiranWide;
+            _kiran_wide_set(&ten, 10.0);
+            _kiran_wide_sub(&now, &now, mean);
+            _kiran_wide_div(&now, &now, &ten);
+            _kiran_wide_add(mean, mean, &now);
+        }
+        one.average = _kiran_wide_nearest(mean);
+    }
+    return 1;
+}
+
+# ── what comes of it ────────────────────
+
+# How long the last frames took on average, in nanoseconds, or 0 before the first one is over.
+# rust src/profiler.rs: FrameProfiler::average_frame_time
+#must_use
+fn kiran_profiler_average(p: *KiranProfiler): i64 {
+    if (p.held == 0) { return 0; }
+    return _kiran_ratio(p.sum, p.held, 0);
+}
+
+# How many of them there were in a second, on average, or 0.
+# rust src/profiler.rs: FrameProfiler::average_fps
+#must_use
+fn kiran_profiler_fps(p: *KiranProfiler): f64 {
+    if (p.sum == 0) { return 0.0; }
+    var frames: KiranWide;
+    var time: KiranWide;
+    _kiran_wide_product_of(&frames, f64_from(p.held), 1000000000.0);
+    _kiran_wide_whole(&time, p.sum);
+    _kiran_wide_div(&frames, &frames, &time);
+    return _kiran_wide_f64(&frames);
+}
+
+# How long the longest of them took, in nanoseconds, or 0.
+# rust src/profiler.rs: FrameProfiler::worst_frame_time
+#must_use
+fn kiran_profiler_worst(p: *KiranProfiler): i64 {
+    var most = 0;
+    for (var i = 0; i < p.held; i += 1) {
+        var x = load64(p.history + 8 * i);
+        if (x > most) { most = x; }
+    }
+    return most;
+}
+
+# How many systems there are.
+#must_use
+fn kiran_profiler_system_count(p: *KiranProfiler): i64 { return p.system_count; }
+
+# System i with its average, in the order in which they first came, or 0. The address is good until a new one comes.
+# rust src/profiler.rs: FrameProfiler::system_averages
+#must_use
+fn kiran_profiler_system(p: *KiranProfiler, i): *KiranProfiled {
+    if (i < 0 || i >= p.system_count) { return _kiran_as<KiranProfiled>(0); }
+    return _kiran_profiled(p, i);
+}
+
+# The average of the system of this name in nanoseconds, or -1 when no frame with it is over.
+# rust src/profiler.rs: FrameProfiler::system_averages
+#must_use
+fn kiran_profiler_system_average(p: *KiranProfiler, name: cstring): i64 {
+    for (var i = 0; i < p.system_count; i += 1) {
+        var one: *KiranProfiled = _kiran_profiled(p, i);
+        if (str_eq_cstr(one.name, name) == 1) { return one.average; }
+    }
+    return -1;
+}
+
+# How many systems have been noted in this frame, or in the last one while no other has begun.
+#must_use
+fn kiran_profiler_timing_count(p: *KiranProfiler): i64 { return p.timing_count; }
+
+# Number i of them, in their order, or 0. The address is good until the next one is noted.
+# rust src/profiler.rs: FrameProfiler::current_frame_timings
+#must_use
+fn kiran_profiler_timing(p: *KiranProfiler, i): *KiranTiming {
+    if (i < 0 || i >= p.timing_count) { return _kiran_as<KiranTiming>(0); }
+    return _kiran_as<KiranTiming>(p.timings + i * sizeof(KiranTiming));
+}
+
+# How long a frame may take until it is slow, in milliseconds.
+# rust src/profiler.rs: FrameProfiler::slow_threshold
+#must_use
+fn kiran_profiler_slow_limit(p: *KiranProfiler): f64 { return p.slow_ms; }
+
+# How many of 100 frames were slow, of all since the beginning.
+# rust src/profiler.rs: FrameProfiler::slow_frame_percentage
+#must_use
+fn kiran_profiler_slow_percent(p: *KiranProfiler): f64 {
+    if (p.frames == 0) { return 0.0; }
+    return f64_from(100 * p.slow_frames) / f64_from(p.frames);
+}
+
+# ── a text for the screen ────────────────────
+
+# Puts n / of with so many digits behind the point, one at least, into a text. Returns less than 0 without memory.
+fn _kiran_profiler_put(sb, al, n, of, digits): i64 {
+    var x = _kiran_ratio(n, of, digits);
+    var ten = 1;
+    for (var i = 0; i < digits; i += 1) { ten = ten * 10; }
+    var bad = str_builder_add_int_a(al, sb, x / ten) | str_builder_putc_a(al, sb, 46);
+    while (ten > 1) {
+        ten = ten / 10;
+        bad = bad | str_builder_putc_a(al, sb, 48 + x / ten % 10);
+    }
+    return bad;
+}
+
+# A few lines for the screen: `Ok` with a Str in the memory of `al`, `Err` without memory.
+#
+#     FPS: 60 | Frame: 16.67ms | Worst: 17.12ms | Entities: 42
+#     Systems:
+#       physics 0.500ms
+#     Slow: 3 (0.5%)
+#
+# Each number is rounded once, from the nanoseconds, and a half goes up (C48).
+# rust src/profiler.rs: FrameProfiler::overlay_text
+fn kiran_profiler_text(p: *KiranProfiler, entities, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var fps = 0;
+    var held = 1;                                          # before the first frame all of it is 0
+    if (p.sum > 0) { fps = _kiran_ratio(1000000000 * p.held, p.sum, 0); }
+    if (p.held > 0) { held = p.held; }
+    var bad = str_builder_add_cstr_a(al, sb, "FPS: ") | str_builder_add_int_a(al, sb, fps);
+    bad = bad | str_builder_add_cstr_a(al, sb, " | Frame: ");
+    bad = bad | _kiran_profiler_put(sb, al, p.sum, 1000000 * held, 2);
+    bad = bad | str_builder_add_cstr_a(al, sb, "ms | Worst: ");
+    bad = bad | _kiran_profiler_put(sb, al, kiran_profiler_worst(p), 1000000, 2);
+    bad = bad | str_builder_add_cstr_a(al, sb, "ms | Entities: ") | str_builder_add_int_a(al, sb, entities);
+    if (p.timing_count > 0) { bad = bad | str_builder_add_cstr_a(al, sb, "\nSystems:"); }
+    for (var i = 0; i < p.timing_count; i += 1) {
+        var t: *KiranTiming = kiran_profiler_timing(p, i);
+        bad = bad | str_builder_add_cstr_a(al, sb, "\n  ") | str_builder_add_a(al, sb, t.name);
+        bad = bad | str_builder_putc_a(al, sb, 32) | _kiran_profiler_put(sb, al, t.nanoseconds, 1000000, 3);
+        bad = bad | str_builder_add_cstr_a(al, sb, "ms");
+    }
+    if (p.slow_frames > 0) {
+        bad = bad | str_builder_add_cstr_a(al, sb, "\nSlow: ") | str_builder_add_int_a(al, sb, p.slow_frames);
+        bad = bad | str_builder_add_cstr_a(al, sb, " (");
+        bad = bad | _kiran_profiler_put(sb, al, 100 * p.slow_frames, p.frames, 1);
+        bad = bad | str_builder_add_cstr_a(al, sb, "%)");
+    }
+    var text = 0;
+    if (bad >= 0) { text = str_builder_build_a(al, sb); }
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
+}
+
+# --- assets.cyr ---
+
+# assets.cyr — the files that a game uses: a number for each, what kind it is, how large, and whether it has changed.
+#
+#     var brick = kiran_assets_register_auto(&assets, "textures/brick.png", &err)?;
+#     ...
+#     var changed = kiran_assets_poll(&assets);              # now and then: a vec of their numbers
+#
+# A path is kept in its plain form: `textures/./brick.png` and `textures//brick.png` are the file textures/brick.png.
+
+# What a file is. As JSON it is its name, `"Texture"`.
+# rust src/asset.rs: AssetType, AssetType::json
+#derive(Serialize, names = "Texture, Sound, Scene, Shader, Model, Script, Other")
+enum KiranAssetKind {
+    KIRAN_ASSET_TEXTURE = 1;
+    KIRAN_ASSET_SOUND = 2;
+    KIRAN_ASSET_SCENE = 3;
+    KIRAN_ASSET_SHADER = 4;
+    KIRAN_ASSET_MODEL = 5;
+    KIRAN_ASSET_SCRIPT = 6;
+    KIRAN_ASSET_OTHER = 7;
+}
+
+# The number that no asset has. Those of assets begin with 1, and are never used again. As JSON it is a number.
+# rust src/asset.rs: AssetHandle, AssetHandle::json, AssetHandle::NONE, AssetHandle::is_valid
+const KIRAN_NO_ASSET = 0;
+
+# An asset. To read: its number, its path, its kind, how many bytes its file had at the last look, 0 when it wasn't
+# there, and whether that look found it `changed`. `time` and `stamp` are what the file had then, or -1.
+# rust src/asset.rs: AssetEntry
+struct KiranAsset { handle; path: Str; kind: KiranAssetKind; size; changed; time; stamp; }
+
+# The assets. `list` is a vec of the KiranAsset by their numbers, `by_path` finds them, and `changed` is what the last
+# look returned, with room for all.
+# rust src/asset.rs: AssetRegistry
+struct KiranAssets { list; by_path; changed; }
+
+# An address as an asset.
+#inline
+fn _kiran_asset(p): *KiranAsset { return p; }
+
+# Begins without any. Returns 1, or 0 without memory.
+# rust src/asset.rs: AssetRegistry::new, AssetRegistry::default
+#must_use
+fn kiran_assets_init(r: *KiranAssets): i64 {
+    var a = fl_allocator();
+    r.list = vec_with_capacity_a(a, 0);
+    r.by_path = map_new_str_a(a);
+    r.changed = vec_with_capacity_a(a, 0);
+    if (r.list != 0 && r.by_path != 0 && r.changed != 0) { return 1; }
+    kiran_assets_drop(r);
+    return 0;
+}
+
+# Gives the memory back.
+fn kiran_assets_drop(r: *KiranAssets): i64 {
+    if (r.list != 0) {
+        for (var i = 0; i < vec_len(r.list); i += 1) { _kiran_asset_free(_kiran_asset(vec_get(r.list, i))); }
+    }
+    vec_free_a(fl_allocator(), r.list);
+    vec_free_a(fl_allocator(), r.changed);
+    if (r.by_path != 0) { _kiran_map_free(r.by_path); }
+    r.list = 0;
+    r.changed = 0;
+    r.by_path = 0;
+    return 0;
+}
+
+# Gives one back.
+fn _kiran_asset_free(one: *KiranAsset): i64 {
+    _kiran_text_free(one.path);
+    return fl_free(one);
+}
+
+# They can be a resource of the world.
+impl KiranComponent for KiranAssets {
+    # Their name.
+    fn component_name(self): cstring { return "KiranAssets"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_assets_drop; }
+}
+
+# ── kinds ────────────────────
+
+# Whether the `n` bytes at p are this text, whose letters are small, if capitals count as small.
+#must_use
+fn _kiran_is_word(p, n, want: cstring): i64 {
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(p + i);
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        if (c != load8(want + i)) { return 0; }            # also at its end
+    }
+    return load8(want + n) == 0;
+}
+
+# The kind of a file by what stands behind the last point of its name, `n` bytes at p.
+#must_use
+fn _kiran_asset_kind(p, n): i64 {
+    if (_kiran_is_word(p, n, "png") | _kiran_is_word(p, n, "jpg") | _kiran_is_word(p, n, "jpeg")
+        | _kiran_is_word(p, n, "bmp") | _kiran_is_word(p, n, "tga")) {
+        return KIRAN_ASSET_TEXTURE;
+    }
+    if (_kiran_is_word(p, n, "wav") | _kiran_is_word(p, n, "ogg") | _kiran_is_word(p, n, "mp3")
+        | _kiran_is_word(p, n, "flac")) {
+        return KIRAN_ASSET_SOUND;
+    }
+    if (_kiran_is_word(p, n, "cyml") | _kiran_is_word(p, n, "toml")) { return KIRAN_ASSET_SCENE; }
+    if (_kiran_is_word(p, n, "wgsl") | _kiran_is_word(p, n, "glsl") | _kiran_is_word(p, n, "hlsl")) {
+        return KIRAN_ASSET_SHADER;
+    }
+    if (_kiran_is_word(p, n, "gltf") | _kiran_is_word(p, n, "glb") | _kiran_is_word(p, n, "obj")
+        | _kiran_is_word(p, n, "fbx")) {
+        return KIRAN_ASSET_MODEL;
+    }
+    if (_kiran_is_word(p, n, "wasm")) { return KIRAN_ASSET_SCRIPT; }
+    return KIRAN_ASSET_OTHER;
+}
+
+# The kind of a file by the ending of its name, "png" or "PNG", without the point. A scene is a CYML or a TOML file
+# (ADR 010). KIRAN_ASSET_OTHER for one that is not known.
+# rust src/asset.rs: AssetType::from_extension
+#must_use
+fn kiran_asset_kind_of(ending: cstring): i64 { return _kiran_asset_kind(ending, strlen(ending)); }
+
+# The same for a whole path. A name that only begins with a point, like .gitignore, has no ending.
+#must_use
+fn kiran_asset_kind_of_path(path: cstring): i64 {
+    var n = strlen(path);
+    var end = n;
+    while (end > 0 && _kiran_is_slash(load8(path + end - 1)) == 1) { end = end - 1; }
+    for (var i = end - 1; i > 0 && _kiran_is_slash(load8(path + i)) == 0; i = i - 1) {
+        if (load8(path + i) != 46) { continue; }
+        if (_kiran_is_slash(load8(path + i - 1)) == 1) { break; }
+        return _kiran_asset_kind(path + i + 1, end - i - 1);
+    }
+    return KIRAN_ASSET_OTHER;
+}
+
+# ── who there is ────────────────────
+
+# The plain form of a path into the _KIRAN_PATH bytes at `to`: without `.` between two slashes, with one slash where
+# there are several and none behind, and `/` on Windows as well. Returns how many bytes it has, or -1 when it is longer.
+#must_use
+fn _kiran_path_plain(path: cstring, to): i64 {
+    var n = strlen(path);
+    if (n >= _KIRAN_PATH) { return -1; }
+    var root = _kiran_path_root(path, n);
+    var out = 0;
+    # `C:` and the one slash behind it, or only the slash.
+    for (var i = 0; i < root; i += 1) {
+        if (_kiran_is_slash(load8(path + i)) == 1) {
+            store8(to + out, 47);
+            out = out + 1;
+            break;
+        }
+        store8(to + out, load8(path + i));
+        out = out + 1;
+    }
+    var begins = out;
+    var from = root;
+    for (var i = root; i <= n; i += 1) {
+        if (i < n && _kiran_is_slash(load8(path + i)) == 0) { continue; }
+        var long = i - from;
+        if (long > 0 && (long > 1 || load8(path + from) != 46)) {
+            if (out > begins) {
+                store8(to + out, 47);
+                out = out + 1;
+            }
+            memcpy(to + out, path + from, long);
+            out = out + long;
+        }
+        from = i + 1;
+    }
+    if (out == 0) {                                        # the working directory
+        store8(to, 46);
+        out = 1;
+    }
+    store8(to + out, 0);
+    return out;
+}
+
+# The asset of this path, or 0.
+#must_use
+fn _kiran_assets_find(r: *KiranAssets, path: cstring): *KiranAsset {
+    var plain: u8[_KIRAN_PATH];
+    var n = _kiran_path_plain(path, &plain);
+    if (n < 0) { return _kiran_asset(0); }
+    var name = Str { &plain, n };
+    return _kiran_asset(map_get(r.by_path, &name));
+}
+
+# Gives a file a number and looks after it from now on, also when it isn't there yet: `Ok` with the number, the same as
+# before for a file that has one. The path has to stay in the working directory (kiran_asset_path_check). `Err` if not,
+# without memory, or for a kind that there isn't.
+# rust src/asset.rs: AssetRegistry::register
+fn kiran_assets_register(r: *KiranAssets, path: cstring, kind, err: *KiranError): Result {
+    if (kind < KIRAN_ASSET_TEXTURE || kind > KIRAN_ASSET_OTHER) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such kind of asset: ", kind);
+    }
+    var given = Str { path, strlen(path) };
+    kiran_asset_path_check(&given, err)?;
+    var plain: u8[_KIRAN_PATH];
+    var name = Str { &plain, _kiran_path_plain(path, &plain) };
+    var one: *KiranAsset = _kiran_asset(map_get(r.by_path, &name));
+    if (one != 0) { return Ok(one.handle); }
+    var a = fl_allocator();
+    if (vec_reserve_a(a, r.list, 1) < 0) { return _kiran_fail_memory(err); }
+    var more = vec_len(r.list) + 1 - vec_len(r.changed);
+    if (vec_reserve_a(a, r.changed, more) < 0) { return _kiran_fail_memory(err); }
+    one = _kiran_asset(fl_alloc(sizeof(KiranAsset)));
+    if (one == 0) { return _kiran_fail_memory(err); }
+    one.path = _kiran_text_copy(&name);
+    if (one.path == 0 || map_set_a(a, r.by_path, one.path, one) < 0) {
+        _kiran_asset_free(one);
+        return _kiran_fail_memory(err);
+    }
+    vec_push(r.list, one);
+    one.handle = vec_len(r.list);
+    one.kind = kind;
+    one.changed = 0;
+    var stamp: i64[2];
+    stamp[0] = -1;
+    stamp[1] = -1;
+    one.size = 0;
+    if (_kiran_file_stamp(_kiran_text_c(one.path), &stamp) == 1) { one.size = stamp[1]; }
+    one.time = stamp[0];
+    one.stamp = stamp[1];
+    return Ok(one.handle);
+}
+
+# The same, with the kind that the ending of the name says.
+# rust src/asset.rs: AssetRegistry::register_auto
+fn kiran_assets_register_auto(r: *KiranAssets, path: cstring, err: *KiranError): Result {
+    return kiran_assets_register(r, path, kiran_asset_kind_of_path(path), err);
+}
+
+# The number of the file at `path`, or KIRAN_NO_ASSET.
+# rust src/asset.rs: AssetRegistry::handle_for
+#must_use
+fn kiran_assets_find(r: *KiranAssets, path: cstring): i64 {
+    var one: *KiranAsset = _kiran_assets_find(r, path);
+    if (one == 0) { return KIRAN_NO_ASSET; }
+    return one.handle;
+}
+
+# The asset with this number, or 0. It stays where it is.
+# rust src/asset.rs: AssetRegistry::get, AssetRegistry::path_for
+#must_use
+fn kiran_asset(r: *KiranAssets, handle): *KiranAsset {
+    if (handle < 1 || handle > vec_len(r.list)) { return _kiran_asset(0); }
+    return _kiran_asset(vec_get(r.list, handle - 1));
+}
+
+# How many there are.
+# rust src/asset.rs: AssetRegistry::count
+#must_use
+fn kiran_assets_count(r: *KiranAssets): i64 { return vec_len(r.list); }
+
+# The number of the next asset of this kind behind number `after`, or KIRAN_NO_ASSET when there is none:
+#
+#     for (var h = kiran_assets_next(r, kind, 0); h != 0; h = kiran_assets_next(r, kind, h)) { ... }
+# rust src/asset.rs: AssetRegistry::assets_of_type
+#must_use
+fn kiran_assets_next(r: *KiranAssets, kind, after): i64 {
+    if (after < 0) { after = 0; }
+    for (var i = after; i < vec_len(r.list); i += 1) {
+        if (_kiran_asset(vec_get(r.list, i)).kind == kind) { return i + 1; }
+    }
+    return KIRAN_NO_ASSET;
+}
+
+# How many bytes all of them have together.
+# rust src/asset.rs: AssetRegistry::total_size_bytes
+#must_use
+fn kiran_assets_size(r: *KiranAssets): i64 {
+    var sum = 0;
+    for (var i = 0; i < vec_len(r.list); i += 1) { sum = sum + _kiran_asset(vec_get(r.list, i)).size; }
+    return sum;
+}
+
+# ── what has changed ────────────────────
+
+# Looks at all of them. Returns a vec with the numbers of those that have changed since the last look, in their order,
+# and of those that are there for the first time (C35). A file has changed when its time or its size is another one;
+# one that is gone is passed over until it is back. The vec is the registry's, and good until the next look or the next
+# file. It needs no memory.
+# rust src/asset.rs: AssetRegistry::poll_changes
+fn kiran_assets_poll(r: *KiranAssets): i64 {
+    vec_truncate(r.changed, 0);
+    for (var i = 0; i < vec_len(r.list); i += 1) {
+        var one: *KiranAsset = _kiran_asset(vec_get(r.list, i));
+        var stamp: i64[2];
+        one.changed = 0;
+        if (_kiran_file_stamp(_kiran_text_c(one.path), &stamp) == 0) { continue; }
+        if (stamp[0] == one.time && stamp[1] == one.stamp) { continue; }
+        one.time = stamp[0];
+        one.stamp = stamp[1];
+        one.size = stamp[1];
+        one.changed = 1;
+        vec_push(r.changed, one.handle);                   # there is room for it
+    }
+    return r.changed;
+}
+
+# Whether the last look found it changed.
+# rust src/asset.rs: AssetRegistry::is_dirty
+#must_use
+fn kiran_asset_is_changed(r: *KiranAssets, handle): i64 {
+    var one: *KiranAsset = kiran_asset(r, handle);
+    if (one == 0) { return 0; }
+    return one.changed;
+}
+
+# --- loader.cyr ---
+
+# loader.cyr — files that are read a few in each frame, so that a game with many of them doesn't stand still.
+#
+#     kiran_loader_add(&loader, brick, "textures/brick.png");
+#     ...
+#     kiran_loader_poll(&loader, 2);                         # in each frame: reads two at most
+#     for (var one = kiran_loader_take(&loader); one != 0; one = kiran_loader_take(&loader)) {
+#         if (one.status == KIRAN_LOAD_READY) { ... }        # one.data, one.size
+#         kiran_load_free(one);
+#     }
+#
+# Each file is read whole, and by the thread that asks: one that is large takes its time.
+
+# How many bytes a file may have: 256 MiB.
+const KIRAN_ASSET_MOST = 0x10000000;
+
+# How far a file is.
+# rust src/asset.rs: LoadStatus
+enum KiranLoadStatus {
+    KIRAN_LOAD_PENDING = 1;
+    # Being read. Nobody sees this as long as a file is read by the thread that asks.
+    KIRAN_LOAD_LOADING = 2;
+    KIRAN_LOAD_READY = 3;
+    KIRAN_LOAD_FAILED = 4;
+}
+
+# A file that is wanted: the number of its asset, or whatever else the game knows it by, and its path. Once it is
+# KIRAN_LOAD_READY its `size` bytes are at `data`, and when it has KIRAN_LOAD_FAILED `error` says why, see
+# kiran_load_error. `next` is the loader's.
+# rust src/asset.rs: AsyncLoadRequest
+struct KiranLoad { handle; path: Str; status: KiranLoadStatus; data; size; next; error: KiranError; }
+
+# Files that are wanted, from `first` to `last`, and those that are done, in the order in which they were asked for.
+# rust src/asset.rs: AsyncAssetLoader
+struct KiranLoader { first; last; pending; done_first; done_last; done; }
+
+# An address as such a file.
+#inline
+fn _kiran_load(p): *KiranLoad { return p; }
+
+# Why it failed, to write into and to read.
+#must_use
+#inline
+fn _kiran_load_error(one: *KiranLoad): *KiranError {
+    var p = one;
+    return p + offsetof(KiranLoad, error);
+}
+
+# Begins without any.
+# rust src/asset.rs: AsyncAssetLoader::new, AsyncAssetLoader::default
+fn kiran_loader_init(l: *KiranLoader): i64 { return memset(l, 0, sizeof(KiranLoader)); }
+
+# Gives the memory back, also of what nobody has taken.
+fn kiran_loader_drop(l: *KiranLoader): i64 {
+    _kiran_loads_free(l.first);
+    _kiran_loads_free(l.done_first);
+    return kiran_loader_init(l);
+}
+
+# Gives this one back and all behind it.
+fn _kiran_loads_free(p): i64 {
+    while (p != 0) {
+        var next = _kiran_load(p).next;
+        kiran_load_free(_kiran_load(p));
+        p = next;
+    }
+    return 0;
+}
+
+# Gives back a file that was taken, with its bytes. Whoever wants to keep these sets `data` to 0, and calls fl_free for
+# them later.
+fn kiran_load_free(one: *KiranLoad): i64 {
+    _kiran_text_free(one.path);
+    fl_free(one.data);
+    return fl_free(one);
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranLoader {
+    # Its name.
+    fn component_name(self): cstring { return "KiranLoader"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_loader_drop; }
+}
+
+# Asks for the file at `path`. Returns 1, or 0 without memory. Whether the path is a right one is seen when it is read.
+# rust src/asset.rs: AsyncAssetLoader::load
+fn kiran_loader_add(l: *KiranLoader, handle, path: cstring): i64 {
+    var one: *KiranLoad = _kiran_load(fl_calloc(sizeof(KiranLoad)));
+    if (one == 0) { return 0; }
+    var name = Str { path, strlen(path) };
+    one.path = _kiran_text_copy(&name);
+    if (one.path == 0) {
+        fl_free(one);
+        return 0;
+    }
+    one.handle = handle;
+    one.status = KIRAN_LOAD_PENDING;
+    if (l.last == 0) { l.first = one; } else { _kiran_load(l.last).next = one; }
+    l.last = one;
+    l.pending = l.pending + 1;
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_DEBUG, "kiran::asset", "a file is asked for");
+    _kiran_event_int(&e, "asset", handle);
+    _kiran_event_bytes(&e, "path", path, strlen(path));
+    _kiran_event_end(&e);
+    #endif
+    return 1;
+}
+
+# Reads one.
+fn _kiran_load_read(one: *KiranLoad): i64 {
+    var err: *KiranError = _kiran_load_error(one);
+    var size: i64[1];
+    # Here and not when it was asked for: a link may have come in between.
+    var t, v = kiran_asset_path_check(one.path, err);
+    if (t == Ok) { t, v = _kiran_file_read(_kiran_text_c(one.path), KIRAN_ASSET_MOST, &size, err); }
+    if (t == Ok) {
+        one.data = v;
+        one.size = size[0];
+        one.status = KIRAN_LOAD_READY;
+    } else { one.status = KIRAN_LOAD_FAILED; }
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    if (t == Ok) { _kiran_event(&e, SK_INFO, "kiran::asset", "a file is read"); }
+    else { _kiran_event(&e, SK_WARN, "kiran::asset", kiran_error_text(err)); }
+    _kiran_event_int(&e, "asset", one.handle);
+    if (t == Ok) {
+        _kiran_event_bytes(&e, "path", str_data(one.path), str_len(one.path));
+        _kiran_event_int(&e, "bytes", one.size);
+    }
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Reads the next files, `most` at most, in the order in which they were asked for. A path that leads out of the working
+# directory fails, and so does what is no ordinary file, or has more than KIRAN_ASSET_MOST bytes. Returns how many are
+# done by this, read or failed.
+# rust src/asset.rs: AsyncAssetLoader::poll
+fn kiran_loader_poll(l: *KiranLoader, most): i64 {
+    var n = 0;
+    while (n < most && l.first != 0) {
+        var one: *KiranLoad = _kiran_load(l.first);
+        l.first = one.next;
+        if (l.first == 0) { l.last = 0; }
+        one.next = 0;
+        _kiran_load_read(one);
+        if (l.done_last == 0) { l.done_first = one; } else { _kiran_load(l.done_last).next = one; }
+        l.done_last = one;
+        n = n + 1;
+    }
+    l.pending = l.pending - n;
+    l.done = l.done + n;
+    return n;
+}
+
+# Takes the next file that is done, for kiran_load_free, or 0.
+# rust src/asset.rs: AsyncAssetLoader::drain_completed
+#must_use
+fn kiran_loader_take(l: *KiranLoader): *KiranLoad {
+    var one: *KiranLoad = _kiran_load(l.done_first);
+    if (one == 0) { return one; }
+    l.done_first = one.next;
+    if (l.done_first == 0) { l.done_last = 0; }
+    l.done = l.done - 1;
+    return one;
+}
+
+# Why a file couldn't be read: `there is no such file: textures/brik.png`. "" for one that could.
+#must_use
+fn kiran_load_error(one: *KiranLoad): cstring {
+    if (one.status != KIRAN_LOAD_FAILED) { return ""; }
+    return kiran_error_text(_kiran_load_error(one));
+}
+
+# How many files are still to be read.
+# rust src/asset.rs: AsyncAssetLoader::pending_count
+#must_use
+fn kiran_loader_pending(l: *KiranLoader): i64 { return l.pending; }
+
+# How many are done and wait to be taken.
+# rust src/asset.rs: AsyncAssetLoader::completed_count
+#must_use
+fn kiran_loader_done(l: *KiranLoader): i64 { return l.done; }
+
+# Whether there are any still to be read.
+# rust src/asset.rs: AsyncAssetLoader::is_busy
+#must_use
+fn kiran_loader_is_busy(l: *KiranLoader): i64 { return l.pending > 0; }
+
+# --- preprocess.cyr ---
+
+# preprocess.cyr — what is done to a game's files before it runs: textures are made smaller, meshes quicker to draw.
+#
+#     var texture = KiranCompress { str_from("bc7"), 80 };
+#     kiran_pipeline_add(&p, KIRAN_ASSET_TEXTURE, KiranStepCompressTexture(texture), &err)?;
+#     kiran_pipeline_add(&p, KIRAN_ASSET_TEXTURE, KiranStepGenerateMipmaps(), &err)?;
+#     var done = kiran_pipeline_run(&p, KIRAN_ASSET_TEXTURE, &bytes, al, &err)?;
+#
+# This is the list of steps, and what a build writes down about them. No step changes a file yet: 1.1.0 had none that
+# did. The two for textures are hada's work, once it is in the engine.
+#
+# A program makes its pipeline once, or reads it, and keeps it: what is in it is the heap's for good (ADR 011).
+
+# A texture's format, as whoever compresses it calls it, and how good it has to be, from 0 to 100.
+#derive(Serialize)
+struct KiranCompress { format: Str; quality; }
+
+# A command for whoever builds. kiran runs none.
+#derive(Serialize)
+struct KiranCustom { command: Str; }
+
+# A step. As JSON it is `"OptimizeMesh"`, or `{"CompressTexture":{"format":"bc7","quality":80}}`.
+# rust src/asset.rs: PreprocessStep, PreprocessStep::json
+#derive(Serialize, names = "CompressTexture, OptimizeMesh, GenerateMipmaps, StripAnimations, Custom")
+enum KiranPreprocessStep: union {
+    # Packs a texture for the graphics card.
+    KiranStepCompressTexture(KiranCompress) = 1;
+    # Puts the triangles of a mesh into the order that is drawn quickest.
+    KiranStepOptimizeMesh() = 2;
+    # Makes the smaller versions of a texture, for what is far away.
+    KiranStepGenerateMipmaps() = 3;
+    # Leaves out animations that nobody plays.
+    KiranStepStripAnimations() = 4;
+    KiranStepCustom(KiranCustom) = 5;
+}
+
+# A step and the kind of assets that it is for. As JSON it is `["Texture","GenerateMipmaps"]`.
+#derive(Serialize, array)
+struct KiranPipelineStep { kind: KiranAssetKind; step: KiranPreprocessStep; }
+
+# Steps in the order in which they are done. `KiranPipeline_from_json_str` reads what `KiranPipeline_to_json` writes,
+# and refuses what _kiran_pipeline_check does.
+# rust src/asset.rs: PreprocessPipeline, PreprocessPipeline::json
+#derive(Serialize, validate = _kiran_pipeline_check)
+struct KiranPipeline { steps: Vec<KiranPipelineStep>; }
+
+# It can be a resource of the world.
+impl KiranComponent for KiranPipeline { fn component_name(self): cstring { return "KiranPipeline"; } }
+
+# An address as a step with its kind.
+#inline
+fn _kiran_pipeline_step(p): *KiranPipelineStep { return p; }
+
+# The step in it.
+#must_use
+#inline
+fn _kiran_step_of(one: *KiranPipelineStep): *KiranPreprocessStep {
+    var p = one;
+    return p + offsetof(KiranPipelineStep, step);
+}
+
+# Whether a step is one that can be done: 1, or 0 for one that there isn't, or without its texts, or with a quality that
+# is none.
+#must_use
+fn _kiran_step_right(s: *KiranPreprocessStep): i64 {
+    match s {
+        KiranStepCompressTexture(x) => { return x.format != 0 && x.quality >= 0 && x.quality <= 100; }
+        KiranStepOptimizeMesh() => { return 1; }
+        KiranStepGenerateMipmaps() => { return 1; }
+        KiranStepStripAnimations() => { return 1; }
+        KiranStepCustom(x) => { return x.command != 0; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 0 when a pipeline that was read has only right steps, each for a kind that there is.
+fn _kiran_pipeline_check(p: *KiranPipeline): i64 {
+    for (var i = 0; i < vec_len(p.steps); i += 1) {
+        var one: *KiranPipelineStep = _kiran_pipeline_step(vec_get(p.steps, i));
+        if (one.kind < KIRAN_ASSET_TEXTURE || one.kind > KIRAN_ASSET_OTHER) { return 1; }
+        if (_kiran_step_right(_kiran_step_of(one)) == 0) { return 1; }
+    }
+    return 0;
+}
+
+# Begins without any step. Returns 1, or 0 without memory.
+# rust src/asset.rs: PreprocessPipeline::new, PreprocessPipeline::default
+#must_use
+fn kiran_pipeline_init(p: *KiranPipeline): i64 {
+    p.steps = vec_with_capacity_a(default_alloc(), 0);
+    return p.steps != 0;
+}
+
+# Adds a step for assets of this kind, behind the others: `Ok` with how many there are. Its texts have to stay as they
+# are. `Err` for a kind or a quality that there isn't, or without memory.
+# rust src/asset.rs: PreprocessPipeline::add_step
+fn kiran_pipeline_add(p: *KiranPipeline, kind, step: KiranPreprocessStep, err: *KiranError): Result {
+    if (kind < KIRAN_ASSET_TEXTURE || kind > KIRAN_ASSET_OTHER) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such kind of asset: ", kind);
+    }
+    match step {
+        KiranStepCompressTexture(x) => {
+            if (x.quality < 0 || x.quality > 100) {
+                var why = "the quality of a texture is a number from 0 to 100: ";
+                return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, why, x.quality);
+            }
+        }
+        _ => { }
+    }
+    if (_kiran_step_right(&step) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this is no step for assets, or its text is missing");
+    }
+    var a = default_alloc();
+    if (vec_reserve_a(a, p.steps, 1) < 0) { return _kiran_fail_memory(err); }
+    var at = alloc_via(a, sizeof(KiranPipelineStep));
+    if (at == 0) { return _kiran_fail_memory(err); }
+    var one: *KiranPipelineStep = _kiran_pipeline_step(at);
+    one.kind = kind;
+    one.step = step;
+    vec_push(p.steps, at);
+    return Ok(vec_len(p.steps));
+}
+
+# How many steps there are.
+# rust src/asset.rs: PreprocessPipeline::step_count
+#must_use
+fn kiran_pipeline_count(p: *KiranPipeline): i64 { return vec_len(p.steps); }
+
+# Step i with its kind, or 0.
+#must_use
+fn kiran_pipeline_step(p: *KiranPipeline, i): *KiranPipelineStep {
+    if (i < 0 || i >= vec_len(p.steps)) { return _kiran_pipeline_step(0); }
+    return _kiran_pipeline_step(vec_get(p.steps, i));
+}
+
+# Which step comes next for assets of this kind, behind step `after`, or -1:
+#
+#     for (var i = kiran_pipeline_next(p, kind, -1); i >= 0; i = kiran_pipeline_next(p, kind, i)) { ... }
+# rust src/asset.rs: PreprocessPipeline::steps_for
+#must_use
+fn kiran_pipeline_next(p: *KiranPipeline, kind, after): i64 {
+    if (after < -1) { after = -1; }
+    for (var i = after + 1; i < vec_len(p.steps); i += 1) {
+        if (_kiran_pipeline_step(vec_get(p.steps, i)).kind == kind) { return i; }
+    }
+    return -1;
+}
+
+# The bytes of a file.
+struct KiranBytes { data; size; }
+
+# Takes the bytes of an asset through the steps for its kind: `Ok` with a vec of what was done, a line for each as a
+# Str, `compress_texture(bc7, q=80)`. All of that is in the memory of `al`. For now the bytes stay as they are, see
+# above. `Err` without memory.
+# rust src/asset.rs: PreprocessPipeline::process
+fn kiran_pipeline_run(p: *KiranPipeline, kind, bytes: *KiranBytes, al, err: *KiranError): Result {
+    var out = vec_with_capacity_a(al, 0);
+    if (out == 0) { return _kiran_fail_memory(err); }
+    for (var i = kiran_pipeline_next(p, kind, -1); i >= 0; i = kiran_pipeline_next(p, kind, i)) {
+        var sb = str_builder_new_a(al);
+        if (sb == 0) { return _kiran_fail_memory(err); }
+        var bad = 0;
+        match _kiran_step_of(kiran_pipeline_step(p, i)) {
+            KiranStepCompressTexture(x) => {
+                bad = str_builder_add_cstr_a(al, sb, "compress_texture(") | str_builder_add_a(al, sb, x.format);
+                bad = bad | str_builder_add_cstr_a(al, sb, ", q=") | str_builder_add_int_a(al, sb, x.quality);
+                bad = bad | str_builder_putc_a(al, sb, 41);
+            }
+            KiranStepOptimizeMesh() => { bad = str_builder_add_cstr_a(al, sb, "optimize_mesh"); }
+            KiranStepGenerateMipmaps() => { bad = str_builder_add_cstr_a(al, sb, "generate_mipmaps"); }
+            KiranStepStripAnimations() => { bad = str_builder_add_cstr_a(al, sb, "strip_animations"); }
+            KiranStepCustom(x) => {
+                bad = str_builder_add_cstr_a(al, sb, "custom(") | str_builder_add_a(al, sb, x.command);
+                bad = bad | str_builder_putc_a(al, sb, 41);
+            }
+        }
+        var line = 0;
+        if (bad >= 0) { line = str_builder_build_a(al, sb); }
+        if (line == 0 || vec_reserve_a(al, out, 1) < 0) { return _kiran_fail_memory(err); }
+        vec_push(out, line);
+    }
+    return Ok(out);
+}
+
 # --- log.cyr ---
 
 # log.cyr — what kiran tells while it runs, on the stdlib's sakshi. The whole file is compiled only with

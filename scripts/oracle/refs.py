@@ -813,6 +813,18 @@ def _(slow, total):
     return [printed(Q(100 * slow, total), 1)]
 
 
+@ref("profiler.slow", "FrameProfiler::end_frame: how many frames pass a limit in milliseconds", "di*", "i")
+def _(limit, *frames):
+    return [sum(t > limit * 10**6 for t in frames)]
+
+
+@ref("profiler.overlay", "FrameProfiler::overlay_text: frames a second, the average in ms and the worst, in hundredths; and average_frame_time", "i*", "3in")
+def _(*frames):
+    total = sum(frames)
+    return [printed(Q(10**9 * len(frames), total), 0) if total else 0, printed(Q(total, 10**6 * len(frames)), 2), printed(Q(max(frames), 10**6), 2),
+            Q(total, len(frames))]
+
+
 # ── fluids.rs, dynamics.rs, biology.rs, physics.rs ───────────────────────────────────────────────────────────────────
 
 @ref("fluid.emit", "FluidEmitter::particles_to_emit: the last tick's, and all", "fif*", "ii")

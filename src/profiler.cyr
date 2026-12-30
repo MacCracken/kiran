@@ -1,0 +1,400 @@
+# profiler.cyr — how long frames take, and the systems in them, for a line on the screen or for whoever looks for what
+# is slow.
+#
+#     kiran_profiler_begin(p);
+#     kiran_profiler_time(p, "physics", &physics);           # or kiran_profiler_record, with what was measured
+#     kiran_profiler_end(p);
+#     ...
+#     var text = kiran_profiler_text(p, kiran_entity_count(w), al, &err)?;     # FPS: 60 | Frame: 16.67ms | ...
+#
+# Times are whole nanoseconds, of a clock that only goes forwards. What is worked out from them is rounded once.
+
+# A system: its name, and its average in nanoseconds, of which a new frame counts for a tenth and all earlier ones for
+# the rest; -1 until a frame with it is over. `mean` is that average, unrounded.
+struct KiranProfiled { name: Str; average; mean: KiranWide; }
+
+# How long a system took in this frame: its name, and the number of the KiranProfiled.
+# rust src/profiler.rs: SystemTiming
+struct KiranTiming { name: Str; nanoseconds; system; }
+
+# The times of frames. To read: how many `frames` are over, and how many of them were slow, `slow_frames`. The rest is
+# its own. `history` is a ring with the last frames, `room` at most and `held` by now, the oldest at `oldest` once it
+# is full; `sum` is that of all in it. A frame is slow past `limit` nanoseconds, and `slow_ms` is what that comes from.
+# rust src/profiler.rs: FrameProfiler
+struct KiranProfiler {
+    frames; slow_frames;
+    history; room; held; oldest; sum;
+    slow_ms: f64; limit;
+    started; start;
+    systems; system_count; system_room; timings; timing_count; timing_room;
+}
+
+# How long a frame may take at 60 frames a second, in milliseconds.
+const _KIRAN_FRAME_MS = 16.666666666666668;
+
+# Begins with room for 120 frames, of which those are slow that take longer than a 60th of a second. Returns 1, or 0
+# without memory.
+# rust src/profiler.rs: FrameProfiler::default
+#must_use
+fn kiran_profiler_init(p: *KiranProfiler): i64 { return kiran_profiler_init_with(p, 120, _KIRAN_FRAME_MS); }
+
+# The same for the last `history` frames, at least 1, and with another limit in milliseconds. One below 0, or one that
+# is no number, is a 60th of a second.
+# rust src/profiler.rs: FrameProfiler::new
+#must_use
+fn kiran_profiler_init_with(p: *KiranProfiler, history, slow_ms: f64): i64 {
+    memset(p, 0, sizeof(KiranProfiler));
+    if (history < 1) { history = 1; }
+    if (slow_ms >= 0.0) { } else {
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::profiler", "this is no limit for a slow frame, a 60th of a second is used");
+        _kiran_event_f64(&e, "limit_ms", slow_ms);
+        _kiran_event_end(&e);
+        #endif
+        slow_ms = _KIRAN_FRAME_MS;
+    }
+    p.slow_ms = slow_ms;
+    p.limit = _kiran_whole_below(slow_ms, 1000000.0);
+    p.room = history;
+    if (history > 0x0FFFFFFFFFFFFFFF) { return 0; }
+    p.history = fl_alloc(8 * history);
+    return p.history != 0;
+}
+
+# Gives the memory back.
+fn kiran_profiler_drop(p: *KiranProfiler): i64 {
+    for (var i = 0; i < p.system_count; i += 1) { _kiran_text_free(_kiran_profiled(p, i).name); }
+    fl_free(p.history);
+    fl_free(p.systems);
+    fl_free(p.timings);
+    return memset(p, 0, sizeof(KiranProfiler));
+}
+
+# It can be a resource of the world.
+impl KiranComponent for KiranProfiler {
+    # Its name.
+    fn component_name(self): cstring { return "KiranProfiler"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_profiler_drop; }
+}
+
+# ── numbers ────────────────────
+
+# A whole number that is not below 0 as a wide one.
+fn _kiran_wide_whole(r: *KiranWide, n): i64 {
+    return _kiran_wide_sum_of(r, f64_from(n >> 32) * 4294967296.0, f64_from(n & 0xFFFFFFFF));
+}
+
+# The largest whole number that is not above x · y, for both 0 or more; the largest there is for a product past 2^63.
+#must_use
+fn _kiran_whole_below(x: f64, y: f64): i64 {
+    if (x * y >= 9223372036854775808.0) { return 0x7FFFFFFFFFFFFFFF; }
+    var product: KiranWide;
+    _kiran_wide_product_of(&product, x, y);
+    var n = f64_to(product.h);
+    # What is left of it decides, below or above a whole number.
+    if (product.h - f64_from(n) + product.m < 0.0) { n = n - 1; }
+    return n;
+}
+
+# The whole number nearest to a wide one from 0 to below 2^63.
+#must_use
+fn _kiran_wide_nearest(x: *KiranWide): i64 {
+    var n = f64_to(x.h);
+    return n + f64_to(f64_floor(x.h - f64_from(n) + x.m + 0.5));
+}
+
+# n / of · 10^digits as the nearest whole number, and the one above for a half. of > 0, n is not below 0, and neither
+# passes 2^53 by the 1000 that digits may bring.
+#must_use
+fn _kiran_ratio(n, of, digits): i64 {
+    var whole = n / of;
+    var rest = n % of;
+    for (var i = 0; i < digits; i += 1) {
+        whole = whole * 10 + rest * 10 / of;
+        rest = rest * 10 % of;
+    }
+    return whole + (rest >= of - rest);
+}
+
+# ── frames ────────────────────
+
+# System i, which there is.
+#must_use
+#inline
+fn _kiran_profiled(p: *KiranProfiler, i): *KiranProfiled { return p.systems + i * sizeof(KiranProfiled); }
+
+# The average of a system, unrounded.
+#must_use
+#inline
+fn _kiran_profiled_mean(one: *KiranProfiled): *KiranWide {
+    var p = one;
+    return p + offsetof(KiranProfiled, mean);
+}
+
+# A frame begins, and forgets what the systems took in the one before.
+# rust src/profiler.rs: FrameProfiler::begin_frame
+fn kiran_profiler_begin(p: *KiranProfiler): i64 {
+    p.timing_count = 0;
+    p.started = 1;
+    p.start = sys_clock_monotonic_ns();
+    return 0;
+}
+
+# The number of the system of this name, or -1 without memory for a new one.
+fn _kiran_profiler_system(p: *KiranProfiler, name: cstring): i64 {
+    # They come in the same order in every frame, so it is looked for from the one on that came after the last.
+    var from = 0;
+    if (p.timing_count > 0) { from = kiran_profiler_timing(p, p.timing_count - 1).system + 1; }
+    for (var k = 0; k < p.system_count; k += 1) {
+        var i = from + k;
+        if (i >= p.system_count) { i = i - p.system_count; }
+        if (str_eq_cstr(_kiran_profiled(p, i).name, name) == 1) { return i; }
+    }
+    if (p.system_count == p.system_room) {
+        var size = sizeof(KiranProfiled);
+        var more = _kiran_grown(p.systems, p.system_count * size, p.system_room * size, 8 * size);
+        if (more == 0) { return -1; }
+        p.systems = more;
+        p.system_room = p.system_room * 2 + 8 * (p.system_room == 0);
+    }
+    var text = Str { name, strlen(name) };
+    var own: Str = _kiran_text_copy(&text);
+    if (own == 0) { return -1; }
+    var one: *KiranProfiled = _kiran_profiled(p, p.system_count);
+    one.name = own;
+    one.average = -1;
+    p.system_count = p.system_count + 1;
+    return p.system_count - 1;
+}
+
+# Notes that the system `name` took so many nanoseconds in this frame; below 0 counts as 0. Returns 1, or 0 when there
+# is no memory for it: only a new name needs any, and a frame with more systems than any before.
+# rust src/profiler.rs: FrameProfiler::record_system
+fn kiran_profiler_record(p: *KiranProfiler, name: cstring, nanoseconds): i64 {
+    var system = _kiran_profiler_system(p, name);
+    if (system < 0) { return 0; }
+    if (p.timing_count == p.timing_room) {
+        var size = sizeof(KiranTiming);
+        var more = _kiran_grown(p.timings, p.timing_count * size, p.timing_room * size, 8 * size);
+        if (more == 0) { return 0; }
+        p.timings = more;
+        p.timing_room = p.timing_room * 2 + 8 * (p.timing_room == 0);
+    }
+    if (nanoseconds < 0) { nanoseconds = 0; }
+    p.timing_count = p.timing_count + 1;
+    var one: *KiranTiming = kiran_profiler_timing(p, p.timing_count - 1);
+    one.name = _kiran_profiled(p, system).name;
+    one.nanoseconds = nanoseconds;
+    one.system = system;
+    return 1;
+}
+
+# Calls `what`, a function or a closure without arguments, and notes what it took under this name. Returns what that
+# returns.
+# rust src/profiler.rs: FrameProfiler::time_system
+fn kiran_profiler_time(p: *KiranProfiler, name: cstring, what): i64 {
+    var from = sys_clock_monotonic_ns();
+    var out = callptr(what);
+    kiran_profiler_record(p, name, sys_clock_monotonic_ns() - from);
+    return out;
+}
+
+# The frame is over. Returns 1, or 0 and does nothing when none has begun.
+# rust src/profiler.rs: FrameProfiler::end_frame
+fn kiran_profiler_end(p: *KiranProfiler): i64 {
+    if (p.started == 0) {
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_DEBUG, "kiran::profiler", "a frame ends that has not begun");
+        _kiran_event_end(&e);
+        #endif
+        return 0;
+    }
+    p.started = 0;
+    return _kiran_profiler_frame(p, sys_clock_monotonic_ns() - p.start);
+}
+
+# A frame that took so long is over.
+fn _kiran_profiler_frame(p: *KiranProfiler, nanoseconds): i64 {
+    p.frames = p.frames + 1;
+    if (nanoseconds > p.limit) {
+        p.slow_frames = p.slow_frames + 1;
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::profiler", "a slow frame");
+        _kiran_event_f64(&e, "ms", f64_from(nanoseconds) / 1000000.0);
+        _kiran_event_f64(&e, "limit_ms", p.slow_ms);
+        _kiran_event_end(&e);
+        #endif
+    }
+    if (p.held == p.room) {
+        var at = p.history + 8 * p.oldest;
+        p.sum = p.sum - load64(at);
+        store64(at, nanoseconds);
+        p.oldest = p.oldest + 1;
+        if (p.oldest == p.room) { p.oldest = 0; }
+    } else {
+        store64(p.history + 8 * p.held, nanoseconds);
+        p.held = p.held + 1;
+    }
+    p.sum = p.sum + nanoseconds;
+    for (var i = 0; i < p.timing_count; i += 1) {
+        var t: *KiranTiming = kiran_profiler_timing(p, i);
+        var one: *KiranProfiled = _kiran_profiled(p, t.system);
+        var mean: *KiranWide = _kiran_profiled_mean(one);
+        var now: KiranWide;
+        _kiran_wide_whole(&now, t.nanoseconds);
+        if (one.average < 0) { *mean = now; }
+        else {
+            # A tenth of the way from the average to this one.
+            var ten: KiranWide;
+            _kiran_wide_set(&ten, 10.0);
+            _kiran_wide_sub(&now, &now, mean);
+            _kiran_wide_div(&now, &now, &ten);
+            _kiran_wide_add(mean, mean, &now);
+        }
+        one.average = _kiran_wide_nearest(mean);
+    }
+    return 1;
+}
+
+# ── what comes of it ────────────────────
+
+# How long the last frames took on average, in nanoseconds, or 0 before the first one is over.
+# rust src/profiler.rs: FrameProfiler::average_frame_time
+#must_use
+fn kiran_profiler_average(p: *KiranProfiler): i64 {
+    if (p.held == 0) { return 0; }
+    return _kiran_ratio(p.sum, p.held, 0);
+}
+
+# How many of them there were in a second, on average, or 0.
+# rust src/profiler.rs: FrameProfiler::average_fps
+#must_use
+fn kiran_profiler_fps(p: *KiranProfiler): f64 {
+    if (p.sum == 0) { return 0.0; }
+    var frames: KiranWide;
+    var time: KiranWide;
+    _kiran_wide_product_of(&frames, f64_from(p.held), 1000000000.0);
+    _kiran_wide_whole(&time, p.sum);
+    _kiran_wide_div(&frames, &frames, &time);
+    return _kiran_wide_f64(&frames);
+}
+
+# How long the longest of them took, in nanoseconds, or 0.
+# rust src/profiler.rs: FrameProfiler::worst_frame_time
+#must_use
+fn kiran_profiler_worst(p: *KiranProfiler): i64 {
+    var most = 0;
+    for (var i = 0; i < p.held; i += 1) {
+        var x = load64(p.history + 8 * i);
+        if (x > most) { most = x; }
+    }
+    return most;
+}
+
+# How many systems there are.
+#must_use
+fn kiran_profiler_system_count(p: *KiranProfiler): i64 { return p.system_count; }
+
+# System i with its average, in the order in which they first came, or 0. The address is good until a new one comes.
+# rust src/profiler.rs: FrameProfiler::system_averages
+#must_use
+fn kiran_profiler_system(p: *KiranProfiler, i): *KiranProfiled {
+    if (i < 0 || i >= p.system_count) { return _kiran_as<KiranProfiled>(0); }
+    return _kiran_profiled(p, i);
+}
+
+# The average of the system of this name in nanoseconds, or -1 when no frame with it is over.
+# rust src/profiler.rs: FrameProfiler::system_averages
+#must_use
+fn kiran_profiler_system_average(p: *KiranProfiler, name: cstring): i64 {
+    for (var i = 0; i < p.system_count; i += 1) {
+        var one: *KiranProfiled = _kiran_profiled(p, i);
+        if (str_eq_cstr(one.name, name) == 1) { return one.average; }
+    }
+    return -1;
+}
+
+# How many systems have been noted in this frame, or in the last one while no other has begun.
+#must_use
+fn kiran_profiler_timing_count(p: *KiranProfiler): i64 { return p.timing_count; }
+
+# Number i of them, in their order, or 0. The address is good until the next one is noted.
+# rust src/profiler.rs: FrameProfiler::current_frame_timings
+#must_use
+fn kiran_profiler_timing(p: *KiranProfiler, i): *KiranTiming {
+    if (i < 0 || i >= p.timing_count) { return _kiran_as<KiranTiming>(0); }
+    return _kiran_as<KiranTiming>(p.timings + i * sizeof(KiranTiming));
+}
+
+# How long a frame may take until it is slow, in milliseconds.
+# rust src/profiler.rs: FrameProfiler::slow_threshold
+#must_use
+fn kiran_profiler_slow_limit(p: *KiranProfiler): f64 { return p.slow_ms; }
+
+# How many of 100 frames were slow, of all since the beginning.
+# rust src/profiler.rs: FrameProfiler::slow_frame_percentage
+#must_use
+fn kiran_profiler_slow_percent(p: *KiranProfiler): f64 {
+    if (p.frames == 0) { return 0.0; }
+    return f64_from(100 * p.slow_frames) / f64_from(p.frames);
+}
+
+# ── a text for the screen ────────────────────
+
+# Puts n / of with so many digits behind the point, one at least, into a text. Returns less than 0 without memory.
+fn _kiran_profiler_put(sb, al, n, of, digits): i64 {
+    var x = _kiran_ratio(n, of, digits);
+    var ten = 1;
+    for (var i = 0; i < digits; i += 1) { ten = ten * 10; }
+    var bad = str_builder_add_int_a(al, sb, x / ten) | str_builder_putc_a(al, sb, 46);
+    while (ten > 1) {
+        ten = ten / 10;
+        bad = bad | str_builder_putc_a(al, sb, 48 + x / ten % 10);
+    }
+    return bad;
+}
+
+# A few lines for the screen: `Ok` with a Str in the memory of `al`, `Err` without memory.
+#
+#     FPS: 60 | Frame: 16.67ms | Worst: 17.12ms | Entities: 42
+#     Systems:
+#       physics 0.500ms
+#     Slow: 3 (0.5%)
+#
+# Each number is rounded once, from the nanoseconds, and a half goes up (C48).
+# rust src/profiler.rs: FrameProfiler::overlay_text
+fn kiran_profiler_text(p: *KiranProfiler, entities, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var fps = 0;
+    var held = 1;                                          # before the first frame all of it is 0
+    if (p.sum > 0) { fps = _kiran_ratio(1000000000 * p.held, p.sum, 0); }
+    if (p.held > 0) { held = p.held; }
+    var bad = str_builder_add_cstr_a(al, sb, "FPS: ") | str_builder_add_int_a(al, sb, fps);
+    bad = bad | str_builder_add_cstr_a(al, sb, " | Frame: ");
+    bad = bad | _kiran_profiler_put(sb, al, p.sum, 1000000 * held, 2);
+    bad = bad | str_builder_add_cstr_a(al, sb, "ms | Worst: ");
+    bad = bad | _kiran_profiler_put(sb, al, kiran_profiler_worst(p), 1000000, 2);
+    bad = bad | str_builder_add_cstr_a(al, sb, "ms | Entities: ") | str_builder_add_int_a(al, sb, entities);
+    if (p.timing_count > 0) { bad = bad | str_builder_add_cstr_a(al, sb, "\nSystems:"); }
+    for (var i = 0; i < p.timing_count; i += 1) {
+        var t: *KiranTiming = kiran_profiler_timing(p, i);
+        bad = bad | str_builder_add_cstr_a(al, sb, "\n  ") | str_builder_add_a(al, sb, t.name);
+        bad = bad | str_builder_putc_a(al, sb, 32) | _kiran_profiler_put(sb, al, t.nanoseconds, 1000000, 3);
+        bad = bad | str_builder_add_cstr_a(al, sb, "ms");
+    }
+    if (p.slow_frames > 0) {
+        bad = bad | str_builder_add_cstr_a(al, sb, "\nSlow: ") | str_builder_add_int_a(al, sb, p.slow_frames);
+        bad = bad | str_builder_add_cstr_a(al, sb, " (");
+        bad = bad | _kiran_profiler_put(sb, al, 100 * p.slow_frames, p.frames, 1);
+        bad = bad | str_builder_add_cstr_a(al, sb, "%)");
+    }
+    var text = 0;
+    if (bad >= 0) { text = str_builder_build_a(al, sb); }
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
+}
