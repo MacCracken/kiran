@@ -1,0 +1,280 @@
+# animation.fcyr — random animations that go over into one another, held against the same thing written once more in
+# plain f64s; written as JSON and read again now and then, whole and with a byte changed; and gizmos, with memory that
+# is refused.
+
+const FIGURES = 4000;
+const TICKS = 60;
+const TEXTS = 20000;
+
+var state = 88172645463325252;
+var wrong = 0;
+var blends = 0;
+var ends = 0;
+var again = 0;
+var refused = 0;
+var out: *KiranAnimPlayback = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number in steps of 1/64, so that an f64 adds many of them, and their products, without any error.
+fn number(low, high): f32 { return f32_from(f64_from(low * 64 + below((high - low) * 64 + 1)) / 64.0); }
+# A number that is none, or has no end.
+fn odd(): f32 {
+    if (below(2) == 0) { return f32_from(F64_NAN); }
+    if (below(2) == 0) { return f32_from(F64_INFINITY); }
+    return f32_from(-F64_INFINITY);
+}
+
+# ── the same once more ────────────────────
+
+const NODES = 8;
+const WAYS = 16;
+var nodes = 0;
+var ways = 0;
+var speed: f64[NODES];                                     # 0 for one that is no number
+var length: f64[NODES];                                    # 0 for one without an end
+var from: i64[WAYS];
+var to: i64[WAYS];
+var trigger: i64[WAYS];
+var takes: f64[WAYS];
+var on: i64[4];
+var now = 0;                                               # which one plays
+var way = 0;                                               # the way that it goes, or -1
+var time: f64 = 0.0;
+var next: f64 = 0.0;                                       # the time of the one that comes
+var gone: f64 = 0.0;                                       # and how long it has been coming
+
+# The time of animation k, a tick later.
+fn later(k, x: f64, dt: f64): f64 {
+    x = x + dt * speed[k];
+    if (length[k] > 0.0 && speed[k] > 0.0 && x > length[k]) { return length[k]; }
+    if (length[k] > 0.0 && speed[k] < 0.0 && x < 0.0) { return 0.0; }
+    return x;
+}
+# A tick.
+fn tick(dt: f64): i64 {
+    for (var k = 0; k < ways && way < 0; k += 1) {
+        if (from[k] == now && to[k] < nodes && on[trigger[k]] == 1) {
+            way = k;
+            gone = 0.0;
+            next = 0.0;
+            if (speed[to[k]] < 0.0) { next = length[to[k]]; }
+        }
+    }
+    if (way >= 0) {
+        next = later(to[way], next, dt);
+        gone = gone + dt;
+        if (gone >= takes[way]) {
+            now = to[way];
+            time = next;
+            on[trigger[way]] = 0;
+            way = -1;
+            blends = blends + 1;
+            return 0;
+        }
+    }
+    time = later(now, time, dt);
+    return 0;
+}
+
+# The name of trigger k.
+fn name(k): cstring {
+    if (k == 0) { return "a"; }
+    if (k == 1) { return "the second"; }
+    if (k == 2) { return ""; }
+    return "a \"fourth\"";
+}
+
+# Whether what is shown is what it should be.
+fn same(a: *KiranAnimState): i64 {
+    kiran_anim_playback(a, out);
+    var one: *KiranAnimNode = kiran_anim_node(a, now);
+    if (a.current != now || out.time != f32_from(time) || out.clip_index != 10 + now) { return 0; }
+    if (out.once != (one.looping == false) || out.blending != (way >= 0)) { return 0; }
+    var over = length[now] > 0.0 && ((speed[now] >= 0.0 && time >= length[now]) || (speed[now] < 0.0 && time <= 0.0));
+    ends = ends + over;
+    if (kiran_anim_is_over(a) != over) { return 0; }
+    for (var k = 0; k < 4; k += 1) {
+        if (kiran_anim_is_set(a, name(k)) != on[k]) { return 0; }
+    }
+    if (way < 0) { return out.blend_index == 0 && out.blend_time == 0.0 && out.blend_alpha == 0.0; }
+    if (out.blend_index != 10 + to[way] || out.blend_time != f32_from(next)) { return 0; }
+    return out.blend_alpha == f32_from(gone / takes[way]);
+}
+
+# Writes it as JSON and reads that. The numbers here are such that nothing is lost, but for how much of a blend is
+# over.
+fn reread(a: *KiranAnimState): i64 {
+    var t, v = kiran_anim_to_json(a, default_alloc(), 0);
+    if (t == Err) { return 0; }
+    kiran_anim_drop(a);
+    if (below(4) == 0) { fl_fail_after(below(8)); }
+    var u, w = kiran_anim_from_json(a, v, 0);
+    fl_fail_after(-1);
+    if (u == Err) {
+        refused = refused + 1;
+        if (w != KIRAN_ERR_OUT_OF_MEMORY || a.nodes != 0) { return 0; }
+        u, w = kiran_anim_from_json(a, v, 0);
+    }
+    if (u == Err || w != nodes) { return 0; }
+    again = again + 1;
+    t, w = kiran_anim_to_json(a, default_alloc(), 0);
+    return t == Ok && str_eq(v, w) == 1;
+}
+
+# Somebody with a few animations.
+fn figure(): i64 {
+    var a: KiranAnimState;
+    kiran_anim_init(&a);
+    nodes = 1 + below(NODES);
+    ways = below(WAYS + 1);
+    now = 0;
+    way = -1;
+    time = 0.0;
+    var t = Ok;
+    var v = 0;
+    for (var k = 0; k < 4; k += 1) { on[k] = 0; }
+    for (var k = 0; k < nodes; k += 1) {
+        length[k] = 0.0;
+        if (below(2) == 0) {
+            t, v = kiran_anim_add(&a, name(k & 3), 10 + k, 0);
+        } else {
+            var long: f32 = number(0, 4);
+            if (below(8) == 0) { long = odd(); }
+            t, v = kiran_anim_add_once(&a, name(k & 3), 10 + k, long, 0);
+            if (long > 0.0 && long < 100.0) { length[k] = f32_to(long); }
+        }
+        var fast: f32 = number(-2, 3);
+        speed[k] = f32_to(fast);
+        if (below(12) == 0) {
+            fast = odd();
+            speed[k] = 0.0;
+            if (fast < 0.0 && length[k] > 0.0) { length[k] = 0.0; kiran_anim_node(&a, k).length = 0.0; }
+        }
+        kiran_anim_node(&a, k).speed = fast;
+        if (t == Err || v != k) { wrong = wrong + 1; }
+    }
+    for (var k = 0; k < ways; k += 1) {
+        from[k] = below(nodes);
+        to[k] = below(nodes + 1);
+        trigger[k] = below(4);
+        var long: f32 = number(0, 2);
+        if (below(6) == 0) { long = 0.0; }
+        takes[k] = f32_to(long);
+        t, v = kiran_anim_connect(&a, from[k], to[k], long, name(trigger[k]), 0);
+        if (t == Err || v != k) { wrong = wrong + 1; }
+    }
+    # More names, which nothing waits for.
+    var letter: u8[2];
+    letter[1] = 0;
+    for (var k = below(12); k > 0; k = k - 1) {
+        letter[0] = 97 + k;
+        t, v = kiran_anim_set(&a, &letter, 1, 0);
+        if (t == Err || kiran_anim_is_set(&a, &letter) == 0) { wrong = wrong + 1; }
+    }
+    for (var n = 0; n < TICKS; n += 1) {
+        if (below(4) == 0) {
+            var k = below(4);
+            on[k] = below(3) > 0;
+            t, v = kiran_anim_set(&a, name(k), on[k], 0);
+        }
+        if (below(40) == 0) {
+            var x: f32 = number(-1, 4);
+            a.time = x;
+            time = f32_to(x);
+        }
+        var dt: f32 = number(0, 1);
+        if (below(10) == 0) {
+            kiran_anim_tick(&a, odd());
+            tick(0.0);
+        }
+        kiran_anim_tick(&a, dt);
+        tick(f32_to(dt));
+        if (same(&a) == 0) { wrong = wrong + 1; }
+        # How much of a blend is over is rounded in JSON, so only in between.
+        if (way < 0 && below(20) == 0 && reread(&a) == 0) { wrong = wrong + 1; }
+    }
+    return kiran_anim_drop(&a);
+}
+
+# JSON with a byte that is another one, or without its end: read or refused, and nothing else happens.
+fn texts(): i64 {
+    var good = "{\"nodes\":[{\"name\":\"a\",\"clip_index\":1,\"speed\":1.5,\"looping\":true,\"length\":2.0},"
+        + "{\"name\":\"b\",\"clip_index\":2,\"speed\":-1,\"looping\":false,\"length\":0.5}],\"params\":[[\"go\",true]],"
+        + "\"transitions\":[{\"from\":0,\"to\":1,\"duration\":0.5,\"trigger\":\"go\"}],\"current\":0,\"time\":1.25,"
+        + "\"blend_target\":1,\"blend_alpha\":0.5,\"blend_duration\":0.5,\"blend_trigger\":\"go\",\"blend_time\":0.25}";
+    var n = strlen(good);
+    var bytes: u8[512];
+    var a: KiranAnimState;
+    var err: KiranError;
+    var read = 0;
+    for (var k = 0; k < TEXTS; k += 1) {
+        memcpy(&bytes, good, n);
+        for (var i = below(3); i >= 0; i = i - 1) {
+            bytes[below(n)] = load8("0123456789{}[]:,\"-.eEtfna \\u" + below(29));
+        }
+        if (below(6) == 0) { bytes[below(n)] = below(256); }
+        var text = Str { &bytes, n - (below(5) == 0) * below(n) };
+        var t, v = kiran_anim_from_json(&a, &text, &err);
+        if (t == Ok) {
+            read = read + 1;
+            for (var i = 0; i < 4; i += 1) { kiran_anim_tick(&a, 0.25); }
+            kiran_anim_playback(&a, out);
+            kiran_anim_drop(&a);
+        } elif (strlen(kiran_error_text(&err)) < 12) { wrong = wrong + 1; }
+    }
+    return read;
+}
+
+# Gizmos, with some allocations refused.
+fn shapes(): i64 {
+    var g: KiranGizmos;
+    kiran_gizmos_init(&g);
+    var c = KiranColor { 1.0, 0.5, 0.25, 1.0 };
+    for (var n = 0; n < 4; n += 1) {
+        kiran_gizmos_clear(&g);
+        var many = 0;
+        if (below(2) == 0) { fl_fail_after(below(4)); }
+        for (var k = below(80); k > 0; k = k - 1) {
+            var p: HVec3f;
+            hvec3f_set(&p, f32_from(f64_from(many)), 0.0, 0.0);
+            var t, v = kiran_gizmos_point(&g, &p, 1.0, &c, 0);
+            if (t == Ok) { many = many + 1; }
+        }
+        fl_fail_after(-1);
+        if (kiran_gizmos_count(&g) != many) { wrong = wrong + 1; }
+        for (var k = 0; k < many; k += 1) {
+            match *kiran_gizmo(&g, k) {
+                KiranGizmoPoint(x) => { if (f32_to(x.position.x) != f64_from(k)) { wrong = wrong + 1; } }
+                _ => { wrong = wrong + 1; }
+            }
+        }
+    }
+    return kiran_gizmos_drop(&g);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    out = _kiran_as<KiranAnimPlayback>(alloc(sizeof(KiranAnimPlayback)));
+    var live = fl_live_count();
+    for (var n = 0; n < FIGURES; n += 1) { figure(); }
+    assert_eq(wrong, 0, "everybody is where a plain sum has them");
+    assert(blends > 2 * FIGURES && ends > FIGURES && again > FIGURES && refused > 100, "enough of everything");
+    var read = texts();
+    assert(read > TEXTS / 50 && read < TEXTS * 9 / 10, "some texts are read and some are not");
+    assert_eq(wrong, 0, "and why not is said");
+    for (var n = 0; n < 1000; n += 1) { shapes(); }
+    assert_eq(wrong, 0, "a frame has the shapes that were drawn in it");
+    assert_eq(fl_live_count(), live, "and all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

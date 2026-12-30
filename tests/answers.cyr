@@ -650,6 +650,47 @@ fn systems(): i64 {
     return 1;
 }
 
+# Animations. Returns 1 when the call was for them.
+fn animations(): i64 {
+    var a: KiranAnimState;
+    var out: KiranAnimPlayback;
+    var tick = asked("anim.tick");
+    if (tick == 0 && asked("anim.once") == 0) { return 0; }
+    kiran_anim_init(&a);
+    var t, v = kiran_anim_add(&a, "old", 0, 0);
+    if (tick == 1) {
+        t, v = kiran_anim_add(&a, "new", 1, 0);
+        t, v = kiran_anim_connect(&a, 0, 1, single(0), "go", 0);
+        t, v = kiran_anim_set(&a, "go", 1, 0);
+        kiran_anim_node(&a, 0).speed = single(1);
+        kiran_anim_node(&a, 1).speed = single(2);
+        var ended = 0;
+        for (var k = 3; k < args; k += 1) {
+            kiran_anim_tick(&a, single(k));
+            if (ended == 0 && a.current == 1) { ended = k - 2; }
+        }
+        put_int(ended);
+    } else {
+        var one: *KiranAnimNode = kiran_anim_node(&a, 0);
+        one.looping = false;
+        one.length = single(0);
+        a.time = single(1);
+        for (var k = 2; k < args; k += 2) {
+            one.speed = single(k + 1);
+            kiran_anim_tick(&a, single(k));
+        }
+        put_int(kiran_anim_is_over(&a));
+    }
+    kiran_anim_playback(&a, &out);
+    put_f32(out.time);
+    if (tick == 1) {
+        put_f32(out.blend_time);
+        put_f32(out.blend_alpha);
+    }
+    kiran_anim_drop(&a);
+    return 1;
+}
+
 # The digit that a character is, in hexadecimal.
 fn digit(c): i64 {
     if (c >= 97) { return c - 87; }
@@ -710,7 +751,7 @@ fn main(): i64 {
             if (e > from) { read(from, e); }
         }
         var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
-        if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
+        if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers() | animations(); }
         if (known == 0) { put("-", 1); }
         put("\n", 1);
         p = e + 1;

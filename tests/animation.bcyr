@@ -1,0 +1,79 @@
+# animation.bcyr — what a figure's animation costs once in a frame: one that plays, one that goes over into another,
+# and one from which ten transitions lead; and shapes that are drawn to see something.
+# rust benches/engine.rs: animation/tick_no_transition, animation/tick_with_blend, animation/evaluate_10_transitions
+
+var plain = 0;                                             # KiranAnimStates
+var blending = 0;
+var many = 0;
+var out: i64[16];
+var gizmos: i64[4];
+var place: f32[4];
+var color: f32[4];
+
+# A frame of one of them.
+fn frame(a: *KiranAnimState): i64 {
+    kiran_anim_tick(a, 0.016);
+    return kiran_anim_playback(a, &out);
+}
+# See the name of the measurement.
+fn plays() { return frame(plain); }
+# See plays. The blend begins anew when it is over, once in 62 frames.
+fn blends() {
+    var a: *KiranAnimState = _kiran_as<KiranAnimState>(blending);
+    if (kiran_anim_is_blending(a) == 0) {
+        a.current = 0;
+        var t, v = kiran_anim_set(a, "walk", 1, 0);
+    }
+    return frame(a);
+}
+# See plays.
+fn asks() { return frame(many); }
+# See plays.
+fn shapes() {
+    kiran_gizmos_clear(&gizmos);
+    var v = 0;
+    for (var i = 0; i < 100; i += 1) {
+        var t, n = kiran_gizmos_sphere(&gizmos, &place, 1.0, &color, 0);
+        v = v + n;
+    }
+    return v;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# A new one with so many animations.
+fn figure(count): i64 {
+    var a: *KiranAnimState = _kiran_as<KiranAnimState>(alloc(sizeof(KiranAnimState)));
+    kiran_anim_init(a);
+    for (var i = 0; i < count; i += 1) { var t, v = kiran_anim_add(a, "state", i, 0); }
+    return a;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    plain = figure(1);
+    blending = figure(2);
+    var t, v = kiran_anim_connect(blending, 0, 1, 1.0, "walk", 0);
+    many = figure(11);
+    var name: u8[10];
+    memcpy(&name, "trigger_0", 10);
+    for (var i = 0; i < 10; i += 1) {
+        name[8] = 48 + i;
+        t, v = kiran_anim_connect(many, 0, i + 1, 0.3, &name, 0);
+    }
+    kiran_gizmos_init(&gizmos);
+    measure("animation/tick_no_transition", &plays, 2000);
+    measure("animation/tick_with_blend", &blends, 2000);
+    measure("animation/evaluate_10_transitions", &asks, 2000);
+    measure("gizmos/draw_100", &shapes, 1000);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

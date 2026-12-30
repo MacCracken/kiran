@@ -275,6 +275,18 @@ fn _kiran_sum_products_add(s: *KiranSumProducts, x: f32, y: f32): i64 {
     return 1;
 }
 
+# 1 when the sum is x or more; 0 for a NaN, and for infinities as their sign has it.
+#must_use
+fn _kiran_sum_products_reaches(s: *KiranSumProducts, x: f32): i64 {
+    var rest: KiranSumProducts = *s;
+    if (_kiran_sum_products_add(&rest, x, -1.0) == 0) { return _kiran_f32_bits(x) == 0xFF800000; }
+    return _kiran_sum_products_sign(&rest) >= 0;
+}
+
+# -1, 0 or 1: the sign of the sum.
+#must_use
+fn _kiran_sum_products_sign(s: *KiranSumProducts): i64 { return _kiran_fixed_sign(_kiran_sum_words(s), 10); }
+
 # The f32 nearest to the sum.
 #must_use
 fn _kiran_sum_products_f32(s: *KiranSumProducts): f32 { return _kiran_fixed_f32(_kiran_sum_words(s), 10, -298); }

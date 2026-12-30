@@ -1,0 +1,145 @@
+# gizmos.tcyr — shapes that a game draws to see what it knows: what they are, in their order, and for one frame.
+
+var g: *KiranGizmos = 0;
+var err: *KiranError = 0;
+
+# A point.
+fn point(p: *HVec3f, x: f32, y: f32, z: f32): *HVec3f {
+    hvec3f_set(p, x, y, z);
+    return p;
+}
+# Whether a shape has these `n` numbers, one after the other.
+fn has(p, n, want: cstring): i64 {
+    var x: *f32 = _kiran_floats_of(p);
+    var digits: u8[48];
+    var sb = str_builder_new();
+    for (var i = 0; i < n; i += 1) {
+        if (i > 0) { str_builder_putc(sb, 32); }
+        var len = bayan_f32_to_display(_kiran_f32_bits(x[i]), &digits);
+        for (var k = 0; k < len; k += 1) { str_builder_putc(sb, digits[k]); }
+    }
+    return str_eq_cstr(str_builder_build(sb), want);
+}
+
+# rust src/gizmos.rs: gizmos_default, gizmos_draw_shapes, gizmo_commands_accessible, gizmos_clear
+fn test_shapes() {
+    test_group("shapes");
+    assert(kiran_gizmos_count(g) == 0 && kiran_gizmo(g, 0) == 0, "none at the beginning");
+    var a: HVec3f;
+    var b: HVec3f;
+    point(&a, 1.0, 2.0, 3.0);
+    point(&b, 4.0, 5.0, 6.0);
+    var c = KiranColor { 0.1, 0.2, 0.3, 0.4 };
+    var t, v = kiran_gizmos_line(g, &a, &b, &c, err);
+    assert(t == Ok && v == 1, "a line");
+    c.red = 0.5;
+    a.x = -1.0;
+    b.x = -4.0;
+    t, v = kiran_gizmos_box(g, &a, &b, &c, err);
+    c.red = 0.6;
+    a.x = 1.0;
+    b.x = 4.0;
+    t, v = kiran_gizmos_sphere(g, &a, 2.5, &c, err);
+    c.red = 0.7;
+    t, v = kiran_gizmos_ray(g, &a, &b, 10.0, &c, err);
+    c.red = 0.8;
+    t, v = kiran_gizmos_point(g, &b, 0.25, &c, err);
+    assert(t == Ok && v == 5 && kiran_gizmos_count(g) == 5, "and four more");
+    c.red = 0.0;
+    point(&a, 0.0, 0.0, 0.0);
+    point(&b, 0.0, 0.0, 0.0);
+    var right = 0;
+    for (var i = 0; i < 5; i += 1) {
+        match *kiran_gizmo(g, i) {
+            KiranGizmoLine(x) => {
+                right = right + (i == 0 && x.b.z == 6.0 && has(x, 10, "1 2 3 4 5 6 0.1 0.2 0.3 0.4") == 1);
+            }
+            KiranGizmoBox(x) => {
+                right = right + (i == 1 && x.max.z == 6.0 && has(x, 10, "-1 2 3 -4 5 6 0.5 0.2 0.3 0.4") == 1);
+            }
+            KiranGizmoSphere(x) => {
+                right = right + (i == 2 && x.radius == 2.5 && has(x, 8, "1 2 3 2.5 0.6 0.2 0.3 0.4") == 1);
+            }
+            KiranGizmoRay(x) => {
+                right = right + (i == 3 && x.length == 10.0 && has(x, 11, "1 2 3 4 5 6 10 0.7 0.2 0.3 0.4") == 1);
+            }
+            KiranGizmoPoint(x) => {
+                right = right + (i == 4 && x.size == 0.25 && has(x, 8, "4 5 6 0.25 0.8 0.2 0.3 0.4") == 1);
+            }
+        }
+    }
+    assert_eq(right, 5, "each as it was drawn, whatever became of the numbers");
+    assert(kiran_gizmo(g, 5) == 0 && kiran_gizmo(g, -1) == 0, "and no others");
+    kiran_gizmos_clear(g);
+    assert(kiran_gizmos_count(g) == 0 && kiran_gizmo(g, 0) == 0, "none in the next frame");
+    return 0;
+}
+
+# As many as somebody likes. After the first frame it takes no memory.
+fn test_many() {
+    test_group("many");
+    var a: HVec3f;
+    var c = KiranColor { 1.0, 1.0, 1.0, 1.0 };
+    var t = Ok;
+    var v = 0;
+    var right = 1;
+    for (var frame = 0; frame < 3; frame += 1) {
+        kiran_gizmos_clear(g);
+        for (var i = 0; i < 1000; i += 1) {
+            t, v = kiran_gizmos_point(g, point(&a, f32_from(f64_from(i)), 0.0, 0.0), 1.0, &c, err);
+            right = right & (t == Ok && v == i + 1);
+        }
+        fl_fail_after(0);
+    }
+    fl_fail_after(-1);
+    assert(right == 1 && kiran_gizmos_count(g) == 1000, "a thousand points");
+    for (var i = 0; i < 1000; i += 1) {
+        match *kiran_gizmo(g, i) {
+            KiranGizmoPoint(x) => { right = right & (x.position.x == f32_from(f64_from(i))); }
+            _ => { right = 0; }
+        }
+    }
+    assert(right == 1, "in their order");
+    kiran_gizmos_drop(g);
+    fl_fail_after(0);
+    t, v = kiran_gizmos_line(g, &a, &a, &c, err);
+    fl_fail_after(-1);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && err.code == v && kiran_gizmos_count(g) == 0, "without memory");
+    t, v = kiran_gizmos_line(g, &a, &a, &c, 0);
+    assert(t == Ok && kiran_gizmos_count(g) == 1, "and once there is some");
+    return 0;
+}
+
+# rust src/gizmos.rs: gizmos_as_resource
+fn test_resource() {
+    test_group("in the world");
+    var t, w = kiran_world_new(err);
+    var own: KiranGizmos;
+    kiran_gizmos_init(&own);
+    var v = 0;
+    t, v = kiran_set_resource(w, &own, err);
+    assert(t == Ok, "a resource");
+    var a: HVec3f;
+    point(&a, 1.0, 1.0, 1.0);
+    var c = KiranColor { 1.0, 0.0, 0.0, 1.0 };
+    t, v = kiran_gizmos_sphere(kiran_resource_mut<KiranGizmos>(w), &a, 5.0, &c, err);
+    assert(t == Ok && kiran_gizmos_count(kiran_resource<KiranGizmos>(w)) == 1, "for every system");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    g = _kiran_as<KiranGizmos>(alloc(sizeof(KiranGizmos)));
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    kiran_gizmos_init(g);
+    test_shapes();
+    test_many();
+    test_resource();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,137 @@
+# gizmos.cyr — shapes that show what a game knows, while it is made: how far somebody can hear, where a ray has gone,
+# which box was hit. They are lines on top of the picture, and are there for one frame.
+#
+#     kiran_gizmos_clear(g);                                 # at the beginning of each frame
+#     ...
+#     kiran_gizmos_sphere(g, &place, 5.0, &red, &err)?;      # from wherever something is worth seeing
+#
+# A resource of the world, so that every system can draw. What draws the game takes them from there.
+
+# From `a` to `b`.
+struct KiranLine { a: HVec3f; b: HVec3f; color: KiranColor; }
+# The edges of a box along the axes, from its least corner to its greatest.
+struct KiranWireBox { min: HVec3f; max: HVec3f; color: KiranColor; }
+# A ball around `center`.
+struct KiranWireSphere { center: HVec3f; radius: f32; color: KiranColor; }
+# From `origin` so far into this direction, whose length is 1.
+struct KiranRay { origin: HVec3f; direction: HVec3f; length: f32; color: KiranColor; }
+# A small cross at `position`, of this size.
+struct KiranCross { position: HVec3f; size: f32; color: KiranColor; }
+
+# One of them. It is a value and takes no memory.
+# rust src/gizmos.rs: GizmoCommand
+enum KiranGizmo: union {
+    KiranGizmoLine(KiranLine) = 1;
+    KiranGizmoBox(KiranWireBox) = 2;
+    KiranGizmoSphere(KiranWireSphere) = 3;
+    KiranGizmoRay(KiranRay) = 4;
+    KiranGizmoPoint(KiranCross) = 5;
+}
+
+# The shapes of this frame, `count` of them; see kiran_gizmo. The rest is its own.
+# rust src/gizmos.rs: Gizmos
+struct KiranGizmos { count; room; list; }
+
+# Begins without any. It takes memory with the first shape, and keeps it from frame to frame.
+# rust src/gizmos.rs: Gizmos::new, Gizmos::default
+fn kiran_gizmos_init(g: *KiranGizmos): i64 { return memset(g, 0, sizeof(KiranGizmos)); }
+
+# Gives the memory back.
+fn kiran_gizmos_drop(g: *KiranGizmos): i64 {
+    fl_free(g.list);
+    return kiran_gizmos_init(g);
+}
+
+# They can be a resource of the world.
+impl KiranComponent for KiranGizmos {
+    # Their name.
+    fn component_name(self): cstring { return "KiranGizmos"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_gizmos_drop; }
+}
+
+# How many shapes there are.
+# rust src/gizmos.rs: Gizmos::len, Gizmos::is_empty
+#must_use
+fn kiran_gizmos_count(g: *KiranGizmos): i64 { return g.count; }
+
+# Shape i, in the order in which they were drawn, or 0. The address is good until another one is drawn.
+# rust src/gizmos.rs: Gizmos::commands
+#must_use
+fn kiran_gizmo(g: *KiranGizmos, i): *KiranGizmo {
+    if (i < 0 || i >= g.count) { return _kiran_as<KiranGizmo>(0); }
+    return _kiran_as<KiranGizmo>(g.list + i * sizeof(KiranGizmo));
+}
+
+# Forgets them all, for a new frame.
+# rust src/gizmos.rs: Gizmos::clear
+fn kiran_gizmos_clear(g: *KiranGizmos): i64 {
+    g.count = 0;
+    return 0;
+}
+
+# Adds one: `Ok` with how many there are, `Err` without memory.
+fn kiran_gizmos_draw(g: *KiranGizmos, one: KiranGizmo, err: *KiranError): Result {
+    var size = sizeof(KiranGizmo);
+    if (g.count == g.room) {
+        var p = _kiran_grown(g.list, g.count * size, g.room * size, 8 * size);
+        if (p == 0) { return _kiran_fail_memory(err); }
+        g.list = p;
+        g.room = g.room * 2 + 8 * (g.room == 0);
+    }
+    memcpy(g.list + g.count * size, &one, size);
+    g.count = g.count + 1;
+    return Ok(g.count);
+}
+
+# Draws a line from `a` to `b`. This and those below answer as kiran_gizmos_draw does.
+# rust src/gizmos.rs: Gizmos::line
+fn kiran_gizmos_line(g: *KiranGizmos, a: *HVec3f, b: *HVec3f, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranLine;
+    s.a = *a;
+    s.b = *b;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoLine(s), err);
+}
+
+# Draws the edges of a box.
+# rust src/gizmos.rs: Gizmos::draw_box
+fn kiran_gizmos_box(g: *KiranGizmos, min: *HVec3f, max: *HVec3f, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranWireBox;
+    s.min = *min;
+    s.max = *max;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoBox(s), err);
+}
+
+# Draws a ball.
+# rust src/gizmos.rs: Gizmos::sphere
+fn kiran_gizmos_sphere(g: *KiranGizmos, center: *HVec3f, radius: f32, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranWireSphere;
+    s.center = *center;
+    s.radius = radius;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoSphere(s), err);
+}
+
+# Draws a ray from `origin`, `length` into a direction of length 1.
+# rust src/gizmos.rs: Gizmos::ray
+fn kiran_gizmos_ray(g: *KiranGizmos, origin: *HVec3f, direction: *HVec3f, length: f32, color: *KiranColor,
+    err: *KiranError): Result {
+    var s: KiranRay;
+    s.origin = *origin;
+    s.direction = *direction;
+    s.length = length;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoRay(s), err);
+}
+
+# Draws a small cross at a point.
+# rust src/gizmos.rs: Gizmos::point
+fn kiran_gizmos_point(g: *KiranGizmos, position: *HVec3f, size: f32, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranCross;
+    s.position = *position;
+    s.size = size;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoPoint(s), err);
+}

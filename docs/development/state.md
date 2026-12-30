@@ -23,6 +23,8 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 7 | Which kind of place does an entity from a scene get? | 2026-12-29: a `KiranTransform`, seen from the entity that it hangs on, so that a lamp goes with its table. 1.1.0's `Position`, which knew nothing of that, is gone (C77) |
 | 8 | An entity is at 0, 0, 0 in the file, and its prefab somewhere else. Where is it? | 2026-12-29: at 0, 0, 0. What a prefab says is a default (C76) |
 | 9 | Can a scene file say how somebody is turned and how large? | 2026-12-29: yes, as in ayatsuri's files: `turn = [0, 0, 1, 60]` and `size = [2, 2, 2]` ([ADR 010](../adr/010-scenes-in-cyml-and-toml.md)). 1.1.0's scenes can't, and a saved one would have lost both |
+| 10 | An animation that is to play once plays for ever in 1.1.0. Does it stop at its end? | 2026-12-29: yes, and it stays in its last pose. The game says how long it is ([ADR 012](../adr/012-animations-that-end-and-begin.md), C78; ayatsuri's R7) |
+| 11 | When one animation goes over into another, when does the new one begin? | 2026-12-29: when the blend begins, and no longer when it is over ([ADR 012](../adr/012-animations-that-end-and-begin.md), C79) |
 
 ## Port progress
 
@@ -50,7 +52,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **4.3 Writing scenes, hot reload** | done 2026-12-29 |
 | **5.1 Input** | done 2026-12-29 |
 | **5.2 Cameras and what they see** | done 2026-12-29 |
-| 5.3 to M11 | — |
+| **5.3 Animation and gizmos** | done 2026-12-29 |
+| 5.4 to M11 | — |
+
+### Phase 5.3, 2026-12-29
+
+- **Animation** (`animation.cyr`): which animation somebody plays, and how one goes over into the next when something is turned on. It says which clips to show, at which second, and how much of each; clips themselves are soorat's, and mixing poses is ayatsuri's.
+- **Gizmos** (`gizmos.cyr`): lines, boxes, balls, rays and points for one frame, which every system can add to. What draws them comes with 8.1, on soorat's lines.
+- **Looked for first**: ayatsuri plays and fades the movements of a rig, but doesn't say which one comes when. That is `AnimState`'s work, and stays kiran's (its ADR 0009). soorat has clips and lines for the graphics card. raasta draws its own meshes and paths. JSON is the compiler's for an animation and a transition; the frame around them has numbers that may be missing, for which it has none.
+- **Other than 1.1.0**: C6, C7, C13, C78 and C79. The last two were asked. A frame lets time pass by one call and says what to show by another. A speed or a time that is no number moves nothing, where 1.1.0's time was a NaN from then on. Backwards an animation that plays once begins at its end. JSON may leave out all but the animations.
+- **To know**: times are added up as the f32s that they are. 0.1 s and 0.2 s are a little less than the f32 0.3, so a blend of 0.3 s is over one frame later. At 50 and 100 frames a second that happens, as the f32s of their frames are a little less than 1/50 and 1/100; at 30, 60, 120, 144 and 240 it doesn't.
+- **Found by the tests**: at the end of an animation that plays once, what was too much of the last frame was kept when it was too little to be seen, which is the mistake of 5.2 once more; the sweep over the whole range of f32s found it. One whose length has no end began at infinity when it went backwards. Both are repaired.
+- **Tests**: 46 suites with 2,295 checks now, with all 22 Rust tests of this phase; one more reference, 91 now, and the one for blends was written anew; 14,985 answers, none wrong. One more fuzzer: 4,000 figures with up to eight animations and 16 transitions against the same thing written again in plain f64s, 20,000 damaged JSON texts, and gizmos without memory. 532 mistakes on purpose: 52 were left, some of which only show with poisoned memory, as the gate fuzzes. Eleven were gaps in the tests, now closed, and five lines did nothing and are gone. The others change nothing that can be seen.
+- **Speed**, on a machine with a load of 8, against 1.1.0's last records: a figure takes 0.18 µs in a frame (0.009), 0.53 while it goes over into another animation (0.007), and 0.23 with ten transitions to look at (0.005). A thousand figures are about 1 % of a frame at 60 frames a second. A hundred shapes take 4 µs. As probe P4 had it, about 0.2 µs for each
 
 ### Phase 5.2, 2026-12-29
 

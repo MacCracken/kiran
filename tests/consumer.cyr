@@ -70,6 +70,28 @@ fn main(): i64 {
     kiran_orbit_apply(&orbit, &camera);
     kiran_frustum_of_camera(&frustum, &camera);
     if (kiran_frustum_sees(&frustum, &box) == 0) { return 15; }
+    # An animation from JSON, and a line to see something by.
+    var walk = str_from("{\"nodes\":[{\"name\":\"walk\",\"clip_index\":3,\"speed\":2,\"looping\":true}]}");
+    var figure: KiranAnimState;
+    for (var i = 0; i < 110; i += 1) {
+        if (i == 10) { used = alloc_used(); }
+        y, z = kiran_anim_from_json(&figure, walk, &err);
+        if (y == Err) { return 16; }
+        kiran_anim_tick(&figure, 0.5);
+        if (figure.time != 1.0 || kiran_anim_is_over(&figure) == 1) { return 17; }
+        kiran_anim_drop(&figure);
+    }
+    if (alloc_used() - used > 100 * 96) { return 18; }
+    var gizmos: KiranGizmos;
+    var from: HVec3f;
+    var to: HVec3f;
+    var red = KiranColor { 1.0, 0.0, 0.0, 1.0 };
+    hvec3f_set(&from, 0.0, 0.0, 0.0);
+    hvec3f_set(&to, 0.0, 1.0, 0.0);
+    kiran_gizmos_init(&gizmos);
+    y, z = kiran_gizmos_line(&gizmos, &from, &to, &red, &err);
+    if (y == Err || kiran_gizmos_count(&gizmos) != 1) { return 19; }
+    kiran_gizmos_drop(&gizmos);
     vec_free_a(fl_allocator(), roots);
     kiran_scene_free(scene);
     kiran_world_free(world);

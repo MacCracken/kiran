@@ -42,14 +42,14 @@ impl KiranComponent for KiranSprite { fn component_name(self): cstring { return 
 # A component.
 impl KiranComponent for KiranMesh { fn component_name(self): cstring { return "KiranMesh"; } }
 
-# Red, green, blue and how solid.
-struct KiranClearColor { color: f32[4]; }
+# A colour: how much red, green and blue, and how solid it is, from 0 to 1.
+struct KiranColor { red: f32; green: f32; blue: f32; solid: f32; }
 
 # Something to draw. It is a value and takes no memory.
 # rust src/render.rs: DrawCommand
 enum KiranDraw: union {
     # Fills everything with a colour, see kiran_draw_clear.
-    KiranDrawClear(KiranClearColor) = 1;
+    KiranDrawClear(KiranColor) = 1;
     KiranDrawSprite(KiranSprite) = 2;
     KiranDrawMesh(KiranMesh) = 3;
     # From here on the world is seen from this camera.
@@ -59,11 +59,7 @@ enum KiranDraw: union {
 # Fills everything with this colour.
 #must_use
 fn kiran_draw_clear(red: f32, green: f32, blue: f32, solid: f32): KiranDraw {
-    var c: KiranClearColor;
-    c.color[0] = red;
-    c.color[1] = green;
-    c.color[2] = blue;
-    c.color[3] = solid;
+    var c = KiranColor { red, green, blue, solid };
     return KiranDrawClear(c);
 }
 

@@ -41,6 +41,7 @@ def whole_range():
         "ortho.projection_matrix": some(6), "fly.fly": some(1) + [F32.nearest(Q(random.randrange(-1500, 1500), 1000)) for _ in range(2)] + some(3) + some(4) + [3],
         "fly.flights": some(4) + [b for _ in range(3) for b in [F32.nearest(Q(random.randrange(-1500, 1500), 1000)) for _ in range(2)] + some(4)],
         "follow.path": [F32.text("5")] + some(6) + some(3) + [F32.text("0.1")] + some(3) + [F32.text("0.02")],
+        "anim.tick": [b & ~F32.sign for b in some(1)] + some(8), "anim.once": (lambda n: [n, n] + some(12))(some(1)[0] & ~F32.sign),
         "follow.follow": [F32.text("5")] + some(9) + [F32.text("0.1"), 3],
         "simd.sum": some(12), "simd.dot": some(12), "simd.each": some(9), "scene.saved": some(1),
         "turn.set": wild(3, F64, size) + wild(1, F64, 80), "turn.saved": wild(3, F64, size) + wild(1, F64, 40),

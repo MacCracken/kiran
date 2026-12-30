@@ -32,5 +32,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [009](009-errors-with-their-text-inside.md) | An error is a code, and its text lies in the caller's record | Accepted |
 | [010](010-scenes-in-cyml-and-toml.md) | Scenes are CYML or TOML | Accepted |
 | [011](011-json-by-the-compiler.md) | JSON is what the compiler generates | Accepted |
+| [012](012-animations-that-end-and-begin.md) | An animation that plays once ends, and the next one begins with its blend | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), and C76 and C77 from phase 4.2, all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, and C78 and C79 from phase 5.3, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 with the rule that accuracy wins, and C32 to C36, C53 to C58, C76 and C77 by the maintainer on 2026-12-29.
+C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 with the rule that accuracy wins, and C32 to C36, C53 to C58 and C76 to C79 by the maintainer on 2026-12-29.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -25,7 +25,7 @@ C1, C2 and C5 were accepted with the plan's decisions D3, D4 and D5, C3 to C12 w
 | **C4** | `AABB::is_visible`, default camera, box from (2.9780054, 3.7024512, 7.4049025) to x = 3.5405025 | culled | visible | f32 rounding at the frustum's edge. 2,207 of 600,000 boxes placed on that edge were culled wrongly. The documentation promises "a visible box is never culled" |
 | **C5** | scene file, physics body at `[0.1, 9.81]` | 0.10000000149011612, 9.8100004196167 | 0.1, 9.81 | the f64 position is read through f32 (D5) |
 | **C6** | `AnimState`, 1 s blend at 60 fps: the tick on which it ends | 61 | 60 | f32 running sum |
-| **C7** | `AnimState`, 0.25 s blend at 0.1 s per tick: time in the new clip when the blend ends | 0.1 | 0.050000004 | the whole tick is counted, not the part after the blend's end |
+| **C7** | `AnimState`, 0.25 s blend at 0.1 s per tick: time in the new clip when the blend ends | 0.1 | 0.3 | the whole tick is counted, not the part after the blend's end, which is 0.050000004. Since C79 the new clip runs from the beginning of the blend, 0.3 s |
 | **C8** | `SoundSource::step_fade`, fade-out at 60 fps: ticks until it stops | 61 for 1 s, 121 for 2 s | 60, 120 | f32 running sum |
 | **C9** | `NetInterpolation::advance`, 60 × 1/60 | 0.9999997, not complete | 1, complete | the same |
 | **C10** | `FluidEmitter`, 1 particle/s, 60 ticks of 1/60 s | 0 | 1 | the same. 140 of 756 rate, tick and length combinations gave a wrong count |
@@ -50,12 +50,14 @@ In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the c
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 
-C76 and C77 are what 1.1.0 meant to do. The maintainer wants something else.
+C76, C77 and C79 are what 1.1.0 meant to do, and C78 is what it left undone. The maintainer wants something else.
 
 | # | Call | Rust 1.1.0 | Port | Why |
 |---|---|---|---|---|
 | **C76** | `spawn_scene`, an entity with `position = [0, 0, 0]` whose prefab has `[5, 0, 0]` | at (5, 0, 0) | at (0, 0, 0) | 1.1.0 can't tell 0, 0, 0 from no position, and takes the prefab's. The port knows what the file says; what a prefab says is a default, for what the entity doesn't say itself |
 | **C77** | `spawn_scene`, a lamp at `[0, 1, 0]` on a table at `[5, 0, 0]`; the table is moved to (−2, 0, 7) | `Position` (0, 1, 0), and no `Transform`: the lamp is nowhere near the table, and stays where it is | `KiranTransform` (0, 1, 0), seen from the table: the lamp is at (5, 1, 0), and then at (−2, 1, 7) | 1.1.0 gives an entity from a scene a `Position` that knows nothing of its parent. The port has one kind of place, and no `Position` |
+| **C78** | `AnimNode::once`, a clip of 0.5 s, 60 ticks of 1/60 s | its time is 0.9999997 and goes on; whoever draws it begins again | 0.5, where it stays, and `kiran_anim_is_over` | nothing reads the mark `looping`. The port stops at the length that the game gives ([ADR 012](../adr/012-animations-that-end-and-begin.md)) |
+| **C79** | `AnimState`, a blend of 0.3 s, after 9 ticks of 1/60 s: how far the new animation is | not told, and it begins when the blend is over | 0.15 | the new one runs since its blend began ([ADR 012](../adr/012-animations-that-end-and-begin.md)) |
 
 ## B. The same answer with fewer wrong digits
 

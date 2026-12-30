@@ -17,7 +17,7 @@
 | 4.3, done | 41 of 41 | 25 of 25 |  |  | 1 of 1 |
 | 5.1, done | 33 of 33 | 46 of 46 |  |  | 1 of 1 |
 | 5.2, done | 39 of 39 | 49 of 49 |  |  |  |
-| 5.3 | 0 of 22 | 0 of 32 |  |  |  |
+| 5.3, done | 22 of 22 | 32 of 32 |  |  |  |
 | 5.4 | 0 of 41 | 0 of 58 |  |  |  |
 | 5.5 | 0 of 25 |  |  |  |  |
 | 6.1 | 0 of 49 | 0 of 43 |  |  |  |
@@ -37,8 +37,8 @@
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 51 of 119 | 0 of 8 |  |
-| **All** | 319 of 751 | 332 of 897 | 51 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 54 of 119 | 0 of 8 |  |
+| **All** | 341 of 751 | 364 of 897 | 54 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -91,23 +91,23 @@
 | `src/ai.rs` | `register_reports_failures` | 9.3 |  |
 | `src/ai.rs` | `heartbeat_escapes_id_and_reports_rejection` | 9.3 |  |
 | `src/ai.rs` | `agent_id_cannot_leave_its_path` | 9.3 |  |
-| `src/animation.rs` | `anim_state_basic` | 5.3 |  |
-| `src/animation.rs` | `anim_state_tick_advances_time` | 5.3 |  |
-| `src/animation.rs` | `anim_state_transition` | 5.3 |  |
-| `src/animation.rs` | `anim_state_transition_completes` | 5.3 |  |
-| `src/animation.rs` | `anim_state_instant_transition` | 5.3 |  |
-| `src/animation.rs` | `anim_state_speed_multiplier` | 5.3 |  |
-| `src/animation.rs` | `anim_state_params` | 5.3 |  |
-| `src/animation.rs` | `anim_state_trigger_resets_after_transition` | 5.3 |  |
-| `src/animation.rs` | `anim_state_serde_roundtrip` | 5.3 |  |
-| `src/animation.rs` | `anim_node_once` | 5.3 |  |
-| `src/animation.rs` | `anim_state_no_nodes` | 5.3 |  |
-| `src/animation.rs` | `anim_state_chain_transitions` | 5.3 |  |
-| `src/animation.rs` | `transition_resets_its_own_trigger` | 5.3 |  |
-| `src/animation.rs` | `transition_to_missing_state_is_ignored` | 5.3 |  |
-| `src/animation.rs` | `bad_time_step_changes_nothing` | 5.3 |  |
-| `src/animation.rs` | `state_saved_without_trigger_field_loads` | 5.3 |  |
-| `src/animation.rs` | `doc 95` | 5.3 |  |
+| `src/animation.rs` | `anim_state_basic` | 5.3 | `tests/animation.tcyr:48` |
+| `src/animation.rs` | `anim_state_tick_advances_time` | 5.3 | `tests/animation.tcyr:48` |
+| `src/animation.rs` | `anim_state_transition` | 5.3 | `tests/animation.tcyr:105` |
+| `src/animation.rs` | `anim_state_transition_completes` | 5.3 | `tests/animation.tcyr:105` |
+| `src/animation.rs` | `anim_state_instant_transition` | 5.3 | `tests/animation.tcyr:105` |
+| `src/animation.rs` | `anim_state_speed_multiplier` | 5.3 | `tests/animation.tcyr:49` |
+| `src/animation.rs` | `anim_state_params` | 5.3 | `tests/animation.tcyr:77` |
+| `src/animation.rs` | `anim_state_trigger_resets_after_transition` | 5.3 | `tests/animation.tcyr:106` |
+| `src/animation.rs` | `anim_state_serde_roundtrip` | 5.3 | `tests/animation.tcyr:461` |
+| `src/animation.rs` | `anim_node_once` | 5.3 | `tests/animation.tcyr:48` |
+| `src/animation.rs` | `anim_state_no_nodes` | 5.3 | `tests/animation.tcyr:48` |
+| `src/animation.rs` | `anim_state_chain_transitions` | 5.3 | `tests/animation.tcyr:106` |
+| `src/animation.rs` | `transition_resets_its_own_trigger` | 5.3 | `tests/animation.tcyr:144` |
+| `src/animation.rs` | `transition_to_missing_state_is_ignored` | 5.3 | `tests/animation.tcyr:144` |
+| `src/animation.rs` | `bad_time_step_changes_nothing` | 5.3 | `tests/animation.tcyr:201` |
+| `src/animation.rs` | `state_saved_without_trigger_field_loads` | 5.3 | `tests/animation.tcyr:502` |
+| `src/animation.rs` | `doc 95` | 5.3 | `tests/animation.tcyr:49` |
 | `src/archetype.rs` | `store_new` | 2.3 | `tests/archetypes.tcyr:120` |
 | `src/archetype.rs` | `insert_and_get` | 2.3 | `tests/archetypes.tcyr:120` |
 | `src/archetype.rs` | `same_archetype_grouped` | 2.3 | `tests/archetypes.tcyr:120` |
@@ -252,11 +252,11 @@
 | `src/fluids.rs` | `fluid_body_serde` | 6.3 |  |
 | `src/fluids.rs` | `emitter_limits_and_survives_bad_input` | 6.3 |  |
 | `src/fluids.rs` | `buoyancy_limits_submersion` | 6.3 |  |
-| `src/gizmos.rs` | `gizmos_default` | 5.3 |  |
-| `src/gizmos.rs` | `gizmos_draw_shapes` | 5.3 |  |
-| `src/gizmos.rs` | `gizmos_clear` | 5.3 |  |
-| `src/gizmos.rs` | `gizmos_as_resource` | 5.3 |  |
-| `src/gizmos.rs` | `gizmo_commands_accessible` | 5.3 |  |
+| `src/gizmos.rs` | `gizmos_default` | 5.3 | `tests/gizmos.tcyr:24` |
+| `src/gizmos.rs` | `gizmos_draw_shapes` | 5.3 | `tests/gizmos.tcyr:24` |
+| `src/gizmos.rs` | `gizmos_clear` | 5.3 | `tests/gizmos.tcyr:24` |
+| `src/gizmos.rs` | `gizmos_as_resource` | 5.3 | `tests/gizmos.tcyr:113` |
+| `src/gizmos.rs` | `gizmo_commands_accessible` | 5.3 | `tests/gizmos.tcyr:24` |
 | `src/gpu.rs` | `soorat_renderer_lifecycle` | 8.1 |  |
 | `src/gpu.rs` | `soorat_renderer_clear_color` | 8.1 |  |
 | `src/gpu.rs` | `soorat_renderer_sprites` | 8.1 |  |
@@ -878,25 +878,25 @@
 | `src/ai.rs` | `DaimonClient::hoosh` | 9.3 |  |
 | `src/ai.rs` | `DaimonClient::agent_id` | 9.3 |  |
 | `src/ai.rs` | `DaimonClient::config` | 9.3 |  |
-| `src/animation.rs` | `AnimNode` | 5.3 |  |
-| `src/animation.rs` | `AnimNode::json` | 5.3 |  |
-| `src/animation.rs` | `AnimNode::new` | 5.3 |  |
-| `src/animation.rs` | `AnimNode::once` | 5.3 |  |
-| `src/animation.rs` | `AnimTransition` | 5.3 |  |
-| `src/animation.rs` | `AnimTransition::json` | 5.3 |  |
-| `src/animation.rs` | `AnimState` | 5.3 |  |
-| `src/animation.rs` | `AnimState::default` | 5.3 |  |
-| `src/animation.rs` | `AnimState::json` | 5.3 |  |
-| `src/animation.rs` | `AnimState::new` | 5.3 |  |
-| `src/animation.rs` | `AnimState::add_node` | 5.3 |  |
-| `src/animation.rs` | `AnimState::add_transition` | 5.3 |  |
-| `src/animation.rs` | `AnimState::set_param` | 5.3 |  |
-| `src/animation.rs` | `AnimState::get_param` | 5.3 |  |
-| `src/animation.rs` | `AnimState::tick` | 5.3 |  |
-| `src/animation.rs` | `AnimState::current_name` | 5.3 |  |
-| `src/animation.rs` | `AnimState::is_blending` | 5.3 |  |
-| `src/animation.rs` | `AnimState::node_count` | 5.3 |  |
-| `src/animation.rs` | `AnimPlayback` | 5.3 |  |
+| `src/animation.rs` | `AnimNode` | 5.3 | `src/animation.cyr:21` |
+| `src/animation.rs` | `AnimNode::json` | 5.3 | `src/animation.cyr:21` |
+| `src/animation.rs` | `AnimNode::new` | 5.3 | `src/animation.cyr:131` |
+| `src/animation.rs` | `AnimNode::once` | 5.3 | `src/animation.cyr:139` |
+| `src/animation.rs` | `AnimTransition` | 5.3 | `src/animation.cyr:26` |
+| `src/animation.rs` | `AnimTransition::json` | 5.3 | `src/animation.cyr:26` |
+| `src/animation.rs` | `AnimState` | 5.3 | `src/animation.cyr:43` |
+| `src/animation.rs` | `AnimState::default` | 5.3 | `src/animation.cyr:60` |
+| `src/animation.rs` | `AnimState::json` | 5.3 | `src/animation.cyr:411` |
+| `src/animation.rs` | `AnimState::new` | 5.3 | `src/animation.cyr:60` |
+| `src/animation.rs` | `AnimState::add_node` | 5.3 | `src/animation.cyr:131` |
+| `src/animation.rs` | `AnimState::add_transition` | 5.3 | `src/animation.cyr:173` |
+| `src/animation.rs` | `AnimState::set_param` | 5.3 | `src/animation.cyr:237` |
+| `src/animation.rs` | `AnimState::get_param` | 5.3 | `src/animation.cyr:247` |
+| `src/animation.rs` | `AnimState::tick` | 5.3 | `src/animation.cyr:322` |
+| `src/animation.rs` | `AnimState::current_name` | 5.3 | `src/animation.cyr:371` |
+| `src/animation.rs` | `AnimState::is_blending` | 5.3 | `src/animation.cyr:380` |
+| `src/animation.rs` | `AnimState::node_count` | 5.3 | `src/animation.cyr:107` |
+| `src/animation.rs` | `AnimPlayback` | 5.3 | `src/animation.cyr:54` |
 | `src/archetype.rs` | `ArchetypeId` | 2.3 | `src/archetypes.cyr:33` |
 | `src/archetype.rs` | `ArchetypeId::component_count` | 2.3 | `src/archetypes.cyr:346` |
 | `src/archetype.rs` | `ArchetypeId::contains` | 2.3 | `src/archetypes.cyr:364` |
@@ -1128,19 +1128,19 @@
 | `src/fluids.rs` | `FluidSimulation::add_particle` | 6.3 |  |
 | `src/fluids.rs` | `FluidSimulation::clear` | 6.3 |  |
 | `src/fluids.rs` | `step_fluid_simulation` | 6.3 |  |
-| `src/gizmos.rs` | `GizmoCommand` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::default` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::new` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::line` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::draw_box` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::sphere` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::ray` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::point` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::commands` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::len` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::is_empty` | 5.3 |  |
-| `src/gizmos.rs` | `Gizmos::clear` | 5.3 |  |
+| `src/gizmos.rs` | `GizmoCommand` | 5.3 | `src/gizmos.cyr:22` |
+| `src/gizmos.rs` | `Gizmos` | 5.3 | `src/gizmos.cyr:32` |
+| `src/gizmos.rs` | `Gizmos::default` | 5.3 | `src/gizmos.cyr:36` |
+| `src/gizmos.rs` | `Gizmos::new` | 5.3 | `src/gizmos.cyr:36` |
+| `src/gizmos.rs` | `Gizmos::line` | 5.3 | `src/gizmos.cyr:88` |
+| `src/gizmos.rs` | `Gizmos::draw_box` | 5.3 | `src/gizmos.cyr:98` |
+| `src/gizmos.rs` | `Gizmos::sphere` | 5.3 | `src/gizmos.cyr:108` |
+| `src/gizmos.rs` | `Gizmos::ray` | 5.3 | `src/gizmos.cyr:118` |
+| `src/gizmos.rs` | `Gizmos::point` | 5.3 | `src/gizmos.cyr:130` |
+| `src/gizmos.rs` | `Gizmos::commands` | 5.3 | `src/gizmos.cyr:59` |
+| `src/gizmos.rs` | `Gizmos::len` | 5.3 | `src/gizmos.cyr:54` |
+| `src/gizmos.rs` | `Gizmos::is_empty` | 5.3 | `src/gizmos.cyr:54` |
+| `src/gizmos.rs` | `Gizmos::clear` | 5.3 | `src/gizmos.cyr:67` |
 | `src/gpu.rs` | `TextureFilter` | 8.2 |  |
 | `src/gpu.rs` | `TextureFilter::json` | 8.2 |  |
 | `src/gpu.rs` | `TextureProcessor` | 8.2 |  |
@@ -1533,16 +1533,16 @@
 | `src/render.rs` | `MeshDesc` | 5.2 | `src/render.cyr:36` |
 | `src/render.rs` | `MeshDesc::json` | 5.2 | `src/render.cyr:36` |
 | `src/render.rs` | `DrawCommand` | 5.2 | `src/render.cyr:49` |
-| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:72` |
-| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:75` |
-| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:78` |
-| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:81` |
-| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:84` |
-| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:87` |
-| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:93` |
-| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:97` |
-| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:97` |
-| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:107` |
+| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:68` |
+| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:71` |
+| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:74` |
+| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:77` |
+| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:80` |
+| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:83` |
+| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:89` |
+| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:93` |
+| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:93` |
+| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:103` |
 | `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:80` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
 | `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:66` |
@@ -1813,9 +1813,9 @@
 | `benches/engine.rs` | `net/apply_snapshot_100` | 11.1 |  |
 | `benches/engine.rs` | `net/snapshot_serde_100` | 11.1 |  |
 | `benches/engine.rs` | `net/net_state_messaging` | 11.1 |  |
-| `benches/engine.rs` | `animation/tick_no_transition` | 11.1 |  |
-| `benches/engine.rs` | `animation/tick_with_blend` | 11.1 |  |
-| `benches/engine.rs` | `animation/evaluate_10_transitions` | 11.1 |  |
+| `benches/engine.rs` | `animation/tick_no_transition` | 11.1 | `tests/animation.bcyr:3` |
+| `benches/engine.rs` | `animation/tick_with_blend` | 11.1 | `tests/animation.bcyr:3` |
+| `benches/engine.rs` | `animation/evaluate_10_transitions` | 11.1 | `tests/animation.bcyr:3` |
 | `benches/engine.rs` | `navigation/grid_astar_20x20` | 11.1 |  |
 | `benches/engine.rs` | `navigation/grid_astar_50x50` | 11.1 |  |
 | `benches/engine.rs` | `navigation/flow_field_20x20` | 11.1 |  |

@@ -535,19 +535,31 @@ def _(n, *rest):
 
 # ── animation.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-@ref("anim.tick", "AnimState::tick: a blend that begins with the first tick", "3ff*", "iff")
+@ref("anim.tick", "AnimState::tick: a blend that begins with the first tick, and the new clip with it", "3ff*", "i3f")
 def _(duration, speed, next_speed, *ticks):
-    ended, time, blend = 0, Q(0), Q(0)
+    now, new, gone, ended = Q(0), Q(0), Q(0), 0      # how far the old clip is and the new one, and the blend's age
     for k, dt in enumerate(ticks, 1):
         dt = max(dt, Q(0))
         if ended:
-            time += dt * next_speed
+            now += dt * next_speed
             continue
-        blend += dt
-        time += dt * speed
-        if blend >= max(duration, Q(0)):
-            ended, time = k, (blend - max(duration, Q(0))) * next_speed  # what is left of the tick is the new clip's
-    return [ended, time, Q(0) if ended else blend / duration]
+        now, new, gone = now + dt * speed, new + dt * next_speed, gone + dt
+        if gone >= duration:
+            now, new, ended = new, Q(0), k           # the new one goes on from where it is
+    return [ended, now, new, Q(0) if ended else gone / duration]
+
+
+@ref("anim.once", "AnimState::tick: a clip that plays once, from within it, with a length of time and a speed for each tick", "ff2f*", "if")
+def _(length, start, *a):
+    now, over = start, 0
+    for dt, speed in zip(a[::2], a[1::2]):
+        now += max(dt, Q(0)) * speed
+        if speed > 0 and now >= length:
+            now = length
+        elif speed < 0 and now <= 0:
+            now = Q(0)
+        over = now <= 0 if speed < 0 else now >= length
+    return [int(over), now]
 
 
 # ── audio.rs, acoustics.rs ───────────────────────────────────────────────────────────────────────────────────────────

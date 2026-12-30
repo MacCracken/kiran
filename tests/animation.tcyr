@@ -1,0 +1,708 @@
+# animation.tcyr — which animation plays, how one goes over into the next, and where it ends. At which second it is
+# after any number of frames is the oracle's to judge (anim.*); here it is what a game sees, and what comes of odd
+# numbers.
+
+const FRAME: f32 = 0.016666666666666666;
+
+var a: *KiranAnimState = 0;
+var err: *KiranError = 0;
+var p: *KiranAnimPlayback = 0;
+
+# A new one, empty.
+fn anew(): i64 { return kiran_anim_drop(a); }
+# Adds an animation of this clip. Returns its number, or -1.
+fn add(name: cstring, clip): i64 {
+    var t, v = kiran_anim_add(a, name, clip, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# See add, for one that plays once.
+fn add_once(name: cstring, clip, length: f32): i64 {
+    var t, v = kiran_anim_add_once(a, name, clip, length, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Connects two.
+fn join(from, to, duration: f32, trigger: cstring): i64 {
+    var t, v = kiran_anim_connect(a, from, to, duration, trigger, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Turns something on or off.
+fn turn(name: cstring, on): i64 {
+    var t, v = kiran_anim_set(a, name, on, err);
+    return t == Ok;
+}
+# A frame of so many seconds, and what is to be shown then.
+fn tick(dt: f32): i64 {
+    kiran_anim_tick(a, dt);
+    return kiran_anim_playback(a, p);
+}
+# Whether this one plays.
+fn plays(name: cstring): i64 { return streq(kiran_anim_name(a), name); }
+# A number that is none, and one that has no end.
+fn none(): f32 { return f32_from(F64_NAN); }
+# See none.
+fn endless(): f32 { return f32_from(F64_INFINITY); }
+
+# rust src/animation.rs: anim_state_basic, anim_state_no_nodes, anim_node_once, anim_state_tick_advances_time
+# rust src/animation.rs: anim_state_speed_multiplier, doc 95
+fn test_one() {
+    test_group("one animation");
+    anew();
+    tick(0.1);
+    assert(p.clip_index == 0 && p.time == 0.0 && p.blending == 0 && p.once == 0, "without any it is clip 0");
+    assert(plays("") == 1 && kiran_anim_node_count(a) == 0 && kiran_anim_node(a, 0) == 0, "without a name");
+    assert(add("idle", 7) == 0 && add("walk", 8) == 1 && kiran_anim_node_count(a) == 2, "two of them");
+    assert(plays("idle") == 1, "the first one plays");
+    tick(0.5);
+    assert(p.time == 0.5 && p.clip_index == 7 && p.blending == 0 && p.once == 0, "half a second later");
+    assert(a.time == 0.5 && a.current == 0, "for everybody to see");
+    var one: *KiranAnimNode = kiran_anim_node(a, 0);
+    assert(one.speed == 1.0 && one.looping == true && one.length == 0.0 && str_eq_cstr(one.name, "idle") == 1,
+      "as it is");
+    one.speed = 2.0;
+    tick(0.5);
+    assert(p.time == 1.5, "twice as fast");
+    one.speed = -4.0;
+    tick(0.5);
+    assert(p.time == -0.5, "backwards, and on beyond the beginning");
+    assert(kiran_anim_node(a, 2) == 0 && kiran_anim_node(a, -1) == 0, "there are no others");
+    assert(add_once("hit", 3, 0.8) == 2, "one that plays once");
+    one = kiran_anim_node(a, 2);
+    assert(one.looping == false && one.length == 0.8 && one.clip_index == 3 && one.speed == 1.0, "says so");
+    return 0;
+}
+
+# rust src/animation.rs: anim_state_params
+fn test_params() {
+    test_group("on and off");
+    anew();
+    assert(kiran_anim_is_set(a, "jump") == 0, "what nobody has turned on is off");
+    turn("jump", 1);
+    assert(kiran_anim_is_set(a, "jump") == 1 && kiran_anim_is_set(a, "jum") == 0, "on");
+    assert(kiran_anim_is_set(a, "jumb") == 0 && kiran_anim_is_set(a, "") == 0, "and nothing else");
+    turn("jump", 0);
+    assert(kiran_anim_is_set(a, "jump") == 0, "off");
+    turn("jump", 5);
+    turn("", 1);
+    assert(kiran_anim_is_set(a, "jump") == 1 && kiran_anim_is_set(a, "") == 1, "by any number but 0");
+    var right = 1;
+    var name: u8[2];
+    name[1] = 0;
+    for (var i = 33; i < 127; i += 1) {
+        name[0] = i;
+        right = right & turn(&name, i & 1);
+    }
+    for (var i = 33; i < 127; i += 1) {
+        name[0] = i;
+        right = right & (kiran_anim_is_set(a, &name) == (i & 1));
+    }
+    assert(right == 1, "many of them");
+    return 0;
+}
+
+# rust src/animation.rs: anim_state_transition, anim_state_transition_completes, anim_state_instant_transition
+# rust src/animation.rs: anim_state_trigger_resets_after_transition, anim_state_chain_transitions
+fn test_transitions() {
+    test_group("from one to the next");
+    anew();
+    add("idle", 0);
+    add("walk", 1);
+    add("run", 2);
+    assert(join(0, 1, 0.5, "walk") == 0 && join(1, 2, 0.0, "run") == 1, "two ways");
+    assert(kiran_anim_transition_count(a) == 2 && kiran_anim_transition(a, 2) == 0, "and no more");
+    assert(kiran_anim_transition(a, -1) == 0, "in either direction");
+    var way: *KiranAnimTransition = kiran_anim_transition(a, 0);
+    var same = way.from == 0 && way.to == 1 && way.duration == 0.5 && str_eq_cstr(way.trigger, "walk") == 1;
+    assert(same == 1, "as they were made");
+    tick(0.125);
+    assert(plays("idle") == 1 && kiran_anim_is_blending(a) == 0, "nothing happens by itself");
+    turn("walk", 1);
+    tick(0.125);
+    assert(kiran_anim_is_blending(a) == 1 && p.blending == 1 && plays("idle") == 1, "the walk begins");
+    assert(p.clip_index == 0 && p.time == 0.25, "while the other one goes on");
+    assert(p.blend_index == 1 && p.blend_alpha == 0.25 && p.blend_time == 0.125, "a quarter of it");
+    kiran_anim_node(a, 1).speed = 2.0;
+    tick(0.25);
+    assert(p.blend_alpha == 0.75 && p.blend_time == 0.625 && p.time == 0.5, "three quarters, and faster");
+    assert(kiran_anim_is_set(a, "walk") == 1, "its trigger stays on meanwhile");
+    tick(0.25);
+    assert(plays("walk") == 1 && kiran_anim_is_blending(a) == 0 && p.blending == 0, "it is there");
+    assert(p.clip_index == 1 && p.time == 1.125 && p.blend_time == 0.0 && p.blend_alpha == 0.0, "and goes on (C7)");
+    assert(kiran_anim_is_set(a, "walk") == 0, "its trigger is off");
+    turn("run", 1);
+    tick(0.25);
+    assert(plays("run") == 1 && p.time == 0.25 && p.blending == 0, "at once");
+    assert(kiran_anim_is_set(a, "run") == 0, "that one too");
+    turn("walk", 1);
+    tick(0.25);
+    assert(plays("run") == 1 && kiran_anim_is_set(a, "walk") == 1, "from here that leads nowhere, and stays on");
+    return 0;
+}
+
+# rust src/animation.rs: transition_resets_its_own_trigger, transition_to_missing_state_is_ignored
+fn test_which() {
+    test_group("which transition");
+    anew();
+    add("idle", 0);
+    add("run", 1);
+    add("walk", 2);
+    join(2, 1, 0.0, "hurry");
+    join(0, 1, 0.0, "go");
+    turn("go", 1);
+    turn("hurry", 1);
+    tick(0.1);
+    assert(plays("run") == 1 && kiran_anim_is_set(a, "go") == 0, "the one from here");
+    assert(kiran_anim_is_set(a, "hurry") == 1, "and no other trigger goes off");
+    anew();
+    add("idle", 0);
+    add("run", 1);
+    join(0, 99, 0.0, "broken");
+    join(0, -1, 0.0, "broken");
+    join(0, 2, 0.0, "later");
+    turn("broken", 1);
+    turn("later", 1);
+    tick(0.1);
+    assert(plays("idle") == 1 && kiran_anim_is_set(a, "broken") == 1, "one to nowhere doesn't come");
+    add("late", 2);
+    tick(0.1);
+    assert(plays("late") == 1 && kiran_anim_is_set(a, "later") == 0, "until it is there");
+    anew();
+    add("idle", 0);
+    add("left", 1);
+    add("right", 2);
+    join(0, 2, 0.5, "right");
+    join(0, 1, 0.0, "left");
+    join(2, 0, 0.0, "right");
+    turn("left", 1);
+    turn("right", 1);
+    tick(0.25);
+    assert(kiran_anim_is_blending(a) == 1 && p.blend_index == 2, "the one that was connected first");
+    tick(5.0);
+    assert(plays("right") == 1 && p.time == 5.25, "one in a frame, however long it is");
+    tick(0.0);
+    assert(plays("right") == 1, "and the trigger is off before the next");
+    # From one into itself: it begins again.
+    anew();
+    add("wave", 4);
+    join(0, 0, 0.5, "again");
+    tick(3.0);
+    turn("again", 1);
+    tick(0.25);
+    assert(p.time == 3.25 && p.blend_time == 0.25 && p.clip_index == 4 && p.blend_index == 4, "into itself");
+    assert(kiran_anim_is_blending(a) == 1, "is a blend as well");
+    tick(0.25);
+    assert(p.time == 0.5 && p.blending == 0, "it has begun again");
+    return 0;
+}
+
+# How long a transition takes: exactly that long, and at once for what is no time.
+# rust src/animation.rs: bad_time_step_changes_nothing
+fn test_time() {
+    test_group("time");
+    anew();
+    add("idle", 0);
+    add("walk", 1);
+    tick(none());
+    tick(endless());
+    tick(-endless());
+    tick(-1.0);
+    assert(p.time == 0.0, "a frame that is no time changes nothing");
+    tick(0.5);
+    assert(p.time == 0.5, "and nothing stays of it");
+    join(0, 1, 1.0, "go");
+    turn("go", 1);
+    tick(0.0);
+    assert(kiran_anim_is_blending(a) == 1 && p.blend_alpha == 0.0 && p.blend_time == 0.0, "it begins in no time");
+    for (var i = 1; i < 60; i += 1) { tick(FRAME); }
+    assert(kiran_anim_is_blending(a) == 1, "a second isn't over after 59 frames");
+    tick(FRAME);
+    assert(plays("walk") == 1 && p.time == 1.0, "and is after 60 (C6)");
+    var odd: f32[4];
+    odd[0] = -1.0;
+    odd[1] = none();
+    odd[2] = -endless();
+    odd[3] = 0.0;
+    var right = 0;
+    for (var i = 0; i < 4; i += 1) {
+        anew();
+        add("idle", 0);
+        add("walk", 1);
+        join(0, 1, odd[i], "go");
+        turn("go", 1);
+        tick(0.0);
+        right = right + (plays("walk") == 1 && kiran_anim_is_blending(a) == 0 && p.time == 0.0);
+    }
+    assert(right == 4, "within no time it is at once");
+    anew();
+    add("idle", 0);
+    add("walk", 1);
+    join(0, 1, endless(), "go");
+    turn("go", 1);
+    tick(ages());
+    assert(kiran_anim_is_blending(a) == 1 && p.blend_alpha == 0.0, "and without an end never");
+    return 0;
+}
+# 10^30.
+fn ages(): f32 { return f32_from(f64_parse("1e30")); }
+
+# An animation that plays once ends, and stays there (C78).
+fn test_once() {
+    test_group("once");
+    anew();
+    add("idle", 0);
+    var hit = add_once("hit", 1, 0.75);
+    join(0, hit, 0.25, "hit");
+    join(hit, 0, 0.5, "rest");
+    assert(kiran_anim_is_over(a) == 0, "one that loops is never over");
+    turn("hit", 1);
+    tick(0.25);
+    assert(plays("hit") == 1 && p.time == 0.25 && p.once == 1 && kiran_anim_is_over(a) == 0, "on its way");
+    tick(0.4999999);
+    assert(p.time < 0.75 && kiran_anim_is_over(a) == 0, "not quite there");
+    tick(0.5);
+    assert(p.time == 0.75 && kiran_anim_is_over(a) == 1, "at its end");
+    tick(100.0);
+    assert(p.time == 0.75 && kiran_anim_is_over(a) == 1, "where it stays");
+    turn("rest", 1);
+    tick(0.25);
+    assert(p.time == 0.75 && p.once == 1 && p.blend_once == 0 && p.blend_time == 0.25, "also while it goes over");
+    assert(kiran_anim_is_over(a) == 1, "into the next one");
+    turn("hit", 1);
+    tick(0.25);
+    assert(plays("idle") == 1 && kiran_anim_is_over(a) == 0 && p.time == 0.5, "which isn't over");
+    tick(0.125);
+    assert(p.blend_once == 1 && p.blend_time == 0.125, "once more, from the beginning");
+    # So short that it is over before the blend is.
+    anew();
+    add("idle", 0);
+    add_once("blink", 1, 0.25);
+    join(0, 1, 0.5, "blink");
+    turn("blink", 1);
+    tick(0.375);
+    assert(p.blend_time == 0.25 && p.blend_alpha == 0.75 && kiran_anim_is_over(a) == 0, "a short one");
+    tick(0.125);
+    assert(p.time == 0.25 && kiran_anim_is_over(a) == 1, "is over when it is there");
+    # A new time, which the game puts there.
+    a.time = 0.125;
+    assert(kiran_anim_is_over(a) == 0, "put back it isn't over");
+    tick(0.0625);
+    assert(p.time == 0.1875, "and goes on");
+    a.time = 9.0;
+    assert(kiran_anim_is_over(a) == 1, "nor beyond its end");
+    tick(0.0);
+    assert(p.time == 0.25, "where it has no time");
+    a.time = -1.0;
+    tick(0.5);
+    assert(p.time == -0.5 && kiran_anim_is_over(a) == 0, "but it can wait before its beginning");
+    # What goes beyond the end is gone, also when it is too little to be seen in the time.
+    anew();
+    add_once("hit", 1, 1.0);
+    a.time = 1.0;
+    tick(0.00000001);
+    assert(p.time == 1.0 && kiran_anim_is_over(a) == 1, "a little too far");
+    kiran_anim_node(a, 0).speed = -1.0;
+    tick(0.000000001);
+    kiran_anim_node(a, 0).speed = 1.0;
+    assert(p.time == 1.0 && kiran_anim_is_over(a) == 0, "and less than that back again");
+    # Without a length.
+    anew();
+    add_once("fall", 1, 0.0);
+    tick(5.0);
+    assert(p.time == 5.0 && p.once == 1 && kiran_anim_is_over(a) == 0, "nobody knows when it ends");
+    kiran_anim_node(a, 0).length = none();
+    tick(5.0);
+    assert(p.time == 10.0 && kiran_anim_is_over(a) == 0, "nor with this one");
+    kiran_anim_node(a, 0).length = -1.0;
+    tick(5.0);
+    assert(p.time == 15.0 && kiran_anim_is_over(a) == 0, "or this one");
+    kiran_anim_node(a, 0).length = endless();
+    tick(5.0);
+    assert(p.time == 20.0 && kiran_anim_is_over(a) == 0, "or never");
+    # One that loops has a length as well, and it doesn't matter.
+    anew();
+    add("walk", 0);
+    kiran_anim_node(a, 0).length = 1.0;
+    tick(5.0);
+    assert(p.time == 5.0 && p.once == 0 && kiran_anim_is_over(a) == 0, "again and again");
+    return 0;
+}
+
+# Backwards it begins at its end, and is over at its beginning.
+fn test_backwards() {
+    test_group("backwards");
+    anew();
+    add("open", 0);
+    add_once("close", 1, 2.0);
+    kiran_anim_node(a, 1).speed = -1.0;
+    join(0, 1, 0.5, "close");
+    turn("close", 1);
+    tick(0.25);
+    assert(p.blend_time == 1.75, "from its end");
+    tick(0.25);
+    assert(p.time == 1.5 && kiran_anim_is_over(a) == 0, "on its way");
+    tick(1.5);
+    assert(p.time == 0.0 && kiran_anim_is_over(a) == 1, "to its beginning");
+    tick(1.5);
+    assert(p.time == 0.0 && kiran_anim_is_over(a) == 1, "where it stays");
+    kiran_anim_node(a, 1).speed = 1.0;
+    assert(kiran_anim_is_over(a) == 0, "it can turn round");
+    tick(1.0);
+    assert(p.time == 1.0, "and go forwards");
+    kiran_anim_node(a, 1).speed = 0.0;
+    tick(1.0);
+    assert(p.time == 1.0 && kiran_anim_is_over(a) == 0, "or stand still");
+    # From where the new one is without any rounding: 2^-25 before its end here, which reads as the end.
+    anew();
+    add_once("door", 0, 1.0);
+    join(0, 0, 0.5, "again");
+    turn("again", 1);
+    tick(0.49999997);
+    tick(0.5);
+    assert(p.blending == 0 && p.time == 1.0 && kiran_anim_is_over(a) == 0, "the least bit before its end");
+    # And the next blend knows nothing of that.
+    kiran_anim_node(a, 0).speed = -1.0;
+    turn("again", 1);
+    tick(0.75);
+    assert(p.blending == 0 && p.time == 0.25, "and once more from the end");
+    # At once, and one that has no end.
+    anew();
+    add("open", 0);
+    add_once("close", 1, 0.0);
+    kiran_anim_node(a, 1).speed = -1.0;
+    join(0, 1, 0.0, "close");
+    turn("close", 1);
+    tick(0.25);
+    assert(p.time == -0.25, "without a length it begins at 0");
+    a.current = 0;
+    kiran_anim_node(a, 1).length = endless();
+    turn("close", 1);
+    tick(0.25);
+    assert(p.time == -0.25 && kiran_anim_is_over(a) == 0, "and without an end as well");
+    return 0;
+}
+
+# A number that is none moves nothing, and doesn't stay.
+fn test_odd() {
+    test_group("odd numbers");
+    anew();
+    add("idle", 0);
+    tick(1.0);
+    kiran_anim_node(a, 0).speed = none();
+    tick(1.0);
+    kiran_anim_node(a, 0).speed = endless();
+    tick(1.0);
+    tick(0.0);
+    assert(p.time == 1.0, "a speed");
+    kiran_anim_node(a, 0).looping = false;
+    kiran_anim_node(a, 0).length = 0.5;
+    tick(1.0);
+    assert(p.time == 1.0 && kiran_anim_is_over(a) == 1, "not even back to the end");
+    a.time = none();
+    assert(kiran_anim_is_over(a) == 0, "nobody knows whether it is over at no time");
+    a.time = 1.0;
+    kiran_anim_node(a, 0).looping = true;
+    kiran_anim_node(a, 0).speed = 1.0;
+    tick(1.0);
+    assert(p.time == 2.0, "and then it goes on");
+    a.time = none();
+    tick(1.0);
+    assert(p.time != p.time && kiran_anim_is_over(a) == 0, "a time stays until there is another");
+    a.time = 3.0;
+    tick(1.0);
+    assert(p.time == 4.0, "from which it goes on");
+    a.time = -0.0;
+    tick(1.0);
+    assert(p.time == 1.0, "as from every other");
+    a.current = 5;
+    tick(1.0);
+    assert(plays("") == 1 && p.clip_index == 0 && p.time == 1.0 && kiran_anim_is_over(a) == 0, "one that isn't there");
+    a.current = -1;
+    tick(1.0);
+    assert(plays("") == 1 && p.time == 1.0, "either way");
+    a.current = 0;
+    kiran_anim_node(a, 0).speed = f32_from(f64_parse("3e38"));
+    tick(1000.0);
+    assert(p.time == endless(), "beyond the last number");
+    kiran_anim_node(a, 0).speed = f32_from(f64_parse("-3e38"));
+    tick(1000.0);
+    assert(p.time == 1.0, "and back again");
+    # Hours: the time is the nearest number to the exact one (C13).
+    anew();
+    add("idle", 0);
+    for (var i = 0; i < 216000; i += 1) { kiran_anim_tick(a, FRAME); }
+    assert(a.time == 3600.0002, "an hour of frames");
+    a.time = 524288.0;
+    for (var i = 0; i < 60; i += 1) { kiran_anim_tick(a, FRAME); }
+    assert(a.time == 524289.0, "and a second after six days");
+    return 0;
+}
+
+# As JSON, or "".
+fn written(): cstring {
+    var t, v = kiran_anim_to_json(a, default_alloc(), err);
+    if (t == Err) { return ""; }
+    return str_cstr(v);
+}
+# Reads one. Returns how many animations it has, or -1.
+fn read(text: cstring): i64 {
+    kiran_anim_drop(a);
+    var t, v = kiran_anim_from_json(a, str_from(text), err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Whether this is refused, with these words, and nothing is left.
+fn refused(text: cstring, why: cstring): i64 {
+    if (read(text) != -1 || streq(kiran_error_text(err), why) == 0) { return 0; }
+    return a.nodes == 0 && a.ways == 0 && a.params == 0 && a.count == 0;
+}
+
+# rust src/animation.rs: anim_state_serde_roundtrip
+fn test_json() {
+    test_group("JSON");
+    anew();
+    var none_yet = "{\"nodes\":[],\"transitions\":[],\"current\":0,\"time\":0.0,"
+        + "\"blend_target\":null,\"blend_alpha\":0.0,"
+        + "\"blend_duration\":0.0,\"blend_trigger\":null,\"blend_time\":0.0,\"params\":[]}";
+    assert(streq(written(), none_yet) == 1 && read(none_yet) == 0, "without any");
+    add("idle", 0);
+    add_once("say \"hi\"", 12, 0.1);
+    kiran_anim_node(a, 1).speed = -2.5;
+    turn("first", 1);
+    join(0, 1, 0.3, "go");
+    join(1, 0, 0.5, "first");
+    turn("go", 1);
+    tick(0.1);
+    var want = "{\"nodes\":[{\"name\":\"idle\",\"clip_index\":0,\"speed\":1.0,\"looping\":true,\"length\":0.0},"
+        + "{\"name\":\"say \\\"hi\\\"\",\"clip_index\":12,\"speed\":-2.5,\"looping\":false,\"length\":0.1}],"
+        + "\"transitions\":[{\"from\":0,\"to\":1,\"duration\":0.3,\"trigger\":\"go\"},"
+        + "{\"from\":1,\"to\":0,\"duration\":0.5,\"trigger\":\"first\"}],"
+        + "\"current\":0,\"time\":0.1,\"blend_target\":1,\"blend_alpha\":0.3333333,\"blend_duration\":0.3,"
+        + "\"blend_trigger\":\"go\",\"blend_time\":0.0,\"params\":[[\"first\",true],[\"go\",true]]}";
+    assert_streq(written(), want, "in the middle of a blend");
+    assert(read(want) == 2 && streq(written(), want) == 1, "and the same again");
+    tick(0.25);
+    assert(p.blending == 0 && kiran_anim_node(a, 1).length == 0.1 && kiran_anim_is_over(a) == 1, "it goes on");
+    assert(kiran_anim_is_set(a, "go") == 0 && kiran_anim_is_set(a, "first") == 1, "to its end");
+    # The JSON of its parts, by itself.
+    var sb = str_builder_new();
+    KiranAnimTransition_to_json(kiran_anim_transition(a, 0), sb);
+    var q = KiranAnimTransition_from_json_str(str_cstr(str_builder_build(sb)));
+    var way: *KiranAnimTransition = _kiran_as<KiranAnimTransition>(q);
+    assert(way.to == 1 && way.duration == 0.3 && str_eq_cstr(way.trigger, "go") == 1, "a transition");
+    q = KiranAnimNode_from_json_str("{\"name\":\"idle\",\"clip_index\":3,\"speed\":1.5,\"looping\":true}");
+    var one: *KiranAnimNode = _kiran_as<KiranAnimNode>(q);
+    assert(one.clip_index == 3 && one.speed == 1.5 && one.looping == true && one.length == 0.0,
+      "an animation of 1.1.0");
+    return 0;
+}
+
+# What 1.1.0 wrote, and what somebody writes by hand.
+# rust src/animation.rs: state_saved_without_trigger_field_loads
+fn test_json_of_others() {
+    test_group("JSON from elsewhere");
+    anew();
+    var old = "{\"nodes\":[{\"name\":\"idle\",\"clip_index\":0,\"speed\":1.0,\"looping\":true},"
+        + "{\"name\":\"walk\",\"clip_index\":1,\"speed\":2.0,\"looping\":true}],"
+        + "\"transitions\":[{\"from\":0,\"to\":1,\"duration\":0.5,\"trigger\":\"go\"}],\"current\":0,\"time\":3.25,";
+    var with = "\"blend_target\":1,\"blend_alpha\":0.5,\"blend_duration\":0.5,\"blend_trigger\":\"go\","
+        + "\"params\":[[\"go\",true]]}";
+    assert(read(join_text(old, with)) == 2, "a blend of 1.1.0");
+    kiran_anim_playback(a, p);
+    assert(p.time == 3.25 && p.blend_alpha == 0.5 && p.blend_time == 0.5, "the next one has run since it began");
+    tick(0.25);
+    assert(plays("walk") == 1 && p.time == 1.0 && kiran_anim_is_set(a, "go") == 0, "and it ends in time");
+    with = "\"blend_target\":0,\"blend_alpha\":0.5,\"blend_duration\":0.5,\"blend_time\":7.5}";
+    assert(read(join_text(old, with)) == 2, "one of this kiran, into the first");
+    kiran_anim_playback(a, p);
+    assert(p.blending == 1 && p.blend_index == 0 && p.blend_time == 7.5 && p.time == 3.25, "is where it was");
+    with = "\"blend_target\":1,\"blend_alpha\":0.5,\"blend_duration\":0.5,\"params\":[[\"go\",true]]}";
+    assert(read(join_text(old, with)) == 2, "from before there was a trigger");
+    tick(0.25);
+    assert(plays("walk") == 1 && kiran_anim_is_set(a, "go") == 1, "which stays on");
+    with = "\"blend_target\":null,\"blend_alpha\":0.0,\"blend_duration\":0.0,"
+        + "\"blend_trigger\":\"nobody\",\"params\":[]}";
+    assert(read(join_text(old, with)) == 2 && kiran_anim_is_blending(a) == 0, "none at all");
+    with = "\"blend_target\":1,\"blend_alpha\":0.5,\"blend_duration\":0.5,\"blend_trigger\":\"nobody\",\"params\":[]}";
+    assert(read(join_text(old, with)) == 2, "by something that isn't there");
+    tick(1.0);
+    assert(plays("walk") == 1, "ends as well");
+    var few = " { \"nodes\" : [ { \"name\" : \"a\", \"clip_index\" : 2, \"speed\" : 1, \"looping\" : true } ] } ";
+    assert(read(few) == 1 && plays("a") == 1 && a.time == 0.0 && a.params == 0, "nothing but the animations");
+    few = "{\"nodes\":[{\"name\":\"a\",\"clip_index\":18446744073709551615,\"speed\":null,\"looping\":true}]}";
+    assert(read(few) == 1 && kiran_anim_node(a, 0).clip_index == -1, "the largest number");
+    assert(kiran_anim_node(a, 0).speed != kiran_anim_node(a, 0).speed, "and none");
+    few = "{\"nodes\":[{\"name\":\"a\",\"clip_index\":0,\"speed\":1.0000000596046447753906250000001,"
+        + "\"looping\":true}]}";
+    assert(read(few) == 1 && kiran_anim_node(a, 0).speed == 1.0000001, "rounded once (C25)");
+    return 0;
+}
+# Two texts as one.
+fn join_text(x: cstring, y: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, x);
+    str_builder_add_cstr(sb, y);
+    return str_cstr(str_builder_build(sb));
+}
+
+# What can't be read says where.
+fn test_json_wrong() {
+    test_group("JSON that is wrong");
+    anew();
+    assert(read("{\"nodes\":") == -1 && memeq(kiran_error_text(err), "this is no JSON: ", 17) == 1, "none at all");
+    assert(refused("[]", "nodes has to be a list") == 1 && refused("{\"nodes\":{}}", "nodes has to be a list") == 1,
+      "no list");
+    assert(refused("{\"nodes\":[7]}", "nodes[0].name has to be a text") == 1, "no animation");
+    var good = "{\"nodes\":[{\"name\":\"a\",\"clip_index\":0,\"speed\":1.0,\"looping\":true}";
+    var bad = join_text(good, ",{\"name\":\"b\",\"clip_index\":-1,\"speed\":1.0,\"looping\":true}]}");
+    assert(refused(bad, "nodes[1].clip_index has to be a whole number, 0 or more") == 1, "no clip");
+    bad = join_text(good, ",{\"name\":\"b\",\"speed\":1.0,\"looping\":true}]}");
+    assert(refused(bad, "nodes[1].clip_index has to be a whole number, 0 or more") == 1, "not even a wrong one");
+    bad = join_text(good, ",{\"name\":\"b\",\"clip_index\":1.5,\"speed\":1.0,\"looping\":true}]}");
+    assert(refused(bad, "nodes[1].clip_index has to be a whole number, 0 or more") == 1, "half of one");
+    bad = join_text(good, ",{\"name\":\"b\",\"clip_index\":1,\"speed\":\"1\",\"looping\":true}]}");
+    assert(refused(bad, "nodes[1].speed has to be a number") == 1, "no speed");
+    bad = join_text(good, ",{\"name\":\"b\",\"clip_index\":1,\"looping\":true}]}");
+    assert(refused(bad, "nodes[1].speed has to be a number") == 1, "not even a wrong one");
+    bad = join_text(good, ",{\"name\":\"b\",\"clip_index\":1,\"speed\":1,\"looping\":1}]}");
+    assert(refused(bad, "nodes[1].looping has to be true or false") == 1, "neither once nor again");
+    bad = join_text(good, ",{\"name\":\"b\",\"clip_index\":1,\"speed\":1,\"looping\":true,\"length\":[]}]}");
+    assert(refused(bad, "nodes[1].length has to be a number") == 1, "no length");
+    bad = join_text(good, "],\"params\":{}}");
+    assert(refused(bad, "params has to be a list") == 1, "nor are params this");
+    var pair = "params[1] has to be a name and true or false";
+    assert(refused(join_text(good, "],\"params\":[[\"a\",true],[\"b\"]]}"), pair) == 1, "half of one");
+    assert(refused(join_text(good, "],\"params\":[[\"a\",true],[\"b\",1]]}"), pair) == 1, "of another kind");
+    assert(refused(join_text(good, "],\"params\":[[\"a\",true],[5,true]]}"), pair) == 1, "without a name");
+    assert(refused(join_text(good, "],\"params\":[[\"a\",true],[\"b\",true,true]]}"), pair) == 1, "or too much");
+    bad = join_text(good, "],\"transitions\":[{\"from\":0,\"duration\":1,\"trigger\":\"x\"}]}");
+    assert(refused(bad, "transitions[0].to has to be a whole number, 0 or more") == 1, "a way to nowhere");
+    bad = join_text(good, "],\"transitions\":[{\"to\":0,\"duration\":1,\"trigger\":\"x\"}]}");
+    assert(refused(bad, "transitions[0].from has to be a whole number, 0 or more") == 1, "from nowhere");
+    bad = join_text(good, "],\"transitions\":[{\"from\":0,\"to\":0,\"trigger\":\"x\"}]}");
+    assert(refused(bad, "transitions[0].duration has to be a number") == 1, "without a time");
+    bad = join_text(good, "],\"transitions\":[{\"from\":0,\"to\":0,\"duration\":1,\"trigger\":null}]}");
+    assert(refused(bad, "transitions[0].trigger has to be a text") == 1, "without a trigger");
+    assert(refused(join_text(good, "],\"transitions\":7}"), "transitions has to be a list") == 1, "no ways");
+    bad = "current has to be a whole number, 0 or more";
+    assert(refused(join_text(good, "],\"current\":\"a\"}"), bad) == 1, "no number to play");
+    var ways = "],\"transitions\":[{\"from\":0,\"to\":0,\"duration\":1,\"trigger\":\"x\"}],\"current\":-1}";
+    assert(refused(join_text(good, ways), bad) == 1, "and it is no list's");
+    assert(refused(join_text(good, "],\"time\":\"a\"}"), "time has to be a number") == 1, "no time");
+    bad = "blend_target has to be the number of an animation";
+    assert(refused(join_text(good, "],\"blend_target\":1}"), bad) == 1, "one that isn't there");
+    assert(refused(join_text(good, "],\"blend_target\":18446744073709551615}"), bad) == 1, "far away");
+    bad = "blend_target has to be a whole number, 0 or more";
+    assert(refused(join_text(good, "],\"blend_target\":\"a\"}"), bad) == 1, "no number");
+    assert(refused(join_text(good, "],\"blend_alpha\":\"a\"}"), "blend_alpha has to be a number") == 1, "how much");
+    assert(refused(join_text(good, "],\"blend_time\":\"a\"}"), "blend_time has to be a number") == 1, "how far");
+    assert(refused(join_text(good, "],\"blend_duration\":\"a\"}"), "blend_duration has to be a number") == 1,
+      "how long");
+    var t, v = kiran_anim_from_json(a, str_from("[]"), 0);
+    assert(t == Err, "also for those who don't ask why");
+    return 0;
+}
+
+# Without memory it says so, and nothing has changed.
+fn test_memory() {
+    test_group("without memory");
+    anew();
+    var right = 1;
+    for (var n = 0; n < 2; n += 1) {
+        fl_fail_after(n);
+        right = right & (add("idle", 0) == -1 && err.code == KIRAN_ERR_OUT_OF_MEMORY);
+        fl_fail_after(-1);
+    }
+    assert(right == 1 && kiran_anim_node_count(a) == 0 && add("idle", 0) == 0, "an animation");
+    var made = -1;
+    var tries = 0;
+    while (made < 0 && tries < 50) {
+        fl_fail_after(tries > 1);                          # what the first try got is there by the next
+        made = join(0, 0, 1.0, "go");
+        fl_fail_after(-1);
+        if (made < 0) {
+            right = right & (err.code == KIRAN_ERR_OUT_OF_MEMORY && kiran_anim_transition_count(a) == 0);
+            right = right & (kiran_anim_is_set(a, "go") == 0);
+            tries = tries + 1;
+        }
+    }
+    assert(right == 1 && made == 0 && tries > 1, "a transition");
+    fl_fail_after(0);
+    assert(turn("new", 1) == 0 && err.code == KIRAN_ERR_OUT_OF_MEMORY, "a new name");
+    assert(turn("go", 1) == 1 && kiran_anim_is_set(a, "go") == 1, "but none that a transition has");
+    for (var i = 0; i < 100; i += 1) { tick(0.125); }
+    fl_fail_after(-1);
+    assert(p.time == 12.5 && kiran_anim_is_set(a, "go") == 0, "and to play it needs none");
+    var got = -1;
+    var n = 0;
+    while (got < 0 && n < 50) {
+        fl_fail_after(n);
+        got = read("{\"nodes\":[{\"name\":\"a\",\"clip_index\":0,\"speed\":1,\"looping\":true}],"
+          + "\"params\":[[\"x\",true]],"
+          + "\"transitions\":[{\"from\":0,\"to\":0,\"duration\":1,\"trigger\":\"y\"}]}");
+        fl_fail_after(-1);
+        if (got < 0) {
+            right = right & (err.code == KIRAN_ERR_OUT_OF_MEMORY && a.nodes == 0 && a.params == 0);
+            n = n + 1;
+        }
+    }
+    assert(right == 1 && got == 1 && n > 5, "from JSON");
+    got = 0;
+    for (n = 0; got == 0 && n < 50; n += 1) {
+        var t, v = kiran_anim_to_json(a, fail_after_n_allocs(n), err);
+        got = t == Ok;
+        if (got == 0) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+    }
+    assert(right == 1 && got == 1 && n > 2, "or as JSON");
+    return 0;
+}
+
+# As a component it goes with its entity.
+fn test_component() {
+    test_group("in the world");
+    var t, w = kiran_world_new(err);
+    var e = 0;
+    t, e = kiran_spawn(w, err);
+    var mine: KiranAnimState;
+    kiran_anim_init(&mine);
+    var v = 0;
+    t, v = kiran_anim_add(&mine, "idle", 3, err);
+    t, v = kiran_set(w, e, &mine, err);
+    assert(t == Ok, "somebody has one");
+    var got: *KiranAnimState = kiran_get<KiranAnimState>(w, e);
+    kiran_anim_tick(got, 0.5);
+    assert(got.time == 0.5 && streq(kiran_anim_name(got), "idle") == 1, "it plays");
+    memset(&mine, 0, sizeof(KiranAnimState));
+    kiran_anim_tick(&mine, 1.0);
+    assert(kiran_anim_is_blending(&mine) == 0 && streq(kiran_anim_name(&mine), "") == 1, "all bits 0 is an empty one");
+    kiran_world_free(w);
+    return 0;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    a = _kiran_as<KiranAnimState>(alloc(sizeof(KiranAnimState)));
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    p = _kiran_as<KiranAnimPlayback>(alloc(sizeof(KiranAnimPlayback)));
+    kiran_anim_init(a);
+    test_one();
+    test_params();
+    test_transitions();
+    test_which();
+    test_time();
+    test_once();
+    test_backwards();
+    test_odd();
+    test_json();
+    test_json_of_others();
+    test_json_wrong();
+    test_memory();
+    test_component();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

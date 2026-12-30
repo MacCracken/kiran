@@ -442,13 +442,29 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(floor(sum * Q(a[0].i) / Q(a[1].i)));
     }},
     {"anim.tick", [](const Args &a, Out &out) {
-        // The blend ends with the first tick at which the sum reaches its length; from its end on the new clip's time runs.
-        Q length = most(a[0].q, Q(0)), sum = 0;
+        // The blend ends with the first tick at which the sum reaches its length. The new clip has been running since the first.
+        Q sum = 0;
         long ended = 0;
-        for (size_t k = 3; k < a.size(); k++) { sum += most(a[k].q, Q(0)); if (!ended && sum >= length) ended = long(k) - 2; }
+        for (size_t k = 3; k < a.size(); k++) { sum += most(a[k].q, Q(0)); if (!ended && sum >= a[0].q) ended = long(k) - 2; }
         out.i(ended);
-        out(ended ? Q((sum - length) * a[2].q) : Q(sum * a[1].q));
+        out(Q(sum * a[ended ? 2 : 1].q));
+        out(ended ? Q(0) : Q(sum * a[2].q));
         out(ended ? Q(0) : Q(sum / a[0].q));
+    }},
+    {"anim.once", [](const Args &a, Out &out) {
+        // A tick takes x to x + by, held between 0 and the length. Two of those are one of the same kind, x + by held between
+        // two other limits, so all ticks are put together first, and the beginning goes into the result.
+        Q length = a[0].q, by = 0, low = 0, high = length;
+        auto held = [&](Q x, Q least, Q greatest) { return x < least ? least : x > greatest ? greatest : x; };
+        for (size_t k = 2; k < a.size(); k += 2) {
+            Q more = most(a[k].q, Q(0)) * a[k + 1].q;
+            by += more;
+            low = held(low + more, Q(0), length);
+            high = held(high + more, Q(0), length);
+        }
+        Q x = held(a[1].q + by, low, high);
+        out.i(a[a.size() - 1].q < 0 ? x == 0 : x == length);
+        out(x);
     }},
     {"sound.step_fade", [](const Args &a, Out &out) {
         // Counted from the end it moves to: what is missing shrinks by each step until nothing is.

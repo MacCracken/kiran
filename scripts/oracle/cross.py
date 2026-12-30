@@ -55,6 +55,16 @@ def frames(form=F32, n=None):
     return [form.nearest(random.choice((Q(random.randrange(1, 60000), 10**6), Q(random.randrange(1, 60000), 10**6), Q(0), Q(1, 4)))) for _ in range(n)]
 
 
+def once():
+    """A clip that plays once, at a speed that stays or changes, and now and then so that a tick ends right at one of its ends."""
+    length = random.choice((f(0.5), f(1), f(0.1), near(Q(1, 100), 3)))
+    speeds = random.choice((f(1), f(-1), near(Q(1, 2), 2), near(-2, 2, 40), f(1, 1, 1, -1, -2, 0)))
+    a = length + random.choice((f(0), length, [F32.nearest(F32.value(length[0]) / random.randrange(2, 9))]))
+    for k, dt in enumerate(random.choice((frames(), [F32.nearest(F32.value(length[0]) / random.randrange(1, 40))] * random.randrange(1, 45)))):
+        a += [dt, speeds[k % len(speeds)]]
+    return a
+
+
 def systems():
     """Systems in one stage or in several, some with the same name, and rules that may go round in circles."""
     n = random.choice((random.randrange(1, 7), random.randrange(1, 7), random.randrange(7, 20), random.randrange(60, 80)))
@@ -386,7 +396,8 @@ CASES = {
     "clock.pending": lambda: random.choice((d(0.1), [F64.nearest(Q(1, 60))], near(Q(1, 1000), 2, 1, F64))) + frames(F64) if random.random() < 0.6 else [b & ~F64.sign | 1 for b in random.choice((wild(1, F64), wild(1, F64, 40)))] + random.choice((wild(5, F64), wild(5, F64, 40))),
     "clock.pending_at_rate": lambda: random.choice(([60, 1], [60000, 1001], [2**31 - 1, 1], [1, 2**31 - 1], [random.randrange(1, 2**31), random.randrange(1, 2**31)])) + random.choice((frames(F64), wild(5, F64, 40))),
     "clock.steps_at_rate": lambda: random.choice(([60, 1], [10, 1], [30, 1], [144, 1], [60000, 1001])) + frames(F64),
-    "anim.tick": lambda: random.choice((f(0), f(0.25), f(1), f(-1), near(0, 2))) + near(Q(1, 2), 2, 2) + frames(),
+    "anim.tick": lambda: random.choice((f(0), f(0.25), f(1), f(-1), near(0, 2))) + random.choice((near(Q(1, 2), 2, 2), near(-2, 2, 2), wild(2, spread=60))) + frames(),
+    "anim.once": lambda: once(),
     "sound.step_fade": lambda: near(0, 1) + near(0, 1) + [random.randrange(2)] + [x for t in frames() for x in (t, random.choice((F32.text("1"), F32.text("0.3"), F32.text("2"), F32.text("0") if random.random() < 0.02 else F32.text("1.5"))))],
     "sound.spatial_gain": lambda: random.choice((near(0, 120) + f(100), wild(2))),
     "sound.spatial_pan": lambda: random.choice((near(-60, 60) + f(50), wild(2))),
@@ -477,7 +488,9 @@ EDGES = [
     ("clock.steps", d(0.25, 0.25, 0.125, 0.125, 1)), ("clock.steps", d(0.5, -1, 0, 0.5)), ("clock.steps_at_rate", [4, 1] + d(0.25, 0.125, 0.125, 1)),
     ("clock.pending", d(0.25)), ("clock.pending", d(0.25, 0.75)), ("clock.pending", d(1, 4294967295)), ("clock.pending", d(1, 4294967296)), ("clock.pending", d("5e-324", "1.7976931348623157e308")),
     ("clock.pending", d("1.7976931348623157e308", "1.7976931348623157e308", "1.7976931348623157e308")), ("clock.pending", d("5e-324", "5e-324")), ("clock.pending_at_rate", [2**31 - 1, 2**31 - 1] + d(1)), ("clock.pending_at_rate", [10, 1] + d(1)),
-    ("anim.tick", f(0.5, 1, 1, 0.25, 0.25)), ("anim.tick", f(0.5, 1, 1, 0.25, 0.25, 0.25)), ("anim.tick", f(0, 1, 2, 0)), ("anim.tick", f(0.5, 1, 1, -1)),
+    ("anim.tick", f(0.5, 1, 1, 0.25, 0.25)), ("anim.tick", f(0.5, 1, 1, 0.25, 0.25, 0.25)), ("anim.tick", f(0, 1, 2, 0)), ("anim.tick", f(0.5, 1, 1, -1)), ("anim.tick", f(0.5, 1, 1, 0.25, "0.24999999")), ("anim.tick", f("0.0244140625", 1, 1, *["3.0517578125e-05"] * 800)), ("anim.tick", f("1e-45", 1, "3e38", 0)), ("anim.tick", f("1e-45", 1, "3e38", "1e-45")),
+    ("anim.once", f(1, 0, 0.5, 1, 0.5, 1)), ("anim.once", f(1, 0, 0.5, 1, "0.49999997", 1)), ("anim.once", f(1, 0, 5, 1, 0.25, -1)), ("anim.once", f(1, 1, 0.5, -1, 0.5, -1)), ("anim.once", f(1, 1, 1, "-0.99999994")), ("anim.once", f(1, 1, 3, -1, 0.5, 2)),
+    ("anim.once", f(1, 0, 1, "0.99999994", "1e-10", "1e-10")), ("anim.once", f(1, 0, "0.9999999", 1, "1e-10", 1)), ("anim.once", f(1, 1, 1, 0)), ("anim.once", f(1, 0.5, 1, 0)),
     ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 4), ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 3), ("sound.step_fade", f(0, 1) + [0] + f(0.25, 1) * 4),
     ("sound.spatial_gain", f(100, 100)), ("sound.spatial_gain", f(0, 100)), ("sound.spatial_gain", f(-5, 100)), ("sound.spatial_gain", f(0, 0)), ("sound.spatial_gain", f(-1, 0)),
     ("sound.spatial_pan", f(50, 50)), ("sound.spatial_pan", f(-50, 50)), ("sound.spatial_pan", f(3, 0)), ("sound.spatial_pan", f(3, -1)),
@@ -522,7 +535,9 @@ KNOWN = [
     ("C5", "scene.number_f64", ["0.1"], 0, "0.1", "0.10000000149011612"),
     ("C5", "scene.number_f64", ["9.81"], 0, "9.81", "9.8100004196167"),
     ("C6", "anim.tick", f(1, 1, 1) + [sixtieth] * 70, 0, 60, 61),
-    ("C7", "anim.tick", f(0.25, 1, 1, 0.1, 0.1, 0.1), 1, "0.050000004", "0.1"),
+    ("C7", "anim.tick", f(0.25, 1, 1, 0.1, 0.1, 0.1), 1, "0.3", "0.1"),
+    ("C78", "anim.once", f(0.5, 0) + [x for _ in range(60) for x in (sixtieth, F32.text("1"))], 1, "0.5", "0.9999997"),
+    ("C79", "anim.tick", f(0.3, 1, 1) + [sixtieth] * 9, 2, "0.15", "0.0"),
     ("C8", "sound.step_fade", f(1, 1) + [1] + [sixtieth, F32.text("1")] * 70, 2, 60, 61),
     ("C8", "sound.step_fade", f(1, 1) + [1] + [sixtieth, F32.text("2")] * 130, 2, 120, 121),
     ("C9", "net.interpolate", f(0, 0, 0, 1, 1, 1) + [sixtieth] * 60, 1, 1, 0),

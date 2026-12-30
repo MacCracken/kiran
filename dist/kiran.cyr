@@ -537,6 +537,18 @@ fn _kiran_sum_products_add(s: *KiranSumProducts, x: f32, y: f32): i64 {
     return 1;
 }
 
+# 1 when the sum is x or more; 0 for a NaN, and for infinities as their sign has it.
+#must_use
+fn _kiran_sum_products_reaches(s: *KiranSumProducts, x: f32): i64 {
+    var rest: KiranSumProducts = *s;
+    if (_kiran_sum_products_add(&rest, x, -1.0) == 0) { return _kiran_f32_bits(x) == 0xFF800000; }
+    return _kiran_sum_products_sign(&rest) >= 0;
+}
+
+# -1, 0 or 1: the sign of the sum.
+#must_use
+fn _kiran_sum_products_sign(s: *KiranSumProducts): i64 { return _kiran_fixed_sign(_kiran_sum_words(s), 10); }
+
 # The f32 nearest to the sum.
 #must_use
 fn _kiran_sum_products_f32(s: *KiranSumProducts): f32 { return _kiran_fixed_f32(_kiran_sum_words(s), 10, -298); }
@@ -10732,14 +10744,14 @@ impl KiranComponent for KiranSprite { fn component_name(self): cstring { return 
 # A component.
 impl KiranComponent for KiranMesh { fn component_name(self): cstring { return "KiranMesh"; } }
 
-# Red, green, blue and how solid.
-struct KiranClearColor { color: f32[4]; }
+# A colour: how much red, green and blue, and how solid it is, from 0 to 1.
+struct KiranColor { red: f32; green: f32; blue: f32; solid: f32; }
 
 # Something to draw. It is a value and takes no memory.
 # rust src/render.rs: DrawCommand
 enum KiranDraw: union {
     # Fills everything with a colour, see kiran_draw_clear.
-    KiranDrawClear(KiranClearColor) = 1;
+    KiranDrawClear(KiranColor) = 1;
     KiranDrawSprite(KiranSprite) = 2;
     KiranDrawMesh(KiranMesh) = 3;
     # From here on the world is seen from this camera.
@@ -10749,11 +10761,7 @@ enum KiranDraw: union {
 # Fills everything with this colour.
 #must_use
 fn kiran_draw_clear(red: f32, green: f32, blue: f32, solid: f32): KiranDraw {
-    var c: KiranClearColor;
-    c.color[0] = red;
-    c.color[1] = green;
-    c.color[2] = blue;
-    c.color[3] = solid;
+    var c = KiranColor { red, green, blue, solid };
     return KiranDrawClear(c);
 }
 
@@ -10843,6 +10851,749 @@ impl KiranRenderer for KiranNullRenderer {
         self.in_frame = 0;
         return Ok(0);
     }
+}
+
+# --- animation.cyr ---
+
+# animation.cyr — which animation somebody plays, and how one goes over into the next.
+#
+#     var a: KiranAnimState;
+#     kiran_anim_init(&a);
+#     var idle = kiran_anim_add(&a, "idle", 0, &err)?;               # clip 0, again and again
+#     var stroke = kiran_anim_add_once(&a, "stroke", 1, 0.8, &err)?; # clip 1, once, 0.8 s long
+#     kiran_anim_connect(&a, idle, stroke, 0.1, "hit", &err)?;       # goes over within 0.1 s
+#     kiran_anim_connect(&a, stroke, idle, 0.2, "rest", &err)?;
+#     ...
+#     if (blow == 1) { kiran_anim_set(&a, "hit", 1, &err)?; }
+#     if (kiran_anim_is_over(&a) == 1) { kiran_anim_set(&a, "rest", 1, &err)?; }
+#     kiran_anim_tick(&a, seconds);                                  # once in each frame
+#     kiran_anim_playback(&a, &p);                                   # which clips to show, at which second
+#
+# The clips are whoever draws them has; here they are numbers. Times are added up without any error and rounded where
+# they are read (ADR 008), so a blend ends in the frame in which its time is over. An animation that plays once stays
+# at its end, and the next one runs from the moment at which its blend begins (ADR 012).
+
+# An animation: its name, the clip that it shows, how many times as fast, whether it begins again at its end, and how
+# many seconds the clip has. That is only needed for one that plays once, and 0 is for not known.
+# rust src/animation.rs: AnimNode, AnimNode::json
+#derive(Serialize, serde_floats)
+struct KiranAnimNode { name: Str; clip_index: u64; speed: f32; looping: bool; length: f32; }
+
+# From which animation to which, within how many seconds, and what starts it.
+# rust src/animation.rs: AnimTransition, AnimTransition::json
+#derive(Serialize, serde_floats)
+struct KiranAnimTransition { from: u64; to: u64; duration: f32; trigger: Str; }
+
+# Something that is on or off, by its name. As JSON it is `["hit",true]`.
+#derive(Serialize, array, writer)
+struct KiranAnimParam { name: Str; value: bool; }
+
+# A transition and the number of its trigger.
+struct KiranAnimWay { way: KiranAnimTransition; param; }
+
+# The animations of somebody. To read and to write: `current` is the one that plays, and `time` how many seconds of it
+# have passed, times its speed. The rest is its own. `nodes`, `ways` and `params` are lists with their counts and for
+# how many there is room. While one animation goes over into another, `target` is that one's number and `trigger` that
+# of the param that started it, both with 1 added and 0 for none; `alpha` how much of it there is, `duration` of the
+# blend in seconds, and `target_time` how far it is. `sums` has the exact values behind `time`, behind `target_time`,
+# and the age of the blend. All bits 0 is one that is ready.
+# rust src/animation.rs: AnimState
+struct KiranAnimState {
+    current; time: f32;
+    nodes; count; room; ways; way_count; way_room; params; param_count; param_room;
+    target; trigger; alpha: f32; duration: f32; target_time: f32;
+    sums: i64[30];
+}
+
+# What to show: the clip `clip_index` at `time`, and when `blending` is 1 the clip `blend_index` at `blend_time` as
+# well, of which there is `blend_alpha`, from 0 to 1, and the rest of the first. once and blend_once: 1 for a clip that
+# is not to begin again. Past its end it shows its last pose.
+# rust src/animation.rs: AnimPlayback
+struct KiranAnimPlayback {
+    clip_index; time: f32; once; blending; blend_index; blend_time: f32; blend_once; blend_alpha: f32;
+}
+
+# Begins without any animation. It takes memory with the first one.
+# rust src/animation.rs: AnimState::new, AnimState::default
+fn kiran_anim_init(a: *KiranAnimState): i64 { return memset(a, 0, sizeof(KiranAnimState)); }
+
+# Gives the memory back.
+fn kiran_anim_drop(a: *KiranAnimState): i64 {
+    for (var i = 0; i < a.count; i += 1) { _kiran_text_free(_kiran_anim_node_at(a, i).name); }
+    for (var i = 0; i < a.param_count; i += 1) { _kiran_text_free(_kiran_anim_param_at(a, i).name); }
+    fl_free(a.nodes);
+    fl_free(a.ways);
+    fl_free(a.params);
+    return kiran_anim_init(a);
+}
+
+# A component.
+impl KiranComponent for KiranAnimState {
+    # Its name.
+    fn component_name(self): cstring { return "KiranAnimState"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_anim_drop; }
+}
+
+# ── its lists ────────────────────
+
+# Animation i, which there is.
+#must_use
+#inline
+fn _kiran_anim_node_at(a: *KiranAnimState, i): *KiranAnimNode { return a.nodes + i * sizeof(KiranAnimNode); }
+
+# Transition i, which there is.
+#must_use
+#inline
+fn _kiran_anim_way_at(a: *KiranAnimState, i): *KiranAnimWay { return a.ways + i * sizeof(KiranAnimWay); }
+
+# Param i, which there is.
+#must_use
+#inline
+fn _kiran_anim_param_at(a: *KiranAnimState, i): *KiranAnimParam { return a.params + i * sizeof(KiranAnimParam); }
+
+# The exact value behind the time, 0, behind that of the next animation, 1, and the age of the blend, 2.
+#must_use
+#inline
+fn _kiran_anim_sum(a: *KiranAnimState, k): *KiranSumProducts {
+    var p = a;
+    return p + offsetof(KiranAnimState, sums) + k * sizeof(KiranSumProducts);
+}
+
+# How many animations there are.
+# rust src/animation.rs: AnimState::node_count
+#must_use
+fn kiran_anim_node_count(a: *KiranAnimState): i64 { return a.count; }
+
+# Animation i, or 0. All of it but its name can be changed. The address is good until one is added.
+#must_use
+fn kiran_anim_node(a: *KiranAnimState, i): *KiranAnimNode {
+    if (i < 0 || i >= a.count) { return _kiran_as<KiranAnimNode>(0); }
+    return _kiran_anim_node_at(a, i);
+}
+
+# How many transitions there are.
+#must_use
+fn kiran_anim_transition_count(a: *KiranAnimState): i64 { return a.way_count; }
+
+# Transition i, or 0. All of it but its trigger can be changed. The address is good until one is added.
+#must_use
+fn kiran_anim_transition(a: *KiranAnimState, i): *KiranAnimTransition {
+    if (i < 0 || i >= a.way_count) { return _kiran_as<KiranAnimTransition>(0); }
+    return _kiran_as<KiranAnimTransition>(_kiran_anim_way_at(a, i));
+}
+
+# Adds an animation that shows this clip again and again: `Ok` with its number, from 0. The first one is what plays at
+# the beginning. `Err` without memory, and then nothing has changed.
+# rust src/animation.rs: AnimNode::new, AnimState::add_node
+fn kiran_anim_add(a: *KiranAnimState, name: cstring, clip_index, err: *KiranError): Result {
+    var text = Str { name, strlen(name) };
+    return _kiran_anim_add(a, &text, clip_index, 1.0, true, 0.0, err);
+}
+
+# The same for one that plays once and then stays as it is at its end, `length` seconds after its beginning. With 0 for
+# a length that is not known, its time goes on, and only what draws it can stop at the end.
+# rust src/animation.rs: AnimNode::once
+fn kiran_anim_add_once(a: *KiranAnimState, name: cstring, clip_index, length: f32, err: *KiranError): Result {
+    var text = Str { name, strlen(name) };
+    return _kiran_anim_add(a, &text, clip_index, 1.0, false, length, err);
+}
+
+# Both of them.
+fn _kiran_anim_add(a: *KiranAnimState, name: Str, clip_index, speed: f32, looping: bool, length: f32,
+    err: *KiranError): Result {
+    var size = sizeof(KiranAnimNode);
+    var own: Str = _kiran_text_copy(name);
+    if (own == 0) { return _kiran_fail_memory(err); }
+    if (a.count == a.room) {
+        var p = _kiran_grown(a.nodes, a.count * size, a.room * size, 4 * size);
+        if (p == 0) {
+            _kiran_text_free(own);
+            return _kiran_fail_memory(err);
+        }
+        a.nodes = p;
+        a.room = a.room * 2 + 4 * (a.room == 0);
+    }
+    var one: *KiranAnimNode = _kiran_anim_node_at(a, a.count);
+    one.name = own;
+    one.clip_index = clip_index;
+    one.speed = speed;
+    one.looping = looping;
+    one.length = length;
+    a.count = a.count + 1;
+    return Ok(a.count - 1);
+}
+
+# Lets the animation `from` go over into `to` within `duration` seconds, at once for 0, when `trigger` is on. When
+# several could, it is the one that was connected first. An animation that isn't there never comes, but it may be added
+# later. `Err` without memory, and then nothing has changed.
+# rust src/animation.rs: AnimState::add_transition
+fn kiran_anim_connect(a: *KiranAnimState, from, to, duration: f32, trigger: cstring, err: *KiranError): Result {
+    var text = Str { trigger, strlen(trigger) };
+    return _kiran_anim_connect(a, from, to, duration, &text, err);
+}
+
+# See kiran_anim_connect.
+fn _kiran_anim_connect(a: *KiranAnimState, from, to, duration: f32, trigger: Str, err: *KiranError): Result {
+    var size = sizeof(KiranAnimWay);
+    if (a.way_count == a.way_room) {
+        var p = _kiran_grown(a.ways, a.way_count * size, a.way_room * size, 4 * size);
+        if (p == 0) { return _kiran_fail_memory(err); }
+        a.ways = p;
+        a.way_room = a.way_room * 2 + 4 * (a.way_room == 0);
+    }
+    var param = _kiran_anim_param(a, trigger);
+    if (param < 0) { return _kiran_fail_memory(err); }
+    var one: *KiranAnimWay = _kiran_anim_way_at(a, a.way_count);
+    var way: *KiranAnimTransition = _kiran_as<KiranAnimTransition>(one);
+    way.from = from;
+    way.to = to;
+    way.duration = duration;
+    way.trigger = _kiran_anim_param_at(a, param).name;
+    one.param = param;
+    a.way_count = a.way_count + 1;
+    return Ok(a.way_count - 1);
+}
+
+# ── what is on ────────────────────
+
+# The number of the param of this name, or -1.
+#must_use
+fn _kiran_anim_find(a: *KiranAnimState, name: Str): i64 {
+    var n = str_len(name);
+    for (var i = 0; i < a.param_count; i += 1) {
+        var own: Str = _kiran_anim_param_at(a, i).name;
+        if (str_len(own) == n && memeq(str_data(own), str_data(name), n) == 1) { return i; }
+    }
+    return -1;
+}
+
+# The same, and one that is new is off. -1 without memory.
+#must_use
+fn _kiran_anim_param(a: *KiranAnimState, name: Str): i64 {
+    var size = sizeof(KiranAnimParam);
+    var i = _kiran_anim_find(a, name);
+    if (i >= 0) { return i; }
+    if (a.param_count == a.param_room) {
+        var p = _kiran_grown(a.params, a.param_count * size, a.param_room * size, 4 * size);
+        if (p == 0) { return -1; }
+        a.params = p;
+        a.param_room = a.param_room * 2 + 4 * (a.param_room == 0);
+    }
+    var own: Str = _kiran_text_copy(name);
+    if (own == 0) { return -1; }
+    var one: *KiranAnimParam = _kiran_anim_param_at(a, a.param_count);
+    one.name = own;
+    one.value = false;
+    a.param_count = a.param_count + 1;
+    return a.param_count - 1;
+}
+
+# Turns something on, or off for 0, by its name. It stays so, and what has started a transition is off once that is
+# over. `Err` for a new name without memory; one that a transition has never needs any.
+# rust src/animation.rs: AnimState::set_param
+fn kiran_anim_set(a: *KiranAnimState, name: cstring, on, err: *KiranError): Result {
+    var text = Str { name, strlen(name) };
+    var i = _kiran_anim_param(a, &text);
+    if (i < 0) { return _kiran_fail_memory(err); }
+    _kiran_anim_param_at(a, i).value = on != 0;
+    return Ok(i);
+}
+
+# Whether it is on. What nobody has turned on is off.
+# rust src/animation.rs: AnimState::get_param
+#must_use
+fn kiran_anim_is_set(a: *KiranAnimState, name: cstring): i64 {
+    var text = Str { name, strlen(name) };
+    var i = _kiran_anim_find(a, &text);
+    if (i < 0) { return 0; }
+    return _kiran_anim_param_at(a, i).value;
+}
+
+# ── time ────────────────────
+
+# Whether an animation has an end: it plays once, and how long it is is known.
+#must_use
+#inline
+fn _kiran_anim_ends(one: *KiranAnimNode): i64 {
+    return one.looping == false && one.length > 0.0 && one.length - one.length == 0.0;
+}
+
+# Makes the sum x and nothing else. Returns 0 when that is no number or has no end; then it is 0.
+fn _kiran_anim_put_time(s: *KiranSumProducts, x: f32): i64 {
+    _kiran_sum_products_clear(s);
+    return _kiran_sum_products_add(s, x, 1.0);
+}
+
+# Goes on from the time `now`, unless that is what the exact one is read as. Returns 0 when it is no number, or has no
+# end.
+fn _kiran_anim_from(s: *KiranSumProducts, now: f32): i64 {
+    if (_kiran_f32_bits(_kiran_sum_products_f32(s)) == _kiran_f32_bits(now)) { return 1; }
+    return _kiran_anim_put_time(s, now);
+}
+
+# The time of an animation that was `now`, `dt` seconds later. One that plays once goes no further than its end, or
+# than its beginning when it goes backwards. A speed that is no number moves nothing.
+#must_use
+fn _kiran_anim_later(one: *KiranAnimNode, s: *KiranSumProducts, now: f32, dt: f32): f32 {
+    if (_kiran_anim_from(s, now) == 0 || _kiran_sum_products_add(s, dt, one.speed) == 0) { return now; }
+    if (_kiran_anim_ends(one) == 1) {
+        if (one.speed > 0.0 && _kiran_sum_products_reaches(s, one.length) == 1) { _kiran_anim_put_time(s, one.length); }
+        if (one.speed < 0.0 && _kiran_sum_products_sign(s) < 0) { _kiran_sum_products_clear(s); }
+    }
+    return _kiran_sum_products_f32(s);
+}
+
+# Begins the transition k. Without a blend `alpha` and `target_time` are 0.
+fn _kiran_anim_begin(a: *KiranAnimState, k): i64 {
+    var one: *KiranAnimWay = _kiran_anim_way_at(a, k);
+    var way: *KiranAnimTransition = _kiran_as<KiranAnimTransition>(one);
+    var next: *KiranAnimNode = _kiran_anim_node_at(a, way.to);
+    a.target = way.to + 1;
+    a.trigger = one.param + 1;
+    a.duration = way.duration;
+    # Backwards it begins at its end.
+    if (_kiran_anim_ends(next) == 1 && next.speed < 0.0) { a.target_time = next.length; }
+    _kiran_sum_products_clear(_kiran_anim_sum(a, 1));
+    _kiran_sum_products_clear(_kiran_anim_sum(a, 2));
+    return 0;
+}
+
+# Ends the blend: the animation that came is the one that plays, and goes on from where it is.
+fn _kiran_anim_arrive(a: *KiranAnimState): i64 {
+    a.current = a.target - 1;
+    a.time = a.target_time;
+    var now: *KiranSumProducts = _kiran_anim_sum(a, 0);
+    *now = *_kiran_anim_sum(a, 1);
+    if (a.trigger > 0) { _kiran_anim_param_at(a, a.trigger - 1).value = false; }
+    a.target = 0;
+    a.trigger = 0;
+    a.alpha = 0.0;
+    a.target_time = 0.0;
+    return 0;
+}
+
+# Lets `dt` seconds pass. A transition whose trigger is on begins now, unless there is a blend already, and ends once
+# its time is over; both can happen in the same frame, but no second one begins in it. A time below 0, or one that is
+# no number or has no end, counts as 0.
+# rust src/animation.rs: AnimState::tick
+fn kiran_anim_tick(a: *KiranAnimState, dt: f32): i64 {
+    if (dt > 0.0 && dt - dt == 0.0) { } else { dt = 0.0; }
+    for (var k = 0; k < a.way_count && a.target == 0; k += 1) {
+        var one: *KiranAnimWay = _kiran_anim_way_at(a, k);
+        var way: *KiranAnimTransition = _kiran_as<KiranAnimTransition>(one);
+        if (way.from != a.current || way.to < 0 || way.to >= a.count) { continue; }
+        if (_kiran_anim_param_at(a, one.param).value == true) { _kiran_anim_begin(a, k); }
+    }
+    if (a.target > 0) {
+        var next: *KiranAnimNode = _kiran_anim_node_at(a, a.target - 1);
+        var age: *KiranSumProducts = _kiran_anim_sum(a, 2);
+        a.target_time = _kiran_anim_later(next, _kiran_anim_sum(a, 1), a.target_time, dt);
+        _kiran_sum_products_add(age, dt, 1.0);
+        if (a.duration > 0.0 && _kiran_sum_products_reaches(age, a.duration) == 0) {
+            a.alpha = f32_from(_kiran_sum_products_f64(age) / f32_to(a.duration));
+        } else {
+            return _kiran_anim_arrive(a);
+        }
+    }
+    if (a.current >= 0 && a.current < a.count) {
+        a.time = _kiran_anim_later(_kiran_anim_node_at(a, a.current), _kiran_anim_sum(a, 0), a.time, dt);
+    }
+    return 0;
+}
+
+# ── what comes of it ────────────────────
+
+# What to show now. Without any animation it is clip 0.
+# rust src/animation.rs: AnimState::tick
+fn kiran_anim_playback(a: *KiranAnimState, out: *KiranAnimPlayback): i64 {
+    memset(out, 0, sizeof(KiranAnimPlayback));
+    out.time = a.time;
+    var one: *KiranAnimNode = kiran_anim_node(a, a.current);
+    if (one != 0) {
+        out.clip_index = one.clip_index;
+        out.once = one.looping == false;
+    }
+    if (a.target == 0) { return 0; }
+    one = _kiran_anim_node_at(a, a.target - 1);
+    out.blending = 1;
+    out.blend_index = one.clip_index;
+    out.blend_once = one.looping == false;
+    out.blend_time = a.target_time;
+    out.blend_alpha = a.alpha;
+    return 0;
+}
+
+# The name of the animation that plays, or "". While there is a blend that is still the old one.
+# rust src/animation.rs: AnimState::current_name
+#must_use
+fn kiran_anim_name(a: *KiranAnimState): cstring {
+    var one: *KiranAnimNode = kiran_anim_node(a, a.current);
+    if (one == 0) { return ""; }
+    return _kiran_text_c(one.name);
+}
+
+# Whether one animation is going over into another.
+# rust src/animation.rs: AnimState::is_blending
+#must_use
+fn kiran_anim_is_blending(a: *KiranAnimState): i64 { return a.target > 0; }
+
+# Whether the animation that plays is at its end: only for one that plays once, and whose length is known.
+#must_use
+fn kiran_anim_is_over(a: *KiranAnimState): i64 {
+    var one: *KiranAnimNode = kiran_anim_node(a, a.current);
+    if (one == 0 || _kiran_anim_ends(one) == 0) { return 0; }
+    var s: KiranSumProducts = *_kiran_anim_sum(a, 0);
+    if (_kiran_anim_from(&s, a.time) == 0) { return 0; }
+    if (one.speed < 0.0) { return _kiran_sum_products_sign(&s) <= 0; }
+    return _kiran_sum_products_reaches(&s, one.length);
+}
+
+# ── JSON ────────────────────
+# 1.1.0's, and two numbers more: a clip's `length`, and how far the next animation is during a blend, `blend_time`.
+# `{"nodes":[{"name":"idle","clip_index":0,"speed":1.0,"looping":true}]}` is enough to read; the rest is as in a new
+# one when it is missing. What is read goes on from the numbers as they are written, which are the nearest f32s.
+# The compiler has no JSON for numbers that may be missing, so the frame around its texts is put together here.
+
+# Puts a number into a text.
+fn _kiran_anim_put(sb, x: f32, al): i64 {
+    var digits: u8[32];
+    var n = bayan_f32_to_json_serde(_kiran_f32_bits(x), &digits);
+    var text = Str { &digits, n };
+    return str_builder_add_a(al, sb, &text);
+}
+
+# The animations and where they are as JSON: `Ok` with a Str in the memory of `al`, `Err` without memory. A number that
+# is none, or has no end, is `null`.
+# rust src/animation.rs: AnimState::json
+fn kiran_anim_to_json(a: *KiranAnimState, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    # Below 0 once one of them got no memory.
+    var bad = str_builder_add_cstr_a(al, sb, "{\"nodes\":[");
+    for (var i = 0; i < a.count; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | KiranAnimNode_to_json_a(al, _kiran_anim_node_at(a, i), sb);
+    }
+    bad = bad | str_builder_add_cstr_a(al, sb, "],\"transitions\":[");
+    for (var i = 0; i < a.way_count; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | KiranAnimTransition_to_json_a(al, kiran_anim_transition(a, i), sb);
+    }
+    bad = bad | str_builder_add_cstr_a(al, sb, "],\"current\":") | str_builder_add_int_a(al, sb, a.current);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"time\":") | _kiran_anim_put(sb, a.time, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_target\":");
+    if (a.target == 0) { bad = bad | str_builder_add_cstr_a(al, sb, "null"); }
+    else { bad = bad | str_builder_add_int_a(al, sb, a.target - 1); }
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_alpha\":") | _kiran_anim_put(sb, a.alpha, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_duration\":") | _kiran_anim_put(sb, a.duration, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_trigger\":");
+    if (a.trigger == 0) { bad = bad | str_builder_add_cstr_a(al, sb, "null"); }
+    else { bad = bad | str_builder_add_json_str_a(al, sb, _kiran_anim_param_at(a, a.trigger - 1).name); }
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"blend_time\":") | _kiran_anim_put(sb, a.target_time, al);
+    bad = bad | str_builder_add_cstr_a(al, sb, ",\"params\":[");
+    for (var i = 0; i < a.param_count; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | KiranAnimParam_to_json_a(al, _kiran_anim_param_at(a, i), sb);
+    }
+    bad = bad | str_builder_add_cstr_a(al, sb, "]}");
+    var text = 0;
+    if (bad >= 0) { text = str_builder_build_a(al, sb); }
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
+}
+
+# A document that is read: its text, where errors go, and the list and the place in it that is looked at, or 0.
+struct KiranAnimDoc { text; err: *KiranError; list: cstring; at; }
+
+# Fails over what is at `key`: "nodes[2].speed has to be a number".
+fn _kiran_anim_wrong(d: *KiranAnimDoc, key: cstring, what: cstring): Result {
+    if (d.err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
+        if (d.list != 0) {
+            _kiran_text_cstr(&t, d.list);
+            _kiran_text_cstr(&t, "[");
+            _kiran_text_int(&t, d.at);
+            _kiran_text_cstr(&t, "]");
+            if (key != 0) { _kiran_text_cstr(&t, "."); }
+        }
+        if (key != 0) { _kiran_text_cstr(&t, key); }
+        _kiran_text_cstr(&t, " has to be ");
+        _kiran_text_cstr(&t, what);
+    }
+    return Err(KIRAN_ERR_OTHER);
+}
+
+# The whole number at `key`, or `missing` when there is nothing; -1 for one that has to be there.
+fn _kiran_anim_whole(d: *KiranAnimDoc, v, key: cstring, missing): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && missing >= 0) { return Ok(missing); }
+    if (bayan_json_v_is_uint(x) == true || (bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0)) {
+        return Ok(bayan_json_v_uint(x));
+    }
+    return _kiran_anim_wrong(d, key, "a whole number, 0 or more");
+}
+
+# The f32 at `key`, as its bits, rounded once from its digits; 0 when there is nothing, unless it has to be there. For
+# `null` it is no number.
+fn _kiran_anim_number(d: *KiranAnimDoc, v, key: cstring, needed): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && needed == 0) { return Ok(0); }
+    if (bayan_json_v_is_null(x) == true) { return Ok(0x7FC00000); }
+    var n = bayan_json_v_num_len(x);
+    if (n == 0) { return _kiran_anim_wrong(d, key, "a number"); }
+    return Ok(f32_parse_n(d.text + bayan_json_v_num_pos(x), n));
+}
+
+# The text at `key`, a Str.
+fn _kiran_anim_text(d: *KiranAnimDoc, v, key: cstring): Result {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (bayan_json_v_is_str(x) == false) { return _kiran_anim_wrong(d, key, "a text"); }
+    return Ok(bayan_json_v_str(x));
+}
+
+# The list at `key`, or 0 when there is nothing and none is needed.
+fn _kiran_anim_list(d: *KiranAnimDoc, v, key: cstring, needed): Result {
+    d.list = 0;
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0 && needed == 0) { return Ok(0); }
+    if (bayan_json_v_is_arr(x) == false) { return _kiran_anim_wrong(d, key, "a list"); }
+    d.list = key;
+    return Ok(x);
+}
+
+# Reads the animations and their transitions, and what is on.
+fn _kiran_anim_read_lists(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
+    var list = _kiran_anim_list(d, v, "nodes", 1)?;
+    for (d.at = 0; d.at < bayan_json_v_arr_len(list); d.at = d.at + 1) {
+        var one = bayan_json_v_arr_get(list, d.at);
+        var name = _kiran_anim_text(d, one, "name")?;
+        var clip = _kiran_anim_whole(d, one, "clip_index", -1)?;
+        var speed = _kiran_anim_number(d, one, "speed", 1)?;
+        var again = bayan_json_v_obj_get_by_cstr(one, "looping");
+        if (bayan_json_v_is_bool(again) == false) { return _kiran_anim_wrong(d, "looping", "true or false"); }
+        var length = _kiran_anim_number(d, one, "length", 0)?;
+        var loops: bool = bayan_json_v_bool(again) == 1;
+        _kiran_anim_add(a, name, clip, _kiran_f32_of(speed), loops, _kiran_f32_of(length), d.err)?;
+    }
+    # Before the transitions, whose triggers are among them, so that their order stays.
+    list = _kiran_anim_list(d, v, "params", 0)?;
+    for (d.at = 0; d.at < bayan_json_v_arr_len(list); d.at = d.at + 1) {
+        var one = bayan_json_v_arr_get(list, d.at);
+        var name = bayan_json_v_arr_get(one, 0);
+        var on = bayan_json_v_arr_get(one, 1);
+        if (bayan_json_v_arr_len(one) != 2 || bayan_json_v_is_str(name) == false || bayan_json_v_is_bool(on) == false) {
+            return _kiran_anim_wrong(d, 0, "a name and true or false");
+        }
+        var k = _kiran_anim_param(a, bayan_json_v_str(name));
+        if (k < 0) { return _kiran_fail_memory(d.err); }
+        _kiran_anim_param_at(a, k).value = bayan_json_v_bool(on) == 1;
+    }
+    list = _kiran_anim_list(d, v, "transitions", 0)?;
+    for (d.at = 0; d.at < bayan_json_v_arr_len(list); d.at = d.at + 1) {
+        var one = bayan_json_v_arr_get(list, d.at);
+        var from = _kiran_anim_whole(d, one, "from", -1)?;
+        var to = _kiran_anim_whole(d, one, "to", -1)?;
+        var duration = _kiran_anim_number(d, one, "duration", 1)?;
+        var trigger = _kiran_anim_text(d, one, "trigger")?;
+        _kiran_anim_connect(a, from, to, _kiran_f32_of(duration), trigger, d.err)?;
+    }
+    d.list = 0;
+    return Ok(0);
+}
+
+# Reads the blend, when there is one.
+fn _kiran_anim_read_blend(a: *KiranAnimState, d: *KiranAnimDoc, v): Result {
+    var target = bayan_json_v_obj_get_by_cstr(v, "blend_target");
+    var alpha = _kiran_anim_number(d, v, "blend_alpha", 0)?;
+    var duration = _kiran_anim_number(d, v, "blend_duration", 0)?;
+    var time = _kiran_anim_number(d, v, "blend_time", 0)?;
+    a.duration = _kiran_f32_of(duration);
+    if (target == 0 || bayan_json_v_is_null(target) == true) { return Ok(0); }
+    var to = _kiran_anim_whole(d, v, "blend_target", -1)?;
+    if (to < 0 || to >= a.count) { return _kiran_anim_wrong(d, "blend_target", "the number of an animation"); }
+    a.target = to + 1;
+    a.alpha = _kiran_f32_of(alpha);
+    a.target_time = _kiran_f32_of(time);
+    # It has lasted for alpha · duration, which is exact here.
+    _kiran_sum_products_add(_kiran_anim_sum(a, 2), a.alpha, a.duration);
+    if (bayan_json_v_obj_get_by_cstr(v, "blend_time") == 0) {
+        # 1.1.0 doesn't say how far it is. It has run since the blend began.
+        a.target_time = f32_from(f32_to(a.alpha) * f32_to(a.duration) * f32_to(_kiran_anim_node_at(a, to).speed));
+    }
+    var trigger = bayan_json_v_obj_get_by_cstr(v, "blend_trigger");
+    if (bayan_json_v_is_str(trigger) == true) { a.trigger = _kiran_anim_find(a, bayan_json_v_str(trigger)) + 1; }
+    return Ok(0);
+}
+
+# See kiran_anim_from_json. `al` is an arena, for the document.
+fn _kiran_anim_read(a: *KiranAnimState, al, text: Str, err: *KiranError): Result {
+    var state: u8[64];                                     # bayan_json_parse_state_size() is 48
+    var d = KiranAnimDoc { str_data(text), err, 0, 0 };
+    var v = bayan_json_v_parse_ctx_a(al, &state, str_data(text), str_len(text));
+    if (v == 0) {
+        var why: cstring = bayan_json_state_error(&state);
+        return _kiran_fail_about(err, KIRAN_ERR_OTHER, "this is no JSON: ", why, strlen(why));
+    }
+    _kiran_anim_read_lists(a, &d, v)?;
+    a.current = _kiran_anim_whole(&d, v, "current", 0)?;
+    var time = _kiran_anim_number(&d, v, "time", 0)?;
+    a.time = _kiran_f32_of(time);
+    return _kiran_anim_read_blend(a, &d, v);
+}
+
+# Begins `a` with what the JSON `text` says: `Ok` with how many animations it has. `Err` when it is no JSON, or what it
+# says is wrong, which is told, or without memory; then `a` is not begun.
+fn kiran_anim_from_json(a: *KiranAnimState, text: Str, err: *KiranError): Result {
+    kiran_anim_init(a);
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_anim_read(a, al, text, err);
+    arena_free(allocator_state(al));
+    if (t == Ok) { return Ok(a.count); }
+    kiran_anim_drop(a);
+    return Err(v);
+}
+
+# --- gizmos.cyr ---
+
+# gizmos.cyr — shapes that show what a game knows, while it is made: how far somebody can hear, where a ray has gone,
+# which box was hit. They are lines on top of the picture, and are there for one frame.
+#
+#     kiran_gizmos_clear(g);                                 # at the beginning of each frame
+#     ...
+#     kiran_gizmos_sphere(g, &place, 5.0, &red, &err)?;      # from wherever something is worth seeing
+#
+# A resource of the world, so that every system can draw. What draws the game takes them from there.
+
+# From `a` to `b`.
+struct KiranLine { a: HVec3f; b: HVec3f; color: KiranColor; }
+# The edges of a box along the axes, from its least corner to its greatest.
+struct KiranWireBox { min: HVec3f; max: HVec3f; color: KiranColor; }
+# A ball around `center`.
+struct KiranWireSphere { center: HVec3f; radius: f32; color: KiranColor; }
+# From `origin` so far into this direction, whose length is 1.
+struct KiranRay { origin: HVec3f; direction: HVec3f; length: f32; color: KiranColor; }
+# A small cross at `position`, of this size.
+struct KiranCross { position: HVec3f; size: f32; color: KiranColor; }
+
+# One of them. It is a value and takes no memory.
+# rust src/gizmos.rs: GizmoCommand
+enum KiranGizmo: union {
+    KiranGizmoLine(KiranLine) = 1;
+    KiranGizmoBox(KiranWireBox) = 2;
+    KiranGizmoSphere(KiranWireSphere) = 3;
+    KiranGizmoRay(KiranRay) = 4;
+    KiranGizmoPoint(KiranCross) = 5;
+}
+
+# The shapes of this frame, `count` of them; see kiran_gizmo. The rest is its own.
+# rust src/gizmos.rs: Gizmos
+struct KiranGizmos { count; room; list; }
+
+# Begins without any. It takes memory with the first shape, and keeps it from frame to frame.
+# rust src/gizmos.rs: Gizmos::new, Gizmos::default
+fn kiran_gizmos_init(g: *KiranGizmos): i64 { return memset(g, 0, sizeof(KiranGizmos)); }
+
+# Gives the memory back.
+fn kiran_gizmos_drop(g: *KiranGizmos): i64 {
+    fl_free(g.list);
+    return kiran_gizmos_init(g);
+}
+
+# They can be a resource of the world.
+impl KiranComponent for KiranGizmos {
+    # Their name.
+    fn component_name(self): cstring { return "KiranGizmos"; }
+    # What gives them back.
+    fn component_drop(self): i64 { return &kiran_gizmos_drop; }
+}
+
+# How many shapes there are.
+# rust src/gizmos.rs: Gizmos::len, Gizmos::is_empty
+#must_use
+fn kiran_gizmos_count(g: *KiranGizmos): i64 { return g.count; }
+
+# Shape i, in the order in which they were drawn, or 0. The address is good until another one is drawn.
+# rust src/gizmos.rs: Gizmos::commands
+#must_use
+fn kiran_gizmo(g: *KiranGizmos, i): *KiranGizmo {
+    if (i < 0 || i >= g.count) { return _kiran_as<KiranGizmo>(0); }
+    return _kiran_as<KiranGizmo>(g.list + i * sizeof(KiranGizmo));
+}
+
+# Forgets them all, for a new frame.
+# rust src/gizmos.rs: Gizmos::clear
+fn kiran_gizmos_clear(g: *KiranGizmos): i64 {
+    g.count = 0;
+    return 0;
+}
+
+# Adds one: `Ok` with how many there are, `Err` without memory.
+fn kiran_gizmos_draw(g: *KiranGizmos, one: KiranGizmo, err: *KiranError): Result {
+    var size = sizeof(KiranGizmo);
+    if (g.count == g.room) {
+        var p = _kiran_grown(g.list, g.count * size, g.room * size, 8 * size);
+        if (p == 0) { return _kiran_fail_memory(err); }
+        g.list = p;
+        g.room = g.room * 2 + 8 * (g.room == 0);
+    }
+    memcpy(g.list + g.count * size, &one, size);
+    g.count = g.count + 1;
+    return Ok(g.count);
+}
+
+# Draws a line from `a` to `b`. This and those below answer as kiran_gizmos_draw does.
+# rust src/gizmos.rs: Gizmos::line
+fn kiran_gizmos_line(g: *KiranGizmos, a: *HVec3f, b: *HVec3f, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranLine;
+    s.a = *a;
+    s.b = *b;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoLine(s), err);
+}
+
+# Draws the edges of a box.
+# rust src/gizmos.rs: Gizmos::draw_box
+fn kiran_gizmos_box(g: *KiranGizmos, min: *HVec3f, max: *HVec3f, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranWireBox;
+    s.min = *min;
+    s.max = *max;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoBox(s), err);
+}
+
+# Draws a ball.
+# rust src/gizmos.rs: Gizmos::sphere
+fn kiran_gizmos_sphere(g: *KiranGizmos, center: *HVec3f, radius: f32, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranWireSphere;
+    s.center = *center;
+    s.radius = radius;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoSphere(s), err);
+}
+
+# Draws a ray from `origin`, `length` into a direction of length 1.
+# rust src/gizmos.rs: Gizmos::ray
+fn kiran_gizmos_ray(g: *KiranGizmos, origin: *HVec3f, direction: *HVec3f, length: f32, color: *KiranColor,
+    err: *KiranError): Result {
+    var s: KiranRay;
+    s.origin = *origin;
+    s.direction = *direction;
+    s.length = length;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoRay(s), err);
+}
+
+# Draws a small cross at a point.
+# rust src/gizmos.rs: Gizmos::point
+fn kiran_gizmos_point(g: *KiranGizmos, position: *HVec3f, size: f32, color: *KiranColor, err: *KiranError): Result {
+    var s: KiranCross;
+    s.position = *position;
+    s.size = size;
+    s.color = *color;
+    return kiran_gizmos_draw(g, KiranGizmoPoint(s), err);
 }
 
 # --- log.cyr ---
