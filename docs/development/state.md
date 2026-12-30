@@ -52,6 +52,8 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 36 | soorat can't draw a bent figure. Do figures move? (8.1) | 2026-12-30: yes: kiran bends them itself until soorat can, and changes over when the pin moves. Filed in soorat |
 | 37 | Where does the picture go? (8.1) | 2026-12-30: into a window that a game hands over, or into a picture. And a small viewer, `kiran-show`, opens a plain window or writes a PNG without a screen. It stays apart from the `kiran` command, as it needs mabda's C starter |
 | 38 | Does colour grading change what is on the screen? (8.2) | 2026-12-30: exposure does at once. The others need more of soorat's shader; that is filed there, and until then the log says once that they aren't shown |
+| 39 | 1.1.0 says to attach a list of filters to an entity, and nothing applies it. Does it work by itself? (8.2) | 2026-12-30: yes: its picture, or that of its material, is shown as the filters make it |
+| 40 | What of how a picture looks can a level say? (8.2) | 2026-12-30: `grading` on a camera, and `filters` on an entity with a picture |
 
 ## Port progress
 
@@ -91,7 +93,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **7.3 Voice** | done 2026-12-30 |
 | **7.4 Media** | done 2026-12-30 |
 | **8.1 The renderer** | done 2026-12-30 |
-| 8.2, M9 to M11 | — |
+| **8.2 Colour grading** | done 2026-12-30 |
+| M9 to M11 | — |
+
+### Phase 8.2, 2026-12-30
+
+How pictures look: `dist/kiran-images.cyr`, behind the bundle for models, on ranga 2.5.0 ([ADR 021](../adr/021-how-a-picture-looks.md)). With this milestone M8, rendering, is complete.
+
+- **The settings** (`grading.cyr`, in the core): 1.1.0's seven, with their JSON. A camera or the world has them, a level says them, and the renderer is told. The exposure is seen on the screen; the others wait for soorat (L56), which is filed there.
+- **Filters** (`filters.cyr`): ten, in lists, with their JSON. An entity that has some shows its picture as they make it. What they have made is kept once for each list, up to 128 MB.
+- **Pictures in memory** (`tones.cyr`): grading, and how bright a picture is on average, to the nearest number (C67). `kiran_soorat_pixels` hands out the last frame.
+- **To repair in dependencies**: one issue in soorat, and two in ranga (L56, L57).
+- **Tests**: 101 suites with 4,714 checks now, with the Rust test of this phase; exposure and average are held against the oracle. A fuzzer applies random lists to random pictures, damages their JSON, and lets entities change and hide with too little memory; it found nothing. 265 mistakes on purpose: 46 weren't noticed at first, of which ten showed gaps, now closed.
+- **Speed**: a picture of 1024 × 1024 takes 1 to 50 ms for most filters and 140 for the hue, once; after that a hundred entities with filters take 0.06 ms in a frame.
 
 ### Phase 8.1, 2026-12-30
 
@@ -103,7 +117,7 @@ kiran draws all that is visible in a world: `dist/kiran-models.cyr`, which works
 - **A frame** (`stage.cyr`) for every `KiranRenderer`, with daylight where a level has no light. A game can leave it open and add things of its own.
 - **On the card** (`soorat.cyr`, `card.cyr`): lights, shadows, up to 32 surfaces in one go, smooth edges, lines, pictures; into a window or into a PNG.
 - **`kiran-show`**, the viewer. Its window wasn't tried here, as this machine has no Wayland desktop running for it; into a picture it was.
-- **Six things to repair in soorat** are filed there (plan §9, L49 to L55), and a session of its own works on them as 2.1.2. kiran changes over when the pin moves.
+- **Six things to repair in soorat** were filed there (plan §9, L49 to L55), and its 2.1.2, released the same day, has all of them. kiran keeps its stand-ins until the pin moves.
 - **Tests**: 99 suites with 4,574 checks now, with 19 Rust tests of this phase; two that only name what 1.1.0 re-exports are not carried. The gate `graphics` is new: it draws on this machine's card (Radeon), looks at pixels in 55 checks, and holds one picture against `scripts/oracle/picture.py`, which works it out by itself. Running the suites on ARM found a record that was one number too short, which nothing had shown on x86_64; counting what is left in memory found a figure that asked its model after that was gone; and looking at the example level found a tree without a trunk and faint shadows on a ball. A fuzzer puts random bytes into models; it played 48 more beginnings, and found that soorat crashes when memory runs out while it works out bones. 574 mistakes on purpose: 160 weren't noticed at first, of which some twenty showed gaps, now closed. One of them led to shadows that were missing in large levels seen from far above. The suites say the same on real Windows and ARM machines.
 - **Speed** at 1280 × 720, of the processor: 0.7 ms for one thing, 1.5 for a hundred with as many surfaces, 8 for a thousand of two shapes, 1 of which is kiran telling the renderer. A figure takes 0.24 µs for each of its corners.
 
@@ -476,7 +490,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-99 suites with 4,574 checks, the answers to the oracle, 25 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+101 suites with 4,714 checks, the answers to the oracle, 26 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -485,7 +499,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **pravash** 2.2.0 for fluids
 - **raasta** 2.1.0 for navigation
 - **dhvani** 2.12.5 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
-- **soorat** 2.1.1 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.4.2 for what is seen
+- **soorat** 2.1.1 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.4.2 for what is seen, and **ranga** 2.5.0 for filters
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

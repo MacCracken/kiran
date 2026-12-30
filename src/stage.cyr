@@ -94,6 +94,16 @@ fn _kiran_stage_place(w: *KiranWorld, entity): *f32 {
     return _kiran_floats_of(kiran_get<KiranGlobalTransform>(w, entity));
 }
 
+# Whose camera a world is seen from: the first entity with a KiranView that is on and has a place, or none.
+#must_use
+fn _kiran_stage_viewer(w: *KiranWorld): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranView>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (kiran_query_get<KiranView>(&q).on && _kiran_stage_place(w, q.entity) != 0) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
 # From which camera a world is seen, on a screen that is so many times as wide as high: from the KiranCamera that the
 # game has put into it as a resource, or from the first entity with a KiranView that is on, or from where every camera
 # begins. Returns 0 for that, 1 for an entity, and 2 for the game's. kiran_propagate_transforms has to be done.
@@ -103,29 +113,38 @@ fn kiran_stage_camera(w: *KiranWorld, aspect: f64, out: *KiranCamera): i64 {
     if (own != 0) { *out = *own; }
     out.aspect = f32_from(aspect);
     if (own != 0) { return 2; }
-    var q: KiranQuery;
-    kiran_query<KiranView>(w, &q);
-    while (kiran_query_next(&q) == 1) {
-        var v: *KiranView = kiran_query_get<KiranView>(&q);
-        var m: *f32 = _kiran_stage_place(w, q.entity);
-        if (v.on == false || m == 0) { continue; }
-        kiran_camera_move(out, m[12], m[13], m[14]);
-        # It looks along its -z. The place that it looks at is so far away that rounding it turns nothing.
-        var far: f64 = 1.0 + f64_abs(f32_to(m[12])) + f64_abs(f32_to(m[13])) + f64_abs(f32_to(m[14]));
-        var x: f64 = f32_to(m[12]) - far * f32_to(m[8]);
-        var y: f64 = f32_to(m[13]) - far * f32_to(m[9]);
-        var z: f64 = f32_to(m[14]) - far * f32_to(m[10]);
-        kiran_camera_look_at(out, f32_from(x), f32_from(y), f32_from(z));
-        out.up.x = m[4];
-        out.up.y = m[5];
-        out.up.z = m[6];
-        var half: f64 = f32_to(v.fov) * 0.017453292519943295;                 # π / 180
-        out.fov_y = f32_from(half);
-        out.near = v.near;
-        out.far = v.far;
-        return 1;
+    var who = _kiran_stage_viewer(w);
+    if (who == KIRAN_ENTITY_NONE) { return 0; }
+    var v: *KiranView = kiran_get<KiranView>(w, who);
+    var m: *f32 = _kiran_stage_place(w, who);
+    kiran_camera_move(out, m[12], m[13], m[14]);
+    # It looks along its -z. The place that it looks at is so far away that rounding it turns nothing.
+    var far: f64 = 1.0 + f64_abs(f32_to(m[12])) + f64_abs(f32_to(m[13])) + f64_abs(f32_to(m[14]));
+    var x: f64 = f32_to(m[12]) - far * f32_to(m[8]);
+    var y: f64 = f32_to(m[13]) - far * f32_to(m[9]);
+    var z: f64 = f32_to(m[14]) - far * f32_to(m[10]);
+    kiran_camera_look_at(out, f32_from(x), f32_from(y), f32_from(z));
+    out.up.x = m[4];
+    out.up.y = m[5];
+    out.up.z = m[6];
+    var angle: f64 = f32_to(v.fov) * 0.017453292519943295;                    # π / 180
+    out.fov_y = f32_from(angle);
+    out.near = v.near;
+    out.far = v.far;
+    return 1;
+}
+# How the picture looks: as the KiranColorGrading of the camera's entity says, or else that of the world, or 0. A
+# camera of the game's own has that of the world.
+#must_use
+fn _kiran_stage_grading(w: *KiranWorld): *KiranColorGrading {
+    if (kiran_resource<KiranCamera>(w) == 0) {
+        var who = _kiran_stage_viewer(w);
+        if (who != KIRAN_ENTITY_NONE) {
+            var own: *KiranColorGrading = kiran_get<KiranColorGrading>(w, who);
+            if (own != 0) { return own; }
+        }
     }
-    return 0;
+    return kiran_resource<KiranColorGrading>(w);
 }
 
 # The box around what lies between `low` and `high` and is put somewhere by the matrix t: its smallest corner in the
@@ -365,6 +384,16 @@ fn _kiran_stage_move(w: *KiranWorld, shelf: *KiranShelf, a: *KiranStaged): i64 {
     return 1;
 }
 
+# The number of the picture in this file as an entity shows it: with its filters, if it has some and there is the
+# bundle for them. `Ok` with it, or `Err` without memory.
+fn _kiran_stage_shown(w: *KiranWorld, shelf: *KiranShelf, entity, path: Str, err: *KiranError): Result {
+    var id = kiran_shelf_picture(shelf, path, err)?;
+    if (shelf.filter == 0 || kiran_shelf_pixels(shelf, id) == 0) { return Ok(id); }
+    var other = callptr(shelf.filter, w, shelf, entity, id, err);
+    if (other == 0) { return _kiran_fail_memory(err); }
+    return Ok(other);
+}
+
 # The number of an entity's own surface, for this frame: `Ok` with it, or with 0 when it has none.
 fn _kiran_stage_surface(w: *KiranWorld, shelf: *KiranShelf, entity, err: *KiranError): Result {
     var m: *KiranMaterial = kiran_get<KiranMaterial>(w, entity);
@@ -375,7 +404,7 @@ fn _kiran_stage_surface(w: *KiranWorld, shelf: *KiranShelf, entity, err: *KiranE
     one.metallic = m.metallic;
     one.roughness = m.roughness;
     one.picture = 0;
-    if (m.texture != 0) { one.picture = kiran_shelf_picture(shelf, m.texture, err)?; }
+    if (m.texture != 0) { one.picture = _kiran_stage_shown(w, shelf, entity, m.texture, err)?; }
     # A KiranMaterial doesn't say whether one can see through it. That is so when its colour or its picture isn't
     # solid.
     var shown: *KiranShelfPicture = kiran_shelf_pixels(shelf, one.picture);
@@ -486,7 +515,7 @@ fn _kiran_stage_pictures(w: *KiranWorld, shelf: *KiranShelf, r: dyn KiranRendere
     while (t == Ok && kiran_query_next(&q) == 1) {
         var p: *KiranPicture = kiran_query_get<KiranPicture>(&q);
         if (p.visible == false) { continue; }
-        t, v = kiran_shelf_picture(shelf, p.source, err);
+        t, v = _kiran_stage_shown(w, shelf, q.entity, p.source, err);
         if (t == Err) { break; }
         var one: *KiranStagedPicture = _kiran_staged_picture(alloc_via(al, sizeof(KiranStagedPicture)));
         if (one == 0 || vec_push_a(al, list, one) < 0) {
@@ -537,6 +566,8 @@ fn kiran_stage_begin(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *
     var camera: KiranCamera;
     kiran_stage_camera(w, f64_from(width) / f64_from(height), &camera);
     r.renderer_submit(KiranDrawCamera(camera), err)?;
+    var look: *KiranColorGrading = _kiran_stage_grading(w);
+    if (look != 0) { r.renderer_submit(KiranDrawGrading(*look), err)?; }
     var lit = _kiran_stage_lights(w, r, err)?;
     _kiran_stage_sky(s, r, lit == 1, err)?;
     _kiran_stage_models(w, s, shelf, r, err)?;

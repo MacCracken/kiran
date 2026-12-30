@@ -1,0 +1,101 @@
+# tones.cyr — how a whole picture in memory looks: colour grading, and how bright it is. Such a picture is one of
+# ranga's, an RGBA PixelBuffer, for which kiran_pixels_of copies one of kiran's, such as the last frame:
+#
+#     kiran_soorat_pixels(&r, bytes, &err)?;
+#     var frame = kiran_pixels_of(bytes, 1280, 720, &err)?;
+#     var h: KiranFrameHistogram;
+#     kiran_histogram_of(&h, frame, &err)?;
+#     if (kiran_histogram_is_underexposed(&h) == 1) { ... }
+#     pixel_buffer_free(frame);
+
+# What becomes of a colour from 0 to 255 at so many stops: twice as much for each, rounded, half a level up.
+#must_use
+fn _kiran_grading_exposed(pixel, stops: f32): i64 {
+    if (_kiran_grading_does(stops, 0.0) == 0 || pixel == 0) { return pixel; }
+    var gain: f64 = ganita_f64_pow(2.0, f32_to(stops));
+    var x: f64 = f64_from(pixel) * gain + 0.5;
+    if (x >= 255.0) { return 255; }
+    return f64_to(x);
+}
+
+# Changes a picture as a grading says: first its exposure, then brightness, contrast, saturation, vibrance, hue and
+# corners, each on the colours as they are kept and rounded to them, as in 1.1.0. How solid a pixel is stays. `Ok`, or
+# `Err` for a picture of another kind, or without memory, and then what came before has been done.
+#
+# On the screen a stop is twice the light, as with a camera; here it is twice the number that a pixel has.
+# rust src/gpu.rs: ColorGrading::apply
+fn kiran_grading_apply(g: *KiranColorGrading, buf, err: *KiranError): Result {
+    var code = RG_ERR_NONE;
+    if (_kiran_grading_does(g.exposure, 0.0) == 1) {
+        var table: u8[256];
+        for (var i = 0; i < 256; i += 1) { store8(&table + i, _kiran_grading_exposed(i, g.exposure)); }
+        code = curves(buf, &table);
+    }
+    if (code == 0 && _kiran_grading_does(g.brightness, 0.0) == 1) { code = brightness(buf, g.brightness); }
+    if (code == 0 && _kiran_grading_does(g.contrast, 1.0) == 1) { code = contrast(buf, g.contrast); }
+    if (code == 0 && _kiran_grading_does(g.saturation, 1.0) == 1) { code = saturation(buf, g.saturation); }
+    if (code == 0 && _kiran_grading_does(g.vibrance, 0.0) == 1) { code = vibrance(buf, g.vibrance); }
+    if (code == 0 && _kiran_grading_does(g.hue_shift, 0.0) == 1) { code = hue_shift(buf, g.hue_shift); }
+    if (code == 0 && f32_to(g.vignette) > _KIRAN_GRADING_FINE) { code = vignette(buf, g.vignette); }
+    if (code != RG_ERR_NONE) { return _kiran_pixels_refused(code, err); }
+    return Ok(0);
+}
+
+# How many pixels of a picture are how bright, each of 256 levels as a part of all, from 0 to 1; and the same for red,
+# green and blue. `luminance` is how bright a pixel looks, by ranga's weights (BT.601).
+# rust src/gpu.rs: FrameHistogram
+struct KiranFrameHistogram { luminance: f64[256]; red: f64[256]; green: f64[256]; blue: f64[256]; }
+
+# Copies one of ranga's lists of 256 numbers, and gives it back.
+fn _kiran_histogram_take(from, to: *f64): i64 {
+    for (var i = 0; i < 256; i += 1) { to[i] = _kiran_f64_of(hist_get(from, i)); }
+    return hist_free(from);
+}
+# One of the four lists of a histogram, 0 to 3.
+#inline
+fn _kiran_histogram_list(h: *KiranFrameHistogram, k): *f64 {
+    var at = h;
+    return at + 2048 * k;
+}
+# Counts how bright the pixels of a picture are. `Ok`, or `Err` for a picture of another kind, or without memory, and
+# then all of it is 0.
+# rust src/gpu.rs: FrameHistogram::from_buffer
+fn kiran_histogram_of(h: *KiranFrameHistogram, buf, err: *KiranError): Result {
+    var why: i64[1];
+    var three: i64[3];
+    memset(h, 0, sizeof(KiranFrameHistogram));
+    var all = luminance_histogram(buf, 256, &why);
+    if (all == 0) { return _kiran_pixels_refused(why[0], err); }
+    var code = rgb_histograms(buf, &three);
+    if (code != RG_ERR_NONE) {
+        hist_free(all);
+        return _kiran_pixels_refused(code, err);
+    }
+    _kiran_histogram_take(all, _kiran_histogram_list(h, 0));
+    for (var k = 0; k < 3; k += 1) { _kiran_histogram_take(three[k], _kiran_histogram_list(h, k + 1)); }
+    return Ok(0);
+}
+
+# How bright a picture is on average, from 0 for black to 1 for white: the f64 nearest to the exact one (C67).
+# rust src/gpu.rs: FrameHistogram::average_luminance
+#must_use
+fn kiran_histogram_average(h: *KiranFrameHistogram): f64 {
+    var sum: KiranWide;
+    var part: KiranWide;
+    _kiran_wide_set(&sum, 0.0);
+    for (var i = 1; i < 256; i += 1) {
+        _kiran_wide_product_of(&part, f64_from(i), h.luminance[i]);
+        _kiran_wide_add(&sum, &sum, &part);
+    }
+    _kiran_wide_set(&part, 255.0);
+    _kiran_wide_div(&sum, &sum, &part);
+    return _kiran_wide_f64(&sum);
+}
+# Whether it is mostly dark, below 0.2 on average.
+# rust src/gpu.rs: FrameHistogram::is_underexposed
+#must_use
+fn kiran_histogram_is_underexposed(h: *KiranFrameHistogram): i64 { return kiran_histogram_average(h) < 0.2; }
+# Whether it is mostly bright, above 0.8 on average.
+# rust src/gpu.rs: FrameHistogram::is_overexposed
+#must_use
+fn kiran_histogram_is_overexposed(h: *KiranFrameHistogram): i64 { return kiran_histogram_average(h) > 0.8; }

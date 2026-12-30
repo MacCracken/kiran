@@ -144,10 +144,62 @@ fn test_seen() {
       == 1, "or nothing");
 }
 
+# How a camera's picture looks, and filters.
+fn test_looks() {
+    test_group("grading and filters");
+    var all = "name = \"S\"\n\n[[entities]]\nname = \"Eye\"\nfilters = [{ brightness = 0.1 }, { contrast = 1.5 }, "
+        + "{ saturation = 0.0 }, { hue_shift = -30.0 }, \"grayscale\", \"invert\", { blur = 2 }, { sharpen = 0.5, "
+        + "radius = 3 }, { vignette = 0.5 }, { vibrance = 0.25 }]\n[entities.camera]\n[entities.grading]\n"
+        + "exposure = -0.5\nhue_shift = 10.0\nsaturation = 0.8\nvibrance = 0.1\nbrightness = 0.05\ncontrast = 1.1\n"
+        + "vignette = 0.2\n";
+    assert(both(all) == 1, "all that can be said, in both kinds of files");
+    assert(mistakes(all, "") == 0, "no mistakes");
+    var s: *KiranSceneDef = load(all, TOML);
+    var m: *KiranWordDef = word(s, 0, KIRAN_SCENE_FILTERS);
+    var right = _kiran_filters_many(m) == 10;
+    for (var i = 0; i < 10; i += 1) {
+        right = right & (_kiran_filter_said(str_data(_kiran_word_text(m, 0)), i).kind == i + 1);
+    }
+    var sharp: *KiranFilterSaid = _kiran_filter_said(str_data(_kiran_word_text(m, 0)), 7);
+    assert(right == 1 && sharp.amount == 0.5 && sharp.radius == 3, "ten filters, in their order");
+    kiran_scene_free(s);
+    var list = "line 4: filters has to be a list like [\"grayscale\", { blur = 3 }]";
+    assert(fails(entity("filters = \"grayscale\"\n"), TOML, list) == 1, "one word is no list");
+    assert(fails(entity("filters = [3]\n"), TOML, list) == 1, "nor is a number a filter");
+    assert(fails(entity("filters = [\"blur\"]\n"), TOML, list) == 1, "a blur needs its width");
+    assert(fails(entity("filters = [{ grayscale = 1 }]\n"), TOML, list) == 1, "and grey needs nothing");
+    assert(fails(entity("filters = [{ blur = 1.5 }]\n"), TOML, list) == 1, "there are no half pixels");
+    assert(fails(entity("filters = [{ blur = -1 }]\n"), TOML, list) == 1, "nor less than none");
+    assert(fails(entity("filters = [{ blur = 1, contrast = 2 }]\n"), TOML, list) == 1, "two in one: which first?");
+    assert(fails(entity("filters = [{ contrast = 2, radius = 2 }]\n"), TOML, list) == 1, "contrast has no width");
+    assert(fails(entity("filters = [{ contrast = \"much\" }]\n"), TOML, list) == 1, "and is a number");
+    assert(fails(entity("filters = [{}]\n"), TOML, list) == 1, "nothing is none");
+    var names = "brightness, contrast, saturation, hue_shift, grayscale, invert, blur, sharpen, vignette, vibrance";
+    var want: u8[256];
+    var t: KiranText;
+    _kiran_text_begin(&t, &want, 256);
+    _kiran_text_cstr(&t, "entity 'A': filters can't be glow, only: ");
+    _kiran_text_cstr(&t, names);
+    assert(mistakes(entity("filters = [\"glow\", \"invert\"]\n"), &want) == 1, "a filter that there isn't");
+    assert(mistakes(entity("filters = [{ glow = 1 }]\n"), &want) == 1, "in either way");
+    assert(mistakes(entity("filters = [{ blur = 0 }, { blur = 64 }, { sharpen = 1, radius = 0 }]\n"), "") == 0,
+      "from no pixel to 64");
+    assert(mistakes(entity("filters = [\"invert\", { blur = 65 }]\n"),
+        "entity 'A': filters: a blur and what sharpens reach 64 pixels at most") == 1, "one that takes forever");
+    assert(mistakes(entity("filters = [{ contrast = nan }]\n"),
+        "entity 'A': filters is too large, or no number: nan") == 1,
+      "and one that is no number");
+    assert(mistakes(entity("grading = { exposure = 1 }\n"), "entity 'A': grading is for an entity that has a camera")
+      == 1, "a look that nobody sees");
+    assert(mistakes(entity("camera = {}\ngrading = { contrast = -1 }\n"),
+        "entity 'A': grading.contrast has to be 0 or more: -1.0") == 1, "a contrast below none");
+}
+
 # What prefabs say of what is seen.
 fn test_prefabs() {
     test_group("prefabs with a model");
-    var text = "name = \"S\"\n[[prefabs]]\nname = \"tree\"\nmodel = { shape = \"cylinder\" }\nlight = { "
+    var text = "name = \"S\"\n[[prefabs]]\nname = \"tree\"\nfilters = [\"invert\"]\n"
+        + "model = { shape = \"cylinder\" }\nlight = { "
         + "intensity = 2 }\n"
         + "room = { size = [1, 1, 1] }\n[[entities]]\nname = \"A\"\nprefab = \"tree\"\n[[entities]]\nname = \"B\"\n"
         + "prefab = \"tree\"\nmodel = { shape = \"ball\" }\n";
@@ -388,6 +440,7 @@ fn main() {
     test_check();
     test_seen();
     test_prefabs();
+    test_looks();
     test_lights();
     test_told();
     test_memory();

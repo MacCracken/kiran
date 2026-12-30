@@ -72,7 +72,8 @@ part_hygiene() {
     named "lib.audio lib.voice" tests/voice tests/voice_logging
     named "lib.audio lib.audio-files lib.media" tests/media tests/media_logging
     named "lib.physics lib.audio lib.audio-bodies" tests/audio_bodies
-    named "lib.models" tests/models tests/answers_models.cyr
+    named "lib.models" tests/models
+    named "lib.models lib.images" tests/images tests/answers_models.cyr
     named "lib.models lib.rendering" tests/rendering tests/rendering_logging
     python3 scripts/doc_links.py || bad "links"
 }
@@ -102,7 +103,7 @@ part_oracle() {
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -136,6 +137,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_voice "a guard speaks, and a wolf answers" "$@"
     beside consumer_media "a film has begun again" "$@"
     beside consumer_models "a ball is seen by day" "$@"
+    beside consumer_images "red is shown as cyan" "$@"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
 }

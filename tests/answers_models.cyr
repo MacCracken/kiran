@@ -1,13 +1,17 @@
-# answers_models.cyr — what the port answers to the oracle about models and figures. See answers.cyr.
+# answers_models.cyr — what the port answers to the oracle about models and figures, and how pictures look. See
+# answers.cyr.
 
 include "lib/soorat-gltf.cyr"
 include "lib/sankoch-zlib.cyr"
 include "lib/chitra.cyr"
+include "lib/ranga.cyr"
 include "src/looks.cyr"
 include "src/models.cyr"
 include "src/figures.cyr"
 include "src/shelf.cyr"
 include "src/stage.cyr"
+include "src/filters.cyr"
+include "src/tones.cyr"
 include "tests/oracle_calls.cyr"
 
 # A corner and its normal, bent by four bones. Returns 1 when the call was for it.
@@ -79,8 +83,24 @@ fn places(): i64 {
     return 1;
 }
 
+# A colour at so many stops, and how bright a picture is on average. Returns 1 when the call was for one of them.
+fn tones(): i64 {
+    if (asked("grading.exposure") == 1) {
+        put_int(_kiran_grading_exposed(word[1], single(0)));
+        return 1;
+    }
+    if (asked("histogram.average") == 0) { return 0; }
+    var h: *KiranFrameHistogram = _kiran_as<KiranFrameHistogram>(alloc(sizeof(KiranFrameHistogram)));
+    memset(h, 0, sizeof(KiranFrameHistogram));
+    for (var i = 0; i < args && i < 256; i += 1) { h.luminance[i] = _kiran_f64_of(word[i]); }
+    put_f64(kiran_histogram_average(h));
+    put_int(kiran_histogram_is_underexposed(h));
+    put_int(kiran_histogram_is_overexposed(h));
+    return 1;
+}
+
 # Answers a call, if it is for a function that is here.
-fn answer(): i64 { return bend() | places(); }
+fn answer(): i64 { return bend() | places() | tones(); }
 
 # Takes the calls one by one.
 fn main(): i64 {

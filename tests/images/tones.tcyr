@@ -1,0 +1,253 @@
+# tones.tcyr — colour grading of a picture in memory, and how bright one is. What is expected is worked out by hand
+# from the formulas: a pixel of 100, 50 and 200 has 82.05 by BT.601's weights of 0.299, 0.587 and 0.114.
+
+var err: *KiranError = 0;
+var pixel: u8[4];
+
+# A pixel, and how solid it is, as a number.
+fn as_one(red, green, blue, solid): i64 { return red | green << 8 | blue << 16 | solid << 24; }
+# What a grading makes of one pixel, 100, 50, 200 and 90.
+fn graded(g: *KiranColorGrading): i64 {
+    store32(&pixel, as_one(100, 50, 200, 90));
+    var t, buf = kiran_pixels_of(&pixel, 1, 1, err);
+    if (t == Err) { return -1; }
+    var u, v = kiran_grading_apply(g, buf, err);
+    var one = load32(pixel_buffer_data(buf));
+    pixel_buffer_free(buf);
+    if (u == Err) { return -2; }
+    return one;
+}
+
+# How a grading begins, and what does nothing.
+fn test_neutral() {
+    test_group("what does nothing");
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    assert(g.exposure == 0.0 && g.hue_shift == 0.0 && g.saturation == 1.0 && g.vibrance == 0.0 && g.brightness == 0.0
+      && g.contrast == 1.0 && g.vignette == 0.0 && kiran_grading_is_neutral(&g) == 1, "is where it begins");
+    assert(graded(&g) == as_one(100, 50, 200, 90), "and leaves all as it is");
+    var fields: *f32 = _kiran_floats_of(&g);
+    for (var k = 0; k < 7; k += 1) {
+        kiran_grading_init(&g);
+        fields[k] = f32_from(f32_to(fields[k]) + 0.0000001);
+        assert(kiran_grading_is_neutral(&g) == 1 && graded(&g) == as_one(100, 50, 200, 90), "a hair is nothing");
+        fields[k] = f32_from(f32_to(fields[k]) + 0.25);
+        assert(kiran_grading_is_neutral(&g) == 0, "a quarter is something");
+    }
+    kiran_grading_init(&g);
+    g.vignette = f32_from(-1.0);
+    assert(kiran_grading_is_neutral(&g) == 1 && graded(&g) == as_one(100, 50, 200, 90),
+      "nobody makes corners brighter");
+}
+
+# Each setting by itself.
+# rust src/gpu.rs: exposure_scales_pixels
+fn test_each() {
+    test_group("each by itself");
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    g.exposure = 1.0;
+    assert(graded(&g) == as_one(200, 100, 255, 90), "a stop more is twice as much, up to white");
+    g.exposure = f32_from(-1.0);
+    assert(graded(&g) == as_one(50, 25, 100, 90), "and a stop less half");
+    g.exposure = f32_from(0.5);
+    assert(graded(&g) == as_one(141, 71, 255, 90), "half a stop: 141.42 and 70.71");
+    g.exposure = 300.0;
+    assert(graded(&g) == as_one(255, 255, 255, 90), "white");
+    g.exposure = f32_from(-300.0);
+    assert(graded(&g) == as_one(0, 0, 0, 90), "or black");
+    kiran_grading_init(&g);
+    g.brightness = f32_from(0.1);
+    assert(graded(&g) == as_one(125, 75, 225, 90), "25 brighter: a tenth of 255 without its half");
+    kiran_grading_init(&g);
+    g.contrast = 2.0;
+    assert(graded(&g) == as_one(72, 0, 255, 90), "twice as far from 128");
+    kiran_grading_init(&g);
+    g.saturation = 0.0;
+    assert(graded(&g) == as_one(82, 82, 82, 90), "grey");
+    kiran_grading_init(&g);
+    g.vibrance = 0.5;
+    # It is three quarters strong, so an eighth is added to how far each colour is from the grey.
+    assert(graded(&g) == as_one(102, 45, 214, 90), "stronger by an eighth: 102.24, 45.99 and 214.74");
+    kiran_grading_init(&g);
+    g.hue_shift = 360.0;
+    var turned = graded(&g);
+    var off = (turned & 255) - 100;
+    assert(off * off <= 1 && turned >> 24 == 90, "all the way around is where it was, within a level");
+}
+
+# Every level a stop up.
+fn test_levels() {
+    test_group("every level");
+    var bytes: u8[1024];
+    for (var i = 0; i < 256; i += 1) { store32(&bytes + 4 * i, as_one(i, 255 - i, i, i)); }
+    var t, buf = kiran_pixels_of(&bytes, 16, 16, err);
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    g.exposure = 1.0;
+    var u, v = kiran_grading_apply(&g, buf, err);
+    var wrong = 0;
+    for (var i = 0; i < 256; i += 1) {
+        var up = 2 * i;
+        var other = 510 - 2 * i;
+        if (up > 255) { up = 255; }
+        if (other > 255) { other = 255; }
+        if (load32(pixel_buffer_data(buf) + 4 * i) != as_one(up, other, up, i)) { wrong = wrong + 1; }
+    }
+    assert(t == Ok && u == Ok && wrong == 0, "is twice as much");
+    pixel_buffer_free(buf);
+}
+
+# All of them, in their order.
+fn test_order() {
+    test_group("one after the other");
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    g.exposure = 1.0;
+    g.brightness = f32_from(-0.2);
+    g.contrast = 0.5;
+    # 200, 100, 255; less 51: 149, 49, 204; half as far from 128: 138.5, 88.5, 166.
+    assert(graded(&g) == as_one(138, 88, 166, 90), "exposure, brightness, contrast");
+    var bytes: u8[36];
+    for (var i = 0; i < 9; i += 1) { store32(&bytes + 4 * i, as_one(90, 90, 90, 255)); }
+    var t, buf = kiran_pixels_of(&bytes, 3, 3, err);
+    kiran_grading_init(&g);
+    g.vignette = 0.5;
+    var u, v = kiran_grading_apply(&g, buf, err);
+    var p = pixel_buffer_data(buf);
+    # A corner's middle is two thirds of the way out: a half of four ninths is taken away.
+    assert(t == Ok && u == Ok && load8(p + 16) == 90 && load8(p) >= 69 && load8(p) <= 70 && load8(p) == load8(p + 32)
+      && load8(p + 4) > load8(p) && load8(p + 4) < 90, "and the corners");
+    pixel_buffer_free(buf);
+    var why: i64[1];
+    buf = pixel_buffer_zeroed(2, 2, PF_RGB8, &why);
+    u, v = kiran_grading_apply(&g, buf, err);
+    assert(u == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "not of a picture of another kind");
+    pixel_buffer_free(buf);
+    t, v = kiran_pixels_of(&bytes, 0, 3, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "and there is no picture of nothing");
+}
+
+# The JSON of a grading.
+fn test_json() {
+    test_group("as JSON");
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    g.exposure = f32_from(-0.5);
+    g.vignette = f32_from(0.3);
+    var sb = str_builder_new();
+    KiranColorGrading_to_json(&g, sb);
+    var text: Str = str_builder_build(sb);
+    assert(str_eq_cstr(text, "{\"exposure\":-0.5,\"hue_shift\":0.0,\"saturation\":1.0,\"vibrance\":0.0,"
+        + "\"brightness\":0.0,\"contrast\":1.0,\"vignette\":0.3}") == 1, "as 1.1.0 writes it");
+    var back = KiranColorGrading_from_json_str(str_cstr(text));
+    assert(back != 0 && memeq(back, &g, sizeof(KiranColorGrading)) == 1, "and read again");
+}
+
+# A histogram of a picture with these four pixels.
+fn four(h: *KiranFrameHistogram, a, b, c, d): i64 {
+    var bytes: u8[16];
+    store32(&bytes, a);
+    store32(&bytes + 4, b);
+    store32(&bytes + 8, c);
+    store32(&bytes + 12, d);
+    var t, buf = kiran_pixels_of(&bytes, 2, 2, err);
+    var u, v = kiran_histogram_of(h, buf, err);
+    pixel_buffer_free(buf);
+    return u == Ok;
+}
+# How bright a picture is.
+fn test_histogram() {
+    test_group("how bright");
+    var h: *KiranFrameHistogram = _kiran_as<KiranFrameHistogram>(alloc(sizeof(KiranFrameHistogram)));
+    var white = as_one(255, 255, 255, 255);
+    var black = as_one(0, 0, 0, 255);
+    var right = four(h, white, white, black, as_one(255, 0, 0, 255));
+    # Red looks as bright as 77 · 255 / 256 = 76.7.
+    assert(right == 1 && h.luminance[255] == 0.5 && h.luminance[0] == 0.25 && h.luminance[76] == 0.25
+      && h.luminance[77] == 0.0, "each level has its part");
+    assert(h.red[255] == 0.75 && h.red[0] == 0.25 && h.green[255] == 0.5 && h.green[0] == 0.5 && h.blue[0] == 0.5,
+      "of each colour as well");
+    assert(kiran_histogram_average(h) == 0.5745098039215686, "on average (2 · 255 + 76) / 1020");
+    assert(kiran_histogram_is_underexposed(h) == 0 && kiran_histogram_is_overexposed(h) == 0,
+      "neither dark nor bright");
+    right = four(h, black, black, black, white);
+    assert(right == 1 && kiran_histogram_average(h) == 0.25 && kiran_histogram_is_underexposed(h) == 0, "a quarter");
+    right = four(h, black, black, black, black);
+    assert(right == 1 && kiran_histogram_is_underexposed(h) == 1, "dark");
+    right = four(h, white, white, white, white);
+    assert(right == 1 && kiran_histogram_average(h) == 1.0 && kiran_histogram_is_overexposed(h) == 1, "bright");
+    var dim = as_one(1, 1, 1, 255);
+    right = four(h, dim, dim, dim, dim);
+    assert(right == 1 && kiran_histogram_average(h) == 0.00392156862745098, "the darkest grey is a 255th");
+    # Just at the limits: 51 of 255 is a fifth, and 204 four fifths.
+    var fifth = as_one(51, 51, 51, 255);
+    right = four(h, fifth, fifth, fifth, fifth);
+    assert(right == 1 && kiran_histogram_average(h) == 0.2 && kiran_histogram_is_underexposed(h) == 0, "a fifth isn't");
+    fifth = as_one(204, 204, 204, 255);
+    right = four(h, fifth, fifth, fifth, fifth);
+    assert(right == 1 && kiran_histogram_average(h) == 0.8 && kiran_histogram_is_overexposed(h) == 0, "nor are four");
+    # C67: 70 % at level 35 and 30 % at 110.
+    memset(h, 0, sizeof(KiranFrameHistogram));
+    h.luminance[35] = 0.7;
+    h.luminance[110] = 0.3;
+    assert(kiran_histogram_average(h) == 0.22549019607843135, "the nearest number, C67");
+    var why: i64[1];
+    var buf = pixel_buffer_zeroed(2, 2, PF_RGB8, &why);
+    var t, v = kiran_histogram_of(h, buf, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && h.luminance[35] == 0.0, "of a picture of another kind none");
+    pixel_buffer_free(buf);
+}
+
+# Without memory it says so.
+fn test_memory() {
+    test_group("without memory");
+    var h: *KiranFrameHistogram = _kiran_as<KiranFrameHistogram>(alloc(sizeof(KiranFrameHistogram)));
+    var bytes: u8[64];
+    memset(&bytes, 200, 64);
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    g.brightness = 0.25;
+    g.hue_shift = 20.0;
+    fl_poison_enable();                                    # which counts what there is
+    var before = fl_live_count();
+    var wrong = 0;
+    var failed = 0;
+    for (var k = 0; k < 90; k += 1) {
+        fl_fail_after(k);
+        var t, buf = kiran_pixels_of(&bytes, 4, 4, err);
+        if (t == Ok) {
+            var u, v = kiran_grading_apply(&g, buf, err);
+            if (u == Ok) { u, v = kiran_histogram_of(h, buf, err); }
+            t = u;
+            fl_fail_after(-1);
+            pixel_buffer_free(buf);
+        }
+        fl_fail_after(-1);
+        if (t == Err) {
+            failed = failed + 1;
+            wrong = wrong + (err.code != KIRAN_ERR_OUT_OF_MEMORY);
+        }
+        wrong = wrong + (fl_live_count() != before);
+    }
+    fl_poison_disable();
+    assert(wrong == 0 && failed > 30 && failed < 90, "and leaves nothing behind");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_neutral();
+    test_each();
+    test_levels();
+    test_order();
+    test_json();
+    test_histogram();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

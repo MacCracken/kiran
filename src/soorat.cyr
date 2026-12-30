@@ -41,7 +41,8 @@ struct KiranCard {
 # rust src/gpu.rs: SooratRenderer
 struct KiranSooratRenderer {
     ready; in_frame; frames; config: KiranRenderConfig; clear: KiranColor; has_camera; camera: KiranCamera;
-    sprites; meshes; lights; ambient: KiranColor; shapes; card: *KiranCard; shadows: bool; exposure: f32;
+    sprites; meshes; lights; ambient: KiranColor; shapes; card: *KiranCard; shadows: bool;
+    grading: KiranColorGrading; told;
 }
 
 # A mesh that is to be drawn, whether it throws no shadow, and the how-many-th it is; and what is worked out for it:
@@ -65,7 +66,7 @@ fn kiran_soorat_init(r: *KiranSooratRenderer): i64 {
     r.meshes = vec_with_capacity_a(al, 0);
     r.lights = vec_with_capacity_a(al, 0);
     r.shadows = true;
-    r.exposure = 1.0;
+    kiran_grading_init(_kiran_soorat_grading(r));
     kiran_render_config_init(_kiran_soorat_config(r));
     _kiran_soorat_blue(r);
     if (r.sprites != 0 && r.meshes != 0 && r.lights != 0) { return 1; }
@@ -95,6 +96,26 @@ fn _kiran_soorat_forget(r: *KiranSooratRenderer): i64 {
     if (r.lights != 0) { vec_truncate(r.lights, 0); }
     r.shapes = 0;
     return 0;
+}
+
+# How the picture of this frame looks. Of that a graphics card shows the exposure.
+#
+# UPSTREAM(L56) — soorat's last step knows an exposure and none of the others.
+#must_use
+fn _kiran_soorat_grading(r: *KiranSooratRenderer): *KiranColorGrading {
+    var at = r;
+    return at + offsetof(KiranSooratRenderer, grading);
+}
+# Says once that a card doesn't show all of it.
+fn _kiran_soorat_plain(r: *KiranSooratRenderer): i64 {
+    if (r.told == 1 || _kiran_grading_plain(_kiran_soorat_grading(r)) == 1) { return 0; }
+    r.told = 1;
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::render", "of a colour grading only the exposure is shown on the screen so far");
+    _kiran_event_end(&e);
+    #endif
+    return 1;
 }
 
 # What it was started with.
@@ -203,6 +224,7 @@ impl KiranRenderer for KiranSooratRenderer {
         self.ambient.red = 0.0;
         self.ambient.green = 0.0;
         self.ambient.blue = 0.0;
+        kiran_grading_init(_kiran_soorat_grading(self));
         self.in_frame = 1;
         return Ok(0);
     }
@@ -232,6 +254,10 @@ impl KiranRenderer for KiranSooratRenderer {
             }
             KiranDrawAmbient(x) => { self.ambient = *x; }
             KiranDrawGizmos(x) => { self.shapes = x.shapes; }
+            KiranDrawGrading(x) => {
+                self.grading = *x;
+                _kiran_soorat_plain(self);
+            }
         }
         if (right == 0) { return _kiran_fail_memory(err); }
         return Ok(0);

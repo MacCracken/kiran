@@ -42,6 +42,13 @@ picture = { source = "coin.png", size = [32, 32] }
 name = "Eye"
 position = [0, 2, 6]
 camera = { fov = 60, near = 0.1, far = 500 }
+grading = { exposure = -0.5 }                      # half a stop darker; saturation, contrast and others aren't seen yet
+
+[[entities]]
+name = "Old map"
+position = [60, 20, 0]
+filters = ["grayscale", { blur = 2 }, { brightness = 0.1 }]    # in this order, and before what is a table
+picture = { source = "map.png" }
 
 [[entities]]
 name = "Screen"
@@ -55,7 +62,7 @@ All of these can be in a prefab as well, for every entity that names it: `docs/e
 
 ## In a game
 
-A game lists `lib/soorat-gpu-gltf.cyr`, `kiran-models.cyr` and `kiran-rendering.cyr` behind the core. [`tests/graphics/consumer.cyr`](../../tests/graphics/consumer.cyr) is a whole program.
+A game lists `lib/soorat-gpu-gltf.cyr`, `kiran-models.cyr` and `kiran-rendering.cyr` behind the core, and for filters `lib/ranga.cyr` and `kiran-images.cyr` between the two. [`tests/graphics/consumer.cyr`](../../tests/graphics/consumer.cyr) is a whole program.
 
 ```
 kiran_stage_start(world, &err)?;                                   # before levels are spawned
@@ -72,6 +79,9 @@ kiran_soorat_save(&r, "picture.png", &err)?;
 - **Smooth edges** cost four times as many points: `kiran_soorat_smooth(&r, 0, &err)` does without.
 - **The sky and the light from all sides**: `kiran_stage_sky(stage, red, green, blue)`, and `stage.ambient`.
 - **A camera of the game's**: a `KiranCamera` as a resource goes before those of entities. `kiran_stage_see_all` finds one that sees everything.
+- **How the picture looks**: a `KiranColorGrading` on the camera's entity, or as a resource for all cameras.
+- **Filters**: `kiran_images_start` in the place of `kiran_stage_start`. The filters are `brightness`, `contrast`, `saturation`, `hue_shift`, `grayscale`, `invert`, `blur`, `sharpen` (with a `radius`), `vignette` and `vibrance`. A picture is filtered when it is first shown, which can take a moment: show it once while the game loads.
+- **How bright a frame is**: `kiran_soorat_pixels`, `kiran_pixels_of`, `kiran_histogram_of` and `kiran_histogram_average` ([`tones.cyr`](../../src/tones.cyr) shows how).
 - **Things of the game's own**: `kiran_stage_begin` in the place of `kiran_stage_draw` leaves the frame open. Add what you like with `r.renderer_submit(KiranDrawMesh(m), &err)`, and end it with `r.renderer_end(&err)`. What the numbers in a `KiranMesh` or a `KiranSprite` mean is on the shelf: `kiran_shelf_add_mesh`, `kiran_shelf_surface_like`, `kiran_shelf_picture`.
 - **Who can't be shown** is in the log, once for each file, when it is compiled with `-D KIRAN_LOGGING`.
 

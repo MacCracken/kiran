@@ -238,7 +238,47 @@ fn _kiran_looks_camera_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError)
     return 0;
 }
 
-# Lets the entities of levels look like what the levels say of them from now on: `model`, `picture` and `camera`.
+# The same for the `grading` of what its camera sees.
+fn _kiran_looks_grading(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_looks_said(one.def, KIRAN_SCENE_GRADING);
+    if (d == 0) {
+        kiran_remove<KiranColorGrading>(w, one.entity, _kiran_as<KiranColorGrading>(0));
+        return 0;
+    }
+    var g: KiranColorGrading;
+    var now: *KiranColorGrading = kiran_get<KiranColorGrading>(w, one.entity);
+    kiran_grading_init(&g);
+    if (now != 0) { g = *now; }
+    g.exposure = _kiran_word_number(d, 0, 0, g.exposure);
+    g.hue_shift = _kiran_word_number(d, 1, 1, g.hue_shift);
+    g.saturation = _kiran_word_number(d, 2, 2, g.saturation);
+    g.vibrance = _kiran_word_number(d, 3, 3, g.vibrance);
+    g.brightness = _kiran_word_number(d, 4, 4, g.brightness);
+    g.contrast = _kiran_word_number(d, 5, 5, g.contrast);
+    g.vignette = _kiran_word_number(d, 6, 6, g.vignette);
+    var t, v = kiran_set(w, one.entity, &g, err);
+    if (t == Ok) { return 0; }
+    return v;
+}
+# And what it is by now.
+fn _kiran_looks_grading_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var g: *KiranColorGrading = kiran_get<KiranColorGrading>(w, one.entity);
+    one.def.words[KIRAN_SCENE_GRADING - _KIRAN_SCENE_WORD] = 0;
+    if (g == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_looks_record(one, KIRAN_SCENE_GRADING);
+    if (d == 0) { return _kiran_looks_no_memory(err); }
+    _kiran_word_say(d, 0, 0, g.exposure, 0.0);
+    _kiran_word_say(d, 1, 1, g.hue_shift, 0.0);
+    _kiran_word_say(d, 2, 2, g.saturation, 1.0);
+    _kiran_word_say(d, 3, 3, g.vibrance, 0.0);
+    _kiran_word_say(d, 4, 4, g.brightness, 0.0);
+    _kiran_word_say(d, 5, 5, g.contrast, 1.0);
+    _kiran_word_say(d, 6, 6, g.vignette, 0.0);
+    return 0;
+}
+
+# Lets the entities of levels look like what the levels say of them from now on: `model`, `picture`, `camera` and
+# `grading`.
 # Their `light` and `material` the core has already. Whoever draws calls it (kiran_stage_start); a program without a
 # screen that wants to know what somebody looks like can as well. `Ok`, or `Err` without memory.
 fn kiran_looks_start(w: *KiranWorld, err: *KiranError): Result {
@@ -248,5 +288,7 @@ fn kiran_looks_start(w: *KiranWorld, err: *KiranError): Result {
     kiran_scene_handle_saving(w, KIRAN_SCENE_PICTURE, &_kiran_looks_picture_saved, err)?;
     kiran_scene_handle(w, KIRAN_SCENE_CAMERA, &_kiran_looks_camera, err)?;
     kiran_scene_handle_saving(w, KIRAN_SCENE_CAMERA, &_kiran_looks_camera_saved, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_GRADING, &_kiran_looks_grading, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_GRADING, &_kiran_looks_grading_saved, err)?;
     return Ok(0);
 }

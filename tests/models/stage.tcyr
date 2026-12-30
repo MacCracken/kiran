@@ -162,6 +162,15 @@ fn test_cameras() {
     # Turned by a quarter to the left it looks along -x.
     assert(k.target.x < k.position.x && like(k.target.y, 2.0) == 1 && like(k.target.z, 3.0) == 1, "along its -z");
     assert(like(k.fov_y, 1.5707963267948966) == 1 && k.near == 0.5 && k.far == 20.0 && k.up.y == 1.0, "with its lens");
+    # By a third of that it looks half to the left.
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 30.0);
+    kiran_transform_turn(kiran_get<KiranTransform>(world, e), &q);
+    show();
+    k = as_camera(0);
+    var aside: f64 = f32_to(k.target.x) - 1.0;
+    var ahead: f64 = f32_to(k.target.z) - 3.0;
+    assert(aside < 0.0 && ahead < 0.0 && f64_abs(aside / ahead - 0.5773502691896258) < 0.0001, "or aslant");
     var other = spawn(1, 9.0, 0.0, 0.0, 0.0);
     t, v = kiran_set(world, other, &c, err);
     show();
@@ -471,6 +480,48 @@ fn test_box() {
     assert(_kiran_stage_box(&m, &low, &high, &box) == 0, "and none for what is nowhere");
 }
 
+# What grading a renderer is told of, or 0.
+fn as_grading(i): *KiranColorGrading {
+    match *kiran_null_renderer_draw(told, i) {
+        KiranDrawGrading(x) => { return x; }
+        _ => { }
+    }
+    return _kiran_as<KiranColorGrading>(0);
+}
+# Whose look a picture has.
+fn test_grading() {
+    test_group("how the picture looks");
+    var right = new_world();
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    assert(right == 1 && show() == 4, "when nobody says it, it isn't told");
+    g.exposure = 1.0;
+    var t, v = kiran_set_resource(world, &g, err);
+    assert(t == Ok && show() == 5 && kind(1) == 9 && as_grading(1).exposure == 1.0, "that of the world");
+    var c: KiranView;
+    kiran_view_init(&c);
+    var a = spawn(1, 1.0, 0.0, 0.0, 0.0);
+    t, v = kiran_set(world, a, &c, err);
+    show();
+    assert(as_grading(1).exposure == 1.0, "a camera that has none has it too");
+    g.exposure = 2.0;
+    t, v = kiran_set(world, a, &g, err);
+    show();
+    assert(as_grading(1).exposure == 2.0, "its own goes before");
+    var b = spawn(1, 2.0, 0.0, 0.0, 0.0);
+    g.exposure = 3.0;
+    t, v = kiran_set(world, b, &c, err);
+    t, v = kiran_set(world, b, &g, err);
+    kiran_get<KiranView>(world, a).on = false;
+    show();
+    assert(as_grading(1).exposure == 3.0, "that of the camera that is on");
+    var own: KiranCamera;
+    kiran_camera_init(&own);
+    t, v = kiran_set_resource(world, &own, err);
+    show();
+    assert(as_grading(1).exposure == 1.0, "and the game's camera has the world's");
+}
+
 # Many surfaces in a frame, and places that others have left.
 fn test_shelf() {
     test_group("the shelf");
@@ -631,6 +682,7 @@ fn main(): i64 {
     test_own();
     test_cut();
     test_box();
+    test_grading();
     test_shelf();
     test_all();
     test_memory();

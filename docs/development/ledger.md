@@ -29,7 +29,7 @@
 | 7.3, done | 11 of 11 | 19 of 19 |  |  |  |
 | 7.4, done | 5 of 5 | 9 of 9 |  |  |  |
 | 8.1, done | 19 of 19 | 12 of 12 |  |  |  |
-| 8.2 | 0 of 2 | 0 of 21 |  |  |  |
+| 8.2, done | 2 of 2 | 21 of 21 |  |  |  |
 | 9.1 | 0 of 61 | 0 of 80 |  |  |  |
 | 9.2 | 0 of 33 | 0 of 27 |  |  |  |
 | 9.3 | 0 of 8 | 0 of 12 |  |  |  |
@@ -38,7 +38,7 @@
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 67 of 119 | 0 of 8 |  |
-| **All** | 579 of 751 | 643 of 897 | 67 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 581 of 751 | 664 of 897 | 67 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -273,8 +273,8 @@
 | `src/gpu.rs` | `soorat_renderer_config` | 8.1 | `tests/rendering/soorat.tcyr:127` |
 | `src/gpu.rs` | `soorat_renderer_shutdown_reinit` | 8.1 | `tests/rendering/soorat.tcyr:44` |
 | `src/gpu.rs` | `soorat_renderer_camera_persists_across_frames` | 8.1 | `tests/rendering/soorat.tcyr:113` |
-| `src/gpu.rs` | `exposure_scales_pixels` | 8.2 |  |
-| `src/gpu.rs` | `doc 152` | 8.2 |  |
+| `src/gpu.rs` | `exposure_scales_pixels` | 8.2 | `tests/images/tones.tcyr:44` |
+| `src/gpu.rs` | `doc 152` | 8.2 | `tests/images/filters.tcyr:80` |
 | `src/input.rs` | `key_press_release` | 5.1 | `tests/input.tcyr:49` |
 | `src/input.rs` | `key_not_pressed` | 5.1 | `tests/input.tcyr:49` |
 | `src/input.rs` | `mouse_moved` | 5.1 | `tests/input.tcyr:101` |
@@ -1026,16 +1026,16 @@
 | `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
 | `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
 | `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:152` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:165` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:165` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:178` |
 | `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
 | `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
 | `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:181` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:192` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:194` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:205` |
 | `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
 | `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
@@ -1141,38 +1141,38 @@
 | `src/gizmos.rs` | `Gizmos::len` | 5.3 | `src/gizmos.cyr:54` |
 | `src/gizmos.rs` | `Gizmos::is_empty` | 5.3 | `src/gizmos.cyr:54` |
 | `src/gizmos.rs` | `Gizmos::clear` | 5.3 | `src/gizmos.cyr:67` |
-| `src/gpu.rs` | `TextureFilter` | 8.2 |  |
-| `src/gpu.rs` | `TextureFilter::json` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor::default` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor::json` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor::new` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor::push` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor::len` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor::is_empty` | 8.2 |  |
-| `src/gpu.rs` | `TextureProcessor::apply` | 8.2 |  |
-| `src/gpu.rs` | `ColorGrading` | 8.2 |  |
-| `src/gpu.rs` | `ColorGrading::json` | 8.2 |  |
-| `src/gpu.rs` | `ColorGrading::default` | 8.2 |  |
-| `src/gpu.rs` | `ColorGrading::neutral` | 8.2 |  |
-| `src/gpu.rs` | `ColorGrading::apply` | 8.2 |  |
-| `src/gpu.rs` | `ColorGrading::is_neutral` | 8.2 |  |
-| `src/gpu.rs` | `FrameHistogram` | 8.2 |  |
-| `src/gpu.rs` | `FrameHistogram::from_buffer` | 8.2 |  |
-| `src/gpu.rs` | `FrameHistogram::average_luminance` | 8.2 |  |
-| `src/gpu.rs` | `FrameHistogram::is_underexposed` | 8.2 |  |
-| `src/gpu.rs` | `FrameHistogram::is_overexposed` | 8.2 |  |
+| `src/gpu.rs` | `TextureFilter` | 8.2 | `src/filters.cyr:20` |
+| `src/gpu.rs` | `TextureFilter::json` | 8.2 | `src/filters.cyr:20` |
+| `src/gpu.rs` | `TextureProcessor` | 8.2 | `src/filters.cyr:44` |
+| `src/gpu.rs` | `TextureProcessor::default` | 8.2 | `src/filters.cyr:52` |
+| `src/gpu.rs` | `TextureProcessor::json` | 8.2 | `src/filters.cyr:172` |
+| `src/gpu.rs` | `TextureProcessor::new` | 8.2 | `src/filters.cyr:52` |
+| `src/gpu.rs` | `TextureProcessor::push` | 8.2 | `src/filters.cyr:133` |
+| `src/gpu.rs` | `TextureProcessor::len` | 8.2 | `src/filters.cyr:158` |
+| `src/gpu.rs` | `TextureProcessor::is_empty` | 8.2 | `src/filters.cyr:161` |
+| `src/gpu.rs` | `TextureProcessor::apply` | 8.2 | `src/filters.cyr:268` |
+| `src/gpu.rs` | `ColorGrading` | 8.2 | `src/grading.cyr:14` |
+| `src/gpu.rs` | `ColorGrading::json` | 8.2 | `src/grading.cyr:14` |
+| `src/gpu.rs` | `ColorGrading::default` | 8.2 | `src/grading.cyr:27` |
+| `src/gpu.rs` | `ColorGrading::neutral` | 8.2 | `src/grading.cyr:27` |
+| `src/gpu.rs` | `ColorGrading::apply` | 8.2 | `src/tones.cyr:26` |
+| `src/gpu.rs` | `ColorGrading::is_neutral` | 8.2 | `src/grading.cyr:49` |
+| `src/gpu.rs` | `FrameHistogram` | 8.2 | `src/tones.cyr:46` |
+| `src/gpu.rs` | `FrameHistogram::from_buffer` | 8.2 | `src/tones.cyr:62` |
+| `src/gpu.rs` | `FrameHistogram::average_luminance` | 8.2 | `src/tones.cyr:80` |
+| `src/gpu.rs` | `FrameHistogram::is_underexposed` | 8.2 | `src/tones.cyr:95` |
+| `src/gpu.rs` | `FrameHistogram::is_overexposed` | 8.2 | `src/tones.cyr:99` |
 | `src/gpu.rs` | `SooratRenderer` | 8.1 | `src/soorat.cyr:41` |
-| `src/gpu.rs` | `SooratRenderer::new` | 8.1 | `src/soorat.cyr:59` |
-| `src/gpu.rs` | `SooratRenderer::clear_color` | 8.1 | `src/soorat.cyr:111` |
-| `src/gpu.rs` | `SooratRenderer::sprite_count` | 8.1 | `src/soorat.cyr:118` |
-| `src/gpu.rs` | `SooratRenderer::frame_count` | 8.1 | `src/soorat.cyr:126` |
-| `src/gpu.rs` | `SooratRenderer::camera` | 8.1 | `src/soorat.cyr:130` |
-| `src/gpu.rs` | `SooratRenderer::sprite_batch` | 8.1 | `src/soorat.cyr:122` |
-| `src/gpu.rs` | `SooratRenderer::mesh_queue` | 8.1 | `src/soorat.cyr:142` |
-| `src/gpu.rs` | `SooratRenderer::mesh_count` | 8.1 | `src/soorat.cyr:138` |
-| `src/gpu.rs` | `SooratRenderer::config` | 8.1 | `src/soorat.cyr:101` |
-| `src/gpu.rs` | `SooratRenderer::default` | 8.1 | `src/soorat.cyr:59` |
+| `src/gpu.rs` | `SooratRenderer::new` | 8.1 | `src/soorat.cyr:60` |
+| `src/gpu.rs` | `SooratRenderer::clear_color` | 8.1 | `src/soorat.cyr:132` |
+| `src/gpu.rs` | `SooratRenderer::sprite_count` | 8.1 | `src/soorat.cyr:139` |
+| `src/gpu.rs` | `SooratRenderer::frame_count` | 8.1 | `src/soorat.cyr:147` |
+| `src/gpu.rs` | `SooratRenderer::camera` | 8.1 | `src/soorat.cyr:151` |
+| `src/gpu.rs` | `SooratRenderer::sprite_batch` | 8.1 | `src/soorat.cyr:143` |
+| `src/gpu.rs` | `SooratRenderer::mesh_queue` | 8.1 | `src/soorat.cyr:163` |
+| `src/gpu.rs` | `SooratRenderer::mesh_count` | 8.1 | `src/soorat.cyr:159` |
+| `src/gpu.rs` | `SooratRenderer::config` | 8.1 | `src/soorat.cyr:122` |
+| `src/gpu.rs` | `SooratRenderer::default` | 8.1 | `src/soorat.cyr:60` |
 | `src/input.rs` | `KeyCode` | 5.1 | `src/input.cyr:19` |
 | `src/input.rs` | `KeyCode::json` | 5.1 | `src/input.cyr:19` |
 | `src/input.rs` | `MouseButton` | 5.1 | `src/input.cyr:48` |
@@ -1533,16 +1533,16 @@
 | `src/render.rs` | `MeshDesc` | 5.2 | `src/render.cyr:36` |
 | `src/render.rs` | `MeshDesc::json` | 5.2 | `src/render.cyr:36` |
 | `src/render.rs` | `DrawCommand` | 5.2 | `src/render.cyr:55` |
-| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:82` |
-| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:85` |
-| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:88` |
-| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:91` |
-| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:94` |
-| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:97` |
-| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:103` |
-| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:107` |
-| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:107` |
-| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:117` |
+| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:84` |
+| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:87` |
+| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:90` |
+| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:93` |
+| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:96` |
+| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:99` |
+| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:105` |
+| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:109` |
+| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:109` |
+| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:119` |
 | `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:83` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
 | `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:69` |
@@ -1573,7 +1573,7 @@
 | `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:31` |
 | `src/scene.rs` | `Material::json` | 4.2 | `src/scene.cyr:31` |
 | `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:112` |
-| `src/scene.rs` | `Material::to_material_uniforms` | 8.1 | `src/soorat.cyr:149` |
+| `src/scene.rs` | `Material::to_material_uniforms` | 8.1 | `src/soorat.cyr:170` |
 | `src/scene.rs` | `set_parent` | 4.1 | `src/hierarchy.cyr:93` |
 | `src/scene.rs` | `despawn_recursive` | 4.1 | `src/hierarchy.cyr:136` |
 | `src/scene.rs` | `remove_parent` | 4.1 | `src/hierarchy.cyr:116` |

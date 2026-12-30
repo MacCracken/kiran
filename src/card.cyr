@@ -212,7 +212,7 @@ fn kiran_soorat_close(r: *KiranSooratRenderer): i64 {
         fl_free(vec_get(c.meshes, i));
     }
     for (var i = 0; i < c.image_room; i += 1) {
-        var g = load64(c.image_groups + 8 * i);
+        var g = load64(c.image_groups + 16 * i);
         if (g != 0) { gpu_bind_group_release(ctx, g); }
     }
     fl_free(c.image_groups);
@@ -285,14 +285,34 @@ fn _kiran_card_mesh(c: *KiranCard, q: *KiranQueued): i64 {
     return m.mesh;
 }
 
-# Puts the picture with this number on the card, if it isn't there. Returns 1, or 0 when there is none, or the card
-# refuses it.
+# What the card has for the picture with this number besides soorat's own: what the mesh pipeline takes for it, or 0,
+# and behind it which version of the picture is there. Returns where that is, or 0 without memory.
+fn _kiran_card_slot(c: *KiranCard, id): i64 {
+    if (id > c.image_room) {
+        var room = 2 * id + 16;
+        var p = fl_alloc(16 * room);
+        if (p == 0) { return 0; }
+        memset(p, 0, 16 * room);
+        if (c.image_room > 0) { memcpy(p, c.image_groups, 16 * c.image_room); }
+        fl_free(c.image_groups);
+        c.image_groups = p;
+        c.image_room = room;
+    }
+    return c.image_groups + 16 * (id - 1);
+}
+# Puts the picture with this number on the card, if it isn't there as it is by now. Returns 1, or 0 when there is
+# none, or the card refuses it.
 fn _kiran_card_image(c: *KiranCard, id): i64 {
-    if (SrTextureCache_contains(c.images, id) == 1) { return 1; }
     var p: *KiranShelfPicture = kiran_shelf_pixels(c.shelf, id);
     if (p == 0) { return 0; }
+    var at = _kiran_card_slot(c, id);
+    if (at == 0) { return 0; }
+    if (SrTextureCache_contains(c.images, id) == 1 && load64(at + 8) == p.version) { return 1; }
     var t, v = SrTexture_from_rgba(c.ctx, p.pixels, 4 * p.width * p.height, p.width, p.height);
     if (is_ok(t) == 0) { return 0; }
+    if (load64(at) != 0) { gpu_bind_group_release(c.ctx, load64(at)); }
+    store64(at, 0);
+    store64(at + 8, p.version);
     var u, layout = SrSpritePipeline_texture_bind_group_layout(c.sprite_pipe);
     return SrTextureCache_insert(c.images, c.ctx, id, v, layout) == 0;
 }
@@ -300,17 +320,7 @@ fn _kiran_card_image(c: *KiranCard, id): i64 {
 fn _kiran_card_group(c: *KiranCard, id): i64 {
     var none = load64(c.white + offsetof(SrMaterial, bind_group));
     if (id < 1 || _kiran_card_image(c, id) == 0) { return none; }
-    if (id > c.image_room) {
-        var room = 2 * id + 16;
-        var p = fl_alloc(8 * room);
-        if (p == 0) { return none; }
-        memset(p, 0, 8 * room);
-        if (c.image_room > 0) { memcpy(p, c.image_groups, 8 * c.image_room); }
-        fl_free(c.image_groups);
-        c.image_groups = p;
-        c.image_room = room;
-    }
-    var at = c.image_groups + 8 * (id - 1);
+    var at = _kiran_card_slot(c, id);
     if (load64(at) == 0) {
         var t, layout = SrMeshPipeline_material_bind_group_layout(c.mesh_pipe);
         store64(at, SrTexture_bind_group(SrTextureCache_get(c.images, id), c.ctx, layout));
@@ -700,28 +710,36 @@ fn _kiran_card_more_shadows(c: *KiranCard, list: *i64, n): i64 {
 # says.
 const _KIRAN_SOORAT_BRIGHT = 0.6;
 
-# How much light of one colour it takes behind everything, so that after the last step it is just `y`, from 0 to 1.
+# How much light of one colour it takes behind everything, so that after the last step it is just `y`, from 0 to 1,
+# when no grading makes the whole picture brighter or darker.
 #must_use
-fn _kiran_card_behind(y: f64, exposure: f64): f64 {
+fn _kiran_card_behind(y: f64): f64 {
     if ((y > 0.0) == false) { return 0.0; }
     if (y > 1.0) { y = 1.0; }
-    if ((exposure > 0.0) == false) { return 0.0; }
     # The curve is y = x (2.51 x + 0.03) / (x (2.43 x + 0.59) + 0.14).
     var a: f64 = 2.43 * y - 2.51;
     var b: f64 = 0.59 * y - 0.03;
     var root: f64 = f64_sqrt(b * b - 4.0 * a * 0.14 * y);
-    return (f64_neg(b) - root) / (2.0 * a) / (exposure * _KIRAN_SOORAT_BRIGHT);
+    return (f64_neg(b) - root) / (2.0 * a) / _KIRAN_SOORAT_BRIGHT;
+}
+
+# By how much a grading multiplies all the light: twice for each stop, as with a camera. Past 24 stops there is
+# nothing left to be seen.
+#must_use
+fn _kiran_card_stops(g: *KiranColorGrading): f64 {
+    if (_kiran_grading_does(g.exposure, 0.0) == 0) { return 1.0; }
+    return ganita_f64_pow(2.0, f64_max(f64_min(f32_to(g.exposure), 24.0), -24.0));
 }
 
 # Begins to draw into the picture of the models. With `clear` it is that colour first, and nothing is near.
-fn _kiran_card_begin(c: *KiranCard, clear: *KiranColor, exposure: f64): i64 {
+fn _kiran_card_begin(c: *KiranCard, clear: *KiranColor): i64 {
     gpu_pass_desc_reset(c.pass);
     var color: f64[4];
     var how = GPU_LOAD_LOAD;
     if (clear != 0) {
-        color[0] = _kiran_card_behind(f32_to(clear.red), exposure);
-        color[1] = _kiran_card_behind(f32_to(clear.green), exposure);
-        color[2] = _kiran_card_behind(f32_to(clear.blue), exposure);
+        color[0] = _kiran_card_behind(f32_to(clear.red));
+        color[1] = _kiran_card_behind(f32_to(clear.green));
+        color[2] = _kiran_card_behind(f32_to(clear.blue));
         color[3] = f32_to(clear.solid);
         how = GPU_LOAD_CLEAR;
     }
@@ -747,7 +765,7 @@ fn _kiran_card_models(r: *KiranSooratRenderer, c: *KiranCard): i64 {
     var bad = 0;
     var clear: *KiranColor = kiran_soorat_clear_color(r);
     while (clear != 0 || i < vec_len(c.order)) {
-        var pass = _kiran_card_begin(c, clear, f32_to(r.exposure));
+        var pass = _kiran_card_begin(c, clear);
         clear = _kiran_as<KiranColor>(0);
         if (pass == 0) { return 0; }
         for (var k = 0; k < _KIRAN_SOORAT_SETS && i < vec_len(c.order); k += 1) {
@@ -922,7 +940,8 @@ fn _kiran_card_draw(r: *KiranSooratRenderer, err: *KiranError): Result {
     var right = c.around != 0 && _kiran_card_shadows(r, c, sun) == 1 && _kiran_card_models(r, c) == 1;
     if (right == 1) {
         var last: SrPostProcessUniforms;
-        var bright: f64 = f32_to(r.exposure) * _KIRAN_SOORAT_BRIGHT;
+        var stops: f64 = _kiran_card_stops(_kiran_soorat_grading(r));
+        var bright: f64 = stops * _KIRAN_SOORAT_BRIGHT;
         SrPostProcessUniforms_new(_kiran_f32_bits(f32_from(bright)), SR_TONE_MAP_MODE_ACES_FILMIC, &last);
         right = SrPostProcessPipeline_update_uniforms(c.post, c.ctx, &last) == 0;
         right = right & (SrPostProcessPipeline_render(c.post, c.ctx, target) == 0);
@@ -937,6 +956,19 @@ fn _kiran_card_draw(r: *KiranSooratRenderer, err: *KiranError): Result {
     return _kiran_card_refused(err);
 }
 
+# Copies the picture of the last frame into the memory at `out`: 4 bytes for each pixel, red, green, blue and how
+# solid, line by line from above; so many times as wide and high as the renderer was opened. Such a picture is what
+# kiran_pixels_of (tones.cyr) takes. `Err` without a card, or for a renderer that draws into a window.
+fn kiran_soorat_pixels(r: *KiranSooratRenderer, out, err: *KiranError): Result {
+    var c: *KiranCard = r.card;
+    if (c == 0 || c.target == 0) {
+        return _kiran_fail(err, KIRAN_ERR_RENDER, "there is no picture to read: the renderer has none of its own");
+    }
+    gpu_error_clear();
+    var bytes = 4 * c.width * c.height;
+    if (gpu_render_target_read(c.ctx, c.target, out, bytes) == 0) { return Ok(bytes); }
+    return _kiran_card_refused(err);
+}
 # Writes the picture of the last frame into a PNG file. `Err` without a card, for a renderer that draws into a window,
 # when the file can't be written, or without memory.
 fn kiran_soorat_save(r: *KiranSooratRenderer, path: cstring, err: *KiranError): Result {

@@ -60,12 +60,12 @@ struct KiranPhysicsDef {
 #
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
 # is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none, and so are the `words`: a
-# KiranWordDef for each KIRAN_SCENE_* from KIRAN_SCENE_ROOM on. `lent` has a bit for each word that an entity which was
-# spawned has from its prefab. `placed` is 1 when the file
-# gives a position. That is there twice, each rounded once from the decimal: as f64s for a body, and as f32s for
-# what is drawn (C5). `turned` is 1 when it gives a `turn`: an axis and degrees, for kiran_turn_set. `sized` is 1 when
-# it gives a `size`, how large along each axis. `lit` is 1 when it has a light. `up` is its parent, or 0. `first` is
-# its first child and `next` its next sibling, in the order of the file.
+# KiranWordDef for each KIRAN_SCENE_* from KIRAN_SCENE_ROOM on. `lent` has a bit for each word that an entity which
+# was spawned has from its prefab. `placed` is 1 when the file gives a position. That is there twice, each rounded
+# once from the decimal: as f64s for a body, and as f32s for what is drawn (C5). `turned` is 1 when it gives a `turn`:
+# an axis and degrees, for kiran_turn_set. `sized` is 1 when it gives a `size`, how large along each axis. `lit` is 1
+# when it has a light. `up` is its parent, or 0. `first` is its first child and `next` its next sibling, in the order
+# of the file.
 # rust src/scene.rs: EntityDef, PrefabDef
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
@@ -625,6 +625,10 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     if (d.sized == 1) { _kiran_put_numbers(w, "size", 3, 0, at + offsetof(KiranEntityDef, size)); }
     if (d.lit == 1) { _kiran_put_numbers(w, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity)); }
     if (vec_len(d.tags) > 0) { _kiran_put_texts(w, "tags", d.tags); }
+    var list_of = KIRAN_SCENE_FILTERS - _KIRAN_SCENE_WORD;
+    if (d.words[list_of] != 0 && (d.lent >> list_of & 1) == 0) {
+        _kiran_filters_put(w, _kiran_word_def(d.words[list_of]));
+    }
     if (d.material != 0) {
         var m: *KiranMaterial = d.material;
         at = m;
@@ -644,7 +648,7 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
         _kiran_put_flag(w, "looping", m.looping);
     }
     for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-        if (d.words[k] == 0 || (d.lent >> k & 1) == 1) { continue; }
+        if (d.words[k] == 0 || k == list_of || (d.lent >> k & 1) == 1) { continue; }
         _kiran_put_section(w, list, deep, _kiran_word_name(_KIRAN_SCENE_WORD + k));
         _kiran_word_put(w, _KIRAN_SCENE_WORD + k, _kiran_word_def(d.words[k]));
     }

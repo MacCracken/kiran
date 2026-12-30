@@ -6,7 +6,7 @@
 # Such a program has a function `mabda_main(table, card)` in the place of `main`, and is an object that is linked with mabda's C
 # starter and its graphics library, wgpu-native, as mabda's docs/stdlib-integration.md says; `cyrius build` alone can't do that. It
 # includes what it needs itself, but for the stdlib, which comes from [deps] in cyrius.cyml. With --own it gets hisab and kiran's
-# own sources in front as well: the core, the bundles `models` and `rendering`, and what they stand on.
+# own sources in front as well: the core, the bundles `models`, `images` and `rendering`, and what they stand on.
 #
 # Needed are gcc, objcopy, git and python3, and mabda beside this folder, or where $MABDA says, with its library: mabda's
 # deps/fetch-wgpu.sh gets it. The starter is that of the version that cyrius.cyml names.
@@ -39,8 +39,10 @@ print("object;")
 for leaf in dict.fromkeys(names("deps", "stdlib") + ["mmap", "dynlib", "sakshi", "tagged", "chrono", "thread_local", "assert"]):
     print(f'include "lib/{leaf}.cyr"')
 if sys.argv[2] == "1":
-    files = ["lib/hisab.cyr"] + names("lib", "modules") + ["lib/soorat-gpu-gltf.cyr"]
-    for f in files + names("lib.models", "modules") + names("lib.rendering", "modules") + ["lib/mabda-wlclient.cyr"]:
+    files = ["lib/hisab.cyr"] + names("lib", "modules") + ["lib/soorat-gpu-gltf.cyr", "lib/ranga.cyr"]
+    for part in ("lib.models", "lib.images", "lib.rendering"):
+        files += names(part, "modules")
+    for f in files + ["lib/mabda-wlclient.cyr"]:
         print(f'include "{f}"')
 print(f'include "{sys.argv[1]}"')
 PY

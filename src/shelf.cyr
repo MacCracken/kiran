@@ -11,8 +11,13 @@ struct KiranShelfMesh { vertices; vertex_count; indices; index_count; version; l
 
 # A picture: its pixels, `width` times `height`, each as red, green, blue and how solid it is in a byte, line by line
 # from above. `path` is its file, or 0 for one that came with a model. For one that can't be read `pixels` is 0. When
-# `through` is 1 there are some that aren't quite solid.
-struct KiranShelfPicture { path: Str; pixels; width; height; image; through; }
+# `through` is 1 there are some that aren't quite solid. Each time that its number has gone to another picture
+# `version` is one more. `own` is where its pixels are when they are the shelf's own.
+struct KiranShelfPicture { path: Str; pixels; width; height; image; through; version; own; }
+
+# A picture as filters have made it: of which one, by what list of filters, a KiranFilterSaid for each of `many`, its
+# number, and in which frame it was asked for last.
+struct KiranShelfChanged { of; said; many; id; round; }
 
 # A surface: a colour, how much of a metal it is, how rough, the number of the picture on it, or 0, and whether one
 # can see through it.
@@ -27,9 +32,13 @@ struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
 #
 # `places` finds the surfaces of a frame by what they are: `place_room` numbers, each with the frame that it is of,
 # `round`, in its upper half.
+#
+# `filter` is a function of the bundle for filters, or 0: for a world, the shelf, an entity and the number of its
+# picture it returns the number of the one to show, or 0 with the error (kiran_images_start). `changed` is a vec of
+# what came out of that, and `changed_bytes` how much memory that takes.
 struct KiranShelf {
     meshes; pictures; models; surfaces; surface_count; surface_room; fixed; simple: i64[5]; free;
-    places; place_room; round;
+    places; place_room; round; filter; changed; changed_bytes;
 }
 
 # Addresses as these.
@@ -41,6 +50,8 @@ fn _kiran_shelf_picture(p): *KiranShelfPicture { return p; }
 fn _kiran_shelf_surface(p): *KiranShelfSurface { return p; }
 #inline
 fn _kiran_shelf_model(p): *KiranShelfModel { return p; }
+#inline
+fn _kiran_shelf_changed(p): *KiranShelfChanged { return p; }
 
 # A resource.
 impl KiranComponent for KiranShelf {
@@ -57,7 +68,8 @@ fn kiran_shelf_init(s: *KiranShelf): i64 {
     s.meshes = vec_with_capacity_a(fl_allocator(), 0);
     s.pictures = vec_with_capacity_a(fl_allocator(), 0);
     s.models = vec_with_capacity_a(fl_allocator(), 0);
-    if (s.meshes != 0 && s.pictures != 0 && s.models != 0) { return 1; }
+    s.changed = vec_with_capacity_a(fl_allocator(), 0);
+    if (s.meshes != 0 && s.pictures != 0 && s.models != 0 && s.changed != 0) { return 1; }
     kiran_shelf_drop(s);
     return 0;
 }
@@ -72,10 +84,14 @@ fn kiran_shelf_drop(s: *KiranShelf): i64 {
     }
     for (var i = 0; s.pictures != 0 && i < vec_len(s.pictures); i += 1) {
         var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, i));
-        if (p.image != 0) { chitra_image_free(p.image); }
-        if (p.path != 0) { _kiran_text_free(p.path); }
+        _kiran_shelf_empty(p);
         fl_free(p);
     }
+    for (var i = 0; s.changed != 0 && i < vec_len(s.changed); i += 1) {
+        fl_free(_kiran_shelf_changed(vec_get(s.changed, i)).said);
+        fl_free(vec_get(s.changed, i));
+    }
+    if (s.changed != 0) { vec_free_a(al, s.changed); }
     for (var i = 0; s.meshes != 0 && i < vec_len(s.meshes); i += 1) { fl_free(vec_get(s.meshes, i)); }
     if (s.models != 0) { vec_free_a(al, s.models); }
     if (s.pictures != 0) { vec_free_a(al, s.pictures); }
@@ -83,6 +99,17 @@ fn kiran_shelf_drop(s: *KiranShelf): i64 {
     fl_free(s.surfaces);
     fl_free(s.places);
     return memset(s, 0, sizeof(KiranShelf));
+}
+
+# Takes from a picture's place what it has.
+fn _kiran_shelf_empty(p: *KiranShelfPicture): i64 {
+    if (p.image != 0) { chitra_image_free(p.image); }
+    if (p.path != 0) { _kiran_text_free(p.path); }
+    fl_free(p.own);
+    var version = p.version;
+    memset(p, 0, sizeof(KiranShelfPicture));
+    p.version = version + 1;
+    return 0;
 }
 
 # ── what a number means ────────────────────
@@ -227,6 +254,14 @@ fn _kiran_shelf_place(s: *KiranShelf, one: *KiranShelfSurface): i64 {
 const _KIRAN_PICTURE_MOST = 268435456;
 const _KIRAN_PICTURES_MOST = 1073741824;
 
+# Looks whether all of a picture is solid.
+fn _kiran_picture_look(p: *KiranShelfPicture): i64 {
+    p.through = 0;
+    for (var i = p.width * p.height - 1; i >= 0 && p.through == 0; i = i - 1) {
+        p.through = load8(p.pixels + 4 * i + 3) < 255;
+    }
+    return p.through;
+}
 # Puts a picture on it, from the bytes of a PNG, JPEG, BMP or GIF file, or from none, with this path or 0, and with at
 # most so many bytes of pixels. Returns its number, or 0 without memory. One that can't be read has a number as well,
 # and no pixels.
@@ -249,9 +284,7 @@ fn _kiran_shelf_add_picture(s: *KiranShelf, bytes, len, path: Str, most): i64 {
             p.pixels = chitra_image_pixels(p.image);
             p.width = chitra_image_width(p.image);
             p.height = chitra_image_height(p.image);
-            for (var i = p.width * p.height - 1; i >= 0 && p.through == 0; i = i - 1) {
-                p.through = load8(p.pixels + 4 * i + 3) < 255;
-            }
+            _kiran_picture_look(p);
         }
     }
     if (vec_push_a(fl_allocator(), s.pictures, p) >= 0) { return vec_len(s.pictures); }
@@ -259,6 +292,92 @@ fn _kiran_shelf_add_picture(s: *KiranShelf, bytes, len, path: Str, most): i64 {
     if (p.path != 0) { _kiran_text_free(p.path); }
     fl_free(p);
     return 0;
+}
+
+# How many bytes all that filters have made can have before what nobody shows any more goes.
+const _KIRAN_CHANGED_MOST = 134217728;
+
+# What filters have made of picture `of` by this list, or 0.
+#must_use
+fn _kiran_shelf_find_changed(s: *KiranShelf, of, said, many): *KiranShelfChanged {
+    for (var i = 0; i < vec_len(s.changed); i += 1) {
+        var c: *KiranShelfChanged = _kiran_shelf_changed(vec_get(s.changed, i));
+        if (c.of != of || c.many != many) { continue; }
+        if (memeq(c.said, said, many * sizeof(KiranFilterSaid)) == 1) { return c; }
+    }
+    return _kiran_shelf_changed(0);
+}
+# How many frames ago it was asked for.
+#must_use
+fn _kiran_changed_age(s: *KiranShelf, c: *KiranShelfChanged): i64 { return (s.round - c.round) & 0x7FFFFFFF; }
+# Lets go what nobody has shown for the longest time, until there is room for `more` bytes. What was shown in this
+# frame or the last one stays. Its place stays as well, for the next one.
+fn _kiran_shelf_make_room(s: *KiranShelf, more): i64 {
+    while (s.changed_bytes + more > _KIRAN_CHANGED_MOST) {
+        var oldest: *KiranShelfChanged = _kiran_shelf_changed(0);
+        for (var i = 0; i < vec_len(s.changed); i += 1) {
+            var c: *KiranShelfChanged = _kiran_shelf_changed(vec_get(s.changed, i));
+            if (c.id == 0 || _kiran_changed_age(s, c) < 2) { continue; }
+            if (oldest == 0 || _kiran_changed_age(s, c) > _kiran_changed_age(s, oldest)) { oldest = c; }
+        }
+        if (oldest == 0) { return 0; }
+        _kiran_shelf_let_go(s, oldest);
+    }
+    return 1;
+}
+# Lets one go.
+fn _kiran_shelf_let_go(s: *KiranShelf, c: *KiranShelfChanged): i64 {
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, c.id - 1));
+    s.changed_bytes = s.changed_bytes - 4 * p.width * p.height;
+    _kiran_shelf_empty(p);
+    fl_free(c.said);
+    # Its place keeps the number, for the next one.
+    c.said = 0;
+    c.many = -1;
+    c.round = s.round;
+    return 0;
+}
+# Puts a picture on the shelf that filters have made: `pixels`, in the memory of `fl_alloc`, which are the shelf's
+# from then on. Returns its number, or 0 without memory, and then they stay the caller's.
+#must_use
+fn _kiran_shelf_add_changed(s: *KiranShelf, of, said, many, pixels, width, height): i64 {
+    var bytes = many * sizeof(KiranFilterSaid);
+    var copy = fl_alloc(bytes + 8);
+    if (copy == 0) { return 0; }
+    memcpy(copy, said, bytes);
+    _kiran_shelf_make_room(s, 4 * width * height);
+    var c: *KiranShelfChanged = _kiran_shelf_changed(0);
+    for (var i = 0; i < vec_len(s.changed) && c == 0; i += 1) {
+        if (_kiran_shelf_changed(vec_get(s.changed, i)).many < 0) { c = _kiran_shelf_changed(vec_get(s.changed, i)); }
+    }
+    if (c == 0) {
+        c = _kiran_shelf_changed(fl_alloc(sizeof(KiranShelfChanged)));
+        if (c != 0) {
+            memset(c, 0, sizeof(KiranShelfChanged));
+            c.many = -1;
+            c.id = _kiran_shelf_add_picture(s, 0, 0, _kiran_as<Str>(0), 0);
+            if (c.id == 0 || vec_push_a(fl_allocator(), s.changed, c) < 0) {
+                fl_free(c);
+                c = _kiran_shelf_changed(0);
+            }
+        }
+        if (c == 0) {
+            fl_free(copy);
+            return 0;
+        }
+    }
+    c.of = of;
+    c.said = copy;
+    c.many = many;
+    c.round = s.round;
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, c.id - 1));
+    p.own = pixels;
+    p.pixels = pixels;
+    p.width = width;
+    p.height = height;
+    _kiran_picture_look(p);
+    s.changed_bytes = s.changed_bytes + 4 * width * height;
+    return c.id;
 }
 
 # Tells of a file that can't be used, once.

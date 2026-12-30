@@ -1,0 +1,186 @@
+# filters.fcyr — random lists of filters with numbers of any kind, on random pictures; as JSON with random damage; and
+# shown by entities that change their lists and hide, with too little memory at times. What must hold: how solid a
+# pixel is stays, the same list gives the same picture, a list that is written is read again as the same, whatever an
+# entity shows is on the shelf and is what its list makes of its picture, and no memory is left behind.
+
+const ROUNDS = 1200;
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var told: *KiranNullRenderer = 0;
+var wrong = 0;                                             # what must not be, and was
+var done = 0;                                              # filters that were applied
+var refused = 0;                                           # lists that couldn't be read
+var starved = 0;                                           # frames with too little memory
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number that a game would say, or any other one.
+fn amount(): f32 {
+    match below(12) {
+        0 => { return f32_from(F64_NAN); }
+        1 => { return f32_from(F64_INFINITY); }
+        2 => { return _kiran_f32_of(below(4294967296)); }
+        3 => { return f32_from(0.0 - f64_from(below(1000))); }
+        _ => { }
+    }
+    return f32_from(f64_from(below(4001)) / 1000.0 - 2.0);
+}
+# Adds a random filter to a list.
+fn grow(f: *KiranFilters): i64 {
+    var said: KiranFilterSaid;
+    memset(&said, 0, sizeof(KiranFilterSaid));
+    said.kind = 1 + below(10);
+    if (_kiran_filter_counts(said.kind) == 1 && said.kind != _KIRAN_FILTER_BLUR) { said.amount = amount(); }
+    if (said.kind == _KIRAN_FILTER_BLUR || said.kind == _KIRAN_FILTER_SHARPEN) { said.radius = below(5) * below(5); }
+    var t, v = _kiran_filters_put_in(f, &said, 1, err);
+    return t == Ok;
+}
+
+# Applies a list to a random picture, twice.
+fn picture(f: *KiranFilters): i64 {
+    var bytes: u8[400];
+    var width = 1 + below(10);
+    var height = 1 + below(10);
+    for (var i = 0; i < width * height; i += 1) { store32(&bytes + 4 * i, below(4294967296)); }
+    var bufs: i64[2];
+    for (var i = 0; i < 2; i += 1) {
+        var t, b = kiran_pixels_of(&bytes, width, height, err);
+        bufs[i] = b;
+        var u, v = kiran_filters_apply(f, b, err);
+        if (u == Err) { wrong = wrong + 1; }
+        done = done + f.count;
+    }
+    var a = pixel_buffer_data(bufs[0]);
+    if (memeq(a, pixel_buffer_data(bufs[1]), 4 * width * height) == 0) { wrong = wrong + 1; }
+    # Only what is blurred mixes how solid pixels are as well.
+    var blurs = 0;
+    for (var i = 0; i < f.count; i += 1) { blurs = blurs | (_kiran_filter_said(f.said, i).kind == _KIRAN_FILTER_BLUR); }
+    for (var i = 0; i < width * height && blurs == 0; i += 1) {
+        if (load8(a + 4 * i + 3) != load8(&bytes + 4 * i + 3)) { wrong = wrong + 1; }
+    }
+    pixel_buffer_free(bufs[0]);
+    return pixel_buffer_free(bufs[1]);
+}
+# Writes a list and reads it again, and once more with a byte of it that is another one.
+fn document(f: *KiranFilters): i64 {
+    var al = arena_allocator_growable(4096);
+    var t, text = kiran_filters_to_json(f, al, err);
+    var g: KiranFilters;
+    var u, v = kiran_filters_from_json(&g, _kiran_text_c(text), err);
+    if (u == Err || g.count != f.count) { wrong = wrong + 1; }
+    for (var i = 0; i < f.count && i < g.count; i += 1) {
+        var a: *KiranFilterSaid = _kiran_filter_said(f.said, i);
+        var b: *KiranFilterSaid = _kiran_filter_said(g.said, i);
+        var same = a.kind == b.kind && a.radius == b.radius;
+        # What is no number is written as null, and read as no number.
+        if (f64_is_finite(f32_to(a.amount)) == 1) { same = same & (a.amount == b.amount); }
+        if (same == 0) { wrong = wrong + 1; }
+    }
+    kiran_filters_drop(&g);
+    store8(str_data(text) + below(str_len(text)), 32 + below(95));
+    u, v = kiran_filters_from_json(&g, _kiran_text_c(text), err);
+    if (u == Err) { refused = refused + 1; }
+    kiran_filters_drop(&g);
+    return arena_free(allocator_state(al));
+}
+
+# Some entities with the same picture, for some frames.
+fn play(): i64 {
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    t, w = kiran_images_start(world, err);
+    var who: i64[4];
+    for (var k = 0; k < 4; k += 1) {
+        t, w = kiran_spawn(world, err);
+        who[k] = w;
+        var p: KiranPicture;
+        var f: KiranFilters;
+        kiran_filters_init(&f);
+        if (kiran_picture_init(&p, str_from("tests/models/holes.png")) == 0) { return 0; }
+        t, w = kiran_set(world, who[k], &p, err);
+        t, w = kiran_set(world, who[k], &f, err);
+    }
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    for (var frame = 0; frame < 12; frame += 1) {
+        var e = who[below(4)];
+        match below(4) {
+            0 => { kiran_filters_drop(kiran_get<KiranFilters>(world, e)); }
+            1 => { kiran_get<KiranPicture>(world, e).visible = below(2) == 1; }
+            2 => { shelf.changed_bytes = _KIRAN_CHANGED_MOST; }
+            _ => { grow(kiran_get<KiranFilters>(world, e)); }
+        }
+        if (below(4) == 0) { fl_fail_after(below(60)); }
+        var u, v = kiran_stage_draw(world, told, 64, 64, err);
+        fl_fail_after(-1);
+        if (u == Err) {
+            starved = starved + 1;
+            wrong = wrong + (v != KIRAN_ERR_OUT_OF_MEMORY);
+            continue;
+        }
+        var thing = 4;
+        for (var k = 0; k < 4; k += 1) {
+            if (kiran_get<KiranPicture>(world, who[k]).visible == false) { continue; }
+            match *kiran_null_renderer_draw(told, thing) {
+                KiranDrawSprite(s) => { wrong = wrong + (right_one(shelf, s.texture_id, who[k]) == 0); }
+                _ => { wrong = wrong + 1; }
+            }
+            thing = thing + 1;
+        }
+    }
+    kiran_world_free(world);
+    return 1;
+}
+# Whether this picture is what an entity's list makes of the first one.
+fn right_one(shelf: *KiranShelf, id, e): i64 {
+    var from: *KiranShelfPicture = kiran_shelf_pixels(shelf, 1);
+    var got: *KiranShelfPicture = kiran_shelf_pixels(shelf, id);
+    if (from == 0 || got == 0) { return 0; }
+    var t, buf = kiran_pixels_of(from.pixels, from.width, from.height, err);
+    var u, v = kiran_filters_apply(kiran_get<KiranFilters>(world, e), buf, err);
+    var same = memeq(pixel_buffer_data(buf), got.pixels, 4 * from.width * from.height);
+    pixel_buffer_free(buf);
+    return same;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    told = _kiran_as<KiranNullRenderer>(alloc(sizeof(KiranNullRenderer)));
+    kiran_null_renderer_init(told);
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    var t, v = told.renderer_start(&how, err);
+    var live = 0;
+    for (var i = 0; i < ROUNDS; i += 1) {
+        var f: KiranFilters;
+        kiran_filters_init(&f);
+        for (var k = below(5); k > 0; k = k - 1) { grow(&f); }
+        picture(&f);
+        document(&f);
+        kiran_filters_drop(&f);
+        if (i % 6 == 0) { play(); }
+        if (i == 60) { live = fl_live_count(); }
+        if (i > 60 && fl_live_count() != live) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "nothing that must not be");
+    assert(done > ROUNDS && refused > ROUNDS / 10 && starved > 0, "some of everything");
+    fmt_int(done);
+    print(" filters, ", 10);
+    fmt_int(refused);
+    print(" lists refused, ", 16);
+    fmt_int(starved);
+    println(" frames without memory");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

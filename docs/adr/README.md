@@ -41,5 +41,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [018](018-figures-that-speak.md) | Figures speak and animals call | Accepted |
 | [019](019-films-without-pictures.md) | Films go on and are heard, before there are pictures | Accepted |
 | [020](020-levels-that-are-seen.md) | kiran draws all that is visible | Accepted |
+| [021](021-how-a-picture-looks.md) | Colour grading and filters work by themselves | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

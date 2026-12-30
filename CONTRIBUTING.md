@@ -7,7 +7,7 @@ Kiran is being ported from Rust to Cyrius ([port plan](docs/development/kiran-po
 ```sh
 git clone https://github.com/MacCracken/kiran
 cd kiran
-cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,rendering  # vendors the pinned stdlib, hisab, impetus, pravash, raasta, dhvani, what makes sounds, soorat and mabda into lib/
+cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering  # vendors the pinned stdlib, hisab, impetus, pravash, raasta, dhvani, what makes sounds, soorat, mabda and ranga into lib/
 cyrius build src/main.cyr build/kiran
 cyrius test
 ```

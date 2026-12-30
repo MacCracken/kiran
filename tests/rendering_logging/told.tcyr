@@ -54,9 +54,20 @@ fn main(): i64 {
         + "error=it is no picture that can be read") == 1, "and which picture");
     t, v = kiran_stage_draw(world, &r, 64, 64, &err);
     assert(t == Ok && told == 3, "each once");
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    g.exposure = 1.0;
+    t, v = kiran_set_resource(world, &g, &err);
+    t, v = kiran_stage_draw(world, &r, 64, 64, &err);
+    assert(told == 3, "nothing of an exposure, which is shown");
+    kiran_resource_mut<KiranColorGrading>(world).contrast = 2.0;
+    t, v = kiran_stage_draw(world, &r, 64, 64, &err);
+    t, v = kiran_stage_draw(world, &r, 64, 64, &err);
+    assert(said(4, "kiran::render: of a colour grading only the exposure is shown on the screen so far") == 1,
+      "once that the rest isn't");
     kiran_world_free(world);
     t, v = r.renderer_stop(&err);
-    assert(t == Ok && said(4, "kiran::render: soorat renderer shut down") == 1, "and that it isn't ready any more");
+    assert(t == Ok && said(5, "kiran::render: soorat renderer shut down") == 1, "and that it isn't ready any more");
     kiran_soorat_drop(&r);
     return assert_summary();
 }

@@ -23,7 +23,7 @@ fn new_world(): i64 {
     high = 100;
     var t, w = kiran_world_new(err);
     world = _kiran_as<KiranWorld>(w);
-    t, w = kiran_stage_start(world, err);
+    t, w = kiran_images_start(world, err);
     stage = _kiran_as<KiranStage>(w);
     if (kiran_soorat_init(r) == 0) { return 0; }
     var c: KiranRenderConfig;
@@ -131,13 +131,24 @@ fn test_sky() {
         var off = pixel(50, 50, 0) - bytes[i];
         assert(right == 1 && off * off <= 1 && pixel(50, 50, 2) == 0 && pixel(199, 99, 1) == pixel(0, 0, 1),
           "each colour");
-        # Also when more light gets through.
-        r.exposure = 2.0;
-        right = right & draw();
-        off = pixel(50, 50, 0) - bytes[i];
-        assert(right == 1 && off * off <= 1, "at any exposure");
-        r.exposure = 1.0;
     }
+    # Of how a picture looks the exposure is there: a stop is twice the light. What is 0.5 after soorat's curve,
+    # y = x (2.51 x + 0.03) / (x (2.43 x + 0.59) + 0.14), comes from x = 0.356; half of that gives 0.264, and twice as
+    # much 0.722, which are 140.4 and 220.9 of 255 by the curve of sRGB.
+    kiran_stage_sky(stage, 0.5, 0.0, 0.0);
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    g.exposure = f32_from(-1.0);
+    var t, v = kiran_set_resource(world, &g, err);
+    right = right & draw();
+    var half = pixel(50, 50, 0);
+    assert(right == 1 && half >= 140 && half <= 141, "a stop less is half the light");
+    kiran_resource_mut<KiranColorGrading>(world).exposure = 1.0;
+    right = right & draw();
+    assert(right == 1 && pixel(50, 50, 0) >= 220 && pixel(50, 50, 0) <= 221, "and a stop more is twice the light");
+    kiran_resource_mut<KiranColorGrading>(world).exposure = f32_from(-20.0);
+    right = right & draw();
+    assert(right == 1 && pixel(50, 50, 0) == 0, "and twenty less is night");
 }
 
 # Two hundred boxes, each of a colour of its own: more than fit onto the card at a time.
@@ -393,6 +404,46 @@ fn figure_seen(): i64 {
     for (var i = 0; i < wide * high; i += 1) { n = n + (load32(pixels + 4 * i) != load32(pixels)); }
     return n;
 }
+# A picture with filters, on the card; and another list in the next frame.
+fn test_filters() {
+    test_group("filters");
+    var right = new_world();
+    var t, e = kiran_spawn(world, err);
+    var place: KiranTransform;
+    kiran_transform_init(&place);
+    kiran_transform_move(&place, 50.0, 40.0, 0.0);
+    var p: KiranPicture;
+    right = right & kiran_picture_init(&p, str_from("tests/models/red.png"));
+    var f: KiranFilters;
+    kiran_filters_init(&f);
+    var v = 0;
+    t, v = kiran_filters_add(&f, KiranFilterInvert(), err);
+    t, v = kiran_set(world, e, &place, err);
+    t, v = kiran_set(world, e, &p, err);
+    t, v = kiran_set(world, e, &f, err);
+    right = right & draw();
+    assert(right == 1 && pixel(52, 42, 0) == 0 && pixel(52, 42, 1) == 255 && pixel(52, 42, 2) == 255, "red is cyan");
+    # The one that nobody shows any more makes room for the next, which takes its number, and the card has to see it.
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    kiran_get<KiranPicture>(world, e).visible = false;
+    right = right & draw() & draw() & draw();
+    kiran_get<KiranPicture>(world, e).visible = true;
+    shelf.changed_bytes = _KIRAN_CHANGED_MOST;
+    t, v = kiran_filters_add(kiran_get<KiranFilters>(world, e), KiranFilterInvert(), err);
+    right = right & draw();
+    assert(right == 1 && vec_len(shelf.changed) == 1 && pixel(52, 42, 0) == 255 && pixel(52, 42, 1) == 0,
+      "inverted twice it is red");
+    # How bright that frame is: 32 red pixels of 76, and the sky.
+    var h: *KiranFrameHistogram = _kiran_as<KiranFrameHistogram>(alloc(sizeof(KiranFrameHistogram)));
+    var bytes = alloc(4 * wide * high);
+    t, v = kiran_soorat_pixels(r, bytes, err);
+    assert(t == Ok && memeq(bytes, pixels, 4 * wide * high) == 1, "the picture as it is");
+    var u, buf = kiran_pixels_of(bytes, wide, high, err);
+    u, v = kiran_histogram_of(h, buf, err);
+    pixel_buffer_free(buf);
+    assert(u == Ok && h.luminance[76] == 32.0 / 20000.0, "and how much of it is how bright");
+}
+
 # Somebody who moves, on the card.
 fn test_figure() {
     test_group("a figure that moves");
@@ -548,6 +599,7 @@ fn mabda_main(table, card): i64 {
     test_glass();
     test_leaves();
     test_flat();
+    test_filters();
     test_figure();
     test_sizes();
     test_long();

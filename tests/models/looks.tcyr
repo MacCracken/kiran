@@ -57,6 +57,50 @@ fn test_prefabs() {
     level("prefab = \"tree\"\n[[prefabs]]\nname = \"tree\"\n", 1);
     assert(kiran_get<KiranModel>(world, e) == 0, "and none at last");
 }
+# How the picture of a camera looks.
+fn test_grading() {
+    test_group("grading");
+    var right = new_world();
+    var e = level("camera = {}\ngrading = { exposure = -0.5, contrast = 1.2 }\n", 0);
+    var g: *KiranColorGrading = kiran_get<KiranColorGrading>(world, e);
+    assert(right == 1 && g != 0 && g.exposure == -0.5 && g.contrast == f32_from(1.2) && g.saturation == 1.0
+      && g.vignette == 0.0, "what it says, and else nothing");
+    assert(saves("[entities.camera]\n[entities.grading]\nexposure = -0.5\ncontrast = 1.2\n") == 1, "saved");
+    g.vignette = 0.5;
+    level("camera = {}\ngrading = { exposure = 2, hue_shift = 30, saturation = 0, vibrance = 0.5, "
+      + "brightness = 0.25 }\n", 1);
+    g = kiran_get<KiranColorGrading>(world, e);
+    assert(g.exposure == 2.0 && g.hue_shift == 30.0 && g.saturation == 0.0 && g.vibrance == 0.5 && g.brightness == 0.25
+      && g.vignette == 0.5, "what the game has made of it stays");
+    assert(saves("[entities.grading]\nexposure = 2.0\nhue_shift = 30.0\nsaturation = 0.0\nvibrance = 0.5\n"
+        + "brightness = 0.25\ncontrast = 1.2\nvignette = 0.5\n") == 1, "all of it");
+    level("camera = {}\n", 1);
+    assert(kiran_get<KiranColorGrading>(world, e) == 0, "gone");
+    # Each setting alone.
+    var names = "exposure, hue_shift, saturation, vibrance, brightness, contrast, vignette";
+    for (var k = 0; k < 7; k += 1) {
+        var p, n = _kiran_doc_word(names, k);
+        var says: u8[64];
+        var t: KiranText;
+        _kiran_text_begin(&t, &says, 64);
+        _kiran_text_cstr(&t, "camera = {}\ngrading = { ");
+        _kiran_text_bytes(&t, p, n);
+        _kiran_text_cstr(&t, " = 0.25 }\n");
+        right = new_world();
+        e = level(&says, 0);
+        var plain: KiranColorGrading;
+        kiran_grading_init(&plain);
+        var want: *f32 = _kiran_floats_of(&plain);
+        want[k] = 0.25;
+        _kiran_text_begin(&t, &says, 64);
+        _kiran_text_cstr(&t, "[entities.grading]\n");
+        _kiran_text_bytes(&t, p, n);
+        _kiran_text_cstr(&t, " = 0.25\n");
+        assert(right == 1 && memeq(kiran_get<KiranColorGrading>(world, e), &plain, sizeof(KiranColorGrading)) == 1
+          && saves(&says) == 1, "one alone");
+    }
+}
+
 # What a level hides.
 fn test_hidden() {
     test_group("hidden");
@@ -192,6 +236,7 @@ fn main(): i64 {
     test_memory();
     test_prefabs();
     test_hidden();
+    test_grading();
     return assert_summary();
 }
 

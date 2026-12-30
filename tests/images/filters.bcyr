@@ -1,0 +1,108 @@
+# filters.bcyr — what it takes to change a picture of 256 by 256 pixels, by each filter and by a grading that does all
+# that it can; to find out how bright it is; and a frame in which a hundred entities show pictures with filters that
+# are there already. A picture of 1024 by 1024 takes 16 times as long. 1.1.0 has no benchmark for this.
+
+const SIDE = 256;
+
+var err: *KiranError = 0;
+var buf = 0;
+var list: *KiranFilters = 0;
+var look: *KiranColorGrading = 0;
+var bright: *KiranFrameHistogram = 0;
+var told: *KiranNullRenderer = 0;
+var gallery: *KiranWorld = 0;
+
+# Applies the list.
+fn filter() {
+    var t, v = kiran_filters_apply(list, buf, err);
+    return t;
+}
+# Grades the picture.
+fn grade() {
+    var t, v = kiran_grading_apply(look, buf, err);
+    return t;
+}
+# Counts how bright it is, and how bright that is on average.
+fn count() {
+    var t, v = kiran_histogram_of(bright, buf, err);
+    return kiran_histogram_is_overexposed(bright);
+}
+# A frame of the gallery.
+fn frame() {
+    var t, v = kiran_stage_draw(gallery, told, 1280, 720, err);
+    return t;
+}
+# Runs one of them so many times.
+fn measure(name: cstring, what, times): i64 {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 10);
+    return bench_report(b);
+}
+# Measures one filter by its number.
+fn single(name: cstring, kind, amount: f32, radius, times): i64 {
+    kiran_filters_drop(list);
+    var said = KiranFilterSaid { kind, amount, radius };
+    var t, v = _kiran_filters_put_in(list, &said, 1, err);
+    return measure(name, &filter, times);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    list = _kiran_as<KiranFilters>(alloc(sizeof(KiranFilters)));
+    look = _kiran_as<KiranColorGrading>(alloc(sizeof(KiranColorGrading)));
+    bright = _kiran_as<KiranFrameHistogram>(alloc(sizeof(KiranFrameHistogram)));
+    told = _kiran_as<KiranNullRenderer>(alloc(sizeof(KiranNullRenderer)));
+    kiran_filters_init(list);
+    var bytes = alloc(4 * SIDE * SIDE);
+    for (var i = 0; i < SIDE * SIDE; i += 1) { store32(bytes + 4 * i, i * 2654435761); }
+    var t, v = kiran_pixels_of(bytes, SIDE, SIDE, err);
+    buf = v;
+    single("brightness", 1, f32_from(0.1), 0, 20);
+    single("contrast", 2, f32_from(1.1), 0, 5);
+    single("saturation", 3, f32_from(1.1), 0, 5);
+    single("hue", 4, 30.0, 0, 1);
+    single("grayscale", 5, 0.0, 0, 20);
+    single("invert", 6, 0.0, 0, 20);
+    single("a blur of 3 pixels", 7, 0.0, 3, 1);
+    single("a blur of 64 pixels", 7, 0.0, 64, 1);
+    single("sharpen", 8, 0.5, 1, 1);
+    single("vignette", 9, 0.5, 0, 2);
+    single("vibrance", 10, f32_from(0.1), 0, 2);
+    kiran_grading_init(look);
+    look.exposure = f32_from(0.1);
+    measure("a grading that only exposes", &grade, 10);
+    look.brightness = f32_from(0.1);
+    look.contrast = f32_from(1.1);
+    look.saturation = f32_from(1.1);
+    look.vibrance = f32_from(0.1);
+    look.hue_shift = 10.0;
+    look.vignette = f32_from(0.1);
+    measure("a grading that does everything", &grade, 1);
+    measure("how bright it is", &count, 5);
+    var u, w = kiran_world_new(err);
+    gallery = _kiran_as<KiranWorld>(w);
+    u, w = kiran_images_start(gallery, err);
+    kiran_null_renderer_init(told);
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    u, w = told.renderer_start(&how, err);
+    for (var i = 0; i < 100; i += 1) {
+        u, w = kiran_spawn(gallery, err);
+        var e = w;
+        var p: KiranPicture;
+        var f: KiranFilters;
+        kiran_filters_init(&f);
+        u, w = kiran_filters_add(&f, KiranFilterGaussianBlur(i % 20), err);
+        if (kiran_picture_init(&p, str_from("tests/models/red.png")) == 0) { return 1; }
+        u, w = kiran_set(gallery, e, &p, err);
+        u, w = kiran_set(gallery, e, &f, err);
+    }
+    frame();
+    measure("a frame with 100 filtered pictures, in 20 ways", &frame, 20);
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

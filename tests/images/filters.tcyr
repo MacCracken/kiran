@@ -1,0 +1,366 @@
+# filters.tcyr — filters for pictures: each on a pixel, in memory; lists of them as JSON; what entities show that have
+# some; and how levels say them.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var shelf: *KiranShelf = 0;
+var told: *KiranNullRenderer = 0;
+var roots = 0;
+var pixel: u8[4];
+
+# A pixel, and how solid it is, as a number.
+fn as_one(red, green, blue, solid): i64 { return red | green << 8 | blue << 16 | solid << 24; }
+# What a filter makes of one pixel, 100, 50, 200 and 90.
+fn filtered(filter: KiranFilter): i64 {
+    var f: KiranFilters;
+    kiran_filters_init(&f);
+    var t, v = kiran_filters_add(&f, filter, err);
+    store32(&pixel, as_one(100, 50, 200, 90));
+    var u, buf = kiran_pixels_of(&pixel, 1, 1, err);
+    u, v = kiran_filters_apply(&f, buf, err);
+    var one = load32(pixel_buffer_data(buf));
+    pixel_buffer_free(buf);
+    kiran_filters_drop(&f);
+    if (t == Err || u == Err) { return -1; }
+    return one;
+}
+# Each filter. See tones.tcyr for how the numbers come about.
+fn test_each() {
+    test_group("each filter");
+    var tenth: f32 = f32_from(0.1);
+    var half: f32 = f32_from(0.5);
+    var two: f32 = f32_from(2.0);
+    var none: f32 = f32_from(0.0);
+    var third: f32 = f32_from(360.0);
+    assert(filtered(KiranFilterBrightness(tenth)) == as_one(125, 75, 225, 90), "brightness");
+    assert(filtered(KiranFilterContrast(two)) == as_one(72, 0, 255, 90), "contrast");
+    assert(filtered(KiranFilterSaturation(none)) == as_one(82, 82, 82, 90), "saturation");
+    assert(filtered(KiranFilterVibrance(half)) == as_one(102, 45, 214, 90), "vibrance");
+    assert(filtered(KiranFilterGrayscale()) == as_one(82, 82, 82, 90), "grey");
+    assert(filtered(KiranFilterInvert()) == as_one(155, 205, 55, 90), "inverted");
+    var off = (filtered(KiranFilterHueShift(third)) & 255) - 100;
+    assert(off * off <= 1, "a whole turn of the hue");
+    assert(filtered(KiranFilterVignette(two)) == as_one(100, 50, 200, 90), "the only pixel is in the middle");
+    assert(filtered(KiranFilterGaussianBlur(3)) == as_one(100, 50, 200, 90), "nothing around it to blur with");
+    var x = KiranSharpen { 1.0, 2 };
+    assert(filtered(KiranFilterSharpen(x)) == as_one(100, 50, 200, 90), "nor to be sharper than");
+}
+# Those that look at what is around.
+fn test_around() {
+    test_group("what is around");
+    var bytes: u8[196];
+    for (var i = 0; i < 49; i += 1) { store32(&bytes + 4 * i, as_one(0, 0, 0, 255)); }
+    store32(&bytes + 4 * 24, as_one(255, 255, 255, 255));
+    var t, buf = kiran_pixels_of(&bytes, 7, 7, err);
+    var f: KiranFilters;
+    kiran_filters_init(&f);
+    var u, v = kiran_filters_add(&f, KiranFilterGaussianBlur(1), err);
+    u, v = kiran_filters_apply(&f, buf, err);
+    var p = pixel_buffer_data(buf);
+    var middle = load8(p + 96);
+    var beside = load8(p + 92);
+    assert(t == Ok && u == Ok && middle > beside && beside > 0 && middle < 255 && load8(p + 100) == beside
+      && load8(p + 68) == beside && load8(p + 124) == beside && load8(p + 88) == 0, "a point gets wider, one each way");
+    kiran_filters_drop(&f);
+    var x = KiranSharpen { 1.0, 1 };
+    u, v = kiran_filters_add(&f, KiranFilterSharpen(x), err);
+    u, v = kiran_filters_apply(&f, buf, err);
+    assert(u == Ok && load8(p + 96) > middle && load8(p + 92) != 0, "and sharper again");
+    pixel_buffer_free(buf);
+    kiran_filters_drop(&f);
+    var why: i64[1];
+    buf = pixel_buffer_zeroed(2, 2, PF_RGB8, &why);
+    u, v = kiran_filters_add(&f, KiranFilterInvert(), err);
+    u, v = kiran_filters_apply(&f, buf, err);
+    assert(u == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "not of a picture of another kind");
+    pixel_buffer_free(buf);
+    kiran_filters_drop(&f);
+}
+# Lists.
+# rust src/gpu.rs: doc 152
+fn test_lists() {
+    test_group("lists");
+    var f: KiranFilters;
+    kiran_filters_init(&f);
+    assert(kiran_filters_is_empty(&f) == 1 && kiran_filters_count(&f) == 0, "empty at first");
+    var tenth: f32 = f32_from(0.1);
+    var more: f32 = f32_from(1.2);
+    var x = KiranSharpen { 0.5, 1 };
+    var t, v = kiran_filters_add(&f, KiranFilterBrightness(tenth), err);
+    t, v = kiran_filters_add(&f, KiranFilterContrast(more), err);
+    t, v = kiran_filters_add(&f, KiranFilterSharpen(x), err);
+    assert(t == Ok && v == 3 && kiran_filters_count(&f) == 3 && kiran_filters_is_empty(&f) == 0, "three");
+    t, v = kiran_filters_add(&f, KiranFilterGrayscale(), err);
+    t, v = kiran_filters_add(&f, KiranFilterGaussianBlur(4294967295), err);
+    var want = "{\"filters\":[{\"Brightness\":0.1},{\"Contrast\":1.2},{\"Sharpen\":{\"amount\":0.5,\"radius\":1}},"
+        + "\"Grayscale\",{\"GaussianBlur\":4294967295}]}";
+    var text: Str = 0;
+    t, text = kiran_filters_to_json(&f, default_alloc(), err);
+    if (str_eq_cstr(text, want) == 0) { str_println(text); }
+    assert(t == Ok && str_eq_cstr(text, want) == 1, "as 1.1.0 writes them");
+    var g: KiranFilters;
+    t, v = kiran_filters_from_json(&g, want, err);
+    assert(t == Ok && v == 5 && memeq(g.said, f.said, 5 * sizeof(KiranFilterSaid)) == 1, "and reads them");
+    kiran_filters_drop(&g);
+    t, v = kiran_filters_from_json(&g, "{\"filters\":[]}", err);
+    assert(t == Ok && v == 0 && g.said == 0, "none");
+    var others = "{\"filters\":[{\"HueShift\":30.0},\"Invert\",{\"Vignette\":0.5},{\"Vibrance\":0.25},"
+        + "{\"Saturation\":0.0}]}";
+    t, v = kiran_filters_from_json(&g, others, err);
+    t, text = kiran_filters_to_json(&g, default_alloc(), err);
+    assert(t == Ok && str_eq_cstr(text, others) == 1, "the others");
+    kiran_filters_drop(&g);
+    t, v = kiran_filters_from_json(&g, "{\"filters\":[\"Glow\"]}", err);
+    assert(t == Err && v == KIRAN_ERR_OTHER && g.count == 0, "no filter that there isn't");
+    t, v = kiran_filters_from_json(&g, "[", err);
+    assert(t == Err, "nor half of a list");
+    kiran_filters_drop(&f);
+}
+
+# A new world in which pictures have filters.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    t, w = kiran_images_start(world, err);
+    shelf = kiran_resource_mut<KiranShelf>(world);
+    kiran_null_renderer_drop(told);
+    var c: KiranRenderConfig;
+    kiran_render_config_init(&c);
+    var u, v = told.renderer_start(&c, err);
+    return t == Ok && u == Ok;
+}
+# Shows it once. Returns 1, or 0.
+fn show(): i64 {
+    var t, v = kiran_stage_draw(world, told, 200, 100, err);
+    return t == Ok;
+}
+# An entity with a red picture of 8 times 4 pixels.
+fn sign(): i64 {
+    var t, e = kiran_spawn(world, err);
+    var p: KiranPicture;
+    if (kiran_picture_init(&p, str_from("tests/models/red.png")) == 0) { return -1; }
+    var u, v = kiran_set(world, e, &p, err);
+    return e;
+}
+# Gives an entity this filter behind those that it has.
+fn give(e, filter: KiranFilter): i64 {
+    var has: *KiranFilters = kiran_get<KiranFilters>(world, e);
+    var t = Ok;
+    var v = 0;
+    if (has == 0) {
+        var f: KiranFilters;
+        kiran_filters_init(&f);
+        t, v = kiran_set(world, e, &f, err);
+        has = kiran_get<KiranFilters>(world, e);
+    }
+    t, v = kiran_filters_add(has, filter, err);
+    return t == Ok;
+}
+# The number of the picture that thing i shows which was told, or -1.
+fn shown(i): i64 {
+    match *kiran_null_renderer_draw(told, i) {
+        KiranDrawSprite(x) => { return x.texture_id; }
+        _ => { }
+    }
+    return -1;
+}
+# The first pixel of a picture on the shelf.
+fn first(id): i64 {
+    var p: *KiranShelfPicture = kiran_shelf_pixels(shelf, id);
+    if (p == 0) { return -1; }
+    return load32(p.pixels);
+}
+# What entities show.
+fn test_shown() {
+    test_group("by themselves");
+    var right = new_world();
+    var a = sign();
+    var b = sign();
+    var c = sign();
+    right = right & give(b, KiranFilterInvert()) & give(c, KiranFilterInvert());
+    right = right & show();
+    assert(right == 1 && shown(4) == 1 && first(1) == as_one(255, 0, 0, 255), "one as it is in its file");
+    assert(shown(5) == 2 && shown(6) == 2 && first(2) == as_one(0, 255, 255, 255), "two that are inverted share one");
+    right = show();
+    assert(right == 1 && shown(5) == 2 && vec_len(shelf.pictures) == 2 && vec_len(shelf.changed) == 1, "which stays");
+    right = give(c, KiranFilterGrayscale()) & show();
+    # 0, 255, 255 has (150 + 29) · 255 / 256 = 178.3.
+    assert(right == 1 && shown(5) == 2 && shown(6) == 3 && first(3) == as_one(178, 178, 178, 255), "one more filter");
+    kiran_filters_drop(kiran_get<KiranFilters>(world, c));
+    assert(show() == 1 && shown(6) == 1, "an empty list is none");
+    # On a model it is the picture of its material.
+    var m: KiranModel;
+    var k: KiranMaterial;
+    kiran_model_shape(&m, KIRAN_SHAPE_BOX);
+    memset(&k, 0, sizeof(KiranMaterial));
+    k.color[3] = 1.0;
+    k.texture = str_from("tests/models/red.png");
+    var t, box = kiran_spawn(world, err);
+    var u, v = kiran_set(world, box, &m, err);
+    u, v = kiran_set(world, box, &k, err);
+    right = give(box, KiranFilterInvert()) & show();
+    var one: *KiranShelfSurface = kiran_shelf_surface(shelf, 1);
+    assert(right == 1 && one != 0 && one.picture == 2, "of a material as well");
+    # A picture that there isn't has no filters.
+    var none = sign();
+    var p: KiranPicture;
+    right = kiran_picture_init(&p, str_from("tests/models/nothing.png"));
+    u, v = kiran_set(world, none, &p, err);
+    right = right & give(none, KiranFilterInvert()) & show();
+    assert(right == 1 && vec_len(shelf.changed) == 2, "nothing isn't inverted");
+    assert(a >= 0 && kiran_get<KiranMaterial>(world, box) != 0, "and the others are there");
+    kiran_get<KiranMaterial>(world, box).texture = _kiran_as<Str>(0);
+}
+# A look that changes in each frame doesn't fill the memory.
+fn test_many() {
+    test_group("one that always changes");
+    var right = new_world();
+    var a = sign();
+    var b = sign();
+    right = right & give(a, KiranFilterInvert()) & give(b, KiranFilterGaussianBlur(1));
+    right = right & show();
+    # As if each were a million pixels large.
+    var wrong = 0;
+    var large = 40000000;
+    for (var i = 0; i < 40; i += 1) {
+        shelf.changed_bytes = shelf.changed_bytes + large;
+        _kiran_filter_said(kiran_get<KiranFilters>(world, b).said, 0).radius = i + 2;
+        right = right & show();
+        if (shown(4) != 2 || first(2) != as_one(0, 255, 255, 255)) { wrong = wrong + 1; }
+        if (shelf.changed_bytes > _KIRAN_CHANGED_MOST) { shelf.changed_bytes = 0; }
+    }
+    assert(right == 1 && wrong == 0, "what is still shown stays");
+    # Without that lie all of them stay.
+    right = new_world();
+    b = sign();
+    right = right & give(b, KiranFilterGaussianBlur(1));
+    for (var i = 0; i < 10; i += 1) {
+        _kiran_filter_said(kiran_get<KiranFilters>(world, b).said, 0).radius = i + 1;
+        right = right & show();
+    }
+    assert(right == 1 && vec_len(shelf.changed) == 10 && shelf.changed_bytes == 1280, "small ones all stay");
+    # And when there is no more room the oldest goes, and its place to the next.
+    shelf.changed_bytes = _KIRAN_CHANGED_MOST;
+    _kiran_filter_said(kiran_get<KiranFilters>(world, b).said, 0).radius = 20;
+    var version = _kiran_shelf_picture(vec_get(shelf.pictures, 1)).version;
+    right = show();
+    var there: *KiranShelfChanged = _kiran_shelf_changed(vec_get(shelf.changed, 0));
+    assert(right == 1 && vec_len(shelf.changed) == 10 && vec_len(shelf.pictures) == 11 && shown(4) == there.id
+      && _kiran_filter_said(there.said, 0).radius == 20, "the oldest makes room");
+    assert(_kiran_shelf_picture(vec_get(shelf.pictures, there.id - 1)).version == version + 1, "and says that it has");
+    # Far wider than who draws would wait for.
+    _kiran_filter_said(kiran_get<KiranFilters>(world, b).said, 0).radius = 4000000000;
+    assert(show() == 1, "a blur as wide as the world is one of 64 pixels");
+}
+
+var text: u8[1024];
+# Loads a level with one entity that says this, or brings it into the world where it is already.
+fn level(says: cstring, again): i64 {
+    var t: KiranText;
+    _kiran_text_begin(&t, &text, 1024);
+    _kiran_text_cstr(&t, "name = \"S\"\n[[entities]]\nname = \"A\"\n");
+    _kiran_text_cstr(&t, says);
+    var u, s = kiran_scene_load(&text, strlen(&text), KIRAN_SCENE_TOML, err);
+    if (u == Err) { return -1; }
+    var v = 0;
+    if (again == 1) { u, v = kiran_scene_update(world, s, roots, default_alloc(), err); }
+    else {
+        u, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        roots = v;
+    }
+    kiran_scene_free(s);
+    if (u == Err) { return -1; }
+    return vec_get(roots, 0);
+}
+# Whether the level is saved with this in it.
+fn saves(want: cstring): i64 {
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Ok && str_contains(v, str_from(want)) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+# Filters in levels.
+fn test_levels() {
+    test_group("in a level");
+    var right = new_world();
+    var e = level("filters = [\"grayscale\", { blur = 3 }, { brightness = -0.1 }]\npicture = { source = "
+      + "\"tests/models/red.png\" }\n", 0);
+    var f: *KiranFilters = kiran_get<KiranFilters>(world, e);
+    var want: KiranFilters;
+    var three = "{\"filters\":[\"Grayscale\",{\"GaussianBlur\":3},{\"Brightness\":-0.1}]}";
+    var t, v = kiran_filters_from_json(&want, three, err);
+    assert(right == 1 && f != 0 && f.count == 3 && memeq(f.said, want.said, 3 * sizeof(KiranFilterSaid)) == 1, "three");
+    kiran_filters_drop(&want);
+    assert(saves("filters = [\"grayscale\", { blur = 3 }, { brightness = -0.1 }]\n[entities.picture]\n") == 1,
+      "saved, before what is a table");
+    # 76.7 of 255 for red, less 25.
+    assert(show() == 1 && first(shown(4)) == as_one(51, 51, 51, 255), "and seen");
+    level("filters = [{ sharpen = 0.5, radius = 2 }, { sharpen = 1 }]\npicture = { source = "
+      + "\"tests/models/red.png\" }\n", 1);
+    f = kiran_get<KiranFilters>(world, e);
+    assert(f.count == 2 && _kiran_filter_said(f.said, 0).radius == 2 && _kiran_filter_said(f.said, 1).radius == 1,
+      "others when the level changes");
+    assert(saves("filters = [{ sharpen = 0.5, radius = 2 }, { sharpen = 1.0 }]\n") == 1, "with what they need");
+    var gone: KiranFilters;
+    if (kiran_remove<KiranFilters>(world, e, &gone) == 1) { kiran_filters_drop(&gone); }
+    var u, saved = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(u == Ok && str_contains(saved, str_from("filters")) == 0, "nothing of what the game has taken away");
+    level("filters = []\npicture = { source = \"tests/models/red.png\" }\n", 1);
+    assert(kiran_get<KiranFilters>(world, e).count == 0 && saves("filters = []\n") == 1, "none");
+    level("picture = { source = \"tests/models/red.png\" }\n", 1);
+    assert(kiran_get<KiranFilters>(world, e) == 0, "or no list");
+    # From a prefab.
+    right = new_world();
+    e = level("prefab = \"old\"\npicture = { source = \"tests/models/red.png\" }\n[[prefabs]]\nname = \"old\"\n"
+      + "filters = [\"invert\"]\n", 0);
+    right = right & show();
+    assert(right == 1 && first(shown(4)) == as_one(0, 255, 255, 255), "a prefab's");
+}
+
+# Without memory a frame isn't drawn, and the next one is.
+fn test_memory() {
+    test_group("without memory");
+    var live: i64[3];
+    var wrong = 0;
+    var failed = 0;
+    fl_poison_enable();
+    for (var round = 0; round < 3; round += 1) {
+        for (var k = 0; k < 70; k += 1) {
+            wrong = wrong + (new_world() != 1);
+            var e = level("filters = [\"invert\", { blur = 1 }]\npicture = { source = \"tests/models/red.png\" }\n", 0);
+            fl_fail_after(k);
+            var got = show();
+            fl_fail_after(-1);
+            failed = failed + (got == 0);
+            wrong = wrong + (show() != 1 || shown(4) < 2 || e < 0);
+            kiran_world_free(world);
+            world = _kiran_as<KiranWorld>(0);
+        }
+        kiran_null_renderer_drop(told);
+        live[round] = fl_live_count();
+    }
+    fl_poison_disable();
+    assert(wrong == 0 && failed > 30, "it is there once there is some");
+    assert(live[2] == live[1], "and nothing is left behind");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    told = _kiran_as<KiranNullRenderer>(alloc(sizeof(KiranNullRenderer)));
+    kiran_null_renderer_init(told);
+    test_each();
+    test_around();
+    test_lists();
+    test_shown();
+    test_many();
+    test_levels();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

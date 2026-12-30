@@ -235,7 +235,7 @@ fn test_card() {
     # What is behind everything comes out of soorat's last step as it was asked for.
     for (var i = 0; i <= 10; i += 1) {
         var y: f64 = f64_from(i) / 10.0;
-        var x: f64 = _kiran_card_behind(y, 2.0) * 2.0 * _KIRAN_SOORAT_BRIGHT;
+        var x: f64 = _kiran_card_behind(y) * _KIRAN_SOORAT_BRIGHT;
         var back: f64 = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14);
         assert(f64_abs(back - y) < 0.0000001, "each colour");
     }
@@ -315,6 +315,36 @@ fn test_snap() {
         if (f64_abs(along) > 0.000001 || far > 0.03126 || more > 0.000001) { wrong = wrong + 1; }
     }
     assert(wrong == 0, "the nearest place on the grid");
+}
+# How the picture looks: the exposure is shown, and that the rest isn't is told once.
+fn test_grading() {
+    test_group("grading");
+    var r: KiranSooratRenderer;
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    var right = kiran_soorat_init(&r);
+    var t, v = r.renderer_start(&how, err);
+    t, v = r.renderer_begin(err);
+    var g: KiranColorGrading;
+    kiran_grading_init(&g);
+    assert(right == 1 && _kiran_card_stops(_kiran_soorat_grading(&r)) == 1.0, "none at first");
+    g.exposure = 2.0;
+    t, v = r.renderer_submit(KiranDrawGrading(g), err);
+    assert(t == Ok && _kiran_card_stops(_kiran_soorat_grading(&r)) == 4.0 && r.told == 0, "two stops are four times");
+    g.exposure = f32_from(-1.0);
+    g.saturation = 0.5;
+    t, v = r.renderer_submit(KiranDrawGrading(g), err);
+    assert(_kiran_card_stops(_kiran_soorat_grading(&r)) == 0.5 && r.told == 1, "it is told that grey isn't shown");
+    t, v = r.renderer_end(err);
+    t, v = r.renderer_begin(err);
+    assert(_kiran_card_stops(_kiran_soorat_grading(&r)) == 1.0, "each frame begins without");
+    g.exposure = 1000.0;
+    assert(_kiran_card_stops(&g) == 16777216.0, "no more than 24 stops");
+    g.exposure = f32_from(F64_NAN);
+    assert(_kiran_card_stops(&g) == 1.0, "and none for what is no number");
+    t, v = kiran_soorat_pixels(&r, 0, err);
+    assert(t == Err && v == KIRAN_ERR_RENDER, "without a card there is no picture");
+    kiran_soorat_drop(&r);
 }
 # Which lights matter most.
 fn test_matters() {
@@ -398,6 +428,7 @@ fn main(): i64 {
     test_enters();
     test_snap();
     test_matters();
+    test_grading();
     return assert_summary();
 }
 

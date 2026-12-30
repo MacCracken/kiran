@@ -1696,11 +1696,12 @@ fn _kiran_put_numbers(w: *KiranWriter, key: cstring, n, wide: *f64, narrow: *f32
 # --- words.cyr ---
 
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
-# machines, voices, films, and what is seen: a model, a picture, a light and a camera. Each is a table with a few
-# texts and numbers.
+# machines, voices, films, and what is seen: a model, a picture, a light, a camera, how its picture looks, and
+# filters. Each is a table with a few texts and numbers, but for the filters, which are a list.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
+#     filters = ["grayscale", { blur = 3 }]
 #
 # All of them are described here in one line each, by which they are read, written, checked, copied and compared. What
 # they do is for whoever asks for them by kiran_scene_handle. Only a light is the core's own, a KiranLight.
@@ -1727,16 +1728,22 @@ enum KiranScenePart {
     KIRAN_SCENE_CAMERA = 11;
     # Its `film`.
     KIRAN_SCENE_FILM = 12;
+    # Its `grading`, of what its camera sees, and its `filters`, for its picture or that of its material.
+    KIRAN_SCENE_GRADING = 13;
+    KIRAN_SCENE_FILTERS = 14;
 }
 
-const _KIRAN_SCENE_PARTS = 13;
+const _KIRAN_SCENE_PARTS = 15;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 11;
+const _KIRAN_SCENE_WORDS = 13;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
 # those of all keys, one after the other; what the file doesn't give is 0.
+#
+# For `filters` the first text has a KiranFilterSaid for each, byte by byte, and the second the name of one that there
+# isn't, or 0.
 struct KiranWordDef { has; texts: i64[3]; numbers: f32[8]; }
 
 # An address as such a record.
@@ -1759,6 +1766,8 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_LIGHT => { return "light"; }
         KIRAN_SCENE_CAMERA => { return "camera"; }
         KIRAN_SCENE_FILM => { return "film"; }
+        KIRAN_SCENE_GRADING => { return "grading"; }
+        KIRAN_SCENE_FILTERS => { return "filters"; }
         _ => { }
     }
     return "machine";
@@ -1782,6 +1791,10 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_LIGHT => { return "of intensity=1+ color=3+ max_distance=1+ angle=1>"; }
         KIRAN_SCENE_CAMERA => { return "fov=1> near=1> far=1>"; }
         KIRAN_SCENE_FILM => { return "source! looping=1? volume=1+ max_distance=1+ spatial=1?"; }
+        KIRAN_SCENE_GRADING => {
+            return "exposure=1 hue_shift=1 saturation=1+ vibrance=1 brightness=1 contrast=1+ vignette=1+";
+        }
+        KIRAN_SCENE_FILTERS => { return ""; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -2052,6 +2065,7 @@ fn _kiran_word_same(a: *KiranWordDef, b: *KiranWordDef): i64 {
 
 # Reads the table of this part of an entity, if the file has it. Returns 1, 0, or -1 with the error in `c`.
 fn _kiran_word_read(c: *KiranTable, part, out: *i64): i64 {
+    if (part == KIRAN_SCENE_FILTERS) { return _kiran_filters_read(c, out); }
     var name: cstring = _kiran_word_name(part);
     var got = _kiran_table_into(c, name, name);
     if (got <= 0) { return got; }
@@ -2112,10 +2126,163 @@ fn _kiran_word_put(w: *KiranWriter, part, m: *KiranWordDef): i64 {
     return 0;
 }
 
+# ── filters ────────────────────
+
+# What a list of filters can have, by their numbers from 1 on, which are those of KiranFilter in filters.cyr. All but
+# two have a number.
+const _KIRAN_FILTER_NAMES = "brightness, contrast, saturation, hue_shift, grayscale, invert, blur, sharpen, vignette, "
+    + "vibrance";
+const _KIRAN_FILTER_GRAYSCALE = 5;
+const _KIRAN_FILTER_INVERT = 6;
+const _KIRAN_FILTER_BLUR = 7;
+const _KIRAN_FILTER_SHARPEN = 8;
+
+# How many pixels wide a blur that a level asks for is at most, each way: one of 64 takes some seconds for a picture
+# of 1024 by 1024.
+const _KIRAN_FILTER_WIDE = 64;
+
+# A filter: its number, how much, and how many pixels it reaches.
+struct KiranFilterSaid { kind: u32; amount: f32; radius: u32; }
+
+# How many there are in such a record, and number i of them.
+#must_use
+fn _kiran_filters_many(m: *KiranWordDef): i64 {
+    if (m.texts[0] == 0) { return 0; }
+    return str_len(_kiran_word_text(m, 0)) / sizeof(KiranFilterSaid);
+}
+#must_use
+#inline
+fn _kiran_filter_said(p, i): *KiranFilterSaid { return p + i * sizeof(KiranFilterSaid); }
+
+# Whether a filter is said with a number.
+#must_use
+fn _kiran_filter_counts(kind): i64 { return kind != _KIRAN_FILTER_GRAYSCALE && kind != _KIRAN_FILTER_INVERT; }
+
+# A number of pixels in a filter's table `one`: 0 or more, or `missing`, or -1 when it is none.
+#must_use
+fn _kiran_filter_radius(one, key: cstring, missing): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(one, key);
+    if (v == 0) { return missing; }
+    if (bayan_json_v_is_int(v) == false || bayan_json_v_int(v) < 0 || bayan_json_v_int(v) > 4294967295) { return -1; }
+    return bayan_json_v_int(v);
+}
+# Reads one filter, which is a name in quotes or a table with one name and a number. Returns 1; 0 when it isn't that;
+# or -1 when there is no such filter, whose name is then in `name`.
+fn _kiran_filter_read(v, f: *KiranFilterSaid, name: *i64): i64 {
+    memset(f, 0, sizeof(KiranFilterSaid));
+    if (_kiran_table_is_text(v) == 1) {
+        name[0] = bayan_json_v_str(v);
+        f.kind = _kiran_word_of(_KIRAN_FILTER_NAMES, name[0]) + 1;
+        if (f.kind == 0) { return -1; }
+        return _kiran_filter_counts(f.kind) == 0;
+    }
+    if (bayan_json_v_is_obj(v) == false) { return 0; }
+    var many = bayan_json_v_obj_len(v);
+    for (var i = 0; i < many; i += 1) {
+        name[0] = bayan_json_v_obj_key(v, i);
+        if (str_eq_cstr(name[0], "radius") == 1) { continue; }
+        if (f.kind != 0) { return 0; }                     # two in one table: which comes first?
+        f.kind = _kiran_word_of(_KIRAN_FILTER_NAMES, name[0]) + 1;
+        if (f.kind == 0) { return -1; }
+        var x = bayan_json_v_obj_val(v, i);
+        if (_kiran_filter_counts(f.kind) == 0) { return 0; }
+        if (bayan_json_v_is_float(x) == false && bayan_json_v_is_int(x) == false) { return 0; }
+        f.amount = f32_from(bayan_json_v_float(x));
+    }
+    var radius = _kiran_filter_radius(v, "radius", 1);
+    if (f.kind == _KIRAN_FILTER_BLUR) {
+        radius = _kiran_filter_radius(v, "blur", 0);
+        f.amount = 0.0;
+    }
+    if (f.kind == 0 || radius < 0) { return 0; }
+    if (f.kind == _KIRAN_FILTER_BLUR || f.kind == _KIRAN_FILTER_SHARPEN) { f.radius = radius; }
+    return many == 1 || (many == 2 && f.kind == _KIRAN_FILTER_SHARPEN);
+}
+# Reads the filters of an entity. Returns as _kiran_word_read does.
+fn _kiran_filters_read(c: *KiranTable, out: *i64): i64 {
+    var v = bayan_json_v_obj_get_by_cstr(c.table, "filters");
+    if (v == 0) { return 0; }
+    var many = 0;
+    if (bayan_json_v_is_arr(v) == true) { many = bayan_json_v_arr_len(v); }
+    var m: *KiranWordDef = _kiran_word_def(_kiran_zeros(c.al, sizeof(KiranWordDef)));
+    var p = alloc_via(c.al, many * sizeof(KiranFilterSaid) + 8);
+    if (m == 0 || p == 0) { return _kiran_table_fail_memory(c); }
+    var right = bayan_json_v_is_arr(v) == true;
+    var n = 0;
+    for (var i = 0; i < many && right == 1; i += 1) {
+        var name: i64[1];
+        var got = _kiran_filter_read(bayan_json_v_arr_get(v, i), _kiran_filter_said(p, n), &name);
+        if (got < 0 && m.texts[1] == 0) { m.texts[1] = name[0]; }
+        n = n + (got == 1);
+        right = got != 0;
+    }
+    if (right == 0) {
+        return _kiran_table_fail_key(c, "filters", " has to be a list like [\"grayscale\", { blur = 3 }]");
+    }
+    m.texts[0] = str_new_a(c.al, p, n * sizeof(KiranFilterSaid));
+    if (m.texts[0] == 0) { return _kiran_table_fail_memory(c); }
+    m.has = 1;
+    out[0] = m;
+    return 1;
+}
+# Adds them as a line. This word is no table, so it has to come before all that are.
+fn _kiran_filters_put(w: *KiranWriter, m: *KiranWordDef): i64 {
+    _kiran_put_key(w, "filters");
+    _kiran_put(w, "[");
+    for (var i = 0; i < _kiran_filters_many(m); i += 1) {
+        var f: *KiranFilterSaid = _kiran_filter_said(str_data(_kiran_word_text(m, 0)), i);
+        if (i > 0) { _kiran_put(w, ", "); }
+        var p, n = _kiran_doc_word(_KIRAN_FILTER_NAMES, f.kind - 1);
+        var name: KiranText;
+        var bytes: u8[24];
+        _kiran_text_begin(&name, &bytes, 24);
+        _kiran_text_bytes(&name, p, n);
+        if (_kiran_filter_counts(f.kind) == 0) {
+            _kiran_put(w, "\"");
+            _kiran_put(w, &bytes);
+            _kiran_put(w, "\"");
+            continue;
+        }
+        _kiran_put(w, "{ ");
+        _kiran_put_key(w, &bytes);
+        if (f.kind == _KIRAN_FILTER_BLUR) { _kiran_put_whole_number(w, f.radius); }
+        else { _kiran_put_f32(w, f.amount); }
+        if (f.kind == _KIRAN_FILTER_SHARPEN && f.radius != 1) {
+            _kiran_put(w, ", radius = ");
+            _kiran_put_whole_number(w, f.radius);
+        }
+        _kiran_put(w, " }");
+    }
+    return _kiran_put(w, "]\n");
+}
+# Adds a whole number.
+fn _kiran_put_whole_number(w: *KiranWriter, n): i64 {
+    var t: KiranText;
+    var bytes: u8[24];
+    _kiran_text_begin(&t, &bytes, 24);
+    _kiran_text_int(&t, n);
+    return _kiran_put(w, &bytes);
+}
+# Looks at them.
+fn _kiran_filters_check(c: *KiranSceneCheck, m: *KiranWordDef): i64 {
+    if (m.texts[1] != 0) { _kiran_check_word(c, "filters", _kiran_word_text(m, 1), _KIRAN_FILTER_NAMES); }
+    for (var i = 0; i < _kiran_filters_many(m); i += 1) {
+        var f: *KiranFilterSaid = _kiran_filter_said(str_data(_kiran_word_text(m, 0)), i);
+        var at = f;
+        var amount: *f32 = _kiran_floats_at(at + offsetof(KiranFilterSaid, amount), 0);
+        _kiran_check_numbers(c, "filters", _KIRAN_CHECK_FINITE, 1, _kiran_f64s(0), amount);
+        if (f.radius > _KIRAN_FILTER_WIDE) {
+            _kiran_check_text(c, "filters: a blur and what sharpens reach 64 pixels at most", 0);
+        }
+    }
+    return 0;
+}
+
 # ── mistakes ────────────────────
 
 # Looks at what an entity has of this part.
 fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
+    if (part == KIRAN_SCENE_FILTERS) { return _kiran_filters_check(c, m); }
     var k: KiranWordKey;
     var p = _kiran_word_key(_kiran_word_keys(part), &k);
     var texts = 0;
@@ -2151,6 +2318,12 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             if (c.d.lit == 1) { _kiran_check_text(c, "light and light_intensity say the same, so one has to go", 0); }
             if ((m.has & 16) != 0 && m.numbers[5] > 180.0) {
                 _kiran_check_text(c, "light.angle has to be 180 or less", 0);
+            }
+        }
+        KIRAN_SCENE_GRADING => {
+            # The camera can be its prefab's.
+            if (c.prefab == 0 && c.d.prefab == 0 && c.d.words[KIRAN_SCENE_CAMERA - _KIRAN_SCENE_WORD] == 0) {
+                _kiran_check_text(c, "grading is for an entity that has a camera", 0);
             }
         }
         KIRAN_SCENE_CAMERA => {
@@ -2261,12 +2434,12 @@ struct KiranPhysicsDef {
 #
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
 # is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none, and so are the `words`: a
-# KiranWordDef for each KIRAN_SCENE_* from KIRAN_SCENE_ROOM on. `lent` has a bit for each word that an entity which was
-# spawned has from its prefab. `placed` is 1 when the file
-# gives a position. That is there twice, each rounded once from the decimal: as f64s for a body, and as f32s for
-# what is drawn (C5). `turned` is 1 when it gives a `turn`: an axis and degrees, for kiran_turn_set. `sized` is 1 when
-# it gives a `size`, how large along each axis. `lit` is 1 when it has a light. `up` is its parent, or 0. `first` is
-# its first child and `next` its next sibling, in the order of the file.
+# KiranWordDef for each KIRAN_SCENE_* from KIRAN_SCENE_ROOM on. `lent` has a bit for each word that an entity which
+# was spawned has from its prefab. `placed` is 1 when the file gives a position. That is there twice, each rounded
+# once from the decimal: as f64s for a body, and as f32s for what is drawn (C5). `turned` is 1 when it gives a `turn`:
+# an axis and degrees, for kiran_turn_set. `sized` is 1 when it gives a `size`, how large along each axis. `lit` is 1
+# when it has a light. `up` is its parent, or 0. `first` is its first child and `next` its next sibling, in the order
+# of the file.
 # rust src/scene.rs: EntityDef, PrefabDef
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
@@ -2826,6 +2999,10 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     if (d.sized == 1) { _kiran_put_numbers(w, "size", 3, 0, at + offsetof(KiranEntityDef, size)); }
     if (d.lit == 1) { _kiran_put_numbers(w, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity)); }
     if (vec_len(d.tags) > 0) { _kiran_put_texts(w, "tags", d.tags); }
+    var list_of = KIRAN_SCENE_FILTERS - _KIRAN_SCENE_WORD;
+    if (d.words[list_of] != 0 && (d.lent >> list_of & 1) == 0) {
+        _kiran_filters_put(w, _kiran_word_def(d.words[list_of]));
+    }
     if (d.material != 0) {
         var m: *KiranMaterial = d.material;
         at = m;
@@ -2845,7 +3022,7 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
         _kiran_put_flag(w, "looping", m.looping);
     }
     for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-        if (d.words[k] == 0 || (d.lent >> k & 1) == 1) { continue; }
+        if (d.words[k] == 0 || k == list_of || (d.lent >> k & 1) == 1) { continue; }
         _kiran_put_section(w, list, deep, _kiran_word_name(_KIRAN_SCENE_WORD + k));
         _kiran_word_put(w, _KIRAN_SCENE_WORD + k, _kiran_word_def(d.words[k]));
     }
@@ -11868,6 +12045,62 @@ fn kiran_follow_move(f: *KiranFollow, c: *KiranCamera, target: *HVec3f, dt: f32)
     return 1;
 }
 
+# --- grading.cyr ---
+
+# grading.cyr — the look of a whole picture: how bright it is, how colourful, how hard. What a game or a level sets,
+# and nothing else; who does something with it is the renderer (soorat.cyr) and, for pictures in memory, tones.cyr.
+#
+#     var evening: KiranColorGrading;
+#     kiran_grading_init(&evening);
+#     evening.exposure = f32_from(-0.5);
+#     kiran_set(world, camera, &evening, &err)?;            # for what this camera sees, or
+#     kiran_set_resource(world, &evening, &err)?;           # for all cameras that have none of their own
+
+# How a picture is changed. `exposure` is in stops, from -5 to 5: each doubles the light, and -1 halves it.
+# `hue_shift` turns all colours by so many degrees. `saturation` is how much of the colours there is: 0 is grey, and 1
+# is as before. `vibrance` adds to pale colours more than to strong ones. `brightness` is added, from -1 to 1.
+# `contrast` is how far apart bright and dark are, and 1 is as before. `vignette` darkens the corners, and 0 doesn't.
+# rust src/gpu.rs: ColorGrading, ColorGrading::json
+#derive(Serialize, serde_floats)
+struct KiranColorGrading {
+    exposure: f32; hue_shift: f32; saturation: f32; vibrance: f32; brightness: f32; contrast: f32; vignette: f32;
+}
+
+# A component of a camera's entity, or a resource of the world.
+impl KiranComponent for KiranColorGrading { fn component_name(self): cstring { return "KiranColorGrading"; } }
+
+# How far a setting is from doing nothing before it does something: 2^-23.
+const _KIRAN_GRADING_FINE = 0.00000011920928955078125;
+
+# Leaves a picture as it is.
+# rust src/gpu.rs: ColorGrading::default, ColorGrading::neutral
+fn kiran_grading_init(g: *KiranColorGrading): i64 {
+    memset(g, 0, sizeof(KiranColorGrading));
+    g.saturation = 1.0;
+    g.contrast = 1.0;
+    return 0;
+}
+
+# Whether a setting is so far from what does nothing that it does something.
+#must_use
+#inline
+fn _kiran_grading_does(x: f32, nothing: f64): i64 { return f64_abs(f32_to(x) - nothing) > _KIRAN_GRADING_FINE; }
+
+# Whether all but the exposure leave a picture as it is.
+#must_use
+fn _kiran_grading_plain(g: *KiranColorGrading): i64 {
+    var does = _kiran_grading_does(g.hue_shift, 0.0) | _kiran_grading_does(g.saturation, 1.0);
+    does = does | _kiran_grading_does(g.vibrance, 0.0) | _kiran_grading_does(g.brightness, 0.0);
+    does = does | _kiran_grading_does(g.contrast, 1.0) | (f32_to(g.vignette) > _KIRAN_GRADING_FINE);
+    return does == 0;
+}
+# Whether it leaves a picture as it is.
+# rust src/gpu.rs: ColorGrading::is_neutral
+#must_use
+fn kiran_grading_is_neutral(g: *KiranColorGrading): i64 {
+    return _kiran_grading_plain(g) & (_kiran_grading_does(g.exposure, 0.0) == 0);
+}
+
 # --- render.cyr ---
 
 # render.cyr — what is to be drawn: pictures, meshes, and from which camera, for whatever it is that draws.
@@ -11940,6 +12173,8 @@ enum KiranDraw: union {
     KiranDrawMeshBare(KiranMesh) = 7;
     # Lines on top of the picture.
     KiranDrawGizmos(KiranDrawn) = 8;
+    # How the whole picture looks in this frame. Without one it is as it is.
+    KiranDrawGrading(KiranColorGrading) = 9;
 }
 
 # Fills everything with this colour.
