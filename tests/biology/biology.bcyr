@@ -1,0 +1,118 @@
+# biology.bcyr — what it costs to make a body, a crowd of germs, a cell and a plant, and to ask them. Those with a name
+# of their own are given back each time, as 1.1.0 did.
+# rust benches/biology.rs: biology/physiology/create, biology/physiology/with_gait, biology/physiology/insert_component
+# rust benches/biology.rs: biology/microbe/create, biology/microbe/with_growth_rate, biology/metabolic/create
+# rust benches/biology.rs: biology/metabolic/is_energy_crisis, biology/metabolic/is_anaerobic, biology/plant/seed
+# rust benches/biology.rs: biology/plant/mature, biology/plant/total_mass
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var somebody = 0;
+var coli: Str = 0;
+var tree: Str = 0;
+var cell: *KiranMetabolicProfile = 0;
+var pine: *KiranPlantState = 0;
+var sum = 0;
+var kilograms: f64 = 0.0;
+
+# See the name of the measurement.
+fn body(): i64 {
+    var p: KiranPhysiology;
+    return kiran_physiology_init(&p, 70.0);
+}
+# See body.
+fn runner(): i64 {
+    var p: KiranPhysiology;
+    kiran_physiology_init(&p, 70.0);
+    kiran_physiology_gait(&p, KIRAN_GAIT_RUN);
+    return kiran_physiology_speed(&p, 3.0);
+}
+# See body.
+fn insert(): i64 {
+    var p: KiranPhysiology;
+    kiran_physiology_init(&p, 80.0);
+    var t, v = kiran_set(world, somebody, &p, err);
+    return v;
+}
+# See body.
+fn germs(): i64 {
+    var m: KiranMicrobe;
+    sum = sum + kiran_microbe_init(&m, coli, 1000.0, 1000000000.0);
+    return kiran_microbe_drop(&m);
+}
+# See body.
+fn growing(): i64 {
+    var m: KiranMicrobe;
+    sum = sum + kiran_microbe_init(&m, coli, 1000.0, 1000000000.0);
+    kiran_microbe_rate(&m, 0.8);
+    return kiran_microbe_drop(&m);
+}
+# See body.
+fn metabolism(): i64 {
+    var m: KiranMetabolicProfile;
+    return kiran_metabolism_init(&m);
+}
+# See body.
+fn crisis(): i64 {
+    sum = sum + kiran_metabolism_in_crisis(cell);
+    return 0;
+}
+# See body.
+fn anaerobic(): i64 {
+    sum = sum + kiran_metabolism_is_anaerobic(cell);
+    return 0;
+}
+# See body.
+fn seed(): i64 {
+    var p: KiranPlantState;
+    sum = sum + kiran_plant_seed(&p, tree);
+    return kiran_plant_drop(&p);
+}
+# See body.
+fn mature(): i64 {
+    var p: KiranPlantState;
+    sum = sum + kiran_plant_mature(&p, tree, 10.0);
+    return kiran_plant_drop(&p);
+}
+# See body.
+fn weigh(): i64 {
+    kilograms = kilograms + kiran_plant_total_mass(pine);
+    return 0;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what): i64 {
+    var b = bench_new(name);
+    bench_run_batch(b, what, 1000, 200);
+    return bench_report(b);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    coli = str_from("E. coli");
+    tree = str_from("Pine");
+    cell = _kiran_as<KiranMetabolicProfile>(alloc(sizeof(KiranMetabolicProfile)));
+    kiran_metabolism_init(cell);
+    pine = _kiran_as<KiranPlantState>(alloc(sizeof(KiranPlantState)));
+    if (kiran_plant_mature(pine, tree, 10.0) == 0) { return 1; }
+    var t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    t, somebody = kiran_spawn(world, err);
+    measure("biology/physiology/create", &body);
+    measure("biology/physiology/with_gait", &runner);
+    measure("biology/physiology/insert_component", &insert);
+    measure("biology/microbe/create", &germs);
+    measure("biology/microbe/with_growth_rate", &growing);
+    measure("biology/metabolic/create", &metabolism);
+    measure("biology/metabolic/is_energy_crisis", &crisis);
+    measure("biology/metabolic/is_anaerobic", &anaerobic);
+    measure("biology/plant/seed", &seed);
+    measure("biology/plant/mature", &mature);
+    measure("biology/plant/total_mass", &weigh);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

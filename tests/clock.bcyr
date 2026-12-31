@@ -1,7 +1,8 @@
 # clock.bcyr — what a frame costs on the clock.
-# rust benches/engine.rs: clock/tick, clock/consume_fixed
+# rust benches/engine.rs: clock/tick, clock/consume_fixed, game_loop/tick_10_entities
 
 var clock = 0;                                             # the KiranClock that is measured
+var world: *KiranWorld = 0;                                # one with ten entities, a clock, events and input
 
 # See the name of the measurement.
 fn tick() { return kiran_clock_tick(clock, 0.016); }
@@ -14,6 +15,36 @@ fn consume() {
 }
 # See tick.
 fn pending() { return kiran_clock_pending(clock); }
+
+# What a frame costs in which nothing happens: the clock goes on, and nothing is just pressed any more.
+fn tick_10() {
+    kiran_clock_tick(kiran_resource_mut<KiranClock>(world), 0.016);
+    return kiran_input_clear_frame(kiran_resource_mut<KiranInput>(world));
+}
+# Fills that world. Returns 1, or 0 when something goes wrong.
+fn fill() {
+    var t, w = kiran_world_new(0);
+    world = _kiran_as<KiranWorld>(w);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"Bench Scene\"\n");
+    for (var i = 0; i < 10; i += 1) { str_builder_add_cstr(sb, "[[entities]]\nname = \"E\"\nposition = [1, 2, 0]\n"); }
+    var text: Str = str_builder_build(sb);
+    var s = 0;
+    t, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_TOML, 0);
+    if (t == Err) { return 0; }
+    var v = 0;
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, 0, 0);
+    var c: KiranClock;
+    kiran_clock_init(&c);
+    t, v = kiran_set_resource(world, &c, 0);
+    var e: KiranEvents;
+    if (kiran_events_init(&e) == 0) { return 0; }
+    t, v = kiran_set_resource(world, &e, 0);
+    var i: KiranInput;
+    kiran_input_init(&i);
+    t, v = kiran_set_resource(world, &i, 0);
+    return t == Ok;
+}
 
 # Runs one and says what it took.
 fn measure(name: cstring, what, times) {
@@ -31,5 +62,7 @@ fn main() {
     kiran_clock_init(clock);
     measure("clock/consume_fixed", &consume, 1000);
     measure("clock/pending_fixed_steps", &pending, 100);
+    if (fill() == 0) { return 1; }
+    measure("game_loop/tick_10_entities", &tick_10, 1000);
     return 0;
 }

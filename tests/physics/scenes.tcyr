@@ -97,11 +97,13 @@ fn large(e, x: f64, y: f64, z: f64): i64 {
 # rust src/scene.rs: toml_driven_physics_3d_position
 fn test_kinds() {
     test_group("kinds and shapes");
-    assert(spawn("[[entities]]\nname = \"Ball\"\nposition = [0.0, 10.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n"
+    assert(spawn("[[entities]]\nname = \"Ball\"\nposition = [0.0, 10.0, 0.0]\n[entities.physics]\nbody_type = "
+        + "\"dynamic\"\n"
         + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.75\n"
         + "[[entities]]\nname = \"Floor\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"static\"\n"
         + "[entities.physics.collider]\nshape = \"box\"\nhalf_extents = [50.0, 0.5, 40.0]\n"
-        + "[[entities]]\nname = \"Figure\"\nposition = [5.0, 20.0, -10.0]\n[entities.physics]\nbody_type = \"kinematic\"\n"
+        + "[[entities]]\nname = \"Figure\"\nposition = [5.0, 20.0, -10.0]\n[entities.physics]\nbody_type = "
+        + "\"kinematic\"\n"
         + "[entities.physics.collider]\nshape = \"capsule\"\nhalf_height = 0.8\nradius = 0.3\n"
         + "[[entities]]\nname = \"Wall\"\n[entities.physics]\nbody_type = \"static\"\n[entities.physics.collider]\n"
         + "shape = \"segment\"\npoint_a = [0.0, 1.0, 0.0]\npoint_b = [10.0, 0.0, 0.0]\n") == 1, "a scene");
@@ -113,7 +115,8 @@ fn test_kinds() {
     assert(kind(root(1)) == IM_BODY_STATIC && c.desc.shape.kind == IM_SHAPE_BOX && h.x == 50.0 && h.y == 0.5
       && h.z == 40.0, "a floor");
     c = collider(root(2));
-    assert(kind(root(2)) == IM_BODY_KINEMATIC && c.desc.shape.kind == IM_SHAPE_CAPSULE && c.desc.shape.half_height == 0.8
+    assert(kind(root(2)) == IM_BODY_KINEMATIC && c.desc.shape.kind == IM_SHAPE_CAPSULE
+      && c.desc.shape.half_height == 0.8
       && c.desc.shape.radius == 0.3 && at(root(2), 5.0, 20.0, -10.0, 0.0) == 1, "a figure");
     c = collider(root(3));
     var a: ImVec3 = c.desc.shape.a;
@@ -126,7 +129,8 @@ fn test_kinds() {
       + "[[entities]]\nname = \"B\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"box\" } }\n"
       + "[[entities]]\nname = \"C\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"capsule\" } }\n"
       + "[[entities]]\nname = \"D\"\nphysics = { body_type = \"dynamic\", collider = { shape = \"segment\" } }\n"
-      + "[[entities]]\nname = \"E\"\nphysics = { body_type = \"dynmic\", collider = { shape = \"bal\", radius = 9 } }\n");
+      + "[[entities]]\nname = \"E\"\nphysics = { body_type = \"dynmic\", collider = { shape = \"bal\", radius = 9 } "
+      + "}\n");
     c = collider(root(0));
     assert(c.desc.shape.radius == 0.5, "a ball of 0.5");
     c = collider(root(1));
@@ -209,7 +213,8 @@ fn test_turns() {
     e = alone("turn = [0, 1, 0, 180]\n");
     assert(at(e, 0.0, 0.0, 0.0, 0.0) == 1 && large(e, -1.0, 1.0, 1.0) == 1, "who looks the other way is mirrored");
     e = alone("turn = [1, 0, 0, 180]\n");
-    assert(at(e, 0.0, 0.0, 0.0, HALF) == 1 && large(e, -1.0, 1.0, 1.0) == 1, "who stands on their head is turned as well");
+    assert(at(e, 0.0, 0.0, 0.0, HALF) == 1 && large(e, -1.0, 1.0, 1.0) == 1,
+      "who stands on their head is turned as well");
     e = alone("turn = [0, 1, 0, 45]\n");
     assert(at(e, 0.0, 0.0, 0.0, 0.0) == 1 && large(e, 1.0, 1.0, 1.0) == 1, "half a look aside turns nobody");
     e = alone("turn = [1, 0, 0, 90]\n");
@@ -237,7 +242,8 @@ fn test_above() {
     e = on_table("size = [3, 1, 1]\nturn = [0, 0, 1, 90]\n", "turn = [0, 0, 1, 90]\n");
     assert(at(e, 0.0, 0.0, 0.0, HALF) == 1 && large(e, 1.0, 3.0, 1.0) == 1, "wide where the table is wide");
     e = on_table("size = [-1, 1, 1]\n", "position = [2, 0, 0]\nturn = [0, 0, 1, 90]\n");
-    assert(at(e, -2.0, 0.0, 0.0, 0.0 - QUARTER) == 1 && large(e, -1.0, 1.0, 1.0) == 1, "in a mirror all turns the other way");
+    assert(at(e, -2.0, 0.0, 0.0, 0.0 - QUARTER) == 1 && large(e, -1.0, 1.0, 1.0) == 1,
+      "in a mirror all turns the other way");
     # A table that is turned by 30 degrees, in f32s: a crate on it is still one of 1.
     e = on_table("turn = [0, 0, 1, 30]\n", "position = [2, 0, 0]\n");
     var p: *KiranBodyPlace = place(e);
@@ -383,19 +389,22 @@ fn test_saved() {
     assert(becomes(word) == 1, "what the scene leaves out stays out");
     var c: *KiranCollider = collider(root(0));
     kiran_collider_ball(c, 0.25);
-    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n"
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = "
+        + "\"dynamic\"\n"
         + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.25\n") == 1, "until the game changes it");
     var b: *KiranBody = kiran_get<KiranBody>(world, root(0));
     kiran_collider_ball(collider(root(0)), 0.5);
     b.kind = IM_BODY_STATIC;
-    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"static\"\n"
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = "
+        + "\"static\"\n"
         + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.5\n") == 1, "or the kind of body");
     var points: f64[6];
     for (var i = 0; i < 6; i += 1) { points[i] = f64_from(i); }
     var hull: KiranCollider;
     var right = kiran_collider_hull(&hull, &points, 2);
     kiran_set(world, root(0), &hull, err);
-    assert(right == 1 && becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n") == 1, "a hull has no words");
+    assert(right == 1 && becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n") == 1,
+      "a hull has no words");
     kiran_remove<KiranBody>(world, root(0), _kiran_as<KiranBody>(0));
     assert(becomes("[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n") == 1, "and who has no body has none");
 
@@ -470,13 +479,15 @@ fn test_saved_place() {
     assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 3.0]\n") == 1, "where it is");
     var now: *KiranBodyPlace = place(e);
     now.rotation = QUARTER;
-    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 3.0]\nturn = [0.0, 0.0, 1.0, 90.0]\n") == 1,
+    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 2.0, 3.0]\nturn = [0.0, 0.0, 1.0, "
+        + "90.0]\n") == 1,
       "and how far turned");
     var there: KiranTransform;
     kiran_transform_init(&there);
     kiran_transform_move(&there, f32_from(1.0), f32_from(1.0), f32_from(1.0));
     kiran_set(world, e, &there, err);
-    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 1.0, 1.0]\n") == 1, "a KiranTransform says it first");
+    assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [1.0, 1.0, 1.0]\n") == 1,
+      "a KiranTransform says it first");
 
     # Seen from a table that is elsewhere, turned and larger.
     kiran_remove<KiranTransform>(world, e, _kiran_as<KiranTransform>(0));
@@ -519,12 +530,14 @@ fn test_saved_mirrored() {
     roots = vec_new();
     vec_push(roots, table);
     assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [5.0, 0.0, 0.0]\nsize = [-2.0, 1.0, 1.0]\n\n"
-        + "[[entities.children]]\nname = \"entity_1\"\nposition = [2.0, 2.0, 0.0]\nturn = [0.0, 0.0, 1.0, -90.0]\n") == 1,
+        + "[[entities.children]]\nname = \"entity_1\"\nposition = [2.0, 2.0, 0.0]\nturn = [0.0, 0.0, 1.0, "
+        + "-90.0]\n") == 1,
       "the other way round");
     # A narrower one, that isn't mirrored.
     kiran_transform_size(kiran_get<KiranTransform>(world, table), f32_from(0.5), f32_from(1.0), f32_from(1.0));
     assert(becomes("[[entities]]\nname = \"entity_0\"\nposition = [5.0, 0.0, 0.0]\nsize = [0.5, 1.0, 1.0]\n\n"
-        + "[[entities.children]]\nname = \"entity_1\"\nposition = [-8.0, 2.0, 0.0]\nturn = [0.0, 0.0, 1.0, 90.0]\n") == 1,
+        + "[[entities.children]]\nname = \"entity_1\"\nposition = [-8.0, 2.0, 0.0]\nturn = [0.0, 0.0, 1.0, "
+        + "90.0]\n") == 1,
       "and the same way round in a narrow one");
     # One that is flat: there is no place in it that comes out here.
     kiran_transform_size(kiran_get<KiranTransform>(world, table), f32_from(0.0), f32_from(1.0), f32_from(1.0));

@@ -132,7 +132,8 @@ fn test_fall() {
     assert(down.linear[1] == -9.81 * dt && down.linear[0] == 0.0 && spin(down) == 0.0, "faster after a step");
     steps(59);
     # v·dt, summed for 60 steps: 9.81/3600 · (1 + 2 + ... + 60).
-    assert(f64_abs(y_of(e) - (10.0 - 9.81 * 1830.0 / 3600.0)) < 0.000000001 && x_of(e) == 0.0, "and lower after a second");
+    assert(f64_abs(y_of(e) - (10.0 - 9.81 * 1830.0 / 3600.0)) < 0.000000001 && x_of(e) == 0.0,
+      "and lower after a second");
     assert(y_of(fixed) == 5.0 && y_of(platform) == 5.0, "what is fixed doesn't, nor what the game moves");
 }
 
@@ -459,7 +460,8 @@ fn test_events() {
     var one: KiranCollision;
     assert(kiran_physics_event_count(physics()) == 1 && kiran_physics_event(physics(), 0, &one) == 1
       && one.kind == KIRAN_COLLISION_STARTED && one.a == floor && one.b == load, "they have met");
-    assert(kiran_physics_event(physics(), 1, &one) == 0 && kiran_physics_event(physics(), -1, &one) == 0, "that is all");
+    assert(kiran_physics_event(physics(), 1, &one) == 0 && kiran_physics_event(physics(), -1, &one) == 0,
+      "that is all");
     steps(1);
     assert(kiran_physics_event_count(physics()) == 1 && kiran_physics_event(physics(), 0, &one) == 0,
       "who goes on touching is counted, and no event");
@@ -590,14 +592,16 @@ fn test_along() {
     fails = 3;
     called = 0;
     t, v = kiran_physics_step(world, err);
-    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && called == 1324, "one that fails is told, and the others go on");
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && called == 1324,
+      "one that fails is told, and the others go on");
     assert_streq(kiran_error_text(err), "this one can't", "in its own words");
     fails = 2;
     t, v = kiran_physics_step(world, err);
     assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "also behind the step");
     fails = 9;
     t, v = kiran_physics_step(world, err);
-    assert(t == Err && v == KIRAN_ERR_SCENE && str_contains(str_from(kiran_error_text(err)), str_from("the first one")) == 1,
+    assert(t == Err && v == KIRAN_ERR_SCENE && str_contains(str_from(kiran_error_text(err)),
+        str_from("the first one")) == 1,
       "of several the first one is told");
     fails = 0;
     rises = load;
@@ -605,7 +609,8 @@ fn test_along() {
     var was: f64 = place.position[1];
     kiran_physics_hit(physics(), load, ImImpulse_new(0.0, 50.0, 0.0));
     t, v = kiran_physics_step(world, err);
-    assert(t == Ok && height > was && height == place.position[1], "and then all is well, and the bodies have moved by then");
+    assert(t == Ok && height > was && height == place.position[1],
+      "and then all is well, and the bodies have moved by then");
     var bare = 0;
     t, bare = kiran_world_new(err);
     t, v = kiran_physics_along(_kiran_as<KiranWorld>(bare), &first, 0, err);

@@ -1,0 +1,199 @@
+# multiplayer_demo.cyr — a server and a player: messages by hand, as a game with a connection of its own would send
+# them, and then two worlds over a real one, of which the player's follows the server's by itself.
+#
+#     scripts/example.sh multiplayer_demo
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/majra-relay.cyr"
+include "lib/kiran-net.cyr"
+include "say.cyr"
+
+# Says who this machine is.
+fn who(text: cstring, n: *KiranNetState): i64 {
+    say(text);
+    say_str(n.node_id);
+    say(", and knows ");
+    say_int(kiran_net_peer_count(n));
+    return say(" other\n");
+}
+# Puts somebody with this owner into a world.
+fn stand(w: *KiranWorld, x: f32, y: f32, z: f32, owner: cstring, err: *KiranError): i64 {
+    var t, e = kiran_spawn(w, err);
+    must(t, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, y, z);
+    var v = 0;
+    t, v = kiran_set(w, e, &at, err);
+    must(t, err);
+    if (owner == 0) { return e; }
+    var o: KiranNetOwner;
+    if (kiran_net_owner_init(&o, str_from(owner)) == 0) { sys_exit_group(1); }
+    t, v = kiran_set(w, e, &o, err);
+    must(t, err);
+    return e;
+}
+
+# Carries all that one machine sends to another, as the text that would go over a line. A message belongs to one
+# machine, so the other reads one of its own. Returns how many there were.
+fn carry(from: *KiranNetState, to: *KiranNetState, err: *KiranError): i64 {
+    var many = kiran_net_drain_outbox(from);
+    for (var i = 0; i < many; i += 1) {
+        var t, text = kiran_net_message_to_json(kiran_net_outbox(from, i), default_alloc(), err);
+        must(t, err);
+        var m: KiranNetMessage;
+        var v = 0;
+        t, v = kiran_net_message_from_json(&m, text, err);
+        must(t, err);
+        kiran_net_receive(to, &m);
+    }
+    return many;
+}
+# Messages that are carried by hand from the one to the other.
+fn by_hand(err: *KiranError): i64 {
+    var server: KiranNetState;
+    var client: KiranNetState;
+    var made = kiran_net_server(&server, str_from("server-01")) & kiran_net_client(&client, str_from("player-42"));
+    made = made & kiran_net_add_peer(&server, str_from("player-42")) & kiran_net_add_peer(&client,
+      str_from("server-01"));
+    if (made == 0) { return 1; }
+    who("The server is ", &server);
+    who("The client is ", &client);
+
+    var m: KiranNetMessage;
+    if (kiran_net_message_input(&m, str_from("player-42"), 1, str_from("{\"move\": [1.0, 0.0]}")) == 0) { return 1; }
+    kiran_net_send(&client, &m);
+    say("\nThe client sends ");
+    say_int(carry(&client, &server, err));
+    say(" message\n");
+    var many = kiran_net_drain_inbox(&server);
+    for (var i = 0; i < many; i += 1) {
+        var input: *KiranInputMessage = kiran_net_as_input(kiran_net_inbox(&server, i));
+        if (input == 0) { continue; }
+        say("The server gets from ");
+        say_str(input.node_id);
+        say(" at tick ");
+        say_int(input.tick);
+        say(": ");
+        say_str(input.payload);
+        say("\n");
+    }
+
+    # And where everybody is, the other way.
+    var t, w = kiran_world_new(err);
+    must(t, err);
+    var ids: i64[2];
+    ids[0] = stand(w, 5.0, 0.0, 3.0, "player-42", err);
+    ids[1] = stand(w, 0.0, 10.0, 0.0, 0, err);
+    kiran_net_advance_tick(&server);
+    var all: KiranStateSnapshot;
+    var v = 0;
+    t, v = kiran_snapshot_build(w, server.tick, &ids, 2, &all, err);
+    must(t, err);
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &all);
+    kiran_net_send(&server, &m);
+    carry(&server, &client, err);
+    many = kiran_net_drain_inbox(&client);
+    for (var i = 0; i < many; i += 1) {
+        var s: *KiranStateSnapshot = kiran_net_as_snapshot(kiran_net_inbox(&client, i));
+        if (s == 0) { continue; }
+        say("The client gets a snapshot of tick ");
+        say_int(s.tick);
+        say(" with ");
+        say_int(s.count);
+        say(" entities:\n");
+        for (var k = 0; k < s.count; k += 1) { say_state(s, k); }
+    }
+    kiran_net_state_drop(&server);
+    kiran_net_state_drop(&client);
+    kiran_world_free(w);
+    return 0;
+}
+# Says where entity k of a snapshot is, and whose it is.
+fn say_state(s: *KiranStateSnapshot, k): i64 {
+    var e: *KiranEntityState = state_at(s.entities, k);
+    say("  ");
+    say_entity(e.entity_id);
+    say(" @ (");
+    say_f(f32_to(e.position.x), 1);
+    say(", ");
+    say_f(f32_to(e.position.y), 1);
+    say(", ");
+    say_f(f32_to(e.position.z), 1);
+    say("), of ");
+    if (e.owner == 0) { say("nobody"); } else { say_str(e.owner); }
+    return say("\n");
+}
+# Number k of them.
+fn state_at(p, k): *KiranEntityState { return p + k * sizeof(KiranEntityState); }
+
+const YARD = "name = \"Yard\"\n[[entities]]\nname = \"Door\"\nshared = true\n";
+# A world with the yard in it. Returns the door.
+fn yard(w: *KiranWorld, err: *KiranError): i64 {
+    var t, scene = kiran_scene_load(YARD, strlen(YARD), KIRAN_SCENE_TOML, err);
+    must(t, err);
+    var roots = 0;
+    t, roots = kiran_scene_spawn(w, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+    must(t, err);
+    kiran_scene_free(scene);
+    return vec_get(roots, 0);
+}
+# Two worlds, over UDP on this machine.
+fn by_wire(err: *KiranError): i64 {
+    var t, home = kiran_world_new(err);
+    must(t, err);
+    var u, away = kiran_world_new(err);
+    must(u, err);
+    var v = 0;
+    t, v = kiran_net_start(home, str_from("home"), KIRAN_NET_SERVER, err);
+    must(t, err);
+    t, v = kiran_net_start(away, str_from("anna"), KIRAN_NET_CLIENT, err);
+    must(t, err);
+    # Any port that is free.
+    var udp = 0;
+    t, udp = kiran_udp_listen(0, err);
+    must(t, err);
+    var port = kiran_udp_port(udp);
+    t, v = kiran_net_listen_over(home, as_udp(udp), err);
+    must(t, err);
+    t, v = kiran_net_connect(away, "127.0.0.1", port, err);
+    must(t, err);
+    var door = yard(home, err);
+    var same = yard(away, err);
+    say("\nTwo worlds over UDP: the server lifts a door, and anna's follows\n");
+    for (var i = 0; i < 400; i += 1) {
+        if (i >= 100 && i < 200) {
+            var at: *KiranTransform = kiran_get<KiranTransform>(home, door);
+            at.position.y = f32_from(f64_from(i - 99) * 0.02);
+        }
+        t, v = kiran_net_step(home, f32_from(0.005), err);
+        must(t, err);
+        t, v = kiran_net_step(away, f32_from(0.005), err);
+        must(t, err);
+        sleep_ms(5);
+    }
+    say("  at the server's it is at ");
+    say_f(f32_to(kiran_get<KiranTransform>(home, door).position.y), 2);
+    say(" m, and at anna's at ");
+    say_f(f32_to(kiran_get<KiranTransform>(away, same).position.y), 2);
+    say(" m\n");
+    kiran_net_close(away);
+    kiran_net_close(home);
+    kiran_world_free(away);
+    kiran_world_free(home);
+    return 0;
+}
+# What kiran_udp_listen has given.
+fn as_udp(p): *KiranUdp { return p; }
+
+# Both.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    if (by_hand(&err) != 0) { return 1; }
+    return by_wire(&err);
+}
+
+var r = main();
+sys_exit_group(r);

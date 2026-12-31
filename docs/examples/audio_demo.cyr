@@ -1,0 +1,145 @@
+# audio_demo.cyr — a tune, and a sword that is swung past one's head, from right to left: mixed, and written into
+# audio_demo.wav.
+#
+#     scripts/example.sh audio_demo                        # and then listen to build/examples/audio_demo/audio_demo.wav
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/shravan.cyr"
+include "lib/kiran-audio-files.cyr"
+include "say.cyr"
+
+const RATE = 48000;
+const SECONDS = 4;
+
+# An address as f32s.
+fn floats(p): *f32 { return p; }
+# Eight notes, a second for two of them.
+fn tune(to: *f32, frames): i64 {
+    for (var i = 0; i < frames; i += 1) {
+        var note = i / (RATE / 2);
+        var at: f64 = f64_from(i % (RATE / 2)) / f64_from(RATE);
+        var hertz: f64 = 261.63;
+        match note % 4 {
+            1 => { hertz = 329.63; }
+            2 => { hertz = 392.0; }
+            3 => { hertz = 523.25; }
+            _ => { }
+        }
+        to[i] = f32_from(0.3 * f64_exp(-4.0 * at) * f64_sin(6.283185307179586 * hertz * at));
+    }
+    return frames;
+}
+# A hiss that comes and goes.
+fn slash(to: *f32, frames): i64 {
+    var x = 88172645463325252;
+    for (var i = 0; i < frames; i += 1) {
+        x = x ^ (x << 13);
+        x = x ^ (x >> 7);
+        x = x ^ (x << 17);
+        var part: f64 = f64_from(i) / f64_from(frames);
+        to[i] = f32_from(f64_from((x >> 40) - 8388608) / 8388608.0 * f64_sin(3.141592653589793 * part));
+    }
+    return frames;
+}
+# A new entity with this name and at this place.
+fn thing(w: *KiranWorld, name: cstring, x: f32, err: *KiranError): i64 {
+    var t, e = kiran_spawn(w, err);
+    must(t, err);
+    var n: KiranName;
+    if (kiran_name_init(&n, str_from(name)) == 0) { sys_exit_group(1); }
+    var v = 0;
+    t, v = kiran_set(w, e, &n, err);
+    must(t, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, 0.0, -1.0);
+    t, v = kiran_set(w, e, &at, err);
+    must(t, err);
+    return e;
+}
+
+# Mixes four seconds.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    must(t, &err);
+    var v = 0;
+    t, v = kiran_audio_start(w, RATE, &err);
+    must(t, &err);
+    var engine: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    say("Audio engine: ");
+    say_int(kiran_audio_sample_rate(engine));
+    say(" Hz, buffer of ");
+    say_int(kiran_audio_buffer_size(engine));
+
+    var buses: KiranMixBusVolumes;
+    kiran_bus_init(&buses);
+    kiran_bus_set(&buses, KIRAN_BUS_MUSIC, f32_from(0.6));
+    kiran_bus_set(&buses, KIRAN_BUS_SFX, f32_from(0.9));
+    t, v = kiran_set_resource(w, &buses, &err);
+    must(t, &err);
+    say("\nBuses: music 0.6, effects 0.9\n");
+
+    # The sounds are made here. A game has files, and calls kiran_audio_read_files.
+    var room: *f32 = floats(alloc(4 * RATE * SECONDS));
+    t, v = kiran_audio_give(engine, str_from("tune"), room, tune(room, 2 * RATE), 1, RATE, &err);
+    must(t, &err);
+    t, v = kiran_audio_give(engine, str_from("slash"), room, slash(room, RATE), 1, RATE, &err);
+    must(t, &err);
+
+    var ears = thing(w, "Camera", 0.0, &err);
+    kiran_transform_move(kiran_get<KiranTransform>(w, ears), 0.0, 0.0, 0.0);
+    kiran_audio_set_listener(engine, ears);
+    var music = thing(w, "Music", 0.0, &err);
+    var s: KiranSoundSource;
+    if (kiran_sound_init(&s, str_from("tune")) == 0) { return 1; }
+    kiran_sound_flat(&s);
+    kiran_sound_looping(&s, true);
+    kiran_sound_bus(&s, KIRAN_BUS_MUSIC);
+    kiran_sound_play(&s);
+    t, v = kiran_set(w, music, &s, &err);
+    must(t, &err);
+    var sword = thing(w, "Sword", 5.0, &err);
+    if (kiran_sound_init(&s, str_from("slash")) == 0) { return 1; }
+    kiran_sound_reach(&s, 30.0);
+    t, v = kiran_set(w, sword, &s, &err);
+    must(t, &err);
+
+    say("How much is left of a sound that reaches 30 m:\n");
+    for (var far = 0; far <= 40; far += 10) {
+        say("  ");
+        say_int(far);
+        say(" m: ");
+        say_f(f32_to(kiran_audio_gain(f32_from(f64_from(far)), 30.0)), 2);
+        say("\n");
+    }
+
+    # Sixty times a second: the sword moves, and as much sound is made as that takes.
+    var out: *f32 = floats(alloc(8 * RATE * SECONDS));
+    var some = RATE / 60;
+    for (var frame = 0; frame < 60 * SECONDS; frame += 1) {
+        if (frame == 60) { kiran_sound_play(kiran_get<KiranSoundSource>(w, sword)); }
+        var at: f64 = f64_from(frame - 60) / 60.0;
+        if (at >= 0.0 && at <= 1.0) {
+            kiran_transform_move(kiran_get<KiranTransform>(w, sword), f32_from(5.0 - 10.0 * at), 0.0, -1.0);
+        }
+        t, v = kiran_audio_render(w, floats(out + 8 * some * frame), some, &err);
+        must(t, &err);
+    }
+    t, v = kiran_audio_save("audio_demo.wav", out, some * 60 * SECONDS, RATE, &err);
+    must(t, &err);
+    say("Written into audio_demo.wav: ");
+    say_f(kiran_audio_position(engine), 1);
+    say(" s of sound\n");
+    kiran_world_free(w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

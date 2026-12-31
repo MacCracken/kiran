@@ -1,7 +1,7 @@
-# wings.cyr — wings that carry: air lifts and brakes whatever has a KiranAeroSurface, as fast as it moves through it. The air
-# is pavan's, thinner the higher it gets.
+# wings.cyr — wings that carry: air lifts and brakes whatever has a KiranAeroSurface, as fast as it moves through it.
+# The air is pavan's, thinner the higher it gets.
 #
-#     kiran_wings_start(world, &err)?;                           # behind kiran_physics_start, before any level is loaded
+#     kiran_wings_start(world, &err)?;                          # behind kiran_physics_start, before any level is loaded
 #     kiran_wings_wind(world, 5.0, 0.0, 0.0);                    # m/s
 #     ...
 #     kiran_aero_angle(elevator, 0.05);                          # this is how a game steers
@@ -9,17 +9,18 @@
 #
 #     wing = { area = 2, angle = 5 }                             # in a level, in m² and degrees
 #
-# A wing is a body itself or hangs on one: two wings, a tail and a rudder on a plane each push it where they are, and that is
-# what turns it. It looks along -z, as cameras do, and y is above it.
+# A wing is a body itself or hangs on one: two wings, a tail and a rudder on a plane each push it where they are, and
+# that is what turns it. It looks along -z, as cameras do, and y is above it.
 #
-# Up to its stall it carries by the lifting line for wings with ends (Helmbold's, as pavan has it), and brakes by its own drag
-# and by what carrying costs. Beyond that it is a plate more and more, by Viterna and Corrigan (Fixed Pitch Rotor
-# Performance of Large Horizontal Axis Wind Turbines, NASA, 1982), as NREL's programs have it. Air that comes from behind
-# counts like air from the front, and what goes along the wing doesn't count.
+# Up to its stall it carries by the lifting line for wings with ends (Helmbold's, as pavan has it), and brakes by its
+# own drag and by what carrying costs. Beyond that it is a plate more and more, by Viterna and Corrigan (Fixed Pitch
+# Rotor Performance of Large Horizontal Axis Wind Turbines, NASA, 1982), as NREL's programs have it. Air that comes from
+# behind counts like air from the front, and what goes along the wing doesn't count.
 
 # The air of a world, a resource: `wind` is how fast it goes, in m/s along the axes of the world. `air` says that for a
-# place, in the place of `wind`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates. `wings` and
-# `bodies` are what a step works with: a KiranWingThere for each wing, and a KiranWingBody for each body that carries some.
+# place, in the place of `wind`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates. `wings`
+# and `bodies` are what a step works with: a KiranWingThere for each wing, and a KiranWingBody for each body that
+# carries some.
 struct KiranWings { wind: f64[3]; air; wings: KiranStore; bodies: KiranStore; }
 
 # What a step works with.
@@ -76,9 +77,9 @@ fn _kiran_wing_drag(s: *KiranAeroSurface, lift: *KiranWide, r: *KiranWide): i64 
     _kiran_wide_div(&b, &b, &a);
     return _kiran_wide_add(r, r, &b);
 }
-# UPSTREAM(L63) — pavan's wings never stall.
-# How much a wing carries and brakes, as numbers without a unit, when the air meets it with this sine and cosine, both 0 or
-# more. `slope` is that of _kiran_wing_slope. Returns 1, or 0 beyond its stall. See the head of the file.
+# UPSTREAM(L63) — pavan's wings never stall. How much a wing carries and brakes, as numbers without a unit, when the air
+# meets it with this sine and cosine, both 0 or more. `slope` is that of _kiran_wing_slope. Returns 1, or 0 beyond its
+# stall. See the head of the file.
 fn _kiran_wing_numbers(s: *KiranAeroSurface, slope: *KiranWide, sine: *KiranWide, cosine: *KiranWide, lift: *KiranWide,
   drag: *KiranWide): i64 {
     var ss: KiranWide;
@@ -92,7 +93,7 @@ fn _kiran_wing_numbers(s: *KiranAeroSurface, slope: *KiranWide, sine: *KiranWide
         _kiran_wing_drag(s, lift, drag);
         return 1;
     }
-    var most: KiranWide;                                   # the drag of a plate across the air: 1.11 + 0.018 A, up to 2.01
+    var most: KiranWide;                                # the drag of a plate across the air: 1.11 + 0.018 A, up to 2.01
     var a: KiranWide;
     var b: KiranWide;
     _kiran_wide_over(&most, 201.0, 100.0);
@@ -130,9 +131,10 @@ fn _kiran_wing_numbers(s: *KiranAeroSurface, slope: *KiranWide, sine: *KiranWide
     _kiran_wide_add(drag, &b, &atd);
     return 0;
 }
-# The force of the air on a wing that moves through it by `forward` to its front and by `rises` above itself, both in m/s: how
-# much of it goes to its front, into out[0], and how much above, into out[1], in N. The air has this density in kg/m³. Returns 0
-# without any force, and both are 0 then. Its `angle_of_attack` doesn't count: that is between it and its body.
+# The force of the air on a wing that moves through it by `forward` to its front and by `rises` above itself, both in
+# m/s: how much of it goes to its front, into out[0], and how much above, into out[1], in N. The air has this density in
+# kg/m³. Returns 0 without any force, and both are 0 then. Its `angle_of_attack` doesn't count: that is between it and
+# its body.
 fn kiran_wing_force(s: *KiranAeroSurface, density: f64, forward: f64, rises: f64, out: *f64): i64 {
     var three: f64[3];
     var is = _kiran_wing_pull(s, density, forward, rises, &three);
@@ -140,8 +142,8 @@ fn kiran_wing_force(s: *KiranAeroSurface, density: f64, forward: f64, rises: f64
     out[1] = three[1];
     return is;
 }
-# The same with a third number: how much its lift grows with the speed at which it sinks, times that at which it goes, in
-# N/(m/s)², or 0 beyond its stall.
+# The same with a third number: how much its lift grows with the speed at which it sinks, times that at which it goes,
+# in N/(m/s)², or 0 beyond its stall.
 fn _kiran_wing_pull(s: *KiranAeroSurface, density: f64, forward: f64, rises: f64, out: *f64): i64 {
     out[0] = 0.0;
     out[1] = 0.0;
@@ -166,8 +168,9 @@ fn _kiran_wing_pull(s: *KiranAeroSurface, density: f64, forward: f64, rises: f64
     var drag: KiranWide;
     _kiran_wing_slope(&slope, s.aspect_ratio);
     var carries = _kiran_wing_numbers(s, &slope, &sine, &cosine, &lift, &drag);
-    # Half the density times area times the square of the speed, for both. Lift goes across the way of the wing and drag back
-    # along it, so lift · sine - drag · cosine goes to where it goes, and lift · cosine + drag · sine against how it rises.
+    # Half the density times area times the square of the speed, for both. Lift goes across the way of the wing and drag
+    # back along it, so lift · sine - drag · cosine goes to where it goes, and lift · cosine + drag · sine against how
+    # it rises.
     var much: KiranWide;
     var b: KiranWide;
     _kiran_wide_product_of(&much, 0.5 * density, s.reference_area);
@@ -201,9 +204,9 @@ fn _kiran_wing_turn(v: ImVec3, x: f64, y: f64, z: f64, w: f64): ImVec3 {
     var b: ImVec3 = ImVec3_cross(u, a);
     return v + ImVec3_scale(a, 2.0 * w / length) + ImVec3_scale(b, 2.0 / length);
 }
-# Whose body carries an entity: its own, or that of the nearest one that it hangs on; KIRAN_ENTITY_NONE for nobody. The two
-# directions and the place are handed up from one to the next, and are seen from that body then. What hangs on something
-# large is further away from its middle.
+# Whose body carries an entity: its own, or that of the nearest one that it hangs on; KIRAN_ENTITY_NONE for nobody. The
+# two directions and the place are handed up from one to the next, and are seen from that body then. What hangs on
+# something large is further away from its middle.
 fn _kiran_wing_carrier(w: *KiranWorld, p: *KiranPhysics, entity, front: *ImVec3, above: *ImVec3, place: *ImVec3): i64 {
     for (var deep = 0; deep < 100000; deep += 1) {         # no circle can be so long
         var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
@@ -226,11 +229,11 @@ fn _kiran_wing_carrier(w: *KiranWorld, p: *KiranPhysics, entity, front: *ImVec3,
     }
     return KIRAN_ENTITY_NONE;
 }
-# A wing in a step: along the axes of the world, which way is to its front and above it, where it is from the middle of the
-# body that carries it, and how fast that place moves through the air, to its front, into `goes`, and above it, into `rises`.
-# `pulls` and `lifts` are the force of the air on it in these two directions at the beginning of the step. As so many N for
-# each m/s, `drag` is that force against the way that it goes and `lift` that across it, and `grows` how much more that is
-# for each m/s that it rises. `next` is the next wing of the same body, or -1.
+# A wing in a step: along the axes of the world, which way is to its front and above it, where it is from the middle of
+# the body that carries it, and how fast that place moves through the air, to its front, into `goes`, and above it, into
+# `rises`. `pulls` and `lifts` are the force of the air on it in these two directions at the beginning of the step. As
+# so many N for each m/s, `drag` is that force against the way that it goes and `lift` that across it, and `grows` how
+# much more that is for each m/s that it rises. `next` is the next wing of the same body, or -1.
 struct KiranWingThere {
     wing: *KiranAeroSurface; next; front: ImVec3; above: ImVec3; place: ImVec3; goes: f64; rises: f64;
     pulls: f64; lifts: f64; drag: f64; lift: f64; grows: f64;
@@ -268,7 +271,8 @@ fn _kiran_wing_moved(e: *KiranWingEase, place: ImVec3, force: ImVec3, dt: f64, o
     out[5] = w.z * dt;
     return 0;
 }
-# Adds that a body is pushed at a place to `to`, by `much` N less for each m/s that it goes to `by` there, times the time.
+# Adds that a body is pushed at a place to `to`, by `much` N less for each m/s that it goes to `by` there, times the
+# time.
 fn _kiran_wing_held(e: *KiranWingEase, place: ImVec3, to: ImVec3, by: ImVec3, much: f64, m: *KiranWingSums): i64 {
     var arm: ImVec3 = ImVec3_cross(place, by);
     var six: f64[6];
@@ -318,8 +322,8 @@ fn _kiran_wing_solve(m: *KiranWingSums): i64 {
     }
     return 0;
 }
-# Where a wing is in this step, and what the air does to it. Returns whose body carries it, or KIRAN_ENTITY_NONE when nobody's
-# does or there is no force.
+# Where a wing is in this step, and what the air does to it. Returns whose body carries it, or KIRAN_ENTITY_NONE when
+# nobody's does or there is no force.
 fn _kiran_wing_look(w: *KiranWorld, p: *KiranPhysics, air: *KiranWings, entity, s: *KiranAeroSurface,
   out: *KiranWingThere): i64 {
     # Its front edge is turned up by its angle: (0, sin, -cos), and (0, cos, sin) is above it.
@@ -366,19 +370,21 @@ fn _kiran_wing_look(w: *KiranWorld, p: *KiranPhysics, air: *KiranWings, entity, 
     return who;
 }
 # Wing number i of a step.
-fn _kiran_wing_there(wings: *KiranStore, i): *KiranWingThere { return _kiran_as<KiranWingThere>(_kiran_store_get(wings, i)); }
+fn _kiran_wing_there(wings: *KiranStore, i): *KiranWingThere {
+    return _kiran_as<KiranWingThere>(_kiran_store_get(wings, i));
+}
 
 # Works out how strongly the air pushes the wings of a body in a step of dt s, and pushes it.
 #
-# The force of the beginning of the step would shake whatever is light and has large wings to pieces. So each is the one for
-# what the body does in this step, by one equation for all of its wings, its weight and what else pushes it. Drag is against
-# the way that a wing goes at the end. Lift is across the way that it goes on average, so that it never makes anything
-# faster, and is as strong as for how fast the wing sinks at the end, which a first solution tells (a linearly implicit
-# step; Hairer and Wanner, Solving Ordinary Differential Equations II; and for the lift the midpoint rule; Hairer, Lubich and
-# Wanner, Geometric Numerical Integration). What flies steadily is pushed as if there were no steps.
+# The force of the beginning of the step would shake whatever is light and has large wings to pieces. So each is the one
+# for what the body does in this step, by one equation for all of its wings, its weight and what else pushes it. Drag is
+# against the way that a wing goes at the end. Lift is across the way that it goes on average, so that it never makes
+# anything faster, and is as strong as for how fast the wing sinks at the end, which a first solution tells (a linearly
+# implicit step; Hairer and Wanner, Solving Ordinary Differential Equations II; and for the lift the midpoint rule;
+# Hairer, Lubich and Wanner, Geometric Numerical Integration). What flies steadily is pushed as if there were no steps.
 #
-# With many wings on next to nothing the two together could still make it faster. The work of the air tells: when there is
-# any, all is solved once more with the drag against the way on average as well, and then there is none.
+# With many wings on next to nothing the two together could still make it faster. The work of the air tells: when there
+# is any, all is solved once more with the drag against the way on average as well, and then there is none.
 fn _kiran_wing_fly(p: *KiranPhysics, one: *KiranWingBody, wings: *KiranStore, dt: f64): i64 {
     var b: *ImRigidBody3d = p.world.backend._body(kiran_physics_body(p, one.entity));
     var e: KiranWingEase;
@@ -446,8 +452,8 @@ fn _kiran_wing_fly(p: *KiranPhysics, one: *KiranWingBody, wings: *KiranStore, dt
     }
     return 0;
 }
-# The work that the air does on the wings of a body in W, seen by the air, when it gets faster by `more` and spins faster by
-# `also`: their force times the way that they go, on average.
+# The work that the air does on the wings of a body in W, seen by the air, when it gets faster by `more` and spins
+# faster by `also`: their force times the way that they go, on average.
 #must_use
 fn _kiran_wing_work(one: *KiranWingBody, wings: *KiranStore, more: ImVec3, also: ImVec3): f64 {
     var sum: f64 = 0.0;
@@ -461,9 +467,9 @@ fn _kiran_wing_work(one: *KiranWingBody, wings: *KiranStore, more: ImVec3, also:
     }
     return sum;
 }
-# Adds a wing to the equations of its body: its force, and how that changes. In the first of the two solutions that is how much
-# less it is carried when it sinks more slowly, and in the last one which way it goes. `end` is 1 for drag against the way at
-# the end of the step, and 0.5 for the one on average.
+# Adds a wing to the equations of its body: its force, and how that changes. In the first of the two solutions that is
+# how much less it is carried when it sinks more slowly, and in the last one which way it goes. `end` is 1 for drag
+# against the way at the end of the step, and 0.5 for the one on average.
 fn _kiran_wing_add(e: *KiranWingEase, t: *KiranWingThere, dt: f64, last, end: f64, m: *KiranWingSums): i64 {
     var front: ImVec3 = t.front;
     var above: ImVec3 = t.above;
@@ -541,7 +547,8 @@ fn _kiran_wings_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i
     }
     var s: KiranAeroSurface;
     var stall: f64 = f32_to(_kiran_word_number(d, 4, 4, 15.0));
-    kiran_aero_init(&s, f32_to(d.numbers[0]), f32_to(_kiran_word_number(d, 3, 3, 0.02)), f32_to(_kiran_word_number(d, 2, 2, 6.0)));
+    kiran_aero_init(&s, f32_to(d.numbers[0]), f32_to(_kiran_word_number(d, 3, 3, 0.02)),
+      f32_to(_kiran_word_number(d, 2, 2, 6.0)));
     s.angle_of_attack = _kiran_wing_radians(f32_to(_kiran_word_number(d, 1, 1, 0.0)));
     s.stall = _kiran_wing_radians(stall);
     var t, v = kiran_set(w, one.entity, &s, err);
@@ -584,8 +591,8 @@ fn _kiran_wings_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
     one.def.words[KIRAN_SCENE_WING - _KIRAN_SCENE_WORD] = d;
     return 0;
 }
-# Lets wings carry in a world from now on, in still air, and lets levels say who has one. So it comes before any level is
-# spawned, and behind kiran_physics_start. `Ok`, or `Err` without a KiranPhysics or without memory.
+# Lets wings carry in a world from now on, in still air, and lets levels say who has one. So it comes before any level
+# is spawned, and behind kiran_physics_start. `Ok`, or `Err` without a KiranPhysics or without memory.
 fn kiran_wings_start(w: *KiranWorld, err: *KiranError): Result {
     if (kiran_resource<KiranPhysics>(w) == 0) { return _kiran_fail_resource(err, "KiranPhysics"); }
     kiran_scene_handle(w, KIRAN_SCENE_WING, &_kiran_wings_spawned, err)?;
@@ -594,7 +601,8 @@ fn kiran_wings_start(w: *KiranWorld, err: *KiranError): Result {
         var air: KiranWings;
         memset(&air, 0, sizeof(KiranWings));
         var right = _kiran_store_init(_kiran_wings_wings(&air), "wings", sizeof(KiranWingThere), 0, _KIRAN_PAGE) == 1;
-        right = right && _kiran_store_init(_kiran_wings_bodies(&air), "bodies", sizeof(KiranWingBody), 0, _KIRAN_PAGE) == 1;
+        right = right && _kiran_store_init(_kiran_wings_bodies(&air), "bodies", sizeof(KiranWingBody), 0,
+          _KIRAN_PAGE) == 1;
         var t = Err;
         var v = 0;
         if (right == 1) { t, v = kiran_set_resource(w, &air, err); } else { t, v = _kiran_fail_memory(err); }

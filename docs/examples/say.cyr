@@ -1,0 +1,28 @@
+# say.cyr — how the examples print: texts and numbers, and what went wrong.
+
+# Prints a text.
+fn say(text: cstring): i64 { return print(text, strlen(text)); }
+# A text of the length-carrying kind.
+fn say_str(text: Str): i64 { return print(str_data(text), str_len(text)); }
+# A number with so many digits behind the point.
+fn say_f(x: f64, digits): i64 {
+    var room: u8[64];
+    var n = fmt_float_fixed_buf(x, &room, digits);
+    return print(&room, n);
+}
+# A whole number.
+fn say_int(n): i64 { return fmt_int(n); }
+# An entity, as kiran names it: its place in the world, and how many had it before.
+fn say_entity(e): i64 {
+    say_int(kiran_entity_index(e));
+    say("v");
+    return say_int(kiran_entity_generation(e));
+}
+# Ends the program when kiran couldn't do what it was asked for, and says why.
+fn must(t, err: *KiranError): i64 {
+    if (t == Ok) { return 0; }
+    say(kiran_error_text(err));
+    say("\n");
+    sys_exit_group(1);
+    return 1;
+}

@@ -360,9 +360,9 @@ fn _kiran_im_moves(s: *ImBodyState, out: *f64): i64 {
     out[8] = s.angular_velocity;
     return 1;
 }
-# Where the colliders a and b touched in the last step: the way from a to b there, of length 1, into out[0] to out[2], and
-# the place into the next three. `middle` is where the body of a was. Returns 0 when they didn't, or no longer did at its
-# end.
+# Where the colliders a and b touched in the last step: the way from a to b there, of length 1, into out[0] to out[2],
+# and the place into the next three. `middle` is where the body of a was. Returns 0 when they didn't, or no longer did
+# at its end.
 fn _kiran_im_contact(p: *KiranPhysics, a, b, middle: *f64, out: *f64): i64 {
     for (var i = 0; i < p.world.backend.manifolds.count(); i += 1) {
         var m: *ImContactManifold = _im_b2_as_manifold(p.world.backend.manifolds.at(i));
@@ -511,9 +511,10 @@ fn _kiran_synced(b: *KiranPhysicsBody): *f64 {
 struct KiranPhysicsOwner { handle; entity; marked; }
 
 # Bodies and who has them, a resource of the world. `world` is impetus's, see kiran_physics_world. `bodies` has the
-# KiranPhysicsBody by the entities' numbers, and `by_body` and `by_collider` whose each is by impetus's. `ended` is a vec
-# of 2 · n entities, whose touching ended because one was taken away: the next step tells of them. `round` goes up each
-# time that those are looked for who touch somebody. `along` is a vec of 2 · n functions, for before and after each step.
+# KiranPhysicsBody by the entities' numbers, and `by_body` and `by_collider` whose each is by impetus's. `ended` is a
+# vec of 2 · n entities, whose touching ended because one was taken away: the next step tells of them. `round` goes up
+# each time that those are looked for who touch somebody. `along` is a vec of 2 · n functions, for before and after each
+# step.
 # rust src/physics.rs: PhysicsEngine
 struct KiranPhysics {
     world: ImPhysicsWorld; bodies: KiranStore; by_body: KiranStore; by_collider: KiranStore; ended; round; along;
@@ -565,8 +566,10 @@ fn kiran_physics_init(p: *KiranPhysics, config: *ImWorldConfig, err: *KiranError
     p.ended = vec_with_capacity_a(fl_allocator(), 0);
     p.along = vec_with_capacity_a(fl_allocator(), 0);
     var right = p.ended != 0 && p.along != 0;
-    right = right && _kiran_store_init(_kiran_physics_bodies(p), "bodies", sizeof(KiranPhysicsBody), 0, _KIRAN_PAGE) == 1;
-    right = right && _kiran_store_init(_kiran_physics_by_body(p), "by_body", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
+    right = right && _kiran_store_init(_kiran_physics_bodies(p), "bodies", sizeof(KiranPhysicsBody), 0,
+      _KIRAN_PAGE) == 1;
+    right = right && _kiran_store_init(_kiran_physics_by_body(p), "by_body", sizeof(KiranPhysicsOwner), 0,
+      _KIRAN_PAGE) == 1;
     right = right
     && _kiran_store_init(_kiran_physics_by_collider(p), "by_collider", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
     if (right) { return Ok(0); }
@@ -598,7 +601,8 @@ impl KiranComponent for KiranPhysics {
 # The record of an entity's body, or 0.
 #must_use
 fn _kiran_physics_of(p: *KiranPhysics, entity): *KiranPhysicsBody {
-    var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(_kiran_physics_bodies(p), kiran_entity_index(entity)));
+    var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(_kiran_physics_bodies(p),
+        kiran_entity_index(entity)));
     if (b == 0 || b.entity != entity) { return _kiran_physics_body(0); }
     return b;
 }
@@ -766,7 +770,8 @@ fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranColli
     var a: ImVec3 = c.desc.shape.a;
     var b: ImVec3 = c.desc.shape.b;
     return _kiran_f64s_finite(&n, 12) == 1 && _kiran_f64s_finite(_kiran_f64s(place), sizeof(KiranBodyPlace) / 8) == 1
-    && _kiran_motion_none(place, _KIRAN_MOTION_PLACE) == 0 && _kiran_f64s_finite(&h, 3) == 1 && _kiran_f64s_finite(&a, 3) == 1
+    && _kiran_motion_none(place, _KIRAN_MOTION_PLACE) == 0 && _kiran_f64s_finite(&h, 3) == 1
+    && _kiran_f64s_finite(&a, 3) == 1
     && _kiran_f64s_finite(&b, 3) == 1
     && _kiran_f64s_finite(_kiran_f64s(c.desc.shape.points), 3 * c.desc.shape.point_count) == 1;
 }
@@ -781,7 +786,8 @@ fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranColli
 fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *KiranBodyPlace, c: *KiranCollider,
   err: *KiranError): Result {
     if (_kiran_physics_right(body, place, c) == 0) {
-        var t, v = _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a body, its place or its collider has a number without an end");
+        var t, v = _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT,
+          "a body, its place or its collider has a number without an end");
         if (err != 0) { err.entity = entity; }
         return Err(v);
     }
@@ -982,11 +988,11 @@ fn _kiran_physics_tell(p: *KiranPhysics, w: *KiranWorld, err: *KiranError): Resu
     return Ok(0);
 }
 
-# Lets something go along with each step of a world's physics: `before` is called right before it, when all that the game
-# has written is handed over, and `after` when the bodies say where they have got to, but before anybody is told who has
-# met. Each is a function `fn(world: *KiranWorld, err: *KiranError)` that returns 0, or the code that it has put into
-# `err`, and either may be 0. They are called in the order in which they came. `Ok`, or `Err` without a KiranPhysics or
-# without memory.
+# Lets something go along with each step of a world's physics: `before` is called right before it, when all that the
+# game has written is handed over, and `after` when the bodies say where they have got to, but before anybody is told
+# who has met. Each is a function `fn(world: *KiranWorld, err: *KiranError)` that returns 0, or the code that it has put
+# into `err`, and either may be 0. They are called in the order in which they came. `Ok`, or `Err` without a
+# KiranPhysics or without memory.
 fn kiran_physics_along(w: *KiranWorld, before, after, err: *KiranError): Result {
     var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
     if (p == 0) { return _kiran_fail_resource(err, "KiranPhysics"); }
@@ -1102,7 +1108,8 @@ fn kiran_physics_outline(p: *KiranPhysics, w: *KiranWorld, entity, out: *KiranOu
     if (t == Err) { return 0; }
     out.entity = entity;
     out.shape = d.shape;
-    _kiran_motion_beside(_kiran_outline_place(out), &s, d.offset, _kiran_synced(b), kiran_get<KiranBodyPlace>(w, entity), c);
+    _kiran_motion_beside(_kiran_outline_place(out), &s, d.offset, _kiran_synced(b),
+      kiran_get<KiranBodyPlace>(w, entity), c);
     return 1;
 }
 

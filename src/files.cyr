@@ -81,13 +81,29 @@ fn _kiran_place_open(path): i64 {
     #endif
 }
 
+#ifdef CYRIUS_TARGET_WIN
+# Whether two open folders are the same one: 1 or 0, by where each of them really is.
+#
+# UPSTREAM(L24) — the stdlib has no public call for that. Its private `_win_same_file` asks for the numbers of the
+# volume and the file, and now and then Wine gives 0 for the first and says that all is well; a folder isn't itself
+# then.
+#must_use
+fn _kiran_place_same(one, other): i64 {
+    var a: u8[2 * _KIRAN_PATH];
+    var b: u8[2 * _KIRAN_PATH];
+    var n = syscall(0xF04E, one, &a, _KIRAN_PATH, 0);      # GetFinalPathNameByHandleW, as win_handle_under asks it
+    if (n <= 0 || n >= _KIRAN_PATH || syscall(0xF04E, other, &b, _KIRAN_PATH, 0) != n) { return 0; }
+    return memeq(&a, &b, 2 * n);
+}
+#endif
+
 # Whether what `fd` is lies in the folder that `folder` is, or is that folder: 1 or 0, or -1 when nobody can tell. The
 # system is asked where the two really are, so no link and no spelling of a name leads it astray.
 #must_use
 fn _kiran_place_inside(fd, folder): i64 {
     #ifdef CYRIUS_TARGET_WIN
     var inside = win_handle_under(fd, folder);
-    if (inside == 0) { return _win_same_file(fd, folder); }              # UPSTREAM(L24)
+    if (inside == 0) { return _kiran_place_same(fd, folder); }
     return inside;
     #endif
     #ifndef CYRIUS_TARGET_WIN

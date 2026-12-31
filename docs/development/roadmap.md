@@ -48,9 +48,17 @@ Each stands on its own, and comes when it is done.
 - [ ] **Resources that go** — a resource of the world can be replaced but not removed.
 - [ ] **Hot reload** — an entity that the game attached to a replaced one stays, but
       without a parent.
-- [ ] **Faster cameras** — a camera's matrix takes 6 µs, as all of it is worked out without
-      any error first. f64s with a bound, as for transforms, would do it nearly always. It is the first
-      of what phase 11.1 will list as slower than 1.1.0.
+- [ ] **Faster frames** — what is slower than in 1.1.0 and shows in a large level, the most of a frame first.
+      All 119 pairs of numbers are in [speed](speed.md).
+  - **Places in the world**: 0.60 ms for 1,000 entities, 3.6 times as long. Only those that have moved, and what
+    hangs on them, need new ones.
+  - **What the camera sees**: 0.37 ms for 1,000 boxes, 11 times as long. f64s with a bound would settle nearly all
+    of them, and the exact way only those at the very edge.
+  - **Pictures on the screen**: 0.13 ms for 1,000, 8 times as long, and menus (2.2.0) will have many.
+  - **Animations that go over into another**: 0.06 ms for 100 figures, 90 times as long.
+  - **Cameras**: 7 µs for the matrix, as all of it is worked out without any error first. f64s with a bound, as for
+    transforms, would do it nearly always. The ones that follow, fly or orbit take 2.5 to 5 µs, up to 1,500 times as
+    long as in 1.1.0, and still nothing that a game with one camera notices.
 - [ ] **An animation that loops for days** — its time is an f32 since its beginning, as in 1.1.0. After six
       days that has steps of 0.06 s, and the picture jerks. The exact time is there; with a clip's length
       it could be told within the clip.

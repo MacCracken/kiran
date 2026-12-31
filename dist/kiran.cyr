@@ -1337,13 +1337,29 @@ fn _kiran_place_open(path): i64 {
     #endif
 }
 
+#ifdef CYRIUS_TARGET_WIN
+# Whether two open folders are the same one: 1 or 0, by where each of them really is.
+#
+# UPSTREAM(L24) — the stdlib has no public call for that. Its private `_win_same_file` asks for the numbers of the
+# volume and the file, and now and then Wine gives 0 for the first and says that all is well; a folder isn't itself
+# then.
+#must_use
+fn _kiran_place_same(one, other): i64 {
+    var a: u8[2 * _KIRAN_PATH];
+    var b: u8[2 * _KIRAN_PATH];
+    var n = syscall(0xF04E, one, &a, _KIRAN_PATH, 0);      # GetFinalPathNameByHandleW, as win_handle_under asks it
+    if (n <= 0 || n >= _KIRAN_PATH || syscall(0xF04E, other, &b, _KIRAN_PATH, 0) != n) { return 0; }
+    return memeq(&a, &b, 2 * n);
+}
+#endif
+
 # Whether what `fd` is lies in the folder that `folder` is, or is that folder: 1 or 0, or -1 when nobody can tell. The
 # system is asked where the two really are, so no link and no spelling of a name leads it astray.
 #must_use
 fn _kiran_place_inside(fd, folder): i64 {
     #ifdef CYRIUS_TARGET_WIN
     var inside = win_handle_under(fd, folder);
-    if (inside == 0) { return _win_same_file(fd, folder); }              # UPSTREAM(L24)
+    if (inside == 0) { return _kiran_place_same(fd, folder); }
     return inside;
     #endif
     #ifndef CYRIUS_TARGET_WIN
@@ -9645,7 +9661,9 @@ fn _kiran_key(entity): i64 { return entity + 1; }
 
 # The record of an entity, or 0.
 #must_use
-fn _kiran_update_old(u: *KiranUpdate, entity): *KiranOld { return _kiran_old(map_u64_get(u.by_entity, _kiran_key(entity))); }
+fn _kiran_update_old(u: *KiranUpdate, entity): *KiranOld {
+    return _kiran_old(map_u64_get(u.by_entity, _kiran_key(entity)));
+}
 
 # Adds a record for an entity that is there. Returns it, or 0 without memory.
 #must_use
@@ -9871,7 +9889,9 @@ fn _kiran_update_give(u: *KiranUpdate, f: *KiranFit): i64 {
     var next: *KiranTransform = _kiran_as<KiranTransform>(_kiran_part(p, _KIRAN_PART_PLACE));
     if (now != 0) {
         var q = now;
-        if (o.turned == 0 && f.before.turned == 0) { kiran_transform_turn(next, q + offsetof(KiranTransform, rotation)); }
+        if (o.turned == 0 && f.before.turned == 0) {
+            kiran_transform_turn(next, q + offsetof(KiranTransform, rotation));
+        }
         if (o.sized == 0 && f.before.sized == 0) { kiran_transform_size(next, now.scale.x, now.scale.y, now.scale.z); }
     }
     var up = KIRAN_ENTITY_NONE;
@@ -9891,7 +9911,9 @@ fn _kiran_update_remove(u: *KiranUpdate): i64 {
         var on: *KiranChildren = kiran_get<KiranChildren>(w, one.entity);
         while (on != 0 && vec_len(on.list) > 0) {
             var child = vec_pop(on.list);
-            if (_kiran_is_child_of(w, child, one.entity) == 1) { kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0)); }
+            if (_kiran_is_child_of(w, child, one.entity) == 1) {
+                kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0));
+            }
         }
         kiran_remove_parent(w, one.entity);
         kiran_despawn(w, one.entity, 0);

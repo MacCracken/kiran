@@ -15,7 +15,6 @@ NOTHING = "nothing"
 MAIN = "    test_ganita();\n"
 CHECK = '    assert_eq(bits(root), 0x3FF6A09E667F3BCD, "and so is the square root of 2");\n'
 ONE = "# One.\n#must_use\nfn one(): i64 { return 1; }\n\n"          # whoever calls it without using it gets a warning
-PLAN = "docs/development/kiran-port-plan.md"
 IDLE = sum(open(p).read().count("\nfn kiran_") for p in glob.glob(os.path.join(ROOT, "src", "*.cyr"))) // 3    # so many functions are more than the fifth that may be left out
 
 FUZZER = '''# reach.fcyr — goes to a block's end, or past it.
@@ -70,7 +69,7 @@ def on(macro, code):
 
 # (part, what is planted, [(file, old text or None for a new file, new text)], what the gate has to say)
 FAULTS = [
-    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "program", "oracle", "elf", "bounds", "aarch64", "pe", "truth", "coverage", "bench", "fuzz", "graphics")),
+    *((p, NOTHING, [], None) for p in ("hygiene", "ledger", "dist", "examples", "program", "oracle", "elf", "bounds", "aarch64", "pe", "truth", "coverage", "bench", "fuzz", "graphics")),
     ("hygiene", "an edited file in lib/", [("lib/hisab.cyr", "\n", "\n# edited\n")], "=== lock: FAILED"),
     ("hygiene", "a badly formatted line", [("src/main.cyr", "    alloc_init();", "      alloc_init();")], "format of src/main.cyr"),
     ("hygiene", "a line that is too long", [("src/main.cyr", "# Says what the program", "#" + " long" * 25 + "\n# Says what the program")], "lint of src/main.cyr"),
@@ -115,7 +114,7 @@ FAULTS = [
     ("ledger", "a comment that names no function", [("src/error.cyr", "KiranError, Result", "KiranError, Results")], "has no such item"),
     ("ledger", "a comment that names no test", [("tests/scaffold.tcyr", "# The harness.", "# rust src/world.rs: clock_tock\n# The harness.")], "has no such test"),
     ("ledger", "a test that never runs", [("tests/marked.tcyr", None, MARKED)], "never runs"),
-    ("ledger", "a phase that is ticked and not ported", [(PLAN, "- [ ] **11.1 ", "- [x] **11.1 ")], "11.1 is done, and "),
+    ("ledger", "a phase that is ticked and not ported", [("tests/lore/lore.bcyr", "# rust benches/science.rs: science/lore/stochastic_uniform, science/lore/stochastic_normal\n", "")], "11.1 is done, and "),
     ("ledger", "a ledger that is not current", [("docs/development/ledger.md", "| 2.4 |", "| 2.5 |")], "is not current"),
     ("ledger", "a test that is no longer asked for", [("scripts/ledger.py", '"smooth_reexport")', '"smooth_export")')], "1.1.0 has nothing like it"),
     ("oracle", "a wrong digit of pi", [("scripts/oracle/exact.py", "_atan_inverse(239, p + 8)", "_atan_inverse(238, p + 8)")], "exact arithmetic"),
@@ -131,6 +130,9 @@ FAULTS = [
     ("truth", "a room whose walls are taken for the box around them", [("src/acoustics.cyr", "    if (r.whole == 0) { _kiran_wide_set(&volume, _kiran_room_around(r)); }\n", "    _kiran_wide_set(&volume, _kiran_room_around(r));\n")], "past its limit"),
     ("truth", "a place that is reached a hair too early", [("src/nav.cyr", "    if (far - hair > most) { return 0; }", "    if (far * 0.999999 > most) { return 0; }"), ("src/nav.cyr", "    return _kiran_sum_products_sign(&s) <= 0;", "    return 1;")], "past its limit"),
     ("dist", "a tree that never grows", [(f, "    _kiran_plant_grow(p, &c, light);\n", "") for f in ("src/plants.cyr", "dist/kiran-plants.cyr")], "consumer_biology.cyr goes wrong"),
+    ("hygiene", "a long line in a file that stands not alone", [("src/wings.cyr", "# wings.cyr — ", "# wings.cyr — " + "wing " * 30)], "lint of src/wings.cyr"),
+    ("examples", "a ball that is larger than it was", [("docs/examples/physics_demo.cyr", "kiran_collider_ball(&c, 0.5)", "kiran_collider_ball(&c, 0.75)")], "the example physics_demo says something else"),
+    ("examples", "an example that nobody looks at", [("docs/examples/lost.cyr", None, "fn main(): i64 { return 0; }\n")], "an example that tests/examples.txt doesn't have"),
     ("hygiene", "a module of the weather that its tests do not get", [("tests/weather/test.cyml", '    "../../src/sky.cyr",\n', "")], "tests/weather/test.cyml and [lib.astronomy lib.weather] name other modules"),
     ("dist", "moons that stand still", [(f, "        _kiran_wide_add(turns, turns, &by);\n    }\n    # Whole turns go", "    }\n    # Whole turns go") for f in ("src/orbits.cyr", "dist/kiran-orbits.cyr")], "consumer_astronomy.cyr goes wrong"),
     ("dist", "wind that pushes nothing", [(f, "    return kiran_physics_along(w, &_kiran_weather_before, 0, err);\n", "    return Ok(0);\n") for f in ("src/weather_bodies.cyr", "dist/kiran-weather-bodies.cyr")], "consumer_astronomy.cyr goes wrong"),

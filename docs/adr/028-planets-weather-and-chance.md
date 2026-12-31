@@ -46,6 +46,7 @@
 | How much falls | badal's for these clouds: 4 mm an hour as rain, 1 as snow, 10 in a thunderstorm |
 | How wind pushes | half the density of the air times a quarter of the surface (Cauchy) times the speed squared, to the end of the step |
 | How rain sounds | a step louder at 2.5, 10 and 50 mm an hour, as the WMO names it |
+| How loud thunder is | twice garjan's at a hundred metres, for the first kilometre, and then less by the distance. Real thunder begins some 60 dB above the rain, which no loudspeaker has room for; by the distance alone it was drowned from half a kilometre on (2026-12-31, phase 11.1) |
 
 ### Chance
 

@@ -1,0 +1,86 @@
+# physics_demo.cyr — bodies with colliders: a ball falls onto a floor, is told that it has hit it, and lies there.
+#
+#     scripts/example.sh physics_demo
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus.cyr"
+include "lib/kiran-physics.cyr"
+include "say.cyr"
+
+# Gives an entity a body at this height.
+fn body(w: *KiranWorld, b: *KiranBody, c: *KiranCollider, height: f64, err: *KiranError): i64 {
+    var t, e = kiran_spawn(w, err);
+    must(t, err);
+    var v = 0;
+    var at: KiranBodyPlace;
+    kiran_body_place_init(&at, 0.0, height, 0.0);
+    t, v = kiran_set(w, e, &at, err);
+    must(t, err);
+    t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(w), e, b, &at, c, err);
+    must(t, err);
+    return e;
+}
+# Where a body is, up and down.
+fn height(w: *KiranWorld, e): f64 { return kiran_get<KiranBodyPlace>(w, e).position[1]; }
+
+# Two seconds of falling.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    must(t, &err);
+    var v = 0;
+    var events: KiranEvents;
+    if (kiran_events_init(&events) == 0) { return 1; }
+    t, v = kiran_set_resource(w, &events, &err);
+    must(t, &err);
+    t, v = kiran_physics_start(w, 0, &err);
+    must(t, &err);
+
+    var b: KiranBody;
+    var c: KiranCollider;
+    kiran_body_fixed(&b);
+    kiran_collider_box(&c, 50.0, 0.5, 50.0);
+    var floor = body(w, &b, &c, 0.0, &err);
+    kiran_body_dynamic(&b);
+    kiran_collider_ball(&c, 0.5);
+    var ball = body(w, &b, &c, 10.0, &err);
+    say("Physics demo — dropping a ball from y=10.0\nRegistered ");
+    say_int(kiran_physics_count(kiran_resource_mut<KiranPhysics>(w)));
+    say(" entities with physics engine\n");
+
+    for (var frame = 0; frame < 120; frame += 1) {
+        t, v = kiran_physics_step(w, &err);
+        must(t, &err);
+        if (frame % 20 == 0) {
+            say("  frame ");
+            say_int(frame);
+            say(": ball y = ");
+            say_f(height(w, ball), 4);
+            say("\n");
+        }
+        # Who has met whom is told by itself.
+        var many = kiran_drain<KiranCollision>(kiran_resource_mut<KiranEvents>(w));
+        for (var i = 0; i < many; i += 1) {
+            var one: *KiranCollision = kiran_drained<KiranCollision>(kiran_resource_mut<KiranEvents>(w), i);
+            if (one.kind != KIRAN_COLLISION_STARTED || (one.a != floor && one.b != floor)) { continue; }
+            say("  frame ");
+            say_int(frame);
+            say(": it hits the floor\n");
+        }
+    }
+    say("Final ball position: (");
+    var at: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, ball);
+    say_f(at.position[0], 4);
+    say(", ");
+    say_f(at.position[1], 4);
+    say(", ");
+    say_f(at.position[2], 4);
+    say(")\n");
+    kiran_world_free(w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

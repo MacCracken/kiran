@@ -1,0 +1,83 @@
+# scene_loader.cyr — reads a scene, puts it into a world, and walks through what hangs on what.
+#
+#     scripts/example.sh scene_loader
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "say.cyr"
+
+const SCENE = "name = \"Example Scene\"\ndescription = \"A scene demonstrating hierarchy, prefabs, and components\"\n\n"
+    + "[[prefabs]]\nname = \"tree\"\ntags = [\"vegetation\"]\n\n"
+    + "[[entities]]\nname = \"Sun\"\nposition = [0.0, 100.0, 0.0]\nlight_intensity = 1.5\n\n"
+    + "[[entities]]\nname = \"Player\"\nposition = [5.0, 0.0, 3.0]\ntags = [\"controllable\", \"hero\"]\n"
+    + "[[entities.children]]\nname = \"Sword\"\nposition = [0.5, 0.0, 0.0]\n\n"
+    + "[[entities]]\nname = \"Oak\"\nposition = [10.0, 0.0, -5.0]\nprefab = \"tree\"\n";
+
+# Says what an entity has, and what hangs on it, further to the right.
+fn walk(w: *KiranWorld, e, depth): i64 {
+    for (var i = 0; i < depth; i += 1) { say("  "); }
+    say("[");
+    say_entity(e);
+    say("] ");
+    say_str(kiran_get<KiranName>(w, e).text);
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, e);
+    if (at != 0) {
+        say(" @ (");
+        say_f(f32_to(at.position.x), 1);
+        say(", ");
+        say_f(f32_to(at.position.y), 1);
+        say(", ");
+        say_f(f32_to(at.position.z), 1);
+        say(")");
+    }
+    var light: *KiranLight = kiran_get<KiranLight>(w, e);
+    if (light != 0) {
+        say(" light=");
+        say_f(f32_to(light.intensity), 1);
+    }
+    var tags: *KiranTags = kiran_get<KiranTags>(w, e);
+    if (tags != 0) {
+        say(" tags=[");
+        for (var i = 0; i < vec_len(tags.list); i += 1) {
+            if (i > 0) { say(", "); }
+            say_str(vec_get(tags.list, i));
+        }
+        say("]");
+    }
+    say("\n");
+    var children: *KiranChildren = kiran_get<KiranChildren>(w, e);
+    if (children == 0) { return 0; }
+    for (var i = 0; i < vec_len(children.list); i += 1) { walk(w, vec_get(children.list, i), depth + 1); }
+    return 0;
+}
+
+# What kiran_scene_load has given.
+fn as_scene(p): *KiranSceneDef { return p; }
+
+# Reads it, spawns it, and walks through it.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, scene = kiran_scene_load(SCENE, strlen(SCENE), KIRAN_SCENE_TOML, &err);
+    must(t, &err);
+    var w = 0;
+    t, w = kiran_world_new(&err);
+    must(t, &err);
+    var roots = 0;
+    t, roots = kiran_scene_spawn(w, scene, KIRAN_ENTITY_NONE, default_alloc(), &err);
+    must(t, &err);
+    say("Scene: ");
+    say_str(as_scene(scene).name);
+    say(" (");
+    say_int(vec_len(roots));
+    say(" top-level entities)\nWorld: ");
+    say_int(kiran_entity_count(w));
+    say(" total entities\n\n");
+    for (var i = 0; i < vec_len(roots); i += 1) { walk(w, vec_get(roots, i), 0); }
+    kiran_scene_free(scene);
+    kiran_world_free(w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

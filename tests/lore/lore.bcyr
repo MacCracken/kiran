@@ -1,0 +1,59 @@
+# lore.bcyr — what it costs to make a culture and something that is up to chance, and to give their texts back.
+# rust benches/science.rs: science/lore/culture_profile_create, science/lore/culture_profile_builder
+# rust benches/science.rs: science/lore/stochastic_uniform, science/lore/stochastic_normal
+
+var texts: i64[7];
+var sum = 0;
+
+# See the name of the measurement.
+fn rome(): i64 {
+    var c: KiranCultureProfile;
+    sum = sum + kiran_culture_init(&c, texts[0], texts[1], texts[2]);
+    return kiran_culture_drop(&c);
+}
+# See rome.
+fn norse(): i64 {
+    var c: KiranCultureProfile;
+    sum = sum + kiran_culture_init(&c, texts[3], texts[4], texts[5]);
+    sum = sum + kiran_culture_era(&c, texts[6]);
+    return kiran_culture_drop(&c);
+}
+# See rome.
+fn uniform(): i64 {
+    var s: KiranStochasticSource;
+    sum = sum + kiran_stochastic_uniform(&s, 0.0, 1.0);
+    return kiran_stochastic_drop(&s);
+}
+# See rome.
+fn normal(): i64 {
+    var s: KiranStochasticSource;
+    sum = sum + kiran_stochastic_normal(&s, 100.0, 15.0);
+    return kiran_stochastic_drop(&s);
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what): i64 {
+    var b = bench_new(name);
+    bench_run_batch(b, what, 1000, 200);
+    return bench_report(b);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    texts[0] = str_from("Roman Empire");
+    texts[1] = str_from("la");
+    texts[2] = str_from("julian");
+    texts[3] = str_from("Norse");
+    texts[4] = str_from("no");
+    texts[5] = str_from("gregorian");
+    texts[6] = str_from("Viking Age");
+    measure("science/lore/culture_profile_create", &rome);
+    measure("science/lore/culture_profile_builder", &norse);
+    measure("science/lore/stochastic_uniform", &uniform);
+    measure("science/lore/stochastic_normal", &normal);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

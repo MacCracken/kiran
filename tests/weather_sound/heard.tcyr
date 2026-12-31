@@ -148,12 +148,12 @@ fn test_thunder() {
     var full: f64 = _kiran_voice(vec_get(audio.tails, last)).loud;
     audio.master_volume = 0.5;
     _kiran_weather_thunders(world, root(0), 1000.0);
-    assert(full == 1.0 && _kiran_voice(vec_get(audio.tails, last + 1)).loud == 0.5, "as loud as the game has it");
+    assert(full == 20.0 && _kiran_voice(vec_get(audio.tails, last + 1)).loud == 10.0, "as loud as the game has it");
     audio.master_volume = 1.0;
     kiran_bus_set(kiran_resource_mut<KiranMixBusVolumes>(world), KIRAN_BUS_AMBIENT, 0.25);
     _kiran_weather_thunders(world, root(0), 1000.0);
     var one: *KiranVoice = _kiran_voice(vec_get(audio.tails, last + 2));
-    assert(one.loud == 0.25 && one.flat == 1, "by the bus for what is all around");
+    assert(one.loud == 5.0 && one.flat == 1, "by the bus for what is all around");
     kiran_bus_set(kiran_resource_mut<KiranMixBusVolumes>(world), KIRAN_BUS_AMBIENT, 1.0);
     var t, v = kiran_weather_run(world, 60.0, err);
     var n = kiran_drain<KiranLightning>(kiran_resource_mut<KiranEvents>(world));
@@ -168,6 +168,51 @@ fn test_thunder() {
     assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND
       && _kiran_weather_thunders(_kiran_as<KiranWorld>(w), 0, 500.0) == 0, "nor in a world without weather");
     kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# How loud the loudest half second of the thunder is that comes from so far away, in the weather that there is.
+fn loudest(far: f64): f64 {
+    _kiran_weather_thunders(world, root(0), far);
+    var most: f64 = 0.0;
+    for (var k = 0; k < f64_to(far / 171.5) + 6; k += 1) {
+        go();
+        most = f64_max(most, loud());
+    }
+    return most;
+}
+# Thunder in the rain and the wind of its own storm.
+fn test_storm() {
+    test_group("in the middle of a storm");
+    assert(_kiran_weather_rolls(100.0) == 2.0 && _kiran_weather_rolls(1000.0) == 20.0
+      && _kiran_weather_rolls(10000.0) == 20.0, "it keeps its strength for a kilometre");
+    hears("climate = { condition = \"thunderstorm\", wind = [12, 0, 4] }");
+    kiran_resource_mut<KiranClimates>(world).lightning = 0.0;
+    go();
+    audio.master_volume = 1.0;
+    var rain: f64 = settled();
+    var half: f64 = loudest(500.0);
+    var three: f64 = loudest(3000.0);
+    var seven: f64 = loudest(7000.0);
+    assert(half > 4.0 * rain, "near by it drowns the rain");
+    assert(three > 2.0 * rain && three < half, "three kilometres away it is still heard");
+    assert(seven > 1.5 * rain && seven < three, "and at seven, where half of them are");
+    # A world that has no volumes of its own has those that there are at first.
+    var t, w = kiran_world_new(err);
+    var other: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_weather_start(other, err);
+    t, v = kiran_audio_start(other, RATE, err);
+    t, v = kiran_audio_make_sounds(other, err);
+    t, v = kiran_audio_hear_weather(other, err);
+    var z: KiranWeatherZone;
+    kiran_weather_standard(&z);
+    var e = 0;
+    t, e = kiran_spawn(other, err);
+    t, v = kiran_set(other, e, &z, err);
+    var began = t == Ok && _kiran_weather_thunders(other, e, 1000.0) == 1;
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(other);
+    assert(began && _kiran_voice(vec_get(a.tails, 0)).loud == 10.0, "as loud as the rain around it");
+    kiran_world_free(other);
 }
 
 # Inside.
@@ -219,6 +264,7 @@ fn main(): i64 {
     test_strength();
     test_heard();
     test_thunder();
+    test_storm();
     test_inside();
     test_memory();
     kiran_world_free(world);

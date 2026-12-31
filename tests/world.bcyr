@@ -1,7 +1,7 @@
 # world.bcyr — what a world costs: entities, a value by its type, and going through everybody who has some.
 # rust benches/engine.rs: world/spawn_entity, world/spawn_despawn, world/insert_component, world/get_component
 # rust benches/engine.rs: world/has_component, world/remove_component, world/entity_count, world/spawn_100_entities
-# rust benches/engine.rs: world/iterate_components
+# rust benches/engine.rs: world/iterate_components, world/despawn_with_components
 
 struct Place { x: f32; y: f32; z: f32; }
 struct Health { hp; most; }
@@ -84,6 +84,31 @@ fn walk() {
     return 0;
 }
 
+# A hundred with a name and a place go. Only that is measured, and not how they came.
+fn despawn_100() {
+    var b = bench_new("world/despawn_with_components");
+    var p: Place;
+    memset(&p, 0, sizeof(Place));
+    for (var pass = 0; pass < 100; pass += 1) {
+        var t, w = kiran_world_new(0);
+        var r = 0;
+        var v = 0;
+        for (var i = 0; i < 100; i += 1) {
+            var n: KiranName;
+            r, v = kiran_spawn(w, 0);
+            if (kiran_name_init(&n, str_from("Entity 17")) == 0) { return 0; }
+            r, v = kiran_set(w, v, &n, 0);
+            r, v = kiran_set(w, i, &p, 0);
+        }
+        bench_batch_start(b);
+        for (var i = 0; i < 100; i += 1) { r, v = kiran_despawn(w, i, 0); }
+        bench_batch_stop(b, 1);
+        if (kiran_entity_count(w) != 0) { return 0; }
+        kiran_world_free(w);
+    }
+    return bench_report(b);
+}
+
 # Runs one and says what it took.
 fn measure(name: cstring, what, times) {
     var b = bench_new(name);
@@ -114,6 +139,7 @@ fn main() {
     measure("world/remove_component", &remove, 1000);
     measure("world/entity_count", &count, 1000);
     measure("world/spawn_100_entities", &spawn_100, 10);
+    if (despawn_100() == 0) { println("a world that isn't empty"); }
     measure("world/iterate_components", &iterate, 10);
     measure("world/query_two_types", &walk, 10);
     return 0;

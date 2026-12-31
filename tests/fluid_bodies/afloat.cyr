@@ -33,10 +33,12 @@ fn test_level() {
     drop(0.0, 0.95, 1000.0);                               # too far away
     var right = hold() & look(e);
     # At 0.5 + 0.05: 25 cm of 40 cm are under water.
-    assert(right == 1 && wet(e).under == 0.625 && near(f32_to(wet(e).buoyancy_force[1]), 0.625 * 10000.0 * 0.064, 0.001),
+    assert(right == 1 && wet(e).under == 0.625 && near(f32_to(wet(e).buoyancy_force[1]), 0.625 * 10000.0 * 0.064,
+        0.001),
       "five eighths");
     # Half as heavy as water: 1.25 times its weight lifts it.
-    assert(near(state.linear_velocity.y, (12.5 - 9.81) * TICK, 0.000001) && near(state.linear_velocity.x, 0.0, 0.000001),
+    assert(near(state.linear_velocity.y, (12.5 - 9.81) * TICK, 0.000001) && near(state.linear_velocity.x, 0.0,
+        0.000001),
       "and it goes up by that");
     # To the side it is slowed by the square of its speed, and by that of a wave: √(g · 40 cm), all of it when half is
     # under.
@@ -111,14 +113,16 @@ fn test_spin() {
     var volume: f64 = f32_to(says.volume);
     var by: f64 = 0.5 * 1000.0 * 0.5 * f64_exp(f64_ln(volume) * 2.0 / 3.0) * sum * 16.0 * TICK;
     var heavy: f64 = 1000.0 * volume * (0.04 + 0.0025) / 3.0;
-    assert(right == 1 && near(4.0 - spun(), by / heavy, by / heavy * 0.0001) && near(state.linear_velocity.x, 0.0, 0.000001)
+    assert(right == 1 && near(4.0 - spun(), by / heavy, by / heavy * 0.0001) && near(state.linear_velocity.x, 0.0,
+        0.000001)
       && near(state.linear_velocity.y, 0.0, 0.000001), "is slowed by each of its parts");
     # And where the water goes by, it is taken along.
     p.velocity = PvVec3_new(1.0, 0.5, 0.0);
     spin(0.0);
     kiran_physics_world(physics).set_body_state(kiran_physics_body(physics, e), state);
     right = hold() & look(e);
-    var pull: f64 = 0.5 * 1000.0 * 0.5 * f64_exp(f64_ln(volume) * 2.0 / 3.0) * f64_sqrt(1.25) * TICK / (1000.0 * volume);
+    var pull: f64 = 0.5 * 1000.0 * 0.5 * f64_exp(f64_ln(volume) * 2.0 / 3.0) * f64_sqrt(1.25) * TICK
+    / (1000.0 * volume);
     assert(right == 1 && near(state.linear_velocity.x, pull, pull * 0.0001)
       && near(state.linear_velocity.y, 0.5 * pull, pull * 0.0001) && near(spun(), 0.0, 0.000001), "by a current");
 }
@@ -344,7 +348,8 @@ fn test_dry() {
     var e = put();
     go(1);
     look(e);
-    assert(wet(e).submerged == false && wet(e).under == 0.0 && wet(e).buoyancy_force[1] == 0.0 && wet(e).leaned[1] == 0.0
+    assert(wet(e).submerged == false && wet(e).under == 0.0 && wet(e).buoyancy_force[1] == 0.0
+      && wet(e).leaned[1] == 0.0
       && near(state.linear_velocity.y, -9.81 * TICK, 0.000001), "above it falls");
     ball(-0.5, 0.5);
     var f = put();
@@ -475,7 +480,8 @@ fn test_shapes() {
     kiran_collider_capsule(shape, 1.0, 0.5);
     assert(inside(0.25, 0.75, 0.0) == 0.25 && out[0] == 1.0 && inside(0.0, 1.25, 0.0) == 0.25 && out[1] == 1.0
       && inside(0.0, -1.25, 0.0) == 0.25 && out[1] == -1.0 && inside(0.0, 1.5, 0.0) == 0.0
-      && inside(0.4, 1.4, 0.0) == 0.0 && inside(0.25, -0.95, 0.0) == 0.25 && out[0] == 1.0 && out[1] == 0.0, "a capsule");
+      && inside(0.4, 1.4, 0.0) == 0.0 && inside(0.25, -0.95, 0.0) == 0.25 && out[0] == 1.0 && out[1] == 0.0,
+      "a capsule");
     kiran_collider_box(shape, 1.0, 2.0, 3.0);
     assert(inside(0.75, 0.0, 0.0) == 0.25 && out[0] == 1.0 && inside(0.0, -1.75, 0.0) == 0.25 && out[1] == -1.0
       && out[0] == 0.0 && inside(1.5, 0.0, 0.0) == -0.5, "a box");
@@ -488,7 +494,8 @@ fn test_shapes() {
     corners[7] = 2.0;
     corners[11] = 6.0;
     var made = kiran_collider_hull(shape, &corners, 4);
-    assert(made == 1 && inside(3.75, 1.0, 3.0) == 0.25 && out[0] == 1.0 && inside(2.0, 0.25, 3.0) == 0.25 && out[1] == -1.0,
+    assert(made == 1 && inside(3.75, 1.0, 3.0) == 0.25 && out[0] == 1.0 && inside(2.0, 0.25, 3.0) == 0.25
+      && out[1] == -1.0,
       "a hull is the box around it");
     corners[0] = -3.0;
     corners[1] = 7.0;
@@ -507,7 +514,8 @@ fn test_shapes() {
     kiran_collider_drop(shape);
     made = kiran_collider_hull(shape, &corners, 4);
     _kiran_shape_half(shape_of(), &half, &middle);
-    assert(half[0] == 4.0 && half[1] == 5.5 && half[2] == 8.5 && middle[0] == 1.0 && middle[1] == 1.5 && middle[2] == 0.5,
+    assert(half[0] == 4.0 && half[1] == 5.5 && half[2] == 8.5 && middle[0] == 1.0 && middle[1] == 1.5
+      && middle[2] == 0.5,
       "whatever its corners are");
     kiran_collider_drop(shape);
     kiran_collider_segment(shape, ImVec3_new(0.0, 0.0, 0.0), ImVec3_new(2.0, 0.0, 0.0));

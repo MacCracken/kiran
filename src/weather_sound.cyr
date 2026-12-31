@@ -1,8 +1,7 @@
 # weather_sound.cyr — weather that is heard: rain and wind as strong as they are at the ears, and thunder as long after
 # its lightning as it is away. For programs with the bundles for weather and for sounds that are made.
 #
-#     kiran_audio_hear_weather(world, &err)?;                    # behind kiran_weather_start and
-# kiran_audio_make_sounds
+#     kiran_audio_hear_weather(world, &err)?;    # behind kiran_weather_start and kiran_audio_make_sounds
 #
 # It comes from all around, and is as loud as the bus for ambient sounds. A `weather` of a level, which is a sound at a
 # place, is heard besides.
@@ -59,6 +58,16 @@ fn _kiran_weather_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *
     _kiran_weather_sounds(w, a, ears, k, KIRAN_SOUND_RAIN, _kiran_weather_rains(here[3]), loud);
     return _kiran_weather_sounds(w, a, ears, k, KIRAN_SOUND_WIND, _kiran_weather_howls(&here), loud);
 }
+# How many times as loud as garjan makes it the thunder is that comes from so far away. garjan's has a tenth of its
+# strength after a kilometre, as real thunder has; but that begins some 60 dB above the rain, and garjan's hardly above
+# its own. As most lightning is kilometres away, it would never be heard. Here it is twice as strong, keeps that for
+# the first kilometre, and gets weaker from there on as garjan's does. The limiter takes what is too much.
+#must_use
+#pure
+fn _kiran_weather_rolls(far: f64): f64 {
+    if (far > 1000.0) { return 20.0; }
+    return far / 50.0;
+}
 # Lets a lightning so far away be heard, as much as the ears are in its climate. Its thunder begins when it gets there.
 fn _kiran_weather_thunders(w: *KiranWorld, entity, far: f64): i64 {
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
@@ -78,12 +87,17 @@ fn _kiran_weather_thunders(w: *KiranWorld, entity, far: f64): i64 {
     row.placed = _kiran_where(w, entity, at + offsetof(KiranClimate, at), 0);
     _kiran_climate_felt(&row, _kiran_ears_wides(&ears), ears.on, &part);
     var loud: f64 = _kiran_wide_f64(&part) * f32_to(a.master_volume);
-    if (buses != 0) { loud = loud * f32_to(kiran_bus_effective(buses, KIRAN_BUS_AMBIENT)); }
+    var own: KiranMixBusVolumes;
+    if (buses == 0) {
+        kiran_bus_init(&own);
+        buses = &own;
+    }
+    loud = loud * f32_to(kiran_bus_effective(buses, KIRAN_BUS_AMBIENT));
     if ((loud > 0.0) == 0) { return 0; }
     kiran_environment_init(&s, KIRAN_SOUND_THUNDER);
     s.spatial = false;
     s.variation = f64_to(far);
-    return _kiran_made_shot(a, &s, entity, 100.0 / far, loud);
+    return _kiran_made_shot(a, &s, entity, 100.0 / far, loud * _kiran_weather_rolls(far));
 }
 # Lets the weather of a world be heard from now on. `Ok`, or `Err` without kiran_weather_start or
 # kiran_audio_make_sounds.

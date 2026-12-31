@@ -10,13 +10,14 @@
 
 ## Hand-over
 
-Written on 2026-12-31, after phase 10.4, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-31, after phase 11.1, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **M0 to M10 are done**, each phase with its commit. All gates pass. Nothing is half finished.
+- **M0 to M10 and phase 11.1 are done**, each phase with its commit. All gates pass. Nothing is half finished.
 - **The dependencies are repaired**, as far as kiran had anything to object to: 25 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in four changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **Next, M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate; the hardening pass; and 2.0.0 on the maintainer's word. Its questions first, all together.
+- **Next, phase 11.2**, the documents: README and the lower half of the overview still tell of the Rust crate, and whoever comes from 1.1.0 needs a guide with every value that has changed. Then the hardening pass (11.3), and 2.0.0 on the maintainer's word (11.4). M11's three questions are answered (rows 68 to 70 below).
+- **The maintainer judges** a storm, a guard and a wolf by ear, and a level from morning to midnight by eye, before the release (row 70).
 
 ### How the maintainer wants it
 
@@ -32,7 +33,7 @@ Written on 2026-12-31, after phase 10.4, for whoever goes on. Read CLAUDE.md, th
 
 ### How a phase goes
 
-1. Read the module in `rust-old/`, what the ledger has open (`python3 scripts/ledger.py --open 11.1`), and the libraries. Ask what is open.
+1. Read the module in `rust-old/`, what the ledger has open (`python3 scripts/ledger.py --open 11.2`), and the libraries. Ask what is open.
 2. The references first, in `scripts/oracle/` (`refs.py`, `second.cpp`, `cross.py`, `sweep.py`, `faults.py`), then the code, then its answers in `tests/answers*.cyr`. In this phase that caught what no test would have.
 3. Suites, a fuzzer for whatever takes anything from outside, benchmarks, and a program that takes the bundles (`tests/consumer_*.cyr`), which `scripts/gates.sh` names.
 4. Small mistakes on purpose: `scripts/mutants.py --part 0/5 src/x.cyr=folder/suite`. A look at each that nobody noticed.
@@ -44,14 +45,14 @@ Written on 2026-12-31, after phase 10.4, for whoever goes on. Read CLAUDE.md, th
 All at once take about seven minutes. They are done sooner in three parts side by side, and none of them minds the others:
 
 ```sh
-bash scripts/gates.sh dist program truth pe &
+bash scripts/gates.sh dist examples program truth pe &
 bash scripts/gates.sh hygiene ledger elf bounds aarch64 &
 bash scripts/gates.sh fuzz oracle coverage &
 wait
 bash scripts/gates.sh graphics bench                       # by itself, as it measures
 ```
 
-**One thing is unexplained**: on 2026-12-30 the suite `assets` failed once in the part `pe`, at a path "with slashes and points", with three parts running; 72 runs side by side and the later runs of the part were clean. The suite now prints the reason if it happens again.
+**What failed once in a while on Wine** is explained since 2026-12-31: on a busy machine it gives 0 as the number of a volume now and then, 5 times in some 180,000, and the working directory was another one than itself then. `src/files.cyr` no longer goes by that number (L24).
 
 Nothing in `src/`, `tests/` or `scripts/` may change meanwhile. `scripts/gates_faults.py` plants a mistake for each gate and takes long; its `FAULTS` name lines of the code, so whoever changes one of those changes it there. Whoever starts a `wineserver -p` in `build/gates/wine` by hand has to end it (`wineserver -k`), or the next part for Windows waits for it for ever. A suite of naad's or one that crashes leaves large files unless `ulimit -c 0` was said.
 
@@ -137,6 +138,9 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 65 | Where does weather apply? (10.4) | 2026-12-31: everywhere, or within a reach: `climate = { condition = "rain", temperature = 8, wind = [4, 0, 1], reach = 200 }`. The innermost one wins, and fades at its edge |
 | 66 | Who changes the weather? (10.4) | 2026-12-31: the level and the game. What they change goes over in hours, and the temperature follows the time of day and the season by itself |
 | 67 | What does weather do by itself? (10.4) | 2026-12-31: it warms, cools and pushes things, it is heard, rain waters plants, and the sun crosses the sky and is dimmed by clouds, unless a level fixes the sun |
+| 68 | What do the 8 examples of 1.1.0 become? (11.1) | 2026-12-31: ported as the small programs that they are, and they show what goes by itself now, such as ice that melts |
+| 69 | What happens to `rust-old/` with 2.0.0? | 2026-12-31: it stays until salai and joshua are integrated, and goes then. The tag `1.1.0` keeps it |
+| 70 | Does the maintainer hear and see kiran before the release? | 2026-12-31: yes: sounds of a storm, a guard and a wolf, and pictures of a level from morning to night |
 
 ## Port progress
 
@@ -184,7 +188,20 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **10.2 Behavior** | done 2026-12-30 |
 | **10.3 Biology and chemistry** | done 2026-12-31 |
 | **10.4 Astronomy and world** | done 2026-12-31 |
-| M11 | — |
+| **11.1 Examples and benchmarks** | done 2026-12-31 |
+| 11.2 to 11.4 | — |
+
+### Phase 11.1, 2026-12-31
+
+- **The eight examples** of 1.1.0 (`docs/examples/*.cyr`) print what they printed and show what goes by itself now: a ball is told that it has hit the floor, ice melts in a hot pan, a guard calms down over ten minutes, a sword is swung from right to left into a WAV file, a script opens a door, and a door that the server lifts goes up in the other player's world as well, over UDP. Each is built as a project of its own from the bundles, as a game is (`scripts/example.sh`).
+- **The gate `examples`** holds what they print against `tests/examples.txt` on x86_64, aarch64 and Windows. Two planted faults show that it can fail.
+- **All 119 benchmarks** have a counterpart of the same name now, 29 of them new. [speed.md](speed.md) has both columns: 1.1.0's from the file that its release run wrote, as the crate is run for conflicts only, and the port's as the best of six runs on a busy machine. 13 are faster, 30 take more than five times as long. The roadmap has the five that a large level notices; the first is the places of entities in the world, 0.60 ms for a thousand.
+- **Thunder was not heard.** Making the storm for the maintainer to listen to showed it: rain drowned all that came from more than half a kilometre away, and half of all lightning is more than seven away. The tests had held thunder against silence only. It is louder now ([ADR 028](../adr/028-planets-weather-and-chance.md)), and a test holds it against its own storm: 4.3 times as loud as the rain at 500 m, 2.3 at 3 km, 1.7 at 7 km. In a world without volumes of its own it now has the ones that rain has.
+- **The gate for style passed over 61 files**: `cyrius lint` compiles a file first and looks at none that doesn't stand alone, which the gate took for no warning. It asks `cyrlint` itself now, which looks at all of them in two seconds. It had 126 objections, all to long or blank lines, and the code is the same but for where its lines end. A planted fault holds that.
+- **A path in the working directory was refused on Windows, very rarely**, under Wine only as far as anybody knows. The gate met it a second time, and the suite said why. It was never the other way round: nothing outside was let in.
+- **What the pictures show**: the sky has one colour from the horizon up, it doesn't redden when the sun is low, and a thunderstorm looks like an overcast day, as rain and lightning aren't drawn. That is as built in 10.4, and for the maintainer to judge.
+- **Tests**: 148 suites with 6,827 checks, the same on x86_64, with bounds, on aarch64 and on Windows; 114 planted faults, of which the four new or changed ones were tried.
+- **Not tried**: nobody has listened to the three sounds yet.
 
 ### Phase 10.4, 2026-12-31
 

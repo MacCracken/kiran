@@ -1,0 +1,134 @@
+# dynamics_demo.cyr — what a beam can bear, what heat does to iron, and ice that melts in a hot pan by itself.
+#
+#     scripts/example.sh dynamics_demo
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/kiran-dynamics.cyr"
+include "lib/ushma.cyr"
+include "lib/kiran-heat.cyr"
+include "say.cyr"
+
+# A temperature in K and in degrees.
+fn warmth(text: cstring, kelvin: f64): i64 {
+    say(text);
+    say_f(kelvin, 1);
+    say(" K (");
+    say_f(kelvin - 273.15, 1);
+    return say(" C)\n");
+}
+# What something is by now.
+fn phase(b: *KiranThermalBody): cstring {
+    match b.phase {
+        KIRAN_SOLID => { return "solid"; }
+        KIRAN_LIQUID => { return "liquid"; }
+        _ => { }
+    }
+    return "gas";
+}
+
+# A steel beam, and how much of a load it takes.
+fn beam(): i64 {
+    var m: KiranMaterialBody;
+    kiran_material_steel(&m);
+    say("Steel beam:\n  stiff as ");
+    say_f(m.youngs_modulus / 1000000000.0, 0);
+    say(" GPa, holds ");
+    say_f(m.yield_strength / 1000000.0, 0);
+    say(" MPa, weighs ");
+    say_f(m.density, 0);
+    say(" kg/m3\n");
+    for (var k = 0; k < 3; k += 1) {
+        var stress: f64 = 100000000.0;
+        if (k == 1) { stress = 250000000.0; }
+        if (k == 2) { stress = 300000000.0; }
+        say("  at ");
+        say_f(stress / 1000000.0, 0);
+        say(" MPa it ");
+        if (kiran_material_is_yielded(&m, stress) == 1) { say("gives way\n"); } else { say("stands\n"); }
+    }
+    return 0;
+}
+# A kilogram of iron that is given heat.
+fn block(): i64 {
+    var b: KiranThermalBody;
+    kiran_thermal_init(&b, 293.0, 80.0, 449.0, 1.0);
+    say("\nIron block (1 kg, specific heat 449 J/kg*K):\n");
+    warmth("  at first:       ", b.temperature);
+    kiran_thermal_heat(&b, 4490.0);
+    warmth("  after 4490 J:   ", b.temperature);
+    for (var i = 1; i <= 5; i += 1) {
+        kiran_thermal_heat(&b, 10000.0);
+        say("  and ");
+        say_int(i);
+        warmth("0000 J more: ", b.temperature);
+    }
+    return 0;
+}
+# Ice in a hot pan. Nobody gives it heat: the two touch, and the rest happens by itself.
+fn pan(err: *KiranError): i64 {
+    var t, w = kiran_world_new(err);
+    must(t, err);
+    var v = 0;
+    var events: KiranEvents;
+    if (kiran_events_init(&events) == 0) { return 1; }
+    t, v = kiran_set_resource(w, &events, err);
+    must(t, err);
+    t, v = kiran_heat_start(w, 293.15, err);
+    must(t, err);
+    var text = "name = \"Kitchen\"\n[[entities]]\nname = \"Pan\"\nheat = { of = \"iron\", mass = 2, temperature = 180 "
+        + "}\n"
+        + "[[entities]]\nname = \"Ice\"\nheat = { of = \"water\", mass = 0.005, temperature = -10 }\n";
+    var scene = 0;
+    t, scene = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, err);
+    must(t, err);
+    var roots = 0;
+    t, roots = kiran_scene_spawn(w, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+    must(t, err);
+    kiran_scene_free(scene);
+    t, v = kiran_heat_touch(w, vec_get(roots, 0), vec_get(roots, 1), 1, err);
+    must(t, err);
+    say("\n5 g of ice in a hot pan:\n");
+    var ice: *KiranThermalBody = kiran_get<KiranThermalBody>(w, vec_get(roots, 1));
+    var hot: *KiranThermalBody = kiran_get<KiranThermalBody>(w, vec_get(roots, 0));
+    for (var second = 0; second <= 240; second += 1) {
+        if (second > 0) {
+            t, v = kiran_heat_run(w, 1.0, err);
+            must(t, err);
+        }
+        if (second % 60 == 0) {
+            say("  after ");
+            say_int(second);
+            say(" s: ");
+            say(phase(ice));
+            say(", ");
+            say_f(ice.temperature - 273.15, 1);
+            say(" C, and the pan ");
+            say_f(hot.temperature - 273.15, 1);
+            say(" C\n");
+        }
+        var many = kiran_drain<KiranPhaseChange>(kiran_resource_mut<KiranEvents>(w));
+        for (var i = 0; i < many; i += 1) {
+            say("  after ");
+            say_int(second);
+            say(" s it has become ");
+            say(phase(ice));
+            say("\n");
+        }
+    }
+    kiran_world_free(w);
+    return 0;
+}
+
+# All three.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    say("=== Dynamics Demo ===\n\n");
+    beam();
+    block();
+    return pan(&err);
+}
+
+var r = main();
+sys_exit_group(r);

@@ -10,6 +10,7 @@
 #   ledger    scripts/ledger.py: nothing of 1.1.0 is missing that is due
 #   oracle    exact arithmetic, the references by two methods, faults planted in them, and the judge that `truth` uses
 #   dist      dist/ is current, and a program in a project of its own can use it, on every target, with logging and without
+#   examples  the programs in docs/examples/ print what tests/examples.txt says, on every target
 #   program   the program `kiran` does what tests/program.txt says, on every target
 #   coverage  the suites enter at least 80 % of the public functions
 #   bench     every tests/*.bcyr runs. How fast is for whoever reads it, on a quiet machine
@@ -120,8 +121,8 @@ named() { # named <sections> <files, or folders of suites>...: whether each of t
     done
 }
 # What cyrius lint objects to, but for a #derive that is too long: there is no way to break one (L26 of the plan).
-lints() {
-    cyrius lint "$1" 2>&1 | sed -n 's/^ *warn line \([0-9]*\): \(.*\)$/\1 \2/p' | while read -r n what; do
+lints() { # by cyrlint itself: `cyrius lint` compiles a file first, and looks at none that needs others in front of it
+    cyrlint "$1" 2>&1 | sed -n 's/^ *warn line \([0-9]*\): \(.*\)$/\1 \2/p' | while read -r n what; do
         [ "$what" = "line exceeds 120 characters" ] && sed -n "${n}p" "$1" | grep -q '^#derive(' || echo "line $n: $what"
     done
 }
@@ -212,6 +213,34 @@ part_dist() {
     if have qemu-aarch64; then consumers qemu-aarch64 "" --aarch64; on="$on, aarch64"; fi
     if have wine; then wine_ready; consumers wine "" --win; on="$on, Windows"; fi
     echo "dist/ is current, and a program can use it on $on"
+}
+part_examples() {
+    local on="x86_64"
+    examples ""
+    if have qemu-aarch64; then examples --aarch64; on="$on, aarch64"; fi
+    if have wine; then wine_ready; examples --win; on="$on, Windows"; fi
+    echo "$(grep -c '^\$ ' tests/examples.txt) examples, the same on $on"
+}
+examples() { # examples <flag of a target>: each as a project of its own, all of them against tests/examples.txt
+    local n d="$OUT/examples$1"
+    rm -rf "$d"
+    mkdir -p "$d"
+    for n in $(sed -n 's/^\$ //p' tests/examples.txt); do
+        room
+        { bash scripts/example.sh "$n" "$1" > "$d/$n.told" 2>&1 || echo "[it goes wrong]" >> "$d/$n.told"; } &
+    done
+    wait
+    [ "$(grep -l '^fn main' docs/examples/*.cyr | wc -l)" = "$(grep -c '^\$ ' tests/examples.txt)" ] || bad "an example that tests/examples.txt doesn't have"
+    for n in $(sed -n 's/^\$ //p' tests/examples.txt); do
+        ! warned "build/examples/$n$1/build.log" || bad "warnings in the example $n $1"
+        if [ "$1 $n" = "--win scripting_demo" ] && [ ! -f "$WASMTIME_EXE" ]; then
+            echo "no script ran on Windows, as there is no $WASMTIME_EXE: scripts/get_wasmtime.sh windows"
+            continue
+        fi
+        # How long a frame takes is another number each time.
+        diff <(sed -n "/^\$ $n\$/,/^\$ /{/^\$ /!p}" tests/examples.txt) <(tr -d '\r' < "$d/$n.told" | sed 's/avg .*slow$/avg ...ms, ... slow/') | head -8 | grep . && bad "the example $n says something else $1"
+    done
+    return 0
 }
 part_program() {
     session x86_64 ""
@@ -389,7 +418,7 @@ part_fuzz() {
 }
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene ledger dist program truth elf bounds aarch64 pe coverage bench fuzz graphics oracle)
+[ $# -gt 0 ] || PARTS=(hygiene ledger dist examples program truth elf bounds aarch64 pe coverage bench fuzz graphics oracle)
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }
 done

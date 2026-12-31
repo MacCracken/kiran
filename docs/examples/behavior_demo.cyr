@@ -1,0 +1,83 @@
+# behavior_demo.cyr — a guard and a merchant: who they are, how they feel, what a language model is told of them, and
+# how they calm down by themselves.
+#
+#     scripts/example.sh behavior_demo
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/bhava-f64.cyr"
+include "lib/kiran-behavior.cyr"
+include "say.cyr"
+
+# Somebody with two traits that are something special.
+fn somebody(w: *KiranWorld, name: cstring, one, much, other, more, err: *KiranError): i64 {
+    var p: KiranPersonality;
+    if (kiran_personality_init(&p, str_from(name)) == 0) { sys_exit_group(1); }
+    kiran_personality_trait(&p, one, much);
+    kiran_personality_trait(&p, other, more);
+    var t, e = kiran_spawn(w, err);
+    must(t, err);
+    var v = 0;
+    t, v = kiran_set(w, e, &p, err);
+    must(t, err);
+    return e;
+}
+# Something happens to somebody.
+fn happens(w: *KiranWorld, e, emotion, how_much: f32, err: *KiranError): i64 {
+    var one = KiranMoodStimulus { e, emotion, how_much };
+    var t, v = kiran_publish(kiran_resource_mut<KiranEvents>(w), &one, err);
+    return must(t, err);
+}
+# Says how somebody is, and what a language model is told.
+fn tell(w: *KiranWorld, e, name: cstring, err: *KiranError): i64 {
+    var p: *KiranPersonality = kiran_get<KiranPersonality>(w, e);
+    say("--- ");
+    say(name);
+    say(" ---\n  strongest feeling: ");
+    var feeling: cstring = bhv_emotion_str(kiran_personality_dominant(p));
+    say(feeling);
+    say("\n  how strong:        ");
+    say_f(f32_to(kiran_personality_intensity(p)), 2);
+    say("\n  what a language model is told:\n");
+    var t, prompt = kiran_personality_prompt(p, default_alloc(), err);
+    must(t, err);
+    say_str(prompt);
+    return say("\n");
+}
+
+# Both of them.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    must(t, &err);
+    var v = 0;
+    t, v = kiran_behavior_start(w, &err);
+    must(t, &err);
+    var guard = somebody(w, "Guard Captain", BHV_TRAIT_KIND_PATIENCE, BHV_TRAIT_LEVEL_LOW, BHV_TRAIT_KIND_FORMALITY,
+      BHV_TRAIT_LEVEL_HIGH, &err);
+    var merchant = somebody(w, "Merchant", BHV_TRAIT_KIND_WARMTH, BHV_TRAIT_LEVEL_HIGHEST, BHV_TRAIT_KIND_HUMOR,
+      BHV_TRAIT_LEVEL_HIGH, &err);
+
+    happens(w, guard, BHV_EMOTION_FRUSTRATION, f32_from(0.8), &err);
+    happens(w, merchant, BHV_EMOTION_JOY, f32_from(0.6), &err);
+    kiran_moods_step(w, 0.016);
+    tell(w, guard, "Guard", &err);
+    tell(w, merchant, "Merchant", &err);
+
+    # Nobody has to cheer the guard up: half of it is gone after five minutes.
+    for (var minute = 1; minute <= 10; minute += 1) {
+        kiran_moods_step(w, 60.0);
+        if (minute % 5 != 0) { continue; }
+        say("after ");
+        say_int(minute);
+        say(" minutes the guard's feelings are as strong as ");
+        say_f(f32_to(kiran_personality_intensity(kiran_get<KiranPersonality>(w, guard))), 2);
+        say("\n");
+    }
+    kiran_world_free(w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,0 +1,60 @@
+# chemistry.bcyr — what it costs to make a substance, a rock and something radioactive, and to give their names back.
+# rust benches/science.rs: science/chemistry/chemical_body_create, science/chemistry/chemical_body_builder
+# rust benches/science.rs: science/chemistry/geological_body_create, science/chemistry/radioactive_source_create
+
+var salt: Str = 0;
+var acid: Str = 0;
+var rock: Str = 0;
+var uranium: Str = 0;
+var sum = 0;
+
+# See the name of the measurement.
+fn substance(): i64 {
+    var c: KiranChemicalBody;
+    sum = sum + kiran_chemical_init(&c, salt, 298.0);
+    return kiran_chemical_drop(&c);
+}
+# See substance.
+fn solution(): i64 {
+    var c: KiranChemicalBody;
+    sum = sum + kiran_chemical_init(&c, acid, 298.0);
+    kiran_chemical_concentration(&c, 0.1);
+    kiran_chemical_ph(&c, 1.0);
+    return kiran_chemical_drop(&c);
+}
+# See substance.
+fn granite(): i64 {
+    var g: KiranGeologicalBody;
+    sum = sum + kiran_geological_init(&g, rock, 7.0, 2700.0);
+    return kiran_geological_drop(&g);
+}
+# See substance.
+fn source(): i64 {
+    var r: KiranRadioactiveSource;
+    sum = sum + kiran_radioactive_init(&r, uranium, 141000000000000000.0, 1000.0);
+    return kiran_radioactive_drop(&r);
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what): i64 {
+    var b = bench_new(name);
+    bench_run_batch(b, what, 1000, 200);
+    return bench_report(b);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    salt = str_from("NaCl");
+    acid = str_from("H2SO4");
+    rock = str_from("Granite");
+    uranium = str_from("U-238");
+    measure("science/chemistry/chemical_body_create", &substance);
+    measure("science/chemistry/chemical_body_builder", &solution);
+    measure("science/chemistry/geological_body_create", &granite);
+    measure("science/chemistry/radioactive_source_create", &source);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

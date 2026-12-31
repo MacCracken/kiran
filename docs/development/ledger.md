@@ -37,8 +37,8 @@
 | 10.2, done | 17 of 17 | 23 of 23 |  |  |  |
 | 10.3, done | 21 of 21 | 42 of 42 |  |  |  |
 | 10.4, done | 15 of 15 | 24 of 24 |  |  |  |
-| 11.1 |  |  | 90 of 119 | 0 of 8 |  |
-| **All** | 751 of 751 | 897 of 897 | 90 of 119 | 0 of 8 | 4 of 4 |
+| 11.1, done |  |  | 119 of 119 | 8 of 8 |  |
+| **All** | 751 of 751 | 897 of 897 | 119 of 119 | 8 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -449,10 +449,10 @@
 | `src/physics.rs` | `unregister_nonexistent_entity` | 6.1 | `tests/physics/bodies.cyr:163` |
 | `src/physics.rs` | `lookup_unregistered_entity` | 6.1 | `tests/physics/bodies.cyr:163` |
 | `src/physics.rs` | `register_twice_replaces_body` | 6.1 | `tests/physics/bodies.cyr:162` |
-| `src/physics.rs` | `despawned_entity_loses_its_body` | 6.1 | `tests/physics/steps.cyr:287` |
-| `src/physics.rs` | `velocity_component_moves_body` | 6.1 | `tests/physics/steps.cyr:194` |
-| `src/physics.rs` | `position_component_moves_kinematic_body` | 6.1 | `tests/physics/steps.cyr:194` |
-| `src/physics.rs` | `non_finite_component_does_not_reach_engine` | 6.1 | `tests/physics/steps.cyr:195` |
+| `src/physics.rs` | `despawned_entity_loses_its_body` | 6.1 | `tests/physics/steps.cyr:288` |
+| `src/physics.rs` | `velocity_component_moves_body` | 6.1 | `tests/physics/steps.cyr:195` |
+| `src/physics.rs` | `position_component_moves_kinematic_body` | 6.1 | `tests/physics/steps.cyr:195` |
+| `src/physics.rs` | `non_finite_component_does_not_reach_engine` | 6.1 | `tests/physics/steps.cyr:196` |
 | `src/physics.rs` | `debug_shape_includes_collider_offset` | 6.1 | `tests/physics/outlines.tcyr:92` |
 | `src/physics.rs` | `static_body_does_not_fall` | 6.1 | `tests/physics/steps.cyr:116` |
 | `src/physics.rs` | `physics_step_no_engine_resource` | 6.1 | `tests/physics/steps.cyr:117` |
@@ -462,14 +462,14 @@
 | `src/physics.rs` | `register_entity_3d_position` | 6.2 | `tests/physics_3d/bodies.tcyr:26` |
 | `src/physics.rs` | `physics_step_3d_gravity` | 6.2 | `tests/physics_3d/steps.tcyr:27` |
 | `src/physics.rs` | `debug_shapes_segment` | 6.1 | `tests/physics/outlines.tcyr:39` |
-| `src/physics.rs` | `moving_a_body_keeps_impulses` | 6.1 | `tests/physics/steps.cyr:241` |
-| `src/physics.rs` | `added_components_are_filled_in` | 6.1 | `tests/physics/steps.cyr:264` |
-| `src/physics.rs` | `sleeping_body_falls_when_platform_leaves` | 6.1 | `tests/physics/steps.cyr:315` |
-| `src/physics.rs` | `despawned_platform_ends_contact_and_drops_load` | 6.1 | `tests/physics/steps.cyr:315` |
+| `src/physics.rs` | `moving_a_body_keeps_impulses` | 6.1 | `tests/physics/steps.cyr:242` |
+| `src/physics.rs` | `added_components_are_filled_in` | 6.1 | `tests/physics/steps.cyr:265` |
+| `src/physics.rs` | `sleeping_body_falls_when_platform_leaves` | 6.1 | `tests/physics/steps.cyr:316` |
+| `src/physics.rs` | `despawned_platform_ends_contact_and_drops_load` | 6.1 | `tests/physics/steps.cyr:316` |
 | `src/physics.rs` | `layer_in_unused_dimension_does_not_wake` | 6.1 | `tests/physics/steps.tcyr:22` |
-| `src/physics.rs` | `moving_platform_pushes_sleeping_body` | 6.1 | `tests/physics/steps.cyr:395` |
-| `src/physics.rs` | `contacts_end_once` | 6.1 | `tests/physics/steps.cyr:410` |
-| `src/physics.rs` | `removing_both_partners_ends_contact_once` | 6.1 | `tests/physics/steps.cyr:316` |
+| `src/physics.rs` | `moving_platform_pushes_sleeping_body` | 6.1 | `tests/physics/steps.cyr:396` |
+| `src/physics.rs` | `contacts_end_once` | 6.1 | `tests/physics/steps.cyr:411` |
+| `src/physics.rs` | `removing_both_partners_ends_contact_once` | 6.1 | `tests/physics/steps.cyr:317` |
 | `src/pool.rs` | `pool_acquire_release` | 3.1 | `tests/pool.tcyr:52` |
 | `src/pool.rs` | `pool_reuses_objects` | 3.1 | `tests/pool.tcyr:52` |
 | `src/pool.rs` | `pool_with_capacity` | 3.1 | `tests/pool.tcyr:52` |
@@ -548,7 +548,7 @@
 | `src/reload.rs` | `diff_leaves_instanced_scenes_alone` | 4.3 | `tests/scene_update.tcyr:176` |
 | `src/reload.rs` | `reload_keeps_what_the_game_attached` | 4.3 | `tests/reload.tcyr:97` |
 | `src/reload.rs` | `reload_rejects_link_out_of_cwd` | 4.3 | `tests/reload.tcyr:116` |
-| `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 | `tests/physics/scenes.tcyr:279` |
+| `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 | `tests/physics/scenes.tcyr:285` |
 | `src/reload.rs` | `entities_below_a_despawned_one_are_replaced` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_accepts_repeated_and_nested_entries` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_keeps_unchanged_sounds` | 7.1 | `tests/audio/scenes.tcyr:68` |
@@ -650,7 +650,7 @@
 | `src/scene.rs` | `scene_file_errors_name_the_file` | 4.2 | `tests/scene.tcyr:728` |
 | `src/scene.rs` | `save_covers_every_listed_live_entity` | 4.3 | `tests/scene_save.tcyr:199` |
 | `src/scene.rs` | `save_depth_matches_what_loads` | 4.3 | `tests/scene_save.tcyr:234` |
-| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 | `tests/physics/scenes.tcyr:460` |
+| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 | `tests/physics/scenes.tcyr:469` |
 | `src/scene.rs` | `validate_scene_shortens_long_paths` | 4.2 | `tests/scene_check.tcyr:184` |
 | `src/scene.rs` | `doc 176` | 4.2 | `tests/spawn.tcyr:109` |
 | `src/scene.rs` | `doc 520` | 4.2 | `tests/scene_check.tcyr:43` |
@@ -913,7 +913,7 @@
 | `src/archetype.rs` | `ArchetypeStore::entity_count` | 2.3 | `src/archetypes.cyr:320` |
 | `src/archetype.rs` | `ArchetypeStore::archetype_count` | 2.3 | `src/archetypes.cyr:325` |
 | `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | 2.3 | `src/archetypes.cyr:337` |
-| `src/asset.rs` | `validate_asset_path` | 4.2 | `src/files.cyr:147` |
+| `src/asset.rs` | `validate_asset_path` | 4.2 | `src/files.cyr:163` |
 | `src/asset.rs` | `AssetHandle` | 5.4 | `src/assets.cyr:23` |
 | `src/asset.rs` | `AssetHandle::json` | 5.4 | `src/assets.cyr:23` |
 | `src/asset.rs` | `AssetHandle::NONE` | 5.4 | `src/assets.cyr:23` |
@@ -1121,13 +1121,13 @@
 | `src/fluids.rs` | `FluidBody::with_drag` | 6.3 | `src/fluids.cyr:210` |
 | `src/fluids.rs` | `FluidBody::compute_buoyancy` | 6.3 | `src/fluids.cyr:224` |
 | `src/fluids.rs` | `FluidSimulation` | 6.3 | `src/fluids.cyr:62` |
-| `src/fluids.rs` | `FluidSimulation::new` | 6.3 | `src/fluids.cyr:319` |
-| `src/fluids.rs` | `FluidSimulation::water_2d` | 6.3 | `src/fluids.cyr:341` |
-| `src/fluids.rs` | `FluidSimulation::step` | 6.3 | `src/fluids.cyr:570` |
-| `src/fluids.rs` | `FluidSimulation::particle_count` | 6.3 | `src/fluids.cyr:395` |
-| `src/fluids.rs` | `FluidSimulation::add_particle` | 6.3 | `src/fluids.cyr:435` |
-| `src/fluids.rs` | `FluidSimulation::clear` | 6.3 | `src/fluids.cyr:454` |
-| `src/fluids.rs` | `step_fluid_simulation` | 6.3 | `src/fluids.cyr:591` |
+| `src/fluids.rs` | `FluidSimulation::new` | 6.3 | `src/fluids.cyr:320` |
+| `src/fluids.rs` | `FluidSimulation::water_2d` | 6.3 | `src/fluids.cyr:342` |
+| `src/fluids.rs` | `FluidSimulation::step` | 6.3 | `src/fluids.cyr:571` |
+| `src/fluids.rs` | `FluidSimulation::particle_count` | 6.3 | `src/fluids.cyr:396` |
+| `src/fluids.rs` | `FluidSimulation::add_particle` | 6.3 | `src/fluids.cyr:436` |
+| `src/fluids.rs` | `FluidSimulation::clear` | 6.3 | `src/fluids.cyr:455` |
+| `src/fluids.rs` | `step_fluid_simulation` | 6.3 | `src/fluids.cyr:592` |
 | `src/gizmos.rs` | `GizmoCommand` | 5.3 | `src/gizmos.cyr:22` |
 | `src/gizmos.rs` | `Gizmos` | 5.3 | `src/gizmos.cyr:32` |
 | `src/gizmos.rs` | `Gizmos::default` | 5.3 | `src/gizmos.cyr:36` |
@@ -1264,13 +1264,13 @@
 | `src/net.rs` | `NetMessage` | 9.1 | `src/net.cyr:42` |
 | `src/net.rs` | `NetMessage::json` | 9.1 | `src/net_text.cyr:20` |
 | `src/net.rs` | `StateSnapshot` | 9.1 | `src/net.cyr:66` |
-| `src/net.rs` | `StateSnapshot::json` | 9.1 | `src/net_text.cyr:110` |
+| `src/net.rs` | `StateSnapshot::json` | 9.1 | `src/net_text.cyr:109` |
 | `src/net.rs` | `EntityState` | 9.1 | `src/net.cyr:62` |
 | `src/net.rs` | `EntityState::json` | 9.1 | `src/net_text.cyr:35` |
 | `src/net.rs` | `StateDelta` | 9.1 | `src/net.cyr:71` |
-| `src/net.rs` | `StateDelta::json` | 9.1 | `src/net_text.cyr:110` |
+| `src/net.rs` | `StateDelta::json` | 9.1 | `src/net_text.cyr:109` |
 | `src/net.rs` | `InputMessage` | 9.1 | `src/net.cyr:75` |
-| `src/net.rs` | `InputMessage::json` | 9.1 | `src/net_text.cyr:110` |
+| `src/net.rs` | `InputMessage::json` | 9.1 | `src/net_text.cyr:109` |
 | `src/net.rs` | `NetState` | 9.1 | `src/net.cyr:97` |
 | `src/net.rs` | `NetState::new` | 9.1 | `src/net.cyr:605` |
 | `src/net.rs` | `NetState::server` | 9.1 | `src/net.cyr:617` |
@@ -1328,8 +1328,8 @@
 | `src/net.rs` | `ClockSync::record_sample` | 9.1 | `src/net_sync.cyr:637` |
 | `src/net.rs` | `ClockSync::to_server_time` | 9.1 | `src/net_sync.cyr:667` |
 | `src/net.rs` | `ClockSync::to_local_time` | 9.1 | `src/net_sync.cyr:675` |
-| `src/net.rs` | `serialize_component` | 9.1 | `src/net_text.cyr:280` |
-| `src/net.rs` | `apply_replicated_component` | 9.1 | `src/net_text.cyr:291` |
+| `src/net.rs` | `serialize_component` | 9.1 | `src/net_text.cyr:278` |
+| `src/net.rs` | `apply_replicated_component` | 9.1 | `src/net_text.cyr:289` |
 | `src/net.rs` | `apply_delta` | 9.1 | `src/net_sync.cyr:248` |
 | `src/personality.rs` | `Personality` | 10.2 | `src/behavior.cyr:21` |
 | `src/personality.rs` | `Personality::new` | 10.2 | `src/behavior.cyr:49` |
@@ -1377,26 +1377,26 @@
 | `src/physics.rs` | `Velocity::default` | 6.1 | `src/motion_2d.cyr:21` |
 | `src/physics.rs` | `PhysicsPosition` | 6.1 | `src/motion_2d.cyr:12` |
 | `src/physics.rs` | `PhysicsPosition::default` | 6.1 | `src/motion_2d.cyr:25` |
-| `src/physics.rs` | `PhysicsEngine` | 6.1 | `src/physics.cyr:52` |
-| `src/physics.rs` | `PhysicsEngine::new` | 6.1 | `src/physics.cyr:89` |
-| `src/physics.rs` | `PhysicsEngine::with_config` | 6.1 | `src/physics.cyr:89` |
-| `src/physics.rs` | `PhysicsEngine::register` | 6.1 | `src/physics.cyr:315` |
-| `src/physics.rs` | `PhysicsEngine::unregister` | 6.1 | `src/physics.cyr:276` |
-| `src/physics.rs` | `PhysicsEngine::entity_count` | 6.1 | `src/physics.cyr:160` |
-| `src/physics.rs` | `PhysicsEngine::apply_force` | 6.1 | `src/physics.cyr:378` |
-| `src/physics.rs` | `PhysicsEngine::apply_impulse` | 6.1 | `src/physics.cyr:388` |
-| `src/physics.rs` | `PhysicsEngine::body_handle` | 6.1 | `src/physics.cyr:165` |
-| `src/physics.rs` | `PhysicsEngine::entity_for_body` | 6.1 | `src/physics.cyr:174` |
-| `src/physics.rs` | `PhysicsEngine::raycast` | 6.1 | `src/physics.cyr:398` |
-| `src/physics.rs` | `PhysicsEngine::spawn_particle` | 6.1 | `src/physics.cyr:413` |
-| `src/physics.rs` | `PhysicsEngine::collision_events` | 6.1 | `src/physics.cyr:426` |
-| `src/physics.rs` | `PhysicsEngine::default` | 6.1 | `src/physics.cyr:89` |
+| `src/physics.rs` | `PhysicsEngine` | 6.1 | `src/physics.cyr:53` |
+| `src/physics.rs` | `PhysicsEngine::new` | 6.1 | `src/physics.cyr:90` |
+| `src/physics.rs` | `PhysicsEngine::with_config` | 6.1 | `src/physics.cyr:90` |
+| `src/physics.rs` | `PhysicsEngine::register` | 6.1 | `src/physics.cyr:320` |
+| `src/physics.rs` | `PhysicsEngine::unregister` | 6.1 | `src/physics.cyr:280` |
+| `src/physics.rs` | `PhysicsEngine::entity_count` | 6.1 | `src/physics.cyr:164` |
+| `src/physics.rs` | `PhysicsEngine::apply_force` | 6.1 | `src/physics.cyr:384` |
+| `src/physics.rs` | `PhysicsEngine::apply_impulse` | 6.1 | `src/physics.cyr:394` |
+| `src/physics.rs` | `PhysicsEngine::body_handle` | 6.1 | `src/physics.cyr:169` |
+| `src/physics.rs` | `PhysicsEngine::entity_for_body` | 6.1 | `src/physics.cyr:178` |
+| `src/physics.rs` | `PhysicsEngine::raycast` | 6.1 | `src/physics.cyr:404` |
+| `src/physics.rs` | `PhysicsEngine::spawn_particle` | 6.1 | `src/physics.cyr:419` |
+| `src/physics.rs` | `PhysicsEngine::collision_events` | 6.1 | `src/physics.cyr:432` |
+| `src/physics.rs` | `PhysicsEngine::default` | 6.1 | `src/physics.cyr:90` |
 | `src/physics.rs` | `PhysicsCollisionEvent` | 6.1 | `src/physics.cyr:22` |
 | `src/physics.rs` | `DebugShape` | 6.1 | `src/physics_shapes.cyr:6` |
 | `src/physics.rs` | `DebugShapeKind` | 6.1 | `src/physics_shapes.cyr:6` |
-| `src/physics.rs` | `PhysicsEngine::debug_shapes` | 6.1 | `src/physics_shapes.cyr:36` |
+| `src/physics.rs` | `PhysicsEngine::debug_shapes` | 6.1 | `src/physics_shapes.cyr:37` |
 | `src/physics.rs` | `RaycastHit` | 6.1 | `src/physics.cyr:29` |
-| `src/physics.rs` | `physics_step` | 6.1 | `src/physics.cyr:562` |
+| `src/physics.rs` | `physics_step` | 6.1 | `src/physics.cyr:568` |
 | `src/pool.rs` | `Pool` | 3.1 | `src/pool.cyr:17` |
 | `src/pool.rs` | `Pool::new` | 3.1 | `src/pool.cyr:40` |
 | `src/pool.rs` | `Pool::with_capacity` | 3.1 | `src/pool.cyr:135` |
@@ -1493,7 +1493,7 @@
 | `src/reload.rs` | `ShaderReloader::poll_changes` | 4.3 | `src/reload.cyr:256` |
 | `src/reload.rs` | `ShaderReloader::poll_and_notify` | 4.3 | `src/reload.cyr:262` |
 | `src/reload.rs` | `ShaderReloader::watch_count` | 4.3 | `src/reload.cyr:291` |
-| `src/reload.rs` | `apply_scene_diff` | 4.3 | `src/scene_update.cyr:418` |
+| `src/reload.rs` | `apply_scene_diff` | 4.3 | `src/scene_update.cyr:424` |
 | `src/render.rs` | `RenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::json` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::default` | 5.2 | `src/render.cyr:17` |
@@ -1742,17 +1742,17 @@
 
 | File | Name | Phase | Ported by |
 |---|---|---|---|
-| `benches/biology.rs` | `biology/physiology/create` | 11.1 |  |
-| `benches/biology.rs` | `biology/physiology/with_gait` | 11.1 |  |
-| `benches/biology.rs` | `biology/physiology/insert_component` | 11.1 |  |
-| `benches/biology.rs` | `biology/microbe/create` | 11.1 |  |
-| `benches/biology.rs` | `biology/microbe/with_growth_rate` | 11.1 |  |
-| `benches/biology.rs` | `biology/metabolic/create` | 11.1 |  |
-| `benches/biology.rs` | `biology/metabolic/is_energy_crisis` | 11.1 |  |
-| `benches/biology.rs` | `biology/metabolic/is_anaerobic` | 11.1 |  |
-| `benches/biology.rs` | `biology/plant/seed` | 11.1 |  |
-| `benches/biology.rs` | `biology/plant/mature` | 11.1 |  |
-| `benches/biology.rs` | `biology/plant/total_mass` | 11.1 |  |
+| `benches/biology.rs` | `biology/physiology/create` | 11.1 | `tests/biology/biology.bcyr:3` |
+| `benches/biology.rs` | `biology/physiology/with_gait` | 11.1 | `tests/biology/biology.bcyr:3` |
+| `benches/biology.rs` | `biology/physiology/insert_component` | 11.1 | `tests/biology/biology.bcyr:3` |
+| `benches/biology.rs` | `biology/microbe/create` | 11.1 | `tests/biology/biology.bcyr:4` |
+| `benches/biology.rs` | `biology/microbe/with_growth_rate` | 11.1 | `tests/biology/biology.bcyr:4` |
+| `benches/biology.rs` | `biology/metabolic/create` | 11.1 | `tests/biology/biology.bcyr:4` |
+| `benches/biology.rs` | `biology/metabolic/is_energy_crisis` | 11.1 | `tests/biology/biology.bcyr:5` |
+| `benches/biology.rs` | `biology/metabolic/is_anaerobic` | 11.1 | `tests/biology/biology.bcyr:5` |
+| `benches/biology.rs` | `biology/plant/seed` | 11.1 | `tests/biology/biology.bcyr:5` |
+| `benches/biology.rs` | `biology/plant/mature` | 11.1 | `tests/biology/biology.bcyr:6` |
+| `benches/biology.rs` | `biology/plant/total_mass` | 11.1 | `tests/biology/biology.bcyr:6` |
 | `benches/dynamics.rs` | `dynamics/em_field/create` | 11.1 | `tests/dynamics/dynamics.bcyr:8` |
 | `benches/dynamics.rs` | `dynamics/em_field/create_electric_only` | 11.1 | `tests/dynamics/dynamics.bcyr:15` |
 | `benches/dynamics.rs` | `dynamics/em_field/insert_component` | 11.1 | `tests/dynamics/dynamics.bcyr:21` |
@@ -1771,7 +1771,7 @@
 | `benches/engine.rs` | `world/remove_component` | 11.1 | `tests/world.bcyr:3` |
 | `benches/engine.rs` | `world/entity_count` | 11.1 | `tests/world.bcyr:3` |
 | `benches/engine.rs` | `world/spawn_100_entities` | 11.1 | `tests/world.bcyr:3` |
-| `benches/engine.rs` | `world/despawn_with_components` | 11.1 |  |
+| `benches/engine.rs` | `world/despawn_with_components` | 11.1 | `tests/world.bcyr:4` |
 | `benches/engine.rs` | `world/iterate_components` | 11.1 | `tests/world.bcyr:4` |
 | `benches/engine.rs` | `scene/load_10_entities` | 11.1 | `tests/scene.bcyr:2` |
 | `benches/engine.rs` | `scene/load_100_entities` | 11.1 | `tests/scene.bcyr:2` |
@@ -1795,19 +1795,19 @@
 | `benches/engine.rs` | `events/publish_100` | 11.1 | `tests/events.bcyr:2` |
 | `benches/engine.rs` | `events/publish_drain_100` | 11.1 | `tests/events.bcyr:2` |
 | `benches/engine.rs` | `events/multi_type_publish_drain` | 11.1 | `tests/events.bcyr:2` |
-| `benches/engine.rs` | `game_loop/tick_10_entities` | 11.1 |  |
+| `benches/engine.rs` | `game_loop/tick_10_entities` | 11.1 | `tests/clock.bcyr:2` |
 | `benches/engine.rs` | `scheduler/run_4_systems` | 11.1 | `tests/scheduler.bcyr:2` |
 | `benches/engine.rs` | `scheduler/run_10_systems` | 11.1 | `tests/scheduler.bcyr:2` |
 | `benches/engine.rs` | `hierarchy/spawn_10_with_children` | 11.1 | `tests/spawn.bcyr:3` |
 | `benches/engine.rs` | `hierarchy/propagate_1000_transforms` | 11.1 | `tests/hierarchy.bcyr:2` |
 | `benches/engine.rs` | `resources/get_resource` | 11.1 | `tests/events.bcyr:3` |
 | `benches/engine.rs` | `resources/get_resource_mut` | 11.1 | `tests/events.bcyr:3` |
-| `benches/engine.rs` | `reload/diff_update_10` | 11.1 |  |
+| `benches/engine.rs` | `reload/diff_update_10` | 11.1 | `tests/scene_update.bcyr:3` |
 | `benches/engine.rs` | `script/send_100_messages` | 11.1 | `tests/scripts/scripts.bcyr:3` |
 | `benches/engine.rs` | `script/run_10_scripted_entities` | 11.1 | `tests/scripts/scripts.bcyr:3` |
-| `benches/engine.rs` | `soorat/frame_empty` | 11.1 |  |
-| `benches/engine.rs` | `soorat/frame_10_sprites` | 11.1 |  |
-| `benches/engine.rs` | `soorat/frame_100_sprites` | 11.1 |  |
+| `benches/engine.rs` | `soorat/frame_empty` | 11.1 | `tests/rendering/frames.bcyr:3` |
+| `benches/engine.rs` | `soorat/frame_10_sprites` | 11.1 | `tests/rendering/frames.bcyr:3` |
+| `benches/engine.rs` | `soorat/frame_100_sprites` | 11.1 | `tests/rendering/frames.bcyr:3` |
 | `benches/engine.rs` | `net/build_snapshot_100` | 11.1 | `tests/net/net.bcyr:3` |
 | `benches/engine.rs` | `net/build_delta_100` | 11.1 | `tests/net/net.bcyr:3` |
 | `benches/engine.rs` | `net/apply_snapshot_100` | 11.1 | `tests/net/net.bcyr:3` |
@@ -1844,18 +1844,18 @@
 | `benches/personality.rs` | `personality/compose_prompt` | 11.1 | `tests/behavior/behavior.bcyr:23` |
 | `benches/personality.rs` | `personality/process_stimuli_100` | 11.1 | `tests/behavior/behavior.bcyr:29` |
 | `benches/personality.rs` | `personality/decay_all_100` | 11.1 | `tests/behavior/behavior.bcyr:37` |
-| `benches/science.rs` | `science/chemistry/chemical_body_create` | 11.1 |  |
-| `benches/science.rs` | `science/chemistry/chemical_body_builder` | 11.1 |  |
-| `benches/science.rs` | `science/chemistry/geological_body_create` | 11.1 |  |
-| `benches/science.rs` | `science/chemistry/radioactive_source_create` | 11.1 |  |
-| `benches/science.rs` | `science/astronomy/celestial_circular` | 11.1 |  |
-| `benches/science.rs` | `science/astronomy/celestial_elliptical` | 11.1 |  |
-| `benches/science.rs` | `science/astronomy/weather_standard` | 11.1 |  |
-| `benches/science.rs` | `science/astronomy/weather_builder` | 11.1 |  |
-| `benches/science.rs` | `science/lore/culture_profile_create` | 11.1 |  |
-| `benches/science.rs` | `science/lore/culture_profile_builder` | 11.1 |  |
-| `benches/science.rs` | `science/lore/stochastic_uniform` | 11.1 |  |
-| `benches/science.rs` | `science/lore/stochastic_normal` | 11.1 |  |
+| `benches/science.rs` | `science/chemistry/chemical_body_create` | 11.1 | `tests/chemistry/chemistry.bcyr:2` |
+| `benches/science.rs` | `science/chemistry/chemical_body_builder` | 11.1 | `tests/chemistry/chemistry.bcyr:2` |
+| `benches/science.rs` | `science/chemistry/geological_body_create` | 11.1 | `tests/chemistry/chemistry.bcyr:3` |
+| `benches/science.rs` | `science/chemistry/radioactive_source_create` | 11.1 | `tests/chemistry/chemistry.bcyr:3` |
+| `benches/science.rs` | `science/astronomy/celestial_circular` | 11.1 | `tests/astronomy/astronomy.bcyr:2` |
+| `benches/science.rs` | `science/astronomy/celestial_elliptical` | 11.1 | `tests/astronomy/astronomy.bcyr:2` |
+| `benches/science.rs` | `science/astronomy/weather_standard` | 11.1 | `tests/astronomy/astronomy.bcyr:3` |
+| `benches/science.rs` | `science/astronomy/weather_builder` | 11.1 | `tests/astronomy/astronomy.bcyr:3` |
+| `benches/science.rs` | `science/lore/culture_profile_create` | 11.1 | `tests/lore/lore.bcyr:2` |
+| `benches/science.rs` | `science/lore/culture_profile_builder` | 11.1 | `tests/lore/lore.bcyr:2` |
+| `benches/science.rs` | `science/lore/stochastic_uniform` | 11.1 | `tests/lore/lore.bcyr:3` |
+| `benches/science.rs` | `science/lore/stochastic_normal` | 11.1 | `tests/lore/lore.bcyr:3` |
 | `benches/voice_bench.rs` | `voice/voice_source_create` | 11.1 | `tests/voice/talk.bcyr:3` |
 | `benches/voice_bench.rs` | `voice/voice_source_builder` | 11.1 | `tests/voice/talk.bcyr:3` |
 | `benches/voice_bench.rs` | `voice/creature_voice_create` | 11.1 | `tests/voice/talk.bcyr:3` |
@@ -1866,14 +1866,14 @@
 
 | File | Name | Phase | Ported by |
 |---|---|---|---|
-| `examples/audio_demo.rs` | `audio_demo` | 11.1 |  |
-| `examples/behavior_demo.rs` | `behavior_demo` | 11.1 |  |
-| `examples/dynamics_demo.rs` | `dynamics_demo` | 11.1 |  |
-| `examples/game_loop.rs` | `game_loop` | 11.1 |  |
-| `examples/multiplayer_demo.rs` | `multiplayer_demo` | 11.1 |  |
-| `examples/physics_demo.rs` | `physics_demo` | 11.1 |  |
-| `examples/scene_loader.rs` | `scene_loader` | 11.1 |  |
-| `examples/scripting_demo.rs` | `scripting_demo` | 11.1 |  |
+| `examples/audio_demo.rs` | `audio_demo` | 11.1 | `docs/examples/audio_demo.cyr` |
+| `examples/behavior_demo.rs` | `behavior_demo` | 11.1 | `docs/examples/behavior_demo.cyr` |
+| `examples/dynamics_demo.rs` | `dynamics_demo` | 11.1 | `docs/examples/dynamics_demo.cyr` |
+| `examples/game_loop.rs` | `game_loop` | 11.1 | `docs/examples/game_loop.cyr` |
+| `examples/multiplayer_demo.rs` | `multiplayer_demo` | 11.1 | `docs/examples/multiplayer_demo.cyr` |
+| `examples/physics_demo.rs` | `physics_demo` | 11.1 | `docs/examples/physics_demo.cyr` |
+| `examples/scene_loader.rs` | `scene_loader` | 11.1 | `docs/examples/scene_loader.cyr` |
+| `examples/scripting_demo.rs` | `scripting_demo` | 11.1 | `docs/examples/scripting_demo.cyr` |
 
 ## Fuzz targets
 

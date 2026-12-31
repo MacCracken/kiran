@@ -1,0 +1,56 @@
+# astronomy.bcyr — what it costs to make a planet, and to give its name back, and to make a climate.
+# rust benches/science.rs: science/astronomy/celestial_circular, science/astronomy/celestial_elliptical
+# rust benches/science.rs: science/astronomy/weather_standard, science/astronomy/weather_builder
+
+var earth: Str = 0;
+var mars: Str = 0;
+var sum = 0;
+
+# See the name of the measurement.
+fn circle(): i64 {
+    var b: KiranCelestialBody;
+    sum = sum + kiran_celestial_circular(&b, earth, 5972000000000000000000000.0, 149600000000.0);
+    return kiran_celestial_drop(&b);
+}
+# See circle.
+fn ellipse(): i64 {
+    var b: KiranCelestialBody;
+    sum = sum + kiran_celestial_elliptical(&b, mars, 641700000000000000000000.0, 227900000000.0, 0.0934);
+    return kiran_celestial_drop(&b);
+}
+# See circle.
+fn standard(): i64 {
+    var z: KiranWeatherZone;
+    return kiran_weather_standard(&z);
+}
+# See circle.
+fn snow(): i64 {
+    var z: KiranWeatherZone;
+    kiran_weather_standard(&z);
+    kiran_weather_temperature(&z, 260.0);
+    kiran_weather_humidity(&z, 0.9);
+    kiran_weather_wind(&z, 15.0, 1.5);
+    return kiran_weather_condition(&z, KIRAN_WEATHER_SNOW);
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what): i64 {
+    var b = bench_new(name);
+    bench_run_batch(b, what, 1000, 200);
+    return bench_report(b);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    earth = str_from("Earth");
+    mars = str_from("Mars");
+    measure("science/astronomy/celestial_circular", &circle);
+    measure("science/astronomy/celestial_elliptical", &ellipse);
+    measure("science/astronomy/weather_standard", &standard);
+    measure("science/astronomy/weather_builder", &snow);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

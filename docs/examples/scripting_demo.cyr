@@ -1,0 +1,96 @@
+# scripting_demo.cyr — a door with a script: a module in a sandbox, that is told when somebody uses the door, remembers
+# that it is open, turns it, and says so to the game.
+#
+#     scripts/example.sh scripting_demo
+#
+# Scripts are run by the program `wasmtime`. Where there is none the door stays shut, and this says so.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/kavach-wasm.cyr"
+include "lib/kiran-script.cyr"
+include "say.cyr"
+
+# WebAssembly as text. A game compiles its scripts from C, Rust, Zig or the like (docs/guides/scripts.md); this one
+# always writes the same answer: the door is open now, turned by 90 degrees, and the game hears of it.
+const DOOR = "(module (import \"wasi_snapshot_preview1\" \"fd_write\" (func $write (param i32 i32 i32 i32) (result "
+    + "i32)))\n"
+    + "(memory (export \"memory\") 1)\n(func (export \"_start\") (i32.store (i32.const 0) (i32.const 64))\n"
+    + "(i32.store (i32.const 4) (i32.const 106))\n"
+    + "(drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8))))\n"
+    + "(data (i32.const 64) \"{\\\"state\\\":\\\"open\\\","
+    + "\\\"commands\\\":[{\\\"do\\\":\\\"turn\\\",\\\"by\\\":[0,1,0,90]}],"
+    + "\\\"messages\\\":[{\\\"kind\\\":\\\"creak\\\",\\\"payload\\\":\\\"loud\\\"}]}\"))\n";
+const HOUSE = "name = \"House\"\n[[entities]]\nname = \"Door\"\nscript = { source = \"door.wat\", state = \"closed\" "
+    + "}\n";
+
+# Says how the door is.
+fn door_is(w: *KiranWorld, door): i64 {
+    var turn: f64[4];
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, door);
+    var p = at;
+    kiran_turn_get(p + offsetof(KiranTransform, rotation), &turn);
+    say("The door is ");
+    say_str(kiran_get<KiranScript>(w, door).state);
+    say(", turned by ");
+    say_f(turn[3], 0);
+    return say(" degrees\n");
+}
+
+# Somebody uses the door.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    file_write_all("door.wat", DOOR, strlen(DOOR));
+    var t, w = kiran_world_new(&err);
+    must(t, &err);
+    var v = 0;
+    t, v = kiran_scripts_start(w, _kiran_as<KiranScriptConfig>(0), &err);
+    must(t, &err);
+    var engine: *KiranScriptEngine = kiran_resource_mut<KiranScriptEngine>(w);
+    var limits: *KiranScriptConfig = kiran_script_engine_config(engine);
+    say("Limits: ");
+    say_int(limits.timeout_ms);
+    say(" million steps, and ");
+    say_int(limits.max_memory / 1048576);
+    say(" MB\n");
+    var scene = 0;
+    t, scene = kiran_scene_load(HOUSE, strlen(HOUSE), KIRAN_SCENE_TOML, &err);
+    must(t, &err);
+    var roots = 0;
+    t, roots = kiran_scene_spawn(w, scene, KIRAN_ENTITY_NONE, default_alloc(), &err);
+    must(t, &err);
+    kiran_scene_free(scene);
+    var door = vec_get(roots, 0);
+    door_is(w, door);
+
+    say("Somebody uses it\n");
+    t, v = kiran_script_tell(w, door, str_from("use"), str_from("Ann"), &err);
+    must(t, &err);
+    if (kiran_wasm_available(engine) == 0) {
+        say("There is no wasmtime here, so no script runs\n");
+        return 0;
+    }
+    # The script runs beside the game, and its answer comes some frames later.
+    var ran = 0;
+    for (var frame = 0; frame < 15000 && ran == 0; frame += 1) {
+        t, ran = kiran_scripts_run(w, &err);
+        must(t, &err);
+        if (ran == 0) { sleep_ms(4); }
+    }
+    door_is(w, door);
+    var many = kiran_script_drain_outbox(engine);
+    for (var i = 0; i < many; i += 1) {
+        var m: *KiranScriptMessage = kiran_script_outbox(engine, i);
+        say("The game hears: ");
+        say_str(m.kind);
+        say(", ");
+        say_str(m.payload);
+        say("\n");
+    }
+    kiran_world_free(w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

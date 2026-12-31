@@ -1,0 +1,52 @@
+# frames.bcyr — what a frame costs the processor without a graphics card: the renderer remembers what it is told, and
+# draws nothing. That is what 1.1.0 did in every case; with a card see tests/graphics/speed.cyr.
+# rust benches/engine.rs: soorat/frame_empty, soorat/frame_10_sprites, soorat/frame_100_sprites
+
+var err: *KiranError = 0;
+var r: *KiranSooratRenderer = 0;
+var wrong = 0;
+
+# A frame with so many pictures.
+fn frame(n): i64 {
+    var t, v = r.renderer_begin(err);
+    for (var i = 0; i < n; i += 1) {
+        var s: KiranSprite;
+        s.texture_id = 0;
+        s.x = f32_from(f64_from(i) * 10.0);
+        s.y = 0.0;
+        s.width = 32.0;
+        s.height = 32.0;
+        s.rotation = 0.0;
+        for (var k = 0; k < 4; k += 1) { s.color[k] = 1.0; }
+        t, v = r.renderer_submit(KiranDrawSprite(s), err);
+        if (t == Err) { wrong = wrong + 1; }
+    }
+    t, v = r.renderer_end(err);
+    return v;
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, n, times): i64 {
+    var b = bench_new(name);
+    bench_run_batch1(b, &frame, n, times, 200);
+    return bench_report(b);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    r = _kiran_as<KiranSooratRenderer>(alloc(sizeof(KiranSooratRenderer)));
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    if (kiran_soorat_init(r) == 0) { return 1; }
+    var t, v = r.renderer_start(&how, err);
+    if (t == Err) { return 1; }
+    measure("soorat/frame_empty", 0, 1000);
+    measure("soorat/frame_10_sprites", 10, 100);
+    measure("soorat/frame_100_sprites", 100, 20);
+    return wrong != 0;
+}
+
+var code = main();
+sys_exit_group(code);
