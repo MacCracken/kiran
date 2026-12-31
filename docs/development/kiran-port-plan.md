@@ -129,7 +129,7 @@ brahmanda. A program has one version of each, and the bundles compile together. 
 describes an error pravash has repaired since ([probes](probes.md#p1--versions-and-sizes)).
 
 **hoosh went from 2.15 to 3.0** since this plan was accepted. The client bundle is there, and kiran only sends requests; what 3.0 changed is
-in the gateway. A server that other machines reach now wants a token, which 1.1.0's `DaimonConfig` has no field for. That is looked at in phase 9.3.
+in the gateway. A server that other machines reach now wants a token, which 1.1.0's `DaimonConfig` has no field for. Phase 9.3 has given it one (`kiran_daimon_token`).
 
 ---
 
@@ -271,7 +271,8 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-net` | `multiplayer` | the core, and majra's relay bundle; on every target |
 | `kiran-script` | `scripting` | the core, and kavach on Linux |
 | `kiran-script-audio`, `kiran-script-voice` | with it | `kiran-script`, and `kiran-audio` or `kiran-voice` |
-| `kiran-ai` | `ai` | hoosh's client bundle |
+| `kiran-ai` | `ai` | the core, and hoosh's client bundle; on every target |
+| `kiran-ai-voice` | with it | `kiran-ai` and `kiran-voice` |
 | `kiran-behavior` | `behavior` | bhava, bodh, mastishk, jantu |
 | `kiran-dynamics` | `dynamics` | bijli, dravya, ushma, pavan |
 | `kiran-biology`, `kiran-chemistry`, `kiran-astronomy`, `kiran-world` | the same names | nothing: they have components of their own and call none of their 4, 4, 5 and 4 crates. A game lists those that it uses. The same holds for `kiran-dynamics` |
@@ -412,7 +413,7 @@ is shown to the maintainer before the milestone that builds it.
 
 - [x] **9.1 Several machines** (2026-12-30): `dist/kiran-net.cyr`, a connection over UDP that keeps what is shared in step: places, turns, who comes and who goes; what a player steers moves at once and is put right; messages that arrive once and in their order, read strictly; and all the parts of 1.1.0 for a game with a connection of its own ([ADR 022](../adr/022-several-machines.md), [guide](../guides/multiplayer.md)). `shared` in levels. *C9, C11, C19, C21, C27, C28, C55, C57, C98, C99, C100*
 - [x] **9.2 Scripts** (2026-12-30): `dist/kiran-script.cyr`, modules in kavach's sandbox (D8) that are told a message, their state and their entity, and answer with a state, messages and six commands, beside the game and in the order of the questions ([ADR 023](../adr/023-scripts-that-answer.md), [guide](../guides/scripts.md)). `script` in levels. *C101, C102, C103*
-- [ ] **9.3 Requests to a language model**, through hoosh's client.
+- [x] **9.3 Figures that are asked** (2026-12-30): `dist/kiran-ai.cyr`, questions to a language model by hoosh's client, in the background for a figure or waited for, and registering with today's daimon ([ADR 024](../adr/024-figures-that-are-asked.md), [guide](../guides/language-models.md)). *C104, C105, C106*
 
 ### M10 — Worlds (1,012 lines, 51 tests)
 
@@ -517,6 +518,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L58 | cyrius | **UDP on Windows, and JSON that says where its memory comes from.** `sys_recvfrom` answers -38 there, so nobody can say who has sent a packet; `src/net_wire.cyr` finds ws2_32's `recvfrom` the way in which the stdlib finds `sendto`. And `T_from_json_str` takes its memory from the heap for good, as soon as a thread was started: a component from another machine costs as much as it is large, each time | nothing | not filed: noted for the day on which the pin moves (the maintainer, 2026-12-30) |
 | L59 | majra | **A relay can't be given back**: there is no `relay_free`. Six blocks and about 1 kB stay for each. kiran makes one only when a game asks for it | nothing | filed 2026-12-30 in majra: `a-relay-can-t-be-given-back` |
 | L60 | kavach | **For games**: each call of a module keeps 1.4 kB of the heap (`src/script_run.cyr`); a game can't bring its own `wasmtime`, which is looked for in three folders and not in the `PATH`; and there is no bundle for modules on Windows, where `wasmtime` runs as well | nothing. On Windows no script runs | filed 2026-12-30 in kavach: `memory-that-stays-for-each-call`, `a-wasmtime-of-the-programs-own` and `modules-on-windows` |
+| L61 | hoosh | **Its client says too little twice**: when there is no memory to read an answer it calls the answer broken, and it doesn't tell a certificate that nobody vouches for from a gateway that is down (`src/daimon.cyr`) | nothing | filed 2026-12-30 in hoosh: `kiran-two-answers-that-say-too-little` |
+| L62 | cyrius | sandhi keeps 112 bytes of the heap for each request. A thousand questions are 0.1 MB. And its requests can't be cut off before an answer has begun, so each of a game's questions has a thread that nobody waits for | nothing | not filed: noted for the day on which the pin moves (the maintainer, 2026-12-30) |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

@@ -1,0 +1,223 @@
+# server.cyr — a hoosh and a daimon for the suites, in the same program: a small server on this machine, which answers
+# as those two do, or otherwise when it is told to. What it was asked can be looked at.
+
+# How it answers a language model's question. One that begins with `wait ` waits so many ms first.
+enum Mood {
+    RIGHT = 0; REFUSES = 1; NO_JSON = 2; NO_TEXT = 3; CUT = 4; LARGE = 5; NO_HTTP = 6; NO_CHOICE = 7; CLOSES = 8;
+}
+
+var srv_fd = 0;                                            # where it listens
+var srv_port = 0;
+var srv_mood = 0;
+var srv_hits = 0;                                          # how often it was asked
+var srv_open = 0;                                          # how many it answers right now
+var srv_peak = 0;                                          # and at the most so far
+var srv_line: u8[256];                                     # the first line of the last request
+var srv_head: u8[2048];                                    # its headers
+var srv_body: u8[8192];                                    # and its body
+# what daimon says in the place of its own answer, with srv_says
+var srv_status = 0;
+var srv_says: cstring = "";
+var srv_raw: Str = 0;                                      # what is sent in the place of all that, byte by byte, or 0
+var srv_keeps = 0;                                         # 1 for a daimon that lets nobody go
+var srv_next = 1;                                          # daimon's next number
+var srv_names: i64[64];                                    # who has which: C strings, or 0
+
+# Waits until so many bytes are there, or the end. Returns how many.
+fn _srv_read(fd, p, have, want): i64 {
+    while (have < want) {
+        var t, n = sock_recv(fd, p + have, want - have);
+        if (t == Err || n <= 0) { break; }
+        have = have + n;
+    }
+    return have;
+}
+# Reads until the blank line behind the headers. Returns where the body begins, or 0; how many bytes there are in
+# `got`.
+fn _srv_headers(fd, p, room, got: *i64): i64 {
+    var n = 0;
+    while (n < room - 1) {
+        var t, k = sock_recv(fd, p + n, room - 1 - n);
+        if (t == Err || k <= 0) { return 0; }
+        n = n + k;
+        store8(p + n, 0);
+        if (load8(p) == 0x16) { return 0; }                # somebody wants to encrypt, and this can't
+        var at = strstr(p, "\r\n\r\n");
+        if (at >= 0) {
+            got[0] = n;
+            return at + 4;
+        }
+    }
+    return 0;
+}
+# Copies a text of at most `room` - 1 bytes.
+fn _srv_keep(to, room, p, n): i64 {
+    if (n > room - 1) { n = room - 1; }
+    memcpy(to, p, n);
+    return store8(to + n, 0);
+}
+# Answers with this status and body.
+fn _srv_answer(fd, status, body: Str, promised): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "HTTP/1.1 ");
+    str_builder_add_int(sb, status);
+    str_builder_add_cstr(sb, " So\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ");
+    str_builder_add_int(sb, promised);
+    str_builder_add_cstr(sb, "\r\n\r\n");
+    str_builder_add(sb, body);
+    var all: Str = str_builder_build(sb);
+    return sock_send_all(fd, str_data(all), str_len(all));
+}
+# See _srv_answer.
+fn _srv_right(fd, status, body: cstring): i64 { return _srv_answer(fd, status, str_from(body), strlen(body)); }
+
+# Answers a question as a language model that says who it is and what it was asked.
+fn _srv_chat(fd, body, n): i64 {
+    var doc = bayan_json_v_parse_buf(body, n);
+    var list = bayan_json_v_obj_get_by_cstr(doc, "messages");
+    var many = bayan_json_v_arr_len(list);
+    var last: Str = bayan_json_v_str(bayan_json_v_obj_get_by_cstr(bayan_json_v_arr_get(list, many - 1), "content"));
+    var who: Str = str_from("nobody");
+    if (many > 1) {
+        who = _kiran_as<Str>(bayan_json_v_str(bayan_json_v_obj_get_by_cstr(bayan_json_v_arr_get(list, 0), "content")));
+    }
+    if (str_len(last) > 5) {
+        if (memeq(str_data(last), "wait ", 5) == 1) {
+            var ms = 0;
+            for (var i = 5; i < str_len(last); i += 1) {
+                var c = load8(str_data(last) + i);
+                if (c < 48 || c > 57) { break; }
+                ms = ms * 10 + c - 48;
+            }
+            sleep_ms(ms);
+        }
+    }
+    match srv_mood {
+        REFUSES => { return _srv_right(fd, 503, "{\"error\":{\"message\":\"no such luck\",\"type\":\"x\"}}"); }
+        NO_JSON => { return _srv_right(fd, 200, "{\"choices\":[{\"mess"); }
+        NO_TEXT => { return _srv_right(fd, 200,
+              "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":null}}]}"); }
+        NO_CHOICE => { return _srv_right(fd, 200, "{\"choices\":[]}"); }
+        CUT => { return _srv_answer(fd, 200, str_from("{\"choices\":["), 4000); }
+        NO_HTTP => { return sock_send_all(fd, "good evening\r\n\r\n", 16); }
+        CLOSES => { return 0; }
+        _ => { }
+    }
+    var said = str_builder_new();
+    if (srv_mood == LARGE) {
+        for (var i = 0; i < 25000; i += 1) { str_builder_add_cstr(said,
+              "And then there was one more thing that I wanted. "); }
+    }
+    str_builder_add(said, who);
+    str_builder_add_cstr(said, " says: ");
+    str_builder_add(said, last);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb,
+      "{\"id\":\"x\",\"model\":\"parrot\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":");
+    str_builder_add_json_str_a(default_alloc(), sb, str_builder_build(said));
+    str_builder_add_cstr(sb, "}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":5,\"total_tokens\":8}}");
+    var text: Str = str_builder_build(sb);
+    return _srv_answer(fd, 200, text, str_len(text));
+}
+# One of daimon's agents as JSON.
+fn _srv_agent(fd, status, id): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"id\":");
+    str_builder_add_int(sb, id);
+    str_builder_add_cstr(sb, ",\"name\":");
+    str_builder_add_json_str_a(default_alloc(), sb, str_from(srv_names[id]));
+    str_builder_add_cstr(sb, ",\"type\":\"User\",\"status\":0,\"pid\":0,\"exit_code\":null}");
+    var text: Str = str_builder_build(sb);
+    return _srv_answer(fd, status, text, str_len(text));
+}
+# Answers as daimon 2.6 does.
+fn _srv_daimon(fd, line, body, n): i64 {
+    if (srv_status != 0) { return _srv_right(fd, srv_status, srv_says); }
+    if (memeq(line, "POST /v1/agents ", 16) == 1) {
+        var doc = bayan_json_v_parse_buf(body, n);
+        srv_names[srv_next] = str_cstr(bayan_json_v_str(bayan_json_v_obj_get_by_cstr(doc, "name")));
+        srv_next = srv_next + 1;
+        return _srv_agent(fd, 201, srv_next - 1);
+    }
+    var at = strstr(line, "/v1/agents/");
+    var id = 0;
+    if (at > 0) {
+        for (var i = at + 11; load8(line + i) >= 48
+          && load8(line + i) < 58; i += 1) { id = id * 10 + load8(line + i) - 48; }
+    }
+    if (id < 1 || id > 63) { return _srv_right(fd, 404, "{\"error\":\"agent not found\",\"code\":404}"); }
+    if (srv_names[id] == 0) { return _srv_right(fd, 404, "{\"error\":\"agent not found\",\"code\":404}"); }
+    if (memeq(line, "DELETE ", 7) == 1) {
+        if (srv_keeps == 1) { return _srv_right(fd, 409, "{\"error\":\"it still runs\"}"); }
+        srv_names[id] = 0;
+        return _srv_right(fd, 200, "{\"ok\":true}");
+    }
+    return _srv_agent(fd, 200, id);
+}
+# One connection.
+fn _srv_talk(fd): i64 {
+    var room = 200000;
+    var p = fl_alloc(room);
+    if (p == 0) { return sock_close(fd); }                 # a fuzzer takes memory away from all
+    var got = 0;
+    var from = _srv_headers(fd, p, room, &got);
+    if (from > 0) {
+        var open = atomic_fetch_add(&srv_open, 1) + 1;
+        if (open > srv_peak) { srv_peak = open; }
+        var end = strstr(p, "\r\n");
+        var size = 0;
+        var at = strstr(p, "Content-Length: ");
+        if (at > 0) { for (var i = at + 16; load8(p + i) >= 48; i += 1) { size = size * 10 + load8(p + i) - 48; } }
+        if (from + size < room) { got = _srv_read(fd, p, got, from + size); }
+        store8(p + from + size, 0);
+        _srv_keep(&srv_line, 256, p, end);
+        _srv_keep(&srv_head, 2048, p + end, from - end);
+        _srv_keep(&srv_body, 8192, p + from, size);
+        atomic_fetch_add(&srv_hits, 1);
+        if (srv_raw != 0) { sock_send_all(fd, str_data(srv_raw), str_len(srv_raw)); }
+        elif (strstr(&srv_line, "/v1/agents") > 0) { _srv_daimon(fd, &srv_line, p + from,
+              size); } else { _srv_chat(fd, p + from, size); }
+        atomic_fetch_add(&srv_open, -1);
+    }
+    fl_free(p);
+    sock_shutdown(fd, 2);
+    return sock_close(fd);
+}
+# Listens for good.
+fn _srv_life(arg): i64 {
+    while (1 == 1) {
+        var t, fd = sock_accept(srv_fd);
+        if (t == Err) { return 0; }
+        if (thread_create_detached(&_srv_talk, fd) == 0) { sock_close(fd); }
+    }
+    return 0;
+}
+# Begins to listen, at a port that nobody has. Returns 1, or 0.
+fn srv_start(): i64 {
+    var t, fd = tcp_socket();
+    if (t == Err) { return 0; }
+    srv_port = 20000 + (clock_now_ms() * 31 + sys_getpid() * 7919) % 30000;
+    for (var i = 0; i < 100; i += 1) {
+        var ok, v = sock_bind(fd, INADDR_LOOPBACK(), srv_port);
+        if (ok == Ok) { break; }
+        srv_port = srv_port + 1;
+        if (i == 99) { return 0; }
+    }
+    var ok, v = sock_listen(fd, 16);
+    if (ok == Err) { return 0; }
+    srv_fd = fd;
+    return thread_create_detached(&_srv_life, 0);
+}
+# Its address, with something behind it.
+fn srv_url(tail: cstring): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "http://127.0.0.1:");
+    str_builder_add_int(sb, srv_port);
+    str_builder_add_cstr(sb, tail);
+    return str_builder_build(sb);
+}
+# Lets daimon forget everybody, and count anew.
+fn srv_restart(): i64 {
+    srv_next = 1;
+    return memset(&srv_names, 0, 512);
+}

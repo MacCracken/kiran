@@ -1,0 +1,71 @@
+# told.tcyr — what language models and daimon tell in the log: that daimon knows the program, and why a figure doesn't
+# answer.
+
+include "tests/ai/server.cyr"
+
+var lines: u8[4096];
+var err = 0;                                               # a KiranError
+
+# Keeps what sakshi would write of these, one line behind the other, but for the port.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 10 || memeq(msg, "kiran::ai:", 10) == 0) { return 0; }
+    var n = strlen(&lines);
+    if (n + msg_len + 2 > 4096) { return 0; }
+    memcpy(&lines + n, msg + 11, msg_len - 11);
+    store8(&lines + n + msg_len - 11, 10);
+    store8(&lines + n + msg_len - 10, 0);
+    return 0;
+}
+# Can't say anything.
+fn mute(w, e, text, why: *KiranError): i64 {
+    var t, v = _kiran_fail(why, KIRAN_ERR_OTHER, "it has a sore throat");
+    return v;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_INFO);
+    if (srv_start() == 0) { return 1; }
+    test_group("what is told");
+    store8(&lines, 0);
+    var t, w = kiran_world_new(err);
+    var g: KiranDaimonConfig;
+    var right = kiran_daimon_config_init(&g);
+    right = right & kiran_daimon_config_at(&g, srv_url(""), srv_url(""));
+    var v = 0;
+    t, v = kiran_ask_start(w, &g, err);
+    kiran_daimon_token(kiran_ask_client(w), str_from("secret-1"));
+    t, v = kiran_daimon_register(kiran_ask_client(w), err);
+    assert(t == Ok && right == 1, "registered");
+    assert_streq(&lines, "registered with daimon agent=1\n", "with which number");
+    var e = 0;
+    t, e = kiran_spawn(w, err);
+    var asker: *KiranAsker = kiran_resource_mut<KiranAsker>(w);
+    asker.say = &mute;
+    for (var k = 0; k < 2; k += 1) {
+        store8(&lines, 0);
+        srv_mood = REFUSES * (k == 0);
+        t, v = kiran_ask(w, e, str_from("Hello"), err);
+        var n = 0;
+        for (var i = 0; i < 5000 && n == 0; i += 1) {
+            t, n = kiran_answers_run(w, err);
+            sleep_ms(1);
+        }
+        if (k == 0) {
+            assert_streq(&lines, "there is no answer entity=0v0 why=hoosh refuses: no such luck (503)\n", "no answer");
+        }
+        else {
+            assert_streq(&lines, "an answer isn't said aloud entity=0v0 why=it has a sore throat\n", "or no voice");
+        }
+    }
+    assert(strstr(&lines, "secret") < 0, "the token is in no line");
+    kiran_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

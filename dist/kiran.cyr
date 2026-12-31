@@ -14515,9 +14515,18 @@ fn _kiran_event_f64(e: *KiranEvent, name: cstring, x: f64): i64 {
     return 0;
 }
 
-# Adds the `n` bytes at `p`, as they are.
+# Adds the `n` bytes at `p`. They can come from anywhere, a player's name or a level, so a line break in them, or
+# anything else that is no sign, is a blank here: an event stays one line, and nobody can add one that looks like
+# another.
 fn _kiran_event_bytes(e: *KiranEvent, name: cstring, p, n): i64 {
-    if (_kiran_event_name(e, name) == 1) { _kiran_text_bytes(_kiran_event_text(e), p, n); }
+    if (_kiran_event_name(e, name) == 0) { return 0; }
+    var t: *KiranText = _kiran_event_text(e);
+    var from = t.len;
+    _kiran_text_bytes(t, p, n);
+    for (var i = from; i < t.len; i += 1) {
+        var b = load8(t.at + i);
+        if (b < 32 || b == 127) { store8(t.at + i, 32); }
+    }
     return 0;
 }
 

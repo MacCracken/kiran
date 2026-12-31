@@ -1,0 +1,364 @@
+# daimon.tcyr — a program that daimon knows, and questions to a language model that are waited for: the settings, what
+# is sent, what comes back, and all that can go wrong with either.
+# rust src/ai.rs: default_config, client_not_registered, client_hoosh_accessible, config_serde_roundtrip
+# rust src/ai.rs: register_stores_id, register_reports_failures, heartbeat_escapes_id_and_reports_rejection
+# rust src/ai.rs: agent_id_cannot_leave_its_path
+
+include "tests/ai/server.cyr"
+
+var err = 0;                                               # a KiranError
+var one = 0;                                               # a KiranDaimonClient
+var al = 0;                                                # an arena
+var got: Str = 0;                                          # what the last kiran_daimon_infer has brought
+
+# The client.
+fn c(): *KiranDaimonClient { return one; }
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+# A client of the server, in the place of the one before.
+fn anew(daimon: Str, hoosh: Str): i64 {
+    kiran_daimon_drop(c());
+    var g: KiranDaimonConfig;
+    var right = kiran_daimon_config_init(&g);
+    right = right & kiran_daimon_config_at(&g, daimon, hoosh);
+    right = right & kiran_daimon_init(c(), &g);
+    kiran_daimon_config_drop(&g);
+    return right;
+}
+# Asks, and waits.
+fn infer(prompt: cstring, model: Str): i64 {
+    var t, v = kiran_daimon_infer(c(), str_from(prompt), model, al, err);
+    if (t == Err) { return 0; }
+    got = _kiran_as<Str>(v);
+    return 1;
+}
+# Whether that has brought this.
+fn says(prompt: cstring, want: cstring): i64 {
+    if (infer(prompt, _kiran_as<Str>(0)) == 0) {
+        println(why());
+        return 0;
+    }
+    return str_eq_cstr(got, want);
+}
+# Whether it fails with a text that begins so.
+fn fails(what: cstring): i64 {
+    if (infer("Hello", _kiran_as<Str>(0)) == 1) { return 0; }
+    if (memeq(why(), what, strlen(what)) == 1) { return 1; }
+    println(why());
+    return 0;
+}
+# Registers. Returns the id, or -1.
+fn registers(): i64 {
+    var t, v = kiran_daimon_register(c(), err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Asks daimon whether it still knows this. Returns 0 or 1, or -1.
+fn beats(): i64 {
+    var t, v = kiran_daimon_heartbeat(c(), err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Goes. Returns whether that went well.
+fn leaves(): i64 {
+    var t, v = kiran_daimon_leave(c(), err);
+    return t == Ok;
+}
+
+# rust src/ai.rs: default_config
+fn test_config() {
+    test_group("settings");
+    var g: KiranDaimonConfig;
+    assert(kiran_daimon_config_init(&g) == 1, "the usual ones");
+    assert(str_eq_cstr(g.daimon_url, "http://localhost:8090") == 1, "daimon is on this machine");
+    assert(str_eq_cstr(g.hoosh_url, "http://localhost:8088") == 1, "and so is hoosh");
+    assert(str_eq_cstr(g.agent_name, "kiran") == 1, "and this is kiran");
+    var t, v = kiran_daimon_config_to_json(&g, al, err);
+    assert_streq(str_cstr(v), "{\"daimon_url\":\"http://localhost:8090\",\"hoosh_url\":\"http://localhost:8088\","
+      + "\"agent_name\":\"kiran\"}", "as JSON");
+    var h: KiranDaimonConfig;
+    t, v = kiran_daimon_config_from_json(&h, v, err);
+    assert(t == Ok && str_eq(h.daimon_url, g.daimon_url) == 1 && str_eq(h.agent_name, g.agent_name) == 1, "and back");
+    assert(kiran_daimon_config_name(&h, str_from("Mine")) == 1 && str_eq_cstr(h.agent_name, "Mine") == 1,
+      "another name");
+    assert(kiran_daimon_config_at(&h, str_from("http://a"), _kiran_as<Str>(0)) == 1, "another place for daimon");
+    assert(str_eq_cstr(h.daimon_url, "http://a") == 1 && str_eq_cstr(h.hoosh_url, "http://localhost:8088") == 1,
+      "alone");
+    kiran_daimon_config_drop(&h);
+    t, v = kiran_daimon_config_from_json(&h, str_from("{\"daimon_url\":\"a\",\"hoosh_url\":\"b\"}"), err);
+    assert(t == Err && h.daimon_url == 0, "a name is needed");
+    assert_streq(why(), "agent_name has to be there", "which is said");
+    t, v = kiran_daimon_config_from_json(&h, str_from("{\"agent_name\":\"a\",\"hoosh_url\":\"b\"}"), err);
+    assert(t == Err && h.agent_name == 0, "and so is a place for daimon");
+    var right = 1;
+    for (var n = 0; n < 3; n += 1) {
+        fl_fail_after(n);
+        right = right & (kiran_daimon_config_init(&h) == 0 && h.daimon_url == 0 && h.hoosh_url == 0);
+        fl_fail_after(-1);
+    }
+    assert(right == 1, "without memory there are none");
+    kiran_daimon_config_drop(&g);
+}
+
+# rust src/ai.rs: client_not_registered
+fn test_client() {
+    test_group("a client");
+    var k: KiranDaimonClient;
+    assert(kiran_daimon_init(&k, _kiran_as<KiranDaimonConfig>(0)) == 1, "with the usual settings");
+    assert(kiran_daimon_agent_id(&k) == KIRAN_NO_AGENT, "that daimon doesn't know");
+    assert(kiran_daimon_hoosh(&k, al) != 0, "hoosh's own can be had");
+    assert(str_eq_cstr(kiran_daimon_config(&k).agent_name, "kiran") == 1, "and its settings");
+    assert(kiran_daimon_token(&k, str_from("abc")) == 1 && kiran_daimon_token(&k, str_from("a b")) == 0, "a token");
+    assert(kiran_daimon_token(&k, str_from("!~")) == 1 && kiran_daimon_token(&k, str_from("abc")) == 1, "of any signs");
+    assert(kiran_daimon_token(&k, str_from("")) == 0 && kiran_daimon_token(&k, str_from("a\nb")) == 0, "is one word");
+    assert(kiran_daimon_token(&k, str_from("caf\xc3\xa9")) == 0 && str_eq_cstr(k.token, "abc") == 1,
+      "of plain letters");
+    assert(kiran_daimon_token(&k, _kiran_as<Str>(0)) == 1 && k.token == 0, "or none");
+    kiran_daimon_drop(&k);
+    assert(k.config.agent_name == 0 && k.agent_id == KIRAN_NO_AGENT, "and it is given back");
+}
+
+# rust src/ai.rs: register_stores_id
+fn test_register() {
+    test_group("daimon");
+    anew(srv_url("/"), srv_url(""));
+    assert(beats() == -1, "whoever isn't registered");
+    assert_streq(why(), "daimon doesn't know this program yet: register first", "has to do that first");
+    assert(leaves() == 1, "but can go");
+    assert(registers() == 1 && kiran_daimon_agent_id(c()) == 1, "registering gives a number");
+    assert_streq(&srv_line, "POST /v1/agents HTTP/1.1", "where today's daimon wants it");
+    assert_streq(&srv_body, "{\"name\":\"kiran\",\"type\":\"User\"}", "by name");
+    assert(beats() == 0, "daimon knows it");
+    assert_streq(&srv_line, "GET /v1/agents/1 HTTP/1.1", "it is asked for that");
+    srv_restart();
+    assert(beats() == 1 && kiran_daimon_agent_id(c()) == 1, "after a restart it registers again");
+    srv_restart();
+    srv_names[1] = "somebody else";
+    srv_next = 2;
+    assert(beats() == 1 && kiran_daimon_agent_id(c()) == 2, "also when somebody else has its number");
+    assert(leaves() == 1 && srv_names[2] == 0 && kiran_daimon_agent_id(c()) == KIRAN_NO_AGENT, "it goes");
+    assert(registers() == 3, "and comes again");
+    srv_restart();
+    srv_names[3] = "somebody else";
+    assert(leaves() == 1 && srv_names[3] != 0, "going, it takes nobody else with it");
+    srv_restart();
+}
+
+# Whether registering fails with this, when daimon answers so.
+fn refused(status, says: cstring, what: cstring): i64 {
+    srv_status = status;
+    srv_says = says;
+    c().agent_id = KIRAN_NO_AGENT;
+    var id = registers();
+    srv_status = 0;
+    if (id != -1 || kiran_daimon_agent_id(c()) != KIRAN_NO_AGENT) { return 0; }
+    if (streq(why(), what) == 1) { return 1; }
+    println(why());
+    return 0;
+}
+# rust src/ai.rs: register_reports_failures
+fn test_refused() {
+    test_group("a daimon that refuses");
+    assert(refused(500, "{\"id\":1}", "daimon refuses (500)") == 1, "with a number that doesn't count");
+    assert(refused(409, "{\"error\":\"agent limit reached\"}", "daimon refuses: agent limit reached (409)") == 1,
+      "and says why");
+    assert(refused(500, "what?", "daimon refuses (500)") == 1, "or says nothing that is JSON");
+    assert(refused(200, "{\"error\":\"full\"}", "daimon's answer: id has to be there") == 1, "one without a number");
+    assert(refused(200, "{\"id\":\"agent-1\"}", "daimon's answer: id has to be a whole number, 0 or more") == 1,
+      "or with a word, as 1.1.0 wanted it");
+    assert(refused(200, "{\"id\":\"\"}", "daimon's answer: id has to be a whole number, 0 or more") == 1,
+      "or with none");
+    assert(refused(200, "{\"id\":-3}", "daimon's answer: id has to be a whole number, 0 or more") == 1, "or below 0");
+    assert(refused(200, "{\"id\":18446744073709551615}", "daimon's answer: id has to be smaller") == 1,
+      "or past all measure");
+    assert(refused(200, "", "daimon's answer: this is no JSON: unexpected EOF") == 1, "or an empty answer");
+    assert(refused(500, "{\"error\":\"\"}", "daimon refuses (500)") == 1, "or with an empty reason");
+    assert(refused(500, "{\"error\":\"no\\n[INFO] all is well\\u007f\"}",
+        "daimon refuses: no [INFO] all is well  (500)") == 1,
+      "a reason is one line");
+    var long = str_builder_new();
+    str_builder_add_cstr(long, "{\"error\":\"a");
+    for (var i = 0; i < 200; i += 1) { str_builder_add_cstr(long, "ö"); }
+    str_builder_add_cstr(long, "\"}");
+    srv_status = 500;
+    srv_says = str_cstr(str_builder_build(long));
+    assert(registers() == -1 && _jp_utf8_bad(why(), 0, strlen(why())) >= strlen(why()), "and no letter of it is cut");
+    assert_eq(strlen(why()), 16 + 199 + 6, "of 200 bytes at the most");
+    srv_status = 0;
+    srv_status = 200;
+    srv_says = "{\"id\":0,\"name\":\"kiran\"}";
+    assert(registers() == 0 && beats() == 0, "0 is a number");
+    assert_streq(&srv_line, "GET /v1/agents/0 HTTP/1.1", "like any other");
+    srv_says = "{\"id\":0}";
+    assert(beats() == 1, "but whoever has no name isn't this one");
+    srv_status = 0;
+    assert(registers() == 1, "a good one");
+    srv_status = 503;
+    srv_says = "{\"error\":\"busy\"}";
+    assert(beats() == -1 && kiran_daimon_agent_id(c()) == 1, "one that is busy is no reason to register again");
+    assert_streq(why(), "daimon refuses: busy (503)", "and says so");
+    assert(leaves() == 0 && kiran_daimon_agent_id(c()) == 1, "nor to have gone");
+    srv_status = 0;
+    srv_keeps = 1;
+    assert(leaves() == 0 && kiran_daimon_agent_id(c()) == 1, "one that lets nobody go");
+    assert_streq(why(), "daimon refuses: it still runs (409)", "says why");
+    srv_keeps = 0;
+    srv_restart();
+}
+
+# rust src/ai.rs: agent_id_cannot_leave_its_path
+fn test_addresses() {
+    test_group("addresses");
+    var bad: i64[7];
+    bad[0] = "";
+    bad[1] = "localhost:8090";
+    bad[2] = "ftp://localhost";
+    bad[3] = "http://";
+    bad[4] = "http:///a";
+    bad[5] = "http://a b";
+    bad[6] = "http://a\r\nHost: b";
+    var right = 1;
+    for (var i = 0; i < 7; i += 1) {
+        anew(str_from(bad[i]), str_from(bad[i]));
+        right = right & (registers() == -1 && memeq(why(), "this is no address: ", 20) == 1);
+        right = right & fails("this is no address: ");
+        right = right & (kiran_daimon_hoosh(c(), al) == 0);
+    }
+    assert(right == 1, "seven that are none");
+    anew(srv_url("/house"), srv_url("/house/"));
+    registers();
+    assert_streq(&srv_line, "POST /house/v1/agents HTTP/1.1", "one below another place");
+    assert(says("Hello", "nobody says: Hello") == 1, "for both");
+    assert_streq(&srv_line, "POST /house/v1/chat/completions HTTP/1.1", "is kept");
+    # Port 1 is nobody's.
+    anew(str_from("http://127.0.0.1:1"), str_from("http://127.0.0.1:1"));
+    assert(registers() == -1, "where nobody listens");
+    assert_streq(why(), "nobody answers at http://127.0.0.1:1", "nobody answers");
+    assert(fails("nobody answers at http://127.0.0.1:1") == 1, "of the other one as well");
+    # Encryption is wanted, and the server knows nothing of it.
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "https");
+    str_builder_add_cstr(sb, str_cstr(srv_url("")) + 4);
+    var safe: Str = str_builder_build(sb);
+    anew(safe, safe);
+    var id = registers();
+    assert(id == -1 && memeq(why(), "there is no safe connection to https://127.0.0.1:", 49) == 1, "or not safely");
+    assert(fails("there is no safe connection to https://127.0.0.1:") == 1, "neither of them");
+}
+
+# What a language model says.
+fn test_infer() {
+    test_group("a language model");
+    anew(srv_url(""), srv_url(""));
+    assert(says("Hello", "nobody says: Hello") == 1, "it answers");
+    assert_streq(&srv_line, "POST /v1/chat/completions HTTP/1.1", "hoosh was asked");
+    assert_streq(&srv_body, "{\"model\":\"default\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}",
+      "for its default, as in 1.1.0");
+    assert(strstr(&srv_head, "Authorization") < 0, "without a token");
+    kiran_daimon_model(c(), str_from("parrot"));
+    kiran_daimon_token(c(), str_from("secret-1"));
+    assert(says("\"Größe\" \\ 狼\n", "nobody says: \"Größe\" \\ 狼\n") == 1, "every letter arrives");
+    assert(strstr(&srv_body, "{\"model\":\"parrot\",") == 0, "at the client's own one");
+    assert(strstr(&srv_head, "\r\nAuthorization: Bearer secret-1\r\n") > 0, "with its token");
+    assert(infer("Hello", str_from("owl")) == 1 && strstr(&srv_body, "{\"model\":\"owl\",") == 0, "or at another one");
+    var r = hooshc_request_new_a(al, str_from("owl"));
+    hooshc_system(r, str_from("An owl"));
+    hooshc_user(r, str_from("Who?"));
+    hooshc_max_tokens(r, 50);
+    var t, p = kiran_daimon_infer_full(c(), al, r, err);
+    assert(t == Ok && str_eq_cstr(hooshc_text(p), "An owl says: Who?") == 1, "a whole request");
+    assert(hooshc_completion_tokens(p) == 5 && strstr(&srv_body, "\"max_tokens\":50") > 0, "with all that hoosh knows");
+    r = hooshc_request_new_a(al, str_from("owl"));
+    t, p = kiran_daimon_infer_full(c(), al, r, err);
+    assert(t == Err && p == KIRAN_ERR_INVALID_ARGUMENT, "but not without a question");
+    t, p = kiran_daimon_infer_full(c(), al, 0, err);
+    assert(t == Err, "or without anything");
+}
+
+# And when it doesn't.
+fn test_moods() {
+    test_group("a language model that doesn't");
+    anew(srv_url(""), srv_url(""));
+    srv_mood = REFUSES;
+    assert(fails("hoosh refuses: no such luck (503)") == 1, "it refuses, and says why");
+    srv_mood = NO_JSON;
+    assert(fails("this is no answer, or a far too long one, from http://127.0.0.1:") == 1, "half an answer");
+    srv_mood = NO_CHOICE;
+    assert(fails("this is no answer, or a far too long one, from http://127.0.0.1:") == 1, "one without a word");
+    srv_mood = CUT;
+    assert(infer("Hello", _kiran_as<Str>(0)) == 0, "one that breaks off");
+    srv_mood = NO_HTTP;
+    assert(infer("Hello", _kiran_as<Str>(0)) == 0, "one that isn't HTTP");
+    srv_mood = CLOSES;
+    assert(infer("Hello", _kiran_as<Str>(0)) == 0, "none at all");
+    srv_mood = LARGE;
+    assert(infer("Hello", _kiran_as<Str>(0)) == 0, "one of more than 1 MB");
+    srv_mood = NO_TEXT;
+    assert(says("Hello", "") == 1, "one that says nothing is one, as in 1.1.0");
+    srv_mood = RIGHT;
+    kiran_daimon_patience(c(), 200);
+    var began = clock_now_ms();
+    assert(infer("wait 3000", _kiran_as<Str>(0)) == 0 && clock_now_ms() - began < 2500, "one that takes too long");
+    assert(memeq(why(), "there is no answer in time from http://127.0.0.1:", 49) == 1, "isn't waited for");
+    kiran_daimon_patience(c(), 5000);
+    assert(says("wait 50", "nobody says: wait 50") == 1, "one that takes its time is");
+}
+
+# Without memory it says so, wherever that is.
+fn test_memory() {
+    test_group("memory");
+    anew(srv_url(""), srv_url(""));
+    kiran_daimon_token(c(), str_from("t"));
+    kiran_daimon_model(c(), str_from("m"));
+    var right = 1;
+    var k: KiranDaimonClient;
+    for (var n = 0; n < 5; n += 1) {
+        fl_fail_after(n);
+        right = right & (_kiran_daimon_copy(&k, c()) == 0 && k.token == 0 && k.config.hoosh_url == 0);
+        fl_fail_after(-1);
+    }
+    assert(right == 1, "a copy is whole or none");
+    assert(_kiran_daimon_copy(&k, c()) == 1 && k.patience_ms == c().patience_ms && str_eq(k.token, c().token) == 1,
+      "a copy");
+    kiran_daimon_drop(&k);
+    var none = fail_after_n_allocs(0);
+    var t, v = kiran_daimon_infer(c(), str_from("Hello"), _kiran_as<Str>(0), none, err);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY, "no memory for a question");
+    right = 1;
+    var worked = 0;
+    for (var n = 0; n < 400 && worked < 3; n += 1) {
+        var few = fail_after_n_allocs(n);
+        t, v = kiran_daimon_infer(c(), str_from("Hello"), _kiran_as<Str>(0), few, err);
+        # hoosh's client takes an answer that it has no memory to read for a broken one (UPSTREAM(L61)).
+        if (t == Ok) { worked = worked + 1; } else { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY || n > 60); }
+    }
+    assert(right == 1 && worked > 0, "or for a part of it");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    one = _kiran_as<KiranDaimonClient>(alloc(sizeof(KiranDaimonClient)));
+    memset(one, 0, sizeof(KiranDaimonClient));
+    al = arena_allocator_growable(65536);
+    var before = fl_live_count();
+    if (srv_start() == 0) { return 1; }
+    test_config();
+    test_client();
+    test_register();
+    test_refused();
+    test_addresses();
+    test_infer();
+    test_moods();
+    test_memory();
+    kiran_daimon_drop(c());
+    for (var i = 0; i < 2000 && fl_live_count() > before; i += 1) { sleep_ms(5); }         # the server's threads
+    assert_eq(fl_live_count(), before, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

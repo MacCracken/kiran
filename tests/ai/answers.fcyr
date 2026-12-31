@@ -1,0 +1,148 @@
+# answers.fcyr — a hoosh and a daimon that send damaged answers, and too little memory for a moment: each call fails
+# or brings what can be read, a number of daimon's stays until there is another one, figures get an answer or a
+# reason, and nothing is left.
+
+include "tests/ai/server.cyr"
+
+const ROUNDS = 4000;
+
+var state = 88172645463325252;
+var err = 0;                                               # a KiranError
+var world = 0;
+var wrong = 0;
+var good = 0;
+var bad = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# One of eight texts.
+fn piece(sb, a: cstring, b: cstring, c: cstring, d: cstring): i64 {
+    match below(12) {
+        0 => { return str_builder_add_cstr(sb, b); }
+        1 => { return str_builder_add_cstr(sb, c); }
+        2 => { return str_builder_add_cstr(sb, d); }
+        3 => { return str_builder_add_cstr(sb, "null"); }
+        4 => { return str_builder_add_cstr(sb, "[]"); }
+        _ => { }
+    }
+    return str_builder_add_cstr(sb, a);
+}
+# An answer of hoosh or of daimon, more or less.
+fn answer(al, chat): Str {
+    var body = str_builder_new_a(al);
+    if (chat == 1) {
+        str_builder_add_cstr(body, "{\"choices\":");
+        piece(body, "[{\"message\":{\"content\":\"", "[{\"message\":{\"text\":\"", "[{\"delta\":{\"content\":\"",
+          "{\"message\":{\"content\":\"");
+        piece(body, "Good evening", "\\u0000\\ud83d\\ude00", "caf\xc3\xa9", "\\ud800");
+        piece(body, "\"}}]}", "\"}}],\"usage\":{\"total_tokens\":-1}}", "\"}}]", "\"}}],\"choices\":[]}");
+    } else {
+        str_builder_add_cstr(body, "{\"id\":");
+        piece(body, "7", "-1", "\"7\"", "18446744073709551616");
+        piece(body, ",\"name\":\"kiran\"}", ",\"name\":7}", ",\"name\":\"other\"}", ",\"id\":8,\"name\":\"kiran\"}");
+    }
+    var text: Str = str_builder_build_a(al, body);
+    var sb = str_builder_new_a(al);
+    piece(sb, "HTTP/1.1 200 OK\r\n", "HTTP/1.1 201 Created\r\n", "HTTP/1.0 404 No\r\n", "HTTP/1.1 503 \r\n");
+    piece(sb, "Content-Type: application/json\r\n", "", "Transfer-Encoding: chunked\r\n", "X: \r\n");
+    if (below(8) > 0) {
+        str_builder_add_cstr(sb, "Content-Length: ");
+        var n = str_len(text);
+        if (below(8) == 0) { n = n + below(9) - 4; }
+        str_builder_add_int(sb, n);
+        str_builder_add_cstr(sb, "\r\n");
+    }
+    str_builder_add_cstr(sb, "Connection: close\r\n\r\n");
+    str_builder_add(sb, text);
+    var all: Str = str_builder_build_a(al, sb);
+    if (below(3) == 0) {
+        var many = 1 + below(3);
+        for (var i = 0; i < many; i += 1) { store8(str_data(all) + below(str_len(all)), below(256)); }
+    }
+    if (below(12) == 0) { all = _kiran_as<Str>(str_new_a(al, str_data(all), below(str_len(all) + 1))); }
+    return all;
+}
+# One call of each kind.
+fn round(c: *KiranDaimonClient) {
+    var mem = arena_allocator_growable(65536);
+    srv_raw = answer(mem, below(2));
+    var al = arena_allocator_growable(16384);
+    if (below(4) == 0) { fl_fail_after(below(60)); }
+    var had = c.agent_id;
+    var t = Ok;
+    var v = 0;
+    var what = below(4);
+    match what {
+        0 => {
+            t, v = kiran_daimon_register(c, err);
+            if (t == Ok) { wrong = wrong + (v < 0 || c.agent_id != v); } else { wrong = wrong + (c.agent_id != had); }
+        }
+        1 => {
+            t, v = kiran_daimon_heartbeat(c, err);
+            if (t == Err) { wrong = wrong + (c.agent_id != had); }
+        }
+        2 => {
+            t, v = kiran_daimon_infer(c, str_from_a(mem, "Hello"), _kiran_as<Str>(0), al, err);
+            if (t == Ok) {
+                var text: Str = _kiran_as<Str>(v);
+                wrong = wrong + (_jp_utf8_bad(str_data(text), 0, str_len(text)) < str_len(text));
+            }
+        }
+        _ => {
+            t, v = kiran_ask(world, 0, str_from_a(mem, "Hello"), err);
+            var many = t == Ok;
+            for (var i = 0; i < 4000 && kiran_is_asked(world, 0) > 0; i += 1) {
+                var u, n = kiran_answers_run(world, err);
+                if (kiran_is_asked(world, 0) > 0) { sleep_ms(1); }
+                if (i > 3) { fl_fail_after(-1); }
+            }
+            fl_fail_after(-1);
+            wrong = wrong + (kiran_drain<KiranAnswer>(kiran_resource_mut<KiranEvents>(world)) != many);
+        }
+    }
+    fl_fail_after(-1);
+    if (t == Ok) { good = good + 1; } else {
+        bad = bad + 1;
+        wrong = wrong + (strlen(kiran_error_text(err)) == 0);
+    }
+    arena_free(allocator_state(al));
+    while (srv_open > 0) { sleep_ms(1); }                  # the server still has the text
+    return arena_free(allocator_state(mem));
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    if (srv_start() == 0) { return 1; }
+    var g: KiranDaimonConfig;
+    var c: KiranDaimonClient;
+    var right = kiran_daimon_config_init(&g) & kiran_daimon_config_at(&g, srv_url(""), srv_url(""));
+    right = right & kiran_daimon_init(&c, &g);
+    kiran_daimon_patience(&c, 3000);
+    var t, w = kiran_world_new(err);
+    world = w;
+    t, w = kiran_ask_start(world, &g, err);
+    kiran_daimon_patience(kiran_ask_client(world), 3000);
+    t, w = kiran_spawn(world, err);
+    for (var i = 0; i < ROUNDS; i += 1) { round(&c); }
+    kiran_world_free(world);
+    kiran_daimon_drop(&c);
+    kiran_daimon_config_drop(&g);
+    assert_eq(wrong, 0, "each call brings what is right, or says why not");
+    assert(right == 1 && good * 6 > ROUNDS && bad * 6 > ROUNDS, "a good part of either");
+    for (var i = 0; i < 2000 && fl_live_count() > before; i += 1) { sleep_ms(5); }
+    assert_eq(fl_live_count(), before, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

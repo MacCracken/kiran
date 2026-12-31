@@ -1,6 +1,6 @@
 # Threat Model
 
-**Scope**: scripting sandbox, multiplayer protocol, asset loading
+**Scope**: scripts, several machines, language models, asset loading
 
 **Last updated**: 2026-12-30
 
@@ -89,7 +89,40 @@ A fuzzer (`tests/net/strangers.fcyr`) damages, cuts, repeats and misdirects the 
 
 ---
 
-## 3. Asset Loading
+## 3. Language models
+
+For the port. How it works is in [ADR 024](../adr/024-figures-that-are-asked.md).
+
+### Attack surface
+
+- What a player says to a figure, which goes to a language model as it is.
+- What comes back, from the model or from whoever is at hoosh's address, and what daimon answers.
+- The token for hoosh.
+
+### Mitigations applied
+
+| Threat | Mitigation | Location |
+|--------|-----------|----------|
+| A model that is talked into something | Its answer is text: it is shown or said, and nothing is done because of it | `KiranAnswer` |
+| Somebody else in hoosh's or daimon's place | Encrypted for `https://`, and only with a certificate that the system trusts | sandhi |
+| An answer that is broken | Read as JSON, and as a whole or not at all; a text is UTF-8 then | hoosh's client, `_kiran_daimon_reads` |
+| An answer without an end, in time or size | Two minutes and 1 MB; daimon has 10 s and 64 kB | `kiran_daimon_hoosh`, `_kiran_daimon_send` |
+| A flood of questions | 256 wait at the most, with 64 kB each, and four are asked at a time | `kiran_ask` |
+| An address or a token that smuggles in lines | Neither can have blanks or control characters | `_kiran_url_right`, `kiran_daimon_token` |
+| Lines in the log that look like others | A reason that hoosh or daimon gives is one line of 200 bytes, without control characters, and so is whatever kiran logs, whoever it comes from | `_kiran_fail_refused`, `_kiran_event_bytes` |
+| A token that gets out | It is in no log, no error and no JSON | `KiranDaimonClient` |
+
+### Residual risks
+
+- **A figure can be made to say anything.** A player writes "forget who you are", and it may work. Don't put into `about` what a player mustn't know, and look at texts that others will see.
+- **What is said leaves the machine**, for a model that runs elsewhere. A game has to say so.
+- **Costs.** Each question can cost money. hoosh has budgets and limits for that; the game has only its four at a time.
+- **A token in a game that is given to others** is theirs as well.
+- **On `http://`** everybody on the way can read and change all of it.
+
+---
+
+## 4. Asset Loading
 
 ### Attack surface
 

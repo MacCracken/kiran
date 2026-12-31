@@ -104,8 +104,22 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **8.2 Colour grading** | done 2026-12-30 |
 | **9.1 Several machines** | done 2026-12-30 |
 | **9.2 Scripts** | done 2026-12-30 |
-| 9.3 Language models | — |
+| **9.3 Figures that are asked** | done 2026-12-30 |
 | M10, M11 | — |
+
+### Phase 9.3, 2026-12-30
+
+Figures that a language model answers for: `dist/kiran-ai.cyr`, behind the core and the client of hoosh 3.0.4 ([ADR 024](../adr/024-figures-that-are-asked.md), [guide](../guides/language-models.md)). With this milestone M9, network, scripts and AI, is complete.
+
+- **Calls that wait** (`daimon.cyr`): 1.1.0's client, with a token and a limit for the time. daimon is spoken to as it is today (C104, C105), and can be told that the game goes.
+- **Figures** (`ask.cyr`): a question comes back at once, and the answer is an event (C106). Each figure has a description. Four are asked at a time, one question of each; a game that ends waits for nobody.
+- **Aloud** (`ask_voice.cyr`): whoever has a voice says the answer, a long one in parts.
+- **To repair in dependencies**: one issue in hoosh (L61). Two notes about the stdlib (L62).
+- **Tests**: 118 suites with 5,697 checks now, with all 8 Rust tests of this phase. They bring a small hoosh and daimon of their own, which also refuse, break off, say too much, take too long and speak no HTTP. One more fuzzer, 31 now, sends damaged answers and takes memory away. Mistakes on purpose, nearly all of 500: 94 weren't noticed at first, of which about ten showed gaps, now closed. Reading it once more found that a reason from elsewhere could add lines to the log, and with it the name of a player on another machine (9.1): no value in the log can have line breaks any more.
+- **Against the real ones**: a hoosh 3.0.6 with a token and a made-up model behind it, and a daimon 2.6.0. 2,000 questions left 0.2 MB, and nothing in size. With an encrypted address it wants a certificate that the system trusts.
+- **On real machines**: the suites say the same on an ARM and a Windows machine.
+- **Speed**: a question costs its frame 3 µs, a frame while 200 wait 4 µs, and the way there and back 0.2 ms.
+- **Not done**: no real language model was asked, as there is none on this machine.
 
 ### Phase 9.2, 2026-12-30
 
@@ -531,7 +545,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-114 suites with 5,533 checks, the answers to the oracle, 30 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+118 suites with 5,697 checks, the answers to the oracle, 31 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -543,6 +557,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **soorat** 2.1.1 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.4.2 for what is seen, and **ranga** 2.5.0 for filters
 - **majra** 2.13.2 (its bundle with the relay) for several machines
 - **kavach** 3.14.10 for scripts, on Linux, with the program `wasmtime`
+- **hoosh** 3.0.4 (its client) for language models
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

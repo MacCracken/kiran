@@ -32,13 +32,13 @@
 | 8.2, done | 2 of 2 | 21 of 21 |  |  |  |
 | 9.1, done | 61 of 61 | 80 of 80 |  |  |  |
 | 9.2, done | 33 of 33 | 27 of 27 |  |  |  |
-| 9.3 | 0 of 8 | 0 of 12 |  |  |  |
+| 9.3, done | 8 of 8 | 12 of 12 |  |  |  |
 | 10.1 | 0 of 15 | 0 of 25 |  |  |  |
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
 | 11.1 |  |  | 74 of 119 | 0 of 8 |  |
-| **All** | 675 of 751 | 771 of 897 | 74 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 683 of 751 | 783 of 897 | 74 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -82,15 +82,15 @@
 | `src/acoustics.rs` | `sabine_rt60_positive` | 7.2 | not carried |
 | `src/acoustics.rs` | `diffraction_loss_negative` | 7.2 | not carried |
 | `src/acoustics.rs` | `material_presets` | 7.2 | not carried |
-| `src/ai.rs` | `default_config` | 9.3 |  |
-| `src/ai.rs` | `client_not_registered` | 9.3 |  |
-| `src/ai.rs` | `client_hoosh_accessible` | 9.3 |  |
+| `src/ai.rs` | `default_config` | 9.3 | `tests/ai/daimon.tcyr:3` |
+| `src/ai.rs` | `client_not_registered` | 9.3 | `tests/ai/daimon.tcyr:3` |
+| `src/ai.rs` | `client_hoosh_accessible` | 9.3 | `tests/ai/daimon.tcyr:3` |
 | `src/ai.rs` | `inference_request_reexport` | 9.3 | not carried |
-| `src/ai.rs` | `config_serde_roundtrip` | 9.3 |  |
-| `src/ai.rs` | `register_stores_id` | 9.3 |  |
-| `src/ai.rs` | `register_reports_failures` | 9.3 |  |
-| `src/ai.rs` | `heartbeat_escapes_id_and_reports_rejection` | 9.3 |  |
-| `src/ai.rs` | `agent_id_cannot_leave_its_path` | 9.3 |  |
+| `src/ai.rs` | `config_serde_roundtrip` | 9.3 | `tests/ai/daimon.tcyr:3` |
+| `src/ai.rs` | `register_stores_id` | 9.3 | `tests/ai/daimon.tcyr:4` |
+| `src/ai.rs` | `register_reports_failures` | 9.3 | `tests/ai/daimon.tcyr:4` |
+| `src/ai.rs` | `heartbeat_escapes_id_and_reports_rejection` | 9.3 | `tests/ai/daimon.tcyr:4` |
+| `src/ai.rs` | `agent_id_cannot_leave_its_path` | 9.3 | `tests/ai/daimon.tcyr:5` |
 | `src/animation.rs` | `anim_state_basic` | 5.3 | `tests/animation.tcyr:48` |
 | `src/animation.rs` | `anim_state_tick_advances_time` | 5.3 | `tests/animation.tcyr:48` |
 | `src/animation.rs` | `anim_state_transition` | 5.3 | `tests/animation.tcyr:105` |
@@ -866,18 +866,18 @@
 | `src/acoustics.rs` | `ReverbProcessor::reset` | 7.2 | `src/acoustics.cyr:911` |
 | `src/acoustics.rs` | `ReverbProcessor::config` | 7.2 | `src/acoustics.cyr:788` |
 | `src/acoustics.rs` | `rebuild_acoustics_engine` | 7.2 | `src/acoustics.cyr:1062` |
-| `src/ai.rs` | `DaimonConfig` | 9.3 |  |
-| `src/ai.rs` | `DaimonConfig::json` | 9.3 |  |
-| `src/ai.rs` | `DaimonConfig::default` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::new` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::register` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::heartbeat` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::infer` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::infer_full` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::hoosh` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::agent_id` | 9.3 |  |
-| `src/ai.rs` | `DaimonClient::config` | 9.3 |  |
+| `src/ai.rs` | `DaimonConfig` | 9.3 | `src/daimon.cyr:22` |
+| `src/ai.rs` | `DaimonConfig::json` | 9.3 | `src/daimon.cyr:73` |
+| `src/ai.rs` | `DaimonConfig::default` | 9.3 | `src/daimon.cyr:42` |
+| `src/ai.rs` | `DaimonClient` | 9.3 | `src/daimon.cyr:110` |
+| `src/ai.rs` | `DaimonClient::new` | 9.3 | `src/daimon.cyr:136` |
+| `src/ai.rs` | `DaimonClient::register` | 9.3 | `src/daimon.cyr:335` |
+| `src/ai.rs` | `DaimonClient::heartbeat` | 9.3 | `src/daimon.cyr:367` |
+| `src/ai.rs` | `DaimonClient::infer` | 9.3 | `src/daimon.cyr:450` |
+| `src/ai.rs` | `DaimonClient::infer_full` | 9.3 | `src/daimon.cyr:429` |
+| `src/ai.rs` | `DaimonClient::hoosh` | 9.3 | `src/daimon.cyr:412` |
+| `src/ai.rs` | `DaimonClient::agent_id` | 9.3 | `src/daimon.cyr:122` |
+| `src/ai.rs` | `DaimonClient::config` | 9.3 | `src/daimon.cyr:115` |
 | `src/animation.rs` | `AnimNode` | 5.3 | `src/animation.cyr:21` |
 | `src/animation.rs` | `AnimNode::json` | 5.3 | `src/animation.cyr:21` |
 | `src/animation.rs` | `AnimNode::new` | 5.3 | `src/animation.cyr:131` |

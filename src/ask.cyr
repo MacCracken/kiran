@@ -1,0 +1,368 @@
+# ask.cyr — figures that a language model answers for, while the game goes on. A question comes back at once; the
+# answer is an event some seconds later, or tells why there is none.
+#
+#     kiran_ask_start(world, _kiran_as<KiranDaimonConfig>(0), &err)?;
+#     kiran_daimon_model(kiran_ask_client(world), str_from("llama3.2"));
+#
+#     var c: KiranCharacter;
+#     var who = str_from("You are Tilda, who guards the gate. You are tired. Answer in one short sentence.");
+#     if (kiran_character_init(&c, who) == 1) { kiran_set(world, guard, &c, &err)?; }
+#     kiran_ask(world, guard, str_from("May I come in?"), &err)?;
+#
+#     # once in a frame
+#     kiran_answers_run(world, &err)?;
+#     var many = kiran_drain<KiranAnswer>(events);
+#     for (var i = 0; i < many; i += 1) {
+#         var a: *KiranAnswer = kiran_drained<KiranAnswer>(events, i);
+#         if (a.code == KIRAN_ERR_NONE) { show(a.entity, a.text); } else { shrug(a.entity); }
+#     }
+#
+# Each question that is asked has a thread of its own, which waits for hoosh. Nobody waits for that thread, so a game
+# that ends doesn't either: it gives back what it has when it is done.
+
+# How many questions are asked at the same time, how many wait for that at the most, and how many bytes one can have.
+const _KIRAN_ASK_AT_ONCE = 4;
+const _KIRAN_ASK_WAITING = 256;
+const _KIRAN_ASK_MOST = 65536;
+
+# ── who is asked ────────────────────
+
+# Who a figure is, for the language model: `about` goes along with each question and says who speaks, what they know
+# and how they talk. `model` is one of its own, or 0 for the client's. An answer has `most` tokens at the most, or any
+# number for 0, which are some three quarters of a word each. With `aloud` it says its answers, if it has a voice and
+# the game has called kiran_answers_aloud. The texts are its own, copied into memory of fl_allocator().
+struct KiranCharacter { about: Str; model: Str; most; aloud: bool; }
+
+# Gives its texts back, of one that no world has taken.
+fn kiran_character_drop(c: *KiranCharacter): i64 {
+    _kiran_text_free(c.about);
+    return _kiran_text_free(c.model);
+}
+# A component.
+impl KiranComponent for KiranCharacter {
+    # Its name.
+    fn component_name(self): cstring { return "KiranCharacter"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_character_drop; }
+}
+# Somebody who is this. Returns 1, or 0 without memory.
+#must_use
+fn kiran_character_init(c: *KiranCharacter, about: Str): i64 {
+    memset(c, 0, sizeof(KiranCharacter));
+    c.aloud = true;
+    c.about = _kiran_text_copy(about);
+    return c.about != 0;
+}
+# Gives them a language model of their own. Returns 1, or 0 without memory.
+#must_use
+fn kiran_character_model(c: *KiranCharacter, model: Str): i64 {
+    var p = c;
+    return _kiran_daimon_put(p + offsetof(KiranCharacter, model), model);
+}
+
+# An event: `entity` has answered `question`. `code` is KIRAN_ERR_NONE, and `text` what it says, which can be nothing;
+# or `code` is another one, `text` is empty, and `why` says what went wrong, for a game that lets its figures shrug
+# then. What a language model says is only text: show it, or let it be said, and do nothing that it asks for.
+struct KiranAnswer { entity; question: Str; text: Str; code; why: Str; }
+
+# Gives its texts back.
+fn _kiran_answer_drop_event(a: *KiranAnswer): i64 {
+    _kiran_text_free(a.question);
+    _kiran_text_free(a.text);
+    return _kiran_text_free(a.why);
+}
+# An event.
+impl KiranComponent for KiranAnswer {
+    # Its name.
+    fn component_name(self): cstring { return "KiranAnswer"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_answer_drop_event; }
+}
+
+# ── questions ────────────────────
+
+# Whose a question is: its thread's while that works, the game's when it is over, or once more the thread's when the
+# game doesn't want it any more, which then gives it back.
+enum _KiranAskState { _KIRAN_ASK_WORKS = 0; _KIRAN_ASK_OVER = 1; _KIRAN_ASK_LEFT = 2; }
+
+# A question. All that its thread needs is in it, as the world can be gone by then. `begun` is 1 once it has a thread,
+# and `said` once its answer was given to the voice.
+struct KiranQuestion {
+    entity; question: Str; about: Str; model: Str; most; aloud: bool; client: KiranDaimonClient;
+    begun; state; said; code; text: Str; why: KiranError;
+}
+# An address as a question.
+#inline
+fn _kiran_question(p): *KiranQuestion { return p; }
+# Its error, and the client that it asks with.
+#inline
+fn _kiran_question_why(q: *KiranQuestion): *KiranError {
+    var p = q;
+    return p + offsetof(KiranQuestion, why);
+}
+#inline
+fn _kiran_question_client(q: *KiranQuestion): *KiranDaimonClient {
+    var p = q;
+    return p + offsetof(KiranQuestion, client);
+}
+# The address of its state.
+#inline
+fn _kiran_question_state(q: *KiranQuestion): i64 {
+    var p = q;
+    return p + offsetof(KiranQuestion, state);
+}
+# Gives one back.
+fn _kiran_question_free(q: *KiranQuestion): i64 {
+    _kiran_text_free(q.question);
+    _kiran_text_free(q.about);
+    _kiran_text_free(q.model);
+    _kiran_text_free(q.text);
+    kiran_daimon_drop(_kiran_question_client(q));
+    return fl_free(q);
+}
+# Gives one back that the game doesn't want any more, or leaves that to its thread.
+fn _kiran_question_leave(q: *KiranQuestion): i64 {
+    if (q.begun == 1) {
+        if (atomic_cas(_kiran_question_state(q), _KIRAN_ASK_WORKS, _KIRAN_ASK_LEFT) == 1) { return 0; }
+    }
+    return _kiran_question_free(q);
+}
+# Asks, and waits. This is what a thread does.
+fn _kiran_question_work(q: *KiranQuestion): i64 {
+    var why: *KiranError = _kiran_question_why(q);
+    var al = arena_allocator_growable(65536);
+    var t = Err;
+    var v = 0;
+    if (al == 0) { t, v = _kiran_fail_memory(why); } else {
+        t, v = _kiran_daimon_question(_kiran_question_client(q), q.about, q.question, q.model, q.most, al, why);
+        if (t == Ok) {
+            q.text = _kiran_text_copy(_kiran_as<Str>(v));
+            if (q.text == 0) { t, v = _kiran_fail_memory(why); }
+        }
+        arena_free(allocator_state(al));
+    }
+    if (t == Err) { q.code = v; }
+    if (atomic_cas(_kiran_question_state(q), _KIRAN_ASK_WORKS, _KIRAN_ASK_OVER) == 1) { return 0; }
+    return _kiran_question_free(q);
+}
+
+# ── the asker ────────────────────
+
+# Asks for the figures of a world. A resource. `asked` is a vec of KiranQuestions in their order, those that are asked
+# right now and those that wait. `say` lets an entity say a text, or is 0.
+struct KiranAsker { client: KiranDaimonClient; asked; say; }
+
+# Its client.
+#inline
+fn _kiran_asker_client(e: *KiranAsker): *KiranDaimonClient {
+    var p = e;
+    return p + offsetof(KiranAsker, client);
+}
+# Gives it back. Questions that are being asked are left to their threads.
+fn _kiran_asker_drop(e: *KiranAsker): i64 {
+    if (e.asked != 0) {
+        for (var i = 0; i < vec_len(e.asked); i += 1) { _kiran_question_leave(_kiran_question(vec_get(e.asked, i))); }
+        vec_free_a(fl_allocator(), e.asked);
+        e.asked = 0;
+    }
+    return kiran_daimon_drop(_kiran_asker_client(e));
+}
+# A resource.
+impl KiranComponent for KiranAsker {
+    # Its name.
+    fn component_name(self): cstring { return "KiranAsker"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_asker_drop; }
+}
+
+# Lets the figures of a world be asked from now on, with these settings, or the usual ones for 0. It takes the place
+# of an earlier one, and what that was asked is never answered. A world without KiranEvents gets them. `Err` without
+# memory. Nobody is spoken to yet, so whether there is a language model shows with the first question.
+fn kiran_ask_start(w: *KiranWorld, config: *KiranDaimonConfig, err: *KiranError): Result {
+    if (kiran_resource<KiranEvents>(w) == 0) {
+        var events: KiranEvents;
+        if (kiran_events_init(&events) == 0) { return _kiran_fail_memory(err); }
+        var t, code = kiran_set_resource(w, &events, err);
+        if (t == Err) {
+            kiran_events_drop(&events);
+            return Err(code);
+        }
+    }
+    var e: KiranAsker;
+    memset(&e, 0, sizeof(KiranAsker));
+    var t = Err;
+    var v = 0;
+    if (kiran_daimon_init(_kiran_asker_client(&e), config) == 1) { e.asked = vec_with_capacity_a(fl_allocator(), 0); }
+    if (e.asked == 0) { t, v = _kiran_fail_memory(err); } else { t, v = kiran_set_resource(w, &e, err); }
+    if (t == Ok) { return Ok(0); }
+    _kiran_asker_drop(&e);
+    return Err(v);
+}
+# What it asks with, for the token, the language model, the patience, and for daimon; or 0 before kiran_ask_start.
+# What is changed holds for the next questions.
+#must_use
+fn kiran_ask_client(w: *KiranWorld): *KiranDaimonClient {
+    var e: *KiranAsker = kiran_resource_mut<KiranAsker>(w);
+    if (e == 0) { return _kiran_as<KiranDaimonClient>(0); }
+    return _kiran_asker_client(e);
+}
+
+# Begins those that can be: in their order, as many as are asked at the same time, and one for each figure, so that
+# its answers come in the order of the questions.
+fn _kiran_asker_begin(e: *KiranAsker): i64 {
+    var many = 0;
+    var n = vec_len(e.asked);
+    for (var i = 0; i < n; i += 1) { many = many + _kiran_question(vec_get(e.asked, i)).begun; }
+    for (var i = 0; i < n && many < _KIRAN_ASK_AT_ONCE; i += 1) {
+        var q: *KiranQuestion = _kiran_question(vec_get(e.asked, i));
+        if (q.begun == 1) { continue; }
+        var first = 1;
+        for (var k = 0; k < i && first == 1; k += 1) { first = _kiran_question(vec_get(e.asked,
+                k)).entity != q.entity; }
+        if (first == 0) { continue; }
+        many = many + 1;
+        q.begun = 1;
+        q.state = _KIRAN_ASK_WORKS;
+        if (thread_create_detached(&_kiran_question_work, q) == 1) { continue; }
+        var t, v = _kiran_fail(_kiran_question_why(q), KIRAN_ERR_OTHER, "there is no thread to ask with");
+        q.code = v;
+        q.state = _KIRAN_ASK_OVER;
+    }
+    return many;
+}
+
+# Asks a figure something. This comes back at once, and the answer is a KiranAnswer in one of the next frames, after
+# kiran_answers_run. The language model is told who the figure is, if it has a KiranCharacter, and nothing else of the
+# game or of what was said before: a question that needs that says it.
+#
+# `Err` before kiran_ask_start, when there is no such entity, for an empty question or one with more than 64 kB, when
+# 256 wait already, or without memory. A figure that is gone by then doesn't answer.
+fn kiran_ask(w: *KiranWorld, entity, question: Str, err: *KiranError): Result {
+    var e: *KiranAsker = kiran_resource_mut<KiranAsker>(w);
+    if (e == 0) { return _kiran_fail_resource(err, "KiranAsker"); }
+    _kiran_entities_need(_kiran_world_entities(w), entity, err)?;
+    if (str_len(question) == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is nothing to ask"); }
+    if (str_len(question) > _KIRAN_ASK_MOST) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
+          "a question has 65536 bytes at the most, not ", str_len(question));
+    }
+    if (vec_len(e.asked) >= _KIRAN_ASK_WAITING) {
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "too many questions wait already");
+    }
+    var q: *KiranQuestion = _kiran_question(fl_alloc(sizeof(KiranQuestion)));
+    if (q == 0) { return _kiran_fail_memory(err); }
+    memset(q, 0, sizeof(KiranQuestion));
+    q.entity = entity;
+    q.aloud = true;
+    q.question = _kiran_text_copy(question);
+    var right = q.question != 0 && _kiran_daimon_copy(_kiran_question_client(q), _kiran_asker_client(e)) == 1;
+    var c: *KiranCharacter = kiran_get<KiranCharacter>(w, entity);
+    if (c != 0 && right == 1) {
+        q.about = _kiran_text_copy(c.about);
+        q.most = c.most;
+        q.aloud = c.aloud;
+        right = q.about != 0;
+        if (c.model != 0) {
+            q.model = _kiran_text_copy(c.model);
+            right = right == 1 && q.model != 0;
+        }
+    }
+    if (right == 0 || vec_push_a(fl_allocator(), e.asked, q) < 0) {
+        _kiran_question_free(q);
+        return _kiran_fail_memory(err);
+    }
+    _kiran_asker_begin(e);
+    return Ok(0);
+}
+# How many questions a figure has that it hasn't answered yet: more than 0 while it thinks.
+#must_use
+fn kiran_is_asked(w: *KiranWorld, entity): i64 {
+    var e: *KiranAsker = kiran_resource_mut<KiranAsker>(w);
+    var many = 0;
+    if (e == 0) { return 0; }
+    for (var i = 0; i < vec_len(e.asked); i += 1) { many = many + (_kiran_question(vec_get(e.asked,
+              i)).entity == entity); }
+    return many;
+}
+
+# Tells of an answer that there isn't.
+fn _kiran_ask_failed(q: *KiranQuestion, what: cstring, why: *KiranError): i64 {
+    #ifdef KIRAN_LOGGING
+    var v: KiranEvent;
+    _kiran_event(&v, SK_WARN, "kiran::ai", what);
+    _kiran_event_entity(&v, "entity", q.entity);
+    var text: cstring = kiran_error_text(why);
+    _kiran_event_bytes(&v, "why", text, strlen(text));
+    _kiran_event_end(&v);
+    #endif
+    return 0;
+}
+# Hands on the answer to a question that is over, and lets the figure say it. Returns 1 when the question is over
+# with, or 0 without memory, and then it is tried again.
+fn _kiran_ask_hand(w: *KiranWorld, e: *KiranAsker, events: *KiranEvents, q: *KiranQuestion): i64 {
+    if (kiran_is_alive(w, q.entity) == 0) { return 1; }
+    var a: KiranAnswer;
+    a.entity = q.entity;
+    a.question = q.question;
+    a.text = q.text;
+    a.code = q.code;
+    var why: cstring = "";
+    if (q.code != KIRAN_ERR_NONE) { why = kiran_error_text(_kiran_question_why(q)); }
+    var told = Str { why, strlen(why) };
+    a.why = _kiran_text_copy(&told);
+    if (a.text == 0) { a.text = _kiran_text_copy(""); }
+    var right = a.why != 0 && a.text != 0;
+    if (right == 1) {
+        if (q.said == 0) {
+            q.said = 1;
+            if (q.code != KIRAN_ERR_NONE) { _kiran_ask_failed(q, "there is no answer", _kiran_question_why(q)); }
+            elif (e.say != 0 && q.aloud && str_len(a.text) > 0) {
+                var no: KiranError;
+                no.code = KIRAN_ERR_NONE;
+                if (callptr(e.say, w, q.entity, a.text, &no) != 0) {
+                    _kiran_ask_failed(q, "an answer isn't said aloud", &no);
+                }
+            }
+        }
+        var t, v = kiran_publish(events, &a, 0);
+        right = t == Ok;
+    }
+    if (right == 1) {                                      # all of these are the event's now
+        q.question = _kiran_as<Str>(0);
+        q.text = _kiran_as<Str>(0);
+        return 1;
+    }
+    _kiran_text_free(a.why);
+    if (q.text == 0) { _kiran_text_free(a.text); }
+    return 0;
+}
+# A frame of all questions, once: each answer that is there becomes a KiranAnswer, and the next ones are asked. `Ok`
+# with how many answers there were, 0 without kiran_ask_start. `Err` without memory for one, which then comes in the
+# next frame.
+fn kiran_answers_run(w: *KiranWorld, err: *KiranError): Result {
+    var e: *KiranAsker = kiran_resource_mut<KiranAsker>(w);
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (e == 0 || events == 0) { return Ok(0); }
+    var many = 0;
+    var kept = 0;
+    var short = 0;
+    for (var i = 0; i < vec_len(e.asked); i += 1) {
+        var q: *KiranQuestion = _kiran_question(vec_get(e.asked, i));
+        if (q.begun == 1) {
+            if (atomic_load_acquire(_kiran_question_state(q)) == _KIRAN_ASK_OVER) {
+                if (_kiran_ask_hand(w, e, events, q) == 1) {
+                    _kiran_question_free(q);
+                    many = many + 1;
+                    continue;
+                }
+                short = 1;
+            }
+        }
+        vec_set(e.asked, kept, q);
+        kept = kept + 1;
+    }
+    while (vec_len(e.asked) > kept) { vec_pop(e.asked); }
+    _kiran_asker_begin(e);
+    if (short == 1) { return _kiran_fail_memory(err); }
+    return Ok(many);
+}

@@ -1,0 +1,65 @@
+# ai.bcyr — what figures that are asked cost a game: a question from its frame, the frame while questions wait, and
+# the way to the answer and back, with a server in the same program that answers at once. 1.1.0 measures nothing of
+# this.
+
+include "tests/ai/server.cyr"
+
+var err = 0;                                               # a KiranError
+var world = 0;
+var one = 0;                                               # a KiranDaimonClient
+var who = 0;
+
+# From a question to its answer, in frames of nothing else.
+fn there_and_back() {
+    var t, v = kiran_ask(world, who, str_from("Hello"), err);
+    var n = 0;
+    while (n == 0) { t, n = kiran_answers_run(world, err); }
+    return kiran_drain<KiranAnswer>(kiran_resource_mut<KiranEvents>(world));
+}
+# The same, waited for.
+fn waited() {
+    var al = arena_allocator_growable(16384);
+    var t, v = kiran_daimon_infer(one, str_from("Hello"), _kiran_as<Str>(0), al, err);
+    return arena_free(allocator_state(al));
+}
+# A question that has to wait.
+fn ask() {
+    var t, v = kiran_ask(world, who, str_from("wait 60000"), err);
+    return t;
+}
+# A frame in which nobody answers.
+fn frame() {
+    var t, n = kiran_answers_run(world, err);
+    return n;
+}
+# Measures `what`, 20 times `times` calls.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 20);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    one = _kiran_as<KiranDaimonClient>(alloc(sizeof(KiranDaimonClient)));
+    if (srv_start() == 0) { return 1; }
+    var g: KiranDaimonConfig;
+    var right = kiran_daimon_config_init(&g) & kiran_daimon_config_at(&g, srv_url(""), srv_url(""));
+    right = right & kiran_daimon_init(one, &g);
+    var t, w = kiran_world_new(err);
+    world = w;
+    t, w = kiran_ask_start(world, &g, err);
+    t, who = kiran_spawn(world, err);
+    measure("ai/infer", &waited, 20);
+    measure("ai/ask_to_answer", &there_and_back, 20);
+    ask();                                                 # the thread of this one waits, and all others behind it
+    measure("ai/ask_behind_others", &ask, 10);
+    measure("ai/frame_with_200_that_wait", &frame, 1000);
+    kiran_world_free(world);
+    return right == 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

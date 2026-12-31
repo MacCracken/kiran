@@ -1,0 +1,133 @@
+# aloud.tcyr — figures that say their answers: whoever has a voice, in parts that a voice can take, and cut where it
+# does no harm.
+
+include "tests/ai/server.cyr"
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+
+var last: cstring = "";                                    # the text that waiting(1) has taken last
+# How many texts wait to be said. With `take` they are taken.
+fn waiting(take): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    if (take == 0) { return kiran_event_count<KiranSpeechRequest>(events); }
+    var n = kiran_drain<KiranSpeechRequest>(events);
+    if (n > 0) { last = str_cstr(kiran_drained<KiranSpeechRequest>(events, n - 1).text); }
+    return n;
+}
+# Somebody with a voice.
+fn speaker(): i64 {
+    var t, e = kiran_spawn(world, err);
+    var s: KiranVoiceSource;
+    if (kiran_voice_init(&s, str_from("guard")) == 1) { kiran_set(world, e, &s, err); }
+    return e;
+}
+# Asks, and waits for the answer.
+fn asks(e, text: cstring): i64 {
+    var t, v = kiran_ask(world, e, str_from(text), err);
+    var n = 0;
+    for (var i = 0; i < 5000 && n == 0; i += 1) {
+        t, n = kiran_answers_run(world, err);
+        sleep_ms(1);
+    }
+    return n;
+}
+
+# Who speaks.
+fn test_who() {
+    test_group("aloud");
+    var guard = speaker();
+    asks(guard, "Hello");
+    assert(waiting(0) == 0, "at first nobody says their answers");
+    assert(kiran_answers_aloud(world) == 1, "now they do");
+    asks(guard, "Hello");
+    assert(waiting(1) == 1, "whoever has a voice");
+    assert_streq(last, "nobody says: Hello", "says the answer");
+    var t, stone = kiran_spawn(world, err);
+    asks(stone, "Hello");
+    assert(waiting(0) == 0, "and a stone doesn't");
+    var c: KiranCharacter;
+    var right = kiran_character_init(&c, str_from("Shy"));
+    kiran_set(world, guard, &c, err);
+    asks(guard, "Hello");
+    assert(right == 1 && waiting(1) == 1, "somebody in particular does");
+    kiran_get<KiranCharacter>(world, guard).aloud = false;
+    asks(guard, "Hello");
+    assert(waiting(0) == 0, "unless they keep it to themselves");
+    kiran_get<KiranCharacter>(world, guard).aloud = true;
+    srv_mood = REFUSES;
+    asks(guard, "Hello");
+    srv_mood = NO_TEXT;
+    asks(guard, "Hello");
+    srv_mood = RIGHT;
+    assert(waiting(0) == 0, "an answer that there isn't is no word");
+    var out: *f32 = _kiran_floats_at(alloc(8 * 4800), 0);
+    asks(guard, "Hello");
+    var v = 0;
+    t, v = kiran_audio_render(world, out, 4800, err);
+    assert(t == Ok && kiran_get<KiranVoiceSource>(world, guard).speaking, "and is heard");
+    var w = 0;
+    t, w = kiran_world_new(err);
+    assert(kiran_answers_aloud(w) == 0, "not in a world where nobody can be asked");
+    kiran_world_free(w);
+}
+
+# Where a text is cut, with so many bytes at the most.
+fn cut(text: cstring, most): i64 { return _kiran_ask_cut(text, strlen(text), most); }
+# Long answers.
+fn test_long() {
+    test_group("long answers");
+    assert(cut("One. Two three", 14) == 14 && cut("One. Two three", 20) == 14, "one that fits stays whole");
+    assert(cut("One. Two three", 13) == 4, "one that doesn't ends with a sentence");
+    assert(cut("One? Two! Three", 14) == 9, "with the last one");
+    assert(cut("One.Two three", 12) == 7, "or a word, when there is no sentence");
+    assert(cut("One\nTwo three", 12) == 7, "a line is no sentence here");
+    assert(cut("Three", 3) == 3, "or anywhere");
+    assert(cut("aäöü", 4) == 3, "but not inside of a letter");
+    assert(cut("狼狼", 2) == 1, "and always somewhere");
+    var guard = speaker();
+    var sb = str_builder_new();
+    for (var i = 0; i < 300; i += 1) { str_builder_add_cstr(sb, "Then I went home again. "); }
+    var text: Str = str_builder_build(sb);
+    asks(guard, str_cstr(text));
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    var n = kiran_drain<KiranSpeechRequest>(events);
+    var many = 0;
+    var right = n == 2;
+    var all = str_builder_new();
+    for (var i = 0; i < n; i += 1) {
+        var part: Str = kiran_drained<KiranSpeechRequest>(events, i).text;
+        many = many + str_len(part);
+        str_builder_add(all, part);
+        right = right & (str_len(part) <= 4096);
+        if (i == 0) { right = right & (load8(str_data(part) + str_len(part) - 1) == 46); }
+    }
+    assert(right == 1, "7000 letters are said in two parts, and a sentence stays whole");
+    assert_eq(many, 7213, "all of them");
+    var said = str_cstr(str_builder_build(all));
+    assert_streq(said + 13, str_cstr(text), "one behind the other");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    if (srv_start() == 0) { return 1; }
+    var t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    var g: KiranDaimonConfig;
+    var right = kiran_daimon_config_init(&g);
+    right = right & kiran_daimon_config_at(&g, _kiran_as<Str>(0), srv_url(""));
+    t, v = kiran_ask_start(world, &g, err);
+    t, v = kiran_audio_start(world, 48000, err);
+    t, v = kiran_voices_start(world, err);
+    test_who();
+    test_long();
+    kiran_world_free(world);
+    kiran_daimon_config_drop(&g);
+    return assert_summary() + (right == 0);
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

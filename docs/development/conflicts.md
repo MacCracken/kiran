@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, C93 from phase 7.4, C94 and C95 from phase 8.1, C96 and C97 from phase 8.2, C98 to C100 from phase 9.1, and C101 to C103 from phase 9.2, all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, C93 from phase 7.4, C94 and C95 from phase 8.1, C96 and C97 from phase 8.2, C98 to C100 from phase 9.1, C101 to C103 from phase 9.2, and C104 to C106 from phase 9.3, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C97, C99 to C102 by them on 2026-12-30. C98 follows from C55, and C103 from the plan's D8.
+C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C97, C99 to C102 and C104 to C106 by them on 2026-12-30. C98 follows from C55, and C103 from the plan's D8.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the c
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 
-C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C92 to C97, C99 to C101 and C103 are what it left undone, in C82 it does something else than its own comment says, C88 is another measure, C91 another meaning, and C102 another time. The maintainer wants something else.
+C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C92 to C97, C99 to C101, C103 and C106 are what it left undone, in C82 it does something else than its own comment says, C88 is another measure, C91 another meaning, C102 another time, and C104 and C105 follow daimon, which has moved. The maintainer wants something else.
 
 | # | Call | Rust 1.1.0 | Port | Why |
 |---|---|---|---|---|
@@ -82,6 +82,9 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C
 | **C101** | `run_scripts`, a module that writes `open`, and a message `use` for its entity | the module isn't told anything; `open` is on the program's output, and the state stays | it is told the message, its state and its entity; the state is `open`. A table in its place is an answer with a state, messages and commands, and one that isn't right, or no UTF-8, has no effect | the maintainer wants scripts that are told something and answer ([ADR 023](../adr/023-scripts-that-answer.md)). Without a module the payload is the new state, as in 1.1.0 |
 | **C102** | `run_scripts`, when a module runs | the frame waits for it | the game goes on, and the answer has its effect some frames later. After `kiran_scripts_wait` it is as in 1.1.0 | each takes 6 ms now, of a frame's 16.7. The maintainer wants it so ([ADR 023](../adr/023-scripts-that-answer.md)) |
 | **C103** | `ScriptConfig::max_memory` of 16 MB, a module that wants 32 | it gets them: nothing looks at the limit | it is stopped, and changes nothing | 1.1.0's own comment says that it is a limit; kavach has one now |
+| **C104** | `DaimonClient::register`, and daimon 2.6 | `POST /v1/agents/register` with capabilities and a version, and an id that is a text: 404 | `POST /v1/agents` with the name and a type, and an id that is a number: 1 | daimon has moved, and the maintainer wants it spoken to as it is ([ADR 024](../adr/024-figures-that-are-asked.md)). An id can't lead out of its address any more, as 1.1.0 had to look out for |
+| **C105** | `DaimonClient::heartbeat` after a restart of daimon | `POST /v1/agents/…/heartbeat`, which there isn't any more: it fails each time, and the game has to know why | it asks daimon whether it knows the program by its number and its name, and registers again if not | the same |
+| **C106** | a guard in a world is asked something | the game waits for a future, and builds the rest | `kiran_ask` comes back at once, and a `KiranAnswer` comes some seconds later. An answer has two minutes, and hoosh can want a token | 1.1.0 has only the call. The maintainer wants figures that answer ([ADR 024](../adr/024-figures-that-are-asked.md)) |
 
 ## B. The same answer with fewer wrong digits
 

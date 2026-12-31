@@ -1,0 +1,275 @@
+# ask.tcyr — figures that a language model answers for: who they are goes along, the game goes on meanwhile, answers
+# come in the order of a figure's questions, what goes wrong is told, and a game that ends waits for nobody.
+
+include "tests/ai/server.cyr"
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var heard: cstring = "";                                   # the texts of all answers so far, with | behind each
+
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+# The events of the world.
+fn events(): *KiranEvents { return kiran_resource_mut<KiranEvents>(world); }
+# A new world whose figures can be asked.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var g: KiranDaimonConfig;
+    var right = kiran_daimon_config_init(&g);
+    right = right & kiran_daimon_config_at(&g, _kiran_as<Str>(0), srv_url(""));
+    t, w = kiran_ask_start(world, &g, err);
+    kiran_daimon_config_drop(&g);
+    heard = "";
+    srv_peak = 0;
+    return right == 1 && t == Ok;
+}
+# Somebody who is this, or nobody in particular for "".
+fn figure(about: cstring): i64 {
+    var t, e = kiran_spawn(world, err);
+    if (strlen(about) == 0) { return e; }
+    var c: KiranCharacter;
+    if (kiran_character_init(&c, str_from(about)) == 1) { kiran_set(world, e, &c, err); }
+    return e;
+}
+# Asks one of them. Returns whether that is taken.
+fn ask(e, text: cstring): i64 {
+    var t, v = kiran_ask(world, e, str_from(text), err);
+    return t == Ok;
+}
+# A frame. Returns how many answers there were.
+fn frame(): i64 {
+    var t, n = kiran_answers_run(world, err);
+    if (t == Err) { return -1; }
+    var many = kiran_drain<KiranAnswer>(events());
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, heard);
+    for (var i = 0; i < many; i += 1) {
+        var a: *KiranAnswer = kiran_drained<KiranAnswer>(events(), i);
+        str_builder_add_int(sb, a.entity);
+        str_builder_putc(sb, 32);
+        if (a.code == KIRAN_ERR_NONE) { str_builder_add(sb, a.text); } else { str_builder_add(sb, a.why); }
+        str_builder_putc(sb, 124);
+    }
+    heard = str_cstr(str_builder_build(sb));
+    return n;
+}
+# Frames of 2 ms until so many answers have come, for ten seconds at the most.
+fn frames(many): i64 {
+    var n = 0;
+    for (var i = 0; i < 5000 && n < many; i += 1) {
+        n = n + frame();
+        if (n < many) { sleep_ms(2); }
+    }
+    return n;
+}
+
+# One question.
+fn test_one() {
+    test_group("a figure");
+    assert(anew() == 1, "a world with figures");
+    var tilda = figure("Tilda");
+    var began = clock_now_ms();
+    assert(ask(tilda, "wait 300") == 1 && clock_now_ms() - began < 250, "a question comes back at once");
+    assert(kiran_is_asked(world, tilda) == 1, "she thinks");
+    assert(frame() == 0 && strlen(heard) == 0, "and hasn't answered yet");
+    assert(frames(1) == 1, "then she has");
+    assert_streq(heard, "0 Tilda says: wait 300|", "as who she is");
+    assert(kiran_is_asked(world, tilda) == 0, "and thinks no more");
+    var a: *KiranAnswer = kiran_drained<KiranAnswer>(events(), 0);
+    assert(str_eq_cstr(a.question, "wait 300") == 1 && str_len(a.why) == 0, "the question is there as well");
+    var stone = figure("");
+    ask(stone, "Hello");
+    frames(1);
+    assert_streq(heard, "0 Tilda says: wait 300|1 nobody says: Hello|", "somebody who is nobody in particular");
+    assert(strstr(&srv_body, "system") < 0, "is asked without a word about them");
+}
+
+# What goes along.
+fn test_along() {
+    test_group("what goes along");
+    anew();
+    var c: *KiranDaimonClient = kiran_ask_client(world);
+    kiran_daimon_model(c, str_from("parrot"));
+    kiran_daimon_token(c, str_from("secret-1"));
+    var e = figure("An owl");
+    ask(e, "Who?");
+    frames(1);
+    assert_streq(&srv_body, "{\"model\":\"parrot\",\"messages\":[{\"role\":\"system\",\"content\":\"An owl\"},"
+      + "{\"role\":\"user\",\"content\":\"Who?\"}]}", "who it is, and the question");
+    assert(strstr(&srv_head, "Bearer secret-1") > 0, "and the token");
+    var o: *KiranCharacter = kiran_get<KiranCharacter>(world, e);
+    var right = kiran_character_model(o, str_from("owl"));
+    o.most = 40;
+    ask(e, "Who?");
+    o.most = 41;                                           # too late for that one
+    frames(1);
+    assert(right == 1 && strstr(&srv_body, "{\"model\":\"owl\",") == 0, "a language model of its own");
+    assert(strstr(&srv_body, "\"max_tokens\":40}") > 0, "and how much it may say");
+}
+
+# Many at once.
+fn test_many() {
+    test_group("many");
+    anew();
+    var a = figure("A");
+    var b = figure("B");
+    ask(a, "wait 200");
+    ask(a, "two");
+    ask(a, "three");
+    ask(b, "one");
+    assert(kiran_is_asked(world, a) == 3 && kiran_is_asked(world, b) == 1, "four questions");
+    frames(1);
+    assert_streq(heard, "1 B says: one|", "one who takes long keeps nobody else");
+    frames(3);
+    assert_streq(heard, "1 B says: one|0 A says: wait 200|0 A says: two|0 A says: three|",
+      "but the own next questions wait");
+    anew();
+    a = figure("A");
+    b = figure("B");
+    ask(b, "wait 100");
+    ask(a, "wait 150");
+    ask(a, "two");
+    frames(3);
+    assert_streq(heard, "1 B says: wait 100|0 A says: wait 150|0 A says: two|", "also behind somebody else's");
+    anew();
+    for (var i = 0; i < 10; i += 1) { ask(figure("X"), "wait 60"); }
+    assert(frames(10) == 10, "ten figures");
+    assert(srv_peak >= 2 && srv_peak <= 4, "are asked four at a time");
+    anew();
+    a = figure("A");
+    var taken = 0;
+    for (var i = 0; i < 260; i += 1) { taken = taken + ask(a, "wait 1000"); }
+    assert_eq(taken, 256, "256 questions can wait");
+    assert_streq(why(), "too many questions wait already", "and no more");
+}
+
+# What isn't a question.
+fn test_refused() {
+    test_group("no questions");
+    anew();
+    var a = figure("A");
+    assert(ask(a, "") == 0 && streq(why(), "there is nothing to ask") == 1, "an empty one");
+    assert(ask(kiran_entity(99, 0), "Hello") == 0 && streq(why(), "there is no such entity: 99v0") == 1,
+      "one for nobody");
+    var long = alloc(65538);
+    memset(long, 97, 65537);
+    store8(long + 65537, 0);
+    assert(ask(a, long) == 0, "one of more than 64 kB");
+    assert_streq(why(), "a question has 65536 bytes at the most, not 65537", "is too long");
+    store8(long + 65536, 0);
+    assert(ask(a, long) == 1 && frames(1) == 1, "one of 64 kB is one");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_ask(w, 0, str_from("Hello"), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "a world where nobody can be asked");
+    t, v = kiran_answers_run(w, err);
+    assert(t == Ok && v == 0 && kiran_ask_client(w) == 0 && kiran_is_asked(w, 0) == 0, "has no answers either");
+    kiran_world_free(w);
+}
+
+# What goes wrong.
+fn test_wrong() {
+    test_group("no answers");
+    anew();
+    var a = figure("A");
+    srv_mood = REFUSES;
+    ask(a, "Hello");
+    assert(frames(1) == 1, "one that hoosh refuses");
+    srv_mood = RIGHT;
+    assert_streq(heard, "0 hoosh refuses: no such luck (503)|", "is told, with why");
+    var e: *KiranAnswer = kiran_drained<KiranAnswer>(events(), 0);
+    assert(e.code == KIRAN_ERR_OTHER && str_len(e.text) == 0, "and has no text");
+    heard = "";
+    kiran_daimon_patience(kiran_ask_client(world), 200);
+    ask(a, "wait 3000");
+    frames(1);
+    assert(memeq(heard, "0 there is no answer in time from http://127.0.0.1:", 51) == 1, "one that takes too long");
+    kiran_daimon_patience(kiran_ask_client(world), 20000);
+    heard = "";
+    ask(a, "Hello");
+    frames(1);
+    assert_streq(heard, "0 A says: Hello|", "afterwards all is well");
+    # Whoever goes meanwhile.
+    heard = "";
+    var b = figure("B");
+    ask(b, "wait 50");
+    ask(b, "two");
+    ask(a, "wait 100");
+    kiran_despawn(world, b, err);
+    assert(frames(3) == 3, "whoever is gone is over with");
+    assert_streq(heard, "0 A says: wait 100|", "and says nothing");
+}
+
+# A game that ends.
+fn test_ends() {
+    test_group("the end");
+    anew();
+    var a = figure("A");
+    ask(a, "wait 1000");
+    ask(a, "two");
+    ask(figure("B"), "wait 1000");
+    var began = clock_now_ms();
+    var g: KiranDaimonConfig;
+    var right = kiran_daimon_config_init(&g);
+    right = right & kiran_daimon_config_at(&g, _kiran_as<Str>(0), srv_url(""));
+    var t, v = kiran_ask_start(world, &g, err);
+    kiran_daimon_config_drop(&g);
+    assert(right == 1 && t == Ok && kiran_is_asked(world, a) == 0, "beginning anew forgets all questions");
+    ask(a, "three");
+    frames(1);
+    assert_streq(heard, "0 A says: three|", "and new ones are answered");
+    ask(a, "wait 1000");
+    kiran_world_free(world);
+    world = 0;
+    assert(clock_now_ms() - began < 900, "a world that goes waits for nobody");
+}
+
+# Without memory for a moment.
+fn test_memory() {
+    test_group("memory");
+    anew();
+    var a = figure("A");
+    var right = 1;
+    var taken = 0;
+    for (var n = 0; n < 14; n += 1) {
+        fl_fail_after(n);
+        var ok = ask(a, "Hello");
+        fl_fail_after(-1);
+        taken = taken + ok;
+        if (ok == 0) { right = right & streq(why(), "out of memory"); }
+        for (var i = 0; i < 2000 && kiran_is_asked(world, a) > 0; i += 1) {
+            fl_fail_after(i % 5);                          # for the thread and for the event
+            var t, v = kiran_answers_run(world, err);
+            fl_fail_after(-1);
+            sleep_ms(1);
+        }
+    }
+    assert(right == 1 && taken > 2 && taken < 14, "a question is taken or it isn't");
+    assert_eq(kiran_drain<KiranAnswer>(events()), taken, "and each has an answer or a reason");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    if (srv_start() == 0) { return 1; }
+    test_one();
+    test_along();
+    test_many();
+    test_refused();
+    test_wrong();
+    test_ends();
+    test_memory();
+    kiran_world_free(world);
+    for (var i = 0; i < 2000 && fl_live_count() > before; i += 1) { sleep_ms(5); }
+    assert_eq(fl_live_count(), before, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

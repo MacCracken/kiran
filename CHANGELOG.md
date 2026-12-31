@@ -73,6 +73,8 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **scripts** — `kiran_script_handle` lets a game do a command in its own way. `kiran_script_exec` runs a module by itself. `dist/kiran-script-audio.cyr` and `dist/kiran-script-voice.cyr` let scripts play sounds and speak
 - **scene** — a level can say `script = { source = "scripts/door.wasm", state = "closed" }`, for entities and prefabs, and what a script remembers is saved. `kiran check` tells of a script that isn't there (`kiran_scene_check_files`)
 - **scene** — `kiran_turn_further` turns a quaternion further by another one, to the nearest f32
+- **ai** — phase 9.3: `dist/kiran-ai.cyr`, **figures that a language model answers for** (C106, [ADR 024](docs/adr/024-figures-that-are-asked.md), [guide](docs/guides/language-models.md)). `kiran_ask(world, guard, str_from("May I come in?"), err)` comes back at once, and some seconds later there is a `KiranAnswer`, with what the guard says or why there is nothing. A `KiranCharacter` says who a figure is. With `dist/kiran-ai-voice.cyr` whoever has a voice says it aloud. It takes a hoosh 3, which can want a token (`kiran_daimon_token`), and works on Linux and Windows
+- **ai** — the calls that wait: `kiran_daimon_infer`, and `kiran_daimon_infer_full` for a request of hoosh's own client. `kiran_daimon_register` and `kiran_daimon_heartbeat` speak to daimon as it is today (C104, C105), and `kiran_daimon_leave` takes the game off its list
 - **scene** — sounds of a scene become `KiranSoundSource`s after `kiran_audio_start`, and those with `looping = true` play from the start (C89). They are saved as they are by then
 - **profiler** — phase 5.4: `KiranProfiler`, how long frames take and the systems in them: `kiran_profiler_begin` and `kiran_profiler_end`, `kiran_profiler_time` around a system, and `kiran_profiler_text` for the screen. All of it is worked out from whole nanoseconds and rounded once (C30, C46 to C48), and a frame is slow past a 60th of a second to the nanosecond (C31). After the first frames it takes no memory
 - **asset** — `KiranAssets`, a number for each file of a game, with its kind and size, and `kiran_assets_poll` for those that have changed, or have come since (C35). A path is the same one however it is written, with `./` or two slashes. CYML files are scenes, as TOML files are
@@ -101,6 +103,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **asset** — checking a path never connects to another machine (`\\server\share`)
 - What comes from other machines is read strictly, and as a whole or not at all. A stranger has no place before they have shown that they get what is sent to their address, a player can't speak for another one, and only the server says where somebody is. The [threat model](docs/development/threat-model.md) has the list
 - A script's answer is read strictly, and as a whole or not at all. It moves its own entity and nobody else's, and what it writes to the log is one line
+- A value in the log can't have line breaks any more, wherever it comes from: a player on another machine could have added lines that look like others, by their name
 
 ### Fixed
 - **physics** — in 3D a quaternion that is brought to length 1 was rounded twice where one of its numbers is 10^300 times smaller than the largest, and could be 1.09 ulp off

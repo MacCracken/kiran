@@ -1,0 +1,64 @@
+# consumer_ai.cyr — a program that takes what figures need that are asked: hisab, the core, hoosh's client, the bundle
+# for language models, those for audio and voices, and the one that joins them. There is no language model here, so
+# the guard finds out that nobody answers. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/hoosh-client.cyr"
+include "lib/kiran-ai.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/goonj.cyr"
+include "lib/naad.cyr"
+include "lib/svara.cyr"
+include "lib/varna.cyr"
+include "lib/shabdakosh.cyr"
+include "lib/shabda.cyr"
+include "lib/prani.cyr"
+include "lib/kiran-voice.cyr"
+include "lib/kiran-ai-voice.cyr"
+
+# Ends with 0 when a guard is asked something, can't answer, and says why.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    var g: KiranDaimonConfig;
+    if (kiran_daimon_config_init(&g) == 0) { return 1; }
+    # Port 1 is nobody's.
+    if (kiran_daimon_config_at(&g, "http://127.0.0.1:1", "http://127.0.0.1:1") == 0) { return 1; }
+    t, v = kiran_ask_start(world, &g, err);
+    if (t == Err) { return 2; }
+    t, v = kiran_audio_start(world, 48000, err);
+    if (t == Err) { return 2; }
+    t, v = kiran_voices_start(world, err);
+    if (t == Err || kiran_answers_aloud(world) == 0) { return 2; }
+    var guard = 0;
+    t, guard = kiran_spawn(world, err);
+    var c: KiranCharacter;
+    if (kiran_character_init(&c, "You are a guard.") == 0) { return 3; }
+    t, v = kiran_set(world, guard, &c, err);
+    t, v = kiran_ask(world, guard, "May I come in?", err);
+    if (t == Err) { return 4; }
+    var many = 0;
+    for (var i = 0; i < 5000 && many == 0; i += 1) {
+        t, many = kiran_answers_run(world, err);
+        if (many == 0) { sleep_ms(2); }
+    }
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    if (kiran_drain<KiranAnswer>(events) != 1) { return 5; }
+    var a: *KiranAnswer = kiran_drained<KiranAnswer>(events, 0);
+    if (a.entity != guard || str_eq_cstr(a.why, "nobody answers at http://127.0.0.1:1") == 0) { return 6; }
+    if (kiran_event_count<KiranSpeechRequest>(events) != 0) { return 7; }
+    t, v = kiran_daimon_register(kiran_ask_client(world), err);
+    if (t == Ok) { return 8; }
+    kiran_world_free(world);
+    kiran_daimon_config_drop(&g);
+    println("a guard shrugs");
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);
