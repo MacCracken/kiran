@@ -28,63 +28,18 @@ fn _kiran_spot_areas(s: *KiranBodySpot): i64 {
 const _KIRAN_BODY_NOISE = 0.00000000000000000000000000000000000000000071746481373430634;
 # And what is nothing beside the larger numbers of a place that is written into a file: 2^-100.
 const _KIRAN_BODY_NOTHING = 0.00000000000000000000000000000078886090522101181;
-# π as three f64s.
-const _KIRAN_PI_H = 3.141592653589793;
-const _KIRAN_PI_M = 0.00000000000000012246467991473532;
-const _KIRAN_PI_L = 0.0000000000000000000000000000000029947698097183397;           # less that much
 
 # Turns by degrees of any size: their sine and cosine, each to 2^-140 of itself. Quarters of a circle are exact.
 fn _kiran_wide_degrees(s: *KiranWide, c: *KiranWide, degrees: f64): i64 {
     var rest: f64 = ganita_f64_fmod(degrees, 360.0);
     var quarters = f64_to(f64_round(rest / 90.0));
     rest = rest - f64_from(quarters) * 90.0;               # exact, and at most 45
-    # rest · π / 180 = x + d, with x an f64: then sin(x + d) = s + d·(c - d·s/2), and cos likewise.
-    var pi: KiranWide;
-    var d: KiranWide;
-    var one: KiranWide;
-    _kiran_wide_keep(&pi, _KIRAN_PI_H, _KIRAN_PI_M, 0.0 - _KIRAN_PI_L, _KIRAN_PI_H);
-    _kiran_wide_set(&one, rest);
-    _kiran_wide_mul(&d, &pi, &one);
-    _kiran_wide_set(&one, 180.0);
-    _kiran_wide_div(&d, &d, &one);
-    var x: f64 = _kiran_wide_f64(&d);
-    _kiran_wide_set(&one, x);
-    _kiran_wide_sub(&d, &d, &one);
-    var sin: KiranWide;
-    var cos: KiranWide;
-    _kiran_wide_sincos(&sin, &cos, x);
-    var half: KiranWide;
-    _kiran_wide_set(&half, d.h * 0.5);
+    var x: KiranWide;
     var by: KiranWide;
-    _kiran_wide_mul(&by, &sin, &half);
-    _kiran_wide_sub(&by, &cos, &by);
-    _kiran_wide_mul(&by, &by, &d);                         # what the sine gains
-    _kiran_wide_mul(&one, &cos, &half);
-    _kiran_wide_add(&one, &sin, &one);
-    _kiran_wide_mul(&one, &one, &d);                       # and the cosine loses
-    _kiran_wide_add(&sin, &sin, &by);
-    _kiran_wide_sub(&cos, &cos, &one);
-    var none: KiranWide;
-    _kiran_wide_set(&none, 0.0);
-    match quarters & 3 {
-        0 => {
-            *s = sin;
-            *c = cos;
-        }
-        1 => {
-            *s = cos;
-            _kiran_wide_sub(c, &none, &sin);
-        }
-        2 => {
-            _kiran_wide_sub(s, &none, &sin);
-            _kiran_wide_sub(c, &none, &cos);
-        }
-        _ => {
-            _kiran_wide_sub(s, &none, &cos);
-            *c = sin;
-        }
-    }
-    return 0;
+    _kiran_wide_pi(&x, rest);
+    _kiran_wide_set(&by, 180.0);
+    _kiran_wide_div(&x, &x, &by);
+    return _kiran_wide_sincos_quarters(s, c, &x, quarters);
 }
 
 # r = (a·b + sign · c·d) for four f64s.
@@ -313,13 +268,43 @@ fn _kiran_body_spot_number(s: *KiranBodySpot, i): f64 {
     return _kiran_wide_f64(at);
 }
 
+# Where an entity is in the world, into three KiranWides, and into three more which way its x points, if `right` isn't
+# 0. Returns 1, or 0 when it has no place.
+#must_use
+fn _kiran_where(w: *KiranWorld, entity, at, right): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (t == 0) { return 0; }
+    var s: KiranBodySpot;
+    _kiran_body_spot_local(&s, t);
+    if (_kiran_body_spot_up(w, entity, &s) < 0) { return 0; }
+    var from = _kiran_spot_wides(&s);
+    memcpy(at, _kiran_wides_at(from, 9), 3 * sizeof(KiranWide));
+    if (_kiran_wides_finite(at) == 0) { return 0; }
+    if (right == 0) { return 1; }
+    memcpy(right, from, 3 * sizeof(KiranWide));
+    return _kiran_wides_finite(right);
+}
+# Whether three KiranWides are numbers.
+#must_use
+fn _kiran_wides_finite(p): i64 {
+    var sum: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) { sum = sum + _kiran_wide_f64(_kiran_wides_at(p, k)) * 0.0; }
+    return sum == 0.0;
+}
+
 # The angle whose tangent is y / x, for a point (x, y) in its quarter: from -π, which it never is, to π. One step of
 # Newton's from the f64 nearest to it makes it good to 2^-140, and then it is rounded.
 #must_use
 fn _kiran_wide_angle(y: *KiranWide, x: *KiranWide): f64 {
+    var a: KiranWide;
+    _kiran_wide_angle_of(&a, y, x);
+    return _kiran_wide_f64(&a);
+}
+# r = that angle before it is rounded.
+fn _kiran_wide_angle_of(r: *KiranWide, y: *KiranWide, x: *KiranWide): i64 {
     if (y.h == 0.0) {
-        if (x.h >= 0.0) { return 0.0; }
-        return 3.141592653589793;
+        if (x.h >= 0.0) { return _kiran_wide_set(r, 0.0); }
+        return _kiran_wide_pi(r, 1.0);
     }
     var by: KiranWide;
     var most: f64 = f64_abs(x.h);
@@ -330,7 +315,7 @@ fn _kiran_wide_angle(y: *KiranWide, x: *KiranWide): f64 {
     _kiran_wide_mul(&a, x, &by);
     _kiran_wide_mul(&b, y, &by);
     var near: f64 = ganita_f64_atan2_cr(b.h, a.h);
-    if (near == 0.0) { return near; }                      # too small for an f64
+    if (near == 0.0) { return _kiran_wide_set(r, near); }  # too small for an f64
     var length: KiranWide;
     var one: KiranWide;
     _kiran_wide_mul(&length, &a, &a);
@@ -345,8 +330,7 @@ fn _kiran_wide_angle(y: *KiranWide, x: *KiranWide): f64 {
     _kiran_wide_sub(&b, &b, &a);
     _kiran_wide_div(&b, &b, &length);
     _kiran_wide_set(&one, near);
-    _kiran_wide_add(&b, &b, &one);
-    return _kiran_wide_f64(&b);
+    return _kiran_wide_add(r, &b, &one);
 }
 
 # How long column c of it is: how large the entity is along that axis.

@@ -5,7 +5,7 @@ import os, random, struct, sys
 from fractions import Fraction
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from exact import F32, F64, Real, Undecided, _real, atan2, cos, exp, less, ln, pi, power, sign, sin, sqrt, tan, whole
+from exact import F32, F64, Real, Undecided, _real, atan2, cos, exp, kepler, less, ln, pi, power, sign, sin, sqrt, tan, whole
 
 random.seed(20261229)
 done = 0
@@ -95,6 +95,10 @@ for q in args[:40]:
     same(exp(r) * exp(-r), 1, "e^x · e^-x = 1")
     same(exp(ln(abs(q) + 1)), abs(q) + 1, "e^(ln x) = x")
     same(tan(r) * cos(r), sin(r), "tan · cos = sin")
+for q in args[:20]:
+    for e in (Fraction(0), Fraction(1, 3), Fraction(999, 1000), 1 - Fraction(1, 2**52)):
+        at = kepler(q, e)
+        same(at - e * sin(at), q, "a place on an ellipse is where Kepler's equation has it")
 same(power(Fraction(2), Fraction(1, 2)), sqrt(2), "2^(1/2) is the root of 2")
 same(ln(6), ln(2) + ln(3), "ln 6 = ln 2 + ln 3")
 same(sin(pi / 6), Fraction(1, 2), "the sine of a twelfth of a turn is a half")
@@ -114,4 +118,6 @@ try:
     check(False, "equal numbers of different kinds can't be told apart, and it must say so")
 except Undecided:
     check(True, "")
+half = F64.nearest(Fraction(1, 2))
+check(F64.around(sin(pi / 6)) == (half, half) and F64.within(half, sin(pi / 6)) and not F64.within(half + 1, sin(pi / 6)), "a half that comes out of a sine is one, and nothing next to it is")
 print(f"exact.py: {done} checks passed")

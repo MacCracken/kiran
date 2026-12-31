@@ -216,6 +216,50 @@ fn test_lights() {
     assert(as_color(3).red == 0.5 && as_color(3).green == 0.25 && as_color(4).blue == 0.125, "both can be set");
 }
 
+# How often the sky was asked, and from where.
+var asked = 0;
+var asked_at: f32[3];
+# Says what it is there, for a KiranSky.
+fn looks(w: *KiranWorld, place: *f32, sky: *KiranSky): i64 {
+    asked = asked + 1;
+    for (var k = 0; k < 3; k += 1) { asked_at[k] = place[k]; }
+    sky.ambient = 0.25;
+    return 0;
+}
+# A sky that somebody else makes: the weather, or a game.
+fn test_sky() {
+    test_group("a sky of somebody else's");
+    var right = new_world();
+    var sky: KiranSky;
+    memset(&sky, 0, sizeof(KiranSky));
+    kiran_light_init(_kiran_as<KiranLight>(&sky), 0.5);
+    sky.sun.light.of = KIRAN_LIGHT_SUN;
+    sky.sun.direction.x = 1.0;
+    sky.color.green = 0.75;
+    sky.ambient = 0.125;
+    var t, v = kiran_set_resource(world, &sky, err);
+    assert(right == 1 && t == Ok && show() == 4 && as_light(1).light.intensity == 0.5 && as_light(1).direction.x == 1.0,
+      "its sun shines");
+    assert(as_color(2).green == 0.75 && as_color(3).red == 0.125, "in its colour, and with its light");
+    kiran_resource_mut<KiranSky>(world).look = &looks;
+    show();
+    assert(asked == 1 && asked_at[1] == 5.0 && asked_at[2] == 10.0 && as_color(3).red == 0.25,
+      "as it is at the camera");
+    kiran_resource_mut<KiranSky>(world).sun.light.intensity = 0.0;
+    assert(show() == 3 && kind(1) == 1 && as_color(1).green == 0.75, "at night there is no sun");
+    var lamp = spawn(1, 1.0, 2.0, 3.0, 0.0);
+    shine(lamp, KIRAN_LIGHT_LAMP, 1.5);
+    assert(show() == 4 && as_light(1).light.of == KIRAN_LIGHT_LAMP && as_color(2).green == 0.75, "but lamps shine");
+    var sun = spawn(1, 0.0, 9.0, 0.0, 90.0);
+    shine(sun, KIRAN_LIGHT_SUN, 2.0);
+    kiran_resource_mut<KiranSky>(world).sun.light.intensity = 0.5;
+    assert(show() == 5 && as_light(2).light.intensity == 2.0 && as_color(3).blue == f32_from(0.8)
+      && as_color(4).red == f32_from(0.35), "and a sun of the world's own counts alone");
+    kiran_stage_sky(stage, 0.5, 0.25, 1.0);
+    show();
+    assert(as_color(3).red == 0.5, "as what a game says");
+}
+
 # Models and their surfaces.
 fn test_models() {
     test_group("models");
@@ -740,6 +784,7 @@ fn main(): i64 {
     test_empty();
     test_cameras();
     test_lights();
+    test_sky();
     test_models();
     test_figures();
     test_partly_bent();

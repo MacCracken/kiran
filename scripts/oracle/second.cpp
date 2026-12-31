@@ -336,6 +336,40 @@ static Q light_until(const Q &at, const R &latitude) {
     return sum;
 }
 
+// The place on an ellipse, by the angle from its focus and the distance there, r = a (1 - e²) / (1 + e cos v): not by the axes. Kepler's
+// equation is solved from half a turn on, from where Newton's rule never leaves the right side, and with half angles.
+struct Ellipse { R angle, distance; };
+static R full(const R &x) { R r, turn = R(2) * Pi(); mpfr_fmod(r.v, x.v, turn.v, MPFR_RNDN); return r < R(0) ? r + turn : r; }
+static Ellipse ellipse(const Q &radius, const Q &e, const R &mean) {
+    R m = full(mean), E = Pi();
+    bool back = Pi() < m;
+    if (back) m = R(2) * Pi() - m;
+    for (int k = 0; k < 400; k++) {
+        R by = (E - R(e) * Sin(E) - m) / (R(1) - R(e) * Cos(E));
+        E = E - by;
+        if (zero(by) || mpfr_get_exp(by.v) < -R::bits + 200) break;
+    }
+    R half = E / R(2), up = Sqrt(R(Q(1 + e))) * Sin(half), along = Sqrt(R(Q(1 - e))) * Cos(half), v;
+    mpfr_atan2(v.v, up.v, along.v, MPFR_RNDN);
+    v = R(2) * v;
+    R r = R(Q(radius * (1 - e * e))) / (R(1) + R(e) * Cos(v));
+    return {back && !zero(v) ? R(2) * Pi() - v : v, r};
+}
+// The mean anomaly of a true one, in radians, by the half angle.
+static R mean_of(const R &v, const Q &e) {
+    R half = full(v) / R(2), up = Sqrt(R(Q(1 - e))) * Sin(half), along = Sqrt(R(Q(1 + e))) * Cos(half), E;
+    mpfr_atan2(E.v, up.v, along.v, MPFR_RNDN);
+    E = R(2) * E;
+    return E - R(e) * Sin(E);
+}
+// How far north the sun is, in degrees.
+static R sun_north(const Q &days) { return -(R(Q(2344, 100)) * Cos(R(Q(2 * (days + Q(21, 2)) / 365)) * Pi())); }
+static R degrees(const Q &d) { return R(d) * Pi() / R(180); }
+// What is next to nothing beside the 1 that it comes from is what MPFR has left of a 0.
+static R clean(const R &x) { return !zero(x) && mpfr_get_exp(x.v) < -R::bits + 400 ? R(0) : x; }
+static Q part(const Q &x) { return x < 0 ? Q(0) : x > 1 ? Q(1) : x; }
+static R cloudy(const Q &n) { return n == 0 ? R(1) : R(1) - R(3) * Pow(R(n), R(Q(17, 5))) / R(4); }
+
 static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
     {"sum.f32", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
     {"sum.products", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 1].r * a[k - 2].r; nearest(s, out); }},
@@ -1035,6 +1069,125 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
             if (R(1) < lasts) lasts = R(1);
         }
         out(R(1) - (quick < lasts ? quick : lasts));
+    }},
+    {"planet.place", [](const Args &a, Out &out) {
+        // Radians are added up, and not turns.
+        Q all = 0;
+        for (size_t k = 5; k < a.size(); k++) all += a[k].q;
+        R start = mean_of(a[3].r, a[1].q), gone = R(2) * Pi() * R(Q(all / a[4].q));
+        Ellipse at = ellipse(a[0].q, a[1].q, start + gone);
+        R x = at.distance * Cos(at.angle), y = at.distance * Sin(at.angle);
+        out(clean(x));
+        out(clean(y * Sin(a[2].r)));
+        out(clean(-(y * Cos(a[2].r))));
+        out(clean(at.angle));
+    }},
+    {"planet.period", [](const Args &a, Out &out) {
+        // By how many radians it goes in a second.
+        R way = Sqrt(R(Q(dec("667430", "10000000000000000") * (a[1].q + a[2].q))) / Pow(a[0].r, R(3)));
+        out(R(2) * Pi() / way);
+    }},
+    {"sky.sun", [](const Args &a, Out &out) {
+        // By sums of angles in place of products of sines.
+        Q days = a[1].q - 1 + a[2].q / 86400;
+        R f = degrees(a[0].q), d = sun_north(days) * Pi() / R(180), h = R(Q(2 * days - 1)) * Pi();
+        R wide = (Cos(d - h) + Cos(d + h)) / R(2);
+        out(clean((Sin(d - h) - Sin(d + h)) / R(2)));
+        out(clean((Cos(f - d) - Cos(f + d)) / R(2) + Cos(f) * wide));
+        out(clean(Sin(f) * wide - (Sin(f + d) - Sin(f - d)) / R(2)));
+    }},
+    {"sky.light", [](const Args &a, Out &out) {
+        if (a[0].q <= 0) { out(Q(0)); return; }
+        Q n = part(a[1].q);
+        R low; mpfr_asin(low.v, a[0].r.v, MPFR_RNDN);          // its height, of which the zenith angle is what is missing to 90
+        R air = R(1) / (a[0].r + R(Q(50572, 100000)) / Pow(R(Q(607995, 100000)) + low * R(180) / Pi(), R(Q(16364, 10000))));
+        R through = Exp(Ln(R(Q(7, 10))) * (Exp(Ln(air) * R(Q(678, 1000))) - R(1)));
+        out(R(least(a[0].q * 10000 / 93, 1)) * through * cloudy(n) * R(Q((220 - 198 * n) / (220 - 10 * n))));
+    }},
+    {"sky.color", [](const Args &a, Out &out) {
+        Q day = part((10 * a[0].q + 1) / 3), n = part(a[1].q);
+        const int of[3][3] = {{10, 250, 550}, {10, 450, 570}, {15, 800, 600}};
+        for (auto &c : of) out(Q(((1 - day) * c[0] + day * ((1 - n) * c[1] + n * c[2])) / 1000));
+        out(Q((3 + 32 * day) / 100));
+    }},
+    {"weather.temperature", [](const Args &a, Out &out) {
+        Q then = a[2].q - 1, now = then + a[3].q / 86400, n = part(a[4].q);
+        R f = degrees(a[1].q), d = sun_north(now) * Pi() / R(180);
+        auto year = [](const Q &x) { return R(Q(2 * (x - 200) / 365)) * Pi(); };
+        // The difference of two cosines as a product of sines.
+        R more = R(-27) * Sin(f) * Sin((year(now) + year(then)) / R(2)) * Sin((year(now) - year(then)) / R(2));
+        R noon = Cos(f - d), midnight = -Cos(f + d);
+        if (noon < R(0)) noon = R(0);
+        if (midnight < R(0)) midnight = R(0);
+        R span = R(Q(dec("785977500", "1000000") * 21600 / 1231125 * (1 - n / 2))) * cloudy(n) * (noon - midnight);
+        out(a[0].r + clean(more) - span / R(2) * Cos(R(Q(2 * now - Q(1, 4))) * Pi()));
+    }},
+    {"weather.change", [](const Args &a, Out &out) {
+        // Piece by piece, each as wide as the time and as high as in its middle.
+        Q now = 0, sum = 0, long_ = most(a[2].q, 0) * 3600;
+        auto at = [&](const Q &t) { return t >= long_ ? a[1].q : Q((a[0].q * (long_ - t) + a[1].q * t) / long_); };
+        for (size_t k = 3; k < a.size(); k++) {
+            Q to = now + a[k].q, bend = least(most(long_, now), to);
+            if (bend > now) sum += (bend - now) * at((now + bend) / 2);
+            sum += (to - bend) * a[1].q;
+            now = to;
+        }
+        out(at(now));
+        out(Q(sum / 3600));
+    }},
+    {"weather.here", [](const Args &a, Out &out) {
+        // From the inside to the outside: what a climate leaves is for the wider ones.
+        std::vector<size_t> rows;
+        for (size_t k = 4; k < a.size(); k += 5) rows.push_back(k);
+        std::stable_sort(rows.begin(), rows.end(), [&](size_t i, size_t j) {
+            const Q &x = a[i + 3].q, &y = a[j + 3].q;
+            return x > 0 && (y <= 0 || x < y);
+        });
+        // Of two that are as wide the later one is further in.
+        for (size_t i = 0; i < rows.size();) {
+            size_t j = i;
+            auto wide = [&](size_t k) { return a[rows[k] + 3].q > 0 ? a[rows[k] + 3].q : Q(0); };
+            while (j < rows.size() && wide(j) == wide(i)) j++;
+            std::reverse(rows.begin() + i, rows.begin() + j);
+            i = j;
+        }
+        R sum, left(1);
+        for (size_t k : rows) {
+            R part(1);
+            if (a[k + 3].q > 0) {
+                Q far = 0;
+                for (int i = 0; i < 3; i++) far += (a[i].q - a[k + i].q) * (a[i].q - a[k + i].q);
+                Q whole = a[k + 3].q * 4 / 5;
+                if (far >= a[k + 3].q * a[k + 3].q) part = R(0);
+                else if (far > whole * whole) part = (a[k + 3].r - Sqrt(R(far))) / R(Q(a[k + 3].q / 5));
+            }
+            sum = sum + left * part * a[k + 4].r;
+            left = left * (R(1) - part);
+        }
+        out(sum + left * a[3].r);
+    }},
+    {"weather.wind", [](const Args &a, Out &out) { out(a[0].r * Sin(a[1].r + Pi())); out(-(a[0].r * Cos(a[1].r + Pi()))); }},
+    {"weather.way", [](const Args &a, Out &out) {
+        R speed; mpfr_hypot(speed.v, a[0].r.v, a[1].r.v, MPFR_RNDN);
+        out(speed);
+        if (zero(speed)) { out(Q(0)); return; }
+        // By the angle to where it blows, from the south, clockwise from above.
+        R way; mpfr_acos(way.v, R(a[1].r / speed).v, MPFR_RNDN);
+        out(clean(a[0].q > 0 ? R(2) * Pi() - way : way));
+    }},
+    {"weather.push", [](const Args &a, Out &out) {
+        // By the speed, of which 1 / (1/v + k t) is left.
+        R v = Sqrt(R(Q(a[2].q * a[2].q + a[3].q * a[3].q + a[4].q * a[4].q)));
+        for (int k = 2; k < 5; k++) {
+            if (zero(v)) { out(Q(0)); continue; }
+            R left = R(1) / (R(1) / v + R(Q(Q(1225, 2000) * a[1].q * a[5].q / a[0].q)));
+            out((left - v) * a[k].r / v);
+        }
+    }},
+    {"weather.water", [](const Args &a, Out &out) {
+        Q water = a[0].q;
+        for (size_t k = 1; k < a.size(); k++) if (water < 1) water = least(Q(water + a[k].q / 150), 1);
+        out(water);
     }},
     {"wear.blow", [](const Args &a, Out &out) {
         // By the force, as Popov, Hess and Willert have it (equations 2.36 and 2.24), and the angle under which its disc is seen.

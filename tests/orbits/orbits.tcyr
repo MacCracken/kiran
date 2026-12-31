@@ -1,0 +1,260 @@
+# orbits.tcyr — planets and moons that go round by the time of the world: Kepler's laws, what a game changes meanwhile,
+# and levels that have some. The numbers are the oracle's to judge (tests/answers_astronomy.cyr).
+
+include "tests/levels.cyr"
+
+# A world with orbits.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_orbits_start(w, err);
+    return t == Ok;
+}
+# What goes round, entity i at the top, and where it is.
+fn body(i): *KiranCelestialBody { return kiran_get<KiranCelestialBody>(world, root(i)); }
+# See body.
+fn place(i): *KiranTransform { return kiran_get<KiranTransform>(world, root(i)); }
+# Whether entity i is there, to a millimetre.
+fn at(i, x: f64, y: f64, z: f64): i64 {
+    var p: *KiranTransform = place(i);
+    return near(f32_to(p.position.x), x) & near(f32_to(p.position.y), y) & near(f32_to(p.position.z), z);
+}
+# To a millimetre.
+fn near(a: f64, b: f64): i64 { return f64_abs(a - b) < 0.001; }
+# Lets so many days of the world go by, in so many steps. Returns how many have moved, or -1.
+fn days(many: f64, parts): i64 {
+    var n = 0;
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_world_time_pass(world, many * 86400.0 / f64_from(parts), err);
+        var u = 0;
+        u, n = kiran_orbits_step(world, err);
+        if (t == Err || u == Err) { return -1; }
+    }
+    return n;
+}
+# Spawns a level, and lets the first step look at the clock.
+fn begins(text: cstring): i64 { return spawns(text) == 1 && days(0.0, 1) >= 0; }
+const ONE = "[[entities]]\nname = \"Moon\"\nposition = [40, 0, 0]\norbit = { radius = 40, period = 27.3 }\n";
+
+# On a circle.
+fn test_circle() {
+    test_group("on a circle");
+    assert(spawns(ONE) == 1 && at(0, 40.0, 0.0, 0.0) == 1, "it begins on the side of x, before any step");
+    var part: f64 = f32_to(27.3) / 4.0;
+    assert(days(0.0, 1) == 1 && at(0, 40.0, 0.0, 0.0) == 1, "nothing happens in no time");
+    assert(days(part, 1) == 1 && at(0, 0.0, 0.0, -40.0) == 1, "a quarter later it is in the north");
+    assert(days(part, 13) == 1 && at(0, -40.0, 0.0, 0.0) == 1, "then in the west");
+    assert(days(part, 1) == 1 && at(0, 0.0, 0.0, 40.0) == 1, "then in the south");
+    assert(days(part, 100) == 1 && at(0, 40.0, 0.0, 0.0) == 1, "and back");
+    days(part * 4000001.0, 1);
+    assert(at(0, 0.0, 0.0, -40.0) == 1, "also after a million times");
+}
+
+# On an ellipse, by Kepler's laws.
+fn test_ellipse() {
+    test_group("on an ellipse");
+    assert(begins("[[entities]]\nname = \"Comet\"\norbit = { radius = 100, period = 100, eccentricity = 0.5 }\n") == 1
+      && at(0, 50.0, 0.0, 0.0) == 1, "it begins where it is nearest");
+    # The same area in the same time: half of the cross product of two places, for short steps.
+    var least: f64 = 1000000.0;
+    var most: f64 = 0.0;
+    var far: f64 = 0.0;
+    for (var k = 0; k < 1000; k += 1) {
+        var x: f64 = f32_to(place(0).position.x);
+        var z: f64 = f32_to(place(0).position.z);
+        days(0.1, 1);
+        var u: f64 = f32_to(place(0).position.x);
+        var v: f64 = f32_to(place(0).position.z);
+        var area: f64 = (z * u - x * v) * 0.5;
+        least = f64_min(least, area);
+        most = f64_max(most, area);
+        far = f64_max(far, f64_sqrt(u * u + v * v));
+    }
+    # Of pi a b in a thousand parts.
+    var whole: f64 = 3.141592653589793 * 100.0 * 86.60254037844386 / 1000.0;
+    assert(about(least, whole, 0.001) == 1 && about(most, whole, 0.001) == 1, "over the same area in the same time");
+    assert(near(far, 150.0) == 1 && at(0, 50.0, 0.0, 0.0) == 1, "three times as far away on the other side");
+    days(50.0, 1);
+    assert(at(0, -150.0, 0.0, 0.0) == 1 && about(body(0).true_anomaly, 3.141592653589793, 0.000000000001) == 1,
+      "after half of its time");
+    # In one step as in many.
+    var x: f64 = 0.0;
+    var right = 1;
+    for (var k = 1; k < 40; k += 1) {
+        begins("[[entities]]\nname = \"Comet\"\norbit = { radius = 100, period = 77, eccentricity = 0.9 }\n");
+        days(9.75, 1);
+        x = body(0).true_anomaly;
+        var there: f32 = place(0).position.z;
+        begins("[[entities]]\nname = \"Comet\"\norbit = { radius = 100, period = 77, eccentricity = 0.9 }\n");
+        days(9.75, 2 * k);
+        right = right & (body(0).true_anomaly == x) & (place(0).position.z == there);
+    }
+    assert(right == 1, "in one step as in many, to the last bit");
+}
+
+# Tilted, and the other way round.
+fn test_tilt() {
+    test_group("tilted");
+    begins("[[entities]]\nname = \"A\"\norbit = { radius = 10, period = 4, inclination = 90 }\n"
+      + "[[entities]]\nname = \"B\"\norbit = { radius = 10, period = 4, inclination = 180 }\n"
+      + "[[entities]]\nname = \"C\"\norbit = { radius = 10, period = 4, inclination = 30, at = 90 }\n");
+    assert(at(2, 0.0, 5.0, -8.660254037844386) == 1, "it can begin elsewhere");
+    assert(days(1.0, 5) == 3 && at(0, 0.0, 10.0, 0.0) == 1, "a quarter later it is right above");
+    assert(at(1, 0.0, 0.0, 10.0) == 1, "or it goes round with the clock");
+    assert(at(2, -10.0, 0.0, 0.0) == 1, "and where it went up it comes down");
+}
+
+# A sun with a planet with a moon, by their masses.
+fn test_masses() {
+    test_group("by their masses");
+    var text = "[[entities]]\nname = \"Sun\"\n[[entities.children]]\nname = \"Earth\"\n"
+        + "[[entities.children.children]]\nname = \"Moon\"\n";
+    assert(spawns(text) == 1, "three of them");
+    var sun = root(0);
+    var earth = vec_get(kiran_get<KiranChildren>(world, sun).list, 0);
+    var moon = vec_get(kiran_get<KiranChildren>(world, earth).list, 0);
+    var b: KiranCelestialBody;
+    var right = kiran_celestial_circular(&b, str_from("Sun"), 1988400000000000000000000000000.0, 0.0);
+    var t, v = kiran_set(world, sun, &b, err);
+    right = right & kiran_celestial_circular(&b, str_from("Earth"), 5972200000000000000000000.0, 149598023000.0);
+    t, v = kiran_set(world, earth, &b, err);
+    right = right & kiran_celestial_circular(&b, str_from("Moon"), 73420000000000000000000.0, 384399000.0);
+    t, v = kiran_set(world, moon, &b, err);
+    assert(right == 1 && about(kiran_orbit_period(world, earth), 365.256 * 86400.0, 0.0001) == 1, "a year");
+    assert(about(kiran_orbit_period(world, moon), 27.32 * 86400.0, 0.003) == 1, "a month");
+    assert(kiran_orbit_period(world, sun) == 0.0 && days(0.0, 1) == 2, "and one that stays");
+    var x, stone = kiran_spawn(world, err);
+    assert(x == Ok && kiran_orbit_period(world, stone) == 0.0, "as whatever is no planet");
+    days(kiran_orbit_period(world, earth) / 86400.0 / 2.0, 10);
+    var p: *KiranTransform = kiran_get<KiranTransform>(world, earth);
+    assert(about(f32_to(p.position.x), -149598023000.0, 0.000001) == 1, "half a year later on the other side");
+    kiran_get<KiranCelestialBody>(world, sun).mass = 0.0;
+    assert(kiran_orbit_period(world, earth) == 0.0 && days(1.0, 1) == 1, "round nothing it doesn't go");
+    kiran_get<KiranCelestialBody>(world, earth).period = 100.0;
+    assert(kiran_orbit_period(world, earth) == 100.0 && days(1.0, 1) == 2, "unless its time is said");
+}
+
+# What a game changes.
+fn test_changes() {
+    test_group("what a game changes");
+    begins(ONE);
+    days(1.0, 1);
+    body(0).true_anomaly = 3.141592653589793;
+    days(0.0, 1);
+    assert(at(0, -40.0, 0.0, 0.0) == 1, "where it is");
+    body(0).semi_major_axis = 20.0;
+    days(0.0, 1);
+    assert(at(0, -20.0, 0.0, 0.0) == 1, "how far that is");
+    body(0).eccentricity = 0.5;
+    days(0.0, 1);
+    assert(at(0, -30.0, 0.0, 0.0) == 1, "its shape, and it is on the same side");
+    body(0).period = 172800.0;
+    days(1.0, 1);
+    assert(at(0, 10.0, 0.0, 0.0) == 1, "and how long it takes");
+    body(0).active = false;
+    assert(days(0.5, 1) == 0 && at(0, 10.0, 0.0, 0.0) == 1, "it can stand still");
+    body(0).active = true;
+    assert(days(0.5, 1) == 1 && at(0, 10.0, 0.0, 0.0) == 1, "and goes on from there");
+    var t, v = kiran_world_set_speed(world, 0.0, err);
+    assert(days(0.5, 1) == 1 && at(0, 10.0, 0.0, 0.0) == 1, "as the whole world can");
+    t, v = kiran_world_set_speed(world, 1.0, err);
+    # What is no orbit.
+    var wrong = 0;
+    body(0).eccentricity = 1.0;
+    wrong = wrong + days(0.1, 1);
+    body(0).eccentricity = -0.1;
+    wrong = wrong + days(0.1, 1);
+    body(0).eccentricity = F64_NAN;
+    wrong = wrong + days(0.1, 1);
+    body(0).eccentricity = 0.0;
+    body(0).semi_major_axis = 0.0;
+    wrong = wrong + days(0.1, 1);
+    body(0).semi_major_axis = F64_INFINITY;
+    wrong = wrong + days(0.1, 1);
+    body(0).semi_major_axis = 10.0;
+    body(0).inclination = F64_NAN;
+    wrong = wrong + days(0.1, 1);
+    body(0).inclination = 0.0;
+    body(0).true_anomaly = F64_NAN;
+    wrong = wrong + days(0.1, 1);
+    assert(wrong == 0 && at(0, 10.0, 0.0, 0.0) == 1, "what is no orbit leaves it where it is");
+    body(0).true_anomaly = 0.0;
+    kiran_remove<KiranTransform>(world, root(0), _kiran_as<KiranTransform>(0));
+    assert(days(0.5, 1) == 1 && body(0).true_anomaly > 1.0, "one without a place still has its time");
+}
+
+# Levels.
+fn test_level() {
+    test_group("in a level");
+    assert(begins(ONE) == 1 && becomes(ONE) == 1 && str_eq_cstr(body(0).name, "Moon") == 1, "as it was");
+    days(f32_to(27.3) / 2.0, 1);
+    assert(becomes("[[entities]]\nname = \"Moon\"\nposition = [-40, 0, 0]\norbit = { radius = 40, period = 27.3, "
+        + "at = 180 }\n") == 1, "or as it is by now");
+    var text = "[[entities]]\nname = \"A\"\nposition = [6, 0, 0]\norbit = { radius = 8, period = 3, eccentricity = "
+        + "0.25, "
+        + "inclination = 12.5 }\n";
+    assert(spawns(text) == 1 && becomes(text) == 1, "an ellipse that is tilted");
+    assert(update("[[entities]]\nname = \"A\"\n") == 1 && body(0) == 0
+      && becomes("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n") == 1, "or none any more");
+}
+
+# Without memory, and without a beginning.
+fn test_memory() {
+    test_group("without memory");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var x, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_orbits_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 0, "a world");
+    var s: *KiranSceneDef = load(ONE);
+    var right = 1;
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & anew();
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Err) { right = right & (kiran_entity_count(world) == 0); }
+    }
+    assert(right == 1 && t == Ok && failed > 3, "a level");
+    kiran_scene_free(s);
+    assert(saves_or_not() > 3, "and saved");
+    var x, w = kiran_world_new(err);
+    t, v = kiran_orbits_step(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "or one that hasn't begun with it");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+    var live = 0;
+    fl_poison_enable();
+    for (var k = 0; k < 4; k += 1) {
+        right = right & spawns(ONE);
+        days(1.0, 3);
+        if (k == 1) { live = fl_live_count(); }
+    }
+    assert(right == 1 && fl_live_count() == live && live > 0, "nothing is left behind");
+    fl_poison_disable();
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_circle();
+    test_ellipse();
+    test_tilt();
+    test_masses();
+    test_changes();
+    test_level();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

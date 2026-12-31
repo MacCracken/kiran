@@ -1,0 +1,206 @@
+# chance.tcyr — numbers that are drawn: spread as they are said to be, the same ones for the same seed on every target,
+# and as pramana draws them.
+
+var err: *KiranError = 0;
+var one: f64[1];
+
+# Draws once.
+fn draw(s: *KiranStochasticSource): f64 {
+    var t, v = kiran_stochastic_draw(s, &one, err);
+    if (t == Err) { return F64_NAN; }
+    return one[0];
+}
+# One that is spread like this, with a seed.
+fn source(s: *KiranStochasticSource, of: cstring, a: f64, b: f64, seed): i64 {
+    var right = _kiran_stochastic_init(s, of, a, b);
+    s.seed = seed;
+    return right;
+}
+# The mean and the variance of so many draws, into `out`.
+fn spread(s: *KiranStochasticSource, many, out: *f64): i64 {
+    var sum: f64 = 0.0;
+    var squares: f64 = 0.0;
+    for (var k = 0; k < many; k += 1) {
+        var x: f64 = draw(s);
+        sum = sum + x;
+        squares = squares + x * x;
+    }
+    out[0] = sum / f64_from(many);
+    out[1] = squares / f64_from(many) - out[0] * out[0];
+    return 0;
+}
+# Whether two numbers are no further from each other.
+fn near(a: f64, b: f64, by: f64): i64 { return f64_abs(a - b) < by; }
+
+# How they are spread.
+fn test_spread() {
+    test_group("how they are spread");
+    var s: KiranStochasticSource;
+    var m: f64[2];
+    source(&s, "uniform", 10.0, 20.0, 1);
+    spread(&s, 100000, &m);
+    assert(near(m[0], 15.0, 0.05) == 1 && near(m[1], 100.0 / 12.0, 0.1) == 1, "uniform: each as likely");
+    var tens: i64[10];
+    for (var k = 0; k < 10; k += 1) { tens[k] = 0; }
+    var right = 1;
+    for (var k = 0; k < 100000; k += 1) {
+        var x: f64 = draw(&s);
+        right = right & (x >= 10.0) & (x < 20.0);
+        var i = f64_to(x - 10.0);
+        tens[i] = tens[i] + 1;
+    }
+    for (var k = 0; k < 10; k += 1) { right = right & (tens[k] > 9600) & (tens[k] < 10400); }
+    assert(right == 1, "and none outside");
+    source(&s, "normal", 100.0, 15.0, 2);
+    spread(&s, 100000, &m);
+    assert(near(m[0], 100.0, 0.2) == 1 && near(m[1], 225.0, 4.0) == 1, "normal: around its mean");
+    var inside = 0;
+    for (var k = 0; k < 100000; k += 1) { inside = inside + near(draw(&s), 100.0, 15.0); }
+    assert(inside > 67700 && inside < 68800, "68 of a hundred not further than its deviation");
+    source(&s, "poisson", 3.0, 0.0, 3);
+    spread(&s, 100000, &m);
+    assert(near(m[0], 3.0, 0.03) == 1 && near(m[1], 3.0, 0.1) == 1, "poisson: so many on average");
+    right = 1;
+    for (var k = 0; k < 1000; k += 1) {
+        var x: f64 = draw(&s);
+        right = right & (x >= 0.0) & (x == f64_floor(x));
+    }
+    assert(right == 1, "and whole ones");
+    source(&s, "Poisson", 500.0, 0.0, 4);
+    spread(&s, 20000, &m);
+    assert(near(m[0], 500.0, 1.0) == 1 && near(m[1], 500.0, 25.0) == 1, "also of many, and in any letters");
+}
+
+# Seeds.
+fn test_seeds() {
+    test_group("seeds");
+    var a: KiranStochasticSource;
+    var b: KiranStochasticSource;
+    source(&a, "uniform", 0.0, 1.0, 42);
+    source(&b, "uniform", 0.0, 1.0, 42);
+    var right = 1;
+    for (var k = 0; k < 100; k += 1) { right = right & (draw(&a) == draw(&b)); }
+    assert(right == 1 && a.last_sample == b.last_sample && a.last_sample == one[0], "the same seed gives the same row");
+    # As pramana draws them.
+    var rng: PmnSimpleRng;
+    var d: PmnNormal;
+    PmnSimpleRng_new(&rng, _kiran_chance_row(5));
+    var bad = PmnNormal_new(&d, 2.0, 3.0);
+    source(&a, "normal", 2.0, 3.0, 5);
+    for (var k = 0; k < 100; k += 1) { right = right & (draw(&a) == d.sample(&rng)); }
+    assert(right == 1 && bad == PMN_ERR_NONE, "which is pramana's");
+    # Of seeds that are next to each other half of the first numbers are in the upper half, and neighbours don't go
+    # along.
+    var upper = 0;
+    var along = 0;
+    var last: f64 = 0.0;
+    for (var k = 0; k < 10000; k += 1) {
+        source(&a, "uniform", 0.0, 1.0, k);
+        var x: f64 = draw(&a);
+        kiran_stochastic_drop(&a);
+        upper = upper + (x >= 0.5);
+        along = along + ((x >= 0.5) == (last >= 0.5));
+        last = x;
+    }
+    assert(upper > 4800 && upper < 5200 && along > 4800 && along < 5200, "seeds next to each other are strangers");
+    assert_eq(_kiran_chance_row(0), 0xE220A8397B1DCDAF, "as SplitMix64 has it for 0");
+    assert_eq(_kiran_chance_row(0 - 0x9E3779B97F4A7C15), 1, "and no row stands still");
+}
+
+# In a world.
+fn test_world() {
+    test_group("in a world");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    var x, f = kiran_spawn(world, err);
+    var s: KiranStochasticSource;
+    var right = source(&s, "uniform", 0.0, 1.0, 0);
+    var y, v = kiran_set(world, e, &s, err);
+    y, v = kiran_chance_draw(world, e, &one, err);
+    assert(y == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "not before it has a seed");
+    y, v = kiran_chance_start(world, 7, err);
+    right = right & (y == Ok);
+    y, v = kiran_chance_draw(world, f, &one, err);
+    assert(right == 1 && y == Err && v == KIRAN_ERR_COMPONENT_NOT_FOUND, "nor for somebody without a source");
+    right = source(&s, "uniform", 0.0, 1.0, 0);
+    y, v = kiran_set(world, f, &s, err);
+    y, v = kiran_chance_draw(world, e, &one, err);
+    var first: f64 = one[0];
+    y, v = kiran_chance_draw(world, f, &one, err);
+    var second: f64 = one[0];
+    assert(right == 1 && first != second && kiran_get<KiranStochasticSource>(world, e).last_sample == first,
+      "each has a row of its own");
+    # What one draws changes nothing for the other, and the same seed gives the same game.
+    var third: f64[2];
+    for (var k = 0; k < 2; k += 1) {
+        var p, again = kiran_world_new(err);
+        var other: *KiranWorld = _kiran_as<KiranWorld>(again);
+        var g = 0;
+        var h = 0;
+        p, g = kiran_spawn(other, err);
+        p, h = kiran_spawn(other, err);
+        p, v = kiran_chance_start(other, 7 + k, err);
+        source(&s, "uniform", 0.0, 1.0, 0);
+        p, v = kiran_set(other, h, &s, err);
+        p, v = kiran_chance_draw(other, h, &one, err);
+        third[k] = one[0];
+        kiran_world_free(other);
+    }
+    assert(third[0] == second && third[1] != second, "by the seed of the world, whoever draws first");
+    kiran_get<KiranStochasticSource>(world, e).active = false;
+    y, v = kiran_chance_draw(world, e, &one, err);
+    assert(y == Ok && one[0] == first, "one that isn't active gives the last one again");
+    kiran_world_free(world);
+    x, w = kiran_world_new(err);
+    fl_fail_after(0);
+    y, v = kiran_chance_start(_kiran_as<KiranWorld>(w), 1, err);
+    fl_fail_after(-1);
+    assert(y == Err && v == KIRAN_ERR_OUT_OF_MEMORY, "and none without memory");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# What can't be drawn, and what is always the same. Whether it says this of a spread, and leaves the last number.
+fn says(of: cstring, a: f64, b: f64, text: cstring): i64 {
+    var s: KiranStochasticSource;
+    source(&s, of, a, b, 1);
+    s.last_sample = 9.0;
+    var t, v = kiran_stochastic_draw(&s, &one, err);
+    var right = t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && s.last_sample == 9.0 && s.active;
+    right = right && str_eq_cstr(str_from(kiran_error_text(err)), text) == 1;
+    kiran_stochastic_drop(&s);
+    return right;
+}
+# See says.
+fn test_wrong() {
+    test_group("what can't be drawn");
+    assert(says("uniform", 2.0, 1.0, "uniform goes from a number to a greater one") == 1, "from much to little");
+    assert(says("uniform", F64_NAN, F64_NAN, "uniform goes from a number to a greater one") == 1, "nonsense");
+    assert(says("normal", 0.0, -1.0, "normal has a mean, and a standard deviation of 0 or more") == 1,
+      "less than no spread");
+    assert(says("poisson", -1.0, 0.0, "poisson has an average of 0 or more") == 1, "less than nothing on average");
+    assert(says("dice", 1.0, 6.0, "chance is uniform, normal or poisson, and not dice") == 1,
+      "what kiran doesn't know");
+    var s: KiranStochasticSource;
+    source(&s, "uniform", 3.0, 3.0, 1);
+    var x: f64 = draw(&s);
+    source(&s, "normal", 4.0, 0.0, 1);
+    var y: f64 = draw(&s);
+    source(&s, "poisson", 0.0, 0.0, 1);
+    assert(x == 3.0 && y == 4.0 && draw(&s) == 0.0, "a spread of nothing is always the same");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_spread();
+    test_seeds();
+    test_world();
+    test_wrong();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

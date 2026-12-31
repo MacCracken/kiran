@@ -1,0 +1,230 @@
+# heard.tcyr — weather that is heard: rain and wind as strong as they are where the ears are, thunder as long after its
+# lightning as it is away, and less of all that inside a house.
+
+include "tests/levels.cyr"
+
+var audio: *KiranAudio = 0;
+var out: *f32 = 0;
+const RATE = 22050;
+const FRAMES = 11264;                                      # 11 blocks: half a second
+
+# A world whose weather is heard, by somebody at its middle.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_weather_start(w, err);
+    var right = t == Ok;
+    t, v = kiran_audio_hear_weather(w, err);
+    right = right & (t == Err);                            # there is no sound yet
+    t, v = kiran_audio_start(w, RATE, err);
+    right = right & (t == Ok);
+    t, v = kiran_audio_hear_weather(w, err);
+    right = right & (t == Err);
+    t, v = kiran_audio_make_sounds(w, err);
+    right = right & (t == Ok);
+    t, v = kiran_acoustics_start(w, err);
+    right = right & (t == Ok);
+    t, v = kiran_audio_hear_weather(w, err);
+    right = right & (t == Ok);
+    audio = kiran_resource_mut<KiranAudio>(w);
+    var buses: KiranMixBusVolumes;
+    kiran_bus_init(&buses);
+    buses.volumes[KIRAN_BUS_AMBIENT] = 1.0;
+    t, v = kiran_set_resource(w, &buses, err);
+    kiran_resource_mut<KiranClimates>(w).changes_in = 0.0;
+    return right & (t == Ok);
+}
+# The climate of the first entity.
+fn climate(): *KiranWeatherZone { return kiran_get<KiranWeatherZone>(world, root(0)); }
+# Makes half a second, after a run of the weather. Returns how many sounds are heard.
+fn go(): i64 {
+    var t, v = kiran_weather_run(world, 0.0, err);
+    var u, n = kiran_audio_render(world, out, FRAMES, err);
+    if (t == Err || u == Err) { return -1; }
+    return n;
+}
+# How loud that was on the left: the mean of the squares, and its root.
+fn loud(): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < FRAMES; i += 1) { sum = sum + f32_to(out[2 * i]) * f32_to(out[2 * i]); }
+    return f64_sqrt(sum / f64_from(FRAMES));
+}
+# The same after it has settled.
+fn settled(): f64 {
+    go();
+    go();
+    return loud();
+}
+const EARS = "[[entities]]\nname = \"Ears\"\nposition = [0, 0, 0]\n";
+# A world with this climate and somebody who hears it.
+fn hears(text: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Sky\"\n");
+    str_builder_add_cstr(sb, text);
+    str_builder_add_cstr(sb, "\n");
+    str_builder_add_cstr(sb, EARS);
+    var right = spawns(str_cstr(str_builder_build(sb)));
+    var l: KiranAudioListener;
+    memset(&l, 0, sizeof(KiranAudioListener));
+    var t, v = kiran_set(world, root(1), &l, err);
+    return right == 1 && t == Ok;
+}
+
+# How strong it sounds.
+fn test_strength() {
+    test_group("how strong it sounds");
+    assert(_kiran_weather_rains(0.0) == 0.0 && _kiran_weather_rains(F64_NAN) == 0.0 && _kiran_weather_rains(2.5) == 0.25
+      && _kiran_weather_rains(10.0) == 0.5 && _kiran_weather_rains(50.0) == 0.75 && _kiran_weather_rains(100.0) == 1.0
+      && _kiran_weather_rains(900.0) == 1.0, "rain by the steps of the WMO");
+    var last: f64 = 0.0;
+    var right = 1;
+    for (var k = 1; k < 1100; k += 1) {
+        var now: f64 = _kiran_weather_rains(f64_from(k) * 0.1);
+        right = right & (now >= last) & (now - last < 0.011);
+        last = now;
+    }
+    assert(right == 1, "without a jump");
+    var wind: f64[3];
+    wind[0] = 3.0;
+    wind[1] = 0.0;
+    wind[2] = -4.0;
+    assert(_kiran_weather_howls(&wind) == 0.2, "wind by its speed");
+    wind[0] = 300.0;
+    assert(_kiran_weather_howls(&wind) == 1.0, "up to a storm");
+}
+
+# Rain and wind.
+fn test_heard() {
+    test_group("rain and wind");
+    assert(hears("climate = { condition = \"rain\" }") == 1 && settled() > 0.0001 && audio.heard == 1, "rain is heard");
+    var rain: f64 = loud();
+    climate().falls = 40.0;
+    assert(settled() > 1.5 * rain && _kiran_voice(vec_get(audio.voices, 0)).strength == 3, "the more the louder");
+    climate().condition = KIRAN_WEATHER_SNOW;
+    settled();
+    assert(settled() == 0.0 && audio.heard == 0, "snow isn't");
+    climate().wind_speed = 10.0;
+    assert(settled() > 0.0001 && audio.heard == 1, "wind is");
+    var wind: f64 = loud();
+    climate().wind_speed = 24.0;
+    assert(settled() > 1.5 * wind, "the faster the louder");
+    climate().condition = KIRAN_WEATHER_RAIN;
+    settled();
+    assert(audio.heard == 2, "both together");
+    # As far as the climate goes.
+    climate().wind_speed = 0.0;
+    climate().falls = 0.0;
+    climate().reach = 100.0;
+    settled();
+    settled();
+    var near: f64 = settled();
+    kiran_transform_move(kiran_get<KiranTransform>(world, root(1)), 90.0, 0.0, 0.0);
+    settled();
+    var edge: f64 = settled();
+    kiran_transform_move(kiran_get<KiranTransform>(world, root(1)), 200.0, 0.0, 0.0);
+    settled();
+    assert(near > edge && edge > 0.0 && settled() == 0.0 && audio.heard == 0, "less at its edge, and nothing outside");
+}
+
+# Thunder.
+fn test_thunder() {
+    test_group("thunder");
+    hears("climate = { condition = \"thunderstorm\", falls = 0.001 }");
+    go();
+    audio.master_volume = 1.0;
+    var quiet: f64 = settled();
+    # One a kilometre away: three seconds later.
+    _kiran_weather_thunders(world, root(0), 1000.0);
+    go();
+    go();
+    var before: f64 = loud();
+    var after: f64 = 0.0;
+    for (var k = 0; k < 8; k += 1) {
+        go();
+        after = f64_max(after, loud());
+    }
+    assert(before < 2.0 * quiet && after > 5.0 * quiet, "comes after its lightning");
+    # With the volume turned down it is as much less loud.
+    var last = vec_len(audio.tails);
+    _kiran_weather_thunders(world, root(0), 1000.0);
+    var full: f64 = _kiran_voice(vec_get(audio.tails, last)).loud;
+    audio.master_volume = 0.5;
+    _kiran_weather_thunders(world, root(0), 1000.0);
+    assert(full == 1.0 && _kiran_voice(vec_get(audio.tails, last + 1)).loud == 0.5, "as loud as the game has it");
+    audio.master_volume = 1.0;
+    kiran_bus_set(kiran_resource_mut<KiranMixBusVolumes>(world), KIRAN_BUS_AMBIENT, 0.25);
+    _kiran_weather_thunders(world, root(0), 1000.0);
+    var one: *KiranVoice = _kiran_voice(vec_get(audio.tails, last + 2));
+    assert(one.loud == 0.25 && one.flat == 1, "by the bus for what is all around");
+    kiran_bus_set(kiran_resource_mut<KiranMixBusVolumes>(world), KIRAN_BUS_AMBIENT, 1.0);
+    var t, v = kiran_weather_run(world, 60.0, err);
+    var n = kiran_drain<KiranLightning>(kiran_resource_mut<KiranEvents>(world));
+    assert(n > 0 && vec_len(audio.tails) >= n, "each has one");
+    climate().reach = 50.0;
+    kiran_transform_move(kiran_get<KiranTransform>(world, root(1)), 500.0, 0.0, 0.0);
+    n = vec_len(audio.tails);
+    _kiran_weather_thunders(world, root(0), 1000.0);
+    assert(vec_len(audio.tails) == n, "but not where there is no storm");
+    var x, w = kiran_world_new(err);
+    t, v = kiran_audio_hear_weather(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND
+      && _kiran_weather_thunders(_kiran_as<KiranWorld>(w), 0, 500.0) == 0, "nor in a world without weather");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# Inside.
+fn test_inside() {
+    test_group("in a house");
+    hears("climate = { condition = \"rain\" }");
+    settled();
+    var outside: f64 = settled();
+    spawns("[[entities]]\nname = \"Sky\"\nclimate = { condition = \"rain\" }\n"
+      + "room = { size = [6, 3, 6], of = \"concrete\" }\n[[entities]]\nname = \"Ears\"\nposition = [0, 0, 0]\n");
+    var l: KiranAudioListener;
+    memset(&l, 0, sizeof(KiranAudioListener));
+    var t, v = kiran_set(world, root(1), &l, err);
+    settled();
+    var inside: f64 = settled();
+    assert(outside > 0.0001 && inside < 0.3 * outside, "one hears little of the rain");
+}
+
+# What stays behind.
+fn test_memory() {
+    test_group("nothing left behind");
+    fl_poison_enable();
+    var live = 0;
+    var right = 1;
+    for (var k = 0; k < 4; k += 1) {
+        right = right & hears("climate = { condition = \"thunderstorm\", wind = [9, 0, 0] }");
+        go();
+        var t, v = kiran_weather_run(world, 60.0, err);
+        go();
+        if (k == 1) { live = fl_live_count(); }
+    }
+    assert(right == 1 && fl_live_count() == live && live > 0, "by a storm");
+    fl_poison_disable();
+    hears("climate = { condition = \"rain\", wind = [9, 0, 0] }");
+    var t, v = kiran_weather_run(world, 0.0, err);
+    fl_fail_after(0);
+    _kiran_weather_thunders(world, root(0), 1000.0);
+    var u, n = kiran_audio_render(world, out, 1024, err);
+    fl_fail_after(-1);
+    assert(vec_len(audio.tails) == 0 && n == 0, "without memory it is silent");
+    go();
+    assert(settled() > 0.0001 && audio.heard == 2, "until there is some");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    out = _kiran_floats_of(alloc(8 * FRAMES));
+    test_strength();
+    test_heard();
+    test_thunder();
+    test_inside();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

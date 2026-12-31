@@ -1,5 +1,6 @@
-# consumer_dynamics.cyr — a program that takes all that is needed for heat, for what breaks and for wings: hisab, the core,
-# impetus and the bundle for physics in 3D, ushma, dravya and pavan, and the five bundles for these. See consumer.cyr.
+# consumer_dynamics.cyr — a program that takes all that is needed for heat, for what breaks and for wings: hisab, the
+# core, impetus and the bundle for physics in 3D, ushma, dravya and pavan, and the five bundles for these; and for the
+# wind badal and the bundles for weather. See consumer.cyr.
 
 include "lib/hisab.cyr"
 include "lib/kiran.cyr"
@@ -13,6 +14,11 @@ include "lib/dravya.cyr"
 include "lib/kiran-wear.cyr"
 include "lib/pavan.cyr"
 include "lib/kiran-wings.cyr"
+include "lib/kiran-astronomy.cyr"
+include "lib/badal.cyr"
+include "lib/kiran-weather.cyr"
+include "lib/kiran-weather-wings.cyr"
+include "lib/kiran-weather-bodies.cyr"
 
 # Ends with 0 when a glass falls from a table and breaks, ice in a hot pan melts, and a kite climbs in the wind.
 fn main(): i64 {
@@ -30,16 +36,24 @@ fn main(): i64 {
     t, v = kiran_wear_start(world, &err);
     if (t == Err) { return 3; }
     t, v = kiran_wings_start(world, &err);
-    if (t == Err || kiran_wings_wind(world, 0.0, 0.0, 9.0) == 0) { return 4; }
+    if (t == Err) { return 4; }
+    t, v = kiran_weather_start(world, &err);
+    t, v = kiran_wings_by_weather(world, &err);
+    if (t == Err) { return 4; }
+    t, v = kiran_physics_by_weather(world, &err);
+    if (t == Err) { return 4; }
     var text = "# TOML\nname = \"Kitchen\"\n[[entities]]\nname = \"Floor\"\nposition = [0, -1, 0]\n"
         + "breaks = { of = \"concrete\" }\n"
         + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [20, 1, 20] } }\n"
         + "[[entities]]\nname = \"Glass\"\nposition = [0, 1.2, 0]\nbreaks = { of = \"glass\", strength = 10 }\n"
         + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.05 } }\n"
-        + "[[entities]]\nname = \"Pan\"\nposition = [5, 0.1, 0]\nheat = { of = \"iron\", mass = 2, temperature = 300 }\n"
+        + "[[entities]]\nname = \"Pan\"\nposition = [5, 0.1, 0]\nheat = { of = \"iron\", mass = 2, temperature = 300 "
+        + "}\n"
         + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [0.2, 0.05, 0.2] } }\n"
-        + "[[entities]]\nname = \"Ice\"\nposition = [5, 0.2, 0]\nheat = { of = \"water\", mass = 0.02, temperature = -5 }\n"
+        + "[[entities]]\nname = \"Ice\"\nposition = [5, 0.2, 0]\nheat = { of = \"water\", mass = 0.02, temperature = "
+        + "-5 }\n"
         + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [0.02, 0.02, 0.02] } }\n"
+        + "[[entities]]\nname = \"Wind\"\nposition = [-9, 3, 0]\nclimate = { wind = [0, 0, 9], reach = 100 }\n"
         + "[[entities]]\nname = \"Kite\"\nposition = [-9, 3, 0]\nwing = { area = 1.5, angle = 12 }\n"
         + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [0.5, 0.2, 0.5] } }\n";
     var scene = 0;
@@ -53,6 +67,8 @@ fn main(): i64 {
     var high: f64 = 0.0;
     var bus: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
     for (var i = 0; i < 300; i += 1) {
+        t, v = kiran_weather_run(world, 1.0 / 60.0, &err);
+        if (t == Err) { return 7; }
         t, v = kiran_physics_step(world, &err);
         if (t == Err) { return 7; }
         # Heat may take longer steps: here a second goes by in each.
@@ -64,7 +80,7 @@ fn main(): i64 {
         for (var k = kiran_drain<KiranPhaseChange>(bus) - 1; k >= 0; k -= 1) {
             melted = melted + (kiran_drained<KiranPhaseChange>(bus, k).entity == vec_get(roots, 3));
         }
-        var at: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, vec_get(roots, 4));
+        var at: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, vec_get(roots, 5));
         if (at.position[1] > high) { high = at.position[1]; }
     }
     if (broken != 1) { return 9; }

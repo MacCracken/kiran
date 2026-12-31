@@ -64,7 +64,7 @@ part_hygiene() {
     named "lib.audio lib.voice lib.ai lib.ai-voice" tests/ai_voice
     named "lib.physics-3d" tests/physics_3d
     named "lib.physics-3d lib.audio lib.acoustics" tests/answers_3d.cyr
-    named "lib.physics-3d lib.dynamics lib.heat lib.wear lib.wings" tests/answers_dynamics.cyr
+    named "lib.physics-3d lib.dynamics lib.heat lib.wear lib.wings lib.astronomy lib.weather lib.weather-bodies" tests/answers_dynamics.cyr
     named "lib.dynamics" tests/dynamics tests/dynamics_logging
     named "lib.dynamics lib.heat" tests/heat
     named "lib.physics lib.dynamics lib.heat lib.heat-bodies" tests/heat_bodies
@@ -81,6 +81,17 @@ part_hygiene() {
     named "lib.biology lib.plants" tests/plants
     named "lib.chemistry" tests/chemistry
     named "lib.chemistry lib.decays" tests/decays
+    named "lib.astronomy lib.orbits lib.weather lib.biology lib.weather-plants" tests/answers_astronomy.cyr
+    named "lib.astronomy" tests/astronomy
+    named "lib.astronomy lib.orbits" tests/orbits
+    named "lib.astronomy lib.weather" tests/weather
+    named "lib.astronomy lib.weather lib.dynamics lib.heat lib.weather-heat" tests/weather_heat
+    named "lib.astronomy lib.weather lib.biology lib.plants lib.weather-plants" tests/weather_plants
+    named "lib.physics lib.astronomy lib.weather lib.weather-bodies" tests/weather_bodies
+    named "lib.physics-3d lib.dynamics lib.wings lib.astronomy lib.weather lib.weather-wings lib.weather-bodies" tests/weather_wings
+    named "lib.audio lib.audio-made lib.acoustics lib.astronomy lib.weather lib.weather-audio" tests/weather_sound
+    named "lib.lore" tests/lore
+    named "lib.lore lib.chance" tests/chance
     named "lib.fluids" tests/fluids
     named "lib.physics lib.fluids lib.fluid-bodies" tests/fluid_bodies
     named "lib.physics-3d lib.fluids lib.fluid-bodies" tests/fluid_bodies_3d
@@ -127,7 +138,7 @@ part_oracle() {
 # What runs scripts on Windows.
 WASMTIME_EXE=${WASMTIME_EXE:-build/tools/wasmtime.exe}
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach-wasm.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach-wasm.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr lib/falak.cyr lib/badal.cyr lib/pramana.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -169,6 +180,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_dynamics "a glass breaks, ice melts and a kite climbs" "$@"
     beside consumer_behavior "a deer runs, and a guard is snappy" "$@"
     beside consumer_biology "a tree blooms, and somebody is out of breath" "$@"
+    beside consumer_astronomy "a moon has gone round, and a leaf is blown away" "$@"
     beside consumer_net "two programs agree" "pair $1" "$2, \"args\"" "${@:3}"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
@@ -240,7 +252,7 @@ part_bench() {
 part_truth() {
     local p on="x86_64" all
     # TRUTH has one of them alone, for a planted fault that no other one can see.
-    read -ra all <<< "${TRUTH:-answers answers_3d answers_dynamics answers_behavior answers_biology answers_models}"
+    read -ra all <<< "${TRUTH:-answers answers_3d answers_dynamics answers_behavior answers_biology answers_astronomy answers_models}"
     for p in "${all[@]}"; do truth "$p"; done
     # The same calls on the other targets: every character of the answers is the same.
     if have qemu-aarch64; then for p in "${all[@]}"; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi

@@ -10,14 +10,13 @@
 
 ## Hand-over
 
-Written on 2026-12-31, after phase 10.3, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-31, after phase 10.4, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **M0 to M9 and 10.1 to 10.3 are done**, each with its commit. All gates pass. Nothing is half finished.
-- **The dependencies are repaired**, as far as kiran had anything to object to: 25 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in four changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md). sankhya 3.5.1 and itihas 2.7.2 come with 10.4.
-- **Next, 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` fit into one program with sankhya 3.5.1 and itihas 2.7.2 (L9, L67), with itihas before sankhya. The world has a date and a place already, `kiran_world_set_date`.
-- **Then M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate.
+- **M0 to M10 are done**, each phase with its commit. All gates pass. Nothing is half finished.
+- **The dependencies are repaired**, as far as kiran had anything to object to: 25 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in four changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
+- **Next, M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate; the hardening pass; and 2.0.0 on the maintainer's word. Its questions first, all together.
 
 ### How the maintainer wants it
 
@@ -33,7 +32,7 @@ Written on 2026-12-31, after phase 10.3, for whoever goes on. Read CLAUDE.md, th
 
 ### How a phase goes
 
-1. Read the module in `rust-old/`, what the ledger has open (`python3 scripts/ledger.py --open 10.3`), and the libraries. Ask what is open.
+1. Read the module in `rust-old/`, what the ledger has open (`python3 scripts/ledger.py --open 11.1`), and the libraries. Ask what is open.
 2. The references first, in `scripts/oracle/` (`refs.py`, `second.cpp`, `cross.py`, `sweep.py`, `faults.py`), then the code, then its answers in `tests/answers*.cyr`. In this phase that caught what no test would have.
 3. Suites, a fuzzer for whatever takes anything from outside, benchmarks, and a program that takes the bundles (`tests/consumer_*.cyr`), which `scripts/gates.sh` names.
 4. Small mistakes on purpose: `scripts/mutants.py --part 0/5 src/x.cyr=folder/suite`. A look at each that nobody noticed.
@@ -134,6 +133,10 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 61 | When is it winter, if a game says nothing? (10.3) | 2026-12-30: the world begins on the first day of spring at 45° north; `kiran_world_set_date(world, day, latitude)` sets another day and place |
 | 62 | In which words does a level say a plant of its own? (10.3) | 2026-12-30: `grows_to` in m, and `grown_after`, the years to 95 % of it, winters included. The three species keep vanaspati's numbers, and its quick oak is filed there |
 | 63 | Do levels get words for germs, radioactive stones and runners? (10.3) | 2026-12-30: yes: `germs = { species, count, most, doubles_after }`, `decays = { isotope, activity }` and `runner = { mass }`, with times in hours |
+| 64 | How does a level describe an orbit? (10.4) | 2026-12-31: by what one sees: `orbit = { radius = 40, period = 27.3 }`, in m around the entity that it hangs on, and in days of the world. Its shape and its tilt can be left out |
+| 65 | Where does weather apply? (10.4) | 2026-12-31: everywhere, or within a reach: `climate = { condition = "rain", temperature = 8, wind = [4, 0, 1], reach = 200 }`. The innermost one wins, and fades at its edge |
+| 66 | Who changes the weather? (10.4) | 2026-12-31: the level and the game. What they change goes over in hours, and the temperature follows the time of day and the season by itself |
+| 67 | What does weather do by itself? (10.4) | 2026-12-31: it warms, cools and pushes things, it is heard, rain waters plants, and the sun crosses the sky and is dimmed by clouds, unless a level fixes the sun |
 
 ## Port progress
 
@@ -180,7 +183,24 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **10.1 Dynamics** | done 2026-12-30 |
 | **10.2 Behavior** | done 2026-12-30 |
 | **10.3 Biology and chemistry** | done 2026-12-31 |
-| 10.4, M11 | — |
+| **10.4 Astronomy and world** | done 2026-12-31 |
+| M11 | — |
+
+### Phase 10.4, 2026-12-31
+
+Planets that go round, weather that is felt and heard, and chance that draws numbers: `kiran-astronomy`, `kiran-orbits` on falak, `kiran-weather` on badal with five small bundles behind it, `kiran-lore`, and `kiran-chance` on pramana ([ADR 028](../adr/028-planets-weather-and-chance.md), [guide](../guides/sky-and-weather.md)). Four questions were asked at its beginning (rows 64 to 67). It completes M10.
+
+- **The components** (`astronomy.cyr`, `lore.cyr`): 1.1.0's four, with their JSON.
+- **Orbits** (`orbits.cyr`): falak solves Kepler's equation, and three steps of Newton's rule bring that to every digit. An ellipse of any shape is right, also after 10^16 rounds at once.
+- **The sun** (`sky.cyr`): by the date, the hour and the latitude of the world. A renderer asks the core's `KiranSky` for the place of its camera.
+- **Weather** (`weather.cyr`): climates that blend into each other in time and in space, warmer by day and in summer; and what it does, in one module each for heat, wings, bodies, plants and sound.
+- **Chance** (`chance.cyr`): a row for each source, by the seed of the world.
+- **My own steps**, told to the maintainer: a change takes two hours of the world; the temperature in a level is the mean of a day and its night; wind pushes only bodies whose mass is said; the north is where -z points; a sun in a level fixes it; rain wets soil, and nothing dries it by itself; `clouds`, `humidity`, `pressure` and `falls` in `climate`, and `eccentricity`, `inclination` and `at` in `orbit`.
+- **What moved**: sines of turns, powers and π into `wide.cyr`, where wings, plants and turned bodies had their own; where somebody is, from the bundle for sound into the core; and degrees Celsius from that for heat.
+- **The oracle**: twelve new references by two methods, 143 now. One with exact points of an orbit never came to an end, as each step asked the one before for more digits; angles are halved on their bounds now, and all of the oracle got faster by it.
+- **Tests**: 148 suites with 6,822 checks, with all 15 Rust tests of this phase, and one more fuzzer, 39 now. 393 small mistakes on purpose in a quarter of the new code: 132 don't compile, 186 were noticed at once, and of the other 75 some twenty are tested now; the rest change nothing that can be seen, or only what no memory would do.
+- **Speed**: a frame for ten climates takes 0.15 ms, a hundred planets on circles 1.7 and on ellipses 3.6, asking for the weather somewhere 10 µs, and a draw from chance 0.2 to 0.5 µs: the least of several runs, on a machine with much else to do, where a climate also took twice as long.
+- **Not done**: one doesn't see rain, snow, fog or lightning; nobody has listened to a storm; and the sky was looked at in numbers only, not on a screen.
 
 ### Repaired dependencies, 2026-12-31
 
@@ -717,7 +737,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-137 suites with 6,524 checks, the answers to the oracle, 38 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+148 suites with 6,822 checks, the answers to the oracle, 39 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -732,6 +752,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **hoosh** 3.0.7 (its client) for language models
 - **ushma** 2.1.1, **dravya** 2.2.1 and **pavan** 2.1.1 for heat, blows and wings
 - **vanaspati** 2.2.1 for plants, and **tanmatra** 2.2.0 for stones that decay
+- **falak** 2.1.1 for orbits, **badal** 2.2.0 for the sun and the weather, and **pramana** 2.0.3 for chance
 - **bhava** 3.2.0 (its bundle in f64), **jantu** 2.2.0 and **mastishk** 2.1.0 for feelings, drives and brains
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 

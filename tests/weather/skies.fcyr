@@ -1,0 +1,185 @@
+# skies.fcyr — random climates that come, go, move and change, with numbers that are now and then none, asked for at
+# random places. What must hold: every number of the weather is one that there can be, and lies between the least and
+# the most of all climates and of the standard atmosphere; a day never leaves its season; two worlds that begin the same
+# go on the same to the last bit, in one run as in parts; events tell each change once; and no memory is left behind.
+
+var err: *KiranError = 0;
+var wrong = 0;                                             # how often a number was none, or out of its limits
+var apart = 0;                                             # how often two worlds weren't the same
+var untold = 0;                                            # how often the events told something else
+var felt = 0;                                              # how often a climate was felt in part
+var flashes = 0;                                           # how much lightning there was
+var changed = 0;                                           # and how many changes
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from low to high, and now and then none, or a mad one.
+fn some(low: f64, high: f64): f64 {
+    match below(120) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return -1.0; }
+        3 => { return 0.0; }
+        4 => { return 1000000000000000000000000000000.0; }
+        _ => { }
+    }
+    return low + (high - low) * f64_from(below(1000001)) / 1000000.0;
+}
+# A climate.
+fn some_zone(z: *KiranWeatherZone): i64 {
+    z.temperature = some(220.0, 320.0);
+    z.pressure = some(90000.0, 105000.0);
+    z.humidity = some(0.0, 1.0);
+    z.wind_speed = some(0.0, 40.0);
+    z.wind_direction = some(-7.0, 7.0);
+    z.rises = some(-5.0, 5.0);
+    z.cloud_cover = some(0.0, 1.0);
+    z.falls = some(0.0, 60.0);
+    z.reach = 0.0;
+    if (below(4) != 0) { z.reach = some(1.0, 90.0); }
+    z.condition = below(7);
+    return 0;
+}
+# A world with six of them that begins with this seed.
+fn new_world(seed): *KiranWorld {
+    state = seed;
+    var t, world = kiran_world_new(err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(world);
+    var v = 0;
+    t, v = kiran_weather_start(w, err);
+    kiran_weather_seed(w, below(1000));
+    kiran_resource_mut<KiranClimates>(w).changes_in = some(0.0, 4.0);
+    kiran_resource_mut<KiranClimates>(w).lightning = some(0.0, 9.0);
+    t, v = kiran_world_set_date(w, f64_from(1 + below(365)), f64_from(below(181) - 90), err);
+    for (var i = 0; i < 6; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(w, err);
+        var place: KiranTransform;
+        kiran_transform_init(&place);
+        kiran_transform_move(&place, f32_from(some(-50.0, 50.0)), 0.0, f32_from(some(-50.0, 50.0)));
+        if (below(9) != 0) { t, v = kiran_set(w, e, &place, err); }
+        var z: KiranWeatherZone;
+        kiran_weather_standard(&z);
+        some_zone(&z);
+        if (below(3) != 0) { t, v = kiran_set(w, e, &z, err); }
+    }
+    return w;
+}
+# Something happens there, and time goes by, in `parts` runs.
+fn happens(w: *KiranWorld, parts): i64 {
+    var i = below(6);
+    var z: *KiranWeatherZone = kiran_get<KiranWeatherZone>(w, kiran_entity(i, 0));
+    var place: *KiranTransform = kiran_get<KiranTransform>(w, kiran_entity(i, 0));
+    if (z != 0) {
+        match below(9) {
+            0 => { some_zone(z); }
+            1 => { z.condition = below(7); }
+            2 => { z.active = z.active == false; }
+            3 => { z.temperature = some(220.0, 320.0); }
+            _ => { }
+        }
+    }
+    if (place != 0 && below(5) == 0) { kiran_transform_move(place, f32_from(some(-50.0, 50.0)), 0.0, 0.0); }
+    var dt = 1 << below(16);                               # a whole number of seconds, which has parts without an error
+    # What has changed begins with the run that sees it.
+    var u, no = kiran_weather_run(w, some(0.0, 20.0), err);
+    wrong = wrong + (u == Err);
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_world_time_pass(w, f64_from(dt) / f64_from(parts), err);
+        t, v = kiran_weather_run(w, 0.0, err);
+        wrong = wrong + (t == Err);
+    }
+    return 0;
+}
+# Whether a number lies between two, or is one of them.
+fn within(x: f64, low: f64, high: f64): i64 { return x >= low && x <= high; }
+# Looks at the weather at a random place of a world.
+fn look(w: *KiranWorld, out: *KiranWeather): i64 {
+    var c: *KiranClimates = kiran_resource_mut<KiranClimates>(w);
+    kiran_weather_at(w, some(-90.0, 90.0), 0.0, some(-90.0, 90.0), out);
+    var x: *f64 = _kiran_f64s(out);
+    for (var k = 0; k < _KIRAN_WEATHER_NUMBERS; k += 1) {
+        var low: f64 = 0.0;
+        if (k == 0) { low = 288.15; }
+        if (k == 1) { low = 101325.0; }
+        if (k == 2) { low = 0.5; }
+        var high: f64 = low;
+        for (var i = 0; i < c.count; i += 1) {
+            var row: *KiranClimate = _kiran_climate(c, i);
+            var now: *f64 = _kiran_climate_now(row);
+            low = f64_min(low, now[k]);
+            high = f64_max(high, now[k]);
+            if (i > 0) { wrong = wrong + (row.reach > _kiran_climate(c, i - 1).reach && _kiran_climate(c,
+                    i - 1).reach != 0.0); }
+            felt = felt + (_kiran_climate_part(row).h > 0.0 && _kiran_climate_part(row).h < 1.0);
+        }
+        wrong = wrong + (within(x[k], low, high) == 0) + (f64_is_finite(x[k]) == 0);
+    }
+    wrong = wrong + (within(out.humidity, 0.0, 1.0) == 0) + (within(out.clouds, 0.0, 1.0) == 0)
+    + (within(out.fog, 0.0, 1.0) == 0) + (within(out.thunder, 0.0, 1.0) == 0) + (out.temperature < 0.0);
+    return 0;
+}
+# Counts what the events of a world tell, and holds it against the climates.
+fn told(w: *KiranWorld): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var n = kiran_drain<KiranWeatherChanged>(events);
+    for (var i = 0; i < n; i += 1) {
+        var one: *KiranWeatherChanged = kiran_drained<KiranWeatherChanged>(events, i);
+        untold = untold + (one.was == one.now);
+    }
+    changed = changed + n;
+    n = kiran_drain<KiranLightning>(events);
+    for (var i = 0; i < n; i += 1) {
+        var one: *KiranLightning = kiran_drained<KiranLightning>(events, i);
+        wrong = wrong + (within(one.far, 100.0, 10000.0) == 0);
+    }
+    flashes = flashes + n;
+    return n;
+}
+
+# Two worlds from each seed, one of which takes each time in four parts.
+fn round(seed): i64 {
+    var a: KiranWeather;
+    var b: KiranWeather;
+    var one: *KiranWorld = new_world(seed);
+    var two: *KiranWorld = new_world(seed);
+    for (var k = 0; k < 30; k += 1) {
+        var next = 1 + (seed ^ k * 104729);
+        state = next;
+        happens(one, 1);
+        look(one, &a);
+        var n = told(one);
+        state = next;
+        happens(two, 1 + 3 * (k & 1));
+        look(two, &b);
+        apart = apart + (memeq(&a, &b, sizeof(KiranWeather)) == 0) + (told(two) != n);
+    }
+    kiran_world_free(one);
+    kiran_world_free(two);
+    return 0;
+}
+# Many of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    fl_poison_enable();
+    round(1);
+    var live = fl_live_count();
+    for (var i = 1; i <= 250; i += 1) { round(1 + i * 7919); }
+    assert_eq(wrong, 0, "all numbers stay in their limits");
+    assert_eq(untold, 0, "the events tell what is so");
+    assert_eq(apart, 0, "the same comes to the same, and parts to the whole");
+    assert(felt > 1000 && flashes > 100 && changed > 100, "a lot has happened");
+    assert_eq(fl_live_count(), live, "nothing is left behind");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -5,6 +5,7 @@ a pair of whole numbers that a value lies between.
     F32, F64                the formats: .value(bits), .nearest(x), .around(x), .within(bits, x), .bits(text)
     Real                    a number that can be asked for bounds as narrow as one likes; a Fraction where it is one
     sqrt exp ln power sin cos tan pi      of a Fraction or a Real
+    kepler(m, e)            where somebody is on an ellipse, by Kepler's equation
     less(a, b), whole(x)    decisions: whether a is below b, and the largest whole number that is not above x
 """
 import math
@@ -315,16 +316,25 @@ def tan(x):
     return Fraction(0) if _exactly(x) and x == 0 else sin(x) / cos(x)
 
 
+def _half_angle(x, q, up):
+    """t / (1 + sqrt(1 + t²)) for t = x/2^q, the tangent of half the angle, as a whole number that is not below it for `up`, or not above."""
+    if x < 0:
+        return -_half_angle(-x, q, not up)
+    root = (1 << q) + math.isqrt((1 << 2 * q) + x * x)
+    return _up(x << q, root) if up else _down(x << q, root + 1)
+
+
 def _atan(t):
     """The arctangent of t, for |t| not much above 1: half the angle three times over, and then Gregory's series."""
-    for _ in range(3):
-        t = t / (1 + sqrt(1 + t * t))
     t = _real(t)
 
     def bounds(p):
         q = p + 24
         out = []
-        for x in t.bounds(q):                        # it changes by no more than its argument, and goes the same way
+        ends = t.bounds(q)                           # asked for once, as t can be a long story
+        for _ in range(3):
+            ends = _half_angle(ends[0], q, False), _half_angle(ends[1], q, True)
+        for x in ends:                               # it changes by no more than its argument, and goes the same way
             term, total, n = x, 0, 0
             while term:
                 total += (term // (2 * n + 1)) * (-1) ** n
@@ -350,6 +360,35 @@ def atan2(y, x):
     if abs(a.bounds(p)[0]) > abs(b.bounds(p)[0]):
         return pi * Fraction(sign(y), 2) - _atan(x / y)
     return _atan(y / x) + (0 if less(0, x) else pi * sign(y))
+
+
+def kepler(m, e):
+    """The E with E - e sin E = m, for an e from 0 on and below 1: it grows with m all the way, so one place is right. Newton's rule
+    finds it, and what is between two places where the left side is below m and above it is proven."""
+    if _exactly(m) and m == 0:
+        return Fraction(0)
+    m, e = _real(m), Fraction(e)
+
+    def off(at, p):                                  # bounds of at / 2^p - e sin(at / 2^p) - m, and of its slope
+        x = Fraction(at, 1 << p)
+        return (x - e * sin(x) - m).bounds(p), _real(1 - e * cos(x)).bounds(p)
+
+    def bounds(p):
+        q = p + 40 + 2 * (1 - e).denominator.bit_length() - 2 * (1 - e).numerator.bit_length()
+        low, high = m.bounds(q)
+        at = (low + high) // 2 + int(e * (1 << q)) * (1 if low > 0 else -1) * 85 // 100
+        for _ in range(400):
+            (a, b), (c, d) = off(at, q)
+            step = -((a + b) // 2 << q) // max((c + d) // 2, 1)
+            most = 1 << q                            # no further than e sin E can be
+            at += max(-most, min(most, step))
+            if abs(step) < 1 << (q - p - 4):
+                break
+        room = 1 << (q - p - 1)
+        while off(at - room, q)[0][1] >= 0 or off(at + room, q)[0][0] <= 0:
+            room *= 2
+        return _down(at - room, 1 << (q - p)), _up(at + room, 1 << (q - p))
+    return Real(bounds)
 
 
 def _ask(x, answer):
@@ -451,7 +490,11 @@ class Format:
             if a == b and self.finite(u) and self.value(u) == a:
                 return u, u
             return u, (u + 1 if not u & self.sign else u - 1 if u != self.sign | 1 else self.sign)
-        return _ask(x, answer)
+        try:
+            return _ask(x, answer)
+        except Undecided:                            # it is a number of the format, as far as LIMIT digits can tell: cos 120° is -1/2
+            u = self.nearest(x)
+            return u, u
 
     def within(self, bits, x):
         """The one limit: whether `bits` is one of the neighbours around x, and x itself where the format holds it."""

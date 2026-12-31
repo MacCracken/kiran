@@ -1,0 +1,218 @@
+# sky.cyr — the sun in the sky: where it stands by the date, the time of day and the latitude of a world, how brightly
+# it shines through clouds, and how light it is at dusk. The air and the clouds are badal's.
+#
+#     var way: f64[3];
+#     kiran_sun_way(world, &way);                                # to the sun: east, up and south
+#
+# The north is where -z points, and the east where x does. A day begins at midnight, and the sun is highest at noon.
+
+# The sun and the season of a world at one moment: `days` since the beginning of a year, the sines and the cosines of
+# the latitude, `north` and `level`, and of how far north the sun is, `tilt` and `across`; and how far it has gone from
+# its highest place, `west` and `noon`. By how many K the day is warmer than the mean of the year, `warmer`, and the
+# hour than the mean of a clear day, `swing`, is there after _kiran_season_warmth.
+struct KiranSeason {
+    days: KiranWide; north: KiranWide; level: KiranWide; tilt: KiranWide; across: KiranWide; west: KiranWide;
+    noon: KiranWide; warmer: KiranWide; swing: KiranWide;
+}
+
+# These are KiranWides, one after the other.
+#inline
+fn _kiran_season_at(s: *KiranSeason, k): *KiranWide {
+    var p = s;
+    return p + k * sizeof(KiranWide);
+}
+const _KIRAN_SEASON_DAYS = 0;
+const _KIRAN_SEASON_NORTH = 1;
+const _KIRAN_SEASON_LEVEL = 2;
+const _KIRAN_SEASON_TILT = 3;
+const _KIRAN_SEASON_ACROSS = 4;
+const _KIRAN_SEASON_WEST = 5;
+const _KIRAN_SEASON_NOON = 6;
+const _KIRAN_SEASON_WARMER = 7;
+const _KIRAN_SEASON_SWING = 8;
+
+# r = (days + more) / 365, a part of the year.
+fn _kiran_season_year(days: *KiranWide, more: f64, r: *KiranWide): i64 {
+    var by: KiranWide;
+    _kiran_wide_set(&by, more);
+    _kiran_wide_add(r, days, &by);
+    _kiran_wide_set(&by, 365.0);
+    return _kiran_wide_div(r, r, &by);
+}
+# Works it out for a place at so many degrees north and a time in days since the beginning of a year.
+fn _kiran_season_of(latitude: f64, days: *KiranWide, s: *KiranSeason): i64 {
+    var x: KiranWide;
+    var y: KiranWide;
+    var by: KiranWide;
+    *_kiran_season_at(s, _KIRAN_SEASON_DAYS) = *days;
+    _kiran_wide_degrees(_kiran_season_at(s, _KIRAN_SEASON_NORTH), _kiran_season_at(s, _KIRAN_SEASON_LEVEL), latitude);
+    # How far north the sun is, in degrees: -23.44 cos(2π (day + 10) / 365), as badal has it for the noon of each day.
+    _kiran_season_year(days, 10.5, &x);
+    _kiran_wide_turned(&y, &x, &x);
+    _kiran_wide_over(&by, -2344.0, 18000.0);
+    _kiran_wide_mul(&x, &x, &by);
+    _kiran_wide_pi(&by, 1.0);
+    _kiran_wide_mul(&x, &x, &by);
+    _kiran_wide_sincos_of(_kiran_season_at(s, _KIRAN_SEASON_TILT), _kiran_season_at(s, _KIRAN_SEASON_ACROSS), &x);
+    _kiran_wide_set(&by, -0.5);
+    _kiran_wide_add(&x, days, &by);
+    return _kiran_wide_turned(_kiran_season_at(s, _KIRAN_SEASON_WEST), _kiran_season_at(s, _KIRAN_SEASON_NOON), &x);
+}
+# That of a world by now.
+fn _kiran_season_now(w: *KiranWorld, s: *KiranSeason): i64 {
+    var days: KiranWide;
+    _kiran_world_days(w, &days);
+    return _kiran_season_of(kiran_world_latitude(w), &days, s);
+}
+# r = a b + sign c d.
+fn _kiran_season_pair(s: *KiranSeason, a, b, c, d, sign: f64, r: *KiranWide): i64 {
+    var x: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_mul(&x, _kiran_season_at(s, a), _kiran_season_at(s, b));
+    _kiran_wide_mul(&by, _kiran_season_at(s, c), _kiran_season_at(s, d));
+    if (sign < 0.0) { return _kiran_wide_sub(r, &x, &by); }
+    return _kiran_wide_add(r, &x, &by);
+}
+# The way to the sun, one metre of it: to the east, up and to the south, into the three f64s at `out`.
+fn _kiran_season_sun(s: *KiranSeason, out: *f64): i64 {
+    var x: KiranWide;
+    var y: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_mul(&x, _kiran_season_at(s, _KIRAN_SEASON_ACROSS), _kiran_season_at(s, _KIRAN_SEASON_WEST));
+    _kiran_wide_minus(&x, &x);
+    out[0] = _kiran_wide_f64(&x);
+    # What of it is in the plane of noon, seen from the equator.
+    _kiran_wide_mul(&by, _kiran_season_at(s, _KIRAN_SEASON_ACROSS), _kiran_season_at(s, _KIRAN_SEASON_NOON));
+    _kiran_wide_mul(&x, _kiran_season_at(s, _KIRAN_SEASON_NORTH), _kiran_season_at(s, _KIRAN_SEASON_TILT));
+    _kiran_wide_mul(&y, _kiran_season_at(s, _KIRAN_SEASON_LEVEL), &by);
+    _kiran_wide_add(&x, &x, &y);
+    out[1] = _kiran_wide_f64(&x);
+    _kiran_wide_mul(&x, _kiran_season_at(s, _KIRAN_SEASON_NORTH), &by);
+    _kiran_wide_mul(&y, _kiran_season_at(s, _KIRAN_SEASON_LEVEL), _kiran_season_at(s, _KIRAN_SEASON_TILT));
+    _kiran_wide_sub(&x, &x, &y);
+    out[2] = _kiran_wide_f64(&x);
+    return 0;
+}
+# Where the sun of a world is by now, as the way to it: to the east, up and to the south, x, y and z of something 1 m
+# long, into the three f64s at `out`. It is down while the second one is below 0.
+fn kiran_sun_way(w: *KiranWorld, out: *f64): i64 {
+    var s: KiranSeason;
+    _kiran_season_now(w, &s);
+    return _kiran_season_sun(&s, out);
+}
+# How brightly it shines, 1 when it is overhead in a clear sky, by the sine of its height, `up`, and how much of the sky
+# is cloudy, from 0 to 1.
+#
+# There is the more air in its way the lower it is (Kasten and Young, 1989), and 0.7^(air^0.678) gets through (Meinel
+# and Meinel, 1976). It sets within its own width of 0.0093. Clouds leave 1 - 0.75 n^3.4 of all light (Kasten and
+# Czeplak, 1980), and the more there are the more of that comes from all sides.
+#must_use
+fn kiran_sun_light(up: f64, clouds: f64): f32 {
+    if ((up > 0.0) == 0) { return 0.0; }
+    if (up > 1.0) { up = 1.0; }
+    if ((clouds > 0.0) == 0) { clouds = 0.0; }
+    if (clouds > 1.0) { clouds = 1.0; }
+    var air: f64 = badal_air_mass(ganita_f64_acos_cr(up));
+    var light: f64 = ganita_f64_pow_cr(0.7, ganita_f64_pow_cr(air, 0.678) - 1.0);
+    if (up < 0.0093) { light = light * up / 0.0093; }
+    light = badal_cloud_attenuated_irradiance(light, clouds);
+    # What comes straight from it, 1 - 0.9 n of 1.1 - 0.05 n, next to that of a clear sky.
+    return f32_from(light * (22.0 - 19.8 * clouds) / (22.0 - clouds));
+}
+# The colour of the sky, red, green and blue, and how much light comes from all of it, into the four f32s at `out`: blue
+# by day, grey under clouds, and nearly black at night, which begins when the sun is 6 degrees down.
+fn kiran_sky_light(up: f64, clouds: f64, out: *f32): i64 {
+    var day: f64 = (up + 0.1) / 0.3;
+    if ((day > 0.0) == 0) { day = 0.0; }
+    if (day > 1.0) { day = 1.0; }
+    if ((clouds > 0.0) == 0) { clouds = 0.0; }
+    if (clouds > 1.0) { clouds = 1.0; }
+    out[0] = f32_from(0.01 + (0.24 + 0.3 * clouds) * day);
+    out[1] = f32_from(0.01 + (0.44 + 0.12 * clouds) * day);
+    out[2] = f32_from(0.015 + (0.785 - 0.2 * clouds) * day);
+    out[3] = f32_from(0.03 + 0.32 * day);
+    return 0;
+}
+# Makes the sky of a world as it is by now, under so many clouds.
+fn _kiran_sky_make(w: *KiranWorld, clouds: f64, sky: *KiranSky): i64 {
+    var way: f64[3];
+    var light: f32[4];
+    kiran_sun_way(w, &way);
+    kiran_sky_light(way[1], clouds, &light);
+    var look = sky.look;
+    memset(sky, 0, sizeof(KiranSky));
+    sky.look = look;
+    kiran_light_init(_kiran_as<KiranLight>(sky), kiran_sun_light(way[1], clouds));
+    sky.sun.light.of = KIRAN_LIGHT_SUN;
+    # Far away, on the side that it comes from.
+    sky.sun.direction.x = f32_from(-way[0]);
+    sky.sun.direction.y = f32_from(-way[1]);
+    sky.sun.direction.z = f32_from(-way[2]);
+    sky.color.red = light[0];
+    sky.color.green = light[1];
+    sky.color.blue = light[2];
+    sky.color.solid = 1.0;
+    sky.ambient = light[3];
+    return 0;
+}
+
+# ── how warm it is ────────────────────
+
+# r = what clouds leave of all light, 1 - 0.75 n^3.4, for an n from 0 to 1.
+fn _kiran_sky_dimmed(clouds: f64, r: *KiranWide): i64 {
+    var by: KiranWide;
+    _kiran_wide_set(r, 1.0);
+    if (clouds < 0.000000000000000000000000000000000001) { return 0; }
+    _kiran_wide_set(&by, clouds);
+    _kiran_wide_power(&by, 17.0, 5.0);
+    var part: KiranWide;
+    _kiran_wide_set(&part, 0.75);
+    _kiran_wide_mul(&by, &by, &part);
+    return _kiran_wide_sub(r, r, &by);
+}
+# r = by how many K a day of the year is warmer than the mean of the year, at a latitude whose sine is `north`: 13.5 K
+# times that on day 201, and as much less half a year later. That is Gorczyński's formula (1920), between the climate of
+# Berlin and that of Moscow. South of the equator it is the other way round.
+fn _kiran_season_warmer(north: *KiranWide, days: *KiranWide, r: *KiranWide): i64 {
+    var x: KiranWide;
+    var by: KiranWide;
+    _kiran_season_year(days, -200.0, &x);
+    _kiran_wide_turned(&by, r, &x);
+    _kiran_wide_set(&by, 13.5);
+    _kiran_wide_mul(r, r, &by);
+    return _kiran_wide_mul(r, r, north);
+}
+# Works out by how many K its day is warmer than the year, and its hour than its day and night when that is clear: by
+# half of badal's difference between the two at three in the afternoon, and as much colder at three in the morning. What
+# warms the air is what the sun gives at noon and not at midnight: 1361 W/m², of which 0.75 get through a clear sky and
+# 0.77 aren't thrown back (FAO-56).
+fn _kiran_season_warmth(s: *KiranSeason): i64 {
+    var x: KiranWide;
+    var by: KiranWide;
+    var r: *KiranWide = _kiran_season_at(s, _KIRAN_SEASON_SWING);
+    _kiran_season_warmer(_kiran_season_at(s, _KIRAN_SEASON_NORTH), _kiran_season_at(s, _KIRAN_SEASON_DAYS),
+      _kiran_season_at(s, _KIRAN_SEASON_WARMER));
+    _kiran_season_pair(s, _KIRAN_SEASON_NORTH, _KIRAN_SEASON_TILT, _KIRAN_SEASON_LEVEL, _KIRAN_SEASON_ACROSS, 1.0, r);
+    _kiran_season_pair(s, _KIRAN_SEASON_NORTH, _KIRAN_SEASON_TILT, _KIRAN_SEASON_LEVEL, _KIRAN_SEASON_ACROSS, -1.0, &x);
+    if (r.h < 0.0) { _kiran_wide_set(r, 0.0); }
+    if (x.h > 0.0) { _kiran_wide_sub(r, r, &x); }
+    if (r.h <= 0.0) { return _kiran_wide_set(r, 0.0); }
+    # 1361 · 0.75 · 0.77 · 21600 s into 1000 m of air of 1.225 kg/m³ and 1005 J/(kg K), and half of that.
+    _kiran_wide_over(&by, 8488557.0, 1231125.0);
+    _kiran_wide_mul(r, r, &by);
+    _kiran_wide_set(&by, -0.625);
+    _kiran_wide_add(&x, _kiran_season_at(s, _KIRAN_SEASON_DAYS), &by);
+    _kiran_wide_turned(&by, &x, &x);
+    return _kiran_wide_mul(r, r, &x);
+}
+# r = by how many K its hour is warmer under so many clouds: they leave less of the sun, and half of that again keeps
+# the air as it is.
+fn _kiran_season_hour(s: *KiranSeason, clouds: f64, r: *KiranWide): i64 {
+    var by: KiranWide;
+    *r = *_kiran_season_at(s, _KIRAN_SEASON_SWING);
+    if (clouds == 0.0) { return 0; }
+    _kiran_sky_dimmed(clouds, &by);
+    _kiran_wide_mul(r, r, &by);
+    _kiran_wide_sum_of(&by, 1.0, -0.5 * clouds);
+    return _kiran_wide_mul(r, r, &by);
+}

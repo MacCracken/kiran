@@ -2,8 +2,8 @@
 # machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
 # whether other machines see it; its script; how hot it is, whether it can break, and its wing; how somebody is and
 # feels, what an animal needs, and who a figure is that a language model speaks for; plants, germs, what is
-# radioactive, and who gets tired by running. Each is a table with a few texts and numbers, but for the filters, which
-# are a list, and `shared`, which is true or false.
+# radioactive, and who gets tired by running; what it goes round, and its climate. Each is a table with a few texts and
+# numbers, but for the filters, which are a list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -54,12 +54,15 @@ enum KiranScenePart {
     KIRAN_SCENE_GERMS = 24;
     KIRAN_SCENE_DECAYS = 25;
     KIRAN_SCENE_RUNNER = 26;
+    # Its `orbit` round what it hangs on, and the `climate` around it.
+    KIRAN_SCENE_ORBIT = 27;
+    KIRAN_SCENE_CLIMATE = 28;
 }
 
-const _KIRAN_SCENE_PARTS = 27;
+const _KIRAN_SCENE_PARTS = 29;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 25;
+const _KIRAN_SCENE_WORDS = 27;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -105,6 +108,8 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_GERMS => { return "germs"; }
         KIRAN_SCENE_DECAYS => { return "decays"; }
         KIRAN_SCENE_RUNNER => { return "runner"; }
+        KIRAN_SCENE_ORBIT => { return "orbit"; }
+        KIRAN_SCENE_CLIMATE => { return "climate"; }
         _ => { }
     }
     return "machine";
@@ -153,6 +158,10 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_GERMS => { return "species! count=1!> most=1!> doubles_after=1"; }
         KIRAN_SCENE_DECAYS => { return "isotope! activity=1!+ half_life=1>"; }
         KIRAN_SCENE_RUNNER => { return "mass=1!> fatigue=1% drained=1%"; }
+        KIRAN_SCENE_ORBIT => { return "radius=1!> period=1!> eccentricity=1% inclination=1 at=1"; }
+        KIRAN_SCENE_CLIMATE => {
+            return "condition temperature=1 humidity=1% pressure=1+ wind=3 clouds=1% falls=1+ reach=1>";
+        }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -302,6 +311,9 @@ const _KIRAN_DECAYS_OF = "H-3, "
     + "Ra-226, Rn-222, Po-218, Pb-214, Bi-214, Po-214, Pb-210, Bi-210, Po-210, Ac-225, Np-237, Pu-238, "
     + "Pu-239, Pu-240, Pu-241, Pu-242, Am-241, Cm-244, Cf-252, Tc-99m, Hf-178m2, Ta-180m, Am-242m";
 
+# What a climate is like, in the order of KiranWeatherCondition.
+const _KIRAN_CLIMATE_OF = "clear, partly cloudy, overcast, rain, snow, thunderstorm, fog";
+
 # How much of a trait somebody has, in the order of bhava.
 const _KIRAN_TRAIT_LEVELS = "lowest, low, balanced, high, highest";
 
@@ -341,6 +353,7 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_PLANT => { return _kiran_word_any(); }
         KIRAN_SCENE_GERMS => { return _kiran_word_any(); }
         KIRAN_SCENE_DECAYS => { return _kiran_word_any(); }
+        KIRAN_SCENE_CLIMATE => { return _KIRAN_CLIMATE_OF; }
         _ => { }
     }
     return "";
@@ -404,6 +417,27 @@ fn _kiran_word_say_text(d: *KiranWordDef, key, i, list: cstring, k, al): i64 {
     d.texts[i] = text;
     d.has = d.has | (1 << key);
     return 1;
+}
+
+# So many °C in K.
+#must_use
+fn kiran_kelvin(celsius: f32): f64 {
+    var zero: KiranWide;
+    var c: KiranWide;
+    _kiran_wide_over(&zero, 27315.0, 100.0);
+    _kiran_wide_set(&c, f32_to(celsius));
+    _kiran_wide_add(&c, &c, &zero);
+    return _kiran_wide_f64(&c);
+}
+# So many K in °C.
+#must_use
+fn kiran_celsius(kelvin: f64): f32 {
+    var zero: KiranWide;
+    var k: KiranWide;
+    _kiran_wide_over(&zero, 27315.0, 100.0);
+    _kiran_wide_set(&k, kelvin);
+    _kiran_wide_sub(&k, &k, &zero);
+    return _kiran_wide_f32(&k);
 }
 
 # ── copies ────────────────────
@@ -746,6 +780,11 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             if ((m.has & 4) == 0 && _kiran_word_of(_KIRAN_DECAYS_OF, _kiran_word_text(m, 0)) < 0) {
                 _kiran_check_text(c, "kiran doesn't know this isotope, so it needs a half_life, in hours: ",
                   _kiran_word_text(m, 0));
+            }
+        }
+        KIRAN_SCENE_ORBIT => {
+            if ((m.has & 4) != 0 && m.numbers[2] >= 1.0) {
+                _kiran_check_text(c, "orbit.eccentricity has to be below 1, or it never comes back", 0);
             }
         }
         KIRAN_SCENE_GRADING => {

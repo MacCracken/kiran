@@ -171,6 +171,47 @@ fn test_functions() {
     assert(is(&a, 0.0) == 1 && is(&b, 1.0) == 1, "after a very long one nothing");
     _kiran_wide_decay(&a, &b, F64_INFINITY);
     assert(is(&a, 0.0) == 1 && is(&b, 1.0) == 1, "or without an end");
+    # Turns: quarters are exact, and a turn more changes nothing.
+    var right = 1;
+    var turns: KiranWide;
+    var by: KiranWide;
+    var x: KiranWide;
+    var y: KiranWide;
+    for (var k = -9; k < 9; k += 1) {
+        _kiran_wide_set(&turns, f64_from(k) * 0.25);
+        _kiran_wide_turned(&a, &b, &turns);
+        var way: i64 = k & 3;
+        right = right & is(&a, f64_from((way == 1) - (way == 3))) & is(&b, f64_from((way == 0) - (way == 2)));
+    }
+    assert(right == 1, "quarters of a turn are exact");
+    var worst: f64 = 0.0;
+    for (var k = 1; k < 200; k += 1) {
+        _kiran_wide_over(&turns, f64_from(k), 97.0);
+        _kiran_wide_turned(&a, &b, &turns);
+        _kiran_wide_degrees(&x, &y, 45.0);
+        # sin² + cos² is 1, and the sine of twice as much is 2 sin cos.
+        _kiran_wide_mul(&x, &a, &a);
+        _kiran_wide_mul(&y, &b, &b);
+        _kiran_wide_add(&x, &x, &y);
+        _kiran_wide_set(&by, -1.0);
+        _kiran_wide_add(&x, &x, &by);
+        worst = f64_max(worst, f64_abs(x.h));
+        _kiran_wide_mul(&y, &a, &b);
+        _kiran_wide_add(&y, &y, &y);
+        _kiran_wide_add(&turns, &turns, &turns);
+        _kiran_wide_turned(&a, &b, &turns);
+        _kiran_wide_sub(&y, &y, &a);
+        worst = f64_max(worst, f64_abs(y.h));
+    }
+    # 2^-135 is 2.3e-41.
+    assert(worst < 0.000000000000000000000000000000000000000023, "and all others good to some 40 digits");
+    # Powers.
+    _kiran_wide_set(&a, 32.0);
+    _kiran_wide_power(&a, 3.0, 5.0);
+    assert(_kiran_wide_f64(&a) == 8.0, "32^(3/5) is 8");
+    _kiran_wide_set(&a, 0.5);
+    _kiran_wide_power(&a, -2.0, 1.0);
+    assert(_kiran_wide_f64(&a) == 4.0, "and 0.5^-2 is 4");
     return 0;
 }
 

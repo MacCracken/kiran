@@ -1,0 +1,87 @@
+# rain.tcyr — rain that waters plants, and nothing else that does. The numbers are the oracle's to judge.
+
+include "tests/levels.cyr"
+
+# A world with weather and plants.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_weather_start(w, err);
+    var u, x = kiran_plants_start(w, err);
+    var y, z = kiran_plants_by_weather(w, err);
+    return t == Ok && u == Ok && y == Ok;
+}
+# The plant of entity i at the top.
+fn plant(i): *KiranPlantState { return kiran_get<KiranPlantState>(world, root(i)); }
+# Lets so many hours of the world go by, in so many runs.
+fn hours(many: f64, parts): i64 {
+    var right = 1;
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_world_time_pass(world, many * 3600.0 / f64_from(parts), err);
+        var u, x = kiran_weather_run(world, 0.0, err);
+        var y, z = kiran_plants_step(world, err);
+        right = right & (t == Ok) & (u == Ok) & (y == Ok);
+    }
+    return right;
+}
+const GARDEN = "[[entities]]\nname = \"Rain\"\nclimate = { condition = \"rain\", falls = 3, reach = 100 }\n"
+    + "[[entities]]\nname = \"In\"\nposition = [5, 0, 0]\nplant = { species = \"grass\", water = 0.1 }\n"
+    + "[[entities]]\nname = \"Out\"\nposition = [500, 0, 0]\nplant = { species = \"grass\", water = 0.1 }\n"
+    + "[[entities]]\nname = \"Edge\"\nposition = [90, 0, 0]\nplant = { species = \"grass\", water = 0.1 }\n";
+
+# A garden in the rain.
+fn test_rain() {
+    test_group("in the rain");
+    var dry: f64 = f32_to(0.1);
+    assert(spawns(GARDEN) == 1 && hours(0.0, 1) == 1 && plant(1).soil_water == dry, "at first the soil is as is said");
+    hours(10.0, 1);
+    assert(about(plant(1).soil_water, dry + 0.2, 0.000000000001) == 1, "30 mm are a fifth of what it can hold");
+    assert(plant(2).soil_water == dry, "elsewhere it stays dry");
+    assert(about(plant(3).soil_water, dry + 0.1, 0.000001) == 1, "and at the edge half of it falls");
+    var once: f64 = plant(1).soil_water;
+    spawns(GARDEN);
+    hours(0.0, 1);
+    hours(10.0, 36000);
+    assert(about(plant(1).soil_water, once, 0.000000000000001) == 1, "in one run as in one for each second");
+    plant(1).soil_water = 0.0;
+    hours(5.0, 1);
+    assert(plant(1).soil_water == 0.1, "what the game says counts from then on");
+    hours(100.0, 7);
+    assert(plant(1).soil_water == 1.0, "more than it can hold runs off");
+    plant(1).soil_water = 1.5;
+    hours(1.0, 1);
+    assert(plant(1).soil_water == 1.5, "and doesn't take away what is too much");
+    plant(1).soil_water = 0.25;
+    plant(1).active = false;
+    hours(1.0, 1);
+    assert(plant(1).soil_water == 0.25, "one that isn't active is under a roof");
+    plant(1).active = true;
+    kiran_resource_mut<KiranClimates>(world).changes_in = 0.0;
+    kiran_get<KiranWeatherZone>(world, root(0)).condition = KIRAN_WEATHER_SNOW;
+    hours(0.0, 1);
+    hours(1.0, 1);
+    assert(plant(1).soil_water == 0.25, "and snow has to melt first");
+}
+# It grows better by it.
+fn test_growth() {
+    test_group("what grows by it");
+    spawns(GARDEN);
+    hours(0.0, 1);
+    hours(24.0 * 30.0, 30);
+    assert(plant(1).height > 1.5 * plant(2).height && plant(2).height > 0.0, "grass in the rain gets taller");
+    var x, w = kiran_world_new(err);
+    var t, v = kiran_plants_by_weather(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "there has to be weather");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_rain();
+    test_growth();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,128 @@
+# consumer_astronomy.cyr — a program that takes all that is needed for what is in the sky, and for chance: hisab, the
+# core, falak, badal and pramana, and the bundles for astronomy, orbits, weather and chance; and with them those that
+# weather acts on: physics, heat, plants and sound, with what these stand on. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus.cyr"
+include "lib/kiran-physics.cyr"
+include "lib/kiran-dynamics.cyr"
+include "lib/ushma.cyr"
+include "lib/kiran-heat.cyr"
+include "lib/kiran-biology.cyr"
+include "lib/vanaspati.cyr"
+include "lib/kiran-plants.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/goonj.cyr"
+include "lib/naad.cyr"
+include "lib/garjan.cyr"
+include "lib/ghurni.cyr"
+include "lib/kiran-audio-made.cyr"
+include "lib/kiran-astronomy.cyr"
+include "lib/falak.cyr"
+include "lib/kiran-orbits.cyr"
+include "lib/badal.cyr"
+include "lib/kiran-weather.cyr"
+include "lib/kiran-weather-heat.cyr"
+include "lib/kiran-weather-bodies.cyr"
+include "lib/kiran-weather-plants.cyr"
+include "lib/kiran-weather-audio.cyr"
+include "lib/kiran-lore.cyr"
+include "lib/pramana.cyr"
+include "lib/kiran-chance.cyr"
+
+const RATE = 22050;
+const FRAMES = 4096;
+
+# An address as f32s.
+fn floats(p): *f32 { return p; }
+
+# Begins with all of it. Returns 1 when that goes well.
+fn begins(world, err): i64 {
+    var t, v = kiran_physics_start(world, 0, err);
+    var right = t == Ok;
+    t, v = kiran_heat_start(world, 293.15, err);
+    right = right & (t == Ok);
+    t, v = kiran_plants_start(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_audio_start(world, RATE, err);
+    right = right & (t == Ok);
+    t, v = kiran_audio_make_sounds(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_orbits_start(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_weather_start(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_heat_by_weather(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_physics_by_weather(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_plants_by_weather(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_audio_hear_weather(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_chance_start(world, 7, err);
+    return right & (t == Ok);
+}
+
+# Ends with 0 when a moon is on the other side of its planet after half of its time, a cup of tea has cooled in the
+# rain, a leaf has flown away, the grass is wet, the rain is heard, and a die has fallen.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, world = kiran_world_new(&err);
+    var v = 0;
+    if (begins(world, &err) == 0) { return 1; }
+    var text = "# TOML\nname = \"Garden\"\n[[entities]]\nname = \"Planet\"\nposition = [0, 500, 0]\n"
+        + "[[entities.children]]\nname = \"Moon\"\norbit = { radius = 40, period = 2 }\n"
+        + "[[entities]]\nname = \"Rain\"\nclimate = { condition = \"rain\", temperature = 5, wind = [8, 0, 0], falls "
+        + "= 5 }\n"
+        + "[[entities]]\nname = \"Tea\"\nheat = { of = \"water\", mass = 0.2, temperature = 80 }\n"
+        + "[[entities]]\nname = \"Leaf\"\nposition = [0, 50, 0]\nphysics = { body_type = \"dynamic\", mass = 0.001, "
+        + "collider = { shape = \"ball\", radius = 0.05 } }\n"
+        + "[[entities]]\nname = \"Grass\"\nplant = { species = \"grass\", water = 0.2 }\n";
+    var scene = 0;
+    t, scene = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, &err);
+    if (t == Err) { return 2; }
+    var roots = 0;
+    t, roots = kiran_scene_spawn(world, scene, KIRAN_ENTITY_NONE, default_alloc(), &err);
+    if (t == Err) { return 3; }
+    # A day in 24 steps, each of which is a second for the game.
+    t, v = kiran_world_set_speed(world, 3600.0, &err);
+    var goes = 1;
+    for (var i = 0; i < 25; i += 1) {
+        if (i > 0) { t, v = kiran_world_time_pass(world, 1.0, &err); }
+        t, v = kiran_weather_run(world, 1.0, &err);
+        goes = goes & (t == Ok);
+        t, v = kiran_orbits_step(world, &err);
+        t, v = kiran_heat_run(world, 600.0, &err);
+        t, v = kiran_physics_step(world, &err);
+        t, v = kiran_plants_step(world, &err);
+        goes = goes & (t == Ok);
+    }
+    if (goes == 0) { return 4; }
+    var moon = vec_get(kiran_get<KiranChildren>(world, vec_get(roots, 0)).list, 0);
+    if (kiran_get<KiranTransform>(world, moon).position.x > -39.99) { return 5; }
+    var tea: f64 = kiran_get<KiranThermalBody>(world, vec_get(roots, 2)).temperature;
+    if (tea > 285.0 || tea < 270.0) { return 6; }
+    if (kiran_get<KiranVelocity>(world, vec_get(roots, 3)).linear[0] < 4.0) { return 7; }
+    var wet: f64 = kiran_get<KiranPlantState>(world, vec_get(roots, 4)).soil_water;
+    if (wet < 0.95) { return 8; }
+    var out: *f32 = floats(alloc(8 * FRAMES));
+    t, v = kiran_audio_render(world, out, FRAMES, &err);
+    if (t == Err || v != 2) { return 9; }                  # rain and wind
+    var die: KiranStochasticSource;
+    if (kiran_stochastic_uniform(&die, 1.0, 7.0) == 0) { return 10; }
+    t, v = kiran_set(world, moon, &die, &err);
+    var eyes: f64[1];
+    t, v = kiran_chance_draw(world, moon, &eyes, &err);
+    if (t == Err || eyes[0] < 1.0 || eyes[0] >= 7.0) { return 11; }
+    println("a moon has gone round, and a leaf is blown away");
+    kiran_world_free(world);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

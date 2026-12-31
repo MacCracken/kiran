@@ -36,9 +36,9 @@
 | 10.1, done | 15 of 15 | 25 of 25 |  |  |  |
 | 10.2, done | 17 of 17 | 23 of 23 |  |  |  |
 | 10.3, done | 21 of 21 | 42 of 42 |  |  |  |
-| 10.4 | 0 of 15 | 0 of 24 |  |  |  |
+| 10.4, done | 15 of 15 | 24 of 24 |  |  |  |
 | 11.1 |  |  | 90 of 119 | 0 of 8 |  |
-| **All** | 736 of 751 | 873 of 897 | 90 of 119 | 0 of 8 | 4 of 4 |
+| **All** | 751 of 751 | 897 of 897 | 90 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -156,14 +156,14 @@
 | `src/asset.rs` | `read_limit_is_exact` | 4.2 | `tests/files.tcyr:236` |
 | `src/asset.rs` | `registry_updates_size_of_changed_file` | 5.4 | `tests/assets.tcyr:167` |
 | `src/asset.rs` | `doc 176` | 5.4 | `tests/assets.tcyr:85` |
-| `src/astronomy.rs` | `celestial_circular` | 10.4 |  |
-| `src/astronomy.rs` | `celestial_elliptical` | 10.4 |  |
-| `src/astronomy.rs` | `weather_standard` | 10.4 |  |
-| `src/astronomy.rs` | `weather_builder` | 10.4 |  |
-| `src/astronomy.rs` | `celestial_as_component` | 10.4 |  |
-| `src/astronomy.rs` | `weather_as_component` | 10.4 |  |
-| `src/astronomy.rs` | `doc 159` | 10.4 |  |
-| `src/astronomy.rs` | `doc 260` | 10.4 |  |
+| `src/astronomy.rs` | `celestial_circular` | 10.4 | `tests/astronomy/astronomy.tcyr:8` |
+| `src/astronomy.rs` | `celestial_elliptical` | 10.4 | `tests/astronomy/astronomy.tcyr:8` |
+| `src/astronomy.rs` | `weather_standard` | 10.4 | `tests/astronomy/astronomy.tcyr:47` |
+| `src/astronomy.rs` | `weather_builder` | 10.4 | `tests/astronomy/astronomy.tcyr:47` |
+| `src/astronomy.rs` | `celestial_as_component` | 10.4 | `tests/astronomy/astronomy.tcyr:8` |
+| `src/astronomy.rs` | `weather_as_component` | 10.4 | `tests/astronomy/astronomy.tcyr:47` |
+| `src/astronomy.rs` | `doc 159` | 10.4 | `tests/astronomy/astronomy.tcyr:8` |
+| `src/astronomy.rs` | `doc 260` | 10.4 | `tests/astronomy/astronomy.tcyr:47` |
 | `src/audio.rs` | `sound_source_builder` | 7.1 | `tests/audio/sounds.tcyr:15` |
 | `src/audio.rs` | `sound_source_non_spatial` | 7.1 | `tests/audio/sounds.tcyr:15` |
 | `src/audio.rs` | `sound_source_default` | 7.1 | `tests/audio/sounds.tcyr:15` |
@@ -321,13 +321,13 @@
 | `src/job.rs` | `pool_dropped_by_its_own_job` | 3.2 | `tests/jobs.tcyr:379` |
 | `src/job.rs` | `pool_drop_cleans_up` | 3.2 | `tests/jobs.tcyr:35` |
 | `src/job.rs` | `pool_as_world_resource` | 3.2 | `tests/jobs.tcyr:424` |
-| `src/lore.rs` | `culture_profile_builder` | 10.4 |  |
-| `src/lore.rs` | `stochastic_uniform` | 10.4 |  |
-| `src/lore.rs` | `stochastic_normal` | 10.4 |  |
-| `src/lore.rs` | `culture_as_component` | 10.4 |  |
-| `src/lore.rs` | `stochastic_as_component` | 10.4 |  |
-| `src/lore.rs` | `doc 138` | 10.4 |  |
-| `src/lore.rs` | `doc 203` | 10.4 |  |
+| `src/lore.rs` | `culture_profile_builder` | 10.4 | `tests/lore/lore.tcyr:8` |
+| `src/lore.rs` | `stochastic_uniform` | 10.4 | `tests/lore/lore.tcyr:47` |
+| `src/lore.rs` | `stochastic_normal` | 10.4 | `tests/lore/lore.tcyr:47` |
+| `src/lore.rs` | `culture_as_component` | 10.4 | `tests/lore/lore.tcyr:8` |
+| `src/lore.rs` | `stochastic_as_component` | 10.4 | `tests/lore/lore.tcyr:47` |
+| `src/lore.rs` | `doc 138` | 10.4 | `tests/lore/lore.tcyr:8` |
+| `src/lore.rs` | `doc 203` | 10.4 | `tests/lore/lore.tcyr:47` |
 | `src/media.rs` | `media_source_builder` | 7.4 | `tests/media/media.tcyr:6` |
 | `src/media.rs` | `media_source_default_state` | 7.4 | `tests/media/media.tcyr:6` |
 | `src/media.rs` | `media_source_volume_clamp` | 7.4 | `tests/media/media.tcyr:27` |
@@ -956,21 +956,21 @@
 | `src/asset.rs` | `PreprocessPipeline::steps_for` | 5.4 | `src/preprocess.cyr:139` |
 | `src/asset.rs` | `PreprocessPipeline::process` | 5.4 | `src/preprocess.cyr:155` |
 | `src/asset.rs` | `PreprocessPipeline::step_count` | 5.4 | `src/preprocess.cyr:125` |
-| `src/astronomy.rs` | `CelestialBody` | 10.4 |  |
-| `src/astronomy.rs` | `CelestialBody::json` | 10.4 |  |
-| `src/astronomy.rs` | `CelestialBody::circular` | 10.4 |  |
-| `src/astronomy.rs` | `CelestialBody::elliptical` | 10.4 |  |
-| `src/astronomy.rs` | `CelestialBody::with_inclination` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherZone` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherZone::json` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherCondition` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherCondition::default` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherCondition::json` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherZone::standard` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherZone::with_temperature` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherZone::with_humidity` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherZone::with_wind` | 10.4 |  |
-| `src/astronomy.rs` | `WeatherZone::with_condition` | 10.4 |  |
+| `src/astronomy.rs` | `CelestialBody` | 10.4 | `src/astronomy.cyr:25` |
+| `src/astronomy.rs` | `CelestialBody::json` | 10.4 | `src/astronomy.cyr:12` |
+| `src/astronomy.rs` | `CelestialBody::circular` | 10.4 | `src/astronomy.cyr:53` |
+| `src/astronomy.rs` | `CelestialBody::elliptical` | 10.4 | `src/astronomy.cyr:41` |
+| `src/astronomy.rs` | `CelestialBody::with_inclination` | 10.4 | `src/astronomy.cyr:59` |
+| `src/astronomy.rs` | `WeatherZone` | 10.4 | `src/astronomy.cyr:97` |
+| `src/astronomy.rs` | `WeatherZone::json` | 10.4 | `src/astronomy.cyr:76` |
+| `src/astronomy.rs` | `WeatherCondition` | 10.4 | `src/astronomy.cyr:68` |
+| `src/astronomy.rs` | `WeatherCondition::default` | 10.4 | `src/astronomy.cyr:68` |
+| `src/astronomy.rs` | `WeatherCondition::json` | 10.4 | `src/astronomy.cyr:68` |
+| `src/astronomy.rs` | `WeatherZone::standard` | 10.4 | `src/astronomy.cyr:108` |
+| `src/astronomy.rs` | `WeatherZone::with_temperature` | 10.4 | `src/astronomy.cyr:118` |
+| `src/astronomy.rs` | `WeatherZone::with_humidity` | 10.4 | `src/astronomy.cyr:124` |
+| `src/astronomy.rs` | `WeatherZone::with_wind` | 10.4 | `src/astronomy.cyr:132` |
+| `src/astronomy.rs` | `WeatherZone::with_condition` | 10.4 | `src/astronomy.cyr:139` |
 | `src/audio.rs` | `SoundSource` | 7.1 | `src/sounds.cyr:38` |
 | `src/audio.rs` | `SoundSource::json` | 7.1 | `src/sounds.cyr:641` |
 | `src/audio.rs` | `SoundSource::default` | 7.1 | `src/sounds.cyr:57` |
@@ -999,19 +999,19 @@
 | `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 | `src/sounds.cyr:509` |
 | `src/audio.rs` | `SoundTrigger::on_action` | 7.1 | `src/sounds.cyr:520` |
 | `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 | `src/sounds.cyr:526` |
-| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:66` |
-| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:119` |
-| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:205` |
-| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:212` |
-| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:216` |
-| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:220` |
-| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:224` |
-| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:235` |
-| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:235` |
-| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:230` |
+| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:67` |
+| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:120` |
+| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:206` |
+| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:213` |
+| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:217` |
+| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:221` |
+| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:225` |
+| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:236` |
+| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:236` |
+| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:231` |
 | `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 | `src/sounds.cyr:436` |
 | `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 | `src/sounds.cyr:451` |
-| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:119` |
+| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:120` |
 | `src/audio.rs` | `MixBus` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::default` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::json` | 7.1 | `src/sounds.cyr:25` |
@@ -1026,16 +1026,16 @@
 | `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
 | `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
 | `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:220` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:233` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:229` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:242` |
 | `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
 | `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
 | `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:249` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:260` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:258` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:269` |
 | `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
 | `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
@@ -1061,15 +1061,15 @@
 | `src/biology.rs` | `MetabolicProfile::is_energy_crisis` | 10.3 | `src/biology.cyr:159` |
 | `src/biology.rs` | `MetabolicProfile::is_anaerobic` | 10.3 | `src/biology.cyr:164` |
 | `src/biology.rs` | `MetabolicProfile::default` | 10.3 | `src/biology.cyr:149` |
-| `src/biology.rs` | `PlantState` | 10.3 | `src/biology.cyr:195` |
+| `src/biology.rs` | `PlantState` | 10.3 | `src/biology.cyr:196` |
 | `src/biology.rs` | `PlantState::json` | 10.3 | `src/biology.cyr:180` |
 | `src/biology.rs` | `PlantStage` | 10.3 | `src/biology.cyr:172` |
 | `src/biology.rs` | `PlantStage::default` | 10.3 | `src/biology.cyr:172` |
 | `src/biology.rs` | `PlantStage::json` | 10.3 | `src/biology.cyr:172` |
-| `src/biology.rs` | `PlantState::seed` | 10.3 | `src/biology.cyr:212` |
-| `src/biology.rs` | `PlantState::mature` | 10.3 | `src/biology.cyr:229` |
-| `src/biology.rs` | `PlantState::above_ground_mass` | 10.3 | `src/biology.cyr:239` |
-| `src/biology.rs` | `PlantState::total_mass` | 10.3 | `src/biology.cyr:244` |
+| `src/biology.rs` | `PlantState::seed` | 10.3 | `src/biology.cyr:213` |
+| `src/biology.rs` | `PlantState::mature` | 10.3 | `src/biology.cyr:230` |
+| `src/biology.rs` | `PlantState::above_ground_mass` | 10.3 | `src/biology.cyr:240` |
+| `src/biology.rs` | `PlantState::total_mass` | 10.3 | `src/biology.cyr:245` |
 | `src/chemistry.rs` | `ChemicalBody` | 10.3 | `src/chemistry.cyr:10` |
 | `src/chemistry.rs` | `ChemicalBody::json` | 10.3 | `src/chemistry.cyr:10` |
 | `src/chemistry.rs` | `ChemicalBody::new` | 10.3 | `src/chemistry.cyr:24` |
@@ -1225,15 +1225,15 @@
 | `src/job.rs` | `JobPool::submit` | 3.2 | `src/jobs.cyr:238` |
 | `src/job.rs` | `JobPool::scope` | 3.2 | `src/jobs.cyr:347` |
 | `src/job.rs` | `JobPool::worker_count` | 3.2 | `src/jobs.cyr:227` |
-| `src/lore.rs` | `CultureProfile` | 10.4 |  |
-| `src/lore.rs` | `CultureProfile::json` | 10.4 |  |
-| `src/lore.rs` | `CultureProfile::new` | 10.4 |  |
-| `src/lore.rs` | `CultureProfile::with_era` | 10.4 |  |
-| `src/lore.rs` | `StochasticSource` | 10.4 |  |
-| `src/lore.rs` | `StochasticSource::json` | 10.4 |  |
-| `src/lore.rs` | `StochasticSource::uniform` | 10.4 |  |
-| `src/lore.rs` | `StochasticSource::normal` | 10.4 |  |
-| `src/lore.rs` | `StochasticSource::poisson` | 10.4 |  |
+| `src/lore.rs` | `CultureProfile` | 10.4 | `src/lore.cyr:13` |
+| `src/lore.rs` | `CultureProfile::json` | 10.4 | `src/lore.cyr:13` |
+| `src/lore.rs` | `CultureProfile::new` | 10.4 | `src/lore.cyr:33` |
+| `src/lore.rs` | `CultureProfile::with_era` | 10.4 | `src/lore.cyr:46` |
+| `src/lore.rs` | `StochasticSource` | 10.4 | `src/lore.cyr:67` |
+| `src/lore.rs` | `StochasticSource::json` | 10.4 | `src/lore.cyr:57` |
+| `src/lore.rs` | `StochasticSource::uniform` | 10.4 | `src/lore.cyr:92` |
+| `src/lore.rs` | `StochasticSource::normal` | 10.4 | `src/lore.cyr:99` |
+| `src/lore.rs` | `StochasticSource::poisson` | 10.4 | `src/lore.cyr:105` |
 | `src/media.rs` | `MediaSource` | 7.4 | `src/media.cyr:35` |
 | `src/media.rs` | `MediaSource::json` | 7.4 | `src/media.cyr:131` |
 | `src/media.rs` | `PlaybackState` | 7.4 | `src/media.cyr:10` |
@@ -1532,17 +1532,17 @@
 | `src/render.rs` | `SpriteDesc::json` | 5.2 | `src/render.cyr:29` |
 | `src/render.rs` | `MeshDesc` | 5.2 | `src/render.cyr:36` |
 | `src/render.rs` | `MeshDesc::json` | 5.2 | `src/render.cyr:36` |
-| `src/render.rs` | `DrawCommand` | 5.2 | `src/render.cyr:55` |
-| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:84` |
-| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:87` |
-| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:90` |
-| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:93` |
-| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:96` |
-| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:99` |
-| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:105` |
-| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:109` |
-| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:109` |
-| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:119` |
+| `src/render.rs` | `DrawCommand` | 5.2 | `src/render.cyr:64` |
+| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:93` |
+| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:96` |
+| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:99` |
+| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:102` |
+| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:105` |
+| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:108` |
+| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:114` |
+| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:118` |
+| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:118` |
+| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:128` |
 | `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:87` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
 | `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:73` |

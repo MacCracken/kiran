@@ -1,0 +1,495 @@
+# weather.tcyr — the climates of a world: how one goes over into another, how warm it is by the hour and the season,
+# what of them is felt at a place, lightning, and levels that have some. The numbers are the oracle's to judge
+# (tests/answers_astronomy.cyr).
+
+include "tests/levels.cyr"
+
+# A world with weather, on the first day of July, at noon.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_weather_start(w, err);
+    var u, x = kiran_world_set_date(w, 201.5, 45.0, err);
+    return t == Ok && u == Ok;
+}
+# What was asked for last.
+var weather: *KiranWeather = 0;
+# The climate of entity i at the top.
+fn climate(i): *KiranWeatherZone { return kiran_get<KiranWeatherZone>(world, root(i)); }
+# All of them.
+fn all(): *KiranClimates { return kiran_resource_mut<KiranClimates>(world); }
+# What is told.
+fn events(): *KiranEvents { return kiran_resource_mut<KiranEvents>(world); }
+# Lets so many hours of the world go by, in so many runs. Returns how many climates there are, or -1.
+fn hours(many: f64, parts): i64 {
+    var n = 0;
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_world_time_pass(world, many * 3600.0 / f64_from(parts), err);
+        var u = 0;
+        u, n = kiran_weather_run(world, 0.0, err);
+        if (t == Err || u == Err) { return -1; }
+    }
+    return n;
+}
+# Spawns a level, and lets the first run look at the clock.
+fn begins(text: cstring): i64 { return spawns(text) == 1 && hours(0.0, 1) >= 0; }
+# The weather at a place on the x axis.
+fn at(x: f64): *KiranWeather {
+    kiran_weather_at(world, x, 0.0, 0.0, weather);
+    return weather;
+}
+# Whether two numbers are no further from each other.
+fn near(a: f64, b: f64, by: f64): i64 { return f64_abs(a - b) < by; }
+const RAIN = "[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\nclimate = { condition = \"rain\", temperature = 8, "
+    + "wind = [4, 0, 1], reach = 200 }\n";
+
+# What a level says, and what is usual for it.
+fn test_said() {
+    test_group("what is said");
+    assert(anew() == 1 && at(0.0).temperature == 288.15 && weather.pressure == 101325.0 && weather.humidity == 0.5
+      && weather.clouds == 0.0 && weather.rain == 0.0 && weather.condition == KIRAN_WEATHER_CLEAR,
+      "without any climate it is 15 degrees and clear");
+    assert(begins(RAIN) == 1 && all().count == 1, "one with rain");
+    all().follows = false;
+    hours(0.0, 1);
+    at(0.0);
+    assert(weather.temperature == 281.15 && weather.wind[0] == 4.0 && weather.wind[1] == 0.0
+      && near(weather.wind[2], 1.0, 0.000000000000001) == 1, "is there from the first moment on");
+    assert(weather.clouds == 1.0 && weather.rain == 4.0 && weather.snow == 0.0 && weather.fog == 0.0
+      && weather.thunder == 0.0 && weather.condition == KIRAN_WEATHER_RAIN,
+      "with clouds, and so much as usually falls");
+    assert(badal_rain_rate(BADAL_CLOUD_NIMBOSTRATUS, 1000.0) == 4.0 && badal_rain_rate(BADAL_CLOUD_NIMBOSTRATUS,
+        0.0) == 1.0
+      && badal_rain_rate(BADAL_CLOUD_CUMULONIMBUS, 2500.0) == 10.0, "as badal has it for these clouds");
+    var rain: f64[7];
+    var snow: f64[7];
+    var clouds: f64[7];
+    all().changes_in = 0.0;
+    for (var k = 0; k < 7; k += 1) {
+        climate(0).condition = k;
+        hours(0.0, 1);
+        at(0.0);
+        rain[k] = weather.rain;
+        snow[k] = weather.snow;
+        clouds[k] = weather.clouds;
+        if (k == KIRAN_WEATHER_FOG) { assert(weather.fog == 1.0, "fog is fog"); }
+        if (k == KIRAN_WEATHER_THUNDERSTORM) { assert(weather.thunder == 1.0, "a thunderstorm thunders"); }
+    }
+    assert(rain[0] + rain[1] + rain[2] + rain[4] + rain[6] == 0.0 && rain[3] == 4.0 && rain[5] == 10.0,
+      "rain and storms rain");
+    assert(snow[0] + snow[1] + snow[2] + snow[3] + snow[5] + snow[6] == 0.0 && snow[4] == 1.0, "and snow snows");
+    assert(clouds[0] == 0.0 && clouds[1] == 0.5 && clouds[2] == 1.0 && clouds[6] == 1.0, "under so many clouds");
+    climate(0).condition = KIRAN_WEATHER_CLEAR;
+    climate(0).cloud_cover = 0.25;
+    climate(0).falls = 9.0;
+    hours(0.0, 1);
+    assert(at(0.0).clouds == 0.25 && weather.rain == 0.0, "or as many as are said, and nothing falls from a clear sky");
+    climate(0).condition = KIRAN_WEATHER_SNOW;
+    hours(0.0, 1);
+    assert(at(0.0).snow == 9.0 && weather.clouds == 1.0, "but as much as is said from any other");
+    # Nonsense is as in the standard atmosphere.
+    climate(0).temperature = F64_NAN;
+    climate(0).pressure = -1.0;
+    climate(0).humidity = F64_NAN;
+    climate(0).wind_speed = F64_INFINITY;
+    climate(0).rises = F64_NAN;
+    climate(0).cloud_cover = 7.0;
+    climate(0).falls = F64_NAN;
+    hours(0.0, 1);
+    at(0.0);
+    assert(weather.temperature == 288.15 && weather.pressure == 101325.0 && weather.humidity == 0.0
+      && weather.clouds == 1.0
+      && weather.wind[0] == 0.0 && weather.wind[1] == 0.0 && weather.wind[2] == 0.0 && weather.snow == 1.0,
+      "what is no number changes nothing");
+    climate(0).active = false;
+    assert(hours(1.0, 1) == 0 && at(0.0).snow == 0.0, "and one that isn't active is nowhere");
+}
+
+# From one weather to another.
+fn test_changes() {
+    test_group("from one weather to another");
+    begins(RAIN);
+    all().follows = false;
+    hours(1.0, 1);
+    kiran_drain<KiranWeatherChanged>(events());
+    climate(0).condition = KIRAN_WEATHER_CLEAR;
+    climate(0).temperature = 291.15;
+    climate(0).humidity = 1.0;
+    climate(0).rises = 2.0;
+    hours(0.0, 1);
+    assert(at(0.0).temperature == 281.15 && weather.rain == 4.0 && weather.condition == KIRAN_WEATHER_RAIN,
+      "it begins as it was");
+    hours(0.5, 3);
+    assert(near(at(0.0).temperature, 283.65, 0.000000001) == 1 && near(weather.rain, 3.0, 0.000000001) == 1
+      && near(weather.clouds, 0.75, 0.000000001) == 1 && weather.condition == KIRAN_WEATHER_RAIN,
+      "a quarter of it is done");
+    assert_eq(kiran_drain<KiranWeatherChanged>(events()), 0, "nobody is told yet");
+    hours(0.5, 1);
+    var n = kiran_drain<KiranWeatherChanged>(events());
+    var one: *KiranWeatherChanged = kiran_drained<KiranWeatherChanged>(events(), 0);
+    assert(n == 1 && one.entity == root(0) && one.was == KIRAN_WEATHER_RAIN && one.now == KIRAN_WEATHER_CLEAR
+      && at(0.0).condition == KIRAN_WEATHER_CLEAR, "halfway there it is told");
+    # Another word before it is over: it goes on from where it is.
+    climate(0).temperature = 271.15;
+    hours(0.0, 1);
+    assert(near(at(0.0).temperature, 286.15, 0.000000001) == 1 && near(weather.clouds, 0.5, 0.000000001) == 1
+      && near(weather.humidity, 0.75, 0.000000001) == 1 && near(weather.wind[1], 1.0, 0.000000001) == 1,
+      "changed again on the way");
+    hours(1.0, 60);
+    assert(near(at(0.0).temperature, 278.65, 0.000000001) == 1 && near(weather.rain, 1.0, 0.000000001) == 1,
+      "it turns");
+    hours(1.0, 1);
+    assert(at(0.0).temperature == 271.15 && weather.rain == 0.0 && weather.clouds == 0.0, "and gets there");
+    hours(100.0, 1);
+    assert(at(0.0).temperature == 271.15 && kiran_drain<KiranWeatherChanged>(events()) == 0, "where it stays");
+    # In one run as in many.
+    var right = 1;
+    for (var k = 2; k < 30; k += 1) {
+        var seen: f64[2];
+        for (var i = 0; i < 2; i += 1) {
+            begins(RAIN);
+            climate(0).temperature = 300.0;
+            hours(0.0, 1);
+            hours(1.3, 1 + i * k);
+            seen[i] = at(0.0).temperature;
+        }
+        right = right & (seen[0] == seen[1]);
+    }
+    assert(right == 1, "in one run as in many, to the last bit");
+    all().changes_in = 0.0;
+    climate(0).condition = KIRAN_WEATHER_SNOW;
+    hours(0.0, 1);
+    assert(at(0.0).snow == 1.0 && weather.rain == 0.0 && weather.condition == KIRAN_WEATHER_SNOW
+      && kiran_drain<KiranWeatherChanged>(events()) == 1, "or at once");
+    all().changes_in = F64_NAN;
+    climate(0).condition = KIRAN_WEATHER_FOG;
+    hours(0.0, 1);
+    assert(at(0.0).fog == 1.0, "also for a time that is none");
+}
+
+# By the hour and the season.
+fn test_warmth() {
+    test_group("how warm it is");
+    begins("[[entities]]\nname = \"Sky\"\nclimate = { temperature = 20 }\n");
+    var noon: f64 = at(0.0).temperature;
+    hours(3.0, 1);
+    var three: f64 = at(0.0).temperature;
+    hours(12.0, 7);
+    var night: f64 = at(0.0).temperature;
+    assert(three > noon && night < noon && three - night > 9.0 && three - night < 15.0,
+      "a clear day is warm, and its night cold");
+    assert(near((three + night) / 2.0, 293.15, 0.1) == 1, "and in the middle as is said");
+    all().changes_in = 0.0;
+    climate(0).cloud_cover = 1.0;
+    hours(0.0, 1);
+    night = at(0.0).temperature;
+    hours(12.0, 1);
+    assert(at(0.0).temperature - night > 0.5 && at(0.0).temperature - night < 2.5,
+      "under clouds there is little difference");
+    # Half a year later.
+    hours(24.0 * 182.5, 1);
+    var winter: f64 = at(0.0).temperature;
+    assert(winter < 293.15 - 17.0 && winter > 293.15 - 22.0, "in January it is some twenty degrees colder");
+    var t, v = kiran_world_set_date(world, 201.5, -45.0, err);
+    climate(0).temperature = 280.0;
+    hours(0.0, 1);
+    hours(24.0 * 182.5, 1);
+    assert(at(0.0).temperature > 280.0 + 17.0, "and warmer in the south of the world");
+    t, v = kiran_world_set_date(world, 201.5, 0.0, err);
+    climate(0).temperature = 281.0;
+    hours(0.0, 1);
+    hours(24.0 * 182.0, 1);
+    assert(near(at(0.0).temperature, 281.0, 3.0) == 1, "at the equator there is no winter");
+    all().follows = false;
+    hours(1.0, 1);
+    assert(at(0.0).temperature == 281.0, "and none at all for a game that wants none");
+    climate(0).temperature = 0.0;
+    all().follows = true;
+    hours(0.0, 1);
+    hours(12.0, 1);
+    assert(at(0.0).temperature >= 0.0, "never below 0 K");
+}
+
+# At a place.
+fn test_places() {
+    test_group("at a place");
+    begins(RAIN);
+    all().follows = false;
+    hours(0.0, 1);
+    assert(at(159.0).temperature == 281.15 && at(200.0).temperature == 288.15 && at(9999.0).rain == 0.0,
+      "as far as it reaches");
+    assert(near(at(180.0).temperature, 284.65, 0.000000001) == 1 && near(weather.rain, 2.0, 0.000000001) == 1,
+      "and half of it halfway through its edge");
+    assert(at(179.0).condition == KIRAN_WEATHER_RAIN && at(181.0).condition == KIRAN_WEATHER_CLEAR, "where it ends");
+    var last: f64 = 0.0;
+    var right = 1;
+    for (var k = 0; k <= 400; k += 1) {
+        var x: f64 = at(f64_from(k) * 0.1 + 160.0).temperature;
+        right = right & (x >= last);
+        last = x;
+    }
+    assert(right == 1 && last == 288.15, "less and less, without a step");
+    # A desert with an oasis with a well, in a cold world, whatever their order.
+    var orders = "abcd,dcba,bdac,cadb,";
+    right = 1;
+    for (var k = 0; k < 4; k += 1) {
+        var sb = str_builder_new();
+        for (var i = 0; i < 4; i += 1) {
+            match load8(orders + 5 * k + i) {
+                97 => { str_builder_add_cstr(sb, "[[entities]]\nname = \"World\"\nclimate = { temperature = -5 }\n"); }
+                98 => {
+                    str_builder_add_cstr(sb, "[[entities]]\nname = \"Desert\"\nclimate = { temperature = 40, "
+                      + "reach = 100 }\n");
+                }
+                99 => {
+                    str_builder_add_cstr(sb, "[[entities]]\nname = \"Oasis\"\nclimate = { temperature = 25, reach = 50 "
+                      + "}\n");
+                }
+                _ => { str_builder_add_cstr(sb, "[[entities]]\nname = \"Well\"\nclimate = { temperature = 10, reach = "
+                      + "5 }\n"); }
+            }
+        }
+        begins(str_cstr(str_builder_build(sb)));
+        all().follows = false;
+        hours(0.0, 1);
+        right = right & near(at(0.0).temperature, 283.15, 0.001) & near(at(6.0).temperature, 298.15, 0.001)
+        & near(at(60.0).temperature, 313.15, 0.001) & near(at(200.0).temperature, 268.15, 0.001);
+    }
+    assert(right == 1, "the innermost wins");
+    # Nine of them, one in the other, in the first run of a world: each has its own ring, and its own weather there.
+    var many = str_builder_new();
+    for (var i = 0; i < 9; i += 1) {
+        str_builder_add_cstr(many, "[[entities]]\nname = \"Ring\"\nclimate = { condition = \"");
+        if (i % 2 == 0) { str_builder_add_cstr(many, "fog"); } else { str_builder_add_cstr(many, "snow"); }
+        str_builder_add_cstr(many, "\", humidity = 0.");
+        str_builder_add_int(many, i + 1);
+        str_builder_add_cstr(many, ", reach = ");
+        str_builder_add_int(many, 10 << i);
+        str_builder_add_cstr(many, " }\n");
+    }
+    right = begins(str_cstr(str_builder_build(many))) & (all().count == 9);
+    for (var i = 1; i < 9; i += 1) {
+        at(f64_from(10 << i) * 0.7);
+        right = right & near(weather.humidity, f64_from(i + 1) / 10.0, 0.000001)
+        & (weather.condition == KIRAN_WEATHER_FOG - (i % 2) * (KIRAN_WEATHER_FOG - KIRAN_WEATHER_SNOW));
+    }
+    assert(right == 1, "however many there are");
+    begins("[[entities]]\nname = \"A\"\nclimate = { temperature = 1, reach = 9 }\n"
+      + "[[entities]]\nname = \"B\"\nclimate = { temperature = 2, reach = 9 }\n");
+    all().follows = false;
+    hours(0.0, 1);
+    assert(near(at(0.0).temperature, 275.15, 0.001) == 1, "of two that are as wide the later one");
+    # It goes along with its entity, and somebody with a place feels what is there.
+    kiran_transform_move(kiran_get<KiranTransform>(world, root(1)), 100.0, 0.0, 0.0);
+    hours(0.0, 1);
+    kiran_weather_around(world, root(0), weather);
+    var first: f64 = weather.temperature;
+    kiran_weather_around(world, root(1), weather);
+    assert(near(first, 274.15, 0.001) == 1 && near(weather.temperature, 275.15, 0.001) == 1,
+      "it goes along with its entity");
+    kiran_remove<KiranTransform>(world, root(1), _kiran_as<KiranTransform>(0));
+    hours(0.0, 1);
+    kiran_weather_around(world, root(1), weather);
+    assert(weather.temperature == 288.15 && at(100.0).temperature == 288.15, "and is nowhere without a place");
+    climate(1).reach = 0.0;
+    hours(0.0, 1);
+    kiran_weather_around(world, root(1), weather);
+    assert(near(weather.temperature, 275.15, 0.001) == 1, "but for one of the whole world");
+    assert(kiran_weather_at(world, F64_NAN, 0.0, 0.0, weather) == 1 && near(weather.temperature, 275.15, 0.001) == 1,
+      "which is all that is felt nowhere");
+}
+
+# Lightning.
+fn test_storm() {
+    test_group("lightning");
+    begins("[[entities]]\nname = \"Storm\"\nclimate = { condition = \"thunderstorm\" }\n");
+    var many = 0;
+    var near_by = 0;
+    var least: f64 = 100000.0;
+    var most: f64 = 0.0;
+    var right = 1;
+    # A thousand minutes, with a second in each run.
+    for (var k = 0; k < 60 * 1000; k += 1) {
+        var t, v = kiran_weather_run(world, 1.0, err);
+        var n = kiran_drain<KiranLightning>(events());
+        for (var i = 0; i < n; i += 1) {
+            var one: *KiranLightning = kiran_drained<KiranLightning>(events(), i);
+            right = right & (one.entity == root(0));
+            least = f64_min(least, one.far);
+            most = f64_max(most, one.far);
+            near_by = near_by + (one.far < 5050.0);
+        }
+        many = many + n;
+    }
+    assert(right == 1 && many > 2850 && many < 3150, "three times in a minute");
+    assert(least >= 100.0 && most <= 10000.0 && most > 9900.0, "up to ten kilometres away");
+    assert(near_by * 100 / many > 21 && near_by * 100 / many < 29, "a quarter of it in the nearer half");
+    # The same seed gives the same storm, and another one another.
+    var first: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        begins("[[entities]]\nname = \"Storm\"\nclimate = { condition = \"thunderstorm\" }\n");
+        kiran_weather_seed(world, 7 + k / 2);
+        var t, v = kiran_weather_run(world, 200.0, err);
+        kiran_drain<KiranLightning>(events());
+        first[k] = kiran_drained<KiranLightning>(events(), 0).far;
+    }
+    assert(first[0] == first[1] && first[0] != first[2], "by the seed");
+    kiran_weather_seed(world, 1234567);
+    var rng = pcg32_new(1234567);
+    right = 1;
+    for (var k = 0; k < 9; k += 1) {
+        var want: f64 = pcg32_next_f64(rng);
+        right = right & (_kiran_climates_chance(all()) == want);
+    }
+    assert(right == 1, "whose row is that of hisab's generator");
+    var t, n = kiran_weather_run(world, 1000000.0, err);
+    assert_eq(kiran_drain<KiranLightning>(events()), 16, "not all at once after a pause");
+    all().lightning = 0.5;
+    for (var k = 0; k < 200; k += 1) { t, n = kiran_weather_run(world, 60.0, err); }
+    n = kiran_drain<KiranLightning>(events());
+    assert(n > 70 && n < 130, "once in two minutes");
+    all().lightning = 0.0;
+    t, n = kiran_weather_run(world, 1000.0, err);
+    assert_eq(kiran_drain<KiranLightning>(events()), 0, "or none at all");
+    all().lightning = 3.0;
+    climate(0).condition = KIRAN_WEATHER_CLEAR;
+    hours(0.0, 1);
+    hours(2.0, 1);
+    t, n = kiran_weather_run(world, 1000.0, err);
+    assert_eq(kiran_drain<KiranLightning>(events()), 0, "and none when it is over");
+}
+
+# Levels.
+fn test_level() {
+    test_group("in a level");
+    assert(begins(RAIN) == 1 && becomes(RAIN) == 1, "as it was");
+    var text = "[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\nclimate = { condition = \"partly cloudy\", "
+        + "temperature = -3.5, humidity = 0.75, pressure = 990.5, wind = [0, 1.5, -12], clouds = 0.625, falls = 2.5, "
+        + "reach = 50 }\n";
+    assert(begins(text) == 1 && climate(0).pressure == 99050.0 && climate(0).rises == 1.5
+      && climate(0).wind_speed == 12.0
+      && becomes(text) == 1, "all that one can say");
+    # Each by itself.
+    var keys = "temperature = 3,humidity = 0.25,pressure = 900,wind = [0, 2, 0],wind = [1, 0, 0],clouds = 0.5,"
+        + "falls = 7,reach = 9,";
+    var right = 1;
+    var from = 0;
+    for (var k = 0; k < 9; k += 1) {
+        var to = from;
+        while (load8(keys + to) != 44 || load8(keys + to + 1) == 32) { to = to + 1; }
+        var one = str_builder_new();
+        str_builder_add_cstr(one, "[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\n");
+        str_builder_add_cstr(one, "climate = { condition = \"clear\", ");
+        str_builder_add(one, str_new(keys + from, to - from));
+        str_builder_add_cstr(one, " }\n");
+        text = str_cstr(str_builder_build(one));
+        right = right & begins(text) & becomes(text);
+        from = to + 1;
+        if (load8(keys + from) == 0) { break; }
+    }
+    assert(right == 1 && climate(0).reach == 9.0, "each by itself");
+    text = "[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\nclimate = { condition = \"clear\" }\n";
+    assert(begins("[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\nclimate = {}\n") == 1 && becomes(text) == 1,
+      "or nothing");
+    # What is saved in winter is what one has to say in winter.
+    begins("[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\nclimate = { condition = \"clear\", temperature = 20 "
+      + "}\n");
+    hours(24.0 * 182.5, 1);
+    var was: f64 = at(0.0).temperature;
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    var u, s = kiran_scene_load(str_data(v), str_len(v), KIRAN_SCENE_TOML, err);
+    var days: f64 = kiran_world_day(world);
+    anew();
+    var x, y = kiran_world_set_date(world, days, 45.0, err);
+    x, y = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    hours(0.0, 1);
+    assert(t == Ok && u == Ok && x == Ok && near(at(0.0).temperature, was, 0.0001) == 1 && was < 280.0,
+      "the season goes along");
+    begins(RAIN);
+    all().follows = false;
+    hours(24.0 * 182.5, 1);
+    assert(becomes(RAIN) == 1, "but not for a game without seasons");
+    # Another version of the level goes over like anything else.
+    begins(RAIN);
+    all().follows = false;
+    assert(update("[[entities]]\nname = \"Sky\"\nposition = [0, 0, 0]\nclimate = { condition = \"snow\", temperature "
+        + "= -2, "
+        + "reach = 200 }\n") == 1 && hours(0.0, 1) == 1 && at(0.0).temperature == 281.15, "another version of it");
+    hours(1.0, 1);
+    assert(near(at(0.0).temperature, 276.15, 0.0001) == 1 && near(weather.snow, 0.5, 0.0001) == 1,
+      "comes within hours");
+    assert(update("[[entities]]\nname = \"Sky\"\n") == 1 && climate(0) == 0 && hours(0.0, 1) == 0, "or none any more");
+}
+
+# Without memory, and without a beginning.
+fn test_memory() {
+    test_group("without memory");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var x, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_weather_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 3, "a world");
+    var s: *KiranSceneDef = load(RAIN);
+    var right = 1;
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & anew();
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Err) { right = right & (kiran_entity_count(world) == 0); }
+    }
+    assert(right == 1 && t == Ok && failed > 3, "a level");
+    kiran_scene_free(s);
+    fl_fail_after(0);
+    t, v = kiran_weather_run(world, 0.0, err);
+    fl_fail_after(-1);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && all().count == 0, "a run");
+    t, v = kiran_weather_run(world, 0.0, err);
+    assert(t == Ok && v == 1, "which goes on when there is some again");
+    assert(saves_or_not() > 3, "and saved");
+    var x, w = kiran_world_new(err);
+    t, v = kiran_weather_run(_kiran_as<KiranWorld>(w), 0.0, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND && kiran_weather_at(_kiran_as<KiranWorld>(w), 0.0, 0.0, 0.0,
+        weather) == 0
+      && kiran_weather_around(_kiran_as<KiranWorld>(w), 0, weather) == 0 && kiran_weather_seed(_kiran_as<KiranWorld>(w),
+        1) == 0,
+      "or one that hasn't begun with it");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+    var live = 0;
+    fl_poison_enable();
+    for (var k = 0; k < 4; k += 1) {
+        right = right & begins(RAIN);
+        hours(1.0, 3);
+        if (k == 1) { live = fl_live_count(); }
+    }
+    assert(right == 1 && fl_live_count() == live && live > 0, "nothing is left behind");
+    fl_poison_disable();
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    weather = _kiran_as<KiranWeather>(alloc(sizeof(KiranWeather)));
+    test_said();
+    test_changes();
+    test_warmth();
+    test_places();
+    test_storm();
+    test_level();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

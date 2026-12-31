@@ -122,7 +122,7 @@ The newest tag of each that has cyrius 6.7.24 in its manifest; eight were update
 | `biology` | vanaspati 2.2.1; sharira 2.2.0, jivanu 2.1.0 and rasayan 2.1.0 are not used |
 | `chemistry` | tanmatra 2.2.0; kimiya 2.1.0, khanij 2.1.0 and kana 2.1.1 are not used |
 | `astronomy` | falak 2.1.1, jyotish 2.1.0, tara 2.2.0, brahmanda 2.1.0, badal 2.2.0 |
-| `world` | itihas 2.7.1, avatara 2.17.1 (for sankhya), sankhya 3.5.0, varna 2.7.0, pramana 2.0.3 |
+| `world` | itihas 2.7.2, avatara 2.17.1 (for sankhya), sankhya 3.5.1, varna 2.7.0, pramana 2.0.3 |
 
 Seven were tested with an older version of another (pravash 2.0.1 or ushma 2.0.1, for example): dravya, pavan, falak, badal, khanij, vanaspati and
 brahmanda. A program has one version of each, and the bundles compile together. Their own tests pass with the newer ones, but for one check in badal that
@@ -278,7 +278,7 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-heat`, `kiran-heat-bodies` | with it | `kiran-dynamics` and ushma; the second one also a bundle for physics |
 | `kiran-wear` | with it | a bundle for physics, `kiran-dynamics` and dravya |
 | `kiran-wings` | with it | `kiran-physics-3d`, `kiran-dynamics` and pavan |
-| `kiran-biology`, `kiran-chemistry`, `kiran-astronomy`, `kiran-world` | the same names | nothing: they have components of their own and call none of their 4, 4, 5 and 4 crates. A game lists those that it uses |
+| `kiran-biology`, `kiran-chemistry`, `kiran-astronomy`, `kiran-lore` | the same names, and `lore` for `world` | nothing: they have components of their own and call none of their 4, 4, 5 and 4 crates. A game lists those that it uses. What acts is behind them since 10.3 and 10.4, in bundles of its own on vanaspati, tanmatra, falak, badal and pramana |
 
 The scene loader calls physics and audio when they are present. In the core it does so through registered handlers, so that the core bundle
 needs neither.
@@ -425,7 +425,7 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **10.1 Dynamics** (2026-12-30): `dist/kiran-dynamics.cyr` with the four components, and on them heat that flows and melts (`kiran-heat`, `kiran-heat-bodies`), things that wear and break (`kiran-wear`) and wings that carry (`kiran-wings`), each with its library ([ADR 025](../adr/025-heat-blows-and-wings.md), [guide](../guides/dynamics.md)). `heat`, `breaks` and `wing` in levels. *C12, C22*
 - [x] **10.2 Behavior** (2026-12-30): `dist/kiran-behavior.cyr`, who somebody is, how they feel and how they think; `dist/kiran-ai-behavior.cyr`, by which a language model knows it; `dist/kiran-creatures.cyr`, animals that get hungry and afraid; and `dist/kiran-brain.cyr` ([ADR 026](../adr/026-feelings-and-drives.md), [guide](../guides/behavior.md)). `personality`, `creature` and `character` in levels, and one speed of time for the world. *C69, C70, C107*
 - [x] **10.3 Biology and chemistry** (2026-12-31): `dist/kiran-biology.cyr`, germs that multiply and runners who get tired; `dist/kiran-plants.cyr`, plants that grow by the seasons; `dist/kiran-chemistry.cyr` and `dist/kiran-decays.cyr`, stones that get weaker ([ADR 027](../adr/027-what-lives-and-what-decays.md), [guide](../guides/living-things.md)). `plant`, `germs`, `decays` and `runner` in levels, and a date and a place for the world. *C72, C108 to C111*
-- [ ] **10.4 Astronomy and world.**
+- [x] **10.4 Astronomy and world** (2026-12-31): `dist/kiran-orbits.cyr`, planets and moons that go round; `dist/kiran-weather.cyr`, climates that go over into each other, and the sun in the sky; five small bundles by which weather warms, carries wings, pushes bodies, waters plants and is heard; and `dist/kiran-lore.cyr` and `dist/kiran-chance.cyr`, cultures and numbers that are drawn ([ADR 028](../adr/028-planets-weather-and-chance.md), [guide](../guides/sky-and-weather.md)). `orbit` and `climate` in levels. It completes M10. *C112 to C114*
 
 ### M11 — Release 2.0.0
 

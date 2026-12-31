@@ -1,0 +1,103 @@
+# blown.cyr — what the suites for the wind and bodies have in common, in 2D and in 3D.
+
+include "tests/levels.cyr"
+
+# A world with weather and with bodies that have no weight, which the wind pushes.
+fn starts(w: *KiranWorld): i64 {
+    var c: ImWorldConfig = ImWorldConfig_default();
+    c.gravity = ImVec3_zero();
+    var t, v = kiran_physics_start(w, &c, err);
+    var u, x = kiran_weather_start(w, err);
+    var y, z = kiran_physics_by_weather(w, err);
+    return t == Ok && u == Ok && y == Ok;
+}
+# Where entity i at the top is.
+fn body(i): *KiranBodyPlace { return kiran_get<KiranBodyPlace>(world, root(i)); }
+# And how fast it goes.
+fn speed(i): *KiranVelocity { return kiran_get<KiranVelocity>(world, root(i)); }
+# Steps so many times, each a 60th of a second.
+fn steps(n): i64 {
+    var right = 1;
+    for (var i = 0; i < n; i += 1) {
+        var t, v = kiran_weather_run(world, 1.0 / 60.0, err);
+        var u, x = kiran_physics_step(world, err);
+        right = right & (t == Ok) & (u == Ok);
+    }
+    return right;
+}
+
+# One push.
+fn test_push() {
+    test_group("a push");
+    var through: f64[3];
+    var out: f64[3];
+    through[0] = -10.0;
+    through[1] = 0.0;
+    through[2] = 0.0;
+    # 1.225 / 2 · 1 · 10² = 61.25 N on 1 kg for a hundredth of a second is 0.6125 m/s, but for what it is less by the
+    # end.
+    assert(_kiran_weather_push(1.0, 1.0, &through, 0.01, &out) == 1 && about(out[0], 0.6125 / 1.06125,
+        0.000000000001) == 1
+      && out[1] == 0.0 && out[2] == 0.0, "as strong as half the density times the area times the speed squared");
+    _kiran_weather_push(1.0, 1.0, &through, 1000000.0, &out);
+    assert(out[0] < 10.0 && out[0] > 9.99, "never faster than the wind, however long");
+    _kiran_weather_push(0.000000001, 1000.0, &through, 1.0, &out);
+    assert(out[0] <= 10.0 && out[0] > 9.99, "nor however light");
+    var none = 0;
+    none = none + _kiran_weather_push(0.0, 1.0, &through, 1.0, &out) + _kiran_weather_push(1.0, 0.0, &through, 1.0,
+      &out);
+    none = none + _kiran_weather_push(1.0, 1.0, &through, 0.0, &out) + _kiran_weather_push(F64_NAN, 1.0, &through, 1.0,
+      &out);
+    through[0] = F64_NAN;
+    none = none + _kiran_weather_push(1.0, 1.0, &through, 1.0, &out);
+    through[0] = 0.0;
+    none = none + _kiran_weather_push(1.0, 1.0, &through, 1.0, &out);
+    assert(none == 0 && out[0] == 0.0, "nothing by nothing");
+}
+
+const BLOWN = "[[entities]]\nname = \"Wind\"\nclimate = { wind = [10, 0, 0], reach = 1000 }\n"
+    + "[[entities]]\nname = \"Balloon\"\nposition = [0, 0, 0]\nphysics = { body_type = \"dynamic\", mass = 0.05, "
+    + "collider = { shape = \"ball\", radius = 0.5 } }\n"
+    + "[[entities]]\nname = \"Crate\"\nposition = [0, 20, 0]\nphysics = { body_type = \"dynamic\", mass = 20, "
+    + "collider = { shape = \"box\", half_extents = [0.5, 0.5, 0.5] } }\n"
+    + "[[entities]]\nname = \"Plain\"\nposition = [0, 40, 0]\nphysics = { body_type = \"dynamic\", "
+    + "collider = { shape = \"ball\", radius = 0.5 } }\n"
+    + "[[entities]]\nname = \"Wall\"\nposition = [0, 60, 0]\nphysics = { body_type = \"static\", mass = 5, "
+    + "collider = { shape = \"ball\", radius = 0.5 } }\n"
+    + "[[entities]]\nname = \"Far\"\nposition = [5000, 0, 0]\nphysics = { body_type = \"dynamic\", mass = 0.05, "
+    + "collider = { shape = \"ball\", radius = 0.5 } }\n";
+# What is blown away.
+fn test_blown() {
+    test_group("what is blown away");
+    assert(spawns(BLOWN) == 1 && steps(60) == 1, "a second in the wind");
+    assert(speed(1).linear[0] > 9.0 && speed(1).linear[0] < 10.0 && body(1).position[0] > 5.0, "a balloon goes along");
+    assert(speed(2).linear[0] > 1.0 && speed(2).linear[0] < 4.0, "a crate begins to");
+    assert(speed(3).linear[0] == 0.0 && speed(4) == 0 || speed(4).linear[0] == 0.0,
+      "what has no mass of its own stays");
+    assert(speed(5).linear[0] == 0.0, "and where there is no wind nothing goes");
+    speed(5).linear[0] = -30.0;
+    speed(5).linear[1] = 4.0;
+    steps(60);
+    assert(speed(5).linear[0] > -3.0 && speed(5).linear[0] < 0.0 && speed(5).linear[1] > 0.0
+      && speed(5).linear[1] < 0.5,
+      "but what goes is braked, the same way that it goes");
+    steps(600);
+    var last: f64 = speed(1).linear[0];
+    assert(last < 10.0 && last > 9.98 && speed(2).linear[0] > 5.0, "all of it as fast as the wind in the end");
+    kiran_get<KiranWeatherZone>(world, root(0)).active = false;
+    steps(1);
+    var was: f64 = speed(2).linear[0];
+    steps(60);
+    assert(speed(2).linear[0] == was, "without a climate the air of a world is left out");
+}
+# Without one of the two.
+fn test_neither() {
+    test_group("without weather");
+    var x, w = kiran_world_new(err);
+    var t, v = kiran_physics_by_weather(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "it says so");
+    t, v = kiran_weather_start(_kiran_as<KiranWorld>(w), err);
+    t, v = kiran_physics_by_weather(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "also without bodies");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}

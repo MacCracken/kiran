@@ -19,7 +19,7 @@ A constant is the decimal that its source prints (the plan, section 3.1), so 0.6
 import collections, functools, heapq, math, re, sys
 from fractions import Fraction as Q
 
-from exact import F32, F64, atan2, cos, exp, less, ln, pi, power, sign, sin, sqrt, tan, whole
+from exact import F32, F64, atan2, cos, exp, kepler, less, ln, pi, power, sign, sin, sqrt, tan, whole
 
 Ref = collections.namedtuple("Ref", "name rust args out work")
 Wide = collections.namedtuple("Wide", "exact size")    # a result of kind w
@@ -1272,6 +1272,145 @@ def _(quick, long, *steps):
         net = D("0.0006") * (effort - 1) + D("0.00025") * above ** 2 - (D("0.001") if effort <= D("1.5") else 0)
         long = limited(long - net * minutes, Q(0), Q(1))
     return [1 - (quick if less(quick, long) else long)]
+
+
+# ── astronomy.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def turned(turns):
+    """The sine and the cosine of so many turns, a Fraction; exact ones at each quarter."""
+    turns = turns % 1
+    if (4 * turns).denominator == 1:
+        return ((Q(0), Q(1)), (Q(1), Q(0)), (Q(0), Q(-1)), (Q(-1), Q(0)))[int(4 * turns)]
+    return sin(2 * pi * turns), cos(2 * pi * turns)
+
+
+@ref("planet.place", "the port: where something on an ellipse is after these seconds, by half of its longest way across, its eccentricity, its tilt, the true anomaly at first, and the seconds that it takes to go round; and its true anomaly then", "5dd*", "3fd")
+def _(radius, e, tilt, anomaly, period, *times):
+    narrow, turns = sqrt(1 - e * e), sum(times, Q(0)) / period
+    # Whoever begins at the nearest point is there again after whole turns, and across from it after half ones; on a circle a turn
+    # is as long everywhere.
+    if anomaly == 0 and (e == 0 or (2 * turns).denominator == 1):
+        s, c = turned(turns)
+        x, y, now = c - e, s, 2 * pi * (turns % 1)
+    elif turns.denominator == 1:                     # nothing has changed
+        far = (1 - e * e) / (1 + e * cos(anomaly))
+        x, y, narrow = far * cos(anomaly), far * sin(anomaly), 1
+        now = anomaly - 2 * pi * whole(anomaly / (2 * pi)) if anomaly < 0 or anomaly > 6 else anomaly
+    else:
+        first = atan2(narrow * sin(anomaly), e + cos(anomaly))
+        at = kepler(first - e * sin(first) + 2 * pi * turns, e)
+        x, y = cos(at) - e, narrow * sin(at)
+        now = atan2(y, x)
+        now = now if not less(now, 0) else now + 2 * pi
+    return [radius * x, radius * y * sin(tilt), -(radius * y * cos(tilt)), now]
+
+
+@ref("planet.period", "the port: in how many seconds something goes round another by Kepler's third law, by half of its longest way across and both masses", "3d", "d")
+def _(radius, mass, other):
+    # Newton's constant, 6.67430e-11 by CODATA 2018 and 2022.
+    return [2 * pi * sqrt(radius ** 3 / (D("6.67430e-11") * (mass + other)))]
+
+
+def declination(days):
+    """How far north the sun is, in turns, by the days since the beginning of a year: badal's formula, which counts from noon to noon."""
+    return -(D("23.44") * turned((days + D("10.5")) / 365)[1]) / 360
+
+
+@ref("sky.sun", "the port: the way to the sun, east, up and south, by the latitude in degrees, the day of the year with its part, and the seconds since", "3d", "3d")
+def _(latitude, day, seconds):
+    days = day - 1 + seconds / 86400
+    (up, north), tilt = turned(latitude / 360), 2 * pi * declination(days)
+    west, noon = turned(days - Q(1, 2))
+    s, c = sin(tilt), cos(tilt)
+    return [-(c * west), up * s + north * c * noon, up * c * noon - north * s]
+
+
+def dimmed(clouds):
+    """What clouds leave of the light of the sun and the sky together, 1 - 0.75 n^3.4: Kasten and Czeplak, 1980."""
+    return 1 - D("0.75") * power(clouds, D("3.4")) if clouds > 0 else Q(1)
+
+
+@ref("sky.light", "the port: how brightly the sun shines, 1 when it is overhead in a clear sky, by the sine of its height and how much of the sky is cloudy", "2d", "f")
+def _(up, clouds):
+    if up <= 0:
+        return [Q(0)]
+    clouds = limited(clouds, Q(0), Q(1))
+    # Kasten and Young, 1989: how much air there is in its way; Meinel and Meinel, 1976: 0.7^(air^0.678) gets through. While it
+    # sets, which takes its own width of 0.0093, less and less of it is there.
+    zenith = atan2(sqrt(1 - up * up), up) * 180 / pi
+    air = 1 / (up + D("0.50572") * power(D("96.07995") - zenith, -D("1.6364")))
+    straight = lambda n: (1 - D("0.9") * n) / ((1 - D("0.9") * n) + (D("0.1") + D("0.85") * n))
+    there = min(up / D("0.0093"), Q(1))
+    return [there * power(D("0.7"), power(air, D("0.678")) - 1) * dimmed(clouds) * (straight(clouds) / straight(Q(0)))]
+
+
+@ref("sky.color", "the port: the colour of the sky, red, green and blue, and how much light comes from all of it, by the sine of the sun's height and the clouds", "2d", "4f")
+def _(up, clouds):
+    day = limited((up + D("0.1")) / D("0.3"), Q(0), Q(1))
+    clouds = limited(clouds, Q(0), Q(1))
+    night, clear, grey = (D("0.01"), D("0.01"), D("0.015")), (D("0.25"), D("0.45"), D("0.8")), (D("0.55"), D("0.57"), D("0.6"))
+    return [n + (c + (g - c) * clouds - n) * day for n, c, g in zip(night, clear, grey)] + [D("0.03") + D("0.32") * day]
+
+
+@ref("weather.temperature", "the port: how warm it is where so many K were said for a day as the mean of day and night, by the latitude, that day, the seconds since, and the clouds", "5d", "d")
+def _(said, latitude, day, seconds, clouds):
+    then, now = day - 1, day - 1 + seconds / 86400
+    clouds = limited(clouds, Q(0), Q(1))
+    up, across = turned(latitude / 360)
+    # The year: 27 K times the sine of the latitude (Gorczynski, 1920), warmest on day 201. The day: warmest at three in the
+    # afternoon, by six hours of what the sun gives at noon and not at midnight into a kilometre of air (badal).
+    year = D("13.5") * up * (turned((now - 200) / 365)[1] - turned((then - 200) / 365)[1])
+    tilt = 2 * pi * declination(now)
+    noon, midnight = up * sin(tilt) + across * cos(tilt), up * sin(tilt) - across * cos(tilt)
+    over = lambda x: x if less(0, x) else Q(0)
+    gives = 1361 * D("0.75") * D("0.77") * dimmed(clouds) * (over(noon) - over(midnight))
+    span = gives * (1 - clouds / 2) * 21600 / (1000 * D("1.225") * 1005)
+    return [said + year + span / 2 * turned(now - Q(15, 24))[1]]
+
+
+@ref("weather.change", "the port: what a number of the weather is, on the way from one to another in so many hours, after these seconds; and all of it together in that time, times hours", "3dd*", "2d")
+def _(old, new, hours, *times):
+    gone = sum(times, Q(0)) / 3600
+    on = min(gone, max(hours, Q(0)))
+    part = on / hours if hours > 0 else Q(1)
+    return [old + (new - old) * part, on * (old + (new - old) * part / 2) + (gone - on) * new]
+
+
+@ref("weather.here", "the port: a number of the weather at a place, where it is as at first but for the climates around it, each with its place, its reach and its number: the widest first, and each fades in the last fifth of its reach", "4f5f*", "d")
+def _(x, y, z, base, *zones):
+    rows = [zones[k:k + 5] for k in range(0, len(zones), 5)]
+    for a, b, c, reach, value in sorted(rows, key=lambda r: -r[3] if r[3] > 0 else -Q(10) ** 40):
+        part = Q(1)
+        if reach > 0:
+            left = 5 - 5 * sqrt((x - a) ** 2 + (y - b) ** 2 + (z - c) ** 2) / reach
+            part = Q(0) if not less(0, left) else left if less(left, 1) else Q(1)
+        base = value if isinstance(part, Q) and part == 1 else base + (value - base) * part
+    return [base]
+
+
+@ref("weather.wind", "the port: a wind of this speed that comes from there, in radians from north to the east: how fast the air goes to the east and to the south", "2d", "2d")
+def _(speed, way):
+    return [-(speed * sin(way)), speed * cos(way)]
+
+
+@ref("weather.way", "the port: and the other way round, its speed and where it comes from", "2f", "2d")
+def _(east, south):
+    if east == 0 and south == 0:
+        return [Q(0), Q(0)]
+    way = atan2(-east, south)
+    return [sqrt(east * east + south * south), way if not less(way, 0) else way + 2 * pi]
+
+
+@ref("weather.push", "the port: how much faster the air makes a body in a step, by its mass, the area that it has against the air, how fast it goes through the air, and the seconds", "6d", "3d")
+def _(mass, area, x, y, z, dt):
+    # Half the air's density at sea level, 1.225 kg/m³, for what brakes like a cube, and all of the time at once: v / (1 + k v t).
+    k = D("1.225") * area / (2 * mass) * sqrt(x * x + y * y + z * z) * dt
+    return [-(v * (k / (1 + k))) for v in (x, y, z)]
+
+
+@ref("weather.water", "the port: how wet the soil is, 1 when it is full, after so many millimetres of rain", "dd*", "d")
+def _(water, *rain):
+    return [max(water, min(water + sum(rain, Q(0)) / 150, Q(1)))]
 
 
 @ref("physics.debug_shape", "PhysicsEngine::debug_shapes: where a collider is", "7d", "3d")

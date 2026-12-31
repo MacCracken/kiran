@@ -90,6 +90,9 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C
 | **C109** | `Microbe::new("E. coli", 1000.0, 1e9)` with a growth rate of 0.5 an hour, a day later | 1,000 | 139,973,563 | the same: germs multiply until there is no more room |
 | **C110** | `RadioactiveSource` of cobalt 60 with 1,000,000 decays a second, 5.27 years later | 1,000,000 | 500,000 | the same: half of it in each half-life |
 | **C111** | `Physiology::new(70.0)` for somebody who sprints at 7 m/s for half a minute | a `fatigue` of 0 | 0.61, and half of that after half a minute of rest | the same: who runs gets tired, by speed, weight and climbs |
+| **C112** | `CelestialBody::circular("Moon", 7.342e22, 3.844e8)` on an earth of 5.9722e24 kg, ten days later | a `true_anomaly` of 0 | 2.302830, more than a third of the way round, and its entity is there | the maintainer decided (2026-12-30) that planets go round: by Kepler's laws, in the time that their masses or the game say |
+| **C113** | `WeatherZone::standard().with_temperature(281.15)` at three in the afternoon of the first day of spring, at 45° north | 281.15 K for ever, and nobody feels it | 286.08 K, and 277 at three in the morning; what is hot cools by it, and its wind and its rain act | the maintainer decided (2026-12-30) that weather is felt and heard |
+| **C114** | `StochasticSource::poisson(3.0)` | a `last_sample` of 0 for ever | a number for each draw, 3 on average | the maintainer decided (2026-12-30) that chance draws numbers |
 
 ## B. The same answer with fewer wrong digits
 

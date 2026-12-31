@@ -159,6 +159,73 @@ fn _kiran_wide_sincos(s: *KiranWide, c: *KiranWide, x: f64): i64 {
     return _kiran_wide_keep(c, both[3], both[4], both[5], both[3]);
 }
 
+# r = π · x.
+fn _kiran_wide_pi(r: *KiranWide, x: f64): i64 {
+    var pi: KiranWide;
+    pi.h = F64_PI;
+    pi.m = 0.00000000000000012246467991473532;
+    pi.l = -0.0000000000000000000000000000000029947698097183397;
+    _kiran_wide_set(r, x);
+    return _kiran_wide_mul(r, r, &pi);
+}
+# The sine and the cosine of an x that is no f64, to 2^-140 of themselves for an x up to 1, and of 1 for a larger one.
+fn _kiran_wide_sincos_of(s: *KiranWide, c: *KiranWide, x: *KiranWide): i64 {
+    # Of x = h + d the sine is that of h, and d (cos h - d/2 sin h) more, and the cosine d (sin h + d/2 cos h) less.
+    var d: KiranWide;
+    var half: KiranWide;
+    var by: KiranWide;
+    var less: KiranWide;
+    _kiran_wide_sum_of(&d, x.m, x.l);
+    _kiran_wide_set(&half, d.h * 0.5);
+    _kiran_wide_sincos(s, c, x.h);
+    _kiran_wide_mul(&by, s, &half);
+    _kiran_wide_sub(&by, c, &by);
+    _kiran_wide_mul(&by, &by, &d);
+    _kiran_wide_mul(&less, c, &half);
+    _kiran_wide_add(&less, s, &less);
+    _kiran_wide_mul(&less, &less, &d);
+    _kiran_wide_add(s, s, &by);
+    return _kiran_wide_sub(c, c, &less);
+}
+# The same for an angle that is x and so many quarters of a circle.
+fn _kiran_wide_sincos_quarters(s: *KiranWide, c: *KiranWide, x: *KiranWide, quarters): i64 {
+    var sine: KiranWide;
+    var cosine: KiranWide;
+    var none: KiranWide;
+    _kiran_wide_sincos_of(&sine, &cosine, x);
+    _kiran_wide_set(&none, 0.0);
+    match quarters & 3 {
+        0 => {
+            *s = sine;
+            *c = cosine;
+        }
+        1 => {
+            *s = cosine;
+            _kiran_wide_sub(c, &none, &sine);
+        }
+        2 => {
+            _kiran_wide_sub(s, &none, &sine);
+            _kiran_wide_sub(c, &none, &cosine);
+        }
+        _ => {
+            _kiran_wide_sub(s, &none, &cosine);
+            *c = sine;
+        }
+    }
+    return 0;
+}
+# The same for so many turns. Quarters of one are exact.
+fn _kiran_wide_turned(s: *KiranWide, c: *KiranWide, turns: *KiranWide): i64 {
+    var quarters: f64 = f64_round(turns.h * 4.0);
+    var rest: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_set(&by, quarters * -0.25);
+    _kiran_wide_add(&rest, turns, &by);
+    _kiran_wide_pi(&by, 2.0);
+    _kiran_wide_mul(&rest, &rest, &by);
+    return _kiran_wide_sincos_quarters(s, c, &rest, f64_to(quarters));
+}
+
 # What is left of 1 after it has decayed for x, e^-x, and what is gone, 1 - e^-x, each to 2^-147 of itself. x is not
 # below 0. From 600 on, where less than 2^-865 is left, all is gone.
 fn _kiran_wide_decay(left: *KiranWide, gone: *KiranWide, x: f64): i64 {
@@ -301,6 +368,16 @@ fn _kiran_wide_half_of(r: *KiranWide, y: *KiranWide): i64 {
     _kiran_wide_decay_of(r, &by, &part);
     var times: f64 = _kiran_f64_of((1023 - f64_to(n)) << 52);
     return _kiran_wide_keep(r, r.h * times, r.m * times, r.l * times, r.h * times);
+}
+# r = r^(a / b), to some 2^-100 of itself, for an r above 0.
+fn _kiran_wide_power(r: *KiranWide, a: f64, b: f64): i64 {
+    var by: KiranWide;
+    _kiran_wide_log2(r, r);
+    _kiran_wide_set(&by, -a);
+    _kiran_wide_mul(r, r, &by);
+    _kiran_wide_set(&by, b);
+    _kiran_wide_div(r, r, &by);
+    return _kiran_wide_half_of(r, r);
 }
 # What is left of n after it was halved y times, which can be a part of a time, and is not below 0.
 #must_use

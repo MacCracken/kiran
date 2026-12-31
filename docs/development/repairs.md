@@ -34,7 +34,7 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 | Repository | What is repaired | kiran |
 |---|---|---|
-| sankhya 3.5.1, itihas 2.7.2 | names that abaco and hisab have as well (L9, L67) | takes them with phase 10.4 |
+| sankhya 3.5.1, itihas 2.7.2 | names that abaco and hisab have as well (L9, L67) | calls neither of them; a game can list them beside sound |
 | goonj 2.4.1 | the volume of a room of any shape (L6), and an answer where it ended the program (L39) | asks it whether a room has a hole, and lets it make the echo |
 | prani 2.4.1 | a throat that goes on, voices of one level, and a stream of the whole call (L41, L43) | takes that stream: 365 lines fewer |
 | svara 3.15.1 | a vibrato that moves (L45), glides in less than 1 ms (L46), and sound after sound, with an answer when there is no memory (L40) | the vibrato is on; a step takes no memory |

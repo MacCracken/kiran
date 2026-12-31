@@ -162,6 +162,11 @@ never stopped.
       [ADR 020](../adr/020-levels-that-are-seen.md).
 - [ ] **Trunks that grow** — what a plant collides with stays as large as when it is grown; and swimmers and fliers who get
       tired by laws of their own ([ADR 027](../adr/027-what-lives-and-what-decays.md)).
+- [ ] **Weather that one sees** — rain and snow that fall, fog, a flash for lightning, a red sun in the evening, stars, and a moon
+      that gives light. The numbers and the events are there ([ADR 028](../adr/028-planets-weather-and-chance.md)).
+- [ ] **Soil that dries, and showers that come and go** — by the sun, the wind and how humid it is (FAO-56, which badal has). Until
+      then rain only makes it wetter, and it rains as long as a level or a game says so.
+- [ ] **Colder on a mountain** — a climate is as warm at every height; badal has the standard atmosphere.
 - [ ] **Frames that leave nothing behind** — each arena that is made leaves 96 bytes in the stdlib's memory for good.
       What makes one in each frame should keep it instead, as `src/stage.cyr` does.
 - [ ] **What breaks, in pieces** — whoever breaks is told, and what that looks like is the game's. And closer to what is real:

@@ -15,6 +15,11 @@ include "lib/dravya.cyr"
 include "src/wear.cyr"
 include "lib/pavan.cyr"
 include "src/wings.cyr"
+include "src/astronomy.cyr"
+include "lib/badal.cyr"
+include "src/sky.cyr"
+include "src/weather.cyr"
+include "src/weather_bodies.cyr"
 include "tests/oracle_calls.cyr"
 
 # Puts a body's temperature, and what goes with it.
@@ -120,7 +125,7 @@ fn blows(): i64 {
     return 1;
 }
 
-# Wings. Returns 1 when the call was for one.
+# Wings, and what the wind does to bodies. Returns 1 when the call was for one of them.
 fn wings(): i64 {
     if (asked("wings.radians") == 1) {
         put_f64(_kiran_wing_radians(arg[0]));
@@ -128,6 +133,14 @@ fn wings(): i64 {
     }
     if (asked("wings.degrees") == 1) {
         put_f64(_kiran_wing_degrees(arg[0]));
+        return 1;
+    }
+    if (asked("weather.push") == 1) {
+        var through: f64[3];
+        var gives: f64[3];
+        for (var k = 0; k < 3; k += 1) { through[k] = arg[2 + k]; }
+        _kiran_weather_push(arg[0], arg[1], &through, arg[5], &gives);
+        for (var k = 0; k < 3; k += 1) { put_f64(gives[k]); }
         return 1;
     }
     if (asked("wings.force") == 0) { return 0; }

@@ -1,0 +1,76 @@
+# air.tcyr — things that cool and warm up in the weather around them.
+
+include "tests/levels.cyr"
+
+# A world with weather, and heat that goes by it.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_weather_start(w, err);
+    var u, x = kiran_heat_by_weather(w, err);
+    if (u == Ok) { return 0; }                             # there is no heat yet
+    u, x = kiran_heat_start(w, 293.15, err);
+    var y, z = kiran_heat_by_weather(w, err);
+    kiran_resource_mut<KiranClimates>(w).follows = false;
+    return t == Ok && u == Ok && y == Ok;
+}
+# How warm entity i at the top is.
+fn body(i): *KiranThermalBody { return kiran_get<KiranThermalBody>(world, root(i)); }
+# Goes on for so many minutes.
+fn minutes(many): i64 {
+    var right = 1;
+    for (var i = 0; i < 60 * many; i += 1) {
+        var t, v = kiran_weather_run(world, 1.0, err);
+        var u, x = kiran_heat_run(world, 1.0, err);
+        right = right & (t == Ok) & (u == Ok);
+    }
+    return right;
+}
+
+# Water in the frost, in the desert and indoors.
+fn test_air() {
+    test_group("in the air");
+    var cup = "heat = { of = \"water\", mass = 0.01, temperature = 20 }\n";
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Frost\"\nclimate = { condition = \"snow\", temperature = -20, "
+        + "reach = 100 }\n[[entities]]\nname = \"Desert\"\nposition = [500, 0, 0]\n"
+        + "climate = { temperature = 45, reach = 100 }\n[[entities]]\nname = \"A\"\n");
+    str_builder_add_cstr(sb, cup);
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"B\"\nposition = [500, 0, 0]\n");
+    str_builder_add_cstr(sb, cup);
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"C\"\nposition = [250, 0, 0]\n");
+    str_builder_add_cstr(sb, cup);
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"D\"\nposition = [90, 0, 0]\n");
+    str_builder_add_cstr(sb, cup);
+    assert(spawns(str_cstr(str_builder_build(sb))) == 1 && minutes(120) == 1, "four cups of water");
+    assert(body(2).temperature < 254.0 && body(2).phase == KIRAN_SOLID, "one freezes");
+    assert(body(3).temperature > 317.0, "one gets warm");
+    assert(body(4).temperature == 293.15, "one where there is no climate stays as it is");
+    assert(body(5).temperature > 270.0 && body(5).temperature < 277.0, "and one at the edge gets halfway");
+    kiran_remove<KiranWeatherZone>(world, root(0), _kiran_as<KiranWeatherZone>(0));
+    minutes(240);
+    assert(body(2).temperature > 290.0, "when the frost is over it melts");
+}
+# Without one of the two.
+fn test_neither() {
+    test_group("without weather");
+    var x, w = kiran_world_new(err);
+    var t, v = kiran_heat_start(_kiran_as<KiranWorld>(w), 293.15, err);
+    t, v = kiran_heat_by_weather(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "it says so");
+    var out: f64[1];
+    out[0] = 5.0;
+    assert(_kiran_weather_warms(_kiran_as<KiranWorld>(w), 0, &out) == 0 && out[0] == 5.0, "and changes nothing");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_air();
+    test_neither();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

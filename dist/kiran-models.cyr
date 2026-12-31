@@ -1686,9 +1686,9 @@ fn kiran_stage_see_all(w: *KiranWorld, width, height, out: *KiranCamera, err: *K
 
 # ── light ────────────────────
 
-# Tells of the lights: `Ok` with 1 for a world with a sun, and 2 for one with other lights only. One without any gets
-# a sun from above, behind the camera's left shoulder.
-fn _kiran_stage_lights(w: *KiranWorld, r: dyn KiranRenderer, err: *KiranError): Result {
+# Tells of the lights: `Ok` with 1 for a world with a sun of its own, 2 for one with other lights only, and 3 for one
+# whose sun is that of its `sky`. One without any gets a sun from above, behind the camera's left shoulder.
+fn _kiran_stage_lights(w: *KiranWorld, sky: *KiranSky, r: dyn KiranRenderer, err: *KiranError): Result {
     var q: KiranQuery;
     var suns = 0;
     var many = 0;
@@ -1709,6 +1709,11 @@ fn _kiran_stage_lights(w: *KiranWorld, r: dyn KiranRenderer, err: *KiranError): 
         one.direction.z = f32_from(f64_neg(f32_to(m[10])));
         r.renderer_submit(KiranDrawLight(one), err)?;
     }
+    if (suns == 0 && sky != 0) {
+        one = sky.sun;
+        if (one.light.intensity > 0.0) { r.renderer_submit(KiranDrawLight(one), err)?; }
+        return Ok(3);
+    }
     if (many > 0) { return Ok(2 - (suns > 0)); }
     memset(&one, 0, sizeof(KiranLit));
     kiran_light_init(_kiran_as<KiranLight>(&one), 1.0);
@@ -1721,13 +1726,18 @@ fn _kiran_stage_lights(w: *KiranWorld, r: dyn KiranRenderer, err: *KiranError): 
 }
 
 # Tells of what is behind everything and of the light from all sides: by day the sky is blue and light comes from all
-# of it, and where there are only lamps it is dark but for a faint glow.
-fn _kiran_stage_sky(s: *KiranStage, r: dyn KiranRenderer, day, err: *KiranError): Result {
+# of it, and where there are only lamps it is dark but for a faint glow. Where the sun is that of a `sky` it is as that
+# says, which is 0 for any other world.
+fn _kiran_stage_sky(s: *KiranStage, given: *KiranSky, r: dyn KiranRenderer, day, err: *KiranError): Result {
     var sky = KiranColor { f32_from(0.25), f32_from(0.45), f32_from(0.8), 1.0 };
     var night = KiranColor { f32_from(0.01), f32_from(0.01), f32_from(0.015), 1.0 };
     if (day == 0) { sky = night; }
     var glow: f64 = 0.35;
     if (day == 0) { glow = 0.03; }
+    if (given != 0) {
+        sky = given.color;
+        glow = f32_to(given.ambient);
+    }
     if (s.ambient >= 0.0) { glow = f32_to(s.ambient); }
     if (s.has_sky == 1) { sky = s.sky; }
     r.renderer_submit(KiranDrawClear(sky), err)?;
@@ -2018,8 +2028,14 @@ fn kiran_stage_begin(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *
     r.renderer_submit(KiranDrawCamera(camera), err)?;
     var look: *KiranColorGrading = _kiran_stage_grading(w);
     if (look != 0) { r.renderer_submit(KiranDrawGrading(*look), err)?; }
-    var lit = _kiran_stage_lights(w, r, err)?;
-    _kiran_stage_sky(s, r, lit == 1, err)?;
+    var sky: *KiranSky = kiran_resource_mut<KiranSky>(w);
+    if (sky != 0 && sky.look != 0) {
+        var eye = &camera;
+        callptr(sky.look, w, eye + offsetof(KiranCamera, position), sky);
+    }
+    var lit = _kiran_stage_lights(w, sky, r, err)?;
+    if (lit != 3) { sky = _kiran_as<KiranSky>(0); }
+    _kiran_stage_sky(s, sky, r, lit == 1, err)?;
     _kiran_stage_models(w, s, shelf, r, err)?;
     _kiran_stage_pictures(w, s.al, shelf, r, err)?;
     var lines: *KiranGizmos = kiran_resource<KiranGizmos>(w);

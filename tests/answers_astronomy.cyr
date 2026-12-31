@@ -1,0 +1,163 @@
+# answers_astronomy.cyr — what the port answers to the oracle about what goes round, the sun, the weather and the rain.
+# See answers.cyr.
+
+include "src/astronomy.cyr"
+include "lib/falak.cyr"
+include "src/orbits.cyr"
+include "lib/badal.cyr"
+include "src/sky.cyr"
+include "src/weather.cyr"
+include "src/biology.cyr"
+include "src/germs.cyr"
+include "src/runners.cyr"
+include "src/weather_plants.cyr"
+include "tests/oracle_calls.cyr"
+
+# What goes round. Returns 1 when the call was for it.
+fn rounds(): i64 {
+    var x: KiranWide;
+    var period: KiranWide;
+    if (asked("planet.period") == 1) {
+        var right = _kiran_orbit_period(arg[0], arg[1], arg[2], &x);
+        put_f64(_kiran_wide_f64(&x));
+        return right;
+    }
+    if (asked("planet.place") == 0) { return 0; }
+    var b: KiranCelestialBody;
+    var made = kiran_celestial_elliptical(&b, str_from("A"), 0.0, arg[0], arg[1]);
+    kiran_celestial_inclination(&b, arg[2]);
+    b.true_anomaly = arg[3];
+    var place: f32[3];
+    _kiran_wide_set(&period, arg[4]);
+    for (var k = 5; k < args; k += 1) {
+        _kiran_wide_set(&x, arg[k]);
+        _kiran_orbit_go(&b, &x, &period, &place);
+    }
+    for (var k = 0; k < 3; k += 1) { put_f32(place[k]); }
+    put_f64(b.true_anomaly);
+    kiran_celestial_drop(&b);
+    return made;
+}
+
+# The sun. Returns 1 when the call was for it.
+fn suns(): i64 {
+    if (asked("sky.light") == 1) {
+        put_f32(kiran_sun_light(arg[0], arg[1]));
+        return 1;
+    }
+    if (asked("sky.color") == 1) {
+        var light: f32[4];
+        kiran_sky_light(arg[0], arg[1], &light);
+        for (var k = 0; k < 4; k += 1) { put_f32(light[k]); }
+        return 1;
+    }
+    if (asked("sky.sun") == 0) { return 0; }
+    var s: KiranSeason;
+    var way: f64[3];
+    _kiran_season_of(arg[0], days_after(arg[1], arg[2]), &s);
+    _kiran_season_sun(&s, &way);
+    for (var k = 0; k < 3; k += 1) { put_f64(way[k]); }
+    return 1;
+}
+var after_wide: i64[3];
+var after: *KiranWide = 0;
+# The time in days since the beginning of a year, so many seconds after a day of it.
+fn days_after(day: f64, seconds: f64): *KiranWide {
+    var by: KiranWide;
+    after = _kiran_as<KiranWide>(&after_wide);
+    _kiran_wide_set(after, seconds);
+    _kiran_wide_set(&by, 86400.0);
+    _kiran_wide_div(after, after, &by);
+    _kiran_wide_sum_of(&by, day, -1.0);
+    _kiran_wide_add(after, after, &by);
+    return after;
+}
+
+# The weather. Returns 1 when the call was for it.
+fn airs(): i64 {
+    var x: KiranWide;
+    var y: KiranWide;
+    var z: KiranWeatherZone;
+    kiran_weather_standard(&z);
+    if (asked("weather.wind") == 1) {
+        kiran_weather_wind(&z, arg[0], arg[1]);
+        var blows: f64[2];
+        kiran_weather_blows(&z, &blows);
+        put_f64(blows[0]);
+        put_f64(blows[1]);
+        return 1;
+    }
+    if (asked("weather.way") == 1) {
+        kiran_weather_blow(&z, single(0), 0.0, single(1));
+        put_f64(z.wind_speed);
+        put_f64(z.wind_direction);
+        return 1;
+    }
+    if (asked("weather.temperature") == 1) {
+        var s: KiranSeason;
+        _kiran_season_of(arg[1], days_after(arg[2], 0.0), &s);
+        *_kiran_zone_day(&z) = *after;
+        z.was[0] = arg[0];
+        z.goes[0] = arg[0];
+        _kiran_season_of(arg[1], days_after(arg[2], arg[3]), &s);
+        _kiran_season_warmth(&s);
+        put_f64(_kiran_zone_warmth(&z, &s, 1, _kiran_air_share(arg[4])));
+        return 1;
+    }
+    if (asked("weather.change") == 1) {
+        _kiran_wide_set(&x, 0.0);
+        for (var k = 3; k < args; k += 1) {
+            _kiran_wide_set(&y, arg[k]);
+            _kiran_wide_add(&x, &x, &y);
+        }
+        _kiran_weather_part(&x, arg[2], &y);
+        _kiran_weather_between(arg[0], arg[1], &y, &y);
+        put_f64(_kiran_wide_f64(&y));
+        _kiran_weather_fallen(arg[0], arg[1], &x, arg[2], &y);
+        put_f64(_kiran_wide_f64(&y));
+        return 1;
+    }
+    if (asked("weather.water") == 1) {
+        var p: KiranPlantState;
+        memset(&p, 0, sizeof(KiranPlantState));
+        p.soil_water = arg[0];
+        for (var k = 1; k < args; k += 1) { _kiran_plant_rain(&p, arg[k]); }
+        put_f64(p.soil_water);
+        return 1;
+    }
+    if (asked("weather.here") == 0) { return 0; }
+    var c: KiranClimates;
+    memset(&c, 0, sizeof(KiranClimates));
+    var at: f64[9];
+    for (var k = 4; k < args; k += 5) {
+        var row: KiranClimate;
+        memset(&row, 0, sizeof(KiranClimate));
+        var p = &row;
+        for (var i = 0; i < 3; i += 1) {
+            _kiran_wide_set(_kiran_wides_at(p + offsetof(KiranClimate, at), i), f32_to(single(k + i)));
+        }
+        row.placed = 1;
+        row.reach = f32_to(single(k + 3));
+        if ((row.reach > 0.0) == 0) { row.reach = 0.0; }
+        row.now[0] = f32_to(single(k + 4));
+        _kiran_climates_add(&c, &row);
+    }
+    for (var i = 0; i < 3; i += 1) { _kiran_wide_set(_kiran_wides_at(&at, i), f32_to(single(i))); }
+    _kiran_climates_look(&c, &at, 1);
+    _kiran_climates_mix(&c, 0, f32_to(single(3)), &x);
+    put_f64(_kiran_wide_f64(&x));
+    _kiran_climates_drop(&c);
+    return 1;
+}
+
+# Answers a call, if it is for a function that is here.
+fn answer(): i64 { return rounds() | suns() | airs(); }
+
+# Takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    return answer_all(&answer);
+}
+
+var r = main();
+sys_exit_group(r);

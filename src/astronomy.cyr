@@ -1,0 +1,183 @@
+# astronomy.cyr — what is in the sky: whatever goes round something else, and the weather of a place. Here are their
+# numbers. What goes round is in orbits.cyr, and weather that is felt in weather.cyr, each in a bundle of its own. What
+# more there is to know of all this is in falak, jyotish, tara, brahmanda and badal, which a game lists itself.
+#
+#     var moon: KiranCelestialBody;
+#     if (kiran_celestial_circular(&moon, str_from("Moon"), mass, 384400000.0) == 1) { kiran_set(world, e, &moon,
+# &err)?; }
+
+# ── what goes round ────────────────────
+
+# What the JSON of a KiranCelestialBody says, and the first fields of one.
+# rust src/astronomy.rs: CelestialBody::json
+#derive(Serialize, serde_floats)
+struct KiranCelestialBodyDef {
+    name: Str; mass: f64; semi_major_axis: f64; eccentricity: f64; inclination: f64; true_anomaly: f64; active: bool;
+}
+
+# Something that goes round the entity that it hangs on: its name, a text of its own, its mass in kg, half of the
+# longest way across its orbit in m, how far that is from a circle, from 0 for one to below 1, by how many radians it is
+# tilted, and how many radians it has gone since it was nearest.
+#
+# orbits.cyr goes by the rest: it is round in `period` seconds of the world, or for 0 as Kepler's third law has it for
+# its mass and that of the other. `turns` says how far it is, as a part of the period, and `seen` and `shape` which true
+# anomaly and which eccentricity that is for, if `known` is 1.
+# rust src/astronomy.rs: CelestialBody
+struct KiranCelestialBody {
+    name: Str; mass: f64; semi_major_axis: f64; eccentricity: f64; inclination: f64; true_anomaly: f64; active: bool;
+    period: f64; turns: KiranWide; seen: f64; shape: f64; known;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_celestial_drop(b: *KiranCelestialBody): i64 { return _kiran_text_free(b.name); }
+# A component.
+impl KiranComponent for KiranCelestialBody {
+    # Its name.
+    fn component_name(self): cstring { return "KiranCelestialBody"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_celestial_drop; }
+}
+# Something of so many kg on an ellipse, that is nearest now. Returns 1, or 0 without memory.
+# rust src/astronomy.rs: CelestialBody::elliptical
+#must_use
+fn kiran_celestial_elliptical(b: *KiranCelestialBody, name: Str, mass: f64, radius: f64, eccentricity: f64): i64 {
+    memset(b, 0, sizeof(KiranCelestialBody));
+    b.mass = mass;
+    b.semi_major_axis = radius;
+    b.eccentricity = eccentricity;
+    b.active = true;
+    b.name = _kiran_text_copy(name);
+    return b.name != 0;
+}
+# The same on a circle.
+# rust src/astronomy.rs: CelestialBody::circular
+#must_use
+fn kiran_celestial_circular(b: *KiranCelestialBody, name: Str, mass: f64, radius: f64): i64 {
+    return kiran_celestial_elliptical(b, name, mass, radius, 0.0);
+}
+# Tilts its orbit by so many radians: a quarter of the way round from its nearest point it is as much higher.
+# rust src/astronomy.rs: CelestialBody::with_inclination
+fn kiran_celestial_inclination(b: *KiranCelestialBody, inclination: f64): i64 {
+    b.inclination = inclination;
+    return 0;
+}
+
+# ── weather ────────────────────
+
+# What the sky is like. Append-only.
+# rust src/astronomy.rs: WeatherCondition, WeatherCondition::default, WeatherCondition::json
+#derive(Serialize, names = "Clear, PartlyCloudy, Overcast, Rain, Snow, Thunderstorm, Fog")
+enum KiranWeatherCondition {
+    KIRAN_WEATHER_CLEAR = 0; KIRAN_WEATHER_PARTLY_CLOUDY = 1; KIRAN_WEATHER_OVERCAST = 2; KIRAN_WEATHER_RAIN = 3;
+    KIRAN_WEATHER_SNOW = 4; KIRAN_WEATHER_THUNDERSTORM = 5; KIRAN_WEATHER_FOG = 6;
+}
+
+# What the JSON of a KiranWeatherZone says, and the first fields of one.
+# rust src/astronomy.rs: WeatherZone::json
+#derive(Serialize, serde_floats)
+struct KiranWeatherZoneDef {
+    temperature: f64; pressure: f64; humidity: f64; wind_speed: f64; wind_direction: f64; cloud_cover: f64;
+    condition: KiranWeatherCondition; active: bool;
+}
+
+# How many numbers the weather has, see _KiranAir in weather.cyr.
+const _KIRAN_WEATHER_NUMBERS = 11;
+
+# The weather around an entity, or that of the whole world for a `reach` of 0: how warm it is, in K, and how high the
+# pressure of the air, in Pa; how humid it is, from 0 to 1; how fast the wind goes along the ground, in m/s, and where
+# it comes from, in radians from the north to the east; how much of the sky is cloudy, from 0 to 1; and what it is like.
+# The north is where -z points. `rises` is how fast the air goes up, and `falls` how many mm of water come down in an
+# hour, or 0 for as much as is usual when it rains or snows. All of that is what a game says and changes, and `reach` is
+# how many m it is felt.
+#
+# weather.cyr goes by the rest, the way from what was said before to what is said now: it goes from `was` to `goes`,
+# which are numbers as _KiranAir has them, for `since` seconds, of `over` hours in all. `day` is when the temperature
+# was said, `shown` which condition it has by now, and it has begun if `known` is 1. `charge` and `until` are for its
+# lightning.
+# rust src/astronomy.rs: WeatherZone
+struct KiranWeatherZone {
+    temperature: f64; pressure: f64; humidity: f64; wind_speed: f64; wind_direction: f64; cloud_cover: f64;
+    condition: KiranWeatherCondition; active: bool; rises: f64; falls: f64; reach: f64;
+    was: f64[_KIRAN_WEATHER_NUMBERS]; goes: f64[_KIRAN_WEATHER_NUMBERS]; since: KiranWide; over: f64; day: KiranWide;
+    shown: KiranWeatherCondition; known; charge: KiranWide; until: f64;
+}
+
+# A component.
+impl KiranComponent for KiranWeatherZone { fn component_name(self): cstring { return "KiranWeatherZone"; } }
+# A clear sky at 15 °C, without wind, in the whole world.
+# rust src/astronomy.rs: WeatherZone::standard
+fn kiran_weather_standard(z: *KiranWeatherZone): i64 {
+    memset(z, 0, sizeof(KiranWeatherZone));
+    z.temperature = 288.15;
+    z.pressure = 101325.0;
+    z.humidity = 0.5;
+    z.active = true;
+    return 0;
+}
+# Says how warm it is, in K, as the mean of a day and its night.
+# rust src/astronomy.rs: WeatherZone::with_temperature
+fn kiran_weather_temperature(z: *KiranWeatherZone, temperature: f64): i64 {
+    z.temperature = temperature;
+    return 0;
+}
+# Says how humid it is, from 0 to 1: anything else is the nearer of the two.
+# rust src/astronomy.rs: WeatherZone::with_humidity
+fn kiran_weather_humidity(z: *KiranWeatherZone, humidity: f64): i64 {
+    if (humidity < 0.0) { humidity = 0.0; }
+    if (humidity > 1.0) { humidity = 1.0; }
+    z.humidity = humidity;
+    return 0;
+}
+# Lets the wind go so fast, in m/s, and come from there, in radians: 0 for the north, π / 2 for the east.
+# rust src/astronomy.rs: WeatherZone::with_wind
+fn kiran_weather_wind(z: *KiranWeatherZone, speed: f64, direction: f64): i64 {
+    z.wind_speed = speed;
+    z.wind_direction = direction;
+    return 0;
+}
+# Says what it is like.
+# rust src/astronomy.rs: WeatherZone::with_condition
+fn kiran_weather_condition(z: *KiranWeatherZone, condition: KiranWeatherCondition): i64 {
+    z.condition = condition;
+    return 0;
+}
+# The same as a direction: the air goes so many m/s along each axis of the world. Its speed along the ground and where
+# it comes from are those nearest to it.
+fn kiran_weather_blow(z: *KiranWeatherZone, x: f32, y: f32, south: f32): i64 {
+    var a: KiranWide;
+    var b: KiranWide;
+    var c: KiranWide;
+    _kiran_wide_product_of(&a, f32_to(x), f32_to(x));
+    _kiran_wide_product_of(&b, f32_to(south), f32_to(south));
+    _kiran_wide_add(&a, &a, &b);
+    _kiran_wide_sqrt(&a, &a);
+    z.wind_speed = _kiran_wide_f64(&a);
+    z.rises = f32_to(y);
+    _kiran_wide_set(&a, -f32_to(x));
+    _kiran_wide_set(&b, f32_to(south));
+    _kiran_wide_angle_of(&c, &a, &b);
+    if (c.h < 0.0) {
+        _kiran_wide_pi(&a, 2.0);
+        _kiran_wide_add(&c, &c, &a);
+    }
+    if (z.wind_speed == 0.0) { _kiran_wide_set(&c, 0.0); }
+    z.wind_direction = _kiran_wide_f64(&c);
+    return 0;
+}
+# How fast the air goes to the east and to the south, along x and z, into the two f64s at `out`.
+fn kiran_weather_blows(z: *KiranWeatherZone, out: *f64): i64 {
+    out[0] = 0.0;
+    out[1] = 0.0;
+    if (z.wind_speed == 0.0) { return 0; }
+    var s: KiranWide;
+    var c: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_sincos(&s, &c, z.wind_direction);
+    _kiran_wide_set(&by, -z.wind_speed);
+    _kiran_wide_mul(&s, &s, &by);
+    _kiran_wide_minus(&by, &by);
+    _kiran_wide_mul(&c, &c, &by);
+    out[0] = _kiran_wide_f64(&s);
+    out[1] = _kiran_wide_f64(&c);
+    return 0;
+}

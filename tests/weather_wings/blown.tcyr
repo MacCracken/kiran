@@ -1,0 +1,108 @@
+# blown.tcyr — bodies that the wind pushes, in 3D; a glider that it carries by its wings, and by nothing else.
+
+include "tests/weather_bodies/blown.cyr"
+
+# In three dimensions.
+fn test_deep() {
+    test_group("in three dimensions");
+    assert(spawns("[[entities]]\nname = \"Wind\"\nclimate = { wind = [6, 2, 9] }\n[[entities]]\nname = \"A\"\n"
+        + "physics = { body_type = \"dynamic\", mass = 0.1, collider = { shape = \"box\", half_extents = [0.5, 0.25, "
+        + "1] } }\n") == 1
+      && steps(1200) == 1, "a wind from below");
+    assert(about(speed(1).linear[0], 6.0, 0.02) == 1 && about(speed(1).linear[1], 2.0, 0.02) == 1
+      && about(speed(1).linear[2], 9.0, 0.02) == 1, "takes it along");
+    var shape: ImColliderShape = kiran_get<KiranCollider>(world, root(1)).desc.shape;
+    assert(_kiran_weather_area(&shape) == 2.0 * (0.125 + 0.25 + 0.5),
+      "it has a quarter of its surface against the air");
+}
+
+# Two gliders, one of which hangs its wing on.
+fn test_wings() {
+    test_group("what has wings");
+    var text = "[[entities]]\nname = \"Wind\"\nclimate = { wind = [0, 0, 12], reach = 300 }\n"
+        + "[[entities]]\nname = \"Kite\"\nwing = { area = 2, angle = 10 }\n"
+        + "physics = { body_type = \"dynamic\", mass = 1, collider = { shape = \"box\", half_extents = [1, 0.1, 1] } "
+        + "}\n"
+        + "[[entities]]\nname = \"Plane\"\nposition = [50, 0, 0]\nphysics = { body_type = \"dynamic\", mass = 1, "
+        + "collider = { shape = \"box\", half_extents = [1, 0.1, 1] } }\n"
+        + "[[entities.children]]\nname = \"Wing\"\nwing = { area = 2, angle = 10 }\n"
+        + "[[entities]]\nname = \"Far\"\nposition = [900, 0, 0]\nwing = { area = 2, angle = 10 }\n"
+        + "physics = { body_type = \"dynamic\", mass = 1, collider = { shape = \"box\", half_extents = [1, 0.1, 1] } "
+        + "}\n";
+    anew();
+    var t, v = kiran_wings_by_weather(world, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "wings have to be there first");
+    var s: *KiranSceneDef = load(text);
+    var right = 1;
+    t, v = kiran_wings_start(world, err);
+    right = right & (t == Ok);
+    t, v = kiran_wings_by_weather(world, err);
+    right = right & (t == Ok);
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(right == 1 && t == Ok && steps(1) == 1, "three of them");
+    var lift: f64 = kiran_get<KiranAeroSurface>(world, root(1)).force[1];
+    assert(lift > 50.0 && speed(1).linear[1] > 0.5, "a kite rises in the wind");
+    assert(about(kiran_get<KiranAeroSurface>(world, vec_get(kiran_get<KiranChildren>(world, root(2)).list, 0)).force[1],
+        lift,
+        0.05) == 1, "and one whose wing hangs on it");
+    assert(kiran_get<KiranAeroSurface>(world, root(3)).force[1] == 0.0 && speed(3).linear[1] == 0.0, "not elsewhere");
+    # The wing's drag is what pushes it back, and not also that of a box of its size.
+    var back: f64 = kiran_get<KiranAeroSurface>(world, root(1)).force[2] / 60.0;
+    assert(about(speed(1).linear[2], back, 0.02) == 1, "it is carried by its wings and by nothing else");
+    # Without weather the wind is that of the wings.
+    kiran_wings_wind(world, 0.0, 0.0, 12.0);
+    steps(1);
+    assert(kiran_get<KiranAeroSurface>(world, root(3)).force[1] > 50.0,
+      "where there is no climate the world's wind counts");
+    var out: f64[3];
+    kiran_get<KiranWeatherZone>(world, root(0)).rises = 3.0;
+    kiran_resource_mut<KiranClimates>(world).changes_in = 0.0;
+    steps(1);
+    _kiran_weather_carries(world, root(1), &out);
+    assert(out[1] == 3.0 && about(out[2], 12.0, 0.000000000001) == 1, "and wings feel what rises");
+    out[1] = 5.0;
+    var x, w = kiran_world_new(err);
+    assert(_kiran_weather_carries(_kiran_as<KiranWorld>(w), 0, &out) == 0 && out[1] == 5.0,
+      "and in one without weather");
+    t, v = kiran_physics_start(_kiran_as<KiranWorld>(w), _kiran_as<ImWorldConfig>(0), err);
+    t, v = kiran_wings_start(_kiran_as<KiranWorld>(w), err);
+    t, v = kiran_wings_by_weather(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "which it says");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# What is only there to be noticed isn't blown away.
+fn test_sensor() {
+    test_group("a sensor");
+    spawns("[[entities]]\nname = \"Wind\"\nclimate = { wind = [9, 0, 0] }\n[[entities]]\nname = \"A\"\n");
+    var b: KiranBody;
+    var c: KiranCollider;
+    var at: KiranBodyPlace;
+    kiran_body_dynamic(&b);
+    kiran_collider_ball(&c, 0.5);
+    kiran_collider_mass(&c, 0.1);
+    kiran_collider_sensor(&c);
+    kiran_body_place_init(&at, 0.0, 0.0, 0.0);
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(world);
+    var t, v = kiran_set(world, root(1), &at, err);
+    t, v = kiran_physics_register(p, root(1), &b, &at, &c, err);
+    assert(t == Ok && steps(30) == 1 && body(1).position[0] == 0.0, "stays where it is");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_push();
+    test_blown();
+    test_deep();
+    test_wings();
+    test_sensor();
+    test_neither();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

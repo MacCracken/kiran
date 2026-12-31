@@ -1,0 +1,34 @@
+# chance.bcyr — what a draw costs, of each kind. 1.1.0 draws nothing.
+
+var err: *KiranError = 0;
+var source: *KiranStochasticSource = 0;
+var one: f64[1];
+
+# See main.
+fn draw(): i64 {
+    var t, v = kiran_stochastic_draw(source, &one, err);
+    return t == Ok;
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    source = _kiran_as<KiranStochasticSource>(alloc(sizeof(KiranStochasticSource)));
+    if (kiran_stochastic_uniform(source, 0.0, 1.0) == 0) { return 1; }
+    var b = bench_new("chance/uniform");
+    bench_run_batch(b, &draw, 100, 1000);
+    bench_report(b);
+    if (kiran_stochastic_normal(source, 100.0, 15.0) == 0) { return 1; }
+    b = bench_new("chance/normal");
+    bench_run_batch(b, &draw, 100, 1000);
+    bench_report(b);
+    if (kiran_stochastic_poisson(source, 3.0) == 0) { return 1; }
+    b = bench_new("chance/poisson");
+    bench_run_batch(b, &draw, 100, 1000);
+    bench_report(b);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

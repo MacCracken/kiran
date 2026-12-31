@@ -1,0 +1,31 @@
+# blown.tcyr — bodies that the wind pushes: as fast as it goes and no faster, the lighter the sooner, and only those
+# whose mass is said. The numbers of a push are the oracle's to judge (tests/answers_dynamics.cyr).
+
+include "tests/weather_bodies/blown.cyr"
+
+# In two dimensions.
+fn test_flat() {
+    test_group("in two dimensions");
+    assert(spawns("[[entities]]\nname = \"Wind\"\nclimate = { wind = [6, 0, 9] }\n[[entities]]\nname = \"A\"\n"
+        + "physics = { body_type = \"dynamic\", mass = 0.1, collider = { shape = \"box\", half_extents = [0.5, 0.25, "
+        + "1] } }\n") == 1
+      && steps(600) == 1, "a wind that also goes into the picture");
+    assert(speed(1).linear[0] > 5.0 && speed(1).linear[0] < 6.0 && body(1).position[2] == 0.0, "only pushes along it");
+    var shape: ImColliderShape = kiran_get<KiranCollider>(world, root(1)).desc.shape;
+    assert(_kiran_weather_area(&shape) == 2.0 * (0.125 + 0.125 + 0.25), "it is as deep as it is long");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_push();
+    test_blown();
+    test_flat();
+    test_neither();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

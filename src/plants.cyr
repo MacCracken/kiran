@@ -163,7 +163,7 @@ fn _kiran_plant_rate(r: *KiranWide, years: f64, year: *KiranWide, shape: f64): i
     _kiran_wide_set(r, 1881.0);
     if (shape > 0.0) {
         _kiran_wide_over(r, 19.0, 20.0);
-        _kiran_plant_power(r, 1.0, shape);
+        _kiran_wide_power(r, 1.0, shape);
         _kiran_wide_set(&by, 1.0);
         _kiran_wide_sub(r, &by, r);
         _kiran_wide_div(r, &by, r);
@@ -174,16 +174,6 @@ fn _kiran_plant_rate(r: *KiranWide, years: f64, year: *KiranWide, shape: f64): i
     _kiran_wide_set(&by, years);
     _kiran_wide_mul(&by, &by, year);
     return _kiran_wide_div(r, r, &by);
-}
-# r = r^(a / b), for an r above 0.
-fn _kiran_plant_power(r: *KiranWide, a: f64, b: f64): i64 {
-    var by: KiranWide;
-    _kiran_wide_log2(r, r);
-    _kiran_wide_set(&by, -a);
-    _kiran_wide_mul(r, r, &by);
-    _kiran_wide_set(&by, b);
-    _kiran_wide_div(r, r, &by);
-    return _kiran_wide_half_of(r, r);
 }
 # r = how tall a tree is that was n m tall, can get `most`, and has grown x further on the curve that forestry draws,
 # most (1 - e^-x)^shape (Chapman and Richards). With u = (n / most)^(1 / shape) for how far it was, it is most (u e^-x +
@@ -197,10 +187,10 @@ fn _kiran_plant_tree(r: *KiranWide, n: f64, most: f64, shape: f64, x: *KiranWide
     _kiran_wide_set(&all, most);
     _kiran_wide_set(r, n);
     _kiran_wide_div(r, r, &all);
-    _kiran_plant_power(r, 1.0, shape);
+    _kiran_wide_power(r, 1.0, shape);
     _kiran_wide_mul(r, r, &left);
     _kiran_wide_add(r, r, &gone);
-    _kiran_plant_power(r, shape, 1.0);
+    _kiran_wide_power(r, shape, 1.0);
     return _kiran_wide_mul(r, r, &all);
 }
 # r = how much of its growth the water in the soil leaves a plant, from 0 to 1.

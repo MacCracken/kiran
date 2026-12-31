@@ -1,0 +1,71 @@
+# weather.bcyr — what a frame costs for ten climates, how long it takes to ask what the weather is somewhere, and to
+# make the sky. 1.1.0 has nothing like it.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var clouds: f64 = 0.0;
+var place: f64 = 0.0;
+var here: *KiranWeather = 0;
+
+# Fills the world.
+fn begin(): i64 {
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_weather_start(world, err);
+    t, v = kiran_world_set_date(world, 201.5, 45.0, err);
+    t, v = kiran_world_set_speed(world, 60.0, err);
+    for (var i = 0; i < 10; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(world, err);
+        var at: KiranTransform;
+        kiran_transform_init(&at);
+        kiran_transform_move(&at, f32_from(f64_from(i) * 50.0), 0.0, 0.0);
+        t, v = kiran_set(world, e, &at, err);
+        var z: KiranWeatherZone;
+        kiran_weather_standard(&z);
+        kiran_weather_condition(&z, i % 7);
+        z.reach = f64_from(i) * 40.0;
+        t, v = kiran_set(world, e, &z, err);
+    }
+    return 0;
+}
+# A frame.
+fn frame(): i64 {
+    var t, v = kiran_world_time_pass(world, 0.016, err);
+    t, v = kiran_weather_run(world, 0.016, err);
+    return v;
+}
+# See begin.
+fn ask(): i64 {
+    place = place + 1.0;
+    if (place > 500.0) { place = 0.0; }
+    return kiran_weather_at(world, place, 0.0, 0.0, here);
+}
+# See begin.
+fn sky(): i64 {
+    clouds = clouds + 0.001;
+    if (clouds > 1.0) { clouds = 0.0; }
+    return _kiran_sky_make(world, clouds, kiran_resource_mut<KiranSky>(world));
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    here = _kiran_as<KiranWeather>(alloc(sizeof(KiranWeather)));
+    begin();
+    var b = bench_new("a frame for ten climates");
+    bench_run_batch(b, &frame, 20, 50);
+    bench_report(b);
+    b = bench_new("what the weather is somewhere, with ten climates");
+    bench_run_batch(b, &ask, 50, 50);
+    bench_report(b);
+    b = bench_new("a sky");
+    bench_run_batch(b, &sky, 50, 50);
+    bench_report(b);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

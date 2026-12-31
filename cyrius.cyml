@@ -319,6 +319,27 @@ tag = "2.2.0"
 modules = ["dist/tanmatra.cyr"]
 optional = true
 
+# How things go round each other: Kepler's equation.
+[deps.falak]
+git = "https://github.com/MacCracken/falak.git"
+tag = "2.1.1"
+modules = ["dist/falak.cyr"]
+optional = true
+
+# Weather: what clouds leave of the sun, and how much rain is usual.
+[deps.badal]
+git = "https://github.com/MacCracken/badal.git"
+tag = "2.2.0"
+modules = ["dist/badal.cyr"]
+optional = true
+
+# Chance: random numbers and how they are spread.
+[deps.pramana]
+git = "https://github.com/MacCracken/pramana.git"
+tag = "2.0.3"
+modules = ["dist/pramana.cyr"]
+optional = true
+
 [features]
 default = []
 physics = ["impetus"]
@@ -338,6 +359,8 @@ dynamics = ["dravya", "ushma", "pavan"]
 behavior = ["bhava", "jantu", "mastishk"]
 biology = ["vanaspati"]
 chemistry = ["tanmatra"]
+astronomy = ["falak", "badal"]
+world = ["pramana"]
 
 # dist/kiran.cyr, the core (§4.1): its modules in dependency order, and no src/ file includes another. `cyrius distlib --all`
 # writes it and the others. The other bundles follow as [lib.<name>] with their milestones.
@@ -640,6 +663,58 @@ modules = [
 [lib.decays]
 modules = [
     "src/decays.cyr",
+]
+
+# dist/kiran-astronomy.cyr: what goes round, and weather, in numbers. It goes behind the core.
+[lib.astronomy]
+modules = [
+    "src/astronomy.cyr",
+]
+# dist/kiran-orbits.cyr: planets and moons that go round. It goes behind that and falak.cyr.
+[lib.orbits]
+modules = [
+    "src/orbits.cyr",
+]
+# dist/kiran-weather.cyr: the sun in the sky, and weather that goes over from one to another. It goes behind
+# kiran-astronomy.cyr and badal.cyr.
+[lib.weather]
+modules = [
+    "src/sky.cyr",
+    "src/weather.cyr",
+]
+# What weather does, each behind that and the bundle that it is for: dist/kiran-weather-heat.cyr warms and cools,
+# dist/kiran-weather-wings.cyr carries wings, dist/kiran-weather-bodies.cyr pushes bodies, dist/kiran-weather-plants.cyr
+# waters plants, and dist/kiran-weather-audio.cyr is heard, behind kiran-audio-made.cyr.
+[lib.weather-heat]
+modules = [
+    "src/weather_heat.cyr",
+]
+[lib.weather-wings]
+modules = [
+    "src/weather_wings.cyr",
+]
+[lib.weather-bodies]
+modules = [
+    "src/weather_bodies.cyr",
+]
+[lib.weather-plants]
+modules = [
+    "src/weather_plants.cyr",
+]
+[lib.weather-audio]
+modules = [
+    "src/weather_sound.cyr",
+]
+
+# dist/kiran-lore.cyr: cultures, and what is up to chance, in numbers. It goes behind the core.
+[lib.lore]
+modules = [
+    "src/lore.cyr",
+]
+# dist/kiran-chance.cyr: draws from it. It goes behind that and pramana.cyr.
+[lib.chance]
+modules = [
+    "src/chance.cyr",
 ]
 
 # dist/kiran-audio-bodies.cyr: collisions that are heard. It goes behind kiran-audio.cyr and one of the bundles for physics.

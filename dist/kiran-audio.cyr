@@ -914,7 +914,8 @@ struct KiranHeard { placed; most: f64; loud: f64; to: f64[2]; }
 const _KIRAN_MAKES_SOUNDS = 0;
 const _KIRAN_MAKES_SPEECH = 1;
 const _KIRAN_MAKES_FILMS = 2;
-const _KIRAN_MAKERS = 3;
+const _KIRAN_MAKES_WEATHER = 3;
+const _KIRAN_MAKERS = 4;
 
 # Makes the sound of a world, a resource. `master_volume` is for all of it, `sample_rate` how many frames there are in
 # a second, and `buffer_size` how many in a block. `listener` is whose ears these are, once `has_listener` is 1.
@@ -1274,30 +1275,6 @@ fn _kiran_ears_wides(e: *KiranEars): i64 {
     return p + offsetof(KiranEars, at);
 }
 
-# Where an entity is in the world, into three KiranWides, and into three more which way its x points, if `right` isn't
-# 0. Returns 1, or 0 when it has no place.
-#must_use
-fn _kiran_sound_where(w: *KiranWorld, entity, at, right): i64 {
-    var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
-    if (t == 0) { return 0; }
-    var s: KiranBodySpot;
-    _kiran_body_spot_local(&s, t);
-    if (_kiran_body_spot_up(w, entity, &s) < 0) { return 0; }
-    var from = _kiran_spot_wides(&s);
-    memcpy(at, _kiran_wides_at(from, 9), 3 * sizeof(KiranWide));
-    if (_kiran_wides_finite(at) == 0) { return 0; }
-    if (right == 0) { return 1; }
-    memcpy(right, from, 3 * sizeof(KiranWide));
-    return _kiran_wides_finite(right);
-}
-# Whether three KiranWides are numbers.
-#must_use
-fn _kiran_wides_finite(p): i64 {
-    var sum: f64 = 0.0;
-    for (var k = 0; k < 3; k += 1) { sum = sum + _kiran_wide_f64(_kiran_wides_at(p, k)) * 0.0; }
-    return sum == 0.0;
-}
-
 # Finds the ears: of the entity that was named, or of the first with a KiranAudioListener. One that is a camera hears
 # from where that is.
 fn _kiran_ears_find(w: *KiranWorld, a: *KiranAudio, e: *KiranEars): i64 {
@@ -1314,7 +1291,7 @@ fn _kiran_ears_find(w: *KiranWorld, a: *KiranAudio, e: *KiranEars): i64 {
     var right = _kiran_wides_at(at, 3);
     var c: *KiranCamera = kiran_get<KiranCamera>(w, who);
     if (c == 0) {
-        e.on = _kiran_sound_where(w, who, at, right);
+        e.on = _kiran_where(w, who, at, right);
         return e.on;
     }
     var from = c;
@@ -1453,7 +1430,7 @@ fn _kiran_ears_hear(w: *KiranWorld, e: *KiranEars, entity, spatial, most: f64, l
     out[1] = loud;
     var at: f64[9];
     if (spatial == 0 || e.on == 0) { return 0; }
-    if (_kiran_sound_where(w, entity, &at, 0) == 0) { return 0; }
+    if (_kiran_where(w, entity, &at, 0) == 0) { return 0; }
     return _kiran_ears_sides(e, &at, most, loud, out);
 }
 
@@ -1475,7 +1452,7 @@ fn _kiran_voice_hear(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *Kiran
 
 # ── voices ────────────────────
 
-# What a voice is of, in its key: a file, weather, a machine, or the three below.
+# What a voice is of, in its key: a file, weather at a place, a machine, or the four below.
 const _KIRAN_VOICE_FILE = 0;
 const _KIRAN_VOICE_ENVIRONMENT = 1;
 const _KIRAN_VOICE_MECHANICAL = 2;
@@ -1484,6 +1461,8 @@ const _KIRAN_VOICE_SPEECH = 3;
 const _KIRAN_VOICE_CALL = 4;
 # A film.
 const _KIRAN_VOICE_FILM = 5;
+# The weather all around.
+const _KIRAN_VOICE_WEATHER = 6;
 
 # Gives a voice back.
 fn _kiran_voice_free(a: *KiranAudio, p): i64 {

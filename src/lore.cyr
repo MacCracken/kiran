@@ -1,0 +1,109 @@
+# lore.cyr — who a people is, and what is up to chance. Here are their numbers and texts. A culture is a label for the
+# game, and kiran does nothing with it. What is up to chance is drawn by chance.cyr, which is in a bundle of its own,
+# behind pramana. What more there is to know of all this is in itihas, sankhya, varna and pramana, which a game lists
+# itself.
+#
+#     var norse: KiranCultureProfile;
+#     if (kiran_culture_init(&norse, str_from("Norse"), str_from("no"), str_from("gregorian")) == 1) {
+#         kiran_set(world, village, &norse, &err)?;
+#     }
+
+# What the JSON of a KiranCultureProfile says: the civilization, its language, as an ISO 639 code or any other word, its
+# calendar and its era, all texts of its own.
+# rust src/lore.rs: CultureProfile, CultureProfile::json
+#derive(Serialize)
+struct KiranCultureProfile { civilization: Str; language: Str; calendar: Str; era: Str; active: bool; }
+
+# Gives its texts back, of one that no world has taken.
+fn kiran_culture_drop(c: *KiranCultureProfile): i64 {
+    if (c.civilization != 0) { _kiran_text_free(c.civilization); }
+    if (c.language != 0) { _kiran_text_free(c.language); }
+    if (c.calendar != 0) { _kiran_text_free(c.calendar); }
+    if (c.era != 0) { _kiran_text_free(c.era); }
+    return memset(c, 0, sizeof(KiranCultureProfile));
+}
+# A component.
+impl KiranComponent for KiranCultureProfile {
+    # Its name.
+    fn component_name(self): cstring { return "KiranCultureProfile"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_culture_drop; }
+}
+# A people with its language and its calendar, and no era. Returns 1, or 0 without memory.
+# rust src/lore.rs: CultureProfile::new
+#must_use
+fn kiran_culture_init(c: *KiranCultureProfile, civilization: Str, language: Str, calendar: Str): i64 {
+    c.civilization = _kiran_text_copy(civilization);
+    c.language = _kiran_text_copy(language);
+    c.calendar = _kiran_text_copy(calendar);
+    c.era = _kiran_text_copy(str_from(""));
+    c.active = true;
+    if (c.civilization != 0 && c.language != 0 && c.calendar != 0 && c.era != 0) { return 1; }
+    kiran_culture_drop(c);
+    return 0;
+}
+# Says in which era it is. Returns 1, or 0 without memory: then it is in the one that it was.
+# rust src/lore.rs: CultureProfile::with_era
+#must_use
+fn kiran_culture_era(c: *KiranCultureProfile, era: Str): i64 {
+    var text = _kiran_text_copy(era);
+    if (text == 0) { return 0; }
+    if (c.era != 0) { _kiran_text_free(c.era); }
+    c.era = text;
+    return 1;
+}
+
+# What the JSON of a KiranStochasticSource says, and the first fields of one.
+# rust src/lore.rs: StochasticSource::json
+#derive(Serialize, serde_floats)
+struct KiranStochasticSourceDef { distribution: Str; param_a: f64; param_b: f64; active: bool; }
+
+# Something that is up to chance: how that is spread, `uniform`, `normal` or `poisson`, a text of its own, and two
+# numbers for it: the least and the most, the mean and how far around it (its standard deviation), or how many there are
+# on average.
+#
+# `last_sample` is what was drawn last. chance.cyr goes by the rest: each source has a row of numbers of its own, by its
+# `seed`, which is `at` this place, once it has begun; for a seed of 0 the world and its entity say which.
+# rust src/lore.rs: StochasticSource
+struct KiranStochasticSource {
+    distribution: Str; param_a: f64; param_b: f64; active: bool; last_sample: f64; seed; at;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_stochastic_drop(s: *KiranStochasticSource): i64 { return _kiran_text_free(s.distribution); }
+# A component.
+impl KiranComponent for KiranStochasticSource {
+    # Its name.
+    fn component_name(self): cstring { return "KiranStochasticSource"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_stochastic_drop; }
+}
+# One that is spread like this. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_stochastic_init(s: *KiranStochasticSource, distribution: cstring, a: f64, b: f64): i64 {
+    memset(s, 0, sizeof(KiranStochasticSource));
+    s.param_a = a;
+    s.param_b = b;
+    s.active = true;
+    s.distribution = _kiran_text_copy(str_from(distribution));
+    return s.distribution != 0;
+}
+# Any number from `min` to below `max`, each as likely. Returns 1, or 0 without memory.
+# rust src/lore.rs: StochasticSource::uniform
+#must_use
+fn kiran_stochastic_uniform(s: *KiranStochasticSource, min: f64, max: f64): i64 {
+    return _kiran_stochastic_init(s, "uniform", min, max);
+}
+# A number around `mean`, by the bell curve: two of three are no more than `std_dev` away. Returns 1, or 0 without
+# memory.
+# rust src/lore.rs: StochasticSource::normal
+#must_use
+fn kiran_stochastic_normal(s: *KiranStochasticSource, mean: f64, std_dev: f64): i64 {
+    return _kiran_stochastic_init(s, "normal", mean, std_dev);
+}
+# How many times something happens that happens `lambda` times on average. Returns 1, or 0 without memory.
+# rust src/lore.rs: StochasticSource::poisson
+#must_use
+fn kiran_stochastic_poisson(s: *KiranStochasticSource, lambda: f64): i64 {
+    return _kiran_stochastic_init(s, "poisson", lambda, 0.0);
+}

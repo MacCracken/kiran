@@ -1,0 +1,88 @@
+# lore.tcyr — the components for cultures and for chance: 1.1.0's own tests, their JSON, and what a world gives back.
+
+var err: *KiranError = 0;
+
+# What a derive has written into a builder.
+fn text_of(sb): cstring { return str_cstr(str_builder_build(sb)); }
+
+# rust src/lore.rs: culture_profile_builder, culture_as_component, doc 138
+fn test_cultures() {
+    test_group("a culture");
+    var c: KiranCultureProfile;
+    var right = kiran_culture_init(&c, str_from("Roman Empire"), str_from("la"), str_from("julian"));
+    assert(right == 1 && c.active && str_eq_cstr(c.era, "") == 1, "without an era");
+    right = kiran_culture_era(&c, str_from("Classical"));
+    assert(right == 1 && str_eq_cstr(c.civilization, "Roman Empire") == 1 && str_eq_cstr(c.language, "la") == 1
+      && str_eq_cstr(c.era, "Classical") == 1, "and with one");
+    var sb = str_builder_new();
+    KiranCultureProfile_to_json(&c, sb);
+    assert_streq(text_of(sb), "{\"civilization\":\"Roman Empire\",\"language\":\"la\",\"calendar\":\"julian\","
+      + "\"era\":\"Classical\",\"active\":true}", "as JSON");
+    fl_fail_after(0);
+    right = kiran_culture_era(&c, str_from("Late"));
+    fl_fail_after(-1);
+    assert(right == 0 && str_eq_cstr(c.era, "Classical") == 1, "without memory it stays in its era");
+    kiran_culture_drop(&c);
+    fl_poison_enable();
+    var live = fl_live_count();
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    right = kiran_culture_init(&c, str_from("Norse"), str_from("no"), str_from("gregorian"));
+    right = right & kiran_culture_era(&c, str_from("Viking Age")) & kiran_culture_era(&c, str_from("Late"));
+    var x, v = kiran_set(world, e, &c, err);
+    assert(right == 1 && x == Ok && kiran_has<KiranCultureProfile>(world, e) == 1, "in a world");
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), live, "which gives its texts back");
+    var none = 0;
+    for (var k = 0; k < 4; k += 1) {
+        fl_fail_after(k);
+        none = none + kiran_culture_init(&c, str_from("A"), str_from("b"), str_from("c"));
+        fl_fail_after(-1);
+    }
+    assert(none == 0 && fl_live_count() == live, "none without memory, and nothing left behind");
+    fl_poison_disable();
+}
+
+# rust src/lore.rs: stochastic_uniform, stochastic_normal, stochastic_as_component, doc 203
+fn test_sources() {
+    test_group("what is up to chance");
+    var s: KiranStochasticSource;
+    var right = kiran_stochastic_uniform(&s, 0.0, 1.0);
+    assert(right == 1 && str_eq_cstr(s.distribution, "uniform") == 1 && s.param_a == 0.0 && s.param_b == 1.0 && s.active
+      && s.last_sample == 0.0, "uniform");
+    kiran_stochastic_drop(&s);
+    right = kiran_stochastic_normal(&s, 100.0, 15.0);
+    assert(right == 1 && str_eq_cstr(s.distribution, "normal") == 1 && s.param_a == 100.0 && s.param_b == 15.0,
+      "normal");
+    s.last_sample = 7.0;
+    var sb = str_builder_new();
+    KiranStochasticSourceDef_to_json(&s, sb);
+    assert_streq(text_of(sb), "{\"distribution\":\"normal\",\"param_a\":100.0,\"param_b\":15.0,\"active\":true}",
+      "as JSON, without what was drawn last");
+    kiran_stochastic_drop(&s);
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    right = kiran_stochastic_poisson(&s, 5.0);
+    var x, v = kiran_set(world, e, &s, err);
+    assert(right == 1 && x == Ok && kiran_get<KiranStochasticSource>(world, e).param_a == 5.0, "poisson, in a world");
+    kiran_world_free(world);
+    fl_fail_after(0);
+    right = kiran_stochastic_poisson(&s, 1.0);
+    fl_fail_after(-1);
+    assert_eq(right, 0, "none without memory");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_cultures();
+    test_sources();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

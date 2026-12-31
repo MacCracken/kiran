@@ -1,0 +1,162 @@
+# sky.tcyr — the sun in the sky: where it stands by the time of day and the season, how bright it is, and what the sky
+# of a world is like. The numbers are the oracle's to judge (tests/answers_astronomy.cyr); here they are held against
+# badal's.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+
+# The way to the sun at this place and on this day of the year, 0.5 being noon.
+var way: f64[3];
+# See way.
+fn sun(latitude: f64, day: f64): i64 {
+    var t, v = kiran_world_set_date(world, day, latitude, err);
+    kiran_sun_way(world, &way);
+    return t == Ok;
+}
+# Whether two numbers are the same but for the last digits.
+fn near(a: f64, b: f64): i64 { return f64_abs(a - b) < 0.000000000001; }
+
+# Where it stands.
+fn test_way() {
+    test_group("the way to the sun");
+    assert(sun(45.0, 172.5) == 1 && way[0] == 0.0 && way[1] > 0.92 && way[2] > 0.36, "at noon it is in the south");
+    sun(-45.0, 172.5);
+    assert(way[0] == 0.0 && way[1] > 0.36 && way[2] < -0.92, "in the south of the world in the north, and low in June");
+    sun(45.0, 80.25);
+    assert(way[0] > 0.99 && f64_abs(way[1]) < 0.02, "in the morning in the east");
+    sun(45.0, 80.75);
+    assert(way[0] < -0.99 && f64_abs(way[1]) < 0.02, "and in the evening in the west");
+    sun(45.0, 80.0);
+    assert(way[0] == 0.0 && way[1] < -0.7, "at midnight it is down");
+    sun(80.0, 172.0);
+    assert(way[1] > 0.2 && way[2] < 0.0, "but not in the far north in June");
+    sun(80.0, 355.5);
+    assert(way[1] < -0.2, "where it doesn't rise in December");
+    sun(90.0, 172.1);
+    var one: f64 = way[1];
+    sun(90.0, 172.1);
+    assert(near(one, way[1]) == 1 && way[1] > 0.39, "at the pole it goes round at one height");
+}
+
+# As badal has it, all through a year and from pole to pole.
+fn test_badal() {
+    test_group("as badal has it");
+    var right = 1;
+    var long = 1;
+    var rad: f64 = 0.017453292519943295;
+    for (var latitude = -90; latitude <= 90; latitude += 15) {
+        for (var day = 1; day <= 365; day += 13) {
+            sun(f64_from(latitude), f64_from(day) + 0.5);
+            var tilt: f64 = badal_solar_declination(day);
+            var zenith: f64 = badal_solar_zenith_angle(f64_from(latitude) * rad, tilt, 0.0);
+            right = right & near(way[1], f64_cos(zenith)) & near(way[0] * way[0] + way[1] * way[1] + way[2] * way[2],
+              1.0);
+            # It rises half of badal's day before noon.
+            if (latitude > -60 && latitude < 60) {
+                sun(f64_from(latitude), f64_from(day) + 0.5 - badal_day_length(f64_from(latitude) * rad, tilt) / 48.0);
+                long = long & (f64_abs(way[1]) < 0.01);
+            }
+        }
+    }
+    assert(right == 1, "its height at noon");
+    assert(long == 1, "and when it rises");
+    # What comes from the sun and the sky is what its clouds leave.
+    var clear: f64 = f32_to(kiran_sun_light(0.8, 0.0));
+    var less: f64 = f32_to(kiran_sun_light(0.8, 0.5));
+    var direct, diffuse = badal_cloud_cover_to_radiation_split(0.5);
+    var all, none = badal_cloud_cover_to_radiation_split(0.0);
+    var want: f64 = clear * badal_cloud_attenuated_irradiance(1.0, 0.5) * direct / all;
+    assert(f64_abs(less - want) < 0.000001, "and what half a sky of clouds leaves of its light");
+}
+
+# How bright it is.
+fn test_light() {
+    test_group("how bright it is");
+    assert(kiran_sun_light(1.0, 0.0) > 0.999 && kiran_sun_light(1.0, 0.0) < 1.001, "1 when it is overhead");
+    assert(kiran_sun_light(0.0, 0.0) == 0.0 && kiran_sun_light(-0.5, 0.0) == 0.0 && kiran_sun_light(f32_to(0.0),
+        1.0) == 0.0,
+      "nothing when it is down");
+    var last: f32 = 0.0;
+    var right = 1;
+    for (var k = 1; k <= 100; k += 1) {
+        var now: f32 = kiran_sun_light(f64_from(k) / 100.0, 0.0);
+        right = right & (now > last);
+        last = now;
+    }
+    assert(right == 1 && kiran_sun_light(0.05, 0.0) < 0.2, "more and more as it rises");
+    last = 2.0;
+    right = 1;
+    for (var k = 0; k <= 100; k += 1) {
+        var now: f32 = kiran_sun_light(0.7, f64_from(k) / 100.0);
+        right = right & (now < last);
+        last = now;
+    }
+    assert(right == 1 && last < 0.05, "less and less behind clouds");
+    assert(kiran_sun_light(0.7, 9.0) == last && kiran_sun_light(0.7, F64_NAN) == kiran_sun_light(0.7, 0.0)
+      && kiran_sun_light(1.5, 0.0) == kiran_sun_light(1.0, 0.0) && kiran_sun_light(F64_NAN, 0.0) == 0.0,
+      "and nonsense is the nearest that there is");
+    var c: f32[4];
+    kiran_sky_light(0.7, 0.0, &c);
+    assert(c[0] == 0.25 && c[1] == f32_from(0.45) && c[2] == f32_from(0.8) && c[3] == f32_from(0.35),
+      "a blue sky as in a world without weather");
+    kiran_sky_light(0.7, 1.0, &c);
+    assert(c[2] - c[0] < 0.06 && c[0] > 0.5, "a grey one");
+    kiran_sky_light(-0.7, 0.0, &c);
+    assert(c[0] == f32_from(0.01) && c[2] == f32_from(0.015) && c[3] == f32_from(0.03), "and a dark one");
+    kiran_sky_light(0.0, F64_NAN, &c);
+    assert(c[2] > 0.2 && c[2] < 0.4, "with a dusk between them");
+}
+
+# The sky of a world with weather.
+fn test_sky() {
+    test_group("the sky of a world");
+    var t, w = kiran_world_new(err);
+    var u, v = kiran_weather_start(_kiran_as<KiranWorld>(w), err);
+    var sky: *KiranSky = kiran_resource_mut<KiranSky>(_kiran_as<KiranWorld>(w));
+    assert(u == Ok && sky != 0 && sky.sun.light.intensity == 0.0 && sky.ambient == f32_from(0.03),
+      "at first it is midnight");
+    var e = 0;
+    t, e = kiran_spawn(_kiran_as<KiranWorld>(w), err);
+    var z: KiranWeatherZone;
+    kiran_weather_standard(&z);
+    u, v = kiran_set(_kiran_as<KiranWorld>(w), e, &z, err);
+    u, v = kiran_world_set_date(_kiran_as<KiranWorld>(w), 172.5, 45.0, err);
+    u, v = kiran_weather_run(_kiran_as<KiranWorld>(w), 0.0, err);
+    var eye: f32[3];
+    for (var k = 0; k < 3; k += 1) { eye[k] = 0.0; }
+    callptr(sky.look, w, &eye, sky);
+    var bright: f32 = sky.sun.light.intensity;
+    assert(bright > 0.95 && sky.sun.light.of == KIRAN_LIGHT_SUN && sky.sun.light.color[1] == 1.0, "at noon it shines");
+    assert(sky.sun.direction.y < -0.9 && sky.sun.direction.z < -0.3 && sky.sun.direction.x == 0.0,
+      "from the south, down to the north");
+    assert(sky.color.blue == f32_from(0.8) && sky.color.solid == 1.0 && sky.ambient == f32_from(0.35), "in a blue sky");
+    kiran_get<KiranWeatherZone>(_kiran_as<KiranWorld>(w), e).condition = KIRAN_WEATHER_RAIN;
+    kiran_resource_mut<KiranClimates>(_kiran_as<KiranWorld>(w)).changes_in = 0.0;
+    u, v = kiran_weather_run(_kiran_as<KiranWorld>(w), 0.0, err);
+    callptr(sky.look, w, &eye, sky);
+    assert(sky.sun.light.intensity < 0.05 && sky.color.red > 0.5, "and is behind clouds when it rains");
+    kiran_get<KiranWeatherZone>(_kiran_as<KiranWorld>(w), e).reach = 100.0;
+    u, v = kiran_weather_run(_kiran_as<KiranWorld>(w), 0.0, err);
+    eye[0] = 500.0;
+    callptr(sky.look, w, &eye, sky);
+    assert(sky.sun.light.intensity == bright, "but not for a camera that is elsewhere");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    test_way();
+    test_badal();
+    test_light();
+    test_sky();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

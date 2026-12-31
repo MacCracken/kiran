@@ -517,6 +517,43 @@ fn test_somebody() {
       "nobody in particular");
 }
 
+const SKY = "name = \"S\"\n\n[[entities]]\nname = \"Moon\"\nposition = [0.0, 0.0, 0.0]\n[entities.orbit]\n"
+    + "radius = 40.0\nperiod = 27.3\neccentricity = 0.0625\ninclination = 5.0\nat = -90.0\n[entities.climate]\n"
+    + "condition = \"partly cloudy\"\ntemperature = -8.5\nhumidity = 0.25\npressure = 990.0\nwind = [4.0, 0.5, -1.0]\n"
+    + "clouds = 0.75\nfalls = 2.5\nreach = 200.0\n";
+
+# What goes round, and the weather.
+fn test_sky() {
+    test_group("orbit and climate");
+    var s: *KiranSceneDef = load(SKY, KIRAN_SCENE_TOML);
+    var d: *KiranWordDef = word(s, 0, KIRAN_SCENE_ORBIT);
+    assert(d.numbers[0] == 40.0 && d.numbers[1] == f32_from(27.3) && d.numbers[2] == 0.0625 && d.numbers[3] == 5.0
+      && d.numbers[4] == -90.0 && d.has == 31, "an orbit");
+    d = word(s, 0, KIRAN_SCENE_CLIMATE);
+    assert(str_eq_cstr(_kiran_word_text(d, 0), "partly cloudy") == 1 && d.numbers[0] == -8.5 && d.numbers[1] == 0.25
+      && d.numbers[2] == 990.0 && d.numbers[3] == 4.0 && d.numbers[5] == -1.0 && d.numbers[6] == 0.75
+      && d.numbers[7] == 2.5 && d.numbers[8] == 200.0 && d.has == 255, "a climate");
+    var t, v = kiran_scene_write(s, KIRAN_SCENE_CYML, default_alloc(), err);
+    var again: *KiranSceneDef = load(str_cstr(v), KIRAN_SCENE_CYML);
+    t, v = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(writes(again, KIRAN_SCENE_TOML, str_cstr(v)) == 1, "the same in both formats");
+    assert(mistakes(SKY, "") == 0, "without a mistake");
+    kiran_scene_free(s);
+    kiran_scene_free(again);
+    assert(mistakes(entity("orbit = { radius = 1, period = 1, eccentricity = 1 }\n"),
+        "entity 'A': orbit.eccentricity has to be below 1, or it never comes back") == 1, "one that never comes back");
+    assert(mistakes(entity("orbit = { radius = 0, period = -1, eccentricity = -0.5 }\n"),
+        "entity 'A': orbit.radius has to be above 0: 0.0") == 3, "none at all");
+    assert(fails(entity("orbit = { radius = 5 }\n"), KIRAN_SCENE_TOML, "line 3: orbit.period is missing") == 1,
+      "or without a time");
+    assert(mistakes(entity("climate = {}\n"), "") == 0, "the weather of a fine day");
+    assert(mistakes(entity("climate = { condition = \"hail\", humidity = 40, falls = -1, reach = 0 }\n"),
+        "entity 'A': climate.condition can't be hail, only: clear, partly cloudy, overcast, rain, snow, thunderstorm, "
+        + "fog") == 4, "and one that there isn't");
+    assert(fails(entity("climate = { wind = 5 }\n"), KIRAN_SCENE_TOML,
+        "line 3: wind has to be a list of 3 numbers") == 1, "a wind goes somewhere");
+}
+
 const LIVING = "name = \"S\"\n\n[[entities]]\nname = \"Pond\"\nposition = [0.0, 0.0, 0.0]\n[entities.plant]\n"
     + "species = \"moonflower\"\nheight = 0.1\ngrows_to = 1.5\ngrown_after = 0.5\nwater = 0.25\n[entities.germs]\n"
     + "species = \"E. coli\"\ncount = 1000.0\nmost = 1000000.0\ndoubles_after = 1.4\n[entities.decays]\n"
@@ -618,6 +655,7 @@ fn main() {
     test_things();
     test_somebody();
     test_living();
+    test_sky();
     test_told();
     test_memory();
     return assert_summary();

@@ -1,0 +1,49 @@
+# orbits.bcyr — what a frame costs for a hundred planets, on circles and on ellipses. 1.1.0 has nothing like it.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+
+# A world with a hundred of this eccentricity.
+fn begin(eccentricity: f64): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_orbits_start(world, err);
+    for (var i = 0; i < 100; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(world, err);
+        var at: KiranTransform;
+        kiran_transform_init(&at);
+        t, v = kiran_set(world, e, &at, err);
+        var b: KiranCelestialBody;
+        if (kiran_celestial_elliptical(&b, str_from("P"), 0.0, 10.0 + f64_from(i), eccentricity) == 0) { return 0; }
+        b.period = 86400.0 + f64_from(i);
+        t, v = kiran_set(world, e, &b, err);
+    }
+    return 1;
+}
+# A frame.
+fn frame(): i64 {
+    var t, v = kiran_world_time_pass(world, 1.6, err);
+    t, v = kiran_orbits_step(world, err);
+    return v;
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    begin(0.0);
+    var b = bench_new("a frame for a hundred planets on circles");
+    bench_run_batch(b, &frame, 20, 50);
+    bench_report(b);
+    begin(0.2);
+    b = bench_new("a frame for a hundred on ellipses");
+    bench_run_batch(b, &frame, 20, 50);
+    bench_report(b);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

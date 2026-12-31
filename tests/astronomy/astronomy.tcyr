@@ -1,0 +1,117 @@
+# astronomy.tcyr — the components for what is in the sky: 1.1.0's own tests, their JSON, and what a world gives back.
+
+var err: *KiranError = 0;
+
+# What a derive has written into a builder.
+fn text_of(sb): cstring { return str_cstr(str_builder_build(sb)); }
+
+# rust src/astronomy.rs: celestial_circular, celestial_elliptical, celestial_as_component, doc 159
+fn test_bodies() {
+    test_group("what goes round");
+    var earth: KiranCelestialBody;
+    var right = kiran_celestial_circular(&earth, str_from("Earth"), 5972000000000000000000000.0, 149600000000.0);
+    assert(right == 1 && earth.eccentricity == 0.0 && str_eq_cstr(earth.name, "Earth") == 1 && earth.active
+      && earth.semi_major_axis == 149600000000.0 && earth.inclination == 0.0 && earth.true_anomaly == 0.0
+      && earth.period == 0.0, "on a circle");
+    kiran_celestial_drop(&earth);
+    var mars: KiranCelestialBody;
+    right = kiran_celestial_elliptical(&mars, str_from("Mars"), 641700000000000000000000.0, 227900000000.0, 0.0934);
+    kiran_celestial_inclination(&mars, 0.032);
+    assert(right == 1 && mars.eccentricity == 0.0934 && mars.inclination == 0.032
+      && mars.mass == 641700000000000000000000.0, "or on an ellipse that is tilted");
+    var sb = str_builder_new();
+    mars.mass = 6.5;
+    KiranCelestialBodyDef_to_json(&mars, sb);
+    assert_streq(text_of(sb), "{\"name\":\"Mars\",\"mass\":6.5,\"semi_major_axis\":227900000000.0,"
+      + "\"eccentricity\":0.0934,"
+      + "\"inclination\":0.032,\"true_anomaly\":0.0,\"active\":true}", "as JSON");
+    kiran_celestial_drop(&mars);
+    fl_poison_enable();
+    var live = fl_live_count();
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    var moon: KiranCelestialBody;
+    right = kiran_celestial_circular(&moon, str_from("Moon"), 73420000000000000000000.0, 384400000.0);
+    var x, v = kiran_set(world, e, &moon, err);
+    assert(right == 1 && x == Ok && kiran_has<KiranCelestialBody>(world, e) == 1, "in a world");
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), live, "which gives its name back");
+    fl_poison_disable();
+    fl_fail_after(0);
+    right = kiran_celestial_circular(&moon, str_from("A"), 1.0, 1.0);
+    fl_fail_after(-1);
+    assert_eq(right, 0, "none without memory");
+}
+
+# rust src/astronomy.rs: weather_standard, weather_builder, weather_as_component, doc 260
+fn test_weather() {
+    test_group("weather");
+    var z: KiranWeatherZone;
+    kiran_weather_standard(&z);
+    assert(z.condition == KIRAN_WEATHER_CLEAR && z.temperature == 288.15 && z.pressure == 101325.0 && z.humidity == 0.5
+      && z.wind_speed == 0.0 && z.wind_direction == 0.0 && z.cloud_cover == 0.0 && z.active && z.reach == 0.0
+      && z.falls == 0.0 && z.rises == 0.0, "of the standard atmosphere");
+    kiran_weather_temperature(&z, 260.0);
+    kiran_weather_humidity(&z, 0.9);
+    kiran_weather_wind(&z, 15.0, 3.141592653589793);
+    kiran_weather_condition(&z, KIRAN_WEATHER_SNOW);
+    assert(z.condition == KIRAN_WEATHER_SNOW && z.wind_speed == 15.0 && z.temperature == 260.0 && z.humidity == 0.9,
+      "or as it is said");
+    var sb = str_builder_new();
+    KiranWeatherZoneDef_to_json(&z, sb);
+    assert_streq(text_of(sb), "{\"temperature\":260.0,\"pressure\":101325.0,\"humidity\":0.9,\"wind_speed\":15.0,"
+      + "\"wind_direction\":3.141592653589793,\"cloud_cover\":0.0,\"condition\":\"Snow\",\"active\":true}", "as JSON");
+    kiran_weather_humidity(&z, -3.0);
+    var low: f64 = z.humidity;
+    kiran_weather_humidity(&z, 7.0);
+    assert(low == 0.0 && z.humidity == 1.0, "no more humid than wet");
+    assert(KIRAN_WEATHER_PARTLY_CLOUDY == 1 && KIRAN_WEATHER_OVERCAST == 2 && KIRAN_WEATHER_RAIN == 3
+      && KIRAN_WEATHER_THUNDERSTORM == 5 && KIRAN_WEATHER_FOG == 6, "numbers that stay");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    kiran_weather_standard(&z);
+    var x, v = kiran_set(world, e, &z, err);
+    assert(x == Ok && kiran_get<KiranWeatherZone>(world, e).condition == KIRAN_WEATHER_CLEAR, "in a world");
+    kiran_world_free(world);
+}
+
+# Whether a wind along the axes comes from there, in quarters of a circle from the north to the east, and goes back.
+fn comes(x: f32, south: f32, quarters: f64): i64 {
+    var z: KiranWeatherZone;
+    var out: f64[2];
+    kiran_weather_standard(&z);
+    kiran_weather_blow(&z, x, 2.0, south);
+    kiran_weather_blows(&z, &out);
+    var way: f64 = quarters * 1.5707963267948966;
+    return f64_abs(z.wind_direction - way) < 0.000000000000001 && f32_from(out[0] + 1.0) == f32_from(f32_to(x) + 1.0)
+    && f32_from(out[1] + 1.0) == f32_from(f32_to(south) + 1.0) && z.rises == 2.0;
+}
+# A wind as speed and direction, and along the axes.
+fn test_wind() {
+    test_group("where the wind comes from");
+    assert(comes(0.0, 5.0, 0.0) == 1, "from the north to the south");
+    assert(comes(-5.0, 0.0, 1.0) == 1, "from the east");
+    assert(comes(0.0, -5.0, 2.0) == 1, "from the south");
+    assert(comes(5.0, 0.0, 3.0) == 1, "from the west");
+    assert(comes(0.0, 0.0, 0.0) == 1, "and from nowhere when it is still");
+    var z: KiranWeatherZone;
+    kiran_weather_standard(&z);
+    kiran_weather_blow(&z, 3.0, 0.0, 4.0);
+    assert(z.wind_speed == 5.0, "as fast as along both axes together");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_bodies();
+    test_weather();
+    test_wind();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
