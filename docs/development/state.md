@@ -2,7 +2,7 @@
 
 > Refreshed with every phase. CLAUDE.md is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-30
+**Last updated**: 2026-12-31
 
 ## Version
 
@@ -10,14 +10,14 @@
 
 ## Hand-over
 
-Written on 2026-12-30, after phase 10.2 and the small change behind it, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-31, after phase 10.3, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **M0 to M9, 10.1 and 10.2 are done**, each with its commit, and so is the small change of row 59: `mass` in `physics` and `shadow` in `light`. All gates pass. Nothing is half finished.
+- **M0 to M9 and 10.1 to 10.3 are done**, each with its commit. All gates pass. Nothing is half finished.
 - **Repairs in the dependencies are under way**, at the maintainer's word: agents take the repositories in [repairs.md](repairs.md) one after the other, each becomes a patch version, which is tagged once its CI is green (the maintainer, 2026-12-30). kiran takes the releases as a change of its own, and then the stand-ins marked `UPSTREAM(Ln)` can go.
-- **Next is 10.3, biology and chemistry**: plants that grow, germs that spread, stones that decay, legs that get tired (rows 51 and 54). All but the legs go by the time of the world, `src/world_time.cyr`, by a formula from their beginning. The word is `plant`.
-- **Then 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` fit into one program once sankhya 3.5.1 and itihas 2.7.2 are out (L9, L67).
+- **Next, that change**: goonj 2.4.1, svara 3.15.1, prani 2.4.1 and majra 2.13.5, and what is released by then. With it one mistake of kiran's own goes: `kiran_room_update` takes a room for closed when its walls' directions add up to nothing, so an attic that is open at both ends counts as closed. goonj's `room_geometry_is_closed` looks at each edge.
+- **Then 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` fit into one program with sankhya 3.5.1 and itihas 2.7.2 (L9, L67), with itihas before sankhya. The world has a date and a place already, `kiran_world_set_date`.
 - **Then M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate.
 
 ### How the maintainer wants it
@@ -131,6 +131,10 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 57 | When is an animal afraid? (10.2) | 2026-12-30: when somebody comes near who has the tag that it fears: `afraid_of`, and `notices` in metres |
 | 58 | How fast does an animal get hungry? (10.2) | 2026-12-30: in hours of the world: `hungry_after`, `thirsty_after`, `tired_after` |
 | 59 | May a level say how heavy a body is, and let lamps throw shadows? | 2026-12-30: yes, both: `mass` in `physics`, in kg, and `shadow = true` in a `light`. As a small change of its own after 10.2, which is done |
+| 60 | What do the model and the `size` of a plant in a level stand for? (10.3) | 2026-12-30: the grown plant. kiran shows it as much smaller as it is younger |
+| 61 | When is it winter, if a game says nothing? (10.3) | 2026-12-30: the world begins on the first day of spring at 45° north; `kiran_world_set_date(world, day, latitude)` sets another day and place |
+| 62 | In which words does a level say a plant of its own? (10.3) | 2026-12-30: `grows_to` in m, and `grown_after`, the years to 95 % of it, winters included. The three species keep vanaspati's numbers, and its quick oak is filed there |
+| 63 | Do levels get words for germs, radioactive stones and runners? (10.3) | 2026-12-30: yes: `germs = { species, count, most, doubles_after }`, `decays = { isotope, activity }` and `runner = { mass }`, with times in hours |
 
 ## Port progress
 
@@ -176,7 +180,23 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **9.3 Figures that are asked** | done 2026-12-30 |
 | **10.1 Dynamics** | done 2026-12-30 |
 | **10.2 Behavior** | done 2026-12-30 |
-| 10.3, 10.4, M11 | — |
+| **10.3 Biology and chemistry** | done 2026-12-31 |
+| 10.4, M11 | — |
+
+### Phase 10.3, 2026-12-31
+
+Plants that grow, germs that multiply, stones that decay and legs that get tired: `kiran-biology`, `kiran-plants` on vanaspati 2.2.0, `kiran-chemistry`, and `kiran-decays` on tanmatra 2.2.0 ([ADR 027](../adr/027-what-lives-and-what-decays.md), [guide](../guides/living-things.md)). Four questions were asked at its beginning (rows 60 to 63).
+
+- **The components** (`biology.cyr`, `chemistry.cyr`): 1.1.0's seven, with their JSON.
+- **Plants** (`plants.cyr`): by the light of each day of the year, and by water. Their entities grow with them, and an event tells of each stage.
+- **Germs and stones** (`germs.cyr`, `decays.cyr`): worked out from their beginning, so that a year at once is a year in frames, to the last bit.
+- **Legs** (`runners.cyr`): kiran sees how far somebody goes and climbs. A law of 1982 for mammals and birds says how hard that is by their weight, and two reserves of rasayan's what is left.
+- **A date and a place for the world** (`world_time.cyr`, in the core), for the seasons and for 10.4.
+- **In levels**: `plant`, `germs`, `decays` and `runner`.
+- **To repair in dependencies**: one issue in vanaspati (L68), whose oak is grown in ten years.
+- **Tests**: 137 suites with 6,425 checks now, with all 21 Rust tests of this phase, nine more references, 129 now, and two more fuzzers, 38 now. The oracle had nothing to object to, from the first answer on. 122 small mistakes on purpose that compile: 95 were noticed at once, 11 more are tested now, and the rest change nothing that can be seen. One showed that a check of a save without memory, in the physics suite as well, had never taken any memory away. On a busy machine a check of the questions to a language model failed now and then under qemu: it never gave more than four pieces of memory at a time, and an answer that is only a reason takes five.
+- **Speed**: a frame for a hundred plants takes 0.86 ms, for a hundred crowds of germs 0.56, for a hundred who run 1.1, and a new latitude once 4.2; the least of 1,000 on a machine with much else to do. Plants, germs and stones may take a step once in a minute as well, and come to the same.
+- **Not done**: a plant's collider doesn't grow along, and who swims or flies is taken to run as fast. No source was found that says how tall an oak is at what age: the tables are scans.
 
 ### Heavy bodies and shadows of lamps, 2026-12-30
 

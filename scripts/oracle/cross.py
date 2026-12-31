@@ -27,6 +27,9 @@ def d(*a):
     return [F64.text(str(x)) for x in a]
 
 
+# Latitudes and days of the year, few of them, as an exact day takes a third of a second.
+LIGHT = (45, 79), (45, 364), (-33.875, 171), (60.25, 355), (66.5, 172), (23, 264)
+
 WATER = d(2100, 4186, 2080), d(273.15, 334000, 373.15, 2260000)
 
 
@@ -528,6 +531,15 @@ CASES = {
     "drive.need": lambda: random.choice((near(0, 1), f(0), f(1))) + random.choice((near(1, 48), f(8), f(0))) + [random.choice((1, 1, 1, -2))] + near(0, random.choice((Q(1, 30), 60, 9000)), random.randrange(1, 40), F64),
     "drive.fear": lambda: random.choice((near(0, 1), f(0), f(1))) + near(0, random.choice((Q(1, 30), 90)), 1, F64) + random.choice((near(1, 60), f(20))) + (lambda p: p + random.choice((near(-30, 30, 3), [F32.nearest(F32.value(b) + random.randrange(-9, 9)) for b in p], p)))(near(-30, 30, 3)),
     "drive.strongest": drives,
+    "germs.count": lambda: random.choice((near(1, 10**6, 1, F64) + near(-1, 5, 1, F64) + near(10**3, 10**9, 1, F64), near(10**6, 10**7, 1, F64) + near(0, 2, 1, F64) + near(10**5, 10**7, 1, F64), [max(b & ~F64.sign, 1) for b in wild(1, F64, 60)] + near(0, 1, 1, F64) + [max(b & ~F64.sign, 1) for b in wild(1, F64, 60)])) + near(0, random.choice((Q(1, 30), 3600, 90000)), random.randrange(1, 12), F64),
+    "germs.rate": lambda: random.choice((near(Q(1, 100), 100), [max(b & ~F32.sign, 1) for b in wild()])),
+    "decay.activity": lambda: near(0, 10**9, 1, F64) + random.choice((near(1, 10**9, 1, F64), d("166344191.55648"), [max(b & ~F64.sign, 1) for b in wild(1, F64, 60)])) + near(0, random.choice((Q(1, 30), 10**6, 10**9)), random.randrange(1, 20), F64),
+    "plant.light": lambda: (lambda a: d(*a) + near(0, 90000, 1, F64) + near(0, random.choice((Q(1, 30), 5000, 100000)), 1, F64))(random.choice(LIGHT)),
+    "plant.rate": lambda: near(Q(1, 100), 300, 1, F64) + near(100, 250, 1, F64),
+    "plant.height": lambda: random.choice((near(1, 90, 1, F64) + near(Q(1, 100), 1, 1, F64), near(1, 90, 2, F64), d(25, 0.1))) + near(0, Q(1, 5), 1, F64) + random.choice((near(0, 1, 1, F64), d(0.5), d(0))) + near(0, random.choice((Q(1, 10**6), 1, 900)), random.randrange(1, 20), F64),
+    "plant.shown": lambda: random.choice((near(-3, 3), wild())) + near(0, 30, 1, F64) + near(1, 90, 1, F64),
+    "runner.effort": lambda: random.choice((near(Q(1, 50), 5000), f(70))) + random.choice((near(0, Q(1, 3), 1, F64), d(0))) + random.choice((near(Q(-1, 3), Q(1, 3), 1, F64), d(0))) + random.choice((near(Q(1, 200), Q(1, 10), 1, F64), near(1, 60, 1, F64))),
+    "runner.tired": lambda: random.choice((d(1, 1), near(0, 1, 2, F64))) + [b for _ in range(random.randrange(1, 12)) for b in random.choice((near(1, 25, 1, F64), d(1), d(1.5), d(6))) + near(0, random.choice((Q(1, 30), 60, 9000)), 1, F64)],
     "wear.blow": lambda: near(10**6, 10**12, 1, F64) + near(0, Q(1, 2), 1, F64) + near(Q(1, 1000), 1, 1, F64) + near(Q(1, 100), 2, 1, F64) + random.choice((near(Q(1, 1000), 1000, 1, F64), d(0))) + random.choice((near(10**6, 10**12, 1, F64), d(0))) + near(0, Q(1, 2), 1, F64) + near(Q(1, 100), 100, 1, F64) + near(Q(1, 1000), 1000, 1, F64) + near(-100, 100, 1, F64),
     "wear.damage": lambda: (lambda s, n: [F64.nearest(s), n] + near(-s * Q(6, 5), s * Q(6, 5), random.randrange(1, 40), F64))(random.randrange(10**6, 10**9), random.randrange(1, 13)),
     "wings.force": lambda: near(Q(1, 10), 100, 1, F64) + near(0, Q(1, 10), 1, F64) + random.choice((near(1, 20, 1, F64), d(0), near(40, 60, 1, F64))) + random.choice((near(Q(1, 2), 1, 1, F64), d(0))) + random.choice((near(Q(1, 10), Q(2, 5), 1, F64), d(0), near(1, 2, 1, F64))) + near(Q(1, 10), 2, 1, F64) + random.choice((near(-100, 100, 2, F64), near(5, 100, 1, F64) + near(-10, 10, 1, F64))),
@@ -654,6 +666,13 @@ EDGES = [
     ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 0, 0, 0)), ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 20, 0, 0)), ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 0, 12, 16)), ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 3, 0, 4)), ("drive.fear", f(1) + d(25) + f(20, 0, 0, 0, 10, 0, 0)), ("drive.fear", f(1) + d(25) + f(20, 0, 0, 0, 100, 0, 0)), ("drive.fear", f(1) + d(0) + f(20, 0, 0, 0, 100, 0, 0)),
     ("drive.strongest", f(*[0] * 9, *[1] * 9) + [3]), ("drive.strongest", f(*[0.5] * 9, *[1] * 9) + [3]), ("drive.strongest", f(*[0.5] * 9, *[1] * 9) + [-1]), ("drive.strongest", f(*[0.5] * 9, *[0] * 9) + [2]), ("drive.strongest", f(1, 0.5, 0.9, 0, 0, 0, 0, 0, 1, 1.5, 1.8, 2, 0.7, 0.8, 1, 0.5, 1, 1) + [0]),
     ("drive.strongest", f(0.2, 0.19999999, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 0.7, 0.8, 1, 0.5, 1, 1) + [1]),
+    ("germs.count", d(1000, 0.5, "1e9", 3600)), ("germs.count", d(1000, 0.5, 1000, 3600)), ("germs.count", d(2000, 0.5, 1000, 3600)), ("germs.count", d(1000, -0.5, 100, 3600, 3600)), ("germs.count", d(1000, 0, 100, 3600)), ("germs.count", d(1000, 9, "1e9", 360000)),
+    ("germs.rate", f(1)), ("germs.rate", f(1.4)), ("decay.activity", d(1000000, 100, 50, 50)), ("decay.activity", d(1, 1, 1074)), ("decay.activity", d(1, 1, 5000)), ("decay.activity", d(0, 1, 5)), ("decay.activity", d(7, 3, 0)),
+    ("plant.light", d(45, 80, 0, 86400)), ("plant.light", d(0, 80, 0, 90000)), ("plant.light", d(90, 172, 0, 90000)), ("plant.light", d(90, 355, 0, 90000)), ("plant.light", d(45, 365.5, 0, 86400)), ("plant.light", d(45, 1, 0, 0)), ("plant.light", d(0, 80, 0, 86400 * 900)), ("plant.light", d(45, 80, 86400 * 365, 86400)),
+    ("plant.rate", d(90, 182.5)), ("plant.height", d(25, 0.1, 0.005, 1, 0)), ("plant.height", d(25, 0.1, 0.005, 0, 500)), ("plant.height", d(25, 25, 0.005, 1, 500)), ("plant.height", d(25, 40, 0.005, 1, 500)), ("plant.height", d(25, 0.1, 0.005, 0.56, 500)), ("plant.height", d(25, 0.1, 0.005, 5, 100000)),
+    ("plant.shown", f(1) + d(3, 25)), ("plant.shown", f(-2) + d(25, 25)), ("plant.shown", f(1) + d(40, 25)),
+    ("runner.effort", f(70) + d(0, 0, 1)), ("runner.effort", f(70) + d(0, -5, 1)), ("runner.effort", f(70) + d(3, 0, 1)), ("runner.effort", f(70) + d(0, 1, 1)), ("runner.effort", f(1) + d(3, 1, 1)), ("runner.effort", f(100000) + d(0.001, 0, 1)),
+    ("runner.tired", d(1, 1, 18, 30)), ("runner.tired", d(1, 1, 8.5, 90000)), ("runner.tired", d(0.2, 0.9, 1, 30)), ("runner.tired", d(1, 0.5, 1.5, 36000)), ("runner.tired", d(1, 0.5, 1.6, 36000)), ("runner.tired", d(0.5, 0.25, 6, 0)), ("runner.tired", d(1, 0.99, 1, 90000)), ("runner.tired", d(1, 0.01, 20, 600)),
     ("wear.blow", d("7e10", 0.2, 0.05, 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("3.3e10", 0.2, 1, 50, 0, "7e10", 0.2, 0.05, 1.3, 7)), ("wear.blow", d("7e10", 0.2, 0.003, 1, 0, 0, 0, 0.05, 1.3, -7)),
     ("wear.blow", d("7e10", 0.2, "1e9", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, "3.4e8", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, "1e-9", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, 0.05, 0.05, 1.3, "3.3e10", 0.2, 50, 0, "1e-60")),
     ("wear.damage", d("4e8") + [10] + d("4e8")), ("wear.damage", d("4e8") + [10] + d("2e8", "-2e8", "4e7", "3.9e7")), ("wear.damage", d("4e8") + [0] + d("2e8")), ("wear.damage", d("4e8") + [10] + d("2.4e8") * 7),

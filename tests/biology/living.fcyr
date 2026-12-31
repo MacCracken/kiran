@@ -1,0 +1,201 @@
+# living.fcyr — random crowds of germs and random days of runners, with numbers that are now and then none. What must
+# hold: germs stay between what they were and what there is room for, in parts they are as many as at once, events tell
+# each change once, tiredness is from 0 to 1 and what is rested is never more, two worlds that begin the same go on the
+# same to the last bit, and no memory is left behind.
+
+var err: *KiranError = 0;
+var wrong = 0;                                             # how often something was out of its limits
+var untold = 0;                                            # how often the events told something else
+var apart = 0;                                             # how often two worlds weren't the same,
+# or parts not the whole
+var many = 0;                                              # how many events there were
+var tired = 0;                                             # how often somebody was tired
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from low to high, and now and then none, or a mad one.
+fn some(low: f64, high: f64): f64 {
+    match below(150) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return -1.0; }
+        3 => { return 0.0; }
+        _ => { }
+    }
+    return low + (high - low) * f64_from(below(1000001)) / 1000000.0;
+}
+# A world with some of both that begins with this seed.
+fn new_world(seed): *KiranWorld {
+    state = seed;
+    var t, world = kiran_world_new(err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(world);
+    var v = 0;
+    t, v = kiran_germs_start(w, err);
+    t, v = kiran_runners_start(w, err);
+    if (below(2) == 0) { t, v = kiran_world_set_speed(w, f64_from(below(40000)), err); }
+    for (var i = 0; i < 8; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(w, err);
+        var place: KiranTransform;
+        kiran_transform_init(&place);
+        if (below(9) != 0) { t, v = kiran_set(w, e, &place, err); }
+        if (below(3) != 0) {
+            var m: KiranMicrobe;
+            wrong = wrong + (kiran_microbe_init(&m, str_from("germ"), some(1.0, 5000.0), some(1.0, 5000.0)) == 0);
+            m.growth_rate = some(-0.5, 5.0);
+            t, v = kiran_set(w, e, &m, err);
+        }
+        if (below(3) != 0) {
+            var p: KiranPhysiology;
+            kiran_physiology_init(&p, f32_from(some(0.1, 900.0)));
+            t, v = kiran_set(w, e, &p, err);
+        }
+    }
+    return w;
+}
+# Something happens there, and then a step goes by.
+fn happens(w: *KiranWorld): i64 {
+    for (var i = 0; i < 8; i += 1) {
+        var e = kiran_entity(i, 0);
+        var m: *KiranMicrobe = kiran_get<KiranMicrobe>(w, e);
+        var p: *KiranPhysiology = kiran_get<KiranPhysiology>(w, e);
+        var place: *KiranTransform = kiran_get<KiranTransform>(w, e);
+        if (place != 0) { kiran_transform_move(place, f32_from(some(-1.0, 1.0)), f32_from(some(-0.2, 0.2)), 0.0); }
+        if (m != 0) {
+            match below(20) {
+                0 => { m.population = some(0.0, 9000.0); }
+                1 => { m.carrying_capacity = some(1.0, 9000.0); }
+                2 => { m.growth_rate = some(-2.0, 5.0); }
+                3 => { m.active = m.active == false; }
+                _ => { }
+            }
+        }
+        if (p != 0) {
+            match below(20) {
+                0 => { p.fatigue = f32_from(some(0.0, 1.0)); }
+                1 => { p.active = p.active == false; }
+                2 => { kiran_runner_put(p); }
+                _ => { }
+            }
+        }
+    }
+    var dt: f64 = some(0.0, 0.2) * f64_from(1 + 500 * (below(5) == 0));
+    var t, v = kiran_world_time_pass(w, dt, err);
+    t, v = kiran_germs_step(w, err);
+    wrong = wrong + (t == Err);
+    t, v = kiran_runners_step(w, dt, err);
+    wrong = wrong + (t == Err);
+    return 0;
+}
+# Looks at all of a world, and at what its events say.
+fn look(w: *KiranWorld): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var n = kiran_drain<KiranMicrobePhaseChanged>(events);
+    many = many + n;
+    for (var i = 0; i < n; i += 1) {
+        var one: *KiranMicrobePhaseChanged = kiran_drained<KiranMicrobePhaseChanged>(events, i);
+        var m: *KiranMicrobe = kiran_get<KiranMicrobe>(w, one.entity);
+        untold = untold + (one.was == one.now || m.phase != one.now);
+    }
+    for (var i = 0; i < 8; i += 1) {
+        var m: *KiranMicrobe = kiran_get<KiranMicrobe>(w, kiran_entity(i, 0));
+        var p: *KiranPhysiology = kiran_get<KiranPhysiology>(w, kiran_entity(i, 0));
+        if (m != 0 && m.known != 0) {
+            var low: f64 = f64_min(m.begins, m.room);
+            var high: f64 = f64_max(m.begins, m.room);
+            if (m.known == 2) { low = 0.0; }
+            if ((m.population >= low && m.population <= high) == 0 && m.population == m.seen) { wrong = wrong + 1; }
+        }
+        if (p != 0 && p.fatigue == p.seen) {
+            if ((p.fatigue >= 0.0 && p.fatigue <= 1.0) == 0) { wrong = wrong + 1; }
+            tired = tired + (p.fatigue > 0.25);
+        }
+    }
+    return 0;
+}
+# Whether two worlds are the same.
+fn same(a: *KiranWorld, b: *KiranWorld): i64 {
+    for (var i = 0; i < 8; i += 1) {
+        var x: *KiranMicrobe = kiran_get<KiranMicrobe>(a, kiran_entity(i, 0));
+        var y: *KiranMicrobe = kiran_get<KiranMicrobe>(b, kiran_entity(i, 0));
+        var p: *KiranPhysiology = kiran_get<KiranPhysiology>(a, kiran_entity(i, 0));
+        var q: *KiranPhysiology = kiran_get<KiranPhysiology>(b, kiran_entity(i, 0));
+        if (x != 0 && memeq(_kiran_f64s(x) + 1, _kiran_f64s(y) + 1, sizeof(KiranMicrobe) - 8) == 0) { return 0; }
+        if (p != 0 && memeq(p, q, sizeof(KiranPhysiology)) == 0) { return 0; }
+    }
+    return 1;
+}
+# Some time in two worlds that are the same; and germs, and somebody who rests, in parts and at once.
+fn round(): i64 {
+    var seed = below(1 << 60) << 1 | 1;
+    var a: *KiranWorld = new_world(seed);
+    var b: *KiranWorld = new_world(seed);
+    var after = state;
+    for (var i = 0; i < 20; i += 1) {
+        state = after;
+        happens(a);
+        var next = state;
+        state = after;
+        happens(b);
+        after = next;
+        apart = apart + (same(a, b) == 0);
+        look(a);
+    }
+    kiran_world_free(a);
+    kiran_world_free(b);
+    state = after;
+    var m: KiranMicrobe;
+    var n: KiranMicrobe;
+    var right = kiran_microbe_init(&m, str_from("m"), 1.0 + f64_from(below(5000)), 1.0 + f64_from(below(5000)));
+    right = right & kiran_microbe_init(&n, str_from("n"), m.population, m.carrying_capacity);
+    var p: KiranPhysiology;
+    var q: KiranPhysiology;
+    kiran_physiology_init(&p, 70.0);
+    kiran_physiology_init(&q, 70.0);
+    var effort: f64 = 1.0 + f64_from(below(200)) / 10.0;
+    var x: KiranWide;
+    var whole: f64 = 0.0;
+    for (var k = below(100); k >= 0; k = k - 1) {
+        var dt: f64 = f64_from(below(65536)) / 256.0;
+        whole = whole + dt;
+        _kiran_wide_set(&x, dt);
+        _kiran_microbe_grow(&m, &x);
+        var before: f32 = p.fatigue;
+        kiran_runner_tire(&p, effort, dt);
+        # Whoever only rests is never more tired than before.
+        wrong = wrong + (effort <= 1.5 && p.fatigue > before);
+    }
+    _kiran_wide_set(&x, whole);
+    _kiran_microbe_grow(&n, &x);
+    kiran_runner_tire(&q, effort, whole);
+    apart = apart + (right == 0 || m.population != n.population || p.fatigue != q.fatigue);
+    kiran_microbe_drop(&m);
+    kiran_microbe_drop(&n);
+    return 0;
+}
+
+# Many of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    fl_poison_enable();
+    round();
+    var live = fl_live_count();
+    for (var i = 0; i < 400; i += 1) { round(); }
+    assert_eq(wrong, 0, "all numbers stay in their limits");
+    assert_eq(untold, 0, "the events tell what is so");
+    assert_eq(apart, 0, "the same comes to the same, and parts to the whole");
+    assert(many > 200 && tired > 500, "a lot has happened");
+    assert_eq(fl_live_count(), live, "nothing is left behind");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

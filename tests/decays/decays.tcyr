@@ -1,0 +1,151 @@
+# decays.tcyr — what is radioactive gets weaker by the time of the world; which isotopes kiran knows; and levels that
+# have some. The numbers are the oracle's to judge (tests/answers_biology.cyr).
+
+include "tests/levels.cyr"
+
+# A world with what is radioactive.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_decays_start(w, err);
+    return t == Ok;
+}
+# Entity i at the top.
+fn stone(i): *KiranRadioactiveSource { return kiran_get<KiranRadioactiveSource>(world, root(i)); }
+# Lets so many seconds of the world go by, in so many steps. Returns how many stones decay, or -1.
+fn seconds(many: f64, parts): i64 {
+    var n = 0;
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_world_time_pass(world, many / f64_from(parts), err);
+        var u = 0;
+        u, n = kiran_decays_step(world, err);
+        if (t == Err || u == Err) { return -1; }
+    }
+    return n;
+}
+const ONE = "[[entities]]\nname = \"Stone\"\nposition = [0, 0, 0]\ndecays = { isotope = \"Co-60\", activity = 1000000 "
+    + "}\n";
+
+# The names in words.cyr are tanmatra's.
+fn test_isotopes() {
+    test_group("isotopes");
+    var right = 1;
+    for (var k = 0; k < known_isotope_count(); k += 1) {
+        var name: Str = str_from(known_isotope(k).name);
+        right = right & (kiran_isotope_half_life(name) == known_isotope(k).half_life_seconds)
+        & (_kiran_word_of(_KIRAN_DECAYS_OF, name) == k);
+    }
+    var p, n = _kiran_doc_word(_KIRAN_DECAYS_OF, known_isotope_count());
+    assert(right == 1 && n == 0, "all of tanmatra's, and no more");
+    assert(about(kiran_isotope_half_life(str_from("Co-60")), 5.2712 * 31556926.0, 0.001) == 1, "cobalt, five years");
+    assert(kiran_isotope_half_life(str_from("Xx-1")) == 0.0 && kiran_isotope_half_life(0) == 0.0,
+      "none for what nobody knows");
+}
+
+# How it gets weaker.
+fn test_decay() {
+    test_group("what gets weaker");
+    var half: f64 = kiran_isotope_half_life(str_from("Co-60"));
+    assert(spawns(ONE) == 1 && seconds(0.0, 1) == 1 && stone(0).activity == 1000000.0, "nothing happens in no time");
+    assert(seconds(half, 1) == 1 && stone(0).activity == 500000.0, "half of it is left");
+    assert(seconds(half, 7) == 1 && about(stone(0).activity, 250000.0, 0.000000000001) == 1, "and half of that");
+    stone(0).activity = 64.0;
+    seconds(half * 2.0, 1);
+    assert(stone(0).activity == 16.0, "what the game says counts from then on");
+    stone(0).half_life = 10.0;
+    seconds(20.0, 1);
+    assert(stone(0).activity == 4.0, "also after how long it is half");
+    seconds(20000.0, 1);
+    assert(stone(0).activity == 0.0, "until nothing is left");
+    stone(0).activity = 1.0;
+    stone(0).active = false;
+    assert(seconds(10.0, 1) == 0 && stone(0).activity == 1.0, "not in a cave outside of time");
+    stone(0).active = true;
+    assert(seconds(10.0, 1) == 1 && stone(0).activity == 1.0 && seconds(10.0, 1) == 1 && stone(0).activity == 0.5,
+      "and on when it comes out");
+    stone(0).half_life = F64_INFINITY;
+    assert(seconds(10000000000.0, 1) == 1 && stone(0).activity == 0.5, "one that nobody has seen decay");
+    stone(0).half_life = 0.0;
+    assert(seconds(1.0, 1) == 0 && stone(0).activity == 0.5, "one that has no half-life");
+    stone(0).half_life = 1.0;
+    stone(0).activity = F64_NAN;
+    assert(seconds(1.0, 1) == 0, "and nonsense");
+}
+
+# Levels.
+fn test_level() {
+    test_group("in a level");
+    assert(spawns(ONE) == 1 && stone(0).half_life == kiran_isotope_half_life(str_from("Co-60")) && becomes(ONE) == 1,
+      "as it was");
+    stone(0).activity = 250.5;
+    assert(becomes("[[entities]]\nname = \"Stone\"\nposition = [0, 0, 0]\ndecays = { isotope = \"Co-60\", activity = "
+        + "250.5 }\n")
+      == 1, "or as it is by now");
+    var text = "[[entities]]\nname = \"Stone\"\nposition = [0, 0, 0]\ndecays = { isotope = \"kryptonite\", activity = "
+        + "5, "
+        + "half_life = 2 }\n";
+    assert(spawns(text) == 1 && stone(0).half_life == 7200.0 && becomes(text) == 1, "one of the game's own, in hours");
+    text = "[[entities]]\nname = \"Stone\"\nposition = [0, 0, 0]\ndecays = { isotope = \"C-14\", activity = 5, "
+        + "half_life = 2 }\n";
+    assert(spawns(text) == 1 && stone(0).half_life == 7200.0 && becomes(text) == 1, "or quicker than in truth");
+    assert(update("[[entities]]\nname = \"Stone\"\n") == 1 && stone(0) == 0
+      && becomes("[[entities]]\nname = \"Stone\"\nposition = [0, 0, 0]\n") == 1, "or none any more");
+}
+
+# Without memory, and without a beginning.
+fn test_memory() {
+    test_group("without memory");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var x, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_decays_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 0, "a world");
+    var s: *KiranSceneDef = load(ONE);
+    var right = 1;
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & anew();
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Err) { right = right & (kiran_entity_count(world) == 0); }
+    }
+    assert(right == 1 && t == Ok && failed > 3, "a level");
+    kiran_scene_free(s);
+    assert(saves_or_not() > 3, "and saved");
+    var x, w = kiran_world_new(err);
+    t, v = kiran_decays_step(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "or one that hasn't begun with it");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+    var live = 0;
+    fl_poison_enable();
+    for (var k = 0; k < 4; k += 1) {
+        right = right & spawns(ONE);
+        seconds(1.0, 3);
+        if (k == 1) { live = fl_live_count(); }
+    }
+    assert(right == 1 && fl_live_count() == live && live > 0, "nothing is left behind");
+    fl_poison_disable();
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_isotopes();
+    test_decay();
+    test_level();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

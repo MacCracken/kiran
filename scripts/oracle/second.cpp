@@ -54,7 +54,7 @@ static R operator-(const R &a) { R r; mpfr_neg(r.v, a.v, MPFR_RNDN); return r; }
 static bool operator<(const R &a, const R &b) { return mpfr_less_p(a.v, b.v); }
 static bool operator<=(const R &a, const R &b) { return mpfr_lessequal_p(a.v, b.v); }
 #define FN(name, f) static R name(const R &a) { R r; f(r.v, a.v, MPFR_RNDN); return r; }
-FN(Sin, mpfr_sin) FN(Cos, mpfr_cos) FN(Tan, mpfr_tan) FN(Sqrt, mpfr_sqrt) FN(Exp, mpfr_exp) FN(Expm1, mpfr_expm1) FN(Exp2, mpfr_exp2) FN(Exp10, mpfr_exp10)
+FN(Sin, mpfr_sin) FN(Cos, mpfr_cos) FN(Tan, mpfr_tan) FN(Sqrt, mpfr_sqrt) FN(Exp, mpfr_exp) FN(Expm1, mpfr_expm1) FN(Exp2, mpfr_exp2) FN(Exp10, mpfr_exp10) FN(Ln, mpfr_log)
 static R Pow(const R &a, const R &b) { R r; mpfr_pow(r.v, a.v, b.v, MPFR_RNDN); return r; }
 static R Pi() { R r; mpfr_const_pi(r.v, MPFR_RNDN); return r; }
 static bool zero(const R &a) { return mpfr_zero_p(a.v); }
@@ -306,6 +306,34 @@ static void flow(Held &a, Held *b, const R &air, const std::function<R()> &way, 
         time = time - (zero(ease) ? need / rate : -log / pace);
         if (who == 1) { a.change(up, to_a); if (b) b->give(-need); } else { b->change(!up, to_b); a.give(need); }
     }
+}
+
+// How many days of full light there have been by a time in days since the beginning of a year, at a latitude: whole years, whole
+// days, and the last day's part. A day's light is an f64, as in vanaspati, here by tangents: cos w = -tan(latitude) tan(declination).
+static Q light_until(const Q &at, const R &latitude) {
+    static std::map<std::pair<std::string, int>, Q> known;
+    R most(dec("8999", "100")), where = latitude < -most ? -most : most < latitude ? most : latitude, turn = Pi() / R(180);
+    std::string who(mpfr_get_str(nullptr, new mpfr_exp_t, 16, 0, where.v, MPFR_RNDN));
+    auto light = [&](int day) {
+        auto there = known.find({who, day});
+        if (there != known.end()) return there->second;
+        R declination = R(dec("2344", "100")) * Sin(R(2) * Pi() * R(Q(284 + day, 365)));
+        R noon = -(Tan(where * turn) * Tan(declination * turn)), sets;
+        if (R(1) < noon) noon = R(1);
+        if (noon < R(-1)) noon = R(-1);
+        mpfr_acos(sets.v, noon.v, MPFR_RNDN);
+        R part = R(3) * sets / Pi() - R(1);
+        if (part < R(0)) part = R(0);
+        if (R(1) < part) part = R(1);
+        Q q; mpq_set_d(q.get_mpq_t(), mpfr_get_d(part.v, MPFR_RNDN));
+        return known[{who, day}] = q;
+    };
+    mpz_class days = at.get_num() / at.get_den(), years = days / 365;
+    int day = mpz_class(days % 365).get_si();
+    Q sum = (at - days) * light(day + 1);
+    for (int k = 0; k < day; k++) sum += light(k + 1);
+    if (years > 0) for (int k = 0; k < 365; k++) sum += years * light(k + 1);
+    return sum;
 }
 
 static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
@@ -935,6 +963,64 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
             if (pull > most || (pull == most && pull > 0 && k == a[18].i)) { best = k; most = pull; }
         }
         out.i(best);
+    }},
+    {"germs.count", [](const Args &a, Out &out) {
+        // Step by step, by how many there are for each place that is left: that goes on as e^x.
+        R n = a[0].r;
+        for (size_t k = 3; k < a.size(); k++) {
+            R x = R(Q(a[1].q * a[k].q / 3600));
+            if (a[1].q < 0) { n = n * Exp(x); continue; }
+            if (a[0].q == a[2].q) continue;
+            R odds = n / (a[2].r - n) * Exp(x);
+            n = a[2].r * odds / (R(1) + odds);
+        }
+        out(n);
+    }},
+    {"germs.rate", [](const Args &a, Out &out) { R two; mpfr_const_log2(two.v, MPFR_RNDN); out(two / a[0].r); }},
+    {"decay.activity", [](const Args &a, Out &out) {
+        R left = a[0].r;
+        Q all = 0;
+        for (size_t k = 2; k < a.size(); k++) { all += a[k].q / a[1].q; if (all <= 5000) left = left * Exp2(R(Q(-a[k].q / a[1].q))); }
+        out(all > 5000 ? R(0) : left);               // so little is nothing, and GMP has no room for it
+    }},
+    {"plant.light", [](const Args &a, Out &out) {
+        // What has come since the beginning of the first year, at the end and at the beginning.
+        Q from = a[1].q - 1 + a[2].q / 86400;
+        out(Q(light_until(from + a[3].q / 86400, a[0].r) - light_until(from, a[0].r)));
+    }},
+    {"plant.rate", [](const Args &a, Out &out) { out((Ln(R(9)) + Ln(R(11)) + Ln(R(19))) / (a[0].r * a[1].r)); }},
+    {"plant.height", [](const Args &a, Out &out) {
+        // By what is still missing, which gets less as e^-x for each metre that is there.
+        Q wet = a[3].q * 25 / 14, days = 0;
+        if (wet > 1) wet = 1;
+        if (wet < 0) wet = 0;
+        for (size_t k = 4; k < a.size(); k++) days += a[k].q;
+        R missing = (a[0].r - a[1].r) / a[1].r / Exp(R(Q(a[2].q * wet * days)));
+        out(a[0].r / (R(1) + missing));
+    }},
+    {"plant.shown", [](const Args &a, Out &out) { out(Q(a[1].q / a[2].q * a[0].q)); }},
+    {"runner.effort", [](const Args &a, Out &out) {
+        // In millilitres of oxygen, of 20.1 J each, as the paper has it first, and rest in calories.
+        if (a[1].q == 0 && a[2].q <= 0) { out(Q(1)); return; }
+        R m = Ln(a[0].r), v = R(Q(a[1].q / a[3].q)), up = R(a[2].q > 0 ? Q(a[2].q / a[3].q) : Q(0));
+        R rest = R(Q(70 * 4184)) / R(Q(24 * 3600));
+        R e = (R(Q(107, 10)) * v / Exp(m * R(Q(66, 1000))) + R(Q(603, 100)) / Exp(m * R(Q(53, 1000))) + R(dec("980665", "25000")) * up * Exp(m / R(4))) / rest;
+        out(R(1) < e ? e : R(1));
+    }},
+    {"runner.tired", [](const Args &a, Out &out) {
+        R quick = a[0].r, two; mpfr_const_log2(two.v, MPFR_RNDN);
+        R lasts = a[1].r;
+        for (size_t k = 2; k + 1 < a.size(); k += 2) {
+            // Half of what is missing to where it goes is gone after so many minutes.
+            Q above = a[k].q > 6 ? Q(a[k].q - 6) : Q(0);
+            R way = two * R(2) + R(Q(above / 4)), t = R(Q(a[k + 1].q / 60)), goal = two * R(2) / way;
+            quick = quick * Exp(-(way * t)) - goal * Expm1(-(way * t));
+            Q used = (60 * (a[k].q - 1) + 25 * above * above - (2 * a[k].q <= 3 ? 100 : 0)) / 100000;
+            lasts = lasts - R(used) * t;
+            if (lasts < R(0)) lasts = R(0);
+            if (R(1) < lasts) lasts = R(1);
+        }
+        out(R(1) - (quick < lasts ? quick : lasts));
     }},
     {"wear.blow", [](const Args &a, Out &out) {
         // By the force, as Popov, Hess and Willert have it (equations 2.36 and 2.24), and the angle under which its disc is seen.

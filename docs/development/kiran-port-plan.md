@@ -119,8 +119,8 @@ The newest tag of each that has cyrius 6.7.24 in its manifest; eight were update
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.6 (its client bundle), kavach 3.14.10, majra 2.13.4 (its relay bundle) |
 | `dynamics` | dravya 2.2.0, ushma 2.1.0, pavan 2.1.1; bijli 2.1.0 is not used |
 | `behavior` | bhava 3.2.0 (its bundle in f64), mastishk 2.1.0, jantu 2.2.0; bodh 2.1.0 is not used |
-| `biology` | sharira 2.2.0, jivanu 2.1.0, rasayan 2.1.0, vanaspati 2.2.0 |
-| `chemistry` | kimiya 2.1.0, khanij 2.1.0, tanmatra 2.2.0, kana 2.1.1 |
+| `biology` | vanaspati 2.2.0; sharira 2.2.0, jivanu 2.1.0 and rasayan 2.1.0 are not used |
+| `chemistry` | tanmatra 2.2.0; kimiya 2.1.0, khanij 2.1.0 and kana 2.1.1 are not used |
 | `astronomy` | falak 2.1.1, jyotish 2.1.0, tara 2.2.0, brahmanda 2.1.0, badal 2.2.0 |
 | `world` | itihas 2.7.1, avatara 2.17.1 (for sankhya), sankhya 3.5.0, varna 2.7.0, pramana 2.0.3 |
 
@@ -424,7 +424,7 @@ is shown to the maintainer before the milestone that builds it.
 
 - [x] **10.1 Dynamics** (2026-12-30): `dist/kiran-dynamics.cyr` with the four components, and on them heat that flows and melts (`kiran-heat`, `kiran-heat-bodies`), things that wear and break (`kiran-wear`) and wings that carry (`kiran-wings`), each with its library ([ADR 025](../adr/025-heat-blows-and-wings.md), [guide](../guides/dynamics.md)). `heat`, `breaks` and `wing` in levels. *C12, C22*
 - [x] **10.2 Behavior** (2026-12-30): `dist/kiran-behavior.cyr`, who somebody is, how they feel and how they think; `dist/kiran-ai-behavior.cyr`, by which a language model knows it; `dist/kiran-creatures.cyr`, animals that get hungry and afraid; and `dist/kiran-brain.cyr` ([ADR 026](../adr/026-feelings-and-drives.md), [guide](../guides/behavior.md)). `personality`, `creature` and `character` in levels, and one speed of time for the world. *C69, C70, C107*
-- [ ] **10.3 Biology and chemistry.** *C72*
+- [x] **10.3 Biology and chemistry** (2026-12-31): `dist/kiran-biology.cyr`, germs that multiply and runners who get tired; `dist/kiran-plants.cyr`, plants that grow by the seasons; `dist/kiran-chemistry.cyr` and `dist/kiran-decays.cyr`, stones that get weaker ([ADR 027](../adr/027-what-lives-and-what-decays.md), [guide](../guides/living-things.md)). `plant`, `germs`, `decays` and `runner` in levels, and a date and a place for the world. *C72, C108 to C111*
 - [ ] **10.4 Astronomy and world.**
 
 ### M11 — Release 2.0.0
@@ -466,7 +466,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L3 | hisab's users | One hisab tag for all bundles (G4) | start gate | done: 3.6.0 |
 | L4 | cyrius | Higher limits for source size, tokens, structs and float literals; or bundles without comments, which are 7.1 of the 18.1 MB of the largest game. That game doesn't compile today (§2.2) | the combinations of §2.2 | not filed: the maintainer wants to discuss what concerns the language first |
 | L5 | naad | Another name for its `fit_polynomial`, which kept `chemistry` from `audio` and `voice` | M7, M10 | done 2026-12-29: 2.3.7, and both pairs compile |
-| L9 | sankhya | Another name for `mod_inverse` (abaco has one, too), which keeps `world` from `audio`; and a bundle without avatara, whose many numbers keep it from `astronomy` | M10 | filed 2026-12-30 in sankhya: `mod-inverse-collides-with-abaco`; repaired in 3.5.1 (2026-12-30), which waits for its release |
+| L9 | sankhya | Another name for `mod_inverse` (abaco has one, too), which keeps `world` from `audio`; and a bundle without avatara, whose many numbers keep it from `astronomy` | M10 | filed 2026-12-30 in sankhya: `mod-inverse-collides-with-abaco`; done 2026-12-30: 3.5.1, with three more names |
 | L10 | kimiya, tanmatra | `q_value` has another unit in each, and one silently replaces the other. Both plan prefixes at their 3.0.0 | games with `chemistry` | known there |
 | L11 | dhvani | A bundle without the bridges to svara, prani, shabda and nidhi, which `audio` doesn't have: 11 warnings | 7.1 | done 2026-12-29: 2.12.5 has `dist/dhvani-core.cyr`. `cyrius deps` still brings a consumer all of dhvani's own dependencies; making them optional would be its 2.13.0 |
 | L12 | badal | Its test and comment on steep ground describe what pravash repaired in 2.1.0 | nothing | goes with badal's pin, which is the maintainer's |
@@ -527,7 +527,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L64 | ushma | **Heats of melting and boiling** for its metals, and water as ice and steam. `src/heat.cyr` and `src/dynamics.cyr` bring the numbers | nothing | filed 2026-12-30 in ushma: `kiran-heats-of-melting-for-the-materials` |
 | L65 | dravya | **For blows in a game**: Hertz's impact takes 200 µs for each of the two, and concrete and oak have no strength for being pressed. `src/wear.cyr` works out the same in 6 µs | nothing | filed 2026-12-30 in dravya: `kiran-blows-in-a-game` |
 | L66 | bodh | **Three laws within 1 ulp**: Ebbinghaus' is up to 466 ulp off, Fitts' any number near where the result is 0, and infinite where a quotient doesn't fit, Hick's 1.5. `src/cognition.cyr` works them out in three f64s | nothing | filed 2026-12-30 in bodh: `kiran-three-laws-beyond-one-ulp` |
-| L67 | itihas | **Another name for `str_lower` and `str_upper`**, which abaco has as well, for C strings. sankhya needs itihas, and dhvani abaco, so `world` and `audio` together have both: with itihas behind abaco the registry of units ends the program, and the other way round the compiler warns twice | M10 | filed 2026-12-30 in itihas: `str-lower-and-str-upper-collide-with-abaco` |
+| L67 | itihas | **Another name for `str_lower` and `str_upper`**, which abaco has as well, for C strings. sankhya needs itihas, and dhvani abaco, so `world` and `audio` together have both: with itihas behind abaco the registry of units ends the program, and the other way round the compiler warns twice | M10 | filed 2026-12-30 in itihas: `str-lower-and-str-upper-collide-with-abaco`; done 2026-12-30: 2.7.2, with `xalloc`, which avatara has as well |
+| L68 | vanaspati | **An oak that takes as long as one**: by its preset it is half grown after 3 years of full growth, 6.5 with winters. `grown_after` in a level slows it | nothing | filed 2026-12-31 in vanaspati: `kiran-an-oak-in-ten-years` |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

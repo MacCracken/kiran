@@ -517,6 +517,59 @@ fn test_somebody() {
       "nobody in particular");
 }
 
+const LIVING = "name = \"S\"\n\n[[entities]]\nname = \"Pond\"\nposition = [0.0, 0.0, 0.0]\n[entities.plant]\n"
+    + "species = \"moonflower\"\nheight = 0.1\ngrows_to = 1.5\ngrown_after = 0.5\nwater = 0.25\n[entities.germs]\n"
+    + "species = \"E. coli\"\ncount = 1000.0\nmost = 1000000.0\ndoubles_after = 1.4\n[entities.decays]\n"
+    + "isotope = \"Co-60\"\nactivity = 1000.0\nhalf_life = 9.0\n[entities.runner]\nmass = 70.0\nfatigue = 0.5\n"
+    + "drained = 0.25\n";
+
+# Plants, germs, what is radioactive, and who gets tired.
+fn test_living() {
+    test_group("plant, germs, decays and runner");
+    var s: *KiranSceneDef = load(LIVING, KIRAN_SCENE_TOML);
+    var d: *KiranWordDef = word(s, 0, KIRAN_SCENE_PLANT);
+    assert(str_eq_cstr(_kiran_word_text(d, 0), "moonflower") == 1 && d.numbers[0] == f32_from(0.1)
+      && d.numbers[1] == 1.5
+      && d.numbers[2] == 0.5 && d.numbers[3] == 0.25 && d.has == 31, "a plant");
+    d = word(s, 0, KIRAN_SCENE_GERMS);
+    assert(d.numbers[0] == 1000.0 && d.numbers[1] == 1000000.0 && d.numbers[2] == f32_from(1.4) && d.has == 15,
+      "germs");
+    d = word(s, 0, KIRAN_SCENE_DECAYS);
+    assert(str_eq_cstr(_kiran_word_text(d, 0), "Co-60") == 1 && d.numbers[1] == 9.0 && d.has == 7, "a stone");
+    d = word(s, 0, KIRAN_SCENE_RUNNER);
+    assert(d.numbers[0] == 70.0 && d.numbers[1] == 0.5 && d.numbers[2] == 0.25 && d.has == 7, "and somebody who runs");
+    var t, v = kiran_scene_write(s, KIRAN_SCENE_CYML, default_alloc(), err);
+    var again: *KiranSceneDef = load(str_cstr(v), KIRAN_SCENE_CYML);
+    t, v = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(writes(again, KIRAN_SCENE_TOML, str_cstr(v)) == 1, "the same in both formats");
+    assert(mistakes(LIVING, "") == 0, "without a mistake");
+    kiran_scene_free(s);
+    kiran_scene_free(again);
+    assert(mistakes(entity("plant = { species = \"oak\" }\n"), "") == 0, "a seed");
+    assert(mistakes(entity("plant = { species = \"Bamboo\", grown_after = 5 }\n"), "") == 0,
+      "in large letters or small");
+    assert(mistakes(entity("plant = { species = \"moonflower\", grows_to = 2 }\n"),
+        "entity 'A': a plant that isn't one of "
+        + "oak, bamboo, grass needs grows_to and grown_after: moonflower") == 1, "a plant that nobody knows");
+    assert(mistakes(entity("plant = { species = \"oak\", height = -1, grows_to = 0, grown_after = 0, water = 2 }\n"),
+        "entity 'A': plant.height has to be 0 or more: -1.0") == 4, "or that there can't be");
+    assert(fails(entity("plant = { height = 5 }\n"), KIRAN_SCENE_TOML, "line 3: plant.species is missing") == 1,
+      "of no kind");
+    assert(mistakes(entity("germs = { species = \"x\", count = 0, most = -1, doubles_after = -2 }\n"),
+        "entity 'A': germs.count has to be above 0: 0.0") == 2, "germs that die, but not less than none");
+    assert(mistakes(entity("decays = { isotope = \"Tc-99m\", activity = 0 }\n"), "") == 0,
+      "one that has no activity left");
+    assert(mistakes(entity("decays = { isotope = \"Co-61\", activity = -1 }\n"),
+        "entity 'A': decays.activity has to be 0 or more: -1.0") == 2, "and what tanmatra doesn't know");
+    assert(mistakes(entity("decays = { isotope = \"Co-61\", activity = 1 }\n"),
+        "entity 'A': kiran doesn't know this isotope, "
+        + "so it needs a half_life, in hours: Co-61") == 1, "is told");
+    assert(mistakes(entity("runner = { mass = 0, fatigue = 1.5, drained = -1 }\n"),
+        "entity 'A': runner.mass has to be above 0: 0.0") == 3, "and somebody who can't run");
+    assert(fails(entity("runner = {}\n"), KIRAN_SCENE_TOML, "line 3: runner.mass is missing") == 1,
+      "or weighs nothing");
+}
+
 # How hot something is, how it breaks, and wings.
 fn test_things() {
     test_group("heat, breaks and wings");
@@ -564,6 +617,7 @@ fn main() {
     test_lights();
     test_things();
     test_somebody();
+    test_living();
     test_told();
     test_memory();
     return assert_summary();

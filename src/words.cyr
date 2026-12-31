@@ -1,8 +1,9 @@
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
 # machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
 # whether other machines see it; its script; how hot it is, whether it can break, and its wing; how somebody is and
-# feels, what an animal needs, and who a figure is that a language model speaks for. Each is a table with a few texts
-# and numbers, but for the filters, which are a list, and `shared`, which is true or false.
+# feels, what an animal needs, and who a figure is that a language model speaks for; plants, germs, what is
+# radioactive, and who gets tired by running. Each is a table with a few texts and numbers, but for the filters, which
+# are a list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -48,12 +49,17 @@ enum KiranScenePart {
     KIRAN_SCENE_PERSONALITY = 20;
     KIRAN_SCENE_CREATURE = 21;
     KIRAN_SCENE_CHARACTER = 22;
+    # Its `plant`, its `germs`, how it `decays`, and as a `runner` what makes it tired.
+    KIRAN_SCENE_PLANT = 23;
+    KIRAN_SCENE_GERMS = 24;
+    KIRAN_SCENE_DECAYS = 25;
+    KIRAN_SCENE_RUNNER = 26;
 }
 
-const _KIRAN_SCENE_PARTS = 23;
+const _KIRAN_SCENE_PARTS = 27;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 21;
+const _KIRAN_SCENE_WORDS = 25;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -95,6 +101,10 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_PERSONALITY => { return "personality"; }
         KIRAN_SCENE_CREATURE => { return "creature"; }
         KIRAN_SCENE_CHARACTER => { return "character"; }
+        KIRAN_SCENE_PLANT => { return "plant"; }
+        KIRAN_SCENE_GERMS => { return "germs"; }
+        KIRAN_SCENE_DECAYS => { return "decays"; }
+        KIRAN_SCENE_RUNNER => { return "runner"; }
         _ => { }
     }
     return "machine";
@@ -139,6 +149,10 @@ fn _kiran_word_keys(part): cstring {
                 + "tiredness=1% hungry_after=1+ thirsty_after=1+ tired_after=1+ afraid_of notices=1> rank=1% asleep=1?";
         }
         KIRAN_SCENE_CHARACTER => { return "about! model most=1# aloud=1?"; }
+        KIRAN_SCENE_PLANT => { return "species! height=1+ grows_to=1> grown_after=1> water=1%"; }
+        KIRAN_SCENE_GERMS => { return "species! count=1!> most=1!> doubles_after=1"; }
+        KIRAN_SCENE_DECAYS => { return "isotope! activity=1!+ half_life=1>"; }
+        KIRAN_SCENE_RUNNER => { return "mass=1!> fatigue=1% drained=1%"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -275,6 +289,19 @@ const _KIRAN_HEAT_OF = "copper, aluminum, iron, steel, glass, water, air, wood, 
 const _KIRAN_BREAKS_OF = "steel, aluminum, copper, titanium, glass, rubber, concrete, wood, carbon fiber, "
     + "stainless steel, cast iron, brass, plastic";
 
+# The plants whose growth vanaspati knows, and what is radioactive, in the order of tanmatra's isotopes.
+const _KIRAN_PLANT_OF = "oak, bamboo, grass";
+const _KIRAN_DECAYS_OF = "H-3, "
+    + "Be-7, Be-10, C-14, F-18, Na-22, Al-26, Si-32, P-32, S-35, Cl-36, Ar-39, K-40, Ca-41, Cr-51, "
+    + "Mn-53, Fe-55, Fe-59, Co-57, Co-60, Ni-63, Cu-64, Zn-65, Ga-67, Ga-68, Kr-85, Rb-87, Sr-89, Sr-90, "
+    + "Y-90, Zr-95, Nb-95, Mo-99, Tc-99, Ru-103, Ru-106, Cd-109, In-111, Sn-113, Sb-125, Te-132, I-123, "
+    + "I-125, I-129, I-131, Cs-134, Cs-137, Ba-133, Ba-140, La-140, Ce-144, Pm-147, Sm-153, Eu-152, Eu-154, "
+    + "Eu-155, Lu-177, Re-186, Re-188, Ir-192, Au-198, Tl-204, Th-232, Ra-228, Ac-228, Th-228, Ra-224, "
+    + "Rn-220, Po-216, Pb-212, Bi-212, Tl-208, Po-212, Th-231, Pa-231, Ac-227, Th-227, Fr-223, Ra-223, "
+    + "Rn-219, Po-215, Pb-211, Bi-211, Tl-207, U-238, Th-234, Pa-234m, Pa-234, U-234, U-235, Th-230, "
+    + "Ra-226, Rn-222, Po-218, Pb-214, Bi-214, Po-214, Pb-210, Bi-210, Po-210, Ac-225, Np-237, Pu-238, "
+    + "Pu-239, Pu-240, Pu-241, Pu-242, Am-241, Cm-244, Cf-252, Tc-99m, Hf-178m2, Ta-180m, Am-242m";
+
 # How much of a trait somebody has, in the order of bhava.
 const _KIRAN_TRAIT_LEVELS = "lowest, low, balanced, high, highest";
 
@@ -311,6 +338,9 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_PERSONALITY => { return _KIRAN_TRAIT_LEVELS; }
         KIRAN_SCENE_CREATURE => { return _kiran_word_any(); }
         KIRAN_SCENE_CHARACTER => { return _kiran_word_any(); }
+        KIRAN_SCENE_PLANT => { return _kiran_word_any(); }
+        KIRAN_SCENE_GERMS => { return _kiran_word_any(); }
+        KIRAN_SCENE_DECAYS => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -704,6 +734,18 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             }
             if ((m.has & 32) != 0 && _kiran_word_of(_KIRAN_LIGHT_OF, _kiran_word_text(m, 0)) == KIRAN_LIGHT_SUN) {
                 _kiran_check_text(c, "light.shadow is for a lamp or a spotlight, as the sun always throws one", 0);
+            }
+        }
+        KIRAN_SCENE_PLANT => {
+            if ((m.has & 12) != 12 && _kiran_word_of(_KIRAN_PLANT_OF, _kiran_word_text(m, 0)) < 0) {
+                _kiran_check_text(c, "a plant that isn't one of oak, bamboo, grass needs grows_to and grown_after: ",
+                  _kiran_word_text(m, 0));
+            }
+        }
+        KIRAN_SCENE_DECAYS => {
+            if ((m.has & 4) == 0 && _kiran_word_of(_KIRAN_DECAYS_OF, _kiran_word_text(m, 0)) < 0) {
+                _kiran_check_text(c, "kiran doesn't know this isotope, so it needs a half_life, in hours: ",
+                  _kiran_word_text(m, 0));
             }
         }
         KIRAN_SCENE_GRADING => {

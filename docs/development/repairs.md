@@ -2,25 +2,22 @@
 
 What kiran's port has found in other libraries and filed there, for whoever repairs it: one task for each repository. kiran works with all of it as it is today. Nothing here holds up the port.
 
-**State**: 2026-12-30, after phase 10.2 and the small change behind it. Repairs are being made since then, each a patch version of its repository: what is done says so below. The longer story of each is in the [plan](kiran-port-plan.md), §9, by its number.
+**State**: 2026-12-31, with phase 10.3. Repairs are being made since then, each a patch version of its repository: what is done says so below. The longer story of each is in the [plan](kiran-port-plan.md), §9, by its number.
 
 ## How to take one on
 
 - **The issue is a file** in that repository, `docs/development/issues/<name>.md`, with what was measured, how to see it again and what would do. Read that first, and the repository's own CLAUDE.md, whose rules count there.
 - **"new"** in the tables is a file that is written and not committed yet: `git status` there shows it. Commit it with the repair, or let the maintainer do it.
 - **No pins are moved** there: neither cyrius nor its stdlib nor any dependency. That is the maintainer's.
+- **"done"** is a repair that is released. kiran takes these together, as a change of its own behind phase 10.3, and has its stand-ins until then.
 - **kiran takes a repair by a release.** Its dependencies may be updated, as a change of its own with every gate run ([CLAUDE.md](../../CLAUDE.md)). Then the stand-in goes that is marked `UPSTREAM(Ln)` in `src/`: `grep -rn "UPSTREAM(L43)" src`. And the row here and in the plan is set to done.
 
 ## First of all
 
 What one hears or sees, or what stops a game, most worth it first:
 
-1. **prani**: animals buzz and click (L43). Everybody hears it who uses prani without kiran.
-2. **shravan** on Windows: programs with sound files don't build (L16), and files are silent until a function is called that nothing names (L36).
-3. **svara**: every voice is 4 % too low (L45), and a diphthong takes ten times as long as any other sound (L46).
-4. **kavach**: scripts on Windows, and a `wasmtime` that comes with the game (L60).
-5. **goonj**: a room that is too large ends the program (L39).
-6. **sankhya** and **itihas**: names that keep `world` and `audio` out of the same game (L9, L67). Both are being repaired, and phase 10.4 needs their releases.
+1. **shravan** on Windows: programs with sound files don't build (L16), and files are silent until a function is called that nothing names (L36).
+2. **kavach**: scripts on Windows, and a `wasmtime` that comes with the game (L60).
 
 ## By repository
 
@@ -28,17 +25,17 @@ What one hears or sees, or what stops a game, most worth it first:
 
 | Issue | What is wrong | What kiran does until then | |
 |---|---|---|---|
-| `2026-12-30-every-20-ms-the-throat-begins-anew` (L43) | every voiced call buzzes at 50 Hz, and clicks where the mouth moves | has a throat of its own, of prani's parts: `src/calls.cyr` | new |
-| `2026-12-30-voices-lie-40-db-apart` (L43) | a dog can't be heard beside a lion, and a purr not at all | makes them alike: `_kiran_call_even` | new |
-| `2026-12-30-a-stream-of-the-whole-call` (L41) | the stream leaves out the mouth, the second tones, the trill and the swelling | makes the whole call in pieces: `_kiran_call_step` | new |
+| `2026-12-30-every-20-ms-the-throat-begins-anew` (L43) | every voiced call buzzes at 50 Hz, and clicks where the mouth moves | has a throat of its own, of prani's parts: `src/calls.cyr` | **done**: prani 2.4.1 |
+| `2026-12-30-voices-lie-40-db-apart` (L43) | a dog can't be heard beside a lion, and a purr not at all | makes them alike: `_kiran_call_even` | **done**: prani 2.4.1 |
+| `2026-12-30-a-stream-of-the-whole-call` (L41) | the stream leaves out the mouth, the second tones, the trill and the swelling | makes the whole call in pieces: `_kiran_call_step` | **done**: prani 2.4.1 |
 
 ### svara
 
 | Issue | What is wrong | What kiran does until then | |
 |---|---|---|---|
-| `2026-12-30-the-vibrato-stands-still` (L45) | the vibrato goes on by one sample for each period, so every voice is 4 % too low | turns it off: `src/speech.cyr` | new |
-| `2026-12-30-a-diphthong-on-a-context-takes-ten-times-as-long` (L46) | 7 ms where others take less than 1 | nothing: one block in ten takes 7 ms of a frame | new |
-| `2026-12-30-a-stream-that-returns-after-each-sound` (L40, L42) | a sentence comes all at once, after 28 ms; it speaks 376 words a minute, and hisses are 20 dB too loud | makes one sound at a time, and puts them together itself: `_kiran_speech_step` | new |
+| `2026-12-30-the-vibrato-stands-still` (L45) | the vibrato goes on by one sample for each period, so every voice is 4 % too low | turns it off: `src/speech.cyr` | **done**: svara 3.15.1 |
+| `2026-12-30-a-diphthong-on-a-context-takes-ten-times-as-long` (L46) | 7 ms where others take less than 1 | nothing: one block in ten takes 7 ms of a frame | **done**: svara 3.15.1 |
+| `2026-12-30-a-stream-that-returns-after-each-sound` (L40, L42) | a sentence comes all at once, after 28 ms; it speaks 376 words a minute, and hisses are 20 dB too loud | makes one sound at a time, and puts them together itself: `_kiran_speech_step` | **done**: svara 3.15.1, but for how long and how loud sounds are, which waits for the maintainer |
 
 ### shravan
 
@@ -64,8 +61,8 @@ What one hears or sees, or what stops a game, most worth it first:
 
 | Issue | What is wrong | What kiran does until then | |
 |---|---|---|---|
-| `2026-12-30-a-refused-allocation-ends-the-game` (L39) | without memory it ends the program | makes the parts itself, and limits the size of a room: `src/acoustics.cyr` | new |
-| `2026-12-30-the-volume-of-any-closed-room` (L6) | the box around a room counts as its volume, so every other shape echoes wrongly | works the volume out: `kiran_room_update` | new |
+| `2026-12-30-a-refused-allocation-ends-the-game` (L39) | without memory it ends the program | makes the parts itself, and limits the size of a room: `src/acoustics.cyr` | **done**: goonj 2.4.1 |
+| `2026-12-30-the-volume-of-any-closed-room` (L6) | the box around a room counts as its volume, so every other shape echoes wrongly | works the volume out: `kiran_room_update` | **done**: goonj 2.4.1 |
 
 ### impetus
 
@@ -93,13 +90,14 @@ What one hears or sees, or what stops a game, most worth it first:
 
 | Repository, issue | What is wrong | What kiran does until then | |
 |---|---|---|---|
-| **sankhya** `2026-12-30-mod-inverse-collides-with-abaco` (L9) | a name that abaco has as well | nothing: `world` and `audio` don't fit into one program | repaired in 3.5.1, with three more names that abaco and hisab have as well; not released yet |
-| **itihas** `2026-12-30-str-lower-and-str-upper-collide-with-abaco` (L67) | two names that abaco has as well: behind abaco it breaks the registry of units, before it there are two warnings | nothing: sankhya needs itihas, so the same two bundles don't fit into one program | repaired in 2.7.2, with `xalloc`, which avatara has as well; not released yet |
+| **sankhya** `2026-12-30-mod-inverse-collides-with-abaco` (L9) | a name that abaco has as well | nothing: `world` and `audio` don't fit into one program | **done**: 3.5.1, with three more names that abaco and hisab have as well |
+| **itihas** `2026-12-30-str-lower-and-str-upper-collide-with-abaco` (L67) | two names that abaco has as well: behind abaco it breaks the registry of units, before it there are two warnings | nothing: sankhya needs itihas, so the same two bundles don't fit into one program | **done**: 2.7.2, with `xalloc`, which avatara has as well |
 | **bodh** `2026-12-30-kiran-three-laws-beyond-one-ulp` (L66) | Hick's, Fitts' and Ebbinghaus' laws up to hundreds of ulps off | works them out: `src/cognition.cyr`, which bodh can take over | new |
 | **dravya** `2026-12-30-kiran-blows-in-a-game` (L65) | a blow takes 200 µs; concrete and oak have no strength for being pressed | works it out in 6 µs: `src/wear.cyr` | new |
 | **ushma** `2026-12-30-kiran-heats-of-melting-for-the-materials` (L64) | only water has heats of melting and boiling | brings the numbers: `src/heat.cyr`, `src/dynamics.cyr` | new |
 | **hoosh** `2026-12-30-kiran-two-answers-that-say-too-little` (L61) | two errors of the client name another reason | nothing | new |
-| **majra** `2026-12-30-kiran-a-relay-can-t-be-given-back` (L59) | there is no `relay_free` | makes one only when a game asks for it | new |
+| **majra** `2026-12-30-kiran-a-relay-can-t-be-given-back` (L59) | there is no `relay_free` | makes one only when a game asks for it | **done**: 2.13.5, being released |
+| **vanaspati** `2026-12-31-kiran-an-oak-in-ten-years` (L68) | its oak is grown in ten years | a level can say `grown_after` | new |
 | **raasta** `2026-12-30-a-public-append-for-its-lists` (L32) | no public call that appends to a `RaastaBuf` | calls the private one | new |
 | **ghurni** `2026-12-30-constructors-that-take-an-allocator` (L33) | memory that is never given back | leads it into an arena | new |
 | **naad** and **garjan** `2026-12-30-the-same-bits-on-arm` (L35) | five sounds differ on ARM in the last digit | compares such sounds on x86_64 alone | new |

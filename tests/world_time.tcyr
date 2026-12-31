@@ -26,6 +26,47 @@ fn speed(x: f64): i64 {
     return t == Ok;
 }
 
+# Sets the date. Returns whether that is taken.
+fn dated(day: f64, latitude: f64): i64 {
+    var t, v = kiran_world_set_date(world, day, latitude, err);
+    return t == Ok;
+}
+# Which day it is, and where.
+fn test_date(): i64 {
+    test_group("the date of a world");
+    var right = anew();
+    assert(right == 1 && kiran_world_day(world) == 80.0 && kiran_world_latitude(world) == 45.0, "it is spring");
+    assert(passes(86400.0, 1) == 1 && kiran_world_day(world) == 81.0, "a day later");
+    assert(passes(3600.0, 12) == 1 && kiran_world_day(world) == 81.5, "and at noon");
+    assert(passes(86400.0, 284) == 1 && kiran_world_day(world) == 365.5 && passes(43200.0, 1) == 1
+      && kiran_world_day(world) == 1.0, "after the last day comes the first one");
+    assert(passes(86400.0, 3650) == 1 && kiran_world_day(world) == 1.0, "ten years later as well");
+    assert(dated(355.25, -60.0) == 1 && kiran_world_day(world) == 355.25 && kiran_world_latitude(world) == -60.0,
+      "as it is said");
+    assert(passes(64800.0, 1) == 1 && kiran_world_day(world) == 356.0, "and on from there");
+    assert(speed(0.0) == 1 && passes(86400.0, 9) == 1 && kiran_world_day(world) == 356.0, "unless time stands still");
+    var wrong = dated(0.5, 0.0) | dated(366.0, 0.0) | dated(F64_NAN, 0.0) | dated(1.0, 90.5) | dated(1.0, -91.0)
+    | dated(1.0, F64_NAN);
+    assert(wrong == 0 && kiran_world_day(world) == 356.0 && kiran_world_latitude(world) == -60.0,
+      "no day and no place is none");
+    assert(dated(365.99999999999994, 90.0) == 1 && kiran_world_day(world) == 365.99999999999994,
+      "the last moment of a year");
+    assert(dated(1.0, -90.0) == 1 && kiran_world_day(world) == 1.0 && dated(1.5, 0.0) == 1
+      && kiran_world_day(world) == 1.5,
+      "and the first one");
+    # Whoever asks what has gone by.
+    var seen: KiranWorldSeen;
+    var gone: KiranWide;
+    memset(&seen, 0, sizeof(KiranWorldSeen));
+    right = anew() & passes(100.0, 1);
+    assert(right == 1 && _kiran_world_gone(world, &seen, &gone) == 0 && gone.h == 0.0, "nothing for who never asked");
+    right = passes(0.1, 3);
+    assert(right == 1 && _kiran_world_gone(world, &seen, &gone) == 1 && gone.h == 0.30000000000000004 && gone.m != 0.0,
+      "three tenths, as they are");
+    assert(_kiran_world_gone(world, &seen, &gone) == 0 && gone.h == 0.0, "and nothing since");
+    return 0;
+}
+
 # The harness.
 fn main(): i64 {
     alloc_init();
@@ -56,6 +97,7 @@ fn main(): i64 {
     var none = passes(5.0, 1) | speed(2.0);
     fl_fail_after(-1);
     assert(right == 1 && none == 0 && kiran_world_speed(world) == 1.0, "but it takes memory");
+    test_date();
     kiran_world_free(world);
     return assert_summary();
 }

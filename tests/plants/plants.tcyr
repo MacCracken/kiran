@@ -1,0 +1,323 @@
+# plants.tcyr — plants that grow by the time of the world: more in summer, less where it is dry, their entities along
+# with them, and who is told; and levels that have some. The numbers are the oracle's to judge
+# (tests/answers_biology.cyr).
+
+include "tests/levels.cyr"
+
+# A world with plants.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_plants_start(w, err);
+    return t == Ok;
+}
+# Entity i at the top.
+fn plant(i): *KiranPlantState { return kiran_get<KiranPlantState>(world, root(i)); }
+# How large it is.
+fn size(i): *HVec3f {
+    var p = kiran_get<KiranTransform>(world, root(i));
+    return p + offsetof(KiranTransform, scale);
+}
+# Sets the date.
+fn dated(day: f64, latitude: f64): i64 {
+    var t, v = kiran_world_set_date(world, day, latitude, err);
+    return t == Ok;
+}
+# Lets so many days go by, in so many steps. Returns how many events there were, or -1.
+var last: *KiranPlantStageChanged = 0;
+# See above.
+fn days(many: f64, parts): i64 {
+    var told = 0;
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_world_time_pass(world, many * 86400.0 / f64_from(parts), err);
+        var u, n = kiran_plants_step(world, err);
+        if (t == Err || u == Err) { return -1; }
+        told = told + n;
+    }
+    var n = kiran_drain<KiranPlantStageChanged>(kiran_resource_mut<KiranEvents>(world));
+    if (n > 0) { last = kiran_drained<KiranPlantStageChanged>(kiran_resource_mut<KiranEvents>(world), n - 1); }
+    if (n != told) { return -1; }
+    return n;
+}
+const OAK = "[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nsize = [2, 2, 4]\nplant = { species = \"oak\", "
+    + "height = 5, water = 1 }\n";
+
+# How they grow.
+fn test_growth() {
+    test_group("a tree");
+    assert(spawns(OAK) == 1 && days(0.0, 1) == 0 && plant(0).height == 5.0 && plant(0).stage == KIRAN_PLANT_VEGETATIVE,
+      "nothing happens in no time");
+    days(100.0, 1);
+    var at_once: f64 = plant(0).height;
+    spawns(OAK);
+    days(0.0, 1);
+    days(100.0, 2400);
+    assert(at_once > 6.0 && at_once < 8.0 && plant(0).height == at_once,
+      "a summer at once, or in 2,400 steps");
+    assert(plant(0).stem_mass == plant(0).height * 0.5 && plant(0).leaf_mass == plant(0).height * 0.1
+      && plant(0).root_mass == plant(0).height * 0.3, "and its weight");
+    assert(days(365.0 * 20.0, 73) == 3 && last.was == KIRAN_PLANT_FRUITING && last.now == KIRAN_PLANT_SENESCENCE
+      && last.entity == root(0) && plant(0).height > 24.9 && plant(0).height <= 25.0,
+      "and twenty years, with each stage told");
+    # What the game says.
+    plant(0).height = 10.0;
+    assert(days(1.0, 1) == 1 && last.now == KIRAN_PLANT_VEGETATIVE && plant(0).height > 10.0 && plant(0).height < 10.1,
+      "a storm that breaks it off");
+    plant(0).grows_to = 8.0;
+    var before: f64 = plant(0).height;
+    days(1.0, 1);
+    assert(plant(0).height < before && plant(0).height > before - 0.1, "one that is too tall for its kind");
+    plant(0).stage = KIRAN_PLANT_DORMANT;
+    before = plant(0).height;
+    assert(days(50.0, 2) == 0 && plant(0).height == before, "one that sleeps");
+    plant(0).stage = KIRAN_PLANT_FRUITING;
+    days(50.0, 1);
+    assert(plant(0).height == before, "and has just woken");
+    plant(0).active = false;
+    days(50.0, 1);
+    assert(plant(0).height == before, "or isn't active");
+}
+
+# The seasons.
+fn test_seasons() {
+    test_group("the seasons");
+    spawns(OAK);
+    dated(172.0, 45.0);
+    days(0.0, 1);
+    days(10.0, 1);
+    var summer: f64 = plant(0).height - 5.0;
+    spawns(OAK);
+    dated(355.0, 45.0);
+    days(0.0, 1);
+    days(10.0, 1);
+    var winter: f64 = plant(0).height - 5.0;
+    assert(summer > winter * 10.0 && winter > 0.0, "more in summer than in winter");
+    spawns(OAK);
+    dated(355.0, -45.0);
+    days(0.0, 1);
+    days(10.0, 1);
+    var south: f64 = plant(0).height - 5.0;
+    assert(south > summer * 0.9, "which is the other way round in the south");
+    spawns(OAK);
+    dated(355.0, 80.0);
+    days(0.0, 1);
+    days(10.0, 1);
+    assert(plant(0).height == 5.0, "and nothing grows in the polar night");
+    dated(172.0, 80.0);
+    days(0.0, 1);
+    days(10.0, 1);
+    assert(plant(0).height - 5.0 > summer, "but by the midnight sun");
+    # A year is all of its days, whenever it begins and in whatever parts.
+    var s: *KiranPlants = kiran_resource_mut<KiranPlants>(world);
+    var sum: KiranWide;
+    var from: KiranWide;
+    var to: KiranWide;
+    var light: f64 = 0.0;
+    _kiran_plants_look(s, 45.0);
+    for (var k = 0; k < 365; k += 1) { light = light + vanaspati_growth_modifier_at(k + 1, 45.0); }
+    assert(about(_kiran_wide_f64(_kiran_plants_sum(s, 365)), light, 0.0000000000001) == 1 && light > 182.0
+      && light < 183.0,
+      "half a year's worth of light");
+    var right = 1;
+    for (var k = 0; k < 40; k += 1) {
+        var begin: f64 = 9.3 * f64_from(k);
+        _kiran_wide_set(&from, begin);
+        _kiran_plants_light(s, &from, &sum);
+        _kiran_wide_sum_of(&to, begin, 365.0 * f64_from(1 + k % 3));
+        _kiran_plants_light(s, &to, &from);
+        _kiran_wide_sub(&from, &from, &sum);
+        var years: KiranWide;
+        _kiran_wide_set(&years, f64_from(1 + k % 3));
+        _kiran_wide_mul(&years, &years, _kiran_plants_sum(s, 365));
+        right = right & (_kiran_wide_f64(&from) == _kiran_wide_f64(&years));
+    }
+    assert(right == 1, "from any day on");
+    # The date is set back while a plant grows: that time is over, and belongs to the year before.
+    spawns(OAK);
+    dated(300.0, 45.0);
+    days(0.0, 1);
+    kiran_world_time_pass(world, 864000.0, err);
+    dated(2.0, 45.0);
+    days(0.0, 1);
+    assert(plant(0).height > 5.0 && plant(0).height < 5.0 + summer, "a date that is set back takes nothing away");
+}
+
+# Water, and plants of one's own.
+fn test_kinds() {
+    test_group("kinds and water");
+    var one = "[[entities]]\nname = \"A\"\nplant = { species = \"";
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, one);
+    str_builder_add_cstr(sb, "Bamboo\" }\n");
+    str_builder_add_cstr(sb, one);
+    str_builder_add_cstr(sb, "grass\", water = 0 }\n");
+    str_builder_add_cstr(sb, one);
+    str_builder_add_cstr(sb, "grass\", water = 0.28 }\n");
+    str_builder_add_cstr(sb, one);
+    str_builder_add_cstr(sb, "grass\", water = 0.56 }\n");
+    str_builder_add_cstr(sb, one);
+    str_builder_add_cstr(sb, "grass\", water = 1 }\n");
+    str_builder_add_cstr(sb, one);
+    str_builder_add_cstr(sb, "moonflower\", grows_to = 1.5, grown_after = 0.5, water = 1 }\n");
+    str_builder_add_cstr(sb, one);
+    str_builder_add_cstr(sb, "moonflower\", height = 1 }\n");
+    assert(spawns(str_cstr(str_builder_build(sb))) == 1 && days(0.0, 1) == 0, "seven plants");
+    assert(plant(0).height == 0.1 && plant(1).height == 0.01 && plant(5).height == 0.015 && plant(6).height == 1.0
+      && plant(0).stage == KIRAN_PLANT_SEED, "seeds begin as their curves do");
+    days(30.0, 1);
+    assert(plant(1).height == 0.01 && plant(2).height > 0.01 && plant(3).height > plant(2).height * 1.5
+      && plant(4).height == plant(3).height, "less where it is dry, and no more where it is wet");
+    assert(plant(6).height == 1.0 && plant(6).stage == KIRAN_PLANT_VEGETATIVE, "what nobody knows doesn't grow");
+    days(152.5, 1);
+    assert(plant(5).height < 1.5 && plant(5).height > 1.425, "and one of the game's own is grown by its day");
+    # As many years as it is said, wherever it stands.
+    var years = "[[entities]]\nname = \"A\"\nplant = { species = \"oak\", height = 0.25, grown_after = 90, water = 1 "
+        + "}\n";
+    var right = 1;
+    for (var k = 0; k < 3; k += 1) {
+        spawns(years);
+        dated(1.0, 30.0 * f64_from(k));
+        days(0.0, 1);
+        days(365.0 * 90.0, 1);
+        right = right & about(plant(0).height, 23.75, 0.000001);
+    }
+    assert(right == 1, "a real oak, after ninety years");
+}
+
+# What one sees.
+fn test_sizes() {
+    test_group("how large it is shown");
+    assert(spawns(OAK) == 1 && size(0).x == f32_from(0.4) && size(0).z == f32_from(0.8),
+      "as small as it is, from the first moment on");
+    days(0.0, 1);
+    days(365.0 * 30.0, 30);
+    assert(about(f32_to(size(0).x), 2.0, 0.0001) == 1 && about(f32_to(size(0).z), 4.0, 0.0001) == 1,
+      "and grown as in the level");
+    plant(0).height = 12.5;
+    kiran_transform_size(kiran_get<KiranTransform>(world, root(0)), 1.0, 1.0, 1.0);
+    days(0.0, 1);
+    assert(size(0).x == 0.5 && size(0).y == 0.5, "what the game writes there is the grown one's");
+    kiran_resource_mut<KiranPlants>(world).sizes = false;
+    plant(0).height = 20.0;
+    days(0.0, 1);
+    assert(size(0).x == 0.5, "or nothing of that, for a game with a model for each stage");
+    # Without a place, and by code.
+    var t, e = kiran_spawn(world, err);
+    var p: KiranPlantState;
+    var right = kiran_plant_seed(&p, str_from("oak"));
+    var u, v = kiran_set(world, e, &p, err);
+    days(0.0, 1);
+    days(1.0, 1);
+    assert(right == 1 && u == Ok && kiran_get<KiranPlantState>(world, e).height > 0.1, "a seed that is nowhere");
+    # It would begin with 0.1 m, and can't: that is all that it gets.
+    right = kiran_plant_seed(&p, str_from("oak"));
+    p.grows_to = 0.1;
+    u, v = kiran_set(world, e, &p, err);
+    days(0.0, 1);
+    assert(right == 1 && about(kiran_get<KiranPlantState>(world, e).height, 0.001, 0.000001) == 1,
+      "one no taller than others begin");
+}
+
+# Levels.
+fn test_level() {
+    test_group("in a level");
+    assert(spawns(OAK) == 1 && becomes(OAK) == 1, "as it was, also its size");
+    days(0.0, 1);
+    plant(0).height = 6.25;
+    days(0.0, 1);
+    assert(becomes("[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nsize = [2, 2, 4]\n"
+        + "plant = { species = \"oak\", height = 6.25, water = 1 }\n") == 1, "or as tall as it is by now");
+    var text = "[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nplant = { species = \"moonflower\", height = 0.5, "
+        + "grows_to = 1.5, grown_after = 2, water = 0.25 }\n";
+    assert(spawns(text) == 1 && plant(0).grows_to == 1.5 && plant(0).grown_after == 2.0 && becomes(text) == 1,
+      "all of it");
+    kiran_transform_size(kiran_get<KiranTransform>(world, root(0)), 3.0, 3.0, 3.0);
+    assert(becomes("[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nsize = [3, 3, 3]\nplant = { species = "
+        + "\"moonflower\", "
+        + "height = 0.5, grows_to = 1.5, grown_after = 2, water = 0.25 }\n") == 1,
+      "with a size that the game has just written");
+    text = "[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nplant = { species = \"oak\", height = 1 }\n";
+    assert(spawns(text) == 1 && becomes(text) == 1, "one of a metre");
+    var thin = "[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nsize = [1, 1, 3]\nplant = { species = \"oak\", "
+        + "height = 5 }\n";
+    assert(spawns(thin) == 1 && becomes(thin) == 1, "one that is larger in one direction");
+    thin = "[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nsize = [3, 1, 1]\nplant = { species = \"oak\", "
+        + "height = 5 }\n";
+    assert(spawns(thin) == 1 && becomes(thin) == 1, "or in another one");
+    assert(update("[[entities]]\nname = \"Tree\"\n") == 1 && plant(0) == 0, "or none any more");
+    text = "[[entities]]\nname = \"Tree\"\nposition = [0, 0, 0]\nplant = { species = \"oak\" }\n";
+    assert(spawns(text) == 1 && plant(0).height == 0.1, "a seed");
+    assert(spawns("[[prefabs]]\nname = \"oak\"\nplant = { species = \"oak\", height = 5 }\n[[entities]]\nname = \"A\"\n"
+        + "prefab = \"oak\"\n") == 1 && plant(0).height == 5.0 && plant(0).soil_water == 0.5, "a prefab can have it");
+}
+
+# Without memory, and without a beginning.
+fn test_memory() {
+    test_group("without memory");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var x, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_plants_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 0, "a world");
+    var s: *KiranSceneDef = load(OAK);
+    var right = 1;
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & anew();
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Err) { right = right & (kiran_entity_count(world) == 0); }
+    }
+    assert(right == 1 && t == Ok && failed > 3, "a level");
+    kiran_scene_free(s);
+    assert(saves_or_not() > 3, "and saved");
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & spawns(OAK);
+        plant(0).height = 0.01;
+        fl_fail_after(k);
+        t, v = kiran_plants_step(world, err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+    }
+    assert(right == 1 && t == Ok && v == 1 && failed > 0, "a step");
+    var x, w = kiran_world_new(err);
+    t, v = kiran_plants_step(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "or one that hasn't begun with it");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+    var live = 0;
+    fl_poison_enable();
+    for (var k = 0; k < 4; k += 1) {
+        right = right & spawns(OAK);
+        days(1.0, 3);
+        if (k == 1) { live = fl_live_count(); }
+    }
+    assert(right == 1 && fl_live_count() == live && live > 0, "nothing is left behind");
+    fl_poison_disable();
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_growth();
+    test_seasons();
+    test_kinds();
+    test_sizes();
+    test_level();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

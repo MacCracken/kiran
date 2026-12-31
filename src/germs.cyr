@@ -1,0 +1,179 @@
+# germs.cyr — germs that multiply, by the time of the world, until there is no more room for them: Verhulst's law.
+#
+#     kiran_germs_start(world, &err)?;
+#     var m: KiranMicrobe;
+#     if (kiran_microbe_init(&m, str_from("E. coli"), 1000.0, 1000000000.0) == 1) {
+#         kiran_set(world, wound, &m, &err)?;
+#     }
+#
+#     # once in a frame, or once in a minute: it comes to the same
+#     kiran_world_time_pass(world, 1.0 / 60.0, &err)?;
+#     kiran_germs_step(world, &err)?;
+#
+# A step looks how much of the world's time has gone by since the last one. So nothing grows in a world whose time
+# nobody lets pass, and a crowd counts from the first step that sees it.
+
+# An event: the germs of `entity` have got from one KIRAN_MICROBES_* to another.
+struct KiranMicrobePhaseChanged { entity; was: KiranMicrobePhase; now: KiranMicrobePhase; }
+
+# An event.
+impl KiranComponent for KiranMicrobePhaseChanged {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMicrobePhaseChanged"; }
+}
+
+# How far they have come since the count began.
+#inline
+fn _kiran_microbe_grown(m: *KiranMicrobe): *KiranWide {
+    var p = m;
+    return p + offsetof(KiranMicrobe, grown);
+}
+# How far they have got: dying when there are more than there is room for, or when they get less by themselves; full
+# within a twentieth of all that there is room for; and else multiplying.
+#must_use
+fn _kiran_microbe_phase(m: *KiranMicrobe): i64 {
+    if (m.growth_rate < 0.0 || m.population > m.carrying_capacity * 1.05) { return KIRAN_MICROBES_DEATH; }
+    if (m.growth_rate == 0.0 || m.population >= m.carrying_capacity * 0.95) { return KIRAN_MICROBES_STATIONARY; }
+    return KIRAN_MICROBES_EXPONENTIAL;
+}
+# Lets them multiply for so many seconds of the world. What the game has written since the last time counts. Returns 1,
+# or 0 for some that nothing can be said of, which stay as they are.
+fn _kiran_microbe_grow(m: *KiranMicrobe, seconds: *KiranWide): i64 {
+    var sum: f64 = m.population + m.carrying_capacity + m.growth_rate;
+    if (f64_is_finite(sum) == 0 || (m.population > 0.0) == 0 || (m.carrying_capacity > 0.0) == 0) { return 0; }
+    var grown: *KiranWide = _kiran_microbe_grown(m);
+    var dies = m.growth_rate < 0.0;
+    # Those that die go by another law than those that multiply, so the count begins anew when that changes.
+    if (m.known == 0 || m.population != m.seen || m.carrying_capacity != m.room || dies != (m.known == 2)) {
+        m.begins = m.population;
+        m.room = m.carrying_capacity;
+        _kiran_wide_set(grown, 0.0);
+    }
+    m.known = 1 + dies;
+    var by: KiranWide;
+    var hour: KiranWide;
+    _kiran_wide_set(&by, f64_abs(m.growth_rate));
+    _kiran_wide_mul(&by, &by, seconds);
+    _kiran_wide_set(&hour, 3600.0);
+    _kiran_wide_div(&by, &by, &hour);
+    _kiran_wide_add(grown, grown, &by);
+    if (dies) {
+        _kiran_wide_ln2(&hour);
+        _kiran_wide_div(&by, grown, &hour);
+        m.population = _kiran_halved(m.begins, &by);
+    } else {
+        _kiran_crowded(&by, m.begins, m.room, grown);
+        m.population = _kiran_wide_f64(&by);
+    }
+    m.seen = m.population;
+    return 1;
+}
+# How fast germs multiply in an hour that are twice as many after so many hours, or half as many below 0. 0 for 0, and
+# they stay as many as they are.
+#must_use
+fn kiran_microbe_doubling(hours: f32): f64 {
+    if (hours == 0.0) { return 0.0; }
+    var rate: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_ln2(&rate);
+    _kiran_wide_set(&by, f32_to(hours));
+    _kiran_wide_div(&rate, &rate, &by);
+    return _kiran_wide_f64(&rate);
+}
+
+# What the steps need. A resource.
+struct KiranGerms { seen: KiranWorldSeen; }
+
+# A resource.
+impl KiranComponent for KiranGerms { fn component_name(self): cstring { return "KiranGerms"; } }
+
+# Lets all germs that are active multiply for as long as the world's time has gone on since the last step. For each
+# crowd that has got further there is a KiranMicrobePhaseChanged. `Ok` with how many these are, or `Err` without
+# memory, and in a world without kiran_germs_start.
+fn kiran_germs_step(w: *KiranWorld, err: *KiranError): Result {
+    var s: *KiranGerms = kiran_resource_mut<KiranGerms>(w);
+    if (s == 0) { return _kiran_fail_resource(err, "KiranGerms"); }
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var gone: KiranWide;
+    var none: KiranWide;
+    _kiran_world_gone(w, _kiran_as<KiranWorldSeen>(s), &gone);
+    _kiran_wide_set(&none, 0.0);
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranMicrobe>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranMicrobe = kiran_query_get<KiranMicrobe>(&q);
+        var seconds: *KiranWide = &gone;
+        # Who hasn't been counted yet begins now, and so does who was let go on.
+        if (m.known == 0) { seconds = &none; }
+        if (m.active == false) {
+            m.known = 0;
+            continue;
+        }
+        if (_kiran_microbe_grow(m, seconds) == 0 || seconds.h == 0.0) { continue; }
+        var now = _kiran_microbe_phase(m);
+        if (now == m.phase) { continue; }
+        var told = KiranMicrobePhaseChanged { q.entity, m.phase, now };
+        if (events != 0) { kiran_publish(events, &told, err)?; }
+        m.phase = now;
+        many = many + 1;
+    }
+    return Ok(many);
+}
+
+# ── in levels ────────────────────
+
+# Does for kiran_scene_handle what there is to do for the `germs` of an entity.
+fn _kiran_germs_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_GERMS - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranMicrobe>(w, one.entity, _kiran_as<KiranMicrobe>(0));
+        return 0;
+    }
+    var m: KiranMicrobe;
+    if (kiran_microbe_init(&m, _kiran_word_text(d, 0), f32_to(d.numbers[0]), f32_to(d.numbers[1])) == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    if ((d.has >> 3 & 1) == 1) { m.growth_rate = kiran_microbe_doubling(d.numbers[2]); }
+    var t, v = kiran_set(w, one.entity, &m, err);
+    if (t == Ok) { return 0; }
+    kiran_microbe_drop(&m);
+    return v;
+}
+# Says for kiran_scene_handle_saving how many there are by now.
+fn _kiran_germs_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var m: *KiranMicrobe = kiran_get<KiranMicrobe>(w, one.entity);
+    one.def.words[KIRAN_SCENE_GERMS - _KIRAN_SCENE_WORD] = 0;
+    if (m == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    d.texts[0] = m.species;
+    d.numbers[0] = f32_from(m.population);
+    d.numbers[1] = f32_from(m.carrying_capacity);
+    d.has = 7;
+    if (m.growth_rate != 0.5) {
+        # ln 2 / rate, or 0 for some that stay as many.
+        var hours: f64 = 0.0;
+        if (m.growth_rate != 0.0) { hours = 0.6931471805599453 / m.growth_rate; }
+        d.numbers[2] = f32_from(hours);
+        d.has = 15;
+    }
+    one.def.words[KIRAN_SCENE_GERMS - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+# Lets the germs of a world multiply from now on, and levels say where some are. So it comes before any level is
+# spawned. A world without KiranEvents gets some. `Err` without memory.
+fn kiran_germs_start(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranGerms>(w) != 0) { return Ok(0); }
+    _kiran_need_events(w, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_GERMS, &_kiran_germs_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_GERMS, &_kiran_germs_saved, err)?;
+    var s: KiranGerms;
+    memset(&s, 0, sizeof(KiranGerms));
+    kiran_set_resource(w, &s, err)?;
+    return Ok(0);
+}

@@ -1,0 +1,129 @@
+# biology.tcyr — the components for what lives: 1.1.0's own tests, their JSON, and what a world gives back.
+
+var err: *KiranError = 0;
+
+# What a derive has written into a builder.
+fn text_of(sb): cstring { return str_cstr(str_builder_build(sb)); }
+
+# rust src/biology.rs: physiology_builder, physiology_as_component, doc 186
+fn test_legs() {
+    test_group("somebody who moves");
+    var p: KiranPhysiology;
+    kiran_physiology_init(&p, 70.0);
+    assert(p.mass == 70.0 && p.active && p.gait_type == KIRAN_GAIT_WALK && p.speed == 0.0 && p.fatigue == 0.0
+      && p.effort == 1.0 && p.breathless == false && p.placed == 0, "stands still and is fresh");
+    kiran_physiology_gait(&p, KIRAN_GAIT_RUN);
+    kiran_physiology_speed(&p, 3.0);
+    assert(p.gait_type == KIRAN_GAIT_RUN && p.speed == 3.0 && p.mass == 70.0, "or runs");
+    var sb = str_builder_new();
+    KiranPhysiologyDef_to_json(&p, sb);
+    assert_streq(text_of(sb), "{\"gait_type\":\"Run\",\"speed\":3.0,\"fatigue\":0.0,\"mass\":70.0,\"active\":true}",
+      "as JSON");
+    assert(KIRAN_GAIT_TROT == 2 && KIRAN_GAIT_GALLOP == 3 && KIRAN_GAIT_CRAWL == 4 && KIRAN_GAIT_SWIM == 5
+      && KIRAN_GAIT_FLY == 6 && KIRAN_MICROBES_DEATH == 3 && KIRAN_PLANT_DORMANT == 7 && KIRAN_PLANT_SENESCENCE == 6
+      && KIRAN_PLANT_FRUITING == 5 && KIRAN_PLANT_FLOWERING == 4 && KIRAN_PLANT_SEEDLING == 2, "numbers that stay");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    var x, v = kiran_set(world, e, &p, err);
+    assert(x == Ok && kiran_has<KiranPhysiology>(world, e) == 1, "in a world");
+    kiran_world_free(world);
+}
+
+# rust src/biology.rs: microbe_builder, microbe_as_component, doc 260
+fn test_germs() {
+    test_group("germs");
+    var m: KiranMicrobe;
+    var right = kiran_microbe_init(&m, str_from("E. coli"), 1000.0, 1000000000.0);
+    assert(right == 1 && str_eq_cstr(m.species, "E. coli") == 1 && m.active && m.population == 1000.0
+      && m.carrying_capacity == 1000000000.0 && m.growth_rate == 0.5 && m.phase == KIRAN_MICROBES_LAG, "a thousand");
+    kiran_microbe_rate(&m, 0.8);
+    assert(m.growth_rate == 0.8, "that multiply faster");
+    var sb = str_builder_new();
+    KiranMicrobeDef_to_json(&m, sb);
+    assert_streq(text_of(sb), "{\"species\":\"E. coli\",\"population\":1000.0,\"carrying_capacity\":1000000000.0,"
+      + "\"growth_rate\":0.8,\"phase\":\"Lag\",\"active\":true}", "as JSON");
+    fl_poison_enable();
+    var live = fl_live_count();
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    right = kiran_microbe_init(&m, str_from("S. aureus"), 500.0, 100000000.0);
+    var x, v = kiran_set(world, e, &m, err);
+    assert(right == 1 && x == Ok && str_eq_cstr(kiran_get<KiranMicrobe>(world, e).species, "S. aureus") == 1,
+      "in a world");
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), live, "which gives their name back");
+    fl_poison_disable();
+    fl_fail_after(0);
+    right = kiran_microbe_init(&m, str_from("A"), 1.0, 1.0);
+    fl_fail_after(-1);
+    assert_eq(right, 0, "none without memory");
+}
+
+# rust src/biology.rs: metabolic_homeostasis, metabolic_crisis, doc 316
+fn test_cells() {
+    test_group("a cell");
+    var m: KiranMetabolicProfile;
+    kiran_metabolism_init(&m);
+    assert(kiran_metabolism_in_crisis(&m) == 0 && kiran_metabolism_is_anaerobic(&m) == 0 && m.active,
+      "has all it needs");
+    var sb = str_builder_new();
+    KiranMetabolicProfile_to_json(&m, sb);
+    assert_streq(text_of(sb), "{\"atp\":1.0,\"glucose\":1.0,\"oxygen\":1.0,\"lactate\":0.0,\"active\":true}",
+      "as JSON");
+    m.atp = 0.1;
+    m.oxygen = 0.05;
+    assert(kiran_metabolism_in_crisis(&m) == 1 && kiran_metabolism_is_anaerobic(&m) == 1, "or hardly anything");
+    m.atp = 0.2;
+    m.oxygen = 0.1;
+    assert(kiran_metabolism_in_crisis(&m) == 0 && kiran_metabolism_is_anaerobic(&m) == 0, "or just enough");
+}
+
+# rust src/biology.rs: plant_seed, plant_mature, plant_as_component, doc 409
+fn test_plants() {
+    test_group("a plant");
+    var p: KiranPlantState;
+    var right = kiran_plant_seed(&p, str_from("Oak"));
+    assert(right == 1 && p.stage == KIRAN_PLANT_SEED && p.height == 0.0 && kiran_plant_total_mass(&p) == 0.0
+      && p.soil_water == 0.5 && p.active && p.grows_to == 0.0, "a seed");
+    kiran_plant_drop(&p);
+    right = kiran_plant_mature(&p, str_from("Pine"), 10.0);
+    assert(right == 1 && p.stage == KIRAN_PLANT_VEGETATIVE && p.leaf_mass == 1.0 && p.stem_mass == 5.0
+      && p.root_mass == 3.0,
+      "a tree");
+    assert(kiran_plant_above_ground_mass(&p) == 6.0 && kiran_plant_total_mass(&p) == 9.0, "and what it weighs");
+    var sb = str_builder_new();
+    KiranPlantStateDef_to_json(&p, sb);
+    assert_streq(text_of(sb), "{\"species\":\"Pine\",\"height\":10.0,\"stage\":\"Vegetative\",\"leaf_mass\":1.0,"
+      + "\"stem_mass\":5.0,\"root_mass\":3.0,\"soil_water\":0.5,\"active\":true}", "as JSON");
+    p.leaf_mass = 0.2;
+    p.stem_mass = 0.4;
+    p.root_mass = 0.3;
+    assert(kiran_plant_total_mass(&p) == 0.9, "rounded once");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    var x, v = kiran_set(world, e, &p, err);
+    assert(x == Ok && kiran_has<KiranPlantState>(world, e) == 1, "in a world");
+    kiran_world_free(world);
+    fl_fail_after(0);
+    right = kiran_plant_seed(&p, str_from("A")) | kiran_plant_mature(&p, str_from("A"), 1.0);
+    fl_fail_after(-1);
+    assert_eq(right, 0, "none without memory");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_legs();
+    test_germs();
+    test_cells();
+    test_plants();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

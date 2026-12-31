@@ -5,11 +5,22 @@
 #     kiran_world_set_speed(world, 60.0, &err)?;           # a day in 24 minutes
 #     kiran_world_time_pass(world, 1.0 / 60.0, &err)?;     # once in a frame
 #
-# Whoever lives by it takes a step of the game, as everybody does, and asks here how long that is for the world.
+# Whoever lives by it takes a step of the game, as animals do, and asks here how long that is for the world; or asks how
+# much of the world's time has gone by since it asked last, as plants, germs and radioactive stones do.
+#
+# A world has a date and a place as well, for its seasons: at first the first day of spring at 45 degrees north.
+#
+#     kiran_world_set_date(world, 355.0, 60.0, &err)?;     # the shortest day, in Oslo
 
 # A resource. `speed` is how many seconds of the world go by in one of the game: 0 stops them. `elapsed` is how many
-# have gone by, rounded once from `total`, which has all of them.
-struct KiranWorldTime { speed: f64; elapsed: f64; total: KiranSum64; }
+# have gone by, rounded once from `total`, which has all of them. `day` is the day of the year that it was, from 1 on
+# with a part for the time of day, when `since` had gone by, and `latitude` where the world is, in degrees, below 0 in
+# the south.
+struct KiranWorldTime { speed: f64; elapsed: f64; total: KiranSum64; day: f64; latitude: f64; since: KiranWide; }
+
+# The day on which spring begins in the north, when a world begins, and where that is.
+const _KIRAN_FIRST_DAY = 80.0;
+const _KIRAN_FIRST_LATITUDE = 45.0;
 
 # A resource of the world.
 impl KiranComponent for KiranWorldTime { fn component_name(self): cstring { return "KiranWorldTime"; } }
@@ -26,6 +37,8 @@ fn _kiran_world_clock(w: *KiranWorld, err: *KiranError): Result {
         var made: KiranWorldTime;
         memset(&made, 0, sizeof(KiranWorldTime));
         made.speed = 1.0;
+        made.day = _KIRAN_FIRST_DAY;
+        made.latitude = _KIRAN_FIRST_LATITUDE;
         kiran_set_resource(w, &made, err)?;
     }
     return Ok(kiran_resource_mut<KiranWorldTime>(w));
@@ -72,4 +85,101 @@ fn kiran_world_time(w: *KiranWorld): f64 {
     var c: *KiranWorldTime = kiran_resource<KiranWorldTime>(w);
     if (c == 0) { return 0.0; }
     return c.elapsed;
+}
+
+# ── what has gone by ────────────────────
+
+# r = how many seconds of the world have gone by since its beginning, to 2^-150 of all.
+fn _kiran_world_all(w: *KiranWorld, r: *KiranWide): i64 {
+    _kiran_wide_set(r, 0.0);
+    var c: *KiranWorldTime = kiran_resource<KiranWorldTime>(w);
+    if (c == 0) { return 0; }
+    var rest: KiranSum64 = c.total;
+    var h: f64 = _kiran_sum64_f64(&rest);
+    _kiran_sum64_take(&rest, h);
+    var m: f64 = _kiran_sum64_f64(&rest);
+    _kiran_sum64_take(&rest, m);
+    var l: f64 = _kiran_sum64_f64(&rest);
+    return _kiran_wide_keep(r, h, m, l, h);
+}
+# Up to when somebody knows the time of a world. All bits 0 is somebody who has never asked.
+struct KiranWorldSeen { at: KiranWide; asked; }
+
+# r = how many seconds of the world have gone by since this was asked last, and 0 for the first time.
+fn _kiran_world_gone(w: *KiranWorld, seen: *KiranWorldSeen, r: *KiranWide): i64 {
+    var now: KiranWide;
+    var then: *KiranWide = _kiran_as<KiranWide>(seen);
+    _kiran_world_all(w, &now);
+    _kiran_wide_set(r, 0.0);
+    if (seen.asked == 1) { _kiran_wide_sub(r, &now, then); }
+    *then = now;
+    seen.asked = 1;
+    return r.h > 0.0;
+}
+
+# ── the date ────────────────────
+
+# Says which day of the year it is now, from 1 to 365, with a part for the time of day, 0.5 at noon; and where the
+# world is, in degrees, from -90 at the south pole to 90 at the north pole. A year has 365 days. `Err` for a day or a
+# place that there isn't, or without memory.
+fn kiran_world_set_date(w: *KiranWorld, day: f64, latitude: f64, err: *KiranError): Result {
+    if ((day >= 1.0 && day < 366.0) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a year has the days 1 to 365");
+    }
+    if ((latitude >= -90.0 && latitude <= 90.0) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a latitude is from -90 to 90 degrees");
+    }
+    var c: *KiranWorldTime = _kiran_as<KiranWorldTime>(_kiran_world_clock(w, err)?);
+    c.day = day;
+    c.latitude = latitude;
+    var p = c;
+    return Ok(_kiran_world_all(w, p + offsetof(KiranWorldTime, since)));
+}
+# Where the world is, in degrees.
+#must_use
+fn kiran_world_latitude(w: *KiranWorld): f64 {
+    var c: *KiranWorldTime = kiran_resource<KiranWorldTime>(w);
+    if (c == 0) { return _KIRAN_FIRST_LATITUDE; }
+    return c.latitude;
+}
+# r = how many days it is since the beginning of the year in which the date was set.
+fn _kiran_world_days(w: *KiranWorld, r: *KiranWide): i64 {
+    var c: *KiranWorldTime = kiran_resource<KiranWorldTime>(w);
+    var part: KiranWide;
+    _kiran_wide_set(r, _KIRAN_FIRST_DAY);
+    _kiran_wide_set(&part, -1.0);
+    if (c == 0) { return _kiran_wide_add(r, r, &part); }
+    _kiran_wide_set(r, c.day);
+    _kiran_wide_add(r, r, &part);
+    var p = c;
+    _kiran_world_all(w, &part);
+    _kiran_wide_sub(&part, &part, p + offsetof(KiranWorldTime, since));
+    var day: KiranWide;
+    _kiran_wide_set(&day, 86400.0);
+    _kiran_wide_div(&part, &part, &day);
+    return _kiran_wide_add(r, r, &part);
+}
+# How many whole ones of `size` there are in x, which is not below 0.
+#must_use
+fn _kiran_wide_fits(x: *KiranWide, size: f64): f64 {
+    var by: KiranWide;
+    _kiran_wide_set(&by, size);
+    _kiran_wide_div(&by, x, &by);
+    var n: f64 = f64_floor(by.h);
+    # The rest can be a little below 0.
+    if (n == by.h && by.m < 0.0) { n = n - 1.0; }
+    return f64_max(n, 0.0);
+}
+# Which day of the year it is, from 1 to 365, with a part for the time of day.
+#must_use
+fn kiran_world_day(w: *KiranWorld): f64 {
+    var days: KiranWide;
+    var gone: KiranWide;
+    _kiran_world_days(w, &days);
+    _kiran_wide_product_of(&gone, _kiran_wide_fits(&days, 365.0), 365.0);
+    _kiran_wide_sub(&days, &days, &gone);
+    _kiran_wide_set(&gone, 1.0);
+    _kiran_wide_add(&days, &days, &gone);
+    # So late in the evening of the last day that it rounds to the next one.
+    return f64_min(_kiran_wide_f64(&days), 365.99999999999994);
 }

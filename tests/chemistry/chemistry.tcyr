@@ -1,0 +1,108 @@
+# chemistry.tcyr — the components for solutions, rocks and what is radioactive: 1.1.0's own tests, their JSON, and
+# what a world gives back.
+
+var err: *KiranError = 0;
+
+# What a derive has written into a builder.
+fn text_of(sb): cstring { return str_cstr(str_builder_build(sb)); }
+
+# rust src/chemistry.rs: chemical_body_builder, chemical_as_component, doc 144
+fn test_solutions() {
+    test_group("a solution");
+    var c: KiranChemicalBody;
+    var right = kiran_chemical_init(&c, str_from("NaCl"), 298.0);
+    assert(right == 1 && str_eq_cstr(c.formula, "NaCl") == 1 && c.temperature == 298.0 && c.ph == 7.0
+      && c.concentration == 0.0 && c.active, "of salt");
+    kiran_chemical_concentration(&c, 0.1);
+    kiran_chemical_ph(&c, 6.5);
+    var sb = str_builder_new();
+    KiranChemicalBody_to_json(&c, sb);
+    assert_streq(text_of(sb), "{\"formula\":\"NaCl\",\"temperature\":298.0,\"concentration\":0.1,\"ph\":6.5,"
+      + "\"active\":true}",
+      "as JSON");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    var x, v = kiran_set(world, e, &c, err);
+    assert(x == Ok && kiran_has<KiranChemicalBody>(world, e) == 1, "in a world");
+    kiran_world_free(world);
+}
+
+# rust src/chemistry.rs: geological_body_builder, geological_as_component, doc 202
+fn test_rocks() {
+    test_group("a rock");
+    var g: KiranGeologicalBody;
+    var right = kiran_geological_init(&g, str_from("Granite"), 7.0, 2700.0);
+    assert(right == 1 && g.hardness == 7.0 && g.density == 2700.0 && g.weathering_rate == 0.0 && g.active, "granite");
+    kiran_geological_weathering(&g, 0.1);
+    var sb = str_builder_new();
+    KiranGeologicalBody_to_json(&g, sb);
+    assert_streq(text_of(sb), "{\"material_name\":\"Granite\",\"hardness\":7.0,\"density\":2700.0,"
+      + "\"weathering_rate\":0.1,"
+      + "\"active\":true}", "as JSON");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    var x, v = kiran_set(world, e, &g, err);
+    assert(x == Ok && str_eq_cstr(kiran_get<KiranGeologicalBody>(world, e).material_name, "Granite") == 1,
+      "in a world");
+    kiran_world_free(world);
+}
+
+# rust src/chemistry.rs: radioactive_source, doc 250
+fn test_radioactive() {
+    test_group("something radioactive");
+    var r: KiranRadioactiveSource;
+    var right = kiran_radioactive_init(&r, str_from("C-14"), 5730.0 * 365.25 * 86400.0, 1000000.0);
+    assert(right == 1 && str_eq_cstr(r.isotope, "C-14") == 1 && r.half_life > 0.0 && r.activity == 1000000.0
+      && r.active,
+      "an old bone");
+    var sb = str_builder_new();
+    KiranRadioactiveSourceDef_to_json(&r, sb);
+    assert_streq(text_of(sb), "{\"isotope\":\"C-14\",\"half_life\":180825048000.0,\"activity\":1000000.0,"
+      + "\"active\":true}",
+      "as JSON");
+    kiran_radioactive_drop(&r);
+}
+
+# Nothing is left behind, and nothing is made by half.
+fn test_memory() {
+    test_group("memory");
+    fl_poison_enable();
+    var live = fl_live_count();
+    var c: KiranChemicalBody;
+    var g: KiranGeologicalBody;
+    var r: KiranRadioactiveSource;
+    var right = kiran_chemical_init(&c, str_from("H2O"), 1.0) & kiran_geological_init(&g, str_from("a"), 1.0, 1.0)
+    & kiran_radioactive_init(&r, str_from("b"), 1.0, 1.0);
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var u, e = kiran_spawn(world, err);
+    var x, v = kiran_set(world, e, &c, err);
+    x, v = kiran_set(world, e, &g, err);
+    x, v = kiran_set(world, e, &r, err);
+    assert(right == 1 && x == Ok && fl_live_count() > live + 3, "three things");
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), live, "that go with their world");
+    fl_poison_disable();
+    fl_fail_after(0);
+    right = kiran_chemical_init(&c, str_from("H2O"), 1.0) | kiran_geological_init(&g, str_from("a"), 1.0, 1.0)
+    | kiran_radioactive_init(&r, str_from("b"), 1.0, 1.0);
+    fl_fail_after(-1);
+    assert_eq(right, 0, "and none without memory");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_solutions();
+    test_rocks();
+    test_radioactive();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

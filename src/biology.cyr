@@ -1,0 +1,273 @@
+# biology.cyr — what lives: plants, germs, somebody's legs, and what goes on in a cell. Here are their numbers. Germs
+# that multiply are in germs.cyr, who gets tired in runners.cyr, and plants that grow in plants.cyr, which is in a
+# bundle of its own, behind vanaspati. What more there is to know of all this is in sharira, jivanu, rasayan and
+# vanaspati, which a game lists itself.
+#
+#     var oak: KiranPlantState;
+#     if (kiran_plant_mature(&oak, str_from("oak"), 10.0) == 1) { kiran_set(world, tree, &oak, &err)?; }
+
+# ── legs ────────────────────
+
+# How somebody moves. Append-only.
+# rust src/biology.rs: PhysiologyGait, PhysiologyGait::default, PhysiologyGait::json
+#derive(Serialize, names = "Walk, Run, Trot, Gallop, Crawl, Swim, Fly")
+enum KiranGait {
+    KIRAN_GAIT_WALK = 0; KIRAN_GAIT_RUN = 1; KIRAN_GAIT_TROT = 2; KIRAN_GAIT_GALLOP = 3; KIRAN_GAIT_CRAWL = 4;
+    KIRAN_GAIT_SWIM = 5; KIRAN_GAIT_FLY = 6;
+}
+
+# What the JSON of a KiranPhysiology says, and the first fields of one.
+# rust src/biology.rs: Physiology::json
+#derive(Serialize, serde_floats)
+struct KiranPhysiologyDef { gait_type: KiranGait; speed: f32; fatigue: f32; mass: f32; active: bool; }
+
+# How somebody moves, how fast, in m/s along the ground, how tired they are, from 0 to 1, and their mass in kg.
+#
+# runners.cyr works out all of that but the gait and the mass. `effort` is how many times as much they use up as at
+# rest, and `breathless` whether that is more than their breath can give for long. The two reserves behind it are
+# `quick`, which a sprint empties and half a minute fills by half again, and `long`, which lasts for an hour or two and
+# takes a night to come back; `seen` is what was said of them last. `place` is where they were, if `placed` is 1.
+# `costs` are those of going, standing up and climbing for somebody of the mass `weighed`, see _kiran_runner_costs.
+# rust src/biology.rs: Physiology
+struct KiranPhysiology {
+    gait_type: KiranGait; speed: f32; fatigue: f32; mass: f32; active: bool;
+    effort: f64; breathless: bool; quick: KiranWide; long: KiranWide; seen: f32; place: f32[3]; placed;
+    weighed: f32; costs: i64[9];
+}
+
+# A component.
+impl KiranComponent for KiranPhysiology {
+    # Its name.
+    fn component_name(self): cstring { return "KiranPhysiology"; }
+}
+# Its two reserves.
+#inline
+fn _kiran_physiology_quick(p: *KiranPhysiology): *KiranWide {
+    var at = p;
+    return at + offsetof(KiranPhysiology, quick);
+}
+#inline
+fn _kiran_physiology_long(p: *KiranPhysiology): *KiranWide {
+    var at = p;
+    return at + offsetof(KiranPhysiology, long);
+}
+# Somebody of so many kg, who stands still and isn't tired.
+# rust src/biology.rs: Physiology::new
+fn kiran_physiology_init(p: *KiranPhysiology, mass: f32): i64 {
+    memset(p, 0, sizeof(KiranPhysiology));
+    p.mass = mass;
+    p.active = true;
+    p.effort = 1.0;
+    _kiran_wide_set(_kiran_physiology_quick(p), 1.0);
+    _kiran_wide_set(_kiran_physiology_long(p), 1.0);
+    return 0;
+}
+# Lets them move like this.
+# rust src/biology.rs: Physiology::with_gait
+fn kiran_physiology_gait(p: *KiranPhysiology, gait: KiranGait): i64 {
+    p.gait_type = gait;
+    return 0;
+}
+# Says how fast they are.
+# rust src/biology.rs: Physiology::with_speed
+fn kiran_physiology_speed(p: *KiranPhysiology, speed: f32): i64 {
+    p.speed = speed;
+    return 0;
+}
+
+# ── germs ────────────────────
+
+# How far a crowd of germs has got: it hasn't begun, it multiplies, it has filled its room, or it gets less.
+# Append-only.
+# rust src/biology.rs: MicrobePhase, MicrobePhase::default, MicrobePhase::json
+#derive(Serialize, names = "Lag, Exponential, Stationary, Death")
+enum KiranMicrobePhase {
+    KIRAN_MICROBES_LAG = 0; KIRAN_MICROBES_EXPONENTIAL = 1; KIRAN_MICROBES_STATIONARY = 2; KIRAN_MICROBES_DEATH = 3;
+}
+
+# What the JSON of a KiranMicrobe says, and the first fields of one.
+# rust src/biology.rs: Microbe::json
+#derive(Serialize, serde_floats)
+struct KiranMicrobeDef {
+    species: Str; population: f64; carrying_capacity: f64; growth_rate: f64; phase: KiranMicrobePhase; active: bool;
+}
+
+# Germs of one kind, a text of its own: how many there are, how many there is room for, and how fast they multiply in
+# an hour of the world, as long as there is room: by e^growth_rate. Below 0 they die.
+#
+# germs.cyr goes by the rest: `begins` is how many there were when the count began, `grown` how far they have come
+# since, as the power of e, `seen` and `room` what was said last, and `known` whether the count has begun.
+# rust src/biology.rs: Microbe
+struct KiranMicrobe {
+    species: Str; population: f64; carrying_capacity: f64; growth_rate: f64; phase: KiranMicrobePhase; active: bool;
+    begins: f64; grown: KiranWide; seen: f64; room: f64; known;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_microbe_drop(m: *KiranMicrobe): i64 { return _kiran_text_free(m.species); }
+# A component.
+impl KiranComponent for KiranMicrobe {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMicrobe"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_microbe_drop; }
+}
+# So many germs of this kind, with room for so many. They multiply by 0.5 an hour, and are twice as many after 83
+# minutes. Returns 1, or 0 without memory.
+# rust src/biology.rs: Microbe::new
+#must_use
+fn kiran_microbe_init(m: *KiranMicrobe, species: Str, population: f64, carrying_capacity: f64): i64 {
+    memset(m, 0, sizeof(KiranMicrobe));
+    m.population = population;
+    m.carrying_capacity = carrying_capacity;
+    m.growth_rate = 0.5;
+    m.active = true;
+    m.species = _kiran_text_copy(species);
+    return m.species != 0;
+}
+# Lets them multiply so fast.
+# rust src/biology.rs: Microbe::with_growth_rate
+fn kiran_microbe_rate(m: *KiranMicrobe, rate: f64): i64 {
+    m.growth_rate = rate;
+    return 0;
+}
+
+# ── a cell ────────────────────
+
+# What a cell has, each from 0 to 1: energy, sugar and oxygen, and the acid that comes from working without oxygen.
+# kiran does nothing with these.
+# rust src/biology.rs: MetabolicProfile, MetabolicProfile::json
+#derive(Serialize, serde_floats)
+struct KiranMetabolicProfile { atp: f64; glucose: f64; oxygen: f64; lactate: f64; active: bool; }
+
+# A component.
+impl KiranComponent for KiranMetabolicProfile {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMetabolicProfile"; }
+}
+# One that has all it needs.
+# rust src/biology.rs: MetabolicProfile::new, MetabolicProfile::default
+fn kiran_metabolism_init(m: *KiranMetabolicProfile): i64 {
+    m.atp = 1.0;
+    m.glucose = 1.0;
+    m.oxygen = 1.0;
+    m.lactate = 0.0;
+    m.active = true;
+    return 0;
+}
+# Whether it has hardly any energy left: less than 0.2.
+# rust src/biology.rs: MetabolicProfile::is_energy_crisis
+#must_use
+#pure
+fn kiran_metabolism_in_crisis(m: *KiranMetabolicProfile): i64 { return m.atp < 0.2; }
+# Whether it has to do without oxygen: less than 0.1.
+# rust src/biology.rs: MetabolicProfile::is_anaerobic
+#must_use
+#pure
+fn kiran_metabolism_is_anaerobic(m: *KiranMetabolicProfile): i64 { return m.oxygen < 0.1; }
+
+# ── plants ────────────────────
+
+# How far a plant has got, in the order of vanaspati's. Append-only.
+# rust src/biology.rs: PlantStage, PlantStage::default, PlantStage::json
+#derive(Serialize, names = "Seed, Germination, Seedling, Vegetative, Flowering, Fruiting, Senescence, Dormant")
+enum KiranPlantStage {
+    KIRAN_PLANT_SEED = 0; KIRAN_PLANT_GERMINATION = 1; KIRAN_PLANT_SEEDLING = 2; KIRAN_PLANT_VEGETATIVE = 3;
+    KIRAN_PLANT_FLOWERING = 4; KIRAN_PLANT_FRUITING = 5; KIRAN_PLANT_SENESCENCE = 6; KIRAN_PLANT_DORMANT = 7;
+}
+
+# What the JSON of a KiranPlantState says, and the first fields of one.
+# rust src/biology.rs: PlantState::json
+#derive(Serialize, serde_floats)
+struct KiranPlantStateDef {
+    species: Str; height: f64; stage: KiranPlantStage; leaf_mass: f64; stem_mass: f64; root_mass: f64;
+    soil_water: f64; active: bool;
+}
+
+# A plant of a kind, a text of its own: how tall it is, in m, how far it has got, what its leaves, its stem and its
+# roots weigh, in kg, and how much water the soil has for it, from 0 for none that it can take to 1 for all that the
+# soil can hold.
+#
+# plants.cyr goes by the rest: it gets `grows_to` m tall, and is at 95 % of that after `grown_after` years, or with 0 as
+# its kind has it. `begins` is how tall it was when the count began, `grown` how far it has come since, as the power of
+# e, `seen` and `top` what was said last, and `known` whether the count has begun. `full` is the size of the entity when
+# the plant is grown, and `shown` the one that it was given last.
+# rust src/biology.rs: PlantState
+struct KiranPlantState {
+    species: Str; height: f64; stage: KiranPlantStage; leaf_mass: f64; stem_mass: f64; root_mass: f64;
+    soil_water: f64; active: bool; grows_to: f64; grown_after: f64;
+    begins: f64; grown: KiranWide; seen: f64; top: f64; known; full: f32[3]; shown: f32[3]; sized;
+}
+
+# Gives its text back, of one that no world has taken.
+fn kiran_plant_drop(p: *KiranPlantState): i64 { return _kiran_text_free(p.species); }
+# A component.
+impl KiranComponent for KiranPlantState {
+    # Its name.
+    fn component_name(self): cstring { return "KiranPlantState"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_plant_drop; }
+}
+# A seed of this kind, in soil that has half the water that it can hold. Returns 1, or 0 without memory.
+# rust src/biology.rs: PlantState::seed
+#must_use
+fn kiran_plant_seed(p: *KiranPlantState, species: Str): i64 {
+    memset(p, 0, sizeof(KiranPlantState));
+    p.soil_water = 0.5;
+    p.active = true;
+    p.species = _kiran_text_copy(species);
+    return p.species != 0;
+}
+# Says what the parts of a plant weigh by its height, as 1.1.0 has it: 0.1, 0.5 and 0.3 kg for each metre.
+fn _kiran_plant_weigh(p: *KiranPlantState): i64 {
+    p.leaf_mass = p.height * 0.1;
+    p.stem_mass = p.height * 0.5;
+    p.root_mass = p.height * 0.3;
+    return 0;
+}
+# A plant that is so many metres tall and still grows. Returns 1, or 0 without memory.
+# rust src/biology.rs: PlantState::mature
+#must_use
+fn kiran_plant_mature(p: *KiranPlantState, species: Str, height: f64): i64 {
+    var right = kiran_plant_seed(p, species);
+    p.height = height;
+    p.stage = KIRAN_PLANT_VEGETATIVE;
+    _kiran_plant_weigh(p);
+    return right;
+}
+# What it weighs above the ground, in kg.
+# rust src/biology.rs: PlantState::above_ground_mass
+#must_use
+#pure
+fn kiran_plant_above_ground_mass(p: *KiranPlantState): f64 { return p.leaf_mass + p.stem_mass; }
+# What all of it weighs, in kg, rounded once (C72).
+# rust src/biology.rs: PlantState::total_mass
+#must_use
+fn kiran_plant_total_mass(p: *KiranPlantState): f64 {
+    var all: KiranWide;
+    var root: KiranWide;
+    _kiran_wide_sum_of(&all, p.leaf_mass, p.stem_mass);
+    _kiran_wide_set(&root, p.root_mass);
+    _kiran_wide_add(&all, &all, &root);
+    return _kiran_wide_f64(&all);
+}
+
+# ── growing where there is only so much room ────────────────────
+
+# r = what n has become once it would be e^x times as much with room for everything, where there is room for `most`:
+# Verhulst's law, for plants as for germs. n and `most` are above 0, and x isn't below it.
+fn _kiran_crowded(r: *KiranWide, n: f64, most: f64, x: *KiranWide): i64 {
+    if (n == most) { return _kiran_wide_set(r, most); }
+    var left: KiranWide;
+    var gone: KiranWide;
+    var part: KiranWide;
+    _kiran_wide_decay_of(&left, &gone, x);
+    # most n / (n (1 - e^-x) + most e^-x): nothing in it is taken away from anything.
+    _kiran_wide_set(&part, n);
+    _kiran_wide_mul(&gone, &gone, &part);
+    _kiran_wide_set(r, most);
+    _kiran_wide_mul(&left, &left, r);
+    _kiran_wide_add(&left, &left, &gone);
+    _kiran_wide_div(r, r, &left);
+    return _kiran_wide_mul(r, r, &part);
+}

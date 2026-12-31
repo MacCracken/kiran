@@ -1,0 +1,216 @@
+# germs.tcyr — germs that multiply by the time of the world until there is no more room, or die; who is told; and
+# levels that have some. The numbers are the oracle's to judge (tests/answers_biology.cyr).
+
+include "tests/levels.cyr"
+
+# A world with germs.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_germs_start(w, err);
+    return t == Ok;
+}
+# Those of entity i at the top.
+fn crowd(i): *KiranMicrobe { return kiran_get<KiranMicrobe>(world, root(i)); }
+# Lets so many hours of the world go by, in so many steps. Returns how many events there were, or -1.
+var last: *KiranMicrobePhaseChanged = 0;
+# See above.
+fn hours(many: f64, parts): i64 {
+    var told = 0;
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_world_time_pass(world, many * 3600.0 / f64_from(parts), err);
+        var u, n = kiran_germs_step(world, err);
+        if (t == Err || u == Err) { return -1; }
+        told = told + n;
+    }
+    var n = kiran_drain<KiranMicrobePhaseChanged>(kiran_resource_mut<KiranEvents>(world));
+    if (n > 0) { last = kiran_drained<KiranMicrobePhaseChanged>(kiran_resource_mut<KiranEvents>(world), n - 1); }
+    if (n != told) { return -1; }
+    return n;
+}
+const ONE = "[[entities]]\nname = \"Wound\"\ngerms = { species = \"E. coli\", count = 1000, most = 1000000, "
+    + "doubles_after = 2 }\n";
+
+# How they get more.
+fn test_growth() {
+    test_group("germs that multiply");
+    var right = spawns(ONE);
+    assert(right == 1 && hours(0.0, 1) == 0 && crowd(0).population == 1000.0 && crowd(0).phase == KIRAN_MICROBES_LAG,
+      "nothing happens in no time");
+    assert(hours(2.0, 1) == 1 && last.was == KIRAN_MICROBES_LAG && last.now == KIRAN_MICROBES_EXPONENTIAL
+      && last.entity == root(0) && about(crowd(0).population, 1998.0, 0.0001) == 1,
+      "nearly twice as many in two hours");
+    var before: f64 = 0.0;
+    var many = hours(8.0, 1);
+    var at_once: f64 = crowd(0).population;
+    spawns(ONE);
+    hours(0.0, 1);
+    hours(10.0, 7200);
+    assert(many == 0 && crowd(0).population == at_once, "to the same in 7,200 steps");
+    assert(hours(40.0, 40) == 1 && last.now == KIRAN_MICROBES_STATIONARY && crowd(0).population > 999000.0
+      && crowd(0).population <= 1000000.0, "until there is no more room");
+    # What the game says counts from then on.
+    crowd(0).carrying_capacity = 0.0;
+    before = crowd(0).population;
+    assert(hours(2.0, 1) == 0 && crowd(0).population == before, "no room at all says nothing");
+    crowd(0).carrying_capacity = 1000000.0;
+    crowd(0).population = 500000.0;
+    assert(hours(2.0, 1) == 1 && last.now == KIRAN_MICROBES_EXPONENTIAL && about(crowd(0).population, 666666.67,
+        0.000001) == 1,
+      "a medicine that takes half of them");
+    crowd(0).carrying_capacity = 1000.0;
+    assert(hours(2.0, 1) == 1 && last.now == KIRAN_MICROBES_DEATH && crowd(0).population > 1000.0
+      && crowd(0).population < 2000.0, "less room");
+    crowd(0).growth_rate = -0.5;
+    before = crowd(0).population;
+    assert(hours(2.0, 3) == 0 && about(crowd(0).population, before * 0.36787944117144233, 0.0000000001) == 1,
+      "or they die");
+    crowd(0).growth_rate = 0.0;
+    before = crowd(0).population;
+    assert(hours(2.0, 3) == 1 && last.now == KIRAN_MICROBES_STATIONARY && crowd(0).population == before,
+      "or stay as many");
+}
+
+# Who isn't counted, and since when.
+fn test_when() {
+    test_group("since when they count");
+    var right = spawns("");
+    hours(5.0, 1);
+    var t, e = kiran_spawn(world, err);
+    var m: KiranMicrobe;
+    right = right & kiran_microbe_init(&m, str_from("late"), 1000.0, 1000000.0);
+    kiran_microbe_rate(&m, kiran_microbe_doubling(1.0));
+    var u, v = kiran_set(world, e, &m, err);
+    hours(5.0, 1);
+    var own: *KiranMicrobe = kiran_get<KiranMicrobe>(world, e);
+    assert(right == 1 && u == Ok && own.population == 1000.0, "from the first step that sees them");
+    hours(1.0, 1);
+    assert(own.population > 1990.0 && own.population < 2000.0, "and then on");
+    own.active = false;
+    var before: f64 = own.population;
+    hours(10.0, 1);
+    own.active = true;
+    hours(10.0, 1);
+    assert(own.population == before, "not while they are frozen");
+    hours(1.0, 1);
+    assert(own.population > before * 1.9, "and on when they thaw");
+    t, v = kiran_world_set_speed(world, 0.0, err);
+    before = own.population;
+    hours(100.0, 1);
+    assert(own.population == before, "nor while time stands still");
+    t, v = kiran_world_set_speed(world, 1.0, err);
+    own.population = 1.0;
+    hours(2.0, 1);
+    assert(own.population > 3.9, "a single one is enough");
+    own.population = 0.0;
+    hours(1.0, 1);
+    assert(own.population == 0.0, "none stay none");
+    own.population = F64_NAN;
+    own.phase = KIRAN_MICROBES_LAG;
+    assert(hours(1.0, 1) == 0 && own.population != own.population, "and nonsense stays nonsense");
+    own.population = 5.0;
+    own.carrying_capacity = -1.0;
+    assert(hours(1.0, 1) == 0 && own.population == 5.0, "of any kind");
+    own.carrying_capacity = 100.0;
+    own.growth_rate = F64_INFINITY;
+    assert(hours(1.0, 1) == 0 && own.population == 5.0, "that there is");
+    assert(kiran_microbe_doubling(0.0) == 0.0 && kiran_microbe_doubling(1.0) == 0.6931471805599453
+      && kiran_microbe_doubling(-1.0) == -0.6931471805599453, "how fast they multiply, by when they are twice as many");
+}
+
+# Levels.
+fn test_level() {
+    test_group("in a level");
+    var text = "[[entities]]\nname = \"Wound\"\nposition = [0, 0, 0]\ngerms = { species = \"E. coli\", count = 1000, "
+        + "most = 1000000, doubles_after = 1.4 }\n";
+    assert(spawns(text) == 1 && str_eq_cstr(crowd(0).species, "E. coli") == 1 && crowd(0).carrying_capacity == 1000000.0
+      && about(crowd(0).growth_rate, 0.4951051289713895, 0.0000001) == 1, "says how many there are");
+    assert(becomes(text) == 1, "and is saved as it was");
+    crowd(0).population = 1234.0;
+    crowd(0).growth_rate = 0.5;
+    assert(becomes("[[entities]]\nname = \"Wound\"\nposition = [0, 0, 0]\ngerms = { species = \"E. coli\", count = "
+        + "1234, "
+        + "most = 1000000 }\n") == 1, "or as it is by now");
+    crowd(0).growth_rate = 0.0;
+    text = "[[entities]]\nname = \"Wound\"\nposition = [0, 0, 0]\ngerms = { species = \"E. coli\", count = 1234, "
+        + "most = 1000000, doubles_after = 0 }\n";
+    assert(becomes(text) == 1 && spawns(text) == 1 && crowd(0).growth_rate == 0.0, "some that stay as many");
+    text = "[[entities]]\nname = \"Wound\"\nposition = [0, 0, 0]\ngerms = { species = \"E. coli\", count = 1234, "
+        + "most = 1000000, doubles_after = -3 }\n";
+    assert(spawns(text) == 1 && crowd(0).growth_rate < 0.0 && becomes(text) == 1, "and some that die");
+    assert(update("[[entities]]\nname = \"Wound\"\n") == 1 && crowd(0) == 0, "or there are none any more");
+    assert(becomes("[[entities]]\nname = \"Wound\"\nposition = [0, 0, 0]\n") == 1, "which is saved too");
+    assert(spawns("[[prefabs]]\nname = \"rat\"\ngerms = { species = \"plague\", count = 1, most = 9 }\n[[entities]]\n"
+        + "name = \"A\"\nprefab = \"rat\"\n") == 1 && crowd(0).growth_rate == 0.5, "a prefab can have them");
+}
+
+# Without memory, and without a beginning.
+fn test_memory() {
+    test_group("without memory");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    var right = 1;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & spawns(ONE);
+        hours(0.0, 1);
+        kiran_world_time_pass(world, 3600.0, err);
+        fl_fail_after(k);
+        t, v = kiran_germs_step(world, err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
+    }
+    assert(right == 1 && t == Ok && v == 1 && failed > 0, "a step");
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var x, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_germs_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 0, "a world");
+    var s: *KiranSceneDef = load(ONE);
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & anew();
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Err) { right = right & (kiran_entity_count(world) == 0); }
+    }
+    assert(right == 1 && t == Ok && failed > 3, "a level");
+    kiran_scene_free(s);
+    assert(saves_or_not() > 3, "and saved");
+    var x, w = kiran_world_new(err);
+    t, v = kiran_germs_step(_kiran_as<KiranWorld>(w), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "or one that hasn't begun with it");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+    var live = 0;
+    fl_poison_enable();
+    for (var k = 0; k < 4; k += 1) {
+        right = right & spawns(ONE);
+        hours(1.0, 3);
+        if (k == 1) { live = fl_live_count(); }
+    }
+    assert(right == 1 && fl_live_count() == live && live > 0, "nothing is left behind");
+    fl_poison_disable();
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_growth();
+    test_when();
+    test_level();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

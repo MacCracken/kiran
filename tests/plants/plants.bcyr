@@ -1,0 +1,86 @@
+# plants.bcyr — what a frame costs for a hundred plants, crowds of germs and runners each, and a year of light for
+# another place on earth. 1.1.0 has nothing like it.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var latitude: f64 = 0.0;
+var place = 0;
+
+# Fills the world.
+fn begin(): i64 {
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_plants_start(world, err);
+    t, v = kiran_germs_start(world, err);
+    t, v = kiran_runners_start(world, err);
+    t, v = kiran_world_set_speed(world, 60.0, err);
+    for (var i = 0; i < 100; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(world, err);
+        var at: KiranTransform;
+        kiran_transform_init(&at);
+        t, v = kiran_set(world, e, &at, err);
+        var p: KiranPlantState;
+        if (kiran_plant_mature(&p, str_from("oak"), 1.0 + f64_from(i) / 10.0) == 1) { t, v = kiran_set(world, e, &p,
+              err); }
+        var m: KiranMicrobe;
+        if (kiran_microbe_init(&m, str_from("germ"), 1000.0 + f64_from(i), 1000000.0) == 1) { t, v = kiran_set(world, e,
+              &m, err); }
+        var r: KiranPhysiology;
+        kiran_physiology_init(&r, f32_from(50.0 + f64_from(i)));
+        t, v = kiran_set(world, e, &r, err);
+    }
+    return 0;
+}
+# The frames.
+fn grow(): i64 {
+    var t, v = kiran_world_time_pass(world, 0.016, err);
+    t, v = kiran_plants_step(world, err);
+    return v;
+}
+# See grow.
+fn multiply(): i64 {
+    var t, v = kiran_world_time_pass(world, 0.016, err);
+    t, v = kiran_germs_step(world, err);
+    return v;
+}
+# See grow.
+fn run(): i64 {
+    place = place + 1;
+    var q: KiranQuery;
+    kiran_query<KiranTransform>(world, &q);
+    while (kiran_query_next(&q) == 1) {
+        kiran_transform_move(kiran_query_get<KiranTransform>(&q), f32_from(f64_from(place % 100) * 0.05), 0.0, 0.0);
+    }
+    var t, v = kiran_runners_step(world, 0.016, err);
+    return v;
+}
+# See grow.
+fn sail(): i64 {
+    latitude = latitude + 0.125;
+    return _kiran_plants_look(kiran_resource_mut<KiranPlants>(world), latitude);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    begin();
+    var b = bench_new("a frame for a hundred plants");
+    bench_run_batch(b, &grow, 20, 50);
+    bench_report(b);
+    b = bench_new("a frame for a hundred crowds of germs");
+    bench_run_batch(b, &multiply, 20, 50);
+    bench_report(b);
+    b = bench_new("a frame for a hundred who run");
+    bench_run_batch(b, &run, 20, 50);
+    bench_report(b);
+    b = bench_new("a year of light in another place");
+    bench_run_batch(b, &sail, 5, 5);
+    bench_report(b);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

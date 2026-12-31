@@ -16,7 +16,7 @@ A constant is the decimal that its source prints (the plan, section 3.1), so 0.6
     scripts/oracle/refs.py camera.projection_matrix 1 1.5 0.1 100    prints one's results for these arguments, as they are stored
     scripts/oracle/refs.py net.contains 0 0 0 0x40a00000 3 4 0       an argument may be given as its bits as well
 """
-import collections, heapq, re, sys
+import collections, functools, heapq, math, re, sys
 from fractions import Fraction as Q
 
 from exact import F32, F64, atan2, cos, exp, less, ln, pi, power, sign, sin, sqrt, tan, whole
@@ -1154,6 +1154,109 @@ def _(height):
 @ref("plant.total_mass", "PlantState::above_ground_mass and total_mass", "3d", "2d")
 def _(leaf, stem, root):
     return [leaf + stem, leaf + stem + root]
+
+
+def crowded(n, most, x):
+    """How many there are of n, of whom there is room for `most`, once they would be e^x times as many with room for all."""
+    return most if n == most else most * n / (n + (most - n) * exp(-x))
+
+
+@ref("germs.count", "the port: Verhulst's law, how many germs there are after these seconds, by their number, how fast they multiply in an hour, and how many there is room for; those that die do so without regard to room", "3dd*", "d")
+def _(n, rate, most, *times):
+    x = rate * sum(times, Q(0)) / 3600
+    return [n * exp(x) if rate < 0 else crowded(n, most, x)]
+
+
+@ref("germs.rate", "the port: how fast those multiply who are twice as many after so many hours", "f", "d")
+def _(hours):
+    return [ln(2) / hours]
+
+
+@ref("decay.activity", "the port: how active something is after these seconds, by its activity at first and its half-life in seconds", "2dd*", "d")
+def _(activity, half_life, *times):
+    return [activity * halved(sum(times, Q(0)) / half_life)]
+
+
+@functools.lru_cache(maxsize=None)
+def day_light(day, latitude):
+    """What a day of the year, 1 to 365, leaves of growth, an f64 as vanaspati gives it (its season.cyr): from nothing at 8 hours
+    of daylight to all of it at 16. Its declination is Cooper's of 1969 with 23.44 degrees, and the day ends when the sun's middle sets."""
+    where = limited(latitude, -D("89.99"), D("89.99"))
+    a, b = math.radians(where), math.radians(23.44 * math.sin(math.tau * (284 + day) / 365))
+    noon = -math.tan(a) * math.tan(b)                 # the cosine of how far the sun turns until it sets, nearly
+    turn = pi / 180
+    declination = D("23.44") * sin(2 * pi * Q(284 + day, 365)) * turn
+    up, across = sin(where * turn) * sin(declination), cos(where * turn) * cos(declination)
+    # Exact numbers take long, and tell only where the nearly right ones can't.
+    if noon > 1.000001 or (noon > 0.999999 and not less(-across, up)):
+        return Q(0)                                  # the sun doesn't come up
+    if noon < -1.000001 or (noon < -0.999999 and not less(up, across)):
+        return Q(1)                                  # nor does it set
+    light = (24 * atan2(sqrt(across * across - up * up), -up) / pi - 8) / 8
+    nearly = math.acos(min(max(noon, -1), 1)) * 3 / math.pi - 1
+    if nearly < -0.000001 or (nearly < 0.000001 and less(light, 0)):
+        return Q(0)
+    if nearly > 1.000001 or (nearly > 0.999999 and less(1, light)):
+        return Q(1)
+    return F64.value(F64.nearest(light))
+
+
+@ref("plant.light", "the port: how many days of full light there are for plants at a latitude, from a day of the year on, 1 to 365 and its part, after so many seconds and for so many", "4d", "d")
+def _(latitude, day, after, seconds):
+    at = day - 1 + after / 86400
+    end = at + seconds / 86400
+    total = Q(0)
+    years = (end - at) // 365
+    if years > 0:
+        total += years * sum(day_light(k, latitude) for k in range(1, 366))
+        end -= 365 * years
+    while at < end:
+        k = at.numerator // at.denominator
+        to = min(Q(k + 1), end)
+        total += (to - at) * day_light(k % 365 + 1, latitude)
+        at = to
+    return [total]
+
+
+@ref("plant.rate", "the port: how fast a plant grows in a day of full light that is at 95 % of its height after so many years, from a hundredth of it, by how many such days a year has", "2d", "d")
+def _(years, light):
+    return [ln(99 * 19) / (years * light)]
+
+
+@ref("plant.height", "the port: how tall a plant is, by how tall it can get, its height at first, how fast it grows in a day of full light, how much water it has, and these days of full light", "4dd*", "d")
+def _(most, height, rate, water, *days):
+    return [crowded(height, most, rate * limited(water / D("0.56"), Q(0), Q(1)) * sum(days, Q(0)))]
+
+
+@ref("plant.shown", "the port: how large a plant is shown whose size is that of the grown one, by its height and how tall it can get", "f2d", "f")
+def _(size, height, most):
+    return [size * height / most]
+
+
+@ref("runner.effort", "the port: how many times as much somebody of this mass uses up as at rest who goes so far across and up in these seconds", "f3d", "d")
+def _(mass, across, up, seconds):
+    # Taylor, Heglund and Maloiy 1982, by the mass and the speed; Margaria 1968, a quarter of what climbing takes lifts;
+    # Kleiber 1961, 70 kcal a day at rest for each kg^0.75.
+    if across == 0 and up <= 0:
+        return [Q(1)]
+    going = D("10.7") * power(mass, -D("0.316")) * across / seconds + D("6.03") * power(mass, -D("0.303"))
+    climbing = 4 * D("9.80665") * max(up, Q(0)) / seconds
+    effort = (going + climbing) / (Q(70 * 4184, 86400) * power(mass, -Q(1, 4)))
+    return [effort if less(1, effort) else Q(1)]
+
+
+@ref("runner.tired", "the port: how tired somebody is, from 0 to 1, by the two reserves that they have at first, after these efforts, each for so many seconds", "2d2d*", "f")
+def _(quick, long, *steps):
+    # rasayan's: the quick reserve comes back by half in half a minute, and is used by 0.25 a minute for each MET above 6.
+    for effort, seconds in zip(steps[::2], steps[1::2]):
+        minutes = seconds / 60
+        above = max(effort - 6, Q(0))
+        back, use = 2 * ln(2), D("0.25") * above
+        rest = back / (back + use) if use else Q(1)   # where it goes
+        quick = rest + (quick - rest) * exp(-(back + use) * minutes)
+        net = D("0.0006") * (effort - 1) + D("0.00025") * above ** 2 - (D("0.001") if effort <= D("1.5") else 0)
+        long = limited(long - net * minutes, Q(0), Q(1))
+    return [1 - (quick if less(quick, long) else long)]
 
 
 @ref("physics.debug_shape", "PhysicsEngine::debug_shapes: where a collider is", "7d", "3d")

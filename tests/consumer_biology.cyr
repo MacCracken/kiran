@@ -1,0 +1,74 @@
+# consumer_biology.cyr — a program that takes all that is needed for what lives and what decays: hisab, the core,
+# vanaspati and tanmatra, and the four bundles for biology and chemistry. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/kiran-biology.cyr"
+include "lib/vanaspati.cyr"
+include "lib/kiran-plants.cyr"
+include "lib/kiran-chemistry.cyr"
+include "lib/tanmatra.cyr"
+include "lib/kiran-decays.cyr"
+
+# Ends with 0 when a tree blooms in its years, germs fill their room, a stone gets weaker and somebody who runs is out
+# of breath.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, world = kiran_world_new(&err);
+    var v = 0;
+    t, v = kiran_plants_start(world, &err);
+    t, v = kiran_germs_start(world, &err);
+    t, v = kiran_runners_start(world, &err);
+    t, v = kiran_decays_start(world, &err);
+    if (t == Err) { return 1; }
+    var text = "# TOML\nname = \"Garden\"\n[[entities]]\nname = \"Tree\"\nsize = [2, 2, 2]\n"
+        + "plant = { species = \"cherry\", height = 0.5, grows_to = 8, grown_after = 20 }\n"
+        + "[[entities]]\nname = \"Pond\"\ngerms = { species = \"algae\", count = 1000, most = 1000000, doubles_after = 24 }\n"
+        + "[[entities]]\nname = \"Stone\"\ndecays = { isotope = \"Cs-137\", activity = 1000 }\n"
+        + "[[entities]]\nname = \"Ann\"\nrunner = { mass = 60 }\n";
+    var s = 0;
+    t, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, &err);
+    if (t == Err) { return 2; }
+    var roots = 0;
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), &err);
+    kiran_scene_free(s);
+    if (t == Err) { return 3; }
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    # A month in each step, for fifteen years.
+    var blooms = 0;
+    t, v = kiran_plants_step(world, &err);
+    t, v = kiran_germs_step(world, &err);
+    t, v = kiran_decays_step(world, &err);
+    for (var i = 0; i < 180; i += 1) {
+        t, v = kiran_world_time_pass(world, 2628000.0, &err);
+        t, v = kiran_plants_step(world, &err);
+        t, v = kiran_germs_step(world, &err);
+        t, v = kiran_decays_step(world, &err);
+        var n = kiran_drain<KiranPlantStageChanged>(events);
+        for (var k = 0; k < n; k += 1) {
+            var one: *KiranPlantStageChanged = kiran_drained<KiranPlantStageChanged>(events, k);
+            blooms = blooms + (one.now == KIRAN_PLANT_FLOWERING);
+        }
+    }
+    var tree = vec_get(roots, 0);
+    var p: *KiranPlantState = kiran_get<KiranPlantState>(world, tree);
+    if (blooms != 1 || p.height < 5.0 || p.height > 8.0) { return 4; }
+    if (kiran_get<KiranTransform>(world, tree).scale.x != f32_from(2.0 * p.height / 8.0)) { return 5; }
+    if (kiran_get<KiranMicrobe>(world, vec_get(roots, 1)).phase != KIRAN_MICROBES_STATIONARY) { return 6; }
+    var left: f64 = kiran_get<KiranRadioactiveSource>(world, vec_get(roots, 2)).activity;
+    if (left < 700.0 || left > 720.0) { return 7; }
+    var ann = vec_get(roots, 3);
+    for (var i = 0; i < 600; i += 1) {
+        kiran_transform_move(kiran_get<KiranTransform>(world, ann), f32_from(f64_from(i) * 0.1), 0.0, 0.0);
+        t, v = kiran_runners_step(world, 1.0 / 60.0, &err);
+    }
+    var legs: *KiranPhysiology = kiran_get<KiranPhysiology>(world, ann);
+    if (v != 1 || legs.breathless == false || legs.fatigue < 0.2) { return 8; }
+    kiran_world_free(world);
+    println("a tree blooms, and somebody is out of breath");
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -1,0 +1,213 @@
+# runners.tcyr — who gets tired by moving: how far kiran sees them go, how hard that is, what it does to them, and
+# levels that say who it is for. The numbers are the oracle's to judge (tests/answers_biology.cyr).
+
+include "tests/levels.cyr"
+
+# A world with runners.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_runners_start(w, err);
+    return t == Ok;
+}
+# Entity i at the top.
+fn legs(i): *KiranPhysiology { return kiran_get<KiranPhysiology>(world, root(i)); }
+# Puts them somewhere.
+fn at(i, x: f64, y: f64, z: f64): i64 {
+    return kiran_transform_move(kiran_get<KiranTransform>(world, root(i)), f32_from(x), f32_from(y), f32_from(z));
+}
+# One step of the game. Returns how many are out of breath, or -1.
+fn step(dt: f64): i64 {
+    var t, v = kiran_runners_step(world, dt, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+const ONE = "[[entities]]\nname = \"Ann\"\nposition = [0, 0, 0]\nrunner = { mass = 70 }\n";
+
+# How hard it is to go.
+fn test_effort() {
+    test_group("how hard it is");
+    assert(kiran_runner_effort(70.0, 0.0, 0.0, 1.0) == 1.0 && kiran_runner_effort(70.0, 0.0, -3.0, 1.0) == 1.0,
+      "who stands, or falls, rests");
+    var walks: f64 = kiran_runner_effort(70.0, 1.4, 0.0, 1.0);
+    var runs: f64 = kiran_runner_effort(70.0, 4.0, 0.0, 1.0);
+    assert(walks > 4.0 && walks < 5.0 && runs > 10.0 && runs < 11.0, "walking, and running");
+    assert(kiran_runner_effort(70.0, -4.0, 0.0, 1.0) == runs && kiran_runner_effort(70.0, 8.0, 0.0, 2.0) == runs,
+      "whichever way, by the speed");
+    assert(kiran_runner_effort(70.0, 1.4, 0.4, 1.0) > walks + 10.0, "a steep hill");
+    assert(kiran_runner_effort(70.0, 1.4, -0.4, 1.0) == walks, "down again it is as on level ground");
+    assert(kiran_runner_effort(5.0, 3.0, 0.0, 1.0) > kiran_runner_effort(500.0, 3.0, 0.0, 1.0),
+      "a cat has it harder than a horse beside it");
+    assert(kiran_runner_effort(500.0, 0.0, 1.0, 1.0) > kiran_runner_effort(5.0, 0.0, 1.0, 1.0),
+      "but climbs more easily");
+    assert(kiran_runner_effort(0.0, 5.0, 0.0, 1.0) == 1.0 && kiran_runner_effort(f32_from(F64_NAN), 5.0, 0.0,
+        1.0) == 1.0
+      && kiran_runner_effort(70.0, 5.0, 0.0, 0.0) == 1.0 && kiran_runner_effort(f32_from(F64_INFINITY), 5.0, 0.0,
+        1.0) == 1.0,
+      "nonsense is no effort");
+}
+
+# What it does to somebody.
+fn test_tired() {
+    test_group("how tired they get");
+    var p: KiranPhysiology;
+    var q: KiranPhysiology;
+    kiran_physiology_init(&p, 70.0);
+    kiran_physiology_init(&q, 70.0);
+    kiran_runner_tire(&p, 18.0, 30.0);
+    for (var k = 0; k < 1800; k += 1) { kiran_runner_tire(&q, 18.0, 1.0 / 60.0); }
+    assert(p.fatigue > 0.55 && p.fatigue < 0.65 && p.breathless && p.effort == 18.0, "a sprint of half a minute");
+    assert(about(f32_to(p.fatigue), f32_to(q.fatigue), 0.0000001) == 1, "at once, or in 1,800 steps");
+    var before: f32 = p.fatigue;
+    kiran_runner_tire(&p, 1.0, 30.0);
+    assert(p.fatigue < before * f32_from(0.51) && p.breathless == false, "half of it is gone after half a minute");
+    kiran_runner_tire(&p, 1.0, 600.0);
+    assert(p.fatigue < 0.02, "and nearly all of it after ten");
+    # Two hours at a steady run use the other reserve, and that takes a night.
+    kiran_physiology_init(&p, 70.0);
+    kiran_runner_tire(&p, 8.5, 7200.0);
+    assert(p.fatigue > 0.7 && p.fatigue < 0.75, "a long run");
+    kiran_runner_tire(&p, 1.0, 600.0);
+    assert(p.fatigue > 0.7, "isn't slept off in ten minutes");
+    kiran_runner_tire(&p, 1.0, 43200.0);
+    assert(p.fatigue < 0.05, "but in twelve hours");
+    kiran_physiology_init(&p, 70.0);
+    kiran_runner_tire(&p, 6.0, 10.0);
+    assert(p.breathless == false && p.effort == 6.0, "six times rest is what breath can give");
+    # What the game says.
+    p.fatigue = 0.0;
+    kiran_runner_tire(&p, 1.0, 0.001);
+    assert(p.fatigue == 0.0, "a potion");
+    p.fatigue = 0.75;
+    kiran_runner_tire(&p, 1.0, 30.0);
+    assert(p.fatigue == 0.375, "a spell that can be shaken off like a sprint");
+    p.fatigue = 7.0;
+    kiran_runner_tire(&p, 25.0, 600.0);
+    assert(p.fatigue <= 1.0 && p.fatigue > 0.7, "never more than all");
+    before = p.fatigue;
+    kiran_runner_tire(&p, F64_NAN, 5.0);
+    kiran_runner_tire(&p, 5.0, -5.0);
+    kiran_runner_tire(&p, 5.0, F64_INFINITY);
+    assert(p.fatigue == before, "and nonsense is none");
+    p.fatigue = f32_from(F64_NAN);
+    kiran_runner_tire(&p, 1.0, 1.0);
+    assert(p.fatigue == 0.0, "of any kind");
+}
+
+# What kiran sees by itself.
+fn test_moves() {
+    test_group("what kiran sees");
+    var right = spawns(ONE);
+    assert(right == 1 && step(0.1) == 0 && legs(0).speed == 0.0 && legs(0).effort == 1.0, "who has just come stands");
+    at(0, 0.3, 0.0, 0.4);
+    assert(step(0.1) == 1 && about(f32_to(legs(0).speed), 5.0, 0.000001) == 1 && legs(0).effort > 13.0, "5 m/s across");
+    assert(legs(0).breathless && step(0.1) == 0 && legs(0).speed == 0.0, "and stands again");
+    at(0, 0.3, 0.1, 0.4);
+    assert(step(0.1) == 1 && legs(0).speed == 0.0 && legs(0).effort > 30.0, "a climb of 1 m/s");
+    at(0, 0.3, 0.0, 0.4);
+    assert(step(0.1) == 0 && legs(0).effort == 1.0, "and a fall");
+    # Carried, and put elsewhere.
+    legs(0).active = false;
+    at(0, 100.0, 0.0, 0.0);
+    var was: f32 = legs(0).fatigue;
+    assert(step(0.1) == 0 && legs(0).fatigue == was, "in a car nobody gets tired");
+    legs(0).active = true;
+    assert(step(0.1) == 0 && legs(0).effort == 1.0, "nor by getting out");
+    at(0, 0.0, 0.0, 0.0);
+    kiran_runner_put(legs(0));
+    assert(step(0.1) == 0 && legs(0).effort == 1.0, "nor by a door to somewhere else");
+    at(0, F64_NAN, 0.0, 0.0);
+    right = step(0.1) == 0;
+    at(0, 1.0, 0.0, 0.0);
+    assert(right == 1 && step(0.1) == 0 && legs(0).effort == 1.0, "nor by being nowhere");
+    was = legs(0).fatigue;
+    at(0, 5.0, 0.0, 0.0);
+    assert(step(0.0) == 0 && step(-1.0) == 0 && step(F64_NAN) == 0 && legs(0).fatigue == was, "nor in no time");
+    legs(0).mass = 0.0;
+    at(0, 9.0, 0.0, 0.0);
+    assert(step(0.1) == 0 && legs(0).fatigue == was, "nor who weighs nothing");
+    # Somebody without a place, and one who hangs on a ship.
+    var t, e = kiran_spawn(world, err);
+    var p: KiranPhysiology;
+    kiran_physiology_init(&p, 70.0);
+    p.fatigue = 0.5;
+    var u, v = kiran_set(world, e, &p, err);
+    assert(step(30.0) == 0 && kiran_get<KiranPhysiology>(world, e).fatigue == 0.25, "who is nowhere rests");
+    right = spawns("[[entities]]\nname = \"Ship\"\nposition = [0, 0, 0]\n[[entities.children]]\nname = \"Ann\"\n"
+      + "position = [0, 1, 0]\nrunner = { mass = 70 }\n");
+    step(0.1);
+    at(0, 1.0, 0.0, 0.0);
+    step(0.1);
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, root(0));
+    assert(right == 1 && kiran_get<KiranPhysiology>(world, vec_get(c.list, 0)).speed == 10.0,
+      "a place is one in the world");
+}
+
+# Levels.
+fn test_level() {
+    test_group("in a level");
+    assert(spawns(ONE) == 1 && legs(0).mass == 70.0 && legs(0).fatigue == 0.0 && becomes(ONE) == 1, "as it was");
+    var text = "[[entities]]\nname = \"Ann\"\nposition = [0, 0, 0]\nrunner = { mass = 80, fatigue = 0.5, drained = "
+        + "0.25 }\n";
+    assert(spawns(text) == 1 && legs(0).fatigue == 0.5 && becomes(text) == 1, "who is tired already");
+    kiran_runner_tire(legs(0), 1.0, 30.0);
+    assert(legs(0).fatigue == 0.25 && becomes("[[entities]]\nname = \"Ann\"\nposition = [0, 0, 0]\n"
+        + "runner = { mass = 80, fatigue = 0.25, drained = 0.2495 }\n") == 1, "and as it is by now");
+    assert(update("[[entities]]\nname = \"Ann\"\n") == 1 && legs(0) == 0, "or doesn't get tired any more");
+    assert(becomes("[[entities]]\nname = \"Ann\"\nposition = [0, 0, 0]\n") == 1, "which is saved too");
+    text = "[[entities]]\nname = \"Ann\"\nposition = [0, 0, 0]\nrunner = { mass = 80, fatigue = 0.75, drained = 0.75 "
+        + "}\n";
+    assert(spawns(text) == 1 && becomes(text) == 1, "after a long run");
+    kiran_runner_tire(legs(0), 1.0, 60.0);
+    assert(legs(0).fatigue > 0.74, "that isn't over in a minute");
+}
+
+# Without memory, and without a beginning.
+fn test_memory() {
+    test_group("without memory");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var x, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_runners_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 0, "a world");
+    var s: *KiranSceneDef = load(ONE);
+    var right = 1;
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        right = right & anew();
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        right = right & (kiran_entity_count(world) == (t == Ok)) & (t == Err || legs(0) != 0);
+    }
+    assert(right == 1 && t == Ok && failed > 3, "a level");
+    kiran_scene_free(s);
+    assert(spawns(ONE) == 1 && saves_or_not() > 3, "and saved");
+    var x, w = kiran_world_new(err);
+    t, v = kiran_runners_step(_kiran_as<KiranWorld>(w), 1.0, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "or one that hasn't begun with it");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_effort();
+    test_tired();
+    test_moves();
+    test_level();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

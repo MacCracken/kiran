@@ -283,3 +283,33 @@ fn _kiran_wide_decay_of(left: *KiranWide, gone: *KiranWide, x: *KiranWide): i64 
     _kiran_wide_sub(left, left, &d);
     return _kiran_wide_add(gone, gone, &d);
 }
+
+# What is left of n after it was halved y times, which can be a part of a time, and is not below 0.
+#must_use
+fn _kiran_halved(n: f64, y: *KiranWide): f64 {
+    var times: f64 = f64_floor(y.h);
+    if (times > 4000.0) { return 0.0; }
+    var part: KiranWide;
+    var x: KiranWide;
+    var gone: KiranWide;
+    _kiran_wide_set(&part, -times);
+    _kiran_wide_add(&part, y, &part);
+    if (part.h < 0.0) {                                    # a hair below a whole number
+        times = times - 1.0;
+        _kiran_wide_set(&x, 1.0);
+        _kiran_wide_add(&part, &part, &x);
+    }
+    _kiran_wide_ln2(&x);
+    _kiran_wide_mul(&x, &x, &part);
+    _kiran_wide_decay_of(&part, &gone, &x);
+    _kiran_wide_set(&x, n);
+    _kiran_wide_mul(&part, &part, &x);
+    var out: f64 = _kiran_wide_f64(&part);
+    # In steps, as no f64 is 2^-1100. Only the last one can round.
+    for (var k = f64_to(times); k > 0 && out != 0.0; k = k - 1000) {
+        var by = k;
+        if (by > 1000) { by = 1000; }
+        out = out * _kiran_f64_of((1023 - by) << 52);
+    }
+    return out;
+}

@@ -1,0 +1,134 @@
+# answers_biology.cyr — what the port answers to the oracle about plants, germs, tired legs and decay. See answers.cyr.
+
+include "src/biology.cyr"
+include "src/germs.cyr"
+include "src/runners.cyr"
+include "lib/vanaspati.cyr"
+include "src/plants.cyr"
+include "src/chemistry.cyr"
+include "lib/tanmatra.cyr"
+include "src/decays.cyr"
+include "tests/oracle_calls.cyr"
+
+var world: *KiranWorld = 0;                                # one that has plants
+var plants: *KiranPlants = 0;
+
+# Germs, and what decays. Returns 1 when the call was for one of them.
+fn numbers(): i64 {
+    var x: KiranWide;
+    if (asked("germs.count") == 1) {
+        var m: KiranMicrobe;
+        var made = kiran_microbe_init(&m, str_from("A"), arg[0], arg[2]);
+        m.growth_rate = arg[1];
+        for (var k = 3; k < args; k += 1) {
+            _kiran_wide_set(&x, arg[k]);
+            _kiran_microbe_grow(&m, &x);
+        }
+        put_f64(m.population);
+        kiran_microbe_drop(&m);
+        return made;
+    }
+    if (asked("germs.rate") == 1) {
+        put_f64(kiran_microbe_doubling(single(0)));
+        return 1;
+    }
+    if (asked("decay.activity") == 0) { return 0; }
+    var r: KiranRadioactiveSource;
+    var made = kiran_radioactive_init(&r, str_from("A"), arg[1], arg[0]);
+    for (var k = 2; k < args; k += 1) {
+        _kiran_wide_set(&x, arg[k]);
+        _kiran_radioactive_wane(&r, &x);
+    }
+    put_f64(r.activity);
+    kiran_radioactive_drop(&r);
+    return made;
+}
+
+# Plants. Returns 1 when the call was for them.
+fn growth(): i64 {
+    var err: KiranError;
+    var x: KiranWide;
+    var y: KiranWide;
+    if (asked("plant.light") == 1) {
+        var t, v = kiran_world_set_date(world, arg[1], arg[0], &err);
+        var c: *KiranWorldTime = kiran_resource_mut<KiranWorldTime>(world);
+        var at = c;
+        # The end of the time, as if it had gone by since the date was set.
+        _kiran_sum64_clear(at + offsetof(KiranWorldTime, total));
+        _kiran_wide_set(at + offsetof(KiranWorldTime, since), 0.0);
+        _kiran_sum64_add(at + offsetof(KiranWorldTime, total), arg[2]);
+        _kiran_sum64_add(at + offsetof(KiranWorldTime, total), arg[3]);
+        _kiran_plants_look(plants, arg[0]);
+        _kiran_wide_set(&x, arg[3]);
+        _kiran_plants_lately(world, plants, &x, &y);
+        put_f64(_kiran_wide_f64(&y));
+        return t == Ok;
+    }
+    if (asked("plant.rate") == 1) {
+        _kiran_wide_set(&x, arg[1]);
+        _kiran_plant_rate(&y, arg[0], &x);
+        put_f64(_kiran_wide_f64(&y));
+        return 1;
+    }
+    if (asked("plant.shown") == 1) {
+        put_f32(_kiran_plant_shown(single(0), arg[1], arg[2]));
+        return 1;
+    }
+    if (asked("plant.height") == 0) { return 0; }
+    var p: KiranPlantState;
+    var c: KiranPlantCurve;
+    var made = kiran_plant_mature(&p, str_from("A"), arg[1]);
+    p.soil_water = arg[3];
+    c.top = arg[0];
+    c.first = 0.0;
+    var at = &c;
+    _kiran_wide_set(at + offsetof(KiranPlantCurve, rate), arg[2]);
+    for (var k = 4; k < args; k += 1) {
+        _kiran_wide_set(&x, arg[k]);
+        _kiran_plant_grow(&p, &c, &x);
+    }
+    put_f64(p.height);
+    kiran_plant_drop(&p);
+    return made;
+}
+
+# Who runs. Returns 1 when the call was for them.
+fn legs(): i64 {
+    if (asked("runner.effort") == 1) {
+        var far: KiranWide;
+        var high: KiranWide;
+        _kiran_wide_set(&far, arg[1]);
+        _kiran_wide_set(&high, arg[2]);
+        var costs: i64[9];
+        _kiran_runner_costs(&costs, single(0));
+        put_f64(_kiran_effort(&costs, &far, &high, arg[3]));
+        return 1;
+    }
+    if (asked("runner.tired") == 0) { return 0; }
+    var p: KiranPhysiology;
+    kiran_physiology_init(&p, 70.0);
+    _kiran_wide_set(_kiran_physiology_quick(&p), arg[0]);
+    _kiran_wide_set(_kiran_physiology_long(&p), arg[1]);
+    _kiran_runner_say(&p);
+    for (var k = 2; k + 1 < args; k += 2) { kiran_runner_tire(&p, arg[k], arg[k + 1]); }
+    put_f32(p.fatigue);
+    return 1;
+}
+
+# Answers a call, if it is for a function that is here.
+fn answer(): i64 { return numbers() | growth() | legs(); }
+
+# Takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_plants_start(world, &err);
+    plants = kiran_resource_mut<KiranPlants>(world);
+    return answer_all(&answer);
+}
+
+var r = main();
+sys_exit_group(r);

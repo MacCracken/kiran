@@ -562,14 +562,13 @@ fn test_memory() {
     t = Err;
     n = 0;
     while (t == Err && n < 100) {
-        fail_after_n_allocs(n);
-        var u, v = kiran_scene_save(world, roots, str_from("S"), TOML, fl_allocator(), err);
-        fail_after_n_allocs(-1);
+        # What kiran_scene_save does, with memory that ends after n requests.
+        var u, v = _kiran_scene_save(fail_after_n_allocs(n), world, roots, str_from("S"), TOML, default_alloc(), err);
         t = u;
         if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
         n = n + 1;
     }
-    assert(right == 1 && t == Ok, "nor is one saved by half");
+    assert(right == 1 && t == Ok && n > 5, "nor is one saved by half");
 
     # A KiranPhysics in a world.
     right = 1;

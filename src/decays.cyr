@@ -1,0 +1,136 @@
+# decays.cyr — what is radioactive gets weaker, by the time of the world: half as active after each half-life. Those
+# of 114 isotopes are tanmatra's, from NUBASE2020.
+#
+#     kiran_decays_start(world, &err)?;
+#     var r: KiranRadioactiveSource;
+#     var cobalt = str_from("Co-60");
+#     if (kiran_radioactive_init(&r, cobalt, kiran_isotope_half_life(cobalt), 1000000.0) == 1) {
+#         kiran_set(world, stone, &r, &err)?;
+#     }
+#
+#     # once in a frame, or once in a minute: it comes to the same
+#     kiran_world_time_pass(world, 1.0 / 60.0, &err)?;
+#     kiran_decays_step(world, &err)?;
+#
+# As with germs, a stone counts from the first step that sees it.
+
+# The half-life of an isotope such as "C-14" or "Tc-99m", in seconds: without an end for one that nobody has ever seen
+# decay, and 0 for one that tanmatra doesn't know. _KIRAN_DECAYS_OF (words.cyr) has their names in its order.
+#must_use
+fn kiran_isotope_half_life(name: Str): f64 {
+    if (name == 0) { return 0.0; }
+    var k = _kiran_word_of(_KIRAN_DECAYS_OF, name);
+    if (k < 0) { return 0.0; }
+    return known_isotope(k).half_life_seconds;
+}
+
+# How often it has got half as active since the count began.
+#inline
+fn _kiran_radioactive_halved(r: *KiranRadioactiveSource): *KiranWide {
+    var p = r;
+    return p + offsetof(KiranRadioactiveSource, halved);
+}
+# Lets it decay for so many seconds of the world. What the game has written of it since the last time counts.
+fn _kiran_radioactive_wane(r: *KiranRadioactiveSource, seconds: *KiranWide): i64 {
+    if (f64_is_finite(r.activity) == 0 || (r.half_life > 0.0) == 0) { return 0; }
+    var halved: *KiranWide = _kiran_radioactive_halved(r);
+    if (r.known == 0 || r.activity != r.seen) {
+        r.begins = r.activity;
+        _kiran_wide_set(halved, 0.0);
+    }
+    r.known = 1;
+    if (f64_is_finite(r.half_life) == 1) {
+        var by: KiranWide;
+        _kiran_wide_set(&by, r.half_life);
+        _kiran_wide_div(&by, seconds, &by);
+        _kiran_wide_add(halved, halved, &by);
+        r.activity = _kiran_halved(r.begins, halved);
+    }
+    r.seen = r.activity;
+    return 1;
+}
+
+# What the steps need. A resource.
+struct KiranDecays { seen: KiranWorldSeen; }
+
+# A resource.
+impl KiranComponent for KiranDecays { fn component_name(self): cstring { return "KiranDecays"; } }
+
+# Lets all that is radioactive and active decay for as long as the world's time has gone on since the last step. `Ok`
+# with how many these are, or `Err` in a world without kiran_decays_start.
+fn kiran_decays_step(w: *KiranWorld, err: *KiranError): Result {
+    var s: *KiranDecays = kiran_resource_mut<KiranDecays>(w);
+    if (s == 0) { return _kiran_fail_resource(err, "KiranDecays"); }
+    var gone: KiranWide;
+    var none: KiranWide;
+    _kiran_world_gone(w, _kiran_as<KiranWorldSeen>(s), &gone);
+    _kiran_wide_set(&none, 0.0);
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranRadioactiveSource>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var r: *KiranRadioactiveSource = kiran_query_get<KiranRadioactiveSource>(&q);
+        if (r.active == false) {
+            r.known = 0;
+            continue;
+        }
+        var seconds: *KiranWide = &gone;
+        if (r.known == 0) { seconds = &none; }
+        many = many + _kiran_radioactive_wane(r, seconds);
+    }
+    return Ok(many);
+}
+
+# ── in levels ────────────────────
+
+# Does for kiran_scene_handle what there is to do for the `decays` of an entity.
+fn _kiran_decays_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_DECAYS - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranRadioactiveSource>(w, one.entity, _kiran_as<KiranRadioactiveSource>(0));
+        return 0;
+    }
+    var name: Str = _kiran_word_text(d, 0);
+    var half: f64 = kiran_isotope_half_life(name);
+    if ((d.has >> 2 & 1) == 1) { half = f32_to(d.numbers[1]) * 3600.0; }
+    var r: KiranRadioactiveSource;
+    if (kiran_radioactive_init(&r, name, half, f32_to(d.numbers[0])) == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    var t, v = kiran_set(w, one.entity, &r, err);
+    if (t == Ok) { return 0; }
+    kiran_radioactive_drop(&r);
+    return v;
+}
+# Says for kiran_scene_handle_saving how active it is by now.
+fn _kiran_decays_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var r: *KiranRadioactiveSource = kiran_get<KiranRadioactiveSource>(w, one.entity);
+    one.def.words[KIRAN_SCENE_DECAYS - _KIRAN_SCENE_WORD] = 0;
+    if (r == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    d.texts[0] = r.isotope;
+    d.numbers[0] = f32_from(r.activity);
+    d.has = 3;
+    if (r.half_life != kiran_isotope_half_life(r.isotope)) {
+        d.numbers[1] = f32_from(r.half_life / 3600.0);
+        d.has = 7;
+    }
+    one.def.words[KIRAN_SCENE_DECAYS - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+# Lets what is radioactive in a world decay from now on, and levels say what is. So it comes before any level is
+# spawned. `Err` without memory.
+fn kiran_decays_start(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranDecays>(w) != 0) { return Ok(0); }
+    kiran_scene_handle(w, KIRAN_SCENE_DECAYS, &_kiran_decays_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_DECAYS, &_kiran_decays_saved, err)?;
+    var s: KiranDecays;
+    memset(&s, 0, sizeof(KiranDecays));
+    kiran_set_resource(w, &s, err)?;
+    return Ok(0);
+}

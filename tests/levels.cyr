@@ -59,6 +59,20 @@ fn becomes(text: cstring): i64 {
     str_println(v);
     return 0;
 }
+# Whether the world is saved whole, or not at all, with whatever little memory. Returns how often there was too little,
+# or -1.
+fn saves_or_not(): i64 {
+    var t = Err;
+    var v = 0;
+    for (var n = 0; n < 200; n += 1) {
+        # What kiran_scene_save does, with memory that ends after n requests.
+        t, v = _kiran_scene_save(fail_after_n_allocs(n), world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(),
+          err);
+        if (t == Ok) { return n; }
+        if (v != KIRAN_ERR_OUT_OF_MEMORY) { return -1; }
+    }
+    return -1;
+}
 # Entity i at the top.
 fn root(i): i64 { return vec_get(roots, i); }
 # Whether a is b to so many parts of it.
