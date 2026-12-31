@@ -475,6 +475,15 @@ fn test_memory() {
     fl_poison_disable();
 }
 
+# Climates that hang on each other.
+fn test_chain() {
+    test_group("a long chain");
+    var i = spawns_chain("", "climate = { temperature = 8, reach = 0.5 }", 2000);
+    assert(i == 0 && hours(0.0, 3) >= 0, "2,000 climates");
+    assert(at(1500.0).temperature == at(1.0).temperature && at(1500.0).temperature != at(2010.0).temperature,
+      "are each one further");
+}
+
 # Calls all of them.
 fn main(): i64 {
     levels_begin();
@@ -483,6 +492,7 @@ fn main(): i64 {
     test_changes();
     test_warmth();
     test_places();
+    test_chain();
     test_storm();
     test_level();
     test_memory();

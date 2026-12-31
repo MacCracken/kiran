@@ -2,13 +2,18 @@
 # held, put elsewhere, begun again and swapped, in blocks of any length, and with too little memory at times. What
 # must hold at all times: every sample is a number from -1 to 1, a world sounds the same to the last bit however its
 # sound is fetched, a film is never past its end, one that is over or broken is silent, and no memory is left behind.
+#
+# UPSTREAM(L71) — with poison, and only then, shravan's _shr_arena_alloc asks for each piece of its scratch memory by
+# itself, and for a note of it. Without memory for the note it hands the piece out all the same, and nobody gives it
+# back. That is one piece each time that memory ends, and is allowed here in worlds in which it does. films.tcyr has
+# each want of memory without it, and allows nothing.
 
 var err: *KiranError = 0;
 var one: *KiranWorld = 0;                                  # whose sound is fetched in one piece
 var other: *KiranWorld = 0;                                # and in pieces of any length
 var here: *f32 = 0;
 var there: *f32 = 0;
-var starved = 0;                                           # whether one of them had too little memory
+var starved = 0;                                           # how often one of them had too little memory
 
 var loud = 0;                                              # how many samples weren't 0
 var wrong = 0;                                             # how many were no number or too large
@@ -185,15 +190,17 @@ fn main(): i64 {
     err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
     here = _kiran_floats_of(alloc(8 * FRAMES));
     there = _kiran_floats_of(alloc(8 * FRAMES));
-    var live = 0;
     var left = 0;
+    var again = 0;
     var noisy = 0;
     for (var round = 0; round < 32; round += 1) {
+        var begins = state;
         for (var i = 0; i < MOST; i += 1) { film_for(i); }
         var block = 16 + below(600);
         # Another rate takes most of the time.
         var rate = 48000;
         if (round % 4 == 1) { rate = 16000; }
+        var live = fl_live_count();
         one = new_world(rate, block);
         other = new_world(rate, block);
         starved = 0;
@@ -202,7 +209,7 @@ fn main(): i64 {
             var short = round % 3 == 2 && below(4) == 0;
             var from = state;
             if (short == 1) {
-                starved = 1;
+                starved = starved + 1;
                 fl_fail_after(below(12));
             }
             for (var k = below(4); k > 0; k = k - 1) { act(one); }
@@ -227,9 +234,17 @@ fn main(): i64 {
         for (var i = 0; i < 2 * FRAMES; i += 1) { noisy = noisy + (here[i] != 0.0); }
         kiran_world_free(one);
         kiran_world_free(other);
-        # What the libraries keep for good is there after the first few.
-        if (round == 15) { live = fl_live_count(); }
-        if (round == 31) { left = fl_live_count() - live; }
+        # The libraries keep some tables for good from their first use on. So where something is left, the same is done
+        # once more, and then it must not be.
+        live = fl_live_count() - live;
+        if (live > starved && again == 0) {
+            again = 1;
+            state = begins;
+            round = round - 1;
+            continue;
+        }
+        if (live > starved) { left = left + live; }
+        again = 0;
     }
     for (var i = 0; i < MOST; i += 1) { xunlink(file_of(i)); }
     fmt_int(loud);

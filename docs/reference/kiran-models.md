@@ -90,6 +90,13 @@ kiran_model_unload(file);
 # than it has.
 const KIRAN_MODEL_MOST = 268435456;
 
+# How many bytes of JSON a model can have. Reading them takes up to 30 times as much memory for a moment. In a .gltf
+# file that is all of it, also shapes and pictures that are written into it; a .glb file has them behind its JSON.
+const KIRAN_MODEL_JSON_MOST = 33554432;
+
+# How many bones all skeletons that bend a model can have together. To pose so many takes some 30 ms.
+const KIRAN_MODEL_BONES_MOST = 8192;
+
 # Whether one can see through a surface: append-only.
 enum KiranSeeThrough {
     KIRAN_THROUGH_NOT = 0;
@@ -127,19 +134,24 @@ struct KiranModelSurface {
 # between `low` and `high`, before it is put there.
 #
 # When `skin` isn't -1 it is bent by the bones of that skeleton: `bent` has the same vertices as SrSkinnedVertex3Ds,
-# which name four bones each and how much of it each has. `reaches` has six f32s for each bone: between which corners
-# what it moves lies, and nothing when the first is larger than the fourth. Such a piece has no place of its own.
+# which name four bones each and how much of it each has. `reaches` has six f32s for each of _KIRAN_MODEL_DEEP bones,
+# between which corners what it moves lies, and nothing when the first is larger than the fourth; and behind these the
+# same for what none of them moves. `first` is the first of its bones among all that a KiranFigure has. Such a piece
+# has no place of its own.
 struct KiranPiece {
     vertices; vertex_count; indices; index_count; surface; place: f32[16]; low: f32[3]; high: f32[3];
-    skin; bent; reaches;
+    skin; bent; reaches; first;
 }
 
 # A model. `pictures` has two i64s for each: where its bytes are and how many, as a PNG or JPEG file has them.
 # `skeletons` has SrSkeletons and `clips` SrAnimationClips, whose joints are those of the first skeleton. `above` has
 # for each skeleton a list with a matrix for each bone: that of what it all hangs on which is no bone.
+#
+# `posed` are the `posed_count` skeletons that bend some piece, two i64s for each: its number, and which of a
+# KiranFigure's bones is its first one. All of them have `bones` that can be moved.
 struct KiranModelFile {
-    limit: i64[7]; pieces; piece_count; surfaces; surface_count; pictures; picture_count;
-    skeletons; skeleton_count; clips; clip_count; above;
+    limit: i64[8]; pieces; piece_count; surfaces; surface_count; pictures; picture_count;
+    skeletons; skeleton_count; clips; clip_count; above; posed; posed_count; bones;
 }
 
 # Piece i of a model.
@@ -179,9 +191,9 @@ var bones = kiran_figure_bones(f, 0);                 # the matrices that bend p
 ```
 
 ```cyrius
-# Somebody with a pose. `one` and `other` have the bones of the first skeleton as two movements have them. `places`
-# has a matrix for each bone of each skeleton, and `firsts` which is the first of each.
-struct KiranFigure { model: *KiranModelFile; one; other; places; firsts; }
+# Somebody with a pose. `one` and `other` have the bones of the first skeleton as two movements have them, if it bends
+# something, and `places` has a matrix for each bone of the skeletons that do, one skeleton after the other.
+struct KiranFigure { model: *KiranModelFile; one; other; places; }
 
 # Gives it back. The model stays, or may be gone already.
 fn kiran_figure_drop(f: *KiranFigure): i64
@@ -224,17 +236,34 @@ var id = kiran_shelf_picture(s, str_from("coin.png"), &err)?;
 #
 # One that bones bend also has its vertices in `bent`, as SrSkinnedVertex3Ds. Somebody who has such a shape in a pose of
 # their own has a number of their own, whose `of` is that of the shape, and 0 for all others: `joints` has the
-# matrices of their `joint_count` bones, 16 f32s each, `version` the number of that pose (kiran_shelf_pose), and the
-# rest is as for the shape.
+# matrices of their `joint_count` bones, 16 f32s each, `pose` the number of that pose (kiran_shelf_pose), and the rest
+# is as for the shape.
 struct KiranShelfMesh {
     vertices; vertex_count; indices; index_count; version; low: f32[3]; high: f32[3]; bent; of; joints; joint_count;
+    pose;
+}
+
+# Why a picture can't be seen, append-only.
+enum KiranPictureWhy {
+    # It can, or has no bytes.
+    _KIRAN_PICTURE_RIGHT = 0;
+    # It is of no kind that can be read.
+    _KIRAN_PICTURE_UNKNOWN = 1;
+    _KIRAN_PICTURE_BROKEN = 2;
+    # It is too large, or the others have taken all that there is.
+    _KIRAN_PICTURE_NO_ROOM = 3;
+    # The graphics card doesn't take it.
+    _KIRAN_PICTURE_NO_CARD = 4;
 }
 
 # A picture: its pixels, `width` times `height`, each as red, green, blue and how solid it is in a byte, line by line
-# from above. `path` is its file, or 0 for one that came with a model. For one that can't be read `pixels` is 0. When
-# `through` is 1 there are some that aren't quite solid. Each time that its number has gone to another picture
-# `version` is one more. `own` is where its pixels are when they are the shelf's own.
-struct KiranShelfPicture { path: Str; pixels; width; height; image; through; version; own; }
+# from above. `path` is its file, or 0 for one that came with a model, and `model` that of the model, or 0. For one that
+# can't be read `pixels` is 0, and `why` says why nobody sees it. When `through` is 1 there are some that aren't quite
+# solid. Each time that its number has gone to another picture `version` is one more. `own` is where its pixels are
+# when they are the shelf's own.
+struct KiranShelfPicture {
+    path: Str; pixels; width; height; image; through; version; own; why: KiranPictureWhy; model: Str;
+}
 
 # A picture as filters have made it: of which one, by what list of filters, a KiranFilterSaid for each of `many`, its
 # number, and in which frame it was asked for last.
@@ -251,7 +280,11 @@ struct KiranShelfSurface {
 # its surfaces.
 struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
 
-# All of them. `meshes`, `pictures` and `models` are vecs of these, and `surfaces` those that stay, behind which there
+# All of them. To set: how many bytes the pixels of all pictures together can have, `pictures_most`, and all that comes
+# out of models, `models_most`. They are KIRAN_SHELF_MOST each at first, and what is there takes `picture_bytes` and
+# `model_bytes`. What there is no room for isn't seen.
+#
+# `meshes`, `pictures` and `models` are vecs of these, and `surfaces` those that stay, behind which there
 # are those of a frame: `fixed` says how many stay. `simple` are the simple shapes as models. A resource.
 #
 # `places` finds the surfaces of a frame by what they are: `place_room` numbers, each with the frame that it is of,
@@ -259,14 +292,20 @@ struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
 #
 # `filter` is a function of the bundle for filters, or 0: for a world, the shelf, an entity and the number of its
 # picture it returns the number of the one to show, or 0 with the error (kiran_images_start). `changed` is a vec of
-# what came out of that, and `changed_bytes` how much memory that takes.
+# what came out of that, and `changed_bytes` how much memory that takes, beside `picture_bytes`. `told` is 1 once the
+# log has said that there is no room for more of it.
 struct KiranShelf {
-    meshes; pictures; models; surfaces; surface_count; surface_room; fixed; simple: i64[5]; free;
+    pictures_most; models_most; picture_bytes; model_bytes; told; meshes; pictures; models; surfaces; surface_count;
+    surface_room; fixed; simple: i64[5]; free;
     places; place_room; round; filter; changed; changed_bytes; poses;
 }
 
 # A surface without any picture: white, no metal, half rough, and solid.
 fn kiran_shelf_surface_init(s: *KiranShelfSurface): i64
+
+# How many bytes all pictures of a shelf can have at first, and all of its models: 1 GB. That is as much as 64 pictures
+# of 2,048 times 2,048.
+const KIRAN_SHELF_MOST = 1073741824;
 
 # An empty one. Returns 1, or 0 without memory.
 fn kiran_shelf_init(s: *KiranShelf): i64

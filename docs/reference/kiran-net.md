@@ -621,30 +621,40 @@ struct KiranNetPiece { packet; sent; tries; len; last; }
 #
 # `ready` is the tick up to which it is known here what they have done, and `done` the one up to which the game has
 # taken it: all of it once it has read as often as `waits_for` says. `ends` is a KIRAN_NET_END_* once they have to go,
-# and `told_at` when something was last said about them. The rest is net_share.cyr's.
+# `told_at` when something was last said about them, and `refused` how many messages weren't taken since.
+#
+# `known` is 1 once a packet with data has come from them, and all others know that they are here. `anew` is when they
+# have come in place of one from the same address and port, or 0. `took` is how many of their pieces were read in this
+# step, and `logged` whether the log says that they have come. The rest is net_share.cyr's.
 struct KiranPeer {
     whom; id; nonce; name: Str; heard; said;
     number; times: i64[_KIRAN_SENT]; arrived: u8[_KIRAN_SENT]; top; got; bits; got_at; owes; trip; swing;
     pieces: *i64; room; first; begun; next; waits;
     in_next; slots: i64[_KIRAN_PIECES]; note; note_len; note_room; whole;
-    ready; done; waits_for; ends; told_at;
+    ready; done; waits_for; ends; told_at; refused; known; anew; took; logged;
     greeted; shown; shown_room; cursor; round; area: *KiranInterestArea;
 }
 
 # The connection of this machine. `most` is how many can come, and `every` the time between two rounds of places,
-# whose next one is at `next_round`. A server has a `hidden` number for its proofs. A client has asked with `nonce`
-# since `began`, last at `asked`, and has `proof` from the server at `whom`. `clock` compares its clock with the
-# server's. The rest is net_share.cyr's.
+# whose next one is at `next_round`. A server has a `hidden` number for its proofs, and in `used` those of this minute,
+# `minute`, and of the last one with which somebody has come: two maps, or 0. `came` have come since `second`, and
+# `hellos` were looked at in this step. `lines` are the last addresses that the log had a line about, each at the time
+# in `line_at`.
+#
+# A client has asked with `nonce` since `began`, last at `asked`, and has `proof` from the server at `whom`. `clock`
+# compares its clock with the server's. The rest is net_share.cyr's.
 struct KiranNetLine {
     wire: dyn KiranWire; open; status: KiranNetStatus; reason: KiranNetEnd; peers; most; every; next_round;
-    hidden: i64[2]; whom; nonce; proof; began; asked; clock: KiranClockSync; now;
+    hidden: i64[2]; used: i64[2]; minute; second; came; hellos;
+    lines: i64[_KIRAN_LINES]; line_at: i64[_KIRAN_LINES]; line_next;
+    whom; nonce; proof; began; asked; clock: KiranClockSync; now;
     table; table_room; ids; count; ids_room; looks; guests; list; hangs; near: f32;
     taken: u8[1504]; packet: u8[1200];
 }
 
 # Lets others come, on this port of this machine. It is the server: its world is the true one. A machine that has no
-# name yet, by kiran_net_start, is called "server". `Err` when the port is taken, or without memory; then it has no
-# connection.
+# name yet, by kiran_net_start, is called "server". `Err` when the port is taken, for a name that kiran_net_start
+# wouldn't take, or without memory; then it has no connection.
 fn kiran_net_listen(w: *KiranWorld, port, err: *KiranError): Result
 
 # The same over any other way for packets, which is taken over in any case.
@@ -652,7 +662,7 @@ fn kiran_net_listen_over(w: *KiranWorld, wire: dyn KiranWire, err: *KiranError):
 
 # Connects with the machine that listens there. A machine that has no name yet is called "player", and one whose name
 # somebody has already gets a number behind it. This returns at once: kiran_net_status says what comes of it. `Err`
-# when there is no such machine, or without memory.
+# when there is no such machine, for a name that kiran_net_start wouldn't take, or without memory.
 fn kiran_net_connect(w: *KiranWorld, host: cstring, port, err: *KiranError): Result
 
 # The same over any other way for packets, which is taken over in any case, to whom it knows as `whom`.
@@ -739,14 +749,16 @@ struct KiranShown { entity; version; piece; packet; sent; done; position: HVec3f
 # Somebody whom the server has told of. `state` is where they are there, by packet `number`, and whose they are,
 # `scale` how large, and `way` how they hang: on nobody, on the shared one `above`, or on somebody else. `local` is
 # who it is here, or KIRAN_ENTITY_NONE, and `built` whether they are here only because of the server. `unready` is 1
-# while something about them couldn't be done, for want of memory or of whom they hang on.
+# while something about them couldn't be done, for want of memory or of whom they hang on. `placed` and `sized` are 0
+# as long as the server has said no place and no size that are numbers.
 struct KiranGuest {
-    state: KiranEntityState; number; scale: HVec3f; placed; way; above; key; prefab: Str; local; built; mine; unready;
+    state: KiranEntityState; number; scale: HVec3f; placed; sized; way; above; key; prefab: Str; local; built; mine;
+    unready;
 }
 
 # Gives a world this machine, by its name and what it is, and lets levels say who is `shared` from then on. So it
 # comes before any level is spawned. If the world has one, its connection ends, and it has another name. `Ok`, or
-# `Err` without memory.
+# `Err` for a name that is longer than 256 bytes or no UTF-8, or without memory; then all is as it was.
 fn kiran_net_start(w: *KiranWorld, node_id: Str, role, err: *KiranError): Result
 
 # Lets all machines see an entity from now on. `prefab` is what the others build it from, one of those that
@@ -772,7 +784,8 @@ fn kiran_net_prefabs(w: *KiranWorld, s: *KiranSceneDef): i64
 fn kiran_net_when_new(w: *KiranWorld, call): i64
 
 # How many metres somebody whom a player steers may be off from where the server has them before they are put right: 1
-# cm when nothing is said. Once they stand, they are put right in any case.
+# cm when nothing is said, and each new connection begins with that again. Once they stand, they are put right in any
+# case. Returns 0 without a connection, and for a distance that is below 0 or no number.
 fn kiran_net_set_near(w: *KiranWorld, metres: f32): i64
 
 # Tells somebody only of the places in an area, or of all for 0: who is outside stays there as they saw them last. On

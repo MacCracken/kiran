@@ -193,8 +193,18 @@ fn kiran_world_new(err: *KiranError): Result {
 }
 
 # Gives a world back with all that is in it. 0 is no world, and nothing is done.
+#
+# The first to end is its KiranJobs, so that every job that was submitted still finds all of the world. A pool that lies
+# in a struct of the game's own has to be dropped before this. As a job can't wait for its own pool, nothing is done
+# either when one of them calls this for the world that has the pool.
 fn kiran_world_free(w: *KiranWorld): i64 {
     if (w == 0) { return 0; }
+    if (_kiran_jobs_end(w) == 0) { return 0; }
+    # Then goes what the values own, while all else is still there, and last of all the memory.
+    var resources: *KiranStores = _kiran_world_resources(w);
+    resources.closed = 1;
+    _kiran_stores_close(_kiran_world_components(w));
+    _kiran_stores_close(resources);
     _kiran_stores_free(_kiran_world_components(w));
     _kiran_stores_free(_kiran_world_resources(w));
     kiran_entities_drop(_kiran_world_entities(w));

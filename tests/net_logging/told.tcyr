@@ -50,11 +50,35 @@ fn main() {
     if (kiran_net_message_who(&m, KIRAN_NET_LEAVE, str_from("home")) == 1) { kiran_net_send(state_of(a), &m); }
     steps(net, s, a, 0, 0, 10);
     assert_eq(told, 2, "and once more later");
+    # The same for messages that are read well, and are beyond a limit.
+    steps(net, s, a, 0, 0, 60);
+    hush();
+    var topic: u8[300];
+    memset(&topic, 97, 299);
+    store8(&topic + 299, 0);
+    for (var i = 0; i < 50; i += 1) {
+        if (kiran_net_message_event(&m, str_from("anna"), str_from(&topic), KIRAN_ENTITY_NONE, str_from("")) == 1) {
+            kiran_net_send(state_of(a), &m);
+        }
+        step(net, s, a, 0, 0);
+    }
+    assert_streq(&lines, "something from another machine is refused why=a topic above 256 bytes from=anna\n",
+      "50 of them with too long a topic are told once as well");
     hush();
     kiran_net_dismiss(state_of(s), str_from("anna"));
     steps(net, s, a, 0, 0, 5);
     assert_streq(&lines, "somebody has gone name=anna why=sent away\nthe connection is over why=sent away\n",
       "who goes, and why");
+    hush();
+    # Somebody who comes and goes ten times in a second and a half.
+    for (var i = 0; i < 10; i += 1) {
+        var u, x = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+        steps(net, s, a, 0, 0, 7);
+        kiran_net_close(a);
+        steps(net, s, 0, 0, 0, 2);
+    }
+    assert_streq(&lines, "somebody has come name=anna\nsomebody has gone name=anna why=closed\n"
+      + "somebody has come name=anna\nsomebody has gone name=anna why=closed\n", "is told of once in a second");
     hush();
 
     # Places that are no numbers, and a clock that goes backwards.

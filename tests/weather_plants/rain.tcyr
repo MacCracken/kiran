@@ -73,10 +73,21 @@ fn test_growth() {
     kiran_world_free(_kiran_as<KiranWorld>(w));
 }
 
+# Plants that hang on each other, and are as large as they have grown: so each stands nearer to the next, and all of
+# them in the rain.
+fn test_chain() {
+    test_group("a long chain");
+    var i = spawns_chain("[[entities]]\nname = \"Rain\"\nclimate = { condition = \"rain\", falls = 3, reach = 1000 }\n",
+      "plant = { species = \"grass\", water = 0.1 }", 2000);
+    assert(i == 1 && hours(0.0, 1) == 1 && hours(10.0, 5) == 1, "2,000 plants");
+    assert(plant(i).soil_water > 0.29 && plant(i + 1999).soil_water > 0.29, "are watered");
+}
+
 # Calls all of them.
 fn main(): i64 {
     levels_begin();
     test_rain();
+    test_chain();
     test_growth();
     kiran_world_free(world);
     return assert_summary();

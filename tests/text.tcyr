@@ -1,0 +1,79 @@
+# text.tcyr — text of a limited length: how it is cut, and what others have written made plain for whoever reads it.
+
+var room: u8[64];
+var kept: i64[4];                                          # a KiranText
+
+# The text.
+fn text(): *KiranText { return &kept; }
+# Begins it in so many bytes, with others behind them that nobody may touch.
+fn begin(bytes): i64 {
+    memset(&room, 35, 64);
+    return _kiran_text_begin(text(), &room, bytes);
+}
+# Whether it is this by now, with its length, its NUL, and nothing behind it.
+fn is(want: cstring): i64 {
+    if (streq(&room, want) == 0) { println(&room); }
+    return streq(&room, want) == 1 && text().len == strlen(want) && load8(&room + text().room) == 35;
+}
+# Whether the n bytes at p are this for a person.
+fn plain(p, n, want: cstring): i64 {
+    begin(60);
+    _kiran_text_plain(text(), p, n);
+    return is(want);
+}
+
+# How a text is put together and cut.
+fn test_cut() {
+    test_group("a text and its end");
+    begin(12);
+    _kiran_text_cstr(text(), "door ");
+    _kiran_text_int(text(), -7);
+    assert(is("door -7") == 1 && text().cut == 0, "a word and a number");
+    _kiran_text_entity(text(), kiran_entity(3, 1));
+    assert(is("door -73v1") == 1, "an entity");
+    _kiran_text_cstr(text(), "xy");
+    assert(is("door -73…") == 1 && text().cut == 1, "what doesn't fit is marked");
+    _kiran_text_cstr(text(), "z");
+    assert(is("door -73…") == 1, "and nothing comes behind that");
+    begin(8);
+    _kiran_text_cstr(text(), "abcéfgh");
+    assert(is("abc…") == 1, "no letter is split");
+}
+
+# What a person gets to read.
+fn test_plain() {
+    test_group("for a person");
+    assert(plain("a door", 6, "a door") == 1, "plain words");
+    assert(plain("", 0, "") == 1, "or none");
+    assert(plain("caf\xc3\xa9 \xe2\x80\xa6 \xf0\x9f\x9a\xaa", 14, "caf\xc3\xa9 \xe2\x80\xa6 \xf0\x9f\x9a\xaa") == 1,
+      "letters of all kinds stay");
+    assert(plain("a\nb\r\n\tc", 7, "a_b___c") == 1, "a line break");
+    assert(plain("\x1b[2Jx\x7f", 6, "_[2Jx_") == 1, "an order for a terminal");
+    assert(plain("a\0b", 3, "a_b") == 1, "a 0");
+    assert(plain("a\xc2\x9b2Jb", 6, "a_2Jb") == 1, "the same order in two bytes is one sign");
+    assert(plain("\xc2\x80\xc2\x85\xc2\x9f", 6, "___") == 1, "from the first of its kind to the last");
+    assert(plain("\xc2\xa0\xc2\xbf\xc3\x9b", 6, "\xc2\xa0\xc2\xbf\xc3\x9b") == 1, "and none of those behind them");
+    assert(plain("a\xc2", 2, "a\xc2") == 1, "half a letter at the end is nobody's order");
+    begin(10);
+    _kiran_text_cstr(text(), "\n");
+    _kiran_text_plain(text(), "a\nbcdefgh\n", 10);
+    assert(is("\na_bcd…") == 1, "what is there stays, and too much is cut");
+    begin(6);
+    _kiran_text_plain(text(), "abcde\n", 6);
+    assert(is("ab…") == 1, "a sign for which there is no place as well");
+    begin(6);
+    _kiran_text_plain(text(), "abcd\n", 5);
+    assert(is("abcd_") == 1, "and none that has one");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    test_cut();
+    test_plain();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

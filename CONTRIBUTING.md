@@ -39,6 +39,7 @@ It checks the lock, format, line length and comments, the documents (links, name
 - A repair needs a test that fails without it
 - A test that ports Rust tests names them in its comment, `# rust src/world.rs: clock_tick, clock_zero_dt`. So does a function in `src/` that ports a public item, `# rust src/world.rs: GameClock::tick`. `scripts/ledger.py --open 2.4` lists what a phase still has to port, and `scripts/ledger.py` writes the ledger
 - A fuzzer ends with `assert_summary()` or `poison_sweep()`: without one a write past its last block goes unseen
+- `cyrius fuzz` always begins with the same number. `scripts/fuzz_more.py 5` lets every fuzzer begin with five others, and `scripts/fuzz_more.py 5 strangers` only one; a failure names its number, and `--from` begins with that again
 
 ## Pull requests
 

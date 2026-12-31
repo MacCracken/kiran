@@ -65,14 +65,48 @@ struct KiranClimate {
 #
 # The rest is kiran's: `rows` has `count` KiranClimates with room for `room`, the widest first. `chance` is a generator
 # of hisab's. `thunder` is called for each lightning, `fn(world, entity, far)`, and `along` after each run, `fn(world:
-# *KiranWorld, err: *KiranError)`; `carried` says whether wings carry a body, `fn(world, entity)`.
+# *KiranWorld, err: *KiranError)`; `carried` says whether wings carry a body, `fn(world, entity)`. `above` is on whom
+# those hang who ask how the weather is around them, while there are many: _kiran_climates_keep, `keeps` times by now.
 struct KiranClimates {
     seen: KiranWorldSeen; changes_in: f64; follows: bool; lightning: f64; rows; count; room; chance: i64[2]; thunder;
-    along: i64[2]; carried;
+    along: i64[2]; carried; above: KiranAboves; keeps;
+}
+
+# On whom those hang who ask.
+#inline
+fn _kiran_climates_aboves(c: *KiranClimates): *KiranAboves {
+    var p = c;
+    return p + offsetof(KiranClimates, above);
+}
+# The same for _kiran_where, or 0 while only one asks.
+#must_use
+fn _kiran_climates_above(c: *KiranClimates): *KiranAboves {
+    if (c.keeps > 0) { return _kiran_climates_aboves(c); }
+    var p = 0;
+    return p;
+}
+# Says that many are going to ask how the weather is around them, and nobody moves meanwhile; or for 0 that this is
+# over.
+fn _kiran_climates_keep(c: *KiranClimates, on): i64 {
+    if (on == 1) {
+        c.keeps = c.keeps + 1;
+        return c.keeps;
+    }
+    c.keeps = c.keeps - 1;
+    if (c.keeps == 0) { _kiran_aboves_free(_kiran_climates_aboves(c)); }
+    return c.keeps;
+}
+# The same for the bundles that warm things and carry wings.
+fn _kiran_weather_keeps(w: *KiranWorld, on): i64 {
+    var c: *KiranClimates = kiran_resource_mut<KiranClimates>(w);
+    if (c == 0) { return 0; }
+    return _kiran_climates_keep(c, on);
 }
 
 # Gives its memory back.
 fn _kiran_climates_drop(c: *KiranClimates): i64 {
+    c.keeps = 0;
+    _kiran_aboves_free(_kiran_climates_aboves(c));
     if (c.rows != 0) { fl_free(c.rows); }
     c.rows = 0;
     return 0;
@@ -365,7 +399,7 @@ fn _kiran_climates_mix(c: *KiranClimates, k, base: f64, r: *KiranWide): i64 {
 fn _kiran_climates_number(w: *KiranWorld, c: *KiranClimates, entity, k, base: f64): f64 {
     var at: f64[9];
     var r: KiranWide;
-    _kiran_climates_look(c, &at, _kiran_where(w, entity, &at, 0));
+    _kiran_climates_look(c, &at, _kiran_where(w, _kiran_climates_above(c), entity, &at, 0));
     _kiran_climates_mix(c, k, base, &r);
     return _kiran_wide_f64(&r);
 }
@@ -407,7 +441,7 @@ fn kiran_weather_around(w: *KiranWorld, entity, out: *KiranWeather): i64 {
     var c: *KiranClimates = kiran_resource_mut<KiranClimates>(w);
     if (c == 0) { return 0; }
     var at: f64[9];
-    _kiran_climates_look(c, &at, _kiran_where(w, entity, &at, 0));
+    _kiran_climates_look(c, &at, _kiran_where(w, _kiran_climates_above(c), entity, &at, 0));
     _kiran_climates_say(c, out);
     return 1;
 }
@@ -495,6 +529,7 @@ fn kiran_weather_run(w: *KiranWorld, dt: f64, err: *KiranError): Result {
     _kiran_season_now(w, &s);
     _kiran_season_warmth(&s);
     c.count = 0;
+    _kiran_climates_keep(c, 1);
     var failed = 0;
     var q: KiranQuery;
     kiran_query<KiranWeatherZone>(w, &q);
@@ -509,7 +544,7 @@ fn kiran_weather_run(w: *KiranWorld, dt: f64, err: *KiranError): Result {
         row.entity = q.entity;
         if (z.reach > 0.0 && z.reach < F64_INFINITY) { row.reach = z.reach; }
         var at = &row;
-        row.placed = _kiran_where(w, q.entity, at + offsetof(KiranClimate, at), 0);
+        row.placed = _kiran_where(w, _kiran_climates_above(c), q.entity, at + offsetof(KiranClimate, at), 0);
         var told = KiranWeatherChanged { q.entity, z.shown, z.condition };
         var t = Ok;
         var v = 0;
@@ -530,6 +565,7 @@ fn kiran_weather_run(w: *KiranWorld, dt: f64, err: *KiranError): Result {
         var code = callptr(c.along[k], w, err);
         if (code != 0) { failed = code; }
     }
+    _kiran_climates_keep(c, 0);
     if (failed != 0) { return Err(failed); }
     return Ok(c.count);
 }

@@ -15,8 +15,9 @@ kiran_audio_read_files(world, &err)?;
 ```
 
 A file is read whole, when it is first heard or before that with kiran_audio_load, and then stays: a minute in
-stereo takes 23 MB at 48,000 frames a second. Its path has to stay in the working directory, as that of every asset
-(kiran_asset_path_check).
+stereo takes 23 MB at 48,000 frames a second. One at another rate than the engine's is brought to that while it is
+heard, or by kiran_audio_load all at once, and takes twice as much besides until all of it was. Its path has to stay
+in the working directory, as that of every asset (kiran_asset_path_check).
 
 ```cyrius
 # Lets the sounds of a world come from files from now on. `Err` without kiran_audio_start.

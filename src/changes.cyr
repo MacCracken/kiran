@@ -46,6 +46,8 @@ impl KiranComponent for KiranChanges {
 
 # The marks of the entity's slot for the type, made if need be: `Ok` with a *KiranChange, or `Err`.
 fn _kiran_changes_need(c: *KiranChanges, entity, name: cstring, err: *KiranError): Result {
+    # That is the last slot there could be, and all before it would be made for it.
+    if (entity == KIRAN_ENTITY_NONE) { return _kiran_fail_entity(err, KIRAN_ERR_ENTITY_NOT_FOUND, entity); }
     var k: *KiranStores = _kiran_changes_marks(c);
     var s: *KiranStore = _kiran_store(_kiran_stores_need(k, name, sizeof(KiranChange), 0, err)?);
     var p = _kiran_store_get(s, kiran_entity_index(entity));
@@ -77,14 +79,14 @@ fn _kiran_changes_mark(c: *KiranChanges, entity, name: cstring, tick, added, err
     return Ok(entity);
 }
 
-# Marks the entity's T as changed in this step. `Err` without memory.
+# Marks the entity's T as changed in this step. `Err` without memory, or for KIRAN_ENTITY_NONE.
 # rust src/world.rs: ChangeTracker::mark_changed
 fn kiran_mark_changed<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
     var t: *T = _kiran_as<T>(0);
     return _kiran_changes_mark(c, entity, t.component_name(), tick, 0, err);
 }
 
-# Marks it as added in this step.
+# Marks it as added in this step. `Err` as for the one above.
 # rust src/world.rs: ChangeTracker::mark_added
 fn kiran_mark_added<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
     var t: *T = _kiran_as<T>(0);

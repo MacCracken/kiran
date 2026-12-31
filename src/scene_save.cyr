@@ -138,6 +138,8 @@ fn _kiran_save_one(c: *KiranSaving, entity, up: *KiranEntityDef): *KiranEntityDe
     for (var part = 0; part < _KIRAN_SCENE_PARTS; part += 1) {
         if (_kiran_save_part(c, entity, d, part) == 0) { return none; }
     }
+    word = KIRAN_SCENE_FILTERS - _KIRAN_SCENE_WORD;
+    if (o != 0) { _kiran_filters_keep(_kiran_word_def(d.words[word]), _kiran_word_def(o.words[word])); }
     return d;
 }
 
@@ -207,8 +209,8 @@ fn _kiran_scene_save(al, w: *KiranWorld, entities, name: Str, format, a, err: *K
 
 # Writes the entities of the vec `entities`, and all that hangs on them, as a scene called `name`. `Ok` with the text,
 # a Str in the memory of `a`; `Err` without memory, or when the format can't say it: TOML only goes
-# KIRAN_SCENE_TOML_LEVELS levels deep. Who hangs on somebody else of the list is written once, there, and who is gone
-# is left out.
+# KIRAN_SCENE_TOML_LEVELS levels deep. It is also `Err` when nobody could load the text again, see kiran_scene_write.
+# Who hangs on somebody else of the list is written once, there, and who is gone is left out.
 # rust src/scene.rs: save_scene
 fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);

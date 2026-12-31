@@ -4,8 +4,14 @@
 #     kiran_audio_start(world, 48000, &err)?;
 #     kiran_media_start(world, &err)?;
 #
-# Of a film (film_sound.cyr) only the packets are read that the next block of sound needs. Every other file is a sound
-# and is read whole, as sound_files.cyr does it.
+# Of a film (film_sound.cyr) only the packets are read that the next block of sound needs, and its file is only open
+# while it is heard. Every other file is a sound and is read whole, as sound_files.cyr does it; one at another rate than
+# the engine's is brought to that as it is heard.
+
+# How many films of a world are heard at a time: those whose entities come first, of those that are near and loud
+# enough. The time of all others goes on in silence, until there is a place for them. With so many of them, the sound
+# of a second takes nearly half a second to make.
+const KIRAN_FILMS_MOST = 32;
 
 # A film that is played, `total` frames at `rate` frames a second long. `file` is the film, or 0 when it is a sound
 # that the engine has whole. The engine has played `played` of its own frames, from frame `start` of the film on.
@@ -255,7 +261,7 @@ fn _kiran_film_open(a: *KiranAudio, source: Str, err: *KiranError): Result {
         f.length = _kiran_film_share(f.total, 1, 0, 0, f.rate, 1);
         return Ok(f);
     }
-    var t, v = kiran_audio_load(a, source, err);
+    var t, v = _kiran_audio_fetch(a, source, err);
     f.total = v;
     f.rate = a.sample_rate;
     f.length = _kiran_film_share(f.total, 1, 0, 0, f.rate, 1);
@@ -334,7 +340,9 @@ fn _kiran_film_begin(a: *KiranAudio, v: *KiranVoice, s: *KiranMediaSource, leapt
 # Adds the films of a world to a block, and lets their time move on by it.
 fn _kiran_films_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *KiranMixBusVolumes, k: *i64): i64 {
     var q: KiranQuery;
+    var many: i64[1];                                      # how many are heard
     var master: f64 = f32_to(a.master_volume) * f32_to(kiran_bus_effective(buses, KIRAN_BUS_MASTER));
+    many[0] = 0;
     kiran_query<KiranMediaSource>(w, &q);
     while (kiran_query_next(&q) == 1) {
         var s: *KiranMediaSource = kiran_query_get<KiranMediaSource>(&q);
@@ -364,10 +372,12 @@ fn _kiran_films_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *Ki
         }
         if (goes == 0 && v.left == 0.0 && v.right == 0.0) {
             # Held, and silent by now.
+            var held: *KiranFilm = _kiran_film(v.work);
+            if (held.file != 0) { _kiran_film_file_rest(held.file); }
             k[0] = k[0] + 1;
             continue;
         }
-        if (_kiran_film_block(w, a, ears, v, s, master, goes) == 1) {
+        if (_kiran_film_block(w, a, ears, v, s, master, goes, &many) == 1) {
             k[0] = k[0] + 1;
             continue;
         }
@@ -378,9 +388,27 @@ fn _kiran_films_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *Ki
     }
     return 0;
 }
-# One film of them. Returns 1, or 0 when it is at its end.
+# Finds out whether there is a place for a film among those that are heard, `many` so far, which is to go over to the
+# volumes at `to`: without one these are 0. Its file is open from then on, or closed when it is silent. Returns 1, or 0
+# for a film that is silent.
+fn _kiran_film_place(f: *KiranFilm, v: *KiranVoice, to: *f64, many: *i64): i64 {
+    if (f.file.packets > 0 && (to[0] != 0.0 || to[1] != 0.0)) {
+        many[0] = many[0] + 1;
+        if (many[0] > KIRAN_FILMS_MOST) {
+            to[0] = 0.0;
+            to[1] = 0.0;
+        }
+    }
+    if (f.file.packets == 0 || (to[0] == 0.0 && to[1] == 0.0 && v.left == 0.0 && v.right == 0.0)) {
+        _kiran_film_file_rest(f.file);
+        return 0;
+    }
+    _kiran_film_file_wake(f.file, f.source);
+    return 1;
+}
+# One film of them, of which `many` have been heard before it. Returns 1, or 0 when it is at its end.
 fn _kiran_film_block(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *KiranVoice, s: *KiranMediaSource,
-  master: f64, goes): i64 {
+  master: f64, goes, many: *i64): i64 {
     var f: *KiranFilm = _kiran_film(v.work);
     var to: f64[2];
     to[0] = 0.0;
@@ -397,7 +425,10 @@ fn _kiran_film_block(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *Kiran
         f.looping = s.looping;
         if (f.file != 0) { _kiran_film_leap(f, a.sample_rate, f.played); }
     }
-    if (f.file == 0) { v.looping = s.looping; } else { v.data.frames = _kiran_film_end(f, a.sample_rate); }
+    if (f.file == 0) { v.looping = s.looping; } else {
+        v.data.frames = _kiran_film_end(f, a.sample_rate);
+        _kiran_film_place(f, v, &to, many);
+    }
     if (f.file == 0 || f.file.packets > 0) { _kiran_voice_mix(a, v, to[0], to[1]); }
     f.played = f.played + a.buffer_size;
     f.at = _kiran_film_position(f, a.sample_rate);

@@ -24,6 +24,8 @@ for (var i = 0; i < many; i += 1) {
 }
 ```
 
+A `KIRAN_NET_JOIN` comes with a player's first data, a moment after their machine is connected, and before anything that they say. From one address somebody can come anew once in a second.
+
 `m.who` says from whom a message is, and that is looked at: a player can't speak for another one. For a figure that a player steers, `kiran_net_give(world, figure, m.who, &err)`.
 
 ## A player
@@ -42,7 +44,7 @@ if (kiran_net_is_mine(world, figure) == 1) {
 kiran_net_step(world, dt, &err)?;
 ```
 
-`kiran_net_status(n)` says whether the server has answered, and `kiran_net_reason(n)` why it is over. A name that somebody has already gets a number: `n.node_id` is what they are called.
+`kiran_net_status(n)` says whether the server has answered, and `kiran_net_reason(n)` why it is over. A name that somebody has already gets a number: `n.node_id` is what they are called. A name is UTF-8 and has 256 bytes at the most, or `kiran_net_start` says `Err`.
 
 An input goes with the tick that this machine is at. Send one in each frame in which the player does something, and move by whole steps: then what is foretold here is what the server works out, and nobody is ever put right.
 

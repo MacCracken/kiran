@@ -152,8 +152,8 @@ the folder that the program runs in. Reading, links and folders are the stdlib's
 # to lie in there. A file that isn't there yet is judged by the folder above it. Where that can't be told, the answer
 # is no.
 #
-# On Windows a path that begins with two slashes, and so with the name of another machine, is refused without asking
-# that one anything, even when the working directory lies there.
+# On Windows a path that begins with two slashes, or with `\??\`, and so may name another machine, is refused without
+# asking that one anything, even when the working directory lies there.
 #
 # This is so at the moment of the call: ask again before reading.
 fn kiran_asset_path_check(path: Str, err: *KiranError): Result
@@ -176,8 +176,15 @@ What is asked for a value answers 1 when it is there, 0 when it is not, and -1 w
 # In a TOML file the things lie in lists, `[[entities]]` with `[[entities.children]]` in them. `list` is then the
 # name of the outer list and `trail` a vec with the place in each list down to the thing that is read. For CYML
 # `list` is "" and the trail empty. They only serve to find a line. All memory comes from `al`.
+#
+# What was found is kept, or a file with many things would be gone through from its beginning for each of them. `seen`
+# is a vec with two words for each list of the trail: which thing of it was looked for last, or -1, and the line behind
+# its `[[..]]`, or 0 when there is none. `parts` has two for each table of the thing that is read with a line of its
+# own, `[entities.physics]`: where its name begins, and the line behind it. They are looked for once somebody asks, and
+# `parted` is 1 then: it is 0 again for the next thing.
 struct KiranTable {
-    al; text; len; head; head_len; table; section: cstring; list: cstring; trail; code; err: *KiranError;
+    al; text; len; head; head_len; table; section: cstring; list: cstring; trail; seen; parts; parted; code;
+    err: *KiranError;
 }
 
 # A text that is being put together in the str_builder `sb`, through the Allocator `a`. `bad` is 1 once an
@@ -254,8 +261,9 @@ enum KiranScenePart {
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
 # those of all keys, one after the other; what the file doesn't give is 0.
 #
-# For `filters` the first text has a KiranFilterSaid for each, byte by byte, and the second the name of one that there
-# isn't, or 0. For `shared` the first number is 1 or 0.
+# For `filters` the first text has a KiranFilterSaid for each, byte by byte. The second is the name of the first one
+# that kiran doesn't know, or 0, and the third has all of those: a line for each, with how many of the known come before
+# it, a blank, and what the file says. For `shared` the first number is 1 or 0.
 struct KiranWordDef { has; texts: i64[_KIRAN_WORD_MOST]; numbers: f32[_KIRAN_WORD_MOST]; }
 
 # One of these keys: its name, how many numbers it has, or 0 for a text, whether it has to be there, and which of the
@@ -409,8 +417,12 @@ fn kiran_scene_load_file(path: cstring, err: *KiranError): Result
 
 # Writes the scene as a file of `format`. Returns `Ok` with a Str from the Allocator `a`, or `Err` with a code. What
 # is written loads again as the same scene: every number is written with the digits that give it back, and blanks
-# around a text are the only thing that CYML drops. An entity without an id gets one when CYML is written, and keeps
-# it.
+# around a text are the only thing that CYML drops. What couldn't be loaded again is an `Err`: more than
+# KIRAN_SCENE_BYTES_MOST bytes, or a text that is no UTF-8.
+#
+# CYML needs a name for everything, and each only once. An entity without an id gets one when it is written, and so
+# does a prefab that is called "", and they keep it. Of prefabs with one name only the first is written, which is the
+# one that counts.
 fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result
 ```
 
@@ -435,6 +447,7 @@ trait KiranComponent {
     fn component_name(self): cstring;
     # The address of a fn that gives back what a value owns, `fn bag_drop(b: *Bag): i64`, if it owns anything. It is
     # called when a value is replaced, removed or goes with its entity, and puts nothing into what the value was in.
+    # It may look at the world and despawn others, also while that is being freed; but nothing can be put in then.
     fn component_drop(self): i64 { return 0; }
 }
 
@@ -447,8 +460,8 @@ struct KiranStore { name: cstring; size; stride; drop; pages; count; room; chang
 # `list` is a vec of the stores in the order of their first value, and `by_name` finds them by the address of the name:
 # the same text in quotes is the same address wherever it stands in a program. Every access to a component looks one
 # up, so `near` remembers some that were found: in each of 16 places a store. It is one word and nothing beside it, so
-# that several threads may look types up at once.
-struct KiranStores { list; by_name; room; near: i64[16]; }
+# that several threads may look types up at once. Once they are `closed` nothing is put in any more.
+struct KiranStores { list; by_name; room; closed; near: i64[16]; }
 ```
 
 ## world
@@ -526,6 +539,10 @@ struct KiranWorld { entities: KiranEntities; components: KiranStores; resources:
 fn kiran_world_new(err: *KiranError): Result
 
 # Gives a world back with all that is in it. 0 is no world, and nothing is done.
+#
+# The first to end is its KiranJobs, so that every job that was submitted still finds all of the world. A pool that lies
+# in a struct of the game's own has to be dropped before this. As a job can't wait for its own pool, nothing is done
+# either when one of them calls this for the world that has the pool.
 fn kiran_world_free(w: *KiranWorld): i64
 
 # A new entity, with nothing on it. `Ok` with its id, or `Err` without memory.
@@ -729,10 +746,10 @@ fn kiran_changes_init(c: *KiranChanges): i64
 # Gives the memory back.
 fn kiran_changes_drop(c: *KiranChanges): i64
 
-# Marks the entity's T as changed in this step. `Err` without memory.
+# Marks the entity's T as changed in this step. `Err` without memory, or for KIRAN_ENTITY_NONE.
 fn kiran_mark_changed<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result
 
-# Marks it as added in this step.
+# Marks it as added in this step. `Err` as for the one above.
 fn kiran_mark_added<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result
 
 # Whether the entity's T was changed after step `since`.
@@ -916,8 +933,8 @@ struct KiranScheduled { it: dyn KiranSystem; own: KiranFnSystem; name: cstring; 
 struct KiranRule { next; before; }
 
 # The systems: `list` is a vec of the KiranScheduled in the order in which they were added, `order` one of the same in
-# the order in which they run, once `sorted` is 1.
-struct KiranScheduler { list; order; sorted; }
+# the order in which they run, once `sorted` is 1. While they are `running` that stays as it is.
+struct KiranScheduler { list; order; sorted; running; }
 
 # Begins without any. Returns 1, or 0 when there is no memory.
 fn kiran_scheduler_init(s: *KiranScheduler): i64
@@ -951,6 +968,7 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
 fn kiran_scheduler_count(s: *KiranScheduler): i64
 
 # The name of the one that runs as number i, the first one 0. 0 when there is none, or no memory to put them in order.
+# For a system that asks, while they run, this is their order in this step, with those behind it that were added since.
 fn kiran_scheduler_name(s: *KiranScheduler, i): cstring
 ```
 
@@ -1405,7 +1423,8 @@ struct KiranChildren { list; }
 # without memory. Then nothing has changed.
 fn kiran_set_parent(w: *KiranWorld, child, parent, err: *KiranError): Result
 
-# Lets `child` hang on nobody. Returns whether it hung on somebody.
+# Lets `child` hang on nobody, and takes it off the list of its parent, where the others keep their order. Returns
+# whether it hung on somebody.
 fn kiran_remove_parent(w: *KiranWorld, child): i64
 
 # Takes an entity out of the world with all that hangs on it, and off the list of its parent. kiran_despawn knows
@@ -1636,11 +1655,15 @@ and the sound, the body, the words and the place that it has there. By that a ch
 # the file, and `id` is 1, or else its name. `sound`, `physics` and the `words` are copies, or 0. `position`, `turn`
 # and `size` are where the file or its prefab puts it, how turned and how large, and `placed`, `turned` and `sized`
 # whether they give a place, a turn and a size.
+#
+# When whoever does something with one of these parts has failed (kiran_scene_handle), `missed` has a bit for it, by its
+# KIRAN_SCENE_*, and the part is still the one before. `late` is how a body should have been moved, see KiranSpawned.
 struct KiranSceneOrigin {
     root; parent; index; group;
     called: Str; id;
     sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS];
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3]; sized;
+    missed; late;
 }
 ```
 
@@ -1674,12 +1697,23 @@ them. Each tells the world what to do with its own, by kiran_scene_handle; until
 # for a body that is still the same, when the scene has it in another place now, turned otherwise or of another size,
 # or somebody whom it hangs on; and 3 when one of them is turned otherwise. `size` is how large the scene has it, 1
 # for as it is. When an entity goes because the scene has it no more, `def` says no more than its name, and it is
-# still there. `scene` is what the scene is called, or 0 then.
+# still there. `scene` is what the scene is called, or 0 then. `ways` is where bodies keep how those above them are seen
+# from the world, see KiranSpawnWays, or 0.
 struct KiranSpawned {
     entity; def: *KiranEntityDef;
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3];
-    before; moved; scene: Str;
+    before; moved; scene: Str; ways: *KiranSpawnWays;
 }
+
+# How entities are seen from the world that others of the scene hang on, for as long as it is being spawned or brought
+# in line, when nobody moves: a level can have a chain of thousands, and the way up to its top would be gone for each
+# of them. Whoever wants to know keeps it here (physics_scene.cyr). `by_entity` finds them by _kiran_key, or is 0 as
+# long as there are none, and `last` is the block that was added last.
+struct KiranSpawnWays { by_entity; last: *KiranSpawnWay; }
+
+# What such a block begins with: the one that was added before it, whose it is, and one of those who hang on that,
+# while they wait for it.
+struct KiranSpawnWay { before: *KiranSpawnWay; entity; below: *KiranSpawnWay; }
 
 # An entity that is saved. `def` is its entry, with all that the core knows of it. What is put into that comes from
 # the memory of `al`.
@@ -1747,6 +1781,16 @@ body_spot_2d.cyr or body_spot_3d.cyr.
 struct KiranBodySpot {
     g: f64[36]; area: f64[27]; most: f64[12]; area_most: f64[9]; mirrored: f64[3]; rounded;
 }
+
+# Somebody on whom others hang, and how it is seen from the world; without what that makes of areas. `before` is the one
+# that was added before it, and `below` who hangs on it and waits for it.
+struct KiranAbove { before: *KiranAbove; below: *KiranAbove; entity; state; spot: KiranBodySpot; }
+
+# All of those that whoever goes through many entities has come across, for as long as nobody moves, or hangs on
+# somebody else. A level can have a chain of thousands, and for each of them the way up to its top would be gone, in
+# every step. `by_entity` finds them by _kiran_key, or is 0 as long as there are none, and `last` was added last. It is
+# all 0 at first, and _kiran_aboves_free gives its memory back.
+struct KiranAboves { by_entity; last: *KiranAbove; }
 ```
 
 ## scene_update
@@ -1796,7 +1840,7 @@ struct KiranUpdate { al; w: *KiranWorld; s: *KiranSceneDef; olds; by_entity; fit
 # when the scene says something else of them than before.
 #
 # `Err` without memory, and then nothing has changed. `Err` also when a handler fails: all else is done then, the
-# other handlers as well.
+# other handlers as well. The one that failed is asked again with the next update, also when that is the same scene.
 fn kiran_scene_update(w: *KiranWorld, s: *KiranSceneDef, roots, a, err: *KiranError): Result
 ```
 
@@ -1822,8 +1866,8 @@ struct KiranSaving { w: *KiranWorld; s: *KiranSceneDef; marks; code; err: *Kiran
 
 # Writes the entities of the vec `entities`, and all that hangs on them, as a scene called `name`. `Ok` with the text,
 # a Str in the memory of `a`; `Err` without memory, or when the format can't say it: TOML only goes
-# KIRAN_SCENE_TOML_LEVELS levels deep. Who hangs on somebody else of the list is written once, there, and who is gone
-# is left out.
+# KIRAN_SCENE_TOML_LEVELS levels deep. It is also `Err` when nobody could load the text again, see kiran_scene_write.
+# Who hangs on somebody else of the list is written once, there, and who is gone is left out.
 fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result
 ```
 

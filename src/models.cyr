@@ -9,8 +9,15 @@
 # than it has.
 const KIRAN_MODEL_MOST = 268435456;
 
-# How many bones a skeleton can have: soorat works out no more.
+# How many bytes of JSON a model can have. Reading them takes up to 30 times as much memory for a moment. In a .gltf
+# file that is all of it, also shapes and pictures that are written into it; a .glb file has them behind its JSON.
+const KIRAN_MODEL_JSON_MOST = 33554432;
+
+# How many bones of a skeleton can be moved: soorat works out no more.
 const _KIRAN_MODEL_DEEP = 128;
+
+# How many bones all skeletons that bend a model can have together. To pose so many takes some 30 ms.
+const KIRAN_MODEL_BONES_MOST = 8192;
 
 # Whether one can see through a surface: append-only.
 enum KiranSeeThrough {
@@ -48,19 +55,24 @@ struct KiranModelSurface {
 # between `low` and `high`, before it is put there.
 #
 # When `skin` isn't -1 it is bent by the bones of that skeleton: `bent` has the same vertices as SrSkinnedVertex3Ds,
-# which name four bones each and how much of it each has. `reaches` has six f32s for each bone: between which corners
-# what it moves lies, and nothing when the first is larger than the fourth. Such a piece has no place of its own.
+# which name four bones each and how much of it each has. `reaches` has six f32s for each of _KIRAN_MODEL_DEEP bones,
+# between which corners what it moves lies, and nothing when the first is larger than the fourth; and behind these the
+# same for what none of them moves. `first` is the first of its bones among all that a KiranFigure has. Such a piece
+# has no place of its own.
 struct KiranPiece {
     vertices; vertex_count; indices; index_count; surface; place: f32[16]; low: f32[3]; high: f32[3];
-    skin; bent; reaches;
+    skin; bent; reaches; first;
 }
 
 # A model. `pictures` has two i64s for each: where its bytes are and how many, as a PNG or JPEG file has them.
 # `skeletons` has SrSkeletons and `clips` SrAnimationClips, whose joints are those of the first skeleton. `above` has
 # for each skeleton a list with a matrix for each bone: that of what it all hangs on which is no bone.
+#
+# `posed` are the `posed_count` skeletons that bend some piece, two i64s for each: its number, and which of a
+# KiranFigure's bones is its first one. All of them have `bones` that can be moved.
 struct KiranModelFile {
-    limit: i64[7]; pieces; piece_count; surfaces; surface_count; pictures; picture_count;
-    skeletons; skeleton_count; clips; clip_count; above;
+    limit: i64[8]; pieces; piece_count; surfaces; surface_count; pictures; picture_count;
+    skeletons; skeleton_count; clips; clip_count; above; posed; posed_count; bones;
 }
 
 # An address as one of these.
@@ -94,27 +106,30 @@ fn kiran_model_unload(m: *KiranModelFile): i64 {
 
 # ── memory with a limit ────────────────────
 
-# A model's memory is an arena that gives no more than KIRAN_MODEL_MOST bytes. `limit` is an allocator as the stdlib
-# has them, four functions and what they are called with, which is `limit` itself, and behind these the arena and how
-# many bytes are left.
+# A model's memory is an arena that gives no more than KIRAN_MODEL_MOST bytes, or less. `limit` is an allocator as the
+# stdlib has them, four functions and what they are called with, which is `limit` itself, and behind these the arena,
+# how many bytes are left, and whether somebody has wanted more than that.
 fn _kiran_model_memory(m: *KiranModelFile): i64 {
     var at = m;
     return at + offsetof(KiranModelFile, limit);
 }
-# Makes it. Returns 1, or 0 without memory.
-fn _kiran_model_memory_init(m: *KiranModelFile): i64 {
+# Makes it, with so many bytes at most. Returns 1, or 0 without memory.
+fn _kiran_model_memory_init(m: *KiranModelFile, most): i64 {
     m.limit[0] = &_kiran_limited_alloc;
     m.limit[1] = &_kiran_limited_again;
     m.limit[2] = &_kiran_limited_free;
     m.limit[3] = &_kiran_limited_reset;
     m.limit[4] = _kiran_model_memory(m);
     m.limit[5] = arena_allocator_growable(65536);
-    m.limit[6] = KIRAN_MODEL_MOST;
+    m.limit[6] = most;
     return m.limit[5] != 0;
 }
 # Gives some.
 fn _kiran_limited_alloc(state, size): i64 {
-    if (size < 0 || size > load64(state + 48)) { return 0; }
+    if (size < 0 || size > load64(state + 48)) {
+        store64(state + 56, 1);
+        return 0;
+    }
     store64(state + 48, load64(state + 48) - size);
     return alloc_via(load64(state + 40), size);
 }
@@ -205,13 +220,14 @@ fn _kiran_reach(box: *f32, at: *f32): i64 {
     }
     return 0;
 }
-# Finds what each bone moves of a piece: `reaches`, and behind the last bone what none of them moves, which stays where
-# it is. Returns 1, or 0 without memory.
+# Finds what each bone moves of a piece: `reaches`. What hangs on a bone that there isn't stays where it is, as what no
+# bone moves. Returns 1, or 0 without memory.
 fn _kiran_piece_reaches(m: *KiranModelFile, p: *KiranPiece): i64 {
     var most = kiran_model_bones(m, p.skin);
-    p.reaches = alloc_via(_kiran_model_memory(m), 24 * most + 24);
+    p.reaches = alloc_via(_kiran_model_memory(m), 24 * _KIRAN_MODEL_DEEP + 24);
     if (p.reaches == 0) { return 0; }
-    for (var i = 0; i <= most; i += 1) {
+    var rest: *f32 = _kiran_floats_of(p.reaches + 24 * _KIRAN_MODEL_DEEP);
+    for (var i = 0; i <= _KIRAN_MODEL_DEEP; i += 1) {
         var box: *f32 = _kiran_floats_of(p.reaches + 24 * i);
         box[0] = 1.0;
         box[3] = 0.0;
@@ -226,7 +242,7 @@ fn _kiran_piece_reaches(m: *KiranModelFile, p: *KiranPiece): i64 {
             _kiran_reach(_kiran_floats_of(p.reaches + 24 * bone), _kiran_floats_of(v));
             alone = 0;
         }
-        if (alone == 1) { _kiran_reach(_kiran_floats_of(p.reaches + 24 * most), _kiran_floats_of(v)); }
+        if (alone == 1) { _kiran_reach(rest, _kiran_floats_of(v)); }
     }
     return 1;
 }
@@ -234,7 +250,11 @@ fn _kiran_piece_reaches(m: *KiranModelFile, p: *KiranPiece): i64 {
 # Takes the pieces from soorat's. Returns 1, or 0 without memory.
 fn _kiran_model_pieces(m: *KiranModelFile, from: *SrGltfModel): i64 {
     m.pieces = alloc_via(_kiran_model_memory(m), from.piece_count * sizeof(KiranPiece) + 8);
-    if (m.pieces == 0) { return 0; }
+    # For each shape the first piece that has it, and what bones move of it once some do. A shape can be in thousands of
+    # places, and is measured once.
+    var seen = alloc_via(_kiran_model_memory(m), 16 * from.mesh_count + 8);
+    if (m.pieces == 0 || seen == 0) { return 0; }
+    memset(seen, 0, 16 * from.mesh_count + 8);
     for (var i = 0; i < from.piece_count; i += 1) {
         var g: *SrGltfPiece = _kiran_as<SrGltfPiece>(from.pieces + i * sizeof(SrGltfPiece));
         var p: *KiranPiece = kiran_model_piece(m, i);
@@ -246,15 +266,58 @@ fn _kiran_model_pieces(m: *KiranModelFile, from: *SrGltfModel): i64 {
         p.skin = -1;
         var at = g;
         memcpy(_kiran_piece_place(p), at + offsetof(SrGltfPiece, place), 64);
-        _kiran_piece_measure(p);
+        var known = seen + 16 * g.mesh;
+        if (load64(known) == 0) {
+            _kiran_piece_measure(p);
+            store64(known, p);
+        } else {
+            var to = p;
+            memcpy(to + offsetof(KiranPiece, low), load64(known) + offsetof(KiranPiece, low), 24);
+        }
         if (g.skin >= 0 && load64(from.skinned + 8 * g.mesh) != 0) {
             p.skin = g.skin;
             p.bent = load64(from.skinned + 8 * g.mesh);
-            if (_kiran_piece_reaches(m, p) == 0) { return 0; }
+            p.reaches = load64(known + 8);
+            if (p.reaches == 0 && _kiran_piece_reaches(m, p) == 0) { return 0; }
+            store64(known + 8, p.reaches);
         }
         m.piece_count = i + 1;
     }
     return 1;
+}
+# Finds which skeletons bend some piece. A file can have thousands that don't. Returns 1, or 0 without memory.
+fn _kiran_model_skeletons(m: *KiranModelFile): i64 {
+    if (m.skeleton_count == 0) { return 1; }
+    var firsts = alloc_via(_kiran_model_memory(m), 8 * m.skeleton_count);
+    m.posed = alloc_via(_kiran_model_memory(m), 16 * m.skeleton_count);
+    if (firsts == 0 || m.posed == 0) { return 0; }
+    memset(firsts, 0, 8 * m.skeleton_count);
+    for (var i = 0; i < m.piece_count; i += 1) {
+        var p: *KiranPiece = kiran_model_piece(m, i);
+        if (p.skin >= 0) { store64(firsts + 8 * p.skin, 1); }
+    }
+    for (var s = 0; s < m.skeleton_count; s += 1) {
+        if (load64(firsts + 8 * s) == 0) { continue; }
+        store64(firsts + 8 * s, m.bones);
+        store64(m.posed + 16 * m.posed_count, s);
+        store64(m.posed + 16 * m.posed_count + 8, m.bones);
+        m.posed_count = m.posed_count + 1;
+        m.bones = m.bones + kiran_model_bones(m, s);
+    }
+    for (var i = 0; i < m.piece_count; i += 1) {
+        var p: *KiranPiece = kiran_model_piece(m, i);
+        if (p.skin >= 0) { p.first = load64(firsts + 8 * p.skin); }
+    }
+    return 1;
+}
+# How many bones the skeletons have that bend some piece, also those that can't be moved.
+#must_use
+fn _kiran_model_bones_all(m: *KiranModelFile): i64 {
+    var all = 0;
+    for (var i = 0; i < m.posed_count; i += 1) {
+        all = all + load64(m.skeletons + load64(m.posed + 16 * i) * sizeof(SrSkeleton) + 8);
+    }
+    return all;
 }
 
 # ── a file ────────────────────
@@ -263,18 +326,34 @@ fn _kiran_model_pieces(m: *KiranModelFile, from: *SrGltfModel): i64 {
 # `Ok` with a *KiranModelFile for kiran_model_unload; `Err` with KIRAN_ERR_FILE for what is no model or a broken one,
 # with why, or without memory.
 fn kiran_model_read(bytes, len, name: Str, err: *KiranError): Result {
+    return _kiran_model_read(bytes, len, name, KIRAN_MODEL_MOST, err);
+}
+# The same for a model that may only take `most` bytes.
+fn _kiran_model_read(bytes, len, name: Str, most, err: *KiranError): Result {
     var m: *KiranModelFile = _kiran_model_file(fl_alloc(sizeof(KiranModelFile)));
     if (m == 0) { return _kiran_fail_memory(err); }
     memset(m, 0, sizeof(KiranModelFile));
     var why: cstring = 0;
-    if (_kiran_model_memory_init(m) == 1) { why = _kiran_model_all(m, bytes, len); }
+    if (_kiran_model_memory_init(m, most) == 1) { why = _kiran_model_all(m, bytes, len); }
     if (why != 0 && load8(why) == 0) { return Ok(m); }
+    # What has asked for more than there may be is the file, and there is as little for it the next time.
+    if (m.limit[7] == 1) {
+        why = "it takes too much memory";
+        if (most < KIRAN_MODEL_MOST) { why = "there is no room for it beside the other models"; }
+    }
     kiran_model_unload(m);
     if (why == 0) { return _kiran_fail_memory(err); }
     return _kiran_model_broken(name, why, err);
 }
+# How many bytes of a file are JSON, by what it says itself.
+#must_use
+fn _kiran_model_json(bytes, len): i64 {
+    if (len < 20 || memeq(bytes, "glTF", 4) == 0) { return len; }
+    return load32(bytes + 12) & 0xFFFFFFFF;
+}
 # Reads all of it into m. "" when that went well, what is wrong with the file, or 0 without memory.
 fn _kiran_model_all(m: *KiranModelFile, bytes, len): cstring {
+    if (_kiran_model_json(bytes, len) > KIRAN_MODEL_JSON_MOST) { return "it has more than 32 MB of JSON"; }
     var al = _kiran_model_memory(m);
     var from: SrGltfModel;
     if (sr_load_gltf_model(bytes, len, al, &from) != 0) { return sr_gltf_last_error(); }
@@ -292,7 +371,8 @@ fn _kiran_model_all(m: *KiranModelFile, bytes, len): cstring {
           _kiran_as<SrGltfMaterial>(from.materials + i * sizeof(SrGltfMaterial)));
     }
     m.surface_count = from.material_count;
-    if (_kiran_model_pieces(m, &from) == 0) { return 0; }
+    if (_kiran_model_pieces(m, &from) == 0 || _kiran_model_skeletons(m) == 0) { return 0; }
+    if (_kiran_model_bones_all(m) > KIRAN_MODEL_BONES_MOST) { return "it has too many bones"; }
     return "";
 }
 # Fails over a file: "models/guard.glb: it is broken: ...".
@@ -309,12 +389,14 @@ fn _kiran_model_broken(name: Str, why: cstring, err: *KiranError): Result {
 
 # Reads a model from its file, which has to be in the working directory, as every asset (kiran_asset_path_check).
 # Answers as kiran_model_read does.
-fn kiran_model_load(path: Str, err: *KiranError): Result {
+fn kiran_model_load(path: Str, err: *KiranError): Result { return _kiran_model_load(path, KIRAN_MODEL_MOST, err); }
+# The same for a model that may only take `most` bytes.
+fn _kiran_model_load(path: Str, most, err: *KiranError): Result {
     kiran_asset_path_check(path, err)?;
     var n: i64[1];
     var name: cstring = _kiran_text_c(path);
     var bytes = _kiran_file_read(name, KIRAN_ASSET_MOST, &n, err)?;
-    var t, v = kiran_model_read(bytes, n[0], path, err);
+    var t, v = _kiran_model_read(bytes, n[0], path, most, err);
     fl_free(bytes);
     if (t == Err) { return Err(v); }
     return Ok(v);
@@ -328,7 +410,7 @@ fn kiran_model_simple(shape, err: *KiranError): Result {
     var m: *KiranModelFile = _kiran_model_file(fl_alloc(sizeof(KiranModelFile)));
     if (m == 0) { return _kiran_fail_memory(err); }
     memset(m, 0, sizeof(KiranModelFile));
-    if (_kiran_model_memory_init(m) == 1) {
+    if (_kiran_model_memory_init(m, KIRAN_MODEL_MOST) == 1) {
         var al = _kiran_model_memory(m);
         var made: SrMeshData;
         var right = 0;

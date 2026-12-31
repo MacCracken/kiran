@@ -220,6 +220,181 @@ fn test_unread() {
     return 0;
 }
 
+# A player with very much to say, whose machine does five steps in one of the server's: all that has come is read at
+# once. The limit for a step is for those who send more than there can be on the way.
+fn test_busy(loses, long) {
+    test_group("a player with very much to say");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 12);
+    kiran_net_drain_inbox(state_of(s));
+    net_bad(net, loses, 0, 3);
+    var p: *KiranPeer = _kiran_line_peer(_kiran_net_line(state_of(s)), 0);
+    var most = 0;
+    var waits = 0;
+    var many = 0;
+    for (var i = 0; i < 600; i += 1) {
+        for (var k = 0; k < 5; k += 1) {
+            for (var j = 0; j < 100 && i < long; j += 1) { say(a, 0, "hello"); }
+            step(net, 0, a, 0, 0);
+        }
+        step(net, s, 0, 0, 0);
+        if (p.took > most) { most = p.took; }
+        waits = waits + (p.slots[p.in_next & 255] != 0);
+        many = many + heard(s, KIRAN_NET_EVENT);
+    }
+    assert(most > 200 && most <= 256, "as much comes in a step as can be on the way");
+    assert_eq(waits, 0, "and never more, so nothing waits for the next");
+    assert_eq(many, 500 * long, "all of it arrives");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# Somebody comes and goes while the game doesn't read, or while there is no memory.
+fn test_unread_who() {
+    test_group("who comes and goes while nobody reads");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    for (var i = 0; i < 4096; i += 1) {
+        var m: KiranNetMessage;
+        if (kiran_net_message_event(&m, str_from("x"), str_from("x"), KIRAN_ENTITY_NONE, str_from("")) == 1) {
+            kiran_net_receive(state_of(s), &m);
+        }
+    }
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 12);
+    kiran_net_close(a);
+    steps(net, s, a, 0, 0, 5);
+    var many = kiran_net_drain_inbox(state_of(s));
+    assert_eq(many, 4098, "two more than there can be otherwise");
+    var last: *KiranNetMessage = kiran_net_inbox(state_of(s), 4097);
+    var before: *KiranNetMessage = kiran_net_inbox(state_of(s), 4096);
+    assert(before != 0 && last != 0, "are there");
+    if (last != 0) {
+        assert(before.kind == KIRAN_NET_JOIN && str_eq_cstr(kiran_net_as_who(before).node_id, "anna") == 1, "one came");
+        assert(last.kind == KIRAN_NET_LEAVE && str_eq_cstr(kiran_net_as_who(last).node_id, "anna") == 1, "and went");
+    }
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    var right = 0;
+    for (var tries = 0; tries < 20; tries += 1) {
+        net = net_new(1);
+        s = machine(net, 1, "home");
+        a = machine(net, 2, "anna");
+        steps(net, s, a, 0, 0, 12);
+        kiran_net_close(a);
+        net.now = net.now + 1000000;
+        fl_fail_after(tries);
+        steps(net, s, 0, 0, 0, 1);
+        fl_fail_after(-1);
+        steps(net, s, 0, 0, 0, 1);
+        right = right + (heard(s, KIRAN_NET_LEAVE) == 1 && kiran_net_peer_count(state_of(s)) == 0);
+        kiran_world_free(a);
+        kiran_world_free(s);
+        net_free(net);
+    }
+    assert_eq(right, 20, "without memory the game is told a step later");
+    return 0;
+}
+# A message for which there are a few bytes too little. It takes more room than its text has, as whoever has sent it has
+# a long name.
+fn test_unread_much() {
+    test_group("a message for which there is just no room");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    var name: u8[201];
+    memset(&name, 120, 200);
+    store8(&name + 200, 0);
+    var a = machine(net, 2, &name);
+    steps(net, s, a, 0, 0, 12);
+    kiran_net_drain_inbox(state_of(s));
+    var long = fl_alloc(1048576);
+    memset(long, 120, 1048576);
+    var list: *KiranNetList = _kiran_net_list(state_of(s), _KIRAN_NET_IN);
+    var left = _KIRAN_NET_BYTES - list.bytes;
+    while (left > 350) {                                   # the text of the message has 267
+        var many = left - 350 - 66;
+        if (many > 1048576) { many = 1048576; }
+        if (many < 0) { break; }
+        var text = Str { long, many };
+        var m: KiranNetMessage;
+        if (kiran_net_message_event(&m, str_from("x"), str_from("x"), KIRAN_ENTITY_NONE, &text) == 1) {
+            kiran_net_receive(state_of(s), &m);
+        }
+        left = _KIRAN_NET_BYTES - list.bytes;
+    }
+    fl_free(long);
+    assert_eq(left, 350, "nearly 64 MB wait");
+    say(a, 0, "hi");
+    steps(net, s, a, 0, 0, 5);
+    kiran_net_drain_inbox(state_of(s));
+    steps(net, s, a, 0, 0, 2);
+    assert_eq(heard(s, KIRAN_NET_EVENT), 1, "it waits on its way");
+    assert_streq(&said, "hi ", "and isn't lost");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# Names that no machine can have.
+fn test_name() {
+    test_group("names that no machine can have");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_net_start(w, str_from("j\xFCrg"), KIRAN_NET_CLIENT, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "one that isn't UTF-8");
+    assert_streq(why(), "a machine's name has to be UTF-8", "and why");
+    var long: u8[2001];
+    memset(&long, 120, 2000);
+    store8(&long + 2000, 0);
+    t, v = kiran_net_start(w, str_from(&long), KIRAN_NET_CLIENT, err);
+    assert_streq(why(), "a machine's name can have 256 bytes", "one that is too long");
+    assert(kiran_resource<KiranNetState>(w) == 0, "nothing has begun");
+    t, v = kiran_net_start(w, str_from("jürg"), KIRAN_NET_CLIENT, err);
+    assert_eq(t, Ok, "a good one");
+    t, v = kiran_net_start(w, str_from("\xC3"), KIRAN_NET_CLIENT, err);
+    assert(t == Err && str_eq_cstr(state_of(w).node_id, "jürg") == 1, "stays when the next one is none");
+    # A machine that a game has made itself: the name goes into the server's answer, which has room for 256.
+    var n: KiranNetState;
+    if (kiran_net_server(&n, str_from(&long)) == 1) { t, v = kiran_set_resource(w, &n, err); }
+    var net: *Net = net_new(5);
+    t, v = kiran_net_listen_over(w, plug_new(net, 1), err);
+    assert(t == Err && kiran_net_status(state_of(w)) == KIRAN_NET_OFF, "can't listen by it");
+    kiran_world_free(w);
+    net_free(net);
+    return 0;
+}
+
+# A server that names far more players than there are.
+fn test_named() {
+    test_group("a server that names far too many");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 12);
+    kiran_net_drain_inbox(state_of(a));
+    var p: *KiranPeer = _kiran_line_peer(_kiran_net_line(state_of(s)), 0);
+    for (var i = 0; i < 1100; i += 1) {
+        var number: u8[24];
+        var t: KiranText;
+        _kiran_text_begin(&t, &number, 24);
+        _kiran_text_int(&t, i);
+        _kiran_peer_say_who(p, KIRAN_NET_JOIN, _kiran_text_str(&t));
+    }
+    steps(net, s, a, 0, 0, 30);
+    assert_eq(kiran_net_peer_count(state_of(a)), 1024, "1024 are counted, with the server");
+    assert_eq(heard(a, KIRAN_NET_JOIN), 1100, "the game is told of all");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
 # A long message.
 fn test_long() {
     test_group("a long message");
@@ -374,6 +549,12 @@ fn main() {
     test_messages(0, 0, 0);
     test_messages(30, 10, 40);
     test_unread();
+    test_busy(0, 100);
+    test_busy(20, 20);
+    test_unread_who();
+    test_unread_much();
+    test_name();
+    test_named();
     test_long();
     test_slow();
     test_no_memory();

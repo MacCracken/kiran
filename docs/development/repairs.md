@@ -2,7 +2,7 @@
 
 What kiran's port has found in other libraries and filed there, for whoever repairs it: one task for each repository. kiran works with all of it as it is today. Nothing here holds up the port.
 
-**State**: 2026-12-31, with phase 10.3. Repairs are being made since then, each a patch version of its repository: what is done says so below. The longer story of each is in the [plan](kiran-port-plan.md), §9, by its number.
+**State**: 2026-12-31, with phase 11.3. Repairs are being made since then, each a patch version of its repository: what is done says so below. The longer story of each is in the [plan](kiran-port-plan.md), §9, by its number.
 
 ## How to take one on
 
@@ -24,11 +24,25 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 ### shravan
 
+`2026-12-31-a-scratch-block-is-lost-under-poison` (L71, new): only in builds with `CYRIUS_POISON`, which fuzzers use. The issue has the line that repairs it.
+
 `2026-12-30-vorbis` (L37): most `.ogg` files of games have Vorbis in them, and only Opus is read. shravan says so since 2.12.8, and kiran hands it on. A decoder is a large piece of work, so it waits for the maintainer.
 
 ### kavach
 
 `2026-12-30-modules-that-stay-compiled` (L14): each call of a script takes 6 ms, or 20 to 30 on a busy machine, and 100 on Windows, most of it for wasmtime to start. kiran asks beside the game. The issue has measurements and a recommendation, and is a decision for the maintainer.
+
+### shabda
+
+`2026-12-31-an-engine-without-memory-ends-the-program` (L69, new): without memory for its tables `shabda_g2p_new` ends the program, where kiran promises an error. It concerns the moment in which a game begins to speak, on a machine without memory.
+
+### dhvani
+
+`2026-12-31-a-resampler-that-begins-in-the-middle` (L70, new): a sound at another rate is made page by page as it is heard. kiran tells the resampler where it is by its private counters, `_kiran_rate_seek`.
+
+### soorat
+
+`2026-12-31-a-skinned-mesh-is-checked-once-for-each-node` (L72, new): a model of 1.4 MB can take 3.5 s to check. kiran can't do anything about it, so this is the one that matters most for games with models from strangers.
 
 ### Done
 

@@ -382,6 +382,7 @@ fn _kiran_cyml_fail_parent(c: *KiranTable, d: *KiranEntityDef, what: cstring): i
     c.head = c.text + d.at;
     c.head_len = d.at_len;
     c.section = "";
+    c.parted = 0;
     return _kiran_table_fail_value(c, "parent", what, d.parent);
 }
 
@@ -473,10 +474,9 @@ fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, enti
 
 # Reads the list of tables v: prefabs, or the entities below `up`, with their children.
 fn _kiran_toml_things(c: *KiranTable, s: *KiranSceneDef, v, entity, up: *KiranEntityDef): i64 {
-    var deep = vec_len(c.trail);
-    if (vec_push_a(c.al, c.trail, 0) < 0) { return _kiran_table_fail_memory(c); }
+    if (_kiran_table_deeper(c) == 0) { return _kiran_table_fail_memory(c); }
     for (var i = 0; i < bayan_json_v_arr_len(v); i += 1) {
-        vec_set(c.trail, deep, i);
+        _kiran_table_thing(c, i);
         c.table = bayan_json_v_arr_get(v, i);
         c.section = "";
         var list = s.prefabs;
@@ -494,7 +494,7 @@ fn _kiran_toml_things(c: *KiranTable, s: *KiranSceneDef, v, entity, up: *KiranEn
         # bayan has refused what is nested too deeply for this to be a danger to the stack.
         if (_kiran_toml_things(c, s, children, 1, d) < 0) { return -1; }
     }
-    vec_pop(c.trail);
+    _kiran_table_back(c);
     return 1;
 }
 
@@ -536,8 +536,10 @@ fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
     c.list = "";
     c.err = err;
     c.trail = vec_new_a(al);
+    c.seen = vec_new_a(al);
+    c.parts = vec_new_a(al);
     var s: *KiranSceneDef = _kiran_scene_new(al);
-    if (c.trail == 0 || s == 0) { return _kiran_fail_memory(err); }
+    if (c.trail == 0 || c.seen == 0 || c.parts == 0 || s == 0) { return _kiran_fail_memory(err); }
     var got = 0;
     if (format == KIRAN_SCENE_CYML) { got = _kiran_cyml_read(&c, s); } else { got = _kiran_toml_read(&c, s); }
     if (got < 0) { return Err(c.code); }
@@ -673,6 +675,35 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     return _kiran_put_size(w, m, KIRAN_COLLIDER_POINT_B, "point_b", 3, at + offsetof(KiranPhysicsDef, point_b));
 }
 
+# The text `base` with a number behind it, `crate-2`, in the memory of `al`, or 0.
+#must_use
+fn _kiran_scene_numbered(al, base: Str, n): Str {
+    var sb = str_builder_new_a(al);
+    if (sb == 0 || str_builder_add_a(al, sb, base) < 0) { return 0; }
+    if (str_builder_putc_a(al, sb, 45) < 0 || str_builder_add_int_a(al, sb, n) < 0) { return 0; }
+    return str_builder_build_a(al, sb);
+}
+
+# Gives the prefab that is called "", which TOML allows and CYML doesn't, a name that no other has: `prefab`, or
+# `prefab-2` and so on. Those who are made of it are told. Returns 0, or -1 when there is no memory. It stays.
+fn _kiran_scene_name_prefab(s: *KiranSceneDef): i64 {
+    var i = 0;
+    while (i < vec_len(s.prefabs) && str_len(_kiran_entity_def(vec_get(s.prefabs, i)).id) > 0) { i = i + 1; }
+    if (i == vec_len(s.prefabs)) { return 0; }
+    var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.prefabs, i));
+    var base: Str = str_from_a(s.al, "prefab");
+    var id: Str = base;
+    for (var n = 2; id != 0 && map_has(s.prefab_ids, id) == 1; n += 1) { id = _kiran_scene_numbered(s.al, base, n); }
+    if (id == 0 || map_set_a(s.al, s.prefab_ids, id, d) < 0) { return -1; }
+    d.id = id;
+    d.name = id;
+    for (var k = 0; k < vec_len(s.entities); k += 1) {
+        var one: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, k));
+        if (one.prefab != 0 && str_len(one.prefab) == 0) { one.prefab = id; }
+    }
+    return 0;
+}
+
 # Gives every entity without an id one that nobody has: its name, or its name with `-2`, `-3` and so on. Returns 0, or
 # -1 when there is no memory. CYML needs them, and they stay.
 fn _kiran_scene_name_all(s: *KiranSceneDef): i64 {
@@ -691,10 +722,7 @@ fn _kiran_scene_name_all(s: *KiranSceneDef): i64 {
         var n = map_get_or(used, base, 1);
         while (n > 1 || map_has(s.entity_ids, id) == 1) {
             if (n > 1) {
-                var sb = str_builder_new_a(s.al);
-                if (sb == 0 || str_builder_add_a(s.al, sb, base) < 0) { return -1; }
-                if (str_builder_putc_a(s.al, sb, 45) < 0 || str_builder_add_int_a(s.al, sb, n) < 0) { return -1; }
-                id = str_builder_build_a(s.al, sb);
+                id = _kiran_scene_numbered(s.al, base, n);
                 if (id == 0) { return -1; }
                 if (map_has(s.entity_ids, id) == 0) { break; }
             }
@@ -718,10 +746,18 @@ fn _kiran_cyml_text_breaks(w: *KiranWriter, text: Str): i64 {
     return _kiran_cyml_no_entries(doc) == 0;
 }
 
-# Adds the entries of the vec `list`. Returns 0, or the one whose text can't be written.
-fn _kiran_cyml_put(w: *KiranWriter, list, kind: cstring): *KiranEntityDef {
+# Adds the prefabs of a scene, or its entities. Returns 0, or the one whose text can't be written. Of two prefabs with
+# one name, which TOML allows, only the first counts, and CYML couldn't be loaded with both.
+fn _kiran_cyml_put(w: *KiranWriter, s: *KiranSceneDef, entity): *KiranEntityDef {
+    var list = s.prefabs;
+    var kind: cstring = "prefab";
+    if (entity == 1) {
+        list = s.entities;
+        kind = "entity";
+    }
     for (var i = 0; i < vec_len(list) && w.bad == 0; i += 1) {
         var d: *KiranEntityDef = _kiran_entity_def(vec_get(list, i));
+        if (entity == 0 && kiran_scene_prefab(s, d.id) != d) { continue; }
         _kiran_put(w, "[[entries]]\nkind = \"");
         _kiran_put(w, kind);
         _kiran_put(w, "\"\n");
@@ -776,6 +812,47 @@ fn _kiran_toml_put_entities(w: *KiranWriter, s: *KiranSceneDef): *KiranEntityDef
     return _kiran_entity_def(0);
 }
 
+# Puts into `who` whose text in the scene is no UTF-8: the first prefab or entity with one, or 0 when it is the scene's
+# own. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_scene_strange(s: *KiranSceneDef, a, who: *i64): i64 {
+    who[0] = 0;
+    for (var entity = 0; entity < 2; entity += 1) {
+        var list = s.prefabs;
+        if (entity == 1) { list = s.entities; }
+        for (var i = 0; i < vec_len(list); i += 1) {
+            var w = KiranWriter { a, str_builder_new_a(a), 0 };
+            if (w.sb == 0) { return 0; }
+            _kiran_toml_put(&w, _kiran_entity_def(vec_get(list, i)), "entities", 1, entity);
+            var text: Str = str_builder_build_a(a, w.sb);
+            if (w.bad == 1 || text == 0) { return 0; }
+            if (_jp_utf8_bad(str_data(text), 0, str_len(text)) == str_len(text)) { continue; }
+            who[0] = vec_get(list, i);
+            return 1;
+        }
+    }
+    return 1;
+}
+
+# Fails because a text in the scene is no UTF-8, and says whose.
+fn _kiran_scene_fail_strange(s: *KiranSceneDef, a, err: *KiranError): Result {
+    var who = 0;
+    if (_kiran_scene_strange(s, a, &who) == 0) { return _kiran_fail_memory(err); }
+    if (who == 0) { return _kiran_fail(err, KIRAN_ERR_SCENE, "the scene's name or its description is no UTF-8"); }
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, KIRAN_ERR_SCENE, &t);
+        _kiran_text_cstr(&t, "a text of ");
+        # As much of the name as is right.
+        var name: Str = _kiran_entity_def(who).name;
+        var n = _jp_utf8_bad(str_data(name), 0, str_len(name));
+        _kiran_text_bytes(&t, str_data(name), n);
+        if (n < str_len(name)) { _kiran_text_cstr(&t, "…"); }
+        _kiran_text_cstr(&t, " is no UTF-8");
+    }
+    return Err(KIRAN_ERR_SCENE);
+}
+
 # Writes the scene as a file of `format`, all from the memory of `a`. See kiran_scene_write.
 fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     var w: KiranWriter;
@@ -788,11 +865,11 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
     var why: cstring = "";
     var wrong: *KiranEntityDef = _kiran_entity_def(0);
     if (format == KIRAN_SCENE_CYML) {
-        if (_kiran_scene_name_all(s) < 0) { return _kiran_fail_memory(err); }
+        if (_kiran_scene_name_prefab(s) < 0 || _kiran_scene_name_all(s) < 0) { return _kiran_fail_memory(err); }
         before = "the text of ";
         why = " has a line [[entries]], which CYML takes for the next entry";
-        wrong = _kiran_cyml_put(&w, s.prefabs, "prefab");
-        if (wrong == 0) { wrong = _kiran_cyml_put(&w, s.entities, "entity"); }
+        wrong = _kiran_cyml_put(&w, s, 0);
+        if (wrong == 0) { wrong = _kiran_cyml_put(&w, s, 1); }
     } else {
         why = " is more than 62 levels deep, which TOML can't hold; CYML can";
         for (var i = 0; i < vec_len(s.prefabs); i += 1) {
@@ -813,13 +890,22 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
     }
     var out: Str = str_builder_build_a(a, w.sb);
     if (out == 0) { return _kiran_fail_memory(err); }
+    if (str_len(out) > KIRAN_SCENE_BYTES_MOST) {
+        return _kiran_fail(err, KIRAN_ERR_SCENE, "the scene would have more than 10 MB, and couldn't be loaded again");
+    }
+    # UPSTREAM(L18) — as in _kiran_cyml_read.
+    if (_jp_utf8_bad(str_data(out), 0, str_len(out)) < str_len(out)) { return _kiran_scene_fail_strange(s, a, err); }
     return Ok(out);
 }
 
 # Writes the scene as a file of `format`. Returns `Ok` with a Str from the Allocator `a`, or `Err` with a code. What
 # is written loads again as the same scene: every number is written with the digits that give it back, and blanks
-# around a text are the only thing that CYML drops. An entity without an id gets one when CYML is written, and keeps
-# it.
+# around a text are the only thing that CYML drops. What couldn't be loaded again is an `Err`: more than
+# KIRAN_SCENE_BYTES_MOST bytes, or a text that is no UTF-8.
+#
+# CYML needs a name for everything, and each only once. An entity without an id gets one when it is written, and so
+# does a prefab that is called "", and they keep it. Of prefabs with one name only the first is written, which is the
+# one that counts.
 fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
         return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene: ", format);

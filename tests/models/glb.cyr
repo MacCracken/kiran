@@ -55,6 +55,37 @@ fn glb(json: cstring): i64 {
     return glb_len;
 }
 
+var long_bytes = 0;
+# The same for one that is longer: from this JSON and the m bytes at `data`, a whole number of fours. It is at
+# `long_bytes` then, for fl_free. Returns how long it is.
+fn long_glb(json: Str, data, m): i64 {
+    var n = str_len(json) + 3 & -4;
+    var all = 28 + n + m;
+    long_bytes = fl_alloc(all);
+    memset(long_bytes, 32, all);
+    store32(long_bytes, 0x46546C67);
+    store32(long_bytes + 4, 2);
+    store32(long_bytes + 8, all);
+    store32(long_bytes + 12, n);
+    store32(long_bytes + 16, 0x4E4F534A);
+    memcpy(long_bytes + 20, str_data(json), str_len(json));
+    store32(long_bytes + 20 + n, m);
+    store32(long_bytes + 24 + n, 0x004E4942);
+    memcpy(long_bytes + 28 + n, data, m);
+    return all;
+}
+# Adds this text n times, with a comma between each two; `#` in it is the how-many-th time it is, from `first` on.
+fn again(sb, text: cstring, n, first): i64 {
+    for (var i = 0; i < n; i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, ","); }
+        for (var k = 0; k < strlen(text); k += 1) {
+            var c = load8(text + k);
+            if (c == 35) { str_builder_add_int(sb, first + i); } else { str_builder_putc(sb, c); }
+        }
+    }
+    return n;
+}
+
 # Where bones put corner i of a shape: `bent` has soorat's SrSkinnedVertex3Ds, `joints` the matrices of the bones. Its
 # place goes to the first three numbers at `out`, and the way of its normal to the next: the sum over its four bones
 # of how much of it each has times where that one puts it, as the graphics card has it.

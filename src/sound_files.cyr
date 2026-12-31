@@ -5,8 +5,9 @@
 #     kiran_audio_read_files(world, &err)?;
 #
 # A file is read whole, when it is first heard or before that with kiran_audio_load, and then stays: a minute in
-# stereo takes 23 MB at 48,000 frames a second. Its path has to stay in the working directory, as that of every asset
-# (kiran_asset_path_check).
+# stereo takes 23 MB at 48,000 frames a second. One at another rate than the engine's is brought to that while it is
+# heard, or by kiran_audio_load all at once, and takes twice as much besides until all of it was. Its path has to stay
+# in the working directory, as that of every asset (kiran_asset_path_check).
 
 # What shravan says with one of its codes.
 fn _kiran_sound_why(code): cstring {
@@ -42,7 +43,10 @@ fn _kiran_sound_read_file(a: *KiranAudio, d: *KiranSoundData, err: *KiranError):
         elif (_kiran_audio_too_long(a, dhvani_buffer_frames(buffer), info.ch, info.rate) == 1) {
             t, code = _kiran_sound_broken(d.path, "it is too long", err);
         }
-        elif (_kiran_audio_keep(al, a, d, buffer) == 0) { t, code = _kiran_fail_memory(err); }
+        else {
+            if (_kiran_audio_keep(al, a, d, buffer) == 0) { t, code = _kiran_fail_memory(err); }
+            al = 0;                                        # it is the sound's, or given back
+        }
     }
     _kiran_heap_free(al);
     fl_free(v);

@@ -122,6 +122,36 @@ fn test_all() {
     assert(stays("name = \"S\"\n", CYML) == 1 && stays("name = \"S\"\n", TOML) == 1, "and one with nobody in it");
 }
 
+# Whether the roots can't be saved, in both formats, because of this.
+fn isnt_saved(name: cstring, why: cstring): i64 {
+    var right = 1;
+    for (var format = 0; format < 2; format += 1) {
+        var t, code = kiran_scene_save(world, roots, str_from(name), format, default_alloc(), err);
+        right = right & (t == Err && code == KIRAN_ERR_SCENE && streq(kiran_error_text(err), why) == 1);
+    }
+    if (right == 0) { println(kiran_error_text(err)); }
+    return right;
+}
+# Texts of a game's own that are no UTF-8, which couldn't be loaded again.
+fn test_letters() {
+    test_group("letters");
+    anew();
+    vec_push(roots, made("Crate"));
+    vec_push(roots, made("caf\xE9"));
+    assert(isnt_saved("S", "a text of caf… is no UTF-8") == 1, "a name in other letters");
+    anew();
+    vec_push(roots, made("主人公"));
+    var tags: KiranTags;
+    assert(kiran_tags_init(&tags) == 1 && kiran_tags_add(&tags, str_from("fine")) == 1
+      && kiran_tags_add(&tags, str_from("\xC3(")) == 1, "a tag");
+    kiran_set(world, vec_get(roots, 0), &tags, err);
+    assert(isnt_saved("S", "a text of 主人公 is no UTF-8") == 1, "is told with whose it is");
+    anew();
+    vec_push(roots, made("Crate"));
+    assert(isnt_saved("\xFF", "the scene's name or its description is no UTF-8") == 1, "or it is the scene's");
+    assert(saved("主人公", CYML) != 0, "and one that is some is saved");
+}
+
 # What a prefab gave is written with the entity.
 fn test_prefab() {
     test_group("prefabs");
@@ -386,6 +416,7 @@ fn main() {
     alloc_init();
     err = alloc(sizeof(KiranError));
     test_all();
+    test_letters();
     test_prefab();
     test_changed();
     test_children();

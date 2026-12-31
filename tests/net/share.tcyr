@@ -476,6 +476,116 @@ fn test_near() {
     return 0;
 }
 
+# How far off a player's machine may be, as the game says.
+fn test_set_near() {
+    test_group("how far off somebody may be");
+    begin(20);
+    var cart = called(s, "cart");
+    var here = called(a, "cart");
+    var t, v = kiran_net_give(s, cart, str_from("anna"), err);
+    steps(net, s, a, 0, 0, 20);
+    assert_eq(kiran_net_set_near(a, 0.5), 1, "half a metre");
+    assert(kiran_net_set_near(a, -1.0) == 0 && kiran_net_set_near(a, f32_from(F64_NAN)) == 0,
+      "a distance below 0 is none, nor is what is no number");
+    pace = 0.25;
+    for (var i = 0; i < 4; i += 1) { walk("cart", 0.25); }
+    at(s, cart).position.x = at(s, cart).position.x + 0.25;
+    for (var i = 0; i < 20; i += 1) { walk("cart", 0.25); }
+    assert(at(a, here).position.x == 9.0, "a quarter off is near enough as long as they walk");
+    for (var i = 0; i < 20; i += 1) { walk("cart", 0.0); }
+    assert(at(a, here).position.x == 9.25 && at(s, cart).position.x == 9.25, "and made good once they stand");
+    # The next connection begins with 1 cm again.
+    kiran_net_close(a);
+    assert_eq(kiran_net_set_near(a, 0.5), 0, "without a connection there is nothing to say it of");
+    t, v = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+    steps(net, s, a, 0, 0, 40);
+    for (var i = 0; i < 4; i += 1) { walk("cart", 0.25); }
+    at(s, cart).position.x = at(s, cart).position.x + 0.25;
+    for (var i = 0; i < 20; i += 1) { walk("cart", 0.25); }
+    assert(at(a, here).position.x == 15.5, "now they are put right while they walk");
+    end();
+    return 0;
+}
+
+# Numbers of the server's that are none.
+fn test_no_numbers() {
+    test_group("sizes and turns that are none");
+    begin(5);
+    var one = made("barrel", 1.0);
+    at(s, one).scale.y = f32_from(F64_NAN);
+    var two = made("barrel", 2.0);
+    at(s, two).rotation.w = f32_from(1000000000000000000000000000000.0);
+    var three = made("barrel", 3.0);
+    at(s, three).scale.y = 3.0;
+    at(s, three).rotation.w = 1.5;
+    steps(net, s, a, 0, 0, 10);
+    var x: *KiranTransform = at(a, kiran_net_here(a, one));
+    var y: *KiranTransform = at(a, kiran_net_here(a, two));
+    var z: *KiranTransform = at(a, kiran_net_here(a, three));
+    assert(x.position.x == 1.0 && x.scale.y == 1.0, "one without a size has that of its prefab, and is in its place");
+    assert(y.position.x == 0.0 && y.rotation.w == 1.0, "one whose turn is none stays where it was built");
+    assert(z.position.x == 3.0 && z.scale.y == 3.0 && z.rotation.w == 1.5, "a turn that is a little long is one");
+    end();
+    return 0;
+}
+
+# A server that says of all keys that there are that they are gone.
+fn test_gone_keys() {
+    test_group("keys that nobody has");
+    begin(5);
+    var many = _KIRAN_SHARED_MOST - vec_len(_kiran_net_keys(state_of(a)).list);
+    var keys = fl_alloc(many * 8);
+    for (var i = 0; i < many; i += 1) { store64(keys + 8 * i, 1000 + i); }
+    _kiran_peer_say(_kiran_line_peer(_kiran_net_line(state_of(s)), 0), _KIRAN_NOTE_GONE_KEYS, keys, many * 8);
+    fl_free(keys);
+    steps(net, s, a, 0, 0, 20);
+    assert_eq(vec_len(_kiran_net_keys(state_of(a)).list), _KIRAN_SHARED_MOST, "as many as there can be");
+    assert(spawn_level(a) == 1 && many_called(a, "door") == 2, "a level still finds room");
+    kiran_despawn_tree(a, called(a, "door"), err);
+    kiran_world_free(s);
+    step(net, a, 0, 0, 0);
+    step(net, a, 0, 0, 0);
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_ENDED, "the server goes");
+    assert_eq(vec_len(_kiran_net_keys(state_of(a)).list), 6, "and with it all but those of this machine's levels");
+    s = machine(net, 1, "home");
+    var t, v = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+    spawn_level(s);
+    steps(net, s, a, 0, 0, 20);
+    assert_eq(kiran_net_here(a, called(s, "door")), called(a, "door"), "which another server knows by them");
+    end();
+    return 0;
+}
+
+# Three hundred, one on another.
+fn test_deep() {
+    test_group("three hundred, one on another");
+    begin(5);
+    var last = made("barrel", 1.0);
+    for (var i = 1; i < 300; i += 1) {
+        var next = made("barrel", 1.0);
+        var t, v = kiran_set_parent(s, next, last, err);
+        last = next;
+    }
+    steps(net, s, a, 0, 0, 40);
+    var most = 0;
+    var q: KiranQuery;
+    kiran_query<KiranReplicated>(a, &q);
+    while (kiran_query_next(&q) == 1) {
+        var deep = 0;
+        var up: *KiranParent = kiran_get<KiranParent>(a, q.entity);
+        while (up != 0) {
+            deep = deep + 1;
+            up = kiran_get<KiranParent>(a, up.entity);
+        }
+        if (deep > most) { most = deep; }
+    }
+    assert_eq(most, 256, "on the others nobody hangs deeper than 256");
+    assert_eq(many_called(a, "barrel"), 300, "and all are there");
+    assert_eq(_kiran_net_line(state_of(a)).hangs, 0, "and nobody waits for more");
+    end();
+    return 0;
+}
+
 # The same house three times, and a level that is saved.
 fn test_levels() {
     test_group("levels");
@@ -649,6 +759,10 @@ fn main() {
     test_pushed();
     test_mine_bad();
     test_near();
+    test_set_near();
+    test_no_numbers();
+    test_gone_keys();
+    test_deep();
     test_levels();
     test_rate();
     test_much();

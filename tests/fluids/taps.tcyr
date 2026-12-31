@@ -213,7 +213,7 @@ fn test_wide() {
         var p: KiranPouring;
         p.entity = e;
         p.tap = tap_of(e);
-        if ((room & _kiran_tap_find(world, water, &p)) == 0) { sum = 9.0; }
+        if ((room & _kiran_tap_find(world, 0, water, &p)) == 0) { sum = 9.0; }
         _kiran_tap_drop(water, &p);
         var q: *PvFluidParticle = kiran_fluid_particle(water, 0);
         sum = sum + q.velocity.x / 100.0;
@@ -236,7 +236,7 @@ fn test_wide() {
         var p: KiranPouring;
         p.entity = e;
         p.tap = tap_of(e);
-        right = right & room & _kiran_tap_find(world, water, &p);
+        right = right & room & _kiran_tap_find(world, 0, water, &p);
         _kiran_tap_drop(water, &p);
         var q: *PvFluidParticle = kiran_fluid_particle(water, 0);
         var lean: f64 = 0.0 - q.velocity.y / 3.0;          # its cosine
@@ -478,6 +478,26 @@ fn test_memory() {
     assert(water.count == 12 && tap_of(e).alive == 12, "with all drops");
 }
 
+# Taps that hang on each other, each a millimetre further.
+fn test_chain() {
+    test_group("a long chain");
+    new_pool(1.0, 0.05);
+    var before = tap_at(0.0, 0.5, 0.5, 0.0, 10);
+    var first = before;
+    for (var i = 0; i < 2000; i += 1) {
+        var e = tap_at(0.0004, 0.0, 0.0, 1.0, 10);
+        var t, v = kiran_set_parent(world, e, before, err);
+        before = e;
+    }
+    var p: KiranPouring;
+    p.entity = before;
+    p.tap = tap_of(before);
+    assert(flow(0.02) >= 0 && flow(0.02) >= 0, "2,000 taps");
+    assert(_kiran_tap_find(world, 0, water, &p) == 1 && near(p.at[0], 0.8, 0.000001) == 1,
+      "the last is where they lead");
+    assert(tap_of(first).alive == 0, "and the first, which is off, hasn't poured");
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -488,6 +508,7 @@ fn main() {
     test_wide();
     test_beside();
     test_ways();
+    test_chain();
     test_odd();
     test_calm();
     test_part();

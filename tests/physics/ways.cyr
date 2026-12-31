@@ -1,0 +1,196 @@
+# ways.cyr — levels in which bodies hang on others by a long way, for the suites of both kinds of physics: that each is
+# where the whole way up says, bit by bit, and that a long chain doesn't take minutes.
+
+var way_state = 88172645463325252;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn way_draw(n): i64 {
+    way_state = way_state ^ (way_state << 13);
+    way_state = way_state ^ (way_state >> 7);
+    way_state = way_state ^ (way_state << 17);
+    return (way_state >> 1) % n;
+}
+# One of these places, turns or sizes: some that cancel out, some that are no f32, and mirrors.
+fn way_number(i): cstring {
+    match i {
+        0 => { return "0"; }
+        1 => { return "1"; }
+        2 => { return "-1"; }
+        3 => { return "0.1"; }
+        4 => { return "-0.1"; }
+        5 => { return "2.5"; }
+        6 => { return "1e-7"; }
+        7 => { return "-300.25"; }
+        8 => { return "0.7071067811865476"; }
+        _ => { return "1234.5678"; }
+    }
+    return "";
+}
+# See way_number.
+fn way_size(i): cstring {
+    match i {
+        0 => { return "-1"; }
+        1 => { return "1.1"; }
+        2 => { return "0.9"; }
+        3 => { return "2"; }
+        4 => { return "0.5"; }
+        5 => { return "-0.8"; }
+        _ => { return "1"; }
+    }
+    return "";
+}
+# See way_number.
+fn way_degrees(i): cstring {
+    match i {
+        0 => { return "90"; }
+        1 => { return "180"; }
+        2 => { return "-45"; }
+        3 => { return "30"; }
+        4 => { return "0.001"; }
+        _ => { return "77.7"; }
+    }
+    return "";
+}
+# Adds `key = [..]` with three such numbers, and degrees behind them for a turn.
+fn way_line(sb, key: cstring, kind): i64 {
+    str_builder_add_cstr(sb, key);
+    str_builder_add_cstr(sb, " = [");
+    var alike = way_draw(2);
+    var first: cstring = way_size(way_draw(9));
+    for (var k = 0; k < 3; k += 1) {
+        if (k > 0) { str_builder_add_cstr(sb, ", "); }
+        if (kind == 0) { str_builder_add_cstr(sb, way_number(way_draw(10))); }
+        elif (kind == 2) { str_builder_add_cstr(sb, way_number(way_draw(6))); }
+        elif (alike == 1) { str_builder_add_cstr(sb, first); } else { str_builder_add_cstr(sb, way_size(way_draw(9))); }
+    }
+    if (kind == 2) {
+        str_builder_add_cstr(sb, ", ");
+        str_builder_add_cstr(sb, way_degrees(way_draw(6)));
+    }
+    return str_builder_add_cstr(sb, "]\n");
+}
+# A level with `n` entities, of which each hangs on the one before it, or on one of the last `wide`, and most have a
+# body. With `plain` they are only 1 further to the right each, and the first is `y` high.
+fn way_level(n, wide, plain, y): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    for (var i = 0; i < n; i += 1) {
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"entity\"\nid = \"");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\"\n");
+        if (i > 0) {
+            var up = i - 1 - way_draw(wide);
+            if (up < 0) { up = 0; }
+            str_builder_add_cstr(sb, "parent = \"");
+            str_builder_add_int(sb, up);
+            str_builder_add_cstr(sb, "\"\n");
+        }
+        if (plain == 1) {
+            str_builder_add_cstr(sb, "position = [1, ");
+            str_builder_add_int(sb, y * (i == 0));
+            str_builder_add_cstr(sb, ", 0]\n");
+        } else {
+            if (way_draw(5) > 0) { way_line(sb, "position", 0); }
+            if (way_draw(3) == 0) { way_line(sb, "size", 1); }
+            if (way_draw(3) == 0) { way_line(sb, "turn", 2); }
+        }
+        if (plain == 1 || way_draw(4) > 0) {
+            str_builder_add_cstr(sb, "physics = { body_type = \"static\", collider = { shape = \"box\" } }\n");
+        }
+    }
+    return str_builder_build(sb);
+}
+# Loads it.
+fn way_load(text: Str): *KiranSceneDef {
+    var t, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_CYML, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return _kiran_scene_def(s);
+}
+# Whether the body of an entity is where it is by the whole way up, as large and as turned, to the last bit: the
+# oracle holds that way to the exact values (`physics.scene_body`, `physics3.scene_body`).
+fn way_right(w: *KiranWorld, e): i64 {
+    var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, e);
+    var one: KiranSpawned;
+    memset(&one, 0, sizeof(KiranSpawned));
+    one.entity = e;
+    for (var k = 0; k < 3; k += 1) {
+        one.position[k] = o.position[k];
+        one.size[k] = o.size[k];
+    }
+    for (var k = 0; k < 4; k += 1) { one.turn[k] = o.turn[k]; }
+    one.turned = o.turned;
+    var s: KiranBodySpot;
+    var place: KiranBodyPlace;
+    var size: f64[3];
+    _kiran_body_spot_written(&s, &one);
+    if (_kiran_body_spot_up(w, e, &s) < 0) { return 0; }
+    _kiran_body_spot_place(w, &one, &s, &place, &size);
+    var c: *KiranCollider = kiran_get<KiranCollider>(w, e);
+    if (memeq(kiran_get<KiranBodyPlace>(w, e), &place, sizeof(KiranBodyPlace)) == 0) { return 0; }
+    return c.size[0] == size[0] && c.size[1] == size[1] && c.size[2] == size[2];
+}
+# How many bodies there are in a world, or -1 when one of them isn't right.
+fn way_count(w: *KiranWorld): i64 {
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranBody>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (way_right(w, q.entity) == 0) { return -1; }
+        many = many + 1;
+    }
+    return many;
+}
+
+# Random levels, spawned and brought in line with others.
+fn test_ways(rounds) {
+    test_group("long ways");
+    var right = 1;
+    var many = 0;
+    for (var i = 0; i < rounds && right == 1; i += 1) {
+        anew();
+        var s: *KiranSceneDef = way_load(way_level(60, 1 + 3 * (i & 1), 0, 0));
+        var t, all = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        kiran_scene_free(s);
+        var n = way_count(world);
+        right = t == Ok && n > 20;
+        many = many + n;
+    }
+    assert(right == 1 && many > 30 * rounds, "every body is where the whole way up says");
+
+    anew();
+    var s: *KiranSceneDef = way_load(way_level(3000, 1, 1, 0));
+    var t, all = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    var last = 0;
+    var q: KiranQuery;
+    kiran_query<KiranBody>(world, &q);
+    while (kiran_query_next(&q) == 1) { last = q.entity; }
+    var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, last);
+    assert(t == Ok && bodies() == 3000 && place.position[0] == 3000.0 && place.position[1] == 0.0,
+      "3,000 that hang on one another");
+    s = way_load(way_level(3000, 1, 1, 7));
+    var u, v = kiran_scene_update(world, s, all, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(u == Ok && place.position[0] == 3000.0 && place.position[1] == 7.0, "and all are moved with the first");
+
+    # Whatever is kept meanwhile is given back, also when there is no memory for it.
+    s = way_load(way_level(6, 1, 1, 0));
+    right = 1;
+    t = Err;
+    var tries = 0;
+    var live = 0;
+    while (t == Err && tries < 400) {
+        anew();
+        if (tries == 0) { live = fl_live_count(); }
+        fl_fail_after(tries);
+        t, all = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (all == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_entity_count(world) == 0); }
+        tries = tries + 1;
+    }
+    assert(right == 1 && t == Ok && tries > 30 && way_count(world) == 6, "wherever the memory runs out");
+    # What the levels have left in a world goes with it.
+    anew();
+    assert(fl_live_count() == live, "and nothing is lost");
+    kiran_scene_free(s);
+}

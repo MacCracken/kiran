@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port-plan.md)).
 
 ### Added
+- **tests** — `scripts/fuzz_more.py` lets the fuzzers begin with other numbers than their own
 - **port** — phase 0.1: `cyrius.cyml` on cyrius 6.7.24 with hisab 3.6.0, a program that says where the port stands, a first suite, and CI on x86_64, aarch64 and Windows
 - **port** — phase 0.2: the seven probes ([answers](docs/development/probes.md)), a suite on callbacks, trait objects and closures, and tools to run a probe on three targets and to measure which features fit together
 - **port** — phase 0.3: the [oracle](docs/guides/oracle.md), which says what 51 functions have to give. Each is worked out by two methods, in exact fractions and with MPFR, and CI holds them against each other
@@ -146,12 +147,26 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - The Rust crate 1.1.0 lies frozen in `rust-old/`, with its scripts and guides. It stays on crates.io
 
 ### Security
+- **audit** — phase 11.3: five reviews of all code, the simulation with times of every kind, and all 39 fuzzers from 15 other beginnings. What was found, how it was shown and what is done about it is in the [audit](docs/audit/2026-12-31-audit.md), and what is left in the [threat model](docs/development/threat-model.md)
+- **network** — anybody with an address could throw all players out. A proof of who one is counts once now, 16 can come in a second, and nobody hears of somebody who hasn't said anything. What strangers, players and servers can ask for in a step is limited. The packets are as before
+- **scripts** — a script has one memory, so that `max_memory` is all that it gets, and its file 4 MB at the most (`KIRAN_SCRIPT_FILE_MOST`). Modules made of components, as from `wasm32-wasip2`, don't run. A message's kind and target have 256 bytes at the most, and 256 places are only for what the game says
+- **levels** — on Windows a path like `\??\UNC\server\share` is refused as well, by which a level could make it connect to another machine. A small level can't stop a game for minutes any more by hanging thousands on each other, or by numbers, tags and children
+- **log**, **cli** — characters above 127 that move a cursor become `_` too, in a level's names as in players'
+- **release** — the job that builds can't write to the repository, and takes the installer of the version that it is pinned to
 - **asset** — checking a path never connects to another machine (`\\server\share`)
 - What comes from other machines is read strictly, and as a whole or not at all. A stranger has no place before they have shown that they get what is sent to their address, a player can't speak for another one, and only the server says where somebody is. The [threat model](docs/development/threat-model.md) has the list
 - A script's answer is read strictly, and as a whole or not at all. It moves its own entity and nobody else's, and what it writes to the log is one line
 - A value in the log can't have line breaks any more, wherever it comes from: a player on another machine could have added lines that look like others, by their name
 
 ### Fixed
+- **audio** — a sound at another rate than the engine's doesn't hold the game up: a minute at 44,100 Hz took 3 s before it was heard, and takes 10 ms. The rest is done while it is heard, and `kiran_audio_load` does all of it ahead. The samples are the same
+- **audio** — a sample that is no number is silence, and doesn't silence a room for good. A room that turns keeps its echo. 128 sounds that are heard once play at a time, `KIRAN_SOUNDS_ONCE`. A sound that is faded in begins at its beginning
+- **voices** — 64 texts wait for a figure at the most, `KIRAN_SPEECH_WAITS`, and `kiran_speak` returns 0 for one more. They speak again after a second `kiran_audio_start`
+- **world** — a world that is freed waits for its jobs first, and what goes with it may still look at everything
+- **scene** — what a handler has failed with is asked for again with the next update. What is saved can be loaded, or is an `Err`. A filter that kiran doesn't know stays in its level
+- **hierarchy** — taking away many children of one parent is linear, and the list of one whose children come and go doesn't grow
+- **scheduler** — a system doesn't run twice in the step in which another one is added
+- **orbits**, **germs**, **plants**, **sound** — four numbers that were wrong for very long times, very small counts, or by how much sound is fetched at a time
 - **acoustics** — a room that is open at two ends that face each other was taken for closed, and echoed for a part of its air
 - **physics** — a step without memory was told as if it had happened. `kiran_physics_step` returns `Err` now, and no time has passed
 - **net** — a world gives majra's relay back with the rest

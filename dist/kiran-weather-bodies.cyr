@@ -73,7 +73,7 @@ fn _kiran_weather_blow(w: *KiranWorld, p: *KiranPhysics, c: *KiranClimates, b: *
     var r: KiranWide;
     var moves: f64[9];
     var gives: f64[3];
-    _kiran_climates_look(c, &at, _kiran_where(w, b.entity, &at, 0));
+    _kiran_climates_look(c, &at, _kiran_where(w, _kiran_climates_above(c), b.entity, &at, 0));
     _kiran_im_moves(&state, &moves);
     for (var k = 0; k < _KIRAN_DIMENSIONS; k += 1) {
         _kiran_climates_mix(c, _KIRAN_AIR_EAST + k, 0.0, &r);
@@ -92,9 +92,11 @@ fn _kiran_weather_before(w: *KiranWorld, err: *KiranError): i64 {
     var c: *KiranClimates = kiran_resource_mut<KiranClimates>(w);
     if (c == 0 || c.count == 0) { return 0; }
     var all: *KiranStore = _kiran_physics_bodies(p);
+    _kiran_climates_keep(c, 1);
     for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
         _kiran_weather_blow(w, p, c, _kiran_physics_body(_kiran_store_get(all, i)), p.world.config.timestep);
     }
+    _kiran_climates_keep(c, 0);
     return 0;
 }
 # Lets the wind push bodies from now on. `Ok`, or `Err` without kiran_weather_start or kiran_physics_start, or without

@@ -310,6 +310,68 @@ fn test_running() {
     return 0;
 }
 
+var asked: *KiranScheduler = 0;                            # the one that newcomer and overlay are in
+var came = 0;                                              # whether the new one is there already
+var shown: u8[256];                                        # the names that overlay has seen
+
+# Adds a system of the first stage and one of the last, once.
+fn newcomer(w: *KiranWorld, e: *KiranError): i64 {
+    note('n');
+    if (came == 1) { return 0; }
+    came = 1;
+    var t, v = kiran_scheduler_add_fn(asked, "early", KIRAN_STAGE_INPUT, &early, e);
+    if (t == Ok) { t, v = kiran_scheduler_add_fn(asked, "late", KIRAN_STAGE_RENDER, &early, e); }
+    return 0;
+}
+# One that came later.
+fn early(w: *KiranWorld, e: *KiranError): i64 { return note('e'); }
+# Shows the names of all, as somebody might who looks for what is slow.
+fn overlay(w: *KiranWorld, e: *KiranError): i64 {
+    note('o');
+    var t: KiranText;
+    _kiran_text_begin(&t, &shown, 256);
+    for (var i = 0; i < kiran_scheduler_count(asked); i += 1) {
+        _kiran_text_cstr(&t, kiran_scheduler_name(asked, i));
+        _kiran_text_cstr(&t, " ");
+    }
+    return 0;
+}
+# Lets all of them run once more, once.
+fn again(w: *KiranWorld, e: *KiranError): i64 {
+    note('a');
+    if (many > 1) { return 0; }
+    var t, v = kiran_scheduler_run(asked, w, e);
+    return 0;
+}
+
+# A system that is added, and one that asks for names, while they run.
+fn test_newcomers() {
+    test_group("new ones while they run");
+    var it: KiranScheduler;
+    var s: *KiranScheduler = &it;
+    begin(s);
+    asked = s;
+    came = 0;
+    var t, v = kiran_scheduler_add_fn(s, "newcomer", KIRAN_STAGE_PHYSICS, &newcomer, err);
+    t, v = kiran_scheduler_add_fn(s, "overlay", KIRAN_STAGE_GAME_LOGIC, &overlay, err);
+    assert(runs(s, "no") == 1, "each runs once, and the new ones not yet");
+    assert_streq(&shown, "newcomer overlay early late ", "and they stand at the end");
+    assert(kiran_scheduler_name(s, 4) == 0 && kiran_scheduler_name(s, -1) == 0, "no more than there are");
+    assert_streq(kiran_scheduler_name(s, 0), "early", "afterwards they are in their place");
+    assert(runs(s, "enoe") == 1, "and run there");
+    assert_streq(&shown, "early newcomer overlay late ", "where they are seen");
+    kiran_scheduler_drop(s);
+    begin(s);
+    came = 0;
+    t, v = kiran_scheduler_add_fn(s, "again", KIRAN_STAGE_INPUT, &again, err);
+    t, v = kiran_scheduler_add_fn(s, "newcomer", KIRAN_STAGE_PHYSICS, &newcomer, err);
+    t, v = kiran_scheduler_add_fn(s, "overlay", KIRAN_STAGE_GAME_LOGIC, &overlay, err);
+    assert(runs(s, "aanono") == 1, "also when one lets all of them run once more");
+    assert_streq(kiran_scheduler_name(s, 1), "early", "after which the new one has its place");
+    kiran_scheduler_drop(s);
+    return 0;
+}
+
 # What it refuses, and what it does without memory.
 fn test_refused() {
     test_group("refused");
@@ -387,6 +449,7 @@ fn main() {
     test_circles();
     test_many();
     test_running();
+    test_newcomers();
     test_refused();
     kiran_world_free(world);
     return assert_summary();

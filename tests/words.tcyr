@@ -198,6 +198,48 @@ fn test_looks() {
         "entity 'A': grading.contrast has to be 0 or more: -1.0") == 1, "a contrast below none");
 }
 
+# How many filters it still has when it is saved.
+var kept = 0;
+# Says for kiran_scene_handle_saving that an entity has the first ones of those that kiran knows, `kept` of them.
+fn few_filters(w: *KiranWorld, one: *KiranSaved, e: *KiranError): i64 {
+    var k = KIRAN_SCENE_FILTERS - _KIRAN_SCENE_WORD;
+    var before: *KiranWordDef = _kiran_word_def(one.def.words[k]);
+    var now: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    now.texts[0] = str_new_a(one.al, str_data(_kiran_word_text(before, 0)), kept * sizeof(KiranFilterSaid));
+    now.has = 1;
+    one.def.words[k] = now;
+    return 0;
+}
+# Filters of a newer kiran, which are for whoever reads the file next.
+fn test_unknown_filters() {
+    test_group("filters that kiran doesn't know");
+    var all = "name = \"S\"\n\n[[entities]]\nname = \"A\"\nfilters = [\"sepia\", \"invert\", { glow = 0.5, "
+        + "of = \"a \\\"b\\\"\", radius = 3, list = [1, 2.0, true, [], {}], \"a b\" = 1979-05-27, "
+        + "c-d = { \"\" = false } }, { blur = 2 }, \"grayscale\", \"late\", { later = inf }]\n";
+    assert(both(all) == 1, "are written again, with all that they say, and in their places");
+    var alone = "name = \"S\"\n\n[[entities]]\nname = \"A\"\nfilters = [\"sepia\"]\n";
+    assert(both(alone) == 1, "also alone");
+    var s: *KiranSceneDef = load(all, TOML);
+    assert(_kiran_filters_many(word(s, 0, KIRAN_SCENE_FILTERS)) == 3, "whoever shows them gets those that there are");
+    var want = "entity 'A': filters can't be sepia, only: brightness, contrast, saturation, hue_shift, grayscale, "
+        + "invert, blur, sharpen, vignette, vibrance";
+    assert(mistakes(all, want) == 1, "and they stay a mistake");
+    if (world != 0) { kiran_world_free(world); }
+    var t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(saves("\nfilters = [\"sepia\", \"invert\", { glow = 0.5, ") == 1, "a world keeps them");
+    t, v = kiran_scene_handle_saving(world, KIRAN_SCENE_FILTERS, &few_filters, err);
+    kept = 1;
+    assert(saves("\nfilters = [\"sepia\", \"invert\", { glow = 0.5, ") == 1
+      && saves(" }, \"late\", { later = inf }]\n") == 1, "also when a game has fewer of the others");
+    kept = 0;
+    assert(saves("\nfilters = [\"sepia\", { glow = 0.5, ") == 1, "or none");
+    kiran_world_free(world);
+    world = _kiran_as<KiranWorld>(0);
+}
+
 # Who other machines see.
 fn test_shared() {
     test_group("shared");
@@ -655,6 +697,7 @@ fn main() {
     test_shared();
     test_prefabs();
     test_looks();
+    test_unknown_filters();
     test_lights();
     test_things();
     test_somebody();

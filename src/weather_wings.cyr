@@ -8,7 +8,7 @@ fn _kiran_weather_carries(w: *KiranWorld, entity, out: *f64): i64 {
     if (c == 0) { return 0; }
     var at: f64[9];
     var r: KiranWide;
-    _kiran_climates_look(c, &at, _kiran_where(w, entity, &at, 0));
+    _kiran_climates_look(c, &at, _kiran_where(w, _kiran_climates_above(c), entity, &at, 0));
     for (var k = 0; k < 3; k += 1) {
         _kiran_climates_mix(c, _KIRAN_AIR_EAST + k, out[k], &r);
         out[k] = _kiran_wide_f64(&r);
@@ -36,6 +36,7 @@ fn kiran_wings_by_weather(w: *KiranWorld, err: *KiranError): Result {
     if (air == 0) { return _kiran_fail_resource(err, "KiranWings"); }
     if (c == 0) { return _kiran_fail_resource(err, "KiranClimates"); }
     air.air = &_kiran_weather_carries;
+    air.many = &_kiran_weather_keeps;
     c.carried = &_kiran_weather_flies;
     return Ok(0);
 }

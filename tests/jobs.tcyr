@@ -5,6 +5,7 @@
 struct Counted { n; }                                      # what jobs count on
 struct Turned { x: f64; }
 struct Again { jobs; to; }                                 # for a job that has jobs of its own
+struct Reader { world; ms; seen; right; }                  # for a job that reads a world for so long
 
 var err = 0;                                               # a KiranError
 var marks: i64[2000];                                      # how often each job ran
@@ -439,6 +440,56 @@ fn test_resource() {
     return 0;
 }
 
+# Goes through everybody in a world again and again, for `ms` milliseconds, and counts who is as they should be.
+fn read_on(r: *Reader, e: *KiranError): i64 {
+    var until = clock_now_ms() + r.ms;
+    while (clock_now_ms() < until) {
+        var q: KiranQuery;
+        kiran_query<Turned>(r.world, &q);
+        while (kiran_query_next(&q) == 1) {
+            var it: *Turned = kiran_get<Turned>(r.world, q.entity);
+            r.seen = r.seen + 1;
+            if (it != 0) { r.right = r.right + (it.x == 0.5); }
+        }
+    }
+    return 0;
+}
+# Frees the world that has the pool on which this runs.
+fn free_own(w: *KiranWorld, e: *KiranError): i64 { return kiran_world_free(w); }
+
+# A game that ends while somebody still saves it.
+fn test_quitting() {
+    test_group("a world that is freed");
+    var t, world = kiran_world_new(err);
+    var half = Turned { 0.5 };
+    var u = Ok;
+    var v = 0;
+    for (var i = 0; i < 1000; i += 1) {
+        t, v = kiran_spawn(world, err);
+        u, v = kiran_set(world, v, &half, err);
+    }
+    var it: KiranJobs;
+    begin(&it, 1);
+    t, v = kiran_set_resource(world, &it, err);
+    var p: *KiranJobs = kiran_resource<KiranJobs>(world);
+    # A job of its own can't free it.
+    var c = Counted { 0 };
+    kiran_jobs_submit(p, &free_own, world);
+    kiran_jobs_submit(p, &count_one, &c);
+    var until = clock_now_ms() + 20000;
+    while (atomic_load(&c) == 0 && clock_now_ms() < until) { sleep_ms(1); }
+    assert(kiran_entity_count(world) == 1000 && kiran_jobs_threads(p) == 1, "a job of its own can't do that");
+    # One runs, and the other still waits for the only thread.
+    var one = Reader { world, 40, 0, 0 };
+    var other = Reader { world, 5, 0, 0 };
+    kiran_jobs_submit(p, &read_on, &one);
+    kiran_jobs_submit(p, &read_on, &other);
+    kiran_world_free(world);
+    assert(one.seen >= 1000 && one.right == one.seen, "whoever reads it finds all of it until the end");
+    assert(other.seen >= 1000 && other.right == other.seen, "also who hadn't begun by then");
+    return 0;
+}
+
 # Without memory.
 fn test_memory() {
     test_group("without memory");
@@ -489,6 +540,7 @@ fn main() {
     test_failures();
     test_nested();
     test_resource();
+    test_quitting();
     test_memory();
     return assert_summary();
 }

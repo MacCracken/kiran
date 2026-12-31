@@ -231,17 +231,27 @@ fn _kiran_wides_local(t: *KiranTransform, g): i64 {
 
 # See _kiran_spot_product. `g` is another one than `a` and `b`.
 fn _kiran_wides_product(g, a, b): i64 {
+    for (var c = 0; c < 9; c += 3) { _kiran_wides_turned(_kiran_wides_at(g, c), a, _kiran_wides_at(b, c)); }
+    return _kiran_wides_place(_kiran_wides_at(g, 9), a, _kiran_wides_at(b, 9));
+}
+# to = the turn and size of a, times the three KiranWides at `from`.
+fn _kiran_wides_turned(to, a, from): i64 {
     var one: KiranWide;
-    for (var c = 0; c < 12; c += 3) {
-        for (var r = 0; r < 3; r += 1) {
-            var to: *KiranWide = _kiran_wides_at(g, c + r);
-            _kiran_wide_mul(to, _kiran_wides_at(a, r), _kiran_wides_at(b, c));
-            _kiran_wide_mul(&one, _kiran_wides_at(a, r + 3), _kiran_wides_at(b, c + 1));
-            _kiran_wide_add(to, to, &one);
-            _kiran_wide_mul(&one, _kiran_wides_at(a, r + 6), _kiran_wides_at(b, c + 2));
-            _kiran_wide_add(to, to, &one);
-            if (c == 9) { _kiran_wide_add(to, to, _kiran_wides_at(a, r + 9)); }
-        }
+    for (var r = 0; r < 3; r += 1) {
+        var sum: *KiranWide = _kiran_wides_at(to, r);
+        _kiran_wide_mul(sum, _kiran_wides_at(a, r), _kiran_wides_at(from, 0));
+        _kiran_wide_mul(&one, _kiran_wides_at(a, r + 3), _kiran_wides_at(from, 1));
+        _kiran_wide_add(sum, sum, &one);
+        _kiran_wide_mul(&one, _kiran_wides_at(a, r + 6), _kiran_wides_at(from, 2));
+        _kiran_wide_add(sum, sum, &one);
+    }
+    return 0;
+}
+# to = where the place `from` is, which is seen from a.
+fn _kiran_wides_place(to, a, from): i64 {
+    _kiran_wides_turned(to, a, from);
+    for (var r = 0; r < 3; r += 1) {
+        _kiran_wide_add(_kiran_wides_at(to, r), _kiran_wides_at(to, r), _kiran_wides_at(a, r + 9));
     }
     return 0;
 }

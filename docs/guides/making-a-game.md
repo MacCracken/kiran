@@ -135,6 +135,8 @@ fn move(w: *KiranWorld, err: *KiranError): i64 {
 }
 ```
 
+**Cut a frame that was too long.** When a machine wakes up after a night, the last frame was eight hours long, and the clock would have the bodies make 1.7 million steps. `if (dt > 0.25) { dt = 0.25; }` in front of `kiran_clock_tick` and whatever else gets `dt` lets the game go on from where it was. kiran does it by itself with 2.0.x ([roadmap](../development/roadmap.md#20x--what-a-game-trips-over)).
+
 What has happened waits as **events** until somebody takes them. Whoever drains a type of event gets all of it, so one system does:
 
 ```cyrius

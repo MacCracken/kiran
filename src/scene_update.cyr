@@ -284,13 +284,22 @@ fn _kiran_update_give(u: *KiranUpdate, f: *KiranFit): i64 {
 }
 
 # Takes away everybody of ours who isn't kept, with their sounds and bodies. What the game has hung on them stays, and
-# hangs on nobody then. It needs no memory.
+# hangs on nobody then. It needs no memory. All are told of in the order of the scene, while all are still there, and
+# they go in that order.
 fn _kiran_update_remove(u: *KiranUpdate): i64 {
     var w: *KiranWorld = u.w;
     for (var i = 0; i < vec_len(u.olds); i += 1) {
         var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+        if (one.ours == 1 && one.kept == 0) { _kiran_spawn_tell_gone(w, one.entity); }
+    }
+    # Off the lists of whom they hang on, from the last one: so none has to be looked for on a long list.
+    for (var i = vec_len(u.olds) - 1; i >= 0; i -= 1) {
+        var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+        if (one.ours == 1 && one.kept == 0) { kiran_remove_parent(w, one.entity); }
+    }
+    for (var i = 0; i < vec_len(u.olds); i += 1) {
+        var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
         if (one.ours == 0 || one.kept == 1) { continue; }
-        _kiran_spawn_tell_gone(w, one.entity);
         var on: *KiranChildren = kiran_get<KiranChildren>(w, one.entity);
         while (on != 0 && vec_len(on.list) > 0) {
             var child = vec_pop(on.list);
@@ -298,7 +307,6 @@ fn _kiran_update_remove(u: *KiranUpdate): i64 {
                 kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0));
             }
         }
-        kiran_remove_parent(w, one.entity);
         kiran_despawn(w, one.entity, 0);
     }
     return 0;
@@ -393,19 +401,21 @@ fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
     for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = f.next) { vec_push(roots, f.entity); }
     var t = Ok;
     var v = all;
+    var ways = KiranSpawnWays { 0, 0 };
     for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = _kiran_fit_next(f)) {
         if (f.up != 0) { f.moved = f.up.moved; }           # which comes before it
         if (f.before != 0) {
             f.moved = f.moved | _kiran_origin_moved(kiran_get<KiranSceneOrigin>(u.w, f.entity), f.before);
         }
-        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, 0); } else {
-            var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, err);
+        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, 0); } else {
+            var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, err);
             if (r == Err) {
                 t = Err;
                 v = x;
             }
         }
     }
+    _kiran_ways_free(&ways, 0);
     if (t == Err) { return Err(v); }
     return Ok(v);
 }
@@ -420,7 +430,7 @@ fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
 # when the scene says something else of them than before.
 #
 # `Err` without memory, and then nothing has changed. `Err` also when a handler fails: all else is done then, the
-# other handlers as well.
+# other handlers as well. The one that failed is asked again with the next update, also when that is the same scene.
 # rust src/reload.rs: apply_scene_diff
 fn kiran_scene_update(w: *KiranWorld, s: *KiranSceneDef, roots, a, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);

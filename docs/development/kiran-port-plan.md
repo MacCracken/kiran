@@ -433,7 +433,7 @@ is shown to the maintainer before the milestone that builds it.
 
 - [x] **11.1 Examples and benchmarks** (2026-12-31): the 8 [examples](../examples/), which print the same on three targets, and twins of the 119 benches, with [both columns](speed.md).
 - [x] **11.2 Documents** (2026-12-31): the [guide from 1.1.0](../guides/from-1.1.0.md), with every new name in the [ledger](ledger.md#public-items); guides to [making a game](../guides/making-a-game.md) and to [levels](../guides/levels.md); and a [reference](../reference/README.md) of every public function.
-- [ ] **11.3 The hardening pass** (P(-1)) and a security audit in `docs/audit/`.
+- [x] **11.3 The hardening pass** (P(-1)) and a security [audit](../audit/2026-12-31-audit.md). *(done 2026-12-31)*
 - [ ] **11.4 Release 2.0.0**: `VERSION` on the maintainer's word; they push and tag it.
 
 ---
@@ -529,6 +529,10 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L66 | bodh | **Three laws within 1 ulp**: Ebbinghaus' is up to 466 ulp off, Fitts' any number near where the result is 0, and infinite where a quotient doesn't fit, Hick's 1.5. `src/cognition.cyr` works them out in three f64s | nothing | **done**: bodh 2.1.1. kiran keeps its own three, as it needs nothing else of bodh |
 | L67 | itihas | **Another name for `str_lower` and `str_upper`**, which abaco has as well, for C strings. sankhya needs itihas, and dhvani abaco, so `world` and `audio` together have both: with itihas behind abaco the registry of units ends the program, and the other way round the compiler warns twice | M10 | filed 2026-12-30 in itihas: `str-lower-and-str-upper-collide-with-abaco`; done 2026-12-30: 2.7.2, with `xalloc`, which avatara has as well |
 | L68 | vanaspati | **An oak that takes as long as one**: by its preset it is half grown after 3 years of full growth, 6.5 with winters. `grown_after` in a level slows it | nothing | **done**: vanaspati 2.2.1, taken 2026-12-31: forestry's curve |
+| L69 | shabda | **An engine without memory**: `shabda_g2p_new` ends the program when its tables get none (`vec: alloc failed`), and returns 0 only for the engine itself | nothing: `kiran_voices_start` says so in its comment | filed 2026-12-31 in shabda: `an-engine-without-memory-ends-the-program` |
+| L70 | dhvani | **A resampler that begins in the middle**: a sound at another rate is made page by page as it is heard, and dhvani's streaming one only begins at frame 0 | `_kiran_rate_seek` in `src/mix.cyr` sets its private counters | filed 2026-12-31 in dhvani: `a-resampler-that-begins-in-the-middle` |
+| L71 | shravan | **A scratch block that is lost** under `CYRIUS_POISON` when there is no memory for its note | `tests/media/films.fcyr` allows one for each time that memory ends | filed 2026-12-31 in shravan: `a-scratch-block-is-lost-under-poison` |
+| L72 | soorat | **A skinned mesh is checked once for each node** that has it: 2,000 nodes on 30,000 corners, 1.4 MB, take 3.5 s | nothing | filed 2026-12-31 in soorat: `a-skinned-mesh-is-checked-once-for-each-node` |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

@@ -39,9 +39,9 @@ fn _kiran_tap_right(e: *KiranFluidEmitter): i64 {
     return sum - sum == 0.0;
 }
 
-# Finds where a tap is and which way it pours. Returns 1, or 0 when it can't pour.
+# Finds where a tap is and which way it pours. For `above` see _kiran_where. Returns 1, or 0 when it can't pour.
 #must_use
-fn _kiran_tap_find(w: *KiranWorld, f: *KiranFluid, p: *KiranPouring): i64 {
+fn _kiran_tap_find(w: *KiranWorld, above: *KiranAboves, f: *KiranFluid, p: *KiranPouring): i64 {
     var e: *KiranFluidEmitter = p.tap;
     if (e.active == false || _kiran_tap_right(e) == 0 || e.rate <= f32_from(0.0)) { return 0; }
     var s: KiranBodySpot;
@@ -52,7 +52,7 @@ fn _kiran_tap_find(w: *KiranWorld, f: *KiranFluid, p: *KiranPouring): i64 {
         t = &own;
     }
     _kiran_body_spot_local(&s, t);
-    if (_kiran_body_spot_up(w, p.entity, &s) < 0) { return 0; }
+    if (_kiran_body_spot_by(w, above, p.entity, &s) < 0) { return 0; }
     var flat = _kiran_fluid_flat(f);
     # How it is turned, but not how large it is: a tap of twice the size doesn't pour twice as fast.
     for (var k = 0; k < 3; k += 1) {
@@ -183,6 +183,14 @@ fn _kiran_taps_count(w: *KiranWorld, f: *KiranFluid): i64 {
 # Finds the taps that pour, in the order of their entities: a vec of KiranPouring in `al`, and makes room for all that
 # they can pour in so many seconds. `Err` without memory.
 fn _kiran_taps_begin(w: *KiranWorld, f: *KiranFluid, seconds: f64, al, err: *KiranError): Result {
+    var above = KiranAboves { 0, 0 };
+    var t, v = _kiran_taps_find(w, &above, f, seconds, al, err);
+    _kiran_aboves_free(&above);
+    if (t == Err) { return Err(v); }
+    return Ok(v);
+}
+# The same, with whom the taps hang on.
+fn _kiran_taps_find(w: *KiranWorld, above: *KiranAboves, f: *KiranFluid, seconds: f64, al, err: *KiranError): Result {
     var list = vec_new_a(al);
     if (list == 0) { return _kiran_fail_memory(err); }
     _kiran_taps_count(w, f);
@@ -194,7 +202,7 @@ fn _kiran_taps_begin(w: *KiranWorld, f: *KiranFluid, seconds: f64, al, err: *Kir
         if (p == 0) { return _kiran_fail_memory(err); }
         p.entity = q.entity;
         p.tap = kiran_query_get<KiranFluidEmitter>(&q);
-        if (_kiran_tap_find(w, f, p) == 0) { continue; }
+        if (_kiran_tap_find(w, above, f, p) == 0) { continue; }
         var e: *KiranFluidEmitter = p.tap;
         var most = _kiran_emitter_most(e) - e.alive;
         var due: f64 = f32_to(e.rate) * seconds + 2.0;     # with what has been waiting, and what is rounded

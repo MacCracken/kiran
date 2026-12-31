@@ -62,6 +62,13 @@ fn begin(e: *KiranScriptEngine, c: *KiranScriptConfig): i64 {
 }
 # Whether two texts are the same.
 fn same(a: Str, b: cstring): i64 { return str_eq_cstr(a, b); }
+# A text of n letters.
+fn letters(n): Str {
+    var p = alloc(n + 1);
+    memset(p, 97, n);
+    store8(p + n, 0);
+    return str_from(p);
+}
 
 # rust src/script.rs: script_builder
 fn test_scripts() {
@@ -142,6 +149,35 @@ fn test_lists() {
     }
     assert_eq(taken, 1024, "1024 can wait");
     assert_eq(m.kind, 0, "one more is given back");
+    kiran_script_drain_inbox(&e);
+    # 1 MB each, with their `kind` and their payload.
+    var large = str_cstr(letters(1048575));
+    for (var which = 0; which < 2; which += 1) {
+        taken = 0;
+        for (var i = 0; i < 5; i += 1) {
+            say(&m, "a", large);
+            if (which == 0) { taken = taken + kiran_script_send(&e, &m); }
+            else { taken = taken + kiran_script_push_outbox(&e, &m); }
+        }
+        say(&m, "", "");
+        if (which == 0) { taken = taken + 10 * kiran_script_send(&e, &m); }
+        else { taken = taken + 10 * kiran_script_push_outbox(&e, &m); }
+        assert_eq(taken, 14, "or 4 MB, each way");
+    }
+    kiran_script_drain_inbox(&e);
+    kiran_script_drain_outbox(&e);
+    say(&m, "a", large);
+    assert(kiran_script_send(&e, &m) == 1 && kiran_script_drain_inbox(&e) == 1, "and again when they are gone");
+    if (kiran_script_message_init(&m, letters(256), str_from("")) == 1) {
+        kiran_script_message_to_name(&m, letters(256));
+        assert(kiran_script_send(&e, &m) == 1, "a kind and a name of 256 bytes");
+    }
+    if (kiran_script_message_init(&m, letters(257), str_from("")) == 1) {
+        assert(kiran_script_send(&e, &m) == 0 && m.kind == 0, "a kind has no more");
+    }
+    say(&m, "a", "");
+    kiran_script_message_to_name(&m, letters(257));
+    assert(kiran_script_send(&e, &m) == 0 && m.kind == 0, "and no name");
     kiran_script_begin_frame(&e);
     assert(kiran_script_exec_count(&e) == 0, "nothing has run");
     kiran_script_record_exec(&e);
@@ -343,7 +379,64 @@ fn test_names() {
     kiran_world_free(w);
     for (var i = 0; i < 1024; i += 1) { tell(many[0], "a", "b"); }
     assert(tell(many[0], "a", "b") == 0, "and here too many wait");
-    assert_streq(why(), "too many messages wait for scripts, or there is no memory for one more", "which is said");
+    assert_streq(why(), "too many messages wait for scripts, or too long ones, or there is no memory for one more",
+      "which is said");
+    assert(tell(many[0], str_cstr(letters(257)), "b") == 0, "one that is called too much");
+    assert_streq(why(), "a message's kind, and the name that it is for, have 256 bytes at the most", "is refused");
+}
+# Lets the script of `from` say something to all who have this name, and a frame begin.
+fn script_says(from, name: cstring, times, payload: Str): i64 {
+    for (var i = 0; i < times; i += 1) {
+        var m: KiranScriptMessage;
+        if (kiran_script_message_init(&m, str_from("go"), payload) == 0) { return 0; }
+        kiran_script_message_from(&m, from);
+        kiran_script_message_to_name(&m, str_from(name));
+        m.by_script = 1;
+        _kiran_script_put(eng(), _KIRAN_SCRIPT_NEXT, &m);
+    }
+    return frame();
+}
+# How much waits for scripts.
+fn waits(): *KiranScriptList { return _kiran_script_list(eng(), _KIRAN_SCRIPT_IN); }
+
+# Scripts that say more than there is room for.
+fn test_flood() {
+    test_group("a flood");
+    anew();
+    var door = made("door.lua", "shut");
+    var from = made("evil.lua", "");
+    var none = str_from("");
+    script_says(from, "nobody", 1024, none);
+    assert_eq(waits().count, 768, "of 1024 from scripts 768 wait");
+    var right = 0;
+    for (var i = 0; i < 256; i += 1) { right = right + tell(door, "use", "open"); }
+    assert_eq(right, 256, "the game still has 256 places");
+    assert(tell(door, "use", "open") == 0, "and no more");
+    assert(frame() == 256 && waits().count == 0, "each of these arrives");
+    assert_streq(state_of(door), "open", "at the door");
+    # A crowd that is called by its name.
+    for (var i = 0; i < 1000; i += 1) {
+        var n = KiranName { _kiran_text_copy(str_from("crowd")) };
+        kiran_set(world, made("crowd.lua", ""), &n, err);
+    }
+    script_says(from, "crowd", 1, none);
+    tell(door, "use", "shut");
+    assert(frame() == 768, "a script reaches 767 of a crowd of 1000, when the game waits behind it");
+    assert_streq(state_of(door), "shut", "and the game its door");
+    var m: KiranScriptMessage;
+    say(&m, "go", "");
+    kiran_script_message_to_name(&m, str_from("crowd"));
+    kiran_script_send(eng(), &m);
+    assert(frame() == 1000, "the game reaches them all");
+    var large = letters(1048569);                          # 1 MB with "go" and "crowd"
+    script_says(from, "crowd", 1, large);
+    _kiran_script_address(world, eng());
+    assert(waits().count == 3 && waits().bytes == 3 * 1048571, "3 MB from a script are enough");
+    assert_eq(frame(), 3, "they arrive");
+    say(&m, "go", str_cstr(large));
+    kiran_script_message_to_name(&m, str_from("crowd"));
+    kiran_script_send(eng(), &m);
+    assert(frame() == 4 && waits().bytes == 0, "and 4 MB from the game");
 }
 
 # The harness.
@@ -359,6 +452,7 @@ fn main(): i64 {
     test_json();
     test_without();
     test_names();
+    test_flood();
     kiran_world_free(world);
     assert_eq(fl_live_count(), before, "nothing is left");
     return assert_summary();

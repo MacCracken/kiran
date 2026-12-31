@@ -6,8 +6,9 @@
 #     kiran_speak(world, guard, str_from("Halt! Who goes there?"), &err)?;
 #     kiran_vocalize(world, wolf, str_from("howl"), &err)?;
 
-# Something that waits until an entity has said what it is saying: `kind` is speech or a call.
-struct KiranWaiting { kind; entity; text: Str; }
+# Something that waits until an entity has said what it is saying: `kind` is speech or a call. `told` is 1 when the log
+# has told that too much waits for this entity, or did so for the one before this.
+struct KiranWaiting { kind; entity; text: Str; told; }
 # An address as one.
 #inline
 fn _kiran_waiting(p): *KiranWaiting { return p; }
@@ -58,12 +59,37 @@ impl KiranComponent for KiranVoices {
 
 # ── what waits ────────────────────
 
+# How many wait for an entity. The last of them goes into `last`, or 0 when there is none.
+fn _kiran_talk_waits(v: *KiranVoices, kind, entity, last: *i64): i64 {
+    var many = 0;
+    last[0] = 0;
+    for (var i = 0; i < vec_len(v.waiting); i += 1) {
+        var q: *KiranWaiting = _kiran_waiting(vec_get(v.waiting, i));
+        if (q.kind != kind || q.entity != entity) { continue; }
+        many = many + 1;
+        last[0] = q;
+    }
+    return many;
+}
+# Whether as much waits for an entity as can, which the log tells once, until all of that was said.
+fn _kiran_talk_full(w: *KiranWorld, kind, entity): i64 {
+    var v: *KiranVoices = kiran_resource<KiranVoices>(w);
+    if (v == 0) { return 0; }
+    var last: i64[1];
+    if (_kiran_talk_waits(v, kind, entity, &last) < KIRAN_SPEECH_WAITS) { return 0; }
+    var q: *KiranWaiting = _kiran_waiting(last[0]);
+    if (q.told == 0) { _kiran_voice_missing("too much waits to be said, and more is left out", entity); }
+    q.told = 1;
+    return 1;
+}
+
 # Lets an entity say this once it has said what it was given before. One that isn't `speaks` any more was cut off:
-# what it was saying ends now, and what waited is forgotten. Returns 1, also when nobody lets voices be heard, or 0
-# without memory.
+# what it was saying ends now, and what waited is forgotten. Returns 1, also when nobody lets voices be heard, 0
+# without memory, or -1 when as much waits as can.
 fn _kiran_talk_say(w: *KiranWorld, kind, entity, text: Str, speaks: bool): i64 {
     var v: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
     if (v == 0) { return 1; }
+    if (speaks == true) { if (_kiran_talk_full(w, kind, entity) == 1) { return -1; } }
     var p = fl_alloc(sizeof(KiranWaiting));
     if (p == 0) { return 0; }
     var q: *KiranWaiting = _kiran_waiting(p);
@@ -71,6 +97,9 @@ fn _kiran_talk_say(w: *KiranWorld, kind, entity, text: Str, speaks: bool): i64 {
     q.entity = entity;
     q.text = _kiran_text_copy(text);
     if (speaks == false) { _kiran_talk_forget(w, v, kind, entity); }
+    var last: i64[1];
+    q.told = 0;
+    if (_kiran_talk_waits(v, kind, entity, &last) > 0) { q.told = _kiran_waiting(last[0]).told; }
     if (q.text != 0 && vec_push_a(fl_allocator(), v.waiting, q) >= 0) { return 1; }
     _kiran_waiting_free(q);
     return 0;
@@ -157,7 +186,7 @@ fn _kiran_voices_own(v: *KiranVoices, name: Str): *KiranOwnVoice {
 }
 
 # Lets all texts be in this language from now on: one of shabda's SHABDA_LANG_*, for English, Spanish, German, Hindi,
-# Arabic or Sanskrit. `Err` without kiran_voices_start, or for a language that it doesn't know.
+# Arabic or Sanskrit. `Err` without kiran_voices_start, for a language that it doesn't know, or without memory.
 fn kiran_voices_language(w: *KiranWorld, language, err: *KiranError): Result {
     var v: *KiranVoices = kiran_resource_mut<KiranVoices>(w);
     if (v == 0) { return _kiran_fail_resource(err, "KiranVoices"); }
@@ -165,7 +194,9 @@ fn kiran_voices_language(w: *KiranWorld, language, err: *KiranError): Result {
         return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such language: ", language);
     }
     if (shabda_g2p_language(v.engine) == language) { return Ok(0); }
-    v.engine = shabda_g2p_new(language);
+    var engine = shabda_g2p_new(language);
+    if (engine == 0) { return _kiran_fail_memory(err); }
+    v.engine = engine;
     return Ok(0);
 }
 
@@ -183,9 +214,40 @@ fn _kiran_talk_silent(what: cstring, entity, text: Str): i64 {
     return 0;
 }
 
+# How many frames there have to be room for, in a ring for blocks of so many: what is made at a time, and what a block
+# takes of a voice that comes nearer as fast as can be. A power of 2.
+#must_use
+fn _kiran_talk_room(v: *KiranVoice, frames): i64 {
+    var size = 1;
+    while (size < v.length + 8 * frames + 16) { size = size * 2; }
+    return size;
+}
+# Gives a voice a ring for longer blocks, with all that is finished in the old one. Returns 1, or 0 without memory.
+fn _kiran_talk_widen(v: *KiranVoice, size): i64 {
+    var c: *KiranSoundData = v.data;
+    var samples: *f32 = _kiran_floats_of(fl_alloc(sizeof(f32) * size));
+    if (samples == 0) { return 0; }
+    memset(samples, 0, sizeof(f32) * size);
+    var given = _kiran_talk_given(v);
+    var first = given - c.mask - 1;
+    if (first < 0) { first = 0; }
+    for (var i = first; i < given; i += 1) { samples[i & (size - 1)] = c.samples[i & c.mask]; }
+    fl_free(c.samples);
+    c.samples = samples;
+    c.mask = size - 1;
+    return 1;
+}
+
 # Sees to it that a voice has all that the next block needs, and a little more, so that what there is to do is spread
 # evenly: the mixer calls it before every block.
 fn _kiran_talk_feed(a: *KiranAudio, v: *KiranVoice): i64 {
+    if (v.data.mask + 1 < v.length + 8 * a.buffer_size + 16) {
+        # The blocks have become longer.
+        if (_kiran_talk_widen(v, _kiran_talk_room(v, a.buffer_size)) == 0) {
+            memset(v.data.samples, 0, sizeof(f32) * (v.data.mask + 1));    # it is silent for this one
+            return 0;
+        }
+    }
     var place = f64_to(_kiran_sum64_f64(_kiran_voice_place(v)));
     var most: f64 = f64_max(v.shift, v.shifted);
     var needs = place + f64_to(f64_from(a.buffer_size) * most) + 4;
@@ -262,10 +324,8 @@ fn _kiran_talk_begin(w: *KiranWorld, a: *KiranAudio, t: *KiranVoices, v: *KiranV
         if (why[0] == KIRAN_ERR_OUT_OF_MEMORY) { return 0; }
         return -1;
     }
-    # What is made at a time, and what a block takes of one that comes nearer as fast as can be.
-    var needs = room[0] + 8 * a.buffer_size + 16;
-    var size = 1;
-    while (size < needs) { size = size * 2; }
+    v.length = room[0];                                    # so many frames may come at once
+    var size = _kiran_talk_room(v, a.buffer_size);
     var d: *KiranSoundData = _kiran_sound_data(fl_alloc(sizeof(KiranSoundData)));
     if (d == 0) { return 0; }
     memset(d, 0, sizeof(KiranSoundData));
@@ -276,7 +336,6 @@ fn _kiran_talk_begin(w: *KiranWorld, a: *KiranAudio, t: *KiranVoices, v: *KiranV
     d.frames = frames[0];
     d.channels = 1;
     d.mask = size - 1;
-    v.length = room[0];                                    # so many frames may come at once
     v.feed = &_kiran_talk_feed;
     return 1;
 }
@@ -482,10 +541,29 @@ fn _kiran_talk_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
 # How many frames there have to be in a second. With fewer svara can't make the sounds that hiss.
 const KIRAN_VOICE_RATE_MIN = 16000;
 
+# Gives a world its KiranVoices. `Err` without memory.
+fn _kiran_voices_make(w: *KiranWorld, err: *KiranError): Result {
+    var v: KiranVoices;
+    memset(&v, 0, sizeof(KiranVoices));
+    v.waiting = vec_new_a(fl_allocator());
+    v.own = vec_new_a(fl_allocator());
+    if (v.waiting != 0 && v.own != 0) { v.engine = shabda_g2p_new(SHABDA_LANG_ENGLISH); }
+    if (v.engine == 0) {
+        _kiran_voices_drop(&v);
+        return _kiran_fail_memory(err);
+    }
+    var t, code = kiran_set_resource(w, &v, err);
+    if (t == Ok) { return Ok(0); }
+    _kiran_voices_drop(&v);
+    return Err(code);
+}
+
 # Lets figures and animals be heard from now on, also those that a scene has from then on: what they are given by
 # kiran_speak and kiran_vocalize they say one after the other. It takes some 10 ms, as the words of a language have to
-# be made ready. A world without KiranEvents gets them. `Err` without kiran_audio_start, when that has fewer than
-# KIRAN_VOICE_RATE_MIN frames in a second, or without memory.
+# be made ready. A world without KiranEvents gets them. After another kiran_audio_start it is called again; the voices
+# of the game and what waits to be said are still there then. `Err` without kiran_audio_start, when that has fewer than
+# KIRAN_VOICE_RATE_MIN frames in a second, or without memory. But when there is none for the words, of which a program
+# makes 7 MB ready once, the library ends it: so this belongs to the beginning of a game.
 fn kiran_voices_start(w: *KiranWorld, err: *KiranError): Result {
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
     if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
@@ -493,24 +571,13 @@ fn kiran_voices_start(w: *KiranWorld, err: *KiranError): Result {
         return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
           "voices take 16000 samples in a second or more, not ", a.sample_rate);
     }
-    if (kiran_resource<KiranVoices>(w) != 0) { return Ok(0); }
-    _kiran_need_events(w, err)?;
-    kiran_scene_handle(w, KIRAN_SCENE_VOICE, &_kiran_talk_spawned, err)?;
-    kiran_scene_handle_saving(w, KIRAN_SCENE_VOICE, &_kiran_talk_saved, err)?;
-    var v: KiranVoices;
-    memset(&v, 0, sizeof(KiranVoices));
-    v.waiting = vec_new_a(fl_allocator());
-    v.own = vec_new_a(fl_allocator());
-    if (v.waiting == 0 || v.own == 0) {
-        _kiran_voices_drop(&v);
-        return _kiran_fail_memory(err);
+    if (kiran_resource<KiranVoices>(w) == 0) {
+        _kiran_need_events(w, err)?;
+        kiran_scene_handle(w, KIRAN_SCENE_VOICE, &_kiran_talk_spawned, err)?;
+        kiran_scene_handle_saving(w, KIRAN_SCENE_VOICE, &_kiran_talk_saved, err)?;
+        _kiran_voices_make(w, err)?;
     }
-    v.engine = shabda_g2p_new(SHABDA_LANG_ENGLISH);
-    var t, code = kiran_set_resource(w, &v, err);
-    if (t == Err) {
-        _kiran_voices_drop(&v);
-        return Err(code);
-    }
+    # The engine may be another one since.
     a.makers[_KIRAN_MAKES_SPEECH] = &_kiran_talk_all;
     return Ok(0);
 }

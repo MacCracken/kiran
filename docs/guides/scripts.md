@@ -124,7 +124,12 @@ echo '{"kind":"use","state":"closed"}' | wasmtime run door.wasm
 
 A call takes some 6 ms beside the game, and nearly nothing of the frame. Four run at once. So a script is for what happens now and then: a door is used, a guard is hit, somebody comes in. What moves in every frame belongs in the game.
 
-`KiranScriptConfig` has the limits: `timeout_ms`, 16, which are a million steps each and not the clock's, `max_memory`, 16 MB, and `at_once`. A module has no files and no network. When one uses up its steps or its memory it is stopped, and nothing changes. 1024 messages wait at the most.
+`KiranScriptConfig` has the limits: `timeout_ms`, 16, which are a million steps each and not the clock's, `max_memory`, 16 MB, and `at_once`. A module has no files and no network. When one uses up its steps or its memory it is stopped, and nothing changes.
+
+- **1,024 messages wait at the most**, with 4 MB. The last 256 places are for the game's own, so that a script that talks to itself doesn't keep the game from telling others.
+- **A message** has 64 kB at the most, and its kind and its target 256 bytes each.
+- **A module's file** has 4 MB at the most (`KIRAN_SCRIPT_FILE_MOST`), one memory and one table with 100,000 entries. It is a core module, as `wasm32-wasip1` gives: one made of components, as from `wasm32-wasip2`, doesn't run.
+- **What it is called** (its argument 0) says nothing: on Linux that is a number.
 
 A module is compiled anew for each call. One of a few kilobytes takes no time for that; one of half a megabyte takes 0.2 s, on all cores.
 

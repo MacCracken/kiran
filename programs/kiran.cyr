@@ -19,11 +19,55 @@ fn _kiran_program_usage(w: *KiranWriter): i64 {
     return _kiran_put(w, "SCENE is a CYML or a TOML file\n");
 }
 
+# How much of a text _kiran_put_plain takes at a time.
+const _KIRAN_PLAIN = 240;
+
+# Adds a text that somebody else has written, a name in a scene, for whoever reads it in a terminal: nothing in it moves
+# the cursor there (_kiran_text_plain).
+fn _kiran_put_plain(w: *KiranWriter, s: Str): i64 {
+    var p = str_data(s);
+    var n = str_len(s);
+    while (n > 0) {
+        var some = n;
+        if (n > _KIRAN_PLAIN) {
+            some = _KIRAN_PLAIN;
+            # Up to the end of a character, which has four bytes at most.
+            while (some > _KIRAN_PLAIN - 3 && (load8(p + some) & 0xC0) == 0x80) { some = some - 1; }
+        }
+        var bytes: u8[_KIRAN_PLAIN + 8];                   # it never gets longer
+        var t: KiranText;
+        _kiran_text_begin(&t, &bytes, _KIRAN_PLAIN + 8);
+        _kiran_text_plain(&t, p, some);
+        _kiran_put(w, &bytes);
+        p = p + some;
+        n = n - some;
+    }
+    return 0;
+}
+
+# Adds such a text that may have several lines, each behind two blanks, so that none looks like one of the program's.
+fn _kiran_put_lines(w: *KiranWriter, s: Str): i64 {
+    var from = 0;
+    for (var i = 0; i <= str_len(s); i += 1) {
+        if (i < str_len(s) && load8(str_data(s) + i) != 10) { continue; }
+        var line = Str { str_data(s) + from, i - from };
+        _kiran_put(w, "  ");
+        _kiran_put_plain(w, &line);
+        _kiran_put(w, "\n");
+        from = i + 1;
+    }
+    return 0;
+}
+
 # Says that something is wrong, `what` and then `about`, unless that is 0. Returns `code`.
 fn _kiran_program_fails(told: *KiranWriter, what: cstring, about: cstring, code): i64 {
+    var text = Str { what, strlen(what) };
     _kiran_put(told, "kiran: ");
-    _kiran_put(told, what);
-    if (about != 0) { _kiran_put(told, about); }
+    _kiran_put_plain(told, &text);
+    if (about != 0) {
+        var more = Str { about, strlen(about) };
+        _kiran_put_plain(told, &more);
+    }
     _kiran_put(told, "\n");
     return code;
 }
@@ -59,7 +103,7 @@ fn _kiran_program_entity(w: *KiranWorld, entity, out: *KiranWriter): i64 {
     _kiran_put(out, &id);
     _kiran_put(out, "] ");
     var name: *KiranName = kiran_get<KiranName>(w, entity);
-    if (name == 0) { _kiran_put(out, "(unnamed)"); } else { _kiran_put_str(out, name.text); }
+    if (name == 0) { _kiran_put(out, "(unnamed)"); } else { _kiran_put_plain(out, name.text); }
     var place: *KiranTransform = kiran_get<KiranTransform>(w, entity);
     if (place != 0) {
         _kiran_put(out, " @ (");
@@ -79,7 +123,7 @@ fn _kiran_program_entity(w: *KiranWorld, entity, out: *KiranWriter): i64 {
     if (tags != 0 && vec_len(tags.list) > 0) {
         for (var i = 0; i < vec_len(tags.list); i += 1) {
             if (i == 0) { _kiran_put(out, " tags=["); } else { _kiran_put(out, ", "); }
-            _kiran_put_str(out, vec_get(tags.list, i));
+            _kiran_put_plain(out, vec_get(tags.list, i));
         }
         _kiran_put(out, "]");
     }
@@ -94,7 +138,7 @@ fn _kiran_program_problems(s: *KiranSceneDef, told: *KiranWriter, err: *KiranErr
         if (both == 0) { problems = kiran_scene_check(s, default_alloc(), err)?; }
         else { problems = kiran_scene_check_files(s, default_alloc(), err)?; }
         for (var i = 0; i < vec_len(problems); i += 1) {
-            _kiran_put_str(told, vec_get(problems, i));
+            _kiran_put_plain(told, vec_get(problems, i));
             _kiran_put(told, "\n");
         }
         many = many + vec_len(problems);
@@ -110,13 +154,9 @@ fn _kiran_program_spawn(s: *KiranSceneDef, out: *KiranWriter, told: *KiranWriter
     var t, roots = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err);
     if (t == Ok) {
         _kiran_put(out, "Scene: ");
-        _kiran_put_str(out, s.name);
+        _kiran_put_plain(out, s.name);
         _kiran_put(out, "\n");
-        if (str_len(s.description) > 0) {
-            _kiran_put(out, "  ");
-            _kiran_put_str(out, s.description);
-            _kiran_put(out, "\n");
-        }
+        if (str_len(s.description) > 0) { _kiran_put_lines(out, s.description); }
         _kiran_put(out, "Spawned ");
         _kiran_put_count(out, vec_len(roots), " top-level entity:\n", " top-level entities:\n");
         for (var i = 0; i < vec_len(roots); i += 1) { _kiran_program_entity(w, vec_get(roots, i), out); }
@@ -133,7 +173,7 @@ fn _kiran_program_look(s: *KiranSceneDef, out: *KiranWriter, told: *KiranWriter,
     var n = _kiran_program_problems(s, told, err)?;
     if (n > 0) {
         _kiran_put(told, "kiran: scene '");
-        _kiran_put_str(told, s.name);
+        _kiran_put_plain(told, s.name);
         _kiran_put(told, "' has ");
         _kiran_put_count(told, n, " problem\n", " problems\n");
         return Ok(n);
@@ -151,7 +191,7 @@ fn _kiran_program_look(s: *KiranSceneDef, out: *KiranWriter, told: *KiranWriter,
         tagged = tagged + (vec_len(d.tags) > 0 || (from != 0 && vec_len(from.tags) > 0));
     }
     _kiran_put(out, "Scene '");
-    _kiran_put_str(out, s.name);
+    _kiran_put_plain(out, s.name);
     _kiran_put(out, "' is valid.\n  Entities: ");
     _kiran_put_whole(out, vec_len(s.entities));
     _kiran_put(out, "\n  Lights:   ");

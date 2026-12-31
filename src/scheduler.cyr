@@ -65,9 +65,9 @@ struct KiranScheduled { it: dyn KiranSystem; own: KiranFnSystem; name: cstring; 
 struct KiranRule { next; before; }
 
 # The systems: `list` is a vec of the KiranScheduled in the order in which they were added, `order` one of the same in
-# the order in which they run, once `sorted` is 1.
+# the order in which they run, once `sorted` is 1. While they are `running` that stays as it is.
 # rust src/world.rs: Scheduler
-struct KiranScheduler { list; order; sorted; }
+struct KiranScheduler { list; order; sorted; running; }
 
 # An address as a system that was added.
 #inline
@@ -96,6 +96,7 @@ fn _kiran_rule_name(r: *KiranRule): cstring {
 #must_use
 fn kiran_scheduler_init(s: *KiranScheduler): i64 {
     s.sorted = 1;
+    s.running = 0;
     s.list = vec_with_capacity_a(fl_allocator(), 0);
     s.order = vec_with_capacity_a(fl_allocator(), 0);
     if (s.list != 0 && s.order != 0) { return 1; }
@@ -321,9 +322,9 @@ fn _kiran_stage_sort(order, first, n): i64 {
     return 1;
 }
 
-# Brings `order` up to date. `Err` without memory; then it is done the next time.
+# Brings `order` up to date, unless they are running. `Err` without memory; then it is done the next time.
 fn _kiran_scheduler_sort(s: *KiranScheduler, err: *KiranError): Result {
-    if (s.sorted == 1) { return Ok(0); }
+    if (s.sorted == 1 || s.running == 1) { return Ok(0); }
     vec_truncate(s.order, 0);
     if (vec_reserve_a(fl_allocator(), s.order, vec_len(s.list)) < 0) { return _kiran_fail_memory(err); }
     for (var stage = 0; stage < _KIRAN_STAGES; stage += 1) {
@@ -352,6 +353,8 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
     _kiran_scheduler_sort(s, err)?;
     var failed = 0;
     var why: KiranError;
+    var before = s.running;                                # a system may let all of them run once more
+    s.running = 1;
     for (var i = 0; i < vec_len(s.order); i += 1) {
         var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
         why.code = KIRAN_ERR_NONE;
@@ -359,6 +362,7 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
         if (t == Ok || failed != 0) { continue; }
         t, failed = _kiran_fail_in(err, one.name, v, &why);
     }
+    s.running = before;
     if (failed != 0) { return Err(failed); }
     return Ok(0);
 }
@@ -369,11 +373,14 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
 fn kiran_scheduler_count(s: *KiranScheduler): i64 { return vec_len(s.list); }
 
 # The name of the one that runs as number i, the first one 0. 0 when there is none, or no memory to put them in order.
+# For a system that asks, while they run, this is their order in this step, with those behind it that were added since.
 # rust src/world.rs: Scheduler::system_names
 #must_use
 fn kiran_scheduler_name(s: *KiranScheduler, i): cstring {
     var t, v = _kiran_scheduler_sort(s, 0);
-    if (t == Err || i < 0 || i >= vec_len(s.order)) { return 0; }
-    var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
+    if (t == Err || i < 0 || i >= vec_len(s.list)) { return 0; }
+    # `order` has the first ones of `list`, as many as there were.
+    var one: *KiranScheduled = _kiran_scheduled(vec_get(s.list, i));
+    if (i < vec_len(s.order)) { one = _kiran_scheduled(vec_get(s.order, i)); }
     return one.name;
 }

@@ -180,8 +180,13 @@ impl KiranComponent for KiranVocalizeRequest {
     fn component_drop(self): i64 { return &_kiran_vocalize_request_drop; }
 }
 
-# Lets an entity with a KiranVoiceSource say this, behind what it was given before. `Ok` with 1, or with 0 in a world
-# without KiranEvents; `Err` for more than KIRAN_SPEECH_MOST bytes, or without memory.
+# How many texts can wait until an entity has said what it is saying, and how many calls. It may be given another one
+# once it has begun with the next.
+const KIRAN_SPEECH_WAITS = 64;
+
+# Lets an entity with a KiranVoiceSource say this, behind what it was given before. `Ok` with 1, or with 0 when nobody
+# will say it: in a world without KiranEvents, or when KIRAN_SPEECH_WAITS others wait for the entity already, which the
+# log tells once. `Err` for more than KIRAN_SPEECH_MOST bytes, or without memory.
 # rust src/voice.rs: SpeechRequest::new
 fn kiran_speak(w: *KiranWorld, entity, text: Str, err: *KiranError): Result {
     var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
@@ -190,6 +195,8 @@ fn kiran_speak(w: *KiranWorld, entity, text: Str, err: *KiranError): Result {
         return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT,
           "a text that is spoken has 4096 bytes at most, not ", str_len(text));
     }
+    var s: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, entity);
+    if (s != 0 && s.speaking && _kiran_talk_full(w, _KIRAN_VOICE_SPEECH, entity) == 1) { return Ok(0); }
     var r: KiranSpeechRequest;
     r.entity = entity;
     r.text = _kiran_text_copy(text);
@@ -208,6 +215,8 @@ fn kiran_speak(w: *KiranWorld, entity, text: Str, err: *KiranError): Result {
 fn kiran_vocalize(w: *KiranWorld, entity, intent: Str, err: *KiranError): Result {
     var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
     if (events == 0) { return Ok(0); }
+    var s: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, entity);
+    if (s != 0 && s.vocalizing && _kiran_talk_full(w, _KIRAN_VOICE_CALL, entity) == 1) { return Ok(0); }
     var r: KiranVocalizeRequest;
     r.entity = entity;
     r.intent = _kiran_text_copy(intent);
@@ -245,6 +254,9 @@ fn _kiran_voice_counted(what: cstring, many): i64 {
 # itself. One for an entity without a KiranVoiceSource is told in the log, and comes behind them. `Err` without
 # memory.
 #
+# With kiran_voices_start one comes behind them as well for which KIRAN_SPEECH_WAITS others wait already. The log tells
+# that once, and again only after all of these were said.
+#
 # With kiran_voices_start what they say is heard, and kiran_audio_render calls this by itself for all that wait then.
 # rust src/voice.rs: process_speech_requests
 fn kiran_process_speech_requests(w: *KiranWorld, err: *KiranError): Result {
@@ -260,8 +272,9 @@ fn kiran_process_speech_requests(w: *KiranWorld, err: *KiranError): Result {
             _kiran_voice_missing("speech request for entity without VoiceSource", r.entity);
             continue;
         }
-        if (_kiran_talk_say(w, _KIRAN_VOICE_SPEECH, r.entity, r.text, s.speaking) == 0) {
-            short = 1;
+        var taken = _kiran_talk_say(w, _KIRAN_VOICE_SPEECH, r.entity, r.text, s.speaking);
+        if (taken < 1) {
+            short = short | (taken == 0);
             continue;
         }
         s.speaking = true;
@@ -296,8 +309,9 @@ fn kiran_process_vocalize_requests(w: *KiranWorld, err: *KiranError): Result {
             _kiran_voice_missing("vocalize request for entity without CreatureVoiceSource", r.entity);
             continue;
         }
-        if (_kiran_talk_say(w, _KIRAN_VOICE_CALL, r.entity, r.intent, s.vocalizing) == 0) {
-            short = 1;
+        var taken = _kiran_talk_say(w, _KIRAN_VOICE_CALL, r.entity, r.intent, s.vocalizing);
+        if (taken < 1) {
+            short = short | (taken == 0);
             continue;
         }
         s.vocalizing = true;

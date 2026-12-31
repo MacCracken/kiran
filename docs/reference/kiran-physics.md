@@ -257,6 +257,17 @@ fn kiran_physics_outline(p: *KiranPhysics, w: *KiranWorld, entity, out: *KiranOu
 fn kiran_physics_outlines(p: *KiranPhysics, w: *KiranWorld, al, err: *KiranError): Result
 ```
 
+## body_spot_2d
+
+How a body from a scene lies in the picture, in two dimensions. It is turned around z only. What
+tips it out of the picture makes it narrower or flips it, and turns it no further.
+
+```cyrius
+# How an entity is seen from the world that bodies hang on, kept while a scene is spawned (KiranSpawnWays). `placed` is
+# 1 when it has a place, or somebody that it hangs on.
+struct KiranBodyWay { way: KiranSpawnWay; placed; spot: KiranBodySpot; }
+```
+
 ## physics_scene
 
 Bodies from a scene, and back into one.

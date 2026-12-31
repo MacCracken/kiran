@@ -110,7 +110,8 @@ fn look_at(m: *KiranModelFile): i64 {
         }
         if (p.surface < -1 || p.surface >= m.surface_count) { wrong = wrong + 1; }
         if (p.skin < -1 || p.skin >= m.skeleton_count) { wrong = wrong + 1; }
-        if ((p.skin >= 0) != (p.bent != 0)) { wrong = wrong + 1; }
+        if ((p.skin >= 0) != (p.bent != 0) || (p.skin >= 0) != (p.reaches != 0)) { wrong = wrong + 1; }
+        if (p.skin >= 0 && p.first + kiran_model_bones(m, p.skin) > m.bones) { wrong = wrong + 1; }
     }
     for (var i = 0; i < m.surface_count; i += 1) {
         var s: *KiranModelSurface = kiran_model_surface(m, i);
@@ -137,12 +138,27 @@ fn read_twice(n): i64 {
     }
     if (sums[0] != sums[1]) { wrong = wrong + 1; }
     if (sums[0] == 0) { bad = bad + 1; } else { good = good + 1; }
+    # With less than it needs, or enough of it, it is no want of memory.
+    var most = below(12000);
+    var t, v = _kiran_model_read(&glb_bytes, n, str_from("a.glb"), most, err);
+    if (t == Err && v != KIRAN_ERR_FILE) { wrong = wrong + 1; }
+    if (t == Ok) {
+        if (look_at(_kiran_model_file(v)) != sums[0]) { wrong = wrong + 1; }
+        kiran_model_unload(_kiran_model_file(v));
+    }
     return 0;
 }
 
 # Whether what the renderer was told is there.
 fn check(): i64 {
     var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    var bytes = 0;
+    for (var i = 1; i <= vec_len(shelf.pictures); i += 1) {
+        var p: *KiranShelfPicture = kiran_shelf_pixels(shelf, i);
+        if (p != 0) { bytes = bytes + 4 * p.width * p.height; }
+    }
+    if (bytes != shelf.picture_bytes || bytes > shelf.pictures_most) { wrong = wrong + 1; }
+    if (shelf.model_bytes > shelf.models_most) { wrong = wrong + 1; }
     for (var i = 0; i < told.count; i += 1) {
         match *kiran_null_renderer_draw(told, i) {
             KiranDrawMesh(m) => {
@@ -209,6 +225,11 @@ fn play(): i64 {
     t, w = kiran_stage_start(world, err);
     var who: i64[MOST];
     poor = below(4) == 0;
+    # Some have a shelf that is soon full.
+    if (below(6) == 0) {
+        kiran_resource_mut<KiranShelf>(world).models_most = below(20000);
+        kiran_resource_mut<KiranShelf>(world).pictures_most = below(150);
+    }
     for (var k = 0; k < MOST; k += 1) {
         var n = model_for(k);
         read_twice(n);

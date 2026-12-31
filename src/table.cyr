@@ -12,8 +12,15 @@
 # In a TOML file the things lie in lists, `[[entities]]` with `[[entities.children]]` in them. `list` is then the
 # name of the outer list and `trail` a vec with the place in each list down to the thing that is read. For CYML
 # `list` is "" and the trail empty. They only serve to find a line. All memory comes from `al`.
+#
+# What was found is kept, or a file with many things would be gone through from its beginning for each of them. `seen`
+# is a vec with two words for each list of the trail: which thing of it was looked for last, or -1, and the line behind
+# its `[[..]]`, or 0 when there is none. `parts` has two for each table of the thing that is read with a line of its
+# own, `[entities.physics]`: where its name begins, and the line behind it. They are looked for once somebody asks, and
+# `parted` is 1 then: it is 0 again for the next thing.
 struct KiranTable {
-    al; text; len; head; head_len; table; section: cstring; list: cstring; trail; code; err: *KiranError;
+    al; text; len; head; head_len; table; section: cstring; list: cstring; trail; seen; parts; parted; code;
+    err: *KiranError;
 }
 
 # ── where something stands ────────────────────
@@ -88,56 +95,136 @@ fn _kiran_table_next(p, e): i64 {
     return e;
 }
 
-# The line where the thing begins that is being read: behind its `[[..]]`, or the first of the header.
+# How many levels down the list is whose next thing begins in the line at p: 2 for `[[entities.children]]`. 0 for any
+# other line.
+#must_use
+fn _kiran_table_level(c: *KiranTable, p, e): i64 {
+    p = _kiran_table_after(_kiran_table_blanks(p, e), e, "[[");
+    if (p != 0) { p = _kiran_table_after(p, e, c.list); }
+    var deep = 1;
+    while (p != 0) {
+        if (_kiran_table_after(p, e, "]]") != 0) { return deep; }
+        p = _kiran_table_after(p, e, ".children");
+        deep = deep + 1;
+    }
+    return 0;
+}
+
+# The line behind the next `[[..]]` of the list `deep` levels down, from the line at p on, or 0 when there is none
+# before another thing begins further up.
+#must_use
+fn _kiran_table_seek(c: *KiranTable, p, e, deep): i64 {
+    while (p < e) {
+        var level = _kiran_table_level(c, p, e);
+        p = _kiran_table_next(p, e);
+        if (level == deep && p < e) { return p; }
+        if (level > 0 && level < deep) { return 0; }
+    }
+    return 0;
+}
+
+# The line where the thing begins that is being read: behind its `[[..]]`, or the first of the header. In each list it
+# goes on from the thing that was looked for before.
 #must_use
 fn _kiran_table_begin(c: *KiranTable): i64 {
     var p = c.head;
     var e = c.head + c.head_len;
-    for (var deep = 1; deep <= vec_len(c.trail); deep += 1) {
-        var left = vec_get(c.trail, deep - 1);             # so many of this list are before it
-        var q = p;
-        while (q < e) {
-            var r = _kiran_table_after(_kiran_table_blanks(q, e), e, "[[");
-            if (r != 0) { r = _kiran_table_after_list(c, r, e, deep); }
-            q = _kiran_table_next(q, e);
-            if (r == 0 || _kiran_table_after(r, e, "]]") == 0) { continue; }
-            if (left == 0) { break; }
-            left = left - 1;
+    for (var i = 0; i < vec_len(c.trail); i += 1) {
+        var at = vec_get(c.seen, 2 * i);
+        var q = vec_get(c.seen, 2 * i + 1);
+        if (at < 0) { q = p; }
+        while (at < vec_get(c.trail, i) && q != 0) {
+            q = _kiran_table_seek(c, q, e, i + 1);
+            at = at + 1;
         }
-        if (q >= e) { return p; }                          # written in another way, as [{ .. }, { .. }]
+        vec_set(c.seen, 2 * i, at);
+        vec_set(c.seen, 2 * i + 1, q);
+        if (q == 0) { return p; }                          # written in another way, as [{ .. }, { .. }]
         p = q;
     }
     return p;
 }
 
-# Where `key = ` stands in the table that is being read, or 0: it may be inside of a { }, or in quotes.
+# Goes into a list of the things that are read, with the first of them. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_table_deeper(c: *KiranTable): i64 {
+    if (vec_push_a(c.al, c.seen, -1) < 0 || vec_push_a(c.al, c.seen, 0) < 0) { return 0; }
+    return vec_push_a(c.al, c.trail, 0) >= 0;
+}
+# Comes back out of it.
+fn _kiran_table_back(c: *KiranTable): i64 {
+    vec_truncate(c.seen, vec_len(c.seen) - 2);
+    return vec_pop(c.trail);
+}
+# Says that number i of the innermost list is read now.
+fn _kiran_table_thing(c: *KiranTable, i): i64 {
+    c.parted = 0;
+    return vec_set(c.trail, vec_len(c.trail) - 1, i);
+}
+
+# Finds the tables of the thing that is being read, see KiranTable. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_table_part(c: *KiranTable): i64 {
+    if (c.parted == 1) { return 1; }
+    vec_truncate(c.parts, 0);
+    var e = c.head + c.head_len;
+    var deep = vec_len(c.trail);
+    var next = 0;
+    for (var p = _kiran_table_begin(c); p < e; p = next) {
+        next = _kiran_table_next(p, e);
+        var r = _kiran_table_blanks(p, e);
+        if (r == e || load8(r) != 91) { continue; }        # [
+        r = r + 1;
+        if (deep > 0) {
+            # Another thing of the list begins, or [entities.physics] and the like, which belong to this one. They may
+            # also stand behind its children.
+            if (r < e && load8(r) == 91) { r = r + 1; }
+            r = _kiran_table_after_list(c, r, e, deep);
+            if (r != 0) { r = _kiran_table_after(r, e, "."); }
+            if (r == 0) { break; }
+            var child = _kiran_table_after(r, e, "children");
+            if (child != 0 && child < e && (load8(child) == 46 || load8(child) == 93)) { continue; }
+        }
+        if (vec_push_a(c.al, c.parts, r) < 0 || vec_push_a(c.al, c.parts, next) < 0) { return 0; }
+    }
+    c.parted = 1;
+    return 1;
+}
+
+# Where `key = ` stands from the line at p on, before the next table begins, or 0.
+#must_use
+fn _kiran_table_key(p, e, key: cstring): i64 {
+    while (p < e) {
+        var q = _kiran_table_blanks(p, e);
+        if (q < e && load8(q) == 91) { return 0; }         # [
+        var r = _kiran_table_after(q, e, key);
+        if (r != 0) {
+            r = _kiran_table_blanks(r, e);
+            if (r < e && load8(r) == 61) { return q; }
+        }
+        p = _kiran_table_next(p, e);
+    }
+    return 0;
+}
+
+# Where `key = ` stands in the table that is being read, or 0: it may be inside of a { }, or in quotes. A refused
+# allocation is told in `c.code`.
 #must_use
 fn _kiran_table_find(c: *KiranTable, key: cstring): i64 {
     var e = c.head + c.head_len;
-    var here = strlen(c.section) == 0;
-    var deep = vec_len(c.trail);
-    for (var p = _kiran_table_begin(c); p < e; p = _kiran_table_next(p, e)) {
-        var q = _kiran_table_blanks(p, e);
-        if (q < e && load8(q) == 91) {                     # [
-            here = 0;
-            var r = q + 1;
-            if (deep > 0) {
-                # Another thing of the list begins, or [entities.physics] and the like, which belong to this one. They
-                # may also stand behind its children.
-                if (r < e && load8(r) == 91) { r = r + 1; }
-                r = _kiran_table_after_list(c, r, e, deep);
-                if (r == 0 || _kiran_table_after(r, e, ".") == 0) { return 0; }
-                r = r + 1;
-            }
-            r = _kiran_table_after(r, e, c.section);
-            if (r != 0 && strlen(c.section) > 0) { here = _kiran_table_after(r, e, "]") != 0; }
-            continue;
-        }
-        if (here == 0) { continue; }
-        var r = _kiran_table_after(q, e, key);
-        if (r == 0) { continue; }
-        r = _kiran_table_blanks(r, e);
-        if (r < e && load8(r) == 61) { return q; }
+    var p = _kiran_table_begin(c);
+    # A thing inside of a { } has no `[[..]]`, and the lines at p are somebody else's.
+    if (vec_len(c.seen) > 0 && vec_get(c.seen, vec_len(c.seen) - 1) == 0) { return 0; }
+    if (strlen(c.section) == 0) { return _kiran_table_key(p, e, key); }
+    if (_kiran_table_part(c) == 0) {
+        _kiran_table_fail_memory(c);
+        return 0;
+    }
+    for (var i = 0; i < vec_len(c.parts); i += 2) {
+        var r = _kiran_table_after(vec_get(c.parts, i), e, c.section);
+        if (r == 0 || _kiran_table_after(r, e, "]") == 0) { continue; }
+        var at = _kiran_table_key(vec_get(c.parts, i + 1), e, key);
+        if (at != 0) { return at; }
     }
     return 0;
 }
@@ -193,6 +280,7 @@ fn _kiran_table_open(c: *KiranTable, head, n): i64 {
     c.head = head;
     c.head_len = n;
     c.section = "";
+    c.parted = 0;
     var state: u8[64];                                     # bayan_json_parse_state_size() is 48
     c.table = bayan_toml_v_parse_ctx_a(c.al, &state, head, n);
     if (c.table != 0) { return 1; }

@@ -98,8 +98,8 @@ silent.
 # How many bytes the table of a film can have: that of a film of two hours has some 5 MB.
 const KIRAN_FILM_TABLE_MOST = 67108864;
 
-# A film that is open: `file` is its descriptor, and `arena` has what shravan makes of its table. It has `total`
-# frames at `rate` frames a second, in `channels` channels.
+# A film that is open: `file` is its descriptor, or -1 while nobody hears it, and `arena` has what shravan makes of its
+# table. It has `total` frames at `rate` frames a second, in `channels` channels.
 #
 # Its sound has `packets` packets of `long` frames, at `offsets` with `sizes`, the largest with `largest` bytes, which
 # `reads` makes sound of, one after the other; `over` is 1 where each goes over into the next. It begins at frame `late`
@@ -124,10 +124,16 @@ kiran_audio_start(world, 48000, &err)?;
 kiran_media_start(world, &err)?;
 ```
 
-Of a film (film_sound.cyr) only the packets are read that the next block of sound needs. Every other file is a sound
-and is read whole, as sound_files.cyr does it.
+Of a film (film_sound.cyr) only the packets are read that the next block of sound needs, and its file is only open
+while it is heard. Every other file is a sound and is read whole, as sound_files.cyr does it; one at another rate than
+the engine's is brought to that as it is heard.
 
 ```cyrius
+# How many films of a world are heard at a time: those whose entities come first, of those that are near and loud
+# enough. The time of all others goes on in silence, until there is a place for them. With so many of them, the sound
+# of a second takes nearly half a second to make.
+const KIRAN_FILMS_MOST = 32;
+
 # A film that is played, `total` frames at `rate` frames a second long. `file` is the film, or 0 when it is a sound
 # that the engine has whole. The engine has played `played` of its own frames, from frame `start` of the film on.
 #

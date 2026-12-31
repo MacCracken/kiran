@@ -63,9 +63,20 @@ fn _kiran_card_refused(err: *KiranError): Result {
     return Err(v);
 }
 
+# How many points a picture can have each way on a card: as many as soorat takes there.
+#must_use
+fn _kiran_card_widest(ctx): i64 {
+    var caps: u8[136];                                     # as large as those of gpu_caps_new
+    memset(&caps, 0, 136);
+    if (gpu_caps_from_device(ctx, &caps) != 0) { gpu_error_clear(); }
+    var side = gpu_caps_max_texture_2d(&caps);
+    if (side < 1 || side > MABDA_MAX_TEXTURE_DIM_2D) { return MABDA_MAX_TEXTURE_DIM_2D; }
+    return side;
+}
 # Makes what draws: soorat's pipelines, and what they need in each frame. Returns 1, or 0 when the card refuses it.
 fn _kiran_card_pipes(c: *KiranCard): i64 {
     var ctx = c.ctx;
+    c.widest = _kiran_card_widest(ctx);
     var t, v = SrModelPipeline_new(ctx, SR_HDR_FRAMEBUFFER_FORMAT);
     c.pipe = _kiran_card_got(t, v);
     t, v = SrPostProcessPipeline_new(ctx, c.format);
@@ -222,8 +233,8 @@ fn kiran_soorat_close(r: *KiranSooratRenderer): i64 {
 
 # ── shapes and pictures ────────────────────
 
-# soorat's SrMesh for shape `id` of the shelf, as it is by now, or 0 when there is none or the card refuses it. All
-# who have the same shape in a pose of their own share it.
+# soorat's SrMesh for shape `id` of the shelf, as it is by now, or 0 when there is none or the card refuses it, which
+# isn't asked again before it is another one. All who have the same shape in a pose of their own share it.
 fn _kiran_card_mesh(c: *KiranCard, id): i64 {
     var from: *KiranShelfMesh = kiran_shelf_mesh(c.shelf, id);
     if (from != 0 && from.of != 0) {
@@ -241,7 +252,7 @@ fn _kiran_card_mesh(c: *KiranCard, id): i64 {
         }
     }
     var m: *KiranCardMesh = _kiran_as<KiranCardMesh>(vec_get(c.meshes, id - 1));
-    if (m.mesh != 0 && m.version == from.version) { return m.mesh; }
+    if (m.version == from.version) { return m.mesh; }
     m.version = from.version;
     # A game's own shape that moves: the same triangles, with their corners elsewhere.
     if (m.mesh != 0 && from.bent == 0 && load64(m.mesh + 16) == from.index_count
@@ -252,14 +263,33 @@ fn _kiran_card_mesh(c: *KiranCard, id): i64 {
     if (from.bent != 0) {
         m.mesh = SrMesh_new_skinned(c.ctx, from.bent, from.vertex_count, from.indices, from.index_count);
     } else { m.mesh = SrMesh_new(c.ctx, from.vertices, from.vertex_count, from.indices, from.index_count); }
+    if (m.mesh == 0) {
+        # Without memory it is only for this frame.
+        if (gpu_last_error() == GPU_ERR_NONE) { m.version = 0; }
+        gpu_error_clear();
+    }
     return m.mesh;
 }
 
+# Whether the card takes a picture. Of one that it doesn't the log tells, once: whoever has it does without.
+#must_use
+fn _kiran_card_takes(c: *KiranCard, p: *KiranShelfPicture): i64 {
+    if (p.why == _KIRAN_PICTURE_NO_CARD) { return 0; }
+    if (p.width <= c.widest && p.height <= c.widest) { return 1; }
+    return _kiran_card_without(p);
+}
+# Notes that the card doesn't take a picture, and tells it. Returns 0.
+fn _kiran_card_without(p: *KiranShelfPicture): i64 {
+    p.why = _KIRAN_PICTURE_NO_CARD;
+    gpu_error_clear();
+    return _kiran_picture_warn(p);
+}
+
 # Puts the picture with this number on the card as one for the screen, if it isn't there as it is by now. Returns 1,
-# or 0 when there is none, or the card refuses it.
+# or 0 when there is none, or the card doesn't take it.
 fn _kiran_card_image(c: *KiranCard, id): i64 {
     var p: *KiranShelfPicture = kiran_shelf_pixels(c.shelf, id);
-    if (p == 0) { return 0; }
+    if (p == 0 || _kiran_card_takes(c, p) == 0) { return 0; }
     if (id > c.image_room) {
         var room = 2 * id + 16;
         var new = fl_alloc(8 * room);
@@ -283,10 +313,10 @@ fn _kiran_card_image(c: *KiranCard, id): i64 {
 
 # The picture with this number on the card, for a surface: `plain` for one whose bytes are numbers and no colours, with
 # what is beyond its edges. Returns a *KiranCardTexture that is used once more now; 0 when there is none, or it is one
-# that the card refuses, and the surface does without; or -1 without memory.
+# that the card doesn't take, and the surface does without; or -1 without memory.
 fn _kiran_card_texture(c: *KiranCard, id, plain, edge): i64 {
     var p: *KiranShelfPicture = kiran_shelf_pixels(c.shelf, id);
-    if (p == 0) { return 0; }
+    if (p == 0 || _kiran_card_takes(c, p) == 0) { return 0; }
     for (var i = 0; i < vec_len(c.textures); i += 1) {
         var there: *KiranCardTexture = _kiran_as<KiranCardTexture>(vec_get(c.textures, i));
         if (there.id == id && there.version == p.version && there.plain == plain && there.edge == edge) {
@@ -316,11 +346,10 @@ fn _kiran_card_texture(c: *KiranCard, id, plain, edge): i64 {
         one.texture = _kiran_card_got(t, v);
     }
     if (one.texture != 0 && vec_push_a(fl_allocator(), c.textures, one) >= 0) { return one; }
-    var why = -1;
     if (one.texture != 0) { SrTexture_drop(c.ctx, one.texture); }
-    elif (gpu_last_error() != GPU_ERR_NONE) { why = 0; }
     fl_free(one);
-    return why;
+    if (gpu_last_error() == GPU_ERR_NONE) { return -1; }
+    return _kiran_card_without(p);
 }
 # Lets it go once less, and off the card when no surface has it any more.
 fn _kiran_card_untexture(c: *KiranCard, p): i64 {
@@ -421,8 +450,8 @@ fn _kiran_card_numbers(s: *KiranShelfSurface, u: *SrModelMaterialUniforms): i64 
     store32(to + offsetof(SrModelMaterialUniforms, alpha_mode), how);
     return 1;
 }
-# Surface `id` of the shelf on the card, or the plain one for 0: soorat's SrModelMaterial, or 0 when the card refuses
-# it.
+# Surface `id` of the shelf on the card, or the plain one for 0: soorat's SrModelMaterial, or 0 without memory, or when
+# the card refuses it.
 fn _kiran_card_paint(c: *KiranCard, id): i64 {
     if (id >= c.painted_room) {
         var room = 2 * id + 64;
@@ -447,13 +476,17 @@ fn _kiran_card_paint(c: *KiranCard, id): i64 {
     }
     var at = _kiran_card_place(c, &one);
     var there: *KiranCardPaint = _kiran_as<KiranCardPaint>(load64(at));
+    store64(known, c.frame);
     if (there == 0) {
         there = _kiran_as<KiranCardPaint>(_kiran_card_new_paint(c, &one));
-        if (there == 0) { return 0; }
         store64(at, there);
+        store64(known + 8, 0);
+        if (there == 0) {
+            gpu_error_clear();
+            return 0;
+        }
     }
     there.frame = c.frame;
-    store64(known, c.frame);
     store64(known + 8, there.material);
     return there.material;
 }
@@ -648,8 +681,8 @@ fn _kiran_card_before(a, b): i64 {
     if (x.far != y.far) { return (1 - 2 * x.through) * (1 - 2 * (x.far < y.far)); }
     return x.order - y.order;
 }
-# Finds what of the frame's meshes there is to draw, and puts it into its order. Returns 1, or 0 without memory or
-# when the card refuses something.
+# Finds what of the frame's meshes there is to draw, and puts it into its order. A shape or a surface that can't be put
+# on the card costs what has it, and nothing else. Returns 1, or 0 without memory.
 fn _kiran_card_sort(r: *KiranSooratRenderer, c: *KiranCard): i64 {
     var f: KiranFrustum;
     var at = r;
@@ -662,7 +695,7 @@ fn _kiran_card_sort(r: *KiranSooratRenderer, c: *KiranCard): i64 {
         q.shape = _kiran_card_mesh(c, q.mesh.mesh_id);
         if (q.shape == 0 || _kiran_card_box(q, kiran_shelf_mesh(c.shelf, q.mesh.mesh_id)) == 0) { continue; }
         q.paint = _kiran_card_paint(c, q.mesh.material_id);
-        if (q.paint == 0) { return 0; }
+        if (q.paint == 0) { continue; }
         q.seen = kiran_frustum_sees(&f, _kiran_as<KiranBox>(here + offsetof(KiranQueued, box)));
         var s: *KiranShelfSurface = kiran_shelf_surface(c.shelf, q.mesh.material_id);
         q.through = 0;
@@ -688,7 +721,7 @@ fn _kiran_card_figure(c: *KiranCard, id, turn, bad: *i64): i64 {
     # A place has three numbers: whose bones, in which pose, and in which go they were needed last.
     var free = -2;
     for (var i = 0; i < _KIRAN_SOORAT_SLOTS; i += 1) {
-        if (c.poses[3 * i] == m.joints && c.poses[3 * i + 1] == m.version) {
+        if (c.poses[3 * i] == m.joints && c.poses[3 * i + 1] == m.pose) {
             c.poses[3 * i + 2] = turn;
             return i;
         }
@@ -697,7 +730,7 @@ fn _kiran_card_figure(c: *KiranCard, id, turn, bad: *i64): i64 {
     }
     if (free < 0) { return free; }
     c.poses[3 * free] = m.joints;
-    c.poses[3 * free + 1] = m.version;
+    c.poses[3 * free + 1] = m.pose;
     c.poses[3 * free + 2] = turn;
     SrJointUniforms_set_joints(c.joints, m.joints, m.joint_count);
     bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_update_figure_at(c.pipe, c.ctx, free, c.joints));
@@ -893,8 +926,9 @@ fn _kiran_card_prints(c: *KiranCard): i64 {
         var q: *KiranQueued = _kiran_queued(here);
         q.print = 0;
         if (q.bare == 1 || q.through == 1) { continue; }
+        var shape: *KiranShelfMesh = kiran_shelf_mesh(c.shelf, q.mesh.mesh_id);
         var h = hash_u64(q.mesh.mesh_id);
-        h = hash_u64(h ^ kiran_shelf_mesh(c.shelf, q.mesh.mesh_id).version);
+        h = hash_u64(hash_u64(h ^ shape.version) ^ shape.pose);
         h = hash_u64(h ^ q.paint);
         for (var k = 0; k < 64; k += 8) { h = hash_u64(h ^ load64(here + offsetof(KiranMesh, transform) + k)); }
         q.print = h | 1;
@@ -1186,7 +1220,13 @@ fn _kiran_card_lines(r: *KiranSooratRenderer, c: *KiranCard, target): i64 {
 fn _kiran_card_sprites(r: *KiranSooratRenderer, c: *KiranCard, target): i64 {
     var n = SrSpriteBatch_len(r.sprites);
     if (n == 0) { return 1; }
-    for (var i = 0; i < n; i += 1) { _kiran_card_image(c, load64(SrSpriteBatch_get(r.sprites, i))); }
+    for (var i = 0; i < n; i += 1) {
+        var one = SrSpriteBatch_get(r.sprites, i);
+        var id = load64(one);
+        if (_kiran_card_image(c, id) == 1 || kiran_shelf_pixels(c.shelf, id) == 0) { continue; }
+        # Without its picture on the card there would be a white patch.
+        store32(one + offsetof(SrSprite, color) + 12, 0);
+    }
     var wide = _kiran_f32_bits(f32_from(f64_from(c.width)));
     var high = _kiran_f32_bits(f32_from(f64_from(c.height)));
     if (SrSpritePipeline_update_projection(c.sprite_pipe, c.ctx, wide, high) != 1) { return 0; }

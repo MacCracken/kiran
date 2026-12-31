@@ -315,6 +315,16 @@ fn _kiran_net_len(s: Str): i64 {
     return str_len(s);
 }
 
+# Why something can't be the name of a machine on kiran's own connection, or 0 when it can: it goes out as JSON, and is
+# in every message that its player sends.
+#must_use
+fn _kiran_net_name_wrong(name: Str): cstring {
+    if (_kiran_net_len(name) > _KIRAN_NET_NAME) { return "a machine's name can have 256 bytes"; }
+    # UPSTREAM(L18) — bayan's check of a whole text has only a private name.
+    if (name == 0 || _jp_utf8_bad(str_data(name), 0, str_len(name)) == str_len(name)) { return 0; }
+    return "a machine's name has to be UTF-8";
+}
+
 # Whether a place and a turn are numbers that have an end.
 #must_use
 fn _kiran_state_is_finite(s: *KiranEntityState): i64 {
@@ -554,19 +564,21 @@ fn kiran_net_outbox(n: *KiranNetState, i): *KiranNetMessage {
 # rust src/net.rs: NetState::receive
 fn kiran_net_receive(n: *KiranNetState, m: *KiranNetMessage): i64 {
     var why: cstring = _kiran_net_wrong(m);
-    if (why == 0) {
-        var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_IN);
-        if (_kiran_net_sift(m) == 1) {
-            var bytes = _kiran_net_bytes(m);
-            why = "too many wait";
-            if (l.count < _KIRAN_NET_LIST && l.bytes + bytes <= _KIRAN_NET_BYTES) {
-                if (_kiran_net_list_add(l, m, bytes) == 1) { return 1; }
-                why = "out of memory";
-            }
-        } else { why = "out of memory"; }
-    }
+    if (why == 0) { why = _kiran_net_take(n, m, 0); }
+    if (why == 0) { return 1; }
     _kiran_net_tell_dropped("a message is refused", why, m);
     kiran_net_message_drop(m);
+    return 0;
+}
+# Puts a message with which nothing is wrong to those that have come. With `past` it is one that the connection itself
+# has to say, and gets in however many wait. Returns 0 when it is there; or why it isn't, and then it is still the
+# caller's.
+fn _kiran_net_take(n: *KiranNetState, m: *KiranNetMessage, past): cstring {
+    if (_kiran_net_sift(m) == 0) { return "out of memory"; }
+    var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_IN);
+    var bytes = _kiran_net_bytes(m);
+    if (past == 0 && (l.count >= _KIRAN_NET_LIST || l.bytes + bytes > _KIRAN_NET_BYTES)) { return "too many wait"; }
+    if (_kiran_net_list_add(l, m, bytes) == 0) { return "out of memory"; }
     return 0;
 }
 # Takes all that has come. Those that were taken before are given back. Returns how many there are now.
@@ -2307,6 +2319,16 @@ const _KIRAN_SENT = 1024;
 # How many packets go to one machine in a step, and how many are taken from all, at the most.
 const _KIRAN_STEP_OUT = 64;
 const _KIRAN_STEP_IN = 4096;
+# How many of those who say hello are looked at in a step: a proof takes some 7 µs. Who isn't asks again.
+const _KIRAN_STEP_HELLOS = 64;
+# So many can come in a second, or as many as there can be at once if that is more. All others hear of each.
+const _KIRAN_COME = 16;
+# How many refused messages from one machine in a second are told of, or passed over. With more it is let go: a game
+# that says something wrong in each frame doesn't get there.
+const _KIRAN_REFUSED = 1024;
+# How many other players a server can name, and for how many addresses it is remembered when the log had a line.
+const _KIRAN_NAMED = 1024;
+const _KIRAN_LINES = 16;
 
 # Times in nanoseconds: how often somebody asks to join, for how long, how long a side is silent at the most, and
 # after what silence it is gone.
@@ -2367,23 +2389,33 @@ struct KiranNetPiece { packet; sent; tries; len; last; }
 #
 # `ready` is the tick up to which it is known here what they have done, and `done` the one up to which the game has
 # taken it: all of it once it has read as often as `waits_for` says. `ends` is a KIRAN_NET_END_* once they have to go,
-# and `told_at` when something was last said about them. The rest is net_share.cyr's.
+# `told_at` when something was last said about them, and `refused` how many messages weren't taken since.
+#
+# `known` is 1 once a packet with data has come from them, and all others know that they are here. `anew` is when they
+# have come in place of one from the same address and port, or 0. `took` is how many of their pieces were read in this
+# step, and `logged` whether the log says that they have come. The rest is net_share.cyr's.
 struct KiranPeer {
     whom; id; nonce; name: Str; heard; said;
     number; times: i64[_KIRAN_SENT]; arrived: u8[_KIRAN_SENT]; top; got; bits; got_at; owes; trip; swing;
     pieces: *i64; room; first; begun; next; waits;
     in_next; slots: i64[_KIRAN_PIECES]; note; note_len; note_room; whole;
-    ready; done; waits_for; ends; told_at;
+    ready; done; waits_for; ends; told_at; refused; known; anew; took; logged;
     greeted; shown; shown_room; cursor; round; area: *KiranInterestArea;
 }
 
 # The connection of this machine. `most` is how many can come, and `every` the time between two rounds of places,
-# whose next one is at `next_round`. A server has a `hidden` number for its proofs. A client has asked with `nonce`
-# since `began`, last at `asked`, and has `proof` from the server at `whom`. `clock` compares its clock with the
-# server's. The rest is net_share.cyr's.
+# whose next one is at `next_round`. A server has a `hidden` number for its proofs, and in `used` those of this minute,
+# `minute`, and of the last one with which somebody has come: two maps, or 0. `came` have come since `second`, and
+# `hellos` were looked at in this step. `lines` are the last addresses that the log had a line about, each at the time
+# in `line_at`.
+#
+# A client has asked with `nonce` since `began`, last at `asked`, and has `proof` from the server at `whom`. `clock`
+# compares its clock with the server's. The rest is net_share.cyr's.
 struct KiranNetLine {
     wire: dyn KiranWire; open; status: KiranNetStatus; reason: KiranNetEnd; peers; most; every; next_round;
-    hidden: i64[2]; whom; nonce; proof; began; asked; clock: KiranClockSync; now;
+    hidden: i64[2]; used: i64[2]; minute; second; came; hellos;
+    lines: i64[_KIRAN_LINES]; line_at: i64[_KIRAN_LINES]; line_next;
+    whom; nonce; proof; began; asked; clock: KiranClockSync; now;
     table; table_room; ids; count; ids_room; looks; guests; list; hangs; near: f32;
     taken: u8[1504]; packet: u8[1200];
 }
@@ -2594,7 +2626,9 @@ fn _kiran_peer_take_acks(l: *KiranNetLine, p: *KiranPeer, ack, bits, held, serve
             p.swing = (3 * p.swing + off) / 4 + 1;
             p.trip = (7 * p.trip + trip) / 8;
         }
-        if (l.status == KIRAN_NET_CONNECTED && held < 6553500000) {
+        # A time below 0, or of 30,000 years, is none: it would spoil the mean for as long as the connection lasts.
+        var right = server >= 0.0 && server <= 1000000000000000.0;
+        if (l.status == KIRAN_NET_CONNECTED && held < 6553500000 && right == 1) {
             # The server had the question when it says that it did, by its own clock.
             var late: f64 = _kiran_line_ms(held);
             var here: f64 = _kiran_line_ms(l.now) - late;
@@ -2654,15 +2688,20 @@ fn _kiran_peer_take_piece(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, p
 # Takes all that has come from somebody and whose turn it is by now. Returns 1; 0 without memory; or -1 when it can't
 # be. A note that can't be taken yet waits, and all others behind it: because there is no memory, or because the game
 # hasn't read those before it.
+#
+# In a step no more than 256 pieces are read, and so no more notes, and no more than 370 kB. Whoever sends as this file
+# does never has more than that on the way between two steps, so nothing of theirs waits for it. Notes of one byte,
+# which each cost as much as a message, would otherwise come by the hundred in every packet.
 fn _kiran_peer_read(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, p: *KiranPeer): i64 {
     if (p.whole == 1 && _kiran_peer_read_note(w, n, l, p) == 0) { return 1; }
-    while (p.slots[p.in_next & (_KIRAN_PIECES - 1)] != 0) {
+    while (p.slots[p.in_next & (_KIRAN_PIECES - 1)] != 0 && p.took < _KIRAN_PIECES) {
         var one: *KiranNetPiece = _kiran_net_piece(p.slots[p.in_next & (_KIRAN_PIECES - 1)]);
         var at = one;
         var got = _kiran_peer_append(p, at + sizeof(KiranNetPiece), one.len);
         if (got <= 0) { return got; }
         p.slots[p.in_next & (_KIRAN_PIECES - 1)] = 0;
         p.in_next = p.in_next + 1;
+        p.took = p.took + 1;
         var ends = one.last;
         fl_free(one);
         if (ends == 1 && _kiran_peer_read_note(w, n, l, p) == 0) { return 1; }
@@ -2695,6 +2734,8 @@ fn _kiran_peer_take(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, p: *Kir
     var server: f64 = _kiran_f64_of(load64(at + 46));
     var held = load16(at + 32) * 100000;
     if (_kiran_peer_take_acks(l, p, load32(at + 20), load64(at + 24), held, server) == 0) { return 0; }
+    # All know of them before the first thing that they say. Without memory for that the packet counts as lost.
+    if (p.known == 0 && _kiran_line_admit(n, l, p) == 0) { return 1; }
     var k = _KIRAN_PACKET_HEAD;
     while (k < len) {
         if (k + 10 > len && load8(at + k) != _KIRAN_PART_PIECE) { return 0; }
@@ -2733,10 +2774,15 @@ fn _kiran_peer_take(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, p: *Kir
 }
 
 # Tells why something from somebody isn't taken, once in a second at the most: whoever wants to fill the log of a
-# server can't.
+# server can't. With far too many such messages in that second they are let go.
 fn _kiran_peer_tell(l: *KiranNetLine, p: *KiranPeer, why: cstring): i64 {
-    if (p.told_at != 0 && l.now - p.told_at < 1000000000) { return 0; }
+    if (p.told_at != 0 && l.now - p.told_at < 1000000000) {
+        p.refused = p.refused + 1;
+        if (p.refused > _KIRAN_REFUSED && p.ends == KIRAN_NET_END_NONE) { p.ends = KIRAN_NET_END_BROKEN; }
+        return 0;
+    }
     p.told_at = l.now;
+    p.refused = 0;
     #ifdef KIRAN_LOGGING
     var e: KiranEvent;
     _kiran_event(&e, SK_WARN, "kiran::net", "something from another machine is refused");
@@ -2753,7 +2799,9 @@ fn _kiran_line_message(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, p: *
     var why: KiranError;
     var text = Str { at, len };
     var waiting: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_IN);
-    if (waiting.count >= _KIRAN_NET_LIST || waiting.bytes + len > _KIRAN_NET_BYTES) { return 0; }
+    # A message can take more room in the list than its text has: by up to 320 bytes, and 60 kB for ten thousand who are
+    # gone. One for which there is none then would be read again with every packet.
+    if (waiting.count >= _KIRAN_NET_LIST || waiting.bytes + len + 65536 > _KIRAN_NET_BYTES) { return 0; }
     if (l.status == KIRAN_NET_LISTENS && _kiran_doc_is_short(&text, _KIRAN_NET_FEW) == 0) {
         _kiran_peer_tell(l, p, "there is far too much in it for a player's message");
         return 1;
@@ -2775,27 +2823,33 @@ fn _kiran_line_message(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, p: *
         if (who == 0) { wrong = "a player can only send inputs and events"; }
         elif (str_eq(who, p.name) == 0) { wrong = "it says that it is from somebody else"; }
     }
+    if (wrong == 0) { wrong = _kiran_net_wrong(&m); }
+    if (wrong != 0) {
+        kiran_net_message_drop(&m);
+        _kiran_peer_tell(l, p, wrong);
+        return 1;
+    }
     if (e != 0) { e.entity_id = _kiran_share_entity_from(w, n, l, e.entity_id); }
     if (l.status == KIRAN_NET_CONNECTED) {
         # The server says who else is there.
         var one: *KiranNetWho = kiran_net_as_who(&m);
-        if (one != 0 && m.kind == KIRAN_NET_JOIN) { kiran_net_add_peer(n, one.node_id); }
+        if (one != 0 && m.kind == KIRAN_NET_JOIN && kiran_net_peer_count(n) < _KIRAN_NAMED) {
+            kiran_net_add_peer(n, one.node_id);
+        }
         if (one != 0 && m.kind == KIRAN_NET_LEAVE) { kiran_net_remove_peer(n, one.node_id); }
     }
-    if (wrong == 0) {
-        m.who = _kiran_text_copy(p.name);
-        if (m.who != 0) {
-            # What the player has done up to here, the game is going to know.
-            var does: *KiranInputMessage = kiran_net_as_input(&m);
-            if (does != 0 && _kiran_below(p.ready, does.tick) == 1) { p.ready = does.tick; }
-            if (does != 0) { p.waits_for = n.reads + 1; }
-            kiran_net_receive(n, &m);
-            return 1;
-        }
+    var does: *KiranInputMessage = kiran_net_as_input(&m);
+    var tick = 0;
+    if (does != 0) { tick = does.tick; }
+    m.who = _kiran_text_copy(p.name);
+    if (m.who == 0 || _kiran_net_take(n, &m, 0) != 0) {
+        kiran_net_message_drop(&m);
+        return 0;
     }
-    kiran_net_message_drop(&m);
-    if (wrong == 0) { return 0; }
-    _kiran_peer_tell(l, p, wrong);
+    if (does == 0) { return 1; }
+    # What the player has done up to here, the game is going to know.
+    if (_kiran_below(p.ready, tick) == 1) { p.ready = tick; }
+    p.waits_for = n.reads + 1;
     return 1;
 }
 # Takes a note from somebody. Returns 0 when it has to wait.
@@ -2878,12 +2932,56 @@ fn _kiran_peer_say_message(p: *KiranPeer, m: *KiranNetMessage): i64 {
     } else { p.ends = KIRAN_NET_END_SLOW; }
     return right;
 }
-# Puts a message that somebody has come or gone into this machine's own list.
+# Puts a message that somebody has come or gone into this machine's own list, however many wait there: nobody says it
+# again. Returns 0 without memory.
 fn _kiran_line_tell_who(n: *KiranNetState, kind, name: Str): i64 {
     var m: KiranNetMessage;
     if (kiran_net_message_who(&m, kind, name) == 0) { return 0; }
-    return kiran_net_receive(n, &m);
+    if (_kiran_net_take(n, &m, 1) == 0) { return 1; }
+    kiran_net_message_drop(&m);
+    return 0;
 }
+# Somebody is in whose first packet with data has come: the game, the others and they themselves are told who is there.
+# Until then nobody knows of them, as many can come and never say a word. Returns 0 without memory; then their next
+# packet does it.
+fn _kiran_line_admit(n: *KiranNetState, l: *KiranNetLine, p: *KiranPeer): i64 {
+    if (kiran_net_add_peer(n, p.name) == 0) { return 0; }
+    if (_kiran_line_tell_who(n, KIRAN_NET_JOIN, p.name) == 0) {
+        kiran_net_remove_peer(n, p.name);
+        return 0;
+    }
+    p.known = 1;
+    for (var i = 0; i < vec_len(l.peers); i += 1) {
+        var one: *KiranPeer = _kiran_line_peer(l, i);
+        if (one == p || one.known == 0 || one.ends != KIRAN_NET_END_NONE) { continue; }
+        _kiran_peer_say_who(one, KIRAN_NET_JOIN, p.name);
+        _kiran_peer_say_who(p, KIRAN_NET_JOIN, one.name);
+    }
+    #ifdef KIRAN_LOGGING
+    p.logged = _kiran_line_may_tell(l, p.whom & 0xFFFFFFFF);
+    if (p.logged == 0) { return 1; }
+    var e: KiranEvent;
+    _kiran_event(&e, SK_INFO, "kiran::net", "somebody has come");
+    _kiran_event_bytes(&e, "name", str_data(p.name), str_len(p.name));
+    _kiran_event_end(&e);
+    #endif
+    return 1;
+}
+#ifdef KIRAN_LOGGING
+# Whether the log may have a line that somebody has come from an address: one in a second for each, so that nobody can
+# fill it by coming and going. Notes it if so.
+fn _kiran_line_may_tell(l: *KiranNetLine, address): i64 {
+    var k = 0;
+    while (k < _KIRAN_LINES && l.lines[k] != address) { k = k + 1; }
+    if (k == _KIRAN_LINES) {                               # in place of the oldest
+        k = l.line_next;
+        l.line_next = (k + 1) % _KIRAN_LINES;
+        l.lines[k] = address;
+    } elif (l.now - l.line_at[k] < 1000000000) { return 0; }
+    l.line_at[k] = l.now;
+    return 1;
+}
+#endif
 
 # The proof that whoever says hello with this number gets what is sent to their address, in this minute or the last:
 # nobody else can know it, and this machine needs to remember nothing of them.
@@ -2898,6 +2996,29 @@ fn _kiran_line_proof(l: *KiranNetLine, whom, nonce, minute): i64 {
     said[4] = minute;
     shake128(&said, 40, &proof, 8);
     return proof[0] | (proof[0] == 0);
+}
+# Notes that somebody comes with this proof, which is of this minute or the last. Returns 1; 0 when somebody has come
+# with it before, as whoever listens on the way can say the same once more; or -1 without memory.
+#must_use
+fn _kiran_line_use(l: *KiranNetLine, proof, minute): i64 {
+    if (minute != l.minute) {                              # those of the minute before the last count no more
+        if (l.used[1] != 0) { _kiran_map_free(l.used[1]); }
+        l.used[1] = l.used[0];
+        if (minute != l.minute + 1 && l.used[1] != 0) {
+            _kiran_map_free(l.used[1]);
+            l.used[1] = 0;
+        }
+        l.used[0] = 0;
+        l.minute = minute;
+    }
+    for (var k = 0; k < 2; k += 1) {
+        if (l.used[k] == 0) { continue; }
+        if (map_u64_get(l.used[k], proof) != 0) { return 0; }
+    }
+    if (l.used[0] == 0) { l.used[0] = map_u64_new_a(fl_allocator()); }
+    if (l.used[0] == 0) { return -1; }
+    if (map_u64_set_a(fl_allocator(), l.used[0], proof, 1) < 0) { return -1; }
+    return 1;
 }
 # Refuses somebody who has said hello, and says why. The answer is never longer than the question.
 fn _kiran_line_refuse(l: *KiranNetLine, whom, nonce, reason): i64 {
@@ -2921,7 +3042,8 @@ fn _kiran_line_welcome(n: *KiranNetState, l: *KiranNetLine, p: *KiranPeer): i64 
     return _kiran_line_go(l, p.whom, at);
 }
 # The name that somebody gets, into the 260 bytes at `out`: the one that they would like, or that with a number when
-# there is one already. Returns how long it is.
+# there is one already. It is UTF-8: what isn't becomes a line, or they couldn't say a word by that name, and nobody
+# would hear of them. Returns how long it is.
 fn _kiran_line_name(n: *KiranNetState, l: *KiranNetLine, from, len, out): i64 {
     if (len == 0) {
         from = "player";
@@ -2932,6 +3054,12 @@ fn _kiran_line_name(n: *KiranNetState, l: *KiranNetLine, from, len, out): i64 {
         if (c < 32 || c == 127) { c = 95; }                # nothing that moves the cursor of whoever reads a log
         store8(out + k, c);
     }
+    # UPSTREAM(L18) — see _kiran_net_name_wrong.
+    for (var k = _jp_utf8_bad(out, 0, len); k < len; k = _jp_utf8_bad(out, k, len)) { store8(out + k, 95); }
+    # U+0080 to U+009F move a cursor as well.
+    for (var k = 0; k + 1 < len; k += 1) {
+        if (load8(out + k) == 0xC2 && load8(out + k + 1) < 0xA0) { memset(out + k, 95, 2); }
+    }
     var name = Str { out, len };
     for (var i = 2; str_eq(&name, n.node_id) == 1 || _kiran_line_find(l, &name) != 0; i += 1) {
         var t: KiranText;
@@ -2940,37 +3068,55 @@ fn _kiran_line_name(n: *KiranNetState, l: *KiranNetLine, from, len, out): i64 {
         _kiran_text_cstr(&t, "-");
         _kiran_text_int(&t, i);
         var most = _KIRAN_NET_NAME - t.len;
-        if (len > most) { len = most; }
+        if (len > most) {                                  # cut in front of a character, and not in it
+            len = most;
+            while (len > 0 && (load8(out + len) & 0xC0) == 0x80) { len = len - 1; }
+        }
         memcpy(out + len, &number, t.len);
         name.len = len + t.len;
     }
     return name.len;
 }
-# Somebody says hello: `len` bytes at `at`.
-fn _kiran_line_hello(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, whom, at, len): i64 {
-    if (len < 26) { return 0; }
+# Somebody says hello: `len` bytes at `at`. Anybody can, and with any address, so there is a limit to all that comes
+# of it: how many are looked at in a step, how many come in a second, and that a proof counts once. From one address
+# and port somebody can begin anew once in a second.
+fn _kiran_line_hello(n: *KiranNetState, l: *KiranNetLine, whom, at, len): i64 {
+    if (len < 26 || l.hellos >= _KIRAN_STEP_HELLOS) { return 0; }
+    l.hellos = l.hellos + 1;
     var nonce = load64(at + 8);
     if (load32(at) != _KIRAN_PACKET_MARK) { return _kiran_line_refuse(l, whom, nonce, KIRAN_NET_END_VERSION); }
     var many = load16(at + 24);
     if (nonce == 0 || many > _KIRAN_NET_NAME || len != 26 + many) { return 0; }
     for (var i = 0; i < vec_len(l.peers); i += 1) {
         var one: *KiranPeer = _kiran_line_peer(l, i);
+        if (one.whom != whom) { continue; }
         # The first welcome was lost.
-        if (one.whom == whom && one.nonce == nonce) { return _kiran_line_welcome(n, l, one); }
+        if (one.nonce == nonce) { return _kiran_line_welcome(n, l, one); }
+        if (one.anew != 0 && l.now - one.anew < 1000000000) { return 0; }
     }
     var minute = l.now / 60000000000;
     var proof = load64(at + 16);
-    if (proof != _kiran_line_proof(l, whom, nonce, minute) && proof != _kiran_line_proof(l, whom, nonce, minute - 1)) {
+    var right = _kiran_line_proof(l, whom, nonce, minute);
+    # The first time they have none, and that is 0.
+    if (proof != right && (proof == 0 || proof != _kiran_line_proof(l, whom, nonce, minute - 1))) {
         var out = _kiran_line_begin(l, _KIRAN_PACKET_PROOF, nonce);
-        store64(out + 16, _kiran_line_proof(l, whom, nonce, minute));
+        store64(out + 16, right);
         return _kiran_line_go(l, whom, 24);
     }
+    if (l.now - l.second >= 1000000000) {
+        l.second = l.now;
+        l.came = 0;
+    }
+    if (l.came >= _KIRAN_COME && l.came >= l.most) { return 0; }
+    if (_kiran_line_use(l, proof, minute) != 1) { return 0; }
+    var anew = 0;
     var likes = Str { at + 26, many };
     for (var i = 0; i < vec_len(l.peers); i += 1) {
         var one: *KiranPeer = _kiran_line_peer(l, i);
         # Whoever was there before has begun anew: from the same port, or from the same address after a second of
         # silence.
         var same = one.whom == whom;
+        if (same == 1) { anew = l.now; }
         if ((one.whom & 0xFFFFFFFF) == (whom & 0xFFFFFFFF) && l.now - one.heard > 1000000000) {
             same = same | (str_eq(one.name, &likes) == 1);
         }
@@ -2984,21 +3130,9 @@ fn _kiran_line_hello(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, whom, 
     var name = Str { &bytes, _kiran_line_name(n, l, at + 26, many, &bytes) };
     var p: *KiranPeer = _kiran_peer_new(l, whom, id[0], nonce, &name);
     if (p == 0) { return _kiran_line_refuse(l, whom, nonce, KIRAN_NET_END_FULL); }
-    kiran_net_add_peer(n, p.name);
+    p.anew = anew;
+    l.came = l.came + 1;
     _kiran_line_welcome(n, l, p);
-    for (var i = 0; i < vec_len(l.peers); i += 1) {
-        var one: *KiranPeer = _kiran_line_peer(l, i);
-        if (one == p || one.ends != KIRAN_NET_END_NONE) { continue; }
-        _kiran_peer_say_who(one, KIRAN_NET_JOIN, p.name);
-        _kiran_peer_say_who(p, KIRAN_NET_JOIN, one.name);
-    }
-    _kiran_line_tell_who(n, KIRAN_NET_JOIN, p.name);
-    #ifdef KIRAN_LOGGING
-    var e: KiranEvent;
-    _kiran_event(&e, SK_INFO, "kiran::net", "somebody has come");
-    _kiran_event_bytes(&e, "name", str_data(p.name), str_len(p.name));
-    _kiran_event_end(&e);
-    #endif
     return 1;
 }
 # A number above and below which nobody can guess, never 0. Returns 0 when the system has none.
@@ -3028,9 +3162,13 @@ fn _kiran_line_enter(n: *KiranNetState, l: *KiranNetLine, at, len): i64 {
     var theirs = Str { at + 36 + many, more };
     var every = load64(at + 24);
     if (every < 1000000 || every > 10000000000) { return 0; }
+    # This machine keeps its name for the next connection, which wouldn't begin with any other one.
+    if (_kiran_net_name_wrong(&mine) != 0 || _kiran_net_name_wrong(&theirs) != 0) { return 0; }
     var own: Str = _kiran_text_copy(&mine);
     if (own == 0) { return 0; }
-    if (_kiran_peer_new(l, l.whom, load64(at + 16), l.nonce, &theirs) == 0) { return _kiran_text_free(own); }
+    var p: *KiranPeer = _kiran_peer_new(l, l.whom, load64(at + 16), l.nonce, &theirs);
+    if (p == 0) { return _kiran_text_free(own); }
+    p.known = 1;
     _kiran_text_free(n.node_id);
     n.node_id = own;
     l.every = every;
@@ -3045,6 +3183,7 @@ fn _kiran_line_end(n: *KiranNetState, l: *KiranNetLine, reason): i64 {
     l.reason = reason;
     while (vec_len(l.peers) > 0) { _kiran_peer_free(_kiran_peer(vec_pop(l.peers))); }
     while (kiran_net_peer_count(n) > 0) { kiran_net_remove_peer(n, kiran_net_peer(n, 0)); }
+    _kiran_keys_forget(n);
     _kiran_line_shut(l);
     #ifdef KIRAN_LOGGING
     var e: KiranEvent;
@@ -3069,7 +3208,7 @@ fn _kiran_line_take(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, whom, l
     var kind = load32(at + 4);
     var id = load64(at + 8);
     if (l.status == KIRAN_NET_LISTENS && kind == _KIRAN_PACKET_HELLO) {
-        return _kiran_line_hello(w, n, l, whom, at, len);
+        return _kiran_line_hello(n, l, whom, at, len);
     }
     if (l.status == KIRAN_NET_CONNECTS) {
         if (whom != l.whom || id != l.nonce) { return 0; }
@@ -3110,20 +3249,29 @@ fn _kiran_line_sweep(n: *KiranNetState, l: *KiranNetLine): i64 {
         if (p.ends == KIRAN_NET_END_NONE) { continue; }
         if (p.said != 0) { _kiran_line_bye(l, p, p.ends); }
         if (l.status != KIRAN_NET_LISTENS) { return _kiran_line_end(n, l, p.ends); }
+        p.said = 0;
+        # Without memory to tell the game, they go with the next step.
+        if (p.known == 1 && _kiran_line_tell_who(n, KIRAN_NET_LEAVE, p.name) == 0) { continue; }
         vec_remove(l.peers, i);
         i = i - 1;
+        if (p.known == 0) {                                # nobody has heard of them
+            _kiran_peer_free(p);
+            continue;
+        }
         kiran_net_remove_peer(n, p.name);
         for (var k = 0; k < vec_len(l.peers); k += 1) {
-            _kiran_peer_say_who(_kiran_line_peer(l, k), KIRAN_NET_LEAVE, p.name);
+            var one: *KiranPeer = _kiran_line_peer(l, k);
+            if (one.known == 1) { _kiran_peer_say_who(one, KIRAN_NET_LEAVE, p.name); }
         }
-        _kiran_line_tell_who(n, KIRAN_NET_LEAVE, p.name);
         #ifdef KIRAN_LOGGING
-        var e: KiranEvent;
-        var why: cstring = _kiran_line_why(p.ends);
-        _kiran_event(&e, SK_INFO, "kiran::net", "somebody has gone");
-        _kiran_event_bytes(&e, "name", str_data(p.name), str_len(p.name));
-        _kiran_event_bytes(&e, "why", why, strlen(why));
-        _kiran_event_end(&e);
+        if (p.logged == 1) {
+            var e: KiranEvent;
+            var why: cstring = _kiran_line_why(p.ends);
+            _kiran_event(&e, SK_INFO, "kiran::net", "somebody has gone");
+            _kiran_event_bytes(&e, "name", str_data(p.name), str_len(p.name));
+            _kiran_event_bytes(&e, "why", why, strlen(why));
+            _kiran_event_end(&e);
+        }
         #endif
         _kiran_peer_free(p);
     }
@@ -3164,6 +3312,9 @@ fn _kiran_line_free(n: *KiranNetState): i64 {
         }
         vec_free_a(fl_allocator(), l.peers);
     }
+    for (var k = 0; k < 2; k += 1) {
+        if (l.used[k] != 0) { _kiran_map_free(l.used[k]); }
+    }
     _kiran_line_shut(l);
     _kiran_share_free(l);
     n.line = 0;
@@ -3184,6 +3335,12 @@ fn _kiran_line_new(w: *KiranWorld, wire: dyn KiranWire, role, name: cstring, err
         return Err(v);
     }
     var n: *KiranNetState = kiran_resource_mut<KiranNetState>(w);
+    var wrong: cstring = _kiran_net_name_wrong(n.node_id);
+    if (wrong != 0) {
+        wire.wire_close();
+        fl_free(l);
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, wrong);
+    }
     kiran_net_close(w);
     memset(l, 0, sizeof(KiranNetLine));
     l.wire = wire;
@@ -3213,8 +3370,8 @@ fn _kiran_line_hidden(l: *KiranNetLine, k): *i64 {
 }
 
 # Lets others come, on this port of this machine. It is the server: its world is the true one. A machine that has no
-# name yet, by kiran_net_start, is called "server". `Err` when the port is taken, or without memory; then it has no
-# connection.
+# name yet, by kiran_net_start, is called "server". `Err` when the port is taken, for a name that kiran_net_start
+# wouldn't take, or without memory; then it has no connection.
 fn kiran_net_listen(w: *KiranWorld, port, err: *KiranError): Result {
     var u: *KiranUdp = _kiran_as<KiranUdp>(kiran_udp_listen(port, err)?);
     return kiran_net_listen_over(w, u, err);
@@ -3228,7 +3385,7 @@ fn kiran_net_listen_over(w: *KiranWorld, wire: dyn KiranWire, err: *KiranError):
 }
 # Connects with the machine that listens there. A machine that has no name yet is called "player", and one whose name
 # somebody has already gets a number behind it. This returns at once: kiran_net_status says what comes of it. `Err`
-# when there is no such machine, or without memory.
+# when there is no such machine, for a name that kiran_net_start wouldn't take, or without memory.
 fn kiran_net_connect(w: *KiranWorld, host: cstring, port, err: *KiranError): Result {
     var u: *KiranUdp = _kiran_as<KiranUdp>(kiran_udp_connect(host, port, err)?);
     return kiran_net_connect_over(w, u, u.whom, err);
@@ -3237,10 +3394,6 @@ fn kiran_net_connect(w: *KiranWorld, host: cstring, port, err: *KiranError): Res
 fn kiran_net_connect_over(w: *KiranWorld, wire: dyn KiranWire, whom, err: *KiranError): Result {
     var l: *KiranNetLine = _kiran_net_line_at(_kiran_line_new(w, wire, KIRAN_NET_CLIENT, "player", err)?);
     var n: *KiranNetState = kiran_resource_mut<KiranNetState>(w);
-    if (str_len(n.node_id) > _KIRAN_NET_NAME) {
-        kiran_net_close(w);
-        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a machine's name can have 256 bytes");
-    }
     l.whom = whom;
     l.nonce = l.hidden[0];
     l.began = l.now;
@@ -3323,7 +3476,7 @@ fn _kiran_line_say_out(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine): i64
         if (e != 0) { e.entity_id = _kiran_share_entity_to(w, l, e.entity_id); }
         for (var k = 0; k < vec_len(l.peers); k += 1) {
             var p: *KiranPeer = _kiran_line_peer(l, k);
-            if (m.who == 0 || str_eq(m.who, p.name) == 1) { _kiran_peer_say_message(p, m); }
+            if (p.known == 1 && (m.who == 0 || str_eq(m.who, p.name) == 1)) { _kiran_peer_say_message(p, m); }
         }
     }
     _kiran_net_list_clear(out);
@@ -3348,10 +3501,12 @@ fn kiran_net_step(w: *KiranWorld, dt: f32, err: *KiranError): Result {
     var v = 0;
     if (l.open == 1) {
         l.now = l.wire.wire_now();
+        l.hellos = 0;
         # Whose inputs the game has taken, theirs are in what the world is like by now.
         for (var i = 0; i < vec_len(l.peers); i += 1) {
             var p: *KiranPeer = _kiran_line_peer(l, i);
             if (n.reads >= p.waits_for) { p.done = p.ready; }
+            p.took = 0;
         }
         if (l.status == KIRAN_NET_LISTENS) { t, v = _kiran_share_look(w, n, l, err); }
         else { _kiran_guests_foretell(w, n, l); }
@@ -3363,7 +3518,8 @@ fn kiran_net_step(w: *KiranWorld, dt: f32, err: *KiranError): Result {
         }
         for (var i = 0; i < vec_len(l.peers); i += 1) {    # what had to wait
             var p: *KiranPeer = _kiran_line_peer(l, i);
-            if (p.whole == 1 && _kiran_peer_read(w, n, l, p) < 0) { p.ends = KIRAN_NET_END_BROKEN; }
+            if (p.ends != KIRAN_NET_END_NONE) { continue; }
+            if (_kiran_peer_read(w, n, l, p) < 0) { p.ends = KIRAN_NET_END_BROKEN; }
         }
         for (var many = 0; many < _KIRAN_STEP_IN && l.open == 1; many += 1) {
             var whom: i64[1];
@@ -3416,6 +3572,8 @@ const _KIRAN_SHARED_MOST = 65536;
 const _KIRAN_STATE_BYTES = 36;
 # How long it is remembered where somebody was that a player steers, in ticks: 4 seconds at 60 a second.
 const _KIRAN_FORETOLD = 256;
+# How deep somebody can hang on others because the server says so. To hang one there takes a look at all above.
+const _KIRAN_HANGS_DEEP = 256;
 
 # What a machine knows of those of a level who can be shared, by their key: `by_key` leads to a KiranNetKey, and `list`
 # has all of them. `fresh` isn't 0 once there is a new one, or once more has to be tried. `level` is the scene whose
@@ -3434,9 +3592,11 @@ struct KiranShown { entity; version; piece; packet; sent; done; position: HVec3f
 # Somebody whom the server has told of. `state` is where they are there, by packet `number`, and whose they are,
 # `scale` how large, and `way` how they hang: on nobody, on the shared one `above`, or on somebody else. `local` is
 # who it is here, or KIRAN_ENTITY_NONE, and `built` whether they are here only because of the server. `unready` is 1
-# while something about them couldn't be done, for want of memory or of whom they hang on.
+# while something about them couldn't be done, for want of memory or of whom they hang on. `placed` and `sized` are 0
+# as long as the server has said no place and no size that are numbers.
 struct KiranGuest {
-    state: KiranEntityState; number; scale: HVec3f; placed; way; above; key; prefab: Str; local; built; mine; unready;
+    state: KiranEntityState; number; scale: HVec3f; placed; sized; way; above; key; prefab: Str; local; built; mine;
+    unready;
 }
 enum _KiranHangs { _KIRAN_HANGS_FREE = 0; _KIRAN_HANGS_SHARED = 1; _KIRAN_HANGS_OTHER = 2; }
 
@@ -3492,14 +3652,14 @@ fn _kiran_key_of(w: *KiranWorld, entity, scene: Str): i64 {
     if (h == 0 || h == -1) { return 1; }
     return h;
 }
-# What is known of a key, or 0. With `add` it is there afterwards, and 0 is for want of memory.
-fn _kiran_key_find(n: *KiranNetState, key, add): *KiranNetKey {
+# What is known of a key, or 0. With `most` above 0 it is there afterwards, unless there are so many already, or for
+# want of memory.
+fn _kiran_key_find(n: *KiranNetState, key, most): *KiranNetKey {
     var none: *KiranNetKey = _kiran_net_key(0);
     var all: *KiranNetKeys = _kiran_net_keys(n);
     if (all == 0 || key == 0 || key == -1) { return none; }
     var one: *KiranNetKey = _kiran_net_key(map_u64_get(all.by_key, key));
-    if (one != 0 || add == 0) { return one; }
-    if (vec_len(all.list) >= _KIRAN_SHARED_MOST) { return none; }
+    if (one != 0 || vec_len(all.list) >= most) { return one; }
     one = _kiran_net_key(fl_alloc(sizeof(KiranNetKey)));
     if (one == 0) { return none; }
     one.key = key;
@@ -3523,7 +3683,8 @@ fn _kiran_key_lives(w: *KiranWorld, one: *KiranNetKey): i64 {
 # the next free one behind it. Returns 0 without memory.
 fn _kiran_key_take(w: *KiranWorld, n: *KiranNetState, entity, key): i64 {
     for (var k = 0; k < _KIRAN_SHARED_MOST; k += 1) {
-        var one: *KiranNetKey = _kiran_key_find(n, key, 1);
+        # A server can say of 65536 that they are gone, and there is still room for as many who are here.
+        var one: *KiranNetKey = _kiran_key_find(n, key, 2 * _KIRAN_SHARED_MOST);
         if (one == 0) { return 0; }
         if (_kiran_key_lives(w, one) == 0) {
             one.entity = entity;
@@ -3533,6 +3694,26 @@ fn _kiran_key_take(w: *KiranWorld, n: *KiranNetState, entity, key): i64 {
         key = key + 1 + 2 * (key == -2);
     }
     return 0;
+}
+# Forgets the keys that nobody here has ever had, and that only a server has told of: it is over with that one. Those of
+# this machine's levels stay, as who is gone keeps their key for the one who takes their place.
+fn _kiran_keys_forget(n: *KiranNetState): i64 {
+    var all: *KiranNetKeys = _kiran_net_keys(n);
+    if (all == 0) { return 0; }
+    var kept = 0;
+    for (var i = 0; i < vec_len(all.list); i += 1) {
+        var one: *KiranNetKey = _kiran_net_key(vec_get(all.list, i));
+        if (one.entity != KIRAN_ENTITY_NONE) {
+            one.gone = 0;
+            vec_set(all.list, kept, one);
+            kept = kept + 1;
+            continue;
+        }
+        map_u64_delete(all.by_key, one.key);
+        fl_free(one);
+    }
+    vec_truncate(all.list, kept);
+    return 1;
 }
 # Gives all of them back.
 fn _kiran_keys_free(n: *KiranNetState): i64 {
@@ -3608,8 +3789,10 @@ fn _kiran_shared_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 
 
 # Gives a world this machine, by its name and what it is, and lets levels say who is `shared` from then on. So it
 # comes before any level is spawned. If the world has one, its connection ends, and it has another name. `Ok`, or
-# `Err` without memory.
+# `Err` for a name that is longer than 256 bytes or no UTF-8, or without memory; then all is as it was.
 fn kiran_net_start(w: *KiranWorld, node_id: Str, role, err: *KiranError): Result {
+    var wrong: cstring = _kiran_net_name_wrong(node_id);
+    if (wrong != 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, wrong); }
     var had: *KiranNetState = kiran_resource_mut<KiranNetState>(w);
     if (had != 0) {
         var name: Str = _kiran_text_copy(node_id);
@@ -3700,11 +3883,13 @@ fn kiran_net_when_new(w: *KiranWorld, call): i64 {
     return 1;
 }
 # How many metres somebody whom a player steers may be off from where the server has them before they are put right: 1
-# cm when nothing is said. Once they stand, they are put right in any case.
+# cm when nothing is said, and each new connection begins with that again. Once they stand, they are put right in any
+# case. Returns 0 without a connection, and for a distance that is below 0 or no number.
 fn kiran_net_set_near(w: *KiranWorld, metres: f32): i64 {
     var n: *KiranNetState = kiran_resource_mut<KiranNetState>(w);
     if (n == 0) { return 0; }
     if (n.line == 0) { return 0; }
+    if (metres >= 0.0) { } else { return 0; }
     _kiran_net_line(n).near = metres;
     return 1;
 }
@@ -3850,7 +4035,7 @@ fn _kiran_share_look(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, err: *
     }
     for (var i = 0; i < vec_len(l.peers); i += 1) {
         var p: *KiranPeer = _kiran_line_peer(l, i);
-        if (p.ends != KIRAN_NET_END_NONE) { continue; }
+        if (p.ends != KIRAN_NET_END_NONE || p.known == 0) { continue; }
         # Who has just come is told in the same breath who is there, and who of the levels isn't any more.
         if (p.greeted == 0) { _kiran_share_say_gone_keys(w, n, p); }
         p.greeted = 1;
@@ -3861,7 +4046,7 @@ fn _kiran_share_look(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, err: *
         if (l.next_round <= l.now) { l.next_round = l.now + l.every; }
         for (var i = 0; i < vec_len(l.peers); i += 1) {
             var p: *KiranPeer = _kiran_line_peer(l, i);
-            if (p.round == 1) { continue; }                # the last one isn't over yet
+            if (p.round == 1 || p.known == 0) { continue; }                     # the last one isn't over yet
             p.round = 1;
             p.cursor = 0;
         }
@@ -4011,6 +4196,18 @@ fn _kiran_share_world_place(w: *KiranWorld, entity, at: *KiranTransform, out: *H
     memcpy(out, m + 48, 12);
     return 1;
 }
+# Whether a place and the turn behind it can be told, and taken: the place has an end, and the turn, which should be as
+# long as 1, isn't a thousand times as long. A matrix that is made of a longer one can be without an end.
+#must_use
+fn _kiran_share_can_be(p): i64 {
+    var q: *f32 = _kiran_floats_at(p, 3);
+    var x: f64 = f32_to(q[0]);
+    var y: f64 = f32_to(q[1]);
+    var z: f64 = f32_to(q[2]);
+    var w: f64 = f32_to(q[3]);
+    if (x * x + y * y + z * z + w * w <= 1000000.0) { return _kiran_place_is_finite(p); }
+    return 0;
+}
 # Whether somebody has to be told where one is: it has moved since they were told last, or the packet that said so is
 # lost. A place that is no number isn't told.
 #must_use
@@ -4031,9 +4228,7 @@ fn _kiran_share_due(w: *KiranWorld, l: *KiranNetLine, p: *KiranPeer, id, known: 
         }
         return _kiran_peer_lost(p, known.packet, known.sent, 1, l.now);
     }
-    var q: HQuatf = at.rotation;
-    if (_kiran_place_is_finite(a) == 0) { return 0; }
-    if (f64_is_finite(f32_to(q.x) + f32_to(q.y) + f32_to(q.z) + f32_to(q.w)) == 0) { return 0; }
+    if (_kiran_share_can_be(a) == 0) { return 0; }
     if (p.area == 0 || steers == 1) { return 1; }
     var place: HVec3f;
     _kiran_share_world_place(w, id, at, &place);
@@ -4096,7 +4291,7 @@ fn _kiran_guest_note(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, kind, 
             var room = _KIRAN_SHARED_MOST - vec_len(_kiran_net_keys(n).list);
             if (len / 8 > room) { return -1; }
             for (var i = 0; i < len; i += 8) {
-                var one: *KiranNetKey = _kiran_key_find(n, load64(at + i), 1);
+                var one: *KiranNetKey = _kiran_key_find(n, load64(at + i), _KIRAN_SHARED_MOST);
                 if (one == 0) {
                     if (load64(at + i) + 1 < 2) { continue; }                    # no key can be these
                     return 0;
@@ -4151,7 +4346,8 @@ fn _kiran_guest_who(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, at, len
     g.number = load64(at + 66);
     memcpy(to + offsetof(KiranEntityState, position), at + 26, 28);
     memcpy(to + offsetof(KiranGuest, scale), at + 54, 12);
-    if (_kiran_state_is_finite(to) == 0) { g.placed = 0; }
+    if (_kiran_share_can_be(at + 26) == 0) { g.placed = 0; }
+    g.sized = _kiran_place_is_finite(at + 54);
     _kiran_text_free(g.prefab);
     g.prefab = prefab;
     _kiran_text_free(g.state.owner);
@@ -4231,7 +4427,7 @@ fn _kiran_guest_seek(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, g: *Ki
     kiran_get<KiranReplicated>(w, g.local).there = g.state.entity_id;
     _kiran_guest_settle(w, n, l, g);
     if (g.placed == 0) { return 1; }
-    if (_kiran_guest_place(w, g) == 1) { kiran_get<KiranTransform>(w, g.local).scale = g.scale; }
+    if (_kiran_guest_place(w, g) == 1 && g.sized == 1) { kiran_get<KiranTransform>(w, g.local).scale = g.scale; }
     return 1;
 }
 # Makes somebody here whose they are, and hangs them on whom they hang. What there is no memory for is done with the
@@ -4278,14 +4474,25 @@ fn _kiran_guest_hang(w: *KiranWorld, l: *KiranNetLine, g: *KiranGuest): i64 {
     if (up != 0) {
         if (up.entity == above.local) { return 1; }
     }
+    if (_kiran_guest_deep(w, above.local) == 1) { return 1; }                    # they stay where they are
     var t, v = kiran_set_parent(w, g.local, above.local, 0);
     return t == Ok;
+}
+# Whether somebody hangs so deep already that nobody else is hung on them here.
+#must_use
+fn _kiran_guest_deep(w: *KiranWorld, entity): i64 {
+    for (var deep = 0; deep < _KIRAN_HANGS_DEEP; deep += 1) {
+        var up: *KiranParent = kiran_get<KiranParent>(w, entity);
+        if (up == 0) { return 0; }
+        entity = up.entity;
+    }
+    return 1;
 }
 # Before somebody goes with all that hang on them: takes those off who hang on somebody else on the server, and
 # couldn't be hung there yet, or of whom the server hasn't told so far.
 fn _kiran_guest_keep(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine, entity, deep): i64 {
     var all: *KiranChildren = kiran_get<KiranChildren>(w, entity);
-    if (all == 0 || deep > 256) { return 0; }
+    if (all == 0 || deep > _KIRAN_HANGS_DEEP) { return 0; }
     for (var i = vec_len(all.list) - 1; i >= 0; i -= 1) {
         var child = vec_get(all.list, i);
         _kiran_guest_keep(w, n, l, child, deep + 1);
@@ -4352,8 +4559,7 @@ fn _kiran_guests_leave(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine): i64
         var r: *KiranReplicated = kiran_get<KiranReplicated>(w, g.local);
         if (r != 0) { r.there = KIRAN_ENTITY_NONE; }
     }
-    var all: *KiranNetKeys = _kiran_net_keys(n);
-    for (var i = 0; all != 0 && i < vec_len(all.list); i += 1) { _kiran_net_key(vec_get(all.list, i)).gone = 0; }
+    _kiran_keys_forget(n);
     return 1;
 }
 
@@ -4365,13 +4571,10 @@ fn _kiran_guest_take_states(w: *KiranWorld, n: *KiranNetState, l: *KiranNetLine,
         var g: *KiranGuest = _kiran_guest_find(l, load64(from));
         if (g == 0) { continue; }
         if (number <= g.number) { continue; }              # a later packet was here before
-        var new: KiranEntityState;
-        new = g.state;
-        var to = &new;
+        if (_kiran_share_can_be(from + 8) == 0) { continue; }
+        var to = g;
         memcpy(to + offsetof(KiranEntityState, position), from + 8, 28);
-        if (_kiran_state_is_finite(&new) == 0) { continue; }
         g.number = number;
-        g.state = new;
         g.placed = 1;
         if (kiran_is_alive(w, g.local) == 0) { continue; }
         if (g.mine == 1) { _kiran_guest_put_right(w, l, g, done); }

@@ -18,6 +18,8 @@ const _KIRAN_HALL_THICK = 0.5;
 # How many walls, and how many doors, one after the other, a sound is followed through.
 const _KIRAN_HALL_WALLS = 12;
 const _KIRAN_HALL_DOORS = 3;
+# By which part of its size a room can change without getting another echo.
+const _KIRAN_HALL_SAME = 0.001;
 # How long a leaving echo is still heard, in seconds, and after how long nothing moves that hasn't.
 const _KIRAN_HALL_FADES = 0.25;
 const _KIRAN_HALL_STILL = 0.1;
@@ -97,14 +99,14 @@ fn _kiran_here_door(h: *KiranHalls, i): *KiranHereDoor { return h.doors + i * si
 fn _kiran_hall_f64s(p, at): *f64 { return p + at; }
 
 # Where an entity is and which way its x, y and z point, into `at` and `m`, and what leads back from there, into
-# `back`. Returns 1, or 0 when it has no place or is flat.
+# `back`. For `above` see _kiran_where. Returns 1, or 0 when it has no place or is flat.
 #must_use
-fn _kiran_hall_place(w: *KiranWorld, entity, m: *f64, at: *f64, back: *f64): i64 {
+fn _kiran_hall_place(w: *KiranWorld, above: *KiranAboves, entity, m: *f64, at: *f64, back: *f64): i64 {
     var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
     if (t == 0) { return 0; }
     var s: KiranBodySpot;
     _kiran_body_spot_local(&s, t);
-    if (_kiran_body_spot_up(w, entity, &s) < 0) { return 0; }
+    if (_kiran_body_spot_by(w, above, entity, &s) < 0) { return 0; }
     var all: f64 = 0.0;
     for (var k = 0; k < 9; k += 1) {
         m[k] = _kiran_body_spot_number(&s, k);
@@ -187,8 +189,8 @@ fn _kiran_hall_lets(density: f32, critical: f32, damping: f32, out: *f64): i64 {
 
 # ── what is there ────────────────────
 
-# Writes down all rooms of the world.
-fn _kiran_halls_rooms(w: *KiranWorld, h: *KiranHalls, ears: *f64): i64 {
+# Writes down all rooms of the world. For `above` see _kiran_where.
+fn _kiran_halls_rooms(w: *KiranWorld, h: *KiranHalls, above: *KiranAboves, ears: *f64): i64 {
     h.rooms_many = 0;
     var q: KiranQuery;
     kiran_query<KiranRoom>(w, &q);
@@ -203,7 +205,7 @@ fn _kiran_halls_rooms(w: *KiranWorld, h: *KiranHalls, ears: *f64): i64 {
         var m: *f64 = _kiran_hall_f64s(p, offsetof(KiranHereRoom, m));
         var middle: *f64 = _kiran_hall_f64s(p, offsetof(KiranHereRoom, at));
         var back: *f64 = _kiran_hall_f64s(p, offsetof(KiranHereRoom, back));
-        if (_kiran_hall_place(w, q.entity, m, middle, back) == 0) { continue; }
+        if (_kiran_hall_place(w, above, q.entity, m, middle, back) == 0) { continue; }
         r.entity = q.entity;
         r.room = room;
         var c: f64[3];
@@ -231,7 +233,7 @@ fn _kiran_halls_rooms(w: *KiranWorld, h: *KiranHalls, ears: *f64): i64 {
     return 1;
 }
 # Writes down all other walls.
-fn _kiran_halls_walls(w: *KiranWorld, h: *KiranHalls, ears: *f64): i64 {
+fn _kiran_halls_walls(w: *KiranWorld, h: *KiranHalls, above: *KiranAboves, ears: *f64): i64 {
     h.walls_many = 0;
     var q: KiranQuery;
     kiran_query<KiranWall>(w, &q);
@@ -244,7 +246,7 @@ fn _kiran_halls_walls(w: *KiranWorld, h: *KiranHalls, ears: *f64): i64 {
         var r: *KiranHereWall = _kiran_as_here_wall(p);
         var middle: *f64 = _kiran_hall_f64s(p, offsetof(KiranHereWall, at));
         var back: *f64 = _kiran_hall_f64s(p, offsetof(KiranHereWall, back));
-        if (_kiran_hall_place(w, q.entity, _kiran_hall_f64s(p, offsetof(KiranHereWall, m)), middle, back) == 0) {
+        if (_kiran_hall_place(w, above, q.entity, _kiran_hall_f64s(p, offsetof(KiranHereWall, m)), middle, back) == 0) {
             continue;
         }
         for (var k = 0; k < 3; k += 1) { r.half[k] = 0.5 * f64_abs(f32_to(wall.size[k])); }
@@ -255,7 +257,7 @@ fn _kiran_halls_walls(w: *KiranWorld, h: *KiranHalls, ears: *f64): i64 {
     return 1;
 }
 # Writes down all doors, with the rooms on both sides.
-fn _kiran_halls_doors(w: *KiranWorld, h: *KiranHalls): i64 {
+fn _kiran_halls_doors(w: *KiranWorld, h: *KiranHalls, above: *KiranAboves): i64 {
     h.doors_many = 0;
     var q: KiranQuery;
     kiran_query<KiranDoor>(w, &q);
@@ -269,7 +271,7 @@ fn _kiran_halls_doors(w: *KiranWorld, h: *KiranHalls): i64 {
         var m: f64[9];
         var middle: f64[3];
         var back: f64[9];
-        if (_kiran_hall_place(w, q.entity, &m, &middle, &back) == 0) { continue; }
+        if (_kiran_hall_place(w, above, q.entity, &m, &middle, &back) == 0) { continue; }
         if (_kiran_hall_door(r, door, &m, &middle) == 0) { continue; }
         # Half a metre before it and behind it, unless the game has said which rooms they are.
         for (var side = 0; side < 2; side += 1) {
@@ -427,11 +429,11 @@ fn _kiran_moved_note(m: *KiranMoved, x: *f64, time, rate, celsius: f64): i64 {
 fn _kiran_moved_goes(m: *KiranMoved, made, frames, rate): i64 {
     return m.when >= 0 && f64_from(made - m.when - frames) <= _KIRAN_HALL_STILL * f64_from(rate);
 }
-# Where a voice's entity is, into three f64s. Returns 1, or 0 when it has no place.
+# Where a voice's entity is, into three f64s. For `above` see _kiran_where. Returns 1, or 0 when it has no place.
 #must_use
-fn _kiran_hall_where(w: *KiranWorld, entity, out: *f64): i64 {
+fn _kiran_hall_where(w: *KiranWorld, above: *KiranAboves, entity, out: *f64): i64 {
     var at: f64[9];
-    if (_kiran_where(w, entity, &at, 0) == 0) { return 0; }
+    if (_kiran_where(w, above, entity, &at, 0) == 0) { return 0; }
     for (var k = 0; k < 3; k += 1) { out[k] = _kiran_wide_f64(_kiran_wides_at(&at, k)); }
     return 1;
 }
@@ -458,13 +460,15 @@ fn _kiran_halls_note(w: *KiranWorld, a: *KiranAudio, frames): i64 {
             var v: *KiranVoice = _kiran_voice(vec_get(voices, i));
             if (v.hall == 0) { continue; }
             if (kiran_is_alive(w, v.entity) == 0) { continue; }
-            if (_kiran_hall_where(w, v.entity, &x) == 0) { continue; }
+            if (_kiran_hall_where(w, _kiran_ears_above(&ears), v.entity, &x) == 0) { continue; }
             var moved: *KiranMoved = _kiran_moved(v.hall + offsetof(KiranHallVoice, moved));
+            # Whom nobody has heard yet is noted with the first block that lets them be heard.
+            if (moved.known == 0) { continue; }
             _kiran_moved_note(moved, &x, h.time, a.sample_rate, h.celsius);
         }
     }
     h.time = h.time + frames;
-    return 0;
+    return _kiran_ears_forget(&ears);
 }
 
 # ── what is between ────────────────────
@@ -729,7 +733,8 @@ fn _kiran_hall_shift(h: *KiranHalls, k: *KiranHallVoice, x: *f64, ear: *f64, far
 
 # How loud a source is toward the listener and on the whole, for one with a KiranAcousticSource: its front turns with
 # its entity.
-fn _kiran_hall_source(w: *KiranWorld, entity, x: *f64, ear: *f64, toward: *f64, whole: *f64): i64 {
+fn _kiran_hall_source(w: *KiranWorld, above: *KiranAboves, entity, x: *f64, ear: *f64, toward: *f64,
+  whole: *f64): i64 {
     toward[0] = 1.0;
     whole[0] = 1.0;
     var s: *KiranAcousticSource = kiran_get<KiranAcousticSource>(w, entity);
@@ -742,7 +747,7 @@ fn _kiran_hall_source(w: *KiranWorld, entity, x: *f64, ear: *f64, toward: *f64, 
     var at: f64[3];
     var back: f64[9];
     var here: f64[3];
-    if (_kiran_hall_place(w, entity, &m, &at, &back) == 0) { return 1; }
+    if (_kiran_hall_place(w, above, entity, &m, &at, &back) == 0) { return 1; }
     _kiran_hall_into(&back, x, ear, &here);
     toward[0] = loud * f32_to(kiran_source_gain(s, f32_from(here[0]), f32_from(here[1]), f32_from(here[2])));
     return 1;
@@ -873,7 +878,7 @@ fn _kiran_halls_hear(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *Kiran
         }
         return 0;
     }
-    if (_kiran_hall_where(w, v.entity, &x) == 0) { return 0; }
+    if (_kiran_hall_where(w, _kiran_ears_above(ears), v.entity, &x) == 0) { return 0; }
     p = k;
     var moved: *KiranMoved = _kiran_moved(p + offsetof(KiranHallVoice, moved));
     # When that was depends on how much sound is fetched at a time, so it isn't written down.
@@ -882,7 +887,7 @@ fn _kiran_halls_hear(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, v: *Kiran
     if (h.shifts == 1) { v.shift = _kiran_hall_shift(h, k, &x, &ear, far); }
     var toward: f64[1];
     var whole: f64[1];
-    _kiran_hall_source(w, v.entity, &x, &ear, &toward, &whole);
+    _kiran_hall_source(w, _kiran_ears_above(ears), v.entity, &x, &ear, &toward, &whole);
     c.to[0] = c.to[0] * toward[0];
     c.to[1] = c.to[1] * toward[0];
     var gain: f64 = _kiran_audio_gain(far, c.most);
@@ -1004,6 +1009,8 @@ fn _kiran_halls_pass(a: *KiranAudio, v: *KiranVoice): i64 {
     var p = a.hall;
     var h: *KiranHalls = _kiran_halls(p);
     var k: *KiranHallVoice = _kiran_hall_voice(v.hall);
+    # Without memory for the blocks that this works with it is as if there was nothing.
+    if (h.frames == 0) { return 0; }
     var was = k.low != 0.0 || k.high != 0.0;
     var is = k.next_low != 0.0 || k.next_high != 0.0;
     var other = was != is || f64_abs(k.next_low - k.low) > 0.25 || f64_abs(k.next_high - k.high) > 0.25;
@@ -1164,8 +1171,8 @@ fn _kiran_echo_new(h: *KiranHalls, r: *KiranHereRoom, rate): *KiranEcho {
     return e;
 }
 
-# Adds a block of an echo to both sides, of what goes into it now, or of nothing for 0. Returns whether it is still
-# heard.
+# Adds a block of an echo to both sides, of what goes into it now, or of nothing for 0. A sample that is none is
+# silence, as it would go round in there for ever. Returns whether it is still heard.
 fn _kiran_echo_play(h: *KiranHalls, a: *KiranAudio, e: *KiranEcho, feed: *f64): i64 {
     if (feed != 0) { e.since = 0; } else { e.since = e.since + a.buffer_size; }
     var to: f64 = h.echoes;
@@ -1184,6 +1191,7 @@ fn _kiran_echo_play(h: *KiranHalls, a: *KiranAudio, e: *KiranEcho, feed: *f64): 
     for (var i = 0; i < a.buffer_size; i += 1) {
         var x: f64 = 0.0;
         if (feed != 0) { x = feed[i]; }
+        if (x - x != 0.0) { x = 0.0; }
         var loud: f64 = e.was + each * f64_from(i + 1);
         left[i] = left[i] + loud * e.left_scale * _kiran_f64_of(fdn_process_sample(e.left.fdn, x));
         right[i] = right[i] + loud * e.right_scale * _kiran_f64_of(fdn_process_sample(e.right.fdn, x));
@@ -1200,7 +1208,10 @@ fn _kiran_halls_turn(h: *KiranHalls, rate): i64 {
     if (wants) { r = _kiran_here_room(h, h.ear_room); }
     var e: *KiranEcho = h.echo;
     if (e != 0) {
-        if (wants && e.entity == r.entity && e.volume == r.volume && e.rt60 == f32_to(r.room.rt60)) { return 0; }
+        # A room that turns is as large as before, but for the rounding, and one that grows by next to nothing sounds
+        # the same.
+        var same = wants && e.entity == r.entity && e.rt60 == f32_to(r.room.rt60);
+        if (same && f64_abs(r.volume - e.volume) <= _KIRAN_HALL_SAME * e.volume) { return 0; }
         e.leaves = 1;
         h.echo = _kiran_echo(0);
         # Who runs through many rooms takes no more than the last three along.
@@ -1282,12 +1293,13 @@ fn _kiran_halls_enter(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars): i64 {
     var ear: f64[3];
     for (var k = 0; k < 3; k += 1) { ear[k] = _kiran_wide_f64(_kiran_wides_at(_kiran_ears_wides(ears), k)); }
     var celsius: f64 = f32_to(of.temperature);
+    var above: *KiranAboves = _kiran_ears_above(ears);
     if (h.muffles == 1 || h.echoes > 0.0) {
         for (var b = 0; b < KIRAN_BANDS; b += 1) {
             h.bends[b] = ganita_f64_pow_cr(10.0, _kiran_bend_loss(b, 20.0) * 0.1);
         }
         # Without memory it is as if there was nothing.
-        if (_kiran_halls_rooms(w, h, &ear) == 0) { h.rooms_many = 0; }
+        if (_kiran_halls_rooms(w, h, above, &ear) == 0) { h.rooms_many = 0; }
         h.ear_room = _kiran_halls_in(h, &ear);
         if (h.ear_room >= 0) { celsius = f32_to(_kiran_here_room(h, h.ear_room).room.temperature); }
     }
@@ -1295,8 +1307,8 @@ fn _kiran_halls_enter(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars): i64 {
     if ((celsius > -100.0 && celsius < 200.0) == false) { celsius = 20.0; }
     h.celsius = celsius;
     if (h.muffles == 1) {
-        if (_kiran_halls_walls(w, h, &ear) == 0) { h.walls_many = 0; }
-        if (_kiran_halls_doors(w, h) == 0) { h.doors_many = 0; }
+        if (_kiran_halls_walls(w, h, above, &ear) == 0) { h.walls_many = 0; }
+        if (_kiran_halls_doors(w, h, above) == 0) { h.doors_many = 0; }
     }
     return _kiran_halls_turn(h, a.sample_rate);
 }

@@ -47,6 +47,28 @@ fn _kiran_text_bytes(t: *KiranText, p, n): i64 {
     return 0;
 }
 
+# Adds the `n` bytes at `p` for a person to read, whoever they come from. What would move a cursor there, or do more to
+# a terminal, is a `_`: a line break and all others below the blank, 127, and U+0080 to U+009F, which UTF-8 has in two
+# bytes. So a line stays one line, and nobody can write one that looks like another.
+fn _kiran_text_plain(t: *KiranText, p, n): i64 {
+    var from = 0;                                          # what is added next begins here
+    var i = 0;
+    while (i < n) {
+        var c = load8(p + i);
+        var size = c < 32 || c == 127;
+        if (c == 0xC2 && i + 1 < n) { size = 2 * ((load8(p + i + 1) & 0xE0) == 0x80); }
+        if (size == 0) {
+            i = i + 1;
+            continue;
+        }
+        _kiran_text_bytes(t, p + from, i - from);
+        _kiran_text_bytes(t, "_", 1);
+        i = i + size;
+        from = i;
+    }
+    return _kiran_text_bytes(t, p + from, n - from);
+}
+
 # Adds a C string.
 fn _kiran_text_cstr(t: *KiranText, s: cstring): i64 { return _kiran_text_bytes(t, s, strlen(s)); }
 

@@ -40,6 +40,18 @@ fn _kiran_body_spot_flat(s: *KiranBodySpot, place: *KiranBodyPlace, size: *f64):
     return 0;
 }
 
+# How an entity is seen from the world that bodies hang on, kept while a scene is spawned (KiranSpawnWays). `placed` is
+# 1 when it has a place, or somebody that it hangs on.
+struct KiranBodyWay { way: KiranSpawnWay; placed; spot: KiranBodySpot; }
+
+# Says it for an entity with this KiranTransform that hangs on one that is seen by `up`, or on nobody with a place
+# for 0.
+fn _kiran_body_way_set(one: *KiranBodyWay, t: *KiranTransform, up: *KiranBodyWay): i64 {
+    _kiran_body_spot_local(_kiran_body_way_spot(one), t);
+    if (up == 0) { return 0; }
+    return _kiran_body_spot_over(_kiran_body_way_spot(one), _kiran_body_way_spot(up));
+}
+
 # See _kiran_body_spot_flat, for the entity that the scene has given a body, seen from the world by s.
 fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot, place: *KiranBodyPlace,
   size: *f64): i64 {

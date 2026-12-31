@@ -31,8 +31,8 @@ fn test_air() {
     var cup = "heat = { of = \"water\", mass = 0.01, temperature = 20 }\n";
     var sb = str_builder_new();
     str_builder_add_cstr(sb, "[[entities]]\nname = \"Frost\"\nclimate = { condition = \"snow\", temperature = -20, "
-        + "reach = 100 }\n[[entities]]\nname = \"Desert\"\nposition = [500, 0, 0]\n"
-        + "climate = { temperature = 45, reach = 100 }\n[[entities]]\nname = \"A\"\n");
+      + "reach = 100 }\n[[entities]]\nname = \"Desert\"\nposition = [500, 0, 0]\n"
+      + "climate = { temperature = 45, reach = 100 }\n[[entities]]\nname = \"A\"\n");
     str_builder_add_cstr(sb, cup);
     str_builder_add_cstr(sb, "[[entities]]\nname = \"B\"\nposition = [500, 0, 0]\n");
     str_builder_add_cstr(sb, cup);
@@ -62,10 +62,27 @@ fn test_neither() {
     kiran_world_free(_kiran_as<KiranWorld>(w));
 }
 
+# Cups that hang on each other, half of them out of the cold.
+fn test_chain() {
+    test_group("a long chain");
+    var i = spawns_chain("[[entities]]\nname = \"Frost\"\nclimate = { temperature = -20, reach = 1000 }\n",
+      "heat = { of = \"water\", mass = 0.2, temperature = 20 }", 2000);
+    var right = i == 1;
+    for (var k = 0; k < 3; k += 1) {
+        var t, v = kiran_weather_run(world, 1.0, err);
+        var u, x = kiran_heat_run(world, 100.0, err);
+        right = right & (t == Ok) & (u == Ok);
+    }
+    assert(right == 1, "2,000 cups of water");
+    assert(body(i).temperature < 293.0 && body(i + 300).temperature == body(i).temperature, "cool down in the frost");
+    assert(body(i + 1500).temperature == 293.15 && body(i + 1999).temperature == 293.15, "and nowhere else");
+}
+
 # Calls all of them.
 fn main(): i64 {
     levels_begin();
     test_air();
+    test_chain();
     test_neither();
     kiran_world_free(world);
     return assert_summary();

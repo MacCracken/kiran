@@ -114,6 +114,7 @@ fn _kiran_made_impact(v: *KiranVoice, rate: f64): i64 {
     d.channels = 1;
     d.bad = 0;
     d.mask = -1;
+    d.rest = _kiran_sound_rest(0);
     v.data = d;
     return 1;
 }
@@ -188,8 +189,8 @@ fn _kiran_made_once(kind, of): i64 {
     return kind == KIRAN_SOUND_THUNDER || kind == KIRAN_SOUND_IMPACT;
 }
 
-# Plays a sound that is heard once: it goes on by itself, also when its entity is gone. Without memory it is tried
-# again.
+# Plays a sound that is heard once: it goes on by itself, also when its entity is gone, unless KIRAN_SOUNDS_ONCE others
+# begin after it. Without memory it is tried again.
 fn _kiran_made_shot(a: *KiranAudio, s: *KiranEnvironmentSound, entity, part: f64, loud: f64): i64 {
     s.active = false;
     if (part == 0.0) { return 0; }
@@ -215,7 +216,7 @@ fn _kiran_made_shot(a: *KiranAudio, s: *KiranEnvironmentSound, entity, part: f64
         v.loud = loud;
         v.most = f32_to(s.max_distance);
         v.flat = s.spatial == false;
-        if (vec_push_a(fl_allocator(), a.tails, v) >= 0) { return 1; }
+        if (_kiran_voice_once(a, v) == 1) { return 1; }
     }
     return _kiran_voice_free(a, v);
 }

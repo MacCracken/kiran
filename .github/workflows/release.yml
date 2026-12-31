@@ -4,82 +4,107 @@ on:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+*']
 
+# Two jobs behind CI: one that builds, runs what others have written, and may only read; and one that may write to the repository
+# and runs nothing but git, sha256sum and the action that makes the release.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   ci:
     name: CI Gate
     uses: ./.github/workflows/ci.yml
 
-  release:
-    name: Build & Release
+  build:
+    name: Build
     needs: [ci]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
 
       - name: Verify version consistency
-        # VERSION is the single source of truth; cyrius.cyml derives it
-        # via version = "${file:VERSION}". Both must equal the pushed tag
-        # (matches patra / sigil).
+        # VERSION is what counts; cyrius.cyml takes it by "${file:VERSION}". Both have to be the tag that was pushed.
         run: |
-          FILE_VERSION=$(cat VERSION | tr -d '[:space:]')
+          FILE_VERSION=$(tr -d '[:space:]' < VERSION)
           CYML_RAW=$(grep '^version = ' cyrius.cyml | head -1 | sed 's/version = "\(.*\)"/\1/')
-          if [ "$CYML_RAW" = "\${file:VERSION}" ]; then
-              CYML_VERSION="$FILE_VERSION"
-          else
-              CYML_VERSION="$CYML_RAW"
-          fi
+          CYML_VERSION="$CYML_RAW"
+          [ "$CYML_RAW" != "\${file:VERSION}" ] || CYML_VERSION="$FILE_VERSION"
           TAG="${GITHUB_REF_NAME}"
           [ "$FILE_VERSION" = "$TAG" ] || { echo "VERSION ($FILE_VERSION) != tag ($TAG)"; exit 1; }
           [ "$CYML_VERSION" = "$TAG" ] || { echo "cyrius.cyml ($CYML_RAW) != tag ($TAG)"; exit 1; }
           echo "Version verified: $TAG (cyml: $CYML_RAW)"
 
       - name: Install Cyrius toolchain
-        # Canonical installer — see ci.yml for rationale.
+        # As in ci.yml.
         run: |
-          set -e
+          set -eo pipefail
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            "https://raw.githubusercontent.com/MacCracken/cyrius/$CYRIUS_VERSION/scripts/install.sh"
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
-      - name: Resolve dependencies
-        run: cyrius deps
+      - name: Dependencies, as locked
+        run: |
+          cyrius deps --verify
+          cyrius deps --locked
 
       - name: Build
         run: |
           mkdir -p build
-          cyrius build src/main.cyr build/${{ github.event.repository.name }}
+          cyrius build src/main.cyr build/kiran
+          [ "$(build/kiran --version)" = "kiran $GITHUB_REF_NAME" ]
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: program
+          path: build/kiran
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: program
+          path: out
 
       - name: Extract changelog
-        # Pull the tagged section out of CHANGELOG.md for the release body.
+        # What CHANGELOG.md says of this version is the text of the release.
         run: |
           TAG="${GITHUB_REF_NAME}"
-          BODY=$(awk "/^## \\[$TAG\\]/{found=1; next} /^## \\[/{if(found) exit} found{print}" CHANGELOG.md)
-          [ -n "$BODY" ] || BODY="No changelog entry for $TAG."
-          echo "$BODY" > /tmp/release-body.md
+          awk -v head="## [$TAG]" 'index($0, "## [") == 1 { found = index($0, head) == 1; next } found' CHANGELOG.md > "$RUNNER_TEMP/body.md"
+          [ -s "$RUNNER_TEMP/body.md" ] || { echo "CHANGELOG.md has nothing for $TAG"; exit 1; }
 
       - name: Source tarball + checksums
-        # The source tarball + SHA256SUMS are what `cyrius deps` fetches and
-        # sha256-verifies downstream — without them this project cannot be
-        # consumed as a dependency. This is the release artifact, not just
-        # the built binary.
+        # `cyrius deps` fetches the tarball and holds it to SHA256SUMS: without the two nobody can depend on kiran. All that is
+        # published lies beside the sums, by the name that it has there.
         run: |
+          set -eo pipefail
           TAG="${GITHUB_REF_NAME}"
-          NAME="${{ github.event.repository.name }}"
-          git archive --format=tar.gz --prefix="$NAME-$TAG/" -o "$NAME-$TAG.tar.gz" HEAD
-          sha256sum "$NAME-$TAG.tar.gz" build/"$NAME" > SHA256SUMS 2>/dev/null \
-            || sha256sum "$NAME-$TAG.tar.gz" > SHA256SUMS
+          git archive --format=tar.gz --prefix="kiran-$TAG/" -o "out/kiran-$TAG.tar.gz" HEAD
+          cd out
+          chmod +x kiran
+          sha256sum "kiran-$TAG.tar.gz" kiran > SHA256SUMS
+          sha256sum -c SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2 (pinned — the release-integrity hardening item)
         with:
-          name: "${{ github.event.repository.name }} ${{ github.ref_name }}"
-          body_path: /tmp/release-body.md
+          name: "kiran ${{ github.ref_name }}"
+          body_path: ${{ runner.temp }}/body.md
+          fail_on_unmatched_files: true
           files: |
-            ${{ github.event.repository.name }}-${{ github.ref_name }}.tar.gz
-            SHA256SUMS
-            build/${{ github.event.repository.name }}
+            out/kiran-${{ github.ref_name }}.tar.gz
+            out/SHA256SUMS
+            out/kiran

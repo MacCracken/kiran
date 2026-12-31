@@ -10,15 +10,15 @@
 
 ## Hand-over
 
-Written on 2026-12-31, after phase 11.2, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-31, after phase 11.3, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **M0 to M10 and phases 11.1 and 11.2 are done**, each phase with its commit. All gates pass. Nothing is half finished.
+- **M0 to M10 and phases 11.1 to 11.3 are done**, each phase with its commit. All gates pass. Nothing is half finished.
 - **The dependencies are repaired**, as far as kiran had anything to object to: 25 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in four changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **Next, phase 11.3**, the hardening pass and a security audit in `docs/audit/`. Then 2.0.0 on the maintainer's word (11.4). M11's three questions are answered (rows 68 to 70 below).
+- **Next, phase 11.4**, 2.0.0. The maintainer has given the word on 2026-12-31: once all gates are green the version is cut, and they push the tag. M11's three questions are answered (rows 68 to 70 below).
 - **For 11.4**: README, CONTRIBUTING and SECURITY say that 2.0.0 is being finished; that sentence goes with the release. `docs/guides/making-a-game.md` names the tag 2.0.0 already.
-- **The maintainer judges** a storm, a guard and a wolf by ear, and a level from morning to midnight by eye, before the release (row 70).
+- **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.6.0).
 
 ### How the maintainer wants it
 
@@ -141,7 +141,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 67 | What does weather do by itself? (10.4) | 2026-12-31: it warms, cools and pushes things, it is heard, rain waters plants, and the sun crosses the sky and is dimmed by clouds, unless a level fixes the sun |
 | 68 | What do the 8 examples of 1.1.0 become? (11.1) | 2026-12-31: ported as the small programs that they are, and they show what goes by itself now, such as ice that melts |
 | 69 | What happens to `rust-old/` with 2.0.0? | 2026-12-31: it stays until salai and joshua are integrated, and goes then. The tag `1.1.0` keeps it |
-| 70 | Does the maintainer hear and see kiran before the release? | 2026-12-31: yes: sounds of a storm, a guard and a wolf, and pictures of a level from morning to night |
+| 70 | Does the maintainer hear and see kiran before the release? | 2026-12-31: yes: sounds of a storm, a guard and a wolf, and pictures of a level from morning to night. The verdict, the same day: "fine for initial port and will be improved upon later" |
 
 ## Port progress
 
@@ -191,7 +191,19 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **10.4 Astronomy and world** | done 2026-12-31 |
 | **11.1 Examples and benchmarks** | done 2026-12-31 |
 | **11.2 Documents** | done 2026-12-31 |
-| 11.3 and 11.4 | — |
+| **11.3 The hardening pass** | done 2026-12-31 |
+| 11.4 | — |
+
+### Phase 11.3, 2026-12-31
+
+- **An audit of all code** ([audit](../audit/2026-12-31-audit.md)): five readers who hadn't written it, the simulation with times of every kind, and the fuzzers from 15 other beginnings. 63 findings, all repaired but for what lies in other libraries, each with a test that failed before
+- **What a stranger could do**: throw all players out of a game, tie up a core, take gigabytes by a script, stop a game for minutes by a small level, make Windows connect to another machine. The packets are as before
+- **What an ordinary game notices**: music at 44,100 Hz doesn't hold it up any more, a cabin that turns keeps its echo, a world that is freed waits for its jobs, and places of many things in a hierarchy are worked out once in a step
+- **New limits** are in the [threat model](threat-model.md), and those that a game can set say so
+- **Tests**: 151 suites with 7,239 checks, 412 more than before, the same on x86_64, with bounds, on aarch64 and on Windows.
+- **`scripts/fuzz_more.py`** lets the fuzzers begin with other numbers. They had all begun with the same one since they were written
+- **Filed elsewhere**: L69 to L72, in shabda, dhvani, shravan and soorat
+- **Releases** are built by a job that can't write to the repository. That workflow runs for the first time with the tag
 
 ### Phase 11.2, 2026-12-31
 
@@ -213,9 +225,8 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 - **Thunder was not heard.** Making the storm for the maintainer to listen to showed it: rain drowned all that came from more than half a kilometre away, and half of all lightning is more than seven away. The tests had held thunder against silence only. It is louder now ([ADR 028](../adr/028-planets-weather-and-chance.md)), and a test holds it against its own storm: 4.3 times as loud as the rain at 500 m, 2.3 at 3 km, 1.7 at 7 km. In a world without volumes of its own it now has the ones that rain has.
 - **The gate for style passed over 61 files**: `cyrius lint` compiles a file first and looks at none that doesn't stand alone, which the gate took for no warning. It asks `cyrlint` itself now, which looks at all of them in two seconds. It had 126 objections, all to long or blank lines, and the code is the same but for where its lines end. A planted fault holds that.
 - **A path in the working directory was refused on Windows, very rarely**, under Wine only as far as anybody knows. The gate met it a second time, and the suite said why. It was never the other way round: nothing outside was let in.
-- **What the pictures show**: the sky has one colour from the horizon up, it doesn't redden when the sun is low, and a thunderstorm looks like an overcast day, as rain and lightning aren't drawn. That is as built in 10.4, and for the maintainer to judge.
+- **What the pictures show**: the sky has one colour from the horizon up, it doesn't redden when the sun is low, and a thunderstorm looks like an overcast day, as rain and lightning aren't drawn. That is as built in 10.4. The maintainer finds it, and the three sounds, fine for the port; better ones come later.
 - **Tests**: 148 suites with 6,827 checks, the same on x86_64, with bounds, on aarch64 and on Windows; 114 planted faults, of which the four new or changed ones were tried.
-- **Not tried**: nobody has listened to the three sounds yet.
 
 ### Phase 10.4, 2026-12-31
 
@@ -768,7 +779,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-148 suites with 6,822 checks, the answers to the oracle, 39 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+151 suites with 7,239 checks, the answers to the oracle, 39 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

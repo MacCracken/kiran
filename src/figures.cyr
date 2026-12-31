@@ -5,9 +5,9 @@
 #     kiran_figure_pose(f, &playback);                      # once in a frame
 #     var bones = kiran_figure_bones(f, 0);                 # the matrices that bend piece 0
 
-# Somebody with a pose. `one` and `other` have the bones of the first skeleton as two movements have them. `places`
-# has a matrix for each bone of each skeleton, and `firsts` which is the first of each.
-struct KiranFigure { model: *KiranModelFile; one; other; places; firsts; }
+# Somebody with a pose. `one` and `other` have the bones of the first skeleton as two movements have them, if it bends
+# something, and `places` has a matrix for each bone of the skeletons that do, one skeleton after the other.
+struct KiranFigure { model: *KiranModelFile; one; other; places; }
 
 # An address as one.
 #inline
@@ -19,16 +19,12 @@ fn kiran_figure_drop(f: *KiranFigure): i64 {
     fl_free(f.one);
     fl_free(f.other);
     fl_free(f.places);
-    fl_free(f.firsts);
     return fl_free(f);
 }
 
 # Whether a model has bones that bend a piece of it.
 #must_use
-fn kiran_model_bends(m: *KiranModelFile): i64 {
-    for (var i = 0; i < m.piece_count; i += 1) { if (kiran_model_piece(m, i).skin >= 0) { return 1; } }
-    return 0;
-}
+fn kiran_model_bends(m: *KiranModelFile): i64 { return m.posed_count > 0; }
 
 # Somebody of this model, which has to stay as long as they do. `Ok` with a *KiranFigure for kiran_figure_drop, at
 # rest, or `Err` without memory.
@@ -37,21 +33,13 @@ fn kiran_figure_new(m: *KiranModelFile, err: *KiranError): Result {
     if (f == 0) { return _kiran_fail_memory(err); }
     memset(f, 0, sizeof(KiranFigure));
     f.model = m;
-    var bones = 0;
-    f.firsts = fl_alloc(8 * m.skeleton_count + 8);
-    var right = f.firsts != 0;
-    if (right == 1) {
-        for (var i = 0; i < m.skeleton_count; i += 1) {
-            store64(f.firsts + 8 * i, bones);
-            bones = bones + kiran_model_bones(m, i);
-        }
-        var first = 0;
-        if (m.skeleton_count > 0) { first = load64(m.skeletons + 8); }
-        f.places = fl_alloc(64 * bones + 64);
-        f.one = fl_alloc(sizeof(SrJoint) * first + 8);
-        f.other = fl_alloc(sizeof(SrJoint) * first + 8);
-        right = f.places != 0 && f.one != 0 && f.other != 0;
-    }
+    # The clips of a file move its first skeleton.
+    var moved = 0;
+    if (m.posed_count > 0 && load64(m.posed) == 0) { moved = load64(m.skeletons + 8); }
+    f.places = fl_alloc(64 * m.bones + 64);
+    f.one = fl_alloc(sizeof(SrJoint) * moved + 8);
+    f.other = fl_alloc(sizeof(SrJoint) * moved + 8);
+    var right = f.places != 0 && f.one != 0 && f.other != 0;
     if (right == 1) { right = kiran_figure_pose(f, _kiran_as<KiranAnimPlayback>(0)); }
     if (right == 1) { return Ok(f); }
     kiran_figure_drop(f);
@@ -122,7 +110,8 @@ fn _kiran_figure_mix(one, other, n, part: f32): i64 {
 fn kiran_figure_pose(f: *KiranFigure, b: *KiranAnimPlayback): i64 {
     var m: *KiranModelFile = f.model;
     var right = 1;
-    for (var s = 0; s < m.skeleton_count; s += 1) {
+    for (var k = 0; k < m.posed_count; k += 1) {
+        var s = load64(m.posed + 16 * k);
         var who: SrSkeleton;
         memcpy(&who, m.skeletons + s * sizeof(SrSkeleton), sizeof(SrSkeleton));
         if (s == 0 && b != 0) {
@@ -133,7 +122,7 @@ fn kiran_figure_pose(f: *KiranFigure, b: *KiranAnimPlayback): i64 {
             }
             who.joints = f.one;
         }
-        var places = f.places + 64 * load64(f.firsts + 8 * s);
+        var places = f.places + 64 * load64(m.posed + 16 * k + 8);
         var n = kiran_model_bones(m, s);
         if (n == 0) { continue; }
         # The bones as they are, with what they all hang on: a figure that was turned or made smaller as a whole.
@@ -178,7 +167,7 @@ fn _kiran_figure_times(a: *f32, b: *f32, out: *f32): i64 {
 fn kiran_figure_bones(f: *KiranFigure, i): i64 {
     var p: *KiranPiece = kiran_model_piece(f.model, i);
     if (p.skin < 0) { return 0; }
-    return f.places + 64 * load64(f.firsts + 8 * p.skin);
+    return f.places + 64 * p.first;
 }
 # Between which corners piece i lies in this pose, into `low` and `high`: at least, as each corner of it is somewhere
 # between where its bones would put it. Returns 1, or 0 for a piece that no bone bends, or that is nowhere that can be
@@ -190,12 +179,14 @@ fn kiran_figure_box(f: *KiranFigure, i, low: *f32, high: *f32): i64 {
     var most = kiran_model_bones(f.model, p.skin);
     var many = 0;
     for (var k = 0; k <= most; k += 1) {
-        var box: *f32 = _kiran_floats_of(p.reaches + 24 * k);
+        var from = p.reaches + 24 * k;
+        if (k == most) { from = p.reaches + 24 * _KIRAN_MODEL_DEEP; }              # what none of them moves
+        var box: *f32 = _kiran_floats_of(from);
         if (box[0] > box[3]) { continue; }
         var there: f32[6];
         memcpy(&there, box, 24);
         if (k < most) {
-            var end: *f32 = _kiran_floats_of(p.reaches + 24 * k + 12);
+            var end: *f32 = _kiran_floats_of(from + 12);
             if (_kiran_figure_around(_kiran_floats_of(bones + 64 * k), box, end, &there) == 0) { return 0; }
         }
         for (var c = 0; c < 3; c += 1) {

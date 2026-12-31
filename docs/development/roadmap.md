@@ -46,6 +46,9 @@ Each stands on its own, and comes when it is done.
 - [ ] **A cap on fixed steps** — `KiranClock` has none after a long frame, as in 1.1.0, so a game that is
       slow once can fall further behind with every frame.
 - [ ] **Resources that go** — a resource of the world can be replaced but not removed.
+- [ ] **What nobody shows any more goes** — pictures and models stay on the shelf until it goes itself, up to its limits of
+      1 GB each. A game with many levels should be able to let go what no entity uses
+      ([audit](../audit/2026-12-31-audit.md#what-is-left)).
 - [ ] **Hot reload** — an entity that the game attached to a replaced one stays, but
       without a parent.
 - [ ] **Faster frames** — what is slower than in 1.1.0 and shows in a large level, the most of a frame first.
@@ -155,6 +158,9 @@ never stopped.
   afterwards with what it was going to say.
 - [ ] **Voices that rise and fall** — a question ends higher and a statement lower. svara has the curves (`svara_prosody_from_pattern`) and
   shabda knows a question; neither uses them when a sentence is spoken, so every sentence is as even as the next.
+- [ ] **Storms, voices and calls that sound better** (the maintainer, 2026-12-31: what there is, is fine for the port) — a storm is
+      some 18 dB quieter than somebody who speaks, a wolf's growl keeps one pitch from beginning to end, and thunder is as strong
+      a kilometre away as beside one, because rain would drown it.
 - [ ] **Rooms that sound more like rooms** — high sounds fade before low ones; a cathedral is heard from outside; the air takes
       from what is far away; and a crate in the way counts, for whoever wants that. What there is, is in
       [ADR 017](../adr/017-rooms-that-are-heard.md).

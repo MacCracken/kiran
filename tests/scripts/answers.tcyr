@@ -205,6 +205,13 @@ fn test_refusing() {
     assert(reads(letters("{\"messages\":[{\"kind\":\"a\",\"payload\":\"", 65536, "\"}]}")) == 1, "64 kB in a message");
     assert(refused(letters("{\"messages\":[{\"kind\":\"a\",\"payload\":\"", 65537, "\"}]}"),
         "messages[0].payload has to be 64 kB at the most") == 1, "and no more");
+    assert(reads(letters("{\"messages\":[{\"target\":\"b\",\"kind\":\"", 256, "\"}]}")) == 1,
+      "256 bytes for what it is about");
+    assert(refused(letters("{\"messages\":[{\"target\":\"b\",\"kind\":\"", 257, "\"}]}"),
+        "messages[0].kind has to be 256 bytes at the most") == 1, "and no more");
+    assert(reads(letters("{\"messages\":[{\"kind\":\"b\",\"target\":\"", 256, "\"}]}")) == 1, "a name of 256 bytes");
+    assert(refused(letters("{\"messages\":[{\"kind\":\"b\",\"target\":\"", 257, "\"}]}"),
+        "messages[0].target has to be 256 bytes at the most") == 1, "and no longer one");
     assert(answers("{\"state\":\"open\"}") == 0, "after all that");
     assert_streq(state(), "open", "it still can answer");
 }

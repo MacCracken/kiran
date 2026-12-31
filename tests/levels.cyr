@@ -41,6 +41,25 @@ fn spawns(text: cstring): i64 {
     if (t == Err) { println(kiran_error_text(err)); }
     return t == Ok;
 }
+# Spawns a level, and behind it n entities with this line, each 1 m further along x than the one that it hangs on: a
+# chain so long that nobody could go up to its top for each of them, in every step. Returns the number of the first one
+# at the top of `roots`, or -1.
+fn spawns_chain(text: cstring, line: cstring, n): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, text);
+    for (var i = 0; i < n; i += 1) {
+        str_builder_add_cstr(sb, "[[entities]]\nname = \"C\"\nposition = [1, 0, 0]\n");
+        str_builder_add_cstr(sb, line);
+        str_builder_add_cstr(sb, "\n");
+    }
+    if (spawns(str_cstr(str_builder_build(sb))) == 0) { return -1; }
+    var first = vec_len(roots) - n;
+    for (var i = first + 1; i < vec_len(roots); i += 1) {
+        var t, v = kiran_set_parent(world, vec_get(roots, i), vec_get(roots, i - 1), err);
+        if (t == Err) { return -1; }
+    }
+    return first;
+}
 # Brings the world in line with another version of it.
 fn update(text: cstring): i64 {
     var s: *KiranSceneDef = load(text);

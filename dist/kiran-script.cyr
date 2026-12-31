@@ -5,11 +5,11 @@
 # Do not edit -- rebuild with: cyrius distlib
 
 # Requires (compile-verified; the leaves of dist/kiran-script.deps):
+include "lib/syscalls.cyr"
 include "lib/freelist.cyr"
 include "lib/thread.cyr"
 include "lib/bayan.cyr"
 include "lib/io.cyr"
-include "lib/syscalls.cyr"
 include "lib/args.cyr"
 
 # --- script.cyr ---
@@ -25,8 +25,16 @@ include "lib/args.cyr"
 #
 #     script = { source = "scripts/door.wasm", state = "closed" }               # in a level
 
-# How many messages wait at the most, each way.
+# How many messages wait at the most, each way, and how many of these places only the game's own can have, of those that
+# are for scripts: a script that always has something to say can't keep the game from telling another one.
 const _KIRAN_SCRIPT_LIST = 1024;
+const _KIRAN_SCRIPT_KEPT = 256;
+# How many bytes the texts of all that wait in a list can have, 4 MB, of which a quarter is only for the game's own as
+# well. That is 4 kB for each of 1024 messages, and more than a script can answer at once. A long text for a crowd is
+# copied for each of them within a frame, and so much of it takes 5 ms.
+const _KIRAN_SCRIPT_BYTES = 4194304;
+# How many bytes the `kind` of a message can have, and the name that it is for.
+const _KIRAN_SCRIPT_WORD = 256;
 
 # ── who has one ────────────────────
 
@@ -85,9 +93,9 @@ fn kiran_script_set_state(s: *KiranScript, state: Str): i64 {
 
 # What a script or a game says: what happens, `kind`, and more about it, `payload`, both in their own words. `sender`
 # and `target` are entities, or KIRAN_ENTITY_NONE. `name` is for all who are called so, in the place of a `target`, or
-# 0.
+# 0. `kind` and `name` have 256 bytes each at the most. `by_script` is 1 for one that a script has sent; kiran sets it.
 # rust src/script.rs: ScriptMessage
-struct KiranScriptMessage { sender; target; kind: Str; payload: Str; name: Str; }
+struct KiranScriptMessage { sender; target; kind: Str; payload: Str; name: Str; by_script; }
 
 # Gives its texts back, of one that no list has taken.
 fn kiran_script_message_drop(m: *KiranScriptMessage): i64 {
@@ -129,8 +137,23 @@ fn kiran_script_message_to_name(m: *KiranScriptMessage, name: Str): i64 {
     return 1;
 }
 
-# Messages one after the other: `count` of them at `at`, with room for `room`.
-struct KiranScriptList { at; count; room; }
+# How many bytes its texts have.
+#must_use
+fn _kiran_script_weighs(m: *KiranScriptMessage): i64 {
+    var n = str_len(m.kind) + str_len(m.payload);
+    if (m.name != 0) { n = n + str_len(m.name); }
+    return n;
+}
+# Whether its `kind` or its `name` has more than 256 bytes.
+#must_use
+fn _kiran_script_is_long(m: *KiranScriptMessage): i64 {
+    if (str_len(m.kind) > _KIRAN_SCRIPT_WORD) { return 1; }
+    if (m.name == 0) { return 0; }
+    return str_len(m.name) > _KIRAN_SCRIPT_WORD;
+}
+
+# Messages one after the other: `count` of them at `at`, with room for `room`, and `bytes` in their texts.
+struct KiranScriptList { at; count; room; bytes; }
 # Message i of a list.
 #must_use
 #inline
@@ -139,6 +162,7 @@ fn _kiran_script_at(l: *KiranScriptList, i): *KiranScriptMessage { return l.at +
 fn _kiran_script_list_clear(l: *KiranScriptList): i64 {
     for (var i = 0; i < l.count; i += 1) { kiran_script_message_drop(_kiran_script_at(l, i)); }
     l.count = 0;
+    l.bytes = 0;
     return 0;
 }
 # Gives all of it back.
@@ -159,6 +183,7 @@ fn _kiran_script_list_add(l: *KiranScriptList, m: *KiranScriptMessage): i64 {
     }
     *_kiran_script_at(l, l.count) = *m;
     l.count = l.count + 1;
+    l.bytes = l.bytes + _kiran_script_weighs(m);
     return 1;
 }
 # Lets the list `to` have what is in `from`, in place of what it had. Returns how many there are.
@@ -213,11 +238,12 @@ const _KIRAN_SCRIPT_COMMANDS = 6;
 # those that run, in the order in which they were asked, `idle` one of the memories that wait for the next ones, and
 # `bell` rings for each that is over. With `waits` a frame
 # waits for its scripts. `hands` do what the commands say, and `told` has a bit for each command that nobody can do,
-# once that was said.
+# once that was said. `lost` is how many messages were dropped since the log was last told so, at `lost_at`, in ms:
+# those for scripts, and those for the game.
 # rust src/script.rs: ScriptEngine
 struct KiranScriptEngine {
-    config: KiranScriptConfig; lists: i64[15]; count; look; jobs: KiranJobs; runs; idle; bell; waits: bool;
-    hands: i64[_KIRAN_SCRIPT_COMMANDS]; told; ready;
+    config: KiranScriptConfig; lists: i64[20]; count; look; jobs: KiranJobs; runs; idle; bell; waits: bool;
+    hands: i64[_KIRAN_SCRIPT_COMMANDS]; told; ready; lost: i64[2]; lost_at: i64[2];
 }
 # A resource.
 impl KiranComponent for KiranScriptEngine {
@@ -261,8 +287,37 @@ fn kiran_script_engine_init(e: *KiranScriptEngine, config: *KiranScriptConfig): 
     _kiran_script_hands(e);
     return 1;
 }
-# Gives all of it back, of one that no world has taken. It waits for scripts that run, for some seconds at the most.
+# Gives all of it back, of one that no world has taken. Scripts that haven't begun don't any more. Nobody waits for one
+# that runs: a thread does that, for some seconds at the most, and gives the rest back then.
 fn kiran_script_engine_drop(e: *KiranScriptEngine): i64 {
+    _kiran_scripts_lost(e, 1);
+    var busy = 0;
+    if (e.runs != 0) {
+        for (var i = 0; i < vec_len(e.runs); i += 1) { busy = busy | _kiran_run_skip(vec_get(e.runs, i)); }
+    }
+    if (busy == 1 && _kiran_script_engine_leave(e) == 1) { return 0; }
+    return _kiran_script_engine_free(e);
+}
+# Leaves an engine whose scripts still run to a thread of its own. Returns 1, or 0 without memory or a thread, and then
+# it is where it was.
+fn _kiran_script_engine_leave(e: *KiranScriptEngine): i64 {
+    var own: *KiranScriptEngine = _kiran_as<KiranScriptEngine>(fl_alloc(sizeof(KiranScriptEngine)));
+    if (own == 0) { return 0; }
+    *own = *e;
+    if (thread_create_detached(&_kiran_script_engine_end, own) == 0) {
+        fl_free(own);
+        return 0;
+    }
+    memset(e, 0, sizeof(KiranScriptEngine));
+    return 1;
+}
+# What that thread does. All that it touches is the engine's own: the world can be gone by then.
+fn _kiran_script_engine_end(e: *KiranScriptEngine): i64 {
+    _kiran_script_engine_free(e);
+    return fl_free(e);
+}
+# Gives an engine back, once the scripts that run are over.
+fn _kiran_script_engine_free(e: *KiranScriptEngine): i64 {
     kiran_jobs_drop(_kiran_script_jobs(e));                # all are over then
     if (e.runs != 0) {
         for (var i = 0; i < vec_len(e.runs); i += 1) { _kiran_run_free(e, vec_get(e.runs, i)); }
@@ -290,36 +345,78 @@ fn kiran_scripts_wait(e: *KiranScriptEngine, yes: bool): i64 {
     return 0;
 }
 
-# Puts a message into a list, which takes it over in any case. Returns 1, or 0 when it is given back: when 1024 are
-# there, or without memory.
-fn _kiran_script_put(e: *KiranScriptEngine, which, m: *KiranScriptMessage, what: cstring): i64 {
+# Whether a message has a place in a list in which `count` others with `bytes` bytes have theirs. Where messages wait
+# for scripts, one from a script has none of the last 256 places, nor of the last quarter of the bytes.
+#must_use
+fn _kiran_script_fits(which, m: *KiranScriptMessage, count, bytes): i64 {
+    var places = _KIRAN_SCRIPT_LIST;
+    var most = _KIRAN_SCRIPT_BYTES;
+    if (which == _KIRAN_SCRIPT_IN && m.by_script == 1) {
+        places = places - _KIRAN_SCRIPT_KEPT;
+        most = most - most / 4;
+    }
+    return count < places && bytes + _kiran_script_weighs(m) <= most;
+}
+# Puts a message into a list, which takes it over in any case. Returns 1, or 0 when it is given back: when there is no
+# place for it, or without memory.
+fn _kiran_script_put(e: *KiranScriptEngine, which, m: *KiranScriptMessage): i64 {
     var l: *KiranScriptList = _kiran_script_list(e, which);
-    if (l.count < _KIRAN_SCRIPT_LIST && _kiran_script_list_add(l, m) == 1) { return 1; }
-    _kiran_script_lost(m, what);
+    if (_kiran_script_fits(which, m, l.count, l.bytes) == 1 && _kiran_script_list_add(l, m) == 1) { return 1; }
+    _kiran_script_lost(e, which == _KIRAN_SCRIPT_OUT, m, 1);
     kiran_script_message_drop(m);
     return 0;
 }
-# Tells of a message that goes no further.
-fn _kiran_script_lost(m: *KiranScriptMessage, what: cstring): i64 {
+# Counts `many` more messages that go no further: for scripts, or with `out` 1 for the game. The log is told at once,
+# and after that once a second at the most, with how many they were. `m` is the last of them, or 0 when there is no new
+# one.
+fn _kiran_script_lost(e: *KiranScriptEngine, out, m: *KiranScriptMessage, many): i64 {
     #ifdef KIRAN_LOGGING
+    e.lost[out] = e.lost[out] + many;
+    if (e.lost[out] == 0) { return 0; }
+    var now = clock_now_ms();
+    if (e.lost_at[out] != 0 && now - e.lost_at[out] < 1000) { return 0; }
+    e.lost_at[out] = now;
+    var what: cstring = "messages for scripts are dropped: too many wait";
+    if (out == 1) { what = "messages of scripts are dropped: nobody reads them"; }
     var v: KiranEvent;
     _kiran_event(&v, SK_WARN, "kiran::script", what);
-    _kiran_event_bytes(&v, "kind", str_data(m.kind), str_len(m.kind));
+    if (m != 0) { _kiran_event_bytes(&v, "kind", str_data(m.kind), str_len(m.kind)); }
+    _kiran_event_int(&v, "count", e.lost[out]);
     _kiran_event_end(&v);
+    e.lost[out] = 0;
     #endif
     return 0;
 }
-const _KIRAN_SCRIPT_TOO_MANY = "a message for a script is dropped: too many wait";
-# Lets a message wait for the script that it is for, until kiran_scripts_run. It is taken over in any case. Returns 1,
-# or 0 when 1024 wait already, or without memory. One without a target is for nobody.
+# Tells of messages that were dropped and that nobody was told of yet, if a second has gone by, or with `last` at
+# once.
+fn _kiran_scripts_lost(e: *KiranScriptEngine, last): i64 {
+    for (var out = 0; out < 2; out += 1) {
+        if (last == 1) { e.lost_at[out] = 0; }
+        _kiran_script_lost(e, out, _kiran_as<KiranScriptMessage>(0), 0);
+    }
+    return 0;
+}
+# Lets a message of the game's own wait for the script that it is for, until kiran_scripts_run. It is taken over in any
+# case. Returns 1, or 0 when 1024 wait already or 4 MB, when its `kind` or its `name` has more than 256 bytes, or
+# without memory. One without a target is for nobody.
 # rust src/script.rs: ScriptEngine::send
 fn kiran_script_send(e: *KiranScriptEngine, m: *KiranScriptMessage): i64 {
-    return _kiran_script_put(e, _KIRAN_SCRIPT_IN, m, _KIRAN_SCRIPT_TOO_MANY);
+    m.by_script = 0;
+    if (_kiran_script_is_long(m) == 0) { return _kiran_script_put(e, _KIRAN_SCRIPT_IN, m); }
+    #ifdef KIRAN_LOGGING
+    var v: KiranEvent;
+    _kiran_event(&v, SK_WARN, "kiran::script", _KIRAN_SCRIPT_LONG);
+    _kiran_event_bytes(&v, "kind", str_data(m.kind), str_len(m.kind));
+    _kiran_event_end(&v);
+    #endif
+    kiran_script_message_drop(m);
+    return 0;
 }
+const _KIRAN_SCRIPT_LONG = "a message's kind, and the name that it is for, have 256 bytes at the most";
 # The same for one that a script has for the game.
 # rust src/script.rs: ScriptEngine::push_outbox
 fn kiran_script_push_outbox(e: *KiranScriptEngine, m: *KiranScriptMessage): i64 {
-    return _kiran_script_put(e, _KIRAN_SCRIPT_OUT, m, "a message of a script is dropped: nobody reads them");
+    return _kiran_script_put(e, _KIRAN_SCRIPT_OUT, m);
 }
 # Takes all that scripts have said to the game. What was taken before is given back. Returns how many there are now.
 # rust src/script.rs: ScriptEngine::drain_outbox
@@ -363,16 +460,18 @@ fn kiran_script_record_exec(e: *KiranScriptEngine): i64 {
     return e.count;
 }
 
-# Tells the script of an entity that something happens to it. `Err` without an engine, when too many messages wait, or
-# without memory.
+# Tells the script of an entity that something happens to it. `Err` without an engine, for a `kind` with more than 256
+# bytes, when too many messages wait or too much is in them (1024, and 4 MB), or without memory.
 fn kiran_script_tell(w: *KiranWorld, entity, kind: Str, payload: Str, err: *KiranError): Result {
     var e: *KiranScriptEngine = kiran_resource_mut<KiranScriptEngine>(w);
     if (e == 0) { return _kiran_fail_resource(err, "KiranScriptEngine"); }
+    if (str_len(kind) > _KIRAN_SCRIPT_WORD) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, _KIRAN_SCRIPT_LONG); }
     var m: KiranScriptMessage;
     if (kiran_script_message_init(&m, kind, payload) == 0) { return _kiran_fail_memory(err); }
     m.target = entity;
     if (kiran_script_send(e, &m) == 1) { return Ok(0); }
-    return _kiran_fail(err, KIRAN_ERR_OTHER, "too many messages wait for scripts, or there is no memory for one more");
+    return _kiran_fail(err, KIRAN_ERR_OTHER,
+      "too many messages wait for scripts, or too long ones, or there is no memory for one more");
 }
 
 # ── JSON ────────────────────
@@ -686,6 +785,10 @@ fn _kiran_answer_read(d: *KiranDoc, v, a: *KiranScriptAnswer): Result {
         if (t == Ok) {
             if (str_len(m.payload) > _KIRAN_ANSWER_PAYLOAD) { t, code = _kiran_doc_wrong(d, "payload",
                   "64 kB at the most"); }
+            elif (str_len(m.kind) > _KIRAN_SCRIPT_WORD) { t, code = _kiran_doc_wrong(d, "kind",
+                  "256 bytes at the most"); }
+            elif (_kiran_script_is_long(&m) == 1) { t, code = _kiran_doc_wrong(d, "target",
+                  "256 bytes at the most"); }
         }
         if (t == Ok && _kiran_script_list_add(_kiran_answer_messages(a), &m) == 1) { continue; }
         kiran_script_message_drop(&m);
@@ -837,8 +940,9 @@ fn _kiran_answer_apply(w: *KiranWorld, e: *KiranScriptEngine, entity, s: *KiranS
         var m: KiranScriptMessage = *_kiran_script_at(said, i);
         memset(_kiran_script_at(said, i), 0, sizeof(KiranScriptMessage));
         m.sender = entity;                                 # whatever it says: nobody speaks for somebody else
+        m.by_script = 1;
         if (m.target == KIRAN_ENTITY_NONE && m.name == 0) { kiran_script_push_outbox(e, &m); } else {
-            _kiran_script_put(e, _KIRAN_SCRIPT_NEXT, &m, _KIRAN_SCRIPT_TOO_MANY);
+            _kiran_script_put(e, _KIRAN_SCRIPT_NEXT, &m);
         }
     }
     for (var i = 0; i < a.count && kiran_is_alive(w, entity) == 1; i += 1) {
@@ -873,16 +977,25 @@ fn _kiran_answer_apply(w: *KiranWorld, e: *KiranScriptEngine, entity, s: *KiranS
 # How long a script may take by the clock, besides its steps, until it is stopped: 5 seconds. A script that works
 # never takes so long, but a machine that is very busy can.
 const _KIRAN_SCRIPT_PATIENCE = 5000;
-# How much of what a script writes is taken, in bytes: kavach keeps one more than that, and stops there.
+# How many bytes kavach keeps of what a script writes. It stops there, so one that has written so many has written more,
+# or nobody knows.
 const _KIRAN_SCRIPT_SAYS = 1048575;
+# How many bytes the file of a script can have, 4 MB. One in C has some thousand, and one in Go three million. To make a
+# program of it takes wasmtime some 160 times as much memory, and that isn't in the limits that a script has.
+const KIRAN_SCRIPT_FILE_MOST = 4194304;
+# How many entries the one table of a module can have, 8 bytes each. A compiler puts the functions there that are called
+# by their address.
+const _KIRAN_SCRIPT_TABLE = 100000;
 
-# A script that runs. `path` is its module, `input` what it is told, and the three limits are steps, bytes and
-# milliseconds. `arena` is what kavach works in. With `reads` its answer is read as well. Once it is over, `done` is 1,
-# and then the rest is there: how
-# it has ended, what it has written, what of that is its answer, and what is wrong, in `why`. `failed` says that it
-# hasn't run at all.
+# Whose a run is: nobody's yet, its thread's, or nobody's any more, when the engine has ended before it could begin.
+enum _KiranRunState { _KIRAN_RUN_WAITS = 0; _KIRAN_RUN_WORKS = 1; _KIRAN_RUN_SKIPPED = 2; }
+
+# A script that runs. `path` is where its module is, `input` what it is told, and the three limits are steps, bytes and
+# milliseconds. `arena` is what kavach works in. With `reads` its answer is read as well. `state` is a _KIRAN_RUN_*.
+# Once it is over, `done` is 1, and then the rest is there: how it has ended, what it has written, what of that is its
+# answer, and what is wrong, in `why`. `failed` says that it hasn't run at all.
 struct KiranScriptRun {
-    entity; path; input: Str; steps; memory; patience; arena; bell; reads;
+    entity; path; input: Str; steps; memory; patience; arena; bell; reads; state;
     done; code; out_of_time; says: Str; complains: Str; failed; answer: KiranScriptAnswer; why: KiranError;
 }
 # Its answer, and its error.
@@ -910,6 +1023,11 @@ fn kiran_script_result_drop(r: *KiranScriptResult): i64 {
 # An address as a run.
 #inline
 fn _kiran_run(p): *KiranScriptRun { return p; }
+# Lets a run that hasn't begun never begin. Returns 1 when it has, and isn't over yet.
+fn _kiran_run_skip(p): i64 {
+    if (atomic_cas(p + offsetof(KiranScriptRun, state), _KIRAN_RUN_WAITS, _KIRAN_RUN_SKIPPED) == 1) { return 0; }
+    return atomic_load_acquire(p + offsetof(KiranScriptRun, done)) == 0;
+}
 # Memory for one run, of an earlier one if there is any. 0 without memory.
 fn _kiran_script_arena(e: *KiranScriptEngine): i64 {
     if (vec_len(e.idle) > 0) { return vec_pop(e.idle); }
@@ -1011,19 +1129,86 @@ fn _kiran_run_text(p, n): Str {
     var text = Str { p, n };
     return _kiran_text_copy(&text);
 }
-# Lets a script run, and waits for it. This is what a thread does, in the memory of the run.
+# Opens the module of a run: the file that lies where the check has found one, at a path without any link, and looks
+# whether it is still there and how large it is. Puts the path by which wasmtime gets it into the _KIRAN_PATH bytes at
+# `into`. `Ok` with a descriptor, which is to be closed when the run is over, or with -1, and `Err` when it can't be.
+#
+# On Linux that path is /proc/<this program>/fd/<descriptor>, which leads to the file that was opened, whatever has
+# taken its place meanwhile. And neither its name nor the folder that the game is in can be a word that kavach refuses:
+# it looks at a path as if it were a command, and a game in /root/ couldn't run any script. A program that hides itself
+# from others (PR_SET_DUMPABLE) can't be asked for a file by them, so there it is the path itself, as on Windows.
+fn _kiran_run_open(r: *KiranScriptRun, into, err: *KiranError): Result {
+    var size = 0;
+    var fd = -1;
+    #ifdef CYRIUS_TARGET_LINUX
+    fd = _kiran_place_open(r.path);
+    var n = 0;
+    if (fd >= 0) { n = _kiran_fd_path(fd, into); }
+    var st: u8[256];
+    if (n != strlen(r.path) || memeq(into, r.path, n) == 0 || sys_fstat(fd, &st) < 0) {
+        if (fd >= 0) { file_close(fd); }
+        return _kiran_fail(err, KIRAN_ERR_FILE, "its file was taken away just now");
+    }
+    size = load64(&st + STAT_SIZE);
+    if (sys_prctl(_KIRAN_PR_GET_DUMPABLE, 0, 0, 0, 0) == 1) {
+        var t: KiranText;
+        _kiran_text_begin(&t, into, _KIRAN_PATH);
+        _kiran_text_cstr(&t, "/proc/");
+        _kiran_text_int(&t, sys_getpid());
+        _kiran_text_cstr(&t, "/fd/");
+        _kiran_text_int(&t, fd);
+    } else { store8(into + n, 0); }
+    #endif
+    #ifndef CYRIUS_TARGET_LINUX
+    memcpy(into, r.path, strlen(r.path) + 1);
+    var file = file_open(r.path, O_RDONLY, 0);
+    if (file < 0) { return _kiran_fail(err, KIRAN_ERR_FILE, "its file was taken away just now"); }
+    size = xlseek(file, 0, 2);
+    file_close(file);
+    #endif
+    if (size <= KIRAN_SCRIPT_FILE_MOST) { return Ok(fd); }
+    if (fd >= 0) { file_close(fd); }
+    return _kiran_fail(err, KIRAN_ERR_FILE, "its file has more than 4 MB");
+}
+#ifdef CYRIUS_TARGET_LINUX
+const _KIRAN_PR_GET_DUMPABLE = 3;                          # of prctl(2), which the stdlib doesn't name
+#endif
+
+# Lets a script run, and waits for it. This is what a thread does, in the memory of the run. One whose engine has ended
+# meanwhile isn't begun.
 fn _kiran_run_work(r: *KiranScriptRun, err: *KiranError): i64 {
+    var p = r;
+    if (atomic_cas(p + offsetof(KiranScriptRun, state), _KIRAN_RUN_WAITS, _KIRAN_RUN_WORKS) == 0) { return 0; }
+    var at: u8[_KIRAN_PATH];
+    var t, fd = _kiran_run_open(r, &at, _kiran_run_why(r));
+    if (t == Ok) {
+        _kiran_run_module(r, &at);
+        if (fd >= 0) { file_close(fd); }
+        if (r.reads == 1) { _kiran_run_read(r); }
+    } else { r.failed = 1; }
+    var bell = r.bell;
+    atomic_store_release(p + offsetof(KiranScriptRun, done), 1);           # from here on it is the game's again
+    if (bell != 0) { chan_try_send(bell, 1); }
+    return 0;
+}
+# Runs the module at a path for a run. It has one memory, one table and one instance: wasmtime's limit for memory is for
+# each that there is, and a module can have a hundred, and one that is made of others any number.
+fn _kiran_run_module(r: *KiranScriptRun, path): i64 {
     var rights = policy_minimal_a(r.arena);
     SandboxPolicy_set_memory_limit_mb(rights, (r.memory + 1048575) / 1048576);
     var c = config_backend(config_new_a(r.arena), KavachBackend.WASM);
     config_timeout_ms(config_policy(c, rights), r.patience);
     config_fuel(c, r.steps);
+    config_wasm_max_memories(c, 1);
+    config_wasm_max_instances(c, 1);
+    config_wasm_max_tables(c, 1);
+    config_wasm_max_table_elements(c, _KIRAN_SCRIPT_TABLE);
     config_stdin(c, str_data(r.input), str_len(r.input));
     var box = sandbox_create(c);
     if (box != 0) {
         # The backend itself, and not sandbox_exec, which looks for secrets and bad words in what comes out: here it
         # is read strictly, and a guard may say "kill".
-        var o = wasm_exec(box, r.path);
+        var o = wasm_exec(box, path);
         if (o != 0) {
             r.code = ExecResult_exit_code(o);
             r.out_of_time = ExecResult_timed_out(o);
@@ -1033,11 +1218,6 @@ fn _kiran_run_work(r: *KiranScriptRun, err: *KiranError): i64 {
         } else { r.failed = 1; }
         sandbox_destroy(box);
     } else { r.failed = 1; }
-    if (r.reads == 1) { _kiran_run_read(r); }
-    var bell = r.bell;
-    var p = r;
-    atomic_store_release(p + offsetof(KiranScriptRun, done), 1);           # from here on it is the game's again
-    if (bell != 0) { chan_try_send(bell, 1); }
     return 0;
 }
 
@@ -1120,13 +1300,14 @@ fn _kiran_run_wrong(r: *KiranScriptRun): cstring {
     if (r.out_of_time == 1) { return "it took too long"; }
     if (r.code != 0) { return "it has ended with an error, or was stopped"; }
     if (r.says == 0) { return "out of memory"; }
-    if (str_len(r.says) > _KIRAN_SCRIPT_SAYS) { return "it has written more than 1 MB"; }
+    if (str_len(r.says) >= _KIRAN_SCRIPT_SAYS) { return "it has written more than 1 MB"; }
     return 0;
 }
 
 # Runs the module in this file by itself, gives it `input`, which may be 0, and waits until it is over. `Ok` with what
 # came of it in `out`, which can still be a failure: look at its `exit_code`. A module that has used up its steps or
-# its memory was stopped, and has one that isn't 0. `Err` when there is no such file, or it is outside of the working
+# its memory was stopped, and has one that isn't 0. Of an `output` with more than 1 MB the beginning is there. `Err`
+# when there is no such file, when it has more than KIRAN_SCRIPT_FILE_MOST bytes, or is outside of the working
 # directory, when no script can run here, when it is no module, or without memory.
 # rust src/script.rs: ScriptEngine::exec_wasm
 fn kiran_script_exec(e: *KiranScriptEngine, path: Str, input: Str, out: *KiranScriptResult, err: *KiranError): Result {
@@ -1150,7 +1331,10 @@ fn kiran_script_exec(e: *KiranScriptEngine, path: Str, input: Str, out: *KiranSc
     out.errors = r.complains;
     r.says = _kiran_as<Str>(0);
     r.complains = _kiran_as<Str>(0);
+    var code = r.why.code;
+    if (code != KIRAN_ERR_NONE) { _kiran_fail(err, code, kiran_error_text(_kiran_run_why(r))); }
     _kiran_run_free(e, r);
+    if (code != KIRAN_ERR_NONE) { return Err(code); }
     if (failed == 0 && out.output != 0 && out.errors != 0) { return Ok(0); }
     if (failed == 1 && out.errors != 0) {
         _kiran_fail_about(err, KIRAN_ERR_OTHER, "a script can't run: ", str_data(out.errors), str_len(out.errors));
@@ -1183,7 +1367,7 @@ fn _kiran_script_behind(p, n, what: cstring): i64 {
 }
 # What is worth telling of the errors that a script has written, in the _KIRAN_SCRIPT_TELLS bytes at `into`. wasmtime
 # tells in many lines why it has stopped one, and the last of them is the reason; of a script's own words it is the
-# beginning. It is one line, whatever the script writes. Returns how many bytes.
+# beginning. Lines and blanks become one blank each. Returns how many bytes.
 fn _kiran_script_tells(more: Str, into): i64 {
     if (more == 0) { return 0; }
     var p = str_data(more);
@@ -1200,15 +1384,23 @@ fn _kiran_script_tells(more: Str, into): i64 {
     p = p + from;
     n = n - from;
     var many = 0;
-    for (var i = 0; i < n && many < _KIRAN_SCRIPT_TELLS; i += 1) {
+    var i = 0;
+    while (i < n && many < _KIRAN_SCRIPT_TELLS) {
         var c = load8(p + i);
-        if (c < 32 || c == 127) { c = 32; }
-        if (c == 32) {
+        i = i + 1;
+        if (c == 32 || (c >= 9 && c <= 13)) {
             if (many == 0) { continue; }                   # no blanks at the beginning, and never two
             if (load8(into + many - 1) == 32) { continue; }
+            c = 32;
         }
         store8(into + many, c);
         many = many + 1;
+    }
+    if (i < n) {                                           # no half of a letter at the end
+        if ((load8(p + i) & 0xC0) == 0x80) {
+            while (many > 0 && (load8(into + many - 1) & 0xC0) == 0x80) { many = many - 1; }
+            if (many > 0) { many = many - (load8(into + many - 1) >= 0xC0); }
+        }
     }
     if (many > 0) { many = many - (load8(into + many - 1) == 32); }
     return many;
@@ -1300,8 +1492,8 @@ fn _kiran_script_threads(e: *KiranScriptEngine): i64 {
     return kiran_jobs_init(_kiran_script_jobs(e), e.config.at_once);
 }
 
-# Puts those that a message to a name is for in its place, each with a message of their own. Without memory they
-# aren't told.
+# Puts those that a message to a name is for in its place, each with a message of their own, as many as there are places
+# besides those that wait behind it. Without memory they aren't told.
 fn _kiran_script_address(w: *KiranWorld, e: *KiranScriptEngine): i64 {
     var l: *KiranScriptList = _kiran_script_list(e, _KIRAN_SCRIPT_IN);
     var any = 0;
@@ -1309,8 +1501,10 @@ fn _kiran_script_address(w: *KiranWorld, e: *KiranScriptEngine): i64 {
     if (any == 0) { return 0; }
     var all: KiranScriptList;
     memset(&all, 0, sizeof(KiranScriptList));
+    var bytes = l.bytes;                                   # of those that wait behind it
     for (var i = 0; i < l.count; i += 1) {
         var m: *KiranScriptMessage = _kiran_script_at(l, i);
+        bytes = bytes - _kiran_script_weighs(m);
         if (m.name == 0) {
             if (_kiran_script_list_add(&all, m) == 1) { memset(m, 0, sizeof(KiranScriptMessage)); }
             continue;
@@ -1318,18 +1512,21 @@ fn _kiran_script_address(w: *KiranWorld, e: *KiranScriptEngine): i64 {
         var q: KiranQuery;
         kiran_query<KiranScript>(w, &q);
         kiran_query_with<KiranName>(&q);
+        var lost = 0;
         while (kiran_query_next(&q) == 1) {
             if (str_eq(kiran_query_get<KiranName>(&q).text, m.name) == 0) { continue; }
-            if (all.count >= _KIRAN_SCRIPT_LIST) {
-                _kiran_script_lost(m, _KIRAN_SCRIPT_TOO_MANY);
-                break;
+            if (_kiran_script_fits(_KIRAN_SCRIPT_IN, m, all.count + l.count - i - 1, all.bytes + bytes) == 0) {
+                lost = lost + 1;
+                continue;
             }
             var one: KiranScriptMessage;
             if (kiran_script_message_init(&one, m.kind, m.payload) == 0) { break; }
             one.sender = m.sender;
             one.target = q.entity;
+            one.by_script = m.by_script;
             if (_kiran_script_list_add(&all, &one) == 0) { kiran_script_message_drop(&one); }
         }
+        if (lost > 0) { _kiran_script_lost(e, 0, m, lost); }
     }
     _kiran_script_list_drop(l);
     *l = all;
@@ -1345,6 +1542,7 @@ fn _kiran_scripts_begin(w: *KiranWorld, e: *KiranScriptEngine): i64 {
     for (var i = 0; i < l.count; i += 1) {
         var m: *KiranScriptMessage = _kiran_script_at(l, i);
         if (_kiran_script_begin(w, e, m) == 1) {
+            l.bytes = l.bytes - _kiran_script_weighs(m);
             kiran_script_message_drop(m);
             continue;
         }
@@ -1424,9 +1622,11 @@ fn kiran_scripts_run(w: *KiranWorld, err: *KiranError): Result {
     }
     var next: *KiranScriptList = _kiran_script_list(e, _KIRAN_SCRIPT_NEXT);
     for (var i = 0; i < next.count; i += 1) {
-        kiran_script_send(e, _kiran_script_at(next, i));
+        _kiran_script_put(e, _KIRAN_SCRIPT_IN, _kiran_script_at(next, i));
     }
     next.count = 0;
+    next.bytes = 0;
+    _kiran_scripts_lost(e, 0);
     return Ok(e.count);
 }
 

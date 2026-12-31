@@ -6,6 +6,7 @@
 
 # Requires (compile-verified; the leaves of dist/kiran-physics-3d.deps):
 include "lib/freelist.cyr"
+include "lib/hashmap.cyr"
 
 # --- bodies.cyr ---
 
@@ -1467,6 +1468,27 @@ fn kiran_body_place_turn(p: *KiranBodyPlace, x: f64, y: f64, z: f64, degrees: f6
     return 1;
 }
 
+# How an entity is seen from the world that bodies hang on, and how it is turned there, kept while a scene is spawned
+# (KiranSpawnWays). `placed` is 1 when it has a place, or somebody that it hangs on.
+struct KiranBodyWay { way: KiranSpawnWay; placed; spot: KiranBodySpot; turn: KiranBodyTurn; }
+
+# Its turn.
+#inline
+fn _kiran_body_way_turn(one: *KiranBodyWay): *KiranBodyTurn {
+    var at = one;
+    return at + offsetof(KiranBodyWay, turn);
+}
+
+# Says it for an entity with this KiranTransform that hangs on one that is seen by `up`, or on nobody with a place
+# for 0.
+fn _kiran_body_way_set(one: *KiranBodyWay, t: *KiranTransform, up: *KiranBodyWay): i64 {
+    _kiran_body_spot_local(_kiran_body_way_spot(one), t);
+    _kiran_body_turn_local(_kiran_body_way_turn(one), t);
+    if (up == 0) { return 0; }
+    _kiran_body_spot_over(_kiran_body_way_spot(one), _kiran_body_way_spot(up));
+    return _kiran_body_turn_after(_kiran_body_way_turn(one), _kiran_body_way_turn(up));
+}
+
 # What a body has of the entity that the scene has given it, which is seen from the world by s: its place, its turn, and
 # its size along each of its axes, below 0 where it is mirrored.
 fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot, place: *KiranBodyPlace,
@@ -1478,7 +1500,10 @@ fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot,
     var t: KiranBodyTurn;
     var at = one;
     _kiran_body_turn_written(&t, one.turned, at + offsetof(KiranSpawned, turn), at + offsetof(KiranSpawned, size));
-    _kiran_body_turn_up(w, one.entity, &t);
+    if (one.ways == 0) { _kiran_body_turn_up(w, one.entity, &t); } else {
+        var up: *KiranBodyWay = _kiran_body_way_above(w, one);
+        if (up != 0) { _kiran_body_turn_after(&t, _kiran_body_way_turn(up)); }
+    }
     place.rotation = _kiran_body_turn_quat(&t);
     return 0;
 }
@@ -1603,6 +1628,92 @@ fn _kiran_physics_give(w: *KiranWorld, entity, body: *KiranBody, place: *KiranBo
     return kiran_physics_register(p, entity, body, place, c, err);
 }
 
+# Takes from an entity what _kiran_physics_give has given it, but for its place in impetus's world.
+fn _kiran_physics_strip(w: *KiranWorld, entity): i64 {
+    kiran_remove<KiranBody>(w, entity, _kiran_as<KiranBody>(0));
+    kiran_remove<KiranCollider>(w, entity, _kiran_as<KiranCollider>(0));
+    kiran_remove<KiranBodyPlace>(w, entity, _kiran_as<KiranBodyPlace>(0));
+    return kiran_remove<KiranVelocity>(w, entity, _kiran_as<KiranVelocity>(0));
+}
+
+# An address as a KiranBodyWay, and where the spot in it is.
+#inline
+fn _kiran_body_way(p): *KiranBodyWay { return p; }
+#inline
+fn _kiran_body_way_spot(one: *KiranBodyWay): *KiranBodySpot {
+    var at = one;
+    return at + offsetof(KiranBodyWay, spot);
+}
+
+# How the one is seen from the world on whom a body hangs that a scene has given somebody, once _kiran_body_ways_up has
+# worked it out, or 0 when none of those above has a place.
+#must_use
+fn _kiran_body_way_above(w: *KiranWorld, one: *KiranSpawned): *KiranBodyWay {
+    var p: *KiranParent = kiran_get<KiranParent>(w, one.entity);
+    if (p == 0 || one.ways.by_entity == 0) { return _kiran_body_way(0); }
+    var up: *KiranBodyWay = _kiran_body_way(map_u64_get(one.ways.by_entity, _kiran_key(p.entity)));
+    if (up == 0 || up.placed == 0) { return _kiran_body_way(0); }
+    return up;
+}
+
+# Works out how all above `entity` are seen from the world, from the top down and as far as nobody has done so before,
+# and keeps it in `ways`. Returns 1, 0 without memory, or -1 when they go round in a circle.
+#must_use
+fn _kiran_body_ways_need(w: *KiranWorld, ways: *KiranSpawnWays, entity): i64 {
+    if (ways.by_entity == 0) { ways.by_entity = map_u64_new_a(fl_allocator()); }
+    if (ways.by_entity == 0) { return 0; }
+    var before: *KiranSpawnWay = ways.last;
+    var waits: *KiranBodyWay = _kiran_body_way(0);
+    var up: *KiranBodyWay = _kiran_body_way(0);
+    var steps = kiran_entity_count(w);
+    var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+    while (p != 0 && kiran_is_alive(w, p.entity) == 1) {
+        up = _kiran_body_way(map_u64_get(ways.by_entity, _kiran_key(p.entity)));
+        if (up != 0) { break; }
+        if (steps == 0) {
+            _kiran_ways_free(ways, before);
+            return -1;
+        }
+        steps = steps - 1;
+        var one: *KiranBodyWay = _kiran_body_way(fl_alloc(sizeof(KiranBodyWay)));
+        if (one == 0) { return 0; }
+        one.way.before = ways.last;
+        one.way.entity = p.entity;
+        one.way.below = waits;
+        ways.last = one;
+        waits = one;
+        p = kiran_get<KiranParent>(w, p.entity);
+    }
+    while (waits != 0) {
+        var t: *KiranTransform = kiran_get<KiranTransform>(w, waits.way.entity);
+        var above: *KiranBodyWay = up;
+        if (up != 0 && up.placed == 0) { above = _kiran_body_way(0); }
+        waits.placed = t != 0 || above != 0;
+        if (t != 0) { _kiran_body_way_set(waits, t, above); } elif (above != 0) {
+            # It is where the one above it is.
+            var from = offsetof(KiranBodyWay, spot);
+            var to = waits;
+            var at = above;
+            memcpy(to + from, at + from, sizeof(KiranBodyWay) - from);
+        }
+        if (map_u64_set_a(fl_allocator(), ways.by_entity, _kiran_key(waits.way.entity), waits) < 0) { return 0; }
+        up = waits;
+        waits = waits.way.below;
+    }
+    return 1;
+}
+
+# s, as seen from what the entity hangs on that the scene has given a body, seen from the world: what
+# _kiran_body_spot_up does, by what is kept of those above. Returns 1, 0 without memory, or -1 when they go round in a
+# circle.
+fn _kiran_body_ways_up(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot): i64 {
+    var right = _kiran_body_ways_need(w, one.ways, one.entity);
+    if (right != 1) { return right; }
+    var up: *KiranBodyWay = _kiran_body_way_above(w, one);
+    if (up != 0) { _kiran_body_spot_below(s, _kiran_body_way_spot(up)); }
+    return 1;
+}
+
 # Does for kiran_scene_handle what there is to do for the body of an entity. One that is only elsewhere keeps all else
 # that the game has made of it, and one of another size or shape is a new one.
 fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
@@ -1610,16 +1721,22 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
     var d: *KiranPhysicsDef = one.def.physics;
     if (d == 0) {
         var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
-        kiran_remove<KiranBody>(w, entity, _kiran_as<KiranBody>(0));
-        kiran_remove<KiranCollider>(w, entity, _kiran_as<KiranCollider>(0));
-        kiran_remove<KiranBodyPlace>(w, entity, _kiran_as<KiranBodyPlace>(0));
-        kiran_remove<KiranVelocity>(w, entity, _kiran_as<KiranVelocity>(0));
+        _kiran_physics_strip(w, entity);
         var t, code = kiran_physics_unregister(p, entity, err);
         return (t == Err) * code;
     }
     var s: KiranBodySpot;
     _kiran_body_spot_written(&s, one);
-    if (_kiran_body_spot_up(w, entity, &s) < 0) {
+    var circle = 0;
+    if (one.ways == 0) { circle = _kiran_body_spot_up(w, entity, &s) < 0; } else {
+        var got = _kiran_body_ways_up(w, one, &s);
+        if (got == 0) {
+            var t, code = _kiran_fail_memory(err);
+            return code;
+        }
+        circle = got < 0;
+    }
+    if (circle == 1) {
         var t, code = _kiran_fail(err, KIRAN_ERR_SCENE, "it hangs on itself, by way of others");
         return code;
     }
@@ -1644,6 +1761,7 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
     #endif
     kiran_collider_size(&c, size[0], size[1], size[2]);
     var t, code = _kiran_physics_give(w, entity, &body, &place, &c, err);
+    if (t == Err && one.before == 0) { _kiran_physics_strip(w, entity); }
     return (t == Err) * code;
 }
 

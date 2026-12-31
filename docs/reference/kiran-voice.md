@@ -90,8 +90,13 @@ struct KiranSpeechRequest { entity; text: Str; }
 # That an animal is to call: an event. `intent` is a call, such as "howl", or what it is about, such as "alarm".
 struct KiranVocalizeRequest { entity; intent: Str; }
 
-# Lets an entity with a KiranVoiceSource say this, behind what it was given before. `Ok` with 1, or with 0 in a world
-# without KiranEvents; `Err` for more than KIRAN_SPEECH_MOST bytes, or without memory.
+# How many texts can wait until an entity has said what it is saying, and how many calls. It may be given another one
+# once it has begun with the next.
+const KIRAN_SPEECH_WAITS = 64;
+
+# Lets an entity with a KiranVoiceSource say this, behind what it was given before. `Ok` with 1, or with 0 when nobody
+# will say it: in a world without KiranEvents, or when KIRAN_SPEECH_WAITS others wait for the entity already, which the
+# log tells once. `Err` for more than KIRAN_SPEECH_MOST bytes, or without memory.
 fn kiran_speak(w: *KiranWorld, entity, text: Str, err: *KiranError): Result
 
 # Lets an animal with a KiranCreatureVoiceSource call, behind the calls that it was given before. `intent` is a call:
@@ -104,6 +109,9 @@ fn kiran_vocalize(w: *KiranWorld, entity, intent: Str, err: *KiranError): Result
 # are: kiran_drained<KiranSpeechRequest> has them, number 0 first, for a game that shows them as text or speaks them
 # itself. One for an entity without a KiranVoiceSource is told in the log, and comes behind them. `Err` without
 # memory.
+#
+# With kiran_voices_start one comes behind them as well for which KIRAN_SPEECH_WAITS others wait already. The log tells
+# that once, and again only after all of these were said.
 #
 # With kiran_voices_start what they say is heard, and kiran_audio_render calls this by itself for all that wait then.
 fn kiran_process_speech_requests(w: *KiranWorld, err: *KiranError): Result
@@ -176,8 +184,9 @@ kiran_vocalize(world, wolf, str_from("howl"), &err)?;
 ```
 
 ```cyrius
-# Something that waits until an entity has said what it is saying: `kind` is speech or a call.
-struct KiranWaiting { kind; entity; text: Str; }
+# Something that waits until an entity has said what it is saying: `kind` is speech or a call. `told` is 1 when the log
+# has told that too much waits for this entity, or did so for the one before this.
+struct KiranWaiting { kind; entity; text: Str; told; }
 
 # A voice that the game has under a name: svara's.
 struct KiranOwnVoice { name: Str; voice: i64[9]; }
@@ -199,7 +208,7 @@ fn kiran_voice_text(w: *KiranWorld, entity): Str
 fn kiran_voices_profile(w: *KiranWorld, name: Str, profile, err: *KiranError): Result
 
 # Lets all texts be in this language from now on: one of shabda's SHABDA_LANG_*, for English, Spanish, German, Hindi,
-# Arabic or Sanskrit. `Err` without kiran_voices_start, or for a language that it doesn't know.
+# Arabic or Sanskrit. `Err` without kiran_voices_start, for a language that it doesn't know, or without memory.
 fn kiran_voices_language(w: *KiranWorld, language, err: *KiranError): Result
 
 # How many frames there have to be in a second. With fewer svara can't make the sounds that hiss.
@@ -207,7 +216,9 @@ const KIRAN_VOICE_RATE_MIN = 16000;
 
 # Lets figures and animals be heard from now on, also those that a scene has from then on: what they are given by
 # kiran_speak and kiran_vocalize they say one after the other. It takes some 10 ms, as the words of a language have to
-# be made ready. A world without KiranEvents gets them. `Err` without kiran_audio_start, when that has fewer than
-# KIRAN_VOICE_RATE_MIN frames in a second, or without memory.
+# be made ready. A world without KiranEvents gets them. After another kiran_audio_start it is called again; the voices
+# of the game and what waits to be said are still there then. `Err` without kiran_audio_start, when that has fewer than
+# KIRAN_VOICE_RATE_MIN frames in a second, or without memory. But when there is none for the words, of which a program
+# makes 7 MB ready once, the library ends it: so this belongs to the beginning of a game.
 fn kiran_voices_start(w: *KiranWorld, err: *KiranError): Result
 ```

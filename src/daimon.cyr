@@ -228,19 +228,13 @@ fn _kiran_fail_refused(err: *KiranError, who: cstring, why: Str, status): Result
         _kiran_text_cstr(&t, who);
         _kiran_text_cstr(&t, " refuses");
         if (why != 0) {
-            var line: u8[_KIRAN_REASON_MOST];
             var n = str_len(why);
             if (n > 0) { _kiran_text_cstr(&t, ": "); }
             if (n > _KIRAN_REASON_MOST) {
                 n = _KIRAN_REASON_MOST;
                 while (n > 0 && (load8(str_data(why) + n) & 0xC0) == 0x80) { n = n - 1; }
             }
-            for (var i = 0; i < n; i += 1) {
-                var b = load8(str_data(why) + i);
-                if (b < 32 || b == 127) { b = 32; }
-                line[i] = b;
-            }
-            _kiran_text_bytes(&t, &line, n);
+            _kiran_text_plain(&t, str_data(why), n);
         }
         _kiran_text_cstr(&t, " (");
         _kiran_text_int(&t, status);

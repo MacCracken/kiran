@@ -504,6 +504,91 @@ fn test_trouble() {
     kiran_scene_free(s);
 }
 
+# Many below one that stays, of whom all but a few go: they are taken off its list, and not each one with a search. With
+# that it was half a minute.
+fn test_many_gone() {
+    test_group("many that go");
+    var all = str_builder_new();
+    str_builder_add_cstr(all, "[[entries]]\nkind = \"entity\"\nid = \"up\"\n");
+    for (var i = 0; i < 60000; i += 1) {
+        str_builder_add_cstr(all, "[[entries]]\nkind = \"entity\"\nparent = \"up\"\nid = \"");
+        str_builder_add_int(all, i);
+        str_builder_add_cstr(all, "\"\n");
+        if (i < 2) { str_builder_add_cstr(all, "sound = { source = \"s\" }\n"); }
+    }
+    assert(spawn_as(str_cstr(str_builder_build(all)), 1) == 1 && many() == 60001, "60,000 and one");
+    var up = root(0);
+    var first = child(up, 0);
+    var last_one = child(up, 59999);
+    var mine = made("Mine");
+    kiran_set_parent(world, mine, up, err);
+    kiran_scene_handle(world, KIRAN_SCENE_SOUND, &note_who, err);
+    told[0] = 0;
+    trouble = KIRAN_ENTITY_NONE;
+    var few = "[[entries]]\nkind = \"entity\"\nid = \"up\"\n[[entries]]\nkind = \"entity\"\nid = \"59999\"\n"
+        + "parent = \"up\"\n";
+    assert(update_as(few, 1) == 1 && many() == 3, "one is left, and the game's own");
+    assert(root(0) == up && child(up, 0) == last_one && child(up, 1) == mine && child(up, 2) == KIRAN_ENTITY_NONE,
+      "in their order");
+    assert(told[0] == 2 && last == first + 1 && had == 1 && has == 0, "and who had a sound was told of, in theirs");
+}
+
+# What a sound says, or "" for none.
+fn source_of(s: *KiranSoundDef): cstring {
+    if (s == 0) { return ""; }
+    return str_cstr(s.source);
+}
+# Whether an update to `text` goes well, `ok` = 1, or not, and calls the handlers so often in all.
+fn goes(text: cstring, ok, sounds, bodies): i64 {
+    told[0] = 0;
+    told[1] = 0;
+    var s: *KiranSceneDef = load(text, 0);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    return (t == Ok) == ok && told[0] == sounds && told[1] == bodies;
+}
+# Who has failed is asked again, also when the scene says nothing else.
+fn test_again() {
+    test_group("handlers that have failed");
+    var none = "[[entities]]\nname = \"A\"\n";
+    var hum = "[[entities]]\nname = \"A\"\nsound = { source = \"hum\" }\n";
+    var hiss = "[[entities]]\nname = \"A\"\nsound = { source = \"hiss\" }\n";
+    spawn(none);
+    kiran_scene_handle(world, KIRAN_SCENE_SOUND, &hear, err);
+    kiran_scene_handle(world, KIRAN_SCENE_PHYSICS, &move, err);
+    var a = root(0);
+    trouble = a;
+    assert(goes(hum, 0, 1, 0) == 1 && had == 0 && has == 1, "a new sound fails");
+    assert(kiran_get<KiranSceneOrigin>(world, a).sound == 0, "so it hasn't got it");
+    assert(goes(hum, 0, 1, 0) == 1 && had == 0 && has == 1, "and again");
+    trouble = KIRAN_ENTITY_NONE;
+    assert(goes(hum, 1, 1, 0) == 1 && had == 0 && has == 1, "and then it works, with the same scene");
+    assert(goes(hum, 1, 0, 0) == 1, "which is told once");
+    trouble = a;
+    assert(goes(hiss, 0, 1, 0) == 1 && had == 1, "another one fails");
+    assert(streq(source_of(kiran_get<KiranSceneOrigin>(world, a).sound), "hum") == 1, "so it has the one before");
+    var t, text = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(str_contains(text, str_from("source = \"hum\"")) == 1, "and is saved with it");
+    trouble = KIRAN_ENTITY_NONE;
+    assert(goes(hum, 1, 1, 0) == 1 && had == 1 && has == 1,
+      "going back is told as well, as nobody knows how far it got");
+    trouble = a;
+    assert(goes(none, 0, 1, 0) == 1 && had == 1 && has == 0, "it can also fail to go");
+    trouble = KIRAN_ENTITY_NONE;
+    assert(goes(none, 1, 1, 0) == 1 && had == 1 && has == 0 && goes(none, 1, 0, 0) == 1, "and goes the next time");
+
+    var body = "physics = { body_type = \"static\", collider = { shape = \"ball\" } }\n";
+    var there = str_cstr(str_cat(str_from("[[entities]]\nname = \"A\"\nposition = [0, 5, 0]\n"), str_from(body)));
+    assert(goes(there, 1, 0, 1) == 1 && moved == 0, "a body");
+    var six = str_from("[[entities]]\nname = \"A\"\nposition = [0, 6, 0]\nturn = [0, 0, 1, 9]\n");
+    var here = str_cstr(str_cat(six, str_from(body)));
+    trouble = a;
+    assert(goes(here, 0, 0, 1) == 1 && moved == 3, "that can't be moved");
+    trouble = KIRAN_ENTITY_NONE;
+    assert(goes(here, 1, 0, 1) == 1 && moved == 3 && had == 1 && where == 6.0, "is moved the next time");
+    assert(goes(here, 1, 0, 0) == 1, "and then it is there");
+}
+
 # More than a few of a family, which are found by a map.
 fn test_many() {
     test_group("many");
@@ -581,6 +666,8 @@ fn main() {
     test_handlers_above();
     test_handlers_gone();
     test_trouble();
+    test_again();
+    test_many_gone();
     test_many();
     test_memory();
     return assert_summary();

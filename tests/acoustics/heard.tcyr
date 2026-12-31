@@ -586,6 +586,33 @@ fn test_shift() {
     assert(like(hertz(9600), 1000.0, 0.0005) == 1, "and it can be turned off");
 }
 
+# What moves before anybody listens to it. Somebody comes to listen with the second picture, and from then on it is
+# heard as high as its way says, however much sound was fetched at a time in the first.
+fn test_nobody() {
+    test_group("nobody listens yet");
+    var kept: *f32 = _kiran_floats_of(alloc(8 * 24000));
+    var right = 1;
+    for (var k = 0; k < 2; k += 1) {
+        new_world(1);
+        tone("a", 1000.0);
+        kiran_despawn(world, ears, err);
+        var e = sounds("a", 0.0, 0.0, -45.0);
+        kiran_get<KiranSoundSource>(world, e).max_distance = 1000.0;
+        for (var i = 0; i < 30; i += 1) {
+            put(e, 0.0, 0.0, f32_from(-45.0 + 0.5 * f64_from(i)));
+            if (i == 1) { kiran_audio_set_listener(audio, spawn(0.0, 0.0, 0.0)); }
+            if (k == 0) { go(800); } else {
+                go(500);
+                go(300);
+            }
+        }
+        if (k == 0) { memcpy(kept, out, 8 * 24000); }
+    }
+    for (var i = 0; i < 48000; i += 1) { right = right & (kept[i] == out[i]); }
+    assert(right == 1, "the same to the last bit, however it was fetched");
+    assert(hertz(9600) > 1050.0, "and it is heard as it comes");
+}
+
 # In warm air sound is faster. What moves is heard higher for as long as a picture lasts, also when there are few.
 fn test_air() {
     test_group("warm and cold air");
@@ -733,6 +760,74 @@ fn test_echo() {
     fl_free(kept);
 }
 
+# What can go wrong in a room: a sample that is no number, a room that turns, and no memory for longer blocks.
+fn test_lasting() {
+    test_group("what mustn't last");
+    new_world(1);
+    tone("a", 1000.0);
+    tone("b", 500.0);
+    room(0.0, 0.0, 0.0, 6.0, 3.0, 5.0, "wood");
+    sounds("a", 0.0, 0.0, -1.0);
+    go(96000);
+    var before: f64 = both(4800);
+    var bad: *KiranSoundData = _kiran_audio_find(audio, str_from("b"));
+    # As it could come out of a synthesis. kiran_audio_give lets none in.
+    bad.samples[100] = f32_from(F64_NAN);
+    bad.samples[200] = f32_from(F64_INFINITY);
+    var e = sounds("b", 1.0, 0.0, 0.0);
+    kiran_get<KiranSoundSource>(world, e).looping = false;
+    go(192000);
+    assert(before > 0.05 && like(both(4800), before, 0.01) == 1, "one bad sample doesn't silence a room for ever");
+
+    # In a cabin that turns a little in each block a sound echoes as in one that doesn't.
+    var rings: f64[2];
+    for (var k = 0; k < 2; k += 1) {
+        new_world(1);
+        tone("a", 1000.0);
+        var cabin = room(0.0, 0.0, 0.0, 6.0, 3.0, 5.0, "wood");
+        e = sounds("a", 0.0, 0.0, -1.0);
+        kiran_get<KiranSoundSource>(world, e).looping = false;
+        go(1024);
+        var p = audio.hall;
+        var h: *KiranHalls = _kiran_halls(p);
+        var echo = h.echo;
+        var same = echo != 0;
+        for (var i = 1; i < 60; i += 1) {
+            var t: *KiranTransform = kiran_get<KiranTransform>(world, cabin);
+            if (k == 1) { kiran_turn_set(_kiran_as<HQuatf>(_kiran_turn_of(t)), 0.3, 1.0, 0.1, 0.7 * f64_from(i)); }
+            go(1024);
+            same = same & (h.echo == echo) & (vec_len(h.leaving) == 0);
+        }
+        rings[k] = both(9600);
+        assert(same == 1, "it has one echo all the time");
+        # One that is really another size gets another.
+        kiran_transform_size(kiran_get<KiranTransform>(world, cabin), 1.0, f32_from(1.01), 1.0);
+        go(1024);
+        assert(h.echo != echo && vec_len(h.leaving) == 1, "until it gets larger");
+    }
+    assert(rings[0] > 0.0001 && like(rings[1], rings[0], 0.01) == 1, "that rings on when the sound is over");
+
+    # A sound behind a wall, and blocks that become longer just when there is no memory.
+    for (var n = 0; n < 8; n += 1) {
+        new_world(1);
+        tone("a", 1000.0);
+        sounds("a", 0.0, 0.0, -5.0);
+        var w: KiranWall;
+        var right = kiran_wall_of(&w, "glass");
+        kiran_wall_size(&w, 9.0, 9.0, 0.1);
+        var t, v = kiran_set(world, spawn(0.0, 0.0, -3.0), &w, err);
+        go(9600);
+        var dull: f64 = both(4800);
+        t, v = kiran_audio_set_buffer_size(audio, 2048, err);
+        fl_fail_after(n);
+        var many = go(2048);
+        fl_fail_after(-1);
+        go(9600);
+        go(4800);
+        assert(right == 1 && t == Ok && many == 1 && like(both(4800), dull, 0.01) == 1, "it is behind the wall again");
+    }
+}
+
 # Which room it is.
 fn test_which() {
     test_group("which room");
@@ -878,6 +973,26 @@ fn test_sources() {
     assert(like(both(4800), 2.0 * free, 0.0001) == 1, "6 decibels more are twice as loud");
 }
 
+# Rooms, walls and sounds that hang on each other, each a centimetre further.
+fn test_chain() {
+    test_group("a long chain");
+    new_world(1);
+    tone("hum", 440.0);
+    var before = KIRAN_ENTITY_NONE;
+    var right = 1;
+    for (var i = 0; i < 1500; i += 1) {
+        var e = 0;
+        if (i % 100 == 0) { e = sounds("hum", 0.01, 0.0, 0.0); }
+        else { e = room(0.01, 0.0, 0.0, 20.0, 3.0, 20.0, "wood"); }
+        if (i > 0) {
+            var t, v = kiran_set_parent(world, e, before, err);
+            right = right & (t == Ok);
+        }
+        before = e;
+    }
+    assert(right == 1 && go(4096) >= 0 && loud(0, 2000) > 0.0, "1,500 of them are heard");
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -890,10 +1005,13 @@ fn main() {
     test_ways();
     test_elsewhere();
     test_shift();
+    test_nobody();
     test_air();
     test_echo();
+    test_lasting();
     test_which();
     test_sources();
+    test_chain();
     kiran_world_free(world);
     return assert_summary();
 }

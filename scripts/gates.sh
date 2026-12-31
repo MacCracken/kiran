@@ -383,7 +383,8 @@ wine_ready() {
     WINESERVER=$(command -v wineserver || find /usr/lib /usr/lib64 /usr/libexec /opt -name 'wineserver*' -type f -perm -u+x 2> /dev/null | sort | head -1)
     [ -n "$WINESERVER" ] || bad "no wineserver"
     export WINESERVER
-    "$WINESERVER" -w
+    # Somebody may have left one here that never goes by itself, and then this would wait as long.
+    timeout 60 "$WINESERVER" -w || bad "a server is still there from another run: WINEPREFIX=$WINEPREFIX wineserver -k ends it"
     "$WINESERVER" -p
     trap '"$WINESERVER" -k' EXIT
 }

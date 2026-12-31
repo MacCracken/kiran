@@ -33,8 +33,9 @@ struct KiranHeatTouch { a; b; }
 
 # The heat of a world, a resource. `surroundings` is how warm it is around everything, in K. `touches` are `count`
 # KiranHeatTouch with room for `room`, in the order in which they began. `air` says how warm it is around an entity,
-# in the place of `surroundings`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates.
-struct KiranHeat { surroundings: f64; touches; count; room; air; }
+# in the place of `surroundings`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates. `many`
+# is told before it is asked for all of them, and after that: `fn(world, on)`, or 0.
+struct KiranHeat { surroundings: f64; touches; count; room; air; many; }
 
 # Makes it a piece of one of ushma's materials: US_MATERIAL_IRON and so on, `mass` kg and `temperature` K, with the
 # area of a cube of that mass. What it is at that temperature it is. Returns 1, or 0 when there is no such material.

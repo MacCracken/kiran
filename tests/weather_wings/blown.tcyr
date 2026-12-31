@@ -90,13 +90,38 @@ fn test_sensor() {
     assert(t == Ok && steps(30) == 1 && body(1).position[0] == 0.0, "stays where it is");
 }
 
+# Wings that hang on each other and on one glider, most of them out of the wind.
+fn test_chained() {
+    test_group("a long chain of wings");
+    var i = spawns_chain("[[entities]]\nname = \"Wind\"\nclimate = { wind = [0, 0, 12], reach = 10 }\n"
+      + "[[entities]]\nname = \"Glider\"\nphysics = { body_type = \"dynamic\", mass = 1000000, collider = { shape = "
+      + "\"ball\", radius = 0.1 } }\n", "", 1500);
+    var t, v = kiran_wings_start(world, err);
+    t, v = kiran_wings_by_weather(world, err);
+    var right = t == Ok;
+    var wing: KiranAeroSurface;
+    kiran_aero_init(&wing, 0.01, 0.02, 6.0);
+    wing.angle_of_attack = 0.1;
+    for (var k = 0; k < 1500; k += 1) {
+        t, v = kiran_set(world, root(i + k), &wing, err);
+        right = right & (t == Ok);
+    }
+    t, v = kiran_set_parent(world, root(i), root(1), err);
+    assert(i == 2 && right == 1 && t == Ok && steps(3) == 1, "1,500 wings");
+    var first: f64 = f64_abs(kiran_get<KiranAeroSurface>(world, root(i)).force[1]);
+    var last: f64 = f64_abs(kiran_get<KiranAeroSurface>(world, root(i + 1499)).force[1]);
+    assert(first > 0.1 && last < 0.01 * first, "are carried where the wind is");
+}
+
 # Calls all of them.
 fn main(): i64 {
     levels_begin();
     test_push();
     test_blown();
+    test_chain();
     test_deep();
     test_wings();
+    test_chained();
     test_sensor();
     test_neither();
     kiran_world_free(world);

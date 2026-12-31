@@ -438,6 +438,53 @@ fn test_fades() {
     var from: f32 = sound(e).fade;
     go(512);
     assert(from == 0.0 && sound(e).fade > 0.99999, "in, once more");
+    # One that isn't playing begins from its start, also when it was stopped a moment ago,
+    new_world();
+    give("ramp", 1000, 1);
+    e = play("ramp");
+    go(256);
+    kiran_sound_stop(sound(e));
+    sound(e).fade_time = 0.0;
+    kiran_sound_fade_in(sound(e));
+    go(128);                                               # what was heard before fades away in the first half
+    assert(out[2 * 320] == ramp(64) && out[2 * 383] == ramp(127), "one that was stopped begins anew");
+    # or when another sound was heard there until now.
+    var t, v = kiran_audio_give(audio, str_from("low"), &quarter, 64, 1, RATE, err);
+    var s: KiranSoundSource;
+    var right = kiran_sound_init(&s, str_from("low"));
+    kiran_sound_flat(&s);
+    kiran_sound_looping(&s, true);
+    s.fade_time = 0.0;
+    kiran_sound_fade_in(&s);
+    t, v = kiran_set(world, e, &s, err);
+    var many = go(128);
+    assert(right == 1 && t == Ok && out[2 * 448] == 0.25 && out[2 * 511] == 0.25 && many == 1,
+      "and one in the place of another is what is heard");
+}
+
+var quarter: f32[64];                                      # a sound that is a quarter throughout
+
+# Samples that are none.
+fn test_none() {
+    test_group("samples that are none");
+    new_world();
+    var some: f32[512];
+    for (var i = 0; i < 512; i += 1) { some[i] = 0.25; }
+    some[2] = f32_from(F64_NAN);
+    some[3] = f32_from(F64_INFINITY);
+    some[4] = f32_from(0.0 - F64_INFINITY);
+    var t, v = kiran_audio_give(audio, str_from("odd"), &some, 64, 1, RATE, err);
+    var d: *KiranSoundData = _kiran_audio_find(audio, str_from("odd"));
+    assert(t == Ok && d.samples[1] == 0.25 && d.samples[2] == 0.0 && d.samples[3] == 0.0 && d.samples[4] == 0.0
+      && d.samples[5] == 0.25, "are silence");
+    t, v = kiran_audio_give(audio, str_from("odd"), &some, 16, 4, RATE, err);
+    assert(t == Ok && d.samples[0] == 0.125 && d.samples[1] == 0.1875 && d.samples[2] == 0.25, "in one of four");
+    # At another rate a sample has a part in many others. Those stay what they are.
+    t, v = kiran_audio_give(audio, str_from("odd"), &some, 512, 1, 2 * RATE, err);
+    var right = t == Ok && v == 256;
+    t, v = kiran_audio_load(audio, str_from("odd"), err);  # so that all of it is there
+    for (var i = 0; i < 256; i += 1) { right = right & (d.samples[i] > -0.5) & (d.samples[i] < 0.5); }
+    assert(right == 1 && near(f32_to(d.samples[128]), 0.25, 0.01), "and nothing beside them is lost");
 }
 
 # Other rates, more channels, and what is too loud.
@@ -623,7 +670,9 @@ fn main() {
     test_place();
     test_nowhere();
     test_smooth();
+    for (var i = 0; i < 64; i += 1) { quarter[i] = 0.25; }
     test_fades();
+    test_none();
     test_given();
     test_graph();
     test_odd();

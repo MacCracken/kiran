@@ -34,6 +34,36 @@ fn asks(e): i64 {
     return frame();
 }
 
+# Lets the script write a text of n bytes to its errors, and end with 3. The text is as WebAssembly has it.
+fn shouts(text: cstring, n): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb,
+      "(module (import \"wasi_snapshot_preview1\" \"fd_write\" (func $write (param i32 i32 i32 i32)"
+      + " (result i32)))\n(import \"wasi_snapshot_preview1\" \"proc_exit\" (func $exit (param i32)))\n"
+      + "(memory (export \"memory\") 1)\n(func (export \"_start\") (i32.store (i32.const 0) (i32.const 64))\n"
+      + "(i32.store (i32.const 4) (i32.const ");
+    str_builder_add_int(sb, n);
+    str_builder_add_cstr(sb, "))\n"
+      + "(drop (call $write (i32.const 2) (i32.const 0) (i32.const 1) (i32.const 8))) (call $exit (i32.const 3)))\n"
+      + "(data (i32.const 64) \"");
+    str_builder_add_cstr(sb, text);
+    str_builder_add_cstr(sb, "\"))");
+    put("told-script.wat", str_cstr(str_builder_build(sb)));
+    return 0;
+}
+# n letters.
+fn letters(n): cstring {
+    var p = alloc(n + 1);
+    memset(p, 97, n);
+    store8(p + n, 0);
+    return p;
+}
+# Lets a second go by for the engine: what was told so long ago.
+fn second(): i64 {
+    for (var i = 0; i < 2; i += 1) { eng().lost_at[i] = eng().lost_at[i] - 1000; }
+    return 0;
+}
+
 # The harness.
 fn main(): i64 {
     alloc_init();
@@ -60,17 +90,18 @@ fn main(): i64 {
     asks(e);
     says("it has ended with an error, or was stopped says=forcing trap when growing memory to 33554432 bytes\n",
       "one that wants too much");
-    # It writes two lines to its errors, and ends with 3.
-    put("told-script.wat",
-      "(module (import \"wasi_snapshot_preview1\" \"fd_write\" (func $write (param i32 i32 i32 i32)"
-      + " (result i32)))\n(import \"wasi_snapshot_preview1\" \"proc_exit\" (func $exit (param i32)))\n"
-      + "(memory (export \"memory\") 1)\n(func (export \"_start\") (i32.store (i32.const 0) (i32.const 64))\n"
-      + "(i32.store (i32.const 4) (i32.const 12))\n"
-      + "(drop (call $write (i32.const 2) (i32.const 0) (i32.const 1) (i32.const 8))) (call $exit (i32.const 3)))\n"
-      + "(data (i32.const 64) \"no key\\n\\n\\tyet\"))");
+    shouts("no key\\n\\n\\tyet", 12);
     asks(e);
     says("it has ended with an error, or was stopped says=no key yet\n",
       "one that says itself what is wrong, in one line");
+    # The same with orders for a terminal, and with a letter that doesn't fit whole any more.
+    shouts("\\1b[2J\\c2\\9b2Jno key", 14);
+    asks(e);
+    says("it has ended with an error, or was stopped says=_[2J_2Jno key\n", "nobody can write into other lines");
+    var most = letters(199);
+    shouts(both(most, "\xc3\xa9"), 201);
+    asks(e);
+    says(both(both("it has ended with an error, or was stopped says=", most), "\n"), "nor half a letter");
     answers("told-script.wat", 0, "{\"state\":1}");
     asks(e);
     says("state has to be a text\n",
@@ -89,9 +120,43 @@ fn main(): i64 {
       + "why=a path may not have .. in it: ../bad.wasm\n", "a path that may not be, everywhere");
     hush();
     for (var i = 0; i < 1025; i += 1) { tell(e, "tick", ""); }
-    assert_streq(&lines, "a message for a script is dropped: too many wait kind=tick\n", "a message too many");
+    assert_streq(&lines, "messages for scripts are dropped: too many wait kind=tick count=1\n", "a message too many");
     hush();
+    for (var i = 0; i < 98; i += 1) { tell(e, "tick", ""); }
+    assert_streq(&lines, "", "more of them aren't told at once");
+    second();
+    tell(e, "tock", "");
+    assert_streq(&lines, "messages for scripts are dropped: too many wait kind=tock count=99\n", "but after a second");
+    hush();
+    tell(e, "tick", "");
     kiran_script_drain_inbox(eng());
+    frame();
+    assert_streq(&lines, "", "nor the next one");
+    second();
+    frame();
+    assert_streq(&lines, "messages for scripts are dropped: too many wait count=1\n", "which a later frame tells");
+    hush();
+    second();
+    frame();
+    assert_streq(&lines, "", "and that is all");
+    for (var i = 0; i < 1030; i += 1) {
+        var n: KiranScriptMessage;
+        var there = kiran_script_message_init(&n, str_from("score"), str_from(""));
+        if (there == 1) { kiran_script_push_outbox(eng(), &n); }
+    }
+    second();
+    frame();
+    assert_streq(&lines, "messages of scripts are dropped: nobody reads them kind=score count=1\n"
+      + "messages of scripts are dropped: nobody reads them count=5\n", "those for the game are counted as well");
+    hush();
+    second();
+    var o: KiranScriptMessage;
+    var made_it = kiran_script_message_init(&o, str_from(letters(257)), str_from(""));
+    if (made_it == 1) { kiran_script_send(eng(), &o); }
+    var line = both("a message's kind, and the name that it is for, have 256 bytes at the most kind=",
+      letters(257));
+    assert_streq(&lines, both(line, "\n"), "one that is called too much");
+    hush();
     for (var i = 0; i < 1030; i += 1) {
         var name = KiranName { _kiran_text_copy(str_from("crowd")) };
         kiran_set(world, made("crowd.lua", ""), &name, err);
@@ -102,7 +167,12 @@ fn main(): i64 {
         kiran_script_send(eng(), &m);
     }
     assert_eq(frame(), 1024, "of a crowd of 1030 1024 are told");
-    assert_streq(&lines, "a message for a script is dropped: too many wait kind=cheer\n", "and that is said");
+    assert_streq(&lines, "messages for scripts are dropped: too many wait kind=cheer count=6\n", "and that is said");
+    hush();
+    for (var i = 0; i < 1027; i += 1) { tell(e, "tick", ""); }
+    kiran_world_free(world);
+    assert_streq(&lines, "messages for scripts are dropped: too many wait count=3\n",
+      "at the end what wasn't told yet");
     assert(xrmdir(top) == 0, "nothing is left");
     return assert_summary();
 }

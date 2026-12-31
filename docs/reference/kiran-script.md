@@ -42,8 +42,8 @@ fn kiran_script_set_state(s: *KiranScript, state: Str): i64
 
 # What a script or a game says: what happens, `kind`, and more about it, `payload`, both in their own words. `sender`
 # and `target` are entities, or KIRAN_ENTITY_NONE. `name` is for all who are called so, in the place of a `target`, or
-# 0.
-struct KiranScriptMessage { sender; target; kind: Str; payload: Str; name: Str; }
+# 0. `kind` and `name` have 256 bytes each at the most. `by_script` is 1 for one that a script has sent; kiran sets it.
+struct KiranScriptMessage { sender; target; kind: Str; payload: Str; name: Str; by_script; }
 
 # Gives its texts back, of one that no list has taken.
 fn kiran_script_message_drop(m: *KiranScriptMessage): i64
@@ -59,8 +59,8 @@ fn kiran_script_message_to(m: *KiranScriptMessage, entity): i64
 # Lets it be for all who are called so. Returns 1, or 0 without memory.
 fn kiran_script_message_to_name(m: *KiranScriptMessage, name: Str): i64
 
-# Messages one after the other: `count` of them at `at`, with room for `room`.
-struct KiranScriptList { at; count; room; }
+# Messages one after the other: `count` of them at `at`, with room for `room`, and `bytes` in their texts.
+struct KiranScriptList { at; count; room; bytes; }
 
 # What a script can have. `timeout_ms` is for how long it works, but not by the clock: each millisecond is a million
 # steps of the module, so that a script does the same on a slow machine. `max_memory` is in bytes, and `at_once` how
@@ -75,16 +75,18 @@ fn kiran_script_config_init(c: *KiranScriptConfig): i64
 # those that run, in the order in which they were asked, `idle` one of the memories that wait for the next ones, and
 # `bell` rings for each that is over. With `waits` a frame
 # waits for its scripts. `hands` do what the commands say, and `told` has a bit for each command that nobody can do,
-# once that was said.
+# once that was said. `lost` is how many messages were dropped since the log was last told so, at `lost_at`, in ms:
+# those for scripts, and those for the game.
 struct KiranScriptEngine {
-    config: KiranScriptConfig; lists: i64[15]; count; look; jobs: KiranJobs; runs; idle; bell; waits: bool;
-    hands: i64[_KIRAN_SCRIPT_COMMANDS]; told; ready;
+    config: KiranScriptConfig; lists: i64[20]; count; look; jobs: KiranJobs; runs; idle; bell; waits: bool;
+    hands: i64[_KIRAN_SCRIPT_COMMANDS]; told; ready; lost: i64[2]; lost_at: i64[2];
 }
 
 # One with these settings, or the usual ones for 0. Returns 1, or 0 without memory.
 fn kiran_script_engine_init(e: *KiranScriptEngine, config: *KiranScriptConfig): i64
 
-# Gives all of it back, of one that no world has taken. It waits for scripts that run, for some seconds at the most.
+# Gives all of it back, of one that no world has taken. Scripts that haven't begun don't any more. Nobody waits for one
+# that runs: a thread does that, for some seconds at the most, and gives the rest back then.
 fn kiran_script_engine_drop(e: *KiranScriptEngine): i64
 
 # Its settings.
@@ -94,8 +96,9 @@ fn kiran_script_engine_config(e: *KiranScriptEngine): *KiranScriptConfig
 # a game goes the same way every time. Each frame takes as long as its scripts do. For tests, and for recorded runs.
 fn kiran_scripts_wait(e: *KiranScriptEngine, yes: bool): i64
 
-# Lets a message wait for the script that it is for, until kiran_scripts_run. It is taken over in any case. Returns 1,
-# or 0 when 1024 wait already, or without memory. One without a target is for nobody.
+# Lets a message of the game's own wait for the script that it is for, until kiran_scripts_run. It is taken over in any
+# case. Returns 1, or 0 when 1024 wait already or 4 MB, when its `kind` or its `name` has more than 256 bytes, or
+# without memory. One without a target is for nobody.
 fn kiran_script_send(e: *KiranScriptEngine, m: *KiranScriptMessage): i64
 
 # The same for one that a script has for the game.
@@ -122,8 +125,8 @@ fn kiran_script_begin_frame(e: *KiranScriptEngine): i64
 # Counts one more.
 fn kiran_script_record_exec(e: *KiranScriptEngine): i64
 
-# Tells the script of an entity that something happens to it. `Err` without an engine, when too many messages wait, or
-# without memory.
+# Tells the script of an entity that something happens to it. `Err` without an engine, for a `kind` with more than 256
+# bytes, when too many messages wait or too much is in them (1024, and 4 MB), or without memory.
 fn kiran_script_tell(w: *KiranWorld, entity, kind: Str, payload: Str, err: *KiranError): Result
 
 # A script as JSON: `Ok` with a Str in the memory of `al`.
@@ -211,13 +214,16 @@ beside the game; and kiran_script_runtime names another. Without any, everything
 kiran_wasm_available says so.
 
 ```cyrius
-# A script that runs. `path` is its module, `input` what it is told, and the three limits are steps, bytes and
-# milliseconds. `arena` is what kavach works in. With `reads` its answer is read as well. Once it is over, `done` is 1,
-# and then the rest is there: how
-# it has ended, what it has written, what of that is its answer, and what is wrong, in `why`. `failed` says that it
-# hasn't run at all.
+# How many bytes the file of a script can have, 4 MB. One in C has some thousand, and one in Go three million. To make a
+# program of it takes wasmtime some 160 times as much memory, and that isn't in the limits that a script has.
+const KIRAN_SCRIPT_FILE_MOST = 4194304;
+
+# A script that runs. `path` is where its module is, `input` what it is told, and the three limits are steps, bytes and
+# milliseconds. `arena` is what kavach works in. With `reads` its answer is read as well. `state` is a _KIRAN_RUN_*.
+# Once it is over, `done` is 1, and then the rest is there: how it has ended, what it has written, what of that is its
+# answer, and what is wrong, in `why`. `failed` says that it hasn't run at all.
 struct KiranScriptRun {
-    entity; path; input: Str; steps; memory; patience; arena; bell; reads;
+    entity; path; input: Str; steps; memory; patience; arena; bell; reads; state;
     done; code; out_of_time; says: Str; complains: Str; failed; answer: KiranScriptAnswer; why: KiranError;
 }
 
@@ -239,7 +245,8 @@ fn kiran_wasm_available(e: *KiranScriptEngine): i64
 
 # Runs the module in this file by itself, gives it `input`, which may be 0, and waits until it is over. `Ok` with what
 # came of it in `out`, which can still be a failure: look at its `exit_code`. A module that has used up its steps or
-# its memory was stopped, and has one that isn't 0. `Err` when there is no such file, or it is outside of the working
+# its memory was stopped, and has one that isn't 0. Of an `output` with more than 1 MB the beginning is there. `Err`
+# when there is no such file, when it has more than KIRAN_SCRIPT_FILE_MOST bytes, or is outside of the working
 # directory, when no script can run here, when it is no module, or without memory.
 fn kiran_script_exec(e: *KiranScriptEngine, path: Str, input: Str, out: *KiranScriptResult, err: *KiranError): Result
 

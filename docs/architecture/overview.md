@@ -7,7 +7,7 @@ kiran is a library for games: a world of entities, what they have, and what happ
 - **The core**, `dist/kiran.cyr`, needs hisab and the stdlib, and knows nothing of what comes behind it.
 - **Each other bundle** does one thing and stands on at most a few libraries. A game includes the ones it wants, in the order that `cyrius.cyml` gives.
 - **What joins two bundles is a third one.** Water and bodies don't know of each other; `kiran-fluid-bodies.cyr` gives each what it needs of the other, as functions that the one calls. So nobody pays for what they don't use.
-- **No file includes another.** The order is that of `modules` in `cyrius.cyml`, and each file uses only those before it.
+- **No file includes another.** The order is that of `modules` in `cyrius.cyml`. A file uses the types of those before it; functions can stand anywhere, and those for the log and a few others stand behind.
 
 There is no bundle with everything: such a program is larger than what the compiler takes ([what fits](../guides/making-a-game.md#how-large-a-game-can-be)).
 

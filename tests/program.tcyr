@@ -113,6 +113,49 @@ fn test_wrong() {
     return 0;
 }
 
+# Names that would move the cursor, or look like what the program says itself.
+fn test_plain() {
+    test_group("names of others");
+    var evil = "name = \"S\\u001b[2J\"\ndescription = \"\"\"One\nSpawned 9\\u0007 things\"\"\"\n[[entities]]\n"
+        + "name = \"a\\nScene 'S' is valid.\\r\"\ntags = [\"\\u0000\", \"\\u009b2J\\u007f\", \"主人公 é\"]\n";
+    assert(scene("run", "a.toml", evil) == 0, "runs");
+    var want = "Scene: S_[2J\n  One\n  Spawned 9_ things\nSpawned 1 top-level entity:\n"
+        + "  [0v0] a_Scene 'S' is valid._ @ (0, 0, 0) tags=[_, _2J_, 主人公 é]\nWorld: 1 live entity\n";
+    assert(says(want, "") == 1, "without what a terminal would do");
+    assert(scene("check", "a.toml", evil) == 0
+      && says("Scene 'S_[2J' is valid.\n  Entities: 1\n  Lights:   0\n  Tagged:   1\n", "") == 1, "is checked");
+    var lamp = "name = \"S\\u001b[1A\"\n[[entities]]\nname = \"L\\u001b[2K\"\n"
+        + "prefab = \"x\\r\\nScene 'S' is valid.\"\n";
+    assert(scene("check", "a.toml", lamp) == 1 && says("",
+        "entity 'L_[2K': there is no such prefab: x__Scene 'S' is valid.\nkiran: scene 'S_[1A' has 1 problem\n") == 1,
+      "in what is wrong");
+    assert(scene("check", "a.cyml", "name = \"S\"\n[[entries]]\nkind = \"\\u001b]0;x\\u0007\\nfine\"\n") == 1
+      && says("", joined("kiran: ", in_top("a.cyml"), ": line 3: there is no such kind: _]0;x__fine\n")) == 1,
+      "and in why a file is none");
+    assert(call("\x1B[2J", 0, 0) == 2 && begins(wrong, "kiran: there is no such command: _[2J\n") == 1, "or a command");
+
+    # A long one is taken piece by piece, wherever its characters end.
+    var right = 1;
+    for (var before = 0; before < 4; before += 1) {
+        var sb = str_builder_new();
+        for (var i = 0; i < before; i += 1) { str_builder_putc(sb, 97); }
+        for (var i = 0; i < 200; i += 1) { str_builder_add_cstr(sb, "é主\xF0\x9F\x8C\x9E"); }
+        var long: Str = str_builder_build(sb);
+        var out = KiranWriter { default_alloc(), str_builder_new(), 0 };
+        _kiran_put_plain(&out, long);
+        right = right & str_eq(str_builder_build(out.sb), long);
+        out.sb = str_builder_new();
+        for (var i = 0; i < 200; i += 1) { str_builder_add_cstr(sb, "\xC2\x9B"); }
+        _kiran_put_plain(&out, str_builder_build(sb));
+        for (var i = 0; i < 200; i += 1) { str_builder_putc(sb, 95); }
+        var plain: Str = str_builder_build(out.sb);
+        right = right & (str_len(plain) == str_len(long) + 200) & (load8(str_data(plain) + str_len(plain) - 1) == 95);
+        right = right & (_jp_utf8_bad(str_data(plain), 0, str_len(plain)) == str_len(plain));
+    }
+    assert(right == 1, "and long ones keep their letters");
+    return 0;
+}
+
 # Command lines that are none.
 fn test_words() {
     test_group("words");
@@ -235,6 +278,7 @@ fn main(): i64 {
     xmkdir_p(top, 0x1C0);
     test_scenes();
     test_wrong();
+    test_plain();
     test_words();
     test_deep();
     test_memory();

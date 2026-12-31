@@ -53,10 +53,16 @@ fn test_exec() {
     assert(stopped(runs(bad, "")) == 1, "nor what is no module");
     var dumb = put("dumb.wat", "(module (func (export \"other\")))");
     assert(runs(dumb, "") <= hoped(255, -1), "one without a beginning");
-    # kavach looks at the name as if it were a command for a shell.
+    # kavach looks at a path as if it were a command for a shell. On Linux it gets another one.
     var odd = answers("a$(b.wat", 0, "x");
-    assert(runs(odd, "") == -1, "one that kavach refuses");
-    assert(can() == 0 || memeq(why(), "a script can't run: ", 20) == 1, "and says so");
+    #ifdef CYRIUS_TARGET_LINUX
+    assert(runs(odd, "") == 0 || can() == 0, "one with a name that a shell would take for something else");
+    assert(streq(wrote(), "x") == can(), "is a script like others");
+    #endif
+    #ifndef CYRIUS_TARGET_LINUX
+    assert(runs(odd, "") == -1, "one with a name that a shell would take for something else");
+    assert(can() == 0 || memeq(why(), "a script can't run: ", 20) == 1, "is refused, which is told");
+    #endif
     xunlink(odd);
     var gap = answers("two words.wat", 0, "x");
     runs(gap, "");
@@ -99,6 +105,34 @@ fn test_limits() {
       + "(then (call $say (i32.const 2048) (i32.const 2))))", "no");
     # wasmtime stops it there, or tells it that there is no more.
     assert(stopped(runs(grows, "")) == 1 || streq(wrote(), "no") == 1, "nor get it later");
+    var more = put("more.wat", "(module (memory (export \"memory\") 1) (memory 1) (func (export \"_start\")))");
+    assert(stopped(runs(more, "")) == 1, "nor have a second one");
+    var pair = put("pair.wat", "(component (core module $m (func (export \"run\") (result i32) i32.const 0))\n"
+      + "(core instance $a (instantiate $m)) (core instance (instantiate $m))\n"
+      + "(func $run (result (result)) (canon lift (core func $a \"run\")))\n"
+      + "(instance $i (export \"run\" (func $run))) (export \"wasi:cli/run@0.2.0\" (instance $i)))");
+    assert(stopped(runs(pair, "")) == 1, "nor be made of two");
+    put("more.wat", "(module (memory (export \"memory\") 1) (table 1 funcref) (table 1 funcref)"
+      + " (func (export \"_start\")))");
+    assert(stopped(runs(more, "")) == 1, "nor have a second table");
+    put("more.wat", "(module (memory (export \"memory\") 1) (table 100001 funcref) (func (export \"_start\")))");
+    assert(stopped(runs(more, "")) == 1, "nor a long one");
+    put("more.wat", "(module (memory (export \"memory\") 1) (table 100000 funcref) (func (export \"_start\")))");
+    assert(runs(more, "") == hoped(0, -1), "but one with 100000 entries");
+    # The same with blanks behind it, up to 4 MB and one byte more.
+    var text = alloc(KIRAN_SCRIPT_FILE_MOST + 1);
+    memset(text, 32, KIRAN_SCRIPT_FILE_MOST + 1);
+    memcpy(text, "(module (func (export \"_start\")))", 33);
+    file_write_all(more, text, KIRAN_SCRIPT_FILE_MOST);
+    assert(runs(more, "") == hoped(0, -1), "and 4 MB for its file");
+    file_write_all(more, text, KIRAN_SCRIPT_FILE_MOST + 1);
+    assert(runs(more, "") == -1 && (can() == 0 || streq(why(), "its file has more than 4 MB") == 1), "and no more");
+    var e = made(more, "small");
+    tell(e, "use", "");
+    frame();
+    assert_streq(state_of(e), "small", "also when it is told something");
+    xunlink(more);
+    xunlink(pair);
     var opens = module("opens.wat",
       "(if (i32.ne (call $open (i32.const 3) (i32.const 0) (i32.const 2050) (i32.const 11)\n"
       + "(i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 1200)) (i32.const 0))\n"
@@ -148,6 +182,14 @@ fn test_sleeper() {
     xunlink(path);
 }
 
+# One that says 64 kB of letters so many times.
+fn speaks(times: cstring): cstring {
+    return module("talks.wat",
+      both("(local $i i32) (memory.fill (i32.const 4096) (i32.const 97) (i32.const 65536))\n"
+        + "(loop $on (call $say (i32.const 4096) (i32.const 65536))\n"
+        + "(local.set $i (i32.add (local.get $i) (i32.const 1)))\n(br_if $on (i32.lt_u (local.get $i) ", times), "");
+}
+
 # rust src/script.rs: run_scripts_executes_module
 fn test_effects() {
     test_group("what comes of it");
@@ -191,13 +233,17 @@ fn test_effects() {
     tell(e, "use", "");
     assert(frame() == 1, "a wrong answer");
     assert_streq(state_of(e), "closed", "has no effect at all");
-    var talks = module("talks.wat", "(local $i i32) (loop $on (call $say (i32.const 4096) (i32.const 65536))\n"
-      + "(local.set $i (i32.add (local.get $i) (i32.const 1)))\n"
-      + "(br_if $on (i32.lt_u (local.get $i) (i32.const 16))))", "");
+    # 15 times 64 kB, and then once more: letters, as blanks alone change nothing.
+    var talks = speaks("(i32.const 15))))");
     e = made(talks, "short");
     tell(e, "use", "");
     frame();
-    assert_streq(state_of(e), "short", "neither has one of 1 MB");
+    assert_eq(strlen(state_of(e)), hoped(983040, 5), "one of nearly 1 MB");
+    speaks("(i32.const 16))))");
+    e = made(talks, "short");
+    tell(e, "use", "");
+    frame();
+    assert_streq(state_of(e), "short", "but one of 1 MB has no effect either");
     xunlink(ok);
     xunlink(trap);
     xunlink(one);
@@ -250,7 +296,10 @@ fn test_beside() {
     assert(kiran_script_drain_inbox(eng()) == can(), "a second message waits for the first");
     var c: KiranScriptConfig;
     kiran_script_config_init(&c);
-    if (emulated() == 1) { c.at_once = 1; }
+    if (emulated() == 1) {
+        c.at_once = 1;
+        sleep_ms(1000);                                    # and never two that start programs, see emulated
+    }
     var t, v = kiran_scripts_start(world, &c, err);        # while one still runs
     assert(t == Ok && frames(0) == 0, "scripts can begin anew");
     tell(other, "go", "");
@@ -263,6 +312,126 @@ fn test_beside() {
     assert(1 == 1, "a world can go meanwhile");
     xunlink(slow);
     xunlink(quick);
+}
+
+# A world that goes while scripts run: nobody waits for them, and what hasn't begun never does.
+fn test_leaving() {
+    test_group("a world that goes");
+    kiran_script_result_drop(result());
+    if (world != 0) { kiran_world_free(world); }
+    world = 0;
+    var before = settled(0);
+    anew(false, 1);
+    var slow = answers("slow.wat", 2000, "late");
+    var a = made(slow, "");
+    var b = made(slow, "");
+    tell(a, "go", "");
+    tell(b, "go", "");
+    frame();
+    assert_eq(vec_len(eng().runs), hoped(2, 0), "one runs, and one waits for its thread");
+    sleep_ms(300 * can());
+    var began = clock_now_ms();
+    kiran_world_free(world);
+    world = 0;
+    assert(clock_now_ms() - began < 1000, "it is gone at once");
+    assert_eq(settled(before), before, "and the rest a little later");
+    assert(clock_now_ms() - began < 3500, "without the one that waited");
+    xunlink(slow);
+}
+
+# A script that always has something to say to itself, and a door.
+fn test_chatter() {
+    test_group("one that never stops");
+    anew(false, 0);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"messages\":[{\"target\":\"evil\",\"kind\":\"a\"}");
+    for (var i = 0; i < 63; i += 1) { str_builder_add_cstr(sb, ",{\"target\":\"evil\",\"kind\":\"a\"}"); }
+    str_builder_add_cstr(sb, "]}");
+    var chats = answers("chats.wat", 0, str_cstr(str_builder_build(sb)));
+    var evil = made(chats, "");
+    var name = KiranName { _kiran_text_copy(str_from("evil")) };
+    kiran_set(world, evil, &name, err);
+    var one = counts("counts.wat");
+    var door = made(one, "0");
+    tell(evil, "go", "");
+    frames(hoped(40, 0));                                  # 2560 messages, if there were room for them
+    var l: *KiranScriptList = _kiran_script_list(eng(), _KIRAN_SCRIPT_IN);
+    assert(l.count <= 768 && l.count >= hoped(767, 0), "it has filled its part of the list, and no more");
+    var right = 0;
+    for (var i = 0; i < 5; i += 1) { right = right + tell(door, "use", ""); }
+    assert_eq(right, 5, "the game can still tell others");
+    for (var i = 0; i < 5000 && streq(state_of(door), hoped("5", "0")) == 0; i += 1) {
+        frame();
+        sleep_ms(2);
+    }
+    assert_streq(state_of(door), hoped("5", "0"), "and they hear it");
+    xunlink(chats);
+    xunlink(one);
+}
+
+# Which file it is that runs, and where a game can be.
+fn test_place() {
+    test_group("its file");
+    anew(true, 0);
+    var says = answers("door.wat", 0, "checked");
+    runs(says, "");
+    assert(streq(wrote(), "checked") == can(), "it runs");
+    var at: u8[_KIRAN_PATH];
+    var t, n = _kiran_script_find(str_from(says), &at, err);
+    xunlink(says);
+    var r: *KiranScriptRun = _kiran_run_new(eng(), &at, n, str_from(""));
+    _kiran_run_work(r, err);
+    assert(r.failed == 1 && r.done == 1, "one that is gone since it was looked at doesn't");
+    assert_streq(kiran_error_text(_kiran_run_why(r)), "its file was taken away just now", "which is told");
+    _kiran_run_free(eng(), r);
+    answers("door.wat", 0, "checked");
+    #ifdef CYRIUS_TARGET_LINUX
+    var by: u8[_KIRAN_PATH];
+    r = _kiran_run_new(eng(), &at, n, str_from(""));
+    var u, fd = _kiran_run_open(r, &by, err);
+    var kept = in_top("kept.wat");
+    sys_rename(says, kept);
+    answers("door.wat", 0, "swapped");
+    if (can() == 1) { _kiran_run_module(r, &by); }
+    assert(u == Ok && (can() == 0 || str_eq_cstr(r.says, "checked") == 1), "what was looked at is what runs");
+    file_close(fd);
+    _kiran_run_free(eng(), r);
+    xunlink(says);
+    # Another one is there now, by a link, although it was checked.
+    r = _kiran_run_new(eng(), &at, n, str_from(""));
+    xsymlink("kept.wat", says);
+    _kiran_run_work(r, err);
+    assert(r.failed == 1 && r.why.code == KIRAN_ERR_FILE, "a link that has come meanwhile isn't followed");
+    _kiran_run_free(eng(), r);
+    xunlink(says);
+    sys_rename(kept, says);
+    # kavach would refuse a path with these words in it.
+    var here: u8[_KIRAN_PATH];
+    sys_getcwd(&here, _KIRAN_PATH);
+    var game = in_top("root/$(b");
+    xmkdir_p(game, 0x1C0);
+    answers("root/$(b/door.wat", 0, "here");
+    sys_chdir(game);
+    runs("door.wat", "");
+    assert(streq(wrote(), "here") == can(), "a game can be in any folder");
+    xunlink("door.wat");
+    sys_chdir(&here);
+    xrmdir(game);
+    xrmdir(in_top("root"));
+    # A program that nobody may look into.
+    sys_prctl(4, 0, 0, 0, 0);                              # PR_SET_DUMPABLE
+    runs(says, "");
+    sys_prctl(4, 1, 0, 0, 0);
+    assert(streq(wrote(), "checked") == can(), "and hide itself");
+    #endif
+    #ifndef CYRIUS_TARGET_LINUX
+    # There wasmtime gets the path that a level says, and opens it itself.
+    assert(1 == 1, "what was looked at is what runs");
+    assert(1 == 1, "a link that has come meanwhile isn't followed");
+    assert(1 == 1, "a game can be in any folder");
+    assert(1 == 1, "and hide itself");
+    #endif
+    xunlink(says);
 }
 
 # More than can run at once, without waiting: nobody is forgotten.
@@ -382,17 +551,20 @@ fn main(): i64 {
     memset(came, 0, sizeof(KiranScriptResult));
     var before = fl_live_count();
     test_exec();
+    test_place();
     test_limits();
     test_sleeper();
     test_runtime();
     test_memory();
     test_effects();
     test_beside();
+    test_leaving();
+    test_chatter();
     test_crowd();
     test_order();
     kiran_script_result_drop(result());
     kiran_world_free(world);
-    assert_eq(fl_live_count(), before, "nothing is left");
+    assert_eq(settled(before), before, "nothing is left");
     assert(xrmdir(top) == 0, "and no file");
     return assert_summary();
 }

@@ -218,23 +218,40 @@ fn _kiran_body_spot_below(s: *KiranBodySpot, up: *KiranBodySpot): i64 {
             s.most[c + r] = o;
         }
     }
+    _kiran_body_spot_area(s, up, 2);
+    for (var k = 0; k < 3; k += 1) { s.mirrored[k] = from.mirrored[k] * up.mirrored[k]; }
+    s.rounded = from.rounded | up.rounded;
+    return 0;
+}
+
+# Column c of what s makes of areas, seen from where `up` is seen from.
+fn _kiran_body_spot_area(s: *KiranBodySpot, up: *KiranBodySpot, c): i64 {
+    var from: f64[9];                                      # that column as it was, three KiranWides
+    var most: f64[3];
+    memcpy(&from, _kiran_wides_at(_kiran_spot_areas(s), 3 * c), 3 * sizeof(KiranWide));
+    for (var k = 0; k < 3; k += 1) { most[k] = s.area_most[3 * c + k]; }
     for (var r = 0; r < 3; r += 1) {
         var sum: KiranWide;
         var one: KiranWide;
         var o: f64 = 0.0;
         _kiran_wide_set(&sum, 0.0);
         for (var k = 0; k < 3; k += 1) {
-            var plane: *KiranWide = _kiran_wides_at(_kiran_spot_areas(&from), 6 + k);
-            _kiran_wide_mul(&one, _kiran_wides_at(_kiran_spot_areas(up), 3 * k + r), plane);
+            _kiran_wide_mul(&one, _kiran_wides_at(_kiran_spot_areas(up), 3 * k + r), _kiran_wides_at(&from, k));
             _kiran_wide_add(&sum, &sum, &one);
-            o = o + up.area_most[3 * k + r] * from.area_most[6 + k];
+            o = o + up.area_most[3 * k + r] * most[k];
         }
-        *_kiran_wides_at(_kiran_spot_areas(s), 6 + r) = sum;
-        s.area_most[6 + r] = o;
+        *_kiran_wides_at(_kiran_spot_areas(s), 3 * c + r) = sum;
+        s.area_most[3 * c + r] = o;
     }
-    for (var k = 0; k < 3; k += 1) { s.mirrored[k] = from.mirrored[k] * up.mirrored[k]; }
-    s.rounded = from.rounded | up.rounded;
     return 0;
+}
+
+# The same as _kiran_body_spot_below for an s that others hang on: with all that it makes of areas, so that they can be
+# seen from there by way of s alone.
+fn _kiran_body_spot_over(s: *KiranBodySpot, up: *KiranBodySpot): i64 {
+    _kiran_body_spot_below(s, up);
+    _kiran_body_spot_area(s, up, 0);
+    return _kiran_body_spot_area(s, up, 1);
 }
 
 # s, as seen from what `entity` hangs on, seen from the world. Returns how many of those above have a KiranTransform,
@@ -260,6 +277,117 @@ fn _kiran_body_spot_up(w: *KiranWorld, entity, s: *KiranBodySpot): i64 {
     return many;
 }
 
+# ── many at a time ────────────────────
+
+# How far it is known where somebody is on whom others hang: it waits, while those above it are looked at; that it has a
+# place, or somebody above it has; that nobody has; or that it hangs on itself, by way of others.
+enum _KiranAboveState { _KIRAN_ABOVE_WAITS = 0; _KIRAN_ABOVE_IS = 1; _KIRAN_ABOVE_NONE = 2; _KIRAN_ABOVE_ROUND = 3; }
+
+# Somebody on whom others hang, and how it is seen from the world; without what that makes of areas. `before` is the one
+# that was added before it, and `below` who hangs on it and waits for it.
+struct KiranAbove { before: *KiranAbove; below: *KiranAbove; entity; state; spot: KiranBodySpot; }
+
+# All of those that whoever goes through many entities has come across, for as long as nobody moves, or hangs on
+# somebody else. A level can have a chain of thousands, and for each of them the way up to its top would be gone, in
+# every step. `by_entity` finds them by _kiran_key, or is 0 as long as there are none, and `last` was added last. It is
+# all 0 at first, and _kiran_aboves_free gives its memory back.
+struct KiranAboves { by_entity; last: *KiranAbove; }
+
+# An address as one of them, and how that is seen.
+#inline
+fn _kiran_above(p): *KiranAbove { return p; }
+#inline
+fn _kiran_above_spot(one: *KiranAbove): *KiranBodySpot {
+    var at = one;
+    return at + offsetof(KiranAbove, spot);
+}
+
+# Forgets them all.
+fn _kiran_aboves_free(all: *KiranAboves): i64 {
+    while (all.last != 0) {
+        var one: *KiranAbove = all.last;
+        all.last = one.before;
+        fl_free(one);
+    }
+    if (all.by_entity != 0) { _kiran_map_free(all.by_entity); }
+    all.by_entity = 0;
+    return 0;
+}
+
+# How `entity`, which is there, is seen from the world: from the top down, as far as nobody has asked before. 0 without
+# memory, and then all are forgotten.
+fn _kiran_aboves_need(w: *KiranWorld, all: *KiranAboves, entity): *KiranAbove {
+    if (all.by_entity == 0) { all.by_entity = map_u64_new_a(fl_allocator()); }
+    if (all.by_entity == 0) { return _kiran_above(0); }
+    var waits: *KiranAbove = _kiran_above(0);
+    var up: *KiranAbove = _kiran_above(0);
+    while (kiran_is_alive(w, entity) == 1) {
+        up = _kiran_above(map_u64_get(all.by_entity, _kiran_key(entity)));
+        if (up != 0) { break; }
+        var one: *KiranAbove = _kiran_above(fl_alloc(sizeof(KiranAbove)));
+        if (one != 0) {
+            one.before = all.last;
+            one.below = waits;
+            one.entity = entity;
+            one.state = _KIRAN_ABOVE_WAITS;
+            all.last = one;
+            waits = one;
+        }
+        if (one == 0 || map_u64_set_a(fl_allocator(), all.by_entity, _kiran_key(entity), one) < 0) {
+            _kiran_aboves_free(all);
+            return _kiran_above(0);
+        }
+        var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+        if (p == 0) { break; }
+        entity = p.entity;
+    }
+    # Whoever comes to one that waits has gone round, and so has all that hangs there.
+    var round = 0;
+    if (up != 0) { round = up.state == _KIRAN_ABOVE_WAITS || up.state == _KIRAN_ABOVE_ROUND; }
+    while (waits != 0) {
+        var t: *KiranTransform = kiran_get<KiranTransform>(w, waits.entity);
+        var placed = 0;
+        if (up != 0) { placed = up.state == _KIRAN_ABOVE_IS; }
+        if (round == 1) { waits.state = _KIRAN_ABOVE_ROUND; } elif (t != 0) {
+            waits.state = _KIRAN_ABOVE_IS;
+            _kiran_body_spot_local(_kiran_above_spot(waits), t);
+            if (placed == 1) { _kiran_body_spot_below(_kiran_above_spot(waits), _kiran_above_spot(up)); }
+        } elif (placed == 1) {
+            waits.state = _KIRAN_ABOVE_IS;                 # where the one above it is
+            *_kiran_above_spot(waits) = *_kiran_above_spot(up);
+        } else { waits.state = _KIRAN_ABOVE_NONE; }
+        up = waits;
+        waits = waits.below;
+    }
+    return up;
+}
+
+# Finds out by `all` how it is seen from the world on whom an entity hangs: a KiranBodySpot into `up`, or 0 when that is
+# nobody with a place. Returns 1, 0 when that has to be looked for without `all`, which may be 0, as there is no memory,
+# or -1 when they go round in a circle.
+#must_use
+fn _kiran_aboves_look(w: *KiranWorld, all: *KiranAboves, entity, up: *i64): i64 {
+    up[0] = 0;
+    var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+    if (p == 0) { return 1; }
+    if (kiran_is_alive(w, p.entity) == 0) { return 1; }
+    if (all == 0) { return 0; }
+    var one: *KiranAbove = _kiran_aboves_need(w, all, p.entity);
+    if (one == 0) { return 0; }
+    if (one.state == _KIRAN_ABOVE_ROUND) { return -1; }
+    if (one.state == _KIRAN_ABOVE_IS) { up[0] = _kiran_above_spot(one); }
+    return 1;
+}
+
+# What _kiran_body_spot_up does, by `all` as far as that goes. Returns -1 when they go round in a circle.
+fn _kiran_body_spot_by(w: *KiranWorld, all: *KiranAboves, entity, s: *KiranBodySpot): i64 {
+    var up: i64[1];
+    var got = _kiran_aboves_look(w, all, entity, &up);
+    if (got == 0) { return _kiran_body_spot_up(w, entity, s); }
+    if (up[0] != 0) { _kiran_body_spot_below(s, up[0]); }
+    return got;
+}
+
 # Number i of it as an f64: 0 for what is only left over from rounding.
 #must_use
 fn _kiran_body_spot_number(s: *KiranBodySpot, i): f64 {
@@ -269,14 +397,29 @@ fn _kiran_body_spot_number(s: *KiranBodySpot, i): f64 {
 }
 
 # Where an entity is in the world, into three KiranWides, and into three more which way its x points, if `right` isn't
-# 0. Returns 1, or 0 when it has no place.
+# 0. Whoever asks for many keeps who is above them in `all`, which is 0 for one by itself. Returns 1, or 0 when it has
+# no place.
 #must_use
-fn _kiran_where(w: *KiranWorld, entity, at, right): i64 {
+fn _kiran_where(w: *KiranWorld, all: *KiranAboves, entity, at, right): i64 {
     var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
     if (t == 0) { return 0; }
+    if (right == 0) {
+        # How it is turned doesn't matter for where it is.
+        var up: i64[1];
+        var got = _kiran_aboves_look(w, all, entity, &up);
+        if (got < 0) { return 0; }
+        if (got == 1) {
+            var own: f64[9];
+            _kiran_wide_set(_kiran_wides_at(&own, 0), f32_to(t.position.x));
+            _kiran_wide_set(_kiran_wides_at(&own, 1), f32_to(t.position.y));
+            _kiran_wide_set(_kiran_wides_at(&own, 2), f32_to(t.position.z));
+            if (up[0] != 0) { _kiran_wides_place(at, up[0], &own); } else { memcpy(at, &own, 3 * sizeof(KiranWide)); }
+            return _kiran_wides_finite(at);
+        }
+    }
     var s: KiranBodySpot;
     _kiran_body_spot_local(&s, t);
-    if (_kiran_body_spot_up(w, entity, &s) < 0) { return 0; }
+    if (_kiran_body_spot_by(w, all, entity, &s) < 0) { return 0; }
     var from = _kiran_spot_wides(&s);
     memcpy(at, _kiran_wides_at(from, 9), 3 * sizeof(KiranWide));
     if (_kiran_wides_finite(at) == 0) { return 0; }

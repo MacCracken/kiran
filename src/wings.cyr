@@ -18,10 +18,10 @@
 # behind counts like air from the front, and what goes along the wing doesn't count.
 
 # The air of a world, a resource: `wind` is how fast it goes, in m/s along the axes of the world. `air` says that for a
-# place, in the place of `wind`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates. `wings`
-# and `bodies` are what a step works with: a KiranWingThere for each wing, and a KiranWingBody for each body that
-# carries some.
-struct KiranWings { wind: f64[3]; air; wings: KiranStore; bodies: KiranStore; }
+# place, in the place of `wind`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates. `many`
+# is told before it is asked for all wings, and after that: `fn(world, on)`, or 0. `wings` and `bodies` are what a step
+# works with: a KiranWingThere for each wing, and a KiranWingBody for each body that carries some.
+struct KiranWings { wind: f64[3]; air; many; wings: KiranStore; bodies: KiranStore; }
 
 # What a step works with.
 #inline
@@ -495,6 +495,7 @@ fn _kiran_wings_before(w: *KiranWorld, err: *KiranError): i64 {
     _kiran_store_clear(bodies);
     var failed = 0;
     var many = 0;
+    if (air.many != 0) { callptr(air.many, w, 1); }
     var q: KiranQuery;
     kiran_query<KiranAeroSurface>(w, &q);
     while (kiran_query_next(&q) == 1) {
@@ -520,6 +521,7 @@ fn _kiran_wings_before(w: *KiranWorld, err: *KiranError): i64 {
         }
         many = many + 1;
     }
+    if (air.many != 0) { callptr(air.many, w, 0); }
     for (var i = _kiran_store_next(bodies, 0); i >= 0; i = _kiran_store_next(bodies, i + 1)) {
         var one: *KiranWingBody = _kiran_as<KiranWingBody>(_kiran_store_get(bodies, i));
         _kiran_wing_fly(p, one, wings, p.world.config.timestep);

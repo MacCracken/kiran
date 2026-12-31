@@ -84,6 +84,7 @@ kiran_soorat_save(&r, "picture.png", &err)?;
 - **How the picture looks**: a `KiranColorGrading` on the camera's entity, or as a resource for all cameras.
 - **Filters**: `kiran_images_start` in the place of `kiran_stage_start`. The filters are `brightness`, `contrast`, `saturation`, `hue_shift`, `grayscale`, `invert`, `blur`, `sharpen` (with a `radius`), `vignette` and `vibrance`. A picture is filtered when it is first shown, which can take a moment: show it once while the game loads.
 - **How bright a frame is**: `kiran_soorat_pixels`, `kiran_pixels_of`, `kiran_histogram_of` and `kiran_histogram_average` ([`tones.cyr`](../../src/tones.cyr) shows how).
+- **How much there can be**: the pixels of all pictures have 1 GB together, which is 64 of 2,048 × 2,048, and all models as much. A large level sets more, before it is spawned: `kiran_resource_mut<KiranShelf>(world).pictures_most` and `.models_most`, in bytes. What there is no room for isn't seen, and the log says so. A picture that is wider than the graphics card takes isn't seen either.
 - **Things of the game's own**: `kiran_stage_begin` in the place of `kiran_stage_draw` leaves the frame open. Add what you like with `r.renderer_submit(KiranDrawMesh(m), &err)`, and end it with `r.renderer_end(&err)`. What the numbers in a `KiranMesh` or a `KiranSprite` mean is on the shelf: `kiran_shelf_add_mesh`, `kiran_shelf_surface_like`, `kiran_shelf_picture`.
 - **Who can't be shown** is in the log, once for each file, when it is compiled with `-D KIRAN_LOGGING`.
 

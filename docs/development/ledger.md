@@ -151,9 +151,9 @@
 | `src/asset.rs` | `load_status_variants` | 5.4 | `tests/loader.tcyr:34` |
 | `src/asset.rs` | `registry_as_world_resource` | 5.4 | `tests/assets.tcyr:271` |
 | `src/asset.rs` | `paths_outside_cwd_are_rejected` | 4.2 | `tests/files.tcyr:66` |
-| `src/asset.rs` | `links_out_of_cwd_are_rejected` | 4.2 | `tests/files.tcyr:139` |
+| `src/asset.rs` | `links_out_of_cwd_are_rejected` | 4.2 | `tests/files.tcyr:145` |
 | `src/asset.rs` | `loader_keeps_order_and_checks_paths` | 5.4 | `tests/loader.tcyr:65` |
-| `src/asset.rs` | `read_limit_is_exact` | 4.2 | `tests/files.tcyr:236` |
+| `src/asset.rs` | `read_limit_is_exact` | 4.2 | `tests/files.tcyr:242` |
 | `src/asset.rs` | `registry_updates_size_of_changed_file` | 5.4 | `tests/assets.tcyr:167` |
 | `src/asset.rs` | `doc 176` | 5.4 | `tests/assets.tcyr:85` |
 | `src/astronomy.rs` | `celestial_circular` | 10.4 | `tests/astronomy/astronomy.tcyr:8` |
@@ -308,19 +308,19 @@
 | `src/input.rs` | `bad_values_do_not_stick` | 5.1 | `tests/input.tcyr:262` |
 | `src/input.rs` | `touch_ends_wherever_it_was` | 5.1 | `tests/input.tcyr:187` |
 | `src/input.rs` | `doc 527` | 5.1 | `tests/input.tcyr:51` |
-| `src/job.rs` | `pool_creates_workers` | 3.2 | `tests/jobs.tcyr:35` |
-| `src/job.rs` | `pool_auto` | 3.2 | `tests/jobs.tcyr:35` |
-| `src/job.rs` | `pool_submit_runs` | 3.2 | `tests/jobs.tcyr:35` |
-| `src/job.rs` | `pool_scope_waits` | 3.2 | `tests/jobs.tcyr:63` |
-| `src/job.rs` | `pool_scope_empty` | 3.2 | `tests/jobs.tcyr:63` |
-| `src/job.rs` | `pool_scope_single_job` | 3.2 | `tests/jobs.tcyr:63` |
-| `src/job.rs` | `pool_many_jobs` | 3.2 | `tests/jobs.tcyr:63` |
-| `src/job.rs` | `panicking_job_keeps_worker_alive` | 3.2 | `tests/jobs.tcyr:310` |
-| `src/job.rs` | `scope_panic_reaches_caller_after_all_jobs` | 3.2 | `tests/jobs.tcyr:310` |
-| `src/job.rs` | `nested_scope_finishes` | 3.2 | `tests/jobs.tcyr:379` |
-| `src/job.rs` | `pool_dropped_by_its_own_job` | 3.2 | `tests/jobs.tcyr:379` |
-| `src/job.rs` | `pool_drop_cleans_up` | 3.2 | `tests/jobs.tcyr:35` |
-| `src/job.rs` | `pool_as_world_resource` | 3.2 | `tests/jobs.tcyr:424` |
+| `src/job.rs` | `pool_creates_workers` | 3.2 | `tests/jobs.tcyr:36` |
+| `src/job.rs` | `pool_auto` | 3.2 | `tests/jobs.tcyr:36` |
+| `src/job.rs` | `pool_submit_runs` | 3.2 | `tests/jobs.tcyr:36` |
+| `src/job.rs` | `pool_scope_waits` | 3.2 | `tests/jobs.tcyr:64` |
+| `src/job.rs` | `pool_scope_empty` | 3.2 | `tests/jobs.tcyr:64` |
+| `src/job.rs` | `pool_scope_single_job` | 3.2 | `tests/jobs.tcyr:64` |
+| `src/job.rs` | `pool_many_jobs` | 3.2 | `tests/jobs.tcyr:64` |
+| `src/job.rs` | `panicking_job_keeps_worker_alive` | 3.2 | `tests/jobs.tcyr:311` |
+| `src/job.rs` | `scope_panic_reaches_caller_after_all_jobs` | 3.2 | `tests/jobs.tcyr:311` |
+| `src/job.rs` | `nested_scope_finishes` | 3.2 | `tests/jobs.tcyr:380` |
+| `src/job.rs` | `pool_dropped_by_its_own_job` | 3.2 | `tests/jobs.tcyr:380` |
+| `src/job.rs` | `pool_drop_cleans_up` | 3.2 | `tests/jobs.tcyr:36` |
+| `src/job.rs` | `pool_as_world_resource` | 3.2 | `tests/jobs.tcyr:425` |
 | `src/lore.rs` | `culture_profile_builder` | 10.4 | `tests/lore/lore.tcyr:8` |
 | `src/lore.rs` | `stochastic_uniform` | 10.4 | `tests/lore/lore.tcyr:47` |
 | `src/lore.rs` | `stochastic_normal` | 10.4 | `tests/lore/lore.tcyr:47` |
@@ -548,7 +548,7 @@
 | `src/reload.rs` | `diff_leaves_instanced_scenes_alone` | 4.3 | `tests/scene_update.tcyr:176` |
 | `src/reload.rs` | `reload_keeps_what_the_game_attached` | 4.3 | `tests/reload.tcyr:97` |
 | `src/reload.rs` | `reload_rejects_link_out_of_cwd` | 4.3 | `tests/reload.tcyr:116` |
-| `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 | `tests/physics/scenes.tcyr:285` |
+| `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 | `tests/physics/scenes.tcyr:287` |
 | `src/reload.rs` | `entities_below_a_despawned_one_are_replaced` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_accepts_repeated_and_nested_entries` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_keeps_unchanged_sounds` | 7.1 | `tests/audio/scenes.tcyr:68` |
@@ -619,15 +619,15 @@
 | `src/scene.rs` | `sound_def_defaults` | 4.2 | `tests/scene.tcyr:118` |
 | `src/scene.rs` | `scene_with_physics` | 4.2 | `tests/scene.tcyr:118` |
 | `src/scene.rs` | `scene_physics_capsule` | 4.2 | `tests/scene.tcyr:119` |
-| `src/scene.rs` | `full_featured_entity` | 4.2 | `tests/spawn.tcyr:316` |
+| `src/scene.rs` | `full_featured_entity` | 4.2 | `tests/spawn.tcyr:370` |
 | `src/scene.rs` | `scene_definition_partial_eq` | 4.2 | `tests/scene.tcyr:120` |
-| `src/scene.rs` | `toml_driven_physics_spawn` | 6.1 | `tests/physics/scenes.tcyr:96` |
-| `src/scene.rs` | `toml_driven_physics_capsule_and_kinematic` | 6.1 | `tests/physics/scenes.tcyr:96` |
-| `src/scene.rs` | `toml_driven_physics_segment` | 6.1 | `tests/physics/scenes.tcyr:96` |
-| `src/scene.rs` | `toml_driven_physics_3d_position` | 6.1 | `tests/physics/scenes.tcyr:97` |
-| `src/scene.rs` | `set_parent_self_parenting_rejected` | 4.1 | `tests/hierarchy.tcyr:92` |
+| `src/scene.rs` | `toml_driven_physics_spawn` | 6.1 | `tests/physics/scenes.tcyr:98` |
+| `src/scene.rs` | `toml_driven_physics_capsule_and_kinematic` | 6.1 | `tests/physics/scenes.tcyr:98` |
+| `src/scene.rs` | `toml_driven_physics_segment` | 6.1 | `tests/physics/scenes.tcyr:98` |
+| `src/scene.rs` | `toml_driven_physics_3d_position` | 6.1 | `tests/physics/scenes.tcyr:99` |
+| `src/scene.rs` | `set_parent_self_parenting_rejected` | 4.1 | `tests/hierarchy.tcyr:168` |
 | `src/scene.rs` | `set_parent_already_same_parent` | 4.1 | `tests/hierarchy.tcyr:61` |
-| `src/scene.rs` | `spawn_scene_1000_entities` | 4.2 | `tests/spawn.tcyr:402` |
+| `src/scene.rs` | `spawn_scene_1000_entities` | 4.2 | `tests/spawn.tcyr:456` |
 | `src/scene.rs` | `transform_default` | 4.1 | `tests/transform.tcyr:60` |
 | `src/scene.rs` | `transform_from_position` | 4.1 | `tests/transform.tcyr:60` |
 | `src/scene.rs` | `transform_builder` | 4.1 | `tests/transform.tcyr:60` |
@@ -638,19 +638,19 @@
 | `src/scene.rs` | `propagate_transforms_hierarchy` | 4.1 | `tests/transform.tcyr:112` |
 | `src/scene.rs` | `propagate_transforms_no_transform` | 4.1 | `tests/transform.tcyr:112` |
 | `src/scene.rs` | `transform_as_component` | 4.1 | `tests/transform.tcyr:61` |
-| `src/scene.rs` | `set_parent_rejects_cycles_and_dead_entities` | 4.1 | `tests/hierarchy.tcyr:92` |
-| `src/scene.rs` | `despawn_recursive_takes_the_whole_subtree` | 4.1 | `tests/hierarchy.tcyr:138` |
+| `src/scene.rs` | `set_parent_rejects_cycles_and_dead_entities` | 4.1 | `tests/hierarchy.tcyr:168` |
+| `src/scene.rs` | `despawn_recursive_takes_the_whole_subtree` | 4.1 | `tests/hierarchy.tcyr:214` |
 | `src/scene.rs` | `transforms_propagate_below_plain_root` | 4.1 | `tests/transform.tcyr:113` |
 | `src/scene.rs` | `transforms_propagate_through_deep_hierarchy` | 4.1 | `tests/transform.tcyr:196` |
-| `src/scene.rs` | `instance_scene_with_dead_parent_spawns_nothing` | 4.2 | `tests/spawn.tcyr:377` |
-| `src/scene.rs` | `save_keeps_children_once` | 4.3 | `tests/scene_save.tcyr:160` |
-| `src/scene.rs` | `save_uses_transform_without_position` | 4.3 | `tests/scene_save.tcyr:179` |
+| `src/scene.rs` | `instance_scene_with_dead_parent_spawns_nothing` | 4.2 | `tests/spawn.tcyr:431` |
+| `src/scene.rs` | `save_keeps_children_once` | 4.3 | `tests/scene_save.tcyr:190` |
+| `src/scene.rs` | `save_uses_transform_without_position` | 4.3 | `tests/scene_save.tcyr:209` |
 | `src/scene.rs` | `save_keeps_physics_and_sound` | 6.1 | `tests/audio_bodies/heard.tcyr:112` |
 | `src/scene.rs` | `validate_scene_lists_mistakes` | 4.2 | `tests/scene_check.tcyr:42` |
-| `src/scene.rs` | `scene_file_errors_name_the_file` | 4.2 | `tests/scene.tcyr:728` |
-| `src/scene.rs` | `save_covers_every_listed_live_entity` | 4.3 | `tests/scene_save.tcyr:199` |
-| `src/scene.rs` | `save_depth_matches_what_loads` | 4.3 | `tests/scene_save.tcyr:234` |
-| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 | `tests/physics/scenes.tcyr:469` |
+| `src/scene.rs` | `scene_file_errors_name_the_file` | 4.2 | `tests/scene.tcyr:846` |
+| `src/scene.rs` | `save_covers_every_listed_live_entity` | 4.3 | `tests/scene_save.tcyr:229` |
+| `src/scene.rs` | `save_depth_matches_what_loads` | 4.3 | `tests/scene_save.tcyr:264` |
+| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 | `tests/physics/scenes.tcyr:471` |
 | `src/scene.rs` | `validate_scene_shortens_long_paths` | 4.2 | `tests/scene_check.tcyr:184` |
 | `src/scene.rs` | `doc 176` | 4.2 | `tests/spawn.tcyr:109` |
 | `src/scene.rs` | `doc 520` | 4.2 | `tests/scene_check.tcyr:43` |
@@ -713,13 +713,13 @@
 | `src/world.rs` | `allocator_despawn_invalid` | 2.1 | `tests/world.tcyr:44` |
 | `src/world.rs` | `allocator_double_despawn` | 2.1 | `tests/world.tcyr:45` |
 | `src/world.rs` | `world_spawn_and_count` | 2.1 | `tests/world.tcyr:45` |
-| `src/world.rs` | `world_insert_get_component` | 2.1 | `tests/components.tcyr:90` |
-| `src/world.rs` | `world_get_missing_component` | 2.1 | `tests/components.tcyr:90` |
-| `src/world.rs` | `world_remove_component` | 2.1 | `tests/components.tcyr:91` |
-| `src/world.rs` | `world_despawn_removes_components` | 2.1 | `tests/components.tcyr:130` |
-| `src/world.rs` | `world_component_mut` | 2.1 | `tests/components.tcyr:90` |
-| `src/world.rs` | `world_insert_component_dead_entity` | 2.1 | `tests/components.tcyr:130` |
-| `src/world.rs` | `world_multiple_component_types` | 2.1 | `tests/components.tcyr:91` |
+| `src/world.rs` | `world_insert_get_component` | 2.1 | `tests/components.tcyr:126` |
+| `src/world.rs` | `world_get_missing_component` | 2.1 | `tests/components.tcyr:126` |
+| `src/world.rs` | `world_remove_component` | 2.1 | `tests/components.tcyr:127` |
+| `src/world.rs` | `world_despawn_removes_components` | 2.1 | `tests/components.tcyr:166` |
+| `src/world.rs` | `world_component_mut` | 2.1 | `tests/components.tcyr:126` |
+| `src/world.rs` | `world_insert_component_dead_entity` | 2.1 | `tests/components.tcyr:166` |
+| `src/world.rs` | `world_multiple_component_types` | 2.1 | `tests/components.tcyr:127` |
 | `src/world.rs` | `world_resources` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `world_missing_resource` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `clock_tick` | 2.4 | `tests/clock.tcyr:35` |
@@ -730,13 +730,13 @@
 | `src/world.rs` | `event_bus_drain_empty` | 2.2 | `tests/resources.tcyr:124` |
 | `src/world.rs` | `event_bus_clear` | 2.2 | `tests/resources.tcyr:124` |
 | `src/world.rs` | `stress_spawn_despawn_1000` | 2.1 | `tests/world.tcyr:105` |
-| `src/world.rs` | `has_component` | 2.1 | `tests/components.tcyr:91` |
+| `src/world.rs` | `has_component` | 2.1 | `tests/components.tcyr:127` |
 | `src/world.rs` | `resource_replacement` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `clock_spike_frame` | 2.4 | `tests/clock.tcyr:35` |
 | `src/world.rs` | `clock_zero_dt` | 2.4 | `tests/clock.tcyr:35` |
 | `src/world.rs` | `event_bus_publish_after_drain` | 2.2 | `tests/resources.tcyr:125` |
 | `src/world.rs` | `entity_boundary_values` | 2.1 | `tests/world.tcyr:28` |
-| `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:91` |
+| `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:127` |
 | `src/world.rs` | `alive_count_consistency` | 2.1 | `tests/world.tcyr:45` |
 | `src/world.rs` | `scheduler_runs_in_stage_order` | 2.3 | `tests/scheduler.tcyr:100` |
 | `src/world.rs` | `scheduler_system_names` | 2.3 | `tests/scheduler.tcyr:100` |
@@ -751,10 +751,10 @@
 | `src/world.rs` | `scheduler_chain_ordering` | 2.3 | `tests/scheduler.tcyr:136` |
 | `src/world.rs` | `scheduler_cross_stage_independence` | 2.3 | `tests/scheduler.tcyr:103` |
 | `src/world.rs` | `entity_from_id_roundtrip` | 2.1 | `tests/world.tcyr:28` |
-| `src/world.rs` | `get_component_mut_dead_entity` | 2.1 | `tests/components.tcyr:130` |
+| `src/world.rs` | `get_component_mut_dead_entity` | 2.1 | `tests/components.tcyr:166` |
 | `src/world.rs` | `resource_get_wrong_type` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `world_is_alive` | 2.1 | `tests/world.tcyr:45` |
-| `src/world.rs` | `remove_component_returns_none_if_missing` | 2.1 | `tests/components.tcyr:92` |
+| `src/world.rs` | `remove_component_returns_none_if_missing` | 2.1 | `tests/components.tcyr:128` |
 | `src/world.rs` | `event_bus_large_batch` | 2.2 | `tests/resources.tcyr:193` |
 | `src/world.rs` | `resource_change_detection_basic` | 2.2 | `tests/resources.tcyr:83` |
 | `src/world.rs` | `resource_change_on_mut_access` | 2.2 | `tests/resources.tcyr:83` |
@@ -762,40 +762,40 @@
 | `src/world.rs` | `resource_change_multi_tick` | 2.2 | `tests/resources.tcyr:84` |
 | `src/world.rs` | `resource_change_untracked_type` | 2.2 | `tests/resources.tcyr:84` |
 | `src/world.rs` | `world_tick` | 2.1 | `tests/world.tcyr:123` |
-| `src/world.rs` | `query_single_component` | 2.1 | `tests/components.tcyr:232` |
-| `src/world.rs` | `query_two_components` | 2.1 | `tests/components.tcyr:232` |
-| `src/world.rs` | `query_empty_world` | 2.1 | `tests/components.tcyr:232` |
-| `src/world.rs` | `query_no_matches` | 2.1 | `tests/components.tcyr:232` |
-| `src/world.rs` | `query_excludes_despawned` | 2.1 | `tests/components.tcyr:233` |
-| `src/world.rs` | `query_1000_entities` | 2.1 | `tests/components.tcyr:233` |
+| `src/world.rs` | `query_single_component` | 2.1 | `tests/components.tcyr:268` |
+| `src/world.rs` | `query_two_components` | 2.1 | `tests/components.tcyr:268` |
+| `src/world.rs` | `query_empty_world` | 2.1 | `tests/components.tcyr:268` |
+| `src/world.rs` | `query_no_matches` | 2.1 | `tests/components.tcyr:268` |
+| `src/world.rs` | `query_excludes_despawned` | 2.1 | `tests/components.tcyr:269` |
+| `src/world.rs` | `query_1000_entities` | 2.1 | `tests/components.tcyr:269` |
 | `src/world.rs` | `commands_spawn` | 2.2 | `tests/commands.tcyr:117` |
 | `src/world.rs` | `commands_despawn` | 2.2 | `tests/commands.tcyr:117` |
 | `src/world.rs` | `commands_insert_component` | 2.2 | `tests/commands.tcyr:117` |
 | `src/world.rs` | `commands_remove_component` | 2.2 | `tests/commands.tcyr:117` |
 | `src/world.rs` | `commands_empty` | 2.2 | `tests/commands.tcyr:118` |
 | `src/world.rs` | `commands_mixed` | 2.2 | `tests/commands.tcyr:118` |
-| `src/world.rs` | `change_tracker_basic` | 2.1 | `tests/components.tcyr:337` |
-| `src/world.rs` | `change_tracker_added` | 2.1 | `tests/components.tcyr:337` |
-| `src/world.rs` | `change_tracker_clear_entity` | 2.1 | `tests/components.tcyr:337` |
-| `src/world.rs` | `change_tracker_different_types` | 2.1 | `tests/components.tcyr:338` |
+| `src/world.rs` | `change_tracker_basic` | 2.1 | `tests/components.tcyr:373` |
+| `src/world.rs` | `change_tracker_added` | 2.1 | `tests/components.tcyr:373` |
+| `src/world.rs` | `change_tracker_clear_entity` | 2.1 | `tests/components.tcyr:373` |
+| `src/world.rs` | `change_tracker_different_types` | 2.1 | `tests/components.tcyr:374` |
 | `src/world.rs` | `bundle_insert` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `bundle_dead_entity` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `bundle_empty` | 2.2 | `tests/commands.tcyr:69` |
-| `src/world.rs` | `stale_handle_does_not_reach_new_entity` | 2.1 | `tests/components.tcyr:131` |
+| `src/world.rs` | `stale_handle_does_not_reach_new_entity` | 2.1 | `tests/components.tcyr:167` |
 | `src/world.rs` | `commands_skip_dead_entities` | 2.2 | `tests/commands.tcyr:162` |
 | `src/world.rs` | `exhausted_slot_is_retired` | 2.1 | `tests/world.tcyr:87` |
 | `src/world.rs` | `resource_change_after_clear_counts_in_same_tick` | 2.2 | `tests/resources.tcyr:85` |
-| `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:338` |
+| `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:374` |
 | `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 | `tests/scheduler.tcyr:137` |
 | `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 | `tests/clock.tcyr:204` |
 | `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 | `tests/clock.tcyr:204` |
-| `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:233` |
+| `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:269` |
 | `tests/cli.rs` | `check_counts_children` | 5.5 | `tests/program.tcyr:58` |
 | `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 | `tests/program.tcyr:93` |
 | `tests/cli.rs` | `run_reports_live_entities` | 5.5 | `tests/program.tcyr:58` |
 | `tests/cli.rs` | `missing_file_is_an_error` | 5.5 | `tests/program.tcyr:93` |
-| `tests/cli.rs` | `deep_nesting_does_not_crash` | 5.5 | `tests/program.tcyr:144` |
+| `tests/cli.rs` | `deep_nesting_does_not_crash` | 5.5 | `tests/program.tcyr:187` |
 | `tests/integration.rs` | `scene_load_spawn_query` | 5.5 | `tests/integration.tcyr:68` |
 | `tests/integration.rs` | `world_lifecycle_spawn_despawn` | 5.5 | `tests/integration.tcyr:158` |
 | `tests/integration.rs` | `clock_drives_fixed_updates` | 5.5 | `tests/integration.tcyr:256` |
@@ -873,11 +873,11 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/ai.rs` | `DaimonConfig::default` | `kiran_daimon_config_init` | 9.3 | `src/daimon.cyr:42` |
 | `src/ai.rs` | `DaimonClient` | `KiranDaimonClient` | 9.3 | `src/daimon.cyr:110` |
 | `src/ai.rs` | `DaimonClient::new` | `kiran_daimon_init` | 9.3 | `src/daimon.cyr:136` |
-| `src/ai.rs` | `DaimonClient::register` | `kiran_daimon_register` | 9.3 | `src/daimon.cyr:336` |
-| `src/ai.rs` | `DaimonClient::heartbeat` | `kiran_daimon_heartbeat` | 9.3 | `src/daimon.cyr:368` |
-| `src/ai.rs` | `DaimonClient::infer` | `kiran_daimon_infer` | 9.3 | `src/daimon.cyr:452` |
-| `src/ai.rs` | `DaimonClient::infer_full` | `kiran_daimon_infer_full` | 9.3 | `src/daimon.cyr:430` |
-| `src/ai.rs` | `DaimonClient::hoosh` | `kiran_daimon_hoosh` | 9.3 | `src/daimon.cyr:413` |
+| `src/ai.rs` | `DaimonClient::register` | `kiran_daimon_register` | 9.3 | `src/daimon.cyr:330` |
+| `src/ai.rs` | `DaimonClient::heartbeat` | `kiran_daimon_heartbeat` | 9.3 | `src/daimon.cyr:362` |
+| `src/ai.rs` | `DaimonClient::infer` | `kiran_daimon_infer` | 9.3 | `src/daimon.cyr:446` |
+| `src/ai.rs` | `DaimonClient::infer_full` | `kiran_daimon_infer_full` | 9.3 | `src/daimon.cyr:424` |
+| `src/ai.rs` | `DaimonClient::hoosh` | `kiran_daimon_hoosh` | 9.3 | `src/daimon.cyr:407` |
 | `src/ai.rs` | `DaimonClient::agent_id` | `kiran_daimon_agent_id` | 9.3 | `src/daimon.cyr:122` |
 | `src/ai.rs` | `DaimonClient::config` | `kiran_daimon_config` | 9.3 | `src/daimon.cyr:115` |
 | `src/animation.rs` | `AnimNode` | `KiranAnimNode` | 5.3 | `src/animation.cyr:21` |
@@ -915,7 +915,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/archetype.rs` | `ArchetypeStore::entity_count` | `kiran_archetypes_entities` | 2.3 | `src/archetypes.cyr:320` |
 | `src/archetype.rs` | `ArchetypeStore::archetype_count` | `kiran_archetypes_count` | 2.3 | `src/archetypes.cyr:325` |
 | `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | `kiran_archetype_size` | 2.3 | `src/archetypes.cyr:337` |
-| `src/asset.rs` | `validate_asset_path` | `kiran_asset_path_check` | 4.2 | `src/files.cyr:163` |
+| `src/asset.rs` | `validate_asset_path` | `kiran_asset_path_check` | 4.2 | `src/files.cyr:169` |
 | `src/asset.rs` | `AssetHandle` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
 | `src/asset.rs` | `AssetHandle::json` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
 | `src/asset.rs` | `AssetHandle::NONE` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
@@ -974,7 +974,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/astronomy.rs` | `WeatherZone::with_wind` | `kiran_weather_wind` | 10.4 | `src/astronomy.cyr:132` |
 | `src/astronomy.rs` | `WeatherZone::with_condition` | `kiran_weather_condition` | 10.4 | `src/astronomy.cyr:139` |
 | `src/audio.rs` | `SoundSource` | `KiranSoundSource` | 7.1 | `src/sounds.cyr:38` |
-| `src/audio.rs` | `SoundSource::json` | `kiran_sound_to_json` | 7.1 | `src/sounds.cyr:641` |
+| `src/audio.rs` | `SoundSource::json` | `kiran_sound_to_json` | 7.1 | `src/sounds.cyr:643` |
 | `src/audio.rs` | `SoundSource::default` | `kiran_sound_init` | 7.1 | `src/sounds.cyr:57` |
 | `src/audio.rs` | `SoundSource::new` | `kiran_sound_init` | 7.1 | `src/sounds.cyr:57` |
 | `src/audio.rs` | `SoundSource::with_volume` | `kiran_sound_volume` | 7.1 | `src/sounds.cyr:85` |
@@ -985,63 +985,63 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/audio.rs` | `SoundSource::with_bus` | `kiran_sound_bus` | 7.1 | `src/sounds.cyr:115` |
 | `src/audio.rs` | `SoundSource::fade_in` | `kiran_sound_fade_in` | 7.1 | `src/sounds.cyr:136` |
 | `src/audio.rs` | `SoundSource::play` | `kiran_sound_play` | 7.1 | `src/sounds.cyr:122` |
-| `src/audio.rs` | `SoundSource::fade_out` | `kiran_sound_fade_out` | 7.1 | `src/sounds.cyr:144` |
-| `src/audio.rs` | `SoundSource::step_fade` | `kiran_sound_step_fade` | 7.1 | `src/sounds.cyr:165` |
-| `src/audio.rs` | `SoundPool` | `KiranSoundPool` | 7.1 | `src/sounds.cyr:211` |
-| `src/audio.rs` | `SoundPool::new` | `kiran_sound_pool_init` | 7.1 | `src/sounds.cyr:215` |
-| `src/audio.rs` | `SoundPool::try_play` | `kiran_sound_pool_play` | 7.1 | `src/sounds.cyr:222` |
-| `src/audio.rs` | `SoundPool::release` | `kiran_sound_pool_release` | 7.1 | `src/sounds.cyr:230` |
-| `src/audio.rs` | `SoundPool::is_full` | `kiran_sound_pool_is_full` | 7.1 | `src/sounds.cyr:236` |
-| `src/audio.rs` | `AudioListener` | `KiranAudioListener` | 7.1 | `src/sounds.cyr:430` |
-| `src/audio.rs` | `AudioListener::default` | `KiranAudioListener` | 7.1 | `src/sounds.cyr:430` |
-| `src/audio.rs` | `TriggerKind` | `KiranTriggerKind` | 7.1 | `src/sounds.cyr:465` |
-| `src/audio.rs` | `TriggerKind::json` | `kiran_trigger_to_json` | 7.1 | `src/sounds.cyr:805` |
-| `src/audio.rs` | `SoundTrigger` | `KiranSoundTrigger` | 7.1 | `src/sounds.cyr:477` |
-| `src/audio.rs` | `SoundTrigger::json` | `kiran_trigger_to_json` | 7.1 | `src/sounds.cyr:805` |
-| `src/audio.rs` | `SoundTrigger::on_collision` | `kiran_trigger_on_collision` | 7.1 | `src/sounds.cyr:509` |
-| `src/audio.rs` | `SoundTrigger::on_action` | `kiran_trigger_on_action` | 7.1 | `src/sounds.cyr:520` |
-| `src/audio.rs` | `SoundTrigger::with_volume` | `kiran_trigger_volume` | 7.1 | `src/sounds.cyr:526` |
-| `src/audio.rs` | `AudioEngine` | `KiranAudio` | 7.1 | `src/mix.cyr:67` |
-| `src/audio.rs` | `AudioEngine::new` | `kiran_audio_init` | 7.1 | `src/mix.cyr:120` |
-| `src/audio.rs` | `AudioEngine::set_listener` | `kiran_audio_set_listener` | 7.1 | `src/mix.cyr:206` |
-| `src/audio.rs` | `AudioEngine::listener` | `kiran_audio_listener` | 7.1 | `src/mix.cyr:213` |
-| `src/audio.rs` | `AudioEngine::sample_rate` | `kiran_audio_sample_rate` | 7.1 | `src/mix.cyr:217` |
-| `src/audio.rs` | `AudioEngine::buffer_size` | `kiran_audio_buffer_size` | 7.1 | `src/mix.cyr:221` |
-| `src/audio.rs` | `AudioEngine::position_secs` | `kiran_audio_position` | 7.1 | `src/mix.cyr:225` |
-| `src/audio.rs` | `AudioEngine::graph` | `kiran_audio_graph` | 7.1 | `src/mix.cyr:236` |
-| `src/audio.rs` | `AudioEngine::graph_mut` | `kiran_audio_graph` | 7.1 | `src/mix.cyr:236` |
-| `src/audio.rs` | `AudioEngine::advance` | `kiran_audio_advance` | 7.1 | `src/mix.cyr:231` |
-| `src/audio.rs` | `AudioEngine::spatial_gain` | `kiran_audio_gain` | 7.1 | `src/sounds.cyr:436` |
-| `src/audio.rs` | `AudioEngine::spatial_pan` | `kiran_audio_pan` | 7.1 | `src/sounds.cyr:451` |
-| `src/audio.rs` | `AudioEngine::default` | `kiran_audio_init` | 7.1 | `src/mix.cyr:120` |
+| `src/audio.rs` | `SoundSource::fade_out` | `kiran_sound_fade_out` | 7.1 | `src/sounds.cyr:146` |
+| `src/audio.rs` | `SoundSource::step_fade` | `kiran_sound_step_fade` | 7.1 | `src/sounds.cyr:167` |
+| `src/audio.rs` | `SoundPool` | `KiranSoundPool` | 7.1 | `src/sounds.cyr:213` |
+| `src/audio.rs` | `SoundPool::new` | `kiran_sound_pool_init` | 7.1 | `src/sounds.cyr:217` |
+| `src/audio.rs` | `SoundPool::try_play` | `kiran_sound_pool_play` | 7.1 | `src/sounds.cyr:224` |
+| `src/audio.rs` | `SoundPool::release` | `kiran_sound_pool_release` | 7.1 | `src/sounds.cyr:232` |
+| `src/audio.rs` | `SoundPool::is_full` | `kiran_sound_pool_is_full` | 7.1 | `src/sounds.cyr:238` |
+| `src/audio.rs` | `AudioListener` | `KiranAudioListener` | 7.1 | `src/sounds.cyr:432` |
+| `src/audio.rs` | `AudioListener::default` | `KiranAudioListener` | 7.1 | `src/sounds.cyr:432` |
+| `src/audio.rs` | `TriggerKind` | `KiranTriggerKind` | 7.1 | `src/sounds.cyr:467` |
+| `src/audio.rs` | `TriggerKind::json` | `kiran_trigger_to_json` | 7.1 | `src/sounds.cyr:807` |
+| `src/audio.rs` | `SoundTrigger` | `KiranSoundTrigger` | 7.1 | `src/sounds.cyr:479` |
+| `src/audio.rs` | `SoundTrigger::json` | `kiran_trigger_to_json` | 7.1 | `src/sounds.cyr:807` |
+| `src/audio.rs` | `SoundTrigger::on_collision` | `kiran_trigger_on_collision` | 7.1 | `src/sounds.cyr:511` |
+| `src/audio.rs` | `SoundTrigger::on_action` | `kiran_trigger_on_action` | 7.1 | `src/sounds.cyr:522` |
+| `src/audio.rs` | `SoundTrigger::with_volume` | `kiran_trigger_volume` | 7.1 | `src/sounds.cyr:528` |
+| `src/audio.rs` | `AudioEngine` | `KiranAudio` | 7.1 | `src/mix.cyr:78` |
+| `src/audio.rs` | `AudioEngine::new` | `kiran_audio_init` | 7.1 | `src/mix.cyr:131` |
+| `src/audio.rs` | `AudioEngine::set_listener` | `kiran_audio_set_listener` | 7.1 | `src/mix.cyr:220` |
+| `src/audio.rs` | `AudioEngine::listener` | `kiran_audio_listener` | 7.1 | `src/mix.cyr:227` |
+| `src/audio.rs` | `AudioEngine::sample_rate` | `kiran_audio_sample_rate` | 7.1 | `src/mix.cyr:231` |
+| `src/audio.rs` | `AudioEngine::buffer_size` | `kiran_audio_buffer_size` | 7.1 | `src/mix.cyr:235` |
+| `src/audio.rs` | `AudioEngine::position_secs` | `kiran_audio_position` | 7.1 | `src/mix.cyr:239` |
+| `src/audio.rs` | `AudioEngine::graph` | `kiran_audio_graph` | 7.1 | `src/mix.cyr:250` |
+| `src/audio.rs` | `AudioEngine::graph_mut` | `kiran_audio_graph` | 7.1 | `src/mix.cyr:250` |
+| `src/audio.rs` | `AudioEngine::advance` | `kiran_audio_advance` | 7.1 | `src/mix.cyr:245` |
+| `src/audio.rs` | `AudioEngine::spatial_gain` | `kiran_audio_gain` | 7.1 | `src/sounds.cyr:438` |
+| `src/audio.rs` | `AudioEngine::spatial_pan` | `kiran_audio_pan` | 7.1 | `src/sounds.cyr:453` |
+| `src/audio.rs` | `AudioEngine::default` | `kiran_audio_init` | 7.1 | `src/mix.cyr:131` |
 | `src/audio.rs` | `MixBus` | `KiranMixBus` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::default` | `KiranMixBus` | 7.1 | `src/sounds.cyr:12` |
 | `src/audio.rs` | `MixBus::json` | | 7.1 | `src/sounds.cyr:25` |
-| `src/audio.rs` | `MixBusVolumes` | `KiranMixBusVolumes` | 7.1 | `src/sounds.cyr:244` |
-| `src/audio.rs` | `MixBusVolumes::default` | `kiran_bus_init` | 7.1 | `src/sounds.cyr:251` |
-| `src/audio.rs` | `MixBusVolumes::new` | `kiran_bus_init` | 7.1 | `src/sounds.cyr:251` |
-| `src/audio.rs` | `MixBusVolumes::set` | `kiran_bus_set` | 7.1 | `src/sounds.cyr:272` |
-| `src/audio.rs` | `MixBusVolumes::get` | `kiran_bus_get` | 7.1 | `src/sounds.cyr:282` |
-| `src/audio.rs` | `MixBusVolumes::effective` | `kiran_bus_effective` | 7.1 | `src/sounds.cyr:289` |
-| `src/audio.rs` | `MixBusVolumes::mute` | `kiran_bus_mute` | 7.1 | `src/sounds.cyr:296` |
-| `src/audio.rs` | `SoundActionEvent` | `KiranSoundAction` | 7.1 | `src/sounds.cyr:533` |
-| `src/audio.rs` | `process_sound_triggers` | `kiran_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
-| `src/audio.rs` | `EnvironmentSound` | `KiranEnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
-| `src/audio.rs` | `EnvironmentSound::json` | `kiran_environment_to_json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | `KiranEnvironmentKind` | 7.1 | `src/words.cyr:229` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | | 7.1 | `src/words.cyr:242` |
-| `src/audio.rs` | `EnvironmentSound::new` | `kiran_environment_init` | 7.1 | `src/sounds.cyr:318` |
-| `src/audio.rs` | `EnvironmentSound::with_intensity` | `kiran_environment_intensity` | 7.1 | `src/sounds.cyr:335` |
-| `src/audio.rs` | `EnvironmentSound::with_variation` | `kiran_environment_variation` | 7.1 | `src/sounds.cyr:341` |
-| `src/audio.rs` | `EnvironmentSound::with_volume` | `kiran_environment_volume` | 7.1 | `src/sounds.cyr:347` |
-| `src/audio.rs` | `MechanicalSound` | `KiranMechanicalSound` | 7.1 | `src/sounds.cyr:364` |
-| `src/audio.rs` | `MechanicalSound::json` | `kiran_mechanical_to_json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | `KiranMechanicalKind` | 7.1 | `src/words.cyr:258` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | | 7.1 | `src/words.cyr:269` |
-| `src/audio.rs` | `MechanicalSound::new` | `kiran_mechanical_init` | 7.1 | `src/sounds.cyr:375` |
-| `src/audio.rs` | `MechanicalSound::with_rpm` | `kiran_mechanical_rpm` | 7.1 | `src/sounds.cyr:390` |
-| `src/audio.rs` | `MechanicalSound::with_load` | `kiran_mechanical_load` | 7.1 | `src/sounds.cyr:396` |
-| `src/audio.rs` | `MechanicalSound::with_volume` | `kiran_mechanical_volume` | 7.1 | `src/sounds.cyr:402` |
+| `src/audio.rs` | `MixBusVolumes` | `KiranMixBusVolumes` | 7.1 | `src/sounds.cyr:246` |
+| `src/audio.rs` | `MixBusVolumes::default` | `kiran_bus_init` | 7.1 | `src/sounds.cyr:253` |
+| `src/audio.rs` | `MixBusVolumes::new` | `kiran_bus_init` | 7.1 | `src/sounds.cyr:253` |
+| `src/audio.rs` | `MixBusVolumes::set` | `kiran_bus_set` | 7.1 | `src/sounds.cyr:274` |
+| `src/audio.rs` | `MixBusVolumes::get` | `kiran_bus_get` | 7.1 | `src/sounds.cyr:284` |
+| `src/audio.rs` | `MixBusVolumes::effective` | `kiran_bus_effective` | 7.1 | `src/sounds.cyr:291` |
+| `src/audio.rs` | `MixBusVolumes::mute` | `kiran_bus_mute` | 7.1 | `src/sounds.cyr:298` |
+| `src/audio.rs` | `SoundActionEvent` | `KiranSoundAction` | 7.1 | `src/sounds.cyr:535` |
+| `src/audio.rs` | `process_sound_triggers` | `kiran_sound_triggers` | 7.1 | `src/sounds.cyr:590` |
+| `src/audio.rs` | `EnvironmentSound` | `KiranEnvironmentSound` | 7.1 | `src/sounds.cyr:308` |
+| `src/audio.rs` | `EnvironmentSound::json` | `kiran_environment_to_json` | 7.1 | `src/sounds.cyr:710` |
+| `src/audio.rs` | `EnvironmentSoundKind` | `KiranEnvironmentKind` | 7.1 | `src/words.cyr:230` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | | 7.1 | `src/words.cyr:243` |
+| `src/audio.rs` | `EnvironmentSound::new` | `kiran_environment_init` | 7.1 | `src/sounds.cyr:320` |
+| `src/audio.rs` | `EnvironmentSound::with_intensity` | `kiran_environment_intensity` | 7.1 | `src/sounds.cyr:337` |
+| `src/audio.rs` | `EnvironmentSound::with_variation` | `kiran_environment_variation` | 7.1 | `src/sounds.cyr:343` |
+| `src/audio.rs` | `EnvironmentSound::with_volume` | `kiran_environment_volume` | 7.1 | `src/sounds.cyr:349` |
+| `src/audio.rs` | `MechanicalSound` | `KiranMechanicalSound` | 7.1 | `src/sounds.cyr:366` |
+| `src/audio.rs` | `MechanicalSound::json` | `kiran_mechanical_to_json` | 7.1 | `src/sounds.cyr:762` |
+| `src/audio.rs` | `MechanicalSoundKind` | `KiranMechanicalKind` | 7.1 | `src/words.cyr:259` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | | 7.1 | `src/words.cyr:270` |
+| `src/audio.rs` | `MechanicalSound::new` | `kiran_mechanical_init` | 7.1 | `src/sounds.cyr:377` |
+| `src/audio.rs` | `MechanicalSound::with_rpm` | `kiran_mechanical_rpm` | 7.1 | `src/sounds.cyr:392` |
+| `src/audio.rs` | `MechanicalSound::with_load` | `kiran_mechanical_load` | 7.1 | `src/sounds.cyr:398` |
+| `src/audio.rs` | `MechanicalSound::with_volume` | `kiran_mechanical_volume` | 7.1 | `src/sounds.cyr:404` |
 | `src/biology.rs` | `Physiology` | `KiranPhysiology` | 10.3 | `src/biology.cyr:31` |
 | `src/biology.rs` | `Physiology::json` | `KiranPhysiologyDef` | 10.3 | `src/biology.cyr:20` |
 | `src/biology.rs` | `PhysiologyGait` | `KiranGait` | 10.3 | `src/biology.cyr:12` |
@@ -1224,9 +1224,9 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/job.rs` | `JobPool` | `KiranJobs` | 3.2 | `src/jobs.cyr:16` |
 | `src/job.rs` | `JobPool::new` | `kiran_jobs_init` | 3.2 | `src/jobs.cyr:168` |
 | `src/job.rs` | `JobPool::auto` | `kiran_cores` | 3.2 | `src/jobs.cyr:60` |
-| `src/job.rs` | `JobPool::submit` | `kiran_jobs_submit` | 3.2 | `src/jobs.cyr:238` |
-| `src/job.rs` | `JobPool::scope` | `kiran_jobs_scope` | 3.2 | `src/jobs.cyr:347` |
-| `src/job.rs` | `JobPool::worker_count` | `kiran_jobs_threads` | 3.2 | `src/jobs.cyr:227` |
+| `src/job.rs` | `JobPool::submit` | `kiran_jobs_submit` | 3.2 | `src/jobs.cyr:245` |
+| `src/job.rs` | `JobPool::scope` | `kiran_jobs_scope` | 3.2 | `src/jobs.cyr:354` |
+| `src/job.rs` | `JobPool::worker_count` | `kiran_jobs_threads` | 3.2 | `src/jobs.cyr:234` |
 | `src/lore.rs` | `CultureProfile` | `KiranCultureProfile` | 10.4 | `src/lore.cyr:13` |
 | `src/lore.rs` | `CultureProfile::json` | `KiranCultureProfile` | 10.4 | `src/lore.cyr:13` |
 | `src/lore.rs` | `CultureProfile::new` | `kiran_culture_init` | 10.4 | `src/lore.cyr:33` |
@@ -1255,7 +1255,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/nav.rs` | `request_grid_path` | `kiran_nav_request_grid` | 6.4 | `src/nav.cyr:215` |
 | `src/net.rs` | `NodeId` | | 9.1 | `src/net.cyr:23` |
 | `src/net.rs` | `NetRole` | `KiranNetRole` | 9.1 | `src/net.cyr:29` |
-| `src/net.rs` | `NetRole::default` | `kiran_net_client` | 9.1 | `src/net.cyr:622` |
+| `src/net.rs` | `NetRole::default` | `kiran_net_client` | 9.1 | `src/net.cyr:634` |
 | `src/net.rs` | `NetRole::json` | `KIRAN_NET_ROLE_NAMES` | 9.1 | `src/net_text.cyr:22` |
 | `src/net.rs` | `NetOwner` | `KiranNetOwner` | 9.1 | `src/net.cyr:105` |
 | `src/net.rs` | `NetOwner::json` | `kiran_net_owner_drop` | 9.1 | `src/net.cyr:115` |
@@ -1274,22 +1274,22 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/net.rs` | `InputMessage` | `KiranInputMessage` | 9.1 | `src/net.cyr:74` |
 | `src/net.rs` | `InputMessage::json` | `kiran_net_body_to_json` | 9.1 | `src/net_text.cyr:109` |
 | `src/net.rs` | `NetState` | `KiranNetState` | 9.1 | `src/net.cyr:97` |
-| `src/net.rs` | `NetState::new` | `kiran_net_state_init` | 9.1 | `src/net.cyr:605` |
-| `src/net.rs` | `NetState::server` | `kiran_net_server` | 9.1 | `src/net.cyr:617` |
-| `src/net.rs` | `NetState::client` | `kiran_net_client` | 9.1 | `src/net.cyr:622` |
-| `src/net.rs` | `NetState::add_peer` | `kiran_net_add_peer` | 9.1 | `src/net.cyr:656` |
-| `src/net.rs` | `NetState::remove_peer` | `kiran_net_remove_peer` | 9.1 | `src/net.cyr:666` |
-| `src/net.rs` | `NetState::peer_count` | `kiran_net_peer_count` | 9.1 | `src/net.cyr:675` |
-| `src/net.rs` | `NetState::peers` | `kiran_net_peer` | 9.1 | `src/net.cyr:678` |
-| `src/net.rs` | `NetState::send` | `kiran_net_send` | 9.1 | `src/net.cyr:509` |
-| `src/net.rs` | `NetState::drain_outbox` | `kiran_net_drain_outbox` | 9.1 | `src/net.cyr:519` |
-| `src/net.rs` | `NetState::receive` | `kiran_net_receive` | 9.1 | `src/net.cyr:536` |
-| `src/net.rs` | `NetState::drain_inbox` | `kiran_net_drain_inbox` | 9.1 | `src/net.cyr:555` |
-| `src/net.rs` | `NetState::advance_tick` | `kiran_net_advance_tick` | 9.1 | `src/net.cyr:686` |
-| `src/net.rs` | `NetState::relay` | `kiran_net_relay` | 9.1 | `src/net.cyr:702` |
-| `src/net.rs` | `NetState::broadcast_via_relay` | `kiran_net_broadcast_via_relay` | 9.1 | `src/net.cyr:709` |
-| `src/net.rs` | `NetState::is_server` | `kiran_net_is_server` | 9.1 | `src/net.cyr:692` |
-| `src/net.rs` | `NetState::is_client` | `kiran_net_is_client` | 9.1 | `src/net.cyr:695` |
+| `src/net.rs` | `NetState::new` | `kiran_net_state_init` | 9.1 | `src/net.cyr:617` |
+| `src/net.rs` | `NetState::server` | `kiran_net_server` | 9.1 | `src/net.cyr:629` |
+| `src/net.rs` | `NetState::client` | `kiran_net_client` | 9.1 | `src/net.cyr:634` |
+| `src/net.rs` | `NetState::add_peer` | `kiran_net_add_peer` | 9.1 | `src/net.cyr:668` |
+| `src/net.rs` | `NetState::remove_peer` | `kiran_net_remove_peer` | 9.1 | `src/net.cyr:678` |
+| `src/net.rs` | `NetState::peer_count` | `kiran_net_peer_count` | 9.1 | `src/net.cyr:687` |
+| `src/net.rs` | `NetState::peers` | `kiran_net_peer` | 9.1 | `src/net.cyr:690` |
+| `src/net.rs` | `NetState::send` | `kiran_net_send` | 9.1 | `src/net.cyr:519` |
+| `src/net.rs` | `NetState::drain_outbox` | `kiran_net_drain_outbox` | 9.1 | `src/net.cyr:529` |
+| `src/net.rs` | `NetState::receive` | `kiran_net_receive` | 9.1 | `src/net.cyr:546` |
+| `src/net.rs` | `NetState::drain_inbox` | `kiran_net_drain_inbox` | 9.1 | `src/net.cyr:567` |
+| `src/net.rs` | `NetState::advance_tick` | `kiran_net_advance_tick` | 9.1 | `src/net.cyr:698` |
+| `src/net.rs` | `NetState::relay` | `kiran_net_relay` | 9.1 | `src/net.cyr:714` |
+| `src/net.rs` | `NetState::broadcast_via_relay` | `kiran_net_broadcast_via_relay` | 9.1 | `src/net.cyr:721` |
+| `src/net.rs` | `NetState::is_server` | `kiran_net_is_server` | 9.1 | `src/net.cyr:704` |
+| `src/net.rs` | `NetState::is_client` | `kiran_net_is_client` | 9.1 | `src/net.cyr:707` |
 | `src/net.rs` | `TaggedMessage` | `KiranTaggedMessage` | 9.1 | `src/net_channel.cyr:19` |
 | `src/net.rs` | `TaggedMessage::json` | `kiran_tagged_message_to_json` | 9.1 | `src/net_channel.cyr:253` |
 | `src/net.rs` | `ReliableChannel` | `KiranReliableChannel` | 9.1 | `src/net_channel.cyr:26` |
@@ -1495,7 +1495,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/reload.rs` | `ShaderReloader::poll_changes` | `kiran_shader_reloader_poll` | 4.3 | `src/reload.cyr:256` |
 | `src/reload.rs` | `ShaderReloader::poll_and_notify` | `kiran_shader_reloader_notify` | 4.3 | `src/reload.cyr:262` |
 | `src/reload.rs` | `ShaderReloader::watch_count` | `kiran_shader_reloader_count` | 4.3 | `src/reload.cyr:291` |
-| `src/reload.rs` | `apply_scene_diff` | `kiran_scene_update` | 4.3 | `src/scene_update.cyr:424` |
+| `src/reload.rs` | `apply_scene_diff` | `kiran_scene_update` | 4.3 | `src/scene_update.cyr:434` |
 | `src/render.rs` | `RenderConfig` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::json` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::default` | `kiran_render_config_init` | 5.2 | `src/render.cyr:17` |
@@ -1563,10 +1563,10 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `Transform::from_position` | `kiran_transform_move` | 4.1 | `src/transform.cyr:39` |
 | `src/scene.rs` | `Transform::with_rotation` | `kiran_transform_turn` | 4.1 | `src/transform.cyr:48` |
 | `src/scene.rs` | `Transform::with_scale` | `kiran_transform_size` | 4.1 | `src/transform.cyr:58` |
-| `src/scene.rs` | `Transform::matrix` | `kiran_transform_matrix` | 4.1 | `src/transform.cyr:291` |
+| `src/scene.rs` | `Transform::matrix` | `kiran_transform_matrix` | 4.1 | `src/transform.cyr:301` |
 | `src/scene.rs` | `GlobalTransform` | `KiranGlobalTransform` | 4.1 | `src/transform.cyr:22` |
 | `src/scene.rs` | `GlobalTransform::default` | `kiran_global_transform_init` | 4.1 | `src/transform.cyr:67` |
-| `src/scene.rs` | `propagate_transforms` | `kiran_propagate_transforms` | 4.1 | `src/transform.cyr:510` |
+| `src/scene.rs` | `propagate_transforms` | `kiran_propagate_transforms` | 4.1 | `src/transform.cyr:520` |
 | `src/scene.rs` | `Name` | `KiranName` | 4.2 | `src/parts.cyr:12` |
 | `src/scene.rs` | `LightComponent` | `KiranLight` | 4.2 | `src/parts.cyr:37` |
 | `src/scene.rs` | `Tags` | `KiranTags` | 4.2 | `src/parts.cyr:19` |
@@ -1576,42 +1576,42 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `Material::json` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
 | `src/scene.rs` | `Material::default` | `kiran_material_default` | 4.2 | `src/scene.cyr:115` |
 | `src/scene.rs` | `Material::to_material_uniforms` | `kiran_material_uniforms` | 8.1 | `src/soorat.cyr:185` |
-| `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:93` |
-| `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:136` |
-| `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:116` |
-| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:550` |
-| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:576` |
+| `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:128` |
+| `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:164` |
+| `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:152` |
+| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:552` |
+| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:578` |
 | `src/scene.rs` | `validate_scene` | `kiran_scene_check` | 4.2 | `src/scene_check.cyr:223` |
-| `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:212` |
-| `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:490` |
-| `src/scene.rs` | `spawn_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:490` |
-| `src/script.rs` | `Script` | `KiranScript` | 9.2 | `src/script.cyr:21` |
-| `src/script.rs` | `Script::json` | `kiran_script_to_json` | 9.2 | `src/script.cyr:365` |
-| `src/script.rs` | `Script::new` | `kiran_script_init` | 9.2 | `src/script.cyr:38` |
-| `src/script.rs` | `Script::disabled` | `kiran_script_disable` | 9.2 | `src/script.cyr:53` |
-| `src/script.rs` | `Script::with_state` | `kiran_script_set_state` | 9.2 | `src/script.cyr:59` |
-| `src/script.rs` | `ScriptMessage` | `KiranScriptMessage` | 9.2 | `src/script.cyr:73` |
-| `src/script.rs` | `ScriptMessage::json` | `kiran_script_message_to_json` | 9.2 | `src/script.cyr:409` |
-| `src/script.rs` | `ScriptMessage::new` | `kiran_script_message_init` | 9.2 | `src/script.cyr:84` |
-| `src/script.rs` | `ScriptMessage::from_entity` | `kiran_script_message_from` | 9.2 | `src/script.cyr:97` |
-| `src/script.rs` | `ScriptMessage::to_entity` | `kiran_script_message_to` | 9.2 | `src/script.cyr:102` |
-| `src/script.rs` | `ScriptConfig` | `KiranScriptConfig` | 9.2 | `src/script.cyr:163` |
-| `src/script.rs` | `ScriptConfig::json` | `kiran_script_config_to_json` | 9.2 | `src/script.cyr:463` |
-| `src/script.rs` | `ScriptConfig::default` | `kiran_script_config_init` | 9.2 | `src/script.cyr:167` |
-| `src/script.rs` | `ScriptEngine` | `KiranScriptEngine` | 9.2 | `src/script.cyr:201` |
-| `src/script.rs` | `ScriptEngine::new` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:228` |
-| `src/script.rs` | `ScriptEngine::wasm_available` | `kiran_wasm_available` | 9.2 | `src/script_run.cyr:143` |
-| `src/script.rs` | `ScriptEngine::exec_wasm` | `kiran_script_exec` | 9.2 | `src/script_run.cyr:270` |
-| `src/script.rs` | `ScriptEngine::send` | `kiran_script_send` | 9.2 | `src/script.cyr:299` |
-| `src/script.rs` | `ScriptEngine::drain_outbox` | `kiran_script_drain_outbox` | 9.2 | `src/script.cyr:309` |
-| `src/script.rs` | `ScriptEngine::drain_inbox` | `kiran_script_drain_inbox` | 9.2 | `src/script.cyr:321` |
-| `src/script.rs` | `ScriptEngine::exec_count` | `kiran_script_exec_count` | 9.2 | `src/script.cyr:334` |
-| `src/script.rs` | `ScriptEngine::begin_frame` | `kiran_script_begin_frame` | 9.2 | `src/script.cyr:338` |
-| `src/script.rs` | `ScriptEngine::config` | `kiran_script_engine_config` | 9.2 | `src/script.cyr:264` |
-| `src/script.rs` | `ScriptEngine::record_exec` | `kiran_script_record_exec` | 9.2 | `src/script.cyr:344` |
-| `src/script.rs` | `ScriptEngine::push_outbox` | `kiran_script_push_outbox` | 9.2 | `src/script.cyr:304` |
-| `src/script.rs` | `ScriptEngine::default` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:228` |
-| `src/script.rs` | `run_scripts` | `kiran_scripts_run` | 9.2 | `src/script_run.cyr:544` |
+| `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:214` |
+| `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:581` |
+| `src/scene.rs` | `spawn_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:581` |
+| `src/script.rs` | `Script` | `KiranScript` | 9.2 | `src/script.cyr:29` |
+| `src/script.rs` | `Script::json` | `kiran_script_to_json` | 9.2 | `src/script.cyr:464` |
+| `src/script.rs` | `Script::new` | `kiran_script_init` | 9.2 | `src/script.cyr:46` |
+| `src/script.rs` | `Script::disabled` | `kiran_script_disable` | 9.2 | `src/script.cyr:61` |
+| `src/script.rs` | `Script::with_state` | `kiran_script_set_state` | 9.2 | `src/script.cyr:67` |
+| `src/script.rs` | `ScriptMessage` | `KiranScriptMessage` | 9.2 | `src/script.cyr:81` |
+| `src/script.rs` | `ScriptMessage::json` | `kiran_script_message_to_json` | 9.2 | `src/script.cyr:508` |
+| `src/script.rs` | `ScriptMessage::new` | `kiran_script_message_init` | 9.2 | `src/script.cyr:92` |
+| `src/script.rs` | `ScriptMessage::from_entity` | `kiran_script_message_from` | 9.2 | `src/script.cyr:105` |
+| `src/script.rs` | `ScriptMessage::to_entity` | `kiran_script_message_to` | 9.2 | `src/script.cyr:110` |
+| `src/script.rs` | `ScriptConfig` | `KiranScriptConfig` | 9.2 | `src/script.cyr:188` |
+| `src/script.rs` | `ScriptConfig::json` | `kiran_script_config_to_json` | 9.2 | `src/script.cyr:562` |
+| `src/script.rs` | `ScriptConfig::default` | `kiran_script_config_init` | 9.2 | `src/script.cyr:192` |
+| `src/script.rs` | `ScriptEngine` | `KiranScriptEngine` | 9.2 | `src/script.cyr:227` |
+| `src/script.rs` | `ScriptEngine::new` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:254` |
+| `src/script.rs` | `ScriptEngine::wasm_available` | `kiran_wasm_available` | 9.2 | `src/script_run.cyr:157` |
+| `src/script.rs` | `ScriptEngine::exec_wasm` | `kiran_script_exec` | 9.2 | `src/script_run.cyr:347` |
+| `src/script.rs` | `ScriptEngine::send` | `kiran_script_send` | 9.2 | `src/script.cyr:386` |
+| `src/script.rs` | `ScriptEngine::drain_outbox` | `kiran_script_drain_outbox` | 9.2 | `src/script.cyr:406` |
+| `src/script.rs` | `ScriptEngine::drain_inbox` | `kiran_script_drain_inbox` | 9.2 | `src/script.cyr:418` |
+| `src/script.rs` | `ScriptEngine::exec_count` | `kiran_script_exec_count` | 9.2 | `src/script.cyr:431` |
+| `src/script.rs` | `ScriptEngine::begin_frame` | `kiran_script_begin_frame` | 9.2 | `src/script.cyr:435` |
+| `src/script.rs` | `ScriptEngine::config` | `kiran_script_engine_config` | 9.2 | `src/script.cyr:319` |
+| `src/script.rs` | `ScriptEngine::record_exec` | `kiran_script_record_exec` | 9.2 | `src/script.cyr:441` |
+| `src/script.rs` | `ScriptEngine::push_outbox` | `kiran_script_push_outbox` | 9.2 | `src/script.cyr:401` |
+| `src/script.rs` | `ScriptEngine::default` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:254` |
+| `src/script.rs` | `run_scripts` | `kiran_scripts_run` | 9.2 | `src/script_run.cyr:638` |
 | `src/state.rs` | `GameState` | `KiranState` | 2.3 | `src/states.cyr:13` |
 | `src/state.rs` | `GameState::name` | | 2.3 | `src/states.cyr:16` |
 | `src/state.rs` | `GameState::on_enter` | | 2.3 | `src/states.cyr:19` |
@@ -1629,24 +1629,24 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/state.rs` | `NamedState` | `KiranNamedState` | 2.3 | `src/states.cyr:30` |
 | `src/state.rs` | `NamedState::json` | `KiranNamedState` | 2.3 | `src/states.cyr:30` |
 | `src/voice.rs` | `VoiceSource` | `KiranVoiceSource` | 7.3 | `src/voices.cyr:28` |
-| `src/voice.rs` | `VoiceSource::json` | `kiran_voice_to_json` | 7.3 | `src/voices.cyr:316` |
+| `src/voice.rs` | `VoiceSource::json` | `kiran_voice_to_json` | 7.3 | `src/voices.cyr:330` |
 | `src/voice.rs` | `VoiceSource::new` | `kiran_voice_init` | 7.3 | `src/voices.cyr:48` |
 | `src/voice.rs` | `VoiceSource::with_rate` | `kiran_voice_rate` | 7.3 | `src/voices.cyr:76` |
 | `src/voice.rs` | `VoiceSource::with_pitch_shift` | `kiran_voice_pitch` | 7.3 | `src/voices.cyr:82` |
 | `src/voice.rs` | `VoiceSource::with_volume` | `kiran_voice_volume` | 7.3 | `src/voices.cyr:88` |
 | `src/voice.rs` | `VoiceSource::default` | `kiran_voice_init` | 7.3 | `src/voices.cyr:48` |
 | `src/voice.rs` | `CreatureVoiceSource` | `KiranCreatureVoiceSource` | 7.3 | `src/voices.cyr:99` |
-| `src/voice.rs` | `CreatureVoiceSource::json` | `kiran_creature_voice_to_json` | 7.3 | `src/voices.cyr:366` |
+| `src/voice.rs` | `CreatureVoiceSource::json` | `kiran_creature_voice_to_json` | 7.3 | `src/voices.cyr:380` |
 | `src/voice.rs` | `CreatureVoiceSource::new` | `kiran_creature_voice_init` | 7.3 | `src/voices.cyr:116` |
 | `src/voice.rs` | `CreatureVoiceSource::with_arousal` | `kiran_creature_voice_arousal` | 7.3 | `src/voices.cyr:134` |
 | `src/voice.rs` | `CreatureVoiceSource::with_fatigue` | `kiran_creature_voice_fatigue` | 7.3 | `src/voices.cyr:140` |
 | `src/voice.rs` | `CreatureVoiceSource::with_volume` | `kiran_creature_voice_volume` | 7.3 | `src/voices.cyr:146` |
 | `src/voice.rs` | `SpeechRequest` | `KiranSpeechRequest` | 7.3 | `src/voices.cyr:158` |
-| `src/voice.rs` | `SpeechRequest::new` | `kiran_speak` | 7.3 | `src/voices.cyr:185` |
+| `src/voice.rs` | `SpeechRequest::new` | `kiran_speak` | 7.3 | `src/voices.cyr:190` |
 | `src/voice.rs` | `VocalizeRequest` | `KiranVocalizeRequest` | 7.3 | `src/voices.cyr:171` |
-| `src/voice.rs` | `VocalizeRequest::new` | `kiran_vocalize` | 7.3 | `src/voices.cyr:207` |
-| `src/voice.rs` | `process_speech_requests` | `kiran_process_speech_requests` | 7.3 | `src/voices.cyr:249` |
-| `src/voice.rs` | `process_vocalize_requests` | `kiran_process_vocalize_requests` | 7.3 | `src/voices.cyr:285` |
+| `src/voice.rs` | `VocalizeRequest::new` | `kiran_vocalize` | 7.3 | `src/voices.cyr:214` |
+| `src/voice.rs` | `process_speech_requests` | `kiran_process_speech_requests` | 7.3 | `src/voices.cyr:261` |
+| `src/voice.rs` | `process_vocalize_requests` | `kiran_process_vocalize_requests` | 7.3 | `src/voices.cyr:298` |
 | `src/world.rs` | `KiranError` | `KiranErrorCode` | 1.1 | `src/error.cyr:14` |
 | `src/world.rs` | `Result` | `KiranErrorCode` | 1.1 | `src/error.cyr:14` |
 | `src/world.rs` | `Entity` | `kiran_entity` | 2.1 | `src/world.cyr:25` |
@@ -1665,25 +1665,25 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/world.rs` | `World` | `KiranWorld` | 2.1 | `src/world.cyr:150` |
 | `src/world.rs` | `World::default` | `kiran_world_new` | 2.1 | `src/world.cyr:178` |
 | `src/world.rs` | `World::new` | `kiran_world_new` | 2.1 | `src/world.cyr:178` |
-| `src/world.rs` | `World::spawn` | `kiran_spawn` | 2.1 | `src/world.cyr:205` |
-| `src/world.rs` | `World::despawn` | `kiran_despawn` | 2.1 | `src/world.cyr:209` |
-| `src/world.rs` | `World::is_alive` | `kiran_is_alive` | 2.1 | `src/world.cyr:220` |
-| `src/world.rs` | `World::insert_component` | `kiran_set` | 2.1 | `src/world.cyr:260` |
-| `src/world.rs` | `World::has_component` | `kiran_has` | 2.1 | `src/world.cyr:287` |
-| `src/world.rs` | `World::get_component` | `kiran_get` | 2.1 | `src/world.cyr:279` |
-| `src/world.rs` | `World::get_component_mut` | `kiran_get` | 2.1 | `src/world.cyr:279` |
-| `src/world.rs` | `World::remove_component` | `kiran_remove` | 2.1 | `src/world.cyr:305` |
-| `src/world.rs` | `World::insert_resource` | `kiran_set_resource` | 2.2 | `src/world.cyr:326` |
-| `src/world.rs` | `World::get_resource` | `kiran_resource` | 2.2 | `src/world.cyr:341` |
-| `src/world.rs` | `World::get_resource_mut` | `kiran_resource_mut` | 2.2 | `src/world.cyr:349` |
-| `src/world.rs` | `World::is_resource_changed` | `kiran_is_resource_changed` | 2.2 | `src/world.cyr:357` |
-| `src/world.rs` | `World::clear_resource_changed` | `kiran_resource_seen` | 2.2 | `src/world.cyr:366` |
-| `src/world.rs` | `World::increment_tick` | `kiran_world_step` | 2.1 | `src/world.cyr:231` |
-| `src/world.rs` | `World::tick` | `kiran_world_tick` | 2.1 | `src/world.cyr:238` |
-| `src/world.rs` | `World::entity_count` | `kiran_entity_count` | 2.1 | `src/world.cyr:226` |
-| `src/world.rs` | `World::query` | `kiran_query` | 2.1 | `src/world.cyr:404` |
-| `src/world.rs` | `World::query2` | `kiran_query_with` | 2.1 | `src/world.cyr:416` |
-| `src/world.rs` | `World::query3` | `kiran_query_with` | 2.1 | `src/world.cyr:416` |
+| `src/world.rs` | `World::spawn` | `kiran_spawn` | 2.1 | `src/world.cyr:215` |
+| `src/world.rs` | `World::despawn` | `kiran_despawn` | 2.1 | `src/world.cyr:219` |
+| `src/world.rs` | `World::is_alive` | `kiran_is_alive` | 2.1 | `src/world.cyr:230` |
+| `src/world.rs` | `World::insert_component` | `kiran_set` | 2.1 | `src/world.cyr:270` |
+| `src/world.rs` | `World::has_component` | `kiran_has` | 2.1 | `src/world.cyr:297` |
+| `src/world.rs` | `World::get_component` | `kiran_get` | 2.1 | `src/world.cyr:289` |
+| `src/world.rs` | `World::get_component_mut` | `kiran_get` | 2.1 | `src/world.cyr:289` |
+| `src/world.rs` | `World::remove_component` | `kiran_remove` | 2.1 | `src/world.cyr:315` |
+| `src/world.rs` | `World::insert_resource` | `kiran_set_resource` | 2.2 | `src/world.cyr:336` |
+| `src/world.rs` | `World::get_resource` | `kiran_resource` | 2.2 | `src/world.cyr:351` |
+| `src/world.rs` | `World::get_resource_mut` | `kiran_resource_mut` | 2.2 | `src/world.cyr:359` |
+| `src/world.rs` | `World::is_resource_changed` | `kiran_is_resource_changed` | 2.2 | `src/world.cyr:367` |
+| `src/world.rs` | `World::clear_resource_changed` | `kiran_resource_seen` | 2.2 | `src/world.cyr:376` |
+| `src/world.rs` | `World::increment_tick` | `kiran_world_step` | 2.1 | `src/world.cyr:241` |
+| `src/world.rs` | `World::tick` | `kiran_world_tick` | 2.1 | `src/world.cyr:248` |
+| `src/world.rs` | `World::entity_count` | `kiran_entity_count` | 2.1 | `src/world.cyr:236` |
+| `src/world.rs` | `World::query` | `kiran_query` | 2.1 | `src/world.cyr:414` |
+| `src/world.rs` | `World::query2` | `kiran_query_with` | 2.1 | `src/world.cyr:426` |
+| `src/world.rs` | `World::query3` | `kiran_query_with` | 2.1 | `src/world.cyr:426` |
 | `src/world.rs` | `Commands` | `KiranCommands` | 2.2 | `src/commands.cyr:103` |
 | `src/world.rs` | `Commands::default` | `kiran_commands_init` | 2.2 | `src/commands.cyr:129` |
 | `src/world.rs` | `Commands::new` | `kiran_commands_init` | 2.2 | `src/commands.cyr:129` |
@@ -1699,18 +1699,18 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/world.rs` | `ChangeTracker` | `KiranChanges` | 2.1 | `src/changes.cyr:9` |
 | `src/world.rs` | `ChangeTracker::default` | `kiran_changes_init` | 2.1 | `src/changes.cyr:32` |
 | `src/world.rs` | `ChangeTracker::new` | `kiran_changes_init` | 2.1 | `src/changes.cyr:32` |
-| `src/world.rs` | `ChangeTracker::mark_changed` | `kiran_mark_changed` | 2.1 | `src/changes.cyr:81` |
-| `src/world.rs` | `ChangeTracker::mark_added` | `kiran_mark_added` | 2.1 | `src/changes.cyr:88` |
-| `src/world.rs` | `ChangeTracker::is_changed` | `kiran_is_changed` | 2.1 | `src/changes.cyr:95` |
-| `src/world.rs` | `ChangeTracker::is_added` | `kiran_is_added` | 2.1 | `src/changes.cyr:104` |
-| `src/world.rs` | `ChangeTracker::clear_entity` | `kiran_changes_forget` | 2.1 | `src/changes.cyr:113` |
+| `src/world.rs` | `ChangeTracker::mark_changed` | `kiran_mark_changed` | 2.1 | `src/changes.cyr:83` |
+| `src/world.rs` | `ChangeTracker::mark_added` | `kiran_mark_added` | 2.1 | `src/changes.cyr:90` |
+| `src/world.rs` | `ChangeTracker::is_changed` | `kiran_is_changed` | 2.1 | `src/changes.cyr:97` |
+| `src/world.rs` | `ChangeTracker::is_added` | `kiran_is_added` | 2.1 | `src/changes.cyr:106` |
+| `src/world.rs` | `ChangeTracker::clear_entity` | `kiran_changes_forget` | 2.1 | `src/changes.cyr:115` |
 | `src/world.rs` | `SystemStage` | `KiranSystemStage` | 2.3 | `src/scheduler.cyr:14` |
 | `src/world.rs` | `System` | `KiranSystem` | 2.3 | `src/scheduler.cyr:29` |
 | `src/world.rs` | `System::run` | | 2.3 | `src/scheduler.cyr:38` |
 | `src/world.rs` | `System::stage` | | 2.3 | `src/scheduler.cyr:35` |
 | `src/world.rs` | `System::name` | | 2.3 | `src/scheduler.cyr:32` |
-| `src/world.rs` | `System::after` | `kiran_scheduler_after` | 2.3 | `src/scheduler.cyr:192` |
-| `src/world.rs` | `System::before` | `kiran_scheduler_before` | 2.3 | `src/scheduler.cyr:198` |
+| `src/world.rs` | `System::after` | `kiran_scheduler_after` | 2.3 | `src/scheduler.cyr:193` |
+| `src/world.rs` | `System::before` | `kiran_scheduler_before` | 2.3 | `src/scheduler.cyr:199` |
 | `src/world.rs` | `insert_bundle` | `kiran_bundle_apply` | 2.2 | `src/commands.cyr:78` |
 | `src/world.rs` | `Bundle` | `KiranBundle` | 2.2 | `src/commands.cyr:12` |
 | `src/world.rs` | `Bundle::new` | `kiran_bundle_init` | 2.2 | `src/commands.cyr:34` |
@@ -1720,12 +1720,12 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/world.rs` | `Scheduler` | `KiranScheduler` | 2.3 | `src/scheduler.cyr:69` |
 | `src/world.rs` | `Scheduler::default` | `kiran_scheduler_init` | 2.3 | `src/scheduler.cyr:95` |
 | `src/world.rs` | `Scheduler::new` | `kiran_scheduler_init` | 2.3 | `src/scheduler.cyr:95` |
-| `src/world.rs` | `Scheduler::add_system` | `kiran_scheduler_add` | 2.3 | `src/scheduler.cyr:151` |
-| `src/world.rs` | `Scheduler::run` | `kiran_scheduler_run` | 2.3 | `src/scheduler.cyr:350` |
-| `src/world.rs` | `Scheduler::system_count` | `kiran_scheduler_count` | 2.3 | `src/scheduler.cyr:367` |
-| `src/world.rs` | `Scheduler::system_names` | `kiran_scheduler_name` | 2.3 | `src/scheduler.cyr:372` |
+| `src/world.rs` | `Scheduler::add_system` | `kiran_scheduler_add` | 2.3 | `src/scheduler.cyr:152` |
+| `src/world.rs` | `Scheduler::run` | `kiran_scheduler_run` | 2.3 | `src/scheduler.cyr:351` |
+| `src/world.rs` | `Scheduler::system_count` | `kiran_scheduler_count` | 2.3 | `src/scheduler.cyr:371` |
+| `src/world.rs` | `Scheduler::system_names` | `kiran_scheduler_name` | 2.3 | `src/scheduler.cyr:377` |
 | `src/world.rs` | `FnSystem` | `KiranFnSystem` | 2.3 | `src/scheduler.cyr:44` |
-| `src/world.rs` | `FnSystem::new` | `kiran_scheduler_add_fn` | 2.3 | `src/scheduler.cyr:160` |
+| `src/world.rs` | `FnSystem::new` | `kiran_scheduler_add_fn` | 2.3 | `src/scheduler.cyr:161` |
 | `src/world.rs` | `GameClock` | `KiranClock` | 2.4 | `src/clock.cyr:16` |
 | `src/world.rs` | `GameClock::default` | `kiran_clock_init` | 2.4 | `src/clock.cyr:43` |
 | `src/world.rs` | `GameClock::with_timestep` | `kiran_clock_set_timestep` | 2.4 | `src/clock.cyr:83` |

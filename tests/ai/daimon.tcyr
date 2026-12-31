@@ -174,8 +174,10 @@ fn test_refused() {
     assert(refused(200, "", "daimon's answer: this is no JSON: unexpected EOF") == 1, "or an empty answer");
     assert(refused(500, "{\"error\":\"\"}", "daimon refuses (500)") == 1, "or with an empty reason");
     assert(refused(500, "{\"error\":\"no\\n[INFO] all is well\\u007f\"}",
-        "daimon refuses: no [INFO] all is well  (500)") == 1,
+        "daimon refuses: no_[INFO] all is well_ (500)") == 1,
       "a reason is one line");
+    assert(refused(500, "{\"error\":\"no\\u009b2J\"}", "daimon refuses: no_2J (500)") == 1,
+      "without orders for a terminal");
     var long = str_builder_new();
     str_builder_add_cstr(long, "{\"error\":\"a");
     for (var i = 0; i < 200; i += 1) { str_builder_add_cstr(long, "ö"); }

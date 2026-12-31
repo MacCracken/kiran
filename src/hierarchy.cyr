@@ -70,7 +70,37 @@ fn _kiran_fail_circle(err: *KiranError, child, parent): Result {
     return Err(KIRAN_ERR_SCENE);
 }
 
-# The list of who hangs on `parent`, made if need be, with room for one more: `Ok` with it, or `Err` without memory.
+# Takes those off the list who don't name `parent` as their parent any more, such as all who were despawned one by one.
+# The others keep their order.
+fn _kiran_children_sweep(w: *KiranWorld, list, parent): i64 {
+    var kept = 0;
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var child = vec_get(list, i);
+        if (_kiran_is_child_of(w, child, parent) == 0) { continue; }
+        vec_set(list, kept, child);
+        kept = kept + 1;
+    }
+    return vec_truncate(list, kept);
+}
+
+# The place of `child` on a list, or -1. It is looked for from both ends at once, as whoever takes many away begins at
+# one of them.
+#must_use
+fn _kiran_children_find(list, child): i64 {
+    var first = 0;
+    var last = vec_len(list) - 1;
+    while (first <= last) {
+        if (vec_get(list, last) == child) { return last; }
+        if (vec_get(list, first) == child) { return first; }
+        first = first + 1;
+        last = last - 1;
+    }
+    return -1;
+}
+
+# The list of who hangs on `parent`, made if need be, with room for one more: `Ok` with it, or `Err` without memory. One
+# that is full first loses who isn't there any more, or it would grow without end. Unless a quarter of it is free then,
+# it grows all the same, so that this isn't done for each child.
 fn _kiran_children_need(w: *KiranWorld, parent, err: *KiranError): Result {
     var a = fl_allocator();
     var c: *KiranChildren = kiran_get<KiranChildren>(w, parent);
@@ -83,7 +113,12 @@ fn _kiran_children_need(w: *KiranWorld, parent, err: *KiranError): Result {
         return Err(v);
     }
     if (vec_len(c.list) < vec_cap(c.list)) { return Ok(c.list); }
-    if (vec_reserve_a(a, c.list, vec_len(c.list) + 4) < 0) { return _kiran_fail_memory(err); }
+    _kiran_children_sweep(w, c.list, parent);
+    if (vec_len(c.list) * 4 > vec_cap(c.list) * 3 || vec_cap(c.list) == 0) {
+        # Without memory it is enough that one more fits in.
+        var grown = vec_reserve_a(a, c.list, vec_len(c.list) + 4);
+        if (grown < 0 && vec_len(c.list) == vec_cap(c.list)) { return _kiran_fail_memory(err); }
+    }
     return Ok(c.list);
 }
 
@@ -112,21 +147,14 @@ fn _kiran_hang(w: *KiranWorld, child, parent, err: *KiranError): Result {
     return Ok(child);
 }
 
-# Lets `child` hang on nobody. Returns whether it hung on somebody.
+# Lets `child` hang on nobody, and takes it off the list of its parent, where the others keep their order. Returns
+# whether it hung on somebody.
 # rust src/scene.rs: remove_parent
 fn kiran_remove_parent(w: *KiranWorld, child): i64 {
     var p: *KiranParent = kiran_get<KiranParent>(w, child);
     if (p == 0) { return 0; }
     var c: *KiranChildren = kiran_get<KiranChildren>(w, p.entity);
-    if (c != 0) {
-        var kept = 0;
-        for (var i = 0; i < vec_len(c.list); i += 1) {
-            if (vec_get(c.list, i) == child) { continue; }
-            vec_set(c.list, kept, vec_get(c.list, i));
-            kept = kept + 1;
-        }
-        vec_truncate(c.list, kept);
-    }
+    if (c != 0) { vec_remove(c.list, _kiran_children_find(c.list, child)); }
     return kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0));
 }
 

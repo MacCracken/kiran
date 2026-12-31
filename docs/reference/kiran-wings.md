@@ -31,10 +31,10 @@ behind counts like air from the front, and what goes along the wing doesn't coun
 
 ```cyrius
 # The air of a world, a resource: `wind` is how fast it goes, in m/s along the axes of the world. `air` says that for a
-# place, in the place of `wind`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates. `wings`
-# and `bodies` are what a step works with: a KiranWingThere for each wing, and a KiranWingBody for each body that
-# carries some.
-struct KiranWings { wind: f64[3]; air; wings: KiranStore; bodies: KiranStore; }
+# place, in the place of `wind`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates. `many`
+# is told before it is asked for all wings, and after that: `fn(world, on)`, or 0. `wings` and `bodies` are what a step
+# works with: a KiranWingThere for each wing, and a KiranWingBody for each body that carries some.
+struct KiranWings { wind: f64[3]; air; many; wings: KiranStore; bodies: KiranStore; }
 
 # The force of the air on a wing that moves through it by `forward` to its front and by `rises` above itself, both in
 # m/s: how much of it goes to its front, into out[0], and how much above, into out[1], in N. The air has this density in

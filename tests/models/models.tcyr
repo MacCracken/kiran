@@ -271,6 +271,88 @@ fn test_limit() {
     kiran_model_unload(m);
 }
 
+# Whether the last file was refused with just this.
+fn said(t, v, why: cstring): i64 {
+    var all = str_builder_new();
+    str_builder_add_cstr(all, "a.glb: this is no model that can be read: ");
+    str_builder_add_cstr(all, why);
+    var same = str_eq_cstr(str_builder_build(all), kiran_error_text(err));
+    if (t == Err && v == KIRAN_ERR_FILE && same == 1) { return 1; }
+    fmt_int(v);
+    print(" ", 1);
+    println(kiran_error_text(err));
+    return 0;
+}
+# A file that wants more than a model may have is a file that can't be read, wherever that turns out: there is memory.
+fn test_room() {
+    test_group("what a model may take");
+    bones_data();
+    var right = read(BONES);
+    var used = KIRAN_MODEL_MOST - model.limit[6];
+    bones_data();
+    var n = glb(BONES);
+    var wrong = 0;
+    for (var most = 0; most < used; most += 53) {
+        var t, v = _kiran_model_read(&glb_bytes, n, str_from("a.glb"), most, err);
+        wrong = wrong + (said(t, v, "there is no room for it beside the other models") == 0);
+    }
+    assert(right == 1 && used > 3096 && wrong == 0, "as much as others have left");
+    var t, v = _kiran_model_read(&glb_bytes, n, str_from("a.glb"), used, err);
+    assert(t == Ok, "and no more than it needs");
+    kiran_model_unload(_kiran_model_file(v));
+    # 273 MB of corners that are all the same, in a few bytes.
+    var few = "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":"
+        + "[{\"attributes\":{\"POSITION\":0}}]}],\"accessors\":[{\"componentType\":5126,\"count\":5700000,"
+        + "\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[0,0,0]}]}";
+    t, v = kiran_model_read(few, strlen(few), str_from("a.glb"), err);
+    assert(said(t, v, "it takes too much memory") == 1, "or the 256 MB that there are at most");
+    # An empty model with very much air in it.
+    var bare = "{\"asset\":{\"version\":\"2.0\"}}";
+    var text = fl_alloc(KIRAN_MODEL_JSON_MOST + 1);
+    memset(text, 32, KIRAN_MODEL_JSON_MOST + 1);
+    memcpy(text, bare, strlen(bare));
+    t, v = kiran_model_read(text, KIRAN_MODEL_JSON_MOST, str_from("a.glb"), err);
+    assert(t == Ok, "32 MB of JSON are read");
+    kiran_model_unload(_kiran_model_file(v));
+    t, v = kiran_model_read(text, KIRAN_MODEL_JSON_MOST + 1, str_from("a.glb"), err);
+    assert(said(t, v, "it has more than 32 MB of JSON") == 1, "and a byte more isn't");
+    fl_free(text);
+}
+# A shape that is in many places is measured once: 20,000 times 300,000 corners would take minutes.
+fn test_many() {
+    test_group("one shape in many places");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[");
+    again(sb, "{\"mesh\":0}", 20000, 0);
+    str_builder_add_cstr(sb, "],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"accessors\":["
+      + "{\"componentType\":5126,\"count\":300000,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[0,0,0]}]}");
+    var text = str_builder_build(sb);
+    var t, v = kiran_model_read(str_data(text), str_len(text), str_from("a.glb"), err);
+    var m: *KiranModelFile = _kiran_model_file(v);
+    assert(t == Ok && m.piece_count == 20000 && kiran_model_piece(m, 19999).vertex_count == 300000, "20,000");
+    kiran_model_unload(m);
+    # Three of them, of which bones bend the second and the third.
+    bones_data();
+    var right = read(with(with(BONES, "\"nodes\":[0,3]", "\"nodes\":[4,0,3,5]"), "\"translation\":[50,50,50]}",
+        "\"translation\":[50,50,50]},{\"mesh\":0,\"translation\":[3,0,0]},{\"mesh\":0,\"skin\":0}"));
+    if (right == 0) { println(kiran_error_text(err)); }
+    var bent = 0;
+    var wrong = 0;
+    var box = 0;
+    for (var i = 0; i < 3 && right == 1; i += 1) {
+        var p: *KiranPiece = kiran_model_piece(model, i);
+        wrong = wrong + (p.low[0] != 0.0 || p.high[0] != 1.0 || p.high[1] != 1.0 || p.high[2] != 0.0);
+        if (p.skin < 0) {
+            wrong = wrong + (p.reaches != 0);
+            continue;
+        }
+        bent = bent + 1;
+        wrong = wrong + (p.reaches == 0 || (box != 0 && box != p.reaches));
+        box = p.reaches;
+    }
+    assert(right == 1 && model.piece_count == 3 && bent == 2 && wrong == 0, "each as large as the first");
+}
+
 # Without memory there is no model, and nothing is left behind.
 fn test_memory() {
     test_group("without memory");
@@ -306,6 +388,8 @@ fn main(): i64 {
     test_wrong();
     test_shapes();
     test_limit();
+    test_room();
+    test_many();
     test_memory();
     return assert_summary();
 }

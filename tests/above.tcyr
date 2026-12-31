@@ -1,0 +1,193 @@
+# above.tcyr — where many entities are that hang on others: by those above them that are kept meanwhile, it is the same
+# as by the whole way up of each, which the oracle holds to the exact values (`physics.scene_body`).
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var chance = 0;                                            # a generator of hisab's
+
+# A whole number from 0 to below n.
+fn some(n): i64 { return pcg32_next(chance) % n; }
+# One of these numbers, or one in between.
+fn number(): f32 {
+    match some(5) {
+        0 => { return 0.0; }
+        1 => { return 0.1; }
+        2 => { return -3.0; }
+        _ => { }
+    }
+    return f32_from(f64_from(some(20001) - 10000) / 1000.0);
+}
+# A new world.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    return t == Ok;
+}
+# A new entity somewhere, or without a place when `placed` is 0.
+fn made(placed): i64 {
+    var t, e = kiran_spawn(world, err);
+    if (placed == 0) { return e; }
+    var one: KiranTransform;
+    kiran_transform_init(&one);
+    one.position.x = number();
+    one.position.y = number();
+    one.position.z = number();
+    if (some(2) == 1) {
+        one.rotation.x = number();
+        one.rotation.y = number();
+        one.rotation.w = number();
+        one.scale.x = number();
+        one.scale.z = number();
+    }
+    var u, v = kiran_set(world, e, &one, err);
+    return e;
+}
+# Lets one hang on another, also round in a circle.
+fn hang(child, parent): i64 {
+    var p = KiranParent { parent };
+    var t, v = kiran_set(world, child, &p, err);
+    return t == Ok;
+}
+# Whether an entity is in the same place by `all` as by the whole way up, and is turned as there.
+fn same(all: *KiranAboves, e): i64 {
+    var at: f64[9];
+    var right: f64[9];
+    var also: f64[9];
+    var other: f64[9];
+    memset(&at, 0, 72);
+    memset(&right, 0, 72);
+    memset(&also, 0, 72);
+    memset(&other, 0, 72);
+    if (_kiran_where(world, 0, e, &at, &right) != _kiran_where(world, all, e, &also, &other)) { return 0; }
+    # What is written into a file, or heard, is these numbers rounded to an f64.
+    for (var k = 0; k < 3; k += 1) {
+        if (_kiran_wide_f64(_kiran_wides_at(&at, k)) != _kiran_wide_f64(_kiran_wides_at(&also, k))) { return 0; }
+        if (_kiran_wide_f64(_kiran_wides_at(&right, k)) != _kiran_wide_f64(_kiran_wides_at(&other, k))) { return 0; }
+    }
+    return 1;
+}
+
+# Random trees, with who has no place, who is gone and who goes round.
+fn test_trees() {
+    test_group("trees");
+    var right = 1;
+    var placed = 0;
+    for (var round = 0; round < 60 && right == 1; round += 1) {
+        anew();
+        var list = vec_new();
+        for (var i = 0; i < 40; i += 1) {
+            vec_push(list, made(some(6) > 0));
+            if (i > 0 && some(8) > 0) { hang(vec_get(list, i), vec_get(list, i - 1 - some(i) / 4)); }
+        }
+        for (var i = 0; i < round % 4; i += 1) { var t, v = kiran_despawn(world, vec_get(list, some(40)), err); }
+        if (round % 3 == 0) { hang(vec_get(list, some(20)), vec_get(list, 20 + some(20))); }
+        var all = KiranAboves { 0, 0 };
+        # In any order, and some of them twice.
+        for (var i = 0; i < 60; i += 1) {
+            var e = vec_get(list, some(40));
+            if (kiran_is_alive(world, e) == 0) { continue; }
+            right = right & same(&all, e);
+            var at: f64[9];
+            placed = placed + _kiran_where(world, &all, e, &at, 0);
+        }
+        _kiran_aboves_free(&all);
+        right = right & (all.last == 0 && all.by_entity == 0);
+        vec_free_a(default_alloc(), list);
+    }
+    assert(right == 1, "everybody is where the whole way up says");
+    assert(placed > 1000, "and most of them somewhere");
+}
+
+# Those who go round have no place, however many hang there.
+fn test_circles() {
+    test_group("circles");
+    anew();
+    var a = made(1);
+    var b = made(1);
+    var c = made(1);
+    var d = made(1);
+    hang(a, b);
+    hang(b, c);
+    hang(c, a);
+    hang(d, a);
+    var all = KiranAboves { 0, 0 };
+    var at: f64[9];
+    assert(_kiran_where(world, &all, d, &at, 0) == 0, "who hangs on one of them");
+    assert(_kiran_where(world, &all, a, &at, 0) == 0 && _kiran_where(world, &all, c, &at, 0) == 0,
+      "and they themselves");
+    hang(b, b);
+    _kiran_aboves_free(&all);
+    assert(_kiran_where(world, &all, b, &at, 0) == 0, "nor has one that hangs on itself");
+    _kiran_aboves_free(&all);
+    kiran_despawn(world, b, err);
+    assert(_kiran_where(world, &all, d, &at, 0) == 1, "but when one is gone they have");
+    _kiran_aboves_free(&all);
+}
+
+# A chain so long that nobody could go up for each of them: that would be 18 million steps of 30 µs.
+fn test_long() {
+    test_group("a long chain");
+    anew();
+    var list = vec_new();
+    var one: KiranTransform;
+    kiran_transform_init(&one);
+    one.position.x = 1.0;
+    for (var i = 0; i < 6000; i += 1) {
+        var t, e = kiran_spawn(world, err);
+        var u, v = kiran_set(world, e, &one, err);
+        if (i > 0) { hang(e, vec_get(list, i - 1)); }
+        vec_push(list, e);
+    }
+    var all = KiranAboves { 0, 0 };
+    var right = 1;
+    var at: f64[9];
+    for (var i = 5999; i >= 0; i -= 1) {
+        if (_kiran_where(world, &all, vec_get(list, i), &at, 0) == 0) { right = 0; }
+        if (at[0] != f64_from(i + 1)) { right = 0; }
+    }
+    assert(right == 1, "each is one further");
+    _kiran_aboves_free(&all);
+    vec_free_a(default_alloc(), list);
+}
+
+# Without memory it is as before, and nothing is lost.
+fn test_refused() {
+    test_group("without memory");
+    anew();
+    var list = vec_new();
+    for (var i = 0; i < 12; i += 1) {
+        vec_push(list, made(1));
+        if (i > 0) { hang(vec_get(list, i), vec_get(list, i - 1)); }
+    }
+    var live = fl_live_count();
+    var right = 1;
+    for (var n = 0; n < 24; n += 1) {
+        var all = KiranAboves { 0, 0 };
+        fl_fail_after(n);
+        for (var i = 11; i >= 0; i -= 1) { right = right & same(&all, vec_get(list, i)); }
+        fl_fail_after(-1);
+        right = right & same(&all, vec_get(list, 11));
+        _kiran_aboves_free(&all);
+    }
+    assert(right == 1, "everybody is where they are");
+    assert_eq(fl_live_count(), live, "and all of it is given back");
+    vec_free_a(default_alloc(), list);
+}
+
+# Calls all of them.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    chance = pcg32_new(2027);
+    test_trees();
+    test_circles();
+    test_long();
+    test_refused();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

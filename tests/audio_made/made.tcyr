@@ -194,6 +194,43 @@ fn test_once() {
     assert(blocks > 50 && blocks < 400, "and rolls");
 }
 
+# How many of what is heard once are playing.
+fn playing(): i64 {
+    var n = 0;
+    for (var i = 0; i < vec_len(audio.tails); i += 1) { n = n + _kiran_voice(vec_get(audio.tails, i)).once; }
+    return n;
+}
+# More of those than can be heard at once.
+fn test_crowd() {
+    test_group("too many at once");
+    new_world();
+    # Ten thunders in every block, each of which rolls for seconds.
+    var first = 0;
+    var third = 0;
+    var right = 1;
+    for (var i = 1; i <= 20; i += 1) {
+        for (var k = 0; k < 10; k += 1) { weather(KIRAN_SOUND_THUNDER, 0, 0.5); }
+        go(1024);
+        if (i == 1) {
+            first = vec_get(audio.tails, 0);
+            third = vec_get(audio.tails, 2);
+        }
+        if (i == 12) { right = right & (playing() == 120) & (vec_get(audio.tails, 0) == first); }
+        if (i == 13) { right = right & (vec_find(audio.tails, first) < 0) & (vec_get(audio.tails, 0) == third); }
+        if (i > 12) { right = right & (playing() == 128) & (vec_len(audio.tails) == 128); }
+    }
+    assert(right == 1 && KIRAN_SOUNDS_ONCE == 128, "what began first ends for what begins now");
+    # A hundred and fifty in one block.
+    new_world();
+    for (var i = 0; i < 150; i += 1) { weather(KIRAN_SOUND_IMPACT, 2, 1.0); }
+    assert(go(1024) == 128 && playing() == 128, "also within one block");
+    right = 1;
+    for (var i = 0; i < 128; i += 1) {
+        right = right & (kiran_entity_index(_kiran_voice(vec_get(audio.tails, i)).entity) == 22 + i);
+    }
+    assert(right == 1, "of which the last ones are heard");
+}
+
 # Several in one world.
 fn test_many() {
     test_group("many at once");
@@ -340,6 +377,7 @@ fn main() {
     test_kinds();
     test_strength();
     test_once();
+    test_crowd();
     test_many();
     test_thunder();
     test_vary();

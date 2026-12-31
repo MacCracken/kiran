@@ -40,14 +40,20 @@ fn _kiran_path_goes_up(p, n): i64 {
 }
 
 # Whether the path names another machine, or a device: `\\server\share` on Windows, where two slashes in front mean
-# that. Whoever opens such a path connects to that machine, and tells it who they are. On Linux it is a path like
-# others.
+# that, and `\??\UNC\server\share`, by which Windows means the same. Whoever opens such a path connects to that
+# machine, and tells it who they are. On Linux it is a path like others.
 #must_use
 fn _kiran_path_is_far(p, n): i64 {
     #ifdef CYRIUS_TARGET_WIN
     if (n > 1 && _kiran_is_slash(load8(p)) == 1 && _kiran_is_slash(load8(p + 1)) == 1) { return 1; }
+    # No file can be called `??`.
+    var at = _kiran_path_root(p, n);
+    if (n - at < 2 || load8(p + at) != 63 || load8(p + at + 1) != 63) { return 0; }
+    return n - at == 2 || _kiran_is_slash(load8(p + at + 2)) == 1;
     #endif
+    #ifndef CYRIUS_TARGET_WIN
     return 0;
+    #endif
 }
 
 #ifndef CYRIUS_TARGET_WIN
@@ -156,8 +162,8 @@ fn _kiran_path_inside(p, n, folder, err: *KiranError): Result {
 # to lie in there. A file that isn't there yet is judged by the folder above it. Where that can't be told, the answer
 # is no.
 #
-# On Windows a path that begins with two slashes, and so with the name of another machine, is refused without asking
-# that one anything, even when the working directory lies there.
+# On Windows a path that begins with two slashes, or with `\??\`, and so may name another machine, is refused without
+# asking that one anything, even when the working directory lies there.
 #
 # This is so at the moment of the call: ask again before reading.
 # rust src/asset.rs: validate_asset_path

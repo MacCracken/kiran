@@ -10,6 +10,8 @@ struct Bag { id; }                                         # owns something: giv
 struct Liar { a; b; }                                      # says that it is a Health
 struct Copycat { hp; }                                     # the same, and is as large as one
 struct Nameless { a; }
+struct Turret { barrel; id; }                              # takes another entity along when it goes
+struct Looker { at; id; }                                  # looks at another one then, and tries to give it something
 
 var dropped: i64[64];                                      # how often each bag was given back
 var err = 0;                                               # a KiranError
@@ -18,6 +20,40 @@ var err = 0;                                               # a KiranError
 fn bag_drop(b: *Bag): i64 {
     dropped[b.id] = dropped[b.id] + 1;
     return 0;
+}
+
+var ending = 0;                                            # the world that Turret and Looker look at
+var refused = 0;                                           # how often one was not taken, and with this code
+var refusal = 0;
+
+# A turret goes, and its barrel with it.
+fn turret_drop(t: *Turret): i64 {
+    dropped[t.id] = dropped[t.id] + 1;
+    var r, v = kiran_despawn(ending, t.barrel, 0);
+    return r == Ok;
+}
+# Looks at the health of another one when it goes: it is counted if that is 7. Then it wants to give it a bag.
+fn looker_drop(l: *Looker): i64 {
+    if (hp(ending, l.at) == 7) { dropped[l.id] = dropped[l.id] + 1; }
+    var b = Bag { 60 };
+    var t, v = kiran_set(ending, l.at, &b, 0);
+    if (t == Err) {
+        refused = refused + 1;
+        refusal = v;
+    }
+    return 0;
+}
+impl KiranComponent for Turret {
+    # Its name.
+    fn component_name(self): cstring { return "Turret"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &turret_drop; }
+}
+impl KiranComponent for Looker {
+    # Its name.
+    fn component_name(self): cstring { return "Looker"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &looker_drop; }
 }
 
 # Health is a component.
@@ -343,6 +379,13 @@ fn test_changes() {
     assert_eq(kiran_changes_init(c), 1, "a place for marks");
     var e = kiran_entity(0, 0);
     assert(kiran_is_changed<Health>(c, e, 0) == 0 && kiran_is_added<Health>(c, e, -1) == 0, "nothing yet");
+    # Such as the entity of a query that has ended.
+    var u, code = kiran_mark_changed<Health>(c, KIRAN_ENTITY_NONE, 5, err);
+    assert(u == Err && code == KIRAN_ERR_ENTITY_NOT_FOUND, "nobody can't be marked");
+    u, code = kiran_mark_added<Health>(c, KIRAN_ENTITY_NONE, 5, err);
+    var k: *KiranStores = _kiran_changes_marks(c);
+    assert(u == Err && code == KIRAN_ERR_ENTITY_NOT_FOUND && vec_len(k.list) == 0, "nor takes any memory");
+    assert(kiran_is_changed<Health>(c, KIRAN_ENTITY_NONE, 0) == 0, "and hasn't changed");
     var r, v = kiran_mark_changed<Health>(c, e, 5, err);
     assert(r == Ok && kiran_is_changed<Health>(c, e, 4) == 1, "changed in step 5 is after 4");
     assert(kiran_is_changed<Health>(c, e, 5) == 0 && kiran_is_changed<Health>(c, e, 6) == 0, "and not after 5");
@@ -375,6 +418,54 @@ fn test_changes() {
     r, v = kiran_mark_changed<Health>(kiran_resource<KiranChanges>(w), e, 3, err);
     assert_eq(kiran_is_changed<Health>(kiran_resource<KiranChanges>(w), e, 2), 1, "and are marked there");
     kiran_world_free(w);
+    return 0;
+}
+
+# What a value does when it goes, while a world goes on and when all of it goes.
+fn test_last_words() {
+    test_group("what goes takes others along");
+    memset(&dropped, 0, 512);
+    fl_poison_enable();                                    # what was given back is not as it was then
+    var live = fl_live_count();
+    var w: *KiranWorld = world();
+    ending = w;
+    # The stores are made in this order: what is looked for goes before who looks, and the other way round.
+    var tank = spawn(w);
+    var barrel = spawn(w);
+    var watched = spawn(w);
+    heal(w, watched, 7);
+    give(w, barrel, 1);
+    var turret = Turret { barrel, 2 };
+    var t, v = kiran_set(w, tank, &turret, err);
+    t, v = kiran_despawn(w, tank, err);
+    assert(t == Ok && kiran_is_alive(w, barrel) == 0 && dropped[1] == 1 && dropped[2] == 1, "one of two");
+    for (var i = 0; i < 10; i += 1) {
+        tank = spawn(w);
+        barrel = spawn(w);
+        give(w, barrel, 10 + i);
+        turret.barrel = barrel;
+        turret.id = 20 + i;
+        t, v = kiran_set(w, tank, &turret, err);
+        # Half of them take a turret along that takes a barrel along.
+        if (i % 2 == 1) {
+            var second = Turret { tank, 30 + i };
+            t, v = kiran_set(w, spawn(w), &second, err);
+        }
+        var looker = Looker { watched, 40 + i };
+        t, v = kiran_set(w, barrel, &looker, err);
+    }
+    refused = 0;
+    kiran_world_free(w);
+    var once = 1;
+    for (var i = 0; i < 10; i += 1) {
+        once = once & (dropped[10 + i] == 1) & (dropped[20 + i] == 1) & (dropped[30 + i] == i % 2);
+        once = once & (dropped[40 + i] == 1);
+    }
+    assert(once == 1, "all that a world has goes once, and finds the rest of it until then");
+    assert(refused == 10 && refusal == KIRAN_ERR_OTHER && dropped[60] == 0, "but nothing goes in any more");
+    assert_eq(fl_live_count(), live, "and all of its memory is given back");
+    assert_eq(fl_poison_violations(), 0, "that nobody has touched since");
+    fl_poison_disable();
     return 0;
 }
 
@@ -459,6 +550,7 @@ fn main() {
     test_queries();
     test_long_queries();
     test_changes();
+    test_last_words();
     test_many_types();
     test_memory();
     return assert_summary();

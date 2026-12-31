@@ -271,8 +271,19 @@ one more.
 ```cyrius
 # A sound that was read: `samples`, f32s for the engine's rate, each frame one after the other. `bad` is what went
 # wrong with it, and then it has none. Of one that is made while it is heard only the last frames are there, so many
-# that `mask` has a bit for each of them: frame i is at i & mask. For one that is there as a whole that is -1.
-struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; mask; }
+# that `mask` has a bit for each of them: frame i is at i & mask. For one that is there as a whole that is -1. `rest`
+# is 0 when all `samples` are finished, and else what the others are made of.
+struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; mask; rest: *KiranSoundRest; }
+
+# What there is of a sound that came at another rate than the engine's, until all of it was brought to that: `total`
+# frames of f64s in `each` channels at `from`, in the memory of `arena`, as this is itself. `by` is what makes the
+# engine's rate of theirs. That is done page by page: `pages` has a bit for each that is finished, and `left` of them
+# aren't.
+struct KiranSoundRest { arena; from: *f64; total; each; by: *KiranSoundRate; pages: *i64; left; }
+
+# What makes the engine's rate of `rate`, for one channel or two: dhvani's `maker`, for the `users` sounds that aren't
+# finished. It takes `piece` frames at a time from `some`, gives them in `made`, and looks `ahead` frames ahead.
+struct KiranSoundRate { rate; channels; users; arena; maker; some; made; piece; ahead; }
 
 # A sound that is heard. `key` is what it is and of whom, and all are in its order. `data` is what it plays, `place`
 # how many frames of that are over, without any error, `pitch` how fast, and `left` and `right` how loud it was at the
@@ -311,11 +322,11 @@ struct KiranHeard { placed; most: f64; loud: f64; to: f64[2]; }
 # `clock` and `graph` are dhvani's. `files` has the sounds, `voices` those that are heard and `tails` those that end.
 # `ready` has the last block, of which `waiting` frames are still to be fetched, and `heard` how many sounds were in
 # it. `load` and `play` are functions of the other bundles, or 0, `makers` what they add to a block, and `hall` a
-# KiranHall of theirs.
+# KiranHall of theirs. `rates` are the KiranSoundRate that there are.
 struct KiranAudio {
     master_volume: f32; sample_rate; buffer_size; listener; has_listener;
     clock; graph; input; processor; left; right; both; one; limiter; arena;
-    files; voices; tails; ready: *f32; waiting; heard; load; play; makers: i64[_KIRAN_MAKERS]; hall: *KiranHall;
+    files; voices; tails; ready: *f32; waiting; heard; load; play; makers: i64[_KIRAN_MAKERS]; hall: *KiranHall; rates;
 }
 
 # Makes an engine for so many frames in a second, 1,024 to a block. `Err` for a rate that dhvani doesn't know, from 1
@@ -362,8 +373,10 @@ fn kiran_audio_graph_ready(a: *KiranAudio, err: *KiranError): Result
 const KIRAN_SOUND_MOST = 134217728;
 
 # Hands a sound to the engine that isn't in a file, under the name `path`: `frames` times `channels` f32s, each frame
-# one after the other, at this rate. They are copied, and take the place of what had this name. `Err` for less than
-# one channel or more than 32, for a rate that there isn't, for more than KIRAN_SOUND_MOST samples, or without memory.
+# one after the other, at this rate. They are copied, and take the place of what had this name; one that is no number,
+# or has no end, is silence. At another rate than the engine's they are brought to that while they are heard, or by
+# kiran_audio_load all at once. `Err` for less than one channel or more than 32, for a rate that there isn't, for more
+# than KIRAN_SOUND_MOST samples, or without memory.
 fn kiran_audio_give(a: *KiranAudio, path: Str, samples: *f32, frames, channels, rate, err: *KiranError): Result
 
 # Reads a sound before it is needed, so that no frame waits for it: `Ok` with how many frames it has, also when it was
@@ -373,9 +386,13 @@ fn kiran_audio_load(a: *KiranAudio, path: Str, err: *KiranError): Result
 # Gives the memory of a sound back. Where it is still heard it is silent from now on. Returns whether there was one.
 fn kiran_audio_forget(a: *KiranAudio, path: Str): i64
 
-# Where the ears of the entity `who` are, and which way is right for them, of any length: three KiranWides each. `on`
+# Where the ears of the entity `who` are, and which way is right for them, of any length: three KiranWides each. `above`
+# is on whom all that is heard hangs, for as long as these ears are looked at: _kiran_ears_forget gives it back. `on`
 # is 0 when nobody listens: then every sound is as if it were everywhere.
-struct KiranEars { on; who; at: f64[9]; right: f64[9]; }
+struct KiranEars { on; who; at: f64[9]; right: f64[9]; above: KiranAboves; }
+
+# How many sounds that are heard once play at a time.
+const KIRAN_SOUNDS_ONCE = 128;
 
 # Makes the next `frames` frames of a world's sound: two f32s for each at `out`, left and right, from -1 to 1. Call it
 # as often as sound is needed; how many frames one asks for at a time changes nothing in them. Whatever plays goes on

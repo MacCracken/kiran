@@ -270,6 +270,10 @@ struct KiranBodyTurn { q: f64[12]; most: f64[4]; flipped: f64[3]; }
 # Turns a place around the axis (x, y, z), which may have any length, by so many degrees, as `turn` in a scene does.
 # Returns 1, or 0 when that is no turn: without an axis, or when a number is none or has no end. Then it isn't turned.
 fn kiran_body_place_turn(p: *KiranBodyPlace, x: f64, y: f64, z: f64, degrees: f64): i64
+
+# How an entity is seen from the world that bodies hang on, and how it is turned there, kept while a scene is spawned
+# (KiranSpawnWays). `placed` is 1 when it has a place, or somebody that it hangs on.
+struct KiranBodyWay { way: KiranSpawnWay; placed; spot: KiranBodySpot; turn: KiranBodyTurn; }
 ```
 
 ## physics_scene

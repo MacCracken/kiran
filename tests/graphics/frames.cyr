@@ -881,7 +881,6 @@ fn pixels_of(shelf: *KiranShelf, w, h, left, other): i64 {
     }
     return id;
 }
-var quiet = 0;                                             # whether a frame is expected to fail
 # Draws a plane with this surface from above, in this light, 4 metres large, and takes the pixels.
 fn draw_surface(shelf: *KiranShelf, s: *KiranShelfSurface, light: f64, around: f64): i64 {
     var model = 0;
@@ -915,10 +914,88 @@ fn draw_surface(shelf: *KiranShelf, s: *KiranShelfSurface, light: f64, around: f
     t, v = r.renderer_submit(KiranDrawMesh(one), err);
     t, v = r.renderer_end(err);
     if (t == Err) {
-        if (quiet == 0) { println(kiran_error_text(err)); }
+        println(kiran_error_text(err));
         return 0;
     }
     return gpu_render_target_read(ctx, r.card.target, pixels, 4 * wide * high) == 0;
+}
+# What the card doesn't take: a picture of 9,000 pixels from left to right, and a shape of 400 GB. All else is seen.
+fn test_refused() {
+    test_group("what the card doesn't take");
+    var right = new_world();
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    sun(0.0);
+    var plain = thing(KIRAN_SHAPE_BOX, 5.0, 0.0, 0.0, 2.0, 0.1, 0.9, 0.1, 1.0);
+    var wide_one = thing(KIRAN_SHAPE_BOX, -5.0, 0.0, 0.0, 2.0, 0.1, 0.9, 0.1, 1.0);
+    kiran_get<KiranMaterial>(world, wide_one).texture = _kiran_text_copy(str_from("tests/models/wide.png"));
+    right = right & draw() & draw();
+    var there: *KiranShelfPicture = kiran_shelf_pixels(shelf, 1);
+    assert(right == 1 && plain >= 0 && at(5.0, 0.0, 1) > 150 && at(5.0, 0.0, 0) < 100, "the others are seen");
+    assert(at(-5.0, 0.0, 1) == at(5.0, 0.0, 1) && at(-5.0, 0.0, 0) == at(5.0, 0.0, 0), "and what has it does without");
+    assert(there.width == 9000 && there.why == _KIRAN_PICTURE_NO_CARD, "which is noted");
+    # On the screen there is nothing in its place.
+    var t, e = kiran_spawn(world, err);
+    var place: KiranTransform;
+    var p: KiranPicture;
+    kiran_transform_init(&place);
+    kiran_transform_move(&place, 90.0, 40.0, 0.0);
+    right = right & kiran_picture_init(&p, str_from("tests/models/wide.png"));
+    p.width = 20.0;
+    p.height = 20.0;
+    var v = 0;
+    t, v = kiran_set(world, e, &place, err);
+    t, v = kiran_set(world, e, &p, err);
+    right = right & draw();
+    assert(right == 1 && pixel(100, 50, 0) == pixel(1, 1, 0) && pixel(100, 50, 1) == pixel(1, 1, 1),
+      "nor on the screen");
+    kiran_get<KiranPicture>(world, e).visible = false;
+    var low: f32[3];
+    var box: *KiranShelfMesh = kiran_shelf_mesh(shelf, 1);
+    memset(&low, 0, 12);
+    var id = kiran_shelf_add_mesh(shelf, box.vertices, 1 << 33, box.indices, box.index_count, &low, &low);
+    var m: KiranMesh;
+    memset(&m, 0, sizeof(KiranMesh));
+    for (var i = 0; i < 4; i += 1) { m.transform[5 * i] = 1.0; }
+    m.mesh_id = id;
+    for (var k = 0; k < 2; k += 1) {
+        t, v = kiran_stage_begin(world, r, wide, high, err);
+        t, v = r.renderer_submit(KiranDrawMesh(m), err);
+        t, v = r.renderer_end(err);
+        right = right & (t == Ok) & (gpu_render_target_read(ctx, r.card.target, pixels, 4 * wide * high) == 0);
+        var had: *KiranCardMesh = _kiran_as<KiranCardMesh>(vec_get(r.card.meshes, id - 1));
+        assert(right == 1 && at(5.0, 0.0, 1) > 150 && had.mesh == 0
+          && had.version == kiran_shelf_mesh(shelf, id).version, "nor does a shape, which isn't tried again");
+    }
+}
+# Shapes that have the same number, one after the other: the last one is seen, and not the one that was there first.
+fn test_numbers() {
+    test_group("one number for several shapes");
+    var right = new_world();
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    var plane = 0;
+    var box = 0;
+    var t, v = kiran_model_simple(KIRAN_SHAPE_PLANE, err);
+    plane = v;
+    t, v = kiran_model_simple(KIRAN_SHAPE_BOX, err);
+    box = v;
+    var a: *KiranPiece = kiran_model_piece(_kiran_model_file(plane), 0);
+    var b: *KiranPiece = kiran_model_piece(_kiran_model_file(box), 0);
+    var low: f32[3];
+    memset(&low, 0, 12);
+    var guard = kiran_shelf_add_mesh(shelf, b.vertices, b.vertex_count, b.indices, b.index_count, &low, &low);
+    kiran_shelf_mesh(shelf, guard).bent = b.vertices;
+    var id = kiran_shelf_add_mesh(shelf, a.vertices, a.vertex_count, a.indices, a.index_count, &low, &low);
+    kiran_shelf_mesh(shelf, id).version = 3;
+    var first = _kiran_card_mesh(r.card, id);
+    kiran_shelf_remove_mesh(shelf, id);
+    var who = kiran_shelf_add_figure(shelf, guard, &low, 0, kiran_shelf_pose(shelf), &low, &low);
+    kiran_shelf_remove_mesh(shelf, who);
+    var last = kiran_shelf_add_mesh(shelf, b.vertices, b.vertex_count, b.indices, b.index_count, &low, &low);
+    assert(right == 1 && first != 0 && who == id && last == id && load64(_kiran_card_mesh(r.card, id) + 16) == 36,
+      "twelve triangles after two");
+    kiran_soorat_drop(r);
+    kiran_model_unload(_kiran_model_file(plane));
+    kiran_model_unload(_kiran_model_file(box));
 }
 # What the pictures on a surface do: each of them has a left half that does nothing, and a right one that does.
 fn test_surfaces() {
@@ -969,13 +1046,12 @@ fn test_surfaces() {
     for (var k = 0; k < 24; k += 1) {
         last.version = last.version + 1;
         fl_fail_after(k);
-        quiet = 1;
-        failed = failed + (draw_surface(shelf, &s, 0.0, 0.0) == 0);
-        quiet = 0;
+        same = same & draw_surface(shelf, &s, 0.0, 0.0);
         fl_fail_after(-1);
+        failed = failed + (at(1.0, 0.0, 0) != glow);
         same = same & draw_surface(shelf, &s, 0.0, 0.0) & (at(1.0, 0.0, 0) == glow && at(-1.0, 0.0, 0) == 0);
     }
-    assert(same == 1 && failed > 3 && failed < 24, "also after one that had no memory for it");
+    assert(same == 1 && failed > 3 && failed < 24, "also after one that had no memory for it, and was there without");
     # A picture for which there is no memory just then isn't the same as one that there isn't: a surface would do
     # without that one for good.
     var none = 0;
@@ -1174,6 +1250,8 @@ fn mabda_main(table, card): i64 {
     test_figure();
     test_crowd();
     test_surfaces();
+    test_refused();
+    test_numbers();
     test_look();
     test_sizes();
     test_long();

@@ -58,6 +58,13 @@ fn put(name: cstring, text: cstring): cstring {
     return path;
 }
 
+# Waits until no more than so many blocks of memory are in use, for ten seconds at the most: an engine whose scripts
+# still run is given back by a thread, a little later. Returns how many there are.
+fn settled(many): i64 {
+    for (var i = 0; i < 5000 && fl_live_count() > many; i += 1) { sleep_ms(2); }
+    return fl_live_count();
+}
+
 # What each of the modules has: it can read, write and wait, and has 64 kB of memory.
 const FRONT = "(module\n"
     + "(import \"wasi_snapshot_preview1\" \"fd_read\" (func $read (param i32 i32 i32 i32) (result i32)))\n"

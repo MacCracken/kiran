@@ -252,6 +252,17 @@ fn test_many() {
     # Far wider than who draws would wait for.
     _kiran_filter_said(kiran_get<KiranFilters>(world, b).said, 0).radius = 4000000000;
     assert(show() == 1, "a blur as wide as the world is one of 64 pixels");
+    # Of 128 bytes each there is room for two: the one in the file, and one that is inverted.
+    right = new_world();
+    shelf.pictures_most = 256;
+    a = sign();
+    b = sign();
+    right = right & give(a, KiranFilterInvert()) & give(b, KiranFilterGrayscale());
+    for (var i = 0; i < 2; i += 1) {
+        right = right & show();
+        assert(right == 1 && first(shown(4)) == as_one(0, 255, 255, 255) && first(shown(5)) == as_one(255, 0, 0, 255)
+          && shelf.told == 1, "what there is no room for is seen without its filters");
+    }
 }
 
 var text: u8[1024];

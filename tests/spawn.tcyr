@@ -262,6 +262,60 @@ fn test_defaults() {
     assert(noted(root(0), "Of the prefab.") == 1 && noted(root(1), "Its own.") == 1, "and the text below");
 }
 
+# Adds `tags = [..]` with `n` of them, from `a` with the number `from` on.
+fn many_tags(sb, from, n): i64 {
+    str_builder_add_cstr(sb, "tags = [");
+    for (var i = 0; i < n; i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, ", "); }
+        str_builder_add_cstr(sb, "\"a");
+        str_builder_add_int(sb, from + i);
+        str_builder_add_cstr(sb, "\"");
+    }
+    return str_builder_add_cstr(sb, "]\n");
+}
+# More tags than a few: which ones, in which order, and in no more time than it takes to copy them. Compared one by one
+# the second level took minutes.
+fn test_many_tags() {
+    test_group("many tags");
+    var few = "name = \"S\"\n[[prefabs]]\nname = \"p\"\n"
+        + "tags = [\"c\", \"b\", \"c\", \"d\", \"a\", \"e\", \"d\", \"f\", \"c\"]\n"
+        + "[[entities]]\nname = \"A\"\nprefab = \"p\"\ntags = [\"a\", \"x\", \"a\"]\n";
+    var s: *KiranSceneDef = load(few, KIRAN_SCENE_TOML);
+    anew();
+    var right = 1;
+    var t = Err;
+    var v = 0;
+    var n = 0;
+    while (t == Err && n < 300) {
+        fl_fail_after(n);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_entity_count(world) == 0); }
+        n = n + 1;
+    }
+    assert(right == 1 && t == Ok && n > 20 && tags(vec_get(v, 0)) == 8, "all of them or none, with little memory");
+    kiran_scene_free(s);
+    assert(spawn_toml(few) == 1, "nine and three");
+    var said = str_builder_new();
+    for (var i = 0; i < tags(root(0)); i += 1) {
+        str_builder_add(said, vec_get(kiran_get<KiranTags>(world, root(0)).list, i));
+    }
+    assert(str_eq_cstr(str_builder_build(said), "axacbdef") == 1,
+      "its own as they are, and those of the prefab once and behind them");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n[[prefabs]]\nname = \"p\"\n");
+    many_tags(sb, 0, 60000);
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"A\"\nprefab = \"p\"\n");
+    many_tags(sb, 30000, 60000);
+    for (var i = 0; i < 5; i += 1) { str_builder_add_cstr(sb, "[[entities]]\nname = \"B\"\nprefab = \"p\"\n"); }
+    assert(spawn_toml(str_cstr(str_builder_build(sb))) == 6, "sixty thousand each, of which half are the same");
+    var list = kiran_get<KiranTags>(world, root(0)).list;
+    assert(vec_len(list) == 90000 && str_eq_cstr(vec_get(list, 0), "a30000") == 1
+      && str_eq_cstr(vec_get(list, 60000), "a0") == 1 && str_eq_cstr(vec_get(list, 89999), "a29999") == 1,
+      "are ninety thousand");
+    assert(tags(root(5)) == 60000, "and who has none of their own has the prefab's");
+}
+
 # A turn and a size: its own, its prefab's, or none.
 fn test_turns() {
     test_group("turns and sizes");
@@ -590,6 +644,7 @@ fn main() {
     test_places();
     test_prefabs();
     test_defaults();
+    test_many_tags();
     test_turns();
     test_full();
     test_handlers();

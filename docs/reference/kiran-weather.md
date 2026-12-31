@@ -92,10 +92,11 @@ struct KiranClimate {
 #
 # The rest is kiran's: `rows` has `count` KiranClimates with room for `room`, the widest first. `chance` is a generator
 # of hisab's. `thunder` is called for each lightning, `fn(world, entity, far)`, and `along` after each run, `fn(world:
-# *KiranWorld, err: *KiranError)`; `carried` says whether wings carry a body, `fn(world, entity)`.
+# *KiranWorld, err: *KiranError)`; `carried` says whether wings carry a body, `fn(world, entity)`. `above` is on whom
+# those hang who ask how the weather is around them, while there are many: _kiran_climates_keep, `keeps` times by now.
 struct KiranClimates {
     seen: KiranWorldSeen; changes_in: f64; follows: bool; lightning: f64; rows; count; room; chance: i64[2]; thunder;
-    along: i64[2]; carried;
+    along: i64[2]; carried; above: KiranAboves; keeps;
 }
 
 # The weather at a place, as it was with the last run. Returns 1, or 0 in a world without kiran_weather_start.

@@ -68,8 +68,9 @@ const _KIRAN_SCENE_WORD = 2;
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
 # those of all keys, one after the other; what the file doesn't give is 0.
 #
-# For `filters` the first text has a KiranFilterSaid for each, byte by byte, and the second the name of one that there
-# isn't, or 0. For `shared` the first number is 1 or 0.
+# For `filters` the first text has a KiranFilterSaid for each, byte by byte. The second is the name of the first one
+# that kiran doesn't know, or 0, and the third has all of those: a line for each, with how many of the known come before
+# it, a blank, and what the file says. For `shared` the first number is 1 or 0.
 struct KiranWordDef { has; texts: i64[_KIRAN_WORD_MOST]; numbers: f32[_KIRAN_WORD_MOST]; }
 # How many texts such a word has at the most, and how many numbers.
 const _KIRAN_WORD_MOST = 16;
@@ -653,10 +654,22 @@ fn _kiran_filters_read(c: *KiranTable, out: *i64): i64 {
     if (m == 0 || p == 0) { return _kiran_table_fail_memory(c); }
     var right = bayan_json_v_is_arr(v) == true;
     var n = 0;
+    var others = KiranWriter { c.al, 0, 0 };
     for (var i = 0; i < many && right == 1; i += 1) {
         var name: i64[1];
-        var got = _kiran_filter_read(bayan_json_v_arr_get(v, i), _kiran_filter_said(p, n), &name);
-        if (got < 0 && m.texts[1] == 0) { m.texts[1] = name[0]; }
+        var one = bayan_json_v_arr_get(v, i);
+        var got = _kiran_filter_read(one, _kiran_filter_said(p, n), &name);
+        if (got < 0) {
+            if (m.texts[1] == 0) {
+                m.texts[1] = name[0];
+                others.sb = str_builder_new_a(c.al);
+                others.bad = others.sb == 0;
+            }
+            _kiran_put_whole_number(&others, n);
+            _kiran_put(&others, " ");
+            _kiran_put_value(&others, one);
+            _kiran_put(&others, "\n");
+        }
         n = n + (got == 1);
         right = got != 0;
     }
@@ -664,40 +677,115 @@ fn _kiran_filters_read(c: *KiranTable, out: *i64): i64 {
         return _kiran_table_fail_key(c, "filters", " has to be a list like [\"grayscale\", { blur = 3 }]");
     }
     m.texts[0] = str_new_a(c.al, p, n * sizeof(KiranFilterSaid));
-    if (m.texts[0] == 0) { return _kiran_table_fail_memory(c); }
+    if (others.sb != 0 && others.bad == 0) { m.texts[2] = str_builder_build_a(c.al, others.sb); }
+    if (m.texts[0] == 0 || (m.texts[1] != 0 && m.texts[2] == 0)) { return _kiran_table_fail_memory(c); }
     m.has = 1;
     out[0] = m;
     return 1;
 }
-# Adds them as a line.
+# Adds them as a line, with those that kiran doesn't know in their places.
 fn _kiran_filters_put(w: *KiranWriter, m: *KiranWordDef): i64 {
     _kiran_put_key(w, "filters");
     _kiran_put(w, "[");
-    for (var i = 0; i < _kiran_filters_many(m); i += 1) {
-        var f: *KiranFilterSaid = _kiran_filter_said(str_data(_kiran_word_text(m, 0)), i);
-        if (i > 0) { _kiran_put(w, ", "); }
-        var p, n = _kiran_doc_word(_KIRAN_FILTER_NAMES, f.kind - 1);
-        var name: KiranText;
-        var bytes: u8[24];
-        _kiran_text_begin(&name, &bytes, 24);
-        _kiran_text_bytes(&name, p, n);
-        if (_kiran_filter_counts(f.kind) == 0) {
-            _kiran_put(w, "\"");
-            _kiran_put(w, &bytes);
-            _kiran_put(w, "\"");
-            continue;
+    var p = 0;
+    var e = 0;
+    if (m.texts[2] != 0) {
+        p = str_data(_kiran_word_text(m, 2));
+        e = p + str_len(_kiran_word_text(m, 2));
+    }
+    var many = _kiran_filters_many(m);
+    var between: cstring = "";
+    for (var i = 0; i <= many; i += 1) {
+        while (p < e) {
+            var before = 0;
+            var q = p;
+            while (load8(q) != 32) {
+                before = before * 10 + load8(q) - 48;
+                q = q + 1;
+            }
+            if (before > i && i < many) { break; }
+            p = q + 1;
+            while (load8(p) != 10) { p = p + 1; }
+            var said = Str { q + 1, p - q - 1 };
+            _kiran_put(w, between);
+            _kiran_put_str(w, &said);
+            between = ", ";
+            p = p + 1;
         }
-        _kiran_put(w, "{ ");
-        _kiran_put_key(w, &bytes);
-        if (f.kind == _KIRAN_FILTER_BLUR) { _kiran_put_whole_number(w, f.radius); }
-        else { _kiran_put_f32(w, f.amount); }
-        if (f.kind == _KIRAN_FILTER_SHARPEN && f.radius != 1) {
-            _kiran_put(w, ", radius = ");
-            _kiran_put_whole_number(w, f.radius);
-        }
-        _kiran_put(w, " }");
+        if (i == many) { break; }
+        _kiran_put(w, between);
+        _kiran_filter_put(w, _kiran_filter_said(str_data(_kiran_word_text(m, 0)), i));
+        between = ", ";
     }
     return _kiran_put(w, "]\n");
+}
+# Adds one of them.
+fn _kiran_filter_put(w: *KiranWriter, f: *KiranFilterSaid): i64 {
+    var p, n = _kiran_doc_word(_KIRAN_FILTER_NAMES, f.kind - 1);
+    var name: KiranText;
+    var bytes: u8[24];
+    _kiran_text_begin(&name, &bytes, 24);
+    _kiran_text_bytes(&name, p, n);
+    if (_kiran_filter_counts(f.kind) == 0) {
+        _kiran_put(w, "\"");
+        _kiran_put(w, &bytes);
+        return _kiran_put(w, "\"");
+    }
+    _kiran_put(w, "{ ");
+    _kiran_put_key(w, &bytes);
+    if (f.kind == _KIRAN_FILTER_BLUR) { _kiran_put_whole_number(w, f.radius); } else { _kiran_put_f32(w, f.amount); }
+    if (f.kind == _KIRAN_FILTER_SHARPEN && f.radius != 1) {
+        _kiran_put(w, ", radius = ");
+        _kiran_put_whole_number(w, f.radius);
+    }
+    return _kiran_put(w, " }");
+}
+# Gives the filters `now`, which somebody has said that an entity has, those that kiran doesn't know and its scene has
+# said `before`: nobody else can say them. Both may be 0.
+fn _kiran_filters_keep(now: *KiranWordDef, before: *KiranWordDef): i64 {
+    if (now == 0 || before == 0) { return 0; }
+    now.texts[1] = before.texts[1];
+    now.texts[2] = before.texts[2];
+    return 1;
+}
+# Adds a value as TOML has it, whatever it is. bayan has refused what is nested too deeply for this to be a danger to
+# the stack.
+fn _kiran_put_value(w: *KiranWriter, v): i64 {
+    if (_kiran_table_is_text(v) == 1) { return _kiran_put_quoted(w, bayan_json_v_str(v)); }
+    if (bayan_json_v_is_str(v) == true) { return _kiran_put_str(w, bayan_json_v_str(v)); }      # a date
+    if (bayan_json_v_is_int(v) == true) { return _kiran_put_whole_number(w, bayan_json_v_int(v)); }
+    if (bayan_json_v_is_float(v) == true) { return _kiran_put_f64(w, _kiran_f64_of(bayan_json_v_float(v))); }
+    if (bayan_json_v_is_bool(v) == true) {
+        if (bayan_json_v_bool(v) == 1) { return _kiran_put(w, "true"); }
+        return _kiran_put(w, "false");
+    }
+    if (bayan_json_v_is_arr(v) == true) {
+        _kiran_put(w, "[");
+        for (var i = 0; i < bayan_json_v_arr_len(v); i += 1) {
+            if (i > 0) { _kiran_put(w, ", "); }
+            _kiran_put_value(w, bayan_json_v_arr_get(v, i));
+        }
+        return _kiran_put(w, "]");
+    }
+    if (bayan_json_v_obj_len(v) == 0) { return _kiran_put(w, "{}"); }
+    _kiran_put(w, "{ ");
+    for (var i = 0; i < bayan_json_v_obj_len(v); i += 1) {
+        if (i > 0) { _kiran_put(w, ", "); }
+        _kiran_put_name(w, bayan_json_v_obj_key(v, i));
+        _kiran_put(w, " = ");
+        _kiran_put_value(w, bayan_json_v_obj_val(v, i));
+    }
+    return _kiran_put(w, " }");
+}
+# Adds a key that isn't kiran's: as it is when it has only letters, digits, _ and -, and in quotes otherwise.
+fn _kiran_put_name(w: *KiranWriter, key: Str): i64 {
+    var plain = str_len(key) > 0;
+    for (var i = 0; i < str_len(key) && plain == 1; i += 1) {
+        var c = _kiran_word_small(load8(str_data(key) + i));
+        plain = (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45;
+    }
+    if (plain == 1) { return _kiran_put_str(w, key); }
+    return _kiran_put_quoted(w, key);
 }
 # Adds a whole number.
 fn _kiran_put_whole_number(w: *KiranWriter, n): i64 {

@@ -90,6 +90,20 @@ fn test_ellipse() {
     assert(right == 1, "in one step as in many, to the last bit");
 }
 
+# After more times than can be counted.
+fn test_long() {
+    test_group("in a world of 10^90 seconds");
+    assert(begins("[[entities]]\nname = \"Comet\"\norbit = { radius = 100, period = 100, eccentricity = 0.5 }\n"
+        + "[[entities]]\nname = \"Moon\"\norbit = { radius = 40, period = 27.3 }\n") == 1, "two");
+    var long: f64 = 1000000000000000000.0;
+    days(long * long * long * long * long, 1);
+    # Nobody can say how far round they are, but they are somewhere, and go on.
+    assert(at(0, 50.0, 0.0, 0.0) == 1 && at(1, 40.0, 0.0, 0.0) == 1, "each is at its nearest point");
+    body(0).true_anomaly = 3.141592653589793;
+    days(0.0, 1);
+    assert(at(0, -150.0, 0.0, 0.0) == 1, "and can be put elsewhere");
+}
+
 # Tilted, and the other way round.
 fn test_tilt() {
     test_group("tilted");
@@ -246,6 +260,7 @@ fn main(): i64 {
     levels_begin();
     test_circle();
     test_ellipse();
+    test_long();
     test_tilt();
     test_masses();
     test_changes();

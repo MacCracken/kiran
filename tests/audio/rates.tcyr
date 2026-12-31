@@ -1,0 +1,328 @@
+# rates.tcyr — sounds that came at another rate than the engine's: finished page by page while they are heard, they are
+# the same to the last bit as if all had been done at once, however they are played, and no block has to wait for them.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var audio: *KiranAudio = 0;
+var out: *f32 = 0;                                         # what was rendered: left and right
+var made = 0;                                              # how many frames of it
+var seed = 1;
+var all_bits = 0;                                          # one number of all samples, the same on every target
+
+const MOST = 400000;
+
+# A new world that is heard at this rate, in blocks of so many frames.
+fn new_world(rate, block): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, rate, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    t, v = kiran_audio_set_buffer_size(audio, block, err);
+    made = 0;
+    return t == Ok;
+}
+# A number from 0 to below n, always the same ones (Marsaglia's xorshift).
+fn below(n): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return (seed >> 1) % n;
+}
+# Gives the engine noise of n frames at this rate.
+fn noise(name: cstring, n, channels, rate): *f32 {
+    var p: *f32 = _kiran_floats_of(alloc(4 * n * channels + 8));
+    for (var i = 0; i < n * channels; i += 1) { p[i] = f32_from(f64_from(below(65537) - 32768) / 40000.0); }
+    var t, v = kiran_audio_give(audio, str_from(name), p, n, channels, rate, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return p;
+}
+# The sound of this name.
+fn sound(name: cstring): *KiranSoundData { return _kiran_audio_find(audio, str_from(name)); }
+# How many of its pages are finished.
+fn pages(name: cstring): i64 {
+    var d: *KiranSoundData = sound(name);
+    var all = (d.frames + _KIRAN_SOUND_PAGE - 1) / _KIRAN_SOUND_PAGE;
+    if (d.rest == 0) { return all; }
+    return all - d.rest.left;
+}
+# Somebody who plays it, everywhere the same.
+fn play(name: cstring, pitch: f32, loops: bool): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var s: KiranSoundSource;
+    if (kiran_sound_init(&s, str_from(name)) == 0) { return -1; }
+    kiran_sound_flat(&s);
+    kiran_sound_pitch(&s, pitch);
+    kiran_sound_looping(&s, loops);
+    kiran_sound_play(&s);
+    t, v = kiran_set(world, e, &s, err);
+    return e;
+}
+# Makes n frames more. Returns how many sounds are heard, or -1.
+fn go(n): i64 {
+    if (made + n > MOST) { made = 0; }
+    var t, v = kiran_audio_render(world, out + 2 * made, n, err);
+    made = made + n;
+    if (t == Err) { return -1; }
+    return v;
+}
+
+# Whether a sound of n frames at one rate is the same at another one as dhvani makes it of all at once, whatever of it
+# comes first. Of more than two channels it is their mean.
+fn same(n, channels, rate, target): i64 {
+    var right = new_world(target, 1024);
+    var p: *f32 = noise("n", n, channels, rate);
+    var d: *KiranSoundData = sound("n");
+    var kept = channels;
+    if (channels > 2) { kept = 1; }
+    var al = _kiran_heap();
+    var buffer = dhvani_buffer_silence_a(al, kept, n, rate);
+    var x: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
+    for (var i = 0; i < n * channels; i += 1) {
+        if (kept == channels) { x[i] = f32_to(p[i]); } else { x[i / channels] = x[i / channels] + f32_to(p[i]); }
+    }
+    if (kept != channels) { for (var i = 0; i < n; i += 1) { x[i] = x[i] / f64_from(channels); } }
+    buffer = dhvani_resample_multistage_a(al, buffer, target, DH_RESAMPLE_GOOD);
+    x = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
+    right = right & (d.frames == dhvani_buffer_frames(buffer)) & (d.channels == kept) & (d.rest != 0);
+    # Here and there, and then the rest.
+    for (var i = 0; i < 6 && d.rest != 0; i += 1) {
+        var from = below(d.frames);
+        var to = from + below(3000);
+        if (to >= d.frames) { to = d.frames - 1; }
+        _kiran_sound_ready(d, from, to);
+    }
+    var t, v = kiran_audio_load(audio, str_from("n"), err);
+    right = right & (t == Ok && v == d.frames && d.rest == 0);
+    var wrong = 0;
+    for (var i = 0; i < d.frames * kept; i += 1) {
+        wrong = wrong + (d.samples[i] != f32_from(x[i]));
+        all_bits = (all_bits ^ _kiran_f32_bits(d.samples[i])) * 0x100000001B3;
+    }
+    _kiran_heap_free(al);
+    if (right == 1 && wrong == 0) { return 1; }
+    fmt_int(rate);
+    print(" for ", 5);
+    fmt_int(target);
+    print(": ", 2);
+    fmt_int(wrong);
+    println(" samples are others");
+    return 0;
+}
+# Every way from one rate to another: up and down, by halves and doubles or without, and with nothing in common.
+fn test_same() {
+    test_group("the same as all at once");
+    var right = 1;
+    var rates: i64[14];
+    rates[0] = 8000;
+    rates[1] = 11025;
+    rates[2] = 16000;
+    rates[3] = 22050;
+    rates[4] = 24000;
+    rates[5] = 32000;
+    rates[6] = 44099;
+    rates[7] = 44100;
+    rates[8] = 64000;
+    rates[9] = 88200;
+    rates[10] = 96000;
+    rates[11] = 176400;
+    rates[12] = 192000;
+    rates[13] = 767999;
+    for (var i = 0; i < 14; i += 1) { right = right & same(6000 + 10 * rates[i] / 100, 1, rates[i], 48000); }
+    assert(right == 1, "for an engine at 48,000");
+    right = same(20000, 2, 48000, 44100) & same(20000, 2, 96000, 44100) & same(40000, 1, 192000, 44100);
+    right = right & same(50000, 1, 176400, 44100) & same(9000, 2, 22050, 44100) & same(3000, 1, 8000, 44100);
+    assert(right == 1, "or at 44,100");
+    right = same(20000, 2, 48000, 8000) & same(100000, 1, 768000, 8000) & same(9000, 1, 44100, 8000);
+    assert(right == 1, "or at 8,000");
+    assert(same(9000, 2, 44100, 48000) == 1 && same(9000, 6, 44100, 48000) == 1, "in two channels, and in six");
+    right = same(1, 1, 44100, 48000) & same(2, 2, 44100, 48000) & same(100, 1, 22050, 48000);
+    right = right & same(1, 1, 96000, 48000) & same(941, 1, 44100, 48000) & same(942, 1, 44100, 48000);
+    assert(right == 1, "also what is shorter than a page");
+    assert(same(50, 1, 100, 48000) == 1 && same(3, 1, 1, 8000) == 1, "or has a frame now and then");
+    print("all samples: ", 13);
+    fmt_int(all_bits);
+    println("");
+}
+
+# A minute of music.
+fn test_minute() {
+    test_group("a minute");
+    var n = 60 * 44100;
+    var p: *f32 = _kiran_floats_of(fl_alloc(4 * n));
+    for (var i = 0; i < n; i += 1) {
+        p[i] = f32_from(0.25 * f64_sin(6.283185307179586 * 441.0 * f64_from(i % 44100) / 44100.0));
+    }
+    var right = new_world(48000, 1024);
+    var t, v = kiran_audio_give(audio, str_from("tone"), p, n, 1, 44100, err);
+    var d: *KiranSoundData = sound("tone");
+    assert(right == 1 && t == Ok && v == 60 * 48000 && d.frames == v && pages("tone") == 0, "is as long as it was");
+    var e = play("tone", 1.0, false);
+    var many = go(1024);
+    assert(many == 1 && pages("tone") <= 2, "a block finishes no more of it than is heard");
+    var most = 0;
+    for (var i = 0; i < 200; i += 1) {
+        var before = pages("tone");
+        go(1024);
+        if (pages("tone") - before > most) { most = pages("tone") - before; }
+    }
+    assert(most <= 1 && pages("tone") <= 202, "nor do the others");
+    # What a sine is there. The filter lets it through to a few parts in a hundred thousand.
+    var off: f64 = 0.0;
+    for (var i = 1000; i < 201 * 1024; i += 1) {
+        var want: f64 = 0.25 * f64_sin(6.283185307179586 * 441.0 * f64_from(i % 48000) / 48000.0);
+        off = f64_max(off, f64_abs(f32_to(out[2 * i]) - want));
+    }
+    assert(off < 0.00002, "it is the same tone, and as loud");
+    # Behind somebody who has heard it, and far ahead of them.
+    var other = play("tone", 1.0, false);
+    go(1024);
+    var before = pages("tone");
+    for (var i = 0; i < 100; i += 1) { go(1024); }
+    assert(other > e && pages("tone") <= before + 100, "nothing is done twice for two who hear it");
+    before = pages("tone");
+    for (var i = 0; i < vec_len(audio.voices); i += 1) {
+        var x: *KiranVoice = _kiran_voice(vec_get(audio.voices, i));
+        if (x.entity == other) { _kiran_sum64_add(_kiran_voice_place(x), 2000000.0); }
+    }
+    go(1024);
+    assert(pages("tone") - before <= 3, "and who is somewhere else in it waits for nothing before that");
+    t, v = kiran_audio_load(audio, str_from("tone"), err);
+    assert(t == Ok && v == 60 * 48000 && d.rest == 0, "all of it is there once it was asked for");
+    fl_free(p);
+}
+
+# Plays sounds of three rates in every way. Returns how many samples are others than those that are kept, for `keep`
+# 0; for 1 it keeps them.
+fn listen(kept: *f32, keep, block, step): i64 {
+    seed = 77;
+    var right = new_world(48000, block);
+    noise("a", 30000, 2, 44100);
+    noise("b", 9000, 1, 22050);
+    noise("c", 40000, 1, 96000);
+    if (keep == 1) {
+        # Here all is there before.
+        var t, v = kiran_audio_load(audio, str_from("a"), err);
+        t, v = kiran_audio_load(audio, str_from("b"), err);
+        t, v = kiran_audio_load(audio, str_from("c"), err);
+        right = right & (sound("a").rest == 0) & (sound("b").rest == 0) & (sound("c").rest == 0);
+    }
+    kiran_get<KiranSoundSource>(world, play("a", 1.0, true)).volume = 0.2;
+    kiran_get<KiranSoundSource>(world, play("a", 3.0, true)).volume = 0.1;
+    kiran_get<KiranSoundSource>(world, play("b", 0.5, true)).volume = 0.2;
+    kiran_get<KiranSoundSource>(world, play("b", 1.7, true)).volume = 0.1;
+    kiran_get<KiranSoundSource>(world, play("c", 1.0, false)).volume = 0.1;
+    kiran_get<KiranSoundSource>(world, play("c", 200.0, true)).volume = 0.1;
+    while (made < 96000) {
+        var n = step;
+        if (n > 96000 - made) { n = 96000 - made; }
+        right = right & (go(n) >= 0);
+    }
+    if (right == 0) { return -1; }
+    if (keep == 1) {
+        memcpy(kept, out, 8 * 96000);
+        return 0;
+    }
+    var wrong = 0;
+    for (var i = 0; i < 2 * 96000; i += 1) { wrong = wrong + (out[i] != kept[i]); }
+    return wrong;
+}
+# How it is played makes no difference.
+fn test_played() {
+    test_group("however it is played");
+    var kept: *f32 = _kiran_floats_of(alloc(8 * 96000));
+    listen(kept, 1, 1024, 800);
+    assert(listen(kept, 0, 1024, 800) == 0, "in loops, faster and slower, as if all was there");
+    assert(listen(kept, 0, 1024, 1) == 0 && listen(kept, 0, 1024, 7001) == 0, "by one frame or by thousands");
+    # A block of another length begins at the same places here: nothing goes over from one volume to another.
+    assert(listen(kept, 0, 64, 800) == 0 && listen(kept, 0, 8192, 800) == 0 && listen(kept, 0, 65536, 800) == 0,
+      "in blocks of any length");
+    # A loop that is slower than the engine reads its last sample before its second one.
+    new_world(48000, 1024);
+    noise("b", 90000, 1, 44100);
+    play("b", 0.5, true);
+    go(1024);
+    assert(pages("b") == 2, "a loop begins with a part of its end");
+}
+
+# What it takes and gives back.
+fn test_memory() {
+    test_group("memory");
+    new_world(48000, 1024);
+    noise("a", 200000, 2, 44100);
+    kiran_get<KiranSoundSource>(world, play("a", 1.0, false)).volume = 0.5;
+    go(1024);
+    # From here on there is none.
+    var d: *KiranSoundData = sound("a");
+    var its = allocator_state(d.rest.arena);
+    var maker = allocator_state(d.rest.by.arena);
+    var used = alloc_used() + arena_used(its) + arena_used(maker);
+    fl_fail_after(0);
+    for (var i = 1; i < 90; i += 1) { go(1024); }
+    fl_fail_after(-1);
+    var takes = alloc_used() + arena_used(its) + arena_used(maker) - used;
+    var had: *f32 = _kiran_floats_of(alloc(8 * 90 * 1024));
+    memcpy(had, out, 8 * 90 * 1024);
+    var t, v = kiran_audio_load(audio, str_from("a"), err);
+    var wrong = 0;
+    for (var i = 0; i < 2 * 90 * 1024; i += 1) { wrong = wrong + (f32_to(had[i]) != 0.5 * f32_to(d.samples[i])); }
+    assert(t == Ok && wrong == 0 && takes == 0, "none is needed on the way");
+    # And at the beginning.
+    var some: *f32 = noise("b", 3000, 1, 44100);
+    var tries = 0;
+    var right = 1;
+    t = Err;
+    while (t == Err && tries < 60) {
+        fl_fail_after(tries);
+        t, v = kiran_audio_give(audio, str_from("b"), some, 3000, 1, 32000, err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (sound("b").frames == 3266); }
+        tries = tries + 1;
+    }
+    assert(right == 1 && t == Ok && tries == 3 && sound("b").frames == 4500, "without memory it stays what it was");
+    # Sounds that go before they are finished.
+    var live = -1;
+    for (var k = 0; k < 4; k += 1) {
+        new_world(48000, 1024);
+        for (var i = 0; i < 12; i += 1) {
+            noise("a", 20000, 1 + i % 2, 30000 + 7 * (i % 3));
+            play("a", 1.0, false);
+            go(1024);
+            if (i % 4 == 3) { kiran_audio_forget(audio, str_from("a")); }
+        }
+        kiran_world_free(world);
+        world = _kiran_world(0);
+        if (live >= 0) { right = right & (fl_live_count() == live); }
+        live = fl_live_count();
+    }
+    assert(right == 1, "nothing is left of what was never finished");
+    # What makes a rate stays for the next sound at it, but not for ever.
+    new_world(48000, 1024);
+    for (var i = 0; i < 30; i += 1) {
+        noise("a", 500, 1, 20000 + 100 * i);
+        t, v = kiran_audio_load(audio, str_from("a"), err);
+    }
+    assert(vec_len(audio.rates) == 8, "few of many rates are kept");
+    var last = vec_get(audio.rates, 7);
+    noise("a", 500, 1, 20000 + 100 * 29);
+    assert(vec_len(audio.rates) == 8 && sound("a").rest.by == last, "and used again");
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    out = _kiran_floats_of(alloc(8 * MOST));
+    test_same();
+    test_minute();
+    test_played();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

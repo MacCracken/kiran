@@ -289,7 +289,8 @@ fn kiran_filters_apply(f: *KiranFilters, buf, err: *KiranError): Result {
 # ── by themselves ────────────────────
 
 # For the shelf: the number of the picture that an entity shows in the place of picture `id`, which is made when it is
-# asked for the first time. Returns 0 without memory.
+# asked for the first time, or that of the picture itself when the shelf has no room for one more. Returns 0 without
+# memory.
 fn _kiran_filters_shown(w: *KiranWorld, s: *KiranShelf, entity, id, err: *KiranError): i64 {
     var f: *KiranFilters = kiran_get<KiranFilters>(w, entity);
     if (f == 0 || f.count == 0) { return id; }
@@ -300,6 +301,14 @@ fn _kiran_filters_shown(w: *KiranWorld, s: *KiranShelf, entity, id, err: *KiranE
     }
     var from: *KiranShelfPicture = kiran_shelf_pixels(s, id);
     var bytes = 4 * from.width * from.height;
+    _kiran_shelf_make_room(s, bytes);
+    if (_kiran_shelf_room(s) < bytes) {
+        if (s.told == 0) {
+            _kiran_shelf_warn("a picture is shown without its filters", from.path, "there is no room for one more");
+        }
+        s.told = 1;
+        return id;
+    }
     var t, buf = kiran_pixels_of(from.pixels, from.width, from.height, err);
     if (t == Err) { return 0; }
     var code = RG_ERR_NONE;

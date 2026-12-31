@@ -424,6 +424,160 @@ fn test_tables() {
     fl_free(p);
 }
 
+# Copies FILM with room for `many` edits of its sound in the place of the one that it has, each of 8 bytes and 8 when
+# `wide` is 1 and else of 4 and 4. Where the first one goes to is at `to`. Returns how many bytes there are.
+fn edits(bytes, many, wide, to: *i64): i64 {
+    var n: i64[1];
+    var p = file_read_whole_a(fl_allocator(), FILM, 1000000, &n);
+    memcpy(bytes, p, n[0]);
+    fl_free(p);
+    var at = last_of(bytes, n[0], "elst") + 4;
+    var size = widen(bytes, n[0], at + 20, many * (12 + 8 * wide) - 12, "moovtrakedtselst");
+    store8(bytes + at, wide);
+    put(bytes + at + 4, many);
+    to[0] = bytes + at + 8;
+    return size;
+}
+# Plays the film in these bytes for so many frames in a new world, again and again if it is `looping`. Returns its
+# entity, or -1.
+fn played(bytes, size, looping, frames): i64 {
+    var path = temporary(".mp4");
+    var right = new_world(48000);                          # which closes the one before: Windows needs that
+    file_write_all(path, bytes, size);
+    var e = cutscene(path);
+    if (looping == 1) { kiran_media_looping(film(e), true); }
+    run(frames);
+    xunlink(path);
+    if (right == 1) { return e; }
+    return -1;
+}
+# Which pieces of its sound a film has, and when, is what its file says; that can be anything.
+fn test_edits() {
+    test_group("edits");
+    var bytes = alloc(40000);
+    var to: i64[1];
+    # The last half second first, and then the first one. A second has 48,000 parts in this file.
+    var size = edits(bytes, 2, 0, &to);
+    var p = put(put(put(to[0], 24000), 48000 + 1024), 65536);
+    put(put(put(p, 24000), 1024), 65536);
+    var e = played(bytes, size, 0, 72000);
+    var right = read_whole(FILM);
+    assert(e >= 0 && right == 1 && differ(0, 24000, 48000) == 0 && differ(24000, 24000, 0) == 0
+      && loud(0, 24000) == 0.0 && film(e).state == KIRAN_MEDIA_FINISHED, "two of them, in another order");
+    # One with so many frames that how long it is times 48,000 is 0 in 64 bits, from far before the film's start.
+    for (var looping = 0; looping < 2; looping += 1) {
+        size = edits(bytes, 1, 1, &to);
+        put(put(bytes + last_of(bytes, size, "mvhd") + 16, 1), 2);
+        put(put(bytes + last_of(bytes, size, "mdhd") + 16, 1), 1);
+        p = put(put(to[0], LONG >> 32), LONG & 0xFFFFFFFF);
+        put(put(put(p, BEFORE >> 32), BEFORE & 0xFFFFFFFF), 65536);
+        e = played(bytes, size, looping, 48000);
+        assert(e >= 0 && loud(0, 48000) == 0.0 && film(e).duration_secs == 2.0 && film(e).position_secs == 1.0
+          && kiran_media_is_playing(film(e)) == 1, "one that no film has is silent, and time goes on");
+    }
+    # One that would go on far behind its packets.
+    size = edits(bytes, 1, 1, &to);
+    put(put(bytes + last_of(bytes, size, "mvhd") + 16, 1), 2);
+    p = put(put(to[0], 0), 1000000);
+    put(put(put(p, 0), 1024), 65536);
+    e = played(bytes, size, 0, 800);
+    assert(e >= 0 && differ(0, 800, 0) == 0 && film(e).duration_secs == 2.0, "it ends with what there is");
+    # 64 of a frame each, all from another place: for each frame a packet and the one before it.
+    size = edits(bytes, 64, 0, &to);
+    put(put(bytes + last_of(bytes, size, "mvhd") + 16, 48000), 1);
+    p = to[0];
+    for (var i = 0; i < 64; i += 1) { p = put(put(put(p, 1), 1024 * (1 + i * 37 % 60) + i), 65536); }
+    e = played(bytes, size, 1, 480000);
+    assert(e >= 0 && loud(0, 480000) == 0.0 && kiran_media_is_playing(film(e)) == 1,
+      "one that is only jumps is silent as well");
+}
+# See test_edits.
+const LONG = 79938893385826304;
+const BEFORE = 128352589380059136;
+
+# Many boxes in front of a film's table: some are read over, and too many are no film.
+fn test_boxes() {
+    test_group("boxes");
+    var n: i64[1];
+    var p = file_read_whole_a(fl_allocator(), FILM, 1000000, &n);
+    var at = last_of(p, n[0], "moov") - 4;
+    var bytes = alloc(n[0] + 8 * 5000);
+    for (var many = 4000; many <= 4100; many += 100) {
+        memcpy(bytes, p, at);
+        for (var i = 0; i < many; i += 1) { put(put(bytes + at + 8 * i, 8), 0x66726565); }
+        memcpy(bytes + at + 8 * many, p + at, n[0] - at);
+        var e = played(bytes, n[0] + 8 * many, 0, 800);
+        var want = KIRAN_MEDIA_PLAYING;
+        if (many > _KIRAN_FILM_BOXES_MOST) { want = KIRAN_MEDIA_ERROR; }
+        assert(e >= 0 && film(e).state == want, "4,000 are read over, and 4,100 are too many");
+    }
+    fl_free(p);
+}
+
+# How many films have their files open.
+fn open_films(): i64 {
+    var many = 0;
+    for (var i = 0; i < vec_len(audio.voices); i += 1) {
+        many = many + (_kiran_film(_kiran_voice(vec_get(audio.voices, i)).work).file.file >= 0);
+    }
+    return many;
+}
+# More films than are heard at a time.
+fn test_many() {
+    test_group("many films");
+    var right = new_world(48000) & read_whole(FILM);
+    var first = 0;
+    var last = 0;
+    for (var i = 0; i < 40; i += 1) {
+        last = cutscene(FILM);
+        if (i == 0) { first = last; }
+        # Only the last one is loud enough that its samples can be told.
+        if (i < 39) { kiran_media_volume(film(last), f32_from(0.0000001)); }
+    }
+    assert(right == 1 && go(800) == 32 && open_films() == 32, "as many as can be have their files open");
+    assert(film(last).position_secs == f64_from(800) / 48000.0 && f64_abs(f32_to(out[0])) < 0.0001,
+      "the time of the others goes on");
+    for (var i = 0; i < 8; i += 1) { kiran_media_pause(film(first + i)); }
+    go(800);
+    assert(go(800) == 32 && open_films() == 32, "what is held has none, and there is a place for others");
+    var wrong = 0;
+    for (var i = 0; i < 1600; i += 1) {
+        if (f64_abs(f32_to(out[2 * 1600 + i]) - whole[2 * 1600 + i]) > 0.001) { wrong = wrong + 1; }
+    }
+    assert(wrong == 0, "who are heard from where they are by then");
+    for (var i = 0; i < 40; i += 1) { kiran_media_volume(film(first + i), 0.0); }
+    go(800);
+    assert(go(800) == 0 && open_films() == 0, "nobody's is open when nobody is heard");
+    # Films without sound need no place.
+    right = new_world(48000);
+    for (var i = 0; i < 40; i += 1) { last = cutscene("tests/media/film_silent.mp4"); }
+    last = cutscene(FILM);
+    assert(right == 1 && go(800) == 1 && open_films() == 1 && differ(0, 800, 0) == 0, "nor of one that has no sound");
+}
+# The file of a film that nobody has heard for a while can be another one by then, or none.
+fn test_gone() {
+    test_group("a file that is gone");
+    var n: i64[1];
+    var p = file_read_whole_a(fl_allocator(), FILM, 1000000, &n);
+    for (var how = 0; how < 2; how += 1) {
+        var path = temporary(".mp4");
+        file_write_all(path, p, n[0]);
+        var right = new_world(48000);
+        var e = cutscene(path);
+        kiran_media_volume(film(e), 0.0);
+        go(800);
+        right = right & (open_films() == 0);
+        xunlink(path);
+        if (how == 1) { file_write_all(path, p, 1000); }
+        kiran_media_volume(film(e), 1.0);
+        run(72000);
+        assert(right == 1 && loud(0, 72000) == 0.0 && film(e).state == KIRAN_MEDIA_FINISHED,
+          "it is silent, and ends when it should");
+        if (how == 1) { xunlink(path); }
+    }
+    fl_free(p);
+}
+
 # A packet that is broken is silent, and the others are what they were.
 fn test_broken() {
     test_group("a broken packet");
@@ -673,6 +827,26 @@ fn test_others() {
     kiran_media_looping(film(e), false);
     go(800);
     assert(film(e).state == KIRAN_MEDIA_FINISHED && film(e).position_secs == film(e).duration_secs, "or once");
+    # One at another rate isn't finished at once, but as it is heard. All of that is the same as when it was finished
+    # before, also from another place on.
+    t, v = kiran_audio_save(name, wave, 4000, 22050, err);
+    for (var early = 0; early < 2; early += 1) {
+        right = new_world(48000);
+        var n = 0;
+        if (early == 1) { t, n = kiran_audio_load(audio, str_from(name), err); }
+        made = MOST / 2 * early;
+        e = cutscene(name);
+        go(800);
+        var d: *KiranSoundData = _kiran_audio_find(audio, str_from(name));
+        assert(right == 1 && t == Ok && film(e).duration_secs == f64_from(8708) / 48000.0 && (d.rest == 0) == early,
+          "one at another rate is as long, and isn't finished at once");
+        film(e).position_secs = 0.125;
+        run(4000);
+    }
+    var other = 0;
+    for (var i = 0; i < 2 * 4800; i += 1) { other = other + (out[i] != out[MOST + i]); }
+    made = 4800;
+    assert(other == 0 && loud(0, 4800) > 0.01, "and heard as it was");
     xunlink(name);
     var names: i64[5];
     names[0] = "tests/media/film.webm";
@@ -775,6 +949,24 @@ fn test_memory() {
         if (film(e).state != KIRAN_MEDIA_FINISHED) { wrong = wrong + 1; }
     }
     assert(right == 1 && wrong == 0, "it begins later");
+    # Whatever was missing, nothing of it is left behind.
+    var live: i64[3];
+    fl_poison_enable();                                    # which counts what there is
+    for (var round = 0; round < 3; round += 1) {
+        for (var n = 0; n < 60; n += 1) {
+            right = right & new_world(48000 - 3900 * (n & 1));
+            var e = cutscene(FILM);
+            fl_fail_after(n >> 1);
+            var t, v = kiran_media_probe(world, film(e), err);
+            fl_fail_after(n >> 1);
+            go(800);
+            fl_fail_after(-1);
+            go(800);
+        }
+        live[round] = fl_live_count();
+    }
+    fl_poison_disable();
+    assert(right == 1 && live[1] > 0 && live[2] == live[1], "and nothing is left behind");
 }
 
 # The harness.
@@ -787,6 +979,10 @@ fn main(): i64 {
     test_sound();
     test_kinds();
     test_tables();
+    test_edits();
+    test_boxes();
+    test_many();
+    test_gone();
     test_broken();
     test_loops();
     test_moves();

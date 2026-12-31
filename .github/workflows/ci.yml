@@ -60,6 +60,8 @@ jobs:
             minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false                       # nothing here pushes, so nobody needs the token later
 
       - name: Tools
         # qemu-user runs the aarch64 programs, wine the Windows ones. The kernel hands .exe files to wine by a binfmt entry for
@@ -105,13 +107,14 @@ jobs:
 
       - name: Install Cyrius toolchain
         # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode it here.
-        # The installer is run once it is here whole: a shell that is fed by the download runs half of one that breaks off.
+        # The installer is that of the version's own tag, which nobody changes any more. It holds the release to its signature. It is
+        # run once it is here whole: a shell that is fed by the download runs half of one that breaks off.
         run: |
           set -eo pipefail
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           echo "Installing Cyrius $CYRIUS_VERSION"
           curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
-            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+            "https://raw.githubusercontent.com/MacCracken/cyrius/$CYRIUS_VERSION/scripts/install.sh"
           CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 

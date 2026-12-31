@@ -84,8 +84,84 @@ fn test_parents() {
     assert(hang(many[5], a) == 1 && child(a, 18) == many[5] && child(a, 4) == many[6], "who comes again is the last");
     slip(a, many[6]);
     slip(a, many[6]);
-    kiran_remove_parent(world, many[6]);
-    assert_eq(children(a), 18, "one that is on it several times goes altogether");
+    assert(kiran_remove_parent(world, many[6]) == 1 && naming(a) == 18 && children(a) == 20,
+        "one that is on it several times doesn't count any more");
+    assert(hang(spawn(), a) == 1 && naming(a) == 19, "and others come");
+    return 0;
+}
+# How many on its list name it as their parent.
+fn naming(entity): i64 {
+    var n = 0;
+    for (var i = 0; i < children(entity); i += 1) { n = n + (parent_of(child(entity, i)) == entity); }
+    return n;
+}
+
+# Children that go by themselves, one by one, as sparks do.
+fn test_sparks() {
+    test_group("sparks");
+    var ship = spawn();
+    var stays: i64[10];
+    var right = 1;
+    for (var i = 0; i < 10; i += 1) {
+        stays[i] = spawn();
+        right = right & hang(stays[i], ship);
+    }
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, ship);
+    var most = 0;
+    for (var frame = 0; frame < 5000; frame += 1) {
+        var spark = spawn();
+        right = right & hang(spark, ship);
+        right = right & (child(ship, children(ship) - 1) == spark);
+        var t, v = kiran_despawn(world, spark, err);
+        if (children(ship) > most) { most = children(ship); }
+    }
+    assert(right == 1 && most <= 40 && vec_cap(c.list) <= 40, "a list doesn't get longer by who is gone");
+    var at = 0;
+    for (var i = 0; i < children(ship); i += 1) {
+        if (parent_of(child(ship, i)) != ship) { continue; }
+        right = right & (child(ship, i) == stays[at]);
+        at = at + 1;
+    }
+    assert(right == 1 && at == 10, "and those who stay are still there, in their order");
+    # A list that is full of others is only as long as it has to be.
+    var there = vec_cap(c.list);
+    while (vec_len(c.list) < vec_cap(c.list)) { slip(ship, KIRAN_ENTITY_NONE); }
+    fl_fail_after(0);
+    right = hang(kiran_entity(kiran_entity_index(stays[0]), kiran_entity_generation(stays[0])), ship);
+    fl_fail_after(-1);
+    assert(right == 1 && vec_cap(c.list) == there && children(ship) == 10, "nor is there need of memory");
+    var t, v = kiran_despawn_tree(world, ship, err);
+    assert(t == Ok && v == 11, "all go with the ship");
+    return 0;
+}
+
+# Many who hang on one, and are taken off one after the other. By going through all of them for each it took minutes.
+fn test_crowd() {
+    test_group("a crowd");
+    var root = spawn();
+    var many = 120000;
+    var ids = alloc(8 * many);
+    var right = 1;
+    for (var i = 0; i < many; i += 1) {
+        store64(ids + 8 * i, spawn());
+        right = right & hang(load64(ids + 8 * i), root);
+    }
+    assert(right == 1 && children(root) == many, "all of them hang there");
+    for (var i = many - 1; i >= 6000; i -= 1) { right = right & kiran_remove_parent(world, load64(ids + 8 * i)); }
+    assert(right == 1 && children(root) == 6000 && child(root, 5999) == load64(ids + 8 * 5999), "the last go first");
+    # And the first ones, and then every third.
+    for (var i = 0; i < 3000; i += 1) { right = right & kiran_remove_parent(world, load64(ids + 8 * i)); }
+    assert(right == 1 && children(root) == 3000 && child(root, 0) == load64(ids + 8 * 3000), "or the first");
+    for (var i = 3000; i < 6000; i += 3) { right = right & kiran_remove_parent(world, load64(ids + 8 * i)); }
+    for (var i = 0; i < 2000; i += 1) {
+        right = right & (child(root, i) == load64(ids + 8 * (3000 + i / 2 * 3 + 1 + i % 2)));
+    }
+    assert(right == 1 && children(root) == 2000, "or some, and the others keep their order");
+    for (var i = 0; i < many; i += 1) {
+        var t, v = kiran_despawn_tree(world, load64(ids + 8 * i), err);
+        right = right & (t == Ok && v == 1);
+    }
+    assert(right == 1 && children(root) == 0, "until nobody is left");
     return 0;
 }
 
@@ -227,6 +303,8 @@ fn main() {
     test_parents();
     test_refused();
     test_trees();
+    test_sparks();
+    test_crowd();
     test_memory();
     kiran_world_free(world);
     return assert_summary();

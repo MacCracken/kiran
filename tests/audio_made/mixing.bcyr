@@ -1,12 +1,15 @@
 # mixing.bcyr — what finished sound costs: blocks of 1,024 frames at 48,000 in a second, each of which is heard for
-# 21 ms, with 32 sounds from everywhere, 32 with a place, 32 at another speed, and with rain and an engine. 1.1.0 has
-# no such benchmark, as it made no sound.
+# 21 ms, with 32 sounds from everywhere, 32 with a place, 32 at another speed, with rain and an engine, and with one
+# sound at 44,100 frames a second, which is brought to 48,000 in each block or was so before. 1.1.0 has no such
+# benchmark, as it made no sound.
 
 var plain: *KiranWorld = 0;
 var placed: *KiranWorld = 0;
 var faster: *KiranWorld = 0;
 var rain: *KiranWorld = 0;
 var engine: *KiranWorld = 0;
+var music: *KiranWorld = 0;
+var ready: *KiranWorld = 0;
 var out: *f32 = 0;
 var heard = 0;
 
@@ -40,6 +43,25 @@ fn new_world(many, spatial, pitch: f32): *KiranWorld {
     }
     return _kiran_as<KiranWorld>(w);
 }
+# A world with a minute of music in stereo at 44,100 frames a second, which is finished before for `all` = 1.
+fn new_music(all): *KiranWorld {
+    var w: *KiranWorld = new_world(0, 0, 1.0);
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    var n = 2 * 60 * 44100;
+    var some: *f32 = _kiran_floats_of(fl_alloc(4 * n));
+    for (var i = 0; i < n; i += 1) { some[i] = f32_from(0.02 * f64_sin(f64_from(i) * 0.05)); }
+    var t, v = kiran_audio_give(a, str_from("music"), some, 60 * 44100, 2, 44100, 0);
+    fl_free(some);
+    if (all == 1) { t, v = kiran_audio_load(a, str_from("music"), 0); }
+    var s: KiranSoundSource;
+    var made = kiran_sound_init(&s, str_from("music"));
+    kiran_sound_flat(&s);
+    kiran_sound_play(&s);
+    var e = 0;
+    t, e = kiran_spawn(w, 0);
+    t, v = kiran_set(w, e, &s, 0);
+    return w;
+}
 # Makes a block of a world's sound.
 fn block(w: *KiranWorld): i64 {
     var t, v = kiran_audio_render(w, out, 1024, 0);
@@ -56,6 +78,10 @@ fn play_faster() { return block(faster); }
 fn play_rain() { return block(rain); }
 # See block.
 fn play_engine() { return block(engine); }
+# See block.
+fn play_music() { return block(music); }
+# See block.
+fn play_ready() { return block(ready); }
 
 # Runs one and says what it took.
 fn measure(name: cstring, what, times) {
@@ -73,6 +99,8 @@ fn main() {
     faster = new_world(32, 1, 1.1);
     rain = new_world(0, 0, 1.0);
     engine = new_world(0, 0, 1.0);
+    music = new_music(0);
+    ready = new_music(1);
     var t, e = kiran_spawn(rain, 0);
     var v = 0;
     var r: KiranEnvironmentSound;
@@ -88,12 +116,17 @@ fn main() {
     measure("audio/block_32_faster", &play_faster, 5);
     measure("audio/block_rain", &play_rain, 5);
     measure("audio/block_engine", &play_engine, 5);
+    measure("audio/block_44100", &play_music, 5);
+    measure("audio/block_44100_ready", &play_ready, 5);
     var right = play_plain() == Ok && heard == 32 && play_placed() == Ok && heard == 32 && play_faster() == Ok
-    && heard == 32 && play_rain() == Ok && heard == 1 && play_engine() == Ok && heard == 1;
+    && heard == 32 && play_rain() == Ok && heard == 1 && play_engine() == Ok && heard == 1 && play_music() == Ok
+    && heard == 1 && play_ready() == Ok && heard == 1;
     kiran_world_free(plain);
     kiran_world_free(placed);
     kiran_world_free(faster);
     kiran_world_free(rain);
     kiran_world_free(engine);
+    kiran_world_free(music);
+    kiran_world_free(ready);
     return right == 0;                                     # nothing that is there has been measured then
 }

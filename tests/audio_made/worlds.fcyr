@@ -68,16 +68,19 @@ fn new_world(rate, block): *KiranWorld {
     return _kiran_as<KiranWorld>(w);
 }
 
-# Gives the engine a sound of any length.
+# Gives the engine a sound of any length. One at another rate is longer, as it is finished page by page.
 fn give(w: *KiranWorld): i64 {
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
     var n = below(400);
+    var rate = 16000;
+    if (below(6) == 0) {
+        rate = 11025 + 7000 * below(3);
+        n = below(9000);
+    }
     var channels = 1 + below(3);
     var p: *f32 = _kiran_floats_of(fl_alloc(4 * n * channels + 4));
     if (p == 0) { return 0; }
     for (var i = 0; i < n * channels; i += 1) { p[i] = f32_from(f64_from(below(2001) - 1000) / 1100.0); }
-    var rate = 16000;
-    if (below(8) == 0) { rate = 11025; }
     var t, v = kiran_audio_give(a, name(), p, n, channels, rate, err);
     fl_free(p);
     return t == Ok;

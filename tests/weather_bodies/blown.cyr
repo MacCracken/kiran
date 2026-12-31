@@ -26,6 +26,27 @@ fn steps(n): i64 {
     return right;
 }
 
+# Bodies that hang on each other in the scene, half of them out of the wind.
+fn test_chain() {
+    test_group("a long chain");
+    var i = spawns_chain("[[entities]]\nname = \"Wind\"\nclimate = { wind = [6, 0, 0], reach = 1000 }\n", "", 2000);
+    var right = 1;
+    var body: KiranBody;
+    var c: KiranCollider;
+    kiran_body_dynamic(&body);
+    kiran_collider_ball(&c, 0.1);
+    kiran_collider_mass(&c, 0.1);
+    for (var k = 0; k < 2000; k += 1) {
+        var place: KiranBodyPlace;
+        kiran_body_place_init(&place, f64_from(k + 1), 0.0, 0.0);
+        var t, v = _kiran_physics_give(world, root(i + k), &body, &place, &c, err);
+        right = right & (t == Ok);
+    }
+    assert(i == 1 && right == 1 && steps(3) == 1, "2,000 balls");
+    assert(speed(i).linear[0] > 0.0 && speed(i + 800).linear[0] > 0.0, "are pushed where the wind is");
+    assert(speed(i + 1100).linear[0] == 0.0 && speed(i + 1999).linear[0] == 0.0, "and nowhere else");
+}
+
 # One push.
 fn test_push() {
     test_group("a push");

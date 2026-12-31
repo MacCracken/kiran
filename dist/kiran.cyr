@@ -65,6 +65,28 @@ fn _kiran_text_bytes(t: *KiranText, p, n): i64 {
     return 0;
 }
 
+# Adds the `n` bytes at `p` for a person to read, whoever they come from. What would move a cursor there, or do more to
+# a terminal, is a `_`: a line break and all others below the blank, 127, and U+0080 to U+009F, which UTF-8 has in two
+# bytes. So a line stays one line, and nobody can write one that looks like another.
+fn _kiran_text_plain(t: *KiranText, p, n): i64 {
+    var from = 0;                                          # what is added next begins here
+    var i = 0;
+    while (i < n) {
+        var c = load8(p + i);
+        var size = c < 32 || c == 127;
+        if (c == 0xC2 && i + 1 < n) { size = 2 * ((load8(p + i + 1) & 0xE0) == 0x80); }
+        if (size == 0) {
+            i = i + 1;
+            continue;
+        }
+        _kiran_text_bytes(t, p + from, i - from);
+        _kiran_text_bytes(t, "_", 1);
+        i = i + size;
+        from = i;
+    }
+    return _kiran_text_bytes(t, p + from, n - from);
+}
+
 # Adds a C string.
 fn _kiran_text_cstr(t: *KiranText, s: cstring): i64 { return _kiran_text_bytes(t, s, strlen(s)); }
 
@@ -1296,14 +1318,20 @@ fn _kiran_path_goes_up(p, n): i64 {
 }
 
 # Whether the path names another machine, or a device: `\\server\share` on Windows, where two slashes in front mean
-# that. Whoever opens such a path connects to that machine, and tells it who they are. On Linux it is a path like
-# others.
+# that, and `\??\UNC\server\share`, by which Windows means the same. Whoever opens such a path connects to that
+# machine, and tells it who they are. On Linux it is a path like others.
 #must_use
 fn _kiran_path_is_far(p, n): i64 {
     #ifdef CYRIUS_TARGET_WIN
     if (n > 1 && _kiran_is_slash(load8(p)) == 1 && _kiran_is_slash(load8(p + 1)) == 1) { return 1; }
+    # No file can be called `??`.
+    var at = _kiran_path_root(p, n);
+    if (n - at < 2 || load8(p + at) != 63 || load8(p + at + 1) != 63) { return 0; }
+    return n - at == 2 || _kiran_is_slash(load8(p + at + 2)) == 1;
     #endif
+    #ifndef CYRIUS_TARGET_WIN
     return 0;
+    #endif
 }
 
 #ifndef CYRIUS_TARGET_WIN
@@ -1412,8 +1440,8 @@ fn _kiran_path_inside(p, n, folder, err: *KiranError): Result {
 # to lie in there. A file that isn't there yet is judged by the folder above it. Where that can't be told, the answer
 # is no.
 #
-# On Windows a path that begins with two slashes, and so with the name of another machine, is refused without asking
-# that one anything, even when the working directory lies there.
+# On Windows a path that begins with two slashes, or with `\??\`, and so may name another machine, is refused without
+# asking that one anything, even when the working directory lies there.
 #
 # This is so at the moment of the call: ask again before reading.
 # rust src/asset.rs: validate_asset_path
@@ -1529,8 +1557,15 @@ fn _kiran_file_read(path: cstring, most, len: *i64, err: *KiranError): Result {
 # In a TOML file the things lie in lists, `[[entities]]` with `[[entities.children]]` in them. `list` is then the
 # name of the outer list and `trail` a vec with the place in each list down to the thing that is read. For CYML
 # `list` is "" and the trail empty. They only serve to find a line. All memory comes from `al`.
+#
+# What was found is kept, or a file with many things would be gone through from its beginning for each of them. `seen`
+# is a vec with two words for each list of the trail: which thing of it was looked for last, or -1, and the line behind
+# its `[[..]]`, or 0 when there is none. `parts` has two for each table of the thing that is read with a line of its
+# own, `[entities.physics]`: where its name begins, and the line behind it. They are looked for once somebody asks, and
+# `parted` is 1 then: it is 0 again for the next thing.
 struct KiranTable {
-    al; text; len; head; head_len; table; section: cstring; list: cstring; trail; code; err: *KiranError;
+    al; text; len; head; head_len; table; section: cstring; list: cstring; trail; seen; parts; parted; code;
+    err: *KiranError;
 }
 
 # ── where something stands ────────────────────
@@ -1605,56 +1640,136 @@ fn _kiran_table_next(p, e): i64 {
     return e;
 }
 
-# The line where the thing begins that is being read: behind its `[[..]]`, or the first of the header.
+# How many levels down the list is whose next thing begins in the line at p: 2 for `[[entities.children]]`. 0 for any
+# other line.
+#must_use
+fn _kiran_table_level(c: *KiranTable, p, e): i64 {
+    p = _kiran_table_after(_kiran_table_blanks(p, e), e, "[[");
+    if (p != 0) { p = _kiran_table_after(p, e, c.list); }
+    var deep = 1;
+    while (p != 0) {
+        if (_kiran_table_after(p, e, "]]") != 0) { return deep; }
+        p = _kiran_table_after(p, e, ".children");
+        deep = deep + 1;
+    }
+    return 0;
+}
+
+# The line behind the next `[[..]]` of the list `deep` levels down, from the line at p on, or 0 when there is none
+# before another thing begins further up.
+#must_use
+fn _kiran_table_seek(c: *KiranTable, p, e, deep): i64 {
+    while (p < e) {
+        var level = _kiran_table_level(c, p, e);
+        p = _kiran_table_next(p, e);
+        if (level == deep && p < e) { return p; }
+        if (level > 0 && level < deep) { return 0; }
+    }
+    return 0;
+}
+
+# The line where the thing begins that is being read: behind its `[[..]]`, or the first of the header. In each list it
+# goes on from the thing that was looked for before.
 #must_use
 fn _kiran_table_begin(c: *KiranTable): i64 {
     var p = c.head;
     var e = c.head + c.head_len;
-    for (var deep = 1; deep <= vec_len(c.trail); deep += 1) {
-        var left = vec_get(c.trail, deep - 1);             # so many of this list are before it
-        var q = p;
-        while (q < e) {
-            var r = _kiran_table_after(_kiran_table_blanks(q, e), e, "[[");
-            if (r != 0) { r = _kiran_table_after_list(c, r, e, deep); }
-            q = _kiran_table_next(q, e);
-            if (r == 0 || _kiran_table_after(r, e, "]]") == 0) { continue; }
-            if (left == 0) { break; }
-            left = left - 1;
+    for (var i = 0; i < vec_len(c.trail); i += 1) {
+        var at = vec_get(c.seen, 2 * i);
+        var q = vec_get(c.seen, 2 * i + 1);
+        if (at < 0) { q = p; }
+        while (at < vec_get(c.trail, i) && q != 0) {
+            q = _kiran_table_seek(c, q, e, i + 1);
+            at = at + 1;
         }
-        if (q >= e) { return p; }                          # written in another way, as [{ .. }, { .. }]
+        vec_set(c.seen, 2 * i, at);
+        vec_set(c.seen, 2 * i + 1, q);
+        if (q == 0) { return p; }                          # written in another way, as [{ .. }, { .. }]
         p = q;
     }
     return p;
 }
 
-# Where `key = ` stands in the table that is being read, or 0: it may be inside of a { }, or in quotes.
+# Goes into a list of the things that are read, with the first of them. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_table_deeper(c: *KiranTable): i64 {
+    if (vec_push_a(c.al, c.seen, -1) < 0 || vec_push_a(c.al, c.seen, 0) < 0) { return 0; }
+    return vec_push_a(c.al, c.trail, 0) >= 0;
+}
+# Comes back out of it.
+fn _kiran_table_back(c: *KiranTable): i64 {
+    vec_truncate(c.seen, vec_len(c.seen) - 2);
+    return vec_pop(c.trail);
+}
+# Says that number i of the innermost list is read now.
+fn _kiran_table_thing(c: *KiranTable, i): i64 {
+    c.parted = 0;
+    return vec_set(c.trail, vec_len(c.trail) - 1, i);
+}
+
+# Finds the tables of the thing that is being read, see KiranTable. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_table_part(c: *KiranTable): i64 {
+    if (c.parted == 1) { return 1; }
+    vec_truncate(c.parts, 0);
+    var e = c.head + c.head_len;
+    var deep = vec_len(c.trail);
+    var next = 0;
+    for (var p = _kiran_table_begin(c); p < e; p = next) {
+        next = _kiran_table_next(p, e);
+        var r = _kiran_table_blanks(p, e);
+        if (r == e || load8(r) != 91) { continue; }        # [
+        r = r + 1;
+        if (deep > 0) {
+            # Another thing of the list begins, or [entities.physics] and the like, which belong to this one. They may
+            # also stand behind its children.
+            if (r < e && load8(r) == 91) { r = r + 1; }
+            r = _kiran_table_after_list(c, r, e, deep);
+            if (r != 0) { r = _kiran_table_after(r, e, "."); }
+            if (r == 0) { break; }
+            var child = _kiran_table_after(r, e, "children");
+            if (child != 0 && child < e && (load8(child) == 46 || load8(child) == 93)) { continue; }
+        }
+        if (vec_push_a(c.al, c.parts, r) < 0 || vec_push_a(c.al, c.parts, next) < 0) { return 0; }
+    }
+    c.parted = 1;
+    return 1;
+}
+
+# Where `key = ` stands from the line at p on, before the next table begins, or 0.
+#must_use
+fn _kiran_table_key(p, e, key: cstring): i64 {
+    while (p < e) {
+        var q = _kiran_table_blanks(p, e);
+        if (q < e && load8(q) == 91) { return 0; }         # [
+        var r = _kiran_table_after(q, e, key);
+        if (r != 0) {
+            r = _kiran_table_blanks(r, e);
+            if (r < e && load8(r) == 61) { return q; }
+        }
+        p = _kiran_table_next(p, e);
+    }
+    return 0;
+}
+
+# Where `key = ` stands in the table that is being read, or 0: it may be inside of a { }, or in quotes. A refused
+# allocation is told in `c.code`.
 #must_use
 fn _kiran_table_find(c: *KiranTable, key: cstring): i64 {
     var e = c.head + c.head_len;
-    var here = strlen(c.section) == 0;
-    var deep = vec_len(c.trail);
-    for (var p = _kiran_table_begin(c); p < e; p = _kiran_table_next(p, e)) {
-        var q = _kiran_table_blanks(p, e);
-        if (q < e && load8(q) == 91) {                     # [
-            here = 0;
-            var r = q + 1;
-            if (deep > 0) {
-                # Another thing of the list begins, or [entities.physics] and the like, which belong to this one. They
-                # may also stand behind its children.
-                if (r < e && load8(r) == 91) { r = r + 1; }
-                r = _kiran_table_after_list(c, r, e, deep);
-                if (r == 0 || _kiran_table_after(r, e, ".") == 0) { return 0; }
-                r = r + 1;
-            }
-            r = _kiran_table_after(r, e, c.section);
-            if (r != 0 && strlen(c.section) > 0) { here = _kiran_table_after(r, e, "]") != 0; }
-            continue;
-        }
-        if (here == 0) { continue; }
-        var r = _kiran_table_after(q, e, key);
-        if (r == 0) { continue; }
-        r = _kiran_table_blanks(r, e);
-        if (r < e && load8(r) == 61) { return q; }
+    var p = _kiran_table_begin(c);
+    # A thing inside of a { } has no `[[..]]`, and the lines at p are somebody else's.
+    if (vec_len(c.seen) > 0 && vec_get(c.seen, vec_len(c.seen) - 1) == 0) { return 0; }
+    if (strlen(c.section) == 0) { return _kiran_table_key(p, e, key); }
+    if (_kiran_table_part(c) == 0) {
+        _kiran_table_fail_memory(c);
+        return 0;
+    }
+    for (var i = 0; i < vec_len(c.parts); i += 2) {
+        var r = _kiran_table_after(vec_get(c.parts, i), e, c.section);
+        if (r == 0 || _kiran_table_after(r, e, "]") == 0) { continue; }
+        var at = _kiran_table_key(vec_get(c.parts, i + 1), e, key);
+        if (at != 0) { return at; }
     }
     return 0;
 }
@@ -1710,6 +1825,7 @@ fn _kiran_table_open(c: *KiranTable, head, n): i64 {
     c.head = head;
     c.head_len = n;
     c.section = "";
+    c.parted = 0;
     var state: u8[64];                                     # bayan_json_parse_state_size() is 48
     c.table = bayan_toml_v_parse_ctx_a(c.al, &state, head, n);
     if (c.table != 0) { return 1; }
@@ -2018,8 +2134,9 @@ const _KIRAN_SCENE_WORD = 2;
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
 # those of all keys, one after the other; what the file doesn't give is 0.
 #
-# For `filters` the first text has a KiranFilterSaid for each, byte by byte, and the second the name of one that there
-# isn't, or 0. For `shared` the first number is 1 or 0.
+# For `filters` the first text has a KiranFilterSaid for each, byte by byte. The second is the name of the first one
+# that kiran doesn't know, or 0, and the third has all of those: a line for each, with how many of the known come before
+# it, a blank, and what the file says. For `shared` the first number is 1 or 0.
 struct KiranWordDef { has; texts: i64[_KIRAN_WORD_MOST]; numbers: f32[_KIRAN_WORD_MOST]; }
 # How many texts such a word has at the most, and how many numbers.
 const _KIRAN_WORD_MOST = 16;
@@ -2603,10 +2720,22 @@ fn _kiran_filters_read(c: *KiranTable, out: *i64): i64 {
     if (m == 0 || p == 0) { return _kiran_table_fail_memory(c); }
     var right = bayan_json_v_is_arr(v) == true;
     var n = 0;
+    var others = KiranWriter { c.al, 0, 0 };
     for (var i = 0; i < many && right == 1; i += 1) {
         var name: i64[1];
-        var got = _kiran_filter_read(bayan_json_v_arr_get(v, i), _kiran_filter_said(p, n), &name);
-        if (got < 0 && m.texts[1] == 0) { m.texts[1] = name[0]; }
+        var one = bayan_json_v_arr_get(v, i);
+        var got = _kiran_filter_read(one, _kiran_filter_said(p, n), &name);
+        if (got < 0) {
+            if (m.texts[1] == 0) {
+                m.texts[1] = name[0];
+                others.sb = str_builder_new_a(c.al);
+                others.bad = others.sb == 0;
+            }
+            _kiran_put_whole_number(&others, n);
+            _kiran_put(&others, " ");
+            _kiran_put_value(&others, one);
+            _kiran_put(&others, "\n");
+        }
         n = n + (got == 1);
         right = got != 0;
     }
@@ -2614,40 +2743,115 @@ fn _kiran_filters_read(c: *KiranTable, out: *i64): i64 {
         return _kiran_table_fail_key(c, "filters", " has to be a list like [\"grayscale\", { blur = 3 }]");
     }
     m.texts[0] = str_new_a(c.al, p, n * sizeof(KiranFilterSaid));
-    if (m.texts[0] == 0) { return _kiran_table_fail_memory(c); }
+    if (others.sb != 0 && others.bad == 0) { m.texts[2] = str_builder_build_a(c.al, others.sb); }
+    if (m.texts[0] == 0 || (m.texts[1] != 0 && m.texts[2] == 0)) { return _kiran_table_fail_memory(c); }
     m.has = 1;
     out[0] = m;
     return 1;
 }
-# Adds them as a line.
+# Adds them as a line, with those that kiran doesn't know in their places.
 fn _kiran_filters_put(w: *KiranWriter, m: *KiranWordDef): i64 {
     _kiran_put_key(w, "filters");
     _kiran_put(w, "[");
-    for (var i = 0; i < _kiran_filters_many(m); i += 1) {
-        var f: *KiranFilterSaid = _kiran_filter_said(str_data(_kiran_word_text(m, 0)), i);
-        if (i > 0) { _kiran_put(w, ", "); }
-        var p, n = _kiran_doc_word(_KIRAN_FILTER_NAMES, f.kind - 1);
-        var name: KiranText;
-        var bytes: u8[24];
-        _kiran_text_begin(&name, &bytes, 24);
-        _kiran_text_bytes(&name, p, n);
-        if (_kiran_filter_counts(f.kind) == 0) {
-            _kiran_put(w, "\"");
-            _kiran_put(w, &bytes);
-            _kiran_put(w, "\"");
-            continue;
+    var p = 0;
+    var e = 0;
+    if (m.texts[2] != 0) {
+        p = str_data(_kiran_word_text(m, 2));
+        e = p + str_len(_kiran_word_text(m, 2));
+    }
+    var many = _kiran_filters_many(m);
+    var between: cstring = "";
+    for (var i = 0; i <= many; i += 1) {
+        while (p < e) {
+            var before = 0;
+            var q = p;
+            while (load8(q) != 32) {
+                before = before * 10 + load8(q) - 48;
+                q = q + 1;
+            }
+            if (before > i && i < many) { break; }
+            p = q + 1;
+            while (load8(p) != 10) { p = p + 1; }
+            var said = Str { q + 1, p - q - 1 };
+            _kiran_put(w, between);
+            _kiran_put_str(w, &said);
+            between = ", ";
+            p = p + 1;
         }
-        _kiran_put(w, "{ ");
-        _kiran_put_key(w, &bytes);
-        if (f.kind == _KIRAN_FILTER_BLUR) { _kiran_put_whole_number(w, f.radius); }
-        else { _kiran_put_f32(w, f.amount); }
-        if (f.kind == _KIRAN_FILTER_SHARPEN && f.radius != 1) {
-            _kiran_put(w, ", radius = ");
-            _kiran_put_whole_number(w, f.radius);
-        }
-        _kiran_put(w, " }");
+        if (i == many) { break; }
+        _kiran_put(w, between);
+        _kiran_filter_put(w, _kiran_filter_said(str_data(_kiran_word_text(m, 0)), i));
+        between = ", ";
     }
     return _kiran_put(w, "]\n");
+}
+# Adds one of them.
+fn _kiran_filter_put(w: *KiranWriter, f: *KiranFilterSaid): i64 {
+    var p, n = _kiran_doc_word(_KIRAN_FILTER_NAMES, f.kind - 1);
+    var name: KiranText;
+    var bytes: u8[24];
+    _kiran_text_begin(&name, &bytes, 24);
+    _kiran_text_bytes(&name, p, n);
+    if (_kiran_filter_counts(f.kind) == 0) {
+        _kiran_put(w, "\"");
+        _kiran_put(w, &bytes);
+        return _kiran_put(w, "\"");
+    }
+    _kiran_put(w, "{ ");
+    _kiran_put_key(w, &bytes);
+    if (f.kind == _KIRAN_FILTER_BLUR) { _kiran_put_whole_number(w, f.radius); } else { _kiran_put_f32(w, f.amount); }
+    if (f.kind == _KIRAN_FILTER_SHARPEN && f.radius != 1) {
+        _kiran_put(w, ", radius = ");
+        _kiran_put_whole_number(w, f.radius);
+    }
+    return _kiran_put(w, " }");
+}
+# Gives the filters `now`, which somebody has said that an entity has, those that kiran doesn't know and its scene has
+# said `before`: nobody else can say them. Both may be 0.
+fn _kiran_filters_keep(now: *KiranWordDef, before: *KiranWordDef): i64 {
+    if (now == 0 || before == 0) { return 0; }
+    now.texts[1] = before.texts[1];
+    now.texts[2] = before.texts[2];
+    return 1;
+}
+# Adds a value as TOML has it, whatever it is. bayan has refused what is nested too deeply for this to be a danger to
+# the stack.
+fn _kiran_put_value(w: *KiranWriter, v): i64 {
+    if (_kiran_table_is_text(v) == 1) { return _kiran_put_quoted(w, bayan_json_v_str(v)); }
+    if (bayan_json_v_is_str(v) == true) { return _kiran_put_str(w, bayan_json_v_str(v)); }      # a date
+    if (bayan_json_v_is_int(v) == true) { return _kiran_put_whole_number(w, bayan_json_v_int(v)); }
+    if (bayan_json_v_is_float(v) == true) { return _kiran_put_f64(w, _kiran_f64_of(bayan_json_v_float(v))); }
+    if (bayan_json_v_is_bool(v) == true) {
+        if (bayan_json_v_bool(v) == 1) { return _kiran_put(w, "true"); }
+        return _kiran_put(w, "false");
+    }
+    if (bayan_json_v_is_arr(v) == true) {
+        _kiran_put(w, "[");
+        for (var i = 0; i < bayan_json_v_arr_len(v); i += 1) {
+            if (i > 0) { _kiran_put(w, ", "); }
+            _kiran_put_value(w, bayan_json_v_arr_get(v, i));
+        }
+        return _kiran_put(w, "]");
+    }
+    if (bayan_json_v_obj_len(v) == 0) { return _kiran_put(w, "{}"); }
+    _kiran_put(w, "{ ");
+    for (var i = 0; i < bayan_json_v_obj_len(v); i += 1) {
+        if (i > 0) { _kiran_put(w, ", "); }
+        _kiran_put_name(w, bayan_json_v_obj_key(v, i));
+        _kiran_put(w, " = ");
+        _kiran_put_value(w, bayan_json_v_obj_val(v, i));
+    }
+    return _kiran_put(w, " }");
+}
+# Adds a key that isn't kiran's: as it is when it has only letters, digits, _ and -, and in quotes otherwise.
+fn _kiran_put_name(w: *KiranWriter, key: Str): i64 {
+    var plain = str_len(key) > 0;
+    for (var i = 0; i < str_len(key) && plain == 1; i += 1) {
+        var c = _kiran_word_small(load8(str_data(key) + i));
+        plain = (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45;
+    }
+    if (plain == 1) { return _kiran_put_str(w, key); }
+    return _kiran_put_quoted(w, key);
 }
 # Adds a whole number.
 fn _kiran_put_whole_number(w: *KiranWriter, n): i64 {
@@ -3179,6 +3383,7 @@ fn _kiran_cyml_fail_parent(c: *KiranTable, d: *KiranEntityDef, what: cstring): i
     c.head = c.text + d.at;
     c.head_len = d.at_len;
     c.section = "";
+    c.parted = 0;
     return _kiran_table_fail_value(c, "parent", what, d.parent);
 }
 
@@ -3270,10 +3475,9 @@ fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, enti
 
 # Reads the list of tables v: prefabs, or the entities below `up`, with their children.
 fn _kiran_toml_things(c: *KiranTable, s: *KiranSceneDef, v, entity, up: *KiranEntityDef): i64 {
-    var deep = vec_len(c.trail);
-    if (vec_push_a(c.al, c.trail, 0) < 0) { return _kiran_table_fail_memory(c); }
+    if (_kiran_table_deeper(c) == 0) { return _kiran_table_fail_memory(c); }
     for (var i = 0; i < bayan_json_v_arr_len(v); i += 1) {
-        vec_set(c.trail, deep, i);
+        _kiran_table_thing(c, i);
         c.table = bayan_json_v_arr_get(v, i);
         c.section = "";
         var list = s.prefabs;
@@ -3291,7 +3495,7 @@ fn _kiran_toml_things(c: *KiranTable, s: *KiranSceneDef, v, entity, up: *KiranEn
         # bayan has refused what is nested too deeply for this to be a danger to the stack.
         if (_kiran_toml_things(c, s, children, 1, d) < 0) { return -1; }
     }
-    vec_pop(c.trail);
+    _kiran_table_back(c);
     return 1;
 }
 
@@ -3333,8 +3537,10 @@ fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
     c.list = "";
     c.err = err;
     c.trail = vec_new_a(al);
+    c.seen = vec_new_a(al);
+    c.parts = vec_new_a(al);
     var s: *KiranSceneDef = _kiran_scene_new(al);
-    if (c.trail == 0 || s == 0) { return _kiran_fail_memory(err); }
+    if (c.trail == 0 || c.seen == 0 || c.parts == 0 || s == 0) { return _kiran_fail_memory(err); }
     var got = 0;
     if (format == KIRAN_SCENE_CYML) { got = _kiran_cyml_read(&c, s); } else { got = _kiran_toml_read(&c, s); }
     if (got < 0) { return Err(c.code); }
@@ -3470,6 +3676,35 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     return _kiran_put_size(w, m, KIRAN_COLLIDER_POINT_B, "point_b", 3, at + offsetof(KiranPhysicsDef, point_b));
 }
 
+# The text `base` with a number behind it, `crate-2`, in the memory of `al`, or 0.
+#must_use
+fn _kiran_scene_numbered(al, base: Str, n): Str {
+    var sb = str_builder_new_a(al);
+    if (sb == 0 || str_builder_add_a(al, sb, base) < 0) { return 0; }
+    if (str_builder_putc_a(al, sb, 45) < 0 || str_builder_add_int_a(al, sb, n) < 0) { return 0; }
+    return str_builder_build_a(al, sb);
+}
+
+# Gives the prefab that is called "", which TOML allows and CYML doesn't, a name that no other has: `prefab`, or
+# `prefab-2` and so on. Those who are made of it are told. Returns 0, or -1 when there is no memory. It stays.
+fn _kiran_scene_name_prefab(s: *KiranSceneDef): i64 {
+    var i = 0;
+    while (i < vec_len(s.prefabs) && str_len(_kiran_entity_def(vec_get(s.prefabs, i)).id) > 0) { i = i + 1; }
+    if (i == vec_len(s.prefabs)) { return 0; }
+    var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.prefabs, i));
+    var base: Str = str_from_a(s.al, "prefab");
+    var id: Str = base;
+    for (var n = 2; id != 0 && map_has(s.prefab_ids, id) == 1; n += 1) { id = _kiran_scene_numbered(s.al, base, n); }
+    if (id == 0 || map_set_a(s.al, s.prefab_ids, id, d) < 0) { return -1; }
+    d.id = id;
+    d.name = id;
+    for (var k = 0; k < vec_len(s.entities); k += 1) {
+        var one: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, k));
+        if (one.prefab != 0 && str_len(one.prefab) == 0) { one.prefab = id; }
+    }
+    return 0;
+}
+
 # Gives every entity without an id one that nobody has: its name, or its name with `-2`, `-3` and so on. Returns 0, or
 # -1 when there is no memory. CYML needs them, and they stay.
 fn _kiran_scene_name_all(s: *KiranSceneDef): i64 {
@@ -3488,10 +3723,7 @@ fn _kiran_scene_name_all(s: *KiranSceneDef): i64 {
         var n = map_get_or(used, base, 1);
         while (n > 1 || map_has(s.entity_ids, id) == 1) {
             if (n > 1) {
-                var sb = str_builder_new_a(s.al);
-                if (sb == 0 || str_builder_add_a(s.al, sb, base) < 0) { return -1; }
-                if (str_builder_putc_a(s.al, sb, 45) < 0 || str_builder_add_int_a(s.al, sb, n) < 0) { return -1; }
-                id = str_builder_build_a(s.al, sb);
+                id = _kiran_scene_numbered(s.al, base, n);
                 if (id == 0) { return -1; }
                 if (map_has(s.entity_ids, id) == 0) { break; }
             }
@@ -3515,10 +3747,18 @@ fn _kiran_cyml_text_breaks(w: *KiranWriter, text: Str): i64 {
     return _kiran_cyml_no_entries(doc) == 0;
 }
 
-# Adds the entries of the vec `list`. Returns 0, or the one whose text can't be written.
-fn _kiran_cyml_put(w: *KiranWriter, list, kind: cstring): *KiranEntityDef {
+# Adds the prefabs of a scene, or its entities. Returns 0, or the one whose text can't be written. Of two prefabs with
+# one name, which TOML allows, only the first counts, and CYML couldn't be loaded with both.
+fn _kiran_cyml_put(w: *KiranWriter, s: *KiranSceneDef, entity): *KiranEntityDef {
+    var list = s.prefabs;
+    var kind: cstring = "prefab";
+    if (entity == 1) {
+        list = s.entities;
+        kind = "entity";
+    }
     for (var i = 0; i < vec_len(list) && w.bad == 0; i += 1) {
         var d: *KiranEntityDef = _kiran_entity_def(vec_get(list, i));
+        if (entity == 0 && kiran_scene_prefab(s, d.id) != d) { continue; }
         _kiran_put(w, "[[entries]]\nkind = \"");
         _kiran_put(w, kind);
         _kiran_put(w, "\"\n");
@@ -3573,6 +3813,47 @@ fn _kiran_toml_put_entities(w: *KiranWriter, s: *KiranSceneDef): *KiranEntityDef
     return _kiran_entity_def(0);
 }
 
+# Puts into `who` whose text in the scene is no UTF-8: the first prefab or entity with one, or 0 when it is the scene's
+# own. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_scene_strange(s: *KiranSceneDef, a, who: *i64): i64 {
+    who[0] = 0;
+    for (var entity = 0; entity < 2; entity += 1) {
+        var list = s.prefabs;
+        if (entity == 1) { list = s.entities; }
+        for (var i = 0; i < vec_len(list); i += 1) {
+            var w = KiranWriter { a, str_builder_new_a(a), 0 };
+            if (w.sb == 0) { return 0; }
+            _kiran_toml_put(&w, _kiran_entity_def(vec_get(list, i)), "entities", 1, entity);
+            var text: Str = str_builder_build_a(a, w.sb);
+            if (w.bad == 1 || text == 0) { return 0; }
+            if (_jp_utf8_bad(str_data(text), 0, str_len(text)) == str_len(text)) { continue; }
+            who[0] = vec_get(list, i);
+            return 1;
+        }
+    }
+    return 1;
+}
+
+# Fails because a text in the scene is no UTF-8, and says whose.
+fn _kiran_scene_fail_strange(s: *KiranSceneDef, a, err: *KiranError): Result {
+    var who = 0;
+    if (_kiran_scene_strange(s, a, &who) == 0) { return _kiran_fail_memory(err); }
+    if (who == 0) { return _kiran_fail(err, KIRAN_ERR_SCENE, "the scene's name or its description is no UTF-8"); }
+    if (err != 0) {
+        var t: KiranText;
+        _kiran_error_begin(err, KIRAN_ERR_SCENE, &t);
+        _kiran_text_cstr(&t, "a text of ");
+        # As much of the name as is right.
+        var name: Str = _kiran_entity_def(who).name;
+        var n = _jp_utf8_bad(str_data(name), 0, str_len(name));
+        _kiran_text_bytes(&t, str_data(name), n);
+        if (n < str_len(name)) { _kiran_text_cstr(&t, "…"); }
+        _kiran_text_cstr(&t, " is no UTF-8");
+    }
+    return Err(KIRAN_ERR_SCENE);
+}
+
 # Writes the scene as a file of `format`, all from the memory of `a`. See kiran_scene_write.
 fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     var w: KiranWriter;
@@ -3585,11 +3866,11 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
     var why: cstring = "";
     var wrong: *KiranEntityDef = _kiran_entity_def(0);
     if (format == KIRAN_SCENE_CYML) {
-        if (_kiran_scene_name_all(s) < 0) { return _kiran_fail_memory(err); }
+        if (_kiran_scene_name_prefab(s) < 0 || _kiran_scene_name_all(s) < 0) { return _kiran_fail_memory(err); }
         before = "the text of ";
         why = " has a line [[entries]], which CYML takes for the next entry";
-        wrong = _kiran_cyml_put(&w, s.prefabs, "prefab");
-        if (wrong == 0) { wrong = _kiran_cyml_put(&w, s.entities, "entity"); }
+        wrong = _kiran_cyml_put(&w, s, 0);
+        if (wrong == 0) { wrong = _kiran_cyml_put(&w, s, 1); }
     } else {
         why = " is more than 62 levels deep, which TOML can't hold; CYML can";
         for (var i = 0; i < vec_len(s.prefabs); i += 1) {
@@ -3610,13 +3891,22 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
     }
     var out: Str = str_builder_build_a(a, w.sb);
     if (out == 0) { return _kiran_fail_memory(err); }
+    if (str_len(out) > KIRAN_SCENE_BYTES_MOST) {
+        return _kiran_fail(err, KIRAN_ERR_SCENE, "the scene would have more than 10 MB, and couldn't be loaded again");
+    }
+    # UPSTREAM(L18) — as in _kiran_cyml_read.
+    if (_jp_utf8_bad(str_data(out), 0, str_len(out)) < str_len(out)) { return _kiran_scene_fail_strange(s, a, err); }
     return Ok(out);
 }
 
 # Writes the scene as a file of `format`. Returns `Ok` with a Str from the Allocator `a`, or `Err` with a code. What
 # is written loads again as the same scene: every number is written with the digits that give it back, and blanks
-# around a text are the only thing that CYML drops. An entity without an id gets one when CYML is written, and keeps
-# it.
+# around a text are the only thing that CYML drops. What couldn't be loaded again is an `Err`: more than
+# KIRAN_SCENE_BYTES_MOST bytes, or a text that is no UTF-8.
+#
+# CYML needs a name for everything, and each only once. An entity without an id gets one when it is written, and so
+# does a prefab that is called "", and they keep it. Of prefabs with one name only the first is written, which is the
+# one that counts.
 fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result {
     if (format != KIRAN_SCENE_CYML && format != KIRAN_SCENE_TOML) {
         return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no such format of a scene: ", format);
@@ -3650,6 +3940,7 @@ trait KiranComponent {
     fn component_name(self): cstring;
     # The address of a fn that gives back what a value owns, `fn bag_drop(b: *Bag): i64`, if it owns anything. It is
     # called when a value is replaced, removed or goes with its entity, and puts nothing into what the value was in.
+    # It may look at the world and despawn others, also while that is being freed; but nothing can be put in then.
     fn component_drop(self): i64 { return 0; }
 }
 
@@ -3807,8 +4098,8 @@ fn _kiran_store_free(s: *KiranStore): i64 {
 # `list` is a vec of the stores in the order of their first value, and `by_name` finds them by the address of the name:
 # the same text in quotes is the same address wherever it stands in a program. Every access to a component looks one
 # up, so `near` remembers some that were found: in each of 16 places a store. It is one word and nothing beside it, so
-# that several threads may look types up at once.
-struct KiranStores { list; by_name; room; near: i64[16]; }
+# that several threads may look types up at once. Once they are `closed` nothing is put in any more.
+struct KiranStores { list; by_name; room; closed; near: i64[16]; }
 
 # Gives the memory of a map back.
 # UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
@@ -3829,9 +4120,22 @@ fn _kiran_stores_init(k: *KiranStores, room): i64 {
     return 0;
 }
 
+# Gives back what all values own, while every store is still there: whoever is called for one of them may look for the
+# others, and take some of them away. From then on nothing is put in.
+fn _kiran_stores_close(k: *KiranStores): i64 {
+    k.closed = 1;
+    if (k.list == 0) { return 0; }
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var s: *KiranStore = _kiran_store(vec_get(k.list, i));
+        if (s.drop != 0) { _kiran_store_clear(s); }
+    }
+    return 0;
+}
+
 # Gives everything back, and what the values own.
 fn _kiran_stores_free(k: *KiranStores): i64 {
     var a = fl_allocator();
+    _kiran_stores_close(k);
     if (k.list != 0) {
         for (var i = 0; i < vec_len(k.list); i += 1) {
             _kiran_store_free(_kiran_store(vec_get(k.list, i)));
@@ -3859,12 +4163,13 @@ fn _kiran_stores_find(k: *KiranStores, name: cstring, size): *KiranStore {
     return s;
 }
 
-# The store of a type, made if need be. `Ok` with it, or `Err`: without memory, or because the name is none or that of
-# another type.
+# The store of a type, made if need be. `Ok` with it, or `Err`: without memory, because the name is none or that of
+# another type, or once they are closed.
 fn _kiran_stores_need(k: *KiranStores, name: cstring, size, drop, err: *KiranError): Result {
     if (name == 0 || strlen(name) == 0) {
         return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a component has no name");
     }
+    if (k.closed == 1) { return _kiran_fail(err, KIRAN_ERR_OTHER, "nothing goes into what is being freed"); }
     var s: *KiranStore = _kiran_store(map_u64_get(k.by_name, name));
     if (s != 0) {
         if (s.size == size && s.drop == drop) { return Ok(s); }
@@ -4080,8 +4385,18 @@ fn kiran_world_new(err: *KiranError): Result {
 }
 
 # Gives a world back with all that is in it. 0 is no world, and nothing is done.
+#
+# The first to end is its KiranJobs, so that every job that was submitted still finds all of the world. A pool that lies
+# in a struct of the game's own has to be dropped before this. As a job can't wait for its own pool, nothing is done
+# either when one of them calls this for the world that has the pool.
 fn kiran_world_free(w: *KiranWorld): i64 {
     if (w == 0) { return 0; }
+    if (_kiran_jobs_end(w) == 0) { return 0; }
+    # Then goes what the values own, while all else is still there, and last of all the memory.
+    var resources: *KiranStores = _kiran_world_resources(w);
+    resources.closed = 1;
+    _kiran_stores_close(_kiran_world_components(w));
+    _kiran_stores_close(resources);
     _kiran_stores_free(_kiran_world_components(w));
     _kiran_stores_free(_kiran_world_resources(w));
     kiran_entities_drop(_kiran_world_entities(w));
@@ -4749,6 +5064,8 @@ impl KiranComponent for KiranChanges {
 
 # The marks of the entity's slot for the type, made if need be: `Ok` with a *KiranChange, or `Err`.
 fn _kiran_changes_need(c: *KiranChanges, entity, name: cstring, err: *KiranError): Result {
+    # That is the last slot there could be, and all before it would be made for it.
+    if (entity == KIRAN_ENTITY_NONE) { return _kiran_fail_entity(err, KIRAN_ERR_ENTITY_NOT_FOUND, entity); }
     var k: *KiranStores = _kiran_changes_marks(c);
     var s: *KiranStore = _kiran_store(_kiran_stores_need(k, name, sizeof(KiranChange), 0, err)?);
     var p = _kiran_store_get(s, kiran_entity_index(entity));
@@ -4780,14 +5097,14 @@ fn _kiran_changes_mark(c: *KiranChanges, entity, name: cstring, tick, added, err
     return Ok(entity);
 }
 
-# Marks the entity's T as changed in this step. `Err` without memory.
+# Marks the entity's T as changed in this step. `Err` without memory, or for KIRAN_ENTITY_NONE.
 # rust src/world.rs: ChangeTracker::mark_changed
 fn kiran_mark_changed<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
     var t: *T = _kiran_as<T>(0);
     return _kiran_changes_mark(c, entity, t.component_name(), tick, 0, err);
 }
 
-# Marks it as added in this step.
+# Marks it as added in this step. `Err` as for the one above.
 # rust src/world.rs: ChangeTracker::mark_added
 fn kiran_mark_added<T: KiranComponent>(c: *KiranChanges, entity, tick, err: *KiranError): Result {
     var t: *T = _kiran_as<T>(0);
@@ -5308,9 +5625,9 @@ struct KiranScheduled { it: dyn KiranSystem; own: KiranFnSystem; name: cstring; 
 struct KiranRule { next; before; }
 
 # The systems: `list` is a vec of the KiranScheduled in the order in which they were added, `order` one of the same in
-# the order in which they run, once `sorted` is 1.
+# the order in which they run, once `sorted` is 1. While they are `running` that stays as it is.
 # rust src/world.rs: Scheduler
-struct KiranScheduler { list; order; sorted; }
+struct KiranScheduler { list; order; sorted; running; }
 
 # An address as a system that was added.
 #inline
@@ -5339,6 +5656,7 @@ fn _kiran_rule_name(r: *KiranRule): cstring {
 #must_use
 fn kiran_scheduler_init(s: *KiranScheduler): i64 {
     s.sorted = 1;
+    s.running = 0;
     s.list = vec_with_capacity_a(fl_allocator(), 0);
     s.order = vec_with_capacity_a(fl_allocator(), 0);
     if (s.list != 0 && s.order != 0) { return 1; }
@@ -5564,9 +5882,9 @@ fn _kiran_stage_sort(order, first, n): i64 {
     return 1;
 }
 
-# Brings `order` up to date. `Err` without memory; then it is done the next time.
+# Brings `order` up to date, unless they are running. `Err` without memory; then it is done the next time.
 fn _kiran_scheduler_sort(s: *KiranScheduler, err: *KiranError): Result {
-    if (s.sorted == 1) { return Ok(0); }
+    if (s.sorted == 1 || s.running == 1) { return Ok(0); }
     vec_truncate(s.order, 0);
     if (vec_reserve_a(fl_allocator(), s.order, vec_len(s.list)) < 0) { return _kiran_fail_memory(err); }
     for (var stage = 0; stage < _KIRAN_STAGES; stage += 1) {
@@ -5595,6 +5913,8 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
     _kiran_scheduler_sort(s, err)?;
     var failed = 0;
     var why: KiranError;
+    var before = s.running;                                # a system may let all of them run once more
+    s.running = 1;
     for (var i = 0; i < vec_len(s.order); i += 1) {
         var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
         why.code = KIRAN_ERR_NONE;
@@ -5602,6 +5922,7 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
         if (t == Ok || failed != 0) { continue; }
         t, failed = _kiran_fail_in(err, one.name, v, &why);
     }
+    s.running = before;
     if (failed != 0) { return Err(failed); }
     return Ok(0);
 }
@@ -5612,12 +5933,15 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
 fn kiran_scheduler_count(s: *KiranScheduler): i64 { return vec_len(s.list); }
 
 # The name of the one that runs as number i, the first one 0. 0 when there is none, or no memory to put them in order.
+# For a system that asks, while they run, this is their order in this step, with those behind it that were added since.
 # rust src/world.rs: Scheduler::system_names
 #must_use
 fn kiran_scheduler_name(s: *KiranScheduler, i): cstring {
     var t, v = _kiran_scheduler_sort(s, 0);
-    if (t == Err || i < 0 || i >= vec_len(s.order)) { return 0; }
-    var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
+    if (t == Err || i < 0 || i >= vec_len(s.list)) { return 0; }
+    # `order` has the first ones of `list`, as many as there were.
+    var one: *KiranScheduled = _kiran_scheduled(vec_get(s.list, i));
+    if (i < vec_len(s.order)) { one = _kiran_scheduled(vec_get(s.order, i)); }
     return one.name;
 }
 
@@ -6999,6 +7323,13 @@ impl KiranComponent for KiranJobs {
     fn component_drop(self): i64 { return &kiran_jobs_drop; }
 }
 
+# Ends the pool of a world that is to be freed. Returns 1, also when there is none, or 0 as kiran_jobs_drop does.
+fn _kiran_jobs_end(w: *KiranWorld): i64 {
+    var p: *KiranJobs = kiran_resource<KiranJobs>(w);
+    if (p == 0) { return 1; }
+    return kiran_jobs_drop(p);
+}
+
 # How many threads there are, without the caller's.
 # rust src/job.rs: JobPool::worker_count
 #must_use
@@ -7233,7 +7564,37 @@ fn _kiran_fail_circle(err: *KiranError, child, parent): Result {
     return Err(KIRAN_ERR_SCENE);
 }
 
-# The list of who hangs on `parent`, made if need be, with room for one more: `Ok` with it, or `Err` without memory.
+# Takes those off the list who don't name `parent` as their parent any more, such as all who were despawned one by one.
+# The others keep their order.
+fn _kiran_children_sweep(w: *KiranWorld, list, parent): i64 {
+    var kept = 0;
+    for (var i = 0; i < vec_len(list); i += 1) {
+        var child = vec_get(list, i);
+        if (_kiran_is_child_of(w, child, parent) == 0) { continue; }
+        vec_set(list, kept, child);
+        kept = kept + 1;
+    }
+    return vec_truncate(list, kept);
+}
+
+# The place of `child` on a list, or -1. It is looked for from both ends at once, as whoever takes many away begins at
+# one of them.
+#must_use
+fn _kiran_children_find(list, child): i64 {
+    var first = 0;
+    var last = vec_len(list) - 1;
+    while (first <= last) {
+        if (vec_get(list, last) == child) { return last; }
+        if (vec_get(list, first) == child) { return first; }
+        first = first + 1;
+        last = last - 1;
+    }
+    return -1;
+}
+
+# The list of who hangs on `parent`, made if need be, with room for one more: `Ok` with it, or `Err` without memory. One
+# that is full first loses who isn't there any more, or it would grow without end. Unless a quarter of it is free then,
+# it grows all the same, so that this isn't done for each child.
 fn _kiran_children_need(w: *KiranWorld, parent, err: *KiranError): Result {
     var a = fl_allocator();
     var c: *KiranChildren = kiran_get<KiranChildren>(w, parent);
@@ -7246,7 +7607,12 @@ fn _kiran_children_need(w: *KiranWorld, parent, err: *KiranError): Result {
         return Err(v);
     }
     if (vec_len(c.list) < vec_cap(c.list)) { return Ok(c.list); }
-    if (vec_reserve_a(a, c.list, vec_len(c.list) + 4) < 0) { return _kiran_fail_memory(err); }
+    _kiran_children_sweep(w, c.list, parent);
+    if (vec_len(c.list) * 4 > vec_cap(c.list) * 3 || vec_cap(c.list) == 0) {
+        # Without memory it is enough that one more fits in.
+        var grown = vec_reserve_a(a, c.list, vec_len(c.list) + 4);
+        if (grown < 0 && vec_len(c.list) == vec_cap(c.list)) { return _kiran_fail_memory(err); }
+    }
     return Ok(c.list);
 }
 
@@ -7275,21 +7641,14 @@ fn _kiran_hang(w: *KiranWorld, child, parent, err: *KiranError): Result {
     return Ok(child);
 }
 
-# Lets `child` hang on nobody. Returns whether it hung on somebody.
+# Lets `child` hang on nobody, and takes it off the list of its parent, where the others keep their order. Returns
+# whether it hung on somebody.
 # rust src/scene.rs: remove_parent
 fn kiran_remove_parent(w: *KiranWorld, child): i64 {
     var p: *KiranParent = kiran_get<KiranParent>(w, child);
     if (p == 0) { return 0; }
     var c: *KiranChildren = kiran_get<KiranChildren>(w, p.entity);
-    if (c != 0) {
-        var kept = 0;
-        for (var i = 0; i < vec_len(c.list); i += 1) {
-            if (vec_get(c.list, i) == child) { continue; }
-            vec_set(c.list, kept, vec_get(c.list, i));
-            kept = kept + 1;
-        }
-        vec_truncate(c.list, kept);
-    }
+    if (c != 0) { vec_remove(c.list, _kiran_children_find(c.list, child)); }
     return kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0));
 }
 
@@ -7725,17 +8084,27 @@ fn _kiran_wides_local(t: *KiranTransform, g): i64 {
 
 # See _kiran_spot_product. `g` is another one than `a` and `b`.
 fn _kiran_wides_product(g, a, b): i64 {
+    for (var c = 0; c < 9; c += 3) { _kiran_wides_turned(_kiran_wides_at(g, c), a, _kiran_wides_at(b, c)); }
+    return _kiran_wides_place(_kiran_wides_at(g, 9), a, _kiran_wides_at(b, 9));
+}
+# to = the turn and size of a, times the three KiranWides at `from`.
+fn _kiran_wides_turned(to, a, from): i64 {
     var one: KiranWide;
-    for (var c = 0; c < 12; c += 3) {
-        for (var r = 0; r < 3; r += 1) {
-            var to: *KiranWide = _kiran_wides_at(g, c + r);
-            _kiran_wide_mul(to, _kiran_wides_at(a, r), _kiran_wides_at(b, c));
-            _kiran_wide_mul(&one, _kiran_wides_at(a, r + 3), _kiran_wides_at(b, c + 1));
-            _kiran_wide_add(to, to, &one);
-            _kiran_wide_mul(&one, _kiran_wides_at(a, r + 6), _kiran_wides_at(b, c + 2));
-            _kiran_wide_add(to, to, &one);
-            if (c == 9) { _kiran_wide_add(to, to, _kiran_wides_at(a, r + 9)); }
-        }
+    for (var r = 0; r < 3; r += 1) {
+        var sum: *KiranWide = _kiran_wides_at(to, r);
+        _kiran_wide_mul(sum, _kiran_wides_at(a, r), _kiran_wides_at(from, 0));
+        _kiran_wide_mul(&one, _kiran_wides_at(a, r + 3), _kiran_wides_at(from, 1));
+        _kiran_wide_add(sum, sum, &one);
+        _kiran_wide_mul(&one, _kiran_wides_at(a, r + 6), _kiran_wides_at(from, 2));
+        _kiran_wide_add(sum, sum, &one);
+    }
+    return 0;
+}
+# to = where the place `from` is, which is seen from a.
+fn _kiran_wides_place(to, a, from): i64 {
+    _kiran_wides_turned(to, a, from);
+    for (var r = 0; r < 3; r += 1) {
+        _kiran_wide_add(_kiran_wides_at(to, r), _kiran_wides_at(to, r), _kiran_wides_at(a, r + 9));
     }
     return 0;
 }
@@ -8544,11 +8913,15 @@ fn kiran_scene_check_files(s: *KiranSceneDef, a, err: *KiranError): Result {
 # the file, and `id` is 1, or else its name. `sound`, `physics` and the `words` are copies, or 0. `position`, `turn`
 # and `size` are where the file or its prefab puts it, how turned and how large, and `placed`, `turned` and `sized`
 # whether they give a place, a turn and a size.
+#
+# When whoever does something with one of these parts has failed (kiran_scene_handle), `missed` has a bit for it, by its
+# KIRAN_SCENE_*, and the part is still the one before. `late` is how a body should have been moved, see KiranSpawned.
 struct KiranSceneOrigin {
     root; parent; index; group;
     called: Str; id;
     sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS];
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3]; sized;
+    missed; late;
 }
 
 # A copy of a sound with texts of its own, or 0 without memory.
@@ -8665,11 +9038,35 @@ impl KiranComponent for KiranSceneOrigin {
 # for a body that is still the same, when the scene has it in another place now, turned otherwise or of another size,
 # or somebody whom it hangs on; and 3 when one of them is turned otherwise. `size` is how large the scene has it, 1
 # for as it is. When an entity goes because the scene has it no more, `def` says no more than its name, and it is
-# still there. `scene` is what the scene is called, or 0 then.
+# still there. `scene` is what the scene is called, or 0 then. `ways` is where bodies keep how those above them are seen
+# from the world, see KiranSpawnWays, or 0.
 struct KiranSpawned {
     entity; def: *KiranEntityDef;
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3];
-    before; moved; scene: Str;
+    before; moved; scene: Str; ways: *KiranSpawnWays;
+}
+
+# How entities are seen from the world that others of the scene hang on, for as long as it is being spawned or brought
+# in line, when nobody moves: a level can have a chain of thousands, and the way up to its top would be gone for each
+# of them. Whoever wants to know keeps it here (physics_scene.cyr). `by_entity` finds them by _kiran_key, or is 0 as
+# long as there are none, and `last` is the block that was added last.
+struct KiranSpawnWays { by_entity; last: *KiranSpawnWay; }
+# What such a block begins with: the one that was added before it, whose it is, and one of those who hang on that,
+# while they wait for it.
+struct KiranSpawnWay { before: *KiranSpawnWay; entity; below: *KiranSpawnWay; }
+
+# Gives the blocks back that were added after `until`, or all for 0.
+fn _kiran_ways_free(ways: *KiranSpawnWays, until: *KiranSpawnWay): i64 {
+    while (ways.last != until) {
+        var one: *KiranSpawnWay = ways.last;
+        ways.last = one.before;
+        fl_free(one);
+    }
+    if (until == 0 && ways.by_entity != 0) {
+        _kiran_map_free(ways.by_entity);
+        ways.by_entity = 0;
+    }
+    return 0;
 }
 
 # An entity that is saved. `def` is its entry, with all that the core knows of it. What is put into that comes from
@@ -8781,21 +9178,23 @@ fn _kiran_spawn_has(d: *KiranEntityDef): i64 {
 }
 
 # Tells the handlers what d says of the entity's sound, body and words, if that is something else than `before`, which
-# may be 0, or if the scene has `moved` it, see KiranSpawned. Both are told, and the first failure is what is told of
-# them.
+# may be 0, or if the scene has `moved` it, see KiranSpawned, or if they failed the last time. All are told, and the
+# first failure is what is told of them. `ways` may be 0, for one entity by itself.
 fn _kiran_spawn_tell(w: *KiranWorld, s: *KiranSceneDef, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, moved,
-  err: *KiranError): Result {
+  ways: *KiranSpawnWays, err: *KiranError): Result {
     var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
     var sound: *KiranSoundDef = _kiran_sound_def(0);
     var physics: *KiranPhysicsDef = _kiran_physics_def(0);
     if (before != 0) {
         sound = before.sound;
         physics = before.physics;
+        moved = moved | before.late;
     }
     var one: KiranSpawned;
     one.entity = entity;
     one.def = d;
     one.scene = s.name;
+    one.ways = ways;
     for (var k = 0; k < 3; k += 1) { one.position[k] = now.position[k]; }
     one.placed = now.placed;
     for (var k = 0; k < 4; k += 1) { one.turn[k] = now.turn[k]; }
@@ -8803,28 +9202,71 @@ fn _kiran_spawn_tell(w: *KiranWorld, s: *KiranSceneDef, entity, d: *KiranEntityD
     for (var k = 0; k < 3; k += 1) { one.size[k] = now.size[k]; }
     var t = Ok;
     var v = 0;
-    if (_kiran_sound_same(sound, d.sound) == 0) {
-        one.before = sound;
+    var why: *KiranError = err;
+    for (var part = 0; part < _KIRAN_SCENE_PARTS; part += 1) {
+        var same = 1;
+        var there = 1;                                     # whether it has this part, or had it before
+        if (part == KIRAN_SCENE_SOUND) {
+            same = _kiran_sound_same(sound, d.sound);
+            there = sound != 0 || d.sound != 0;
+            one.before = sound;
+        } elif (part == KIRAN_SCENE_PHYSICS) {
+            same = _kiran_physics_same(physics, d.physics);
+            there = physics != 0 || d.physics != 0;
+            one.before = physics;
+        } else {
+            var k = part - _KIRAN_SCENE_WORD;
+            one.before = 0;
+            if (before != 0) { one.before = before.words[k]; }
+            same = _kiran_word_same(_kiran_word_def(one.before), _kiran_word_def(d.words[k]));
+            there = one.before != 0 || d.words[k] != 0;
+        }
+        if (there == 0) { continue; }
+        if (before != 0) { same = same & ((before.missed >> part & 1) ^ 1); }
         one.moved = 0;
-        t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_SOUND, err);
-    }
-    var same = _kiran_physics_same(physics, d.physics);
-    if (same == 0 || (physics != 0 && moved != 0)) {
-        one.before = physics;
-        one.moved = same * moved;
-        if (t == Ok) { t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, err); }
-        else { var u, x = _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, 0); }
-    }
-    one.moved = 0;
-    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-        one.before = 0;
-        if (before != 0) { one.before = before.words[k]; }
-        if (_kiran_word_same(_kiran_word_def(one.before), _kiran_word_def(d.words[k])) == 1) { continue; }
-        if (t == Ok) { t, v = _kiran_spawn_part(w, &one, _KIRAN_SCENE_WORD + k, err); }
-        else { var u, x = _kiran_spawn_part(w, &one, _KIRAN_SCENE_WORD + k, 0); }
+        if (part == KIRAN_SCENE_PHYSICS && same == 1) { one.moved = moved; }
+        if (same == 1 && one.moved == 0) { continue; }
+        var r, x = _kiran_spawn_part(w, &one, part, why);
+        if (r == Ok) { continue; }
+        if (same == 1) { _kiran_spawn_late(w, entity, moved); } else { _kiran_spawn_missed(w, entity, part, before); }
+        if (t == Err) { continue; }
+        t = Err;
+        v = x;
+        why = 0;
     }
     if (t == Err) { return Err(v); }
     return Ok(0);
+}
+
+# Notes that somebody has failed to move the body of an entity, which is moved with the next update then.
+fn _kiran_spawn_late(w: *KiranWorld, entity, moved): i64 {
+    var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
+    if (now != 0) { now.late = moved; }
+    return 0;
+}
+
+# Notes that somebody has failed over this part of an entity: the entity remembers what it had of it `before`, or
+# nothing for 0, and who failed is told with the next update, whatever that says of it.
+fn _kiran_spawn_missed(w: *KiranWorld, entity, part, before: *KiranSceneOrigin): i64 {
+    var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
+    if (now == 0) { return 0; }
+    now.missed = now.missed | (1 << part);
+    var at = offsetof(KiranSceneOrigin, words) + 8 * (part - _KIRAN_SCENE_WORD);
+    if (part == KIRAN_SCENE_SOUND) { at = offsetof(KiranSceneOrigin, sound); }
+    if (part == KIRAN_SCENE_PHYSICS) { at = offsetof(KiranSceneOrigin, physics); }
+    var to = now;
+    var from = before;
+    var new = load64(to + at);
+    if (before != 0) {
+        # Each still has one of the two, and gives it back.
+        store64(to + at, load64(from + at));
+        store64(from + at, new);
+        return 1;
+    }
+    store64(to + at, 0);
+    if (part == KIRAN_SCENE_SOUND) { return _kiran_sound_free(_kiran_sound_def(new)); }
+    if (part == KIRAN_SCENE_PHYSICS) { return _kiran_physics_free(_kiran_physics_def(new)); }
+    return _kiran_word_free(_kiran_word_def(new));
 }
 
 # ── what an entity gets ────────────────────
@@ -8877,11 +9319,31 @@ fn _kiran_parts_drop(p: *KiranParts): i64 {
 fn _kiran_parts_tags(tags: *KiranTags, d: *KiranEntityDef, prefab: *KiranEntityDef): i64 {
     var right = 1;
     for (var i = 0; i < vec_len(d.tags) && right == 1; i += 1) { right = kiran_tags_add(tags, vec_get(d.tags, i)); }
-    if (prefab == 0) { return right; }
+    if (prefab == 0 || right == 0) { return right; }
+    if (vec_len(d.tags) + vec_len(prefab.tags) > _KIRAN_FEW) { return _kiran_parts_many_tags(tags, prefab); }
     for (var i = 0; i < vec_len(prefab.tags) && right == 1; i += 1) {
         var tag = vec_get(prefab.tags, i);
         if (kiran_tags_has(tags, tag) == 0) { right = kiran_tags_add(tags, tag); }
     }
+    return right;
+}
+
+# Adds the prefab's tags that aren't among these yet, by a map. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_parts_many_tags(tags: *KiranTags, prefab: *KiranEntityDef): i64 {
+    var al = fl_allocator();
+    var has = map_new_str_a(al);
+    if (has == 0) { return 0; }
+    var right = 1;
+    for (var i = 0; i < vec_len(tags.list) && right == 1; i += 1) {
+        right = map_set_a(al, has, vec_get(tags.list, i), 1) >= 0;
+    }
+    for (var i = 0; i < vec_len(prefab.tags) && right == 1; i += 1) {
+        var tag = vec_get(prefab.tags, i);
+        if (map_has(has, tag) == 1) { continue; }
+        right = map_set_a(al, has, tag, 1) >= 0 && kiran_tags_add(tags, tag) == 1;
+    }
+    _kiran_map_free(has);
     return right;
 }
 
@@ -9092,8 +9554,10 @@ fn _kiran_spawn_one(w: *KiranWorld, s: *KiranSceneDef, d: *KiranEntityDef, up, p
     return Err(v);
 }
 
-# See kiran_scene_spawn. `way` is an empty vec of the freelist's, for whom an entity hangs on, and on whom that one.
-fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: *KiranError): Result {
+# See kiran_scene_spawn. `way` is an empty vec of the freelist's, for whom an entity hangs on, and on whom that one, and
+# `ways` is for the bodies.
+fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, ways: *KiranSpawnWays,
+  err: *KiranError): Result {
     var d: *KiranEntityDef = s.first;
     var up = KIRAN_ENTITY_NONE;
     var group = KIRAN_ENTITY_NONE;
@@ -9103,7 +9567,7 @@ fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: 
         if (d.up == 0) { vec_push(roots, entity); }        # there is room for it
         if (group == KIRAN_ENTITY_NONE) { group = entity; }
         if (_kiran_spawn_has(d) == 1) {
-            _kiran_spawn_tell(w, s, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, err)?;
+            _kiran_spawn_tell(w, s, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, ways, err)?;
         }
         many = many + 1;
         if (d.first != 0) {
@@ -9146,9 +9610,11 @@ fn _kiran_scene_spawn(w: *KiranWorld, s: *KiranSceneDef, parent, a, first: *i64,
     var way = vec_with_capacity_a(fl_allocator(), 0);
     var t = Err;
     var v = KIRAN_ERR_OUT_OF_MEMORY;
+    var ways = KiranSpawnWays { 0, 0 };
     if (roots == 0 || way == 0) { _kiran_fail_memory(err); } else {
-        t, v = _kiran_spawn_all(w, s, parent, roots, way, err);
+        t, v = _kiran_spawn_all(w, s, parent, roots, way, &ways, err);
     }
+    _kiran_ways_free(&ways, 0);
     vec_free_a(fl_allocator(), way);
     if (t == Ok) {
         #ifdef KIRAN_LOGGING
@@ -9194,7 +9660,7 @@ fn kiran_scene_spawn_prefab(w: *KiranWorld, s: *KiranSceneDef, prefab: Str, name
     var t, v = _kiran_spawn_one(w, s, &d, KIRAN_ENTITY_NONE, parent, -1, KIRAN_ENTITY_NONE, err);
     var entity = v;
     if (t == Ok && _kiran_spawn_has(&d) == 1) {
-        t, v = _kiran_spawn_tell(w, s, entity, &d, _kiran_as<KiranSceneOrigin>(0), 0, err);
+        t, v = _kiran_spawn_tell(w, s, entity, &d, _kiran_as<KiranSceneOrigin>(0), 0, 0, err);
         if (t == Err) { kiran_despawn_tree(w, entity, 0); }
     }
     vec_free_a(fl_allocator(), d.tags);
@@ -9424,23 +9890,40 @@ fn _kiran_body_spot_below(s: *KiranBodySpot, up: *KiranBodySpot): i64 {
             s.most[c + r] = o;
         }
     }
+    _kiran_body_spot_area(s, up, 2);
+    for (var k = 0; k < 3; k += 1) { s.mirrored[k] = from.mirrored[k] * up.mirrored[k]; }
+    s.rounded = from.rounded | up.rounded;
+    return 0;
+}
+
+# Column c of what s makes of areas, seen from where `up` is seen from.
+fn _kiran_body_spot_area(s: *KiranBodySpot, up: *KiranBodySpot, c): i64 {
+    var from: f64[9];                                      # that column as it was, three KiranWides
+    var most: f64[3];
+    memcpy(&from, _kiran_wides_at(_kiran_spot_areas(s), 3 * c), 3 * sizeof(KiranWide));
+    for (var k = 0; k < 3; k += 1) { most[k] = s.area_most[3 * c + k]; }
     for (var r = 0; r < 3; r += 1) {
         var sum: KiranWide;
         var one: KiranWide;
         var o: f64 = 0.0;
         _kiran_wide_set(&sum, 0.0);
         for (var k = 0; k < 3; k += 1) {
-            var plane: *KiranWide = _kiran_wides_at(_kiran_spot_areas(&from), 6 + k);
-            _kiran_wide_mul(&one, _kiran_wides_at(_kiran_spot_areas(up), 3 * k + r), plane);
+            _kiran_wide_mul(&one, _kiran_wides_at(_kiran_spot_areas(up), 3 * k + r), _kiran_wides_at(&from, k));
             _kiran_wide_add(&sum, &sum, &one);
-            o = o + up.area_most[3 * k + r] * from.area_most[6 + k];
+            o = o + up.area_most[3 * k + r] * most[k];
         }
-        *_kiran_wides_at(_kiran_spot_areas(s), 6 + r) = sum;
-        s.area_most[6 + r] = o;
+        *_kiran_wides_at(_kiran_spot_areas(s), 3 * c + r) = sum;
+        s.area_most[3 * c + r] = o;
     }
-    for (var k = 0; k < 3; k += 1) { s.mirrored[k] = from.mirrored[k] * up.mirrored[k]; }
-    s.rounded = from.rounded | up.rounded;
     return 0;
+}
+
+# The same as _kiran_body_spot_below for an s that others hang on: with all that it makes of areas, so that they can be
+# seen from there by way of s alone.
+fn _kiran_body_spot_over(s: *KiranBodySpot, up: *KiranBodySpot): i64 {
+    _kiran_body_spot_below(s, up);
+    _kiran_body_spot_area(s, up, 0);
+    return _kiran_body_spot_area(s, up, 1);
 }
 
 # s, as seen from what `entity` hangs on, seen from the world. Returns how many of those above have a KiranTransform,
@@ -9466,6 +9949,117 @@ fn _kiran_body_spot_up(w: *KiranWorld, entity, s: *KiranBodySpot): i64 {
     return many;
 }
 
+# ── many at a time ────────────────────
+
+# How far it is known where somebody is on whom others hang: it waits, while those above it are looked at; that it has a
+# place, or somebody above it has; that nobody has; or that it hangs on itself, by way of others.
+enum _KiranAboveState { _KIRAN_ABOVE_WAITS = 0; _KIRAN_ABOVE_IS = 1; _KIRAN_ABOVE_NONE = 2; _KIRAN_ABOVE_ROUND = 3; }
+
+# Somebody on whom others hang, and how it is seen from the world; without what that makes of areas. `before` is the one
+# that was added before it, and `below` who hangs on it and waits for it.
+struct KiranAbove { before: *KiranAbove; below: *KiranAbove; entity; state; spot: KiranBodySpot; }
+
+# All of those that whoever goes through many entities has come across, for as long as nobody moves, or hangs on
+# somebody else. A level can have a chain of thousands, and for each of them the way up to its top would be gone, in
+# every step. `by_entity` finds them by _kiran_key, or is 0 as long as there are none, and `last` was added last. It is
+# all 0 at first, and _kiran_aboves_free gives its memory back.
+struct KiranAboves { by_entity; last: *KiranAbove; }
+
+# An address as one of them, and how that is seen.
+#inline
+fn _kiran_above(p): *KiranAbove { return p; }
+#inline
+fn _kiran_above_spot(one: *KiranAbove): *KiranBodySpot {
+    var at = one;
+    return at + offsetof(KiranAbove, spot);
+}
+
+# Forgets them all.
+fn _kiran_aboves_free(all: *KiranAboves): i64 {
+    while (all.last != 0) {
+        var one: *KiranAbove = all.last;
+        all.last = one.before;
+        fl_free(one);
+    }
+    if (all.by_entity != 0) { _kiran_map_free(all.by_entity); }
+    all.by_entity = 0;
+    return 0;
+}
+
+# How `entity`, which is there, is seen from the world: from the top down, as far as nobody has asked before. 0 without
+# memory, and then all are forgotten.
+fn _kiran_aboves_need(w: *KiranWorld, all: *KiranAboves, entity): *KiranAbove {
+    if (all.by_entity == 0) { all.by_entity = map_u64_new_a(fl_allocator()); }
+    if (all.by_entity == 0) { return _kiran_above(0); }
+    var waits: *KiranAbove = _kiran_above(0);
+    var up: *KiranAbove = _kiran_above(0);
+    while (kiran_is_alive(w, entity) == 1) {
+        up = _kiran_above(map_u64_get(all.by_entity, _kiran_key(entity)));
+        if (up != 0) { break; }
+        var one: *KiranAbove = _kiran_above(fl_alloc(sizeof(KiranAbove)));
+        if (one != 0) {
+            one.before = all.last;
+            one.below = waits;
+            one.entity = entity;
+            one.state = _KIRAN_ABOVE_WAITS;
+            all.last = one;
+            waits = one;
+        }
+        if (one == 0 || map_u64_set_a(fl_allocator(), all.by_entity, _kiran_key(entity), one) < 0) {
+            _kiran_aboves_free(all);
+            return _kiran_above(0);
+        }
+        var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+        if (p == 0) { break; }
+        entity = p.entity;
+    }
+    # Whoever comes to one that waits has gone round, and so has all that hangs there.
+    var round = 0;
+    if (up != 0) { round = up.state == _KIRAN_ABOVE_WAITS || up.state == _KIRAN_ABOVE_ROUND; }
+    while (waits != 0) {
+        var t: *KiranTransform = kiran_get<KiranTransform>(w, waits.entity);
+        var placed = 0;
+        if (up != 0) { placed = up.state == _KIRAN_ABOVE_IS; }
+        if (round == 1) { waits.state = _KIRAN_ABOVE_ROUND; } elif (t != 0) {
+            waits.state = _KIRAN_ABOVE_IS;
+            _kiran_body_spot_local(_kiran_above_spot(waits), t);
+            if (placed == 1) { _kiran_body_spot_below(_kiran_above_spot(waits), _kiran_above_spot(up)); }
+        } elif (placed == 1) {
+            waits.state = _KIRAN_ABOVE_IS;                 # where the one above it is
+            *_kiran_above_spot(waits) = *_kiran_above_spot(up);
+        } else { waits.state = _KIRAN_ABOVE_NONE; }
+        up = waits;
+        waits = waits.below;
+    }
+    return up;
+}
+
+# Finds out by `all` how it is seen from the world on whom an entity hangs: a KiranBodySpot into `up`, or 0 when that is
+# nobody with a place. Returns 1, 0 when that has to be looked for without `all`, which may be 0, as there is no memory,
+# or -1 when they go round in a circle.
+#must_use
+fn _kiran_aboves_look(w: *KiranWorld, all: *KiranAboves, entity, up: *i64): i64 {
+    up[0] = 0;
+    var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+    if (p == 0) { return 1; }
+    if (kiran_is_alive(w, p.entity) == 0) { return 1; }
+    if (all == 0) { return 0; }
+    var one: *KiranAbove = _kiran_aboves_need(w, all, p.entity);
+    if (one == 0) { return 0; }
+    if (one.state == _KIRAN_ABOVE_ROUND) { return -1; }
+    if (one.state == _KIRAN_ABOVE_IS) { up[0] = _kiran_above_spot(one); }
+    return 1;
+}
+
+# What _kiran_body_spot_up does, by `all` as far as that goes. Returns -1 when they go round in a circle.
+fn _kiran_body_spot_by(w: *KiranWorld, all: *KiranAboves, entity, s: *KiranBodySpot): i64 {
+    var up: i64[1];
+    var got = _kiran_aboves_look(w, all, entity, &up);
+    if (got == 0) { return _kiran_body_spot_up(w, entity, s); }
+    if (up[0] != 0) { _kiran_body_spot_below(s, up[0]); }
+    return got;
+}
+
 # Number i of it as an f64: 0 for what is only left over from rounding.
 #must_use
 fn _kiran_body_spot_number(s: *KiranBodySpot, i): f64 {
@@ -9475,14 +10069,29 @@ fn _kiran_body_spot_number(s: *KiranBodySpot, i): f64 {
 }
 
 # Where an entity is in the world, into three KiranWides, and into three more which way its x points, if `right` isn't
-# 0. Returns 1, or 0 when it has no place.
+# 0. Whoever asks for many keeps who is above them in `all`, which is 0 for one by itself. Returns 1, or 0 when it has
+# no place.
 #must_use
-fn _kiran_where(w: *KiranWorld, entity, at, right): i64 {
+fn _kiran_where(w: *KiranWorld, all: *KiranAboves, entity, at, right): i64 {
     var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
     if (t == 0) { return 0; }
+    if (right == 0) {
+        # How it is turned doesn't matter for where it is.
+        var up: i64[1];
+        var got = _kiran_aboves_look(w, all, entity, &up);
+        if (got < 0) { return 0; }
+        if (got == 1) {
+            var own: f64[9];
+            _kiran_wide_set(_kiran_wides_at(&own, 0), f32_to(t.position.x));
+            _kiran_wide_set(_kiran_wides_at(&own, 1), f32_to(t.position.y));
+            _kiran_wide_set(_kiran_wides_at(&own, 2), f32_to(t.position.z));
+            if (up[0] != 0) { _kiran_wides_place(at, up[0], &own); } else { memcpy(at, &own, 3 * sizeof(KiranWide)); }
+            return _kiran_wides_finite(at);
+        }
+    }
     var s: KiranBodySpot;
     _kiran_body_spot_local(&s, t);
-    if (_kiran_body_spot_up(w, entity, &s) < 0) { return 0; }
+    if (_kiran_body_spot_by(w, all, entity, &s) < 0) { return 0; }
     var from = _kiran_spot_wides(&s);
     memcpy(at, _kiran_wides_at(from, 9), 3 * sizeof(KiranWide));
     if (_kiran_wides_finite(at) == 0) { return 0; }
@@ -9908,13 +10517,22 @@ fn _kiran_update_give(u: *KiranUpdate, f: *KiranFit): i64 {
 }
 
 # Takes away everybody of ours who isn't kept, with their sounds and bodies. What the game has hung on them stays, and
-# hangs on nobody then. It needs no memory.
+# hangs on nobody then. It needs no memory. All are told of in the order of the scene, while all are still there, and
+# they go in that order.
 fn _kiran_update_remove(u: *KiranUpdate): i64 {
     var w: *KiranWorld = u.w;
     for (var i = 0; i < vec_len(u.olds); i += 1) {
         var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+        if (one.ours == 1 && one.kept == 0) { _kiran_spawn_tell_gone(w, one.entity); }
+    }
+    # Off the lists of whom they hang on, from the last one: so none has to be looked for on a long list.
+    for (var i = vec_len(u.olds) - 1; i >= 0; i -= 1) {
+        var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
+        if (one.ours == 1 && one.kept == 0) { kiran_remove_parent(w, one.entity); }
+    }
+    for (var i = 0; i < vec_len(u.olds); i += 1) {
+        var one: *KiranOld = _kiran_old(vec_get(u.olds, i));
         if (one.ours == 0 || one.kept == 1) { continue; }
-        _kiran_spawn_tell_gone(w, one.entity);
         var on: *KiranChildren = kiran_get<KiranChildren>(w, one.entity);
         while (on != 0 && vec_len(on.list) > 0) {
             var child = vec_pop(on.list);
@@ -9922,7 +10540,6 @@ fn _kiran_update_remove(u: *KiranUpdate): i64 {
                 kiran_remove<KiranParent>(w, child, _kiran_as<KiranParent>(0));
             }
         }
-        kiran_remove_parent(w, one.entity);
         kiran_despawn(w, one.entity, 0);
     }
     return 0;
@@ -10017,19 +10634,21 @@ fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
     for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = f.next) { vec_push(roots, f.entity); }
     var t = Ok;
     var v = all;
+    var ways = KiranSpawnWays { 0, 0 };
     for (var f: *KiranFit = _kiran_fit_first(u); f != 0; f = _kiran_fit_next(f)) {
         if (f.up != 0) { f.moved = f.up.moved; }           # which comes before it
         if (f.before != 0) {
             f.moved = f.moved | _kiran_origin_moved(kiran_get<KiranSceneOrigin>(u.w, f.entity), f.before);
         }
-        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, 0); } else {
-            var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, err);
+        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, 0); } else {
+            var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, err);
             if (r == Err) {
                 t = Err;
                 v = x;
             }
         }
     }
+    _kiran_ways_free(&ways, 0);
     if (t == Err) { return Err(v); }
     return Ok(v);
 }
@@ -10044,7 +10663,7 @@ fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
 # when the scene says something else of them than before.
 #
 # `Err` without memory, and then nothing has changed. `Err` also when a handler fails: all else is done then, the
-# other handlers as well.
+# other handlers as well. The one that failed is asked again with the next update, also when that is the same scene.
 # rust src/reload.rs: apply_scene_diff
 fn kiran_scene_update(w: *KiranWorld, s: *KiranSceneDef, roots, a, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);
@@ -10243,6 +10862,8 @@ fn _kiran_save_one(c: *KiranSaving, entity, up: *KiranEntityDef): *KiranEntityDe
     for (var part = 0; part < _KIRAN_SCENE_PARTS; part += 1) {
         if (_kiran_save_part(c, entity, d, part) == 0) { return none; }
     }
+    word = KIRAN_SCENE_FILTERS - _KIRAN_SCENE_WORD;
+    if (o != 0) { _kiran_filters_keep(_kiran_word_def(d.words[word]), _kiran_word_def(o.words[word])); }
     return d;
 }
 
@@ -10312,8 +10933,8 @@ fn _kiran_scene_save(al, w: *KiranWorld, entities, name: Str, format, a, err: *K
 
 # Writes the entities of the vec `entities`, and all that hangs on them, as a scene called `name`. `Ok` with the text,
 # a Str in the memory of `a`; `Err` without memory, or when the format can't say it: TOML only goes
-# KIRAN_SCENE_TOML_LEVELS levels deep. Who hangs on somebody else of the list is written once, there, and who is gone
-# is left out.
+# KIRAN_SCENE_TOML_LEVELS levels deep. It is also `Err` when nobody could load the text again, see kiran_scene_write.
+# Who hangs on somebody else of the list is written once, there, and who is gone is left out.
 # rust src/scene.rs: save_scene
 fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);
@@ -15107,18 +15728,10 @@ fn _kiran_event_f64(e: *KiranEvent, name: cstring, x: f64): i64 {
     return 0;
 }
 
-# Adds the `n` bytes at `p`. They can come from anywhere, a player's name or a level, so a line break in them, or
-# anything else that is no sign, is a blank here: an event stays one line, and nobody can add one that looks like
-# another.
+# Adds the `n` bytes at `p`. They can come from anywhere, a player's name or a level, so they are made plain: an event
+# stays one line, and nobody can add one that looks like another.
 fn _kiran_event_bytes(e: *KiranEvent, name: cstring, p, n): i64 {
-    if (_kiran_event_name(e, name) == 0) { return 0; }
-    var t: *KiranText = _kiran_event_text(e);
-    var from = t.len;
-    _kiran_text_bytes(t, p, n);
-    for (var i = from; i < t.len; i += 1) {
-        var b = load8(t.at + i);
-        if (b < 32 || b == 127) { store8(t.at + i, 32); }
-    }
+    if (_kiran_event_name(e, name) == 1) { _kiran_text_plain(_kiran_event_text(e), p, n); }
     return 0;
 }
 

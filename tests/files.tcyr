@@ -83,11 +83,17 @@ fn test_paths() {
     #ifdef CYRIUS_TARGET_WIN
     var drive = refused("Q:/secret", TELL) & refused("Q:secret", TELL);
     drive = drive & refused("\\\\?\\C:\\x", FAR) & refused("/\\x/y", FAR);
+    # Windows takes `\??\` for `\\?\`, so this is a machine as well.
+    var far = refused("\\??\\UNC\\127.0.0.1\\nowhere\\x", FAR) & refused("\\??\\C:\\x", FAR);
+    far = far & refused("/??/UNC/127.0.0.1/nowhere/x", FAR) & refused("\\??", FAR) & refused("??\\x", FAR);
+    far = far & refused("C:\\??\\x", FAR) & (_kiran_path_is_far("\\???\\x", 6) == 0);
     #endif
     #ifndef CYRIUS_TARGET_WIN
+    var far = passes("??/UNC/x") & refused("/??/UNC/x", OUT) & (_kiran_path_is_far("/??/UNC/x", 9) == 0);
     var drive = passes("Q:/secret") & passes("Q:secret") & passes("\\\\?\\C:\\x") & refused("/\\x/y", OUT);
     #endif
     assert(drive == 1, "drives, which only Windows has");
+    assert(far == 1, "nor a machine by another spelling");
 
     assert(passes("cyrius.cyml") == 1, "a file that is there");
     assert(passes("src") == 1, "a folder");

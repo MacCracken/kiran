@@ -297,6 +297,16 @@ fn _kiran_net_len(s: Str): i64 {
     return str_len(s);
 }
 
+# Why something can't be the name of a machine on kiran's own connection, or 0 when it can: it goes out as JSON, and is
+# in every message that its player sends.
+#must_use
+fn _kiran_net_name_wrong(name: Str): cstring {
+    if (_kiran_net_len(name) > _KIRAN_NET_NAME) { return "a machine's name can have 256 bytes"; }
+    # UPSTREAM(L18) — bayan's check of a whole text has only a private name.
+    if (name == 0 || _jp_utf8_bad(str_data(name), 0, str_len(name)) == str_len(name)) { return 0; }
+    return "a machine's name has to be UTF-8";
+}
+
 # Whether a place and a turn are numbers that have an end.
 #must_use
 fn _kiran_state_is_finite(s: *KiranEntityState): i64 {
@@ -536,19 +546,21 @@ fn kiran_net_outbox(n: *KiranNetState, i): *KiranNetMessage {
 # rust src/net.rs: NetState::receive
 fn kiran_net_receive(n: *KiranNetState, m: *KiranNetMessage): i64 {
     var why: cstring = _kiran_net_wrong(m);
-    if (why == 0) {
-        var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_IN);
-        if (_kiran_net_sift(m) == 1) {
-            var bytes = _kiran_net_bytes(m);
-            why = "too many wait";
-            if (l.count < _KIRAN_NET_LIST && l.bytes + bytes <= _KIRAN_NET_BYTES) {
-                if (_kiran_net_list_add(l, m, bytes) == 1) { return 1; }
-                why = "out of memory";
-            }
-        } else { why = "out of memory"; }
-    }
+    if (why == 0) { why = _kiran_net_take(n, m, 0); }
+    if (why == 0) { return 1; }
     _kiran_net_tell_dropped("a message is refused", why, m);
     kiran_net_message_drop(m);
+    return 0;
+}
+# Puts a message with which nothing is wrong to those that have come. With `past` it is one that the connection itself
+# has to say, and gets in however many wait. Returns 0 when it is there; or why it isn't, and then it is still the
+# caller's.
+fn _kiran_net_take(n: *KiranNetState, m: *KiranNetMessage, past): cstring {
+    if (_kiran_net_sift(m) == 0) { return "out of memory"; }
+    var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_IN);
+    var bytes = _kiran_net_bytes(m);
+    if (past == 0 && (l.count >= _KIRAN_NET_LIST || l.bytes + bytes > _KIRAN_NET_BYTES)) { return "too many wait"; }
+    if (_kiran_net_list_add(l, m, bytes) == 0) { return "out of memory"; }
     return 0;
 }
 # Takes all that has come. Those that were taken before are given back. Returns how many there are now.

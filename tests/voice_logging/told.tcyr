@@ -3,6 +3,8 @@
 var line: u8[1024];
 var before: u8[1024];
 var told = 0;
+var crowded = 0;                                           # how often it was that too much waits
+const CROWDED = "kiran::voice: too much waits to be said, and more is left out entity=1v0";
 
 # Keeps what sakshi would write of voices, and the line before it.
 fn keep(ts, level, category, msg, msg_len, sixth): i64 {
@@ -11,6 +13,7 @@ fn keep(ts, level, category, msg, msg_len, sixth): i64 {
     memcpy(&line, msg, msg_len);
     store8(&line + msg_len, 0);
     told = told + 1;
+    crowded = crowded + streq(&line, CROWDED);
     return 0;
 }
 # Whether this is what was told last, and the so many-th line.
@@ -64,6 +67,21 @@ fn main(): i64 {
     assert(said(6, "kiran::voice: this can't be said entity=1v0 text= ") == 1
       && streq(&before, "kiran::voice: this can't be said entity=1v0 text=howl") == 1,
       "a howl of a snake at once, and an empty text when it is its turn");
+    # More than somebody can say.
+    for (var i = 0; i < 500; i += 1) { t, v = kiran_speak(w, one, str_from("Halt!"), &err); }
+    t, v = kiran_process_speech_requests(w, &err);
+    assert(t == Ok && v == 64 && crowded == 1 && said(8, "kiran::voice: processed speech requests count=64") == 1
+      && streq(&before, CROWDED) == 1, "too much at once is told once");
+    for (var i = 0; i < 100; i += 1) {
+        for (var k = 0; k < 10; k += 1) { t, v = kiran_speak(w, one, str_from("Halt!"), &err); }
+        t, v = kiran_audio_render(w, out, 1000, &err);
+    }
+    assert(t == Ok && crowded == 1, "and not again for as long as it goes on");
+    # Cut off, and once more.
+    kiran_get<KiranVoiceSource>(w, one).speaking = false;
+    for (var i = 0; i < 100; i += 1) { t, v = kiran_speak(w, one, str_from("Halt!"), &err); }
+    t, v = kiran_audio_render(w, out, 1000, &err);
+    assert(t == Ok && crowded == 2, "but when it begins anew");
     kiran_world_free(w);
     return assert_summary();
 }

@@ -204,6 +204,27 @@ fn kiran_body_place_turn(p: *KiranBodyPlace, x: f64, y: f64, z: f64, degrees: f6
     return 1;
 }
 
+# How an entity is seen from the world that bodies hang on, and how it is turned there, kept while a scene is spawned
+# (KiranSpawnWays). `placed` is 1 when it has a place, or somebody that it hangs on.
+struct KiranBodyWay { way: KiranSpawnWay; placed; spot: KiranBodySpot; turn: KiranBodyTurn; }
+
+# Its turn.
+#inline
+fn _kiran_body_way_turn(one: *KiranBodyWay): *KiranBodyTurn {
+    var at = one;
+    return at + offsetof(KiranBodyWay, turn);
+}
+
+# Says it for an entity with this KiranTransform that hangs on one that is seen by `up`, or on nobody with a place
+# for 0.
+fn _kiran_body_way_set(one: *KiranBodyWay, t: *KiranTransform, up: *KiranBodyWay): i64 {
+    _kiran_body_spot_local(_kiran_body_way_spot(one), t);
+    _kiran_body_turn_local(_kiran_body_way_turn(one), t);
+    if (up == 0) { return 0; }
+    _kiran_body_spot_over(_kiran_body_way_spot(one), _kiran_body_way_spot(up));
+    return _kiran_body_turn_after(_kiran_body_way_turn(one), _kiran_body_way_turn(up));
+}
+
 # What a body has of the entity that the scene has given it, which is seen from the world by s: its place, its turn, and
 # its size along each of its axes, below 0 where it is mirrored.
 fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot, place: *KiranBodyPlace,
@@ -215,7 +236,10 @@ fn _kiran_body_spot_place(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot,
     var t: KiranBodyTurn;
     var at = one;
     _kiran_body_turn_written(&t, one.turned, at + offsetof(KiranSpawned, turn), at + offsetof(KiranSpawned, size));
-    _kiran_body_turn_up(w, one.entity, &t);
+    if (one.ways == 0) { _kiran_body_turn_up(w, one.entity, &t); } else {
+        var up: *KiranBodyWay = _kiran_body_way_above(w, one);
+        if (up != 0) { _kiran_body_turn_after(&t, _kiran_body_way_turn(up)); }
+    }
     place.rotation = _kiran_body_turn_quat(&t);
     return 0;
 }

@@ -1,7 +1,7 @@
 # scene_update.fcyr — random scenes in a world, updated to others. A world that was updated has to be the same as one
 # in which the new scene is spawned: both are saved and compared, entry by entry. When an allocation is refused it has
-# to be as it was. And what is saved, loads and is saved again as the same. No memory is lost, by files that are
-# watched either.
+# to be as it was, and when a handler fails, the same update once more has to make it right. And what is saved, loads
+# and is saved again as the same. No memory is lost, by files that are watched either.
 
 const ROUNDS = 3000;
 
@@ -10,6 +10,8 @@ var updated = 0;
 var refused = 0;
 var wrong = 0;
 var handled = 0;                                           # by all handlers
+var failing = 0;                                           # each so-manieth call of one fails, or none for 0
+var repeated = 0;                                          # updates that were made again because of that
 
 # A number from 0 to below n (Marsaglia's xorshift).
 fn below(n): i64 {
@@ -122,10 +124,11 @@ fn saved(w: *KiranWorld, roots): Str {
     return str_builder_build(sb);
 }
 
-# Counts.
+# Counts, and fails now and then.
 fn handle(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
     handled = handled + 1;
     if (kiran_is_alive(w, one.entity) == 0 || one.def == 0) { wrong = wrong + 1; }
+    if (failing > 0 && handled % failing == 0) { return 77; }
     return 0;
 }
 
@@ -167,9 +170,14 @@ fn round(): i64 {
         # Somebody is gone already now and then, and then the update has to bring them back.
         var gone = below(6) == 0 && kiran_entity_count(w) > 0;
         if (gone == 1) { kiran_despawn(w, kiran_entity(below(4), 0), 0); }
-        if (gone == 0 && below(3) == 0) { fl_fail_after(below(60)); }
+        if (gone == 0 && below(3) == 0) { fl_fail_after(below(60)); } elif (below(3) == 0) { failing = 1 + below(4); }
         var t, v = kiran_scene_update(w, next, roots, default_alloc(), 0);
         fl_fail_after(-1);
+        failing = 0;
+        if (t == Err && v == 77) {
+            repeated = repeated + 1;
+            t, v = kiran_scene_update(w, next, roots, default_alloc(), 0);
+        }
         if (t == Err) {
             refused = refused + 1;
             var now: Str = saved(w, roots);
@@ -239,7 +247,8 @@ fn main() {
         round();
         alloc_reset();
     }
-    assert(updated > 2 * ROUNDS && refused > ROUNDS / 20 && handled > ROUNDS, "enough of all kinds");
+    assert(updated > 2 * ROUNDS && refused > ROUNDS / 20 && handled > ROUNDS && repeated > ROUNDS / 20,
+      "enough of all kinds");
     assert_eq(wrong, 0, "an updated world is as if the new scene were spawned, or as it was");
     xmkdir_p("build", 0x1C0);
     file_write_all("build/fuzz-level.toml", "name = \"L\"\n", 11);

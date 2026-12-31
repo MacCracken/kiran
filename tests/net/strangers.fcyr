@@ -15,6 +15,7 @@ var b = 0;
 var net: *Net = 0;
 var level = 0;                                             # a KiranSceneDef
 var forged = 0;                                            # packets with the right numbers, and nonsense
+var visits = 0;                                            # how often somebody else has said hello
 var thrown = 0;                                            # connections that have ended
 var apart = 0;                                             # worlds that weren't the same in the end
 var common = 0;                                            # who was shared then, in all
@@ -132,13 +133,33 @@ fn forge(to, from) {
     if (len > 1500) { len = 1500; }
     return net_put(net, to, from, at, len);
 }
+# Somebody else comes from machine 4, with the right proof and any name, or says the same as last time. What they say
+# afterwards comes from forge.
+var last: u8[300];
+# See last.
+fn visit() {
+    var l: *KiranNetLine = _kiran_net_line(state_of(s));
+    var at = &last;
+    if (l == 0) { return 0; }
+    if (load32(at) == 0 || below(4) > 0) {
+        var len = below(257);
+        for (var i = 0; i < 288; i += 8) { store64(at + i, any()); }
+        store32(at, _KIRAN_PACKET_MARK);
+        store32(at + 4, _KIRAN_PACKET_HELLO);
+        store64(at + 8, 1 + below(1 << 60));
+        store64(at + 16, _kiran_line_proof(l, 4, load64(at + 8), net.now / 60000000000));
+        store16(at + 24, len);
+    }
+    visits = visits + 1;
+    return net_put(net, 1, 4, at, 26 + load16(at + 24));
+}
 # Something happens to the packets that are on their way.
 fn meddle() {
     if (net.count == 0) { return forge(1 + below(3), 1 + below(4)); }
     var one: *Packet = packet_at(net.at, below(net.count));
     var at = one;
     var bytes = at + offsetof(Packet, bytes);
-    match below(12) {
+    match below(13) {
         0 => { one.len = below(one.len + 1); }
         1 => { store8(bytes + below(one.len + 1), below(256)); }
         2 => { one.to = 1 + below(3); }
@@ -149,6 +170,7 @@ fn meddle() {
         }
         5 => { if (old_len > 0) { net_put(net, 1 + below(3), 1 + below(3), &old, old_len); } }
         6 => { return forge(1 + below(3), 1 + below(3)); }
+        7 => { return visit(); }
         _ => { return forge(1 + below(2), 2 - below(2)); }
     }
     return 0;
@@ -245,6 +267,7 @@ fn main() {
         net_free(net);
     }
     assert(forged > 300 && thrown > 20, "many forged packets, and some connections that end over them");
+    assert(visits > 100, "and many who come and go");
     assert(common > 40, "a lot is shared");
     assert_eq(apart, 0, "and all have the same world in the end");
     assert_eq(fl_live_count(), before, "all memory comes back");

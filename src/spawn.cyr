@@ -23,11 +23,35 @@
 # for a body that is still the same, when the scene has it in another place now, turned otherwise or of another size,
 # or somebody whom it hangs on; and 3 when one of them is turned otherwise. `size` is how large the scene has it, 1
 # for as it is. When an entity goes because the scene has it no more, `def` says no more than its name, and it is
-# still there. `scene` is what the scene is called, or 0 then.
+# still there. `scene` is what the scene is called, or 0 then. `ways` is where bodies keep how those above them are seen
+# from the world, see KiranSpawnWays, or 0.
 struct KiranSpawned {
     entity; def: *KiranEntityDef;
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3];
-    before; moved; scene: Str;
+    before; moved; scene: Str; ways: *KiranSpawnWays;
+}
+
+# How entities are seen from the world that others of the scene hang on, for as long as it is being spawned or brought
+# in line, when nobody moves: a level can have a chain of thousands, and the way up to its top would be gone for each
+# of them. Whoever wants to know keeps it here (physics_scene.cyr). `by_entity` finds them by _kiran_key, or is 0 as
+# long as there are none, and `last` is the block that was added last.
+struct KiranSpawnWays { by_entity; last: *KiranSpawnWay; }
+# What such a block begins with: the one that was added before it, whose it is, and one of those who hang on that,
+# while they wait for it.
+struct KiranSpawnWay { before: *KiranSpawnWay; entity; below: *KiranSpawnWay; }
+
+# Gives the blocks back that were added after `until`, or all for 0.
+fn _kiran_ways_free(ways: *KiranSpawnWays, until: *KiranSpawnWay): i64 {
+    while (ways.last != until) {
+        var one: *KiranSpawnWay = ways.last;
+        ways.last = one.before;
+        fl_free(one);
+    }
+    if (until == 0 && ways.by_entity != 0) {
+        _kiran_map_free(ways.by_entity);
+        ways.by_entity = 0;
+    }
+    return 0;
 }
 
 # An entity that is saved. `def` is its entry, with all that the core knows of it. What is put into that comes from
@@ -139,21 +163,23 @@ fn _kiran_spawn_has(d: *KiranEntityDef): i64 {
 }
 
 # Tells the handlers what d says of the entity's sound, body and words, if that is something else than `before`, which
-# may be 0, or if the scene has `moved` it, see KiranSpawned. Both are told, and the first failure is what is told of
-# them.
+# may be 0, or if the scene has `moved` it, see KiranSpawned, or if they failed the last time. All are told, and the
+# first failure is what is told of them. `ways` may be 0, for one entity by itself.
 fn _kiran_spawn_tell(w: *KiranWorld, s: *KiranSceneDef, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, moved,
-  err: *KiranError): Result {
+  ways: *KiranSpawnWays, err: *KiranError): Result {
     var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
     var sound: *KiranSoundDef = _kiran_sound_def(0);
     var physics: *KiranPhysicsDef = _kiran_physics_def(0);
     if (before != 0) {
         sound = before.sound;
         physics = before.physics;
+        moved = moved | before.late;
     }
     var one: KiranSpawned;
     one.entity = entity;
     one.def = d;
     one.scene = s.name;
+    one.ways = ways;
     for (var k = 0; k < 3; k += 1) { one.position[k] = now.position[k]; }
     one.placed = now.placed;
     for (var k = 0; k < 4; k += 1) { one.turn[k] = now.turn[k]; }
@@ -161,28 +187,71 @@ fn _kiran_spawn_tell(w: *KiranWorld, s: *KiranSceneDef, entity, d: *KiranEntityD
     for (var k = 0; k < 3; k += 1) { one.size[k] = now.size[k]; }
     var t = Ok;
     var v = 0;
-    if (_kiran_sound_same(sound, d.sound) == 0) {
-        one.before = sound;
+    var why: *KiranError = err;
+    for (var part = 0; part < _KIRAN_SCENE_PARTS; part += 1) {
+        var same = 1;
+        var there = 1;                                     # whether it has this part, or had it before
+        if (part == KIRAN_SCENE_SOUND) {
+            same = _kiran_sound_same(sound, d.sound);
+            there = sound != 0 || d.sound != 0;
+            one.before = sound;
+        } elif (part == KIRAN_SCENE_PHYSICS) {
+            same = _kiran_physics_same(physics, d.physics);
+            there = physics != 0 || d.physics != 0;
+            one.before = physics;
+        } else {
+            var k = part - _KIRAN_SCENE_WORD;
+            one.before = 0;
+            if (before != 0) { one.before = before.words[k]; }
+            same = _kiran_word_same(_kiran_word_def(one.before), _kiran_word_def(d.words[k]));
+            there = one.before != 0 || d.words[k] != 0;
+        }
+        if (there == 0) { continue; }
+        if (before != 0) { same = same & ((before.missed >> part & 1) ^ 1); }
         one.moved = 0;
-        t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_SOUND, err);
-    }
-    var same = _kiran_physics_same(physics, d.physics);
-    if (same == 0 || (physics != 0 && moved != 0)) {
-        one.before = physics;
-        one.moved = same * moved;
-        if (t == Ok) { t, v = _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, err); }
-        else { var u, x = _kiran_spawn_part(w, &one, KIRAN_SCENE_PHYSICS, 0); }
-    }
-    one.moved = 0;
-    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-        one.before = 0;
-        if (before != 0) { one.before = before.words[k]; }
-        if (_kiran_word_same(_kiran_word_def(one.before), _kiran_word_def(d.words[k])) == 1) { continue; }
-        if (t == Ok) { t, v = _kiran_spawn_part(w, &one, _KIRAN_SCENE_WORD + k, err); }
-        else { var u, x = _kiran_spawn_part(w, &one, _KIRAN_SCENE_WORD + k, 0); }
+        if (part == KIRAN_SCENE_PHYSICS && same == 1) { one.moved = moved; }
+        if (same == 1 && one.moved == 0) { continue; }
+        var r, x = _kiran_spawn_part(w, &one, part, why);
+        if (r == Ok) { continue; }
+        if (same == 1) { _kiran_spawn_late(w, entity, moved); } else { _kiran_spawn_missed(w, entity, part, before); }
+        if (t == Err) { continue; }
+        t = Err;
+        v = x;
+        why = 0;
     }
     if (t == Err) { return Err(v); }
     return Ok(0);
+}
+
+# Notes that somebody has failed to move the body of an entity, which is moved with the next update then.
+fn _kiran_spawn_late(w: *KiranWorld, entity, moved): i64 {
+    var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
+    if (now != 0) { now.late = moved; }
+    return 0;
+}
+
+# Notes that somebody has failed over this part of an entity: the entity remembers what it had of it `before`, or
+# nothing for 0, and who failed is told with the next update, whatever that says of it.
+fn _kiran_spawn_missed(w: *KiranWorld, entity, part, before: *KiranSceneOrigin): i64 {
+    var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
+    if (now == 0) { return 0; }
+    now.missed = now.missed | (1 << part);
+    var at = offsetof(KiranSceneOrigin, words) + 8 * (part - _KIRAN_SCENE_WORD);
+    if (part == KIRAN_SCENE_SOUND) { at = offsetof(KiranSceneOrigin, sound); }
+    if (part == KIRAN_SCENE_PHYSICS) { at = offsetof(KiranSceneOrigin, physics); }
+    var to = now;
+    var from = before;
+    var new = load64(to + at);
+    if (before != 0) {
+        # Each still has one of the two, and gives it back.
+        store64(to + at, load64(from + at));
+        store64(from + at, new);
+        return 1;
+    }
+    store64(to + at, 0);
+    if (part == KIRAN_SCENE_SOUND) { return _kiran_sound_free(_kiran_sound_def(new)); }
+    if (part == KIRAN_SCENE_PHYSICS) { return _kiran_physics_free(_kiran_physics_def(new)); }
+    return _kiran_word_free(_kiran_word_def(new));
 }
 
 # ── what an entity gets ────────────────────
@@ -235,11 +304,31 @@ fn _kiran_parts_drop(p: *KiranParts): i64 {
 fn _kiran_parts_tags(tags: *KiranTags, d: *KiranEntityDef, prefab: *KiranEntityDef): i64 {
     var right = 1;
     for (var i = 0; i < vec_len(d.tags) && right == 1; i += 1) { right = kiran_tags_add(tags, vec_get(d.tags, i)); }
-    if (prefab == 0) { return right; }
+    if (prefab == 0 || right == 0) { return right; }
+    if (vec_len(d.tags) + vec_len(prefab.tags) > _KIRAN_FEW) { return _kiran_parts_many_tags(tags, prefab); }
     for (var i = 0; i < vec_len(prefab.tags) && right == 1; i += 1) {
         var tag = vec_get(prefab.tags, i);
         if (kiran_tags_has(tags, tag) == 0) { right = kiran_tags_add(tags, tag); }
     }
+    return right;
+}
+
+# Adds the prefab's tags that aren't among these yet, by a map. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_parts_many_tags(tags: *KiranTags, prefab: *KiranEntityDef): i64 {
+    var al = fl_allocator();
+    var has = map_new_str_a(al);
+    if (has == 0) { return 0; }
+    var right = 1;
+    for (var i = 0; i < vec_len(tags.list) && right == 1; i += 1) {
+        right = map_set_a(al, has, vec_get(tags.list, i), 1) >= 0;
+    }
+    for (var i = 0; i < vec_len(prefab.tags) && right == 1; i += 1) {
+        var tag = vec_get(prefab.tags, i);
+        if (map_has(has, tag) == 1) { continue; }
+        right = map_set_a(al, has, tag, 1) >= 0 && kiran_tags_add(tags, tag) == 1;
+    }
+    _kiran_map_free(has);
     return right;
 }
 
@@ -450,8 +539,10 @@ fn _kiran_spawn_one(w: *KiranWorld, s: *KiranSceneDef, d: *KiranEntityDef, up, p
     return Err(v);
 }
 
-# See kiran_scene_spawn. `way` is an empty vec of the freelist's, for whom an entity hangs on, and on whom that one.
-fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: *KiranError): Result {
+# See kiran_scene_spawn. `way` is an empty vec of the freelist's, for whom an entity hangs on, and on whom that one, and
+# `ways` is for the bodies.
+fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, ways: *KiranSpawnWays,
+  err: *KiranError): Result {
     var d: *KiranEntityDef = s.first;
     var up = KIRAN_ENTITY_NONE;
     var group = KIRAN_ENTITY_NONE;
@@ -461,7 +552,7 @@ fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: 
         if (d.up == 0) { vec_push(roots, entity); }        # there is room for it
         if (group == KIRAN_ENTITY_NONE) { group = entity; }
         if (_kiran_spawn_has(d) == 1) {
-            _kiran_spawn_tell(w, s, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, err)?;
+            _kiran_spawn_tell(w, s, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, ways, err)?;
         }
         many = many + 1;
         if (d.first != 0) {
@@ -504,9 +595,11 @@ fn _kiran_scene_spawn(w: *KiranWorld, s: *KiranSceneDef, parent, a, first: *i64,
     var way = vec_with_capacity_a(fl_allocator(), 0);
     var t = Err;
     var v = KIRAN_ERR_OUT_OF_MEMORY;
+    var ways = KiranSpawnWays { 0, 0 };
     if (roots == 0 || way == 0) { _kiran_fail_memory(err); } else {
-        t, v = _kiran_spawn_all(w, s, parent, roots, way, err);
+        t, v = _kiran_spawn_all(w, s, parent, roots, way, &ways, err);
     }
+    _kiran_ways_free(&ways, 0);
     vec_free_a(fl_allocator(), way);
     if (t == Ok) {
         #ifdef KIRAN_LOGGING
@@ -552,7 +645,7 @@ fn kiran_scene_spawn_prefab(w: *KiranWorld, s: *KiranSceneDef, prefab: Str, name
     var t, v = _kiran_spawn_one(w, s, &d, KIRAN_ENTITY_NONE, parent, -1, KIRAN_ENTITY_NONE, err);
     var entity = v;
     if (t == Ok && _kiran_spawn_has(&d) == 1) {
-        t, v = _kiran_spawn_tell(w, s, entity, &d, _kiran_as<KiranSceneOrigin>(0), 0, err);
+        t, v = _kiran_spawn_tell(w, s, entity, &d, _kiran_as<KiranSceneOrigin>(0), 0, 0, err);
         if (t == Err) { kiran_despawn_tree(w, entity, 0); }
     }
     vec_free_a(fl_allocator(), d.tags);

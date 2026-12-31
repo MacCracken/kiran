@@ -153,6 +153,80 @@ fn test_rows() {
     kiran_model_unload(m);
 }
 
+# Reads a model of 128 bones in a row, each a metre above the last, and n skeletons that all have them. The triangle
+# of BONES is in it `many` times, bent by skeleton `first` and those behind it. Returns the model, or 0 with why in
+# `err`.
+fn crowd(n, many, first): *KiranModelFile {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{},");
+    again(sb, "{\"children\":[#],\"translation\":[0,1,0]}", 127, 2);
+    str_builder_add_cstr(sb, ",{\"translation\":[0,1,0]},");
+    again(sb, "{\"mesh\":0,\"skin\":#}", many, first);
+    str_builder_add_cstr(sb, "],\"skins\":[");
+    var one = str_builder_new();
+    str_builder_add_cstr(one, "{\"joints\":[");
+    again(one, "#", 128, 1);
+    str_builder_add_cstr(one, "]}");
+    again(sb, _kiran_text_c(str_builder_build(one)), n, 0);
+    str_builder_add_cstr(sb, "],");
+    str_builder_add_cstr(sb, BONES + where(BONES, "\"meshes\""));
+    bones_data();
+    var all = long_glb(str_builder_build(sb), &glb_data, glb_data_len);
+    glb_data_len = 0;
+    var t, v = kiran_model_read(long_bytes, all, str_from("crowd.glb"), err);
+    fl_free(long_bytes);
+    if (t == Err) { v = 0; }
+    return _kiran_model_file(v);
+}
+# Where this is in a text.
+fn where(text: cstring, what: cstring): i64 {
+    var i = 0;
+    while (memeq(text + i, what, strlen(what)) == 0) { i = i + 1; }
+    return i;
+}
+# A file can have thousands of skeletons; only those take time that bend something.
+fn test_crowd() {
+    test_group("many skeletons");
+    var one: *KiranModelFile = crowd(1, 1, 0);
+    var t, v = kiran_figure_new(one, err);
+    var alone: *KiranFigure = _kiran_figure(v);
+    # The second bone is a metre above the first, and lies two high when it is at rest.
+    var second: *f32 = _kiran_floats_of(kiran_figure_bones(alone, 0) + 64);
+    var last: *f32 = _kiran_floats_of(kiran_figure_bones(alone, 0) + 64 * 127);
+    assert(t == Ok && one.bones == 128 && second[13] == 2.0 && last[13] == 128.0, "one with 128 bones");
+    # To pose all of them would take two seconds for each figure.
+    for (var first = 0; first < 4000; first += 3999) {
+        var m: *KiranModelFile = crowd(4000, 1, first);
+        var right = m != 0 && m.skeleton_count == 4000 && m.posed_count == 1 && m.bones == 128;
+        for (var i = 0; i < 30 && right == 1; i += 1) {
+            t, v = kiran_figure_new(m, err);
+            var f: *KiranFigure = _kiran_figure(v);
+            var b: KiranAnimPlayback;
+            memset(&b, 0, sizeof(KiranAnimPlayback));
+            b.time = 0.5;
+            right = memeq(kiran_figure_bones(f, 0), kiran_figure_bones(alone, 0), 64 * 128);
+            right = right & kiran_figure_pose(f, &b);
+            # The movement is one of the first skeleton: its second bone goes 2 m along z in half a second.
+            var moved: *f32 = _kiran_floats_of(kiran_figure_bones(f, 0) + 64);
+            right = right & (f32_to(moved[14]) == 2.0 * f64_from(first == 0));
+            kiran_figure_drop(f);
+        }
+        assert(right == 1, "one of 4,000");
+        kiran_model_unload(m);
+    }
+    kiran_figure_drop(alone);
+    kiran_model_unload(one);
+    one = crowd(70, 64, 6);
+    t, v = kiran_figure_new(one, err);
+    assert(one.posed_count == 64 && one.bones == KIRAN_MODEL_BONES_MOST && t == Ok
+      && kiran_figure_bones(_kiran_figure(v), 63) == _kiran_figure(v).places + 64 * 128 * 63, "64 of them at a time");
+    kiran_figure_drop(_kiran_figure(v));
+    kiran_model_unload(one);
+    one = crowd(70, 65, 5);
+    var said: Str = str_from(kiran_error_text(err));
+    assert(one == 0 && str_ends_with(said, str_from("it has too many bones")) == 1, "and no more");
+}
+
 # How far apart two numbers are.
 fn apart(a: f64, b: f32): f64 { return f64_abs(a - f32_to(b)); }
 # Between which corners a figure is, in any pose: at least all of its corners, and no more than each bone says of what
@@ -285,7 +359,7 @@ fn test_others() {
         if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY); }
         n = n + 1;
     }
-    assert(right == 1 && t == Ok && n > 5, "without memory there is nobody");
+    assert(right == 1 && t == Ok && n > 4, "without memory there is nobody");
     kiran_figure_drop(_kiran_figure(v));
     kiran_figure_drop(figure);
     kiran_model_unload(model);
@@ -299,6 +373,7 @@ fn main(): i64 {
     test_moves();
     test_mix();
     test_rows();
+    test_crowd();
     test_box();
     test_others();
     return assert_summary();

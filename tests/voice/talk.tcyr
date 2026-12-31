@@ -436,7 +436,134 @@ fn test_memory() {
         tries = tries + 1;
     }
     assert(right == 1 && u == Ok && tries > 3, "and nothing begins without");
+    # What shabda asks for comes from another place.
+    var none = allocator_new(&refuses, 0, 0, 0, 0);
+    var x, y = kiran_world_new(err);
+    x, v = kiran_audio_start(y, RATE, err);
+    var usual = default_alloc();
+    _default_allocator = none;
+    u, w = kiran_voices_start(y, err);
+    x, v = kiran_voices_language(world, SHABDA_LANG_SPANISH, err);
+    _default_allocator = usual;
+    assert(u == Err && w == KIRAN_ERR_OUT_OF_MEMORY && kiran_resource<KiranVoices>(y) == 0, "nor without shabda's");
+    kiran_world_free(y);
+    e = speaker("guard", 1.0, 0.0);
+    say(e, "Yes, my lord.");
+    go(12000);
+    assert(x == Err && v == KIRAN_ERR_OUT_OF_MEMORY && loud(1, 4000) > 0.001, "and the language stays");
 }
+
+# How many texts wait for somebody.
+fn waits(kind, e): i64 {
+    var last: i64[1];
+    return _kiran_talk_waits(kiran_resource_mut<KiranVoices>(world), kind, e, &last);
+}
+# More than somebody can say.
+fn test_too_much() {
+    test_group("too much to say");
+    var right = new_world();
+    var e = speaker("guard", 1.0, 0.0);
+    var other = speaker("friend", 1.0, 0.0);
+    var dog = animal("dog", 1.0, 0.0);
+    var taken = 0;
+    # All in one picture, before anybody has begun.
+    for (var i = 0; i < 200; i += 1) {
+        var t, v = kiran_speak(world, e, str_from("Halt!"), err);
+        taken = taken + (t == Ok && v == 1);
+        t, v = kiran_vocalize(world, dog, str_from("bark"), err);
+        taken = taken + (t == Ok && v == 1);
+    }
+    say(other, "Good morning.");
+    go(1);
+    # The guard says one of them by then. The dog begins with the next block.
+    assert(right == 1 && taken == 400 && KIRAN_SPEECH_WAITS == 64 && waits(_KIRAN_VOICE_SPEECH, e) == 63
+      && waits(_KIRAN_VOICE_CALL, dog) == 64 && voice(other).speaking, "64 wait, and the rest is left out");
+    var t, v = kiran_speak(world, e, str_from("Who goes there?"), err);
+    assert(t == Ok && v == 1, "one more, as one is being said");
+    go(1024);
+    t, v = kiran_speak(world, e, str_from("Who goes there?"), err);
+    assert(t == Ok && v == 0 && waits(_KIRAN_VOICE_SPEECH, e) == 64, "another one is refused at once");
+    t, v = kiran_vocalize(world, dog, str_from("bark"), err);
+    t, v = kiran_vocalize(world, dog, str_from("bark"), err);
+    go(1024);
+    t, v = kiran_vocalize(world, dog, str_from("bark"), err);
+    assert(t == Ok && v == 0 && waits(_KIRAN_VOICE_CALL, dog) <= 64, "of an animal as well");
+    # Who takes the requests by hand gets those that are said, and the others behind them.
+    say(other, "Good morning.");
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    var r = KiranSpeechRequest { e, 0 };
+    r.text = _kiran_text_copy(str_from("Halt!"));
+    t, v = kiran_publish(events, &r, err);
+    say(other, "Good night.");
+    t, v = kiran_process_speech_requests(world, err);
+    assert(t == Ok && v == 2 && kiran_drained<KiranSpeechRequest>(events, 0).entity == other
+      && kiran_drained<KiranSpeechRequest>(events, 1).entity == other
+      && kiran_drained<KiranSpeechRequest>(events, 2).entity == e, "they are told from the others");
+    # Cut off, there is room at once.
+    voice(e).speaking = false;
+    t, v = kiran_speak(world, e, str_from("Run!"), err);
+    go(1024);
+    assert(t == Ok && v == 1 && says(e, "Run!") == 1 && waits(_KIRAN_VOICE_SPEECH, e) == 0, "and that is said at once");
+}
+
+# Another rate while the game runs, and longer blocks in the middle of a sentence.
+fn test_changes() {
+    test_group("other sound");
+    var right = new_world();
+    var e = speaker("guard", 1.0, 0.0);
+    say(e, "Halt!");
+    say(e, "Who goes there?");
+    go(12000);
+    var before: f64 = loud(1, 4000);
+    var t, v = kiran_audio_start(world, 44100, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    kiran_audio_set_listener(audio, spawn(0.0, 0.0));
+    t, v = kiran_voices_start(world, err);
+    go(12000);
+    assert(right == 1 && before > 0.005 && t == Ok && says(e, "Who goes there?") == 1 && loud(1, 4000) > 0.005,
+      "after another start the next text is said");
+    finish(e);
+    say(e, "Halt!");
+    go(12000);
+    assert(loud(1, 4000) > 0.005, "and new ones");
+    # The same sentence, with blocks that become longer in the middle of it.
+    var was: *f32 = _kiran_floats_of(alloc(8 * 160000));
+    var n = 16384;
+    for (var k = 0; k < 2; k += 1) {
+        right = new_world();
+        e = speaker("guard", 1.0, 0.0);
+        say(e, "Halt! Who goes there? Nobody passes this gate at night.");
+        go(n);
+        if (k == 1) { t, v = kiran_audio_set_buffer_size(audio, 65536, err); }
+        while (made < 160000) { go(800); }
+        if (k == 0) { memcpy(was, out, 8 * 160000); }
+    }
+    var most: f64 = 0.0;
+    for (var i = 0; i < 160000; i += 1) {
+        most = f64_max(most, f64_abs(f32_to(out[2 * i + 1]) - f32_to(was[2 * i + 1])));
+    }
+    assert(right == 1 && t == Ok && most < 0.000001, "is the same with blocks of any length");
+    # Without memory for that it is silent for a block, and goes on.
+    right = new_world();
+    e = speaker("guard", 1.0, 0.0);
+    say(e, "Halt! Who goes there? Nobody passes this gate at night.");
+    go(n);
+    t, v = kiran_audio_set_buffer_size(audio, 65536, err);
+    fl_fail_after(0);
+    go(65536);
+    fl_fail_after(-1);
+    var still: f64 = loud(1, 65536);
+    go(65536);
+    # What was skipped isn't made any more, so that the sound after it begins otherwise.
+    var goes: f64 = loud(1, 65536);
+    memcpy(out, was, 8 * 160000);
+    assert(right == 1 && t == Ok && still == 0.0 && says(e, "Halt! Who goes there? Nobody passes this gate at night.")
+      && like(goes, loud(1, 65536), 0.05) == 1,
+      "without memory it is silent for a while");
+}
+
+# Refuses all memory.
+fn refuses(state, size): i64 { return 0; }
 
 # Reads a scene.
 fn load(text: Str, format): *KiranSceneDef {
@@ -605,6 +732,8 @@ fn main(): i64 {
     test_pieces();
     test_own();
     test_wrong();
+    test_too_much();
+    test_changes();
     test_memory();
     test_scenes();
     test_mistakes();
@@ -619,6 +748,8 @@ fn main(): i64 {
     test_pieces();
     test_own();
     test_wrong();
+    test_too_much();
+    test_changes();
     test_memory();
     test_scenes();
     kiran_world_free(world);
