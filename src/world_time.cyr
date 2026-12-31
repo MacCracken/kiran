@@ -1,0 +1,75 @@
+# world_time.cyr — how fast time goes for the world: for plants, planets, hunger and all else that is slower than a
+# game. At first a second of the game is one of the world. What is quick goes by the game's own seconds, whatever this
+# says: bodies, heat, wings, feelings and tired legs.
+#
+#     kiran_world_set_speed(world, 60.0, &err)?;           # a day in 24 minutes
+#     kiran_world_time_pass(world, 1.0 / 60.0, &err)?;     # once in a frame
+#
+# Whoever lives by it takes a step of the game, as everybody does, and asks here how long that is for the world.
+
+# A resource. `speed` is how many seconds of the world go by in one of the game: 0 stops them. `elapsed` is how many
+# have gone by, rounded once from `total`, which has all of them.
+struct KiranWorldTime { speed: f64; elapsed: f64; total: KiranSum64; }
+
+# A resource of the world.
+impl KiranComponent for KiranWorldTime { fn component_name(self): cstring { return "KiranWorldTime"; } }
+
+# All of it, without any error.
+#inline
+fn _kiran_world_total(c: *KiranWorldTime): *KiranSum64 {
+    var p = c;
+    return p + offsetof(KiranWorldTime, total);
+}
+# The time of a world, which gets one if it has none: `Ok` with the *KiranWorldTime, or `Err` without memory.
+fn _kiran_world_clock(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranWorldTime>(w) == 0) {
+        var made: KiranWorldTime;
+        memset(&made, 0, sizeof(KiranWorldTime));
+        made.speed = 1.0;
+        kiran_set_resource(w, &made, err)?;
+    }
+    return Ok(kiran_resource_mut<KiranWorldTime>(w));
+}
+# How many seconds of the world go by in one of the game: 1 as long as nobody says anything else, and 0 for a speed
+# below 0 or that is no number.
+#must_use
+fn kiran_world_speed(w: *KiranWorld): f64 {
+    var c: *KiranWorldTime = kiran_resource<KiranWorldTime>(w);
+    if (c == 0) { return 1.0; }
+    if ((c.speed > 0.0) == 0 || f64_is_finite(c.speed) == 0) { return 0.0; }
+    return c.speed;
+}
+# Lets it go so fast from now on. `Err` for a speed below 0 or that is no number, or without memory.
+fn kiran_world_set_speed(w: *KiranWorld, speed: f64, err: *KiranError): Result {
+    if ((speed >= 0.0) == 0 || f64_is_finite(speed) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "time goes 0 times as fast as in the game, or faster");
+    }
+    var c: *KiranWorldTime = _kiran_as<KiranWorldTime>(_kiran_world_clock(w, err)?);
+    c.speed = speed;
+    return Ok(0);
+}
+# r = how many seconds of the world a step of the game of `dt` seconds is, without any error; 0 for a step that is none.
+fn _kiran_world_seconds(w: *KiranWorld, dt: f64, r: *KiranWide): i64 {
+    _kiran_wide_set(r, 0.0);
+    if ((dt > 0.0) == 0 || f64_is_finite(dt) == 0) { return 0; }
+    return _kiran_wide_product_of(r, dt, kiran_world_speed(w));
+}
+# Lets `dt` seconds of the game go by. Only kiran_world_time tells of it: whoever lives by the time of the world is
+# told of a step by a call of their own. `Err` without memory.
+fn kiran_world_time_pass(w: *KiranWorld, dt: f64, err: *KiranError): Result {
+    var c: *KiranWorldTime = _kiran_as<KiranWorldTime>(_kiran_world_clock(w, err)?);
+    var step: KiranWide;
+    _kiran_world_seconds(w, dt, &step);
+    var total: *KiranSum64 = _kiran_world_total(c);
+    _kiran_sum64_add(total, step.h);
+    _kiran_sum64_add(total, step.m);
+    c.elapsed = _kiran_sum64_f64(total);
+    return Ok(0);
+}
+# How many seconds of the world have gone by since its beginning.
+#must_use
+fn kiran_world_time(w: *KiranWorld): f64 {
+    var c: *KiranWorldTime = kiran_resource<KiranWorldTime>(w);
+    if (c == 0) { return 0.0; }
+    return c.elapsed;
+}

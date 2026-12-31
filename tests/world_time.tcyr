@@ -1,0 +1,65 @@
+# world_time.tcyr — how fast time goes for a world: a second at first, faster, slower, or not at all, and no moment is
+# lost.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+
+# A new world.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    return t == Ok;
+}
+# Lets so many steps go by.
+fn passes(dt: f64, many): i64 {
+    var right = 1;
+    for (var k = 0; k < many; k += 1) {
+        var t, v = kiran_world_time_pass(world, dt, err);
+        right = right & (t == Ok);
+    }
+    return right;
+}
+# Sets the speed. Returns whether that is taken.
+fn speed(x: f64): i64 {
+    var t, v = kiran_world_set_speed(world, x, err);
+    return t == Ok;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_group("the time of a world");
+    var right = anew();
+    assert(right == 1 && kiran_world_speed(world) == 1.0 && kiran_world_time(world) == 0.0, "a second is a second");
+    assert(passes(0.1, 36000) == 1 && kiran_world_time(world) == 3600.0000000000002, "an hour of tenths");
+    assert(speed(60.0) == 1 && kiran_world_speed(world) == 60.0 && passes(1.0, 60) == 1
+      && kiran_world_time(world) == 7200.0, "an hour in a minute");
+    assert(speed(0.0) == 1 && passes(1000.0, 10) == 1 && kiran_world_time(world) == 7200.0, "it stands still");
+    assert(speed(0.5) == 1 && passes(2.0, 1) == 1 && kiran_world_time(world) == 7201.0, "or goes half as fast");
+    assert(speed(-1.0) == 0 && speed(F64_NAN) == 0 && speed(F64_INFINITY) == 0 && kiran_world_speed(world) == 0.5,
+      "but never back");
+    assert(passes(-1.0, 1) == 1 && passes(F64_NAN, 1) == 1 && passes(F64_INFINITY, 1) == 1
+      && kiran_world_time(world) == 7201.0, "and no step is none");
+    kiran_resource_mut<KiranWorldTime>(world).speed = -3.0;
+    assert(kiran_world_speed(world) == 0.0, "whoever writes nonsense stops it");
+    kiran_resource_mut<KiranWorldTime>(world).speed = F64_INFINITY;
+    assert(kiran_world_speed(world) == 0.0, "of any kind");
+    var step: KiranWide;
+    assert(speed(0.1) == 1 && _kiran_world_seconds(world, 0.1, &step) == 0 && step.h == 0.010000000000000002
+      && step.m != 0.0, "a step without any error");
+    right = anew();
+    assert(right == 1 && passes(5.0, 1) == 1 && kiran_world_time(world) == 5.0, "nobody has to begin it");
+    right = anew();
+    fl_fail_after(0);
+    var none = passes(5.0, 1) | speed(2.0);
+    fl_fail_after(-1);
+    assert(right == 1 && none == 0 && kiran_world_speed(world) == 1.0, "but it takes memory");
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

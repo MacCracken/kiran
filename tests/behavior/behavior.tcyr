@@ -1,0 +1,314 @@
+# behavior.tcyr — who somebody is and how they feel: traits, feelings that come and go, what a language model is
+# told of it, and all of it in a world and in a level. The numbers are the oracle's to judge
+# (tests/answers_behavior.cyr).
+
+include "tests/levels.cyr"
+
+# A world whose levels say who somebody is.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_behavior_start(w, err);
+    return t == Ok;
+}
+# Somebody of this name.
+fn who(name: cstring): *KiranPersonality {
+    var p: *KiranPersonality = _kiran_as<KiranPersonality>(alloc(sizeof(KiranPersonality)));
+    if (kiran_personality_init(p, str_from(name)) == 0) { return _kiran_as<KiranPersonality>(0); }
+    return p;
+}
+# Puts them into the world.
+fn joins(name: cstring): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    t, v = kiran_set(world, e, who(name), err);
+    if (t == Err) { return -1; }
+    return e;
+}
+# What there is in the world of entity e.
+fn there(e): *KiranPersonality { return kiran_get<KiranPersonality>(world, e); }
+# Something gets to e.
+fn happens(e, emotion, much: f32): i64 {
+    var one = KiranMoodStimulus { e, emotion, much };
+    var t, v = kiran_publish(kiran_resource_mut<KiranEvents>(world), &one, err);
+    return t == Ok;
+}
+# What a language model is told of somebody.
+fn told(p: *KiranPersonality): cstring {
+    var t, v = kiran_personality_prompt(p, default_alloc(), err);
+    if (t == Err) { return kiran_error_text(err); }
+    return str_cstr(_kiran_as<Str>(v));
+}
+
+# rust src/personality.rs: personality_new, personality_set_trait, personality_multiple_traits
+fn test_traits() {
+    test_group("who somebody is");
+    var p: *KiranPersonality = who("Merchant");
+    assert(p.active && kiran_personality_intensity(p) == 0.0 && p.half_life == 300.0, "nothing special");
+    var even = 1;
+    for (var k = 0; k < BHV_TRAITS_KIND_TRAIT_KIND_COUNT; k += 1) {
+        even = even & (kiran_personality_trait_of(p, k) == BHV_TRAIT_LEVEL_BALANCED);
+    }
+    assert(even == 1 && memeq(p.profile.name, "Merchant", 8) == 1 && p.profile.name_len == 8, "but for a name");
+    kiran_personality_trait(p, BHV_TRAIT_KIND_CURIOSITY, BHV_TRAIT_LEVEL_HIGH);
+    kiran_personality_trait(p, BHV_TRAIT_KIND_WARMTH, BHV_TRAIT_LEVEL_HIGHEST);
+    kiran_personality_trait(p, BHV_TRAIT_KIND_PATIENCE, BHV_TRAIT_LEVEL_LOW);
+    assert(kiran_personality_trait_of(p, BHV_TRAIT_KIND_CURIOSITY) == BHV_TRAIT_LEVEL_HIGH
+      && kiran_personality_trait_of(p, BHV_TRAIT_KIND_WARMTH) == BHV_TRAIT_LEVEL_HIGHEST
+      && kiran_personality_trait_of(p, BHV_TRAIT_KIND_PATIENCE) == BHV_TRAIT_LEVEL_LOW
+      && kiran_personality_trait_of(p, BHV_TRAIT_KIND_HUMOR) == BHV_TRAIT_LEVEL_BALANCED, "each trait by itself");
+    kiran_personality_drop(p);
+}
+
+# rust src/personality.rs: personality_stimulate, personality_decay, stimulate_clamps_intensity
+# rust src/personality.rs: mood_blend_multiple_emotions
+fn test_feelings() {
+    test_group("how they feel");
+    var p: *KiranPersonality = who("Villager");
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, 0.5);
+    assert(kiran_personality_intensity(p) == 0.5 && kiran_personality_dominant(p) == BHV_EMOTION_JOY
+      && kiran_personality_state(p) == BHV_MOOD_STATE_CONTENT, "glad");
+    kiran_personality_stimulate(p, BHV_EMOTION_FRUSTRATION, f32_from(0.8));
+    assert(kiran_personality_dominant(p) == BHV_EMOTION_FRUSTRATION
+      && kiran_personality_feels(p, BHV_EMOTION_JOY) == 0.5
+      && kiran_personality_state(p) == BHV_MOOD_STATE_FRUSTRATED, "and angrier than that");
+    kiran_personality_decay(p, 0.5);
+    assert(kiran_personality_feels(p, BHV_EMOTION_FRUSTRATION) == f32_from(0.4)
+      && kiran_personality_feels(p, BHV_EMOTION_JOY) == 0.25, "half of each is gone");
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, 5.0);
+    assert(kiran_personality_feels(p, BHV_EMOTION_JOY) == 1.0, "never more than all");
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, f32_from(-5.0));
+    assert(kiran_personality_feels(p, BHV_EMOTION_JOY) == 0.0, "nor more than 1 at once");
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, f32_from(-1.0));
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, 5.0);
+    assert(kiran_personality_feels(p, BHV_EMOTION_JOY) == 0.0, "either way");
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, f32_from(F64_NAN));
+    kiran_personality_stimulate(p, 99, 1.0);
+    assert(kiran_personality_feels(p, BHV_EMOTION_JOY) == 0.0, "nor by what is no number, or no feeling");
+    # C69: seven times up and down again is nothing.
+    for (var k = 0; k < 7; k += 1) { kiran_personality_stimulate(p, BHV_EMOTION_TRUST, f32_from(0.1)); }
+    for (var k = 0; k < 7; k += 1) { kiran_personality_stimulate(p, BHV_EMOTION_TRUST, f32_from(-0.1)); }
+    assert(kiran_personality_feels(p, BHV_EMOTION_TRUST) == 0.0, "what was given and taken is gone");
+    # C70: ten seconds in which each frame takes 2 %.
+    bhv64_mood_vector_neutral(kiran_personality_mood(p));
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, 1.0);
+    for (var k = 0; k < 600; k += 1) { kiran_personality_decay(p, f32_from(0.02)); }
+    assert(kiran_personality_feels(p, BHV_EMOTION_JOY) == f32_from(0.000005440584), "and doesn't drift");
+    kiran_personality_drop(p);
+}
+
+# Feelings that go by themselves.
+fn test_calm() {
+    test_group("they calm down");
+    var p: *KiranPersonality = who("Tilda");
+    var q: *KiranPersonality = who("Nils");
+    kiran_personality_stimulate(p, BHV_EMOTION_AROUSAL, 0.5);
+    kiran_personality_stimulate(q, BHV_EMOTION_AROUSAL, 0.5);
+    kiran_personality_calm(p, 300.0);
+    assert(kiran_personality_feels(p, BHV_EMOTION_AROUSAL) == 0.25, "half in five minutes");
+    for (var k = 0; k < 18000; k += 1) { kiran_personality_calm(q, 1.0 / 60.0); }
+    assert(kiran_personality_feels(q, BHV_EMOTION_AROUSAL) == 0.25, "also frame by frame");
+    kiran_personality_calm(p, 0.0);
+    kiran_personality_calm(p, -5.0);
+    kiran_personality_calm(p, F64_NAN);
+    assert(kiran_personality_feels(p, BHV_EMOTION_AROUSAL) == 0.25, "no time changes nothing");
+    p.half_life = 0.0;
+    kiran_personality_calm(p, 1000000.0);
+    assert(kiran_personality_feels(p, BHV_EMOTION_AROUSAL) == 0.25, "and some never forget");
+    p.half_life = 1.0;
+    kiran_personality_calm(p, 1000000.0);
+    assert(kiran_personality_feels(p, BHV_EMOTION_AROUSAL) == 0.0, "while others do at once");
+    kiran_personality_drop(p);
+    kiran_personality_drop(q);
+}
+
+# rust src/personality.rs: personality_compose_prompt, compose_prompt_empty_profile
+fn test_told() {
+    test_group("what a language model is told");
+    var p: *KiranPersonality = who("Innkeeper");
+    assert_streq(told(p), "Current mood: calm (intensity: 0.00)\n"
+      + "Speak with measured tranquility. Be steady and reassuring.", "of somebody who is nothing special");
+    kiran_personality_trait(p, BHV_TRAIT_KIND_WARMTH, BHV_TRAIT_LEVEL_HIGHEST);
+    kiran_personality_trait(p, BHV_TRAIT_KIND_VERBOSITY, BHV_TRAIT_LEVEL_LOW);
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, f32_from(-0.8));
+    assert_streq(told(p), "## Personality\n\n- Favor brevity. Say what needs to be said without elaboration.\n"
+      + "- Be openly enthusiastic and warmly expressive. Radiate positivity and encouragement.\n\n"
+      + "Current mood: melancholy (intensity: 0.80)\nCommunicate with quiet thoughtfulness. Be reflective and subdued.",
+      "C107: somebody sad is sad, and not joyful");
+    bhv64_mood_vector_neutral(kiran_personality_mood(p));
+    # All traits and each mood have room.
+    for (var k = 0; k < BHV_TRAITS_KIND_TRAIT_KIND_COUNT; k += 1) {
+        kiran_personality_trait(p, k, BHV_TRAIT_LEVEL_HIGHEST);
+    }
+    var right = 1;
+    for (var k = 0; k < 12; k += 1) {
+        bhv64_mood_vector_neutral(kiran_personality_mood(p));
+        kiran_personality_stimulate(p, k / 2, f32_from(1.0 - 2.0 * f64_from(k % 2)));
+        var text = told(p);
+        var n = strlen(text);
+        right = right & (n > 1000 && load8(text + n - 1) == 46);           # it ends with a full stop
+    }
+    assert(right == 1, "the longest");
+    # Without memory.
+    var failed = 0;
+    var live = fl_live_count();
+    for (var k = 0; k < 4; k += 1) {
+        fl_fail_after(k);
+        var t, v = kiran_personality_prompt(p, fl_allocator(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        if (t == Ok) {
+            fl_free(str_data(_kiran_as<Str>(v)));
+            fl_free(v);
+        }
+    }
+    assert(failed == 2 && fl_live_count() == live, "or that there is no memory");
+    assert(_kiran_hundredths(0.125) == 12 && _kiran_hundredths(0.375) == 38 && _kiran_hundredths(f32_from(0.8)) == 80
+      && _kiran_hundredths(f32_from(1.7320508)) == 173 && _kiran_hundredths(0.0) == 0
+      && _kiran_hundredths(f32_from(0.005)) == 0, "two digits, as Rust writes them");
+    kiran_personality_drop(p);
+}
+
+# rust src/personality.rs: personality_as_component, mood_stimulus_system, mood_stimulus_inactive_npc
+# rust src/personality.rs: decay_all_moods_system, multiple_stimuli_accumulate, query_personality_entities
+fn test_world() {
+    test_group("in a world");
+    var right = anew();
+    var a = joins("Guard");
+    var b = joins("Sleeping");
+    var t, nobody = kiran_spawn(world, err);
+    there(b).active = false;
+    assert(right == 1 && kiran_has<KiranPersonality>(world, a) == 1 && kiran_has<KiranPersonality>(world, nobody) == 0,
+      "two of three are somebody");
+    right = happens(a, BHV_EMOTION_AROUSAL, f32_from(0.3)) & happens(a, BHV_EMOTION_AROUSAL, f32_from(0.3));
+    right = right & happens(b, BHV_EMOTION_FRUSTRATION, 1.0) & happens(nobody, BHV_EMOTION_JOY, 1.0);
+    assert(right == 1 && kiran_moods_stir(world) == 2 && kiran_personality_feels(there(a), BHV_EMOTION_AROUSAL) > 0.5,
+      "what happens to somebody adds up");
+    assert(kiran_personality_intensity(there(b)) == 0.0, "nothing gets to one who isn't active");
+    there(b).active = true;
+    assert(kiran_moods_stir(world) == 0 && kiran_personality_intensity(there(b)) == 0.0, "nor later on");
+    kiran_moods_decay(world, 0.5);
+    var half: f32 = kiran_personality_feels(there(a), BHV_EMOTION_AROUSAL);
+    assert(f32_to(half) == f32_to(f32_from(0.3)), "everybody forgets");
+    there(b).active = false;
+    kiran_personality_stimulate(there(b), BHV_EMOTION_TRUST, 0.5);
+    right = happens(a, BHV_EMOTION_JOY, 0.5);
+    assert(right == 1 && kiran_moods_step(world, 300.0) == 1
+      && kiran_personality_feels(there(a), BHV_EMOTION_AROUSAL) == f32_from(0.15)
+      && kiran_personality_feels(there(a), BHV_EMOTION_JOY) == 0.5, "what is new is as strong as it is");
+    assert(kiran_personality_feels(there(b), BHV_EMOTION_TRUST) == 0.5, "who isn't active feels on");
+    kiran_moods_decay(world, 1.0);
+    assert(kiran_personality_feels(there(b), BHV_EMOTION_TRUST) == 0.5
+      && kiran_personality_intensity(there(a)) == 0.0, "in both ways");
+    # In a world without events nothing happens.
+    var w = 0;
+    t, w = kiran_world_new(err);
+    assert(kiran_moods_step(_kiran_as<KiranWorld>(w), 1.0) == 0, "a world without anybody");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# From a level, and back into one.
+fn test_level() {
+    test_group("in a level");
+    var text = "[[entities]]\nname = \"Tilda\"\nposition = [0, 0, 0]\n"
+        + "personality = { warmth = \"high\", patience = \"lowest\", joy = -0.25, "
+        + "half_life = 60 }\n[[entities]]\nname = \"Stone\"\nposition = [0, 0, 0]\n";
+    assert(spawns(text) == 1, "a level");
+    var p: *KiranPersonality = there(root(0));
+    assert(p != 0 && there(root(1)) == 0 && kiran_personality_trait_of(p, BHV_TRAIT_KIND_WARMTH) == BHV_TRAIT_LEVEL_HIGH
+      && kiran_personality_trait_of(p, BHV_TRAIT_KIND_PATIENCE) == BHV_TRAIT_LEVEL_LOWEST
+      && kiran_personality_trait_of(p, BHV_TRAIT_KIND_PRECISION) == BHV_TRAIT_LEVEL_BALANCED
+      && kiran_personality_feels(p, BHV_EMOTION_JOY) == -0.25 && p.half_life == 60.0
+      && memeq(p.profile.name, "Tilda", 5) == 1, "says who she is");
+    assert(becomes(text) == 1, "and is saved as it was");
+    kiran_personality_stimulate(p, BHV_EMOTION_FRUSTRATION, 0.75);
+    kiran_personality_trait(p, BHV_TRAIT_KIND_WARMTH, BHV_TRAIT_LEVEL_BALANCED);
+    p.half_life = 300.0;
+    assert(becomes("[[entities]]\nname = \"Tilda\"\nposition = [0, 0, 0]\n"
+        + "personality = { patience = \"lowest\", joy = -0.25, "
+        + "frustration = 0.75 }\n[[entities]]\nname = \"Stone\"\nposition = [0, 0, 0]\n") == 1, "or as she is by now");
+    assert(update("[[entities]]\nname = \"Tilda\"\n[[entities]]\nname = \"Stone\"\npersonality = {}\n") == 1
+      && there(root(0)) == 0 && there(root(1)) != 0, "another level, another one");
+    kiran_remove<KiranPersonality>(world, root(1), _kiran_as<KiranPersonality>(0));
+    assert(becomes("[[entities]]\nname = \"Tilda\"\nposition = [0, 0, 0]\n[[entities]]\nname = \"Stone\"\n"
+        + "position = [0, 0, 0]\n") == 1, "and none is none");
+    # All that can be said, each by its own.
+    text = "[[entities]]\nname = \"All\"\nposition = [0, 0, 0]\n"
+        + ""
+        + "personality = { formality = \"lowest\", humor = \"low\", "
+        + "verbosity = \"high\", directness = \"highest\", warmth = \"lowest\", empathy = \"low\", "
+        + "patience = \"high\", "
+        + "confidence = \"highest\", creativity = \"lowest\", risk_tolerance = \"low\", curiosity = \"high\", "
+        + "skepticism = \"highest\", autonomy = \"lowest\", pedagogy = \"low\", precision = \"high\", joy = 0.125, "
+        + "arousal = 0.25, dominance = 0.375, trust = 0.5, interest = 0.625, frustration = 0.75, half_life = 0 }\n";
+    assert(spawns(text) == 1 && becomes(text) == 1, "all fifteen traits and six feelings");
+    p = there(root(0));
+    var right = 1;
+    for (var k = 0; k < 15; k += 1) { right = right & (kiran_personality_trait_of(p, k) == k % 4 + (k % 4 > 1)); }
+    p.half_life = 10.0;
+    kiran_personality_calm(p, 10.0);
+    for (var k = 0; k < 6; k += 1) {
+        right = right & (f32_to(kiran_personality_feels(p, k)) == 0.0625 * f64_from(k + 1));
+    }
+    assert(right == 1, "and all of them get weaker");
+    # What a level can't say is told by the check, and doesn't hurt.
+    assert(spawns("[[entities]]\nname = \"A\"\npersonality = { warmth = \"hot\", joy = 7 }\n") == 1
+      && kiran_personality_trait_of(there(root(0)), BHV_TRAIT_KIND_WARMTH) == BHV_TRAIT_LEVEL_BALANCED
+      && kiran_personality_feels(there(root(0)), BHV_EMOTION_JOY) == 1.0, "nonsense is passed over");
+}
+
+# Too little memory, at each step.
+fn test_memory() {
+    test_group("without memory");
+    var right = anew();
+    var live = fl_live_count();
+    var failed = 0;
+    for (var k = 0; k < 20; k += 1) {
+        fl_fail_after(k);
+        var p: KiranPersonality;
+        var made = kiran_personality_init(&p, str_from("Somebody"));
+        fl_fail_after(-1);
+        failed = failed + (made == 0);
+        if (made == 1) { kiran_personality_drop(&p); }
+    }
+    assert(right == 1 && failed > 0 && failed < 20 && fl_live_count() == live, "nobody");
+    var s: *KiranSceneDef = load("[[entities]]\nname = \"A\"\npersonality = { warmth = \"high\" }\n");
+    failed = 0;
+    var t = Err;
+    var v = 0;
+    for (var k = 0; t == Err && k < 200; k += 1) {
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+    }
+    kiran_scene_free(s);
+    assert(t == Ok && failed > 5, "a level comes whole or not at all");
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var w = 0;
+        t, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_behavior_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 0, "nor does a world begin");
+}
+
+# The harness.
+fn main(): i64 {
+    levels_begin();
+    test_traits();
+    test_feelings();
+    test_calm();
+    test_told();
+    test_world();
+    test_level();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

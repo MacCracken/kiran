@@ -894,6 +894,48 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
     {"heat.cube", [](const Args &a, Out &out) { R x, volume = a[0].r / a[1].r; mpfr_cbrt(x.v, volume.v, MPFR_RNDN); out(R(6) * x * x); }},
     {"heat.kelvin", [](const Args &a, Out &out) { out(Q(a[0].q + dec("27315", "100"))); }},
     {"heat.celsius", [](const Args &a, Out &out) { out(Q(a[0].q - dec("27315", "100"))); }},
+    {"npc.fade", [](const Args &a, Out &out) {
+        // Step by step.
+        R m = a[0].r;
+        for (size_t k = 2; k < a.size() && a[1].q > 0; k++) if (a[k].q > 0) m = m / Exp2(R(Q(a[k].q / a[1].q)));
+        out(m);
+    }},
+    {"mind.decision_time", [](const Args &a, Out &out) { R l; mpfr_log2(l.v, R(a[0].q).v, MPFR_RNDN); out(l * a[1].r); }},
+    {"mind.movement_time", [](const Args &a, Out &out) {
+        // By how much it is more, where that is little.
+        R l, more(Q((2 * a[0].q - a[1].q) / a[1].q));
+        mpfr_log1p(l.v, more.v, MPFR_RNDN);
+        R two; mpfr_const_log2(two.v, MPFR_RNDN);
+        out(l / two);
+    }},
+    {"mind.retention", [](const Args &a, Out &out) {
+        Q x = a[0].q / a[1].q;
+        out(x > 5000 ? R(0) : R(1) / Exp(R(x)));     // so little is nothing, and GMP has no room for it
+    }},
+    {"drive.need", [](const Args &a, Out &out) {
+        // In seconds of what makes it whole.
+        Q whole = 3600 * a[1].q, at = a[0].q * whole;
+        for (size_t k = 3; k < a.size() && whole > 0; k++) { at += a[2].i * a[k].q; at = at < 0 ? Q(0) : at > whole ? whole : at; }
+        out(whole > 0 ? Q(at / whole) : a[0].q);
+    }},
+    {"drive.fear", [](const Args &a, Out &out) {
+        R two, far, rest; mpfr_const_log2(two.v, MPFR_RNDN);
+        R x = a[6].r - a[3].r, y = a[7].r - a[4].r, z = a[8].r - a[5].r;
+        mpfr_hypot(far.v, x.v, y.v, MPFR_RNDN); mpfr_hypot(far.v, far.v, z.v, MPFR_RNDN);
+        R fades = a[0].r * Exp(-(two * a[1].r / R(25))), near = (a[2].r - far) / a[2].r;
+        // Squares tell more exactly whether it is noticed at all.
+        Q dx = a[6].q - a[3].q, dy = a[7].q - a[4].q, dz = a[8].q - a[5].q;
+        out(dx * dx + dy * dy + dz * dz < a[2].q * a[2].q && fades < near ? near : fades);
+    }},
+    {"drive.strongest", [](const Args &a, Out &out) {
+        long best = -1;
+        Q most(0);
+        for (int k = 0; k < 9; k++) if (5 * a[k].q >= 1) {
+            Q pull = a[k].q * a[9 + k].q;
+            if (pull > most || (pull == most && pull > 0 && k == a[18].i)) { best = k; most = pull; }
+        }
+        out.i(best);
+    }},
     {"wear.blow", [](const Args &a, Out &out) {
         // By the force, as Popov, Hess and Willert have it (equations 2.36 and 2.24), and the angle under which its disc is seen.
         auto own = [](const Q &x) { return x == 0 ? Q(0) : Q(1 / x); };

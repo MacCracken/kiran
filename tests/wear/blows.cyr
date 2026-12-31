@@ -63,7 +63,7 @@ fn with_floor(text: cstring): i64 {
     str_builder_add_cstr(sb, FLOOR);
     str_builder_add_cstr(sb, "[[entities]]\nname = \"Thing\"\n");
     str_builder_add_cstr(sb, text);
-    return spawn(str_cstr(str_builder_build(sb)));
+    return spawns(str_cstr(str_builder_build(sb)));
 }
 
 # The materials.
@@ -240,14 +240,14 @@ fn test_steps() {
     falls = 0;
     for (var i = 0; i < 2; i += 1) {
         if (i == 0) {
-            spawn("[[entities]]\nname = \"Post\"\nposition = [1.75, 0.8, 0]\n"
+            spawns("[[entities]]\nname = \"Post\"\nposition = [1.75, 0.8, 0]\n"
               + "breaks = { of = \"glass\", strength = 900 }\n"
               + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.25 } }\n"
               + "[[entities]]\nname = \"Board\"\nposition = [0, 0, 0]\nbreaks = { of = \"wood\" }\n"
               + "physics = { body_type = \"dynamic\", "
               + "collider = { shape = \"box\", half_extents = [2, 0.1, 0.5] } }\n");
         } else {
-            spawn("[[entities]]\nname = \"Post\"\nposition = [-0.8, 1.75, 0]\n"
+            spawns("[[entities]]\nname = \"Post\"\nposition = [-0.8, 1.75, 0]\n"
               + "breaks = { of = \"glass\", strength = 900 }\n"
               + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.25 } }\n"
               + "[[entities]]\nname = \"Board\"\nposition = [0, 0, 0]\nbreaks = { of = \"wood\" }\n"
@@ -296,7 +296,7 @@ fn test_steps() {
         else { str_builder_add_cstr(sb, "breaks = { of = \"rubber\" }\n"); }
         str_builder_add_cstr(sb, "physics = { body_type = \"dynamic\", "
           + "collider = { shape = \"ball\", radius = 0.05 } }\n");
-        spawn(str_cstr(str_builder_build(sb)));
+        spawns(str_cstr(str_builder_build(sb)));
         throws(1, 12.0);
         steps(15);
         if (i == 0) {
@@ -324,7 +324,7 @@ fn test_steps() {
             str_builder_add_cstr(sb, "breaks = { of = \"steel\" }\n"
               + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");
         }
-        spawn(str_cstr(str_builder_build(sb)));
+        spawns(str_cstr(str_builder_build(sb)));
         throws(1, 9.0);
         steps(15);
         if (i == 0) { alone = of(1).fatigue_damage; }
@@ -338,7 +338,7 @@ fn test_steps() {
     steps(90);
     assert(of(1).broken == true && of(2).broken == true && kiran_drain<KiranBroken>(events) == 2, "two at once");
     # Two that move, and one that is no material.
-    spawn("[[entities]]\nname = \"A\"\nposition = [-2, 0, 0]\nbreaks = { of = \"brass\", strength = 100 }\n"
+    spawns("[[entities]]\nname = \"A\"\nposition = [-2, 0, 0]\nbreaks = { of = \"brass\", strength = 100 }\n"
       + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
       + "[[entities]]\nname = \"B\"\nposition = [2, 0, 0]\n"
       + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n");
@@ -357,7 +357,7 @@ fn test_levels() {
     var text = "[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
         + "breaks = { of = \"wood\", strength = 8, damage = 0.25 }\n"
         + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nbreaks = { of = \"cast iron\" }\n";
-    assert(spawn(text) == 1 && of(0).strength == 8000000.0 && of(0).fatigue_damage == 0.25 && of(0).broken == false
+    assert(spawns(text) == 1 && of(0).strength == 8000000.0 && of(0).fatigue_damage == 0.25 && of(0).broken == false
       && of(1).of == 10, "is loaded");
     assert(becomes(text) == 1, "saved as it was");
     of(1).fatigue_damage = 1.5;
@@ -371,7 +371,7 @@ fn test_levels() {
         + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n") == 1, "what no level can say isn't saved");
     update("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n");
     assert(of(0) == 0, "and it is gone when the level has none");
-    spawn("[[entities]]\nname = \"A\"\nbreaks = { of = \"cheese\" }\n[[entities]]\nname = \"B\"\n"
+    spawns("[[entities]]\nname = \"A\"\nbreaks = { of = \"cheese\" }\n[[entities]]\nname = \"B\"\n"
       + "breaks = { of = \"glass\", damage = 1 }\n");
     assert(of(0) == 0 && of(1).broken == true, "of nothing known there is none, and what was broken isn't told again");
 }
@@ -399,7 +399,7 @@ fn test_worlds() {
     kiran_world_free(bare);
     # Nobody is told in a game without events.
     quiet = 1;
-    spawn("[[entities]]\nname = \"Floor\"\nposition = [0, -1, 0]\n"
+    spawns("[[entities]]\nname = \"Floor\"\nposition = [0, -1, 0]\n"
       + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [50, 1, 50] } }\n"
       + "[[entities]]\nname = \"Glass\"\nposition = [0, 3, 0]\nbreaks = { of = \"glass\", strength = 1 }\n"
       + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");

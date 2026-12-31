@@ -172,7 +172,7 @@ fn test_ice() {
         + "heat = { of = \"water\", mass = 0.1, temperature = -10 }\n"
         + "[[entities]]\nname = \"Pan\"\nposition = [0, 0, 0]\n"
         + "heat = { of = \"iron\", mass = 2, temperature = 250, emissivity = 0.5 }\n";
-    assert(spawn(text) == 1, "is loaded");
+    assert(spawns(text) == 1, "is loaded");
     var ice: *KiranThermalBody = body(0);
     assert(ice.temperature == 263.15 && ice.phase == KIRAN_SOLID && body(1).emissivity == 0.5, "cold, and a hot pan");
     assert(becomes(text) == 1, "saved as it was");
@@ -200,7 +200,7 @@ fn test_ice() {
     kiran_thermal_heat(ice, 1000000.0);
     assert(ice.phase == KIRAN_GAS && ice.specific_heat == 2080.0, "and on a stove it is steam");
     # On the pan it goes faster.
-    spawn(text);
+    spawns(text);
     t, v = kiran_heat_touch(world, root(1), root(0), 1, err);
     assert(t == Ok && v == 1, "now it lies in the pan");
     t, v = kiran_heat_touch(world, root(0), root(1), 1, err);
@@ -227,19 +227,19 @@ fn test_levels() {
     test_group("heat in a level");
     var text = "[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
         + "heat = { of = \"copper\", mass = 3, area = 0.5, exchange = 25 }\n";
-    assert(spawn(text) == 1 && body(0).temperature == 293.15 && body(0).area == 0.5 && body(0).exchange == 25.0,
+    assert(spawns(text) == 1 && body(0).temperature == 293.15 && body(0).area == 0.5 && body(0).exchange == 25.0,
       "its area, and how much the air takes");
     assert(becomes(text) == 1, "saved as it was");
-    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"copper\", mass = 3, area = 0.5 }\n");
+    spawns("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"copper\", mass = 3, area = 0.5 }\n");
     assert(body(0).area == 0.5 && body(0).exchange == 10.0, "or one of the two");
-    spawn(text);
+    spawns(text);
     body(0).temperature = 500.0;
     update("[[entities]]\nname = \"A\"\nposition = [1, 0, 0]\n"
       + "heat = { of = \"copper\", mass = 3, area = 0.5, exchange = 25 }\n");
     assert(body(0).temperature == 500.0, "how hot it is stays, when something else changes");
     update("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n");
     assert(body(0) == 0, "and it is gone when the level has none");
-    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"gold\", mass = 3 }\n[[entities]]\n"
+    spawns("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"gold\", mass = 3 }\n[[entities]]\n"
       + "name = \"B\"\nposition = [0, 0, 0]\n"
       + "heat = { of = \"water\", mass = 1, temperature = 99, share = 0.5 }\n[[entities]]\nname = \"C\"\n"
       + "position = [0, 0, 0]\n"
@@ -307,7 +307,7 @@ fn test_worlds() {
       "forty touch, and one parts");
     # Pairs of which one is gone are passed over, and the others go on.
     var t2 = Ok;
-    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n"
+    spawns("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n"
       + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n"
       + "[[entities]]\nname = \"C\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n"
       + "[[entities]]\nname = \"D\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 10 }\n");
@@ -331,7 +331,7 @@ fn test_worlds() {
       "it freezes in the cold");
     kiran_world_free(bare);
     # Without memory for an event the rest is done.
-    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+    spawns("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
       + "heat = { of = \"water\", mass = 0.001, temperature = 0.01 }\n"
       + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n");
     kiran_resource_mut<KiranHeat>(world).surroundings = 100.0;

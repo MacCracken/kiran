@@ -188,6 +188,47 @@ fn _kiran_wide_decay(left: *KiranWide, gone: *KiranWide, x: f64): i64 {
     return _kiran_wide_keep(left, e[0] * by, e[1] * by, e[2] * by, e[0] * by);
 }
 
+# r = -a, which may be r.
+fn _kiran_wide_minus(r: *KiranWide, a: *KiranWide): i64 {
+    r.h = -a.h;
+    r.m = -a.m;
+    r.l = -a.l;
+    return 0;
+}
+
+# r = the logarithm of 2.
+fn _kiran_wide_ln2(r: *KiranWide): i64 {
+    var h: f64 = 0x3FE62E42FEFA39EF;
+    var m: f64 = 0x3C7ABC9E3B39803F;
+    var l: f64 = 0x3907B57A079A1934;
+    return _kiran_wide_keep(r, h, m, l, h);
+}
+# r = how many times x is 2, its logarithm to the base 2, to some 2^-105 of itself. x is above 0 and no subnormal.
+fn _kiran_wide_log2(r: *KiranWide, x: *KiranWide): i64 {
+    var e, bits = _gcr_log2_split(x.h);
+    var part: KiranWide;
+    var top: KiranWide;
+    # ln(h + d) = ln h + d/h - (d/h)²/2, as d is below 2^-52 of h. `r` may be x, so this comes first.
+    _kiran_wide_sum_of(&part, x.m, x.l);
+    if (part.h != 0.0) {
+        _kiran_wide_set(&top, x.h);
+        _kiran_wide_div(&part, &part, &top);
+        _kiran_wide_set(&top, part.h * part.h * -0.5);
+        _kiran_wide_add(&part, &part, &top);
+    }
+    _kiran_wide_set(r, 0.0);
+    if (bits != 0x3FF0000000000000) {
+        var out: f64[3];
+        _gcr_ln_acc_td(_kiran_f64_of(bits), &out);
+        _kiran_wide_keep(r, out[0], out[1], out[2], out[0]);
+    }
+    _kiran_wide_add(r, r, &part);
+    _kiran_wide_ln2(&part);
+    _kiran_wide_div(r, r, &part);
+    _kiran_wide_set(&part, f64_from(e));
+    return _kiran_wide_add(r, r, &part);
+}
+
 # ── rounding ────────────────────
 
 # The f64 nearest to a, and 0 for -0. Every NaN comes out as the same one: processors differ in its sign.

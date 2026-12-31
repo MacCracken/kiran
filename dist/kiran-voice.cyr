@@ -1891,15 +1891,7 @@ fn kiran_voices_start(w: *KiranWorld, err: *KiranError): Result {
           "voices take 16000 samples in a second or more, not ", a.sample_rate);
     }
     if (kiran_resource<KiranVoices>(w) != 0) { return Ok(0); }
-    if (kiran_resource<KiranEvents>(w) == 0) {
-        var events: KiranEvents;
-        if (kiran_events_init(&events) == 0) { return _kiran_fail_memory(err); }
-        var t, code = kiran_set_resource(w, &events, err);
-        if (t == Err) {
-            kiran_events_drop(&events);
-            return Err(code);
-        }
-    }
+    _kiran_need_events(w, err)?;
     kiran_scene_handle(w, KIRAN_SCENE_VOICE, &_kiran_talk_spawned, err)?;
     kiran_scene_handle_saving(w, KIRAN_SCENE_VOICE, &_kiran_talk_saved, err)?;
     var v: KiranVoices;

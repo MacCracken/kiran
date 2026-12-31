@@ -1,0 +1,293 @@
+# behavior.cyr — who somebody is and how they feel, on bhava: 15 traits that stay, and six feelings that come with
+# what happens to them and go by themselves.
+#
+#     kiran_behavior_start(world, &err)?;
+#     var p: KiranPersonality;
+#     if (kiran_personality_init(&p, str_from("Tilda")) == 1) {
+#         kiran_personality_trait(&p, BHV_TRAIT_KIND_PATIENCE, BHV_TRAIT_LEVEL_LOW);
+#         kiran_set(world, guard, &p, &err)?;
+#     }
+#     var rude = KiranMoodStimulus { guard, BHV_EMOTION_FRUSTRATION, 0.3 };
+#     kiran_publish(events, &rude, &err)?;
+#     kiran_moods_step(world, 1.0 / 60.0);                 # once in a frame
+#
+# None of this moves anybody. A game asks how somebody feels, and with ask_moods.cyr a language model is told.
+#
+# UPSTREAM(L15) — a mood is bhava's in f64 (bhava-f64.cyr), as the one in f32 drifts away from frame to frame (C69,
+# C70).
+
+# Who somebody is: their traits, how they feel by now, each feeling from -1 to 1, after how many seconds that is half as
+# strong, or 0 for never, and whether anything gets to them.
+# rust src/personality.rs: Personality
+struct KiranPersonality { profile: BhvPersonalityProfile; mood: Bhv64MoodVector; half_life: f64; active: bool; }
+
+# Who they are, for bhava's calls.
+#inline
+fn _kiran_personality_profile(p: *KiranPersonality): *BhvPersonalityProfile {
+    var at = p;
+    return at + offsetof(KiranPersonality, profile);
+}
+# How they feel, for bhava's calls.
+#inline
+fn kiran_personality_mood(p: *KiranPersonality): *Bhv64MoodVector {
+    var at = p;
+    return at + offsetof(KiranPersonality, mood);
+}
+# Gives its texts back, of one that no world has taken.
+fn kiran_personality_drop(p: *KiranPersonality): i64 {
+    return bhv_personality_profile_drop(_kiran_personality_profile(p));
+}
+# A component.
+impl KiranComponent for KiranPersonality {
+    # Its name.
+    fn component_name(self): cstring { return "KiranPersonality"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_personality_drop; }
+}
+# Somebody of this name with nothing special about them, who feels nothing in particular. A feeling is half as strong
+# after five minutes, as bhava has it. Returns 1, or 0 without memory.
+# rust src/personality.rs: Personality::new
+#must_use
+fn kiran_personality_init(p: *KiranPersonality, name: Str): i64 {
+    memset(p, 0, sizeof(KiranPersonality));
+    p.half_life = 300.0;
+    p.active = true;
+    bhv64_mood_vector_neutral(kiran_personality_mood(p));
+    return bhv_personality_profile_new(_kiran_personality_profile(p), str_data(name), str_len(name)) == BHV_ERR_NONE;
+}
+# Gives them a trait, a BHV_TRAIT_KIND_*, to this extent, a BHV_TRAIT_LEVEL_*.
+# rust src/personality.rs: Personality::set_trait
+fn kiran_personality_trait(p: *KiranPersonality, kind, level): i64 {
+    return bhv_personality_profile_set_trait(_kiran_personality_profile(p), kind, level);
+}
+# To which extent they have it.
+#must_use
+fn kiran_personality_trait_of(p: *KiranPersonality, kind): i64 {
+    return bhv_personality_profile_get_trait(_kiran_personality_profile(p), kind);
+}
+
+# ── feelings ────────────────────
+
+# How strong a feeling is, a BHV_EMOTION_*, from -1 to 1.
+#must_use
+fn kiran_personality_feels(p: *KiranPersonality, emotion): f32 {
+    var x: f64 = bhv64_mood_vector_get(kiran_personality_mood(p), emotion);
+    return f32_from(x);
+}
+# Which feeling is the strongest, or its opposite: with a joy of -0.8 it is joy. kiran_personality_state tells the two
+# apart.
+# rust src/personality.rs: Personality::dominant_emotion
+#must_use
+fn kiran_personality_dominant(p: *KiranPersonality): i64 {
+    return bhv64_mood_vector_dominant_emotion(kiran_personality_mood(p));
+}
+# How strongly they feel, whatever it is: how far away they are from feeling nothing.
+# rust src/personality.rs: Personality::emotional_intensity
+#must_use
+fn kiran_personality_intensity(p: *KiranPersonality): f32 {
+    var x: f64 = bhv64_mood_vector_intensity(kiran_personality_mood(p));
+    return f32_from(x);
+}
+# In which of bhava's twelve moods they are, a BHV_MOOD_STATE_*: calm, content, melancholy, frustrated and so on.
+#must_use
+fn kiran_personality_state(p: *KiranPersonality): i64 {
+    var s: Bhv64EmotionalState;
+    bhv64_emotional_state_with_baseline(&s, kiran_personality_mood(p));
+    var state = bhv64_emotional_state_classify(&s);
+    bhv64_emotional_state_drop(&s);
+    return state;
+}
+# Adds to a feeling, or takes from it below 0: so much, but no more than 1 at once, and never past 1 or -1.
+# rust src/personality.rs: Personality::stimulate
+fn kiran_personality_stimulate(p: *KiranPersonality, emotion, intensity: f32): i64 {
+    var by: f64 = f32_to(intensity);
+    if (by > 1.0) { by = 1.0; }
+    if (by < -1.0) { by = -1.0; }
+    return bhv64_mood_vector_nudge(kiran_personality_mood(p), emotion, by);
+}
+# Takes this part of each feeling away, from 0 to 1.
+# rust src/personality.rs: Personality::decay_mood
+fn kiran_personality_decay(p: *KiranPersonality, factor: f32): i64 {
+    return bhv64_mood_vector_decay(kiran_personality_mood(p), f32_to(factor));
+}
+# Lets `dt` seconds go by for them.
+fn kiran_personality_calm(p: *KiranPersonality, dt: f64): i64 {
+    if ((dt > 0.0) == 0 || f64_is_finite(dt) == 0) { return 0; }
+    if ((p.half_life > 0.0) == 0 || f64_is_finite(p.half_life) == 0) { return 0; }
+    # By what is left and not by what is gone, as bhava has it: of that nothing would be right after a long time.
+    var left: f64 = ganita_f64_pow_cr(2.0, -(dt / p.half_life));
+    var mood: *f64 = _kiran_f64s(kiran_personality_mood(p));
+    for (var k = 0; k < BHV_EMOTION_COUNT; k += 1) { mood[k] = mood[k] * left; }
+    return 1;
+}
+
+# An event: something gets to `entity`, and makes this feeling of theirs so much stronger, or weaker below 0.
+# rust src/personality.rs: MoodStimulus
+struct KiranMoodStimulus { entity; emotion; intensity: f32; }
+
+# An event.
+impl KiranComponent for KiranMoodStimulus { fn component_name(self): cstring { return "KiranMoodStimulus"; } }
+
+# Lets all that has happened get to those whom it is for. It is over then, also for whoever isn't active or is gone.
+# Returns how many it did get to.
+# rust src/personality.rs: process_mood_stimuli
+fn kiran_moods_stir(w: *KiranWorld): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return 0; }
+    var many = 0;
+    var n = kiran_drain<KiranMoodStimulus>(events);
+    for (var i = 0; i < n; i += 1) {
+        var one: *KiranMoodStimulus = kiran_drained<KiranMoodStimulus>(events, i);
+        var p: *KiranPersonality = kiran_get<KiranPersonality>(w, one.entity);
+        if (p == 0) { continue; }
+        if (p.active == false) { continue; }
+        kiran_personality_stimulate(p, one.emotion, one.intensity);
+        many = many + 1;
+    }
+    return many;
+}
+# Takes this part of each feeling away from everybody who is active, whatever their half-life is.
+# rust src/personality.rs: decay_all_moods
+fn kiran_moods_decay(w: *KiranWorld, factor: f32): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranPersonality>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var p: *KiranPersonality = kiran_query_get<KiranPersonality>(&q);
+        if (p.active) { kiran_personality_decay(p, factor); }
+    }
+    return 0;
+}
+# Does both in a step of `dt` seconds of the game: what has happened gets to them, and what they felt before that has
+# calmed down, at any number of frames a second alike. Returns how many something got to.
+fn kiran_moods_step(w: *KiranWorld, dt: f64): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranPersonality>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var p: *KiranPersonality = kiran_query_get<KiranPersonality>(&q);
+        if (p.active) { kiran_personality_calm(p, dt); }
+    }
+    return kiran_moods_stir(w);
+}
+
+# ── in words ────────────────────
+
+# How somebody like this talks, for a language model: a line for each trait that is something special, their mood, and
+# how somebody in it talks (C107). A text in the memory of `al`: `Ok` with the Str, or `Err` without memory.
+#
+#     ## Personality
+#
+#     - Move quickly. Don't linger on explanations — assume the user keeps up.
+#
+#     Current mood: frustrated (intensity: 0.75)
+#     Be terse and impatient. Cut to the point. Tolerate no fluff.
+# rust src/personality.rs: Personality::compose_prompt
+fn kiran_personality_prompt(p: *KiranPersonality, al, err: *KiranError): Result {
+    # bhava writes as much as there is room for, and says how much it is.
+    var sb: i64[3];
+    sb[0] = &sb;
+    sb[1] = 0;
+    sb[2] = 0;
+    var long = bhv_personality_profile_compose_prompt(&sb, _kiran_personality_profile(p));
+    var room = long + _KIRAN_MOOD_ROOM;
+    var bytes = alloc_via(al, room);
+    if (bytes == 0) { return _kiran_fail_memory(err); }
+    sb[0] = bytes;
+    sb[2] = long;
+    bhv_personality_profile_compose_prompt(&sb, _kiran_personality_profile(p));
+    var state = kiran_personality_state(p);
+    var part = _kiran_hundredths(kiran_personality_intensity(p));
+    var t: KiranText;
+    _kiran_text_begin(&t, bytes + long, room - long);
+    if (long > 0) { _kiran_text_cstr(&t, "\n"); }
+    _kiran_text_cstr(&t, "Current mood: ");
+    _kiran_text_cstr(&t, bhv_mood_state_str(state));
+    _kiran_text_cstr(&t, " (intensity: ");
+    _kiran_text_int(&t, part / 100);
+    _kiran_text_cstr(&t, ".");
+    _kiran_text_int(&t, part / 10 % 10);
+    _kiran_text_int(&t, part % 10);
+    _kiran_text_cstr(&t, ")\n");
+    _kiran_text_cstr(&t, bhv_mood_tone_guide(state));
+    var out: Str = str_new_a(al, bytes, long + t.len);
+    if (out == 0) {
+        free_via(al, bytes);
+        return _kiran_fail_memory(err);
+    }
+    return Ok(out);
+}
+# How many bytes a mood takes at the most, with how somebody in it talks.
+const _KIRAN_MOOD_ROOM = 256;
+
+# A number from 0 to a few in hundredths, as Rust writes it with two digits: to the nearest, and from the middle to the
+# even one.
+#must_use
+fn _kiran_hundredths(x: f32): i64 {
+    var all: f64 = f32_to(x) * 100.0;                      # without any error
+    var n = f64_to(all);
+    var rest: f64 = all - f64_from(n);
+    if (rest > 0.5 || (rest == 0.5 && (n & 1) == 1)) { n = n + 1; }
+    return n;
+}
+
+# ── in levels ────────────────────
+
+# Does for kiran_scene_handle what there is to do for the `personality` of an entity.
+fn _kiran_personality_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_PERSONALITY - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranPersonality>(w, one.entity, _kiran_as<KiranPersonality>(0));
+        return 0;
+    }
+    var name: Str = str_from("");
+    var called: *KiranName = kiran_get<KiranName>(w, one.entity);
+    if (called != 0) { name = called.text; }
+    var p: KiranPersonality;
+    if (kiran_personality_init(&p, name) == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    for (var k = 0; k < BHV_TRAITS_KIND_TRAIT_KIND_COUNT; k += 1) {
+        # A word that there isn't is for the check to tell.
+        if ((d.has >> k & 1) == 0) { continue; }
+        kiran_personality_trait(&p, k, _kiran_word_of(_KIRAN_TRAIT_LEVELS, _kiran_word_text(d, k)));
+    }
+    for (var k = 0; k < BHV_EMOTION_COUNT; k += 1) {
+        bhv64_mood_vector_set(kiran_personality_mood(&p), k, f32_to(d.numbers[k]));
+    }
+    p.half_life = f32_to(_kiran_word_number(d, 21, 6, 300.0));
+    var t, v = kiran_set(w, one.entity, &p, err);
+    if (t == Ok) { return 0; }
+    kiran_personality_drop(&p);
+    return v;
+}
+# Says for kiran_scene_handle_saving who they are and how they feel by now.
+fn _kiran_personality_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var p: *KiranPersonality = kiran_get<KiranPersonality>(w, one.entity);
+    one.def.words[KIRAN_SCENE_PERSONALITY - _KIRAN_SCENE_WORD] = 0;
+    if (p == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    var right = d != 0;
+    for (var k = 0; k < BHV_TRAITS_KIND_TRAIT_KIND_COUNT && right == 1; k += 1) {
+        var level = kiran_personality_trait_of(p, k);
+        if (level == BHV_TRAIT_LEVEL_BALANCED) { continue; }
+        right = _kiran_word_say_text(d, k, k, _KIRAN_TRAIT_LEVELS, level, one.al);
+    }
+    if (right == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    for (var k = 0; k < BHV_EMOTION_COUNT; k += 1) {
+        _kiran_word_say(d, 15 + k, k, kiran_personality_feels(p, k), 0.0);
+    }
+    _kiran_word_say(d, 21, 6, f32_from(p.half_life), 300.0);
+    one.def.words[KIRAN_SCENE_PERSONALITY - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+# Lets levels say who somebody is from now on, so it comes before any level is spawned; and gives a world without
+# KiranEvents some. `Err` without memory.
+fn kiran_behavior_start(w: *KiranWorld, err: *KiranError): Result {
+    _kiran_need_events(w, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_PERSONALITY, &_kiran_personality_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_PERSONALITY, &_kiran_personality_saved, err)?;
+    return Ok(0);
+}

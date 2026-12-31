@@ -8,6 +8,66 @@
 
 **1.1.0** in `VERSION`, which stays there until the port's release milestone (M11) sets 2.0.0. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what is ported.
 
+## Hand-over
+
+Written on 2026-12-30, after phase 10.2, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+
+### Where it stands
+
+- **M0 to M9, 10.1 and 10.2 are done**, each with its commit, and all gates pass. Nothing is half finished.
+- **Next, a small change of its own** (row 59, the maintainer's yes to both):
+  - `mass = 20` in `physics`, in kg. `kiran_collider_mass` in `src/bodies.cyr` does it already. What is missing is the word: `KiranPhysicsDef` in `src/scene.cyr` (read, written), `src/scene_check.cyr`, `src/origin.cyr`, `src/physics_scene.cyr` (spawned, saved). Without it a body stays as heavy as its size makes it.
+  - `shadow = true` in `light`, off at first. A key for `KIRAN_SCENE_LIGHT` in `src/words.cyr`, a field of `KiranLight` in `src/parts.cyr`, and in `src/card.cyr` soorat's atlas: `SrShadowAtlas_new`, `_set_tile_matrix` for a spotlight, `_set_point_matrices` for a lamp, which takes six tiles, `SrGpuLight_set_shadow_tile` and `SrModelPipeline_update_atlas`. soorat's CHANGELOG for 2.4.0 says how. Checks in `tests/graphics/frames.cyr`, and measure with `tests/graphics/speed.cyr`.
+- **Then 10.3, biology and chemistry**: plants that grow, germs that spread, stones that decay, legs that get tired (rows 51 and 54). All but the legs go by the time of the world, `src/world_time.cyr`, by a formula from their beginning. The word is `plant`.
+- **Then 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` don't fit into one program yet (L9).
+- **Then M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate.
+
+### How the maintainer wants it
+
+- **Ask before choosing a format or a wording**, all questions of a milestone together, each explained in plain words with an example, what it costs, and a recommendation. What is only a detail of an answer is decided, and told when the phase is done.
+- **A finished phase is committed on `main`**, once every gate passes, and nothing in between. The maintainer pushes and tags. Then stop, say so, and go on at their word.
+- **No pins** of cyrius or its stdlib, anywhere, and no proposal to move them. kiran's dependencies may be updated, as a change of its own. Tags that are dates, such as abaco's 2026.3.18, are never newer.
+- **Look whether a library has it** before writing anything. What a library lacks is filed there and marked here.
+- **Say what was not tried.** And keep the list of tasks that the maintainer sees up to date.
+
+### What needs repair elsewhere
+
+[repairs.md](repairs.md): each issue that kiran has filed, by repository, with what is wrong, what kiran does until then, and what is most worth it. The maintainer wants tasks made of these. Most of the files aren't committed there yet.
+
+### How a phase goes
+
+1. Read the module in `rust-old/`, what the ledger has open (`python3 scripts/ledger.py --open 10.3`), and the libraries. Ask what is open.
+2. The references first, in `scripts/oracle/` (`refs.py`, `second.cpp`, `cross.py`, `sweep.py`, `faults.py`), then the code, then its answers in `tests/answers*.cyr`. In this phase that caught what no test would have.
+3. Suites, a fuzzer for whatever takes anything from outside, benchmarks, and a program that takes the bundles (`tests/consumer_*.cyr`), which `scripts/gates.sh` names.
+4. Small mistakes on purpose: `scripts/mutants.py --part 0/5 src/x.cyr=folder/suite`. A look at each that nobody noticed.
+5. An ADR, a guide, the overview, the register of conflicts, the plan, CHANGELOG, and this file.
+6. `cyrius distlib --all`, which ends with 1 (L29), then `python3 scripts/ledger.py`, then the gates.
+
+### How to run the gates
+
+All at once take about seven minutes. They are done sooner in three parts side by side, and none of them minds the others:
+
+```sh
+bash scripts/gates.sh dist program truth pe &
+bash scripts/gates.sh hygiene ledger elf bounds aarch64 &
+bash scripts/gates.sh fuzz oracle coverage &
+wait
+bash scripts/gates.sh graphics bench                       # by itself, as it measures
+```
+
+**One thing is unexplained**: on 2026-12-30 the suite `assets` failed once in the part `pe`, at a path "with slashes and points", with three parts running; 72 runs side by side and the later runs of the part were clean. The suite now prints the reason if it happens again.
+
+Nothing in `src/`, `tests/` or `scripts/` may change meanwhile. `scripts/gates_faults.py` plants a mistake for each gate and takes long; its `FAULTS` name lines of the code, so whoever changes one of those changes it there. Whoever starts a `wineserver -p` in `build/gates/wine` by hand has to end it (`wineserver -k`), or the next part for Windows waits for it for ever. A suite of naad's or one that crashes leaves large files unless `ulimit -c 0` was said.
+
+### What Cyrius does that one doesn't expect
+
+- `p + 12` on a typed pointer goes on by twelve elements. On an untyped number it is twelve bytes.
+- `A | B =>` in a `match` is one number and not two cases.
+- There is no `1e-9` in a literal, and a `const` has no type but `f32`.
+- A function whose result may be written over its own input has to read all of it first.
+- `fl_fail_after(n)` refuses every request after the n-th, and not only one.
+- Two functions of the same name are a warning, and the last one wins. A test can vanish that way.
+
 ## Questions for the maintainer
 
 On 2026-12-29 the maintainer stopped the work, because formats and wording had been chosen without asking them. **Ask before choosing a format or a wording: all open questions of a milestone together, in plain words, each with how it works today, what every answer changes, what it costs, and which one is recommended and why** (the maintainer, 2026-12-30). **And before writing anything, look whether a library here has it.**
@@ -69,6 +129,10 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 53 | What of M10 can a level say? | 2026-12-30: a word for each thing that acts: `heat`, `breaks`, `wing`, `personality`, `creature`, `plant`, `orbit`, `climate`; and `character` for who is asked (9.3) |
 | 54 | An oak needs decades. How fast does time go? | 2026-12-30: one speed for the world, which a game sets and can stop. Plants, planets, hunger, germs and decay follow it; heat, wings, breaking, moods and tired legs go by the game's own seconds |
 | 55 | May kiran update its dependencies? | 2026-12-30: yes, but neither cyrius nor its stdlib. After 10.1, as a change of its own, soorat 2.4.0 first |
+| 56 | 1.1.0 tells a language model that somebody very sad feels joy. Which text goes along? (10.2) | 2026-12-30: bhava's name of the mood, and its sentence on how somebody in it talks (C107) |
+| 57 | When is an animal afraid? (10.2) | 2026-12-30: when somebody comes near who has the tag that it fears: `afraid_of`, and `notices` in metres |
+| 58 | How fast does an animal get hungry? (10.2) | 2026-12-30: in hours of the world: `hungry_after`, `thirsty_after`, `tired_after` |
+| 59 | May a level say how heavy a body is, and let lamps throw shadows? | 2026-12-30: yes, both: `mass` in `physics`, in kg, and `shadow = true` in a `light`. As a small change of its own after 10.2 |
 
 ## Port progress
 
@@ -113,7 +177,8 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **9.2 Scripts** | done 2026-12-30 |
 | **9.3 Figures that are asked** | done 2026-12-30 |
 | **10.1 Dynamics** | done 2026-12-30 |
-| 10.2 to 10.4, M11 | — |
+| **10.2 Behavior** | done 2026-12-30 |
+| 10.3, 10.4, M11 | — |
 
 ### Dependencies updated, 2026-12-30
 
@@ -122,6 +187,21 @@ Eight releases that stand on the same cyrius (row 55): soorat 2.4.0, hisab 3.6.2
 - **What one hears of it**: "heard", "eyes" and some 12,000 other words are said right, and a program that speaks takes 14 MB less.
 - **One thing less to work around**: shabda returns an error when there is no memory (L40), so kiran no longer sets 3.3 kB aside for each letter of a text.
 - **What had to change**: one test, which went by how long a sentence was.
+
+### Phase 10.2, 2026-12-30
+
+Moods that go along with questions to a language model, and animals that follow their drives: `kiran-behavior`, `kiran-ai-behavior`, `kiran-creatures` and `kiran-brain`, on bhava 3.2.0, jantu 2.2.0 and mastishk 2.1.0 ([ADR 026](../adr/026-feelings-and-drives.md), [guide](../guides/behavior.md)). Four questions were asked at its beginning (rows 56 to 59).
+
+- **Who somebody is and how they feel** (`behavior.cyr`): 15 traits and six feelings, by bhava's bundle in f64, so that nothing drifts (C69, C70). Feelings come by events and go by themselves. In words a mood has its right name now (C107).
+- **How they think** (`cognition.cyr`): 1.1.0's numbers, and three laws of psychology within 1 ulp, which bodh's aren't (L66).
+- **Animals** (`creatures.cyr`): nine drives. Hunger, thirst and tiredness grow in hours of the world, fear comes with whoever is near and has the tag, and an event tells when an animal wants something else.
+- **The world's time** (`world_time.cyr`, in the core): one speed, which a game sets, changes or stops.
+- **In levels**: `personality`, `creature` and `character`.
+- **To repair in dependencies**: one issue in bodh (L66). L15 is done by bhava's bundle in f64.
+- **Tests**: 131 suites with 6,179 checks now, with all 17 Rust tests of this phase, seven more references, 120 now, and two more fuzzers, 36 now. The oracle caught a logarithm that wrote its result over its own input, and a feeling that went by what is gone of it and not by what is left. The fuzzers found a time without end that made a feeling no number, and a drive that a game had written out of its limits. About 420 small mistakes on purpose: some 75 weren't noticed at first, most of which change nothing; what the others showed is tested now.
+- **Speed**: a frame for a hundred animals takes 0.17 ms, 0.63 when they look out for a hundred wolves, 0.015 for the feelings of a hundred people; a text for a language model 2 µs.
+- **Not tried**: what a real language model makes of a mood, as this machine has none.
+- **Open**: `mass` in `physics` and `shadow` for lamps (row 59), a small change of its own after this phase.
 
 ### Drawing with soorat's own pipeline, 2026-12-30
 
@@ -587,7 +667,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-125 suites with 6,029 checks, the answers to the oracle, 34 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+131 suites with 6,179 checks, the answers to the oracle, 36 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -601,6 +681,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **kavach** 3.14.10 for scripts, on Linux, with the program `wasmtime`
 - **hoosh** 3.0.6 (its client) for language models
 - **ushma** 2.1.0, **dravya** 2.2.0 and **pavan** 2.1.1 for heat, blows and wings
+- **bhava** 3.2.0 (its bundle in f64), **jantu** 2.2.0 and **mastishk** 2.1.0 for feelings, drives and brains
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

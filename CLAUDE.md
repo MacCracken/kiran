@@ -90,6 +90,7 @@ docs/
   development/roadmap.md             — open work
   development/conflicts.md           — every conflict with 1.1.0, with both values
   development/ledger.md              — every test and public item of 1.1.0, and where it is ported; written by scripts/ledger.py
+  development/repairs.md             — what is to be repaired in other libraries, by repository
   development/threat-model.md        — attack surface and mitigations
   guides/                            — how to do something
   examples/                          — programs that run

@@ -14,7 +14,7 @@ between, or if a whole number or a decision is another one. Exit code 1 if there
 import collections, os, random, subprocess, sys
 from fractions import Fraction as Q
 
-from cross import CASES, EDGES, wild
+from cross import CASES, EDGES, near, wild
 from exact import F32, F64, _exactly, whole
 from refs import REFS, kinds, results
 
@@ -50,6 +50,10 @@ def whole_range():
         "physics.debug_shape": wild(3, F64, size or 200) + wild(1, F64, 60) + wild(3, F64, size or 200),
         "physics.scene_body": wild(3, F64, size or 200) + wild(3, F64, size or 200) + wild(1, F64, 60) + some(3) + pose,
         "physics3.outline": wild(3, F64, size or 200) + wild(4, F64, 20) + wild(3, F64, size or 200), "physics3.unit": wild(4, F64, random.choice((None, 200, 20))),
+        "npc.fade": near(-1, 1) + [b & ~F64.sign for b in wild(4, F64, 6)], "npc.intensity": [F32.nearest(F32.value(b) / 2**128) for b in some(6)],
+        "mind.decision_time": [random.randrange(1, 1 << random.randrange(1, 64))] + wild(1, F64), "mind.movement_time": [max(b & ~F64.sign, 1) for b in wild(2, F64)], "mind.retention": [max(b & ~F64.sign, 1) for b in wild(2, F64)],
+        "drive.need": [b & ~F32.sign for b in near(0, 1) + some(1)] + [random.choice((1, -2))] + [b & ~F64.sign for b in wild(3, F64, 60)],
+        "drive.fear": near(0, 1) + [b & ~F64.sign for b in wild(1, F64, 9)] + [b & ~F32.sign for b in some(1)] + random.choice((some(6), base + close)),
         "model.place": some(32), "figure.between": some(3),
         "net.interpolate": some(6) + [b & ~F32.sign for b in some(random.randrange(1, 9))], "turn.further": some(8), "net.turn": some(8) + [b & ~F32.sign for b in some(random.randrange(1, 9))],
         "net.contains": some(7), "net.check_prediction": some(7),

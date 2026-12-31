@@ -120,8 +120,11 @@ fn test_registry() {
 fn test_paths() {
     test_group("paths");
     anew();
-    assert(auto("a/b.png") == 1 && auto("a//b.png") == 1 && auto("a/./b.png") == 1 && auto("./a/b.png") == 1
-      && auto(".//a/././/b.png/") == 1, "with slashes and points");
+    var same = auto("a/b.png") == 1 && auto("a//b.png") == 1 && auto("a/./b.png") == 1 && auto("./a/b.png") == 1
+    && auto(".//a/././/b.png/") == 1;
+    # This failed once on Windows, under wine and with much else to do, and not again in many runs: here is why, then.
+    if (same == 0) { println(kiran_error_text(err)); }
+    assert(same == 1, "with slashes and points");
     assert(kiran_assets_find(r, "./a//b.png") == 1 && kiran_assets_count(r) == 1, "it is found by each");
     assert(auto("a/.b.png") == 2 && auto("a/b..png") == 3 && auto("a/b.png/c") == 4 && auto("a/b.pn") == 5,
       "others aren't it");

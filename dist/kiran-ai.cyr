@@ -563,6 +563,46 @@ impl KiranComponent for KiranAnswer {
     fn component_drop(self): i64 { return &_kiran_answer_drop_event; }
 }
 
+# Does for kiran_scene_handle what there is to do for the `character` of an entity.
+fn _kiran_character_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_CHARACTER - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranCharacter>(w, one.entity, _kiran_as<KiranCharacter>(0));
+        return 0;
+    }
+    var c: KiranCharacter;
+    var right = kiran_character_init(&c, _kiran_word_text(d, 0));
+    if (right == 1 && d.texts[1] != 0) { right = kiran_character_model(&c, _kiran_word_text(d, 1)); }
+    var t = Err;
+    var v = 0;
+    if (right == 0) { t, v = _kiran_fail_memory(err); } else {
+        c.most = f64_to(f32_to(d.numbers[0]));
+        c.aloud = _kiran_word_number(d, 3, 1, 1.0) != 0.0;
+        t, v = kiran_set(w, one.entity, &c, err);
+    }
+    if (t == Ok) { return 0; }
+    kiran_character_drop(&c);
+    return v;
+}
+# Says for kiran_scene_handle_saving who they are by now.
+fn _kiran_character_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var c: *KiranCharacter = kiran_get<KiranCharacter>(w, one.entity);
+    one.def.words[KIRAN_SCENE_CHARACTER - _KIRAN_SCENE_WORD] = 0;
+    if (c == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    d.texts[0] = c.about;
+    d.texts[1] = c.model;
+    d.has = 1 | (c.model != 0) << 1;
+    _kiran_word_say(d, 2, 0, f32_from(f64_from(c.most)), 0.0);
+    _kiran_word_say(d, 3, 1, f32_from(f64_from(c.aloud)), 1.0);
+    one.def.words[KIRAN_SCENE_CHARACTER - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+
 # ── questions ────────────────────
 
 # Whose a question is: its thread's while that works, the game's when it is over, or once more the thread's when the
@@ -633,8 +673,8 @@ fn _kiran_question_work(q: *KiranQuestion): i64 {
 # ── the asker ────────────────────
 
 # Asks for the figures of a world. A resource. `asked` is a vec of KiranQuestions in their order, those that are asked
-# right now and those that wait. `say` lets an entity say a text, or is 0.
-struct KiranAsker { client: KiranDaimonClient; asked; say; }
+# right now and those that wait. `say` lets an entity say a text, or is 0, and `feels` tells how one is and feels.
+struct KiranAsker { client: KiranDaimonClient; asked; say; feels; }
 
 # Its client.
 #inline
@@ -659,19 +699,14 @@ impl KiranComponent for KiranAsker {
     fn component_drop(self): i64 { return &_kiran_asker_drop; }
 }
 
-# Lets the figures of a world be asked from now on, with these settings, or the usual ones for 0. It takes the place
-# of an earlier one, and what that was asked is never answered. A world without KiranEvents gets them. `Err` without
+# Lets the figures of a world be asked from now on, with these settings, or the usual ones for 0, and levels say who
+# they are, so it comes before any level is spawned. It takes the place of an earlier one, and what that was asked is
+# never answered. A world without KiranEvents gets them. `Err` without
 # memory. Nobody is spoken to yet, so whether there is a language model shows with the first question.
 fn kiran_ask_start(w: *KiranWorld, config: *KiranDaimonConfig, err: *KiranError): Result {
-    if (kiran_resource<KiranEvents>(w) == 0) {
-        var events: KiranEvents;
-        if (kiran_events_init(&events) == 0) { return _kiran_fail_memory(err); }
-        var t, code = kiran_set_resource(w, &events, err);
-        if (t == Err) {
-            kiran_events_drop(&events);
-            return Err(code);
-        }
-    }
+    _kiran_need_events(w, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_CHARACTER, &_kiran_character_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_CHARACTER, &_kiran_character_saved, err)?;
     var e: KiranAsker;
     memset(&e, 0, sizeof(KiranAsker));
     var t = Err;
@@ -715,9 +750,47 @@ fn _kiran_asker_begin(e: *KiranAsker): i64 {
     return many;
 }
 
+# Adds how a figure is and feels to what the language model is told of it. Returns 1, or 0 without memory.
+fn _kiran_ask_add(w: *KiranWorld, e: *KiranAsker, q: *KiranQuestion, err: *KiranError): i64 {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return 0; }
+    var how: i64[1];
+    var right = callptr(e.feels, w, q.entity, al, &how, err) == 0;
+    if (right == 1 && how[0] != 0) {
+        var all: Str = _kiran_ask_both(q.about, _kiran_as<Str>(how[0]));
+        right = all != 0;
+        if (right == 1) {
+            _kiran_text_free(q.about);
+            q.about = all;
+        }
+    }
+    arena_free(allocator_state(al));
+    return right;
+}
+# Two texts with an empty line between them, or the second alone when the first is 0 or empty; as a text of its own, or
+# 0 without memory.
+fn _kiran_ask_both(a: Str, b: Str): Str {
+    if (a == 0) { return _kiran_text_copy(b); }
+    if (str_len(a) == 0) { return _kiran_text_copy(b); }
+    var n = str_len(a);
+    var all = n + 2 + str_len(b);
+    var p = fl_alloc(sizeof(Str) + all + 1);
+    if (p == 0) { return 0; }
+    var bytes = p + sizeof(Str);
+    store64(p, bytes);
+    store64(p + 8, all);
+    memcpy(bytes, str_data(a), n);
+    store8(bytes + n, 10);
+    store8(bytes + n + 1, 10);
+    memcpy(bytes + n + 2, str_data(b), str_len(b));
+    store8(bytes + all, 0);
+    return p;
+}
+
 # Asks a figure something. This comes back at once, and the answer is a KiranAnswer in one of the next frames, after
-# kiran_answers_run. The language model is told who the figure is, if it has a KiranCharacter, and nothing else of the
-# game or of what was said before: a question that needs that says it.
+# kiran_answers_run. The language model is told who the figure is, if it has a KiranCharacter, after
+# kiran_answers_feel also how it is and how it feels, and nothing else of the game or of what was said before: a
+# question that needs that says it.
 #
 # `Err` before kiran_ask_start, when there is no such entity, for an empty question or one with more than 64 kB, when
 # 256 wait already, or without memory. A figure that is gone by then doesn't answer.
@@ -751,6 +824,7 @@ fn kiran_ask(w: *KiranWorld, entity, question: Str, err: *KiranError): Result {
             right = right == 1 && q.model != 0;
         }
     }
+    if (right == 1 && e.feels != 0) { right = _kiran_ask_add(w, e, q, err); }
     if (right == 0 || vec_push_a(fl_allocator(), e.asked, q) < 0) {
         _kiran_question_free(q);
         return _kiran_fail_memory(err);

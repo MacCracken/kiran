@@ -451,6 +451,51 @@ const THINGS = "name = \"S\"\n\n[[entities]]\nname = \"Ice\"\nposition = [0.0, 0
     + "[entities.breaks]\nof = \"cast iron\"\nstrength = 8.0\ndamage = 0.5\n"
     + "[entities.wing]\narea = 2.0\nangle = -5.0\nratio = 8.0\ndrag = 0.03\nstall = 12.0\n";
 
+const SOMEBODY = "name = \"S\"\n\n[[entities]]\nname = \"Tilda\"\nposition = [0.0, 0.0, 0.0]\n[entities.personality]\n"
+    + "warmth = \"high\"\nrisk_tolerance = \"lowest\"\nprecision = \"low\"\njoy = -0.5\nfrustration = 1.0\n"
+    + "half_life = 60.0\n[entities.creature]\nhunger = 0.4\ntiredness = 1.0\nhungry_after = 2.0\ntired_after = 0.0\n"
+    + "afraid_of = \"wolf\"\nnotices = 30.0\nrank = 0.1\nasleep = true\n[entities.character]\n"
+    + "about = \"You are Tilda.\"\nmodel = \"llama3.2\"\nmost = 200.0\naloud = false\n";
+
+# Who somebody is, what they need, and who they are for a language model.
+fn test_somebody() {
+    test_group("personality, creature and character");
+    var s: *KiranSceneDef = load(SOMEBODY, KIRAN_SCENE_TOML);
+    var d: *KiranWordDef = word(s, 0, KIRAN_SCENE_PERSONALITY);
+    assert(str_eq_cstr(_kiran_word_text(d, 4), "high") == 1 && str_eq_cstr(_kiran_word_text(d, 14), "low") == 1
+      && _kiran_word_text(d, 0) == 0 && d.numbers[0] == -0.5 && d.numbers[5] == 1.0 && d.numbers[6] == 60.0,
+      "fifteen texts and seven numbers");
+    d = word(s, 0, KIRAN_SCENE_CREATURE);
+    assert(d.numbers[0] == f32_from(0.4) && d.numbers[8] == 1.0 && d.numbers[9] == 2.0 && d.numbers[12] == 30.0
+      && d.numbers[13] == f32_from(0.1) && d.numbers[14] == 1.0
+      && str_eq_cstr(_kiran_word_text(d, 0), "wolf") == 1, "an animal");
+    d = word(s, 0, KIRAN_SCENE_CHARACTER);
+    assert(str_eq_cstr(_kiran_word_text(d, 1), "llama3.2") == 1 && d.numbers[0] == 200.0 && d.numbers[1] == 0.0
+      && d.has == 15, "and somebody to talk to");
+    var t, v = kiran_scene_write(s, KIRAN_SCENE_CYML, default_alloc(), err);
+    var again: *KiranSceneDef = load(str_cstr(v), KIRAN_SCENE_CYML);
+    t, v = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(writes(again, KIRAN_SCENE_TOML, str_cstr(v)) == 1, "the same in both formats");
+    assert(mistakes(SOMEBODY, "") == 0, "without a mistake");
+    kiran_scene_free(s);
+    kiran_scene_free(again);
+    assert(mistakes(entity("personality = { patience = \"much\", joy = 2, trust = -1.5, half_life = -1 }\n"),
+        "entity 'A': personality.patience can't be much, only: lowest, low, balanced, high, highest") == 4,
+      "what nobody is");
+    assert(mistakes(entity("personality = { joy = -2 }\n"), "entity 'A': personality.joy has to be from -1 to 1: -2.0")
+      == 1, "nor feels");
+    assert(mistakes(entity("creature = { hunger = 40, fear = -0.1, hungry_after = -1, notices = 0, rank = 2 }\n"),
+        "entity 'A': creature.hunger has to be from 0 to 1: 40.0") == 5, "or needs");
+    assert(mistakes(entity("creature = { hunger = 0, fear = 1, rank = 0 }\n"
+          + "personality = { joy = 1, trust = -1 }\n"), "")
+      == 0, "but nothing and all of it");
+    assert(mistakes(entity("character = { about = \"\", most = 1.5 }\n"),
+        "entity 'A': character.most has to be a whole number, 0 or more: 1.5")
+      == 1, "a whole number");
+    assert(fails(entity("character = { most = 5 }\n"), KIRAN_SCENE_TOML, "line 3: character.about is missing") == 1,
+      "nobody in particular");
+}
+
 # How hot something is, how it breaks, and wings.
 fn test_things() {
     test_group("heat, breaks and wings");
@@ -497,6 +542,7 @@ fn main() {
     test_looks();
     test_lights();
     test_things();
+    test_somebody();
     test_told();
     test_memory();
     return assert_summary();

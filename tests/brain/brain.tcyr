@@ -1,0 +1,40 @@
+# brain.tcyr — a brain that belongs to somebody. What goes on in it is mastishk's, and tested there.
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    test_group("a brain");
+    var err: KiranError;
+    var n: KiranNeuralState;
+    var t, v = kiran_neural_init(&n, &err);
+    assert(t == Ok && n.active, "is there");
+    var w = 0;
+    t, w = kiran_world_new(&err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var live = fl_live_count();
+    var e = 0;
+    t, e = kiran_spawn(world, &err);
+    t, v = kiran_set(world, e, &n, &err);
+    var here: *KiranNeuralState = kiran_get<KiranNeuralState>(world, e);
+    assert(t == Ok && here != 0, "in somebody");
+    var sleep: *MskSleepState = msk_brain_state_sleep(kiran_neural_brain(here));
+    var before: f64 = sleep.adenosine;
+    for (var k = 0; k < 60; k += 1) { t, v = msk_brain_state_tick(kiran_neural_brain(here), 60.0); }
+    assert(t == Ok && sleep.adenosine > before, "an hour later it is more tired");
+    kiran_world_free(world);
+    var failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        fl_fail_after(k);
+        t, v = kiran_neural_init(&n, &err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+    }
+    kiran_neural_drop(&n);
+    assert(t == Ok && failed > 0, "not without memory");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

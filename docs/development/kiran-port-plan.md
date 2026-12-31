@@ -118,7 +118,7 @@ The newest tag of each that has cyrius 6.7.24 in its manifest; eight were update
 | `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.2.0, raasta 2.1.0 |
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.6 (its client bundle), kavach 3.14.10, majra 2.13.4 (its relay bundle) |
 | `dynamics` | dravya 2.2.0, ushma 2.1.0, pavan 2.1.1; bijli 2.1.0 is not used |
-| `behavior` | bhava 3.2.0, bodh 2.1.0, mastishk 2.1.0, jantu 2.2.0 |
+| `behavior` | bhava 3.2.0 (its bundle in f64), mastishk 2.1.0, jantu 2.2.0; bodh 2.1.0 is not used |
 | `biology` | sharira 2.2.0, jivanu 2.1.0, rasayan 2.1.0, vanaspati 2.2.0 |
 | `chemistry` | kimiya 2.1.0, khanij 2.1.0, tanmatra 2.2.0, kana 2.1.1 |
 | `astronomy` | falak 2.1.1, jyotish 2.1.0, tara 2.2.0, brahmanda 2.1.0, badal 2.2.0 |
@@ -423,7 +423,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* each science's functions agree with its library to the bit, or with the oracle where kiran computes.
 
 - [x] **10.1 Dynamics** (2026-12-30): `dist/kiran-dynamics.cyr` with the four components, and on them heat that flows and melts (`kiran-heat`, `kiran-heat-bodies`), things that wear and break (`kiran-wear`) and wings that carry (`kiran-wings`), each with its library ([ADR 025](../adr/025-heat-blows-and-wings.md), [guide](../guides/dynamics.md)). `heat`, `breaks` and `wing` in levels. *C12, C22*
-- [ ] **10.2 Behavior.** *C69, C70*
+- [x] **10.2 Behavior** (2026-12-30): `dist/kiran-behavior.cyr`, who somebody is, how they feel and how they think; `dist/kiran-ai-behavior.cyr`, by which a language model knows it; `dist/kiran-creatures.cyr`, animals that get hungry and afraid; and `dist/kiran-brain.cyr` ([ADR 026](../adr/026-feelings-and-drives.md), [guide](../guides/behavior.md)). `personality`, `creature` and `character` in levels, and one speed of time for the world. *C69, C70, C107*
 - [ ] **10.3 Biology and chemistry.** *C72*
 - [ ] **10.4 Astronomy and world.**
 
@@ -475,7 +475,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L6 | goonj | The enclosed volume of any closed room (C3), so that kiran need not compute it | 7.2 | filed 2026-12-30 in goonj: `the-volume-of-any-closed-room`. kiran computes it since phase 7.2, to the nearest f32 |
 | L7 | majra | **The relay on Windows**, as a bundle without the three modules that need a futex | 9.1 | done 2026-12-29: 2.13.2 has `dist/majra-relay.cyr`, and `multiplayer` compiles on all three targets |
 | L8 | hisab | A small bundle for vectors and matrices. All of hisab is 4.4 MB, a sixth of what a program may have, and every feature brings it | after 2.0.0 | hisab has an issue on the f32 vectors, written but not committed |
-| L15 | bhava | A mood that doesn't drift: it is kept in f32 and multiplied each frame, 136 ulp off after 600 frames (C69, C70). Each single step is within the limit | 10.2 | to be filed with phase 10.2: a check of bhava's refuses a file that its own ledger doesn't name |
+| L15 | bhava | A mood that doesn't drift: in f32 it is multiplied each frame, 136 ulp off after 600 frames (C69, C70). Each single step is within the limit | nothing | done: bhava 3.2.0 has a bundle in f64, `bhava-f64.cyr`, and kiran stands on that |
 | L16 | shravan | **Sound files on Windows**: it calls `is_err`, which the stdlib doesn't have there, so a program that reaches a codec is refused; and its AAC encoder reads past a table, which ends the program there | 7.1 | filed 2026-12-29 in shravan's `docs/development/issues/`; the maintainer decides when. Until then `src/sound_files.cyr` has an `is_err` for Windows, with which reading and writing work there; kiran doesn't write AAC |
 | L17 | ganita | Public names for the triple-double steps below its correctly rounded functions. kiran's `src/wide.cyr` and badal call them by their private ones (`_gcr_td_mul` and others; since phase 5.2 also those for sines and exponentials, `_gcr_sc_acc_td` and `_gcr_expm1_td`), which a release may rename; the build would then fail | nothing | not filed: ganita is part of the stdlib, so it is for the discussion of L4 |
 | L18 | bayan | Its strict TOML reader keeps the f64 of a number and not where its text stands, as its JSON reader does, so an f32 would be rounded twice (C25); and a public name for its check of UTF-8, which kiran's `src/scene.cyr` calls by the private one, `_jp_utf8_bad`. Stand-in: the simple reader is asked for the digits, in the rare case that they matter | nothing | not filed: bayan is part of the stdlib, so it is for the discussion of L4 |
@@ -526,6 +526,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L63 | pavan | **Lift beyond the stall.** Its surfaces never stall. `src/wings.cyr` has Viterna and Corrigan's relations, which pavan's roadmap plans for its 2.2.x, and works out Helmbold's slope and the drag in triple precision | nothing | on pavan's own roadmap |
 | L64 | ushma | **Heats of melting and boiling** for its metals, and water as ice and steam. `src/heat.cyr` and `src/dynamics.cyr` bring the numbers | nothing | filed 2026-12-30 in ushma: `kiran-heats-of-melting-for-the-materials` |
 | L65 | dravya | **For blows in a game**: Hertz's impact takes 200 µs for each of the two, and concrete and oak have no strength for being pressed. `src/wear.cyr` works out the same in 6 µs | nothing | filed 2026-12-30 in dravya: `kiran-blows-in-a-game` |
+| L66 | bodh | **Three laws within 1 ulp**: Ebbinghaus' is up to 466 ulp off, Fitts' any number near where the result is 0, and infinite where a quotient doesn't fit, Hick's 1.5. `src/cognition.cyr` works them out in three f64s | nothing | filed 2026-12-30 in bodh: `kiran-three-laws-beyond-one-ulp` |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

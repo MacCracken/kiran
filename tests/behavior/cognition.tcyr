@@ -1,0 +1,47 @@
+# cognition.tcyr — how somebody thinks: its numbers, and the three laws by values from the literature. Digits are the
+# oracle's to judge (tests/answers_behavior.cyr).
+
+# Whether a is b to 12 digits.
+fn is(a: f64, b: f64): i64 { return f64_abs(a - b) <= 0.000000000001 * f64_abs(b); }
+
+# rust src/personality.rs: doc 239
+fn test_state() {
+    test_group("somebody who thinks");
+    var c: KiranCognition;
+    kiran_cognition_init(&c);
+    assert(c.attention == 1.0 && c.stress == 0.0 && c.memory_load == 0.0 && c.learning_rate == 1.0 && c.active,
+      "is rested and pays attention");
+}
+
+# How long, how hard, how much.
+fn test_laws() {
+    test_group("three laws");
+    assert(is(kiran_decision_time(8, 0.155), 0.465) == 1 && kiran_decision_time(1, 0.155) == 0.0
+      && kiran_decision_time(2, 0.155) == 0.155, "Hick: twice as many take one step longer");
+    assert(is(kiran_movement_time(8.0, 1.0), 4.0) == 1 && kiran_movement_time(1.0, 2.0) == 0.0
+      && kiran_movement_time(1.0, 4.0) == -1.0, "Fitts: 2 D / W in bits");
+    assert(kiran_retention(0.0, 5.0) == 1.0 && is(kiran_retention(5.0, 5.0), 0.36787944117144233) == 1
+      && kiran_retention(10000.0, 5.0) == 0.0, "Ebbinghaus: 1 / e after as long as it is firm");
+    var none = 0;
+    none = none + (kiran_decision_time(0, 0.155) == kiran_decision_time(0, 0.155));
+    none = none + (kiran_decision_time(3, F64_INFINITY) == kiran_decision_time(3, F64_INFINITY));
+    none = none + (kiran_movement_time(0.0, 1.0) == kiran_movement_time(0.0, 1.0));
+    none = none + (kiran_movement_time(1.0, -1.0) == kiran_movement_time(1.0, -1.0));
+    none = none + (kiran_movement_time(F64_INFINITY, 1.0) == kiran_movement_time(F64_INFINITY, 1.0));
+    none = none + (kiran_retention(-1.0, 5.0) == kiran_retention(-1.0, 5.0));
+    none = none + (kiran_retention(1.0, 0.0) == kiran_retention(1.0, 0.0));
+    none = none + (kiran_retention(F64_INFINITY, 5.0) == kiran_retention(F64_INFINITY, 5.0));
+    assert(none == 0, "what has no answer is no number");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    test_state();
+    test_laws();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

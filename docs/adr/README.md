@@ -46,5 +46,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [023](023-scripts-that-answer.md) | Scripts are told something, and answer | Accepted |
 | [024](024-figures-that-are-asked.md) | Figures that a language model answers for | Accepted |
 | [025](025-heat-blows-and-wings.md) | Heat that flows, things that break and wings that carry | Accepted |
+| [026](026-feelings-and-drives.md) | Moods that go along, and animals that follow their drives | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

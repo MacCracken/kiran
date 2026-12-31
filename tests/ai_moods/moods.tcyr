@@ -1,0 +1,123 @@
+# moods.tcyr — figures whose character and mood go along with each question, and the word `character` in levels. No
+# language model is asked: the suite looks at what one would be told.
+
+include "tests/levels.cyr"
+
+# A world whose figures can be asked, and feel something. Nobody is at that address.
+fn starts(w: *KiranWorld): i64 {
+    var g: KiranDaimonConfig;
+    var right = kiran_daimon_config_init(&g);
+    right = right & kiran_daimon_config_at(&g, _kiran_as<Str>(0), str_from("http://127.0.0.1:9"));
+    var t, v = kiran_ask_start(w, &g, err);
+    kiran_daimon_config_drop(&g);
+    right = right & (t == Ok) & kiran_answers_feel(w);
+    t, v = kiran_behavior_start(w, err);
+    return right & (t == Ok);
+}
+# Asks entity e something, and returns what the language model is told of them.
+fn told(e): cstring {
+    var t, v = kiran_ask(world, e, str_from("May I come in?"), err);
+    if (t == Err) { return kiran_error_text(err); }
+    var asked = kiran_resource<KiranAsker>(world).asked;
+    var q: *KiranQuestion = _kiran_question(vec_get(asked, vec_len(asked) - 1));
+    if (q.about == 0) { return "nothing"; }
+    return str_cstr(str_new(str_data(q.about), str_len(q.about)));
+}
+
+# What goes along.
+fn test_told() {
+    test_group("what goes along with a question");
+    assert(spawns("[[entities]]\nname = \"Tilda\"\ncharacter = { about = \"You are Tilda.\" }\n"
+        + "personality = { patience = \"lowest\", frustration = 0.75 }\n[[entities]]\nname = \"Nils\"\n"
+        + "character = { about = \"You are Nils.\" }\n[[entities]]\nname = \"Cat\"\npersonality = {}\n"
+        + "character = { about = \"\" }\n[[entities]]\nname = \"Stone\"\n[[entities]]\nname = \"Dog\"\n"
+        + "personality = {}\n") == 1, "five");
+    assert_streq(told(root(0)), "You are Tilda.\n\n## Personality\n\n"
+      + "- Move quickly. Don't linger on explanations — assume the user keeps up.\n\n"
+      + "Current mood: frustrated (intensity: 0.75)\nBe terse and impatient. Cut to the point. Tolerate no fluff.",
+      "who she is, how she is, and how she feels");
+    assert_streq(told(root(1)), "You are Nils.", "one who feels nothing");
+    assert_streq(told(root(2)), "Current mood: calm (intensity: 0.00)\n"
+      + "Speak with measured tranquility. Be steady and reassuring.", "one of whom nothing else is known");
+    assert_streq(told(root(4)), told(root(2)), "or not even that nothing is");
+    assert_streq(told(root(3)), "nothing", "and one of whom nothing is");
+    # By the time of the question, and not of the answer.
+    var p: *KiranPersonality = kiran_get<KiranPersonality>(world, root(0));
+    kiran_personality_calm(p, 100000.0);
+    kiran_personality_stimulate(p, BHV_EMOTION_JOY, 0.5);
+    assert(strstr(told(root(0)), "Current mood: content (intensity: 0.50)") >= 0, "she has got some soup");
+    kiran_resource_mut<KiranAsker>(world).feels = 0;
+    assert_streq(told(root(0)), "You are Tilda.", "it can be left out");
+    var w = 0;
+    var t = Err;
+    t, w = kiran_world_new(err);
+    assert(kiran_answers_feel(_kiran_as<KiranWorld>(w)) == 0, "nobody is asked in another world");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+}
+
+# The word in a level.
+fn test_level() {
+    test_group("character");
+    var text = "[[entities]]\nname = \"Tilda\"\nposition = [0, 0, 0]\n"
+        + "character = { about = \"You are Tilda.\", model = \"llama3.2\", most = 200, aloud = false }\n";
+    assert(spawns(text) == 1, "a level");
+    var c: *KiranCharacter = kiran_get<KiranCharacter>(world, root(0));
+    assert(str_eq_cstr(c.about, "You are Tilda.") == 1 && str_eq_cstr(c.model, "llama3.2") == 1 && c.most == 200
+      && c.aloud == false, "says who she is");
+    assert(becomes(text) == 1, "and is saved as it was");
+    c.aloud = true;
+    c.most = 0;
+    assert(becomes("[[entities]]\nname = \"Tilda\"\nposition = [0, 0, 0]\n"
+        + "character = { about = \"You are Tilda.\", model = \"llama3.2\" }\n") == 1, "or as it is by now");
+    assert(update("[[entities]]\nname = \"Tilda\"\ncharacter = { about = \"You are Tilda, and old.\" }\n") == 1
+      && str_eq_cstr(kiran_get<KiranCharacter>(world, root(0)).about, "You are Tilda, and old.") == 1
+      && kiran_get<KiranCharacter>(world, root(0)).model == 0
+      && becomes("[[entities]]\nname = \"Tilda\"\nposition = [0, 0, 0]\n"
+        + "character = { about = \"You are Tilda, and old.\" }\n") == 1, "another version");
+    assert(update("[[entities]]\nname = \"Tilda\"\n") == 1 && kiran_has<KiranCharacter>(world, root(0)) == 0
+      && becomes("[[entities]]\nname = \"Tilda\"\nposition = [0, 0, 0]\n") == 1, "or none");
+}
+
+# Too little memory, at each step.
+fn test_memory() {
+    test_group("without memory");
+    var right = spawns("[[entities]]\nname = \"Tilda\"\ncharacter = { about = \"You are Tilda.\", model = \"x\" }\n"
+      + "personality = { patience = \"lowest\" }\n");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    var how = 0;
+    for (var k = 0; t == Err && k < 60; k += 1) {
+        fl_fail_after(k);
+        t, v = kiran_ask(world, root(0), str_from("Who are you?"), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        how = how + (t == Err && v == KIRAN_ERR_OUT_OF_MEMORY);
+    }
+    assert(right == 1 && t == Ok && failed > 4 && how == failed, "a question");
+    var s: *KiranSceneDef = load("[[entities]]\nname = \"A\"\ncharacter = { about = \"A\", model = \"b\" }\n");
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 200; k += 1) {
+        fl_fail_after(k);
+        t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+    }
+    kiran_scene_free(s);
+    assert(t == Ok && failed > 5, "a level");
+}
+
+# The harness.
+fn main(): i64 {
+    levels_begin();
+    test_told();
+    test_level();
+    test_memory();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,97 @@
+# behavior.fcyr — random people to whom random things happen, with numbers that are now and then none, for random times.
+# What must hold: a feeling is from -1 to 1, time that goes by in parts is as good as all at once, whatever somebody
+# feels there is something to say about it, and no memory is left behind.
+
+var err: *KiranError = 0;
+var wrong = 0;                                             # how often a feeling was out of its limits
+var apart = 0;                                             # how often parts and the whole weren't the same
+var speechless = 0;                                        # how often there was nothing to say, or it was cut off
+var felt = 0;                                              # how many people felt something
+var moods = 0;                                             # which moods there were, a bit for each
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from low to high, and now and then none, or a mad one.
+fn some(low: f64, high: f64): f64 {
+    match below(60) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return -F64_INFINITY; }
+        _ => { }
+    }
+    return low + (high - low) * f64_from(below(1000001)) / 1000000.0;
+}
+# Somebody who has gone through a lot.
+fn round(): i64 {
+    var a: KiranPersonality;
+    var b: KiranPersonality;
+    if (kiran_personality_init(&a, str_from("Somebody")) == 0) { return 0; }
+    for (var k = below(16); k > 0; k = k - 1) { kiran_personality_trait(&a, below(16), below(6)); }
+    for (var k = below(9); k > 0; k = k - 1) {
+        match below(4) {
+            0 => { kiran_personality_decay(&a, f32_from(some(-0.5, 1.5))); }
+            1 => { kiran_personality_calm(&a, some(-10.0, 600.0)); }
+            2 => { a.half_life = some(-1.0, 600.0); }
+            _ => { kiran_personality_stimulate(&a, below(7), f32_from(some(-1.2, 1.2))); }
+        }
+        for (var i = 0; i < 6; i += 1) {
+            var x: f32 = kiran_personality_feels(&a, i);
+            if (f32_to(x) >= -1.0 && f32_to(x) <= 1.0) { continue; }
+            wrong = wrong + 1;
+        }
+    }
+    felt = felt + (kiran_personality_intensity(&a) > 0.0);
+    # In words.
+    var live = fl_live_count();
+    var t, v = kiran_personality_prompt(&a, fl_allocator(), err);
+    if (t == Ok) {
+        var text: Str = _kiran_as<Str>(v);
+        var end = str_data(text) + str_len(text) - 1;
+        if (load8(end) != 46 || str_contains(text, str_from("Current mood: ")) == 0) { speechless = speechless + 1; }
+        fl_free(str_data(text));
+        fl_free(v);
+    } else { speechless = speechless + 1; }
+    moods = moods | 1 << kiran_personality_state(&a);
+    speechless = speechless + (fl_live_count() != live);
+    # A time in parts, and at once.
+    memcpy(&b, &a, sizeof(KiranPersonality));
+    a.half_life = 1.0 + 0.001 * f64_from(below(600000));
+    b.half_life = a.half_life;
+    var parts = 1 + below(50);
+    var whole: f64 = 0.0;
+    for (var k = 0; k < parts; k += 1) {
+        var dt: f64 = f64_from(below(1024)) / 256.0;       # whose sum has no error
+        whole = whole + dt;
+        kiran_personality_calm(&a, dt);
+    }
+    kiran_personality_calm(&b, whole);
+    for (var i = 0; i < 6; i += 1) {
+        var x: f64 = bhv64_mood_vector_get(kiran_personality_mood(&a), i);
+        var y: f64 = bhv64_mood_vector_get(kiran_personality_mood(&b), i);
+        apart = apart + (f64_abs(x - y) > f64_abs(y) * 0.0000000000001);
+    }
+    return kiran_personality_drop(&a);
+}
+
+# Runs it.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    for (var i = 0; i < 40000; i += 1) { round(); }
+    assert_eq(wrong, 0, "a feeling is from -1 to 1");
+    assert_eq(apart, 0, "parts are as good as the whole");
+    assert_eq(speechless, 0, "there is always something to say");
+    assert(felt > 15000 && moods == 4095, "people of all moods");
+    assert_eq(fl_live_count(), before, "no memory is left behind");
+    return assert_summary();
+}
+
+var r = main();
+sys_exit_group(r);

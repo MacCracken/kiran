@@ -1,0 +1,61 @@
+# creatures.bcyr — what a frame costs for a hundred animals that only get hungry, and for a hundred deer among as many
+# wolves. 1.1.0 has nothing like it.
+
+var err: *KiranError = 0;
+var herd: *KiranWorld = 0;
+var wood: *KiranWorld = 0;
+
+# A world with a hundred animals, and with a hundred wolves if they are to be afraid.
+fn world_of(afraid): *KiranWorld {
+    var t, v = kiran_world_new(err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(v);
+    t, v = kiran_creatures_start(w, err);
+    for (var i = 0; i < 200; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(w, err);
+        var place: KiranTransform;
+        kiran_transform_init(&place);
+        kiran_transform_move(&place, f32_from(f64_from(i * 37 % 100)), 0.0, f32_from(f64_from(i * 61 % 100)));
+        t, v = kiran_set(w, e, &place, err);
+        if (i < 100) {
+            var c: KiranCreature;
+            kiran_creature_init(&c, KIRAN_CURIOSITY);
+            if (afraid == 1 && kiran_creature_afraid_of(&c, str_from("wolf"), 20.0) == 0) { return w; }
+            t, v = kiran_set(w, e, &c, err);
+            continue;
+        }
+        var tags: KiranTags;
+        if (afraid == 1 && kiran_tags_init(&tags) == 1 && kiran_tags_add(&tags, str_from("wolf")) == 1) {
+            t, v = kiran_set(w, e, &tags, err);
+        }
+    }
+    return w;
+}
+# A frame of either.
+fn graze(): i64 {
+    var t, v = kiran_creatures_step(herd, 0.016, err);
+    return v;
+}
+# See graze.
+fn run(): i64 {
+    var t, v = kiran_creatures_step(wood, 0.016, err);
+    return v;
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    herd = world_of(0);
+    wood = world_of(1);
+    var b = bench_new("a frame for a hundred animals");
+    bench_run_batch(b, &graze, 20, 100);
+    bench_report(b);
+    b = bench_new("a frame for a hundred that see a hundred wolves");
+    bench_run_batch(b, &run, 10, 100);
+    bench_report(b);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

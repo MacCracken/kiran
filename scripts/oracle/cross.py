@@ -412,6 +412,13 @@ def scene_body():
     return own
 
 
+def drives():
+    """Nine drives and how much each counts: as an animal has them, or so that some pull alike, or are just at 0.2."""
+    level = [random.choice((near(0, 1), f(0.2), f("0.19999999"), f(0), f(1), f(0.5)))[0] for _ in range(9)]
+    weight = random.choice((f(1.5, 1.8, 2, 0.7, 0.8, 1, 0.5, 1, 1), near(0, 2, 9), f(*[random.choice((0, 0.5, 1, 2)) for _ in range(9)])))
+    return level + weight + [random.randrange(-1, 9)]
+
+
 CASES = {
     "sum.f32": lambda: heap(random.randrange(1, 200)),
     "sum.products": lambda: heap(2 * random.randrange(1, 100)),
@@ -514,6 +521,13 @@ CASES = {
     "heat.cube": lambda: near(Q(1, 1000), 10**5, 1, F64) + near(1, 20000, 1, F64),
     "heat.kelvin": lambda: random.choice((near(-300, 3000), near(-274, -272), wild())),
     "heat.celsius": lambda: random.choice((near(0, 3000, 1, F64), near(273, 274, 1, F64), wild(1, F64))),
+    "npc.fade": lambda: near(-1, 1) + random.choice((near(1, 600, 1, F64), d(300), d(0))) + near(0, random.choice((Q(1, 30), 5, 300)), random.randrange(1, 40), F64),
+    "mind.decision_time": lambda: [random.choice((random.randrange(1, 9), random.randrange(1, 1000), 1 << random.randrange(63), random.randrange(1, 1 << 63)))] + random.choice((near(-1, 1, 1, F64), d(0.155), wild(1, F64), wild(1, F64, 1000))),
+    "mind.movement_time": lambda: random.choice((near(Q(1, 100), 10, 2, F64), (lambda w: [F64.nearest(F64.value(w) / 2 * (1 + Q(random.randrange(-99, 99), 1 << random.randrange(8, 54)))), w])(near(Q(1, 100), 10, 1, F64)[0]), [b & ~F64.sign for b in wild(2, F64, 1000)])),
+    "mind.retention": lambda: random.choice((near(0, 500, 1, F64) + near(1, 300, 1, F64), near(0, 750, 1, F64) + near(1, Q(11, 10), 1, F64), [b & ~F64.sign for b in wild(2, F64, 1000)])),
+    "drive.need": lambda: random.choice((near(0, 1), f(0), f(1))) + random.choice((near(1, 48), f(8), f(0))) + [random.choice((1, 1, 1, -2))] + near(0, random.choice((Q(1, 30), 60, 9000)), random.randrange(1, 40), F64),
+    "drive.fear": lambda: random.choice((near(0, 1), f(0), f(1))) + near(0, random.choice((Q(1, 30), 90)), 1, F64) + random.choice((near(1, 60), f(20))) + (lambda p: p + random.choice((near(-30, 30, 3), [F32.nearest(F32.value(b) + random.randrange(-9, 9)) for b in p], p)))(near(-30, 30, 3)),
+    "drive.strongest": drives,
     "wear.blow": lambda: near(10**6, 10**12, 1, F64) + near(0, Q(1, 2), 1, F64) + near(Q(1, 1000), 1, 1, F64) + near(Q(1, 100), 2, 1, F64) + random.choice((near(Q(1, 1000), 1000, 1, F64), d(0))) + random.choice((near(10**6, 10**12, 1, F64), d(0))) + near(0, Q(1, 2), 1, F64) + near(Q(1, 100), 100, 1, F64) + near(Q(1, 1000), 1000, 1, F64) + near(-100, 100, 1, F64),
     "wear.damage": lambda: (lambda s, n: [F64.nearest(s), n] + near(-s * Q(6, 5), s * Q(6, 5), random.randrange(1, 40), F64))(random.randrange(10**6, 10**9), random.randrange(1, 13)),
     "wings.force": lambda: near(Q(1, 10), 100, 1, F64) + near(0, Q(1, 10), 1, F64) + random.choice((near(1, 20, 1, F64), d(0), near(40, 60, 1, F64))) + random.choice((near(Q(1, 2), 1, 1, F64), d(0))) + random.choice((near(Q(1, 10), Q(2, 5), 1, F64), d(0), near(1, 2, 1, F64))) + near(Q(1, 10), 2, 1, F64) + random.choice((near(-100, 100, 2, F64), near(5, 100, 1, F64) + near(-10, 10, 1, F64))),
@@ -632,6 +646,14 @@ EDGES = [
     *(("heat.touch", d(a[0]) + plain(*a[1:4]) + d(*a[4:6]) + plain(*a[6:9]) + d(*a[9:])) for a in ((1, 300, 500, 2, 1, 50, 300, 500, 2, 1, 50), (1000000, 1000, 500, 2, 1, 50, 0, 500, 2, 1, 50), ("1e-9", 1000, 500, 2, 1, 50, 10, 500, 20000, 4, 0.02))),
     ("heat.touch", d(1, 20, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(1, 50, 20, 2, 2, 2, 4, 20, 5, 40, 7) + [1] + d(1, 50)), ("heat.touch", d(100, 10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(1, 50, 60, 2, 2, 2, 4, 20, 5, 40, 7) + [2] + d(1, 50)),
     ("heat.cube", d(1000, 1000)), ("heat.cube", d(8, 1)), ("heat.cube", d(0.1, 1000)), ("heat.kelvin", f(0)), ("heat.kelvin", f("-273.15")), ("heat.kelvin", f(20)), ("heat.celsius", d(273.15)), ("heat.celsius", d(0)), ("heat.celsius", d("273.1500000000001")),
+    ("npc.fade", f(0.8) + d(300, 300)), ("npc.fade", f(-0.8) + d(300, 100, 100, 100, 300)), ("npc.fade", f(1) + d(0, 5)), ("npc.fade", f(1) + d(1, -5, 1)), ("npc.fade", f(1) + d(1, 160)),
+    ("mind.decision_time", [1] + d(0.155)), ("mind.decision_time", [2] + d(0.155)), ("mind.decision_time", [8] + d(-0.155)), ("mind.decision_time", [2**63 - 1] + d(1)), ("mind.decision_time", [3] + d("1e-310")), ("mind.decision_time", [3] + d("1e308")), ("mind.decision_time", [3] + d(0)),
+    ("mind.movement_time", d(1, 2)), ("mind.movement_time", d(4, 1)), ("mind.movement_time", d("0.50000000000000011102230246251565", 1)), ("mind.movement_time", d("0.49999999999999994448884876874217", 1)), ("mind.movement_time", d("1e308", "1e-308")), ("mind.movement_time", d("5e-324", "1.7e308")), ("mind.movement_time", d("1.7e308", "1.7e308")),
+    ("mind.retention", d(0, 5)), ("mind.retention", d(5, 5)), ("mind.retention", d(3725, 5)), ("mind.retention", d(3000, 5)), ("mind.retention", d("1e-300", "1e300")), ("mind.retention", d("1e300", "1e-300")), ("mind.retention", d("1e-310", "1e-310")), ("mind.retention", d("1.5e308", "1.7e308")),
+    ("drive.need", f(0, 8) + [1] + d(28800)), ("drive.need", f(0, 8) + [1] + d(20000, 20000)), ("drive.need", f(1, 8) + [-2] + d(14400)), ("drive.need", f(1, 8) + [-2] + d(9000, 9000)), ("drive.need", f(0.4, 0) + [1] + d(5000)), ("drive.need", f(0.4, 8) + [1] + d(0)),
+    ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 0, 0, 0)), ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 20, 0, 0)), ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 0, 12, 16)), ("drive.fear", f(0) + d(1) + f(20, 0, 0, 0, 3, 0, 4)), ("drive.fear", f(1) + d(25) + f(20, 0, 0, 0, 10, 0, 0)), ("drive.fear", f(1) + d(25) + f(20, 0, 0, 0, 100, 0, 0)), ("drive.fear", f(1) + d(0) + f(20, 0, 0, 0, 100, 0, 0)),
+    ("drive.strongest", f(*[0] * 9, *[1] * 9) + [3]), ("drive.strongest", f(*[0.5] * 9, *[1] * 9) + [3]), ("drive.strongest", f(*[0.5] * 9, *[1] * 9) + [-1]), ("drive.strongest", f(*[0.5] * 9, *[0] * 9) + [2]), ("drive.strongest", f(1, 0.5, 0.9, 0, 0, 0, 0, 0, 1, 1.5, 1.8, 2, 0.7, 0.8, 1, 0.5, 1, 1) + [0]),
+    ("drive.strongest", f(0.2, 0.19999999, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 0.7, 0.8, 1, 0.5, 1, 1) + [1]),
     ("wear.blow", d("7e10", 0.2, 0.05, 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("3.3e10", 0.2, 1, 50, 0, "7e10", 0.2, 0.05, 1.3, 7)), ("wear.blow", d("7e10", 0.2, 0.003, 1, 0, 0, 0, 0.05, 1.3, -7)),
     ("wear.blow", d("7e10", 0.2, "1e9", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, "3.4e8", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, "1e-9", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, 0.05, 0.05, 1.3, "3.3e10", 0.2, 50, 0, "1e-60")),
     ("wear.damage", d("4e8") + [10] + d("4e8")), ("wear.damage", d("4e8") + [10] + d("2e8", "-2e8", "4e7", "3.9e7")), ("wear.damage", d("4e8") + [0] + d("2e8")), ("wear.damage", d("4e8") + [10] + d("2.4e8") * 7),

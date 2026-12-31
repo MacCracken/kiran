@@ -115,8 +115,7 @@ never stopped.
       somebody touches the entity or comes near, and after some seconds, without a line in the game for each; and scripts
       on Windows, with a `wasmtime` that comes with the game. The last two wait for kavach (L60 of the port plan). What
       there is, is in [ADR 023](../adr/023-scripts-that-answer.md).
-- [ ] **More for figures that are asked** — a word for levels, `character = { about = "…" }`, so that whoever makes a level
-      says who somebody is; figures that remember the last things that were said; an answer that is spoken sentence by
+- [ ] **More for figures that are asked** — figures that remember the last things that were said; an answer that is spoken sentence by
       sentence while the rest is still coming; and one that sets off a script. What there is, is in
       [ADR 024](../adr/024-figures-that-are-asked.md).
 - [ ] **The check looks for all files** — `kiran check` tells of a script that isn't there. A model, a picture, a sound and a

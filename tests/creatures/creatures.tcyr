@@ -1,0 +1,398 @@
+# creatures.tcyr — what animals need and want: needs that grow by the time of the world, fear of who comes near, which
+# drive is the strongest and who is told, and all of it in a level. The numbers are the oracle's to judge
+# (tests/answers_behavior.cyr).
+
+include "tests/levels.cyr"
+
+# A world with animals.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_creatures_start(w, err);
+    return t == Ok;
+}
+# What entity i at the top needs.
+fn animal(i): *KiranCreature { return kiran_get<KiranCreature>(world, root(i)); }
+# Lets so many seconds go by, in so many steps. Returns how many events there were, and has the last one in `last`.
+var last: *KiranDriveChanged = 0;
+# See above.
+fn runs(seconds: f64, parts): i64 {
+    var many = 0;
+    for (var k = 0; k < parts; k += 1) {
+        var t, v = kiran_creatures_step(world, seconds / f64_from(parts), err);
+        if (t == Err) { return -1; }
+        many = many + v;
+    }
+    var n = kiran_drain<KiranDriveChanged>(kiran_resource_mut<KiranEvents>(world));
+    if (n > 0) { last = kiran_drained<KiranDriveChanged>(kiran_resource_mut<KiranEvents>(world), n - 1); }
+    if (n != many) { return -1; }
+    return n;
+}
+# Puts entity i at the top somewhere along x.
+fn goes(i, x: f64): i64 {
+    kiran_transform_move(kiran_get<KiranTransform>(world, root(i)), f32_from(x), 0.0, 0.0);
+    return 0;
+}
+
+# rust src/personality.rs: doc 346
+fn test_one() {
+    test_group("an animal");
+    var c: KiranCreature;
+    kiran_creature_init(&c, KIRAN_HUNGER);
+    assert(c.active && c.strongest == KIRAN_HUNGER && c.drives[KIRAN_HUNGER] == 0.5 && c.drives[KIRAN_THIRST] == 0.0
+      && c.rank.value == 0.5 && c.survival == JNT_SURVIVAL_STATE_STABLE && c.afraid_of == 0, "that is hungry");
+    assert(c.weights[KIRAN_FEAR] == 2.0 && c.weights[KIRAN_HUNGER] == 1.5 && c.weights[KIRAN_CURIOSITY] == 0.5
+      && c.weights[KIRAN_TIREDNESS] == 1.0, "what counts how much");
+    kiran_creature_ease(&c, KIRAN_HUNGER, 0.25);
+    assert(c.drives[KIRAN_HUNGER] == 0.25, "it eats");
+    kiran_creature_ease(&c, KIRAN_HUNGER, 1.0);
+    kiran_creature_stir(&c, KIRAN_AGGRESSION, 3.0);
+    assert(c.drives[KIRAN_HUNGER] == 0.0 && c.drives[KIRAN_AGGRESSION] == 1.0, "and has enough, and is angry");
+    var before: KiranCreature;
+    memcpy(&before, &c, sizeof(KiranCreature));
+    kiran_creature_stir(&c, 9, 1.0);
+    kiran_creature_stir(&c, -1, 1.0);
+    kiran_creature_ease(&c, 9, 1.0);
+    kiran_creature_ease(&c, -1, 1.0);
+    kiran_creature_ease(&c, KIRAN_AGGRESSION, f32_from(F64_NAN));
+    kiran_creature_stir(&c, KIRAN_AGGRESSION, f32_from(F64_NAN));
+    assert(c.drives[KIRAN_AGGRESSION] == 1.0 && memeq(&before, &c, sizeof(KiranCreature)) == 1,
+      "nonsense changes nothing");
+    # What is given and taken in small parts is gone.
+    for (var k = 0; k < 7; k += 1) { kiran_creature_stir(&c, KIRAN_SOCIAL, f32_from(0.1)); }
+    for (var k = 0; k < 7; k += 1) { kiran_creature_ease(&c, KIRAN_SOCIAL, f32_from(0.1)); }
+    assert(c.drives[KIRAN_SOCIAL] == 0.0, "without any error");
+    c.drives[KIRAN_SOCIAL] = 0.75;
+    kiran_creature_ease(&c, KIRAN_SOCIAL, 0.25);
+    assert(c.drives[KIRAN_SOCIAL] == 0.5, "what the game writes counts");
+    var names = 1;
+    for (var k = 0; k < KIRAN_DRIVES; k += 1) { names = names & (strlen(kiran_drive_name(k)) > 3); }
+    assert(names == 1 && streq(kiran_drive_name(KIRAN_NO_DRIVE), "nothing") == 1
+      && streq(kiran_drive_name(KIRAN_TIREDNESS), "tiredness") == 1, "names");
+    kiran_creature_init(&c, KIRAN_NO_DRIVE);
+    assert(c.strongest == KIRAN_NO_DRIVE, "or one that wants nothing");
+}
+
+# Which one is the strongest.
+fn test_strongest() {
+    test_group("what it wants most");
+    var c: KiranCreature;
+    kiran_creature_init(&c, KIRAN_NO_DRIVE);
+    assert(_kiran_creature_strongest(&c) == KIRAN_NO_DRIVE, "nothing");
+    c.drives[KIRAN_HUNGER] = f32_from(0.19);
+    assert(_kiran_creature_strongest(&c) == KIRAN_NO_DRIVE, "a little hunger is none");
+    c.drives[KIRAN_HUNGER] = f32_from(0.2);
+    assert(_kiran_creature_strongest(&c) == KIRAN_HUNGER, "from 0.2 on it is");
+    c.drives[KIRAN_FEAR] = f32_from(0.5);
+    c.drives[KIRAN_TIREDNESS] = 1.0;
+    assert(_kiran_creature_strongest(&c) == KIRAN_FEAR, "fear counts twice, and is the first of two");
+    c.strongest = KIRAN_TIREDNESS;
+    assert(_kiran_creature_strongest(&c) == KIRAN_TIREDNESS, "but what it wanted stays, if nothing is stronger");
+    c.drives[KIRAN_FEAR] = f32_from(0.51);
+    assert(_kiran_creature_strongest(&c) == KIRAN_FEAR, "until something is");
+}
+
+# Needs that grow.
+fn test_needs() {
+    test_group("needs");
+    assert(spawns("[[entities]]\nname = \"Deer\"\ncreature = {}\n[[entities]]\nname = \"Mouse\"\n"
+        + "creature = { hungry_after = 2, thirsty_after = 0, tired_after = 0 }\n") == 1, "two animals");
+    var deer: *KiranCreature = animal(0);
+    var mouse: *KiranCreature = animal(1);
+    assert(deer.strongest == KIRAN_NO_DRIVE && runs(1800.0, 100) == 1 && last.entity == root(1)
+      && last.was == KIRAN_NO_DRIVE && last.now == KIRAN_HUNGER, "the mouse is hungry after half an hour");
+    assert(mouse.drives[KIRAN_HUNGER] == 0.25 && mouse.drives[KIRAN_THIRST] == 0.0
+      && mouse.drives[KIRAN_TIREDNESS] == 0.0 && deer.drives[KIRAN_HUNGER] == 0.0625, "as much as it says");
+    assert(runs(5400.0, 1) == 1 && last.entity == root(0) && last.now == KIRAN_THIRST
+      && mouse.drives[KIRAN_HUNGER] == 1.0, "the deer is thirsty after two hours");
+    assert(runs(86400.0, 7) >= 0 && deer.drives[KIRAN_HUNGER] == 1.0 && deer.drives[KIRAN_TIREDNESS] == 1.0,
+      "never more than all");
+    # Asleep.
+    deer.asleep = true;
+    runs(14400.0, 10);
+    assert(deer.drives[KIRAN_TIREDNESS] == 0.5 && deer.drives[KIRAN_HUNGER] == 1.0, "four hours of sleep are half");
+    runs(14400.0, 10);
+    assert(deer.drives[KIRAN_TIREDNESS] == 0.0, "and eight are all");
+    # The world's time.
+    deer.asleep = false;
+    kiran_creature_ease(deer, KIRAN_HUNGER, 1.0);
+    var t, v = kiran_world_set_speed(world, 60.0, err);
+    runs(60.0, 3600);
+    assert(t == Ok && deer.drives[KIRAN_HUNGER] == 0.125, "an hour of the world in a minute");
+    t, v = kiran_world_set_speed(world, 0.0, err);
+    runs(3600.0, 2);
+    assert(deer.drives[KIRAN_HUNGER] == 0.125, "or none at all");
+    deer.active = false;
+    t, v = kiran_world_set_speed(world, 1.0, err);
+    runs(3600.0, 1);
+    assert(deer.drives[KIRAN_HUNGER] == 0.125, "nor for one that isn't active");
+    assert(runs(-1.0, 1) == 0 && runs(F64_NAN, 1) == 0 && runs(F64_INFINITY, 1) == 0, "no time is none");
+}
+
+# Fear of who comes near.
+fn test_fear() {
+    test_group("fear");
+    assert(spawns("[[entities]]\nname = \"Deer\"\ncreature = { hunger = 0.4, hungry_after = 0, thirsty_after = 0, "
+        + "tired_after = 0, afraid_of = \"wolf\", notices = 20 }\n"
+        + "[[entities]]\nname = \"Grey\"\nposition = [40, 0, 0]\ntags = [\"grey\", \"wolf\"]\n"
+        + "[[entities]]\nname = \"Rabbit\"\nposition = [1, 0, 0]\ntags = [\"rabbit\"]\n"
+        + "[[entities]]\nname = \"Lone\"\nposition = [0, 0, 0]\ntags = [\"wolf\"]\n"
+        + "creature = { afraid_of = \"wolf\", hungry_after = 0, thirsty_after = 0, tired_after = 0 }\n") == 1,
+      "a wood");
+    var deer: *KiranCreature = animal(0);
+    goes(3, 100.0);
+    assert(runs(1.0, 60) == 0 && deer.drives[KIRAN_FEAR] == 0.0 && deer.strongest == KIRAN_HUNGER, "nobody is near");
+    goes(1, 15.0);
+    assert(runs(0.0, 1) == 0 && deer.drives[KIRAN_FEAR] == 0.25 && deer.strongest == KIRAN_HUNGER,
+      "at 15 of 20 m it is a little afraid, and still eats");
+    goes(1, 5.0);
+    assert(runs(0.0, 1) == 1 && deer.drives[KIRAN_FEAR] == 0.75 && last.entity == root(0) && last.now == KIRAN_FEAR
+      && last.was == KIRAN_HUNGER, "at 5 m it runs");
+    goes(3, -2.0);
+    runs(0.0, 1);
+    assert(deer.drives[KIRAN_FEAR] == f32_from(0.9), "the nearest one frightens most");
+    assert(animal(3).drives[KIRAN_FEAR] == f32_from(0.65), "a wolf fears other wolves, and not itself");
+    goes(1, 500.0);
+    goes(3, -500.0);
+    runs(25.0, 1500);
+    assert(deer.drives[KIRAN_FEAR] == f32_from(0.45) && deer.strongest == KIRAN_FEAR, "25 seconds later it is half");
+    assert(runs(35.0, 100) == 2 && deer.strongest == KIRAN_HUNGER && f32_to(deer.drives[KIRAN_FEAR]) < 0.2,
+      "and after a minute it eats again");
+    # By the time of the game, whatever the world's is.
+    var t, v = kiran_world_set_speed(world, 0.0, err);
+    kiran_creature_stir(deer, KIRAN_FEAR, 1.0);
+    runs(25.0, 1);
+    assert(t == Ok && deer.drives[KIRAN_FEAR] == 0.5, "a bang");
+    # Whoever hangs on somebody is where that one is, and one without a place frightens nobody.
+    goes(1, 10.0);
+    t, v = kiran_set_parent(world, root(2), root(1), err);
+    kiran_get<KiranCreature>(world, root(0)).notices = 100.0;
+    kiran_creature_ease(deer, KIRAN_FEAR, 1.0);
+    var tag: Str = str_from("rabbit");
+    assert(t == Ok && kiran_creature_afraid_of(deer, tag, 100.0) == 1 && runs(0.0, 1) >= 0
+      && deer.drives[KIRAN_FEAR] == f32_from(0.89), "somebody who rides on another");
+    kiran_despawn(world, root(2), err);
+    kiran_creature_ease(deer, KIRAN_FEAR, 1.0);
+    deer.notices = 0.0;
+    runs(0.0, 1);
+    assert(deer.drives[KIRAN_FEAR] == 0.0, "what isn't noticed doesn't frighten");
+    # Many of them.
+    var right = 1;
+    for (var i = 0; i < 101; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(world, err);
+        var place: KiranTransform;
+        kiran_transform_init(&place);
+        kiran_transform_move(&place, f32_from(90.0 - 0.5 * f64_from(i)), 0.0, 0.0);
+        var tags: KiranTags;
+        right = right & kiran_tags_init(&tags) & kiran_tags_add(&tags, tag);
+        # The last one is nowhere.
+        if (i < 100) { t, v = kiran_set(world, e, &place, err); }
+        t, v = kiran_set(world, e, &tags, err);
+    }
+    deer.notices = 100.0;
+    runs(0.0, 1);
+    assert(right == 1 && deer.drives[KIRAN_FEAR] == f32_from(0.595), "a hundred");
+    # Two that are about as near: 3 and 4 m aside are 5, and so is this, but for its last digit.
+    kiran_creature_ease(deer, KIRAN_FEAR, 1.0);
+    kiran_get<KiranTransform>(world, root(0)).position.y = 500.0;
+    var pair: i64[2];
+    for (var i = 0; i < 2; i += 1) {
+        t, v = kiran_spawn(world, err);
+        pair[i] = v;
+        var place: KiranTransform;
+        var tags: KiranTags;
+        kiran_transform_init(&place);
+        kiran_transform_move(&place, 3.0, 504.0, f32_from(0.0000001 * f64_from(1 - i)));
+        right = right & kiran_tags_init(&tags) & kiran_tags_add(&tags, tag);
+        t, v = kiran_set(world, pair[i], &place, err);
+        t, v = kiran_set(world, pair[i], &tags, err);
+    }
+    deer.notices = 10.0;
+    runs(0.0, 1);
+    assert(right == 1 && deer.drives[KIRAN_FEAR] == 0.5, "two at once");
+    # The square of a billionth is lost beside that of 5, but not for who is the nearest.
+    var most: KiranWide;
+    kiran_get<KiranTransform>(world, pair[0]).position.z = f32_from(0.000000001);
+    runs(0.0, 1);
+    _kiran_creatures_fright(world, kiran_resource_mut<KiranCreatures>(world), root(0), deer, &most);
+    var first = most.h == 0.5 && most.m == 0.0;
+    kiran_get<KiranTransform>(world, pair[0]).position.z = 0.0;
+    kiran_get<KiranTransform>(world, pair[1]).position.z = f32_from(0.000000001);
+    runs(0.0, 1);
+    _kiran_creatures_fright(world, kiran_resource_mut<KiranCreatures>(world), root(0), deer, &most);
+    assert(first == 1 && most.h == 0.5 && most.m == 0.0, "whichever of them it is");
+    deer.active = false;
+    kiran_despawn(world, root(3), err);
+    assert(runs(0.0, 1) == 0 && vec_len(kiran_resource<KiranCreatures>(world).tags) == 0, "and nobody to fear them");
+}
+
+# Animals and those whom they fear, anywhere: each of them is as afraid as a plain search says.
+fn test_places() {
+    test_group("whoever is the nearest");
+    var right = anew();
+    var state = 7;
+    var who: i64[40];
+    var place: f64[120];
+    var names: i64[4];
+    names[0] = str_from("wolf");
+    names[1] = str_from("bear");
+    names[2] = str_from("man");
+    names[3] = str_from("dog");
+    var t = Ok;
+    var v = 0;
+    for (var i = 0; i < 40; i += 1) {
+        t, v = kiran_spawn(world, err);
+        who[i] = v;
+        for (var k = 0; k < 3; k += 1) {
+            state = hash_u64(state);
+            place[3 * i + k] = f64_from((state & 1023) - 512) / 16.0;
+        }
+        var at: KiranTransform;
+        kiran_transform_init(&at);
+        kiran_transform_move(&at, f32_from(place[3 * i]), f32_from(place[3 * i + 1]), f32_from(place[3 * i + 2]));
+        t, v = kiran_set(world, who[i], &at, err);
+        if (i < 20) {
+            var c: KiranCreature;
+            kiran_creature_init(&c, KIRAN_NO_DRIVE);
+            right = right & kiran_creature_afraid_of(&c, _kiran_as<Str>(names[i % 4]), 60.0);
+            # What the game writes is brought into its limits, whichever drive it is.
+            c.drives[i % 9] = f32_from(7.0 - 14.0 * f64_from(i % 2));
+            t, v = kiran_set(world, who[i], &c, err);
+        }
+        # Some of them have a tag themselves, and may fear others of their kind.
+        if (i >= 10) {
+            var tags: KiranTags;
+            right = right & kiran_tags_init(&tags) & kiran_tags_add(&tags, _kiran_as<Str>(names[i % 3]));
+            if (i % 5 == 0) { right = right & kiran_tags_add(&tags, _kiran_as<Str>(names[3])); }
+            t, v = kiran_set(world, who[i], &tags, err);
+        }
+    }
+    runs(1000.0, 1);
+    runs(0.0, 1);
+    var wrong = 0;
+    var many = 0;
+    for (var i = 0; i < 20; i += 1) {
+        var most: f64 = 0.0;
+        for (var j = 10; j < 40; j += 1) {
+            if (j == i || (j % 3 != i % 4 && (j % 5 != 0 || i % 4 != 3))) { continue; }
+            var far: f64 = 0.0;
+            for (var k = 0; k < 3; k += 1) {
+                var x: f64 = place[3 * i + k] - place[3 * j + k];
+                far = far + x * x;
+            }
+            most = f64_max(most, 1.0 - f64_sqrt(far) / 60.0);
+        }
+        var c: *KiranCreature = kiran_get<KiranCreature>(world, who[i]);
+        many = many + (most > 0.0);
+        wrong = wrong + (f64_abs(f32_to(c.drives[KIRAN_FEAR]) - most) > 0.0000001);
+        if (i % 9 != KIRAN_FEAR) { wrong = wrong + (f32_to(c.drives[i % 9]) > 1.0 || f32_to(c.drives[i % 9]) < 0.0); }
+    }
+    assert(right == 1 && wrong == 0 && many > 15, "is who frightens them");
+}
+
+# From a level, and back into one.
+fn test_level() {
+    test_group("in a level");
+    var text = "[[entities]]\nname = \"Deer\"\nposition = [0, 0, 0]\ncreature = { hunger = 0.5, curiosity = 0.25, "
+        + "hungry_after = 4, afraid_of = \"wolf\", notices = 30, rank = 0.75, asleep = true }\n";
+    assert(spawns(text) == 1, "a level");
+    var c: *KiranCreature = animal(0);
+    assert(c.drives[KIRAN_HUNGER] == 0.5 && c.drives[KIRAN_CURIOSITY] == 0.25 && c.after[0] == 4.0 && c.after[1] == 6.0
+      && c.after[2] == 16.0 && str_eq_cstr(c.afraid_of, "wolf") == 1 && c.notices == 30.0 && c.rank.value == 0.75
+      && c.asleep && c.strongest == KIRAN_HUNGER, "says what it needs");
+    assert(becomes(text) == 1, "and is saved as it was");
+    kiran_creature_ease(c, KIRAN_HUNGER, 1.0);
+    kiran_creature_stir(c, KIRAN_THIRST, 0.5);
+    c.asleep = false;
+    c.after[0] = 8.0;
+    c.after[2] = 0.0;
+    c.notices = 20.0;
+    c.rank.value = 0.5;
+    assert(becomes("[[entities]]\nname = \"Deer\"\nposition = [0, 0, 0]\ncreature = { thirst = 0.5, "
+        + "curiosity = 0.25, tired_after = 0, afraid_of = \"wolf\" }\n") == 1, "or as it is by now");
+    assert(update("[[entities]]\nname = \"Deer\"\n") == 1 && animal(0) == 0, "or is none any more");
+    assert(becomes("[[entities]]\nname = \"Deer\"\nposition = [0, 0, 0]\n") == 1, "which is saved too");
+    text = "[[entities]]\nname = \"All\"\nposition = [0, 0, 0]\n"
+        + ""
+        + "creature = { hunger = 0.125, thirst = 0.25, fear = 0.375, "
+        + "aggression = 0.5, reproduction = 0.625, nurturing = 0.75, curiosity = 0.875, social = 1, "
+        + "tiredness = 0.0625, "
+        + "hungry_after = 1, thirsty_after = 2, tired_after = 3, notices = 4, rank = 0 }\n";
+    assert(spawns(text) == 1 && becomes(text) == 1, "all that can be said");
+    c = animal(0);
+    var right = c.after[0] == 1.0 && c.after[1] == 2.0 && c.after[2] == 3.0 && c.drives[8] == 0.0625;
+    for (var k = 0; k < 8; k += 1) { right = right & (f32_to(c.drives[k]) == 0.125 * f64_from(k + 1)); }
+    assert(right == 1, "each where it belongs");
+    kiran_remove<KiranCreature>(world, root(0), _kiran_as<KiranCreature>(0));
+    assert(becomes("[[entities]]\nname = \"All\"\n"
+        + "position = [0, 0, 0]\n") == 1, "and what the game has taken away is gone");
+    assert(spawns("[[entities]]\nname = \"A\"\ncreature = { hunger = 7, fear = -1, notices = 5 }\n") == 1
+      && animal(0).drives[KIRAN_HUNGER] == 1.0 && animal(0).drives[KIRAN_FEAR] == 0.0 && animal(0).notices == 5.0
+      && animal(0).afraid_of == 0, "nonsense is brought into its limits");
+    assert(spawns("[[prefabs]]\nname = \"deer\"\ncreature = { afraid_of = \"wolf\" }\n[[entities]]\nname = \"A\"\n"
+        + "prefab = \"deer\"\n") == 1 && str_eq_cstr(animal(0).afraid_of, "wolf") == 1
+      && animal(0).notices == 20.0, "a prefab can have it");
+}
+
+# Too little memory, at each step.
+fn test_memory() {
+    test_group("without memory");
+    var right = spawns("[[entities]]\nname = \"A\"\ncreature = { afraid_of = \"b\", hunger = 0.19 }\n[[entities]]\n"
+      + "name = \"B\"\ntags = [\"b\"]\n");
+    var failed = 0;
+    var t = Err;
+    var v = 0;
+    for (var k = 0; t == Err && k < 100; k += 1) {
+        fl_fail_after(k);
+        t, v = kiran_creatures_step(world, 0.0, err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+    }
+    assert(right == 1 && t == Ok && v == 1 && failed > 1, "a step");
+    var c: KiranCreature;
+    kiran_creature_init(&c, KIRAN_FEAR);
+    fl_fail_after(0);
+    right = kiran_creature_afraid_of(&c, str_from("x"), 1.0);
+    fl_fail_after(-1);
+    assert(right == 0 && c.afraid_of == 0, "a tag");
+    failed = 0;
+    t = Err;
+    for (var k = 0; t == Err && k < 50; k += 1) {
+        var w = 0;
+        t, w = kiran_world_new(err);
+        fl_fail_after(k);
+        t, v = kiran_creatures_start(_kiran_as<KiranWorld>(w), err);
+        fl_fail_after(-1);
+        failed = failed + (t == Err);
+        kiran_world_free(_kiran_as<KiranWorld>(w));
+    }
+    assert(t == Ok && failed > 0, "a world");
+    var w = 0;
+    t, w = kiran_world_new(err);
+    t, v = kiran_creatures_step(_kiran_as<KiranWorld>(w), 1.0, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "or one that hasn't begun with it");
+    kiran_world_free(_kiran_as<KiranWorld>(w));
+    var live = 0;
+    for (var k = 0; k < 4; k += 1) {
+        right = right | spawns("[[entities]]\nname = \"A\"\ncreature = { afraid_of = \"b\" }\n");
+        runs(1.0, 3);
+        if (k == 1) { live = fl_live_count(); }
+    }
+    assert(right == 1 && fl_live_count() == live, "nothing is left behind");
+}
+
+# The harness.
+fn main(): i64 {
+    levels_begin();
+    test_one();
+    test_strongest();
+    test_needs();
+    test_fear();
+    test_places();
+    test_level();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

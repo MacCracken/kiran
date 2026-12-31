@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, C93 from phase 7.4, C94 and C95 from phase 8.1, C96 and C97 from phase 8.2, C98 to C100 from phase 9.1, C101 to C103 from phase 9.2, and C104 to C106 from phase 9.3, all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, C93 from phase 7.4, C94 and C95 from phase 8.1, C96 and C97 from phase 8.2, C98 to C100 from phase 9.1, C101 to C103 from phase 9.2, C104 to C106 from phase 9.3, and C107 from phase 10.2, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C97, C99 to C102 and C104 to C106 by them on 2026-12-30. C98 follows from C55, and C103 from the plan's D8.
+C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C97, C99 to C102 and C104 to C107 by them on 2026-12-30. C98 follows from C55, and C103 from the plan's D8.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -85,6 +85,7 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C
 | **C104** | `DaimonClient::register`, and daimon 2.6 | `POST /v1/agents/register` with capabilities and a version, and an id that is a text: 404 | `POST /v1/agents` with the name and a type, and an id that is a number: 1 | daimon has moved, and the maintainer wants it spoken to as it is ([ADR 024](../adr/024-figures-that-are-asked.md)). An id can't lead out of its address any more, as 1.1.0 had to look out for |
 | **C105** | `DaimonClient::heartbeat` after a restart of daimon | `POST /v1/agents/…/heartbeat`, which there isn't any more: it fails each time, and the game has to know why | it asks daimon whether it knows the program by its number and its name, and registers again if not | the same |
 | **C106** | a guard in a world is asked something | the game waits for a future, and builds the rest | `kiran_ask` comes back at once, and a `KiranAnswer` comes some seconds later. An answer has two minutes, and hoosh can want a token | 1.1.0 has only the call. The maintainer wants figures that answer ([ADR 024](../adr/024-figures-that-are-asked.md)) |
+| **C107** | `Personality::compose_prompt` for somebody with a joy of -0.8 | `Current mood: Joy (intensity: 0.80)` | `Current mood: melancholy (intensity: 0.80)`, and how somebody in that mood talks | 1.1.0 names the strongest feeling and drops its sign. The maintainer wants bhava's names of moods and its sentences ([ADR 026](../adr/026-feelings-and-drives.md)) |
 
 ## B. The same answer with fewer wrong digits
 

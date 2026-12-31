@@ -126,3 +126,14 @@ fn kiran_events_clear(e: *KiranEvents): i64 {
     for (var i = 0; i < vec_len(k.list); i += 1) { _kiran_store_clear(_kiran_store(vec_get(k.list, i))); }
     return 0;
 }
+
+# Gives a world KiranEvents if it has none, for whoever publishes some. `Err` without memory.
+fn _kiran_need_events(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranEvents>(w) != 0) { return Ok(0); }
+    var events: KiranEvents;
+    if (kiran_events_init(&events) == 0) { return _kiran_fail_memory(err); }
+    var t, code = kiran_set_resource(w, &events, err);
+    if (t == Ok) { return Ok(0); }
+    kiran_events_drop(&events);
+    return Err(code);
+}

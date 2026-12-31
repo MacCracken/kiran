@@ -1,0 +1,36 @@
+# brain.cyr — a brain, by mastishk: what is in it of dopamine, serotonin and the like, how tired and how stressed it is,
+# and what the time of day does to it. kiran only keeps it with its entity. A game lets its time go by, by mastishk's
+# own calls, when it wants to have that for a figure:
+#
+#     var n: KiranNeuralState;
+#     kiran_neural_init(&n, &err)?;
+#     kiran_set(world, e, &n, &err)?;
+#     ...
+#     var here: *KiranNeuralState = kiran_get<KiranNeuralState>(world, e);
+#     var t, v = msk_brain_state_tick(kiran_neural_brain(here), 60.0);
+
+# A brain, and whether it does anything, which is for the game to go by.
+# rust src/personality.rs: NeuralState
+struct KiranNeuralState { brain: MskBrainState; active: bool; }
+
+# The brain itself, for mastishk's calls.
+#inline
+fn kiran_neural_brain(n: *KiranNeuralState): *MskBrainState { return n; }
+# Gives back what it has in memory, of one that no world has taken.
+fn kiran_neural_drop(n: *KiranNeuralState): i64 { return msk_brain_state_drop(kiran_neural_brain(n)); }
+# A component.
+impl KiranComponent for KiranNeuralState {
+    # Its name.
+    fn component_name(self): cstring { return "KiranNeuralState"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_neural_drop; }
+}
+# The brain of a healthy, rested adult, as mastishk has it. `Err` without memory.
+# rust src/personality.rs: NeuralState::new, NeuralState::default
+fn kiran_neural_init(n: *KiranNeuralState, err: *KiranError): Result {
+    memset(n, 0, sizeof(KiranNeuralState));
+    var t, v = msk_brain_state_default(kiran_neural_brain(n));
+    if (t == Err) { return _kiran_fail_memory(err); }
+    n.active = true;
+    return Ok(0);
+}

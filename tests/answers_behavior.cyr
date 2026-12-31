@@ -1,0 +1,111 @@
+# answers_behavior.cyr — what the port answers to the oracle about feelings, thinking and drives. See answers.cyr.
+
+include "lib/bhava-f64.cyr"
+include "src/behavior.cyr"
+include "src/cognition.cyr"
+include "lib/jantu.cyr"
+include "src/creatures.cyr"
+include "tests/oracle_calls.cyr"
+
+# How somebody feels. Returns 1 when the call was for it.
+fn feelings(): i64 {
+    var p: KiranPersonality;
+    var made = 0;
+    if (asked("npc.stimulate") == 1) {
+        made = kiran_personality_init(&p, str_from("A"));
+        bhv64_mood_vector_set(kiran_personality_mood(&p), BHV_EMOTION_TRUST, f32_to(single(0)));
+        for (var k = 1; k < args; k += 1) { kiran_personality_stimulate(&p, BHV_EMOTION_TRUST, single(k)); }
+        put_f32(kiran_personality_feels(&p, BHV_EMOTION_TRUST));
+        kiran_personality_drop(&p);
+        return made;
+    }
+    if (asked("npc.decay") == 1) {
+        made = kiran_personality_init(&p, str_from("A"));
+        bhv64_mood_vector_set(kiran_personality_mood(&p), BHV_EMOTION_JOY, f32_to(single(0)));
+        for (var k = 0; k < word[2]; k += 1) { kiran_personality_decay(&p, single(1)); }
+        put_f32(kiran_personality_feels(&p, BHV_EMOTION_JOY));
+        kiran_personality_drop(&p);
+        return made;
+    }
+    if (asked("npc.fade") == 1) {
+        made = kiran_personality_init(&p, str_from("A"));
+        bhv64_mood_vector_set(kiran_personality_mood(&p), BHV_EMOTION_INTEREST, f32_to(single(0)));
+        p.half_life = arg[1];
+        for (var k = 2; k < args; k += 1) { kiran_personality_calm(&p, arg[k]); }
+        put_f32(kiran_personality_feels(&p, BHV_EMOTION_INTEREST));
+        kiran_personality_drop(&p);
+        return made;
+    }
+    if (asked("npc.intensity") == 0) { return 0; }
+    made = kiran_personality_init(&p, str_from("A"));
+    for (var k = 0; k < 6; k += 1) { bhv64_mood_vector_set(kiran_personality_mood(&p), k, f32_to(single(k))); }
+    put_f32(kiran_personality_intensity(&p));
+    kiran_personality_drop(&p);
+    return made;
+}
+
+# The three laws of psychology. Returns 1 when the call was for one of them.
+fn laws(): i64 {
+    if (asked("mind.decision_time") == 1) {
+        put_f64(kiran_decision_time(word[0], arg[1]));
+        return 1;
+    }
+    if (asked("mind.movement_time") == 1) {
+        put_f64(kiran_movement_time(arg[0], arg[1]));
+        return 1;
+    }
+    if (asked("mind.retention") == 0) { return 0; }
+    put_f64(kiran_retention(arg[0], arg[1]));
+    return 1;
+}
+
+# What an animal needs. Returns 1 when the call was for it.
+fn drives(): i64 {
+    var c: KiranCreature;
+    var x: KiranWide;
+    if (asked("drive.need") == 1) {
+        kiran_creature_init(&c, KIRAN_NO_DRIVE);
+        c.drives[KIRAN_THIRST] = single(0);
+        for (var k = 3; k < args; k += 1) {
+            _kiran_wide_set(&x, arg[k]);
+            _kiran_creature_need(&c, KIRAN_THIRST, single(1), f64_from(word[2]), &x);
+        }
+        put_f32(c.drives[KIRAN_THIRST]);
+        return 1;
+    }
+    if (asked("drive.fear") == 1) {
+        kiran_creature_init(&c, KIRAN_NO_DRIVE);
+        c.drives[KIRAN_FEAR] = single(0);
+        var here: f32[3];
+        var there: f32[3];
+        for (var k = 0; k < 3; k += 1) {
+            here[k] = single(3 + k);
+            there[k] = single(6 + k);
+        }
+        _kiran_fright(&x, &here, &there, single(2));
+        _kiran_creature_fear(&c, arg[1], &x);
+        put_f32(c.drives[KIRAN_FEAR]);
+        return 1;
+    }
+    if (asked("drive.strongest") == 0) { return 0; }
+    kiran_creature_init(&c, KIRAN_NO_DRIVE);
+    for (var k = 0; k < 9; k += 1) {
+        c.drives[k] = single(k);
+        c.weights[k] = single(9 + k);
+    }
+    c.strongest = word[18];
+    put_int(_kiran_creature_strongest(&c));
+    return 1;
+}
+
+# Answers a call, if it is for a function that is here.
+fn answer(): i64 { return feelings() | laws() | drives(); }
+
+# Takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    return answer_all(&answer);
+}
+
+var r = main();
+sys_exit_group(r);

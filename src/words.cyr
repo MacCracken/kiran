@@ -1,7 +1,8 @@
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
 # machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
-# whether other machines see it; its script; how hot it is, whether it can break, and its wing. Each is a table with a
-# few texts and numbers, but for the filters, which are a list, and `shared`, which is true or false.
+# whether other machines see it; its script; how hot it is, whether it can break, and its wing; how somebody is and
+# feels, what an animal needs, and who a figure is that a language model speaks for. Each is a table with a few texts
+# and numbers, but for the filters, which are a list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -43,12 +44,16 @@ enum KiranScenePart {
     KIRAN_SCENE_HEAT = 17;
     KIRAN_SCENE_BREAKS = 18;
     KIRAN_SCENE_WING = 19;
+    # Its `personality`, as a `creature` what it needs, and its `character`, for a language model.
+    KIRAN_SCENE_PERSONALITY = 20;
+    KIRAN_SCENE_CREATURE = 21;
+    KIRAN_SCENE_CHARACTER = 22;
 }
 
-const _KIRAN_SCENE_PARTS = 20;
+const _KIRAN_SCENE_PARTS = 23;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 18;
+const _KIRAN_SCENE_WORDS = 21;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -56,7 +61,9 @@ const _KIRAN_SCENE_WORD = 2;
 #
 # For `filters` the first text has a KiranFilterSaid for each, byte by byte, and the second the name of one that there
 # isn't, or 0. For `shared` the first number is 1 or 0.
-struct KiranWordDef { has; texts: i64[3]; numbers: f32[8]; }
+struct KiranWordDef { has; texts: i64[_KIRAN_WORD_MOST]; numbers: f32[_KIRAN_WORD_MOST]; }
+# How many texts such a word has at the most, and how many numbers.
+const _KIRAN_WORD_MOST = 16;
 
 # An address as such a record.
 #inline
@@ -85,14 +92,17 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_HEAT => { return "heat"; }
         KIRAN_SCENE_BREAKS => { return "breaks"; }
         KIRAN_SCENE_WING => { return "wing"; }
+        KIRAN_SCENE_PERSONALITY => { return "personality"; }
+        KIRAN_SCENE_CREATURE => { return "creature"; }
+        KIRAN_SCENE_CHARACTER => { return "character"; }
         _ => { }
     }
     return "machine";
 }
 
 # Its keys. One with a `=` has so many numbers, and any other a text. `!` marks one that has to be there. Its numbers
-# have to be above 0 for `>`, 0 or more for `+`, and whole and 0 or more for `#`. For `?` it is `true` or `false`, and
-# its number 1 or 0.
+# have to be above 0 for `>`, 0 or more for `+`, whole and 0 or more for `#`, from 0 to 1 for `%`, and from -1 to 1
+# for `-`. For `?` it is `true` or `false`, and its number 1 or 0.
 #must_use
 fn _kiran_word_keys(part): cstring {
     match part {
@@ -117,6 +127,18 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_HEAT => { return "of! mass=1!> temperature=1 area=1> exchange=1+ emissivity=1+ share=1+"; }
         KIRAN_SCENE_BREAKS => { return "of! strength=1> damage=1+"; }
         KIRAN_SCENE_WING => { return "area=1!> angle=1 ratio=1> drag=1+ stall=1>"; }
+        # The 15 traits and the six feelings in the order of bhava.
+        KIRAN_SCENE_PERSONALITY => {
+            return "formality humor verbosity directness warmth empathy patience confidence creativity risk_tolerance "
+                + "curiosity skepticism autonomy pedagogy precision joy=1- arousal=1- dominance=1- trust=1- "
+                + "interest=1- frustration=1- half_life=1+";
+        }
+        # The nine drives in the order of jantu.
+        KIRAN_SCENE_CREATURE => {
+            return "hunger=1% thirst=1% fear=1% aggression=1% reproduction=1% nurturing=1% curiosity=1% social=1% "
+                + "tiredness=1% hungry_after=1+ thirsty_after=1+ tired_after=1+ afraid_of notices=1> rank=1% asleep=1?";
+        }
+        KIRAN_SCENE_CHARACTER => { return "about! model most=1# aloud=1?"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -253,6 +275,9 @@ const _KIRAN_HEAT_OF = "copper, aluminum, iron, steel, glass, water, air, wood, 
 const _KIRAN_BREAKS_OF = "steel, aluminum, copper, titanium, glass, rubber, concrete, wood, carbon fiber, "
     + "stainless steel, cast iron, brass, plastic";
 
+# How much of a trait somebody has, in the order of bhava.
+const _KIRAN_TRAIT_LEVELS = "lowest, low, balanced, high, highest";
+
 # The words that the text number i of a part has to be one of. `kind` is which its first text is, where there is a
 # `kind`, or -1. "" when there is nothing that it can be of, and 0 when it can be anything.
 #must_use
@@ -283,6 +308,9 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_SCRIPT => { return _kiran_word_any(); }
         KIRAN_SCENE_HEAT => { return _KIRAN_HEAT_OF; }
         KIRAN_SCENE_BREAKS => { return _KIRAN_BREAKS_OF; }
+        KIRAN_SCENE_PERSONALITY => { return _KIRAN_TRAIT_LEVELS; }
+        KIRAN_SCENE_CREATURE => { return _kiran_word_any(); }
+        KIRAN_SCENE_CHARACTER => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -357,7 +385,7 @@ fn _kiran_word_copy(from: *KiranWordDef): *KiranWordDef {
     if (m == 0) { return m; }
     memcpy(m, from, sizeof(KiranWordDef));
     var right = 1;
-    for (var i = 0; i < 3; i += 1) {
+    for (var i = 0; i < _KIRAN_WORD_MOST; i += 1) {
         if (from.texts[i] == 0) { continue; }
         m.texts[i] = _kiran_text_copy(from.texts[i]);
         right = right & (m.texts[i] != 0);
@@ -370,7 +398,7 @@ fn _kiran_word_copy(from: *KiranWordDef): *KiranWordDef {
 # Gives such a copy back. It may be 0.
 fn _kiran_word_free(m: *KiranWordDef): i64 {
     if (m == 0) { return 0; }
-    for (var i = 0; i < 3; i += 1) {
+    for (var i = 0; i < _KIRAN_WORD_MOST; i += 1) {
         if (m.texts[i] != 0) { _kiran_text_free(m.texts[i]); }
     }
     return fl_free(m);
@@ -381,14 +409,14 @@ fn _kiran_word_free(m: *KiranWordDef): i64 {
 fn _kiran_word_same(a: *KiranWordDef, b: *KiranWordDef): i64 {
     if (a == 0 || b == 0) { return a == b; }
     if (a.has != b.has) { return 0; }
-    for (var i = 0; i < 3; i += 1) {
+    for (var i = 0; i < _KIRAN_WORD_MOST; i += 1) {
         if (a.texts[i] == 0 || b.texts[i] == 0) {
             if (a.texts[i] != b.texts[i]) { return 0; }
             continue;
         }
         if (str_eq(_kiran_word_text(a, i), _kiran_word_text(b, i)) == 0) { return 0; }
     }
-    return memeq(_kiran_word_numbers(a, 0), _kiran_word_numbers(b, 0), 32) == 1;
+    return memeq(_kiran_word_numbers(a, 0), _kiran_word_numbers(b, 0), 4 * _KIRAN_WORD_MOST) == 1;
 }
 
 # ── reading and writing ────────────────────
@@ -654,7 +682,10 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             var x: *f32 = _kiran_word_numbers(m, numbers);
             var rule = _KIRAN_CHECK_FINITE;
             if (k.rule == 62) { rule = _KIRAN_CHECK_ABOVE_0; }
-            if (k.rule == 43 || k.rule == 35) { rule = _KIRAN_CHECK_NOT_BELOW_0; }
+            if (k.rule == 43) { rule = _KIRAN_CHECK_NOT_BELOW_0; }
+            if (k.rule == 35) { rule = _KIRAN_CHECK_WHOLE; }
+            if (k.rule == 37) { rule = _KIRAN_CHECK_TO_1; }
+            if (k.rule == 45) { rule = _KIRAN_CHECK_AROUND_0; }
             if ((m.has >> bit & 1) == 1) { _kiran_check_numbers(c, name, rule, k.many, _kiran_f64s(0), x); }
             numbers = numbers + k.many;
         }

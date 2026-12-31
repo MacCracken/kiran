@@ -1,0 +1,224 @@
+# creatures.fcyr — random woods: animals that fear each other's tags or their own, eat, sleep, are startled, come and
+# go, while time runs, stands still or races, with numbers that are now and then none. What must hold: a drive is from
+# 0 to 1, what an animal wants most is what it has and what the events have told, two woods that begin the same go on
+# the same to the last bit, a time in parts makes nobody hungrier than all at once, and no memory is left behind.
+
+const MOST = 12;                                           # animals
+
+var err: *KiranError = 0;
+var wrong = 0;                                             # how often a drive was out of its limits
+var untold = 0;                                            # how often the events told something else
+var apart = 0;                                             # how often two woods weren't the same
+var hungrier = 0;                                          # how often parts were more than the whole
+var many = 0;                                              # how many events there were
+var afraid = 0;                                            # how often somebody was afraid
+var full = 0;                                              # how many needs were neither 0 nor 1 at the end
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from low to high, and now and then none, or a mad one.
+fn some(low: f64, high: f64): f64 {
+    match below(200) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return -1.0; }
+        _ => { }
+    }
+    return low + (high - low) * f64_from(below(1000001)) / 1000000.0;
+}
+# One of four tags.
+fn tag(i): cstring {
+    match i {
+        0 => { return "wolf"; }
+        1 => { return "deer"; }
+        2 => { return "hare"; }
+        _ => { }
+    }
+    return "man";
+}
+# A wood that begins with this seed.
+fn new_wood(seed): *KiranWorld {
+    state = seed;
+    var t, world = kiran_world_new(err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(world);
+    var v = 0;
+    t, v = kiran_creatures_start(w, err);
+    if (below(2) == 0) { t, v = kiran_world_set_speed(w, f64_from(below(4000)), err); }
+    var n = 1 + below(MOST);
+    for (var i = 0; i < n; i += 1) { settles(w); }
+    return w;
+}
+# Somebody comes to live there.
+fn settles(w: *KiranWorld): i64 {
+    var t, e = kiran_spawn(w, err);
+    var v = 0;
+    var place: KiranTransform;
+    kiran_transform_init(&place);
+    kiran_transform_move(&place, f32_from(some(-20.0, 20.0)), f32_from(some(-1.0, 1.0)), f32_from(some(-20.0, 20.0)));
+    if (below(9) != 0) { t, v = kiran_set(w, e, &place, err); }
+    var tags: KiranTags;
+    if (below(3) != 0 && kiran_tags_init(&tags) == 1) {
+        var right = kiran_tags_add(&tags, str_from(tag(below(4)))) & kiran_tags_add(&tags, str_from(tag(below(4))));
+        t, v = kiran_set(w, e, &tags, err);
+        wrong = wrong + (right == 0);
+    }
+    if (below(5) == 0) { return e; }
+    var c: KiranCreature;
+    kiran_creature_init(&c, below(10) - 1);
+    for (var k = 0; k < 3; k += 1) { if (below(3) == 0) { c.after[k] = f32_from(some(0.0, 30.0)); } }
+    if (below(3) != 0) {
+        var fears = kiran_creature_afraid_of(&c, str_from(tag(below(4))), f32_from(some(0.0, 40.0)));
+        wrong = wrong + (fears == 0);
+    }
+    t, v = kiran_set(w, e, &c, err);
+    return e;
+}
+# Something happens to somebody in it.
+fn happens(w: *KiranWorld): i64 {
+    var e = kiran_entity(below(MOST + 4), 0);
+    var c: *KiranCreature = kiran_get<KiranCreature>(w, e);
+    var place: *KiranTransform = kiran_get<KiranTransform>(w, e);
+    var t = Ok;
+    var v = 0;
+    match below(9) {
+        0 => { settles(w); }
+        1 => { t, v = kiran_despawn(w, e, err); }
+        2 => { if (c != 0) { kiran_creature_ease(c, below(10), f32_from(some(0.0, 1.0))); } }
+        3 => { if (c != 0) { kiran_creature_stir(c, below(10), f32_from(some(0.0, 1.0))); } }
+        4 => { if (c != 0) { c.asleep = c.asleep == false; } }
+        5 => { if (c != 0) { c.active = c.active == false; } }
+        6 => { if (c != 0) { c.drives[below(9)] = f32_from(some(0.0, 1.0)); } }
+        7 => { t, v = kiran_world_set_speed(w, some(0.0, 5000.0), err); }
+        _ => {
+            if (place == 0) { return t; }
+            kiran_transform_move(place, f32_from(some(-20.0, 20.0)), 0.0, f32_from(some(-20.0, 20.0)));
+        }
+    }
+    return t;
+}
+# What everybody there wants, by the events: 0 for somebody who has told nothing yet, and else 2 more than the drive;
+# and whose that is, as places are given to others.
+var wants: i64[64];
+var whose: i64[64];
+# What entity e has told.
+fn told(e): i64 {
+    var at = kiran_entity_index(e);
+    if (whose[at] != e + 1) { wants[at] = 0; }
+    whose[at] = e + 1;
+    return wants[at];
+}
+
+# Looks at all of a wood, and at what its events say.
+fn look(w: *KiranWorld): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var n = kiran_drain<KiranDriveChanged>(events);
+    many = many + n;
+    for (var i = 0; i < n; i += 1) {
+        var one: *KiranDriveChanged = kiran_drained<KiranDriveChanged>(events, i);
+        var at = kiran_entity_index(one.entity);
+        untold = untold + (one.was == one.now);
+        if (told(one.entity) != 0) { untold = untold + (wants[at] != one.was + 2); }
+        wants[at] = one.now + 2;
+    }
+    var q: KiranQuery;
+    kiran_query<KiranCreature>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var c: *KiranCreature = kiran_query_get<KiranCreature>(&q);
+        if (c.active == false) { continue; }
+        var at = kiran_entity_index(q.entity);
+        for (var k = 0; k < KIRAN_DRIVES; k += 1) {
+            if (f32_to(c.drives[k]) >= 0.0 && f32_to(c.drives[k]) <= 1.0) { continue; }
+            wrong = wrong + 1;
+        }
+        afraid = afraid + (c.strongest == KIRAN_FEAR);
+        untold = untold + (c.strongest != _kiran_creature_strongest(c));
+        if (told(q.entity) != 0) { untold = untold + (wants[at] != c.strongest + 2); }
+    }
+    return n;
+}
+# Whether two woods are the same.
+fn same(a: *KiranWorld, b: *KiranWorld): i64 {
+    for (var i = 0; i < 40; i += 1) {
+        var x: *KiranCreature = kiran_get<KiranCreature>(a, kiran_entity(i, 0));
+        var y: *KiranCreature = kiran_get<KiranCreature>(b, kiran_entity(i, 0));
+        if ((x == 0) != (y == 0)) { return 0; }
+        if (x == 0) { continue; }
+        if (memeq(x, y, 36) == 0 || x.strongest != y.strongest) { return 0; }
+    }
+    return 1;
+}
+# Some time in two woods that are the same.
+fn round(): i64 {
+    var seed = below(1 << 60) << 1 | 1;
+    var a: *KiranWorld = new_wood(seed);
+    var b: *KiranWorld = new_wood(seed);
+    var after = state;
+    memset(&wants, 0, 512);
+    for (var i = 0; i < 12; i += 1) {
+        var was = state;
+        happens(a);
+        var dt: f64 = some(0.0, 0.1) * f64_from(1 + 1000 * (below(4) == 0));
+        var t, v = kiran_creatures_step(a, dt, err);
+        wrong = wrong + (t == Err);
+        after = state;
+        state = was;
+        happens(b);
+        dt = some(0.0, 0.1) * f64_from(1 + 1000 * (below(4) == 0));
+        t, v = kiran_creatures_step(b, dt, err);
+        apart = apart + (same(a, b) == 0);
+        state = after;
+        # In a step that is none nothing happens, not even with what is new.
+        if (dt >= 0.0 && f64_is_finite(dt) == 1) { look(a); }
+    }
+    kiran_world_free(a);
+    kiran_world_free(b);
+    # One need, in parts and at once.
+    var c: KiranCreature;
+    var d: KiranCreature;
+    kiran_creature_init(&c, below(9));
+    memcpy(&d, &c, sizeof(KiranCreature));
+    var hours: f32 = f32_from(0.1 + 0.001 * f64_from(below(48000)));
+    var whole: f64 = 0.0;
+    var x: KiranWide;
+    for (var k = below(200); k >= 0; k = k - 1) {
+        var dt: f64 = f64_from(below(65536)) / 256.0;
+        whole = whole + dt;
+        _kiran_wide_set(&x, dt);
+        _kiran_creature_need(&c, KIRAN_THIRST, hours, 1.0, &x);
+    }
+    _kiran_wide_set(&x, whole);
+    _kiran_creature_need(&d, KIRAN_THIRST, hours, 1.0, &x);
+    hungrier = hungrier + (c.drives[KIRAN_THIRST] != d.drives[KIRAN_THIRST]);
+    full = full + (d.drives[KIRAN_THIRST] > 0.0 && d.drives[KIRAN_THIRST] < 1.0);
+    return 0;
+}
+
+# Runs it.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    for (var i = 0; i < 3000; i += 1) { round(); }
+    assert_eq(wrong, 0, "a drive is from 0 to 1");
+    assert_eq(untold, 0, "the events tell what each of them wants");
+    assert_eq(apart, 0, "the same twice");
+    assert_eq(hungrier, 0, "parts are as good as the whole");
+    assert(many > 5000 && afraid > 2000 && full > 1000, "some of everything");
+    assert_eq(fl_live_count(), before, "no memory is left behind");
+    fmt_int(many);
+    print(" events, ", 9);
+    fmt_int(afraid);
+    print(" times afraid, ", 15);
+    fmt_int(full);
+    println(" needs in between");
+    return assert_summary();
+}
+
+var r = main();
+sys_exit_group(r);

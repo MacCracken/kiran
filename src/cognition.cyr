@@ -1,0 +1,122 @@
+# cognition.cyr — how somebody thinks: how full their head is, how well they listen, how much weighs on them, and how
+# fast they learn; and three laws of psychology for how long it takes them to decide, how hard something is to hit, and
+# how much they still know of what they have learnt. kiran only keeps the numbers: a game sets them and goes by them.
+#
+# There is much more of it in bodh, which a game lists itself.
+#
+# UPSTREAM(L66) — bodh has these three laws as well, but its results are up to hundreds of ulps off (ADR 006), so they
+# are worked out here.
+
+# How somebody thinks: how full their memory is, how well they pay attention and how much stress they have, each from 0
+# to 1, how fast they learn, with 1 for the usual, and whether they think at all.
+# rust src/personality.rs: Cognition
+struct KiranCognition { memory_load: f32; attention: f32; stress: f32; learning_rate: f32; active: bool; }
+
+# A component.
+impl KiranComponent for KiranCognition { fn component_name(self): cstring { return "KiranCognition"; } }
+
+# Somebody who is rested and pays attention.
+# rust src/personality.rs: Cognition::new, Cognition::default
+fn kiran_cognition_init(c: *KiranCognition): i64 {
+    memset(c, 0, sizeof(KiranCognition));
+    c.attention = 1.0;
+    c.learning_rate = 1.0;
+    c.active = true;
+    return 0;
+}
+
+# Whether x is above 0, and a number.
+#inline
+fn _kiran_above_0(x: f64): i64 { return x > 0.0 && f64_is_finite(x) == 1; }
+
+# How long it takes to choose among so many things that are alike, by Hick's law: `b` for each time that there are twice
+# as many, some 0.155 seconds with people. NaN for less than one, or a `b` that is no number.
+# rust src/personality.rs: Cognition::decision_time
+#must_use
+fn kiran_decision_time(choices, b: f64): f64 {
+    if (choices < 1 || f64_is_finite(b) == 0) { return F64_NAN; }
+    if (choices == 1 || b == 0.0) { return 0.0; }
+    var n: KiranWide;
+    _kiran_wide_sum_of(&n, f64_from(choices >> 32) * 4294967296.0, f64_from(choices & 0xFFFFFFFF));
+    _kiran_wide_log2(&n, &n);
+    # A `b` that is very large or very small is brought near 1 by a power of 2, and the result back.
+    var back: f64 = _kiran_far_back(b);
+    b = b / back;
+    var by: KiranWide;
+    _kiran_wide_set(&by, b);
+    _kiran_wide_mul(&n, &n, &by);
+    return _kiran_wide_f64(&n) * back;
+}
+# 2^400. Far beyond that, and far below 1 / that, the exact products of two numbers don't fit into f64s any more.
+#must_use
+fn _kiran_far(): f64 {
+    var x: f64 = 0x58F0000000000000;
+    return x;
+}
+# By which power of 2 a number has to be divided to come back from there, or 1 for one that isn't there.
+#must_use
+fn _kiran_far_back(x: f64): f64 {
+    var far: f64 = _kiran_far();
+    var near: f64 = 1.0 / far;
+    if (f64_abs(x) > far) { return far; }
+    if (f64_abs(x) < near) { return near; }
+    return 1.0;
+}
+
+# How hard something is to hit that is `distance` away and `width` wide, both in the same unit, by Fitts' law: in bits,
+# each of which takes people some 0.1 seconds. It is below 0 for what is nearer than half of its width. NaN when one of
+# them isn't above 0.
+# rust src/personality.rs: Cognition::movement_time
+#must_use
+fn kiran_movement_time(distance: f64, width: f64): f64 {
+    if (_kiran_above_0(distance) == 0 || _kiran_above_0(width) == 0) { return F64_NAN; }
+    # log2(2 d / w): of what is left when all powers of 2 are out, from 0.7 to 1.4, and these.
+    var e, top = _gcr_log2_split(distance);
+    var less, low = _gcr_log2_split(width);
+    e = e - less + 1;
+    var x: KiranWide;
+    _kiran_wide_over(&x, _kiran_f64_of(top), _kiran_f64_of(low));
+    var by: f64 = 1.0;
+    if (x.h > 1.4142) { by = 0.5; }
+    if (x.h < 0.7071) { by = 2.0; }
+    if (by < 1.0) { e = e + 1; }
+    if (by > 1.0) { e = e - 1; }
+    x.h = x.h * by;
+    x.m = x.m * by;
+    x.l = x.l * by;
+    var r: KiranWide;
+    var whole: KiranWide;
+    _kiran_wide_log2(&r, &x);
+    _kiran_wide_set(&whole, f64_from(e));
+    _kiran_wide_add(&r, &r, &whole);
+    return _kiran_wide_f64(&r);
+}
+
+# How much is still known of something after a time, from 1 for all of it to 0, by Ebbinghaus' curve: e^(-time /
+# stability), both in the same unit, such as hours. NaN for a time below 0, or a stability that isn't above 0.
+# rust src/personality.rs: Cognition::retention
+#must_use
+fn kiran_retention(time: f64, stability: f64): f64 {
+    if ((time >= 0.0) == 0 || f64_is_finite(time) == 0 || _kiran_above_0(stability) == 0) { return F64_NAN; }
+    var about: f64 = time / stability;
+    if (about < 0.00000000000000001) { return 1.0; }
+    if (about > 746.0) { return 0.0; }
+    # The two are alike, so both are brought back alike.
+    var back: f64 = _kiran_far_back(stability);
+    time = time / back;
+    stability = stability / back;
+    var x: KiranWide;
+    var left: KiranWide;
+    var gone: KiranWide;
+    # e^-x is the square of e^(-x/2), and between the two there is room for what is hardly there any more.
+    _kiran_wide_over(&x, time * 0.5, stability);
+    _kiran_wide_decay_of(&left, &gone, &x);
+    var up: f64 = 1.0;
+    if (about > 300.0) { up = _kiran_far(); }
+    left.h = left.h * up;
+    left.m = left.m * up;
+    left.l = left.l * up;
+    _kiran_wide_mul(&left, &left, &left);
+    var r: f64 = _kiran_wide_f64(&left);
+    return r / up / up;
+}

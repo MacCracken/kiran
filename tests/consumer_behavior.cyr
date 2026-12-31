@@ -1,0 +1,77 @@
+# consumer_behavior.cyr — a program that takes all that is needed for who somebody is and what an animal needs: hisab,
+# the core, bhava, jantu and mastishk, the bundles for behavior, animals and brains, and those with which a figure is
+# asked. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/bhava-f64.cyr"
+include "lib/kiran-behavior.cyr"
+include "lib/jantu.cyr"
+include "lib/kiran-creatures.cyr"
+include "lib/mastishk.cyr"
+include "lib/kiran-brain.cyr"
+include "lib/hoosh-client.cyr"
+include "lib/kiran-ai.cyr"
+include "lib/kiran-ai-behavior.cyr"
+
+# Ends with 0 when a deer eats, runs from a wolf and eats again, and a guard who was treated rudely says so to nobody.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, world = kiran_world_new(&err);
+    var v = 0;
+    t, v = kiran_behavior_start(world, &err);
+    t, v = kiran_creatures_start(world, &err);
+    var g: KiranDaimonConfig;
+    if (kiran_daimon_config_init(&g) == 0) { return 1; }
+    # Port 1 is nobody's.
+    if (kiran_daimon_config_at(&g, "http://127.0.0.1:1", "http://127.0.0.1:1") == 0) { return 1; }
+    t, v = kiran_ask_start(world, &g, &err);
+    kiran_daimon_config_drop(&g);
+    if (t == Err || kiran_answers_feel(world) == 0) { return 2; }
+    var text = "# TOML\nname = \"Wood\"\n[[entities]]\nname = \"Deer\"\n"
+        + "creature = { hungry_after = 1, afraid_of = \"wolf\", notices = 20 }\n"
+        + "[[entities]]\nname = \"Grey\"\nposition = [100, 0, 0]\ntags = [\"wolf\"]\n"
+        + "[[entities]]\nname = \"Guard\"\ncharacter = { about = \"You are a guard.\" }\n"
+        + "personality = { patience = \"low\" }\n";
+    var s = 0;
+    t, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, &err);
+    if (t == Err) { return 3; }
+    var roots = 0;
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), &err);
+    kiran_scene_free(s);
+    if (t == Err) { return 4; }
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    var deer: *KiranCreature = kiran_get<KiranCreature>(world, vec_get(roots, 0));
+    var guard = vec_get(roots, 2);
+    # Half an hour in half a minute.
+    t, v = kiran_world_set_speed(world, 60.0, &err);
+    for (var i = 0; i < 1800; i += 1) { t, v = kiran_creatures_step(world, 1.0 / 60.0, &err); }
+    if (deer.strongest != KIRAN_HUNGER || kiran_drain<KiranDriveChanged>(events) != 1) { return 5; }
+    kiran_transform_move(kiran_get<KiranTransform>(world, vec_get(roots, 1)), 5.0, 0.0, 0.0);
+    t, v = kiran_creatures_step(world, 1.0 / 60.0, &err);
+    if (deer.strongest != KIRAN_FEAR) { return 6; }
+    kiran_transform_move(kiran_get<KiranTransform>(world, vec_get(roots, 1)), 100.0, 0.0, 0.0);
+    for (var i = 0; i < 3600; i += 1) { t, v = kiran_creatures_step(world, 1.0 / 60.0, &err); }
+    if (deer.strongest != KIRAN_HUNGER) { return 7; }
+    for (var i = 0; i < 3; i += 1) {
+        var rude = KiranMoodStimulus { guard, BHV_EMOTION_FRUSTRATION, 0.25 };
+        t, v = kiran_publish(events, &rude, &err);
+    }
+    if (kiran_moods_step(world, 1.0 / 60.0) != 3) { return 8; }
+    t, v = kiran_ask(world, guard, "May I come in?", &err);
+    if (t == Err) { return 9; }
+    var asked: *KiranQuestion = _kiran_question(vec_get(kiran_resource<KiranAsker>(world).asked, 0));
+    if (str_contains(asked.about, "Current mood: frustrated (intensity: 0.75)") == 0) { return 10; }
+    var n: KiranNeuralState;
+    t, v = kiran_neural_init(&n, &err);
+    if (t == Err) { return 11; }
+    t, v = kiran_set(world, guard, &n, &err);
+    if (kiran_decision_time(2, 0.155) != 0.155) { return 12; }
+    kiran_world_free(world);
+    println("a deer runs, and a guard is snappy");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

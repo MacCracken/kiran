@@ -1,0 +1,87 @@
+# behavior.bcyr — what it costs to be somebody: to be made, to feel, to calm down and to be told in words, and all of
+# that for a hundred.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var events: *KiranEvents = 0;
+var one: *KiranPersonality = 0;
+var al = 0;
+var who: i64[100];
+
+# rust benches/personality.rs: personality/create
+fn create(): i64 {
+    var p: KiranPersonality;
+    if (kiran_personality_init(&p, str_from("NPC")) == 0) { return 0; }
+    return kiran_personality_drop(&p);
+}
+# rust benches/personality.rs: personality/stimulate
+fn stimulate(): i64 { return kiran_personality_stimulate(one, BHV_EMOTION_JOY, 0.5); }
+# rust benches/personality.rs: personality/decay
+fn decay(): i64 { return kiran_personality_decay(one, f32_from(0.95)); }
+# A frame.
+fn calm(): i64 { return kiran_personality_calm(one, 0.016); }
+# rust benches/personality.rs: personality/compose_prompt
+fn prompt(): i64 {
+    var t, v = kiran_personality_prompt(one, al, err);
+    arena_reset(allocator_state(al));
+    return t;
+}
+# rust benches/personality.rs: personality/process_stimuli_100
+fn stimuli(): i64 {
+    for (var i = 0; i < 100; i += 1) {
+        var x = KiranMoodStimulus { who[i], BHV_EMOTION_AROUSAL, 0.5 };
+        var t, v = kiran_publish(events, &x, err);
+    }
+    return kiran_moods_stir(world);
+}
+# rust benches/personality.rs: personality/decay_all_100
+fn decay_all(): i64 { return kiran_moods_decay(world, f32_from(0.95)); }
+# A frame for a hundred.
+fn step(): i64 { return kiran_moods_step(world, 0.016); }
+# The three laws.
+fn laws(): i64 {
+    var x: f64 = kiran_decision_time(7, 0.155) + kiran_movement_time(3.0, 0.7) + kiran_retention(3.0, 7.0);
+    return x > 0.0;
+}
+# Runs one of them so many times.
+fn measure(name: cstring, what, times): i64 {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    al = arena_allocator_growable(65536);
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_behavior_start(world, err);
+    events = kiran_resource_mut<KiranEvents>(world);
+    for (var i = 0; i < 100; i += 1) {
+        t, v = kiran_spawn(world, err);
+        who[i] = v;
+        var p: KiranPersonality;
+        if (kiran_personality_init(&p, str_from("NPC")) == 0) { return 1; }
+        kiran_personality_stimulate(&p, BHV_EMOTION_JOY, 1.0);
+        t, v = kiran_set(world, who[i], &p, err);
+    }
+    one = _kiran_as<KiranPersonality>(alloc(sizeof(KiranPersonality)));
+    if (kiran_personality_init(one, str_from("Guard")) == 0) { return 1; }
+    kiran_personality_trait(one, BHV_TRAIT_KIND_WARMTH, BHV_TRAIT_LEVEL_HIGH);
+    measure("somebody", &create, 1000);
+    measure("a feeling", &stimulate, 1000);
+    measure("one that goes", &decay, 1000);
+    measure("one that goes by itself", &calm, 1000);
+    measure("in words", &prompt, 200);
+    measure("a hundred things that happen", &stimuli, 20);
+    measure("a hundred who forget", &decay_all, 100);
+    measure("a frame for a hundred", &step, 50);
+    measure("the three laws of psychology", &laws, 100);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

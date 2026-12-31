@@ -34,11 +34,11 @@
 | 9.2, done | 33 of 33 | 27 of 27 |  |  |  |
 | 9.3, done | 8 of 8 | 12 of 12 |  |  |  |
 | 10.1, done | 15 of 15 | 25 of 25 |  |  |  |
-| 10.2 | 0 of 17 | 0 of 23 |  |  |  |
+| 10.2, done | 17 of 17 | 23 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 84 of 119 | 0 of 8 |  |
-| **All** | 698 of 751 | 808 of 897 | 84 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 90 of 119 | 0 of 8 |  |
+| **All** | 715 of 751 | 831 of 897 | 90 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -135,8 +135,8 @@
 | `src/asset.rs` | `registry_path_for` | 5.4 | `tests/assets.tcyr:85` |
 | `src/asset.rs` | `registry_assets_of_type` | 5.4 | `tests/assets.tcyr:85` |
 | `src/asset.rs` | `registry_poll_no_changes` | 5.4 | `tests/assets.tcyr:85` |
-| `src/asset.rs` | `asset_handle_serde` | 5.4 | `tests/assets.tcyr:200` |
-| `src/asset.rs` | `asset_type_serde` | 5.4 | `tests/assets.tcyr:200` |
+| `src/asset.rs` | `asset_handle_serde` | 5.4 | `tests/assets.tcyr:203` |
+| `src/asset.rs` | `asset_type_serde` | 5.4 | `tests/assets.tcyr:203` |
 | `src/asset.rs` | `async_loader_new` | 5.4 | `tests/loader.tcyr:33` |
 | `src/asset.rs` | `async_loader_queue` | 5.4 | `tests/loader.tcyr:33` |
 | `src/asset.rs` | `async_loader_poll_missing_file` | 5.4 | `tests/loader.tcyr:33` |
@@ -149,12 +149,12 @@
 | `src/asset.rs` | `preprocess_pipeline_process_no_steps` | 5.4 | `tests/preprocess.tcyr:76` |
 | `src/asset.rs` | `preprocess_pipeline_serde` | 5.4 | `tests/preprocess.tcyr:105` |
 | `src/asset.rs` | `load_status_variants` | 5.4 | `tests/loader.tcyr:34` |
-| `src/asset.rs` | `registry_as_world_resource` | 5.4 | `tests/assets.tcyr:268` |
+| `src/asset.rs` | `registry_as_world_resource` | 5.4 | `tests/assets.tcyr:271` |
 | `src/asset.rs` | `paths_outside_cwd_are_rejected` | 4.2 | `tests/files.tcyr:66` |
 | `src/asset.rs` | `links_out_of_cwd_are_rejected` | 4.2 | `tests/files.tcyr:139` |
 | `src/asset.rs` | `loader_keeps_order_and_checks_paths` | 5.4 | `tests/loader.tcyr:65` |
 | `src/asset.rs` | `read_limit_is_exact` | 4.2 | `tests/files.tcyr:236` |
-| `src/asset.rs` | `registry_updates_size_of_changed_file` | 5.4 | `tests/assets.tcyr:164` |
+| `src/asset.rs` | `registry_updates_size_of_changed_file` | 5.4 | `tests/assets.tcyr:167` |
 | `src/asset.rs` | `doc 176` | 5.4 | `tests/assets.tcyr:85` |
 | `src/astronomy.rs` | `celestial_circular` | 10.4 |  |
 | `src/astronomy.rs` | `celestial_elliptical` | 10.4 |  |
@@ -410,23 +410,23 @@
 | `src/net.rs` | `negative_interest_radius_contains_nothing` | 9.1 | `tests/net/sync.tcyr:15` |
 | `src/net.rs` | `broken_position_does_not_stop_replication` | 9.1 | `tests/net/sync.tcyr:15` |
 | `src/net.rs` | `dropped_states_do_not_hide_memory` | 9.1 | `tests/net/messages.tcyr:7` |
-| `src/personality.rs` | `personality_new` | 10.2 |  |
-| `src/personality.rs` | `personality_set_trait` | 10.2 |  |
-| `src/personality.rs` | `personality_stimulate` | 10.2 |  |
-| `src/personality.rs` | `personality_decay` | 10.2 |  |
-| `src/personality.rs` | `personality_compose_prompt` | 10.2 |  |
-| `src/personality.rs` | `personality_as_component` | 10.2 |  |
-| `src/personality.rs` | `mood_stimulus_system` | 10.2 |  |
-| `src/personality.rs` | `mood_stimulus_inactive_npc` | 10.2 |  |
-| `src/personality.rs` | `decay_all_moods_system` | 10.2 |  |
-| `src/personality.rs` | `multiple_stimuli_accumulate` | 10.2 |  |
-| `src/personality.rs` | `compose_prompt_empty_profile` | 10.2 |  |
-| `src/personality.rs` | `query_personality_entities` | 10.2 |  |
-| `src/personality.rs` | `personality_multiple_traits` | 10.2 |  |
-| `src/personality.rs` | `stimulate_clamps_intensity` | 10.2 |  |
-| `src/personality.rs` | `mood_blend_multiple_emotions` | 10.2 |  |
-| `src/personality.rs` | `doc 239` | 10.2 |  |
-| `src/personality.rs` | `doc 346` | 10.2 |  |
+| `src/personality.rs` | `personality_new` | 10.2 | `tests/behavior/behavior.tcyr:41` |
+| `src/personality.rs` | `personality_set_trait` | 10.2 | `tests/behavior/behavior.tcyr:41` |
+| `src/personality.rs` | `personality_stimulate` | 10.2 | `tests/behavior/behavior.tcyr:61` |
+| `src/personality.rs` | `personality_decay` | 10.2 | `tests/behavior/behavior.tcyr:61` |
+| `src/personality.rs` | `personality_compose_prompt` | 10.2 | `tests/behavior/behavior.tcyr:123` |
+| `src/personality.rs` | `personality_as_component` | 10.2 | `tests/behavior/behavior.tcyr:170` |
+| `src/personality.rs` | `mood_stimulus_system` | 10.2 | `tests/behavior/behavior.tcyr:170` |
+| `src/personality.rs` | `mood_stimulus_inactive_npc` | 10.2 | `tests/behavior/behavior.tcyr:170` |
+| `src/personality.rs` | `decay_all_moods_system` | 10.2 | `tests/behavior/behavior.tcyr:171` |
+| `src/personality.rs` | `multiple_stimuli_accumulate` | 10.2 | `tests/behavior/behavior.tcyr:171` |
+| `src/personality.rs` | `compose_prompt_empty_profile` | 10.2 | `tests/behavior/behavior.tcyr:123` |
+| `src/personality.rs` | `query_personality_entities` | 10.2 | `tests/behavior/behavior.tcyr:171` |
+| `src/personality.rs` | `personality_multiple_traits` | 10.2 | `tests/behavior/behavior.tcyr:41` |
+| `src/personality.rs` | `stimulate_clamps_intensity` | 10.2 | `tests/behavior/behavior.tcyr:61` |
+| `src/personality.rs` | `mood_blend_multiple_emotions` | 10.2 | `tests/behavior/behavior.tcyr:62` |
+| `src/personality.rs` | `doc 239` | 10.2 | `tests/behavior/cognition.tcyr:7` |
+| `src/personality.rs` | `doc 346` | 10.2 | `tests/creatures/creatures.tcyr:35` |
 | `src/physics.rs` | `create_physics_engine` | 6.1 | `tests/physics/bodies.cyr:161` |
 | `src/physics.rs` | `register_entity` | 6.1 | `tests/physics/bodies.cyr:161` |
 | `src/physics.rs` | `unregister_entity` | 6.1 | `tests/physics/bodies.cyr:161` |
@@ -1026,16 +1026,16 @@
 | `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
 | `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
 | `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:184` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:197` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:206` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:219` |
 | `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
 | `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
 | `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:213` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:224` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:235` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:246` |
 | `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
 | `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
@@ -1331,29 +1331,29 @@
 | `src/net.rs` | `serialize_component` | 9.1 | `src/net_text.cyr:280` |
 | `src/net.rs` | `apply_replicated_component` | 9.1 | `src/net_text.cyr:291` |
 | `src/net.rs` | `apply_delta` | 9.1 | `src/net_sync.cyr:248` |
-| `src/personality.rs` | `Personality` | 10.2 |  |
-| `src/personality.rs` | `Personality::new` | 10.2 |  |
-| `src/personality.rs` | `Personality::set_trait` | 10.2 |  |
-| `src/personality.rs` | `Personality::dominant_emotion` | 10.2 |  |
-| `src/personality.rs` | `Personality::stimulate` | 10.2 |  |
-| `src/personality.rs` | `Personality::decay_mood` | 10.2 |  |
-| `src/personality.rs` | `Personality::emotional_intensity` | 10.2 |  |
-| `src/personality.rs` | `Personality::compose_prompt` | 10.2 |  |
-| `src/personality.rs` | `MoodStimulus` | 10.2 |  |
-| `src/personality.rs` | `process_mood_stimuli` | 10.2 |  |
-| `src/personality.rs` | `decay_all_moods` | 10.2 |  |
-| `src/personality.rs` | `Cognition` | 10.2 |  |
-| `src/personality.rs` | `Cognition::new` | 10.2 |  |
-| `src/personality.rs` | `Cognition::decision_time` | 10.2 |  |
-| `src/personality.rs` | `Cognition::movement_time` | 10.2 |  |
-| `src/personality.rs` | `Cognition::retention` | 10.2 |  |
-| `src/personality.rs` | `Cognition::default` | 10.2 |  |
-| `src/personality.rs` | `NeuralState` | 10.2 |  |
-| `src/personality.rs` | `NeuralState::new` | 10.2 |  |
-| `src/personality.rs` | `NeuralState::default` | 10.2 |  |
-| `src/personality.rs` | `CreatureBehavior` | 10.2 |  |
-| `src/personality.rs` | `CreatureBehavior::new` | 10.2 |  |
-| `src/personality.rs` | `CreatureBehavior::default` | 10.2 |  |
+| `src/personality.rs` | `Personality` | 10.2 | `src/behavior.cyr:21` |
+| `src/personality.rs` | `Personality::new` | 10.2 | `src/behavior.cyr:49` |
+| `src/personality.rs` | `Personality::set_trait` | 10.2 | `src/behavior.cyr:59` |
+| `src/personality.rs` | `Personality::dominant_emotion` | 10.2 | `src/behavior.cyr:79` |
+| `src/personality.rs` | `Personality::stimulate` | 10.2 | `src/behavior.cyr:101` |
+| `src/personality.rs` | `Personality::decay_mood` | 10.2 | `src/behavior.cyr:109` |
+| `src/personality.rs` | `Personality::emotional_intensity` | 10.2 | `src/behavior.cyr:85` |
+| `src/personality.rs` | `Personality::compose_prompt` | 10.2 | `src/behavior.cyr:183` |
+| `src/personality.rs` | `MoodStimulus` | 10.2 | `src/behavior.cyr:125` |
+| `src/personality.rs` | `process_mood_stimuli` | 10.2 | `src/behavior.cyr:133` |
+| `src/personality.rs` | `decay_all_moods` | 10.2 | `src/behavior.cyr:150` |
+| `src/personality.rs` | `Cognition` | 10.2 | `src/cognition.cyr:12` |
+| `src/personality.rs` | `Cognition::new` | 10.2 | `src/cognition.cyr:19` |
+| `src/personality.rs` | `Cognition::decision_time` | 10.2 | `src/cognition.cyr:34` |
+| `src/personality.rs` | `Cognition::movement_time` | 10.2 | `src/cognition.cyr:69` |
+| `src/personality.rs` | `Cognition::retention` | 10.2 | `src/cognition.cyr:97` |
+| `src/personality.rs` | `Cognition::default` | 10.2 | `src/cognition.cyr:19` |
+| `src/personality.rs` | `NeuralState` | 10.2 | `src/brain.cyr:13` |
+| `src/personality.rs` | `NeuralState::new` | 10.2 | `src/brain.cyr:29` |
+| `src/personality.rs` | `NeuralState::default` | 10.2 | `src/brain.cyr:29` |
+| `src/personality.rs` | `CreatureBehavior` | 10.2 | `src/creatures.cyr:40` |
+| `src/personality.rs` | `CreatureBehavior::new` | 10.2 | `src/creatures.cyr:63` |
+| `src/personality.rs` | `CreatureBehavior::default` | 10.2 | `src/creatures.cyr:63` |
 | `src/physics.rs` | `RigidBody` | 6.1 | `src/bodies.cyr:17` |
 | `src/physics.rs` | `RigidBody::dynamic` | 6.1 | `src/bodies.cyr:50` |
 | `src/physics.rs` | `RigidBody::fixed` | 6.1 | `src/bodies.cyr:54` |
@@ -1543,9 +1543,9 @@
 | `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:109` |
 | `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:109` |
 | `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:119` |
-| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:83` |
+| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:84` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
-| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:69` |
+| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:70` |
 | `src/scene.rs` | `EntityDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:50` |
 | `src/scene.rs` | `PhysicsDef::json` | 4.2 | not carried |
@@ -1553,7 +1553,7 @@
 | `src/scene.rs` | `ColliderDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `SoundDef` | 4.2 | `src/scene.cyr:36` |
 | `src/scene.rs` | `SoundDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:69` |
+| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:70` |
 | `src/scene.rs` | `PrefabDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `Position` | 4.2 | not carried |
 | `src/scene.rs` | `Transform` | 4.1 | `src/transform.cyr:18` |
@@ -1572,14 +1572,14 @@
 | `src/scene.rs` | `Children` | 4.1 | `src/hierarchy.cyr:16` |
 | `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:31` |
 | `src/scene.rs` | `Material::json` | 4.2 | `src/scene.cyr:31` |
-| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:112` |
+| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:113` |
 | `src/scene.rs` | `Material::to_material_uniforms` | 8.1 | `src/soorat.cyr:171` |
 | `src/scene.rs` | `set_parent` | 4.1 | `src/hierarchy.cyr:93` |
 | `src/scene.rs` | `despawn_recursive` | 4.1 | `src/hierarchy.cyr:136` |
 | `src/scene.rs` | `remove_parent` | 4.1 | `src/hierarchy.cyr:116` |
 | `src/scene.rs` | `load_scene` | 4.2 | `src/scene.cyr:22` |
-| `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:570` |
-| `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:212` |
+| `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:571` |
+| `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:222` |
 | `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:212` |
 | `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:490` |
 | `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:490` |
@@ -1838,12 +1838,12 @@
 | `benches/engine.rs` | `job/scope_100_jobs` | 11.1 | `tests/jobs.bcyr:2` |
 | `benches/engine.rs` | `job/scope_1000_jobs` | 11.1 | `tests/jobs.bcyr:2` |
 | `benches/engine.rs` | `physics/step_100_bodies` | 11.1 | `tests/physics/physics.bcyr:2` |
-| `benches/personality.rs` | `personality/create` | 11.1 |  |
-| `benches/personality.rs` | `personality/stimulate` | 11.1 |  |
-| `benches/personality.rs` | `personality/decay` | 11.1 |  |
-| `benches/personality.rs` | `personality/compose_prompt` | 11.1 |  |
-| `benches/personality.rs` | `personality/process_stimuli_100` | 11.1 |  |
-| `benches/personality.rs` | `personality/decay_all_100` | 11.1 |  |
+| `benches/personality.rs` | `personality/create` | 11.1 | `tests/behavior/behavior.bcyr:11` |
+| `benches/personality.rs` | `personality/stimulate` | 11.1 | `tests/behavior/behavior.bcyr:17` |
+| `benches/personality.rs` | `personality/decay` | 11.1 | `tests/behavior/behavior.bcyr:19` |
+| `benches/personality.rs` | `personality/compose_prompt` | 11.1 | `tests/behavior/behavior.bcyr:23` |
+| `benches/personality.rs` | `personality/process_stimuli_100` | 11.1 | `tests/behavior/behavior.bcyr:29` |
+| `benches/personality.rs` | `personality/decay_all_100` | 11.1 | `tests/behavior/behavior.bcyr:37` |
 | `benches/science.rs` | `science/chemistry/chemical_body_create` | 11.1 |  |
 | `benches/science.rs` | `science/chemistry/chemical_body_builder` | 11.1 |  |
 | `benches/science.rs` | `science/chemistry/geological_body_create` | 11.1 |  |

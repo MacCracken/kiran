@@ -1084,6 +1084,68 @@ def _(radians):
     return [radians * 180 / pi]
 
 
+def halved(times):
+    """What is left of 1 after it was halved so many times: a Fraction for a whole number of them."""
+    return Q(2) ** -int(times) if times == int(times) else power(2, -times)
+
+
+def log2(x):
+    """How often x is 2, a whole number where it is that."""
+    k = x.numerator.bit_length() - x.denominator.bit_length()
+    for whole_k in (k, k + 1, k - 1):
+        if x == Q(2) ** whole_k:
+            return Q(whole_k)
+    return ln(x) / ln(2)
+
+
+@ref("npc.fade", "the port: a feeling that is half as strong after so many seconds, or never for 0, after these times", "fdd*", "f")
+def _(mood, half, *times):
+    return [mood * halved(sum((max(t, Q(0)) for t in times), Q(0)) / half) if half > 0 else mood]
+
+
+@ref("mind.decision_time", "Cognition::decision_time: Hick's law, how long it takes to choose among so many: b for each time that they are halved", "id", "d")
+def _(choices, b):
+    return [b * log2(Q(choices))]
+
+
+@ref("mind.movement_time", "Cognition::movement_time: Fitts' law, how hard something is to hit that is so far away and so wide, in bits", "2d", "d")
+def _(distance, width):
+    return [log2(2 * distance / width)]
+
+
+@ref("mind.retention", "Cognition::retention: Ebbinghaus' law, how much is still known after a time, by how firmly it was known", "2d", "d")
+def _(time, stability):
+    return [exp(-time / stability)]
+
+
+@ref("drive.need", "the port: a need from 0 to 1 that is 1 after so many hours, or stays for 0, or sinks twice as fast, for -2: how strong it is after these seconds of the world", "ffid*", "f")
+def _(level, hours, way, *times):
+    if hours > 0:
+        for t in times:
+            level = limited(level + way * t / (3600 * hours), Q(0), Q(1))
+    return [level]
+
+
+@ref("drive.fear", "the port: how afraid somebody is after some seconds, half as much every 25, or by how near a threat is, of what is noticed at so many metres", "fdf6f", "f")
+def _(fear, dt, notices, *places):
+    far = sqrt(sum((a - b) ** 2 for a, b in zip(places[:3], places[3:])))
+    fades = fear * halved(dt / 25)
+    if not less(far, notices):
+        return [fades]
+    near = 1 - far / notices
+    return [near if less(fades, near) else fades]
+
+
+@ref("drive.strongest", "the port: which of nine drives is the strongest, by how strong each is and how much it counts; one below 0.2 doesn't, the one that it was stays if no other is stronger, and else it is the first of them; or -1", "18fi", "i")
+def _(*a):
+    pull = [a[k] * a[9 + k] if a[k] >= D("0.2") else None for k in range(9)]
+    there = [k for k in range(9) if pull[k] is not None and pull[k] > 0]
+    if not there:
+        return [-1]
+    most = max(pull[k] for k in there)
+    return [a[18] if a[18] in there and pull[int(a[18])] == most else next(k for k in there if pull[k] == most)]
+
+
 @ref("plant.mature", "PlantState::mature: leaf, stem and root", "d", "3d")
 def _(height):
     return [D("0.1") * height, D("0.5") * height, D("0.3") * height]
