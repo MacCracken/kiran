@@ -1,0 +1,227 @@
+# levels.tcyr — `script` in a level: who gets one, from a prefab as well, what is kept when the level changes while
+# the game runs, what is saved, and which files the check looks for.
+
+include "tests/scripts/modules.cyr"
+
+var scene = 0;                                             # the KiranSceneDef that is in the world
+var roots = 0;                                             # the vec of those of it that hang on nobody
+
+# The level.
+fn level(): *KiranSceneDef { return scene; }
+# Loads a level.
+fn load(text: cstring): *KiranSceneDef {
+    var format = KIRAN_SCENE_CYML;
+    if (load8(text) == 35) { format = KIRAN_SCENE_TOML; }  # one that begins with # is TOML
+    var t, s = kiran_scene_load(text, strlen(text), format, err);
+    if (t == Err) {
+        println(why());
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+# Puts a level into a new world.
+fn enter(text: cstring): i64 {
+    if (scene != 0) { kiran_scene_free(level()); }
+    scene = load(text);
+    anew(true, 0);
+    var t, v = kiran_scene_spawn(world, level(), KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { return -1; }
+    roots = v;
+    return vec_len(roots);
+}
+# Changes it to another one while the game runs.
+fn becomes(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    if (t == Err) {
+        println(why());
+        return -1;
+    }
+    kiran_scene_free(level());
+    scene = s;
+    return 1;
+}
+# Who hangs on nobody.
+fn who(i): i64 { return vec_get(roots, i); }
+# Its script.
+fn script(i): *KiranScript { return kiran_get<KiranScript>(world, who(i)); }
+# Whether it has this one.
+fn has(i, source: cstring, state: cstring, enabled): i64 {
+    var s: *KiranScript = script(i);
+    if (s == 0) { return 0; }
+    return str_eq_cstr(s.source, source) == 1 && str_eq_cstr(s.state, state) == 1 && s.enabled == (enabled == 1);
+}
+# The level as it is now.
+fn saved(format): cstring {
+    var t, v = kiran_scene_save(world, roots, str_from("Now"), format, default_alloc(), err);
+    if (t == Err) { return why(); }
+    return str_cstr(v);
+}
+# The mistakes with files, one behind the other.
+fn missing(text: cstring): cstring {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_check_files(s, default_alloc(), err);
+    if (t == Err) { return why(); }
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(v); i += 1) {
+        if (i > 0) { str_builder_putc(sb, 10); }
+        str_builder_add(sb, vec_get(v, i));
+    }
+    kiran_scene_free(s);
+    return str_cstr(str_builder_build(sb));
+}
+
+const HOUSE = "name = \"House\"\n\n[[entries]]\nkind = \"entity\"\nid = \"door\"\n"
+    + "script = { source = \"scripts/door.wasm\", state = \"closed\" }\n\n---\n"
+    + "[[entries]]\nkind = \"entity\"\nid = \"cat\"\n"
+    + "script = { source = \"scripts/cat.wasm\", enabled = false }\n\n---\n"
+    + "[[entries]]\nkind = \"entity\"\nid = \"wall\"\n";
+const HOUSE_TOML = "# TOML\nname = \"House\"\n[[prefabs]]\nname = \"lamp\"\n"
+    + "script = { source = \"scripts/lamp.wasm\", state = \"off\" }\n"
+    + "[[entities]]\nname = \"a\"\nprefab = \"lamp\"\n[[entities]]\nname = \"b\"\nprefab = \"lamp\"\n"
+    + "script = { source = \"scripts/lamp.wasm\", state = \"on\" }\n";
+
+# Who has one.
+fn test_levels() {
+    test_group("in a level");
+    assert(enter(HOUSE) == 3, "a house");
+    assert(has(0, "scripts/door.wasm", "closed", 1) == 1, "its door has a script");
+    assert(has(1, "scripts/cat.wasm", "", 0) == 1, "its cat one that is off");
+    assert(script(2) == 0, "and its wall none");
+    assert(enter(HOUSE_TOML) == 2, "in TOML");
+    assert(has(0, "scripts/lamp.wasm", "off", 1) == 1, "one from a prefab");
+    assert(has(1, "scripts/lamp.wasm", "on", 1) == 1, "and another one of its own");
+    assert(load("# TOML\nname = \"S\"\n[[entities]]\nname = \"a\"\nscript = { state = \"x\" }\n") == 0,
+      "a script needs a file");
+    assert(load("# TOML\nname = \"S\"\n[[entities]]\nname = \"a\"\nscript = \"x\"\n") == 0, "and is a table");
+    # A world without scripts passes them over.
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_scene_spawn(w, level(), KIRAN_ENTITY_NONE, default_alloc(), err);
+    assert(t == Ok && kiran_has<KiranScript>(w, vec_get(v, 0)) == 0, "a game without scripts goes on");
+    kiran_world_free(w);
+}
+
+# What changes while the game runs.
+fn test_changes() {
+    test_group("a level that changes");
+    enter(HOUSE);
+    kiran_script_set_state(script(0), str_from("open"));
+    assert(becomes("name = \"House\"\n[[entries]]\nkind = \"entity\"\nid = \"door\"\nposition = [1, 0, 0]\n"
+        + "script = { source = \"scripts/door2.wasm\", state = \"closed\" }\n\n---\n[[entries]]\nkind = \"entity\"\n"
+        + "id = \"cat\"\n\n---\n[[entries]]\nkind = \"entity\"\nid = \"wall\"\n"
+        + "script = { source = \"scripts/wall.wasm\" }\n") == 1,
+      "it changes");
+    assert(has(0, "scripts/door2.wasm", "open", 1) == 1, "a new script goes on where the old one was");
+    assert(script(1) == 0, "one is gone");
+    assert(has(2, "scripts/wall.wasm", "", 1) == 1, "and one is new");
+    assert(becomes("name = \"House\"\n[[entries]]\nkind = \"entity\"\nid = \"door\"\n"
+        + "script = { source = \"scripts/door2.wasm\", state = \"broken\" }\n") == 1, "it changes again");
+    assert(has(0, "scripts/door2.wasm", "broken", 1) == 1, "a state that the level gives anew counts");
+    becomes("name = \"House\"\n[[entries]]\nkind = \"entity\"\nid = \"door\"\n"
+      + "script = { source = \"scripts/door2.wasm\", enabled = false }\n");
+    assert(has(0, "scripts/door2.wasm", "", 0) == 1, "one that it doesn't give any more is gone");
+    kiran_script_set_state(script(0), str_from("open"));
+    becomes("name = \"House\"\n[[entries]]\nkind = \"entity\"\nid = \"door\"\n"
+      + "script = { source = \"scripts/door2.wasm\" }\n");
+    assert(has(0, "scripts/door2.wasm", "open", 1) == 1, "what it never gave stays as it is");
+    becomes("name = \"House\"\n[[entries]]\nkind = \"entity\"\nid = \"door\"\n"
+      + "script = { source = \"scripts/door2.wasm\", state = \"new\" }\n");
+    assert(has(0, "scripts/door2.wasm", "new", 1) == 1, "until it does");
+    becomes("name = \"House\"\n[[entries]]\nkind = \"entity\"\nid = \"door\"\n"
+      + "script = { source = \"scripts/door2.wasm\", state = \"new\", enabled = true }\n");
+    assert(has(0, "scripts/door2.wasm", "new", 1) == 1, "one that is on is on");
+}
+
+# What is saved.
+fn test_saving() {
+    test_group("saving");
+    for (var format = KIRAN_SCENE_CYML; format <= KIRAN_SCENE_TOML; format += 1) {
+        enter(HOUSE);
+        kiran_script_set_state(script(0), str_from("open \"wide\""));
+        kiran_script_drop(script(1));
+        var right = kiran_script_init(script(1), str_from("a.wat"));
+        var text = saved(format);
+        assert(right == 1 && strstr(text, "enabled") < 0 && strstr(text, "state = \"\"") < 0
+          && strstr(text, "door.wasm") > 0,
+          "only what is worth telling");
+        if (format == KIRAN_SCENE_TOML) { text = both("# TOML\n", text); }
+        assert(enter(text) == 3, "it can be loaded again");
+        assert(has(0, "scripts/door.wasm", "open \"wide\"", 1) == 1, "a script goes on where it was");
+        assert(has(1, "a.wat", "", 1) == 1 && script(2) == 0, "another one was put there");
+        kiran_script_disable(script(0));
+        kiran_script_set_state(script(0), str_from("7"));
+        text = saved(format);
+        assert(strstr(text, "state = \"7\"") > 0, "a state of one digit is one");
+        assert(strstr(text, "enabled = false") > 0, "one that is off is off");
+        kiran_remove<KiranScript>(world, who(0), _kiran_as<KiranScript>(0));
+        text = saved(format);
+        assert(strstr(text, "door.wasm") < 0, "and one that is gone is gone");
+    }
+}
+
+# Files that aren't there.
+fn test_files() {
+    test_group("the check");
+    var there = put("there.wat", "(module)");
+    assert_streq(missing(HOUSE), "entity 'door': there is no such script: scripts/door.wasm\n"
+      + "entity 'cat': there is no such script: scripts/cat.wasm", "two scripts that aren't there");
+    assert_streq(missing(HOUSE_TOML), "prefab 'lamp': there is no such script: scripts/lamp.wasm\n"
+      + "entity 'b': there is no such script: scripts/lamp.wasm", "one of a prefab is told once");
+    assert_streq(missing("# TOML\nname = \"S\"\n[[prefabs]]\nname = \"a\"\n[[prefabs]]\nname = \"b\"\n"
+        + "script = { source = \"b.wasm\" }\n[[prefabs]]\nname = \"c\"\nscript = { source = \"c.wasm\" }\n"),
+      "prefab 'b': there is no such script: b.wasm\nprefab 'c': there is no such script: c.wasm", "each of several");
+    var text = both("# TOML\nname = \"S\"\n[[entities]]\nname = \"a\"\nscript = { source = \"", both(there, "\" }\n"));
+    assert_streq(missing(text), "", "one that is there");
+    xunlink(there);
+    assert_streq(missing("# TOML\nname = \"S\"\n[[entities]]\nname = \"a\"\nscript = { source = \"../a.wasm\" }\n"),
+      "entity 'a': script.source: a path may not have .. in it: ../a.wasm", "and one that may not be");
+    assert_streq(missing("# TOML\nname = \"S\"\n[[entities]]\nname = \"a\"\nscript = { source = \"build\" }\n"),
+      "entity 'a': there is no such script: build", "a folder is none");
+    var s: *KiranSceneDef = load(HOUSE);
+    var right = 1;
+    var n = 0;
+    while (n < 100) {
+        fl_fail_after(n);
+        var t, v = kiran_scene_check_files(s, fl_allocator(), err);
+        fl_fail_after(-1);
+        if (t == Ok) { break; }
+        right = right & (v == KIRAN_ERR_OUT_OF_MEMORY);
+        n = n + 1;
+    }
+    assert(right == 1 && n > 5 && n < 100, "each allocation refused once");
+    kiran_scene_free(s);
+}
+
+# A script and a level, together.
+fn test_played() {
+    test_group("played");
+    var door = answers("door.wat", 0, "{\"state\":\"open\",\"commands\":[{\"do\":\"turn\",\"by\":[0,1,0,90]}]}");
+    enter(both("# TOML\nname = \"S\"\n[[entities]]\nname = \"door\"\nscript = { source = \"",
+        both(door, "\", state = \"closed\" }\n")));
+    tell(who(0), "use", "");
+    assert(frame() == 1, "a door is used");
+    var text = saved(KIRAN_SCENE_CYML);
+    assert((strstr(text, "turn = [0.0, 1.0, 0.0, 90.0]") > 0) == can(), "it is turned in what is saved");
+    assert((strstr(text, "state = \"open\"") > 0) == can(), "and open");
+    xunlink(door);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    begin("levels");
+    test_levels();
+    test_changes();
+    test_saving();
+    test_files();
+    test_played();
+    kiran_scene_free(level());
+    kiran_world_free(world);
+    assert(xrmdir(top) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

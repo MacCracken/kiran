@@ -1,0 +1,369 @@
+# messages.tcyr — who has a script, what is said to it, the lists in which messages wait, the settings, and their
+# JSON; and what comes of a message for a script whose module isn't there: its payload is the new state.
+# rust src/script.rs: script_builder, script_disabled, script_message, script_message_routing, script_message_serde
+# rust src/script.rs: script_config_default, script_engine_messaging, script_engine_outbox, script_engine_frame_counter
+# rust src/script.rs: script_as_component, run_scripts_delivers_messages, run_scripts_increments_exec_count
+# rust src/script.rs: script_serde_roundtrip, broadcast_message_not_delivered, recycled_entity_message_delivery
+# rust src/script.rs: run_scripts_skips_disabled, multiple_messages_same_frame, message_to_nonexistent_entity
+# rust src/script.rs: multiple_entities_receive_messages, script_config_serde, run_scripts_non_wasm_source_still_works
+# rust src/script.rs: custom_script_config, mixed_wasm_and_non_wasm_entities, run_scripts_10_entities
+# rust src/script.rs: run_scripts_disabled_wasm_entity_skipped, script_engine_outbox_flow
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+# The engine of the world.
+fn eng(): *KiranScriptEngine { return kiran_resource_mut<KiranScriptEngine>(world); }
+# A new world with scripts.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    t, w = kiran_scripts_start(world, _kiran_as<KiranScriptConfig>(0), err);
+    return t == Ok;
+}
+# A new entity with this script and state.
+fn made(source: cstring, state: cstring): i64 {
+    var t, e = kiran_spawn(world, err);
+    var s: KiranScript;
+    if (kiran_script_init(&s, str_from(source)) == 0) { return -1; }
+    kiran_script_set_state(&s, str_from(state));
+    kiran_set(world, e, &s, err);
+    return e;
+}
+# What an entity remembers.
+fn state_of(entity): cstring {
+    var s: *KiranScript = kiran_get<KiranScript>(world, entity);
+    if (s == 0) { return "no script"; }
+    return str_cstr(s.state);
+}
+# Sends a message for an entity.
+fn tell(entity, kind: cstring, payload: cstring): i64 {
+    var t, v = kiran_script_tell(world, entity, str_from(kind), str_from(payload), err);
+    return t == Ok;
+}
+# A frame. Returns how many scripts have run.
+fn frame(): i64 {
+    var t, n = kiran_scripts_run(world, err);
+    if (t == Err) { return -1; }
+    return n;
+}
+# Makes a message, and an engine.
+fn say(m: *KiranScriptMessage, kind: cstring, payload: cstring): i64 {
+    var made = kiran_script_message_init(m, str_from(kind), str_from(payload));
+    return made;
+}
+# See say.
+fn begin(e: *KiranScriptEngine, c: *KiranScriptConfig): i64 {
+    var made = kiran_script_engine_init(e, c);
+    return made;
+}
+# Whether two texts are the same.
+fn same(a: Str, b: cstring): i64 { return str_eq_cstr(a, b); }
+
+# rust src/script.rs: script_builder
+fn test_scripts() {
+    test_group("scripts");
+    var s: KiranScript;
+    assert(kiran_script_init(&s, str_from("scripts/player.wasm")) == 1 && s.enabled, "a script is on");
+    assert(str_len(s.state) == 0, "and has nothing to remember");
+    assert(kiran_script_set_state(&s, str_from("{\"hp\": 100}")) == 1 && same(s.state, "{\"hp\": 100}") == 1,
+      "a state");
+    assert(same(s.source, "scripts/player.wasm") == 1, "its file");
+    kiran_script_disable(&s);
+    assert(s.enabled == false, "it can be turned off");
+    fl_fail_after(0);
+    assert(kiran_script_set_state(&s, str_from("x")) == 0 && same(s.state, "{\"hp\": 100}") == 1,
+      "without memory it keeps what it has");
+    fl_fail_after(-1);
+    kiran_script_drop(&s);
+    var right = 1;
+    for (var n = 0; n < 2; n += 1) {
+        fl_fail_after(n);
+        right = right & (kiran_script_init(&s, str_from("a.wasm")) == 0 && s.source == 0 && s.state == 0);
+        var m: KiranScriptMessage;
+        fl_fail_after(n);
+        right = right & (kiran_script_message_init(&m, str_from("a"), str_from("b")) == 0 && m.kind == 0);
+        fl_fail_after(-1);
+    }
+    assert(right == 1, "without memory there is none, and no message");
+    anew();
+    var e = made("ai/npc.wasm", "");
+    assert(kiran_has<KiranScript>(world, e) == 1, "an entity has one");
+    assert(same(kiran_get<KiranScript>(world, e).source, "ai/npc.wasm") == 1, "that one");
+}
+
+# rust src/script.rs: script_message
+fn test_messages() {
+    test_group("messages");
+    var m: KiranScriptMessage;
+    assert(kiran_script_message_init(&m, str_from("damage"), str_from("{\"amount\": 50}")) == 1, "a message");
+    assert(same(m.kind, "damage") == 1 && same(m.payload, "{\"amount\": 50}") == 1, "what it says");
+    assert(m.sender == KIRAN_ENTITY_NONE && m.target == KIRAN_ENTITY_NONE && m.name == 0, "from nobody, for nobody");
+    kiran_script_message_from(&m, 1);
+    kiran_script_message_to(&m, 2);
+    assert(m.sender == 1 && m.target == 2, "from one, for another");
+    assert(kiran_script_message_to_name(&m, str_from("lamp")) == 1 && same(m.name, "lamp") == 1, "or for all lamps");
+    kiran_script_message_to_name(&m, str_from("door"));
+    assert(same(m.name, "door") == 1, "or all doors");
+    kiran_script_message_drop(&m);
+}
+
+# rust src/script.rs: script_engine_messaging
+fn test_lists() {
+    test_group("lists");
+    var e: KiranScriptEngine;
+    assert(kiran_script_engine_init(&e, _kiran_as<KiranScriptConfig>(0)) == 1, "an engine");
+    var m: KiranScriptMessage;
+    say(&m, "init", "{}");
+    assert(kiran_script_send(&e, &m) == 1, "a message for a script");
+    say(&m, "update", "{\"dt\": 0.016}");
+    kiran_script_send(&e, &m);
+    assert(kiran_script_inbox(&e, 0) == 0, "nobody has taken them");
+    assert(kiran_script_drain_inbox(&e) == 2, "two are taken out");
+    assert(same(kiran_script_inbox(&e, 0).kind, "init") == 1, "the first one first");
+    assert(same(kiran_script_inbox(&e, 1).kind, "update") == 1, "and the second");
+    assert(kiran_script_inbox(&e, 2) == 0 && kiran_script_inbox(&e, -1) == 0, "and no other");
+    assert(kiran_script_drain_inbox(&e) == 0 && kiran_script_inbox(&e, 0) == 0, "then there are none");
+    say(&m, "spawn_bullet", "{\"x\": 10}");
+    kiran_script_push_outbox(&e, &m);
+    say(&m, "play_sound", "explosion.wav");
+    kiran_script_push_outbox(&e, &m);
+    assert(kiran_script_drain_outbox(&e) == 2, "two for the game");
+    assert(same(kiran_script_outbox(&e, 0).kind, "spawn_bullet") == 1, "in their order");
+    assert(same(kiran_script_outbox(&e, 1).payload, "explosion.wav") == 1, "both");
+    assert(kiran_script_outbox(&e, 2) == 0 && kiran_script_drain_outbox(&e) == 0, "then there are none");
+    var taken = 0;
+    for (var i = 0; i < 1030; i += 1) {
+        say(&m, "many", "");
+        taken = taken + kiran_script_send(&e, &m);
+    }
+    assert_eq(taken, 1024, "1024 can wait");
+    assert_eq(m.kind, 0, "one more is given back");
+    kiran_script_begin_frame(&e);
+    assert(kiran_script_exec_count(&e) == 0, "nothing has run");
+    kiran_script_record_exec(&e);
+    kiran_script_record_exec(&e);
+    assert(kiran_script_exec_count(&e) == 2, "two have run");
+    kiran_script_begin_frame(&e);
+    assert(kiran_script_exec_count(&e) == 0, "and none in the next frame");
+    kiran_script_engine_drop(&e);
+}
+
+# rust src/script.rs: script_config_default
+fn test_config() {
+    test_group("settings");
+    var c: KiranScriptConfig;
+    kiran_script_config_init(&c);
+    assert(c.timeout_ms == 16 && c.max_memory == 16 * 1024 * 1024, "16 ms and 16 MB");
+    assert(c.at_once >= 1 && c.at_once <= 4, "up to four at once");
+    c.timeout_ms = 100;
+    c.max_memory = 32 * 1024 * 1024;
+    var e: KiranScriptEngine;
+    begin(&e, &c);
+    var has: *KiranScriptConfig = kiran_script_engine_config(&e);
+    assert(has.timeout_ms == 100 && has.max_memory == 32 * 1024 * 1024, "others");
+    kiran_script_engine_drop(&e);
+    c.timeout_ms = -1;
+    c.max_memory = 1 << 62;
+    c.at_once = 1000000;
+    begin(&e, &c);
+    has = kiran_script_engine_config(&e);
+    assert(has.timeout_ms == 3600000 && has.max_memory == 4294967296 && has.at_once == 64, "and none past all measure");
+    kiran_script_engine_drop(&e);
+    c.at_once = 0;
+    begin(&e, &c);
+    assert(kiran_script_engine_config(&e).at_once == 1, "one at least");
+    kiran_script_engine_drop(&e);
+}
+
+# Reads a script from JSON and writes it again: whether that is `want`, or what is wrong.
+fn script_again(text: cstring, want: cstring): i64 {
+    var s: KiranScript;
+    var t, v = kiran_script_from_json(&s, str_from(text), err);
+    if (t == Err) { return streq(why(), want); }
+    t, v = kiran_script_to_json(&s, default_alloc(), err);
+    kiran_script_drop(&s);
+    if (t == Err) { return 0; }
+    if (same(v, want) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+# The same for a message.
+fn message_again(text: cstring, want: cstring): i64 {
+    var m: KiranScriptMessage;
+    var t, v = kiran_script_message_from_json(&m, str_from(text), err);
+    if (t == Err) {
+        if (streq(why(), want) == 1) { return 1; }
+        println(why());
+        return 0;
+    }
+    t, v = kiran_script_message_to_json(&m, default_alloc(), err);
+    kiran_script_message_drop(&m);
+    if (t == Err) { return 0; }
+    if (same(v, want) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+# And for the settings.
+fn config_again(text: cstring, want: cstring): i64 {
+    var c: KiranScriptConfig;
+    var t, v = kiran_script_config_from_json(&c, str_from(text), err);
+    if (t == Err) { return streq(why(), want); }
+    t, v = kiran_script_config_to_json(&c, default_alloc(), err);
+    if (t == Err) { return 0; }
+    return same(v, want);
+}
+const GAME = "{\"source\":\"game.wasm\",\"enabled\":true,\"state\":\"{\\\"level\\\": 5}\"}";
+const HEAL = "{\"sender\":1,\"target\":2,\"kind\":\"heal\",\"payload\":\"{}\"}";
+# rust src/script.rs: script_serde_roundtrip
+fn test_json() {
+    test_group("JSON");
+    assert(script_again(GAME, GAME) == 1, "a script, as in 1.1.0");
+    assert(script_again("{\"enabled\":false,\"source\":\"a\",\"more\":[1,2]}",
+        "{\"source\":\"a\",\"enabled\":false,\"state\":\"\"}") == 1, "its state may be missing");
+    assert(script_again("{\"source\":\"a\"}", "enabled has to be there") == 1, "but not whether it is on");
+    assert(script_again("{\"source\":\"a\",\"enabled\":1}", "enabled has to be true or false") == 1, "or a number");
+    assert(script_again("{\"source\":7,\"enabled\":true}", "source has to be a text") == 1, "nor a source of 7");
+    assert(script_again("{\"enabled\":true}", "source has to be there") == 1, "nor none");
+    assert(script_again("[]", "a script has to be a table") == 1, "nor a list");
+    assert(message_again(HEAL, HEAL) == 1, "a message");
+    assert(message_again("{\"kind\":\"test\",\"payload\":\"{}\"}",
+        "{\"sender\":null,\"target\":null,\"kind\":\"test\",\"payload\":\"{}\"}") == 1, "from nobody");
+    assert(message_again("{\"kind\":\"on\",\"payload\":\"\",\"target\":\"lamp\"}",
+        "{\"sender\":null,\"target\":\"lamp\",\"kind\":\"on\",\"payload\":\"\"}") == 1, "for all lamps");
+    assert(message_again("{\"kind\":\"on\",\"payload\":\"\",\"target\":1.5}",
+        "target has to be an entity or a name") == 1,
+      "for no half");
+    assert(message_again("{\"kind\":\"on\"}", "payload has to be there") == 1, "without a payload");
+    assert(config_again("{\"timeout_ms\":16,\"max_memory\":16777216,\"at_once\":3}",
+        "{\"timeout_ms\":16,\"max_memory\":16777216,\"at_once\":3}") == 1, "the settings");
+    assert(config_again("{\"timeout_ms\":16}", "max_memory has to be there") == 1, "or not all of them");
+    assert(config_again("{\"timeout_ms\":-1,\"max_memory\":1}", "timeout_ms has to be a whole number, 0 or more") == 1,
+      "or no time");
+    var right = 1;
+    for (var n = 0; n < 6; n += 1) {
+        fl_fail_after(n);
+        var s: KiranScript;
+        var t, v = kiran_script_from_json(&s, str_from(GAME), err);
+        var m: KiranScriptMessage;
+        if (t == Ok) { kiran_script_drop(&s); } else { right = right & (s.source == 0 && s.state == 0); }
+        fl_fail_after(n);
+        t, v = kiran_script_message_from_json(&m, str_from(HEAL), err);
+        if (t == Ok) { kiran_script_message_drop(&m); } else { right = right & (m.kind == 0); }
+        fl_fail_after(-1);
+    }
+    assert(right == 1, "without memory nothing is left");
+}
+
+# rust src/script.rs: run_scripts_delivers_messages
+fn test_without() {
+    test_group("without a module");
+    anew();
+    var e = made("test.wasm", "initial");
+    assert(tell(e, "update", "new_state") == 1 && frame() == 1, "a message for a module that isn't there");
+    assert_streq(state_of(e), "new_state", "is its new state");
+    assert(kiran_script_exec_count(eng()) == 1 && frame() == 0, "once");
+    tell(KIRAN_ENTITY_NONE, "broadcast", "data");
+    assert(frame() == 0, "one for nobody");
+    assert_streq(state_of(e), "new_state", "is for nobody");
+    tell(kiran_entity(999, 0), "update", "data");
+    assert(frame() == 0, "and so is one for somebody who isn't there");
+    var t, v = kiran_despawn(world, e, err);
+    var again = made("test.wasm", "initial");
+    tell(e, "update", "old");
+    tell(again, "update", "recycled_data");
+    assert(frame() == 1, "whoever has the place of one that is gone");
+    assert_streq(state_of(again), "recycled_data", "is told what is for them");
+    var off = made("test.wasm", "original");
+    kiran_script_disable(kiran_get<KiranScript>(world, off));
+    tell(off, "update", "should_not_apply");
+    assert(frame() == 0, "one that is off isn't told");
+    assert_streq(state_of(off), "original", "anything");
+    tell(again, "update", "first");
+    tell(again, "update", "second");
+    tell(again, "update", "third");
+    assert(frame() == 3, "three messages");
+    assert_streq(state_of(again), "third", "the last one counts");
+    var lua = made("game.lua", "lua_init");
+    var other = made("game.wat", "wat_init");
+    tell(other, "tick", "wat_data");
+    tell(lua, "tick", "lua_data");
+    assert(frame() == 2, "two scripts");
+    assert_streq(state_of(lua), "lua_data", "one that is no module");
+    assert_streq(state_of(other), "wat_data", "and one as text");
+    var ten: i64[10];
+    for (var i = 0; i < 10; i += 1) {
+        ten[i] = made("s.lua", "");
+        var text: u8[8];
+        memcpy(&text, "data_0", 7);
+        text[5] = 48 + i;
+        tell(ten[i], "tick", &text);
+    }
+    assert(frame() == 10 && kiran_script_exec_count(eng()) == 10, "ten");
+    var right = 1;
+    for (var i = 0; i < 10; i += 1) { right = right & (load8(state_of(ten[i]) + 5) == 48 + i); }
+    assert(right == 1, "each its own");
+}
+
+# By name, and without an engine.
+fn test_names() {
+    test_group("by name");
+    anew();
+    var many: i64[3];
+    for (var i = 0; i < 3; i += 1) {
+        many[i] = made("lamp.lua", "off");
+        var called: cstring = "lamp";
+        if (i == 1) { called = "door"; }
+        var n = KiranName { _kiran_text_copy(str_from(called)) };
+        kiran_set(world, many[i], &n, err);
+    }
+    var m: KiranScriptMessage;
+    tell(many[0], "switch", "dim");
+    say(&m, "switch", "on");
+    kiran_script_message_to_name(&m, str_from("lamp"));
+    kiran_script_send(eng(), &m);
+    tell(many[2], "switch", "bright");
+    assert(frame() == 4, "a message for all lamps");
+    assert_streq(state_of(many[0]), "on", "reaches the first");
+    assert_streq(state_of(many[1]), "off", "and no door");
+    assert_streq(state_of(many[2]), "bright", "and the second, before what came later");
+    say(&m, "switch", "on");
+    kiran_script_message_to_name(&m, str_from("cat"));
+    kiran_script_send(eng(), &m);
+    assert(frame() == 0, "nobody is called cat");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_scripts_run(w, err);
+    assert(t == Ok && v == 0, "a world without scripts");
+    t, v = kiran_script_tell(w, 0, str_from("a"), str_from("b"), err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "tells nobody");
+    kiran_world_free(w);
+    for (var i = 0; i < 1024; i += 1) { tell(many[0], "a", "b"); }
+    assert(tell(many[0], "a", "b") == 0, "and here too many wait");
+    assert_streq(why(), "too many messages wait for scripts, or there is no memory for one more", "which is said");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    test_scripts();
+    test_messages();
+    test_lists();
+    test_config();
+    test_json();
+    test_without();
+    test_names();
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), before, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

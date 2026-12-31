@@ -1,0 +1,84 @@
+# scripts.bcyr — what scripts cost, as 1.1.0 measures it, and modules that really run: one that is waited for, sixteen
+# for as many entities, and a frame of a game while they run beside it.
+# rust benches/engine.rs: script/send_100_messages, script/run_10_scripted_entities
+
+include "tests/scripts/modules.cyr"
+
+var ten: i64[10];
+var many: i64[16];
+var text = 0;                                              # an answer with one of each command
+
+# A hundred messages in, and out again.
+fn send() {
+    var m: KiranScriptMessage;
+    for (var i = 0; i < 100; i += 1) {
+        if (kiran_script_message_init(&m, str_from("update"), str_from("42")) == 1) { kiran_script_send(eng(), &m); }
+    }
+    return kiran_script_drain_inbox(eng());
+}
+# Ten entities whose modules aren't there are told something.
+fn run_ten() {
+    for (var i = 0; i < 10; i += 1) { tell(ten[i], "tick", "{}"); }
+    return frame();
+}
+# An answer is read.
+fn read() {
+    var a: KiranScriptAnswer;
+    var t, v = _kiran_answer_from(&a, text, err);
+    return _kiran_answer_drop(&a);
+}
+# One module, from the message to its effect.
+fn one() {
+    tell(many[0], "tick", "");
+    return frame();
+}
+# Sixteen.
+fn sixteen() {
+    for (var i = 0; i < 16; i += 1) { tell(many[i], "tick", ""); }
+    return frame();
+}
+# A frame while scripts run beside it, each of them told something again as soon as it is over.
+fn beside() {
+    for (var i = 0; i < 16; i += 1) {
+        var s: *KiranScript = kiran_get<KiranScript>(world, many[i]);
+        if (s.run == 0 && s.left != eng().look) { tell(many[i], "tick", ""); }
+    }
+    return frame();
+}
+
+# Measures `what`, `rounds` times `times` calls.
+fn measure(name: cstring, what, rounds, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, rounds);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    begin("bench");
+    anew(true, 0);
+    text = str_from("{\"state\":\"open\",\"messages\":[{\"target\":\"lamp\",\"kind\":\"on\"}],\"commands\":["
+      + "{\"do\":\"move\","
+      + "\"by\":[0,1,0]},{\"do\":\"turn\",\"by\":[0,1,0,90]},{\"do\":\"animate\",\"what\":\"open\"}]}");
+    for (var i = 0; i < 10; i += 1) { ten[i] = made("s.wasm", ""); }
+    measure("script/send_100_messages", &send, 20, 50);
+    measure("script/run_10_scripted_entities", &run_ten, 20, 10);
+    measure("script/read_an_answer", &read, 20, 100);
+    if (can() == 1) {
+        var module = counts("counts.wat");
+        for (var i = 0; i < 16; i += 1) { many[i] = made(module, "0"); }
+        measure("script/one_module", &one, 20, 1);
+        measure("script/16_modules_4_at_once", &sixteen, 10, 1);
+        kiran_scripts_wait(eng(), false);
+        measure("script/a_frame_beside_16_modules", &beside, 20, 1000);
+        kiran_scripts_wait(eng(), true);
+        frame();
+        xunlink(module);
+    }
+    kiran_world_free(world);
+    return xrmdir(top) != 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

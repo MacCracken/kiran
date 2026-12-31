@@ -26,12 +26,10 @@ Milestones M6 to M11 of the [port plan](kiran-port-plan.md#6-milestones-and-phas
 the way there:
 
 - [x] **3D body rotation** — impetus exposed rotation about the z axis only. Phase 6.2 (2026-12-29).
-- [ ] **WASM sandbox** — kavach 1.0.1, its last Rust release, requires wasmtime 42, which has
-      open security advisories and gets no more fixes. The port uses kavach's Cyrius version, which starts
-      the `wasmtime` program in a sandbox, on Linux (the plan's D8). Phase 9.2.
-- [ ] **Script input and output** — a module could not receive the message or state it is run
-      for, nor return a new state, and its memory was not limited. By D8 memory is limited now and
-      output captured. Phase 9.2 sees what is still missing, and that goes into 2.0.x.
+- [x] **WASM sandbox** — kavach 1.0.1, its last Rust release, required wasmtime 42, which has open security advisories
+      and gets no more fixes. kavach 3.14 starts whatever `wasmtime` is installed, on Linux. Phase 9.2 (2026-12-30).
+- [x] **Script input and output** — a module could not receive the message or state it is run for, nor return a new
+      state, and its memory was not limited. Phase 9.2 (2026-12-30, [ADR 023](../adr/023-scripts-that-answer.md)).
 
 salai and joshua wait for 2.0.0. The maintainer plans both after it, in their own repositories.
 
@@ -113,6 +111,12 @@ never stopped.
       and a scheduler. It uses the loop of 2.1.0.
 - [ ] **API catalog** — a generated, searchable list of functions with signature,
       description and example, for coding agents that write games.
+- [ ] **More for scripts** — a move that takes some time, so that a door swings; a message when a level begins, when
+      somebody touches the entity or comes near, and after some seconds, without a line in the game for each; and scripts
+      on Windows, with a `wasmtime` that comes with the game. The last two wait for kavach (L60 of the port plan). What
+      there is, is in [ADR 023](../adr/023-scripts-that-answer.md).
+- [ ] **The check looks for all files** — `kiran check` tells of a script that isn't there. A model, a picture, a sound and a
+      film can be misspelled as well.
 - [ ] **Prefab overrides** — an entity can't take a light, tags or a surface of its prefab
       away. Its place, turn and size it can set to anything since the port's phase 4.2.
 

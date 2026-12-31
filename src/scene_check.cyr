@@ -237,3 +237,38 @@ fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
     if (c.bad == 1) { return _kiran_fail_memory(err); }
     return Ok(c.out);
 }
+
+# Looks for the script of c.d, if it says itself that it has one.
+fn _kiran_check_script(c: *KiranSceneCheck): i64 {
+    var k = KIRAN_SCENE_SCRIPT - _KIRAN_SCENE_WORD;
+    if (c.d.words[k] == 0 || (c.d.lent >> k & 1) == 1) { return 0; }
+    var path: Str = _kiran_word_text(_kiran_word_def(c.d.words[k]), 0);
+    var why: KiranError;
+    var t, v = kiran_asset_path_check(path, &why);
+    if (t == Err) {
+        var text: cstring = kiran_error_text(&why);
+        return _kiran_check_text(c, "script.source: ", str_from_a(c.a, text));
+    }
+    var own: Str = _kiran_text_copy(path);
+    if (own == 0) { c.bad = 1; } elif (_kiran_is_file(_kiran_text_c(own)) != 1) {
+        _kiran_check_text(c, "there is no such script: ", path);
+    }
+    return _kiran_text_free(own);
+}
+# Lists which files of a scene aren't there, seen from the working directory, as kiran_scene_check does for what is
+# wrong in the scene itself: `entity 'door': there is no such script: scripts/dor.wasm`. So far it looks for scripts.
+fn kiran_scene_check_files(s: *KiranSceneDef, a, err: *KiranError): Result {
+    var c = KiranSceneCheck { a, vec_new_a(a), _kiran_entity_def(0), 1, 0 };
+    if (c.out == 0) { return _kiran_fail_memory(err); }
+    for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.prefabs, i));
+        _kiran_check_script(&c);
+    }
+    c.prefab = 0;
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.entities, i));
+        _kiran_check_script(&c);
+    }
+    if (c.bad == 1) { return _kiran_fail_memory(err); }
+    return Ok(c.out);
+}

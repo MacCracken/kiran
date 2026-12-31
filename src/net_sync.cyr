@@ -392,7 +392,7 @@ fn kiran_net_interpolation_turn(i: *KiranNetInterpolation, out: *HQuatf): i64 {
         _kiran_sum_products_clear(&s);
         _kiran_smooth_mix(&s, _kiran_smooth_part(i), from[k], sign * to[k]);
         var one: *KiranWide = _kiran_wide_at(&sums, k);
-        _kiran_smooth_wide(one, &s);
+        _kiran_wide_of_products(one, &s);
         _kiran_wide_mul(&square, one, one);
         _kiran_wide_add(&length, &length, &square);
     }
@@ -405,15 +405,6 @@ fn kiran_net_interpolation_turn(i: *KiranNetInterpolation, out: *HQuatf): i64 {
         q[k] = _kiran_wide_f32(one);
     }
     return 0;
-}
-# A sum of products to 72 digits, which takes it apart.
-fn _kiran_smooth_wide(r: *KiranWide, s: *KiranSumProducts): i64 {
-    var x: f32[3];
-    for (var k = 0; k < 3; k += 1) {
-        x[k] = _kiran_sum_products_f32(s);
-        _kiran_sum_products_add(s, x[k], -1.0);
-    }
-    return _kiran_wide_sum_of(r, f32_to(x[0]), f32_to(x[1]) + f32_to(x[2]));
 }
 
 # Sends everybody with a KiranNetInterpolation to where a snapshot says, smoothly: kiran_interpolation_step brings

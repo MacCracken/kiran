@@ -258,9 +258,9 @@ fn kiran_tagged_message_to_json(m: *KiranTaggedMessage, al, err: *KiranError): R
     var bad = str_builder_add_cstr_a(al, sb, "{\"message\":") | _kiran_net_put(al, sb, p);
     var at, n = _kiran_doc_word(KIRAN_RELIABILITY_NAMES, m.reliability);
     var word = Str { at, n };
-    bad = bad | _kiran_net_put_text(al, sb, ",\"reliability\":", &word);
-    bad = bad | _kiran_net_put_whole(al, sb, ",\"sequence\":", m.sequence) | str_builder_putc_a(al, sb, 125);
-    return _kiran_net_text(al, sb, bad, err);
+    bad = bad | _kiran_doc_put_text(al, sb, ",\"reliability\":", &word);
+    bad = bad | _kiran_doc_put_whole(al, sb, ",\"sequence\":", m.sequence) | str_builder_putc_a(al, sb, 125);
+    return _kiran_doc_end(al, sb, bad, err);
 }
 # And back, as strictly as kiran_net_message_from_json.
 fn kiran_tagged_message_from_json(m: *KiranTaggedMessage, text: Str, err: *KiranError): Result {
@@ -276,13 +276,13 @@ fn kiran_tagged_message_from_json(m: *KiranTaggedMessage, text: Str, err: *Kiran
 # See kiran_tagged_message_from_json. `al` is an arena.
 fn _kiran_tagged_read(m: *KiranTaggedMessage, al, text: Str, err: *KiranError): Result {
     var d: KiranDoc;
-    var v = _kiran_net_open(&d, text, al, err)?;
-    _kiran_net_table(&d, v, "this")?;
-    m.sequence = _kiran_net_whole(&d, v, "sequence")?;
-    var word = _kiran_net_value(&d, v, "reliability")?;
+    var v = _kiran_doc_open(&d, text, al, _KIRAN_NET_VALUES, err)?;
+    _kiran_doc_need_table(&d, v, "this")?;
+    m.sequence = _kiran_doc_need_whole(&d, v, "sequence")?;
+    var word = _kiran_doc_need(&d, v, "reliability")?;
     if (bayan_json_v_is_str(word) == false) { return _kiran_doc_wrong(&d, "reliability", "a text"); }
     m.reliability = _kiran_doc_choice(&d, v, "reliability", KIRAN_RELIABILITY_NAMES, -1)?;
-    var body = _kiran_net_value(&d, v, "message")?;
+    var body = _kiran_doc_need(&d, v, "message")?;
     var p = m;
     return _kiran_net_read(&d, body, p);
 }

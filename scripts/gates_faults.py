@@ -89,6 +89,8 @@ FAULTS = [
     ("hygiene", "a module of 3D that what floats does not get", [("tests/fluid_bodies_3d/test.cyml", '    "../../src/motion_3d.cyr",\n', "")], "tests/fluid_bodies_3d/test.cyml and [lib.physics-3d lib.fluids lib.fluid-bodies] name other modules"),
     ("hygiene", "a module of what is seen that its tests do not get", [("tests/models/test.cyml", '    "../../src/stage.cyr",\n', "")], "tests/models/test.cyml and [lib.models] name other modules"),
     ("hygiene", "a module of the network that its tests do not get", [("tests/net/test.cyml", '    "../../src/net_line.cyr",\n', "")], "tests/net/test.cyml and [lib.net] name other modules"),
+    ("dist", "a script whose answer is lost", [(f, "    return _kiran_answer_apply(w, e, r.entity, s, _kiran_run_answer(r));\n", "    return 0;\n") for f in ("src/script_run.cyr", "dist/kiran-script.cyr")], "consumer_script.cyr goes wrong"),
+    ("elf", "scripts that can have all the memory there is", [("src/script_run.cyr", "    SandboxPolicy_set_memory_limit_mb(rights, (r.memory + 1048575) / 1048576);\n", "    SandboxPolicy_set_memory_limit_mb(rights, 4096);\n")], "scripts-modules on elf"),
     ("dist", "two machines that don't hear each other's losses", [(f, "        if (one.tries > 0 && again == 0 && _kiran_peer_lost(p, one.packet, one.sent, one.tries, now) == 0) { continue; }\n", "        if (one.tries > 0) { continue; }\n") for f in ("src/net_line.cyr", "dist/kiran-net.cyr")], "consumer_net.cyr goes wrong"),
     ("dist", "a bundle that is not current", [("src/error.cyr", "# Fails because an allocation was refused.", "# Fails since an allocation was refused.")], "dist/ is not current"),
     ("dist", "a bundle that says something else", [(f, '"there is no such entity: "', '"no such entity: "') for f in ("src/error.cyr", "dist/kiran.cyr")], "goes wrong"),
@@ -157,6 +159,8 @@ QUICK = [("tests/text.fcyr", "ROUNDS = 20000", "ROUNDS = 200"), ("tests/scene.fc
          ("tests/assets.fcyr", "FOLDERS = 600", "FOLDERS = 60"),
          ("tests/models/models.fcyr", "ROUNDS = 6000", "ROUNDS = 800"),
          ("tests/images/filters.fcyr", "ROUNDS = 1200", "ROUNDS = 200"),
+         ("tests/scripts/answers.fcyr", "ROUNDS = 9000", "ROUNDS = 600"),
+         ("tests/scripts/beside.fcyr", "ROUNDS = 500", "ROUNDS = 60"),
          ("scripts/gates.sh", "python3 scripts/oracle/cross.py ||", "python3 scripts/oracle/cross.py 3 ||"),
          ("scripts/gates.sh", "\"$OUT/$p.exe\" > \"$OUT/truth-$p.log\"", "\"$OUT/$p.exe\" 40 > \"$OUT/truth-$p.log\"")]
 

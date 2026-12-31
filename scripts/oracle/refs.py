@@ -757,6 +757,14 @@ def _(*a):
     return [alpha, int(alpha == 1)] + [p + (q - p) * alpha for p, q in zip(start, end)]
 
 
+@ref("turn.further", "the port: a turn, turned further by another one, and as long as 1", "8f", "4f")
+def _(*a):
+    (x, y, z, w), (p, q, r, s) = a[:4], a[4:]
+    out = [s * x + p * w + q * z - r * y, s * y - p * z + q * w + r * x, s * z + p * y - q * x + r * w, s * w - p * x - q * y - r * z]
+    length = dot(out, out)
+    return [v / sqrt(length) for v in out] if length else [x, y, z, w]
+
+
 @ref("net.turn", "the port: a turn on the way to another one, after each step", "8ff*", "4f")
 def _(*a):
     """Mixed as places are, the shorter way round, and as long as 1. One that is there, or was the same, is as it was given."""

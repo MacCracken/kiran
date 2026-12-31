@@ -1,7 +1,7 @@
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
 # machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
-# and whether other machines see it. Each is a table with a few texts and numbers, but for the filters, which are a
-# list, and `shared`, which is true or false.
+# whether other machines see it; and its script. Each is a table with a few texts and numbers, but for the filters,
+# which are a list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -37,12 +37,14 @@ enum KiranScenePart {
     KIRAN_SCENE_FILTERS = 14;
     # Whether it is `shared` with the other machines of a game.
     KIRAN_SCENE_SHARED = 15;
+    # Its `script`.
+    KIRAN_SCENE_SCRIPT = 16;
 }
 
-const _KIRAN_SCENE_PARTS = 16;
+const _KIRAN_SCENE_PARTS = 17;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 14;
+const _KIRAN_SCENE_WORDS = 15;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -75,6 +77,7 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_GRADING => { return "grading"; }
         KIRAN_SCENE_FILTERS => { return "filters"; }
         KIRAN_SCENE_SHARED => { return "shared"; }
+        KIRAN_SCENE_SCRIPT => { return "script"; }
         _ => { }
     }
     return "machine";
@@ -103,6 +106,7 @@ fn _kiran_word_keys(part): cstring {
         }
         KIRAN_SCENE_FILTERS => { return ""; }
         KIRAN_SCENE_SHARED => { return ""; }
+        KIRAN_SCENE_SCRIPT => { return "source! state enabled=1?"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -261,6 +265,7 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_PICTURE => { return _kiran_word_any(); }
         KIRAN_SCENE_LIGHT => { return _KIRAN_LIGHT_OF; }
         KIRAN_SCENE_FILM => { return _kiran_word_any(); }
+        KIRAN_SCENE_SCRIPT => { return _kiran_word_any(); }
         _ => { }
     }
     return "";

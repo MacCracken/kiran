@@ -1,0 +1,484 @@
+# script.cyr — scripts: WebAssembly modules that say what an entity does when something happens to it. Here is who has
+# one, what it is told, and the lists in which messages wait. What it may answer is in script_answer.cyr, and
+# script_run.cyr lets it run.
+#
+#     kiran_scripts_start(world, _kiran_as<KiranScriptConfig>(0), &err)?;       # before any level is loaded
+#     ...
+#     kiran_script_tell(world, door, str_from("use"), str_from(""), &err)?;      # something happens
+#     kiran_scripts_run(world, &err)?;                                          # once in a frame
+#
+#     script = { source = "scripts/door.wasm", state = "closed" }               # in a level
+
+# How many messages wait at the most, each way.
+const _KIRAN_SCRIPT_LIST = 1024;
+
+# ── who has one ────────────────────
+
+# The script of an entity: the file `source`, a module as .wasm or as .wat, what it has to remember until the next
+# time, in its own words, and whether it is told anything. The texts are its own, copied into memory of
+# fl_allocator(). `run` is the KiranScriptRun of it that isn't over yet, and `left` the last look in which a message
+# for it had to wait.
+# rust src/script.rs: Script
+struct KiranScript { source: Str; state: Str; enabled: bool; run; left; }
+
+# Gives its texts back, of one that no world has taken.
+fn kiran_script_drop(s: *KiranScript): i64 {
+    _kiran_text_free(s.source);
+    return _kiran_text_free(s.state);
+}
+# A component.
+impl KiranComponent for KiranScript {
+    # Its name.
+    fn component_name(self): cstring { return "KiranScript"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_script_drop; }
+}
+
+# The script in this file, which is on and has nothing to remember. Returns 1, or 0 without memory.
+# rust src/script.rs: Script::new
+#must_use
+fn kiran_script_init(s: *KiranScript, source: Str): i64 {
+    s.enabled = true;
+    s.run = 0;
+    s.left = 0;
+    s.source = _kiran_text_copy(source);
+    s.state = _kiran_text_copy(str_from(""));
+    if (s.source != 0 && s.state != 0) { return 1; }
+    kiran_script_drop(s);
+    s.source = _kiran_as<Str>(0);
+    s.state = _kiran_as<Str>(0);
+    return 0;
+}
+# Turns it off: it is told nothing. Set `enabled` to turn it on again.
+# rust src/script.rs: Script::disabled
+fn kiran_script_disable(s: *KiranScript): i64 {
+    s.enabled = false;
+    return 0;
+}
+# Gives it something else to remember. Returns 1, or 0 without memory, and then it has what it had.
+# rust src/script.rs: Script::with_state
+fn kiran_script_set_state(s: *KiranScript, state: Str): i64 {
+    var own: Str = _kiran_text_copy(state);
+    if (own == 0) { return 0; }
+    _kiran_text_free(s.state);
+    s.state = own;
+    return 1;
+}
+
+# ── messages ────────────────────
+
+# What a script or a game says: what happens, `kind`, and more about it, `payload`, both in their own words. `sender`
+# and `target` are entities, or KIRAN_ENTITY_NONE. `name` is for all who are called so, in the place of a `target`, or
+# 0.
+# rust src/script.rs: ScriptMessage
+struct KiranScriptMessage { sender; target; kind: Str; payload: Str; name: Str; }
+
+# Gives its texts back, of one that no list has taken.
+fn kiran_script_message_drop(m: *KiranScriptMessage): i64 {
+    _kiran_text_free(m.kind);
+    _kiran_text_free(m.payload);
+    _kiran_text_free(m.name);
+    return memset(m, 0, sizeof(KiranScriptMessage));
+}
+# One from nobody and for nobody yet. Returns 1, or 0 without memory.
+# rust src/script.rs: ScriptMessage::new
+#must_use
+fn kiran_script_message_init(m: *KiranScriptMessage, kind: Str, payload: Str): i64 {
+    memset(m, 0, sizeof(KiranScriptMessage));
+    m.sender = KIRAN_ENTITY_NONE;
+    m.target = KIRAN_ENTITY_NONE;
+    m.kind = _kiran_text_copy(kind);
+    m.payload = _kiran_text_copy(payload);
+    if (m.kind != 0 && m.payload != 0) { return 1; }
+    kiran_script_message_drop(m);
+    return 0;
+}
+# Says from whom it is, and for whom.
+# rust src/script.rs: ScriptMessage::from_entity
+fn kiran_script_message_from(m: *KiranScriptMessage, entity): i64 {
+    m.sender = entity;
+    return 0;
+}
+# rust src/script.rs: ScriptMessage::to_entity
+fn kiran_script_message_to(m: *KiranScriptMessage, entity): i64 {
+    m.target = entity;
+    return 0;
+}
+# Lets it be for all who are called so. Returns 1, or 0 without memory.
+fn kiran_script_message_to_name(m: *KiranScriptMessage, name: Str): i64 {
+    var own: Str = _kiran_text_copy(name);
+    if (own == 0) { return 0; }
+    _kiran_text_free(m.name);
+    m.name = own;
+    return 1;
+}
+
+# Messages one after the other: `count` of them at `at`, with room for `room`.
+struct KiranScriptList { at; count; room; }
+# Message i of a list.
+#must_use
+#inline
+fn _kiran_script_at(l: *KiranScriptList, i): *KiranScriptMessage { return l.at + i * sizeof(KiranScriptMessage); }
+# Gives back what is in it. The list stays for the next ones.
+fn _kiran_script_list_clear(l: *KiranScriptList): i64 {
+    for (var i = 0; i < l.count; i += 1) { kiran_script_message_drop(_kiran_script_at(l, i)); }
+    l.count = 0;
+    return 0;
+}
+# Gives all of it back.
+fn _kiran_script_list_drop(l: *KiranScriptList): i64 {
+    _kiran_script_list_clear(l);
+    if (l.at != 0) { fl_free(l.at); }
+    return memset(l, 0, sizeof(KiranScriptList));
+}
+# Puts a message, which the list takes over, behind the others. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_script_list_add(l: *KiranScriptList, m: *KiranScriptMessage): i64 {
+    var size = sizeof(KiranScriptMessage);
+    if (l.count == l.room) {
+        var p = _kiran_grown(l.at, l.count * size, l.room * size, 8 * size);
+        if (p == 0) { return 0; }
+        l.at = p;
+        l.room = l.room * 2 + 8 * (l.room == 0);
+    }
+    *_kiran_script_at(l, l.count) = *m;
+    l.count = l.count + 1;
+    return 1;
+}
+# Lets the list `to` have what is in `from`, in place of what it had. Returns how many there are.
+fn _kiran_script_list_move(from: *KiranScriptList, to: *KiranScriptList): i64 {
+    _kiran_script_list_clear(to);
+    var had: KiranScriptList;
+    had = *to;
+    *to = *from;
+    *from = had;
+    return to.count;
+}
+
+# ── the engine ────────────────────
+
+# What a script can have. `timeout_ms` is for how long it works, but not by the clock: each millisecond is a million
+# steps of the module, so that a script does the same on a slow machine. `max_memory` is in bytes, and `at_once` how
+# many scripts run side by side.
+# rust src/script.rs: ScriptConfig
+struct KiranScriptConfig { timeout_ms; max_memory; at_once; }
+
+# 16 ms, 16 MB, and four at once, or as many as there are cores without the game's own.
+# rust src/script.rs: ScriptConfig::default
+fn kiran_script_config_init(c: *KiranScriptConfig): i64 {
+    c.timeout_ms = 16;
+    c.max_memory = 16777216;
+    c.at_once = kiran_cores() - 1;
+    if (c.at_once > 4) { c.at_once = 4; }
+    if (c.at_once < 1) { c.at_once = 1; }
+    return 0;
+}
+
+# Keeps the settings to what makes sense: an hour, 4 GB, which is all that a module can have, and 64 at once.
+fn _kiran_script_config_keep(c: *KiranScriptConfig): i64 {
+    if (c.timeout_ms < 0 || c.timeout_ms > 3600000) { c.timeout_ms = 3600000; }
+    if (c.max_memory < 0 || c.max_memory > 4294967296) { c.max_memory = 4294967296; }
+    if (c.at_once < 1 || c.at_once > 64) { c.at_once = 1 + 63 * (c.at_once > 64); }
+    return 0;
+}
+
+# The lists of an engine: messages for scripts, what was taken out of that by hand, what scripts say to the game, and
+# what was taken out of that; and messages that scripts have sent to each other in this frame, for the next one.
+enum _KiranScriptLists {
+    _KIRAN_SCRIPT_IN = 0; _KIRAN_SCRIPT_READ = 1; _KIRAN_SCRIPT_OUT = 2; _KIRAN_SCRIPT_SENT = 3; _KIRAN_SCRIPT_NEXT = 4;
+}
+const _KIRAN_SCRIPT_LISTS = 5;
+
+# How many commands there are: see KiranScriptDo.
+const _KIRAN_SCRIPT_COMMANDS = 6;
+
+# Runs scripts. A resource of the world. `count` is how many have run in this frame, and `look` numbers the times that
+# all messages are gone through. `jobs` are the threads that wait for them, made with the first one, `runs` a vec of
+# those that run, in the order in which they were asked, and `bell` rings for each that is over. With `waits` a frame
+# waits for its scripts. `hands` do what the commands say, and `told` has a bit for each command that nobody can do,
+# once that was said.
+# rust src/script.rs: ScriptEngine
+struct KiranScriptEngine {
+    config: KiranScriptConfig; lists: i64[15]; count; look; jobs: KiranJobs; runs; bell; waits: bool;
+    hands: i64[_KIRAN_SCRIPT_COMMANDS]; told; ready;
+}
+# A resource.
+impl KiranComponent for KiranScriptEngine {
+    # Its name.
+    fn component_name(self): cstring { return "KiranScriptEngine"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_script_engine_drop; }
+}
+# One of its lists.
+#must_use
+#inline
+fn _kiran_script_list(e: *KiranScriptEngine, which): *KiranScriptList {
+    var p = e;
+    return p + offsetof(KiranScriptEngine, lists) + which * sizeof(KiranScriptList);
+}
+# Its threads.
+#inline
+fn _kiran_script_jobs(e: *KiranScriptEngine): *KiranJobs {
+    var p = e;
+    return p + offsetof(KiranScriptEngine, jobs);
+}
+
+# One with these settings, or the usual ones for 0. Returns 1, or 0 without memory.
+# rust src/script.rs: ScriptEngine::new, ScriptEngine::default
+#must_use
+fn kiran_script_engine_init(e: *KiranScriptEngine, config: *KiranScriptConfig): i64 {
+    memset(e, 0, sizeof(KiranScriptEngine));
+    if (config == 0) {
+        var usual: KiranScriptConfig;
+        kiran_script_config_init(&usual);
+        e.config = usual;
+    } else { e.config = *config; }
+    _kiran_script_config_keep(kiran_script_engine_config(e));
+    e.runs = vec_with_capacity_a(fl_allocator(), 0);
+    if (e.runs == 0) { return 0; }
+    e.ready = _kiran_script_ready();
+    _kiran_script_hands(e);
+    return 1;
+}
+# Gives all of it back, of one that no world has taken. It waits for scripts that run, for some seconds at the most.
+fn kiran_script_engine_drop(e: *KiranScriptEngine): i64 {
+    kiran_jobs_drop(_kiran_script_jobs(e));                # all are over then
+    if (e.runs != 0) {
+        for (var i = 0; i < vec_len(e.runs); i += 1) { _kiran_run_free(vec_get(e.runs, i)); }
+        vec_free_a(fl_allocator(), e.runs);
+    }
+    if (e.bell != 0) { chan_free(e.bell); }
+    for (var k = 0; k < _KIRAN_SCRIPT_LISTS; k += 1) { _kiran_script_list_drop(_kiran_script_list(e, k)); }
+    return memset(e, 0, sizeof(KiranScriptEngine));
+}
+# Its settings.
+# rust src/script.rs: ScriptEngine::config
+#must_use
+fn kiran_script_engine_config(e: *KiranScriptEngine): *KiranScriptConfig {
+    var p = e;
+    return p + offsetof(KiranScriptEngine, config);
+}
+# Lets kiran_scripts_run wait for all that it has begun: then a script's answer has its effect in the same frame, and
+# a game goes the same way every time. Each frame takes as long as its scripts do. For tests, and for recorded runs.
+fn kiran_scripts_wait(e: *KiranScriptEngine, yes: bool): i64 {
+    e.waits = yes;
+    return 0;
+}
+
+# Puts a message into a list, which takes it over in any case. Returns 1, or 0 when it is given back: when 1024 are
+# there, or without memory.
+fn _kiran_script_put(e: *KiranScriptEngine, which, m: *KiranScriptMessage, what: cstring): i64 {
+    var l: *KiranScriptList = _kiran_script_list(e, which);
+    if (l.count < _KIRAN_SCRIPT_LIST && _kiran_script_list_add(l, m) == 1) { return 1; }
+    _kiran_script_lost(m, what);
+    kiran_script_message_drop(m);
+    return 0;
+}
+# Tells of a message that goes no further.
+fn _kiran_script_lost(m: *KiranScriptMessage, what: cstring): i64 {
+    #ifdef KIRAN_LOGGING
+    var v: KiranEvent;
+    _kiran_event(&v, SK_WARN, "kiran::script", what);
+    _kiran_event_bytes(&v, "kind", str_data(m.kind), str_len(m.kind));
+    _kiran_event_end(&v);
+    #endif
+    return 0;
+}
+const _KIRAN_SCRIPT_TOO_MANY = "a message for a script is dropped: too many wait";
+# Lets a message wait for the script that it is for, until kiran_scripts_run. It is taken over in any case. Returns 1,
+# or 0 when 1024 wait already, or without memory. One without a target is for nobody.
+# rust src/script.rs: ScriptEngine::send
+fn kiran_script_send(e: *KiranScriptEngine, m: *KiranScriptMessage): i64 {
+    return _kiran_script_put(e, _KIRAN_SCRIPT_IN, m, _KIRAN_SCRIPT_TOO_MANY);
+}
+# The same for one that a script has for the game.
+# rust src/script.rs: ScriptEngine::push_outbox
+fn kiran_script_push_outbox(e: *KiranScriptEngine, m: *KiranScriptMessage): i64 {
+    return _kiran_script_put(e, _KIRAN_SCRIPT_OUT, m, "a message of a script is dropped: nobody reads them");
+}
+# Takes all that scripts have said to the game. What was taken before is given back. Returns how many there are now.
+# rust src/script.rs: ScriptEngine::drain_outbox
+fn kiran_script_drain_outbox(e: *KiranScriptEngine): i64 {
+    return _kiran_script_list_move(_kiran_script_list(e, _KIRAN_SCRIPT_OUT), _kiran_script_list(e, _KIRAN_SCRIPT_SENT));
+}
+# Number i of them, or 0 when there is none.
+#must_use
+fn kiran_script_outbox(e: *KiranScriptEngine, i): *KiranScriptMessage {
+    var l: *KiranScriptList = _kiran_script_list(e, _KIRAN_SCRIPT_SENT);
+    if (i < 0 || i >= l.count) { return _kiran_as<KiranScriptMessage>(0); }
+    return _kiran_script_at(l, i);
+}
+# Takes away all that waits for scripts, so that none of them is told. Returns how many there are now.
+# rust src/script.rs: ScriptEngine::drain_inbox
+fn kiran_script_drain_inbox(e: *KiranScriptEngine): i64 {
+    return _kiran_script_list_move(_kiran_script_list(e, _KIRAN_SCRIPT_IN), _kiran_script_list(e, _KIRAN_SCRIPT_READ));
+}
+# Number i of them, or 0 when there is none.
+#must_use
+fn kiran_script_inbox(e: *KiranScriptEngine, i): *KiranScriptMessage {
+    var l: *KiranScriptList = _kiran_script_list(e, _KIRAN_SCRIPT_READ);
+    if (i < 0 || i >= l.count) { return _kiran_as<KiranScriptMessage>(0); }
+    return _kiran_script_at(l, i);
+}
+
+# How many scripts have run in this frame: whose answers have had their effect.
+# rust src/script.rs: ScriptEngine::exec_count
+#must_use
+fn kiran_script_exec_count(e: *KiranScriptEngine): i64 { return e.count; }
+# Begins to count anew. kiran_scripts_run does it by itself.
+# rust src/script.rs: ScriptEngine::begin_frame
+fn kiran_script_begin_frame(e: *KiranScriptEngine): i64 {
+    e.count = 0;
+    return 0;
+}
+# Counts one more.
+# rust src/script.rs: ScriptEngine::record_exec
+fn kiran_script_record_exec(e: *KiranScriptEngine): i64 {
+    e.count = e.count + 1;
+    return e.count;
+}
+
+# Tells the script of an entity that something happens to it. `Err` without an engine, when too many messages wait, or
+# without memory.
+fn kiran_script_tell(w: *KiranWorld, entity, kind: Str, payload: Str, err: *KiranError): Result {
+    var e: *KiranScriptEngine = kiran_resource_mut<KiranScriptEngine>(w);
+    if (e == 0) { return _kiran_fail_resource(err, "KiranScriptEngine"); }
+    var m: KiranScriptMessage;
+    if (kiran_script_message_init(&m, kind, payload) == 0) { return _kiran_fail_memory(err); }
+    m.target = entity;
+    if (kiran_script_send(e, &m) == 1) { return Ok(0); }
+    return _kiran_fail(err, KIRAN_ERR_OTHER, "too many messages wait for scripts, or there is no memory for one more");
+}
+
+# ── JSON ────────────────────
+
+# A script as JSON: `Ok` with a Str in the memory of `al`.
+# rust src/script.rs: Script::json
+fn kiran_script_to_json(s: *KiranScript, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var on: cstring = ",\"enabled\":false";
+    if (s.enabled) { on = ",\"enabled\":true"; }
+    var bad = _kiran_doc_put_text(al, sb, "{\"source\":", s.source) | str_builder_add_cstr_a(al, sb, on);
+    bad = bad | _kiran_doc_put_text(al, sb, ",\"state\":", s.state) | str_builder_putc_a(al, sb, 125);
+    return _kiran_doc_end(al, sb, bad, err);
+}
+# And back. Its `state` may be missing. `Err` with what is wrong, or without memory; then `s` has nothing.
+fn kiran_script_from_json(s: *KiranScript, text: Str, err: *KiranError): Result {
+    memset(s, 0, sizeof(KiranScript));
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_script_read(s, al, text, err);
+    arena_free(allocator_state(al));
+    if (t == Ok) { return Ok(0); }
+    kiran_script_drop(s);
+    memset(s, 0, sizeof(KiranScript));
+    return Err(v);
+}
+# See kiran_script_from_json. `al` is an arena.
+fn _kiran_script_read(s: *KiranScript, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    var v = _kiran_doc_open(&d, text, al, 64, err)?;
+    _kiran_doc_need_table(&d, v, "a script")?;
+    var p = s;
+    _kiran_doc_need_text(&d, v, "source", 0, p + offsetof(KiranScript, source))?;
+    var on = _kiran_doc_need(&d, v, "enabled")?;
+    if (bayan_json_v_is_bool(on) == false) { return _kiran_doc_wrong(&d, "enabled", "true or false"); }
+    s.enabled = bayan_json_v_bool(on) == 1;
+    if (_kiran_doc_need_text(&d, v, "state", 1, p + offsetof(KiranScript, state))? == 1) { return Ok(0); }
+    s.state = _kiran_text_copy(str_from(""));
+    if (s.state == 0) { return _kiran_fail_memory(err); }
+    return Ok(0);
+}
+
+# Puts an entity, or null for none.
+fn _kiran_script_put_entity(al, sb, key: cstring, entity): i64 {
+    if (entity != KIRAN_ENTITY_NONE) { return _kiran_doc_put_whole(al, sb, key, entity); }
+    return str_builder_add_cstr_a(al, sb, key) | str_builder_add_cstr_a(al, sb, "null");
+}
+# A message as JSON. Its `target` is an entity, a name, or null.
+# rust src/script.rs: ScriptMessage::json
+fn kiran_script_message_to_json(m: *KiranScriptMessage, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = _kiran_script_put_entity(al, sb, "{\"sender\":", m.sender);
+    if (m.name != 0) { bad = bad | _kiran_doc_put_text(al, sb, ",\"target\":", m.name); }
+    else { bad = bad | _kiran_script_put_entity(al, sb, ",\"target\":", m.target); }
+    bad = bad | _kiran_doc_put_text(al, sb, ",\"kind\":", m.kind) | _kiran_doc_put_text(al, sb, ",\"payload\":",
+      m.payload);
+    return _kiran_doc_end(al, sb, bad | str_builder_putc_a(al, sb, 125), err);
+}
+# And back. `sender` and `target` may be missing, as in 1.1.0.
+fn kiran_script_message_from_json(m: *KiranScriptMessage, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var d: KiranDoc;
+    memset(m, 0, sizeof(KiranScriptMessage));
+    var t, v = _kiran_doc_open(&d, text, al, 64, err);
+    if (t == Ok) { t, v = _kiran_script_read_message(&d, v, m, 1); }
+    arena_free(allocator_state(al));
+    if (t == Ok) { return Ok(0); }
+    kiran_script_message_drop(m);
+    return Err(v);
+}
+# Reads the message v into m, which is all 0. With `strict` it has to say its payload, as in 1.1.0.
+fn _kiran_script_read_message(d: *KiranDoc, v, m: *KiranScriptMessage, strict): Result {
+    _kiran_doc_need_table(d, v, 0)?;
+    var p = m;
+    m.sender = KIRAN_ENTITY_NONE;
+    m.target = KIRAN_ENTITY_NONE;
+    if (_kiran_script_said(v, "sender") == 1) { m.sender = _kiran_doc_need_whole(d, v, "sender")?; }
+    if (_kiran_script_said(v, "target") == 1) {
+        var to = _kiran_doc_need(d, v, "target")?;
+        if (bayan_json_v_is_str(to) == true) {
+            _kiran_doc_need_text(d, v, "target", 0, p + offsetof(KiranScriptMessage, name))?;
+        } elif (_kiran_doc_is_whole(to) == 1) { m.target = bayan_json_v_uint(to); }
+        else { return _kiran_doc_wrong(d, "target", "an entity or a name"); }
+    }
+    _kiran_doc_need_text(d, v, "kind", 0, p + offsetof(KiranScriptMessage, kind))?;
+    if (_kiran_doc_need_text(d, v, "payload", 1 - strict, p + offsetof(KiranScriptMessage,
+          payload))? == 1) { return Ok(0); }
+    m.payload = _kiran_text_copy(str_from(""));
+    if (m.payload == 0) { return _kiran_fail_memory(d.err); }
+    return Ok(0);
+}
+# Whether there is something at a key, and it isn't null.
+#must_use
+fn _kiran_script_said(v, key: cstring): i64 {
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (x == 0) { return 0; }
+    return bayan_json_v_is_null(x) == false;
+}
+
+# The settings as JSON.
+# rust src/script.rs: ScriptConfig::json
+fn kiran_script_config_to_json(c: *KiranScriptConfig, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = _kiran_doc_put_whole(al, sb, "{\"timeout_ms\":", c.timeout_ms);
+    bad = bad | _kiran_doc_put_whole(al, sb, ",\"max_memory\":", c.max_memory);
+    bad = bad | _kiran_doc_put_whole(al, sb, ",\"at_once\":", c.at_once) | str_builder_putc_a(al, sb, 125);
+    return _kiran_doc_end(al, sb, bad, err);
+}
+# And back. `at_once` may be missing, as 1.1.0 doesn't have it.
+fn kiran_script_config_from_json(c: *KiranScriptConfig, text: Str, err: *KiranError): Result {
+    kiran_script_config_init(c);
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_script_read_config(c, al, text, err);
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+# See kiran_script_config_from_json. `al` is an arena.
+fn _kiran_script_read_config(c: *KiranScriptConfig, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    var v = _kiran_doc_open(&d, text, al, 64, err)?;
+    _kiran_doc_need_table(&d, v, "this")?;
+    var time = _kiran_doc_need_whole(&d, v, "timeout_ms")?;
+    var room = _kiran_doc_need_whole(&d, v, "max_memory")?;
+    if (_kiran_script_said(v, "at_once") == 1) { c.at_once = _kiran_doc_need_whole(&d, v, "at_once")?; }
+    c.timeout_ms = time;
+    c.max_memory = room;
+    return Ok(0);
+}

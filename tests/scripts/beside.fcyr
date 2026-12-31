@@ -1,0 +1,109 @@
+# beside.fcyr — modules that run while entities come, go and get other scripts, while the engine begins anew, and
+# while there is no memory for a moment, for the game or for the threads: nothing hangs, nobody is forgotten, and
+# nothing is left.
+
+include "tests/scripts/modules.cyr"
+
+const ROUNDS = 500;
+
+var state = 88172645463325252;
+var who: i64[12];
+var sources: i64[4];
+var ran = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# Somebody in place i, with one of the scripts, or another one for whoever is there.
+fn enter(i): i64 {
+    if (who[i] == KIRAN_ENTITY_NONE || kiran_is_alive(world, who[i]) == 0) {
+        var t, e = kiran_spawn(world, err);
+        if (t == Err) { return 0; }
+        who[i] = e;
+    }
+    var s: KiranScript;
+    if (kiran_script_init(&s, str_from(sources[below(4)])) == 0) { return 0; }
+    var t, v = kiran_set(world, who[i], &s, err);
+    if (t == Err) { kiran_script_drop(&s); }
+    return t == Ok;
+}
+# Begins with scripts, or anew.
+fn begin_scripts() {
+    var c: KiranScriptConfig;
+    kiran_script_config_init(&c);
+    c.at_once = 1 + below(4);
+    var t, v = kiran_scripts_start(world, &c, err);
+    return t == Ok;
+}
+# What a game does in a frame, more or less.
+fn round() {
+    if (below(3) == 0) { fl_fail_after(below(60)); }
+    var i = below(12);
+    match below(12) {
+        0 => { kiran_despawn(world, who[i], err); }
+        1 => { enter(i); }
+        2 => {
+            var s: *KiranScript = kiran_get<KiranScript>(world, who[i]);
+            if (s != 0) { s.enabled = s.enabled == false; }
+        }
+        3 => { if (below(8) == 0) { begin_scripts(); } }
+        4 => { kiran_scripts_wait(eng(), below(4) == 0); }
+        _ => { if (kiran_is_alive(world, who[i]) == 0) { enter(i); } }
+    }
+    for (var k = 0; k < 3; k += 1) { tell(who[below(12)], "go", ""); }
+    ran = ran + frame();
+    fl_fail_after(-1);
+    return kiran_script_drain_outbox(eng());
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    begin("beside");
+    var before = fl_live_count();
+    var t, w = kiran_world_new(err);
+    world = w;
+    begin_scripts();
+    sources[0] = counts("counts.wat");
+    sources[1] = answers("says.wat", 0,
+      "{\"state\":\"0\",\"messages\":[{\"target\":3,\"kind\":\"a\"},{\"kind\":\"b\"}],"
+      + "\"commands\":[{\"do\":\"move\",\"by\":[1,0,0]},{\"do\":\"play\"}]}");
+    sources[2] = answers("goes.wat", 3, "{\"commands\":[{\"do\":\"leave\"}]}");
+    sources[3] = module("fails.wat", "unreachable", "");
+    for (var i = 0; i < 12; i += 1) {
+        who[i] = KIRAN_ENTITY_NONE;
+        enter(i);
+    }
+    var rounds = ROUNDS;
+    if (can() == 0) { rounds = 50; }
+    for (var i = 0; i < rounds; i += 1) { round(); }
+    # Whoever is there now, with a script that counts, does so.
+    kiran_scripts_wait(eng(), true);
+    frame();
+    frame();
+    kiran_script_drain_inbox(eng());
+    var right = 1;
+    for (var i = 0; i < 12; i += 1) {
+        kiran_despawn(world, who[i], err);
+        who[i] = made(sources[0], "0");
+        tell(who[i], "go", "");
+    }
+    right = right & (frame() == 12);
+    for (var i = 0; i < 12; i += 1) { right = right & streq(state_of(who[i]), hoped("1", "0")); }
+    assert(right == 1, "after all that twelve still count");
+    assert(ran > rounds / 4, "many have run");
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), before, "nothing is left");
+    for (var i = 0; i < 4; i += 1) { xunlink(sources[i]); }
+    assert(xrmdir(top) == 0, "and no file");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

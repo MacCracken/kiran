@@ -664,6 +664,18 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out.i(sum >= 1);
         for (int i = 0; i < 3; i++) out(Q((1 - s) * a[i].q + s * a[i + 3].q));
     }},
+    {"turn.further", [](const Args &a, Out &out) {
+        // As matrices: the second turn's rows of Hamilton's rule times the first turn, and the length is that of both.
+        Q p = a[4].q, q = a[5].q, r = a[6].q, s = a[7].q;
+        Q rows[4][4] = {{s, -r, q, p}, {r, s, -p, q}, {-q, p, s, r}, {-p, -q, -r, s}};
+        Q first = 0, second = 0;
+        for (int i = 0; i < 4; i++) { first += a[i].q * a[i].q; second += a[4 + i].q * a[4 + i].q; }
+        for (auto &row : rows) {
+            Q sum = 0;
+            for (int i = 0; i < 4; i++) sum += row[i] * a[i].q;
+            if (first == 0 || second == 0) out(a[&row - rows].q); else out(R(sum) / Sqrt(R(Q(first * second))));
+        }
+    }},
     {"net.turn", [](const Args &a, Out &out) {
         // By the angle's two sides: from the first turn towards the second, or towards its opposite if that is nearer.
         Q sum = 0, with = 0;

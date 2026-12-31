@@ -82,6 +82,24 @@ fn _kiran_wide_sqrt(r: *KiranWide, a: *KiranWide): i64 {
     return _kiran_wide_keep(r, s[0], s[1], s[2], plain);   # of 0 the steps make a NaN, and `plain` is 0
 }
 
+# r = a sum of products of f32s, to 159 digits.
+fn _kiran_wide_of_products(r: *KiranWide, s: *KiranSumProducts): i64 {
+    var rest: KiranSumProducts = *s;
+    var x: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        x[k] = _kiran_sum_products_f64(&rest);
+        # Takes it away. The sum counts in 2^-298, so what is below that in the f64 are zeros.
+        var m, at, minus = _kiran_f64_parts(x[k]);
+        at = at - 1074 + 298;
+        if (at < 0) {
+            m = m >> (0 - at);
+            at = 0;
+        }
+        _kiran_fixed_add(_kiran_sum_words(&rest), 10, m, 0, at, minus ^ 1);
+    }
+    return _kiran_wide_keep(r, x[0], x[1], x[2], x[0]);
+}
+
 # ── functions ────────────────────
 # ganita works them out in the same three f64s for the few numbers where two don't tell how to round.
 

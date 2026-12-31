@@ -6,48 +6,42 @@
 
 ---
 
-## 1. Scripting Sandbox (WASM via kavach)
+## 1. Scripts
+
+For the port. How they work is in [ADR 023](../adr/023-scripts-that-answer.md). What was true of 1.1.0 is in this file at the tag `1.1.0`.
 
 ### Attack surface
 
-- Untrusted WASM modules loaded from user-provided paths.
-- Script-to-host message channel (inbox/outbox).
-- Resource consumption: CPU time and memory per script invocation.
+- Modules that come with a level from somebody else, and the paths that a level names.
+- What a module writes: an answer that moves things, sends messages, and is saved with the level.
+- Steps, memory, output and time of each call.
 
 ### Mitigations applied
 
 | Threat | Mitigation | Location |
 |--------|-----------|----------|
-| Arbitrary host memory access | WASM linear memory isolation (wasmtime) | kavach backend |
-| Filesystem/network escape | Minimal WASI policy; no ambient capabilities | `ScriptEngine::new` |
-| CPU exhaustion (infinite loop) | Fuel budget derived from `ScriptConfig::timeout_ms` (default 16 ms) | `script.rs`, kavach backend |
-| Module outside the game directory | Path is resolved and checked against cwd; the resolved path is what runs | `ScriptEngine::exec_wasm` |
-| Message flood from script | Bounded outbox at `MAX_SCRIPT_MESSAGES` (1024) | `script.rs` |
-| Message flood to script | Bounded inbox at `MAX_SCRIPT_MESSAGES` (1024) | `script.rs` |
-| Malformed JSON payload | Serde deserialization with typed `ScriptMessage` | `script.rs` |
+| Reading or changing the game's memory | A process of its own, and WebAssembly's memory inside of that (wasmtime) | kavach |
+| Files, network, environment | None is given: kavach's smallest policy, no folder is opened for it | `_kiran_run_work` |
+| A module outside of the game's folder, by `..` or by a link | The path is checked, the file itself is asked where it is, and that is what runs | `_kiran_script_find` |
+| A loop without an end | Steps are counted: a million for each ms of `timeout_ms`, 16 at first. The same on every machine | `_kiran_run_new` |
+| Waiting instead of working | By the clock, 5 s more than that, and it is stopped | `_KIRAN_SCRIPT_PATIENCE` |
+| All the memory | `max_memory`, 16 MB at first | `_kiran_run_work` |
+| Output without an end | 1 MB, then its answer has no effect | kavach, `_kiran_run_wrong` |
+| An answer that takes long to read | It is read beside the game, and not at all with more than 2048 values | `_kiran_answer_from` |
+| An answer that is broken, or meant to be misunderstood | Read strictly, and as a whole or not at all: words, kinds, numbers, 64 messages and 64 commands at the most. A place has to be a number | `script_answer.cyr` |
+| Doing something to others | Commands are for its own entity. A message says who has really sent it | `_kiran_answer_apply` |
+| Broken text in a level that is saved | An answer has to be UTF-8 | `_kiran_answer_from` |
+| A flood of messages | 1024 wait at the most each way, one from a script has 64 kB at the most, and those between scripts wait for the next frame | `_kiran_script_put` |
+| Lines in the log that look like others | What a script writes as an error is told in one line of 200 bytes, without control characters | `_kiran_script_tells` |
 
 ### Residual risks
 
-- **Do not run untrusted modules.** kavach 1.0.1 is the last Rust release of
-  kavach and requires wasmtime 42. That line gets no more fixes: `cargo audit`
-  lists 35 advisories for wasmtime and wasmtime-wasi 42.0.2, including
-  miscompilations and WASI file system escapes that can defeat the sandbox. Only
-  builds with the `scripting` feature are affected. Until kiran has a backend on a
-  supported wasmtime, treat WASM modules like native code: run only your own.
-  `cargo audit` and `cargo deny check` ignore these by ID, so they pass although
-  the advisories are open. The lists are in `.cargo/audit.toml` and `deny.toml`.
-- **Memory is not limited.** kavach has no working memory limit.
-  `ScriptConfig::max_memory` is not enforced.
-- **Fuel is not time.** The budget counts instructions. Time spent in host calls
-  is not covered.
-- **Standard output is inherited.** A module writes straight to the output of the
-  process.
-- **Side channels.** Timing side channels (cache, branch predictor) are
-  inherent to shared-CPU WASM execution. Not mitigated; acceptable for
-  game workloads, not for cryptographic isolation.
-- **Module validation.** Kiran does not independently validate WASM module
-  structure before passing to kavach/wasmtime. A malformed module could
-  trigger a wasmtime bug.
+- **The sandbox is the `wasmtime` that is installed.** Keep it up to date: its [advisories](https://github.com/bytecodealliance/wasmtime/security/advisories) are about ways out of it. kiran is tried with 52.0.1.
+- **A script can hold up the others.** Answers have their effect in the order of the questions, so one that waits until it is stopped lets all later ones wait for 5 s, each time that it is told something. The game itself goes on, and the log names it.
+- **It knows the time, and chance.** WASI gives both to every module.
+- **It can fill a level.** What a script remembers can have 1 MB, and is saved.
+- **The file can change between the check and the start**, for whoever can write into the game's folder. They can change the module itself as well.
+- **Side channels.** A module can measure how long its own work takes, and guess at what else the processor does. Nothing is done about that.
 
 ---
 
@@ -73,8 +67,8 @@ For the port; the names of 1.1.0's `net.rs` stand behind a `/`. How it works is 
 | Somebody speaks for another player, or for the server | A player's machine can only send inputs and events, and only in its own name. All else is refused | `_kiran_line_message` |
 | Somebody says where they are | Only the server moves what is shared. A packet with places from a player ends their connection | `_kiran_peer_take` |
 | Messages with fields missing, twice or of another kind | Refused as a whole, and told once a second for each player, so that nobody can fill the log | `net_text.cyr`, `_kiran_peer_tell` |
-| JSON that is nested deeply, or components with numbers that don't fit | Eight levels at the most. What the generated reader has read has to say the same when it is written | `_kiran_net_open`, `kiran_net_json_read` |
-| A text with millions of values, which takes a second to read | Counted before it is read: 64 values from a player, 262,144 from the server | `_kiran_net_is_short` |
+| JSON that is nested deeply, or components with numbers that don't fit | Eight levels at the most. What the generated reader has read has to say the same when it is written | `_kiran_doc_open`, `kiran_net_json_read` |
+| A text with millions of values, which takes a second to read | Counted before it is read: 64 values from a player, 262,144 from the server | `_kiran_doc_is_short` |
 | Oversized messages | 10,000 entities, 1 MB for an input or an event, 256 bytes for a name or a topic, 8 MB for all of a message on its way | `_kiran_net_wrong` / `validate_message` |
 | More messages than a game reads | 4,096 or about 64 MB; the next ones wait on their way, and don't take memory here | `kiran_net_receive`, `_kiran_line_message` / `NetState::receive` |
 | Somebody who takes nothing, so that all waits for them | Let go once 32 MB wait, or after 10 seconds of silence | `_kiran_peer_say`, `_kiran_line_sweep` |

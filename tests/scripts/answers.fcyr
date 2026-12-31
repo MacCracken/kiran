@@ -1,0 +1,204 @@
+# answers.fcyr — answers of scripts with random damage, in a world that changes: each is refused as a whole or has its
+# effect, an entity stays at a place that is one, no memory is lost, also when there is none for a moment, and what a
+# script is told is JSON whatever it is about.
+
+const ROUNDS = 9000;
+
+var state = 88172645463325252;
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var who: i64[8];
+var taken = 0;
+var refused = 0;
+var wrong = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A value, mostly one that fits a number.
+fn value(sb): i64 {
+    match below(12) {
+        0 => { return str_builder_add_cstr(sb, "null"); }
+        1 => { return str_builder_add_cstr(sb, "\"\\u0000a\\\"\""); }
+        2 => { return str_builder_add_cstr(sb, "18446744073709551615"); }
+        3 => { return str_builder_add_cstr(sb, "-1e999"); }
+        4 => { return str_builder_add_cstr(sb, "1e39"); }
+        5 => { return str_builder_add_cstr(sb, "{\"a\":[]}"); }
+        6 => { return str_builder_add_cstr(sb, "true"); }
+        _ => { }
+    }
+    return str_builder_add_int(sb, below(1000) - 500);
+}
+# A list of about so many numbers.
+fn numbers(sb, many): i64 {
+    str_builder_add_cstr(sb, "[");
+    if (below(30) == 0) { many = many + 1; }
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, ","); }
+        if (below(20) == 0) { value(sb); } else { str_builder_add_int(sb, below(100)); }
+    }
+    return str_builder_add_cstr(sb, "]");
+}
+# One word of a list.
+fn word(sb, list: cstring): i64 {
+    var p, n = _kiran_doc_word(list, below(7));
+    if (n == 0) { return value(sb); }
+    str_builder_add_cstr(sb, "\"");
+    for (var i = 0; i < n; i += 1) { str_builder_putc(sb, load8(p + i)); }
+    return str_builder_add_cstr(sb, "\"");
+}
+# A command that is mostly right.
+fn command(sb): i64 {
+    str_builder_add_cstr(sb, "{\"do\":");
+    word(sb, _KIRAN_SCRIPT_DO_NAMES);
+    if (below(3) > 0) {
+        if (below(2) == 0) { str_builder_add_cstr(sb, ",\"by\":"); } else { str_builder_add_cstr(sb, ",\"to\":"); }
+        numbers(sb, 3 + below(2));
+    }
+    if (below(3) > 0) {
+        str_builder_add_cstr(sb, ",\"what\":");
+        word(sb, "open, close, Hello, a.wav, , ..");
+    }
+    if (below(5) == 0) {
+        str_builder_add_cstr(sb, ",\"on\":");
+        value(sb);
+    }
+    return str_builder_add_cstr(sb, "}");
+}
+# A message that is mostly right.
+fn message(sb): i64 {
+    str_builder_add_cstr(sb, "{\"kind\":");
+    word(sb, "use, hit, on, off, go, come, see");
+    if (below(2) == 0) {
+        str_builder_add_cstr(sb, ",\"payload\":");
+        word(sb, "a, b, c, d, e, f, g");
+    }
+    if (below(2) == 0) {
+        str_builder_add_cstr(sb, ",\"target\":");
+        if (below(2) == 0) { str_builder_add_int(sb, below(12)); } else { word(sb,
+              "one, two, three, nobody, x, y, z"); }
+    }
+    return str_builder_add_cstr(sb, "}");
+}
+# An answer.
+fn answer(sb): i64 {
+    if (below(20) == 0) { return str_builder_add_cstr(sb, "open"); }
+    str_builder_add_cstr(sb, "{\"state\":");
+    word(sb, "open, closed, broken, a, b, c, d");
+    str_builder_add_cstr(sb, ",\"messages\":[");
+    var many = below(4);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, ","); }
+        message(sb);
+    }
+    str_builder_add_cstr(sb, "],\"commands\":[");
+    many = below(4);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, ","); }
+        command(sb);
+    }
+    return str_builder_add_cstr(sb, "]}");
+}
+
+# Somebody new in place i, with a name that others have as well.
+fn enter(i): i64 {
+    var t, e = kiran_spawn(world, err);
+    if (t == Err) { return 0; }
+    who[i] = e;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_set(world, e, &at, err);
+    var called: cstring = "one";
+    if (below(2) == 0) { called = "two"; }
+    var n = KiranName { _kiran_text_copy(str_from(called)) };
+    var v = 0;
+    t, v = kiran_set(world, e, &n, err);
+    if (t == Err) { _kiran_text_free(n.text); }
+    var s: KiranScript;
+    if (kiran_script_init(&s, str_from("none.lua")) == 0) { return 0; }
+    t, v = kiran_set(world, e, &s, err);
+    if (t == Err) { kiran_script_drop(&s); }
+    return 1;
+}
+# Whether an entity is somewhere, and turned somehow.
+fn stands(e): i64 {
+    var at: *KiranTransform = kiran_get<KiranTransform>(world, e);
+    if (at == 0) { return 1; }
+    var p: *f32 = _kiran_floats_at(at, 0);
+    for (var k = 0; k < 7; k += 1) { if (p[k] - p[k] != 0.0) { return 0; } }
+    var q: HQuatf = at.rotation;
+    var n: f64 = f32_to(q.x) * f32_to(q.x) + f32_to(q.y) * f32_to(q.y);
+    n = n + f32_to(q.z) * f32_to(q.z) + f32_to(q.w) * f32_to(q.w);
+    return n > 0.999999 && n < 1.000001;
+}
+
+# One answer, with a few bytes changed, for one of them.
+fn round() {
+    var al = arena_allocator_growable(4096);
+    var sb = str_builder_new_a(al);
+    answer(sb);
+    var text: Str = str_builder_build_a(al, sb);
+    if (below(3) == 0) {
+        var many = 1 + below(3);
+        for (var i = 0; i < many; i += 1) { store8(str_data(text) + below(str_len(text)), below(256)); }
+    }
+    if (below(10) == 0) { text = str_new_a(al, str_data(text), below(str_len(text) + 1)); }
+    var i = below(8);
+    if (kiran_is_alive(world, who[i]) == 0) { enter(i); }
+    if (below(4) == 0) { fl_fail_after(below(40)); }
+    var a: KiranScriptAnswer;
+    var t, v = _kiran_answer_from(&a, text, err);
+    var s: *KiranScript = kiran_get<KiranScript>(world, who[i]);
+    if (t == Ok) { taken = taken + 1; } else { refused = refused + 1; }
+    if (t == Ok && s != 0) {
+        _kiran_answer_apply(world, kiran_resource_mut<KiranScriptEngine>(world), who[i], s, &a);
+        if (kiran_is_alive(world, who[i]) == 1) { wrong = wrong + (stands(who[i]) == 0); }
+    }
+    _kiran_answer_drop(&a);
+    t, v = kiran_scripts_run(world, err);
+    fl_fail_after(-1);
+    var asked = below(8);
+    s = kiran_get<KiranScript>(world, who[asked]);
+    if (s != 0) {
+        var m: KiranScriptMessage;
+        if (kiran_script_message_init(&m, text, text) == 1) {
+            m.target = who[asked];
+            t, v = _kiran_script_question(world, &m, s, al, err);
+            if (t == Err) { wrong = wrong + 1; } else {
+                # What a game says itself may be broken text, and is so then as well.
+                var good = _jp_utf8_bad(str_data(text), 0, str_len(text)) >= str_len(text);
+                if (bayan_json_v_parse_a(al, v) == 0 && good == 1) { wrong = wrong + 1; }
+            }
+            kiran_script_message_drop(&m);
+        }
+    }
+    kiran_script_drain_outbox(kiran_resource_mut<KiranScriptEngine>(world));
+    return arena_free(allocator_state(al));
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    var t, w = kiran_world_new(err);
+    world = w;
+    t, w = kiran_scripts_start(world, _kiran_as<KiranScriptConfig>(0), err);
+    for (var i = 0; i < 8; i += 1) { enter(i); }
+    for (var i = 0; i < ROUNDS; i += 1) { round(); }
+    kiran_world_free(world);
+    assert_eq(wrong, 0, "everybody stands somewhere, and is told what is JSON");
+    assert_eq(taken + refused, ROUNDS, "each answer is taken or refused");
+    assert(taken * 5 > ROUNDS && refused * 5 > ROUNDS, "a good part of either");
+    assert_eq(fl_live_count(), before, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

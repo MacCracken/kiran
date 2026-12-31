@@ -1,0 +1,112 @@
+# told.tcyr — what scripts tell in the log: that none can run, what is wrong with one and whose it is, what nobody can
+# do, and messages that are dropped.
+
+include "tests/scripts/modules.cyr"
+
+var lines: u8[8192];
+
+# Keeps what sakshi would write of scripts, one line behind the other.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 14 || memeq(msg, "kiran::script:", 14) == 0) { return 0; }
+    var n = strlen(&lines);
+    if (n + msg_len + 2 > 8192) { return 0; }
+    memcpy(&lines + n, msg + 15, msg_len - 15);
+    store8(&lines + n + msg_len - 15, 10);
+    store8(&lines + n + msg_len - 14, 0);
+    return 0;
+}
+# Begins anew.
+fn hush(): i64 { return store8(&lines, 0); }
+# Whether it was told like this, or nothing where no script can run.
+fn told(line: cstring, what: cstring): i64 {
+    if (can() == 1 && streq(&lines, line) == 0) { println(&lines); }
+    if (can() == 1) { assert_streq(&lines, line, what); } else { assert_streq(&lines, "", what); }
+    return hush();
+}
+# Whether it was told that the script of the first entity has changed nothing, for this reason.
+fn says(line: cstring, what: cstring): i64 {
+    var front = both("a script has changed nothing entity=0v0 script=", both(in_top("told-script.wat"), " why="));
+    return told(both(front, line), what);
+}
+# Lets the script of an entity answer.
+fn asks(e): i64 {
+    tell(e, "use", "");
+    return frame();
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    begin("told");
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_INFO);
+    test_group("what scripts tell");
+    hush();
+    anew(true, 1);
+    if (can() == 0) { assert_streq(&lines, "no script can run: that needs wasmtime, on Linux\n",
+          "whether they can run"); }
+    else { assert_streq(&lines, "", "whether they can run"); }
+    hush();
+    var path = in_top("told-script.wat");
+    module("told-script.wat", "unreachable", "");
+    var e = made(path, "");
+    asks(e);
+    says("it has ended with an error, or was stopped says=wasm `unreachable` instruction executed\n",
+      "one that ends badly, and why");
+    module("told-script.wat", "(loop $on (br $on))", "");
+    asks(e);
+    says("it has ended with an error, or was stopped says=all fuel consumed by WebAssembly\n", "one without an end");
+    put("told-script.wat", "(module (memory (export \"memory\") 512) (func (export \"_start\")))");
+    asks(e);
+    says("it has ended with an error, or was stopped says=forcing trap when growing memory to 33554432 bytes\n",
+      "one that wants too much");
+    # It writes two lines to its errors, and ends with 3.
+    put("told-script.wat",
+      "(module (import \"wasi_snapshot_preview1\" \"fd_write\" (func $write (param i32 i32 i32 i32)"
+      + " (result i32)))\n(import \"wasi_snapshot_preview1\" \"proc_exit\" (func $exit (param i32)))\n"
+      + "(memory (export \"memory\") 1)\n(func (export \"_start\") (i32.store (i32.const 0) (i32.const 64))\n"
+      + "(i32.store (i32.const 4) (i32.const 12))\n"
+      + "(drop (call $write (i32.const 2) (i32.const 0) (i32.const 1) (i32.const 8))) (call $exit (i32.const 3)))\n"
+      + "(data (i32.const 64) \"no key\\n\\n\\tyet\"))");
+    asks(e);
+    says("it has ended with an error, or was stopped says=no key yet\n",
+      "one that says itself what is wrong, in one line");
+    answers("told-script.wat", 0, "{\"state\":1}");
+    asks(e);
+    says("state has to be a text\n",
+      "one with a wrong answer");
+    answers("told-script.wat", 0,
+      "{\"commands\":[{\"do\":\"play\"},{\"do\":\"play\"},{\"do\":\"move\",\"by\":[1,0,0]}]}");
+    asks(e);
+    told("a script can't do this do=play entity=0v0 why=nobody here knows how\n"
+      + "a script can't do this do=move entity=0v0 why=it has no place\n", "what can't be done, and why");
+    asks(e);
+    told("a script can't do this do=move entity=0v0 why=it has no place\n", "what nobody can is told once");
+    xunlink(path);
+    var bad = made("../bad.wasm", "");
+    asks(bad);
+    assert_streq(&lines, "a script has changed nothing entity=1v0 script=../bad.wasm "
+      + "why=a path may not have .. in it: ../bad.wasm\n", "a path that may not be, everywhere");
+    hush();
+    for (var i = 0; i < 1025; i += 1) { tell(e, "tick", ""); }
+    assert_streq(&lines, "a message for a script is dropped: too many wait kind=tick\n", "a message too many");
+    hush();
+    kiran_script_drain_inbox(eng());
+    for (var i = 0; i < 1030; i += 1) {
+        var name = KiranName { _kiran_text_copy(str_from("crowd")) };
+        kiran_set(world, made("crowd.lua", ""), &name, err);
+    }
+    var m: KiranScriptMessage;
+    if (kiran_script_message_init(&m, str_from("cheer"), str_from("")) == 1) {
+        kiran_script_message_to_name(&m, str_from("crowd"));
+        kiran_script_send(eng(), &m);
+    }
+    assert_eq(frame(), 1024, "of a crowd of 1030 1024 are told");
+    assert_streq(&lines, "a message for a script is dropped: too many wait kind=cheer\n", "and that is said");
+    assert(xrmdir(top) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -1,0 +1,104 @@
+# heard.tcyr — a script lets its entity make a sound and say something: with the bundles for sounds and voices.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var guard = 0;
+
+# Lets the guard's script answer this.
+fn answers(text: cstring): i64 {
+    var a: KiranScriptAnswer;
+    var t, v = _kiran_answer_from(&a, str_from(text), err);
+    if (t == Ok) {
+        _kiran_answer_apply(world, kiran_resource_mut<KiranScriptEngine>(world), guard, kiran_get<KiranScript>(world,
+            guard),
+          &a);
+    } else { println(kiran_error_text(err)); }
+    _kiran_answer_drop(&a);
+    return t == Ok;
+}
+# His sound.
+fn sound(): *KiranSoundSource { return kiran_get<KiranSoundSource>(world, guard); }
+# How many texts wait to be said.
+fn waiting(): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+    return kiran_event_count<KiranSpeechRequest>(events);
+}
+
+# Sounds.
+fn test_sounds() {
+    test_group("play");
+    assert(answers("{\"commands\":[{\"do\":\"play\",\"what\":\"a.wav\"}]}") == 1 && sound() == 0, "nobody knows how");
+    assert(kiran_script_sounds(world) == 1, "now scripts can play sounds");
+    answers("{\"commands\":[{\"do\":\"play\"}]}");
+    assert(sound() == 0, "one that he doesn't have can't be played");
+    answers("{\"commands\":[{\"do\":\"play\",\"what\":\"sounds/horn.wav\"}]}");
+    assert(sound() != 0, "one from a file can");
+    assert(str_eq_cstr(sound().source, "sounds/horn.wav") == 1 && sound().playing && sound().spatial,
+      "and is heard from there");
+    sound().volume = 0.5;
+    kiran_sound_stop(sound());
+    answers("{\"commands\":[{\"do\":\"play\"}]}");
+    assert(sound().playing && sound().again && sound().volume == 0.5, "his own begins again");
+    answers("{\"commands\":[{\"do\":\"play\",\"what\":\"sounds/step.wav\"}]}");
+    assert(str_eq_cstr(sound().source, "sounds/step.wav") == 1 && sound().volume == 0.5, "or is another one");
+    var right = 1;
+    for (var n = 0; n < 2; n += 1) {
+        var a: KiranScriptAnswer;
+        var t, v = _kiran_answer_from(&a, str_from("{\"commands\":[{\"do\":\"play\",\"what\":\"x.wav\"}]}"), err);
+        if (n == 1) { kiran_remove<KiranSoundSource>(world, guard, _kiran_as<KiranSoundSource>(0)); }
+        fl_fail_after(0);
+        var code = _kiran_script_play(world, guard, _kiran_answer_command(&a, 0), err);
+        fl_fail_after(-1);
+        right = right & (code == KIRAN_ERR_OUT_OF_MEMORY);
+        _kiran_answer_drop(&a);
+    }
+    assert(right == 1, "without memory it is another day");
+}
+
+# Speech.
+fn test_speech() {
+    test_group("say");
+    assert(kiran_script_voices(world) == 1, "now scripts can speak");
+    answers("{\"commands\":[{\"do\":\"say\",\"what\":\"Halt!\"}]}");
+    assert(waiting() == 0, "one without a voice can't");
+    var s: KiranVoiceSource;
+    var made = kiran_voice_init(&s, str_from("guard"));
+    assert(made == 1, "a voice");
+    kiran_set(world, guard, &s, err);
+    answers("{\"commands\":[{\"do\":\"say\",\"what\":\"Halt!\"},{\"do\":\"say\",\"what\":\"Who goes there?\"}]}");
+    assert(waiting() == 2, "he says two things");
+    var out: *f32 = _kiran_floats_at(alloc(8 * 4800), 0);
+    var t, v = kiran_audio_render(world, out, 4800, err);
+    assert(t == Ok && kiran_get<KiranVoiceSource>(world, guard).speaking, "and is heard");
+    var w = 0;
+    t, w = kiran_world_new(err);
+    assert(kiran_script_voices(w) == 0 && kiran_script_sounds(w) == 0, "not in a world without scripts");
+    kiran_world_free(w);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    t, v = kiran_audio_start(world, 48000, err);
+    t, v = kiran_voices_start(world, err);
+    t, v = kiran_scripts_start(world, _kiran_as<KiranScriptConfig>(0), err);
+    t, v = kiran_spawn(world, err);
+    guard = v;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_set(world, guard, &at, err);
+    var s: KiranScript;
+    var made = kiran_script_init(&s, str_from("scripts/guard.wasm"));
+    kiran_set(world, guard, &s, err);
+    test_sounds();
+    test_speech();
+    kiran_world_free(world);
+    return assert_summary() + (made == 0);
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

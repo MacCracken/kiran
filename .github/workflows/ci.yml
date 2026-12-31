@@ -58,6 +58,19 @@ jobs:
                 sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
           fi
 
+      - name: wasmtime
+        # Runs the modules of scripts (kavach starts it). Their suites fail without it. qemu and wine programs use this one, too.
+        if: matrix.name != 'The oracle'
+        run: |
+          set -eo pipefail
+          VERSION=52.0.1
+          FILE="wasmtime-v$VERSION-x86_64-linux.tar.xz"
+          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$FILE" \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v$VERSION/$FILE"
+          echo "d9ba28a44c5eef07c6ca9290264433087895a601aef48ba7ea37d92922fdca9b  $RUNNER_TEMP/$FILE" | sha256sum -c -
+          sudo tar -xJf "$RUNNER_TEMP/$FILE" -C /usr/local/bin --strip-components=1 --wildcards '*/wasmtime'
+          wasmtime --version
+
       - name: Install Cyrius toolchain
         # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode it here.
         # The installer is run once it is here whole: a shell that is fed by the download runs half of one that breaks off.
@@ -74,7 +87,7 @@ jobs:
         # lib/ is looked at before anything fills it again, or an edited file in it would never be seen.
         run: |
           cyrius deps --verify
-          for try in 1 2 3; do cyrius deps --locked --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer && exit 0; sleep $((10 * try)); done
+          for try in 1 2 3; do cyrius deps --locked --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer,scripting && exit 0; sleep $((10 * try)); done
           exit 1
 
       - name: Gates

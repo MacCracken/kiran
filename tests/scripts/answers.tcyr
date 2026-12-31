@@ -1,0 +1,332 @@
+# answers.tcyr — what a script is told, how its answer is read, what is refused in one, and what each command does.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var door = 0;                                              # the entity whose script it is
+var got = 0;                                               # the KiranScriptAnswer that was read last
+
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+# The engine of the world.
+fn eng(): *KiranScriptEngine { return kiran_resource_mut<KiranScriptEngine>(world); }
+# The answer.
+fn answer(): *KiranScriptAnswer { return got; }
+# Its command i.
+fn command(i): *KiranScriptCommand { return _kiran_answer_command(answer(), i); }
+# The door's place.
+fn place(): *KiranTransform { return kiran_get<KiranTransform>(world, door); }
+# Its script.
+fn script(): *KiranScript { return kiran_get<KiranScript>(world, door); }
+
+# A new world with a door in it, which has a name, a place and a script.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, v = kiran_world_new(err);
+    world = v;
+    t, v = kiran_scripts_start(world, _kiran_as<KiranScriptConfig>(0), err);
+    t, v = kiran_spawn(world, err);
+    door = v;
+    var n = KiranName { _kiran_text_copy(str_from("door")) };
+    kiran_set(world, door, &n, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    at.position.x = 1.0;
+    at.rotation.x = 0.0 - 1.0;
+    at.rotation.w = 0.0;
+    kiran_set(world, door, &at, err);
+    var s: KiranScript;
+    var made = kiran_script_init(&s, str_from("scripts/door.wasm"));
+    kiran_script_set_state(&s, str_from("closed"));
+    kiran_set(world, door, &s, err);
+    return made;
+}
+
+# Reads an answer. Returns 1, or 0 and says why in `err`.
+fn reads(text: cstring): i64 {
+    _kiran_answer_drop(answer());
+    var t, v = _kiran_answer_from(answer(), str_from(text), err);
+    return t == Ok;
+}
+# Whether an answer is refused, and says so.
+fn refused(text: cstring, what: cstring): i64 {
+    if (reads(text) == 1) { return 0; }
+    if (streq(why(), what) == 1) { return 1; }
+    println(why());
+    return 0;
+}
+# Reads an answer and lets it have its effect.
+fn answers(text: cstring): i64 {
+    if (reads(text) == 0) {
+        println(why());
+        return -1;
+    }
+    return _kiran_answer_apply(world, eng(), door, script(), answer());
+}
+# The door's state.
+fn state(): cstring { return str_cstr(script().state); }
+# Whether three numbers are these.
+fn is(p, x: f32, y: f32, z: f32): i64 {
+    var a: *f32 = _kiran_floats_at(p, 0);
+    return a[0] == x && a[1] == y && a[2] == z;
+}
+# Whether the door is there.
+fn at(x: f32, y: f32, z: f32): i64 { return is(place(), x, y, z); }
+# Whether it is turned so, to the last digit.
+fn turned(x: f32, y: f32, z: f32, w: f32): i64 {
+    var q: HQuatf = place().rotation;
+    return q.x == x && q.y == y && q.z == z && q.w == w;
+}
+
+# What a script is told.
+fn test_question() {
+    test_group("what it is told");
+    anew();
+    var m: KiranScriptMessage;
+    if (kiran_script_message_init(&m, str_from("use"), str_from("with a \"key\"")) == 0) { return 0; }
+    kiran_script_message_to(&m, door);
+    var t, v = _kiran_script_question(world, &m, script(), default_alloc(), err);
+    assert_streq(str_cstr(v), "{\"kind\":\"use\",\"payload\":\"with a \\\"key\\\"\",\"sender\":null,\"entity\":0,"
+      + "\"name\":\"door\",\"position\":[1.0,0.0,0.0],\"rotation\":[-1.0,0.0,0.0,0.0],\"state\":\"closed\"}\n",
+      "all there is to know");
+    kiran_script_message_from(&m, 4294967298);
+    kiran_remove<KiranName>(world, door, _kiran_as<KiranName>(0));
+    kiran_remove<KiranTransform>(world, door, _kiran_as<KiranTransform>(0));
+    t, v = _kiran_script_question(world, &m, script(), default_alloc(), err);
+    assert_streq(str_cstr(v), "{\"kind\":\"use\",\"payload\":\"with a \\\"key\\\"\",\"sender\":4294967298,\"entity\":0,"
+      + "\"name\":null,\"position\":null,\"rotation\":null,\"state\":\"closed\"}\n", "or less");
+    kiran_script_message_drop(&m);
+}
+
+# What an answer can say.
+fn test_reading() {
+    test_group("answers");
+    assert(reads("") == 1 && answer().state == 0 && answer().count == 0, "none");
+    assert(reads(" \n") == 1 && answer().state == 0, "or a blank");
+    assert(reads("open\n") == 1 && str_eq_cstr(answer().state, "open\n") == 1, "a word is the new state, as in 1.1.0");
+    assert(reads("[1, 2]") == 1 && str_eq_cstr(answer().state, "[1, 2]") == 1, "and so is a list");
+    assert(reads("{}") == 1 && answer().state == 0, "a table without anything");
+    assert(reads("{\"state\":\"\"}") == 1 && str_len(answer().state) == 0, "a state of nothing");
+    assert(reads(" {\"state\":\"open\",\"messages\":[{\"target\":\"lamp\",\"kind\":\"on\"},{\"kind\":\"score\","
+        + "\"payload\":\"3\"},{\"target\":7,\"kind\":\"hit\"}],\"commands\":[{\"do\":\"leave\"}]}\n") == 1,
+      "all three");
+    var said: *KiranScriptList = _kiran_answer_messages(answer());
+    assert(said.count == 3 && answer().count == 1, "as many as there are");
+    var m: *KiranScriptMessage = _kiran_script_at(said, 0);
+    assert(str_eq_cstr(m.name, "lamp") == 1 && str_eq_cstr(m.kind, "on") == 1 && str_len(m.payload) == 0,
+      "one for all lamps, with nothing more to say");
+    m = _kiran_script_at(said, 1);
+    assert(m.name == 0 && m.target == KIRAN_ENTITY_NONE && str_eq_cstr(m.payload, "3") == 1, "one for the game");
+    assert(_kiran_script_at(said, 2).target == 7, "one for an entity");
+    assert(reads("{\"commands\":[{\"do\":\"move\",\"by\":[1,2.5,-3]},{\"do\":\"move\",\"to\":[0,0,0]},"
+        + "{\"do\":\"turn\",\"to\":[0,1,0,90]},{\"do\":\"play\"},{\"do\":\"play\",\"what\":\"a.wav\"},"
+        + "{\"do\":\"say\",\"what\":\"Hello\"},{\"do\":\"animate\",\"what\":\"open\"},"
+        + "{\"do\":\"animate\",\"what\":\"open\",\"on\":false},{\"do\":\"leave\"}]}") == 1, "all commands");
+    assert(answer().count == 9 && command(0).what == KIRAN_SCRIPT_MOVE && command(0).by, "a move by some metres");
+    assert(command(0).numbers[1] == 2.5 && command(0).numbers[2] == -3.0, "that far");
+    assert(command(1).what == KIRAN_SCRIPT_MOVE && command(1).by == false, "one to a place");
+    assert(command(2).what == KIRAN_SCRIPT_TURN && command(2).numbers[3] == 90.0, "a turn");
+    assert(command(3).what == KIRAN_SCRIPT_PLAY && command(3).text == 0, "its own sound");
+    assert(command(4).what == KIRAN_SCRIPT_PLAY && str_eq_cstr(command(4).text, "a.wav") == 1, "another one");
+    assert(command(5).what == KIRAN_SCRIPT_SAY && str_eq_cstr(command(5).text, "Hello") == 1, "a greeting");
+    assert(command(6).what == KIRAN_SCRIPT_ANIMATE && command(6).on, "an animation");
+    assert(command(7).on == false, "and its end");
+    assert(command(8).what == KIRAN_SCRIPT_LEAVE, "farewell");
+}
+
+# `many` times the text between two others.
+fn times(front: cstring, many, one: cstring, end: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, front);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { str_builder_putc(sb, 44); }
+        str_builder_add_cstr(sb, one);
+    }
+    str_builder_add_cstr(sb, end);
+    return str_cstr(str_builder_build(sb));
+}
+# n letters.
+fn letters(front: cstring, n, end: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, front);
+    for (var i = 0; i < n; i += 1) { str_builder_putc(sb, 97); }
+    str_builder_add_cstr(sb, end);
+    return str_cstr(str_builder_build(sb));
+}
+
+# What it can't.
+fn test_refusing() {
+    test_group("what is refused");
+    assert(refused("{\"state\":", "this is no JSON: unexpected EOF") == 1, "half an answer");
+    assert(refused("caf\xe9", "this is no UTF-8") == 1, "what is no text");
+    assert(refused("{\"state\":\"caf\xe9\"}", "this is no UTF-8") == 1, "in a table as well");
+    assert(refused("{\"state\":7}", "state has to be a text") == 1, "a state that is a number");
+    assert(refused("{\"stat\":\"open\"}", "an answer has a state, messages and commands, and no stat") == 1,
+      "a word that there isn't");
+    assert(refused("{\"state\":\"open\",\"massages\":[]}",
+        "an answer has a state, messages and commands, and no massages") == 1, "or a second one");
+    assert(refused("{\"state\":null}", "state has to be a text") == 1, "a state of nothing at all");
+    assert(refused("{\"state\":\"a\",\"state\":\"b\"}", "state has to be there only once") == 1, "two states");
+    assert(refused("{\"messages\":{}}", "messages has to be a list") == 1, "messages that are none");
+    assert(refused("{\"messages\":[{\"kind\":\"a\"},{\"payload\":\"b\"}]}", "messages[1].kind has to be there") == 1,
+      "one that says nothing");
+    assert(refused("{\"commands\":[{\"do\":\"kill\"}]}",
+        "commands[0].do has to be one of these: move, turn, play, say, animate, leave") == 1,
+      "a command that there isn't");
+    assert(refused("{\"commands\":[{\"do\":\"Move\",\"by\":[1,2,3]}]}",
+        "commands[0].do has to be one of these: move, turn, play, say, animate, leave") == 1,
+      "or is written otherwise");
+    assert(refused("{\"commands\":[{\"do\":3}]}", "commands[0].do has to be a text") == 1, "or is a number");
+    assert(refused("{\"commands\":[3]}", "commands[0] has to be a table") == 1, "or no table");
+    assert(refused("{\"commands\":[{\"do\":\"move\"}]}",
+        "commands[0].by has to be there, or `to`, and only once") == 1, "a move to nowhere");
+    assert(refused("{\"commands\":[{\"do\":\"move\",\"by\":[1,2,3],\"to\":[1,2,3]}]}",
+        "commands[0].by has to be there, or `to`, and only once") == 1, "or both ways");
+    assert(refused("{\"commands\":[{\"do\":\"move\",\"by\":[1,2]}]}",
+        "commands[0].by has to be a list of 3 numbers") == 1, "two numbers");
+    assert(refused("{\"commands\":[{\"do\":\"move\",\"by\":[1,2,3,4]}]}",
+        "commands[0].by has to be a list of 3 numbers") == 1, "or four");
+    assert(refused("{\"commands\":[{\"do\":\"move\",\"to\":[1,2,\"3\"]}]}",
+        "commands[0].to has to be a list of 3 numbers") == 1, "a text for one");
+    assert(refused("{\"commands\":[{\"do\":\"turn\",\"by\":[1,2,3]}]}",
+        "commands[0].by has to be an axis and degrees, 4 numbers") == 1, "a turn without degrees");
+    assert(refused("{\"commands\":[{\"do\":\"say\"}]}", "commands[0].what has to be there") == 1, "nothing to say");
+    assert(refused("{\"commands\":[{\"do\":\"animate\"}]}", "commands[0].what has to be there") == 1, "or to animate");
+    assert(refused("{\"commands\":[{\"do\":\"animate\",\"what\":\"a\",\"on\":1}]}",
+        "commands[0].on has to be true or false") == 1, "1 for true");
+    assert(reads(times("{\"commands\":[", 64, "{\"do\":\"leave\"}", "]}")) == 1, "64 commands");
+    assert(refused(times("{\"commands\":[", 65, "{\"do\":\"leave\"}", "]}"),
+        "commands has to be 64 long at the most") == 1,
+      "and no more");
+    assert(refused(times("{\"messages\":[", 65, "{\"kind\":\"a\"}", "]}"),
+        "messages has to be 64 long at the most") == 1,
+      "nor messages");
+    assert(refused(times("{\"more\":[", 3000, "1", "]}"), "there is far too much in it for a message") == 1,
+      "or numbers");
+    assert(reads(letters("{\"messages\":[{\"kind\":\"a\",\"payload\":\"", 65536, "\"}]}")) == 1, "64 kB in a message");
+    assert(refused(letters("{\"messages\":[{\"kind\":\"a\",\"payload\":\"", 65537, "\"}]}"),
+        "messages[0].payload has to be 64 kB at the most") == 1, "and no more");
+    assert(answers("{\"state\":\"open\"}") == 0, "after all that");
+    assert_streq(state(), "open", "it still can answer");
+}
+
+# What each command does.
+fn test_commands() {
+    test_group("commands");
+    anew();
+    answers("{\"commands\":[{\"do\":\"move\",\"by\":[0.5,2,-3]}]}");
+    assert(at(1.5, 2.0, -3.0) == 1, "it moves on");
+    answers("{\"commands\":[{\"do\":\"move\",\"to\":[4,5,6]}]}");
+    assert(at(4.0, 5.0, 6.0) == 1, "and to a place");
+    answers("{\"commands\":[{\"do\":\"move\",\"by\":[1e39,0,0]}]}");
+    assert(at(4.0, 5.0, 6.0) == 1, "but not out of all numbers");
+    answers("{\"commands\":[{\"do\":\"turn\",\"to\":[0,1,0,180]}]}");
+    assert(turned(0.0, 1.0, 0.0, 0.0) == 1, "it turns to the back");
+    answers("{\"commands\":[{\"do\":\"turn\",\"by\":[0,1,0,180]}]}");
+    assert(turned(0.0, 0.0, 0.0, -1.0) == 1, "and once around");
+    answers("{\"commands\":[{\"do\":\"turn\",\"to\":[1,0,0,180]},{\"do\":\"turn\",\"by\":[0,1,0,180]}]}");
+    assert(turned(0.0, 0.0, -1.0, 0.0) == 1, "about the world's axes, and not about its own");
+    answers("{\"commands\":[{\"do\":\"turn\",\"by\":[0,0,0,90]}]}");
+    assert(turned(0.0, 0.0, -1.0, 0.0) == 1, "but not without an axis");
+    kiran_get<KiranTransform>(world, door).rotation.z = 0.0;
+    answers("{\"commands\":[{\"do\":\"turn\",\"by\":[0,1,0,180]}]}");
+    assert(turned(0.0, 1.0, 0.0, 0.0) == 1, "one that was no turn at all is that one then");
+    var a: KiranAnimState;
+    kiran_anim_init(&a);
+    kiran_anim_add(&a, "closed", 0, err);
+    kiran_anim_add(&a, "opening", 1, err);
+    kiran_anim_connect(&a, 0, 1, 0.5, "open", err);
+    kiran_set(world, door, &a, err);
+    answers("{\"commands\":[{\"do\":\"animate\",\"what\":\"open\"},{\"do\":\"animate\",\"what\":\"opne\"}]}");
+    var state: *KiranAnimState = kiran_get<KiranAnimState>(world, door);
+    assert(kiran_anim_is_set(state, "open") == 1, "its animation begins");
+    assert_eq(state.param_count, 1, "a name that it doesn't have isn't made");
+    answers("{\"commands\":[{\"do\":\"animate\",\"what\":\"open\",\"on\":false}]}");
+    assert(kiran_anim_is_set(state, "open") == 0, "or not");
+    assert(answers("{\"commands\":[{\"do\":\"play\"},{\"do\":\"say\",\"what\":\"Hello\"},"
+        + "{\"do\":\"move\",\"to\":[0,0,0]}]}") == 3
+      && at(0.0, 0.0, 0.0) == 1, "what nobody can do is passed over");
+    assert_eq(eng().told, 1 << KIRAN_SCRIPT_PLAY | 1 << KIRAN_SCRIPT_SAY, "and told once");
+    var child = 0;
+    var t, v = kiran_spawn(world, err);
+    child = v;
+    kiran_set_parent(world, child, door, err);
+    answers("{\"state\":\"gone\",\"commands\":[{\"do\":\"leave\"},{\"do\":\"move\",\"to\":[9,9,9]}]}");
+    assert(kiran_is_alive(world, door) == 0 && kiran_is_alive(world, child) == 0, "it goes, with all that hang on it");
+    anew();
+    kiran_remove<KiranTransform>(world, door, _kiran_as<KiranTransform>(0));
+    answers("{\"state\":\"x\",\"commands\":[{\"do\":\"move\",\"by\":[1,1,1]},{\"do\":\"turn\",\"by\":[0,1,0,9]},"
+      + "{\"do\":\"animate\",\"what\":\"a\"}]}");
+    assert_streq(state(), "x", "without a place it moves nowhere");
+}
+
+var called: i64[4];
+# A game's own way to move.
+fn own_move(w, entity, c: *KiranScriptCommand, e: *KiranError): i64 {
+    called[0] = called[0] + 1;
+    called[1] = entity;
+    return 0;
+}
+# One that fails.
+fn own_play(w, entity, c: *KiranScriptCommand, e: *KiranError): i64 {
+    called[2] = called[2] + 1;
+    var t, v = _kiran_fail(e, KIRAN_ERR_OTHER, "the speaker is broken");
+    return v;
+}
+# What a game does itself.
+fn test_hands() {
+    test_group("a game's own");
+    anew();
+    assert(kiran_script_handle(world, KIRAN_SCRIPT_MOVE, &own_move) == 1, "a game moves its bodies itself");
+    answers("{\"commands\":[{\"do\":\"move\",\"by\":[1,0,0]}]}");
+    assert(called[0] == 1 && called[1] == door && at(1.0, 0.0, 0.0) == 1, "and is asked to");
+    kiran_script_handle(world, KIRAN_SCRIPT_PLAY, &own_play);
+    answers("{\"commands\":[{\"do\":\"play\"},{\"do\":\"play\"},{\"do\":\"move\",\"by\":[1,0,0]}]}");
+    assert(called[2] == 2 && called[0] == 2, "one that fails keeps nobody from going on");
+    kiran_script_handle(world, KIRAN_SCRIPT_MOVE, 0);
+    answers("{\"commands\":[{\"do\":\"move\",\"by\":[1,0,0]}]}");
+    assert(called[0] == 2 && at(1.0, 0.0, 0.0) == 1, "or it lets nobody move");
+    assert(kiran_script_handle(world, 6, &own_move) == 0 && kiran_script_handle(world, -1, &own_move) == 0,
+      "there is no other command");
+}
+
+# Where messages go.
+fn test_messages() {
+    test_group("whom it tells");
+    anew();
+    var e: *KiranScriptEngine = eng();
+    answers("{\"messages\":[{\"kind\":\"score\",\"payload\":\"3\",\"sender\":99},{\"kind\":\"on\",\"target\":\"lamp\"},"
+      + "{\"kind\":\"hit\",\"target\":7}]}");
+    assert(kiran_script_drain_outbox(e) == 1, "one for the game");
+    assert(str_eq_cstr(kiran_script_outbox(e, 0).kind, "score") == 1, "that one");
+    assert(kiran_script_outbox(e, 0).sender == door, "from whom it really is");
+    assert(kiran_script_drain_inbox(e) == 0, "the others aren't told at once");
+    var t, v = kiran_scripts_run(world, err);
+    assert(t == Ok && kiran_script_drain_inbox(e) == 2, "but in the next frame");
+    assert(str_eq_cstr(kiran_script_inbox(e, 0).name, "lamp") == 1 && kiran_script_inbox(e, 1).target == 7, "both");
+    for (var i = 0; i < 20; i += 1) { answers(times("{\"messages\":[", 64, "{\"kind\":\"a\"}", "]}")); }
+    assert_eq(kiran_script_drain_outbox(e), 1024, "of 1280 that nobody reads 1024 are kept");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    got = _kiran_as<KiranScriptAnswer>(alloc(sizeof(KiranScriptAnswer)));
+    memset(got, 0, sizeof(KiranScriptAnswer));
+    var before = fl_live_count();
+    test_question();
+    test_reading();
+    test_refusing();
+    test_commands();
+    test_hands();
+    test_messages();
+    _kiran_answer_drop(answer());
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), before, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

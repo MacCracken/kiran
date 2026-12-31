@@ -120,3 +120,44 @@ fn kiran_turn_get(q: *HQuatf, out: *f64): i64 {
     kiran_turn_set(&near, full[0], full[1], full[2], full[3]);
     return _kiran_turn_shortest(&full, &near, out);
 }
+
+# Turns q further by the turn `by`, about the axes of whoever sees it, and not its own. The result has length 1, however
+# long the two are, so that many turns one after the other don't add up to something else. Returns 0, and q stays, when
+# one of them is no turn.
+fn kiran_turn_further(q: *HQuatf, by: *HQuatf): i64 {
+    var a: f32[4];
+    var b: f32[4];
+    memcpy(&a, q, 16);
+    memcpy(&b, by, 16);
+    var parts: f64[12];                                    # four KiranWides
+    var length: KiranWide;
+    var square: KiranWide;
+    _kiran_wide_set(&length, 0.0);
+    for (var k = 0; k < 4; k += 1) {
+        # by · q: number k is the sum of by's number i times q's number i ^ k ^ 3, with the signs of Hamilton's rule.
+        var s: KiranSumProducts;
+        _kiran_sum_products_clear(&s);
+        for (var i = 0; i < 4; i += 1) {
+            var x: f32 = b[i];
+            if (((_KIRAN_TURN_SIGNS >> (4 * k + i)) & 1) == 1) { x = 0.0 - x; }
+            if (_kiran_sum_products_add(&s, x, a[i ^ k ^ 3]) == 0) { return 0; }
+        }
+        var one: *KiranWide = _kiran_wide_at(&parts, k);
+        _kiran_wide_of_products(one, &s);
+        _kiran_wide_mul(&square, one, one);
+        _kiran_wide_add(&length, &length, &square);
+    }
+    if (length.h > 0.0) { } else { return 0; }
+    _kiran_wide_sqrt(&length, &length);
+    var out: *f32 = _kiran_floats_at(q, 0);
+    for (var k = 0; k < 4; k += 1) {
+        var one: *KiranWide = _kiran_wide_at(&parts, k);
+        _kiran_wide_div(one, one, &length);
+        out[k] = _kiran_wide_f32(one);
+    }
+    return 1;
+}
+# For each of the four numbers, which of its four products are taken away: bit 4 k + i.
+#   x = bx aw + by az - bz ay + bw ax,   y = -bx az + by aw + bz ax + bw ay,
+#   z = bx ay - by ax + bz aw + bw az,   w = -bx ax - by ay - bz az + bw aw
+const _KIRAN_TURN_SIGNS = 0x7214;

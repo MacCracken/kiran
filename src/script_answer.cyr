@@ -1,0 +1,346 @@
+# script_answer.cyr — what a script is told, and what it may answer. Both are JSON: the one comes to its standard
+# input, the other from its standard output.
+#
+#     {"kind":"use","payload":"","sender":null,"entity":7,"name":"door","position":[1.0,0.0,0.0],
+#      "rotation":[0.0,0.0,0.0,1.0],"state":"closed"}
+#
+#     {"state":"open",
+#      "messages":[{"target":"lamp","kind":"on"}],
+#      "commands":[{"do":"turn","to":[0,1,0,90]},{"do":"play","what":"sounds/creak.wav"}]}
+#
+# Each of the three may be missing. A message goes to an entity by its number, to all who have a name, or to the game
+# when it has no target. A command is for the script's own entity, and there are those of KiranScriptDo and no others:
+# an answer with anything else is refused as a whole. An answer that is no table, such as `open`, is the new state, as
+# in 1.1.0; and an empty one changes nothing.
+
+# How many values an answer can have, how many messages and commands, and how many bytes the `payload` of a message:
+# one that goes to many by their name is copied for each.
+const _KIRAN_ANSWER_VALUES = 2048;
+const _KIRAN_ANSWER_MANY = 64;
+const _KIRAN_ANSWER_PAYLOAD = 65536;
+
+# What a script can let its entity do. Append-only.
+enum KiranScriptDo {
+    # Be somewhere else: `by` [x, y, z] from where it is, or `to` a place, seen from the one that it hangs on.
+    KIRAN_SCRIPT_MOVE = 0;
+    # Be turned: `by` an axis and degrees, [0, 1, 0, 90], from how it is turned, or `to` that.
+    KIRAN_SCRIPT_TURN = 1;
+    # Make its sound, or the one in the file `what`.
+    KIRAN_SCRIPT_PLAY = 2;
+    # Say `what`.
+    KIRAN_SCRIPT_SAY = 3;
+    # Set `what` of its animations, so that a transition begins, or take it back with `on` false.
+    KIRAN_SCRIPT_ANIMATE = 4;
+    # Go away, with all that hang on it.
+    KIRAN_SCRIPT_LEAVE = 5;
+}
+const _KIRAN_SCRIPT_DO_NAMES = "move, turn, play, say, animate, leave";
+
+# A command. `numbers` are a place or an axis with degrees, `by` whether they are from how it is, `text` is what it
+# has for `what`, or 0, and `on` what it says there.
+struct KiranScriptCommand { what: KiranScriptDo; numbers: f64[4]; by: bool; text: Str; on: bool; }
+
+# An answer: the new state, or 0 when it stays, `count` commands, and messages.
+struct KiranScriptAnswer { state: Str; commands; count; messages: KiranScriptList; }
+
+# Its messages, and command i.
+#inline
+fn _kiran_answer_messages(a: *KiranScriptAnswer): *KiranScriptList {
+    var p = a;
+    return p + offsetof(KiranScriptAnswer, messages);
+}
+#must_use
+#inline
+fn _kiran_answer_command(a: *KiranScriptAnswer, i): *KiranScriptCommand {
+    return a.commands + i * sizeof(KiranScriptCommand);
+}
+# Gives an answer back.
+fn _kiran_answer_drop(a: *KiranScriptAnswer): i64 {
+    _kiran_text_free(a.state);
+    for (var i = 0; i < a.count; i += 1) { _kiran_text_free(_kiran_answer_command(a, i).text); }
+    if (a.commands != 0) { fl_free(a.commands); }
+    _kiran_script_list_drop(_kiran_answer_messages(a));
+    return memset(a, 0, sizeof(KiranScriptAnswer));
+}
+
+# ── what it is told ────────────────────
+
+# What the script of an entity is told about a message, as JSON in the memory of `al`. An entity without a name or a
+# place has `null` for it.
+fn _kiran_script_question(w: *KiranWorld, m: *KiranScriptMessage, s: *KiranScript, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var bad = _kiran_doc_put_text(al, sb, "{\"kind\":", m.kind) | _kiran_doc_put_text(al, sb, ",\"payload\":",
+      m.payload);
+    bad = bad | _kiran_script_put_entity(al, sb, ",\"sender\":", m.sender);
+    bad = bad | _kiran_doc_put_whole(al, sb, ",\"entity\":", m.target);
+    var n: *KiranName = kiran_get<KiranName>(w, m.target);
+    var name: Str = _kiran_as<Str>(0);
+    if (n != 0) { name = n.text; }
+    bad = bad | _kiran_doc_put_text(al, sb, ",\"name\":", name);
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, m.target);
+    if (at != 0) {
+        var p = at;
+        bad = bad | _kiran_doc_put_floats(al, sb, ",\"position\":[", p + offsetof(KiranTransform, position), 3);
+        bad = bad | _kiran_doc_put_floats(al, sb, ",\"rotation\":[", p + offsetof(KiranTransform, rotation), 4);
+    } else { bad = bad | str_builder_add_cstr_a(al, sb, ",\"position\":null,\"rotation\":null"); }
+    bad = bad | _kiran_doc_put_text(al, sb, ",\"state\":", s.state) | str_builder_add_cstr_a(al, sb, "}\n");
+    return _kiran_doc_end(al, sb, bad, err);
+}
+
+# ── what it answers ────────────────────
+
+# Reads the numbers of a command: `many` at `by` or at `to`, of which there has to be one.
+fn _kiran_answer_numbers(d: *KiranDoc, v, c: *KiranScriptCommand, many): Result {
+    var by = bayan_json_v_obj_count_by_cstr(v, "by");
+    if (by + bayan_json_v_obj_count_by_cstr(v, "to") != 1) {
+        return _kiran_doc_wrong(d, "by", "there, or `to`, and only once");
+    }
+    c.by = by == 1;
+    var key: cstring = "to";
+    if (by == 1) { key = "by"; }
+    var x = bayan_json_v_obj_get_by_cstr(v, key);
+    if (bayan_json_v_is_arr(x) == true && bayan_json_v_arr_len(x) == many) {
+        var right = 1;
+        for (var i = 0; i < many; i += 1) {
+            var one = bayan_json_v_arr_get(x, i);
+            if (bayan_json_v_num_len(one) == 0) { right = 0; } else {
+                var n: f64 = bayan_json_v_float(one);
+                c.numbers[i] = n;
+            }
+        }
+        if (right == 1) { return Ok(0); }
+    }
+    if (many == 3) { return _kiran_doc_wrong(d, key, "a list of 3 numbers"); }
+    return _kiran_doc_wrong(d, key, "an axis and degrees, 4 numbers");
+}
+# Reads the command v into c, which is all 0.
+fn _kiran_answer_read_command(d: *KiranDoc, v, c: *KiranScriptCommand): Result {
+    _kiran_doc_need_table(d, v, 0)?;
+    var name = _kiran_doc_need(d, v, "do")?;
+    if (bayan_json_v_is_str(name) == false) { return _kiran_doc_wrong(d, "do", "a text"); }
+    c.what = _kiran_doc_choice(d, v, "do", _KIRAN_SCRIPT_DO_NAMES, -1)?;
+    c.on = true;
+    var p = c;
+    var text = p + offsetof(KiranScriptCommand, text);
+    match c.what {
+        KIRAN_SCRIPT_MOVE => { return _kiran_answer_numbers(d, v, c, 3); }
+        KIRAN_SCRIPT_TURN => { return _kiran_answer_numbers(d, v, c, 4); }
+        KIRAN_SCRIPT_PLAY => { return _kiran_doc_need_text(d, v, "what", 1, text); }
+        KIRAN_SCRIPT_SAY => { return _kiran_doc_need_text(d, v, "what", 0, text); }
+        KIRAN_SCRIPT_ANIMATE => {
+            if (_kiran_script_said(v, "on") == 1) {
+                var on = _kiran_doc_need(d, v, "on")?;
+                if (bayan_json_v_is_bool(on) == false) { return _kiran_doc_wrong(d, "on", "true or false"); }
+                c.on = bayan_json_v_bool(on) == 1;
+            }
+            return _kiran_doc_need_text(d, v, "what", 0, text);
+        }
+        _ => { }
+    }
+    return Ok(0);
+}
+# The list at `key`, with 64 entries at the most, or 0 when there is none.
+fn _kiran_answer_list(d: *KiranDoc, v, key: cstring): Result {
+    d.list = 0;
+    if (bayan_json_v_obj_count_by_cstr(v, key) == 0) { return Ok(0); }
+    var x = _kiran_doc_need(d, v, key)?;
+    if (bayan_json_v_is_arr(x) == false) { return _kiran_doc_wrong(d, key, "a list"); }
+    if (bayan_json_v_arr_len(x) > _KIRAN_ANSWER_MANY) { return _kiran_doc_wrong(d, key, "64 long at the most"); }
+    d.list = key;
+    return Ok(x);
+}
+# Reads the answer v. What it has read is in `a`, also when it fails.
+fn _kiran_answer_read(d: *KiranDoc, v, a: *KiranScriptAnswer): Result {
+    _kiran_doc_need_table(d, v, "an answer")?;
+    # A word that there isn't would otherwise be passed over, and whoever writes the script would look for it for
+    # long.
+    for (var i = 0; i < bayan_json_v_obj_len(v); i += 1) {
+        var key: Str = bayan_json_v_obj_key(v, i);
+        if (str_eq_cstr(key, "state") == 1 || str_eq_cstr(key, "messages") == 1) { continue; }
+        if (str_eq_cstr(key, "commands") == 1) { continue; }
+        return _kiran_fail_about(d.err, KIRAN_ERR_OTHER, "an answer has a state, messages and commands, and no ",
+          str_data(key), str_len(key));
+    }
+    var p = a;
+    if (bayan_json_v_obj_count_by_cstr(v, "state") > 0) {
+        _kiran_doc_need_text(d, v, "state", 0, p + offsetof(KiranScriptAnswer, state))?;
+    }
+    var list = _kiran_answer_list(d, v, "messages")?;
+    for (d.at = 0; d.at < bayan_json_v_arr_len(list); d.at = d.at + 1) {
+        var m: KiranScriptMessage;
+        memset(&m, 0, sizeof(KiranScriptMessage));
+        var t, code = _kiran_script_read_message(d, bayan_json_v_arr_get(list, d.at), &m, 0);
+        if (t == Ok) {
+            if (str_len(m.payload) > _KIRAN_ANSWER_PAYLOAD) { t, code = _kiran_doc_wrong(d, "payload",
+                  "64 kB at the most"); }
+        }
+        if (t == Ok && _kiran_script_list_add(_kiran_answer_messages(a), &m) == 1) { continue; }
+        kiran_script_message_drop(&m);
+        if (t == Err) { return Err(code); }
+        return _kiran_fail_memory(d.err);
+    }
+    list = _kiran_answer_list(d, v, "commands")?;
+    var many = bayan_json_v_arr_len(list);
+    if (many > 0) {
+        a.commands = fl_alloc(many * sizeof(KiranScriptCommand));
+        if (a.commands == 0) { return _kiran_fail_memory(d.err); }
+        memset(a.commands, 0, many * sizeof(KiranScriptCommand));
+    }
+    for (d.at = 0; d.at < many; d.at = d.at + 1) {
+        a.count = d.at + 1;
+        _kiran_answer_read_command(d, bayan_json_v_arr_get(list, d.at), _kiran_answer_command(a, d.at))?;
+    }
+    d.list = 0;
+    return Ok(0);
+}
+# Reads what a script has written. Whatever comes of it, `a` can be given back.
+fn _kiran_answer_from(a: *KiranScriptAnswer, text: Str, err: *KiranError): Result {
+    memset(a, 0, sizeof(KiranScriptAnswer));
+    var p = str_data(text);
+    var n = str_len(text);
+    while (n > 0) {
+        if (load8(p) > 32) { break; }
+        p = p + 1;
+        n = n - 1;
+    }
+    if (n == 0) { return Ok(0); }
+    # Its state is saved with a level, which couldn't be loaded any more.
+    if (_jp_utf8_bad(p, 0, n) < n) { return _kiran_fail(err, KIRAN_ERR_OTHER, "this is no UTF-8"); }
+    if (load8(p) != 123) {                                 # no table: 1.1.0 takes all of it for the state
+        a.state = _kiran_text_copy(text);
+        if (a.state == 0) { return _kiran_fail_memory(err); }
+        return Ok(0);
+    }
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var d: KiranDoc;
+    var t, v = _kiran_doc_open(&d, text, al, _KIRAN_ANSWER_VALUES, err);
+    if (t == Ok) { t, v = _kiran_answer_read(&d, v, a); }
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# ── what comes of it ────────────────────
+
+# Fails with a sentence: the code of that.
+fn _kiran_script_fails(err: *KiranError, code, what: cstring): i64 {
+    var t, v = _kiran_fail(err, code, what);
+    return v;
+}
+# Moves an entity as a script says.
+fn _kiran_script_move(w: *KiranWorld, entity, c: *KiranScriptCommand, err: *KiranError): i64 {
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (at == 0) { return _kiran_script_fails(err, KIRAN_ERR_COMPONENT_NOT_FOUND, "it has no place"); }
+    var p: HVec3f = at.position;
+    var to: *f32 = _kiran_floats_at(&p, 0);
+    for (var k = 0; k < 3; k += 1) {
+        var x: f64 = c.numbers[k];
+        if (c.by) { x = f32_to(to[k]) + x; }
+        to[k] = f32_from(x);
+    }
+    if (f64_is_finite(f32_to(p.x) + f32_to(p.y) + f32_to(p.z)) == 0) {
+        return _kiran_script_fails(err, KIRAN_ERR_INVALID_ARGUMENT, "that is no place");
+    }
+    at.position = p;
+    return 0;
+}
+# Turns it.
+fn _kiran_script_turn(w: *KiranWorld, entity, c: *KiranScriptCommand, err: *KiranError): i64 {
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (at == 0) { return _kiran_script_fails(err, KIRAN_ERR_COMPONENT_NOT_FOUND, "it has no place"); }
+    var by: HQuatf;
+    if (kiran_turn_set(&by, c.numbers[0], c.numbers[1], c.numbers[2], c.numbers[3]) == 0) {
+        return _kiran_script_fails(err, KIRAN_ERR_INVALID_ARGUMENT, "that is no turn");
+    }
+    if (c.by) {
+        var q: HQuatf = at.rotation;
+        if (kiran_turn_further(&q, &by) == 1) { by = q; }
+    }
+    at.rotation = by;
+    return 0;
+}
+# Sets one of the things that its animations go by. A name that they don't have is told: it is misspelled.
+fn _kiran_script_animate(w: *KiranWorld, entity, c: *KiranScriptCommand, err: *KiranError): i64 {
+    var a: *KiranAnimState = kiran_get<KiranAnimState>(w, entity);
+    if (a == 0) { return _kiran_script_fails(err, KIRAN_ERR_COMPONENT_NOT_FOUND, "it has no animations"); }
+    if (_kiran_anim_find(a, c.text) < 0) {
+        return _kiran_script_fails(err, KIRAN_ERR_INVALID_ARGUMENT, "its animations know no such word");
+    }
+    var t, v = kiran_anim_set(a, _kiran_text_c(c.text), c.on, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# Lets it go.
+fn _kiran_script_leave(w: *KiranWorld, entity, c: *KiranScriptCommand, err: *KiranError): i64 {
+    var t, v = kiran_despawn_tree(w, entity, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# What the core can do by itself.
+fn _kiran_script_hands(e: *KiranScriptEngine): i64 {
+    e.hands[KIRAN_SCRIPT_MOVE] = &_kiran_script_move;
+    e.hands[KIRAN_SCRIPT_TURN] = &_kiran_script_turn;
+    e.hands[KIRAN_SCRIPT_ANIMATE] = &_kiran_script_animate;
+    e.hands[KIRAN_SCRIPT_LEAVE] = &_kiran_script_leave;
+    return 0;
+}
+# Lets `call` do what there is to do for a command, a KIRAN_SCRIPT_*, in place of whoever did it before; 0 for nobody.
+# It is a function `fn(world: *KiranWorld, entity, command: *KiranScriptCommand, err: *KiranError)` that returns 0, or
+# the code that it has put into `err`. A game that has bodies moves and turns them here. Returns 0 without an engine,
+# or when there is no such command.
+fn kiran_script_handle(w: *KiranWorld, what, call): i64 {
+    var e: *KiranScriptEngine = kiran_resource_mut<KiranScriptEngine>(w);
+    if (e == 0 || what < 0 || what >= _KIRAN_SCRIPT_COMMANDS) { return 0; }
+    e.hands[what] = call;
+    e.told = e.told & (-1 ^ (1 << what));
+    return 1;
+}
+
+# Tells of a command that isn't done, and why.
+fn _kiran_script_not_done(entity, what, why: cstring): i64 {
+    #ifdef KIRAN_LOGGING
+    var v: KiranEvent;
+    var p, n = _kiran_doc_word(_KIRAN_SCRIPT_DO_NAMES, what);
+    _kiran_event(&v, SK_WARN, "kiran::script", "a script can't do this");
+    _kiran_event_bytes(&v, "do", p, n);
+    _kiran_event_entity(&v, "entity", entity);
+    _kiran_event_bytes(&v, "why", why, strlen(why));
+    _kiran_event_end(&v);
+    #endif
+    return 0;
+}
+# Does what an answer says, for the entity whose script it is from: its state, its messages, and its commands one
+# after the other, until it is gone. One that can't be done doesn't keep the others from it. Messages for scripts are
+# for the next frame.
+fn _kiran_answer_apply(w: *KiranWorld, e: *KiranScriptEngine, entity, s: *KiranScript, a: *KiranScriptAnswer): i64 {
+    if (a.state != 0) {
+        _kiran_text_free(s.state);
+        s.state = a.state;
+        a.state = _kiran_as<Str>(0);
+    }
+    var said: *KiranScriptList = _kiran_answer_messages(a);
+    for (var i = 0; i < said.count; i += 1) {
+        var m: KiranScriptMessage = *_kiran_script_at(said, i);
+        memset(_kiran_script_at(said, i), 0, sizeof(KiranScriptMessage));
+        m.sender = entity;                                 # whatever it says: nobody speaks for somebody else
+        if (m.target == KIRAN_ENTITY_NONE && m.name == 0) { kiran_script_push_outbox(e, &m); } else {
+            _kiran_script_put(e, _KIRAN_SCRIPT_NEXT, &m, _KIRAN_SCRIPT_TOO_MANY);
+        }
+    }
+    for (var i = 0; i < a.count && kiran_is_alive(w, entity) == 1; i += 1) {
+        var c: *KiranScriptCommand = _kiran_answer_command(a, i);
+        if (e.hands[c.what] == 0) {
+            if ((e.told >> c.what & 1) == 0) { _kiran_script_not_done(entity, c.what, "nobody here knows how"); }
+            e.told = e.told | 1 << c.what;
+            continue;
+        }
+        var why: KiranError;
+        why.code = KIRAN_ERR_NONE;
+        if (callptr(e.hands[c.what], w, entity, c, &why) != 0) {
+            _kiran_script_not_done(entity, c.what, kiran_error_text(&why));
+        }
+    }
+    return a.count;
+}

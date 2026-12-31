@@ -1,0 +1,87 @@
+# consumer_script.cyr — a program that takes what scripts need, and all that they can use: hisab, the core, kavach on
+# Linux, the bundles for scripts, for audio and for voices, and those that join them. A door in a level has a script,
+# which is a module that this program writes first; where none can run, the door stays shut. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+#ifdef CYRIUS_TARGET_LINUX
+include "lib/kavach.cyr"
+#endif
+include "lib/kiran-script.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/kiran-audio.cyr"
+include "lib/kiran-script-audio.cyr"
+include "lib/goonj.cyr"
+include "lib/naad.cyr"
+include "lib/svara.cyr"
+include "lib/varna.cyr"
+include "lib/shabdakosh.cyr"
+include "lib/shabda.cyr"
+include "lib/prani.cyr"
+include "lib/kiran-voice.cyr"
+include "lib/kiran-script-voice.cyr"
+
+const MODULE = "(module (import \"wasi_snapshot_preview1\" \"fd_write\" (func $write (param i32 i32 i32 i32) (result i32)))\n"
+    + "(memory (export \"memory\") 1)\n(func (export \"_start\") (i32.store (i32.const 0) (i32.const 64))\n"
+    + "(i32.store (i32.const 4) (i32.const 101))\n"
+    + "(drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8))))\n"
+    + "(data (i32.const 64) \"{\\\"state\\\":\\\"open\\\",\\\"commands\\\":[{\\\"do\\\":\\\"turn\\\",\\\"by\\\":[0,1,0,90]},"
+    + "{\\\"do\\\":\\\"play\\\"},{\\\"do\\\":\\\"say\\\",\\\"what\\\":\\\"Creak\\\"}]}\"))\n";
+const LEVEL = "name = \"House\"\n[[entities]]\nname = \"Door\"\nscript = { source = \"";
+const REST = "\", state = \"closed\" }\nvoice = { profile = \"door\" }\n"
+    + "sound = { source = \"creak.wav\" }\n";
+
+# Ends with 0 when a door opens some frames after it was used, or stays shut where no script can run.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var sb = str_builder_new();                            # build/door-123.wat, with this program's number
+    str_builder_add_cstr(sb, "build/door-");
+    str_builder_add_int(sb, sys_getpid());
+    str_builder_add_cstr(sb, ".wat");
+    var path = str_cstr(str_builder_build(sb));
+    file_write_all(path, MODULE, strlen(MODULE));
+    sb = str_builder_new();
+    str_builder_add_cstr(sb, LEVEL);
+    str_builder_add_cstr(sb, path);
+    str_builder_add_cstr(sb, REST);
+    var level = str_cstr(str_builder_build(sb));
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_scripts_start(world, _kiran_as<KiranScriptConfig>(0), err);
+    if (t == Err) { return 1; }
+    t, v = kiran_audio_start(world, 48000, err);
+    if (t == Err) { return 1; }
+    t, v = kiran_voices_start(world, err);
+    if (t == Err) { return 1; }
+    if (kiran_script_sounds(world) == 0 || kiran_script_voices(world) == 0) { return 1; }
+    var scene = 0;
+    t, scene = kiran_scene_load(level, strlen(level), KIRAN_SCENE_TOML, err);
+    if (t == Err) { return 2; }
+    var roots = 0;
+    t, roots = kiran_scene_spawn(world, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { return 3; }
+    kiran_scene_free(scene);
+    var door = vec_get(roots, 0);
+    t, v = kiran_script_tell(world, door, str_from("use"), str_from(""), err);
+    if (t == Err) { return 4; }
+    var ran = 0;
+    for (var i = 0; i < 2500 && ran == 0; i += 1) {
+        t, ran = kiran_scripts_run(world, err);
+        if (ran == 0) { sleep_ms(2); }
+    }
+    var can = kiran_wasm_available(kiran_resource<KiranScriptEngine>(world));
+    var state: cstring = "closed";
+    if (can == 1) { state = "open"; }
+    var right = ran == 1 && str_eq_cstr(kiran_get<KiranScript>(world, door).state, state) == 1
+    && (kiran_get<KiranTransform>(world, door).rotation.y > 0.7) == can;
+    kiran_world_free(world);
+    xunlink(path);
+    if (right == 0) { return 5; }
+    println("a door is used");
+    return 0;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

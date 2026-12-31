@@ -1,0 +1,344 @@
+# modules.tcyr — modules that run: what they are given and what they may, how they are stopped, what comes of their
+# answers, and that the game goes on meanwhile. Where none can run, on Windows, each check says what is so there.
+# rust src/script.rs: wasm_backend_available, wasm_backend_unavailable_without_feature, exec_wasm_nonexistent_file
+# rust src/script.rs: exec_runs_module_and_limits_cpu, failing_script_keeps_its_state, exec_rejects_link_out_of_cwd
+# rust src/script.rs: run_scripts_executes_module
+
+include "tests/scripts/modules.cyr"
+
+var came = 0;                                              # a KiranScriptResult: what came of the last one
+
+# That.
+fn result(): *KiranScriptResult { return came; }
+# Runs a module by itself. Returns its exit code, or -1 when it can't run.
+fn runs(path: cstring, input: cstring): i64 {
+    kiran_script_result_drop(result());
+    var t, v = kiran_script_exec(eng(), str_from(path), str_from(input), result(), err);
+    if (t == Err) { return -1; }
+    return result().exit_code;
+}
+# What it has written.
+fn wrote(): cstring {
+    if (result().output == 0) { return ""; }
+    return str_cstr(result().output);
+}
+# Whether it was stopped: it has ended, and not well.
+fn stopped(code): i64 { return code > 0 || can() == 0; }
+
+# rust src/script.rs: exec_runs_module_and_limits_cpu
+fn test_exec() {
+    test_group("one by itself");
+    anew(true, 0);
+    #ifdef CYRIUS_TARGET_LINUX
+    var here = 1;
+    #endif
+    #ifndef CYRIUS_TARGET_LINUX
+    var here = 0;
+    #endif
+    assert(can() == here, "modules run on Linux, by wasmtime, and nowhere else");
+    var ok = module("ok.wat", "", "");
+    assert(runs(ok, "") == hoped(0, -1), "one that does nothing");
+    assert(strlen(wrote()) == 0, "and says nothing");
+    var says = answers("says.wat", 0, "open");
+    runs(says, "");
+    assert(streq(wrote(), "open") == can(), "one that says something");
+    var mirror = module("mirror.wat", "(call $say (i32.const 4096) (call $hear))", "");
+    runs(mirror, "{\"kind\":\"use\"}\n");
+    assert(streq(wrote(), "{\"kind\":\"use\"}\n") == can(), "one that says what it hears");
+    kiran_script_result_drop(result());
+    var t, v = kiran_script_exec(eng(), str_from(mirror), _kiran_as<Str>(0), result(), err);
+    assert((t == Ok) == can() && strlen(wrote()) == 0, "one that is told nothing at all");
+    assert(result().timed_out == false, "it took no time to speak of");
+    assert(runs("/nonexistent/script.wasm", "") == -1, "none that isn't there");
+    assert(runs(in_top("none.wasm"), "") == -1 && streq(why(), both("there is no such script: ",
+          in_top("none.wasm"))) == 1,
+      "nor here");
+    assert(runs(top, "") == -1, "nor a folder");
+    var bad = put("bad.wasm", "no module");
+    assert(stopped(runs(bad, "")) == 1, "nor what is no module");
+    var dumb = put("dumb.wat", "(module (func (export \"other\")))");
+    assert(runs(dumb, "") <= hoped(255, -1), "one without a beginning");
+    # kavach looks at the name as if it were a command for a shell.
+    var odd = answers("a$(b.wat", 0, "x");
+    assert(runs(odd, "") == -1, "one that kavach refuses");
+    assert(can() == 0 || memeq(why(), "a script can't run: ", 20) == 1, "and says so");
+    xunlink(odd);
+    var gap = answers("two words.wat", 0, "x");
+    runs(gap, "");
+    assert(streq(wrote(), "x") == can(), "one with a blank in its name");
+    xunlink(gap);
+    #ifdef CYRIUS_TARGET_LINUX
+    gap = answers("ends.wat ", 0, "x");
+    assert(runs(gap, "") == -1 && memeq(why(), "a script's path can't end with a blank: ", 40) == 1,
+      "but not at its end");
+    xunlink(gap);
+    #endif
+    #ifndef CYRIUS_TARGET_LINUX
+    assert(1 == 1, "but not at its end");                  # there are no such names
+    #endif
+    xunlink(ok);
+    xunlink(says);
+    xunlink(mirror);
+    xunlink(bad);
+    xunlink(dumb);
+}
+
+# rust src/script.rs: exec_rejects_link_out_of_cwd
+fn test_limits() {
+    test_group("what a module can't");
+    var endless = module("endless.wat", "(loop $on (br $on))", "");
+    assert(stopped(runs(endless, "")) == 1, "go on for ever");
+    var finite = module("finite.wat", "(local $i i32) (loop $on (local.set $i (i32.add (local.get $i) (i32.const 1)))\n"
+      + "(br_if $on (i32.lt_u (local.get $i) (i32.const 1000000))))", "");
+    assert(runs(finite, "") == hoped(0, -1), "but a million times");
+    # 512 pages are 32 MB.
+    var large = put("large.wat", "(module (memory (export \"memory\") 512) (func (export \"_start\")))");
+    assert(stopped(runs(large, "")) == 1, "have more memory");
+    var c: *KiranScriptConfig = kiran_script_engine_config(eng());
+    c.max_memory = 0;
+    assert(stopped(runs(large, "")) == 1, "also when it can have none");
+    c.max_memory = 64 * 1024 * 1024;
+    assert(runs(large, "") == hoped(0, -1), "unless it may");
+    c.max_memory = 16 * 1024 * 1024;
+    var grows = module("grows.wat", "(if (i32.eq (memory.grow (i32.const 300)) (i32.const -1)) "
+      + "(then (call $say (i32.const 2048) (i32.const 2))))", "no");
+    # wasmtime stops it there, or tells it that there is no more.
+    assert(stopped(runs(grows, "")) == 1 || streq(wrote(), "no") == 1, "nor get it later");
+    var opens = module("opens.wat",
+      "(if (i32.ne (call $open (i32.const 3) (i32.const 0) (i32.const 2050) (i32.const 11)\n"
+      + "(i32.const 0) (i64.const 2) (i64.const 0) (i32.const 0) (i32.const 1200)) (i32.const 0))\n"
+      + "(then (call $say (i32.const 2048) (i32.const 2))))", "no/etc/passwd");
+    runs(opens, "");
+    assert(streq(wrote(), "no") == can(), "open a file");
+    var talks = module("talks.wat", "(local $i i32) (loop $on (call $say (i32.const 4096) (i32.const 65536))\n"
+      + "(local.set $i (i32.add (local.get $i) (i32.const 1)))\n"
+      + "(br_if $on (i32.lt_u (local.get $i) (i32.const 20))))", "");
+    runs(talks, "");
+    assert(strlen(wrote()) <= 1048576, "say more than 1 MB");
+    #ifdef CYRIUS_TARGET_LINUX
+    var outside = both("/tmp/kiran-modules-", both(top + 14, ".wat"));
+    file_write_all(outside, "(module (func (export \"_start\")))", 33);
+    var link = in_top("link.wat");
+    xsymlink(outside, link);
+    assert(runs(link, "") == -1 && memeq(why(), "this path leads out of the working directory: ", 46) == 1,
+      "be somewhere else");
+    xunlink(link);
+    xunlink(outside);
+    #endif
+    #ifndef CYRIUS_TARGET_LINUX
+    assert(runs("../secret.wasm", "") == -1, "be somewhere else");
+    #endif
+    xunlink(endless);
+    xunlink(finite);
+    xunlink(large);
+    xunlink(grows);
+    xunlink(opens);
+    xunlink(talks);
+}
+
+# A script that waits instead of working uses up no steps. It is stopped by the clock; here after a second.
+fn test_sleeper() {
+    test_group("one that sleeps");
+    var path = answers("sleeps.wat", 20000, "awake");
+    var at: u8[_KIRAN_PATH];
+    var t, n = _kiran_script_find(str_from(path), &at, err);
+    var r: *KiranScriptRun = _kiran_run_new(eng(), &at, n, str_from(""));
+    r.patience = 1000;
+    var began = clock_now_ms();
+    _kiran_run_work(r, err);
+    assert(clock_now_ms() - began < 15000, "it is woken early");
+    var why: cstring = _kiran_run_wrong(r);
+    assert_streq(why, hoped("it took too long", "it could not be begun"), "and that is told");
+    _kiran_run_free(r);
+    xunlink(path);
+}
+
+# rust src/script.rs: run_scripts_executes_module
+fn test_effects() {
+    test_group("what comes of it");
+    anew(true, 0);
+    var ok = module("ok.wat", "", "");
+    var e = made(ok, "before");
+    tell(e, "tick", "payload");
+    assert(frame() == 1, "a module that says nothing has run");
+    assert_streq(state_of(e), "before", "and its payload is not its state");
+    var trap = module("trap.wat", "(call $say (i32.const 2048) (i32.const 4)) unreachable", "half");
+    e = made(trap, "before");
+    tell(e, "tick", "payload");
+    assert(frame() == 1, "one that fails has run");
+    assert_streq(state_of(e), "before", "and what it said doesn't count");
+    var one = counts("counts.wat");
+    e = made(one, "0");
+    tell(e, "tick", "");
+    tell(e, "tick", "");
+    tell(e, "tick", "");
+    assert(frame() == 3, "three messages");
+    assert_streq(state_of(e), hoped("3", "0"), "one after the other, each with what the one before has left");
+    var opens = answers("door.wat", 0, "{\"state\":\"open\",\"messages\":[{\"target\":\"lamp\",\"kind\":\"on\"},"
+      + "{\"kind\":\"score\",\"payload\":\"3\"}],\"commands\":[{\"do\":\"move\",\"by\":[0,1,0]}]}");
+    var door = made(opens, "closed");
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_set(world, door, &at, err);
+    var lamp = made("lamp.lua", "off");
+    var name = KiranName { _kiran_text_copy(str_from("lamp")) };
+    kiran_set(world, lamp, &name, err);
+    tell(door, "use", "");
+    frame();
+    assert_streq(state_of(door), hoped("open", "closed"), "a door opens");
+    assert((kiran_get<KiranTransform>(world, door).position.y > 0.5) == can(), "it goes up");
+    assert(kiran_script_drain_outbox(eng()) == can(), "the game hears of it");
+    assert_streq(state_of(lamp), "off", "and the lamp");
+    assert(frame() == can(), "in the next frame");
+    assert_streq(state_of(lamp), hoped("", "off"), "from the door");
+    var bad = answers("bad.wat", 0, "{\"state\":\"open\",\"commands\":[{\"do\":\"fly\"}]}");
+    e = made(bad, "closed");
+    tell(e, "use", "");
+    assert(frame() == 1, "a wrong answer");
+    assert_streq(state_of(e), "closed", "has no effect at all");
+    var talks = module("talks.wat", "(local $i i32) (loop $on (call $say (i32.const 4096) (i32.const 65536))\n"
+      + "(local.set $i (i32.add (local.get $i) (i32.const 1)))\n"
+      + "(br_if $on (i32.lt_u (local.get $i) (i32.const 16))))", "");
+    e = made(talks, "short");
+    tell(e, "use", "");
+    frame();
+    assert_streq(state_of(e), "short", "neither has one of 1 MB");
+    xunlink(ok);
+    xunlink(trap);
+    xunlink(one);
+    xunlink(opens);
+    xunlink(bad);
+    xunlink(talks);
+}
+
+# The game goes on, and the order stays.
+fn test_beside() {
+    test_group("beside the game");
+    anew(false, 2);
+    var slow = answers("slow.wat", 800, "{\"state\":\"slow\",\"messages\":[{\"kind\":\"slow\"}]}");
+    var quick = answers("quick.wat", 0, "{\"state\":\"quick\",\"messages\":[{\"kind\":\"quick\"}]}");
+    var a = made(slow, "");
+    var b = made(quick, "");
+    tell(a, "go", "");
+    tell(b, "go", "");
+    var began = clock_now_ms();
+    assert(frame() == hoped(0, 2), "a frame doesn't wait");
+    assert(clock_now_ms() - began < 600, "for a slow one");
+    sleep_ms(100 * can());
+    assert(frame() == 0 && strlen(state_of(b)) == 0, "one that is over waits for whoever was asked before");
+    frames(hoped(2, 0));
+    assert_streq(state_of(a), hoped("slow", ""), "then the slow one has its effect");
+    assert_streq(state_of(b), hoped("quick", ""), "and the quick one");
+    assert(kiran_script_drain_outbox(eng()) == hoped(2, 0), "both have said something");
+    if (can() == 1) { assert_streq(str_cstr(kiran_script_outbox(eng(), 0).kind), "slow", "the first one first"); }
+    else { assert(1 == 1, "the first one first"); }
+    # What happens meanwhile.
+    var gone = made(slow, "");
+    var off = made(slow, "stays");
+    var other = made(slow, "");
+    tell(gone, "go", "");
+    tell(off, "go", "");
+    frame();
+    kiran_despawn(world, gone, err);
+    kiran_script_disable(kiran_get<KiranScript>(world, off));
+    assert(frames(hoped(2, 0)) == hoped(2, 0), "two are over");
+    assert_streq(state_of(off), "stays", "one that is off meanwhile has no effect");
+    tell(other, "go", "");
+    frame();
+    var s: KiranScript;
+    if (kiran_script_init(&s, str_from(slow)) == 1) { kiran_set(world, other, &s, err); }
+    frames(can());
+    assert_streq(state_of(other), "", "nor has one for a script that was put in its place");
+    tell(other, "go", "");
+    tell(other, "go", "");
+    frame();
+    assert(kiran_script_drain_inbox(eng()) == can(), "a second message waits for the first");
+    var c: KiranScriptConfig;
+    kiran_script_config_init(&c);
+    if (emulated() == 1) { c.at_once = 1; }
+    var t, v = kiran_scripts_start(world, &c, err);        # while one still runs
+    assert(t == Ok && frames(0) == 0, "scripts can begin anew");
+    tell(other, "go", "");
+    assert(frames(1) == 1, "and whoever was busy is told again");
+    assert_streq(state_of(other), hoped("slow", ""), "with an effect");
+    tell(other, "go", "");
+    frame();
+    kiran_world_free(world);                               # and once more
+    world = 0;
+    assert(1 == 1, "a world can go meanwhile");
+    xunlink(slow);
+    xunlink(quick);
+}
+
+# More than can run at once, without waiting: nobody is forgotten.
+fn test_crowd() {
+    test_group("a crowd");
+    anew(false, 1);
+    var one = counts("counts.wat");
+    var who: i64[9];
+    for (var i = 0; i < 9; i += 1) { who[i] = made(one, "0"); }
+    for (var i = 0; i < 9; i += 1) { tell(who[i], "go", ""); }
+    for (var i = 0; i < 9; i += 1) { tell(who[i], "go", ""); }
+    frame();
+    assert(vec_len(eng().runs) == hoped(2, 0), "two are asked, one of which waits for the thread");
+    frames(hoped(18, 0));
+    var right = 1;
+    for (var i = 0; i < 9; i += 1) { right = right & streq(state_of(who[i]), hoped("2", "0")); }
+    assert(right == 1, "each has counted to 2");
+    xunlink(one);
+}
+
+# What six entities say when each is told something twice, with so many at once.
+fn six(at_once, one: cstring, two: cstring): cstring {
+    anew(true, at_once);
+    var who: i64[6];
+    for (var i = 0; i < 6; i += 1) {
+        if (i % 3 == 0) { who[i] = made(one, "0"); } else { who[i] = made(two, "0"); }
+    }
+    for (var i = 0; i < 6; i += 1) {
+        tell(who[i], "go", "");
+        if (i % 2 == 0) { tell(who[i], "go", ""); }
+    }
+    frame();
+    var sb = str_builder_new();
+    var many = kiran_script_drain_outbox(eng());
+    for (var i = 0; i < many; i += 1) { str_builder_add_int(sb, kiran_script_outbox(eng(), i).sender); }
+    return str_cstr(str_builder_build(sb));
+}
+# The same, however many run at once.
+fn test_order() {
+    test_group("the same every time");
+    var slow = answers("slow.wat", 30, "{\"messages\":[{\"kind\":\"a\"}]}");
+    var quick = answers("quick.wat", 0, "{\"messages\":[{\"kind\":\"b\"}]}");
+    assert_streq(six(1, slow, quick), hoped("012345024", ""), "one after the other");
+    assert_streq(six(4, slow, quick), hoped("012345024", ""), "four at once");
+    assert_streq(six(16, slow, quick), hoped("012345024", ""), "sixteen");
+    xunlink(slow);
+    xunlink(quick);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    begin("modules");
+    came = _kiran_as<KiranScriptResult>(alloc(sizeof(KiranScriptResult)));
+    memset(came, 0, sizeof(KiranScriptResult));
+    var before = fl_live_count();
+    test_exec();
+    test_limits();
+    test_sleeper();
+    test_effects();
+    test_beside();
+    test_crowd();
+    test_order();
+    kiran_script_result_drop(result());
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), before, "nothing is left");
+    assert(xrmdir(top) == 0, "and no file");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -103,8 +103,24 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **8.1 The renderer** | done 2026-12-30 |
 | **8.2 Colour grading** | done 2026-12-30 |
 | **9.1 Several machines** | done 2026-12-30 |
-| 9.2 Scripts, 9.3 language models | — |
+| **9.2 Scripts** | done 2026-12-30 |
+| 9.3 Language models | — |
 | M10, M11 | — |
+
+### Phase 9.2, 2026-12-30
+
+Scripts that are told something and answer: `dist/kiran-script.cyr`, behind the core and, on Linux, kavach 3.14.10 ([ADR 023](../adr/023-scripts-that-answer.md), [guide](../guides/scripts.md)).
+
+- **Who has one, and messages** (`script.cyr`): 1.1.0's component, messages, lists and settings, with their JSON. A message can be for all who have a name.
+- **Questions and answers** (`script_answer.cyr`): a script is told the message, its state and its entity, and answers with a state, messages and six commands (C101). Two small bundles let it play sounds and speak, and a game can do any command in its own way.
+- **Beside the game** (`script_run.cyr`): modules in kavach's sandbox, up to four at once, each limited in steps, memory, output and time (C103). Answers have their effect in the order of the questions (C102). A game can wait for them, and is then the same every time.
+- **In levels**: `script`, which is saved with what the script remembers. `kiran check` tells of one that isn't there.
+- **In the core**: a quaternion that is turned further, to the nearest f32, and the strict reader of 9.1, which scripts use as well. It now says where a wrong word is.
+- **To repair in dependencies**: three issues in kavach (L60).
+- **Tests**: 114 suites with 5,533 checks now, with all 33 Rust tests of this phase, and one more reference, 103 now. Small modules run in the suites: they loop without an end, ask for too much memory, sleep, look for files and say too much. Where none can run, each check says what is so there. Two more fuzzers, 30 now: one damages answers, the other lets modules run while entities come and go, the engine begins anew and memory runs out; the first showed that broken text would have got into saved levels. 1,100 mistakes on purpose: some 190 weren't noticed at first, of which about twenty showed gaps, now closed, and one a fault: a memory limit of 0 was none. Two more faults were found by reading, and a script in C, written as the guide says, found that the log cut off the reason.
+- **On real machines**: the suites say the same on an ARM machine with its own `wasmtime`, and on a Windows machine without one. Under qemu only one thread waits for modules in the suites: there a program with several threads that starts another one hangs now and then, which it did in none of 1,440 runs on the ARM machine and 4,320 on x86_64.
+- **Speed**: a script takes 5.8 ms, and four at once 1.7 each; a frame with sixteen beside it 2 µs more. An answer is read in 7 µs.
+- **Not done**: scripts on Windows, where the suites hold what is so instead: each script keeps its state.
 
 ### Phase 9.1, 2026-12-30
 
@@ -125,7 +141,7 @@ Several machines and one world: `dist/kiran-net.cyr`, behind the core and majra'
 
 How pictures look: `dist/kiran-images.cyr`, behind the bundle for models, on ranga 2.5.0 ([ADR 021](../adr/021-how-a-picture-looks.md)). With this milestone M8, rendering, is complete.
 
-- **The settings** (`grading.cyr`, in the core): 1.1.0's seven, with their JSON. A camera or the world has them, a level says them, and the renderer is told. The exposure is seen on the screen; the others wait for soorat (L56), which is filed there.
+- **The settings** (`grading.cyr`, in the core): 1.1.0's seven, with their JSON. A camera or the world has them, a level says them, and the renderer is told. The exposure is seen on the screen; soorat 2.2.0 can do the others since 2026-12-30, and they are connected once the pin moves (L56).
 - **Filters** (`filters.cyr`): ten, in lists, with their JSON. An entity that has some shows its picture as they make it. What they have made is kept once for each list, up to 128 MB.
 - **Pictures in memory** (`tones.cyr`): grading, and how bright a picture is on average, to the nearest number (C67). `kiran_soorat_pixels` hands out the last frame.
 - **To repair in dependencies**: one issue in soorat, and two in ranga (L56, L57).
@@ -515,7 +531,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-108 suites with 5,234 checks, the answers to the oracle, 28 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+114 suites with 5,533 checks, the answers to the oracle, 30 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -526,6 +542,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **dhvani** 2.12.5 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
 - **soorat** 2.1.1 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.4.2 for what is seen, and **ranga** 2.5.0 for filters
 - **majra** 2.13.2 (its bundle with the relay) for several machines
+- **kavach** 3.14.10 for scripts, on Linux, with the program `wasmtime`
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

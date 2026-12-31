@@ -31,14 +31,14 @@
 | 8.1, done | 19 of 19 | 12 of 12 |  |  |  |
 | 8.2, done | 2 of 2 | 21 of 21 |  |  |  |
 | 9.1, done | 61 of 61 | 80 of 80 |  |  |  |
-| 9.2 | 0 of 33 | 0 of 27 |  |  |  |
+| 9.2, done | 33 of 33 | 27 of 27 |  |  |  |
 | 9.3 | 0 of 8 | 0 of 12 |  |  |  |
 | 10.1 | 0 of 15 | 0 of 25 |  |  |  |
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 72 of 119 | 0 of 8 |  |
-| **All** | 642 of 751 | 744 of 897 | 72 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 74 of 119 | 0 of 8 |  |
+| **All** | 675 of 751 | 771 of 897 | 74 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -654,40 +654,40 @@
 | `src/scene.rs` | `validate_scene_shortens_long_paths` | 4.2 | `tests/scene_check.tcyr:178` |
 | `src/scene.rs` | `doc 176` | 4.2 | `tests/spawn.tcyr:109` |
 | `src/scene.rs` | `doc 520` | 4.2 | `tests/scene_check.tcyr:43` |
-| `src/script.rs` | `script_builder` | 9.2 |  |
-| `src/script.rs` | `script_disabled` | 9.2 |  |
-| `src/script.rs` | `script_message` | 9.2 |  |
-| `src/script.rs` | `script_message_routing` | 9.2 |  |
-| `src/script.rs` | `script_message_serde` | 9.2 |  |
-| `src/script.rs` | `script_config_default` | 9.2 |  |
-| `src/script.rs` | `script_engine_messaging` | 9.2 |  |
-| `src/script.rs` | `script_engine_outbox` | 9.2 |  |
-| `src/script.rs` | `script_engine_frame_counter` | 9.2 |  |
-| `src/script.rs` | `script_as_component` | 9.2 |  |
-| `src/script.rs` | `run_scripts_delivers_messages` | 9.2 |  |
-| `src/script.rs` | `run_scripts_increments_exec_count` | 9.2 |  |
-| `src/script.rs` | `script_serde_roundtrip` | 9.2 |  |
-| `src/script.rs` | `broadcast_message_not_delivered` | 9.2 |  |
-| `src/script.rs` | `recycled_entity_message_delivery` | 9.2 |  |
-| `src/script.rs` | `run_scripts_skips_disabled` | 9.2 |  |
-| `src/script.rs` | `multiple_messages_same_frame` | 9.2 |  |
-| `src/script.rs` | `message_to_nonexistent_entity` | 9.2 |  |
-| `src/script.rs` | `multiple_entities_receive_messages` | 9.2 |  |
-| `src/script.rs` | `script_config_serde` | 9.2 |  |
-| `src/script.rs` | `wasm_backend_available` | 9.2 |  |
-| `src/script.rs` | `wasm_backend_unavailable_without_feature` | 9.2 |  |
-| `src/script.rs` | `exec_wasm_nonexistent_file` | 9.2 |  |
-| `src/script.rs` | `run_scripts_non_wasm_source_still_works` | 9.2 |  |
-| `src/script.rs` | `custom_script_config` | 9.2 |  |
-| `src/script.rs` | `mixed_wasm_and_non_wasm_entities` | 9.2 |  |
-| `src/script.rs` | `run_scripts_10_entities` | 9.2 |  |
-| `src/script.rs` | `run_scripts_disabled_wasm_entity_skipped` | 9.2 |  |
-| `src/script.rs` | `script_engine_outbox_flow` | 9.2 |  |
-| `src/script.rs` | `exec_runs_module_and_limits_cpu` | 9.2 |  |
-| `src/script.rs` | `failing_script_keeps_its_state` | 9.2 |  |
+| `src/script.rs` | `script_builder` | 9.2 | `tests/scripts/messages.tcyr:3` |
+| `src/script.rs` | `script_disabled` | 9.2 | `tests/scripts/messages.tcyr:3` |
+| `src/script.rs` | `script_message` | 9.2 | `tests/scripts/messages.tcyr:3` |
+| `src/script.rs` | `script_message_routing` | 9.2 | `tests/scripts/messages.tcyr:3` |
+| `src/script.rs` | `script_message_serde` | 9.2 | `tests/scripts/messages.tcyr:3` |
+| `src/script.rs` | `script_config_default` | 9.2 | `tests/scripts/messages.tcyr:4` |
+| `src/script.rs` | `script_engine_messaging` | 9.2 | `tests/scripts/messages.tcyr:4` |
+| `src/script.rs` | `script_engine_outbox` | 9.2 | `tests/scripts/messages.tcyr:4` |
+| `src/script.rs` | `script_engine_frame_counter` | 9.2 | `tests/scripts/messages.tcyr:4` |
+| `src/script.rs` | `script_as_component` | 9.2 | `tests/scripts/messages.tcyr:5` |
+| `src/script.rs` | `run_scripts_delivers_messages` | 9.2 | `tests/scripts/messages.tcyr:5` |
+| `src/script.rs` | `run_scripts_increments_exec_count` | 9.2 | `tests/scripts/messages.tcyr:5` |
+| `src/script.rs` | `script_serde_roundtrip` | 9.2 | `tests/scripts/messages.tcyr:6` |
+| `src/script.rs` | `broadcast_message_not_delivered` | 9.2 | `tests/scripts/messages.tcyr:6` |
+| `src/script.rs` | `recycled_entity_message_delivery` | 9.2 | `tests/scripts/messages.tcyr:6` |
+| `src/script.rs` | `run_scripts_skips_disabled` | 9.2 | `tests/scripts/messages.tcyr:7` |
+| `src/script.rs` | `multiple_messages_same_frame` | 9.2 | `tests/scripts/messages.tcyr:7` |
+| `src/script.rs` | `message_to_nonexistent_entity` | 9.2 | `tests/scripts/messages.tcyr:7` |
+| `src/script.rs` | `multiple_entities_receive_messages` | 9.2 | `tests/scripts/messages.tcyr:8` |
+| `src/script.rs` | `script_config_serde` | 9.2 | `tests/scripts/messages.tcyr:8` |
+| `src/script.rs` | `wasm_backend_available` | 9.2 | `tests/scripts/modules.tcyr:3` |
+| `src/script.rs` | `wasm_backend_unavailable_without_feature` | 9.2 | `tests/scripts/modules.tcyr:3` |
+| `src/script.rs` | `exec_wasm_nonexistent_file` | 9.2 | `tests/scripts/modules.tcyr:3` |
+| `src/script.rs` | `run_scripts_non_wasm_source_still_works` | 9.2 | `tests/scripts/messages.tcyr:8` |
+| `src/script.rs` | `custom_script_config` | 9.2 | `tests/scripts/messages.tcyr:9` |
+| `src/script.rs` | `mixed_wasm_and_non_wasm_entities` | 9.2 | `tests/scripts/messages.tcyr:9` |
+| `src/script.rs` | `run_scripts_10_entities` | 9.2 | `tests/scripts/messages.tcyr:9` |
+| `src/script.rs` | `run_scripts_disabled_wasm_entity_skipped` | 9.2 | `tests/scripts/messages.tcyr:10` |
+| `src/script.rs` | `script_engine_outbox_flow` | 9.2 | `tests/scripts/messages.tcyr:10` |
+| `src/script.rs` | `exec_runs_module_and_limits_cpu` | 9.2 | `tests/scripts/modules.tcyr:4` |
+| `src/script.rs` | `failing_script_keeps_its_state` | 9.2 | `tests/scripts/modules.tcyr:4` |
 | `src/script.rs` | `exec_works_on_a_runtime_thread` | 9.2 | not carried |
-| `src/script.rs` | `exec_rejects_link_out_of_cwd` | 9.2 |  |
-| `src/script.rs` | `run_scripts_executes_module` | 9.2 |  |
+| `src/script.rs` | `exec_rejects_link_out_of_cwd` | 9.2 | `tests/scripts/modules.tcyr:4` |
+| `src/script.rs` | `run_scripts_executes_module` | 9.2 | `tests/scripts/modules.tcyr:5` |
 | `src/state.rs` | `state_machine_basic` | 2.3 | `tests/states.tcyr:74` |
 | `src/state.rs` | `state_machine_no_transition` | 2.3 | `tests/states.tcyr:74` |
 | `src/state.rs` | `state_machine_invalid_index` | 2.3 | `tests/states.tcyr:74` |
@@ -1026,16 +1026,16 @@
 | `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
 | `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
 | `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:170` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:183` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:174` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:187` |
 | `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
 | `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
 | `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:199` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:210` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:203` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:214` |
 | `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
 | `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
@@ -1264,13 +1264,13 @@
 | `src/net.rs` | `NetMessage` | 9.1 | `src/net.cyr:42` |
 | `src/net.rs` | `NetMessage::json` | 9.1 | `src/net_text.cyr:20` |
 | `src/net.rs` | `StateSnapshot` | 9.1 | `src/net.cyr:66` |
-| `src/net.rs` | `StateSnapshot::json` | 9.1 | `src/net_text.cyr:140` |
+| `src/net.rs` | `StateSnapshot::json` | 9.1 | `src/net_text.cyr:110` |
 | `src/net.rs` | `EntityState` | 9.1 | `src/net.cyr:62` |
-| `src/net.rs` | `EntityState::json` | 9.1 | `src/net_text.cyr:58` |
+| `src/net.rs` | `EntityState::json` | 9.1 | `src/net_text.cyr:35` |
 | `src/net.rs` | `StateDelta` | 9.1 | `src/net.cyr:71` |
-| `src/net.rs` | `StateDelta::json` | 9.1 | `src/net_text.cyr:140` |
+| `src/net.rs` | `StateDelta::json` | 9.1 | `src/net_text.cyr:110` |
 | `src/net.rs` | `InputMessage` | 9.1 | `src/net.cyr:75` |
-| `src/net.rs` | `InputMessage::json` | 9.1 | `src/net_text.cyr:140` |
+| `src/net.rs` | `InputMessage::json` | 9.1 | `src/net_text.cyr:110` |
 | `src/net.rs` | `NetState` | 9.1 | `src/net.cyr:97` |
 | `src/net.rs` | `NetState::new` | 9.1 | `src/net.cyr:605` |
 | `src/net.rs` | `NetState::server` | 9.1 | `src/net.cyr:617` |
@@ -1312,24 +1312,24 @@
 | `src/net.rs` | `NetInterpolation::advance` | 9.1 | `src/net_sync.cyr:312` |
 | `src/net.rs` | `NetInterpolation::current` | 9.1 | `src/net_sync.cyr:360` |
 | `src/net.rs` | `NetInterpolation::is_complete` | 9.1 | `src/net_sync.cyr:322` |
-| `src/net.rs` | `apply_snapshot_interpolated` | 9.1 | `src/net_sync.cyr:421` |
-| `src/net.rs` | `step_interpolation` | 9.1 | `src/net_sync.cyr:446` |
-| `src/net.rs` | `PredictionBuffer` | 9.1 | `src/net_sync.cyr:472` |
-| `src/net.rs` | `PredictionBuffer::new` | 9.1 | `src/net_sync.cyr:476` |
-| `src/net.rs` | `PredictionBuffer::record` | 9.1 | `src/net_sync.cyr:504` |
-| `src/net.rs` | `PredictionBuffer::at_tick` | 9.1 | `src/net_sync.cyr:550` |
-| `src/net.rs` | `PredictionBuffer::check_prediction` | 9.1 | `src/net_sync.cyr:562` |
-| `src/net.rs` | `PredictionBuffer::discard_before` | 9.1 | `src/net_sync.cyr:589` |
-| `src/net.rs` | `PredictionBuffer::len` | 9.1 | `src/net_sync.cyr:602` |
-| `src/net.rs` | `PredictionBuffer::is_empty` | 9.1 | `src/net_sync.cyr:602` |
-| `src/net.rs` | `ClockSync` | 9.1 | `src/net_sync.cyr:611` |
-| `src/net.rs` | `ClockSync::default` | 9.1 | `src/net_sync.cyr:615` |
-| `src/net.rs` | `ClockSync::new` | 9.1 | `src/net_sync.cyr:615` |
-| `src/net.rs` | `ClockSync::record_sample` | 9.1 | `src/net_sync.cyr:646` |
-| `src/net.rs` | `ClockSync::to_server_time` | 9.1 | `src/net_sync.cyr:676` |
-| `src/net.rs` | `ClockSync::to_local_time` | 9.1 | `src/net_sync.cyr:684` |
-| `src/net.rs` | `serialize_component` | 9.1 | `src/net_text.cyr:395` |
-| `src/net.rs` | `apply_replicated_component` | 9.1 | `src/net_text.cyr:406` |
+| `src/net.rs` | `apply_snapshot_interpolated` | 9.1 | `src/net_sync.cyr:412` |
+| `src/net.rs` | `step_interpolation` | 9.1 | `src/net_sync.cyr:437` |
+| `src/net.rs` | `PredictionBuffer` | 9.1 | `src/net_sync.cyr:463` |
+| `src/net.rs` | `PredictionBuffer::new` | 9.1 | `src/net_sync.cyr:467` |
+| `src/net.rs` | `PredictionBuffer::record` | 9.1 | `src/net_sync.cyr:495` |
+| `src/net.rs` | `PredictionBuffer::at_tick` | 9.1 | `src/net_sync.cyr:541` |
+| `src/net.rs` | `PredictionBuffer::check_prediction` | 9.1 | `src/net_sync.cyr:553` |
+| `src/net.rs` | `PredictionBuffer::discard_before` | 9.1 | `src/net_sync.cyr:580` |
+| `src/net.rs` | `PredictionBuffer::len` | 9.1 | `src/net_sync.cyr:593` |
+| `src/net.rs` | `PredictionBuffer::is_empty` | 9.1 | `src/net_sync.cyr:593` |
+| `src/net.rs` | `ClockSync` | 9.1 | `src/net_sync.cyr:602` |
+| `src/net.rs` | `ClockSync::default` | 9.1 | `src/net_sync.cyr:606` |
+| `src/net.rs` | `ClockSync::new` | 9.1 | `src/net_sync.cyr:606` |
+| `src/net.rs` | `ClockSync::record_sample` | 9.1 | `src/net_sync.cyr:637` |
+| `src/net.rs` | `ClockSync::to_server_time` | 9.1 | `src/net_sync.cyr:667` |
+| `src/net.rs` | `ClockSync::to_local_time` | 9.1 | `src/net_sync.cyr:675` |
+| `src/net.rs` | `serialize_component` | 9.1 | `src/net_text.cyr:280` |
+| `src/net.rs` | `apply_replicated_component` | 9.1 | `src/net_text.cyr:291` |
 | `src/net.rs` | `apply_delta` | 9.1 | `src/net_sync.cyr:248` |
 | `src/personality.rs` | `Personality` | 10.2 |  |
 | `src/personality.rs` | `Personality::new` | 10.2 |  |
@@ -1583,33 +1583,33 @@
 | `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:212` |
 | `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:490` |
 | `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:490` |
-| `src/script.rs` | `Script` | 9.2 |  |
-| `src/script.rs` | `Script::json` | 9.2 |  |
-| `src/script.rs` | `Script::new` | 9.2 |  |
-| `src/script.rs` | `Script::disabled` | 9.2 |  |
-| `src/script.rs` | `Script::with_state` | 9.2 |  |
-| `src/script.rs` | `ScriptMessage` | 9.2 |  |
-| `src/script.rs` | `ScriptMessage::json` | 9.2 |  |
-| `src/script.rs` | `ScriptMessage::new` | 9.2 |  |
-| `src/script.rs` | `ScriptMessage::from_entity` | 9.2 |  |
-| `src/script.rs` | `ScriptMessage::to_entity` | 9.2 |  |
-| `src/script.rs` | `ScriptConfig` | 9.2 |  |
-| `src/script.rs` | `ScriptConfig::json` | 9.2 |  |
-| `src/script.rs` | `ScriptConfig::default` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::new` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::wasm_available` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::exec_wasm` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::send` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::drain_outbox` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::drain_inbox` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::exec_count` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::begin_frame` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::config` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::record_exec` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::push_outbox` | 9.2 |  |
-| `src/script.rs` | `ScriptEngine::default` | 9.2 |  |
-| `src/script.rs` | `run_scripts` | 9.2 |  |
+| `src/script.rs` | `Script` | 9.2 | `src/script.cyr:21` |
+| `src/script.rs` | `Script::json` | 9.2 | `src/script.cyr:356` |
+| `src/script.rs` | `Script::new` | 9.2 | `src/script.cyr:38` |
+| `src/script.rs` | `Script::disabled` | 9.2 | `src/script.cyr:53` |
+| `src/script.rs` | `Script::with_state` | 9.2 | `src/script.cyr:59` |
+| `src/script.rs` | `ScriptMessage` | 9.2 | `src/script.cyr:73` |
+| `src/script.rs` | `ScriptMessage::json` | 9.2 | `src/script.cyr:400` |
+| `src/script.rs` | `ScriptMessage::new` | 9.2 | `src/script.cyr:84` |
+| `src/script.rs` | `ScriptMessage::from_entity` | 9.2 | `src/script.cyr:97` |
+| `src/script.rs` | `ScriptMessage::to_entity` | 9.2 | `src/script.cyr:102` |
+| `src/script.rs` | `ScriptConfig` | 9.2 | `src/script.cyr:163` |
+| `src/script.rs` | `ScriptConfig::json` | 9.2 | `src/script.cyr:454` |
+| `src/script.rs` | `ScriptConfig::default` | 9.2 | `src/script.cyr:167` |
+| `src/script.rs` | `ScriptEngine` | 9.2 | `src/script.cyr:200` |
+| `src/script.rs` | `ScriptEngine::new` | 9.2 | `src/script.cyr:227` |
+| `src/script.rs` | `ScriptEngine::wasm_available` | 9.2 | `src/script_run.cyr:81` |
+| `src/script.rs` | `ScriptEngine::exec_wasm` | 9.2 | `src/script_run.cyr:212` |
+| `src/script.rs` | `ScriptEngine::send` | 9.2 | `src/script.cyr:290` |
+| `src/script.rs` | `ScriptEngine::drain_outbox` | 9.2 | `src/script.cyr:300` |
+| `src/script.rs` | `ScriptEngine::drain_inbox` | 9.2 | `src/script.cyr:312` |
+| `src/script.rs` | `ScriptEngine::exec_count` | 9.2 | `src/script.cyr:325` |
+| `src/script.rs` | `ScriptEngine::begin_frame` | 9.2 | `src/script.cyr:329` |
+| `src/script.rs` | `ScriptEngine::config` | 9.2 | `src/script.cyr:255` |
+| `src/script.rs` | `ScriptEngine::record_exec` | 9.2 | `src/script.cyr:335` |
+| `src/script.rs` | `ScriptEngine::push_outbox` | 9.2 | `src/script.cyr:295` |
+| `src/script.rs` | `ScriptEngine::default` | 9.2 | `src/script.cyr:227` |
+| `src/script.rs` | `run_scripts` | 9.2 | `src/script_run.cyr:486` |
 | `src/state.rs` | `GameState` | 2.3 | `src/states.cyr:13` |
 | `src/state.rs` | `GameState::name` | 2.3 | `src/states.cyr:16` |
 | `src/state.rs` | `GameState::on_enter` | 2.3 | `src/states.cyr:19` |
@@ -1803,8 +1803,8 @@
 | `benches/engine.rs` | `resources/get_resource` | 11.1 | `tests/events.bcyr:3` |
 | `benches/engine.rs` | `resources/get_resource_mut` | 11.1 | `tests/events.bcyr:3` |
 | `benches/engine.rs` | `reload/diff_update_10` | 11.1 |  |
-| `benches/engine.rs` | `script/send_100_messages` | 11.1 |  |
-| `benches/engine.rs` | `script/run_10_scripted_entities` | 11.1 |  |
+| `benches/engine.rs` | `script/send_100_messages` | 11.1 | `tests/scripts/scripts.bcyr:3` |
+| `benches/engine.rs` | `script/run_10_scripted_entities` | 11.1 | `tests/scripts/scripts.bcyr:3` |
 | `benches/engine.rs` | `soorat/frame_empty` | 11.1 |  |
 | `benches/engine.rs` | `soorat/frame_10_sprites` | 11.1 |  |
 | `benches/engine.rs` | `soorat/frame_100_sprites` | 11.1 |  |

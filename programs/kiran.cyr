@@ -88,12 +88,18 @@ fn _kiran_program_entity(w: *KiranWorld, entity, out: *KiranWriter): i64 {
 
 # Lists the mistakes in a scene: `Ok` with how many there are, or `Err`.
 fn _kiran_program_problems(s: *KiranSceneDef, told: *KiranWriter, err: *KiranError): Result {
-    var problems = kiran_scene_check(s, default_alloc(), err)?;
-    for (var i = 0; i < vec_len(problems); i += 1) {
-        _kiran_put_str(told, vec_get(problems, i));
-        _kiran_put(told, "\n");
+    var many = 0;
+    for (var both = 0; both < 2; both += 1) {
+        var problems = 0;
+        if (both == 0) { problems = kiran_scene_check(s, default_alloc(), err)?; }
+        else { problems = kiran_scene_check_files(s, default_alloc(), err)?; }
+        for (var i = 0; i < vec_len(problems); i += 1) {
+            _kiran_put_str(told, vec_get(problems, i));
+            _kiran_put(told, "\n");
+        }
+        many = many + vec_len(problems);
     }
-    return Ok(vec_len(problems));
+    return Ok(many);
 }
 
 # Puts a scene into a new world and says what is there: `Ok(0)`, or `Err`. Its mistakes are told as well, and passed

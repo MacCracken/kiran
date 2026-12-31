@@ -250,6 +250,13 @@ tag = "2.13.2"
 modules = ["dist/majra-relay.cyr"]
 optional = true
 
+# The sandbox that scripts run in, by the program `wasmtime`. For Linux only: on Windows a program leaves it away.
+[deps.kavach]
+git = "https://github.com/MacCracken/kavach.git"
+tag = "3.14.10"
+modules = ["dist/kavach.cyr"]
+optional = true
+
 [features]
 default = []
 physics = ["impetus"]
@@ -263,6 +270,7 @@ models = ["soorat", "chitra", "sankoch"]
 images = ["soorat", "chitra", "sankoch", "ranga"]
 rendering = ["soorat", "soorat-gpu", "mabda", "chitra", "sankoch"]
 multiplayer = ["majra"]
+scripting = ["kavach"]
 
 # dist/kiran.cyr, the core (§4.1): its modules in dependency order, and no src/ file includes another. `cyrius distlib --all`
 # writes it and the others. The other bundles follow as [lib.<name>] with their milestones.
@@ -453,6 +461,25 @@ modules = [
     "src/net_wire.cyr",
     "src/net_line.cyr",
     "src/net_share.cyr",
+]
+
+# dist/kiran-script.cyr: scripts, beside the game. It goes behind the core and, on Linux, kavach.cyr.
+[lib.script]
+modules = [
+    "src/script.cyr",
+    "src/script_answer.cyr",
+    "src/script_run.cyr",
+]
+
+# dist/kiran-script-audio.cyr and dist/kiran-script-voice.cyr: what scripts can let be heard, and be said. Each goes behind
+# kiran-script.cyr, and kiran-audio.cyr or kiran-voice.cyr.
+[lib.script-audio]
+modules = [
+    "src/script_sound.cyr",
+]
+[lib.script-voice]
+modules = [
+    "src/script_voice.cyr",
 ]
 
 # dist/kiran-audio-bodies.cyr: collisions that are heard. It goes behind kiran-audio.cyr and one of the bundles for physics.

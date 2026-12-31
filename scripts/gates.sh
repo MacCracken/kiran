@@ -58,6 +58,8 @@ part_hygiene() {
     named "lib.physics" tests/physics tests/physics_logging
     named "lib.physics lib.fluids lib.navigation lib.audio lib.net" tests/answers.cyr
     named "lib.net" tests/net tests/net_logging
+    named "lib.script" tests/scripts tests/scripts_logging
+    named "lib.audio lib.voice lib.script lib.script-audio lib.script-voice" tests/scripts_voice
     named "lib.physics-3d" tests/physics_3d
     named "lib.physics-3d lib.audio lib.acoustics" tests/answers_3d.cyr
     named "lib.fluids" tests/fluids
@@ -104,7 +106,7 @@ part_oracle() {
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -139,6 +141,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_media "a film has begun again" "$@"
     beside consumer_models "a ball is seen by day" "$@"
     beside consumer_images "red is shown as cyan" "$@"
+    beside consumer_script "a door is used" "$@"
     beside consumer_net "two programs agree" "pair $1" "$2, \"args\"" "${@:3}"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1

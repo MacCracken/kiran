@@ -1,0 +1,15 @@
+# script_voice.cyr — what scripts can let be said: for programs with the bundles for scripts and for voices.
+#
+#     kiran_script_voices(world);        # behind kiran_scripts_start
+
+# Lets an entity say something, behind what it says already. It needs a voice for it.
+fn _kiran_script_say(w: *KiranWorld, entity, c: *KiranScriptCommand, err: *KiranError): i64 {
+    if (kiran_has<KiranVoiceSource>(w, entity) == 0) {
+        return _kiran_script_fails(err, KIRAN_ERR_COMPONENT_NOT_FOUND, "it has no voice");
+    }
+    var t, v = kiran_speak(w, entity, c.text, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# Lets scripts speak, by their command `say`. Returns 1, or 0 in a world without scripts.
+fn kiran_script_voices(w: *KiranWorld): i64 { return kiran_script_handle(w, KIRAN_SCRIPT_SAY, &_kiran_script_say); }

@@ -1,6 +1,6 @@
 # document.cyr — JSON whose numbers may be missing, for the types that 1.1.0 reads so. The compiler has JSON for types
 # in which all has to be there (ADR 011); these put the frame around its texts together themselves, and read by
-# bayan's tree.
+# bayan's tree. And the opposite: strict reading of what comes from elsewhere.
 
 # Puts a number into a text.
 fn _kiran_doc_put(sb, x: f32, al): i64 {
@@ -15,6 +15,10 @@ struct KiranDoc { text; err: *KiranError; list: cstring; at; }
 
 # Fails over what is at `key`: "nodes[2].speed has to be a number".
 fn _kiran_doc_wrong(d: *KiranDoc, key: cstring, what: cstring): Result {
+    return _kiran_doc_wrong_of(d, key, what, "");
+}
+# The same with something more behind it.
+fn _kiran_doc_wrong_of(d: *KiranDoc, key: cstring, what: cstring, more: cstring): Result {
     if (d.err != 0) {
         var t: KiranText;
         _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
@@ -28,6 +32,7 @@ fn _kiran_doc_wrong(d: *KiranDoc, key: cstring, what: cstring): Result {
         if (key != 0) { _kiran_text_cstr(&t, key); }
         _kiran_text_cstr(&t, " has to be ");
         _kiran_text_cstr(&t, what);
+        _kiran_text_cstr(&t, more);
     }
     return Err(KIRAN_ERR_OTHER);
 }
@@ -96,12 +101,130 @@ fn _kiran_doc_choice(d: *KiranDoc, v, key: cstring, list: cstring, missing): Res
             if (n > 0 && n == str_len(text) && memeq(p, str_data(text), n) == 1) { return Ok(k); }
         }
     }
-    if (d.err != 0) {
-        var t: KiranText;
-        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
-        _kiran_text_cstr(&t, key);
-        _kiran_text_cstr(&t, " has to be one of these: ");
-        _kiran_text_cstr(&t, list);
+    return _kiran_doc_wrong_of(d, key, "one of these: ", list);
+}
+
+# ── strictly ────────────────────
+# What comes from other machines and from scripts is read so, as serde does it: every field has to be there, once, and
+# of its kind (ADR 022).
+
+# How deep lists and tables can be in each other.
+const _KIRAN_DOC_DEEP = 8;
+
+# What is at `key`, which has to be there once. `Ok` with bayan's value.
+fn _kiran_doc_need(d: *KiranDoc, v, key: cstring): Result {
+    var many = bayan_json_v_obj_count_by_cstr(v, key);
+    if (many == 1) { return Ok(bayan_json_v_obj_get_by_cstr(v, key)); }
+    if (many == 0) { return _kiran_doc_wrong(d, key, "there"); }
+    return _kiran_doc_wrong(d, key, "there only once");
+}
+# The whole number at `key`, from 0 to 2^64 - 1.
+fn _kiran_doc_need_whole(d: *KiranDoc, v, key: cstring): Result {
+    var x = _kiran_doc_need(d, v, key)?;
+    if (_kiran_doc_is_whole(x) == 0) { return _kiran_doc_wrong(d, key, "a whole number, 0 or more"); }
+    return Ok(bayan_json_v_uint(x));
+}
+# Whether a value is one.
+#must_use
+fn _kiran_doc_is_whole(x): i64 {
+    if (bayan_json_v_is_uint(x) == true) { return 1; }
+    return bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0;
+}
+# Copies the text at `key` to `out`. With `none` it may be null, or not there at all, and `out` is 0 then: so serde
+# reads what is optional.
+fn _kiran_doc_need_text(d: *KiranDoc, v, key: cstring, none, out: *i64): Result {
+    if (none == 1 && bayan_json_v_obj_count_by_cstr(v, key) == 0) { return Ok(0); }
+    var x = _kiran_doc_need(d, v, key)?;
+    if (none == 1 && bayan_json_v_is_null(x) == true) { return Ok(0); }
+    if (bayan_json_v_is_str(x) == false) { return _kiran_doc_wrong(d, key, "a text"); }
+    out[0] = _kiran_text_copy(bayan_json_v_str(x));
+    if (out[0] == 0) { return _kiran_fail_memory(d.err); }
+    return Ok(1);
+}
+# Reads the list of `many` numbers at `key` as f32s to p, each rounded once.
+fn _kiran_doc_need_floats(d: *KiranDoc, v, key: cstring, p, many): Result {
+    var x = _kiran_doc_need(d, v, key)?;
+    var out: *f32 = _kiran_floats_at(p, 0);
+    if (bayan_json_v_is_arr(x) == false || bayan_json_v_arr_len(x) != many) {
+        if (many == 3) { return _kiran_doc_wrong(d, key, "a list of 3 numbers"); }
+        return _kiran_doc_wrong(d, key, "a list of 4 numbers");
     }
-    return Err(KIRAN_ERR_OTHER);
+    for (var i = 0; i < many; i += 1) {
+        var one = bayan_json_v_arr_get(x, i);
+        var n = bayan_json_v_num_len(one);
+        if (n == 0) { return _kiran_doc_wrong(d, key, "a list of numbers"); }
+        out[i] = f32_parse_n(d.text + bayan_json_v_num_pos(one), n);
+    }
+    return Ok(0);
+}
+# Fails if v, which is at `key`, or an entry of the list that is read for 0, is no table.
+fn _kiran_doc_need_table(d: *KiranDoc, v, key: cstring): Result {
+    if (bayan_json_v_is_obj(v) == true) { return Ok(0); }
+    return _kiran_doc_wrong(d, key, "a table");
+}
+# Whether a text has no more than so many values, by the commas and brackets outside of its texts. Reading a value takes
+# some hundred times as long as looking at a byte.
+#must_use
+fn _kiran_doc_is_short(text: Str, most): i64 {
+    var p = str_data(text);
+    var n = str_len(text);
+    var said = 0;
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(p + i);
+        if (c == 34) { said = said ^ 1; } elif (said == 1) { i = i + (c == 92); }
+        elif (c == 44 || c == 91 || c == 123) {
+            most = most - 1;
+            if (most < 0) { return 0; }
+        }
+    }
+    return 1;
+}
+# Opens a JSON text for a message, with no more than `most` values, in the memory of `al`: `Ok` with bayan's value.
+# Keys that stand twice are kept: one that the message has is refused then, and any other passed over, as serde does.
+fn _kiran_doc_open(d: *KiranDoc, text: Str, al, most, err: *KiranError): Result {
+    if (_kiran_doc_is_short(text, most) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "there is far too much in it for a message");
+    }
+    d.text = str_data(text);
+    d.err = err;
+    d.list = 0;
+    d.at = 0;
+    var state: u8[64];                                     # bayan_json_parse_state_size() is 48
+    var v = bayan_json_v_parse_opts_a(al, &state, str_data(text), str_len(text), JSON_OPT_KEEP_DUPLICATES,
+      _KIRAN_DOC_DEEP);
+    if (v != 0) { return Ok(v); }
+    var why: cstring = bayan_json_state_error(&state);
+    return _kiran_fail_about(err, KIRAN_ERR_OTHER, "this is no JSON: ", why, strlen(why));
+}
+
+# ── writing ────────────────────
+
+# Puts a key and a whole number from 0 to 2^64 - 1.
+fn _kiran_doc_put_whole(al, sb, key: cstring, n): i64 {
+    var bad = str_builder_add_cstr_a(al, sb, key);
+    if (n >= 0) { return bad | str_builder_add_int_a(al, sb, n); }
+    # One with all 64 bits: its last digit by itself, and those before it.
+    var ten = (n >> 1) / 5;
+    return bad | str_builder_add_int_a(al, sb, ten) | str_builder_add_int_a(al, sb, n - ten * 10);
+}
+# Puts a key and a text, or null for 0.
+fn _kiran_doc_put_text(al, sb, key: cstring, text: Str): i64 {
+    return str_builder_add_cstr_a(al, sb, key) | str_builder_add_json_str_a(al, sb, text);
+}
+# Puts a key and `many` f32s as a list.
+fn _kiran_doc_put_floats(al, sb, key: cstring, p, many): i64 {
+    var x: *f32 = _kiran_floats_at(p, 0);
+    var bad = str_builder_add_cstr_a(al, sb, key);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | _kiran_doc_put(sb, x[i], al);
+    }
+    return bad | str_builder_putc_a(al, sb, 93);
+}
+# Ends a text that is put together: `Ok` with it, or `Err` when `bad` says that there was no memory for a part of it.
+fn _kiran_doc_end(al, sb, bad, err: *KiranError): Result {
+    var text = 0;
+    if (bad >= 0) { text = str_builder_build_a(al, sb); }
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
 }

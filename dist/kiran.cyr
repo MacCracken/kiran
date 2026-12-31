@@ -6,11 +6,11 @@
 # Requires (compile-verified; the leaves of dist/kiran.deps):
 include "lib/syscalls.cyr"
 include "lib/thread.cyr"
+include "lib/bayan.cyr"
 include "lib/float_text.cyr"
 include "lib/io.cyr"
 include "lib/fs.cyr"
 include "lib/freelist.cyr"
-include "lib/bayan.cyr"
 include "lib/hashmap.cyr"
 include "lib/sync.cyr"
 
@@ -689,6 +689,24 @@ fn _kiran_wide_sqrt(r: *KiranWide, a: *KiranWide): i64 {
     var s: f64[3];
     _gcr_td_sqrt(a.h, a.m, a.l, &s);
     return _kiran_wide_keep(r, s[0], s[1], s[2], plain);   # of 0 the steps make a NaN, and `plain` is 0
+}
+
+# r = a sum of products of f32s, to 159 digits.
+fn _kiran_wide_of_products(r: *KiranWide, s: *KiranSumProducts): i64 {
+    var rest: KiranSumProducts = *s;
+    var x: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        x[k] = _kiran_sum_products_f64(&rest);
+        # Takes it away. The sum counts in 2^-298, so what is below that in the f64 are zeros.
+        var m, at, minus = _kiran_f64_parts(x[k]);
+        at = at - 1074 + 298;
+        if (at < 0) {
+            m = m >> (0 - at);
+            at = 0;
+        }
+        _kiran_fixed_add(_kiran_sum_words(&rest), 10, m, 0, at, minus ^ 1);
+    }
+    return _kiran_wide_keep(r, x[0], x[1], x[2], x[0]);
 }
 
 # ── functions ────────────────────
@@ -1697,8 +1715,8 @@ fn _kiran_put_numbers(w: *KiranWriter, key: cstring, n, wide: *f64, narrow: *f32
 
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
 # machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
-# and whether other machines see it. Each is a table with a few texts and numbers, but for the filters, which are a
-# list, and `shared`, which is true or false.
+# whether other machines see it; and its script. Each is a table with a few texts and numbers, but for the filters,
+# which are a list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -1734,12 +1752,14 @@ enum KiranScenePart {
     KIRAN_SCENE_FILTERS = 14;
     # Whether it is `shared` with the other machines of a game.
     KIRAN_SCENE_SHARED = 15;
+    # Its `script`.
+    KIRAN_SCENE_SCRIPT = 16;
 }
 
-const _KIRAN_SCENE_PARTS = 16;
+const _KIRAN_SCENE_PARTS = 17;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 14;
+const _KIRAN_SCENE_WORDS = 15;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -1772,6 +1792,7 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_GRADING => { return "grading"; }
         KIRAN_SCENE_FILTERS => { return "filters"; }
         KIRAN_SCENE_SHARED => { return "shared"; }
+        KIRAN_SCENE_SCRIPT => { return "script"; }
         _ => { }
     }
     return "machine";
@@ -1800,6 +1821,7 @@ fn _kiran_word_keys(part): cstring {
         }
         KIRAN_SCENE_FILTERS => { return ""; }
         KIRAN_SCENE_SHARED => { return ""; }
+        KIRAN_SCENE_SCRIPT => { return "source! state enabled=1?"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -1958,6 +1980,7 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_PICTURE => { return _kiran_word_any(); }
         KIRAN_SCENE_LIGHT => { return _KIRAN_LIGHT_OF; }
         KIRAN_SCENE_FILM => { return _kiran_word_any(); }
+        KIRAN_SCENE_SCRIPT => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -2457,7 +2480,7 @@ struct KiranPhysicsDef {
 }
 
 # An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics, and of the words only those for
-# what is seen, and for whom: from KIRAN_SCENE_MODEL on.
+# what is seen, and for whom, and for a script: from KIRAN_SCENE_MODEL on.
 #
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
 # is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none, and so are the `words`: a
@@ -6846,6 +6869,47 @@ fn kiran_turn_get(q: *HQuatf, out: *f64): i64 {
     return _kiran_turn_shortest(&full, &near, out);
 }
 
+# Turns q further by the turn `by`, about the axes of whoever sees it, and not its own. The result has length 1, however
+# long the two are, so that many turns one after the other don't add up to something else. Returns 0, and q stays, when
+# one of them is no turn.
+fn kiran_turn_further(q: *HQuatf, by: *HQuatf): i64 {
+    var a: f32[4];
+    var b: f32[4];
+    memcpy(&a, q, 16);
+    memcpy(&b, by, 16);
+    var parts: f64[12];                                    # four KiranWides
+    var length: KiranWide;
+    var square: KiranWide;
+    _kiran_wide_set(&length, 0.0);
+    for (var k = 0; k < 4; k += 1) {
+        # by · q: number k is the sum of by's number i times q's number i ^ k ^ 3, with the signs of Hamilton's rule.
+        var s: KiranSumProducts;
+        _kiran_sum_products_clear(&s);
+        for (var i = 0; i < 4; i += 1) {
+            var x: f32 = b[i];
+            if (((_KIRAN_TURN_SIGNS >> (4 * k + i)) & 1) == 1) { x = 0.0 - x; }
+            if (_kiran_sum_products_add(&s, x, a[i ^ k ^ 3]) == 0) { return 0; }
+        }
+        var one: *KiranWide = _kiran_wide_at(&parts, k);
+        _kiran_wide_of_products(one, &s);
+        _kiran_wide_mul(&square, one, one);
+        _kiran_wide_add(&length, &length, &square);
+    }
+    if (length.h > 0.0) { } else { return 0; }
+    _kiran_wide_sqrt(&length, &length);
+    var out: *f32 = _kiran_floats_at(q, 0);
+    for (var k = 0; k < 4; k += 1) {
+        var one: *KiranWide = _kiran_wide_at(&parts, k);
+        _kiran_wide_div(one, one, &length);
+        out[k] = _kiran_wide_f32(one);
+    }
+    return 1;
+}
+# For each of the four numbers, which of its four products are taken away: bit 4 k + i.
+#   x = bx aw + by az - bz ay + bw ax,   y = -bx az + by aw + bz ax + bw ay,
+#   z = bx ay - by ax + bz aw + bw az,   w = -bx ax - by ay - bz az + bw aw
+const _KIRAN_TURN_SIGNS = 0x7214;
+
 # --- transform.cyr ---
 
 # transform.cyr — where an entity is, how it is turned and how large, and where that puts it once it hangs on others.
@@ -7831,6 +7895,41 @@ fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
         }
         if (c.d.physics != 0) { _kiran_check_physics(&c); }
         _kiran_check_words(&c);
+    }
+    if (c.bad == 1) { return _kiran_fail_memory(err); }
+    return Ok(c.out);
+}
+
+# Looks for the script of c.d, if it says itself that it has one.
+fn _kiran_check_script(c: *KiranSceneCheck): i64 {
+    var k = KIRAN_SCENE_SCRIPT - _KIRAN_SCENE_WORD;
+    if (c.d.words[k] == 0 || (c.d.lent >> k & 1) == 1) { return 0; }
+    var path: Str = _kiran_word_text(_kiran_word_def(c.d.words[k]), 0);
+    var why: KiranError;
+    var t, v = kiran_asset_path_check(path, &why);
+    if (t == Err) {
+        var text: cstring = kiran_error_text(&why);
+        return _kiran_check_text(c, "script.source: ", str_from_a(c.a, text));
+    }
+    var own: Str = _kiran_text_copy(path);
+    if (own == 0) { c.bad = 1; } elif (_kiran_is_file(_kiran_text_c(own)) != 1) {
+        _kiran_check_text(c, "there is no such script: ", path);
+    }
+    return _kiran_text_free(own);
+}
+# Lists which files of a scene aren't there, seen from the working directory, as kiran_scene_check does for what is
+# wrong in the scene itself: `entity 'door': there is no such script: scripts/dor.wasm`. So far it looks for scripts.
+fn kiran_scene_check_files(s: *KiranSceneDef, a, err: *KiranError): Result {
+    var c = KiranSceneCheck { a, vec_new_a(a), _kiran_entity_def(0), 1, 0 };
+    if (c.out == 0) { return _kiran_fail_memory(err); }
+    for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.prefabs, i));
+        _kiran_check_script(&c);
+    }
+    c.prefab = 0;
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        c.d = _kiran_entity_def(vec_get(s.entities, i));
+        _kiran_check_script(&c);
     }
     if (c.bad == 1) { return _kiran_fail_memory(err); }
     return Ok(c.out);
@@ -12338,7 +12437,7 @@ impl KiranRenderer for KiranNullRenderer {
 
 # document.cyr — JSON whose numbers may be missing, for the types that 1.1.0 reads so. The compiler has JSON for types
 # in which all has to be there (ADR 011); these put the frame around its texts together themselves, and read by
-# bayan's tree.
+# bayan's tree. And the opposite: strict reading of what comes from elsewhere.
 
 # Puts a number into a text.
 fn _kiran_doc_put(sb, x: f32, al): i64 {
@@ -12353,6 +12452,10 @@ struct KiranDoc { text; err: *KiranError; list: cstring; at; }
 
 # Fails over what is at `key`: "nodes[2].speed has to be a number".
 fn _kiran_doc_wrong(d: *KiranDoc, key: cstring, what: cstring): Result {
+    return _kiran_doc_wrong_of(d, key, what, "");
+}
+# The same with something more behind it.
+fn _kiran_doc_wrong_of(d: *KiranDoc, key: cstring, what: cstring, more: cstring): Result {
     if (d.err != 0) {
         var t: KiranText;
         _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
@@ -12366,6 +12469,7 @@ fn _kiran_doc_wrong(d: *KiranDoc, key: cstring, what: cstring): Result {
         if (key != 0) { _kiran_text_cstr(&t, key); }
         _kiran_text_cstr(&t, " has to be ");
         _kiran_text_cstr(&t, what);
+        _kiran_text_cstr(&t, more);
     }
     return Err(KIRAN_ERR_OTHER);
 }
@@ -12434,14 +12538,132 @@ fn _kiran_doc_choice(d: *KiranDoc, v, key: cstring, list: cstring, missing): Res
             if (n > 0 && n == str_len(text) && memeq(p, str_data(text), n) == 1) { return Ok(k); }
         }
     }
-    if (d.err != 0) {
-        var t: KiranText;
-        _kiran_error_begin(d.err, KIRAN_ERR_OTHER, &t);
-        _kiran_text_cstr(&t, key);
-        _kiran_text_cstr(&t, " has to be one of these: ");
-        _kiran_text_cstr(&t, list);
+    return _kiran_doc_wrong_of(d, key, "one of these: ", list);
+}
+
+# ── strictly ────────────────────
+# What comes from other machines and from scripts is read so, as serde does it: every field has to be there, once, and
+# of its kind (ADR 022).
+
+# How deep lists and tables can be in each other.
+const _KIRAN_DOC_DEEP = 8;
+
+# What is at `key`, which has to be there once. `Ok` with bayan's value.
+fn _kiran_doc_need(d: *KiranDoc, v, key: cstring): Result {
+    var many = bayan_json_v_obj_count_by_cstr(v, key);
+    if (many == 1) { return Ok(bayan_json_v_obj_get_by_cstr(v, key)); }
+    if (many == 0) { return _kiran_doc_wrong(d, key, "there"); }
+    return _kiran_doc_wrong(d, key, "there only once");
+}
+# The whole number at `key`, from 0 to 2^64 - 1.
+fn _kiran_doc_need_whole(d: *KiranDoc, v, key: cstring): Result {
+    var x = _kiran_doc_need(d, v, key)?;
+    if (_kiran_doc_is_whole(x) == 0) { return _kiran_doc_wrong(d, key, "a whole number, 0 or more"); }
+    return Ok(bayan_json_v_uint(x));
+}
+# Whether a value is one.
+#must_use
+fn _kiran_doc_is_whole(x): i64 {
+    if (bayan_json_v_is_uint(x) == true) { return 1; }
+    return bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0;
+}
+# Copies the text at `key` to `out`. With `none` it may be null, or not there at all, and `out` is 0 then: so serde
+# reads what is optional.
+fn _kiran_doc_need_text(d: *KiranDoc, v, key: cstring, none, out: *i64): Result {
+    if (none == 1 && bayan_json_v_obj_count_by_cstr(v, key) == 0) { return Ok(0); }
+    var x = _kiran_doc_need(d, v, key)?;
+    if (none == 1 && bayan_json_v_is_null(x) == true) { return Ok(0); }
+    if (bayan_json_v_is_str(x) == false) { return _kiran_doc_wrong(d, key, "a text"); }
+    out[0] = _kiran_text_copy(bayan_json_v_str(x));
+    if (out[0] == 0) { return _kiran_fail_memory(d.err); }
+    return Ok(1);
+}
+# Reads the list of `many` numbers at `key` as f32s to p, each rounded once.
+fn _kiran_doc_need_floats(d: *KiranDoc, v, key: cstring, p, many): Result {
+    var x = _kiran_doc_need(d, v, key)?;
+    var out: *f32 = _kiran_floats_at(p, 0);
+    if (bayan_json_v_is_arr(x) == false || bayan_json_v_arr_len(x) != many) {
+        if (many == 3) { return _kiran_doc_wrong(d, key, "a list of 3 numbers"); }
+        return _kiran_doc_wrong(d, key, "a list of 4 numbers");
     }
-    return Err(KIRAN_ERR_OTHER);
+    for (var i = 0; i < many; i += 1) {
+        var one = bayan_json_v_arr_get(x, i);
+        var n = bayan_json_v_num_len(one);
+        if (n == 0) { return _kiran_doc_wrong(d, key, "a list of numbers"); }
+        out[i] = f32_parse_n(d.text + bayan_json_v_num_pos(one), n);
+    }
+    return Ok(0);
+}
+# Fails if v, which is at `key`, or an entry of the list that is read for 0, is no table.
+fn _kiran_doc_need_table(d: *KiranDoc, v, key: cstring): Result {
+    if (bayan_json_v_is_obj(v) == true) { return Ok(0); }
+    return _kiran_doc_wrong(d, key, "a table");
+}
+# Whether a text has no more than so many values, by the commas and brackets outside of its texts. Reading a value takes
+# some hundred times as long as looking at a byte.
+#must_use
+fn _kiran_doc_is_short(text: Str, most): i64 {
+    var p = str_data(text);
+    var n = str_len(text);
+    var said = 0;
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(p + i);
+        if (c == 34) { said = said ^ 1; } elif (said == 1) { i = i + (c == 92); }
+        elif (c == 44 || c == 91 || c == 123) {
+            most = most - 1;
+            if (most < 0) { return 0; }
+        }
+    }
+    return 1;
+}
+# Opens a JSON text for a message, with no more than `most` values, in the memory of `al`: `Ok` with bayan's value.
+# Keys that stand twice are kept: one that the message has is refused then, and any other passed over, as serde does.
+fn _kiran_doc_open(d: *KiranDoc, text: Str, al, most, err: *KiranError): Result {
+    if (_kiran_doc_is_short(text, most) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "there is far too much in it for a message");
+    }
+    d.text = str_data(text);
+    d.err = err;
+    d.list = 0;
+    d.at = 0;
+    var state: u8[64];                                     # bayan_json_parse_state_size() is 48
+    var v = bayan_json_v_parse_opts_a(al, &state, str_data(text), str_len(text), JSON_OPT_KEEP_DUPLICATES,
+      _KIRAN_DOC_DEEP);
+    if (v != 0) { return Ok(v); }
+    var why: cstring = bayan_json_state_error(&state);
+    return _kiran_fail_about(err, KIRAN_ERR_OTHER, "this is no JSON: ", why, strlen(why));
+}
+
+# ── writing ────────────────────
+
+# Puts a key and a whole number from 0 to 2^64 - 1.
+fn _kiran_doc_put_whole(al, sb, key: cstring, n): i64 {
+    var bad = str_builder_add_cstr_a(al, sb, key);
+    if (n >= 0) { return bad | str_builder_add_int_a(al, sb, n); }
+    # One with all 64 bits: its last digit by itself, and those before it.
+    var ten = (n >> 1) / 5;
+    return bad | str_builder_add_int_a(al, sb, ten) | str_builder_add_int_a(al, sb, n - ten * 10);
+}
+# Puts a key and a text, or null for 0.
+fn _kiran_doc_put_text(al, sb, key: cstring, text: Str): i64 {
+    return str_builder_add_cstr_a(al, sb, key) | str_builder_add_json_str_a(al, sb, text);
+}
+# Puts a key and `many` f32s as a list.
+fn _kiran_doc_put_floats(al, sb, key: cstring, p, many): i64 {
+    var x: *f32 = _kiran_floats_at(p, 0);
+    var bad = str_builder_add_cstr_a(al, sb, key);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | _kiran_doc_put(sb, x[i], al);
+    }
+    return bad | str_builder_putc_a(al, sb, 93);
+}
+# Ends a text that is put together: `Ok` with it, or `Err` when `bad` says that there was no memory for a part of it.
+fn _kiran_doc_end(al, sb, bad, err: *KiranError): Result {
+    var text = 0;
+    if (bad >= 0) { text = str_builder_build_a(al, sb); }
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
 }
 
 # --- animation.cyr ---
