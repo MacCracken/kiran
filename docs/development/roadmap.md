@@ -22,7 +22,7 @@ early in 2.x, and has yet to confirm the rest.
 
 ## 2.0.0 — The port
 
-Milestones M6 to M11 of the [port plan](kiran-port-plan.md#6-milestones-and-phases). Three limits of 1.1.0 are settled on
+Done on 2026-12-31. Milestones M0 to M11 of the [port plan](kiran-port-plan.md#6-milestones-and-phases). Three limits of 1.1.0 are settled on
 the way there:
 
 - [x] **3D body rotation** — impetus exposed rotation about the z axis only. Phase 6.2 (2026-12-29).
@@ -31,7 +31,7 @@ the way there:
 - [x] **Script input and output** — a module could not receive the message or state it is run for, nor return a new
       state, and its memory was not limited. Phase 9.2 (2026-12-30, [ADR 023](../adr/023-scripts-that-answer.md)).
 
-salai and joshua wait for 2.0.0. The maintainer plans both after it, in their own repositories.
+salai and joshua waited for 2.0.0. The maintainer plans both now, in their own repositories.
 
 ## 2.0.x — What a game trips over
 

@@ -6,18 +6,18 @@
 
 ## Version
 
-**1.1.0** in `VERSION`, which stays there until the port's release milestone (M11) sets 2.0.0. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what is ported.
+**2.0.0** in `VERSION`, the release of the port (2026-12-31). The maintainer pushes its tag. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what was ported.
 
 ## Hand-over
 
-Written on 2026-12-31, after phase 11.3, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-31, with 2.0.0, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **M0 to M10 and phases 11.1 to 11.3 are done**, each phase with its commit. All gates pass. Nothing is half finished.
-- **The dependencies are repaired**, as far as kiran had anything to object to: 25 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in four changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **Next, phase 11.4**, 2.0.0. The maintainer has given the word on 2026-12-31: once all gates are green the version is cut, and they push the tag. M11's three questions are answered (rows 68 to 70 below).
-- **For 11.4**: README, CONTRIBUTING and SECURITY say that 2.0.0 is being finished; that sentence goes with the release. `docs/guides/making-a-game.md` names the tag 2.0.0 already.
+- **All of the port is done**, M0 to M11, each phase with its commit. All gates pass. Nothing is half finished.
+- **The dependencies are repaired**, as far as kiran had anything to object to: 27 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in five changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
+- **Next**: the maintainer pushes the tag `2.0.0`, and the release workflow builds the release. Then salai and joshua are integrated, which the maintainer plans; until then `rust-old/` stays (row 69). ayatsuri and tawami have waited for the port. What comes for kiran itself is in the [roadmap](roadmap.md). M11's three questions are answered (rows 68 to 70 below).
+- **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.6.0).
 
 ### How the maintainer wants it
@@ -192,7 +192,7 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **11.1 Examples and benchmarks** | done 2026-12-31 |
 | **11.2 Documents** | done 2026-12-31 |
 | **11.3 The hardening pass** | done 2026-12-31 |
-| 11.4 | — |
+| **11.4 Release 2.0.0** | cut 2026-12-31 |
 
 ### Phase 11.3, 2026-12-31
 

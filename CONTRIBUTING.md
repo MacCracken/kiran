@@ -1,6 +1,6 @@
 # Contributing to Kiran
 
-Kiran is being ported from Rust to Cyrius ([port plan](docs/development/kiran-port-plan.md)). The Rust crate 1.1.0 is frozen in `rust-old/`: it says which features there are, and is never edited.
+Kiran was ported from Rust to Cyrius ([port plan](docs/development/kiran-port-plan.md)). The Rust crate 1.1.0 is frozen in `rust-old/`: it says which features there have to be, and is never edited.
 
 ## Setup
 

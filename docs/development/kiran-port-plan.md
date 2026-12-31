@@ -434,7 +434,7 @@ is shown to the maintainer before the milestone that builds it.
 - [x] **11.1 Examples and benchmarks** (2026-12-31): the 8 [examples](../examples/), which print the same on three targets, and twins of the 119 benches, with [both columns](speed.md).
 - [x] **11.2 Documents** (2026-12-31): the [guide from 1.1.0](../guides/from-1.1.0.md), with every new name in the [ledger](ledger.md#public-items); guides to [making a game](../guides/making-a-game.md) and to [levels](../guides/levels.md); and a [reference](../reference/README.md) of every public function.
 - [x] **11.3 The hardening pass** (P(-1)) and a security [audit](../audit/2026-12-31-audit.md). *(done 2026-12-31)*
-- [ ] **11.4 Release 2.0.0**: `VERSION` on the maintainer's word; they push and tag it.
+- [x] **11.4 Release 2.0.0**: `VERSION` on the maintainer's word; they push and tag it. *(cut 2026-12-31)*
 
 ---
 

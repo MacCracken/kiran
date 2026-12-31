@@ -49,7 +49,8 @@ jobs:
       - name: Dependencies, as locked
         run: |
           cyrius deps --verify
-          cyrius deps --locked
+          for try in 1 2 3; do cyrius deps --locked && exit 0; sleep 20; done
+          exit 1
 
       - name: Build
         run: |
@@ -80,10 +81,12 @@ jobs:
           path: out
 
       - name: Extract changelog
-        # What CHANGELOG.md says of this version is the text of the release.
+        # What CHANGELOG.md says of this version is the text of the release. Its links to files get their whole address, as the page
+        # of a release is no folder of the repository.
         run: |
           TAG="${GITHUB_REF_NAME}"
-          awk -v head="## [$TAG]" 'index($0, "## [") == 1 { found = index($0, head) == 1; next } found' CHANGELOG.md > "$RUNNER_TEMP/body.md"
+          awk -v head="## [$TAG]" 'index($0, "## [") == 1 { found = index($0, head) == 1; next } found' CHANGELOG.md |
+            sed -E "s#\]\((docs/|[A-Z_]+\.md)#](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/\1#g" > "$RUNNER_TEMP/body.md"
           [ -s "$RUNNER_TEMP/body.md" ] || { echo "CHANGELOG.md has nothing for $TAG"; exit 1; }
 
       - name: Source tarball + checksums
