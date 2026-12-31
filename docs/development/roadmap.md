@@ -43,7 +43,8 @@ Each stands on its own, and comes when it is done.
       of event. Audio triggers and game logic compete for collision events.
 - [ ] **One place for a body** — a `KiranBodyPlace` is separate from the `KiranTransform`, as in 1.1.0;
       games copy it themselves, to draw a body where it has got to and before a scene is saved. Bodies on
-      a table that the game moves are the same question ([ADR 013](../adr/013-bodies-from-a-scene.md)).
+      a table that the game moves are the same question ([ADR 013](../adr/013-bodies-from-a-scene.md)). So are bodies on
+      other machines, which have to follow the entity instead ([guide](../guides/multiplayer.md#bodies)).
 - [ ] **A cap on fixed steps** — `KiranClock` has none after a long frame, as in 1.1.0, so a game that is
       slow once can fall further behind with every frame.
 - [ ] **Resources that go** — a resource of the world can be replaced but not removed.
@@ -117,8 +118,10 @@ never stopped.
 
 ## 2.5.0 — Several machines and cores
 
-- [ ] **Removed entities** — a `StateDelta` cannot say that an entity is gone.
-      Needs a change of the wire format, so old and new programs have to tell each other apart.
+- [x] **Removed entities** — a `StateDelta` could not say that an entity is gone. Phase 9.1 (2026-12-30).
+- [ ] **More of the network** — IPv6; games in the same network that find each other; a component that is sent by itself
+      when it has changed, health for instance; and packets that nobody on their way can read. What there is, is in
+      [ADR 022](../adr/022-several-machines.md).
 - [ ] **Systems at the same time** — they run one after another. 1.1.0's
       `Scheduler::run_parallel` was reserved and did nothing; the port leaves it out. The result has to be the same
       for any number of threads, as the job pool's is.

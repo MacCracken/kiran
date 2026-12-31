@@ -30,15 +30,15 @@
 | 7.4, done | 5 of 5 | 9 of 9 |  |  |  |
 | 8.1, done | 19 of 19 | 12 of 12 |  |  |  |
 | 8.2, done | 2 of 2 | 21 of 21 |  |  |  |
-| 9.1 | 0 of 61 | 0 of 80 |  |  |  |
+| 9.1, done | 61 of 61 | 80 of 80 |  |  |  |
 | 9.2 | 0 of 33 | 0 of 27 |  |  |  |
 | 9.3 | 0 of 8 | 0 of 12 |  |  |  |
 | 10.1 | 0 of 15 | 0 of 25 |  |  |  |
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 67 of 119 | 0 of 8 |  |
-| **All** | 581 of 751 | 664 of 897 | 67 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 72 of 119 | 0 of 8 |  |
+| **All** | 642 of 751 | 744 of 897 | 72 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -349,67 +349,67 @@
 | `src/nav.rs` | `smooth_reexport` | 6.4 | not carried |
 | `src/nav.rs` | `nav_agent_with_zero_radius_arrives` | 6.4 | `tests/nav/nav.tcyr:63` |
 | `src/nav.rs` | `nav_agent_keeps_path_on_nan_position` | 6.4 | `tests/nav/nav.tcyr:63` |
-| `src/net.rs` | `net_state_server` | 9.1 |  |
-| `src/net.rs` | `net_state_client` | 9.1 |  |
-| `src/net.rs` | `net_state_peers` | 9.1 |  |
-| `src/net.rs` | `net_state_messaging` | 9.1 |  |
-| `src/net.rs` | `net_state_inbox` | 9.1 |  |
-| `src/net.rs` | `net_state_tick` | 9.1 |  |
-| `src/net.rs` | `build_snapshot_basic` | 9.1 |  |
-| `src/net.rs` | `build_delta_detects_changes` | 9.1 |  |
-| `src/net.rs` | `build_delta_new_entity` | 9.1 |  |
-| `src/net.rs` | `apply_snapshot_updates_positions` | 9.1 |  |
-| `src/net.rs` | `apply_delta_updates_only_changed` | 9.1 |  |
-| `src/net.rs` | `snapshot_serde_roundtrip` | 9.1 |  |
-| `src/net.rs` | `net_message_serde` | 9.1 |  |
-| `src/net.rs` | `net_owner_component` | 9.1 |  |
-| `src/net.rs` | `replicated_component` | 9.1 |  |
-| `src/net.rs` | `relay_accessible` | 9.1 |  |
-| `src/net.rs` | `net_role_default` | 9.1 |  |
-| `src/net.rs` | `empty_delta_no_changes` | 9.1 |  |
-| `src/net.rs` | `delta_with_removed_entity` | 9.1 |  |
-| `src/net.rs` | `apply_snapshot_missing_entity_no_panic` | 9.1 |  |
-| `src/net.rs` | `large_snapshot_1000` | 9.1 |  |
-| `src/net.rs` | `net_state_as_world_resource` | 9.1 |  |
-| `src/net.rs` | `entity_state_partial_eq` | 9.1 |  |
-| `src/net.rs` | `input_message_serde` | 9.1 |  |
-| `src/net.rs` | `delta_serde_roundtrip` | 9.1 |  |
-| `src/net.rs` | `broadcast_via_relay` | 9.1 |  |
-| `src/net.rs` | `full_snapshot_delta_apply_cycle` | 9.1 |  |
-| `src/net.rs` | `build_delta_large_hashmap_path` | 9.1 |  |
-| `src/net.rs` | `interpolation_basic` | 9.1 |  |
-| `src/net.rs` | `interpolation_clamps` | 9.1 |  |
-| `src/net.rs` | `interpolation_retarget` | 9.1 |  |
-| `src/net.rs` | `prediction_buffer_record_and_lookup` | 9.1 |  |
-| `src/net.rs` | `prediction_buffer_overflow` | 9.1 |  |
-| `src/net.rs` | `prediction_check_within_threshold` | 9.1 |  |
-| `src/net.rs` | `prediction_discard_old` | 9.1 |  |
-| `src/net.rs` | `serialize_replicate_component` | 9.1 |  |
-| `src/net.rs` | `step_interpolation_updates_position` | 9.1 |  |
-| `src/net.rs` | `prediction_buffer_as_component` | 9.1 |  |
-| `src/net.rs` | `reliable_channel_send_unreliable` | 9.1 |  |
-| `src/net.rs` | `reliable_channel_send_reliable` | 9.1 |  |
-| `src/net.rs` | `reliable_channel_ack` | 9.1 |  |
-| `src/net.rs` | `reliable_channel_dedup` | 9.1 |  |
-| `src/net.rs` | `reliable_channel_retransmit` | 9.1 |  |
-| `src/net.rs` | `interest_area_contains` | 9.1 |  |
-| `src/net.rs` | `interest_area_boundary` | 9.1 |  |
-| `src/net.rs` | `build_snapshot_filtered_test` | 9.1 |  |
-| `src/net.rs` | `build_snapshot_filtered_all_in_range` | 9.1 |  |
-| `src/net.rs` | `reliability_serde` | 9.1 |  |
-| `src/net.rs` | `tagged_message_serde` | 9.1 |  |
-| `src/net.rs` | `dedup_survives_forged_sequence` | 9.1 |  |
-| `src/net.rs` | `trimmed_sequences_stay_received` | 9.1 |  |
-| `src/net.rs` | `retransmits_in_send_order` | 9.1 |  |
-| `src/net.rs` | `non_finite_positions_are_not_applied` | 9.1 |  |
-| `src/net.rs` | `inbox_is_limited_by_size` | 9.1 |  |
-| `src/net.rs` | `delta_reports_owner_change` | 9.1 |  |
-| `src/net.rs` | `interpolation_starts_at_the_entity` | 9.1 |  |
-| `src/net.rs` | `prediction_uses_latest_record_and_reports_bad_ones` | 9.1 |  |
-| `src/net.rs` | `clock_sync_ignores_bad_samples` | 9.1 |  |
-| `src/net.rs` | `negative_interest_radius_contains_nothing` | 9.1 |  |
-| `src/net.rs` | `broken_position_does_not_stop_replication` | 9.1 |  |
-| `src/net.rs` | `dropped_states_do_not_hide_memory` | 9.1 |  |
+| `src/net.rs` | `net_state_server` | 9.1 | `tests/net/messages.tcyr:3` |
+| `src/net.rs` | `net_state_client` | 9.1 | `tests/net/messages.tcyr:3` |
+| `src/net.rs` | `net_state_peers` | 9.1 | `tests/net/messages.tcyr:3` |
+| `src/net.rs` | `net_state_messaging` | 9.1 | `tests/net/messages.tcyr:3` |
+| `src/net.rs` | `net_state_inbox` | 9.1 | `tests/net/messages.tcyr:3` |
+| `src/net.rs` | `net_state_tick` | 9.1 | `tests/net/messages.tcyr:4` |
+| `src/net.rs` | `build_snapshot_basic` | 9.1 | `tests/net/sync.tcyr:2` |
+| `src/net.rs` | `build_delta_detects_changes` | 9.1 | `tests/net/sync.tcyr:2` |
+| `src/net.rs` | `build_delta_new_entity` | 9.1 | `tests/net/sync.tcyr:2` |
+| `src/net.rs` | `apply_snapshot_updates_positions` | 9.1 | `tests/net/sync.tcyr:3` |
+| `src/net.rs` | `apply_delta_updates_only_changed` | 9.1 | `tests/net/sync.tcyr:3` |
+| `src/net.rs` | `snapshot_serde_roundtrip` | 9.1 | `tests/net/messages.tcyr:5` |
+| `src/net.rs` | `net_message_serde` | 9.1 | `tests/net/messages.tcyr:5` |
+| `src/net.rs` | `net_owner_component` | 9.1 | `tests/net/messages.tcyr:6` |
+| `src/net.rs` | `replicated_component` | 9.1 | `tests/net/messages.tcyr:6` |
+| `src/net.rs` | `relay_accessible` | 9.1 | `tests/net/messages.tcyr:4` |
+| `src/net.rs` | `net_role_default` | 9.1 | `tests/net/messages.tcyr:4` |
+| `src/net.rs` | `empty_delta_no_changes` | 9.1 | `tests/net/sync.tcyr:3` |
+| `src/net.rs` | `delta_with_removed_entity` | 9.1 | `tests/net/sync.tcyr:4` |
+| `src/net.rs` | `apply_snapshot_missing_entity_no_panic` | 9.1 | `tests/net/sync.tcyr:4` |
+| `src/net.rs` | `large_snapshot_1000` | 9.1 | `tests/net/sync.tcyr:4` |
+| `src/net.rs` | `net_state_as_world_resource` | 9.1 | `tests/net/messages.tcyr:4` |
+| `src/net.rs` | `entity_state_partial_eq` | 9.1 | `tests/net/sync.tcyr:5` |
+| `src/net.rs` | `input_message_serde` | 9.1 | `tests/net/messages.tcyr:5` |
+| `src/net.rs` | `delta_serde_roundtrip` | 9.1 | `tests/net/messages.tcyr:5` |
+| `src/net.rs` | `broadcast_via_relay` | 9.1 | `tests/net/messages.tcyr:4` |
+| `src/net.rs` | `full_snapshot_delta_apply_cycle` | 9.1 | `tests/net/sync.tcyr:5` |
+| `src/net.rs` | `build_delta_large_hashmap_path` | 9.1 | `tests/net/sync.tcyr:5` |
+| `src/net.rs` | `interpolation_basic` | 9.1 | `tests/net/sync.tcyr:6` |
+| `src/net.rs` | `interpolation_clamps` | 9.1 | `tests/net/sync.tcyr:6` |
+| `src/net.rs` | `interpolation_retarget` | 9.1 | `tests/net/sync.tcyr:6` |
+| `src/net.rs` | `prediction_buffer_record_and_lookup` | 9.1 | `tests/net/sync.tcyr:7` |
+| `src/net.rs` | `prediction_buffer_overflow` | 9.1 | `tests/net/sync.tcyr:7` |
+| `src/net.rs` | `prediction_check_within_threshold` | 9.1 | `tests/net/sync.tcyr:7` |
+| `src/net.rs` | `prediction_discard_old` | 9.1 | `tests/net/sync.tcyr:8` |
+| `src/net.rs` | `serialize_replicate_component` | 9.1 | `tests/net/messages.tcyr:6` |
+| `src/net.rs` | `step_interpolation_updates_position` | 9.1 | `tests/net/sync.tcyr:8` |
+| `src/net.rs` | `prediction_buffer_as_component` | 9.1 | `tests/net/sync.tcyr:8` |
+| `src/net.rs` | `reliable_channel_send_unreliable` | 9.1 | `tests/net/sync.tcyr:9` |
+| `src/net.rs` | `reliable_channel_send_reliable` | 9.1 | `tests/net/sync.tcyr:9` |
+| `src/net.rs` | `reliable_channel_ack` | 9.1 | `tests/net/sync.tcyr:9` |
+| `src/net.rs` | `reliable_channel_dedup` | 9.1 | `tests/net/sync.tcyr:10` |
+| `src/net.rs` | `reliable_channel_retransmit` | 9.1 | `tests/net/sync.tcyr:10` |
+| `src/net.rs` | `interest_area_contains` | 9.1 | `tests/net/sync.tcyr:10` |
+| `src/net.rs` | `interest_area_boundary` | 9.1 | `tests/net/sync.tcyr:10` |
+| `src/net.rs` | `build_snapshot_filtered_test` | 9.1 | `tests/net/sync.tcyr:11` |
+| `src/net.rs` | `build_snapshot_filtered_all_in_range` | 9.1 | `tests/net/sync.tcyr:11` |
+| `src/net.rs` | `reliability_serde` | 9.1 | `tests/net/messages.tcyr:6` |
+| `src/net.rs` | `tagged_message_serde` | 9.1 | `tests/net/sync.tcyr:11` |
+| `src/net.rs` | `dedup_survives_forged_sequence` | 9.1 | `tests/net/sync.tcyr:12` |
+| `src/net.rs` | `trimmed_sequences_stay_received` | 9.1 | `tests/net/sync.tcyr:12` |
+| `src/net.rs` | `retransmits_in_send_order` | 9.1 | `tests/net/sync.tcyr:12` |
+| `src/net.rs` | `non_finite_positions_are_not_applied` | 9.1 | `tests/net/sync.tcyr:13` |
+| `src/net.rs` | `inbox_is_limited_by_size` | 9.1 | `tests/net/messages.tcyr:7` |
+| `src/net.rs` | `delta_reports_owner_change` | 9.1 | `tests/net/sync.tcyr:13` |
+| `src/net.rs` | `interpolation_starts_at_the_entity` | 9.1 | `tests/net/sync.tcyr:13` |
+| `src/net.rs` | `prediction_uses_latest_record_and_reports_bad_ones` | 9.1 | `tests/net/sync.tcyr:14` |
+| `src/net.rs` | `clock_sync_ignores_bad_samples` | 9.1 | `tests/net/sync.tcyr:14` |
+| `src/net.rs` | `negative_interest_radius_contains_nothing` | 9.1 | `tests/net/sync.tcyr:15` |
+| `src/net.rs` | `broken_position_does_not_stop_replication` | 9.1 | `tests/net/sync.tcyr:15` |
+| `src/net.rs` | `dropped_states_do_not_hide_memory` | 9.1 | `tests/net/messages.tcyr:7` |
 | `src/personality.rs` | `personality_new` | 10.2 |  |
 | `src/personality.rs` | `personality_set_trait` | 10.2 |  |
 | `src/personality.rs` | `personality_stimulate` | 10.2 |  |
@@ -1026,16 +1026,16 @@
 | `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
 | `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
 | `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:165` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:178` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:170` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:183` |
 | `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
 | `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
 | `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:194` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:205` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:199` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:210` |
 | `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
 | `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
@@ -1251,86 +1251,86 @@
 | `src/nav.rs` | `NavAgent::step` | 6.4 | `src/nav.cyr:193` |
 | `src/nav.rs` | `NavAgent::remaining_waypoints` | 6.4 | `src/nav.cyr:113` |
 | `src/nav.rs` | `request_grid_path` | 6.4 | `src/nav.cyr:216` |
-| `src/net.rs` | `NodeId` | 9.1 |  |
-| `src/net.rs` | `NetRole` | 9.1 |  |
-| `src/net.rs` | `NetRole::default` | 9.1 |  |
-| `src/net.rs` | `NetRole::json` | 9.1 |  |
-| `src/net.rs` | `NetOwner` | 9.1 |  |
-| `src/net.rs` | `NetOwner::json` | 9.1 |  |
-| `src/net.rs` | `Replicated` | 9.1 |  |
-| `src/net.rs` | `Replicated::default` | 9.1 |  |
-| `src/net.rs` | `Reliability` | 9.1 |  |
-| `src/net.rs` | `Reliability::json` | 9.1 |  |
-| `src/net.rs` | `NetMessage` | 9.1 |  |
-| `src/net.rs` | `NetMessage::json` | 9.1 |  |
-| `src/net.rs` | `StateSnapshot` | 9.1 |  |
-| `src/net.rs` | `StateSnapshot::json` | 9.1 |  |
-| `src/net.rs` | `EntityState` | 9.1 |  |
-| `src/net.rs` | `EntityState::json` | 9.1 |  |
-| `src/net.rs` | `StateDelta` | 9.1 |  |
-| `src/net.rs` | `StateDelta::json` | 9.1 |  |
-| `src/net.rs` | `InputMessage` | 9.1 |  |
-| `src/net.rs` | `InputMessage::json` | 9.1 |  |
-| `src/net.rs` | `NetState` | 9.1 |  |
-| `src/net.rs` | `NetState::new` | 9.1 |  |
-| `src/net.rs` | `NetState::server` | 9.1 |  |
-| `src/net.rs` | `NetState::client` | 9.1 |  |
-| `src/net.rs` | `NetState::add_peer` | 9.1 |  |
-| `src/net.rs` | `NetState::remove_peer` | 9.1 |  |
-| `src/net.rs` | `NetState::peer_count` | 9.1 |  |
-| `src/net.rs` | `NetState::peers` | 9.1 |  |
-| `src/net.rs` | `NetState::send` | 9.1 |  |
-| `src/net.rs` | `NetState::drain_outbox` | 9.1 |  |
-| `src/net.rs` | `NetState::receive` | 9.1 |  |
-| `src/net.rs` | `NetState::drain_inbox` | 9.1 |  |
-| `src/net.rs` | `NetState::advance_tick` | 9.1 |  |
-| `src/net.rs` | `NetState::relay` | 9.1 |  |
-| `src/net.rs` | `NetState::broadcast_via_relay` | 9.1 |  |
-| `src/net.rs` | `NetState::is_server` | 9.1 |  |
-| `src/net.rs` | `NetState::is_client` | 9.1 |  |
-| `src/net.rs` | `TaggedMessage` | 9.1 |  |
-| `src/net.rs` | `TaggedMessage::json` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::default` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::new` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::send` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::ack` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::pending_retransmit` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::receive` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::pending_count` | 9.1 |  |
-| `src/net.rs` | `ReliableChannel::trim_received` | 9.1 |  |
-| `src/net.rs` | `InterestArea` | 9.1 |  |
-| `src/net.rs` | `InterestArea::new` | 9.1 |  |
-| `src/net.rs` | `InterestArea::contains` | 9.1 |  |
-| `src/net.rs` | `build_snapshot_filtered` | 9.1 |  |
-| `src/net.rs` | `build_snapshot` | 9.1 |  |
-| `src/net.rs` | `build_delta` | 9.1 |  |
-| `src/net.rs` | `apply_snapshot` | 9.1 |  |
-| `src/net.rs` | `NetInterpolation` | 9.1 |  |
-| `src/net.rs` | `NetInterpolation::default` | 9.1 |  |
-| `src/net.rs` | `NetInterpolation::set_target` | 9.1 |  |
-| `src/net.rs` | `NetInterpolation::advance` | 9.1 |  |
-| `src/net.rs` | `NetInterpolation::current` | 9.1 |  |
-| `src/net.rs` | `NetInterpolation::is_complete` | 9.1 |  |
-| `src/net.rs` | `apply_snapshot_interpolated` | 9.1 |  |
-| `src/net.rs` | `step_interpolation` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer::new` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer::record` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer::at_tick` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer::check_prediction` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer::discard_before` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer::len` | 9.1 |  |
-| `src/net.rs` | `PredictionBuffer::is_empty` | 9.1 |  |
-| `src/net.rs` | `ClockSync` | 9.1 |  |
-| `src/net.rs` | `ClockSync::default` | 9.1 |  |
-| `src/net.rs` | `ClockSync::new` | 9.1 |  |
-| `src/net.rs` | `ClockSync::record_sample` | 9.1 |  |
-| `src/net.rs` | `ClockSync::to_server_time` | 9.1 |  |
-| `src/net.rs` | `ClockSync::to_local_time` | 9.1 |  |
-| `src/net.rs` | `serialize_component` | 9.1 |  |
-| `src/net.rs` | `apply_replicated_component` | 9.1 |  |
-| `src/net.rs` | `apply_delta` | 9.1 |  |
+| `src/net.rs` | `NodeId` | 9.1 | `src/net.cyr:23` |
+| `src/net.rs` | `NetRole` | 9.1 | `src/net.cyr:29` |
+| `src/net.rs` | `NetRole::default` | 9.1 | `src/net.cyr:622` |
+| `src/net.rs` | `NetRole::json` | 9.1 | `src/net_text.cyr:22` |
+| `src/net.rs` | `NetOwner` | 9.1 | `src/net.cyr:105` |
+| `src/net.rs` | `NetOwner::json` | 9.1 | `src/net.cyr:115` |
+| `src/net.rs` | `Replicated` | 9.1 | `src/net.cyr:111` |
+| `src/net.rs` | `Replicated::default` | 9.1 | `src/net.cyr:147` |
+| `src/net.rs` | `Reliability` | 9.1 | `src/net.cyr:38` |
+| `src/net.rs` | `Reliability::json` | 9.1 | `src/net_text.cyr:24` |
+| `src/net.rs` | `NetMessage` | 9.1 | `src/net.cyr:42` |
+| `src/net.rs` | `NetMessage::json` | 9.1 | `src/net_text.cyr:20` |
+| `src/net.rs` | `StateSnapshot` | 9.1 | `src/net.cyr:66` |
+| `src/net.rs` | `StateSnapshot::json` | 9.1 | `src/net_text.cyr:140` |
+| `src/net.rs` | `EntityState` | 9.1 | `src/net.cyr:62` |
+| `src/net.rs` | `EntityState::json` | 9.1 | `src/net_text.cyr:58` |
+| `src/net.rs` | `StateDelta` | 9.1 | `src/net.cyr:71` |
+| `src/net.rs` | `StateDelta::json` | 9.1 | `src/net_text.cyr:140` |
+| `src/net.rs` | `InputMessage` | 9.1 | `src/net.cyr:75` |
+| `src/net.rs` | `InputMessage::json` | 9.1 | `src/net_text.cyr:140` |
+| `src/net.rs` | `NetState` | 9.1 | `src/net.cyr:97` |
+| `src/net.rs` | `NetState::new` | 9.1 | `src/net.cyr:605` |
+| `src/net.rs` | `NetState::server` | 9.1 | `src/net.cyr:617` |
+| `src/net.rs` | `NetState::client` | 9.1 | `src/net.cyr:622` |
+| `src/net.rs` | `NetState::add_peer` | 9.1 | `src/net.cyr:655` |
+| `src/net.rs` | `NetState::remove_peer` | 9.1 | `src/net.cyr:665` |
+| `src/net.rs` | `NetState::peer_count` | 9.1 | `src/net.cyr:674` |
+| `src/net.rs` | `NetState::peers` | 9.1 | `src/net.cyr:677` |
+| `src/net.rs` | `NetState::send` | 9.1 | `src/net.cyr:509` |
+| `src/net.rs` | `NetState::drain_outbox` | 9.1 | `src/net.cyr:519` |
+| `src/net.rs` | `NetState::receive` | 9.1 | `src/net.cyr:536` |
+| `src/net.rs` | `NetState::drain_inbox` | 9.1 | `src/net.cyr:555` |
+| `src/net.rs` | `NetState::advance_tick` | 9.1 | `src/net.cyr:685` |
+| `src/net.rs` | `NetState::relay` | 9.1 | `src/net.cyr:701` |
+| `src/net.rs` | `NetState::broadcast_via_relay` | 9.1 | `src/net.cyr:708` |
+| `src/net.rs` | `NetState::is_server` | 9.1 | `src/net.cyr:691` |
+| `src/net.rs` | `NetState::is_client` | 9.1 | `src/net.cyr:694` |
+| `src/net.rs` | `TaggedMessage` | 9.1 | `src/net_channel.cyr:19` |
+| `src/net.rs` | `TaggedMessage::json` | 9.1 | `src/net_channel.cyr:253` |
+| `src/net.rs` | `ReliableChannel` | 9.1 | `src/net_channel.cyr:26` |
+| `src/net.rs` | `ReliableChannel::default` | 9.1 | `src/net_channel.cyr:41` |
+| `src/net.rs` | `ReliableChannel::new` | 9.1 | `src/net_channel.cyr:41` |
+| `src/net.rs` | `ReliableChannel::send` | 9.1 | `src/net_channel.cyr:86` |
+| `src/net.rs` | `ReliableChannel::ack` | 9.1 | `src/net_channel.cyr:120` |
+| `src/net.rs` | `ReliableChannel::pending_retransmit` | 9.1 | `src/net_channel.cyr:131` |
+| `src/net.rs` | `ReliableChannel::receive` | 9.1 | `src/net_channel.cyr:145` |
+| `src/net.rs` | `ReliableChannel::pending_count` | 9.1 | `src/net_channel.cyr:138` |
+| `src/net.rs` | `ReliableChannel::trim_received` | 9.1 | `src/net_channel.cyr:184` |
+| `src/net.rs` | `InterestArea` | 9.1 | `src/net_sync.cyr:18` |
+| `src/net.rs` | `InterestArea::new` | 9.1 | `src/net_sync.cyr:22` |
+| `src/net.rs` | `InterestArea::contains` | 9.1 | `src/net_sync.cyr:65` |
+| `src/net.rs` | `build_snapshot_filtered` | 9.1 | `src/net_sync.cyr:116` |
+| `src/net.rs` | `build_snapshot` | 9.1 | `src/net_sync.cyr:111` |
+| `src/net.rs` | `build_delta` | 9.1 | `src/net_sync.cyr:180` |
+| `src/net.rs` | `apply_snapshot` | 9.1 | `src/net_sync.cyr:243` |
+| `src/net.rs` | `NetInterpolation` | 9.1 | `src/net_sync.cyr:261` |
+| `src/net.rs` | `NetInterpolation::default` | 9.1 | `src/net_sync.cyr:272` |
+| `src/net.rs` | `NetInterpolation::set_target` | 9.1 | `src/net_sync.cyr:298` |
+| `src/net.rs` | `NetInterpolation::advance` | 9.1 | `src/net_sync.cyr:312` |
+| `src/net.rs` | `NetInterpolation::current` | 9.1 | `src/net_sync.cyr:360` |
+| `src/net.rs` | `NetInterpolation::is_complete` | 9.1 | `src/net_sync.cyr:322` |
+| `src/net.rs` | `apply_snapshot_interpolated` | 9.1 | `src/net_sync.cyr:421` |
+| `src/net.rs` | `step_interpolation` | 9.1 | `src/net_sync.cyr:446` |
+| `src/net.rs` | `PredictionBuffer` | 9.1 | `src/net_sync.cyr:472` |
+| `src/net.rs` | `PredictionBuffer::new` | 9.1 | `src/net_sync.cyr:476` |
+| `src/net.rs` | `PredictionBuffer::record` | 9.1 | `src/net_sync.cyr:504` |
+| `src/net.rs` | `PredictionBuffer::at_tick` | 9.1 | `src/net_sync.cyr:550` |
+| `src/net.rs` | `PredictionBuffer::check_prediction` | 9.1 | `src/net_sync.cyr:562` |
+| `src/net.rs` | `PredictionBuffer::discard_before` | 9.1 | `src/net_sync.cyr:589` |
+| `src/net.rs` | `PredictionBuffer::len` | 9.1 | `src/net_sync.cyr:602` |
+| `src/net.rs` | `PredictionBuffer::is_empty` | 9.1 | `src/net_sync.cyr:602` |
+| `src/net.rs` | `ClockSync` | 9.1 | `src/net_sync.cyr:611` |
+| `src/net.rs` | `ClockSync::default` | 9.1 | `src/net_sync.cyr:615` |
+| `src/net.rs` | `ClockSync::new` | 9.1 | `src/net_sync.cyr:615` |
+| `src/net.rs` | `ClockSync::record_sample` | 9.1 | `src/net_sync.cyr:646` |
+| `src/net.rs` | `ClockSync::to_server_time` | 9.1 | `src/net_sync.cyr:676` |
+| `src/net.rs` | `ClockSync::to_local_time` | 9.1 | `src/net_sync.cyr:684` |
+| `src/net.rs` | `serialize_component` | 9.1 | `src/net_text.cyr:395` |
+| `src/net.rs` | `apply_replicated_component` | 9.1 | `src/net_text.cyr:406` |
+| `src/net.rs` | `apply_delta` | 9.1 | `src/net_sync.cyr:248` |
 | `src/personality.rs` | `Personality` | 10.2 |  |
 | `src/personality.rs` | `Personality::new` | 10.2 |  |
 | `src/personality.rs` | `Personality::set_trait` | 10.2 |  |
@@ -1581,8 +1581,8 @@
 | `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:570` |
 | `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:212` |
 | `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:212` |
-| `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:487` |
-| `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:487` |
+| `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:490` |
+| `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:490` |
 | `src/script.rs` | `Script` | 9.2 |  |
 | `src/script.rs` | `Script::json` | 9.2 |  |
 | `src/script.rs` | `Script::new` | 9.2 |  |
@@ -1808,11 +1808,11 @@
 | `benches/engine.rs` | `soorat/frame_empty` | 11.1 |  |
 | `benches/engine.rs` | `soorat/frame_10_sprites` | 11.1 |  |
 | `benches/engine.rs` | `soorat/frame_100_sprites` | 11.1 |  |
-| `benches/engine.rs` | `net/build_snapshot_100` | 11.1 |  |
-| `benches/engine.rs` | `net/build_delta_100` | 11.1 |  |
-| `benches/engine.rs` | `net/apply_snapshot_100` | 11.1 |  |
-| `benches/engine.rs` | `net/snapshot_serde_100` | 11.1 |  |
-| `benches/engine.rs` | `net/net_state_messaging` | 11.1 |  |
+| `benches/engine.rs` | `net/build_snapshot_100` | 11.1 | `tests/net/net.bcyr:3` |
+| `benches/engine.rs` | `net/build_delta_100` | 11.1 | `tests/net/net.bcyr:3` |
+| `benches/engine.rs` | `net/apply_snapshot_100` | 11.1 | `tests/net/net.bcyr:3` |
+| `benches/engine.rs` | `net/snapshot_serde_100` | 11.1 | `tests/net/net.bcyr:3` |
+| `benches/engine.rs` | `net/net_state_messaging` | 11.1 | `tests/net/net.bcyr:4` |
 | `benches/engine.rs` | `animation/tick_no_transition` | 11.1 | `tests/animation.bcyr:3` |
 | `benches/engine.rs` | `animation/tick_with_blend` | 11.1 | `tests/animation.bcyr:3` |
 | `benches/engine.rs` | `animation/evaluate_10_transitions` | 11.1 | `tests/animation.bcyr:3` |

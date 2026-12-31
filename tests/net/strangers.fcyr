@@ -1,0 +1,256 @@
+# strangers.fcyr — a server, a player and one who comes and goes, over a line on which packets are lost, doubled,
+# damaged, cut, sent to the wrong machine and sent once more much later, and on which somebody puts in packets of
+# their own, also with the numbers that only the two sides know. Meanwhile the server's world changes all the time,
+# and now and then there is no memory. Nothing of that breaks anything; and once it is quiet, everybody has the same
+# world, and all memory comes back.
+
+include "tests/net/wires.cyr"
+
+const ROUNDS = 40;
+
+var state = 88172645463325252;
+var s = 0;                                                 # the three worlds
+var a = 0;
+var b = 0;
+var net: *Net = 0;
+var level = 0;                                             # a KiranSceneDef
+var forged = 0;                                            # packets with the right numbers, and nonsense
+var thrown = 0;                                            # connections that have ended
+var apart = 0;                                             # worlds that weren't the same in the end
+var common = 0;                                            # who was shared then, in all
+var old: u8[1504];                                         # a packet from long ago
+var old_len = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number of any size.
+fn any(): i64 {
+    if (below(3) == 0) { return below(70); }
+    return below(1 << 62) * 4 + below(4) >> below(62);
+}
+
+# A yard with four things that are shared, one on another, and a prefab.
+fn level_new() {
+    var text = "name = \"yard\"\n\n[[entries]]\nkind = \"prefab\"\nid = \"crate\"\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"door\"\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"cart\"\nposition = [3, 0, 0]\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"lamp\"\nparent = \"cart\"\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"tree\"\nshared = true\n";
+    var t, d = kiran_scene_load(text, strlen(text), KIRAN_SCENE_CYML, err);
+    level = d;
+    return t == Ok;
+}
+# Somebody of the server's, or KIRAN_ENTITY_NONE.
+fn someone(): i64 {
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranName>(s, &q);
+    while (kiran_query_next(&q) == 1) { many = many + 1; }
+    if (many == 0) { return KIRAN_ENTITY_NONE; }
+    var k = below(many);
+    kiran_query<KiranName>(s, &q);
+    while (kiran_query_next(&q) == 1 && k > 0) { k = k - 1; }
+    return q.entity;
+}
+# Something happens on the server.
+fn happens() {
+    var e = someone();
+    var t = 0;
+    var v = 0;
+    match below(8) {
+        0 => {
+            t, v = kiran_scene_spawn_prefab(s, level, str_from("crate"), _kiran_as<Str>(0), KIRAN_ENTITY_NONE, err);
+        }
+        1 => { if (e != KIRAN_ENTITY_NONE) { kiran_despawn_tree(s, e, err); } }
+        2 => { if (e != KIRAN_ENTITY_NONE) { t, v = kiran_set_parent(s, e, someone(), err); } }
+        3 => { if (e != KIRAN_ENTITY_NONE) { kiran_remove_parent(s, e); } }
+        4 => { if (e != KIRAN_ENTITY_NONE) { t, v = kiran_net_give(s, e, str_from("anna"), err); } }
+        5 => { if (e != KIRAN_ENTITY_NONE) { t, v = kiran_net_give(s, e, str_from(""), err); } }
+        6 => { t, v = kiran_net_tell(state_of(s), _kiran_as<Str>(0), str_from("x"), e, str_from("said"), err); }
+        _ => { }
+    }
+    for (var k = 0; k < 3; k += 1) {
+        e = someone();
+        var at: *KiranTransform = kiran_get<KiranTransform>(s, e);
+        if (at == 0) { continue; }
+        at.position.x = f32_from(f64_from(below(1000)) * 0.01);
+        at.rotation.y = f32_from(f64_from(below(100)) * 0.01);
+    }
+    return 0;
+}
+
+# A packet of somebody's own, from machine `from` to `to`. With the right number it can have anything behind its head.
+fn forge(to, from) {
+    var p: i64[190];
+    var len = 8 + below(1190);
+    for (var i = 0; i < 188; i += 1) { p[i] = any(); }
+    var at = &p;
+    store32(at, _KIRAN_PACKET_MARK);
+    store32(at + 4, 1 + below(7));
+    var to_world = s;
+    var from_world = a;
+    if (to != 1) {
+        to_world = a;
+        from_world = s;
+    }
+    var l: *KiranNetLine = _kiran_net_line(state_of(to_world));
+    if (l != 0 && below(3) > 0) {
+        if (vec_len(l.peers) > 0) {
+            var peer: *KiranPeer = _kiran_line_peer(l, below(vec_len(l.peers)));
+            from = peer.whom;
+            store64(at + 8, peer.id);
+            store32(at + 16, peer.got + 1 + below(3));
+            store32(at + 20, below(peer.number + 2));
+            forged = forged + 1;
+            if (below(5) > 0) {
+                # A part that looks right.
+                store32(at + 4, _KIRAN_PACKET_DATA);
+                store32(at + 34, below(3));
+                var k = _KIRAN_PACKET_HEAD;
+                if (below(2) == 0) {
+                    store8(at + k, _KIRAN_PART_PIECE);
+                    store8(at + k + 1, below(2));
+                    var n = 1 + below(200);
+                    store16(at + k + 2, n);
+                    store32(at + k + 4, peer.in_next + below(3));
+                    store8(at + k + 8, below(6));
+                    len = k + 8 + n;
+                } else {
+                    var n = 1 + below(5);
+                    store8(at + k, _KIRAN_PART_STATES);
+                    store8(at + k + 1, n);
+                    len = k + 10 + n * _KIRAN_STATE_BYTES;
+                }
+            }
+        }
+    }
+    if (len > 1500) { len = 1500; }
+    return net_put(net, to, from, at, len);
+}
+# Something happens to the packets that are on their way.
+fn meddle() {
+    if (net.count == 0) { return forge(1 + below(3), 1 + below(4)); }
+    var one: *Packet = packet_at(net.at, below(net.count));
+    var at = one;
+    var bytes = at + offsetof(Packet, bytes);
+    match below(12) {
+        0 => { one.len = below(one.len + 1); }
+        1 => { store8(bytes + below(one.len + 1), below(256)); }
+        2 => { one.to = 1 + below(3); }
+        3 => { one.from = 1 + below(4); }
+        4 => {
+            memcpy(&old, bytes, one.len);
+            old_len = one.len;
+        }
+        5 => { if (old_len > 0) { net_put(net, 1 + below(3), 1 + below(3), &old, old_len); } }
+        6 => { return forge(1 + below(3), 1 + below(3)); }
+        _ => { return forge(1 + below(2), 2 - below(2)); }
+    }
+    return 0;
+}
+
+# Whoever has been thrown out, comes again.
+fn again(w, me): i64 {
+    var is = kiran_net_status(state_of(w));
+    if (is != KIRAN_NET_ENDED && is != KIRAN_NET_OFF) { return 1; }
+    thrown = thrown + 1;
+    var t, v = kiran_net_connect_over(w, plug_new(net, me), 1, err);
+    return t == Ok;
+}
+# Whether a world has all whom the server shares, where they are there, and nobody else.
+fn alike(w): i64 {
+    var right = 1;
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranReplicated>(s, &q);
+    while (kiran_query_next(&q) == 1) {
+        var here = kiran_net_here(w, q.entity);
+        many = many + 1;
+        if (here == KIRAN_ENTITY_NONE) {
+            right = 0;
+            continue;
+        }
+        right = right & (memeq(kiran_get<KiranTransform>(s, q.entity), kiran_get<KiranTransform>(w, here), 28) == 1);
+        var x: *KiranParent = kiran_get<KiranParent>(s, q.entity);
+        var y: *KiranParent = kiran_get<KiranParent>(w, here);
+        if (x == 0) { right = right & (y == 0); } else {
+            if (y == 0) { right = 0; } else { right = right & (kiran_net_here(w, x.entity) == y.entity); }
+        }
+        var mine: *KiranNetOwner = kiran_get<KiranNetOwner>(s, q.entity);
+        var yours: *KiranNetOwner = kiran_get<KiranNetOwner>(w, here);
+        right = right & ((mine == 0) == (yours == 0));
+    }
+    common = common + many;
+    kiran_query<KiranReplicated>(w, &q);
+    while (kiran_query_next(&q) == 1) { many = many - 1; }
+    return right & (many == 0);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    level_new();
+    var before = fl_live_count();
+    for (var round = 0; round < ROUNDS; round += 1) {
+        net = net_new(5);
+        net.seed = below(1 << 60);
+        s = machine(net, 1, "home");
+        a = machine(net, 2, "anna");
+        b = machine(net, 3, "ben");
+        kiran_net_prefabs(a, level);
+        kiran_net_prefabs(b, level);
+        var t, v = kiran_scene_spawn(s, level, KIRAN_ENTITY_NONE, 0, err);
+        t, v = kiran_scene_spawn(a, level, KIRAN_ENTITY_NONE, 0, err);
+        t, v = kiran_scene_spawn(b, level, KIRAN_ENTITY_NONE, 0, err);
+        net_bad(net, below(40), below(20), 1 + below(60));
+        var wild = round % 2;
+        for (var i = 0; i < 200; i += 1) {
+            if (below(3) == 0) { happens(); }
+            if (wild == 1) { for (var k = below(6); k > 0; k -= 1) { meddle(); } }
+            if (below(40) == 0) { fl_fail_after(below(60)); }
+            t, v = kiran_net_input(state_of(a), str_from("go"), err);
+            step(net, s, a, b, 0);
+            kiran_net_drain_inbox(state_of(s));
+            kiran_net_drain_inbox(state_of(a));
+            kiran_net_drain_inbox(state_of(b));
+            fl_fail_after(-1);
+            if (below(100) == 0) { kiran_net_close(b); }
+            again(a, 2);
+            again(b, 3);
+        }
+        # Quiet.
+        net_bad(net, 0, 0, 0);
+        net.count = 0;
+        for (var i = 0; i < 700; i += 1) {
+            again(a, 2);
+            again(b, 3);
+            step(net, s, a, b, 0);
+            kiran_net_drain_inbox(state_of(s));
+            kiran_net_drain_inbox(state_of(a));
+            kiran_net_drain_inbox(state_of(b));
+        }
+        # Whoever's level was damaged by what somebody has made up isn't held to it: they had the numbers of the
+        # connection.
+        if (wild == 0) { apart = apart + (alike(a) == 0) + (alike(b) == 0); }
+        kiran_world_free(s);
+        kiran_world_free(a);
+        kiran_world_free(b);
+        net_free(net);
+    }
+    assert(forged > 300 && thrown > 20, "many forged packets, and some connections that end over them");
+    assert(common > 40, "a lot is shared");
+    assert_eq(apart, 0, "and all have the same world in the end");
+    assert_eq(fl_live_count(), before, "all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

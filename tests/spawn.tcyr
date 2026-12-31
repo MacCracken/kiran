@@ -279,7 +279,7 @@ fn test_turns() {
     assert(at(root(2), "1", "2", "3") == 1, "a turn that is none is passed over");
 }
 
-var called: i64[2];                                        # how often each handler was
+var called: i64[16];                                       # how often each handler was
 var last_def = 0;                                          # what it got last
 var last_entity = 0;
 var place: f64[3];
@@ -345,7 +345,7 @@ fn test_handlers() {
     assert(called[KIRAN_SCENE_PHYSICS] == 2 && called[KIRAN_SCENE_SOUND] == 2, "none any more");
     t, v = kiran_scene_handle(world, _KIRAN_SCENE_PARTS, &hear, err);
     assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "there is no other part");
-    assert(streq(kiran_error_text(err), "there is no such part of a scene: 15") == 1, "which it says");
+    assert(streq(kiran_error_text(err), "there is no such part of a scene: 16") == 1, "which it says");
     t, v = kiran_scene_handle(world, -1, &hear, 0);
     assert(t == Err, "nor one before the first");
 
@@ -536,6 +536,50 @@ fn test_parts() {
       "a game gives them itself");
 }
 
+# Handles a model, and remembers its scene.
+var from = 0;
+# See from.
+fn see(w: *KiranWorld, one: *KiranSpawned, e: *KiranError): i64 {
+    from = one.scene;
+    return take(w, one, KIRAN_SCENE_MODEL, e);
+}
+# One more from a prefab, while the game goes on.
+fn test_one_more() {
+    test_group("one more from a prefab");
+    anew();
+    var s: *KiranSceneDef = load("name = \"Yard\"\n[[prefabs]]\nname = \"crate\"\nposition = [1, 2, 3]\n"
+      + "tags = [\"wood\"]\nmodel = { shape = \"box\" }\n[prefabs.material]\ntexture = \"w.png\"\n", KIRAN_SCENE_TOML);
+    kiran_scene_handle(world, KIRAN_SCENE_MODEL, &see, err);
+    called[KIRAN_SCENE_MODEL] = 0;
+    var t, e = kiran_scene_spawn_prefab(world, s, str_from("crate"), _kiran_as<Str>(0), KIRAN_ENTITY_NONE, err);
+    assert(t == Ok && named(e, "crate") == 1 && at(e, "1", "2", "3") == 1, "with its name, where it says");
+    assert(tagged(e, 0, "wood") == 1 && str_eq_cstr(surface(e).texture, "w.png") == 1, "its tags and its surface");
+    assert(called[KIRAN_SCENE_MODEL] == 1 && last_entity == e, "and its model, for whoever draws");
+    assert(str_eq_cstr(from, "Yard") == 1, "who is told of which scene it is");
+    assert(kiran_get<KiranSceneOrigin>(world, e).index == -1, "it is none of the scene's own entries");
+    var u, c = kiran_scene_spawn_prefab(world, s, str_from("crate"), str_from("Small"), e, err);
+    assert(u == Ok && named(c, "Small") == 1 && parent(c) == e, "by another name, on the first one");
+    var many = kiran_entity_count(world);
+    t, e = kiran_scene_spawn_prefab(world, s, str_from("barrel"), _kiran_as<Str>(0), KIRAN_ENTITY_NONE, err);
+    assert(t == Err && streq(kiran_error_text(err), "there is no such prefab: barrel") == 1, "one that there isn't");
+    kiran_despawn_tree(world, c, err);
+    t, e = kiran_scene_spawn_prefab(world, s, str_from("crate"), _kiran_as<Str>(0), c, err);
+    assert(t == Err && e == KIRAN_ERR_ENTITY_DESPAWNED, "or on somebody who is gone");
+    trouble = KIRAN_ERR_OTHER;
+    t, e = kiran_scene_spawn_prefab(world, s, str_from("crate"), _kiran_as<Str>(0), KIRAN_ENTITY_NONE, err);
+    trouble = 0;
+    assert(t == Err && kiran_entity_count(world) == many - 1, "or when who draws can't: then there is none");
+    var tries = 0;
+    for (t = Err; t == Err && tries < 60; tries += 1) {
+        fl_fail_after(tries);
+        t, e = kiran_scene_spawn_prefab(world, s, str_from("crate"), _kiran_as<Str>(0), KIRAN_ENTITY_NONE, err);
+        fl_fail_after(-1);
+        if (t == Err && kiran_entity_count(world) != many - 1) { tries = 99; }
+    }
+    assert(tries > 3 && tries < 60 && kiran_entity_count(world) == many, "without memory there is none, either");
+    kiran_scene_free(s);
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -553,6 +597,7 @@ fn main() {
     test_many();
     test_memory();
     test_parts();
+    test_one_more();
     kiran_world_free(world);
     return assert_summary();
 }

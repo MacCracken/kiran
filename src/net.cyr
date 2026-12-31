@@ -1,0 +1,711 @@
+# net.cyr — several machines and one world: who this one is, the messages between them, and the lists in which they
+# wait. net_line.cyr carries them from one machine to another, and net_share.cyr keeps the worlds in step; a game that
+# has a connection of its own takes them out of one list and puts them into the other by itself.
+#
+#     kiran_net_start(world, str_from("anna"), KIRAN_NET_CLIENT, &err)?;
+#     var n: *KiranNetState = kiran_resource_mut<KiranNetState>(world);
+#     ...
+#     kiran_net_tell(n, 0, str_from("chat"), KIRAN_ENTITY_NONE, str_from("hello"), &err)?;     # to all
+#     ...
+#     var many = kiran_net_drain_inbox(n);                       # what has come
+#     for (var i = 0; i < many; i += 1) {
+#         var e: *KiranNetEvent = kiran_net_as_event(kiran_net_inbox(n, i));
+#         if (e != 0) { say(e.node_id, e.payload); }
+#     }
+#
+# A message is looked at before it gets into a list: the limits below hold for all, wherever they come from.
+
+# How many messages wait in a list at most, and how many bytes those that have come take, about.
+const _KIRAN_NET_LIST = 4096;
+const _KIRAN_NET_BYTES = 67108864;
+# The longest name of a machine and the longest topic, in bytes; the most entities in one message; and the longest
+# text of an input or an event.
+# rust src/net.rs: NodeId
+const _KIRAN_NET_NAME = 256;
+const _KIRAN_NET_STATES = 10000;
+const _KIRAN_NET_PAYLOAD = 1048576;
+
+# Who a machine is. Append-only.
+# rust src/net.rs: NetRole
+enum KiranNetRole {
+    # Its world is the true one.
+    KIRAN_NET_SERVER = 0;
+    # It says what its player does, and is told how the world is.
+    KIRAN_NET_CLIENT = 1;
+}
+
+# Whether a message is sent again until it has arrived. Append-only.
+# rust src/net.rs: Reliability
+enum KiranReliability { KIRAN_NET_UNRELIABLE = 0; KIRAN_NET_RELIABLE = 1; }
+
+# What a message is. Append-only.
+# rust src/net.rs: NetMessage
+enum KiranNetKind {
+    # Where everybody is: a KiranStateSnapshot.
+    KIRAN_NET_SNAPSHOT = 0;
+    # Where those are who have moved, and who is gone: a KiranStateDelta.
+    KIRAN_NET_DELTA = 1;
+    # What a player does: a KiranInputMessage.
+    KIRAN_NET_INPUT = 2;
+    # Somebody has come, or has gone: a KiranNetWho.
+    KIRAN_NET_JOIN = 3;
+    KIRAN_NET_LEAVE = 4;
+    # Anything else that a game has to say: a KiranNetEvent. It is not in 1.1.0.
+    KIRAN_NET_EVENT = 5;
+}
+
+# ── what is in them ────────────────────
+# Every text is the message's own, copied into memory of fl_allocator(), and so are the lists.
+
+# Where an entity is and how it is turned, seen from the one that it hangs on, and whose it is, or 0 for nobody's.
+# `rotation` is not in 1.1.0.
+# rust src/net.rs: EntityState
+struct KiranEntityState { entity_id; position: HVec3f; rotation: HQuatf; owner: Str; }
+
+# Where `count` entities were at a tick of the server.
+# rust src/net.rs: StateSnapshot
+struct KiranStateSnapshot { tick; entities: *KiranEntityState; count; }
+
+# What is different at `tick` from how it was at `base_tick`: `count` entities that are new, have moved or belong to
+# somebody else, and the ids of `gone_count` that aren't there any more. The last two are not in 1.1.0.
+# rust src/net.rs: StateDelta
+struct KiranStateDelta { base_tick; tick; entities: *KiranEntityState; count; gone: *i64; gone_count; }
+
+# What the player at a machine does at a tick, in the game's own words.
+# rust src/net.rs: InputMessage
+struct KiranInputMessage { node_id: Str; tick; payload: Str; }
+
+# Who has come or gone. Nobody has looked whether they are who they say: that is for the game.
+struct KiranNetWho { node_id: Str; }
+
+# Who says something, about what, and about which entity, or KIRAN_ENTITY_NONE.
+struct KiranNetEvent { node_id: Str; topic: Str; entity_id; payload: Str; }
+
+# A message. `who` is to whom it goes, or from whom it has come over the connection, and 0 for all, or for one whose
+# way kiran doesn't know. The rest is for the calls below.
+struct KiranNetMessage { kind: KiranNetKind; who: Str; body: i64[6]; }
+
+# Messages one after the other: `count` of them at `at`, with room for `room`, and about how many bytes they take.
+struct KiranNetList { at: *KiranNetMessage; count; room; bytes; }
+
+# The lists of a machine: what is to go out, and what has come; and what was taken out of each.
+enum _KiranNetLists { _KIRAN_NET_OUT = 0; _KIRAN_NET_SENT = 1; _KIRAN_NET_IN = 2; _KIRAN_NET_READ = 3; }
+
+# This machine: its name, what it is, the ticks that it has counted, and who else is there. `reads` is how often the
+# game has taken what has come. A resource of the world.
+# `line` is its connection and `level` what the connection needs of a level; both are net_line.cyr's.
+# rust src/net.rs: NetState
+struct KiranNetState {
+    node_id: Str; role: KiranNetRole; tick; peers; reads;
+    relay; out: KiranNetList; sent: KiranNetList; got: KiranNetList; read: KiranNetList;
+    line; keys;
+}
+
+# Whose an entity is, by the name of their machine. Only what they say moves it.
+# rust src/net.rs: NetOwner
+struct KiranNetOwner { node_id: Str; }
+
+# What all machines see of an entity. `prefab` is what the others build it from when they don't have it, or 0; `key`
+# says which one of a level it is, the same number on every machine, or 0; and `there` is its id on the server, where
+# this machine isn't that one.
+# rust src/net.rs: Replicated
+struct KiranReplicated { prefab: Str; key; there; }
+
+# Gives its text back, of one that no world has taken.
+# rust src/net.rs: NetOwner::json
+fn kiran_net_owner_drop(o: *KiranNetOwner): i64 { return _kiran_text_free(o.node_id); }
+# The same for what is shared.
+fn kiran_replicated_drop(r: *KiranReplicated): i64 { return _kiran_text_free(r.prefab); }
+
+# Components, and a resource.
+impl KiranComponent for KiranNetOwner {
+    # Its name.
+    fn component_name(self): cstring { return "KiranNetOwner"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_net_owner_drop; }
+}
+impl KiranComponent for KiranReplicated {
+    # Its name.
+    fn component_name(self): cstring { return "KiranReplicated"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_replicated_drop; }
+}
+impl KiranComponent for KiranNetState {
+    # Its name.
+    fn component_name(self): cstring { return "KiranNetState"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_net_state_drop; }
+}
+
+# Somebody's. Returns 1, or 0 without memory.
+#must_use
+fn kiran_net_owner_init(o: *KiranNetOwner, node_id: Str): i64 {
+    o.node_id = _kiran_text_copy(node_id);
+    return o.node_id != 0;
+}
+# Shared, and built from no prefab.
+# rust src/net.rs: Replicated::default
+fn kiran_replicated_init(r: *KiranReplicated): i64 {
+    r.prefab = _kiran_as<Str>(0);
+    r.key = 0;
+    r.there = KIRAN_ENTITY_NONE;
+    return 0;
+}
+
+# ── messages ────────────────────
+
+# An address in a list of states, i further on.
+#inline
+fn _kiran_state_at(p, i): *KiranEntityState { return p + i * sizeof(KiranEntityState); }
+
+# Gives a list of states back. It may be 0.
+fn _kiran_states_free(p, count): i64 {
+    if (p == 0) { return 0; }
+    for (var i = 0; i < count; i += 1) { _kiran_text_free(_kiran_state_at(p, i).owner); }
+    return fl_free(p);
+}
+# Gives back what a snapshot has, of one that no message has taken over.
+fn kiran_snapshot_drop(s: *KiranStateSnapshot): i64 {
+    _kiran_states_free(s.entities, s.count);
+    return memset(s, 0, sizeof(KiranStateSnapshot));
+}
+# The same for what has changed.
+fn kiran_delta_drop(d: *KiranStateDelta): i64 {
+    _kiran_states_free(d.entities, d.count);
+    if (d.gone != 0) { fl_free(d.gone); }
+    return memset(d, 0, sizeof(KiranStateDelta));
+}
+# The same for an input.
+fn kiran_input_message_drop(m: *KiranInputMessage): i64 {
+    _kiran_text_free(m.node_id);
+    _kiran_text_free(m.payload);
+    return memset(m, 0, sizeof(KiranInputMessage));
+}
+
+# What is in a message, whatever that is.
+#must_use
+#inline
+fn _kiran_net_body(m: *KiranNetMessage): i64 {
+    var p = m;
+    return p + offsetof(KiranNetMessage, body);
+}
+# How many bytes of it a kind has, or 0 when there is no such kind.
+#must_use
+fn _kiran_net_size(kind): i64 {
+    match kind {
+        KIRAN_NET_SNAPSHOT => { return sizeof(KiranStateSnapshot); }
+        KIRAN_NET_DELTA => { return sizeof(KiranStateDelta); }
+        KIRAN_NET_INPUT => { return sizeof(KiranInputMessage); }
+        KIRAN_NET_JOIN => { return sizeof(KiranNetWho); }
+        KIRAN_NET_LEAVE => { return sizeof(KiranNetWho); }
+        KIRAN_NET_EVENT => { return sizeof(KiranNetEvent); }
+        _ => { }
+    }
+    return 0;
+}
+
+# The snapshot in a message, or 0 when it is something else; and so on for the other kinds.
+#must_use
+fn kiran_net_as_snapshot(m: *KiranNetMessage): *KiranStateSnapshot {
+    if (m.kind != KIRAN_NET_SNAPSHOT) { return _kiran_as<KiranStateSnapshot>(0); }
+    return _kiran_as<KiranStateSnapshot>(_kiran_net_body(m));
+}
+# What has changed.
+#must_use
+fn kiran_net_as_delta(m: *KiranNetMessage): *KiranStateDelta {
+    if (m.kind != KIRAN_NET_DELTA) { return _kiran_as<KiranStateDelta>(0); }
+    return _kiran_as<KiranStateDelta>(_kiran_net_body(m));
+}
+# What a player does.
+#must_use
+fn kiran_net_as_input(m: *KiranNetMessage): *KiranInputMessage {
+    if (m.kind != KIRAN_NET_INPUT) { return _kiran_as<KiranInputMessage>(0); }
+    return _kiran_as<KiranInputMessage>(_kiran_net_body(m));
+}
+# Who comes or goes: its `kind` says which.
+#must_use
+fn kiran_net_as_who(m: *KiranNetMessage): *KiranNetWho {
+    if (m.kind != KIRAN_NET_JOIN && m.kind != KIRAN_NET_LEAVE) { return _kiran_as<KiranNetWho>(0); }
+    return _kiran_as<KiranNetWho>(_kiran_net_body(m));
+}
+# What a game says.
+#must_use
+fn kiran_net_as_event(m: *KiranNetMessage): *KiranNetEvent {
+    if (m.kind != KIRAN_NET_EVENT) { return _kiran_as<KiranNetEvent>(0); }
+    return _kiran_as<KiranNetEvent>(_kiran_net_body(m));
+}
+
+# Makes `m` a message of this kind from the snapshot, the input or whatever it is at `body`, which it takes over.
+fn kiran_net_message(m: *KiranNetMessage, kind, body): i64 {
+    memset(m, 0, sizeof(KiranNetMessage));
+    m.kind = kind;
+    return memcpy(_kiran_net_body(m), body, _kiran_net_size(kind));
+}
+# One that somebody has come, KIRAN_NET_JOIN, or gone, KIRAN_NET_LEAVE. Returns 1, or 0 without memory.
+#must_use
+fn kiran_net_message_who(m: *KiranNetMessage, kind, node_id: Str): i64 {
+    var body = KiranNetWho { _kiran_text_copy(node_id) };
+    kiran_net_message(m, kind, &body);
+    return body.node_id != 0;
+}
+# One with what the player at `node_id` does at a tick. Returns 1, or 0 without memory.
+#must_use
+fn kiran_net_message_input(m: *KiranNetMessage, node_id: Str, tick, payload: Str): i64 {
+    var body = KiranInputMessage { _kiran_text_copy(node_id), tick, _kiran_text_copy(payload) };
+    kiran_net_message(m, KIRAN_NET_INPUT, &body);
+    if (body.node_id != 0 && body.payload != 0) { return 1; }
+    kiran_net_message_drop(m);
+    return 0;
+}
+# One with something else that `node_id` says. Returns 1, or 0 without memory.
+#must_use
+fn kiran_net_message_event(m: *KiranNetMessage, node_id: Str, topic: Str, entity, payload: Str): i64 {
+    var body = KiranNetEvent { _kiran_text_copy(node_id), _kiran_text_copy(topic), entity, _kiran_text_copy(payload) };
+    kiran_net_message(m, KIRAN_NET_EVENT, &body);
+    if (body.node_id != 0 && body.topic != 0 && body.payload != 0) { return 1; }
+    kiran_net_message_drop(m);
+    return 0;
+}
+
+# Gives back what a message has, of one that no list has taken.
+fn kiran_net_message_drop(m: *KiranNetMessage): i64 {
+    _kiran_text_free(m.who);
+    var p = _kiran_net_body(m);
+    match m.kind {
+        KIRAN_NET_SNAPSHOT => { kiran_snapshot_drop(p); }
+        KIRAN_NET_DELTA => { kiran_delta_drop(p); }
+        KIRAN_NET_INPUT => { kiran_input_message_drop(p); }
+        KIRAN_NET_EVENT => {
+            var e: *KiranNetEvent = _kiran_as<KiranNetEvent>(p);
+            _kiran_text_free(e.node_id);
+            _kiran_text_free(e.topic);
+            _kiran_text_free(e.payload);
+        }
+        _ => { _kiran_text_free(_kiran_as<KiranNetWho>(p).node_id); }
+    }
+    memset(p, 0, 48);
+    m.who = _kiran_as<Str>(0);
+    return 0;
+}
+
+# ── limits ────────────────────
+
+# How long a text is, which may be 0.
+#must_use
+fn _kiran_net_len(s: Str): i64 {
+    if (s == 0) { return 0; }
+    return str_len(s);
+}
+
+# Whether a place and a turn are numbers that have an end.
+#must_use
+fn _kiran_state_is_finite(s: *KiranEntityState): i64 {
+    var far: f64 = f32_to(s.position.x) + f32_to(s.position.y) + f32_to(s.position.z);
+    var turned: f64 = f32_to(s.rotation.x) + f32_to(s.rotation.y) + f32_to(s.rotation.z) + f32_to(s.rotation.w);
+    return f64_is_finite(far + turned);                    # f32s, so no sum of them is too large for an f64
+}
+
+# Why such a list of states is refused, or 0 when it is not.
+#must_use
+fn _kiran_states_wrong(p, count): cstring {
+    if (count > _KIRAN_NET_STATES) { return "more than 10000 entities"; }
+    for (var i = 0; i < count; i += 1) {
+        if (_kiran_net_len(_kiran_state_at(p, i).owner) > _KIRAN_NET_NAME) { return "an owner's name above 256 bytes"; }
+    }
+    return 0;
+}
+# Why a message is refused, or 0 when it is not: what is too long or too much in it.
+#must_use
+fn _kiran_net_wrong(m: *KiranNetMessage): cstring {
+    var p = _kiran_net_body(m);
+    match m.kind {
+        KIRAN_NET_SNAPSHOT => {
+            var s: *KiranStateSnapshot = _kiran_as<KiranStateSnapshot>(p);
+            return _kiran_states_wrong(s.entities, s.count);
+        }
+        KIRAN_NET_DELTA => {
+            var d: *KiranStateDelta = _kiran_as<KiranStateDelta>(p);
+            if (d.gone_count > _KIRAN_NET_STATES) { return "more than 10000 entities that are gone"; }
+            return _kiran_states_wrong(d.entities, d.count);
+        }
+        KIRAN_NET_INPUT => {
+            var i: *KiranInputMessage = _kiran_as<KiranInputMessage>(p);
+            if (_kiran_net_len(i.node_id) > _KIRAN_NET_NAME) { return "a machine's name above 256 bytes"; }
+            if (_kiran_net_len(i.payload) > _KIRAN_NET_PAYLOAD) { return "an input above 1 MB"; }
+        }
+        KIRAN_NET_EVENT => {
+            var e: *KiranNetEvent = _kiran_as<KiranNetEvent>(p);
+            if (_kiran_net_len(e.node_id) > _KIRAN_NET_NAME) { return "a machine's name above 256 bytes"; }
+            if (_kiran_net_len(e.topic) > _KIRAN_NET_NAME) { return "a topic above 256 bytes"; }
+            if (_kiran_net_len(e.payload) > _KIRAN_NET_PAYLOAD) { return "an event above 1 MB"; }
+        }
+        _ => {
+            if (_kiran_net_size(m.kind) == 0) { return "a kind that there isn't"; }
+            if (_kiran_net_len(_kiran_as<KiranNetWho>(p).node_id) > _KIRAN_NET_NAME) {
+                return "a machine's name above 256 bytes";
+            }
+        }
+    }
+    return 0;
+}
+
+# Takes the entities whose place or turn is no number out of a list of `count`. Returns how many are left, or -1
+# without memory for the shorter list. One broken entity doesn't stop the others.
+fn _kiran_states_sift(at: *i64, count): i64 {
+    var p = at[0];
+    var left = 0;
+    for (var i = 0; i < count; i += 1) {
+        var one: *KiranEntityState = _kiran_state_at(p, i);
+        if (_kiran_state_is_finite(one) == 1) {
+            if (left < i) { *_kiran_state_at(p, left) = *one; }
+            left = left + 1;
+            continue;
+        }
+        _kiran_text_free(one.owner);
+    }
+    if (left == count) { return count; }
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::net", "entities whose place or turn is no number are left out");
+    _kiran_event_int(&e, "count", count - left);
+    _kiran_event_end(&e);
+    #endif
+    # In a list of its own size: otherwise it would hold more memory than it seems to.
+    var own = 0;
+    if (left > 0) {
+        own = fl_alloc(left * sizeof(KiranEntityState));
+        if (own == 0) {
+            at[0] = 0;
+            _kiran_states_free(p, left);
+            return -1;
+        }
+        memcpy(own, p, left * sizeof(KiranEntityState));
+    }
+    fl_free(p);
+    at[0] = own;
+    return left;
+}
+# The same for a message of any kind. Returns 0 without memory; then it has no entities any more.
+fn _kiran_net_sift(m: *KiranNetMessage): i64 {
+    var left = 0;
+    var at: i64[1];
+    match m.kind {
+        KIRAN_NET_SNAPSHOT => {
+            var s: *KiranStateSnapshot = kiran_net_as_snapshot(m);
+            at[0] = s.entities;
+            left = _kiran_states_sift(&at, s.count);
+            s.entities = at[0];
+            s.count = left * (left > 0);
+        }
+        KIRAN_NET_DELTA => {
+            var d: *KiranStateDelta = kiran_net_as_delta(m);
+            at[0] = d.entities;
+            left = _kiran_states_sift(&at, d.count);
+            d.entities = at[0];
+            d.count = left * (left > 0);
+        }
+        _ => { }
+    }
+    return left >= 0;
+}
+
+# How many bytes the owners' names in a list take.
+#must_use
+fn _kiran_states_bytes(p, count): i64 {
+    var n = count * sizeof(KiranEntityState);
+    for (var i = 0; i < count; i += 1) { n = n + _kiran_net_len(_kiran_state_at(p, i).owner); }
+    return n;
+}
+# About how many bytes a message takes in a list.
+#must_use
+fn _kiran_net_bytes(m: *KiranNetMessage): i64 {
+    var p = _kiran_net_body(m);
+    var n = sizeof(KiranNetMessage) + _kiran_net_len(m.who);
+    match m.kind {
+        KIRAN_NET_SNAPSHOT => {
+            var s: *KiranStateSnapshot = _kiran_as<KiranStateSnapshot>(p);
+            return n + _kiran_states_bytes(s.entities, s.count);
+        }
+        KIRAN_NET_DELTA => {
+            var d: *KiranStateDelta = _kiran_as<KiranStateDelta>(p);
+            return n + _kiran_states_bytes(d.entities, d.count) + 8 * d.gone_count;
+        }
+        KIRAN_NET_INPUT => {
+            var i: *KiranInputMessage = _kiran_as<KiranInputMessage>(p);
+            return n + _kiran_net_len(i.node_id) + _kiran_net_len(i.payload);
+        }
+        KIRAN_NET_EVENT => {
+            var e: *KiranNetEvent = _kiran_as<KiranNetEvent>(p);
+            return n + _kiran_net_len(e.node_id) + _kiran_net_len(e.topic) + _kiran_net_len(e.payload);
+        }
+        _ => { }
+    }
+    return n + _kiran_net_len(_kiran_as<KiranNetWho>(p).node_id);
+}
+
+# ── lists ────────────────────
+
+# One of a machine's lists, by _KIRAN_NET_*.
+#must_use
+#inline
+fn _kiran_net_list(n: *KiranNetState, which): *KiranNetList {
+    var p = n;
+    return p + offsetof(KiranNetState, out) + which * sizeof(KiranNetList);
+}
+# Message i of a list.
+#must_use
+#inline
+fn _kiran_net_at(l: *KiranNetList, i): *KiranNetMessage {
+    var p = l.at;
+    return p + i * sizeof(KiranNetMessage);
+}
+# Gives back what is in it. The list stays for the next ones.
+fn _kiran_net_list_clear(l: *KiranNetList): i64 {
+    for (var i = 0; i < l.count; i += 1) { kiran_net_message_drop(_kiran_net_at(l, i)); }
+    l.count = 0;
+    l.bytes = 0;
+    return 0;
+}
+# Puts a message, which the list takes over, behind the others. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_net_list_add(l: *KiranNetList, m: *KiranNetMessage, bytes): i64 {
+    var size = sizeof(KiranNetMessage);
+    if (l.count == l.room) {
+        var p = _kiran_grown(l.at, l.count * size, l.room * size, 8 * size);
+        if (p == 0) { return 0; }
+        l.at = p;
+        l.room = l.room * 2 + 8 * (l.room == 0);
+    }
+    *_kiran_net_at(l, l.count) = *m;
+    l.count = l.count + 1;
+    l.bytes = l.bytes + bytes;
+    return 1;
+}
+# Lets the list `to` have what is in `from`, in place of what it had. Returns how many there are.
+fn _kiran_net_list_move(from: *KiranNetList, to: *KiranNetList): i64 {
+    _kiran_net_list_clear(to);
+    var had: KiranNetList;
+    had = *to;
+    *to = *from;
+    *from = had;
+    return to.count;
+}
+
+# Tells that a message is not taken, and why.
+fn _kiran_net_tell_dropped(what: cstring, why: cstring, m: *KiranNetMessage): i64 {
+    #ifdef KIRAN_LOGGING
+    var e: KiranEvent;
+    _kiran_event(&e, SK_WARN, "kiran::net", what);
+    _kiran_event_bytes(&e, "why", why, strlen(why));
+    _kiran_event_int(&e, "kind", m.kind);
+    if (m.who != 0) { _kiran_event_bytes(&e, "from", str_data(m.who), str_len(m.who)); }
+    _kiran_event_end(&e);
+    #endif
+    return 0;
+}
+
+# Lets a message go out, which is taken over in any case. Returns 1, or 0 when 4096 wait already, or without memory;
+# then it is given back. A list that nobody empties is that of a game whose connection has stopped.
+# rust src/net.rs: NetState::send
+fn kiran_net_send(n: *KiranNetState, m: *KiranNetMessage): i64 {
+    var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_OUT);
+    if (l.count < _KIRAN_NET_LIST && _kiran_net_list_add(l, m, 0) == 1) { return 1; }
+    _kiran_net_tell_dropped("a message doesn't go out", "too many wait", m);
+    kiran_net_message_drop(m);
+    return 0;
+}
+# Takes all that is to go out, for a game with a connection of its own. Those that were taken before are given back.
+# Returns how many there are now.
+# rust src/net.rs: NetState::drain_outbox
+fn kiran_net_drain_outbox(n: *KiranNetState): i64 {
+    return _kiran_net_list_move(_kiran_net_list(n, _KIRAN_NET_OUT), _kiran_net_list(n, _KIRAN_NET_SENT));
+}
+# Number i of them, or 0 when there is none. Its `who` says to whom it goes, 0 for all.
+#must_use
+fn kiran_net_outbox(n: *KiranNetState, i): *KiranNetMessage {
+    var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_SENT);
+    if (i < 0 || i >= l.count) { return _kiran_as<KiranNetMessage>(0); }
+    return _kiran_net_at(l, i);
+}
+
+# Takes a message that has come, which is taken over in any case. Returns 1, or 0 when it is given back: because
+# something in it is beyond the limits, because 4096 or about 64 MB wait already, or without memory. Entities whose
+# place or turn is no number are taken out of it.
+#
+# Whether somebody is who they say isn't looked at here: with kiran's own connection it is.
+# rust src/net.rs: NetState::receive
+fn kiran_net_receive(n: *KiranNetState, m: *KiranNetMessage): i64 {
+    var why: cstring = _kiran_net_wrong(m);
+    if (why == 0) {
+        var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_IN);
+        if (_kiran_net_sift(m) == 1) {
+            var bytes = _kiran_net_bytes(m);
+            why = "too many wait";
+            if (l.count < _KIRAN_NET_LIST && l.bytes + bytes <= _KIRAN_NET_BYTES) {
+                if (_kiran_net_list_add(l, m, bytes) == 1) { return 1; }
+                why = "out of memory";
+            }
+        } else { why = "out of memory"; }
+    }
+    _kiran_net_tell_dropped("a message is refused", why, m);
+    kiran_net_message_drop(m);
+    return 0;
+}
+# Takes all that has come. Those that were taken before are given back. Returns how many there are now.
+# rust src/net.rs: NetState::drain_inbox
+fn kiran_net_drain_inbox(n: *KiranNetState): i64 {
+    n.reads = n.reads + 1;
+    return _kiran_net_list_move(_kiran_net_list(n, _KIRAN_NET_IN), _kiran_net_list(n, _KIRAN_NET_READ));
+}
+# Number i of them, or 0 when there is none. Its `who` says from whom it has come.
+#must_use
+fn kiran_net_inbox(n: *KiranNetState, i): *KiranNetMessage {
+    var l: *KiranNetList = _kiran_net_list(n, _KIRAN_NET_READ);
+    if (i < 0 || i >= l.count) { return _kiran_as<KiranNetMessage>(0); }
+    return _kiran_net_at(l, i);
+}
+
+# Says something to all others, or only to `to`, a machine's name. A server tells it to every player, and a player
+# only to the server, which can pass it on. It arrives once, and in the order in which it is said. `topic` is up to
+# 256 bytes that say what it is about, and `payload` up to 1 MB. `entity` is whom it is about, by this world's id,
+# which the others get as theirs, or KIRAN_ENTITY_NONE. `Err` for a text that is too long, when too many wait, or
+# without memory.
+fn kiran_net_tell(n: *KiranNetState, to: Str, topic: Str, entity, payload: Str, err: *KiranError): Result {
+    var m: KiranNetMessage;
+    if (kiran_net_message_event(&m, n.node_id, topic, entity, payload) == 0) { return _kiran_fail_memory(err); }
+    return _kiran_net_say(n, to, &m, err);
+}
+# Says what the player at this machine does, at the tick that it is at. See kiran_net_tell.
+fn kiran_net_input(n: *KiranNetState, payload: Str, err: *KiranError): Result {
+    var m: KiranNetMessage;
+    if (kiran_net_message_input(&m, n.node_id, n.tick, payload) == 0) { return _kiran_fail_memory(err); }
+    return _kiran_net_say(n, _kiran_as<Str>(0), &m, err);
+}
+# Lets such a message go out, to somebody or to all for 0. It is taken over in any case.
+fn _kiran_net_say(n: *KiranNetState, to: Str, m: *KiranNetMessage, err: *KiranError): Result {
+    var why: cstring = _kiran_net_wrong(m);
+    if (why != 0) {
+        kiran_net_message_drop(m);
+        return _kiran_fail_about(err, KIRAN_ERR_INVALID_ARGUMENT, "a message can't have ", why, strlen(why));
+    }
+    if (to != 0) {
+        m.who = _kiran_text_copy(to);
+        if (m.who == 0) {
+            kiran_net_message_drop(m);
+            return _kiran_fail_memory(err);
+        }
+    }
+    if (kiran_net_send(n, m) == 1) { return Ok(0); }
+    return _kiran_fail(err, KIRAN_ERR_OTHER, "too many messages wait to go out, or there is no memory for one more");
+}
+
+# ── this machine ────────────────────
+
+# This machine by its name, and what it is. Nobody else is there. Returns 1, or 0 without memory.
+# rust src/net.rs: NetState::new
+#must_use
+fn kiran_net_state_init(n: *KiranNetState, node_id: Str, role): i64 {
+    memset(n, 0, sizeof(KiranNetState));
+    n.role = role;
+    n.node_id = _kiran_text_copy(node_id);
+    n.peers = vec_with_capacity_a(fl_allocator(), 0);
+    if (n.node_id != 0 && n.peers != 0) { return 1; }
+    kiran_net_state_drop(n);
+    return 0;
+}
+# A server, and a client.
+# rust src/net.rs: NetState::server
+#must_use
+fn kiran_net_server(n: *KiranNetState, node_id: Str): i64 {
+    return kiran_net_state_init(n, node_id, KIRAN_NET_SERVER);
+}
+# rust src/net.rs: NetState::client, NetRole::default
+#must_use
+fn kiran_net_client(n: *KiranNetState, node_id: Str): i64 {
+    return kiran_net_state_init(n, node_id, KIRAN_NET_CLIENT);
+}
+# Gives all of it back, of one that no world has taken, and ends its connection. majra has no call that gives its
+# relay back: that of a machine that has asked for one stays (UPSTREAM(L59)).
+fn kiran_net_state_drop(n: *KiranNetState): i64 {
+    if (n.line != 0) { _kiran_line_free(n); }
+    _kiran_keys_free(n);
+    _kiran_text_free(n.node_id);
+    if (n.peers != 0) {
+        for (var i = 0; i < vec_len(n.peers); i += 1) { _kiran_text_free(vec_get(n.peers, i)); }
+        vec_free_a(fl_allocator(), n.peers);
+    }
+    for (var k = 0; k < 4; k += 1) {
+        var l: *KiranNetList = _kiran_net_list(n, k);
+        _kiran_net_list_clear(l);
+        if (l.at != 0) { fl_free(l.at); }
+    }
+    return memset(n, 0, sizeof(KiranNetState));
+}
+
+# Which of the others has this name, or -1.
+#must_use
+fn _kiran_net_find(n: *KiranNetState, peer: Str): i64 {
+    for (var i = 0; i < vec_len(n.peers); i += 1) {
+        if (str_eq(vec_get(n.peers, i), peer) == 1) { return i; }
+    }
+    return -1;
+}
+# Counts another machine in, by its name, once. kiran's own connection does so by itself. Returns 1, or 0 without
+# memory.
+# rust src/net.rs: NetState::add_peer
+fn kiran_net_add_peer(n: *KiranNetState, peer: Str): i64 {
+    if (_kiran_net_find(n, peer) >= 0) { return 1; }
+    var own = _kiran_text_copy(peer);
+    if (own == 0) { return 0; }
+    if (vec_push_a(fl_allocator(), n.peers, own) >= 0) { return 1; }
+    _kiran_text_free(own);
+    return 0;
+}
+# And out again.
+# rust src/net.rs: NetState::remove_peer
+fn kiran_net_remove_peer(n: *KiranNetState, peer: Str): i64 {
+    var i = _kiran_net_find(n, peer);
+    if (i < 0) { return 0; }
+    _kiran_text_free(vec_get(n.peers, i));
+    vec_remove(n.peers, i);
+    return 1;
+}
+# How many others there are, and the name of number i, or 0 when there is none.
+# rust src/net.rs: NetState::peer_count
+#must_use
+fn kiran_net_peer_count(n: *KiranNetState): i64 { return vec_len(n.peers); }
+# rust src/net.rs: NetState::peers
+#must_use
+fn kiran_net_peer(n: *KiranNetState, i): Str {
+    if (i < 0 || i >= vec_len(n.peers)) { return _kiran_as<Str>(0); }
+    return vec_get(n.peers, i);
+}
+
+# Counts one tick on. kiran_net_step does so by itself.
+# rust src/net.rs: NetState::advance_tick
+fn kiran_net_advance_tick(n: *KiranNetState): i64 {
+    n.tick = n.tick + 1;
+    return n.tick;
+}
+# Whether this machine is the server, and whether it is a client.
+# rust src/net.rs: NetState::is_server
+#must_use
+fn kiran_net_is_server(n: *KiranNetState): i64 { return n.role == KIRAN_NET_SERVER; }
+# rust src/net.rs: NetState::is_client
+#must_use
+fn kiran_net_is_client(n: *KiranNetState): i64 { return n.role == KIRAN_NET_CLIENT; }
+
+# majra's relay, by which parts of one program tell each other something: it numbers messages, and gives each to all
+# who listen (relay_subscribe). It is made when it is asked for the first time. What it is told stays in this program;
+# for other machines there is kiran_net_tell.
+# rust src/net.rs: NetState::relay
+fn kiran_net_relay(n: *KiranNetState): i64 {
+    if (n.relay == 0) { n.relay = relay_new(_kiran_text_c(n.node_id)); }
+    return n.relay;
+}
+# Gives something to all who listen to that relay. Topic and payload have to stay until all of them have read it.
+# Returns its number, from 1 on.
+# rust src/net.rs: NetState::broadcast_via_relay
+fn kiran_net_broadcast_via_relay(n: *KiranNetState, topic: cstring, payload): i64 {
+    return relay_broadcast(kiran_net_relay(n), topic, payload);
+}

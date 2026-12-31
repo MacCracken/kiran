@@ -1,0 +1,503 @@
+# net_text.cyr — messages as JSON, and back. What comes from another machine is read strictly, as in 1.1.0: every
+# field has to be there, once, and of its kind, or the whole message is refused. The JSON that the compiler generates
+# would take a field that is missing for 0 (ADR 022).
+#
+#     var t, text = kiran_net_message_to_json(&m, al, &err);     # {"PlayerJoin":{"node_id":"anna"}}
+#     kiran_net_message_from_json(&m, text, &err)?;
+#
+# A component of the game's own goes the same way as the text of an event:
+#
+#     #derive(Serialize)
+#     struct Health { left; most; }
+#     fn health_to_json(h: *Health, al, err: *KiranError): Result {
+#         return kiran_net_json_write(h, &Health_to_json_a, al, err);
+#     }
+#     fn health_from_json(h: *Health, text: Str, err: *KiranError): Result {
+#         return kiran_net_json_read<Health>(h, text, &Health_from_json_str, &Health_to_json_a, err);
+#     }
+
+# The names of all of them in JSON.
+# rust src/net.rs: NetMessage::json
+const _KIRAN_NET_NAMES = "StateSnapshot, StateDelta, InputReplication, PlayerJoin, PlayerLeave, Event";
+# rust src/net.rs: NetRole::json
+const KIRAN_NET_ROLE_NAMES = "Server, Client";
+# rust src/net.rs: Reliability::json
+const KIRAN_RELIABILITY_NAMES = "Unreliable, Reliable";
+
+# How deep lists and tables can be in each other: a message has six. And how many values a text can have, which take
+# most of the time: 10000 entities have some 140000. An input or an event has less than ten.
+const _KIRAN_NET_DEEP = 8;
+const _KIRAN_NET_VALUES = 262144;
+const _KIRAN_NET_FEW = 64;
+
+# ── writing ────────────────────
+
+# Puts a key and a whole number from 0 to 2^64 - 1.
+fn _kiran_net_put_whole(al, sb, key: cstring, n): i64 {
+    var bad = str_builder_add_cstr_a(al, sb, key);
+    if (n >= 0) { return bad | str_builder_add_int_a(al, sb, n); }
+    # One with all 64 bits: its last digit by itself, and those before it.
+    var ten = (n >> 1) / 5;
+    return bad | str_builder_add_int_a(al, sb, ten) | str_builder_add_int_a(al, sb, n - ten * 10);
+}
+# Puts a key and a text, or null for 0.
+fn _kiran_net_put_text(al, sb, key: cstring, text: Str): i64 {
+    return str_builder_add_cstr_a(al, sb, key) | str_builder_add_json_str_a(al, sb, text);
+}
+# Puts a key and `many` f32s as a list.
+fn _kiran_net_put_floats(al, sb, key: cstring, p, many): i64 {
+    var x: *f32 = _kiran_floats_at(p, 0);
+    var bad = str_builder_add_cstr_a(al, sb, key);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | _kiran_doc_put(sb, x[i], al);
+    }
+    return bad | str_builder_putc_a(al, sb, 93);
+}
+# Puts where an entity is.
+# rust src/net.rs: EntityState::json
+fn _kiran_net_put_state(al, sb, s: *KiranEntityState): i64 {
+    var p = s;
+    var bad = _kiran_net_put_whole(al, sb, "{\"entity_id\":", s.entity_id);
+    bad = bad | _kiran_net_put_floats(al, sb, ",\"position\":[", p + offsetof(KiranEntityState, position), 3);
+    bad = bad | _kiran_net_put_floats(al, sb, ",\"rotation\":[", p + offsetof(KiranEntityState, rotation), 4);
+    return bad | _kiran_net_put_text(al, sb, ",\"owner\":", s.owner) | str_builder_putc_a(al, sb, 125);
+}
+# Puts a key and a list of such.
+fn _kiran_net_put_states(al, sb, key: cstring, p, count): i64 {
+    var bad = str_builder_add_cstr_a(al, sb, key);
+    for (var i = 0; i < count && bad >= 0; i += 1) {
+        if (i > 0) { bad = bad | str_builder_putc_a(al, sb, 44); }
+        bad = bad | _kiran_net_put_state(al, sb, _kiran_state_at(p, i));
+    }
+    return bad | str_builder_putc_a(al, sb, 93);
+}
+# Puts what a snapshot, a delta, an input or whatever this kind has, at p.
+fn _kiran_net_put_body(al, sb, kind, p): i64 {
+    var bad = 0;
+    match kind {
+        KIRAN_NET_SNAPSHOT => {
+            var s: *KiranStateSnapshot = _kiran_as<KiranStateSnapshot>(p);
+            bad = _kiran_net_put_whole(al, sb, "{\"tick\":", s.tick);
+            bad = bad | _kiran_net_put_states(al, sb, ",\"entities\":[", s.entities, s.count);
+        }
+        KIRAN_NET_DELTA => {
+            var d: *KiranStateDelta = _kiran_as<KiranStateDelta>(p);
+            bad = _kiran_net_put_whole(al, sb, "{\"base_tick\":", d.base_tick);
+            bad = bad | _kiran_net_put_whole(al, sb, ",\"tick\":", d.tick);
+            bad = bad | _kiran_net_put_states(al, sb, ",\"changes\":[", d.entities, d.count);
+            var key: cstring = ",\"removed\":[";
+            if (d.gone_count == 0) { bad = bad | str_builder_add_cstr_a(al, sb, key); }
+            for (var i = 0; i < d.gone_count; i += 1) {
+                bad = bad | _kiran_net_put_whole(al, sb, key, d.gone[i]);
+                key = ",";
+            }
+            bad = bad | str_builder_putc_a(al, sb, 93);
+        }
+        KIRAN_NET_INPUT => {
+            var i: *KiranInputMessage = _kiran_as<KiranInputMessage>(p);
+            bad = _kiran_net_put_text(al, sb, "{\"node_id\":", i.node_id);
+            bad = bad | _kiran_net_put_whole(al, sb, ",\"tick\":", i.tick);
+            bad = bad | _kiran_net_put_text(al, sb, ",\"payload\":", i.payload);
+        }
+        KIRAN_NET_EVENT => {
+            var e: *KiranNetEvent = _kiran_as<KiranNetEvent>(p);
+            bad = _kiran_net_put_text(al, sb, "{\"node_id\":", e.node_id);
+            bad = bad | _kiran_net_put_text(al, sb, ",\"topic\":", e.topic);
+            if (e.entity_id == KIRAN_ENTITY_NONE) { bad = bad | str_builder_add_cstr_a(al, sb, ",\"entity_id\":null"); }
+            else { bad = bad | _kiran_net_put_whole(al, sb, ",\"entity_id\":", e.entity_id); }
+            bad = bad | _kiran_net_put_text(al, sb, ",\"payload\":", e.payload);
+        }
+        _ => { bad = _kiran_net_put_text(al, sb, "{\"node_id\":", _kiran_as<KiranNetWho>(p).node_id); }
+    }
+    return bad | str_builder_putc_a(al, sb, 125);
+}
+# Puts a whole message.
+fn _kiran_net_put(al, sb, m: *KiranNetMessage): i64 {
+    var p, n = _kiran_doc_word(_KIRAN_NET_NAMES, m.kind);
+    var name = Str { p, n };
+    var bad = str_builder_putc_a(al, sb, 123) | str_builder_add_json_str_a(al, sb, &name);
+    bad = bad | str_builder_putc_a(al, sb, 58) | _kiran_net_put_body(al, sb, m.kind, _kiran_net_body(m));
+    return bad | str_builder_putc_a(al, sb, 125);
+}
+
+# Ends a text that is put together: `Ok` with it, or `Err` when `bad` says that there was no memory for a part of it.
+fn _kiran_net_text(al, sb, bad, err: *KiranError): Result {
+    var text = 0;
+    if (bad >= 0) { text = str_builder_build_a(al, sb); }
+    if (text == 0) { return _kiran_fail_memory(err); }
+    return Ok(text);
+}
+
+# A message as JSON: `Ok` with a Str in the memory of `al`, or `Err` without memory. Its `who` isn't in it. A place
+# that is no number is `null`, and nobody takes that.
+fn kiran_net_message_to_json(m: *KiranNetMessage, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    return _kiran_net_text(al, sb, _kiran_net_put(al, sb, m), err);
+}
+# What is in a message of this kind by itself: a snapshot, a delta or an input.
+# rust src/net.rs: StateSnapshot::json, StateDelta::json, InputMessage::json
+fn kiran_net_body_to_json(kind, body, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    return _kiran_net_text(al, sb, _kiran_net_put_body(al, sb, kind, body), err);
+}
+
+# ── reading ────────────────────
+
+# What is at `key`, which has to be there once. `Ok` with bayan's value.
+fn _kiran_net_value(d: *KiranDoc, v, key: cstring): Result {
+    var many = bayan_json_v_obj_count_by_cstr(v, key);
+    if (many == 1) { return Ok(bayan_json_v_obj_get_by_cstr(v, key)); }
+    if (many == 0) { return _kiran_doc_wrong(d, key, "there"); }
+    return _kiran_doc_wrong(d, key, "there only once");
+}
+# The whole number at `key`, from 0 to 2^64 - 1.
+fn _kiran_net_whole(d: *KiranDoc, v, key: cstring): Result {
+    var x = _kiran_net_value(d, v, key)?;
+    if (_kiran_net_is_whole(x) == 0) { return _kiran_doc_wrong(d, key, "a whole number, 0 or more"); }
+    return Ok(bayan_json_v_uint(x));
+}
+# Whether a value is one.
+#must_use
+fn _kiran_net_is_whole(x): i64 {
+    if (bayan_json_v_is_uint(x) == true) { return 1; }
+    return bayan_json_v_is_int(x) == true && bayan_json_v_int(x) >= 0;
+}
+# Copies the text at `key` to `out`. With `none` it may be null, or not there at all, and `out` is 0 then: so serde
+# reads what is optional.
+fn _kiran_net_text_at(d: *KiranDoc, v, key: cstring, none, out: *i64): Result {
+    if (none == 1 && bayan_json_v_obj_count_by_cstr(v, key) == 0) { return Ok(0); }
+    var x = _kiran_net_value(d, v, key)?;
+    if (none == 1 && bayan_json_v_is_null(x) == true) { return Ok(0); }
+    if (bayan_json_v_is_str(x) == false) { return _kiran_doc_wrong(d, key, "a text"); }
+    out[0] = _kiran_text_copy(bayan_json_v_str(x));
+    if (out[0] == 0) { return _kiran_fail_memory(d.err); }
+    return Ok(1);
+}
+# Reads the list of `many` numbers at `key` as f32s to p, each rounded once.
+fn _kiran_net_floats(d: *KiranDoc, v, key: cstring, p, many): Result {
+    var x = _kiran_net_value(d, v, key)?;
+    var out: *f32 = _kiran_floats_at(p, 0);
+    if (bayan_json_v_is_arr(x) == false || bayan_json_v_arr_len(x) != many) {
+        if (many == 3) { return _kiran_doc_wrong(d, key, "a list of 3 numbers"); }
+        return _kiran_doc_wrong(d, key, "a list of 4 numbers");
+    }
+    for (var i = 0; i < many; i += 1) {
+        var one = bayan_json_v_arr_get(x, i);
+        var n = bayan_json_v_num_len(one);
+        if (n == 0) { return _kiran_doc_wrong(d, key, "a list of numbers"); }
+        out[i] = f32_parse_n(d.text + bayan_json_v_num_pos(one), n);
+    }
+    return Ok(0);
+}
+# Fails if v, which is at `key`, or an entry of the list that is read for 0, is no table.
+fn _kiran_net_table(d: *KiranDoc, v, key: cstring): Result {
+    if (bayan_json_v_is_obj(v) == true) { return Ok(0); }
+    return _kiran_doc_wrong(d, key, "a table");
+}
+# Reads the list of states at `key`. What it has read is in `list` and `count`, also when it fails.
+fn _kiran_net_states(d: *KiranDoc, v, key: cstring, list: *i64, count: *i64): Result {
+    var x = _kiran_net_value(d, v, key)?;
+    if (bayan_json_v_is_arr(x) == false) { return _kiran_doc_wrong(d, key, "a list"); }
+    var many = bayan_json_v_arr_len(x);
+    if (many > _KIRAN_NET_STATES) { return _kiran_doc_wrong(d, key, "10000 long at the most"); }
+    if (many == 0) { return Ok(0); }
+    var p = fl_alloc(many * sizeof(KiranEntityState));
+    if (p == 0) { return _kiran_fail_memory(d.err); }
+    memset(p, 0, many * sizeof(KiranEntityState));
+    list[0] = p;
+    count[0] = many;
+    d.list = key;
+    for (d.at = 0; d.at < many; d.at = d.at + 1) {
+        var one = bayan_json_v_arr_get(x, d.at);
+        var at = p + d.at * sizeof(KiranEntityState);
+        _kiran_net_table(d, one, 0)?;
+        var s: *KiranEntityState = _kiran_as<KiranEntityState>(at);
+        s.entity_id = _kiran_net_whole(d, one, "entity_id")?;
+        _kiran_net_floats(d, one, "position", at + offsetof(KiranEntityState, position), 3)?;
+        _kiran_net_floats(d, one, "rotation", at + offsetof(KiranEntityState, rotation), 4)?;
+        _kiran_net_text_at(d, one, "owner", 1, at + offsetof(KiranEntityState, owner))?;
+    }
+    d.list = 0;
+    return Ok(0);
+}
+# Reads the ids at `removed`.
+fn _kiran_net_gone(d: *KiranDoc, v, out: *KiranStateDelta): Result {
+    var x = _kiran_net_value(d, v, "removed")?;
+    if (bayan_json_v_is_arr(x) == false) { return _kiran_doc_wrong(d, "removed", "a list"); }
+    var many = bayan_json_v_arr_len(x);
+    if (many > _KIRAN_NET_STATES) { return _kiran_doc_wrong(d, "removed", "10000 long at the most"); }
+    if (many == 0) { return Ok(0); }
+    out.gone = fl_alloc(many * 8);
+    if (out.gone == 0) { return _kiran_fail_memory(d.err); }
+    out.gone_count = many;
+    for (var i = 0; i < many; i += 1) {
+        var one = bayan_json_v_arr_get(x, i);
+        if (_kiran_net_is_whole(one) == 0) { return _kiran_doc_wrong(d, "removed", "a list of entities"); }
+        out.gone[i] = bayan_json_v_uint(one);
+    }
+    return Ok(0);
+}
+# Reads what a message of this kind has into p, which is all 0. What it has read is there also when it fails.
+fn _kiran_net_read_body(d: *KiranDoc, v, kind, p): Result {
+    _kiran_net_table(d, v, "what is in a message")?;
+    match kind {
+        KIRAN_NET_SNAPSHOT => {
+            var s: *KiranStateSnapshot = _kiran_as<KiranStateSnapshot>(p);
+            s.tick = _kiran_net_whole(d, v, "tick")?;
+            return _kiran_net_states(d, v, "entities", p + offsetof(KiranStateSnapshot, entities),
+              p + offsetof(KiranStateSnapshot, count));
+        }
+        KIRAN_NET_DELTA => {
+            var c: *KiranStateDelta = _kiran_as<KiranStateDelta>(p);
+            c.base_tick = _kiran_net_whole(d, v, "base_tick")?;
+            c.tick = _kiran_net_whole(d, v, "tick")?;
+            _kiran_net_states(d, v, "changes", p + offsetof(KiranStateDelta, entities),
+              p + offsetof(KiranStateDelta, count))?;
+            return _kiran_net_gone(d, v, c);
+        }
+        KIRAN_NET_INPUT => {
+            var i: *KiranInputMessage = _kiran_as<KiranInputMessage>(p);
+            _kiran_net_text_at(d, v, "node_id", 0, p + offsetof(KiranInputMessage, node_id))?;
+            i.tick = _kiran_net_whole(d, v, "tick")?;
+            return _kiran_net_text_at(d, v, "payload", 0, p + offsetof(KiranInputMessage, payload));
+        }
+        KIRAN_NET_EVENT => {
+            var e: *KiranNetEvent = _kiran_as<KiranNetEvent>(p);
+            _kiran_net_text_at(d, v, "node_id", 0, p + offsetof(KiranNetEvent, node_id))?;
+            _kiran_net_text_at(d, v, "topic", 0, p + offsetof(KiranNetEvent, topic))?;
+            e.entity_id = KIRAN_ENTITY_NONE;
+            var whom = _kiran_net_value(d, v, "entity_id")?;
+            if (bayan_json_v_is_null(whom) == false) { e.entity_id = _kiran_net_whole(d, v, "entity_id")?; }
+            return _kiran_net_text_at(d, v, "payload", 0, p + offsetof(KiranNetEvent, payload));
+        }
+        _ => { }
+    }
+    return _kiran_net_text_at(d, v, "node_id", 0, p + offsetof(KiranNetWho, node_id));
+}
+# Reads the message v.
+fn _kiran_net_read(d: *KiranDoc, v, m: *KiranNetMessage): Result {
+    memset(m, 0, sizeof(KiranNetMessage));
+    m.kind = KIRAN_NET_JOIN;
+    if (bayan_json_v_obj_len(v) != 1) { return _kiran_doc_wrong(d, "this", "a table with one message"); }
+    var name: Str = bayan_json_v_obj_key(v, 0);
+    var n = 1;
+    for (var kind = 0; n > 0; kind += 1) {
+        var p = 0;
+        p, n = _kiran_doc_word(_KIRAN_NET_NAMES, kind);
+        if (n == 0 || n != str_len(name) || memeq(p, str_data(name), n) == 0) { continue; }
+        m.kind = kind;
+        return _kiran_net_read_body(d, bayan_json_v_obj_val(v, 0), kind, _kiran_net_body(m));
+    }
+    return _kiran_fail_about(d.err, KIRAN_ERR_OTHER, "there is no such message: ", str_data(name), str_len(name));
+}
+
+# Whether a text has no more than so many values, by the commas and brackets outside of its texts. Reading a value takes
+# some hundred times as long as looking at a byte.
+#must_use
+fn _kiran_net_is_short(text: Str, most): i64 {
+    var p = str_data(text);
+    var n = str_len(text);
+    var said = 0;
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(p + i);
+        if (c == 34) { said = said ^ 1; } elif (said == 1) { i = i + (c == 92); }
+        elif (c == 44 || c == 91 || c == 123) {
+            most = most - 1;
+            if (most < 0) { return 0; }
+        }
+    }
+    return 1;
+}
+# Opens a JSON text for a message, in the memory of `al`: `Ok` with bayan's value. Keys that stand twice are kept: one
+# that the message has is refused then, and any other passed over, as serde does.
+fn _kiran_net_open(d: *KiranDoc, text: Str, al, err: *KiranError): Result {
+    if (_kiran_net_is_short(text, _KIRAN_NET_VALUES) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "there is far too much in it for a message");
+    }
+    d.text = str_data(text);
+    d.err = err;
+    d.list = 0;
+    d.at = 0;
+    var state: u8[64];                                     # bayan_json_parse_state_size() is 48
+    var v = bayan_json_v_parse_opts_a(al, &state, str_data(text), str_len(text), JSON_OPT_KEEP_DUPLICATES,
+      _KIRAN_NET_DEEP);
+    if (v != 0) { return Ok(v); }
+    var why: cstring = bayan_json_state_error(&state);
+    return _kiran_fail_about(err, KIRAN_ERR_OTHER, "this is no JSON: ", why, strlen(why));
+}
+
+# Makes `m` the message that a JSON text says. `Err` with what is wrong, or without memory; then `m` has nothing that
+# has to be given back. What is too much or too long for a message is refused later, by kiran_net_receive.
+fn kiran_net_message_from_json(m: *KiranNetMessage, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var d: KiranDoc;
+    var t, v = _kiran_net_open(&d, text, al, err);
+    if (t == Ok) {
+        t, v = _kiran_net_read(&d, v, m);
+        if (t == Err) { kiran_net_message_drop(m); }
+    }
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+# The same for what such a message has by itself: a snapshot, a delta or an input, by its kind, into `body`.
+fn kiran_net_body_from_json(kind, body, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var m: KiranNetMessage;
+    memset(&m, 0, sizeof(KiranNetMessage));
+    m.kind = kind;
+    var d: KiranDoc;
+    var t, v = _kiran_net_open(&d, text, al, err);
+    if (t == Ok) { t, v = _kiran_net_read_body(&d, v, kind, _kiran_net_body(&m)); }
+    arena_free(allocator_state(al));
+    if (t == Err) {
+        kiran_net_message_drop(&m);
+        return Err(v);
+    }
+    memcpy(body, _kiran_net_body(&m), _kiran_net_size(kind));
+    return Ok(0);
+}
+
+# ── whose something is ────────────────────
+
+# Whose an entity is as JSON: the name.
+# rust src/net.rs: NetOwner::json
+fn kiran_net_owner_to_json(o: *KiranNetOwner, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    return _kiran_net_text(al, sb, str_builder_add_json_str_a(al, sb, o.node_id), err);
+}
+# And back.
+fn kiran_net_owner_from_json(o: *KiranNetOwner, text: Str, err: *KiranError): Result {
+    var al = arena_allocator_growable(1024);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var d: KiranDoc;
+    var t, v = _kiran_net_open(&d, text, al, err);
+    if (t == Ok) {
+        if (bayan_json_v_is_str(v) == false) { t, v = _kiran_fail(err, KIRAN_ERR_OTHER, "an owner has to be a text"); }
+        elif (kiran_net_owner_init(o, bayan_json_v_str(v)) == 0) { t, v = _kiran_fail_memory(err); }
+    }
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# ── components ────────────────────
+
+# A component of an entity as JSON, for the payload of an event. `write` is a function `fn(value: *T, al, err:
+# *KiranError): Result` such as kiran_sound_to_json, or one of the game's own, see above. `Ok` with a Str in the
+# memory of `al`, or with 0 when the entity has no such component; `Err` for what `write` fails with.
+# rust src/net.rs: serialize_component
+fn kiran_net_component_to_json<T: KiranComponent>(w: *KiranWorld, entity, write, al, err: *KiranError): Result {
+    var value: *T = kiran_get<T>(w, entity);
+    if (value == 0) { return Ok(0); }
+    var t, text = callptr(write, value, al, err);
+    if (t == Err) { return Err(text); }
+    return Ok(text);
+}
+# Gives an entity the component that a JSON text says. `read` is a function `fn(value: *T, text: Str, err:
+# *KiranError): Result` such as kiran_sound_from_json. `Err` for what `read` fails with, for an entity that isn't
+# there, or without memory; then the entity has what it had.
+# rust src/net.rs: apply_replicated_component
+fn kiran_net_component_from_json<T: KiranComponent>(w: *KiranWorld, entity, read, text: Str,
+  err: *KiranError): Result {
+    _kiran_entities_need(_kiran_world_entities(w), entity, err)?;
+    var value: T;
+    var t, v = callptr(read, &value, text, err);
+    if (t == Err) { return Err(v); }
+    t, v = kiran_set(w, entity, &value, err);
+    if (t == Ok) { return Ok(v); }
+    var drop = value.component_drop();
+    if (drop != 0) { callptr(drop, &value); }
+    return Err(v);
+}
+
+# A value as JSON by the writer that the compiler has generated, `T_to_json_a`: `Ok` with a Str in the memory of `al`.
+fn kiran_net_json_write(value, write, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    return _kiran_net_text(al, sb, callptr(write, al, value, sb), err);
+}
+# Reads a value by the reader that the compiler has generated, `T_from_json_str`, but strictly: what it has read is
+# written again, by `T_to_json_a`, and has to say the same. So a field that is missing, stands twice, is of another
+# kind or too large for what it goes into is refused, wherever it is. More than the type has is passed over. `Err`
+# with nothing in `value`.
+#
+# Texts in the value are not in memory of fl_allocator(), and are never given back: for a type that owns texts, write
+# a reader that copies them. UPSTREAM(L58) — the generated reader has no way to say where its memory comes from, so
+# what it takes, about as much as the value, is given back only as long as the program has started no thread.
+fn kiran_net_json_read<T>(value: *T, text: Str, read, write, err: *KiranError): Result {
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_net_json_read(value, sizeof(T), text, read, write, al, err);
+    arena_free(allocator_state(al));
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+# See kiran_net_json_read. `al` is an arena.
+fn _kiran_net_json_read(value, size, text: Str, read, write, al, err: *KiranError): Result {
+    var d: KiranDoc;
+    var said = _kiran_net_open(&d, text, al, err)?;
+    var ended = _kiran_text_copy(text);                    # the reader wants a 0 behind it
+    if (ended == 0) { return _kiran_fail_memory(err); }
+    var own = callptr(read, _kiran_text_c(ended));
+    _kiran_text_free(ended);
+    if (own == 0) { return _kiran_fail(err, KIRAN_ERR_OTHER, "this is not what it should be, or there is no memory"); }
+    var again: Str = _kiran_as<Str>(kiran_net_json_write(own, write, al, err)?);
+    var now: KiranDoc;
+    var meant = _kiran_net_open(&now, again, al, err)?;
+    _kiran_net_same_at(&d, "this", said, meant)?;
+    memcpy(value, own, size);
+    return Ok(0);
+}
+# Fails unless the document says at `key` all that is in `meant`.
+fn _kiran_net_same_at(d: *KiranDoc, key: cstring, said, meant): Result {
+    match bayan_json_v_tag(meant) {
+        JTAG_OBJ => {
+            _kiran_net_table(d, said, key)?;
+            for (var i = 0; i < bayan_json_v_obj_len(meant); i += 1) {
+                var name: cstring = _kiran_text_c(bayan_json_v_obj_key(meant, i));
+                _kiran_net_same_at(d, name, _kiran_net_value(d, said, name)?, bayan_json_v_obj_val(meant, i))?;
+            }
+            return Ok(0);
+        }
+        JTAG_ARR => {
+            if (bayan_json_v_is_arr(said) == false || bayan_json_v_arr_len(said) != bayan_json_v_arr_len(meant)) {
+                return _kiran_doc_wrong(d, key, "a list, as long as it should be");
+            }
+            for (var i = 0; i < bayan_json_v_arr_len(meant); i += 1) {
+                _kiran_net_same_at(d, key, bayan_json_v_arr_get(said, i), bayan_json_v_arr_get(meant, i))?;
+            }
+            return Ok(0);
+        }
+        JTAG_STR => {
+            if (bayan_json_v_is_str(said) == false) { return _kiran_doc_wrong(d, key, "a text"); }
+            if (str_eq(bayan_json_v_str(said), bayan_json_v_str(meant)) == 0) {
+                return _kiran_doc_wrong(d, key, "a word that there is");
+            }
+            return Ok(0);
+        }
+        JTAG_FLOAT => {
+            if (bayan_json_v_num_len(said) == 0) { return _kiran_doc_wrong(d, key, "a number"); }
+            return Ok(0);
+        }
+        JTAG_BOOL => {
+            if (bayan_json_v_is_bool(said) == false) { return _kiran_doc_wrong(d, key, "true or false"); }
+            return Ok(0);
+        }
+        JTAG_NULL => {
+            if (bayan_json_v_is_null(said) == false) { return _kiran_doc_wrong(d, key, "null, or be a number that has an end"); }
+            return Ok(0);
+        }
+        _ => { }
+    }
+    var whole = bayan_json_v_tag(said) == bayan_json_v_tag(meant);
+    if (whole == 1) { whole = load64(said + 8) == load64(meant + 8); }     # the number itself, an int's or a uint's
+    if (whole == 0) { return _kiran_doc_wrong(d, key, "a whole number, and not too large"); }
+    return Ok(0);
+}

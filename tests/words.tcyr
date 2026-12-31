@@ -195,6 +195,21 @@ fn test_looks() {
         "entity 'A': grading.contrast has to be 0 or more: -1.0") == 1, "a contrast below none");
 }
 
+# Who other machines see.
+fn test_shared() {
+    test_group("shared");
+    var all = "name = \"S\"\n\n[[prefabs]]\nname = \"Crate\"\nshared = true\n[prefabs.model]\nshape = \"box\"\n\n"
+        + "[[entities]]\nname = \"Door\"\nfilters = [\"invert\"]\nshared = true\n[entities.model]\nshape = \"box\"\n\n"
+        + "[[entities]]\nname = \"Mine\"\nprefab = \"Crate\"\nshared = false\n";
+    assert(both(all) == 1, "in both kinds of files, for a prefab as well, and before all tables");
+    assert(mistakes(all, "") == 0, "no mistakes");
+    var s: *KiranSceneDef = load(all, TOML);
+    assert(word(s, 0, KIRAN_SCENE_SHARED).numbers[0] == 1.0, "the door is");
+    assert(word(s, 1, KIRAN_SCENE_SHARED).numbers[0] == 0.0, "and this crate isn't, although its prefab is");
+    kiran_scene_free(s);
+    assert(fails(entity("shared = 1\n"), TOML, "line 4: shared has to be true or false") == 1, "a number");
+}
+
 # What prefabs say of what is seen.
 fn test_prefabs() {
     test_group("prefabs with a model");
@@ -439,6 +454,7 @@ fn main() {
     test_wrong();
     test_check();
     test_seen();
+    test_shared();
     test_prefabs();
     test_looks();
     test_lights();

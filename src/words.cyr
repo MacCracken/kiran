@@ -1,6 +1,7 @@
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
-# machines, voices, films, and what is seen: a model, a picture, a light, a camera, how its picture looks, and
-# filters. Each is a table with a few texts and numbers, but for the filters, which are a list.
+# machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
+# and whether other machines see it. Each is a table with a few texts and numbers, but for the filters, which are a
+# list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -34,19 +35,21 @@ enum KiranScenePart {
     # Its `grading`, of what its camera sees, and its `filters`, for its picture or that of its material.
     KIRAN_SCENE_GRADING = 13;
     KIRAN_SCENE_FILTERS = 14;
+    # Whether it is `shared` with the other machines of a game.
+    KIRAN_SCENE_SHARED = 15;
 }
 
-const _KIRAN_SCENE_PARTS = 15;
+const _KIRAN_SCENE_PARTS = 16;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 13;
+const _KIRAN_SCENE_WORDS = 14;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
 # those of all keys, one after the other; what the file doesn't give is 0.
 #
 # For `filters` the first text has a KiranFilterSaid for each, byte by byte, and the second the name of one that there
-# isn't, or 0.
+# isn't, or 0. For `shared` the first number is 1 or 0.
 struct KiranWordDef { has; texts: i64[3]; numbers: f32[8]; }
 
 # An address as such a record.
@@ -71,6 +74,7 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_FILM => { return "film"; }
         KIRAN_SCENE_GRADING => { return "grading"; }
         KIRAN_SCENE_FILTERS => { return "filters"; }
+        KIRAN_SCENE_SHARED => { return "shared"; }
         _ => { }
     }
     return "machine";
@@ -98,6 +102,7 @@ fn _kiran_word_keys(part): cstring {
             return "exposure=1 hue_shift=1 saturation=1+ vibrance=1 brightness=1 contrast=1+ vignette=1+";
         }
         KIRAN_SCENE_FILTERS => { return ""; }
+        KIRAN_SCENE_SHARED => { return ""; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -369,6 +374,7 @@ fn _kiran_word_same(a: *KiranWordDef, b: *KiranWordDef): i64 {
 # Reads the table of this part of an entity, if the file has it. Returns 1, 0, or -1 with the error in `c`.
 fn _kiran_word_read(c: *KiranTable, part, out: *i64): i64 {
     if (part == KIRAN_SCENE_FILTERS) { return _kiran_filters_read(c, out); }
+    if (part == KIRAN_SCENE_SHARED) { return _kiran_shared_read(c, out); }
     var name: cstring = _kiran_word_name(part);
     var got = _kiran_table_into(c, name, name);
     if (got <= 0) { return got; }
@@ -427,6 +433,27 @@ fn _kiran_word_put(w: *KiranWriter, part, m: *KiranWordDef): i64 {
         p = _kiran_word_key(p, &k);
     }
     return 0;
+}
+
+# Whether this part is a table: those that aren't are one line each, which has to come before all tables.
+#must_use
+fn _kiran_word_is_table(part): i64 { return part != KIRAN_SCENE_FILTERS && part != KIRAN_SCENE_SHARED; }
+# Adds one that isn't.
+fn _kiran_word_put_line(w: *KiranWriter, part, m: *KiranWordDef): i64 {
+    if (part == KIRAN_SCENE_SHARED) { return _kiran_put_flag(w, _kiran_word_name(part), m.numbers[0] != 0.0); }
+    return _kiran_filters_put(w, m);
+}
+# Reads whether an entity is `shared`. Returns as _kiran_word_read does.
+fn _kiran_shared_read(c: *KiranTable, out: *i64): i64 {
+    var yes = 0;
+    var got = _kiran_table_flag(c, "shared", &yes);
+    if (got <= 0) { return got; }
+    var m: *KiranWordDef = _kiran_word_def(_kiran_zeros(c.al, sizeof(KiranWordDef)));
+    if (m == 0) { return _kiran_table_fail_memory(c); }
+    m.numbers[0] = f32_from(f64_from(yes));
+    m.has = 1;
+    out[0] = m;
+    return 1;
 }
 
 # ── filters ────────────────────
@@ -528,7 +555,7 @@ fn _kiran_filters_read(c: *KiranTable, out: *i64): i64 {
     out[0] = m;
     return 1;
 }
-# Adds them as a line. This word is no table, so it has to come before all that are.
+# Adds them as a line.
 fn _kiran_filters_put(w: *KiranWriter, m: *KiranWordDef): i64 {
     _kiran_put_key(w, "filters");
     _kiran_put(w, "[");

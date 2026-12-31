@@ -1,0 +1,147 @@
+# texts.fcyr — messages as JSON with random damage. Each is refused as a whole, or read; and what is read is written,
+# and reads again, as the same message. No memory is lost, also when there is none for a moment.
+
+const ROUNDS = 12000;
+
+var state = 88172645463325252;
+var err = 0;                                               # a KiranError
+var taken = 0;
+var refused = 0;
+var other = 0;                                             # those that came back as another one
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A value, mostly one that fits a number.
+fn value(sb): i64 {
+    match below(9) {
+        0 => { return str_builder_add_cstr(sb, "null"); }
+        1 => { return str_builder_add_cstr(sb, "\"\\u0000a\""); }
+        2 => { return str_builder_add_cstr(sb, "18446744073709551615"); }
+        3 => { return str_builder_add_cstr(sb, "-1"); }
+        4 => { return str_builder_add_cstr(sb, "1e39"); }
+        5 => { return str_builder_add_cstr(sb, "0.1000000014901161193847656250001"); }
+        _ => { }
+    }
+    return str_builder_add_int(sb, below(1000));
+}
+# A key and `many` numbers as a list, or something else once in a while.
+fn numbers(sb, key: cstring, many): i64 {
+    if (below(40) == 0) { return 0; }
+    str_builder_add_cstr(sb, key);
+    str_builder_add_cstr(sb, "[");
+    if (below(40) == 0) { many = many + 1; }
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, ","); }
+        if (below(12) == 0) { value(sb); } else { str_builder_add_int(sb, below(100)); }
+    }
+    return str_builder_add_cstr(sb, "]");
+}
+# A list of entities.
+fn entities(sb): i64 {
+    str_builder_add_cstr(sb, "[");
+    var many = below(4);
+    for (var i = 0; i < many; i += 1) {
+        if (i > 0) { str_builder_add_cstr(sb, ","); }
+        str_builder_add_cstr(sb, "{\"entity_id\":");
+        if (below(15) == 0) { value(sb); } else { str_builder_add_int(sb, below(100)); }
+        numbers(sb, ",\"position\":", 3);
+        numbers(sb, ",\"rotation\":", 4);
+        if (below(3) > 0) { str_builder_add_cstr(sb, ",\"owner\":\"anna\""); }
+        str_builder_add_cstr(sb, "}");
+    }
+    return str_builder_add_cstr(sb, "]");
+}
+# A message that is mostly right.
+fn message(sb): i64 {
+    match below(5) {
+        0 => {
+            str_builder_add_cstr(sb, "{\"StateSnapshot\":{\"tick\":");
+            value(sb);
+            str_builder_add_cstr(sb, ",\"entities\":");
+            entities(sb);
+        }
+        1 => {
+            str_builder_add_cstr(sb, "{\"StateDelta\":{\"base_tick\":1,\"tick\":2,\"changes\":");
+            entities(sb);
+            numbers(sb, ",\"removed\":", below(4));
+        }
+        2 => {
+            str_builder_add_cstr(sb, "{\"InputReplication\":{\"node_id\":\"a\",\"payload\":\"{\\\"x\\\":1}\"");
+            str_builder_add_cstr(sb, ",\"tick\":");
+            value(sb);
+        }
+        3 => { str_builder_add_cstr(sb, "{\"PlayerJoin\":{\"node_id\":\"主\",\"more\":{\"a\":[1,2]}"); }
+        _ => {
+            str_builder_add_cstr(sb, "{\"Event\":{\"node_id\":\"a\",\"topic\":\"t\",\"payload\":\"\",\"entity_id\":");
+            value(sb);
+        }
+    }
+    return str_builder_add_cstr(sb, "}}");
+}
+
+# Tries one.
+fn try(text: Str) {
+    var m: KiranNetMessage;
+    if (below(8) == 0) { fl_fail_after(below(12)); }
+    var t, v = kiran_net_message_from_json(&m, text, err);
+    fl_fail_after(-1);
+    if (t == Err) {
+        refused = refused + 1;
+        return 0;
+    }
+    taken = taken + 1;
+    var u, said = kiran_net_message_to_json(&m, default_alloc(), err);
+    kiran_net_message_drop(&m);
+    if (u == Err) { return 0; }
+    # A place without an end is written as null, which nobody takes.
+    var ends = str_contains_cstr(said, "[null") == 0 && str_contains_cstr(said, ",null") == 0;
+    t, v = kiran_net_message_from_json(&m, said, err);
+    if (t == Err) {
+        other = other + ends;
+        return 0;
+    }
+    var w, again = kiran_net_message_to_json(&m, default_alloc(), err);
+    other = other + (str_eq(said, again) == 0);
+    kiran_net_message_drop(&m);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    for (var i = 0; i < ROUNDS; i += 1) {
+        var sb = str_builder_new();
+        message(sb);
+        var whole: Str = str_builder_build(sb);
+        # The very bytes, with nothing behind them: a read past the end is seen.
+        var n = str_len(whole);
+        var block = fl_alloc(n);
+        memcpy(block, str_data(whole), n);
+        if (below(3) == 0) { store8(block + below(n), 32 + below(96)); }
+        if (below(6) == 0) { n = n - below(n); }
+        var cut = fl_alloc(n);
+        memcpy(cut, block, n);
+        fl_free(block);
+        var text = Str { cut, n };
+        try(&text);
+        fl_free(cut);
+        alloc_reset();
+        err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    }
+    assert(taken > ROUNDS / 5 && refused > ROUNDS / 5, "many are read, and many refused");
+    assert_eq(other, 0, "what is read comes back as it was");
+    assert_eq(fl_live_count(), before, "all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

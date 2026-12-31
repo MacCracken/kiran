@@ -1,0 +1,178 @@
+# wires.cyr — a network for the tests: it is in memory, has a clock of its own, and loses packets, brings them twice,
+# late or in another order, as it is told. With the same `seed` it does the same every time.
+
+# What is on the way: `count` packets of `room` at `at`. Of 100 packets `loses` are lost and `doubles` come twice. One
+# takes `delay` nanoseconds, and up to `swing` more. `cut` is 1 while nothing goes through at all. `bytes` is how many
+# were sent, and `most` how long the longest was.
+struct Net { now; at; count; room; seed; loses; doubles; delay; swing; cut; bytes; most; }
+struct Packet { to; from; due; len; bytes: u8[1504]; }
+# One machine's way into it.
+struct Plug { net: *Net; me; closed; }
+
+# Addresses as such.
+fn packet_at(p, i): *Packet { return p + i * sizeof(Packet); }
+# See packet_at.
+fn net_of(p): *Net { return p; }
+# See packet_at.
+fn plug_of(p): *Plug { return p; }
+
+# A number from 0 to n - 1.
+fn chance(net: *Net, n): i64 {
+    net.seed = net.seed * 6364136223846793005 + 1442695040888963407;
+    return (net.seed >> 33) % n;
+}
+# A network that takes `delay` ms and loses nothing.
+fn net_new(delay): *Net {
+    var net: *Net = net_of(fl_alloc(sizeof(Net)));
+    memset(net, 0, sizeof(Net));
+    net.now = 1000000000;
+    net.seed = 7;
+    net.delay = delay * 1000000;
+    return net;
+}
+# Makes it a bad one: loses so many of 100, doubles so many, and up to so many ms late.
+fn net_bad(net: *Net, loses, doubles, swing): i64 {
+    net.loses = loses;
+    net.doubles = doubles;
+    net.swing = swing * 1000000;
+    return 0;
+}
+# Gives it back.
+fn net_free(net: *Net): i64 {
+    if (net.at != 0) { fl_free(net.at); }
+    return fl_free(net);
+}
+# A machine's plug: `me` is the number that the others know it by.
+fn plug_new(net: *Net, me): *Plug {
+    var p: *Plug = plug_of(fl_alloc(sizeof(Plug)));
+    p.net = net;
+    p.me = me;
+    p.closed = 0;
+    return p;
+}
+# Puts a packet on its way.
+fn net_put(net: *Net, to, from, bytes, len): i64 {
+    if (net.count == net.room) {
+        var room = net.room * 2 + 64 * (net.room == 0);
+        var more = fl_alloc(room * sizeof(Packet));
+        if (more == 0) { return 0; }                       # lost, as on the way
+        memcpy(more, net.at, net.count * sizeof(Packet));
+        if (net.at != 0) { fl_free(net.at); }
+        net.at = more;
+        net.room = room;
+    }
+    var p: *Packet = packet_at(net.at, net.count);
+    net.count = net.count + 1;
+    p.to = to;
+    p.from = from;
+    p.due = net.now + net.delay;
+    if (net.swing > 0) { p.due = p.due + chance(net, net.swing); }
+    p.len = len;
+    var at = p;
+    memcpy(at + offsetof(Packet, bytes), bytes, len);
+    return 1;
+}
+
+impl KiranWire for Plug {
+    # The network's clock.
+    fn wire_now(self): i64 { return self.net.now; }
+    # Sends, if it has luck.
+    fn wire_send(self, whom, p, n): i64 {
+        var net: *Net = self.net;
+        net.bytes = net.bytes + n;
+        if (n > net.most) { net.most = n; }
+        if (net.cut == 1 || chance(net, 100) < net.loses) { return n; }
+        net_put(net, whom, self.me, p, n);
+        if (chance(net, 100) < net.doubles) { net_put(net, whom, self.me, p, n); }
+        return n;
+    }
+    # Takes the first one whose time has come.
+    fn wire_receive(self, p, room, whom: *i64): i64 {
+        var net: *Net = self.net;
+        for (var i = 0; i < net.count; i += 1) {
+            var one: *Packet = packet_at(net.at, i);
+            if (one.to != self.me || one.due > net.now) { continue; }
+            var len = one.len;
+            var at = one;
+            memcpy(p, at + offsetof(Packet, bytes), len);
+            whom[0] = one.from;
+            net.count = net.count - 1;
+            memmove(at, at + sizeof(Packet), (net.count - i) * sizeof(Packet));
+            return len;
+        }
+        return -1;
+    }
+    # Pulled out.
+    fn wire_close(self): i64 { return fl_free(self); }
+}
+
+# ── machines ────────────────────
+
+var err = 0;                                               # a KiranError
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+
+# A world with a machine that listens as number 1, or connects with it as number `me`.
+fn machine(net: *Net, me, name: cstring): i64 {
+    var t, w = kiran_world_new(err);
+    var role = KIRAN_NET_CLIENT;
+    if (me == 1) { role = KIRAN_NET_SERVER; }
+    var v = 0;
+    if (name != 0) { t, v = kiran_net_start(w, str_from(name), role, err); }
+    if (me == 1) { t, v = kiran_net_listen_over(w, plug_new(net, me), err); }
+    else { t, v = kiran_net_connect_over(w, plug_new(net, me), 1, err); }
+    if (t == Err) { return 0; }
+    return w;
+}
+# A world's machine.
+fn state_of(w): *KiranNetState { return kiran_resource_mut<KiranNetState>(w); }
+# One step of the network, a sixtieth of a second, for up to four worlds; the server first. 0 for no world.
+fn step(net: *Net, a, b, c, d): i64 {
+    net.now = net.now + 16666667;
+    var right = 1;
+    var all: i64[4];
+    all[0] = a;
+    all[1] = b;
+    all[2] = c;
+    all[3] = d;
+    for (var i = 0; i < 4; i += 1) {
+        if (all[i] == 0) { continue; }
+        var t, v = kiran_net_step(all[i], 1.0 / 60.0, err);
+        right = right & (t == Ok);
+    }
+    return right;
+}
+# `many` steps.
+fn steps(net: *Net, a, b, c, d, many): i64 {
+    var right = 1;
+    for (var i = 0; i < many; i += 1) { right = right & step(net, a, b, c, d); }
+    return right;
+}
+# How many messages of a kind have come to a world, whose names or payloads are put behind each other, with a space
+# behind each, into `said`.
+var said: u8[4096];
+# See said.
+fn heard(w, kind): i64 {
+    var n: *KiranNetState = state_of(w);
+    var many = 0;
+    var t: KiranText;
+    _kiran_text_begin(&t, &said, 4096);
+    _kiran_text_cstr(&t, "");
+    var all = kiran_net_drain_inbox(n);
+    for (var i = 0; i < all; i += 1) {
+        var m: *KiranNetMessage = kiran_net_inbox(n, i);
+        if (m.kind != kind) { continue; }
+        many = many + 1;
+        var text = 0;
+        var who: *KiranNetWho = kiran_net_as_who(m);
+        var e: *KiranNetEvent = kiran_net_as_event(m);
+        var does: *KiranInputMessage = kiran_net_as_input(m);
+        if (who != 0) { text = who.node_id; }
+        if (e != 0) { text = e.payload; }
+        if (does != 0) { text = does.payload; }
+        if (text == 0) { continue; }
+        _kiran_text_bytes(&t, str_data(text), str_len(text));
+        _kiran_text_cstr(&t, " ");
+    }
+    return many;
+}

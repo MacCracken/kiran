@@ -757,6 +757,19 @@ def _(*a):
     return [alpha, int(alpha == 1)] + [p + (q - p) * alpha for p, q in zip(start, end)]
 
 
+@ref("net.turn", "the port: a turn on the way to another one, after each step", "8ff*", "4f")
+def _(*a):
+    """Mixed as places are, the shorter way round, and as long as 1. One that is there, or was the same, is as it was given."""
+    start, end = a[:4], a[4:8]
+    alpha = min(sum((max(s, Q(0)) for s in a[8:]), Q(0)), Q(1))
+    way = -1 if dot(start, end) < 0 else 1
+    mixed = [p * (1 - alpha) + way * q * alpha for p, q in zip(start, end)]
+    length = dot(mixed, mixed)
+    if alpha == 1 or start == end or length == 0:
+        return list(end)
+    return [x / sqrt(length) for x in mixed]
+
+
 @ref("net.contains", "InterestArea::contains", "7f", "i")
 def _(*a):
     center, radius, p = a[:3], a[3], a[4:]

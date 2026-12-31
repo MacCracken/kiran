@@ -268,7 +268,7 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-models` | `rendering` | the core, soorat's bundle `soorat-gltf`, sankoch-zlib and chitra; it needs no graphics card, and runs on every target |
 | `kiran-images` | `rendering` | `kiran-models`, and ranga; no graphics card, on every target |
 | `kiran-rendering` | `rendering` | `kiran-models`, behind soorat's bundle `soorat-gpu-gltf` in the place of the other, and mabda 4.5.4; on Linux, in a program that `scripts/graphics.sh` puts together |
-| `kiran-net` | `multiplayer` | majra's relay bundle, on every target (L7) |
+| `kiran-net` | `multiplayer` | the core, and majra's relay bundle; on every target |
 | `kiran-script` | `scripting` | kavach |
 | `kiran-ai` | `ai` | hoosh's client bundle |
 | `kiran-behavior` | `behavior` | bhava, bodh, mastishk, jantu |
@@ -409,7 +409,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* two programs keep one world in step over a lossy line, and a script can't get past its limits.
 
-- [ ] **9.1 Multiplayer.** The generated JSON reader takes a message with missing fields for one with zeros, and keeps its memory: both are to be settled here (ADR 011), the first with the maintainer. *C9, C11, C19, C21, C27, C28, C55, C57*
+- [x] **9.1 Several machines** (2026-12-30): `dist/kiran-net.cyr`, a connection over UDP that keeps what is shared in step: places, turns, who comes and who goes; what a player steers moves at once and is put right; messages that arrive once and in their order, read strictly; and all the parts of 1.1.0 for a game with a connection of its own ([ADR 022](../adr/022-several-machines.md), [guide](../guides/multiplayer.md)). `shared` in levels. *C9, C11, C19, C21, C27, C28, C55, C57, C98, C99, C100*
 - [ ] **9.2 Scripts**, in kavach's sandbox (D8).
 - [ ] **9.3 Requests to a language model**, through hoosh's client.
 
@@ -513,6 +513,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L55 | soorat | **Bones without memory**: where it works out a place without any error, and there is no memory for that, it crashes. Nobody outside can do anything about it | nothing, but for the moment in which memory runs out | done 2026-12-30 in 2.1.2 |
 | L56 | soorat | **Colour grading in its last step.** It has an exposure, and no brightness, contrast, saturation, vibrance, hue or dark corners. kiran shows the exposure, and says once that the others aren't shown | all of a level's `grading` on the screen | filed 2026-12-30 in soorat: `colour-grading-in-the-last-step` |
 | L57 | ranga | **Grey that stays grey.** Its filters cut off and don't round, so that a stronger or weaker saturation makes 13 to 22 of the 256 greys one level darker. And turning the hue takes two allocations for each pixel, and a blur of 16 pixels half a second for a million | nothing | filed 2026-12-30 in ranga: `grey-gets-darker` and `hue-and-blur-for-large-pictures` |
+| L58 | cyrius | **UDP on Windows, and JSON that says where its memory comes from.** `sys_recvfrom` answers -38 there, so nobody can say who has sent a packet; `src/net_wire.cyr` finds ws2_32's `recvfrom` the way in which the stdlib finds `sendto`. And `T_from_json_str` takes its memory from the heap for good, as soon as a thread was started: a component from another machine costs as much as it is large, each time | nothing | not filed: noted for the day on which the pin moves (the maintainer, 2026-12-30) |
+| L59 | majra | **A relay can't be given back**: there is no `relay_free`. Six blocks and about 1 kB stay for each. kiran makes one only when a game asks for it | nothing | filed 2026-12-30 in majra: `a-relay-can-t-be-given-back` |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

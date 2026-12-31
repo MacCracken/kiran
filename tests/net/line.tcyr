@@ -1,0 +1,388 @@
+# line.tcyr — kiran's own connection: who comes and goes, and messages that arrive over a line that loses some.
+
+include "tests/net/wires.cyr"
+
+# Says something to all, or to one.
+fn say(w, to: cstring, text: cstring): i64 {
+    var whom: Str = _kiran_as<Str>(0);
+    if (to != 0) { whom = str_from(to); }
+    var t, v = kiran_net_tell(state_of(w), whom, str_from("chat"), KIRAN_ENTITY_NONE, str_from(text), err);
+    return t == Ok;
+}
+
+# Somebody comes.
+fn test_join() {
+    test_group("somebody comes");
+    var net: *Net = net_new(20);
+    var s = machine(net, 1, 0);
+    var a = machine(net, 2, "anna");
+    assert(s != 0 && a != 0, "a server and a player");
+    assert_eq(kiran_net_status(state_of(s)), KIRAN_NET_LISTENS, "one listens");
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTS, "the other one connects");
+    assert_eq(steps(net, s, a, 0, 0, 3), 1, "a few steps");
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTS, "it takes its time");
+    steps(net, s, a, 0, 0, 8);
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTED, "then they are in");
+    assert_eq(heard(s, KIRAN_NET_JOIN), 1, "the server is told");
+    assert_streq(&said, "anna ", "who it is");
+    assert_eq(heard(a, KIRAN_NET_JOIN), 1, "and so are they");
+    assert_streq(&said, "anna ", "by the name that they have");
+    assert_streq(_kiran_text_c(kiran_net_peer(state_of(a), 0)), "server",
+      "the server is called so when nobody says otherwise");
+
+    # A second one with the same name, and one without any.
+    var b = machine(net, 3, "anna");
+    var c = machine(net, 4, 0);
+    steps(net, s, a, b, c, 20);
+    assert_streq(_kiran_text_c(state_of(b).node_id), "anna-2", "the second anna gets a number");
+    assert_streq(_kiran_text_c(state_of(c).node_id), "player", "one without a name is a player");
+    assert_eq(kiran_net_peer_count(state_of(s)), 3, "three are there");
+    assert_eq(heard(a, KIRAN_NET_JOIN), 2, "the first one is told of both");
+    assert_streq(&said, "anna-2 player ", "and who they are");
+    assert_eq(heard(b, KIRAN_NET_JOIN), 3, "the second one of all");
+    assert_eq(kiran_net_peer_count(state_of(b)), 3, "the server and two players");
+    assert(kiran_net_ping(state_of(s), str_from("anna")) > 39.0 && kiran_net_ping(state_of(s), str_from("anna")) < 75.0,
+      "there and back takes 40 ms and up to two steps");
+    assert(kiran_net_ping(state_of(s), str_from("otto")) == -1.0, "somebody who isn't there");
+    assert_eq(kiran_net_dismiss(state_of(s), str_from("otto")), 0, "nor can be sent away");
+
+    # One goes, and one is sent away.
+    kiran_net_close(c);
+    steps(net, s, a, b, c, 6);
+    assert_eq(kiran_net_status(state_of(c)), KIRAN_NET_OFF, "who has closed it has no connection");
+    assert_eq(kiran_net_peer_count(state_of(c)), 0, "and nobody else is there");
+    assert_eq(heard(a, KIRAN_NET_LEAVE), 1, "the others are told");
+    assert_streq(&said, "player ", "who has gone");
+    assert_eq(kiran_net_dismiss(state_of(s), str_from("anna-2")), 1, "one is sent away");
+    assert_eq(kiran_net_dismiss(state_of(a), str_from("server")), 0, "which only the server can");
+    steps(net, s, a, b, 0, 6);
+    assert_eq(kiran_net_status(state_of(b)), KIRAN_NET_ENDED, "their connection is over");
+    assert_eq(kiran_net_ended(state_of(b)), KIRAN_NET_END_DISMISSED, "and why");
+    assert_streq(kiran_net_reason(state_of(b)), "sent away", "in words");
+    assert_eq(heard(b, KIRAN_NET_LEAVE), 2, "they are told");
+    assert_streq(&said, "player anna-2 ", "that it is they who have to go");
+    assert(kiran_net_peer_count(state_of(s)) == 1 && kiran_net_peer_count(state_of(b)) == 0, "one is left");
+
+    # The line is cut.
+    net.cut = 1;
+    steps(net, s, a, 0, 0, 590);
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTED, "for 9 seconds they wait");
+    steps(net, s, a, 0, 0, 40);
+    assert_eq(kiran_net_ended(state_of(a)), KIRAN_NET_END_SILENT, "after 10 it is over");
+    assert_eq(kiran_net_peer_count(state_of(s)), 0, "for both");
+    net.cut = 0;
+
+    # And comes again, with the connection that they had, or before anybody listens.
+    var t, v = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+    steps(net, s, a, 0, 0, 12);
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTED, "they come again");
+    kiran_world_free(s);
+    steps(net, 0, a, 0, 0, 4);
+    assert_eq(kiran_net_ended(state_of(a)), KIRAN_NET_END_CLOSED, "the server goes");
+    t, v = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+    steps(net, 0, a, 0, 0, 100);
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTS, "nobody is there yet");
+    s = machine(net, 1, "home");
+    steps(net, s, a, 0, 0, 20);
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTED, "now somebody is");
+    kiran_net_close(a);
+    kiran_world_free(s);
+    t, v = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+    steps(net, 0, a, 0, 0, 610);
+    assert_eq(kiran_net_ended(state_of(a)), KIRAN_NET_END_SILENT, "after 10 seconds of asking it gives up");
+    kiran_world_free(a);
+    kiran_world_free(b);
+    kiran_world_free(c);
+    net_free(net);
+    return 0;
+}
+
+# No more than there can be.
+fn test_full() {
+    test_group("no more than there can be");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    kiran_net_set_most(state_of(s), 1);
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 10);
+    var b = machine(net, 3, "ben");
+    steps(net, s, a, b, 0, 10);
+    assert_eq(kiran_net_ended(state_of(b)), KIRAN_NET_END_FULL, "a second one can't come");
+    assert_streq(kiran_net_reason(state_of(b)), "there are as many players as there can be", "and why");
+    # The same player begins anew, before the server has noticed that they were gone.
+    var n: *KiranNetState = state_of(a);
+    n.role = KIRAN_NET_CLIENT;
+    var t, v = kiran_net_connect_over(b, plug_new(net, 2), 1, err);
+    steps(net, s, 0, b, 0, 12);
+    assert_eq(kiran_net_status(state_of(b)), KIRAN_NET_CONNECTED, "from the same place somebody new can");
+    assert_eq(heard(s, KIRAN_NET_LEAVE), 1, "the one who was there before is gone");
+    kiran_world_free(a);
+    kiran_world_free(b);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# Messages, once and in their order.
+fn test_messages(loses, doubles, swing) {
+    test_group("messages over a bad line");
+    var net: *Net = net_new(30);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    var b = machine(net, 3, "ben");
+    net_bad(net, loses, doubles, swing);
+    steps(net, s, a, b, 0, 90);
+    assert(kiran_net_status(state_of(a)) == KIRAN_NET_CONNECTED && kiran_net_status(state_of(b)) == KIRAN_NET_CONNECTED,
+      "both get in");
+    var to_server = 0;
+    var to_a = 0;
+    var to_b = 0;
+    var wrong = 0;
+    for (var i = 0; i < 900; i += 1) {
+        var number: u8[24];
+        var t: KiranText;
+        _kiran_text_begin(&t, &number, 24);
+        _kiran_text_int(&t, i);
+        if (i < 300) {
+            say(a, 0, &number);
+            say(s, 0, &number);
+            if (i % 3 == 0) { say(s, "ben", "only you"); }
+        }
+        step(net, s, a, b, 0);
+        # Who reads them one by one sees that none is missing, twice there or before its turn.
+        var all = kiran_net_drain_inbox(state_of(s));
+        for (var k = 0; k < all; k += 1) {
+            var e: *KiranNetEvent = kiran_net_as_event(kiran_net_inbox(state_of(s), k));
+            if (e == 0) { continue; }
+            wrong = wrong | (number_of(e.payload) != to_server);
+            wrong = wrong | (str_eq_cstr(kiran_net_inbox(state_of(s), k).who, "anna") == 0);
+            to_server = to_server + 1;
+        }
+        all = kiran_net_drain_inbox(state_of(a));
+        for (var k = 0; k < all; k += 1) {
+            var e: *KiranNetEvent = kiran_net_as_event(kiran_net_inbox(state_of(a), k));
+            if (e == 0) { continue; }
+            wrong = wrong | (number_of(e.payload) != to_a);
+            to_a = to_a + 1;
+        }
+        to_b = to_b + heard(b, KIRAN_NET_EVENT);
+    }
+    assert_eq(to_server, 300, "all that the player has said arrives");
+    assert_eq(to_a, 300, "and all that the server has");
+    assert_eq(wrong, 0, "once, and in its order");
+    assert_eq(to_b, 400, "what is for one only comes to that one");
+    kiran_world_free(a);
+    kiran_world_free(b);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# The number that a text is.
+fn number_of(s: Str): i64 {
+    var n = 0;
+    for (var i = 0; i < str_len(s); i += 1) { n = n * 10 + load8(str_data(s) + i) - 48; }
+    return n;
+}
+
+# A game that doesn't read what has come.
+fn test_unread() {
+    test_group("a game that doesn't read what has come");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 12);
+    for (var i = 0; i < 9000; i += 1) {
+        var number: u8[24];
+        var t: KiranText;
+        _kiran_text_begin(&t, &number, 24);
+        _kiran_text_int(&t, i);
+        say(a, 0, &number);
+        if (i % 100 == 99) { step(net, s, a, 0, 0); }
+    }
+    steps(net, s, a, 0, 0, 200);
+    var next = 0;
+    var most = 0;
+    for (var i = 0; i < 200; i += 1) {
+        var all = kiran_net_drain_inbox(state_of(s));
+        if (all > most) { most = all; }
+        for (var k = 0; k < all; k += 1) {
+            var e: *KiranNetEvent = kiran_net_as_event(kiran_net_inbox(state_of(s), k));
+            if (e != 0) { next = next + (number_of(e.payload) == next); }
+        }
+        step(net, s, a, 0, 0);
+    }
+    assert_eq(most, 4096, "4096 messages wait for it");
+    assert_eq(next, 9000, "the others wait on the way, and none is lost");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# A long message.
+fn test_long() {
+    test_group("a long message");
+    var net: *Net = net_new(10);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    net_bad(net, 10, 5, 5);
+    steps(net, s, a, 0, 0, 60);
+    var long = fl_alloc(1048576);
+    for (var i = 0; i < 1048576; i += 1) { store8(long + i, (i * 7 + (i >> 9)) % 31 + 1); }         # each becomes six
+    var text = Str { long, 1048576 };
+    var t, v = kiran_net_input(state_of(a), &text, err);
+    assert_eq(t, Ok, "1 MB of what JSON writes longest");
+    var got = 0;
+    for (var i = 0; i < 1800 && got == 0; i += 1) {
+        step(net, s, a, 0, 0);
+        var all = kiran_net_drain_inbox(state_of(s));
+        for (var k = 0; k < all; k += 1) {
+            var m: *KiranInputMessage = kiran_net_as_input(kiran_net_inbox(state_of(s), k));
+            if (m != 0) { got = str_len(m.payload) == 1048576 && memeq(str_data(m.payload), long, 1048576) == 1; }
+        }
+    }
+    assert_eq(got, 1, "arrives as it was");
+    assert(net.most <= 1200, "in packets of 1200 bytes at the most");
+    fl_free(long);
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# Somebody who takes less than is sent.
+fn test_slow() {
+    test_group("somebody who takes less than is sent");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 12);
+    var long = fl_alloc(1048576);
+    memset(long, 120, 1048576);
+    var text = Str { long, 1048576 };
+    net.cut = 1;
+    for (var i = 0; i < 31; i += 1) {
+        var t, v = kiran_net_tell(state_of(s), _kiran_as<Str>(0), str_from("t"), KIRAN_ENTITY_NONE, &text, err);
+        step(net, s, 0, 0, 0);
+    }
+    assert_eq(kiran_net_peer_count(state_of(s)), 1, "31 MB can wait for them");
+    var t, v = kiran_net_tell(state_of(s), _kiran_as<Str>(0), str_from("t"), KIRAN_ENTITY_NONE, &text, err);
+    step(net, s, 0, 0, 0);
+    assert_eq(kiran_net_peer_count(state_of(s)), 0, "with one more they are let go");
+    fl_free(long);
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# Without memory there is no connection, or one that works.
+fn test_no_memory() {
+    test_group("without memory");
+    var before = fl_live_count();
+    var got = 0;
+    for (var tries = 0; got == 0 && tries < 200; tries += 1) {
+        var net: *Net = net_new(1);
+        var t, w = kiran_world_new(err);
+        var plug: *Plug = plug_new(net, 1);
+        fl_fail_after(tries);
+        var u, v = kiran_net_listen_over(w, plug, err);
+        fl_fail_after(-1);
+        if (u == Ok) { got = tries; }
+        kiran_world_free(w);
+        net_free(net);
+        if (fl_live_count() != before) { got = -1; }
+    }
+    assert(got > 8, "listening takes a few pieces, and gives all of them back when one is missing");
+    got = 0;
+    for (var tries = 0; tries < 60; tries += 1) {
+        var net: *Net = net_new(1);
+        var s = machine(net, 1, "home");
+        var a = machine(net, 2, "anna");
+        fl_fail_after(tries);
+        steps(net, s, a, 0, 0, 3);
+        fl_fail_after(-1);
+        steps(net, s, a, 0, 0, 60);
+        # What was missing at first is asked for again.
+        got = got + (kiran_net_status(state_of(a)) == KIRAN_NET_CONNECTED && kiran_net_peer_count(state_of(s)) == 1);
+        kiran_world_free(a);
+        kiran_world_free(s);
+        net_free(net);
+    }
+    assert(got > 40, "somebody who comes at the wrong moment mostly gets in a moment later");
+    assert_eq(fl_live_count(), before, "and nothing is left behind");
+    return 0;
+}
+
+# What nobody may say.
+fn test_said() {
+    test_group("what nobody may say");
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 12);
+    heard(s, KIRAN_NET_EVENT);
+    var m: KiranNetMessage;
+    var lie = str_from("I am the server");
+    if (kiran_net_message_event(&m, str_from("home"), str_from("chat"), KIRAN_ENTITY_NONE, lie) == 1) {
+        kiran_net_send(state_of(a), &m);
+    }
+    if (kiran_net_message_who(&m, KIRAN_NET_LEAVE, str_from("home")) == 1) { kiran_net_send(state_of(a), &m); }
+    var none: KiranStateSnapshot;
+    memset(&none, 0, sizeof(KiranStateSnapshot));
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &none);
+    kiran_net_send(state_of(a), &m);
+    say(a, 0, "hello");
+    steps(net, s, a, 0, 0, 12);
+    assert_eq(kiran_net_drain_inbox(state_of(s)), 1, "only what is one's own to say comes");
+    var e: *KiranNetEvent = kiran_net_as_event(kiran_net_inbox(state_of(s), 0));
+    assert_streq(_kiran_text_c(e.payload), "hello", "the greeting");
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTED, "and nobody is thrown out for it");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# The clock of the server.
+fn test_clock() {
+    test_group("the server's clock");
+    var net: *Net = net_new(20);
+    var far: *Net = net_new(20);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 300);
+    var off: f64 = kiran_net_time(state_of(a)) - kiran_net_time(state_of(s));
+    assert(f64_abs(off) < 20.0, "it is the same for the player, but for a step");
+    assert(kiran_net_time(state_of(s)) == f64_from(net.now) / 1000000.0, "for the server it is its own");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    net_free(far);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    var before = fl_live_count();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_join();
+    test_full();
+    test_messages(0, 0, 0);
+    test_messages(30, 10, 40);
+    test_unread();
+    test_long();
+    test_slow();
+    test_no_memory();
+    test_said();
+    test_clock();
+    assert_eq(fl_live_count(), before, "all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

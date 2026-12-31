@@ -1696,8 +1696,9 @@ fn _kiran_put_numbers(w: *KiranWriter, key: cstring, n, wide: *f64, narrow: *f32
 # --- words.cyr ---
 
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
-# machines, voices, films, and what is seen: a model, a picture, a light, a camera, how its picture looks, and
-# filters. Each is a table with a few texts and numbers, but for the filters, which are a list.
+# machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
+# and whether other machines see it. Each is a table with a few texts and numbers, but for the filters, which are a
+# list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -1731,19 +1732,21 @@ enum KiranScenePart {
     # Its `grading`, of what its camera sees, and its `filters`, for its picture or that of its material.
     KIRAN_SCENE_GRADING = 13;
     KIRAN_SCENE_FILTERS = 14;
+    # Whether it is `shared` with the other machines of a game.
+    KIRAN_SCENE_SHARED = 15;
 }
 
-const _KIRAN_SCENE_PARTS = 15;
+const _KIRAN_SCENE_PARTS = 16;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 13;
+const _KIRAN_SCENE_WORDS = 14;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
 # those of all keys, one after the other; what the file doesn't give is 0.
 #
 # For `filters` the first text has a KiranFilterSaid for each, byte by byte, and the second the name of one that there
-# isn't, or 0.
+# isn't, or 0. For `shared` the first number is 1 or 0.
 struct KiranWordDef { has; texts: i64[3]; numbers: f32[8]; }
 
 # An address as such a record.
@@ -1768,6 +1771,7 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_FILM => { return "film"; }
         KIRAN_SCENE_GRADING => { return "grading"; }
         KIRAN_SCENE_FILTERS => { return "filters"; }
+        KIRAN_SCENE_SHARED => { return "shared"; }
         _ => { }
     }
     return "machine";
@@ -1795,6 +1799,7 @@ fn _kiran_word_keys(part): cstring {
             return "exposure=1 hue_shift=1 saturation=1+ vibrance=1 brightness=1 contrast=1+ vignette=1+";
         }
         KIRAN_SCENE_FILTERS => { return ""; }
+        KIRAN_SCENE_SHARED => { return ""; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -2066,6 +2071,7 @@ fn _kiran_word_same(a: *KiranWordDef, b: *KiranWordDef): i64 {
 # Reads the table of this part of an entity, if the file has it. Returns 1, 0, or -1 with the error in `c`.
 fn _kiran_word_read(c: *KiranTable, part, out: *i64): i64 {
     if (part == KIRAN_SCENE_FILTERS) { return _kiran_filters_read(c, out); }
+    if (part == KIRAN_SCENE_SHARED) { return _kiran_shared_read(c, out); }
     var name: cstring = _kiran_word_name(part);
     var got = _kiran_table_into(c, name, name);
     if (got <= 0) { return got; }
@@ -2124,6 +2130,27 @@ fn _kiran_word_put(w: *KiranWriter, part, m: *KiranWordDef): i64 {
         p = _kiran_word_key(p, &k);
     }
     return 0;
+}
+
+# Whether this part is a table: those that aren't are one line each, which has to come before all tables.
+#must_use
+fn _kiran_word_is_table(part): i64 { return part != KIRAN_SCENE_FILTERS && part != KIRAN_SCENE_SHARED; }
+# Adds one that isn't.
+fn _kiran_word_put_line(w: *KiranWriter, part, m: *KiranWordDef): i64 {
+    if (part == KIRAN_SCENE_SHARED) { return _kiran_put_flag(w, _kiran_word_name(part), m.numbers[0] != 0.0); }
+    return _kiran_filters_put(w, m);
+}
+# Reads whether an entity is `shared`. Returns as _kiran_word_read does.
+fn _kiran_shared_read(c: *KiranTable, out: *i64): i64 {
+    var yes = 0;
+    var got = _kiran_table_flag(c, "shared", &yes);
+    if (got <= 0) { return got; }
+    var m: *KiranWordDef = _kiran_word_def(_kiran_zeros(c.al, sizeof(KiranWordDef)));
+    if (m == 0) { return _kiran_table_fail_memory(c); }
+    m.numbers[0] = f32_from(f64_from(yes));
+    m.has = 1;
+    out[0] = m;
+    return 1;
 }
 
 # ── filters ────────────────────
@@ -2225,7 +2252,7 @@ fn _kiran_filters_read(c: *KiranTable, out: *i64): i64 {
     out[0] = m;
     return 1;
 }
-# Adds them as a line. This word is no table, so it has to come before all that are.
+# Adds them as a line.
 fn _kiran_filters_put(w: *KiranWriter, m: *KiranWordDef): i64 {
     _kiran_put_key(w, "filters");
     _kiran_put(w, "[");
@@ -2430,7 +2457,7 @@ struct KiranPhysicsDef {
 }
 
 # An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics, and of the words only those for
-# what is seen: from KIRAN_SCENE_MODEL on.
+# what is seen, and for whom: from KIRAN_SCENE_MODEL on.
 #
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
 # is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none, and so are the `words`: a
@@ -2999,9 +3026,9 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     if (d.sized == 1) { _kiran_put_numbers(w, "size", 3, 0, at + offsetof(KiranEntityDef, size)); }
     if (d.lit == 1) { _kiran_put_numbers(w, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity)); }
     if (vec_len(d.tags) > 0) { _kiran_put_texts(w, "tags", d.tags); }
-    var list_of = KIRAN_SCENE_FILTERS - _KIRAN_SCENE_WORD;
-    if (d.words[list_of] != 0 && (d.lent >> list_of & 1) == 0) {
-        _kiran_filters_put(w, _kiran_word_def(d.words[list_of]));
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (d.words[k] == 0 || _kiran_word_is_table(_KIRAN_SCENE_WORD + k) == 1 || (d.lent >> k & 1) == 1) { continue; }
+        _kiran_word_put_line(w, _KIRAN_SCENE_WORD + k, _kiran_word_def(d.words[k]));
     }
     if (d.material != 0) {
         var m: *KiranMaterial = d.material;
@@ -3022,7 +3049,7 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
         _kiran_put_flag(w, "looping", m.looping);
     }
     for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
-        if (d.words[k] == 0 || k == list_of || (d.lent >> k & 1) == 1) { continue; }
+        if (d.words[k] == 0 || _kiran_word_is_table(_KIRAN_SCENE_WORD + k) == 0 || (d.lent >> k & 1) == 1) { continue; }
         _kiran_put_section(w, list, deep, _kiran_word_name(_KIRAN_SCENE_WORD + k));
         _kiran_word_put(w, _KIRAN_SCENE_WORD + k, _kiran_word_def(d.words[k]));
     }
@@ -7942,11 +7969,11 @@ impl KiranComponent for KiranSceneOrigin {
 # for a body that is still the same, when the scene has it in another place now, turned otherwise or of another size,
 # or somebody whom it hangs on; and 3 when one of them is turned otherwise. `size` is how large the scene has it, 1
 # for as it is. When an entity goes because the scene has it no more, `def` says no more than its name, and it is
-# still there.
+# still there. `scene` is what the scene is called, or 0 then.
 struct KiranSpawned {
     entity; def: *KiranEntityDef;
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3];
-    before; moved;
+    before; moved; scene: Str;
 }
 
 # An entity that is saved. `def` is its entry, with all that the core knows of it. What is put into that comes from
@@ -8060,8 +8087,8 @@ fn _kiran_spawn_has(d: *KiranEntityDef): i64 {
 # Tells the handlers what d says of the entity's sound, body and words, if that is something else than `before`, which
 # may be 0, or if the scene has `moved` it, see KiranSpawned. Both are told, and the first failure is what is told of
 # them.
-fn _kiran_spawn_tell(w: *KiranWorld, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, moved, err: *KiranError)
-: Result {
+fn _kiran_spawn_tell(w: *KiranWorld, s: *KiranSceneDef, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, moved,
+  err: *KiranError): Result {
     var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
     var sound: *KiranSoundDef = _kiran_sound_def(0);
     var physics: *KiranPhysicsDef = _kiran_physics_def(0);
@@ -8072,6 +8099,7 @@ fn _kiran_spawn_tell(w: *KiranWorld, entity, d: *KiranEntityDef, before: *KiranS
     var one: KiranSpawned;
     one.entity = entity;
     one.def = d;
+    one.scene = s.name;
     for (var k = 0; k < 3; k += 1) { one.position[k] = now.position[k]; }
     one.placed = now.placed;
     for (var k = 0; k < 4; k += 1) { one.turn[k] = now.turn[k]; }
@@ -8378,7 +8406,9 @@ fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: 
         var entity = _kiran_spawn_one(w, s, d, up, parent, many, group, err)?;
         if (d.up == 0) { vec_push(roots, entity); }        # there is room for it
         if (group == KIRAN_ENTITY_NONE) { group = entity; }
-        if (_kiran_spawn_has(d) == 1) { _kiran_spawn_tell(w, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, err)?; }
+        if (_kiran_spawn_has(d) == 1) {
+            _kiran_spawn_tell(w, s, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, err)?;
+        }
         many = many + 1;
         if (d.first != 0) {
             if (vec_push_a(fl_allocator(), way, up) < 0) { return _kiran_fail_memory(err); }
@@ -8442,6 +8472,38 @@ fn _kiran_scene_spawn(w: *KiranWorld, s: *KiranSceneDef, parent, a, first: *i64,
         vec_free_a(al, roots);
     }
     return Err(v);
+}
+
+# Spawns one entity from a prefab of the scene, as an entry of the scene that says no more than `prefab = "..."` would
+# be: for what comes while the game goes on, a shot or a barrel. It is called `name`, or as the prefab is for 0, and
+# hangs on `parent`, or on nobody for KIRAN_ENTITY_NONE. Afterwards the game puts it where it has to be. It isn't one
+# of the scene's own entries: kiran_scene_update leaves it alone.
+#
+# `Ok` with the entity. `Err` when there is no such prefab, when the parent isn't there, when a handler fails, or
+# without memory; then there is no new entity.
+fn kiran_scene_spawn_prefab(w: *KiranWorld, s: *KiranSceneDef, prefab: Str, name: Str, parent,
+  err: *KiranError): Result {
+    if (parent != KIRAN_ENTITY_NONE) { _kiran_entities_need(_kiran_world_entities(w), parent, err)?; }
+    var from: *KiranEntityDef = kiran_scene_prefab(s, prefab);
+    if (from == 0) {
+        return _kiran_fail_about(err, KIRAN_ERR_SCENE, "there is no such prefab: ", str_data(prefab), str_len(prefab));
+    }
+    var d: KiranEntityDef;
+    memset(&d, 0, sizeof(KiranEntityDef));
+    d.name = name;
+    if (name == 0) { d.name = from.name; }
+    d.prefab = prefab;
+    d.tags = vec_with_capacity_a(fl_allocator(), 0);
+    if (d.tags == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_spawn_one(w, s, &d, KIRAN_ENTITY_NONE, parent, -1, KIRAN_ENTITY_NONE, err);
+    var entity = v;
+    if (t == Ok && _kiran_spawn_has(&d) == 1) {
+        t, v = _kiran_spawn_tell(w, s, entity, &d, _kiran_as<KiranSceneOrigin>(0), 0, err);
+        if (t == Err) { kiran_despawn_tree(w, entity, 0); }
+    }
+    vec_free_a(fl_allocator(), d.tags);
+    if (t == Err) { return Err(v); }
+    return Ok(entity);
 }
 
 # --- body_spot.cyr ---
@@ -9274,8 +9336,8 @@ fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
         if (f.before != 0) {
             f.moved = f.moved | _kiran_origin_moved(kiran_get<KiranSceneOrigin>(u.w, f.entity), f.before);
         }
-        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, f.moved, 0); } else {
-            var r, x = _kiran_spawn_tell(u.w, f.entity, f.d, f.before, f.moved, err);
+        if (t == Err) { var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, 0); } else {
+            var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, err);
             if (r == Err) {
                 t = Err;
                 v = x;

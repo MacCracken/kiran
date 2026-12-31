@@ -2,7 +2,7 @@
 
 **Scope**: scripting sandbox, multiplayer protocol, asset loading
 
-**Last updated**: 2026-12-23
+**Last updated**: 2026-12-30
 
 ---
 
@@ -51,48 +51,47 @@
 
 ---
 
-## 2. Multiplayer Protocol (majra)
+## 2. Several machines
+
+For the port; the names of 1.1.0's `net.rs` stand behind a `/`. How it works is in [ADR 022](../adr/022-several-machines.md).
 
 ### Attack surface
 
-- Inbound network messages from untrusted clients.
-- Node identity (`NodeId`) spoofing.
-- State snapshot and delta injection.
-- Input replication payload.
+- A UDP port that is open to everybody who knows the address.
+- Packets with a claimed address, made up, damaged, repeated, or from another connection.
+- Players who are in, and send what a game would never send.
+- A server that isn't a friend, for the machines of its players.
 
 ### Mitigations applied
 
 | Threat | Mitigation | Location |
 |--------|-----------|----------|
-| Oversized snapshots | `MAX_ENTITY_LIST_SIZE` (10,000) enforced in `validate_message` | `net.rs` |
-| Oversized deltas | Same entity list cap on `StateDelta.changes` | `net.rs` |
-| Oversized input payload | `MAX_INPUT_PAYLOAD_LEN` (1 MB) check | `net.rs` |
-| Long NodeId strings | `MAX_NODE_ID_LEN` (256) on all NodeId fields | `net.rs` |
-| Inbox flooding | `MAX_INBOX_SIZE` (4096) and `MAX_INBOX_BYTES` (64 MB) drop excess inbound messages | `net.rs` |
-| NaN or infinite positions | Taken out of a message on receipt, and never sent | `net.rs` |
-| Outbox flooding | `MAX_OUTBOX_SIZE` (4096) drops excess outbound messages | `net.rs` |
-| Reliable channel memory | `MAX_DEDUP_ENTRIES` (16,384); sequence numbers below the trimmed range count as received | `net.rs` |
-| Identity spoofing | Doc-level security warnings on `PlayerJoin`/`PlayerLeave`: app layer MUST authenticate | `net.rs` |
+| Somebody joins with another one's address, or lets the server send much to it | Who says hello gets a proof of 24 bytes, for a question of 26 or more, and a place only once it comes back. It is SHAKE128 of a secret, the address, their number and the minute. Until then the server remembers nothing of them | `_kiran_line_hello` |
+| Packets put into somebody else's connection | Each has a number of 64 random bits that only the two sides know, and has to come from their address | `_kiran_line_take` |
+| Packets repeated or in another order | Their numbers: each counts once, and one that is more than 64 behind not at all | `_kiran_peer_take` |
+| Too many players | 16 at the most, or what `kiran_net_set_most` says | `_kiran_line_hello` |
+| Somebody speaks for another player, or for the server | A player's machine can only send inputs and events, and only in its own name. All else is refused | `_kiran_line_message` |
+| Somebody says where they are | Only the server moves what is shared. A packet with places from a player ends their connection | `_kiran_peer_take` |
+| Messages with fields missing, twice or of another kind | Refused as a whole, and told once a second for each player, so that nobody can fill the log | `net_text.cyr`, `_kiran_peer_tell` |
+| JSON that is nested deeply, or components with numbers that don't fit | Eight levels at the most. What the generated reader has read has to say the same when it is written | `_kiran_net_open`, `kiran_net_json_read` |
+| A text with millions of values, which takes a second to read | Counted before it is read: 64 values from a player, 262,144 from the server | `_kiran_net_is_short` |
+| Oversized messages | 10,000 entities, 1 MB for an input or an event, 256 bytes for a name or a topic, 8 MB for all of a message on its way | `_kiran_net_wrong` / `validate_message` |
+| More messages than a game reads | 4,096 or about 64 MB; the next ones wait on their way, and don't take memory here | `kiran_net_receive`, `_kiran_line_message` / `NetState::receive` |
+| Somebody who takes nothing, so that all waits for them | Let go once 32 MB wait, or after 10 seconds of silence | `_kiran_peer_say`, `_kiran_line_sweep` |
+| Flooding with packets | 4,096 are looked at in a step, the rest waits in the system or is lost | `kiran_net_step` |
+| Places that are no numbers | Never sent, and left out of what comes | `_kiran_states_sift` / `drop_non_finite` |
+| A server that names prefabs or entities of its own | Only prefabs that the game has allowed are built, and 65,536 entities at the most | `_kiran_guest_seek`, `_kiran_guest_new` |
+| Names that move the cursor of whoever reads a log | Control characters become `_` | `_kiran_line_name` |
+| Reliable channel memory, for a game with its own connection | 16,384 numbers and 4,096 messages | `net_channel.cyr` / `ReliableChannel` |
+
+A fuzzer (`tests/net/strangers.fcyr`) damages, cuts, repeats and misdirects the packets of a server and two players, makes up others with the right numbers, and takes memory away. A second one damages messages as JSON.
 
 ### Residual risks
 
-- **No transport-layer authentication.** The network layer does not
-  authenticate peers. `PlayerJoin` and `PlayerLeave` carry `node_id` but the
-  application layer is responsible for verifying identity (e.g., via token
-  exchange). A malicious client can spoof any `node_id` if the app layer
-  does not authenticate.
-- **No encryption.** Message payloads are serialized JSON over the transport
-  provided by majra. If the transport is unencrypted, game state and input
-  are visible to network observers. Mitigation: use TLS at the transport
-  layer (consumer responsibility).
-- **Deserialization amplification.** A small wire message could deserialize
-  into large in-memory structures. The entity list and payload size caps
-  bound this, but deeply nested JSON in `InputMessage.payload` is not
-  depth-limited.
-- **Tick manipulation.** Clients send their own tick values in
-  `InputMessage`. A malicious client could send future ticks to desync
-  other clients. Server-side tick validation is the consumer's
-  responsibility.
+- **Nothing is encrypted.** Whoever can read the packets on their way, in the same network or on a router, can read all of it, and take part in anybody's name. On the internet use a VPN, or a `KiranWire` that encrypts.
+- **Nobody shows who they are.** A name is what a player says. Who may stay is for the game (`kiran_net_dismiss`).
+- **Inputs are the player's word.** A game that lets a player go 100 metres because an input says so has given that away itself. Ticks in them are their word as well, and only concern themselves.
+- **One machine can take all places.** The number of players for each address isn't limited, since several can sit behind one router.
 
 ---
 

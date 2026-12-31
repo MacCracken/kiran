@@ -1,0 +1,288 @@
+# net_channel.cyr — messages that have to arrive, over a connection that loses some: they are numbered, kept until the
+# other side says that it has them, and handed on there once and in their order. kiran's own connection does so by
+# itself; this is for a game that has another one.
+#
+#     var t, m = kiran_channel_send(&c, &message, KIRAN_NET_RELIABLE, &err)?;       # and off it goes
+#     kiran_channel_ack(&c, number);                                                # the other side has it
+#     for (var i = 0; i < kiran_channel_pending_count(&c); i += 1) { ... }          # those go once more
+#     ...
+#     if (kiran_channel_take(&c, &tagged) >= 0) { tell_that_it_is_here(number); }   # on the other side
+#     while (kiran_channel_next(&c, &tagged) == 1) { ... }
+#
+# Each of the others needs a channel of its own: all begin to count with 1.
+
+# How many numbers that have come are remembered, and how many messages wait for one before them.
+const _KIRAN_CHANNEL_SEEN = 16384;
+const _KIRAN_CHANNEL_WAIT = 4096;
+
+# A message with its number, and whether it has to arrive.
+# rust src/net.rs: TaggedMessage
+struct KiranTaggedMessage { message: KiranNetMessage; reliability: KiranReliability; sequence; }
+
+# One end of a connection. `pending` are the messages that the other side hasn't told of, and `waiting` those that
+# have come before their turn, both vecs of KiranTaggedMessages in the order of their numbers. `seen` are the
+# `seen_count` highest numbers that have come, in their order; those below `floor` count as if they had. `last` is the
+# last message that need not arrive.
+# rust src/net.rs: ReliableChannel
+struct KiranReliableChannel {
+    numbers: i64[2]; pending; last; seen: *i64; seen_count; seen_room; floor; waiting; next;
+}
+
+# An address as a message with its number.
+#inline
+fn _kiran_tagged(p): *KiranTaggedMessage { return p; }
+# Gives back what it has, of one that nobody has taken over.
+fn kiran_tagged_message_drop(m: *KiranTaggedMessage): i64 {
+    var p = m;                                             # the message comes first in it
+    return kiran_net_message_drop(p);
+}
+
+# One that nothing has gone through yet. Returns 1, or 0 without memory.
+# rust src/net.rs: ReliableChannel::new, ReliableChannel::default
+#must_use
+fn kiran_channel_init(c: *KiranReliableChannel): i64 {
+    memset(c, 0, sizeof(KiranReliableChannel));
+    c.next = 1;
+    c.pending = vec_with_capacity_a(fl_allocator(), 0);
+    c.waiting = vec_with_capacity_a(fl_allocator(), 0);
+    if (c.pending != 0 && c.waiting != 0) { return 1; }
+    kiran_channel_drop(c);
+    return 0;
+}
+# Gives a vec of messages back.
+fn _kiran_channel_free(list): i64 {
+    if (list == 0) { return 0; }
+    for (var i = 0; i < vec_len(list); i += 1) { _kiran_channel_give(vec_get(list, i)); }
+    return vec_free_a(fl_allocator(), list);
+}
+# Gives one of them back. It may be 0.
+fn _kiran_channel_give(m): i64 {
+    if (m == 0) { return 0; }
+    kiran_tagged_message_drop(m);
+    return fl_free(m);
+}
+# Gives all of it back.
+fn kiran_channel_drop(c: *KiranReliableChannel): i64 {
+    _kiran_channel_free(c.pending);
+    _kiran_channel_free(c.waiting);
+    _kiran_channel_give(c.last);
+    if (c.seen != 0) { fl_free(c.seen); }
+    return memset(c, 0, sizeof(KiranReliableChannel));
+}
+# A component.
+impl KiranComponent for KiranReliableChannel {
+    # Its name.
+    fn component_name(self): cstring { return "KiranReliableChannel"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_channel_drop; }
+}
+
+# Numbers a message, which is taken over in any case, and gives it back to be sent: `Ok` with a *KiranTaggedMessage.
+# One that is KIRAN_NET_RELIABLE stays until kiran_channel_ack, and any other until the next one. Each kind has
+# numbers of its own, from 1 on, so that the other side knows whether it lacks one that has to arrive. `Err` without
+# memory.
+#
+# Whoever never tells what they have makes this grow: look at kiran_channel_pending_count, and let them go.
+# rust src/net.rs: ReliableChannel::send
+fn kiran_channel_send(c: *KiranReliableChannel, m: *KiranNetMessage, reliability, err: *KiranError): Result {
+    var one: *KiranTaggedMessage = _kiran_tagged(fl_alloc(sizeof(KiranTaggedMessage)));
+    if (one == 0) {
+        kiran_net_message_drop(m);
+        return _kiran_fail_memory(err);
+    }
+    one.message = *m;
+    one.reliability = reliability;
+    if (reliability == KIRAN_NET_RELIABLE && vec_push_a(fl_allocator(), c.pending, one) < 0) {
+        _kiran_channel_give(one);
+        return _kiran_fail_memory(err);
+    }
+    if (reliability != KIRAN_NET_RELIABLE) {
+        _kiran_channel_give(c.last);
+        c.last = one;
+    }
+    c.numbers[reliability] = c.numbers[reliability] + 1;
+    one.sequence = c.numbers[reliability];
+    return Ok(one);
+}
+
+# Where the number `sequence` is in a vec of messages, or where it would be.
+#must_use
+fn _kiran_channel_place(list, sequence): i64 {
+    var low = 0;
+    var high = vec_len(list);
+    while (low < high) {
+        var k = (low + high) / 2;
+        if (_kiran_below(_kiran_tagged(vec_get(list, k)).sequence, sequence) == 1) { low = k + 1; } else { high = k; }
+    }
+    return low;
+}
+# The other side has this one: it need not be sent again.
+# rust src/net.rs: ReliableChannel::ack
+fn kiran_channel_ack(c: *KiranReliableChannel, sequence): i64 {
+    var k = _kiran_channel_place(c.pending, sequence);
+    if (k == vec_len(c.pending)) { return 0; }
+    var one: *KiranTaggedMessage = _kiran_tagged(vec_get(c.pending, k));
+    if (one.sequence != sequence) { return 0; }
+    vec_remove(c.pending, k);
+    _kiran_channel_give(one);
+    return 1;
+}
+# Number i of those that the other side hasn't told of, in the order in which they were sent, or 0.
+# rust src/net.rs: ReliableChannel::pending_retransmit
+#must_use
+fn kiran_channel_pending(c: *KiranReliableChannel, i): *KiranTaggedMessage {
+    if (i < 0 || i >= vec_len(c.pending)) { return _kiran_tagged(0); }
+    return _kiran_tagged(vec_get(c.pending, i));
+}
+# How many of them there are.
+# rust src/net.rs: ReliableChannel::pending_count
+#must_use
+fn kiran_channel_pending_count(c: *KiranReliableChannel): i64 { return vec_len(c.pending); }
+
+# Whether the message of this number is a new one, and not one that has come before. The 16384 highest numbers are
+# remembered, or as many as there is memory for; what is below them counts as having come. This says nothing of the
+# order: for that, use kiran_channel_take in its place.
+# rust src/net.rs: ReliableChannel::receive
+fn kiran_channel_receive(c: *KiranReliableChannel, sequence): i64 {
+    if (_kiran_below(sequence, c.floor) == 1) { return 0; }
+    var low = 0;
+    var high = c.seen_count;
+    if (high > 0) {                                        # mostly it is the next one
+        if (_kiran_below(c.seen[high - 1], sequence) == 1) { low = high; }
+    }
+    while (low < high) {
+        var k = (low + high) / 2;
+        if (_kiran_below(c.seen[k], sequence) == 1) { low = k + 1; } else { high = k; }
+    }
+    if (low < c.seen_count) {
+        if (c.seen[low] == sequence) { return 0; }
+    }
+    if (c.seen_count == c.seen_room && c.seen_room < _KIRAN_CHANNEL_SEEN) {
+        var p = _kiran_grown(c.seen, c.seen_count * 8, c.seen_room * 8, 64 * 8);
+        if (p != 0) {
+            c.seen = p;
+            c.seen_room = c.seen_room * 2 + 64 * (c.seen_room == 0);
+        }
+    }
+    var at = c.seen;
+    if (c.seen_count == c.seen_room) {
+        # The lowest one is forgotten, which can be this one.
+        if (low == 0) {
+            c.floor = sequence + (sequence != -1);
+            return 1;
+        }
+        c.floor = c.seen[0] + 1;
+        low = low - 1;
+        memmove(at, at + 8, low * 8);
+        c.seen_count = c.seen_count - 1;
+    } else { memmove(at + 8 * low + 8, at + 8 * low, 8 * (c.seen_count - low)); }
+    c.seen[low] = sequence;
+    c.seen_count = c.seen_count + 1;
+    return 1;
+}
+# Forgets the numbers below this one. From then on they count as having come.
+# rust src/net.rs: ReliableChannel::trim_received
+fn kiran_channel_trim(c: *KiranReliableChannel, least): i64 {
+    if (_kiran_below(c.floor, least) == 0) { return 0; }
+    var gone = 0;
+    while (gone < c.seen_count) {
+        if (_kiran_below(c.seen[gone], least) == 0) { break; }
+        gone = gone + 1;
+    }
+    var at = c.seen;
+    c.seen_count = c.seen_count - gone;
+    if (gone > 0) { memmove(at, at + 8 * gone, 8 * c.seen_count); }
+    c.floor = least;
+    return gone;
+}
+
+# Takes a message that has come, which it takes over in any case. Returns 1 for a new one, 0 for one that has come
+# before, and in both cases the other side is to be told that it is here; or -1 when it can't be kept, because 4096
+# wait already or without memory. Then nobody is told, and it comes again. A message that need not arrive is new, and
+# has its turn at once.
+# rust src/net.rs: ReliableChannel::receive
+fn kiran_channel_take(c: *KiranReliableChannel, m: *KiranTaggedMessage): i64 {
+    var k = 0;
+    if (m.reliability == KIRAN_NET_RELIABLE) {
+        k = _kiran_channel_place(c.waiting, m.sequence);
+        var old = _kiran_below(m.sequence, c.next);
+        if (old == 0 && k < vec_len(c.waiting)) {
+            old = _kiran_tagged(vec_get(c.waiting, k)).sequence == m.sequence;
+        }
+        if (old == 1) {
+            kiran_tagged_message_drop(m);
+            return 0;
+        }
+    } else {
+        # Before all that wait for another one, and behind those like it that have not had their turn.
+        m.sequence = 0;
+        k = _kiran_channel_place(c.waiting, 1);
+    }
+    var one = 0;
+    if (vec_len(c.waiting) < _KIRAN_CHANNEL_WAIT) { one = fl_alloc(sizeof(KiranTaggedMessage)); }
+    if (one != 0) {
+        memcpy(one, m, sizeof(KiranTaggedMessage));
+        if (vec_push_a(fl_allocator(), c.waiting, one) >= 0) {
+            for (var i = vec_len(c.waiting) - 1; i > k; i -= 1) {
+                vec_set(c.waiting, i, vec_get(c.waiting, i - 1));
+            }
+            vec_set(c.waiting, k, one);
+            return 1;
+        }
+        fl_free(one);
+    }
+    kiran_tagged_message_drop(m);
+    return -1;
+}
+# The next message whose turn it is, which is the caller's from then on, into `out`. Returns 1, or 0 when one before
+# the next is still missing, or there is none.
+fn kiran_channel_next(c: *KiranReliableChannel, out: *KiranTaggedMessage): i64 {
+    if (vec_len(c.waiting) == 0) { return 0; }
+    var one: *KiranTaggedMessage = _kiran_tagged(vec_get(c.waiting, 0));
+    if (one.sequence != 0 && one.sequence != c.next) { return 0; }
+    if (one.sequence != 0) { c.next = c.next + 1; }
+    vec_remove(c.waiting, 0);
+    *out = *one;
+    fl_free(one);
+    return 1;
+}
+
+# ── JSON ────────────────────
+
+# A message with its number as JSON: `Ok` with a Str in the memory of `al`.
+# rust src/net.rs: TaggedMessage::json
+fn kiran_tagged_message_to_json(m: *KiranTaggedMessage, al, err: *KiranError): Result {
+    var sb = str_builder_new_a(al);
+    if (sb == 0) { return _kiran_fail_memory(err); }
+    var p = m;
+    var bad = str_builder_add_cstr_a(al, sb, "{\"message\":") | _kiran_net_put(al, sb, p);
+    var at, n = _kiran_doc_word(KIRAN_RELIABILITY_NAMES, m.reliability);
+    var word = Str { at, n };
+    bad = bad | _kiran_net_put_text(al, sb, ",\"reliability\":", &word);
+    bad = bad | _kiran_net_put_whole(al, sb, ",\"sequence\":", m.sequence) | str_builder_putc_a(al, sb, 125);
+    return _kiran_net_text(al, sb, bad, err);
+}
+# And back, as strictly as kiran_net_message_from_json.
+fn kiran_tagged_message_from_json(m: *KiranTaggedMessage, text: Str, err: *KiranError): Result {
+    memset(m, 0, sizeof(KiranTaggedMessage));
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_tagged_read(m, al, text, err);
+    arena_free(allocator_state(al));
+    if (t == Ok) { return Ok(0); }
+    kiran_tagged_message_drop(m);
+    return Err(v);
+}
+# See kiran_tagged_message_from_json. `al` is an arena.
+fn _kiran_tagged_read(m: *KiranTaggedMessage, al, text: Str, err: *KiranError): Result {
+    var d: KiranDoc;
+    var v = _kiran_net_open(&d, text, al, err)?;
+    _kiran_net_table(&d, v, "this")?;
+    m.sequence = _kiran_net_whole(&d, v, "sequence")?;
+    var word = _kiran_net_value(&d, v, "reliability")?;
+    if (bayan_json_v_is_str(word) == false) { return _kiran_doc_wrong(&d, "reliability", "a text"); }
+    m.reliability = _kiran_doc_choice(&d, v, "reliability", KIRAN_RELIABILITY_NAMES, -1)?;
+    var body = _kiran_net_value(&d, v, "message")?;
+    var p = m;
+    return _kiran_net_read(&d, body, p);
+}

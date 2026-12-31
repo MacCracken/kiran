@@ -1,0 +1,103 @@
+# told.tcyr — what the network tells: who comes and goes, what is refused and why, once in a second for each machine,
+# and places that are none.
+
+include "tests/net/wires.cyr"
+
+var lines: u8[4096];
+var told = 0;
+
+# Keeps what sakshi would write of the network, one line behind the other.
+fn keep(ts, level, category, msg, msg_len, sixth): i64 {
+    if (msg_len < 11 || memeq(msg, "kiran::net:", 11) == 0) { return 0; }
+    var n = strlen(&lines);
+    if (n + msg_len + 2 > 4096) { return 0; }
+    memcpy(&lines + n, msg + 12, msg_len - 12);
+    store8(&lines + n + msg_len - 12, 10);
+    store8(&lines + n + msg_len - 11, 0);
+    told = told + 1;
+    return 0;
+}
+# Begins anew.
+fn hush() {
+    store8(&lines, 0);
+    told = 0;
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    sakshi_set_emit_hook(&keep);
+    sakshi_set_level(SK_INFO);
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_group("what the network tells");
+    hush();
+    var net: *Net = net_new(5);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 12);
+    assert_streq(&lines, "somebody has come name=anna\n", "who comes");
+    hush();
+    var m: KiranNetMessage;
+    for (var i = 0; i < 50; i += 1) {
+        if (kiran_net_message_who(&m, KIRAN_NET_LEAVE, str_from("home")) == 1) { kiran_net_send(state_of(a), &m); }
+        step(net, s, a, 0, 0);
+    }
+    assert_streq(&lines, "something from another machine is refused why=a player can only send inputs and "
+      + "events from=anna\n",
+      "50 wrong messages in less than a second are told once");
+    steps(net, s, a, 0, 0, 30);
+    if (kiran_net_message_who(&m, KIRAN_NET_LEAVE, str_from("home")) == 1) { kiran_net_send(state_of(a), &m); }
+    steps(net, s, a, 0, 0, 10);
+    assert_eq(told, 2, "and once more later");
+    hush();
+    kiran_net_dismiss(state_of(s), str_from("anna"));
+    steps(net, s, a, 0, 0, 5);
+    assert_streq(&lines, "somebody has gone name=anna why=sent away\nthe connection is over why=sent away\n",
+      "who goes, and why");
+    hush();
+
+    # Places that are no numbers, and a clock that goes backwards.
+    var t, e = kiran_spawn(s, err);
+    var v = 0;
+    var place: KiranTransform;
+    kiran_transform_init(&place);
+    place.position.y = f32_from(F64_NAN);
+    t, v = kiran_set(s, e, &place, err);
+    var one: i64[1];
+    one[0] = e;
+    var all: KiranStateSnapshot;
+    t, v = kiran_snapshot_build(s, 1, &one, 1, &all, err);
+    kiran_snapshot_drop(&all);
+    assert_streq(&lines, "the place of this entity is no number, so others aren't told entity=0v0\n",
+      "a place that is none");
+    hush();
+    all.count = 1;
+    all.entities = fl_alloc(sizeof(KiranEntityState));
+    memset(all.entities, 0, sizeof(KiranEntityState));
+    _kiran_state_at(all.entities, 0).position.x = f32_from(F64_NAN);
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &all);
+    kiran_net_receive(state_of(s), &m);
+    assert_streq(&lines, "entities whose place or turn is no number are left out count=1\n", "and one that comes");
+    hush();
+    var name: u8[300];
+    memset(&name, 97, 299);
+    store8(&name + 299, 0);
+    if (kiran_net_message_who(&m, KIRAN_NET_JOIN, str_from(&name)) == 1) { kiran_net_receive(state_of(s), &m); }
+    assert_streq(&lines, "a message is refused why=a machine's name above 256 bytes kind=3\n",
+      "a name that is too long");
+    hush();
+    var c: KiranClockSync;
+    kiran_clock_sync_init(&c);
+    kiran_clock_sync_sample(&c, 2.0, 5.0, 1.0);
+    assert_streq(&lines, "a measurement of the clocks is passed over sent=2.0 server=5.0 received=1.0\n",
+      "a time that can't be");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

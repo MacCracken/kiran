@@ -664,6 +664,24 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out.i(sum >= 1);
         for (int i = 0; i < 3; i++) out(Q((1 - s) * a[i].q + s * a[i + 3].q));
     }},
+    {"net.turn", [](const Args &a, Out &out) {
+        // By the angle's two sides: from the first turn towards the second, or towards its opposite if that is nearer.
+        Q sum = 0, with = 0;
+        for (size_t k = 8; k < a.size(); k++) sum += most(a[k].q, Q(0));
+        bool same = sum >= 1;
+        for (int i = 0; i < 4; i++) with += a[i].q * a[4 + i].q;
+        bool still = true;
+        for (int i = 0; i < 4; i++) still = still && a[i].q == a[4 + i].q;
+        Q p[4], square = 0;
+        for (int i = 0; i < 4; i++) {
+            Q to = with < 0 ? Q(-a[4 + i].q) : a[4 + i].q;
+            p[i] = a[i].q + sum * (to - a[i].q);
+            square += p[i] * p[i];
+        }
+        for (int i = 0; i < 4; i++) {
+            if (same || still || square == 0) out(a[4 + i].q); else out(R(p[i]) / Sqrt(R(square)));
+        }
+    }},
     {"net.contains", [](const Args &a, Out &out) {
         R s;
         for (int i = 0; i < 3; i++) { R d = a[4 + i].r - a[i].r; s = s + d * d; }

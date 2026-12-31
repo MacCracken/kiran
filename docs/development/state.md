@@ -54,6 +54,14 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 38 | Does colour grading change what is on the screen? (8.2) | 2026-12-30: exposure does at once. The others need more of soorat's shader; that is filed there, and until then the log says once that they aren't shown |
 | 39 | 1.1.0 says to attach a list of filters to an entity, and nothing applies it. Does it work by itself? (8.2) | 2026-12-30: yes: its picture, or that of its material, is shown as the filters make it |
 | 40 | What of how a picture looks can a level say? (8.2) | 2026-12-30: `grading` on a camera, and `filters` on an entity with a picture |
+| 41 | 1.1.0 has lists of messages and no connection. Does kiran bring them across? (9.1) | 2026-12-30: yes, over UDP: one listens, the others connect. Not encrypted, no passwords; who may stay is the game's decision |
+| 42 | What keeps in step between machines by itself? (9.1) | 2026-12-30: places, turns, who comes and who goes, of what is marked as shared. The server's world counts; what a player steers moves at once and is put right |
+| 43 | The generated reader takes a missing field for 0. What of messages from other machines? (9.1) | 2026-12-30: they are refused, as in 1.1.0 |
+| 44 | What of M9 can a level say? | 2026-12-30: `shared` (9.1) and `script` (9.2) |
+| 45 | What does a script get to know, and what can it do? (9.2) | 2026-12-30: it is told its entity, the message and its own state, and answers with a new state, messages, and a few commands for its own entity |
+| 46 | A script takes 20 to 30 ms. When does it run? (9.2) | 2026-12-30: beside the game; its answer takes effect some frames later, in the order of the questions. A game can wait for it |
+| 47 | How does an answer from a language model reach the game? (9.3) | 2026-12-30: in the background, for a figure, as an event; the figure can say it aloud |
+| 48 | daimon no longer knows 1.1.0's two calls. What does kiran do? (9.3) | 2026-12-30: it speaks as today's daimon wants it: registers at the new address, and asks whether it is still known. Messages from other agents are not part of it |
 
 ## Port progress
 
@@ -94,7 +102,24 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **7.4 Media** | done 2026-12-30 |
 | **8.1 The renderer** | done 2026-12-30 |
 | **8.2 Colour grading** | done 2026-12-30 |
-| M9 to M11 | — |
+| **9.1 Several machines** | done 2026-12-30 |
+| 9.2 Scripts, 9.3 language models | — |
+| M10, M11 | — |
+
+### Phase 9.1, 2026-12-30
+
+Several machines and one world: `dist/kiran-net.cyr`, behind the core and majra's relay 2.13.2 ([ADR 022](../adr/022-several-machines.md), [guide](../guides/multiplayer.md)). The first phase of M9.
+
+- **1.1.0's parts** (`net.cyr`, `net_text.cyr`, `net_sync.cyr`, `net_channel.cyr`): messages and their lists, snapshots and deltas, areas, smoothing, prediction, clocks, and a channel that now hands messages on in their order (C55, C98). An entity has a turn in them, and a delta says who is gone (C99).
+- **A connection** (`net_wire.cyr`, `net_line.cyr`), which 1.1.0 doesn't have (C100): UDP, joining with a proof of the address, pieces that are sent again, and messages that wait when a game doesn't read them. A Windows machine can be the server as well.
+- **In step** (`net_share.cyr`): places, turns, owners, who hangs on whom, who comes and who goes, of whoever is shared. A level says `shared = true`. Whom a player steers moves at once and is put right by the difference.
+- **Read strictly** (ADR 011's open point): messages by a reader of kiran's own, components by the generated one, whose result is written once more and compared. A text with far too much in it is refused before it is read: 8 MB of nothing but numbers would have taken almost a second.
+- **In the core**: `kiran_scene_spawn_prefab`, and handlers are told what the scene is called.
+- **To repair in dependencies**: one issue in majra (L59). Two gaps of the stdlib and the compiler are noted for the next pin (L58).
+- **Tests**: 108 suites with 5,234 checks now, with all 61 Rust tests of this phase, one more reference, 102 now, and 10,863 answers about smoothing, turns, areas, predictions and clocks, none wrong. A network in memory loses, doubles and reorders packets as told; 66 checks are about packets made by hand. Two programs that lose a quarter of their packets agree on x86_64, ARM and Windows. Two more fuzzers: one sends a server and two players damaged and made-up packets and takes memory away; it found five faults, all where memory runs out or somebody comes at the very moment in which somebody else goes. 415 mistakes on purpose: 117 weren't noticed at first, of which some 45 showed gaps, now closed. One more fault was found by reading.
+- **Speed**: a step of a server with 1,000 who move and four players takes 0.5 ms; with 100 it takes 0.05.
+- **On real machines**: the six suites say the same on a Windows and an ARM machine. Over the network a server on Linux had one of each as its player, and Windows was a server with a player beside it.
+- **Not done**: bodies of physics on the machines of players are moved by the game ([guide](../guides/multiplayer.md#bodies)).
 
 ### Phase 8.2, 2026-12-30
 
@@ -490,7 +515,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-101 suites with 4,714 checks, the answers to the oracle, 26 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+108 suites with 5,234 checks, the answers to the oracle, 28 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -500,6 +525,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **raasta** 2.1.0 for navigation
 - **dhvani** 2.12.5 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
 - **soorat** 2.1.1 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.4.2 for what is seen, and **ranga** 2.5.0 for filters
+- **majra** 2.13.2 (its bundle with the relay) for several machines
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

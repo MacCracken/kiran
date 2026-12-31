@@ -1,0 +1,663 @@
+# share.tcyr — worlds that keep in step: places, turns, who is there, and whom a player steers.
+
+include "tests/net/wires.cyr"
+
+# A yard: a door, a lamp that is every machine's own, a cart with a lantern on it, and what a crate and a barrel are.
+var level = 0;                                             # a KiranSceneDef
+# Loads it.
+fn level_new() {
+    var text = "name = \"yard\"\n\n[[entries]]\nkind = \"prefab\"\nid = \"crate\"\nmodel = { shape = \"box\" }\n\n---\n"
+        + "[[entries]]\nkind = \"prefab\"\nid = \"barrel\"\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"door\"\nposition = [1, 0, 0]\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"lamp\"\nposition = [2, 0, 0]\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"cart\"\nposition = [3, 0, 0]\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"lantern\"\nparent = \"cart\"\nposition = [0, 1, 0]\nshared = true\n";
+    var t, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_CYML, err);
+    if (t == Err) { println(why()); }
+    level = s;
+    return t == Ok;
+}
+# Puts it into a world.
+fn spawn_level(w): i64 {
+    var t, v = kiran_scene_spawn(w, level, KIRAN_ENTITY_NONE, 0, err);
+    return t == Ok;
+}
+# Who has this name in a world, or KIRAN_ENTITY_NONE. The last one, if several do.
+fn called(w, name: cstring): i64 {
+    var found = KIRAN_ENTITY_NONE;
+    var q: KiranQuery;
+    kiran_query<KiranName>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq_cstr(kiran_query_get<KiranName>(&q).text, name) == 1) { found = q.entity; }
+    }
+    return found;
+}
+# How many have it.
+fn many_called(w, name: cstring): i64 {
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranName>(w, &q);
+    while (kiran_query_next(&q) == 1) { many = many + (str_eq_cstr(kiran_query_get<KiranName>(&q).text, name) == 1); }
+    return many;
+}
+# The place of an entity.
+fn at(w, entity): *KiranTransform { return kiran_get<KiranTransform>(w, entity); }
+# Whether somebody is at the same place, and turned the same way, in two worlds, bit by bit.
+fn same(a, b, name: cstring): i64 {
+    var x: *KiranTransform = at(a, called(a, name));
+    var y: *KiranTransform = at(b, called(b, name));
+    if (x == 0 || y == 0) { return 0; }
+    return memeq(x, y, 28) == 1;
+}
+# A server and a player with the yard, who know each other.
+var s = 0;
+var a = 0;
+var net: *Net = 0;
+# See s.
+fn begin(delay) {
+    net = net_new(delay);
+    s = machine(net, 1, "home");
+    spawn_level(s);
+    a = machine(net, 2, "anna");
+    kiran_net_prefabs(a, level);
+    spawn_level(a);
+    return steps(net, s, a, 0, 0, 30);
+}
+# Gives all of it back.
+fn end() {
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+# Something new on the server, from a prefab.
+fn made(prefab: cstring, x: f32): i64 {
+    var t, e = kiran_scene_spawn_prefab(s, level, str_from(prefab), _kiran_as<Str>(0), KIRAN_ENTITY_NONE, err);
+    if (t == Err) { return KIRAN_ENTITY_NONE; }
+    at(s, e).position.x = x;
+    return e;
+}
+
+# Who moves on the server moves for everybody.
+fn test_places() {
+    test_group("places and turns");
+    begin(20);
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTED, "the player is in");
+    var door = called(s, "door");
+    var there = called(a, "door");
+    assert_eq(kiran_net_here(a, door), there, "both machines know the door");
+    assert(kiran_net_there(a, there) == door && kiran_net_there(s, door) == door, "by the server's id");
+    assert(kiran_net_here(a, called(s, "lamp")) == KIRAN_ENTITY_NONE, "the lamp is each machine's own");
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 90.0);
+    at(s, door).position.z = 2.0;
+    kiran_transform_turn(at(s, door), &q);
+    var before: f32 = 0.0;
+    var smooth = 1;
+    var between = 0;
+    for (var i = 0; i < 12; i += 1) {
+        step(net, s, a, 0, 0);
+        var z: f32 = at(a, there).position.z;
+        smooth = smooth & (z >= before && z <= 2.0);
+        between = between + (z > 0.0 && z < 2.0);
+        before = z;
+    }
+    assert(smooth == 1 && between >= 2, "it goes there smoothly");
+    assert_eq(same(s, a, "door"), 1, "and is there, to the last bit");
+    at(a, called(a, "lamp")).position.x = 7.0;
+    at(a, there).position.x = 9.0;
+    at(s, door).position.x = 1.5;
+    steps(net, s, a, 0, 0, 12);
+    assert(at(a, called(a, "lamp")).position.x == 7.0, "the lamp stays where the player's machine has it");
+    assert_eq(same(s, a, "door"), 1, "the door is where the server has it");
+    var quiet = net.bytes;
+    steps(net, s, a, 0, 0, 60);
+    assert(net.bytes - quiet < 1000, "when nothing happens, next to nothing is sent");
+    end();
+    return 0;
+}
+
+# Over a bad line.
+fn test_bad() {
+    test_group("over a bad line");
+    begin(20);
+    net_bad(net, 30, 10, 60);
+    var door = called(s, "door");
+    for (var i = 0; i < 200; i += 1) {
+        at(s, door).position.z = f32_from(f64_from(i) * 0.01);
+        at(s, called(s, "cart")).position.x = f32_from(3.0 + f64_from(i) * 0.02);
+        step(net, s, a, 0, 0);
+    }
+    assert(at(a, called(a, "door")).position.z > 1.5, "the player sees it move all the same");
+    steps(net, s, a, 0, 0, 90);
+    assert(same(s, a, "door") == 1 && same(s, a, "cart") == 1, "and both are where they are in the end");
+    # One packet that is lost, at the worst moment: the only one that says something.
+    net_bad(net, 0, 0, 0);
+    var right = 1;
+    for (var i = 0; i < 8; i += 1) {
+        at(s, door).position.y = f32_from(f64_from(i + 1));
+        var barrel = made("barrel", 1.0);
+        steps(net, s, 0, 0, 0, i % 3);
+        net.cut = 1;
+        step(net, s, a, 0, 0);
+        at(s, barrel).position.x = 2.0;                    # nobody knows yet that it is there
+        step(net, s, a, 0, 0);
+        net.cut = 0;
+        steps(net, s, a, 0, 0, 40);
+        right = right & same(s, a, "door") & (at(a, kiran_net_here(a, barrel)).position.x == 2.0);
+    }
+    assert_eq(right, 1, "what it said is said again");
+    end();
+    return 0;
+}
+
+# What a level's entries are known by on every machine.
+fn test_keys() {
+    test_group("keys");
+    begin(5);
+    # By hand: FNV-1a of the scene's name, then of which entry it is, how long its name is, and its name; and so on for
+    # whom it hangs on.
+    assert(kiran_get<KiranReplicated>(s, called(s, "door")).key == -4304648110171839455, "the door");
+    assert(kiran_get<KiranReplicated>(s, called(s, "cart")).key == 4948313758474121833, "the cart");
+    assert(kiran_get<KiranReplicated>(s, called(s, "lantern")).key == -5556361600108100205, "and the lantern on it");
+    end();
+    return 0;
+}
+
+# Who is new, and who goes.
+fn test_come_and_go() {
+    test_group("who comes and who goes");
+    begin(10);
+    var crate = made("crate", 5.0);
+    var t, v = kiran_net_share(s, crate, str_from("crate"), err);
+    assert_eq(t, Ok, "a crate for all");
+    var barrel = made("barrel", 6.0);
+    assert_eq(kiran_has<KiranReplicated>(s, barrel), 1, "a barrel is shared by its prefab");
+    steps(net, s, a, 0, 0, 12);
+    assert(many_called(a, "crate") == 1 && many_called(a, "barrel") == 1, "the player has both");
+    assert(same(s, a, "crate") == 1 && same(s, a, "barrel") == 1, "in the same places");
+    assert(kiran_get<KiranSceneOrigin>(a, called(a, "crate")).words[KIRAN_SCENE_MODEL - _KIRAN_SCENE_WORD] != 0,
+      "and with what the prefab says");
+    # The crate and the door go. An event about the crate arrives while it is still there.
+    t, v = kiran_net_tell(state_of(s), _kiran_as<Str>(0), str_from("breaks"), crate, str_from("crash"), err);
+    kiran_despawn(s, crate, err);
+    kiran_despawn(s, called(s, "door"), err);
+    steps(net, s, a, 0, 0, 12);
+    assert(many_called(a, "crate") == 0 && many_called(a, "door") == 0 && many_called(a, "barrel") == 1, "for all");
+    assert_eq(heard(a, KIRAN_NET_EVENT), 1, "the player has heard it break");
+
+    # Somebody who comes later, whose level has a door, as it is in the file.
+    var b = machine(net, 3, "ben");
+    kiran_net_prefabs(b, level);
+    steps(net, s, a, b, 0, 12);
+    assert_eq(many_called(b, "cart"), 0, "whose level isn't loaded yet has none of it");
+    assert_eq(many_called(b, "barrel"), 1, "but what isn't in it");
+    spawn_level(b);
+    assert_eq(many_called(b, "door"), 1, "their level has a door");
+    steps(net, s, a, b, 0, 2);
+    assert_eq(many_called(b, "door"), 0, "which is gone at once, as it is on the server");
+    assert_eq(kiran_net_here(b, called(s, "cart")), called(b, "cart"), "the cart is the server's");
+    assert_eq(kiran_net_here(b, called(s, "lantern")), called(b, "lantern"), "and so is the lantern on it");
+    # The level once more, on the server and then here.
+    kiran_despawn_tree(s, called(s, "cart"), err);
+    kiran_despawn_tree(s, called(s, "lamp"), err);
+    steps(net, s, a, b, 0, 12);
+    assert(many_called(b, "cart") == 0 && many_called(b, "lantern") == 0 && many_called(b, "lamp") == 1,
+      "the cart goes with what hangs on it");
+    spawn_level(s);
+    at(s, called(s, "door")).position.y = 4.0;
+    steps(net, s, a, b, 0, 5);
+    spawn_level(b);                                        # once the server has told of it
+    steps(net, s, a, b, 0, 10);
+    assert(many_called(b, "door") == 1 && same(s, b, "door") == 1,
+      "a new door is there for whoever has loaded the level");
+    assert_eq(many_called(a, "door"), 0, "and not yet for who hasn't");
+
+    var more = made("barrel", 7.0);
+    more = made("barrel", 8.0);
+    steps(net, s, a, b, 0, 10);
+    assert_eq(many_called(b, "barrel"), 3, "three barrels");
+    # The connection ends: what was built for it goes.
+    kiran_net_close(b);
+    assert(many_called(b, "barrel") == 0 && many_called(b, "door") == 1, "the barrel goes, the door is the level's");
+    kiran_world_free(b);
+    end();
+    return 0;
+}
+
+# What the game builds itself.
+var asked = 0;
+# Builds a ghost, and nothing else.
+fn build(w: *KiranWorld, prefab: Str, owner: Str, e: *KiranError): i64 {
+    asked = asked + 1;
+    if (prefab == 0) { return KIRAN_ENTITY_NONE; }
+    if (str_eq_cstr(prefab, "ghost") == 0) { return KIRAN_ENTITY_NONE; }
+    var t, v = kiran_spawn(w, e);
+    var name: KiranName;
+    var place: KiranTransform;
+    var u = kiran_name_init(&name, str_from("ghost"));
+    kiran_transform_init(&place);
+    place.position.x = 4.0;
+    t, u = kiran_set(w, v, &name, e);
+    t, u = kiran_set(w, v, &place, e);
+    return v;
+}
+# See build.
+fn test_asked() {
+    test_group("what the game builds");
+    begin(5);
+    kiran_net_when_new(a, &build);
+    var t, e = kiran_spawn(s, err);
+    var v = 0;
+    var place: KiranTransform;
+    kiran_transform_init(&place);
+    kiran_transform_move(&place, 1.0, 2.0, 3.0);
+    t, v = kiran_set(s, e, &place, err);
+    t, v = kiran_net_share(s, e, str_from("ghost"), err);
+    var u, other = kiran_spawn(s, err);
+    t, v = kiran_net_share(s, other, _kiran_as<Str>(0), err);
+    steps(net, s, a, 0, 0, 10);
+    assert_eq(asked, 2, "the game is asked for both");
+    assert(many_called(a, "ghost") == 1 && at(a, called(a, "ghost")).position.y == 2.0,
+      "it builds one, which is in its place");
+    assert_eq(kiran_net_here(a, other), KIRAN_ENTITY_NONE, "the other one nobody has");
+    kiran_despawn(s, e, err);
+    steps(net, s, a, 0, 0, 10);
+    assert_eq(many_called(a, "ghost"), 0, "and it goes as all others do");
+    # Somebody without a place: whom the game builds stays where it puts them.
+    t, e = kiran_spawn(s, err);
+    t, v = kiran_net_share(s, e, str_from("ghost"), err);
+    kiran_transform_move(&place, 9.0, 0.0, 0.0);
+    steps(net, s, a, 0, 0, 10);
+    var ghost = called(a, "ghost");
+    assert(at(a, ghost).position.x == 4.0, "a place of nobody's");
+    at(a, ghost).position.x = 7.0;
+    steps(net, s, a, 0, 0, 10);
+    assert(at(a, ghost).position.x == 7.0, "is the player's own affair");
+    t, v = kiran_set(s, e, &place, err);
+    steps(net, s, a, 0, 0, 10);
+    assert(at(a, ghost).position.x == 9.0, "until they have one");
+    end();
+    return 0;
+}
+
+# Who hangs on whom.
+fn test_hanging() {
+    test_group("who hangs on whom");
+    begin(5);
+    var lantern = called(a, "lantern");
+    assert_eq(kiran_get<KiranParent>(a, lantern).entity, called(a, "cart"), "the lantern hangs on the cart");
+    var barrel = made("barrel", 6.0);
+    var t, v = kiran_set_parent(s, called(s, "lantern"), barrel, err);
+    at(s, called(s, "lantern")).position.y = 0.5;
+    var between = 0;
+    for (var i = 0; i < 10; i += 1) {
+        step(net, s, a, 0, 0);
+        var y: f32 = at(a, lantern).position.y;
+        between = between + (y != 1.0 && y != 0.5);
+    }
+    assert_eq(between, 0, "it is there at once: between two that it hangs on there is no way");
+    assert_eq(kiran_get<KiranParent>(a, lantern).entity, called(a, "barrel"), "on the server it hangs on a barrel now");
+    assert_eq(same(s, a, "lantern"), 1, "and is where it is, seen from there");
+    # The connection ends, and begins again.
+    kiran_net_close(a);
+    assert(many_called(a, "barrel") == 0 && many_called(a, "lantern") == 1, "the lantern is the level's, and stays");
+    t, v = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+    steps(net, s, a, 0, 0, 20);
+    assert_eq(kiran_get<KiranParent>(a, lantern).entity, called(a, "barrel"), "and hangs on the new barrel");
+    kiran_remove_parent(s, called(s, "lantern"));
+    kiran_despawn(s, barrel, err);
+    steps(net, s, a, 0, 0, 10);
+    assert(many_called(a, "barrel") == 0 && many_called(a, "lantern") == 1, "it was taken off before the barrel went");
+    assert(kiran_has<KiranParent>(a, lantern) == 0, "and hangs on nobody");
+    end();
+    return 0;
+}
+
+var pace: f32 = 0.0;                                       # how far a step goes
+# Goes `far` along x with whom the player steers, on both machines as each hears of it: 0, or one pace.
+fn walk(who: cstring, far: f32) {
+    var e = called(a, who);
+    if (far != 0.0) {
+        at(a, e).position.x = at(a, e).position.x + far;
+        var t, v = kiran_net_input(state_of(a), str_from("go"), err);
+    }
+    step(net, s, a, 0, 0);
+    var many = kiran_net_drain_inbox(state_of(s));
+    for (var i = 0; i < many; i += 1) {
+        if (kiran_net_as_input(kiran_net_inbox(state_of(s), i)) == 0) { continue; }
+        at(s, called(s, who)).position.x = at(s, called(s, who)).position.x + pace;
+    }
+    return 0;
+}
+# Where the turn of an entity is.
+fn turn_at(w, entity): i64 {
+    var p = at(w, entity);
+    return p + offsetof(KiranTransform, rotation);
+}
+# Whom a player steers.
+fn test_mine() {
+    test_group("whom a player steers");
+    begin(50);
+    var cart = called(s, "cart");
+    var here = called(a, "cart");
+    var t, v = kiran_net_give(s, cart, str_from("anna"), err);
+    steps(net, s, a, 0, 0, 12);
+    assert(kiran_net_is_mine(a, here) == 1 && kiran_net_is_mine(s, cart) == 0, "the cart is anna's");
+    assert_eq(vec_len(_kiran_net_line(state_of(a)).list), 3, "and who is there is so once");
+    var right = 1;
+    pace = 0.25;
+    for (var i = 1; i <= 60; i += 1) {
+        walk("cart", 0.25);
+        right = right & (at(a, here).position.x == f32_from(3.0 + 0.25 * f64_from(i)));
+    }
+    assert_eq(right, 1, "it moves at once, and nothing holds it back, although an answer takes 100 ms");
+    for (var i = 0; i < 20; i += 1) { walk("cart", 0.0); }
+    assert(at(s, cart).position.x == 18.0 && same(s, a, "cart") == 1, "on the server it has gone as far");
+
+    # A wall that only the server knows of: at 20.
+    for (var i = 0; i < 40; i += 1) {
+        walk("cart", 0.25);
+        if (at(s, cart).position.x > 20.0) { at(s, cart).position.x = 20.0; }
+    }
+    assert(at(a, here).position.x < 22.5, "a wall of the server's holds the player up, but for what is on its way");
+    for (var i = 0; i < 20; i += 1) {
+        walk("cart", 0.0);
+        if (at(s, cart).position.x > 20.0) { at(s, cart).position.x = 20.0; }
+    }
+    assert(at(a, here).position.x == 20.0, "in the end it stands at the wall");
+
+    # The server turns them round, and puts them somewhere else.
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 180.0);
+    kiran_transform_turn(at(s, cart), &q);
+    at(s, cart).position.x = -5.0;
+    var jumps = 0;
+    for (var i = 0; i < 12; i += 1) {
+        var before: f32 = at(a, here).position.x;
+        walk("cart", 0.25);
+        jumps = jumps + (at(a, here).position.x != before + 0.25);
+    }
+    assert_eq(jumps, 1, "they are put right once, and go on from there");
+    for (var i = 0; i < 20; i += 1) { walk("cart", 0.0); }
+    assert(at(s, cart).position.x == -2.0 && same(s, a, "cart") == 1, "what was gone since then still counts");
+    # A little is not worth it as long as they move: less than a degree, or a centimetre.
+    var now: HQuatf = at(a, here).rotation;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 180.4);
+    kiran_transform_turn(at(s, cart), &q);
+    at(s, cart).position.x = at(s, cart).position.x + 0.005;
+    for (var i = 0; i < 12; i += 1) { walk("cart", 0.25); }
+    assert(memeq(&now, _kiran_as<HQuatf>(turn_at(a, here)), 16) == 1, "they aren't turned for less than a degree");
+    assert(at(a, here).position.x == 1.0, "nor moved for half a centimetre");
+    for (var i = 0; i < 20; i += 1) { walk("cart", 0.0); }
+    assert_eq(same(s, a, "cart"), 1, "once they stand it is made good");
+    kiran_turn_set(&q, 1.0, 0.0, 0.0, 30.0);
+    kiran_transform_turn(at(s, cart), &q);
+    for (var i = 0; i < 12; i += 1) { walk("cart", 0.25); }
+    assert(memeq(&q, _kiran_as<HQuatf>(turn_at(a, here)), 16) == 1, "for more they are, while they move");
+    for (var i = 0; i < 20; i += 1) { walk("cart", 0.0); }
+    # And takes it away from them.
+    t, v = kiran_net_give(s, cart, str_from(""), err);
+    steps(net, s, a, 0, 0, 12);
+    assert_eq(kiran_net_is_mine(a, here), 0, "it is nobody's");
+    at(a, here).position.x = 9.0;
+    at(s, cart).position.x = 2.0;
+    steps(net, s, a, 0, 0, 15);
+    assert_eq(same(s, a, "cart"), 1, "and goes where the server has it");
+    end();
+    return 0;
+}
+# Two players who only stand there, and are pushed.
+fn test_pushed() {
+    test_group("two who stand there and are pushed");
+    begin(10);
+    var b = machine(net, 3, "ben");
+    spawn_level(b);
+    var t, v = kiran_net_give(s, called(s, "cart"), str_from("anna"), err);
+    t, v = kiran_net_give(s, called(s, "door"), str_from("ben"), err);
+    steps(net, s, a, b, 0, 40);
+    assert_eq(kiran_net_is_mine(a, called(a, "cart")), 1, "anna has the cart");
+    assert_eq(kiran_net_is_mine(b, called(b, "door")), 1, "and ben the door");
+    at(s, called(s, "cart")).position.z = 5.0;
+    at(s, called(s, "door")).position.z = 6.0;
+    steps(net, s, a, b, 0, 12);
+    assert(same(s, a, "cart") == 1 && same(s, b, "door") == 1, "they are where they were pushed, without a word");
+    assert(same(s, a, "door") == 1 && same(s, b, "cart") == 1, "and each sees the other one there");
+    kiran_world_free(b);
+    end();
+    return 0;
+}
+# The same over a bad line.
+fn test_mine_bad() {
+    test_group("whom a player steers, over a bad line");
+    begin(30);
+    var cart = called(s, "cart");
+    var t, v = kiran_net_give(s, cart, str_from("anna"), err);
+    steps(net, s, a, 0, 0, 12);
+    net_bad(net, 20, 10, 40);
+    var most: f64 = 0.0;
+    pace = 0.125;
+    for (var i = 1; i <= 200; i += 1) {
+        walk("cart", 0.125);
+        var off: f64 = f64_abs(f32_to(at(a, called(a, "cart")).position.x) - 3.0 - 0.125 * f64_from(i));
+        if (off > most) { most = off; }
+    }
+    assert(most < 1.0, "it is never pulled far from where the player has gone");
+    for (var i = 0; i < 60; i += 1) { walk("cart", 0.0); }
+    assert(at(s, cart).position.x == 28.0 && same(s, a, "cart") == 1, "and both agree in the end");
+    end();
+    return 0;
+}
+
+# Only what is near.
+fn test_near() {
+    test_group("only what is near");
+    begin(5);
+    var area: KiranInterestArea;
+    kiran_interest_area_init(&area, 0.0, 0.0, 0.0, 10.0);
+    assert_eq(kiran_net_watch(s, str_from("anna"), &area), 1, "the player sees 10 metres");
+    at(s, called(s, "door")).position.x = 9.0;
+    steps(net, s, a, 0, 0, 10);
+    assert_eq(same(s, a, "door"), 1, "what is in them");
+    at(s, called(s, "door")).position.x = 50.0;
+    steps(net, s, a, 0, 0, 10);
+    assert(at(a, called(a, "door")).position.x == 9.0, "what goes further away stays where it was seen last");
+    kiran_net_watch(s, str_from("anna"), _kiran_as<KiranInterestArea>(0));
+    steps(net, s, a, 0, 0, 10);
+    assert_eq(same(s, a, "door"), 1, "until the player sees all again");
+    # The lantern is one metre above its cart, which is far away.
+    kiran_net_watch(s, str_from("anna"), &area);
+    at(s, called(s, "cart")).position.x = 50.0;
+    at(s, called(s, "lantern")).position.y = 2.0;
+    var t, v = kiran_propagate_transforms(s, err);
+    steps(net, s, a, 0, 0, 10);
+    assert(at(a, called(a, "lantern")).position.y == 1.0, "it goes by where somebody is in the world");
+    end();
+    return 0;
+}
+
+# The same house three times, and a level that is saved.
+fn test_levels() {
+    test_group("levels");
+    net = net_new(5);
+    s = machine(net, 1, "home");
+    a = machine(net, 2, "anna");
+    for (var i = 0; i < 3; i += 1) {
+        spawn_level(s);
+        spawn_level(a);
+        at(s, called(s, "door")).position.z = f32_from(f64_from(i + 1));
+    }
+    steps(net, s, a, 0, 0, 20);
+    var q: KiranQuery;
+    kiran_query<KiranReplicated>(s, &q);
+    var many = 0;
+    var right = 1;
+    while (kiran_query_next(&q) == 1) {
+        var there = kiran_net_here(a, q.entity);
+        many = many + 1;
+        if (there == KIRAN_ENTITY_NONE) { right = 0; continue; }
+        right = right & (at(a, there).position.z == at(s, q.entity).position.z);
+    }
+    assert(many == 9 && right == 1, "each of three doors, carts and lanterns is who it is on the server");
+    var one: i64[1];
+    one[0] = called(s, "door");
+    var list = vec_new();
+    vec_push(list, one[0]);
+    vec_push(list, called(s, "lamp"));
+    var t, text = kiran_scene_save(s, list, str_from("yard"), KIRAN_SCENE_CYML, default_alloc(), err);
+    assert_eq(t, Ok, "a saved level");
+    assert(str_contains_cstr(text, "shared = true") == 1, "says who is shared");
+    end();
+    return 0;
+}
+
+# How often places are sent.
+fn test_rate() {
+    test_group("how often places are sent");
+    var most = 0;
+    for (var rate = 10; rate < 31; rate += 20) {
+        net = net_new(1);
+        s = machine(net, 1, "home");
+        spawn_level(s);
+        assert_eq(kiran_net_set_rate(state_of(s), rate), 1, "a rate");
+        a = machine(net, 2, "anna");
+        spawn_level(a);
+        steps(net, s, a, 0, 0, 30);
+        var changes = 0;
+        for (var i = 0; i < 60; i += 1) {
+            at(s, called(s, "door")).position.x = f32_from(f64_from(i + 10));
+            var g: *KiranGuest = _kiran_guest_find(_kiran_net_line(state_of(a)), called(s, "door"));
+            var was: f32 = g.state.position.x;
+            step(net, s, a, 0, 0);
+            changes = changes + (g.state.position.x != was);
+        }
+        assert(changes == rate || changes == rate - 1, "so many times in a second");
+        net.now = net.now + 3000000000;                    # both stand still for a while
+        step(net, s, a, 0, 0);
+        changes = 0;
+        for (var i = 0; i < 60; i += 1) {
+            at(s, called(s, "door")).position.y = f32_from(f64_from(i + 10));
+            var g: *KiranGuest = _kiran_guest_find(_kiran_net_line(state_of(a)), called(s, "door"));
+            var was: f32 = g.state.position.y;
+            step(net, s, a, 0, 0);
+            changes = changes + (g.state.position.y != was);
+        }
+        assert(changes == rate || changes == rate - 1, "and not more to make up for a pause");
+        end();
+    }
+    net = net_new(1);
+    s = machine(net, 1, "home");
+    assert(kiran_net_set_rate(state_of(s), 0) == 0 && kiran_net_set_rate(state_of(s), 1001) == 0, "from 1 to 1000");
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# A level of which much is gone when somebody comes.
+fn test_much() {
+    test_group("a level of which much is gone");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"heap\"\n");
+    for (var i = 0; i < 300; i += 1) {
+        str_builder_add_cstr(sb, "\n[[entries]]\nkind = \"entity\"\nid = \"stone");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, "\"\nshared = true\n\n---\n");
+    }
+    var text: Str = str_builder_build(sb);
+    var t, heap = kiran_scene_load(str_data(text), str_len(text) - 5, KIRAN_SCENE_CYML, err);
+    var v = 0;
+    net = net_new(1);
+    s = machine(net, 1, "home");
+    a = machine(net, 2, "anna");
+    t, v = kiran_scene_spawn(s, heap, KIRAN_ENTITY_NONE, 0, err);
+    t, v = kiran_scene_spawn(a, heap, KIRAN_ENTITY_NONE, 0, err);
+    var q: KiranQuery;
+    kiran_query<KiranReplicated>(s, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (kiran_entity_index(q.entity) % 10 > 0) { kiran_despawn(s, q.entity, err); }
+    }
+    steps(net, s, a, 0, 0, 30);
+    assert_eq(kiran_entity_count(a), 30, "270 of 300 stones are gone here, too");
+    var right = 1;
+    kiran_query<KiranReplicated>(s, &q);
+    while (kiran_query_next(&q) == 1) { right = right & (kiran_net_here(a, q.entity) != KIRAN_ENTITY_NONE); }
+    assert_eq(right, 1, "and the others are who they are");
+    kiran_scene_free(heap);
+    end();
+    return 0;
+}
+
+# A moment without memory, on either side.
+fn test_no_memory() {
+    test_group("a moment without memory");
+    var right = 0;
+    var told = 0;
+    for (var tries = 0; tries < 60; tries += 1) {
+        begin(1);
+        var crate = made("barrel", 5.0);
+        var t, v = kiran_net_give(s, called(s, "door"), str_from("anna"), err);
+        t, v = kiran_set_parent(s, called(s, "lantern"), crate, err);
+        fl_fail_after(tries);
+        told = told + (steps(net, s, a, 0, 0, 3) == 0);
+        fl_fail_after(-1);
+        steps(net, s, a, 0, 0, 40);
+        if (kiran_net_status(state_of(a)) == KIRAN_NET_ENDED) {
+            t, v = kiran_net_connect_over(a, plug_new(net, 2), 1, err);
+            steps(net, s, a, 0, 0, 40);
+        }
+        var lantern = called(a, "lantern");
+        var door = called(a, "door");
+        var ok = many_called(a, "barrel") == 1 && kiran_net_is_mine(a, door) == 1;
+        ok = ok && kiran_has<KiranParent>(a, lantern) == 1 && kiran_has<KiranPredictionBuffer>(a, door) == 1;
+        ok = ok && kiran_has<KiranNetInterpolation>(a, lantern) == 1 && same(s, a, "lantern") == 1;
+        if (ok) { ok = kiran_get<KiranParent>(a, lantern).entity == called(a, "barrel"); }
+        right = right + ok;
+        end();
+    }
+    assert_eq(right, 60, "is made good afterwards, whenever it was");
+    assert(told > 0, "and a step says so when it couldn't look at somebody");
+    # Two hundred more on the server, and no memory for the longer list: nobody of the level is gone for that.
+    right = 0;
+    for (var tries = 0; tries < 12; tries += 1) {
+        begin(1);
+        for (var i = 0; i < 200; i += 1) { made("barrel", 1.0); }
+        fl_fail_after(tries);
+        steps(net, s, a, 0, 0, 2);
+        fl_fail_after(-1);
+        steps(net, s, a, 0, 0, 20);
+        right = right + (many_called(a, "door") == 1 && many_called(a, "cart") == 1 && many_called(a, "lantern") == 1);
+        end();
+    }
+    assert_eq(right, 12, "a level keeps what it has");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    var before = fl_live_count();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    assert_eq(level_new(), 1, "the yard");
+    test_places();
+    test_bad();
+    test_keys();
+    test_come_and_go();
+    test_asked();
+    test_hanging();
+    test_mine();
+    test_pushed();
+    test_mine_bad();
+    test_near();
+    test_levels();
+    test_rate();
+    test_much();
+    test_no_memory();
+    kiran_scene_free(level);
+    assert_eq(fl_live_count(), before, "all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

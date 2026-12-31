@@ -1,0 +1,175 @@
+# consumer_net.cyr — a program that takes what several machines need: hisab, the core, majra's relay and the bundle
+# for the network. It is started twice, by scripts/gates.sh: `home` listens and says on which port, and `anna 4711`
+# connects with it. Of 100 packets each of them loses 25. Both say at the end where the cart is that anna steers,
+# where the door is that the server moves, and how many crates there are. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/majra-relay.cyr"
+include "lib/kiran-net.cyr"
+
+var world = 0;                                             # a KiranWorld
+var err = 0;                                               # a KiranError
+var level = 0;                                             # a KiranSceneDef
+
+# UDP that loses packets.
+struct Lossy { udp: *KiranUdp; seed; }
+impl KiranWire for Lossy {
+    # The time.
+    fn wire_now(self): i64 { return self.udp.wire_now(); }
+    # Sends three of four.
+    fn wire_send(self, whom, p, n): i64 {
+        self.seed = self.seed * 6364136223846793005 + 1442695040888963407;
+        if ((self.seed >> 40) % 100 < 25) { return n; }
+        return self.udp.wire_send(whom, p, n);
+    }
+    # Receives.
+    fn wire_receive(self, p, room, whom: *i64): i64 { return self.udp.wire_receive(p, room, whom); }
+    # Ends it.
+    fn wire_close(self): i64 {
+        self.udp.wire_close();
+        return fl_free(self);
+    }
+}
+# One around a socket.
+fn lossy(udp: *KiranUdp, seed): *Lossy {
+    var l: *Lossy = _kiran_as<Lossy>(fl_alloc(sizeof(Lossy)));
+    l.udp = udp;
+    l.seed = seed;
+    return l;
+}
+
+# This machine.
+fn here(): *KiranNetState { return kiran_resource_mut<KiranNetState>(world); }
+# Who has this name, or KIRAN_ENTITY_NONE, and how many have it.
+fn called(name: cstring): (i64, i64) {
+    var found = KIRAN_ENTITY_NONE;
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranName>(world, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq_cstr(kiran_query_get<KiranName>(&q).text, name) == 0) { continue; }
+        found = q.entity;
+        many = many + 1;
+    }
+    return (found, many);
+}
+# Where somebody is.
+fn at(name: cstring): *KiranTransform {
+    var e, many = called(name);
+    return kiran_get<KiranTransform>(world, e);
+}
+# Says how the world is, to a millimetre.
+fn tell() {
+    var e, crates = called("crate");
+    print("cart ", 5);
+    fmt_int(f64_to(f32_to(at("cart").position.x) * 1000.0));
+    print(" door ", 6);
+    fmt_int(f64_to(f32_to(at("door").position.y) * 1000.0));
+    print(" crates ", 8);
+    fmt_int(crates);
+    println("");
+    return 0;
+}
+
+# The world that both begin with.
+fn begin(): i64 {
+    var text = "name = \"yard\"\n\n[[entries]]\nkind = \"prefab\"\nid = \"crate\"\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"cart\"\nshared = true\n\n---\n"
+        + "[[entries]]\nkind = \"entity\"\nid = \"door\"\nshared = true\n";
+    var t, w = kiran_world_new(err);
+    world = w;
+    var u, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_CYML, err);
+    level = s;
+    return t == Ok && u == Ok;
+}
+# A step, of five milliseconds.
+fn step(): i64 {
+    sleep_ms(5);
+    var t, v = kiran_net_step(world, 0.005, err);
+    return t == Ok;
+}
+
+# The server. It moves the cart for each input that comes, and says so when it has had a hundred.
+fn home() {
+    var t, v = kiran_net_start(world, str_from("home"), KIRAN_NET_SERVER, err);
+    var u, udp = kiran_udp_listen(0, err);
+    if (u == Err) { return 1; }
+    fmt_int(kiran_udp_port(udp));
+    println("");
+    t, v = kiran_net_listen_over(world, lossy(udp, 11), err);
+    t, v = kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, 0, err);
+    var moves = 0;
+    for (var i = 0; i < 6000; i += 1) {
+        step();
+        var many = kiran_net_drain_inbox(here());
+        for (var k = 0; k < many; k += 1) {
+            var m: *KiranNetMessage = kiran_net_inbox(here(), k);
+            if (m.kind == KIRAN_NET_LEAVE) { return tell(); }
+            if (m.kind == KIRAN_NET_JOIN) {
+                var cart, n = called("cart");
+                t, v = kiran_net_give(world, cart, kiran_net_as_who(m).node_id, err);
+            }
+            if (m.kind != KIRAN_NET_INPUT) { continue; }
+            moves = moves + 1;
+            at("cart").position.x = at("cart").position.x + 0.125;
+            at("door").position.y = at("door").position.y + 0.01;
+            if (moves == 20 || moves == 40) {
+                t, v = kiran_scene_spawn_prefab(world, level, str_from("crate"), _kiran_as<Str>(0), KIRAN_ENTITY_NONE, err);
+            }
+            if (moves == 60) {
+                var crate, n = called("crate");
+                kiran_despawn(world, crate, err);
+            }
+            if (moves == 100) {
+                t, v = kiran_net_tell(here(), _kiran_as<Str>(0), str_from("enough"), KIRAN_ENTITY_NONE, str_from(""), err);
+            }
+        }
+    }
+    println("nobody has come");
+    return 1;
+}
+# A player, who goes a hundred steps, and leaves a while after the server has said that it has seen them all.
+fn anna(port) {
+    var t, v = kiran_net_start(world, str_from("anna"), KIRAN_NET_CLIENT, err);
+    var u, udp = kiran_udp_connect("127.0.0.1", port, err);
+    if (u == Err) { return 1; }
+    t, v = kiran_net_connect_over(world, lossy(udp, 5), _kiran_as<KiranUdp>(udp).whom, err);
+    kiran_net_prefabs(world, level);
+    t, v = kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, 0, err);
+    var moves = 0;
+    var left = 6000;
+    for (var i = 0; i < left; i += 1) {
+        var cart, n = called("cart");
+        if (moves < 100 && kiran_net_is_mine(world, cart) == 1) {
+            moves = moves + 1;
+            at("cart").position.x = at("cart").position.x + 0.125;
+            t, v = kiran_net_input(here(), str_from("go"), err);
+        }
+        step();
+        var many = kiran_net_drain_inbox(here());
+        for (var k = 0; k < many; k += 1) {
+            if (kiran_net_as_event(kiran_net_inbox(here(), k)) != 0) { left = i + 100; }
+        }
+    }
+    if (moves < 100 || left == 6000) { println("there is no server"); }
+    tell();
+    kiran_net_close(world);
+    return 0;
+}
+
+# See above.
+fn main() {
+    alloc_init();
+    args_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    if (begin() == 0 || argc() < 2) { return 1; }
+    if (argc() == 2) { return home(); }
+    var port = 0;
+    var digits = argv(2);
+    for (var i = 0; load8(digits + i) >= 48; i += 1) { port = port * 10 + load8(digits + i) - 48; }
+    return anna(port);
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

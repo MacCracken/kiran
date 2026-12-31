@@ -1,0 +1,140 @@
+# net_wire.cyr — what packets go through: UDP over IPv4, and whatever else a game has.
+#
+# UDP loses packets, brings them twice or in another order; net_line.cyr lives with that. So does it with anything
+# else that says how to send and receive a packet of up to 1200 bytes, a KiranWire: tests have one that loses as many
+# as they like, with a clock of their own.
+
+# A way for packets. `whom` is a number above 0 by which it knows another machine; what it means is its own affair.
+trait KiranWire {
+    # The time in nanoseconds, by a clock that never goes back.
+    fn wire_now(self): i64;
+    # Sends n bytes to somebody, or loses them. It never waits.
+    fn wire_send(self, whom, p, n): i64;
+    # Takes the next packet that has come, up to `room` bytes, to p, and says from whom it is. Returns how long it is;
+    # 0 for one that is passed over, because it was longer or something was wrong with it; or -1 when none is there.
+    fn wire_receive(self, p, room, whom: *i64): i64;
+    # Ends it, and gives back what it has. It isn't used afterwards.
+    fn wire_close(self): i64 { return 0; }
+}
+
+# UDP: a socket, and the one machine that it is for, or 0 for all that come.
+struct KiranUdp { socket; whom; }
+
+# An address and a port as one number.
+#must_use
+#inline
+fn _kiran_udp_whom(address, port): i64 { return (address & 0xFFFFFFFF) | (port << 32); }
+
+# Takes a packet and says who has sent it: its length, or -11 when there is none, or another number below 0. `from`
+# gets the 16 bytes of the address.
+fn _kiran_udp_from(socket, p, room, from): i64 {
+    var size: i64[1];
+    size[0] = 16;
+    #ifdef CYRIUS_TARGET_WIN
+    # UPSTREAM(L58) — the stdlib can't say on Windows who has sent a packet: sys_recvfrom answers -38 there. So it is
+    # found and called as the stdlib does it itself for sendto.
+    if (_kiran_udp_call == 0) {
+        var ws = syscall(0xF013, "ws2_32.dll");            # GetModuleHandleA
+        if (ws == 0) { return -38; }
+        _kiran_udp_call = syscall(0xF014, ws, "recvfrom"); # GetProcAddress
+        if (_kiran_udp_call == 0) { return -38; }
+    }
+    var n = callptr(_kiran_udp_call, socket, p, room, 0, from, &size) & 0xFFFFFFFF;
+    if (n == 0xFFFFFFFF) { return _net_wsa_io_err(); }
+    return n;
+    #else
+    return sys_recvfrom(socket, p, room, 0, from, &size);
+    #endif
+}
+#ifdef CYRIUS_TARGET_WIN
+var _kiran_udp_call = 0;
+#endif
+
+impl KiranWire for KiranUdp {
+    # The time since the machine was started.
+    fn wire_now(self): i64 { return clock_now_ns(); }
+    # Sends. What the network can't take now is lost, as on the way.
+    fn wire_send(self, whom, p, n): i64 {
+        if (self.whom != 0) {
+            var t, v = sock_send(self.socket, p, n);
+            return t == Ok;
+        }
+        return sock_sendto(self.socket, p, n, whom & 0xFFFFFFFF, whom >> 32) == n;
+    }
+    # Receives.
+    fn wire_receive(self, p, room, whom: *i64): i64 {
+        var from: u8[16];
+        var n = _kiran_udp_from(self.socket, p, room, &from);
+        if (n == -11) { return -1; }
+        # Any other error is about one packet: a machine that isn't there any more answers so to what was sent to it.
+        if (n < 0 || n >= room) { return 0; }
+        whom[0] = _kiran_udp_whom(load32(&from + 4), load8(&from + 2) << 8 | load8(&from + 3));
+        return n;
+    }
+    # Ends it.
+    fn wire_close(self): i64 {
+        sock_close(self.socket);
+        return fl_free(self);
+    }
+}
+
+# Fails because of a system call: what was to be done, and the system's number for what went wrong.
+fn _kiran_udp_fail(err: *KiranError, what: cstring, code): Result {
+    return _kiran_fail_number(err, KIRAN_ERR_OTHER, what, code);
+}
+# A socket that never waits, in a KiranUdp of its own: `Ok` with that.
+fn _kiran_udp_new(err: *KiranError): Result {
+    var t, s = udp_socket();
+    if (t == Err) { return _kiran_udp_fail(err, "there is no socket for a network, error ", s); }
+    var u: *KiranUdp = _kiran_as<KiranUdp>(fl_alloc(sizeof(KiranUdp)));
+    if (u == 0) {
+        sock_close(s);
+        return _kiran_fail_memory(err);
+    }
+    u.socket = s;
+    u.whom = 0;
+    var n = sock_set_nonblocking(s);
+    if (n >= 0) { return Ok(u); }
+    u.wire_close();
+    return _kiran_udp_fail(err, "a socket can't be made not to wait, error ", 0 - n);
+}
+# Listens on a port of all addresses of this machine; port 0 lets the system choose one. `Ok` with a *KiranUdp, or
+# `Err` when the port is taken or the system doesn't let it.
+fn kiran_udp_listen(port, err: *KiranError): Result {
+    if (port < 0 || port > 65535) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "a port is from 0 to 65535, and not ", port);
+    }
+    var u: *KiranUdp = _kiran_as<KiranUdp>(_kiran_udp_new(err)?);
+    var t, v = sock_bind(u.socket, 0, port);
+    if (t == Ok) { return Ok(u); }
+    u.wire_close();
+    return _kiran_udp_fail(err, "this port can't be listened on, error ", v);
+}
+# Talks with one other machine, by its name or its address, such as "192.168.1.5". `Ok` with a *KiranUdp, or `Err`
+# when there is no such name; whether anybody is there shows later. Finding a name can take up to 5 seconds.
+fn kiran_udp_connect(host: cstring, port, err: *KiranError): Result {
+    if (port < 1 || port > 65535) {
+        return _kiran_fail_number(err, KIRAN_ERR_INVALID_ARGUMENT, "a port is from 1 to 65535, and not ", port);
+    }
+    var address = net_resolve_ipv4_ms(host, 5000);
+    if (address <= 0) {
+        return _kiran_fail_about(err, KIRAN_ERR_OTHER, "there is no such machine: ", host, strlen(host));
+    }
+    var u: *KiranUdp = _kiran_as<KiranUdp>(_kiran_udp_new(err)?);
+    var t, v = sock_connect(u.socket, address, port);
+    if (t == Ok) {
+        u.whom = _kiran_udp_whom(address, port);
+        return Ok(u);
+    }
+    u.wire_close();
+    return _kiran_udp_fail(err, "there is no way to that machine, error ", v);
+}
+# The port that it has on this machine, or 0.
+#must_use
+fn kiran_udp_port(u: *KiranUdp): i64 {
+    var name: u8[16];
+    var size: i64[1];
+    size[0] = 16;
+    if (sys_getsockname(u.socket, &name, &size) != 0) { return 0; }
+    return load8(&name + 2) << 8 | load8(&name + 3);
+}

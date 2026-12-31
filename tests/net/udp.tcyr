@@ -1,0 +1,92 @@
+# udp.tcyr — the connection over real sockets, within this machine.
+
+var err = 0;                                               # a KiranError
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+# A world's machine.
+fn state_of(w): *KiranNetState { return kiran_resource_mut<KiranNetState>(w); }
+# Steps of the network for two worlds until the first one has this status, for so many milliseconds at the most. It goes
+# by the clock: on Windows a sleep of one millisecond can take 15.
+fn until(a, b, status, most): i64 {
+    var end = clock_now_ms() + most;
+    while (clock_now_ms() < end) {
+        var t, v = kiran_net_step(a, 0.001, err);
+        if (b != 0) { t, v = kiran_net_step(b, 0.001, err); }
+        if (kiran_net_status(state_of(a)) == status) { return 1; }
+        sleep_ms(1);
+    }
+    return 0;
+}
+# A world.
+fn world_new(): i64 {
+    var t, w = kiran_world_new(err);
+    return w;
+}
+# The port that a world listens on.
+fn port_of(w): i64 {
+    var l: *KiranNetLine = _kiran_net_line(state_of(w));
+    var u: *KiranUdp = _kiran_as<KiranUdp>(load64(l));     # its wire comes first
+    return kiran_udp_port(u);
+}
+
+# Two worlds and their sockets.
+fn test_sockets() {
+    test_group("over sockets");
+    var s = world_new();
+    var a = world_new();
+    var t, v = kiran_net_listen(s, 0, err);
+    assert_eq(t, Ok, "a server on a port that the system chooses");
+    var port = port_of(s);
+    assert(port > 0 && port < 65536, "which can be asked for");
+    t, v = kiran_net_connect(a, "localhost", port, err);
+    assert_eq(t, Ok, "a player who knows it by its name");
+    assert_eq(until(a, s, KIRAN_NET_CONNECTED, 9000), 1, "comes in");
+    t, v = kiran_net_tell(state_of(a), _kiran_as<Str>(0), str_from("chat"), KIRAN_ENTITY_NONE, str_from("hello"), err);
+    var heard = 0;
+    for (var i = 0; i < 2000 && heard == 0; i += 1) {
+        t, v = kiran_net_step(a, 0.001, err);
+        t, v = kiran_net_step(s, 0.001, err);
+        var many = kiran_net_drain_inbox(state_of(s));
+        for (var k = 0; k < many; k += 1) {
+            heard = heard + (kiran_net_as_event(kiran_net_inbox(state_of(s), k)) != 0);
+        }
+        sleep_ms(1);
+    }
+    assert_eq(heard, 1, "and is heard");
+    assert(kiran_net_ping(state_of(a), str_from("server")) >= 0.0, "how long a packet takes");
+
+    # The port is taken.
+    var other = world_new();
+    t, v = kiran_net_listen(other, port, err);
+    assert(t == Err && memeq(why(), "this port can't be listened on, error ", 38) == 1, "a port that somebody has");
+    assert(kiran_resource<KiranNetState>(other) == 0, "gives no connection");
+    t, v = kiran_net_listen(other, 70000, err);
+    assert_streq(why(), "a port is from 0 to 65535, and not 70000", "a port that there isn't");
+    t, v = kiran_net_connect(other, "127.0.0.1", 0, err);
+    assert_streq(why(), "a port is from 1 to 65535, and not 0", "nobody listens on 0");
+    t, v = kiran_net_connect(other, "", 7777, err);
+    assert_streq(why(), "there is no such machine: ", "a machine without a name");
+
+    kiran_world_free(s);
+    assert_eq(until(a, 0, KIRAN_NET_ENDED, 9000), 1, "the server goes, and the player is told");
+    assert_streq(kiran_net_reason(state_of(a)), "closed", "why");
+    # Nobody is there any more: what the system says about that ends nothing.
+    t, v = kiran_net_connect(a, "127.0.0.1", port, err);
+    assert_eq(until(a, 0, KIRAN_NET_ENDED, 2000), 0, "the player goes on asking for a while");
+    assert_eq(kiran_net_status(state_of(a)), KIRAN_NET_CONNECTS, "until somebody comes");
+    kiran_world_free(a);
+    kiran_world_free(other);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_sockets();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -17,6 +17,7 @@ FAULTS = [
     ("acoustics.absorption", "the last digit of a constant of ISO 9613-1", "refs.py", 'D("4.6151")', 'D("4.6152")'),
     ("clock.steps", "a step that is due exactly now", "refs.py", "while left >= step:", "while left > step:"),
     ("net.contains", "a player exactly on the edge of an area", "refs.py", "zip(p, center)) <= radius", "zip(p, center)) < radius"),
+    ("net.turn", "a turn that goes the longer way round", "refs.py", "way = -1 if dot(start, end) < 0", "way = -1 if dot(start, end) > 0"),
     ("net.check_prediction", "a prediction exactly as far off as is allowed", "refs.py", "far2 > threshold", "far2 >= threshold"),
     ("aabb.is_visible", "a box that only touches a plane", "refs.py", "all(less(plane(c), 0)", "all(not less(0, plane(c))"),
     ("net.clock_sync", "the weight of a clock sample", "refs.py", "Q(9, 10) + o / 10", "Q(9, 10) + o / 11"),

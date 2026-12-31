@@ -94,6 +94,12 @@ def unit_vector():
     return [F32.nearest(Q(x / s)) for x in v]
 
 
+def unit_quat():
+    v = [random.gauss(0, 1) for _ in range(4)]
+    s = sum(x * x for x in v) ** 0.5
+    return [F32.nearest(Q(x / s)) for x in v]
+
+
 def sides():
     """Somebody who listens and a sound around them: near, far, almost straight to one side, or exactly."""
     ears, right = near(-20, 20, 3), random.choice((unit_vector(), near(-9, 9, 3), f(1, 0, 0)))
@@ -460,6 +466,7 @@ CASES = {
     "acoustics.delays": lambda: random.choice((near(2, 60, 3), [F32.nearest(Q(random.randrange(4, 120), 2)) for _ in range(3)])) + [random.choice((44100, 48000))],
     "acoustics.absorption": lambda: near(50, 16000) + near(0, 100) + near(-20, 50),
     "net.interpolate": lambda: random.choice((near(-100, 100, 6), wild(6))) + random.choice((near(0, Q(1, 10), random.randrange(1, 20)), f(0.5), f(1), f(-1, 0.25), f(5))),
+    "net.turn": lambda: random.choice((lambda a: a + [F32.nearest(F32.value(b) + Q(random.randrange(-99, 100), 1000)) for b in a], lambda a: a + unit_quat(), lambda a: wild(8)))(unit_quat()) + random.choice((near(0, Q(1, 10), random.randrange(1, 20)), f(0.5), f(0.8), f(5))),
     "net.contains": lambda: near(-2, 2, 3) + near(0, 3) + near(-2, 2, 3) if random.random() < 0.7 else wild(7),
     "net.check_prediction": lambda: near(-2, 2, 6) + near(0, 3) if random.random() < 0.7 else wild(7),
     "net.clock_sync": lambda: d(1.7e12) + [x for k in range(random.randrange(1, 30)) for x in [F64.nearest(Q(17 * 10**11 + 1000 * k) + Q(random.randrange(10**6), 1000) + t) for t in (0, 480 + random.randrange(40), random.randrange(-3, 90))]],
@@ -566,6 +573,7 @@ EDGES = [
         (0, 0, 0, 0.1, 0.2, 0.3, 0.7, 1.4, 2.1, 9), (0, 0, 0, 1, 0, 0, -10, "1e-6", 0, 50), (0, 0, 0, 1, 0, 0, 10, "1e-20", 0, 50))),
     ("sound.spatial_pan", f(50, 50)), ("sound.spatial_pan", f(-50, 50)), ("sound.spatial_pan", f(3, 0)), ("sound.spatial_pan", f(3, -1)),
     ("net.interpolate", f(1, 2, 3, 4, 5, 6, 0.5, 0.5)), ("net.interpolate", f(1, 2, 3, 4, 5, 6, 1) + short),
+    ("net.turn", f(0, 0, 0, 1, 0, 0, 0, 1, 0.5)), ("net.turn", f(0, 0, 0, 1, 1, 0, 0, 0, 0.5)), ("net.turn", f(0, 0, 0, 1, 0, 0, 0, -1, 0.5)), ("net.turn", f(0, 0, 0, 1, 0, 1, 0, 0, 0)), ("net.turn", f(0, 0, 0, 1, 0, 3, 0, 0, 0.5, 0.5)), ("net.turn", f(0, 0, 0, 0, 0, 0, 0, 0, 0.5)), ("net.turn", f(0, 0, 0, 0, 0, 0, 0, 1, 0)), ("net.turn", f(1, 0, 0, 0, "1e-30", 1, 0, 0, "1e-30")),
     ("net.contains", f(0, 0, 0, 3, 1, 2, 2)), ("net.contains", f(1, 1, 1, 0, 1, 1, 1)), ("net.contains", f(1, 1, 1, -1, 1, 1, 1)), ("net.contains", f("1e-30", 0, 0, 0, 0, 0, 0)),
     ("net.check_prediction", f(1, 2, 2, 0, 0, 0, 3)), ("net.check_prediction", f(1, 2, 2, 0, 0, 0, 2.9)), ("net.check_prediction", f(1, 1, 1, 1, 1, 1, 0)), ("net.check_prediction", f(1, 1, 1, 1, 1, 1, -1)),
     ("net.clock_sync", d(5, 1, 3, 1)), ("net.clock_sync", d(5, 1, 3, 0)), ("net.clock_sync", d(5)),

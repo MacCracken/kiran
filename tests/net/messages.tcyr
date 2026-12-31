@@ -1,0 +1,476 @@
+# messages.tcyr — messages between machines: what is in them, their limits, the lists in which they wait, and their
+# JSON, which is read strictly.
+# rust src/net.rs: net_state_server, net_state_client, net_state_peers, net_state_messaging, net_state_inbox
+# rust src/net.rs: net_state_tick, relay_accessible, net_role_default, net_state_as_world_resource, broadcast_via_relay
+# rust src/net.rs: snapshot_serde_roundtrip, net_message_serde, input_message_serde, delta_serde_roundtrip
+# rust src/net.rs: reliability_serde, net_owner_component, replicated_component, serialize_replicate_component
+# rust src/net.rs: inbox_is_limited_by_size, dropped_states_do_not_hide_memory
+
+var err = 0;                                               # a KiranError
+var net = 0;                                               # a KiranNetState
+
+# This machine.
+fn n(): *KiranNetState { return net; }
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+
+# A server, in place of the machine that there was.
+fn server(): i64 {
+    kiran_net_state_drop(n());
+    return kiran_net_server(n(), str_from("server-1"));
+}
+
+# Lets a message come that somebody has come. Returns whether it is taken.
+fn joins(name: cstring): i64 {
+    var m: KiranNetMessage;
+    if (kiran_net_message_who(&m, KIRAN_NET_JOIN, str_from(name)) == 0) { return -1; }
+    return kiran_net_receive(n(), &m);
+}
+
+# A snapshot of `many` entities, the first at x and the others at 1.
+fn crowd(s: *KiranStateSnapshot, many, x: f32): i64 {
+    s.tick = 1;
+    s.count = many;
+    s.entities = fl_alloc(many * sizeof(KiranEntityState));
+    memset(s.entities, 0, many * sizeof(KiranEntityState));
+    for (var i = 0; i < many; i += 1) {
+        var one: *KiranEntityState = _kiran_state_at(s.entities, i);
+        one.entity_id = i;
+        one.position.x = 1.0;
+        one.rotation.w = 1.0;
+    }
+    _kiran_state_at(s.entities, 0).position.x = x;
+    return 0;
+}
+
+# Who this is, and who else.
+fn test_machines() {
+    test_group("machines");
+    assert_eq(server(), 1, "a server");
+    assert(kiran_net_is_server(n()) == 1 && kiran_net_is_client(n()) == 0, "it is one, and no client");
+    assert_streq(_kiran_text_c(n().node_id), "server-1", "its name");
+    assert_eq(kiran_net_peer_count(n()), 0, "nobody else");
+    kiran_net_add_peer(n(), str_from("player-1"));
+    kiran_net_add_peer(n(), str_from("player-2"));
+    kiran_net_add_peer(n(), str_from("player-1"));
+    assert_eq(kiran_net_peer_count(n()), 2, "each only once");
+    assert_eq(kiran_net_remove_peer(n(), str_from("player-1")), 1, "one goes");
+    assert_eq(kiran_net_remove_peer(n(), str_from("player-1")), 0, "and can't go twice");
+    assert(str_eq_cstr(kiran_net_peer(n(), 0), "player-2") == 1 && kiran_net_peer(n(), 1) == 0, "the other is there");
+    kiran_net_advance_tick(n());
+    assert_eq(kiran_net_advance_tick(n()), 2, "two ticks");
+    kiran_net_state_drop(n());
+    assert_eq(kiran_net_client(n(), str_from("player-42")), 1, "a client");
+    assert(kiran_net_is_client(n()) == 1 && kiran_net_is_server(n()) == 0, "it is one, and no server");
+    return 0;
+}
+
+# majra's relay.
+fn test_relay() {
+    test_group("the relay");
+    assert_eq(server(), 1, "a server");
+    assert_streq(relay_node_id(kiran_net_relay(n())), "server-1", "it has the machine's name");
+    var ears = relay_subscribe(kiran_net_relay(n()));
+    assert_eq(kiran_net_broadcast_via_relay(n(), "game.state", "{\"tick\":1}"), 1, "the first message is number 1");
+    assert_eq(kiran_net_broadcast_via_relay(n(), "game.state", "{\"tick\":2}"), 2, "and the next one 2");
+    var got = chan_try_recv(ears);
+    assert(got > 0, "who listens gets it");
+    assert_streq(load64(got + 32), "{\"tick\":1}", "with what was said");
+    relay_msg_release(got);
+    return 0;
+}
+
+# What goes out.
+fn test_outbox() {
+    test_group("what goes out");
+    assert_eq(server(), 1, "a server");
+    var m: KiranNetMessage;
+    for (var i = 0; i < 2; i += 1) {
+        assert_eq(kiran_net_message_who(&m, KIRAN_NET_JOIN, str_from("p1")), 1, "a message");
+        assert_eq(kiran_net_send(n(), &m), 1, "goes out");
+    }
+    assert_eq(kiran_net_drain_outbox(n()), 2, "both are taken");
+    var who: *KiranNetWho = kiran_net_as_who(kiran_net_outbox(n(), 1));
+    assert_streq(_kiran_text_c(who.node_id), "p1", "and can be read");
+    assert(kiran_net_outbox(n(), 2) == 0 && kiran_net_outbox(n(), -1) == 0, "there is no third");
+    assert_eq(kiran_net_drain_outbox(n()), 0, "then none waits");
+
+    var t, v = kiran_net_tell(n(), str_from("anna"), str_from("chat"), 7, str_from("hello"), err);
+    assert_eq(t, Ok, "an event for somebody");
+    t, v = kiran_net_input(n(), str_from("left"), err);
+    assert_eq(t, Ok, "and an input");
+    assert_eq(kiran_net_drain_outbox(n()), 2, "both go out");
+    var e: *KiranNetEvent = kiran_net_as_event(kiran_net_outbox(n(), 0));
+    assert(str_eq_cstr(kiran_net_outbox(n(), 0).who, "anna") == 1 && e.entity_id == 7, "to whom, and about whom");
+    assert(str_eq_cstr(e.topic, "chat") == 1 && str_eq_cstr(e.payload, "hello") == 1, "and what");
+    assert(kiran_net_as_input(kiran_net_outbox(n(), 0)) == 0, "it is no input");
+    assert_streq(_kiran_text_c(kiran_net_as_input(kiran_net_outbox(n(), 1)).payload), "left", "the other one is");
+
+    var long = fl_alloc(1048578);
+    memset(long, 120, 1048578);
+    t, v = kiran_net_input(n(), str_new_a(fl_allocator(), long, 1048576), err);
+    assert_eq(t, Ok, "an input of 1 MB");
+    t, v = kiran_net_input(n(), str_new_a(fl_allocator(), long, 1048577), err);
+    assert_streq(why(), "a message can't have an input above 1 MB", "a longer one");
+    t, v = kiran_net_tell(n(), _kiran_as<Str>(0), str_new_a(fl_allocator(), long, 257), 0, str_from(""), err);
+    assert_streq(why(), "a message can't have a topic above 256 bytes", "a long topic");
+    kiran_net_drain_outbox(n());
+    for (var i = 0; i < 4096; i += 1) {
+        if (kiran_net_message_who(&m, KIRAN_NET_LEAVE, str_from("p1")) == 1) { v = kiran_net_send(n(), &m); }
+    }
+    assert_eq(v, 1, "4096 can wait");
+    t, v = kiran_net_input(n(), str_from("left"), err);
+    assert_eq(t, Err, "and not one more");
+    assert_eq(kiran_net_drain_outbox(n()), 4096, "all are taken");
+    fl_free(long);
+    return 0;
+}
+
+# What comes, and how much of it.
+fn test_inbox() {
+    test_group("what comes");
+    assert_eq(server(), 1, "a server");
+    assert_eq(joins("other"), 1, "a message comes");
+    assert_eq(kiran_net_drain_inbox(n()), 1, "and is taken");
+    assert_eq(kiran_net_inbox(n(), 0).kind, KIRAN_NET_JOIN, "somebody has come");
+    assert(kiran_net_inbox(n(), 1) == 0, "and nobody else");
+
+    # No more than 64 MB.
+    var long = fl_alloc(1048576);
+    memset(long, 120, 1048576);
+    var text = Str { long, 1048576 };
+    var taken = 0;
+    var m: KiranNetMessage;
+    for (var i = 0; i < 100; i += 1) {
+        if (kiran_net_message_input(&m, str_from("c"), i, &text) == 1) { taken = taken + kiran_net_receive(n(), &m); }
+    }
+    assert_eq(kiran_net_drain_inbox(n()), taken, "what was taken is there");
+    assert_eq(taken, 63, "63 inputs of 1 MB");
+    assert_eq(joins("c"), 1, "then there is room again");
+    assert_eq(kiran_net_drain_inbox(n()), 1, "for the next one");
+    fl_free(long);
+
+    # Names, and how many.
+    var name: u8[258];
+    memset(&name, 97, 257);
+    store8(&name + 257, 0);
+    assert_eq(joins(&name), 0, "a name of 257 bytes is refused");
+    store8(&name + 256, 0);
+    assert_eq(joins(&name), 1, "one of 256 isn't");
+    var s: KiranStateSnapshot;
+    crowd(&s, 10001, 1.0);
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &s);
+    assert_eq(kiran_net_receive(n(), &m), 0, "10001 entities are refused");
+    crowd(&s, 10000, 1.0);
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &s);
+    assert_eq(kiran_net_receive(n(), &m), 1, "10000 aren't");
+    crowd(&s, 2, 1.0);
+    _kiran_state_at(s.entities, 1).owner = _kiran_text_copy(str_new_a(fl_allocator(), &name, 256));
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &s);
+    assert_eq(kiran_net_receive(n(), &m), 1, "an owner of 256 bytes");
+    var more: u8[257];
+    memset(&more, 97, 257);
+    crowd(&s, 2, 1.0);
+    _kiran_state_at(s.entities, 1).owner = _kiran_text_copy(str_new_a(fl_allocator(), &more, 257));
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &s);
+    assert_eq(kiran_net_receive(n(), &m), 0, "and one of 257, which is refused");
+    m.kind = 6;
+    assert_eq(kiran_net_receive(n(), &m), 0, "a kind that there isn't is refused");
+    return 0;
+}
+
+# Entities whose place is no number.
+fn test_broken() {
+    test_group("places that are no numbers");
+    assert_eq(server(), 1, "a server");
+    var s: KiranStateSnapshot;
+    var m: KiranNetMessage;
+    crowd(&s, 3, f32_from(F64_NAN));
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &s);
+    assert_eq(kiran_net_receive(n(), &m), 1, "the message is taken");
+    kiran_net_drain_inbox(n());
+    var got: *KiranStateSnapshot = kiran_net_as_snapshot(kiran_net_inbox(n(), 0));
+    assert(got.count == 2 && _kiran_state_at(got.entities, 0).entity_id == 1, "without the one that is broken");
+    crowd(&s, 1, 0.0 - f32_from(F64_INFINITY));
+    kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &s);
+    assert_eq(kiran_net_receive(n(), &m), 1, "one without an end");
+    kiran_net_drain_inbox(n());
+    assert_eq(kiran_net_as_snapshot(kiran_net_inbox(n(), 0)).count, 0, "is left out as well");
+    crowd(&s, 2, 1.0);
+    _kiran_state_at(s.entities, 0).rotation.z = f32_from(F64_NAN);
+    var d = KiranStateDelta { 1, 2, s.entities, 2, 0, 0 };
+    kiran_net_message(&m, KIRAN_NET_DELTA, &d);
+    assert_eq(kiran_net_receive(n(), &m), 1, "a turn that is no number");
+    kiran_net_drain_inbox(n());
+    assert_eq(kiran_net_as_delta(kiran_net_inbox(n(), 0)).count, 1, "too");
+
+    # What is left out takes no room.
+    for (var i = 0; i < 200; i += 1) {
+        crowd(&s, 10000, 1.0);
+        for (var k = 1; k < 10000; k += 1) { _kiran_state_at(s.entities, k).position.y = f32_from(F64_NAN); }
+        kiran_net_message(&m, KIRAN_NET_SNAPSHOT, &s);
+        if (kiran_net_receive(n(), &m) == 0) { break; }
+    }
+    assert_eq(kiran_net_drain_inbox(n()), 200, "200 large ones that had only one good entity each");
+    return 0;
+}
+
+# What a message is as JSON, or what is wrong with it.
+fn told(text: cstring, al): cstring {
+    var m: KiranNetMessage;
+    var t, v = kiran_net_message_from_json(&m, str_from(text), err);
+    if (t == Err) { return why(); }
+    t, v = kiran_net_message_to_json(&m, al, err);
+    kiran_net_message_drop(&m);
+    return str_cstr(v);
+}
+# Whether a message is written as it was read.
+fn same(text: cstring): i64 { return streq(told(text, default_alloc()), text); }
+
+# Messages as texts.
+fn test_json() {
+    test_group("JSON");
+    assert_eq(same("{\"StateSnapshot\":{\"tick\":42,\"entities\":[{\"entity_id\":7,\"position\":[1.0,2.0,3.0],"
+        + "\"rotation\":[0.0,0.0,0.0,1.0],\"owner\":\"player\"},{\"entity_id\":18446744073709551615,"
+        + "\"position\":[0.1,-3.5,1e-7],\"rotation\":[0.5,0.5,0.5,0.5],\"owner\":null}]}}"), 1, "a snapshot");
+    assert_eq(same("{\"StateSnapshot\":{\"tick\":0,\"entities\":[]}}"), 1, "one of nobody");
+    assert_eq(same("{\"StateDelta\":{\"base_tick\":1,\"tick\":2,\"changes\":[{\"entity_id\":5,"
+        + "\"position\":[10.0,20.0,30.0],\"rotation\":[0.0,0.0,0.0,1.0],\"owner\":\"server\"}],"
+        + "\"removed\":[4294967299,8]}}"), 1, "what has changed");
+    assert_eq(same("{\"StateDelta\":{\"base_tick\":1,\"tick\":2,\"changes\":[],\"removed\":[]}}"), 1, "nothing has");
+    assert_eq(same("{\"InputReplication\":{\"node_id\":\"主人公\",\"tick\":9223372036854775808,"
+        + "\"payload\":\"{\\\"keys\\\": [\\\"W\\\"]}\\n\\u0001\"}}"), 1, "an input, with any characters");
+    assert_eq(same("{\"PlayerJoin\":{\"node_id\":\"p1\"}}"), 1, "somebody comes");
+    assert_eq(same("{\"PlayerLeave\":{\"node_id\":\"\"}}"), 1, "and goes");
+    assert_eq(same("{\"Event\":{\"node_id\":\"p1\",\"topic\":\"chat\",\"entity_id\":null,\"payload\":\"hi\"}}"), 1,
+      "an event");
+    assert_eq(same("{\"Event\":{\"node_id\":\"p1\",\"topic\":\"hit\",\"entity_id\":0,\"payload\":\"\"}}"), 1,
+      "one about the first entity");
+    assert_streq(told(" {\"PlayerJoin\" : {\"x\":[1,{}], \"node_id\":\"a\", \"x\":2}}\n", default_alloc()),
+      "{\"PlayerJoin\":{\"node_id\":\"a\"}}", "what a message doesn't have is passed over");
+    return 0;
+}
+
+# A message with a list of `many` numbers that it doesn't have, and a name with commas and brackets, which count for
+# nothing.
+fn long_one(many): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "{\"PlayerJoin\":{\"node_id\":\",[{\\\",[{\",\"x\":[0");
+    for (var i = 1; i < many; i += 1) { str_builder_add_cstr(sb, ",0"); }
+    str_builder_add_cstr(sb, "]}}");
+    return str_cstr(str_builder_build(sb));
+}
+
+# What is refused, and why.
+fn test_refused() {
+    test_group("what is refused");
+    var al = default_alloc();
+    assert_streq(told("{\"PlayerJoin\":{}}", al), "node_id has to be there", "a field that is missing");
+    assert_streq(told("{\"PlayerJoin\":{\"node_id\":\"a\",\"node_id\":\"b\"}}", al),
+      "node_id has to be there only once", "one that is there twice");
+    assert_streq(told("{\"PlayerJoin\":{\"node_id\":5}}", al), "node_id has to be a text", "a number for a text");
+    assert_streq(told("{\"PlayerJoin\":{\"node_id\":null}}", al), "node_id has to be a text", "nothing for a text");
+    assert_streq(told("{\"PlayerJoin\":\"a\"}", al), "what is in a message has to be a table", "a text for a table");
+    assert_streq(told("{\"PlayerWins\":{}}", al), "there is no such message: PlayerWins", "a message that there isn't");
+    assert_streq(told("{}", al), "this has to be a table with one message", "none at all");
+    assert_streq(told("{\"PlayerJoin\":{\"node_id\":\"a\"},\"PlayerLeave\":{\"node_id\":\"a\"}}", al),
+      "this has to be a table with one message", "two in one");
+    assert_streq(told("[]", al), "this has to be a table with one message", "a list");
+    assert(memeq(told("{\"PlayerJoin\"", al), "this is no JSON: ", 17) == 1, "half of one");
+    assert_streq(told("[[[[[[[[[]]]]]]]]]", al), "this is no JSON: nesting too deep", "lists in lists");
+    var tick = "{\"InputReplication\":{\"node_id\":\"a\",\"tick\":";
+    assert_streq(told("{\"InputReplication\":{\"node_id\":\"a\",\"tick\":-1,\"payload\":\"\"}}", al),
+      "tick has to be a whole number, 0 or more", "a number below 0");
+    assert_streq(told("{\"InputReplication\":{\"node_id\":\"a\",\"tick\":1.0,\"payload\":\"\"}}", al),
+      "tick has to be a whole number, 0 or more", "one with a point");
+    assert_streq(told("{\"InputReplication\":{\"node_id\":\"a\",\"tick\":18446744073709551616,\"payload\":\"\"}}", al),
+      "tick has to be a whole number, 0 or more", "one that is too large");
+    assert_streq(told("{\"StateSnapshot\":{\"tick\":1,\"entities\":{}}}", al), "entities has to be a list", "no list");
+    assert_streq(told("{\"StateSnapshot\":{\"tick\":1,\"entities\":[7]}}", al), "entities[0] has to be a table",
+      "a number for an entity");
+    assert_streq(told("{\"StateSnapshot\":{\"tick\":1,\"entities\":[{\"entity_id\":1,\"position\":[1,2],"
+        + "\"rotation\":[0,0,0,1]}]}}", al), "entities[0].position has to be a list of 3 numbers", "two for three");
+    assert_streq(told("{\"StateSnapshot\":{\"tick\":1,\"entities\":[{\"entity_id\":1,\"position\":[1,2,null],"
+        + "\"rotation\":[0,0,0,1]}]}}", al), "entities[0].position has to be a list of numbers", "nothing for a number");
+    assert_streq(told("{\"StateSnapshot\":{\"tick\":1,\"entities\":[{\"entity_id\":1,\"position\":[1,2,3],"
+        + "\"owner\":null}]}}", al), "entities[0].rotation has to be there", "a turn that is missing, as in 1.1.0");
+    assert_streq(told("{\"StateDelta\":{\"base_tick\":1,\"tick\":1,\"changes\":[]}}", al),
+      "removed has to be there", "and who is gone");
+    assert_streq(told("{\"StateDelta\":{\"base_tick\":1,\"tick\":1,\"changes\":[],\"removed\":[1,\"b\"]}}", al),
+      "removed has to be a list of entities", "a text for an entity");
+    assert(memeq(told(long_one(262141), al), "{\"PlayerJoin\":{\"node_id\":\",[{", 29) == 1, "262144 values are read");
+    assert_streq(told(long_one(262142), al), "there is far too much in it for a message", "one more isn't even begun");
+    assert_streq(told("{\"Event\":{\"node_id\":\"a\",\"topic\":\"\",\"payload\":\"\"}}", al),
+      "entity_id has to be there", "an event without the field for whom it is about");
+    return 0;
+}
+
+# A component of a game's own, as the compiler writes and reads it.
+#derive(Serialize, names = "Closed, Open")
+enum Lid { LID_CLOSED; LID_OPEN; }
+#derive(Serialize)
+struct Rim { wide: i32; }
+#derive(Serialize, serde_floats)
+struct Chest { gold: i32; full: bool; lid: Lid; weight: f32; marks: u8[2]; rim: Rim; }
+impl KiranComponent for Chest {
+    # Its name.
+    fn component_name(self): cstring { return "Chest"; }
+}
+
+# A chest as JSON.
+fn chest_to_json(c: *Chest, al, e: *KiranError): Result { return kiran_net_json_write(c, &Chest_to_json_a, al, e); }
+# And back.
+fn chest_from_json(c: *Chest, text: Str, e: *KiranError): Result {
+    return kiran_net_json_read<Chest>(c, text, &Chest_from_json_str, &Chest_to_json_a, e);
+}
+# A label, which can be none.
+#derive(Serialize)
+struct Tag { label: Str; }
+# What is wrong with one, or "".
+fn tag(text: cstring): cstring {
+    var c: Tag;
+    var t, v = kiran_net_json_read<Tag>(&c, str_from(text), &Tag_from_json_str, &Tag_to_json_a, err);
+    if (t == Err) { return why(); }
+    return "";
+}
+# What is wrong with a chest, or "".
+fn chest(text: cstring): cstring {
+    var c: Chest;
+    var t, v = chest_from_json(&c, str_from(text), err);
+    if (t == Err) { return why(); }
+    return "";
+}
+
+# Components as texts.
+fn test_components() {
+    test_group("components as texts");
+    var t, w = kiran_world_new(err);
+    var u, other = kiran_world_new(err);
+    var v, e = kiran_spawn(w, err);
+    var o: KiranNetOwner;
+    assert_eq(kiran_net_owner_init(&o, str_from("player-1")), 1, "an owner");
+    t, v = kiran_set(w, e, &o, err);
+    assert_streq(_kiran_text_c(kiran_get<KiranNetOwner>(w, e).node_id), "player-1", "whose it is");
+    var r: KiranReplicated;
+    kiran_replicated_init(&r);
+    t, v = kiran_set(w, e, &r, err);
+    assert_eq(kiran_has<KiranReplicated>(w, e), 1, "and that all see it");
+    t, v = kiran_net_component_to_json<KiranNetOwner>(w, e, &kiran_net_owner_to_json, default_alloc(), err);
+    assert_streq(str_cstr(v), "\"player-1\"", "the owner as a text");
+    var e2 = 0;
+    u, e2 = kiran_spawn(other, err);
+    t, v = kiran_net_component_from_json<KiranNetOwner>(other, e2, &kiran_net_owner_from_json, v, err);
+    assert_eq(t, Ok, "goes to another world");
+    assert_streq(_kiran_text_c(kiran_get<KiranNetOwner>(other, e2).node_id), "player-1", "and is the same there");
+    t, v = kiran_net_component_from_json<KiranNetOwner>(other, e2, &kiran_net_owner_from_json, str_from("5"), err);
+    assert_streq(why(), "an owner has to be a text", "a number is refused");
+    assert_streq(_kiran_text_c(kiran_get<KiranNetOwner>(other, e2).node_id), "player-1", "and changes nothing");
+    t, v = kiran_net_component_to_json<Chest>(w, e, &chest_to_json, default_alloc(), err);
+    assert(t == Ok && v == 0, "somebody without a chest");
+
+    var c: Chest;
+    memset(&c, 0, sizeof(Chest));
+    c.gold = -5;
+    c.full = true;
+    c.lid = LID_OPEN;
+    c.weight = 0.1;
+    c.marks[1] = 200;
+    c.rim.wide = 3;
+    t, v = kiran_set(w, e, &c, err);
+    t, v = kiran_net_component_to_json<Chest>(w, e, &chest_to_json, default_alloc(), err);
+    assert_streq(str_cstr(v), "{\"gold\":-5,\"full\":true,\"lid\":\"Open\",\"weight\":0.1,\"marks\":[0,200],"
+      + "\"rim\":{\"wide\":3}}", "a chest as a text");
+    t, v = kiran_net_component_from_json<Chest>(other, e2, &chest_from_json, v, err);
+    assert_eq(t, Ok, "goes to another world as well");
+    assert_eq(memeq(kiran_get<Chest>(other, e2), &c, sizeof(Chest)), 1, "bit by bit");
+    kiran_despawn(other, e2, err);
+    t, v = kiran_net_component_from_json<Chest>(other, e2, &chest_from_json, str_from("{}"), err);
+    assert_eq(v, KIRAN_ERR_ENTITY_DESPAWNED, "for somebody who is gone");
+    kiran_world_free(w);
+    kiran_world_free(other);
+
+    assert_streq(chest("{\"rim\":{\"wide\":3,\"x\":1},\"gold\":1,\"full\":false,\"lid\":\"Closed\",\"weight\":2,"
+        + "\"marks\":[1,2],\"more\":[]}"), "", "in any order, and with more than it has");
+    assert_streq(chest("{\"full\":false,\"lid\":\"Closed\",\"weight\":2,\"marks\":[1,2],\"rim\":{\"wide\":3}}"),
+      "gold has to be there", "a field that is missing");
+    assert_streq(chest("{\"gold\":3000000000,\"full\":false,\"lid\":\"Closed\",\"weight\":2,\"marks\":[1,2],"
+        + "\"rim\":{\"wide\":3}}"), "gold has to be a whole number, and not too large", "one that is too large");
+    assert_streq(chest("{\"gold\":1.5,\"full\":false,\"lid\":\"Closed\",\"weight\":2,\"marks\":[1,2],"
+        + "\"rim\":{\"wide\":3}}"), "gold has to be a whole number, and not too large", "one with a point");
+    assert_streq(chest("{\"gold\":1,\"full\":0,\"lid\":\"Closed\",\"weight\":2,\"marks\":[1,2],\"rim\":{\"wide\":3}}"),
+      "full has to be true or false", "a number for yes or no");
+    assert_streq(chest("{\"gold\":1,\"full\":true,\"lid\":\"Ajar\",\"weight\":2,\"marks\":[1,2],\"rim\":{\"wide\":3}}"),
+      "lid has to be a word that there is", "a word that there isn't");
+    assert_streq(chest("{\"gold\":1,\"full\":true,\"lid\":\"Open\",\"weight\":\"2\",\"marks\":[1,2],"
+        + "\"rim\":{\"wide\":3}}"), "weight has to be a number", "a text for a number");
+    assert_streq(chest("{\"gold\":1,\"full\":true,\"lid\":\"Open\",\"weight\":2,\"marks\":[1,2],\"rim\":{}}"),
+      "wide has to be there", "a field that is missing further in");
+    assert_streq(chest("{\"gold\":1,\"full\":true,\"lid\":\"Open\",\"weight\":2,\"marks\":[1,2],\"rim\":7}"),
+      "rim has to be a table", "a number for a table");
+    assert_streq(chest("{\"gold\":1,\"full\":true,\"lid\":\"Open\",\"weight\":2,\"marks\":[1,256],\"rim\":{\"wide\":3}}"),
+      "marks has to be a whole number, and not too large", "too large in a list");
+    return 0;
+}
+
+# A text that can be none.
+fn test_none() {
+    test_group("a text that can be none");
+    assert_streq(tag("{\"label\":\"x\"}"), "", "one");
+    assert_streq(tag("{\"label\":null}"), "", "none");
+    assert_streq(tag("{\"label\":5}"), "label has to be a text", "a number is neither");
+    return 0;
+}
+
+# Without memory.
+fn test_no_memory() {
+    test_group("without memory");
+    fl_poison_enable();
+    var text = str_from("{\"StateDelta\":{\"base_tick\":1,\"tick\":2,\"changes\":[{\"entity_id\":5,\"position\":[1,2,3],"
+      + "\"rotation\":[0,0,0,1],\"owner\":\"server\"}],\"removed\":[7]}}");
+    var event = str_from("{\"Event\":{\"node_id\":\"p1\",\"topic\":\"chat\",\"entity_id\":null,\"payload\":\"hi\"}}");
+    var before = fl_live_count();
+    var m: KiranNetMessage;
+    var many = 0;
+    for (var which = 0; which < 2; which += 1) {
+        var one: Str = text;
+        if (which == 1) { one = event; }
+        var t = Err;
+        var v = 0;
+        for (var i = 0; t == Err && i < 40; i += 1) {
+            fl_fail_after(i);
+            t, v = kiran_net_message_from_json(&m, one, err);
+            if (t == Err) { many = many + (v == KIRAN_ERR_OUT_OF_MEMORY || v == KIRAN_ERR_OTHER); }
+            if (t == Ok) { t = kiran_net_receive(n(), &m); t = Ok * (t == 1) + Err * (t == 0); }
+        }
+        fl_fail_after(-1);
+        assert_eq(t, Ok, "in the end it is taken");
+    }
+    assert(many >= 6, "each want of memory is told");
+    kiran_net_drain_inbox(n());
+    kiran_net_drain_inbox(n());
+    kiran_net_state_drop(n());
+    assert(fl_live_count() <= before, "nothing is left behind");
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    net = fl_alloc(sizeof(KiranNetState));
+    memset(net, 0, sizeof(KiranNetState));
+    test_machines();
+    test_relay();
+    test_outbox();
+    test_inbox();
+    test_broken();
+    test_json();
+    test_refused();
+    test_components();
+    test_none();
+    test_no_memory();
+    return assert_summary();
+}
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

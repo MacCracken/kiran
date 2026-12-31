@@ -16,7 +16,7 @@ Library code calls the writer that takes an allocator, `T_to_json_a`: the other 
 ## Consequences
 
 - **Positive** — A field that is added to a type is in its JSON. The same bytes come out on every target.
-- **Negative** — **The generated reader is more lenient than serde.** A field that is missing or of another kind reads as 0, where 1.1.0 refused the document. `null` for a float reads as a NaN. What is no JSON, a list of another length than its array, an unknown variant of an enum with payloads and a key that stands twice are refused. Phase 9.1 has to look at this for messages from other machines.
+- **Negative** — **The generated reader is more lenient than serde.** A field that is missing or of another kind reads as 0, where 1.1.0 refused the document. `null` for a float reads as a NaN. What is no JSON, a list of another length than its array, an unknown variant of an enum with payloads and a key that stands twice are refused. For messages from other machines phase 9.1 has a strict reader of its own, and for components one that checks the generated one ([ADR 022](022-several-machines.md)).
 - **Negative** — A reader takes its memory from the heap for good, 224 bytes for a small message, unless `alloc_push` leads it into an arena, and that is not possible while threads are running.
 - **Negative** — Some of the 79 types have fields that the compiler has no JSON for: lists of texts or of pairs, maps, and numbers that may be absent; and fields that 1.1.0 left out on purpose. Each is settled in the phase that ports the type.
 - **Neutral** — `tests/json.tcyr` holds the compiler to all of this.

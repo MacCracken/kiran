@@ -1,0 +1,661 @@
+# sync.tcyr — where everybody is, for other machines, and messages that have to arrive.
+# rust src/net.rs: build_snapshot_basic, build_delta_detects_changes, build_delta_new_entity
+# rust src/net.rs: apply_snapshot_updates_positions, apply_delta_updates_only_changed, empty_delta_no_changes
+# rust src/net.rs: delta_with_removed_entity, apply_snapshot_missing_entity_no_panic, large_snapshot_1000
+# rust src/net.rs: entity_state_partial_eq, full_snapshot_delta_apply_cycle, build_delta_large_hashmap_path
+# rust src/net.rs: interpolation_basic, interpolation_clamps, interpolation_retarget
+# rust src/net.rs: prediction_buffer_record_and_lookup, prediction_buffer_overflow, prediction_check_within_threshold
+# rust src/net.rs: prediction_discard_old, step_interpolation_updates_position, prediction_buffer_as_component
+# rust src/net.rs: reliable_channel_send_unreliable, reliable_channel_send_reliable, reliable_channel_ack
+# rust src/net.rs: reliable_channel_dedup, reliable_channel_retransmit, interest_area_contains, interest_area_boundary
+# rust src/net.rs: build_snapshot_filtered_test, build_snapshot_filtered_all_in_range, tagged_message_serde
+# rust src/net.rs: dedup_survives_forged_sequence, trimmed_sequences_stay_received, retransmits_in_send_order
+# rust src/net.rs: non_finite_positions_are_not_applied, delta_reports_owner_change, interpolation_starts_at_the_entity
+# rust src/net.rs: prediction_uses_latest_record_and_reports_bad_ones, clock_sync_ignores_bad_samples
+# rust src/net.rs: negative_interest_radius_contains_nothing, broken_position_does_not_stop_replication
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var ids: i64[1200];                                        # entities of it
+
+# What went wrong last.
+fn why(): cstring { return kiran_error_text(err); }
+# An empty world, in place of the one that there was.
+fn begin(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    return t == Ok;
+}
+# Somebody at (x, y, z), as number k of `ids`.
+fn put_at(k, x: f32, y: f32, z: f32): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, y, z);
+    t, v = kiran_set(world, e, &at, err);
+    ids[k] = e;
+    return e;
+}
+# Where number k of `ids` is along x.
+fn x_of(k): f32 { return kiran_get<KiranTransform>(world, ids[k]).position.x; }
+# Makes number k of `ids` somebody's.
+fn owned(k, name: cstring): i64 {
+    var o: KiranNetOwner;
+    if (kiran_net_owner_init(&o, str_from(name)) == 0) { return 0; }
+    var t, v = kiran_set(world, ids[k], &o, err);
+    return t == Ok;
+}
+# A place.
+fn place(p: *HVec3f, x: f32): *HVec3f {
+    p.x = x;
+    p.y = 0.0;
+    p.z = 0.0;
+    return p;
+}
+# A snapshot of `many` who are nowhere in a world, with the numbers from 0 on, number i at i on x.
+fn numbered(s: *KiranStateSnapshot, tick, many): i64 {
+    s.tick = tick;
+    s.count = many;
+    s.entities = 0;
+    if (many == 0) { return 0; }
+    s.entities = fl_alloc(many * sizeof(KiranEntityState));
+    memset(s.entities, 0, many * sizeof(KiranEntityState));
+    for (var i = 0; i < many; i += 1) {
+        var one: *KiranEntityState = _kiran_state_at(s.entities, i);
+        one.entity_id = i;
+        one.position.x = f32_from(f64_from(i));
+        one.rotation.w = 1.0;
+    }
+    return 0;
+}
+
+# Everybody at once.
+fn test_snapshot() {
+    test_group("snapshots");
+    begin();
+    put_at(0, 1.0, 2.0, 3.0);
+    put_at(1, 4.0, 5.0, 6.0);
+    owned(0, "player-1");
+    var s: KiranStateSnapshot;
+    var t, n = kiran_snapshot_build(world, 10, &ids, 2, &s, err);
+    assert(t == Ok && n == 2 && s.tick == 10 && s.count == 2, "two of them");
+    var a: *KiranEntityState = _kiran_state_at(s.entities, 0);
+    var b: *KiranEntityState = _kiran_state_at(s.entities, 1);
+    assert(a.position.x == 1.0 && a.position.y == 2.0 && a.position.z == 3.0, "where the first one is");
+    assert(str_eq_cstr(a.owner, "player-1") == 1 && b.owner == 0, "the first is somebody's, the second nobody's");
+    assert(a.rotation.w == 1.0 && a.entity_id == ids[0], "not turned, and who it is");
+    assert(kiran_state_same(a, a) == 1 && kiran_state_same(a, b) == 0, "each is only like itself");
+    kiran_snapshot_drop(&s);
+
+    # Somebody who isn't there any more, has no place, or one that is no number.
+    put_at(2, 7.0, 0.0, 0.0);
+    kiran_despawn(world, ids[2], err);
+    var u, e = kiran_spawn(world, err);
+    ids[3] = e;
+    put_at(4, f32_from(F64_NAN), 0.0, 0.0);
+    t, n = kiran_snapshot_build(world, 11, &ids, 5, &s, err);
+    assert_eq(n, 3, "who is gone, and who is nowhere, are left out");
+    assert(_kiran_state_at(s.entities, 2).entity_id == e && _kiran_state_at(s.entities, 2).position.x == 0.0,
+      "who has no place is in the middle");
+    kiran_snapshot_drop(&s);
+    t, n = kiran_snapshot_build(world, 12, &ids, 0, &s, err);
+    assert(t == Ok && n == 0, "nobody at all");
+
+    begin();
+    for (var i = 0; i < 1000; i += 1) { put_at(i, f32_from(f64_from(i)), 0.0, 0.0); }
+    t, n = kiran_snapshot_build(world, 42, &ids, 1000, &s, err);
+    assert(n == 1000 && _kiran_state_at(s.entities, 999).position.x == 999.0, "a thousand");
+    kiran_snapshot_drop(&s);
+    return 0;
+}
+
+# Only who is near.
+fn test_area() {
+    test_group("who is near");
+    var a: KiranInterestArea;
+    var p: HVec3f;
+    kiran_interest_area_init(&a, 0.0, 0.0, 0.0, 10.0);
+    assert_eq(kiran_interest_area_contains(&a, place(&p, 5.0)), 1, "in it");
+    assert_eq(kiran_interest_area_contains(&a, place(&p, 0.0)), 1, "in its middle");
+    assert_eq(kiran_interest_area_contains(&a, place(&p, 10.0)), 1, "on its edge");
+    assert_eq(kiran_interest_area_contains(&a, place(&p, 10.1)), 0, "just outside");
+    assert_eq(kiran_interest_area_contains(&a, place(&p, 15.0)), 0, "outside");
+    for (var k = 0; k < 3; k += 1) {
+        # Along each axis by itself, around (1, 2, 3).
+        kiran_interest_area_init(&a, 1.0, 2.0, 3.0, 5.0);
+        var to: f32[3];
+        for (var i = 0; i < 3; i += 1) { to[i] = f32_from(f64_from(i + 1)); }
+        to[k] = to[k] - 5.0;
+        assert_eq(kiran_interest_area_contains(&a, &to), 1, "5 metres away");
+        to[k] = to[k] - 0.01;
+        assert_eq(kiran_interest_area_contains(&a, &to), 0, "and a little more");
+    }
+    kiran_interest_area_init(&a, 0.0, 0.0, 0.0, -10.0);
+    assert_eq(kiran_interest_area_contains(&a, place(&p, 0.0)), 0, "nothing is in one below 0");
+    kiran_interest_area_init(&a, 0.0, 0.0, 0.0, f32_from(F64_INFINITY));
+    assert_eq(kiran_interest_area_contains(&a, place(&p, 300000000000000000000000000000000000000.0)), 1,
+      "all is in one without an end");
+    assert_eq(kiran_interest_area_contains(&a, place(&p, f32_from(F64_NAN))), 0, "but what is nowhere");
+    begin();
+    put_at(0, 5.0, 0.0, 0.0);
+    put_at(1, 100.0, 0.0, 0.0);
+    owned(1, "far");
+    var s: KiranStateSnapshot;
+    kiran_interest_area_init(&a, 0.0, 0.0, 0.0, 20.0);
+    var t, n = kiran_snapshot_build_near(world, 1, &ids, 2, &a, &s, err);
+    assert(n == 1 && _kiran_state_at(s.entities, 0).entity_id == ids[0], "only the near one");
+    kiran_snapshot_drop(&s);
+    kiran_interest_area_init(&a, 0.0, 0.0, 0.0, 100.0);
+    t, n = kiran_snapshot_build_near(world, 1, &ids, 2, &a, &s, err);
+    assert_eq(n, 2, "both");
+    kiran_snapshot_drop(&s);
+    return 0;
+}
+
+# What has changed.
+fn test_delta() {
+    test_group("what has changed");
+    var old: KiranStateSnapshot;
+    var new: KiranStateSnapshot;
+    var d: KiranStateDelta;
+    numbered(&old, 1, 2);
+    numbered(&new, 2, 2);
+    _kiran_state_at(new.entities, 1).position.x = 15.0;
+    var t, n = kiran_delta_build(&old, &new, &d, err);
+    assert(t == Ok && n == 1 && d.base_tick == 1 && d.tick == 2, "one has moved");
+    assert(_kiran_state_at(d.entities, 0).entity_id == 1 && d.gone_count == 0, "the second one, and nobody is gone");
+    kiran_delta_drop(&d);
+    t, n = kiran_delta_build(&old, &old, &d, err);
+    assert_eq(n, 0, "nothing has changed");
+    kiran_delta_drop(&d);
+    _kiran_state_at(new.entities, 1).position.x = 1.0;
+    _kiran_state_at(new.entities, 1).rotation.x = 0.5;
+    t, n = kiran_delta_build(&old, &new, &d, err);
+    assert_eq(n, 1, "one is turned");
+    kiran_delta_drop(&d);
+    new.count = 1;
+    t, n = kiran_delta_build(&old, &new, &d, err);
+    assert(n == 0 && d.gone_count == 1 && d.gone[0] == 1, "one is gone, which 1.1.0 couldn't say");
+    kiran_delta_drop(&d);
+    _kiran_state_at(new.entities, 0).entity_id = 7;
+    t, n = kiran_delta_build(&old, &new, &d, err);
+    assert(n == 1 && d.gone_count == 2 && d.gone[0] == 0 && d.gone[1] == 1, "both are, and somebody else is there");
+    kiran_delta_drop(&d);
+    _kiran_state_at(new.entities, 0).entity_id = 0;
+    new.count = 2;
+    old.count = 0;
+    t, n = kiran_delta_build(&old, &new, &d, err);
+    assert_eq(n, 2, "all are new");
+    kiran_delta_drop(&d);
+    old.count = 2;
+    kiran_snapshot_drop(&old);
+    kiran_snapshot_drop(&new);
+
+    numbered(&old, 1, 300);
+    numbered(&new, 2, 300);
+    for (var i = 0; i < 10; i += 1) {
+        var one: *KiranEntityState = _kiran_state_at(new.entities, i * 30);
+        one.position.x = one.position.x + 100.0;
+    }
+    # The two ids that the table can't have.
+    _kiran_state_at(old.entities, 299).entity_id = -1;
+    _kiran_state_at(new.entities, 299).entity_id = -1;
+    t, n = kiran_delta_build(&old, &new, &d, err);
+    assert(n == 11 && _kiran_state_at(d.entities, 9).entity_id == 270, "ten of 300, and one that is nobody");
+    kiran_delta_drop(&d);
+    kiran_snapshot_drop(&old);
+    kiran_snapshot_drop(&new);
+
+    for (var many = 1; many < 400; many += 300) {
+        numbered(&old, 1, many);
+        numbered(&new, 2, many);
+        _kiran_state_at(old.entities, many - 1).owner = _kiran_text_copy(str_from("a"));
+        _kiran_state_at(new.entities, many - 1).owner = _kiran_text_copy(str_from("b"));
+        t, n = kiran_delta_build(&old, &new, &d, err);
+        assert(n == 1 && str_eq_cstr(_kiran_state_at(d.entities, 0).owner, "b") == 1, "it belongs to somebody else");
+        kiran_delta_drop(&d);
+        kiran_snapshot_drop(&old);
+        kiran_snapshot_drop(&new);
+    }
+    return 0;
+}
+
+# Into a world.
+fn test_apply() {
+    test_group("into a world");
+    begin();
+    put_at(0, 0.0, 0.0, 0.0);
+    put_at(1, 10.0, 0.0, 0.0);
+    var one: KiranStateSnapshot;
+    var two: KiranStateSnapshot;
+    var d: KiranStateDelta;
+    var t, n = kiran_snapshot_build(world, 1, &ids, 2, &one, err);
+    kiran_get<KiranTransform>(world, ids[0]).position.x = 5.0;
+    kiran_get<KiranTransform>(world, ids[0]).rotation.y = 0.5;
+    t, n = kiran_snapshot_build(world, 2, &ids, 2, &two, err);
+    t, n = kiran_delta_build(&one, &two, &d, err);
+    assert_eq(n, 1, "one has moved");
+    # A second world with the same entities.
+    begin();
+    put_at(0, 0.0, 0.0, 0.0);
+    put_at(1, 11.0, 0.0, 0.0);
+    kiran_delta_apply(world, &d);
+    assert(x_of(0) == 5.0 && x_of(1) == 11.0, "only that one moves");
+    assert(kiran_get<KiranTransform>(world, ids[0]).rotation.y == 0.5, "and turns");
+    kiran_snapshot_apply(world, &one);
+    assert(x_of(0) == 0.0 && x_of(1) == 10.0, "all go to where the first snapshot has them");
+    # Somebody who isn't there, and a place that is no number.
+    _kiran_state_at(one.entities, 0).entity_id = 99999;
+    _kiran_state_at(one.entities, 1).position.x = f32_from(F64_NAN);
+    kiran_snapshot_apply(world, &one);
+    assert(x_of(0) == 0.0 && x_of(1) == 10.0, "neither does anything");
+    kiran_delta_drop(&d);
+    two.count = 1;
+    t, n = kiran_delta_build(&one, &two, &d, err);
+    kiran_delta_apply(world, &d);
+    assert(kiran_is_alive(world, ids[1]) == 0 && kiran_is_alive(world, ids[0]) == 1, "who is gone, goes here as well");
+    kiran_delta_drop(&d);
+    two.count = 2;
+    kiran_snapshot_drop(&one);
+    kiran_snapshot_drop(&two);
+    return 0;
+}
+
+# Smoothly.
+fn test_smooth() {
+    test_group("smoothly");
+    var i: KiranNetInterpolation;
+    var p: HVec3f;
+    var q: HQuatf;
+    memset(&q, 0, sizeof(HQuatf));
+    q.w = 1.0;
+    kiran_net_interpolation_init(&i);
+    kiran_net_interpolation_target(&i, place(&p, 10.0), &q);
+    kiran_net_interpolation_current(&i, &p);
+    assert(p.x == 0.0, "it begins where it is");
+    kiran_net_interpolation_advance(&i, 0.5);
+    kiran_net_interpolation_current(&i, &p);
+    assert(p.x == 5.0, "half of the way");
+    kiran_net_interpolation_target(&i, place(&p, 20.0), &q);
+    kiran_net_interpolation_current(&i, &p);
+    assert(i.alpha == 0.0 && p.x == 5.0, "from there it goes somewhere else");
+    kiran_net_interpolation_advance(&i, 0.5);
+    kiran_net_interpolation_advance(&i, 0.5);
+    kiran_net_interpolation_current(&i, &p);
+    assert(p.x == 20.0 && kiran_net_interpolation_is_complete(&i) == 1, "and is there");
+    kiran_net_interpolation_target(&i, place(&p, 10.0), &q);
+    kiran_net_interpolation_advance(&i, 2.0);
+    assert(i.alpha == 1.0, "no further than there");
+    kiran_net_interpolation_target(&i, place(&p, 30.0), &q);
+    for (var k = 0; k < 59; k += 1) { kiran_net_interpolation_advance(&i, 1.0 / 60.0); }
+    assert_eq(kiran_net_interpolation_is_complete(&i), 0, "59 of 60 steps are not all of the way");
+    kiran_net_interpolation_advance(&i, 1.0 / 60.0);
+    assert_eq(kiran_net_interpolation_is_complete(&i), 1, "and 60 are (C9)");
+    kiran_net_interpolation_target(&i, place(&p, 40.0), &q);
+    kiran_net_interpolation_advance(&i, -1.0);
+    kiran_net_interpolation_advance(&i, f32_from(F64_NAN));
+    assert(i.alpha == 0.0, "nobody goes backwards");
+    i.alpha = 0.5;
+    kiran_net_interpolation_current(&i, &p);
+    assert(p.x == 35.0, "a game can say how far it is");
+
+    # A turn of 20 degrees, against turning evenly.
+    var a: HQuatf;
+    var b: HQuatf;
+    var most: f64 = 0.0;
+    kiran_turn_set(&a, 0.0, 1.0, 0.0, 10.0);
+    kiran_turn_set(&b, 0.0, 1.0, 0.0, 30.0);
+    kiran_net_interpolation_init(&i);
+    i.target_turn = a;
+    kiran_net_interpolation_target(&i, &p, &b);
+    for (var k = 1; k < 100; k += 1) {
+        var axis: f64[4];
+        i.alpha = f32_from(f64_from(k) / 100.0);
+        kiran_net_interpolation_turn(&i, &q);
+        kiran_turn_get(&q, &axis);
+        var off: f64 = f64_abs(axis[3] - 10.0 - 0.2 * f64_from(k));
+        if (off > most) { most = off; }
+    }
+    assert(most < 0.01 && most > 0.001, "20 degrees, never a hundredth of one off");
+    # A turn about a slanted axis changes all four numbers: they are mixed, and made as long as 1.
+    kiran_turn_set(&a, 1.0, 2.0, 3.0, 40.0);
+    kiran_turn_set(&b, 3.0, -1.0, 2.0, 70.0);
+    kiran_net_interpolation_init(&i);
+    i.target_turn = a;
+    kiran_net_interpolation_target(&i, &p, &b);
+    kiran_net_interpolation_advance(&i, 0.25);
+    kiran_net_interpolation_turn(&i, &q);
+    var x: f64 = 0.75 * f32_to(a.x) + 0.25 * f32_to(b.x);
+    var y: f64 = 0.75 * f32_to(a.y) + 0.25 * f32_to(b.y);
+    var z: f64 = 0.75 * f32_to(a.z) + 0.25 * f32_to(b.z);
+    var w: f64 = 0.75 * f32_to(a.w) + 0.25 * f32_to(b.w);
+    var far: f64 = f64_sqrt(x * x + y * y + z * z + w * w);
+    assert(q.x == f32_from(x / far) && q.y == f32_from(y / far), "x and y of a turn on its way");
+    assert(q.z == f32_from(z / far) && q.w == f32_from(w / far), "z and w");
+    for (var k = 0; k < 4; k += 1) {
+        # Two that differ in one number only are two all the same.
+        var one: f32[4];
+        for (var j = 0; j < 4; j += 1) { one[j] = 0.5; }
+        kiran_net_interpolation_init(&i);
+        memcpy(&a, &one, 16);
+        i.target_turn = a;
+        one[k] = 0.25;
+        memcpy(&b, &one, 16);
+        kiran_net_interpolation_target(&i, &p, &b);
+        kiran_net_interpolation_advance(&i, 0.5);
+        kiran_net_interpolation_turn(&i, &q);
+        assert(memeq(&q, &b, 16) == 0, "it is on its way");
+    }
+    kiran_turn_set(&a, 0.0, 1.0, 0.0, 10.0);
+    kiran_turn_set(&b, 0.0, 1.0, 0.0, 30.0);
+    b.x = 0.0 - b.x;
+    b.y = 0.0 - b.y;
+    b.z = 0.0 - b.z;
+    b.w = 0.0 - b.w;                                       # the same turn, written the other way
+    kiran_net_interpolation_init(&i);
+    i.target_turn = a;
+    kiran_net_interpolation_target(&i, &p, &b);
+    i.alpha = 0.5;
+    kiran_net_interpolation_turn(&i, &q);
+    kiran_turn_set(&a, 0.0, 1.0, 0.0, 20.0);
+    assert(f64_abs(f32_to(q.y) - f32_to(a.y)) < 0.0000001, "the shorter way round");
+    return 0;
+}
+
+# Smoothly in a world.
+fn test_smooth_world() {
+    test_group("smoothly in a world");
+    begin();
+    put_at(0, 8.0, 0.0, 0.0);
+    put_at(1, 8.0, 0.0, 0.0);
+    var i: KiranNetInterpolation;
+    kiran_net_interpolation_init(&i);
+    var t, v = kiran_set(world, ids[0], &i, err);
+    kiran_interpolation_step(world, 0.5);
+    assert(x_of(0) == 8.0, "nothing has come yet: it stays where it is");
+    var s: KiranStateSnapshot;
+    kiran_get<KiranTransform>(world, ids[0]).position.x = 10.0;
+    t, v = kiran_snapshot_build(world, 1, &ids, 2, &s, err);
+    kiran_get<KiranTransform>(world, ids[0]).position.x = 8.0;
+    kiran_get<KiranTransform>(world, ids[1]).position.x = 3.0;
+    kiran_snapshot_apply_smoothly(world, &s);
+    kiran_interpolation_step(world, 0.5);
+    assert(x_of(0) == 9.0 && x_of(1) == 3.0, "half of the way, and who doesn't go smoothly doesn't go");
+    kiran_interpolation_step(world, 0.5);
+    assert(x_of(0) == 10.0, "there");
+    kiran_get<KiranTransform>(world, ids[0]).position.x = 4.0;
+    kiran_interpolation_step(world, 0.5);
+    assert(x_of(0) == 4.0, "then the game moves it as it likes");
+    _kiran_state_at(s.entities, 0).position.x = f32_from(F64_NAN);
+    kiran_snapshot_apply_smoothly(world, &s);
+    kiran_interpolation_step(world, 0.5);
+    assert(x_of(0) == 4.0, "a place that is no number does nothing");
+    kiran_snapshot_drop(&s);
+    return 0;
+}
+
+# What a machine has foretold.
+fn test_prediction() {
+    test_group("what was foretold");
+    var b: KiranPredictionBuffer;
+    var p: HVec3f;
+    var off: f32[1];
+    kiran_prediction_init(&b, 3);
+    for (var k = 1; k < 5; k += 1) { kiran_prediction_record(&b, place(&p, f32_from(f64_from(k))), k); }
+    assert_eq(kiran_prediction_count(&b), 3, "the last three");
+    assert_eq(kiran_prediction_at(&b, 1, &p), 0, "the first is forgotten");
+    assert(kiran_prediction_at(&b, 4, &p) == 1 && p.x == 4.0, "the last is not");
+    kiran_prediction_discard_before(&b, 2);
+    assert_eq(kiran_prediction_count(&b), 3, "none of them is before the second");
+    kiran_prediction_discard_before(&b, 4);
+    assert(kiran_prediction_count(&b) == 1 && kiran_prediction_at(&b, 3, &p) == 0, "what is over is forgotten");
+    for (var k = 5; k < 12; k += 1) { kiran_prediction_record(&b, place(&p, f32_from(f64_from(k))), k); }
+    assert(kiran_prediction_count(&b) == 3 && kiran_prediction_at(&b, 9, &p) == 1 && p.x == 9.0, "and it goes on");
+    kiran_prediction_drop(&b);
+
+    kiran_prediction_init(&b, 1000000000000);
+    kiran_prediction_record(&b, place(&p, 10.0), 5);
+    assert_eq(kiran_prediction_check(&b, place(&p, 10.01), 5, 0.1, &off), 0, "near enough");
+    assert(kiran_prediction_check(&b, place(&p, 15.0), 5, 0.1, &off) == 1 && off[0] == 5.0, "5 metres off");
+    assert_eq(kiran_prediction_check(&b, place(&p, 15.0), 6, 0.1, &off), 0, "of this tick nothing is known");
+    kiran_prediction_record(&b, place(&p, 1.0), 5);
+    assert(kiran_prediction_at(&b, 5, &p) == 1 && p.x == 1.0, "what was said last counts");
+    assert_eq(kiran_prediction_check(&b, place(&p, f32_from(F64_NAN)), 5, 0.1, &off), 0, "a server that says nonsense");
+    kiran_prediction_record(&b, place(&p, f32_from(F64_NAN)), 6);
+    assert(kiran_prediction_check(&b, place(&p, 0.0), 6, 0.1, &off) == 1, "and what was foretold as nonsense");
+    assert(_kiran_f32_bits(off[0]) == 0x7F800000, "is without an end off");
+    kiran_prediction_drop(&b);
+
+    kiran_prediction_init(&b, 0);
+    for (var k = 0; k < 5; k += 1) { kiran_prediction_record(&b, place(&p, 1.0), k); }
+    assert_eq(kiran_prediction_count(&b), 0, "one for none has none (C57)");
+    begin();
+    put_at(0, 0.0, 0.0, 0.0);
+    kiran_prediction_init(&b, 64);
+    var t, v = kiran_set(world, ids[0], &b, err);
+    kiran_prediction_record(kiran_get<KiranPredictionBuffer>(world, ids[0]), place(&p, 1.0), 1);
+    assert_eq(kiran_prediction_count(kiran_get<KiranPredictionBuffer>(world, ids[0])), 1, "as a component");
+    return 0;
+}
+
+# Clocks.
+fn test_clocks() {
+    test_group("clocks");
+    var c: KiranClockSync;
+    kiran_clock_sync_init(&c);
+    assert(kiran_clock_sync_there(&c, 7.0) == 7.0, "at first both are the same");
+    assert_eq(kiran_clock_sync_sample(&c, 0.0, 100.0, 10.0), 1, "a measurement");
+    assert(c.offset_ms == 95.0 && c.rtt_ms == 10.0, "how far off, and how long it takes");
+    assert(kiran_clock_sync_there(&c, 7.0) == 102.0 && kiran_clock_sync_here(&c, 102.0) == 7.0, "there and back");
+    kiran_clock_sync_sample(&c, F64_NAN, 100.0, 10.0);
+    kiran_clock_sync_sample(&c, 0.0, F64_INFINITY, 10.0);
+    assert_eq(kiran_clock_sync_sample(&c, 20.0, 100.0, 10.0), 0, "one that came before it was sent");
+    assert(c.samples == 1 && c.offset_ms == 95.0, "changes nothing, and neither does nonsense");
+    kiran_clock_sync_sample(&c, 0.0, 200.0, 20.0);
+    assert(c.offset_ms == 104.5 && c.rtt_ms == 11.0, "the next one counts for a tenth");
+    return 0;
+}
+
+# A message that somebody has come.
+fn somebody(m: *KiranNetMessage, name: cstring): *KiranNetMessage {
+    if (kiran_net_message_who(m, KIRAN_NET_JOIN, str_from(name)) == 0) { return _kiran_as<KiranNetMessage>(0); }
+    return m;
+}
+# Sends one through a channel. Returns its number.
+fn sent(c: *KiranReliableChannel, name: cstring, reliability): i64 {
+    var m: KiranNetMessage;
+    if (somebody(&m, name) == 0) { return -1; }
+    var t, one = kiran_channel_send(c, &m, reliability, err);
+    if (t == Err) { return -1; }
+    return _kiran_tagged(one).sequence;
+}
+# Lets message `number` come. Returns what the channel says.
+fn comes(c: *KiranReliableChannel, name: cstring, reliability, number): i64 {
+    var m: KiranTaggedMessage;
+    var p = &m;
+    if (somebody(p, name) == 0) { return -1; }
+    m.reliability = reliability;
+    m.sequence = number;
+    return kiran_channel_take(c, &m);
+}
+# The next one's name, or "" when none has its turn.
+fn next(c: *KiranReliableChannel): cstring {
+    var m: KiranTaggedMessage;
+    if (kiran_channel_next(c, &m) == 0) { return ""; }
+    var p = &m;
+    var name = str_cstr(kiran_net_as_who(p).node_id);
+    kiran_tagged_message_drop(&m);
+    return name;
+}
+
+# Messages that have to arrive.
+fn test_channel() {
+    test_group("messages that have to arrive");
+    var c: KiranReliableChannel;
+    assert_eq(kiran_channel_init(&c), 1, "a channel");
+    assert_eq(sent(&c, "p1", KIRAN_NET_UNRELIABLE), 1, "one that need not arrive");
+    assert_eq(kiran_channel_pending_count(&c), 0, "is not kept");
+    assert_eq(sent(&c, "a", KIRAN_NET_RELIABLE), 1, "one that has to, with a number of its own kind");
+    assert_eq(sent(&c, "p2", KIRAN_NET_UNRELIABLE), 2, "another");
+    assert_eq(sent(&c, "b", KIRAN_NET_RELIABLE), 2, "and another");
+    assert_eq(kiran_channel_pending_count(&c), 2, "two are kept");
+    assert_eq(kiran_channel_pending(&c, 1).sequence, 2, "in their order");
+    assert(kiran_channel_pending(&c, 2) == 0 && kiran_channel_pending(&c, -1) == 0, "and not more");
+    assert(kiran_channel_ack(&c, 1) == 1 && kiran_channel_ack(&c, 1) == 0 && kiran_channel_ack(&c, 9) == 0,
+      "one is there");
+    assert(kiran_channel_pending_count(&c) == 1 && kiran_channel_pending(&c, 0).sequence == 2, "the other isn't");
+    for (var k = 0; k < 50; k += 1) { sent(&c, "x", KIRAN_NET_RELIABLE); }
+    kiran_channel_ack(&c, 7);
+    var right = kiran_channel_pending_count(&c) == 50;
+    for (var k = 1; k < 50; k += 1) {
+        right = right & (kiran_channel_pending(&c, k - 1).sequence < kiran_channel_pending(&c, k).sequence);
+    }
+    assert_eq(right, 1, "fifty in the order in which they were sent");
+
+    # In their order, whatever they come in.
+    assert_eq(comes(&c, "one", KIRAN_NET_RELIABLE, 1), 1, "the first comes");
+    assert_eq(comes(&c, "three", KIRAN_NET_RELIABLE, 3), 1, "then the third");
+    assert_eq(comes(&c, "three", KIRAN_NET_RELIABLE, 3), 0, "twice");
+    assert(streq(next(&c), "one") == 1 && streq(next(&c), "") == 1, "the third has to wait (C55)");
+    assert_eq(comes(&c, "u", KIRAN_NET_UNRELIABLE, 8), 1, "one that need not arrive");
+    assert_eq(comes(&c, "v", KIRAN_NET_UNRELIABLE, 7), 1, "and one more");
+    assert(streq(next(&c), "u") == 1 && streq(next(&c), "v") == 1 && streq(next(&c), "") == 1, "don't wait");
+    assert_eq(comes(&c, "two", KIRAN_NET_RELIABLE, 2), 1, "the second comes");
+    assert(streq(next(&c), "two") == 1 && streq(next(&c), "three") == 1, "and both have their turn");
+    assert_eq(comes(&c, "two", KIRAN_NET_RELIABLE, 2), 0, "once more, too late");
+    for (var k = 0; k < 4096; k += 1) { comes(&c, "w", KIRAN_NET_RELIABLE, 5 + k); }
+    assert_eq(comes(&c, "w", KIRAN_NET_RELIABLE, 9000), -1, "4096 can wait");
+    kiran_channel_drop(&c);
+    return 0;
+}
+
+# Which ones have come.
+fn test_seen() {
+    test_group("which ones have come");
+    var c: KiranReliableChannel;
+    assert_eq(kiran_channel_init(&c), 1, "a channel");
+    assert(kiran_channel_receive(&c, 1) == 1 && kiran_channel_receive(&c, 1) == 0, "one is new once");
+    assert(kiran_channel_receive(&c, 10) == 1 && kiran_channel_receive(&c, 2) == 1, "whatever the order");
+    kiran_channel_trim(&c, 5);
+    assert(kiran_channel_receive(&c, 1) == 0 && kiran_channel_receive(&c, 3) == 0, "below 5 all count as here");
+    assert(kiran_channel_receive(&c, 10) == 0 && kiran_channel_receive(&c, 5) == 1, "10 is still known, and 5 is new");
+    kiran_channel_trim(&c, 2);
+    assert_eq(kiran_channel_receive(&c, 3), 0, "that doesn't go back");
+    kiran_channel_drop(&c);
+
+    assert_eq(kiran_channel_init(&c), 1, "another one");
+    var new = 0;
+    for (var k = 1; k <= 100; k += 1) { new = new + kiran_channel_receive(&c, k); }
+    assert_eq(kiran_channel_receive(&c, -1), 1, "somebody forges the highest number that there is");
+    for (var k = 101; k <= 16584; k += 1) { new = new + kiran_channel_receive(&c, k); }
+    assert_eq(new, 16584, "all others are new all the same");
+    var again = 0;
+    for (var k = 1; k <= 16584; k += 1) { again = again + kiran_channel_receive(&c, k); }
+    assert_eq(again, 0, "and none twice");
+    assert_eq(c.seen_count, 16384, "it remembers no more than it has to");
+    kiran_channel_drop(&c);
+    return 0;
+}
+
+# With their numbers as JSON.
+fn test_tagged() {
+    test_group("with their numbers as JSON");
+    var text = "{\"message\":{\"PlayerJoin\":{\"node_id\":\"p1\"}},\"reliability\":\"Reliable\",\"sequence\":42}";
+    var m: KiranTaggedMessage;
+    var t, v = kiran_tagged_message_from_json(&m, str_from(text), err);
+    assert(t == Ok && m.sequence == 42 && m.reliability == KIRAN_NET_RELIABLE, "it is read");
+    t, v = kiran_tagged_message_to_json(&m, default_alloc(), err);
+    assert_streq(str_cstr(v), text, "and written as it was");
+    kiran_tagged_message_drop(&m);
+    var maybe = "{\"message\":{},\"reliability\":\"Maybe\",\"sequence\":1}";
+    t, v = kiran_tagged_message_from_json(&m, str_from(maybe), err);
+    assert_streq(why(), "reliability has to be one of these: Unreliable, Reliable", "a word that there isn't");
+    t, v = kiran_tagged_message_from_json(&m, str_from("{\"message\":{},\"sequence\":1}"), err);
+    assert_streq(why(), "reliability has to be there", "one that is missing");
+    t, v = kiran_tagged_message_from_json(&m, str_from("7"), err);
+    assert_streq(why(), "this has to be a table", "a number");
+    return 0;
+}
+
+# Without memory nothing is left behind, and what was there stays.
+fn test_no_memory() {
+    test_group("without memory");
+    begin();
+    for (var k = 0; k < 40; k += 1) {
+        put_at(k, f32_from(f64_from(k)), 0.0, 0.0);
+        owned(k, "anna");
+    }
+    var one: KiranStateSnapshot;
+    var two: KiranStateSnapshot;
+    var d: KiranStateDelta;
+    var t = Err;
+    var n = 0;
+    var tries = 0;
+    var before = fl_live_count();
+    while (t == Err) {
+        fl_fail_after(tries);
+        t, n = kiran_snapshot_build(world, 1, &ids, 40, &one, err);
+        fl_fail_after(-1);
+        if (t == Err && fl_live_count() != before) { tries = 1000; }
+        tries = tries + 1;
+    }
+    assert(tries == 42 && one.count == 40, "a snapshot needs its list and forty names");
+    t, n = kiran_snapshot_build(world, 1, &ids, 20, &two, err);
+    before = fl_live_count();
+    t = Err;
+    tries = 0;
+    while (t == Err) {
+        fl_fail_after(tries);
+        t, n = kiran_delta_build(&two, &one, &d, err);
+        fl_fail_after(-1);
+        if (t == Err && fl_live_count() != before) { tries = 1000; }
+        tries = tries + 1;
+    }
+    assert(tries > 20 && tries < 100 && d.count == 20, "and so does what has changed");
+    kiran_delta_drop(&d);
+    kiran_snapshot_drop(&one);
+    kiran_snapshot_drop(&two);
+    var c: KiranReliableChannel;
+    var made = 0;
+    before = fl_live_count();
+    for (tries = 0; made == 0; tries += 1) {
+        fl_fail_after(tries);
+        made = kiran_channel_init(&c);
+        if (made == 1) { made = sent(&c, "a", KIRAN_NET_RELIABLE) == 1 && comes(&c, "b", KIRAN_NET_RELIABLE, 1) == 1; }
+        fl_fail_after(-1);
+        if (made == 0) { kiran_channel_drop(&c); }
+        if (made == 0 && fl_live_count() != before) { made = 2; }
+    }
+    assert(made == 1 && tries > 4, "a channel");
+    kiran_channel_drop(&c);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    var before = fl_live_count();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_snapshot();
+    test_area();
+    test_delta();
+    test_apply();
+    test_smooth();
+    test_smooth_world();
+    test_prediction();
+    test_clocks();
+    test_channel();
+    test_seen();
+    test_tagged();
+    test_no_memory();
+    kiran_world_free(world);
+    assert_eq(fl_live_count(), before, "all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -6,13 +6,13 @@ before it is built.
 "Exact" is worked out from the same inputs by the [oracle](../guides/oracle.md), by two methods, and rounded to the format that is stored. `scripts/oracle/cross.py` holds every row that can be calculated against the exact value printed here. The values of
 1.1.0 were read off the crate itself. An "ulp" is the distance to the next number of the format.
 
-**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, C93 from phase 7.4, C94 and C95 from phase 8.1, and C96 and C97 from phase 8.2, all in December 2026. All of them are accepted.
+**State**: C1 to C31 are from the plan, C32 to C52 from the sweep of the core (phase 0.4) and C53 to C75 from the sweep of the rest (phase 0.5), C76 and C77 from phase 4.2, C78 and C79 from phase 5.3, C80 from phase 5.5, C81 and C82 from phase 6.1, C83 from phase 6.2, C84 and C85 from phase 6.3, C86 from phase 6.4, C87 to C89 from phase 7.1, C90 and C91 from phase 7.2, C92 from phase 7.3, C93 from phase 7.4, C94 and C95 from phase 8.1, C96 and C97 from phase 8.2, and C98 to C100 from phase 9.1, all in December 2026. All of them are accepted.
 
 ## A. The answer itself changes
 
 ### Accepted
 
-C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C97 by them on 2026-12-30.
+C1, C2, C5 and C83 were accepted with the plan (its decisions D3, D4 and D5, and §4.3), C3 to C12 with the rule that accuracy wins, C32 to C36, C53 to C58, C76 to C82 and C84 to C86 by the maintainer on 2026-12-29, and C87 to C97, C99 and C100 by them on 2026-12-30. C98 follows from C55.
 
 | # | Call | Rust 1.1.0 | Exact | Cause |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ In C32 to C36 and C53 to C57 the documentation of 1.1.0 says one thing and the c
 | **C57** | `PredictionBuffer::new(0)`, after five records | holds 1 | holds 0 | documented "with the given capacity" |
 | **C58** | `NavAgent::step`, at (0.6, 0), waypoint (0, 0.8), radius 1 | arrived | on the way (distance 1.00000002) | f32 squares, as in C11 |
 
-C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90 and C92 to C97 are what it left undone, in C82 it does something else than its own comment says, C88 is another measure, and C91 another meaning. The maintainer wants something else.
+C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C92 to C97, C99 and C100 are what it left undone, in C82 it does something else than its own comment says, C88 is another measure, and C91 another meaning. The maintainer wants something else.
 
 | # | Call | Rust 1.1.0 | Port | Why |
 |---|---|---|---|---|
@@ -76,6 +76,9 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90 an
 | **C95** | an entity of a scene with `light_intensity = 0.8`, and a scene without any light | a number that nobody looks at | a white lamp where the entity is; and soft daylight from above | the scene format says how bright, and not what. The maintainer has settled it ([ADR 020](../adr/020-levels-that-are-seen.md)) |
 | **C96** | `ColorGrading` with an exposure of 1, as a resource or on a camera, as its comment says | the frame is as before: nothing looks at it | twice the light on the screen | 1.1.0 only applies it to pixels in memory, by hand. The maintainer wants the exposure to be seen, and the rest once soorat can ([ADR 021](../adr/021-how-a-picture-looks.md)). By hand it is as in 1.1.0 |
 | **C97** | `TextureProcessor` with `Invert` on an entity with a red texture | red: nothing looks at it, though its comment says that the texture is processed when it is loaded | cyan | the same: it only works by hand. The maintainer wants it to work by itself ([ADR 021](../adr/021-how-a-picture-looks.md)) |
+| **C98** | `ReliableChannel::send`: one message that need not arrive, then one that has to | numbers 1 and 2 | 1 and 1: each kind counts by itself | the other side can't tell a message that has to arrive and is late from one that was lost and need not come, so it can't hand them on in their order, as documented (C55) |
+| **C99** | `StateSnapshot`, `StateDelta` as JSON | an entity has a place and an owner; nothing says who is gone | it has a `rotation` as well, and a delta says who is `removed`. A message of 1.1.0 is refused, as a field is missing | the maintainer wants turns and who goes to be the same everywhere ([ADR 022](../adr/022-several-machines.md)). `apply_delta` lets those go |
+| **C100** | `NetState::send`, and another machine | the message is in a list, and nothing takes it out; the relay tells it to listeners in the same program | once `kiran_net_listen` and `kiran_net_connect` were called it arrives there, and what is shared keeps in step | 1.1.0 has the parts, and no connection. The maintainer wants one ([ADR 022](../adr/022-several-machines.md)). Without those two calls it is as in 1.1.0 |
 
 ## B. The same answer with fewer wrong digits
 

@@ -1,0 +1,691 @@
+# net_sync.cyr — where everybody is, for other machines: snapshots, what has changed between two, who is near enough
+# to be told of, going smoothly from one place to the next, what a machine has foretold, and whose clock is how far
+# off.
+#
+# net_share.cyr does all of this by itself for what is shared. These are the parts, as 1.1.0 has them, for a game with
+# a connection of its own whose machines have the same entities under the same ids:
+#
+#     kiran_snapshot_build(world, tick, &ids, many, &now, &err)?;              # on the server
+#     kiran_delta_build(&before, &now, &changed, &err)?;
+#     ...
+#     kiran_delta_apply(world, &changed);                                      # on the others
+#
+# A place is that of a KiranTransform: seen from the one that the entity hangs on.
+
+# ── who is near ────────────────────
+
+# A ball: only what is in it is told to somebody.
+# rust src/net.rs: InterestArea
+struct KiranInterestArea { center: HVec3f; radius: f32; }
+
+# One around (x, y, z), this far in all directions.
+# rust src/net.rs: InterestArea::new
+fn kiran_interest_area_init(a: *KiranInterestArea, x: f32, y: f32, z: f32, radius: f32): i64 {
+    a.center.x = x;
+    a.center.y = y;
+    a.center.z = z;
+    a.radius = radius;
+    return 0;
+}
+
+# Adds the square of how far two places are apart to a sum.
+fn _kiran_net_square(s: *KiranSumProducts, a: *HVec3f, b: *HVec3f): i64 {
+    _kiran_net_square_of(s, a.x, b.x);
+    _kiran_net_square_of(s, a.y, b.y);
+    return _kiran_net_square_of(s, a.z, b.z);
+}
+# Adds (a - b)² to a sum.
+fn _kiran_net_square_of(s: *KiranSumProducts, a: f32, b: f32): i64 {
+    _kiran_sum_products_add(s, a, a);
+    _kiran_sum_products_add(s, b, b);
+    _kiran_sum_products_add(s, 0.0 - a, b);
+    return _kiran_sum_products_add(s, 0.0 - a, b);
+}
+# Whether two places are farther apart than this, which is 0 or more, by their exact distance: -1 when they are
+# nearer, 0 when they are just as far, and 1.
+#must_use
+fn _kiran_net_farther(a: *HVec3f, b: *HVec3f, than: f32): i64 {
+    var dx: f64 = f32_to(a.x) - f32_to(b.x);
+    var dy: f64 = f32_to(a.y) - f32_to(b.y);
+    var dz: f64 = f32_to(a.z) - f32_to(b.z);
+    var far: f64 = dx * dx + dy * dy + dz * dz;
+    var most: f64 = f32_to(than) * f32_to(than);
+    # Each of the two is within 2^-50 of itself, so mostly this tells.
+    var hair: f64 = far * 0.000000000000003552713678800501;                      # 2^-48
+    if (far + hair < most) { return -1; }
+    if (far - hair > most) { return 1; }
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    _kiran_net_square(&s, a, b);
+    _kiran_sum_products_add(&s, 0.0 - than, than);
+    return _kiran_sum_products_sign(&s);
+}
+
+# Whether a place is in it, or on its edge, exactly. With a radius below 0 nothing is.
+# rust src/net.rs: InterestArea::contains
+#must_use
+fn kiran_interest_area_contains(a: *KiranInterestArea, p: *HVec3f): i64 {
+    var where: f64 = f32_to(p.x) + f32_to(p.y) + f32_to(p.z);
+    var from: f64 = f32_to(a.center.x) + f32_to(a.center.y) + f32_to(a.center.z);
+    if (f64_is_finite(where + from) == 0) { return 0; }
+    if (a.radius >= 0.0) { return _kiran_net_farther(p, _kiran_area_center(a), a.radius) <= 0; }
+    return 0;
+}
+# Its middle.
+#inline
+fn _kiran_area_center(a: *KiranInterestArea): *HVec3f { return a; }
+
+# ── snapshots ────────────────────
+
+# Says in `s` where an entity is, how it is turned and whose it is. One without a KiranTransform is in the middle.
+# Returns 1; 0 when it isn't alive or its place is no number; or -1 without memory.
+fn _kiran_state_of(w: *KiranWorld, entity, s: *KiranEntityState): i64 {
+    memset(s, 0, sizeof(KiranEntityState));
+    if (kiran_is_alive(w, entity) == 0) { return 0; }
+    s.entity_id = entity;
+    s.rotation.w = 1.0;
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (at != 0) {
+        s.position = at.position;
+        s.rotation = at.rotation;
+    }
+    if (_kiran_state_is_finite(s) == 0) {
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::net", "the place of this entity is no number, so others aren't told");
+        _kiran_event_entity(&e, "entity", entity);
+        _kiran_event_end(&e);
+        #endif
+        return 0;
+    }
+    var o: *KiranNetOwner = kiran_get<KiranNetOwner>(w, entity);
+    if (o == 0) { return 1; }
+    s.owner = _kiran_text_copy(o.node_id);
+    if (s.owner == 0) { return -1; }
+    return 1;
+}
+
+# Where the `many` entities at `ids` are, into `out`: those that are alive, and whose place is a number. `Ok` with how
+# many that are, or `Err` without memory. One message has 10000 at the most: more than that is for several, for
+# instance with kiran_snapshot_build_near.
+# rust src/net.rs: build_snapshot
+fn kiran_snapshot_build(w: *KiranWorld, tick, ids: *i64, many, out: *KiranStateSnapshot, err: *KiranError): Result {
+    return kiran_snapshot_build_near(w, tick, ids, many, _kiran_as<KiranInterestArea>(0), out, err);
+}
+# The same for those of them that are in an area.
+# rust src/net.rs: build_snapshot_filtered
+fn kiran_snapshot_build_near(w: *KiranWorld, tick, ids: *i64, many, area: *KiranInterestArea,
+  out: *KiranStateSnapshot, err: *KiranError): Result {
+    memset(out, 0, sizeof(KiranStateSnapshot));
+    out.tick = tick;
+    if (many <= 0) { return Ok(0); }
+    out.entities = fl_alloc(many * sizeof(KiranEntityState));
+    if (out.entities == 0) { return _kiran_fail_memory(err); }
+    for (var i = 0; i < many; i += 1) {
+        var s: *KiranEntityState = _kiran_state_at(out.entities, out.count);
+        var got = _kiran_state_of(w, ids[i], s);
+        if (got < 0) {
+            kiran_snapshot_drop(out);
+            return _kiran_fail_memory(err);
+        }
+        if (got == 0) { continue; }
+        var at = s;
+        if (area != 0 && kiran_interest_area_contains(area, at + offsetof(KiranEntityState, position)) == 0) {
+            _kiran_text_free(s.owner);
+            continue;
+        }
+        out.count = out.count + 1;
+    }
+    return Ok(out.count);
+}
+
+# Whether two states say the same.
+#must_use
+fn kiran_state_same(a: *KiranEntityState, b: *KiranEntityState): i64 {
+    if (a.entity_id != b.entity_id) { return 0; }
+    if (a.position.x != b.position.x || a.position.y != b.position.y || a.position.z != b.position.z) { return 0; }
+    if (a.rotation.x != b.rotation.x || a.rotation.y != b.rotation.y) { return 0; }
+    if (a.rotation.z != b.rotation.z || a.rotation.w != b.rotation.w) { return 0; }
+    if (a.owner == 0 || b.owner == 0) { return a.owner == b.owner; }
+    return str_eq(a.owner, b.owner) == 1;
+}
+
+# A table from the ids of a list of states to their places in it, from 1 on; or 0 without memory. The table can't have
+# two of all ids, those of nobody, as keys.
+#must_use
+fn _kiran_states_table(p, count): i64 {
+    var ids = map_u64_new_a(fl_allocator());
+    if (ids == 0) { return 0; }
+    for (var i = count - 1; i >= 0; i -= 1) {              # of two with one id the first counts
+        var key = _kiran_state_at(p, i).entity_id + 1;
+        if (key == 0 || key == -1) { continue; }
+        if (map_u64_set_a(fl_allocator(), ids, key, i + 1) < 0) {
+            _kiran_map_free(ids);
+            return 0;
+        }
+    }
+    return ids;
+}
+# The state of this id, or 0.
+#must_use
+fn _kiran_states_find(ids, p, id): *KiranEntityState {
+    var i = 0;
+    if (id + 1 != 0 && id + 1 != -1) { i = map_u64_get(ids, id + 1); }
+    if (i == 0) { return _kiran_as<KiranEntityState>(0); }
+    return _kiran_state_at(p, i - 1);
+}
+
+# What is different in `new` from `old`, into `out`: those who are new, have moved or belong to somebody else, and who
+# is gone. `Ok` with how many of the former there are, or `Err` without memory.
+# rust src/net.rs: build_delta
+fn kiran_delta_build(old: *KiranStateSnapshot, new: *KiranStateSnapshot, out: *KiranStateDelta,
+  err: *KiranError): Result {
+    memset(out, 0, sizeof(KiranStateDelta));
+    out.base_tick = old.tick;
+    out.tick = new.tick;
+    var had = _kiran_states_table(old.entities, old.count);
+    var have = _kiran_states_table(new.entities, new.count);
+    var right = 0;
+    if (had != 0 && have != 0) { right = _kiran_delta_fill(old, new, had, have, out); }
+    if (had != 0) { _kiran_map_free(had); }
+    if (have != 0) { _kiran_map_free(have); }
+    if (right == 1) { return Ok(out.count); }
+    kiran_delta_drop(out);
+    return _kiran_fail_memory(err);
+}
+# See kiran_delta_build. Returns 0 without memory.
+fn _kiran_delta_fill(old: *KiranStateSnapshot, new: *KiranStateSnapshot, had, have, out: *KiranStateDelta): i64 {
+    if (new.count > 0) {
+        out.entities = fl_alloc(new.count * sizeof(KiranEntityState));
+        if (out.entities == 0) { return 0; }
+    }
+    if (old.count > 0) {
+        out.gone = fl_alloc(old.count * 8);
+        if (out.gone == 0) { return 0; }
+    }
+    for (var i = 0; i < new.count; i += 1) {
+        var now: *KiranEntityState = _kiran_state_at(new.entities, i);
+        var was: *KiranEntityState = _kiran_states_find(had, old.entities, now.entity_id);
+        if (was != 0) {
+            if (kiran_state_same(was, now) == 1) { continue; }
+        }
+        var one: *KiranEntityState = _kiran_state_at(out.entities, out.count);
+        *one = *now;
+        if (now.owner != 0) {
+            one.owner = _kiran_text_copy(now.owner);
+            if (one.owner == 0) { return 0; }
+        }
+        out.count = out.count + 1;
+    }
+    for (var i = 0; i < old.count; i += 1) {
+        var id = _kiran_state_at(old.entities, i).entity_id;
+        if (_kiran_states_find(have, new.entities, id) != 0) { continue; }
+        out.gone[out.gone_count] = id;
+        out.gone_count = out.gone_count + 1;
+    }
+    return 1;
+}
+
+# Puts everybody in a list to where it says. Whose they are is for the game to look at: taking it over from any
+# machine would let that one claim what isn't its own.
+fn _kiran_states_apply(w: *KiranWorld, p, count): i64 {
+    for (var i = 0; i < count; i += 1) {
+        var s: *KiranEntityState = _kiran_state_at(p, i);
+        if (_kiran_state_is_finite(s) == 0) { continue; }
+        var at: *KiranTransform = kiran_get<KiranTransform>(w, s.entity_id);
+        if (at == 0) { continue; }
+        at.position = s.position;
+        at.rotation = s.rotation;
+    }
+    return 0;
+}
+# Puts everybody to where a snapshot says, at once. Who isn't in this world, or has no KiranTransform, is passed over.
+# rust src/net.rs: apply_snapshot
+fn kiran_snapshot_apply(w: *KiranWorld, s: *KiranStateSnapshot): i64 {
+    return _kiran_states_apply(w, s.entities, s.count);
+}
+# The same for what has changed. Who is gone goes here as well, with all that hang on them.
+# rust src/net.rs: apply_delta
+fn kiran_delta_apply(w: *KiranWorld, d: *KiranStateDelta): i64 {
+    _kiran_states_apply(w, d.entities, d.count);
+    for (var i = 0; i < d.gone_count; i += 1) {
+        if (kiran_is_alive(w, d.gone[i]) == 1) { kiran_despawn_tree(w, d.gone[i], 0); }
+    }
+    return 0;
+}
+
+# ── from one place to the next ────────────────────
+
+# On the way from `previous` to `target`, and as much of it as `alpha` says is done, from 0 to 1; and the same for how
+# somebody is turned, which is not in 1.1.0. `part` is `alpha` without any error.
+# rust src/net.rs: NetInterpolation
+struct KiranNetInterpolation {
+    previous: HVec3f; target: HVec3f; alpha: f32; previous_turn: HQuatf; target_turn: HQuatf; part: KiranSum32;
+}
+# A component.
+impl KiranComponent for KiranNetInterpolation {
+    # Its name.
+    fn component_name(self): cstring { return "KiranNetInterpolation"; }
+}
+
+# In the middle, and there already.
+# rust src/net.rs: NetInterpolation::default
+fn kiran_net_interpolation_init(i: *KiranNetInterpolation): i64 {
+    memset(i, 0, sizeof(KiranNetInterpolation));
+    i.previous_turn.w = 1.0;
+    i.target_turn.w = 1.0;
+    return _kiran_smooth_put(i, 1.0);
+}
+# How much is done, exactly.
+#inline
+fn _kiran_smooth_part(i: *KiranNetInterpolation): *KiranSum32 {
+    var p = i;
+    return p + offsetof(KiranNetInterpolation, part);
+}
+# Makes it so much.
+fn _kiran_smooth_put(i: *KiranNetInterpolation, alpha: f32): i64 {
+    i.alpha = alpha;
+    _kiran_sum32_clear(_kiran_smooth_part(i));
+    return _kiran_sum32_add(_kiran_smooth_part(i), alpha);
+}
+# Takes `alpha` over when a game has set it by hand.
+fn _kiran_smooth_hold(i: *KiranNetInterpolation): i64 {
+    if (_kiran_f32_bits(_kiran_sum32_f32(_kiran_smooth_part(i))) == _kiran_f32_bits(i.alpha)) { return 0; }
+    return _kiran_smooth_put(i, i.alpha);
+}
+
+# Sends it from where it is now to another place, and turns it.
+# rust src/net.rs: NetInterpolation::set_target
+fn kiran_net_interpolation_target(i: *KiranNetInterpolation, to: *HVec3f, turn: *HQuatf): i64 {
+    var at: HVec3f;
+    var turned: HQuatf;
+    kiran_net_interpolation_current(i, &at);
+    kiran_net_interpolation_turn(i, &turned);
+    i.previous = at;
+    i.previous_turn = turned;
+    i.target = *to;
+    i.target_turn = *turn;
+    return _kiran_smooth_put(i, 0.0);
+}
+# Goes on by this part of the way: the time that has passed, by the time that all of it takes. Below 0 or no number is
+# 0.
+# rust src/net.rs: NetInterpolation::advance
+fn kiran_net_interpolation_advance(i: *KiranNetInterpolation, dt: f32): i64 {
+    _kiran_smooth_hold(i);
+    if (dt > 0.0) { } else { return 0; }
+    var part: *KiranSum32 = _kiran_smooth_part(i);
+    if (_kiran_sum32_add(part, dt) == 0 || _kiran_sum32_reaches(part, 1.0) == 1) { return _kiran_smooth_put(i, 1.0); }
+    i.alpha = _kiran_sum32_f32(part);
+    return 0;
+}
+# Whether it is there.
+# rust src/net.rs: NetInterpolation::is_complete
+#must_use
+fn kiran_net_interpolation_is_complete(i: *KiranNetInterpolation): i64 {
+    _kiran_smooth_hold(i);
+    return _kiran_sum32_reaches(_kiran_smooth_part(i), 1.0);
+}
+
+# Adds from · (1 - a) + to · a to a sum, exactly: a is taken apart into f32s, of which it has one, or a few.
+fn _kiran_smooth_mix(s: *KiranSumProducts, a: *KiranSum32, from: f32, to: f32): i64 {
+    var rest: KiranSum32 = *a;
+    _kiran_sum_products_add(s, from, 1.0);
+    for (var k = 0; k < 16; k += 1) {
+        var x: f32 = _kiran_sum32_f32(&rest);
+        if (x == 0.0) { return 0; }
+        _kiran_sum32_take(&rest, x);
+        _kiran_sum_products_add(s, to, x);
+        _kiran_sum_products_add(s, from, 0.0 - x);
+    }
+    return 0;
+}
+# One coordinate on the way, of which `part` is done, the f64 nearest to a.
+#must_use
+fn _kiran_smooth_at(a: *KiranSum32, part: f64, from: f32, to: f32): f32 {
+    if (from == to) { return to; }
+    # In f64s it is off by less than 2^-50 of the two. Mostly that tells which f32 is the nearest.
+    var x: f64 = f32_to(from);
+    var y: f64 = f32_to(to);
+    var hair: f64 = (f64_abs(x) + f64_abs(y)) * 0.00000000000000088817841970012523;                    # 2^-50
+    x = x + (y - x) * part;
+    var low: f32 = f32_from(x - hair);
+    var high: f32 = f32_from(x + hair);
+    if (_kiran_f32_bits(low) == _kiran_f32_bits(high)) { return low; }
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    _kiran_smooth_mix(&s, a, from, to);
+    return _kiran_sum_products_f32(&s);
+}
+# Where it is now, into `out`.
+# rust src/net.rs: NetInterpolation::current
+fn kiran_net_interpolation_current(i: *KiranNetInterpolation, out: *HVec3f): i64 {
+    if (kiran_net_interpolation_is_complete(i) == 1) {
+        *out = i.target;
+        return 0;
+    }
+    var a: *KiranSum32 = _kiran_smooth_part(i);
+    var part: f64 = _kiran_sum32_f64(a);
+    out.x = _kiran_smooth_at(a, part, i.previous.x, i.target.x);
+    out.y = _kiran_smooth_at(a, part, i.previous.y, i.target.y);
+    out.z = _kiran_smooth_at(a, part, i.previous.z, i.target.z);
+    return 0;
+}
+# How it is turned now, into `out`: the two turns mixed, the shorter way round, and made as long as 1. For up to 20
+# degrees that is less than a hundredth of a degree from turning evenly.
+fn kiran_net_interpolation_turn(i: *KiranNetInterpolation, out: *HQuatf): i64 {
+    *out = i.target_turn;
+    if (kiran_net_interpolation_is_complete(i) == 1) { return 0; }
+    var p = i;
+    var from: *f32 = _kiran_floats_at(p + offsetof(KiranNetInterpolation, previous_turn), 0);
+    var to: *f32 = _kiran_floats_at(p + offsetof(KiranNetInterpolation, target_turn), 0);
+    if (from[0] == to[0] && from[1] == to[1] && from[2] == to[2] && from[3] == to[3]) { return 0; }
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    for (var k = 0; k < 4; k += 1) { _kiran_sum_products_add(&s, from[k], to[k]); }
+    var sign: f32 = 1.0;
+    if (_kiran_sum_products_sign(&s) < 0) { sign = -1.0; }
+    var sums: f64[12];                                     # four KiranWides
+    var length: KiranWide;
+    var square: KiranWide;
+    _kiran_wide_set(&length, 0.0);
+    for (var k = 0; k < 4; k += 1) {
+        _kiran_sum_products_clear(&s);
+        _kiran_smooth_mix(&s, _kiran_smooth_part(i), from[k], sign * to[k]);
+        var one: *KiranWide = _kiran_wide_at(&sums, k);
+        _kiran_smooth_wide(one, &s);
+        _kiran_wide_mul(&square, one, one);
+        _kiran_wide_add(&length, &length, &square);
+    }
+    if (length.h > 0.0) { } else { return 0; }             # one of them is no turn
+    _kiran_wide_sqrt(&length, &length);
+    var q: *f32 = _kiran_floats_at(out, 0);
+    for (var k = 0; k < 4; k += 1) {
+        var one: *KiranWide = _kiran_wide_at(&sums, k);
+        _kiran_wide_div(one, one, &length);
+        q[k] = _kiran_wide_f32(one);
+    }
+    return 0;
+}
+# A sum of products to 72 digits, which takes it apart.
+fn _kiran_smooth_wide(r: *KiranWide, s: *KiranSumProducts): i64 {
+    var x: f32[3];
+    for (var k = 0; k < 3; k += 1) {
+        x[k] = _kiran_sum_products_f32(s);
+        _kiran_sum_products_add(s, x[k], -1.0);
+    }
+    return _kiran_wide_sum_of(r, f32_to(x[0]), f32_to(x[1]) + f32_to(x[2]));
+}
+
+# Sends everybody with a KiranNetInterpolation to where a snapshot says, smoothly: kiran_interpolation_step brings
+# them there. Who was there already begins from where the KiranTransform is.
+# rust src/net.rs: apply_snapshot_interpolated
+fn kiran_snapshot_apply_smoothly(w: *KiranWorld, s: *KiranStateSnapshot): i64 {
+    for (var k = 0; k < s.count; k += 1) {
+        var one: *KiranEntityState = _kiran_state_at(s.entities, k);
+        if (_kiran_state_is_finite(one) == 0) { continue; }
+        _kiran_smooth_send(w, one.entity_id, one);
+    }
+    return 0;
+}
+# The same for one entity. Returns whether it goes smoothly at all.
+fn _kiran_smooth_send(w: *KiranWorld, entity, to: *KiranEntityState): i64 {
+    var i: *KiranNetInterpolation = kiran_get<KiranNetInterpolation>(w, entity);
+    if (i == 0) { return 0; }
+    var rests = kiran_net_interpolation_is_complete(i);
+    var p = to;
+    kiran_net_interpolation_target(i, p + offsetof(KiranEntityState, position),
+      p + offsetof(KiranEntityState, rotation));
+    var at: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (rests == 1 && at != 0) {
+        i.previous = at.position;
+        i.previous_turn = at.rotation;
+    }
+    return 1;
+}
+# Brings everybody who is on the way this part of it further. Who is there stays where they are, whatever moves them.
+# rust src/net.rs: step_interpolation
+fn kiran_interpolation_step(w: *KiranWorld, dt: f32): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranNetInterpolation>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var i: *KiranNetInterpolation = kiran_query_get<KiranNetInterpolation>(&q);
+        if (kiran_net_interpolation_is_complete(i) == 1) { continue; }
+        kiran_net_interpolation_advance(i, dt);
+        var at: *KiranTransform = kiran_get<KiranTransform>(w, q.entity);
+        if (at == 0) { continue; }
+        var place: HVec3f;
+        var turn: HQuatf;
+        kiran_net_interpolation_current(i, &place);
+        kiran_net_interpolation_turn(i, &turn);
+        at.position = place;
+        at.rotation = turn;
+    }
+    return 0;
+}
+
+# ── what was foretold ────────────────────
+
+# Where somebody was at a tick, and how turned, by what their own machine has thought.
+struct KiranPredicted { position: HVec3f; rotation: HQuatf; tick; }
+
+# The last ones, `most` of them at the most: `count`, the oldest at `first`, in a ring of `room`. A component.
+# rust src/net.rs: PredictionBuffer
+struct KiranPredictionBuffer { at; first; count; room; most; }
+
+# None yet, and up to `most`. With 0 it never has one.
+# rust src/net.rs: PredictionBuffer::new
+fn kiran_prediction_init(b: *KiranPredictionBuffer, most): i64 {
+    memset(b, 0, sizeof(KiranPredictionBuffer));
+    b.most = most * (most > 0);
+    return 0;
+}
+# Gives its memory back, of one that no world has taken.
+fn kiran_prediction_drop(b: *KiranPredictionBuffer): i64 {
+    if (b.at != 0) { fl_free(b.at); }
+    return memset(b, 0, sizeof(KiranPredictionBuffer));
+}
+# A component.
+impl KiranComponent for KiranPredictionBuffer {
+    # Its name.
+    fn component_name(self): cstring { return "KiranPredictionBuffer"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_prediction_drop; }
+}
+# Number i, from the oldest on.
+#must_use
+fn _kiran_predicted(b: *KiranPredictionBuffer, i): *KiranPredicted {
+    var k = b.first + i;
+    if (k >= b.room) { k = k - b.room; }
+    return b.at + k * sizeof(KiranPredicted);
+}
+
+# Remembers where somebody is at a tick. The oldest one goes for it when there are as many as there can be. Returns 1,
+# or 0 without memory or when it can have none.
+# rust src/net.rs: PredictionBuffer::record
+fn kiran_prediction_record(b: *KiranPredictionBuffer, position: *HVec3f, tick): i64 {
+    var turn: HQuatf;
+    memset(&turn, 0, sizeof(HQuatf));
+    turn.w = 1.0;
+    return _kiran_prediction_record(b, position, &turn, tick);
+}
+# The same with how they are turned.
+fn _kiran_prediction_record(b: *KiranPredictionBuffer, position: *HVec3f, turn: *HQuatf, tick): i64 {
+    if (b.most == 0) { return 0; }
+    if (b.count == b.most) {
+        b.count = b.count - 1;
+        b.first = b.first + 1;
+        if (b.first == b.room) { b.first = 0; }
+    }
+    if (b.count == b.room) {
+        var room = b.room * 2 + 16 * (b.room == 0);
+        if (room > b.most) { room = b.most; }
+        var p = fl_alloc(room * sizeof(KiranPredicted));
+        if (p == 0) { return 0; }
+        for (var i = 0; i < b.count; i += 1) {
+            memcpy(p + i * sizeof(KiranPredicted), _kiran_predicted(b, i), sizeof(KiranPredicted));
+        }
+        if (b.at != 0) { fl_free(b.at); }
+        b.at = p;
+        b.room = room;
+        b.first = 0;
+    }
+    b.count = b.count + 1;
+    var one: *KiranPredicted = _kiran_predicted(b, b.count - 1);
+    one.position = *position;
+    one.rotation = *turn;
+    one.tick = tick;
+    return 1;
+}
+# The last one of a tick, or 0.
+#must_use
+fn _kiran_prediction_find(b: *KiranPredictionBuffer, tick): *KiranPredicted {
+    for (var i = b.count - 1; i >= 0; i -= 1) {
+        var one: *KiranPredicted = _kiran_predicted(b, i);
+        if (one.tick == tick) { return one; }
+    }
+    return _kiran_as<KiranPredicted>(0);
+}
+# Where they were at a tick, into `out`. If that was said more than once, the last time counts. Returns 1, or 0 when
+# nothing is known of it.
+# rust src/net.rs: PredictionBuffer::at_tick
+#must_use
+fn kiran_prediction_at(b: *KiranPredictionBuffer, tick, out: *HVec3f): i64 {
+    var one: *KiranPredicted = _kiran_prediction_find(b, tick);
+    if (one == 0) { return 0; }
+    *out = one.position;
+    return 1;
+}
+
+# Whether what the server says of a tick is farther from what was foretold than `threshold`. Returns 1 with how far
+# that is in `out`, without an end when what was foretold is no number; and 0 when it is near enough, when nothing is
+# known of the tick, or when what the server says is no number.
+# rust src/net.rs: PredictionBuffer::check_prediction
+#must_use
+fn kiran_prediction_check(b: *KiranPredictionBuffer, server: *HVec3f, tick, threshold: f32, out: *f32): i64 {
+    if (_kiran_place_is_finite(server) == 0) { return 0; }
+    var one: *KiranPredicted = _kiran_prediction_find(b, tick);
+    if (one == 0) { return 0; }
+    var foretold: *HVec3f = _kiran_as<HVec3f>(one);
+    if (_kiran_place_is_finite(foretold) == 0) {
+        out[0] = f32_from(F64_INFINITY);
+        return 1;
+    }
+    if (threshold != threshold) { return 0; }
+    if (threshold >= 0.0) {
+        if (_kiran_f32_bits(threshold) == 0x7F800000) { return 0; }
+        if (_kiran_net_farther(server, foretold, threshold) <= 0) { return 0; }
+    }
+    var s: KiranSumProducts;
+    _kiran_sum_products_clear(&s);
+    _kiran_net_square(&s, server, foretold);
+    out[0] = f32_from(f64_sqrt(_kiran_sum_products_f64(&s)));
+    return 1;
+}
+# Whether a place is three numbers that have an end.
+#must_use
+fn _kiran_place_is_finite(p: *HVec3f): i64 { return f64_is_finite(f32_to(p.x) + f32_to(p.y) + f32_to(p.z)); }
+
+# Forgets all before a tick.
+# rust src/net.rs: PredictionBuffer::discard_before
+fn kiran_prediction_discard_before(b: *KiranPredictionBuffer, tick): i64 {
+    var left = 0;
+    for (var i = 0; i < b.count; i += 1) {
+        var one: *KiranPredicted = _kiran_predicted(b, i);
+        if (_kiran_below(one.tick, tick) == 1) { continue; }
+        if (left < i) { *_kiran_predicted(b, left) = *one; }
+        left = left + 1;
+    }
+    b.count = left;
+    return 0;
+}
+# How many there are.
+# rust src/net.rs: PredictionBuffer::len, PredictionBuffer::is_empty
+#must_use
+fn kiran_prediction_count(b: *KiranPredictionBuffer): i64 { return b.count; }
+
+# ── clocks ────────────────────
+
+# How far the server's clock is ahead of this one, and how long a message goes there and back, both in milliseconds
+# and as the mean of `samples` measurements of which the last ones count most. The last two are the same with more
+# digits.
+# rust src/net.rs: ClockSync
+struct KiranClockSync { offset_ms: f64; rtt_ms: f64; samples; offset: KiranWide; rtt: KiranWide; }
+
+# Nothing measured yet, as if both clocks were the same.
+# rust src/net.rs: ClockSync::new, ClockSync::default
+fn kiran_clock_sync_init(c: *KiranClockSync): i64 { return memset(c, 0, sizeof(KiranClockSync)); }
+
+# The two numbers with more digits.
+#inline
+fn _kiran_clock_offset(c: *KiranClockSync): *KiranWide {
+    var p = c;
+    return p + offsetof(KiranClockSync, offset);
+}
+#inline
+fn _kiran_clock_rtt(c: *KiranClockSync): *KiranWide {
+    var p = c;
+    return p + offsetof(KiranClockSync, rtt);
+}
+# Lets the measurement `x` count for a tenth, and what there was for the rest; or for all, for the first one.
+fn _kiran_clock_mean(mean: *KiranWide, x: *KiranWide, first): i64 {
+    if (first == 1) {
+        *mean = *x;
+        return 0;
+    }
+    var k: KiranWide;
+    _kiran_wide_set(&k, 9.0);
+    _kiran_wide_mul(mean, mean, &k);
+    _kiran_wide_add(mean, mean, x);
+    _kiran_wide_set(&k, 10.0);
+    return _kiran_wide_div(mean, mean, &k);
+}
+
+# Takes a measurement: a question was sent at `sent` by this machine's clock, the server answered at `server` by its
+# own, and the answer came at `received`. It is taken that both ways have lasted the same. Returns 1, or 0 for one
+# that is passed over: when it has come before it was sent, or a time is no number.
+# rust src/net.rs: ClockSync::record_sample
+fn kiran_clock_sync_sample(c: *KiranClockSync, sent: f64, server: f64, received: f64): i64 {
+    var trip: f64 = received - sent;
+    if (f64_is_finite(trip) == 0 || trip < 0.0 || f64_is_finite(server) == 0) {
+        #ifdef KIRAN_LOGGING
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::net", "a measurement of the clocks is passed over");
+        _kiran_event_f64(&e, "sent", sent);
+        _kiran_event_f64(&e, "server", server);
+        _kiran_event_f64(&e, "received", received);
+        _kiran_event_end(&e);
+        #endif
+        return 0;
+    }
+    var rtt: KiranWide;
+    var offset: KiranWide;
+    var half: KiranWide;
+    _kiran_wide_sum_of(&rtt, received, 0.0 - sent);
+    _kiran_wide_set(&half, 0.5);
+    _kiran_wide_mul(&half, &half, &rtt);
+    _kiran_wide_sum_of(&offset, server, 0.0 - received);
+    _kiran_wide_add(&offset, &offset, &half);
+    _kiran_clock_mean(_kiran_clock_offset(c), &offset, c.samples == 0);
+    _kiran_clock_mean(_kiran_clock_rtt(c), &rtt, c.samples == 0);
+    c.offset_ms = _kiran_wide_f64(_kiran_clock_offset(c));
+    c.rtt_ms = _kiran_wide_f64(_kiran_clock_rtt(c));
+    c.samples = c.samples + 1;
+    return 1;
+}
+# A time of this machine by the server's clock, and one of the server's by this one.
+# rust src/net.rs: ClockSync::to_server_time
+#must_use
+fn kiran_clock_sync_there(c: *KiranClockSync, local: f64): f64 {
+    var t: KiranWide;
+    _kiran_wide_set(&t, local);
+    _kiran_wide_add(&t, &t, _kiran_clock_offset(c));
+    return _kiran_wide_f64(&t);
+}
+# rust src/net.rs: ClockSync::to_local_time
+#must_use
+fn kiran_clock_sync_here(c: *KiranClockSync, server: f64): f64 {
+    var t: KiranWide;
+    _kiran_wide_set(&t, server);
+    _kiran_wide_sub(&t, &t, _kiran_clock_offset(c));
+    return _kiran_wide_f64(&t);
+}

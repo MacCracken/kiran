@@ -18,6 +18,18 @@ include "lib/abaco.cyr"
 include "lib/dhvani-core.cyr"
 include "src/sounds.cyr"
 include "src/mix.cyr"
+include "lib/majra-relay.cyr"
+include "lib/chrono.cyr"
+include "lib/random.cyr"
+include "lib/keccak.cyr"
+include "lib/net.cyr"
+include "src/net.cyr"
+include "src/net_text.cyr"
+include "src/net_sync.cyr"
+include "src/net_channel.cyr"
+include "src/net_wire.cyr"
+include "src/net_line.cyr"
+include "src/net_share.cyr"
 include "tests/oracle_calls.cyr"
 
 # Sums. Returns 1 when the call was for one.
@@ -875,11 +887,102 @@ fn heard(): i64 {
     return 1;
 }
 
+# Three arguments from k on as a place.
+fn take_place(p: *HVec3f, k): i64 {
+    p.x = single(k);
+    p.y = single(k + 1);
+    p.z = single(k + 2);
+    return 0;
+}
+
+# What is on the way from one place or turn to the next. Returns 1 when the call was for it.
+fn smooth(): i64 {
+    var turn = asked("net.turn");
+    if (turn == 0 && asked("net.interpolate") == 0) { return 0; }
+    var i: KiranNetInterpolation;
+    var to: HVec3f;
+    var turned: HQuatf;
+    kiran_net_interpolation_init(&i);
+    memset(&to, 0, sizeof(HVec3f));
+    if (turn == 1) {
+        memcpy(_kiran_smooth_from(&i), word4(0), 16);
+        memcpy(&turned, word4(4), 16);
+    } else {
+        take_place(&to, 0);
+        i.target = to;
+        take_place(&to, 3);
+        turned = i.previous_turn;
+    }
+    if (turn == 1) { i.target_turn = i.previous_turn; }
+    kiran_net_interpolation_target(&i, &to, &turned);
+    for (var k = 6 + 2 * turn; k < args; k += 1) { kiran_net_interpolation_advance(&i, single(k)); }
+    if (turn == 1) {
+        kiran_net_interpolation_turn(&i, &turned);
+        put_f32(turned.x);
+        put_f32(turned.y);
+        put_f32(turned.z);
+        put_f32(turned.w);
+        return 1;
+    }
+    put_f32(i.alpha);
+    put_int(kiran_net_interpolation_is_complete(&i));
+    kiran_net_interpolation_current(&i, &to);
+    put_f32(to.x);
+    put_f32(to.y);
+    put_f32(to.z);
+    return 1;
+}
+var four: f32[4];
+# Four arguments from k on as f32s in a row.
+fn word4(k): i64 {
+    for (var i = 0; i < 4; i += 1) { four[i] = single(k + i); }
+    return &four;
+}
+# Where the turn that it begins with is.
+fn _kiran_smooth_from(i: *KiranNetInterpolation): i64 {
+    var p = i;
+    return p + offsetof(KiranNetInterpolation, previous_turn);
+}
+
+# What else there is for several machines. Returns 1 when the call was for it.
+fn machines(): i64 {
+    var p: HVec3f;
+    if (asked("net.contains") == 1) {
+        var a: KiranInterestArea;
+        kiran_interest_area_init(&a, single(0), single(1), single(2), single(3));
+        take_place(&p, 4);
+        put_int(kiran_interest_area_contains(&a, &p));
+        return 1;
+    }
+    if (asked("net.check_prediction") == 1) {
+        var b: KiranPredictionBuffer;
+        var off: f32[1];
+        off[0] = 0.0;
+        kiran_prediction_init(&b, 4);
+        take_place(&p, 3);
+        kiran_prediction_record(&b, &p, 9);
+        take_place(&p, 0);
+        put_int(kiran_prediction_check(&b, &p, 9, single(6), &off));
+        put_f32(off[0]);
+        kiran_prediction_drop(&b);
+        return 1;
+    }
+    if (asked("net.clock_sync") == 0) { return smooth(); }
+    var c: KiranClockSync;
+    kiran_clock_sync_init(&c);
+    for (var k = 1; k + 2 < args; k += 3) { kiran_clock_sync_sample(&c, arg[k], arg[k + 1], arg[k + 2]); }
+    put_f64(c.offset_ms);
+    put_f64(c.rtt_ms);
+    put_f64(kiran_clock_sync_there(&c, arg[0]));
+    put_f64(kiran_clock_sync_here(&c, arg[0]));
+    return 1;
+}
+
 # Answers a call, if it is for a function that is here.
 fn answer(): i64 {
     var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
     if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
-    if (known == 0) { known = animations() | profilers() | bodies() | fluids() | ways() | heard(); }
+    if (known == 0) { known = animations() | profilers() | bodies() | fluids() | ways() | heard() | machines(); }
     return known;
 }
 

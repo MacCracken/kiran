@@ -51,6 +51,8 @@ def whole_range():
         "physics.scene_body": wild(3, F64, size or 200) + wild(3, F64, size or 200) + wild(1, F64, 60) + some(3) + pose,
         "physics3.outline": wild(3, F64, size or 200) + wild(4, F64, 20) + wild(3, F64, size or 200), "physics3.unit": wild(4, F64, random.choice((None, 200, 20))),
         "model.place": some(32), "figure.between": some(3), "figure.bend": [b & ~F32.sign for b in some(4)] + some(64) + some(6),
+        "net.interpolate": some(6) + [b & ~F32.sign for b in some(random.randrange(1, 9))], "net.turn": some(8) + [b & ~F32.sign for b in some(random.randrange(1, 9))],
+        "net.contains": some(7), "net.check_prediction": some(7),
         "nav.step": some(4) + [b & ~F32.sign for b in some(2)] + [random.randrange(2)], "nav.reached": random.choice((some(5), base[:2] + close[:2] + some(1))),
         "sound.sides": random.choice((some(10), base + some(3) + close + some(1))), "sound.spatial_gain": some(2), "sound.spatial_pan": some(2),
         "fluid.emit": [b & ~F32.sign for b in some(1)] + [random.choice((3, 1000, 1 << 59))] + some(random.randrange(1, 9)),

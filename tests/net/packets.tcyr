@@ -1,0 +1,450 @@
+# packets.tcyr — packets made by hand: who gets in and who doesn't, and what ends a connection. A number that only the
+# two sides know is no reason to believe all that comes with it.
+
+include "tests/net/wires.cyr"
+
+var net: *Net = 0;
+var s = 0;                                                 # the server's world
+var a = 0;                                                 # and a player's
+var out: u8[1600];                                         # a packet that is made
+var got: u8[1600];                                         # and one that has come to 9, who is nobody
+
+# Puts the packet's beginning: its mark, its kind and its number.
+fn begin(kind, id): i64 {
+    memset(&out, 0, 1600);
+    store32(&out, _KIRAN_PACKET_MARK);
+    store32(&out + 4, kind);
+    store64(&out + 8, id);
+    return &out;
+}
+# Sends the first `len` bytes of it from machine 9 to 1, and lets the server do a step. Returns how long the answer is,
+# which is in `got`, or 0.
+fn answer(len): i64 {
+    net_put(net, 1, 9, &out, len);
+    step(net, s, 0, 0, 0);
+    var whom: i64[1];
+    var nobody: *Plug = plug_new(net, 9);
+    net.now = net.now + 1;
+    # What the server says to who is in already is no answer.
+    var n = 1;
+    while (n > 0) {
+        n = nobody.wire_receive(&got, 1600, &whom);
+        if (n > 0 && load32(&got + 4) != _KIRAN_PACKET_DATA && load32(&got + 4) != _KIRAN_PACKET_BYE) { break; }
+    }
+    fl_free(nobody);
+    return n * (n > 0);
+}
+# Says hello from machine 9 with a number, a proof and a name of `len` bytes. Returns the kind of the answer, or 0.
+fn hello(nonce, proof, name: cstring, len): i64 {
+    begin(_KIRAN_PACKET_HELLO, nonce);
+    store64(&out + 16, proof);
+    store16(&out + 24, len);
+    memcpy(&out + 26, name, len);
+    if (answer(26 + len) == 0) { return 0; }
+    return load32(&got + 4);
+}
+# How many players the server has.
+fn players(): i64 { return kiran_net_peer_count(state_of(s)); }
+
+# Who gets in.
+fn test_hello() {
+    test_group("hello");
+    net = net_new(0);
+    s = machine(net, 1, "home");
+    assert_eq(hello(77, 0, "eve", 3), _KIRAN_PACKET_PROOF, "who says hello gets a proof");
+    var proof = load64(&got + 16);
+    assert(load64(&got + 8) == 77 && proof != 0 && players() == 0, "for their number, and no place yet");
+    begin(_KIRAN_PACKET_HELLO, 77);
+    store16(&out + 24, 0);
+    assert_eq(answer(26), 24, "which is shorter than the shortest question");
+    assert_eq(hello(77, proof + 1, "eve", 3), _KIRAN_PACKET_PROOF, "a wrong one gets another");
+    assert_eq(hello(78, proof, "eve", 3), _KIRAN_PACKET_PROOF, "and so does the right one with another number");
+    assert_eq(players(), 0, "nobody is in");
+    net_put(net, 1, 8, &out, 29);                          # with that proof from another address
+    step(net, s, 0, 0, 0);
+    assert_eq(players(), 0, "nor from another address");
+    net.now = net.now + 50000000000;
+    assert_eq(hello(77, proof, "eve", 3), _KIRAN_PACKET_WELCOME, "50 seconds later it still counts");
+    assert(load64(&got + 8) == 77 && load64(&got + 16) != 0 && load16(&got + 32) == 3, "and they are in");
+    var id = load64(&got + 16);
+    assert_eq(hello(77, proof, "eve", 3), _KIRAN_PACKET_WELCOME, "whoever hasn't heard it hears it again");
+    assert(load64(&got + 16) == id && players() == 1, "with the same number, and once");
+    assert_eq(hello(99, 0, "eve", 3), _KIRAN_PACKET_PROOF, "another hello");
+    proof = load64(&got + 16);
+    net.now = net.now + 125000000000;
+    assert_eq(hello(99, proof, "eve", 3), _KIRAN_PACKET_PROOF, "two minutes later a proof is too old");
+
+    # A second player, who hasn't heard the welcome either.
+    begin(_KIRAN_PACKET_HELLO, 55);
+    memcpy(&out + 26, "bob", 3);
+    store16(&out + 24, 3);
+    var other: *Plug = plug_new(net, 7);
+    var whom: i64[1];
+    var ids: i64[3];
+    for (var k = 0; k < 3; k += 1) {
+        net_put(net, 1, 7, &out, 29);
+        step(net, s, 0, 0, 0);
+        net.now = net.now + 1;
+        while (other.wire_receive(&got, 1600, &whom) > 0) {
+            if (load32(&got + 4) == _KIRAN_PACKET_PROOF) { store64(&out + 16, load64(&got + 16)); }
+            if (load32(&got + 4) == _KIRAN_PACKET_WELCOME) { ids[k] = load64(&got + 16); }
+        }
+    }
+    assert(ids[1] != 0 && ids[1] == ids[2], "is welcomed twice, with one number");
+    fl_free(other);
+
+    # What is no hello.
+    begin(_KIRAN_PACKET_HELLO, 5);
+    assert_eq(answer(25), 0, "too short");
+    store16(&out + 24, 4);
+    assert(answer(29) == 0 && answer(31) == 0, "a name of another length than it says");
+    store16(&out + 24, 257);
+    assert_eq(answer(26 + 257), 0, "a name that is too long");
+    assert_eq(hello(0, 0, "eve", 3), 0, "without a number");
+    begin(_KIRAN_PACKET_HELLO, 5);
+    store8(&out, 0);
+    assert_eq(answer(40), 0, "without the mark");
+    begin(_KIRAN_PACKET_HELLO, 5);
+    store8(&out + 3, 2);
+    assert(answer(26) == 17 && load32(&got + 4) == _KIRAN_PACKET_REFUSED && load8(&got + 16) == KIRAN_NET_END_VERSION,
+      "another version is told so");
+    for (var kind = 2; kind < 9; kind += 1) {
+        begin(kind, id);
+        if (answer(60) != 0) { kind = 99; }
+        if (kind == 99) { assert_eq(1, 0, "nothing else is answered"); }
+    }
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# Lets somebody in who would like this name. Returns what they are called.
+fn enter(nonce, name: cstring, len): Str {
+    hello(nonce, 0, name, len);
+    hello(nonce, load64(&got + 16), name, len);
+    var n: *KiranNetState = state_of(s);
+    return kiran_net_peer(n, kiran_net_peer_count(n) - 1);
+}
+# Names.
+fn test_names() {
+    test_group("names");
+    net = net_new(0);
+    s = machine(net, 1, "home");
+    assert_streq(_kiran_text_c(enter(1, "", 0)), "player", "who has none");
+    kiran_net_dismiss(state_of(s), str_from("player"));
+    assert_streq(_kiran_text_c(enter(2, "a\nb\tc\x7f", 6)), "a_b_c_", "nothing that moves a cursor");
+    assert_streq(_kiran_text_c(enter(3, "home", 4)), "home-2", "the server's own");
+    var long: u8[257];
+    memset(&long, 120, 256);
+    store8(&long + 256, 0);
+    assert_eq(str_len(enter(4, &long, 256)), 256, "the longest there is");
+    # Somebody with the same one, from another place.
+    begin(_KIRAN_PACKET_HELLO, 6);
+    store16(&out + 24, 256);
+    memcpy(&out + 26, &long, 256);
+    net_put(net, 1, 7, &out, 282);
+    step(net, s, 0, 0, 0);
+    var whom: i64[1];
+    var other: *Plug = plug_new(net, 7);
+    net.now = net.now + 1;
+    other.wire_receive(&got, 1600, &whom);
+    store64(&out + 16, load64(&got + 16));
+    net_put(net, 1, 7, &out, 282);
+    step(net, s, 0, 0, 0);
+    fl_free(other);
+    var last: Str = kiran_net_peer(state_of(s), players() - 1);
+    assert(str_len(last) == 256 && memeq(str_data(last) + 252, "xx-2", 4) == 1, "is still no longer than that");
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
+# A server and a player who know each other.
+fn both() {
+    net = net_new(0);
+    s = machine(net, 1, "home");
+    a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 8);
+    kiran_net_drain_inbox(state_of(s));
+    return kiran_net_status(state_of(a)) == KIRAN_NET_CONNECTED;
+}
+# Gives them back.
+fn over() {
+    kiran_world_free(s);
+    kiran_world_free(a);
+    net_free(net);
+    return 0;
+}
+# What a machine knows of the other one.
+fn peer_of(w): *KiranPeer { return _kiran_line_peer(_kiran_net_line(state_of(w)), 0); }
+# Begins a packet of data that the machine of `to` takes for the next one from the other.
+fn data(to): i64 {
+    var p: *KiranPeer = peer_of(to);
+    begin(_KIRAN_PACKET_DATA, p.id);
+    store32(&out + 16, p.got + 1);
+    return p.whom;
+}
+# Sends it from there to the server, or for `to` = a to the player. Returns 1 when the connection holds.
+fn holds(to, len): i64 {
+    var me = 1;
+    if (to == a) { me = 2; }
+    var whom = peer_of(to).whom;
+    net.count = 0;
+    net_put(net, me, whom, &out, len);
+    step(net, to, 0, 0, 0);
+    if (to == a) { return kiran_net_status(state_of(a)) == KIRAN_NET_CONNECTED; }
+    return players();
+}
+# Puts a part with a piece behind the head: number k, `len` bytes of which it says that they are `says`.
+fn piece(k, last, says) {
+    store8(&out + 54, _KIRAN_PART_PIECE);
+    store8(&out + 55, last);
+    store16(&out + 56, says);
+    store32(&out + 58, k);
+    return 0;
+}
+
+# What ends a connection.
+fn test_broken() {
+    test_group("what ends a connection");
+    # 0: a head and nothing else is all right. The others are not.
+    for (var what = 0; what < 12; what += 1) {
+        if (both() == 0) { assert_eq(0, 1, "a connection"); }
+        var to = s;
+        if (what > 8) { to = a; }
+        data(to);
+        var k = peer_of(to).in_next;
+        var len = 54;
+        var why = "a packet that says nothing";
+        match what {
+            1 => {
+                store32(&out + 16, 0);
+                why = "one without a number";
+            }
+            2 => {
+                store32(&out + 20, peer_of(to).number + 1);
+                why = "one that has heard what was never said";
+            }
+            3 => {
+                len = 53;
+                why = "one that is too short";
+            }
+            4 => {
+                store8(&out + 54, 3);
+                len = 80;
+                why = "a part that there isn't";
+            }
+            5 => {
+                piece(k, 1, 20);
+                len = 54 + 8 + 19;
+                why = "a piece that is shorter than it says";
+            }
+            6 => {
+                piece(k, 1, 0);
+                len = 80;
+                why = "a piece of nothing";
+            }
+            7 => {
+                piece(k, 2, 10);
+                len = 54 + 8 + 10;
+                why = "a piece that is neither the last nor not";
+            }
+            8 => {
+                store8(&out + 54, _KIRAN_PART_STATES);
+                store8(&out + 55, 1);
+                len = 54 + 10 + 36;
+                why = "a player who says where somebody is";
+            }
+            9 => {
+                store8(&out + 54, _KIRAN_PART_STATES);
+                store8(&out + 55, 1);
+                len = 54 + 10 + 36;
+                why = "which the server may";
+            }
+            10 => {
+                store8(&out + 54, _KIRAN_PART_STATES);
+                store8(&out + 55, 2);
+                len = 54 + 10 + 71;
+                why = "but not half of it";
+            }
+            11 => {
+                store8(&out + 54, _KIRAN_PART_STATES);
+                len = 54 + 10;
+                why = "nor of nobody";
+            }
+            _ => { }
+        }
+        assert_eq(holds(to, len), what == 0 || what == 9, why);
+        over();
+    }
+    return 0;
+}
+
+# What is passed over.
+fn test_passed() {
+    test_group("what is passed over");
+    assert_eq(both(), 1, "a connection");
+    var p: *KiranPeer = peer_of(s);
+    # A message, twice, with the number of a packet from before, from somewhere else, and with another number.
+    var text = "{\"Event\":{\"node_id\":\"anna\",\"topic\":\"t\",\"entity_id\":null,\"payload\":\"hi\"}}";
+    var n = strlen(text) + 1;
+    data(s);
+    var number = p.got + 1;
+    piece(p.in_next, 1, n);
+    store8(&out + 62, _KIRAN_NOTE_MESSAGE);
+    memcpy(&out + 63, text, n - 1);
+    store64(&out + 8, p.id + 1);
+    assert_eq(holds(s, 62 + n), 1, "with a wrong number");
+    assert_eq(kiran_net_drain_inbox(state_of(s)), 0, "it is nobody's");
+    store64(&out + 8, p.id);
+    net_put(net, 1, 3, &out, 62 + n);
+    step(net, s, 0, 0, 0);
+    assert_eq(kiran_net_drain_inbox(state_of(s)), 0, "and so it is from somewhere else");
+    holds(s, 62 + n);
+    assert(kiran_net_drain_inbox(state_of(s)) == 1 && p.got == number, "with both right it comes");
+    holds(s, 62 + n);
+    assert_eq(kiran_net_drain_inbox(state_of(s)), 0, "once");
+    # Later numbers before earlier ones: 3, 1, 2, and each of them once more.
+    for (var i = 0; i < 6; i += 1) {
+        store32(&out + 16, number + 1 + (i + 2) % 3);
+        store32(&out + 58, p.in_next);
+        holds(s, 62 + n);
+    }
+    assert(p.got == number + 3 && (p.bits & 7) == 7, "in any order");
+    assert_eq(kiran_net_drain_inbox(state_of(s)), 3, "each that is new says something, and none twice");
+    # A message that is none doesn't hold up the next one, and neither does a piece of a single byte.
+    data(s);
+    piece(p.in_next, 1, 6);
+    store8(&out + 62, _KIRAN_NOTE_MESSAGE);
+    memcpy(&out + 63, "{\"a\":", 5);
+    assert_eq(holds(s, 68), 1, "half a message");
+    data(s);
+    piece(p.in_next, 0, 1);
+    store8(&out + 62, _KIRAN_NOTE_MESSAGE);
+    assert_eq(holds(s, 63), 1, "a piece of one byte");
+    data(s);
+    piece(p.in_next, 1, n - 1);
+    memcpy(&out + 62, text, n - 1);
+    holds(s, 61 + n);
+    assert_eq(kiran_net_drain_inbox(state_of(s)), 1, "and the rest of its note");
+    # A piece that comes far too early is as good as lost.
+    data(s);
+    piece(p.in_next + 256, 1, n);
+    var had = p.got;
+    assert(holds(s, 62 + n) == 1 && p.got == had, "a piece that nobody has room for has to come again");
+    piece(p.in_next + 255, 1, n);
+    assert(holds(s, 62 + n) == 1 && p.got == had + 1, "one that is just early enough waits");
+    # A goodbye by somebody who doesn't know the number, and one by who does.
+    begin(_KIRAN_PACKET_BYE, 12345);
+    assert_eq(holds(s, 17), 1, "a stranger's goodbye");
+    begin(_KIRAN_PACKET_BYE, p.id);
+    assert_eq(holds(s, 17), 0, "and their own");
+    over();
+    return 0;
+}
+
+# What a machine remembers of the packets that have gone and come.
+fn test_remembered() {
+    test_group("what is remembered of packets");
+    assert_eq(both(), 1, "a connection");
+    var p: *KiranPeer = peer_of(s);
+    for (var i = 0; i < 90; i += 1) {
+        var t, v = kiran_net_input(state_of(a), str_from("go"), err);
+        step(net, s, a, 0, 0);
+        kiran_net_drain_inbox(state_of(s));
+        if (i != 29) { continue; }
+        assert(p.got > 29 && p.got < 60, "thirty packets and more");
+        assert_eq(p.bits, (1 << (p.got - 1)) - 1, "over a good line all have come, from the first on");
+    }
+    assert(p.got > 64 && p.bits == -1, "and later on the last 64");
+    # Number 10 of 20 that went a moment ago; it wasn't told of, and others were.
+    var now = 1000000000;
+    p.number = 20;
+    p.trip = 50000000;
+    p.swing = 1000000;
+    p.top = 12;
+    assert_eq(_kiran_peer_lost(p, 10, now, 1, now), 0, "two later ones are there: that can be chance");
+    p.top = 13;
+    assert_eq(_kiran_peer_lost(p, 10, now, 1, now), 1, "three are: it is lost");
+    p.top = 9;
+    assert_eq(_kiran_peer_lost(p, 10, now - 63999999, 1, now), 0, "it can still be on its way");
+    assert_eq(_kiran_peer_lost(p, 10, now - 64000000, 1, now), 1, "longer than there and back, and a little: lost");
+    assert_eq(_kiran_peer_lost(p, 10, now - 64000000, 2, now), 0, "the second time one waits twice as long");
+    p.number = 1034;
+    assert_eq(_kiran_peer_lost(p, 10, now, 1, now), 1, "of one that is 1024 back nothing is known any more");
+    over();
+    return 0;
+}
+
+# Notes of the server's that make no sense don't end anything.
+fn test_notes() {
+    test_group("notes that make no sense");
+    assert_eq(both(), 1, "a connection");
+    var p: *KiranPeer = peer_of(a);
+    for (var what = 0; what < 13; what += 1) {
+        data(a);
+        var len = 79;
+        # Somebody without a prefab and an owner: number 5, at (1, 0, 0).
+        memset(&out + 62, 0, 200);
+        store8(&out + 62, _KIRAN_NOTE_WHO);
+        store64(&out + 63, 5);
+        store8(&out + 72, 1);
+        match what {
+            0 => { len = 78; }
+            1 => { store16(&out + 137, 1); }               # a prefab that isn't there
+            2 => { store16(&out + 137, 257); }
+            3 => { store16(&out + 139, 1); }               # an owner that isn't
+            4 => { store8(&out + 71, 3); }                 # hangs in a way that there isn't
+            5 => { store8(&out + 72, 2); }
+            6 => { store64(&out + 63, -1); }               # nobody
+            7 => {
+                store8(&out + 62, _KIRAN_NOTE_GONE);
+                len = 8;
+            }
+            8 => {
+                store8(&out + 62, _KIRAN_NOTE_GONE_KEYS);
+                len = 8;
+            }
+            9 => { store8(&out + 62, 9); }
+            10 => { len = 80; }
+            12 => {                                        # and this one, with the longest names
+                store64(&out + 63, 6);
+                store16(&out + 137, 256);
+                memset(&out + 139, 120, 256);
+                store16(&out + 395, 256);
+                memset(&out + 397, 121, 256);
+                len = 591;
+            }
+            _ => { }                                       # this one is right
+        }
+        piece(p.in_next, 1, len);
+        if (holds(a, 62 + len) == 0) { assert_eq(what, -1, "the connection holds"); }
+        var there = vec_len(_kiran_net_line(state_of(a)).list);
+        if (there != (what > 10) + (what > 11)) { assert_eq(what, -1, "nobody is there because of it"); }
+    }
+    assert(_kiran_guest_find(_kiran_net_line(state_of(a)), 5) != 0, "but for the one that is right");
+    var g: *KiranGuest = _kiran_guest_find(_kiran_net_line(state_of(a)), 6);
+    assert(str_len(g.prefab) == 256 && str_len(g.state.owner) == 256, "and one with names of 256 bytes");
+    over();
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    test_hello();
+    test_names();
+    test_broken();
+    test_passed();
+    test_remembered();
+    test_notes();
+    assert_eq(fl_live_count(), before, "all memory comes back");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

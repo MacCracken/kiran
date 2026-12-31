@@ -1,0 +1,182 @@
+# net.bcyr — what the network costs, as 1.1.0 measures it, and whole steps: that of a server with a hundred or a
+# thousand who move and four players, and that of a server and its only player together.
+# rust benches/engine.rs: net/build_snapshot_100, net/build_delta_100, net/apply_snapshot_100, net/snapshot_serde_100
+# rust benches/engine.rs: net/net_state_messaging
+
+include "tests/net/wires.cyr"
+
+var world = 0;                                             # a world with a hundred entities
+var ids: i64[1000];
+var one = 0;                                               # two KiranStateSnapshots of it
+var two = 0;
+var machine_of = 0;                                        # a KiranNetState
+var smooth = 0;                                            # a KiranNetInterpolation
+var net: *Net = 0;
+var server = 0;
+var players: i64[4];
+var clock = 0;
+
+# An address as a snapshot.
+fn snapshot_at(p): *KiranStateSnapshot { return p; }
+# A snapshot, and what is different from another one.
+fn build() {
+    var s: KiranStateSnapshot;
+    var t, v = kiran_snapshot_build(world, 1, &ids, 100, &s, err);
+    return kiran_snapshot_drop(&s);
+}
+# See build.
+fn differ() {
+    var d: KiranStateDelta;
+    var t, v = kiran_delta_build(one, two, &d, err);
+    return kiran_delta_drop(&d);
+}
+# Puts a hundred to where a snapshot has them.
+fn apply() { return kiran_snapshot_apply(world, two); }
+# A snapshot of a hundred as JSON, and back.
+fn json() {
+    var al = arena_allocator_growable(65536);
+    var t, v = kiran_net_body_to_json(KIRAN_NET_SNAPSHOT, one, al, err);
+    var s: KiranStateSnapshot;
+    t, v = kiran_net_body_from_json(KIRAN_NET_SNAPSHOT, &s, v, err);
+    kiran_snapshot_drop(&s);
+    return arena_free(allocator_state(al));
+}
+# A hundred messages in, and out again.
+fn messages() {
+    var m: KiranNetMessage;
+    for (var i = 0; i < 100; i += 1) {
+        if (kiran_net_message_who(&m, KIRAN_NET_JOIN, str_from("p1")) == 1) { kiran_net_send(machine_of, &m); }
+    }
+    return kiran_net_drain_outbox(machine_of);
+}
+# A place on the way to the next.
+fn between() {
+    var p: HVec3f;
+    kiran_net_interpolation_advance(smooth, 0.0001);
+    return kiran_net_interpolation_current(smooth, &p);
+}
+# All of the server's move, and it does its step.
+fn serve() {
+    clock = clock + 1;
+    var q: KiranQuery;
+    kiran_query<KiranTransform>(server, &q);
+    while (kiran_query_next(&q) == 1) {
+        kiran_query_get<KiranTransform>(&q).position.x = f32_from(f64_from(clock) * 0.01 + f64_from(q.entity));
+    }
+    net.now = net.now + 33333334;
+    net.count = 0;                                         # nobody takes what was sent before
+    var t, v = kiran_net_step(server, 0.0333, err);
+    return v;
+}
+# The same, and the step of the player who gets all of it.
+fn both() {
+    serve();
+    net.now = net.now + 2000000;
+    var t, v = kiran_net_step(players[0], 0.0333, err);
+    return v;
+}
+
+# Begins a game with so many who move, and so many players.
+fn game(many, who) {
+    net = net_new(1);
+    server = machine(net, 1, "home");
+    for (var i = 0; i < many; i += 1) {
+        var t, e = kiran_spawn(server, err);
+        var v = 0;
+        var at: KiranTransform;
+        kiran_transform_init(&at);
+        t, v = kiran_set(server, e, &at, err);
+        t, v = kiran_net_share(server, e, str_from("x"), err);
+    }
+    for (var k = 0; k < who; k += 1) {
+        players[k] = machine(net, 2 + k, 0);
+        kiran_net_when_new(players[k], &make);
+    }
+    var t = 0;
+    var v = 0;
+    for (var i = 0; i < 100; i += 1) {
+        net.now = net.now + 16666667;
+        t, v = kiran_net_step(server, 0.0167, err);
+        for (var k = 0; k < who; k += 1) { t, v = kiran_net_step(players[k], 0.0167, err); }
+    }
+    return kiran_entity_count(players[who - 1]) == many && kiran_net_peer_count(state_of(server)) == who;
+}
+# Something new on a player's machine.
+fn make(w: *KiranWorld, prefab: Str, owner: Str, e: *KiranError): i64 {
+    var t, id = kiran_spawn(w, e);
+    var v = 0;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    t, v = kiran_set(w, id, &at, e);
+    return id;
+}
+# Ends it.
+fn over(who) {
+    kiran_world_free(server);
+    for (var k = 0; k < who; k += 1) { kiran_world_free(players[k]); }
+    return net_free(net);
+}
+
+# Runs one and says what it took.
+fn measure(name: cstring, what, times) {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 100);
+    return bench_report(b);
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var t, w = kiran_world_new(err);
+    world = w;
+    for (var i = 0; i < 100; i += 1) {
+        var u, e = kiran_spawn(world, err);
+        var v = 0;
+        var at: KiranTransform;
+        kiran_transform_init(&at);
+        at.position.x = f32_from(f64_from(i));
+        u, v = kiran_set(world, e, &at, err);
+        ids[i] = e;
+    }
+    one = alloc(sizeof(KiranStateSnapshot));
+    two = alloc(sizeof(KiranStateSnapshot));
+    var n = 0;
+    t, n = kiran_snapshot_build(world, 1, &ids, 100, one, err);
+    t, n = kiran_snapshot_build(world, 2, &ids, 100, two, err);
+    for (var i = 0; i < 100; i += 10) { _kiran_state_at(snapshot_at(two).entities, i).position.x = 0.5; }
+    machine_of = fl_alloc(sizeof(KiranNetState));
+    var right = kiran_net_server(machine_of, str_from("home"));
+    smooth = alloc(sizeof(KiranNetInterpolation));
+    kiran_net_interpolation_init(smooth);
+    var to: HVec3f;
+    var turn: HQuatf;
+    to.x = 1.0;
+    to.y = 2.0;
+    to.z = 3.0;
+    memset(&turn, 0, sizeof(HQuatf));
+    turn.w = 1.0;
+    kiran_net_interpolation_target(smooth, &to, &turn);
+
+    measure("net/build_snapshot_100", &build, 100);
+    measure("net/build_delta_100", &differ, 20);
+    measure("net/apply_snapshot_100", &apply, 100);
+    measure("net/snapshot_serde_100", &json, 2);
+    measure("net/net_state_messaging", &messages, 20);
+    measure("net/interpolation", &between, 1000);
+    right = right & game(100, 4);
+    measure("net/server_step_100_moving_4_players", &serve, 1);
+    over(4);
+    right = right & game(1000, 4);
+    measure("net/server_step_1000_moving_4_players", &serve, 1);
+    over(4);
+    right = right & game(1000, 1);
+    measure("net/server_and_player_step_1000_moving", &both, 1);
+    over(1);
+    kiran_net_state_drop(machine_of);
+    kiran_world_free(world);
+    return right == 0;                                     # nothing that is there has been measured then
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -23,11 +23,11 @@
 # for a body that is still the same, when the scene has it in another place now, turned otherwise or of another size,
 # or somebody whom it hangs on; and 3 when one of them is turned otherwise. `size` is how large the scene has it, 1
 # for as it is. When an entity goes because the scene has it no more, `def` says no more than its name, and it is
-# still there.
+# still there. `scene` is what the scene is called, or 0 then.
 struct KiranSpawned {
     entity; def: *KiranEntityDef;
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3];
-    before; moved;
+    before; moved; scene: Str;
 }
 
 # An entity that is saved. `def` is its entry, with all that the core knows of it. What is put into that comes from
@@ -141,8 +141,8 @@ fn _kiran_spawn_has(d: *KiranEntityDef): i64 {
 # Tells the handlers what d says of the entity's sound, body and words, if that is something else than `before`, which
 # may be 0, or if the scene has `moved` it, see KiranSpawned. Both are told, and the first failure is what is told of
 # them.
-fn _kiran_spawn_tell(w: *KiranWorld, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, moved, err: *KiranError)
-: Result {
+fn _kiran_spawn_tell(w: *KiranWorld, s: *KiranSceneDef, entity, d: *KiranEntityDef, before: *KiranSceneOrigin, moved,
+  err: *KiranError): Result {
     var now: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
     var sound: *KiranSoundDef = _kiran_sound_def(0);
     var physics: *KiranPhysicsDef = _kiran_physics_def(0);
@@ -153,6 +153,7 @@ fn _kiran_spawn_tell(w: *KiranWorld, entity, d: *KiranEntityDef, before: *KiranS
     var one: KiranSpawned;
     one.entity = entity;
     one.def = d;
+    one.scene = s.name;
     for (var k = 0; k < 3; k += 1) { one.position[k] = now.position[k]; }
     one.placed = now.placed;
     for (var k = 0; k < 4; k += 1) { one.turn[k] = now.turn[k]; }
@@ -459,7 +460,9 @@ fn _kiran_spawn_all(w: *KiranWorld, s: *KiranSceneDef, parent, roots, way, err: 
         var entity = _kiran_spawn_one(w, s, d, up, parent, many, group, err)?;
         if (d.up == 0) { vec_push(roots, entity); }        # there is room for it
         if (group == KIRAN_ENTITY_NONE) { group = entity; }
-        if (_kiran_spawn_has(d) == 1) { _kiran_spawn_tell(w, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, err)?; }
+        if (_kiran_spawn_has(d) == 1) {
+            _kiran_spawn_tell(w, s, entity, d, _kiran_as<KiranSceneOrigin>(0), 0, err)?;
+        }
         many = many + 1;
         if (d.first != 0) {
             if (vec_push_a(fl_allocator(), way, up) < 0) { return _kiran_fail_memory(err); }
@@ -523,4 +526,36 @@ fn _kiran_scene_spawn(w: *KiranWorld, s: *KiranSceneDef, parent, a, first: *i64,
         vec_free_a(al, roots);
     }
     return Err(v);
+}
+
+# Spawns one entity from a prefab of the scene, as an entry of the scene that says no more than `prefab = "..."` would
+# be: for what comes while the game goes on, a shot or a barrel. It is called `name`, or as the prefab is for 0, and
+# hangs on `parent`, or on nobody for KIRAN_ENTITY_NONE. Afterwards the game puts it where it has to be. It isn't one
+# of the scene's own entries: kiran_scene_update leaves it alone.
+#
+# `Ok` with the entity. `Err` when there is no such prefab, when the parent isn't there, when a handler fails, or
+# without memory; then there is no new entity.
+fn kiran_scene_spawn_prefab(w: *KiranWorld, s: *KiranSceneDef, prefab: Str, name: Str, parent,
+  err: *KiranError): Result {
+    if (parent != KIRAN_ENTITY_NONE) { _kiran_entities_need(_kiran_world_entities(w), parent, err)?; }
+    var from: *KiranEntityDef = kiran_scene_prefab(s, prefab);
+    if (from == 0) {
+        return _kiran_fail_about(err, KIRAN_ERR_SCENE, "there is no such prefab: ", str_data(prefab), str_len(prefab));
+    }
+    var d: KiranEntityDef;
+    memset(&d, 0, sizeof(KiranEntityDef));
+    d.name = name;
+    if (name == 0) { d.name = from.name; }
+    d.prefab = prefab;
+    d.tags = vec_with_capacity_a(fl_allocator(), 0);
+    if (d.tags == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_spawn_one(w, s, &d, KIRAN_ENTITY_NONE, parent, -1, KIRAN_ENTITY_NONE, err);
+    var entity = v;
+    if (t == Ok && _kiran_spawn_has(&d) == 1) {
+        t, v = _kiran_spawn_tell(w, s, entity, &d, _kiran_as<KiranSceneOrigin>(0), 0, err);
+        if (t == Err) { kiran_despawn_tree(w, entity, 0); }
+    }
+    vec_free_a(fl_allocator(), d.tags);
+    if (t == Err) { return Err(v); }
+    return Ok(entity);
 }
