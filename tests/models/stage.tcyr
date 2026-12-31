@@ -232,7 +232,8 @@ fn test_models() {
     paint(b, 0.25, 0.5);
     show();
     var s: *KiranShelfSurface = kiran_shelf_surface(shelf, as_mesh(5).material_id);
-    assert(s != 0 && s.color[0] == 0.25 && s.color[3] == 0.5 && s.roughness == 0.5 && s.picture == 0,
+    assert(s != 0 && s.color[0] == 0.25 && s.color[3] == 0.5 && s.roughness == 0.5
+      && s.pictures[0] == 0,
       "or as it is painted");
     for (var i = 0; i < 50; i += 1) { show(); }
     assert(shelf.surface_count == 1 && vec_len(shelf.models) == 2 && vec_len(shelf.meshes) == 2,
@@ -272,8 +273,10 @@ fn from_file(path: cstring, x: f64): i64 {
 }
 # Where corner i of a shape on the shelf is, along z.
 fn deep(id, i): f32 {
-    var v: *f32 = _kiran_floats_of(kiran_shelf_mesh(shelf, id).vertices + i * sizeof(SrVertex3D));
-    return v[2];
+    var v: f64[6];
+    var m: *KiranShelfMesh = kiran_shelf_mesh(shelf, id);
+    put_bent(m.bent, m.joints, i, &v);
+    return f32_from(v[2]);
 }
 # Figures from a file, which move each by themselves.
 fn test_figures() {
@@ -286,7 +289,7 @@ fn test_figures() {
     var a = from_file(path, 1.0);
     var b = from_file(path, 2.0);
     assert(right == 1 && show() == 6 && as_mesh(4).mesh_id != as_mesh(5).mesh_id && vec_len(shelf.models) == 1,
-      "two of one file, each with a shape of their own");
+      "two of one file, each in a pose of their own");
     var one = as_mesh(4).mesh_id;
     var other = as_mesh(5).mesh_id;
     assert(like(deep(one, 0), 1.0) == 1 && like(deep(other, 0), 1.0) == 1, "at rest");
@@ -299,7 +302,9 @@ fn test_figures() {
     show();
     assert(like(deep(one, 0), 1.0) == 1 && like(deep(other, 0), 2.6) == 1, "one of them moves");
     var m: *KiranShelfMesh = kiran_shelf_mesh(shelf, other);
-    assert(m.version == version + 1 && like(m.high[2], 2.6) == 1, "and says that it has");
+    assert(m.version == version + 1 && m.high[2] >= f32_from(2.6) && f32_to(m.high[2]) < 5.1, "and says that it has");
+    assert(m.of == 1 && kiran_shelf_mesh(shelf, one).of == 1 && m.joint_count == 2 && m.bent != 0
+      && m.vertices == kiran_shelf_mesh(shelf, 1).vertices, "of the same shape as the other one");
     t, v = kiran_despawn(world, a, err);
     assert(show() == 5 && as_mesh(4).mesh_id == other && kiran_shelf_mesh(shelf, one).vertices == 0, "one goes");
     var c = from_file(path, 3.0);
@@ -314,6 +319,30 @@ fn test_figures() {
     var bad = from_file("tests/models/nothing.glb", 0.0);
     assert(show() == 4 && show() == 4 && vec_len(shelf.models) == 2, "a model that there isn't");
     assert(bad >= 0, "leaves the rest alone");
+}
+
+# A model of which bones bend one piece and not the other.
+fn test_partly_bent() {
+    test_group("a figure with something that doesn't bend");
+    bones_data();
+    var n = glb(with(with(BONES, "\"nodes\":[0,3]", "\"nodes\":[4,0,3]"), "\"translation\":[50,50,50]}",
+        "\"translation\":[50,50,50]},{\"mesh\":0,\"translation\":[3,0,0]}"));
+    var path = temporary(".glb");
+    file_write_all(path, &glb_bytes, n);
+    var right = new_world();
+    from_file(path, 0.0);
+    assert(right == 1 && show() == 6, "two pieces");
+    var bent: *KiranShelfMesh = kiran_shelf_mesh(shelf, as_mesh(4).mesh_id);
+    var stiff: *KiranShelfMesh = kiran_shelf_mesh(shelf, as_mesh(5).mesh_id);
+    var place = as_mesh(5).transform[12];
+    if (bent.of == 0) {
+        bent = stiff;
+        stiff = kiran_shelf_mesh(shelf, as_mesh(4).mesh_id);
+        place = as_mesh(4).transform[12];
+    }
+    assert(bent.of != 0 && bent.joints != 0 && stiff.of == 0 && stiff.joints == 0 && place == 3.0
+      && vec_len(shelf.meshes) == 3, "one in a pose, and one as it is in the file");
+    xunlink(path);
 }
 
 # How solid the picture with this number is in each of its four columns, one after the other as digits of 3.
@@ -333,24 +362,21 @@ fn test_leaves() {
     file_write_all(path, &glb_bytes, n);
     var right = new_world();
     var e = from_file(path, 0.0);
-    assert(right == 1 && bytes > 0 && show() == 11 && vec_len(shelf.pictures) == 4 && shelf.fixed == 7,
-      "seven surfaces, for which one picture is there in four ways");
+    assert(right == 1 && bytes > 0 && show() == 11 && vec_len(shelf.pictures) == 1 && shelf.fixed == 7,
+      "seven surfaces, for which one picture is there once");
     assert(as_mesh(4).material_id == 1 && as_mesh(10).material_id == 7, "each piece has its own");
     var s: i64[8];
     for (var i = 1; i < 8; i += 1) { s[i] = kiran_shelf_surface(shelf, i); }
     var one: *KiranShelfSurface = _kiran_shelf_surface(s[1]);
-    assert(columns(one.picture) == 255128100000 && one.through == KIRAN_THROUGH_PARTLY && one.color[3] == 0.5
-      && kiran_shelf_pixels(shelf, one.picture).through == 1, "glass, as the file has it");
+    assert(columns(one.pictures[0]) == 255128100000 && one.through == KIRAN_THROUGH_PARTLY && one.color[3] == 0.5
+      && kiran_shelf_pixels(shelf, one.pictures[0]).through == 1, "glass, as the file has it");
     one = _kiran_shelf_surface(s[2]);
-    assert(columns(one.picture) == 255255000000 && one.through == KIRAN_THROUGH_HOLES && one.color[3] == 1.0, "leaves");
+    assert(one.pictures[0] == 1 && one.through == KIRAN_THROUGH_HOLES && one.cut == f32_from(0.45) && one.both == 1,
+      "leaves");
     one = _kiran_shelf_surface(s[3]);
-    assert(columns(one.picture) == 255255255255 && one.through == KIRAN_THROUGH_NOT
-      && kiran_shelf_pixels(shelf, one.picture).through == 0, "and solid");
-    assert(_kiran_shelf_surface(s[7]).picture == one.picture, "which two of them share");
-    assert(_kiran_shelf_surface(s[4]).picture == 0 && _kiran_shelf_surface(s[4]).color[3] == 0.0, "nothing there");
-    one = _kiran_shelf_surface(s[6]);
-    assert(columns(one.picture) == 255000000000 && one.color[3] == 1.0,
-      "a colour that is thin itself makes larger holes");
+    assert(one.pictures[0] == 1 && one.through == KIRAN_THROUGH_NOT && one.color[3] == 1.0, "and solid");
+    one = _kiran_shelf_surface(s[4]);
+    assert(one.pictures[0] == 0 && one.color[3] < one.cut, "nothing there");
     # An entity's own surface doesn't say it.
     paint(e, 0.5, 1.0);
     show();
@@ -364,12 +390,52 @@ fn test_leaves() {
     kiran_get<KiranMaterial>(world, e).texture = str_from("tests/models/red.png");
     show();
     one = kiran_shelf_surface(shelf, as_mesh(4).material_id);
-    assert(one.picture == 5 && one.through == KIRAN_THROUGH_NOT, "nor has a solid picture any holes");
+    assert(one.pictures[0] == 2 && one.through == KIRAN_THROUGH_NOT, "nor has a solid picture any holes");
     kiran_get<KiranMaterial>(world, e).texture = str_from("tests/models/holes.png");
     show();
     one = kiran_shelf_surface(shelf, as_mesh(4).material_id);
-    assert(one.picture == 6 && one.through == KIRAN_THROUGH_PARTLY, "but this one has");
+    assert(one.pictures[0] == 3 && one.through == KIRAN_THROUGH_PARTLY, "but this one has");
     kiran_get<KiranMaterial>(world, e).texture = _kiran_as<Str>(0);
+    xunlink(path);
+}
+# A surface with a picture of each kind, two of them in the file, and how much a model's pictures can take.
+fn test_five() {
+    test_group("a surface with five pictures");
+    leaves_data();
+    var text = with(LEAVES, "{\"alphaMode\":\"BLEND\",", "{\"alphaMode\":\"BLEND\",\"normalTexture\":{\"index\":1},"
+      + "\"occlusionTexture\":{\"index\":2},\"emissiveTexture\":{\"index\":0},");
+    text = with(text,
+      "[1,1,1,0.5],\"baseColorTexture\":{\"index\":0},\"metallicFactor\":0}},"
+      + "{\"alphaMode\":\"MASK\",\"alphaCutoff\":0.45,\"doubleSided\"",
+      "[1,1,1,0.5],\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":2}}},"
+      + "{\"alphaMode\":\"MASK\",\"alphaCutoff\":0.45,\"doubleSided\"");
+    text = with(text, "\"textures\":[{\"source\":0}],", "\"textures\":[{\"source\":0},{\"source\":1},{\"source\":2}],");
+    text = with(text, "\"images\":[", "\"images\":[{\"bufferView\":4,\"mimeType\":\"image/png\"},{\"bufferView\":4,"
+      + "\"mimeType\":\"image/png\"},");
+    var n = glb(text);
+    var path = temporary(".glb");
+    file_write_all(path, &glb_bytes, n);
+    var right = new_world();
+    from_file(path, 0.0);
+    right = right & (show() == 11);
+    var s: *KiranShelfSurface = kiran_shelf_surface(shelf, 1);
+    var ids = 0;
+    for (var k = 0; k < KIRAN_PICTURES; k += 1) { ids = 10 * ids + s.pictures[k]; }
+    assert(right == 1 && vec_len(shelf.pictures) == 3 && ids == 12321, "each is on the shelf once");
+    s = kiran_shelf_surface(shelf, 2);
+    assert(s.pictures[KIRAN_PICTURE_COLOR] == 1 && s.pictures[KIRAN_PICTURE_BUMPS] == 0, "the next one has its own");
+    # The first of them takes 64 of 100 bytes, and the next one gets no more than what is left.
+    var m: *KiranShelfModel = _kiran_shelf_model(vec_get(shelf.models, 0));
+    var known: i64[3];
+    var left: i64[1];
+    memset(&known, 0, 24);
+    left[0] = 100;
+    var one = _kiran_shelf_model_picture(shelf, m.file, 0, &known, &left);
+    assert(one == 4 && known[0] == 4 && left[0] == 36, "it takes 64 bytes");
+    one = _kiran_shelf_model_picture(shelf, m.file, 1, &known, &left);
+    assert(one == 5 && left[0] == 36 && kiran_shelf_pixels(shelf, 5) == 0, "and there is no room for the next");
+    assert(_kiran_shelf_model_picture(shelf, m.file, 0, &known, &left) == 4 && left[0] == 36,
+      "one that is there stays");
     xunlink(path);
 }
 
@@ -435,23 +501,6 @@ fn test_lines() {
     assert(show() == 4, "unless they are off");
 }
 
-# What is there and what isn't, of a picture that is cut out.
-fn test_cut() {
-    test_group("a picture that is cut out");
-    var bytes: u8[16];
-    var p: KiranShelfPicture;
-    memset(&p, 0, sizeof(KiranShelfPicture));
-    for (var i = 0; i < 4; i += 1) { store32(&bytes + 4 * i, (49 + i) << 24 | 7); }
-    p.pixels = &bytes;
-    p.width = 2;
-    p.height = 2;
-    _kiran_picture_cut(&p, 0.2);
-    assert(load32(&bytes) == 7 && load32(&bytes + 4) == 7 && load32(&bytes + 8) == (255 << 24 | 7)
-      && load32(&bytes + 12) == (255 << 24 | 7) && p.through == 1, "just as solid as is asked for is solid");
-    _kiran_picture_cut(&p, -1.0);
-    assert(load32(&bytes) == (255 << 24 | 7) && p.through == 0, "or all of it");
-}
-
 # The box around something that is turned, and larger along one axis.
 fn test_box() {
     test_group("the box around something");
@@ -473,11 +522,11 @@ fn test_box() {
     high[0] = 3.0;
     high[1] = 1.0;
     high[2] = 2.5;
-    assert(_kiran_stage_box(&m, &low, &high, &box) == 1 && like(box[0], 9.0) == 1 && like(box[1], 18.0) == 1
+    assert(_kiran_figure_around(&m, &low, &high, &box) == 1 && like(box[0], 9.0) == 1 && like(box[1], 18.0) == 1
       && like(box[2], 32.0) == 1 && like(box[3], 10.0) == 1 && like(box[4], 26.0) == 1 && like(box[5], 32.5) == 1,
       "is that of its corners");
     m[12] = f32_from(F64_NAN);
-    assert(_kiran_stage_box(&m, &low, &high, &box) == 0, "and none for what is nowhere");
+    assert(_kiran_figure_around(&m, &low, &high, &box) == 0, "and none for what is nowhere");
 }
 
 # What grading a renderer is told of, or 0.
@@ -527,6 +576,10 @@ fn test_shelf() {
     test_group("the shelf");
     var right = new_world();
     var one: KiranShelfSurface;
+    kiran_shelf_surface_init(&one);
+    var white = one.color[0] == 1.0 && one.color[1] == 1.0 && one.color[2] == 1.0 && one.color[3] == 1.0;
+    assert(white == 1 && one.shade == 1.0 && one.bumps == 1.0 && one.metallic == 0.0 && one.roughness == 0.5
+      && one.glow[1] == 0.0, "a surface is white, half rough and no metal at first");
     memset(&one, 0, sizeof(KiranShelfSurface));
     var wrong = 0;
     for (var frame = 0; frame < 3; frame += 1) {
@@ -575,6 +628,8 @@ fn test_own() {
     var m: KiranMesh;
     memset(&m, 0, sizeof(KiranMesh));
     m.mesh_id = kiran_shelf_add_mesh(shelf, &corners, 3, &order, 3, &low, &high);
+    var own: *KiranShelfMesh = kiran_shelf_mesh(shelf, m.mesh_id);
+    assert(own.bent == 0 && own.of == 0 && own.joints == 0, "no bone bends a game's own shape");
     m.material_id = kiran_shelf_surface_like(shelf, &one);
     var u, x = told.renderer_submit(KiranDrawMesh(m), err);
     var last: *KiranMesh = as_mesh(5);
@@ -676,11 +731,12 @@ fn main(): i64 {
     test_lights();
     test_models();
     test_figures();
+    test_partly_bent();
     test_leaves();
+    test_five();
     test_pictures();
     test_lines();
     test_own();
-    test_cut();
     test_box();
     test_grading();
     test_shelf();

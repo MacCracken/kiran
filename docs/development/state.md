@@ -49,9 +49,9 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 33 | 1.1.0's renderer only keeps a list. How much does kiran draw by itself? (8.1) | 2026-12-30: all that is visible: every entity with a model, a shape or a picture, with light, shadows and debug lines. A game can add things, hide an entity, or turn shadows off |
 | 34 | What can a level file say about what is seen? (8.1) | 2026-12-30: `model` (a `.glb` or a simple shape), `picture`, `light` (sun, lamp or spotlight, with a colour), `camera`, and `film` |
 | 35 | What does `light_intensity` mean, and what does one see without any light? (8.1) | 2026-12-30: a white lamp where the entity is. A level without any light gets a soft daylight from above |
-| 36 | soorat can't draw a bent figure. Do figures move? (8.1) | 2026-12-30: yes: kiran bends them itself until soorat can, and changes over when the pin moves. Filed in soorat |
+| 36 | soorat can't draw a bent figure. Do figures move? (8.1) | 2026-12-30: yes. At first kiran bent them itself; since soorat 2.4.0 the graphics card does |
 | 37 | Where does the picture go? (8.1) | 2026-12-30: into a window that a game hands over, or into a picture. And a small viewer, `kiran-show`, opens a plain window or writes a PNG without a screen. It stays apart from the `kiran` command, as it needs mabda's C starter |
-| 38 | Does colour grading change what is on the screen? (8.2) | 2026-12-30: exposure does at once. The others need more of soorat's shader; that is filed there, and until then the log says once that they aren't shown |
+| 38 | Does colour grading change what is on the screen? (8.2) | 2026-12-30: exposure does at once, and since soorat 2.4.0 the others as well |
 | 39 | 1.1.0 says to attach a list of filters to an entity, and nothing applies it. Does it work by itself? (8.2) | 2026-12-30: yes: its picture, or that of its material, is shown as the filters make it |
 | 40 | What of how a picture looks can a level say? (8.2) | 2026-12-30: `grading` on a camera, and `filters` on an entity with a picture |
 | 41 | 1.1.0 has lists of messages and no connection. Does kiran bring them across? (9.1) | 2026-12-30: yes, over UDP: one listens, the others connect. Not encrypted, no passwords; who may stay is the game's decision |
@@ -123,6 +123,16 @@ Eight releases that stand on the same cyrius (row 55): soorat 2.4.0, hisab 3.6.2
 - **One thing less to work around**: shabda returns an error when there is no memory (L40), so kiran no longer sets 3.3 kB aside for each letter of a text.
 - **What had to change**: one test, which went by how long a sentence was.
 
+### Drawing with soorat's own pipeline, 2026-12-30
+
+soorat 2.4.0 can do all that kiran had filed there in M8 (L49 to L56), so kiran's own ways around it are gone ([ADR 020](../adr/020-levels-that-are-seen.md), at its end).
+
+- **What one sees of it**: bumps, metal, shade and glow from a model's own pictures; shadows of leaves with their holes; saturation, contrast, brightness, vibrance, hue and dark corners of a `grading`.
+- **How it is drawn**: files are read as whole models, figures are bent on the card, up to 64 things and 64 figures at a time, and as many lots as it takes. What is solid is drawn from near to far. kiran has 280 lines less, and uses no private name of soorat's any more.
+- **Speed**: twenty moving figures of 10,000 corners each took 35.8 ms of a frame and take 1.7; a thousand things took 12.4 ms until the picture was there and take 7.0. `tests/graphics/speed.cyr` measures it.
+- **What stays kiran's**: a little distance to the sun, without which the flat sides of a ball throw shadows on each other.
+- **Tests**: 81 checks on the card and no longer 58: a crowd of a hundred, each picture of a surface, what goes off the card again, and each setting of a grading against the same one in memory. Boxes of random figures against such worked out by hand. The oracle's picture is met as before. The bending has left the oracle with kiran's own code for it, so there are 113 references now, and 6,029 checks in the 125 suites. Of the small mistakes on purpose a third went unnoticed at first; what was behind it is tested now.
+
 ### Phase 10.1, 2026-12-30
 
 Heat that flows, things that wear and break, and wings that carry: five bundles, on ushma 2.1.0, dravya 2.2.0 and pavan 2.1.1 ([ADR 025](../adr/025-heat-blows-and-wings.md), [guide](../guides/dynamics.md)). The first phase of M10, the sciences; the questions for all four were asked at its beginning (rows 49 to 54).
@@ -187,7 +197,7 @@ Several machines and one world: `dist/kiran-net.cyr`, behind the core and majra'
 
 How pictures look: `dist/kiran-images.cyr`, behind the bundle for models, on ranga 2.5.0 ([ADR 021](../adr/021-how-a-picture-looks.md)). With this milestone M8, rendering, is complete.
 
-- **The settings** (`grading.cyr`, in the core): 1.1.0's seven, with their JSON. A camera or the world has them, a level says them, and the renderer is told. The exposure is seen on the screen; soorat 2.2.0 can do the others since 2026-12-30, and they are connected once the pin moves (L56).
+- **The settings** (`grading.cyr`, in the core): 1.1.0's seven, with their JSON. A camera or the world has them, a level says them, and the renderer is told. The exposure is seen on the screen, and the others since soorat 2.4.0 (see above).
 - **Filters** (`filters.cyr`): ten, in lists, with their JSON. An entity that has some shows its picture as they make it. What they have made is kept once for each list, up to 128 MB.
 - **Pictures in memory** (`tones.cyr`): grading, and how bright a picture is on average, to the nearest number (C67). `kiran_soorat_pixels` hands out the last frame.
 - **To repair in dependencies**: one issue in soorat, and two in ranga (L56, L57).
@@ -204,7 +214,7 @@ kiran draws all that is visible in a world: `dist/kiran-models.cyr`, which works
 - **A frame** (`stage.cyr`) for every `KiranRenderer`, with daylight where a level has no light. A game can leave it open and add things of its own.
 - **On the card** (`soorat.cyr`, `card.cyr`): lights, shadows, up to 32 surfaces in one go, smooth edges, lines, pictures; into a window or into a PNG.
 - **`kiran-show`**, the viewer. Its window wasn't tried here, as this machine has no Wayland desktop running for it; into a picture it was.
-- **Six things to repair in soorat** were filed there (plan §9, L49 to L55), and its 2.1.2, released the same day, has all of them. kiran keeps its stand-ins until the pin moves.
+- **Six things to repair in soorat** were filed there (plan §9, L49 to L55), and its 2.1.2, released the same day, has all of them. kiran's stand-ins are gone since it uses 2.4.0 (see above).
 - **Tests**: 99 suites with 4,574 checks now, with 19 Rust tests of this phase; two that only name what 1.1.0 re-exports are not carried. The gate `graphics` is new: it draws on this machine's card (Radeon), looks at pixels in 55 checks, and holds one picture against `scripts/oracle/picture.py`, which works it out by itself. Running the suites on ARM found a record that was one number too short, which nothing had shown on x86_64; counting what is left in memory found a figure that asked its model after that was gone; and looking at the example level found a tree without a trunk and faint shadows on a ball. A fuzzer puts random bytes into models; it played 48 more beginnings, and found that soorat crashes when memory runs out while it works out bones. 574 mistakes on purpose: 160 weren't noticed at first, of which some twenty showed gaps, now closed. One of them led to shadows that were missing in large levels seen from far above. The suites say the same on real Windows and ARM machines.
 - **Speed** at 1280 × 720, of the processor: 0.7 ms for one thing, 1.5 for a hundred with as many surfaces, 8 for a thousand of two shapes, 1 of which is kiran telling the renderer. A figure takes 0.24 µs for each of its corners.
 
@@ -577,7 +587,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-125 suites with 6,022 checks, the answers to the oracle, 34 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+125 suites with 6,029 checks, the answers to the oracle, 34 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

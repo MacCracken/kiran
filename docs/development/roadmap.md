@@ -159,10 +159,8 @@ never stopped.
 - [ ] **People who see walls and crates** — stepping aside knows only of other people, and a crate in the way isn't walked
       around ([ADR 015](../adr/015-people-who-walk.md)). raasta steers single walkers past obstacles, and finds ways anew
       when a map has changed.
-- [ ] **Better pictures** — bumps, glow and metal from a model's own pictures (soorat 2.1.2 has them, L50); shadows of lamps
-      and not only of the sun (soorat 2.4.0 has them, and draws what is seen first); shadows of leaves with their holes; and
-      a sky that is more than a colour. The first two wait only for the pin to move. What there is, is in
-      [ADR 020](../adr/020-levels-that-are-seen.md).
+- [ ] **Better pictures** — shadows of lamps and not only of the sun, which soorat 2.4.0 has, and a sky that is more than a
+      colour. What there is, is in [ADR 020](../adr/020-levels-that-are-seen.md).
 - [ ] **What breaks, in pieces** — whoever breaks is told, and what that looks like is the game's. And closer to what is real:
       stress by where something is hit, panes that bend, dents ([ADR 025](../adr/025-heat-blows-and-wings.md)).
 - [ ] **Heat inside a thing, and air that gets warm** — a rod that is hot at one end, a room that a stove heats.

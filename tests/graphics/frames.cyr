@@ -296,7 +296,10 @@ fn test_glass() {
 # Whether column i of a square of the leaves is as green as it is when it is solid, or there is nothing but the floor.
 fn leaf(square, i, aside: f64): i64 {
     var x: f64 = aside * (2.5 * f64_from(square) - 7.5 + 0.5 * f64_from(i) - 0.75);
-    if (at(x, 0.0, 1) == at(x, 2.0, 1) && at(x, 0.0, 0) == at(x, 2.0, 0)) { return 0; }
+    # Just beyond its edge a picture begins again, which is why this is as near as one step of a colour.
+    var green = at(x, 0.0, 1) - at(x, 2.0, 1);
+    var red = at(x, 0.0, 0) - at(x, 2.0, 0);
+    if (green * green <= 1 && red * red <= 1) { return 0; }
     if (at(x, 0.0, 1) > 100 && at(x, 0.0, 0) < 120) { return 1; }
     return 2;
 }
@@ -344,15 +347,29 @@ fn test_leaves() {
     kiran_transform_turn(kiran_get<KiranTransform>(world, e), &q);
     right = draw();
     assert(right == 1 && leaves(1, -1.0) == 1100 && leaves(6, -1.0) == 0 && leaves(4, -1.0) == 0, "and from below");
-    # Its shadow is that of the whole square, and glass has none.
+    # Its shadow has the holes as well, and glass has none: 3 metres before each square, for a sun that shines down
+    # and away.
+    right = new_world();
+    var light = sun(0.0);
+    kiran_turn_set(&q, 1.0, 0.0, 0.0, -45.0);
+    kiran_transform_turn(kiran_get<KiranTransform>(world, light), &q);
+    thing(KIRAN_SHAPE_PLANE, 0.0, -3.0, 0.0, 60.0, 0.5, 0.5, 0.5, 1.0);
+    t, e = kiran_spawn(world, err);
     kiran_transform_init(&place);
-    kiran_transform_move(&place, 0.0, 0.0, 0.0);
-    *kiran_get<KiranTransform>(world, e) = place;
-    r.shadows = true;
+    t, v = kiran_set(world, e, &place, err);
+    right = right & kiran_model_init(&m, str_from(path));
+    t, v = kiran_set(world, e, &m, err);
+    right = right & draw();
     var lit = at(9.5, 4.5, 1);
-    right = draw();
-    assert(right == 1 && at(-4.25, 0.0, 1) < lit - 40 && at(-6.75, 0.0, 1) > lit - 5,
-      "leaves throw a shadow, and glass none");
+    var dark = 0;
+    for (var i = 0; i < 4; i += 1) {
+        # The floor is 103 metres from the camera.
+        var x: f64 = 0.5 * f64_from(i);
+        dark = 10 * dark + (at((x - 5.75) / 1.03, -2.9, 1) < lit - 40);
+        dark = 10 * dark + (at((x + 6.75) / 1.03, -2.9, 1) < lit - 40);
+        dark = 10 * dark + (at((x - 8.25) / 1.03, -2.9, 1) < lit - 40);
+    }
+    assert_eq(right * dark, 110110010010, "leaves throw a shadow with holes, a wall one without, and glass none");
     xunlink(path);
 }
 
@@ -472,18 +489,263 @@ fn test_figure() {
     right = right & draw();
     var before = figure_seen();
     var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
-    var which = 2 * vec_len(shelf.meshes) - 2;
-    var first = load64(vec_get(r.card.meshes, which));
+    var first = load64(vec_get(r.card.meshes, 0));
     var same = 1;
     for (var k = 0; k < 20; k += 1) {
         kiran_anim_tick(kiran_get<KiranAnimState>(world, e), 0.07);
         right = right & draw();
-        same = same & (load64(vec_get(r.card.meshes, which)) == first);
+        same = same & (load64(vec_get(r.card.meshes, 0)) == first);
     }
-    assert(right == 1 && same == 1 && first != 0, "its corners are written over, and it isn't made anew");
+    assert(right == 1 && same == 1 && first != 0 && vec_len(shelf.meshes) == 2 && vec_len(r.card.meshes) == 1,
+      "its shape is there once, and only its bones move");
     var after = figure_seen();
     assert(after > 50 && before > after + 50, "and one sees that it moves: it turns away from the camera");
     xunlink(path);
+}
+
+# A hundred figures, more than soorat takes at a time, each in a pose of their own: the picture is the same as one with
+# only the first fifty and one with only the others.
+fn test_crowd() {
+    test_group("a crowd");
+    bones_data();
+    var n = glb(BONES);
+    var path = "build/frames-crowd.glb";
+    file_write_all(path, &glb_bytes, n);
+    var right = new_world();
+    sun(0.0);
+    var who: i64[100];
+    for (var i = 0; i < 100; i += 1) {
+        var t, e = kiran_spawn(world, err);
+        who[i] = e;
+        var m: KiranModel;
+        var place: KiranTransform;
+        var q: HQuatf;
+        var s: KiranAnimState;
+        right = right & kiran_model_init(&m, str_from(path));
+        kiran_transform_init(&place);
+        kiran_transform_move(&place, f32_from(f64_from(i % 20) - 9.8), 0.0, f32_from(2.0 * f64_from(i / 20) - 4.0));
+        kiran_transform_size(&place, f32_from(0.3), f32_from(0.3), f32_from(0.3));
+        kiran_turn_set(&q, 1.0, 0.0, 0.0, -45.0);
+        kiran_transform_turn(&place, &q);
+        kiran_anim_init(&s);
+        var v = 0;
+        t, v = kiran_anim_add(&s, "walk", 0, err);
+        kiran_anim_tick(&s, f32_from(f64_from(i) / 200.0));
+        t, v = kiran_set(world, e, &place, err);
+        t, v = kiran_set(world, e, &m, err);
+        t, v = kiran_set(world, e, &s, err);
+    }
+    var all = alloc(4 * wide * high);
+    var some = alloc(4 * wide * high);
+    for (var round = 0; round < 3; round += 1) { right = right & draw(); }
+    memcpy(all, pixels, 4 * wide * high);
+    var many = figure_seen();
+    var turn = r.card.turn;
+    right = right & draw();
+    assert(r.card.turn == turn + 4, "in two goes for the sun and two for the camera");
+    for (var i = 0; i < 100; i += 1) { kiran_get<KiranModel>(world, who[i]).visible = i < 50; }
+    right = right & draw();
+    memcpy(some, pixels, 4 * wide * high);
+    var first = figure_seen();
+    for (var i = 0; i < 100; i += 1) { kiran_get<KiranModel>(world, who[i]).visible = i >= 50; }
+    right = right & draw();
+    var other = 0;
+    for (var i = 0; i < wide * high; i += 1) {
+        var here = load32(some + 4 * i);
+        if (here == load32(some)) { here = load32(pixels + 4 * i); }
+        other = other + (load32(all + 4 * i) != here);
+    }
+    assert(right == 1 && other == 0 && first > 500 && many == first + figure_seen(), "everybody is as they are alone");
+    xunlink(path);
+}
+
+# A picture of w times h pixels on the shelf, all of this colour, or of two: this in its left half and another in its
+# right.
+fn pixels_of(shelf: *KiranShelf, w, h, left, other): i64 {
+    var id = _kiran_shelf_add_picture(shelf, 0, 0, _kiran_as<Str>(0), 0);
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(shelf.pictures, id - 1));
+    p.own = fl_alloc(4 * w * h);
+    p.pixels = p.own;
+    p.width = w;
+    p.height = h;
+    for (var i = 0; i < w * h; i += 1) {
+        var color = left;
+        if (2 * (i % w) >= w) { color = other; }
+        store32(p.pixels + 4 * i, color);
+    }
+    return id;
+}
+var quiet = 0;                                             # whether a frame is expected to fail
+# Draws a plane with this surface from above, in this light, 4 metres large, and takes the pixels.
+fn draw_surface(shelf: *KiranShelf, s: *KiranShelfSurface, light: f64, around: f64): i64 {
+    var model = 0;
+    var t, v = kiran_shelf_simple(shelf, KIRAN_SHAPE_PLANE, err);
+    model = v;
+    kiran_shelf_begin(shelf);
+    var one: KiranMesh;
+    memset(&one, 0, sizeof(KiranMesh));
+    one.mesh_id = _kiran_shelf_model(model).mesh;
+    one.material_id = kiran_shelf_surface_like(shelf, s);
+    one.transform[0] = 4.0;
+    one.transform[5] = 1.0;
+    one.transform[10] = 4.0;
+    one.transform[15] = 1.0;
+    var lit: KiranLit;
+    memset(&lit, 0, sizeof(KiranLit));
+    kiran_light_init(_kiran_as<KiranLight>(&lit + offsetof(KiranLit, light)), f32_from(light));
+    lit.light.of = KIRAN_LIGHT_SUN;
+    lit.direction.x = f32_from(-0.6);                      # from the right, and from above
+    lit.direction.y = f32_from(-0.8);
+    var ambient: KiranColor = KiranColor { f32_from(around), f32_from(around), f32_from(around), 1.0 };
+    var k: KiranCamera;
+    memcpy(&k, kiran_resource<KiranCamera>(world), sizeof(KiranCamera));
+    k.aspect = 2.0;
+    t, v = r.renderer_begin(err);
+    var black: KiranColor = KiranColor { 0.0, 0.0, 0.0, 1.0 };
+    t, v = r.renderer_submit(KiranDrawClear(black), err);
+    t, v = r.renderer_submit(KiranDrawCamera(k), err);
+    t, v = r.renderer_submit(KiranDrawAmbient(ambient), err);
+    t, v = r.renderer_submit(KiranDrawLight(lit), err);
+    t, v = r.renderer_submit(KiranDrawMesh(one), err);
+    t, v = r.renderer_end(err);
+    if (t == Err) {
+        if (quiet == 0) { println(kiran_error_text(err)); }
+        return 0;
+    }
+    return gpu_render_target_read(ctx, r.card.target, pixels, 4 * wide * high) == 0;
+}
+# What the pictures on a surface do: each of them has a left half that does nothing, and a right one that does.
+fn test_surfaces() {
+    test_group("surfaces with pictures");
+    var right = new_world();
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    var s: KiranShelfSurface;
+    kiran_shelf_surface_init(&s);
+    for (var c = 0; c < 3; c += 1) { s.color[c] = 0.5; }
+    s.roughness = 1.0;
+    right = right & draw_surface(shelf, &s, 1.0, 0.0);
+    var flat = at(-1.0, 0.0, 1);
+    assert(right == 1 && flat > 60 && at(1.0, 0.0, 1) == flat, "one without any");
+    # Bumps: the right half leans towards the sun, by half a right angle: (0.7, 0, 0.7), as 218, 128, 218.
+    s.pictures[KIRAN_PICTURE_BUMPS] = pixels_of(shelf, 8, 8, 0xFFFF8080, 0xFFDA80DA);
+    right = draw_surface(shelf, &s, 1.0, 0.0);
+    var more = at(1.0, 0.0, 1);
+    assert(right == 1 && at(-1.0, 0.0, 1) - flat <= 1 && at(-1.0, 0.0, 1) - flat >= -1 && more > flat + 8,
+      "bumps: what leans towards the sun is brighter");
+    s.bumps = 0.0;
+    right = draw_surface(shelf, &s, 1.0, 0.0);
+    assert(right == 1 && at(1.0, 0.0, 1) - flat <= 1 && at(1.0, 0.0, 1) - flat >= -1, "and none when they are 0 high");
+    # How much of a metal: a metal of this colour is dark where no light comes back to the eye.
+    kiran_shelf_surface_init(&s);
+    for (var c = 0; c < 3; c += 1) { s.color[c] = 0.5; }
+    s.metallic = 1.0;
+    s.roughness = f32_from(0.3);
+    s.pictures[KIRAN_PICTURE_METAL] = pixels_of(shelf, 8, 8, 0xFF00FF00, 0xFFFFFF00);
+    right = draw_surface(shelf, &s, 1.0, 0.0);
+    assert(right == 1 && at(1.0, 0.0, 1) < at(-1.0, 0.0, 1) - 40, "how much of a metal it is");
+    # Its shade: of the light from all sides only.
+    kiran_shelf_surface_init(&s);
+    s.roughness = 1.0;
+    s.pictures[KIRAN_PICTURE_SHADE] = pixels_of(shelf, 8, 8, 0xFFFFFFFF, 0xFF000000);
+    right = draw_surface(shelf, &s, 0.0, 0.5);
+    assert(right == 1 && at(-1.0, 0.0, 1) > 60 && at(1.0, 0.0, 1) < 3, "its shade");
+    # And how it glows, without any light.
+    kiran_shelf_surface_init(&s);
+    s.glow[0] = 1.0;
+    s.pictures[KIRAN_PICTURE_GLOW] = pixels_of(shelf, 8, 8, 0xFF000000, 0xFFFFFFFF);
+    right = draw_surface(shelf, &s, 0.0, 0.0);
+    assert(right == 1 && at(-1.0, 0.0, 0) == 0 && at(1.0, 0.0, 0) > 200 && at(1.0, 0.0, 1) < 60, "and how it glows");
+    # Whoever has no memory for a picture has it in the next frame.
+    var glow = at(1.0, 0.0, 0);
+    var failed = 0;
+    var same = 1;
+    var last: *KiranShelfPicture = _kiran_shelf_picture(vec_get(shelf.pictures, 3));
+    for (var k = 0; k < 24; k += 1) {
+        last.version = last.version + 1;
+        fl_fail_after(k);
+        quiet = 1;
+        failed = failed + (draw_surface(shelf, &s, 0.0, 0.0) == 0);
+        quiet = 0;
+        fl_fail_after(-1);
+        same = same & draw_surface(shelf, &s, 0.0, 0.0) & (at(1.0, 0.0, 0) == glow && at(-1.0, 0.0, 0) == 0);
+    }
+    assert(same == 1 && failed > 3 && failed < 24, "also after one that had no memory for it");
+    # A picture for which there is no memory just then isn't the same as one that there isn't: a surface would do
+    # without that one for good.
+    var none = 0;
+    for (var k = 0; k < 12; k += 1) {
+        fl_fail_after(k);
+        var p = _kiran_card_texture(r.card, 4, 1, KIRAN_EDGE_LAST);
+        fl_fail_after(-1);
+        if (p == -1) { none = none + 1; }
+        elif (p == 0) { same = 0; }
+        else { _kiran_card_untexture(r.card, p); }
+    }
+    assert(same == 1 && none > 0 && none < 12 && _kiran_card_texture(r.card, 99, 1, 0) == 0, "and says so");
+    # What nobody draws any more goes off the card after some time, and at once when its picture has changed.
+    assert(vec_len(r.card.paints) == 6 && vec_len(r.card.textures) == 4, "all of these are on the card");
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(shelf.pictures, 0));
+    p.version = p.version + 1;
+    right = draw_surface(shelf, &s, 0.0, 0.0);
+    assert(right == 1 && vec_len(r.card.paints) == 4 && vec_len(r.card.textures) == 3, "the bumps have changed");
+    var ids = 0;
+    for (var i = 0; i < 3; i += 1) { ids = ids + _kiran_as<KiranCardTexture>(vec_get(r.card.textures, i)).id; }
+    assert(ids == 2 + 3 + 4, "and the other pictures are those that stay");
+    for (var i = 0; i < 301; i += 1) { right = right & draw_surface(shelf, &s, 0.0, 0.0); }
+    assert(right == 1 && vec_len(r.card.paints) == 1 && vec_len(r.card.textures) == 1, "and the others are gone");
+}
+
+# How a picture looks: the same on the screen as in memory.
+fn test_look() {
+    test_group("grading");
+    var right = new_world();
+    sun(30.0);
+    for (var i = 0; i < 50; i += 1) {
+        thing(1 + i % 3, 2.0 * f64_from(i % 10) - 9.0, 0.0, 2.0 * f64_from(i / 10) - 4.0, 1.6, f64_from(i % 10) / 9.0,
+          f64_from(i / 10) / 4.0, f64_from(i * 7 % 10) / 9.0, 1.0);
+    }
+    right = right & draw();
+    var before = alloc(4 * wide * high);
+    var bytes = alloc(4 * wide * high);
+    memcpy(before, pixels, 4 * wide * high);
+    var how: KiranColorGrading;
+    kiran_grading_init(&how);
+    var t, v = kiran_set_resource(world, &how, err);
+    for (var i = 0; i < 8; i += 1) {
+        kiran_grading_init(&how);
+        if (i == 0 || i == 7) { how.saturation = f32_from(0.4); }
+        if (i == 1 || i == 7) { how.contrast = f32_from(1.3); }
+        if (i == 2 || i == 7) { how.brightness = f32_from(0.1); }
+        if (i == 3) { how.vibrance = f32_from(0.5); }
+        if (i == 4) { how.hue_shift = 90.0; }
+        if (i == 5 || i == 7) { how.vignette = f32_from(0.6); }
+        if (i == 6) { how.saturation = 0.0; }
+        *kiran_resource_mut<KiranColorGrading>(world) = how;
+        right = right & draw();
+        memcpy(bytes, before, 4 * wide * high);
+        var u, buf = kiran_pixels_of(bytes, wide, high, err);
+        u, v = kiran_grading_apply(&how, buf, err);
+        var most = 0;
+        for (var k = 0; k < 4 * wide * high; k += 1) {
+            var off = load8(pixels + k) - load8(pixel_buffer_data(buf) + k);
+            if (off * off > most * most) { most = off; }
+        }
+        # A picture in memory is rounded after each step, and one on the screen once.
+        var near = 2 + 3 * (i == 7);
+        if (most * most > near * near) {
+            fmt_int(i);
+            print(" is off by ", 11);
+            fmt_int(most);
+            println("");
+        }
+        assert(right == 1 && u == Ok && most * most <= near * near && memeq(pixels, before, 4 * wide * high) == 0,
+          "as a picture in memory, but for the last steps of a colour");
+        pixel_buffer_free(buf);
+    }
+    kiran_grading_init(&how);
+    *kiran_resource_mut<KiranColorGrading>(world) = how;
+    right = right & draw();
+    assert(right == 1 && memeq(pixels, before, 4 * wide * high) == 1, "and without any it is as before");
 }
 
 # Another size, rough edges, and a picture that is kept.
@@ -601,6 +863,9 @@ fn mabda_main(table, card): i64 {
     test_flat();
     test_filters();
     test_figure();
+    test_crowd();
+    test_surfaces();
+    test_look();
     test_sizes();
     test_long();
     kiran_soorat_drop(r);

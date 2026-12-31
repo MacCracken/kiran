@@ -55,6 +55,30 @@ fn glb(json: cstring): i64 {
     return glb_len;
 }
 
+# Where bones put corner i of a shape: `bent` has soorat's SrSkinnedVertex3Ds, `joints` the matrices of the bones. Its
+# place goes to the first three numbers at `out`, and the way of its normal to the next: the sum over its four bones
+# of how much of it each has times where that one puts it, as the graphics card has it.
+fn put_bent(bent, joints, i, out: *f64): i64 {
+    var v = bent + i * sizeof(SrSkinnedVertex3D);
+    var at: *f32 = _kiran_floats_of(v);
+    var much: *f32 = _kiran_floats_of(v + offsetof(SrSkinnedVertex3D, weights));
+    for (var c = 0; c < 6; c += 1) { out[c] = 0.0; }
+    for (var k = 0; k < 4; k += 1) {
+        var m: *f32 = _kiran_floats_of(joints + 64 * load32(v + offsetof(SrSkinnedVertex3D, joints) + 4 * k));
+        for (var c = 0; c < 3; c += 1) {
+            var place: f64 = f32_to(m[12 + c]);
+            var way: f64 = 0.0;
+            for (var n = 0; n < 3; n += 1) {
+                place = place + f32_to(m[4 * n + c]) * f32_to(at[n]);
+                way = way + f32_to(m[4 * n + c]) * f32_to(at[3 + n]);
+            }
+            out[c] = out[c] + f32_to(much[k]) * place;
+            out[3 + c] = out[3 + c] + f32_to(much[k]) * way;
+        }
+    }
+    return 1;
+}
+
 # Two bones, of which the second hangs on the first, and that on a node that is no bone; three corners without
 # normals, whose order the indices turn around.
 const BONES = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0,3]}],"
@@ -159,3 +183,30 @@ fn leaves_data(): i64 {
     for (var i = 0; i < n; i += 1) { put_u8(load8(&file + i)); }
     return n;
 }
+
+# A copy of a text in which `old`, which is in it once, is `new`.
+fn with(text: cstring, old: cstring, new: cstring): cstring {
+    var all = strlen(text);
+    var n = strlen(old);
+    var out = alloc(all + strlen(new) + 1);
+    var i = 0;
+    while (i + n <= all && memeq(text + i, old, n) == 0) { i = i + 1; }
+    memcpy(out, text, i);
+    memcpy(out + i, new, strlen(new));
+    memcpy(out + i + strlen(new), text + i + n, all - i - n);
+    store8(out + all - n + strlen(new), 0);
+    return out;
+}
+
+# Two surfaces and no shape: one with all that there is, the pictures of each kind and what is beyond their edges, and
+# one whose pictures lie as the second set of corners says. Its buffer is four bytes, which are no picture.
+const RICH = "{\"asset\":{\"version\":\"2.0\"},\"materials\":[{\"emissiveFactor\":[0.5,0.25,0.125],"
+    + "\"emissiveTexture\":{\"index\":4},\"normalTexture\":{\"index\":2,\"scale\":0.75},"
+    + "\"occlusionTexture\":{\"index\":3,\"strength\":0.5},"
+    + "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":1}}},"
+    + "{\"normalTexture\":{\"index\":0,\"texCoord\":1},\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":1,"
+    + "\"texCoord\":1}}}],\"textures\":[{\"source\":0},{\"source\":1,\"sampler\":0},{\"source\":2,\"sampler\":1},"
+    + "{\"source\":1},{\"source\":0,\"sampler\":2}],\"samplers\":[{\"wrapS\":33071},{\"wrapS\":33648},{}],"
+    + "\"images\":[{\"bufferView\":0,\"mimeType\":\"image/png\"},{\"bufferView\":0,\"mimeType\":\"image/png\"},"
+    + "{\"bufferView\":0,\"mimeType\":\"image/png\"}],\"buffers\":[{\"byteLength\":4}],\"bufferViews\":[{\"buffer\":0,"
+    + "\"byteLength\":4}]}";

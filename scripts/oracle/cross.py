@@ -412,19 +412,6 @@ def scene_body():
     return own
 
 
-def bent():
-    """A corner, its normal, and four bones: as a game has them; or so that their parts cancel out, all but a little of them."""
-    w = random.choice((near(0, 1, 4), f(1, 0, 0, 0), f(0.5, 0.5, 0, 0), near(0, 1, 2) + f(0, 0), f("0.6", "0.4", 0, 0)))
-    m = [near(-2, 2, 9 + 3) for _ in range(4)]
-    if random.random() < 0.4:                        # the second undoes the first, but for its last digits
-        m[1] = [F32.nearest(-F32.value(b) * (1 + Q(random.randrange(-9, 10), 1 << random.randrange(4, 24)))) for b in m[0]]
-        w = random.choice((f(0.5, 0.5, 0, 0), near(0, 1, 1) * 2 + f(0, 0)))
-    if random.random() < 0.2:
-        m = [f(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)] * 4
-    full = [x for a in m for c in range(4) for x in a[3 * c:3 * c + 3] + f(int(c == 3))]
-    return w + full + random.choice((near(-2, 2, 6), f(0, 1, 0, 0, 0, 1), near(-2, 2, 3) + f(0, 1, 0)))
-
-
 CASES = {
     "sum.f32": lambda: heap(random.randrange(1, 200)),
     "sum.products": lambda: heap(2 * random.randrange(1, 100)),
@@ -464,7 +451,6 @@ CASES = {
     "transform.propagate": chain,
     "model.place": lambda: random.choice((near(-3, 3, 32), near(-1, 1, 16) + f(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1), wild(32, spread=20))),
     "figure.between": lambda: random.choice((near(-9, 9, 2) + near(0, 1), (lambda a: a + [a[0] ^ F32.sign])(near(-9, 9)) + near(Q(49, 100), Q(51, 100)))),
-    "figure.bend": bent,
     "nav.step": lambda: near(-20, 20, 4) + random.choice((f(0.5), near(0, 3))) + near(1, 10) + [random.randrange(2)],
     "npc.stimulate": lambda: near(-1, 1) + near(Q(-1, 2), Q(1, 2), random.randrange(1, 30)),
     "npc.decay": lambda: near(-1, 1) + near(0, Q(1, 20)) + [random.randrange(1, 600)],

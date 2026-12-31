@@ -252,31 +252,29 @@ fn test_card() {
     assert(right == 0, "without memory a picture is refused");
 }
 
-# What is seen in a mirror, however it is turned.
-fn test_mirrored() {
-    test_group("in a mirror");
-    var wrong = 0;
-    for (var i = 0; i < 48; i += 1) {
-        var place: KiranTransform;
-        var q: HQuatf;
-        var m: HMat4f;
-        kiran_transform_init(&place);
-        kiran_turn_set(&q, f64_from(i % 3) - 1.0, 1.0, f64_from(i % 5) - 2.0, f64_from(i * 37));
-        kiran_transform_turn(&place, &q);
-        var sizes: f64[3];
-        var odd = 0;
-        for (var k = 0; k < 3; k += 1) {
-            sizes[k] = 0.5 + f64_from(k);
-            if ((i >> k & 1) == 1) {
-                sizes[k] = f64_neg(sizes[k]);
-                odd = 1 - odd;
-            }
-        }
-        kiran_transform_size(&place, f32_from(sizes[0]), f32_from(sizes[1]), f32_from(sizes[2]));
-        kiran_transform_matrix(&place, &m);
-        if (_kiran_card_mirrored(_kiran_floats_of(&m)) != odd) { wrong = wrong + 1; }
+# In which order things are drawn: what is solid from near to far, and then what is like glass from far to near.
+fn test_near_first() {
+    test_group("what is drawn first");
+    var list = vec_new();
+    var far: f64[6];
+    far[0] = 4.0;
+    far[1] = 9.0;
+    far[2] = 1.0;
+    far[3] = 4.0;
+    far[4] = 25.0;
+    far[5] = 9.0;
+    for (var i = 0; i < 6; i += 1) {
+        var q: *KiranQueued = _kiran_queued(alloc(sizeof(KiranQueued)));
+        memset(q, 0, sizeof(KiranQueued));
+        q.order = i;
+        q.far = far[i];
+        q.through = i > 2 && i < 5 || i == 1;
+        vec_push(list, q);
     }
-    assert(wrong == 0, "is what an odd number of axes turns around");
+    vec_sort_by(list, &_kiran_card_before);
+    var n = 0;
+    for (var i = 0; i < 6; i += 1) { n = 10 * n + _kiran_queued(vec_get(list, i)).order; }
+    assert_eq(n, 205413, "the nearest wall first, and the nearest pane last");
 }
 # The grid on which the picture of the shadows moves: across the sun's way, never far, and once it is on it, it stays.
 fn test_snap() {
@@ -316,7 +314,7 @@ fn test_snap() {
     }
     assert(wrong == 0, "the nearest place on the grid");
 }
-# How the picture looks: the exposure is shown, and that the rest isn't is told once.
+# How the picture looks: what goes to the last step as light, and that the rest is kept for the card.
 fn test_grading() {
     test_group("grading");
     var r: KiranSooratRenderer;
@@ -330,11 +328,12 @@ fn test_grading() {
     assert(right == 1 && _kiran_card_stops(_kiran_soorat_grading(&r)) == 1.0, "none at first");
     g.exposure = 2.0;
     t, v = r.renderer_submit(KiranDrawGrading(g), err);
-    assert(t == Ok && _kiran_card_stops(_kiran_soorat_grading(&r)) == 4.0 && r.told == 0, "two stops are four times");
+    assert(t == Ok && _kiran_card_stops(_kiran_soorat_grading(&r)) == 4.0, "two stops are four times");
     g.exposure = f32_from(-1.0);
     g.saturation = 0.5;
     t, v = r.renderer_submit(KiranDrawGrading(g), err);
-    assert(_kiran_card_stops(_kiran_soorat_grading(&r)) == 0.5 && r.told == 1, "it is told that grey isn't shown");
+    assert(_kiran_card_stops(_kiran_soorat_grading(&r)) == 0.5 && _kiran_soorat_grading(&r).saturation == 0.5,
+      "and all else is kept");
     t, v = r.renderer_end(err);
     t, v = r.renderer_begin(err);
     assert(_kiran_card_stops(_kiran_soorat_grading(&r)) == 1.0, "each frame begins without");
@@ -424,7 +423,7 @@ fn main(): i64 {
     test_flow();
     test_card();
     kiran_soorat_drop(r);
-    test_mirrored();
+    test_near_first();
     test_enters();
     test_snap();
     test_matters();

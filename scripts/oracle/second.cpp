@@ -463,18 +463,6 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) { R s; for (int k = 3; k >= 0; k--) s = s + a[16 + 4 * c + k].r * a[4 * k + r].r; out(s); }
     }},
     {"figure.between", [](const Args &a, Out &out) { out((R(1) - a[2].r) * a[0].r + a[2].r * a[1].r); }},
-    {"figure.bend", [](const Args &a, Out &out) {
-        // The four matrices are added up first, and the corner goes through what comes of it.
-        R whole = a[0].r + a[1].r + a[2].r + a[3].r;
-        if (whole <= R(0)) { for (int i = 68; i < 74; i++) out(a[i].r); return; }
-        R m[12];
-        for (int c = 0; c < 4; c++) for (int r = 0; r < 3; r++) for (int b = 0; b < 4; b++) m[3 * c + r] = m[3 * c + r] + a[b].r * a[4 + 16 * b + 4 * c + r].r;
-        for (int n = 0; n < 2; n++) for (int r = 0; r < 3; r++) {
-            R s = n ? R(0) : m[9 + r];
-            for (int c = 0; c < 3; c++) s = s + m[3 * c + r] * a[68 + 3 * n + c].r;
-            out(s / whole);
-        }
-    }},
     {"nav.step", [](const Args &a, Out &out) {
         // The velocity as the way of one second: a share of the vector to the waypoint.
         R dx = a[2].r - a[0].r, dy = a[3].r - a[1].r, far;

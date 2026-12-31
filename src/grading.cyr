@@ -37,17 +37,13 @@ fn kiran_grading_init(g: *KiranColorGrading): i64 {
 #inline
 fn _kiran_grading_does(x: f32, nothing: f64): i64 { return f64_abs(f32_to(x) - nothing) > _KIRAN_GRADING_FINE; }
 
-# Whether all but the exposure leave a picture as it is.
-#must_use
-fn _kiran_grading_plain(g: *KiranColorGrading): i64 {
-    var does = _kiran_grading_does(g.hue_shift, 0.0) | _kiran_grading_does(g.saturation, 1.0);
-    does = does | _kiran_grading_does(g.vibrance, 0.0) | _kiran_grading_does(g.brightness, 0.0);
-    does = does | _kiran_grading_does(g.contrast, 1.0) | (f32_to(g.vignette) > _KIRAN_GRADING_FINE);
-    return does == 0;
-}
 # Whether it leaves a picture as it is.
 # rust src/gpu.rs: ColorGrading::is_neutral
 #must_use
 fn kiran_grading_is_neutral(g: *KiranColorGrading): i64 {
-    return _kiran_grading_plain(g) & (_kiran_grading_does(g.exposure, 0.0) == 0);
+    var does = _kiran_grading_does(g.exposure, 0.0);
+    does = does | _kiran_grading_does(g.hue_shift, 0.0) | _kiran_grading_does(g.saturation, 1.0);
+    does = does | _kiran_grading_does(g.vibrance, 0.0) | _kiran_grading_does(g.brightness, 0.0);
+    does = does | _kiran_grading_does(g.contrast, 1.0) | (f32_to(g.vignette) > _KIRAN_GRADING_FINE);
+    return does == 0;
 }

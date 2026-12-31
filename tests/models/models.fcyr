@@ -16,11 +16,10 @@ var wrong = 0;                                             # what must not be, a
 var good = 0;                                              # how many files could be read
 var bad = 0;                                               # and how many not
 var shown = 0;                                             # how many meshes were drawn
+var moved = 0;                                             # how many of these in a pose of their own
 var starved = 0;                                           # how many frames had too little memory
 
-# Whether this world has too little memory at times. UPSTREAM(L55) — soorat works out where bones are without any
-# error when they are far apart, and without memory for that it crashes. So a world that is poor has nobody with bones
-# here; those of stage.tcyr are close together, and can be.
+# Whether this world has too little memory at times.
 var poor = 0;
 
 var state = 88172645463325252;
@@ -58,16 +57,27 @@ fn renumber(p, end): i64 {
     }
     return 1;
 }
-# Makes a file for entity k in glb_bytes, of one of two that are whole: with up to a few bytes of it that are others,
+# Makes a file for entity k in glb_bytes, of one of three that are whole: with up to a few bytes of it that are others,
 # and at times cut off. Returns how long it is.
 fn model_for(k): i64 {
     var n = 0;
-    if (poor == 0 && below(3) != 0) {
-        bones_data();
-        n = glb(BONES);
-    } else {
-        leaves_data();
-        n = glb(LEAVES);
+    match below(5) {
+        0 => {
+            put_f32(1.0);
+            n = glb(RICH);
+        }
+        1 => {
+            leaves_data();
+            n = glb(LEAVES);
+        }
+        2 => {
+            leaves_data();
+            n = glb(LEAVES);
+        }
+        _ => {
+            bones_data();
+            n = glb(BONES);
+        }
     }
     var text = &glb_bytes + 20;
     var long = load32(&glb_bytes + 12);
@@ -100,14 +110,14 @@ fn look_at(m: *KiranModelFile): i64 {
         }
         if (p.surface < -1 || p.surface >= m.surface_count) { wrong = wrong + 1; }
         if (p.skin < -1 || p.skin >= m.skeleton_count) { wrong = wrong + 1; }
-        for (var k = 0; p.skin >= 0 && k < 4 * p.vertex_count; k += 1) {
-            if (load16(p.joints + 2 * k) >= kiran_model_bones(m, p.skin)) { wrong = wrong + 1; }
-        }
+        if ((p.skin >= 0) != (p.bent != 0)) { wrong = wrong + 1; }
     }
     for (var i = 0; i < m.surface_count; i += 1) {
         var s: *KiranSurface = kiran_model_surface(m, i);
-        if (s.picture >= m.picture_count || (s.through == KIRAN_THROUGH_NOT && s.color[3] != 1.0)) {
-            wrong = wrong + 1;
+        if (s.through == KIRAN_THROUGH_NOT && s.color[3] != 1.0) { wrong = wrong + 1; }
+        for (var k = 0; k < KIRAN_PICTURES; k += 1) {
+            if (s.pictures[k] < -1 || s.pictures[k] >= m.picture_count) { wrong = wrong + 1; }
+            if (s.edges[k] < 0 || s.edges[k] > KIRAN_EDGE_MIRROR) { wrong = wrong + 1; }
         }
     }
     return sum;
@@ -138,10 +148,23 @@ fn check(): i64 {
             KiranDrawMesh(m) => {
                 shown = shown + 1;
                 var s: *KiranShelfMesh = kiran_shelf_mesh(shelf, m.mesh_id);
-                if (s == 0 || s.vertices == 0) { wrong = wrong + 1; }
+                if (s == 0 || (s.vertices == 0 && s.of == 0)) { wrong = wrong + 1; }
+                # Somebody in a pose of their own has a shape that bones bend, and all of these.
+                if (s != 0 && s.of != 0) {
+                    var of: *KiranShelfMesh = kiran_shelf_mesh(shelf, s.of);
+                    if (of == 0 || of.bent == 0 || s.joints == 0 || s.joint_count < 1) { wrong = wrong + 1; }
+                    var sum: f64 = 0.0;
+                    var bones: *f32 = _kiran_floats_of(s.joints);
+                    for (var k = 0; k < 16 * s.joint_count; k += 1) { sum = sum + f32_to(bones[k]) * 0.0; }
+                    for (var k = 0; k < 3; k += 1) { sum = sum + f32_to(s.low[k]) * 0.0 + f32_to(s.high[k]) * 0.0; }
+                    if (sum != 0.0) { wrong = wrong + 1; }
+                    moved = moved + 1;
+                }
                 if (m.material_id < 0 || m.material_id > shelf.surface_count) { wrong = wrong + 1; }
                 var p: *KiranShelfSurface = kiran_shelf_surface(shelf, m.material_id);
-                if (p != 0 && (p.picture < 0 || p.picture > vec_len(shelf.pictures))) { wrong = wrong + 1; }
+                for (var k = 0; p != 0 && k < KIRAN_PICTURES; k += 1) {
+                    if (p.pictures[k] < 0 || p.pictures[k] > vec_len(shelf.pictures)) { wrong = wrong + 1; }
+                }
             }
             _ => { }
         }
@@ -240,7 +263,8 @@ fn main(): i64 {
     }
     kiran_null_renderer_drop(told);
     assert_eq(wrong, 0, "nothing that must not be");
-    assert(good > ROUNDS / 40 && bad > ROUNDS / 80 && shown > ROUNDS && starved > 0, "some of everything");
+    assert(good > ROUNDS / 40 && bad > ROUNDS / 80 && shown > ROUNDS && moved > ROUNDS / 20 && starved > 0,
+      "some of everything");
     fmt_int(good);
     print(" good files, ", 13);
     fmt_int(bad);

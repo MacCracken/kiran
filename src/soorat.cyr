@@ -17,23 +17,37 @@
 const _KIRAN_SOORAT_SHADOW = 2048;
 const _KIRAN_SOORAT_SHADOW_REACH = 30;
 
-# What the renderer has on the card of a shape: soorat's SrMesh, of this version and with so many vertices. Each shape
-# has two of these, the second one for where it is seen in a mirror.
-struct KiranCardMesh { mesh; version; vertex_count; index_count; }
+# What the renderer has on the card of a shape: soorat's SrMesh, of this version.
+struct KiranCardMesh { mesh; version; }
+# A picture on the card: which one of the shelf and in which version, whether its bytes are plain numbers and no
+# colours, what is beyond its edges, soorat's SrTexture, and how many surfaces have it.
+struct KiranCardTexture { id; version; plain; edge; texture; used; }
+# A surface on the card: what it is, in which versions its pictures are, soorat's SrModelMaterial, its
+# KiranCardTextures, and the last frame that it was in.
+struct KiranCardPaint {
+    surface: KiranShelfSurface; versions: i64[KIRAN_PICTURES]; material; textures: i64[KIRAN_PICTURES]; frame;
+}
 
-# How many surfaces can be drawn in one go, and with each how many meshes.
-const _KIRAN_SOORAT_SETS = 32;
+# How many things and how many figures soorat takes at a time.
 const _KIRAN_SOORAT_SLOTS = 64;
+
+# How many frames a surface stays on the card that nobody shows.
+const _KIRAN_SOORAT_KEPT = 300;
 
 # All that it has on the card. `target` is the picture that it draws into when there is no window, `size` so many
 # times as wide and high as what is shown the models are drawn, 1 or 2, `deep` how far away each point of that is, and
-# `flat` the same for the lines. `sets` are mesh pipelines that share all with `mesh_pipe` but the places on the card
-# for a surface, the lights and the meshes, and `seen_of` says in which frame each has got the lights last.
+# `flat` the same for the lines.
+#
+# `meshes` has a KiranCardMesh for each number of the shelf, `paints` and `textures` are vecs of these, and `places`,
+# with `place_room` numbers, finds a paint by what it is. `painted` has for each surface of the shelf its paint in
+# this frame. `cameras`, `casters` and `draws` are what soorat takes at a time. `poses` says whose bones are in each
+# of soorat's places for figures and in which pose, and when that was needed last.
 struct KiranCard {
     ctx; shelf: *KiranShelf; width; height; size; format; window; target; frame_buffer; deep; flat; shadow;
-    meshes; mesh_pipe; shadow_pipe; post; line_pipe; sprite_pipe; pass;
-    images; image_groups; image_room; white; shadow_group; around; around_color; around_map; table; lines; order;
-    sets: i64[_KIRAN_SOORAT_SETS]; seen_of: i64[_KIRAN_SOORAT_SETS]; frame; lit; sunlit;
+    pipe; post; line_pipe; sprite_pipe; pass; images; image_versions; image_room; white; shadow_group;
+    around; around_color; around_map; table; lines; order; meshes; paints; textures; places; place_room; painted;
+    painted_room; frame; lit; sunlit; cameras; casters; draws; joints; poses: i64[192]; turn;
+    grading: SrColorGrading;
 }
 
 # The renderer. To read: whether it is `ready`, how many `frames` are over, and what the last one was told; see the
@@ -42,13 +56,13 @@ struct KiranCard {
 struct KiranSooratRenderer {
     ready; in_frame; frames; config: KiranRenderConfig; clear: KiranColor; has_camera; camera: KiranCamera;
     sprites; meshes; lights; ambient: KiranColor; shapes; card: *KiranCard; shadows: bool;
-    grading: KiranColorGrading; told;
+    grading: KiranColorGrading;
 }
 
 # A mesh that is to be drawn, whether it throws no shadow, and the how-many-th it is; and what is worked out for it:
-# the box around it in the world, whether the camera sees it, how far it is, whether it is `mirrored`, and whether one
-# sees `through` it, a KIRAN_THROUGH_*.
-struct KiranQueued { mesh: KiranMesh; bare; order; box: KiranBox; seen; far: f64; mirrored; through; }
+# the box around it in the world, whether the camera sees it, how far it is, whether one sees `through` it as through
+# glass, and what soorat has of its shape and of its surface.
+struct KiranQueued { mesh: KiranMesh; bare; order; box: KiranBox; seen; far: f64; through; shape; paint; }
 #inline
 fn _kiran_queued(p): *KiranQueued { return p; }
 #inline
@@ -98,24 +112,11 @@ fn _kiran_soorat_forget(r: *KiranSooratRenderer): i64 {
     return 0;
 }
 
-# How the picture of this frame looks. Of that a graphics card shows the exposure.
-#
-# UPSTREAM(L56) — soorat's last step knows an exposure and none of the others.
+# How the picture of this frame looks.
 #must_use
 fn _kiran_soorat_grading(r: *KiranSooratRenderer): *KiranColorGrading {
     var at = r;
     return at + offsetof(KiranSooratRenderer, grading);
-}
-# Says once that a card doesn't show all of it.
-fn _kiran_soorat_plain(r: *KiranSooratRenderer): i64 {
-    if (r.told == 1 || _kiran_grading_plain(_kiran_soorat_grading(r)) == 1) { return 0; }
-    r.told = 1;
-    #ifdef KIRAN_LOGGING
-    var e: KiranEvent;
-    _kiran_event(&e, SK_WARN, "kiran::render", "of a colour grading only the exposure is shown on the screen so far");
-    _kiran_event_end(&e);
-    #endif
-    return 1;
 }
 
 # What it was started with.
@@ -254,10 +255,7 @@ impl KiranRenderer for KiranSooratRenderer {
             }
             KiranDrawAmbient(x) => { self.ambient = *x; }
             KiranDrawGizmos(x) => { self.shapes = x.shapes; }
-            KiranDrawGrading(x) => {
-                self.grading = *x;
-                _kiran_soorat_plain(self);
-            }
+            KiranDrawGrading(x) => { self.grading = *x; }
         }
         if (right == 0) { return _kiran_fail_memory(err); }
         return Ok(0);

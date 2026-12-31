@@ -5,9 +5,15 @@
 #     var id = kiran_shelf_picture(s, str_from("coin.png"), &err)?;
 
 # A shape: `vertices` has soorat's SrVertex3D and `indices` u32s. It lies between `low` and `high`. Each time that it
-# has become another one, as a figure does that moves, `version` is one more. A place that nobody has any more is 0
-# all over.
-struct KiranShelfMesh { vertices; vertex_count; indices; index_count; version; low: f32[3]; high: f32[3]; }
+# has become another one `version` is one more. A place that nobody has any more is 0 all over.
+#
+# One that bones bend also has its vertices in `bent`, as SrSkinnedVertex3Ds. Somebody who has such a shape in a pose of
+# their own has a number of their own, whose `of` is that of the shape, and 0 for all others: `joints` has the
+# matrices of their `joint_count` bones, 16 f32s each, `version` the number of that pose (kiran_shelf_pose), and the
+# rest is as for the shape.
+struct KiranShelfMesh {
+    vertices; vertex_count; indices; index_count; version; low: f32[3]; high: f32[3]; bent; of; joints; joint_count;
+}
 
 # A picture: its pixels, `width` times `height`, each as red, green, blue and how solid it is in a byte, line by line
 # from above. `path` is its file, or 0 for one that came with a model. For one that can't be read `pixels` is 0. When
@@ -19,9 +25,12 @@ struct KiranShelfPicture { path: Str; pixels; width; height; image; through; ver
 # number, and in which frame it was asked for last.
 struct KiranShelfChanged { of; said; many; id; round; }
 
-# A surface: a colour, how much of a metal it is, how rough, the number of the picture on it, or 0, and whether one
-# can see through it.
-struct KiranShelfSurface { color: f32[4]; metallic: f32; roughness: f32; picture; through: KiranSeeThrough; }
+# A surface, as a KiranSurface is: `pictures` are numbers of the shelf here, or 0. To begin with it is
+# kiran_shelf_surface_init's.
+struct KiranShelfSurface {
+    color: f32[4]; glow: f32[3]; metallic: f32; roughness: f32; bumps: f32; shade: f32; cut: f32;
+    through: KiranSeeThrough; both; pictures: i64[KIRAN_PICTURES]; edges: i64[KIRAN_PICTURES];
+}
 
 # A model: its file and what came out of it, or 0 when it can't be read, and the first number that its pieces have and
 # its surfaces.
@@ -38,7 +47,7 @@ struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
 # what came out of that, and `changed_bytes` how much memory that takes.
 struct KiranShelf {
     meshes; pictures; models; surfaces; surface_count; surface_room; fixed; simple: i64[5]; free;
-    places; place_room; round; filter; changed; changed_bytes;
+    places; place_room; round; filter; changed; changed_bytes; poses;
 }
 
 # Addresses as these.
@@ -59,6 +68,17 @@ impl KiranComponent for KiranShelf {
     fn component_name(self): cstring { return "KiranShelf"; }
     # What gives it back.
     fn component_drop(self): i64 { return &kiran_shelf_drop; }
+}
+
+# A surface without any picture: white, no metal, half rough, and solid.
+fn kiran_shelf_surface_init(s: *KiranShelfSurface): i64 {
+    memset(s, 0, sizeof(KiranShelfSurface));
+    for (var c = 0; c < 4; c += 1) { s.color[c] = 1.0; }
+    s.roughness = 0.5;
+    s.bumps = 1.0;
+    s.shade = 1.0;
+    s.cut = 0.5;
+    return 0;
 }
 
 # An empty one. Returns 1, or 0 without memory.
@@ -165,10 +185,36 @@ fn kiran_shelf_add_mesh(s: *KiranShelf, vertices, vertex_count, indices, index_c
     m.indices = indices;
     m.index_count = index_count;
     m.version = m.version + 1;
+    m.bent = 0;
+    m.of = 0;
+    m.joints = 0;
+    m.joint_count = 0;
     for (var c = 0; c < 3; c += 1) {
         m.low[c] = low[c];
         m.high[c] = high[c];
     }
+    return id;
+}
+# The number of the next pose that somebody takes, for all of their shapes. No two poses have the same.
+fn kiran_shelf_pose(s: *KiranShelf): i64 {
+    s.poses = s.poses + 1;
+    return s.poses;
+}
+# Puts somebody on it who has shape `of` in a pose of their own, with its number: `joints` are the matrices of their
+# bones, which stay the caller's and have to stay where they are. Returns their number, or 0 without memory or for a
+# shape that no bone bends.
+#must_use
+fn kiran_shelf_add_figure(s: *KiranShelf, of, joints, joint_count, pose, low: *f32, high: *f32): i64 {
+    var from: *KiranShelfMesh = kiran_shelf_mesh(s, of);
+    if (from == 0 || from.bent == 0) { return 0; }
+    var id = kiran_shelf_add_mesh(s, from.vertices, from.vertex_count, from.indices, from.index_count, low, high);
+    if (id == 0) { return 0; }
+    var m: *KiranShelfMesh = kiran_shelf_mesh(s, id);
+    m.bent = from.bent;
+    m.of = of;
+    m.joints = joints;
+    m.joint_count = joint_count;
+    m.version = pose;
     return id;
 }
 # Takes a shape from it. Its number goes to the next one.
@@ -419,63 +465,40 @@ fn kiran_shelf_picture(s: *KiranShelf, path: Str, err: *KiranError): Result {
 
 # ── models ────────────────────
 
-# Makes each point of a picture solid that is at least as solid as `cut`, and all others nothing.
-fn _kiran_picture_cut(p: *KiranShelfPicture, cut: f64): i64 {
-    p.through = 0;
-    for (var i = 0; i < p.width * p.height; i += 1) {
-        var at = p.pixels + 4 * i + 3;
-        var solid: f64 = f64_from(load8(at));
-        if (solid < cut * 255.0) {
-            store8(at, 0);
-            p.through = 1;
-        } else { store8(at, 255); }
-    }
-    return 0;
-}
-# The number of the picture that a surface of a model has, which is put on the shelf if it isn't there. `known` has
-# two i64s for each of the model's pictures and each KIRAN_THROUGH_*: the number of the one that is there, and at what
-# it was cut. `left` says how many bytes of pixels the model can still have. Returns 0 without memory.
-fn _kiran_shelf_model_picture(s: *KiranShelf, f: *KiranModelFile, from: *KiranSurface, known, left: *i64): i64 {
-    var cut: f64 = -1.0;
-    var much: f64 = f64_max(f32_to(from.color[3]), 0.000001);
-    if (from.through == KIRAN_THROUGH_HOLES) { cut = f32_to(from.cut) / much; }
-    var at = known + 48 * from.picture + 16 * from.through;
-    if (load64(at) != 0 && load64(at + 8) == _kiran_f64_bits(cut)) { return load64(at); }
-    var bytes = f.pictures + 16 * from.picture;
+# The number of picture `of` of a model, which is put on the shelf if it isn't there. `known` has an i64 for each: the
+# number of the one that is there. `left` says how many bytes of pixels the model can still have. Returns 0 without
+# memory.
+fn _kiran_shelf_model_picture(s: *KiranShelf, f: *KiranModelFile, of, known, left: *i64): i64 {
+    if (load64(known + 8 * of) != 0) { return load64(known + 8 * of); }
+    var bytes = f.pictures + 16 * of;
     var id = _kiran_shelf_add_picture(s, load64(bytes), load64(bytes + 8), _kiran_as<Str>(0), left[0]);
     if (id == 0) { return 0; }
     var p: *KiranShelfPicture = kiran_shelf_pixels(s, id);
-    if (p != 0) {
-        left[0] = left[0] - 4 * p.width * p.height;
-        if (from.through != KIRAN_THROUGH_PARTLY) { _kiran_picture_cut(p, cut); }
-    }
-    store64(at, id);
-    store64(at + 8, _kiran_f64_bits(cut));
+    if (p != 0) { left[0] = left[0] - 4 * p.width * p.height; }
+    store64(known + 8 * of, id);
     return id;
 }
 
 # Puts the pieces and surfaces of a model on it. Returns 1, or 0 without memory.
 fn _kiran_shelf_spread(s: *KiranShelf, m: *KiranShelfModel): i64 {
     var f: *KiranModelFile = m.file;
-    var known = alloc_via(_kiran_model_memory(f), 48 * f.picture_count + 8);
+    var known = alloc_via(_kiran_model_memory(f), 8 * f.picture_count + 8);
     var left: i64[1];
     left[0] = _KIRAN_PICTURES_MOST;
     if (known == 0) { return 0; }
-    memset(known, 0, 48 * f.picture_count + 8);
+    memset(known, 0, 8 * f.picture_count + 8);
     m.surface = s.fixed + 1;
     for (var i = 0; i < f.surface_count; i += 1) {
-        var from: *KiranSurface = kiran_model_surface(f, i);
+        # What a model says of a surface and what the shelf has of it are the same, but for the numbers of its pictures.
         var one: KiranShelfSurface;
-        memset(&one, 0, sizeof(KiranShelfSurface));
-        for (var c = 0; c < 4; c += 1) { one.color[c] = from.color[c]; }
-        one.metallic = from.metallic;
-        one.roughness = from.roughness;
-        one.through = from.through;
-        if (from.picture >= 0 && from.picture < f.picture_count) {
-            one.picture = _kiran_shelf_model_picture(s, f, from, known, &left);
-            if (one.picture == 0) { return 0; }
+        memcpy(&one, kiran_model_surface(f, i), sizeof(KiranShelfSurface));
+        for (var k = 0; k < KIRAN_PICTURES; k += 1) {
+            var of = one.pictures[k];
+            one.pictures[k] = 0;
+            if (of < 0 || of >= f.picture_count) { continue; }
+            one.pictures[k] = _kiran_shelf_model_picture(s, f, of, known, &left);
+            if (one.pictures[k] == 0) { return 0; }
         }
-        if (from.through == KIRAN_THROUGH_HOLES) { one.color[3] = 1.0; }
         if (kiran_shelf_add_surface(s, &one, 1) == 0) { return 0; }
     }
     # The numbers of the pieces are one after the other, so none of them takes a place that is free.
@@ -490,6 +513,7 @@ fn _kiran_shelf_spread(s: *KiranShelf, m: *KiranShelfModel): i64 {
         var high: *f32 = _kiran_floats_of(at + offsetof(KiranPiece, high));
         var id = kiran_shelf_add_mesh(s, p.vertices, p.vertex_count, p.indices, p.index_count, low, high);
         right = id != 0;
+        if (right == 1) { kiran_shelf_mesh(s, id).bent = p.bent; }
     }
     s.free = free;
     return right;

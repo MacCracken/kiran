@@ -252,22 +252,23 @@ part_graphics() {
     local p code library="${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a"
     if ! have gcc || ! have objcopy || [ ! -f "$library" ]; then lacks "no gcc, or no $library"; return; fi
     rm -f "$OUT"/draw-*
-    for p in frames picture consumer; do graphic "tests/graphics/$p.cyr" "$p" & done
+    for p in frames picture speed consumer; do graphic "tests/graphics/$p.cyr" "$p" & done
     graphic programs/show.cyr show &
     wait
-    for p in frames picture consumer show; do [ -x "$OUT/draw-$p" ] || { head -5 "$OUT/draw-$p.told"; bad "$p does not build for a graphics card"; }; done
-    for p in frames picture consumer show; do ! warned "$OUT/draw-$p.log" || bad "warnings in $p"; done
-    "$OUT/draw-consumer" > "$OUT/draw-consumer.told" 2>&1
+    for p in frames picture speed consumer show; do [ -x "$OUT/draw-$p" ] || { head -5 "$OUT/draw-$p.told"; bad "$p does not build for a graphics card"; }; done
+    for p in frames picture speed consumer show; do ! warned "$OUT/draw-$p.log" || bad "warnings in $p"; done
+    # One that is ended by Cyrius leaves threads of the graphics driver behind, and would never be over.
+    timeout -k 3 100 "$OUT/draw-consumer" > "$OUT/draw-consumer.told" 2>&1
     code=$?
     [ $code -ne 77 ] || { lacks "no graphics card"; return; }
     [ $code -eq 0 ] && grep -q '^a red box is drawn$' "$OUT/draw-consumer.told" || { tail -3 "$OUT/draw-consumer.told"; bad "a program that draws goes wrong with dist/"; }
-    "$OUT/draw-frames" > "$OUT/draw-frames.told" 2>&1 || { grep FAIL "$OUT/draw-frames.told" | head -8; bad "what is drawn is wrong"; }
+    timeout -k 3 100 "$OUT/draw-frames" > "$OUT/draw-frames.told" 2>&1 || { grep FAIL "$OUT/draw-frames.told" | head -8; bad "what is drawn is wrong"; }
     grep ' passed, 0 failed (' "$OUT/draw-frames.told" || bad "the frames didn't get to their end"
-    "$OUT/draw-picture" "$OUT/picture.raw" > "$OUT/draw-picture.told" 2>&1 || { tail -3 "$OUT/draw-picture.told"; bad "the picture can't be drawn"; }
+    timeout -k 3 100 "$OUT/draw-picture" "$OUT/picture.raw" > "$OUT/draw-picture.told" 2>&1 || { tail -3 "$OUT/draw-picture.told"; bad "the picture can't be drawn"; }
     python3 scripts/oracle/picture.py "$OUT/picture.raw" || bad "the picture is another one than the oracle's"
-    "$OUT/draw-show" docs/examples/evening.cyml --picture "$OUT/evening.png" --size 320x180 > "$OUT/draw-show.told" 2>&1 || { tail -3 "$OUT/draw-show.told"; bad "the viewer can't show docs/examples/evening.cyml"; }
+    timeout -k 3 100 "$OUT/draw-show" docs/examples/evening.cyml --picture "$OUT/evening.png" --size 320x180 > "$OUT/draw-show.told" 2>&1 || { tail -3 "$OUT/draw-show.told"; bad "the viewer can't show docs/examples/evening.cyml"; }
     [ "$(od -An -tx1 -j16 -N8 "$OUT/evening.png" | tr -d ' ')" = 00000140000000b4 ] || bad "the viewer's picture has another size"
-    "$OUT/draw-show" docs/examples/none.cyml --picture "$OUT/none.png" > /dev/null 2>&1
+    timeout -k 3 100 "$OUT/draw-show" docs/examples/none.cyml --picture "$OUT/none.png" > /dev/null 2>&1
     [ $? -eq 1 ] || bad "the viewer shows a level that there isn't"
 }
 graphic() { # graphic <program> <name>: builds one that draws

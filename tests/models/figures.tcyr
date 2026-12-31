@@ -1,5 +1,5 @@
-# figures.tcyr — figures that are bent: at rest, by a movement, by two at a time, and by one that ends. What a corner
-# becomes to the last bit is held against the oracle by tests/answers_models.cyr.
+# figures.tcyr — figures in a pose: at rest, by a movement, by two at a time, and by one that ends; where the bones put
+# the corners of a shape, and between which corners all of it lies.
 
 include "tests/models/glb.cyr"
 
@@ -9,11 +9,17 @@ var figure: *KiranFigure = 0;
 
 # Whether corner i of the figure is here, to a few last digits.
 fn corner(i, x: f64, y: f64, z: f64): i64 {
-    var v: *f32 = _kiran_floats_of(kiran_figure_bend(figure, 0) + i * sizeof(SrVertex3D));
-    var off: f64 = f64_abs(f32_to(v[0]) - x) + f64_abs(f32_to(v[1]) - y) + f64_abs(f32_to(v[2]) - z);
-    if (off < 0.000002) { return 1; }
+    var v: f64[6];
+    var low: f32[3];
+    var high: f32[3];
+    put_bent(kiran_model_piece(model, 0).bent, kiran_figure_bones(figure, 0), i, &v);
+    var off: f64 = f64_abs(v[0] - x) + f64_abs(v[1] - y) + f64_abs(v[2] - z);
+    # And it is in the box around all of it.
+    var inside = kiran_figure_box(figure, 0, &low, &high);
+    for (var k = 0; k < 3; k += 1) { inside = inside & (f32_to(low[k]) <= v[k] && v[k] <= f32_to(high[k])); }
+    if (off < 0.000002 && inside == 1) { return 1; }
     for (var k = 0; k < 3; k += 1) {
-        fmt_float(f32_to(v[k]), 6);
+        fmt_float(v[k], 6);
         print(" ", 1);
     }
     println("");
@@ -39,11 +45,18 @@ fn test_rest() {
     figure = _kiran_figure(v);
     assert(t == Ok && corner(1, 0.0, 0.0, 1.0) == 1, "one that the first bone has alone");
     assert(corner(0, 0.0, 2.8, 1.0) == 1 && corner(2, 2.0, 0.4, 1.0) == 1, "and those that both have");
-    var n: *f32 = _kiran_floats_of(kiran_figure_bend(figure, 0));
-    assert(n[3] == 0.0 && n[4] == 0.0 && f64_abs(f32_to(n[5]) - 2.0) < 0.000001, "their normals go the same way");
-    var from: *f32 = _kiran_floats_of(kiran_model_piece(model, 0).vertices);
-    assert(n[8] == from[8] && n[11] == from[11] && from[0] == 0.0 && from[1] == 1.0,
-      "all else stays, and the file's own");
+    var n: f64[6];
+    var p: *KiranPiece = kiran_model_piece(model, 0);
+    put_bent(p.bent, kiran_figure_bones(figure, 0), 0, &n);
+    assert(n[3] == 0.0 && n[4] == 0.0 && f64_abs(n[5] - 2.0) < 0.000001, "their normals go the same way");
+    assert(memeq(p.bent, p.vertices, 48) == 1 && memeq(p.bent + sizeof(SrSkinnedVertex3D), p.vertices + 48, 48) == 1,
+      "all else is as for the shape without bones");
+    # The box is no larger than what the bones could do: all three corners by either of them.
+    var low: f32[3];
+    var high: f32[3];
+    assert(kiran_figure_box(figure, 0, &low, &high) == 1 && f64_abs(f32_to(low[0])) < 0.0001
+      && f64_abs(f32_to(high[0]) - 2.0) < 0.0001 && f64_abs(f32_to(low[1])) < 0.0001
+      && f64_abs(f32_to(high[1]) - 4.0) < 0.0001, "between which corners it is");
 }
 
 # A movement: the second bone goes from 0 to 4 in a second.
@@ -118,8 +131,9 @@ const TRAIN = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes
     + "\"buffer\":0,\"byteOffset\":108,\"byteLength\":12}]}";
 # Whether corner i of a piece is there.
 fn corner_of(f: *KiranFigure, piece, i, x: f64, y: f64, z: f64): i64 {
-    var v: *f32 = _kiran_floats_of(kiran_figure_bend(f, piece) + i * sizeof(SrVertex3D));
-    return f32_to(v[0]) == x && f32_to(v[1]) == y && f32_to(v[2]) == z;
+    var v: f64[6];
+    put_bent(kiran_model_piece(f.model, piece).bent, kiran_figure_bones(f, piece), i, &v);
+    return v[0] == x && v[1] == y && v[2] == z;
 }
 # Longer rows of bones, and more than one skeleton.
 fn test_rows() {
@@ -139,6 +153,115 @@ fn test_rows() {
     kiran_model_unload(m);
 }
 
+# How far apart two numbers are.
+fn apart(a: f64, b: f32): f64 { return f64_abs(a - f32_to(b)); }
+# Between which corners a figure is, in any pose: at least all of its corners, and no more than each bone says of what
+# it moves. A corner that no bone moves stays where it is, as on the graphics card.
+fn test_box() {
+    test_group("how large it is");
+    var least: f64 = 1000.0;
+    var most: f64 = 0.0;
+    var wrong = 0;
+    var state = 1;
+    for (var round = 0; round < 60; round += 1) {
+        # Three corners, each on one of the two bones or on both; and in some rounds one on a bone that there isn't.
+        var one: KiranFigure;
+        memcpy(&one, figure, sizeof(KiranFigure));
+        var p: KiranPiece;
+        memcpy(&p, kiran_model_piece(model, 0), sizeof(KiranPiece));
+        var bent: u8[528];
+        memset(&bent, 0, 528);
+        p.bent = &bent;
+        for (var i = 0; i < 3; i += 1) {
+            var v = p.bent + i * sizeof(SrSkinnedVertex3D);
+            var at: *f32 = _kiran_floats_of(v);
+            for (var c = 0; c < 3; c += 1) {
+                state = hash_u64(state);
+                at[c] = f32_from(f64_from((state & 1023) - 512) / 100.0);
+            }
+            var much: *f32 = _kiran_floats_of(v + offsetof(SrSkinnedVertex3D, weights));
+            var how = (state >> 12 & 1023) % 3;
+            much[0] = f32_from(f64_from(how) / 2.0);
+            much[1] = f32_from(1.0 - f64_from(how) / 2.0);
+            store32(v + offsetof(SrSkinnedVertex3D, joints) + 4, 1);
+            if (round % 4 == 3 && i == 1) {
+                much[0] = 1.0;
+                much[1] = 0.0;
+                store32(v + offsetof(SrSkinnedVertex3D, joints), 2 + round);
+            }
+        }
+        if (_kiran_piece_reaches(model, &p) == 0) { wrong = wrong + 1; }
+        # A model of this piece alone, with a figure of it that is somewhere.
+        var m: KiranModelFile;
+        memcpy(&m, model, sizeof(KiranModelFile));
+        m.pieces = &p;
+        one.model = &m;
+        var bones: f32[32];
+        for (var k = 0; k < 32; k += 1) {
+            state = hash_u64(state);
+            bones[k] = f32_from(f64_from((state & 1023) - 512) / 256.0);
+            if (k % 16 % 4 == 3) { bones[k] = f32_from(f64_from(k % 16 == 15)); }
+        }
+        one.places = &bones;
+        var low: f32[3];
+        var high: f32[3];
+        if (kiran_figure_box(&one, 0, &low, &high) == 0) { wrong = wrong + 1; }
+        # Each corner where each of its bones puts it: the box is around these boxes, and theirs around their corners.
+        var bone_low: f64[9];
+        var bone_high: f64[9];
+        for (var k = 0; k < 9; k += 1) {
+            bone_low[k] = 1000.0;
+            bone_high[k] = -1000.0;
+        }
+        for (var i = 0; i < 3; i += 1) {
+            var v = p.bent + i * sizeof(SrSkinnedVertex3D);
+            var at: *f32 = _kiran_floats_of(v);
+            var much: *f32 = _kiran_floats_of(v + offsetof(SrSkinnedVertex3D, weights));
+            for (var k = 0; k < 2; k += 1) {
+                var bone = load32(v + offsetof(SrSkinnedVertex3D, joints) + 4 * k);
+                if (much[k] == 0.0) { continue; }
+                if (bone > 2) { bone = 2; }
+                for (var c = 0; c < 3; c += 1) {
+                    bone_low[3 * bone + c] = f64_min(bone_low[3 * bone + c], f32_to(at[c]));
+                    bone_high[3 * bone + c] = f64_max(bone_high[3 * bone + c], f32_to(at[c]));
+                }
+            }
+        }
+        for (var r = 0; r < 3; r += 1) {
+            var small: f64 = 1000.0;
+            var large: f64 = -1000.0;
+            for (var bone = 0; bone < 3; bone += 1) {
+                if (bone_low[3 * bone] > bone_high[3 * bone]) { continue; }
+                var from: f64 = bone_low[3 * bone + r];
+                var to: f64 = bone_high[3 * bone + r];
+                if (bone < 2) {
+                    from = f32_to(bones[16 * bone + 12 + r]);
+                    to = from;
+                    for (var c = 0; c < 3; c += 1) {
+                        var a: f64 = f32_to(bones[16 * bone + 4 * c + r]) * bone_low[3 * bone + c];
+                        var b: f64 = f32_to(bones[16 * bone + 4 * c + r]) * bone_high[3 * bone + c];
+                        var less: f64 = f64_min(a, b);
+                        var more: f64 = f64_max(a, b);
+                        from = from + less;
+                        to = to + more;
+                    }
+                }
+                small = f64_min(small, from);
+                large = f64_max(large, to);
+            }
+            if (apart(small, low[r]) > 0.0001 || apart(large, high[r]) > 0.0001) { wrong = wrong + 1; }
+            if (f32_to(low[r]) > small || f32_to(high[r]) < large) { wrong = wrong + 1; }
+            least = f64_min(least, large - small);
+            most = f64_max(most, large - small);
+        }
+        # What is nowhere that can be said has no box.
+        bones[13] = F64_INFINITY;
+        bones[29] = F64_INFINITY;
+        if (round % 4 != 3 && kiran_figure_box(&one, 0, &low, &high) != 0) { wrong = wrong + 1; }
+    }
+    assert(wrong == 0 && least > 0.0 && most > 10.0, "sixty of them");
+}
+
 # One without bones, and one without memory.
 fn test_others() {
     test_group("no bones, no memory");
@@ -147,7 +270,9 @@ fn test_others() {
     assert(t == Ok && kiran_model_bends(box) == 0, "a box doesn't bend");
     t, v = kiran_figure_new(box, err);
     var f: *KiranFigure = _kiran_figure(v);
-    assert(t == Ok && kiran_figure_bend(f, 0) == 0, "and has no other shape");
+    var low: f32[3];
+    var high: f32[3];
+    assert(t == Ok && kiran_figure_bones(f, 0) == 0 && kiran_figure_box(f, 0, &low, &high) == 0, "and has no bones");
     kiran_figure_drop(f);
     kiran_model_unload(box);
     var right = 1;
@@ -174,6 +299,7 @@ fn main(): i64 {
     test_moves();
     test_mix();
     test_rows();
+    test_box();
     test_others();
     return assert_summary();
 }

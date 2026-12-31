@@ -147,27 +147,6 @@ fn _kiran_stage_grading(w: *KiranWorld): *KiranColorGrading {
     return kiran_resource<KiranColorGrading>(w);
 }
 
-# The box around what lies between `low` and `high` and is put somewhere by the matrix t: its smallest corner in the
-# six f32s at `out`, and then its largest. Returns 1, or 0 when it is nowhere that can be said.
-fn _kiran_stage_box(t: *f32, low: *f32, high: *f32, out: *f32): i64 {
-    var all: f64 = 0.0;
-    for (var r = 0; r < 3; r += 1) {
-        var middle: f64 = f32_to(t[12 + r]);
-        var half: f64 = 0.0;
-        for (var c = 0; c < 3; c += 1) {
-            var x: f64 = f32_to(t[4 * c + r]);
-            middle = middle + x * (f32_to(low[c]) + f32_to(high[c])) * 0.5;
-            half = half + f64_abs(x) * (f32_to(high[c]) - f32_to(low[c])) * 0.5;
-        }
-        # A little more, for what is rounded.
-        half = half + (f64_abs(middle) + half) * 0.000001;
-        out[r] = f32_from(middle - half);
-        out[3 + r] = f32_from(middle + half);
-        all = all + middle + half;
-    }
-    return f64_is_finite(all);
-}
-
 # Finds a camera that sees all models of a world, from before them, a little from the right and from above, on a
 # screen of this size: for a level that has none, or an editor. `Ok` with how many there are, and for none the camera
 # is that of the beginning. `Err` without kiran_stage_start, or without memory.
@@ -195,7 +174,7 @@ fn kiran_stage_see_all(w: *KiranWorld, width, height, out: *KiranCamera, err: *K
             var box: f32[6];
             if (place == 0) { memcpy(&at, _kiran_piece_place(p), 64); }
             else { _kiran_figure_times(place, _kiran_floats_of(_kiran_piece_place(p)), &at); }
-            if (_kiran_stage_box(&at, _kiran_floats_of(from + offsetof(KiranPiece, low)),
+            if (_kiran_figure_around(&at, _kiran_floats_of(from + offsetof(KiranPiece, low)),
                 _kiran_floats_of(from + offsetof(KiranPiece, high)), &box) == 0) { continue; }
             for (var k = 0; k < 3; k += 1) {
                 if (many == 0 || f32_to(box[k]) < low[k]) { low[k] = f32_to(box[k]); }
@@ -323,14 +302,19 @@ fn _kiran_stage_figure(s: *KiranStage, shelf: *KiranShelf, k: *i64, entity, m: *
     if (t == Ok) { a.figure = _kiran_figure(v); }
     var right = a.ids != 0 && t == Ok;
     if (a.ids != 0) { memset(a.ids, 0, 8 * n + 8); }
+    var pose = kiran_shelf_pose(shelf);
     for (var i = 0; i < n && right == 1; i += 1) {
-        var bent = kiran_figure_bend(a.figure, i);
-        if (bent == 0) { continue; }
-        var p: *KiranPiece = kiran_model_piece(m.file, i);
+        var bones = kiran_figure_bones(a.figure, i);
         var low: f32[3];
         var high: f32[3];
-        _kiran_stage_measure(bent, p.vertex_count, &low, &high);
-        var id = kiran_shelf_add_mesh(shelf, bent, p.vertex_count, p.indices, p.index_count, &low, &high);
+        if (bones == 0) { continue; }
+        for (var c = 0; c < 3; c += 1) {
+            low[c] = 0.0;
+            high[c] = 0.0;
+        }
+        kiran_figure_box(a.figure, i, &low, &high);
+        var many = kiran_model_bones(m.file, kiran_model_piece(m.file, i).skin);
+        var id = kiran_shelf_add_figure(shelf, m.mesh + i, bones, many, pose, &low, &high);
         store64(a.ids + 8 * i, id);
         right = id != 0;
     }
@@ -353,33 +337,21 @@ fn _kiran_stage_leave(s: *KiranStage, shelf: *KiranShelf, k): i64 {
     vec_remove(s.figures, k);
     return _kiran_staged_free(a);
 }
-# Between which corners so many vertices lie.
-fn _kiran_stage_measure(vertices, n, low: *f32, high: *f32): i64 {
-    for (var i = 0; i < n; i += 1) {
-        var v: *f32 = _kiran_floats_of(vertices + i * sizeof(SrVertex3D));
-        for (var c = 0; c < 3; c += 1) {
-            if (i == 0 || v[c] < low[c]) { low[c] = v[c]; }
-            if (i == 0 || v[c] > high[c]) { high[c] = v[c]; }
-        }
-    }
-    return 0;
-}
-# Bends somebody as their KiranAnimState says.
+# Brings somebody into the pose that their KiranAnimState says.
 fn _kiran_stage_move(w: *KiranWorld, shelf: *KiranShelf, a: *KiranStaged): i64 {
     var state: *KiranAnimState = kiran_get<KiranAnimState>(w, a.entity);
     var shown: KiranAnimPlayback;
     if (state == 0) { return 0; }
     kiran_anim_playback(state, &shown);
     if (kiran_figure_pose(a.figure, &shown) == 0) { return 0; }
+    var pose = kiran_shelf_pose(shelf);
     for (var i = 0; i < a.model.file.piece_count; i += 1) {
         var mesh: *KiranShelfMesh = kiran_shelf_mesh(shelf, load64(a.ids + 8 * i));
         if (mesh == 0) { continue; }
-        var bent = kiran_figure_bend(a.figure, i);
         var at = mesh;
-        var low: *f32 = _kiran_floats_of(at + offsetof(KiranShelfMesh, low));
-        var high: *f32 = _kiran_floats_of(at + offsetof(KiranShelfMesh, high));
-        _kiran_stage_measure(bent, mesh.vertex_count, low, high);
-        mesh.version = mesh.version + 1;
+        kiran_figure_box(a.figure, i, _kiran_floats_of(at + offsetof(KiranShelfMesh, low)),
+          _kiran_floats_of(at + offsetof(KiranShelfMesh, high)));
+        mesh.version = pose;
     }
     return 1;
 }
@@ -399,15 +371,14 @@ fn _kiran_stage_surface(w: *KiranWorld, shelf: *KiranShelf, entity, err: *KiranE
     var m: *KiranMaterial = kiran_get<KiranMaterial>(w, entity);
     if (m == 0) { return Ok(0); }
     var one: KiranShelfSurface;
-    memset(&one, 0, sizeof(KiranShelfSurface));
+    kiran_shelf_surface_init(&one);
     for (var c = 0; c < 4; c += 1) { one.color[c] = m.color[c]; }
     one.metallic = m.metallic;
     one.roughness = m.roughness;
-    one.picture = 0;
-    if (m.texture != 0) { one.picture = _kiran_stage_shown(w, shelf, entity, m.texture, err)?; }
+    if (m.texture != 0) { one.pictures[KIRAN_PICTURE_COLOR] = _kiran_stage_shown(w, shelf, entity, m.texture, err)?; }
     # A KiranMaterial doesn't say whether one can see through it. That is so when its colour or its picture isn't
     # solid.
-    var shown: *KiranShelfPicture = kiran_shelf_pixels(shelf, one.picture);
+    var shown: *KiranShelfPicture = kiran_shelf_pixels(shelf, one.pictures[KIRAN_PICTURE_COLOR]);
     if (one.color[3] < 1.0 || (shown != 0 && shown.through == 1)) { one.through = KIRAN_THROUGH_PARTLY; }
     var id = kiran_shelf_surface_like(shelf, &one);
     if (id == 0) { return _kiran_fail_memory(err); }

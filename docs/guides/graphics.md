@@ -42,7 +42,7 @@ picture = { source = "coin.png", size = [32, 32] }
 name = "Eye"
 position = [0, 2, 6]
 camera = { fov = 60, near = 0.1, far = 500 }
-grading = { exposure = -0.5 }                      # half a stop darker; saturation, contrast and others aren't seen yet
+grading = { exposure = -0.5, saturation = 0.8 }    # half a stop darker, and paler; also contrast, brightness, vignette, vibrance, hue_shift
 
 [[entities]]
 name = "Old map"
@@ -55,6 +55,8 @@ name = "Screen"
 position = [0, 2, -8]
 film = { source = "intro.mp4", looping = true }    # heard, and not seen yet
 ```
+
+A model is shown with all that its file says of a surface: colour, metal and roughness, bumps, shade and glow, each as numbers and as a picture, and whether one sees through it. A `material` of the entity goes before all of that.
 
 All of these can be in a prefab as well, for every entity that names it: `docs/examples/evening.cyml` has a tree. An entity's own word goes before its prefab's.
 

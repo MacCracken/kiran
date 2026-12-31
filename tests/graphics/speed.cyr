@@ -1,0 +1,179 @@
+# speed.cyr — how long a frame takes on a graphics card, at 1280 times 720: of the processor, and until the card is
+# done. Nothing is asserted here. To run it, on a quiet machine:
+#
+#     bash scripts/graphics.sh --own tests/graphics/speed.cyr build/speed && build/speed
+
+include "tests/models/glb.cyr"
+
+# A figure of 9,999 corners, each held by two bones, one of which moves: positions, bones, weights and triangles, and
+# then the times and places of its walk.
+const LARGE = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0,3]}],"
+    + "\"nodes\":[{\"children\":[1]},{\"children\":[2]},{\"translation\":[0,1,0]},{\"mesh\":0,\"skin\":0}],"
+    + "\"skins\":[{\"joints\":[1,2]}],"
+    + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":1,\"WEIGHTS_0\":2},\"indices\":3}]}],"
+    + "\"animations\":[{\"channels\":[{\"sampler\":0,\"target\":{\"node\":2,\"path\":\"translation\"}}],"
+    + "\"samplers\":[{\"input\":4,\"output\":5}]}],"
+    + "\"buffers\":[{\"byteLength\":240008}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":119988},"
+    + "{\"buffer\":0,\"byteOffset\":119988,\"byteLength\":39996},"
+    + "{\"buffer\":0,\"byteOffset\":159984,\"byteLength\":39996},"
+    + "{\"buffer\":0,\"byteOffset\":199980,\"byteLength\":39996},"
+    + "{\"buffer\":0,\"byteOffset\":239976,\"byteLength\":8},"
+    + "{\"buffer\":0,\"byteOffset\":239984,\"byteLength\":24}],"
+    + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":9999,\"type\":\"VEC3\",\"min\":[0,0,0],"
+    + "\"max\":[1,1,1]},{\"bufferView\":1,\"componentType\":5121,\"count\":9999,\"type\":\"VEC4\"},"
+    + "{\"bufferView\":2,\"componentType\":5121,\"normalized\":true,\"count\":9999,\"type\":\"VEC4\"},"
+    + "{\"bufferView\":3,\"componentType\":5125,\"count\":9999,\"type\":\"SCALAR\"},"
+    + "{\"bufferView\":4,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},"
+    + "{\"bufferView\":5,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"}]}";
+const LARGE_FILE = "build/speed-large.glb";
+
+var ctx = 0;
+var err: *KiranError = 0;
+var r: *KiranSooratRenderer = 0;
+var world: *KiranWorld = 0;
+var pixels = 0;
+
+# Writes LARGE to its file.
+fn large(): i64 {
+    var text = strlen(LARGE);
+    var padded = text + 3 & ~3;
+    var size = 12 + 8 + padded + 8 + 240008;
+    var all = alloc(size);
+    store32(all, 0x46546C67);
+    store32(all + 4, 2);
+    store32(all + 8, size);
+    store32(all + 12, padded);
+    store32(all + 16, 0x4E4F534A);
+    memset(all + 20, 32, padded);
+    memcpy(all + 20, LARGE, text);
+    store32(all + 20 + padded, 240008);
+    store32(all + 24 + padded, 0x004E4942);
+    var at = all + 28 + padded;
+    memset(at, 0, 240008);
+    for (var i = 0; i < 9999; i += 1) {
+        var place: *f32 = _kiran_floats_of(at + 12 * i);
+        place[0] = f32_from(f64_from(i * 37 % 101) / 100.0);
+        place[1] = f32_from(f64_from(i * 53 % 101) / 100.0);
+        place[2] = f32_from(f64_from(i * 71 % 101) / 100.0);
+        store8(at + 119988 + 4 * i + 1, 1);
+        store8(at + 159984 + 4 * i, 155);
+        store8(at + 159984 + 4 * i + 1, 100);
+        store32(at + 199980 + 4 * i, i);
+    }
+    var walk: *f32 = _kiran_floats_of(at + 239976);
+    walk[1] = 1.0;
+    walk[3] = 1.0;
+    walk[6] = 2.0;
+    return file_write_all(LARGE_FILE, all, size);
+}
+# A world with a sun and `n` things in rows: of `surfaces` surfaces and two shapes, or, with 0, that many figures.
+fn new_world(n, surfaces): i64 {
+    var t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    t, v = kiran_stage_start(world, err);
+    if (kiran_soorat_init(r) == 0) { return 0; }
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    t, v = kiran_soorat_open(r, ctx, kiran_resource_mut<KiranShelf>(world), 1280, 720, err);
+    if (t == Ok) { t, v = r.renderer_start(&how, err); }
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return 0;
+    }
+    var k: KiranCamera;
+    kiran_camera_init(&k);
+    kiran_camera_move(&k, 0.0, 30.0, 30.0);
+    t, v = kiran_set_resource(world, &k, err);
+    var e = 0;
+    t, e = kiran_spawn(world, err);
+    var light: KiranLight;
+    var place: KiranTransform;
+    kiran_light_init(&light, 1.0);
+    light.of = KIRAN_LIGHT_SUN;
+    kiran_transform_init(&place);
+    t, v = kiran_set(world, e, &place, err);
+    t, v = kiran_set(world, e, &light, err);
+    for (var i = 0; i < n; i += 1) {
+        t, e = kiran_spawn(world, err);
+        kiran_transform_init(&place);
+        kiran_transform_move(&place, f32_from(f64_from(i % 32) - 16.0), 0.0, f32_from(f64_from(i / 32) - 10.0));
+        kiran_transform_size(&place, 0.5, 0.5, 0.5);
+        t, v = kiran_set(world, e, &place, err);
+        var m: KiranModel;
+        kiran_model_shape(&m, 1 + i % 2);
+        if (surfaces == 0) {
+            var s: KiranAnimState;
+            kiran_anim_init(&s);
+            t, v = kiran_anim_add(&s, "walk", 0, err);
+            kiran_anim_tick(&s, f32_from(f64_from(i) / 200.0));
+            t, v = kiran_set(world, e, &s, err);
+            if (kiran_model_init(&m, str_from(LARGE_FILE)) == 0) { return 0; }
+        } else {
+            var c: KiranMaterial;
+            memset(&c, 0, sizeof(KiranMaterial));
+            c.color[0] = f32_from(f64_from(i % surfaces) / f64_from(surfaces));
+            c.color[3] = 1.0;
+            c.roughness = 0.5;
+            t, v = kiran_set(world, e, &c, err);
+        }
+        t, v = kiran_set(world, e, &m, err);
+    }
+    return 1;
+}
+# Tells how long a frame takes: the middle one of a hundred that nobody waits for, and of twenty whose pixels are taken.
+fn measure(name: cstring, n, surfaces): i64 {
+    if (new_world(n, surfaces) == 0) { return 0; }
+    var took: i64[100];
+    for (var pass = 0; pass < 2; pass += 1) {
+        var times = 100 - 80 * pass;
+        for (var i = 0; i < times; i += 1) {
+            var q: KiranQuery;
+            kiran_query<KiranAnimState>(world, &q);
+            while (kiran_query_next(&q) == 1) { kiran_anim_tick(kiran_query_get<KiranAnimState>(&q), 0.001); }
+            var before = clock_now_ns();
+            var t, v = kiran_stage_draw(world, r, 1280, 720, err);
+            if (t == Err) {
+                println(kiran_error_text(err));
+                return 0;
+            }
+            if (pass == 1) { gpu_render_target_read(ctx, r.card.target, pixels, 4 * 1280 * 720); }
+            # In its place among those so far.
+            var one = clock_now_ns() - before;
+            var k = i;
+            while (k > 0 && took[k - 1] > one) {
+                took[k] = took[k - 1];
+                k = k - 1;
+            }
+            took[k] = one;
+        }
+        if (pass == 0) { print(name, strlen(name)); }
+        print(": ", 2);
+        fmt_int(took[times / 2] / 1000);
+        print(" us", 3);
+    }
+    println("");
+    kiran_soorat_drop(r);
+    kiran_world_free(world);
+    return 1;
+}
+
+# What mabda's starter calls.
+fn mabda_main(table, card): i64 {
+    wgpu_ffi_init_table(table);
+    if (card == 0) { return 77; }
+    var u, c = gpu_context_from_preinit(card);
+    if (c == 0) { return 77; }
+    ctx = c;
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    r = _kiran_as<KiranSooratRenderer>(alloc(sizeof(KiranSooratRenderer)));
+    pixels = alloc(4 * 1280 * 720);
+    if (large() <= 0) { return 1; }
+    println("a frame, told to the card, and until its pixels are here");
+    var right = measure("one thing", 1, 1);
+    right = right & measure("a hundred things, as many surfaces", 100, 100);
+    right = right & measure("a thousand things of two shapes, one surface", 1000, 1);
+    right = right & measure("one figure of 9,999 corners who moves", 1, 0);
+    right = right & measure("twenty of them", 20, 0);
+    xunlink(LARGE_FILE);
+    return 1 - right;
+}

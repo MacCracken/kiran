@@ -1,17 +1,13 @@
-# figures.cyr — bends a model by its bones: a pose from what a KiranAnimState says is to be shown, and from the pose
-# the shape. It needs no graphics card.
+# figures.cyr — poses a model that has bones: from what a KiranAnimState says is to be shown to where each bone is.
+# Whoever draws bends the shape by that; soorat does it on the graphics card. This needs no card.
 #
 #     var f: *KiranFigure = _kiran_figure(kiran_figure_new(model, &err)?);
 #     kiran_figure_pose(f, &playback);                      # once in a frame
-#     var bent = kiran_figure_bend(f, 0);                   # the vertices of piece 0
-#
-# UPSTREAM(L51) — soorat has the shader for this, and nothing that draws with it. On a graphics card it takes next to
-# nothing; here it is about a millisecond for 4,000 vertices.
+#     var bones = kiran_figure_bones(f, 0);                 # the matrices that bend piece 0
 
-# Somebody who can be bent. `rest` has the bones of the first skeleton as the file has them, `one` and `other` as two
-# movements have them. `places` has a matrix for each bone of each skeleton, `firsts` which is the first of each, and
-# `bent` a list with the vertices for each of `count` pieces, or 0 for one that no bone bends.
-struct KiranFigure { model: *KiranModelFile; one; other; places; firsts; bent; count; }
+# Somebody with a pose. `one` and `other` have the bones of the first skeleton as two movements have them. `places`
+# has a matrix for each bone of each skeleton, and `firsts` which is the first of each.
+struct KiranFigure { model: *KiranModelFile; one; other; places; firsts; }
 
 # An address as one.
 #inline
@@ -20,12 +16,10 @@ fn _kiran_figure(p): *KiranFigure { return p; }
 # Gives it back. The model stays, or may be gone already.
 fn kiran_figure_drop(f: *KiranFigure): i64 {
     if (f == 0) { return 0; }
-    for (var i = 0; f.bent != 0 && i < f.count; i += 1) { fl_free(load64(f.bent + 8 * i)); }
     fl_free(f.one);
     fl_free(f.other);
     fl_free(f.places);
     fl_free(f.firsts);
-    fl_free(f.bent);
     return fl_free(f);
 }
 
@@ -43,12 +37,9 @@ fn kiran_figure_new(m: *KiranModelFile, err: *KiranError): Result {
     if (f == 0) { return _kiran_fail_memory(err); }
     memset(f, 0, sizeof(KiranFigure));
     f.model = m;
-    f.count = m.piece_count;
     var bones = 0;
     f.firsts = fl_alloc(8 * m.skeleton_count + 8);
-    f.bent = fl_alloc(8 * m.piece_count + 8);
-    var right = f.firsts != 0 && f.bent != 0;
-    if (f.bent != 0) { memset(f.bent, 0, 8 * m.piece_count + 8); }
+    var right = f.firsts != 0;
     if (right == 1) {
         for (var i = 0; i < m.skeleton_count; i += 1) {
             store64(f.firsts + 8 * i, bones);
@@ -60,13 +51,6 @@ fn kiran_figure_new(m: *KiranModelFile, err: *KiranError): Result {
         f.one = fl_alloc(sizeof(SrJoint) * first + 8);
         f.other = fl_alloc(sizeof(SrJoint) * first + 8);
         right = f.places != 0 && f.one != 0 && f.other != 0;
-    }
-    for (var i = 0; i < m.piece_count && right == 1; i += 1) {
-        var p: *KiranPiece = kiran_model_piece(m, i);
-        if (p.skin < 0) { continue; }
-        var bent = fl_alloc(p.vertex_count * sizeof(SrVertex3D) + 8);
-        if (bent == 0) { right = 0; } else { memcpy(bent, p.vertices, p.vertex_count * sizeof(SrVertex3D)); }
-        store64(f.bent + 8 * i, bent);
     }
     if (right == 1) { right = kiran_figure_pose(f, _kiran_as<KiranAnimPlayback>(0)); }
     if (right == 1) { return Ok(f); }
@@ -152,30 +136,10 @@ fn kiran_figure_pose(f: *KiranFigure, b: *KiranAnimPlayback): i64 {
         var places = f.places + 64 * load64(f.firsts + 8 * s);
         var n = kiran_model_bones(m, s);
         if (n == 0) { continue; }
-        # UPSTREAM(L49) — what the bones hang on, a figure that was turned or made smaller as a whole, soorat leaves
-        # out. The bones that hang on nothing else get it before the others are worked out.
-        if (_kiran_figure_places(f, s, &who, places) == 0) { right = 0; }
+        # The bones as they are, with what they all hang on: a figure that was turned or made smaller as a whole.
+        if (SrSkeleton_compute_joint_matrices_above(&who, load64(m.above + 8 * s), places) != n) { right = 0; }
     }
     return right;
-}
-# The matrices of a skeleton's bones. Returns 1, or 0 without memory.
-fn _kiran_figure_places(f: *KiranFigure, s, who: *SrSkeleton, places): i64 {
-    var n = kiran_model_bones(f.model, s);
-    if (SrSkeleton_compute_joint_matrices(who, places) != n) { return 0; }
-    var above = load64(f.model.above + 8 * s);
-    for (var i = 0; i < n; i += 1) {
-        # Up to the bone that it all hangs on.
-        var top = i;
-        for (var k = 0; k < n && load64(who.joints + top * sizeof(SrJoint)) >= 0; k += 1) {
-            top = load64(who.joints + top * sizeof(SrJoint));
-        }
-        var place = load64(above + 8 * top);
-        if (place == 0) { continue; }
-        var made: f32[16];
-        _kiran_figure_times(_kiran_floats_of(place), _kiran_floats_of(places + 64 * i), &made);
-        memcpy(places + 64 * i, &made, 64);
-    }
-    return 1;
 }
 # 2^-25. A number here is the sum of some products in f64s, which is off by less than 2^-49 of the greatest that it
 # can be made of. Where it is less than this part of that, it may be another f32, and is worked out once more.
@@ -206,103 +170,59 @@ fn _kiran_figure_times(a: *f32, b: *f32, out: *f32): i64 {
     return 0;
 }
 
-# ── the shape ────────────────────
+# ── what is bent ────────────────────
 
-# The vertices of piece i as the pose bends them: SrVertex3Ds, as many as the piece has, which stay until the next
-# call; or 0 for a piece that no bone bends. Each place is what the matrices of its bones make of it, as much of each
-# as the file says, and so is the direction of its normal. Each number is within one step of an f32 of that, for the
-# matrices as they are.
-fn kiran_figure_bend(f: *KiranFigure, i): i64 {
-    var p: *KiranPiece = kiran_model_piece(f.model, i);
-    var bent = load64(f.bent + 8 * i);
-    if (p.skin < 0 || bent == 0) { return 0; }
-    var places = f.places + 64 * load64(f.firsts + 8 * p.skin);
-    # What a sum can at most be made of.
-    var reach: f64 = 1.0;
-    for (var c = 0; c < 3; c += 1) {
-        reach = f64_max(reach, f64_max(f64_abs(f32_to(p.low[c])), f64_abs(f32_to(p.high[c]))));
-    }
-    var most: f64 = 0.0;
-    for (var k = 0; k < kiran_model_bones(f.model, p.skin); k += 1) {
-        var m: *f32 = _kiran_floats_of(places + 64 * k);
-        for (var r = 0; r < 3; r += 1) {
-            var sum: f64 = f64_abs(f32_to(m[r])) + f64_abs(f32_to(m[4 + r])) + f64_abs(f32_to(m[8 + r]));
-            most = f64_max(most, sum * reach + f64_abs(f32_to(m[12 + r])));
-        }
-    }
-    var fine: f64 = most * _KIRAN_BEND_FINE;
-    for (var v = 0; v < p.vertex_count; v += 1) {
-        var from: *f32 = _kiran_floats_of(p.vertices + v * sizeof(SrVertex3D));
-        var to: *f32 = _kiran_floats_of(bent + v * sizeof(SrVertex3D));
-        var w: *f32 = _kiran_floats_of(p.weights + 16 * v);
-        var bones = p.joints + 8 * v;
-        var all: f64 = f32_to(w[0]) + f32_to(w[1]) + f32_to(w[2]) + f32_to(w[3]);
-        if ((all > 0.0) == false) { continue; }            # it hangs on nothing, and stays where it is
-        var a: f64[12];
-        for (var c = 0; c < 12; c += 1) { a[c] = 0.0; }
-        for (var b = 0; b < 4; b += 1) {
-            var much: f64 = f32_to(w[b]);
-            if (much == 0.0) { continue; }
-            var m: *f32 = _kiran_floats_of(places + 64 * load16(bones + 2 * b));
-            for (var c = 0; c < 4; c += 1) {
-                a[3 * c] = a[3 * c] + much * f32_to(m[4 * c]);
-                a[3 * c + 1] = a[3 * c + 1] + much * f32_to(m[4 * c + 1]);
-                a[3 * c + 2] = a[3 * c + 2] + much * f32_to(m[4 * c + 2]);
-            }
-        }
-        var x: f64 = f32_to(from[0]);
-        var y: f64 = f32_to(from[1]);
-        var z: f64 = f32_to(from[2]);
-        var u: f64 = f32_to(from[3]);
-        var n: f64 = f32_to(from[4]);
-        var o: f64 = f32_to(from[5]);
-        for (var c = 0; c < 3; c += 1) {
-            var place: f64 = a[c] * x + a[3 + c] * y + a[6 + c] * z + a[9 + c];
-            var way: f64 = a[c] * u + a[3 + c] * n + a[6 + c] * o;
-            if (all != 1.0) {
-                place = place / all;
-                way = way / all;
-            }
-            to[c] = f32_from(place);
-            to[3 + c] = f32_from(way);
-            if (f64_abs(place) < fine) { to[c] = _kiran_bend_once(places, bones, w, from, c, 1, place, all); }
-            if (f64_abs(way) < fine) { to[3 + c] = _kiran_bend_once(places, bones, w, from, c, 0, way, all); }
-        }
-    }
-    return bent;
-}
-# One of these numbers, along axis c, that is `x` by f64s: of the place when `at` is 1, and else of the normal. What
-# it is really made of says whether that is right, and if not it is worked out with 159 bits. `all` is how much all
-# bones together have of it.
+# The matrices of the bones that bend piece i, 16 f32s each, as many as kiran_model_bones says; or 0 for a piece that no
+# bone bends. They stay where they are, and the next pose changes them.
 #must_use
-fn _kiran_bend_once(places, bones, w: *f32, from: *f32, c, at, x: f64, all: f64): f32 {
-    var made: f64 = 0.0;
-    for (var b = 0; b < 4; b += 1) {
-        var m: *f32 = _kiran_floats_of(places + 64 * load16(bones + 2 * b));
-        var parts: f64 = 0.0;
-        for (var k = 0; k < 3; k += 1) {
-            parts = parts + f64_abs(f32_to(m[4 * k + c]) * f32_to(from[3 * (1 - at) + k]));
+fn kiran_figure_bones(f: *KiranFigure, i): i64 {
+    var p: *KiranPiece = kiran_model_piece(f.model, i);
+    if (p.skin < 0) { return 0; }
+    return f.places + 64 * load64(f.firsts + 8 * p.skin);
+}
+# Between which corners piece i lies in this pose, into `low` and `high`: at least, as each corner of it is somewhere
+# between where its bones would put it. Returns 1, or 0 for a piece that no bone bends, or that is nowhere that can be
+# said.
+fn kiran_figure_box(f: *KiranFigure, i, low: *f32, high: *f32): i64 {
+    var bones = kiran_figure_bones(f, i);
+    if (bones == 0) { return 0; }
+    var p: *KiranPiece = kiran_model_piece(f.model, i);
+    var most = kiran_model_bones(f.model, p.skin);
+    var many = 0;
+    for (var k = 0; k <= most; k += 1) {
+        var box: *f32 = _kiran_floats_of(p.reaches + 24 * k);
+        if (box[0] > box[3]) { continue; }
+        var there: f32[6];
+        memcpy(&there, box, 24);
+        if (k < most) {
+            var end: *f32 = _kiran_floats_of(p.reaches + 24 * k + 12);
+            if (_kiran_figure_around(_kiran_floats_of(bones + 64 * k), box, end, &there) == 0) { return 0; }
         }
-        if (at == 1) { parts = parts + f64_abs(f32_to(m[12 + c])); }
-        made = made + parts * f32_to(w[b]);
-    }
-    if (made == 0.0 || f64_abs(x) * all >= made * _KIRAN_BEND_FINE) { return f32_from(x); }
-    var sum: KiranWide;
-    var whole: KiranWide;
-    _kiran_wide_set(&sum, 0.0);
-    _kiran_wide_set(&whole, 0.0);
-    for (var b = 0; b < 4; b += 1) {
-        var m: *f32 = _kiran_floats_of(places + 64 * load16(bones + 2 * b));
-        var part: KiranWide;
-        _kiran_wide_set(&part, f32_to(w[b]));
-        _kiran_wide_add(&whole, &whole, &part);
-        for (var k = 0; k < 3 + at; k += 1) {
-            var y: f64 = 1.0;
-            if (k < 3) { y = f32_to(from[3 * (1 - at) + k]); }
-            _kiran_wide_product_of(&part, f32_to(w[b]) * f32_to(m[4 * k + c]), y);
-            _kiran_wide_add(&sum, &sum, &part);
+        for (var c = 0; c < 3; c += 1) {
+            if (many == 0 || there[c] < low[c]) { low[c] = there[c]; }
+            if (many == 0 || there[3 + c] > high[c]) { high[c] = there[3 + c]; }
         }
+        many = many + 1;
     }
-    _kiran_wide_div(&sum, &sum, &whole);
-    return _kiran_wide_f32(&sum);
+    return many > 0;
+}
+# The box around what lies between `low` and `high` and is put somewhere by the matrix t: its smallest corner in the
+# six f32s at `out`, and then its largest. Returns 1, or 0 when it is nowhere that can be said.
+fn _kiran_figure_around(t: *f32, low: *f32, high: *f32, out: *f32): i64 {
+    var all: f64 = 0.0;
+    for (var r = 0; r < 3; r += 1) {
+        var middle: f64 = f32_to(t[12 + r]);
+        var half: f64 = 0.0;
+        for (var c = 0; c < 3; c += 1) {
+            var x: f64 = f32_to(t[4 * c + r]);
+            middle = middle + x * (f32_to(low[c]) + f32_to(high[c])) * 0.5;
+            half = half + f64_abs(x) * (f32_to(high[c]) - f32_to(low[c])) * 0.5;
+        }
+        # A little more, for what is rounded.
+        half = half + (f64_abs(middle) + half) * 0.000001;
+        out[r] = f32_from(middle - half);
+        out[3 + r] = f32_from(middle + half);
+        all = all + middle + half;
+    }
+    return f64_is_finite(all);
 }
