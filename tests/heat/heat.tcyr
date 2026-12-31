@@ -39,7 +39,7 @@ fn test_materials() {
     test_group("of what");
     var b: KiranThermalBody;
     var right = 1;
-    for (var i = 0; i < _KIRAN_HEAT_MATERIALS; i += 1) {
+    for (var i = 0; i < US_MATERIAL_COUNT; i += 1) {
         right = right & (kiran_thermal_of(&b, i, 293.15, 2.0) == 1 && b.of == i && b.specific_heat > 0.0
           && b.conductivity > 0.0 && b.area > 0.0 && b.mass == 2.0);
         # Whatever has a point has the heat for it, but for glass, which gets soft.
@@ -52,6 +52,16 @@ fn test_materials() {
     }
     assert(right == 1, "ten materials");
     assert(kiran_thermal_of(&b, 10, 293.15, 2.0) == 0 && kiran_thermal_of(&b, -1, 293.15, 2.0) == 0, "and no more");
+    # What water has in each phase is written down in dynamics.cyr, which goes without ushma.
+    for (var k = 0; k < 3; k += 1) {
+        var m: UsMaterial;
+        if (k == 0) { us_material_ice(&m); }
+        if (k == 1) { var t, v = us_material_preset(US_MATERIAL_WATER, &m); }
+        if (k == 2) { us_material_steam(&m); }
+        kiran_thermal_of(&b, US_MATERIAL_WATER, 200.0 + 120.0 * f64_from(k), 1.0);
+        right = right & (b.phase == k) & (b.specific_heat == m.specific_heat) & (b.conductivity == m.conductivity);
+    }
+    assert(right == 1 && KIRAN_SOLID == 0 && KIRAN_GAS == 2, "ice, water and steam as ushma has them");
     kiran_thermal_of(&b, US_MATERIAL_IRON, 263.15, 0.0);
     assert(b.area == 0.0, "nothing has no sides");
     kiran_thermal_of(&b, US_MATERIAL_WATER, 263.15, 1.0);

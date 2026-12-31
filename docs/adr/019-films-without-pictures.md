@@ -39,4 +39,4 @@ kiran_set(world, screen, &intro, &err)?;
 - **Negative** — A film whose sound has 44,100 frames a second costs 1.7 ms for a block, and 7 once for the one in which it begins or is put elsewhere: dhvani works out its filter then, and its weights anew for each frame. It is filed there. An engine and films that have the same rate, such as 48,000, don't need it.
 - **Negative** — A film with Opus or MP3 for its sound, or with none, goes on in silence. A `.webm` can't be played at all.
 - **Negative** — A film that is sent in fragments (as for streaming) isn't read.
-- **Negative** — kiran uses private names of shravan for this. Each version of shravan has to be looked at for them ([plan](../development/kiran-port-plan.md), §9, L47).
+- **Neutral** — Packets are shravan's to decode since 2.12.8. Until then kiran did it with private names of it.

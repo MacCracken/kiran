@@ -54,6 +54,8 @@ fn turns(i, spin: f64): i64 {
     all[at] = spin;
     return at;
 }
+# Which of the materials that is.
+const CONCRETE = 6;
 # A floor of concrete, as the first entity of a level.
 const FLOOR = "[[entities]]\nname = \"Floor\"\nposition = [0, -1, 0]\nbreaks = { of = \"concrete\" }\n"
     + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [50, 1, 50] } }\n";
@@ -77,8 +79,12 @@ fn test_materials() {
     }
     assert(right == 1, "thirteen materials");
     assert(kiran_material_of(&m, 13) == 0 && kiran_material_of(&m, -1) == 0, "and no more");
-    kiran_material_of(&m, _KIRAN_BREAKS_CONCRETE);
+    kiran_material_of(&m, CONCRETE);
     assert(m.strength == 30000000.0, "concrete is pressed by a blow, and holds more than when it is pulled");
+    kiran_material_of(&m, 10);
+    assert(m.strength == 960000000.0, "and so does cast iron");
+    kiran_material_of(&m, 7);
+    assert(m.strength == 51300000.0, "wood holds less");
 }
 
 # A ball of a material of the bundle, of this radius.
@@ -196,7 +202,7 @@ fn test_steps() {
     assert(with_floor("position = [0, 3, 0]\nbreaks = { of = \"glass\", strength = 20 }\n"
         + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n") == 1,
       "a glass over a floor");
-    assert(of(1).strength == 20000000.0 && of(0).of == _KIRAN_BREAKS_CONCRETE, "of what they are");
+    assert(of(1).strength == 20000000.0 && of(0).of == CONCRETE, "of what they are");
     assert(steps(30) == 1 && of(1).fatigue_damage == 0.0, "falls");
     assert(steps(60) == 1 && kiran_material_is_failed(of(1)) == 1, "and breaks");
     assert(kiran_drain<KiranBroken>(events) == 1, "which is told once");

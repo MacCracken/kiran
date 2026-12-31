@@ -129,15 +129,17 @@ fn _kiran_made_impact(v: *KiranVoice, rate: f64): i64 {
     return 1;
 }
 
-# Makes what makes a machine's sound, or what is no address.
+# Makes what makes a machine's sound, in the memory of the voice, or what is no address.
 fn _kiran_made_machine(v: *KiranVoice, rate: f64): i64 {
+    var al = v.arena;
+    if (al == 0) { return 0; }
     match v.kind {
-        KIRAN_SOUND_ENGINE => { return ghurni_engine_new(v.of, 4, rate); }
-        KIRAN_SOUND_MOTOR => { return ghurni_motor_new(v.of, 4, rate); }
-        KIRAN_SOUND_GEAR => { return ghurni_gear_new(24, v.of, rate); }
-        KIRAN_SOUND_TURBINE => { return ghurni_turbine_new(12, 0.0, rate); }
-        KIRAN_SOUND_CHAIN => { return ghurni_chain_drive_new(110, 16, rate); }
-        KIRAN_SOUND_BELT => { return ghurni_belt_drive_new(120.0, 0.5, rate); }
+        KIRAN_SOUND_ENGINE => { return ghurni_engine_new_a(al, v.of, 4, rate); }
+        KIRAN_SOUND_MOTOR => { return ghurni_motor_new_a(al, v.of, 4, rate); }
+        KIRAN_SOUND_GEAR => { return ghurni_gear_new_a(al, 24, v.of, rate); }
+        KIRAN_SOUND_TURBINE => { return ghurni_turbine_new_a(al, 12, 0.0, rate); }
+        KIRAN_SOUND_CHAIN => { return ghurni_chain_drive_new_a(al, 110, 16, rate); }
+        KIRAN_SOUND_BELT => { return ghurni_belt_drive_new_a(al, 120.0, 0.5, rate); }
         _ => { }
     }
     return 0;
@@ -176,16 +178,20 @@ fn _kiran_made_play(a: *KiranAudio, v: *KiranVoice): i64 {
 # Gives a new voice what makes its sound, in memory of its own. Returns 1, or 0 when it can't be made or without
 # memory.
 fn _kiran_made_begin(a: *KiranAudio, v: *KiranVoice): i64 {
-    v.arena = _kiran_heap_open();
     var rate: f64 = f64_from(a.sample_rate);
     var s = 0;
-    if (v.key >> 40 == _KIRAN_VOICE_MECHANICAL) { s = _kiran_made_machine(v, rate); }
-    elif (v.kind == KIRAN_SOUND_IMPACT) {
-        s = _kiran_made_impact(v, rate);
+    if (v.key >> 40 == _KIRAN_VOICE_MECHANICAL) {
+        v.arena = arena_allocator_growable(65536);
+        s = _kiran_made_machine(v, rate);
     } else {
-        s = _kiran_made_environment(v, rate);
+        v.arena = _kiran_heap_open();
+        if (v.kind == KIRAN_SOUND_IMPACT) {
+            s = _kiran_made_impact(v, rate);
+        } else {
+            s = _kiran_made_environment(v, rate);
+        }
+        _kiran_heap_close(v.arena);
     }
-    _kiran_heap_close(v.arena);
     if (s <= 0) { return 0; }
     if (v.data == 0) { v.synth = s; }
     return 1;

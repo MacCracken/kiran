@@ -23,7 +23,7 @@ Each is a bundle of its own, behind `kiran-dynamics` with the components, and it
 
 - **One temperature for all of a thing.** That is right for what is small or conducts well. Heat between two goes through half of each, by one of six sides.
 - **Each exchange is exact in time**: e^-x of a difference is left, and where something begins to melt, or is done with it, the time is divided there. So a minute at once gives what 3,600 frames give, as long as nothing glows, and nothing gets hotter than what warms it. A game may let heat flow once in a second.
-- **Melting takes heat at one temperature**, and `share` says how much has melted by then. The heats of melting and boiling come from the CRC Handbook, as ushma has them for water only.
+- **Melting takes heat at one temperature**, and `share` says how much has melted by then. The heats of melting and boiling are ushma's, since 2.1.1 from the NIST-JANAF tables. Until then kiran had them from the CRC Handbook, which differ by up to 3 %.
 - **Air has a temperature and no other properties.** 10 W/(m²·K) for still air, 0.9 for how strongly things glow, both to be changed.
 
 ### Blows
@@ -31,6 +31,7 @@ Each is a bundle of its own, behind `kiran-dynamics` with the components, and it
 - **Hertz's theory**, as dravya has it: everything counts as a ball of its size where it is hit. What counts for breaking is the stress in the middle, by Boussinesq's formula. A first version went by the stress wave in a bar, which doesn't know of sizes: a glass marble then broke the floor that it fell on.
 - **In kiran's own triple precision.** dravya's functions work with numbers of any length, and take 100 µs each. The suite holds both against each other.
 - **A thing is as heavy as its material and its size make it**, for a blow. Physics goes on with the mass that the body has.
+- **A blow presses**, so what breaks a thing is what it holds under pressure, by dravya: 30 MPa for concrete, 51 for oak along its grain, 960 for cast iron, and for all else its tensile strength.
 - **Damage by Basquin and Miner**: half the strength does 1/1,024 of what breaks it. The slope is a whole number, 10 by default, as in standards for steel and stone. Less than a tenth of the strength does nothing.
 - **The speed is the one right before the step**, where the two touch and straight across the surface there, as impetus knows both. So the head of a swung hammer counts, and what slides along a wall doesn't break it.
 

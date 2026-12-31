@@ -22,6 +22,8 @@ var srv_raw: Str = 0;                                      # what is sent in the
 var srv_keeps = 0;                                         # 1 for a daimon that lets nobody go
 var srv_next = 1;                                          # daimon's next number
 var srv_names: i64[64];                                    # who has which: C strings, or 0
+var srv_ends = 0;                                          # 1 when it is to stop
+var srv_threads = 0;                                       # who listens, and all who still answer somebody
 
 # Waits until so many bytes are there, or the end. Returns how many.
 fn _srv_read(fd, p, have, want): i64 {
@@ -156,9 +158,16 @@ fn _srv_daimon(fd, line, body, n): i64 {
 }
 # One connection.
 fn _srv_talk(fd): i64 {
+    _srv_hear(fd);
+    sock_shutdown(fd, 2);
+    sock_close(fd);
+    return atomic_fetch_add(&srv_threads, -1);
+}
+# What is said on it.
+fn _srv_hear(fd): i64 {
     var room = 200000;
     var p = fl_alloc(room);
-    if (p == 0) { return sock_close(fd); }                 # a fuzzer takes memory away from all
+    if (p == 0) { return 0; }                              # a fuzzer takes memory away from all
     var got = 0;
     var from = _srv_headers(fd, p, room, &got);
     if (from > 0) {
@@ -179,18 +188,36 @@ fn _srv_talk(fd): i64 {
               size); } else { _srv_chat(fd, p + from, size); }
         atomic_fetch_add(&srv_open, -1);
     }
-    fl_free(p);
-    sock_shutdown(fd, 2);
-    return sock_close(fd);
+    return fl_free(p);
 }
-# Listens for good.
+# Listens until srv_stop.
 fn _srv_life(arg): i64 {
     while (1 == 1) {
         var t, fd = sock_accept(srv_fd);
-        if (t == Err) { return 0; }
-        if (thread_create_detached(&_srv_talk, fd) == 0) { sock_close(fd); }
+        if (t == Err) { break; }
+        if (atomic_load(&srv_ends) == 1) {
+            sock_close(fd);
+            break;
+        }
+        atomic_fetch_add(&srv_threads, 1);
+        if (thread_create_detached(&_srv_talk, fd) == 0) {
+            atomic_fetch_add(&srv_threads, -1);
+            sock_close(fd);
+        }
     }
-    return 0;
+    return atomic_fetch_add(&srv_threads, -1);
+}
+# Lets it stop, and waits until everybody has their answer: those too who have asked and not waited for it. Returns 1,
+# or 0 when somebody still isn't done after ten seconds.
+fn srv_stop(): i64 {
+    atomic_store(&srv_ends, 1);
+    var t, fd = tcp_socket();
+    if (t == Ok) {
+        var ok, v = sock_connect(fd, INADDR_LOOPBACK(), srv_port);           # which wakes who listens
+        sock_close(fd);
+    }
+    for (var i = 0; i < 2000 && atomic_load(&srv_threads) > 0; i += 1) { sleep_ms(5); }
+    return atomic_load(&srv_threads) == 0;
 }
 # Begins to listen, at a port that nobody has. Returns 1, or 0.
 fn srv_start(): i64 {
@@ -206,6 +233,7 @@ fn srv_start(): i64 {
     var ok, v = sock_listen(fd, 16);
     if (ok == Err) { return 0; }
     srv_fd = fd;
+    srv_threads = 1;
     return thread_create_detached(&_srv_life, 0);
 }
 # Its address, with something behind it.

@@ -33,7 +33,7 @@ Where a sound is in its file is added up without any error ([ADR 008](008-exact-
 
 ### Memory
 
-dhvani, garjan, ghurni and shravan only know `alloc()`, which gives nothing back. Each sound that is made, and each file while it is read, gets memory of its own for that, which is given back when it ends (L33).
+dhvani and garjan only know `alloc()`, which gives nothing back. Each sound that is made gets memory of its own for that, which is given back when it ends (L33). shravan and ghurni take the memory that they are given, since 2.12.8 and 2.8.2.
 
 ## Consequences
 
@@ -41,13 +41,13 @@ dhvani, garjan, ghurni and shravan only know `alloc()`, which gives nothing back
 - **Positive** — 32 sounds in the world take 0.9 ms for a block that lasts 21, on one core, and rain 0.14 ms.
 - **Negative** — A sound is read whole and stays in memory: a minute in stereo takes 23 MB at 48,000 frames a second. Long music is better handed in by the game in pieces until sounds can be read while they play.
 - **Negative** — A sound is read when it is first heard, and that frame waits for it. `kiran_audio_load` reads it before.
-- **Negative** — An `.ogg` file is read when it has Opus in it, and not with Vorbis, which is more common (L37). WAV, FLAC, AIFF, MP3, AAC and M4A files are read on every target.
+- **Negative** — An `.ogg` file is read when it has Opus in it, and not with Vorbis, which is more common (L37): then the error says so. WAV, FLAC, AIFF, MP3, AAC and M4A files are read on every target.
 - **Negative** — A sound with more than two channels becomes their mean.
 - **Negative** — In front and behind sound the same, and so do above and below: two loudspeakers can't tell them apart. Walls, rooms and doors are in [ADR 017](017-rooms-that-are-heard.md).
 - **Negative** — Weather and machines take 16,000 frames in a second or more. `kiran_audio_make_sounds` says so.
 - **Negative** — For now a game with sound is built without `dce = true` on x86_64, or cyrius refuses it (L34). It is up to 5 MB larger then.
 - **Negative** — What a sound that is made needs is lost memory once the game has started a thread, and 96 bytes each time in any case (L33).
-- **Neutral** — Made sounds are not the same to the last bit on ARM as elsewhere: 5 of 47 differ in the last digit of an f64 (L35). Those from files are.
+- **Positive** — A sound is the same to the last bit on every target, whether it is made or comes from a file (since garjan 2.9.1; before, 5 of 47 differed on ARM in the last digit of an f64).
 
 ## Alternatives considered
 

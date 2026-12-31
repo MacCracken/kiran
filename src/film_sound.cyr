@@ -3,9 +3,6 @@
 # Of an MP4 or a QuickTime file only the table is read, and then each packet of sound as it is needed: the pictures
 # between them stay where they are. The sound of a film is AAC or ALAC. One with another kind, or with none, is
 # silent.
-#
-# UPSTREAM(L47) — shravan only decodes a track of a film whole, which takes some 8 ms and 0.8 MB for each second of
-# it. Packet by packet is done here with what it does that with itself, and so with private names of it.
 
 # How many bytes the table of a film can have: that of a film of two hours has some 5 MB.
 const KIRAN_FILM_TABLE_MOST = 67108864;
@@ -16,23 +13,19 @@ const _KIRAN_FILM_PACKET_MOST = 1048576;
 # How many frames a second its sound has at least. With one of them a packet would be some hours long.
 const _KIRAN_FILM_RATE_LEAST = 4000;
 
-# How many pieces of its track a film can be put together from.
-const _KIRAN_FILM_PARTS = 64;
-
 # A film that is open: `file` is its descriptor, and `arena` has what shravan makes of its table. It has `total`
 # frames at `rate` frames a second, in `channels` channels.
 #
-# Its sound has `packets` packets of `long` frames, at `offsets` with `sizes`, the largest with `largest` bytes. It
-# begins at frame `late` of the film, and is what the `many` pieces in `parts` are of the packets' frames, each with
-# where it begins and how long it is: what an encoder has put in front of it isn't heard. It ends at frame `sound`.
+# Its sound has `packets` packets of `long` frames, at `offsets` with `sizes`, the largest with `largest` bytes, which
+# `reads` makes sound of, one after the other; `over` is 1 where each goes over into the next. It begins at frame `late`
+# of the film, and is what the `many` pieces in `parts` are of the packets' frames, each with where it begins and how
+# long it is: what an encoder has put in front of it isn't heard. It ends at frame `sound`.
 #
-# For AAC `layout` says which channel is where, `index` which rate it is, and `states` has the half of each channel
-# that goes over into the next packet, in `size` bytes. For ALAC these are its cookie, read, and a place to work in.
-# `out` has the frames of packet number `have`, or of none for -2, `last` those of the one before, and `got` says how
-# many there are, 0 for a packet that is broken. `mute` is 1 for a film that has some sound which can't be read.
+# `reads` has the frames of packet number `have`, or of none for -2, and `got` says how many there are, 0 for a packet
+# that is broken. `mute` is 1 for a film that has some sound which can't be read.
 struct KiranFilmFile {
-    file; arena; total; rate; channels; codec; packets; long; offsets; sizes; largest; late; many; parts; sound; layout;
-    index; states; size; scratch; found; seen; reader; bytes; out; last; have; got; mute;
+    file; arena; total; rate; channels; packets; long; offsets; sizes; largest; reads; over; late; many; parts; sound;
+    bytes; have; got; mute;
 }
 # An address as one.
 #inline
@@ -63,11 +56,6 @@ fn _kiran_film_bytes(fd, at, p, n): i64 {
 # The number in four bytes, the first one the largest.
 #must_use
 fn _kiran_film_u32(p): i64 { return load8(p) << 24 | load8(p + 1) << 16 | load8(p + 2) << 8 | load8(p + 3); }
-# And the other way round. Returns where it goes on.
-fn _kiran_film_put(p, x): i64 {
-    for (var i = 0; i < 4; i += 1) { store8(p + i, x >> (24 - 8 * i) & 0xFF); }
-    return p + 4;
-}
 
 # Finds the table of a film, the box "moov", among those that the file is made of: where what is in it begins goes to
 # `at`, and how many bytes that has to `n`. Returns 1, or 0 for a file that is broken.
@@ -98,37 +86,25 @@ fn _kiran_film_find(fd, size, at: *i64, n: *i64): i64 {
     return 0;
 }
 
-# Reads the table, and puts it into a frame of its own: a file of the same size in which there is nothing else, so
-# that shravan can look at it as if the whole film were there. Returns it for fl_free, 0 for a table that is broken or
-# too large, or -1 without memory.
-fn _kiran_film_table(fd, size, at, n): i64 {
-    if (n > KIRAN_FILM_TABLE_MOST) { return 0; }
-    var image = fl_alloc(n + 32);
-    if (image == 0) { return -1; }
-    var p = _kiran_film_put(_kiran_film_put(image, 8), MP4_FTYP);
-    p = _kiran_film_put(_kiran_film_put(p, n + 8), MP4_MOOV);
-    if (_kiran_film_bytes(fd, at, p, n) == 0) {
-        fl_free(image);
-        return 0;
-    }
-    var rest = size - n - 16;
-    if (rest < 16) { rest = 16; }
-    p = _kiran_film_put(_kiran_film_put(p + n, 1), MP4_MDAT);
-    p = _kiran_film_put(_kiran_film_put(p, rest >> 32), rest & 0xFFFFFFFF);
-    return image;
+# Reads the table. Returns it for fl_free, 0 for one that is broken or too large, or -1 without memory.
+fn _kiran_film_table(fd, at, n): i64 {
+    if (n < 1 || n > KIRAN_FILM_TABLE_MOST) { return 0; }
+    var table = fl_alloc(n);
+    if (table == 0) { return -1; }
+    if (_kiran_film_bytes(fd, at, table, n) == 1) { return table; }
+    fl_free(table);
+    return 0;
 }
 
 # How long the film says that it is: `over` in units of which there are `each` in a second. `over` is 0 when it
 # doesn't.
-fn _kiran_film_length(image, size, over: *i64, each: *i64): i64 {
+fn _kiran_film_length(table, size, over: *i64, each: *i64): i64 {
     var end: i64[1];
     over[0] = 0;
     each[0] = 1;
-    var moov = mp4_find(image, 0, size, MP4_MOOV, &end);
-    if (moov < 0) { return 0; }
-    var at = mp4_find(image, moov, end[0], MP4_MVHD, &end);
+    var at = mp4_find(table, 0, size, MP4_MVHD, &end);
     if (at < 0) { return 0; }
-    var p = image + at;
+    var p = table + at;
     var n = end[0] - at;
     var units = 0;
     var all = 0;
@@ -152,110 +128,36 @@ fn _kiran_film_length(image, size, over: *i64, each: *i64): i64 {
 #must_use
 fn _kiran_film_frames(over, each, rate): i64 { return over / each * rate + (over % each * rate + each / 2) / each; }
 
-# How many frames later than the film its sound begins: as long as the empty pieces last that it begins with.
-#must_use
-fn _kiran_film_late(image, tk, rate): i64 {
-    var at = load64(tk + MP4_TK_ELST);
-    var end = load64(tk + MP4_TK_ELST_END);
-    var each = load64(tk + MP4_TK_MOVIE_TS);
-    if (at < 0 || at + 8 > end || each <= 0) { return 0; }
-    var wide = load8(image + at) == 1;
-    var step = 12;
-    if (wide == 1) { step = 20; }
-    var over = 0;
-    var p = at + 8;
-    for (var i = 0; i < _kiran_film_u32(image + at + 4) && p + step <= end; i += 1) {
-        var some = _kiran_film_u32(image + p);
-        var from = _kiran_film_u32(image + p + 4);
-        if (wide == 1) {
-            some = some << 32 | from;
-            from = _kiran_film_u32(image + p + 8) & _kiran_film_u32(image + p + 12);
-        }
-        if (from != 0xFFFFFFFF) { break; }                 # -1: nothing of the track
-        if (some < 0 || (over + some) / each >= 1000000) { return 0; }
-        over = over + some;
-        p = p + step;
-    }
-    return _kiran_film_frames(over, each, rate);
-}
-
-# Finds the sound of a film: the track that ffmpeg would take. Returns 1, or 0 when it has none that can be read.
-fn _kiran_film_track(f: *KiranFilmFile, image, size): i64 {
-    # A film's table takes 16 bytes for a packet, however long it is.
-    var most = _shravan_max_samples;
-    _shravan_max_samples = 1 << 40;
-    var dx = mp4_demux(image, size);
-    _shravan_max_samples = most;
-    if (is_err(dx) == 1) { return 0; }
+# Finds the sound of a film of `size` bytes in its table, of `n` bytes: the track that ffmpeg would take. Returns 1, 0
+# when it has none that can be read, or -1 without memory.
+fn _kiran_film_track(f: *KiranFilmFile, table, n, size): i64 {
+    var al = f.arena;
+    var dx = mp4_moov_demux_a(al, table, n, size, -1);
+    if (dx < 0) { return 0; }
     f.packets = load64(dx + MP4_DX_COUNT);
     f.offsets = load64(dx + MP4_DX_OFFSETS);
     f.sizes = load64(dx + MP4_DX_SIZES);
-    f.channels = load64(dx + MP4_DX_CHANNELS);
-    f.rate = load64(dx + MP4_DX_RATE);
-    f.codec = load64(dx + MP4_DX_CODEC);
-    f.long = AAC_FRAME_SIZE;
-    if (f.codec == MP4_CODEC_ALAC) { f.long = _kiran_film_u32(load64(dx + MP4_DX_COOKIE)); }
-    if (f.packets < 1 || f.rate < _KIRAN_FILM_RATE_LEAST || f.rate > 768000) { return 0; }
-    if (f.long < 1 || f.long > ALAC_MAX_FRAME) { return 0; }
+    if (f.packets < 1) { return 0; }
     for (var i = 0; i < f.packets; i += 1) {
-        var n = load64(f.sizes + 8 * i);
-        if (n > f.largest && n <= _KIRAN_FILM_PACKET_MOST) { f.largest = n; }
+        var some = load64(f.sizes + 8 * i);
+        if (some > f.largest && some <= _KIRAN_FILM_PACKET_MOST) { f.largest = some; }
     }
     f.bytes = fl_alloc(f.largest + 8);
-    f.parts = alloc(16 * _KIRAN_FILM_PARTS);
+    f.parts = alloc_via(al, 16 * MP4_MAX_RANGES);
     if (f.bytes == 0 || f.parts == 0) { return -1; }
-    var tk = load64(dx + MP4_DX_TRACK);
-    f.many = _mp4_gapless_ranges(image, tk, f.codec, f.rate, f.packets * f.long, f.parts, _KIRAN_FILM_PARTS);
-    f.late = _kiran_film_late(image, tk, f.rate);
+    # The first packet can say how its channels are laid out.
+    f.reads = mp4_packets_new_a(al, dx, f.bytes, _kiran_film_fetch(f, 0));
+    if (f.reads < 0) { return 0; }
+    f.over = load64(dx + MP4_DX_CODEC) == MP4_CODEC_AAC;
+    f.channels = mp4_packets_channels(f.reads);
+    f.rate = mp4_packets_rate(f.reads);
+    f.long = mp4_packets_frame(f.reads);
+    if (f.channels < 1 || f.channels > 32 || f.rate < _KIRAN_FILM_RATE_LEAST || f.rate > 768000) { return 0; }
+    f.many = mp4_heard_ranges(dx, f.parts, MP4_MAX_RANGES);
+    f.late = mp4_track_delay(dx);
     f.sound = f.late;
     for (var i = 0; i < f.many; i += 1) { f.sound = f.sound + load64(f.parts + 16 * i + 8); }
-    if (f.sound == f.late) { return 0; }
-    if (f.codec == MP4_CODEC_ALAC) { return _kiran_film_alac(f, load64(dx + MP4_DX_COOKIE)); }
-    return _kiran_film_aac(f, load64(dx + MP4_DX_LAYOUT));
-}
-# Gets ready what AAC needs. Returns 1, 0 when it is of a kind that can't be read, or -1 without memory.
-fn _kiran_film_aac(f: *KiranFilmFile, layout): i64 {
-    aac_init();
-    if (_aac_swb_offset == 0) { _aac_init_swb(); }
-    f.index = _aac_sr_index_exact(f.rate);
-    if (f.index < 0 || f.channels < 1) { return 0; }
-    # The first packet can say how its channels are laid out, and has the last word on whether there are one or two.
-    var n = _kiran_film_fetch(f, 0);
-    if (layout == 0 && n > 0) { layout = _aac_block_pce(f.bytes, n); }
-    if (layout == 0 && f.channels <= 2) { layout = _aac_layout_config(f.channels); }
-    if (layout == 0) { return 0; }
-    var at: i64[1];
-    var long: i64[1];
-    at[0] = 0;
-    long[0] = n;
-    layout = _aac_layout_settle(layout, f.bytes, &at, &long, n > 0);
-    f.layout = layout;
-    f.channels = load64(layout + _AAC_L_CH);
-    if (f.channels < 1 || f.channels > 32) { return 0; }
-    var parts = load64(layout + _AAC_L_N);
-    f.size = parts * _AAC_ST_SIZE + 8;
-    f.states = alloc(f.size);
-    f.scratch = alloc(16 * AAC_FRAME_SIZE);
-    f.found = alloc(64);
-    f.seen = alloc(8 * parts + 8);
-    f.out = alloc(8 * AAC_FRAME_SIZE * f.channels);
-    f.last = alloc(8 * AAC_FRAME_SIZE * f.channels);
-    if (f.states == 0 || f.scratch == 0 || f.found == 0 || f.seen == 0 || f.out == 0 || f.last == 0) { return -1; }
-    return 1;
-}
-# Gets ready what ALAC needs. Returns as _kiran_film_aac.
-fn _kiran_film_alac(f: *KiranFilmFile, cookie): i64 {
-    f.layout = alac_parse_config(cookie, 24);
-    if (is_err(f.layout) == 1) { return 0; }
-    f.channels = alac_config_get(f.layout, 5);
-    if (f.channels < 1 || f.channels > 8) { return 0; }
-    f.states = _alac_state_new(f.layout);
-    if (is_err(f.states) == 1) { return -1; }
-    f.scratch = _vec_new_cap(f.long * f.channels);
-    f.reader = bitreader_new(f.bytes, 0);
-    if (is_err(f.scratch) == 1 || f.reader == 0) { return -1; }
-    f.out = dh_vec_data(f.scratch);
-    return 1;
+    return f.sound > f.late;
 }
 
 # Works out all of an open film that its table says. Returns 1, 0 for a film that is broken, or -1 without memory.
@@ -264,25 +166,27 @@ fn _kiran_film_read(f: *KiranFilmFile): i64 {
     var at: i64[1];
     var n: i64[1];
     if (_kiran_film_find(f.file, size, &at, &n) == 0) { return 0; }
-    var image = _kiran_film_table(f.file, size, at[0], n[0]);
-    if (image < 1) { return image; }
-    if (size < n[0] + 32) { size = n[0] + 32; }
-    f.arena = _kiran_heap_open();
+    var table = _kiran_film_table(f.file, at[0], n[0]);
+    if (table < 1) { return table; }
+    f.arena = arena_allocator_growable(65536);
+    if (f.arena == 0) {
+        fl_free(table);
+        return -1;
+    }
     var over: i64[1];
     var each: i64[1];
-    _kiran_film_length(image, size, &over, &each);
-    var some = _kiran_film_track(f, image, size);
+    _kiran_film_length(table, n[0], &over, &each);
+    var some = _kiran_film_track(f, table, n[0], size);
     if (some == 0) {
         # Nobody hears it. Its time is counted in frames all the same.
-        f.mute = mp4_track_count(image, size) > 0;
+        f.mute = mp4_moov_track_count_a(f.arena, table, n[0]) > 0;
         f.packets = 0;
         f.sound = 0;
         f.channels = 1;
         f.rate = 48000;
         some = 1;
     }
-    _kiran_heap_close(f.arena);
-    fl_free(image);
+    fl_free(table);
     # It is as long as it says, or as its sound if that is longer.
     f.total = _kiran_film_frames(over[0], each[0], f.rate);
     if (f.total < f.sound) { f.total = f.sound; }
@@ -328,55 +232,13 @@ fn _kiran_film_fetch(f: *KiranFilmFile, k): i64 {
     return n;
 }
 
-# From where on the noise in packet number k is drawn: for each packet from another place, by SplitMix64 (Steele, Lea
-# and Flood, 2014).
-#must_use
-fn _kiran_film_noise(k): i64 {
-    var x = (k + 1) * 0x9E3779B97F4A7C15;
-    x = (x ^ x >> 30) * 0xBF58476D1CE4E5B9;
-    x = (x ^ x >> 27) * 0x94D049BB133111EB;
-    return x ^ x >> 31;
-}
-
-# Makes the frames of packet number k, which has to be the one behind that which was made last, or the first after a
-# leap. `got` is how many there are then.
+# Makes the frames of packet number k, which has to be the one that comes next for `reads`. `got` is how many there are
+# then.
 fn _kiran_film_packet(f: *KiranFilmFile, k): i64 {
-    var n = _kiran_film_fetch(f, k);
     f.have = k;
-    f.got = 0;
-    if (f.codec == MP4_CODEC_ALAC) {
-        vec_truncate(f.scratch, 0);
-        store64(f.reader, f.bytes);
-        store64(f.reader + 8, 0);
-        store64(f.reader + 16, 0);
-        store64(f.reader + 24, n);
-        var some = _alac_decode_frame(f.reader, f.layout, f.states, f.scratch);
-        if (n > 0 && some > 0) { f.got = some; }
-        return f.got;
-    }
-    var before = f.out;
-    f.out = f.last;
-    f.last = before;
-    # Where an encoder has only written how loud some noise is, the noise is made up. It is the same for a packet each
-    # time: shravan's own depends on all that it has read before.
-    var noise = _aac_pns_state;
-    _aac_pns_state = _kiran_film_noise(k);
-    _aac_select_swb(f.index);
-    _aac_frame_begin();
-    var right = 0;
-    if (n > 0) {
-        right = _aac_decode_block(f.bytes, n, f.layout, f.states, f.out, f.last, f.scratch, f.found, f.seen);
-    }
-    _aac_frame_end();
-    _aac_pns_state = noise;
-    if (right > 0) {
-        f.got = AAC_FRAME_SIZE;
-        return f.got;
-    }
-    # The next one goes on from the last that was whole.
-    f.last = f.out;
-    f.out = before;
-    return 0;
+    f.got = mp4_packets_decode(f.reads, f.bytes, _kiran_film_fetch(f, k));
+    if (f.got < 0) { f.got = 0; }
+    return f.got;
 }
 
 # The samples of a film's sound from its frame `pos` on, all channels of a frame one after the other, or 0 where it is
@@ -406,15 +268,15 @@ fn _kiran_film_samples(f: *KiranFilmFile, pos, n: *i64): *f64 {
     n[0] = f.long - i;
     if (n[0] > left) { n[0] = left; }
     if (k != f.have) {
-        if (k != f.have + 1 && f.codec == MP4_CODEC_AAC) {
-            # Elsewhere: each packet of AAC goes over into the next, so the one before it comes first.
-            memset(f.states, 0, f.size);
-            memset(f.out, 0, 8 * AAC_FRAME_SIZE * f.channels);
-            if (k > 0) { _kiran_film_packet(f, k - 1); }
+        if (k != f.have + 1) {
+            # Elsewhere. Where each packet goes over into the next, the one before it comes first.
+            var first = k - (f.over == 1 && k > 0);
+            mp4_packets_seek(f.reads, first);
+            if (first < k) { _kiran_film_packet(f, first); }
         }
         _kiran_film_packet(f, k);
     }
     if (i >= f.got) { return _kiran_f64s(0); }
     if (n[0] > f.got - i) { n[0] = f.got - i; }
-    return _kiran_f64s(f.out) + i * f.channels;
+    return _kiran_f64s(mp4_packets_samples(f.reads)) + i * f.channels;
 }

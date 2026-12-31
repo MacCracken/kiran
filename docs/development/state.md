@@ -15,7 +15,7 @@ Written on 2026-12-31, after phase 10.3, for whoever goes on. Read CLAUDE.md, th
 ### Where it stands
 
 - **M0 to M9 and 10.1 to 10.3 are done**, each with its commit. All gates pass. Nothing is half finished.
-- **Repairs in the dependencies are under way**, at the maintainer's word: agents take the repositories in [repairs.md](repairs.md) one after the other, each becomes a patch version, which is tagged once its CI is green (the maintainer, 2026-12-30). kiran takes the releases as a change of its own, as it did on 2026-12-31 with eight, and then the stand-ins marked `UPSTREAM(Ln)` go. Released since, and not taken yet: vanaspati 2.2.1, whose oak has the heights of real ones by their age (L68): kiran's `plant` is to go by that curve, whose law is another one than Verhulst's. Still being repaired: shravan (its CI), kavach, bodh, dravya, ushma, naad, garjan, ghurni and dhvani.
+- **Repairs in the dependencies are under way**, at the maintainer's word: agents take the repositories in [repairs.md](repairs.md) one after the other, each becomes a patch version, which is tagged once its CI is green (the maintainer, 2026-12-30). kiran takes the releases as a change of its own, as it did twice on 2026-12-31 with fifteen, and then the stand-ins marked `UPSTREAM(Ln)` go. Out and not taken yet: kavach 3.14.11 (modules on Windows, L60). Still being repaired: dhvani (L33, L48).
 - **Next, 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` fit into one program with sankhya 3.5.1 and itihas 2.7.2 (L9, L67), with itihas before sankhya. The world has a date and a place already, `kiran_world_set_date`.
 - **Then M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate.
 
@@ -184,15 +184,21 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 
 ### Repaired dependencies, 2026-12-31
 
-Eight releases that repair what kiran had found, all on the same cyrius: goonj 2.4.1, svara 3.15.1, prani 2.4.1, majra 2.13.5, impetus 2.1.1, ranga 2.5.1, raasta 2.1.1 and hoosh 3.0.7. What each repairs is in [repairs.md](repairs.md).
+Fifteen releases that repair what kiran had found, all on the same cyrius, in two changes: goonj 2.4.1, svara 3.15.1, prani 2.4.1, majra 2.13.5, impetus 2.1.1, ranga 2.5.1, raasta 2.1.1 and hoosh 3.0.7; then shravan 2.12.9, ghurni 2.8.2, naad 2.3.8, garjan 2.9.1, vanaspati 2.2.1, dravya 2.2.1 and ushma 2.1.1. What each repairs is in [repairs.md](repairs.md).
 
 - **What one hears of it**: figures are up to 5 % higher, where they were meant to be, and their voices quiver a little. Animals sound about as before.
 - **What one sees of it**: in 3D what turns goes another way than before, by the exact rotation; the filters of pictures round to the nearest of 256 levels.
+- **Oaks are as slow as oaks**: 8.4 m after 20 years, 18.1 after 50 and 25.2 after 100, by the yield tables of the Forestry Commission, which kiran's suite holds them against. `grown_after` makes one quicker. The law is another one, with two more references of the oracle, 131 now.
+- **What breaks and what melts** goes by dravya's and ushma's own numbers: cast iron holds 960 MPa of a blow and no longer 300, and metals take up to 3 % more or less heat.
+- **Sound files**: one with Vorbis in it is told as such, and what is read leaves nothing behind, also once a game has threads. Made sounds are the same to the last bit on ARM.
 - **What went from kiran**: its own throat for animals, its private look into impetus and goonj, and reserved memory for svara: 247 lines came and 665 went.
 - **A mistake of kiran's own**: a room that is open at both ends, such as a passage under a roof, was taken for closed, and echoed for 80 m³ of 240. goonj looks at each edge now. `kiran_room_update` returns 0 without memory.
 - **And one more**: a step of the bodies that had no memory was told as if it had been one. It returns `Err` now, and no time has passed.
-- **Tests**: 137 suites with 6,433 checks. The one for animals compares more than sixty calls with prani's own to the last bit, and measures that no piece is like the one before. New are a room that is open at both ends, a step of the bodies that is refused each piece of memory in turn, and a hundred relays that leave nothing behind.
-- **Planted faults on GitHub** took longer than their 25 minutes, as each ran every suite and every program. One names now what has to object, and takes some 10 seconds.
+- **Tests**: 137 suites with 6,445 checks. The one for animals compares more than sixty calls with prani's own to the last bit, and measures that no piece is like the one before. New are a room that is open at both ends, a step of the bodies that is refused each piece of memory in turn, and a hundred relays that leave nothing behind.
+- **Planted faults** each ran every suite and every program. One names now what has to object, and takes some 10 seconds.
+- **On GitHub** the planted faults never came to an end: before the first one, a search for wine followed links through all of `/usr/lib`. That was the likely cause, and it is gone; the next run will tell. Wine is installed on Ubuntu 24.04, as WineHQ packs it otherwise for 26.04.
+- **Films without memory**: with shravan 2.12.8 the fuzzer for films ended with a crash under poison, as a piece of an AAC frame wrote to address 0 without memory. 2.12.9 repairs it.
+- **The language models of the suites** are ended properly now, with all that they still answer. Once, on a busy machine under wine, a suite counted the memory while one of them had just begun.
 - **Not done**: nobody has listened to the changed voices.
 
 ### Phase 10.3, 2026-12-31
@@ -208,7 +214,7 @@ Plants that grow, germs that multiply, stones that decay and legs that get tired
 - **To repair in dependencies**: one issue in vanaspati (L68), whose oak is grown in ten years.
 - **Tests**: 137 suites with 6,425 checks now, with all 21 Rust tests of this phase, nine more references, 129 now, and two more fuzzers, 38 now. The oracle had nothing to object to, from the first answer on. 122 small mistakes on purpose that compile: 95 were noticed at once, 11 more are tested now, and the rest change nothing that can be seen. One showed that a check of a save without memory, in the physics suite as well, had never taken any memory away. On a busy machine a check of the questions to a language model failed now and then under qemu: it never gave more than four pieces of memory at a time, and an answer that is only a reason takes five.
 - **Speed**: a frame for a hundred plants takes 0.86 ms, for a hundred crowds of germs 0.56, for a hundred who run 1.1, and a new latitude once 4.2; the least of 1,000 on a machine with much else to do. Plants, germs and stones may take a step once in a minute as well, and come to the same.
-- **Not done**: a plant's collider doesn't grow along, and who swims or flies is taken to run as fast. How tall an oak is at what age is in vanaspati since 2.2.1, by the yield tables of British forestry: 8.4 m after 20 years, 18.1 after 50 and 25.2 after 100. kiran's oak still goes by the old curve.
+- **Not done**: a plant's collider doesn't grow along, and who swims or flies is taken to run as fast. How tall an oak is at what age came the same day, with vanaspati 2.2.1.
 
 ### Heavy bodies and shadows of lamps, 2026-12-30
 

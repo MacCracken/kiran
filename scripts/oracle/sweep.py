@@ -56,6 +56,7 @@ def whole_range():
         "decay.activity": [b & ~F64.sign for b in wild(1, F64)] + [max(b & ~F64.sign, 1) for b in wild(1, F64, 60)] + near(0, 10**6, 3, F64),
         "plant.light": [F64.nearest(random.choice((Q(45), Q(-271, 8))))] + [F64.nearest(random.choice((Q(79), Q(171))))] + near(0, 86400, 1, F64) + [b & ~F64.sign for b in wild(1, F64, 9)],
         "plant.rate": near(Q(1, 100), 300, 1, F64) + near(100, 250, 1, F64), "plant.height": [max(b & ~F64.sign, 1) for b in wild(2, F64, 60)] + near(0, 1, 2, F64) + near(0, 900, 3, F64),
+        "plant.tree_rate": near(Q(1, 100), 300, 1, F64) + near(100, 250, 1, F64) + near(Q(1, 2), 8, 1, F64), "plant.tree": [max(b & ~F64.sign, 1) for b in wild(2, F64, 60)] + near(0, 1, 2, F64) + near(Q(1, 2), 8, 1, F64) + near(0, 900, 3, F64),
         "plant.shown": some(1) + near(0, 30, 1, F64) + near(1, 90, 1, F64),
         "runner.effort": [F32.nearest(F32.value(b) + Q(1, 100)) for b in near(0, 9000)] + near(0, 1, 1, F64) + near(-1, 1, 1, F64) + near(Q(1, 200), 2, 1, F64), "runner.tired": near(0, 1, 2, F64) + [b for _ in range(5) for b in near(1, 25, 1, F64) + near(0, 60, 1, F64)],
         "drive.need": [b & ~F32.sign for b in near(0, 1) + some(1)] + [random.choice((1, -2))] + [b & ~F64.sign for b in wild(3, F64, 60)],

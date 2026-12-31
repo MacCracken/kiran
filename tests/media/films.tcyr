@@ -15,6 +15,11 @@ const MOST = 480000;
 
 const FILM = "tests/media/film.mp4";                       # 1.5 s at 48,000, with pictures
 
+# Puts a number into four bytes, the first one the largest. Returns where it goes on.
+fn put(p, x): i64 {
+    for (var i = 0; i < 4; i += 1) { store8(p + i, x >> (24 - 8 * i) & 0xFF); }
+    return p + 4;
+}
 # A new world in which somebody listens at (0, 0, 0) and films are played.
 fn new_world(rate): i64 {
     if (world != 0) { kiran_world_free(world); }
@@ -102,7 +107,7 @@ fn read_whole(name: cstring): i64 {
     var n: i64[1];
     var p = file_read_whole_a(fl_allocator(), name, 1000000, &n);
     var read = mp4_decode(p, n[0]);
-    if (is_err(read) == 1) { return 0; }
+    if (read < 0) { return 0; }                            # an error of shravan's
     var info: *ShrFormatInfo = _kiran_as<ShrFormatInfo>(decode_result_info(read));
     whole = _kiran_f64s(dh_vec_data(decode_result_samples(read)));
     whole_channels = info.ch;
@@ -316,7 +321,7 @@ fn widen(p, n, at, more, boxes: cstring): i64 {
     for (var k = 0; k < strlen(boxes); k += 4) {
         var box = 0;
         for (var i = 4; i < at; i += 1) { if (memeq(p + i, boxes + k, 4) == 1) { box = i - 4; } }
-        _kiran_film_put(p + box, _kiran_film_u32(p + box) + more);
+        put(p + box, _kiran_film_u32(p + box) + more);
     }
     return n + more;
 }
@@ -343,10 +348,10 @@ fn test_tables() {
                 at = last_of(bytes, size, "mdat") - 12;
                 var long = _kiran_film_u32(bytes + at + 8);
                 right = right & memeq(bytes + at + 4, "free", 4);
-                _kiran_film_put(_kiran_film_put(bytes + at, 1), MP4_MDAT);
-                _kiran_film_put(_kiran_film_put(bytes + at + 8, 0), long + 8);
+                put(put(bytes + at, 1), MP4_MDAT);
+                put(put(bytes + at + 8, 0), long + 8);
             }
-            1 => { _kiran_film_put(bytes + last_of(bytes, size, "moov") - 4, 0); }     # to the end of the file
+            1 => { put(bytes + last_of(bytes, size, "moov") - 4, 0); }     # to the end of the file
             2 => {
                 # The length of the film in 8 bytes, and its other times as well.
                 at = last_of(bytes, size, "mvhd") + 4;
@@ -354,7 +359,7 @@ fn test_tables() {
                 var long = _kiran_film_u32(bytes + at + 16);
                 size = widen(bytes, size, at + 20, 12, "moovmvhd");
                 store8(bytes + at, 1);
-                _kiran_film_put(_kiran_film_put(_kiran_film_put(bytes + at + 20, units), 0), long);
+                put(put(put(bytes + at + 20, units), 0), long);
             }
             3 => {
                 # And the times of the pieces.
@@ -363,17 +368,17 @@ fn test_tables() {
                 var long = _kiran_film_u32(bytes + at + 20);
                 size = widen(bytes, size, at + 32, 16, "moovtrakedtselst");
                 store8(bytes + at, 1);
-                var to = _kiran_film_put(_kiran_film_put(bytes + at + 8, 0), late);
-                to = _kiran_film_put(_kiran_film_put(_kiran_film_put(to, 0xFFFFFFFF), 0xFFFFFFFF), 65536);
-                to = _kiran_film_put(_kiran_film_put(to, 0), long);
-                _kiran_film_put(_kiran_film_put(_kiran_film_put(to, 0), 0), 65536);
+                var to = put(put(bytes + at + 8, 0), late);
+                to = put(put(put(to, 0xFFFFFFFF), 0xFFFFFFFF), 65536);
+                to = put(put(to, 0), long);
+                put(put(put(to, 0), 0), 65536);
             }
             4 => {
                 # An empty box behind the others.
-                _kiran_film_put(_kiran_film_put(bytes + size, 8), 0x66726565);
+                put(put(bytes + size, 8), 0x66726565);
                 size = size + 8;
             }
-            _ => { _kiran_film_put(bytes + last_of(bytes, size, "mvhd") + 20, 0xFFFFFFFF); }        # of no known length
+            _ => { put(bytes + last_of(bytes, size, "mvhd") + 20, 0xFFFFFFFF); }        # of no known length
         }
         var path = temporary(".mp4");
         file_write_all(path, bytes, size);
@@ -394,7 +399,7 @@ fn test_tables() {
         memcpy(bytes, p, n[0]);
         var size = n[0];
         var at = last_of(bytes, size, "moov") - 4;
-        if (how == 0) { _kiran_film_put(bytes + at, _kiran_film_u32(bytes + at) + 1); }
+        if (how == 0) { put(bytes + at, _kiran_film_u32(bytes + at) + 1); }
         if (how == 1) { size = size - 1; }
         if (how == 2) { size = at; }
         var path = temporary(".mp4");

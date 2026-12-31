@@ -1228,6 +1228,21 @@ def _(most, height, rate, water, *days):
     return [crowded(height, most, rate * limited(water / D("0.56"), Q(0), Q(1)) * sum(days, Q(0)))]
 
 
+@ref("plant.tree_rate", "the port: how fast a tree grows in a day of full light that is at 95 % of its height after so many years from nothing on, by how many such days a year has, on a curve of this shape", "3d", "d")
+def _(years, light, shape):
+    return [-ln(1 - exp(ln(D("0.95")) / shape)) / (years * light)]
+
+
+@ref("plant.tree", "the port: how tall a tree is on forestry's curve, by how tall it can get, its height at first, how fast it grows in a day of full light, how much water it has, the shape, and these days of full light", "5dd*", "d")
+def _(most, height, rate, water, shape, *days):
+    """By how long it would have taken from nothing on, as far as it isn't too tall."""
+    x = rate * limited(water / D("0.56"), Q(0), Q(1)) * sum(days, Q(0))
+    if height == most or x == 0:
+        return [height]
+    far = exp(ln(height / most) / shape)
+    return [most * exp(shape * ln(1 - (1 - far) * exp(-x)))]
+
+
 @ref("plant.shown", "the port: how large a plant is shown whose size is that of the grown one, by its height and how tall it can get", "f2d", "f")
 def _(size, height, most):
     return [size * height / most]

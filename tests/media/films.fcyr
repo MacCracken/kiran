@@ -22,6 +22,11 @@ const FRAMES = 3000;
 const NAMES = "film.mp4, film_44100.mp4, film_alac.mov, film_late.mp4, film_silent.mp4, film_six.mp4, film_noise.mp4";
 
 var state = 88172645463325252;
+# Puts a number into four bytes, the first one the largest. Returns where it goes on.
+fn put(p, x): i64 {
+    for (var i = 0; i < 4; i += 1) { store8(p + i, x >> (24 - 8 * i) & 0xFF); }
+    return p + 4;
+}
 # A number from 0 to below n (Marsaglia's xorshift).
 fn below(n): i64 {
     state = state ^ (state << 13);
@@ -78,10 +83,10 @@ fn film_for(k): i64 {
         match below(6) {
             0 => { store8(bytes + at, below(256)); }
             1 => { store8(bytes + at, load8(bytes + at) ^ (1 << below(8))); }
-            2 => { _kiran_film_put(bytes + at, 0xFFFFFFFF); }
-            3 => { _kiran_film_put(bytes + at, 0x7FFFFFFF); }
-            4 => { _kiran_film_put(bytes + at, below(300)); }
-            _ => { _kiran_film_put(bytes + at, 0); }
+            2 => { put(bytes + at, 0xFFFFFFFF); }
+            3 => { put(bytes + at, 0x7FFFFFFF); }
+            4 => { put(bytes + at, below(300)); }
+            _ => { put(bytes + at, 0); }
         }
     }
     if (below(12) == 0) { n[0] = below(n[0]); }
@@ -223,9 +228,6 @@ fn main(): i64 {
         kiran_world_free(one);
         kiran_world_free(other);
         # What the libraries keep for good is there after the first few.
-        # shravan has what it needed for the last packet until the next one.
-        _aac_frame_begin();
-        _aac_frame_end();
         if (round == 15) { live = fl_live_count(); }
         if (round == 31) { left = fl_live_count() - live; }
     }

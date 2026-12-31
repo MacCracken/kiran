@@ -16,8 +16,7 @@ What kiran's port has found in other libraries and filed there, for whoever repa
 
 What one hears or sees, or what stops a game, most worth it first:
 
-1. **shravan** on Windows: programs with sound files don't build (L16), and files are silent until a function is called that nothing names (L36).
-2. **kavach**: scripts on Windows, and a `wasmtime` that comes with the game (L60).
+1. **kavach**: scripts on Windows, and a `wasmtime` that comes with the game (L60).
 
 ## By repository
 
@@ -27,14 +26,7 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 ### shravan
 
-| Issue | What is wrong | What kiran does until then | |
-|---|---|---|---|
-| `2026-12-29-windows-is-err-and-an-over-read-in-the-aac-encoder` (L16) | on Windows a program that reaches a codec is refused; the AAC encoder reads past a table | has an `is_err` for Windows in `src/sound_files.cyr`, and writes no AAC | |
-| `2026-12-30-silence-until-the-constants-are-set` (L36) | WAV and FLAC are silent until `shravan_init_constants()` is called, and nothing says so | calls it | new |
-| `2026-12-30-a-film-packet-by-packet` (L47) | the sound of a film is only decoded whole: 8 ms and 0.8 MB for each second | does it with shravan's private parts: `src/film_sound.cyr` | new |
-| `2026-12-30-noise-in-aac-differs-each-time` (L47) | the same file gives other bits each time | begins the noise anew: `_kiran_film_noise` | new |
-| `2026-12-30-vorbis` (L37) | most `.ogg` files of games can't be read | tells it; they have to be converted | new |
-| `2026-12-30-constructors-that-take-an-allocator` (L33) | memory that is never given back | leads it into an arena: `_kiran_heap_open` in `src/mix.cyr` | new |
+`2026-12-30-vorbis` (L37): most `.ogg` files of games have Vorbis in them, and only Opus is read. shravan says so since 2.12.8, and kiran hands it on. A decoder is a large piece of work, so it waits for the maintainer.
 
 ### kavach
 
@@ -56,11 +48,6 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 | Repository, issue | What is wrong | What kiran does until then | |
 |---|---|---|---|
-| **bodh** `2026-12-30-kiran-three-laws-beyond-one-ulp` (L66) | Hick's, Fitts' and Ebbinghaus' laws up to hundreds of ulps off | works them out: `src/cognition.cyr`, which bodh can take over | new |
-| **dravya** `2026-12-30-kiran-blows-in-a-game` (L65) | a blow takes 200 µs; concrete and oak have no strength for being pressed | works it out in 6 µs: `src/wear.cyr` | new |
-| **ushma** `2026-12-30-kiran-heats-of-melting-for-the-materials` (L64) | only water has heats of melting and boiling | brings the numbers: `src/heat.cyr`, `src/dynamics.cyr` | new |
-| **ghurni** `2026-12-30-constructors-that-take-an-allocator` (L33) | memory that is never given back | leads it into an arena | new |
-| **naad** and **garjan** `2026-12-30-the-same-bits-on-arm` (L35) | five sounds differ on ARM in the last digit | compares such sounds on x86_64 alone | new |
 
 ### Done
 
@@ -75,8 +62,13 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 | hoosh 3.0.7 | two errors that named another reason (L61) | has an arm for each |
 | impetus 2.1.1 | without memory nothing is done by half (L28), colliders and masses can be read (L27), and bodies turn by the exact rotation (L13) | reads no private record any more but for wings |
 | ranga 2.5.1 | grey stays grey, and blurs are ten times as fast (L57) | nothing to change |
-| vanaspati 2.2.1 | an oak's height by its age, from forestry's tables (L68) | not taken yet: its curve is another law, for which kiran's plants need their own arithmetic |
-| shravan 2.12.8 | sound on Windows (L16), no silence (L36), films packet by packet (L47), and memory of the caller's for all that reads (L33) | not taken yet: its CI on GitHub fails, which is being looked at |
+| shravan 2.12.9 | sound on Windows (L16), no silence (L36), films packet by packet (L47), and memory of the caller's for all that reads (L33) | half of `film_sound.cyr` is gone |
+| ghurni 2.8.2 | memory of the caller's for all that it makes (L33) | builds machines in memory of their own, also beside threads |
+| garjan 2.9.1, naad 2.3.8 | the same bits on every target (L35) | holds all sounds to one number |
+| vanaspati 2.2.1 | an oak's height by its age, from forestry's tables (L68) | its oak and its bamboo grow by them |
+| dravya 2.2.1 | what a material holds under pressure, and blows in 3 µs (L65) | takes the strengths |
+| ushma 2.1.1 | heats of melting and boiling, ice and steam (L64) | takes the heats |
+| bodh 2.1.1 | three laws within 1 ulp (L66) | keeps its own, as it needs nothing else of bodh |
 
 ### On their own roadmaps, without an issue of kiran's
 

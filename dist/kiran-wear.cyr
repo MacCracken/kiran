@@ -47,11 +47,9 @@ impl KiranComponent for KiranWear {
 
 # ── of what ────────────────────
 
-# Makes it one of dravya's materials, by its number in _KIRAN_BREAKS_OF, from 0 for steel on. A single blow breaks it at its
-# tensile strength. Returns 1, or 0 when there is no such material.
-#
-# UPSTREAM(L65) — concrete and wood are pressed by a blow, and dravya has no strength for that: 30 MPa for the C30/37 that it
-# is (EN 1992-1-1), and what crushes oak along the grain.
+# Makes it one of dravya's materials, by its number in _KIRAN_BREAKS_OF, from 0 for steel on. A blow presses it, so what
+# breaks it is what it holds under pressure: ten times its tensile strength for concrete and three times for cast iron, half
+# as much for oak along its grain, and for all else its tensile strength. Returns 1, or 0 when there is no such material.
 fn kiran_material_of(m: *KiranMaterialBody, of): i64 {
     var d: DravyaMaterial;
     match of {
@@ -62,7 +60,7 @@ fn kiran_material_of(m: *KiranMaterialBody, of): i64 {
         4 => { dravya_material_glass(&d); }
         5 => { dravya_material_rubber(&d); }
         6 => { dravya_material_concrete(&d); }
-        _KIRAN_BREAKS_WOOD => { dravya_material_wood_oak(&d); }
+        7 => { dravya_material_wood_oak(&d); }
         8 => { dravya_material_carbon_fiber(&d); }
         9 => { dravya_material_stainless_steel_304(&d); }
         10 => { dravya_material_cast_iron(&d); }
@@ -72,13 +70,9 @@ fn kiran_material_of(m: *KiranMaterialBody, of): i64 {
     }
     kiran_material_init(m, d.youngs_modulus, d.poisson_ratio, d.yield_strength, d.density);
     m.of = of;
-    m.strength = d.ultimate_tensile_strength;
-    if (of == _KIRAN_BREAKS_CONCRETE) { m.strength = 30000000.0; }
-    if (of == _KIRAN_BREAKS_WOOD) { m.strength = d.yield_strength; }
+    m.strength = dravya_material_compressive_strength(&d);
     return 1;
 }
-const _KIRAN_BREAKS_CONCRETE = 6;
-const _KIRAN_BREAKS_WOOD = 7;
 
 # ── a blow ────────────────────
 
@@ -135,12 +129,12 @@ fn _kiran_wear_inside(stress: *KiranWide, reach: *KiranWide, deep: f64): i64 {
     }
     return _kiran_wide_mul(stress, stress, &part);
 }
-# UPSTREAM(L65) — dravya's functions for the same take 200 µs.
 # The greatest stress in Pa in the middle of a, when it meets b at so many m/s. 0 for no speed, for one that doesn't give, and
 # for two that nothing moves.
 #
 # The disc in which they touch has the radius (15 m v² R² / (16 E))^(1/5), and the stress on it is 4 E r / (3 pi R), where
-# 1 / R, 1 / m and 1 / E are the sums of 1 / reach, 1 / mass and (1 - nu²) / E of both.
+# 1 / R, 1 / m and 1 / E are the sums of 1 / reach, 1 / mass and (1 - nu²) / E of both. dravya has these laws as well; here all
+# of it is one number that is rounded once, down to what is left of the stress in the middle.
 #must_use
 fn kiran_material_blow(a: *KiranSolid, b: *KiranSolid, speed: f64): f64 {
     var gives: KiranWide;

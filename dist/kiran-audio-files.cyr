@@ -20,19 +20,13 @@ include "lib/io.cyr"
 # stereo takes 23 MB at 48,000 frames a second. Its path has to stay in the working directory, as that of every asset
 # (kiran_asset_path_check).
 
-# UPSTREAM(L16) — shravan takes `is_err` from the stdlib, which has none on Windows. With this one its codecs work
-# there.
-#ifdef CYRIUS_TARGET_WIN
-# Whether a call has failed.
-fn is_err(r): i64 { return r < 0; }
-#endif
-
 # What shravan says with one of its codes.
 fn _kiran_sound_why(code): cstring {
     match 0 - code {
         ERR_UNSUPPORTED_FMT => { return "it is of no kind that can be read"; }
         ERR_INVALID_HEADER => { return "its beginning is broken"; }
         ERR_TOO_LARGE => { return "it is too long"; }
+        ERR_VORBIS => { return "its sound is Vorbis, which can't be read: Opus or FLAC can"; }
         _ => { }
     }
     return "it is broken";
@@ -45,9 +39,16 @@ fn _kiran_sound_read_file(a: *KiranAudio, d: *KiranSoundData, err: *KiranError):
     var many: i64[1];
     t, v = _kiran_file_read(_kiran_text_c(d.path), KIRAN_ASSET_MOST, &many, err);
     if (t == Err) { return v; }
-    var al = _kiran_heap_open();
-    var read = codec_open(v, many[0]);
     var code = 0;
+    var al = arena_allocator_growable(65536);
+    if (al == 0) {
+        fl_free(v);
+        t, code = _kiran_fail_memory(err);
+        return code;
+    }
+    # shravan takes the memory that it is given, and dhvani what alloc() gives.
+    var lent = alloc_push(al) == 0;
+    var read = codec_open_a(al, v, many[0]);
     if (read < 0) { t, code = _kiran_sound_broken(d.path, _kiran_sound_why(read), err); } else {
         var info: *ShrFormatInfo = _kiran_as<ShrFormatInfo>(decode_result_info(read));
         var buffer = dhvani_buffer_from_interleaved(decode_result_samples(read), info.ch, info.rate);
@@ -57,8 +58,8 @@ fn _kiran_sound_read_file(a: *KiranAudio, d: *KiranSoundData, err: *KiranError):
         }
         elif (_kiran_audio_keep(a, d, buffer) == 0) { t, code = _kiran_fail_memory(err); }
     }
-    _kiran_heap_close(al);
-    _kiran_heap_free(al);
+    if (lent == 1) { alloc_pop(); }
+    arena_free(allocator_state(al));
     fl_free(v);
     return code;
 }
@@ -79,8 +80,6 @@ fn _kiran_sound_broken(path: Str, why: cstring, err: *KiranError): Result {
 fn kiran_audio_read_files(w: *KiranWorld, err: *KiranError): Result {
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
     if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
-    # Without its constants shravan reads and writes silence.
-    shravan_init_constants();
     a.load = &_kiran_sound_read_file;
     return Ok(0);
 }
@@ -88,7 +87,6 @@ fn kiran_audio_read_files(w: *KiranWorld, err: *KiranError): Result {
 # Writes finished sound into a WAV file with 16 bits for each sample: `frames` frames of left and right, as
 # kiran_audio_render makes them. `Err` when the file can't be written, or without memory.
 fn kiran_audio_save(path: cstring, samples: *f32, frames, sample_rate, err: *KiranError): Result {
-    shravan_init_constants();
     var al = _kiran_heap_open();
     var buffer = dhvani_buffer_silence(2, frames, sample_rate);
     var bytes = fl_alloc(4 * frames + 4096);

@@ -7,7 +7,7 @@
 The project itself is only read. The copies are in build/gate-faults, which this deletes. Each part first has to pass with nothing
 planted: one that always fails would refuse every fault. In the copies the oracle works through fewer cases, and wine keeps the
 folder that gates.sh made for it. JOBS copies at a time, 4 otherwise."""
-import concurrent.futures, glob, os, re, shutil, subprocess, sys
+import concurrent.futures, glob, os, re, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPIES = os.path.join(ROOT, "build", "gate-faults")
@@ -104,7 +104,7 @@ FAULTS = [
     ("dist", "a body in 3D that is never turned", [(f, "    s.rotation = _kiran_quat_unit(place.rotation);\n", "") for f in ("src/motion_3d.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics_3d.cyr goes wrong"),
     ("dist", "water that lifts nothing", [(f, "var lift: f64 = density * pull * volume", "var lift: f64 = 0.0 * density * pull * volume") for f in ("src/fluid_bodies.cyr", "dist/kiran-fluid-bodies.cyr")], "consumer_fluids.cyr goes wrong"),
     ("dist", "bodies that nobody lets walk", [(f, "    t, v = physics.world.set_body_state(b.body, s);\n", "") for f in ("src/walk_bodies.cyr", "dist/kiran-navigation-bodies.cyr")], "consumer_navigation.cyr goes wrong"),
-    ("dist", "a file that is read as silence", [(f, "    shravan_init_constants();\n    a.load = &_kiran_sound_read_file;\n", "    a.load = &_kiran_sound_read_file;\n") for f in ("src/sound_files.cyr", "dist/kiran-audio-files.cyr")] + [(f, "    shravan_init_constants();\n    var al = _kiran_heap_open();\n", "    var al = _kiran_heap_open();\n") for f in ("src/sound_files.cyr", "dist/kiran-audio-files.cyr")], "consumer_audio.cyr goes wrong"),
+    ("dist", "a file that is read as silence", [(f, "    a.load = &_kiran_sound_read_file;\n", "") for f in ("src/sound_files.cyr", "dist/kiran-audio-files.cyr")], "consumer_audio.cyr goes wrong"),
     ("dist", "a door that lets nothing through", [(f, "    r.area = 4.0 * size * r.open;\n", "    r.area = 0.0 * size * r.open;\n") for f in ("src/rooms.cyr", "dist/kiran-acoustics.cyr")], "consumer_acoustics.cyr goes wrong"),
     ("dist", "a film without its sound", [(f, "    a.makers[_KIRAN_MAKES_FILMS] = &_kiran_films_mix;\n", "    a.makers[_KIRAN_MAKES_FILMS] = 0;\n") for f in ("src/films.cyr", "dist/kiran-media.cyr")], "consumer_media.cyr goes wrong"),
     ("dist", "a guard who says nothing", [(f, "    a.makers[_KIRAN_MAKES_SPEECH] = &_kiran_talk_all;\n", "    a.makers[_KIRAN_MAKES_SPEECH] = 0;\n") for f in ("src/talk.cyr", "dist/kiran-voice.cyr")], "consumer_voice.cyr goes wrong"),
@@ -244,9 +244,12 @@ def wine_server(how):
     the server that the copies share, every other suite on it dies with the code 0. gates.sh keeps one for itself, but not when it
     is given a folder, as here."""
     prefix = os.path.join(ROOT, "build", "gates", "wine")
-    tool = shutil.which("wineserver") or next((p for d in ("lib", "lib64", "libexec") for p in glob.glob(f"/usr/{d}/**/wineserver*", recursive=True)
-                                               if os.access(p, os.X_OK) and os.path.isfile(p)), None)
-    if tool and os.path.isfile(os.path.join(prefix, "system.reg")):
+    if not os.path.isfile(os.path.join(prefix, "system.reg")):
+        return
+    # Without following links, which on a large machine lead round in circles.
+    tool = shutil.which("wineserver") or next((os.path.join(d, f) for top in ("lib", "lib64", "libexec") for d, _, files in os.walk("/usr/" + top) for f in files
+                                               if f.startswith("wineserver") and os.access(os.path.join(d, f), os.X_OK)), None)
+    if tool:
         subprocess.run([tool, how], env=dict(os.environ, WINEPREFIX=prefix, WINEDEBUG="-all"), stderr=subprocess.DEVNULL)
 
 
@@ -257,6 +260,7 @@ def main():
         sys.exit(__doc__)
     shutil.rmtree(COPIES, ignore_errors=True)
     missed = 0
+    began = time.time()
     wine_server("-p")
     try:
         with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
@@ -267,7 +271,8 @@ def main():
         wine_server("-k")
     shutil.rmtree(COPIES, ignore_errors=True)
     planted = sum(f[3] is not None for _, f in jobs)
-    print(f"{planted} faults planted, {missed} wrong")
+    # GitHub shows a notice to everybody, and the log only to who is signed in.
+    print(("::notice title=faults::" if os.environ.get("GITHUB_ACTIONS") else "") + f"{planted} faults planted, {missed} wrong, {time.time() - began:.0f} s")
     sys.exit(missed > 0)
 
 

@@ -893,6 +893,24 @@ fn _kiran_wide_decay_of(left: *KiranWide, gone: *KiranWide, x: *KiranWide): i64 
     return _kiran_wide_add(gone, gone, &d);
 }
 
+# r = 2^-y, for a y from -1000 to 1000. It may be written over y.
+fn _kiran_wide_half_of(r: *KiranWide, y: *KiranWide): i64 {
+    var n: f64 = f64_floor(y.h);
+    var part: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_set(&by, -n);
+    _kiran_wide_add(&part, y, &by);
+    if (part.h < 0.0) {                                    # a hair below a whole number
+        n = n - 1.0;
+        _kiran_wide_set(&by, 1.0);
+        _kiran_wide_add(&part, &part, &by);
+    }
+    _kiran_wide_ln2(&by);
+    _kiran_wide_mul(&part, &part, &by);
+    _kiran_wide_decay_of(r, &by, &part);
+    var times: f64 = _kiran_f64_of((1023 - f64_to(n)) << 52);
+    return _kiran_wide_keep(r, r.h * times, r.m * times, r.l * times, r.h * times);
+}
 # What is left of n after it was halved y times, which can be a part of a time, and is not below 0.
 #must_use
 fn _kiran_halved(n: f64, y: *KiranWide): f64 {

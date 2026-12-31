@@ -109,9 +109,9 @@ fn _kiran_plants_lately(w: *KiranWorld, s: *KiranPlants, seconds: *KiranWide, r:
     return _kiran_wide_sub(r, r, &day);
 }
 
-# How a plant grows: how tall it gets, 0 for one that nothing is known of, how tall it is when it begins, and how fast
-# it grows in a day of full light.
-struct KiranPlantCurve { top: f64; first: f64; rate: KiranWide; }
+# How a plant grows: how tall it gets, 0 for one that nothing is known of, how tall it is when it begins, how fast it
+# grows in a day of full light, and the shape of its curve if that is one of forestry's, or 0 where it is Verhulst's.
+struct KiranPlantCurve { top: f64; first: f64; rate: KiranWide; shape: f64; }
 
 # How fast that is.
 #inline
@@ -133,33 +133,86 @@ fn _kiran_plant_curve(s: *KiranPlants, p: *KiranPlantState, c: *KiranPlantCurve)
     m.max_height = 0.0;
     m.initial_height = 0.0;
     m.growth_rate = 0.0;
+    var h: VanaspatiHeightCurve;
+    h.shape = 0.0;
     var of = -1;
     if (p.species != 0) { of = _kiran_word_of(_KIRAN_PLANT_OF, p.species); }
-    if (of == 0) { m = vanaspati_growth_model_oak(); }
-    if (of == 1) { m = vanaspati_growth_model_bamboo(); }
+    if (of == 0) {
+        m = vanaspati_growth_model_oak();
+        h = vanaspati_height_curve_oak();
+    }
+    if (of == 1) {
+        m = vanaspati_growth_model_bamboo();
+        h = vanaspati_height_curve_bamboo();
+    }
     if (of == 2) { m = vanaspati_growth_model_grass(); }
+    c.shape = h.shape;
+    if (h.shape > 0.0) { m.max_height = h.max_height; }
     c.top = m.max_height;
     if (p.grows_to > 0.0 && f64_is_finite(p.grows_to) == 1) { c.top = p.grows_to; }
     c.first = m.initial_height;
     if (c.first <= 0.0 || c.first >= c.top) { c.first = c.top * 0.01; }
     _kiran_wide_set(rate, m.growth_rate);
+    if (h.shape > 0.0) {
+        # It goes by the days of the calendar, so it is as much faster in one of light.
+        _kiran_wide_product_of(rate, h.growth_rate, 365.0);
+        _kiran_wide_div(rate, rate, _kiran_plants_sum(s, 365));
+    }
     if (p.grown_after > 0.0 && f64_is_finite(p.grown_after) == 1) {
-        _kiran_plant_rate(rate, p.grown_after, _kiran_plants_sum(s, 365));
+        _kiran_plant_rate(rate, p.grown_after, _kiran_plants_sum(s, 365), h.shape);
     }
     return c.top > 0.0;
 }
-# r = how fast a plant grows in a day of full light that is at 95 % of its height after so many years, from a hundredth
-# of it on, when a year has so many such days: by ln(99 · 19) in all that time.
-fn _kiran_plant_rate(r: *KiranWide, years: f64, year: *KiranWide): i64 {
+# r = how fast a plant grows in a day of full light that is at 95 % of its height after so many years, when a year has
+# so
+# many such days: from a hundredth of it on, by ln(99 · 19) in all that time, or by a curve of this shape from nothing
+# on,
+# by -ln(1 - 0.95^(1 / shape)).
+fn _kiran_plant_rate(r: *KiranWide, years: f64, year: *KiranWide, shape: f64): i64 {
     var by: KiranWide;
     if ((year.h > 0.0) == 0) { return _kiran_wide_set(r, 0.0); }
     _kiran_wide_set(r, 1881.0);
+    if (shape > 0.0) {
+        _kiran_wide_over(r, 19.0, 20.0);
+        _kiran_plant_power(r, 1.0, shape);
+        _kiran_wide_set(&by, 1.0);
+        _kiran_wide_sub(r, &by, r);
+        _kiran_wide_div(r, &by, r);
+    }
     _kiran_wide_log2(r, r);
     _kiran_wide_ln2(&by);
     _kiran_wide_mul(r, r, &by);
     _kiran_wide_set(&by, years);
     _kiran_wide_mul(&by, &by, year);
     return _kiran_wide_div(r, r, &by);
+}
+# r = r^(a / b), for an r above 0.
+fn _kiran_plant_power(r: *KiranWide, a: f64, b: f64): i64 {
+    var by: KiranWide;
+    _kiran_wide_log2(r, r);
+    _kiran_wide_set(&by, -a);
+    _kiran_wide_mul(r, r, &by);
+    _kiran_wide_set(&by, b);
+    _kiran_wide_div(r, r, &by);
+    return _kiran_wide_half_of(r, r);
+}
+# r = how tall a tree is that was n m tall, can get `most`, and has grown x further on the curve that forestry draws,
+# most (1 - e^-x)^shape (Chapman and Richards). With u = (n / most)^(1 / shape) for how far it was, it is most (u e^-x +
+# 1 - e^-x)^shape now: nothing in it is taken away from anything.
+fn _kiran_plant_tree(r: *KiranWide, n: f64, most: f64, shape: f64, x: *KiranWide): i64 {
+    if (n == most) { return _kiran_wide_set(r, most); }
+    var left: KiranWide;
+    var gone: KiranWide;
+    var all: KiranWide;
+    _kiran_wide_decay_of(&left, &gone, x);
+    _kiran_wide_set(&all, most);
+    _kiran_wide_set(r, n);
+    _kiran_wide_div(r, r, &all);
+    _kiran_plant_power(r, 1.0, shape);
+    _kiran_wide_mul(r, r, &left);
+    _kiran_wide_add(r, r, &gone);
+    _kiran_plant_power(r, shape, 1.0);
+    return _kiran_wide_mul(r, r, &all);
 }
 # r = how much of its growth the water in the soil leaves a plant, from 0 to 1.
 fn _kiran_plant_wet(r: *KiranWide, water: f64): i64 {
@@ -186,7 +239,9 @@ fn _kiran_plant_grow(p: *KiranPlantState, c: *KiranPlantCurve, light: *KiranWide
     _kiran_wide_mul(&by, &by, light);
     _kiran_wide_mul(&by, &by, _kiran_curve_rate(c));
     _kiran_wide_add(grown, grown, &by);
-    _kiran_crowded(&by, p.begins, p.top, grown);
+    if (c.shape > 0.0) { _kiran_plant_tree(&by, p.begins, p.top, c.shape, grown); } else {
+        _kiran_crowded(&by, p.begins, p.top, grown);
+    }
     var height: f64 = _kiran_wide_f64(&by);
     if (height != p.seen || p.height != p.seen) {
         p.height = height;

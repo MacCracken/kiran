@@ -50,13 +50,13 @@ fn test_growth() {
     spawns(OAK);
     days(0.0, 1);
     days(100.0, 2400);
-    assert(at_once > 6.0 && at_once < 8.0 && plant(0).height == at_once,
+    assert(at_once > 5.1 && at_once < 5.4 && plant(0).height == at_once,
       "a summer at once, or in 2,400 steps");
     assert(plant(0).stem_mass == plant(0).height * 0.5 && plant(0).leaf_mass == plant(0).height * 0.1
       && plant(0).root_mass == plant(0).height * 0.3, "and its weight");
-    assert(days(365.0 * 20.0, 73) == 3 && last.was == KIRAN_PLANT_FRUITING && last.now == KIRAN_PLANT_SENESCENCE
-      && last.entity == root(0) && plant(0).height > 24.9 && plant(0).height <= 25.0,
-      "and twenty years, with each stage told");
+    assert(days(365.0 * 150.0, 73) == 3 && last.was == KIRAN_PLANT_FRUITING && last.now == KIRAN_PLANT_SENESCENCE
+      && last.entity == root(0) && plant(0).height > 27.4 && plant(0).height < 28.4,
+      "and a hundred and fifty years, with each stage told");
     # What the game says.
     plant(0).height = 10.0;
     assert(days(1.0, 1) == 1 && last.now == KIRAN_PLANT_VEGETATIVE && plant(0).height > 10.0 && plant(0).height < 10.1,
@@ -177,21 +177,50 @@ fn test_kinds() {
         dated(1.0, 30.0 * f64_from(k));
         days(0.0, 1);
         days(365.0 * 90.0, 1);
-        right = right & about(plant(0).height, 23.75, 0.000001);
+        right = right & about(plant(0).height, 27.015, 0.0001);
     }
-    assert(right == 1, "a real oak, after ninety years");
+    assert(right == 1, "26.98 m are 95 %, and it had a quarter of a metre to begin with");
+    # Forest Management Tables (Metric), Booklet 34 of the Forestry Commission, 1971, table 70: the top heights of oak
+    # of yield class 6. The seed is 10 cm tall, which is half a year.
+    spawns("[[entities]]\nname = \"A\"\nplant = { species = \"oak\", water = 1 }\n");
+    days(0.0, 1);
+    var at: f64 = 0.0;
+    var table: f64[8];
+    table[0] = 20.0;
+    table[1] = 8.4;
+    table[2] = 50.0;
+    table[3] = 18.1;
+    table[4] = 100.0;
+    table[5] = 25.2;
+    table[6] = 150.0;
+    table[7] = 27.4;
+    for (var k = 0; k < 4; k += 1) {
+        days(365.0 * (table[2 * k] - at), 20);
+        at = table[2 * k];
+        right = right & (f64_abs(plant(0).height - table[2 * k + 1]) < 0.2);
+    }
+    assert(right == 1, "a real oak, after 20 years, 50, 100 and 150");
+    spawns("[[entities]]\nname = \"A\"\nplant = { species = \"bamboo\", water = 1 }\n");
+    dated(120.0, 24.0);
+    days(0.0, 1);
+    days(20.0, 1);
+    var young: f64 = plant(0).height;
+    days(40.0, 1);
+    # A culm of 10 cm is a week old, and has 13.7 m on day 40 (Yen, 2016), and earlier where the days are long.
+    assert(young > 9.0 && young < 14.0 && plant(0).height > 15.0 && plant(0).height < 15.66,
+      "and bamboo in one season");
 }
 
 # What one sees.
 fn test_sizes() {
     test_group("how large it is shown");
-    assert(spawns(OAK) == 1 && size(0).x == f32_from(0.4) && size(0).z == f32_from(0.8),
+    assert(spawns(OAK) == 1 && size(0).x == f32_from(10.0 / 28.4) && size(0).z == f32_from(20.0 / 28.4),
       "as small as it is, from the first moment on");
     days(0.0, 1);
-    days(365.0 * 30.0, 30);
+    days(365.0 * 600.0, 30);
     assert(about(f32_to(size(0).x), 2.0, 0.0001) == 1 && about(f32_to(size(0).z), 4.0, 0.0001) == 1,
       "and grown as in the level");
-    plant(0).height = 12.5;
+    plant(0).height = 14.2;
     kiran_transform_size(kiran_get<KiranTransform>(world, root(0)), 1.0, 1.0, 1.0);
     days(0.0, 1);
     assert(size(0).x == 0.5 && size(0).y == 0.5, "what the game writes there is the grown one's");

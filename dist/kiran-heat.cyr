@@ -23,18 +23,6 @@ include "lib/freelist.cyr"
 # game. Things that touch are told by kiran_heat_touch; with heat_bodies.cyr, a bundle of its own, bodies that touch
 # do so by themselves.
 
-# UPSTREAM(L64) — what melts and boils, and how much heat that takes, is ushma's for water. The rest of these are
-# the molar heats of fusion and of vaporization in the CRC Handbook over the molar mass, in J/kg to three digits:
-# 12.93 and 300.4 kJ/mol for copper, 10.79 and 294 for aluminum, 13.81 and 340 for iron, which steel shares. Glass
-# gets soft, and takes no heat at a point.
-const _KIRAN_HEAT_MATERIALS = 10;
-var _KIRAN_MELTING_HEAT: f64[10] = {
-    203000.0, 400000.0, 247000.0, 247000.0, 0.0, 334000.0, 0.0, 0.0, 0.0, 0.0
-};
-var _KIRAN_BOILING_HEAT: f64[10] = {
-    4730000.0, 10900000.0, 6090000.0, 6090000.0, 0.0, 2260000.0, 0.0, 0.0, 0.0, 0.0
-};
-
 # r = the constant of Stefan and Boltzmann in W/(m²·K⁴), 5.670374419e-8 by CODATA 2018.
 fn _kiran_stefan_boltzmann(r: *KiranWide): i64 { return _kiran_wide_over(r, 5670374419.0, 100000000000000000.0); }
 
@@ -80,8 +68,8 @@ fn kiran_thermal_of(b: *KiranThermalBody, material, temperature: f64, mass: f64)
     var cube: KiranWide;
     _kiran_heat_cube(mass, m.density, &cube);
     b.area = _kiran_wide_f64(&cube);
-    kiran_thermal_points(b, m.melting_point, _KIRAN_MELTING_HEAT[material], m.boiling_point,
-      _KIRAN_BOILING_HEAT[material]);
+    kiran_thermal_points(b, m.melting_point, us_material_latent_heat_fusion(material), m.boiling_point,
+      us_material_latent_heat_vaporization(material));
     b.phase = KIRAN_SOLID;
     if (material == US_MATERIAL_AIR) { b.phase = KIRAN_GAS; }
     if (m.melting_point > 0.0 && temperature > m.melting_point) { b.phase = KIRAN_LIQUID; }
@@ -493,7 +481,7 @@ fn _kiran_heat_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
     var b: *KiranThermalBody = kiran_get<KiranThermalBody>(w, one.entity);
     one.def.words[KIRAN_SCENE_HEAT - _KIRAN_SCENE_WORD] = 0;
     if (b == 0) { return 0; }
-    if (b.of < 0 || b.of >= _KIRAN_HEAT_MATERIALS) { return 0; }
+    if (b.of < 0 || b.of >= US_MATERIAL_COUNT) { return 0; }
     var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
     if (d == 0 || _kiran_word_say_text(d, 0, 0, _KIRAN_HEAT_OF, b.of, one.al) == 0) {
         var t, v = _kiran_fail_memory(err);

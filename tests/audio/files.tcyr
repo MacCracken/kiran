@@ -85,6 +85,22 @@ fn test_broken() {
     assert(load("none.wav") == -1 && err.code == KIRAN_ERR_FILE, "one that isn't there");
     write("text.wav", "this is no sound", 16);
     assert(load("text.wav") == -1 && says("text.wav", ": it is of no kind that can be read") == 1, "one of words");
+    # What most .ogg files of games have in them, by its first packet: 44,100 frames a second in stereo.
+    var head: u8[30];
+    memset(&head, 0, 30);
+    memcpy(&head, "\x01vorbis", 7);
+    store8(&head + 11, 2);
+    store32(&head + 12, 44100);
+    store8(&head + 28, 0xB8);
+    store8(&head + 29, 1);
+    var packets = vec_new();
+    vec_push(packets, str_from_buf(&head, 30));
+    var granules: i64[1];
+    granules[0] = 0;
+    var ogg = ogg_mux_packets(packets, &granules, 7, 1);
+    write("vorbis.ogg", str_data(ogg), str_len(ogg));
+    assert(load("vorbis.ogg") == -1
+      && says("vorbis.ogg", ": its sound is Vorbis, which can't be read: Opus or FLAC can") == 1, "one with Vorbis");
     var bytes = alloc(50000);
     var n = wav_encode(samples(1000), 8000, 1, PCM_I16, bytes);
     write("short.wav", bytes, 20);
@@ -163,6 +179,7 @@ fn main() {
     xunlink(at("text.wav"));
     xunlink(at("short.wav"));
     xunlink(at("slow.wav"));
+    xunlink(at("vorbis.ogg"));
     xunlink(at("out.wav"));
     assert(xrmdir(top) == 0, "nothing is left");
     return assert_summary();

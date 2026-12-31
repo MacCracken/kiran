@@ -25,8 +25,9 @@
 
 ### Plants
 
-- **The size in a level is that of the grown plant** (the maintainer). An oak of 3 m out of 25 is shown at 12 % of it, so that one model serves for every age. Whoever writes another size into the entity says how large it is once it is grown. A game with a model for each stage sets `sizes` to false.
-- **How tall it gets is Verhulst's law**, with vanaspati's numbers for an oak, a bamboo and a grass. A day counts by its length, as vanaspati has it: nothing for 8 hours of light and all for 16. Below 0.56 of the water that soil can hold a plant grows in proportion less (Sadras and Milroy, 1996). It never dies of thirst, and doesn't shrink.
+- **The size in a level is that of the grown plant** (the maintainer). An oak of 3 m out of 28.4 is shown at 11 % of it, so that one model serves for every age. Whoever writes another size into the entity says how large it is once it is grown. A game with a model for each stage sets `sizes` to false.
+- **How tall an oak is at which age is forestry's curve**, A (1 - e^(-k t))^p by Chapman and Richards, with vanaspati's numbers since 2.2.1. They are fitted to the yield tables of the Forestry Commission (Booklet 34, 1971, table 70): 8.4 m after 20 years, 18.1 after 50, 25.2 after 100. A culm of bamboo goes by the same law (Yen, 2016), and is grown in one season.
+- **Any other plant grows by Verhulst's law**, a grass by vanaspati's numbers and one of the game's own by those that it says. A day counts by its length, as vanaspati has it: nothing for 8 hours of light and all for 16. Below 0.56 of the water that soil can hold a plant grows in proportion less (Sadras and Milroy, 1996). It never dies of thirst, and doesn't shrink.
 - **`grows_to` and `grown_after`** (the maintainer) say it for any other plant, or for one that is to be slower: the metres, and the years to 95 % of them from a hundredth on, winters included and with enough water, at whatever latitude.
 - **Its weight is 1.1.0's** `mature` for each height: 0.1, 0.5 and 0.3 kg a metre for leaves, stem and roots.
 - **A plant that a game makes `Dormant` rests** until it is something else again.
@@ -46,7 +47,7 @@
 
 - **Positive** — A forest, a plague and a stamina bar without code, in a level that anybody can read.
 - **Positive** — Every number is within 1 ulp of the exact one, by nine references of the oracle.
-- **Negative** — vanaspati's oak is half grown after six and a half years with winters, and a real one takes far longer. `grown_after` slows it, and it is filed there.
+- **Neutral** — An oak takes as long as an oak: half grown after 35 years. A game that wants one sooner says `grown_after`, or lets the world's time go faster.
 - **Negative** — What a plant collides with doesn't grow along. Its trunk is as large from the beginning as it will be, or the game sets it at a new stage.
 - **Negative** — Somebody who swims or flies is taken to run as fast. Both take less.
 - **Neutral** — Sick people, clouds of radiation and soil that dries are the game's. Weather comes with phase 10.4.

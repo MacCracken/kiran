@@ -66,7 +66,13 @@ fn growth(): i64 {
     }
     if (asked("plant.rate") == 1) {
         _kiran_wide_set(&x, arg[1]);
-        _kiran_plant_rate(&y, arg[0], &x);
+        _kiran_plant_rate(&y, arg[0], &x, 0.0);
+        put_f64(_kiran_wide_f64(&y));
+        return 1;
+    }
+    if (asked("plant.tree_rate") == 1) {
+        _kiran_wide_set(&x, arg[1]);
+        _kiran_plant_rate(&y, arg[0], &x, arg[2]);
         put_f64(_kiran_wide_f64(&y));
         return 1;
     }
@@ -74,16 +80,21 @@ fn growth(): i64 {
         put_f32(_kiran_plant_shown(single(0), arg[1], arg[2]));
         return 1;
     }
-    if (asked("plant.height") == 0) { return 0; }
-    var p: KiranPlantState;
     var c: KiranPlantCurve;
+    c.shape = 0.0;
+    var from = 4;
+    if (asked("plant.tree") == 1) {
+        c.shape = arg[4];
+        from = 5;
+    } elif (asked("plant.height") == 0) { return 0; }
+    var p: KiranPlantState;
     var made = kiran_plant_mature(&p, str_from("A"), arg[1]);
     p.soil_water = arg[3];
     c.top = arg[0];
     c.first = 0.0;
     var at = &c;
     _kiran_wide_set(at + offsetof(KiranPlantCurve, rate), arg[2]);
-    for (var k = 4; k < args; k += 1) {
+    for (var k = from; k < args; k += 1) {
         _kiran_wide_set(&x, arg[k]);
         _kiran_plant_grow(&p, &c, &x);
     }

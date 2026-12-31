@@ -20,7 +20,7 @@ What grows, multiplies, decays and gets tired. The decision behind it is [ADR 02
 [[entities]]
 name = "Oak"
 model = { source = "models/oak.glb" }              # a grown oak: it is shown as much smaller as it is younger
-plant = { species = "oak", height = 3, grown_after = 90 }
+plant = { species = "oak", height = 3 }             # 18 m after fifty years; grown_after = 5 makes it quicker
 
 [[entities]]
 name = "Moonflower"
@@ -66,7 +66,7 @@ kiran_decays_step(world, &err)?;
 kiran_runners_step(world, dt, &err)?;
 ```
 
-- **Nothing grows without `kiran_world_time_pass`.** Plants, germs and stones look how much time of the world has gone by since their last step. A game can take that step once in a minute, too: it comes to the same. A forest should, as a hundred plants take 0.9 ms.
+- **Nothing grows without `kiran_world_time_pass`.** Plants, germs and stones look how much time of the world has gone by since their last step. A game can take that step once in a minute, too: it comes to the same. A forest should, as a hundred oaks take 1.5 ms.
 - **Tired legs go by the game's own seconds**, and so `kiran_runners_step` takes a `dt`.
 - **The date**: `kiran_world_set_date(world, 355.0, 60.0, &err)` is the shortest day, in Oslo. `kiran_world_day` tells which day it is. At first it is the first day of spring at 45° north.
 - **A new stage** is a `KiranPlantStageChanged` among the events: change the model at `KIRAN_PLANT_FLOWERING`, or let fruit fall at `KIRAN_PLANT_FRUITING`. A game with a model for each stage sets `sizes` of the `KiranPlants` resource to false, and nothing gets larger by itself.

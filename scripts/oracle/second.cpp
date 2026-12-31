@@ -998,6 +998,20 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         R missing = (a[0].r - a[1].r) / a[1].r / Exp(R(Q(a[2].q * wet * days)));
         out(a[0].r / (R(1) + missing));
     }},
+    {"plant.tree_rate", [](const Args &a, Out &out) {
+        R root = Exp((Ln(R(19)) - Ln(R(20))) / a[2].r);
+        out(R(Q(0)) - Ln(R(1) - root) / (a[0].r * a[1].r));
+    }},
+    {"plant.tree", [](const Args &a, Out &out) {
+        // The root of the height goes towards that of the greatest one, by e^-x of what is between them.
+        Q wet = a[3].q * 25 / 14, days = 0;
+        if (wet > 1) wet = 1;
+        if (wet < 0) wet = 0;
+        for (size_t k = 5; k < a.size(); k++) days += a[k].q;
+        R left = Exp(R(Q(-(a[2].q * wet * days))));
+        R root = Exp(Ln(a[0].r) / a[4].r), was = Exp(Ln(a[1].r) / a[4].r);
+        out(Exp(Ln(was * left + root * (R(1) - left)) * a[4].r));
+    }},
     {"plant.shown", [](const Args &a, Out &out) { out(Q(a[1].q / a[2].q * a[0].q)); }},
     {"runner.effort", [](const Args &a, Out &out) {
         // In millilitres of oxygen, of 20.1 J each, as the paper has it first, and rest in calories.

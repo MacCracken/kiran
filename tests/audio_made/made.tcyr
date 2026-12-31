@@ -73,11 +73,17 @@ fn words(list: cstring): i64 {
     return k;
 }
 
+# One number of all that was made last, bit for bit.
+fn sum_up(hash): i64 {
+    for (var i = 0; i < 2 * FRAMES; i += 1) { hash = (hash ^ load32(out + i)) * 0x100000001B3; }
+    return hash;
+}
 # Every kind there is.
 fn test_kinds() {
     test_group("weather and footsteps");
     var right = 1;
     var many = 0;
+    var hash = 1469598103934665603;
     for (var kind = 0; kind < 8; kind += 1) {
         var most = words(_kiran_environment_of(kind));
         if (most == 0) { most = 1; }
@@ -95,6 +101,7 @@ fn test_kinds() {
                 fmt_float(strong, 6);
                 println("");
             }
+            hash = sum_up(hash);
             many = many + 1;
         }
     }
@@ -109,10 +116,12 @@ fn test_kinds() {
             machine(kind, of, 3000.0);
             var heard = go(FRAMES);
             if (heard != 1 || loud(FRAMES) < 0.0001 || loud(FRAMES) > 0.8) { right = 0; }
+            hash = sum_up(hash);
             many = many + 1;
         }
     }
     assert(right == 1 && many == 15, "all 15 are");
+    assert(hash == -1111753615204434987, "the same bits on every target");
 }
 
 # How strong it is.
@@ -260,6 +269,8 @@ fn test_place() {
     assert(loud(4096) < 0.000001 && sum > 0.1, "to the right with one");
 }
 
+# What a thread does that does nothing.
+fn idle(arg): i64 { return 0; }
 # Nothing is kept for good, and without memory it is quiet.
 fn test_memory() {
     test_group("memory");
@@ -272,6 +283,18 @@ fn test_memory() {
         go(1024);
     }
     assert(alloc_used() - used <= 40 * 96, "forty rains leave nothing behind");
+    new_world();
+    e = machine(KIRAN_SOUND_ENGINE, 0, 3000.0);
+    go(1024);
+    used = alloc_used();
+    # A program with a thread can't lead alloc() elsewhere any more.
+    thread_join(thread_create(&idle, 0));
+    var made = 0;
+    for (var i = 0; i < 40; i += 1) {
+        kiran_get<KiranMechanicalSound>(world, e).of = 1 + i % 2;
+        made = made + (go(1024) > 0);
+    }
+    assert(made == 40 && alloc_used() - used <= 40 * 96, "nor do forty engines, beside a thread");
     new_world();
     e = weather(KIRAN_SOUND_IMPACT, 0, 1.0);
     fl_fail_after(0);
