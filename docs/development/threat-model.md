@@ -36,7 +36,9 @@ For the port. How they work is in [ADR 023](../adr/023-scripts-that-answer.md). 
 
 ### Residual risks
 
-- **The sandbox is the `wasmtime` that is installed.** Keep it up to date: its [advisories](https://github.com/bytecodealliance/wasmtime/security/advisories) are about ways out of it. kiran is tried with 52.0.1.
+- **The sandbox is the `wasmtime` that is installed, or that the game brings along.** Keep it up to date, and a game that brings one updates it with the game: its [advisories](https://github.com/bytecodealliance/wasmtime/security/advisories) are about ways out of it. kiran is tried with 52.0.1.
+- **On Windows there is nothing around `wasmtime`.** A module that gets out of it has the rights of the player. On Linux it is the same for what kiran asks of kavach, and a program can ask for more there ([kavach's ADR 015](https://github.com/MacCracken/kavach/blob/main/docs/adr/015-the-wasm-profile-and-windows.md)).
+- **On Windows a module is opened by its path a second time**, after the path was checked. Whoever can put a link into the game's folder in between can let another module run, in the same sandbox.
 - **A script can hold up the others.** Answers have their effect in the order of the questions, so one that waits until it is stopped lets all later ones wait for 5 s, each time that it is told something. The game itself goes on, and the log names it.
 - **It knows the time, and chance.** WASI gives both to every module.
 - **It can fill a level.** What a script remembers can have 1 MB, and is saved.

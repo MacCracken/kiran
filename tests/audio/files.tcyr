@@ -40,6 +40,8 @@ fn says(name: cstring, what: cstring): i64 {
     return 0;
 }
 
+# What a thread does that does nothing.
+fn idle(arg): i64 { return 0; }
 # Sound that comes from files.
 fn test_read() {
     test_group("files");
@@ -49,14 +51,15 @@ fn test_read() {
     n = flac_encode(samples(2000), 8000, 2, 16, bytes);
     assert(write("a.flac", bytes, n) == 1, "and a FLAC file");
     assert(load("a.wav") == 1000 && load("a.flac") == 1000, "are read");
-    # shravan keeps its tables from the first time.
+    # shravan keeps its tables from the first time. And a program that has had a thread can't lead alloc() elsewhere.
     var path: Str = str_from(at("a.flac"));
+    thread_join(thread_create(&idle, 0));
     var used = alloc_used();
     for (var i = 0; i < 20; i += 1) {
         kiran_audio_forget(audio, path);
         var t, v = kiran_audio_load(audio, path, err);
     }
-    # 96 bytes are the stdlib's, see _kiran_heap_open.
+    # 96 bytes are the stdlib's, see _kiran_heap.
     assert(alloc_used() - used == 20 * 96, "and nothing is left of it");
     var out: f32[2048];
     for (var k = 0; k < 2; k += 1) {

@@ -85,22 +85,28 @@ fn _kiran_voice_place(v: *KiranVoice): *KiranSum64 {
 
 # ── an engine ────────────────────
 
-# Lets all that is asked for with alloc() come from memory of its own, so that it can be given back: until
-# _kiran_heap_close. Returns that memory, or 0 when there is none to be had.
+# Memory that is given back as a whole, by _kiran_heap_free: an allocator, or 0. The stdlib keeps 96 bytes of each.
+#must_use
+fn _kiran_heap(): i64 { return arena_allocator_growable(65536); }
+# Lets all that is asked for with alloc() come from such memory, until _kiran_heap_close. Returns it, or 0 when there is
+# none to be had.
 #
-# UPSTREAM(L33) — dhvani and garjan only know alloc(), which never gives anything back. Of such
-# memory the stdlib keeps 96 bytes each time, for good. And once a game has started a thread it doesn't lead alloc()
-# elsewhere any more; then all that they take is lost.
+# UPSTREAM(L33) — garjan, svara and prani only know alloc(), which never gives anything back. Once a game has started a
+# thread the stdlib doesn't lead alloc() elsewhere any more; then all that these three take is lost, and heard all the
+# same.
 fn _kiran_heap_open(): i64 {
-    var al = arena_allocator_growable(65536);
-    if (al == 0) { return 0; }
-    if (alloc_push(al) == 0) { return al; }
-    arena_free(allocator_state(al));
-    return 0;
+    var al = _kiran_heap();
+    if (al != 0) { _kiran_heap_leads = 2 * _kiran_heap_leads + (alloc_push(al) == 0); }
+    return al;
 }
+# Whether alloc() was led there: a bit for each that is open, one inside of the other, the last one lowest.
+var _kiran_heap_leads = 0;
 # Ends that.
 fn _kiran_heap_close(al): i64 {
     if (al == 0) { return 0; }
+    var led = _kiran_heap_leads & 1;
+    _kiran_heap_leads = _kiran_heap_leads >> 1;
+    if (led == 0) { return 0; }
     return alloc_pop();
 }
 # Gives such memory back.
@@ -109,16 +115,19 @@ fn _kiran_heap_free(al): i64 {
     return arena_free(allocator_state(al));
 }
 
-# Makes what an engine works with, from alloc(). Returns 1, or 0 without memory.
+# Makes what an engine works with, in memory of its own. Returns 1, or 0 without memory.
 fn _kiran_audio_parts(a: *KiranAudio): i64 {
-    a.clock = dhvani_clock_new(a.sample_rate);
-    a.graph = dhvani_graph_new();
-    a.left = dhvani_buffer_silence(1, a.buffer_size, a.sample_rate);
-    a.right = dhvani_buffer_silence(1, a.buffer_size, a.sample_rate);
-    a.both = dhvani_buffer_silence(2, a.buffer_size, a.sample_rate);
-    a.one = dhvani_buffer_silence(1, a.buffer_size, a.sample_rate);
+    var al = _kiran_heap();
+    a.arena = al;
+    if (al == 0) { return 0; }
+    a.clock = dhvani_clock_new_a(al, a.sample_rate);
+    a.graph = dhvani_graph_new_a(al);
+    a.left = dhvani_buffer_silence_a(al, 1, a.buffer_size, a.sample_rate);
+    a.right = dhvani_buffer_silence_a(al, 1, a.buffer_size, a.sample_rate);
+    a.both = dhvani_buffer_silence_a(al, 2, a.buffer_size, a.sample_rate);
+    a.one = dhvani_buffer_silence_a(al, 1, a.buffer_size, a.sample_rate);
     # What is louder than it can be is pressed down, and all else stays as it is to the last bit.
-    a.limiter = dhvani_lim_new(dhvani_limparams_new(0.0, 50.0, 0.0, 1.0), a.sample_rate);
+    a.limiter = dhvani_lim_new_a(al, dhvani_limparams_new_a(al, 0.0, 50.0, 0.0, 1.0), a.sample_rate);
     if (a.clock == 0 || a.graph == 0 || a.left == 0 || a.right == 0 || a.both == 0 || a.one == 0 || a.limiter == 0) {
         return 0;
     }
@@ -139,9 +148,7 @@ fn kiran_audio_init(a: *KiranAudio, sample_rate, err: *KiranError): Result {
     a.sample_rate = sample_rate;
     a.buffer_size = 1024;
     a.listener = KIRAN_ENTITY_NONE;
-    a.arena = _kiran_heap_open();
     var made = _kiran_audio_parts(a);
-    _kiran_heap_close(a.arena);
     a.files = vec_new_a(fl_allocator());
     a.voices = vec_new_a(fl_allocator());
     a.tails = vec_new_a(fl_allocator());
@@ -166,9 +173,7 @@ fn kiran_audio_set_buffer_size(a: *KiranAudio, frames, err: *KiranError): Result
     other.sample_rate = a.sample_rate;
     other.buffer_size = frames;
     var ready: *f32 = _kiran_floats_of(fl_alloc(2 * sizeof(f32) * frames));
-    other.arena = _kiran_heap_open();
     var made = _kiran_audio_parts(&other);
-    _kiran_heap_close(other.arena);
     if (made == 0 || ready == 0) {
         _kiran_heap_free(other.arena);
         fl_free(ready);
@@ -310,12 +315,12 @@ fn _kiran_audio_entry(a: *KiranAudio, path: Str): *KiranSoundData {
 }
 
 # Keeps the samples of a dhvani buffer as those of a sound: for the engine's rate, and in no more than two channels;
-# of more it is their mean. Call it between _kiran_heap_open and _kiran_heap_close. Returns 1, or 0 without memory.
+# of more it is their mean. What it needs on the way comes from `al`. Returns 1, or 0 without memory.
 #must_use
-fn _kiran_audio_keep(a: *KiranAudio, d: *KiranSoundData, buffer): i64 {
+fn _kiran_audio_keep(al, a: *KiranAudio, d: *KiranSoundData, buffer): i64 {
     if (buffer == 0) { return 0; }
     if (dhvani_buffer_sample_rate(buffer) != a.sample_rate) {
-        buffer = dhvani_resample_multistage(buffer, a.sample_rate, DH_RESAMPLE_GOOD);
+        buffer = dhvani_resample_multistage_a(al, buffer, a.sample_rate, DH_RESAMPLE_GOOD);
         if (buffer == 0) { return 0; }
     }
     var frames = dhvani_buffer_frames(buffer);
@@ -364,14 +369,14 @@ fn kiran_audio_give(a: *KiranAudio, path: Str, samples: *f32, frames, channels, 
     }
     var d: *KiranSoundData = _kiran_audio_entry(a, path);
     if (d == 0) { return _kiran_fail_memory(err); }
-    var al = _kiran_heap_open();
-    var buffer = dhvani_buffer_silence(channels, frames, rate);
+    var al = _kiran_heap();
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var buffer = dhvani_buffer_silence_a(al, channels, frames, rate);
     if (buffer != 0) {
         var to: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
         for (var i = 0; i < channels * frames; i += 1) { to[i] = f32_to(samples[i]); }
     }
-    var kept = _kiran_audio_keep(a, d, buffer);
-    _kiran_heap_close(al);
+    var kept = _kiran_audio_keep(al, a, d, buffer);
     _kiran_heap_free(al);
     if (kept == 0) { return _kiran_fail_memory(err); }
     return Ok(d.frames);

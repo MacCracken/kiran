@@ -18,17 +18,17 @@ REPOS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 CYRIUS = "6.7.24"
 # The versions of the plan, section 1.3. abaco and sankoch are for audio (dhvani and shravan call them), avatara for world
 # (sankhya calls it), and vani comes with the stdlib.
-TAGS = dict(x.split() for x in """hisab 3.6.2;soorat 2.4.0;prakash 2.16.0;ranga 2.5.1;dhvani 2.12.7;naad 2.3.8;shravan 2.12.9;goonj 2.4.1
+TAGS = dict(x.split() for x in """hisab 3.6.2;soorat 2.4.0;prakash 2.16.0;ranga 2.5.1;dhvani 2.12.8;naad 2.3.8;shravan 2.12.9;goonj 2.4.1
 garjan 2.9.1;ghurni 2.8.2;svara 3.15.1;varna 2.7.0;shabdakosh 3.5.0;shabda 3.6.0;prani 2.4.1;impetus 2.1.1;pravash 2.2.0
 bijli 2.1.0;dravya 2.2.1;ushma 2.1.1;pavan 2.1.1;hoosh 3.0.7;bhava 3.2.0;bodh 2.1.1;mastishk 2.1.0;jantu 2.2.0
-kavach 3.14.10;majra 2.13.5;raasta 2.1.1;sharira 2.2.0;jivanu 2.1.0;rasayan 2.1.0;vanaspati 2.2.1;kimiya 2.1.0
+kavach 3.14.11;majra 2.13.5;raasta 2.1.1;sharira 2.2.0;jivanu 2.1.0;rasayan 2.1.0;vanaspati 2.2.1;kimiya 2.1.0
 khanij 2.1.0;tanmatra 2.2.0;kana 2.1.1;falak 2.1.1;jyotish 2.1.0;tara 2.2.0;brahmanda 2.1.0;badal 2.2.0
 itihas 2.7.2;sankhya 3.5.1;pramana 2.0.3;abaco 2.11.0;sankoch 2.10.2;avatara 2.17.1""".replace("\n", ";").split(";"))
 FEATURES = {k: v.split() for k, v in {
     "rendering": "prakash ranga soorat", "audio": "abaco sankoch/sankoch-zlib goonj naad shravan ghurni garjan dhvani/dhvani-core",
     "voice": "goonj naad svara varna shabdakosh shabda prani", "physics": "impetus", "physics-3d": "impetus/impetus-3d",
     "fluids": "pravash", "dynamics": "bijli ushma dravya pavan", "ai": "hoosh/hoosh-client",
-    "behavior": "jantu bodh mastishk bhava", "scripting": "kavach", "multiplayer": "majra/majra-relay", "navigation": "raasta",
+    "behavior": "jantu bodh mastishk bhava", "scripting": "kavach/kavach-wasm", "multiplayer": "majra/majra-relay", "navigation": "raasta",
     "biology": "rasayan sharira jivanu vanaspati", "chemistry": "kimiya khanij tanmatra kana",
     "astronomy": "tara falak jyotish brahmanda badal", "world": "itihas varna avatara/avatara-json sankhya pramana"}.items()}
 STDLIB = """string fmt alloc io vec str syscalls math ganita freelist result tagged mmap sakshi chrono hashmap thread_local

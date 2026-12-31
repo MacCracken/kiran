@@ -16,9 +16,34 @@ fn both(a: cstring, b: cstring): cstring {
 }
 # A path in the test's folder.
 fn in_top(name: cstring): cstring { return both(both(top, "/"), name); }
-# Makes the folder.
+# The `wasmtime` that the environment names for the suites, or 0. On Windows scripts/get_wasmtime.sh fetches it, and
+# scripts/gates.sh names it.
+fn named(): cstring {
+    var path: cstring = getenv("WASMTIME");
+    if (path != 0 && strlen(path) == 0) { return 0; }
+    return path;
+}
+# Whether there is one that nobody has to name: installed, or on Windows beside this program.
+fn usual(): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    var at: u8[_KIRAN_PATH];
+    var n = _kiran_program_folder(&at);
+    memcpy(&at + n, "wasmtime.exe", 13);
+    return _kiran_is_file(&at) == 1;
+    #endif
+    #ifndef CYRIUS_TARGET_WIN
+    return 1;
+    #endif
+}
+# Whether there is any.
+fn installed(): i64 { return named() != 0 || usual() == 1; }
+# Makes the folder, and names the `wasmtime`.
 fn begin(name: cstring): i64 {
     err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    if (named() != 0) {
+        var t, v = kiran_script_runtime(str_from(named()), err);
+        if (t == Err) { println(why()); }
+    }
     var sb = str_builder_new();
     str_builder_add_cstr(sb, both("build/", name));
     str_builder_putc(sb, 45);

@@ -47,12 +47,12 @@ fn _kiran_film_ready(f: *KiranFilm, rate): i64 {
     if (f.file.packets == 0) { return 1; }
     if (f.room < f.file.long) { f.room = f.file.long; }
     if (f.rate == rate) { return 1; }
-    f.arena = _kiran_heap_open();
+    f.arena = _kiran_heap();
+    if (f.arena == 0) { return 0; }
     var kept = _kiran_film_kept(f);
-    f.maker = dhvani_resampler_new(f.rate, rate, kept, DH_RESAMPLE_GOOD, f.room);
-    f.some = dhvani_buffer_silence(kept, f.room, f.rate);
-    f.made = dhvani_buffer_silence(kept, 1024, rate);
-    _kiran_heap_close(f.arena);
+    f.maker = dhvani_resampler_new_a(f.arena, f.rate, rate, kept, DH_RESAMPLE_GOOD, f.room);
+    f.some = dhvani_buffer_silence_a(f.arena, kept, f.room, f.rate);
+    f.made = dhvani_buffer_silence_a(f.arena, kept, 1024, rate);
     if (f.maker == 0 || f.some == 0 || f.made == 0) { return 0; }
     f.back = dhvani_resampler_latency_frames(f.maker) + 1;
     return 1;

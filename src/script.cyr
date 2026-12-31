@@ -194,12 +194,13 @@ const _KIRAN_SCRIPT_COMMANDS = 6;
 
 # Runs scripts. A resource of the world. `count` is how many have run in this frame, and `look` numbers the times that
 # all messages are gone through. `jobs` are the threads that wait for them, made with the first one, `runs` a vec of
-# those that run, in the order in which they were asked, and `bell` rings for each that is over. With `waits` a frame
+# those that run, in the order in which they were asked, `idle` one of the memories that wait for the next ones, and
+# `bell` rings for each that is over. With `waits` a frame
 # waits for its scripts. `hands` do what the commands say, and `told` has a bit for each command that nobody can do,
 # once that was said.
 # rust src/script.rs: ScriptEngine
 struct KiranScriptEngine {
-    config: KiranScriptConfig; lists: i64[15]; count; look; jobs: KiranJobs; runs; bell; waits: bool;
+    config: KiranScriptConfig; lists: i64[15]; count; look; jobs: KiranJobs; runs; idle; bell; waits: bool;
     hands: i64[_KIRAN_SCRIPT_COMMANDS]; told; ready;
 }
 # A resource.
@@ -235,7 +236,11 @@ fn kiran_script_engine_init(e: *KiranScriptEngine, config: *KiranScriptConfig): 
     } else { e.config = *config; }
     _kiran_script_config_keep(kiran_script_engine_config(e));
     e.runs = vec_with_capacity_a(fl_allocator(), 0);
-    if (e.runs == 0) { return 0; }
+    e.idle = vec_with_capacity_a(fl_allocator(), 0);
+    if (e.runs == 0 || e.idle == 0) {
+        kiran_script_engine_drop(e);
+        return 0;
+    }
     e.ready = _kiran_script_ready();
     _kiran_script_hands(e);
     return 1;
@@ -244,8 +249,12 @@ fn kiran_script_engine_init(e: *KiranScriptEngine, config: *KiranScriptConfig): 
 fn kiran_script_engine_drop(e: *KiranScriptEngine): i64 {
     kiran_jobs_drop(_kiran_script_jobs(e));                # all are over then
     if (e.runs != 0) {
-        for (var i = 0; i < vec_len(e.runs); i += 1) { _kiran_run_free(vec_get(e.runs, i)); }
+        for (var i = 0; i < vec_len(e.runs); i += 1) { _kiran_run_free(e, vec_get(e.runs, i)); }
         vec_free_a(fl_allocator(), e.runs);
+    }
+    if (e.idle != 0) {
+        for (var i = 0; i < vec_len(e.idle); i += 1) { arena_free(allocator_state(vec_get(e.idle, i))); }
+        vec_free_a(fl_allocator(), e.idle);
     }
     if (e.bell != 0) { chan_free(e.bell); }
     for (var k = 0; k < _KIRAN_SCRIPT_LISTS; k += 1) { _kiran_script_list_drop(_kiran_script_list(e, k)); }

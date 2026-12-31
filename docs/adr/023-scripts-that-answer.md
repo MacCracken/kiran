@@ -39,8 +39,9 @@ A script in 1.1.0 is a WebAssembly module with an entity. A message for the enti
 - **Positive** — A frame with sixteen scripts running beside it costs 2 µs more. Four run at once and take 1.7 ms each.
 - **Positive** — The sandbox is one that is kept up to date by whoever installs `wasmtime`, and it is limited in memory, steps, output and time.
 - **Negative** — An answer comes at least one frame late, mostly one or two. A script is for what happens now and then, and not for steering something in every frame.
-- **Negative** — Scripts run on Linux only, and `wasmtime` has to be installed. On Windows a level with scripts works, and its scripts keep their state. kavach has issues for a bundle for Windows and for a `wasmtime` that a game brings along (L60).
-- **Negative** — Each call keeps 1.4 kB of the heap (L60): a game whose scripts are called ten times a second loses 50 MB in an hour.
+- **Neutral** — Scripts need the program `wasmtime`: one that is installed on Linux, or one that the game brings along. On Windows there is no usual place for it, so a `wasmtime.exe` beside the game is taken without a word. Without any, a level with scripts works, and its scripts keep their state (since kavach 3.14.11; before, they ran on Linux only).
+- **Negative** — On Windows a script takes about 100 ms, as wasmtime works its module out each time, and wasmtime is the whole boundary there: a fault in it would give a module the rights of the player ([kavach's ADR 015](https://github.com/MacCracken/kavach/blob/main/docs/adr/015-the-wasm-profile-and-windows.md)).
+- **Neutral** — A run leaves nothing behind: its memory is there for the next one.
 - **Negative** — A script can ask WASI for the time and for random numbers. One that does isn't the same every time.
 - **Neutral** — When several machines share a world, scripts belong on the server alone, as they move what is shared.
 

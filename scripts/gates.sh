@@ -124,8 +124,10 @@ part_oracle() {
     tail -1 "$OUT/oracle-faults.log"
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
+# What runs scripts on Windows.
+WASMTIME_EXE=${WASMTIME_EXE:-build/tools/wasmtime.exe}
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach-wasm.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -144,6 +146,8 @@ consumer() { # consumer <program> <what it says> <how to run> <more stdlib modul
     shift 4
     (cd "$d" && cyrius build "$@" main.cyr build/consumer.exe) >> "$log" 2>&1 || { tail -5 "$log"; bad "$program.cyr does not build with dist/ $*"; }
     ! warned "$log" || bad "warnings in $program.cyr with dist/ $*"
+    # Beside a game for Windows, where kiran looks for it.
+    [ "$program $how" != "consumer_script wine" ] || [ ! -f "$WASMTIME_EXE" ] || ln -f "$WASMTIME_EXE" "$d/build/wasmtime.exe" 2> /dev/null || cp "$WASMTIME_EXE" "$d/build/wasmtime.exe"
     # shellcheck disable=SC2086 # nothing, or a command
     [ "$($how "$d/build/consumer.exe" | tr -d '\r')" = "$says" ] || bad "$program.cyr goes wrong with dist/ $*"
 }
@@ -160,7 +164,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_media "a film has begun again" "$@"
     beside consumer_models "a ball is seen by day" "$@"
     beside consumer_images "red is shown as cyan" "$@"
-    beside consumer_script "a door is used" "$@"
+    beside consumer_script "$([ "$1" = wine ] && [ ! -f "$WASMTIME_EXE" ] && echo "a door stays shut" || echo "a door opens")" "$@"
     beside consumer_ai "a guard shrugs" "$@"
     beside consumer_dynamics "a glass breaks, ice melts and a kite climbs" "$@"
     beside consumer_behavior "a deer runs, and a guard is snappy" "$@"
@@ -341,27 +345,35 @@ wine_ready() {
 part_pe() {
     if ! have wine; then lacks "no wine"; return; fi
     wine_ready
-    suites pe --win
+    if [ -f "$WASMTIME_EXE" ]; then
+        WASMTIME="Z:$(realpath "$WASMTIME_EXE" | tr / '\\')" suites pe --win
+    else
+        suites pe --win
+        echo "no script ran on Windows, as there is no $WASMTIME_EXE: scripts/get_wasmtime.sh windows"
+    fi
+}
+asked_fuzzers() { # every fuzzer, or the one that FUZZER names, for a planted fault that no other one can see
+    find tests -name "${FUZZER:-*}.fcyr" | sort
 }
 part_fuzz() {
     local f log
     # Without one of the two nobody looks at the last block, and a write past its end gets through.
-    for f in $(find tests -name '*.fcyr' | sort); do
+    for f in $(asked_fuzzers); do
         grep -qE '^[^#]*(assert_summary|poison_sweep)\(\)' "$f" || bad "$f ends without assert_summary() or poison_sweep()"
     done
-    for f in $(find tests -name '*.fcyr' | sort); do
+    for f in $(asked_fuzzers); do
         room
         log="$OUT/fuzz-$(suite "$f").log"
         rm -f "$log.failed"
         { cyrius fuzz --poison=ab "$f" > "$log" 2>&1 || touch "$log.failed"; } &
     done
     wait
-    for f in $(find tests -name '*.fcyr' | sort); do
+    for f in $(asked_fuzzers); do
         log="$OUT/fuzz-$(suite "$f").log"
         [ ! -e "$log.failed" ] || { grep -v '^note' "$log" | tail -5; bad "fuzzing, $f"; }
         ! warned "$log" || bad "warnings in $f"
     done
-    echo "$(find tests -name '*.fcyr' | wc -l) fuzzers"
+    echo "$(asked_fuzzers | wc -l) fuzzers"
 }
 
 PARTS=("$@")

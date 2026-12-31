@@ -40,26 +40,23 @@ fn _kiran_sound_read_file(a: *KiranAudio, d: *KiranSoundData, err: *KiranError):
     t, v = _kiran_file_read(_kiran_text_c(d.path), KIRAN_ASSET_MOST, &many, err);
     if (t == Err) { return v; }
     var code = 0;
-    var al = arena_allocator_growable(65536);
+    var al = _kiran_heap();
     if (al == 0) {
         fl_free(v);
         t, code = _kiran_fail_memory(err);
         return code;
     }
-    # shravan takes the memory that it is given, and dhvani what alloc() gives.
-    var lent = alloc_push(al) == 0;
     var read = codec_open_a(al, v, many[0]);
     if (read < 0) { t, code = _kiran_sound_broken(d.path, _kiran_sound_why(read), err); } else {
         var info: *ShrFormatInfo = _kiran_as<ShrFormatInfo>(decode_result_info(read));
-        var buffer = dhvani_buffer_from_interleaved(decode_result_samples(read), info.ch, info.rate);
+        var buffer = dhvani_buffer_from_interleaved_a(al, decode_result_samples(read), info.ch, info.rate);
         if (buffer == 0) { t, code = _kiran_sound_broken(d.path, "it has no sound in it", err); }
         elif (_kiran_audio_too_long(a, dhvani_buffer_frames(buffer), info.ch, info.rate) == 1) {
             t, code = _kiran_sound_broken(d.path, "it is too long", err);
         }
-        elif (_kiran_audio_keep(a, d, buffer) == 0) { t, code = _kiran_fail_memory(err); }
+        elif (_kiran_audio_keep(al, a, d, buffer) == 0) { t, code = _kiran_fail_memory(err); }
     }
-    if (lent == 1) { alloc_pop(); }
-    arena_free(allocator_state(al));
+    _kiran_heap_free(al);
     fl_free(v);
     return code;
 }
@@ -87,8 +84,9 @@ fn kiran_audio_read_files(w: *KiranWorld, err: *KiranError): Result {
 # Writes finished sound into a WAV file with 16 bits for each sample: `frames` frames of left and right, as
 # kiran_audio_render makes them. `Err` when the file can't be written, or without memory.
 fn kiran_audio_save(path: cstring, samples: *f32, frames, sample_rate, err: *KiranError): Result {
-    var al = _kiran_heap_open();
-    var buffer = dhvani_buffer_silence(2, frames, sample_rate);
+    var al = _kiran_heap();
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var buffer = dhvani_buffer_silence_a(al, 2, frames, sample_rate);
     var bytes = fl_alloc(4 * frames + 4096);
     var n = -1;
     if (buffer != 0 && bytes != 0) {
@@ -96,7 +94,6 @@ fn kiran_audio_save(path: cstring, samples: *f32, frames, sample_rate, err: *Kir
         for (var i = 0; i < 2 * frames; i += 1) { to[i] = f32_to(samples[i]); }
         n = wav_encode(dhvani_buffer_samples(buffer), sample_rate, 2, PCM_I16, bytes);
     }
-    _kiran_heap_close(al);
     _kiran_heap_free(al);
     if (n < 0) {
         fl_free(bytes);

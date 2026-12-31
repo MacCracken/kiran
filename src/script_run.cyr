@@ -5,8 +5,9 @@
 # It takes some 6 ms, of which the module itself is the least, and four can run side by side. So a script is for what
 # happens now and then, and not for each frame of each entity.
 #
-# kavach runs modules by the program `wasmtime`, on Linux. Elsewhere, or without it, everything here is there, and no
-# script runs: kiran_wasm_available says so.
+# kavach runs modules by the program `wasmtime`. On Linux it is one that is installed, on Windows a `wasmtime.exe`
+# beside the game; and kiran_script_runtime names another. Without any, everything here is there, and no script runs:
+# kiran_wasm_available says so.
 
 # How long a script may take by the clock, besides its steps, until it is stopped: 5 seconds. A script that works
 # never takes so long, but a machine that is very busy can.
@@ -15,11 +16,12 @@ const _KIRAN_SCRIPT_PATIENCE = 5000;
 const _KIRAN_SCRIPT_SAYS = 1048575;
 
 # A script that runs. `path` is its module, `input` what it is told, and the three limits are steps, bytes and
-# milliseconds. With `reads` its answer is read as well. Once it is over, `done` is 1, and then the rest is there: how
+# milliseconds. `arena` is what kavach works in. With `reads` its answer is read as well. Once it is over, `done` is 1,
+# and then the rest is there: how
 # it has ended, what it has written, what of that is its answer, and what is wrong, in `why`. `failed` says that it
 # hasn't run at all.
 struct KiranScriptRun {
-    entity; path; input: Str; steps; memory; patience; bell; reads;
+    entity; path; input: Str; steps; memory; patience; arena; bell; reads;
     done; code; out_of_time; says: Str; complains: Str; failed; answer: KiranScriptAnswer; why: KiranError;
 }
 # Its answer, and its error.
@@ -47,9 +49,22 @@ fn kiran_script_result_drop(r: *KiranScriptResult): i64 {
 # An address as a run.
 #inline
 fn _kiran_run(p): *KiranScriptRun { return p; }
+# Memory for one run, of an earlier one if there is any. 0 without memory.
+fn _kiran_script_arena(e: *KiranScriptEngine): i64 {
+    if (vec_len(e.idle) > 0) { return vec_pop(e.idle); }
+    return arena_allocator_growable(4096);
+}
+# Keeps it for the next one.
+fn _kiran_script_arena_back(e: *KiranScriptEngine, al): i64 {
+    if (al == 0) { return 0; }
+    reset_via(al);
+    if (vec_push_a(fl_allocator(), e.idle, al) < 0) { arena_free(allocator_state(al)); }
+    return 0;
+}
 # Gives one back, which is over or was never begun.
-fn _kiran_run_free(p): i64 {
+fn _kiran_run_free(e: *KiranScriptEngine, p): i64 {
     var r: *KiranScriptRun = _kiran_run(p);
+    _kiran_script_arena_back(e, r.arena);
     _kiran_text_free(r.input);
     _kiran_text_free(r.says);
     _kiran_text_free(r.complains);
@@ -60,24 +75,71 @@ fn _kiran_run_free(p): i64 {
 
 # ── the sandbox ────────────────────
 
-#ifdef CYRIUS_TARGET_LINUX
-var _kiran_script_begun = 0;                               # whether kavach is ready
-#endif
-# Makes kavach ready, and says whether scripts can run.
-fn _kiran_script_ready(): i64 {
-    #ifdef CYRIUS_TARGET_LINUX
-    if (_kiran_script_begun == 0) { kavach_init(); }
-    _kiran_script_begun = 1;
-    if (wasm_health(0) == 1) { return 1; }
+var _kiran_script_named = 0;                               # 1 when the game says which `wasmtime` it is
+
+# The folder of this program, with the slash behind it, into the _KIRAN_PATH bytes at `into`. Returns how many bytes
+# that takes, or 0 when there is no telling.
+#must_use
+fn _kiran_program_folder(into): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    var wide = fl_calloc(65536);
+    if (wide == 0) { return 0; }
+    var n = sys_self_exe_w(wide, 32767);
+    if (n > 0 && n < 32767) { n = _args_w2u8(wide, into, _KIRAN_PATH); } else { n = 0; }
+    fl_free(wide);
     #endif
+    #ifndef CYRIUS_TARGET_WIN
+    var n = xreadlink("/proc/self/exe", into, _KIRAN_PATH);
+    #endif
+    if (n >= _KIRAN_PATH) { return 0; }
+    while (n > 0) {
+        if (_kiran_is_slash(load8(into + n - 1)) == 1) { return n; }
+        n = n - 1;
+    }
+    return 0;
+}
+# Lets kavach take the `wasmtime` at this path, which counts from the folder of this program unless it begins at a root.
+# Returns 1, or 0 when that is no program that can be run.
+fn _kiran_script_take(path: Str): i64 {
+    var at: u8[_KIRAN_PATH];
+    var n = 0;
+    if (_kiran_path_root(str_data(path), str_len(path)) == 0) {
+        n = _kiran_program_folder(&at);
+        if (n == 0) { return 0; }
+    }
+    if (n + str_len(path) >= _KIRAN_PATH) { return 0; }
+    memcpy(&at + n, str_data(path), str_len(path));
+    at[n + str_len(path)] = 0;
+    return wasm_binary_set(&at) == 0;
+}
+# Says which `wasmtime` runs the scripts of this program, in all worlds: one that a game brings along. `path` counts
+# from the folder that the program is in, unless it begins at a root; 0 takes the name back. It comes before
+# kiran_scripts_start. The file is looked at once and held open: what was looked at is what runs, whatever takes its
+# place. `Err` when it is no program that can be run, and then no other one takes its place.
+fn kiran_script_runtime(path: Str, err: *KiranError): Result {
+    _kiran_script_named = path != 0;
+    if (path == 0) {
+        wasm_binary_set(0);
+        return Ok(0);
+    }
+    if (_kiran_script_take(path) == 1) { return Ok(0); }
+    wasm_binary_set("");                                   # and none it is
+    return _kiran_fail_about(err, KIRAN_ERR_FILE, "this can't run any scripts: ", str_data(path), str_len(path));
+}
+# Says whether scripts can run.
+fn _kiran_script_ready(): i64 {
+    #ifdef CYRIUS_TARGET_WIN
+    if (_kiran_script_named == 0 && wasm_health(0) == 0) { _kiran_script_take(str_from("wasmtime.exe")); }
+    #endif
+    if (wasm_health(0) == 1) { return 1; }
     #ifdef KIRAN_LOGGING
     var v: KiranEvent;
-    _kiran_event(&v, SK_ERROR, "kiran::script", "no script can run: that needs wasmtime, on Linux");
+    _kiran_event(&v, SK_ERROR, "kiran::script", "no script can run: that needs wasmtime");
     _kiran_event_end(&v);
     #endif
     return 0;
 }
-# Whether scripts can run here: on Linux, with `wasmtime` installed.
+# Whether scripts can run here: with a `wasmtime` that is installed, or that the game brings along.
 # rust src/script.rs: ScriptEngine::wasm_available
 #must_use
 fn kiran_wasm_available(e: *KiranScriptEngine): i64 { return e.ready; }
@@ -88,13 +150,12 @@ fn _kiran_run_text(p, n): Str {
     var text = Str { p, n };
     return _kiran_text_copy(&text);
 }
-# Lets a script run, and waits for it. This is what a thread does. What kavach takes for it is about 1.4 kB of the
-# heap that nobody gives back (UPSTREAM(L60)).
+# Lets a script run, and waits for it. This is what a thread does, in the memory of the run.
 fn _kiran_run_work(r: *KiranScriptRun, err: *KiranError): i64 {
-    #ifdef CYRIUS_TARGET_LINUX
-    var rights = policy_minimal();
+    var rights = policy_minimal_a(r.arena);
     SandboxPolicy_set_memory_limit_mb(rights, (r.memory + 1048575) / 1048576);
-    var c = config_timeout_ms(config_policy(config_backend(config_new(), KavachBackend.WASM), rights), r.patience);
+    var c = config_backend(config_new_a(r.arena), KavachBackend.WASM);
+    config_timeout_ms(config_policy(c, rights), r.patience);
     config_fuel(c, r.steps);
     config_stdin(c, str_data(r.input), str_len(r.input));
     var box = sandbox_create(c);
@@ -111,10 +172,6 @@ fn _kiran_run_work(r: *KiranScriptRun, err: *KiranError): i64 {
         } else { r.failed = 1; }
         sandbox_destroy(box);
     } else { r.failed = 1; }
-    #endif
-    #ifndef CYRIUS_TARGET_LINUX
-    r.failed = 1;
-    #endif
     if (r.reads == 1) { _kiran_run_read(r); }
     var bell = r.bell;
     var p = r;
@@ -179,11 +236,12 @@ fn _kiran_run_new(e: *KiranScriptEngine, path, n, input: Str): *KiranScriptRun {
     r.patience = _KIRAN_SCRIPT_PATIENCE + e.config.timeout_ms;
     r.path = fl_alloc(n + 1);
     r.input = _kiran_text_copy(input);
-    if (r.path != 0 && r.input != 0) {
+    r.arena = _kiran_script_arena(e);
+    if (r.path != 0 && r.input != 0 && r.arena != 0) {
         memcpy(r.path, path, n + 1);
         return r;
     }
-    _kiran_run_free(r);
+    _kiran_run_free(e, r);
     return _kiran_run(0);
 }
 # Reads the answer of a script, still on its thread: up to 1 MB of it.
@@ -218,7 +276,7 @@ fn kiran_script_exec(e: *KiranScriptEngine, path: Str, input: Str, out: *KiranSc
         return _kiran_fail_about(err, KIRAN_ERR_FILE, "there is no such script: ", str_data(path), str_len(path));
     }
     if (e.ready == 0) {
-        return _kiran_fail(err, KIRAN_ERR_OTHER, "no script can run here: that needs wasmtime, on Linux");
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "no script can run here: that needs wasmtime");
     }
     if (input == 0) { input = str_from(""); }
     var r: *KiranScriptRun = _kiran_run_new(e, &at, n, input);
@@ -231,7 +289,7 @@ fn kiran_script_exec(e: *KiranScriptEngine, path: Str, input: Str, out: *KiranSc
     out.errors = r.complains;
     r.says = _kiran_as<Str>(0);
     r.complains = _kiran_as<Str>(0);
-    _kiran_run_free(r);
+    _kiran_run_free(e, r);
     if (failed == 0 && out.output != 0 && out.errors != 0) { return Ok(0); }
     if (failed == 1 && out.errors != 0) {
         _kiran_fail_about(err, KIRAN_ERR_OTHER, "a script can't run: ", str_data(out.errors), str_len(out.errors));
@@ -355,18 +413,18 @@ fn _kiran_script_ask(w: *KiranWorld, e: *KiranScriptEngine, m: *KiranScriptMessa
     }
     if (_kiran_script_threads(e) == 0) { return 0; }
     var r: *KiranScriptRun = _kiran_run(0);
-    var al = arena_allocator_growable(4096);
+    var al = _kiran_script_arena(e);
     if (al != 0) {
         var t, input = _kiran_script_question(w, m, s, al, 0);
         if (t == Ok) { r = _kiran_run_new(e, &at, n, input); }
-        arena_free(allocator_state(al));
+        _kiran_script_arena_back(e, al);
     }
     if (r == 0) { return 0; }
     r.entity = m.target;
     r.bell = e.bell;
     r.reads = 1;
     if (vec_push_a(fl_allocator(), e.runs, r) < 0) {
-        _kiran_run_free(r);
+        _kiran_run_free(e, r);
         return 0;
     }
     s.run = r;
@@ -462,7 +520,7 @@ fn _kiran_scripts_finish(w: *KiranWorld, e: *KiranScriptEngine): i64 {
         if (atomic_load_acquire(p + offsetof(KiranScriptRun, done)) == 0) { break; }
         vec_remove(e.runs, 0);
         _kiran_run_finish(w, e, r);
-        _kiran_run_free(r);
+        _kiran_run_free(e, r);
         many = many + 1;
     }
     return many;

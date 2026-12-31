@@ -93,17 +93,15 @@ jobs:
           fi
 
       - name: wasmtime
-        # Runs the modules of scripts (kavach starts it). Their suites fail without it. qemu and wine programs use this one, too.
+        # Runs the modules of scripts (kavach starts it). Their suites fail without it. qemu programs use this one, too, and those
+        # for Windows a wasmtime.exe, which the gates find in build/tools.
         if: matrix.name != 'The oracle'
         run: |
           set -eo pipefail
-          VERSION=52.0.1
-          FILE="wasmtime-v$VERSION-x86_64-linux.tar.xz"
-          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$FILE" \
-            "https://github.com/bytecodealliance/wasmtime/releases/download/v$VERSION/$FILE"
-          echo "d9ba28a44c5eef07c6ca9290264433087895a601aef48ba7ea37d92922fdca9b  $RUNNER_TEMP/$FILE" | sha256sum -c -
-          sudo tar -xJf "$RUNNER_TEMP/$FILE" -C /usr/local/bin --strip-components=1 --wildcards '*/wasmtime'
+          bash scripts/get_wasmtime.sh
+          sudo cp build/tools/wasmtime /usr/local/bin/
           wasmtime --version
+          if [ "${{ matrix.tools }}" = wine ]; then bash scripts/get_wasmtime.sh windows; fi
 
       - name: Install Cyrius toolchain
         # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode it here.

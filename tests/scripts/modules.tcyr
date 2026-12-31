@@ -1,5 +1,6 @@
 # modules.tcyr — modules that run: what they are given and what they may, how they are stopped, what comes of their
-# answers, and that the game goes on meanwhile. Where none can run, on Windows, each check says what is so there.
+# answers, and that the game goes on meanwhile. Where none can run, without `wasmtime`, each check says what is so
+# there.
 # rust src/script.rs: wasm_backend_available, wasm_backend_unavailable_without_feature, exec_wasm_nonexistent_file
 # rust src/script.rs: exec_runs_module_and_limits_cpu, failing_script_keeps_its_state, exec_rejects_link_out_of_cwd
 # rust src/script.rs: run_scripts_executes_module
@@ -29,13 +30,7 @@ fn stopped(code): i64 { return code > 0 || can() == 0; }
 fn test_exec() {
     test_group("one by itself");
     anew(true, 0);
-    #ifdef CYRIUS_TARGET_LINUX
-    var here = 1;
-    #endif
-    #ifndef CYRIUS_TARGET_LINUX
-    var here = 0;
-    #endif
-    assert(can() == here, "modules run on Linux, by wasmtime, and nowhere else");
+    assert(can() == installed(), "modules run where there is a wasmtime, and nowhere else");
     var ok = module("ok.wat", "", "");
     assert(runs(ok, "") == hoped(0, -1), "one that does nothing");
     assert(strlen(wrote()) == 0, "and says nothing");
@@ -149,7 +144,7 @@ fn test_sleeper() {
     assert(clock_now_ms() - began < 15000, "it is woken early");
     var why: cstring = _kiran_run_wrong(r);
     assert_streq(why, hoped("it took too long", "it could not be begun"), "and that is told");
-    _kiran_run_free(r);
+    _kiran_run_free(eng(), r);
     xunlink(path);
 }
 
@@ -317,6 +312,67 @@ fn test_order() {
     xunlink(quick);
 }
 
+# Which `wasmtime` it is.
+fn test_runtime() {
+    test_group("a wasmtime of the game's own");
+    var says = answers("own.wat", 0, "open");
+    var t, v = kiran_script_runtime(str_from("no/such"), err);
+    assert(t == Err && memeq(why(), "this can't run any scripts: no/such", 35) == 1, "one that isn't there");
+    anew(true, 0);
+    assert(can() == 0 && runs(says, "") == -1, "and no other one takes its place");
+    assert_streq(why(), "no script can run here: that needs wasmtime", "which is told");
+    var e = made(says, "stays");
+    tell(e, "go", "");
+    assert(frame() == 1 && streq(state_of(e), "stays") == 1, "scripts keep their state then");
+    t, v = kiran_script_runtime(str_from(both(top, "/own.wat")), err);
+    assert(t == Err, "a file that is no program");
+    t, v = kiran_script_runtime(_kiran_as<Str>(0), err);
+    anew(true, 0);
+    assert(t == Ok && can() == usual(), "the name can be taken back");
+    #ifndef CYRIUS_TARGET_WIN
+    var installed_at: cstring = named();
+    if (installed_at == 0) { installed_at = _wasm_binary_path(); }
+    # Beside this program, wherever that is.
+    var at: u8[_KIRAN_PATH];
+    var n = _kiran_program_folder(&at);
+    memcpy(&at + n, "own-wasmtime", 13);
+    xsymlink(installed_at, &at);
+    t, v = kiran_script_runtime(str_from("own-wasmtime"), err);
+    xunlink(&at);
+    #endif
+    #ifdef CYRIUS_TARGET_WIN
+    if (named() != 0) { t, v = kiran_script_runtime(str_from(named()), err); }
+    #endif
+    anew(true, 0);
+    assert(can() == installed(), "one beside the program, or anywhere");
+    runs(says, "");
+    assert(streq(wrote(), "open") == can(), "runs scripts, also when its place is empty by now");
+    xunlink(says);
+}
+
+# What a run takes is there for the next one.
+fn test_memory() {
+    test_group("memory");
+    anew(true, 0);
+    var one = counts("counts.wat");
+    var e = made(one, "0");
+    for (var i = 0; i < 3; i += 1) {
+        tell(e, "tick", "");
+        frame();
+    }
+    var used = alloc_used();
+    for (var i = 0; i < 20; i += 1) {
+        kiran_script_set_state(kiran_get<KiranScript>(world, e), str_from("0"));
+        tell(e, "tick", "");
+        frame();
+    }
+    assert_streq(state_of(e), hoped("1", "0"), "twenty more have run");
+    # Their texts here take 48 bytes each, and a run that needs more than any before gets another 4 kB, which are kept.
+    # Until kavach 3.14.11 it was 1.4 kB each time.
+    assert(alloc_used() - used < 20 * 48 + 8192, "and left nothing behind");
+    xunlink(one);
+}
+
 # The harness.
 fn main(): i64 {
     alloc_init();
@@ -328,6 +384,8 @@ fn main(): i64 {
     test_exec();
     test_limits();
     test_sleeper();
+    test_runtime();
+    test_memory();
     test_effects();
     test_beside();
     test_crowd();

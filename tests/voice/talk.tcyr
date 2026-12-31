@@ -572,6 +572,8 @@ fn test_mistakes() {
     assert(streq(said, "nothing") == 0, "a teapot");
 }
 
+# What a thread does that does nothing.
+fn idle(arg): i64 { return 0; }
 # The harness.
 fn main(): i64 {
     alloc_init();
@@ -586,6 +588,17 @@ fn main(): i64 {
     test_memory();
     test_scenes();
     test_mistakes();
+    # And all of it again in a program that has had a thread, as most games have: there the stdlib doesn't lead alloc()
+    # elsewhere, and until 2026-12-31 nobody said a word.
+    thread_join(thread_create(&idle, 0));
+    test_order();
+    test_off();
+    test_place();
+    test_pieces();
+    test_own();
+    test_wrong();
+    test_memory();
+    test_scenes();
     kiran_world_free(world);
     return assert_summary();
 }

@@ -217,6 +217,7 @@ def plant(job):
         edit(where, *e)
     env = dict(os.environ, JOBS="2")
     env.setdefault("MABDA", os.path.join(os.path.dirname(ROOT), "mabda"))
+    env.setdefault("WASMTIME_EXE", os.path.join(ROOT, "build", "tools", "wasmtime.exe"))
     if os.path.isfile(os.path.join(ROOT, "build", "gates", "wine", "system.reg")):
         env["WINEPREFIX"] = os.path.join(ROOT, "build", "gates", "wine")
     if parts.split()[0] == "truth" and says:
@@ -225,6 +226,8 @@ def plant(job):
         # The suite that is to object by what it says, and what else is planted; "=== same on" is about scaffold's.
         named = re.match(r"(?:warnings in )?(\S+) on ", says)
         env["SUITES"] = "scaffold silent " + (named.group(1) if named else "")
+    if parts == "fuzz" and edits:
+        env["FUZZER"] = os.path.basename(edits[0][0])[:-5]
     if parts == "dist" and says and "not current" not in says:
         named = re.match(r"(consumer\w*)\.cyr", says)
         env["CONSUMER"] = named.group(1) if named else "consumer"

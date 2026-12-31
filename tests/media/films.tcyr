@@ -238,8 +238,7 @@ fn test_blocks() {
         all = all + f32_to(out[2 * i]) * f32_to(out[2 * i]);
     }
     assert(f64_abs(like) < 0.1 * all, "and another for each packet");
-    # Reading a film asks for nothing that isn't given back, even when there are threads: then what shravan takes is
-    # lost, and it only takes some when a film is opened.
+    # Reading a film asks for nothing that isn't given back, even when there are threads.
     right = new_world(48000) & read_whole(FILM);
     var fd = file_open(FILM, O_RDONLY, 0);
     file_close(fd);
@@ -251,6 +250,15 @@ fn test_blocks() {
     run(3 * 72000 - 1600);
     assert(right == 1 && differ(2 * 72000, 72000, 0) == 0 && alloc_used() == before,
       "a film costs no memory as it goes on");
+    before = alloc_used();
+    for (var i = 0; i < 5; i += 1) {
+        right = right & new_world(44100);
+        cutscene(FILM);
+        run(3000);
+    }
+    # The stdlib keeps 96 bytes of each memory that is given back: the engine's, twice for its shorter blocks, the
+    # film's and its resampler's. 16 are the path's, here.
+    assert(right == 1 && alloc_used() - before == 5 * (4 * 96 + 16), "nor do five that are opened at another rate");
     kiran_world_free(world);
     world = _kiran_as<KiranWorld>(0);
     var again = file_open(FILM, O_RDONLY, 0);

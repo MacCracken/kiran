@@ -16,7 +16,7 @@ What kiran's port has found in other libraries and filed there, for whoever repa
 
 What one hears or sees, or what stops a game, most worth it first:
 
-1. **kavach**: scripts on Windows, and a `wasmtime` that comes with the game (L60).
+1. **svara**: 0.4 MB that stay behind for each sentence in a game with threads (L33).
 
 ## By repository
 
@@ -30,24 +30,13 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 ### kavach
 
-| Issue | What is wrong | What kiran does until then | |
-|---|---|---|---|
-| `2026-12-30-modules-on-windows` (L60) | there is no bundle for modules there | no script runs on Windows; `kiran_wasm_available` is 0 | new |
-| `2026-12-30-a-wasmtime-of-the-programs-own` (L60) | `wasmtime` is looked for in three folders, so a game can't bring its own | nothing: the player has to install it | new |
-| `2026-12-30-memory-that-stays-for-each-call` (L60) | 1.4 kB for each call | nothing: 50 MB in an hour of ten calls a second | new |
-| `2026-12-30-modules-that-stay-compiled` (L14) | each call takes 6 ms, or 20 to 30 on a busy machine | asks beside the game: `src/script_run.cyr` | new |
-
-### dhvani
-
-| Issue | What is wrong | What kiran does until then | |
-|---|---|---|---|
-| `2026-12-30-constructors-that-take-an-allocator` (L33) | memory that is never given back | leads it into an arena: `_kiran_heap_open` in `src/mix.cyr` | |
-| `2026-12-30-the-streaming-resampler-works-out-its-weights-for-each-frame` (L48) | 1.7 ms of a block of 21 instead of 0.28 | nothing | |
+`2026-12-30-modules-that-stay-compiled` (L14): each call of a script takes 6 ms, or 20 to 30 on a busy machine, and 100 on Windows, most of it for wasmtime to start. kiran asks beside the game. The issue has measurements and a recommendation, and is a decision for the maintainer.
 
 ### One each
 
 | Repository, issue | What is wrong | What kiran does until then | |
 |---|---|---|---|
+| **naad**, **garjan**, **svara**, **prani** `2026-12-31-constructors-that-take-an-allocator` (L33) | memory that is never given back once a game has threads: 0.4 MB for each sentence | leads it into an arena while it can: `_kiran_heap_open` in `src/mix.cyr` | being repaired |
 
 ### Done
 
@@ -63,6 +52,8 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 | impetus 2.1.1 | without memory nothing is done by half (L28), colliders and masses can be read (L27), and bodies turn by the exact rotation (L13) | reads no private record any more but for wings |
 | ranga 2.5.1 | grey stays grey, and blurs are ten times as fast (L57) | nothing to change |
 | shravan 2.12.9 | sound on Windows (L16), no silence (L36), films packet by packet (L47), and memory of the caller's for all that reads (L33) | half of `film_sound.cyr` is gone |
+| kavach 3.14.11 | modules on Windows, a `wasmtime` of the game's own, and runs that leave nothing behind (L60) | scripts run on Windows |
+| dhvani 2.12.8 | memory of the caller's (L33), and another rate for a quarter of the time (L48) | builds its engine, sounds and films in memory of their own, also beside threads |
 | ghurni 2.8.2 | memory of the caller's for all that it makes (L33) | builds machines in memory of their own, also beside threads |
 | garjan 2.9.1, naad 2.3.8 | the same bits on every target (L35) | holds all sounds to one number |
 | vanaspati 2.2.1 | an oak's height by its age, from forestry's tables (L68) | its oak and its bamboo grow by them |

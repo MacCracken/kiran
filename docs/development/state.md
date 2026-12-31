@@ -15,7 +15,7 @@ Written on 2026-12-31, after phase 10.3, for whoever goes on. Read CLAUDE.md, th
 ### Where it stands
 
 - **M0 to M9 and 10.1 to 10.3 are done**, each with its commit. All gates pass. Nothing is half finished.
-- **Repairs in the dependencies are under way**, at the maintainer's word: agents take the repositories in [repairs.md](repairs.md) one after the other, each becomes a patch version, which is tagged once its CI is green (the maintainer, 2026-12-30). kiran takes the releases as a change of its own, as it did twice on 2026-12-31 with fifteen, and then the stand-ins marked `UPSTREAM(Ln)` go. Out and not taken yet: kavach 3.14.11 (modules on Windows, L60). Still being repaired: dhvani (L33, L48).
+- **Repairs in the dependencies are under way**, at the maintainer's word: agents take the repositories in [repairs.md](repairs.md) one after the other, each becomes a patch version, which is tagged once its CI is green (the maintainer, 2026-12-30). kiran takes the releases as a change of its own, as it did three times on 2026-12-31 with seventeen, and then the stand-ins marked `UPSTREAM(Ln)` go. Still being repaired: naad, garjan, svara and prani (L33).
 - **Next, 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` fit into one program with sankhya 3.5.1 and itihas 2.7.2 (L9, L67), with itihas before sankhya. The world has a date and a place already, `kiran_world_set_date`.
 - **Then M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate.
 
@@ -184,19 +184,22 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 
 ### Repaired dependencies, 2026-12-31
 
-Fifteen releases that repair what kiran had found, all on the same cyrius, in two changes: goonj 2.4.1, svara 3.15.1, prani 2.4.1, majra 2.13.5, impetus 2.1.1, ranga 2.5.1, raasta 2.1.1 and hoosh 3.0.7; then shravan 2.12.9, ghurni 2.8.2, naad 2.3.8, garjan 2.9.1, vanaspati 2.2.1, dravya 2.2.1 and ushma 2.1.1. What each repairs is in [repairs.md](repairs.md).
+Seventeen releases that repair what kiran had found, all on the same cyrius, in three changes: goonj 2.4.1, svara 3.15.1, prani 2.4.1, majra 2.13.5, impetus 2.1.1, ranga 2.5.1, raasta 2.1.1 and hoosh 3.0.7; then shravan 2.12.9, ghurni 2.8.2, naad 2.3.8, garjan 2.9.1, vanaspati 2.2.1, dravya 2.2.1 and ushma 2.1.1; then kavach 3.14.11 and dhvani 2.12.8. What each repairs is in [repairs.md](repairs.md).
 
 - **What one hears of it**: figures are up to 5 % higher, where they were meant to be, and their voices quiver a little. Animals sound about as before.
 - **What one sees of it**: in 3D what turns goes another way than before, by the exact rotation; the filters of pictures round to the nearest of 256 levels.
 - **Oaks are as slow as oaks**: 8.4 m after 20 years, 18.1 after 50 and 25.2 after 100, by the yield tables of the Forestry Commission, which kiran's suite holds them against. `grown_after` makes one quicker. The law is another one, with two more references of the oracle, 131 now.
 - **What breaks and what melts** goes by dravya's and ushma's own numbers: cast iron holds 960 MPa of a blow and no longer 300, and metals take up to 3 % more or less heat.
 - **Sound files**: one with Vorbis in it is told as such, and what is read leaves nothing behind, also once a game has threads. Made sounds are the same to the last bit on ARM.
+- **Scripts run on Windows**, by a `wasmtime.exe` beside the game, and `kiran_script_runtime` names one that a game brings along, on Linux too. The suites run wasmtime's own program under wine now, and passed on a real Windows. A script takes some 100 ms there. What a run takes is there for the next one; it used to keep 1.4 kB.
+- **Nobody spoke in a game with threads.** The memory for a sentence comes by a way that the stdlib closes with the first thread, and kiran took that for "no memory". The suite for speech runs a second time beside a thread now. What svara and prani take is lost there until their repair is out.
+- **Films at another rate** take 0.74 ms of a block of 21 instead of 2.0, and opening one 53 µs instead of 102.
 - **What went from kiran**: its own throat for animals, its private look into impetus and goonj, and reserved memory for svara: 247 lines came and 665 went.
 - **A mistake of kiran's own**: a room that is open at both ends, such as a passage under a roof, was taken for closed, and echoed for 80 m³ of 240. goonj looks at each edge now. `kiran_room_update` returns 0 without memory.
 - **And one more**: a step of the bodies that had no memory was told as if it had been one. It returns `Err` now, and no time has passed.
-- **Tests**: 137 suites with 6,445 checks. The one for animals compares more than sixty calls with prani's own to the last bit, and measures that no piece is like the one before. New are a room that is open at both ends, a step of the bodies that is refused each piece of memory in turn, and a hundred relays that leave nothing behind.
+- **Tests**: 137 suites with 6,517 checks. The one for animals compares more than sixty calls with prani's own to the last bit, and measures that no piece is like the one before. New are a room that is open at both ends, a step of the bodies that is refused each piece of memory in turn, and a hundred relays that leave nothing behind.
 - **Planted faults** each ran every suite and every program. One names now what has to object, and takes some 10 seconds.
-- **On GitHub** the planted faults never came to an end: before the first one, a search for wine followed links through all of `/usr/lib`. That was the likely cause, and it is gone; the next run will tell. Wine is installed on Ubuntu 24.04, as WineHQ packs it otherwise for 26.04.
+- **On GitHub** the planted faults never came to an end: before the first one, a search for wine followed links through all of `/usr/lib`. Without that these jobs take one to five minutes. Wine is installed on Ubuntu 24.04, as WineHQ packs it otherwise for 26.04, and Windows is green for the first time.
 - **Films without memory**: with shravan 2.12.8 the fuzzer for films ended with a crash under poison, as a piece of an AAC frame wrote to address 0 without memory. 2.12.9 repairs it.
 - **The language models of the suites** are ended properly now, with all that they still answer. Once, on a busy machine under wine, a suite counted the memory while one of them had just begun.
 - **Not done**: nobody has listened to the changed voices.
@@ -714,20 +717,21 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-131 suites with 6,179 checks, the answers to the oracle, 36 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+137 suites with 6,517 checks, the answers to the oracle, 38 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
 - **hisab** 3.6.2, the whole bundle
-- **impetus** 2.1.0 for physics, one of its two bundles
+- **impetus** 2.1.1 for physics, one of its two bundles
 - **pravash** 2.2.0 for fluids
-- **raasta** 2.1.0 for navigation
-- **dhvani** 2.12.7 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
-- **soorat** 2.4.0 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.5.0 for what is seen, and **ranga** 2.5.0 for filters
-- **majra** 2.13.4 (its bundle with the relay) for several machines
-- **kavach** 3.14.10 for scripts, on Linux, with the program `wasmtime`
-- **hoosh** 3.0.6 (its client) for language models
-- **ushma** 2.1.0, **dravya** 2.2.0 and **pavan** 2.1.1 for heat, blows and wings
+- **raasta** 2.1.1 for navigation
+- **dhvani** 2.12.8 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.9 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.1, **naad** 2.3.8, **garjan** 2.9.1 and **ghurni** 2.8.2 for weather, machines and rooms; **svara** 3.15.1, **varna** 2.7.0, **shabda** 3.6.0, **shabdakosh** 3.5.0 and **prani** 2.4.1 for voices
+- **soorat** 2.4.0 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.5.0 for what is seen, and **ranga** 2.5.1 for filters
+- **majra** 2.13.5 (its bundle with the relay) for several machines
+- **kavach** 3.14.11 (its bundle for modules) for scripts, with the program `wasmtime`
+- **hoosh** 3.0.7 (its client) for language models
+- **ushma** 2.1.1, **dravya** 2.2.1 and **pavan** 2.1.1 for heat, blows and wings
+- **vanaspati** 2.2.1 for plants, and **tanmatra** 2.2.0 for stones that decay
 - **bhava** 3.2.0 (its bundle in f64), **jantu** 2.2.0 and **mastishk** 2.1.0 for feelings, drives and brains
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 

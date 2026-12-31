@@ -4,17 +4,27 @@ How an entity gets a script, and how to write one. The decision behind it is [AD
 
 ## What to list
 
-Behind the core: `kavach.cyr`, then `dist/kiran-script.cyr`. `cyrius deps --features scripting` brings kavach. It is for Linux only, so a game that runs on Windows as well leaves it away there:
+Behind the core: `kavach-wasm.cyr`, then `dist/kiran-script.cyr`. `cyrius deps --features scripting` brings kavach.
 
 ```cyrius
 include "lib/kiran.cyr"
-#ifdef CYRIUS_TARGET_LINUX
-include "lib/kavach.cyr"
-#endif
+include "lib/kavach-wasm.cyr"
 include "lib/kiran-script.cyr"
 ```
 
-`wasmtime` has to be installed, in `/usr/bin`, `/usr/local/bin` or `~/.cargo/bin`. Without it, and on Windows, all of this is there and no script runs; `kiran_wasm_available(engine)` says so.
+Scripts are run by the program `wasmtime`:
+
+| | Where it is looked for |
+|---|---|
+| Linux | `/usr/local/bin`, `/usr/bin`, `~/.cargo/bin` |
+| Windows | `wasmtime.exe` in the folder of the game |
+| both | where the game says, and then nowhere else |
+
+```cyrius
+kiran_script_runtime(str_from("tools/wasmtime"), &err)?;   # from the folder of the game; before kiran_scripts_start
+```
+
+`scripts/get_wasmtime.sh` fetches the version that kiran is tried with, and `scripts/get_wasmtime.sh windows` the one for Windows. Without any `wasmtime` all of this is there and no script runs; `kiran_wasm_available(engine)` says so.
 
 ## In the game
 
