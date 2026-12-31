@@ -42,7 +42,7 @@ warned() { grep 'warning:' "$1" | grep -v 'warning: large static data\|lib/mabda
 room() { while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done; } # until one more may start
 
 part_hygiene() {
-    local f
+    local f twice
     for f in $(find src programs tests docs/examples scripts/probes -name '*.*cyr' 2> /dev/null | sort); do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
         ! lints "$f" | grep . || bad "lint of $f"
@@ -109,7 +109,11 @@ part_hygiene() {
     named "lib.models" tests/models
     named "lib.models lib.images" tests/images tests/answers_models.cyr
     named "lib.models lib.rendering" tests/rendering tests/rendering_logging
-    python3 scripts/doc_links.py || bad "links"
+    # A game can have any bundles together, but for the two kinds of physics: so no two modules have the same name in them.
+    twice=$(for f in $(ls src/*.cyr | grep -v '_3d\.cyr$'); do sed -nE 's/^(fn|struct|enum|trait|const|var) (\w+).*/\2/p; s/^ +(_?KIRAN_\w+)(\(\w+\))? = .*/\1/p' "$f" | sort -u; done | sort | uniq -d)
+    [ -z "$twice" ] || bad "more than one module has: $(echo $twice)"
+    python3 scripts/check_docs.py "$OUT/kiran" || bad "the documents"
+    python3 scripts/reference.py --check || bad "the reference"
 }
 named() { # named <sections> <files, or folders of suites>...: whether each of them names the modules of these sections
     local s=$1 f one

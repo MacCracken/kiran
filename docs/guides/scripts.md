@@ -29,7 +29,7 @@ kiran_script_runtime(str_from("tools/wasmtime"), &err)?;   # from the folder of 
 ## In the game
 
 ```cyrius
-kiran_scripts_start(world, _kiran_as<KiranScriptConfig>(0), &err)?;       # before any level is loaded
+kiran_scripts_start(world, 0, &err)?;                      # before any level is loaded
 kiran_script_sounds(world);                                # with kiran-audio.cyr and kiran-script-audio.cyr
 kiran_script_voices(world);                                # with kiran-voice.cyr and kiran-script-voice.cyr
 

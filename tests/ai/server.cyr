@@ -156,8 +156,10 @@ fn _srv_daimon(fd, line, body, n): i64 {
     }
     return _srv_agent(fd, 200, id);
 }
-# One connection.
+# One connection. Wine doesn't always tell somebody who sends that the other side has closed, 1 time in 12 on two busy
+# cores, and Linux and Windows do; so nobody sends for longer than five seconds.
 fn _srv_talk(fd): i64 {
+    sock_set_send_timeout(fd, 5, 0);
     _srv_hear(fd);
     sock_shutdown(fd, 2);
     sock_close(fd);

@@ -1,95 +1,93 @@
 # Kiran
 
-[![Crates.io](https://img.shields.io/crates/v/kiran.svg)](https://crates.io/crates/kiran)
 [![CI](https://github.com/MacCracken/kiran/actions/workflows/ci.yml/badge.svg)](https://github.com/MacCracken/kiran/actions/workflows/ci.yml)
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
 
-> **Kiran** (Sanskrit: किरण — ray of light) — AI-native game engine for AGNOS
+**Kiran** (Sanskrit: किरण, ray of light) is a game engine for AGNOS in [Cyrius](https://github.com/MacCracken/cyrius). It runs on Linux, on x86_64 and ARM, and on Windows. A level is a text file, and much of what a game would otherwise have to write happens by itself: figures speak, ice melts, deer fear the wolf, plants grow, and thunder comes after its lightning.
 
-> **Status: being ported from Rust to Cyrius, as 2.0.0.** The core is there: entities, scenes, input, cameras, animation, a game's files, and the program `kiran`. Where it stands is in [`state.md`](docs/development/state.md), and what comes when in the
-> [port plan](docs/development/kiran-port-plan.md).
+> **Status: 2.0.0 is being finished.** All of the Rust crate 1.1.0 is ported ([state](docs/development/state.md), [plan](docs/development/kiran-port-plan.md)); the hardening pass and the release are left. Until then `kiran = "1"` on crates.io is the released version, and gets no more changes.
 
-Until 2.0.0, use the Rust crate: `kiran = "1"`. 1.1.0 is its last release. It stays on crates.io, and its examples and guides are in [`rust-old/`](rust-old/README.md).
+The same game gives the same numbers, to the last bit, on x86_64, ARM and Windows, and every function is within one unit in the last place of the exact result ([ADR 006](docs/adr/006-one-error-limit.md)).
 
-What 2.0.0 is for is accuracy. The Rust crate says which features there are; where its results and the exact ones differ, the exact ones win, within one limit for every function
-([ADR 006](docs/adr/006-one-error-limit.md)). The architecture and the features below are 1.1.0's, and all of them are ported; in 2.0.0 each feature is a bundle of its own.
+## A level
 
-For AI NPCs and headless simulation, see [joshua](https://github.com/MacCracken/joshua).
-For the visual editor, see [salai](https://github.com/MacCracken/salai).
+```toml
+name = "Yard"
 
-## Architecture
+[[entities]]
+name = "Hall"
+position = [0, 3, 0]
+room = { size = [20, 6, 12], of = "wood" }                 # it echoes
 
-```
-kiran (engine orchestration)
-  ├── hisab        — math (vectors, matrices, geometry, transforms)
-  │
-  ├── rendering:   soorat (GPU/wgpu), prakash (PBR/optics), ranga (image processing)
-  ├── audio:       dhvani (engine), naad (synthesis), shravan (codecs),
-  │                goonj (acoustics), garjan (environmental), ghurni (mechanical)
-  ├── voice:       svara (formant), shabda (G2P), prani (creature vocals)
-  ├── physics:     impetus (rigid body, collision, raycasting)
-  ├── fluids:      pravash (SPH, shallow water)
-  ├── dynamics:    bijli (EM), dravya (materials), ushma (thermo), pavan (aero)
-  │
-  ├── ai:          hoosh (LLM inference)
-  ├── behavior:    bhava (personality), bodh (psychology), mastishk (neuro), jantu (ethology)
-  ├── scripting:   kavach (WASM sandbox)
-  ├── multiplayer: majra (pub/sub relay)
-  ├── navigation:  raasta (pathfinding, navmesh)
-  │
-  ├── biology:     sharira (physiology), jivanu (micro), rasayan (biochem), vanaspati (botany)
-  ├── chemistry:   kimiya (reactions), khanij (geology), tanmatra (atomic), kana (quantum)
-  ├── astronomy:   falak (orbits), jyotish (planetary), tara (stellar), brahmanda (cosmo), badal (weather)
-  └── world:       itihas (history), sankhya (calendars), varna (language), pramana (statistics)
+[[entities]]
+name = "Guard"
+position = [4, 0, 0]
+voice = { of = "female" }
+model = { source = "models/guard.glb" }
+
+[[entities]]
+name = "Deer"
+position = [40, 0, 5]
+creature = { hunger = 0.4, afraid_of = "wolf" }
+
+[[entities]]
+name = "Valley"
+climate = { condition = "rain", temperature = 8, wind = [4, 0, 1] }
 ```
 
-## Consumers
+`kiran check levels/yard.toml` finds the mistakes in it. [All words](docs/guides/levels.md)
 
-| Crate | Role |
-|-------|------|
-| [joshua](https://github.com/MacCracken/joshua) | Simulation layer — headless AI-driven game worlds |
-| [salai](https://github.com/MacCracken/salai) | Visual editor — scene editing, asset preview |
+## A game
 
-## Feature Flags
+```cyrius
+kiran_physics_start(world, 0, &err)?;
+var level = kiran_scene_load_file("levels/yard.toml", &err)?;
+kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, default_alloc(), &err)?;
+...
+kiran_clock_tick(kiran_resource_mut<KiranClock>(world), dt);
+kiran_scheduler_run(&systems, world, &err)?;
+```
 
-### Engine Core
+[Making a game](docs/guides/making-a-game.md) goes through a whole small one, with its `cyrius.cyml`. There are [nine examples](docs/examples/) to run, and a [reference](docs/reference/README.md) of all calls.
 
-| Feature | Dependencies | Description |
-|---------|-------------|-------------|
-| `rendering` | soorat, prakash, ranga | GPU rendering, PBR optics, image processing |
-| `audio` | dhvani, naad, shravan, goonj, garjan, ghurni | Audio engine, synthesis, codecs, acoustics, environmental/mechanical sounds |
-| `voice` | svara, shabda, prani | Formant synthesis, grapheme-to-phoneme, creature vocals |
-| `physics` | impetus | Rigid bodies, collision detection, raycasting |
-| `physics-3d` | impetus (3D) | 3D physics backend |
-| `fluids` | pravash | SPH and shallow water simulation |
-| `dynamics` | bijli, dravya, ushma, pavan | Electromagnetism, materials, thermodynamics, aerodynamics |
-| `ai` | hoosh, reqwest, tokio | LLM inference integration |
-| `behavior` | bhava, bodh, mastishk, jantu | Personality, psychology, neuroscience, ethology |
-| `scripting` | kavach, tokio | WASM script sandbox via wasmtime |
-| `multiplayer` | majra | Networked state sync, relay messaging |
-| `navigation` | raasta | Pathfinding, navmesh, steering |
+## What there is
 
-### Science
+The core needs [hisab](https://github.com/MacCracken/hisab) and the stdlib. Everything else is a bundle of its own in `dist/`, and a game lists those that it wants, each with the library behind it.
 
-| Feature | Dependencies | Description |
-|---------|-------------|-------------|
-| `biology` | sharira, jivanu, rasayan, vanaspati | Physiology, microbiology, biochemistry, botany |
-| `chemistry` | kimiya, khanij, tanmatra, kana | Chemistry, geology, atomic physics, quantum mechanics |
-| `astronomy` | falak, jyotish, tara, brahmanda, badal | Orbital mechanics, planetary positions, stellar physics, cosmology, weather |
-| `world` | itihas, sankhya, varna, pramana | History, calendars, languages, statistics |
+| | Bundles | Stands on |
+|---|---|---|
+| Entities, levels, input, cameras, animation, jobs, assets, saving | `kiran` | hisab |
+| Bodies in 2D or 3D, and what floats | `kiran-physics`, `-physics-3d`, `-fluids`, `-fluid-bodies` | impetus, pravash |
+| People who find their way and walk it | `kiran-navigation`, `-navigation-bodies` | raasta |
+| Sound: files, weather and machines, rooms and walls, blows, films | `kiran-audio`, `-audio-files`, `-audio-made`, `-acoustics`, `-audio-bodies`, `-media` | dhvani, shravan, goonj, naad, garjan, ghurni |
+| Figures that speak and animals that call | `kiran-voice` | svara, shabda, prani |
+| Models, light and shadow, filters, colour grading | `kiran-models`, `-images`, `-rendering` | soorat, ranga, chitra |
+| Several machines, scripts, figures that a language model speaks for | `kiran-net`, `-script`, `-ai` | majra, kavach, hoosh |
+| Heat, blows that break, wings | `kiran-dynamics`, `-heat`, `-heat-bodies`, `-wear`, `-wings` | ushma, dravya, pavan |
+| Moods, drives, brains | `kiran-behavior`, `-creatures`, `-brain`, `-ai-behavior` | bhava, jantu, mastishk |
+| Plants, germs, what is radioactive | `kiran-biology`, `-plants`, `-chemistry`, `-decays` | vanaspati, tanmatra |
+| Planets, the sun, weather, chance | `kiran-astronomy`, `-orbits`, `-weather` and what it does, `-lore`, `-chance` | falak, badal, pramana |
 
-## Build
+**What it doesn't have yet**: a loop and a window of its own, menus, pictures of films, and sight of rain and lightning. When each comes is on the [roadmap](docs/development/roadmap.md). The renderer runs on Linux only, and [not every combination](docs/guides/making-a-game.md#how-large-a-game-can-be) fits into one program.
+
+## From 1.1.0
+
+[The guide](docs/guides/from-1.1.0.md) says how a call looks now, what happens by itself, and which numbers are different. TOML levels load as they are, but for a few things that it names. The Rust crate lies frozen in [`rust-old/`](rust-old/README.md).
+
+## Working on kiran
 
 ```sh
 cyrius deps                                # vendors lib/, hisab included
 cyrius build src/main.cyr build/kiran
 cyrius test
-build/kiran check tests/scenes/room.cyml   # looks for mistakes in a scene
-build/kiran run tests/scenes/room.cyml     # puts it into a world, and says what is there
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the checks for all three targets.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the checks, [getting started](docs/guides/getting-started.md) the layout, and the [overview](docs/architecture/overview.md) how it is built.
+
+## Who uses it
+
+[joshua](https://github.com/MacCracken/joshua), the simulation layer, and [salai](https://github.com/MacCracken/salai), the editor. Both use 1.x until they are ported.
 
 ## License
 
-GPL-3.0-only — see [LICENSE](LICENSE).
+GPL-3.0-only, see [LICENSE](LICENSE).

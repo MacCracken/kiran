@@ -432,7 +432,7 @@ is shown to the maintainer before the milestone that builds it.
 *Done when* a game in a fresh project takes kiran by its tag, and the register of conflicts is closed.
 
 - [x] **11.1 Examples and benchmarks** (2026-12-31): the 8 [examples](../examples/), which print the same on three targets, and twins of the 119 benches, with [both columns](speed.md).
-- [ ] **11.2 Documents**: the migration guide with every changed value, the usage guide, every public function.
+- [x] **11.2 Documents** (2026-12-31): the [guide from 1.1.0](../guides/from-1.1.0.md), with every new name in the [ledger](ledger.md#public-items); guides to [making a game](../guides/making-a-game.md) and to [levels](../guides/levels.md); and a [reference](../reference/README.md) of every public function.
 - [ ] **11.3 The hardening pass** (P(-1)) and a security audit in `docs/audit/`.
 - [ ] **11.4 Release 2.0.0**: `VERSION` on the maintainer's word; they push and tag it.
 
@@ -464,7 +464,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L1 | raasta | Its port to 2.0.0, with what `nav.rs` calls | 6.4 | done 2026-12-27 |
 | L2 | tarang | Its port. An open issue there: `F64_255` collides with mabda's constant | nothing in 2.0.0 (D15) | after raasta's bridges, with drishti |
 | L3 | hisab's users | One hisab tag for all bundles (G4) | start gate | done: 3.6.0 |
-| L4 | cyrius | Higher limits for source size, tokens, structs and float literals; or bundles without comments, which are 7.1 of the 18.1 MB of the largest game. That game doesn't compile today (§2.2) | the combinations of §2.2 | not filed: the maintainer wants to discuss what concerns the language first |
+| L4 | cyrius | Higher limits for source size, tokens, structs and float literals; or bundles without comments, which are 7.1 of the 18.1 MB of the largest game. That game doesn't compile today (§2.2). Measured with kiran's own bundles on 2026-12-31: some 16.5 MB of bundles fit, so a game with bodies, people who go somewhere, sound, what is seen and moods (17.7) doesn't either | the combinations of §2.2 | not filed: the maintainer wants to discuss what concerns the language first |
 | L5 | naad | Another name for its `fit_polynomial`, which kept `chemistry` from `audio` and `voice` | M7, M10 | done 2026-12-29: 2.3.7, and both pairs compile |
 | L9 | sankhya | Another name for `mod_inverse` (abaco has one, too), which keeps `world` from `audio`; and a bundle without avatara, whose many numbers keep it from `astronomy` | M10 | filed 2026-12-30 in sankhya: `mod-inverse-collides-with-abaco`; done 2026-12-30: 3.5.1, with three more names |
 | L10 | kimiya, tanmatra | `q_value` has another unit in each, and one silently replaces the other. Both plan prefixes at their 3.0.0 | games with `chemistry` | known there |

@@ -45,7 +45,7 @@ All of it can be left out but for `about`. Prefabs can have it. A saved level ha
 ```cyrius
 kiran_behavior_start(world, &err)?;                        # these before any level is spawned
 kiran_creatures_start(world, &err)?;
-kiran_ask_start(world, _kiran_as<KiranDaimonConfig>(0), &err)?;
+kiran_ask_start(world, 0, &err)?;
 kiran_answers_feel(world);                                 # moods go along with questions
 
 kiran_world_set_speed(world, 60.0, &err)?;                 # a day of the world in 24 minutes

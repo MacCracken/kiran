@@ -10,13 +10,14 @@
 
 ## Hand-over
 
-Written on 2026-12-31, after phase 11.1, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-31, after phase 11.2, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **M0 to M10 and phase 11.1 are done**, each phase with its commit. All gates pass. Nothing is half finished.
+- **M0 to M10 and phases 11.1 and 11.2 are done**, each phase with its commit. All gates pass. Nothing is half finished.
 - **The dependencies are repaired**, as far as kiran had anything to object to: 25 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in four changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **Next, phase 11.2**, the documents: README and the lower half of the overview still tell of the Rust crate, and whoever comes from 1.1.0 needs a guide with every value that has changed. Then the hardening pass (11.3), and 2.0.0 on the maintainer's word (11.4). M11's three questions are answered (rows 68 to 70 below).
+- **Next, phase 11.3**, the hardening pass and a security audit in `docs/audit/`. Then 2.0.0 on the maintainer's word (11.4). M11's three questions are answered (rows 68 to 70 below).
+- **For 11.4**: README, CONTRIBUTING and SECURITY say that 2.0.0 is being finished; that sentence goes with the release. `docs/guides/making-a-game.md` names the tag 2.0.0 already.
 - **The maintainer judges** a storm, a guard and a wolf by ear, and a level from morning to midnight by eye, before the release (row 70).
 
 ### How the maintainer wants it
@@ -33,12 +34,12 @@ Written on 2026-12-31, after phase 11.1, for whoever goes on. Read CLAUDE.md, th
 
 ### How a phase goes
 
-1. Read the module in `rust-old/`, what the ledger has open (`python3 scripts/ledger.py --open 11.2`), and the libraries. Ask what is open.
+1. Read the module in `rust-old/`, what the ledger has open (`python3 scripts/ledger.py --open 11.3`, nothing by now), and the libraries. Ask what is open.
 2. The references first, in `scripts/oracle/` (`refs.py`, `second.cpp`, `cross.py`, `sweep.py`, `faults.py`), then the code, then its answers in `tests/answers*.cyr`. In this phase that caught what no test would have.
 3. Suites, a fuzzer for whatever takes anything from outside, benchmarks, and a program that takes the bundles (`tests/consumer_*.cyr`), which `scripts/gates.sh` names.
 4. Small mistakes on purpose: `scripts/mutants.py --part 0/5 src/x.cyr=folder/suite`. A look at each that nobody noticed.
 5. An ADR, a guide, the overview, the register of conflicts, the plan, CHANGELOG, and this file.
-6. `cyrius distlib --all`, which ends with 1 (L29), then `python3 scripts/ledger.py`, then the gates.
+6. `cyrius distlib --all`, which ends with 1 (L29), then `python3 scripts/ledger.py` and `python3 scripts/reference.py`, then the gates.
 
 ### How to run the gates
 
@@ -189,7 +190,20 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **10.3 Biology and chemistry** | done 2026-12-31 |
 | **10.4 Astronomy and world** | done 2026-12-31 |
 | **11.1 Examples and benchmarks** | done 2026-12-31 |
-| 11.2 to 11.4 | — |
+| **11.2 Documents** | done 2026-12-31 |
+| 11.3 and 11.4 | — |
+
+### Phase 11.2, 2026-12-31
+
+- **For whoever makes a game**: [making a game](../guides/making-a-game.md) goes through `docs/examples/first_game.cyr`, a ninth example, from the manifest to the last event. The manifest was tried with a project that fetches kiran by a tag. [Levels](../guides/levels.md) has both forms and all 29 words, with every key and what is taken when nothing is said.
+- **For whoever comes from 1.1.0**: [the guide](../guides/from-1.1.0.md) says how a call looks, which bundles a feature is now, what happens by itself, what behaves otherwise and what to do about it, and the numbers that differ. The [ledger](ledger.md#public-items) has what each of the 911 public names is called now.
+- **The reference** (`docs/reference/`): 995 functions with their records and enums, a page for each of 46 bundles, written from the comments by `scripts/reference.py`.
+- **README and the overview** tell of kiran 2.0.0 and no longer of the crate.
+- **The gate holds the documents against the code** (`scripts/check_docs.py`): links, every name of a call or a type, every level by `kiran check`, every word of a level with its keys, and that the reference is current. Four planted faults.
+- **Two kinds of games didn't compile**, which writing this showed: one with voices and animals, and one with rooms and models, as two bundles had the same names. Three have another name now, and a gate sees to it that no two modules share one. No suite had such a pair, as each takes only the bundles that it needs.
+- **`kiran check` said nothing** of a room or a wall without `of`, which never came into being. It does now.
+- **GitHub's Windows job was red for phase 11.1**, by a suite that phase didn't touch: `ai/daimon`. Wine doesn't always tell a sender that the other side has closed; on two busy cores that was 12 of 147 runs, and none of 90 on Linux nor of 76 on a real Windows. Only the test's own server hangs by it, and has a limit for sending now: none of 150 since.
+- **How much fits into a program** is measured with kiran's own bundles: some 16.5 MB of them, with the libraries. A game with bodies, people who go somewhere, sound, what is seen *and* moods is 1 MB over. That is the compiler's limit (L4), and comments are more than a quarter of the source; it is for the maintainer.
 
 ### Phase 11.1, 2026-12-31
 

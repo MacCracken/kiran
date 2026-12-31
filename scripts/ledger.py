@@ -227,7 +227,10 @@ def ported():
         for n, (at, line) in enumerate(lines, 1):
             if m := MARK.match(line):
                 for name in m[2].split(", "):
-                    out.setdefault((kind, m[1], name.strip()), at)
+                    key = (kind, m[1], name.strip())
+                    # Of several places the first counts, but for one that a game sees.
+                    if key not in out or kind == "item" and not called(out[key]).lower().startswith("kiran") and called(at).lower().startswith("kiran"):
+                        out[key] = at
                 if n in idle:
                     wrong.append(f"{at} stands over a function that never runs")
     for path in glob.glob(os.path.join(ROOT, "docs", "examples", "*.cyr")):
@@ -235,6 +238,16 @@ def ported():
         if os.path.exists(os.path.join(ROOT, "rust-old", "examples", name + ".rs")):
             out["example", f"examples/{name}.rs", name] = os.path.relpath(path, ROOT)
     return out, wrong
+
+
+def called(where):
+    """What stands under a comment of the port: the name of a function, a type or a constant."""
+    path, n = where.rsplit(":", 1)
+    with open(os.path.join(ROOT, path)) as f:
+        for line in f.read().split("\n")[int(n):]:
+            if m := re.match(r"\s*(?:enum|struct|trait|const|fn) (\w+)|\s*impl (\w+) for (\w+)", line):
+                return m[1] or f"{m[2]} for {m[3]}"
+    return ""
 
 
 def plan():
@@ -277,11 +290,16 @@ def main():
     for why, keys in reasons.items():
         out.append(f"- {why}: " + ", ".join(f"`{f}`: `{n}`" for f, n in keys))
     for k in kinds:
-        out += ["", f"## {TITLES[k]}", "", "| File | Name | Phase | Ported by |", "|---|---|---|---|"]
+        out += ["", f"## {TITLES[k]}", ""]
+        if k == "item":
+            out += ["What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.1.0.md)). One without a new name is part of another call.", ""]
+        out += ["| File | Name | Now | Phase | Ported by |", "|---|---|---|---|---|"] if k == "item" else ["| File | Name | Phase | Ported by |", "|---|---|---|---|"]
         for i in items:
             if i.kind == k:
                 by = "not carried" if (i.file, i.name) in DROPPED else f"`{done[i.kind, i.file, i.name]}`" if (i.kind, i.file, i.name) in done else ""
-                out.append(f"| `{i.file}` | `{i.name}` | {i.phase} | {by} |")
+                name = called(done[i.kind, i.file, i.name]) if k == "item" and by.startswith("`") else ""
+                now = "" if k != "item" else f" `{name}` |" if name.lower().startswith("kiran") or name.startswith("renderer_") else " |"
+                out.append(f"| `{i.file}` | `{i.name}` |{now} {i.phase} | {by} |")
     text = "\n".join(out) + "\n"
     path = os.path.join(ROOT, LEDGER)
     if args == ["--check"]:

@@ -352,7 +352,11 @@ fn test_check() {
       "a word that nobody knows");
     assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\n"
         + "room = { size = [1, 0, 3], floor = \"x\", humidity = -1 }\n",
-        "entity 'A': room.size has to be above 0: [1.0, 0.0, 3.0]") == 3, "a size, a floor and the air");
+        "entity 'A': room.size has to be above 0: [1.0, 0.0, 3.0]") == 4, "a size, a floor, the air and no walls");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nroom = { size = [1, 2, 3], floor = \"wood\" }\n",
+        "entity 'A': a room needs an of, what its walls are made of") == 1, "a room of nothing isn't there");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nwall = { size = [1, 2, 3] }\n",
+        "entity 'A': a wall needs an of, what it is made of") == 1, "nor is a wall");
     assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nweather = { kind = \"rain\", of = \"Snow\" }\n",
         "entity 'A': weather.of can't be Snow, as this kind is of nothing") == 1, "rain is of nothing, "
       + "in small letters");

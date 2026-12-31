@@ -28,7 +28,7 @@ fn speaker(name: cstring): i64 {
 fn animal(name: cstring): i64 {
     var t, e = kiran_spawn(world, err);
     var s: KiranCreatureVoiceSource;
-    if (kiran_creature_init(&s, str_from(name)) == 0) { return -1; }
+    if (kiran_creature_voice_init(&s, str_from(name)) == 0) { return -1; }
     var v = 0;
     t, v = kiran_set(world, e, &s, err);
     return e;
@@ -68,20 +68,20 @@ fn test_figures() {
 fn test_animals() {
     test_group("animals");
     var s: KiranCreatureVoiceSource;
-    var right = kiran_creature_init(&s, str_from("wolf"));
+    var right = kiran_creature_voice_init(&s, str_from("wolf"));
     assert(right == 1 && str_eq_cstr(s.species_name, "wolf") == 1 && s.arousal == 0.0 && s.fatigue == 0.0
       && s.volume == 1.0 && s.vocalizing == false, "calm and rested");
-    kiran_creature_arousal(&s, 0.7);
-    kiran_creature_fatigue(&s, 0.3);
-    kiran_creature_volume(&s, 0.9);
+    kiran_creature_voice_arousal(&s, 0.7);
+    kiran_creature_voice_fatigue(&s, 0.3);
+    kiran_creature_voice_volume(&s, 0.9);
     assert(s.arousal == f32_from(0.7) && s.fatigue == f32_from(0.3) && s.volume == f32_from(0.9)
       && s.vocalizing == false, "as the game wants it");
-    kiran_creature_arousal(&s, 5.0);
-    kiran_creature_fatigue(&s, f32_from(-1.0));
+    kiran_creature_voice_arousal(&s, 5.0);
+    kiran_creature_voice_fatigue(&s, f32_from(-1.0));
     assert(s.arousal == 1.0 && s.fatigue == 0.0, "from 0 to 1");
-    kiran_creature_arousal(&s, f32_from(F64_NAN));
+    kiran_creature_voice_arousal(&s, f32_from(F64_NAN));
     assert(s.arousal != s.arousal, "what is no number stays none, as in Rust");
-    kiran_creature_drop(&s);
+    kiran_creature_voice_drop(&s);
     right = new_world();
     var e = animal("cat");
     assert(right == 1 && kiran_get<KiranCreatureVoiceSource>(world, e) != 0, "a component");
@@ -216,29 +216,29 @@ fn test_json() {
     assert(says(t, "of has to be one of these: male, female, child") == 1, "of a robot");
 
     var c: KiranCreatureVoiceSource;
-    right = kiran_creature_init(&c, str_from("wolf"));
-    kiran_creature_arousal(&c, 0.5);
-    t, v = kiran_creature_to_json(&c, al, err);
+    right = kiran_creature_voice_init(&c, str_from("wolf"));
+    kiran_creature_voice_arousal(&c, 0.5);
+    t, v = kiran_creature_voice_to_json(&c, al, err);
     want = "{\"species_name\":\"wolf\",\"arousal\":0.5,\"fatigue\":0.0,\"volume\":1.0}";
     assert(right == 1 && is_text(t, v, want) == 1, "an animal as 1.1.0 has it");
-    kiran_creature_drop(&c);
-    t, v = kiran_creature_from_json(&c, str_from(want), err);
+    kiran_creature_voice_drop(&c);
+    t, v = kiran_creature_voice_from_json(&c, str_from(want), err);
     assert(t == Ok && str_eq_cstr(c.species_name, "wolf") == 1 && c.arousal == 0.5 && c.vocalizing == false
       && c.spatial == true && c.max_distance == 50.0, "and back");
     c.spatial = false;
     c.max_distance = 200.0;
-    t, v = kiran_creature_to_json(&c, al, err);
+    t, v = kiran_creature_voice_to_json(&c, al, err);
     want = "{\"species_name\":\"wolf\",\"arousal\":0.5,\"fatigue\":0.0,\"volume\":1.0,\"max_distance\":200.0,"
         + "\"spatial\":false}";
     assert(is_text(t, v, want) == 1, "with what 1.1.0 doesn't have");
-    kiran_creature_drop(&c);
-    t, v = kiran_creature_from_json(&c, str_from(want), err);
+    kiran_creature_voice_drop(&c);
+    t, v = kiran_creature_voice_from_json(&c, str_from(want), err);
     assert(t == Ok && c.spatial == false && c.max_distance == 200.0, "and that back");
-    kiran_creature_drop(&c);
-    t, v = kiran_creature_from_json(&c, str_from("{\"species_name\":\"wolf\",\"arousal\":\"much\",\"fatigue\":0,"
+    kiran_creature_voice_drop(&c);
+    t, v = kiran_creature_voice_from_json(&c, str_from("{\"species_name\":\"wolf\",\"arousal\":\"much\",\"fatigue\":0,"
         + "\"volume\":1}"), err);
     assert(says(t, "arousal has to be a number") == 1, "of one that is agitated in words");
-    t, v = kiran_creature_from_json(&c, str_from("[]"), err);
+    t, v = kiran_creature_voice_from_json(&c, str_from("[]"), err);
     assert(says(t, "a sound has to be a JSON object") == 1, "or of a list");
 }
 

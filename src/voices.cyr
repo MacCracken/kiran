@@ -102,20 +102,20 @@ struct KiranCreatureVoiceSource {
 }
 
 # Gives its text back, of one that no world has taken.
-fn kiran_creature_drop(s: *KiranCreatureVoiceSource): i64 { return _kiran_text_free(s.species_name); }
+fn kiran_creature_voice_drop(s: *KiranCreatureVoiceSource): i64 { return _kiran_text_free(s.species_name); }
 
 # A component.
 impl KiranComponent for KiranCreatureVoiceSource {
     # Its name.
     fn component_name(self): cstring { return "KiranCreatureVoiceSource"; }
     # What gives it back.
-    fn component_drop(self): i64 { return &kiran_creature_drop; }
+    fn component_drop(self): i64 { return &kiran_creature_voice_drop; }
 }
 
 # The voice of one that is calm and rested. Returns 1, or 0 without memory.
 # rust src/voice.rs: CreatureVoiceSource::new
 #must_use
-fn kiran_creature_init(s: *KiranCreatureVoiceSource, species: Str): i64 {
+fn kiran_creature_voice_init(s: *KiranCreatureVoiceSource, species: Str): i64 {
     memset(s, 0, sizeof(KiranCreatureVoiceSource));
     s.volume = 1.0;
     s.max_distance = 50.0;
@@ -132,19 +132,19 @@ fn _kiran_voice_part(x: f32): f32 {
 }
 # How agitated it is.
 # rust src/voice.rs: CreatureVoiceSource::with_arousal
-fn kiran_creature_arousal(s: *KiranCreatureVoiceSource, arousal: f32): i64 {
+fn kiran_creature_voice_arousal(s: *KiranCreatureVoiceSource, arousal: f32): i64 {
     s.arousal = _kiran_voice_part(arousal);
     return 0;
 }
 # How tired its voice is.
 # rust src/voice.rs: CreatureVoiceSource::with_fatigue
-fn kiran_creature_fatigue(s: *KiranCreatureVoiceSource, fatigue: f32): i64 {
+fn kiran_creature_voice_fatigue(s: *KiranCreatureVoiceSource, fatigue: f32): i64 {
     s.fatigue = _kiran_voice_part(fatigue);
     return 0;
 }
 # How loud it is.
 # rust src/voice.rs: CreatureVoiceSource::with_volume
-fn kiran_creature_volume(s: *KiranCreatureVoiceSource, volume: f32): i64 {
+fn kiran_creature_voice_volume(s: *KiranCreatureVoiceSource, volume: f32): i64 {
     s.volume = volume;
     return 0;
 }
@@ -364,7 +364,7 @@ fn kiran_voice_from_json(s: *KiranVoiceSource, text: Str, err: *KiranError): Res
 
 # An animal's voice as JSON.
 # rust src/voice.rs: CreatureVoiceSource::json
-fn kiran_creature_to_json(s: *KiranCreatureVoiceSource, al, err: *KiranError): Result {
+fn kiran_creature_voice_to_json(s: *KiranCreatureVoiceSource, al, err: *KiranError): Result {
     var sb = str_builder_new_a(al);
     if (sb == 0) { return _kiran_fail_memory(err); }
     var bad = str_builder_add_cstr_a(al, sb, "{\"species_name\":") | str_builder_add_json_str_a(al, sb, s.species_name);
@@ -376,8 +376,8 @@ fn kiran_creature_to_json(s: *KiranCreatureVoiceSource, al, err: *KiranError): R
     bad = bad | str_builder_putc_a(al, sb, 125);
     return _kiran_sound_text(sb, bad, al, err);
 }
-# See kiran_creature_from_json. `al` is an arena, for the document.
-fn _kiran_creature_read(s: *KiranCreatureVoiceSource, al, text: Str, err: *KiranError): Result {
+# See kiran_creature_voice_from_json. `al` is an arena, for the document.
+fn _kiran_creature_voice_read(s: *KiranCreatureVoiceSource, al, text: Str, err: *KiranError): Result {
     var d: KiranDoc;
     memset(s, 0, sizeof(KiranCreatureVoiceSource));
     var v = _kiran_sound_open(&d, text, al, err)?;
@@ -387,7 +387,7 @@ fn _kiran_creature_read(s: *KiranCreatureVoiceSource, al, text: Str, err: *Kiran
     var volume = _kiran_doc_number(&d, v, "volume", 1)?;
     var reach = _kiran_doc_number(&d, v, "max_distance", 0)?;
     var spatial = _kiran_doc_yes(&d, v, "spatial", 1)?;
-    if (kiran_creature_init(s, name) == 0) { return _kiran_fail_memory(err); }
+    if (kiran_creature_voice_init(s, name) == 0) { return _kiran_fail_memory(err); }
     s.arousal = _kiran_f32_of(arousal);
     s.fatigue = _kiran_f32_of(fatigue);
     s.volume = _kiran_f32_of(volume);
@@ -397,10 +397,10 @@ fn _kiran_creature_read(s: *KiranCreatureVoiceSource, al, text: Str, err: *Kiran
 }
 # Makes `s` the one that a JSON text says. See kiran_voice_from_json.
 # rust src/voice.rs: CreatureVoiceSource::json
-fn kiran_creature_from_json(s: *KiranCreatureVoiceSource, text: Str, err: *KiranError): Result {
+fn kiran_creature_voice_from_json(s: *KiranCreatureVoiceSource, text: Str, err: *KiranError): Result {
     var al = arena_allocator_growable(4096);
     if (al == 0) { return _kiran_fail_memory(err); }
-    var u, code = _kiran_creature_read(s, al, text, err);
+    var u, code = _kiran_creature_voice_read(s, al, text, err);
     arena_free(allocator_state(al));
     if (u == Err) { return Err(code); }
     return Ok(0);

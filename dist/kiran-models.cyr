@@ -310,7 +310,7 @@ fn kiran_looks_start(w: *KiranWorld, err: *KiranError): Result {
 # models.cyr — reads a model from a .glb or .gltf file, by soorat: its pieces with their surfaces and places, its
 # pictures, its bones and its movements. It needs no graphics card; what draws a model is in stage.cyr.
 #
-#     var file: *KiranModelFile = _kiran_as<KiranModelFile>(kiran_model_load(str_from("models/guard.glb"), &err)?);
+#     var file = kiran_model_load(str_from("models/guard.glb"), &err)?;             # a KiranModelFile
 #     ...
 #     kiran_model_unload(file);
 
@@ -347,7 +347,7 @@ enum KiranPictureEdge { KIRAN_EDGE_AGAIN = 0; KIRAN_EDGE_LAST = 1; KIRAN_EDGE_MI
 # shade counts. `pictures` has a number for each KIRAN_PICTURE_*, which the numbers above are multiplied with, or -1,
 # and `edges` a KIRAN_EDGE_* for each. Of a surface with holes only what is at least as solid as `cut` is there. When
 # `both` is 1 it is seen from behind as well.
-struct KiranSurface {
+struct KiranModelSurface {
     color: f32[4]; glow: f32[3]; metallic: f32; roughness: f32; bumps: f32; shade: f32; cut: f32;
     through: KiranSeeThrough; both; pictures: i64[KIRAN_PICTURES]; edges: i64[KIRAN_PICTURES];
 }
@@ -378,14 +378,14 @@ fn _kiran_model_file(p): *KiranModelFile { return p; }
 #inline
 fn _kiran_piece(p): *KiranPiece { return p; }
 #inline
-fn _kiran_surface(p): *KiranSurface { return p; }
+fn _kiran_model_surface_at(p): *KiranModelSurface { return p; }
 # Piece i of a model.
 #must_use
 fn kiran_model_piece(m: *KiranModelFile, i): *KiranPiece { return _kiran_piece(m.pieces + i * sizeof(KiranPiece)); }
 # Surface i of it.
 #must_use
-fn kiran_model_surface(m: *KiranModelFile, i): *KiranSurface {
-    return _kiran_surface(m.surfaces + i * sizeof(KiranSurface));
+fn kiran_model_surface(m: *KiranModelFile, i): *KiranModelSurface {
+    return _kiran_model_surface_at(m.surfaces + i * sizeof(KiranModelSurface));
 }
 # Where the matrix of a piece is.
 #inline
@@ -447,7 +447,7 @@ fn _kiran_limited_reset(state): i64 { return 0; }
 
 # One of a surface's pictures: its number and what is beyond its edges. One that is for other places than soorat's
 # vertices have is left out.
-fn _kiran_model_picture(s: *KiranSurface, i, from: *SrGltfTexture): i64 {
+fn _kiran_model_picture(s: *KiranModelSurface, i, from: *SrGltfTexture): i64 {
     s.pictures[i] = -1;
     s.edges[i] = KIRAN_EDGE_AGAIN;
     if (from.image < 0 || (from.tex_coord != 0 && i != KIRAN_PICTURE_COLOR)) { return 0; }
@@ -457,13 +457,13 @@ fn _kiran_model_picture(s: *KiranSurface, i, from: *SrGltfTexture): i64 {
     return 1;
 }
 # Takes a surface from soorat's.
-fn _kiran_model_surface(s: *KiranSurface, from: *SrGltfMaterial): i64 {
+fn _kiran_model_surface(s: *KiranModelSurface, from: *SrGltfMaterial): i64 {
     var u: *SrModelMaterialUniforms = _kiran_as<SrModelMaterialUniforms>(from);
     var at = from;
-    memset(s, 0, sizeof(KiranSurface));
+    memset(s, 0, sizeof(KiranModelSurface));
     memcpy(s, at + offsetof(SrModelMaterialUniforms, base_color_factor), 16);
     var to = s;
-    memcpy(to + offsetof(KiranSurface, glow), at + offsetof(SrModelMaterialUniforms, emissive_factor), 12);
+    memcpy(to + offsetof(KiranModelSurface, glow), at + offsetof(SrModelMaterialUniforms, emissive_factor), 12);
     s.metallic = u.metallic;
     s.roughness = u.roughness;
     s.bumps = u.normal_scale;
@@ -594,7 +594,7 @@ fn _kiran_model_all(m: *KiranModelFile, bytes, len): cstring {
     m.above = from.above;
     m.pictures = from.images;
     m.picture_count = from.image_count;
-    m.surfaces = alloc_via(al, from.material_count * sizeof(KiranSurface) + 8);
+    m.surfaces = alloc_via(al, from.material_count * sizeof(KiranModelSurface) + 8);
     if (m.surfaces == 0) { return 0; }
     for (var i = 0; i < from.material_count; i += 1) {
         _kiran_model_surface(kiran_model_surface(m, i),
@@ -669,7 +669,7 @@ fn kiran_model_simple(shape, err: *KiranError): Result {
 # figures.cyr — poses a model that has bones: from what a KiranAnimState says is to be shown to where each bone is.
 # Whoever draws bends the shape by that; soorat does it on the graphics card. This needs no card.
 #
-#     var f: *KiranFigure = _kiran_figure(kiran_figure_new(model, &err)?);
+#     var f = kiran_figure_new(model, &err)?;               # a KiranFigure
 #     kiran_figure_pose(f, &playback);                      # once in a frame
 #     var bones = kiran_figure_bones(f, 0);                 # the matrices that bend piece 0
 
@@ -924,7 +924,7 @@ struct KiranShelfPicture { path: Str; pixels; width; height; image; through; ver
 # number, and in which frame it was asked for last.
 struct KiranShelfChanged { of; said; many; id; round; }
 
-# A surface, as a KiranSurface is: `pictures` are numbers of the shelf here, or 0. To begin with it is
+# A surface, as a KiranModelSurface is: `pictures` are numbers of the shelf here, or 0. To begin with it is
 # kiran_shelf_surface_init's.
 struct KiranShelfSurface {
     color: f32[4]; glow: f32[3]; metallic: f32; roughness: f32; bumps: f32; shade: f32; cut: f32;

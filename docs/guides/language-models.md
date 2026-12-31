@@ -20,7 +20,7 @@ models = ["llama*"]
 ## In the game
 
 ```cyrius
-kiran_ask_start(world, _kiran_as<KiranDaimonConfig>(0), &err)?;           # hoosh is on this machine, at port 8088
+kiran_ask_start(world, 0, &err)?;                          # hoosh is on this machine, at port 8088
 kiran_daimon_model(kiran_ask_client(world), str_from("llama3.2"));
 kiran_answers_aloud(world);                                # with kiran-voice.cyr and kiran-ai-voice.cyr
 
@@ -57,7 +57,7 @@ for (var i = 0; i < many; i += 1) {
 ```cyrius
 var g: KiranDaimonConfig;
 if (kiran_daimon_config_init(&g) == 0) { ... }
-if (kiran_daimon_config_at(&g, _kiran_as<Str>(0), str_from("https://hoosh.example.com")) == 0) { ... }
+if (kiran_daimon_config_at(&g, 0, str_from("https://hoosh.example.com")) == 0) { ... }
 kiran_ask_start(world, &g, &err)?;
 kiran_daimon_token(kiran_ask_client(world), token);
 kiran_daimon_patience(kiran_ask_client(world), 30000);     # ms for an answer; 120000 at first
@@ -71,8 +71,8 @@ For a tool, or a test:
 
 ```cyrius
 var c: KiranDaimonClient;
-if (kiran_daimon_init(&c, _kiran_as<KiranDaimonConfig>(0)) == 0) { ... }
-var text: Str = _kiran_as<Str>(kiran_daimon_infer(&c, str_from("Name a city."), str_from("llama3.2"), arena, &err)?);
+if (kiran_daimon_init(&c, 0) == 0) { ... }
+var text: Str = kiran_daimon_infer(&c, str_from("Name a city."), str_from("llama3.2"), arena, &err)?;
 ```
 
 `kiran_daimon_infer_full` takes a request of hoosh's own client (`hooshc_request_new_a`), with a whole conversation, a temperature or tools, and gives its reply. `kiran_daimon_hoosh` gives that client itself.

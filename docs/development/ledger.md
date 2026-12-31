@@ -824,919 +824,921 @@
 
 ## Public items
 
-| File | Name | Phase | Ported by |
-|---|---|---|---|
-| `src/acoustics.rs` | `RoomAcoustics` | 7.2 | `src/acoustics.cyr:80` |
-| `src/acoustics.rs` | `RoomAcoustics::json` | 7.2 | `src/acoustics.cyr:1163` |
-| `src/acoustics.rs` | `RoomAcoustics::shoebox` | 7.2 | `src/acoustics.cyr:175` |
-| `src/acoustics.rs` | `RoomAcoustics::from_room` | 7.2 | `src/acoustics.cyr:299` |
-| `src/acoustics.rs` | `RoomAcoustics::update_rt60` | 7.2 | `src/acoustics.cyr:299` |
-| `src/acoustics.rs` | `AcousticSource` | 7.2 | `src/acoustics.cyr:423` |
-| `src/acoustics.rs` | `AcousticSource::json` | 7.2 | `src/acoustics.cyr:1280` |
-| `src/acoustics.rs` | `AcousticSource::default` | 7.2 | `src/acoustics.cyr:466` |
-| `src/acoustics.rs` | `AcousticSource::omnidirectional` | 7.2 | `src/acoustics.cyr:466` |
-| `src/acoustics.rs` | `AcousticSource::cardioid` | 7.2 | `src/acoustics.cyr:474` |
-| `src/acoustics.rs` | `AcousticSource::with_directivity` | 7.2 | `src/acoustics.cyr:481` |
-| `src/acoustics.rs` | `AcousticSource::with_front` | 7.2 | `src/acoustics.cyr:487` |
-| `src/acoustics.rs` | `AcousticSource::gain_toward` | 7.2 | `src/acoustics.cyr:585` |
-| `src/acoustics.rs` | `AcousticSource::gain_per_band` | 7.2 | `src/acoustics.cyr:563` |
-| `src/acoustics.rs` | `AcousticPortal` | 7.2 | `src/acoustics.cyr:668` |
-| `src/acoustics.rs` | `AcousticPortal::new` | 7.2 | `src/acoustics.cyr:690` |
-| `src/acoustics.rs` | `AcousticPortal::energy_transfer` | 7.2 | `src/acoustics.cyr:716` |
-| `src/acoustics.rs` | `WallTransmission` | 7.2 | `src/acoustics.cyr:756` |
-| `src/acoustics.rs` | `WallTransmission::json` | 7.2 | `src/acoustics.cyr:1377` |
-| `src/acoustics.rs` | `WallTransmission::new` | 7.2 | `src/acoustics.cyr:765` |
-| `src/acoustics.rs` | `WallTransmission::loss_db` | 7.2 | `src/acoustics.cyr:805` |
-| `src/acoustics.rs` | `WallTransmission::coefficient` | 7.2 | `src/acoustics.cyr:811` |
-| `src/acoustics.rs` | `AcousticsEngine` | 7.2 | `src/acoustics.cyr:960` |
-| `src/acoustics.rs` | `AcousticsEngine::new` | 7.2 | `src/acoustics.cyr:981` |
-| `src/acoustics.rs` | `AcousticsEngine::from_room_acoustics` | 7.2 | `src/acoustics.cyr:981` |
-| `src/acoustics.rs` | `AcousticsEngine::query_occlusion` | 7.2 | `src/acoustics.cyr:1001` |
-| `src/acoustics.rs` | `AcousticsEngine::distance_attenuation` | 7.2 | `src/acoustics.cyr:931` |
-| `src/acoustics.rs` | `AcousticsEngine::doppler` | 7.2 | `src/acoustics.cyr:938` |
-| `src/acoustics.rs` | `AcousticsEngine::doppler_at_temp` | 7.2 | `src/acoustics.cyr:944` |
-| `src/acoustics.rs` | `AcousticsEngine::atmospheric_absorption_at` | 7.2 | `src/acoustics.cyr:1068` |
-| `src/acoustics.rs` | `AcousticsEngine::room` | 7.2 | `src/acoustics.cyr:973` |
-| `src/acoustics.rs` | `AcousticsEngine::temperature` | 7.2 | `src/acoustics.cyr:960` |
-| `src/acoustics.rs` | `ReverbProcessor` | 7.2 | `src/acoustics.cyr:822` |
-| `src/acoustics.rs` | `ReverbProcessor::new` | 7.2 | `src/acoustics.cyr:832` |
-| `src/acoustics.rs` | `ReverbProcessor::for_room` | 7.2 | `src/acoustics.cyr:884` |
-| `src/acoustics.rs` | `ReverbProcessor::process_sample` | 7.2 | `src/acoustics.cyr:914` |
-| `src/acoustics.rs` | `ReverbProcessor::process_buffer` | 7.2 | `src/acoustics.cyr:919` |
-| `src/acoustics.rs` | `ReverbProcessor::reset` | 7.2 | `src/acoustics.cyr:925` |
-| `src/acoustics.rs` | `ReverbProcessor::config` | 7.2 | `src/acoustics.cyr:822` |
-| `src/acoustics.rs` | `rebuild_acoustics_engine` | 7.2 | `src/acoustics.cyr:1076` |
-| `src/ai.rs` | `DaimonConfig` | 9.3 | `src/daimon.cyr:22` |
-| `src/ai.rs` | `DaimonConfig::json` | 9.3 | `src/daimon.cyr:73` |
-| `src/ai.rs` | `DaimonConfig::default` | 9.3 | `src/daimon.cyr:42` |
-| `src/ai.rs` | `DaimonClient` | 9.3 | `src/daimon.cyr:110` |
-| `src/ai.rs` | `DaimonClient::new` | 9.3 | `src/daimon.cyr:136` |
-| `src/ai.rs` | `DaimonClient::register` | 9.3 | `src/daimon.cyr:336` |
-| `src/ai.rs` | `DaimonClient::heartbeat` | 9.3 | `src/daimon.cyr:368` |
-| `src/ai.rs` | `DaimonClient::infer` | 9.3 | `src/daimon.cyr:452` |
-| `src/ai.rs` | `DaimonClient::infer_full` | 9.3 | `src/daimon.cyr:430` |
-| `src/ai.rs` | `DaimonClient::hoosh` | 9.3 | `src/daimon.cyr:413` |
-| `src/ai.rs` | `DaimonClient::agent_id` | 9.3 | `src/daimon.cyr:122` |
-| `src/ai.rs` | `DaimonClient::config` | 9.3 | `src/daimon.cyr:115` |
-| `src/animation.rs` | `AnimNode` | 5.3 | `src/animation.cyr:21` |
-| `src/animation.rs` | `AnimNode::json` | 5.3 | `src/animation.cyr:21` |
-| `src/animation.rs` | `AnimNode::new` | 5.3 | `src/animation.cyr:131` |
-| `src/animation.rs` | `AnimNode::once` | 5.3 | `src/animation.cyr:139` |
-| `src/animation.rs` | `AnimTransition` | 5.3 | `src/animation.cyr:26` |
-| `src/animation.rs` | `AnimTransition::json` | 5.3 | `src/animation.cyr:26` |
-| `src/animation.rs` | `AnimState` | 5.3 | `src/animation.cyr:43` |
-| `src/animation.rs` | `AnimState::default` | 5.3 | `src/animation.cyr:60` |
-| `src/animation.rs` | `AnimState::json` | 5.3 | `src/animation.cyr:403` |
-| `src/animation.rs` | `AnimState::new` | 5.3 | `src/animation.cyr:60` |
-| `src/animation.rs` | `AnimState::add_node` | 5.3 | `src/animation.cyr:131` |
-| `src/animation.rs` | `AnimState::add_transition` | 5.3 | `src/animation.cyr:173` |
-| `src/animation.rs` | `AnimState::set_param` | 5.3 | `src/animation.cyr:237` |
-| `src/animation.rs` | `AnimState::get_param` | 5.3 | `src/animation.cyr:247` |
-| `src/animation.rs` | `AnimState::tick` | 5.3 | `src/animation.cyr:322` |
-| `src/animation.rs` | `AnimState::current_name` | 5.3 | `src/animation.cyr:371` |
-| `src/animation.rs` | `AnimState::is_blending` | 5.3 | `src/animation.cyr:380` |
-| `src/animation.rs` | `AnimState::node_count` | 5.3 | `src/animation.cyr:107` |
-| `src/animation.rs` | `AnimPlayback` | 5.3 | `src/animation.cyr:54` |
-| `src/archetype.rs` | `ArchetypeId` | 2.3 | `src/archetypes.cyr:33` |
-| `src/archetype.rs` | `ArchetypeId::component_count` | 2.3 | `src/archetypes.cyr:346` |
-| `src/archetype.rs` | `ArchetypeId::contains` | 2.3 | `src/archetypes.cyr:364` |
-| `src/archetype.rs` | `ArchetypeStore` | 2.3 | `src/archetypes.cyr:28` |
-| `src/archetype.rs` | `ArchetypeStore::default` | 2.3 | `src/archetypes.cyr:76` |
-| `src/archetype.rs` | `ArchetypeStore::new` | 2.3 | `src/archetypes.cyr:76` |
-| `src/archetype.rs` | `ArchetypeStore::insert` | 2.3 | `src/archetypes.cyr:248` |
-| `src/archetype.rs` | `ArchetypeStore::remove` | 2.3 | `src/archetypes.cyr:287` |
-| `src/archetype.rs` | `ArchetypeStore::get` | 2.3 | `src/archetypes.cyr:307` |
-| `src/archetype.rs` | `ArchetypeStore::get_mut` | 2.3 | `src/archetypes.cyr:307` |
-| `src/archetype.rs` | `ArchetypeStore::query` | 2.3 | `src/archetypes.cyr:399` |
-| `src/archetype.rs` | `ArchetypeStore::query2` | 2.3 | `src/archetypes.cyr:412` |
-| `src/archetype.rs` | `ArchetypeStore::contains` | 2.3 | `src/archetypes.cyr:315` |
-| `src/archetype.rs` | `ArchetypeStore::entity_count` | 2.3 | `src/archetypes.cyr:320` |
-| `src/archetype.rs` | `ArchetypeStore::archetype_count` | 2.3 | `src/archetypes.cyr:325` |
-| `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | 2.3 | `src/archetypes.cyr:337` |
-| `src/asset.rs` | `validate_asset_path` | 4.2 | `src/files.cyr:163` |
-| `src/asset.rs` | `AssetHandle` | 5.4 | `src/assets.cyr:23` |
-| `src/asset.rs` | `AssetHandle::json` | 5.4 | `src/assets.cyr:23` |
-| `src/asset.rs` | `AssetHandle::NONE` | 5.4 | `src/assets.cyr:23` |
-| `src/asset.rs` | `AssetHandle::is_valid` | 5.4 | `src/assets.cyr:23` |
-| `src/asset.rs` | `AssetEntry` | 5.4 | `src/assets.cyr:28` |
-| `src/asset.rs` | `AssetType` | 5.4 | `src/assets.cyr:10` |
-| `src/asset.rs` | `AssetType::json` | 5.4 | `src/assets.cyr:10` |
-| `src/asset.rs` | `AssetType::from_extension` | 5.4 | `src/assets.cyr:119` |
-| `src/asset.rs` | `AssetRegistry` | 5.4 | `src/assets.cyr:33` |
-| `src/asset.rs` | `AssetRegistry::new` | 5.4 | `src/assets.cyr:41` |
-| `src/asset.rs` | `AssetRegistry::register` | 5.4 | `src/assets.cyr:193` |
-| `src/asset.rs` | `AssetRegistry::register_auto` | 5.4 | `src/assets.cyr:230` |
-| `src/asset.rs` | `AssetRegistry::handle_for` | 5.4 | `src/assets.cyr:236` |
-| `src/asset.rs` | `AssetRegistry::get` | 5.4 | `src/assets.cyr:245` |
-| `src/asset.rs` | `AssetRegistry::path_for` | 5.4 | `src/assets.cyr:245` |
-| `src/asset.rs` | `AssetRegistry::count` | 5.4 | `src/assets.cyr:253` |
-| `src/asset.rs` | `AssetRegistry::poll_changes` | 5.4 | `src/assets.cyr:285` |
-| `src/asset.rs` | `AssetRegistry::is_dirty` | 5.4 | `src/assets.cyr:304` |
-| `src/asset.rs` | `AssetRegistry::total_size_bytes` | 5.4 | `src/assets.cyr:271` |
-| `src/asset.rs` | `AssetRegistry::assets_of_type` | 5.4 | `src/assets.cyr:260` |
-| `src/asset.rs` | `AssetRegistry::default` | 5.4 | `src/assets.cyr:41` |
-| `src/asset.rs` | `LoadStatus` | 5.4 | `src/loader.cyr:17` |
-| `src/asset.rs` | `AsyncLoadRequest` | 5.4 | `src/loader.cyr:29` |
-| `src/asset.rs` | `AsyncAssetLoader` | 5.4 | `src/loader.cyr:33` |
-| `src/asset.rs` | `AsyncAssetLoader::default` | 5.4 | `src/loader.cyr:49` |
-| `src/asset.rs` | `AsyncAssetLoader::new` | 5.4 | `src/loader.cyr:49` |
-| `src/asset.rs` | `AsyncAssetLoader::load` | 5.4 | `src/loader.cyr:86` |
-| `src/asset.rs` | `AsyncAssetLoader::poll` | 5.4 | `src/loader.cyr:140` |
-| `src/asset.rs` | `AsyncAssetLoader::drain_completed` | 5.4 | `src/loader.cyr:159` |
-| `src/asset.rs` | `AsyncAssetLoader::pending_count` | 5.4 | `src/loader.cyr:178` |
-| `src/asset.rs` | `AsyncAssetLoader::completed_count` | 5.4 | `src/loader.cyr:183` |
-| `src/asset.rs` | `AsyncAssetLoader::is_busy` | 5.4 | `src/loader.cyr:188` |
-| `src/asset.rs` | `PreprocessStep` | 5.4 | `src/preprocess.cyr:22` |
-| `src/asset.rs` | `PreprocessStep::json` | 5.4 | `src/preprocess.cyr:22` |
-| `src/asset.rs` | `PreprocessPipeline` | 5.4 | `src/preprocess.cyr:42` |
-| `src/asset.rs` | `PreprocessPipeline::default` | 5.4 | `src/preprocess.cyr:87` |
-| `src/asset.rs` | `PreprocessPipeline::json` | 5.4 | `src/preprocess.cyr:42` |
-| `src/asset.rs` | `PreprocessPipeline::new` | 5.4 | `src/preprocess.cyr:87` |
-| `src/asset.rs` | `PreprocessPipeline::add_step` | 5.4 | `src/preprocess.cyr:96` |
-| `src/asset.rs` | `PreprocessPipeline::steps_for` | 5.4 | `src/preprocess.cyr:139` |
-| `src/asset.rs` | `PreprocessPipeline::process` | 5.4 | `src/preprocess.cyr:155` |
-| `src/asset.rs` | `PreprocessPipeline::step_count` | 5.4 | `src/preprocess.cyr:125` |
-| `src/astronomy.rs` | `CelestialBody` | 10.4 | `src/astronomy.cyr:25` |
-| `src/astronomy.rs` | `CelestialBody::json` | 10.4 | `src/astronomy.cyr:12` |
-| `src/astronomy.rs` | `CelestialBody::circular` | 10.4 | `src/astronomy.cyr:53` |
-| `src/astronomy.rs` | `CelestialBody::elliptical` | 10.4 | `src/astronomy.cyr:41` |
-| `src/astronomy.rs` | `CelestialBody::with_inclination` | 10.4 | `src/astronomy.cyr:59` |
-| `src/astronomy.rs` | `WeatherZone` | 10.4 | `src/astronomy.cyr:97` |
-| `src/astronomy.rs` | `WeatherZone::json` | 10.4 | `src/astronomy.cyr:76` |
-| `src/astronomy.rs` | `WeatherCondition` | 10.4 | `src/astronomy.cyr:68` |
-| `src/astronomy.rs` | `WeatherCondition::default` | 10.4 | `src/astronomy.cyr:68` |
-| `src/astronomy.rs` | `WeatherCondition::json` | 10.4 | `src/astronomy.cyr:68` |
-| `src/astronomy.rs` | `WeatherZone::standard` | 10.4 | `src/astronomy.cyr:108` |
-| `src/astronomy.rs` | `WeatherZone::with_temperature` | 10.4 | `src/astronomy.cyr:118` |
-| `src/astronomy.rs` | `WeatherZone::with_humidity` | 10.4 | `src/astronomy.cyr:124` |
-| `src/astronomy.rs` | `WeatherZone::with_wind` | 10.4 | `src/astronomy.cyr:132` |
-| `src/astronomy.rs` | `WeatherZone::with_condition` | 10.4 | `src/astronomy.cyr:139` |
-| `src/audio.rs` | `SoundSource` | 7.1 | `src/sounds.cyr:38` |
-| `src/audio.rs` | `SoundSource::json` | 7.1 | `src/sounds.cyr:641` |
-| `src/audio.rs` | `SoundSource::default` | 7.1 | `src/sounds.cyr:57` |
-| `src/audio.rs` | `SoundSource::new` | 7.1 | `src/sounds.cyr:57` |
-| `src/audio.rs` | `SoundSource::with_volume` | 7.1 | `src/sounds.cyr:85` |
-| `src/audio.rs` | `SoundSource::with_looping` | 7.1 | `src/sounds.cyr:91` |
-| `src/audio.rs` | `SoundSource::non_spatial` | 7.1 | `src/sounds.cyr:97` |
-| `src/audio.rs` | `SoundSource::with_max_distance` | 7.1 | `src/sounds.cyr:103` |
-| `src/audio.rs` | `SoundSource::with_pitch` | 7.1 | `src/sounds.cyr:109` |
-| `src/audio.rs` | `SoundSource::with_bus` | 7.1 | `src/sounds.cyr:115` |
-| `src/audio.rs` | `SoundSource::fade_in` | 7.1 | `src/sounds.cyr:136` |
-| `src/audio.rs` | `SoundSource::play` | 7.1 | `src/sounds.cyr:122` |
-| `src/audio.rs` | `SoundSource::fade_out` | 7.1 | `src/sounds.cyr:144` |
-| `src/audio.rs` | `SoundSource::step_fade` | 7.1 | `src/sounds.cyr:165` |
-| `src/audio.rs` | `SoundPool` | 7.1 | `src/sounds.cyr:211` |
-| `src/audio.rs` | `SoundPool::new` | 7.1 | `src/sounds.cyr:215` |
-| `src/audio.rs` | `SoundPool::try_play` | 7.1 | `src/sounds.cyr:222` |
-| `src/audio.rs` | `SoundPool::release` | 7.1 | `src/sounds.cyr:230` |
-| `src/audio.rs` | `SoundPool::is_full` | 7.1 | `src/sounds.cyr:236` |
-| `src/audio.rs` | `AudioListener` | 7.1 | `src/sounds.cyr:430` |
-| `src/audio.rs` | `AudioListener::default` | 7.1 | `src/sounds.cyr:430` |
-| `src/audio.rs` | `TriggerKind` | 7.1 | `src/sounds.cyr:465` |
-| `src/audio.rs` | `TriggerKind::json` | 7.1 | `src/sounds.cyr:805` |
-| `src/audio.rs` | `SoundTrigger` | 7.1 | `src/sounds.cyr:477` |
-| `src/audio.rs` | `SoundTrigger::json` | 7.1 | `src/sounds.cyr:805` |
-| `src/audio.rs` | `SoundTrigger::on_collision` | 7.1 | `src/sounds.cyr:509` |
-| `src/audio.rs` | `SoundTrigger::on_action` | 7.1 | `src/sounds.cyr:520` |
-| `src/audio.rs` | `SoundTrigger::with_volume` | 7.1 | `src/sounds.cyr:526` |
-| `src/audio.rs` | `AudioEngine` | 7.1 | `src/mix.cyr:67` |
-| `src/audio.rs` | `AudioEngine::new` | 7.1 | `src/mix.cyr:120` |
-| `src/audio.rs` | `AudioEngine::set_listener` | 7.1 | `src/mix.cyr:206` |
-| `src/audio.rs` | `AudioEngine::listener` | 7.1 | `src/mix.cyr:213` |
-| `src/audio.rs` | `AudioEngine::sample_rate` | 7.1 | `src/mix.cyr:217` |
-| `src/audio.rs` | `AudioEngine::buffer_size` | 7.1 | `src/mix.cyr:221` |
-| `src/audio.rs` | `AudioEngine::position_secs` | 7.1 | `src/mix.cyr:225` |
-| `src/audio.rs` | `AudioEngine::graph` | 7.1 | `src/mix.cyr:236` |
-| `src/audio.rs` | `AudioEngine::graph_mut` | 7.1 | `src/mix.cyr:236` |
-| `src/audio.rs` | `AudioEngine::advance` | 7.1 | `src/mix.cyr:231` |
-| `src/audio.rs` | `AudioEngine::spatial_gain` | 7.1 | `src/sounds.cyr:436` |
-| `src/audio.rs` | `AudioEngine::spatial_pan` | 7.1 | `src/sounds.cyr:451` |
-| `src/audio.rs` | `AudioEngine::default` | 7.1 | `src/mix.cyr:120` |
-| `src/audio.rs` | `MixBus` | 7.1 | `src/sounds.cyr:12` |
-| `src/audio.rs` | `MixBus::default` | 7.1 | `src/sounds.cyr:12` |
-| `src/audio.rs` | `MixBus::json` | 7.1 | `src/sounds.cyr:25` |
-| `src/audio.rs` | `MixBusVolumes` | 7.1 | `src/sounds.cyr:244` |
-| `src/audio.rs` | `MixBusVolumes::default` | 7.1 | `src/sounds.cyr:251` |
-| `src/audio.rs` | `MixBusVolumes::new` | 7.1 | `src/sounds.cyr:251` |
-| `src/audio.rs` | `MixBusVolumes::set` | 7.1 | `src/sounds.cyr:272` |
-| `src/audio.rs` | `MixBusVolumes::get` | 7.1 | `src/sounds.cyr:282` |
-| `src/audio.rs` | `MixBusVolumes::effective` | 7.1 | `src/sounds.cyr:289` |
-| `src/audio.rs` | `MixBusVolumes::mute` | 7.1 | `src/sounds.cyr:296` |
-| `src/audio.rs` | `SoundActionEvent` | 7.1 | `src/sounds.cyr:533` |
-| `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
-| `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
-| `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:229` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:242` |
-| `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
-| `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
-| `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
-| `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
-| `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
-| `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:258` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:269` |
-| `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
-| `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
-| `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
-| `src/audio.rs` | `MechanicalSound::with_volume` | 7.1 | `src/sounds.cyr:402` |
-| `src/biology.rs` | `Physiology` | 10.3 | `src/biology.cyr:31` |
-| `src/biology.rs` | `Physiology::json` | 10.3 | `src/biology.cyr:20` |
-| `src/biology.rs` | `PhysiologyGait` | 10.3 | `src/biology.cyr:12` |
-| `src/biology.rs` | `PhysiologyGait::default` | 10.3 | `src/biology.cyr:12` |
-| `src/biology.rs` | `PhysiologyGait::json` | 10.3 | `src/biology.cyr:12` |
-| `src/biology.rs` | `Physiology::new` | 10.3 | `src/biology.cyr:55` |
-| `src/biology.rs` | `Physiology::with_gait` | 10.3 | `src/biology.cyr:66` |
-| `src/biology.rs` | `Physiology::with_speed` | 10.3 | `src/biology.cyr:72` |
-| `src/biology.rs` | `Microbe` | 10.3 | `src/biology.cyr:100` |
-| `src/biology.rs` | `Microbe::json` | 10.3 | `src/biology.cyr:89` |
-| `src/biology.rs` | `MicrobePhase` | 10.3 | `src/biology.cyr:82` |
-| `src/biology.rs` | `MicrobePhase::default` | 10.3 | `src/biology.cyr:82` |
-| `src/biology.rs` | `MicrobePhase::json` | 10.3 | `src/biology.cyr:82` |
-| `src/biology.rs` | `Microbe::new` | 10.3 | `src/biology.cyr:117` |
-| `src/biology.rs` | `Microbe::with_growth_rate` | 10.3 | `src/biology.cyr:129` |
-| `src/biology.rs` | `MetabolicProfile` | 10.3 | `src/biology.cyr:139` |
-| `src/biology.rs` | `MetabolicProfile::json` | 10.3 | `src/biology.cyr:139` |
-| `src/biology.rs` | `MetabolicProfile::new` | 10.3 | `src/biology.cyr:149` |
-| `src/biology.rs` | `MetabolicProfile::is_energy_crisis` | 10.3 | `src/biology.cyr:159` |
-| `src/biology.rs` | `MetabolicProfile::is_anaerobic` | 10.3 | `src/biology.cyr:164` |
-| `src/biology.rs` | `MetabolicProfile::default` | 10.3 | `src/biology.cyr:149` |
-| `src/biology.rs` | `PlantState` | 10.3 | `src/biology.cyr:196` |
-| `src/biology.rs` | `PlantState::json` | 10.3 | `src/biology.cyr:180` |
-| `src/biology.rs` | `PlantStage` | 10.3 | `src/biology.cyr:172` |
-| `src/biology.rs` | `PlantStage::default` | 10.3 | `src/biology.cyr:172` |
-| `src/biology.rs` | `PlantStage::json` | 10.3 | `src/biology.cyr:172` |
-| `src/biology.rs` | `PlantState::seed` | 10.3 | `src/biology.cyr:213` |
-| `src/biology.rs` | `PlantState::mature` | 10.3 | `src/biology.cyr:230` |
-| `src/biology.rs` | `PlantState::above_ground_mass` | 10.3 | `src/biology.cyr:240` |
-| `src/biology.rs` | `PlantState::total_mass` | 10.3 | `src/biology.cyr:245` |
-| `src/chemistry.rs` | `ChemicalBody` | 10.3 | `src/chemistry.cyr:10` |
-| `src/chemistry.rs` | `ChemicalBody::json` | 10.3 | `src/chemistry.cyr:10` |
-| `src/chemistry.rs` | `ChemicalBody::new` | 10.3 | `src/chemistry.cyr:24` |
-| `src/chemistry.rs` | `ChemicalBody::with_concentration` | 10.3 | `src/chemistry.cyr:35` |
-| `src/chemistry.rs` | `ChemicalBody::with_ph` | 10.3 | `src/chemistry.cyr:41` |
-| `src/chemistry.rs` | `GeologicalBody` | 10.3 | `src/chemistry.cyr:49` |
-| `src/chemistry.rs` | `GeologicalBody::json` | 10.3 | `src/chemistry.cyr:49` |
-| `src/chemistry.rs` | `GeologicalBody::new` | 10.3 | `src/chemistry.cyr:65` |
-| `src/chemistry.rs` | `GeologicalBody::with_weathering` | 10.3 | `src/chemistry.cyr:76` |
-| `src/chemistry.rs` | `RadioactiveSource` | 10.3 | `src/chemistry.cyr:92` |
-| `src/chemistry.rs` | `RadioactiveSource::json` | 10.3 | `src/chemistry.cyr:83` |
-| `src/chemistry.rs` | `RadioactiveSource::new` | 10.3 | `src/chemistry.cyr:107` |
-| `src/dynamics.rs` | `EmField` | 10.1 | `src/dynamics.cyr:15` |
-| `src/dynamics.rs` | `EmField::json` | 10.1 | `src/dynamics.cyr:15` |
-| `src/dynamics.rs` | `EmField::new` | 10.1 | `src/dynamics.cyr:38` |
-| `src/dynamics.rs` | `EmField::electric_only` | 10.1 | `src/dynamics.cyr:38` |
-| `src/dynamics.rs` | `EmField::magnetic_only` | 10.1 | `src/dynamics.cyr:44` |
-| `src/dynamics.rs` | `EmField::default` | 10.1 | `src/dynamics.cyr:23` |
-| `src/dynamics.rs` | `MaterialBody` | 10.1 | `src/dynamics.cyr:66` |
-| `src/dynamics.rs` | `MaterialBody::json` | 10.1 | `src/dynamics.cyr:53` |
-| `src/dynamics.rs` | `MaterialBody::new` | 10.1 | `src/dynamics.cyr:82` |
-| `src/dynamics.rs` | `MaterialBody::steel` | 10.1 | `src/dynamics.cyr:96` |
-| `src/dynamics.rs` | `MaterialBody::aluminum` | 10.1 | `src/dynamics.cyr:101` |
-| `src/dynamics.rs` | `MaterialBody::is_yielded` | 10.1 | `src/dynamics.cyr:106` |
-| `src/dynamics.rs` | `MaterialBody::is_failed` | 10.1 | `src/dynamics.cyr:110` |
-| `src/dynamics.rs` | `ThermalBody` | 10.1 | `src/dynamics.cyr:139` |
-| `src/dynamics.rs` | `ThermalBody::json` | 10.1 | `src/dynamics.cyr:122` |
-| `src/dynamics.rs` | `ThermalPhase` | 10.1 | `src/dynamics.cyr:117` |
-| `src/dynamics.rs` | `ThermalPhase::json` | 10.1 | `src/dynamics.cyr:117` |
-| `src/dynamics.rs` | `ThermalBody::new` | 10.1 | `src/dynamics.cyr:162` |
-| `src/dynamics.rs` | `ThermalBody::with_phase` | 10.1 | `src/dynamics.cyr:176` |
-| `src/dynamics.rs` | `ThermalBody::apply_heat` | 10.1 | `src/dynamics.cyr:342` |
-| `src/dynamics.rs` | `AeroSurface` | 10.1 | `src/dynamics.cyr:383` |
-| `src/dynamics.rs` | `AeroSurface::json` | 10.1 | `src/dynamics.cyr:371` |
-| `src/dynamics.rs` | `AeroSurface::new` | 10.1 | `src/dynamics.cyr:394` |
-| `src/dynamics.rs` | `AeroSurface::with_oswald` | 10.1 | `src/dynamics.cyr:406` |
-| `src/dynamics.rs` | `AeroSurface::with_aoa` | 10.1 | `src/dynamics.cyr:412` |
-| `src/fluids.rs` | `FluidEmitter` | 6.3 | `src/fluids.cyr:33` |
-| `src/fluids.rs` | `FluidEmitter::json` | 6.3 | `src/fluids.cyr:20` |
-| `src/fluids.rs` | `FluidEmitter::new` | 6.3 | `src/fluids.cyr:94` |
-| `src/fluids.rs` | `FluidEmitter::with_rate` | 6.3 | `src/fluids.cyr:114` |
-| `src/fluids.rs` | `FluidEmitter::with_velocity` | 6.3 | `src/fluids.cyr:121` |
-| `src/fluids.rs` | `FluidEmitter::with_spread` | 6.3 | `src/fluids.cyr:130` |
-| `src/fluids.rs` | `FluidEmitter::with_max_particles` | 6.3 | `src/fluids.cyr:137` |
-| `src/fluids.rs` | `FluidEmitter::particles_to_emit` | 6.3 | `src/fluids.cyr:187` |
-| `src/fluids.rs` | `FluidBody` | 6.3 | `src/fluids.cyr:49` |
-| `src/fluids.rs` | `FluidBody::json` | 6.3 | `src/fluids.cyr:40` |
-| `src/fluids.rs` | `FluidBody::new` | 6.3 | `src/fluids.cyr:194` |
-| `src/fluids.rs` | `FluidBody::with_drag` | 6.3 | `src/fluids.cyr:210` |
-| `src/fluids.rs` | `FluidBody::compute_buoyancy` | 6.3 | `src/fluids.cyr:224` |
-| `src/fluids.rs` | `FluidSimulation` | 6.3 | `src/fluids.cyr:62` |
-| `src/fluids.rs` | `FluidSimulation::new` | 6.3 | `src/fluids.cyr:320` |
-| `src/fluids.rs` | `FluidSimulation::water_2d` | 6.3 | `src/fluids.cyr:342` |
-| `src/fluids.rs` | `FluidSimulation::step` | 6.3 | `src/fluids.cyr:571` |
-| `src/fluids.rs` | `FluidSimulation::particle_count` | 6.3 | `src/fluids.cyr:396` |
-| `src/fluids.rs` | `FluidSimulation::add_particle` | 6.3 | `src/fluids.cyr:436` |
-| `src/fluids.rs` | `FluidSimulation::clear` | 6.3 | `src/fluids.cyr:455` |
-| `src/fluids.rs` | `step_fluid_simulation` | 6.3 | `src/fluids.cyr:592` |
-| `src/gizmos.rs` | `GizmoCommand` | 5.3 | `src/gizmos.cyr:22` |
-| `src/gizmos.rs` | `Gizmos` | 5.3 | `src/gizmos.cyr:32` |
-| `src/gizmos.rs` | `Gizmos::default` | 5.3 | `src/gizmos.cyr:36` |
-| `src/gizmos.rs` | `Gizmos::new` | 5.3 | `src/gizmos.cyr:36` |
-| `src/gizmos.rs` | `Gizmos::line` | 5.3 | `src/gizmos.cyr:88` |
-| `src/gizmos.rs` | `Gizmos::draw_box` | 5.3 | `src/gizmos.cyr:98` |
-| `src/gizmos.rs` | `Gizmos::sphere` | 5.3 | `src/gizmos.cyr:108` |
-| `src/gizmos.rs` | `Gizmos::ray` | 5.3 | `src/gizmos.cyr:118` |
-| `src/gizmos.rs` | `Gizmos::point` | 5.3 | `src/gizmos.cyr:130` |
-| `src/gizmos.rs` | `Gizmos::commands` | 5.3 | `src/gizmos.cyr:59` |
-| `src/gizmos.rs` | `Gizmos::len` | 5.3 | `src/gizmos.cyr:54` |
-| `src/gizmos.rs` | `Gizmos::is_empty` | 5.3 | `src/gizmos.cyr:54` |
-| `src/gizmos.rs` | `Gizmos::clear` | 5.3 | `src/gizmos.cyr:67` |
-| `src/gpu.rs` | `TextureFilter` | 8.2 | `src/filters.cyr:20` |
-| `src/gpu.rs` | `TextureFilter::json` | 8.2 | `src/filters.cyr:20` |
-| `src/gpu.rs` | `TextureProcessor` | 8.2 | `src/filters.cyr:44` |
-| `src/gpu.rs` | `TextureProcessor::default` | 8.2 | `src/filters.cyr:52` |
-| `src/gpu.rs` | `TextureProcessor::json` | 8.2 | `src/filters.cyr:172` |
-| `src/gpu.rs` | `TextureProcessor::new` | 8.2 | `src/filters.cyr:52` |
-| `src/gpu.rs` | `TextureProcessor::push` | 8.2 | `src/filters.cyr:133` |
-| `src/gpu.rs` | `TextureProcessor::len` | 8.2 | `src/filters.cyr:158` |
-| `src/gpu.rs` | `TextureProcessor::is_empty` | 8.2 | `src/filters.cyr:161` |
-| `src/gpu.rs` | `TextureProcessor::apply` | 8.2 | `src/filters.cyr:268` |
-| `src/gpu.rs` | `ColorGrading` | 8.2 | `src/grading.cyr:14` |
-| `src/gpu.rs` | `ColorGrading::json` | 8.2 | `src/grading.cyr:14` |
-| `src/gpu.rs` | `ColorGrading::default` | 8.2 | `src/grading.cyr:27` |
-| `src/gpu.rs` | `ColorGrading::neutral` | 8.2 | `src/grading.cyr:27` |
-| `src/gpu.rs` | `ColorGrading::apply` | 8.2 | `src/tones.cyr:26` |
-| `src/gpu.rs` | `ColorGrading::is_neutral` | 8.2 | `src/grading.cyr:41` |
-| `src/gpu.rs` | `FrameHistogram` | 8.2 | `src/tones.cyr:46` |
-| `src/gpu.rs` | `FrameHistogram::from_buffer` | 8.2 | `src/tones.cyr:62` |
-| `src/gpu.rs` | `FrameHistogram::average_luminance` | 8.2 | `src/tones.cyr:80` |
-| `src/gpu.rs` | `FrameHistogram::is_underexposed` | 8.2 | `src/tones.cyr:95` |
-| `src/gpu.rs` | `FrameHistogram::is_overexposed` | 8.2 | `src/tones.cyr:99` |
-| `src/gpu.rs` | `SooratRenderer` | 8.1 | `src/soorat.cyr:69` |
-| `src/gpu.rs` | `SooratRenderer::new` | 8.1 | `src/soorat.cyr:88` |
-| `src/gpu.rs` | `SooratRenderer::clear_color` | 8.1 | `src/soorat.cyr:147` |
-| `src/gpu.rs` | `SooratRenderer::sprite_count` | 8.1 | `src/soorat.cyr:154` |
-| `src/gpu.rs` | `SooratRenderer::frame_count` | 8.1 | `src/soorat.cyr:162` |
-| `src/gpu.rs` | `SooratRenderer::camera` | 8.1 | `src/soorat.cyr:166` |
-| `src/gpu.rs` | `SooratRenderer::sprite_batch` | 8.1 | `src/soorat.cyr:158` |
-| `src/gpu.rs` | `SooratRenderer::mesh_queue` | 8.1 | `src/soorat.cyr:178` |
-| `src/gpu.rs` | `SooratRenderer::mesh_count` | 8.1 | `src/soorat.cyr:174` |
-| `src/gpu.rs` | `SooratRenderer::config` | 8.1 | `src/soorat.cyr:137` |
-| `src/gpu.rs` | `SooratRenderer::default` | 8.1 | `src/soorat.cyr:88` |
-| `src/input.rs` | `KeyCode` | 5.1 | `src/input.cyr:19` |
-| `src/input.rs` | `KeyCode::json` | 5.1 | `src/input.cyr:19` |
-| `src/input.rs` | `MouseButton` | 5.1 | `src/input.cyr:48` |
-| `src/input.rs` | `MouseButton::json` | 5.1 | `src/input.cyr:48` |
-| `src/input.rs` | `GamepadButton` | 5.1 | `src/input.cyr:56` |
-| `src/input.rs` | `GamepadButton::json` | 5.1 | `src/input.cyr:56` |
-| `src/input.rs` | `GamepadAxis` | 5.1 | `src/input.cyr:66` |
-| `src/input.rs` | `GamepadAxis::json` | 5.1 | `src/input.cyr:66` |
-| `src/input.rs` | `InputEvent` | 5.1 | `src/input.cyr:103` |
-| `src/input.rs` | `InputEvent::json` | 5.1 | `src/input.cyr:103` |
-| `src/input.rs` | `TouchPhase` | 5.1 | `src/input.cyr:74` |
-| `src/input.rs` | `TouchPhase::json` | 5.1 | `src/input.cyr:74` |
-| `src/input.rs` | `ActionName` | 5.1 | `src/actions.cyr:25` |
-| `src/input.rs` | `InputBinding` | 5.1 | `src/actions.cyr:10` |
-| `src/input.rs` | `InputBinding::json` | 5.1 | `src/actions.cyr:10` |
-| `src/input.rs` | `ActionMap` | 5.1 | `src/actions.cyr:29` |
-| `src/input.rs` | `ActionMap::default` | 5.1 | `src/actions.cyr:37` |
-| `src/input.rs` | `ActionMap::json` | 5.1 | `src/actions.cyr:242` |
-| `src/input.rs` | `ActionMap::new` | 5.1 | `src/actions.cyr:37` |
-| `src/input.rs` | `ActionMap::bind` | 5.1 | `src/actions.cyr:101` |
-| `src/input.rs` | `ActionMap::is_action_pressed` | 5.1 | `src/actions.cyr:181` |
-| `src/input.rs` | `ActionMap::is_action_just_pressed` | 5.1 | `src/actions.cyr:194` |
-| `src/input.rs` | `ActionMap::action_axis` | 5.1 | `src/actions.cyr:208` |
-| `src/input.rs` | `ActionMap::action_count` | 5.1 | `src/actions.cyr:148` |
-| `src/input.rs` | `InputState` | 5.1 | `src/input.cyr:185` |
-| `src/input.rs` | `InputState::default` | 5.1 | `src/input.cyr:226` |
-| `src/input.rs` | `InputState::new` | 5.1 | `src/input.cyr:226` |
-| `src/input.rs` | `InputState::process_event` | 5.1 | `src/input.cyr:344` |
-| `src/input.rs` | `InputState::is_key_pressed` | 5.1 | `src/input.cyr:426` |
-| `src/input.rs` | `InputState::is_key_just_pressed` | 5.1 | `src/input.cyr:430` |
-| `src/input.rs` | `InputState::is_key_just_released` | 5.1 | `src/input.cyr:434` |
-| `src/input.rs` | `InputState::is_mouse_button_pressed` | 5.1 | `src/input.cyr:439` |
-| `src/input.rs` | `InputState::is_mouse_button_just_pressed` | 5.1 | `src/input.cyr:443` |
-| `src/input.rs` | `InputState::is_mouse_button_just_released` | 5.1 | `src/input.cyr:449` |
-| `src/input.rs` | `InputState::mouse_position` | 5.1 | `src/input.cyr:481` |
-| `src/input.rs` | `InputState::is_gamepad_button_pressed` | 5.1 | `src/input.cyr:456` |
-| `src/input.rs` | `InputState::is_gamepad_button_just_pressed` | 5.1 | `src/input.cyr:460` |
-| `src/input.rs` | `InputState::is_gamepad_button_just_released` | 5.1 | `src/input.cyr:466` |
-| `src/input.rs` | `InputState::gamepad_axis` | 5.1 | `src/input.cyr:473` |
-| `src/input.rs` | `InputState::mouse_delta` | 5.1 | `src/input.cyr:487` |
-| `src/input.rs` | `InputState::scroll_delta` | 5.1 | `src/input.cyr:492` |
-| `src/input.rs` | `InputState::touches` | 5.1 | `src/input.cyr:500` |
-| `src/input.rs` | `InputState::text_input` | 5.1 | `src/input.cyr:524` |
-| `src/input.rs` | `InputState::is_cursor_locked` | 5.1 | `src/input.cyr:529` |
-| `src/input.rs` | `InputState::set_context` | 5.1 | `src/input.cyr:535` |
-| `src/input.rs` | `InputState::clear_frame` | 5.1 | `src/input.cyr:386` |
-| `src/job.rs` | `JobPool` | 3.2 | `src/jobs.cyr:16` |
-| `src/job.rs` | `JobPool::new` | 3.2 | `src/jobs.cyr:168` |
-| `src/job.rs` | `JobPool::auto` | 3.2 | `src/jobs.cyr:60` |
-| `src/job.rs` | `JobPool::submit` | 3.2 | `src/jobs.cyr:238` |
-| `src/job.rs` | `JobPool::scope` | 3.2 | `src/jobs.cyr:347` |
-| `src/job.rs` | `JobPool::worker_count` | 3.2 | `src/jobs.cyr:227` |
-| `src/lore.rs` | `CultureProfile` | 10.4 | `src/lore.cyr:13` |
-| `src/lore.rs` | `CultureProfile::json` | 10.4 | `src/lore.cyr:13` |
-| `src/lore.rs` | `CultureProfile::new` | 10.4 | `src/lore.cyr:33` |
-| `src/lore.rs` | `CultureProfile::with_era` | 10.4 | `src/lore.cyr:46` |
-| `src/lore.rs` | `StochasticSource` | 10.4 | `src/lore.cyr:67` |
-| `src/lore.rs` | `StochasticSource::json` | 10.4 | `src/lore.cyr:57` |
-| `src/lore.rs` | `StochasticSource::uniform` | 10.4 | `src/lore.cyr:92` |
-| `src/lore.rs` | `StochasticSource::normal` | 10.4 | `src/lore.cyr:99` |
-| `src/lore.rs` | `StochasticSource::poisson` | 10.4 | `src/lore.cyr:105` |
-| `src/media.rs` | `MediaSource` | 7.4 | `src/media.cyr:35` |
-| `src/media.rs` | `MediaSource::json` | 7.4 | `src/media.cyr:131` |
-| `src/media.rs` | `PlaybackState` | 7.4 | `src/media.cyr:10` |
-| `src/media.rs` | `PlaybackState::default` | 7.4 | `src/media.cyr:10` |
-| `src/media.rs` | `PlaybackState::json` | 7.4 | `src/media.cyr:23` |
-| `src/media.rs` | `MediaSource::new` | 7.4 | `src/media.cyr:54` |
-| `src/media.rs` | `MediaSource::with_volume` | 7.4 | `src/media.cyr:71` |
-| `src/media.rs` | `MediaSource::with_looping` | 7.4 | `src/media.cyr:79` |
-| `src/media.rs` | `MediaSource::is_playing` | 7.4 | `src/media.cyr:106` |
-| `src/nav.rs` | `NavAgent` | 6.4 | `src/nav.cyr:24` |
-| `src/nav.rs` | `NavAgent::new` | 6.4 | `src/nav.cyr:53` |
-| `src/nav.rs` | `NavAgent::set_path` | 6.4 | `src/nav.cyr:65` |
-| `src/nav.rs` | `NavAgent::stop` | 6.4 | `src/nav.cyr:95` |
-| `src/nav.rs` | `NavAgent::current_target` | 6.4 | `src/nav.cyr:103` |
-| `src/nav.rs` | `NavAgent::step` | 6.4 | `src/nav.cyr:192` |
-| `src/nav.rs` | `NavAgent::remaining_waypoints` | 6.4 | `src/nav.cyr:112` |
-| `src/nav.rs` | `request_grid_path` | 6.4 | `src/nav.cyr:215` |
-| `src/net.rs` | `NodeId` | 9.1 | `src/net.cyr:23` |
-| `src/net.rs` | `NetRole` | 9.1 | `src/net.cyr:29` |
-| `src/net.rs` | `NetRole::default` | 9.1 | `src/net.cyr:622` |
-| `src/net.rs` | `NetRole::json` | 9.1 | `src/net_text.cyr:22` |
-| `src/net.rs` | `NetOwner` | 9.1 | `src/net.cyr:105` |
-| `src/net.rs` | `NetOwner::json` | 9.1 | `src/net.cyr:115` |
-| `src/net.rs` | `Replicated` | 9.1 | `src/net.cyr:111` |
-| `src/net.rs` | `Replicated::default` | 9.1 | `src/net.cyr:147` |
-| `src/net.rs` | `Reliability` | 9.1 | `src/net.cyr:38` |
-| `src/net.rs` | `Reliability::json` | 9.1 | `src/net_text.cyr:24` |
-| `src/net.rs` | `NetMessage` | 9.1 | `src/net.cyr:42` |
-| `src/net.rs` | `NetMessage::json` | 9.1 | `src/net_text.cyr:20` |
-| `src/net.rs` | `StateSnapshot` | 9.1 | `src/net.cyr:66` |
-| `src/net.rs` | `StateSnapshot::json` | 9.1 | `src/net_text.cyr:109` |
-| `src/net.rs` | `EntityState` | 9.1 | `src/net.cyr:62` |
-| `src/net.rs` | `EntityState::json` | 9.1 | `src/net_text.cyr:35` |
-| `src/net.rs` | `StateDelta` | 9.1 | `src/net.cyr:71` |
-| `src/net.rs` | `StateDelta::json` | 9.1 | `src/net_text.cyr:109` |
-| `src/net.rs` | `InputMessage` | 9.1 | `src/net.cyr:75` |
-| `src/net.rs` | `InputMessage::json` | 9.1 | `src/net_text.cyr:109` |
-| `src/net.rs` | `NetState` | 9.1 | `src/net.cyr:97` |
-| `src/net.rs` | `NetState::new` | 9.1 | `src/net.cyr:605` |
-| `src/net.rs` | `NetState::server` | 9.1 | `src/net.cyr:617` |
-| `src/net.rs` | `NetState::client` | 9.1 | `src/net.cyr:622` |
-| `src/net.rs` | `NetState::add_peer` | 9.1 | `src/net.cyr:656` |
-| `src/net.rs` | `NetState::remove_peer` | 9.1 | `src/net.cyr:666` |
-| `src/net.rs` | `NetState::peer_count` | 9.1 | `src/net.cyr:675` |
-| `src/net.rs` | `NetState::peers` | 9.1 | `src/net.cyr:678` |
-| `src/net.rs` | `NetState::send` | 9.1 | `src/net.cyr:509` |
-| `src/net.rs` | `NetState::drain_outbox` | 9.1 | `src/net.cyr:519` |
-| `src/net.rs` | `NetState::receive` | 9.1 | `src/net.cyr:536` |
-| `src/net.rs` | `NetState::drain_inbox` | 9.1 | `src/net.cyr:555` |
-| `src/net.rs` | `NetState::advance_tick` | 9.1 | `src/net.cyr:686` |
-| `src/net.rs` | `NetState::relay` | 9.1 | `src/net.cyr:702` |
-| `src/net.rs` | `NetState::broadcast_via_relay` | 9.1 | `src/net.cyr:709` |
-| `src/net.rs` | `NetState::is_server` | 9.1 | `src/net.cyr:692` |
-| `src/net.rs` | `NetState::is_client` | 9.1 | `src/net.cyr:695` |
-| `src/net.rs` | `TaggedMessage` | 9.1 | `src/net_channel.cyr:19` |
-| `src/net.rs` | `TaggedMessage::json` | 9.1 | `src/net_channel.cyr:253` |
-| `src/net.rs` | `ReliableChannel` | 9.1 | `src/net_channel.cyr:26` |
-| `src/net.rs` | `ReliableChannel::default` | 9.1 | `src/net_channel.cyr:41` |
-| `src/net.rs` | `ReliableChannel::new` | 9.1 | `src/net_channel.cyr:41` |
-| `src/net.rs` | `ReliableChannel::send` | 9.1 | `src/net_channel.cyr:86` |
-| `src/net.rs` | `ReliableChannel::ack` | 9.1 | `src/net_channel.cyr:120` |
-| `src/net.rs` | `ReliableChannel::pending_retransmit` | 9.1 | `src/net_channel.cyr:131` |
-| `src/net.rs` | `ReliableChannel::receive` | 9.1 | `src/net_channel.cyr:145` |
-| `src/net.rs` | `ReliableChannel::pending_count` | 9.1 | `src/net_channel.cyr:138` |
-| `src/net.rs` | `ReliableChannel::trim_received` | 9.1 | `src/net_channel.cyr:184` |
-| `src/net.rs` | `InterestArea` | 9.1 | `src/net_sync.cyr:18` |
-| `src/net.rs` | `InterestArea::new` | 9.1 | `src/net_sync.cyr:22` |
-| `src/net.rs` | `InterestArea::contains` | 9.1 | `src/net_sync.cyr:65` |
-| `src/net.rs` | `build_snapshot_filtered` | 9.1 | `src/net_sync.cyr:116` |
-| `src/net.rs` | `build_snapshot` | 9.1 | `src/net_sync.cyr:111` |
-| `src/net.rs` | `build_delta` | 9.1 | `src/net_sync.cyr:180` |
-| `src/net.rs` | `apply_snapshot` | 9.1 | `src/net_sync.cyr:243` |
-| `src/net.rs` | `NetInterpolation` | 9.1 | `src/net_sync.cyr:261` |
-| `src/net.rs` | `NetInterpolation::default` | 9.1 | `src/net_sync.cyr:272` |
-| `src/net.rs` | `NetInterpolation::set_target` | 9.1 | `src/net_sync.cyr:298` |
-| `src/net.rs` | `NetInterpolation::advance` | 9.1 | `src/net_sync.cyr:312` |
-| `src/net.rs` | `NetInterpolation::current` | 9.1 | `src/net_sync.cyr:360` |
-| `src/net.rs` | `NetInterpolation::is_complete` | 9.1 | `src/net_sync.cyr:322` |
-| `src/net.rs` | `apply_snapshot_interpolated` | 9.1 | `src/net_sync.cyr:412` |
-| `src/net.rs` | `step_interpolation` | 9.1 | `src/net_sync.cyr:437` |
-| `src/net.rs` | `PredictionBuffer` | 9.1 | `src/net_sync.cyr:463` |
-| `src/net.rs` | `PredictionBuffer::new` | 9.1 | `src/net_sync.cyr:467` |
-| `src/net.rs` | `PredictionBuffer::record` | 9.1 | `src/net_sync.cyr:495` |
-| `src/net.rs` | `PredictionBuffer::at_tick` | 9.1 | `src/net_sync.cyr:541` |
-| `src/net.rs` | `PredictionBuffer::check_prediction` | 9.1 | `src/net_sync.cyr:553` |
-| `src/net.rs` | `PredictionBuffer::discard_before` | 9.1 | `src/net_sync.cyr:580` |
-| `src/net.rs` | `PredictionBuffer::len` | 9.1 | `src/net_sync.cyr:593` |
-| `src/net.rs` | `PredictionBuffer::is_empty` | 9.1 | `src/net_sync.cyr:593` |
-| `src/net.rs` | `ClockSync` | 9.1 | `src/net_sync.cyr:602` |
-| `src/net.rs` | `ClockSync::default` | 9.1 | `src/net_sync.cyr:606` |
-| `src/net.rs` | `ClockSync::new` | 9.1 | `src/net_sync.cyr:606` |
-| `src/net.rs` | `ClockSync::record_sample` | 9.1 | `src/net_sync.cyr:637` |
-| `src/net.rs` | `ClockSync::to_server_time` | 9.1 | `src/net_sync.cyr:667` |
-| `src/net.rs` | `ClockSync::to_local_time` | 9.1 | `src/net_sync.cyr:675` |
-| `src/net.rs` | `serialize_component` | 9.1 | `src/net_text.cyr:278` |
-| `src/net.rs` | `apply_replicated_component` | 9.1 | `src/net_text.cyr:289` |
-| `src/net.rs` | `apply_delta` | 9.1 | `src/net_sync.cyr:248` |
-| `src/personality.rs` | `Personality` | 10.2 | `src/behavior.cyr:21` |
-| `src/personality.rs` | `Personality::new` | 10.2 | `src/behavior.cyr:49` |
-| `src/personality.rs` | `Personality::set_trait` | 10.2 | `src/behavior.cyr:59` |
-| `src/personality.rs` | `Personality::dominant_emotion` | 10.2 | `src/behavior.cyr:79` |
-| `src/personality.rs` | `Personality::stimulate` | 10.2 | `src/behavior.cyr:101` |
-| `src/personality.rs` | `Personality::decay_mood` | 10.2 | `src/behavior.cyr:109` |
-| `src/personality.rs` | `Personality::emotional_intensity` | 10.2 | `src/behavior.cyr:85` |
-| `src/personality.rs` | `Personality::compose_prompt` | 10.2 | `src/behavior.cyr:183` |
-| `src/personality.rs` | `MoodStimulus` | 10.2 | `src/behavior.cyr:125` |
-| `src/personality.rs` | `process_mood_stimuli` | 10.2 | `src/behavior.cyr:133` |
-| `src/personality.rs` | `decay_all_moods` | 10.2 | `src/behavior.cyr:150` |
-| `src/personality.rs` | `Cognition` | 10.2 | `src/cognition.cyr:12` |
-| `src/personality.rs` | `Cognition::new` | 10.2 | `src/cognition.cyr:19` |
-| `src/personality.rs` | `Cognition::decision_time` | 10.2 | `src/cognition.cyr:34` |
-| `src/personality.rs` | `Cognition::movement_time` | 10.2 | `src/cognition.cyr:69` |
-| `src/personality.rs` | `Cognition::retention` | 10.2 | `src/cognition.cyr:97` |
-| `src/personality.rs` | `Cognition::default` | 10.2 | `src/cognition.cyr:19` |
-| `src/personality.rs` | `NeuralState` | 10.2 | `src/brain.cyr:13` |
-| `src/personality.rs` | `NeuralState::new` | 10.2 | `src/brain.cyr:29` |
-| `src/personality.rs` | `NeuralState::default` | 10.2 | `src/brain.cyr:29` |
-| `src/personality.rs` | `CreatureBehavior` | 10.2 | `src/creatures.cyr:40` |
-| `src/personality.rs` | `CreatureBehavior::new` | 10.2 | `src/creatures.cyr:63` |
-| `src/personality.rs` | `CreatureBehavior::default` | 10.2 | `src/creatures.cyr:63` |
-| `src/physics.rs` | `RigidBody` | 6.1 | `src/bodies.cyr:17` |
-| `src/physics.rs` | `RigidBody::dynamic` | 6.1 | `src/bodies.cyr:50` |
-| `src/physics.rs` | `RigidBody::fixed` | 6.1 | `src/bodies.cyr:54` |
-| `src/physics.rs` | `RigidBody::kinematic` | 6.1 | `src/bodies.cyr:58` |
-| `src/physics.rs` | `RigidBody::with_damping` | 6.1 | `src/bodies.cyr:62` |
-| `src/physics.rs` | `RigidBody::with_fixed_rotation` | 6.1 | `src/bodies.cyr:70` |
-| `src/physics.rs` | `RigidBody::with_gravity_scale` | 6.1 | `src/bodies.cyr:77` |
-| `src/physics.rs` | `Collider` | 6.1 | `src/bodies.cyr:26` |
-| `src/physics.rs` | `Collider::ball` | 6.1 | `src/bodies.cyr:96` |
-| `src/physics.rs` | `Collider::cuboid` | 6.1 | `src/bodies.cyr:102` |
-| `src/physics.rs` | `Collider::capsule` | 6.1 | `src/bodies.cyr:108` |
-| `src/physics.rs` | `Collider::segment` | 6.1 | `src/bodies.cyr:114` |
-| `src/physics.rs` | `Collider::convex_hull` | 6.1 | `src/bodies.cyr:121` |
-| `src/physics.rs` | `Collider::with_material` | 6.1 | `src/bodies.cyr:138` |
-| `src/physics.rs` | `Collider::with_offset` | 6.1 | `src/bodies.cyr:145` |
-| `src/physics.rs` | `Collider::sensor` | 6.1 | `src/bodies.cyr:152` |
-| `src/physics.rs` | `Collider::with_mass` | 6.1 | `src/bodies.cyr:159` |
-| `src/physics.rs` | `Collider::with_layer` | 6.1 | `src/bodies.cyr:167` |
-| `src/physics.rs` | `Collider::with_mask` | 6.1 | `src/bodies.cyr:174` |
-| `src/physics.rs` | `Velocity` | 6.1 | `src/motion_2d.cyr:7` |
-| `src/physics.rs` | `Velocity::default` | 6.1 | `src/motion_2d.cyr:21` |
-| `src/physics.rs` | `PhysicsPosition` | 6.1 | `src/motion_2d.cyr:12` |
-| `src/physics.rs` | `PhysicsPosition::default` | 6.1 | `src/motion_2d.cyr:25` |
-| `src/physics.rs` | `PhysicsEngine` | 6.1 | `src/physics.cyr:53` |
-| `src/physics.rs` | `PhysicsEngine::new` | 6.1 | `src/physics.cyr:90` |
-| `src/physics.rs` | `PhysicsEngine::with_config` | 6.1 | `src/physics.cyr:90` |
-| `src/physics.rs` | `PhysicsEngine::register` | 6.1 | `src/physics.cyr:320` |
-| `src/physics.rs` | `PhysicsEngine::unregister` | 6.1 | `src/physics.cyr:280` |
-| `src/physics.rs` | `PhysicsEngine::entity_count` | 6.1 | `src/physics.cyr:164` |
-| `src/physics.rs` | `PhysicsEngine::apply_force` | 6.1 | `src/physics.cyr:384` |
-| `src/physics.rs` | `PhysicsEngine::apply_impulse` | 6.1 | `src/physics.cyr:394` |
-| `src/physics.rs` | `PhysicsEngine::body_handle` | 6.1 | `src/physics.cyr:169` |
-| `src/physics.rs` | `PhysicsEngine::entity_for_body` | 6.1 | `src/physics.cyr:178` |
-| `src/physics.rs` | `PhysicsEngine::raycast` | 6.1 | `src/physics.cyr:404` |
-| `src/physics.rs` | `PhysicsEngine::spawn_particle` | 6.1 | `src/physics.cyr:419` |
-| `src/physics.rs` | `PhysicsEngine::collision_events` | 6.1 | `src/physics.cyr:432` |
-| `src/physics.rs` | `PhysicsEngine::default` | 6.1 | `src/physics.cyr:90` |
-| `src/physics.rs` | `PhysicsCollisionEvent` | 6.1 | `src/physics.cyr:22` |
-| `src/physics.rs` | `DebugShape` | 6.1 | `src/physics_shapes.cyr:6` |
-| `src/physics.rs` | `DebugShapeKind` | 6.1 | `src/physics_shapes.cyr:6` |
-| `src/physics.rs` | `PhysicsEngine::debug_shapes` | 6.1 | `src/physics_shapes.cyr:37` |
-| `src/physics.rs` | `RaycastHit` | 6.1 | `src/physics.cyr:29` |
-| `src/physics.rs` | `physics_step` | 6.1 | `src/physics.cyr:568` |
-| `src/pool.rs` | `Pool` | 3.1 | `src/pool.cyr:17` |
-| `src/pool.rs` | `Pool::new` | 3.1 | `src/pool.cyr:40` |
-| `src/pool.rs` | `Pool::with_capacity` | 3.1 | `src/pool.cyr:135` |
-| `src/pool.rs` | `Pool::acquire` | 3.1 | `src/pool.cyr:109` |
-| `src/pool.rs` | `Pool::release` | 3.1 | `src/pool.cyr:115` |
-| `src/pool.rs` | `Pool::available` | 3.1 | `src/pool.cyr:127` |
-| `src/pool.rs` | `Pool::in_use` | 3.1 | `src/pool.cyr:17` |
-| `src/pool.rs` | `Pool::peak_in_use` | 3.1 | `src/pool.cyr:17` |
-| `src/pool.rs` | `Pool::total_created` | 3.1 | `src/pool.cyr:17` |
-| `src/pool.rs` | `Pool::warm` | 3.1 | `src/pool.cyr:135` |
-| `src/pool.rs` | `Pool::shrink` | 3.1 | `src/pool.cyr:148` |
-| `src/pool.rs` | `FrameArena` | 3.1 | not carried |
-| `src/pool.rs` | `FrameArena::new` | 3.1 | not carried |
-| `src/pool.rs` | `FrameArena::alloc_slice` | 3.1 | not carried |
-| `src/pool.rs` | `FrameArena::reset` | 3.1 | not carried |
-| `src/pool.rs` | `FrameArena::used` | 3.1 | not carried |
-| `src/pool.rs` | `FrameArena::capacity` | 3.1 | not carried |
-| `src/pool.rs` | `FrameArena::remaining` | 3.1 | not carried |
-| `src/pool.rs` | `SimdVec` | 3.1 | `src/floats.cyr:13` |
-| `src/pool.rs` | `SimdVec::new` | 3.1 | `src/floats.cyr:21` |
-| `src/pool.rs` | `SimdVec::with_capacity` | 3.1 | `src/floats.cyr:31` |
-| `src/pool.rs` | `SimdVec::filled` | 3.1 | `src/floats.cyr:66` |
-| `src/pool.rs` | `SimdVec::push` | 3.1 | `src/floats.cyr:55` |
-| `src/pool.rs` | `SimdVec::get` | 3.1 | `src/floats.cyr:76` |
-| `src/pool.rs` | `SimdVec::set` | 3.1 | `src/floats.cyr:76` |
-| `src/pool.rs` | `SimdVec::apply` | 3.1 | `src/floats.cyr:98` |
-| `src/pool.rs` | `SimdVec::add_assign` | 3.1 | `src/floats.cyr:105` |
-| `src/pool.rs` | `SimdVec::scale` | 3.1 | `src/floats.cyr:126` |
-| `src/pool.rs` | `SimdVec::dot` | 3.1 | `src/floats.cyr:165` |
-| `src/pool.rs` | `SimdVec::sum` | 3.1 | `src/floats.cyr:147` |
-| `src/pool.rs` | `SimdVec::len` | 3.1 | `src/floats.cyr:85` |
-| `src/pool.rs` | `SimdVec::is_empty` | 3.1 | `src/floats.cyr:85` |
-| `src/pool.rs` | `SimdVec::as_slice` | 3.1 | `src/floats.cyr:76` |
-| `src/pool.rs` | `SimdVec::as_mut_slice` | 3.1 | `src/floats.cyr:76` |
-| `src/pool.rs` | `SimdVec::clear` | 3.1 | `src/floats.cyr:90` |
-| `src/pool.rs` | `SimdVec::resize` | 3.1 | `src/floats.cyr:66` |
-| `src/pool.rs` | `SimdVec::default` | 3.1 | `src/floats.cyr:21` |
-| `src/pool.rs` | `Soa2d` | 3.1 | `src/floats.cyr:193` |
-| `src/pool.rs` | `Soa2d::default` | 3.1 | `src/floats.cyr:220` |
-| `src/pool.rs` | `Soa2d::new` | 3.1 | `src/floats.cyr:220` |
-| `src/pool.rs` | `Soa2d::push` | 3.1 | `src/floats.cyr:230` |
-| `src/pool.rs` | `Soa2d::get` | 3.1 | `src/floats.cyr:239` |
-| `src/pool.rs` | `Soa2d::len` | 3.1 | `src/floats.cyr:243` |
-| `src/pool.rs` | `Soa2d::is_empty` | 3.1 | `src/floats.cyr:243` |
-| `src/pool.rs` | `Soa2d::translate` | 3.1 | `src/floats.cyr:248` |
-| `src/pool.rs` | `Soa2d::scale` | 3.1 | `src/floats.cyr:255` |
-| `src/pool.rs` | `Soa2d::clear` | 3.1 | `src/floats.cyr:262` |
-| `src/pool.rs` | `Soa3d` | 3.1 | `src/floats.cyr:193` |
-| `src/pool.rs` | `Soa3d::default` | 3.1 | `src/floats.cyr:269` |
-| `src/pool.rs` | `Soa3d::new` | 3.1 | `src/floats.cyr:269` |
-| `src/pool.rs` | `Soa3d::push` | 3.1 | `src/floats.cyr:279` |
-| `src/pool.rs` | `Soa3d::get` | 3.1 | `src/floats.cyr:289` |
-| `src/pool.rs` | `Soa3d::len` | 3.1 | `src/floats.cyr:293` |
-| `src/pool.rs` | `Soa3d::is_empty` | 3.1 | `src/floats.cyr:293` |
-| `src/pool.rs` | `Soa3d::translate` | 3.1 | `src/floats.cyr:298` |
-| `src/pool.rs` | `Soa3d::add_velocities` | 3.1 | `src/floats.cyr:306` |
-| `src/pool.rs` | `Soa3d::clear` | 3.1 | `src/floats.cyr:314` |
-| `src/profiler.rs` | `SystemTiming` | 5.4 | `src/profiler.cyr:17` |
-| `src/profiler.rs` | `FrameProfiler` | 5.4 | `src/profiler.cyr:23` |
-| `src/profiler.rs` | `FrameProfiler::new` | 5.4 | `src/profiler.cyr:43` |
-| `src/profiler.rs` | `FrameProfiler::begin_frame` | 5.4 | `src/profiler.cyr:137` |
-| `src/profiler.rs` | `FrameProfiler::record_system` | 5.4 | `src/profiler.cyr:174` |
-| `src/profiler.rs` | `FrameProfiler::time_system` | 5.4 | `src/profiler.cyr:196` |
-| `src/profiler.rs` | `FrameProfiler::end_frame` | 5.4 | `src/profiler.cyr:205` |
-| `src/profiler.rs` | `FrameProfiler::average_frame_time` | 5.4 | `src/profiler.cyr:266` |
-| `src/profiler.rs` | `FrameProfiler::average_fps` | 5.4 | `src/profiler.cyr:274` |
-| `src/profiler.rs` | `FrameProfiler::worst_frame_time` | 5.4 | `src/profiler.cyr:287` |
-| `src/profiler.rs` | `FrameProfiler::system_averages` | 5.4 | `src/profiler.cyr:303` |
-| `src/profiler.rs` | `FrameProfiler::current_frame_timings` | 5.4 | `src/profiler.cyr:326` |
-| `src/profiler.rs` | `FrameProfiler::slow_threshold` | 5.4 | `src/profiler.cyr:334` |
-| `src/profiler.rs` | `FrameProfiler::slow_frame_percentage` | 5.4 | `src/profiler.cyr:339` |
-| `src/profiler.rs` | `FrameProfiler::overlay_text` | 5.4 | `src/profiler.cyr:369` |
-| `src/profiler.rs` | `FrameProfiler::default` | 5.4 | `src/profiler.cyr:37` |
-| `src/reload.rs` | `FileWatcher` | 4.3 | `src/watch.cyr:15` |
-| `src/reload.rs` | `FileWatcher::default` | 4.3 | `src/watch.cyr:23` |
-| `src/reload.rs` | `FileWatcher::new` | 4.3 | `src/watch.cyr:23` |
-| `src/reload.rs` | `FileWatcher::watch` | 4.3 | `src/watch.cyr:91` |
-| `src/reload.rs` | `FileWatcher::unwatch` | 4.3 | `src/watch.cyr:118` |
-| `src/reload.rs` | `FileWatcher::poll_changes` | 4.3 | `src/watch.cyr:132` |
-| `src/reload.rs` | `FileWatcher::watch_count` | 4.3 | `src/watch.cyr:148` |
-| `src/reload.rs` | `SceneReloader` | 4.3 | `src/reload.cyr:18` |
-| `src/reload.rs` | `SceneReloader::default` | 4.3 | `src/reload.cyr:34` |
-| `src/reload.rs` | `SceneReloader::new` | 4.3 | `src/reload.cyr:34` |
-| `src/reload.rs` | `SceneReloader::load_and_watch` | 4.3 | `src/reload.cyr:107` |
-| `src/reload.rs` | `SceneReloader::poll_and_reload` | 4.3 | `src/reload.cyr:149` |
-| `src/reload.rs` | `SceneReloader::watcher` | 4.3 | `src/reload.cyr:26` |
-| `src/reload.rs` | `SceneReloader::is_watching` | 4.3 | `src/reload.cyr:80` |
-| `src/reload.rs` | `ShaderChanged` | 4.3 | `src/reload.cyr:177` |
-| `src/reload.rs` | `ShaderReloader` | 4.3 | `src/reload.cyr:191` |
-| `src/reload.rs` | `ShaderReloader::default` | 4.3 | `src/reload.cyr:199` |
-| `src/reload.rs` | `ShaderReloader::new` | 4.3 | `src/reload.cyr:199` |
-| `src/reload.rs` | `ShaderReloader::watch` | 4.3 | `src/reload.cyr:215` |
-| `src/reload.rs` | `ShaderReloader::watch_directory` | 4.3 | `src/reload.cyr:223` |
-| `src/reload.rs` | `ShaderReloader::poll_changes` | 4.3 | `src/reload.cyr:256` |
-| `src/reload.rs` | `ShaderReloader::poll_and_notify` | 4.3 | `src/reload.cyr:262` |
-| `src/reload.rs` | `ShaderReloader::watch_count` | 4.3 | `src/reload.cyr:291` |
-| `src/reload.rs` | `apply_scene_diff` | 4.3 | `src/scene_update.cyr:424` |
-| `src/render.rs` | `RenderConfig` | 5.2 | `src/render.cyr:12` |
-| `src/render.rs` | `RenderConfig::json` | 5.2 | `src/render.cyr:12` |
-| `src/render.rs` | `RenderConfig::default` | 5.2 | `src/render.cyr:17` |
-| `src/render.rs` | `Camera` | 5.2 | `src/camera.cyr:17` |
-| `src/render.rs` | `Camera::default` | 5.2 | `src/camera.cyr:30` |
-| `src/render.rs` | `Camera::view_matrix` | 5.2 | `src/camera.cyr:319` |
-| `src/render.rs` | `Camera::projection_matrix` | 5.2 | `src/camera.cyr:332` |
-| `src/render.rs` | `Camera::view_projection` | 5.2 | `src/camera.cyr:324` |
-| `src/render.rs` | `OrthoCamera` | 5.2 | `src/camera.cyr:21` |
-| `src/render.rs` | `OrthoCamera::from_screen` | 5.2 | `src/camera.cyr:353` |
-| `src/render.rs` | `OrthoCamera::centered` | 5.2 | `src/camera.cyr:365` |
-| `src/render.rs` | `OrthoCamera::projection_matrix` | 5.2 | `src/camera.cyr:377` |
-| `src/render.rs` | `OrthoCamera::default` | 5.2 | `src/camera.cyr:349` |
-| `src/render.rs` | `AABB` | 5.2 | `src/frustum.cyr:16` |
-| `src/render.rs` | `AABB::new` | 5.2 | `src/frustum.cyr:27` |
-| `src/render.rs` | `AABB::from_center` | 5.2 | `src/frustum.cyr:35` |
-| `src/render.rs` | `AABB::contains_point` | 5.2 | `src/frustum.cyr:50` |
-| `src/render.rs` | `AABB::intersects` | 5.2 | `src/frustum.cyr:58` |
-| `src/render.rs` | `AABB::center` | 5.2 | `src/frustum.cyr:70` |
-| `src/render.rs` | `AABB::is_visible` | 5.2 | `src/frustum.cyr:311` |
-| `src/render.rs` | `OrbitController` | 5.2 | `src/controllers.cyr:68` |
-| `src/render.rs` | `OrbitController::default` | 5.2 | `src/controllers.cyr:87` |
-| `src/render.rs` | `OrbitController::rotate` | 5.2 | `src/controllers.cyr:100` |
-| `src/render.rs` | `OrbitController::zoom` | 5.2 | `src/controllers.cyr:109` |
-| `src/render.rs` | `OrbitController::apply` | 5.2 | `src/controllers.cyr:117` |
-| `src/render.rs` | `FlyController` | 5.2 | `src/controllers.cyr:141` |
-| `src/render.rs` | `FlyController::default` | 5.2 | `src/controllers.cyr:162` |
-| `src/render.rs` | `FlyController::rotate` | 5.2 | `src/controllers.cyr:171` |
-| `src/render.rs` | `FlyController::forward` | 5.2 | `src/controllers.cyr:180` |
-| `src/render.rs` | `FlyController::right` | 5.2 | `src/controllers.cyr:190` |
-| `src/render.rs` | `FlyController::fly` | 5.2 | `src/controllers.cyr:221` |
-| `src/render.rs` | `FollowController` | 5.2 | `src/controllers.cyr:263` |
-| `src/render.rs` | `FollowController::default` | 5.2 | `src/controllers.cyr:277` |
-| `src/render.rs` | `FollowController::follow` | 5.2 | `src/controllers.cyr:288` |
-| `src/render.rs` | `SpriteDesc` | 5.2 | `src/render.cyr:29` |
-| `src/render.rs` | `SpriteDesc::json` | 5.2 | `src/render.cyr:29` |
-| `src/render.rs` | `MeshDesc` | 5.2 | `src/render.cyr:36` |
-| `src/render.rs` | `MeshDesc::json` | 5.2 | `src/render.cyr:36` |
-| `src/render.rs` | `DrawCommand` | 5.2 | `src/render.cyr:64` |
-| `src/render.rs` | `Renderer` | 5.2 | `src/render.cyr:93` |
-| `src/render.rs` | `Renderer::init` | 5.2 | `src/render.cyr:96` |
-| `src/render.rs` | `Renderer::begin_frame` | 5.2 | `src/render.cyr:99` |
-| `src/render.rs` | `Renderer::submit` | 5.2 | `src/render.cyr:102` |
-| `src/render.rs` | `Renderer::end_frame` | 5.2 | `src/render.cyr:105` |
-| `src/render.rs` | `Renderer::shutdown` | 5.2 | `src/render.cyr:108` |
-| `src/render.rs` | `NullRenderer` | 5.2 | `src/render.cyr:114` |
-| `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:118` |
-| `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:118` |
-| `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:128` |
-| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:87` |
-| `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
-| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:73` |
-| `src/scene.rs` | `EntityDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:52` |
-| `src/scene.rs` | `PhysicsDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `ColliderDef` | 4.2 | `src/scene.cyr:52` |
-| `src/scene.rs` | `ColliderDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `SoundDef` | 4.2 | `src/scene.cyr:36` |
-| `src/scene.rs` | `SoundDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:73` |
-| `src/scene.rs` | `PrefabDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `Position` | 4.2 | not carried |
-| `src/scene.rs` | `Transform` | 4.1 | `src/transform.cyr:18` |
-| `src/scene.rs` | `Transform::default` | 4.1 | `src/transform.cyr:31` |
-| `src/scene.rs` | `Transform::from_position` | 4.1 | `src/transform.cyr:39` |
-| `src/scene.rs` | `Transform::with_rotation` | 4.1 | `src/transform.cyr:48` |
-| `src/scene.rs` | `Transform::with_scale` | 4.1 | `src/transform.cyr:58` |
-| `src/scene.rs` | `Transform::matrix` | 4.1 | `src/transform.cyr:291` |
-| `src/scene.rs` | `GlobalTransform` | 4.1 | `src/transform.cyr:22` |
-| `src/scene.rs` | `GlobalTransform::default` | 4.1 | `src/transform.cyr:67` |
-| `src/scene.rs` | `propagate_transforms` | 4.1 | `src/transform.cyr:510` |
-| `src/scene.rs` | `Name` | 4.2 | `src/parts.cyr:12` |
-| `src/scene.rs` | `LightComponent` | 4.2 | `src/parts.cyr:37` |
-| `src/scene.rs` | `Tags` | 4.2 | `src/parts.cyr:19` |
-| `src/scene.rs` | `Parent` | 4.1 | `src/hierarchy.cyr:11` |
-| `src/scene.rs` | `Children` | 4.1 | `src/hierarchy.cyr:16` |
-| `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:31` |
-| `src/scene.rs` | `Material::json` | 4.2 | `src/scene.cyr:31` |
-| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:116` |
-| `src/scene.rs` | `Material::to_material_uniforms` | 8.1 | `src/soorat.cyr:185` |
-| `src/scene.rs` | `set_parent` | 4.1 | `src/hierarchy.cyr:93` |
-| `src/scene.rs` | `despawn_recursive` | 4.1 | `src/hierarchy.cyr:136` |
-| `src/scene.rs` | `remove_parent` | 4.1 | `src/hierarchy.cyr:116` |
-| `src/scene.rs` | `load_scene` | 4.2 | `src/scene.cyr:22` |
-| `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:576` |
-| `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:223` |
-| `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:212` |
-| `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:490` |
-| `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:490` |
-| `src/script.rs` | `Script` | 9.2 | `src/script.cyr:21` |
-| `src/script.rs` | `Script::json` | 9.2 | `src/script.cyr:365` |
-| `src/script.rs` | `Script::new` | 9.2 | `src/script.cyr:38` |
-| `src/script.rs` | `Script::disabled` | 9.2 | `src/script.cyr:53` |
-| `src/script.rs` | `Script::with_state` | 9.2 | `src/script.cyr:59` |
-| `src/script.rs` | `ScriptMessage` | 9.2 | `src/script.cyr:73` |
-| `src/script.rs` | `ScriptMessage::json` | 9.2 | `src/script.cyr:409` |
-| `src/script.rs` | `ScriptMessage::new` | 9.2 | `src/script.cyr:84` |
-| `src/script.rs` | `ScriptMessage::from_entity` | 9.2 | `src/script.cyr:97` |
-| `src/script.rs` | `ScriptMessage::to_entity` | 9.2 | `src/script.cyr:102` |
-| `src/script.rs` | `ScriptConfig` | 9.2 | `src/script.cyr:163` |
-| `src/script.rs` | `ScriptConfig::json` | 9.2 | `src/script.cyr:463` |
-| `src/script.rs` | `ScriptConfig::default` | 9.2 | `src/script.cyr:167` |
-| `src/script.rs` | `ScriptEngine` | 9.2 | `src/script.cyr:201` |
-| `src/script.rs` | `ScriptEngine::new` | 9.2 | `src/script.cyr:228` |
-| `src/script.rs` | `ScriptEngine::wasm_available` | 9.2 | `src/script_run.cyr:143` |
-| `src/script.rs` | `ScriptEngine::exec_wasm` | 9.2 | `src/script_run.cyr:270` |
-| `src/script.rs` | `ScriptEngine::send` | 9.2 | `src/script.cyr:299` |
-| `src/script.rs` | `ScriptEngine::drain_outbox` | 9.2 | `src/script.cyr:309` |
-| `src/script.rs` | `ScriptEngine::drain_inbox` | 9.2 | `src/script.cyr:321` |
-| `src/script.rs` | `ScriptEngine::exec_count` | 9.2 | `src/script.cyr:334` |
-| `src/script.rs` | `ScriptEngine::begin_frame` | 9.2 | `src/script.cyr:338` |
-| `src/script.rs` | `ScriptEngine::config` | 9.2 | `src/script.cyr:264` |
-| `src/script.rs` | `ScriptEngine::record_exec` | 9.2 | `src/script.cyr:344` |
-| `src/script.rs` | `ScriptEngine::push_outbox` | 9.2 | `src/script.cyr:304` |
-| `src/script.rs` | `ScriptEngine::default` | 9.2 | `src/script.cyr:228` |
-| `src/script.rs` | `run_scripts` | 9.2 | `src/script_run.cyr:544` |
-| `src/state.rs` | `GameState` | 2.3 | `src/states.cyr:13` |
-| `src/state.rs` | `GameState::name` | 2.3 | `src/states.cyr:16` |
-| `src/state.rs` | `GameState::on_enter` | 2.3 | `src/states.cyr:19` |
-| `src/state.rs` | `GameState::on_exit` | 2.3 | `src/states.cyr:22` |
-| `src/state.rs` | `GameState::update` | 2.3 | `src/states.cyr:25` |
-| `src/state.rs` | `StateMachine` | 2.3 | `src/states.cyr:44` |
-| `src/state.rs` | `StateMachine::new` | 2.3 | `src/states.cyr:60` |
-| `src/state.rs` | `StateMachine::add_state` | 2.3 | `src/states.cyr:90` |
-| `src/state.rs` | `StateMachine::transition_to` | 2.3 | `src/states.cyr:111` |
-| `src/state.rs` | `StateMachine::apply_transition` | 2.3 | `src/states.cyr:131` |
-| `src/state.rs` | `StateMachine::update` | 2.3 | `src/states.cyr:152` |
-| `src/state.rs` | `StateMachine::current_name` | 2.3 | `src/states.cyr:164` |
-| `src/state.rs` | `StateMachine::current_index` | 2.3 | `src/states.cyr:173` |
-| `src/state.rs` | `StateMachine::state_count` | 2.3 | `src/states.cyr:178` |
-| `src/state.rs` | `NamedState` | 2.3 | `src/states.cyr:30` |
-| `src/state.rs` | `NamedState::json` | 2.3 | `src/states.cyr:30` |
-| `src/voice.rs` | `VoiceSource` | 7.3 | `src/voices.cyr:28` |
-| `src/voice.rs` | `VoiceSource::json` | 7.3 | `src/voices.cyr:316` |
-| `src/voice.rs` | `VoiceSource::new` | 7.3 | `src/voices.cyr:48` |
-| `src/voice.rs` | `VoiceSource::with_rate` | 7.3 | `src/voices.cyr:76` |
-| `src/voice.rs` | `VoiceSource::with_pitch_shift` | 7.3 | `src/voices.cyr:82` |
-| `src/voice.rs` | `VoiceSource::with_volume` | 7.3 | `src/voices.cyr:88` |
-| `src/voice.rs` | `VoiceSource::default` | 7.3 | `src/voices.cyr:48` |
-| `src/voice.rs` | `CreatureVoiceSource` | 7.3 | `src/voices.cyr:99` |
-| `src/voice.rs` | `CreatureVoiceSource::json` | 7.3 | `src/voices.cyr:366` |
-| `src/voice.rs` | `CreatureVoiceSource::new` | 7.3 | `src/voices.cyr:116` |
-| `src/voice.rs` | `CreatureVoiceSource::with_arousal` | 7.3 | `src/voices.cyr:134` |
-| `src/voice.rs` | `CreatureVoiceSource::with_fatigue` | 7.3 | `src/voices.cyr:140` |
-| `src/voice.rs` | `CreatureVoiceSource::with_volume` | 7.3 | `src/voices.cyr:146` |
-| `src/voice.rs` | `SpeechRequest` | 7.3 | `src/voices.cyr:158` |
-| `src/voice.rs` | `SpeechRequest::new` | 7.3 | `src/voices.cyr:185` |
-| `src/voice.rs` | `VocalizeRequest` | 7.3 | `src/voices.cyr:171` |
-| `src/voice.rs` | `VocalizeRequest::new` | 7.3 | `src/voices.cyr:207` |
-| `src/voice.rs` | `process_speech_requests` | 7.3 | `src/voices.cyr:249` |
-| `src/voice.rs` | `process_vocalize_requests` | 7.3 | `src/voices.cyr:285` |
-| `src/world.rs` | `KiranError` | 1.1 | `src/error.cyr:14` |
-| `src/world.rs` | `Result` | 1.1 | `src/error.cyr:14` |
-| `src/world.rs` | `Entity` | 2.1 | `src/world.cyr:25` |
-| `src/world.rs` | `Entity::new` | 2.1 | `src/world.cyr:25` |
-| `src/world.rs` | `Entity::index` | 2.1 | `src/world.cyr:32` |
-| `src/world.rs` | `Entity::generation` | 2.1 | `src/world.cyr:39` |
-| `src/world.rs` | `Entity::id` | 2.1 | `src/world.cyr:25` |
-| `src/world.rs` | `Entity::from_id` | 2.1 | `src/world.cyr:25` |
-| `src/world.rs` | `Entity::display` | 2.1 | `src/world.cyr:49` |
-| `src/world.rs` | `EntityAllocator` | 2.1 | `src/world.cyr:62` |
-| `src/world.rs` | `EntityAllocator::default` | 2.1 | `src/world.cyr:70` |
-| `src/world.rs` | `EntityAllocator::spawn` | 2.1 | `src/world.cyr:92` |
-| `src/world.rs` | `EntityAllocator::despawn` | 2.1 | `src/world.cyr:131` |
-| `src/world.rs` | `EntityAllocator::is_alive` | 2.1 | `src/world.cyr:111` |
-| `src/world.rs` | `EntityAllocator::alive_count` | 2.1 | `src/world.cyr:143` |
-| `src/world.rs` | `World` | 2.1 | `src/world.cyr:150` |
-| `src/world.rs` | `World::default` | 2.1 | `src/world.cyr:178` |
-| `src/world.rs` | `World::new` | 2.1 | `src/world.cyr:178` |
-| `src/world.rs` | `World::spawn` | 2.1 | `src/world.cyr:205` |
-| `src/world.rs` | `World::despawn` | 2.1 | `src/world.cyr:209` |
-| `src/world.rs` | `World::is_alive` | 2.1 | `src/world.cyr:220` |
-| `src/world.rs` | `World::insert_component` | 2.1 | `src/world.cyr:260` |
-| `src/world.rs` | `World::has_component` | 2.1 | `src/world.cyr:287` |
-| `src/world.rs` | `World::get_component` | 2.1 | `src/world.cyr:279` |
-| `src/world.rs` | `World::get_component_mut` | 2.1 | `src/world.cyr:279` |
-| `src/world.rs` | `World::remove_component` | 2.1 | `src/world.cyr:305` |
-| `src/world.rs` | `World::insert_resource` | 2.2 | `src/world.cyr:326` |
-| `src/world.rs` | `World::get_resource` | 2.2 | `src/world.cyr:341` |
-| `src/world.rs` | `World::get_resource_mut` | 2.2 | `src/world.cyr:349` |
-| `src/world.rs` | `World::is_resource_changed` | 2.2 | `src/world.cyr:357` |
-| `src/world.rs` | `World::clear_resource_changed` | 2.2 | `src/world.cyr:366` |
-| `src/world.rs` | `World::increment_tick` | 2.1 | `src/world.cyr:231` |
-| `src/world.rs` | `World::tick` | 2.1 | `src/world.cyr:238` |
-| `src/world.rs` | `World::entity_count` | 2.1 | `src/world.cyr:226` |
-| `src/world.rs` | `World::query` | 2.1 | `src/world.cyr:404` |
-| `src/world.rs` | `World::query2` | 2.1 | `src/world.cyr:416` |
-| `src/world.rs` | `World::query3` | 2.1 | `src/world.cyr:416` |
-| `src/world.rs` | `Commands` | 2.2 | `src/commands.cyr:103` |
-| `src/world.rs` | `Commands::default` | 2.2 | `src/commands.cyr:129` |
-| `src/world.rs` | `Commands::new` | 2.2 | `src/commands.cyr:129` |
-| `src/world.rs` | `Commands::spawn` | 2.2 | `src/commands.cyr:175` |
-| `src/world.rs` | `Commands::despawn` | 2.2 | `src/commands.cyr:182` |
-| `src/world.rs` | `Commands::insert` | 2.2 | `src/commands.cyr:199` |
-| `src/world.rs` | `Commands::remove` | 2.2 | `src/commands.cyr:205` |
-| `src/world.rs` | `Commands::len` | 2.2 | `src/commands.cyr:212` |
-| `src/world.rs` | `Commands::is_empty` | 2.2 | `src/commands.cyr:212` |
-| `src/world.rs` | `Commands::apply` | 2.2 | `src/commands.cyr:252` |
-| `src/world.rs` | `CommandEntityBuilder` | 2.2 | `src/commands.cyr:12` |
-| `src/world.rs` | `CommandEntityBuilder::with` | 2.2 | `src/commands.cyr:71` |
-| `src/world.rs` | `ChangeTracker` | 2.1 | `src/changes.cyr:9` |
-| `src/world.rs` | `ChangeTracker::default` | 2.1 | `src/changes.cyr:32` |
-| `src/world.rs` | `ChangeTracker::new` | 2.1 | `src/changes.cyr:32` |
-| `src/world.rs` | `ChangeTracker::mark_changed` | 2.1 | `src/changes.cyr:81` |
-| `src/world.rs` | `ChangeTracker::mark_added` | 2.1 | `src/changes.cyr:88` |
-| `src/world.rs` | `ChangeTracker::is_changed` | 2.1 | `src/changes.cyr:95` |
-| `src/world.rs` | `ChangeTracker::is_added` | 2.1 | `src/changes.cyr:104` |
-| `src/world.rs` | `ChangeTracker::clear_entity` | 2.1 | `src/changes.cyr:113` |
-| `src/world.rs` | `SystemStage` | 2.3 | `src/scheduler.cyr:14` |
-| `src/world.rs` | `System` | 2.3 | `src/scheduler.cyr:29` |
-| `src/world.rs` | `System::run` | 2.3 | `src/scheduler.cyr:38` |
-| `src/world.rs` | `System::stage` | 2.3 | `src/scheduler.cyr:35` |
-| `src/world.rs` | `System::name` | 2.3 | `src/scheduler.cyr:32` |
-| `src/world.rs` | `System::after` | 2.3 | `src/scheduler.cyr:192` |
-| `src/world.rs` | `System::before` | 2.3 | `src/scheduler.cyr:198` |
-| `src/world.rs` | `insert_bundle` | 2.2 | `src/commands.cyr:78` |
-| `src/world.rs` | `Bundle` | 2.2 | `src/commands.cyr:12` |
-| `src/world.rs` | `Bundle::new` | 2.2 | `src/commands.cyr:34` |
-| `src/world.rs` | `Bundle::with` | 2.2 | `src/commands.cyr:71` |
-| `src/world.rs` | `Bundle::apply` | 2.2 | `src/commands.cyr:78` |
-| `src/world.rs` | `Bundle::default` | 2.2 | `src/commands.cyr:34` |
-| `src/world.rs` | `Scheduler` | 2.3 | `src/scheduler.cyr:69` |
-| `src/world.rs` | `Scheduler::default` | 2.3 | `src/scheduler.cyr:95` |
-| `src/world.rs` | `Scheduler::new` | 2.3 | `src/scheduler.cyr:95` |
-| `src/world.rs` | `Scheduler::add_system` | 2.3 | `src/scheduler.cyr:151` |
-| `src/world.rs` | `Scheduler::run` | 2.3 | `src/scheduler.cyr:350` |
-| `src/world.rs` | `Scheduler::system_count` | 2.3 | `src/scheduler.cyr:367` |
-| `src/world.rs` | `Scheduler::system_names` | 2.3 | `src/scheduler.cyr:372` |
-| `src/world.rs` | `FnSystem` | 2.3 | `src/scheduler.cyr:44` |
-| `src/world.rs` | `FnSystem::new` | 2.3 | `src/scheduler.cyr:160` |
-| `src/world.rs` | `GameClock` | 2.4 | `src/clock.cyr:16` |
-| `src/world.rs` | `GameClock::default` | 2.4 | `src/clock.cyr:43` |
-| `src/world.rs` | `GameClock::with_timestep` | 2.4 | `src/clock.cyr:83` |
-| `src/world.rs` | `GameClock::tick` | 2.4 | `src/clock.cyr:124` |
-| `src/world.rs` | `GameClock::consume_fixed` | 2.4 | `src/clock.cyr:139` |
-| `src/world.rs` | `GameClock::pending_fixed_steps` | 2.4 | `src/clock.cyr:147` |
-| `src/world.rs` | `EventBus` | 2.2 | `src/events.cyr:15` |
-| `src/world.rs` | `EventBus::default` | 2.2 | `src/events.cyr:33` |
-| `src/world.rs` | `EventBus::new` | 2.2 | `src/events.cyr:33` |
-| `src/world.rs` | `EventBus::publish` | 2.2 | `src/events.cyr:68` |
-| `src/world.rs` | `EventBus::drain` | 2.2 | `src/events.cyr:89` |
-| `src/world.rs` | `EventBus::count` | 2.2 | `src/events.cyr:111` |
-| `src/world.rs` | `EventBus::clear` | 2.2 | `src/events.cyr:121` |
+What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.1.0.md)). One without a new name is part of another call.
+
+| File | Name | Now | Phase | Ported by |
+|---|---|---|---|---|
+| `src/acoustics.rs` | `RoomAcoustics` | `KiranRoom` | 7.2 | `src/acoustics.cyr:80` |
+| `src/acoustics.rs` | `RoomAcoustics::json` | `kiran_room_to_json` | 7.2 | `src/acoustics.cyr:1162` |
+| `src/acoustics.rs` | `RoomAcoustics::shoebox` | `kiran_room_shoebox` | 7.2 | `src/acoustics.cyr:175` |
+| `src/acoustics.rs` | `RoomAcoustics::from_room` | `kiran_room_update` | 7.2 | `src/acoustics.cyr:299` |
+| `src/acoustics.rs` | `RoomAcoustics::update_rt60` | `kiran_room_update` | 7.2 | `src/acoustics.cyr:299` |
+| `src/acoustics.rs` | `AcousticSource` | `KiranAcousticSource` | 7.2 | `src/acoustics.cyr:446` |
+| `src/acoustics.rs` | `AcousticSource::json` | `kiran_source_to_json` | 7.2 | `src/acoustics.cyr:1279` |
+| `src/acoustics.rs` | `AcousticSource::default` | `kiran_source_init` | 7.2 | `src/acoustics.cyr:465` |
+| `src/acoustics.rs` | `AcousticSource::omnidirectional` | `kiran_source_init` | 7.2 | `src/acoustics.cyr:465` |
+| `src/acoustics.rs` | `AcousticSource::cardioid` | `kiran_source_cardioid` | 7.2 | `src/acoustics.cyr:473` |
+| `src/acoustics.rs` | `AcousticSource::with_directivity` | `kiran_source_directivity` | 7.2 | `src/acoustics.cyr:480` |
+| `src/acoustics.rs` | `AcousticSource::with_front` | `kiran_source_front` | 7.2 | `src/acoustics.cyr:486` |
+| `src/acoustics.rs` | `AcousticSource::gain_toward` | `kiran_source_gain` | 7.2 | `src/acoustics.cyr:584` |
+| `src/acoustics.rs` | `AcousticSource::gain_per_band` | `kiran_source_gains` | 7.2 | `src/acoustics.cyr:562` |
+| `src/acoustics.rs` | `AcousticPortal` | `KiranDoor` | 7.2 | `src/acoustics.cyr:667` |
+| `src/acoustics.rs` | `AcousticPortal::new` | `kiran_door_between` | 7.2 | `src/acoustics.cyr:689` |
+| `src/acoustics.rs` | `AcousticPortal::energy_transfer` | `kiran_door_energy` | 7.2 | `src/acoustics.cyr:715` |
+| `src/acoustics.rs` | `WallTransmission` | `KiranWall` | 7.2 | `src/acoustics.cyr:755` |
+| `src/acoustics.rs` | `WallTransmission::json` | `kiran_wall_to_json` | 7.2 | `src/acoustics.cyr:1376` |
+| `src/acoustics.rs` | `WallTransmission::new` | `kiran_wall_init` | 7.2 | `src/acoustics.cyr:764` |
+| `src/acoustics.rs` | `WallTransmission::loss_db` | `kiran_wall_loss` | 7.2 | `src/acoustics.cyr:804` |
+| `src/acoustics.rs` | `WallTransmission::coefficient` | `kiran_wall_coefficient` | 7.2 | `src/acoustics.cyr:810` |
+| `src/acoustics.rs` | `AcousticsEngine` | `KiranAcoustics` | 7.2 | `src/acoustics.cyr:959` |
+| `src/acoustics.rs` | `AcousticsEngine::new` | `kiran_acoustics_init` | 7.2 | `src/acoustics.cyr:980` |
+| `src/acoustics.rs` | `AcousticsEngine::from_room_acoustics` | `kiran_acoustics_init` | 7.2 | `src/acoustics.cyr:980` |
+| `src/acoustics.rs` | `AcousticsEngine::query_occlusion` | `kiran_acoustics_query` | 7.2 | `src/acoustics.cyr:1000` |
+| `src/acoustics.rs` | `AcousticsEngine::distance_attenuation` | `kiran_sound_intensity` | 7.2 | `src/acoustics.cyr:930` |
+| `src/acoustics.rs` | `AcousticsEngine::doppler` | `kiran_sound_shifted` | 7.2 | `src/acoustics.cyr:937` |
+| `src/acoustics.rs` | `AcousticsEngine::doppler_at_temp` | `kiran_sound_shifted_at` | 7.2 | `src/acoustics.cyr:943` |
+| `src/acoustics.rs` | `AcousticsEngine::atmospheric_absorption_at` | `kiran_acoustics_absorption` | 7.2 | `src/acoustics.cyr:1067` |
+| `src/acoustics.rs` | `AcousticsEngine::room` | `kiran_acoustics_room` | 7.2 | `src/acoustics.cyr:972` |
+| `src/acoustics.rs` | `AcousticsEngine::temperature` | `KiranAcoustics` | 7.2 | `src/acoustics.cyr:959` |
+| `src/acoustics.rs` | `ReverbProcessor` | `KiranReverb` | 7.2 | `src/acoustics.cyr:821` |
+| `src/acoustics.rs` | `ReverbProcessor::new` | `kiran_reverb_init` | 7.2 | `src/acoustics.cyr:831` |
+| `src/acoustics.rs` | `ReverbProcessor::for_room` | `kiran_reverb_for_room` | 7.2 | `src/acoustics.cyr:883` |
+| `src/acoustics.rs` | `ReverbProcessor::process_sample` | `kiran_reverb_sample` | 7.2 | `src/acoustics.cyr:913` |
+| `src/acoustics.rs` | `ReverbProcessor::process_buffer` | `kiran_reverb_samples` | 7.2 | `src/acoustics.cyr:918` |
+| `src/acoustics.rs` | `ReverbProcessor::reset` | `kiran_reverb_reset` | 7.2 | `src/acoustics.cyr:924` |
+| `src/acoustics.rs` | `ReverbProcessor::config` | `KiranReverb` | 7.2 | `src/acoustics.cyr:821` |
+| `src/acoustics.rs` | `rebuild_acoustics_engine` | `kiran_acoustics_rebuild` | 7.2 | `src/acoustics.cyr:1075` |
+| `src/ai.rs` | `DaimonConfig` | `KiranDaimonConfig` | 9.3 | `src/daimon.cyr:22` |
+| `src/ai.rs` | `DaimonConfig::json` | `kiran_daimon_config_to_json` | 9.3 | `src/daimon.cyr:73` |
+| `src/ai.rs` | `DaimonConfig::default` | `kiran_daimon_config_init` | 9.3 | `src/daimon.cyr:42` |
+| `src/ai.rs` | `DaimonClient` | `KiranDaimonClient` | 9.3 | `src/daimon.cyr:110` |
+| `src/ai.rs` | `DaimonClient::new` | `kiran_daimon_init` | 9.3 | `src/daimon.cyr:136` |
+| `src/ai.rs` | `DaimonClient::register` | `kiran_daimon_register` | 9.3 | `src/daimon.cyr:336` |
+| `src/ai.rs` | `DaimonClient::heartbeat` | `kiran_daimon_heartbeat` | 9.3 | `src/daimon.cyr:368` |
+| `src/ai.rs` | `DaimonClient::infer` | `kiran_daimon_infer` | 9.3 | `src/daimon.cyr:452` |
+| `src/ai.rs` | `DaimonClient::infer_full` | `kiran_daimon_infer_full` | 9.3 | `src/daimon.cyr:430` |
+| `src/ai.rs` | `DaimonClient::hoosh` | `kiran_daimon_hoosh` | 9.3 | `src/daimon.cyr:413` |
+| `src/ai.rs` | `DaimonClient::agent_id` | `kiran_daimon_agent_id` | 9.3 | `src/daimon.cyr:122` |
+| `src/ai.rs` | `DaimonClient::config` | `kiran_daimon_config` | 9.3 | `src/daimon.cyr:115` |
+| `src/animation.rs` | `AnimNode` | `KiranAnimNode` | 5.3 | `src/animation.cyr:21` |
+| `src/animation.rs` | `AnimNode::json` | `KiranAnimNode` | 5.3 | `src/animation.cyr:21` |
+| `src/animation.rs` | `AnimNode::new` | `kiran_anim_add` | 5.3 | `src/animation.cyr:131` |
+| `src/animation.rs` | `AnimNode::once` | `kiran_anim_add_once` | 5.3 | `src/animation.cyr:139` |
+| `src/animation.rs` | `AnimTransition` | `KiranAnimTransition` | 5.3 | `src/animation.cyr:26` |
+| `src/animation.rs` | `AnimTransition::json` | `KiranAnimTransition` | 5.3 | `src/animation.cyr:26` |
+| `src/animation.rs` | `AnimState` | `KiranAnimState` | 5.3 | `src/animation.cyr:43` |
+| `src/animation.rs` | `AnimState::default` | `kiran_anim_init` | 5.3 | `src/animation.cyr:60` |
+| `src/animation.rs` | `AnimState::json` | `kiran_anim_to_json` | 5.3 | `src/animation.cyr:403` |
+| `src/animation.rs` | `AnimState::new` | `kiran_anim_init` | 5.3 | `src/animation.cyr:60` |
+| `src/animation.rs` | `AnimState::add_node` | `kiran_anim_add` | 5.3 | `src/animation.cyr:131` |
+| `src/animation.rs` | `AnimState::add_transition` | `kiran_anim_connect` | 5.3 | `src/animation.cyr:173` |
+| `src/animation.rs` | `AnimState::set_param` | `kiran_anim_set` | 5.3 | `src/animation.cyr:237` |
+| `src/animation.rs` | `AnimState::get_param` | `kiran_anim_is_set` | 5.3 | `src/animation.cyr:247` |
+| `src/animation.rs` | `AnimState::tick` | `kiran_anim_tick` | 5.3 | `src/animation.cyr:322` |
+| `src/animation.rs` | `AnimState::current_name` | `kiran_anim_name` | 5.3 | `src/animation.cyr:371` |
+| `src/animation.rs` | `AnimState::is_blending` | `kiran_anim_is_blending` | 5.3 | `src/animation.cyr:380` |
+| `src/animation.rs` | `AnimState::node_count` | `kiran_anim_node_count` | 5.3 | `src/animation.cyr:107` |
+| `src/animation.rs` | `AnimPlayback` | `KiranAnimPlayback` | 5.3 | `src/animation.cyr:54` |
+| `src/archetype.rs` | `ArchetypeId` | `KiranArchetype` | 2.3 | `src/archetypes.cyr:33` |
+| `src/archetype.rs` | `ArchetypeId::component_count` | `kiran_archetype_types` | 2.3 | `src/archetypes.cyr:346` |
+| `src/archetype.rs` | `ArchetypeId::contains` | `kiran_archetype_contains` | 2.3 | `src/archetypes.cyr:364` |
+| `src/archetype.rs` | `ArchetypeStore` | `KiranArchetypes` | 2.3 | `src/archetypes.cyr:28` |
+| `src/archetype.rs` | `ArchetypeStore::default` | `kiran_archetypes_init` | 2.3 | `src/archetypes.cyr:76` |
+| `src/archetype.rs` | `ArchetypeStore::new` | `kiran_archetypes_init` | 2.3 | `src/archetypes.cyr:76` |
+| `src/archetype.rs` | `ArchetypeStore::insert` | `kiran_archetypes_set` | 2.3 | `src/archetypes.cyr:248` |
+| `src/archetype.rs` | `ArchetypeStore::remove` | `kiran_archetypes_remove` | 2.3 | `src/archetypes.cyr:287` |
+| `src/archetype.rs` | `ArchetypeStore::get` | `kiran_archetypes_get` | 2.3 | `src/archetypes.cyr:307` |
+| `src/archetype.rs` | `ArchetypeStore::get_mut` | `kiran_archetypes_get` | 2.3 | `src/archetypes.cyr:307` |
+| `src/archetype.rs` | `ArchetypeStore::query` | `kiran_archetype_query` | 2.3 | `src/archetypes.cyr:399` |
+| `src/archetype.rs` | `ArchetypeStore::query2` | `kiran_archetype_query_with` | 2.3 | `src/archetypes.cyr:412` |
+| `src/archetype.rs` | `ArchetypeStore::contains` | `kiran_archetypes_has` | 2.3 | `src/archetypes.cyr:315` |
+| `src/archetype.rs` | `ArchetypeStore::entity_count` | `kiran_archetypes_entities` | 2.3 | `src/archetypes.cyr:320` |
+| `src/archetype.rs` | `ArchetypeStore::archetype_count` | `kiran_archetypes_count` | 2.3 | `src/archetypes.cyr:325` |
+| `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | `kiran_archetype_size` | 2.3 | `src/archetypes.cyr:337` |
+| `src/asset.rs` | `validate_asset_path` | `kiran_asset_path_check` | 4.2 | `src/files.cyr:163` |
+| `src/asset.rs` | `AssetHandle` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetHandle::json` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetHandle::NONE` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetHandle::is_valid` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
+| `src/asset.rs` | `AssetEntry` | `KiranAsset` | 5.4 | `src/assets.cyr:28` |
+| `src/asset.rs` | `AssetType` | `KiranAssetKind` | 5.4 | `src/assets.cyr:10` |
+| `src/asset.rs` | `AssetType::json` | `KiranAssetKind` | 5.4 | `src/assets.cyr:10` |
+| `src/asset.rs` | `AssetType::from_extension` | `kiran_asset_kind_of` | 5.4 | `src/assets.cyr:119` |
+| `src/asset.rs` | `AssetRegistry` | `KiranAssets` | 5.4 | `src/assets.cyr:33` |
+| `src/asset.rs` | `AssetRegistry::new` | `kiran_assets_init` | 5.4 | `src/assets.cyr:41` |
+| `src/asset.rs` | `AssetRegistry::register` | `kiran_assets_register` | 5.4 | `src/assets.cyr:193` |
+| `src/asset.rs` | `AssetRegistry::register_auto` | `kiran_assets_register_auto` | 5.4 | `src/assets.cyr:230` |
+| `src/asset.rs` | `AssetRegistry::handle_for` | `kiran_assets_find` | 5.4 | `src/assets.cyr:236` |
+| `src/asset.rs` | `AssetRegistry::get` | `kiran_asset` | 5.4 | `src/assets.cyr:245` |
+| `src/asset.rs` | `AssetRegistry::path_for` | `kiran_asset` | 5.4 | `src/assets.cyr:245` |
+| `src/asset.rs` | `AssetRegistry::count` | `kiran_assets_count` | 5.4 | `src/assets.cyr:253` |
+| `src/asset.rs` | `AssetRegistry::poll_changes` | `kiran_assets_poll` | 5.4 | `src/assets.cyr:285` |
+| `src/asset.rs` | `AssetRegistry::is_dirty` | `kiran_asset_is_changed` | 5.4 | `src/assets.cyr:304` |
+| `src/asset.rs` | `AssetRegistry::total_size_bytes` | `kiran_assets_size` | 5.4 | `src/assets.cyr:271` |
+| `src/asset.rs` | `AssetRegistry::assets_of_type` | `kiran_assets_next` | 5.4 | `src/assets.cyr:260` |
+| `src/asset.rs` | `AssetRegistry::default` | `kiran_assets_init` | 5.4 | `src/assets.cyr:41` |
+| `src/asset.rs` | `LoadStatus` | `KiranLoadStatus` | 5.4 | `src/loader.cyr:17` |
+| `src/asset.rs` | `AsyncLoadRequest` | `KiranLoad` | 5.4 | `src/loader.cyr:29` |
+| `src/asset.rs` | `AsyncAssetLoader` | `KiranLoader` | 5.4 | `src/loader.cyr:33` |
+| `src/asset.rs` | `AsyncAssetLoader::default` | `kiran_loader_init` | 5.4 | `src/loader.cyr:49` |
+| `src/asset.rs` | `AsyncAssetLoader::new` | `kiran_loader_init` | 5.4 | `src/loader.cyr:49` |
+| `src/asset.rs` | `AsyncAssetLoader::load` | `kiran_loader_add` | 5.4 | `src/loader.cyr:86` |
+| `src/asset.rs` | `AsyncAssetLoader::poll` | `kiran_loader_poll` | 5.4 | `src/loader.cyr:140` |
+| `src/asset.rs` | `AsyncAssetLoader::drain_completed` | `kiran_loader_take` | 5.4 | `src/loader.cyr:159` |
+| `src/asset.rs` | `AsyncAssetLoader::pending_count` | `kiran_loader_pending` | 5.4 | `src/loader.cyr:178` |
+| `src/asset.rs` | `AsyncAssetLoader::completed_count` | `kiran_loader_done` | 5.4 | `src/loader.cyr:183` |
+| `src/asset.rs` | `AsyncAssetLoader::is_busy` | `kiran_loader_is_busy` | 5.4 | `src/loader.cyr:188` |
+| `src/asset.rs` | `PreprocessStep` | `KiranPreprocessStep` | 5.4 | `src/preprocess.cyr:22` |
+| `src/asset.rs` | `PreprocessStep::json` | `KiranPreprocessStep` | 5.4 | `src/preprocess.cyr:22` |
+| `src/asset.rs` | `PreprocessPipeline` | `KiranPipeline` | 5.4 | `src/preprocess.cyr:42` |
+| `src/asset.rs` | `PreprocessPipeline::default` | `kiran_pipeline_init` | 5.4 | `src/preprocess.cyr:87` |
+| `src/asset.rs` | `PreprocessPipeline::json` | `KiranPipeline` | 5.4 | `src/preprocess.cyr:42` |
+| `src/asset.rs` | `PreprocessPipeline::new` | `kiran_pipeline_init` | 5.4 | `src/preprocess.cyr:87` |
+| `src/asset.rs` | `PreprocessPipeline::add_step` | `kiran_pipeline_add` | 5.4 | `src/preprocess.cyr:96` |
+| `src/asset.rs` | `PreprocessPipeline::steps_for` | `kiran_pipeline_next` | 5.4 | `src/preprocess.cyr:139` |
+| `src/asset.rs` | `PreprocessPipeline::process` | `kiran_pipeline_run` | 5.4 | `src/preprocess.cyr:155` |
+| `src/asset.rs` | `PreprocessPipeline::step_count` | `kiran_pipeline_count` | 5.4 | `src/preprocess.cyr:125` |
+| `src/astronomy.rs` | `CelestialBody` | `KiranCelestialBody` | 10.4 | `src/astronomy.cyr:25` |
+| `src/astronomy.rs` | `CelestialBody::json` | `KiranCelestialBodyDef` | 10.4 | `src/astronomy.cyr:12` |
+| `src/astronomy.rs` | `CelestialBody::circular` | `kiran_celestial_circular` | 10.4 | `src/astronomy.cyr:53` |
+| `src/astronomy.rs` | `CelestialBody::elliptical` | `kiran_celestial_elliptical` | 10.4 | `src/astronomy.cyr:41` |
+| `src/astronomy.rs` | `CelestialBody::with_inclination` | `kiran_celestial_inclination` | 10.4 | `src/astronomy.cyr:59` |
+| `src/astronomy.rs` | `WeatherZone` | `KiranWeatherZone` | 10.4 | `src/astronomy.cyr:97` |
+| `src/astronomy.rs` | `WeatherZone::json` | `KiranWeatherZoneDef` | 10.4 | `src/astronomy.cyr:76` |
+| `src/astronomy.rs` | `WeatherCondition` | `KiranWeatherCondition` | 10.4 | `src/astronomy.cyr:68` |
+| `src/astronomy.rs` | `WeatherCondition::default` | `KiranWeatherCondition` | 10.4 | `src/astronomy.cyr:68` |
+| `src/astronomy.rs` | `WeatherCondition::json` | `KiranWeatherCondition` | 10.4 | `src/astronomy.cyr:68` |
+| `src/astronomy.rs` | `WeatherZone::standard` | `kiran_weather_standard` | 10.4 | `src/astronomy.cyr:108` |
+| `src/astronomy.rs` | `WeatherZone::with_temperature` | `kiran_weather_temperature` | 10.4 | `src/astronomy.cyr:118` |
+| `src/astronomy.rs` | `WeatherZone::with_humidity` | `kiran_weather_humidity` | 10.4 | `src/astronomy.cyr:124` |
+| `src/astronomy.rs` | `WeatherZone::with_wind` | `kiran_weather_wind` | 10.4 | `src/astronomy.cyr:132` |
+| `src/astronomy.rs` | `WeatherZone::with_condition` | `kiran_weather_condition` | 10.4 | `src/astronomy.cyr:139` |
+| `src/audio.rs` | `SoundSource` | `KiranSoundSource` | 7.1 | `src/sounds.cyr:38` |
+| `src/audio.rs` | `SoundSource::json` | `kiran_sound_to_json` | 7.1 | `src/sounds.cyr:641` |
+| `src/audio.rs` | `SoundSource::default` | `kiran_sound_init` | 7.1 | `src/sounds.cyr:57` |
+| `src/audio.rs` | `SoundSource::new` | `kiran_sound_init` | 7.1 | `src/sounds.cyr:57` |
+| `src/audio.rs` | `SoundSource::with_volume` | `kiran_sound_volume` | 7.1 | `src/sounds.cyr:85` |
+| `src/audio.rs` | `SoundSource::with_looping` | `kiran_sound_looping` | 7.1 | `src/sounds.cyr:91` |
+| `src/audio.rs` | `SoundSource::non_spatial` | `kiran_sound_flat` | 7.1 | `src/sounds.cyr:97` |
+| `src/audio.rs` | `SoundSource::with_max_distance` | `kiran_sound_reach` | 7.1 | `src/sounds.cyr:103` |
+| `src/audio.rs` | `SoundSource::with_pitch` | `kiran_sound_pitch` | 7.1 | `src/sounds.cyr:109` |
+| `src/audio.rs` | `SoundSource::with_bus` | `kiran_sound_bus` | 7.1 | `src/sounds.cyr:115` |
+| `src/audio.rs` | `SoundSource::fade_in` | `kiran_sound_fade_in` | 7.1 | `src/sounds.cyr:136` |
+| `src/audio.rs` | `SoundSource::play` | `kiran_sound_play` | 7.1 | `src/sounds.cyr:122` |
+| `src/audio.rs` | `SoundSource::fade_out` | `kiran_sound_fade_out` | 7.1 | `src/sounds.cyr:144` |
+| `src/audio.rs` | `SoundSource::step_fade` | `kiran_sound_step_fade` | 7.1 | `src/sounds.cyr:165` |
+| `src/audio.rs` | `SoundPool` | `KiranSoundPool` | 7.1 | `src/sounds.cyr:211` |
+| `src/audio.rs` | `SoundPool::new` | `kiran_sound_pool_init` | 7.1 | `src/sounds.cyr:215` |
+| `src/audio.rs` | `SoundPool::try_play` | `kiran_sound_pool_play` | 7.1 | `src/sounds.cyr:222` |
+| `src/audio.rs` | `SoundPool::release` | `kiran_sound_pool_release` | 7.1 | `src/sounds.cyr:230` |
+| `src/audio.rs` | `SoundPool::is_full` | `kiran_sound_pool_is_full` | 7.1 | `src/sounds.cyr:236` |
+| `src/audio.rs` | `AudioListener` | `KiranAudioListener` | 7.1 | `src/sounds.cyr:430` |
+| `src/audio.rs` | `AudioListener::default` | `KiranAudioListener` | 7.1 | `src/sounds.cyr:430` |
+| `src/audio.rs` | `TriggerKind` | `KiranTriggerKind` | 7.1 | `src/sounds.cyr:465` |
+| `src/audio.rs` | `TriggerKind::json` | `kiran_trigger_to_json` | 7.1 | `src/sounds.cyr:805` |
+| `src/audio.rs` | `SoundTrigger` | `KiranSoundTrigger` | 7.1 | `src/sounds.cyr:477` |
+| `src/audio.rs` | `SoundTrigger::json` | `kiran_trigger_to_json` | 7.1 | `src/sounds.cyr:805` |
+| `src/audio.rs` | `SoundTrigger::on_collision` | `kiran_trigger_on_collision` | 7.1 | `src/sounds.cyr:509` |
+| `src/audio.rs` | `SoundTrigger::on_action` | `kiran_trigger_on_action` | 7.1 | `src/sounds.cyr:520` |
+| `src/audio.rs` | `SoundTrigger::with_volume` | `kiran_trigger_volume` | 7.1 | `src/sounds.cyr:526` |
+| `src/audio.rs` | `AudioEngine` | `KiranAudio` | 7.1 | `src/mix.cyr:67` |
+| `src/audio.rs` | `AudioEngine::new` | `kiran_audio_init` | 7.1 | `src/mix.cyr:120` |
+| `src/audio.rs` | `AudioEngine::set_listener` | `kiran_audio_set_listener` | 7.1 | `src/mix.cyr:206` |
+| `src/audio.rs` | `AudioEngine::listener` | `kiran_audio_listener` | 7.1 | `src/mix.cyr:213` |
+| `src/audio.rs` | `AudioEngine::sample_rate` | `kiran_audio_sample_rate` | 7.1 | `src/mix.cyr:217` |
+| `src/audio.rs` | `AudioEngine::buffer_size` | `kiran_audio_buffer_size` | 7.1 | `src/mix.cyr:221` |
+| `src/audio.rs` | `AudioEngine::position_secs` | `kiran_audio_position` | 7.1 | `src/mix.cyr:225` |
+| `src/audio.rs` | `AudioEngine::graph` | `kiran_audio_graph` | 7.1 | `src/mix.cyr:236` |
+| `src/audio.rs` | `AudioEngine::graph_mut` | `kiran_audio_graph` | 7.1 | `src/mix.cyr:236` |
+| `src/audio.rs` | `AudioEngine::advance` | `kiran_audio_advance` | 7.1 | `src/mix.cyr:231` |
+| `src/audio.rs` | `AudioEngine::spatial_gain` | `kiran_audio_gain` | 7.1 | `src/sounds.cyr:436` |
+| `src/audio.rs` | `AudioEngine::spatial_pan` | `kiran_audio_pan` | 7.1 | `src/sounds.cyr:451` |
+| `src/audio.rs` | `AudioEngine::default` | `kiran_audio_init` | 7.1 | `src/mix.cyr:120` |
+| `src/audio.rs` | `MixBus` | `KiranMixBus` | 7.1 | `src/sounds.cyr:12` |
+| `src/audio.rs` | `MixBus::default` | `KiranMixBus` | 7.1 | `src/sounds.cyr:12` |
+| `src/audio.rs` | `MixBus::json` | | 7.1 | `src/sounds.cyr:25` |
+| `src/audio.rs` | `MixBusVolumes` | `KiranMixBusVolumes` | 7.1 | `src/sounds.cyr:244` |
+| `src/audio.rs` | `MixBusVolumes::default` | `kiran_bus_init` | 7.1 | `src/sounds.cyr:251` |
+| `src/audio.rs` | `MixBusVolumes::new` | `kiran_bus_init` | 7.1 | `src/sounds.cyr:251` |
+| `src/audio.rs` | `MixBusVolumes::set` | `kiran_bus_set` | 7.1 | `src/sounds.cyr:272` |
+| `src/audio.rs` | `MixBusVolumes::get` | `kiran_bus_get` | 7.1 | `src/sounds.cyr:282` |
+| `src/audio.rs` | `MixBusVolumes::effective` | `kiran_bus_effective` | 7.1 | `src/sounds.cyr:289` |
+| `src/audio.rs` | `MixBusVolumes::mute` | `kiran_bus_mute` | 7.1 | `src/sounds.cyr:296` |
+| `src/audio.rs` | `SoundActionEvent` | `KiranSoundAction` | 7.1 | `src/sounds.cyr:533` |
+| `src/audio.rs` | `process_sound_triggers` | `kiran_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
+| `src/audio.rs` | `EnvironmentSound` | `KiranEnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
+| `src/audio.rs` | `EnvironmentSound::json` | `kiran_environment_to_json` | 7.1 | `src/sounds.cyr:708` |
+| `src/audio.rs` | `EnvironmentSoundKind` | `KiranEnvironmentKind` | 7.1 | `src/words.cyr:229` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | | 7.1 | `src/words.cyr:242` |
+| `src/audio.rs` | `EnvironmentSound::new` | `kiran_environment_init` | 7.1 | `src/sounds.cyr:318` |
+| `src/audio.rs` | `EnvironmentSound::with_intensity` | `kiran_environment_intensity` | 7.1 | `src/sounds.cyr:335` |
+| `src/audio.rs` | `EnvironmentSound::with_variation` | `kiran_environment_variation` | 7.1 | `src/sounds.cyr:341` |
+| `src/audio.rs` | `EnvironmentSound::with_volume` | `kiran_environment_volume` | 7.1 | `src/sounds.cyr:347` |
+| `src/audio.rs` | `MechanicalSound` | `KiranMechanicalSound` | 7.1 | `src/sounds.cyr:364` |
+| `src/audio.rs` | `MechanicalSound::json` | `kiran_mechanical_to_json` | 7.1 | `src/sounds.cyr:760` |
+| `src/audio.rs` | `MechanicalSoundKind` | `KiranMechanicalKind` | 7.1 | `src/words.cyr:258` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | | 7.1 | `src/words.cyr:269` |
+| `src/audio.rs` | `MechanicalSound::new` | `kiran_mechanical_init` | 7.1 | `src/sounds.cyr:375` |
+| `src/audio.rs` | `MechanicalSound::with_rpm` | `kiran_mechanical_rpm` | 7.1 | `src/sounds.cyr:390` |
+| `src/audio.rs` | `MechanicalSound::with_load` | `kiran_mechanical_load` | 7.1 | `src/sounds.cyr:396` |
+| `src/audio.rs` | `MechanicalSound::with_volume` | `kiran_mechanical_volume` | 7.1 | `src/sounds.cyr:402` |
+| `src/biology.rs` | `Physiology` | `KiranPhysiology` | 10.3 | `src/biology.cyr:31` |
+| `src/biology.rs` | `Physiology::json` | `KiranPhysiologyDef` | 10.3 | `src/biology.cyr:20` |
+| `src/biology.rs` | `PhysiologyGait` | `KiranGait` | 10.3 | `src/biology.cyr:12` |
+| `src/biology.rs` | `PhysiologyGait::default` | `KiranGait` | 10.3 | `src/biology.cyr:12` |
+| `src/biology.rs` | `PhysiologyGait::json` | `KiranGait` | 10.3 | `src/biology.cyr:12` |
+| `src/biology.rs` | `Physiology::new` | `kiran_physiology_init` | 10.3 | `src/biology.cyr:55` |
+| `src/biology.rs` | `Physiology::with_gait` | `kiran_physiology_gait` | 10.3 | `src/biology.cyr:66` |
+| `src/biology.rs` | `Physiology::with_speed` | `kiran_physiology_speed` | 10.3 | `src/biology.cyr:72` |
+| `src/biology.rs` | `Microbe` | `KiranMicrobe` | 10.3 | `src/biology.cyr:100` |
+| `src/biology.rs` | `Microbe::json` | `KiranMicrobeDef` | 10.3 | `src/biology.cyr:89` |
+| `src/biology.rs` | `MicrobePhase` | `KiranMicrobePhase` | 10.3 | `src/biology.cyr:82` |
+| `src/biology.rs` | `MicrobePhase::default` | `KiranMicrobePhase` | 10.3 | `src/biology.cyr:82` |
+| `src/biology.rs` | `MicrobePhase::json` | `KiranMicrobePhase` | 10.3 | `src/biology.cyr:82` |
+| `src/biology.rs` | `Microbe::new` | `kiran_microbe_init` | 10.3 | `src/biology.cyr:117` |
+| `src/biology.rs` | `Microbe::with_growth_rate` | `kiran_microbe_rate` | 10.3 | `src/biology.cyr:129` |
+| `src/biology.rs` | `MetabolicProfile` | `KiranMetabolicProfile` | 10.3 | `src/biology.cyr:139` |
+| `src/biology.rs` | `MetabolicProfile::json` | `KiranMetabolicProfile` | 10.3 | `src/biology.cyr:139` |
+| `src/biology.rs` | `MetabolicProfile::new` | `kiran_metabolism_init` | 10.3 | `src/biology.cyr:149` |
+| `src/biology.rs` | `MetabolicProfile::is_energy_crisis` | `kiran_metabolism_in_crisis` | 10.3 | `src/biology.cyr:159` |
+| `src/biology.rs` | `MetabolicProfile::is_anaerobic` | `kiran_metabolism_is_anaerobic` | 10.3 | `src/biology.cyr:164` |
+| `src/biology.rs` | `MetabolicProfile::default` | `kiran_metabolism_init` | 10.3 | `src/biology.cyr:149` |
+| `src/biology.rs` | `PlantState` | `KiranPlantState` | 10.3 | `src/biology.cyr:196` |
+| `src/biology.rs` | `PlantState::json` | `KiranPlantStateDef` | 10.3 | `src/biology.cyr:180` |
+| `src/biology.rs` | `PlantStage` | `KiranPlantStage` | 10.3 | `src/biology.cyr:172` |
+| `src/biology.rs` | `PlantStage::default` | `KiranPlantStage` | 10.3 | `src/biology.cyr:172` |
+| `src/biology.rs` | `PlantStage::json` | `KiranPlantStage` | 10.3 | `src/biology.cyr:172` |
+| `src/biology.rs` | `PlantState::seed` | `kiran_plant_seed` | 10.3 | `src/biology.cyr:213` |
+| `src/biology.rs` | `PlantState::mature` | `kiran_plant_mature` | 10.3 | `src/biology.cyr:230` |
+| `src/biology.rs` | `PlantState::above_ground_mass` | `kiran_plant_above_ground_mass` | 10.3 | `src/biology.cyr:240` |
+| `src/biology.rs` | `PlantState::total_mass` | `kiran_plant_total_mass` | 10.3 | `src/biology.cyr:245` |
+| `src/chemistry.rs` | `ChemicalBody` | `KiranChemicalBody` | 10.3 | `src/chemistry.cyr:10` |
+| `src/chemistry.rs` | `ChemicalBody::json` | `KiranChemicalBody` | 10.3 | `src/chemistry.cyr:10` |
+| `src/chemistry.rs` | `ChemicalBody::new` | `kiran_chemical_init` | 10.3 | `src/chemistry.cyr:24` |
+| `src/chemistry.rs` | `ChemicalBody::with_concentration` | `kiran_chemical_concentration` | 10.3 | `src/chemistry.cyr:35` |
+| `src/chemistry.rs` | `ChemicalBody::with_ph` | `kiran_chemical_ph` | 10.3 | `src/chemistry.cyr:41` |
+| `src/chemistry.rs` | `GeologicalBody` | `KiranGeologicalBody` | 10.3 | `src/chemistry.cyr:49` |
+| `src/chemistry.rs` | `GeologicalBody::json` | `KiranGeologicalBody` | 10.3 | `src/chemistry.cyr:49` |
+| `src/chemistry.rs` | `GeologicalBody::new` | `kiran_geological_init` | 10.3 | `src/chemistry.cyr:65` |
+| `src/chemistry.rs` | `GeologicalBody::with_weathering` | `kiran_geological_weathering` | 10.3 | `src/chemistry.cyr:76` |
+| `src/chemistry.rs` | `RadioactiveSource` | `KiranRadioactiveSource` | 10.3 | `src/chemistry.cyr:92` |
+| `src/chemistry.rs` | `RadioactiveSource::json` | `KiranRadioactiveSourceDef` | 10.3 | `src/chemistry.cyr:83` |
+| `src/chemistry.rs` | `RadioactiveSource::new` | `kiran_radioactive_init` | 10.3 | `src/chemistry.cyr:107` |
+| `src/dynamics.rs` | `EmField` | `KiranEmField` | 10.1 | `src/dynamics.cyr:15` |
+| `src/dynamics.rs` | `EmField::json` | `KiranEmField` | 10.1 | `src/dynamics.cyr:15` |
+| `src/dynamics.rs` | `EmField::new` | `kiran_em_field_electric` | 10.1 | `src/dynamics.cyr:38` |
+| `src/dynamics.rs` | `EmField::electric_only` | `kiran_em_field_electric` | 10.1 | `src/dynamics.cyr:38` |
+| `src/dynamics.rs` | `EmField::magnetic_only` | `kiran_em_field_magnetic` | 10.1 | `src/dynamics.cyr:44` |
+| `src/dynamics.rs` | `EmField::default` | `kiran_em_field_init` | 10.1 | `src/dynamics.cyr:23` |
+| `src/dynamics.rs` | `MaterialBody` | `KiranMaterialBody` | 10.1 | `src/dynamics.cyr:66` |
+| `src/dynamics.rs` | `MaterialBody::json` | `KiranMaterialBodyDef` | 10.1 | `src/dynamics.cyr:53` |
+| `src/dynamics.rs` | `MaterialBody::new` | `kiran_material_init` | 10.1 | `src/dynamics.cyr:82` |
+| `src/dynamics.rs` | `MaterialBody::steel` | `kiran_material_steel` | 10.1 | `src/dynamics.cyr:96` |
+| `src/dynamics.rs` | `MaterialBody::aluminum` | `kiran_material_aluminum` | 10.1 | `src/dynamics.cyr:101` |
+| `src/dynamics.rs` | `MaterialBody::is_yielded` | `kiran_material_is_yielded` | 10.1 | `src/dynamics.cyr:106` |
+| `src/dynamics.rs` | `MaterialBody::is_failed` | `kiran_material_is_failed` | 10.1 | `src/dynamics.cyr:110` |
+| `src/dynamics.rs` | `ThermalBody` | `KiranThermalBody` | 10.1 | `src/dynamics.cyr:139` |
+| `src/dynamics.rs` | `ThermalBody::json` | `KiranThermalBodyDef` | 10.1 | `src/dynamics.cyr:122` |
+| `src/dynamics.rs` | `ThermalPhase` | `KiranThermalPhase` | 10.1 | `src/dynamics.cyr:117` |
+| `src/dynamics.rs` | `ThermalPhase::json` | `KiranThermalPhase` | 10.1 | `src/dynamics.cyr:117` |
+| `src/dynamics.rs` | `ThermalBody::new` | `kiran_thermal_init` | 10.1 | `src/dynamics.cyr:162` |
+| `src/dynamics.rs` | `ThermalBody::with_phase` | `kiran_thermal_phase` | 10.1 | `src/dynamics.cyr:176` |
+| `src/dynamics.rs` | `ThermalBody::apply_heat` | `kiran_thermal_heat` | 10.1 | `src/dynamics.cyr:342` |
+| `src/dynamics.rs` | `AeroSurface` | `KiranAeroSurface` | 10.1 | `src/dynamics.cyr:383` |
+| `src/dynamics.rs` | `AeroSurface::json` | `KiranAeroSurfaceDef` | 10.1 | `src/dynamics.cyr:371` |
+| `src/dynamics.rs` | `AeroSurface::new` | `kiran_aero_init` | 10.1 | `src/dynamics.cyr:394` |
+| `src/dynamics.rs` | `AeroSurface::with_oswald` | `kiran_aero_oswald` | 10.1 | `src/dynamics.cyr:406` |
+| `src/dynamics.rs` | `AeroSurface::with_aoa` | `kiran_aero_angle` | 10.1 | `src/dynamics.cyr:412` |
+| `src/fluids.rs` | `FluidEmitter` | `KiranFluidEmitter` | 6.3 | `src/fluids.cyr:33` |
+| `src/fluids.rs` | `FluidEmitter::json` | `KiranFluidEmitterDef` | 6.3 | `src/fluids.cyr:20` |
+| `src/fluids.rs` | `FluidEmitter::new` | `kiran_fluid_emitter_init` | 6.3 | `src/fluids.cyr:94` |
+| `src/fluids.rs` | `FluidEmitter::with_rate` | `kiran_fluid_emitter_rate` | 6.3 | `src/fluids.cyr:114` |
+| `src/fluids.rs` | `FluidEmitter::with_velocity` | `kiran_fluid_emitter_velocity` | 6.3 | `src/fluids.cyr:121` |
+| `src/fluids.rs` | `FluidEmitter::with_spread` | `kiran_fluid_emitter_spread` | 6.3 | `src/fluids.cyr:130` |
+| `src/fluids.rs` | `FluidEmitter::with_max_particles` | `kiran_fluid_emitter_most` | 6.3 | `src/fluids.cyr:137` |
+| `src/fluids.rs` | `FluidEmitter::particles_to_emit` | `kiran_fluid_emitter_due` | 6.3 | `src/fluids.cyr:187` |
+| `src/fluids.rs` | `FluidBody` | `KiranFluidBody` | 6.3 | `src/fluids.cyr:49` |
+| `src/fluids.rs` | `FluidBody::json` | `KiranFluidBodyDef` | 6.3 | `src/fluids.cyr:40` |
+| `src/fluids.rs` | `FluidBody::new` | `kiran_fluid_body_init` | 6.3 | `src/fluids.cyr:194` |
+| `src/fluids.rs` | `FluidBody::with_drag` | `kiran_fluid_body_drag` | 6.3 | `src/fluids.cyr:210` |
+| `src/fluids.rs` | `FluidBody::compute_buoyancy` | `kiran_fluid_body_buoyancy` | 6.3 | `src/fluids.cyr:224` |
+| `src/fluids.rs` | `FluidSimulation` | `KiranFluid` | 6.3 | `src/fluids.cyr:62` |
+| `src/fluids.rs` | `FluidSimulation::new` | `kiran_fluid_init` | 6.3 | `src/fluids.cyr:320` |
+| `src/fluids.rs` | `FluidSimulation::water_2d` | `kiran_fluid_water_2d` | 6.3 | `src/fluids.cyr:342` |
+| `src/fluids.rs` | `FluidSimulation::step` | `kiran_fluid_advance` | 6.3 | `src/fluids.cyr:571` |
+| `src/fluids.rs` | `FluidSimulation::particle_count` | `kiran_fluid_count` | 6.3 | `src/fluids.cyr:396` |
+| `src/fluids.rs` | `FluidSimulation::add_particle` | `kiran_fluid_add` | 6.3 | `src/fluids.cyr:436` |
+| `src/fluids.rs` | `FluidSimulation::clear` | `kiran_fluid_clear` | 6.3 | `src/fluids.cyr:455` |
+| `src/fluids.rs` | `step_fluid_simulation` | `kiran_fluid_step` | 6.3 | `src/fluids.cyr:592` |
+| `src/gizmos.rs` | `GizmoCommand` | `KiranGizmo` | 5.3 | `src/gizmos.cyr:22` |
+| `src/gizmos.rs` | `Gizmos` | `KiranGizmos` | 5.3 | `src/gizmos.cyr:32` |
+| `src/gizmos.rs` | `Gizmos::default` | `kiran_gizmos_init` | 5.3 | `src/gizmos.cyr:36` |
+| `src/gizmos.rs` | `Gizmos::new` | `kiran_gizmos_init` | 5.3 | `src/gizmos.cyr:36` |
+| `src/gizmos.rs` | `Gizmos::line` | `kiran_gizmos_line` | 5.3 | `src/gizmos.cyr:88` |
+| `src/gizmos.rs` | `Gizmos::draw_box` | `kiran_gizmos_box` | 5.3 | `src/gizmos.cyr:98` |
+| `src/gizmos.rs` | `Gizmos::sphere` | `kiran_gizmos_sphere` | 5.3 | `src/gizmos.cyr:108` |
+| `src/gizmos.rs` | `Gizmos::ray` | `kiran_gizmos_ray` | 5.3 | `src/gizmos.cyr:118` |
+| `src/gizmos.rs` | `Gizmos::point` | `kiran_gizmos_point` | 5.3 | `src/gizmos.cyr:130` |
+| `src/gizmos.rs` | `Gizmos::commands` | `kiran_gizmo` | 5.3 | `src/gizmos.cyr:59` |
+| `src/gizmos.rs` | `Gizmos::len` | `kiran_gizmos_count` | 5.3 | `src/gizmos.cyr:54` |
+| `src/gizmos.rs` | `Gizmos::is_empty` | `kiran_gizmos_count` | 5.3 | `src/gizmos.cyr:54` |
+| `src/gizmos.rs` | `Gizmos::clear` | `kiran_gizmos_clear` | 5.3 | `src/gizmos.cyr:67` |
+| `src/gpu.rs` | `TextureFilter` | `KiranFilter` | 8.2 | `src/filters.cyr:20` |
+| `src/gpu.rs` | `TextureFilter::json` | `KiranFilter` | 8.2 | `src/filters.cyr:20` |
+| `src/gpu.rs` | `TextureProcessor` | `KiranFilters` | 8.2 | `src/filters.cyr:44` |
+| `src/gpu.rs` | `TextureProcessor::default` | `kiran_filters_init` | 8.2 | `src/filters.cyr:52` |
+| `src/gpu.rs` | `TextureProcessor::json` | `kiran_filters_to_json` | 8.2 | `src/filters.cyr:172` |
+| `src/gpu.rs` | `TextureProcessor::new` | `kiran_filters_init` | 8.2 | `src/filters.cyr:52` |
+| `src/gpu.rs` | `TextureProcessor::push` | `kiran_filters_add` | 8.2 | `src/filters.cyr:133` |
+| `src/gpu.rs` | `TextureProcessor::len` | `kiran_filters_count` | 8.2 | `src/filters.cyr:158` |
+| `src/gpu.rs` | `TextureProcessor::is_empty` | `kiran_filters_is_empty` | 8.2 | `src/filters.cyr:161` |
+| `src/gpu.rs` | `TextureProcessor::apply` | `kiran_filters_apply` | 8.2 | `src/filters.cyr:268` |
+| `src/gpu.rs` | `ColorGrading` | `KiranColorGrading` | 8.2 | `src/grading.cyr:14` |
+| `src/gpu.rs` | `ColorGrading::json` | `KiranColorGrading` | 8.2 | `src/grading.cyr:14` |
+| `src/gpu.rs` | `ColorGrading::default` | `kiran_grading_init` | 8.2 | `src/grading.cyr:27` |
+| `src/gpu.rs` | `ColorGrading::neutral` | `kiran_grading_init` | 8.2 | `src/grading.cyr:27` |
+| `src/gpu.rs` | `ColorGrading::apply` | `kiran_grading_apply` | 8.2 | `src/tones.cyr:26` |
+| `src/gpu.rs` | `ColorGrading::is_neutral` | `kiran_grading_is_neutral` | 8.2 | `src/grading.cyr:41` |
+| `src/gpu.rs` | `FrameHistogram` | `KiranFrameHistogram` | 8.2 | `src/tones.cyr:46` |
+| `src/gpu.rs` | `FrameHistogram::from_buffer` | `kiran_histogram_of` | 8.2 | `src/tones.cyr:62` |
+| `src/gpu.rs` | `FrameHistogram::average_luminance` | `kiran_histogram_average` | 8.2 | `src/tones.cyr:80` |
+| `src/gpu.rs` | `FrameHistogram::is_underexposed` | `kiran_histogram_is_underexposed` | 8.2 | `src/tones.cyr:95` |
+| `src/gpu.rs` | `FrameHistogram::is_overexposed` | `kiran_histogram_is_overexposed` | 8.2 | `src/tones.cyr:99` |
+| `src/gpu.rs` | `SooratRenderer` | `KiranSooratRenderer` | 8.1 | `src/soorat.cyr:69` |
+| `src/gpu.rs` | `SooratRenderer::new` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:88` |
+| `src/gpu.rs` | `SooratRenderer::clear_color` | `kiran_soorat_clear_color` | 8.1 | `src/soorat.cyr:147` |
+| `src/gpu.rs` | `SooratRenderer::sprite_count` | `kiran_soorat_sprite_count` | 8.1 | `src/soorat.cyr:154` |
+| `src/gpu.rs` | `SooratRenderer::frame_count` | `kiran_soorat_frame_count` | 8.1 | `src/soorat.cyr:162` |
+| `src/gpu.rs` | `SooratRenderer::camera` | `kiran_soorat_camera` | 8.1 | `src/soorat.cyr:166` |
+| `src/gpu.rs` | `SooratRenderer::sprite_batch` | `kiran_soorat_sprites` | 8.1 | `src/soorat.cyr:158` |
+| `src/gpu.rs` | `SooratRenderer::mesh_queue` | `kiran_soorat_mesh` | 8.1 | `src/soorat.cyr:178` |
+| `src/gpu.rs` | `SooratRenderer::mesh_count` | `kiran_soorat_mesh_count` | 8.1 | `src/soorat.cyr:174` |
+| `src/gpu.rs` | `SooratRenderer::config` | `kiran_soorat_config` | 8.1 | `src/soorat.cyr:143` |
+| `src/gpu.rs` | `SooratRenderer::default` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:88` |
+| `src/input.rs` | `KeyCode` | `KiranKey` | 5.1 | `src/input.cyr:19` |
+| `src/input.rs` | `KeyCode::json` | `KiranKey` | 5.1 | `src/input.cyr:19` |
+| `src/input.rs` | `MouseButton` | `KiranMouseButton` | 5.1 | `src/input.cyr:48` |
+| `src/input.rs` | `MouseButton::json` | `KiranMouseButton` | 5.1 | `src/input.cyr:48` |
+| `src/input.rs` | `GamepadButton` | `KiranGamepadButton` | 5.1 | `src/input.cyr:56` |
+| `src/input.rs` | `GamepadButton::json` | `KiranGamepadButton` | 5.1 | `src/input.cyr:56` |
+| `src/input.rs` | `GamepadAxis` | `KiranGamepadAxis` | 5.1 | `src/input.cyr:66` |
+| `src/input.rs` | `GamepadAxis::json` | `KiranGamepadAxis` | 5.1 | `src/input.cyr:66` |
+| `src/input.rs` | `InputEvent` | `KiranInputEvent` | 5.1 | `src/input.cyr:103` |
+| `src/input.rs` | `InputEvent::json` | `KiranInputEvent` | 5.1 | `src/input.cyr:103` |
+| `src/input.rs` | `TouchPhase` | `KiranTouchPhase` | 5.1 | `src/input.cyr:74` |
+| `src/input.rs` | `TouchPhase::json` | `KiranTouchPhase` | 5.1 | `src/input.cyr:74` |
+| `src/input.rs` | `ActionName` | `KiranAction` | 5.1 | `src/actions.cyr:25` |
+| `src/input.rs` | `InputBinding` | `KiranInputBinding` | 5.1 | `src/actions.cyr:10` |
+| `src/input.rs` | `InputBinding::json` | `KiranInputBinding` | 5.1 | `src/actions.cyr:10` |
+| `src/input.rs` | `ActionMap` | `KiranActions` | 5.1 | `src/actions.cyr:29` |
+| `src/input.rs` | `ActionMap::default` | `kiran_actions_init` | 5.1 | `src/actions.cyr:37` |
+| `src/input.rs` | `ActionMap::json` | `kiran_actions_to_json` | 5.1 | `src/actions.cyr:242` |
+| `src/input.rs` | `ActionMap::new` | `kiran_actions_init` | 5.1 | `src/actions.cyr:37` |
+| `src/input.rs` | `ActionMap::bind` | `kiran_actions_bind` | 5.1 | `src/actions.cyr:101` |
+| `src/input.rs` | `ActionMap::is_action_pressed` | `kiran_is_action_pressed` | 5.1 | `src/actions.cyr:181` |
+| `src/input.rs` | `ActionMap::is_action_just_pressed` | `kiran_is_action_just_pressed` | 5.1 | `src/actions.cyr:194` |
+| `src/input.rs` | `ActionMap::action_axis` | `kiran_action_axis` | 5.1 | `src/actions.cyr:208` |
+| `src/input.rs` | `ActionMap::action_count` | `kiran_action_count` | 5.1 | `src/actions.cyr:148` |
+| `src/input.rs` | `InputState` | `KiranInput` | 5.1 | `src/input.cyr:185` |
+| `src/input.rs` | `InputState::default` | `kiran_input_init` | 5.1 | `src/input.cyr:226` |
+| `src/input.rs` | `InputState::new` | `kiran_input_init` | 5.1 | `src/input.cyr:226` |
+| `src/input.rs` | `InputState::process_event` | `kiran_input_process` | 5.1 | `src/input.cyr:344` |
+| `src/input.rs` | `InputState::is_key_pressed` | `kiran_is_key_pressed` | 5.1 | `src/input.cyr:426` |
+| `src/input.rs` | `InputState::is_key_just_pressed` | `kiran_is_key_just_pressed` | 5.1 | `src/input.cyr:430` |
+| `src/input.rs` | `InputState::is_key_just_released` | `kiran_is_key_just_released` | 5.1 | `src/input.cyr:434` |
+| `src/input.rs` | `InputState::is_mouse_button_pressed` | `kiran_is_mouse_button_pressed` | 5.1 | `src/input.cyr:439` |
+| `src/input.rs` | `InputState::is_mouse_button_just_pressed` | `kiran_is_mouse_button_just_pressed` | 5.1 | `src/input.cyr:443` |
+| `src/input.rs` | `InputState::is_mouse_button_just_released` | `kiran_is_mouse_button_just_released` | 5.1 | `src/input.cyr:449` |
+| `src/input.rs` | `InputState::mouse_position` | `kiran_mouse_position` | 5.1 | `src/input.cyr:481` |
+| `src/input.rs` | `InputState::is_gamepad_button_pressed` | `kiran_is_gamepad_button_pressed` | 5.1 | `src/input.cyr:456` |
+| `src/input.rs` | `InputState::is_gamepad_button_just_pressed` | `kiran_is_gamepad_button_just_pressed` | 5.1 | `src/input.cyr:460` |
+| `src/input.rs` | `InputState::is_gamepad_button_just_released` | `kiran_is_gamepad_button_just_released` | 5.1 | `src/input.cyr:466` |
+| `src/input.rs` | `InputState::gamepad_axis` | `kiran_gamepad_axis` | 5.1 | `src/input.cyr:473` |
+| `src/input.rs` | `InputState::mouse_delta` | `kiran_mouse_delta` | 5.1 | `src/input.cyr:487` |
+| `src/input.rs` | `InputState::scroll_delta` | `kiran_scroll_delta` | 5.1 | `src/input.cyr:492` |
+| `src/input.rs` | `InputState::touches` | `kiran_touch_count` | 5.1 | `src/input.cyr:500` |
+| `src/input.rs` | `InputState::text_input` | `kiran_text_input` | 5.1 | `src/input.cyr:524` |
+| `src/input.rs` | `InputState::is_cursor_locked` | `kiran_is_cursor_locked` | 5.1 | `src/input.cyr:529` |
+| `src/input.rs` | `InputState::set_context` | `kiran_input_set_context` | 5.1 | `src/input.cyr:535` |
+| `src/input.rs` | `InputState::clear_frame` | `kiran_input_clear_frame` | 5.1 | `src/input.cyr:386` |
+| `src/job.rs` | `JobPool` | `KiranJobs` | 3.2 | `src/jobs.cyr:16` |
+| `src/job.rs` | `JobPool::new` | `kiran_jobs_init` | 3.2 | `src/jobs.cyr:168` |
+| `src/job.rs` | `JobPool::auto` | `kiran_cores` | 3.2 | `src/jobs.cyr:60` |
+| `src/job.rs` | `JobPool::submit` | `kiran_jobs_submit` | 3.2 | `src/jobs.cyr:238` |
+| `src/job.rs` | `JobPool::scope` | `kiran_jobs_scope` | 3.2 | `src/jobs.cyr:347` |
+| `src/job.rs` | `JobPool::worker_count` | `kiran_jobs_threads` | 3.2 | `src/jobs.cyr:227` |
+| `src/lore.rs` | `CultureProfile` | `KiranCultureProfile` | 10.4 | `src/lore.cyr:13` |
+| `src/lore.rs` | `CultureProfile::json` | `KiranCultureProfile` | 10.4 | `src/lore.cyr:13` |
+| `src/lore.rs` | `CultureProfile::new` | `kiran_culture_init` | 10.4 | `src/lore.cyr:33` |
+| `src/lore.rs` | `CultureProfile::with_era` | `kiran_culture_era` | 10.4 | `src/lore.cyr:46` |
+| `src/lore.rs` | `StochasticSource` | `KiranStochasticSource` | 10.4 | `src/lore.cyr:67` |
+| `src/lore.rs` | `StochasticSource::json` | `KiranStochasticSourceDef` | 10.4 | `src/lore.cyr:57` |
+| `src/lore.rs` | `StochasticSource::uniform` | `kiran_stochastic_uniform` | 10.4 | `src/lore.cyr:92` |
+| `src/lore.rs` | `StochasticSource::normal` | `kiran_stochastic_normal` | 10.4 | `src/lore.cyr:99` |
+| `src/lore.rs` | `StochasticSource::poisson` | `kiran_stochastic_poisson` | 10.4 | `src/lore.cyr:105` |
+| `src/media.rs` | `MediaSource` | `KiranMediaSource` | 7.4 | `src/media.cyr:35` |
+| `src/media.rs` | `MediaSource::json` | `kiran_media_to_json` | 7.4 | `src/media.cyr:131` |
+| `src/media.rs` | `PlaybackState` | `KiranPlaybackState` | 7.4 | `src/media.cyr:10` |
+| `src/media.rs` | `PlaybackState::default` | `KiranPlaybackState` | 7.4 | `src/media.cyr:10` |
+| `src/media.rs` | `PlaybackState::json` | | 7.4 | `src/media.cyr:23` |
+| `src/media.rs` | `MediaSource::new` | `kiran_media_init` | 7.4 | `src/media.cyr:54` |
+| `src/media.rs` | `MediaSource::with_volume` | `kiran_media_volume` | 7.4 | `src/media.cyr:71` |
+| `src/media.rs` | `MediaSource::with_looping` | `kiran_media_looping` | 7.4 | `src/media.cyr:79` |
+| `src/media.rs` | `MediaSource::is_playing` | `kiran_media_is_playing` | 7.4 | `src/media.cyr:106` |
+| `src/nav.rs` | `NavAgent` | `KiranNavAgent` | 6.4 | `src/nav.cyr:24` |
+| `src/nav.rs` | `NavAgent::new` | `kiran_nav_agent_init` | 6.4 | `src/nav.cyr:53` |
+| `src/nav.rs` | `NavAgent::set_path` | `kiran_nav_agent_set_path` | 6.4 | `src/nav.cyr:65` |
+| `src/nav.rs` | `NavAgent::stop` | `kiran_nav_agent_stop` | 6.4 | `src/nav.cyr:95` |
+| `src/nav.rs` | `NavAgent::current_target` | `kiran_nav_agent_target` | 6.4 | `src/nav.cyr:103` |
+| `src/nav.rs` | `NavAgent::step` | `kiran_nav_agent_step` | 6.4 | `src/nav.cyr:192` |
+| `src/nav.rs` | `NavAgent::remaining_waypoints` | `kiran_nav_agent_remaining` | 6.4 | `src/nav.cyr:112` |
+| `src/nav.rs` | `request_grid_path` | `kiran_nav_request_grid` | 6.4 | `src/nav.cyr:215` |
+| `src/net.rs` | `NodeId` | | 9.1 | `src/net.cyr:23` |
+| `src/net.rs` | `NetRole` | `KiranNetRole` | 9.1 | `src/net.cyr:29` |
+| `src/net.rs` | `NetRole::default` | `kiran_net_client` | 9.1 | `src/net.cyr:622` |
+| `src/net.rs` | `NetRole::json` | `KIRAN_NET_ROLE_NAMES` | 9.1 | `src/net_text.cyr:22` |
+| `src/net.rs` | `NetOwner` | `KiranNetOwner` | 9.1 | `src/net.cyr:105` |
+| `src/net.rs` | `NetOwner::json` | `kiran_net_owner_drop` | 9.1 | `src/net.cyr:115` |
+| `src/net.rs` | `Replicated` | `KiranReplicated` | 9.1 | `src/net.cyr:111` |
+| `src/net.rs` | `Replicated::default` | `kiran_replicated_init` | 9.1 | `src/net.cyr:147` |
+| `src/net.rs` | `Reliability` | `KiranReliability` | 9.1 | `src/net.cyr:38` |
+| `src/net.rs` | `Reliability::json` | `KIRAN_RELIABILITY_NAMES` | 9.1 | `src/net_text.cyr:24` |
+| `src/net.rs` | `NetMessage` | `KiranNetMessage` | 9.1 | `src/net.cyr:85` |
+| `src/net.rs` | `NetMessage::json` | | 9.1 | `src/net_text.cyr:20` |
+| `src/net.rs` | `StateSnapshot` | `KiranStateSnapshot` | 9.1 | `src/net.cyr:65` |
+| `src/net.rs` | `StateSnapshot::json` | `kiran_net_body_to_json` | 9.1 | `src/net_text.cyr:109` |
+| `src/net.rs` | `EntityState` | `KiranEntityState` | 9.1 | `src/net.cyr:61` |
+| `src/net.rs` | `EntityState::json` | | 9.1 | `src/net_text.cyr:35` |
+| `src/net.rs` | `StateDelta` | `KiranStateDelta` | 9.1 | `src/net.cyr:70` |
+| `src/net.rs` | `StateDelta::json` | `kiran_net_body_to_json` | 9.1 | `src/net_text.cyr:109` |
+| `src/net.rs` | `InputMessage` | `KiranInputMessage` | 9.1 | `src/net.cyr:74` |
+| `src/net.rs` | `InputMessage::json` | `kiran_net_body_to_json` | 9.1 | `src/net_text.cyr:109` |
+| `src/net.rs` | `NetState` | `KiranNetState` | 9.1 | `src/net.cyr:97` |
+| `src/net.rs` | `NetState::new` | `kiran_net_state_init` | 9.1 | `src/net.cyr:605` |
+| `src/net.rs` | `NetState::server` | `kiran_net_server` | 9.1 | `src/net.cyr:617` |
+| `src/net.rs` | `NetState::client` | `kiran_net_client` | 9.1 | `src/net.cyr:622` |
+| `src/net.rs` | `NetState::add_peer` | `kiran_net_add_peer` | 9.1 | `src/net.cyr:656` |
+| `src/net.rs` | `NetState::remove_peer` | `kiran_net_remove_peer` | 9.1 | `src/net.cyr:666` |
+| `src/net.rs` | `NetState::peer_count` | `kiran_net_peer_count` | 9.1 | `src/net.cyr:675` |
+| `src/net.rs` | `NetState::peers` | `kiran_net_peer` | 9.1 | `src/net.cyr:678` |
+| `src/net.rs` | `NetState::send` | `kiran_net_send` | 9.1 | `src/net.cyr:509` |
+| `src/net.rs` | `NetState::drain_outbox` | `kiran_net_drain_outbox` | 9.1 | `src/net.cyr:519` |
+| `src/net.rs` | `NetState::receive` | `kiran_net_receive` | 9.1 | `src/net.cyr:536` |
+| `src/net.rs` | `NetState::drain_inbox` | `kiran_net_drain_inbox` | 9.1 | `src/net.cyr:555` |
+| `src/net.rs` | `NetState::advance_tick` | `kiran_net_advance_tick` | 9.1 | `src/net.cyr:686` |
+| `src/net.rs` | `NetState::relay` | `kiran_net_relay` | 9.1 | `src/net.cyr:702` |
+| `src/net.rs` | `NetState::broadcast_via_relay` | `kiran_net_broadcast_via_relay` | 9.1 | `src/net.cyr:709` |
+| `src/net.rs` | `NetState::is_server` | `kiran_net_is_server` | 9.1 | `src/net.cyr:692` |
+| `src/net.rs` | `NetState::is_client` | `kiran_net_is_client` | 9.1 | `src/net.cyr:695` |
+| `src/net.rs` | `TaggedMessage` | `KiranTaggedMessage` | 9.1 | `src/net_channel.cyr:19` |
+| `src/net.rs` | `TaggedMessage::json` | `kiran_tagged_message_to_json` | 9.1 | `src/net_channel.cyr:253` |
+| `src/net.rs` | `ReliableChannel` | `KiranReliableChannel` | 9.1 | `src/net_channel.cyr:26` |
+| `src/net.rs` | `ReliableChannel::default` | `kiran_channel_init` | 9.1 | `src/net_channel.cyr:41` |
+| `src/net.rs` | `ReliableChannel::new` | `kiran_channel_init` | 9.1 | `src/net_channel.cyr:41` |
+| `src/net.rs` | `ReliableChannel::send` | `kiran_channel_send` | 9.1 | `src/net_channel.cyr:86` |
+| `src/net.rs` | `ReliableChannel::ack` | `kiran_channel_ack` | 9.1 | `src/net_channel.cyr:120` |
+| `src/net.rs` | `ReliableChannel::pending_retransmit` | `kiran_channel_pending` | 9.1 | `src/net_channel.cyr:131` |
+| `src/net.rs` | `ReliableChannel::receive` | `kiran_channel_receive` | 9.1 | `src/net_channel.cyr:145` |
+| `src/net.rs` | `ReliableChannel::pending_count` | `kiran_channel_pending_count` | 9.1 | `src/net_channel.cyr:138` |
+| `src/net.rs` | `ReliableChannel::trim_received` | `kiran_channel_trim` | 9.1 | `src/net_channel.cyr:184` |
+| `src/net.rs` | `InterestArea` | `KiranInterestArea` | 9.1 | `src/net_sync.cyr:18` |
+| `src/net.rs` | `InterestArea::new` | `kiran_interest_area_init` | 9.1 | `src/net_sync.cyr:22` |
+| `src/net.rs` | `InterestArea::contains` | `kiran_interest_area_contains` | 9.1 | `src/net_sync.cyr:65` |
+| `src/net.rs` | `build_snapshot_filtered` | `kiran_snapshot_build_near` | 9.1 | `src/net_sync.cyr:116` |
+| `src/net.rs` | `build_snapshot` | `kiran_snapshot_build` | 9.1 | `src/net_sync.cyr:111` |
+| `src/net.rs` | `build_delta` | `kiran_delta_build` | 9.1 | `src/net_sync.cyr:180` |
+| `src/net.rs` | `apply_snapshot` | `kiran_snapshot_apply` | 9.1 | `src/net_sync.cyr:243` |
+| `src/net.rs` | `NetInterpolation` | `KiranNetInterpolation` | 9.1 | `src/net_sync.cyr:261` |
+| `src/net.rs` | `NetInterpolation::default` | `kiran_net_interpolation_init` | 9.1 | `src/net_sync.cyr:272` |
+| `src/net.rs` | `NetInterpolation::set_target` | `kiran_net_interpolation_target` | 9.1 | `src/net_sync.cyr:298` |
+| `src/net.rs` | `NetInterpolation::advance` | `kiran_net_interpolation_advance` | 9.1 | `src/net_sync.cyr:312` |
+| `src/net.rs` | `NetInterpolation::current` | `kiran_net_interpolation_current` | 9.1 | `src/net_sync.cyr:360` |
+| `src/net.rs` | `NetInterpolation::is_complete` | `kiran_net_interpolation_is_complete` | 9.1 | `src/net_sync.cyr:322` |
+| `src/net.rs` | `apply_snapshot_interpolated` | `kiran_snapshot_apply_smoothly` | 9.1 | `src/net_sync.cyr:412` |
+| `src/net.rs` | `step_interpolation` | `kiran_interpolation_step` | 9.1 | `src/net_sync.cyr:437` |
+| `src/net.rs` | `PredictionBuffer` | `KiranPredictionBuffer` | 9.1 | `src/net_sync.cyr:463` |
+| `src/net.rs` | `PredictionBuffer::new` | `kiran_prediction_init` | 9.1 | `src/net_sync.cyr:467` |
+| `src/net.rs` | `PredictionBuffer::record` | `kiran_prediction_record` | 9.1 | `src/net_sync.cyr:495` |
+| `src/net.rs` | `PredictionBuffer::at_tick` | `kiran_prediction_at` | 9.1 | `src/net_sync.cyr:541` |
+| `src/net.rs` | `PredictionBuffer::check_prediction` | `kiran_prediction_check` | 9.1 | `src/net_sync.cyr:553` |
+| `src/net.rs` | `PredictionBuffer::discard_before` | `kiran_prediction_discard_before` | 9.1 | `src/net_sync.cyr:580` |
+| `src/net.rs` | `PredictionBuffer::len` | `kiran_prediction_count` | 9.1 | `src/net_sync.cyr:593` |
+| `src/net.rs` | `PredictionBuffer::is_empty` | `kiran_prediction_count` | 9.1 | `src/net_sync.cyr:593` |
+| `src/net.rs` | `ClockSync` | `KiranClockSync` | 9.1 | `src/net_sync.cyr:602` |
+| `src/net.rs` | `ClockSync::default` | `kiran_clock_sync_init` | 9.1 | `src/net_sync.cyr:606` |
+| `src/net.rs` | `ClockSync::new` | `kiran_clock_sync_init` | 9.1 | `src/net_sync.cyr:606` |
+| `src/net.rs` | `ClockSync::record_sample` | `kiran_clock_sync_sample` | 9.1 | `src/net_sync.cyr:637` |
+| `src/net.rs` | `ClockSync::to_server_time` | `kiran_clock_sync_there` | 9.1 | `src/net_sync.cyr:667` |
+| `src/net.rs` | `ClockSync::to_local_time` | `kiran_clock_sync_here` | 9.1 | `src/net_sync.cyr:675` |
+| `src/net.rs` | `serialize_component` | `kiran_net_component_to_json` | 9.1 | `src/net_text.cyr:278` |
+| `src/net.rs` | `apply_replicated_component` | `kiran_net_component_from_json` | 9.1 | `src/net_text.cyr:289` |
+| `src/net.rs` | `apply_delta` | `kiran_delta_apply` | 9.1 | `src/net_sync.cyr:248` |
+| `src/personality.rs` | `Personality` | `KiranPersonality` | 10.2 | `src/behavior.cyr:21` |
+| `src/personality.rs` | `Personality::new` | `kiran_personality_init` | 10.2 | `src/behavior.cyr:49` |
+| `src/personality.rs` | `Personality::set_trait` | `kiran_personality_trait` | 10.2 | `src/behavior.cyr:59` |
+| `src/personality.rs` | `Personality::dominant_emotion` | `kiran_personality_dominant` | 10.2 | `src/behavior.cyr:79` |
+| `src/personality.rs` | `Personality::stimulate` | `kiran_personality_stimulate` | 10.2 | `src/behavior.cyr:101` |
+| `src/personality.rs` | `Personality::decay_mood` | `kiran_personality_decay` | 10.2 | `src/behavior.cyr:109` |
+| `src/personality.rs` | `Personality::emotional_intensity` | `kiran_personality_intensity` | 10.2 | `src/behavior.cyr:85` |
+| `src/personality.rs` | `Personality::compose_prompt` | `kiran_personality_prompt` | 10.2 | `src/behavior.cyr:183` |
+| `src/personality.rs` | `MoodStimulus` | `KiranMoodStimulus` | 10.2 | `src/behavior.cyr:125` |
+| `src/personality.rs` | `process_mood_stimuli` | `kiran_moods_stir` | 10.2 | `src/behavior.cyr:133` |
+| `src/personality.rs` | `decay_all_moods` | `kiran_moods_decay` | 10.2 | `src/behavior.cyr:150` |
+| `src/personality.rs` | `Cognition` | `KiranCognition` | 10.2 | `src/cognition.cyr:12` |
+| `src/personality.rs` | `Cognition::new` | `kiran_cognition_init` | 10.2 | `src/cognition.cyr:19` |
+| `src/personality.rs` | `Cognition::decision_time` | `kiran_decision_time` | 10.2 | `src/cognition.cyr:34` |
+| `src/personality.rs` | `Cognition::movement_time` | `kiran_movement_time` | 10.2 | `src/cognition.cyr:69` |
+| `src/personality.rs` | `Cognition::retention` | `kiran_retention` | 10.2 | `src/cognition.cyr:97` |
+| `src/personality.rs` | `Cognition::default` | `kiran_cognition_init` | 10.2 | `src/cognition.cyr:19` |
+| `src/personality.rs` | `NeuralState` | `KiranNeuralState` | 10.2 | `src/brain.cyr:13` |
+| `src/personality.rs` | `NeuralState::new` | `kiran_neural_init` | 10.2 | `src/brain.cyr:29` |
+| `src/personality.rs` | `NeuralState::default` | `kiran_neural_init` | 10.2 | `src/brain.cyr:29` |
+| `src/personality.rs` | `CreatureBehavior` | `KiranCreature` | 10.2 | `src/creatures.cyr:40` |
+| `src/personality.rs` | `CreatureBehavior::new` | `kiran_creature_init` | 10.2 | `src/creatures.cyr:63` |
+| `src/personality.rs` | `CreatureBehavior::default` | `kiran_creature_init` | 10.2 | `src/creatures.cyr:63` |
+| `src/physics.rs` | `RigidBody` | `KiranBody` | 6.1 | `src/bodies.cyr:17` |
+| `src/physics.rs` | `RigidBody::dynamic` | `kiran_body_dynamic` | 6.1 | `src/bodies.cyr:50` |
+| `src/physics.rs` | `RigidBody::fixed` | `kiran_body_fixed` | 6.1 | `src/bodies.cyr:54` |
+| `src/physics.rs` | `RigidBody::kinematic` | `kiran_body_kinematic` | 6.1 | `src/bodies.cyr:58` |
+| `src/physics.rs` | `RigidBody::with_damping` | `kiran_body_damp` | 6.1 | `src/bodies.cyr:62` |
+| `src/physics.rs` | `RigidBody::with_fixed_rotation` | `kiran_body_upright` | 6.1 | `src/bodies.cyr:70` |
+| `src/physics.rs` | `RigidBody::with_gravity_scale` | `kiran_body_gravity` | 6.1 | `src/bodies.cyr:77` |
+| `src/physics.rs` | `Collider` | `KiranCollider` | 6.1 | `src/bodies.cyr:26` |
+| `src/physics.rs` | `Collider::ball` | `kiran_collider_ball` | 6.1 | `src/bodies.cyr:96` |
+| `src/physics.rs` | `Collider::cuboid` | `kiran_collider_box` | 6.1 | `src/bodies.cyr:102` |
+| `src/physics.rs` | `Collider::capsule` | `kiran_collider_capsule` | 6.1 | `src/bodies.cyr:108` |
+| `src/physics.rs` | `Collider::segment` | `kiran_collider_segment` | 6.1 | `src/bodies.cyr:114` |
+| `src/physics.rs` | `Collider::convex_hull` | `kiran_collider_hull` | 6.1 | `src/bodies.cyr:121` |
+| `src/physics.rs` | `Collider::with_material` | `kiran_collider_material` | 6.1 | `src/bodies.cyr:138` |
+| `src/physics.rs` | `Collider::with_offset` | `kiran_collider_offset` | 6.1 | `src/bodies.cyr:145` |
+| `src/physics.rs` | `Collider::sensor` | `kiran_collider_sensor` | 6.1 | `src/bodies.cyr:152` |
+| `src/physics.rs` | `Collider::with_mass` | `kiran_collider_mass` | 6.1 | `src/bodies.cyr:159` |
+| `src/physics.rs` | `Collider::with_layer` | `kiran_collider_layer` | 6.1 | `src/bodies.cyr:167` |
+| `src/physics.rs` | `Collider::with_mask` | `kiran_collider_mask` | 6.1 | `src/bodies.cyr:174` |
+| `src/physics.rs` | `Velocity` | `KiranVelocity` | 6.1 | `src/motion_2d.cyr:7` |
+| `src/physics.rs` | `Velocity::default` | `kiran_velocity_init` | 6.1 | `src/motion_2d.cyr:21` |
+| `src/physics.rs` | `PhysicsPosition` | `KiranBodyPlace` | 6.1 | `src/motion_2d.cyr:12` |
+| `src/physics.rs` | `PhysicsPosition::default` | `kiran_body_place_init` | 6.1 | `src/motion_2d.cyr:25` |
+| `src/physics.rs` | `PhysicsEngine` | `KiranPhysics` | 6.1 | `src/physics.cyr:53` |
+| `src/physics.rs` | `PhysicsEngine::new` | `kiran_physics_init` | 6.1 | `src/physics.cyr:90` |
+| `src/physics.rs` | `PhysicsEngine::with_config` | `kiran_physics_init` | 6.1 | `src/physics.cyr:90` |
+| `src/physics.rs` | `PhysicsEngine::register` | `kiran_physics_register` | 6.1 | `src/physics.cyr:320` |
+| `src/physics.rs` | `PhysicsEngine::unregister` | `kiran_physics_unregister` | 6.1 | `src/physics.cyr:280` |
+| `src/physics.rs` | `PhysicsEngine::entity_count` | `kiran_physics_count` | 6.1 | `src/physics.cyr:164` |
+| `src/physics.rs` | `PhysicsEngine::apply_force` | `kiran_physics_push` | 6.1 | `src/physics.cyr:384` |
+| `src/physics.rs` | `PhysicsEngine::apply_impulse` | `kiran_physics_hit` | 6.1 | `src/physics.cyr:394` |
+| `src/physics.rs` | `PhysicsEngine::body_handle` | `kiran_physics_body` | 6.1 | `src/physics.cyr:169` |
+| `src/physics.rs` | `PhysicsEngine::entity_for_body` | `kiran_physics_entity` | 6.1 | `src/physics.cyr:178` |
+| `src/physics.rs` | `PhysicsEngine::raycast` | `kiran_physics_raycast` | 6.1 | `src/physics.cyr:404` |
+| `src/physics.rs` | `PhysicsEngine::spawn_particle` | `kiran_physics_particle` | 6.1 | `src/physics.cyr:419` |
+| `src/physics.rs` | `PhysicsEngine::collision_events` | `kiran_physics_event` | 6.1 | `src/physics.cyr:432` |
+| `src/physics.rs` | `PhysicsEngine::default` | `kiran_physics_init` | 6.1 | `src/physics.cyr:90` |
+| `src/physics.rs` | `PhysicsCollisionEvent` | `KiranCollision` | 6.1 | `src/physics.cyr:22` |
+| `src/physics.rs` | `DebugShape` | `KiranOutline` | 6.1 | `src/physics_shapes.cyr:6` |
+| `src/physics.rs` | `DebugShapeKind` | `KiranOutline` | 6.1 | `src/physics_shapes.cyr:6` |
+| `src/physics.rs` | `PhysicsEngine::debug_shapes` | `kiran_physics_outlines` | 6.1 | `src/physics_shapes.cyr:37` |
+| `src/physics.rs` | `RaycastHit` | `KiranRayHit` | 6.1 | `src/physics.cyr:29` |
+| `src/physics.rs` | `physics_step` | `kiran_physics_step` | 6.1 | `src/physics.cyr:568` |
+| `src/pool.rs` | `Pool` | `KiranPool` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::new` | `kiran_pool_init` | 3.1 | `src/pool.cyr:40` |
+| `src/pool.rs` | `Pool::with_capacity` | `kiran_pool_warm` | 3.1 | `src/pool.cyr:135` |
+| `src/pool.rs` | `Pool::acquire` | `kiran_pool_acquire` | 3.1 | `src/pool.cyr:109` |
+| `src/pool.rs` | `Pool::release` | `kiran_pool_release` | 3.1 | `src/pool.cyr:115` |
+| `src/pool.rs` | `Pool::available` | `kiran_pool_available` | 3.1 | `src/pool.cyr:127` |
+| `src/pool.rs` | `Pool::in_use` | `KiranPool` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::peak_in_use` | `KiranPool` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::total_created` | `KiranPool` | 3.1 | `src/pool.cyr:17` |
+| `src/pool.rs` | `Pool::warm` | `kiran_pool_warm` | 3.1 | `src/pool.cyr:135` |
+| `src/pool.rs` | `Pool::shrink` | `kiran_pool_shrink` | 3.1 | `src/pool.cyr:148` |
+| `src/pool.rs` | `FrameArena` | | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::new` | | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::alloc_slice` | | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::reset` | | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::used` | | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::capacity` | | 3.1 | not carried |
+| `src/pool.rs` | `FrameArena::remaining` | | 3.1 | not carried |
+| `src/pool.rs` | `SimdVec` | `KiranFloats` | 3.1 | `src/floats.cyr:13` |
+| `src/pool.rs` | `SimdVec::new` | `kiran_floats_init` | 3.1 | `src/floats.cyr:21` |
+| `src/pool.rs` | `SimdVec::with_capacity` | `kiran_floats_reserve` | 3.1 | `src/floats.cyr:31` |
+| `src/pool.rs` | `SimdVec::filled` | `kiran_floats_resize` | 3.1 | `src/floats.cyr:66` |
+| `src/pool.rs` | `SimdVec::push` | `kiran_floats_push` | 3.1 | `src/floats.cyr:55` |
+| `src/pool.rs` | `SimdVec::get` | `kiran_floats_at` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::set` | `kiran_floats_at` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::apply` | `kiran_floats_apply` | 3.1 | `src/floats.cyr:98` |
+| `src/pool.rs` | `SimdVec::add_assign` | `kiran_floats_add` | 3.1 | `src/floats.cyr:105` |
+| `src/pool.rs` | `SimdVec::scale` | `kiran_floats_scale` | 3.1 | `src/floats.cyr:126` |
+| `src/pool.rs` | `SimdVec::dot` | `kiran_floats_dot` | 3.1 | `src/floats.cyr:165` |
+| `src/pool.rs` | `SimdVec::sum` | `kiran_floats_sum` | 3.1 | `src/floats.cyr:147` |
+| `src/pool.rs` | `SimdVec::len` | `kiran_floats_count` | 3.1 | `src/floats.cyr:85` |
+| `src/pool.rs` | `SimdVec::is_empty` | `kiran_floats_count` | 3.1 | `src/floats.cyr:85` |
+| `src/pool.rs` | `SimdVec::as_slice` | `kiran_floats_at` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::as_mut_slice` | `kiran_floats_at` | 3.1 | `src/floats.cyr:76` |
+| `src/pool.rs` | `SimdVec::clear` | `kiran_floats_clear` | 3.1 | `src/floats.cyr:90` |
+| `src/pool.rs` | `SimdVec::resize` | `kiran_floats_resize` | 3.1 | `src/floats.cyr:66` |
+| `src/pool.rs` | `SimdVec::default` | `kiran_floats_init` | 3.1 | `src/floats.cyr:21` |
+| `src/pool.rs` | `Soa2d` | `KiranPoints2` | 3.1 | `src/floats.cyr:187` |
+| `src/pool.rs` | `Soa2d::default` | `kiran_points2_init` | 3.1 | `src/floats.cyr:221` |
+| `src/pool.rs` | `Soa2d::new` | `kiran_points2_init` | 3.1 | `src/floats.cyr:221` |
+| `src/pool.rs` | `Soa2d::push` | `kiran_points2_push` | 3.1 | `src/floats.cyr:231` |
+| `src/pool.rs` | `Soa2d::get` | `kiran_points2_get` | 3.1 | `src/floats.cyr:240` |
+| `src/pool.rs` | `Soa2d::len` | `kiran_points2_count` | 3.1 | `src/floats.cyr:244` |
+| `src/pool.rs` | `Soa2d::is_empty` | `kiran_points2_count` | 3.1 | `src/floats.cyr:244` |
+| `src/pool.rs` | `Soa2d::translate` | `kiran_points2_translate` | 3.1 | `src/floats.cyr:249` |
+| `src/pool.rs` | `Soa2d::scale` | `kiran_points2_scale` | 3.1 | `src/floats.cyr:256` |
+| `src/pool.rs` | `Soa2d::clear` | `kiran_points2_clear` | 3.1 | `src/floats.cyr:263` |
+| `src/pool.rs` | `Soa3d` | `KiranPoints3` | 3.1 | `src/floats.cyr:191` |
+| `src/pool.rs` | `Soa3d::default` | `kiran_points3_init` | 3.1 | `src/floats.cyr:270` |
+| `src/pool.rs` | `Soa3d::new` | `kiran_points3_init` | 3.1 | `src/floats.cyr:270` |
+| `src/pool.rs` | `Soa3d::push` | `kiran_points3_push` | 3.1 | `src/floats.cyr:280` |
+| `src/pool.rs` | `Soa3d::get` | `kiran_points3_get` | 3.1 | `src/floats.cyr:290` |
+| `src/pool.rs` | `Soa3d::len` | `kiran_points3_count` | 3.1 | `src/floats.cyr:294` |
+| `src/pool.rs` | `Soa3d::is_empty` | `kiran_points3_count` | 3.1 | `src/floats.cyr:294` |
+| `src/pool.rs` | `Soa3d::translate` | `kiran_points3_translate` | 3.1 | `src/floats.cyr:299` |
+| `src/pool.rs` | `Soa3d::add_velocities` | `kiran_points3_add` | 3.1 | `src/floats.cyr:307` |
+| `src/pool.rs` | `Soa3d::clear` | `kiran_points3_clear` | 3.1 | `src/floats.cyr:315` |
+| `src/profiler.rs` | `SystemTiming` | `KiranTiming` | 5.4 | `src/profiler.cyr:17` |
+| `src/profiler.rs` | `FrameProfiler` | `KiranProfiler` | 5.4 | `src/profiler.cyr:23` |
+| `src/profiler.rs` | `FrameProfiler::new` | `kiran_profiler_init_with` | 5.4 | `src/profiler.cyr:43` |
+| `src/profiler.rs` | `FrameProfiler::begin_frame` | `kiran_profiler_begin` | 5.4 | `src/profiler.cyr:137` |
+| `src/profiler.rs` | `FrameProfiler::record_system` | `kiran_profiler_record` | 5.4 | `src/profiler.cyr:174` |
+| `src/profiler.rs` | `FrameProfiler::time_system` | `kiran_profiler_time` | 5.4 | `src/profiler.cyr:196` |
+| `src/profiler.rs` | `FrameProfiler::end_frame` | `kiran_profiler_end` | 5.4 | `src/profiler.cyr:205` |
+| `src/profiler.rs` | `FrameProfiler::average_frame_time` | `kiran_profiler_average` | 5.4 | `src/profiler.cyr:266` |
+| `src/profiler.rs` | `FrameProfiler::average_fps` | `kiran_profiler_fps` | 5.4 | `src/profiler.cyr:274` |
+| `src/profiler.rs` | `FrameProfiler::worst_frame_time` | `kiran_profiler_worst` | 5.4 | `src/profiler.cyr:287` |
+| `src/profiler.rs` | `FrameProfiler::system_averages` | `kiran_profiler_system` | 5.4 | `src/profiler.cyr:303` |
+| `src/profiler.rs` | `FrameProfiler::current_frame_timings` | `kiran_profiler_timing` | 5.4 | `src/profiler.cyr:326` |
+| `src/profiler.rs` | `FrameProfiler::slow_threshold` | `kiran_profiler_slow_limit` | 5.4 | `src/profiler.cyr:334` |
+| `src/profiler.rs` | `FrameProfiler::slow_frame_percentage` | `kiran_profiler_slow_percent` | 5.4 | `src/profiler.cyr:339` |
+| `src/profiler.rs` | `FrameProfiler::overlay_text` | `kiran_profiler_text` | 5.4 | `src/profiler.cyr:369` |
+| `src/profiler.rs` | `FrameProfiler::default` | `kiran_profiler_init` | 5.4 | `src/profiler.cyr:37` |
+| `src/reload.rs` | `FileWatcher` | `KiranWatcher` | 4.3 | `src/watch.cyr:15` |
+| `src/reload.rs` | `FileWatcher::default` | `kiran_watcher_init` | 4.3 | `src/watch.cyr:23` |
+| `src/reload.rs` | `FileWatcher::new` | `kiran_watcher_init` | 4.3 | `src/watch.cyr:23` |
+| `src/reload.rs` | `FileWatcher::watch` | `kiran_watcher_watch` | 4.3 | `src/watch.cyr:91` |
+| `src/reload.rs` | `FileWatcher::unwatch` | `kiran_watcher_unwatch` | 4.3 | `src/watch.cyr:118` |
+| `src/reload.rs` | `FileWatcher::poll_changes` | `kiran_watcher_poll` | 4.3 | `src/watch.cyr:132` |
+| `src/reload.rs` | `FileWatcher::watch_count` | `kiran_watcher_count` | 4.3 | `src/watch.cyr:148` |
+| `src/reload.rs` | `SceneReloader` | `KiranSceneReloader` | 4.3 | `src/reload.cyr:18` |
+| `src/reload.rs` | `SceneReloader::default` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:34` |
+| `src/reload.rs` | `SceneReloader::new` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:34` |
+| `src/reload.rs` | `SceneReloader::load_and_watch` | `kiran_scene_reloader_load` | 4.3 | `src/reload.cyr:107` |
+| `src/reload.rs` | `SceneReloader::poll_and_reload` | `kiran_scene_reloader_poll` | 4.3 | `src/reload.cyr:149` |
+| `src/reload.rs` | `SceneReloader::watcher` | `kiran_scene_reloader_watcher` | 4.3 | `src/reload.cyr:26` |
+| `src/reload.rs` | `SceneReloader::is_watching` | `kiran_scene_reloader_has` | 4.3 | `src/reload.cyr:80` |
+| `src/reload.rs` | `ShaderChanged` | `KiranShaderChanged` | 4.3 | `src/reload.cyr:177` |
+| `src/reload.rs` | `ShaderReloader` | `KiranShaderReloader` | 4.3 | `src/reload.cyr:191` |
+| `src/reload.rs` | `ShaderReloader::default` | `kiran_shader_reloader_init` | 4.3 | `src/reload.cyr:199` |
+| `src/reload.rs` | `ShaderReloader::new` | `kiran_shader_reloader_init` | 4.3 | `src/reload.cyr:199` |
+| `src/reload.rs` | `ShaderReloader::watch` | `kiran_shader_reloader_watch` | 4.3 | `src/reload.cyr:215` |
+| `src/reload.rs` | `ShaderReloader::watch_directory` | `kiran_shader_reloader_watch_folder` | 4.3 | `src/reload.cyr:223` |
+| `src/reload.rs` | `ShaderReloader::poll_changes` | `kiran_shader_reloader_poll` | 4.3 | `src/reload.cyr:256` |
+| `src/reload.rs` | `ShaderReloader::poll_and_notify` | `kiran_shader_reloader_notify` | 4.3 | `src/reload.cyr:262` |
+| `src/reload.rs` | `ShaderReloader::watch_count` | `kiran_shader_reloader_count` | 4.3 | `src/reload.cyr:291` |
+| `src/reload.rs` | `apply_scene_diff` | `kiran_scene_update` | 4.3 | `src/scene_update.cyr:424` |
+| `src/render.rs` | `RenderConfig` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
+| `src/render.rs` | `RenderConfig::json` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
+| `src/render.rs` | `RenderConfig::default` | `kiran_render_config_init` | 5.2 | `src/render.cyr:17` |
+| `src/render.rs` | `Camera` | `KiranCamera` | 5.2 | `src/camera.cyr:17` |
+| `src/render.rs` | `Camera::default` | `kiran_camera_init` | 5.2 | `src/camera.cyr:30` |
+| `src/render.rs` | `Camera::view_matrix` | `kiran_camera_view` | 5.2 | `src/camera.cyr:319` |
+| `src/render.rs` | `Camera::projection_matrix` | `kiran_camera_projection` | 5.2 | `src/camera.cyr:332` |
+| `src/render.rs` | `Camera::view_projection` | `kiran_camera_view_projection` | 5.2 | `src/camera.cyr:324` |
+| `src/render.rs` | `OrthoCamera` | `KiranOrthoCamera` | 5.2 | `src/camera.cyr:21` |
+| `src/render.rs` | `OrthoCamera::from_screen` | `kiran_ortho_screen` | 5.2 | `src/camera.cyr:353` |
+| `src/render.rs` | `OrthoCamera::centered` | `kiran_ortho_centered` | 5.2 | `src/camera.cyr:365` |
+| `src/render.rs` | `OrthoCamera::projection_matrix` | `kiran_ortho_projection` | 5.2 | `src/camera.cyr:377` |
+| `src/render.rs` | `OrthoCamera::default` | `kiran_ortho_init` | 5.2 | `src/camera.cyr:349` |
+| `src/render.rs` | `AABB` | `KiranBox` | 5.2 | `src/frustum.cyr:16` |
+| `src/render.rs` | `AABB::new` | `kiran_box_set` | 5.2 | `src/frustum.cyr:27` |
+| `src/render.rs` | `AABB::from_center` | `kiran_box_around` | 5.2 | `src/frustum.cyr:35` |
+| `src/render.rs` | `AABB::contains_point` | `kiran_box_contains` | 5.2 | `src/frustum.cyr:50` |
+| `src/render.rs` | `AABB::intersects` | `kiran_box_intersects` | 5.2 | `src/frustum.cyr:58` |
+| `src/render.rs` | `AABB::center` | `kiran_box_center` | 5.2 | `src/frustum.cyr:70` |
+| `src/render.rs` | `AABB::is_visible` | `kiran_box_is_visible` | 5.2 | `src/frustum.cyr:311` |
+| `src/render.rs` | `OrbitController` | `KiranOrbit` | 5.2 | `src/controllers.cyr:68` |
+| `src/render.rs` | `OrbitController::default` | `kiran_orbit_init` | 5.2 | `src/controllers.cyr:87` |
+| `src/render.rs` | `OrbitController::rotate` | `kiran_orbit_rotate` | 5.2 | `src/controllers.cyr:100` |
+| `src/render.rs` | `OrbitController::zoom` | `kiran_orbit_zoom` | 5.2 | `src/controllers.cyr:109` |
+| `src/render.rs` | `OrbitController::apply` | `kiran_orbit_apply` | 5.2 | `src/controllers.cyr:117` |
+| `src/render.rs` | `FlyController` | `KiranFly` | 5.2 | `src/controllers.cyr:141` |
+| `src/render.rs` | `FlyController::default` | `kiran_fly_init` | 5.2 | `src/controllers.cyr:162` |
+| `src/render.rs` | `FlyController::rotate` | `kiran_fly_rotate` | 5.2 | `src/controllers.cyr:171` |
+| `src/render.rs` | `FlyController::forward` | `kiran_fly_forward` | 5.2 | `src/controllers.cyr:180` |
+| `src/render.rs` | `FlyController::right` | `kiran_fly_right` | 5.2 | `src/controllers.cyr:190` |
+| `src/render.rs` | `FlyController::fly` | `kiran_fly_move` | 5.2 | `src/controllers.cyr:221` |
+| `src/render.rs` | `FollowController` | `KiranFollow` | 5.2 | `src/controllers.cyr:263` |
+| `src/render.rs` | `FollowController::default` | `kiran_follow_init` | 5.2 | `src/controllers.cyr:277` |
+| `src/render.rs` | `FollowController::follow` | `kiran_follow_move` | 5.2 | `src/controllers.cyr:288` |
+| `src/render.rs` | `SpriteDesc` | `KiranSprite` | 5.2 | `src/render.cyr:29` |
+| `src/render.rs` | `SpriteDesc::json` | `KiranSprite` | 5.2 | `src/render.cyr:29` |
+| `src/render.rs` | `MeshDesc` | `KiranMesh` | 5.2 | `src/render.cyr:36` |
+| `src/render.rs` | `MeshDesc::json` | `KiranMesh` | 5.2 | `src/render.cyr:36` |
+| `src/render.rs` | `DrawCommand` | `KiranDraw` | 5.2 | `src/render.cyr:64` |
+| `src/render.rs` | `Renderer` | `KiranRenderer` | 5.2 | `src/render.cyr:93` |
+| `src/render.rs` | `Renderer::init` | `renderer_start` | 5.2 | `src/render.cyr:96` |
+| `src/render.rs` | `Renderer::begin_frame` | `renderer_begin` | 5.2 | `src/render.cyr:99` |
+| `src/render.rs` | `Renderer::submit` | `renderer_submit` | 5.2 | `src/render.cyr:102` |
+| `src/render.rs` | `Renderer::end_frame` | `renderer_end` | 5.2 | `src/render.cyr:105` |
+| `src/render.rs` | `Renderer::shutdown` | `renderer_stop` | 5.2 | `src/render.cyr:108` |
+| `src/render.rs` | `NullRenderer` | `KiranNullRenderer` | 5.2 | `src/render.cyr:114` |
+| `src/render.rs` | `NullRenderer::default` | `kiran_null_renderer_init` | 5.2 | `src/render.cyr:118` |
+| `src/render.rs` | `NullRenderer::new` | `kiran_null_renderer_init` | 5.2 | `src/render.cyr:118` |
+| `src/render.rs` | `NullRenderer::last_frame_command_count` | `kiran_null_renderer_draw` | 5.2 | `src/render.cyr:128` |
+| `src/scene.rs` | `SceneDefinition` | `KiranSceneDef` | 4.2 | `src/scene.cyr:86` |
+| `src/scene.rs` | `SceneDefinition::json` | | 4.2 | not carried |
+| `src/scene.rs` | `EntityDef` | `KiranEntityDef` | 4.2 | `src/scene.cyr:72` |
+| `src/scene.rs` | `EntityDef::json` | | 4.2 | not carried |
+| `src/scene.rs` | `PhysicsDef` | `KiranPhysicsDef` | 4.2 | `src/scene.cyr:51` |
+| `src/scene.rs` | `PhysicsDef::json` | | 4.2 | not carried |
+| `src/scene.rs` | `ColliderDef` | `KiranPhysicsDef` | 4.2 | `src/scene.cyr:51` |
+| `src/scene.rs` | `ColliderDef::json` | | 4.2 | not carried |
+| `src/scene.rs` | `SoundDef` | `KiranSoundDef` | 4.2 | `src/scene.cyr:35` |
+| `src/scene.rs` | `SoundDef::json` | | 4.2 | not carried |
+| `src/scene.rs` | `PrefabDef` | `KiranEntityDef` | 4.2 | `src/scene.cyr:72` |
+| `src/scene.rs` | `PrefabDef::json` | | 4.2 | not carried |
+| `src/scene.rs` | `Position` | | 4.2 | not carried |
+| `src/scene.rs` | `Transform` | `KiranTransform` | 4.1 | `src/transform.cyr:18` |
+| `src/scene.rs` | `Transform::default` | `kiran_transform_init` | 4.1 | `src/transform.cyr:31` |
+| `src/scene.rs` | `Transform::from_position` | `kiran_transform_move` | 4.1 | `src/transform.cyr:39` |
+| `src/scene.rs` | `Transform::with_rotation` | `kiran_transform_turn` | 4.1 | `src/transform.cyr:48` |
+| `src/scene.rs` | `Transform::with_scale` | `kiran_transform_size` | 4.1 | `src/transform.cyr:58` |
+| `src/scene.rs` | `Transform::matrix` | `kiran_transform_matrix` | 4.1 | `src/transform.cyr:291` |
+| `src/scene.rs` | `GlobalTransform` | `KiranGlobalTransform` | 4.1 | `src/transform.cyr:22` |
+| `src/scene.rs` | `GlobalTransform::default` | `kiran_global_transform_init` | 4.1 | `src/transform.cyr:67` |
+| `src/scene.rs` | `propagate_transforms` | `kiran_propagate_transforms` | 4.1 | `src/transform.cyr:510` |
+| `src/scene.rs` | `Name` | `KiranName` | 4.2 | `src/parts.cyr:12` |
+| `src/scene.rs` | `LightComponent` | `KiranLight` | 4.2 | `src/parts.cyr:37` |
+| `src/scene.rs` | `Tags` | `KiranTags` | 4.2 | `src/parts.cyr:19` |
+| `src/scene.rs` | `Parent` | `KiranParent` | 4.1 | `src/hierarchy.cyr:11` |
+| `src/scene.rs` | `Children` | `KiranChildren` | 4.1 | `src/hierarchy.cyr:16` |
+| `src/scene.rs` | `Material` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
+| `src/scene.rs` | `Material::json` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
+| `src/scene.rs` | `Material::default` | `kiran_material_default` | 4.2 | `src/scene.cyr:115` |
+| `src/scene.rs` | `Material::to_material_uniforms` | `kiran_material_uniforms` | 8.1 | `src/soorat.cyr:185` |
+| `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:93` |
+| `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:136` |
+| `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:116` |
+| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:550` |
+| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:576` |
+| `src/scene.rs` | `validate_scene` | `kiran_scene_check` | 4.2 | `src/scene_check.cyr:223` |
+| `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:212` |
+| `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:490` |
+| `src/scene.rs` | `spawn_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:490` |
+| `src/script.rs` | `Script` | `KiranScript` | 9.2 | `src/script.cyr:21` |
+| `src/script.rs` | `Script::json` | `kiran_script_to_json` | 9.2 | `src/script.cyr:365` |
+| `src/script.rs` | `Script::new` | `kiran_script_init` | 9.2 | `src/script.cyr:38` |
+| `src/script.rs` | `Script::disabled` | `kiran_script_disable` | 9.2 | `src/script.cyr:53` |
+| `src/script.rs` | `Script::with_state` | `kiran_script_set_state` | 9.2 | `src/script.cyr:59` |
+| `src/script.rs` | `ScriptMessage` | `KiranScriptMessage` | 9.2 | `src/script.cyr:73` |
+| `src/script.rs` | `ScriptMessage::json` | `kiran_script_message_to_json` | 9.2 | `src/script.cyr:409` |
+| `src/script.rs` | `ScriptMessage::new` | `kiran_script_message_init` | 9.2 | `src/script.cyr:84` |
+| `src/script.rs` | `ScriptMessage::from_entity` | `kiran_script_message_from` | 9.2 | `src/script.cyr:97` |
+| `src/script.rs` | `ScriptMessage::to_entity` | `kiran_script_message_to` | 9.2 | `src/script.cyr:102` |
+| `src/script.rs` | `ScriptConfig` | `KiranScriptConfig` | 9.2 | `src/script.cyr:163` |
+| `src/script.rs` | `ScriptConfig::json` | `kiran_script_config_to_json` | 9.2 | `src/script.cyr:463` |
+| `src/script.rs` | `ScriptConfig::default` | `kiran_script_config_init` | 9.2 | `src/script.cyr:167` |
+| `src/script.rs` | `ScriptEngine` | `KiranScriptEngine` | 9.2 | `src/script.cyr:201` |
+| `src/script.rs` | `ScriptEngine::new` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:228` |
+| `src/script.rs` | `ScriptEngine::wasm_available` | `kiran_wasm_available` | 9.2 | `src/script_run.cyr:143` |
+| `src/script.rs` | `ScriptEngine::exec_wasm` | `kiran_script_exec` | 9.2 | `src/script_run.cyr:270` |
+| `src/script.rs` | `ScriptEngine::send` | `kiran_script_send` | 9.2 | `src/script.cyr:299` |
+| `src/script.rs` | `ScriptEngine::drain_outbox` | `kiran_script_drain_outbox` | 9.2 | `src/script.cyr:309` |
+| `src/script.rs` | `ScriptEngine::drain_inbox` | `kiran_script_drain_inbox` | 9.2 | `src/script.cyr:321` |
+| `src/script.rs` | `ScriptEngine::exec_count` | `kiran_script_exec_count` | 9.2 | `src/script.cyr:334` |
+| `src/script.rs` | `ScriptEngine::begin_frame` | `kiran_script_begin_frame` | 9.2 | `src/script.cyr:338` |
+| `src/script.rs` | `ScriptEngine::config` | `kiran_script_engine_config` | 9.2 | `src/script.cyr:264` |
+| `src/script.rs` | `ScriptEngine::record_exec` | `kiran_script_record_exec` | 9.2 | `src/script.cyr:344` |
+| `src/script.rs` | `ScriptEngine::push_outbox` | `kiran_script_push_outbox` | 9.2 | `src/script.cyr:304` |
+| `src/script.rs` | `ScriptEngine::default` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:228` |
+| `src/script.rs` | `run_scripts` | `kiran_scripts_run` | 9.2 | `src/script_run.cyr:544` |
+| `src/state.rs` | `GameState` | `KiranState` | 2.3 | `src/states.cyr:13` |
+| `src/state.rs` | `GameState::name` | | 2.3 | `src/states.cyr:16` |
+| `src/state.rs` | `GameState::on_enter` | | 2.3 | `src/states.cyr:19` |
+| `src/state.rs` | `GameState::on_exit` | | 2.3 | `src/states.cyr:22` |
+| `src/state.rs` | `GameState::update` | | 2.3 | `src/states.cyr:25` |
+| `src/state.rs` | `StateMachine` | `KiranStates` | 2.3 | `src/states.cyr:44` |
+| `src/state.rs` | `StateMachine::new` | `kiran_states_init` | 2.3 | `src/states.cyr:60` |
+| `src/state.rs` | `StateMachine::add_state` | `kiran_states_add` | 2.3 | `src/states.cyr:90` |
+| `src/state.rs` | `StateMachine::transition_to` | `kiran_states_go` | 2.3 | `src/states.cyr:111` |
+| `src/state.rs` | `StateMachine::apply_transition` | `kiran_states_apply` | 2.3 | `src/states.cyr:131` |
+| `src/state.rs` | `StateMachine::update` | `kiran_states_update` | 2.3 | `src/states.cyr:152` |
+| `src/state.rs` | `StateMachine::current_name` | `kiran_states_name` | 2.3 | `src/states.cyr:164` |
+| `src/state.rs` | `StateMachine::current_index` | `kiran_states_current` | 2.3 | `src/states.cyr:173` |
+| `src/state.rs` | `StateMachine::state_count` | `kiran_states_count` | 2.3 | `src/states.cyr:178` |
+| `src/state.rs` | `NamedState` | `KiranNamedState` | 2.3 | `src/states.cyr:30` |
+| `src/state.rs` | `NamedState::json` | `KiranNamedState` | 2.3 | `src/states.cyr:30` |
+| `src/voice.rs` | `VoiceSource` | `KiranVoiceSource` | 7.3 | `src/voices.cyr:28` |
+| `src/voice.rs` | `VoiceSource::json` | `kiran_voice_to_json` | 7.3 | `src/voices.cyr:316` |
+| `src/voice.rs` | `VoiceSource::new` | `kiran_voice_init` | 7.3 | `src/voices.cyr:48` |
+| `src/voice.rs` | `VoiceSource::with_rate` | `kiran_voice_rate` | 7.3 | `src/voices.cyr:76` |
+| `src/voice.rs` | `VoiceSource::with_pitch_shift` | `kiran_voice_pitch` | 7.3 | `src/voices.cyr:82` |
+| `src/voice.rs` | `VoiceSource::with_volume` | `kiran_voice_volume` | 7.3 | `src/voices.cyr:88` |
+| `src/voice.rs` | `VoiceSource::default` | `kiran_voice_init` | 7.3 | `src/voices.cyr:48` |
+| `src/voice.rs` | `CreatureVoiceSource` | `KiranCreatureVoiceSource` | 7.3 | `src/voices.cyr:99` |
+| `src/voice.rs` | `CreatureVoiceSource::json` | `kiran_creature_voice_to_json` | 7.3 | `src/voices.cyr:366` |
+| `src/voice.rs` | `CreatureVoiceSource::new` | `kiran_creature_voice_init` | 7.3 | `src/voices.cyr:116` |
+| `src/voice.rs` | `CreatureVoiceSource::with_arousal` | `kiran_creature_voice_arousal` | 7.3 | `src/voices.cyr:134` |
+| `src/voice.rs` | `CreatureVoiceSource::with_fatigue` | `kiran_creature_voice_fatigue` | 7.3 | `src/voices.cyr:140` |
+| `src/voice.rs` | `CreatureVoiceSource::with_volume` | `kiran_creature_voice_volume` | 7.3 | `src/voices.cyr:146` |
+| `src/voice.rs` | `SpeechRequest` | `KiranSpeechRequest` | 7.3 | `src/voices.cyr:158` |
+| `src/voice.rs` | `SpeechRequest::new` | `kiran_speak` | 7.3 | `src/voices.cyr:185` |
+| `src/voice.rs` | `VocalizeRequest` | `KiranVocalizeRequest` | 7.3 | `src/voices.cyr:171` |
+| `src/voice.rs` | `VocalizeRequest::new` | `kiran_vocalize` | 7.3 | `src/voices.cyr:207` |
+| `src/voice.rs` | `process_speech_requests` | `kiran_process_speech_requests` | 7.3 | `src/voices.cyr:249` |
+| `src/voice.rs` | `process_vocalize_requests` | `kiran_process_vocalize_requests` | 7.3 | `src/voices.cyr:285` |
+| `src/world.rs` | `KiranError` | `KiranErrorCode` | 1.1 | `src/error.cyr:14` |
+| `src/world.rs` | `Result` | `KiranErrorCode` | 1.1 | `src/error.cyr:14` |
+| `src/world.rs` | `Entity` | `kiran_entity` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::new` | `kiran_entity` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::index` | `kiran_entity_index` | 2.1 | `src/world.cyr:32` |
+| `src/world.rs` | `Entity::generation` | `kiran_entity_generation` | 2.1 | `src/world.cyr:39` |
+| `src/world.rs` | `Entity::id` | `kiran_entity` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::from_id` | `kiran_entity` | 2.1 | `src/world.cyr:25` |
+| `src/world.rs` | `Entity::display` | `kiran_entity_text` | 2.1 | `src/world.cyr:49` |
+| `src/world.rs` | `EntityAllocator` | `KiranEntities` | 2.1 | `src/world.cyr:62` |
+| `src/world.rs` | `EntityAllocator::default` | `kiran_entities_init` | 2.1 | `src/world.cyr:70` |
+| `src/world.rs` | `EntityAllocator::spawn` | `kiran_entities_spawn` | 2.1 | `src/world.cyr:92` |
+| `src/world.rs` | `EntityAllocator::despawn` | `kiran_entities_despawn` | 2.1 | `src/world.cyr:131` |
+| `src/world.rs` | `EntityAllocator::is_alive` | `kiran_entities_alive` | 2.1 | `src/world.cyr:111` |
+| `src/world.rs` | `EntityAllocator::alive_count` | `kiran_entities_count` | 2.1 | `src/world.cyr:143` |
+| `src/world.rs` | `World` | `KiranWorld` | 2.1 | `src/world.cyr:150` |
+| `src/world.rs` | `World::default` | `kiran_world_new` | 2.1 | `src/world.cyr:178` |
+| `src/world.rs` | `World::new` | `kiran_world_new` | 2.1 | `src/world.cyr:178` |
+| `src/world.rs` | `World::spawn` | `kiran_spawn` | 2.1 | `src/world.cyr:205` |
+| `src/world.rs` | `World::despawn` | `kiran_despawn` | 2.1 | `src/world.cyr:209` |
+| `src/world.rs` | `World::is_alive` | `kiran_is_alive` | 2.1 | `src/world.cyr:220` |
+| `src/world.rs` | `World::insert_component` | `kiran_set` | 2.1 | `src/world.cyr:260` |
+| `src/world.rs` | `World::has_component` | `kiran_has` | 2.1 | `src/world.cyr:287` |
+| `src/world.rs` | `World::get_component` | `kiran_get` | 2.1 | `src/world.cyr:279` |
+| `src/world.rs` | `World::get_component_mut` | `kiran_get` | 2.1 | `src/world.cyr:279` |
+| `src/world.rs` | `World::remove_component` | `kiran_remove` | 2.1 | `src/world.cyr:305` |
+| `src/world.rs` | `World::insert_resource` | `kiran_set_resource` | 2.2 | `src/world.cyr:326` |
+| `src/world.rs` | `World::get_resource` | `kiran_resource` | 2.2 | `src/world.cyr:341` |
+| `src/world.rs` | `World::get_resource_mut` | `kiran_resource_mut` | 2.2 | `src/world.cyr:349` |
+| `src/world.rs` | `World::is_resource_changed` | `kiran_is_resource_changed` | 2.2 | `src/world.cyr:357` |
+| `src/world.rs` | `World::clear_resource_changed` | `kiran_resource_seen` | 2.2 | `src/world.cyr:366` |
+| `src/world.rs` | `World::increment_tick` | `kiran_world_step` | 2.1 | `src/world.cyr:231` |
+| `src/world.rs` | `World::tick` | `kiran_world_tick` | 2.1 | `src/world.cyr:238` |
+| `src/world.rs` | `World::entity_count` | `kiran_entity_count` | 2.1 | `src/world.cyr:226` |
+| `src/world.rs` | `World::query` | `kiran_query` | 2.1 | `src/world.cyr:404` |
+| `src/world.rs` | `World::query2` | `kiran_query_with` | 2.1 | `src/world.cyr:416` |
+| `src/world.rs` | `World::query3` | `kiran_query_with` | 2.1 | `src/world.cyr:416` |
+| `src/world.rs` | `Commands` | `KiranCommands` | 2.2 | `src/commands.cyr:103` |
+| `src/world.rs` | `Commands::default` | `kiran_commands_init` | 2.2 | `src/commands.cyr:129` |
+| `src/world.rs` | `Commands::new` | `kiran_commands_init` | 2.2 | `src/commands.cyr:129` |
+| `src/world.rs` | `Commands::spawn` | `kiran_commands_spawn` | 2.2 | `src/commands.cyr:175` |
+| `src/world.rs` | `Commands::despawn` | `kiran_commands_despawn` | 2.2 | `src/commands.cyr:182` |
+| `src/world.rs` | `Commands::insert` | `kiran_commands_set` | 2.2 | `src/commands.cyr:199` |
+| `src/world.rs` | `Commands::remove` | `kiran_commands_remove` | 2.2 | `src/commands.cyr:205` |
+| `src/world.rs` | `Commands::len` | `kiran_commands_count` | 2.2 | `src/commands.cyr:212` |
+| `src/world.rs` | `Commands::is_empty` | `kiran_commands_count` | 2.2 | `src/commands.cyr:212` |
+| `src/world.rs` | `Commands::apply` | `kiran_commands_apply` | 2.2 | `src/commands.cyr:252` |
+| `src/world.rs` | `CommandEntityBuilder` | `KiranBundle` | 2.2 | `src/commands.cyr:12` |
+| `src/world.rs` | `CommandEntityBuilder::with` | `kiran_bundle_with` | 2.2 | `src/commands.cyr:71` |
+| `src/world.rs` | `ChangeTracker` | `KiranChanges` | 2.1 | `src/changes.cyr:9` |
+| `src/world.rs` | `ChangeTracker::default` | `kiran_changes_init` | 2.1 | `src/changes.cyr:32` |
+| `src/world.rs` | `ChangeTracker::new` | `kiran_changes_init` | 2.1 | `src/changes.cyr:32` |
+| `src/world.rs` | `ChangeTracker::mark_changed` | `kiran_mark_changed` | 2.1 | `src/changes.cyr:81` |
+| `src/world.rs` | `ChangeTracker::mark_added` | `kiran_mark_added` | 2.1 | `src/changes.cyr:88` |
+| `src/world.rs` | `ChangeTracker::is_changed` | `kiran_is_changed` | 2.1 | `src/changes.cyr:95` |
+| `src/world.rs` | `ChangeTracker::is_added` | `kiran_is_added` | 2.1 | `src/changes.cyr:104` |
+| `src/world.rs` | `ChangeTracker::clear_entity` | `kiran_changes_forget` | 2.1 | `src/changes.cyr:113` |
+| `src/world.rs` | `SystemStage` | `KiranSystemStage` | 2.3 | `src/scheduler.cyr:14` |
+| `src/world.rs` | `System` | `KiranSystem` | 2.3 | `src/scheduler.cyr:29` |
+| `src/world.rs` | `System::run` | | 2.3 | `src/scheduler.cyr:38` |
+| `src/world.rs` | `System::stage` | | 2.3 | `src/scheduler.cyr:35` |
+| `src/world.rs` | `System::name` | | 2.3 | `src/scheduler.cyr:32` |
+| `src/world.rs` | `System::after` | `kiran_scheduler_after` | 2.3 | `src/scheduler.cyr:192` |
+| `src/world.rs` | `System::before` | `kiran_scheduler_before` | 2.3 | `src/scheduler.cyr:198` |
+| `src/world.rs` | `insert_bundle` | `kiran_bundle_apply` | 2.2 | `src/commands.cyr:78` |
+| `src/world.rs` | `Bundle` | `KiranBundle` | 2.2 | `src/commands.cyr:12` |
+| `src/world.rs` | `Bundle::new` | `kiran_bundle_init` | 2.2 | `src/commands.cyr:34` |
+| `src/world.rs` | `Bundle::with` | `kiran_bundle_with` | 2.2 | `src/commands.cyr:71` |
+| `src/world.rs` | `Bundle::apply` | `kiran_bundle_apply` | 2.2 | `src/commands.cyr:78` |
+| `src/world.rs` | `Bundle::default` | `kiran_bundle_init` | 2.2 | `src/commands.cyr:34` |
+| `src/world.rs` | `Scheduler` | `KiranScheduler` | 2.3 | `src/scheduler.cyr:69` |
+| `src/world.rs` | `Scheduler::default` | `kiran_scheduler_init` | 2.3 | `src/scheduler.cyr:95` |
+| `src/world.rs` | `Scheduler::new` | `kiran_scheduler_init` | 2.3 | `src/scheduler.cyr:95` |
+| `src/world.rs` | `Scheduler::add_system` | `kiran_scheduler_add` | 2.3 | `src/scheduler.cyr:151` |
+| `src/world.rs` | `Scheduler::run` | `kiran_scheduler_run` | 2.3 | `src/scheduler.cyr:350` |
+| `src/world.rs` | `Scheduler::system_count` | `kiran_scheduler_count` | 2.3 | `src/scheduler.cyr:367` |
+| `src/world.rs` | `Scheduler::system_names` | `kiran_scheduler_name` | 2.3 | `src/scheduler.cyr:372` |
+| `src/world.rs` | `FnSystem` | `KiranFnSystem` | 2.3 | `src/scheduler.cyr:44` |
+| `src/world.rs` | `FnSystem::new` | `kiran_scheduler_add_fn` | 2.3 | `src/scheduler.cyr:160` |
+| `src/world.rs` | `GameClock` | `KiranClock` | 2.4 | `src/clock.cyr:16` |
+| `src/world.rs` | `GameClock::default` | `kiran_clock_init` | 2.4 | `src/clock.cyr:43` |
+| `src/world.rs` | `GameClock::with_timestep` | `kiran_clock_set_timestep` | 2.4 | `src/clock.cyr:83` |
+| `src/world.rs` | `GameClock::tick` | `kiran_clock_tick` | 2.4 | `src/clock.cyr:124` |
+| `src/world.rs` | `GameClock::consume_fixed` | `kiran_clock_consume` | 2.4 | `src/clock.cyr:139` |
+| `src/world.rs` | `GameClock::pending_fixed_steps` | `kiran_clock_pending` | 2.4 | `src/clock.cyr:147` |
+| `src/world.rs` | `EventBus` | `KiranEvents` | 2.2 | `src/events.cyr:15` |
+| `src/world.rs` | `EventBus::default` | `kiran_events_init` | 2.2 | `src/events.cyr:33` |
+| `src/world.rs` | `EventBus::new` | `kiran_events_init` | 2.2 | `src/events.cyr:33` |
+| `src/world.rs` | `EventBus::publish` | `kiran_publish` | 2.2 | `src/events.cyr:68` |
+| `src/world.rs` | `EventBus::drain` | `kiran_drain` | 2.2 | `src/events.cyr:89` |
+| `src/world.rs` | `EventBus::count` | `kiran_event_count` | 2.2 | `src/events.cyr:111` |
+| `src/world.rs` | `EventBus::clear` | `kiran_events_clear` | 2.2 | `src/events.cyr:121` |
 
 ## Benches
 

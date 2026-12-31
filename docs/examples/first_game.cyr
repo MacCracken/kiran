@@ -1,0 +1,153 @@
+# first_game.cyr — a whole small game without a screen: a level, a component of its own, systems, bodies and events. A
+# ball falls through three coins and collects them. The guide making-a-game.md goes through it.
+#
+#     scripts/example.sh first_game
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus.cyr"
+include "lib/kiran-physics.cyr"
+include "say.cyr"
+
+# A game keeps this in a file of its own, and loads it with kiran_scene_load_file("levels/yard.toml", &err).
+const LEVEL = "name = \"Yard\"\n"
+    + "[[prefabs]]\nname = \"coin\"\ntags = [\"coin\"]\n"
+    + "[[entities]]\nname = \"Ground\"\n"
+    + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [10, 0.5, 10] } }\n"
+    + "[[entities]]\nname = \"Ball\"\nposition = [0, 10, 0]\n"
+    + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+    + "[[entities]]\nname = \"Copper\"\nprefab = \"coin\"\nposition = [0, 8, 0]\n"
+    + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.2 } }\n"
+    + "[[entities]]\nname = \"Silver\"\nprefab = \"coin\"\nposition = [0, 5, 0]\n"
+    + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.2 } }\n"
+    + "[[entities]]\nname = \"Gold\"\nprefab = \"coin\"\nposition = [0, 2, 0]\n"
+    + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.2 } }\n";
+
+# ── what this game adds ────────────────────
+
+# What a coin is worth.
+struct Coin { worth; }
+# It is a component.
+impl KiranComponent for Coin {
+    # Its name.
+    fn component_name(self): cstring { return "Coin"; }
+}
+# How far the player has got. There is one for the world.
+struct Score { points; coins; }
+# It is a resource.
+impl KiranComponent for Score {
+    # Its name.
+    fn component_name(self): cstring { return "Score"; }
+}
+
+# ── what happens in a frame ────────────────────
+
+# Lets the bodies move, in steps of a 60th of a second, however long the frame was.
+fn move(w: *KiranWorld, err: *KiranError): i64 {
+    var clock: *KiranClock = kiran_resource_mut<KiranClock>(w);
+    while (kiran_clock_consume(clock) == 1) {
+        var t, v = kiran_physics_step(w, err);
+        if (t == Err) { return v; }
+    }
+    return 0;
+}
+# Takes a coin, if this is one that is still there.
+fn take(w: *KiranWorld, e, err: *KiranError): i64 {
+    var coin: *Coin = kiran_get<Coin>(w, e);
+    if (coin == 0) { return 0; }
+    var score: *Score = kiran_resource_mut<Score>(w);
+    score.points = score.points + coin.worth;
+    score.coins = score.coins + 1;
+    say("  ");
+    say_str(kiran_get<KiranName>(w, e).text);
+    say(" for ");
+    say_int(coin.worth);
+    say(", after ");
+    say_f(kiran_resource<KiranClock>(w).elapsed, 1);
+    say(" s\n");
+    var t, v = kiran_despawn(w, e, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# Whoever has touched a coin gets it.
+fn collect(w: *KiranWorld, err: *KiranError): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var many = kiran_drain<KiranCollision>(events);
+    for (var i = 0; i < many; i += 1) {
+        var c: *KiranCollision = kiran_drained<KiranCollision>(events, i);
+        if (c.kind != KIRAN_COLLISION_STARTED) { continue; }
+        var wrong = take(w, c.a, err);
+        if (wrong == 0) { wrong = take(w, c.b, err); }
+        if (wrong != 0) { return wrong; }
+    }
+    return 0;
+}
+
+# ── the game ────────────────────
+
+# Puts all into the world that is there from the beginning.
+fn begin(w: *KiranWorld, err: *KiranError): Result {
+    var events: KiranEvents;
+    if (kiran_events_init(&events) == 0) { return Err(KIRAN_ERR_OUT_OF_MEMORY); }
+    kiran_set_resource(w, &events, err)?;
+    var clock: KiranClock;
+    kiran_clock_init(&clock);
+    kiran_set_resource(w, &clock, err)?;
+    var score = Score { 0, 0 };
+    kiran_set_resource(w, &score, err)?;
+    # Before the level, so that its bodies are known.
+    kiran_physics_start(w, 0, err)?;
+    var level = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err)?;
+    var t, v = kiran_scene_spawn(w, level, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(level);
+    if (t == Err) { return Err(v); }
+    # Whoever has the tag `coin` becomes one, each worth more than the last.
+    var worth = 1;
+    var q: KiranQuery;
+    kiran_query<KiranTags>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (kiran_tags_has(kiran_query_get<KiranTags>(&q), str_from("coin")) == 0) { continue; }
+        var coin = Coin { worth };
+        kiran_set(w, q.entity, &coin, err)?;
+        worth = worth * 5;
+    }
+    return Ok(0);
+}
+# Three seconds of it.
+fn play(w: *KiranWorld, systems: *KiranScheduler, err: *KiranError): Result {
+    kiran_scheduler_add_fn(systems, "move", KIRAN_STAGE_PHYSICS, &move, err)?;
+    kiran_scheduler_add_fn(systems, "collect", KIRAN_STAGE_GAME_LOGIC, &collect, err)?;
+    for (var frame = 0; frame < 180; frame += 1) {
+        # A game with a window measures how long the last frame was.
+        kiran_clock_tick(kiran_resource_mut<KiranClock>(w), 1.0 / 60.0);
+        kiran_scheduler_run(systems, w, err)?;
+    }
+    return Ok(0);
+}
+
+# Plays, and says what came of it.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, w = kiran_world_new(&err);
+    must(t, &err);
+    var systems: KiranScheduler;
+    if (kiran_scheduler_init(&systems) == 0) { return 1; }
+    var v = 0;
+    t, v = begin(w, &err);
+    must(t, &err);
+    say("The ball falls:\n");
+    t, v = play(w, &systems, &err);
+    must(t, &err);
+    var score: *Score = kiran_resource<Score>(w);
+    say_int(score.coins);
+    say(" coins, ");
+    say_int(score.points);
+    say(" points\n");
+    kiran_scheduler_drop(&systems);
+    kiran_world_free(w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

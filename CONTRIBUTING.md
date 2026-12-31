@@ -7,7 +7,7 @@ Kiran is being ported from Rust to Cyrius ([port plan](docs/development/kiran-po
 ```sh
 git clone https://github.com/MacCracken/kiran
 cd kiran
-cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer,scripting,ai,dynamics,behavior,biology,chemistry  # vendors the pinned stdlib, hisab, impetus, pravash, raasta, dhvani, what makes sounds, soorat, mabda, ranga, majra, kavach, hoosh's client, dravya, ushma, pavan, bhava, jantu, mastishk, vanaspati and tanmatra into lib/
+cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer,scripting,ai,dynamics,behavior,biology,chemistry,astronomy,world  # vendors the pinned stdlib and all libraries into lib/
 cyrius build src/main.cyr build/kiran
 cyrius test
 ```
@@ -21,17 +21,17 @@ You need the Cyrius toolchain at the version pinned in `cyrius.cyml`. The runs f
 3. The function, its tests and its benchmark
 4. The cleanliness check below, on three targets
 5. A review of what was written: correctness, memory, hostile input, speed
-6. Documents: CHANGELOG, [`state.md`](docs/development/state.md), the conflict register, an ADR if something was decided
+6. Documents: `scripts/reference.py` and `scripts/ledger.py` write two of them, then CHANGELOG, [`state.md`](docs/development/state.md), the conflict register, an ADR if something was decided
 
 ### Cleanliness check
 
 ```sh
-bash scripts/gates.sh                      # everything, in about a minute; CI runs the same script
+bash scripts/gates.sh                      # everything, in seven minutes or more; CI runs the same script
 bash scripts/gates.sh hygiene ledger elf   # some parts; the script lists them
 python3 scripts/gates_faults.py            # if you touched the gates: plants faults and sees whether they are caught
 ```
 
-It checks the lock, format, line length, comments and links, the [ledger](docs/development/ledger.md), the [oracle](docs/guides/oracle.md), and every suite on four targets, whose output has to be equal. A part whose tool is missing is skipped by name.
+It checks the lock, format, line length and comments, the documents (links, names of calls, levels, the [reference](docs/reference/README.md)), the [ledger](docs/development/ledger.md), the [oracle](docs/guides/oracle.md), and every suite on four targets, whose output has to be equal. A part whose tool is missing is skipped by name.
 
 ## Tests
 
