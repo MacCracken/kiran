@@ -89,6 +89,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed
+- **dependencies** — soorat 2.4.0, hisab 3.6.2, dhvani 2.12.7, shabda 3.6.0, shabdakosh 3.5.0, chitra 1.5.0, majra 2.13.4 and hoosh 3.0.6, all on cyrius 6.7.24. Figures say some 12,000 more English words right, and a program that speaks takes 14 MB less
 - There is no `Position` any more. An entity from a scene has a `KiranTransform`: its place is seen from the entity that it hangs on, and it goes where that one goes (C77). Migration: read `position` of the `KiranTransform`, or the `KiranGlobalTransform` for the place in the world
 - What a prefab says is a default. An entity whose file says `position = [0, 0, 0]` is there, and no longer where its prefab says (C76). Migration: leave out the `position` of an entity that should take its prefab's
 - A scene's file has a name that ends with `.cyml` or `.toml`. 1.1.0 read any name as TOML

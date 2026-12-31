@@ -115,6 +115,14 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **10.1 Dynamics** | done 2026-12-30 |
 | 10.2 to 10.4, M11 | — |
 
+### Dependencies updated, 2026-12-30
+
+Eight releases that stand on the same cyrius (row 55): soorat 2.4.0, hisab 3.6.2, dhvani 2.12.7, shabda 3.6.0, shabdakosh 3.5.0, chitra 1.5.0, majra 2.13.4 and hoosh 3.0.6. The stdlib is the same. Newer releases of sankoch and mabda want cyrius 6.8, so they stay.
+
+- **What one hears of it**: "heard", "eyes" and some 12,000 other words are said right, and a program that speaks takes 14 MB less.
+- **One thing less to work around**: shabda returns an error when there is no memory (L40), so kiran no longer sets 3.3 kB aside for each letter of a text.
+- **What had to change**: one test, which went by how long a sentence was.
+
 ### Phase 10.1, 2026-12-30
 
 Heat that flows, things that wear and break, and wings that carry: five bundles, on ushma 2.1.0, dravya 2.2.0 and pavan 2.1.1 ([ADR 025](../adr/025-heat-blows-and-wings.md), [guide](../guides/dynamics.md)). The first phase of M10, the sciences; the questions for all four were asked at its beginning (rows 49 to 54).
@@ -573,15 +581,15 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Dependencies
 
-- **hisab** 3.6.0, the whole bundle
+- **hisab** 3.6.2, the whole bundle
 - **impetus** 2.1.0 for physics, one of its two bundles
 - **pravash** 2.2.0 for fluids
 - **raasta** 2.1.0 for navigation
-- **dhvani** 2.12.5 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
-- **soorat** 2.1.1 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.4.2 for what is seen, and **ranga** 2.5.0 for filters
-- **majra** 2.13.2 (its bundle with the relay) for several machines
+- **dhvani** 2.12.7 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.7 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.0, **naad** 2.3.7, **garjan** 2.9.0 and **ghurni** 2.8.1 for weather and machines. `cyrius deps` brings what these name as well, some of which nothing uses before 7.3
+- **soorat** 2.4.0 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.5.0 for what is seen, and **ranga** 2.5.0 for filters
+- **majra** 2.13.4 (its bundle with the relay) for several machines
 - **kavach** 3.14.10 for scripts, on Linux, with the program `wasmtime`
-- **hoosh** 3.0.4 (its client) for language models
+- **hoosh** 3.0.6 (its client) for language models
 - **ushma** 2.1.0, **dravya** 2.2.0 and **pavan** 2.1.1 for heat, blows and wings
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 

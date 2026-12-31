@@ -508,8 +508,8 @@ fn _kiran_speech_speed(rate: f32): f64 {
 # takes goes to `frames`, and how many of them have to be kept at a time to `room`. Returns it, or 0 with the reason
 # in `why`: KIRAN_ERR_OUT_OF_MEMORY, or KIRAN_ERR_OTHER when there is nothing in it that can be said.
 #
-# UPSTREAM(L40) — shabda ends the program when it gets no memory, and svara doesn't look whether it has got some. So
-# there is room for all that they can want before they are asked: 3.2 KB for each byte of a text, says shabda.
+# UPSTREAM(L40) — svara doesn't look whether it has got memory. So there is room for all that it can want before it
+# is asked.
 fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, frames: *i64, room: *i64,
   why: *i64): *KiranSpeech {
     why[0] = KIRAN_ERR_OUT_OF_MEMORY;
@@ -520,7 +520,7 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
     s.speed = speed;
     s.rate = f64_from(rate);
     var al = 0;
-    if (s.text != 0) { al = _kiran_heap_open_for(65536 + 3300 * str_len(text)); }
+    if (s.text != 0) { al = _kiran_heap_open(); }
     if (al == 0) {
         _kiran_speech_drop(s);
         return _kiran_speech(0);
@@ -530,6 +530,11 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
     var bad = shabda_convert_a(al, engine, str_data(s.text), &events);
     _kiran_heap_close(al);
     var many = 0;
+    if (bad == shabda_err_out_of_memory()) {
+        _kiran_heap_free(al);
+        _kiran_speech_drop(s);
+        return _kiran_speech(0);
+    }
     if (shabda_is_err(bad) == 0 && events[0] != 0) { many = vec_len(events[0]); }
     var right = many > 0 && speed > 0.0;
     if (right == 1) { right = _kiran_speech_plan(s, events[0], who, higher, frames, room); }

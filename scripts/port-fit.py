@@ -18,10 +18,10 @@ REPOS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 CYRIUS = "6.7.24"
 # The versions of the plan, section 1.3. abaco and sankoch are for audio (dhvani and shravan call them), avatara for world
 # (sankhya calls it), and vani comes with the stdlib.
-TAGS = dict(x.split() for x in """hisab 3.6.0;soorat 2.1.1;prakash 2.16.0;ranga 2.5.0;dhvani 2.12.5;naad 2.3.7;shravan 2.12.7;goonj 2.4.0
-garjan 2.9.0;ghurni 2.8.1;svara 3.15.0;varna 2.7.0;shabdakosh 3.3.0;shabda 3.3.0;prani 2.4.0;impetus 2.1.0;pravash 2.2.0
-bijli 2.1.0;dravya 2.2.0;ushma 2.1.0;pavan 2.1.1;hoosh 3.0.4;bhava 3.2.0;bodh 2.1.0;mastishk 2.1.0;jantu 2.2.0
-kavach 3.14.10;majra 2.13.2;raasta 2.1.0;sharira 2.2.0;jivanu 2.1.0;rasayan 2.1.0;vanaspati 2.2.0;kimiya 2.1.0
+TAGS = dict(x.split() for x in """hisab 3.6.2;soorat 2.4.0;prakash 2.16.0;ranga 2.5.0;dhvani 2.12.7;naad 2.3.7;shravan 2.12.7;goonj 2.4.0
+garjan 2.9.0;ghurni 2.8.1;svara 3.15.0;varna 2.7.0;shabdakosh 3.5.0;shabda 3.6.0;prani 2.4.0;impetus 2.1.0;pravash 2.2.0
+bijli 2.1.0;dravya 2.2.0;ushma 2.1.0;pavan 2.1.1;hoosh 3.0.6;bhava 3.2.0;bodh 2.1.0;mastishk 2.1.0;jantu 2.2.0
+kavach 3.14.10;majra 2.13.4;raasta 2.1.0;sharira 2.2.0;jivanu 2.1.0;rasayan 2.1.0;vanaspati 2.2.0;kimiya 2.1.0
 khanij 2.1.0;tanmatra 2.2.0;kana 2.1.1;falak 2.1.1;jyotish 2.1.0;tara 2.2.0;brahmanda 2.1.0;badal 2.2.0
 itihas 2.7.1;sankhya 3.5.0;pramana 2.0.3;abaco 2.11.0;sankoch 2.10.2;avatara 2.17.1""".replace("\n", ";").split(";"))
 FEATURES = {k: v.split() for k, v in {

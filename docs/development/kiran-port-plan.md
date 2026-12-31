@@ -107,16 +107,16 @@ goes on and its sound is heard. Its pictures are a new feature, after 2.0.0, onc
 
 ### 1.3 The dependencies on 2026-12-28
 
-The newest tag of each; all have cyrius 6.7.24 in their manifest.
+The newest tag of each that has cyrius 6.7.24 in its manifest; eight were updated on 2026-12-30.
 
 | Feature | Versions |
 |---|---|
-| core | hisab 3.6.0 |
-| `rendering` | soorat 2.1.1, prakash 2.16.0, ranga 2.5.0 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
-| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.5 (its core bundle), naad 2.3.7, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
-| `voice` | svara 3.15.0, shabda 3.3.0, prani 2.4.0 (with naad, goonj, varna 2.7.0, shabdakosh 3.3.0) |
+| core | hisab 3.6.2 |
+| `rendering` | soorat 2.4.0, prakash 2.16.0, ranga 2.5.0 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
+| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.7 (its core bundle), naad 2.3.7, shravan 2.12.7, goonj 2.4.0, garjan 2.9.0, ghurni 2.8.1 (with vani 1.3.2, shipped as well) |
+| `voice` | svara 3.15.0, shabda 3.6.0, prani 2.4.0 (with naad, goonj, varna 2.7.0, shabdakosh 3.5.0) |
 | `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.2.0, raasta 2.1.0 |
-| `ai`, `scripting`, `multiplayer` | hoosh 3.0.4 (its client bundle), kavach 3.14.10, majra 2.13.2 (its relay bundle) |
+| `ai`, `scripting`, `multiplayer` | hoosh 3.0.6 (its client bundle), kavach 3.14.10, majra 2.13.4 (its relay bundle) |
 | `dynamics` | dravya 2.2.0, ushma 2.1.0, pavan 2.1.1; bijli 2.1.0 is not used |
 | `behavior` | bhava 3.2.0, bodh 2.1.0, mastishk 2.1.0, jantu 2.2.0 |
 | `biology` | sharira 2.2.0, jivanu 2.1.0, rasayan 2.1.0, vanaspati 2.2.0 |
@@ -500,7 +500,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L37 | shravan | **Vorbis**, which most `.ogg` files of games have. Only those with Opus are read; the others are told to be of no kind that can be read | such files have to be converted | filed 2026-12-30 in shravan: `vorbis` |
 | L38 | goonj, pravash | Another name for one of their two `logging_init`. A program with water and rooms, or with water and weather, gets the warning that the last one wins | nothing: neither is called | known there since 2026-11-15: soorat's issue in both |
 | L39 | goonj | An error in place of the end. `goonj_alloc` ends the program when there is no memory, so a room or an echo that is too large takes the game with it. Constructors that take an allocator, and answer 0, would do | nothing: kiran makes the parts of an `Fdn` itself and keeps to goonj's functions that need no memory | filed 2026-12-30 in goonj: `a-refused-allocation-ends-the-game` |
-| L40 | svara, shabda | **A sentence in steps.** `svara_sequence_stream` returns at its end, after some 28 ms for 3.4 s, and a frame has 16. kiran makes one sound at a time by svara's public parts (`_kiran_speech_step`). And an error in place of the end when there is no memory: kiran reserves all that the two can want before it asks them | nothing | filed 2026-12-30 in svara: `a-stream-that-returns-after-each-sound`, and in shabda: `a-refused-allocation-ends-the-game` |
+| L40 | svara, shabda | **A sentence in steps.** `svara_sequence_stream` returns at its end, after some 28 ms for 3.4 s, and a frame has 16. kiran makes one sound at a time by svara's public parts (`_kiran_speech_step`). And an error in place of the end when there is no memory: kiran reserves all that svara can want before it asks it | nothing | filed 2026-12-30 in svara: `a-stream-that-returns-after-each-sound`; done in shabda, whose 3.5.0 returns an error |
 | L41 | prani | **A stream that is the whole call.** The present one leaves out how the mouth moves, the second tones, the trill, and how a call swells and fades. kiran makes the whole call in pieces (`_kiran_call_step`), to the last bit the same | nothing | filed 2026-12-30 in prani: `a-stream-of-the-whole-call` |
 | L42 | svara | **Speech as fast and as loud as planned.** Its transitions take half of the time away, so that it speaks 376 words a minute, and hissing is 20 dB louder than vowels. kiran puts the sounds together itself, and makes each as loud as Fletcher measured it | nothing | both were on svara's roadmap, and wait for the maintainer; what kiran found is in the issue of L40 |
 | L43 | prani | **A throat that goes on.** It begins anew every 20 ms, so that each call buzzes at 50 Hz, and clicks where the mouth moves; and voices lie 40 dB apart. kiran has a throat of its own, of prani's parts (`_kiran_call_own`, `_kiran_call_mouth`, `_kiran_call_even`) | nothing | filed 2026-12-30 in prani: `every-20-ms-the-throat-begins-anew` and `voices-lie-40-db-apart` |
