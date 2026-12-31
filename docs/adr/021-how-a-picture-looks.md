@@ -29,6 +29,5 @@ Since phase 8.1 kiran reads pictures and draws frames itself, so a game has neit
 
 - **Positive** — A greyed-out button or a faded painting is a line in a level.
 - **Positive** — It costs nothing in the frames after the first: 0.06 ms of the processor for a hundred entities with filters.
-- **Negative** — The first time costs a pause: for 1024 × 1024 pixels 1 to 50 ms for most filters, 140 for the hue, 130 for a blur of 3 pixels, and 2 seconds for one of 64. A game shows such a picture once while it loads.
+- **Negative** — The first time costs a pause: for 1024 × 1024 pixels 3 to 80 ms for most filters, 13 for a blur of 3 pixels, and 200 for one of 64 (ranga 2.5.1, on a busy machine; up to 2.5.0 the blurs took ten times as long). A game shows such a picture once while it loads.
 - **Negative** — A list that changes in each frame filters in each frame. Something that pulses is better done with the colour of its `KiranMaterial`.
-- **Negative** — ranga cuts off where it could round, so that grey can get darker by one of 255 levels (L57).

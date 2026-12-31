@@ -20,13 +20,15 @@ fn kiran_physics_outline(p: *KiranPhysics, w: *KiranWorld, entity, out: *KiranOu
     var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
     var c: *KiranCollider = kiran_get<KiranCollider>(w, entity);
     if (b == 0 || c == 0) { return 0; }
-    var there = _kiran_physics_collider(p, b.collider);
+    var d: ImColliderDesc;
+    var t, v = p.world.get_collider(b.collider, &d);
+    if (t == Err) { return 0; }
     var s: ImBodyState;
-    var t, v = p.world.get_body_state(b.body, &s);
-    if (there == 0 || t == Err) { return 0; }
+    t, v = p.world.get_body_state(b.body, &s);
+    if (t == Err) { return 0; }
     out.entity = entity;
-    out.shape = _kiran_im_collider(there).shape;
-    _kiran_motion_beside(_kiran_outline_place(out), &s, there, _kiran_synced(b), kiran_get<KiranBodyPlace>(w, entity), c);
+    out.shape = d.shape;
+    _kiran_motion_beside(_kiran_outline_place(out), &s, d.offset, _kiran_synced(b), kiran_get<KiranBodyPlace>(w, entity), c);
     return 1;
 }
 
@@ -44,4 +46,55 @@ fn kiran_physics_outlines(p: *KiranPhysics, w: *KiranWorld, al, err: *KiranError
         memcpy(copy, &one, sizeof(KiranOutline));
     }
     return Ok(list);
+}
+
+# How far a shape reaches from its middle along each of its own axes, and where that middle is, both as three f64s. A
+# hull and a line are taken as the box around them.
+fn _kiran_shape_half(s: *ImColliderShape, half: *f64, middle: *f64): i64 {
+    for (var k = 0; k < 3; k += 1) { middle[k] = 0.0; }
+    match s.kind {
+        IM_SHAPE_BALL => {
+            for (var k = 0; k < 3; k += 1) { half[k] = s.radius; }
+            return 0;
+        }
+        IM_SHAPE_CAPSULE => {
+            half[0] = s.radius;
+            half[1] = s.half_height + s.radius;
+            half[2] = s.radius;
+            return 0;
+        }
+        IM_SHAPE_BOX => {
+            half[0] = s.half_extents.x;
+            half[1] = s.half_extents.y;
+            half[2] = s.half_extents.z;
+            return 0;
+        }
+        _ => { }
+    }
+    var low: f64[3];
+    var high: f64[3];
+    var p: *f64 = _kiran_f64s(s.points);
+    var many = s.point_count;
+    var ends: f64[6];
+    if (many == 0) {
+        ends[0] = s.a.x;
+        ends[1] = s.a.y;
+        ends[2] = s.a.z;
+        ends[3] = s.b.x;
+        ends[4] = s.b.y;
+        ends[5] = s.b.z;
+        p = &ends;
+        many = 2;
+    }
+    for (var k = 0; k < 3; k += 1) {
+        low[k] = p[k];
+        high[k] = p[k];
+        for (var i = 1; i < many; i += 1) {
+            if (p[3 * i + k] < low[k]) { low[k] = p[3 * i + k]; }
+            if (p[3 * i + k] > high[k]) { high[k] = p[3 * i + k]; }
+        }
+        half[k] = (high[k] - low[k]) * 0.5;
+        middle[k] = (high[k] + low[k]) * 0.5;
+    }
+    return 0;
 }

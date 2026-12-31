@@ -180,7 +180,8 @@ pair() { # pair [how to run] <program>: starts it as a server and as a player, o
     wait $!
     if [ -n "$said" ] && [ "$said" = "$(sed 1d "$home" | tr -d '\r')" ]; then echo "two programs agree"; else echo "$said, and $(sed 1d "$home")"; fi
 }
-beside() { # the same as consumer, while others are built
+beside() { # the same as consumer, while others are built; CONSUMER has one of them alone, for a planted fault that no other one can see
+    [ -z "${CONSUMER:-}" ] || [ "$1" = "$CONSUMER" ] || return 0
     room
     { (consumer "$@") || touch "$OUT/consumer.failed"; } &
 }
@@ -188,7 +189,7 @@ part_dist() {
     ! grep -q '_kiran_program' dist/kiran.cyr || bad "the program is in the bundle"
     # `cyrius distlib --all` writes those behind the core and then says that they do not compile: it tries them without
     # the core and what they stand on. Whether they do with them is what the programs here find out.
-    cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib --all"; }
+    [ -n "${CONSUMER:-}" ] || cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current: run cyrius distlib --all"; }
     consumers "" ""
     consumers "" ', "sakshi"' -D KIRAN_LOGGING
     local on="x86_64"
@@ -233,11 +234,13 @@ part_bench() {
     done
 }
 part_truth() {
-    local p on="x86_64"
-    for p in answers answers_3d answers_dynamics answers_behavior answers_biology answers_models; do truth "$p"; done
+    local p on="x86_64" all
+    # TRUTH has one of them alone, for a planted fault that no other one can see.
+    read -ra all <<< "${TRUTH:-answers answers_3d answers_dynamics answers_behavior answers_biology answers_models}"
+    for p in "${all[@]}"; do truth "$p"; done
     # The same calls on the other targets: every character of the answers is the same.
-    if have qemu-aarch64; then for p in answers answers_3d answers_dynamics answers_behavior answers_biology answers_models; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi
-    if have wine; then wine_ready; for p in answers answers_3d answers_dynamics answers_behavior answers_biology answers_models; do answers "$p" --win; alike "$p" Windows wine; done; on="$on, Windows"; fi
+    if have qemu-aarch64; then for p in "${all[@]}"; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi
+    if have wine; then wine_ready; for p in "${all[@]}"; do answers "$p" --win; alike "$p" Windows wine; done; on="$on, Windows"; fi
     echo "the same answers on $on"
 }
 truth() { # truth <program>: what tests/<program>.cyr answers, against the oracle
@@ -291,18 +294,24 @@ graphic() { # graphic <program> <name>: builds one that draws
 }
 
 suite() { local s=${1#tests/}; s=${s%.*cyr}; echo "${s//\//-}"; } # tests/logging/events.tcyr is logging-events
-suites() { # suites <name> [flags...]: every suite, each with a log of its own
+asked_suites() { # every suite, or those that SUITES names, for a planted fault that no other one can see
+    local f
+    for f in $(find tests -name '*.tcyr' | sort); do
+        [ -n "${SUITES:-}" ] && [[ " $SUITES " != *" $(suite "$f") "* ]] || echo "$f"
+    done
+}
+suites() { # suites <name> [flags...]: each suite, with a log of its own
     local name=$1 dir="$OUT/$1" f s
     shift
     mkdir -p "$dir"
     rm -f "$dir"/*.log "$dir"/*.failed               # a suite that is gone must not be counted
-    for f in $(find tests -name '*.tcyr' | sort); do
+    for f in $(asked_suites); do
         s=$(suite "$f")
         room
         { cyrius test "$@" "$f" > "$dir/$s.log" 2>&1 || touch "$dir/$s.failed"; } &
     done
     wait
-    for f in $(find tests -name '*.tcyr' | sort); do
+    for f in $(asked_suites); do
         s=$(suite "$f")
         [ ! -e "$dir/$s.failed" ] || { grep -E 'FAIL|error' "$dir/$s.log" | head -10; bad "$s on $name"; }
         grep -qE '^[1-9][0-9]* passed, 0 failed \(' <(tr -d '\r' < "$dir/$s.log") || bad "$s didn't run on $name"

@@ -1,85 +1,85 @@
-# calls.tcyr — how animals call: piece by piece to the last bit what prani makes as a whole; and as kiran lets them be
-# heard, all equally loud, without a buzz or a click, each species with calls of its own.
+# calls.tcyr — how animals call: piece by piece to the last bit what prani makes as a whole, all about equally loud,
+# without a buzz or a click, each species with calls of its own.
 
 var err: *KiranError = 0;
 
-var effort: f64 = 0.5;                                     # how loud those are that call
-var size: f64 = 1.0;                                       # and how large
-# One of them.
-fn one_of(species): i64 { return crvoice_with_size(crvoice_with_vocal_effort(crvoice_new(species), effort), size); }
-# A list of the samples of a whole call, as prani makes it.
-fn whole(species, call, about, seconds: f64, rate: f64): i64 {
-    return crvoice_vocalize_with_intent(one_of(species), call, about, rate, seconds);
-}
-# A call that is made as `own` says, with room for all of it at `d`. Returns 0 when there is no such call.
-fn begin(d: *KiranSoundData, species, call, about, seconds: f64, rate: f64, own): *KiranCall {
-    var c: *KiranCall = _kiran_call(alloc(sizeof(KiranCall)));
-    memset(c, 0, sizeof(KiranCall));
+# The call that `text` asks of number k, with room for all of it at `d`. Returns 0 when there is no such call.
+fn begin(d: *KiranSoundData, k, text: Str, arousal: f32, fatigue: f32, rate): *KiranCall {
+    var frames: i64[1];
+    var room: i64[1];
+    var why: i64[1];
     memset(d, 0, sizeof(KiranSoundData));
-    var bad = _kiran_call_plan(c, one_of(species), call, about, rate, seconds, own);
-    if (prani_is_err(bad) == 1) { return _kiran_call(0); }
+    var c: *KiranCall = _kiran_call_begin(k, text, arousal, fatigue, 3, 5, rate, &frames, &room, &why);
+    if (c == 0) { return c; }
     # With room behind it, in which nothing is to be put.
-    d.samples = _kiran_floats_of(alloc(4 * (c.total + 1000)));
+    d.samples = _kiran_floats_of(fl_alloc(4 * (c.total + 1000)));
     memset(d.samples, 0, 4 * (c.total + 1000));
     d.frames = c.total;
     d.channels = 1;
     d.mask = -1;
     return c;
 }
+# Gives both back.
+fn over(d: *KiranSoundData, c: *KiranCall): i64 {
+    fl_free(d.samples);
+    return _kiran_call_drop(c);
+}
 
-# Every call of every species, about each of the seven things.
+# Every species with one call after the other, about each of the seven things.
 fn test_whole() {
     test_group("just as prani has it");
     var right = 1;
     var many = 0;
     var refused = 1;
-    for (var species = 0; species < PRANI_SP_COUNT; species += 1) {
-        for (var call = 0; call < PRANI_VOC_COUNT; call += 1) {
-            var al = _kiran_heap_open();
-            var about = (species + call) % PRANI_INTENT_COUNT;
-            effort = f64_from(call % 3) * 0.5;
-            size = 0.75 + 0.25 * f64_from(species % 4);
+    for (var k = 0; k < PRANI_SP_COUNT + 11; k += 1) {
+        var species = _kiran_call_species(k);
+        for (var j = 0; j < 4; j += 1) {
+            var call = (k + j * 4) % PRANI_VOC_COUNT;
+            var p, n = _kiran_doc_word(_KIRAN_CALLS, call);
+            var text = Str { p, n };
+            var arousal: f32 = f32_from(f64_from(j % 3) * 0.5);
+            var fatigue: f32 = f32_from(f64_from(k % 3) * 0.5);
             var d: KiranSoundData;
-            var want = whole(species, call, about, 0.21, 48000.0);
-            var c: *KiranCall = begin(&d, species, call, about, 0.21, 48000.0, 0);
-            if (prani_is_err(want) == 1) { refused = refused & (c == 0); } else {
+            var c: *KiranCall = begin(&d, k, &text, arousal, fatigue, 24000);
+            if (species_supports_vocalization(species, call) == 0) { refused = refused & (c == 0); } else {
                 right = right & (c != 0);
                 if (c != 0) {
                     while (_kiran_call_step(c, &d, 0) == 1) { }
+                    var al = _kiran_heap_open();
+                    var is: i64[1];
+                    var about: i64[1];
+                    var long: f64[1];
+                    var by: f64[1];
+                    right = right & _kiran_call_find(species, &text, &is, &about, &long) & (is[0] == call);
+                    var v = _kiran_call_voice(k, arousal, fatigue, 3, 5, &by);
+                    var want = crvoice_vocalize_with_intent(v, call, about[0], 24000.0, long[0]);
                     right = right & (vec_len(want) == c.total) & (c.given == c.total);
                     for (var i = 0; i < c.total && right == 1; i += 1) {
                         var x: f64 = vec_get(want, i);
-                        right = d.samples[i] == f32_from(x);
+                        right = d.samples[i] == f32_from(x * (by[0] * 1.2));
                     }
+                    _kiran_heap_close(al);
+                    _kiran_heap_free(al);
                     for (var i = c.total; i < c.total + 1000; i += 1) { right = right & (d.samples[i] == 0.0); }
                     many = many + 1;
                     if (right == 0) {
-                        fmt_int(species);
+                        fmt_int(k);
                         print(" ", 1);
                         fmt_int(call);
                         println("");
                     }
+                    over(&d, c);
                 }
             }
-            _kiran_heap_close(al);
-            _kiran_heap_free(al);
         }
     }
-    effort = 0.5;
-    size = 1.0;
-    assert(many > 110, "for more than a hundred calls");
+    assert(many > 60, "for more than sixty calls");
     assert(right == 1, "to the last bit");
     assert(refused == 1, "and what one of them can't do, it can't");
-    # At 1,900 frames a second there is no room for the second tone of a howl, 1.78 times as high; prani says so, too.
-    var al = _kiran_heap_open();
     var d: KiranSoundData;
-    var high = whole(PRANI_SP_WOLF, PRANI_VOC_HOWL, PRANI_INTENT_ALARM, 0.2, 1900.0);
-    var low = whole(PRANI_SP_WOLF, PRANI_VOC_BARK, PRANI_INTENT_ALARM, 0.2, 1900.0);
-    assert(prani_is_err(high) == 1 && prani_is_err(low) == 0
-      && begin(&d, PRANI_SP_WOLF, PRANI_VOC_HOWL, PRANI_INTENT_ALARM, 0.2, 1900.0, 0) == 0
-      && begin(&d, PRANI_SP_WOLF, PRANI_VOC_BARK, PRANI_INTENT_ALARM, 0.2, 1900.0, 0) != 0, "or not at this rate");
-    _kiran_heap_close(al);
-    _kiran_heap_free(al);
+    var howl: *KiranCall = begin(&d, PRANI_SP_WOLF, str_from("howl"), 0.0, 0.0, 2400);
+    assert(howl != 0 && begin(&d, PRANI_SP_WOLF, str_from("howl"), 0.0, 0.0, 1000) == 0, "or not at this rate");
+    _kiran_call_drop(howl);
 }
 
 # How loud frames from..to of `d` are, as the root of their mean square.
@@ -100,22 +100,23 @@ fn tone(d: *KiranSoundData, from, to, hz: f64): f64 {
     return 2.0 * f64_sqrt(c * c + s * s) / f64_from(to - from);
 }
 
-# What kiran does otherwise.
-fn test_own() {
-    test_group("as kiran has it");
+# What one hears.
+fn test_heard() {
+    test_group("how they are heard");
     var even = 1;
     var smooth = 1;
     for (var species = 0; species < PRANI_SP_COUNT; species += 1) {
-        var al = _kiran_heap_open();
-        var known = species_bout_template(species);
         var d: KiranSoundData;
-        var c: *KiranCall = begin(&d, species, CallBout_vocalization(known), PRANI_INTENT_ALARM, 0.6, 48000.0, 1);
+        # What each is known for, as it is when nothing is the matter.
+        var known = CallBout_vocalization(species_bout_template(species));
+        var p, n = _kiran_doc_word(_KIRAN_CALLS, known);
+        var text = Str { p, n };
+        var c: *KiranCall = begin(&d, species, &text, 0.0, 0.0, 48000);
         while (_kiran_call_step(c, &d, 0) == 1) { }
-        # Where it is at its loudest: 0.3 for the voice, up to 0.5 with what goes with it, and that 1.5 times 0.9 as
-        # loud, as an alarm.
+        # Where it is at its loudest.
         var l: f64 = 0.0;
-        for (var i = 0; i < 6; i += 1) { l = f64_max(l, loud(&d, c.total * i / 6, c.total * (i + 1) / 6) / 1.35); }
-        if ((l > 0.15 && l < 0.6) == false) {
+        for (var i = 0; i < 6; i += 1) { l = f64_max(l, loud(&d, c.total * i / 6, c.total * (i + 1) / 6)); }
+        if ((l > 0.04 && l < 0.2) == false) {
             fmt_int(species);
             print(" is as loud as ", 15);
             fmt_float(l, 3);
@@ -134,73 +135,66 @@ fn test_own() {
             println(" clicks");
             smooth = 0;
         }
-        _kiran_heap_close(al);
-        _kiran_heap_free(al);
+        over(&d, c);
     }
-    assert(even == 1, "all are equally loud");
+    assert(even == 1, "all are about as loud as somebody who speaks");
     assert(smooth == 1, "and nothing clicks where two pieces meet");
-    # A dog that threatens growls at 210 hertz, so that 20 ms aren't a whole number of its periods. prani makes the
-    # same 20 ms again and again.
-    var alike: f64[2];
-    for (var own = 0; own < 2; own += 1) {
-        var al = _kiran_heap_open();
-        var d: KiranSoundData;
-        var c: *KiranCall = begin(&d, PRANI_SP_DOG, PRANI_VOC_GROWL, PRANI_INTENT_THREAT, 1.0, 48000.0, own);
-        while (_kiran_call_step(c, &d, 0) == 1) { }
-        var both: f64 = 0.0;
-        for (var i = 14400; i < 33600; i += 1) { both = both + f32_to(d.samples[i]) * f32_to(d.samples[i + 960]); }
-        alike[own] = both / 19200.0 / (loud(&d, 14400, 33600) * loud(&d, 14400, 33600));
-        _kiran_heap_close(al);
-        _kiran_heap_free(al);
+    # A tired dog that threatens growls at the same height all the time, below 200 hertz. So after as many pieces as
+    # leave it in the middle of a period it goes the other way: unless each piece is the same again, as it was up to
+    # prani 2.4.0.
+    var d: KiranSoundData;
+    var c: *KiranCall = begin(&d, PRANI_SP_DOG, str_from("growl"), 0.0, 1.0, 48000);
+    while (_kiran_call_step(c, &d, 0) == 1) { }
+    var f0: f64 = SynthStream_f0(c.stream);
+    var after = 0;
+    var off: f64 = 1.0;
+    for (var m = 1; m <= 12; m += 1) {
+        var turns: f64 = f0 * f64_from(m * c.size) / 48000.0;
+        turns = f64_abs(turns - f64_floor(turns) - 0.5);
+        if (turns < off) {
+            off = turns;
+            after = m * c.size;
+        }
     }
-    if ((alike[0] > 0.95 && alike[1] < 0.6) == false) {
-        fmt_float(alike[0], 3);
-        print(" and ", 5);
-        fmt_float(alike[1], 3);
+    var both: f64 = 0.0;
+    var to = c.total * 7 / 10;
+    for (var i = 9600; i < to; i += 1) { both = both + f32_to(d.samples[i]) * f32_to(d.samples[i + after]); }
+    var alike: f64 = both / f64_from(to - 9600) / (loud(&d, 9600, to) * loud(&d, 9600, to));
+    if ((alike < 0.3 && off < 0.1) == false) {
+        fmt_float(alike, 3);
+        print(" alike after ", 13);
+        fmt_int(after);
+        print(" at ", 4);
+        fmt_float(f0, 1);
         println("");
     }
-    assert(alike[0] > 0.95 && alike[1] < 0.6, "and it isn't the same 20 ms again and again");
-    # When the mouth moves, what rings in it rings on: of eight filters two numbers each, and four more.
-    var al2 = _kiran_heap_open();
-    var howls: KiranSoundData;
-    var howl: *KiranCall = begin(&howls, PRANI_SP_WOLF, PRANI_VOC_HOWL, PRANI_INTENT_IDLE, 1.0, 48000.0, 1);
-    while (howl.given < 24000) { var more = _kiran_call_step(howl, &howls, 0); }
-    var filter = SvVocalTract_filter(CreatureTract_tract(howl.tract));
-    var bank = SvFormantFilter_bank(filter);
-    var before: i64[20];
-    var after: i64[20];
-    for (var k = 0; k < 2; k += 1) {
-        var to: *i64 = &before;
-        if (k == 1) {
-            to = &after;
-            vec_set(howl.forms, 0, 700.0);
-            var bad = _kiran_call_mouth(howl, 1.0);
-        }
-        for (var i = 0; i < 8; i += 1) {
-            to[2 * i] = load64(svara_formant_bank_slot(bank, i) + SV_FSLOT_Y1);
-            to[2 * i + 1] = load64(svara_formant_bank_slot(bank, i) + SV_FSLOT_Y2);
-        }
-        to[16] = SvFormantBank_xin1(bank);
-        to[17] = SvFormantBank_xin2(bank);
-        to[18] = SvDcBlocker_x_prev(SvFormantFilter_dc(filter));
-        to[19] = SvDcBlocker_y_prev(SvFormantFilter_dc(filter));
-    }
-    var some = 0;
-    for (var i = 0; i < 20; i += 1) { some = some + (before[i] != 0); }
-    assert(some > 12 && memeq(&before, &after, 160) == 1, "what rings in the mouth rings on");
-    _kiran_heap_close(al2);
-    _kiran_heap_free(al2);
+    assert(alike < 0.3 && off < 0.1, "and no piece is the one before again");
+    over(&d, c);
     # A bird has two tones, the second 1.498 times as high as the first.
-    var al = _kiran_heap_open();
-    var bird: KiranSoundData;
-    var chirp: *KiranCall = begin(&bird, PRANI_SP_SONGBIRD, PRANI_VOC_CHIRP, PRANI_INTENT_IDLE, 0.4, 48000.0, 1);
-    while (_kiran_call_step(chirp, &bird, 0) == 1) { }
-    var one: f64 = tone(&bird, 4800, 14400, chirp.f0);
-    var two: f64 = tone(&bird, 4800, 14400, chirp.f0 * 1.498);
-    var none: f64 = tone(&bird, 4800, 14400, chirp.f0 * 1.25);
-    assert(chirp.f0 > 2000.0 && one > 20.0 * none && two > 0.1 * one && one > two, "a bird has two tones");
-    _kiran_heap_close(al);
-    _kiran_heap_free(al);
+    c = begin(&d, PRANI_SP_SONGBIRD, str_from("chirp"), 0.0, 0.0, 48000);
+    while (_kiran_call_step(c, &d, 0) == 1) { }
+    f0 = SynthStream_f0(c.stream);
+    to = c.total * 3 / 4;
+    var from = c.total / 4;
+    var one: f64 = 0.0;
+    var two: f64 = 0.0;
+    var none: f64 = 0.0;
+    # It goes up and down as it chirps, so these are the most of any 5 ms.
+    for (var i = from; i + 240 < to; i += 240) {
+        one = f64_max(one, tone(&d, i, i + 240, f0));
+        two = f64_max(two, tone(&d, i, i + 240, f0 * 1.498));
+        none = f64_max(none, tone(&d, i, i + 240, f0 * 0.5));
+    }
+    if ((one > two && two > 0.1 * one && one > 10.0 * none) == false) {
+        fmt_float(one, 5);
+        print(" ", 1);
+        fmt_float(two, 5);
+        print(" ", 1);
+        fmt_float(none, 5);
+        println("");
+    }
+    assert(f0 > 2000.0 && one > 10.0 * none && two > 0.1 * one && one > two, "a bird has two tones");
+    over(&d, c);
 }
 
 # What a word asks for.
@@ -319,11 +313,14 @@ fn test_memory() {
     d.samples = _kiran_floats_of(alloc(4 * frames[0]));
     memset(d.samples, 0, 4 * frames[0]);
     d.mask = -1;
+    var taken = alloc_used();
     while (c.given < 24000) { right = right & _kiran_call_step(c, &d, 24000); }
     var some = 0;
     for (var i = 0; i < 24000; i += 1) { some = some | (d.samples[i] != 0.0); }
     right = right & _kiran_call_step(c, &d, 24000);
     assert(right == 1 && some == 0 && d.samples[24100] != 0.0, "what nobody hears isn't made");
+    while (_kiran_call_step(c, &d, 24000) == 1) { }
+    assert(alloc_used() == taken && c.given == frames[0], "and what is made takes no more memory");
     _kiran_call_drop(c);
 }
 
@@ -332,7 +329,7 @@ fn main(): i64 {
     alloc_init();
     err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
     test_whole();
-    test_own();
+    test_heard();
     test_words();
     test_voices();
     test_memory();

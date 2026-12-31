@@ -73,9 +73,8 @@ fn kiran_nav_agent_set_path(a: *KiranNavAgent, points: *HVec2f, n, err: *KiranEr
     var path: RaastaBuf;
     raasta_buf_init(&path, 0);
     if (n > 0) {
-        # UPSTREAM(L32) — raasta gives its lists out as RaastaBufs, but has no public call that puts something into
-        # one.
-        if (_raasta_buf_append(&path, points, n, sizeof(HVec2f)) != RAASTA_ERR_NONE) { return _kiran_fail_memory(err); }
+        var bad = raasta_buf_append(&path, points, n, sizeof(HVec2f), 0);
+        if (bad != RAASTA_ERR_NONE) { return _kiran_fail_memory(err); }
     }
     _kiran_nav_take(a, &path);
     return Ok(0);

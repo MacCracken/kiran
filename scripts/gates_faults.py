@@ -7,7 +7,7 @@
 The project itself is only read. The copies are in build/gate-faults, which this deletes. Each part first has to pass with nothing
 planted: one that always fails would refuse every fault. In the copies the oracle works through fewer cases, and wine keeps the
 folder that gates.sh made for it. JOBS copies at a time, 4 otherwise."""
-import concurrent.futures, glob, os, shutil, subprocess, sys
+import concurrent.futures, glob, os, re, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPIES = os.path.join(ROOT, "build", "gate-faults")
@@ -100,7 +100,7 @@ FAULTS = [
     ("dist", "two machines that don't hear each other's losses", [(f, "        if (one.tries > 0 && again == 0 && _kiran_peer_lost(p, one.packet, one.sent, one.tries, now) == 0) { continue; }\n", "        if (one.tries > 0) { continue; }\n") for f in ("src/net_line.cyr", "dist/kiran-net.cyr")], "consumer_net.cyr goes wrong"),
     ("dist", "a bundle that is not current", [("src/error.cyr", "# Fails because an allocation was refused.", "# Fails since an allocation was refused.")], "dist/ is not current"),
     ("dist", "a bundle that says something else", [(f, '"there is no such entity: "', '"no such entity: "') for f in ("src/error.cyr", "dist/kiran.cyr")], "goes wrong"),
-    ("dist", "physics that stands still", [(f, "    p.world.step();\n", "") for f in ("src/physics.cyr", "dist/kiran-physics.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics.cyr goes wrong"),
+    ("dist", "physics that stands still", [(f, "    if (p.world.step() != IM_ERR_NONE) {\n", "    if (1 == 2) {\n") for f in ("src/physics.cyr", "dist/kiran-physics.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics.cyr goes wrong"),
     ("dist", "a body in 3D that is never turned", [(f, "    s.rotation = _kiran_quat_unit(place.rotation);\n", "") for f in ("src/motion_3d.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics_3d.cyr goes wrong"),
     ("dist", "water that lifts nothing", [(f, "var lift: f64 = density * pull * volume", "var lift: f64 = 0.0 * density * pull * volume") for f in ("src/fluid_bodies.cyr", "dist/kiran-fluid-bodies.cyr")], "consumer_fluids.cyr goes wrong"),
     ("dist", "bodies that nobody lets walk", [(f, "    t, v = physics.world.set_body_state(b.body, s);\n", "") for f in ("src/walk_bodies.cyr", "dist/kiran-navigation-bodies.cyr")], "consumer_navigation.cyr goes wrong"),
@@ -130,6 +130,8 @@ FAULTS = [
     ("truth", "a sound that jumps from one ear to the other", [("src/mix.cyr", "        if (y.h > 0.0) {\n            _kiran_wide_mul(&y, &y, &length);\n", "        if (y.h > 1.0) {\n            _kiran_wide_mul(&y, &y, &length);\n")], "past its limit"),
     ("truth", "a room whose walls are taken for the box around them", [("src/acoustics.cyr", "    if (r.whole == 0) { _kiran_wide_set(&volume, _kiran_room_around(r)); }\n", "    _kiran_wide_set(&volume, _kiran_room_around(r));\n")], "past its limit"),
     ("truth", "a place that is reached a hair too early", [("src/nav.cyr", "    if (far - hair > most) { return 0; }", "    if (far * 0.999999 > most) { return 0; }"), ("src/nav.cyr", "    return _kiran_sum_products_sign(&s) <= 0;", "    return 1;")], "past its limit"),
+    ("dist", "a tree that never grows", [(f, "    _kiran_plant_grow(p, &c, light);\n", "") for f in ("src/plants.cyr", "dist/kiran-plants.cyr")], "consumer_biology.cyr goes wrong"),
+    ("truth", "legs that tire a hair too fast", [("src/runners.cyr", "            _kiran_wide_over(&by, 603.0, 100.0);\n", "            _kiran_wide_over(&by, 603.0000000001, 100.0);\n")], "past its limit"),
     ("truth", "hunger that grows a hair too fast", [("src/creatures.cyr", "_kiran_wide_product_of(&all, 3600.0,", "_kiran_wide_product_of(&all, 3599.999,")], "past its limit"),
     ("truth", "a feeling that goes by what is gone of it", [("src/behavior.cyr", "ganita_f64_pow_cr(2.0, -(dt / p.half_life))", "1.0 - (1.0 - ganita_f64_pow_cr(2.0, -(dt / p.half_life)))")], "past its limit"),
     ("truth", "a figure that is a hair too far on its way", [("src/figures.cyr", "    _kiran_sum_products_add(&s, b, part);\n", "    _kiran_sum_products_add(&s, b, f32_from(f32_to(part) * 1.0000003));\n")], "past its limit"),
@@ -192,10 +194,20 @@ def edit(where, file, old, new):
         f.write(text.replace(old, new, 1))
 
 
+def answers_of(files):
+    """The first of the answering programs that has one of these files in it; what is in the core is in all of them."""
+    programs = sorted(glob.glob(os.path.join(ROOT, "tests", "answers*.cyr")), key=len)
+    for f in files:
+        for p in programs:
+            if p.endswith(f) or f'include "{f}"\n' in open(p).read():
+                return os.path.basename(p)[:-4]
+    return "answers"
+
+
 def plant(job):
     k, (parts, what, edits, says) = job
     where = os.path.join(COPIES, str(k))
-    shutil.copytree(ROOT, where, ignore=lambda d, names: [n for n in names if n in (".git", "build", "__pycache__") or os.path.join(d, n) == os.path.join(ROOT, "rust-old")])
+    shutil.copytree(ROOT, where, ignore=lambda d, names: [n for n in names if n in (".git", "build", "__pycache__") or ".cyrtmp." in n or os.path.join(d, n) == os.path.join(ROOT, "rust-old")])
     os.symlink(os.path.join(ROOT, "rust-old"), os.path.join(where, "rust-old"))
     os.makedirs(os.path.join(where, "build"))
     second = os.path.join(ROOT, "build", "second")
@@ -207,6 +219,15 @@ def plant(job):
     env.setdefault("MABDA", os.path.join(os.path.dirname(ROOT), "mabda"))
     if os.path.isfile(os.path.join(ROOT, "build", "gates", "wine", "system.reg")):
         env["WINEPREFIX"] = os.path.join(ROOT, "build", "gates", "wine")
+    if parts.split()[0] == "truth" and says:
+        env["TRUTH"] = answers_of(e[0] for e in edits)
+    if parts.split()[0] in ("elf", "bounds", "aarch64", "pe") and says:
+        # The suite that is to object by what it says, and what else is planted; "=== same on" is about scaffold's.
+        named = re.match(r"(?:warnings in )?(\S+) on ", says)
+        env["SUITES"] = "scaffold silent " + (named.group(1) if named else "")
+    if parts == "dist" and says and "not current" not in says:
+        named = re.match(r"(consumer\w*)\.cyr", says)
+        env["CONSUMER"] = named.group(1) if named else "consumer"
     r = subprocess.run(["bash", "scripts/gates.sh", *parts.split()], cwd=where, env=env, capture_output=True, text=True)
     out = r.stdout + r.stderr
     shutil.rmtree(where)

@@ -387,19 +387,21 @@ fn test_memory() {
         n = n + 1;
     }
     assert(right == 1 && n > 2 && t == Ok && kiran_physics_count(physics) == 2, "a body");
-    # A hull, up to where impetus begins: it can't do without memory there.
+    # A hull, whose points impetus keeps.
     right = kiran_collider_hull(&c, points, 3);
     var handle = kiran_physics_body(physics, who(1));
-    for (var k = 0; k < 5; k += 1) {
-        # The third time all is there but the second of the two that make sure of the room, and then the hull's own.
-        fl_fail_after(k - (k > 2));
+    n = 0;
+    t = Err;
+    while (t == Err && n < 100) {
+        fl_fail_after(n);
         var u, v = kiran_physics_register(physics, who(800), &b, &at, &c, err);
+        t = u;
         fl_fail_after(-1);
-        right = right & (u == Err) & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_physics_count(physics) == 2);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY) & (kiran_physics_count(physics) == 2); }
+        n = n + 1;
     }
-    var u, v = kiran_physics_register(physics, who(800), &b, &at, &c, err);
-    assert(right == 1 && u == Ok && kiran_physics_count(physics) == 3 && kiran_physics_body(physics, who(1)) == handle,
-      "a hull");
+    assert(right == 1 && n > 3 && t == Ok && kiran_physics_count(physics) == 3
+      && kiran_physics_body(physics, who(1)) == handle, "a hull");
     kiran_collider_drop(&c);
     kiran_physics_drop(physics);
     assert(fl_live_count() == before, "and all of it comes back");

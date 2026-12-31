@@ -77,6 +77,26 @@ fn test_relay() {
     assert(got > 0, "who listens gets it");
     assert_streq(load64(got + 32), "{\"tick\":1}", "with what was said");
     relay_msg_release(got);
+    relay_msg_release(chan_try_recv(ears));
+    chan_close(ears);
+    chan_free(ears);
+    # One for each world, and all of it comes back.
+    kiran_net_state_drop(n());
+    var name: Str = str_from("server-1");
+    var before = fl_live_count();
+    var taken = alloc_used();
+    var right = 1;
+    for (var i = 0; i < 100; i += 1) {
+        right = right & kiran_net_server(n(), name);
+        ears = relay_subscribe(kiran_net_relay(n()));
+        right = right & (kiran_net_broadcast_via_relay(n(), "game.state", "") == 1);
+        relay_msg_release(chan_try_recv(ears));
+        chan_close(ears);
+        chan_free(ears);
+        kiran_net_state_drop(n());
+    }
+    assert_eq(right, 1, "a hundred of them");
+    assert_eq(fl_live_count() - before + alloc_used() - taken, 0, "leave nothing behind");
     return 0;
 }
 

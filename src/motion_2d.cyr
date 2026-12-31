@@ -100,21 +100,8 @@ fn _kiran_motion_take(m: *f64, s: *ImBodyState, place: *KiranBodyPlace, speed: *
     return 0;
 }
 
-# ── for outlines ────────────────────
+# ── for blows ────────────────────
 
-# impetus's record of a collider.
-#inline
-fn _kiran_im_collider(at): *ImCollider2d { return at; }
-# How far it goes from its middle to the sides, up and to the front, on a body that isn't turned: three numbers. In 2D
-# nothing says how deep it is, so that is the larger one of the two. Returns whether it is a ball.
-fn _kiran_im_extents(at, out: *f64): i64 {
-    var box: ImAabb2d = _kiran_im_collider(at).world_aabb(ImVec2_new(0.0, 0.0), 0.0);
-    out[0] = (box.max.x - box.min.x) * 0.5;
-    out[1] = (box.max.y - box.min.y) * 0.5;
-    out[2] = out[0];
-    if (out[1] > out[0]) { out[2] = out[1]; }
-    return _kiran_im_collider(at).shape.kind == IM_SHAPE_BALL;
-}
 # Nine numbers of a body: where its middle is, how fast it goes, and how fast it turns around the three axes.
 fn _kiran_im_moves(s: *ImBodyState, out: *f64): i64 {
     out[0] = s.position.x;
@@ -166,25 +153,17 @@ fn _kiran_im_contact(p: *KiranPhysics, a, b, middle: *f64, out: *f64): i64 {
     }
     return 0;
 }
-# How heavy impetus has a body, in kg, or 0 for one that nothing moves.
-fn _kiran_im_mass(p: *KiranPhysics, body): f64 {
-    var b: *ImRigidBody2d = p.world.backend._body(body);
-    if (b == 0) { return 0.0; }
-    if (b.is_dynamic() == 0) { return 0.0; }
-    return b.mass;
-}
-
-# Where the collider `c`, impetus's record of which is at `at`, is on a body in the state s with the motion m: into
+# Where the collider `c`, which impetus has at the offset `o`, is on a body in the state s with the motion m: into
 # `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.
-fn _kiran_motion_beside(out: *KiranBodyPlace, s: *ImBodyState, at, m: *f64, place: *KiranBodyPlace,
+fn _kiran_motion_beside(out: *KiranBodyPlace, s: *ImBodyState, o: ImVec3, m: *f64, place: *KiranBodyPlace,
   c: *KiranCollider): i64 {
     var z: f64 = m[2];
     if (place != 0) { z = place.position[2]; }
     out.position[2] = z + c.desc.offset.z * c.size[2];
     out.rotation = s.rotation;
     # The offset is seen from the body, so it turns with it.
-    var x: f64 = _kiran_im_collider(at).offset.x;
-    var y: f64 = _kiran_im_collider(at).offset.y;
+    var x: f64 = o.x;
+    var y: f64 = o.y;
     var sin: KiranWide;
     var cos: KiranWide;
     _kiran_wide_sincos(&sin, &cos, s.rotation);
@@ -233,14 +212,6 @@ fn _kiran_motion_axes(s: *ImBodyState, axes: *f64): i64 {
 fn _kiran_motion_speed(s: *ImBodyState, x: f64, y: f64, z: f64, out: *f64): i64 {
     out[0] = s.linear_velocity.x - s.angular_velocity * y;
     out[1] = s.linear_velocity.y + s.angular_velocity * x;
-    out[2] = 0.0;
-    return 0;
-}
-
-# Where a collider sits on its body, by impetus's record of it at `at`.
-fn _kiran_im_offset(at, out: *f64): i64 {
-    out[0] = _kiran_im_collider(at).offset.x;
-    out[1] = _kiran_im_collider(at).offset.y;
     out[2] = 0.0;
     return 0;
 }

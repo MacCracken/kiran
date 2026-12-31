@@ -93,14 +93,13 @@ fn kiran_physics_init(p: *KiranPhysics, config: *ImWorldConfig, err: *KiranError
     memset(p, 0, sizeof(KiranPhysics));
     p.round = 1;
     var t, v = ImPhysicsWorld_try_new(c, kiran_physics_world(p));
+    if (t == Err && v == IM_ERR_PHYSICS) { return _kiran_fail_memory(err); }
     if (t == Err) {
         return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "impetus can't work with these settings for a world");
     }
     p.ended = vec_with_capacity_a(fl_allocator(), 0);
     p.along = vec_with_capacity_a(fl_allocator(), 0);
-    # impetus doesn't say when there was no memory for these.
-    var right = p.ended != 0 && p.along != 0 && p.world.backend.bodies != 0 && p.world.backend.colliders != 0
-    && p.world.backend.joints != 0;
+    var right = p.ended != 0 && p.along != 0;
     right = right && _kiran_store_init(_kiran_physics_bodies(p), "bodies", sizeof(KiranPhysicsBody), 0, _KIRAN_PAGE) == 1;
     right = right && _kiran_store_init(_kiran_physics_by_body(p), "by_body", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
     right = right
@@ -307,28 +306,6 @@ fn _kiran_physics_right(body: *KiranBody, place: *KiranBodyPlace, c: *KiranColli
     && _kiran_f64s_finite(_kiran_f64s(c.desc.shape.points), 3 * c.desc.shape.point_count) == 1;
 }
 
-# impetus's own record of a collider, or 0.
-# UPSTREAM(L27) — impetus has no call that reads a collider back.
-#must_use
-fn _kiran_physics_collider(p: *KiranPhysics, collider): i64 { return p.world.backend._colliders().get(collider); }
-
-# Makes sure that there is room for a collider of so many points on the new body `handle`. Returns 1, or 0 without
-# memory.
-# UPSTREAM(L28) — without memory impetus crashes over a hull, or takes it without its points, or keeps a collider that
-# its body doesn't know of. So all that it is going to need is asked for before it begins.
-#must_use
-fn _kiran_physics_room(p: *KiranPhysics, handle, points): i64 {
-    var list: *ImWordList = p.world.backend._list(handle & 0xFFFFFFFF);
-    if (list == 0) { return 0; }
-    if (list.reserve(1) == 0) { return 0; }
-    if (points == 0) { return 1; }
-    var a = fl_alloc(24 * points);
-    var b = fl_alloc(16 * points);
-    fl_free(a);
-    fl_free(b);
-    return a != 0 && b != 0;
-}
-
 # Gives an entity a body, in place of the one that it may have. It is at rest there. With the first step it takes over
 # what the entity's KiranBodyPlace and KiranVelocity say, if it has them; one that is added later is filled in by the
 # step after that, and counts from then on. What the entity's KiranBody and KiranCollider say isn't looked at any more.
@@ -364,7 +341,6 @@ fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *Ki
     d.gravity_scale = body.gravity_scale;
     var handle = p.world.add_body(d);
     var right = handle != -1;
-    if (right) { right = _kiran_physics_room(p, handle, c.desc.shape.point_count) == 1; }
     var collider = -1;
     if (right) {
         var shape: ImColliderDesc;
@@ -372,7 +348,6 @@ fn kiran_physics_register(p: *KiranPhysics, entity, body: *KiranBody, place: *Ki
         var t, h = p.world.add_collider(handle, shape);
         right = t == Ok;
         collider = h;
-        if (right) { right = _kiran_im_collider(_kiran_physics_collider(p, h)).shape.point_count == shape.shape.point_count; }
     }
     fl_free(points);
     var owned = 0;
@@ -582,8 +557,8 @@ fn _kiran_physics_call(w: *KiranWorld, p: *KiranPhysics, side, err: *KiranError)
 # goes on. Afterwards the two say what has become of each body, and the world's KiranEvents, if there are any, get a
 # KiranCollision for each two that have met or parted.
 #
-# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory: before the step, and then nothing has
-# changed, or after it, and then not all is told that has happened.
+# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory: before the step or in it, and then no
+# time has passed, or after it, and then not all is told that has happened.
 # rust src/physics.rs: physics_step
 fn kiran_physics_step(w: *KiranWorld, err: *KiranError): Result {
     var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
@@ -608,7 +583,10 @@ fn kiran_physics_step(w: *KiranWorld, err: *KiranError): Result {
         if (b.changed != 0) { _kiran_physics_hand_over(p, w, b); }
     }
     var first, code = _kiran_physics_call(w, p, 0, err);
-    p.world.step();
+    if (p.world.step() != IM_ERR_NONE) {
+        if (first == Err) { return Err(code); }
+        return _kiran_fail_memory(err);
+    }
     for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
         _kiran_physics_take(p, w, _kiran_physics_body(_kiran_store_get(all, i)));
     }

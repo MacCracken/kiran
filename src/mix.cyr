@@ -91,19 +91,11 @@ fn _kiran_voice_place(v: *KiranVoice): *KiranSum64 {
 # UPSTREAM(L33) — dhvani, garjan, ghurni and shravan only know alloc(), which never gives anything back. Of such
 # memory the stdlib keeps 96 bytes each time, for good. And once a game has started a thread it doesn't lead alloc()
 # elsewhere any more; then all that they take is lost.
-fn _kiran_heap_open(): i64 { return _kiran_heap_open_for(65536); }
-# The same with room for so many bytes at once, for libraries that don't look whether they have got some.
-fn _kiran_heap_open_for(bytes): i64 {
-    var al = arena_allocator_growable(bytes);
+fn _kiran_heap_open(): i64 {
+    var al = arena_allocator_growable(65536);
     if (al == 0) { return 0; }
     if (alloc_push(al) == 0) { return al; }
     arena_free(allocator_state(al));
-    return 0;
-}
-# Goes on with memory that was closed. Returns it, or 0 when that can't be, as after _kiran_heap_open.
-fn _kiran_heap_again(al): i64 {
-    if (al == 0) { return 0; }
-    if (alloc_push(al) == 0) { return al; }
     return 0;
 }
 # Ends that.

@@ -1,10 +1,5 @@
-# calls.cyr — lets an animal call: prani makes the sound, 20 ms of it at a time and only when it is about to be heard.
+# calls.cyr — lets an animal call: prani makes the sound, 5 ms of it at a time and only when it is about to be heard.
 # A howl of three seconds takes some 25 ms, and a frame of a game has 16 for everything.
-#
-# UPSTREAM(L43) — some of it is kiran's, from prani's parts. prani lets the throat begin anew for each 20 ms, which is
-# heard as a buzz of 50 hertz, and louder than the voice where the mouth moves. And it makes a dog 30 dB quieter than
-# a lion, a purr quieter still, and the tone that goes with a roar 25 dB louder than the roar. Here the throat goes on
-# from one piece to the next, and all voices are equally loud.
 
 # ── what an animal does ────────────────────
 
@@ -166,30 +161,12 @@ fn _kiran_call_chance(a, b): f64 {
 
 # ── a call ────────────────────
 
-# A call that is being made, all `total` frames of it, of which `given` are finished, in pieces of `size`, each made
-# in `piece`. `tract` and `options` are prani's, `heights` how high it is as it goes on, and `shapes` how its mouth
-# opens and closes, or 0; `blend`, `forms` and `widths` are what that is worked out in. `first` are the frames that
-# are made at once because they go through the nose, and it swells for `swells` frames, and fades for the last
-# `fades`. The voice is made `voice` times as loud as it comes out of the throat before anything is added to it. It is
-# `own` when it isn't to be just as prani has it; then the source of the sound `runs` once there was a piece, and
-# `turns` is how far the two tones of a bird have got.
-struct KiranCall {
-    over; text: Str; arena; species; call; rate: f64; f0: f64; voice: f64; loud: f64; tilt: f64; urgent: f64;
-    breath: f64; noise: f64; purrs; purr: f64; bird; tract; options; heights; shapes; blend; forms; widths; f1: f64;
-    piece; size; total; given; first; swells; fades; chaos; fire; last: i64[1]; own; runs; turns: f64[2];
-}
+# A call that is being made, all `total` frames of it, of which `given` are finished, by prani's `stream`, in pieces of
+# `size`, each made in `piece`; and how loud it is on top of that.
+struct KiranCall { over; text: Str; arena; stream; piece; size; total; given; loud: f64; }
 # An address as one.
 #inline
 fn _kiran_call(p): *KiranCall { return p; }
-
-# A list of n f64s that are all x, from alloc(), or a number below 0.
-#must_use
-fn _kiran_call_list(n, x: f64): i64 {
-    var v = prani_vec_with_capacity(n);
-    if (v < 0) { return v; }
-    for (var i = 0; i < n; i += 1) { if (prani_vec_push(v, x) < 0) { return PRANI_ERR_ALLOC; } }
-    return v;
-}
 
 # Begins the call that `text` asks of an animal, which is number k of _KIRAN_VOICE_SPECIES. The rest is as in
 # _kiran_call_voice and _kiran_speech_begin.
@@ -211,11 +188,10 @@ fn _kiran_call_begin(k, text: Str, arousal: f32, fatigue: f32, who, nth, rate, f
     var loud: f64[1];
     var bad = PRANI_ERR_INVALID_VOCALIZATION;
     if (_kiran_call_find(_kiran_call_species(k), c.text, &call, &about, &seconds) == 1) {
-        var v = _kiran_call_voice(k, arousal, fatigue, who, nth, &loud);
-        bad = v;
-        if (prani_is_err(v) == 0) {
-            bad = _kiran_call_plan(c, v, call[0], about[0], f64_from(rate), seconds[0], 1);
-            c.loud = c.loud * loud[0] * _KIRAN_CALL_LOUD;
+        bad = _kiran_call_voice(k, arousal, fatigue, who, nth, &loud);
+        if (prani_is_err(bad) == 0) {
+            bad = _kiran_call_plan(c, bad, call[0], about[0], f64_from(rate), seconds[0]);
+            c.loud = loud[0] * _KIRAN_CALL_LOUD;
         }
     }
     _kiran_heap_close(c.arena);
@@ -229,378 +205,37 @@ fn _kiran_call_begin(k, text: Str, arousal: f32, fatigue: f32, who, nth, rate, f
 
 # How loud a call is as a whole: with this one that is neither calm nor agitated is about as loud as somebody who
 # speaks.
-const _KIRAN_CALL_LOUD = 0.3;
+const _KIRAN_CALL_LOUD = 1.2;
 
-# Makes the plan for a call of voice `v`. This and _kiran_call_step are crvoice_vocalize_with_intent, which makes a
-# whole call at a time: to the last bit, unless it is to be kiran's `own`. Returns a number below 0 for a call that
-# this species doesn't have, or without memory.
-fn _kiran_call_plan(c: *KiranCall, v, call, about, rate: f64, seconds: f64, own): i64 {
-    var species = CreatureVoice_species(v);
-    if (species_supports_vocalization(species, call) == 0) { return PRANI_ERR_INVALID_VOCALIZATION; }
-    var how = prani_intent_modifiers(about);
-    if (prani_is_err(how) == 1) { return how; }
-    var params = crvoice_clone_params(CreatureVoice_params(v));
-    if (prani_is_err(params) == 1) { return params; }
-    var effort: f64 = CreatureVoice_vocal_effort(v);
-    var f0: f64 = crvoice_effective_f0(v);
-    var higher: f64 = IntentModifiers_pitch_scale(how);
-    var longer: f64 = IntentModifiers_duration_scale(how);
-    var louder: f64 = IntentModifiers_amplitude_scale(how);
-    var frames: f64 = seconds * longer * rate;
-    if (prani_buffer_count_ok(frames) == 0) { return PRANI_ERR_INVALID_VOCALIZATION; }
-    c.species = species;
-    c.call = call;
-    c.rate = rate;
-    c.f0 = f0 * higher;
-    c.voice = 1.0;
-    c.total = f64_to(frames);
-    c.urgent = _kiran_f64_of(IntentModifiers_urgency(how));
-    c.loud = louder * (0.3 + effort * 1.2);
-    c.breath = _kiran_f64_of(SpeciesParams_breathiness(params));
-    c.noise = _kiran_f64_of(crtract_noise_scale(rate));
-    c.own = own;
-    c.size = f64_to(rate * 0.02);
-    if (own == 1) { c.size = f64_to(rate * 0.005); }       # so that it goes up and down in smaller steps
-    if (c.size < 1) { c.size = 1; }
-    c.purrs = call == PRANI_VOC_PURR && species == PRANI_SP_CAT;
-    c.bird = SpeciesParams_apparatus(params) == PRANI_APP_SYRINGEAL;
-    if (c.purrs == 1) {
-        var size: f64 = CreatureVoice_size_scale(v);
-        c.purr = _kiran_f64_of(f64_clamp(27.0 / size, 20.0, 35.0));
-    } else {
-        var breath: f64 = c.breath + f64_abs(effort - 0.5) * 0.3;
-        SpeciesParams_set_breathiness(params, f64_clamp(breath, 0.0, 1.0));
-        var tilt: f64 = SpeciesParams_spectral_tilt(params);
-        var of: f64 = crvoice_vocalization_spectral_offset(call);
-        c.tilt = tilt + of + (effort - 0.5) * 6.0;
-        if (_kiran_call_audible(c) == 0) { return PRANI_ERR_INVALID_TRACT; }
-    }
-    c.tract = crtract_new(params, rate);
-    c.options = crtract_options_default();
-    c.heights = crvoice_pitch_contour(call, c.f0);
-    c.shapes = crvoice_formant_transition_contour(call, species);
-    c.blend = prani_alloc(sizeof(FormantBlend));
-    c.forms = _kiran_call_list(3, 0.0);
-    c.widths = _kiran_call_list(3, 0.0);
-    c.piece = _kiran_call_list(c.size, 0.0);
-    c.chaos = prani_rng_new(species_params_resonance_seed(params) + 0xCA05);
-    c.fire = prani_rng_new(species_params_resonance_seed(params) + 0xF12E);
-    if (prani_is_err(c.tract) == 1) { return c.tract; }
-    if (c.options < 0 || c.heights < 0 || c.shapes < 0 || c.blend < 0 || c.forms < 0 || c.widths < 0 || c.piece < 0) {
-        return PRANI_ERR_ALLOC;
-    }
-    if (c.chaos < 0 || c.fire < 0) { return PRANI_ERR_ALLOC; }
-    if (c.bird == 1) {
-        c.f1 = _kiran_f64_of(SpeciesParams_formant0(params));
-        vec_set(c.forms, 1, SpeciesParams_formant1(params));
-        vec_set(c.forms, 2, SpeciesParams_formant2(params));
-        vec_set(c.widths, 0, SpeciesParams_bandwidth0(params));
-        vec_set(c.widths, 1, SpeciesParams_bandwidth1(params));
-        vec_set(c.widths, 2, SpeciesParams_bandwidth2(params));
-    }
-    var bad = _kiran_call_swell(c);
-    if (prani_is_err(bad) == 1) { return bad; }
-    if (own == 1) {
-        bad = _kiran_call_even(c);
-        if (bad < 0) { return bad; }
-        c.tract = crtract_new(params, rate);
-        if (prani_is_err(c.tract) == 1) { return c.tract; }
-        c.runs = 0;
-        c.turns[0] = 0.0;
-        c.turns[1] = 0.0;
-    }
-    return _kiran_call_nose(c);
-}
-# Finds for how long a call swells and fades. prani has these shares in a function that shapes a whole call; of one
-# with a thousand frames that are all 1 it leaves those as they are that lie between the two.
-fn _kiran_call_swell(c: *KiranCall): i64 {
-    var one = _kiran_call_list(1000, 1.0);
-    if (one < 0) { return one; }
-    var bad = crvoice_apply_vocalization_envelope(one, c.call, c.rate);
-    if (prani_is_err(bad) == 1) { return bad; }
-    var from = 0;
-    var to = 0;
-    while (from < 1000 && vec_get(one, from) != F64_ONE) { from = from + 1; }
-    while (to < 1000 && vec_get(one, 999 - to) != F64_ONE) { to = to + 1; }
-    c.swells = f64_to(f64_from(c.total) * (f64_from(from) / 1000.0));
-    c.fades = f64_to(f64_from(c.total) * (f64_from(to) / 1000.0));
-    return 0;
-}
-
-# Finds how much louder the voice has to be, from a tenth of a second in the middle of the call, or for insects, whose
-# calls have pauses, from the first one: prani's numbers for
-# what goes with a voice, such as 0.4 for the tone below a roar, are for one that goes up to about 1. Returns 0, or a
-# number below 0.
-fn _kiran_call_even(c: *KiranCall): i64 {
-    var sum: f64 = 0.0;
-    var many = 0;
-    var throat = SpeciesParams_apparatus(CreatureTract_params(c.tract));
-    var start = 0;
-    if (throat == PRANI_APP_LARYNGEAL || throat == PRANI_APP_SYRINGEAL) { start = c.total * 2 / 5 / c.size * c.size; }
-    var x: *f64 = _kiran_f64s(dh_vec_data(c.piece));
-    while (f64_from(many) < c.rate * 0.1 && start < c.total) {
-        var n = _kiran_call_throat(c, start);
-        if (n < 0) { return n; }
-        for (var i = 0; i < n; i += 1) { sum = sum + x[i] * x[i]; }
-        many = many + n;
-        start = start + n;
-    }
-    if (sum > 0.0) { c.voice = 0.3 / f64_sqrt(sum / f64_from(many)); }
-    return 0;
-}
-
-# Whether this rate has room for the tones that a call has besides its own.
-#must_use
-fn _kiran_call_audible(c: *KiranCall): i64 {
-    if (crvoice_species_is_canid(c.species) == 1 && crvoice_voc_is_howl_or_whine(c.call) == 1) {
-        if (crtract_pitch_ok(c.f0 * 1.78, c.rate) == 0) { return 0; }
-    }
-    if (crvoice_species_has_subharmonics(c.species) == 1) { return crtract_pitch_ok(c.f0 * 0.5, c.rate); }
-    return 1;
-}
-# Makes the part of a howl or a meow that goes through the nose, up to a third of a second. Returns 0, or a number
-# below 0.
-fn _kiran_call_nose(c: *KiranCall): i64 {
-    var part: f64 = crvoice_nasal_phase_fraction(c.call, c.species);
-    if ((part >= 0.0) == false || c.purrs == 1) { return 0; }
-    var n = f64_to(f64_from(c.total) * part);
-    if (n == 0) { return 0; }
-    c.first = _kiran_call_list(0, 0.0);
-    if (c.first < 0) { return c.first; }
-    while (vec_len(c.first) < n) {
-        var made = _kiran_call_piece(c, vec_len(c.first));
-        if (made < 0) { return made; }
-        var bad = prani_vec_extend(c.first, c.piece);
-        if (prani_is_err(bad) == 1) { return bad; }
-    }
-    # prani fades this out over a share of all that it is given: of just these frames, that is all of them.
-    var all = vec_len(c.first);
-    var rest = _kiran_call_list(all, 0.0);
-    if (rest < 0) { return rest; }
-    for (var i = n; i < all; i += 1) { vec_set(rest, i, vec_get(c.first, i)); }
-    vec_truncate(c.first, n);
-    var bad = crvoice_apply_nasal_antiformant(c.first, c.rate, 1.0);
-    if (prani_is_err(bad) == 1) { return bad; }
-    for (var i = n; i < all; i += 1) { if (prani_vec_push(c.first, vec_get(rest, i)) < 0) { return PRANI_ERR_ALLOC; } }
-    return 0;
-}
-
-# Makes the piece that begins at frame `start`, into `piece`: what comes out of the throat, and the tones and the
-# noise that some have besides. Returns how many frames, or a number below 0.
-fn _kiran_call_piece(c: *KiranCall, start): i64 {
-    var n = _kiran_call_throat(c, start);
-    if (n < 0) { return n; }
-    var x: *f64 = _kiran_f64s(dh_vec_data(c.piece));
-    for (var i = 0; i < n; i += 1) { x[i] = x[i] * c.voice; }
-    if (c.purrs == 1) { return n; }
-    if (crvoice_species_has_subharmonics(c.species) == 1) { _kiran_call_deep(c, x, start, n); }
-    if (c.species == PRANI_SP_DRAGON) { _kiran_call_fire(c, x, start, n); }
-    if (crvoice_species_is_canid(c.species) == 1 && crvoice_voc_is_howl_or_whine(c.call) == 1) {
-        _kiran_call_second(c, x, start, n);
-    }
-    return n;
-}
-# The same for what comes out of the throat alone.
-fn _kiran_call_throat(c: *KiranCall, start): i64 {
-    var n = c.total - start;
-    if (n > c.size) { n = c.size; }
-    if (c.purrs == 1) {
-        var purr = crtract_synthesize_purr_into(c.tract, n, c.purr, c.piece);
-        if (prani_is_err(purr) == 1) { return purr; }
-        return n;
-    }
-    var all: f64 = f64_from(c.total);
-    var t: f64 = f64_from(start) / all;
-    var f0: f64 = crvoice_pitch_contour_f0_at(c.heights, t);
-    if (c.shapes != 0) {
-        var to = crvoice_formant_transition_at_into(c.shapes, t, c.blend);
-        vec_set(c.forms, 0, FormantBlend_f0(to));
-        vec_set(c.forms, 1, FormantBlend_f1(to));
-        vec_set(c.forms, 2, FormantBlend_f2(to));
-        vec_set(c.widths, 0, FormantBlend_b0(to));
-        vec_set(c.widths, 1, FormantBlend_b1(to));
-        vec_set(c.widths, 2, FormantBlend_b2(to));
-        var bad = _kiran_call_mouth(c, FormantBlend_blend(to));
-        if (prani_is_err(bad) == 1) { return bad; }
-    }
-    if (c.bird == 1) {
-        vec_set(c.forms, 0, c.f1 + (f0 - c.f1) * 0.4);
-        var bad = _kiran_call_mouth(c, 1.0);
-        if (prani_is_err(bad) == 1) { return bad; }
-    }
-    # A voice shakes more as it begins and as it ends.
-    var shakes: f64 = 1.0;
-    if (t < 0.1) { shakes = 1.0 + (1.0 - t / 0.1) * 0.5; } elif (t > 0.85) { shakes = 1.0 + (t - 0.85) / 0.15 * 0.5; }
-    var throat = SpeciesParams_apparatus(CreatureTract_params(c.tract));
-    if (c.own == 1 && (throat == PRANI_APP_LARYNGEAL || throat == PRANI_APP_SYRINGEAL)) {
-        return _kiran_call_own(c, f0, n, shakes + c.urgent);
-    }
-    SynthesisOptions_set_subharmonic_amp(c.options, 0.0);
-    SynthesisOptions_set_perturbation_scale(c.options, shakes + c.urgent);
-    var made = crtract_synthesize_into(c.tract, f0, n, c.options, c.piece);
-    if (prani_is_err(made) == 1) { return made; }
-    return n;
-}
-# Moves the mouth to `forms` and `widths`, as far as `blend` says, while what rings in it rings on.
-fn _kiran_call_mouth(c: *KiranCall, blend): i64 {
-    var filter = SvVocalTract_filter(CreatureTract_tract(c.tract));
-    var bank = SvFormantFilter_bank(filter);
-    var after = SvFormantFilter_dc(filter);
-    var kept: i64[20];
-    for (var i = 0; i < SVARA_MAX_FORMANTS; i += 1) {
-        kept[2 * i] = load64(svara_formant_bank_slot(bank, i) + SV_FSLOT_Y1);
-        kept[2 * i + 1] = load64(svara_formant_bank_slot(bank, i) + SV_FSLOT_Y2);
-    }
-    kept[16] = SvFormantBank_xin1(bank);
-    kept[17] = SvFormantBank_xin2(bank);
-    kept[18] = SvDcBlocker_x_prev(after);
-    kept[19] = SvDcBlocker_y_prev(after);
-    var bad = crtract_set_formant_blend(c.tract, c.forms, c.widths, blend);
-    if (c.own == 0) { return bad; }
-    for (var i = 0; i < SVARA_MAX_FORMANTS; i += 1) {
-        store64(svara_formant_bank_slot(bank, i) + SV_FSLOT_Y1, kept[2 * i]);
-        store64(svara_formant_bank_slot(bank, i) + SV_FSLOT_Y2, kept[2 * i + 1]);
-    }
-    SvFormantBank_set_xin1(bank, kept[16]);
-    SvFormantBank_set_xin2(bank, kept[17]);
-    SvDcBlocker_set_x_prev(after, kept[18]);
-    SvDcBlocker_set_y_prev(after, kept[19]);
-    return bad;
-}
-
-# Makes n frames of a voice with a throat, into `piece`: crtract_synthesize_laryngeal_into, and for birds
-# crtract_synthesize_syringeal_into, with a source that goes on where it was. Returns n, or a number below 0.
-fn _kiran_call_own(c: *KiranCall, f0: f64, n, shakes: f64): i64 {
-    var params = CreatureTract_params(c.tract);
-    var tract = CreatureTract_tract(c.tract);
-    var breath: f64 = f64_clamp(SpeciesParams_breathiness(params), 0.0, 1.0);
-    var low: f64 = SpeciesParams_f0_min(params);
-    var top: f64 = SpeciesParams_f0_max(params);
-    if (low < 20.0) { low = 20.0; }
-    if (c.bird == 0 && top > 2000.0) { top = 2000.0; }
-    if (f0 > top) { f0 = top; }
-    if (f0 < low) { f0 = low; }
-    vec_truncate(c.piece, 0);
-    if (f0 > 2000.0) {
-        # Two tones, the other a fifth higher, as a bird has two throats.
-        if (crtract_pitch_ok(f0 * 1.498, c.rate) == 0) { return PRANI_ERR_INVALID_TRACT; }
-        for (var i = 0; i < n; i += 1) {
-            var one: f64 = f64_sin(6.283185307179586 * c.turns[0]);
-            var two: f64 = f64_sin(6.283185307179586 * c.turns[1]);
-            var noise: f64 = prani_rng_next_f32(CreatureTract_rng(c.tract));
-            var x: f64 = (one + two * 0.6) * 0.5 * (1.0 - breath) + noise * breath * c.noise;
-            if (prani_vec_push(c.piece, svara_tract_process_sample(tract, x)) < 0) { return PRANI_ERR_ALLOC; }
-            c.turns[0] = _kiran_call_turned(c.turns[0], f0 / c.rate);
-            c.turns[1] = _kiran_call_turned(c.turns[1], f0 * 1.498 / c.rate);
-        }
-    } else {
-        if (crtract_pitch_ok(f0, c.rate) == 0) { return PRANI_ERR_INVALID_TRACT; }
-        var source = CreatureTract_glottal(c.tract);
-        if (c.runs == 0) { source = crtract_glottal_start(c.tract, f0, c.rate, params, shakes); } else {
-            var bad = svara_glottal_set_f0(source, f0);
-            source = crtract_glottal_set(source, c.rate, params, shakes);
-        }
-        if (svara_is_err(source) == 1) { return PRANI_ERR_SVARA; }
-        c.runs = 1;
-        var by: f64 = crtract_excitation_scale(breath, crtract_pulse_peak(source), c.noise);
-        for (var i = 0; i < n; i += 1) {
-            var x: f64 = svara_glottal_next_sample(source);
-            if (prani_vec_push(c.piece, svara_tract_process_sample(tract, x * by)) < 0) { return PRANI_ERR_ALLOC; }
-        }
-    }
-    dcblocker_process_buffer(CreatureTract_dc_blocker(c.tract), c.piece);
-    return n;
-}
-# How far a tone has got after another part of a turn.
-#must_use
-fn _kiran_call_turned(turn: f64, by: f64): f64 {
-    turn = turn + by;
-    if (turn >= 1.0) { return turn - 1.0; }
-    return turn;
-}
-# Adds the tone an octave below that a lion, a dragon and a crocodile have, rough where it is at its loudest.
-fn _kiran_call_deep(c: *KiranCall, x: *f64, start, n): i64 {
-    for (var i = 0; i < n; i += 1) {
-        var t: f64 = f64_from(start + i) / f64_from(c.total);
-        var tone: f64 = crvoice_tone(c.f0 * 0.5, start + i, c.rate);
-        var swell: f64 = 1.0;
-        if (t < 0.15) { swell = t / 0.15; } elif (t > 0.8) { swell = (1.0 - t) / 0.2; }
-        x[i] = x[i] + tone * (0.4 * swell);
-        if (swell > 0.6) {
-            var rough: f64 = prani_rng_next_f32(c.chaos);
-            x[i] = x[i] + rough * c.noise * 0.15 * ((swell - 0.6) / 0.4);
-        }
-    }
-    return 0;
-}
-# Adds the breath of a dragon.
-fn _kiran_call_fire(c: *KiranCall, x: *f64, start, n): i64 {
-    for (var i = 0; i < n; i += 1) {
-        var t: f64 = f64_from(start + i) / f64_from(c.total);
-        var swell: f64 = 1.0;
-        if (t < 0.2) { swell = t / 0.2; } elif (t > 0.8) { swell = (1.0 - t) / 0.2; }
-        var noise: f64 = prani_rng_next_f32(c.fire);
-        x[i] = x[i] + noise * c.noise * (c.breath * 0.4) * swell;
-    }
-    return 0;
-}
-# Adds the second tone in the middle of a wolf's or a dog's howl.
-fn _kiran_call_second(c: *KiranCall, x: *f64, start, n): i64 {
-    for (var i = 0; i < n; i += 1) {
-        var t: f64 = f64_from(start + i) / f64_from(c.total);
-        var tone: f64 = crvoice_tone(c.f0 * 1.78, start + i, c.rate);
-        var swell: f64 = 0.0;
-        if (t >= 0.3 && t <= 0.8) {
-            var middle: f64 = (t - 0.3) / 0.5;
-            swell = 1.0;
-            if (middle < 0.3) { swell = middle / 0.3; } elif (middle > 0.7) { swell = (1.0 - middle) / 0.3; }
-        }
-        x[i] = x[i] + tone * 0.15 * swell;
-    }
-    return 0;
+# Makes the plan for a call of voice `v`. Returns a number below 0 for a call that this species doesn't have, or
+# without memory.
+fn _kiran_call_plan(c: *KiranCall, v, call, about, rate: f64, seconds: f64): i64 {
+    c.stream = stream_new(v, call, about, rate, seconds);
+    if (prani_is_err(c.stream) == 1) { return c.stream; }
+    c.total = stream_total_samples(c.stream);
+    c.size = SynthStream_block_size(c.stream);
+    c.piece = prani_vec_with_capacity(c.size);
+    if (c.piece < 0) { return c.piece; }
+    return prani_vec_push_zeros(c.piece, c.size);
 }
 
 # Makes the next piece, and puts it into `d`. What is over before frame `from` isn't made. Returns 1, 0 when there is
 # no more, or -1 when prani can't.
-#
-# UPSTREAM(L41) — prani's stream leaves out what makes a call what it is: how the mouth moves, the second tones, the
-# trill, and how it swells and fades. A stream with all of that would do.
 fn _kiran_call_step(c: *KiranCall, d: *KiranSoundData, from): i64 {
     var start = c.given;
     var n = c.total - start;
     if (n <= 0) { return 0; }
     if (n > c.size) { n = c.size; }
     c.given = start + n;
-    if (start + n <= from) { return 1; }
+    if (start + n <= from) {
+        # A piece is one of prani's blocks, so it begins the next one further on.
+        SynthStream_set_rendered_into(c.stream, c.given);
+        SynthStream_set_samples_rendered(c.stream, c.given);
+        return 1;
+    }
+    if (stream_fill_buffer(c.stream, c.piece) != n) { return -1; }
     var x: *f64 = _kiran_f64s(dh_vec_data(c.piece));
-    var made = 0;
-    if (c.first != 0) { made = vec_len(c.first); }
-    if (start < made) { for (var i = 0; i < n; i += 1) { x[i] = _kiran_f64_of(vec_get(c.first, start + i)); } } else {
-        var al = _kiran_heap_again(c.arena);
-        n = _kiran_call_piece(c, start);
-        _kiran_heap_close(al);
-        if (n < 0) { return -1; }
-    }
-    if (c.purrs == 0) {
-        if (c.call == PRANI_VOC_TRILL) {
-            for (var i = 0; i < n; i += 1) {
-                var tone: f64 = crvoice_tone(20.0, start + i, c.rate);
-                x[i] = x[i] * (0.65 + 0.35 * tone);
-            }
-        }
-        vec_truncate(c.piece, n);
-        var at = c;
-        var bad = crtract_apply_spectral_tilt_from(c.piece, c.tilt, c.rate, at + offsetof(KiranCall, last));
-        if (prani_is_err(bad) == 1) { return -1; }
-    }
-    for (var i = 0; i < n; i += 1) {
-        var k = start + i;
-        var y: f64 = x[i] * c.loud;
-        if (k < c.swells) { y = y * _kiran_f64_of(ease_in_out_smooth(f64_from(k) / f64_from(c.swells))); }
-        k = c.total - 1 - k;
-        if (k < c.fades) { y = y * _kiran_f64_of(ease_in_out_smooth(f64_from(k) / f64_from(c.fades))); }
-        d.samples[(start + i) & d.mask] = f32_from(y);
-    }
+    for (var i = 0; i < n; i += 1) { d.samples[(start + i) & d.mask] = f32_from(x[i] * c.loud); }
     return 1;
 }
 

@@ -22,7 +22,7 @@ jobs:
   gates:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.minutes || 25 }}
     strategy:
       fail-fast: false
       matrix:
@@ -41,15 +41,22 @@ jobs:
             tools: g++ libgmp-dev libmpfr-dev
           # A fault takes up to two minutes, so there is a job for some of them each. Those for a card and for the other targets
           # are planted by hand.
-          - name: Faults planted, hygiene and ledger
-            run: python3 scripts/gates_faults.py hygiene ledger program
+          - name: Faults planted, hygiene
+            run: python3 scripts/gates_faults.py hygiene
+            minutes: 60
+          - name: Faults planted, ledger and program
+            run: python3 scripts/gates_faults.py ledger program
+            minutes: 60
           - name: Faults planted, bundles
             run: python3 scripts/gates_faults.py dist
+            minutes: 60
           - name: Faults planted, oracle and truth
             run: python3 scripts/gates_faults.py oracle truth
             tools: g++ libgmp-dev libmpfr-dev
+            minutes: 60
           - name: Faults planted, suites
             run: python3 scripts/gates_faults.py elf bounds coverage bench fuzz
+            minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
@@ -65,19 +72,22 @@ jobs:
               curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/winehq.key" https://dl.winehq.org/wine-builds/winehq.key
               echo "d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8  $RUNNER_TEMP/winehq.key" | sha256sum -c -
               sudo install -D -m 644 "$RUNNER_TEMP/winehq.key" /etc/apt/keyrings/winehq-archive.key
-              printf 'Types: deb\nURIs: https://dl.winehq.org/wine-builds/ubuntu\nSuites: %s\nComponents: main\nArchitectures: amd64 i386\nSigned-By: /etc/apt/keyrings/winehq-archive.key\n' \
+              printf 'Types: deb\nURIs: https://dl.winehq.org/wine-builds/ubuntu\nSuites: %s\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/winehq-archive.key\n' \
                 "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/winehq.sources >/dev/null
-              sudo dpkg --add-architecture i386
               v="11.0.0.0~$VERSION_CODENAME-1"
-              tools="winehq-stable=$v wine-stable=$v wine-stable-amd64=$v wine-stable-i386:i386=$v"
+              tools="wine-stable-amd64=$v"
           fi
           sudo apt-get update -qq
           # shellcheck disable=SC2086 # several packages
           sudo apt-get install -y --no-install-recommends $tools >/dev/null
-          [ "${{ matrix.tools }}" != wine ] || wine --version
           if [ "${{ matrix.tools }}" = wine ]; then
+              # The programs themselves are in the package that wants the half for 32 bits as well, which doesn't fit beside what
+              # is on these machines. So they are taken out of it.
+              (cd "$RUNNER_TEMP" && apt-get download "wine-stable=$v" && sudo dpkg -x wine-stable_*.deb /)
+              sudo ln -sf /opt/wine-stable/bin/wine /opt/wine-stable/bin/wineserver /usr/local/bin/
+              wine --version
               mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
-              [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | \
+              [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/local/bin/wine:' | \
                 sudo tee /proc/sys/fs/binfmt_misc/register >/dev/null
           fi
 

@@ -522,6 +522,31 @@ fn test_memory() {
     steps(1);
     assert(kiran_physics_count(physics()) == many - 1 && told(KIRAN_COLLISION_STOPPED, platform, load) == 1,
       "and goes with the next step");
+    # In the middle of a step: then no time has passed, and 20 steps later all is where it would be otherwise.
+    var ends: f64[2];
+    var refused = 0;
+    var right = 1;
+    for (var way = 0; way < 2; way += 1) {
+        anew(0);
+        ball(IM_BODY_STATIC, 0.0, 0.0);
+        var e = ball(IM_BODY_DYNAMIC, 0.2, 0.9);
+        var im: *ImPhysicsWorld = kiran_physics_world(physics());
+        for (var n = 0; im.config.step < 20 && n < 400; n += 1) {
+            var was = im.config.step;
+            var from: f64 = y_of(e);
+            if (way == 1) { fl_fail_after(n); }
+            t, v = kiran_physics_step(world, err);
+            fl_fail_after(-1);
+            if (t == Ok) { continue; }
+            right = right & (v == KIRAN_ERR_OUT_OF_MEMORY);
+            if (im.config.step == was) {
+                right = right & (y_of(e) == from);
+                refused = refused + 1;
+            }
+        }
+        ends[way] = y_of(e);
+    }
+    assert(right == 1 && refused > 3 && ends[0] == ends[1] && ends[0] != 0.9, "nor does one go by half");
 }
 
 # What goes along with a step: each call notes itself, one digit behind the other.

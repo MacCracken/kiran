@@ -40,7 +40,7 @@ fn test_rooms() {
         var w: *KiranRoomWall = r.walls + i;
         for (var b = 0; b < KIRAN_BANDS; b += 1) { w.absorption[b] = s.absorption[b]; }
     }
-    kiran_room_update(&r);
+    right = right & kiran_room_update(&r);
     assert(right == 1 && r.rt60 < 0.5 && r.rt60 > 0.2, "carpets make it shorter");
     var other: KiranRoom;
     assert(kiran_room_copy(&other, &r) == 1 && other.many == 6 && other.rt60 == r.rt60 && other.walls != r.walls,
@@ -54,13 +54,13 @@ fn test_rooms() {
     }
     assert(right_copy == 1, "with all that its walls are of");
     kiran_room_drop(&r);
-    kiran_room_update(&other);
-    assert(other.volume == 240.0 && r.many == 0, "is its own");
+    right = kiran_room_update(&other);
+    assert(right == 1 && other.volume == 240.0 && r.many == 0, "is its own");
     kiran_room_drop(&other);
     assert(room(&r, "marble") == 0 && kiran_surface_of(&s, "marble") == 0, "there is no marble");
     kiran_room_init(&r);
-    kiran_room_update(&r);
-    assert(r.volume == 0.0 && r.rt60 == f32_from(F64_INFINITY), "without walls nothing swallows a sound");
+    assert(kiran_room_update(&r) == 1 && r.volume == 0.0 && r.rt60 == f32_from(F64_INFINITY),
+      "without walls nothing swallows a sound");
     # In the middle of its entity, with another floor.
     var tile: KiranSurface;
     var wood: KiranSurface;
@@ -101,7 +101,7 @@ fn test_shapes() {
         for (var k = 0; k < 12; k += 1) { p[k] = f32_to(w.points[k]); }
         right = right & piece(&turned, &p, &s);
     }
-    kiran_room_update(&turned);
+    right = right & kiran_room_update(&turned);
     assert(right == 1 && near(turned.volume, 240.0, 0.0001) && near(turned.rt60, 7.208955, 0.00001),
       "one that is turned");
     var right_wall: *KiranRoomWall = turned.walls + 5;
@@ -116,7 +116,7 @@ fn test_shapes() {
         var at = w;
         right = right & kiran_room_add(&back, &p, 4, _kiran_floats_of(at + offsetof(KiranRoomWall, normal)), &s);
     }
-    kiran_room_update(&back);
+    right = right & kiran_room_update(&back);
     assert(right == 1 && back.volume == 240.0 && back.rt60 == r.rt60, "one whose corners go the other way round");
     # Without its ceiling there is no telling.
     var open: KiranRoom;
@@ -127,10 +127,50 @@ fn test_shapes() {
         var at = w;
         right = right & kiran_room_add(&open, w.points, 4, _kiran_floats_of(at + offsetof(KiranRoomWall, normal)), &s);
     }
-    kiran_room_update(&open);
+    right = right & kiran_room_update(&open);
     assert(right == 1 && open.volume == 240.0 && open.rt60 > r.rt60, "with a hole it is the box around it");
+    kiran_room_drop(&open);
+    # A passage under a roof, 10 m long, 8 wide and 3 high: closed at its ends, and open at both, where the walls face
+    # as evenly in all directions as if there were none missing.
+    var p: f32[18];
+    for (var k = 0; k < 6; k += 1) {
+        p[3 * k] = 0.0;
+        if (k > 2) { p[3 * k] = 10.0; }
+        p[3 * k + 1] = 0.0;
+        if (k % 3 == 2) { p[3 * k + 1] = 3.0; }
+        p[3 * k + 2] = f32_from(4.0 * f64_from(k % 3));
+        if (k % 3 == 2) { p[3 * k + 2] = 4.0; }
+        if (k % 3 == 1) { p[3 * k + 2] = 8.0; }
+    }
+    # Each wall by the corners that it has: the floor, two slopes and two ends.
+    var corners = "0143" + "1254" + "2035" + "0211" + "3455";
+    for (var ends = 0; ends < 2; ends += 1) {
+        kiran_room_init(&open);
+        for (var i = 0; i < 3 + 2 * ends; i += 1) {
+            var q: f32[12];
+            for (var k = 0; k < 4; k += 1) { memcpy(&q + 12 * k, &p + 12 * (load8(corners + 4 * i + k) - 48), 12); }
+            var many = 4;
+            if (i > 2) { many = 3; }
+            right = right & kiran_room_add(&open, &q, many, _kiran_floats_of(0), &s);
+        }
+        right = right & kiran_room_update(&open);
+        if (ends == 0) {
+            assert(right == 1 && open.whole == 0 && open.volume == 240.0, "one that is open at both ends has a hole");
+            kiran_room_drop(&open);
+        }
+    }
+    assert(right == 1 && open.whole == 1 && open.volume == 120.0, "and with its ends it is half as large");
+    var refused = 0;
+    var is = -1;
+    while (is < 0 && refused < 100) {
+        is = _kiran_room_closed(&open, fail_after_n_allocs(refused));
+        refused = refused + (is < 0);
+    }
+    assert(is == 1 && refused > 15, "without memory there is no telling");
+    kiran_room_drop(&open);
+    kiran_room_init(&open);
     var line: f32[6];
-    assert(kiran_room_add(&open, &line, 2, _kiran_floats_of(0), &s) == 0 && open.many == 5, "two corners are no wall");
+    assert(kiran_room_add(&open, &line, 2, _kiran_floats_of(0), &s) == 0 && open.many == 0, "two corners are no wall");
     kiran_room_drop(&r);
     kiran_room_drop(&turned);
     kiran_room_drop(&back);
@@ -341,7 +381,7 @@ fn test_tiny() {
         var w: *KiranRoomWall = box.walls + i;
         right = right & kiran_room_add(&r, _kiran_floats_of(w.points), 4, _kiran_floats_of(0), &s);
     }
-    kiran_room_update(&r);
+    right = right & kiran_room_update(&r);
     kiran_room_drop(&box);
     for (var i = 0; i < 6; i += 1) {
         var w: *KiranRoomWall = r.walls + i;
@@ -383,7 +423,7 @@ fn test_leaning() {
         vec_push(walls, wall_new(corners, wood,
             hvec3_new(f32_to(last.normal[0]), f32_to(last.normal[1]), f32_to(last.normal[2]))));
     }
-    kiran_room_update(&leaning);
+    right = right & kiran_room_update(&leaning);
     assert(right == 1 && leaning.whole == 1 && near(leaning.volume, 240.0, 0.001), "has as much air");
     right = kiran_acoustics_init(&a, &leaning);
     var same = 1;

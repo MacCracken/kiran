@@ -104,6 +104,8 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed
+- **dependencies** — goonj 2.4.1, svara 3.15.1, prani 2.4.1, majra 2.13.5, impetus 2.1.1, ranga 2.5.1, raasta 2.1.1 and hoosh 3.0.7, which repair what kiran had found in them ([list](docs/development/repairs.md)). Figures speak up to 5 % higher and quiver a little; in 3D bodies turn by the exact rotation, so what turns goes another way than before; filters round to the nearest of 256 levels, and a blur takes a tenth of the time
+- **acoustics** — `kiran_room_update` returns 0 without memory. Migration: look at what it returns
 - **dependencies** — soorat 2.4.0, hisab 3.6.2, dhvani 2.12.7, shabda 3.6.0, shabdakosh 3.5.0, chitra 1.5.0, majra 2.13.4 and hoosh 3.0.6, all on cyrius 6.7.24. Figures say some 12,000 more English words right, and a program that speaks takes 14 MB less
 - There is no `Position` any more. An entity from a scene has a `KiranTransform`: its place is seen from the entity that it hangs on, and it goes where that one goes (C77). Migration: read `position` of the `KiranTransform`, or the `KiranGlobalTransform` for the place in the world
 - What a prefab says is a default. An entity whose file says `position = [0, 0, 0]` is there, and no longer where its prefab says (C76). Migration: leave out the `position` of an entity that should take its prefab's
@@ -128,6 +130,9 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - A value in the log can't have line breaks any more, wherever it comes from: a player on another machine could have added lines that look like others, by their name
 
 ### Fixed
+- **acoustics** — a room that is open at two ends that face each other was taken for closed, and echoed for a part of its air
+- **physics** — a step without memory was told as if it had happened. `kiran_physics_step` returns `Err` now, and no time has passed
+- **net** — a world gives majra's relay back with the rest
 - **physics** — in 3D a quaternion that is brought to length 1 was rounded twice where one of its numbers is 10^300 times smaller than the largest, and could be 1.09 ulp off
 - **world** — several threads may read components and resources at once. The place where a world remembers the last types it was asked for could give one thread another type's data
 - The LICENSE notice said "or any later version". It now says version 3 only, as `Cargo.toml` and the README do.

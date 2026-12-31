@@ -642,10 +642,11 @@ fn kiran_net_server(n: *KiranNetState, node_id: Str): i64 {
 fn kiran_net_client(n: *KiranNetState, node_id: Str): i64 {
     return kiran_net_state_init(n, node_id, KIRAN_NET_CLIENT);
 }
-# Gives all of it back, of one that no world has taken, and ends its connection. majra has no call that gives its
-# relay back: that of a machine that has asked for one stays (UPSTREAM(L59)).
+# Gives all of it back, of one that no world has taken, and ends its connection. Whoever has listened to its relay has
+# read all of it by then, and gives back what they listened with (relay_msg_release, chan_free).
 fn kiran_net_state_drop(n: *KiranNetState): i64 {
     if (n.line != 0) { _kiran_line_free(n); }
+    relay_free(n.relay);
     _kiran_keys_free(n);
     _kiran_text_free(n.node_id);
     if (n.peers != 0) {
@@ -715,17 +716,19 @@ fn kiran_net_is_client(n: *KiranNetState): i64 { return n.role == KIRAN_NET_CLIE
 
 # majra's relay, by which parts of one program tell each other something: it numbers messages, and gives each to all
 # who listen (relay_subscribe). It is made when it is asked for the first time. What it is told stays in this program;
-# for other machines there is kiran_net_tell.
+# for other machines there is kiran_net_tell. 0 without memory.
 # rust src/net.rs: NetState::relay
 fn kiran_net_relay(n: *KiranNetState): i64 {
     if (n.relay == 0) { n.relay = relay_new(_kiran_text_c(n.node_id)); }
     return n.relay;
 }
 # Gives something to all who listen to that relay. Topic and payload have to stay until all of them have read it.
-# Returns its number, from 1 on.
+# Returns its number, from 1 on, or 0 without memory.
 # rust src/net.rs: NetState::broadcast_via_relay
 fn kiran_net_broadcast_via_relay(n: *KiranNetState, topic: cstring, payload): i64 {
-    return relay_broadcast(kiran_net_relay(n), topic, payload);
+    var r = kiran_net_relay(n);
+    if (r == 0) { return 0; }
+    return relay_broadcast(r, topic, payload);
 }
 
 # --- net_text.cyr ---

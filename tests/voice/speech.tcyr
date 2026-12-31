@@ -343,11 +343,13 @@ fn test_memory() {
     memset(d.samples, 0, 4 * frames[0]);
     d.frames = frames[0];
     d.mask = -1;
+    var taken = alloc_used();
     while (s.given + s.longest < 24000) { right = right & _kiran_speech_step(s, &d, 24000); }
     var some = 0;
     for (var i = 0; i < s.given; i += 1) { some = some | (d.samples[i] != 0.0); }
     while (_kiran_speech_step(s, &d, 24000) == 1) { }
     assert(right == 1 && some == 0 && loud(&d, 26000, 40000) > 0.01 && s.given == frames[0], "what is over isn't made");
+    assert(alloc_used() == taken, "and what is made takes no more memory");
     _kiran_speech_drop(s);
 }
 

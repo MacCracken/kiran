@@ -1215,11 +1215,22 @@ fn _kiran_halls_turn(h: *KiranHalls, rate): i64 {
 
 # ── a block ────────────────────
 
+# A vec of so many zeros, or 0 without memory.
+#must_use
+fn _kiran_hall_zeros(many): i64 {
+    var fl = fl_allocator();
+    var p = fl_alloc(8 * many);
+    if (p == 0) { return 0; }
+    memset(p, 0, 8 * many);
+    var v = vec_from_buf_a(fl, p, many, many);
+    if (v == 0) { fl_free(p); }
+    return v;
+}
 # A block of silence for one side, in memory of kiran's own, or 0 without any.
 #must_use
 fn _kiran_hall_buffer(frames, rate): i64 {
     var b = fl_alloc(sizeof(DhAudioBuffer));
-    var samples = _kiran_reverb_zeros(frames);
+    var samples = _kiran_hall_zeros(frames);
     if (b == 0 || samples == 0) {
         fl_free(b);
         vec_free_a(fl_allocator(), samples);

@@ -36,7 +36,7 @@ door = { size = [1, 2], open = 0.5 }
 
 ### How it is worked out
 
-- **Which room.** The smallest one in which somebody is, whatever its shape; an entity's turn and size count, and those of what it hangs on. A room with a hole in its walls is the box around it.
+- **Which room.** The smallest one in which somebody is, whatever its shape; an entity's turn and size count, and those of what it hangs on. A room with a hole in its walls is the box around it; whether there is one goonj finds, by each edge of the walls.
 - **An echo** is that of the room in which the listener is, by goonj's network of eight delays, one for each ear. It lasts as long as the room's `rt60` says, by the air that the walls enclose (C3), 20 seconds at most. **How loud it is** follows from the walls: what swallows little lets a steady sound grow. With A square metres that swallow, a share α of all walls, it is `√(16π · (1 - α) / A)` times as loud as the sound itself at one metre. A sound that is as loud as its file counts as a quarter of a metre away. Toward its largest distance an echo gets quieter more slowly than the sound itself, so what is far off is mostly echo.
 - **A wall** takes from each of goonj's eight bands what its mass and its stiffness say. What a room is covered with says what it is built of: concrete below concrete and tiles, glass, and drywall for all else. Two walls less than half a metre apart are one: rooms beside each other each have their own, and between them is only one.
 - **Around the corner of one's own room** a sound bends, by goonj's rule for edges, and loses 1 to 13 dB.
@@ -48,7 +48,7 @@ door = { size = [1, 2], open = 0.5 }
 
 ### Memory
 
-goonj ends the program when there is no memory, and never gives any back. kiran does neither. So the network of delays is goonj's, in memory of kiran's own, and what is between two places is worked out by kiran itself; its answers are goonj's, compared for 3,000 ways, a thousand of them in a room that leans over in every direction.
+Up to 2.4.0 goonj ended the program when there was no memory, and never gave any back. So what is between two places is worked out by kiran itself; its answers are goonj's, compared for 3,000 ways, a thousand of them in a room that leans over in every direction.
 
 ## Consequences
 

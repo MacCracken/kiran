@@ -203,8 +203,8 @@ fn _kiran_url_right(url: Str): i64 {
     }
     return load8(p + from) != 47;
 }
-# Fails because somebody hasn't answered: `kind` is one of sandhi's. For https it can be that nobody vouches for them,
-# which hoosh's client doesn't tell from nobody being there (UPSTREAM(L61)).
+# Fails because somebody hasn't answered: `kind` is one of sandhi's. For https there is no telling somebody who hangs up
+# at the first encrypted word from nobody being there.
 fn _kiran_fail_unheard(err: *KiranError, kind, url: Str): Result {
     var what: cstring = "nobody answers at ";
     match kind {
@@ -212,6 +212,7 @@ fn _kiran_fail_unheard(err: *KiranError, kind, url: Str): Result {
         SANDHI_ERR_TIMEOUT => { what = "there is no answer in time from "; }
         SANDHI_ERR_PROTOCOL => { what = "this is no answer, or a far too long one, from "; }
         SANDHI_ERR_INTERNAL => { return _kiran_fail_memory(err); }
+        SANDHI_ERR_TLS => { what = "there is no safe connection to "; }
         _ => {
             if (memeq(str_data(url), "https", 5) == 1) { what = "there is no safe connection to "; }
         }
@@ -438,6 +439,7 @@ fn kiran_daimon_infer_full(c: *KiranDaimonClient, al, request, err: *KiranError)
         HOOSHC_NO_MEMORY => { return _kiran_fail_memory(err); }
         HOOSHC_BAD_REQUEST => { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "the question isn't whole"); }
         HOOSHC_TIMED_OUT => { return _kiran_fail_unheard(err, SANDHI_ERR_TIMEOUT, url); }
+        HOOSHC_UNSAFE => { return _kiran_fail_unheard(err, SANDHI_ERR_TLS, url); }
         HOOSHC_REFUSED => { return _kiran_fail_refused(err, "hoosh", hooshc_message(p), hooshc_status(p)); }
         HOOSHC_BAD_ANSWER => { return _kiran_fail_unheard(err, SANDHI_ERR_PROTOCOL, url); }
         _ => { }

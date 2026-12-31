@@ -242,8 +242,9 @@ fn _kiran_room_six(r: *KiranRoom, from: *f32, size: *f32, s: *KiranSurface, floo
         }
     }
     _kiran_room_built(r, s.name);
-    kiran_room_update(r);
-    return 1;
+    if (kiran_room_update(r) == 1) { return 1; }
+    kiran_room_drop(r);
+    return 0;
 }
 # Says what the walls of a room are built of that are covered with this: of concrete below concrete and tiles, glass
 # is glass, and drywall is below all else.
@@ -280,10 +281,35 @@ fn kiran_room_copy(to: *KiranRoom, from: *KiranRoom): i64 {
     return 1;
 }
 
+# Whether the walls of a room leave no hole: goonj looks whether each edge belongs to two of them. Corners that meet
+# have to be the same to a millionth of the room's length. Returns 1 or 0, or -1 without memory, which comes from `al`.
+#must_use
+fn _kiran_room_closed(r: *KiranRoom, al): i64 {
+    var walls = vec_with_capacity_a(al, r.many);
+    if (walls == 0) { return -1; }
+    for (var i = 0; i < r.many; i += 1) {
+        var w: *KiranRoomWall = r.walls + i;
+        # Three f64s for each corner, and the last three for where it faces, which nothing looks at.
+        var corners = alloc_via(al, 24 * (w.many + 1));
+        var list = vec_with_capacity_a(al, w.many);
+        if (corners == 0 || list == 0) { return -1; }
+        var x: *f64 = _kiran_f64s(corners);
+        for (var k = 0; k < 3 * w.many; k += 1) { x[k] = f32_to(w.points[k]); }
+        for (var k = 0; k < 3; k += 1) { x[3 * w.many + k] = f32_to(w.normal[k]); }
+        for (var k = 0; k < w.many; k += 1) { vec_push_a(al, list, corners + 24 * k); }
+        var wall = wall_new_a(al, list, 0, corners + 24 * w.many);
+        if (wall == 0) { return -1; }
+        vec_push_a(al, walls, wall);
+    }
+    var room: i64[sizeof(RoomGeometry) / 8];
+    RoomGeometry_set_walls(&room, walls);
+    return room_geometry_is_closed(&room);
+}
 # Works out how much air there is in a room and how long it echoes, by Sabine: call it after its walls have changed.
 # The air is what the walls enclose, whatever shape that has (C3). When they leave a hole there is no telling, and it
-# is the air of the box around them, as goonj has it.
+# is the air of the box around them, as goonj has it. Returns 1, or 0 without memory, and then nothing has changed.
 # rust src/acoustics.rs: RoomAcoustics::from_room, RoomAcoustics::update_rt60
+#must_use
 fn kiran_room_update(r: *KiranRoom): i64 {
     var volume: KiranWide;
     var absorbs: KiranWide;
@@ -316,8 +342,17 @@ fn kiran_room_update(r: *KiranRoom): i64 {
         _kiran_wide_mul(&size, &size, &by);
         _kiran_wide_add(&absorbs, &absorbs, &size);
     }
+    # Where all walls face adds up to nothing when there is no hole, but also when there are two that face each other.
     var open: f64 = f64_sqrt(hole[0] * hole[0] + hole[1] * hole[1] + hole[2] * hole[2]);
-    r.whole = r.many > 0 && open <= area * 0.001;
+    var whole = r.many > 0 && open <= area * 0.001;
+    if (whole == 1) {
+        var al = arena_allocator_growable(4096);
+        if (al == 0) { return 0; }
+        whole = _kiran_room_closed(r, al);
+        arena_free(allocator_state(al));
+        if (whole < 0) { return 0; }
+    }
+    r.whole = whole;
     if (r.whole == 0) { _kiran_wide_set(&volume, _kiran_room_around(r)); }
     if (volume.h < 0.0) {
         var none: KiranWide;
@@ -333,7 +368,7 @@ fn kiran_room_update(r: *KiranRoom): i64 {
         _kiran_wide_div(&volume, &volume, &absorbs);
         r.rt60 = _kiran_wide_f32(&volume);
     }
-    return 0;
+    return 1;
 }
 # Adds to `volume` what is between a wall and `origin`, a third of a prism for each of its triangles, and puts its
 # area into `size`.
@@ -794,9 +829,8 @@ fn kiran_wall_coefficient(w: *KiranWall, hz: f32): f32 {
 
 # ── an echo ────────────────────
 
-# Eight sounds that go round and into each other, which is what a room's echo is in the end. goonj's Fdn, in memory of
-# kiran's own: goonj would end the program without memory, and could give none back. `lengths` are how many samples
-# each goes, and `gains` what is left of it each time.
+# Eight sounds that go round and into each other, which is what a room's echo is in the end: goonj's Fdn. `lengths` are
+# how many samples each goes, and `gains` what is left of it each time.
 # rust src/acoustics.rs: ReverbProcessor, ReverbProcessor::config
 struct KiranReverb { fdn; lengths: i64[8]; gains: f64[8]; many; rt60: f32; sample_rate; }
 
@@ -823,18 +857,9 @@ fn kiran_reverb_init(r: *KiranReverb, lengths: *i64, many, gains: *f64, rt60: f3
     r.rt60 = rt60;
     r.sample_rate = sample_rate;
     var fl = fl_allocator();
-    var fdn = fl_alloc(sizeof(Fdn));
-    if (fdn == 0) { return _kiran_fail_memory(err); }
-    memset(fdn, 0, sizeof(Fdn));
-    r.fdn = fdn;
-    Fdn_set_delay_lines(fdn, vec_with_capacity_a(fl, many));
-    Fdn_set_write_positions(fdn, _kiran_reverb_zeros(many));
-    Fdn_set_feedback_gains(fdn, _kiran_reverb_zeros(many));
-    Fdn_set_scratch(fdn, _kiran_reverb_zeros(many));
-    Fdn_set_sample_rate(fdn, sample_rate);
-    var right = Fdn_delay_lines(fdn) != 0 && Fdn_write_positions(fdn) != 0 && Fdn_feedback_gains(fdn) != 0
-    && Fdn_scratch(fdn) != 0;
-    for (var i = 0; i < many && right == 1; i += 1) {
+    var ways = vec_with_capacity_a(fl, many);
+    var rests = vec_with_capacity_a(fl, many);
+    for (var i = 0; i < many && ways != 0 && rests != 0; i += 1) {
         r.lengths[i] = lengths[i];
         if (r.lengths[i] < 1) { r.lengths[i] = 1; }
         if (gains != 0) {
@@ -842,25 +867,22 @@ fn kiran_reverb_init(r: *KiranReverb, lengths: *i64, many, gains: *f64, rt60: f3
         } else {
             r.gains[i] = _kiran_reverb_gain(r.lengths[i], rt60, sample_rate);
         }
-        vec_set(Fdn_feedback_gains(fdn), i, _kiran_f64_bits(r.gains[i]));
-        var line = _kiran_reverb_zeros(r.lengths[i]);
-        right = line != 0;
-        if (right == 1) { vec_push(Fdn_delay_lines(fdn), line); }
+        vec_push(ways, r.lengths[i]);
+        vec_push(rests, _kiran_f64_bits(r.gains[i]));
     }
-    if (right == 1) { return Ok(0); }
-    kiran_reverb_drop(r);
-    return _kiran_fail_memory(err);
-}
-# A vec of so many zeros, or 0 without memory.
-#must_use
-fn _kiran_reverb_zeros(many): i64 {
-    var fl = fl_allocator();
-    var p = fl_alloc(8 * many);
-    if (p == 0) { return 0; }
-    memset(p, 0, 8 * many);
-    var v = vec_from_buf_a(fl, p, many, many);
-    if (v == 0) { fl_free(p); }
-    return v;
+    if (ways != 0 && rests != 0) {
+        var config: i64[sizeof(FdnConfig) / 8];
+        FdnConfig_set_num_delays(&config, many);
+        FdnConfig_set_delay_lengths(&config, ways);
+        FdnConfig_set_feedback_gains(&config, rests);
+        FdnConfig_set_sample_rate(&config, sample_rate);
+        FdnConfig_set_target_rt60(&config, _kiran_f64_bits(f32_to(rt60)));
+        r.fdn = fdn_new_a(fl, &config);
+    }
+    vec_free_a(fl, ways);
+    vec_free_a(fl, rests);
+    if (r.fdn == 0) { return _kiran_fail_memory(err); }
+    return Ok(0);
 }
 # What is left of a sound after so many samples if after rt60 seconds a millionth of its energy is.
 #must_use
@@ -896,15 +918,7 @@ fn _kiran_reverb_lengths(x: f64, y: f64, z: f64, sample_rate, out: *i64): i64 {
 
 # Gives its memory back.
 fn kiran_reverb_drop(r: *KiranReverb): i64 {
-    if (r.fdn == 0) { return 0; }
-    var fl = fl_allocator();
-    var lines = Fdn_delay_lines(r.fdn);
-    if (lines != 0) { for (var i = 0; i < vec_len(lines); i += 1) { vec_free_a(fl, vec_get(lines, i)); } }
-    vec_free_a(fl, lines);
-    vec_free_a(fl, Fdn_write_positions(r.fdn));
-    vec_free_a(fl, Fdn_feedback_gains(r.fdn));
-    vec_free_a(fl, Fdn_scratch(r.fdn));
-    fl_free(r.fdn);
+    fdn_free_a(fl_allocator(), r.fdn);
     r.fdn = 0;
     return 0;
 }
@@ -1254,7 +1268,7 @@ fn _kiran_room_read(r: *KiranRoom, al, text: Str, err: *KiranError): Result {
     for (d.at = 0; d.at < bayan_json_v_arr_len(walls); d.at = d.at + 1) {
         _kiran_room_read_wall(r, &d, bayan_json_v_arr_get(walls, d.at), err)?;
     }
-    kiran_room_update(r);
+    if (kiran_room_update(r) == 0) { return _kiran_fail_memory(err); }
     r.temperature = _kiran_f32_of(temperature);
     r.humidity = _kiran_f32_of(humidity);
     # What it says, as 1.1.0 does; `null` is one that never ends.
@@ -2624,11 +2638,22 @@ fn _kiran_halls_turn(h: *KiranHalls, rate): i64 {
 
 # ── a block ────────────────────
 
+# A vec of so many zeros, or 0 without memory.
+#must_use
+fn _kiran_hall_zeros(many): i64 {
+    var fl = fl_allocator();
+    var p = fl_alloc(8 * many);
+    if (p == 0) { return 0; }
+    memset(p, 0, 8 * many);
+    var v = vec_from_buf_a(fl, p, many, many);
+    if (v == 0) { fl_free(p); }
+    return v;
+}
 # A block of silence for one side, in memory of kiran's own, or 0 without any.
 #must_use
 fn _kiran_hall_buffer(frames, rate): i64 {
     var b = fl_alloc(sizeof(DhAudioBuffer));
-    var samples = _kiran_reverb_zeros(frames);
+    var samples = _kiran_hall_zeros(frames);
     if (b == 0 || samples == 0) {
         fl_free(b);
         vec_free_a(fl_allocator(), samples);

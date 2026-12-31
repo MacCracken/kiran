@@ -252,10 +252,12 @@ fn _kiran_wear_met(k: *KiranWear, p: *KiranPhysics, a, b): f64 {
     var was: *f64 = _kiran_f64s(_kiran_store_get(before, kiran_entity_index(a)));
     var other: *f64 = _kiran_f64s(_kiran_store_get(before, kiran_entity_index(b)));
     if (one == 0 || two == 0 || was == 0 || other == 0) { return 0.0; }
-    var c = _kiran_physics_collider(p, one.collider);
-    var d = _kiran_physics_collider(p, two.collider);
-    if (c == 0 || d == 0) { return 0.0; }
-    if (_kiran_im_collider(c).is_sensor == 1 || _kiran_im_collider(d).is_sensor == 1) { return 0.0; }
+    var c: ImColliderDesc;
+    var d: ImColliderDesc;
+    var t, v = p.world.get_collider(one.collider, &c);
+    var u, no = p.world.get_collider(two.collider, &d);
+    if (t == Err || u == Err) { return 0.0; }
+    if (c.is_sensor == 1 || d.is_sensor == 1) { return 0.0; }
     var way: f64[6];
     var nearer: f64 = 0.0;
     if (_kiran_im_contact(p, one.collider, two.collider, was, &way) == 1) {
@@ -286,10 +288,16 @@ fn _kiran_wear_met(k: *KiranWear, p: *KiranPhysics, a, b): f64 {
 fn _kiran_wear_solid(w: *KiranWorld, p: *KiranPhysics, entity, out: *KiranSolid): i64 {
     var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
     if (b == 0) { return 0; }
-    var there = _kiran_physics_collider(p, b.collider);
-    if (there == 0) { return 0; }
+    var d: ImColliderDesc;
+    var t, v = p.world.get_collider(b.collider, &d);
+    if (t == Err) { return 0; }
+    var shape: ImColliderShape = d.shape;
     var all: f64[3];
-    var round = _kiran_im_extents(there, &all);
+    var middle: f64[3];
+    _kiran_shape_half(&shape, &all, &middle);
+    # In two dimensions nothing says how deep it is, so that is the larger one of the two.
+    if (_KIRAN_DIMENSIONS == 2) { all[2] = f64_max(all[0], all[1]); }
+    var round = shape.kind == IM_SHAPE_BALL;
     for (var k = 0; k < 2; k += 1) {                       # the least one comes to the front, and then the next
         for (var n = k + 1; n < 3; n += 1) {
             if (all[n] < all[k]) {
@@ -302,7 +310,7 @@ fn _kiran_wear_solid(w: *KiranWorld, p: *KiranPhysics, entity, out: *KiranSolid)
     out.body = kiran_get<KiranMaterialBody>(w, entity);
     out.half = all[0];
     out.reach = all[1];
-    out.mass = _kiran_im_mass(p, b.body);
+    out.mass = p.world.body_mass(b.body);
     var m: *KiranMaterialBody = out.body;
     if (out.mass > 0.0 && m != 0) {
         var volume: f64 = 8.0 * all[0] * all[1] * all[2];

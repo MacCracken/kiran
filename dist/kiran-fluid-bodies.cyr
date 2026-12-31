@@ -77,57 +77,6 @@ fn _kiran_floaters_reserve(f: *KiranFluid, many): i64 {
     return 1;
 }
 
-# How far a shape reaches from its middle along each of its own axes, and where that middle is, both as three f64s. A
-# hull and a line are taken as the box around them.
-fn _kiran_shape_half(s: *ImColliderShape, half: *f64, middle: *f64): i64 {
-    for (var k = 0; k < 3; k += 1) { middle[k] = 0.0; }
-    match s.kind {
-        IM_SHAPE_BALL => {
-            for (var k = 0; k < 3; k += 1) { half[k] = s.radius; }
-            return 0;
-        }
-        IM_SHAPE_CAPSULE => {
-            half[0] = s.radius;
-            half[1] = s.half_height + s.radius;
-            half[2] = s.radius;
-            return 0;
-        }
-        IM_SHAPE_BOX => {
-            half[0] = s.half_extents.x;
-            half[1] = s.half_extents.y;
-            half[2] = s.half_extents.z;
-            return 0;
-        }
-        _ => { }
-    }
-    var low: f64[3];
-    var high: f64[3];
-    var p: *f64 = _kiran_f64s(s.points);
-    var many = s.point_count;
-    var ends: f64[6];
-    if (many == 0) {
-        ends[0] = s.a.x;
-        ends[1] = s.a.y;
-        ends[2] = s.a.z;
-        ends[3] = s.b.x;
-        ends[4] = s.b.y;
-        ends[5] = s.b.z;
-        p = &ends;
-        many = 2;
-    }
-    for (var k = 0; k < 3; k += 1) {
-        low[k] = p[k];
-        high[k] = p[k];
-        for (var i = 1; i < many; i += 1) {
-            if (p[3 * i + k] < low[k]) { low[k] = p[3 * i + k]; }
-            if (p[3 * i + k] > high[k]) { high[k] = p[3 * i + k]; }
-        }
-        half[k] = (high[k] - low[k]) * 0.5;
-        middle[k] = (high[k] + low[k]) * 0.5;
-    }
-    return 0;
-}
-
 # Fills a floater from the body of its entity. Returns 1, or 0 when it has none.
 #must_use
 fn _kiran_floater_fill(p: *KiranPhysics, f: *KiranFluid, o: *KiranFloater): i64 {
@@ -135,19 +84,24 @@ fn _kiran_floater_fill(p: *KiranPhysics, f: *KiranFluid, o: *KiranFloater): i64 
     if (b == 0) { return 0; }
     var s: ImBodyState;
     var t, v = p.world.get_body_state(b.body, &s);
-    var at = _kiran_physics_collider(p, b.collider);
-    if (t == Err || at == 0) { return 0; }
+    var d: ImColliderDesc;
+    var u, no = p.world.get_collider(b.collider, &d);
+    if (t == Err || u == Err) { return 0; }
     o.body = b.body;
-    o.light = p.world.backend._body(b.body).inv_mass;      # UPSTREAM(L27) — impetus doesn't tell how heavy a body is
-    var shape: ImColliderShape = _kiran_im_collider(at).shape;
+    # How much faster it is for each newton in a second: 0 for what nothing moves.
+    var mass: f64 = p.world.body_mass(b.body);
+    o.light = 0.0;
+    if (mass > 0.0) { o.light = 1.0 / mass; }
+    var shape: ImColliderShape = d.shape;
     o.kind = shape.kind;
     var axes: f64[9];
     var half: f64[3];
     var beside: f64[3];
-    var off: f64[3];
     _kiran_motion_axes(&s, &axes);
     _kiran_shape_half(&shape, &half, &beside);
-    _kiran_im_offset(at, &off);
+    beside[0] = beside[0] + d.offset.x;
+    beside[1] = beside[1] + d.offset.y;
+    if (_KIRAN_DIMENSIONS == 3) { beside[2] = beside[2] + d.offset.z; }
     o.origin[0] = s.position.x;
     o.origin[1] = s.position.y;
     o.origin[2] = s.position.z;
@@ -161,7 +115,7 @@ fn _kiran_floater_fill(p: *KiranPhysics, f: *KiranFluid, o: *KiranFloater): i64 
     var far: f64 = 0.0;
     for (var k = 0; k < 3; k += 1) {
         o.middle[k] = o.origin[k];
-        for (var c = 0; c < 3; c += 1) { o.middle[k] = o.middle[k] + axes[3 * c + k] * (off[c] + beside[c]); }
+        for (var c = 0; c < 3; c += 1) { o.middle[k] = o.middle[k] + axes[3 * c + k] * beside[c]; }
         o.half[k] = half[k];
         o.paid[k] = 0.0;
         if (k < _KIRAN_DIMENSIONS) { far = far + half[k] * half[k]; }
