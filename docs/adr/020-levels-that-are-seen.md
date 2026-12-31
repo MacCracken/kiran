@@ -59,3 +59,19 @@ At first soorat's reader gave only the shapes of a file, and its pipelines knew 
 | a thousand things of two shapes | 6.7 | 5.5 | 12.4 | 7.0 |
 | one figure of 10,000 corners | 2.1 | 1.2 | 5.9 | 2.5 |
 | twenty of them | 35.8 | 1.7 | 39.7 | 3.3 |
+
+## Shadows of lamps
+
+Added on 2026-12-30, at the maintainer's yes (state.md, row 59), with what soorat 2.4.0 brought for it.
+
+- **A lamp or a spotlight throws shadows when it is told to**: `shadow = true` in its `light`. At first it is off, since it costs time and since a level that is there already should look as it did. A sun always throws one, and `kiran check` says so to whoever writes it there.
+- **All of them share one picture** of 4096 points each way, in squares of 512: six for each of the eight lights that a frame has, one for each side of a lamp. A spotlight needs only the first. The picture takes 64 MB on the card, and is made when the first such lamp is seen.
+- **A lamp looks only when it has to.** What it is, where it is, and all that throws a shadow within its `max_distance` make up one number; while that is the same, its squares stay as they are. The camera doesn't count, nor what is farther away. So a lamp with an end is cheap in a level where something always moves elsewhere.
+- **A lamp may sit in its own bulb**: from inside, a closed shape throws no shadow. One whose surface has two sides does, and needs `shadow = false` in its `model`.
+- **Nothing nearer than 5 cm** to a lamp throws a shadow, and a spotlight wider than 170° has none at its edge.
+- **It is checked by plane geometry**: for each pixel of a floor, whether one of nine boxes stands between it and the lamp, on all six sides and in a cone. The little distance that the sun's shadows need changes nothing here, so there is none, and shadows begin right where things stand.
+
+| a frame at 1280 × 720, of the processor | without lamps | one | seven | one that moves | seven that move |
+|---|---|---|---|---|---|
+| a hundred things | 0.79 ms | 0.81 | 0.89 | 1.3 | 4.1 |
+| a thousand things of two shapes | 5.7 | 6.2 | 6.8 | 8.2 | 24 |

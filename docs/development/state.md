@@ -10,16 +10,14 @@
 
 ## Hand-over
 
-Written on 2026-12-30, after phase 10.2, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-30, after phase 10.2 and the small change behind it, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **M0 to M9, 10.1 and 10.2 are done**, each with its commit, and all gates pass. Nothing is half finished.
-- **Next, a small change of its own** (row 59, the maintainer's yes to both):
-  - `mass = 20` in `physics`, in kg. `kiran_collider_mass` in `src/bodies.cyr` does it already. What is missing is the word: `KiranPhysicsDef` in `src/scene.cyr` (read, written), `src/scene_check.cyr`, `src/origin.cyr`, `src/physics_scene.cyr` (spawned, saved). Without it a body stays as heavy as its size makes it.
-  - `shadow = true` in `light`, off at first. A key for `KIRAN_SCENE_LIGHT` in `src/words.cyr`, a field of `KiranLight` in `src/parts.cyr`, and in `src/card.cyr` soorat's atlas: `SrShadowAtlas_new`, `_set_tile_matrix` for a spotlight, `_set_point_matrices` for a lamp, which takes six tiles, `SrGpuLight_set_shadow_tile` and `SrModelPipeline_update_atlas`. soorat's CHANGELOG for 2.4.0 says how. Checks in `tests/graphics/frames.cyr`, and measure with `tests/graphics/speed.cyr`.
-- **Then 10.3, biology and chemistry**: plants that grow, germs that spread, stones that decay, legs that get tired (rows 51 and 54). All but the legs go by the time of the world, `src/world_time.cyr`, by a formula from their beginning. The word is `plant`.
-- **Then 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` don't fit into one program yet (L9).
+- **M0 to M9, 10.1 and 10.2 are done**, each with its commit, and so is the small change of row 59: `mass` in `physics` and `shadow` in `light`. All gates pass. Nothing is half finished.
+- **Repairs in the dependencies are under way**, at the maintainer's word: agents take the repositories in [repairs.md](repairs.md) one after the other, each becomes a patch version, which is tagged once its CI is green (the maintainer, 2026-12-30). kiran takes the releases as a change of its own, and then the stand-ins marked `UPSTREAM(Ln)` can go.
+- **Next is 10.3, biology and chemistry**: plants that grow, germs that spread, stones that decay, legs that get tired (rows 51 and 54). All but the legs go by the time of the world, `src/world_time.cyr`, by a formula from their beginning. The word is `plant`.
+- **Then 10.4, astronomy and world**: planets that go round, weather that is felt and heard, chance that draws numbers (row 52), with `orbit` and `climate`. `KiranHeat.surroundings` and `KiranWings.air` are where weather joins. `world` and `audio` fit into one program once sankhya 3.5.1 and itihas 2.7.2 are out (L9, L67).
 - **Then M11**, the release: examples, benchmarks, and the documents, of which README and the lower half of the overview still tell of the Rust crate.
 
 ### How the maintainer wants it
@@ -32,7 +30,7 @@ Written on 2026-12-30, after phase 10.2, for whoever goes on. Read CLAUDE.md, th
 
 ### What needs repair elsewhere
 
-[repairs.md](repairs.md): each issue that kiran has filed, by repository, with what is wrong, what kiran does until then, and what is most worth it. The maintainer wants tasks made of these. Most of the files aren't committed there yet.
+[repairs.md](repairs.md): each issue that kiran has filed, by repository, with what is wrong, what kiran does until then, and what is most worth it. What is repaired says so there.
 
 ### How a phase goes
 
@@ -132,7 +130,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 56 | 1.1.0 tells a language model that somebody very sad feels joy. Which text goes along? (10.2) | 2026-12-30: bhava's name of the mood, and its sentence on how somebody in it talks (C107) |
 | 57 | When is an animal afraid? (10.2) | 2026-12-30: when somebody comes near who has the tag that it fears: `afraid_of`, and `notices` in metres |
 | 58 | How fast does an animal get hungry? (10.2) | 2026-12-30: in hours of the world: `hungry_after`, `thirsty_after`, `tired_after` |
-| 59 | May a level say how heavy a body is, and let lamps throw shadows? | 2026-12-30: yes, both: `mass` in `physics`, in kg, and `shadow = true` in a `light`. As a small change of its own after 10.2 |
+| 59 | May a level say how heavy a body is, and let lamps throw shadows? | 2026-12-30: yes, both: `mass` in `physics`, in kg, and `shadow = true` in a `light`. As a small change of its own after 10.2, which is done |
 
 ## Port progress
 
@@ -179,6 +177,17 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **10.1 Dynamics** | done 2026-12-30 |
 | **10.2 Behavior** | done 2026-12-30 |
 | 10.3, 10.4, M11 | — |
+
+### Heavy bodies and shadows of lamps, 2026-12-30
+
+The small change of row 59, both of it with the words that the maintainer said yes to.
+
+- **`mass` in `physics`** ([ADR 013](../adr/013-bodies-from-a-scene.md)): in kg, however large the body is. It is read, written, checked, saved as the game has it by then, and another mass is another body.
+- **`shadow = true` in a `light`** ([ADR 020](../adr/020-levels-that-are-seen.md), at its end): for lamps, on all six sides, and for spotlights, by soorat's atlas. A lamp looks again only when something within its reach has changed. A sun needs no word, and `kiran check` says so.
+- **Two mistakes found on the way**: `KiranStage.shadows` was described as a switch, and nothing read it. And each frame left 96 bytes behind for good, 20 MB in an hour, as the stage made an arena each time; it keeps one now.
+- **To repair in dependencies**: two names in itihas (L67), found by the repair in sankhya (L9).
+- **Tests**: 131 suites with 6,214 checks now, and 113 on the card and no longer 81. Whether a pixel of the floor is in a shadow is worked out by plane geometry alone, for nine boxes around a lamp: none is wrong. About 110 small mistakes on purpose; those that weren't noticed at first are tested now, but for such as change nothing or need a card that refuses. One showed that the little distance which the sun's shadows need does nothing for a lamp's, so there is none.
+- **Speed**: among a hundred things that stand still a lamp with shadows takes 0.02 ms of a frame and seven take 0.1; when they move in each frame, 0.5 and 3.3.
 
 ### Dependencies updated, 2026-12-30
 

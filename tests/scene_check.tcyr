@@ -93,6 +93,12 @@ fn test_shapes() {
     assert(body("shape = \"segment\"\npoint_a = [0, 0, inf]\npoint_b = [nan, 0, 0]\n") == 2, "the ends of a segment");
     assert(is(0, "entity 'e': physics.collider.point_a is too large, or no number: [0.0, 0.0, inf]") == 1, "the one");
     assert(is(1, "entity 'e': physics.collider.point_b is too large, or no number: [nan, 0.0, 0.0]") == 1, "the other");
+    var heavy = "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"e\"\n[physics]\nbody_type = \"dynamic\"\nmass = ";
+    var round = "\n[physics.collider]\nshape = \"ball\"\n";
+    assert(mistakes(joined(heavy, joined("20", round)), KIRAN_SCENE_CYML) == 0, "how heavy it is");
+    assert(mistakes(joined(heavy, joined("0", round)), KIRAN_SCENE_CYML) == 1, "it weighs something");
+    assert(is(0, "entity 'e': physics.mass has to be above 0: 0.0") == 1, "or else the check says so");
+    assert(mistakes(joined(heavy, joined("inf", round)), KIRAN_SCENE_CYML) == 1, "and not without end");
     var s: *KiranSceneDef = load("name = \"S\"\n[[entities]]\nname = \"e\"\n"
       + "physics = { body_type = \"kinematic\", collider = { shape = \"ball\" } }\n[[entities]]\nname = \"f\"\n"
       + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n", KIRAN_SCENE_TOML);

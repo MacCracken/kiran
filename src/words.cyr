@@ -115,7 +115,7 @@ fn _kiran_word_keys(part): cstring {
         }
         KIRAN_SCENE_MODEL => { return "source shape visible=1? shadow=1?"; }
         KIRAN_SCENE_PICTURE => { return "source! size=2> visible=1?"; }
-        KIRAN_SCENE_LIGHT => { return "of intensity=1+ color=3+ max_distance=1+ angle=1>"; }
+        KIRAN_SCENE_LIGHT => { return "of intensity=1+ color=3+ max_distance=1+ angle=1> shadow=1?"; }
         KIRAN_SCENE_CAMERA => { return "fov=1> near=1> far=1>"; }
         KIRAN_SCENE_FILM => { return "source! looping=1? volume=1+ max_distance=1+ spatial=1?"; }
         KIRAN_SCENE_GRADING => {
@@ -701,6 +701,9 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             if (c.d.lit == 1) { _kiran_check_text(c, "light and light_intensity say the same, so one has to go", 0); }
             if ((m.has & 16) != 0 && m.numbers[5] > 180.0) {
                 _kiran_check_text(c, "light.angle has to be 180 or less", 0);
+            }
+            if ((m.has & 32) != 0 && _kiran_word_of(_KIRAN_LIGHT_OF, _kiran_word_text(m, 0)) == KIRAN_LIGHT_SUN) {
+                _kiran_check_text(c, "light.shadow is for a lamp or a spotlight, as the sun always throws one", 0);
             }
         }
         KIRAN_SCENE_GRADING => {

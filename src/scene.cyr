@@ -36,23 +36,26 @@ struct KiranMaterial { color: f32[4]; texture: Str; metallic: f32; roughness: f3
 # rust src/scene.rs: SoundDef
 struct KiranSoundDef { source: Str; volume: f32; spatial; looping; }
 
-# Which sizes of a collider the file gives.
+# Which sizes of a collider the file gives, and whether it says how heavy the body is.
 enum KiranColliderHas {
     KIRAN_COLLIDER_RADIUS = 1;
     KIRAN_COLLIDER_HALF_HEIGHT = 2;
     KIRAN_COLLIDER_HALF_EXTENTS = 4;
     KIRAN_COLLIDER_POINT_A = 8;
     KIRAN_COLLIDER_POINT_B = 16;
+    KIRAN_COLLIDER_MASS = 32;
 }
 
 # The body of an entity and the shape it collides with: "ball", "box", "capsule" or "segment". `has` is a sum of
-# KIRAN_COLLIDER_*; a size that it doesn't have is 0.
+# KIRAN_COLLIDER_*; a size that it doesn't have is 0. `mass` is in kg, however large the body is; without one it is as
+# heavy as its size makes it. 1.1.0 has that for its colliders, and no word for it in a scene.
 # rust src/scene.rs: PhysicsDef, ColliderDef
 struct KiranPhysicsDef {
     body_type: Str;
     shape: Str;
     has;
     radius: f64; half_height: f64; half_extents: f64[3]; point_a: f64[3]; point_b: f64[3];
+    mass: f64;
 }
 
 # An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics, and of the words only those for
@@ -240,6 +243,8 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     var shape = 0;
     var at = m;
     if (_kiran_scene_needs(c, "body_type", &body_type) < 0) { return -1; }
+    var mass = _kiran_table_numbers(c, "mass", 1, at + offsetof(KiranPhysicsDef, mass), 0);
+    if (mass < 0) { return -1; }
     got = _kiran_table_into(c, "collider", "physics.collider");
     if (got == 0) { return _kiran_table_fail_key(c, "collider", " is missing"); }
     if (got < 0 || _kiran_scene_needs(c, "shape", &shape) < 0) { return -1; }
@@ -254,7 +259,7 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     var b = _kiran_table_numbers(c, "point_b", 3, at + offsetof(KiranPhysicsDef, point_b), 0);
     if (b < 0) { return -1; }
     m.has = radius * KIRAN_COLLIDER_RADIUS + height * KIRAN_COLLIDER_HALF_HEIGHT + extents * KIRAN_COLLIDER_HALF_EXTENTS
-    + a * KIRAN_COLLIDER_POINT_A + b * KIRAN_COLLIDER_POINT_B;
+    + a * KIRAN_COLLIDER_POINT_A + b * KIRAN_COLLIDER_POINT_B + mass * KIRAN_COLLIDER_MASS;
     m.body_type = body_type;
     m.shape = shape;
     d.physics = m;
@@ -608,7 +613,7 @@ fn _kiran_put_section(w: *KiranWriter, list: cstring, deep, section: cstring): i
     return _kiran_put(w, "]\n");
 }
 
-# Adds a size of a collider, `n` numbers at `p`, if it has the one that `which` is.
+# Adds a size of a collider or its mass, `n` numbers at `p`, if it has the one that `which` is.
 fn _kiran_put_size(w: *KiranWriter, m: *KiranPhysicsDef, which, key: cstring, n, p): i64 {
     if ((m.has & which) == 0) { return 0; }
     return _kiran_put_numbers(w, key, n, p, 0);
@@ -658,6 +663,7 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     at = m;
     _kiran_put_section(w, list, deep, "physics");
     _kiran_put_text(w, "body_type", m.body_type);
+    _kiran_put_size(w, m, KIRAN_COLLIDER_MASS, "mass", 1, at + offsetof(KiranPhysicsDef, mass));
     _kiran_put_section(w, list, deep, "physics.collider");
     _kiran_put_text(w, "shape", m.shape);
     _kiran_put_size(w, m, KIRAN_COLLIDER_RADIUS, "radius", 1, at + offsetof(KiranPhysicsDef, radius));

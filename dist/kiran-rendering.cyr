@@ -136,6 +136,15 @@ const _KIRAN_REFLECTIONS = "\x13\xe8\x36\xc8\x55\xa9\x70\x8f\x87\x77\x9c\x63\xad
 const _KIRAN_SOORAT_SHADOW = 2048;
 const _KIRAN_SOORAT_SHADOW_REACH = 30;
 
+# The same for the lamps, all in one picture: so many points each way, in squares of so many. Each of the eight lights
+# of a frame has six of them, one for each side of a lamp; a spotlight needs only the first. How near to a lamp the
+# first thing can be that throws a shadow, in metres, and how wide a spotlight sees, in radians to each side: past 170
+# degrees what is at its edge throws none.
+const _KIRAN_SOORAT_LAMPS = 4096;
+const _KIRAN_SOORAT_SQUARE = 512;
+const _KIRAN_SOORAT_NEAR = 0.05;
+const _KIRAN_SOORAT_WIDEST = 1.4835298641951802;
+
 # What the renderer has on the card of a shape: soorat's SrMesh, of this version.
 struct KiranCardMesh { mesh; version; }
 # A picture on the card: which one of the shelf and in which version, whether its bytes are plain numbers and no
@@ -160,12 +169,17 @@ const _KIRAN_SOORAT_KEPT = 300;
 # `meshes` has a KiranCardMesh for each number of the shelf, `paints` and `textures` are vecs of these, and `places`,
 # with `place_room` numbers, finds a paint by what it is. `painted` has for each surface of the shelf its paint in
 # this frame. `cameras`, `casters` and `draws` are what soorat takes at a time. `poses` says whose bones are in each
-# of soorat's places for figures and in which pose, and when that was needed last.
+# of soorat's places for figures and in which pose, and when that was needed last. `lamps` are the `lamp_count`
+# KiranLits of this frame that throw shadows and are no sun, and `which` says the how-many-th of the lights each of them
+# is. `atlas` is soorat's picture of their shadows, which is there once somebody has needed it, with places for eight.
+# `views` says what the lamp in each place saw when it looked last, as one number, see _kiran_card_view, and `looked`
+# how many looked in this frame.
 struct KiranCard {
     ctx; shelf: *KiranShelf; width; height; size; format; window; target; frame_buffer; deep; flat; shadow;
     pipe; post; line_pipe; sprite_pipe; pass; images; image_versions; image_room; white; shadow_group;
     around; around_color; around_map; table; lines; order; meshes; paints; textures; places; place_room; painted;
     painted_room; frame; lit; sunlit; cameras; casters; draws; joints; poses: i64[192]; turn;
+    atlas; lamps: i64[8]; which: i64[8]; views: i64[8]; lamp_count; looked;
     grading: SrColorGrading;
 }
 
@@ -180,8 +194,8 @@ struct KiranSooratRenderer {
 
 # A mesh that is to be drawn, whether it throws no shadow, and the how-many-th it is; and what is worked out for it:
 # the box around it in the world, whether the camera sees it, how far it is, whether one sees `through` it as through
-# glass, and what soorat has of its shape and of its surface.
-struct KiranQueued { mesh: KiranMesh; bare; order; box: KiranBox; seen; far: f64; through; shape; paint; }
+# glass, what soorat has of its shape and of its surface, and, for lamps, all of what throws its shadow as one number.
+struct KiranQueued { mesh: KiranMesh; bare; order; box: KiranBox; seen; far: f64; through; shape; paint; print; }
 #inline
 fn _kiran_queued(p): *KiranQueued { return p; }
 #inline
@@ -406,10 +420,11 @@ impl KiranRenderer for KiranSooratRenderer {
 # card.cyr — the part of the renderer in soorat.cyr that is on the graphics card: what it has there, and a frame.
 #
 # A frame goes like this. Each shape and each surface that is new or has become another one goes to the card, and so
-# do the bones of each figure. Then the sun looks at all that throws a shadow, and notes how far each point is. Then
-# the camera looks: first at what is solid, the nearest first, so that what is hidden costs little, and then at what
-# one can see through, the farthest first. All that is light so far, as bright as it comes, and soorat's last step
-# makes colours of it that a screen can show, as the grading says. On top of these go lines and pictures.
+# do the bones of each figure. Then the sun looks at all that throws a shadow, and notes how far each point is, and so
+# do the lamps that throw shadows. Then the camera looks: first at what is solid, the nearest first, so that what is
+# hidden costs little, and then at what one can see through, the farthest first. All that is light so far, as bright as
+# it comes, and soorat's last step makes colours of it that a screen can show, as the grading says. On top of these go
+# lines and pictures.
 
 # ── what there is on the card ────────────────────
 
@@ -619,6 +634,7 @@ fn kiran_soorat_close(r: *KiranSooratRenderer): i64 {
     fl_free(c.draws);
     fl_free(c.joints);
     if (c.pipe != 0) { SrModelPipeline_drop(ctx, c.pipe); }
+    SrShadowAtlas_drop(ctx, c.atlas);                      # after what reads it
     r.card = _kiran_card(0);
     return fl_free(c);
 }
@@ -978,7 +994,16 @@ fn _kiran_card_light(l: *KiranLit, out): i64 {
     var inner = _kiran_f32_bits(f32_from(half * 0.8));
     return SrGpuLight_spot(place, way, color, bits, reach, inner, _kiran_f32_bits(f32_from(half)), out);
 }
-# Puts the 8 lights that matter most on the card. Returns the sun among them, which throws the shadows, or 0.
+# Whether a light throws shadows of its own: a lamp or a spotlight that is to have some, and is somewhere.
+#must_use
+fn _kiran_card_throws(l: *KiranLit): i64 {
+    if (l.light.shadow == false || l.light.of == KIRAN_LIGHT_SUN) { return 0; }
+    if (l.light.of == KIRAN_LIGHT_SPOT && (l.light.angle > 0.0) == false) { return 0; }
+    var at = l;
+    return _kiran_all_finite(_kiran_floats_of(at + offsetof(KiranLit, position)), 6);
+}
+# Puts the 8 lights that matter most on the card, and notes which of them throw shadows as lamps do. Returns the sun
+# among them, which has shadows of its own, or 0.
 fn _kiran_card_lights(r: *KiranSooratRenderer, c: *KiranCard): *KiranLit {
     var none: *KiranLit = _kiran_as<KiranLit>(0);
     var bright: f32[1];
@@ -1003,7 +1028,15 @@ fn _kiran_card_lights(r: *KiranSooratRenderer, c: *KiranCard): *KiranLit {
         if (many < 8) { many = many + 1; }
     }
     var lights: u8[512];
-    for (var i = 0; i < many; i += 1) { _kiran_card_light(_kiran_as<KiranLit>(chosen[i]), &lights + 64 * i); }
+    c.lamp_count = 0;
+    for (var i = 0; i < many; i += 1) {
+        var l: *KiranLit = _kiran_as<KiranLit>(chosen[i]);
+        _kiran_card_light(l, &lights + 64 * i);
+        if (r.shadows == false || _kiran_card_throws(l) == 0) { continue; }
+        c.lamps[c.lamp_count] = l;
+        c.which[c.lamp_count] = i;
+        c.lamp_count = c.lamp_count + 1;
+    }
     SrLightArrayUniforms_set_lights(&all, &lights, many);
     var white: f32[3];
     for (var i = 0; i < 3; i += 1) { white[i] = 1.0; }
@@ -1232,16 +1265,180 @@ fn _kiran_card_snap(sun: *KiranLit, at: *f64, step: f64): i64 {
     return 1;
 }
 
-# Lets the sun look at all that throws a shadow. Returns 1, or 0 when the card refuses something.
+# Draws what throws a shadow as a light sees it, by the matrix in the 64 bytes at `by`: into this square of the lamps'
+# picture, or for -1 into the sun's. What the light doesn't see is left out.
+fn _kiran_card_cast(c: *KiranCard, by, square, bad: *i64): i64 {
+    var f: KiranFrustum;
+    var one: SrShadowUniforms;
+    kiran_frustum_of_matrix(&f, _kiran_as<HMat4f>(by));
+    memcpy(&one, by, 64);
+    var i = 0;
+    var go = 0;
+    while (go == 0 || i < vec_len(c.order)) {
+        var n = 0;
+        c.turn = c.turn + 1;
+        while (i < vec_len(c.order) && n < _KIRAN_SOORAT_SLOTS) {
+            var here = vec_get(c.order, i);
+            var q: *KiranQueued = _kiran_queued(here);
+            # What is like glass throws none.
+            if (q.bare == 1 || q.through == 1
+              || kiran_frustum_sees(&f, _kiran_as<KiranBox>(here + offsetof(KiranQueued, box))) == 0) {
+                i = i + 1;
+                continue;
+            }
+            if (_kiran_card_take(c, q, n, c.turn, bad) == 0) { break; }
+            memcpy(&one + 64, here + offsetof(KiranMesh, transform), 64);
+            memcpy(c.casters + n * sizeof(SrShadowUniforms), &one, sizeof(SrShadowUniforms));
+            n = n + 1;
+            i = i + 1;
+        }
+        if (n > 0) { bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_update_casters(c.pipe, c.ctx, 0, c.casters, n)); }
+        if (go == 0 || n > 0) {
+            var no = 0;
+            if (square < 0) { no = SrModelPipeline_render_shadows(c.pipe, c.ctx, c.shadow, c.draws, n, go > 0); }
+            else { no = SrModelPipeline_render_shadows_tile(c.pipe, c.ctx, c.atlas, square, c.draws, n, go > 0); }
+            bad[0] = _kiran_card_bad(bad[0], no);
+        }
+        go = go + 1;
+    }
+    return go;
+}
+
+# Works out a number for each thing that throws a shadow: which shape it is, in which version or pose, of which surface,
+# and where. It is another one when any of that is.
+fn _kiran_card_prints(c: *KiranCard): i64 {
+    for (var i = 0; i < vec_len(c.order); i += 1) {
+        var here = vec_get(c.order, i);
+        var q: *KiranQueued = _kiran_queued(here);
+        q.print = 0;
+        if (q.bare == 1 || q.through == 1) { continue; }
+        var h = hash_u64(q.mesh.mesh_id);
+        h = hash_u64(h ^ kiran_shelf_mesh(c.shelf, q.mesh.mesh_id).version);
+        h = hash_u64(h ^ q.paint);
+        for (var k = 0; k < 64; k += 8) { h = hash_u64(h ^ load64(here + offsetof(KiranMesh, transform) + k)); }
+        q.print = h | 1;
+    }
+    return 1;
+}
+# What a lamp has around it, as one number into `view`: itself, and all that throws a shadow within its reach. While
+# that stays the same, so do its shadows; the order of the things doesn't count, as it goes by the camera. Returns
+# how far away the farthest of them is, in metres, or how far the lamp shines.
+fn _kiran_card_view(c: *KiranCard, l: *KiranLit, view: *i64): f64 {
+    var at = l;
+    var from: *f32 = _kiran_floats_of(at + offsetof(KiranLit, position));
+    var ends: f64 = f32_to(l.light.max_distance);
+    if ((ends > 0.0) == false) { ends = F64_INFINITY; }
+    var most: f64 = 0.0;
+    var h = hash_u64(l.light.of);
+    h = hash_u64(h ^ _kiran_f32_bits(l.light.angle));
+    for (var k = 0; k < 6; k += 1) { h = hash_u64(h ^ _kiran_f32_bits(from[k])); }
+    view[0] = 0;
+    for (var i = 0; i < vec_len(c.order); i += 1) {
+        var here = vec_get(c.order, i);
+        var q: *KiranQueued = _kiran_queued(here);
+        if (q.print == 0) { continue; }
+        var b: *f32 = _kiran_floats_of(here + offsetof(KiranQueued, box));
+        var near: f64 = 0.0;
+        var far: f64 = 0.0;
+        for (var k = 0; k < 3; k += 1) {
+            var low: f64 = f32_to(b[k]) - f32_to(from[k]);
+            var high: f64 = f32_to(b[3 + k]) - f32_to(from[k]);
+            var x: f64 = f64_max(f64_max(low, f64_neg(high)), 0.0);
+            var y: f64 = f64_max(f64_abs(low), f64_abs(high));
+            near = near + x * x;
+            far = far + y * y;
+        }
+        if (near > ends * ends) { continue; }
+        most = f64_max(most, far);
+        view[0] = view[0] + q.print;
+    }
+    most = f64_min(f64_min(f64_sqrt(most) * 1.001, ends), 1000000000000.0);
+    most = f64_max(most, 2.0 * _KIRAN_SOORAT_NEAR);
+    view[0] = hash_u64(hash_u64(view[0]) ^ h ^ _kiran_f64_bits(most)) | 1;
+    return most;
+}
+# Draws one square of the lamps' picture, and tells soorat what is in it. `by` is what the light sees. The little
+# distance to the light that the sun's needs would change nothing here.
+fn _kiran_card_square(c: *KiranCard, square, by, bad: *i64): i64 {
+    _kiran_card_cast(c, by, square, bad);
+    bad[0] = _kiran_card_bad(bad[0], SrShadowAtlas_set_tile_matrix(c.atlas, square, by));
+    return 1;
+}
+# Lets a lamp look, `far` metres far, and puts what it sees into this place.
+fn _kiran_card_look_from(c: *KiranCard, l: *KiranLit, place, far: f64, bad: *i64): i64 {
+    var at = l;
+    var from = at + offsetof(KiranLit, position);
+    var near = _kiran_f32_bits(f32_from(_KIRAN_SOORAT_NEAR));
+    var end = _kiran_f32_bits(f32_from(far));
+    if (l.light.of == KIRAN_LIGHT_SPOT) {
+        var half: f64 = f64_min(f32_to(l.light.angle) * 0.008726646259971648, _KIRAN_SOORAT_WIDEST);          # π / 360
+        var one: SrM4;
+        var way = at + offsetof(KiranLit, direction);
+        sr_spot_light_matrix(from, way, _kiran_f32_bits(f32_from(half)), near, end, &one);
+        return _kiran_card_square(c, 6 * place, &one, bad);
+    }
+    var all: SrPointShadowMap;
+    SrPointShadowMap_new(from, near, end, &all);
+    for (var k = 0; k < 6; k += 1) { _kiran_card_square(c, 6 * place + k, &all + 64 * k, bad); }
+    return 6;
+}
+# Lets the lamps look that throw shadows, but for those that see what is there from the frame before, and tells their
+# lights where that is. `looked` says how many did.
+fn _kiran_card_lamps(c: *KiranCard, bad: *i64): i64 {
+    c.looked = 0;
+    if (c.lamp_count > 0 && c.atlas == 0) {
+        c.atlas = SrShadowAtlas_new(c.ctx, _KIRAN_SOORAT_LAMPS, _KIRAN_SOORAT_SQUARE);
+        if (c.atlas == 0) {
+            bad[0] = 1;
+            return 0;
+        }
+    }
+    if (c.lamp_count > 0) { _kiran_card_prints(c); }
+    var views: i64[8];
+    var fars: f64[8];
+    var places: i64[8];                                    # of each lamp, or -1
+    var taken: i64[8];                                     # whether a place is somebody's
+    for (var k = 0; k < 8; k += 1) { taken[k] = 0; }
+    for (var i = 0; i < c.lamp_count; i += 1) {
+        var view: i64[1];
+        fars[i] = _kiran_card_view(c, _kiran_as<KiranLit>(c.lamps[i]), &view);
+        views[i] = view[0];
+        places[i] = -1;
+        for (var k = 0; k < 8 && places[i] < 0; k += 1) {
+            if (taken[k] == 0 && c.views[k] == views[i]) {
+                places[i] = k;
+                taken[k] = 1;
+            }
+        }
+    }
+    for (var i = 0; i < c.lamp_count; i += 1) {
+        if (places[i] < 0) {
+            var k = 0;
+            while (taken[k] == 1) { k = k + 1; }
+            places[i] = k;
+            taken[k] = 1;
+            _kiran_card_look_from(c, _kiran_as<KiranLit>(c.lamps[i]), k, fars[i], bad);
+            c.views[k] = views[i];
+            c.looked = c.looked + 1;
+        }
+        SrGpuLight_set_shadow_tile(c.lit + offsetof(SrLightArrayUniforms, lights_0) + 64 * c.which[i], 6 * places[i]);
+    }
+    if (c.looked > 0) { bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_update_atlas(c.pipe, c.ctx, c.atlas)); }
+    # A place that nobody has now is empty, and what has gone wrong is done again in the next frame.
+    for (var k = 0; k < 8; k += 1) { if (taken[k] == 0 || bad[0] != 0) { c.views[k] = 0; } }
+    return c.looked;
+}
+
+# Lets the sun and the lamps look at all that throws a shadow. Returns 1, or 0 when the card refuses something.
 fn _kiran_card_shadows(r: *KiranSooratRenderer, c: *KiranCard, sun: *KiranLit): i64 {
     var seen: SrShadowPassUniforms;
     memset(&seen, 0, sizeof(SrShadowPassUniforms));        # with a matrix of nothing all is in the light
-    var one: SrShadowUniforms;
+    var by: SrM4;
     var bad: i64[1];
     bad[0] = 0;
-    var any = sun != 0 && r.shadows && _kiran_card_sun(r, c, sun, &one) == 1;
+    var any = sun != 0 && r.shadows && _kiran_card_sun(r, c, sun, &by) == 1;
     if (any == 1) {
-        memcpy(&seen, &one, 64);
+        memcpy(&seen, &by, 64);
         # What is looked up in the shadows' picture is taken to be a little nearer to the sun: by as much as two of its
         # points lie apart, at most 6 cm. Or the many small sides of a ball would throw shadows on each other, as it is
         # lit as if it were round.
@@ -1252,33 +1449,10 @@ fn _kiran_card_shadows(r: *KiranSooratRenderer, c: *KiranCard, sun: *KiranLit): 
         at[14] = f32_from(f32_to(at[14]) - wide * f64_sqrt(z));
         store32(&seen + 64, _kiran_f32_bits(f32_from(f64_from(_KIRAN_SOORAT_SHADOW))));
     }
-    bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_update_lights(c.pipe, c.ctx, c.lit));
     bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_update_shadow_pass(c.pipe, c.ctx, &seen));
-    var i = 0;
-    var go = 0;
-    while (any == 1 && (go == 0 || i < vec_len(c.order))) {
-        var n = 0;
-        c.turn = c.turn + 1;
-        while (i < vec_len(c.order) && n < _KIRAN_SOORAT_SLOTS) {
-            var q: *KiranQueued = _kiran_queued(vec_get(c.order, i));
-            # What is like glass throws none.
-            if (q.bare == 1 || q.through == 1) {
-                i = i + 1;
-                continue;
-            }
-            if (_kiran_card_take(c, q, n, c.turn, &bad) == 0) { break; }
-            memcpy(&one + 64, vec_get(c.order, i) + offsetof(KiranMesh, transform), 64);
-            memcpy(c.casters + n * sizeof(SrShadowUniforms), &one, sizeof(SrShadowUniforms));
-            n = n + 1;
-            i = i + 1;
-        }
-        if (n > 0) { bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_update_casters(c.pipe, c.ctx, 0, c.casters, n)); }
-        if (go == 0 || n > 0) {
-            bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_render_shadows(c.pipe, c.ctx, c.shadow, c.draws, n,
-                go > 0));
-        }
-        go = go + 1;
-    }
+    if (any == 1) { _kiran_card_cast(c, &by, -1, &bad); }
+    _kiran_card_lamps(c, &bad);
+    bad[0] = _kiran_card_bad(bad[0], SrModelPipeline_update_lights(c.pipe, c.ctx, c.lit));
     return bad[0] == 0;
 }
 

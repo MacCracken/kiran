@@ -93,5 +93,5 @@ These are solid. A drinking glass is hollow and thin, and so is a crate: that is
 - **A plane that flies by itself** has its weight a little before its wings' middle, a small wing far behind as a tail, turned up less than the large ones, and a fin.
 - **Steering** is `kiran_aero_angle(elevator, 0.05)`, in radians: a tail for up and down, the ends of both wings the other way round for rolling, and the fin for the side.
 - **An engine** is a push: `kiran_physics_push(physics, plane, ImForce_new(...))` before the step.
-- **The weight** comes from physics: 1 kg for each m³ of the collider, unless `kiran_collider_mass` says something else. A level can't say it yet.
+- **The weight** comes from physics: 1 kg for each m³ of the collider, unless the level says `mass = 20` in its `physics`, in kg, or the game `kiran_collider_mass`.
 - `force` of the `KiranAeroSurface` says what the air did in the last step, in N along the axes of the world.

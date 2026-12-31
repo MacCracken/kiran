@@ -356,7 +356,7 @@ fn becomes(want: cstring): i64 {
 }
 
 const FOUR = "[[entities]]\nname = \"Ball\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n"
-    + "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.75\n\n"
+    + "mass = 2.5\n[entities.physics.collider]\nshape = \"ball\"\nradius = 0.75\n\n"
     + "[[entities]]\nname = \"Floor\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"static\"\n"
     + "[entities.physics.collider]\nshape = \"box\"\nhalf_extents = [5.0, 1.0, 4.0]\n\n"
     + "[[entities]]\nname = \"Lift\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"kinematic\"\n"
@@ -405,6 +405,55 @@ fn test_saved() {
         + "body_type = \"dynamic\"\n[entities.children.physics.collider]\nshape = \"ball\"\nradius = 0.5\n";
     spawn(larger);
     assert(becomes(larger) == 1, "sizes from above stay above");
+}
+
+# How heavy impetus has the body of an entity, in kg.
+fn weighs(e): f64 { return _kiran_im_mass(physics(), body(e)); }
+
+# A crate that is so large, below a table or not, and what its `physics` says more.
+fn heavy(size: cstring, more: cstring): i64 {
+    var head: cstring = join("[[entities]]\nname = \"Crate\"\nsize = ", size);
+    var physics = "\nphysics = { body_type = \"dynamic\", ";
+    var shape = "collider = { shape = \"box\", half_extents = [0.5, 0.5, 0.5] } }\n";
+    spawn(join(join(head, physics), join(more, shape)));
+    return root(0);
+}
+
+# How heavy a scene makes a body.
+fn test_masses() {
+    test_group("how heavy a body is");
+    var e = heavy("[1, 1, 1]", "");
+    var c: *KiranCollider = collider(e);
+    assert(weighs(e) == 1.0 && c.desc.has_mass == 0, "as heavy as its size makes it");
+    assert(weighs(heavy("[2, 1, 1]", "")) == 2.0, "twice as long is twice as heavy");
+    e = heavy("[1, 1, 1]", "mass = 20, ");
+    c = collider(e);
+    assert(weighs(e) == 20.0 && c.desc.has_mass == 1 && c.desc.mass == 20.0, "or what its scene says, in kg");
+    assert(weighs(heavy("[2, 2, 2]", "mass = 20, ")) == 20.0, "however large it is");
+    assert(weighs(heavy("[1, 1, 1]", "mass = 0.1, ")) == 0.1, "to the last bit");
+
+    # A scene that changes, and one that is saved.
+    var word = "[[entities]]\nname = \"A\"\nposition = [0.0, 0.0, 0.0]\n[entities.physics]\nbody_type = \"dynamic\"\n";
+    var ball = "[entities.physics.collider]\nshape = \"ball\"\n";
+    var of_ball = "[entities.physics.collider]\nshape = \"ball\"\nradius = 0.5\n";
+    spawn(join(join(word, "mass = 3.0\n"), ball));
+    var handle = body(root(0));
+    assert(weighs(root(0)) == 3.0 && becomes(join(join(word, "mass = 3.0\n"), ball)) == 1, "it is saved as written");
+    kiran_collider_mass(collider(root(0)), 9.0);
+    assert(becomes(join(join(word, "mass = 9.0\n"), of_ball)) == 1, "or as the game has made it");
+    update(join(join(word, "mass = 4.0\n"), ball));
+    assert(weighs(root(0)) == 4.0 && body(root(0)) != handle && bodies() == 1, "another mass is another body");
+    update(join(word, ball));
+    c = collider(root(0));
+    assert(c.desc.has_mass == 0 && becomes(join(word, ball)) == 1, "and none is that of its size again");
+    kiran_collider_mass(c, 7.5);
+    assert(becomes(join(join(word, "mass = 7.5\n"), of_ball)) == 1, "one that the game gives is saved");
+    kiran_collider_mass(c, 8.0);
+    assert(becomes(join(join(word, "mass = 8.0\n"), of_ball)) == 1, "and so is another one");
+    spawn(join(join(word, "mass = 3.0\n"), ball));
+    c = collider(root(0));
+    c.desc.has_mass = 0;
+    assert(becomes(join(word, of_ball)) == 1, "nor is one kept that the game takes away");
 }
 
 # An entity with a KiranBodyPlace and no KiranTransform.
@@ -550,6 +599,7 @@ fn main() {
     test_changed();
     test_changed_above();
     test_saved();
+    test_masses();
     test_saved_place();
     test_saved_mirrored();
     test_memory();

@@ -135,6 +135,9 @@ fn test_seen() {
       == 1, "a light that there isn't");
     assert(mistakes(entity("light_intensity = 1\nlight = { of = \"sun\" }\n"),
         "entity 'A': light and light_intensity say the same, so one has to go") == 1, "a light twice");
+    assert(mistakes(entity("light = { of = \"sun\", shadow = true }\n"),
+        "entity 'A': light.shadow is for a lamp or a spotlight, as the sun always throws one") == 1, "a sun's shadow");
+    assert(mistakes(entity("light = { of = \"lamp\", shadow = true }\n"), "") == 0, "but a lamp's is right");
     assert(mistakes(entity("light = { of = \"spot\", angle = 181 }\n"), "entity 'A': light.angle has to be 180 or less")
       == 1, "a cone that is more than half of all");
     assert(mistakes(entity("camera = { fov = 180 }\n"), "entity 'A': camera.fov has to be below 180") == 1,
@@ -277,6 +280,24 @@ fn test_lights() {
     assert(l.of == KIRAN_LIGHT_SPOT && l.intensity == 1.0 && l.max_distance == 8.0 && l.angle == 30.0, "a spotlight");
     assert(saves("[entities.light]\nof = \"spot\"\nintensity = 1.0\nmax_distance = 8.0\nangle = 30.0\n") == 1,
       "with its cone");
+    assert(l.shadow == false, "nobody asked it for shadows");
+    l = light_of(entity("light = { of = \"spot\", angle = 30, shadow = true }\n"));
+    assert(l.shadow, "it throws them when its scene says so");
+    assert(saves("[entities.light]\nof = \"spot\"\nintensity = 1.0\nangle = 30.0\nshadow = true\n") == 1, "for good");
+    l = light_of(entity("light_intensity = 1.5\n"));
+    l.shadow = true;
+    assert(saves("[entities.light]\nintensity = 1.5\nshadow = true\n") == 1, "or a game does");
+    l = light_of(entity("light = { of = \"spot\", angle = 30, shadow = false }\n"));
+    assert(l.shadow == false, "or not");
+    l = light_of(entity("light = { of = \"sun\" }\n"));
+    l.shadow = true;
+    var t, v = kiran_scene_save(world, roots, str_from("S"), TOML, default_alloc(), err);
+    assert(t == Ok && str_contains(v, str_from("sun")) == 1 && str_contains(v, str_from("shadow")) == 0,
+      "a sun needs no word for its own");
+    var fresh: KiranLight;
+    memset(&fresh, 255, sizeof(KiranLight));
+    kiran_light_init(&fresh, 1.0);
+    assert(fresh.shadow == false && fresh.angle == 45.0, "nothing is left of what was there before");
     l = light_of(entity("light = {}\n"));
     assert(l.of == KIRAN_LIGHT_LAMP && l.intensity == 1.0, "a lamp that says nothing");
     assert(saves("[entities.light]\nintensity = 1.0\n") == 1, "stays one");

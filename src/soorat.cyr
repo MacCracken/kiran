@@ -17,6 +17,15 @@
 const _KIRAN_SOORAT_SHADOW = 2048;
 const _KIRAN_SOORAT_SHADOW_REACH = 30;
 
+# The same for the lamps, all in one picture: so many points each way, in squares of so many. Each of the eight lights
+# of a frame has six of them, one for each side of a lamp; a spotlight needs only the first. How near to a lamp the
+# first thing can be that throws a shadow, in metres, and how wide a spotlight sees, in radians to each side: past 170
+# degrees what is at its edge throws none.
+const _KIRAN_SOORAT_LAMPS = 4096;
+const _KIRAN_SOORAT_SQUARE = 512;
+const _KIRAN_SOORAT_NEAR = 0.05;
+const _KIRAN_SOORAT_WIDEST = 1.4835298641951802;
+
 # What the renderer has on the card of a shape: soorat's SrMesh, of this version.
 struct KiranCardMesh { mesh; version; }
 # A picture on the card: which one of the shelf and in which version, whether its bytes are plain numbers and no
@@ -41,12 +50,17 @@ const _KIRAN_SOORAT_KEPT = 300;
 # `meshes` has a KiranCardMesh for each number of the shelf, `paints` and `textures` are vecs of these, and `places`,
 # with `place_room` numbers, finds a paint by what it is. `painted` has for each surface of the shelf its paint in
 # this frame. `cameras`, `casters` and `draws` are what soorat takes at a time. `poses` says whose bones are in each
-# of soorat's places for figures and in which pose, and when that was needed last.
+# of soorat's places for figures and in which pose, and when that was needed last. `lamps` are the `lamp_count`
+# KiranLits of this frame that throw shadows and are no sun, and `which` says the how-many-th of the lights each of them
+# is. `atlas` is soorat's picture of their shadows, which is there once somebody has needed it, with places for eight.
+# `views` says what the lamp in each place saw when it looked last, as one number, see _kiran_card_view, and `looked`
+# how many looked in this frame.
 struct KiranCard {
     ctx; shelf: *KiranShelf; width; height; size; format; window; target; frame_buffer; deep; flat; shadow;
     pipe; post; line_pipe; sprite_pipe; pass; images; image_versions; image_room; white; shadow_group;
     around; around_color; around_map; table; lines; order; meshes; paints; textures; places; place_room; painted;
     painted_room; frame; lit; sunlit; cameras; casters; draws; joints; poses: i64[192]; turn;
+    atlas; lamps: i64[8]; which: i64[8]; views: i64[8]; lamp_count; looked;
     grading: SrColorGrading;
 }
 
@@ -61,8 +75,8 @@ struct KiranSooratRenderer {
 
 # A mesh that is to be drawn, whether it throws no shadow, and the how-many-th it is; and what is worked out for it:
 # the box around it in the world, whether the camera sees it, how far it is, whether one sees `through` it as through
-# glass, and what soorat has of its shape and of its surface.
-struct KiranQueued { mesh: KiranMesh; bare; order; box: KiranBox; seen; far: f64; through; shape; paint; }
+# glass, what soorat has of its shape and of its surface, and, for lamps, all of what throws its shadow as one number.
+struct KiranQueued { mesh: KiranMesh; bare; order; box: KiranBox; seen; far: f64; through; shape; paint; print; }
 #inline
 fn _kiran_queued(p): *KiranQueued { return p; }
 #inline

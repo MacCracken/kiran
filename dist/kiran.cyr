@@ -1924,7 +1924,7 @@ fn _kiran_word_keys(part): cstring {
         }
         KIRAN_SCENE_MODEL => { return "source shape visible=1? shadow=1?"; }
         KIRAN_SCENE_PICTURE => { return "source! size=2> visible=1?"; }
-        KIRAN_SCENE_LIGHT => { return "of intensity=1+ color=3+ max_distance=1+ angle=1>"; }
+        KIRAN_SCENE_LIGHT => { return "of intensity=1+ color=3+ max_distance=1+ angle=1> shadow=1?"; }
         KIRAN_SCENE_CAMERA => { return "fov=1> near=1> far=1>"; }
         KIRAN_SCENE_FILM => { return "source! looping=1? volume=1+ max_distance=1+ spatial=1?"; }
         KIRAN_SCENE_GRADING => {
@@ -2511,6 +2511,9 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             if ((m.has & 16) != 0 && m.numbers[5] > 180.0) {
                 _kiran_check_text(c, "light.angle has to be 180 or less", 0);
             }
+            if ((m.has & 32) != 0 && _kiran_word_of(_KIRAN_LIGHT_OF, _kiran_word_text(m, 0)) == KIRAN_LIGHT_SUN) {
+                _kiran_check_text(c, "light.shadow is for a lamp or a spotlight, as the sun always throws one", 0);
+            }
         }
         KIRAN_SCENE_GRADING => {
             # The camera can be its prefab's.
@@ -2602,23 +2605,26 @@ struct KiranMaterial { color: f32[4]; texture: Str; metallic: f32; roughness: f3
 # rust src/scene.rs: SoundDef
 struct KiranSoundDef { source: Str; volume: f32; spatial; looping; }
 
-# Which sizes of a collider the file gives.
+# Which sizes of a collider the file gives, and whether it says how heavy the body is.
 enum KiranColliderHas {
     KIRAN_COLLIDER_RADIUS = 1;
     KIRAN_COLLIDER_HALF_HEIGHT = 2;
     KIRAN_COLLIDER_HALF_EXTENTS = 4;
     KIRAN_COLLIDER_POINT_A = 8;
     KIRAN_COLLIDER_POINT_B = 16;
+    KIRAN_COLLIDER_MASS = 32;
 }
 
 # The body of an entity and the shape it collides with: "ball", "box", "capsule" or "segment". `has` is a sum of
-# KIRAN_COLLIDER_*; a size that it doesn't have is 0.
+# KIRAN_COLLIDER_*; a size that it doesn't have is 0. `mass` is in kg, however large the body is; without one it is as
+# heavy as its size makes it. 1.1.0 has that for its colliders, and no word for it in a scene.
 # rust src/scene.rs: PhysicsDef, ColliderDef
 struct KiranPhysicsDef {
     body_type: Str;
     shape: Str;
     has;
     radius: f64; half_height: f64; half_extents: f64[3]; point_a: f64[3]; point_b: f64[3];
+    mass: f64;
 }
 
 # An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics, and of the words only those for
@@ -2806,6 +2812,8 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     var shape = 0;
     var at = m;
     if (_kiran_scene_needs(c, "body_type", &body_type) < 0) { return -1; }
+    var mass = _kiran_table_numbers(c, "mass", 1, at + offsetof(KiranPhysicsDef, mass), 0);
+    if (mass < 0) { return -1; }
     got = _kiran_table_into(c, "collider", "physics.collider");
     if (got == 0) { return _kiran_table_fail_key(c, "collider", " is missing"); }
     if (got < 0 || _kiran_scene_needs(c, "shape", &shape) < 0) { return -1; }
@@ -2820,7 +2828,7 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     var b = _kiran_table_numbers(c, "point_b", 3, at + offsetof(KiranPhysicsDef, point_b), 0);
     if (b < 0) { return -1; }
     m.has = radius * KIRAN_COLLIDER_RADIUS + height * KIRAN_COLLIDER_HALF_HEIGHT + extents * KIRAN_COLLIDER_HALF_EXTENTS
-    + a * KIRAN_COLLIDER_POINT_A + b * KIRAN_COLLIDER_POINT_B;
+    + a * KIRAN_COLLIDER_POINT_A + b * KIRAN_COLLIDER_POINT_B + mass * KIRAN_COLLIDER_MASS;
     m.body_type = body_type;
     m.shape = shape;
     d.physics = m;
@@ -3174,7 +3182,7 @@ fn _kiran_put_section(w: *KiranWriter, list: cstring, deep, section: cstring): i
     return _kiran_put(w, "]\n");
 }
 
-# Adds a size of a collider, `n` numbers at `p`, if it has the one that `which` is.
+# Adds a size of a collider or its mass, `n` numbers at `p`, if it has the one that `which` is.
 fn _kiran_put_size(w: *KiranWriter, m: *KiranPhysicsDef, which, key: cstring, n, p): i64 {
     if ((m.has & which) == 0) { return 0; }
     return _kiran_put_numbers(w, key, n, p, 0);
@@ -3224,6 +3232,7 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     at = m;
     _kiran_put_section(w, list, deep, "physics");
     _kiran_put_text(w, "body_type", m.body_type);
+    _kiran_put_size(w, m, KIRAN_COLLIDER_MASS, "mass", 1, at + offsetof(KiranPhysicsDef, mass));
     _kiran_put_section(w, list, deep, "physics.collider");
     _kiran_put_text(w, "shape", m.shape);
     _kiran_put_size(w, m, KIRAN_COLLIDER_RADIUS, "radius", 1, at + offsetof(KiranPhysicsDef, radius));
@@ -7723,24 +7732,28 @@ enum KiranLightKind {
 # An entity that shines. `intensity` is how brightly, `of` what it is, and `color` how much red, green and blue it
 # has. A sun and a spotlight shine to where the entity looks, along its -z. A lamp and a spotlight reach
 # `max_distance` metres, or without an end for 0, and a spotlight has a cone of `angle` degrees from one side to the
-# other.
+# other. What stands in its way throws a `shadow`, if a lamp or a spotlight is to have that: it costs time in each
+# frame. The first sun has shadows without being asked.
 # rust src/scene.rs: LightComponent
-struct KiranLight { intensity: f32; of: KiranLightKind; color: f32[3]; max_distance: f32; angle: f32; }
+struct KiranLight {
+    intensity: f32; of: KiranLightKind; color: f32[3]; max_distance: f32; angle: f32; shadow: bool;
+}
 
-# A white lamp, this bright.
+# A white lamp, this bright, without shadows.
 fn kiran_light_init(l: *KiranLight, intensity: f32): i64 {
     l.intensity = intensity;
     l.of = KIRAN_LIGHT_LAMP;
     for (var i = 0; i < 3; i += 1) { l.color[i] = 1.0; }
     l.max_distance = 0.0;
     l.angle = 45.0;
+    l.shadow = false;
     return 0;
 }
 # Whether it is such a lamp, whatever its intensity.
 #must_use
 fn _kiran_light_is_plain(l: *KiranLight): i64 {
     return l.of == KIRAN_LIGHT_LAMP && l.color[0] == 1.0 && l.color[1] == 1.0 && l.color[2] == 1.0
-    && l.max_distance == 0.0;
+    && l.max_distance == 0.0 && l.shadow == false;
 }
 # What a scene says with `light`. A word that there isn't is a lamp.
 fn _kiran_light_read(l: *KiranLight, d: *KiranWordDef): i64 {
@@ -7750,6 +7763,7 @@ fn _kiran_light_read(l: *KiranLight, d: *KiranWordDef): i64 {
     for (var i = 0; i < 3; i += 1) { l.color[i] = _kiran_word_number(d, 2, 1 + i, 1.0); }
     l.max_distance = _kiran_word_number(d, 3, 4, 0.0);
     l.angle = _kiran_word_number(d, 4, 5, 45.0);
+    l.shadow = _kiran_word_number(d, 5, 6, 0.0) != 0.0;
     return 0;
 }
 # And the other way round, in the memory of `al`: a record, or 0 without memory.
@@ -7767,6 +7781,7 @@ fn _kiran_light_say(l: *KiranLight, al): *KiranWordDef {
     }
     _kiran_word_say(d, 3, 4, l.max_distance, 0.0);
     if (l.of == KIRAN_LIGHT_SPOT) { _kiran_word_say(d, 4, 5, l.angle, 45.0); }
+    if (l.shadow && l.of != KIRAN_LIGHT_SUN) { _kiran_word_say(d, 5, 6, 1.0, 0.0); }
     return d;
 }
 
@@ -8068,7 +8083,7 @@ fn _kiran_check_thing(c: *KiranSceneCheck): i64 {
     return 0;
 }
 
-# A size or a point of a shape, when the file gives it.
+# A size or a point of a shape, or a mass, when the file gives it.
 fn _kiran_check_size(c: *KiranSceneCheck, which, key: cstring, rule, n, at): i64 {
     var m: *KiranPhysicsDef = c.d.physics;
     if ((m.has & which) == 0) { return 0; }
@@ -8083,6 +8098,7 @@ fn _kiran_check_physics(c: *KiranSceneCheck): i64 {
     if (str_eq_cstr(kind, "dynamic") == 0 && str_eq_cstr(kind, "static") == 0 && str_eq_cstr(kind, "kinematic") == 0) {
         _kiran_check_text(c, "there is no such physics.body_type: ", kind);
     }
+    _kiran_check_size(c, KIRAN_COLLIDER_MASS, "physics.mass", _KIRAN_CHECK_ABOVE_0, 1, offsetof(KiranPhysicsDef, mass));
     var shape = m.shape;
     if (str_eq_cstr(shape, "ball") == 0 && str_eq_cstr(shape, "box") == 0 && str_eq_cstr(shape, "capsule") == 0
       && str_eq_cstr(shape, "segment") == 0) {

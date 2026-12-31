@@ -2,7 +2,7 @@
 
 What kiran's port has found in other libraries and filed there, for whoever repairs it: one task for each repository. kiran works with all of it as it is today. Nothing here holds up the port.
 
-**State**: 2026-12-30, after phase 10.2. The longer story of each is in the [plan](kiran-port-plan.md), §9, by its number.
+**State**: 2026-12-30, after phase 10.2 and the small change behind it. Repairs are being made since then, each a patch version of its repository: what is done says so below. The longer story of each is in the [plan](kiran-port-plan.md), §9, by its number.
 
 ## How to take one on
 
@@ -20,7 +20,7 @@ What one hears or sees, or what stops a game, most worth it first:
 3. **svara**: every voice is 4 % too low (L45), and a diphthong takes ten times as long as any other sound (L46).
 4. **kavach**: scripts on Windows, and a `wasmtime` that comes with the game (L60).
 5. **goonj**: a room that is too large ends the program (L39).
-6. **sankhya**: one name that keeps `world` and `audio` out of the same game (L9). It is small, and phase 10.4 would like it.
+6. **sankhya** and **itihas**: names that keep `world` and `audio` out of the same game (L9, L67). Both are being repaired, and phase 10.4 needs their releases.
 
 ## By repository
 
@@ -93,7 +93,8 @@ What one hears or sees, or what stops a game, most worth it first:
 
 | Repository, issue | What is wrong | What kiran does until then | |
 |---|---|---|---|
-| **sankhya** `2026-12-30-mod-inverse-collides-with-abaco` (L9) | a name that abaco has as well | nothing: `world` and `audio` don't fit into one program | new |
+| **sankhya** `2026-12-30-mod-inverse-collides-with-abaco` (L9) | a name that abaco has as well | nothing: `world` and `audio` don't fit into one program | repaired in 3.5.1, with three more names that abaco and hisab have as well; not released yet |
+| **itihas** `2026-12-30-str-lower-and-str-upper-collide-with-abaco` (L67) | two names that abaco has as well: behind abaco it breaks the registry of units, before it there are two warnings | nothing: sankhya needs itihas, so the same two bundles don't fit into one program | repaired in 2.7.2, with `xalloc`, which avatara has as well; not released yet |
 | **bodh** `2026-12-30-kiran-three-laws-beyond-one-ulp` (L66) | Hick's, Fitts' and Ebbinghaus' laws up to hundreds of ulps off | works them out: `src/cognition.cyr`, which bodh can take over | new |
 | **dravya** `2026-12-30-kiran-blows-in-a-game` (L65) | a blow takes 200 µs; concrete and oak have no strength for being pressed | works it out in 6 µs: `src/wear.cyr` | new |
 | **ushma** `2026-12-30-kiran-heats-of-melting-for-the-materials` (L64) | only water has heats of melting and boiling | brings the numbers: `src/heat.cyr`, `src/dynamics.cyr` | new |

@@ -32,24 +32,28 @@ enum KiranLightKind {
 # An entity that shines. `intensity` is how brightly, `of` what it is, and `color` how much red, green and blue it
 # has. A sun and a spotlight shine to where the entity looks, along its -z. A lamp and a spotlight reach
 # `max_distance` metres, or without an end for 0, and a spotlight has a cone of `angle` degrees from one side to the
-# other.
+# other. What stands in its way throws a `shadow`, if a lamp or a spotlight is to have that: it costs time in each
+# frame. The first sun has shadows without being asked.
 # rust src/scene.rs: LightComponent
-struct KiranLight { intensity: f32; of: KiranLightKind; color: f32[3]; max_distance: f32; angle: f32; }
+struct KiranLight {
+    intensity: f32; of: KiranLightKind; color: f32[3]; max_distance: f32; angle: f32; shadow: bool;
+}
 
-# A white lamp, this bright.
+# A white lamp, this bright, without shadows.
 fn kiran_light_init(l: *KiranLight, intensity: f32): i64 {
     l.intensity = intensity;
     l.of = KIRAN_LIGHT_LAMP;
     for (var i = 0; i < 3; i += 1) { l.color[i] = 1.0; }
     l.max_distance = 0.0;
     l.angle = 45.0;
+    l.shadow = false;
     return 0;
 }
 # Whether it is such a lamp, whatever its intensity.
 #must_use
 fn _kiran_light_is_plain(l: *KiranLight): i64 {
     return l.of == KIRAN_LIGHT_LAMP && l.color[0] == 1.0 && l.color[1] == 1.0 && l.color[2] == 1.0
-    && l.max_distance == 0.0;
+    && l.max_distance == 0.0 && l.shadow == false;
 }
 # What a scene says with `light`. A word that there isn't is a lamp.
 fn _kiran_light_read(l: *KiranLight, d: *KiranWordDef): i64 {
@@ -59,6 +63,7 @@ fn _kiran_light_read(l: *KiranLight, d: *KiranWordDef): i64 {
     for (var i = 0; i < 3; i += 1) { l.color[i] = _kiran_word_number(d, 2, 1 + i, 1.0); }
     l.max_distance = _kiran_word_number(d, 3, 4, 0.0);
     l.angle = _kiran_word_number(d, 4, 5, 45.0);
+    l.shadow = _kiran_word_number(d, 5, 6, 0.0) != 0.0;
     return 0;
 }
 # And the other way round, in the memory of `al`: a record, or 0 without memory.
@@ -76,6 +81,7 @@ fn _kiran_light_say(l: *KiranLight, al): *KiranWordDef {
     }
     _kiran_word_say(d, 3, 4, l.max_distance, 0.0);
     if (l.of == KIRAN_LIGHT_SPOT) { _kiran_word_say(d, 4, 5, l.angle, 45.0); }
+    if (l.shadow && l.of != KIRAN_LIGHT_SUN) { _kiran_word_say(d, 5, 6, 1.0, 0.0); }
     return d;
 }
 

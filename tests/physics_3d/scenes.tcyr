@@ -177,6 +177,32 @@ fn test_above() {
     assert(turned(e, 0.0, 0.0, HALF, HALF) == 1, "but around what goes into the mirror it stays");
 }
 
+# How heavy impetus has the body of an entity, in kg.
+fn weighs(e): f64 { return _kiran_im_mass(physics(), body(e)); }
+
+# A crate that is so large, below a table or not, and what its `physics` says more.
+fn heavy(size: cstring, more: cstring): i64 {
+    var head: cstring = join("[[entities]]\nname = \"Crate\"\nsize = ", size);
+    var physics = "\nphysics = { body_type = \"dynamic\", ";
+    var shape = "collider = { shape = \"box\", half_extents = [0.5, 0.5, 0.5] } }\n";
+    spawn(join(join(head, physics), join(more, shape)));
+    return root(0);
+}
+
+# How heavy a scene makes a body.
+fn test_masses() {
+    test_group("how heavy a body is");
+    var e = heavy("[1, 1, 1]", "");
+    var c: *KiranCollider = collider(e);
+    assert(weighs(e) == 1.0 && c.desc.has_mass == 0, "as heavy as its size makes it");
+    assert(weighs(heavy("[2, 1, 1]", "")) == 2.0, "twice as long is twice as heavy");
+    e = heavy("[1, 1, 1]", "mass = 20, ");
+    c = collider(e);
+    assert(weighs(e) == 20.0 && c.desc.has_mass == 1 && c.desc.mass == 20.0, "or what its scene says, in kg");
+    assert(weighs(heavy("[2, 2, 2]", "mass = 20, ")) == 20.0, "however large it is");
+    assert(weighs(heavy("[1, 1, 1]", "mass = 0.1, ")) == 0.1, "to the last bit");
+}
+
 # When the scene changes.
 fn test_changed() {
     test_group("a scene that changes");
@@ -308,6 +334,7 @@ fn main() {
     err = alloc(sizeof(KiranError));
     test_turns();
     test_above();
+    test_masses();
     test_changed();
     test_there_and_back();
     test_saved_place();

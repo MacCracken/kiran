@@ -1265,6 +1265,12 @@ fn _kiran_physics_warn(entity, message: cstring, word: Str): i64 {
 # dynamic one, and an unknown shape is a ball of 0.5. Returns whether it knows the kind, and 2 more when it knows the
 # shape.
 fn _kiran_physics_from(d: *KiranPhysicsDef, body: *KiranBody, c: *KiranCollider): i64 {
+    var known = _kiran_physics_shape_from(d, body, c);
+    if ((d.has & KIRAN_COLLIDER_MASS) != 0) { kiran_collider_mass(c, d.mass); }
+    return known;
+}
+# All of that but how heavy it is.
+fn _kiran_physics_shape_from(d: *KiranPhysicsDef, body: *KiranBody, c: *KiranCollider): i64 {
     var known = 3;
     if (str_eq_cstr(d.body_type, "static") == 1) { kiran_body_fixed(body); }
     elif (str_eq_cstr(d.body_type, "kinematic") == 1) { kiran_body_kinematic(body); } else {
@@ -1361,17 +1367,18 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
 
 # ── into a scene ────────────────────
 
-# Whether two bodies of the same kind have colliders of the same shape, as a scene can say it.
+# Whether two bodies of the same kind have colliders of the same shape and are as heavy, as a scene can say it.
 #must_use
 fn _kiran_physics_same_shape(a: *KiranCollider, b: *KiranCollider): i64 {
+    if (a.desc.has_mass != b.desc.has_mass || (a.desc.has_mass == 1 && a.desc.mass != b.desc.mass)) { return 0; }
     var p = a;
     var q = b;
     var at = offsetof(KiranCollider, desc.shape);
     return memeq(p + at, q + at, sizeof(ImColliderShape)) == 1;
 }
 
-# What a scene says of this body and this collider, in the memory of `al`: its shape, whatever its size is, without
-# what it is made of. 0 without memory, and for a hull, which scenes don't have.
+# What a scene says of this body and this collider, in the memory of `al`: its shape, whatever its size is, and its
+# mass if it has one of its own, without what it is made of. 0 without memory, and for a hull, which scenes don't have.
 #must_use
 fn _kiran_physics_def_of(al, body: *KiranBody, c: *KiranCollider): *KiranPhysicsDef {
     var none: *KiranPhysicsDef = _kiran_physics_def(0);
@@ -1411,6 +1418,10 @@ fn _kiran_physics_def_of(al, body: *KiranBody, c: *KiranCollider): *KiranPhysics
             d.point_b[2] = s.b.z;
         }
         _ => { return none; }
+    }
+    if (c.desc.has_mass == 1) {
+        d.has = d.has + KIRAN_COLLIDER_MASS;
+        d.mass = c.desc.mass;
     }
     d.body_type = str_from_a(al, kind);
     d.shape = str_from_a(al, shape);

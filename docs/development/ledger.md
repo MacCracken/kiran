@@ -650,8 +650,8 @@
 | `src/scene.rs` | `scene_file_errors_name_the_file` | 4.2 | `tests/scene.tcyr:728` |
 | `src/scene.rs` | `save_covers_every_listed_live_entity` | 4.3 | `tests/scene_save.tcyr:199` |
 | `src/scene.rs` | `save_depth_matches_what_loads` | 4.3 | `tests/scene_save.tcyr:234` |
-| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 | `tests/physics/scenes.tcyr:411` |
-| `src/scene.rs` | `validate_scene_shortens_long_paths` | 4.2 | `tests/scene_check.tcyr:178` |
+| `src/scene.rs` | `save_uses_body_position_without_position` | 6.1 | `tests/physics/scenes.tcyr:460` |
+| `src/scene.rs` | `validate_scene_shortens_long_paths` | 4.2 | `tests/scene_check.tcyr:184` |
 | `src/scene.rs` | `doc 176` | 4.2 | `tests/spawn.tcyr:109` |
 | `src/scene.rs` | `doc 520` | 4.2 | `tests/scene_check.tcyr:43` |
 | `src/script.rs` | `script_builder` | 9.2 | `tests/scripts/messages.tcyr:3` |
@@ -1162,17 +1162,17 @@
 | `src/gpu.rs` | `FrameHistogram::average_luminance` | 8.2 | `src/tones.cyr:80` |
 | `src/gpu.rs` | `FrameHistogram::is_underexposed` | 8.2 | `src/tones.cyr:95` |
 | `src/gpu.rs` | `FrameHistogram::is_overexposed` | 8.2 | `src/tones.cyr:99` |
-| `src/gpu.rs` | `SooratRenderer` | 8.1 | `src/soorat.cyr:55` |
-| `src/gpu.rs` | `SooratRenderer::new` | 8.1 | `src/soorat.cyr:74` |
-| `src/gpu.rs` | `SooratRenderer::clear_color` | 8.1 | `src/soorat.cyr:133` |
-| `src/gpu.rs` | `SooratRenderer::sprite_count` | 8.1 | `src/soorat.cyr:140` |
-| `src/gpu.rs` | `SooratRenderer::frame_count` | 8.1 | `src/soorat.cyr:148` |
-| `src/gpu.rs` | `SooratRenderer::camera` | 8.1 | `src/soorat.cyr:152` |
-| `src/gpu.rs` | `SooratRenderer::sprite_batch` | 8.1 | `src/soorat.cyr:144` |
-| `src/gpu.rs` | `SooratRenderer::mesh_queue` | 8.1 | `src/soorat.cyr:164` |
-| `src/gpu.rs` | `SooratRenderer::mesh_count` | 8.1 | `src/soorat.cyr:160` |
-| `src/gpu.rs` | `SooratRenderer::config` | 8.1 | `src/soorat.cyr:123` |
-| `src/gpu.rs` | `SooratRenderer::default` | 8.1 | `src/soorat.cyr:74` |
+| `src/gpu.rs` | `SooratRenderer` | 8.1 | `src/soorat.cyr:69` |
+| `src/gpu.rs` | `SooratRenderer::new` | 8.1 | `src/soorat.cyr:88` |
+| `src/gpu.rs` | `SooratRenderer::clear_color` | 8.1 | `src/soorat.cyr:147` |
+| `src/gpu.rs` | `SooratRenderer::sprite_count` | 8.1 | `src/soorat.cyr:154` |
+| `src/gpu.rs` | `SooratRenderer::frame_count` | 8.1 | `src/soorat.cyr:162` |
+| `src/gpu.rs` | `SooratRenderer::camera` | 8.1 | `src/soorat.cyr:166` |
+| `src/gpu.rs` | `SooratRenderer::sprite_batch` | 8.1 | `src/soorat.cyr:158` |
+| `src/gpu.rs` | `SooratRenderer::mesh_queue` | 8.1 | `src/soorat.cyr:178` |
+| `src/gpu.rs` | `SooratRenderer::mesh_count` | 8.1 | `src/soorat.cyr:174` |
+| `src/gpu.rs` | `SooratRenderer::config` | 8.1 | `src/soorat.cyr:137` |
+| `src/gpu.rs` | `SooratRenderer::default` | 8.1 | `src/soorat.cyr:88` |
 | `src/input.rs` | `KeyCode` | 5.1 | `src/input.cyr:19` |
 | `src/input.rs` | `KeyCode::json` | 5.1 | `src/input.cyr:19` |
 | `src/input.rs` | `MouseButton` | 5.1 | `src/input.cyr:48` |
@@ -1543,17 +1543,17 @@
 | `src/render.rs` | `NullRenderer::default` | 5.2 | `src/render.cyr:109` |
 | `src/render.rs` | `NullRenderer::new` | 5.2 | `src/render.cyr:109` |
 | `src/render.rs` | `NullRenderer::last_frame_command_count` | 5.2 | `src/render.cyr:119` |
-| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:84` |
+| `src/scene.rs` | `SceneDefinition` | 4.2 | `src/scene.cyr:87` |
 | `src/scene.rs` | `SceneDefinition::json` | 4.2 | not carried |
-| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:70` |
+| `src/scene.rs` | `EntityDef` | 4.2 | `src/scene.cyr:73` |
 | `src/scene.rs` | `EntityDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:50` |
+| `src/scene.rs` | `PhysicsDef` | 4.2 | `src/scene.cyr:52` |
 | `src/scene.rs` | `PhysicsDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `ColliderDef` | 4.2 | `src/scene.cyr:50` |
+| `src/scene.rs` | `ColliderDef` | 4.2 | `src/scene.cyr:52` |
 | `src/scene.rs` | `ColliderDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `SoundDef` | 4.2 | `src/scene.cyr:36` |
 | `src/scene.rs` | `SoundDef::json` | 4.2 | not carried |
-| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:70` |
+| `src/scene.rs` | `PrefabDef` | 4.2 | `src/scene.cyr:73` |
 | `src/scene.rs` | `PrefabDef::json` | 4.2 | not carried |
 | `src/scene.rs` | `Position` | 4.2 | not carried |
 | `src/scene.rs` | `Transform` | 4.1 | `src/transform.cyr:18` |
@@ -1566,20 +1566,20 @@
 | `src/scene.rs` | `GlobalTransform::default` | 4.1 | `src/transform.cyr:67` |
 | `src/scene.rs` | `propagate_transforms` | 4.1 | `src/transform.cyr:510` |
 | `src/scene.rs` | `Name` | 4.2 | `src/parts.cyr:12` |
-| `src/scene.rs` | `LightComponent` | 4.2 | `src/parts.cyr:36` |
+| `src/scene.rs` | `LightComponent` | 4.2 | `src/parts.cyr:37` |
 | `src/scene.rs` | `Tags` | 4.2 | `src/parts.cyr:19` |
 | `src/scene.rs` | `Parent` | 4.1 | `src/hierarchy.cyr:11` |
 | `src/scene.rs` | `Children` | 4.1 | `src/hierarchy.cyr:16` |
 | `src/scene.rs` | `Material` | 4.2 | `src/scene.cyr:31` |
 | `src/scene.rs` | `Material::json` | 4.2 | `src/scene.cyr:31` |
-| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:113` |
-| `src/scene.rs` | `Material::to_material_uniforms` | 8.1 | `src/soorat.cyr:171` |
+| `src/scene.rs` | `Material::default` | 4.2 | `src/scene.cyr:116` |
+| `src/scene.rs` | `Material::to_material_uniforms` | 8.1 | `src/soorat.cyr:185` |
 | `src/scene.rs` | `set_parent` | 4.1 | `src/hierarchy.cyr:93` |
 | `src/scene.rs` | `despawn_recursive` | 4.1 | `src/hierarchy.cyr:136` |
 | `src/scene.rs` | `remove_parent` | 4.1 | `src/hierarchy.cyr:116` |
 | `src/scene.rs` | `load_scene` | 4.2 | `src/scene.cyr:22` |
-| `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:571` |
-| `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:222` |
+| `src/scene.rs` | `load_scene_file` | 4.2 | `src/scene.cyr:576` |
+| `src/scene.rs` | `validate_scene` | 4.2 | `src/scene_check.cyr:223` |
 | `src/scene.rs` | `save_scene` | 4.3 | `src/scene_save.cyr:212` |
 | `src/scene.rs` | `instance_scene` | 4.2 | `src/spawn.cyr:490` |
 | `src/scene.rs` | `spawn_scene` | 4.2 | `src/spawn.cyr:490` |

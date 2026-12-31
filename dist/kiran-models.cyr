@@ -1483,12 +1483,13 @@ fn kiran_shelf_simple(s: *KiranShelf, shape, err: *KiranError): Result {
 
 # How a world is shown. A resource.
 #
-# To set: `shadows`, whether the sun throws any, and `gizmos`, whether there are lines. For `ambient` below 0 the
+# To set: `shadows`, whether anything throws any, and `gizmos`, whether there are lines. For `ambient` below 0 the
 # light from all sides is what suits the other lights, and for `has_sky` 0 so is the colour behind everything; see
 # kiran_stage_sky.
 #
-# `figures` are those who can be bent, by their entities, and `frame` counts what was drawn.
-struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; }
+# `figures` are those who can be bent, by their entities, `frame` counts what was drawn, and `al` is an arena for what a
+# frame needs until it is over. It stays, as each new one would leave 96 bytes behind for good.
+struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; al; }
 
 # Somebody who can be bent: of which model, how, and the numbers that their pieces have on the shelf, 0 for one that
 # no bone bends. `seen` is the frame in which they were there last.
@@ -1507,6 +1508,8 @@ fn _kiran_staged_free(p): i64 {
 }
 # Gives a stage back.
 fn kiran_stage_drop(s: *KiranStage): i64 {
+    if (s.al != 0) { arena_free(allocator_state(s.al)); }
+    s.al = 0;
     if (s.figures == 0) { return 0; }
     for (var i = 0; i < vec_len(s.figures); i += 1) { _kiran_staged_free(vec_get(s.figures, i)); }
     vec_free_a(fl_allocator(), s.figures);
@@ -1543,7 +1546,11 @@ fn kiran_stage_start(w: *KiranWorld, err: *KiranError): Result {
     s.gizmos = true;
     s.ambient = f32_from(-1.0);
     s.figures = vec_with_capacity_a(fl_allocator(), 0);
-    if (s.figures == 0) { return _kiran_fail_memory(err); }
+    s.al = arena_allocator_growable(4096);
+    if (s.figures == 0 || s.al == 0) {
+        kiran_stage_drop(&s);
+        return _kiran_fail_memory(err);
+    }
     var t, v = kiran_set_resource(w, &s, err);
     if (t == Ok) { return Ok(v); }
     kiran_stage_drop(&s);
@@ -1890,7 +1897,7 @@ fn _kiran_stage_models(w: *KiranWorld, s: *KiranStage, shelf: *KiranShelf, r: dy
             if (place == 0) { memcpy(at, _kiran_piece_place(p), 64); }
             else { _kiran_figure_times(place, _kiran_floats_of(_kiran_piece_place(p)), _kiran_floats_of(at)); }
             var draw = KiranDrawMesh(one);
-            if (m.shadow == false) { draw = KiranDrawMeshBare(one); }
+            if (m.shadow == false || s.shadows == false) { draw = KiranDrawMeshBare(one); }
             r.renderer_submit(draw, err)?;
         }
     }
@@ -1947,11 +1954,10 @@ fn _kiran_stage_picture(w: *KiranWorld, shelf: *KiranShelf, entity, p: *KiranPic
     }
     return 1;
 }
-# Tells of the pictures, the farthest first.
-fn _kiran_stage_pictures(w: *KiranWorld, shelf: *KiranShelf, r: dyn KiranRenderer, err: *KiranError): Result {
+# Tells of the pictures, the farthest first. `al` is an arena that is emptied for it.
+fn _kiran_stage_pictures(w: *KiranWorld, al, shelf: *KiranShelf, r: dyn KiranRenderer, err: *KiranError): Result {
     var q: KiranQuery;
-    var al = arena_allocator_growable(4096);
-    if (al == 0) { return _kiran_fail_memory(err); }
+    arena_reset(allocator_state(al));
     var list = vec_new_a(al);
     var t = Ok;
     var v = 0;
@@ -1978,7 +1984,6 @@ fn _kiran_stage_pictures(w: *KiranWorld, shelf: *KiranShelf, r: dyn KiranRendere
     for (var i = 0; t == Ok && i < vec_len(list); i += 1) {
         t, v = r.renderer_submit(KiranDrawSprite(_kiran_staged_picture(vec_get(list, i)).sprite), err);
     }
-    arena_free(allocator_state(al));
     if (t == Err) { return Err(v); }
     return Ok(0);
 }
@@ -2016,7 +2021,7 @@ fn kiran_stage_begin(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *
     var lit = _kiran_stage_lights(w, r, err)?;
     _kiran_stage_sky(s, r, lit == 1, err)?;
     _kiran_stage_models(w, s, shelf, r, err)?;
-    _kiran_stage_pictures(w, shelf, r, err)?;
+    _kiran_stage_pictures(w, s.al, shelf, r, err)?;
     var lines: *KiranGizmos = kiran_resource<KiranGizmos>(w);
     if (s.gizmos && lines != 0) {
         var all = KiranDrawn { lines };

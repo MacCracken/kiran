@@ -221,6 +221,307 @@ fn test_shadows() {
     assert(right == 1 && at(-0.05, -4.5, 1) >= bright - 1, "or none at all");
 }
 
+# A lamp, or a spotlight that shines straight down, or up.
+fn lamp(of, x: f64, y: f64, z: f64, up): i64 {
+    var t, e = kiran_spawn(world, err);
+    var place: KiranTransform;
+    var q: HQuatf;
+    kiran_transform_init(&place);
+    kiran_transform_move(&place, f32_from(x), f32_from(y), f32_from(z));
+    kiran_turn_set(&q, 1.0, 0.0, 0.0, 90.0 * f64_from(up));
+    kiran_transform_turn(&place, &q);
+    var l: KiranLight;
+    kiran_light_init(&l, 6.0);
+    l.of = of;
+    l.angle = 100.0;
+    l.shadow = true;
+    var v = 0;
+    t, v = kiran_set(world, e, &place, err);
+    t, v = kiran_set(world, e, &l, err);
+    return e;
+}
+# Whether something is between a place on the floor, y = 0, and a light: one of the `n` boxes at `boxes`, each its
+# middle and how large it is, four f64s, made larger by `more` on each side.
+fn hidden(x: f64, z: f64, light: *f64, boxes: *f64, n, more: f64): i64 {
+    var from: f64[3];
+    from[0] = x;
+    from[1] = 0.0;
+    from[2] = z;
+    for (var i = 0; i < n; i += 1) {
+        var first: f64 = 0.0;
+        var last: f64 = 1.0;
+        for (var k = 0; k < 3; k += 1) {
+            var way: f64 = light[k] - from[k];
+            var half: f64 = boxes[4 * i + 3] * 0.5 + more;
+            var low: f64 = boxes[4 * i + k] - half - from[k];
+            var high: f64 = boxes[4 * i + k] + half - from[k];
+            if (way == 0.0) {
+                if (low > 0.0 || high < 0.0) { last = -1.0; }
+                continue;
+            }
+            first = f64_max(first, f64_min(low / way, high / way));
+            last = f64_min(last, f64_max(low / way, high / way));
+        }
+        if (first <= last) { return 1; }
+    }
+    return 0;
+}
+# A floor with `n` boxes over it and a light, seen from above, or all of it upside down and seen from below. Compares
+# each pixel of the floor with the same picture without shadows: where a box hides the light there is only what comes
+# from all sides, and elsewhere nothing has changed. What is as near as a pixel to an edge is left out. Returns how
+# many pixels were wrong, or -1, and how many were lit without shadows and have none now into `dark`.
+fn under_a_lamp(of, light: *f64, boxes: *f64, n, side, dark: *i64): i64 {
+    var turned: f64 = f64_from(side);
+    var right = new_world();
+    if (side < 0) { kiran_camera_move(kiran_resource_mut<KiranCamera>(world), 0.0, -100.0, 0.0); }
+    thing(KIRAN_SHAPE_BOX, 0.0, 0.0 - 20.0 * turned, 0.0, 40.0, 0.5, 0.5, 0.5, 1.0);
+    for (var i = 0; i < n; i += 1) {
+        var y: f64 = boxes[4 * i + 1] * turned;
+        thing(KIRAN_SHAPE_BOX, boxes[4 * i], y, boxes[4 * i + 2], boxes[4 * i + 3], 0.9, 0.1, 0.1, 1.0);
+    }
+    var e = lamp(of, light[0], light[1] * turned, light[2], 0 - side);
+    right = right & draw();
+    var first = pixels + 4 * wide * high;
+    memcpy(first, pixels, 4 * wide * high);
+    kiran_get<KiranLight>(world, e).shadow = false;
+    right = right & draw();
+    if (right == 0) { return -1; }
+    var wrong = 0;
+    dark[0] = 0;
+    for (var b = 0; b < high; b += 1) {
+        for (var a = 0; a < wide; a += 1) {
+            var x: f64 = turned * (f64_from(a) / 10.0 - 9.95);
+            var z: f64 = f64_from(b) / 10.0 - 4.95;
+            var above = 0;
+            # What is a box and no floor. They are at most 5 high, which the camera sees 5 % larger.
+            for (var i = 0; i < n; i += 1) {
+                var far: f64 = boxes[4 * i + 3] * 0.55 + 0.2;
+                above = above | (f64_abs(x - boxes[4 * i] * 1.05) < far && f64_abs(z - boxes[4 * i + 2] * 1.05) < far);
+            }
+            if (above == 1) { continue; }
+            var is = load8(first + 4 * (b * wide + a) + 1);
+            var was = pixel(a, b, 1);
+            if (hidden(x, z, light, boxes, n, -0.05) == 1) {
+                dark[0] = dark[0] + (was > 30);
+                # Without the light there is the faint glow of the night.
+                wrong = wrong + (was > 30 && is > 25);
+            } elif (hidden(x, z, light, boxes, n, 0.05) == 0) { wrong = wrong + ((is - was) * (is - was) > 1); }
+        }
+    }
+    return wrong;
+}
+# Boxes around a lamp, before it, behind, left and right, high and low, one just below it, and two that stand on the
+# floor: x, y, z and the size of each in twentieths of a metre.
+var AROUND: i64[36] = {
+    40, 40, 0, 10, -40, 50, 6, 10, 10, 40, 40, 12, 0, 60, -30, 8, 80, 10, 40, 16, -90, 70, -50, 20, 10, 20, -4, 8,
+    130, 5, 50, 10, -130, 8, 60, 16
+};
+
+# The shadows of lamps are where plane geometry has them, on all six sides of a lamp and in the cone of a spotlight.
+fn test_lamps() {
+    test_group("shadows of lamps");
+    var light: f64[3];
+    light[0] = 0.5;
+    light[1] = 4.0;
+    light[2] = -0.25;
+    var boxes: f64[36];
+    for (var i = 0; i < 36; i += 1) { boxes[i] = f64_from(AROUND[i]) / 20.0; }
+    var dark: i64[1];
+    assert(under_a_lamp(KIRAN_LIGHT_LAMP, &light, &boxes, 7, 1, &dark) == 0 && dark[0] > 500, "all around a lamp");
+    assert(under_a_lamp(KIRAN_LIGHT_LAMP, &light, &boxes, 7, -1, &dark) == 0 && dark[0] > 500, "and over it");
+    assert(under_a_lamp(KIRAN_LIGHT_SPOT, &light, &boxes, 7, 1, &dark) == 0 && dark[0] > 100, "in a cone");
+    assert(under_a_lamp(KIRAN_LIGHT_SPOT, &light, &boxes, 7, -1, &dark) == 0 && dark[0] > 100, "or upwards");
+
+    # A hundred at once in one direction, more than the card takes at a time.
+    var hundred: f64[400];
+    for (var i = 0; i < 100; i += 1) {
+        hundred[4 * i] = f64_from(i / 10) * 1.6 - 7.2;
+        hundred[4 * i + 1] = 2.0;
+        hundred[4 * i + 2] = f64_from(i % 10) * 0.9 - 4.05;
+        hundred[4 * i + 3] = 0.3;
+    }
+    light[1] = 9.0;
+    assert(under_a_lamp(KIRAN_LIGHT_LAMP, &light, &hundred, 100, 1, &dark) == 0 && dark[0] > 500, "of a hundred boxes");
+
+    # More of both than there is room for at a time: a hundred boxes, a sun, and nine lamps.
+    var right = new_world();
+    sun(45.0);
+    thing(KIRAN_SHAPE_PLANE, 0.0, 0.0, 0.0, 30.0, 0.5, 0.5, 0.5, 1.0);
+    for (var i = 0; i < 100; i += 1) {
+        thing(KIRAN_SHAPE_BOX, f64_from(i / 10) * 1.9 - 8.5, 0.65, f64_from(i % 10) - 4.5, 0.3, 0.9, 0.1, 0.1, 1.0);
+    }
+    right = right & draw();
+    var bright = at(0.0, 0.0, 1);
+    var suns = at(-8.5 - 0.65, 4.5, 1);
+    for (var i = 0; i < 9; i += 1) {
+        var e = lamp(KIRAN_LIGHT_LAMP, 2.0 * f64_from(i) - 8.0, 3.0, 0.0, 0);
+        kiran_get<KiranLight>(world, e).intensity = f32_from(0.5);
+    }
+    right = right & draw();
+    assert(right == 1 && at(0.0, 0.0, 1) > bright && at(-8.5 - 0.65, 4.5, 1) < bright - 40 && suns < bright - 40,
+      "the sun's stay where they are among those of many lamps");
+    var many = 0;
+    memcpy(pixels + 4 * wide * high, pixels, 4 * wide * high);
+    r.shadows = false;
+    right = right & draw();
+    for (var i = 0; i < wide * high; i += 1) {
+        many = many + (load8(pixels + 4 * wide * high + 4 * i + 1) < load8(pixels + 4 * i + 1) - 2);
+    }
+    assert(right == 1 && many > 2000, "and with r.shadows = false nobody has any");
+
+    # A lamp in its bulb shines all the same, and with an end it throws no shadows from behind that.
+    right = new_world();
+    thing(KIRAN_SHAPE_PLANE, 0.0, 0.0, 0.0, 30.0, 0.5, 0.5, 0.5, 1.0);
+    lamp(KIRAN_LIGHT_LAMP, 0.0, 3.0, 0.0, 0);
+    right = right & draw();
+    bright = at(3.0, 0.0, 1);
+    thing(KIRAN_SHAPE_BALL, 0.0, 3.0, 0.0, 0.4, 0.9, 0.9, 0.9, 1.0);
+    right = right & draw();
+    assert(right == 1 && bright > 60 && at(3.0, 0.0, 1) == bright, "a lamp in its bulb");
+    # One that nothing is around, and one whose numbers are none.
+    right = new_world();
+    lamp(KIRAN_LIGHT_LAMP, 0.0, 3.0, 0.0, 0);
+    right = right & draw();
+    kiran_get<KiranLight>(world, lamp(KIRAN_LIGHT_SPOT, 0.0, 3.0, 0.0, 0)).angle = 0.0;
+    var no = lamp(KIRAN_LIGHT_LAMP, 0.0, 3.0, 0.0, 0);
+    kiran_get<KiranTransform>(world, no).position.x = f32_from(F64_INFINITY);
+    right = right & draw();
+    assert(right == 1, "or with nothing around it, or nowhere");
+}
+# Moves an entity there.
+fn move_to(e, x: f64, y: f64, z: f64): i64 {
+    return kiran_transform_move(kiran_get<KiranTransform>(world, e), f32_from(x), f32_from(y), f32_from(z));
+}
+# Draws it. Returns how many lamps have looked again, or -1.
+fn looks(): i64 {
+    if (draw() == 0) { return -1; }
+    return r.card.looked;
+}
+# A lamp looks again when something near it has changed, and else its shadows stay as they are.
+fn test_lamps_again() {
+    test_group("lamps that look again");
+    var right = new_world();
+    thing(KIRAN_SHAPE_PLANE, 0.0, 0.0, 0.0, 30.0, 0.5, 0.5, 0.5, 1.0);
+    var box = thing(KIRAN_SHAPE_BOX, -5.0, 1.0, 0.0, 0.5, 0.9, 0.1, 0.1, 1.0);
+    var other = thing(KIRAN_SHAPE_BOX, 5.0, 1.0, 0.0, 0.5, 0.9, 0.1, 0.1, 1.0);
+    var a = lamp(KIRAN_LIGHT_LAMP, -5.0, 2.0, -1.0, 0);
+    var b = lamp(KIRAN_LIGHT_LAMP, 5.0, 2.0, -1.0, 0);
+    kiran_get<KiranLight>(world, a).max_distance = 6.0;
+    kiran_get<KiranLight>(world, b).max_distance = 6.0;
+    assert(right == 1 && looks() == 2 && at(-5.0, 1.0, 1) < 40 && at(5.0, 1.0, 1) < 40, "each has its shadow");
+    assert(looks() == 0 && at(-5.0, 1.0, 1) < 40 && at(5.0, 1.0, 1) < 40, "which stays");
+    var k: *KiranCamera = kiran_resource_mut<KiranCamera>(world);
+    kiran_camera_move(k, 0.1, 100.0, 0.0);
+    assert(looks() == 0, "whoever else moves, such as the camera");
+    kiran_camera_move(k, 0.0, 100.0, 0.0);
+    move_to(box, -6.0, 1.0, 0.0);
+    assert(looks() == 1 && at(-5.0, 1.0, 1) > 60 && at(-7.0, 1.0, 1) < 40 && at(5.0, 1.0, 1) < 40,
+      "until what throws it moves, for that one alone");
+    move_to(a, -6.0, 2.0, -1.0);
+    assert(looks() == 1 && at(-7.0, 1.0, 1) > 60 && at(-6.0, 1.0, 1) < 40, "or the lamp itself");
+    move_to(a, -6.0, 2.1, -1.0);
+    right = right & (looks() == 1);
+    move_to(a, -6.0, 2.1, -1.1);
+    right = right & (looks() == 1);
+    move_to(a, -6.0, 2.0, -1.0);
+    assert(right == 1 && looks() == 1 && looks() == 0, "whichever way");
+    kiran_get<KiranModel>(world, box).shadow = false;
+    assert(looks() == 1 && at(-6.0, 1.0, 1) > 60, "or it is to throw none");
+    kiran_get<KiranModel>(world, box).shadow = true;
+    kiran_model_shape(kiran_get<KiranModel>(world, box), KIRAN_SHAPE_CYLINDER);
+    assert(looks() == 1 && at(-6.0, 1.0, 1) < 40, "or it is of another shape");
+    kiran_camera_move(k, 9.0, 100.0, 0.0);
+    looks();
+    kiran_camera_move(k, 0.0, 100.0, 0.0);
+    assert(looks() == 0 && at(-6.0, 1.0, 1) < 40 && at(5.0, 1.0, 1) < 40, "whichever of two is nearer to the camera");
+    kiran_remove<KiranLight>(world, a, _kiran_as<KiranLight>(0));
+    assert(looks() == 0 && at(5.0, 1.0, 1) < 40 && at(5.0, 2.8, 1) > 40, "one that goes takes only its own along");
+    # As far as it shines it notices what throws shadows, and nothing else.
+    move_to(other, 5.0, 1.0, 4.0);
+    looks();
+    move_to(other, 5.0, 1.0, 4.5);
+    assert(looks() == 1, "something far away from it");
+    move_to(other, 5.0, 1.0, 0.0);
+    var glass = thing(KIRAN_SHAPE_PLANE, 5.0, 1.5, 1.0, 0.5, 0.9, 0.9, 0.9, 0.5);
+    looks();
+    move_to(glass, 5.0, 1.5, 2.0);
+    assert(looks() == 0, "glass doesn't count");
+    kiran_get<KiranLight>(world, b).of = KIRAN_LIGHT_SPOT;
+    looks();
+    kiran_get<KiranLight>(world, b).angle = 60.0;
+    assert(looks() == 1, "but how wide a spotlight is does");
+    var way: HQuatf;
+    for (var i = 0; i < 3; i += 1) {
+        kiran_turn_set(&way, f64_from(i == 0), f64_from(i == 1), f64_from(i == 2) + 0.5, 40.0);
+        kiran_transform_turn(kiran_get<KiranTransform>(world, b), &way);
+        right = right & (looks() == 1);
+    }
+    assert(right == 1, "and where it shines to");
+    kiran_get<KiranLight>(world, b).of = KIRAN_LIGHT_LAMP;
+    looks();
+    # Two that are the same have a place each.
+    var twin = lamp(KIRAN_LIGHT_LAMP, 5.0, 2.0, -1.0, 0);
+    var same: *KiranLight = kiran_get<KiranLight>(world, twin);
+    same.max_distance = 6.0;
+    same.angle = 60.0;
+    assert(looks() == 1 && at(5.0, 1.0, 1) < 40 && looks() == 0 && at(5.0, 1.0, 1) < 40, "two that are the same");
+    kiran_remove<KiranLight>(world, twin, _kiran_as<KiranLight>(0));
+    looks();
+    r.shadows = false;
+    assert(looks() == 0 && at(5.0, 1.0, 1) > 60, "none for a while");
+    r.shadows = true;
+    assert(looks() == 1 && at(5.0, 1.0, 1) < 40, "and again");
+    # The order of what is there goes by the camera, and doesn't count.
+    kiran_get<KiranLight>(world, b).max_distance = 0.0;
+    looks();
+    for (var x = -90; x < 91; x += 30) {
+        kiran_camera_move(k, f32_from(f64_from(x)), 100.0, 0.0);
+        right = right & (looks() == 0);
+    }
+    assert(right == 1, "from wherever one looks");
+    # On a floor that throws none itself.
+    right = new_world();
+    var ground = thing(KIRAN_SHAPE_PLANE, 0.0, 0.0, 0.0, 30.0, 0.5, 0.5, 0.5, 1.0);
+    kiran_get<KiranModel>(world, ground).shadow = false;
+    thing(KIRAN_SHAPE_BOX, 2.0, 1.0, 0.0, 0.5, 0.9, 0.1, 0.1, 1.0);
+    lamp(KIRAN_LIGHT_LAMP, 0.0, 2.0, 0.0, 0);
+    assert(right == 1 && looks() == 1 && at(4.0, 0.0, 1) < 30 && at(-4.0, 0.0, 1) > 60, "farther than all that does");
+    right = new_world();
+    ground = thing(KIRAN_SHAPE_PLANE, 0.0, 0.0, 0.0, 30.0, 0.5, 0.5, 0.5, 1.0);
+    kiran_get<KiranModel>(world, ground).shadow = false;
+    thing(KIRAN_SHAPE_BOX, 0.5, 1.0, 0.0, 0.5, 0.9, 0.1, 0.1, 1.0);
+    lamp(KIRAN_LIGHT_LAMP, 0.0, 3.0, 0.0, 0);
+    assert(right == 1 && looks() == 1 && at(1.05, 0.0, 1) < 40 && at(-1.05, 0.0, 1) > 60, "or below it");
+}
+# A ball under a lamp and in a spotlight, whose many small sides throw no shadows on each other.
+fn test_round_lamps() {
+    test_group("a ball under a lamp");
+    for (var of = 0; of < 2; of += 1) {
+        var right = new_world();
+        thing(KIRAN_SHAPE_PLANE, 0.0, -20.0, 0.0, 40.0, 0.5, 0.5, 0.5, 1.0);
+        thing(KIRAN_SHAPE_BALL, 0.0, 0.0, 0.0, 8.0, 0.2, 0.6, 0.2, 1.0);
+        var e = lamp(of * KIRAN_LIGHT_SPOT, 1.5, 9.0, 1.0, -1);
+        right = right & draw();
+        var lit = pixels + 4 * wide * high;
+        memcpy(lit, pixels, 4 * wide * high);
+        kiran_get<KiranLight>(world, e).shadow = false;
+        right = right & draw();
+        var other = 0;
+        var seen = 0;
+        for (var a = 70; a < 130; a += 1) {
+            for (var b = 20; b < 80; b += 1) {
+                var x: f64 = f64_from(a) / 10.0 - 9.95;
+                var y: f64 = f64_from(b) / 10.0 - 4.95;
+                if (x * x + y * y > 9.0) { continue; }
+                var off = load8(lit + 4 * (b * wide + a) + 1) - pixel(a, b, 1);
+                other = other + (off * off > 1);
+                seen = seen + (pixel(a, b, 1) > 60);
+            }
+        }
+        assert(right == 1 && other == 0 && seen > 1000, "is as bright with shadows as without");
+    }
+}
+
 # Many small sides don't throw shadows on each other.
 fn test_round() {
     test_group("a ball in the sun");
@@ -500,6 +801,11 @@ fn test_figure() {
       "its shape is there once, and only its bones move");
     var after = figure_seen();
     assert(after > 50 && before > after + 50, "and one sees that it moves: it turns away from the camera");
+    # It shines into the figure's box and not beyond it, so that nothing but the bones is another.
+    kiran_get<KiranLight>(world, lamp(KIRAN_LIGHT_LAMP, 3.0, 5.0, 0.0, 0)).max_distance = 5.0;
+    looks();
+    kiran_anim_tick(kiran_get<KiranAnimState>(world, e), 0.07);
+    assert(looks() == 1, "a lamp notices it as well");
     xunlink(path);
 }
 
@@ -852,10 +1158,13 @@ fn mabda_main(table, card): i64 {
     ctx = c;
     err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
     r = _kiran_as<KiranSooratRenderer>(alloc(sizeof(KiranSooratRenderer)));
-    pixels = alloc(4 * 200 * 100);
+    pixels = alloc(2 * 4 * 200 * 100);                     # two pictures
     test_sky();
     test_many();
     test_shadows();
+    test_lamps();
+    test_lamps_again();
+    test_round_lamps();
     test_round();
     test_large();
     test_glass();

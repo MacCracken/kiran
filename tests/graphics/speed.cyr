@@ -66,8 +66,9 @@ fn large(): i64 {
     walk[6] = 2.0;
     return file_write_all(LARGE_FILE, all, size);
 }
-# A world with a sun and `n` things in rows: of `surfaces` surfaces and two shapes, or, with 0, that many figures.
-fn new_world(n, surfaces): i64 {
+# A world with a sun and `n` things in rows: of `surfaces` surfaces and two shapes, or, with 0, that many figures. Over
+# them are `lamps` lamps with shadows.
+fn new_world(n, surfaces, lamps): i64 {
     var t, v = kiran_world_new(err);
     world = _kiran_as<KiranWorld>(v);
     t, v = kiran_stage_start(world, err);
@@ -93,6 +94,15 @@ fn new_world(n, surfaces): i64 {
     kiran_transform_init(&place);
     t, v = kiran_set(world, e, &place, err);
     t, v = kiran_set(world, e, &light, err);
+    for (var i = 0; i < lamps; i += 1) {
+        t, e = kiran_spawn(world, err);
+        kiran_light_init(&light, 1.0);
+        light.shadow = true;
+        var along: f64 = f64_from(i / 4) * 8.0 - 8.0;
+        kiran_transform_move(&place, f32_from(f64_from(i % 4) * 8.0 - 12.0), 3.0, f32_from(along));
+        t, v = kiran_set(world, e, &place, err);
+        t, v = kiran_set(world, e, &light, err);
+    }
     for (var i = 0; i < n; i += 1) {
         t, e = kiran_spawn(world, err);
         kiran_transform_init(&place);
@@ -120,9 +130,11 @@ fn new_world(n, surfaces): i64 {
     }
     return 1;
 }
+var restless = 0;                                          # 1 for lamps that move in each frame
+
 # Tells how long a frame takes: the middle one of a hundred that nobody waits for, and of twenty whose pixels are taken.
-fn measure(name: cstring, n, surfaces): i64 {
-    if (new_world(n, surfaces) == 0) { return 0; }
+fn measure(name: cstring, n, surfaces, lamps): i64 {
+    if (new_world(n, surfaces, lamps) == 0) { return 0; }
     var took: i64[100];
     for (var pass = 0; pass < 2; pass += 1) {
         var times = 100 - 80 * pass;
@@ -130,6 +142,12 @@ fn measure(name: cstring, n, surfaces): i64 {
             var q: KiranQuery;
             kiran_query<KiranAnimState>(world, &q);
             while (kiran_query_next(&q) == 1) { kiran_anim_tick(kiran_query_get<KiranAnimState>(&q), 0.001); }
+            kiran_query<KiranLight>(world, &q);
+            while (restless == 1 && kiran_query_next(&q) == 1) {
+                if (kiran_query_get<KiranLight>(&q).shadow == false) { continue; }
+                var at: *KiranTransform = kiran_get<KiranTransform>(world, q.entity);
+                kiran_transform_move(at, at.position.x, at.position.y + 0.001, at.position.z);
+            }
             var before = clock_now_ns();
             var t, v = kiran_stage_draw(world, r, 1280, 720, err);
             if (t == Err) {
@@ -169,11 +187,20 @@ fn mabda_main(table, card): i64 {
     pixels = alloc(4 * 1280 * 720);
     if (large() <= 0) { return 1; }
     println("a frame, told to the card, and until its pixels are here");
-    var right = measure("one thing", 1, 1);
-    right = right & measure("a hundred things, as many surfaces", 100, 100);
-    right = right & measure("a thousand things of two shapes, one surface", 1000, 1);
-    right = right & measure("one figure of 9,999 corners who moves", 1, 0);
-    right = right & measure("twenty of them", 20, 0);
+    var right = measure("one thing", 1, 1, 0);
+    right = right & measure("a hundred things, as many surfaces", 100, 100, 0);
+    right = right & measure("a thousand things of two shapes, one surface", 1000, 1, 0);
+    right = right & measure("a hundred things and a lamp with shadows", 100, 100, 1);
+    right = right & measure("a hundred things and seven of them", 100, 100, 7);
+    right = right & measure("a thousand things and a lamp with shadows", 1000, 1, 1);
+    right = right & measure("a thousand things and seven of them", 1000, 1, 7);
+    restless = 1;
+    right = right & measure("a hundred things and a lamp with shadows that moves", 100, 100, 1);
+    right = right & measure("a hundred things and seven of them", 100, 100, 7);
+    right = right & measure("a thousand things and a lamp with shadows that moves", 1000, 1, 1);
+    right = right & measure("a thousand things and seven of them", 1000, 1, 7);
+    right = right & measure("one figure of 9,999 corners who moves", 1, 0, 0);
+    right = right & measure("twenty of them", 20, 0, 0);
     xunlink(LARGE_FILE);
     return 1 - right;
 }

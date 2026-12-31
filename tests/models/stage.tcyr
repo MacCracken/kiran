@@ -241,6 +241,10 @@ fn test_models() {
     kiran_get<KiranModel>(world, a).visible = false;
     kiran_get<KiranModel>(world, c).shadow = false;
     assert(show() == 6 && kind(4) == 3 && kind(5) == 7, "one is hidden, and one has no shadow");
+    stage.shadows = false;
+    assert(show() == 6 && kind(4) == 7 && kind(5) == 7, "or none has any");
+    stage.shadows = true;
+    assert(show() == 6 && kind(4) == 3, "and has it again");
     # Who has no place is in the middle; and who hangs on somebody goes along.
     var d = spawn(0, 0.0, 0.0, 0.0, 0.0);
     var m: KiranModel;
@@ -487,6 +491,9 @@ fn test_pictures() {
     picture("tests/models/test.cyml", 0.0, 0.0);
     assert(show() == 6 && show() == 6 && vec_len(shelf.pictures) == 3, "neither what is hidden nor what is none");
     assert(kiran_shelf_pixels(shelf, 2) == 0 && kiran_shelf_pixels(shelf, 9) == 0 && c >= 0, "which has no pixels");
+    var before = alloc_used();
+    for (var i = 0; i < 100; i += 1) { show(); }
+    assert_eq(alloc_used() - before, 0, "and a hundred frames leave nothing in memory that can't be given back");
 }
 
 # Lines on top.
@@ -716,6 +723,10 @@ fn test_memory() {
     xunlink(path);
     fl_poison_disable();
     assert(right == 1 && live[2] == live[1] && live[1] > 0, "and nothing is left behind");
+    # What the stage's arena had goes to the next one, but for the 96 bytes.
+    var before = alloc_used();
+    for (var k = 0; k < 50; k += 1) { right = right & new_world() & (show() > 0); }
+    assert(right == 1 && alloc_used() - before < 50 * 200, "nor of a stage");
     kiran_world_free(world);
     kiran_null_renderer_drop(told);
 }

@@ -31,7 +31,7 @@ light = { of = "sun", intensity = 1, color = [1, 0.95, 0.9] }
 [[entities]]
 name = "Lamp"
 position = [0, 2, 0]
-light = { of = "lamp", intensity = 2, max_distance = 10 }    # light_intensity = 2 is the same in white
+light = { of = "lamp", intensity = 2, max_distance = 10, shadow = true }    # light_intensity = 2 is one in white, without an end or shadows
 
 [[entities]]
 name = "Coin"
@@ -60,7 +60,7 @@ A model is shown with all that its file says of a surface: colour, metal and rou
 
 All of these can be in a prefab as well, for every entity that names it: `docs/examples/evening.cyml` has a tree. An entity's own word goes before its prefab's.
 
-`light = { of = "spot", angle = 40 }` is a cone. A level without any light has daylight, and one without a camera is seen from where every camera begins, 10 metres in front of the middle.
+`light = { of = "spot", angle = 40 }` is a cone. A lamp and a spotlight throw shadows with `shadow = true`, and a sun always does. Give such a lamp a `max_distance`: it looks again only when something within it moves. A level without any light has daylight, and one without a camera is seen from where every camera begins, 10 metres in front of the middle.
 
 ## In a game
 
@@ -77,7 +77,7 @@ kiran_soorat_save(&r, "picture.png", &err)?;
 ```
 
 - **Into a window**: `kiran_soorat_open_window` takes an `SrWindow` of soorat's, and `kiran_soorat_resize` tells it of another size. `programs/show.cyr` shows how one is made.
-- **Shadows** of one entity: `shadow = false` in its `KiranModel`. Of all: `r.shadows = false`.
+- **Shadows** of one entity: `shadow = false` in its `KiranModel`. Of all: `r.shadows = false`, or `stage.shadows = false` for whatever draws. Those of a lamp: `shadow` in its `KiranLight`, which is false at first.
 - **Smooth edges** cost four times as many points: `kiran_soorat_smooth(&r, 0, &err)` does without.
 - **The sky and the light from all sides**: `kiran_stage_sky(stage, red, green, blue)`, and `stage.ambient`.
 - **A camera of the game's**: a `KiranCamera` as a resource goes before those of entities. `kiran_stage_see_all` finds one that sees everything.
