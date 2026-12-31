@@ -446,6 +446,44 @@ fn test_memory() {
     assert(right == 1 && t == Ok && n > 10, "all of a scene or nothing");
 }
 
+const THINGS = "name = \"S\"\n\n[[entities]]\nname = \"Ice\"\nposition = [0.0, 0.0, 0.0]\n[entities.heat]\n"
+    + "of = \"water\"\nmass = 0.2\ntemperature = -5.0\narea = 0.5\nexchange = 25.0\nemissivity = 0.5\nshare = 0.25\n"
+    + "[entities.breaks]\nof = \"cast iron\"\nstrength = 8.0\ndamage = 0.5\n"
+    + "[entities.wing]\narea = 2.0\nangle = -5.0\nratio = 8.0\ndrag = 0.03\nstall = 12.0\n";
+
+# How hot something is, how it breaks, and wings.
+fn test_things() {
+    test_group("heat, breaks and wings");
+    var s: *KiranSceneDef = load(THINGS, KIRAN_SCENE_TOML);
+    var d: *KiranWordDef = word(s, 0, KIRAN_SCENE_HEAT);
+    assert(d.numbers[0] == 0.2 && d.numbers[1] == -5.0 && d.numbers[5] == 0.25, "heat");
+    d = word(s, 0, KIRAN_SCENE_BREAKS);
+    assert(str_eq_cstr(_kiran_word_text(d, 0), "cast iron") == 1 && d.numbers[0] == 8.0 && d.numbers[1] == 0.5,
+      "breaks");
+    d = word(s, 0, KIRAN_SCENE_WING);
+    assert(d.numbers[0] == 2.0 && d.numbers[1] == -5.0 && d.numbers[4] == 12.0, "a wing");
+    # Through the other format and back.
+    var t, v = kiran_scene_write(s, KIRAN_SCENE_CYML, default_alloc(), err);
+    var again: *KiranSceneDef = load(str_cstr(v), KIRAN_SCENE_CYML);
+    t, v = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(writes(again, KIRAN_SCENE_TOML, str_cstr(v)) == 1, "the same in both formats");
+    assert(mistakes(THINGS, "") == 0, "without a mistake");
+    kiran_scene_free(s);
+    kiran_scene_free(again);
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nheat = { of = \"wate\", mass = -1 }\n",
+        "entity 'A': heat.of can't be wate, only: copper, aluminum, iron, steel, glass, water, air, wood, concrete, "
+        + "diamond")
+      == 2, "what nobody knows, and less than nothing");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nbreaks = { of = \"wood\", strength = 0, damage = -1 }\n",
+        "entity 'A': breaks.strength has to be above 0: 0.0") == 2, "no strength");
+    assert(mistakes("name = \"S\"\n[[entities]]\nname = \"A\"\nwing = { area = 0, ratio = 0, drag = -1, stall = 0 }\n",
+        "entity 'A': wing.area has to be above 0: 0.0") == 4, "a wing that is none");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nwing = { angle = 5 }\n", KIRAN_SCENE_TOML,
+        "line 3: wing.area is missing") == 1, "without an area");
+    assert(fails("name = \"S\"\n[[entities]]\nname = \"A\"\nheat = { of = \"iron\" }\n", KIRAN_SCENE_TOML,
+        "line 3: heat.mass is missing") == 1, "or a mass");
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -458,6 +496,7 @@ fn main() {
     test_prefabs();
     test_looks();
     test_lights();
+    test_things();
     test_told();
     test_memory();
     return assert_summary();

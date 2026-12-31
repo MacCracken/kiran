@@ -1,0 +1,61 @@
+# heat.bcyr — what heat costs: a thousand things in the air for a step, a thousand pairs that touch, and a thousand
+# pieces of ice that melt. 1.1.0 has no such benchmark, as it let no heat flow.
+
+var cooling: *KiranWorld = 0;
+var pairs: *KiranWorld = 0;
+var ice: *KiranWorld = 0;
+
+# A world with so many things of a material, each one touching the next while `touch` is 1.
+fn new_world(count, material, kelvin: f64, touch): *KiranWorld {
+    var t, w = kiran_world_new(0);
+    var v = 0;
+    t, v = kiran_heat_start(w, 293.15, 0);
+    var last = 0;
+    for (var i = 0; i < count; i += 1) {
+        var e = 0;
+        var b: KiranThermalBody;
+        t, e = kiran_spawn(w, 0);
+        kiran_thermal_of(&b, material, kelvin + f64_from(i % 7) * 10.0, 1.0);
+        if (touch == 1) { b.exchange = 0.0; }
+        t, v = kiran_set(w, e, &b, 0);
+        if (touch == 1 && i % 2 == 1) { t, v = kiran_heat_touch(w, last, e, 1, 0); }
+        last = e;
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+# A step of each.
+fn cools(): i64 {
+    var t, v = kiran_heat_run(cooling, 1.0 / 60.0, 0);
+    return v;
+}
+# Of those that touch.
+fn touches(): i64 {
+    var t, v = kiran_heat_run(pairs, 1.0 / 60.0, 0);
+    return v;
+}
+# And of those that melt.
+fn melts(): i64 {
+    var t, v = kiran_heat_run(ice, 1.0 / 60.0, 0);
+    return v;
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    cooling = new_world(1000, US_MATERIAL_IRON, 700.0, 0);
+    pairs = new_world(2000, US_MATERIAL_IRON, 700.0, 1);
+    ice = new_world(1000, US_MATERIAL_WATER, 273.0, 0);
+    var one = bench_new("1,000 things cool");
+    bench_run_batch(one, &cools, 1, 100);
+    bench_report(one);
+    one = bench_new("1,000 pairs touch, in the air");
+    bench_run_batch(one, &touches, 1, 60);
+    bench_report(one);
+    one = bench_new("1,000 pieces of ice and water");
+    bench_run_batch(one, &melts, 1, 100);
+    bench_report(one);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

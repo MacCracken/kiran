@@ -71,7 +71,7 @@ D1 to D8 are particular to kiran. D9 to D14 follow the siblings.
 
 ### 0.4 Pins
 
-**The maintainer moves pins, for all projects together.** The port stays on cyrius 6.7.24. A dependency enters kiran's manifest in the phase that first
+**The maintainer moves the pin of cyrius, for all projects together**; the port stays on 6.7.24, with its stdlib. Since 2026-12-30 kiran may update its dependencies, to releases on the same cyrius, as a change of its own. A dependency enters kiran's manifest in the phase that first
 needs it, at its newest version on the 6.7 line, and stays there. A repair that exists only on a newer line is worked around, and noted in §9.
 
 ---
@@ -117,7 +117,7 @@ The newest tag of each; all have cyrius 6.7.24 in their manifest.
 | `voice` | svara 3.15.0, shabda 3.3.0, prani 2.4.0 (with naad, goonj, varna 2.7.0, shabdakosh 3.3.0) |
 | `physics`, `fluids`, `navigation` | impetus 2.1.0, pravash 2.2.0, raasta 2.1.0 |
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.4 (its client bundle), kavach 3.14.10, majra 2.13.2 (its relay bundle) |
-| `dynamics` | bijli 2.1.0, dravya 2.2.0, ushma 2.1.0, pavan 2.1.1 |
+| `dynamics` | dravya 2.2.0, ushma 2.1.0, pavan 2.1.1; bijli 2.1.0 is not used |
 | `behavior` | bhava 3.2.0, bodh 2.1.0, mastishk 2.1.0, jantu 2.2.0 |
 | `biology` | sharira 2.2.0, jivanu 2.1.0, rasayan 2.1.0, vanaspati 2.2.0 |
 | `chemistry` | kimiya 2.1.0, khanij 2.1.0, tanmatra 2.2.0, kana 2.1.1 |
@@ -274,8 +274,11 @@ The register is [`conflicts.md`](conflicts.md): call, 1.1.0, exact, ulp, cause.
 | `kiran-ai` | `ai` | the core, and hoosh's client bundle; on every target |
 | `kiran-ai-voice` | with it | `kiran-ai` and `kiran-voice` |
 | `kiran-behavior` | `behavior` | bhava, bodh, mastishk, jantu |
-| `kiran-dynamics` | `dynamics` | bijli, dravya, ushma, pavan |
-| `kiran-biology`, `kiran-chemistry`, `kiran-astronomy`, `kiran-world` | the same names | nothing: they have components of their own and call none of their 4, 4, 5 and 4 crates. A game lists those that it uses. The same holds for `kiran-dynamics` |
+| `kiran-dynamics` | `dynamics` | the core; components and nothing else. bijli isn't used |
+| `kiran-heat`, `kiran-heat-bodies` | with it | `kiran-dynamics` and ushma; the second one also a bundle for physics |
+| `kiran-wear` | with it | a bundle for physics, `kiran-dynamics` and dravya |
+| `kiran-wings` | with it | `kiran-physics-3d`, `kiran-dynamics` and pavan |
+| `kiran-biology`, `kiran-chemistry`, `kiran-astronomy`, `kiran-world` | the same names | nothing: they have components of their own and call none of their 4, 4, 5 and 4 crates. A game lists those that it uses |
 
 The scene loader calls physics and audio when they are present. In the core it does so through registered handlers, so that the core bundle
 needs neither.
@@ -419,7 +422,7 @@ is shown to the maintainer before the milestone that builds it.
 
 *Done when* each science's functions agree with its library to the bit, or with the oracle where kiran computes.
 
-- [ ] **10.1 Dynamics.** *C12, C22*
+- [x] **10.1 Dynamics** (2026-12-30): `dist/kiran-dynamics.cyr` with the four components, and on them heat that flows and melts (`kiran-heat`, `kiran-heat-bodies`), things that wear and break (`kiran-wear`) and wings that carry (`kiran-wings`), each with its library ([ADR 025](../adr/025-heat-blows-and-wings.md), [guide](../guides/dynamics.md)). `heat`, `breaks` and `wing` in levels. *C12, C22*
 - [ ] **10.2 Behavior.** *C69, C70*
 - [ ] **10.3 Biology and chemistry.** *C72*
 - [ ] **10.4 Astronomy and world.**
@@ -485,7 +488,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L25 | cyrius | `cyrius test --win` ends all that a finished suite leaves behind, and so also the wine server that it happened to start, on which other suites may still be running. They end with the code 0 and without their summary. A server that stays (`wineserver -p`) prevents it, as `scripts/gates.sh` has it | nothing | not filed: it is the tool's, so it is for the discussion of L4 |
 | L26 | cyrius | A `#derive(Serialize, names = "...")` can't be broken over several lines, and `cyrius lint` objects to one past 120 characters. The 83 keys take 500. `scripts/gates.sh` lets just such lines pass | nothing | not filed: it concerns the language, so it is for the discussion of L4 |
 | L27 | impetus | A call that reads a collider back: its shape, its offset, what it is made of. kiran's outlines show what the engine has, and get it by impetus's private names (`_im_b2_as_coll`, `_colliders`). Nor does it tell how heavy a body is, which what floats needs (`_body(h).inv_mass`) | nothing | filed 2026-12-30 in impetus: `read-a-collider-back` |
-| L28 | impetus | Without memory `add_collider` crashes over a hull, takes one without its points, or keeps a collider that its body doesn't know of; and `ImPhysicsWorld_new` doesn't say when it had none. kiran asks for the room before it calls, and looks whether all is there afterwards | nothing | filed 2026-12-30 in impetus: `a-collider-without-memory` |
+| L28 | impetus | Without memory `add_collider` crashes over a hull, takes one without its points, or keeps a collider that its body doesn't know of; and `ImPhysicsWorld_new` doesn't say when it had none; in 2D a step in which two begin to touch crashes as well. kiran asks for the room before it calls, and looks whether all is there afterwards | nothing | filed 2026-12-30 in impetus: `a-collider-without-memory` |
 | L29 | cyrius | `cyrius distlib` tries each bundle by itself, so one that builds on another of the same library can't pass: it writes `dist/kiran-physics.cyr`, says that it does not compile, and ends with 1. bhava has the same with its `store`. A line in the manifest that names what a bundle is tried with would do. `--check` is right, and `scripts/gates.sh` builds a program with all of them | nothing | not filed: it is the tool's, so it is for the discussion of L4 |
 | L30 | pravash | A step for water with air above it. In `PvSphSolver.step` a drop that is thinner than water at rest has a pressure below 0 and pulls the others, so that the drops of a tap pull each other up to 50 m/s. A setting that ends the pressure at 0 would do. `_kiran_fluid_free_step` is the same step with that, made of pravash's private parts, and as fast | nothing | on pravash's roadmap ("Negative free-surface pressure") |
 | L31 | pravash | Walls that count. To the solver a wall is empty space, so drops crowd at it, and a pool settles by one or two rows of drops. Drops in the wall, or a density that knows of it (Akinci and others, 2012), would do | nothing | on pravash's roadmap ("Boundary particles") |
@@ -520,6 +523,9 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L60 | kavach | **For games**: each call of a module keeps 1.4 kB of the heap (`src/script_run.cyr`); a game can't bring its own `wasmtime`, which is looked for in three folders and not in the `PATH`; and there is no bundle for modules on Windows, where `wasmtime` runs as well | nothing. On Windows no script runs | filed 2026-12-30 in kavach: `memory-that-stays-for-each-call`, `a-wasmtime-of-the-programs-own` and `modules-on-windows` |
 | L61 | hoosh | **Its client says too little twice**: when there is no memory to read an answer it calls the answer broken, and it doesn't tell a certificate that nobody vouches for from a gateway that is down (`src/daimon.cyr`) | nothing | filed 2026-12-30 in hoosh: `kiran-two-answers-that-say-too-little` |
 | L62 | cyrius | sandhi keeps 112 bytes of the heap for each request. A thousand questions are 0.1 MB. And its requests can't be cut off before an answer has begun, so each of a game's questions has a thread that nobody waits for | nothing | not filed: noted for the day on which the pin moves (the maintainer, 2026-12-30) |
+| L63 | pavan | **Lift beyond the stall.** Its surfaces never stall. `src/wings.cyr` has Viterna and Corrigan's relations, which pavan's roadmap plans for its 2.2.x, and works out Helmbold's slope and the drag in triple precision | nothing | on pavan's own roadmap |
+| L64 | ushma | **Heats of melting and boiling** for its metals, and water as ice and steam. `src/heat.cyr` and `src/dynamics.cyr` bring the numbers | nothing | filed 2026-12-30 in ushma: `kiran-heats-of-melting-for-the-materials` |
+| L65 | dravya | **For blows in a game**: Hertz's impact takes 200 µs for each of the two, and concrete and oak have no strength for being pressed. `src/wear.cyr` works out the same in 6 µs | nothing | filed 2026-12-30 in dravya: `kiran-blows-in-a-game` |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

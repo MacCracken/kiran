@@ -1,7 +1,7 @@
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
 # machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
-# whether other machines see it; and its script. Each is a table with a few texts and numbers, but for the filters,
-# which are a list, and `shared`, which is true or false.
+# whether other machines see it; its script; how hot it is, whether it can break, and its wing. Each is a table with a
+# few texts and numbers, but for the filters, which are a list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -39,12 +39,16 @@ enum KiranScenePart {
     KIRAN_SCENE_SHARED = 15;
     # Its `script`.
     KIRAN_SCENE_SCRIPT = 16;
+    # Its `heat`, what it `breaks` like, and its `wing`.
+    KIRAN_SCENE_HEAT = 17;
+    KIRAN_SCENE_BREAKS = 18;
+    KIRAN_SCENE_WING = 19;
 }
 
-const _KIRAN_SCENE_PARTS = 17;
+const _KIRAN_SCENE_PARTS = 20;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 15;
+const _KIRAN_SCENE_WORDS = 18;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -78,6 +82,9 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_FILTERS => { return "filters"; }
         KIRAN_SCENE_SHARED => { return "shared"; }
         KIRAN_SCENE_SCRIPT => { return "script"; }
+        KIRAN_SCENE_HEAT => { return "heat"; }
+        KIRAN_SCENE_BREAKS => { return "breaks"; }
+        KIRAN_SCENE_WING => { return "wing"; }
         _ => { }
     }
     return "machine";
@@ -107,6 +114,9 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_FILTERS => { return ""; }
         KIRAN_SCENE_SHARED => { return ""; }
         KIRAN_SCENE_SCRIPT => { return "source! state enabled=1?"; }
+        KIRAN_SCENE_HEAT => { return "of! mass=1!> temperature=1 area=1> exchange=1+ emissivity=1+ share=1+"; }
+        KIRAN_SCENE_BREAKS => { return "of! strength=1> damage=1+"; }
+        KIRAN_SCENE_WING => { return "area=1!> angle=1 ratio=1> drag=1+ stall=1>"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -238,6 +248,11 @@ const _KIRAN_VOICE_SPECIES = "wolf, dog, cat, lion, songbird, crow, raptor, snak
 const _KIRAN_MODEL_SHAPES = "box, ball, cylinder, plane";
 const _KIRAN_LIGHT_OF = "lamp, sun, spot";
 
+# What can be hot, in the order of ushma's materials, and what can break, in that of dravya's.
+const _KIRAN_HEAT_OF = "copper, aluminum, iron, steel, glass, water, air, wood, concrete, diamond";
+const _KIRAN_BREAKS_OF = "steel, aluminum, copper, titanium, glass, rubber, concrete, wood, carbon fiber, "
+    + "stainless steel, cast iron, brass, plastic";
+
 # The words that the text number i of a part has to be one of. `kind` is which its first text is, where there is a
 # `kind`, or -1. "" when there is nothing that it can be of, and 0 when it can be anything.
 #must_use
@@ -266,6 +281,8 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_LIGHT => { return _KIRAN_LIGHT_OF; }
         KIRAN_SCENE_FILM => { return _kiran_word_any(); }
         KIRAN_SCENE_SCRIPT => { return _kiran_word_any(); }
+        KIRAN_SCENE_HEAT => { return _KIRAN_HEAT_OF; }
+        KIRAN_SCENE_BREAKS => { return _KIRAN_BREAKS_OF; }
         _ => { }
     }
     return "";

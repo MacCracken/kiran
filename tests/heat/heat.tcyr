@@ -1,0 +1,358 @@
+# heat.tcyr — heat that flows: ushma's materials, what cools and what glows, what touches, ice that melts and water
+# that boils, in a world and from a level.
+
+include "tests/levels.cyr"
+
+var events: *KiranEvents = 0;
+
+# A world with heat, 20 °C all around.
+fn starts(w: *KiranWorld): i64 {
+    var e: KiranEvents;
+    if (kiran_events_init(&e) == 0) { return 0; }
+    var t, v = kiran_set_resource(w, &e, err);
+    t, v = kiran_heat_start(w, 293.15, err);
+    events = kiran_resource_mut<KiranEvents>(w);
+    return t == Ok;
+}
+# How many events of a change there are, and the last one in `last`.
+var last: *KiranPhaseChange = 0;
+# See above.
+fn changes(): i64 {
+    var n = kiran_drain<KiranPhaseChange>(events);
+    if (n > 0) { last = kiran_drained<KiranPhaseChange>(events, n - 1); }
+    return n;
+}
+# What entity i at the top is.
+fn body(i): *KiranThermalBody { return kiran_get<KiranThermalBody>(world, root(i)); }
+# Runs for so many seconds, in so many parts.
+fn runs(seconds: f64, parts): i64 {
+    var right = 1;
+    for (var i = 0; i < parts; i += 1) {
+        var t, v = kiran_heat_run(world, seconds / f64_from(parts), err);
+        right = right & (t == Ok);
+    }
+    return right;
+}
+
+# The materials.
+fn test_materials() {
+    test_group("of what");
+    var b: KiranThermalBody;
+    var right = 1;
+    for (var i = 0; i < _KIRAN_HEAT_MATERIALS; i += 1) {
+        right = right & (kiran_thermal_of(&b, i, 293.15, 2.0) == 1 && b.of == i && b.specific_heat > 0.0
+          && b.conductivity > 0.0 && b.area > 0.0 && b.mass == 2.0);
+        # Whatever has a point has the heat for it, but for glass, which gets soft.
+        if (i != US_MATERIAL_GLASS) { right = right & ((b.melting_point > 0.0) == (b.melting_heat > 0.0)
+              || i == US_MATERIAL_DIAMOND || i == US_MATERIAL_AIR); }
+        right = right & (b.boiling_point == 0.0 || b.boiling_heat > 0.0 || i == US_MATERIAL_DIAMOND
+          || i == US_MATERIAL_AIR
+          || i == US_MATERIAL_GLASS);
+        if (right == 0) { println(us_material_name(i)); break; }
+    }
+    assert(right == 1, "ten materials");
+    assert(kiran_thermal_of(&b, 10, 293.15, 2.0) == 0 && kiran_thermal_of(&b, -1, 293.15, 2.0) == 0, "and no more");
+    kiran_thermal_of(&b, US_MATERIAL_IRON, 263.15, 0.0);
+    assert(b.area == 0.0, "nothing has no sides");
+    kiran_thermal_of(&b, US_MATERIAL_WATER, 263.15, 1.0);
+    assert(b.phase == KIRAN_SOLID && b.specific_heat == 2100.0, "ice");
+    kiran_thermal_of(&b, US_MATERIAL_WATER, 293.15, 1000.0);
+    assert(b.phase == KIRAN_LIQUID && b.specific_heat == 4186.0 && about(b.area, 6.0, 0.01) == 1,
+      "a cube of water has six sides");
+    kiran_thermal_of(&b, US_MATERIAL_WATER, 400.0, 1.0);
+    assert(b.phase == KIRAN_GAS && b.specific_heat == 2080.0, "steam");
+    kiran_thermal_of(&b, US_MATERIAL_AIR, 293.15, 1.0);
+    assert(b.phase == KIRAN_GAS, "air");
+    kiran_thermal_of(&b, US_MATERIAL_IRON, 2000.0, 1.0);
+    assert(b.phase == KIRAN_LIQUID, "and molten iron");
+    assert(kiran_kelvin(20.0) == 293.15 && kiran_celsius(293.15) == 20.0, "20 degrees are 293.15 K");
+}
+
+# What cools, and what glows.
+fn test_air() {
+    test_group("in the air");
+    var b: KiranThermalBody;
+    kiran_thermal_of(&b, US_MATERIAL_IRON, 773.15, 20.0);
+    b.emissivity = 0.0;
+    var whole: KiranThermalBody;
+    memcpy(&whole, &b, sizeof(KiranThermalBody));
+    for (var i = 0; i < 3600; i += 1) { kiran_thermal_air(&b, 293.15, 1.0); }
+    kiran_thermal_air(&whole, 293.15, 3600.0);
+    assert(about(b.temperature, whole.temperature, 0.000000000000001) == 1 && b.temperature < 773.0,
+      "an hour at once is as good as its seconds");
+    var glows: KiranThermalBody;
+    kiran_thermal_of(&glows, US_MATERIAL_IRON, 773.15, 20.0);
+    for (var i = 0; i < 3600; i += 1) { kiran_thermal_air(&glows, 293.15, 1.0); }
+    assert(glows.temperature < b.temperature - 50.0, "what glows cools faster");
+    # Ice that melts and gets warm: the same.
+    var ice: KiranThermalBody;
+    kiran_thermal_of(&ice, US_MATERIAL_WATER, 263.15, 0.1);
+    ice.emissivity = 0.0;
+    memcpy(&whole, &ice, sizeof(KiranThermalBody));
+    for (var i = 0; i < 6000; i += 1) { kiran_thermal_air(&ice, 293.15, 10.0); }
+    kiran_thermal_air(&whole, 293.15, 60000.0);
+    assert(ice.phase == KIRAN_LIQUID && ice.temperature > 280.0 && ice.temperature < 293.15
+      && about(ice.temperature, whole.temperature, 0.0000000000000004) == 1, "also when it melts on the way");
+    # However cold it gets, it isn't colder than what cools it, though ice takes less heat than water.
+    kiran_thermal_of(&ice, US_MATERIAL_WATER, 293.15, 0.1);
+    kiran_thermal_of(&whole, US_MATERIAL_IRON, 100.0, 100000.0);
+    assert(kiran_thermal_touch(&ice, &whole, 100000.0) == 1, "the first one has frozen");
+    assert(ice.phase == KIRAN_SOLID && ice.temperature >= 100.0 && ice.temperature < 100.1,
+      "nor colder than what cools it");
+    kiran_thermal_air(&b, 293.15, 100000000.0);
+    assert(b.temperature == 293.15, "in the end all is as warm as the air");
+    kiran_thermal_air(&b, 293.15, 1.0);
+    assert(b.temperature == 293.15, "and stays so");
+    kiran_thermal_air(&b, 303.15, 10.0);
+    assert(b.temperature > 293.15 && b.temperature < 303.15, "warmer air warms");
+    var was: f64 = b.temperature;
+    kiran_thermal_air(&b, 100.0, 0.0);
+    kiran_thermal_air(&b, 100.0, -1.0);
+    kiran_thermal_air(&b, 100.0, F64_NAN);
+    kiran_thermal_air(&b, F64_NAN, 1.0);
+    kiran_thermal_air(&b, -1.0, 1.0);
+    b.active = false;
+    kiran_thermal_air(&b, 100.0, 1.0);
+    b.active = true;
+    b.mass = 0.0;
+    kiran_thermal_air(&b, 100.0, 1.0);
+    assert(b.temperature == was, "no time, no air and no mass change nothing");
+    # One without an area has that of a cube of water.
+    kiran_thermal_init(&b, 400.0, 1.0, 500.0, 1000.0);
+    kiran_thermal_init(&whole, 400.0, 1.0, 500.0, 1000.0);
+    whole.area = 6.0;
+    kiran_thermal_air(&b, 293.15, 60.0);
+    kiran_thermal_air(&whole, 293.15, 60.0);
+    assert(b.temperature == whole.temperature && b.temperature < 400.0, "without an area it is a cube");
+}
+
+# What touches.
+fn test_touch() {
+    test_group("two that touch");
+    var a: KiranThermalBody;
+    var b: KiranThermalBody;
+    kiran_thermal_of(&a, US_MATERIAL_COPPER, 373.15, 1.0);
+    kiran_thermal_of(&b, US_MATERIAL_COPPER, 273.15, 1.0);
+    kiran_thermal_touch(&a, &b, 1.0);
+    var some: f64 = a.temperature;
+    assert(some < 373.15 && some > 323.15 && about(a.temperature + b.temperature, 646.3, 0.0000000000000004) == 1,
+      "what the one gives the other gets");
+    kiran_thermal_touch(&b, &a, 100000.0);
+    assert(about(a.temperature, 323.15, 0.0000000000000004) == 1 && a.temperature == b.temperature,
+      "until both are the same");
+    kiran_thermal_of(&a, US_MATERIAL_IRON, 1000.0, 10.0);
+    kiran_thermal_of(&b, US_MATERIAL_WATER, 270.0, 0.01);
+    assert(kiran_thermal_touch(&a, &b, 1000.0) == 2, "which of them has melted is told");
+    kiran_thermal_of(&a, US_MATERIAL_WATER, 380.0, 0.2);
+    kiran_thermal_of(&b, US_MATERIAL_WATER, 272.0, 1.0);
+    assert(kiran_thermal_touch(&a, &b, 100000000.0) == 3, "or both");
+    b.active = false;
+    assert(kiran_thermal_touch(&a, &b, 1.0) == 0 && kiran_thermal_air(&b, 100.0, 1000000.0) == 0, "or none");
+    kiran_thermal_of(&a, US_MATERIAL_WOOD_OAK, 373.15, 1.0);
+    kiran_thermal_of(&b, US_MATERIAL_COPPER, 273.15, 1.0);
+    kiran_thermal_touch(&a, &b, 1.0);
+    assert(a.temperature > some, "wood gives it slowly");
+    some = a.temperature;
+    a.active = false;
+    kiran_thermal_touch(&a, &b, 1.0);
+    a.active = true;
+    a.conductivity = 0.0;
+    kiran_thermal_touch(&a, &b, 1.0);
+    a.conductivity = 1.0;
+    kiran_thermal_touch(&a, &b, 0.0);
+    b.temperature = F64_NAN;
+    kiran_thermal_touch(&a, &b, 1.0);
+    assert(a.temperature == some, "one that is off or conducts nothing keeps it");
+}
+
+# Ice in warm air, from a level.
+fn test_ice() {
+    test_group("ice in a level");
+    var text = "[[entities]]\nname = \"Ice\"\nposition = [0, 0, 0]\n"
+        + "heat = { of = \"water\", mass = 0.1, temperature = -10 }\n"
+        + "[[entities]]\nname = \"Pan\"\nposition = [0, 0, 0]\n"
+        + "heat = { of = \"iron\", mass = 2, temperature = 250, emissivity = 0.5 }\n";
+    assert(spawn(text) == 1, "is loaded");
+    var ice: *KiranThermalBody = body(0);
+    assert(ice.temperature == 263.15 && ice.phase == KIRAN_SOLID && body(1).emissivity == 0.5, "cold, and a hot pan");
+    assert(becomes(text) == 1, "saved as it was");
+    assert(runs(600.0, 600) == 1 && ice.temperature == 273.15 && ice.share > 0.0 && ice.share < 1.0 && changes() == 0,
+      "after ten minutes it melts");
+    # It is saved while it melts, and goes on from there.
+    var share: f64 = ice.share;
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    var saved: Str = v;
+    assert(str_contains(saved, str_from("share = ")) == 1, "saved with how much has melted");
+    var s = 0;
+    var old = world;
+    world = 0;
+    anew();
+    t, s = kiran_scene_load(str_data(saved), str_len(saved), KIRAN_SCENE_TOML, err);
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_world_free(_kiran_as<KiranWorld>(old));
+    ice = body(0);
+    assert(about(ice.share, share, 0.0000001) == 1 && ice.phase == KIRAN_SOLID && ice.temperature == 273.15
+      && ice.between == 1,
+      "and it is so again");
+    assert(runs(20000.0, 2000) == 1 && ice.phase == KIRAN_LIQUID && ice.temperature > 273.15, "until it is water");
+    assert(changes() == 1 && last.entity == root(0) && last.was == KIRAN_SOLID && last.is == KIRAN_LIQUID,
+      "which is told");
+    kiran_thermal_heat(ice, 1000000.0);
+    assert(ice.phase == KIRAN_GAS && ice.specific_heat == 2080.0, "and on a stove it is steam");
+    # On the pan it goes faster.
+    spawn(text);
+    t, v = kiran_heat_touch(world, root(1), root(0), 1, err);
+    assert(t == Ok && v == 1, "now it lies in the pan");
+    t, v = kiran_heat_touch(world, root(0), root(1), 1, err);
+    assert(v == 0 && kiran_resource<KiranHeat>(world).count == 1, "once, whoever is named first");
+    runs(900.0, 900);
+    assert(body(0).phase == KIRAN_LIQUID && changes() == 1 && last.entity == root(0),
+      "and melts in a quarter of an hour");
+    var was: f64 = body(1).temperature;
+    t, v = kiran_heat_touch(world, root(0), root(1), 0, err);
+    assert(kiran_resource<KiranHeat>(world).count == 0, "taken out");
+    # A piece of water that freezes against something cold tells that as well.
+    kiran_thermal_of(body(0), US_MATERIAL_WATER, 273.2, 0.001);
+    kiran_thermal_of(body(1), US_MATERIAL_IRON, 100.0, 50.0);
+    t, v = kiran_heat_touch(world, root(0), root(1), 1, err);
+    t, v = kiran_heat_run(world, 1000.0, err);
+    assert(v == 1 && changes() == 1 && last.is == KIRAN_SOLID && last.entity == root(0), "what freezes is told");
+    t, v = kiran_despawn(world, root(1), err);
+    runs(0.1, 1);
+    assert(kiran_resource<KiranHeat>(world).count == 0, "who is gone touches nobody");
+}
+
+# What a level can say.
+fn test_levels() {
+    test_group("heat in a level");
+    var text = "[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "heat = { of = \"copper\", mass = 3, area = 0.5, exchange = 25 }\n";
+    assert(spawn(text) == 1 && body(0).temperature == 293.15 && body(0).area == 0.5 && body(0).exchange == 25.0,
+      "its area, and how much the air takes");
+    assert(becomes(text) == 1, "saved as it was");
+    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"copper\", mass = 3, area = 0.5 }\n");
+    assert(body(0).area == 0.5 && body(0).exchange == 10.0, "or one of the two");
+    spawn(text);
+    body(0).temperature = 500.0;
+    update("[[entities]]\nname = \"A\"\nposition = [1, 0, 0]\n"
+      + "heat = { of = \"copper\", mass = 3, area = 0.5, exchange = 25 }\n");
+    assert(body(0).temperature == 500.0, "how hot it is stays, when something else changes");
+    update("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n");
+    assert(body(0) == 0, "and it is gone when the level has none");
+    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"gold\", mass = 3 }\n[[entities]]\n"
+      + "name = \"B\"\nposition = [0, 0, 0]\n"
+      + "heat = { of = \"water\", mass = 1, temperature = 99, share = 0.5 }\n[[entities]]\nname = \"C\"\n"
+      + "position = [0, 0, 0]\n"
+      + "heat = { of = \"water\", mass = 1, temperature = 100, share = 7 }\n");
+    assert(body(0) == 0, "of nothing known there is none");
+    assert(body(1).between == 2 && body(1).phase == KIRAN_LIQUID && body(1).temperature == 373.15
+      && body(1).share == 0.5
+      && body(2).share == 1.0, "water that boils");
+    body(1).of = -1;
+    body(2).of = 10;
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n[[entities]]\nname = \"B\"\n"
+        + "position = [0, 0, 0]\n[[entities]]\nname = \"C\"\nposition = [0, 0, 0]\n") == 1,
+      "what no level can say isn't saved");
+}
+
+# Without any of it, without memory, and with a climate.
+var cold: f64 = 250.0;
+# A climate: it is that cold everywhere.
+fn climate(w: *KiranWorld, entity, out: *f64): i64 {
+    out[0] = cold;
+    return 0;
+}
+# Such worlds.
+fn test_worlds() {
+    test_group("a world");
+    var t, w = kiran_world_new(err);
+    var bare: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_heat_run(bare, 1.0, err);
+    assert(t == Ok && v == 0, "without heat nothing flows");
+    t, v = kiran_heat_touch(bare, 0, 1, 1, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "and nothing touches");
+    t, v = kiran_heat_start(bare, -1.0, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT, "surroundings aren't below 0 K");
+    var right = 1;
+    for (var n = 0; n < 3; n += 1) {
+        fl_fail_after(n);
+        t, v = kiran_heat_start(bare, 293.15, err);
+        fl_fail_after(-1);
+        if (t == Ok) { break; }
+        right = right & (v == KIRAN_ERR_OUT_OF_MEMORY);
+    }
+    assert(right == 1, "without memory it doesn't start");
+    t, v = kiran_heat_start(bare, 293.15, err);
+    t, v = kiran_heat_start(bare, 280.0, err);
+    assert(t == Ok && kiran_resource<KiranHeat>(bare).surroundings == 280.0,
+      "and once more only changes the surroundings");
+    fl_fail_after(0);
+    t, v = kiran_heat_touch(bare, 0, 1, 1, err);
+    fl_fail_after(-1);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY, "nor is it kept who touches");
+    # More than there was room for, in the order in which they came.
+    right = 1;
+    for (var i = 0; i < 40; i += 1) {
+        var e = 0;
+        t, e = kiran_spawn(bare, err);
+        t, v = kiran_heat_touch(bare, e, kiran_entity(0, 0), 1, err);
+        right = right & (t == Ok);
+    }
+    t, v = kiran_heat_touch(bare, kiran_entity(3, 0), kiran_entity(0, 0), 0, err);
+    var h: *KiranHeat = kiran_resource_mut<KiranHeat>(bare);
+    var one: *KiranHeatTouch = _kiran_as<KiranHeatTouch>(h.touches + 3 * sizeof(KiranHeatTouch));
+    var end: *KiranHeatTouch = _kiran_as<KiranHeatTouch>(h.touches + 38 * sizeof(KiranHeatTouch));
+    assert(right == 1 && h.count == 39 && one.a == kiran_entity(4, 0) && end.a == kiran_entity(39, 0) && end.b == one.b,
+      "forty touch, and one parts");
+    # Pairs of which one is gone are passed over, and the others go on.
+    var t2 = Ok;
+    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n"
+      + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n"
+      + "[[entities]]\nname = \"C\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n"
+      + "[[entities]]\nname = \"D\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 10 }\n");
+    t2, v = kiran_heat_touch(world, root(0), root(1), 1, err);
+    t2, v = kiran_heat_touch(world, root(1), root(2), 1, err);
+    t2, v = kiran_heat_touch(world, root(2), root(3), 1, err);
+    t2, v = kiran_despawn(world, root(0), err);
+    t2, v = kiran_heat_run(world, 5.0, err);
+    assert(kiran_resource<KiranHeat>(world).count == 2 && body(3).temperature > 284.0
+      && body(2).temperature < body(1).temperature,
+      "who is left goes on");
+    t2, v = kiran_heat_touch(world, root(1), root(3), 0, err);
+    assert(t2 == Ok && v == 0 && kiran_resource<KiranHeat>(world).count == 2, "two that don't touch can't part");
+    # A game without events isn't told, and one with a climate has it cold where that says so.
+    var b: KiranThermalBody;
+    kiran_thermal_of(&b, US_MATERIAL_WATER, 273.2, 0.001);
+    t, v = kiran_set(bare, kiran_entity(5, 0), &b, err);
+    h.air = &climate;
+    t, v = kiran_heat_run(bare, 3000.0, err);
+    assert(t == Ok && v == 1 && kiran_get<KiranThermalBody>(bare, kiran_entity(5, 0)).phase == KIRAN_SOLID,
+      "it freezes in the cold");
+    kiran_world_free(bare);
+    # Without memory for an event the rest is done.
+    spawn("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+      + "heat = { of = \"water\", mass = 0.001, temperature = 0.01 }\n"
+      + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nheat = { of = \"iron\", mass = 1, temperature = 90 }\n");
+    kiran_resource_mut<KiranHeat>(world).surroundings = 100.0;
+    fl_fail_after(0);
+    t, v = kiran_heat_run(world, 1000.0, err);
+    fl_fail_after(-1);
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && body(0).phase == KIRAN_SOLID && body(1).temperature < 363.0,
+      "without memory for an event all else is done");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_materials();
+    test_air();
+    test_touch();
+    test_ice();
+    test_levels();
+    test_worlds();
+    return assert_summary();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -159,9 +159,14 @@ never stopped.
 - [ ] **People who see walls and crates** — stepping aside knows only of other people, and a crate in the way isn't walked
       around ([ADR 015](../adr/015-people-who-walk.md)). raasta steers single walkers past obstacles, and finds ways anew
       when a map has changed.
-- [ ] **Better pictures** — bumps, glow and metal from a model's own pictures (soorat, L50); shadows of lamps and not only of
-      the sun; shadows of leaves with their holes; and a sky that is more than a colour. What there is, is in
+- [ ] **Better pictures** — bumps, glow and metal from a model's own pictures (soorat 2.1.2 has them, L50); shadows of lamps
+      and not only of the sun (soorat 2.4.0 has them, and draws what is seen first); shadows of leaves with their holes; and
+      a sky that is more than a colour. The first two wait only for the pin to move. What there is, is in
       [ADR 020](../adr/020-levels-that-are-seen.md).
+- [ ] **What breaks, in pieces** — whoever breaks is told, and what that looks like is the game's. And closer to what is real:
+      stress by where something is hit, panes that bend, dents ([ADR 025](../adr/025-heat-blows-and-wings.md)).
+- [ ] **Heat inside a thing, and air that gets warm** — a rod that is hot at one end, a room that a stove heats.
+- [ ] **Wings that know of each other** — the air behind a wing goes down, and a tail is in it (pavan plans it, 2.2.x).
 - [ ] **What floats, by its real shape** — a hull floats as the box around it, and water that hits a bow doesn't turn
       the boat.
 
@@ -173,8 +178,8 @@ These come once a consumer (joshua, salai, or community) requests them:
 - [ ] Deterministic replay / rollback netcode, on the recorded runs of 2.3.0
 - [ ] GPU compute pipeline (particle systems, cloth, hair)
 - [ ] **Hair on a figure** (asked for by the maintainer, 2026-12-30) — a component for it, once the libraries have it: how it moves
-      is tawami's 0.7.0, where it grows and how it is combed ayatsuri's 0.7.0, and drawing it soorat's, who hasn't planned it
-      yet. A ponytail as a chain of bones (ayatsuri's 8.2) needs no new drawing and can come first
+      is tawami's 0.7.0, where it grows and how it is combed ayatsuri's 0.7.0, and drawing it is in soorat since 2.3.0
+      (`SrHairPipeline`; since 2.4.0 also with the light of single hairs). A ponytail as a chain of bones (ayatsuri's 8.2) needs no new drawing and can come first
 - [ ] Procedural generation framework
 - [ ] Editor protocol (for salai)
 - [ ] The pictures of films, once tarang is ported. Their time and their sound are there since the port

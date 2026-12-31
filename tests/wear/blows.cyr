@@ -1,0 +1,420 @@
+# blows.cyr — bodies that wear and break, for the suites of both kinds of physics (wear.tcyr here and in ../wear_3d):
+# materials, single blows and many of them, what happens in a step, and what a level says of it.
+
+include "tests/levels.cyr"
+
+var events: *KiranEvents = 0;
+var physics: *KiranPhysics = 0;
+
+var quiet = 0;
+var parts = 1;
+var falls = 1;
+
+# A world with bodies that break, and without events while `quiet` is 1. A step has so many `parts`, and nothing falls
+# while `falls` is 0.
+fn starts(w: *KiranWorld): i64 {
+    var e: KiranEvents;
+    if (kiran_events_init(&e) == 0) { return 0; }
+    var t = Ok;
+    var v = 0;
+    if (quiet == 0) { t, v = kiran_set_resource(w, &e, err); }
+    var c: ImWorldConfig = ImWorldConfig_default();
+    c.sub_steps = parts;
+    if (falls == 0) { c.gravity = ImVec3_new(0.0, 0.0, 0.0); }
+    t, v = kiran_physics_start(w, &c, err);
+    t, v = kiran_wear_start(w, err);
+    events = kiran_resource_mut<KiranEvents>(w);
+    physics = kiran_resource_mut<KiranPhysics>(w);
+    return t == Ok;
+}
+# Steps so many times. Returns whether that went well.
+fn steps(n): i64 {
+    var right = 1;
+    for (var i = 0; i < n; i += 1) {
+        var t, v = kiran_physics_step(world, err);
+        right = right & (t == Ok);
+    }
+    return right;
+}
+# What entity i at the top is made of.
+fn of(i): *KiranMaterialBody { return kiran_get<KiranMaterialBody>(world, root(i)); }
+# Lets entity i at the top go so many m/s to the right.
+fn throws(i, speed: f64): i64 {
+    var v: KiranVelocity;
+    kiran_velocity_init(&v);
+    v.linear[0] = speed;
+    var t, r = kiran_set(world, root(i), &v, err);
+    return t == Ok;
+}
+# Lets it turn around the axis to the front, so many radians a second. In 2D that is the only one.
+fn turns(i, spin: f64): i64 {
+    var v: *KiranVelocity = kiran_get<KiranVelocity>(world, root(i));
+    var all: *f64 = _kiran_f64s(v);
+    var at = sizeof(KiranVelocity) / 8 - 1;
+    all[at] = spin;
+    return at;
+}
+# A floor of concrete, as the first entity of a level.
+const FLOOR = "[[entities]]\nname = \"Floor\"\nposition = [0, -1, 0]\nbreaks = { of = \"concrete\" }\n"
+    + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [50, 1, 50] } }\n";
+# A level with that floor and one more entity, of which `text` is all but its name.
+fn with_floor(text: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, FLOOR);
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Thing\"\n");
+    str_builder_add_cstr(sb, text);
+    return spawn(str_cstr(str_builder_build(sb)));
+}
+
+# The materials.
+fn test_materials() {
+    test_group("of what");
+    var m: KiranMaterialBody;
+    var right = 1;
+    for (var i = 0; i < 13; i += 1) {
+        right = right & (kiran_material_of(&m, i) == 1 && m.of == i && m.youngs_modulus > 0.0 && m.density > 0.0
+          && m.strength > 0.0 && m.active == true && m.fatigue_damage == 0.0);
+    }
+    assert(right == 1, "thirteen materials");
+    assert(kiran_material_of(&m, 13) == 0 && kiran_material_of(&m, -1) == 0, "and no more");
+    kiran_material_of(&m, _KIRAN_BREAKS_CONCRETE);
+    assert(m.strength == 30000000.0, "concrete is pressed by a blow, and holds more than when it is pulled");
+}
+
+# A ball of a material of the bundle, of this radius.
+fn ball(s: *KiranSolid, m: *KiranMaterialBody, of, radius: f64): i64 {
+    s.body = m;
+    s.half = radius;
+    s.reach = radius;
+    if (kiran_material_of(m, of) == 0) { return 0; }
+    var pi: f64 = F64_PI;
+    s.mass = m.density * 4.0 / 3.0 * pi * radius * radius * radius;
+    return 1;
+}
+# Single blows.
+fn test_blows() {
+    test_group("a blow");
+    var steel: KiranMaterialBody;
+    var glass: KiranMaterialBody;
+    var concrete: KiranMaterialBody;
+    var marble: KiranSolid;
+    var stone: KiranSolid;
+    var floor: KiranSolid;
+    var right = ball(&marble, &glass, 4, 0.01) & ball(&stone, &steel, 0, 0.05) & ball(&floor, &concrete, 6, 50.0);
+    floor.half = 0.1;
+    floor.mass = 0.0;
+    # The same by dravya, which works with numbers of any length: the force, and the disc that it is on.
+    var e: f64 = dravya_contact_modulus(glass.youngs_modulus, glass.poisson_ratio, concrete.youngs_modulus,
+      concrete.poisson_ratio);
+    var r: f64 = 1.0 / (1.0 / 0.01 + 1.0 / 50.0);
+    var f: f64 = dravya_hertz_impact_force(marble.mass, 5.0, r, e);
+    var a: f64 = dravya_hertz_contact_radius(f, r, e);
+    var deep: f64 = 0.01 / f64_sqrt(a * a + 0.01 * 0.01);
+    var pi: f64 = F64_PI;
+    var stress: f64 = f / (pi * a * a) * (1.0 - deep * deep * deep);
+    assert(right == 1 && about(kiran_material_blow(&marble, &floor, 5.0), stress, 0.00000000000005) == 1,
+      "is dravya's");
+    assert(kiran_material_blow(&marble, &floor, -5.0) == kiran_material_blow(&marble, &floor, 5.0),
+      "from whichever side");
+    assert(kiran_material_blow(&marble, &floor, 4.43) < glass.strength / 3.0,
+      "a marble falls from a table and stays whole");
+    assert(kiran_material_blow(&marble, &floor, 20.0) > glass.strength, "thrown at the floor it breaks");
+    assert(kiran_material_blow(&floor, &marble, 20.0) < concrete.strength / 10.0, "and the floor doesn't");
+    var hard: KiranSolid = floor;
+    hard.body = _kiran_as<KiranMaterialBody>(0);
+    assert(kiran_material_blow(&marble, &hard, 5.0) > kiran_material_blow(&marble, &floor, 5.0),
+      "what doesn't give at all hits harder");
+    assert(kiran_material_blow(&hard, &marble, 5.0) == 0.0, "and feels nothing itself");
+    assert(kiran_material_blow(&marble, &floor, 0.0) == 0.0 && kiran_material_blow(&marble, &floor, F64_NAN) == 0.0,
+      "no speed is no blow");
+    marble.half = 0.0;
+    assert(kiran_material_blow(&marble, &floor, 5.0) > 100.0 * stress / 10.0, "in a skin all of it counts");
+    marble.half = 0.01;
+    marble.mass = 0.0;
+    assert(kiran_material_blow(&marble, &floor, 5.0) == 0.0, "two that nothing moves don't hit each other");
+    marble.mass = 0.01;
+    glass.poisson_ratio = 1.0;
+    assert(kiran_material_blow(&marble, &floor, 5.0) == 0.0, "and there is none without good numbers");
+    glass.poisson_ratio = 0.2;
+    glass.youngs_modulus = F64_INFINITY;
+    assert(kiran_material_blow(&marble, &floor, 5.0) == 0.0, "or for what gives nothing");
+    var m: KiranMaterialBody;
+    kiran_material_init(&m, 1.0, 0.3, 1000.0, 1.0);
+    assert(kiran_material_wear(&m, 99.0) == 0 && m.fatigue_damage == 0.0, "less than a tenth does nothing");
+    assert(kiran_material_wear(&m, 500.0) == 0 && m.fatigue_damage == 0.0009765625, "half of it does a thousandth");
+    var broke = 0;
+    for (var i = 1; i < 1024; i += 1) { broke = broke + kiran_material_wear(&m, -500.0) * i; }
+    assert(broke == 1023 && m.fatigue_damage == 1.0 && m.broken == true,
+      "and a thousand of them break it, to the blow");
+    assert(kiran_material_wear(&m, 5000.0) == 0 && m.fatigue_damage == 2.0, "which is told once");
+    m.fatigue_damage = 0.0;
+    assert(kiran_material_wear(&m, 5000.0) == 1 && m.fatigue_damage == 1.0, "until the game mends it");
+    m.fatigue_damage = 0.0;
+    m.active = false;
+    assert(kiran_material_wear(&m, 5000.0) == 0 && m.fatigue_damage == 0.0, "what isn't active keeps");
+    m.active = true;
+    m.yield_strength = 0.0;
+    assert(kiran_material_wear(&m, 5000.0) == 0, "and so does what has no strength given");
+    m.strength = 100.0;
+    m.slope = 3;
+    m.broken = false;
+    kiran_material_wear(&m, 50.0);
+    assert(m.fatigue_damage == 0.125, "another slope");
+}
+
+# What an entity is for a blow.
+fn test_solids() {
+    test_group("what meets");
+    assert(with_floor("position = [0, 9, 0]\nbreaks = { of = \"wood\" }\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [0.5, 2, 2] } }\n"
+        + "[[entities]]\nname = \"Ball\"\nposition = [9, 9, 0]\nbreaks = { of = \"glass\" }\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+        + "[[entities]]\nname = \"Board\"\nposition = [-9, 9, 0]\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [2, 0.5, 2] } }\n")
+      == 1, "is there");
+    var s: KiranSolid;
+    assert(_kiran_wear_solid(world, physics, root(1), &s) == 1 && s.half == 0.5 && s.reach == 2.0
+      && about(s.mass, of(1).density * 16.0, 0.000001) == 1, "a board that stands, as heavy as its wood");
+    assert(_kiran_wear_solid(world, physics, root(2), &s) == 1 && s.half == 0.5 && s.reach == 0.5
+      && about(s.mass, of(2).density * 0.5235988, 0.000001) == 1, "a ball of glass");
+    assert(_kiran_wear_solid(world, physics, root(3), &s) == 1 && s.half == 0.5 && s.reach == 2.0 && s.body == 0
+      && s.mass > 0.0 && s.mass < 100.0, "one that lies and is no material is as heavy as physics has it");
+    assert(_kiran_wear_solid(world, physics, root(0), &s) == 1 && s.half == 1.0 && s.reach == 50.0 && s.mass == 0.0,
+      "a floor that nothing moves");
+    assert(_kiran_wear_solid(world, physics, kiran_entity(77, 0), &s) == 0, "and nobody");
+    # In 3D the one between the other two is how far it reaches, and in 2D nobody knows how deep it is.
+    with_floor("position = [0, 9, 0]\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [0.5, 3, 1] } }\n");
+    var reach: f64 = 1.0;
+    if (sizeof(KiranVelocity) == 32) { reach = 3.0; }
+    assert(_kiran_wear_solid(world, physics, root(1), &s) == 1 && s.half == 0.5 && s.reach == reach, "a long one");
+}
+
+# What falls.
+fn test_steps() {
+    test_group("in a step");
+    assert(with_floor("position = [0, 3, 0]\nbreaks = { of = \"glass\", strength = 20 }\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n") == 1,
+      "a glass over a floor");
+    assert(of(1).strength == 20000000.0 && of(0).of == _KIRAN_BREAKS_CONCRETE, "of what they are");
+    assert(steps(30) == 1 && of(1).fatigue_damage == 0.0, "falls");
+    assert(steps(60) == 1 && kiran_material_is_failed(of(1)) == 1, "and breaks");
+    assert(kiran_drain<KiranBroken>(events) == 1, "which is told once");
+    var told: *KiranBroken = kiran_drained<KiranBroken>(events, 0);
+    assert(told.entity == root(1) && told.by == root(0), "with whom it has hit");
+    assert(of(0).fatigue_damage == 0.0, "and the floor has nothing");
+    # How much is by the speed right before it, and only by that at which it comes nearer: one that slides over the
+    # floor at 30 m/s and falls at the same time feels its fall alone. It jumps up again, so that it isn't slower but
+    # turned back.
+    for (var i = 0; i < 3; i += 1) {
+        parts = 1 + 7 * (i == 2);                          # the last one has parted again when the step is over
+        with_floor("position = [0, 3, 0]\nbreaks = { of = \"glass\" }\n"
+          + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");
+        var jumps: KiranCollider;
+        var bouncy: ImPhysicsMaterial = ImPhysicsMaterial_default();
+        var body: KiranBody;
+        bouncy.restitution = 0.9;
+        memcpy(&jumps, kiran_get<KiranCollider>(world, root(1)), sizeof(KiranCollider));
+        memcpy(&body, kiran_get<KiranBody>(world, root(1)), sizeof(KiranBody));
+        kiran_collider_material(&jumps, bouncy);
+        var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, root(1));
+        var t, v = kiran_physics_register(physics, root(1), &body, place, &jumps, err);
+        if (i == 1) { throws(1, 30.0); }
+        var fast: f64 = 0.0;
+        while (of(1).fatigue_damage == 0.0) {
+            fast = kiran_get<KiranVelocity>(world, root(1)).linear[1];
+            steps(1);
+        }
+        var a: KiranSolid;
+        var b: KiranSolid;
+        var both = _kiran_wear_solid(world, physics, root(1), &a) & _kiran_wear_solid(world, physics, root(0), &b);
+        var part: f64 = kiran_material_blow(&a, &b, fast) / of(1).strength;
+        var fifth: f64 = part * part * part * part * part;
+        assert(both == 1 && fast < -7.0 && part < 0.9, "from where it falls");
+        assert(about(of(1).fatigue_damage, fifth * fifth, 0.00001) == 1, "it feels how fast it came nearer");
+    }
+    parts = 1;
+    # A board that turns around its middle and hits with its end, lying and standing: 1.6 to 2 m from there, at 12 a
+    # second.
+    var ends: f64[2];
+    falls = 0;
+    for (var i = 0; i < 2; i += 1) {
+        if (i == 0) {
+            spawn("[[entities]]\nname = \"Post\"\nposition = [1.75, 0.8, 0]\n"
+              + "breaks = { of = \"glass\", strength = 900 }\n"
+              + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.25 } }\n"
+              + "[[entities]]\nname = \"Board\"\nposition = [0, 0, 0]\nbreaks = { of = \"wood\" }\n"
+              + "physics = { body_type = \"dynamic\", "
+              + "collider = { shape = \"box\", half_extents = [2, 0.1, 0.5] } }\n");
+        } else {
+            spawn("[[entities]]\nname = \"Post\"\nposition = [-0.8, 1.75, 0]\n"
+              + "breaks = { of = \"glass\", strength = 900 }\n"
+              + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.25 } }\n"
+              + "[[entities]]\nname = \"Board\"\nposition = [0, 0, 0]\nbreaks = { of = \"wood\" }\n"
+              + "physics = { body_type = \"dynamic\", "
+              + "collider = { shape = \"box\", half_extents = [0.1, 2, 0.5] } }\n");
+        }
+        of(0).slope = 1;                                   # so that damage is the stress itself
+        throws(1, 0.0);
+        turns(1, 12.0);
+        while (of(0).fatigue_damage == 0.0) { steps(1); }
+        var post: KiranSolid;
+        var board: KiranSolid;
+        var both = _kiran_wear_solid(world, physics, root(0), &post) & _kiran_wear_solid(world, physics, root(1),
+          &board);
+        ends[i] = of(0).fatigue_damage * 900000000.0;
+        assert(both == 1 && ends[i] > kiran_material_blow(&post, &board, 12.0 * 1.6)
+          && ends[i] < kiran_material_blow(&post, &board, 12.0 * 2.0), "the end of a board hits as fast as it goes");
+    }
+    falls = 1;
+    assert(about(ends[0], ends[1], 0.000001) == 1, "lying or standing");
+    # Softly set down, or only looked for, it stays whole.
+    with_floor("position = [0, 0.3, 0]\nbreaks = { of = \"glass\", strength = 20 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");
+    steps(60);
+    assert(of(1).fatigue_damage < 0.01 && kiran_drain<KiranBroken>(events) == 0,
+      "from a hand's breadth it stays whole");
+    with_floor("position = [0, 3, 0]\nbreaks = { of = \"glass\", strength = 20 }\n");
+    var b: KiranBody;
+    var at: KiranBodyPlace;
+    var c: KiranCollider;
+    kiran_body_dynamic(&b);
+    kiran_body_place_init(&at, 0.0, 3.0, 0.0);
+    kiran_collider_ball(&c, 0.25);
+    kiran_collider_sensor(&c);
+    var t, v = kiran_physics_register(physics, root(1), &b, &at, &c, err);
+    steps(60);
+    assert(t == Ok && of(1).fatigue_damage == 0.0, "what goes through all isn't hit");
+    # A pane, and what is thrown at it: a stone goes through, and a ball of rubber doesn't.
+    var pane = "[[entities]]\nname = \"Pane\"\nposition = [0, 0, 0]\nbreaks = { of = \"glass\" }\n"
+        + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [0.003, 1, 1] } }\n";
+    for (var i = 0; i < 2; i += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, pane);
+        str_builder_add_cstr(sb, "[[entities]]\nname = \"Ball\"\nposition = [-1, 0, 0]\n");
+        if (i == 0) { str_builder_add_cstr(sb, "breaks = { of = \"concrete\" }\n"); }
+        else { str_builder_add_cstr(sb, "breaks = { of = \"rubber\" }\n"); }
+        str_builder_add_cstr(sb, "physics = { body_type = \"dynamic\", "
+          + "collider = { shape = \"ball\", radius = 0.05 } }\n");
+        spawn(str_cstr(str_builder_build(sb)));
+        throws(1, 12.0);
+        steps(15);
+        if (i == 0) {
+            assert(of(0).broken == true && of(1).broken == true, "a stone breaks a pane");
+            assert(kiran_drain<KiranBroken>(events) == 2, "and itself");
+            var one: *KiranBroken = kiran_drained<KiranBroken>(events, 0);
+            var two: *KiranBroken = kiran_drained<KiranBroken>(events, 1);
+            assert(one.entity != two.entity && one.by == two.entity && two.by == one.entity, "each by the other");
+        }
+        else { assert(of(0).broken == false && of(1).broken == false, "a ball of rubber doesn't"); }
+    }
+    # A ball that is thrown at a wall, while others lie on the floor: it feels the wall alone.
+    var alone: f64 = 0.0;
+    for (var i = 0; i < 2; i += 1) {
+        var sb = str_builder_new();
+        str_builder_add_cstr(sb, FLOOR);
+        str_builder_add_cstr(sb, "[[entities]]\nname = \"Ball\"\nposition = [3, 0.6, 0]\nbreaks = { of = \"glass\" }\n"
+          + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n"
+          + "[[entities]]\nname = \"Wall\"\nposition = [6, 2, 0]\n"
+          + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [1, 2, 9] } }\n");
+        for (var k = 0; k < 3 * i; k += 1) {
+            if (k == 0) { str_builder_add_cstr(sb, "[[entities]]\nname = \"X\"\nposition = [-3, 0.25, 0]\n"); }
+            if (k == 1) { str_builder_add_cstr(sb, "[[entities]]\nname = \"Y\"\nposition = [-6, 0.25, 0]\n"); }
+            if (k == 2) { str_builder_add_cstr(sb, "[[entities]]\nname = \"Z\"\nposition = [-9, 0.25, 0]\n"); }
+            str_builder_add_cstr(sb, "breaks = { of = \"steel\" }\n"
+              + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");
+        }
+        spawn(str_cstr(str_builder_build(sb)));
+        throws(1, 9.0);
+        steps(15);
+        if (i == 0) { alone = of(1).fatigue_damage; }
+    }
+    assert(alone > 0.0 && of(1).fatigue_damage == alone, "whatever else touches something");
+    # Two that fall on it in the same step.
+    with_floor("position = [-3, 3, 0]\nbreaks = { of = \"glass\", strength = 20 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n"
+      + "[[entities]]\nname = \"Other\"\nposition = [3, 3, 0]\nbreaks = { of = \"glass\", strength = 20 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");
+    steps(90);
+    assert(of(1).broken == true && of(2).broken == true && kiran_drain<KiranBroken>(events) == 2, "two at once");
+    # Two that move, and one that is no material.
+    spawn("[[entities]]\nname = \"A\"\nposition = [-2, 0, 0]\nbreaks = { of = \"brass\", strength = 100 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities]]\nname = \"B\"\nposition = [2, 0, 0]\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n");
+    kiran_physics_hit(physics, root(0), ImImpulse_new(20000.0, 0.0, 0.0));
+    kiran_physics_hit(physics, root(1), ImImpulse_new(-20000.0, 0.0, 0.0));
+    steps(20);
+    assert(of(0).fatigue_damage > 0.0 && of(1) == 0, "two that meet in the air");
+    var before: f64 = of(0).fatigue_damage;
+    steps(60);
+    assert(of(0).fatigue_damage == before, "are hit once");
+}
+
+# What a level says, and what is saved.
+fn test_levels() {
+    test_group("what breaks in a level");
+    var text = "[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "breaks = { of = \"wood\", strength = 8, damage = 0.25 }\n"
+        + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nbreaks = { of = \"cast iron\" }\n";
+    assert(spawn(text) == 1 && of(0).strength == 8000000.0 && of(0).fatigue_damage == 0.25 && of(0).broken == false
+      && of(1).of == 10, "is loaded");
+    assert(becomes(text) == 1, "saved as it was");
+    of(1).fatigue_damage = 1.5;
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "breaks = { of = \"wood\", strength = 8, damage = 0.25 }\n"
+        + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nbreaks = { of = \"cast iron\", damage = 1.5 }\n") == 1,
+      "with the damage that it has by now");
+    of(1).of = -1;
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "breaks = { of = \"wood\", strength = 8, damage = 0.25 }\n"
+        + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n") == 1, "what no level can say isn't saved");
+    update("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n");
+    assert(of(0) == 0, "and it is gone when the level has none");
+    spawn("[[entities]]\nname = \"A\"\nbreaks = { of = \"cheese\" }\n[[entities]]\nname = \"B\"\n"
+      + "breaks = { of = \"glass\", damage = 1 }\n");
+    assert(of(0) == 0 && of(1).broken == true, "of nothing known there is none, and what was broken isn't told again");
+}
+
+# Worlds that don't have all of it.
+fn test_worlds() {
+    test_group("a world");
+    var t, w = kiran_world_new(err);
+    var bare: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_wear_start(bare, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "without physics nothing breaks");
+    t, v = kiran_physics_start(bare, _kiran_as<ImWorldConfig>(0), err);
+    var right = 1;
+    var n = 0;
+    while (n < 20) {
+        fl_fail_after(n);
+        t, v = kiran_wear_start(bare, err);
+        fl_fail_after(-1);
+        if (t == Ok) { break; }
+        right = right & (v == KIRAN_ERR_OUT_OF_MEMORY);
+        n = n + 1;
+    }
+    assert(right == 1 && n > 0 && t == Ok, "without memory it says so, and starts once there is some");
+    kiran_world_free(bare);
+    # Nobody is told in a game without events.
+    quiet = 1;
+    spawn("[[entities]]\nname = \"Floor\"\nposition = [0, -1, 0]\n"
+      + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [50, 1, 50] } }\n"
+      + "[[entities]]\nname = \"Glass\"\nposition = [0, 3, 0]\nbreaks = { of = \"glass\", strength = 1 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");
+    assert(steps(90) == 1 && of(1).broken == true, "without events it breaks, on what is no material, and isn't told");
+    quiet = 0;
+}
+
+# Calls all of them.
+fn blows_main(): i64 {
+    levels_begin();
+    test_materials();
+    test_blows();
+    test_solids();
+    test_steps();
+    test_levels();
+    test_worlds();
+    return assert_summary();
+}

@@ -350,6 +350,74 @@ fn _kiran_motion_take(m: *f64, s: *ImBodyState, place: *KiranBodyPlace, speed: *
 # impetus's record of a collider.
 #inline
 fn _kiran_im_collider(at): *ImCollider2d { return at; }
+# How far it goes from its middle to the sides, up and to the front, on a body that isn't turned: three numbers. In 2D
+# nothing says how deep it is, so that is the larger one of the two. Returns whether it is a ball.
+fn _kiran_im_extents(at, out: *f64): i64 {
+    var box: ImAabb2d = _kiran_im_collider(at).world_aabb(ImVec2_new(0.0, 0.0), 0.0);
+    out[0] = (box.max.x - box.min.x) * 0.5;
+    out[1] = (box.max.y - box.min.y) * 0.5;
+    out[2] = out[0];
+    if (out[1] > out[0]) { out[2] = out[1]; }
+    return _kiran_im_collider(at).shape.kind == IM_SHAPE_BALL;
+}
+# Nine numbers of a body: where its middle is, how fast it goes, and how fast it turns around the three axes.
+fn _kiran_im_moves(s: *ImBodyState, out: *f64): i64 {
+    out[0] = s.position.x;
+    out[1] = s.position.y;
+    out[2] = 0.0;
+    out[3] = s.linear_velocity.x;
+    out[4] = s.linear_velocity.y;
+    out[5] = 0.0;
+    out[6] = 0.0;
+    out[7] = 0.0;
+    out[8] = s.angular_velocity;
+    return 1;
+}
+# Where the colliders a and b touched in the last step: the way from a to b there, of length 1, into out[0] to out[2], and
+# the place into the next three. `middle` is where the body of a was. Returns 0 when they didn't, or no longer did at its
+# end.
+fn _kiran_im_contact(p: *KiranPhysics, a, b, middle: *f64, out: *f64): i64 {
+    for (var i = 0; i < p.world.backend.manifolds.count(); i += 1) {
+        var m: *ImContactManifold = _im_b2_as_manifold(p.world.backend.manifolds.at(i));
+        var same = m.collider_a == a && m.collider_b == b;
+        if ((same == 0 && (m.collider_a != b || m.collider_b != a)) || m.point_count < 1) { continue; }
+        # Each point is seen from its body, so it is turned as that is.
+        var side: f64 = 1.0;
+        var body = m.body_a;
+        if (same == 0) {
+            side = -1.0;
+            body = m.body_b;
+        }
+        var s: ImBodyState;
+        var t, v = p.world.get_body_state(body, &s);
+        if (t == Err) { return 0; }
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        for (var k = 0; k < m.point_count; k += 1) {
+            var one: *ImManifoldPoint = _im_b2_mpoint(m, k);
+            var there: ImVec2 = one.local_a;
+            if (same == 0) { there = one.local_b; }
+            x = x + there.x / f64_from(m.point_count);
+            y = y + there.y / f64_from(m.point_count);
+        }
+        var sine, cosine = ganita_f64_sincos_cr(s.rotation);
+        out[0] = side * m.normal.x;
+        out[1] = side * m.normal.y;
+        out[2] = 0.0;
+        out[3] = middle[0] + cosine * x - sine * y;
+        out[4] = middle[1] + sine * x + cosine * y;
+        out[5] = 0.0;
+        return 1;
+    }
+    return 0;
+}
+# How heavy impetus has a body, in kg, or 0 for one that nothing moves.
+fn _kiran_im_mass(p: *KiranPhysics, body): f64 {
+    var b: *ImRigidBody2d = p.world.backend._body(body);
+    if (b == 0) { return 0.0; }
+    if (b.is_dynamic() == 0) { return 0.0; }
+    return b.mass;
+}
 
 # Where the collider `c`, impetus's record of which is at `at`, is on a body in the state s with the motion m: into
 # `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.
@@ -474,10 +542,10 @@ struct KiranPhysicsOwner { handle; entity; marked; }
 # Bodies and who has them, a resource of the world. `world` is impetus's, see kiran_physics_world. `bodies` has the
 # KiranPhysicsBody by the entities' numbers, and `by_body` and `by_collider` whose each is by impetus's. `ended` is a vec
 # of 2 · n entities, whose touching ended because one was taken away: the next step tells of them. `round` goes up each
-# time that those are looked for who touch somebody.
+# time that those are looked for who touch somebody. `along` is a vec of 2 · n functions, for before and after each step.
 # rust src/physics.rs: PhysicsEngine
 struct KiranPhysics {
-    world: ImPhysicsWorld; bodies: KiranStore; by_body: KiranStore; by_collider: KiranStore; ended; round;
+    world: ImPhysicsWorld; bodies: KiranStore; by_body: KiranStore; by_collider: KiranStore; ended; round; along;
 }
 
 # An address as one of these.
@@ -523,8 +591,9 @@ fn kiran_physics_init(p: *KiranPhysics, config: *ImWorldConfig, err: *KiranError
         return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "impetus can't work with these settings for a world");
     }
     p.ended = vec_with_capacity_a(fl_allocator(), 0);
+    p.along = vec_with_capacity_a(fl_allocator(), 0);
     # impetus doesn't say when there was no memory for these.
-    var right = p.ended != 0 && p.world.backend.bodies != 0 && p.world.backend.colliders != 0
+    var right = p.ended != 0 && p.along != 0 && p.world.backend.bodies != 0 && p.world.backend.colliders != 0
     && p.world.backend.joints != 0;
     right = right && _kiran_store_init(_kiran_physics_bodies(p), "bodies", sizeof(KiranPhysicsBody), 0, _KIRAN_PAGE) == 1;
     right = right && _kiran_store_init(_kiran_physics_by_body(p), "by_body", sizeof(KiranPhysicsOwner), 0, _KIRAN_PAGE) == 1;
@@ -542,6 +611,7 @@ fn kiran_physics_drop(p: *KiranPhysics): i64 {
     _kiran_store_free(_kiran_physics_by_body(p));
     _kiran_store_free(_kiran_physics_by_collider(p));
     vec_free_a(fl_allocator(), p.ended);
+    vec_free_a(fl_allocator(), p.along);
     return memset(p, 0, sizeof(KiranPhysics));
 }
 
@@ -966,6 +1036,41 @@ fn _kiran_physics_tell(p: *KiranPhysics, w: *KiranWorld, err: *KiranError): Resu
     return Ok(0);
 }
 
+# Lets something go along with each step of a world's physics: `before` is called right before it, when all that the game
+# has written is handed over, and `after` when the bodies say where they have got to, but before anybody is told who has
+# met. Each is a function `fn(world: *KiranWorld, err: *KiranError)` that returns 0, or the code that it has put into
+# `err`, and either may be 0. They are called in the order in which they came. `Ok`, or `Err` without a KiranPhysics or
+# without memory.
+fn kiran_physics_along(w: *KiranWorld, before, after, err: *KiranError): Result {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (p == 0) { return _kiran_fail_resource(err, "KiranPhysics"); }
+    for (var i = 0; i < vec_len(p.along); i += 2) {
+        if (vec_get(p.along, i) == before && vec_get(p.along, i + 1) == after) { return Ok(0); }
+    }
+    if (vec_push_a(fl_allocator(), p.along, before) < 0) { return _kiran_fail_memory(err); }
+    if (vec_push_a(fl_allocator(), p.along, after) < 0) {
+        vec_pop(p.along);
+        return _kiran_fail_memory(err);
+    }
+    return Ok(1);
+}
+# Calls those of one side, 0 for before and 1 for after. All are called, and the first that fails is told.
+fn _kiran_physics_call(w: *KiranWorld, p: *KiranPhysics, side, err: *KiranError): Result {
+    var failed = 0;
+    for (var i = side; i < vec_len(p.along); i += 2) {
+        var call = vec_get(p.along, i);
+        if (call == 0) { continue; }
+        var why: KiranError;
+        why.code = KIRAN_ERR_NONE;
+        var code = callptr(call, w, &why);
+        if (code == 0 || failed != 0) { continue; }
+        failed = code;
+        if (err != 0) { *err = why; }
+    }
+    if (failed != 0) { return Err(failed); }
+    return Ok(0);
+}
+
 # One step of the world's KiranPhysics, as long as its settings say, 1/60 s by default. Bodies of entities that are gone
 # go, what the game has written into KiranBodyPlace and KiranVelocity since the last step is handed over, and then all
 # goes on. Afterwards the two say what has become of each body, and the world's KiranEvents, if there are any, get a
@@ -996,12 +1101,22 @@ fn kiran_physics_step(w: *KiranWorld, err: *KiranError): Result {
         var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
         if (b.changed != 0) { _kiran_physics_hand_over(p, w, b); }
     }
+    var first, code = _kiran_physics_call(w, p, 0, err);
     p.world.step();
     for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
         _kiran_physics_take(p, w, _kiran_physics_body(_kiran_store_get(all, i)));
     }
-    var t, v = _kiran_physics_tell(p, w, err);
+    var why: *KiranError = err;
+    if (first == Err) { why = _kiran_as<KiranError>(0); }  # the first one that fails is told
+    var t, v = _kiran_physics_call(w, p, 1, why);
+    if (first == Ok && t == Err) {
+        first = Err;
+        code = v;
+        why = _kiran_as<KiranError>(0);
+    }
+    t, v = _kiran_physics_tell(p, w, why);
     vec_truncate(p.ended, 0);
+    if (first == Err) { return Err(code); }
     if (t == Err) { return Err(v); }
     return Ok(1);
 }

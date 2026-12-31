@@ -1,0 +1,155 @@
+# answers_dynamics.cyr — what the port answers to the oracle about heat, blows and wings: with physics in three
+# dimensions, as wings need it. See answers.cyr.
+
+include "lib/impetus-3d.cyr"
+include "src/bodies.cyr"
+include "src/motion_3d.cyr"
+include "src/physics.cyr"
+include "src/physics_shapes.cyr"
+include "src/body_spot_3d.cyr"
+include "src/physics_scene.cyr"
+include "src/dynamics.cyr"
+include "lib/ushma.cyr"
+include "src/heat.cyr"
+include "lib/dravya.cyr"
+include "src/wear.cyr"
+include "lib/pavan.cyr"
+include "src/wings.cyr"
+include "tests/oracle_calls.cyr"
+
+# Puts a body's temperature, and what goes with it.
+fn put_state(b: *KiranThermalBody): i64 {
+    put_f64(b.temperature);
+    put_f64(b.share);
+    put_int(b.between);
+    put_int(b.phase);
+    return 1;
+}
+
+# Makes something of the ten numbers from arg[k] on.
+fn thing(b: *KiranThermalBody, k): i64 {
+    kiran_thermal_init(b, arg[k], 1.0, arg[k + 1], arg[k + 4]);
+    # Only water takes another heat as ice and as steam.
+    if (arg[k + 1] != arg[k + 2]) { kiran_thermal_of(b, US_MATERIAL_WATER, arg[k], arg[k + 4]); } else {
+        kiran_thermal_points(b, arg[k + 5], arg[k + 6], arg[k + 7], arg[k + 8]);
+    }
+    kiran_thermal_phase(b, word[k + 9]);
+    return _kiran_water_as(b);
+}
+
+# Heat that is given. Returns 1 when the call was for it.
+fn given(): i64 {
+    var b: KiranThermalBody;
+    if (asked("thermal.apply_heat") == 1) {
+        kiran_thermal_init(&b, arg[0], 1.0, arg[1], arg[2]);
+        for (var k = 3; k < args; k += 1) { kiran_thermal_heat(&b, arg[k]); }
+        put_f64(b.temperature);
+        return 1;
+    }
+    if (asked("heat.given") == 1) {
+        thing(&b, 0);
+        for (var k = 10; k < args; k += 1) { kiran_thermal_heat(&b, arg[k]); }
+        return put_state(&b);
+    }
+    if (asked("heat.air") == 0) { return 0; }
+    thing(&b, 0);
+    b.area = arg[12];
+    b.exchange = arg[13];
+    b.emissivity = arg[14];
+    kiran_thermal_air(&b, arg[10], arg[11]);
+    return put_state(&b);
+}
+
+# Two that touch, and the rest about heat. Returns 1 when the call was for it.
+fn touching(): i64 {
+    if (asked("heat.touch") == 1) {
+        var a: KiranThermalBody;
+        var b: KiranThermalBody;
+        thing(&a, 1);
+        thing(&b, 13);
+        a.area = arg[11];
+        a.conductivity = arg[12];
+        b.area = arg[23];
+        b.conductivity = arg[24];
+        kiran_thermal_touch(&a, &b, arg[0]);
+        return put_state(&a) + put_state(&b) - 1;
+    }
+    if (asked("heat.cube") == 1) {
+        var area: KiranWide;
+        _kiran_heat_cube(arg[0], arg[1], &area);
+        put_f64(_kiran_wide_f64(&area));
+        return 1;
+    }
+    if (asked("heat.kelvin") == 1) {
+        put_f64(kiran_kelvin(f32_from(arg[0])));
+        return 1;
+    }
+    if (asked("heat.celsius") == 0) { return 0; }
+    put_f32(kiran_celsius(arg[0]));
+    return 1;
+}
+
+# Blows. Returns 1 when the call was for one.
+fn blows(): i64 {
+    var a: KiranMaterialBody;
+    if (asked("wear.blow") == 1) {
+        var b: KiranMaterialBody;
+        var one: KiranSolid;
+        var two: KiranSolid;
+        kiran_material_init(&a, arg[0], arg[1], 1.0, 1.0);
+        kiran_material_init(&b, arg[5], arg[6], 1.0, 1.0);
+        one.body = &a;
+        one.half = arg[2];
+        one.reach = arg[3];
+        one.mass = arg[4];
+        two.body = &b;
+        two.half = 1.0;
+        two.reach = arg[7];
+        two.mass = arg[8];
+        put_f64(kiran_material_blow(&one, &two, arg[9]));
+        return 1;
+    }
+    if (asked("wear.damage") == 0) { return 0; }
+    kiran_material_init(&a, 1.0, 0.3, 1.0, 1.0);
+    a.strength = arg[0];
+    a.slope = word[1];
+    for (var k = 2; k < args; k += 1) {
+        if (kiran_material_wear(&a, arg[k]) == 1 && a.fatigue_damage < 1.0) { return 0; }
+    }
+    put_f64(a.fatigue_damage);
+    return 1;
+}
+
+# Wings. Returns 1 when the call was for one.
+fn wings(): i64 {
+    if (asked("wings.radians") == 1) {
+        put_f64(_kiran_wing_radians(arg[0]));
+        return 1;
+    }
+    if (asked("wings.degrees") == 1) {
+        put_f64(_kiran_wing_degrees(arg[0]));
+        return 1;
+    }
+    if (asked("wings.force") == 0) { return 0; }
+    var s: KiranAeroSurface;
+    var out: f64[2];
+    kiran_aero_init(&s, arg[0], arg[1], arg[2]);
+    kiran_aero_oswald(&s, arg[3]);
+    s.stall = arg[4];
+    kiran_wing_force(&s, arg[5], arg[6], arg[7], &out);
+    put_f64(out[0]);
+    put_f64(out[1]);
+    return 1;
+}
+
+# Answers a call, if it is for a function that is here.
+fn answer(): i64 { return given() | touching() | blows() | wings(); }
+
+# Takes the calls one by one.
+fn main(): i64 {
+    alloc_init();
+    return answer_all(&answer);
+}
+
+var r = main();
+sys_exit_group(r);

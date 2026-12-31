@@ -1,0 +1,91 @@
+# wings.bcyr — what wings cost: the force on one, and a step of a hundred planes with four wings each, with wings
+# that are on and with ones that are off. 1.1.0 has no such benchmark, as nothing in it flies.
+
+var surface: *KiranAeroSurface = 0;
+var out: f64[2];
+var flying: *KiranWorld = 0;
+var falling: *KiranWorld = 0;
+
+# One wing.
+fn force(): i64 { return kiran_wing_force(surface, 1.225, 30.0, -1.0, &out); }
+# And one beyond its stall.
+fn stalled(): i64 { return kiran_wing_force(surface, 1.225, 10.0, -9.0, &out); }
+# A hundred planes, each with four wings.
+fn new_world(on: bool): *KiranWorld {
+    var t, w = kiran_world_new(0);
+    var v = 0;
+    t, v = kiran_physics_start(w, 0, 0);
+    t, v = kiran_wings_start(w, 0);
+    for (var i = 0; i < 100; i += 1) {
+        var plane = 0;
+        var c: KiranCollider;
+        var body: KiranBody;
+        var at: KiranBodyPlace;
+        var fast: KiranVelocity;
+        t, plane = kiran_spawn(w, 0);
+        kiran_body_dynamic(&body);
+        kiran_collider_box(&c, 0.25, 0.2, 1.0);
+        kiran_collider_mass(&c, 80.0);
+        kiran_body_place_init(&at, 20.0 * f64_from(i), 500.0, 0.0);
+        kiran_velocity_init(&fast);
+        fast.linear[2] = -20.0;
+        t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(w), plane, &body, &at, &c, 0);
+        t, v = kiran_set(w, plane, &at, 0);
+        t, v = kiran_set(w, plane, &fast, 0);
+        for (var k = 0; k < 4; k += 1) {
+            var e = 0;
+            var s: KiranAeroSurface;
+            var there: KiranTransform;
+            t, e = kiran_spawn(w, 0);
+            kiran_transform_init(&there);
+            if (k < 2) {
+                kiran_aero_init(&s, 4.0, 0.02, 6.0);
+                kiran_transform_move(&there, f32_from(4.0 * f64_from(k) - 2.0), 0.0, 0.0);
+                kiran_aero_angle(&s, 0.07);
+            } else {
+                kiran_aero_init(&s, 1.0, 0.02, 6.0);
+                kiran_transform_move(&there, 0.0, 0.0, 4.0);
+            }
+            s.active = on;
+            t, v = kiran_set(w, e, &there, 0);
+            t, v = kiran_set(w, e, &s, 0);
+            t, v = kiran_set_parent(w, e, plane, 0);
+        }
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+# A step of those that fly, and of those that fall.
+fn flies(): i64 {
+    var t, v = kiran_physics_step(flying, 0);
+    return v;
+}
+# See flies.
+fn falls(): i64 {
+    var t, v = kiran_physics_step(falling, 0);
+    return v;
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    surface = _kiran_as<KiranAeroSurface>(alloc(sizeof(KiranAeroSurface)));
+    kiran_aero_init(surface, 2.0, 0.02, 6.0);
+    flying = new_world(true);
+    falling = new_world(false);
+    var one = bench_new("the force on a wing");
+    bench_run_batch(one, &force, 1000, 100);
+    bench_report(one);
+    one = bench_new("the same beyond its stall");
+    bench_run_batch(one, &stalled, 1000, 100);
+    bench_report(one);
+    one = bench_new("a step of 100 planes, 400 wings");
+    bench_run_batch(one, &flies, 5, 60);
+    bench_report(one);
+    one = bench_new("the same without air");
+    bench_run_batch(one, &falls, 5, 60);
+    bench_report(one);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

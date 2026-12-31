@@ -64,6 +64,13 @@ part_hygiene() {
     named "lib.audio lib.voice lib.ai lib.ai-voice" tests/ai_voice
     named "lib.physics-3d" tests/physics_3d
     named "lib.physics-3d lib.audio lib.acoustics" tests/answers_3d.cyr
+    named "lib.physics-3d lib.dynamics lib.heat lib.wear lib.wings" tests/answers_dynamics.cyr
+    named "lib.dynamics" tests/dynamics tests/dynamics_logging
+    named "lib.dynamics lib.heat" tests/heat
+    named "lib.physics lib.dynamics lib.heat lib.heat-bodies" tests/heat_bodies
+    named "lib.physics lib.dynamics lib.wear" tests/wear
+    named "lib.physics-3d lib.dynamics lib.wear" tests/wear_3d
+    named "lib.physics-3d lib.dynamics lib.wings" tests/wings
     named "lib.fluids" tests/fluids
     named "lib.physics lib.fluids lib.fluid-bodies" tests/fluid_bodies
     named "lib.physics-3d lib.fluids lib.fluid-bodies" tests/fluid_bodies_3d
@@ -108,7 +115,7 @@ part_oracle() {
     python3 scripts/oracle/sweep.py --self-test || bad "the judge"
 }
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach.cyr lib/hoosh-client.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -145,6 +152,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_images "red is shown as cyan" "$@"
     beside consumer_script "a door is used" "$@"
     beside consumer_ai "a guard shrugs" "$@"
+    beside consumer_dynamics "a glass breaks, ice melts and a kite climbs" "$@"
     beside consumer_net "two programs agree" "pair $1" "$2, \"args\"" "${@:3}"
     wait
     [ ! -e "$OUT/consumer.failed" ] || exit 1
@@ -214,10 +222,10 @@ part_bench() {
 }
 part_truth() {
     local p on="x86_64"
-    for p in answers answers_3d answers_models; do truth "$p"; done
+    for p in answers answers_3d answers_dynamics answers_models; do truth "$p"; done
     # The same calls on the other targets: every character of the answers is the same.
-    if have qemu-aarch64; then for p in answers answers_3d answers_models; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi
-    if have wine; then wine_ready; for p in answers answers_3d answers_models; do answers "$p" --win; alike "$p" Windows wine; done; on="$on, Windows"; fi
+    if have qemu-aarch64; then for p in answers answers_3d answers_dynamics answers_models; do answers "$p" --aarch64; alike "$p" aarch64 qemu-aarch64; done; on="$on, aarch64"; fi
+    if have wine; then wine_ready; for p in answers answers_3d answers_dynamics answers_models; do answers "$p" --win; alike "$p" Windows wine; done; on="$on, Windows"; fi
     echo "the same answers on $on"
 }
 truth() { # truth <program>: what tests/<program>.cyr answers, against the oracle

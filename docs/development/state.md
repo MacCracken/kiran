@@ -62,6 +62,13 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 46 | A script takes 20 to 30 ms. When does it run? (9.2) | 2026-12-30: beside the game; its answer takes effect some frames later, in the order of the questions. A game can wait for it |
 | 47 | How does an answer from a language model reach the game? (9.3) | 2026-12-30: in the background, for a figure, as an event; the figure can say it aloud |
 | 48 | daimon no longer knows 1.1.0's two calls. What does kiran do? (9.3) | 2026-12-30: it speaks as today's daimon wants it: registers at the new address, and asks whether it is still known. Messages from other agents are not part of it |
+| 49 | 1.1.0 has numbers for heat, material, wings and fields, and nothing acts on them. What does? (10.1) | 2026-12-30: heat flows, things wear and break, wings carry. Charges stay numbers |
+| 50 | What of feelings goes on by itself? (10.2) | 2026-12-30: moods and character go along with a question to a language model, and animals follow their drives. The brain's day stays the game's |
+| 51 | What of life? (10.3) | 2026-12-30: plants grow, germs spread and stones decay, running makes tired |
+| 52 | What of the world? (10.4) | 2026-12-30: planets go round, weather is felt and heard, chance draws numbers. Cultures are labels |
+| 53 | What of M10 can a level say? | 2026-12-30: a word for each thing that acts: `heat`, `breaks`, `wing`, `personality`, `creature`, `plant`, `orbit`, `climate`; and `character` for who is asked (9.3) |
+| 54 | An oak needs decades. How fast does time go? | 2026-12-30: one speed for the world, which a game sets and can stop. Plants, planets, hunger, germs and decay follow it; heat, wings, breaking, moods and tired legs go by the game's own seconds |
+| 55 | May kiran update its dependencies? | 2026-12-30: yes, but neither cyrius nor its stdlib. After 10.1, as a change of its own, soorat 2.4.0 first |
 
 ## Port progress
 
@@ -105,7 +112,24 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **9.1 Several machines** | done 2026-12-30 |
 | **9.2 Scripts** | done 2026-12-30 |
 | **9.3 Figures that are asked** | done 2026-12-30 |
-| M10, M11 | — |
+| **10.1 Dynamics** | done 2026-12-30 |
+| 10.2 to 10.4, M11 | — |
+
+### Phase 10.1, 2026-12-30
+
+Heat that flows, things that wear and break, and wings that carry: five bundles, on ushma 2.1.0, dravya 2.2.0 and pavan 2.1.1 ([ADR 025](../adr/025-heat-blows-and-wings.md), [guide](../guides/dynamics.md)). The first phase of M10, the sciences; the questions for all four were asked at its beginning (rows 49 to 54).
+
+- **The components** (`dynamics.cyr`): 1.1.0's four, with their JSON. Something warm can melt and boil.
+- **Heat** (`heat.cyr`, `heat_bodies.cyr`): between two that touch, and to the air, which also takes what glows. Each exchange is exact in time, also through melting, so that a second at once is as good as 60 frames.
+- **Blows** (`wear.cyr`): Hertz's theory for how strongly two hit each other, and Basquin and Miner for what that leaves.
+- **Wings** (`wings.cyr`): lift and drag up to the stall and beyond, and one set of equations for all wings of a body, so that nothing light shakes itself to pieces.
+- **In levels**: `heat`, `breaks` and `wing`. **In physics**: functions that go along with a step.
+- **Changed on the way**: blows went by the stress wave in a bar at first. A test showed that a marble then breaks a floor; dravya has the theory that knows sizes. How fast two meet was guessed from how they fly apart, until a test let something slide along a floor; now impetus says where and in which direction they touch. And wings had the force of the beginning of a step, then of small parts of it, until the fuzzer was content.
+- **To repair in dependencies**: one issue each in ushma (L64) and dravya (L65), one more crash in impetus's (L28); what pavan lacks is on its own roadmap (L63).
+- **Tests**: 125 suites with 6,022 checks now, with all 15 Rust tests of this phase, 11 more references, 114 now, and three more fuzzers, 34 now: they find that heat is neither lost nor made, that whoever breaks is told once, and that still air makes nothing faster. About 1,500 small mistakes on purpose: some 300 weren't noticed at first, most of which change nothing; about twenty showed gaps in the tests, now closed. Reading it once more found that something that was just melting went on with that when a game had made it cold.
+- **On real machines**: the suites say the same on an ARM and a Windows machine.
+- **Speed**: a thing that cools takes 4 µs, two that touch 7, a blow 6, a wing 9, and heat that is given 0.6.
+- **Open**: a level can't say how heavy a body is.
 
 ### Phase 9.3, 2026-12-30
 
@@ -545,7 +569,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-118 suites with 5,697 checks, the answers to the oracle, 31 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+125 suites with 6,022 checks, the answers to the oracle, 34 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -558,6 +582,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **majra** 2.13.2 (its bundle with the relay) for several machines
 - **kavach** 3.14.10 for scripts, on Linux, with the program `wasmtime`
 - **hoosh** 3.0.4 (its client) for language models
+- **ushma** 2.1.0, **dravya** 2.2.0 and **pavan** 2.1.1 for heat, blows and wings
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

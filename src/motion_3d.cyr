@@ -174,6 +174,54 @@ fn _kiran_motion_take(m: *f64, s: *ImBodyState, place: *KiranBodyPlace, speed: *
 # impetus's record of a collider.
 #inline
 fn _kiran_im_collider(at): *ImCollider3d { return at; }
+# How far it goes from its middle to the sides, up and to the front, on a body that isn't turned: three numbers.
+# Returns whether it is a ball.
+fn _kiran_im_extents(at, out: *f64): i64 {
+    var box: ImAabb3d = _kiran_im_collider(at).world_aabb(ImVec3_zero(), ImQuat_identity());
+    out[0] = (box.max.x - box.min.x) * 0.5;
+    out[1] = (box.max.y - box.min.y) * 0.5;
+    out[2] = (box.max.z - box.min.z) * 0.5;
+    return _kiran_im_collider(at).shape.kind == IM_SHAPE_BALL;
+}
+# Nine numbers of a body: where its middle is, how fast it goes, and how fast it turns around the three axes.
+fn _kiran_im_moves(s: *ImBodyState, out: *f64): i64 {
+    _kiran_im_three(s.position, out, 0);
+    _kiran_im_three(s.linear_velocity, out, 3);
+    return _kiran_im_three(s.angular_velocity, out, 6);
+}
+# The three numbers of v, from out[k] on.
+fn _kiran_im_three(v: ImVec3, out: *f64, k): i64 {
+    out[k] = v.x;
+    out[k + 1] = v.y;
+    out[k + 2] = v.z;
+    return 1;
+}
+# Where the colliders a and b touched in the last step: the way from a to b there, of length 1, into out[0] to out[2],
+# and the place into the next three. `middle` is where the body of a was. Returns 0 when they didn't, or no longer did
+# at its end.
+fn _kiran_im_contact(p: *KiranPhysics, a, b, middle: *f64, out: *f64): i64 {
+    var many = 0;
+    var sum: ImVec3 = ImVec3_zero();
+    for (var i = 0; i < p.world.backend.ct_contacts.len; i += 1) {
+        var c: *ImContact3d = _im_b3_as_contact(p.world.backend.ct_contacts.at(i));
+        var same = c.collider_a == a && c.collider_b == b;
+        if (same == 0 && (c.collider_a != b || c.collider_b != a)) { continue; }
+        var side: f64 = 1.0;
+        if (same == 0) { side = -1.0; }
+        _kiran_im_three(ImVec3_scale(c.normal, side), out, 0);
+        sum = sum + c.point;
+        many = many + 1;
+    }
+    if (many == 0) { return 0; }
+    return _kiran_im_three(ImVec3_scale(sum, 1.0 / f64_from(many)), out, 3);
+}
+# How heavy impetus has a body, in kg, or 0 for one that nothing moves.
+fn _kiran_im_mass(p: *KiranPhysics, body): f64 {
+    var b: *ImRigidBody3d = p.world.backend._body(body);
+    if (b == 0) { return 0.0; }
+    if (b.is_dynamic() == 0) { return 0.0; }
+    return b.mass;
+}
 
 # Where the collider `c`, impetus's record of which is at `at`, is on a body in the state s with the motion m: into
 # `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.

@@ -1,0 +1,204 @@
+# dynamics.tcyr — what things are made of: fields, materials, heat that is given, and the numbers of a wing; as
+# components, as JSON, and the points where something melts and boils.
+
+var err: *KiranError = 0;
+var al = 0;
+
+# rust src/dynamics.rs: em_field_default, em_field_electric_only
+fn test_fields() {
+    test_group("fields");
+    var f: KiranEmField;
+    kiran_em_field_init(&f);
+    assert(f.electric[0] == 0.0 && f.electric[1] == 0.0 && f.electric[2] == 0.0, "no electric one");
+    assert(f.magnetic[0] == 0.0 && f.magnetic[1] == 0.0 && f.magnetic[2] == 0.0 && f.active == true, "no magnetic one");
+    kiran_em_field_electric(&f, 1.0, 2.0, 3.0);
+    assert(f.electric[0] == 1.0 && f.electric[1] == 2.0 && f.electric[2] == 3.0 && f.magnetic[0] == 0.0,
+      "an electric one");
+    kiran_em_field_magnetic(&f, 0.0, 0.5, 0.25);
+    assert(f.electric[2] == 3.0 && f.magnetic[1] == 0.5 && f.magnetic[2] == 0.25, "and a magnetic one with it");
+}
+
+# rust src/dynamics.rs: material_body_steel, material_body_yield, doc 135
+fn test_materials() {
+    test_group("materials");
+    var m: KiranMaterialBody;
+    kiran_material_steel(&m);
+    assert(m.youngs_modulus == 200000000000.0 && m.density == 7850.0, "steel");
+    assert(kiran_material_is_failed(&m) == 0, "is whole");
+    assert(kiran_material_is_yielded(&m, 100000000.0) == 0 && kiran_material_is_yielded(&m, 300000000.0) == 1,
+      "stays bent when it is pulled hard");
+    assert(kiran_material_is_yielded(&m, -100000000.0) == 0 && kiran_material_is_yielded(&m, -300000000.0) == 1,
+      "or pushed");
+    assert(kiran_material_is_yielded(&m, 250000000.0) == 1, "and from its yield strength on");
+    m.fatigue_damage = 1.0;
+    assert(kiran_material_is_failed(&m) == 1, "worn out it is broken");
+    kiran_material_aluminum(&m);
+    assert(m.youngs_modulus == 68900000000.0 && m.density == 2700.0 && m.yield_strength == 276000000.0
+      && m.fatigue_damage == 0.0, "aluminum");
+}
+
+# rust src/dynamics.rs: thermal_body_stays_physical, thermal_body_heat, thermal_body_phase, doc 223
+fn test_heat() {
+    test_group("heat that is given");
+    var b: KiranThermalBody;
+    kiran_thermal_init(&b, 300.0, 50.0, 500.0, 1.0);
+    assert(b.phase == KIRAN_SOLID && b.active == true && b.temperature == 300.0, "something solid");
+    assert(kiran_thermal_heat(&b, F64_NAN) == 0 && b.temperature == 300.0, "heat that is no number is passed over");
+    kiran_thermal_heat(&b, 500.0);
+    assert(b.temperature == 301.0, "500 J make 1 kg one K warmer");
+    kiran_thermal_heat(&b, -1000000000.0);
+    assert(b.temperature == 0.0, "and there is nothing below 0 K");
+    kiran_thermal_heat(&b, 500.0);
+    assert(b.temperature == 1.0, "from where it gets warmer again");
+    # A thousand small parts are the whole (C22).
+    kiran_thermal_init(&b, 300.0, 50.0, 500.0, 0.3);
+    for (var i = 0; i < 1000; i += 1) { kiran_thermal_heat(&b, 0.7); }
+    var once: KiranThermalBody;
+    kiran_thermal_init(&once, 300.0, 50.0, 500.0, 0.3);
+    var q: KiranWide;
+    _kiran_wide_product_of(&q, 0.7, 1000.0);
+    _kiran_thermal_give(&once, &q);
+    assert(b.temperature == once.temperature && b.temperature > 304.0, "a thousand parts are the whole");
+    # What the game writes counts.
+    b.temperature = 400.0;
+    kiran_thermal_heat(&b, 150.0);
+    assert(b.temperature == 401.0, "from what the game says it is");
+    kiran_thermal_init(&b, 300.0, 50.0, 0.0, 1.0);
+    kiran_thermal_heat(&b, 500.0);
+    assert(b.temperature == 300.0, "what takes no heat takes none");
+    kiran_thermal_init(&b, 373.0, 0.6, 4186.0, 1.0);
+    kiran_thermal_phase(&b, KIRAN_LIQUID);
+    assert(b.phase == KIRAN_LIQUID, "something liquid");
+}
+
+# Melting and boiling: 2 J/(kg·K), 4 kg, melts at 20 K for 5 J/kg and boils at 40 K for 7 J/kg.
+fn test_points() {
+    test_group("melting and boiling");
+    var b: KiranThermalBody;
+    kiran_thermal_init(&b, 10.0, 1.0, 2.0, 4.0);
+    kiran_thermal_points(&b, 20.0, 5.0, 40.0, 7.0);
+    assert(kiran_thermal_heat(&b, 80.0) == 0 && b.temperature == 20.0 && b.between == 1 && b.share == 0.0,
+      "at the point");
+    assert(kiran_thermal_heat(&b, 5.0) == 0 && b.temperature == 20.0 && b.share == 0.25 && b.phase == KIRAN_SOLID,
+      "a quarter has melted, and it is no warmer");
+    assert(kiran_thermal_heat(&b, 15.0) == 1 && b.temperature == 20.0 && b.share == 0.0 && b.phase == KIRAN_LIQUID
+      && b.between == 0, "all of it");
+    assert(kiran_thermal_heat(&b, 160.0 + 14.0) == 0 && b.temperature == 40.0 && b.share == 0.5 && b.between == 2,
+      "half of it has boiled");
+    assert(kiran_thermal_heat(&b, 14.0 + 80.0) == 1 && b.temperature == 50.0 && b.phase == KIRAN_GAS, "a gas");
+    assert(kiran_thermal_heat(&b, -80.0 - 28.0 - 160.0 - 5.0) == 1 && b.temperature == 20.0 && b.phase == KIRAN_LIQUID
+      && b.share == 0.75 && b.between == 1, "and all the way back until it begins to freeze");
+    assert(kiran_thermal_heat(&b, -15.0) == 1 && b.temperature == 20.0 && b.phase == KIRAN_SOLID && b.between == 0,
+      "solid");
+    # One that the game has set past its point has the heat for that.
+    kiran_thermal_init(&b, 30.0, 1.0, 2.0, 4.0);
+    kiran_thermal_points(&b, 20.0, 5.0, 40.0, 7.0);
+    assert(kiran_thermal_heat(&b, 20.0) == 1 && b.phase == KIRAN_LIQUID && b.temperature == 30.0,
+      "what was too hot to be solid melts by its own heat");
+    kiran_thermal_phase(&b, KIRAN_GAS);
+    assert(kiran_thermal_heat(&b, -8.0) == 1 && b.phase == KIRAN_LIQUID && b.temperature == 32.5,
+      "and what was too cold to be a gas is a little warmer as a liquid");
+    kiran_thermal_phase(&b, KIRAN_LIQUID);
+    assert(b.between == 0 && b.share == 0.0, "saying what it is ends that");
+    # And so does another temperature.
+    kiran_thermal_init(&b, 20.0, 1.0, 2.0, 4.0);
+    kiran_thermal_points(&b, 20.0, 5.0, 40.0, 7.0);
+    kiran_thermal_heat(&b, 10.0);
+    assert(b.between == 1 && b.share == 0.5, "half of it has melted");
+    b.temperature = 12.0;
+    assert(kiran_thermal_heat(&b, 8.0) == 0 && b.between == 0 && b.share == 0.0 && b.temperature == 13.0,
+      "made colder it is solid");
+    kiran_thermal_heat(&b, 66.0);
+    b.temperature = 30.0;
+    assert(kiran_thermal_heat(&b, 20.0) == 1 && b.phase == KIRAN_LIQUID && b.temperature == 30.0,
+      "and made hotter it melts");
+}
+
+# rust src/dynamics.rs: aero_surface_builder, doc 295
+fn test_wings() {
+    test_group("a wing");
+    var s: KiranAeroSurface;
+    kiran_aero_init(&s, 16.0, 0.02, 8.0);
+    assert(s.oswald_efficiency == 0.85 && s.angle_of_attack == 0.0 && s.active == true, "straight on its body");
+    kiran_aero_oswald(&s, 0.9);
+    kiran_aero_angle(&s, 0.1);
+    assert(s.reference_area == 16.0 && s.cd0 == 0.02 && s.aspect_ratio == 8.0, "with its area");
+    assert(s.oswald_efficiency == 0.9 && s.angle_of_attack == 0.1, "and turned up");
+}
+
+# rust src/dynamics.rs: em_field_as_component, material_body_as_component, thermal_body_as_component, doc 373
+fn test_components() {
+    test_group("as components");
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    var e = 0;
+    t, e = kiran_spawn(world, err);
+    var f: KiranEmField;
+    var m: KiranMaterialBody;
+    var b: KiranThermalBody;
+    var s: KiranAeroSurface;
+    kiran_em_field_init(&f);
+    kiran_em_field_electric(&f, 5.0, 0.0, 0.0);
+    kiran_material_steel(&m);
+    kiran_thermal_init(&b, 293.0, 50.0, 500.0, 10.0);
+    kiran_aero_init(&s, 16.0, 0.02, 8.0);
+    t, v = kiran_set(world, e, &f, err);
+    t, v = kiran_set(world, e, &m, err);
+    t, v = kiran_set(world, e, &b, err);
+    t, v = kiran_set(world, e, &s, err);
+    assert(kiran_get<KiranEmField>(world, e).electric[0] == 5.0, "a field");
+    assert(kiran_get<KiranMaterialBody>(world, e).density == 7850.0, "a material");
+    assert(kiran_get<KiranThermalBody>(world, e).mass == 10.0, "heat");
+    assert(kiran_get<KiranAeroSurface>(world, e).reference_area == 16.0, "a wing");
+    kiran_world_free(world);
+}
+
+# The four as JSON, as 1.1.0 has them.
+fn test_json() {
+    test_group("as JSON");
+    var f: KiranEmField;
+    kiran_em_field_init(&f);
+    kiran_em_field_magnetic(&f, 0.0, 0.5, 0.0);
+    var sb = str_builder_new();
+    KiranEmField_to_json(&f, sb);
+    assert_streq(str_cstr(str_builder_build(sb)),
+      "{\"electric\":[0.0,0.0,0.0],\"magnetic\":[0.0,0.5,0.0],\"active\":true}", "a field");
+    var m: KiranMaterialBody;
+    kiran_material_steel(&m);
+    sb = str_builder_new();
+    KiranMaterialBodyDef_to_json(&m, sb);
+    assert_streq(str_cstr(str_builder_build(sb)), "{\"youngs_modulus\":200000000000.0,\"poisson_ratio\":0.3,"
+      + "\"yield_strength\":250000000.0,\"density\":7850.0,\"fatigue_damage\":0.0,\"active\":true}", "a material");
+    var b: KiranThermalBody;
+    kiran_thermal_init(&b, 293.0, 50.0, 500.0, 10.0);
+    kiran_thermal_phase(&b, KIRAN_LIQUID);
+    sb = str_builder_new();
+    KiranThermalBodyDef_to_json(&b, sb);
+    assert_streq(str_cstr(str_builder_build(sb)), "{\"temperature\":293.0,\"conductivity\":50.0,"
+      + "\"specific_heat\":500.0,\"mass\":10.0,\"phase\":\"Liquid\",\"active\":true}", "heat");
+    var s: KiranAeroSurface;
+    kiran_aero_init(&s, 16.0, 0.02, 8.0);
+    sb = str_builder_new();
+    KiranAeroSurfaceDef_to_json(&s, sb);
+    assert_streq(str_cstr(str_builder_build(sb)), "{\"reference_area\":16.0,\"cd0\":0.02,\"aspect_ratio\":8.0,"
+      + "\"oswald_efficiency\":0.85,\"angle_of_attack\":0.0,\"active\":true}", "a wing");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    al = default_alloc();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_fields();
+    test_materials();
+    test_heat();
+    test_points();
+    test_wings();
+    test_components();
+    test_json();
+    return assert_summary();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

@@ -1,0 +1,65 @@
+# levels.cyr — a world from the text of a level, changed by another text, and saved as one again: for the suites of what
+# kiran_scene_handle does. A suite says what such a world has: `starts(world)`, which returns whether that went well.
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var roots = 0;
+
+# Begins: called first.
+fn levels_begin(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    return 0;
+}
+# Loads a level in TOML, of which `text` is all but its name.
+fn load(text: cstring): *KiranSceneDef {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, text);
+    var whole: Str = str_builder_build(sb);
+    var t, s = kiran_scene_load(str_data(whole), str_len(whole), KIRAN_SCENE_TOML, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return _kiran_scene_def(0);
+    }
+    return _kiran_scene_def(s);
+}
+# A new world, by what the suite says.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    return starts(world);
+}
+# Spawns a level into a new world.
+fn spawn(text: cstring): i64 {
+    if (anew() == 0) { return 0; }
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    roots = v;
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok;
+}
+# Brings the world in line with another version of it.
+fn update(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    return t == Ok;
+}
+# Whether the world is saved as this text.
+fn becomes(text: cstring): i64 {
+    var t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Err) { return 0; }
+    var s: *KiranSceneDef = load(text);
+    var u, w = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), err);
+    kiran_scene_free(s);
+    if (str_eq(_kiran_as<Str>(v), _kiran_as<Str>(w)) == 1) { return 1; }
+    str_println(v);
+    return 0;
+}
+# Entity i at the top.
+fn root(i): i64 { return vec_get(roots, i); }
+# Whether a is b to so many parts of it.
+fn about(a: f64, b: f64, part: f64): i64 { return f64_abs(a - b) <= part * f64_abs(b); }

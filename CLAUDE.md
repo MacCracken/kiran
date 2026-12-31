@@ -42,7 +42,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development process and the clean
 - **Everything ports**, by the [ledger](docs/development/ledger.md): a comment `# rust <file>: <name>` says what a function or test ports, and `scripts/ledger.py --open <phase>` what is missing. What doesn't port has a written reason. Models documented as simplified are ported as they are; better ones go on the list for later (plan §3.5)
 - **Three targets at every milestone, with the same bits**: x86_64 ELF, x86_64 PE (wine) and aarch64 (qemu)
 - **One phase at a time**, in the plan's order (§6). Each ends with its tests, documents and a CHANGELOG entry, and with a commit named after it (`phase 4.3`), which the user pushes before the next one starts
-- An upstream gap gets a local stand-in marked `UPSTREAM(Ln)` and a row in the plan's §9. What a dependency has to repair is filed in its repository as well (`docs/development/issues/`); what concerns the stdlib or the language is only noted, until the pins move (the user, 2026-12-30)
+- An upstream gap gets a local stand-in marked `UPSTREAM(Ln)` and a row in the plan's §9. What a dependency has to repair is filed in its repository as well (`docs/development/issues/`); what concerns the stdlib or the language is only noted, until the pin of cyrius moves (the user, 2026-12-30)
 
 ## Cyrius rules
 
@@ -69,7 +69,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development process and the clean
 
 - **Do not push or tag** — the user does that, after each phase. Commit a finished phase on `main` once every gate passes (the user, 2026-12-29), and nothing in between
 - **NEVER use `gh` CLI** — use `curl` to GitHub API only
-- **Do not move a pin**, of cyrius or of a dependency, or propose to: the user does that, for all projects together
+- **Do not move the pin of cyrius**, or a module of its stdlib, or propose to: the user does that, for all projects together. kiran's **dependencies may be updated** (the user, 2026-12-30), to releases that stand on the same cyrius, as a change of its own with every gate run, and never in the middle of a phase
 - **Do not edit `rust-old/`** — it is the frozen specification
 - Do not modify `lib/` (vendored by `cyrius deps`)
 - Do not add unnecessary dependencies — keep it lean

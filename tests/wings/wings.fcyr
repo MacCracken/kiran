@@ -1,0 +1,160 @@
+# wings.fcyr — random planes, leaves and mills in random winds: bodies as light as a feather or as heavy as a ship,
+# with wings of any size on them, turned in any way and hung on each other, with numbers that are now and then none.
+# What must hold: a body stays where numbers are, air alone never makes anything faster than it was, two worlds that
+# begin the same go on the same to the last bit, and no memory is left behind.
+
+var err: *KiranError = 0;
+var wrong = 0;                                             # how often a number was none
+var faster = 0;                                            # how often still air made something faster
+var apart = 0;                                             # how often the two worlds weren't the same
+var flown = 0;                                             # how many steps with some force there were
+var most: f64 = 0.0;                                       # the largest gain
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from low to high.
+fn some(low: f64, high: f64): f64 { return low + (high - low) * f64_from(below(1000001)) / 1000000.0; }
+# One from 1 / size to size, as often small as large.
+fn sized(steps): f64 {
+    var x: f64 = some(1.0, 10.0);
+    for (var i = below(2 * steps) - steps; i != 0; i = i) {
+        if (i > 0) {
+            x = x * 10.0;
+            i = i - 1;
+        } else {
+            x = x * 0.1;
+            i = i + 1;
+        }
+    }
+    return x;
+}
+# Now and then no number, or a mad one.
+fn mad(x: f64): f64 {
+    match below(400) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return -x; }
+        3 => { return 0.0; }
+        _ => { }
+    }
+    return x;
+}
+
+# A world without weight, with a plane in it: `seed` says which.
+fn new_world(seed, windy): *KiranWorld {
+    state = seed;
+    var c: ImWorldConfig = ImWorldConfig_default();
+    c.gravity = ImVec3_zero();
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_physics_start(w, &c, err);
+    t, v = kiran_wings_start(w, err);
+    if (windy == 1) { kiran_wings_wind(w, mad(some(-20.0, 20.0)), some(-20.0, 20.0), some(-20.0, 20.0)); }
+    var plane = 0;
+    var b: KiranBody;
+    var shape: KiranCollider;
+    var at: KiranBodyPlace;
+    var fast: KiranVelocity;
+    kiran_body_dynamic(&b);
+    # A ball in still air: what isn't round has another energy after each turn that impetus gives it, also without
+    # wings.
+    if (windy == 1) { kiran_collider_box(&shape, some(0.1, 2.0), some(0.1, 2.0), some(0.1, 2.0)); } else {
+        kiran_collider_ball(&shape, some(0.1, 2.0));
+    }
+    kiran_collider_mass(&shape, sized(3));
+    kiran_body_place_init(&at, 0.0, some(0.0, 20000.0), 0.0);
+    kiran_velocity_init(&fast);
+    for (var i = 0; i < 3; i += 1) {
+        fast.linear[i] = some(-40.0, 40.0);
+        fast.angular[i] = some(-3.0, 3.0);
+    }
+    t, plane = kiran_spawn(w, err);
+    t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(w), plane, &b, &at, &shape, err);
+    t, v = kiran_set(w, plane, &at, err);
+    t, v = kiran_set(w, plane, &fast, err);
+    var last = plane;
+    for (var i = 0; i < 1 + below(6); i += 1) {
+        var e = 0;
+        var s: KiranAeroSurface;
+        var there: KiranTransform;
+        t, e = kiran_spawn(w, err);
+        kiran_aero_init(&s, mad(sized(2)), f64_abs(mad(some(0.0, 0.1))), mad(some(0.1, 30.0)));
+        kiran_aero_angle(&s, mad(some(-1.0, 1.0)));
+        kiran_aero_oswald(&s, mad(some(0.5, 1.0)));
+        s.stall = mad(some(0.05, 0.6));
+        kiran_transform_init(&there);
+        kiran_transform_move(&there, f32_from(mad(some(-3.0, 3.0))), f32_from(some(-1.0, 1.0)), f32_from(some(-3.0,
+              3.0)));
+        there.rotation.x = f32_from(some(-1.0, 1.0));
+        there.rotation.z = f32_from(mad(some(-1.0, 1.0)));
+        t, v = kiran_set(w, e, &there, err);
+        t, v = kiran_set(w, e, &s, err);
+        # On the plane, or on the last wing.
+        var on = plane;
+        if (below(3) == 0) { on = last; }
+        t, v = kiran_set_parent(w, e, on, err);
+        last = e;
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+# How much its body moves, in J.
+fn moves(w: *KiranWorld): f64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var b: *ImRigidBody3d = p.world.backend._body(kiran_physics_body(p, kiran_entity(0, 0)));
+    var v: ImVec3 = b.linear_velocity;
+    var a: ImVec3 = b.angular_velocity;
+    var spin: ImVec3 = ImQuat_mul_vec3(ImQuat_inverse(b.rotation), a);
+    return 0.5 * b.mass * ImVec3_dot(v, v) + 0.5 * ImVec3_dot(spin, ImMat3_mul_vec3(b.inertia, spin));
+}
+# A plane flies for a while.
+fn round(): i64 {
+    var seed = (below(1 << 60) << 1) | 1;
+    var windy = below(2);
+    var w: *KiranWorld = new_world(seed, windy);
+    var twin: *KiranWorld = new_world(seed, windy);
+    var after = below(1 << 60) | 1;
+    var had: f64 = moves(w);
+    for (var i = 0; i < 40; i += 1) {
+        var t, v = kiran_physics_step(w, err);
+        t, v = kiran_physics_step(twin, err);
+        var has: f64 = moves(w);
+        wrong = wrong + (f64_is_finite(has) == 0);
+        if (windy == 0 && i > 0 && has > had * 1.0000000000001) {
+            faster = faster + 1;
+            if (has / had > most) { most = has / had; }
+        }
+        flown = flown + (has != had);
+        had = has;
+        var a: *KiranVelocity = kiran_get<KiranVelocity>(w, kiran_entity(0, 0));
+        var b: *KiranVelocity = kiran_get<KiranVelocity>(twin, kiran_entity(0, 0));
+        apart = apart + (memeq(a, b, sizeof(KiranVelocity)) == 0);
+    }
+    kiran_world_free(w);
+    kiran_world_free(twin);
+    state = after;
+    return 0;
+}
+
+# Runs it.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    for (var i = 0; i < 300; i += 1) { round(); }
+    assert_eq(wrong, 0, "a body stays where numbers are");
+    assert_eq(faster, 0, "still air makes nothing faster");
+    if (faster > 0) { println_int(f64_to(most * 1000.0)); }
+    assert_eq(apart, 0, "the same twice");
+    assert(flown > 6000, "most of them fly");
+    assert_eq(fl_live_count(), before, "no memory is left behind");
+    return assert_summary();
+}
+
+var r = main();
+sys_exit_group(r);

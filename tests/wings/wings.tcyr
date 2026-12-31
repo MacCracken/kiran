@@ -1,0 +1,420 @@
+# wings.tcyr — wings that carry: the force on one, a glider with a tail and a fin that finds its way down by itself,
+# wind, what hangs on a body and is turned, light things that don't shake, and levels.
+
+include "tests/levels.cyr"
+
+var physics: *KiranPhysics = 0;
+var weightless = 0;
+
+# A world with wings, and without any weight while `weightless` is 1.
+fn starts(w: *KiranWorld): i64 {
+    var c: ImWorldConfig = ImWorldConfig_default();
+    if (weightless == 1) { c.gravity = ImVec3_zero(); }
+    var t, v = kiran_physics_start(w, &c, err);
+    t, v = kiran_wings_start(w, err);
+    physics = kiran_resource_mut<KiranPhysics>(w);
+    return t == Ok;
+}
+# Steps so many times.
+fn steps(n): i64 {
+    var right = 1;
+    for (var i = 0; i < n; i += 1) {
+        var t, v = kiran_physics_step(world, err);
+        right = right & (t == Ok);
+    }
+    return right;
+}
+# The state of the body of entity i at the top.
+fn body(i): *KiranBodyPlace { return kiran_get<KiranBodyPlace>(world, root(i)); }
+# How fast that body goes.
+fn speed(i): *KiranVelocity { return kiran_get<KiranVelocity>(world, root(i)); }
+# Lets it go so many m/s along the three axes.
+fn throws(i, x: f64, y: f64, z: f64): i64 {
+    var v: KiranVelocity;
+    kiran_velocity_init(&v);
+    v.linear[0] = x;
+    v.linear[1] = y;
+    v.linear[2] = z;
+    var t, r = kiran_set(world, root(i), &v, err);
+    return t == Ok;
+}
+# Makes that body so many kg heavy, which a level can't say.
+fn weighs(i, kg: f64): i64 {
+    var b: KiranBody;
+    var c: KiranCollider;
+    memcpy(&b, kiran_get<KiranBody>(world, root(i)), sizeof(KiranBody));
+    memcpy(&c, kiran_get<KiranCollider>(world, root(i)), sizeof(KiranCollider));
+    kiran_collider_mass(&c, kg);
+    var t, v = kiran_physics_register(physics, root(i), &b, body(i), &c, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok;
+}
+# Child k of an entity.
+fn child(e, k): i64 { return vec_get(kiran_get<KiranChildren>(world, e).list, k); }
+# The wing of child k of entity i at the top, or its own for -1.
+fn wing(i, k): *KiranAeroSurface {
+    if (k < 0) { return kiran_get<KiranAeroSurface>(world, root(i)); }
+    return kiran_get<KiranAeroSurface>(world, child(root(i), k));
+}
+
+# The force on one.
+fn test_force() {
+    test_group("the force on a wing");
+    var s: KiranAeroSurface;
+    var f: f64[2];
+    kiran_aero_init(&s, 2.0, 0.02, 6.0);
+    assert(kiran_wing_force(&s, 1.225, 12.0, 0.0, &f) == 1 && f[1] == 0.0 && f[0] < 0.0,
+      "straight ahead it only brakes");
+    # Half the density times area times the speed squared is 176.4 N, for each part of its drag of 0.02.
+    assert(about(f[0], -3.528, 0.000000000000001) == 1, "by its drag");
+    kiran_wing_force(&s, 1.225, 12.0, -1.0, &f);
+    var up: f64 = f[1];
+    var on: f64 = f[0];
+    assert(up > 60.0 && up < 70.0, "sinking it is carried");
+    kiran_wing_force(&s, 1.225, 12.0, 1.0, &f);
+    assert(f[1] == -up, "and pressed down when it rises");
+    kiran_wing_force(&s, 1.225, -12.0, -1.0, &f);
+    assert(f[1] == up && f[0] == -on, "from behind the same");
+    kiran_wing_force(&s, 1.225, 0.0, -5.0, &f);
+    # Straight down it is a plate: 1.11 + 0.018 A.
+    assert(about(f[1], 0.5 * 1.225 * 2.0 * 25.0 * 1.218, 0.000000000000001) == 1 && f64_abs(f[0]) < 0.000000000000001,
+      "flat it falls like a plate");
+    # It carries less and less beyond its stall, without a jump at it.
+    var a: f64[2];
+    var b: f64[2];
+    kiran_wing_force(&s, 1.225, 10.0, -2.6794919, &a);
+    kiran_wing_force(&s, 1.225, 10.0, -2.6794920, &b);
+    assert(about(a[1], b[1], 0.0000001) == 1 && about(a[0], b[0], 0.000001) == 1, "at the stall nothing jumps");
+    assert(kiran_wing_force(&s, 1.225, 0.0, 0.0, &f) == 0 && f[0] == 0.0 && f[1] == 0.0,
+      "standing still it feels nothing");
+    assert(kiran_wing_force(&s, 0.0, 12.0, 0.0, &f) == 0, "nor without air");
+    s.active = false;
+    assert(kiran_wing_force(&s, 1.225, 12.0, 0.0, &f) == 0, "nor when it is off");
+}
+
+const GLIDER = "[[entities]]\nname = \"Glider\"\nposition = [0, 100, 0]\n"
+    + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [0.25, 0.2, 1] } }\n"
+    + "[[entities.children]]\nname = \"Left\"\nposition = [-2, 0, 0]\nwing = { area = 4, angle = 4 }\n"
+    + "[[entities.children]]\nname = \"Right\"\nposition = [2, 0, 0]\nwing = { area = 4, angle = 4 }\n"
+    + "[[entities.children]]\nname = \"Tail\"\nposition = [0, 0, 4]\nwing = { area = 1 }\n"
+    + "[[entities.children]]\nname = \"Fin\"\nposition = [0, 0.3, 4]\nturn = [0, 0, 1, 90]\nwing = { area = 0.6 }\n";
+
+# A glider.
+fn test_glider() {
+    test_group("a glider");
+    assert(spawn(GLIDER) == 1 && weighs(0, 80.0) == 1, "is loaded");
+    throws(0, 0.0, 0.0, -12.0);
+    assert(steps(60 * 40) == 1, "is thrown");
+    var v: *KiranVelocity = speed(0);
+    var ahead: f64 = -v.linear[2];
+    assert(ahead > 5.0 && v.linear[1] < 0.0 && v.linear[1] > -0.2 * ahead, "and glides, further than it sinks");
+    assert(f64_abs(body(0).position[0]) < 0.000001 && f64_abs(v.angular[2]) < 0.000001, "straight ahead");
+    # It still goes up and down a little, as gliders do, and the air carries its weight.
+    var up: f64 = 0.0;
+    var on: f64 = 0.0;
+    for (var k = 0; k < 4; k += 1) {
+        up = up + wing(0, k).force[1];
+        on = on + wing(0, k).force[2];
+    }
+    assert(about(up, 80.0 * 9.81, 0.06) == 1 && f64_abs(on) < 100.0, "by as much as it weighs");
+    # From the side its fin turns it into the wind.
+    kiran_wings_wind(world, 3.0, 0.0, 0.0);
+    steps(60);
+    assert(body(0).rotation.y != 0.0, "wind from the side turns it");
+    assert(kiran_wings_wind(world, F64_NAN, 0.0, 0.0) == 0, "wind is a number");
+    # Turned up on one side and down on the other, it rolls.
+    spawn(GLIDER);
+    weighs(0, 80.0);
+    throws(0, 0.0, 0.0, -12.0);
+    kiran_aero_angle(wing(0, 0), 0.1);
+    kiran_aero_angle(wing(0, 1), 0.0);
+    steps(20);
+    assert(speed(0).angular[2] < 0.0, "with more lift on the left it rolls to the right");
+}
+
+# Forces on one that is turned, far away and spinning, without any weight.
+fn test_places() {
+    test_group("where a wing is");
+    weightless = 1;
+    # A wing on something that is on something else, turned and larger: 90 degrees around y, so that it looks to -x.
+    spawn("[[entities]]\nname = \"Body\"\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities.children]]\nname = \"Arm\"\nposition = [0, 0, 3]\nturn = [0, 1, 0, 90]\nsize = [2, 2, 2]\n"
+      + "[[entities.children.children]]\nname = \"Wing\"\nposition = [0, 1, 0]\nwing = { area = 2, angle = 5 }\n");
+    weighs(0, 1000000.0);
+    throws(0, -10.0, 0.0, 0.0);
+    steps(1);
+    var at: *KiranAeroSurface = kiran_get<KiranAeroSurface>(world, child(child(root(0), 0), 0));
+    assert(at.force[1] > 20.0 && at.force[0] > 0.0 && f64_abs(at.force[2]) < 0.000001, "it looks to the side");
+    # The force in 2 m of height turns the body around the axis across it, and the lift, 3 m behind, around x.
+    assert(speed(0).angular[0] < 0.0 && speed(0).angular[2] < 0.0, "and pushes where it is");
+    # A body that spins moves its wing.
+    spawn("[[entities]]\nname = \"Body\"\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities.children]]\nname = \"Blade\"\nposition = [3, 0, 0]\nwing = { area = 2, angle = 5 }\n");
+    weighs(0, 1000000.0);
+    throws(0, 0.0, 0.0, 0.0);
+    speed(0).angular[1] = 2.0;
+    steps(1);
+    assert(wing(0, 0).force[1] > 0.0 && wing(0, 0).force[2] > 0.0, "a blade that goes round is carried");
+    # Its own body, asleep in still air, isn't pushed, and neither is a wing on nobody's.
+    spawn("[[entities]]\nname = \"Body\"\nwing = { area = 2 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities]]\nname = \"Nobody\"\nposition = [5, 0, 0]\nwing = { area = 2 }\n");
+    kiran_wings_wind(world, 0.0, 0.0, 9.0);
+    var nobody: *KiranAeroSurface = wing(1, -1);
+    nobody.force[2] = 7.0;
+    steps(1);
+    assert(wing(0, -1).force[2] > 0.0 && wing(1, -1).force[2] == 0.0,
+      "wind pushes a body by its wing, and nobody by none");
+    wing(0, -1).active = false;
+    steps(1);
+    assert(wing(0, -1).force[2] == 0.0, "and none that is off");
+    weightless = 0;
+}
+
+# What a step works with: where each wing is, what the air does to it as two numbers, and the six equations of its body.
+fn test_equations() {
+    test_group("the equations of a body");
+    weightless = 1;
+    spawn("[[entities]]\nname = \"Body\"\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities.children]]\nname = \"Arm\"\nposition = [0, 0, 3]\nturn = [0, 1, 0, 90]\nsize = [2, 3, 4]\n"
+      + "[[entities.children.children]]\nname = \"Wing\"\nposition = [0, 1, 0.5]\nwing = { area = 2, angle = 5 }\n");
+    var air: *KiranWings = kiran_resource_mut<KiranWings>(world);
+    var there: KiranWingThere;
+    var e = child(child(root(0), 0), 0);
+    var right = 1;
+    for (var k = 0; k < 4; k += 1) {
+        # Forward, falling fast beyond its stall, backward, and rising.
+        throws(0, -10.0 + 20.0 * f64_from(k == 2), 1.0 - 14.0 * f64_from(k == 1) - 2.0 * f64_from(k == 2), 0.0);
+        steps(1);
+        throws(0, -10.0 + 20.0 * f64_from(k == 2), 1.0 - 14.0 * f64_from(k == 1) - 2.0 * f64_from(k == 2), 0.0);
+        speed(0).angular[0] = 0.0;
+        speed(0).angular[1] = 0.0;
+        speed(0).angular[2] = 0.0;
+        right = right & (_kiran_wing_look(world, physics, air, e, kiran_get<KiranAeroSurface>(world, e),
+            &there) == root(0));
+        right = right & (there.drag > 0.0 && about(there.pulls, there.lift * there.rises - there.drag * there.goes,
+            0.00000001) == 1);
+        right = right & (about(there.lifts, 0.0 - there.lift * there.goes - there.drag * there.rises, 0.00000001) == 1);
+        # Up to the stall lift is what it grows by, times how fast it rises.
+        if (k != 1) { right = right & about(there.lift, there.grows * there.rises, 0.00000001); }
+        else { right = right & (there.grows == 0.0); }
+    }
+    assert(right == 1, "lift is across the way of a wing, and drag against it");
+    # Its place in its arm is (0, 3, 2), which the arm turns to (2, 3, 0), and the arm is 3 m behind the body's middle.
+    spawn("[[entities]]\nname = \"Body\"\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities.children]]\nname = \"Arm\"\nposition = [0, 0, 3]\nturn = [0, 1, 0, 90]\nsize = [2, 3, 4]\n"
+      + "[[entities.children.children]]\nname = \"Wing\"\nposition = [0, 1, 0.5]\nwing = { area = 2, angle = 5 }\n");
+    kiran_wings_wind(world, 9.0, 0.0, 0.0);
+    air = kiran_resource_mut<KiranWings>(world);
+    e = child(child(root(0), 0), 0);
+    right = _kiran_wing_look(world, physics, air, e, kiran_get<KiranAeroSurface>(world, e), &there) == root(0);
+    var at: ImVec3 = there.place;
+    assert(right == 1 && about(at.x, 2.0, 0.000001) == 1 && about(at.y, 3.0, 0.000001) == 1 && about(at.z, 3.0,
+        0.000001) == 1,
+      "where it is, on an arm that is turned and larger");
+    weightless = 0;
+    # A turn counts whatever the length of its quaternion is, and none leaves all as it is.
+    var v: ImVec3 = _kiran_wing_turn(ImVec3_new(1.0, 2.0, 3.0), 0.0, 3.0, 0.0, 3.0);
+    assert(about(v.x, 3.0, 0.000000000000001) == 1 && v.y == 2.0 && about(v.z, -1.0, 0.000000000000001) == 1,
+      "a long turn");
+    v = _kiran_wing_turn(ImVec3_new(1.0, 2.0, 3.0), 0.0, 0.0, 0.0, 0.0);
+    assert(v.x == 1.0 && v.y == 2.0 && v.z == 3.0, "and none at all");
+    # Six equations, with nothing where the first number should be.
+    var m: KiranWingSums;
+    var was: KiranWingSums;
+    var x: *f64 = _kiran_wing_right(&m);
+    var y: *f64 = _kiran_wing_right(&was);
+    for (var i = 0; i < 6; i += 1) {
+        for (var k = 0; k < 6; k += 1) {
+            _kiran_wing_row(&m, i)[k] = f64_from((i * 7 + k * k * 5 + i * i * k * 3) % 13) - 4.0;
+            if (i == k) { _kiran_wing_row(&m, i)[k] = 0.0; }
+        }
+        x[i] = f64_from(i * i) - 7.0;
+    }
+    memcpy(&was, &m, sizeof(KiranWingSums));
+    _kiran_wing_solve(&m);
+    var off: f64 = 0.0;
+    for (var i = 0; i < 6; i += 1) {
+        var sum: f64 = -y[i];
+        for (var k = 0; k < 6; k += 1) { sum = sum + _kiran_wing_row(&was, i)[k] * x[k]; }
+        off = off + f64_abs(sum);
+    }
+    assert(off < 0.0000000001 && f64_abs(x[0]) + f64_abs(x[5]) > 0.0001, "are solved");
+}
+
+# Something light with a large wing, that would shake itself to pieces if the force were that of a moment.
+fn test_light() {
+    test_group("light things");
+    spawn("[[entities]]\nname = \"Leaf\"\nposition = [0, 50, 0]\nwing = { area = 1 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [0.5, 0.01, 0.5] } }\n");
+    weighs(0, 0.01);
+    throws(0, 0.0, 0.0, -1.0);
+    var fast: f64 = 0.0;
+    for (var i = 0; i < 300; i += 1) {
+        steps(1);
+        for (var k = 0; k < 3; k += 1) {
+            if (f64_abs(speed(0).linear[k]) > fast) { fast = f64_abs(speed(0).linear[k]); }
+        }
+    }
+    assert(fast <= 1.1 && body(0).position[1] > 45.0 && body(0).position[1] < 50.0, "a leaf sinks slowly");
+    # A tenth of a newton on a plate of 1 m²: 0.5 rho v² 1.218 = 0.0981 N.
+    spawn("[[entities]]\nname = \"Leaf\"\nposition = [0, 50, 0]\nwing = { area = 1 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"box\", half_extents = [0.5, 0.01, 0.5] } }\n");
+    weighs(0, 0.01);
+    steps(240);
+    assert(about(speed(0).linear[1], -0.3634, 0.01) == 1, "falling flat, as fast as a plate of its weight does");
+    # A gust that lasts, and nobody can be blown faster than it.
+    kiran_wings_wind(world, 0.0, 30.0, 0.0);
+    fast = 0.0;
+    for (var i = 0; i < 120; i += 1) {
+        steps(1);
+        if (speed(0).linear[1] > fast) { fast = speed(0).linear[1]; }
+    }
+    assert(fast > 20.0 && fast < 30.0, "a gust carries it, no faster than itself");
+}
+
+# A thing with three plates, pulled in no simple way: once its speed doesn't change any more, its wings hold what
+# pulls it.
+fn test_balance() {
+    test_group("what balances");
+    weightless = 1;
+    spawn("[[entities]]\nname = \"Thing\"\nposition = [0, 0, 0]\nwing = { area = 1 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities.children]]\nname = \"Side\"\nturn = [0, 0, 1, 90]\nwing = { area = 2 }\n"
+      + "[[entities.children]]\nname = \"Front\"\nturn = [1, 0, 0, 90]\nwing = { area = 3 }\n"
+      + "[[entities.children]]\nname = \"Arm\"\nposition = [3, 0, 0]\nturn = [0, 0, 1, 90]\nwing = { area = 1 }\n"
+      + "[[entities.children]]\nname = \"Other arm\"\nposition = [-3, 0, 0]\nturn = [0, 0, 1, 90]\n"
+      + "wing = { area = 1 }\n");
+    weighs(0, 0.05);
+    # It doesn't turn while nothing turns it.
+    var right = 1;
+    for (var i = 0; i < 600; i += 1) {
+        kiran_physics_push(physics, root(0), ImForce_new(0.3, -0.5, 0.4));
+        right = right & steps(1);
+    }
+    var sum: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        sum[k] = wing(0, -1).force[k];
+        for (var i = 0; i < 4; i += 1) { sum[k] = sum[k] + wing(0, i).force[k]; }
+    }
+    assert(right == 1 && about(sum[0], -0.3, 0.001) == 1 && about(sum[1], 0.5, 0.001) == 1 && about(sum[2], -0.4,
+        0.001) == 1,
+      "in all three directions");
+    # Blades that a motor turns around y, with plates that keep it level: in the end the air holds what the motor does.
+    spawn("[[entities]]\nname = \"Mill\"\nposition = [0, 0, 0]\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities.children]]\nname = \"Arm\"\nposition = [3, 0, 0]\nturn = [1, 0, 0, 90]\nwing = { area = 1 }\n"
+      + "[[entities.children]]\nname = \"Other arm\"\nposition = [-3, 0, 0]\nturn = [1, 0, 0, 90]\n"
+      + "wing = { area = 1 }\n"
+      + "[[entities.children]]\nname = \"Level\"\nposition = [3, 0, 0]\nwing = { area = 1 }\n"
+      + "[[entities.children]]\nname = \"Other level\"\nposition = [-3, 0, 0]\nwing = { area = 1 }\n");
+    weighs(0, 0.5);
+    for (var i = 0; i < 600; i += 1) {
+        for (var k = 0; k < 2; k += 1) {
+            var way: f64 = 1.0 - 2.0 * f64_from(k);
+            var f: ImForce = ImForce_new(0.0, 0.0, way * 0.25);
+            f.has_point = 1;
+            f.point = ImVec3_new(2.0 * way, 0.0, 0.0);
+            kiran_physics_push(physics, root(0), f);
+        }
+        right = right & steps(1);
+    }
+    # 2 · 2 m · 0.25 N by the motor, the other way round.
+    var held: f64 = 0.0;
+    for (var i = 0; i < 4; i += 1) {
+        var one: *KiranWingThere = _kiran_wing_there(_kiran_wings_wings(kiran_resource_mut<KiranWings>(world)), i);
+        var at: ImVec3 = one.place;
+        held = held + at.z * wing(0, i).force[0] - at.x * wing(0, i).force[2];
+    }
+    assert(right == 1 && about(held, 1.0, 0.001) == 1 && speed(0).angular[1] < -0.1
+      && f64_abs(speed(0).angular[2]) < 0.001,
+      "and what turns it");
+    # The air is that of the height at which a wing is, and not that of its body.
+    spawn("[[entities]]\nname = \"Tall\"\nposition = [0, 0, 0]\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.5 } }\n"
+      + "[[entities.children]]\nname = \"Top\"\nposition = [0, 4000, 0]\nwing = { area = 1 }\n");
+    weighs(0, 1000000000000.0);
+    throws(0, 0.0, 0.0, -10.0);
+    steps(1);
+    var out: f64[2];
+    kiran_wing_force(wing(0, 0), pavan_standard_density(4000.0), 10.0, 0.0, &out);
+    assert(about(wing(0, 0).force[2], -out[0], 0.000001) == 1, "the air is thinner up there");
+    weightless = 0;
+}
+
+# What a level says, and worlds that don't have all of it.
+fn gale(w: *KiranWorld, entity, out: *f64): i64 {
+    out[2] = 9.0;
+    return 0;
+}
+# Those, and what a world needs.
+fn test_levels() {
+    test_group("wings in a level");
+    var text = "[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "wing = { area = 2, angle = 5, ratio = 8, drag = 0.0625, stall = 18 }\n"
+        + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\nwing = { area = 1.5, angle = -3 }\n";
+    assert(spawn(text) == 1 && wing(0, -1).reference_area == 2.0 && wing(0, -1).aspect_ratio == 8.0
+      && wing(0, -1).cd0 == 0.0625 && about(wing(0, -1).angle_of_attack, 0.08726646, 0.0000001) == 1
+      && about(wing(1, -1).stall, 0.2617994, 0.0000001) == 1, "is loaded");
+    assert(becomes(text) == 1, "saved as it was");
+    kiran_aero_angle(wing(1, -1), 0.0);
+    assert(becomes("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n"
+        + "wing = { area = 2, angle = 5, ratio = 8, drag = 0.0625, stall = 18 }\n"
+        + "[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n"
+        + "wing = { area = 1.5 }\n") == 1, "with the angle that it has by now");
+    update("[[entities]]\nname = \"A\"\nposition = [0, 0, 0]\n[[entities]]\nname = \"B\"\nposition = [0, 0, 0]\n");
+    assert(wing(0, -1) == 0, "and gone when the level has none");
+    test_group("a world");
+    var t, w = kiran_world_new(err);
+    var bare: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_wings_start(bare, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND && kiran_wings_wind(bare, 1.0, 0.0, 0.0) == 0,
+      "without physics nothing flies");
+    t, v = kiran_physics_start(bare, _kiran_as<ImWorldConfig>(0), err);
+    var right = 1;
+    var n = 0;
+    while (n < 20) {
+        fl_fail_after(n);
+        t, v = kiran_wings_start(bare, err);
+        fl_fail_after(-1);
+        if (t == Ok) { break; }
+        right = right & (v == KIRAN_ERR_OUT_OF_MEMORY);
+        n = n + 1;
+    }
+    assert(right == 1 && n > 0 && t == Ok, "without memory it says so, and starts once there is some");
+    kiran_world_free(bare);
+    spawn(GLIDER);
+    right = 0;
+    for (n = 0; n < 40; n += 1) {
+        fl_fail_after(n);
+        t, v = kiran_physics_step(world, err);
+        fl_fail_after(-1);
+        if (t == Err && v == KIRAN_ERR_OUT_OF_MEMORY) { right = right + 1; }
+    }
+    assert(right > 0 && steps(1) == 1, "a step without memory says so, and the next one goes on");
+    # A climate says where which wind is.
+    kiran_resource_mut<KiranWings>(world).air = &gale;
+    steps(1);
+    assert(wing(0, 0).force[2] > 0.0, "wind by a climate");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_force();
+    test_glider();
+    test_places();
+    test_equations();
+    test_light();
+    test_balance();
+    test_levels();
+    return assert_summary();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

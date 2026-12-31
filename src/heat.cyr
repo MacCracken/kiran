@@ -1,0 +1,533 @@
+# heat.cyr — heat that flows: things cool down to what is around them and glow, warm up what they touch, and melt,
+# boil and freeze. The materials are ushma's.
+#
+#     kiran_heat_start(world, 293.15, &err)?;                    # 20 °C all around; before any level is loaded
+#     ...
+#     kiran_heat_run(world, dt, &err)?;                          # once in a frame, or in a step
+#     var many = kiran_drain<KiranPhaseChange>(events);          # what has melted, boiled or frozen
+#
+#     heat = { of = "water", mass = 0.2, temperature = -5 }      # in a level, in °C
+#
+# Something has one temperature all through. That is right for what is small or conducts well, and close enough for a
+# game. Things that touch are told by kiran_heat_touch; with heat_bodies.cyr, a bundle of its own, bodies that touch
+# do so by themselves.
+
+# UPSTREAM(L64) — what melts and boils, and how much heat that takes, is ushma's for water. The rest of these are
+# the molar heats of fusion and of vaporization in the CRC Handbook over the molar mass, in J/kg to three digits:
+# 12.93 and 300.4 kJ/mol for copper, 10.79 and 294 for aluminum, 13.81 and 340 for iron, which steel shares. Glass
+# gets soft, and takes no heat at a point.
+const _KIRAN_HEAT_MATERIALS = 10;
+var _KIRAN_MELTING_HEAT: f64[10] = {
+    203000.0, 400000.0, 247000.0, 247000.0, 0.0, 334000.0, 0.0, 0.0, 0.0, 0.0
+};
+var _KIRAN_BOILING_HEAT: f64[10] = {
+    4730000.0, 10900000.0, 6090000.0, 6090000.0, 0.0, 2260000.0, 0.0, 0.0, 0.0, 0.0
+};
+
+# r = the constant of Stefan and Boltzmann in W/(m²·K⁴), 5.670374419e-8 by CODATA 2018.
+fn _kiran_stefan_boltzmann(r: *KiranWide): i64 { return _kiran_wide_over(r, 5670374419.0, 100000000000000000.0); }
+
+# An event: an entity was solid, liquid or a gas, and is something else now.
+struct KiranPhaseChange { entity; was: KiranThermalPhase; is: KiranThermalPhase; }
+# An event.
+impl KiranComponent for KiranPhaseChange { fn component_name(self): cstring { return "KiranPhaseChange"; } }
+
+# Two that touch: a and b.
+struct KiranHeatTouch { a; b; }
+
+# The heat of a world, a resource. `surroundings` is how warm it is around everything, in K. `touches` are `count`
+# KiranHeatTouch with room for `room`, in the order in which they began. `air` says how warm it is around an entity,
+# in the place of `surroundings`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for climates.
+struct KiranHeat { surroundings: f64; touches; count; room; air; }
+
+# Gives its memory back.
+fn _kiran_heat_drop(h: *KiranHeat): i64 {
+    if (h.touches != 0) { fl_free(h.touches); }
+    h.touches = 0;
+    h.count = 0;
+    h.room = 0;
+    return 0;
+}
+# A resource.
+impl KiranComponent for KiranHeat {
+    # Its name.
+    fn component_name(self): cstring { return "KiranHeat"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_heat_drop; }
+}
+
+# ── of what ────────────────────
+
+# Makes it a piece of one of ushma's materials: US_MATERIAL_IRON and so on, `mass` kg and `temperature` K, with the
+# area of a cube of that mass. What it is at that temperature it is. Returns 1, or 0 when there is no such material.
+fn kiran_thermal_of(b: *KiranThermalBody, material, temperature: f64, mass: f64): i64 {
+    var m: UsMaterial;
+    var t, v = us_material_preset(material, &m);
+    if (t == Err) { return 0; }
+    kiran_thermal_init(b, temperature, m.conductivity, m.specific_heat, mass);
+    b.of = material;
+    var cube: KiranWide;
+    _kiran_heat_cube(mass, m.density, &cube);
+    b.area = _kiran_wide_f64(&cube);
+    kiran_thermal_points(b, m.melting_point, _KIRAN_MELTING_HEAT[material], m.boiling_point,
+      _KIRAN_BOILING_HEAT[material]);
+    b.phase = KIRAN_SOLID;
+    if (material == US_MATERIAL_AIR) { b.phase = KIRAN_GAS; }
+    if (m.melting_point > 0.0 && temperature > m.melting_point) { b.phase = KIRAN_LIQUID; }
+    if (m.boiling_point > 0.0 && temperature > m.boiling_point) { b.phase = KIRAN_GAS; }
+    _kiran_water_as(b);
+    return 1;
+}
+# r = the area of a cube of so many kg with this density: 6 (m / d)^(2/3).
+fn _kiran_heat_cube(mass: f64, density: f64, r: *KiranWide): i64 {
+    _kiran_wide_set(r, 0.0);
+    if (mass > 0.0 && density > 0.0) { } else { return 0; }
+    var volume: KiranWide;
+    var d: KiranWide;
+    _kiran_wide_set(&volume, mass);
+    _kiran_wide_set(&d, density);
+    _kiran_wide_div(&volume, &volume, &d);
+    # The side x by Newton's rule, from ganita's: x - (x³ - V) / 3 x². Two steps have more digits than there are.
+    var x: KiranWide;
+    _kiran_wide_set(&x, f64_cbrt(volume.h));
+    var three: KiranWide;
+    _kiran_wide_set(&three, 3.0);
+    for (var k = 0; k < 2; k += 1) {
+        var x2: KiranWide;
+        var rest: KiranWide;
+        _kiran_wide_mul(&x2, &x, &x);
+        _kiran_wide_mul(&rest, &x2, &x);
+        _kiran_wide_sub(&rest, &rest, &volume);
+        _kiran_wide_mul(&x2, &x2, &three);
+        _kiran_wide_div(&rest, &rest, &x2);
+        _kiran_wide_sub(&x, &x, &rest);
+    }
+    _kiran_wide_mul(r, &x, &x);
+    _kiran_wide_set(&d, 6.0);
+    return _kiran_wide_mul(r, r, &d);
+}
+# r = how much of it the air touches.
+fn _kiran_heat_area(b: *KiranThermalBody, r: *KiranWide): i64 {
+    if (b.area > 0.0) { return _kiran_wide_set(r, b.area); }
+    return _kiran_heat_cube(b.mass, 1000.0, r);
+}
+
+# ── from one to another ────────────────────
+# Each exchange is worked out for itself and to its end: e^-x of the difference is left after the time, however long
+# that is; from x = 600 on, where 10^-261 of it would be left, it is over. Where one of the two begins to melt or to
+# boil, or is done with it, a new part of the time begins. So nothing gets hotter than what warms it, a long step is
+# as good as many short ones for two that are alone and don't glow, and what one gets is what the other gives.
+
+# r = 1 / how much heat it takes to be 1 K warmer, or 0 while it melts or boils: then its temperature waits. Returns 0
+# for one that takes none.
+fn _kiran_heat_ease(b: *KiranThermalBody, r: *KiranWide): i64 {
+    if (_kiran_thermal_capacity(b, r) == 0) { return 0; }
+    if (b.between != 0) {
+        _kiran_wide_set(r, 0.0);
+        return 1;
+    }
+    var one: KiranWide;
+    _kiran_wide_set(&one, 1.0);
+    _kiran_wide_div(r, &one, r);
+    return 1;
+}
+# r = how much heat goes from something to the air, in W/K, when the one has `here` K and the other `there`: by its
+# area, what the air takes and what it glows, e s (T² + U²) (T + U), which times T - U is e s (T⁴ - U⁴).
+fn _kiran_heat_way_air(b: *KiranThermalBody, here: *KiranWide, there: *KiranWide, r: *KiranWide): i64 {
+    var a: KiranWide;
+    var sum: KiranWide;
+    _kiran_wide_set(r, 0.0);
+    if (b.emissivity > 0.0) {
+        _kiran_wide_add(&sum, here, there);
+        _kiran_wide_mul(r, here, here);
+        _kiran_wide_mul(&a, there, there);
+        _kiran_wide_add(r, r, &a);
+        _kiran_wide_mul(r, r, &sum);
+        _kiran_stefan_boltzmann(&a);
+        _kiran_wide_mul(r, r, &a);
+        _kiran_wide_set(&a, b.emissivity);
+        _kiran_wide_mul(r, r, &a);
+    }
+    if (b.exchange > 0.0) {
+        _kiran_wide_set(&a, b.exchange);
+        _kiran_wide_add(r, r, &a);
+    }
+    _kiran_heat_area(b, &a);
+    return _kiran_wide_mul(r, r, &a);
+}
+# r = how much one of two that touch is in the way of the heat, in K/W: half its depth over how well it conducts and
+# the face that touches, `face`. As cubes they are as deep as the root of a sixth of their area. Returns 0 for one
+# that conducts nothing.
+fn _kiran_heat_hinders(b: *KiranThermalBody, face: *KiranWide, r: *KiranWide): i64 {
+    if ((b.conductivity > 0.0) == 0) { return 0; }
+    var by: KiranWide;
+    _kiran_heat_area(b, r);
+    _kiran_wide_set(&by, 6.0);
+    _kiran_wide_div(r, r, &by);
+    _kiran_wide_sqrt(r, r);
+    _kiran_wide_set(&by, b.conductivity);
+    _kiran_wide_mul(&by, &by, face);
+    _kiran_wide_div(r, r, &by);
+    _kiran_wide_set(&by, 0.5);
+    _kiran_wide_mul(r, r, &by);
+    return f64_is_finite(r.h) == 1 && r.h > 0.0;
+}
+# r = how much heat goes from one of two that touch to the other, in W/K: through half of each, by one of their six
+# sides, that of the smaller one. Returns 0 when none does.
+fn _kiran_heat_way_touch(a: *KiranThermalBody, b: *KiranThermalBody, r: *KiranWide): i64 {
+    var face: KiranWide;
+    var other: KiranWide;
+    _kiran_heat_area(a, &face);
+    _kiran_heat_area(b, &other);
+    if (other.h < face.h) { face = other; }
+    _kiran_wide_set(&other, 6.0);
+    _kiran_wide_div(&face, &face, &other);
+    if (_kiran_heat_hinders(a, &face, r) == 0 || _kiran_heat_hinders(b, &face, &other) == 0) { return 0; }
+    _kiran_wide_add(r, r, &other);
+    _kiran_wide_set(&other, 1.0);
+    _kiran_wide_div(r, &other, r);
+    return 1;
+}
+# x = after how long a decay has come to where `left` of 1 is left and `gone` is gone, both of which are above 0: by
+# Newton's rule, from ganita's logarithm. Two steps have more digits than there are.
+fn _kiran_heat_since(x: *KiranWide, left: *KiranWide, gone: *KiranWide): i64 {
+    if (gone.h < 0.5) { _kiran_wide_set(x, -ganita_f64_log1p_cr(-gone.h)); } else {
+        _kiran_wide_set(x, -ganita_f64_ln_cr(left.h));
+    }
+    for (var k = 0; k < 2; k += 1) {
+        var l: KiranWide;
+        var g: KiranWide;
+        _kiran_wide_decay_of(&l, &g, x);
+        if (gone.h < 0.5) { _kiran_wide_sub(&g, gone, &g); } else { _kiran_wide_sub(&g, &l, left); }
+        _kiran_wide_div(&g, &g, &l);
+        _kiran_wide_add(x, x, &g);
+    }
+    return 0;
+}
+# r = -a, which may be r.
+fn _kiran_wide_minus(r: *KiranWide, a: *KiranWide): i64 {
+    r.h = -a.h;
+    r.m = -a.m;
+    r.l = -a.l;
+    return 0;
+}
+# Whether a goes further than b, both to the same side: up from 0, or down from it.
+fn _kiran_heat_further(a: *KiranWide, b: *KiranWide, up): i64 {
+    var by: KiranWide;
+    _kiran_wide_sub(&by, a, b);
+    if (up == 1) { return by.h >= 0.0; }
+    return by.h <= 0.0;
+}
+# Lets heat flow between a and b for dt seconds, or between a and air of so many K when b is 0. Returns 1 when a is
+# something else than before, 2 for b, and 3 for both.
+fn _kiran_heat_flows(a: *KiranThermalBody, b: *KiranThermalBody, air: f64, dt: f64): i64 {
+    var was = a.phase;
+    var also = 0;
+    var here: *KiranWide = _kiran_thermal_look(a);
+    var there: KiranWide;
+    var other: *KiranWide = &there;
+    var time: KiranWide;
+    _kiran_wide_set(&there, air);
+    _kiran_wide_set(&time, dt);
+    if (b != 0) {
+        also = b.phase;
+        other = _kiran_thermal_look(b);
+    }
+    # Each of the two has five changes ahead of it at the most, as heat goes one way only.
+    for (var k = 0; k < 12 && time.h > 0.0; k += 1) {
+        var way: KiranWide;
+        var ease: KiranWide;
+        var ease_b: KiranWide;
+        var apart: KiranWide;
+        _kiran_wide_sub(&apart, other, here);
+        if (apart.h == 0.0 || _kiran_heat_ease(a, &ease) == 0) { break; }
+        if (b == 0) { _kiran_heat_way_air(a, here, other, &way); } else {
+            if (_kiran_heat_ease(b, &ease_b) == 0 || _kiran_heat_way_touch(a, b, &way) == 0) { break; }
+            _kiran_wide_add(&ease, &ease, &ease_b);
+        }
+        # The heat that comes to a until the time is over: way · apart · time while neither gets warmer, and else
+        # apart · (1 - e^-(way · ease · time)) / ease.
+        var up = apart.h > 0.0;
+        var x: KiranWide;
+        var q: KiranWide;
+        var left: KiranWide;
+        var gone: KiranWide;
+        _kiran_wide_mul(&x, &way, &time);
+        if (ease.h == 0.0) { _kiran_wide_mul(&q, &apart, &x); } else {
+            _kiran_wide_mul(&x, &x, &ease);
+            _kiran_wide_decay_of(&left, &gone, &x);
+            _kiran_wide_mul(&q, &gone, &apart);
+            _kiran_wide_div(&q, &q, &ease);
+        }
+        # And until the first of the two changes: `who` is 1 for a, and 2 for b.
+        var need: KiranWide;
+        var who = _kiran_thermal_next(a, up, &need);
+        if (b != 0) {
+            var too: KiranWide;
+            if (_kiran_thermal_next(b, 1 - up, &too) == 1) {
+                _kiran_wide_minus(&too, &too);
+                if (who == 0 || _kiran_heat_further(&need, &too, up) == 1) {
+                    need = too;
+                    who = 2;
+                }
+            }
+        }
+        var part: KiranWide;                               # of the difference that is gone by then
+        _kiran_wide_mul(&part, &need, &ease);
+        _kiran_wide_div(&part, &part, &apart);
+        if (who == 0 || part.h >= 1.0 || _kiran_heat_further(&q, &need, up) == 0) {
+            if (b == 0 && ease.h != 0.0) {
+                # Two parts that are added have every digit right, even in space at 0 K.
+                _kiran_wide_mul(&left, &left, here);
+                _kiran_wide_mul(&gone, &gone, other);
+                _kiran_wide_add(here, &left, &gone);
+                break;
+            }
+            _kiran_wide_minus(&x, &q);
+            _kiran_thermal_put(a, &q);
+            if (b != 0) { _kiran_thermal_put(b, &x); }
+            break;
+        }
+        # The time that this has taken, and the change.
+        if (ease.h == 0.0) {
+            _kiran_wide_mul(&x, &way, &apart);
+            _kiran_wide_div(&x, &need, &x);
+        } else {
+            _kiran_wide_set(&left, 1.0);
+            _kiran_wide_sub(&left, &left, &part);
+            _kiran_heat_since(&x, &left, &part);
+            _kiran_wide_mul(&way, &way, &ease);
+            _kiran_wide_div(&x, &x, &way);
+        }
+        _kiran_wide_sub(&time, &time, &x);
+        if (who == 1) {
+            _kiran_thermal_cross(a, up);
+            _kiran_wide_minus(&need, &need);
+            if (b != 0) { _kiran_thermal_pour(b, &need); }
+        } else {
+            _kiran_thermal_cross(b, 1 - up);
+            _kiran_thermal_pour(a, &need);
+        }
+    }
+    _kiran_thermal_say(a);
+    if (b == 0) { return a.phase != was; }
+    _kiran_thermal_say(b);
+    return (a.phase != was) + 2 * (b.phase != also);
+}
+# Whether heat can flow to or from it.
+fn _kiran_heat_can(b: *KiranThermalBody): i64 {
+    if (b.active == false) { return 0; }
+    return f64_is_finite(b.temperature) == 1 && b.temperature >= 0.0;
+}
+# Lets it be in air of so many K for dt seconds: the air takes heat away by `exchange`, and it glows by `emissivity`,
+# both by its area. How strongly it glows is as at the beginning of the time, and of each part of it. Returns whether
+# it has melted, boiled or frozen.
+fn kiran_thermal_air(b: *KiranThermalBody, air: f64, dt: f64): i64 {
+    if ((dt > 0.0) == 0 || f64_is_finite(dt) == 0 || (air >= 0.0) == 0 || f64_is_finite(air) == 0) { return 0; }
+    if (_kiran_heat_can(b) == 0) { return 0; }
+    return _kiran_heat_flows(b, _kiran_as<KiranThermalBody>(0), air, dt);
+}
+# Lets two touch for dt seconds, with one of their six sides, that of the smaller one: heat goes from the hotter to the
+# colder one through half of each. Returns 1 when a has melted, boiled or frozen, 2 for b, and 3 for both.
+fn kiran_thermal_touch(a: *KiranThermalBody, b: *KiranThermalBody, dt: f64): i64 {
+    if ((dt > 0.0) == 0 || f64_is_finite(dt) == 0 || _kiran_heat_can(a) == 0 || _kiran_heat_can(b) == 0) { return 0; }
+    return _kiran_heat_flows(a, b, 0.0, dt);
+}
+
+# ── a world ────────────────────
+
+# Says that two entities touch from now on, or with 0 that they no longer do. In which order they are named doesn't
+# matter, and neither does whether they have a KiranThermalBody yet. `Ok`, or `Err` before kiran_heat_start or without
+# memory.
+fn kiran_heat_touch(w: *KiranWorld, a, b, touching, err: *KiranError): Result {
+    var h: *KiranHeat = kiran_resource_mut<KiranHeat>(w);
+    if (h == 0) { return _kiran_fail_resource(err, "KiranHeat"); }
+    var size = sizeof(KiranHeatTouch);
+    for (var i = 0; i < h.count; i += 1) {
+        var one: *KiranHeatTouch = _kiran_as<KiranHeatTouch>(h.touches + i * size);
+        if ((one.a == a && one.b == b) || (one.a == b && one.b == a)) {
+            if (touching == 0) {
+                h.count = h.count - 1;
+                memmove(one, h.touches + (i + 1) * size, (h.count - i) * size);
+            }
+            return Ok(0);
+        }
+    }
+    if (touching == 0) { return Ok(0); }
+    if (h.count == h.room) {
+        var p = _kiran_grown(h.touches, h.count * size, h.room * size, 16 * size);
+        if (p == 0) { return _kiran_fail_memory(err); }
+        h.touches = p;
+        h.room = h.room * 2 + 16 * (h.room == 0);
+    }
+    var one: *KiranHeatTouch = _kiran_as<KiranHeatTouch>(h.touches + h.count * size);
+    one.a = a;
+    one.b = b;
+    h.count = h.count + 1;
+    return Ok(1);
+}
+# Tells that an entity is something else now.
+fn _kiran_heat_tell(w: *KiranWorld, entity, was, is, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var one: KiranPhaseChange;
+    one.entity = entity;
+    one.was = was;
+    one.is = is;
+    return kiran_publish(events, &one, err);
+}
+# Lets heat flow for dt seconds, in the whole world: first between those that touch, in the order in which they began
+# to, and then between each and the air around it. What has melted, boiled or frozen is told by a KiranPhaseChange.
+# `Ok` with how many have, 0 without kiran_heat_start; `Err` without memory for one of the events, and then all else
+# is done.
+fn kiran_heat_run(w: *KiranWorld, dt: f64, err: *KiranError): Result {
+    var h: *KiranHeat = kiran_resource_mut<KiranHeat>(w);
+    if (h == 0 || (dt > 0.0) == 0 || f64_is_finite(dt) == 0) { return Ok(0); }
+    var many = 0;
+    var short = 0;
+    var size = sizeof(KiranHeatTouch);
+    var kept = 0;
+    for (var i = 0; i < h.count; i += 1) {
+        var one: *KiranHeatTouch = _kiran_as<KiranHeatTouch>(h.touches + i * size);
+        if (kiran_is_alive(w, one.a) == 0 || kiran_is_alive(w, one.b) == 0) { continue; }         # over for good
+        if (kept < i) { memcpy(h.touches + kept * size, one, size); }
+        kept = kept + 1;
+        var a: *KiranThermalBody = kiran_get<KiranThermalBody>(w, one.a);
+        var b: *KiranThermalBody = kiran_get<KiranThermalBody>(w, one.b);
+        if (a == 0 || b == 0) { continue; }
+        var was = a.phase;
+        var also = b.phase;
+        var changed = kiran_thermal_touch(a, b, dt);
+        for (var k = 1; k < 3; k += 1) {
+            if ((changed & k) == 0) { continue; }
+            many = many + 1;
+            var t = Ok;
+            var v = 0;
+            if (k == 1) { t, v = _kiran_heat_tell(w, one.a, was, a.phase, err); }
+            else { t, v = _kiran_heat_tell(w, one.b, also, b.phase, err); }
+            if (t == Err) { short = 1; }
+        }
+    }
+    h.count = kept;
+    var q: KiranQuery;
+    kiran_query<KiranThermalBody>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var b: *KiranThermalBody = kiran_query_get<KiranThermalBody>(&q);
+        var around: f64[1];
+        around[0] = h.surroundings;
+        if (h.air != 0) { callptr(h.air, w, q.entity, &around); }
+        var was = b.phase;
+        if (kiran_thermal_air(b, around[0], dt) == 0) { continue; }
+        many = many + 1;
+        var t, v = _kiran_heat_tell(w, q.entity, was, b.phase, err);
+        if (t == Err) { short = 1; }
+    }
+    if (short == 1) { return _kiran_fail_memory(err); }
+    return Ok(many);
+}
+
+# ── in levels ────────────────────
+
+# So many °C in K.
+#must_use
+fn kiran_kelvin(celsius: f32): f64 {
+    var zero: KiranWide;
+    var c: KiranWide;
+    _kiran_wide_over(&zero, 27315.0, 100.0);
+    _kiran_wide_set(&c, f32_to(celsius));
+    _kiran_wide_add(&c, &c, &zero);
+    return _kiran_wide_f64(&c);
+}
+# So many K in °C.
+#must_use
+fn kiran_celsius(kelvin: f64): f32 {
+    var zero: KiranWide;
+    var k: KiranWide;
+    _kiran_wide_over(&zero, 27315.0, 100.0);
+    _kiran_wide_set(&k, kelvin);
+    _kiran_wide_sub(&k, &k, &zero);
+    return _kiran_wide_f32(&k);
+}
+
+# Does for kiran_scene_handle what there is to do for the `heat` of an entity.
+fn _kiran_heat_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_HEAT - _KIRAN_SCENE_WORD]);
+    var of = -1;
+    if (d != 0) { of = _kiran_word_of(_KIRAN_HEAT_OF, _kiran_word_text(d, 0)); }
+    if (of < 0) {                                          # none, or one that the check tells of
+        kiran_remove<KiranThermalBody>(w, one.entity, _kiran_as<KiranThermalBody>(0));
+        return 0;
+    }
+    var b: KiranThermalBody;
+    kiran_thermal_of(&b, of, kiran_kelvin(_kiran_word_number(d, 2, 1, 20.0)), f32_to(d.numbers[0]));
+    if (_kiran_word_number(d, 3, 2, 0.0) > 0.0) { b.area = f32_to(d.numbers[2]); }
+    b.exchange = f32_to(_kiran_word_number(d, 4, 3, f32_from(b.exchange)));
+    if ((d.has >> 5 & 1) == 1) { b.emissivity = f32_to(d.numbers[4]); }
+    # What was melting or boiling when it was saved goes on with that, at the nearer of the two points.
+    if ((d.has >> 6 & 1) == 1 && b.melting_point > 0.0) {
+        var share: f64 = f32_to(d.numbers[5]);
+        if (share > 1.0) { share = 1.0; }
+        var at = 1;
+        if (b.boiling_point > 0.0 && b.temperature - b.melting_point > b.boiling_point - b.temperature) { at = 2; }
+        b.phase = at - 1;
+        _kiran_thermal_reach(&b, at, 0);
+        var whole: KiranWide;
+        var part: KiranWide;
+        _kiran_thermal_whole(&b, &whole);
+        _kiran_wide_set(&part, share);
+        _kiran_wide_mul(_kiran_thermal_stored(&b), &whole, &part);
+        b.temperature = _kiran_kept_say(_kiran_thermal_kept(&b));
+        b.share = share;
+        _kiran_water_as(&b);
+    }
+    var t, v = kiran_set(w, one.entity, &b, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# Says for kiran_scene_handle_saving what it is by now. One of no material that a level knows isn't saved.
+fn _kiran_heat_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var b: *KiranThermalBody = kiran_get<KiranThermalBody>(w, one.entity);
+    one.def.words[KIRAN_SCENE_HEAT - _KIRAN_SCENE_WORD] = 0;
+    if (b == 0) { return 0; }
+    if (b.of < 0 || b.of >= _KIRAN_HEAT_MATERIALS) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0 || _kiran_word_say_text(d, 0, 0, _KIRAN_HEAT_OF, b.of, one.al) == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    d.numbers[0] = f32_from(b.mass);
+    d.has = d.has | 2;
+    _kiran_word_say(d, 2, 1, kiran_celsius(b.temperature), 20.0);
+    var usual: KiranThermalBody;
+    kiran_thermal_of(&usual, b.of, b.temperature, f32_to(d.numbers[0]));
+    _kiran_word_say(d, 3, 2, f32_from(b.area), f32_from(usual.area));
+    _kiran_word_say(d, 4, 3, f32_from(b.exchange), f32_from(usual.exchange));
+    _kiran_word_say(d, 5, 4, f32_from(b.emissivity), f32_from(usual.emissivity));
+    if (b.between != 0) {
+        d.numbers[5] = f32_from(b.share);
+        d.has = d.has | 64;
+    }
+    one.def.words[KIRAN_SCENE_HEAT - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+# Lets heat flow in a world from now on, in surroundings of so many K, and lets levels say how hot something is. So it
+# comes before any level is spawned. Called again it changes only the surroundings. `Ok`, or `Err` without memory, or
+# for no temperature.
+fn kiran_heat_start(w: *KiranWorld, surroundings: f64, err: *KiranError): Result {
+    if ((surroundings >= 0.0) == 0 || f64_is_finite(surroundings) == 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "surroundings have a temperature in K, 0 or more");
+    }
+    var h: *KiranHeat = kiran_resource_mut<KiranHeat>(w);
+    if (h != 0) {
+        h.surroundings = surroundings;
+        return Ok(0);
+    }
+    kiran_scene_handle(w, KIRAN_SCENE_HEAT, &_kiran_heat_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_HEAT, &_kiran_heat_saved, err)?;
+    var made: KiranHeat;
+    memset(&made, 0, sizeof(KiranHeat));
+    made.surroundings = surroundings;
+    var t, v = kiran_set_resource(w, &made, err);
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}

@@ -1,0 +1,135 @@
+# wear.fcyr — random heaps of balls and boxes that fall on each other, of any material and of numbers that are now
+# and then none. What must hold: damage is a number and never gets less, whoever breaks is told once and is broken
+# then, two worlds that begin the same go on the same, and no memory is left behind.
+
+var err: *KiranError = 0;
+var wrong = 0;                                             # how often damage was no number, or less than before
+var untold = 0;                                            # how often what is told isn't what is broken
+var apart = 0;                                             # how often the two worlds weren't the same
+var broken = 0;                                            # how much broke
+var worn = 0;                                              # and how much was only worn
+
+const MOST = 14;
+var had: f64[14];
+var told: i64[14];
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from low to high.
+fn some(low: f64, high: f64): f64 { return low + (high - low) * f64_from(below(1000001)) / 1000000.0; }
+# Now and then no number, or a mad one.
+fn mad(x: f64): f64 {
+    match below(60) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return -x; }
+        3 => { return 0.0; }
+        _ => { }
+    }
+    return x;
+}
+
+# A world with a floor and a heap over it: `seed` says which.
+fn new_world(seed): *KiranWorld {
+    state = seed;
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    var events: KiranEvents;
+    if (kiran_events_init(&events) == 1) { t, v = kiran_set_resource(w, &events, err); }
+    t, v = kiran_physics_start(w, 0, err);
+    t, v = kiran_wear_start(w, err);
+    for (var i = 0; i < MOST; i += 1) {
+        var e = 0;
+        var b: KiranBody;
+        var c: KiranCollider;
+        var at: KiranBodyPlace;
+        var fast: KiranVelocity;
+        var m: KiranMaterialBody;
+        t, e = kiran_spawn(w, err);
+        kiran_body_dynamic(&b);
+        kiran_velocity_init(&fast);
+        if (below(2) == 0) { kiran_collider_ball(&c, some(0.02, 0.6)); } else {
+            kiran_collider_box(&c, some(0.02, 0.6), some(0.02, 0.6), some(0.02, 0.6));
+        }
+        kiran_body_place_init(&at, some(-2.0, 2.0), some(0.5, 9.0), 0.0);
+        fast.linear[0] = some(-20.0, 20.0);
+        fast.linear[1] = some(-30.0, 5.0);
+        if (i == 0) {
+            kiran_body_fixed(&b);
+            kiran_collider_box(&c, 30.0, 1.0, 30.0);
+            kiran_body_place_init(&at, 0.0, -1.0, 0.0);
+            kiran_velocity_init(&fast);
+        }
+        t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(w), e, &b, &at, &c, err);
+        t, v = kiran_set(w, e, &fast, err);
+        if (below(5) == 0) { continue; }
+        if (kiran_material_of(&m, below(13)) == 0) { wrong = wrong + 1; }
+        m.strength = mad(m.strength * some(0.05, 1.0));
+        m.density = mad(m.density);
+        m.youngs_modulus = mad(m.youngs_modulus);
+        m.slope = below(14);
+        t, v = kiran_set(w, e, &m, err);
+    }
+    return _kiran_as<KiranWorld>(w);
+}
+# One of them for two seconds.
+fn round(): i64 {
+    var seed = (below(1 << 60) << 1) | 1;
+    var w: *KiranWorld = new_world(seed);
+    var twin: *KiranWorld = new_world(seed);
+    var after = below(1 << 60) | 1;
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    for (var i = 0; i < MOST; i += 1) {
+        had[i] = 0.0;
+        told[i] = 0;
+    }
+    for (var k = 0; k < 90; k += 1) {
+        var t, v = kiran_physics_step(w, err);
+        t, v = kiran_physics_step(twin, err);
+        var n = kiran_drain<KiranBroken>(events);
+        for (var i = 0; i < n; i += 1) {
+            var who = kiran_entity_index(kiran_drained<KiranBroken>(events, i).entity);
+            told[who] = told[who] + 1;
+        }
+        for (var i = 0; i < MOST; i += 1) {
+            var m: *KiranMaterialBody = kiran_get<KiranMaterialBody>(w, kiran_entity(i, 0));
+            if (m == 0) { continue; }
+            var same: *KiranMaterialBody = kiran_get<KiranMaterialBody>(twin, kiran_entity(i, 0));
+            if (f64_is_finite(m.fatigue_damage) == 0 || m.fatigue_damage < had[i]) { wrong = wrong + 1; }
+            had[i] = m.fatigue_damage;
+            if (told[i] != kiran_material_is_failed(m)) { untold = untold + 1; }
+            if (same.fatigue_damage != m.fatigue_damage) { apart = apart + 1; }
+        }
+    }
+    for (var i = 0; i < MOST; i += 1) {
+        broken = broken + told[i];
+        worn = worn + (told[i] == 0 && had[i] > 0.0);
+    }
+    kiran_world_free(w);
+    kiran_world_free(twin);
+    state = after;
+    return 0;
+}
+
+# Runs it.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    for (var i = 0; i < 60; i += 1) { round(); }
+    assert_eq(wrong, 0, "damage is a number that never gets less");
+    assert_eq(untold, 0, "whoever breaks is told once");
+    assert_eq(apart, 0, "the same twice");
+    assert(broken > 50 && worn > 50, "some break and some are worn");
+    assert_eq(fl_live_count(), before, "no memory is left behind");
+    return assert_summary();
+}
+
+var r = main();
+sys_exit_group(r);

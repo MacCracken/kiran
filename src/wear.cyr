@@ -1,0 +1,408 @@
+# wear.cyr — bodies that wear and break: whoever is hit hard takes damage, and many smaller blows add up. The materials are
+# dravya's, and so is what a blow leaves.
+#
+#     kiran_wear_start(world, &err)?;                            # behind kiran_physics_start, before any level is loaded
+#     ...
+#     kiran_physics_step(world, &err)?;
+#     var many = kiran_drain<KiranBroken>(events);               # what has broken; what that looks like is the game's
+#
+#     breaks = { of = "wood", strength = 8 }                     # in a level; strength in MPa, for a weak crate
+#
+# How hard a blow is follows from how fast two meet, how heavy and how large they are, and how stiff: by Hertz's theory for
+# two balls (Popov, Hess and Willert, Handbook of Contact Mechanics, 2019, chapter 2), as in dravya's functions for it. What
+# counts is the stress in the middle of each, by Boussinesq's formula for a disc that is pressed on (Johnson, Contact Mechanics,
+# 1985, section 3.4). So a stone breaks a pane, and a bulb doesn't break the floor that it falls on. Everything counts as a
+# ball there, and where on it is hit doesn't count. Whoever is no material doesn't give at all.
+
+# An event: `entity` has broken when `by` met it.
+struct KiranBroken { entity; by; }
+# An event.
+impl KiranComponent for KiranBroken { fn component_name(self): cstring { return "KiranBroken"; } }
+
+# How each body moved right before the step, by the numbers of their entities. A resource.
+struct KiranWear { before: KiranStore; }
+# Where its middle was, how fast it went, and how fast it turned around the three axes.
+struct KiranWearMotion { nine: f64[9]; }
+
+# The motions.
+#inline
+fn _kiran_wear_before(k: *KiranWear): *KiranStore { return k; }
+# Gives them back.
+fn _kiran_wear_drop(k: *KiranWear): i64 { return _kiran_store_free(_kiran_wear_before(k)); }
+# A resource.
+impl KiranComponent for KiranWear {
+    # Its name.
+    fn component_name(self): cstring { return "KiranWear"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_wear_drop; }
+}
+
+# ── of what ────────────────────
+
+# Makes it one of dravya's materials, by its number in _KIRAN_BREAKS_OF, from 0 for steel on. A single blow breaks it at its
+# tensile strength. Returns 1, or 0 when there is no such material.
+#
+# UPSTREAM(L65) — concrete and wood are pressed by a blow, and dravya has no strength for that: 30 MPa for the C30/37 that it
+# is (EN 1992-1-1), and what crushes oak along the grain.
+fn kiran_material_of(m: *KiranMaterialBody, of): i64 {
+    var d: DravyaMaterial;
+    match of {
+        0 => { dravya_material_steel(&d); }
+        1 => { dravya_material_aluminum(&d); }
+        2 => { dravya_material_copper(&d); }
+        3 => { dravya_material_titanium(&d); }
+        4 => { dravya_material_glass(&d); }
+        5 => { dravya_material_rubber(&d); }
+        6 => { dravya_material_concrete(&d); }
+        _KIRAN_BREAKS_WOOD => { dravya_material_wood_oak(&d); }
+        8 => { dravya_material_carbon_fiber(&d); }
+        9 => { dravya_material_stainless_steel_304(&d); }
+        10 => { dravya_material_cast_iron(&d); }
+        11 => { dravya_material_brass(&d); }
+        12 => { dravya_material_hdpe(&d); }
+        _ => { return 0; }
+    }
+    kiran_material_init(m, d.youngs_modulus, d.poisson_ratio, d.yield_strength, d.density);
+    m.of = of;
+    m.strength = d.ultimate_tensile_strength;
+    if (of == _KIRAN_BREAKS_CONCRETE) { m.strength = 30000000.0; }
+    if (of == _KIRAN_BREAKS_WOOD) { m.strength = d.yield_strength; }
+    return 1;
+}
+const _KIRAN_BREAKS_CONCRETE = 6;
+const _KIRAN_BREAKS_WOOD = 7;
+
+# ── a blow ────────────────────
+
+# One of two that meet. `body` is its material, or 0 for one that doesn't give at all. `half` is how far it is from where it is
+# thinnest to its middle, and `reach` how far to its sides, in m. `mass` is in kg, or 0 for one that nothing moves.
+struct KiranSolid { body: *KiranMaterialBody; half: f64; reach: f64; mass: f64; }
+
+# Adds 1 / x to r, when there is an x.
+fn _kiran_wear_inverse(r: *KiranWide, x: f64): i64 {
+    if (x > 0.0 && f64_is_finite(x) == 1) { } else { return 0; }
+    var one: KiranWide;
+    _kiran_wide_over(&one, 1.0, x);
+    return _kiran_wide_add(r, r, &one);
+}
+# Adds (1 - nu²) / E to r: how much one gives. Returns 0 for one that doesn't.
+fn _kiran_wear_gives(r: *KiranWide, s: *KiranSolid): i64 {
+    var m: *KiranMaterialBody = s.body;
+    if (m == 0) { return 0; }
+    if (m.youngs_modulus > 0.0 && f64_is_finite(m.youngs_modulus) == 1 && f64_abs(m.poisson_ratio) < 1.0) { } else { return 0; }
+    var one: KiranWide;
+    var a: KiranWide;
+    _kiran_wide_product_of(&a, m.poisson_ratio, m.poisson_ratio);
+    _kiran_wide_set(&one, 1.0);
+    _kiran_wide_sub(&a, &one, &a);
+    _kiran_wide_set(&one, m.youngs_modulus);
+    _kiran_wide_div(&a, &a, &one);
+    _kiran_wide_add(r, r, &a);
+    return 1;
+}
+# Takes from a stress what isn't left of it `deep` m below the disc of the radius `reach` that it is on: all but
+# 1 - (d / sqrt(r² + d²))³ of it.
+fn _kiran_wear_inside(stress: *KiranWide, reach: *KiranWide, deep: f64): i64 {
+    if ((deep > 0.0) == 0) { return 0; }
+    var part: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_set(&by, deep);
+    _kiran_wide_div(&part, reach, &by);
+    _kiran_wide_mul(&part, &part, &part);                  # t = (r / d)²
+    if (f64_is_finite(part.h) == 0) { return 0; }
+    if (part.h < 0.00000000000000000000001) {              # 3/2 t - 15/8 t², as 1 - (1 + t)^(-3/2) has too few digits here
+        var most: KiranWide;
+        _kiran_wide_set(&by, 1.875 * part.h * part.h);
+        _kiran_wide_set(&most, 1.5);
+        _kiran_wide_mul(&part, &part, &most);
+        _kiran_wide_sub(&part, &part, &by);
+    } else {
+        var one: KiranWide;
+        _kiran_wide_set(&one, 1.0);
+        _kiran_wide_add(&part, &part, &one);
+        _kiran_wide_sqrt(&by, &part);
+        _kiran_wide_mul(&part, &part, &by);
+        _kiran_wide_div(&part, &one, &part);
+        _kiran_wide_sub(&part, &one, &part);
+    }
+    return _kiran_wide_mul(stress, stress, &part);
+}
+# UPSTREAM(L65) — dravya's functions for the same take 200 µs.
+# The greatest stress in Pa in the middle of a, when it meets b at so many m/s. 0 for no speed, for one that doesn't give, and
+# for two that nothing moves.
+#
+# The disc in which they touch has the radius (15 m v² R² / (16 E))^(1/5), and the stress on it is 4 E r / (3 pi R), where
+# 1 / R, 1 / m and 1 / E are the sums of 1 / reach, 1 / mass and (1 - nu²) / E of both.
+#must_use
+fn kiran_material_blow(a: *KiranSolid, b: *KiranSolid, speed: f64): f64 {
+    var gives: KiranWide;
+    var light: KiranWide;
+    var bent: KiranWide;
+    _kiran_wide_set(&gives, 0.0);
+    _kiran_wide_set(&light, 0.0);
+    _kiran_wide_set(&bent, 0.0);
+    if (_kiran_wear_gives(&gives, a) == 0) { return 0.0; }
+    _kiran_wear_gives(&gives, b);
+    _kiran_wear_inverse(&light, a.mass);
+    _kiran_wear_inverse(&light, b.mass);
+    _kiran_wear_inverse(&bent, a.reach);
+    _kiran_wear_inverse(&bent, b.reach);
+    if (light.h > 0.0 && bent.h > 0.0 && speed != 0.0 && f64_is_finite(speed) == 1) { } else { return 0.0; }
+    var fifth: KiranWide;                                  # the fifth power of the radius
+    var x: KiranWide;
+    _kiran_wide_product_of(&fifth, speed, speed);
+    _kiran_wide_over(&x, 15.0, 16.0);
+    _kiran_wide_mul(&fifth, &fifth, &x);
+    _kiran_wide_mul(&fifth, &fifth, &gives);
+    _kiran_wide_mul(&x, &bent, &bent);
+    _kiran_wide_mul(&x, &x, &light);
+    _kiran_wide_div(&fifth, &fifth, &x);
+    if (fifth.h > 0.0 && f64_is_finite(fifth.h) == 1) { } else { return 0.0; }
+    # Its root by Newton's rule, from ganita's: r - (r⁵ - x) / 5 r⁴. Two steps have more digits than there are.
+    var r: KiranWide;
+    var five: KiranWide;
+    _kiran_wide_set(&r, f64_pow(fifth.h, 0.2));
+    _kiran_wide_set(&five, 5.0);
+    for (var k = 0; k < 2; k += 1) {
+        var fourth: KiranWide;
+        _kiran_wide_whole_power(&fourth, &r, 4);
+        _kiran_wide_mul(&x, &fourth, &r);
+        _kiran_wide_sub(&x, &x, &fifth);
+        _kiran_wide_mul(&fourth, &fourth, &five);
+        _kiran_wide_div(&x, &x, &fourth);
+        _kiran_wide_sub(&r, &r, &x);
+    }
+    var stress: KiranWide;
+    _kiran_wide_over(&stress, 4.0, 3.0);
+    _kiran_wide_mul(&stress, &stress, &r);
+    _kiran_wide_mul(&stress, &stress, &bent);
+    _kiran_wide_div(&stress, &stress, &gives);
+    x.h = F64_PI;
+    x.m = 0.00000000000000012246467991473532;
+    x.l = -0.0000000000000000000000000000000029947698097183397;
+    _kiran_wide_div(&stress, &stress, &x);
+    _kiran_wear_inside(&stress, &r, a.half);
+    if (f64_is_finite(stress.h) == 0) { return 0.0; }
+    return _kiran_wide_f64(&stress);
+}
+# Lets a blow of this stress leave its damage: all of its strength breaks it, half of it does a thousandth with a slope of 10,
+# as 1,024 of those break it, and less than a tenth of it does nothing. Damage adds up (Miner's rule). Returns 1 when it
+# breaks by that, and 0 when it doesn't, or has before.
+fn kiran_material_wear(m: *KiranMaterialBody, stress: f64): i64 {
+    var strength: f64 = m.strength;
+    if (strength > 0.0) { } else { strength = m.yield_strength; }
+    stress = f64_abs(stress);
+    if (m.active == false || (strength > 0.0) == 0 || (stress * 10.0 >= strength) == 0) { return 0; }
+    if (m.broken && m.fatigue_damage < 1.0) { m.broken = false; }          # the game has mended it
+    var damage: *KiranWide = _kiran_kept_look(_kiran_material_kept(m), m.fatigue_damage);
+    var part: KiranWide;
+    _kiran_wide_set(&part, 1.0);
+    if (stress < strength) {
+        _kiran_wide_over(&part, stress, strength);
+        _kiran_wide_whole_power(&part, &part, m.slope);
+    }
+    _kiran_wide_add(damage, damage, &part);
+    m.fatigue_damage = _kiran_kept_say(_kiran_material_kept(m));
+    if (m.broken || m.fatigue_damage < 1.0) { return 0; }
+    m.broken = true;
+    return 1;
+}
+
+# ── a step ────────────────────
+
+# How a body moves. Returns 0 when there is none.
+fn _kiran_wear_motion(p: *KiranPhysics, body, out: *f64): i64 {
+    var s: ImBodyState;
+    var t, v = p.world.get_body_state(body, &s);
+    if (t == Err) { return 0; }
+    return _kiran_im_moves(&s, out);
+}
+# Notes how each body moves right before a step.
+fn _kiran_wear_look(w: *KiranWorld, err: *KiranError): i64 {
+    var k: *KiranWear = kiran_resource_mut<KiranWear>(w);
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (k == 0) { return 0; }
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+        var one: f64[9];
+        if (_kiran_wear_motion(p, b.body, &one) == 0) { continue; }
+        if (_kiran_store_set(_kiran_wear_before(k), i, &one) == 0) {
+            var t, v = _kiran_fail_memory(err);
+            return v;
+        }
+    }
+    return 0;
+}
+# How fast a body that moves like this moves at a place that is on it, along the axis k: v + w × (place - middle).
+#must_use
+fn _kiran_wear_there(m: *f64, place: *f64, k): f64 {
+    var i = (k + 1) % 3;
+    var j = (k + 2) % 3;
+    return m[3 + k] + m[6 + i] * (place[j] - m[j]) - m[6 + j] * (place[i] - m[i]);
+}
+# How fast two have met, in m/s: how fast the one came nearer to the other right before the step, where they touch and
+# straight across the surface there, so that the head of a hammer counts and what slides along doesn't. 0 for what is only
+# looked for, and for two that part.
+#must_use
+fn _kiran_wear_met(k: *KiranWear, p: *KiranPhysics, a, b): f64 {
+    var one: *KiranPhysicsBody = _kiran_physics_of(p, a);
+    var two: *KiranPhysicsBody = _kiran_physics_of(p, b);
+    var before: *KiranStore = _kiran_wear_before(k);
+    var was: *f64 = _kiran_f64s(_kiran_store_get(before, kiran_entity_index(a)));
+    var other: *f64 = _kiran_f64s(_kiran_store_get(before, kiran_entity_index(b)));
+    if (one == 0 || two == 0 || was == 0 || other == 0) { return 0.0; }
+    var c = _kiran_physics_collider(p, one.collider);
+    var d = _kiran_physics_collider(p, two.collider);
+    if (c == 0 || d == 0) { return 0.0; }
+    if (_kiran_im_collider(c).is_sensor == 1 || _kiran_im_collider(d).is_sensor == 1) { return 0.0; }
+    var way: f64[6];
+    var nearer: f64 = 0.0;
+    if (_kiran_im_contact(p, one.collider, two.collider, was, &way) == 1) {
+        var place: *f64 = _kiran_f64s(&way + 24);
+        for (var n = 0; n < 3; n += 1) {
+            nearer = nearer + (_kiran_wear_there(was, place, n) - _kiran_wear_there(other, place, n)) * way[n];
+        }
+    } else {
+        # They have parted again within the step, which can be when it has parts of its own (`sub_steps`). The way is that in
+        # which they were pushed from each other.
+        var now: f64[9];
+        var then: f64[9];
+        if (_kiran_wear_motion(p, one.body, &now) == 0 || _kiran_wear_motion(p, two.body, &then) == 0) { return 0.0; }
+        var much: f64 = 0.0;
+        for (var n = 3; n < 6; n += 1) {
+            var x: f64 = (then[n] - now[n]) - (other[n] - was[n]);
+            much = much + x * x;
+            nearer = nearer + (was[n] - other[n]) * x;
+        }
+        if ((much > 0.0) == 0) { return 0.0; }
+        nearer = nearer / f64_sqrt(much);
+    }
+    if (nearer > 0.0) { return nearer; }
+    return 0.0;
+}
+# What an entity is for a blow, by its collider: the least of the three sizes of that is its thickness, and the next one how far
+# it reaches. It is as heavy as its material makes it, or as impetus has it without one. Returns 0 when it has none.
+fn _kiran_wear_solid(w: *KiranWorld, p: *KiranPhysics, entity, out: *KiranSolid): i64 {
+    var b: *KiranPhysicsBody = _kiran_physics_of(p, entity);
+    if (b == 0) { return 0; }
+    var there = _kiran_physics_collider(p, b.collider);
+    if (there == 0) { return 0; }
+    var all: f64[3];
+    var round = _kiran_im_extents(there, &all);
+    for (var k = 0; k < 2; k += 1) {                       # the least one comes to the front, and then the next
+        for (var n = k + 1; n < 3; n += 1) {
+            if (all[n] < all[k]) {
+                var x: f64 = all[k];
+                all[k] = all[n];
+                all[n] = x;
+            }
+        }
+    }
+    out.body = kiran_get<KiranMaterialBody>(w, entity);
+    out.half = all[0];
+    out.reach = all[1];
+    out.mass = _kiran_im_mass(p, b.body);
+    var m: *KiranMaterialBody = out.body;
+    if (out.mass > 0.0 && m != 0) {
+        var volume: f64 = 8.0 * all[0] * all[1] * all[2];
+        if (round == 1) {
+            var pi: f64 = F64_PI;
+            volume = volume * pi / 6.0;
+        }
+        out.mass = m.density * volume;
+    }
+    return 1;
+}
+# Lets those who have met in a step take their damage.
+fn _kiran_wear_after(w: *KiranWorld, err: *KiranError): i64 {
+    var k: *KiranWear = kiran_resource_mut<KiranWear>(w);
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (k == 0) { return 0; }
+    var failed = 0;
+    var one: KiranCollision;
+    for (var i = 0; i < kiran_physics_event_count(p); i += 1) {
+        if (kiran_physics_event(p, i, &one) == 0) { continue; }
+        if (one.kind != KIRAN_COLLISION_STARTED) { continue; }
+        if (kiran_has<KiranMaterialBody>(w, one.a) == 0 && kiran_has<KiranMaterialBody>(w, one.b) == 0) { continue; }
+        var speed: f64 = _kiran_wear_met(k, p, one.a, one.b);
+        if ((speed > 0.0) == 0) { continue; }
+        var a: KiranSolid;
+        var b: KiranSolid;
+        if (_kiran_wear_solid(w, p, one.a, &a) == 0 || _kiran_wear_solid(w, p, one.b, &b) == 0) { continue; }
+        var broken = 0;
+        if (a.body != 0) { broken = kiran_material_wear(a.body, kiran_material_blow(&a, &b, speed)); }
+        if (b.body != 0) { broken = broken + 2 * kiran_material_wear(b.body, kiran_material_blow(&b, &a, speed)); }
+        for (var n = 0; n < 2 && events != 0; n += 1) {
+            if ((broken >> n & 1) == 0) { continue; }
+            var tell: KiranBroken;
+            tell.entity = one.a;
+            tell.by = one.b;
+            if (n == 1) {
+                tell.entity = one.b;
+                tell.by = one.a;
+            }
+            var t, v = kiran_publish(events, &tell, err);
+            if (t == Err) { failed = v; }
+        }
+    }
+    return failed;
+}
+
+# ── in levels ────────────────────
+
+# Does for kiran_scene_handle what there is to do for what an entity `breaks` like.
+fn _kiran_wear_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_BREAKS - _KIRAN_SCENE_WORD]);
+    var m: KiranMaterialBody;
+    var is = 0;
+    if (d != 0) { is = kiran_material_of(&m, _kiran_word_of(_KIRAN_BREAKS_OF, _kiran_word_text(d, 0))); }
+    if (is == 0) {                                         # none, or one that the check tells of
+        kiran_remove<KiranMaterialBody>(w, one.entity, _kiran_as<KiranMaterialBody>(0));
+        return 0;
+    }
+    if (_kiran_word_number(d, 1, 0, 0.0) > 0.0) { m.strength = f32_to(d.numbers[0]) * 1000000.0; }
+    m.fatigue_damage = f32_to(_kiran_word_number(d, 2, 1, 0.0));
+    m.broken = m.fatigue_damage >= 1.0;                    # it was when it was saved, and the game knows
+    var t, v = kiran_set(w, one.entity, &m, err);
+    if (t == Err) { return v; }
+    return 0;
+}
+# Says for kiran_scene_handle_saving what it is by now. One of no material that a level knows isn't saved.
+fn _kiran_wear_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var m: *KiranMaterialBody = kiran_get<KiranMaterialBody>(w, one.entity);
+    one.def.words[KIRAN_SCENE_BREAKS - _KIRAN_SCENE_WORD] = 0;
+    if (m == 0) { return 0; }
+    var usual: KiranMaterialBody;
+    if (kiran_material_of(&usual, m.of) == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0 || _kiran_word_say_text(d, 0, 0, _KIRAN_BREAKS_OF, m.of, one.al) == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    _kiran_word_say(d, 1, 0, f32_from(m.strength / 1000000.0), f32_from(usual.strength / 1000000.0));
+    _kiran_word_say(d, 2, 1, f32_from(m.fatigue_damage), 0.0);
+    one.def.words[KIRAN_SCENE_BREAKS - _KIRAN_SCENE_WORD] = d;
+    return 0;
+}
+# Lets bodies wear and break in a world from now on, and lets levels say what they are made of. So it comes before any level
+# is spawned, and behind kiran_physics_start. A world without KiranEvents isn't told what breaks. `Ok`, or `Err` without a
+# KiranPhysics or without memory.
+fn kiran_wear_start(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranPhysics>(w) == 0) { return _kiran_fail_resource(err, "KiranPhysics"); }
+    kiran_scene_handle(w, KIRAN_SCENE_BREAKS, &_kiran_wear_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_BREAKS, &_kiran_wear_saved, err)?;
+    if (kiran_resource<KiranWear>(w) == 0) {
+        var k: KiranWear;
+        if (_kiran_store_init(_kiran_wear_before(&k), "before", sizeof(KiranWearMotion), 0, _KIRAN_PAGE) == 0) {
+            return _kiran_fail_memory(err);
+        }
+        var t, v = kiran_set_resource(w, &k, err);
+        if (t == Err) {
+            _kiran_wear_drop(&k);
+            return Err(v);
+        }
+    }
+    return kiran_physics_along(w, &_kiran_wear_look, &_kiran_wear_after, err);
+}

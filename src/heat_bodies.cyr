@@ -1,0 +1,25 @@
+# heat_bodies.cyr — bodies that touch give each other heat: for programs with the bundles for heat and for physics.
+#
+#     kiran_heat_by_bodies(world, &err)?;                        # behind kiran_heat_start and kiran_physics_start
+
+# Notes after each step who has begun to touch, and who has parted.
+fn _kiran_heat_after(w: *KiranWorld, err: *KiranError): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var failed = 0;
+    for (var i = 0; i < vec_len(p.ended); i += 2) {
+        var t, v = kiran_heat_touch(w, vec_get(p.ended, i), vec_get(p.ended, i + 1), 0, err);
+    }
+    var one: KiranCollision;
+    for (var i = 0; i < kiran_physics_event_count(p); i += 1) {
+        if (kiran_physics_event(p, i, &one) == 0) { continue; }
+        var t, v = kiran_heat_touch(w, one.a, one.b, one.kind == KIRAN_COLLISION_STARTED, err);
+        if (t == Err) { failed = v; }
+    }
+    return failed;
+}
+# Lets bodies that touch give each other heat from now on, as kiran_heat_run comes to it. `Ok`, or `Err` without
+# kiran_heat_start or kiran_physics_start, or without memory.
+fn kiran_heat_by_bodies(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranHeat>(w) == 0) { return _kiran_fail_resource(err, "KiranHeat"); }
+    return kiran_physics_along(w, 0, &_kiran_heat_after, err);
+}

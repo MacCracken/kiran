@@ -235,6 +235,79 @@ static std::vector<V> turned_axes(const Args &a) {
     return axis;
 }
 
+static R sigma() { return R(dec("5670374419", "100000000000000000")); }      // Stefan and Boltzmann's, CODATA 2018
+// Something with a temperature that melts and boils, by all the heat that it holds above 0 K. That says how hot and what it is,
+// but for where it stands at a point exactly; there it matters which way it went last.
+struct Held {
+    R c[3], at[4], base, tm, tb, h;                  // at: all solid, all molten, about to boil, all steam
+    bool melts, boils;
+    long phase; int stands = 0;
+    Held(const Args &a, size_t k) : tm(a[k + 5].r), tb(a[k + 7].r), melts(!zero(tm)), boils(!zero(tb)), phase(a[k + 9].i) {
+        R m = a[k + 4].r, t = a[k].r;
+        for (int i = 0; i < 3; i++) c[i] = a[k + 1 + i].r * m;
+        if (melts) { at[0] = c[0] * tm; at[1] = at[0] + m * a[k + 6].r; base = tm; }
+        at[2] = at[1] + c[1] * (tb - base); at[3] = at[2] + m * a[k + 8].r;
+        h = phase == 0 ? c[0] * t : phase == 1 ? at[1] + c[1] * (t - base) : boils ? at[3] + c[2] * (t - tb) : c[2] * t;
+        if ((phase == 0 && melts && at[0] < h) || (phase == 1 && boils && at[2] < h)) moved(true);
+        else if ((phase == 1 && melts && h < at[1]) || (phase == 2 && boils && h < at[3])) moved(false);
+    }
+    void moved(bool up) {
+        stands = 0;
+        if (melts && (up ? h < at[1] && at[0] <= h : h <= at[1] && at[0] < h)) { stands = 1; phase = phase == 0 ? 0 : 1; }
+        else if (boils && (up ? h < at[3] && at[2] <= h : h <= at[3] && at[2] < h)) { stands = 2; phase = phase == 2 ? 2 : 1; }
+        else if (melts && h <= at[0]) phase = 0;
+        else if (boils) phase = h <= at[2] ? 1 : 2;
+        else if (melts) phase = 1;
+    }
+    void give(const R &q) {
+        if (zero(q)) return;
+        h = h + q;
+        if (h < R(0)) h = R(0);
+        moved(R(0) < q);
+    }
+    R kelvin() const { return stands ? stands == 1 ? tm : tb : phase == 0 ? h / c[0] : phase == 1 ? base + (h - at[1]) / c[1] : boils ? tb + (h - at[3]) / c[2] : h / c[2]; }
+    // How far up or down the heat is where it changes next, and whether there is such a place.
+    bool ahead(bool up, R &to) const {
+        for (int i = 0; i < 4; i++) {
+            int k = up ? i : 3 - i;
+            if (!(k < 2 ? melts : boils)) continue;
+            int state = stands ? 2 * stands - 1 : 2 * int(phase);      // 0 solid, 1 melts, 2 liquid, 3 boils, 4 steam
+            if (k == (up ? state : state - 1)) { to = at[k]; return true; }
+        }
+        return false;
+    }
+    void change(bool up, const R &to) {
+        h = to;
+        if (stands) { phase = up ? stands : stands - 1; stands = 0; } else stands = int(phase) + up;
+    }
+    void says(Out &out) const {
+        out(kelvin());
+        out(stands ? (h - at[2 * stands - 2]) / (at[2 * stands - 1] - at[2 * stands - 2]) : R(0));
+        out.i(stands); out.i(phase);
+    }
+};
+// Heat between the two, from change to change. Both come to their mean, or to the air when there is no b.
+static void flow(Held &a, Held *b, const R &air, const std::function<R()> &way, R time) {
+    while (R(0) < time) {
+        R ta = a.kelvin(), tb = b ? b->kelvin() : air;
+        if (zero(ta - tb)) return;
+        bool up = ta < tb;
+        R ease = (a.stands ? R(0) : R(1) / a.c[a.phase]) + (!b || b->stands ? R(0) : R(1) / b->c[b->phase]);
+        if (zero(way())) return;
+        R rate = way() * (tb - ta), pace = way() * ease, x = pace * time;     // W, and how much of the difference goes in a second
+        R flows = zero(ease) ? rate * time : R(600) <= x ? rate / pace : R(0) - rate / pace * Expm1(-x);
+        R to_a, to_b, need; int who = 0;
+        if (a.ahead(up, to_a)) { need = to_a - a.h; who = 1; }
+        if (b && b->ahead(!up, to_b)) { R n = b->h - to_b; if (!who || (up ? n < need : need < n)) { need = n; who = 2; } }
+        bool reach = who && (up ? need <= flows : flows <= need) && (zero(ease) || need * pace / rate < R(1));
+        if (!reach) { a.h = a.h + flows; if (b) b->h = b->h - flows; return; }
+        R log;
+        if (!zero(ease)) { R part = -(need * pace / rate); mpfr_log1p(log.v, part.v, MPFR_RNDN); }
+        time = time - (zero(ease) ? need / rate : -log / pace);
+        if (who == 1) { a.change(up, to_a); if (b) b->give(-need); } else { b->change(!up, to_b); a.give(need); }
+    }
+}
+
 static const std::map<std::string, std::function<void(const Args &, Out &)>> WORK = {
     {"sum.f32", [](const Args &a, Out &out) { nearest(all(a, 0), out); }},
     {"sum.products", [](const Args &a, Out &out) { R s; for (size_t k = a.size(); k > 0; k -= 2) s = s + a[k - 1].r * a[k - 2].r; nearest(s, out); }},
@@ -812,6 +885,68 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         for (size_t k = 3; k < a.size(); k++) { held += a[k].q; if (held < 0) held = 0; }
         out(Q(held / capacity));
     }},
+    {"heat.given", [](const Args &a, Out &out) { Held h(a, 0); for (size_t k = 10; k < a.size(); k++) h.give(a[k].r); h.says(out); }},
+    {"heat.air", [](const Args &a, Out &out) {
+        Held h(a, 0);
+        R u = a[10].r;
+        flow(h, nullptr, u, [&] {
+            // The glow as the difference of the fourth powers, over that of the temperatures.
+            R t = h.kelvin();
+            return ((t * t * t * t - u * u * u * u) / (t - u) * a[14].r * sigma() + a[13].r) * a[12].r;
+        }, a[11].r);
+        h.says(out);
+    }},
+    {"heat.touch", [](const Args &a, Out &out) {
+        Held h(a, 1), g(a, 13);
+        R face = R(least(a[11].q, a[23].q)) / R(6);
+        R way = R(2) * face / (Sqrt(a[11].r / R(6)) / a[12].r + Sqrt(a[23].r / R(6)) / a[24].r);
+        flow(h, &g, R(0), [&] { return way; }, a[0].r);
+        h.says(out); g.says(out);
+    }},
+    {"heat.cube", [](const Args &a, Out &out) { R x, volume = a[0].r / a[1].r; mpfr_cbrt(x.v, volume.v, MPFR_RNDN); out(R(6) * x * x); }},
+    {"heat.kelvin", [](const Args &a, Out &out) { out(Q(a[0].q + dec("27315", "100"))); }},
+    {"heat.celsius", [](const Args &a, Out &out) { out(Q(a[0].q - dec("27315", "100"))); }},
+    {"wear.blow", [](const Args &a, Out &out) {
+        // By the force, as Popov, Hess and Willert have it (equations 2.36 and 2.24), and the angle under which its disc is seen.
+        auto own = [](const Q &x) { return x == 0 ? Q(0) : Q(1 / x); };
+        R e = R(1) / R(Q((1 - a[1].q * a[1].q) / a[0].q + (1 - a[6].q * a[6].q) * own(a[5].q)));
+        R m = R(1) / R(Q(own(a[4].q) + own(a[8].q))), r = R(1) / R(Q(own(a[3].q) + own(a[7].q))), v = a[9].r;
+        R force = Pow(R(125) / R(36) * e * e * r * m * m * m * v * v * v * v * v * v, R(Q(1, 5)));
+        R disc = Pow(R(3) * force * r / (R(4) * e), R(Q(1, 3))), c = a[2].r / Sqrt(disc * disc + a[2].r * a[2].r);
+        out(force / (Pi() * disc * disc) * (R(1) - c) * (R(1) + c + c * c));
+    }},
+    {"wear.damage", [](const Args &a, Out &out) {
+        R sum;
+        for (size_t k = 2; k < a.size(); k++) {
+            Q part = abs(a[k].q) / a[0].q;
+            if (part * 10 >= 1) sum = sum + (part >= 1 ? R(1) : Pow(R(part), R(a[1].i)));
+        }
+        out(sum);
+    }},
+    {"wings.force", [](const Args &a, Out &out) {
+        // By the angle between the wing and the air, and with the numbers of Viterna as they are in NREL's CCBlade.
+        R u = a[6].r, v = a[7].r, au = u, av = v, alpha, stall = a[4].r, ratio = a[2].r;
+        mpfr_abs(au.v, u.v, MPFR_RNDN); mpfr_abs(av.v, v.v, MPFR_RNDN);
+        mpfr_atan2(alpha.v, av.v, au.v, MPFR_RNDN);
+        bool ends = a[2].q > 0, drags = ends && a[3].q > 0;
+        R slope = ends ? R(2) * Pi() / (R(2) / ratio + Sqrt(R(1) + R(4) / (ratio * ratio))) : R(2) * Pi();
+        auto cd = [&](const R &cl) { return drags ? a[1].r + cl * cl / (Pi() * a[3].r * ratio) : a[1].r; };
+        R cl, d;
+        if (a[4].q <= 0 || a[4].q >= Q(3, 2) || alpha <= stall) { cl = slope * Sin(alpha); d = cd(cl); }
+        else {
+            R most = R(ends ? least(Q(111, 100) + Q(18, 1000) * a[2].q, Q(201, 100)) : Q(111, 100));
+            R cls = slope * Sin(stall), s2 = Sin(stall), c2 = Cos(stall);
+            R a2 = (cls - most / R(2) * Sin(R(2) * stall)) * s2 / (c2 * c2), b2 = (cd(cls) - most * s2 * s2) / c2;
+            cl = most / R(2) * Sin(R(2) * alpha) + a2 * Cos(alpha) * Cos(alpha) / Sin(alpha);
+            d = most * Sin(alpha) * Sin(alpha) + b2 * Cos(alpha);
+        }
+        // Lift stands on the way of the wing, drag is against it: seen in the quarter where both speeds are 0 or more.
+        R push = a[5].r * a[0].r * (u * u + v * v) / R(2);
+        R front = (cl * Sin(alpha) - d * Cos(alpha)) * push, above = -(cl * Cos(alpha) + d * Sin(alpha)) * push;
+        out(a[6].q < 0 ? -front : front); out(a[7].q < 0 ? -above : above);
+    }},
+    {"wings.radians", [](const Args &a, Out &out) { out(a[0].r / R(180) * Pi()); }},
+    {"wings.degrees", [](const Args &a, Out &out) { out(a[0].r / (Pi() / R(180))); }},
     {"plant.mature", [](const Args &a, Out &out) { for (long n : {1, 5, 3}) out(Q(a[0].q * n / 10)); }},
     {"plant.total_mass", [](const Args &a, Out &out) { Q above = a[1].q + a[0].q; out(above); out(Q(a[2].q + above)); }},
     {"physics.debug_shape", [](const Args &a, Out &out) {

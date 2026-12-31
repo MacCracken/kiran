@@ -33,12 +33,12 @@
 | 9.1, done | 61 of 61 | 80 of 80 |  |  |  |
 | 9.2, done | 33 of 33 | 27 of 27 |  |  |  |
 | 9.3, done | 8 of 8 | 12 of 12 |  |  |  |
-| 10.1 | 0 of 15 | 0 of 25 |  |  |  |
+| 10.1, done | 15 of 15 | 25 of 25 |  |  |  |
 | 10.2 | 0 of 17 | 0 of 23 |  |  |  |
 | 10.3 | 0 of 21 | 0 of 42 |  |  |  |
 | 10.4 | 0 of 15 | 0 of 24 |  |  |  |
-| 11.1 |  |  | 74 of 119 | 0 of 8 |  |
-| **All** | 683 of 751 | 783 of 897 | 74 of 119 | 0 of 8 | 4 of 4 |
+| 11.1 |  |  | 84 of 119 | 0 of 8 |  |
+| **All** | 698 of 751 | 808 of 897 | 84 of 119 | 0 of 8 | 4 of 4 |
 
 ## Not carried
 
@@ -215,21 +215,21 @@
 | `src/chemistry.rs` | `doc 144` | 10.3 |  |
 | `src/chemistry.rs` | `doc 202` | 10.3 |  |
 | `src/chemistry.rs` | `doc 250` | 10.3 |  |
-| `src/dynamics.rs` | `em_field_default` | 10.1 |  |
-| `src/dynamics.rs` | `em_field_electric_only` | 10.1 |  |
-| `src/dynamics.rs` | `material_body_steel` | 10.1 |  |
-| `src/dynamics.rs` | `material_body_yield` | 10.1 |  |
-| `src/dynamics.rs` | `thermal_body_stays_physical` | 10.1 |  |
-| `src/dynamics.rs` | `thermal_body_heat` | 10.1 |  |
-| `src/dynamics.rs` | `thermal_body_phase` | 10.1 |  |
-| `src/dynamics.rs` | `aero_surface_builder` | 10.1 |  |
-| `src/dynamics.rs` | `em_field_as_component` | 10.1 |  |
-| `src/dynamics.rs` | `material_body_as_component` | 10.1 |  |
-| `src/dynamics.rs` | `thermal_body_as_component` | 10.1 |  |
-| `src/dynamics.rs` | `doc 135` | 10.1 |  |
-| `src/dynamics.rs` | `doc 223` | 10.1 |  |
-| `src/dynamics.rs` | `doc 295` | 10.1 |  |
-| `src/dynamics.rs` | `doc 373` | 10.1 |  |
+| `src/dynamics.rs` | `em_field_default` | 10.1 | `tests/dynamics/dynamics.tcyr:7` |
+| `src/dynamics.rs` | `em_field_electric_only` | 10.1 | `tests/dynamics/dynamics.tcyr:7` |
+| `src/dynamics.rs` | `material_body_steel` | 10.1 | `tests/dynamics/dynamics.tcyr:21` |
+| `src/dynamics.rs` | `material_body_yield` | 10.1 | `tests/dynamics/dynamics.tcyr:21` |
+| `src/dynamics.rs` | `thermal_body_stays_physical` | 10.1 | `tests/dynamics/dynamics.tcyr:40` |
+| `src/dynamics.rs` | `thermal_body_heat` | 10.1 | `tests/dynamics/dynamics.tcyr:40` |
+| `src/dynamics.rs` | `thermal_body_phase` | 10.1 | `tests/dynamics/dynamics.tcyr:40` |
+| `src/dynamics.rs` | `aero_surface_builder` | 10.1 | `tests/dynamics/dynamics.tcyr:117` |
+| `src/dynamics.rs` | `em_field_as_component` | 10.1 | `tests/dynamics/dynamics.tcyr:129` |
+| `src/dynamics.rs` | `material_body_as_component` | 10.1 | `tests/dynamics/dynamics.tcyr:129` |
+| `src/dynamics.rs` | `thermal_body_as_component` | 10.1 | `tests/dynamics/dynamics.tcyr:129` |
+| `src/dynamics.rs` | `doc 135` | 10.1 | `tests/dynamics/dynamics.tcyr:21` |
+| `src/dynamics.rs` | `doc 223` | 10.1 | `tests/dynamics/dynamics.tcyr:40` |
+| `src/dynamics.rs` | `doc 295` | 10.1 | `tests/dynamics/dynamics.tcyr:117` |
+| `src/dynamics.rs` | `doc 373` | 10.1 | `tests/dynamics/dynamics.tcyr:129` |
 | `src/fluids.rs` | `fluid_emitter_new` | 6.3 | `tests/fluids/fluids.tcyr:21` |
 | `src/fluids.rs` | `fluid_emitter_builders` | 6.3 | `tests/fluids/fluids.tcyr:21` |
 | `src/fluids.rs` | `fluid_emitter_particles_to_emit` | 6.3 | `tests/fluids/fluids.tcyr:40` |
@@ -1026,16 +1026,16 @@
 | `src/audio.rs` | `process_sound_triggers` | 7.1 | `src/sounds.cyr:588` |
 | `src/audio.rs` | `EnvironmentSound` | 7.1 | `src/sounds.cyr:306` |
 | `src/audio.rs` | `EnvironmentSound::json` | 7.1 | `src/sounds.cyr:708` |
-| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:174` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:187` |
+| `src/audio.rs` | `EnvironmentSoundKind` | 7.1 | `src/words.cyr:184` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | 7.1 | `src/words.cyr:197` |
 | `src/audio.rs` | `EnvironmentSound::new` | 7.1 | `src/sounds.cyr:318` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | 7.1 | `src/sounds.cyr:335` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | 7.1 | `src/sounds.cyr:341` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | 7.1 | `src/sounds.cyr:347` |
 | `src/audio.rs` | `MechanicalSound` | 7.1 | `src/sounds.cyr:364` |
 | `src/audio.rs` | `MechanicalSound::json` | 7.1 | `src/sounds.cyr:760` |
-| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:203` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:214` |
+| `src/audio.rs` | `MechanicalSoundKind` | 7.1 | `src/words.cyr:213` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | 7.1 | `src/words.cyr:224` |
 | `src/audio.rs` | `MechanicalSound::new` | 7.1 | `src/sounds.cyr:375` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | 7.1 | `src/sounds.cyr:390` |
 | `src/audio.rs` | `MechanicalSound::with_load` | 7.1 | `src/sounds.cyr:396` |
@@ -1082,31 +1082,31 @@
 | `src/chemistry.rs` | `RadioactiveSource` | 10.3 |  |
 | `src/chemistry.rs` | `RadioactiveSource::json` | 10.3 |  |
 | `src/chemistry.rs` | `RadioactiveSource::new` | 10.3 |  |
-| `src/dynamics.rs` | `EmField` | 10.1 |  |
-| `src/dynamics.rs` | `EmField::json` | 10.1 |  |
-| `src/dynamics.rs` | `EmField::new` | 10.1 |  |
-| `src/dynamics.rs` | `EmField::electric_only` | 10.1 |  |
-| `src/dynamics.rs` | `EmField::magnetic_only` | 10.1 |  |
-| `src/dynamics.rs` | `EmField::default` | 10.1 |  |
-| `src/dynamics.rs` | `MaterialBody` | 10.1 |  |
-| `src/dynamics.rs` | `MaterialBody::json` | 10.1 |  |
-| `src/dynamics.rs` | `MaterialBody::new` | 10.1 |  |
-| `src/dynamics.rs` | `MaterialBody::steel` | 10.1 |  |
-| `src/dynamics.rs` | `MaterialBody::aluminum` | 10.1 |  |
-| `src/dynamics.rs` | `MaterialBody::is_yielded` | 10.1 |  |
-| `src/dynamics.rs` | `MaterialBody::is_failed` | 10.1 |  |
-| `src/dynamics.rs` | `ThermalBody` | 10.1 |  |
-| `src/dynamics.rs` | `ThermalBody::json` | 10.1 |  |
-| `src/dynamics.rs` | `ThermalPhase` | 10.1 |  |
-| `src/dynamics.rs` | `ThermalPhase::json` | 10.1 |  |
-| `src/dynamics.rs` | `ThermalBody::new` | 10.1 |  |
-| `src/dynamics.rs` | `ThermalBody::with_phase` | 10.1 |  |
-| `src/dynamics.rs` | `ThermalBody::apply_heat` | 10.1 |  |
-| `src/dynamics.rs` | `AeroSurface` | 10.1 |  |
-| `src/dynamics.rs` | `AeroSurface::json` | 10.1 |  |
-| `src/dynamics.rs` | `AeroSurface::new` | 10.1 |  |
-| `src/dynamics.rs` | `AeroSurface::with_oswald` | 10.1 |  |
-| `src/dynamics.rs` | `AeroSurface::with_aoa` | 10.1 |  |
+| `src/dynamics.rs` | `EmField` | 10.1 | `src/dynamics.cyr:15` |
+| `src/dynamics.rs` | `EmField::json` | 10.1 | `src/dynamics.cyr:15` |
+| `src/dynamics.rs` | `EmField::new` | 10.1 | `src/dynamics.cyr:38` |
+| `src/dynamics.rs` | `EmField::electric_only` | 10.1 | `src/dynamics.cyr:38` |
+| `src/dynamics.rs` | `EmField::magnetic_only` | 10.1 | `src/dynamics.cyr:44` |
+| `src/dynamics.rs` | `EmField::default` | 10.1 | `src/dynamics.cyr:23` |
+| `src/dynamics.rs` | `MaterialBody` | 10.1 | `src/dynamics.cyr:66` |
+| `src/dynamics.rs` | `MaterialBody::json` | 10.1 | `src/dynamics.cyr:53` |
+| `src/dynamics.rs` | `MaterialBody::new` | 10.1 | `src/dynamics.cyr:82` |
+| `src/dynamics.rs` | `MaterialBody::steel` | 10.1 | `src/dynamics.cyr:96` |
+| `src/dynamics.rs` | `MaterialBody::aluminum` | 10.1 | `src/dynamics.cyr:101` |
+| `src/dynamics.rs` | `MaterialBody::is_yielded` | 10.1 | `src/dynamics.cyr:106` |
+| `src/dynamics.rs` | `MaterialBody::is_failed` | 10.1 | `src/dynamics.cyr:110` |
+| `src/dynamics.rs` | `ThermalBody` | 10.1 | `src/dynamics.cyr:139` |
+| `src/dynamics.rs` | `ThermalBody::json` | 10.1 | `src/dynamics.cyr:122` |
+| `src/dynamics.rs` | `ThermalPhase` | 10.1 | `src/dynamics.cyr:117` |
+| `src/dynamics.rs` | `ThermalPhase::json` | 10.1 | `src/dynamics.cyr:117` |
+| `src/dynamics.rs` | `ThermalBody::new` | 10.1 | `src/dynamics.cyr:162` |
+| `src/dynamics.rs` | `ThermalBody::with_phase` | 10.1 | `src/dynamics.cyr:176` |
+| `src/dynamics.rs` | `ThermalBody::apply_heat` | 10.1 | `src/dynamics.cyr:342` |
+| `src/dynamics.rs` | `AeroSurface` | 10.1 | `src/dynamics.cyr:383` |
+| `src/dynamics.rs` | `AeroSurface::json` | 10.1 | `src/dynamics.cyr:371` |
+| `src/dynamics.rs` | `AeroSurface::new` | 10.1 | `src/dynamics.cyr:394` |
+| `src/dynamics.rs` | `AeroSurface::with_oswald` | 10.1 | `src/dynamics.cyr:406` |
+| `src/dynamics.rs` | `AeroSurface::with_aoa` | 10.1 | `src/dynamics.cyr:412` |
 | `src/fluids.rs` | `FluidEmitter` | 6.3 | `src/fluids.cyr:33` |
 | `src/fluids.rs` | `FluidEmitter::json` | 6.3 | `src/fluids.cyr:20` |
 | `src/fluids.rs` | `FluidEmitter::new` | 6.3 | `src/fluids.cyr:94` |
@@ -1380,23 +1380,23 @@
 | `src/physics.rs` | `PhysicsEngine` | 6.1 | `src/physics.cyr:52` |
 | `src/physics.rs` | `PhysicsEngine::new` | 6.1 | `src/physics.cyr:89` |
 | `src/physics.rs` | `PhysicsEngine::with_config` | 6.1 | `src/physics.cyr:89` |
-| `src/physics.rs` | `PhysicsEngine::register` | 6.1 | `src/physics.cyr:336` |
-| `src/physics.rs` | `PhysicsEngine::unregister` | 6.1 | `src/physics.cyr:275` |
-| `src/physics.rs` | `PhysicsEngine::entity_count` | 6.1 | `src/physics.cyr:159` |
-| `src/physics.rs` | `PhysicsEngine::apply_force` | 6.1 | `src/physics.cyr:401` |
-| `src/physics.rs` | `PhysicsEngine::apply_impulse` | 6.1 | `src/physics.cyr:411` |
-| `src/physics.rs` | `PhysicsEngine::body_handle` | 6.1 | `src/physics.cyr:164` |
-| `src/physics.rs` | `PhysicsEngine::entity_for_body` | 6.1 | `src/physics.cyr:173` |
-| `src/physics.rs` | `PhysicsEngine::raycast` | 6.1 | `src/physics.cyr:421` |
-| `src/physics.rs` | `PhysicsEngine::spawn_particle` | 6.1 | `src/physics.cyr:436` |
-| `src/physics.rs` | `PhysicsEngine::collision_events` | 6.1 | `src/physics.cyr:449` |
+| `src/physics.rs` | `PhysicsEngine::register` | 6.1 | `src/physics.cyr:338` |
+| `src/physics.rs` | `PhysicsEngine::unregister` | 6.1 | `src/physics.cyr:277` |
+| `src/physics.rs` | `PhysicsEngine::entity_count` | 6.1 | `src/physics.cyr:161` |
+| `src/physics.rs` | `PhysicsEngine::apply_force` | 6.1 | `src/physics.cyr:403` |
+| `src/physics.rs` | `PhysicsEngine::apply_impulse` | 6.1 | `src/physics.cyr:413` |
+| `src/physics.rs` | `PhysicsEngine::body_handle` | 6.1 | `src/physics.cyr:166` |
+| `src/physics.rs` | `PhysicsEngine::entity_for_body` | 6.1 | `src/physics.cyr:175` |
+| `src/physics.rs` | `PhysicsEngine::raycast` | 6.1 | `src/physics.cyr:423` |
+| `src/physics.rs` | `PhysicsEngine::spawn_particle` | 6.1 | `src/physics.cyr:438` |
+| `src/physics.rs` | `PhysicsEngine::collision_events` | 6.1 | `src/physics.cyr:451` |
 | `src/physics.rs` | `PhysicsEngine::default` | 6.1 | `src/physics.cyr:89` |
 | `src/physics.rs` | `PhysicsCollisionEvent` | 6.1 | `src/physics.cyr:22` |
 | `src/physics.rs` | `DebugShape` | 6.1 | `src/physics_shapes.cyr:6` |
 | `src/physics.rs` | `DebugShapeKind` | 6.1 | `src/physics_shapes.cyr:6` |
 | `src/physics.rs` | `PhysicsEngine::debug_shapes` | 6.1 | `src/physics_shapes.cyr:34` |
 | `src/physics.rs` | `RaycastHit` | 6.1 | `src/physics.cyr:29` |
-| `src/physics.rs` | `physics_step` | 6.1 | `src/physics.cyr:550` |
+| `src/physics.rs` | `physics_step` | 6.1 | `src/physics.cyr:587` |
 | `src/pool.rs` | `Pool` | 3.1 | `src/pool.cyr:17` |
 | `src/pool.rs` | `Pool::new` | 3.1 | `src/pool.cyr:40` |
 | `src/pool.rs` | `Pool::with_capacity` | 3.1 | `src/pool.cyr:135` |
@@ -1753,16 +1753,16 @@
 | `benches/biology.rs` | `biology/plant/seed` | 11.1 |  |
 | `benches/biology.rs` | `biology/plant/mature` | 11.1 |  |
 | `benches/biology.rs` | `biology/plant/total_mass` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/em_field/create` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/em_field/create_electric_only` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/em_field/insert_component` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/material/create_steel` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/material/create_aluminum` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/material/is_yielded` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/thermal/create` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/thermal/apply_heat` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/thermal/with_phase` | 11.1 |  |
-| `benches/dynamics.rs` | `dynamics/aero/create` | 11.1 |  |
+| `benches/dynamics.rs` | `dynamics/em_field/create` | 11.1 | `tests/dynamics/dynamics.bcyr:8` |
+| `benches/dynamics.rs` | `dynamics/em_field/create_electric_only` | 11.1 | `tests/dynamics/dynamics.bcyr:15` |
+| `benches/dynamics.rs` | `dynamics/em_field/insert_component` | 11.1 | `tests/dynamics/dynamics.bcyr:21` |
+| `benches/dynamics.rs` | `dynamics/material/create_steel` | 11.1 | `tests/dynamics/dynamics.bcyr:29` |
+| `benches/dynamics.rs` | `dynamics/material/create_aluminum` | 11.1 | `tests/dynamics/dynamics.bcyr:34` |
+| `benches/dynamics.rs` | `dynamics/material/is_yielded` | 11.1 | `tests/dynamics/dynamics.bcyr:39` |
+| `benches/dynamics.rs` | `dynamics/thermal/create` | 11.1 | `tests/dynamics/dynamics.bcyr:44` |
+| `benches/dynamics.rs` | `dynamics/thermal/apply_heat` | 11.1 | `tests/dynamics/dynamics.bcyr:49` |
+| `benches/dynamics.rs` | `dynamics/thermal/with_phase` | 11.1 | `tests/dynamics/dynamics.bcyr:51` |
+| `benches/dynamics.rs` | `dynamics/aero/create` | 11.1 | `tests/dynamics/dynamics.bcyr:57` |
 | `benches/engine.rs` | `world/spawn_entity` | 11.1 | `tests/world.bcyr:2` |
 | `benches/engine.rs` | `world/spawn_despawn` | 11.1 | `tests/world.bcyr:2` |
 | `benches/engine.rs` | `world/insert_component` | 11.1 | `tests/world.bcyr:2` |

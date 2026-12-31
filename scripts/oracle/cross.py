@@ -27,6 +27,41 @@ def d(*a):
     return [F64.text(str(x)) for x in a]
 
 
+WATER = d(2100, 4186, 2080), d(273.15, 334000, 373.15, 2260000)
+
+
+def plain(t, c, m):
+    """Something that neither melts nor boils."""
+    return d(t, c, c, c, m, 0, 0, 0, 0) + [0]
+
+
+def thing(n, water=True):
+    """Something that is given heat n times: water, or what melts and boils elsewhere, or only one of them or neither. Its numbers are such
+    that it is what it can be at its temperature, and that what it is given takes it through some of that."""
+    m = near(Q(1, 10), 50, 1, F64)
+    if water and random.random() < 0.4:
+        c, points = WATER
+        low, high, kind = 200, 450, 3
+    else:
+        c = near(100, 5000, 1, F64) * 3
+        points = near(300, 1000) + near(10**4, 10**6) + near(1100, 3000) + near(10**5, 10**7)
+        points = [F64.nearest(F32.value(b)) for b in points]
+        kind = random.choice((3, 3, 1, 0))
+        if kind < 3: points[2:] = d(0, 0)
+        if kind < 1: points[:2] = d(0, 0)
+        low, high = 100, 4000
+    t = near(low, high, 1, F64)
+    v, (melts, _, boils, _) = F64.value(t[0]), [F64.value(b) for b in points]
+    phase = random.randrange(3) if not kind else (v > melts) + (kind == 3 and v > boils)
+    much = F64.value(m[0]) * random.choice((10**4, 10**6, 5 * 10**6))
+    return t + c + m + points + [phase] + near(-much, much, n, F64)
+
+
+def time():
+    """Some seconds: a frame, a while or a day."""
+    return random.choice((near(0, Q(1, 10), 1, F64), near(0, 1000, 1, F64), near(0, 90000, 1, F64)))
+
+
 # ── cases ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def near(low, high, n=1, form=F32):
@@ -487,6 +522,17 @@ CASES = {
     "fluid.emit": lambda: random.choice((f(1), f(3), f(100), near(0, 5000))) + [random.choice((1, 20, 1000))] + frames(),
     "fluid.buoyancy": lambda: near(0, 10) + near(1, 2000, 1, F64) + near(-20, 20, 3, F64) + near(-1, 2) if random.random() < 0.7 else wild(1) + wild(4, F64) + near(0, 1),
     "thermal.apply_heat": lambda: near(200, 400, 1, F64) + near(100, 5000, 1, F64) + near(Q(1, 10), 50, 1, F64) + near(-90000, 90000, random.randrange(1, 60), F64),
+    "heat.given": lambda: thing(random.randrange(1, 12)),
+    "heat.air": lambda: thing(0) + near(1, 3000, 1, F64) + time() + near(Q(1, 100), 20, 1, F64) + random.choice((near(0, 1000, 1, F64), d(0), d(10))) + random.choice((near(0, 1, 1, F64), d(0), d(1))),
+    "heat.touch": lambda: time() + [x for _ in range(2) for x in thing(0, False) + near(Q(1, 100), 20, 1, F64) + near(Q(1, 100), 2000, 1, F64)],
+    "heat.cube": lambda: near(Q(1, 1000), 10**5, 1, F64) + near(1, 20000, 1, F64),
+    "heat.kelvin": lambda: random.choice((near(-300, 3000), near(-274, -272), wild())),
+    "heat.celsius": lambda: random.choice((near(0, 3000, 1, F64), near(273, 274, 1, F64), wild(1, F64))),
+    "wear.blow": lambda: near(10**6, 10**12, 1, F64) + near(0, Q(1, 2), 1, F64) + near(Q(1, 1000), 1, 1, F64) + near(Q(1, 100), 2, 1, F64) + random.choice((near(Q(1, 1000), 1000, 1, F64), d(0))) + random.choice((near(10**6, 10**12, 1, F64), d(0))) + near(0, Q(1, 2), 1, F64) + near(Q(1, 100), 100, 1, F64) + near(Q(1, 1000), 1000, 1, F64) + near(-100, 100, 1, F64),
+    "wear.damage": lambda: (lambda s, n: [F64.nearest(s), n] + near(-s * Q(6, 5), s * Q(6, 5), random.randrange(1, 40), F64))(random.randrange(10**6, 10**9), random.randrange(1, 13)),
+    "wings.force": lambda: near(Q(1, 10), 100, 1, F64) + near(0, Q(1, 10), 1, F64) + random.choice((near(1, 20, 1, F64), d(0), near(40, 60, 1, F64))) + random.choice((near(Q(1, 2), 1, 1, F64), d(0))) + random.choice((near(Q(1, 10), Q(2, 5), 1, F64), d(0), near(1, 2, 1, F64))) + near(Q(1, 10), 2, 1, F64) + random.choice((near(-100, 100, 2, F64), near(5, 100, 1, F64) + near(-10, 10, 1, F64))),
+    "wings.radians": lambda: random.choice((near(-90, 90, 1, F64), wild(1, F64, 60))),
+    "wings.degrees": lambda: random.choice((near(-4, 4, 1, F64), wild(1, F64, 60))),
     "plant.mature": lambda: random.choice((near(0, 30, 1, F64), wild(1, F64))),
     "plant.total_mass": lambda: random.choice((near(0, 30, 3, F64), wild(3, F64))),
     "physics.debug_shape": lambda: near(-50, 50, 3, F64) + near(-9, 9, 1, F64) + near(-3, 3, 3, F64),
@@ -588,6 +634,24 @@ EDGES = [
     ("profiler.slow", d("4.000001") + [4000000, 4000001, 4000002]), ("profiler.slow", d("9223372036854.7") + [2**63 - 1024, 2**63 - 1]), ("profiler.slow", d("9300000000000") + [2**63 - 1]),
     ("profiler.overlay", [0]), ("profiler.overlay", [0, 0, 1]), ("profiler.overlay", [400000000]), ("profiler.overlay", [2000000000]), ("profiler.overlay", [5000]), ("profiler.overlay", [4999]), ("profiler.overlay", [2**61, 2**61, 2**61 - 1]),
     ("fluid.emit", f(1) + [9] + f(0.5, 0.5)), ("fluid.emit", f(4) + [2] + f(1, 0.5, 0.25)), ("fluid.emit", f(-3) + [2] + f(1)),
+    ("heat.given", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(80)), ("heat.given", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(80, 20)), ("heat.given", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(80, 10, -10)),
+    ("heat.given", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(80, 10, -11)), ("heat.given", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(288)), ("heat.given", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(289, -29, -160)),
+    ("heat.given", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(290, -500, 0)), ("heat.given", d(20, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(0)), ("heat.given", d(20, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d("1e-300")),
+    ("heat.given", d(20, 2, 2, 2, 4, 20, 0, 40, 0) + [0] + d(170, -300)), ("heat.given", d(20, 2, 2, 2, 4, 0, 0, 0, 0) + [2] + d(170, -300)), ("heat.given", d(20, 2, 2, 2, 4, 0, 0, 0, 0) + [1] + d(-300, 80)),
+    *(("heat.air", [*plain(a[0], a[3], a[4]), *d(*a[1:3]), *d(*a[5:])]) for a in ((300, 300, 1, 500, 2, 1, 10, 0.9), (300, 0, 1, 500, 2, 1, 10, 0.9), (300, 0, 100000, 500, 2, 1, 10, 0.9), (0, 300, 1, 500, 2, 1, 10, 1), (300, 200, 5, 500, 2, 1, 0, 0),
+        (300, 200, "1e-300", 500, 2, 1, 10, 1), (3, 2.7, 1000000, 500, 2, 1, 10, 1), (6000, 2.7, 1000, 500, 2, 1, 10, 1))),
+    ("heat.air", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(20, 1000, 1, 10, 0)), ("heat.air", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(20, 100000, 1, 10, 0)), ("heat.air", d(20, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(21, 2, 1, 10, 0)),
+    ("heat.air", d(20, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(21, 2.1, 1, 10, 0)), ("heat.air", d(10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(60, 1000, 1, 10, 0)), ("heat.air", d(90, 2, 2, 2, 4, 20, 5, 40, 7) + [2] + d(1, 1000, 1, 10, 0)),
+    ("heat.air", d(30, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(30, 1, 1, 10, 0)), ("heat.air", d(30, 2, 2, 2, 4, 20, 5, 40, 7) + [2] + d(35, 1, 1, 10, 0)),
+    *(("heat.touch", d(a[0]) + plain(*a[1:4]) + d(*a[4:6]) + plain(*a[6:9]) + d(*a[9:])) for a in ((1, 300, 500, 2, 1, 50, 300, 500, 2, 1, 50), (1000000, 1000, 500, 2, 1, 50, 0, 500, 2, 1, 50), ("1e-9", 1000, 500, 2, 1, 50, 10, 500, 20000, 4, 0.02))),
+    ("heat.touch", d(1, 20, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(1, 50, 20, 2, 2, 2, 4, 20, 5, 40, 7) + [1] + d(1, 50)), ("heat.touch", d(100, 10, 2, 2, 2, 4, 20, 5, 40, 7) + [0] + d(1, 50, 60, 2, 2, 2, 4, 20, 5, 40, 7) + [2] + d(1, 50)),
+    ("heat.cube", d(1000, 1000)), ("heat.cube", d(8, 1)), ("heat.cube", d(0.1, 1000)), ("heat.kelvin", f(0)), ("heat.kelvin", f("-273.15")), ("heat.kelvin", f(20)), ("heat.celsius", d(273.15)), ("heat.celsius", d(0)), ("heat.celsius", d("273.1500000000001")),
+    ("wear.blow", d("7e10", 0.2, 0.05, 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("3.3e10", 0.2, 1, 50, 0, "7e10", 0.2, 0.05, 1.3, 7)), ("wear.blow", d("7e10", 0.2, 0.003, 1, 0, 0, 0, 0.05, 1.3, -7)),
+    ("wear.blow", d("7e10", 0.2, "1e9", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, "3.4e8", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, "1e-9", 0.05, 1.3, "3.3e10", 0.2, 50, 0, 7)), ("wear.blow", d("7e10", 0.2, 0.05, 0.05, 1.3, "3.3e10", 0.2, 50, 0, "1e-60")),
+    ("wear.damage", d("4e8") + [10] + d("4e8")), ("wear.damage", d("4e8") + [10] + d("2e8", "-2e8", "4e7", "3.9e7")), ("wear.damage", d("4e8") + [0] + d("2e8")), ("wear.damage", d("4e8") + [10] + d("2.4e8") * 7),
+    ("wings.force", d(2, 0.02, 6, 0.85, "0.2617993877991494", 1.225, 12, 0)), ("wings.force", d(2, 0.02, 6, 0.85, "0.2617993877991494", 1.225, 12, -1)), ("wings.force", d(2, 0.02, 6, 0.85, "0.2617993877991494", 1.225, 0, -5)),
+    ("wings.force", d(2, 0.02, 6, 0.85, "0.2617993877991494", 1.225, -12, -1)), ("wings.force", d(2, 0.02, 0, 0, 0, 1.225, 3, 4)), ("wings.force", d(2, 0, 50, 1, 0.2, 1, 3, -4)), ("wings.force", d(2, 0, 51, 1, 0.2, 1, 3, -4)), ("wings.force", d(2, 0.02, 6, 0.85, 1.5, 1, 1, -9)),
+    ("wings.radians", d(15)), ("wings.radians", d(0)), ("wings.radians", d(-180)), ("wings.degrees", d("0.2617993877991494")), ("wings.degrees", d(0)), ("wings.degrees", d("3.141592653589793")),
     ("thermal.apply_heat", d(10, 2, 4, -80, 8)), ("thermal.apply_heat", d(10, 2, 4, -88, 8)),
 ]
 

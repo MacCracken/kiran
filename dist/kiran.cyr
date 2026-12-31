@@ -709,6 +709,25 @@ fn _kiran_wide_of_products(r: *KiranWide, s: *KiranSumProducts): i64 {
     return _kiran_wide_keep(r, x[0], x[1], x[2], x[0]);
 }
 
+# r = a / b, for a constant that no f64 is: 1.11 is 111 over 100.
+fn _kiran_wide_over(r: *KiranWide, a: f64, b: f64): i64 {
+    var by: KiranWide;
+    _kiran_wide_set(r, a);
+    _kiran_wide_set(&by, b);
+    return _kiran_wide_div(r, r, &by);
+}
+# r = a to the power of n, a whole number from 0 on.
+fn _kiran_wide_whole_power(r: *KiranWide, a: *KiranWide, n): i64 {
+    var square: KiranWide = *a;
+    _kiran_wide_set(r, 1.0);
+    while (n > 0) {
+        if ((n & 1) == 1) { _kiran_wide_mul(r, r, &square); }
+        n = n >> 1;
+        if (n > 0) { _kiran_wide_mul(&square, &square, &square); }
+    }
+    return 0;
+}
+
 # ── functions ────────────────────
 # ganita works them out in the same three f64s for the few numbers where two don't tell how to round.
 
@@ -797,6 +816,40 @@ fn _kiran_wide_f32(a: *KiranWide): f32 {
     var low: f64 = _gcr_ro_sum(a.m, a.l);
     var odd: f64 = _gcr_ro_sum(a.h, low);
     return f32_from(odd);
+}
+
+# ── numbers that go on for long ────────────────────
+
+# A number of a component that kiran changes in every step, and the game may write: the component has the f64 nearest
+# to it, `level` the number itself, and `seen` what it was rounded to last. So a million steps have no more error than
+# one.
+struct KiranKept { level: KiranWide; seen: f64; }
+
+# The number itself, when the component says `now`: what the game has written since counts.
+fn _kiran_kept_look(k: *KiranKept, now: f64): *KiranWide {
+    var level: *KiranWide = _kiran_kept_level(k);
+    if (now == k.seen) { return level; }
+    _kiran_wide_set(level, now);
+    k.seen = now;
+    return level;
+}
+# See KiranKept.
+#inline
+fn _kiran_kept_level(k: *KiranKept): *KiranWide { return k; }
+# What the component says, once the number has changed.
+fn _kiran_kept_say(k: *KiranKept): f64 {
+    k.seen = _kiran_wide_f64(_kiran_kept_level(k));
+    return k.seen;
+}
+# What is left of 1 after it has decayed for x, and what is gone, as for _kiran_wide_decay, for an x that is no f64.
+fn _kiran_wide_decay_of(left: *KiranWide, gone: *KiranWide, x: *KiranWide): i64 {
+    _kiran_wide_decay(left, gone, x.h);
+    # e^-(h + d) = e^-h (1 - d), as d² is below 2^-106 of x².
+    var d: KiranWide;
+    _kiran_wide_sum_of(&d, x.m, x.l);
+    _kiran_wide_mul(&d, &d, left);
+    _kiran_wide_sub(left, left, &d);
+    return _kiran_wide_add(gone, gone, &d);
 }
 
 # --- exact.cyr ---
@@ -1715,8 +1768,8 @@ fn _kiran_put_numbers(w: *KiranWriter, key: cstring, n, wide: *f64, narrow: *f32
 
 # words.cyr — what a scene can say of an entity for bundles that a game may not have: a room, a wall, a door, weather,
 # machines, voices, films, what is seen: a model, a picture, a light, a camera, how its picture looks, and filters;
-# whether other machines see it; and its script. Each is a table with a few texts and numbers, but for the filters,
-# which are a list, and `shared`, which is true or false.
+# whether other machines see it; its script; how hot it is, whether it can break, and its wing. Each is a table with a
+# few texts and numbers, but for the filters, which are a list, and `shared`, which is true or false.
 #
 #     room = { size = [20, 6, 12], of = "tile", floor = "carpet" }
 #     model = { source = "models/guard.glb" }
@@ -1754,12 +1807,16 @@ enum KiranScenePart {
     KIRAN_SCENE_SHARED = 15;
     # Its `script`.
     KIRAN_SCENE_SCRIPT = 16;
+    # Its `heat`, what it `breaks` like, and its `wing`.
+    KIRAN_SCENE_HEAT = 17;
+    KIRAN_SCENE_BREAKS = 18;
+    KIRAN_SCENE_WING = 19;
 }
 
-const _KIRAN_SCENE_PARTS = 17;
+const _KIRAN_SCENE_PARTS = 20;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 15;
+const _KIRAN_SCENE_WORDS = 18;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -1793,6 +1850,9 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_FILTERS => { return "filters"; }
         KIRAN_SCENE_SHARED => { return "shared"; }
         KIRAN_SCENE_SCRIPT => { return "script"; }
+        KIRAN_SCENE_HEAT => { return "heat"; }
+        KIRAN_SCENE_BREAKS => { return "breaks"; }
+        KIRAN_SCENE_WING => { return "wing"; }
         _ => { }
     }
     return "machine";
@@ -1822,6 +1882,9 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_FILTERS => { return ""; }
         KIRAN_SCENE_SHARED => { return ""; }
         KIRAN_SCENE_SCRIPT => { return "source! state enabled=1?"; }
+        KIRAN_SCENE_HEAT => { return "of! mass=1!> temperature=1 area=1> exchange=1+ emissivity=1+ share=1+"; }
+        KIRAN_SCENE_BREAKS => { return "of! strength=1> damage=1+"; }
+        KIRAN_SCENE_WING => { return "area=1!> angle=1 ratio=1> drag=1+ stall=1>"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -1953,6 +2016,11 @@ const _KIRAN_VOICE_SPECIES = "wolf, dog, cat, lion, songbird, crow, raptor, snak
 const _KIRAN_MODEL_SHAPES = "box, ball, cylinder, plane";
 const _KIRAN_LIGHT_OF = "lamp, sun, spot";
 
+# What can be hot, in the order of ushma's materials, and what can break, in that of dravya's.
+const _KIRAN_HEAT_OF = "copper, aluminum, iron, steel, glass, water, air, wood, concrete, diamond";
+const _KIRAN_BREAKS_OF = "steel, aluminum, copper, titanium, glass, rubber, concrete, wood, carbon fiber, "
+    + "stainless steel, cast iron, brass, plastic";
+
 # The words that the text number i of a part has to be one of. `kind` is which its first text is, where there is a
 # `kind`, or -1. "" when there is nothing that it can be of, and 0 when it can be anything.
 #must_use
@@ -1981,6 +2049,8 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_LIGHT => { return _KIRAN_LIGHT_OF; }
         KIRAN_SCENE_FILM => { return _kiran_word_any(); }
         KIRAN_SCENE_SCRIPT => { return _kiran_word_any(); }
+        KIRAN_SCENE_HEAT => { return _KIRAN_HEAT_OF; }
+        KIRAN_SCENE_BREAKS => { return _KIRAN_BREAKS_OF; }
         _ => { }
     }
     return "";
@@ -2480,7 +2550,7 @@ struct KiranPhysicsDef {
 }
 
 # An entity or a prefab of a scene. A prefab has no parent, prefab, sound or physics, and of the words only those for
-# what is seen, and for whom, and for a script: from KIRAN_SCENE_MODEL on.
+# what is seen, and for whom, for a script, for heat, wear and wings: from KIRAN_SCENE_MODEL on.
 #
 # `id` is what others call it by; an entity from a TOML file may have none (0). `prefab` and `text` may be 0. `tags`
 # is a vec of Strs. `material`, `sound` and `physics` are 0 when the file has none, and so are the `words`: a

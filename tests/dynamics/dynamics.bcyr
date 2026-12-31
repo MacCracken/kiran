@@ -1,0 +1,112 @@
+# dynamics.bcyr — what it costs to make a field, a material, something warm and a wing, and to give heat.
+
+var world: *KiranWorld = 0;
+var who = 0;
+var yielded = 0;
+var pan: *KiranThermalBody = 0;
+
+# rust benches/dynamics.rs: dynamics/em_field/create
+fn field(): i64 {
+    var f: KiranEmField;
+    kiran_em_field_init(&f);
+    kiran_em_field_electric(&f, 1.0, 0.0, 0.0);
+    return kiran_em_field_magnetic(&f, 0.0, 0.0, 1.0);
+}
+# rust benches/dynamics.rs: dynamics/em_field/create_electric_only
+fn electric(): i64 {
+    var f: KiranEmField;
+    kiran_em_field_init(&f);
+    return kiran_em_field_electric(&f, 5.0, 0.0, 0.0);
+}
+# rust benches/dynamics.rs: dynamics/em_field/insert_component
+fn give(): i64 {
+    var f: KiranEmField;
+    kiran_em_field_init(&f);
+    kiran_em_field_electric(&f, 5.0, 0.0, 0.0);
+    var t, v = kiran_set(world, who, &f, 0);
+    return v;
+}
+# rust benches/dynamics.rs: dynamics/material/create_steel
+fn steel(): i64 {
+    var m: KiranMaterialBody;
+    return kiran_material_steel(&m);
+}
+# rust benches/dynamics.rs: dynamics/material/create_aluminum
+fn aluminum(): i64 {
+    var m: KiranMaterialBody;
+    return kiran_material_aluminum(&m);
+}
+# rust benches/dynamics.rs: dynamics/material/is_yielded
+fn bends(): i64 {
+    yielded = yielded + kiran_material_is_yielded(kiran_get<KiranMaterialBody>(world, who), 300000000.0);
+    return yielded;
+}
+# rust benches/dynamics.rs: dynamics/thermal/create
+fn warm(): i64 {
+    var b: KiranThermalBody;
+    return kiran_thermal_init(&b, 293.0, 50.0, 500.0, 1.0);
+}
+# rust benches/dynamics.rs: dynamics/thermal/apply_heat
+fn heat(): i64 { return kiran_thermal_heat(pan, 100.0); }
+# rust benches/dynamics.rs: dynamics/thermal/with_phase
+fn liquid(): i64 {
+    var b: KiranThermalBody;
+    kiran_thermal_init(&b, 373.0, 0.6, 4186.0, 1.0);
+    return kiran_thermal_phase(&b, KIRAN_LIQUID);
+}
+# rust benches/dynamics.rs: dynamics/aero/create
+fn wing(): i64 {
+    var s: KiranAeroSurface;
+    kiran_aero_init(&s, 16.0, 0.02, 8.0);
+    return kiran_aero_oswald(&s, 0.9);
+}
+
+# Measures them.
+fn main(): i64 {
+    alloc_init();
+    var t, w = kiran_world_new(0);
+    world = _kiran_as<KiranWorld>(w);
+    t, who = kiran_spawn(world, 0);
+    var m: KiranMaterialBody;
+    var b: KiranThermalBody;
+    kiran_material_steel(&m);
+    kiran_thermal_init(&b, 293.0, 50.0, 500.0, 1.0);
+    var v = 0;
+    t, v = kiran_set(world, who, &m, 0);
+    t, v = kiran_set(world, who, &b, 0);
+    pan = kiran_get<KiranThermalBody>(world, who);
+    var one = bench_new("a field");
+    bench_run_batch(one, &field, 1000, 200);
+    bench_report(one);
+    one = bench_new("a field, only electric");
+    bench_run_batch(one, &electric, 1000, 200);
+    bench_report(one);
+    one = bench_new("a field for an entity");
+    bench_run_batch(one, &give, 1000, 200);
+    bench_report(one);
+    one = bench_new("steel");
+    bench_run_batch(one, &steel, 1000, 200);
+    bench_report(one);
+    one = bench_new("aluminum");
+    bench_run_batch(one, &aluminum, 1000, 200);
+    bench_report(one);
+    one = bench_new("whether it bends");
+    bench_run_batch(one, &bends, 1000, 200);
+    bench_report(one);
+    one = bench_new("something warm");
+    bench_run_batch(one, &warm, 1000, 200);
+    bench_report(one);
+    one = bench_new("heat that is given");
+    bench_run_batch(one, &heat, 1000, 200);
+    bench_report(one);
+    one = bench_new("something liquid");
+    bench_run_batch(one, &liquid, 1000, 200);
+    bench_report(one);
+    one = bench_new("a wing");
+    bench_run_batch(one, &wing, 1000, 200);
+    bench_report(one);
+    return yielded == 0;
+}
+
+var r = main();
+sys_exit_group(r);

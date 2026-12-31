@@ -100,6 +100,25 @@ fn _kiran_wide_of_products(r: *KiranWide, s: *KiranSumProducts): i64 {
     return _kiran_wide_keep(r, x[0], x[1], x[2], x[0]);
 }
 
+# r = a / b, for a constant that no f64 is: 1.11 is 111 over 100.
+fn _kiran_wide_over(r: *KiranWide, a: f64, b: f64): i64 {
+    var by: KiranWide;
+    _kiran_wide_set(r, a);
+    _kiran_wide_set(&by, b);
+    return _kiran_wide_div(r, r, &by);
+}
+# r = a to the power of n, a whole number from 0 on.
+fn _kiran_wide_whole_power(r: *KiranWide, a: *KiranWide, n): i64 {
+    var square: KiranWide = *a;
+    _kiran_wide_set(r, 1.0);
+    while (n > 0) {
+        if ((n & 1) == 1) { _kiran_wide_mul(r, r, &square); }
+        n = n >> 1;
+        if (n > 0) { _kiran_wide_mul(&square, &square, &square); }
+    }
+    return 0;
+}
+
 # ── functions ────────────────────
 # ganita works them out in the same three f64s for the few numbers where two don't tell how to round.
 
@@ -188,4 +207,38 @@ fn _kiran_wide_f32(a: *KiranWide): f32 {
     var low: f64 = _gcr_ro_sum(a.m, a.l);
     var odd: f64 = _gcr_ro_sum(a.h, low);
     return f32_from(odd);
+}
+
+# ── numbers that go on for long ────────────────────
+
+# A number of a component that kiran changes in every step, and the game may write: the component has the f64 nearest
+# to it, `level` the number itself, and `seen` what it was rounded to last. So a million steps have no more error than
+# one.
+struct KiranKept { level: KiranWide; seen: f64; }
+
+# The number itself, when the component says `now`: what the game has written since counts.
+fn _kiran_kept_look(k: *KiranKept, now: f64): *KiranWide {
+    var level: *KiranWide = _kiran_kept_level(k);
+    if (now == k.seen) { return level; }
+    _kiran_wide_set(level, now);
+    k.seen = now;
+    return level;
+}
+# See KiranKept.
+#inline
+fn _kiran_kept_level(k: *KiranKept): *KiranWide { return k; }
+# What the component says, once the number has changed.
+fn _kiran_kept_say(k: *KiranKept): f64 {
+    k.seen = _kiran_wide_f64(_kiran_kept_level(k));
+    return k.seen;
+}
+# What is left of 1 after it has decayed for x, and what is gone, as for _kiran_wide_decay, for an x that is no f64.
+fn _kiran_wide_decay_of(left: *KiranWide, gone: *KiranWide, x: *KiranWide): i64 {
+    _kiran_wide_decay(left, gone, x.h);
+    # e^-(h + d) = e^-h (1 - d), as d² is below 2^-106 of x².
+    var d: KiranWide;
+    _kiran_wide_sum_of(&d, x.m, x.l);
+    _kiran_wide_mul(&d, &d, left);
+    _kiran_wide_sub(left, left, &d);
+    return _kiran_wide_add(gone, gone, &d);
 }

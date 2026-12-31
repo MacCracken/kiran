@@ -1,0 +1,118 @@
+# pans.tcyr — bodies that touch give each other heat: an egg in a pan on a stove, until it is taken away.
+
+include "tests/levels.cyr"
+
+# Takes the memory away once the bodies have moved, while `short` is 1.
+var short = 0;
+# See above.
+fn shortens(w: *KiranWorld, why: *KiranError): i64 {
+    if (short == 1) { fl_fail_after(0); }
+    return 0;
+}
+# A world with bodies that warm each other.
+fn starts(w: *KiranWorld): i64 {
+    var t, v = kiran_physics_start(w, _kiran_as<ImWorldConfig>(0), err);
+    t, v = kiran_physics_along(w, 0, &shortens, err);
+    t, v = kiran_heat_start(w, 293.15, err);
+    t, v = kiran_heat_by_bodies(w, err);
+    return t == Ok;
+}
+# What entity i at the top is.
+fn body(i): *KiranThermalBody { return kiran_get<KiranThermalBody>(world, root(i)); }
+# Goes on for so many seconds, in steps of a 60th.
+fn runs(seconds): i64 {
+    var right = 1;
+    for (var i = 0; i < 60 * seconds; i += 1) {
+        var t, v = kiran_physics_step(world, err);
+        right = right & (t == Ok);
+        t, v = kiran_heat_run(world, 1.0 / 60.0, err);
+        right = right & (t == Ok);
+    }
+    return right;
+}
+
+# An egg in a pan.
+fn test_pans() {
+    test_group("bodies that touch");
+    assert(spawn("[[entities]]\nname = \"Pan\"\nheat = { of = \"iron\", mass = 2, temperature = 200 }\n"
+        + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [1, 0.5, 1] } }\n"
+        + "[[entities]]\nname = \"Egg\"\nposition = [0, 0.8, 0]\nheat = { of = \"water\", mass = 0.05 }\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n"
+        + "[[entities]]\nname = \"Other\"\nposition = [9, 0.8, 0]\nheat = { of = \"water\", mass = 0.05 }\n"
+        + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 0.25 } }\n") == 1,
+      "an egg over a pan");
+    assert(runs(10) == 1 && kiran_resource<KiranHeat>(world).count == 1, "falls into it");
+    assert(body(1).temperature > body(2).temperature + 0.3 && body(2).temperature == 293.15, "and gets warm");
+    assert(body(0).temperature < 473.15, "from what the pan has");
+    # Taken away it cools.
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(world);
+    var at: *KiranBodyPlace = kiran_get<KiranBodyPlace>(world, root(1));
+    at.position[1] = 50.0;
+    runs(1);
+    assert(kiran_resource<KiranHeat>(world).count == 0, "lifted off it touches nothing");
+    var was: f64 = body(1).temperature;
+    runs(1);
+    assert(body(1).temperature < was, "and cools");
+    # Who is gone, or whose body is taken away, warms nobody.
+    at = kiran_get<KiranBodyPlace>(world, root(1));
+    at.position[1] = 0.7;
+    runs(1);
+    assert(kiran_resource<KiranHeat>(world).count == 1, "put back");
+    var t, v = kiran_physics_unregister(p, root(1), err);
+    runs(1);
+    assert(kiran_resource<KiranHeat>(world).count == 0, "and its body taken away");
+}
+
+# Two that begin to touch in the same step, and part in the same one.
+fn test_two() {
+    test_group("two at once");
+    spawn("[[entities]]\nname = \"Pan\"\nheat = { of = \"iron\", mass = 2, temperature = 200 }\n"
+      + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [3, 0.5, 1] } }\n"
+      + "[[entities]]\nname = \"Egg\"\nposition = [-1, 0.8, 0]\nheat = { of = \"water\", mass = 0.05 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n"
+      + "[[entities]]\nname = \"Other\"\nposition = [1, 0.8, 0]\nheat = { of = \"water\", mass = 0.05 }\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.25 } }\n");
+    runs(1);
+    assert(kiran_resource<KiranHeat>(world).count == 2 && body(1).temperature > 293.15
+      && about(body(1).temperature, body(2).temperature, 0.0001) == 1, "both get warm");
+    var t, v = kiran_physics_unregister(kiran_resource_mut<KiranPhysics>(world), root(0), err);
+    runs(1);
+    assert(kiran_resource<KiranHeat>(world).count == 0, "until the pan is taken away");
+}
+
+# Worlds that don't have all of it.
+fn test_worlds() {
+    test_group("a world");
+    var t, w = kiran_world_new(err);
+    var bare: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_heat_by_bodies(bare, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "without heat nothing gets warm");
+    t, v = kiran_heat_start(bare, 293.15, err);
+    t, v = kiran_heat_by_bodies(bare, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "nor without bodies");
+    kiran_world_free(bare);
+    # Without memory for who touches whom a step says so. impetus itself has some, as it can't do without (L28).
+    spawn("[[entities]]\nname = \"A\"\n"
+      + "physics = { body_type = \"static\", collider = { shape = \"ball\", radius = 1 } }\n"
+      + "[[entities]]\nname = \"B\"\nposition = [1.5, 0, 0]\n"
+      + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 1 } }\n");
+    short = 1;
+    t, v = kiran_physics_step(world, err);
+    fl_fail_after(-1);
+    short = 0;
+    assert(t == Err && v == KIRAN_ERR_OUT_OF_MEMORY && kiran_resource<KiranHeat>(world).count == 0,
+      "without memory a step says so");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    test_pans();
+    test_two();
+    test_worlds();
+    return assert_summary();
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

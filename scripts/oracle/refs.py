@@ -916,6 +916,186 @@ def _(kelvin, specific, mass, *joules):
     return [kelvin]
 
 
+class Thing:
+    """Something with a temperature that melts and boils: `takes` are its J/(kg K) as a solid, a liquid and a gas, and it `stands` at
+    the first or the second of its points, with the heat `stored` in what has gone over, or at none, 0."""
+    def __init__(self, kelvin, takes, mass, points, heats, phase):
+        self.kelvin, self.takes, self.mass, self.points, self.heats, self.phase = kelvin, takes, mass, points, heats, phase
+        self.stands, self.stored = 0, Q(0)
+
+    def ahead(self, up):
+        """The heat until it begins to go over or is done with it, and None if that never comes."""
+        if self.stands:
+            return (self.mass * self.heats[self.stands - 1] if up else 0) - self.stored
+        k = self.phase + up
+        return (self.points[k - 1] - self.kelvin) * self.mass * self.takes[self.phase] if k in (1, 2) and self.points[k - 1] else None
+
+    def change(self, up):
+        if self.stands:
+            self.phase, self.stands, self.stored = self.stands if up else self.stands - 1, 0, Q(0)
+        else:
+            self.stands = self.phase + up
+            self.kelvin, self.stored = self.points[self.stands - 1], Q(0) if up else self.mass * self.heats[self.stands - 1]
+
+    def give(self, q):
+        while sign(q) != 0:
+            up = sign(q) > 0
+            need = self.ahead(up)
+            if need is not None and not (less(q, need) if up else less(need, q)):
+                self.change(up)
+                q = q - need
+                continue
+            return self.put(q)
+
+    def put(self, q):
+        """Gives it heat that changes nothing else."""
+        if self.stands:
+            self.stored = self.stored + q
+        else:
+            self.kelvin = self.kelvin + q / (self.mass * self.takes[self.phase])
+            if sign(self.kelvin) < 0:
+                self.kelvin = Q(0)
+
+    def settle(self):
+        """What is hotter or colder than it can be has the heat for it, and that counts."""
+        for up in (0, 1):
+            need = self.ahead(up)
+            if need is not None and not self.stands and (need < 0 if up else need > 0):
+                self.change(up)
+                self.give(-need)
+
+    def ease(self):
+        return Q(0) if self.stands else 1 / (self.mass * self.takes[self.phase])
+
+    def says(self):
+        whole = self.mass * self.heats[self.stands - 1] if self.stands else 0
+        return [self.kelvin, self.stored / whole if whole else Q(0), self.stands, self.phase]
+
+
+@ref("heat.given", "the port: what something is after it was given heat, or gave it away, again and again: how hot, how much of it has melted or boiled, whether it is at that, and what it is. From its temperature, its J/(kg K) as a solid, a liquid and a gas, its mass, both points with their J/kg, and what it was", "9did*", "2d2i")
+def _(kelvin, solid, liquid, gas, mass, melts, melting, boils, boiling, phase, *joules):
+    a = Thing(kelvin, (solid, liquid, gas), mass, (melts, boils), (melting, boiling), phase)
+    for q in joules:
+        a.settle()
+        a.give(q)
+    return a.says()
+
+
+STEFAN_BOLTZMANN = D("5.670374419e-8")               # W/(m^2 K^4), CODATA 2018
+
+
+def flowing(a, b, way, time):
+    """Heat between two, or between one and what has always the same temperature, for some time: part by part, from one change to the
+    next. In each part e^-x of the difference is left, and nothing from x = 600 on, as the port says."""
+    while less(0, time):
+        apart = (b.kelvin if isinstance(b, Thing) else b) - a.kelvin
+        both = [a, b] if isinstance(b, Thing) else [a]
+        if apart == 0:
+            return
+        ease, w = sum(t.ease() for t in both), way()
+        x = w * ease * time
+        flows = apart * (1 - (exp(-x) if less(x, 600) else 0)) / ease if ease else w * apart * time
+        needs = [(abs(n), k) for k, t in enumerate(both) for n in [t.ahead((apart > 0) == (k == 0))] if n is not None]
+        need, who = min(needs, default=(None, 0))
+        if need is None or need * ease >= abs(apart) or less(flows if apart > 0 else -flows, need):
+            for k, t in enumerate(both):
+                t.put(-flows if k else flows)
+            return
+        time = time - (-ln(1 - need * ease / abs(apart)) / (w * ease) if ease else need / (w * abs(apart)))
+        for k, t in enumerate(both):
+            if k == who:
+                t.change((apart > 0) == (k == 0))
+            else:
+                t.give(need if (apart > 0) == (k == 0) else -need)
+
+
+@ref("heat.air", "the port: what something is after some time in air of a temperature, by Newton's law and by its glow, e s (T^4 - U^4), which is as at the beginning of each part of the time: the numbers of heat.given, and how warm the air is, s, m^2, W/(m^2 K) and emissivity", "9di5d", "2d2i")
+def _(kelvin, solid, liquid, gas, mass, melts, melting, boils, boiling, phase, air, dt, area, exchange, emissivity):
+    a = Thing(kelvin, (solid, liquid, gas), mass, (melts, boils), (melting, boiling), phase)
+    a.settle()
+    flowing(a, air, lambda: area * (exchange + emissivity * STEFAN_BOLTZMANN * (a.kelvin ** 2 + air ** 2) * (a.kelvin + air)), dt)
+    return a.says()
+
+
+@ref("heat.touch", "the port: what two are after they have touched for some time, each through half of itself with a side of the smaller one: s, and for each the numbers of heat.given, m^2 and W/(m K)", "d9di2d9di2d", "2d2i2d2i")
+def _(dt, *numbers):
+    (a, area_a, ka), (b, area_b, kb) = [(Thing(n[0], n[1:4], n[4], n[5:9:2], n[6:9:2], n[9]), n[10], n[11]) for n in (numbers[:12], numbers[12:])]
+    a.settle(), b.settle()
+    face = min(area_a, area_b) / 6
+    hinders = sqrt(area_a / 6) / (2 * ka * face) + sqrt(area_b / 6) / (2 * kb * face)
+    flowing(a, b, lambda: 1 / hinders, dt)
+    return a.says() + b.says()
+
+
+@ref("heat.cube", "the port: the area of a cube of this mass and density", "2d", "d")
+def _(mass, density):
+    volume = mass / density
+    side = Q(*(round(n ** (1 / 3)) for n in (volume.numerator, volume.denominator)))
+    return [6 * side ** 2 if side ** 3 == volume else 6 * power(volume, Q(2, 3))]
+
+
+@ref("heat.kelvin", "the port: so many degrees Celsius in K", "f", "d")
+def _(celsius):
+    return [celsius + D("273.15")]
+
+
+@ref("heat.celsius", "the port: so many K in degrees Celsius", "d", "f")
+def _(kelvin):
+    return [kelvin - D("273.15")]
+
+
+@ref("wear.blow", "the port: the stress in the middle of something that is met, by Hertz's impact of two balls and Boussinesq's formula for a disc that presses on what is deep: E, nu, how deep its middle is, how far it reaches and kg; the same of the other one, but for its depth, with 0 for an E that doesn't give and for kg that nothing moves; and m/s", "10d", "d")
+def _(e, nu, deep, reach, mass, other, nu2, reach2, mass2, speed):
+    gives = (1 - nu ** 2) / e + ((1 - nu2 ** 2) / other if other else 0)
+    light = sum(1 / m for m in (mass, mass2) if m)
+    bent = 1 / reach + 1 / reach2
+    disc = power(Q(15, 16) * speed ** 2 * gives / (light * bent ** 2), Q(1, 5))
+    return [Q(4, 3) * disc * bent / gives / pi * (1 - power(1 + (disc / deep) ** 2, Q(-3, 2)))]
+
+
+@ref("wear.damage", "the port: the damage that blows leave, by Basquin's law and Miner's rule: the strength, the slope, and the stresses", "did*", "d")
+def _(strength, slope, *stresses):
+    whole = Q(0)
+    for s in stresses:
+        if abs(s) * 10 >= strength:
+            whole += min(abs(s) / strength, Q(1)) ** slope
+    return [whole]
+
+
+@ref("wings.force", "the port: the force on a wing to its front and above itself, by the lifting line up to its stall and by Viterna and Corrigan beyond: m^2, its drag, its aspect ratio, Oswald's number, its stall in radians, the air's kg/m^3, and how fast it goes to its front and above itself", "8d", "2d")
+def _(area, cd0, ratio, oswald, stall, density, along, up):
+    speed = sqrt(along * along + up * up)
+    s, c = abs(up) / speed, abs(along) / speed
+    slope = 2 * pi * ratio / (2 + sqrt(ratio * ratio + 4)) if ratio > 0 else 2 * pi
+
+    def brakes(lift):
+        return cd0 + lift * lift / (pi * ratio * oswald) if ratio > 0 and oswald > 0 else cd0 + 0 * lift
+    if stall <= 0 or stall >= D("1.5") or not less(sin(stall), s):
+        lift = slope * s
+        drag = brakes(lift)
+    else:
+        most = min(D("1.11") + D("0.018") * ratio, D("2.01")) if ratio > 0 else D("1.11")
+        ss, cs = sin(stall), cos(stall)
+        there = slope * ss
+        a2 = (there - most * ss * cs) * ss / (cs * cs)
+        b2 = (brakes(there) - most * ss * ss) / cs
+        lift = most * s * c + a2 * c * c / s
+        drag = most * s * s + b2 * c
+    much = density * area / 2 * speed
+    way = (-1 if up > 0 else 1) * (-1 if along < 0 else 1)   # it is pushed to where the air goes
+    return [-(way * lift * up + drag * along) * much, (way * lift * along - drag * up) * much]
+
+
+@ref("wings.radians", "the port: degrees in radians", "d", "d")
+def _(degrees):
+    return [pi * (degrees / 180)]
+
+
+@ref("wings.degrees", "the port: radians in degrees", "d", "d")
+def _(radians):
+    return [radians * 180 / pi]
+
+
 @ref("plant.mature", "PlantState::mature: leaf, stem and root", "d", "3d")
 def _(height):
     return [D("0.1") * height, D("0.5") * height, D("0.3") * height]

@@ -1,0 +1,197 @@
+# heat.fcyr — random things that are given heat, stand in the air and touch, with numbers that are now and then
+# none, and worlds full of them. What must hold: a temperature is a number from 0 up, what one gives the other gets,
+# nothing gets hotter or colder than what it touches, a long time is as good as many short ones, and no memory is left
+# behind.
+
+var err: *KiranError = 0;
+var wrong = 0;                                             # how often a number was none, or a share not from 0 to 1
+var lost = 0;                                              # how often heat got lost or came from nowhere
+var beyond = 0;                                            # how often something went past the other
+var apart = 0;                                             # how often a long time was something else than short ones
+var melted = 0;                                            # how much has melted, boiled or frozen
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A number from low to high.
+fn some(low: f64, high: f64): f64 { return low + (high - low) * f64_from(below(1000001)) / 1000000.0; }
+# Now and then no number, or a mad one, while `wild` is 1.
+var wild = 0;
+# See above.
+fn mad(x: f64): f64 {
+    if (wild == 0) { return x; }
+    match below(30) {
+        0 => { return F64_NAN; }
+        1 => { return F64_INFINITY; }
+        2 => { return -x; }
+        3 => { return 0.0; }
+        4 => { return x * 1000000000000000000000000000000.0; }
+        5 => { return x * 0.000000000000000000000000000001; }
+        _ => { }
+    }
+    return x;
+}
+
+# Something: one of ushma's, or what melts and boils elsewhere.
+fn make(b: *KiranThermalBody): i64 {
+    if (kiran_thermal_of(b, below(10), mad(some(50.0, 3500.0)), mad(some(0.01, 20.0))) == 0) { return 0; }
+    if (below(3) == 0) {
+        kiran_thermal_init(b, mad(some(50.0, 3500.0)), mad(some(0.01, 500.0)), mad(some(100.0, 5000.0)),
+          mad(some(0.01, 20.0)));
+        kiran_thermal_points(b, mad(some(200.0, 1000.0)), mad(some(0.0, 1000000.0)), mad(some(1000.0, 3000.0)),
+          mad(some(0.0, 5000000.0)));
+        b.phase = below(3);
+    }
+    b.area = mad(some(0.0, 2.0));
+    b.exchange = mad(some(0.0, 100.0));
+    b.emissivity = mad(some(0.0, 1.0));
+    # What it has too much or too little of at its temperature counts from the beginning on.
+    _kiran_thermal_look(b);
+    return _kiran_thermal_say(b);
+}
+# The heat in it, in J above 0 K as a solid.
+fn holds(b: *KiranThermalBody): f64 {
+    var solid: f64 = b.specific_heat;
+    var liquid: f64 = b.specific_heat;
+    if (b.of == _KIRAN_HEAT_WATER) {
+        solid = 2100.0;
+        liquid = 4186.0;
+    }
+    var phase: i64 = b.phase;
+    var sum: f64 = 0.0;
+    if (b.between != 0) { phase = b.between - 1; }
+    if (phase > 0) { sum = sum + solid * b.melting_point + b.melting_heat; }
+    if (phase > 1) { sum = sum + liquid * (b.boiling_point - b.melting_point) + b.boiling_heat; }
+    if (b.between == 1) { return b.mass * (solid * b.melting_point + b.share * b.melting_heat); }
+    if (b.between == 2) { return b.mass * (sum + liquid * (b.boiling_point - b.melting_point)
+          + b.share * b.boiling_heat); }
+    if (phase == 0) { return b.mass * solid * b.temperature; }
+    if (phase == 1) { return b.mass * (sum + liquid * (b.temperature - b.melting_point)); }
+    return b.mass * (sum + b.specific_heat * (b.temperature - b.boiling_point));
+}
+# Looks at one of them: is all of it a number?
+fn look(b: *KiranThermalBody): i64 {
+    if (f64_is_finite(b.temperature) == 0 || b.temperature < 0.0 || (b.share >= 0.0
+        && b.share <= 1.0) == 0) { return 1; }
+    return 0;
+}
+# Whether two are the same to so many parts.
+fn about(a: f64, b: f64, part: f64): i64 { return f64_abs(a - b) <= part * (f64_abs(a) + f64_abs(b)); }
+
+# Two of them, with good numbers.
+fn tame(): i64 {
+    wild = 0;
+    var a: KiranThermalBody;
+    var b: KiranThermalBody;
+    var c: KiranThermalBody;
+    make(&a);
+    make(&b);
+    for (var k = 0; k < 6; k += 1) {
+        var dt: f64 = some(0.0, 100.0);
+        if (below(4) == 0) { dt = dt * 1000.0; }
+        var had: f64 = holds(&a);
+        var q: f64 = some(-3000000.0, 3000000.0) * a.mass;
+        melted = melted + kiran_thermal_heat(&a, q);
+        if (a.temperature > 0.0 && about(had + q, holds(&a), 0.000000001) == 0) { lost = lost + 1; }
+        wrong = wrong + look(&a);
+        # In the air, once for all of the time and once in ten parts. What glows does so as at the beginning of each
+        # part.
+        var air: f64 = some(1.0, 3000.0);
+        a.emissivity = 0.0;
+        memcpy(&c, &a, sizeof(KiranThermalBody));
+        var was: f64 = a.temperature;
+        melted = melted + kiran_thermal_air(&a, air, dt);
+        for (var i = 0; i < 10; i += 1) { kiran_thermal_air(&c, air, dt / 10.0); }
+        if (about(a.temperature, c.temperature, 0.000000000001) == 0 || about(1.0 + a.share, 1.0 + c.share,
+            0.0000001) == 0) {
+            apart = apart + 1;
+        }
+        if ((a.temperature - air) * (was - air) < -0.000001
+          || f64_abs(a.temperature - air) > f64_abs(was - air) * 1.000000000001) {
+            beyond = beyond + 1;
+        }
+        wrong = wrong + look(&a);
+        # And with the other one.
+        had = holds(&a) + holds(&b);
+        var low: f64 = a.temperature;
+        var high: f64 = b.temperature;
+        if (low > high) {
+            low = high;
+            high = a.temperature;
+        }
+        var both = kiran_thermal_touch(&a, &b, dt);
+        melted = melted + (both & 1) + (both >> 1);
+        if (about(had, holds(&a) + holds(&b), 0.000000001) == 0) { lost = lost + 1; }
+        low = low * 0.999999999999;
+        high = high * 1.000000000001;
+        if (a.temperature < low || a.temperature > high || b.temperature < low
+          || b.temperature > high) { beyond = beyond + 1; }
+        wrong = wrong + look(&a) + look(&b);
+    }
+    return 0;
+}
+# Two of them with numbers that are now and then none: what was a temperature stays one.
+fn mad_ones(): i64 {
+    wild = 1;
+    var a: KiranThermalBody;
+    var b: KiranThermalBody;
+    make(&a);
+    make(&b);
+    if (look(&a) == 1) { a.temperature = 300.0; }
+    if (look(&b) == 1) { b.temperature = 300.0; }
+    for (var k = 0; k < 4; k += 1) {
+        kiran_thermal_heat(&a, mad(some(-100000.0, 100000.0)));
+        kiran_thermal_air(&a, mad(some(0.0, 3000.0)), mad(some(0.0, 1000.0)));
+        kiran_thermal_touch(&a, &b, mad(some(0.0, 1000.0)));
+        if (a.temperature < 0.0 || b.temperature < 0.0) { wrong = wrong + 1; }
+    }
+    return 0;
+}
+# A world of them, in which some touch and some are gone.
+fn whole_world(): i64 {
+    wild = below(2);
+    var t, w = kiran_world_new(err);
+    var world: *KiranWorld = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_heat_start(world, some(0.0, 1000.0), err);
+    for (var i = 0; i < 30; i += 1) {
+        var e = 0;
+        var b: KiranThermalBody;
+        t, e = kiran_spawn(world, err);
+        make(&b);
+        if (below(5) > 0) { t, v = kiran_set(world, e, &b, err); }
+    }
+    for (var k = 0; k < 60; k += 1) {
+        t, v = kiran_heat_touch(world, kiran_entity(below(30), 0), kiran_entity(below(30), 0), below(3) > 0, err);
+        if (below(9) == 0) { t, v = kiran_despawn(world, kiran_entity(below(30), 0), err); }
+        if (below(3) == 0) { fl_fail_after(below(3)); }
+        t, v = kiran_heat_run(world, mad(some(0.0, 60.0)), err);
+        fl_fail_after(-1);
+    }
+    return kiran_world_free(world);
+}
+
+# Runs it.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var before = fl_live_count();
+    for (var i = 0; i < 4000; i += 1) { tame(); }
+    for (var i = 0; i < 4000; i += 1) { mad_ones(); }
+    for (var i = 0; i < 40; i += 1) { whole_world(); }
+    assert_eq(wrong, 0, "a temperature is a number from 0 up");
+    assert_eq(lost, 0, "what one gives the other gets");
+    assert_eq(beyond, 0, "nothing goes past what warms or cools it");
+    assert_eq(apart, 0, "a long time is as good as many short ones");
+    assert(melted > 5000, "much of it melts");
+    assert_eq(fl_live_count(), before, "no memory is left behind");
+    return assert_summary();
+}
+
+var r = main();
+sys_exit_group(r);
