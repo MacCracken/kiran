@@ -58,8 +58,23 @@ jobs:
         # the MZ magic.
         if: matrix.tools
         run: |
+          tools="${{ matrix.tools }}"
+          if [ "$tools" = wine ]; then
+              # WineHQ's, as wine knows links on a path only since 11, and Ubuntu has an older one. Its key is held to this sum.
+              . /etc/os-release
+              curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/winehq.key" https://dl.winehq.org/wine-builds/winehq.key
+              echo "d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8  $RUNNER_TEMP/winehq.key" | sha256sum -c -
+              sudo install -D -m 644 "$RUNNER_TEMP/winehq.key" /etc/apt/keyrings/winehq-archive.key
+              printf 'Types: deb\nURIs: https://dl.winehq.org/wine-builds/ubuntu\nSuites: %s\nComponents: main\nArchitectures: amd64 i386\nSigned-By: /etc/apt/keyrings/winehq-archive.key\n' \
+                "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/winehq.sources >/dev/null
+              sudo dpkg --add-architecture i386
+              v="11.0.0.0~$VERSION_CODENAME-1"
+              tools="winehq-stable=$v wine-stable=$v wine-stable-amd64=$v wine-stable-i386:i386=$v"
+          fi
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ${{ matrix.tools }} >/dev/null
+          # shellcheck disable=SC2086 # several packages
+          sudo apt-get install -y --no-install-recommends $tools >/dev/null
+          [ "${{ matrix.tools }}" != wine ] || wine --version
           if [ "${{ matrix.tools }}" = wine ]; then
               mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
               [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | \
