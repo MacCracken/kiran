@@ -39,9 +39,17 @@ jobs:
           - name: The oracle
             run: bash scripts/gates.sh oracle
             tools: g++ libgmp-dev libmpfr-dev
-          - name: The gates, with faults planted
-            run: python3 scripts/gates_faults.py hygiene ledger dist program oracle truth elf bounds coverage bench fuzz
+          # A fault takes up to two minutes, so there is a job for some of them each. Those for a card and for the other targets
+          # are planted by hand.
+          - name: Faults planted, hygiene and ledger
+            run: python3 scripts/gates_faults.py hygiene ledger program
+          - name: Faults planted, bundles
+            run: python3 scripts/gates_faults.py dist
+          - name: Faults planted, oracle and truth
+            run: python3 scripts/gates_faults.py oracle truth
             tools: g++ libgmp-dev libmpfr-dev
+          - name: Faults planted, suites
+            run: python3 scripts/gates_faults.py elf bounds coverage bench fuzz
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
@@ -91,4 +99,13 @@ jobs:
           exit 1
 
       - name: Gates
-        run: ${{ matrix.run }}
+        run: |
+          set -o pipefail
+          ${{ matrix.run }} 2>&1 | tee "$RUNNER_TEMP/gates.log"
+
+      - name: What failed
+        # As an annotation, which is seen beside the job without signing in.
+        if: failure()
+        run: |
+          [ -s "$RUNNER_TEMP/gates.log" ] || exit 0
+          echo "::error title=gates::$(grep -A8 'FAILED\|GOT PAST\|REFUSED\|refused, but' "$RUNNER_TEMP/gates.log" | head -60 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
