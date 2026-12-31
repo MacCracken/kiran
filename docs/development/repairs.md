@@ -24,8 +24,6 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 ### shravan
 
-`2026-12-31-a-scratch-block-is-lost-under-poison` (L71, new): only in builds with `CYRIUS_POISON`, which fuzzers use. The issue has the line that repairs it.
-
 `2026-12-30-vorbis` (L37): most `.ogg` files of games have Vorbis in them, and only Opus is read. shravan says so since 2.12.8, and kiran hands it on. A decoder is a large piece of work, so it waits for the maintainer.
 
 ### kavach
@@ -42,7 +40,7 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 ### soorat
 
-`2026-12-31-a-skinned-mesh-is-checked-once-for-each-node` (L72, new): a model of 1.4 MB can take 3.5 s to check. kiran can't do anything about it, so this is the one that matters most for games with models from strangers.
+Nothing of kiran's is open. What soorat's own roadmap has left (2.4.x) concerns games with models from strangers: a file of 368 bytes can still ask for so many numbers that the check takes 10 s, and one of 29 KB that combines the same bones in thousands of ways takes 12 s. Only a limit that refuses files which are read today would end that, so it is a decision for the maintainer.
 
 ### Done
 
@@ -65,6 +63,8 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 | garjan 2.9.1, naad 2.3.8 | the same bits on every target (L35) | holds all sounds to one number |
 | vanaspati 2.2.1 | an oak's height by its age, from forestry's tables (L68) | its oak and its bamboo grow by them |
 | dravya 2.2.1 | what a material holds under pressure, and blows in 3 µs (L65) | takes the strengths |
+| shravan 2.12.10 | no scratch block is lost under poison (L71) | its fuzzer for films allows none any more |
+| soorat 2.4.1 | the check of a model goes over nothing twice (L72): 1.5 MB took 7 s, and take 43 ms | nothing to change |
 | ushma 2.1.1 | heats of melting and boiling, ice and steam (L64) | takes the heats |
 | bodh 2.1.1 | three laws within 1 ulp (L66) | keeps its own, as it needs nothing else of bodh |
 

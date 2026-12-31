@@ -196,13 +196,13 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 
 ### Phase 11.3, 2026-12-31
 
-- **An audit of all code** ([audit](../audit/2026-12-31-audit.md)): five readers who hadn't written it, the simulation with times of every kind, and the fuzzers from 15 other beginnings. 63 findings, all repaired but for what lies in other libraries, each with a test that failed before
+- **An audit of all code** ([audit](../audit/2026-12-31-audit.md)): five readers who hadn't written it, the simulation with times of every kind, and the fuzzers from 15 other beginnings. 64 findings, all repaired but for what lies in other libraries, each with a test that failed before
 - **What a stranger could do**: throw all players out of a game, tie up a core, take gigabytes by a script, stop a game for minutes by a small level, make Windows connect to another machine. The packets are as before
 - **What an ordinary game notices**: music at 44,100 Hz doesn't hold it up any more, a cabin that turns keeps its echo, a world that is freed waits for its jobs, and places of many things in a hierarchy are worked out once in a step
 - **New limits** are in the [threat model](threat-model.md), and those that a game can set say so
 - **Tests**: 151 suites with 7,239 checks, 412 more than before, the same on x86_64, with bounds, on aarch64 and on Windows.
 - **`scripts/fuzz_more.py`** lets the fuzzers begin with other numbers. They had all begun with the same one since they were written
-- **Filed elsewhere**: L69 to L72, in shabda, dhvani, shravan and soorat
+- **Filed elsewhere**: L69 to L72. shravan 2.12.10 and soorat 2.4.1 have repaired theirs the same day, and kiran has taken both in a change of its own; shabda (L69) and dhvani (L70) are open
 - **Releases** are built by a job that can't write to the repository. That workflow runs for the first time with the tag
 
 ### Phase 11.2, 2026-12-31

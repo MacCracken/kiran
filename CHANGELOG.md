@@ -116,6 +116,7 @@ The port to Cyrius, which becomes 2.0.0 ([port plan](docs/development/kiran-port
 - **docs** — ADRs [005](docs/adr/005-cyrius-port.md) (the port), [006](docs/adr/006-one-error-limit.md) (one error limit), [007](docs/adr/007-component-ids-and-order.md) (component ids and order) and [008](docs/adr/008-exact-running-sums.md) (exact running sums)
 
 ### Changed
+- **dependencies** — soorat 2.4.1 and shravan 2.12.10. Checking a model goes over nothing twice: one of 1.5 MB with 2,000 nodes on one bent shape took 7 s, and takes 43 ms
 - **voices** — what an animal's voice is made with is called `kiran_creature_voice_init`, `kiran_creature_voice_drop` and so on. A game with voices and with `kiran-creatures` didn't compile, as both had a `kiran_creature_init`
 - **models** — the surface of a model is a `KiranModelSurface`. A game with models and with rooms didn't compile, as both had a `KiranSurface`. The stages of systems are the enum `KiranSystemStage`, as `KiranStage` is what is drawn
 - **cli** — `kiran check` tells of a `room` and a `wall` without `of`, which never came into being

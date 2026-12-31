@@ -270,18 +270,33 @@ fn kiran_plant_total_mass(p: *KiranPlantState): f64 {
 # Verhulst's law, for plants as for germs. n and `most` are above 0, and x isn't below it.
 fn _kiran_crowded(r: *KiranWide, n: f64, most: f64, x: *KiranWide): i64 {
     if (n == most) { return _kiran_wide_set(r, most); }
+    var few: f64 = f64_min(n, most);
+    var many: f64 = f64_max(n, most);
+    # So few that an f64 can hardly tell are counted in parts of 2^-600, and the others as well.
+    var next: f64 = _kiran_f64_of((1023 - 400) << 52);     # 2^-400: next to nothing
+    var by: f64 = 1.0;
+    if (few < next && many < 1.0 / next) { by = _kiran_f64_of((1023 + 600) << 52); }
+    few = few * by;
+    many = many * by;
     var left: KiranWide;
     var gone: KiranWide;
     var part: KiranWide;
     _kiran_wide_decay_of(&left, &gone, x);
-    # most n / (n (1 - e^-x) + most e^-x): nothing in it is taken away from anything. n goes first, as most alone could
-    # be too much for an f64 when hardly any are left.
-    _kiran_wide_set(&part, n);
+    # most n / (n (1 - e^-x) + most e^-x): nothing in it is taken away from anything.
+    _kiran_wide_set(&part, n * by);
     _kiran_wide_mul(&gone, &gone, &part);
-    _kiran_wide_set(r, most);
-    _kiran_wide_mul(&left, &left, r);
+    _kiran_wide_set(&part, most * by);
+    _kiran_wide_mul(&left, &left, &part);
     _kiran_wide_add(&left, &left, &gone);
-    _kiran_wide_div(&part, &part, &left);
+    # What is below the line is between the two. So one over that is 1 at least, and could be too much for an f64, and
+    # the other one 1 at most, and could be nothing: only one of the two at a time.
+    _kiran_wide_set(r, many);
+    _kiran_wide_set(&part, few);
+    if (left.h >= many * next) { _kiran_wide_div(r, r, &left); }
+    else { _kiran_wide_div(&part, &part, &left); }
+    _kiran_wide_mul(r, r, &part);
+    if (by == 1.0) { return 0; }
+    _kiran_wide_set(&part, 1.0 / by);
     return _kiran_wide_mul(r, r, &part);
 }
 

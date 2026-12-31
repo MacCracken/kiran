@@ -78,6 +78,31 @@ fn test_growth() {
     assert(crowd(0).population == 1000.0, "and never more than there is room for");
 }
 
+# Verhulst's law at the edges of what an f64 can hold.
+fn test_edges() {
+    test_group("at the edges");
+    var least: f64 = _kiran_f64_of(8);                     # eight times the smallest there is, 4e-323
+    var great: f64 = _kiran_f64_of((2046 << 52) - 1);      # 9e307
+    var x: KiranWide;
+    var r: KiranWide;
+    _kiran_wide_set(&x, 0.001);
+    _kiran_crowded(&r, least, 2285.0, &x);
+    assert(_kiran_wide_f64(&r) == least, "eight of the smallest parts stay eight for a moment");
+    _kiran_crowded(&r, 2285.0, least, &x);
+    assert(_kiran_wide_f64(&r) == _kiran_f64_of(8004), "and far too many are 8 / (1 - e^-0.001) of them at once");
+    _kiran_wide_set(&x, 0.6931471805599453);
+    _kiran_crowded(&r, least, 2285.0, &x);
+    assert(_kiran_wide_f64(&r) == 2.0 * least, "they are twice as many after the time for that");
+    _kiran_wide_set(&x, 1500.0);
+    _kiran_crowded(&r, least, 2285.0, &x);
+    assert(_kiran_wide_f64(&r) == 2285.0, "and all that there can be in the end");
+    _kiran_wide_set(&x, 1.0);
+    _kiran_crowded(&r, 1.0, great, &x);
+    assert(_kiran_wide_f64(&r) == 2.718281828459045, "with room for everything one becomes e");
+    _kiran_crowded(&r, great, 1.0, &x);
+    assert(_kiran_wide_f64(&r) == 1.5819767068693265, "and with room for one everything 1 / (1 - 1/e)");
+}
+
 # Who isn't counted, and since when.
 fn test_when() {
     test_group("since when they count");
@@ -213,6 +238,7 @@ fn test_memory() {
 fn main(): i64 {
     levels_begin();
     test_growth();
+    test_edges();
     test_when();
     test_level();
     test_memory();

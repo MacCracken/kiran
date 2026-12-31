@@ -112,8 +112,8 @@ The newest tag of each that has cyrius 6.7.24 in its manifest; eight were update
 | Feature | Versions |
 |---|---|
 | core | hisab 3.6.2 |
-| `rendering` | soorat 2.4.0, prakash 2.16.0, ranga 2.5.1 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
-| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.8 (its core bundle), naad 2.3.9, shravan 2.12.9, goonj 2.4.1, garjan 2.9.2, ghurni 2.8.2 (with vani 1.3.2, shipped as well) |
+| `rendering` | soorat 2.4.1, prakash 2.16.0, ranga 2.5.1 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
+| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.8 (its core bundle), naad 2.3.9, shravan 2.12.10, goonj 2.4.1, garjan 2.9.2, ghurni 2.8.2 (with vani 1.3.2, shipped as well) |
 | `voice` | svara 3.15.2, shabda 3.6.0, prani 2.4.2 (with naad, goonj, varna 2.7.0, shabdakosh 3.5.0) |
 | `physics`, `fluids`, `navigation` | impetus 2.1.1, pravash 2.2.0, raasta 2.1.1 |
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.7 (its client bundle), kavach 3.14.11 (its bundle for modules), majra 2.13.5 (its relay bundle) |
@@ -531,8 +531,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L68 | vanaspati | **An oak that takes as long as one**: by its preset it is half grown after 3 years of full growth, 6.5 with winters. `grown_after` in a level slows it | nothing | **done**: vanaspati 2.2.1, taken 2026-12-31: forestry's curve |
 | L69 | shabda | **An engine without memory**: `shabda_g2p_new` ends the program when its tables get none (`vec: alloc failed`), and returns 0 only for the engine itself | nothing: `kiran_voices_start` says so in its comment | filed 2026-12-31 in shabda: `an-engine-without-memory-ends-the-program` |
 | L70 | dhvani | **A resampler that begins in the middle**: a sound at another rate is made page by page as it is heard, and dhvani's streaming one only begins at frame 0 | `_kiran_rate_seek` in `src/mix.cyr` sets its private counters | filed 2026-12-31 in dhvani: `a-resampler-that-begins-in-the-middle` |
-| L71 | shravan | **A scratch block that is lost** under `CYRIUS_POISON` when there is no memory for its note | `tests/media/films.fcyr` allows one for each time that memory ends | filed 2026-12-31 in shravan: `a-scratch-block-is-lost-under-poison` |
-| L72 | soorat | **A skinned mesh is checked once for each node** that has it: 2,000 nodes on 30,000 corners, 1.4 MB, take 3.5 s | nothing | filed 2026-12-31 in soorat: `a-skinned-mesh-is-checked-once-for-each-node` |
+| L71 | shravan | **A scratch block that is lost** under `CYRIUS_POISON` when there is no memory for its note | nothing any more | **done**: shravan 2.12.10 |
+| L72 | soorat | **A skinned mesh is checked once for each node** that has it: 2,000 nodes on 30,000 corners, 1.4 MB, take 3.5 s | nothing | **done**: soorat 2.4.1, with eleven more cases of the same |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 
