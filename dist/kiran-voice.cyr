@@ -470,15 +470,16 @@ fn _kiran_speech_plain(name: Str): i64 {
 }
 
 # svara's voice for a man, a woman or a child of this name: up to two semitones higher or lower, with a head and a
-# throat up to 5 % smaller or larger, and up to 0.03 breathier. From alloc().
+# throat up to 5 % smaller or larger, and up to 0.03 breathier. In the memory `al`; 0 when there is none left.
 #must_use
-fn _kiran_speech_voice(of, name: Str): i64 {
+fn _kiran_speech_voice(al, of, name: Str): i64 {
     var v = 0;
     match of {
-        KIRAN_SPEAKER_FEMALE => { v = svara_voice_new_female(); }
-        KIRAN_SPEAKER_CHILD => { v = svara_voice_new_child(); }
-        _ => { v = svara_voice_new_male(); }
+        KIRAN_SPEAKER_FEMALE => { v = svara_voice_new_female_a(al); }
+        KIRAN_SPEAKER_CHILD => { v = svara_voice_new_child_a(al); }
+        _ => { v = svara_voice_new_male_a(al); }
     }
+    if (svara_is_refused(v) == 1) { return 0; }
     if (_kiran_speech_plain(name) == 1) { return v; }
     var f0: f64 = SvVoiceProfile_base_f0(v);
     var scale: f64 = SvVoiceProfile_formant_scale(v);
@@ -517,7 +518,7 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
     s.speed = speed;
     s.rate = f64_from(rate);
     var al = 0;
-    if (s.text != 0) { al = _kiran_heap_open(); }
+    if (s.text != 0) { al = _kiran_heap(); }
     if (al == 0) {
         _kiran_speech_drop(s);
         return _kiran_speech(0);
@@ -525,7 +526,6 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
     var events: i64[1];
     events[0] = 0;
     var bad = shabda_convert_a(al, engine, str_data(s.text), &events);
-    _kiran_heap_close(al);
     var many = 0;
     if (bad == shabda_err_out_of_memory()) {
         _kiran_heap_free(al);
@@ -545,24 +545,23 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
 # Makes the plan for these sounds, and takes all the memory that saying them needs, so that no step does. Returns 1, 0
 # when svara can't say them, or -1 without memory.
 fn _kiran_speech_plan(s: *KiranSpeech, events, who, higher: f64, frames: *i64, room: *i64): i64 {
-    s.arena = _kiran_heap_open();
+    s.arena = _kiran_heap();
     if (s.arena == 0) { return -1; }
     var right = _kiran_speech_ready(s, events, who, higher, frames);
-    _kiran_heap_close(s.arena);
     room[0] = 2 * s.longest + s.hold;
     return right;
 }
 # Does that, in the memory of `s`.
 fn _kiran_speech_ready(s: *KiranSpeech, events, who, higher: f64, frames: *i64): i64 {
-    s.sequence = svara_sequence_new();
-    s.voice = svara_seq_voice_clone(who);
+    s.sequence = svara_sequence_new_a(s.arena);
+    s.voice = svara_seq_voice_clone_a(s.arena, who);
     if (svara_is_refused(s.sequence) == 1 || svara_is_refused(s.voice) == 1) { return -1; }
     for (var i = 0; i < vec_len(events); i += 1) {
         var long: f64 = SvPhonemeEvent_duration(vec_get(events, i));
         # Nobody says anything that is this long, however fast.
         if ((long * 2.3 / s.speed * s.rate < 16777216.0) == false) { return 0; }
         if (long != 0.0) {
-            if (svara_is_err(svara_sequence_push(s.sequence, vec_get(events, i))) == 1) { return -1; }
+            if (svara_is_err(svara_sequence_push_a(s.arena, s.sequence, vec_get(events, i))) == 1) { return -1; }
         }
     }
     s.many = svara_sequence_len(s.sequence);
@@ -573,7 +572,7 @@ fn _kiran_speech_ready(s: *KiranSpeech, events, who, higher: f64, frames: *i64):
     if (f0 > 1800.0) { f0 = 1800.0; }
     if ((f0 > 20.0) == false) { f0 = 20.0; }
     SvVoiceProfile_set_base_f0(s.voice, f0);
-    s.maker = svara_synthctx_new(s.voice, s.rate);
+    s.maker = svara_synthctx_new_a(s.arena, s.voice, s.rate);
     if (s.maker == SVARA_ERR_COMPUTATION) { return -1; }
     if (svara_is_refused(s.maker) == 1) { return 0; }
     if (_kiran_speech_measure(s, frames) == 0) { return 0; }
@@ -830,9 +829,10 @@ fn _kiran_calls_of(species): cstring {
 
 # Finds what `text` asks an animal of this species for: the call, what it is about, and how many seconds it takes.
 # What a call by itself is about, and how long it is, is as prani has it for a species that is known for it, and else
-# as above. Returns 1, or 0 for a word that is neither a call nor what one can be about.
-fn _kiran_call_find(species, text: Str, call: *i64, about: *i64, seconds: *f64): i64 {
-    var known = species_bout_template(species);
+# as above. What prani tells of it comes from the memory `al`. Returns 1, or 0 for a word that is neither a call nor
+# what one can be about.
+fn _kiran_call_find(al, species, text: Str, call: *i64, about: *i64, seconds: *f64): i64 {
+    var known = species_bout_template_a(al, species);
     var list: cstring = _kiran_calls_of(species);
     call[0] = _kiran_word_of(_KIRAN_CALLS, text);
     about[0] = _kiran_word_of(_KIRAN_CALLS_ABOUT, text);
@@ -882,25 +882,26 @@ fn _kiran_call_species(k): i64 {
     return k;
 }
 
-# prani's voice for number k of _KIRAN_VOICE_SPECIES, from alloc(), and how loud it is on top of that, into `loud`.
+# prani's voice for number k of _KIRAN_VOICE_SPECIES, in the memory `al`, and how loud it is on top of that, into
+# `loud`.
 #
 # A calm one calls as prani's own voices do, and an agitated one as loud as it can. Entity number `who` is a little
 # smaller or larger than others of its kind, by up to a semitone, so that a pack doesn't howl with one voice; and each
 # of its calls, of which this is number `nth`, is up to a third of a semitone higher or lower.
-fn _kiran_call_voice(k, arousal: f32, fatigue: f32, who, nth, loud: *f64): i64 {
+fn _kiran_call_voice(al, k, arousal: f32, fatigue: f32, who, nth, loud: *f64): i64 {
     loud[0] = 1.0;
     var v = 0;
     if (k >= PRANI_SP_COUNT && k < 24) {
-        var all = preset_all();
+        var all = preset_all_a(al);
         if (prani_is_err(all) == 1) { return all; }
-        v = preset_build(vec_get(all, k - PRANI_SP_COUNT));
-    } else { v = crvoice_new(_kiran_call_species(k)); }
-    var state = fatigue_new();
+        v = preset_build_a(al, vec_get(all, k - PRANI_SP_COUNT));
+    } else { v = crvoice_new_a(al, _kiran_call_species(k)); }
+    var state = fatigue_new_a(al);
     if (prani_is_err(v) == 1 || prani_is_err(state) == 1) { return PRANI_ERR_ALLOC; }
     var tired: f64 = _kiran_call_part(fatigue);
     var agitated: f64 = _kiran_call_part(arousal);
     FatigueState_set_fatigue(state, tired);
-    var less = fatigue_modifiers(state);
+    var less = fatigue_modifiers_a(al, state);
     if (prani_is_err(less) == 1) { return less; }
     var params = CreatureVoice_params(v);
     var size: f64 = CreatureVoice_size_scale(v);
@@ -956,7 +957,7 @@ fn _kiran_call_begin(k, text: Str, arousal: f32, fatigue: f32, who, nth, rate, f
     if (c == 0) { return c; }
     memset(c, 0, sizeof(KiranCall));
     c.text = _kiran_text_copy(text);
-    if (c.text != 0) { c.arena = _kiran_heap_open(); }
+    if (c.text != 0) { c.arena = _kiran_heap(); }
     if (c.arena == 0) {
         _kiran_call_drop(c);
         return _kiran_call(0);
@@ -966,14 +967,13 @@ fn _kiran_call_begin(k, text: Str, arousal: f32, fatigue: f32, who, nth, rate, f
     var seconds: f64[1];
     var loud: f64[1];
     var bad = PRANI_ERR_INVALID_VOCALIZATION;
-    if (_kiran_call_find(_kiran_call_species(k), c.text, &call, &about, &seconds) == 1) {
-        bad = _kiran_call_voice(k, arousal, fatigue, who, nth, &loud);
+    if (_kiran_call_find(c.arena, _kiran_call_species(k), c.text, &call, &about, &seconds) == 1) {
+        bad = _kiran_call_voice(c.arena, k, arousal, fatigue, who, nth, &loud);
         if (prani_is_err(bad) == 0) {
             bad = _kiran_call_plan(c, bad, call[0], about[0], f64_from(rate), seconds[0]);
             c.loud = loud[0] * _KIRAN_CALL_LOUD;
         }
     }
-    _kiran_heap_close(c.arena);
     frames[0] = c.total;
     room[0] = 2 * c.size;
     if (prani_is_err(bad) == 0 && c.total > 0) { return c; }
@@ -989,13 +989,13 @@ const _KIRAN_CALL_LOUD = 1.2;
 # Makes the plan for a call of voice `v`. Returns a number below 0 for a call that this species doesn't have, or
 # without memory.
 fn _kiran_call_plan(c: *KiranCall, v, call, about, rate: f64, seconds: f64): i64 {
-    c.stream = stream_new(v, call, about, rate, seconds);
+    c.stream = stream_new_a(c.arena, v, call, about, rate, seconds);
     if (prani_is_err(c.stream) == 1) { return c.stream; }
     c.total = stream_total_samples(c.stream);
     c.size = SynthStream_block_size(c.stream);
-    c.piece = prani_vec_with_capacity(c.size);
+    c.piece = prani_vec_with_capacity_a(c.arena, c.size);
     if (c.piece < 0) { return c.piece; }
-    return prani_vec_push_zeros(c.piece, c.size);
+    return prani_vec_push_zeros_a(c.arena, c.piece, c.size);
 }
 
 # Makes the next piece, and puts it into `d`. What is over before frame `from` isn't made. Returns 1, 0 when there is
@@ -1265,16 +1265,18 @@ fn _kiran_talk_begin(w: *KiranWorld, a: *KiranAudio, t: *KiranVoices, v: *KiranV
     v.drop = &_kiran_talk_drop;
     if (q.kind == _KIRAN_VOICE_SPEECH) {
         var s: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, q.entity);
-        var al = _kiran_heap_open();
+        var al = _kiran_heap();
         if (al == 0) { return 0; }
         var own: *KiranOwnVoice = _kiran_voices_own(t, s.profile_name);
         var who = own;
-        if (own == 0) { who = _kiran_speech_voice(s.of, s.profile_name); } else {
+        if (own == 0) { who = _kiran_speech_voice(al, s.of, s.profile_name); } else {
             who = who + offsetof(KiranOwnVoice, voice);
         }
-        _kiran_heap_close(al);
-        v.work = _kiran_speech_begin(t.engine, q.text, who, _kiran_speech_semitones(f32_to(s.pitch_shift)),
-          _kiran_speech_speed(s.rate), a.sample_rate, &frames, &room, &why);
+        why[0] = KIRAN_ERR_OUT_OF_MEMORY;
+        if (who != 0) {
+            v.work = _kiran_speech_begin(t.engine, q.text, who, _kiran_speech_semitones(f32_to(s.pitch_shift)),
+              _kiran_speech_speed(s.rate), a.sample_rate, &frames, &room, &why);
+        }
         _kiran_heap_free(al);
     } else {
         var s: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, q.entity);

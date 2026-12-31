@@ -107,14 +107,14 @@ goes on and its sound is heard. Its pictures are a new feature, after 2.0.0, onc
 
 ### 1.3 The dependencies on 2026-12-28
 
-The newest tag of each that has cyrius 6.7.24 in its manifest; eight were updated on 2026-12-30, and seventeen on 2026-12-31, whose repairs kiran had asked for.
+The newest tag of each that has cyrius 6.7.24 in its manifest; eight were updated on 2026-12-30, and twenty-one on 2026-12-31, whose repairs kiran had asked for.
 
 | Feature | Versions |
 |---|---|
 | core | hisab 3.6.2 |
 | `rendering` | soorat 2.4.0, prakash 2.16.0, ranga 2.5.1 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
-| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.8 (its core bundle), naad 2.3.8, shravan 2.12.9, goonj 2.4.1, garjan 2.9.1, ghurni 2.8.2 (with vani 1.3.2, shipped as well) |
-| `voice` | svara 3.15.1, shabda 3.6.0, prani 2.4.1 (with naad, goonj, varna 2.7.0, shabdakosh 3.5.0) |
+| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.8 (its core bundle), naad 2.3.9, shravan 2.12.9, goonj 2.4.1, garjan 2.9.2, ghurni 2.8.2 (with vani 1.3.2, shipped as well) |
+| `voice` | svara 3.15.2, shabda 3.6.0, prani 2.4.2 (with naad, goonj, varna 2.7.0, shabdakosh 3.5.0) |
 | `physics`, `fluids`, `navigation` | impetus 2.1.1, pravash 2.2.0, raasta 2.1.1 |
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.7 (its client bundle), kavach 3.14.11 (its bundle for modules), majra 2.13.5 (its relay bundle) |
 | `dynamics` | dravya 2.2.1, ushma 2.1.1, pavan 2.1.1; bijli 2.1.0 is not used |
@@ -493,7 +493,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L30 | pravash | A step for water with air above it. In `PvSphSolver.step` a drop that is thinner than water at rest has a pressure below 0 and pulls the others, so that the drops of a tap pull each other up to 50 m/s. A setting that ends the pressure at 0 would do. `_kiran_fluid_free_step` is the same step with that, made of pravash's private parts, and as fast | nothing | on pravash's roadmap ("Negative free-surface pressure") |
 | L31 | pravash | Walls that count. To the solver a wall is empty space, so drops crowd at it, and a pool settles by one or two rows of drops. Drops in the wall, or a density that knows of it (Akinci and others, 2012), would do | nothing | on pravash's roadmap ("Boundary particles") |
 | L32 | raasta | A public call that appends to a `RaastaBuf`. raasta gives its lists out as these and takes them back, but puts something into one only by the private `_raasta_buf_append`, which kiran uses for paths | nothing | **done**: raasta 2.1.1 (`raasta_buf_append`), taken 2026-12-31 |
-| L33 | dhvani, garjan, ghurni, shravan, svara, prani, and cyrius | Memory that can be given back. They ask `alloc()`, which keeps everything. kiran leads that into an arena for each sound (`_kiran_heap_open`), but the stdlib does so only until the program's first thread is started, after which all of it is lost: 0.4 MB for a sentence, 8 kB for a call. And it keeps 96 bytes of each arena in any case | nothing | **done in shravan 2.12.8, ghurni 2.8.2 and dhvani 2.12.8**, taken 2026-12-31. Filed in naad, garjan, svara and prani, where it is being repaired: `constructors-that-take-an-allocator`. The stdlib's part waits for the discussion of L4 |
+| L33 | dhvani, garjan, ghurni, shravan, svara, prani, and cyrius | Memory that can be given back. They asked `alloc()`, which keeps everything, and once a game had a thread nothing could be led elsewhere: 0.4 MB for a sentence, 8 kB for a call | nothing | **done**: shravan 2.12.8, ghurni 2.8.2, dhvani 2.12.8, naad 2.3.9, garjan 2.9.2, svara 3.15.2 and prani 2.4.2, taken 2026-12-31. What is left is the stdlib's: it keeps 96 bytes of each arena, which waits for the discussion of L4 |
 | L34 | cyrius | **`dce = true` refuses a program with dhvani on x86_64**: "dead-code elimination corrupted 3 live function bodies". Nothing is corrupted. `wp_compact` in `src/common/ir.cyr` keeps the jump tables of functions that it has taken out, and `_fx_audit_live` then finds these numbers inside functions that have moved there. Dropping the tables of what is gone would do; without them every function passes. Other targets build | nothing: such a program is built with `CYRIUS_DCE=0` and carries 5 MB that it doesn't use | not filed: it is the language's, and waits for the next pins |
 | L35 | naad, garjan | The same bits on ARM. 5 of 47 sounds differ there in the last digit of an f64 (rain at its strongest, thunder, two kinds of water, footsteps on sand), as `f64_exp` does. ganita's correctly rounded one would do | nothing | **done**: garjan 2.9.1 and naad 2.3.8, taken 2026-12-31. A check holds all 47 sounds to one number on every target |
 | L36 | shravan | Constants that set themselves up. Until somebody calls `shravan_init_constants()`, WAV and FLAC files are read and written as silence, and it says that all is well. Its other tables are made when they are first needed | nothing: kiran calls it | **done**: shravan 2.12.8, taken 2026-12-31 |

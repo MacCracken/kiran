@@ -130,7 +130,6 @@ fn test_nose() {
     test_group("through the nose");
     var d: KiranSoundData;
     var right = 1;
-    var al = _kiran_heap_open();
     for (var k = 0; k < 2; k += 1) {
         var text: cstring = "moon";
         if (k == 1) { text = "boot"; }
@@ -153,8 +152,6 @@ fn test_nose() {
         right = right & ((other > 1000) == (k == 0)) & (svara_phoneme_class(SvPhonemeEvent_phoneme(vec_get(events, 1)))
           == SVARA_CLASS_VOWEL);
     }
-    _kiran_heap_close(al);
-    _kiran_heap_free(al);
     assert(right == 1, "that of moon, and not that of boot");
 }
 
@@ -162,7 +159,6 @@ fn test_nose() {
 fn test_joined() {
     test_group("put together");
     var d: KiranSoundData;
-    var al = _kiran_heap_open();
     var s: *KiranSpeech = say(&d, "Good morning.", svara_voice_new_female(), 1.0, 1.0);
     var events = svara_sequence_events(s.sequence);
     var other: KiranSpeech = *s;
@@ -193,8 +189,6 @@ fn test_joined() {
         right = d.samples[i] == f32_from(x);
     }
     assert(right == 1 && d.frames > 20000, "as svara does, to the last bit");
-    _kiran_heap_close(al);
-    _kiran_heap_free(al);
 }
 
 # How many hertz the strongest tone between two others has, in frames from..to.
@@ -220,8 +214,8 @@ fn hertz(d: *KiranSoundData, from, to, low: f64, high: f64): f64 {
 fn test_voices() {
     test_group("whose voice");
     var name: Str = str_from("guard");
-    var guard = _kiran_speech_voice(KIRAN_SPEAKER_MALE, name);
-    var again = _kiran_speech_voice(KIRAN_SPEAKER_MALE, str_from("GUARD"));
+    var guard = _kiran_speech_voice(default_alloc(), KIRAN_SPEAKER_MALE, name);
+    var again = _kiran_speech_voice(default_alloc(), KIRAN_SPEAKER_MALE, str_from("GUARD"));
     assert(memeq(guard, again, sizeof(SvVoiceProfile)) == 1, "a name always has the same voice");
     assert(memeq(guard, svara_voice_new_male(), sizeof(SvVoiceProfile)) == 0, "which isn't the plain one");
     var right = 1;
@@ -229,11 +223,11 @@ fn test_voices() {
     for (var k = 0; k < 4; k += 1) {
         var p, n = _kiran_doc_word(plain, k);
         var word = Str { p, n };
-        right = right & memeq(_kiran_speech_voice(KIRAN_SPEAKER_CHILD, &word), svara_voice_new_child(),
+        right = right & memeq(_kiran_speech_voice(default_alloc(), KIRAN_SPEAKER_CHILD, &word), svara_voice_new_child(),
           sizeof(SvVoiceProfile));
     }
-    right = right & memeq(_kiran_speech_voice(KIRAN_SPEAKER_FEMALE, str_from("")), svara_voice_new_female(),
-      sizeof(SvVoiceProfile));
+    right = right & memeq(_kiran_speech_voice(default_alloc(), KIRAN_SPEAKER_FEMALE, str_from("")),
+      svara_voice_new_female(), sizeof(SvVoiceProfile));
     assert(right == 1, "but for the plain ones");
     # 500 names: two semitones, 5 % and 0.03 at most, and all over that range.
     var low: f64 = 10.0;
@@ -247,7 +241,7 @@ fn test_voices() {
         store8(&text, 97 + i % 26);
         store8(&text + 1, 97 + i / 26);
         var word = Str { &text, 2 };
-        var v = _kiran_speech_voice(KIRAN_SPEAKER_MALE, &word);
+        var v = _kiran_speech_voice(default_alloc(), KIRAN_SPEAKER_MALE, &word);
         var f0: f64 = SvVoiceProfile_base_f0(v);
         var scale: f64 = SvVoiceProfile_formant_scale(v);
         var b: f64 = SvVoiceProfile_breathiness(v);

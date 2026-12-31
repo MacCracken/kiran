@@ -48,15 +48,16 @@ fn _kiran_speech_plain(name: Str): i64 {
 }
 
 # svara's voice for a man, a woman or a child of this name: up to two semitones higher or lower, with a head and a
-# throat up to 5 % smaller or larger, and up to 0.03 breathier. From alloc().
+# throat up to 5 % smaller or larger, and up to 0.03 breathier. In the memory `al`; 0 when there is none left.
 #must_use
-fn _kiran_speech_voice(of, name: Str): i64 {
+fn _kiran_speech_voice(al, of, name: Str): i64 {
     var v = 0;
     match of {
-        KIRAN_SPEAKER_FEMALE => { v = svara_voice_new_female(); }
-        KIRAN_SPEAKER_CHILD => { v = svara_voice_new_child(); }
-        _ => { v = svara_voice_new_male(); }
+        KIRAN_SPEAKER_FEMALE => { v = svara_voice_new_female_a(al); }
+        KIRAN_SPEAKER_CHILD => { v = svara_voice_new_child_a(al); }
+        _ => { v = svara_voice_new_male_a(al); }
     }
+    if (svara_is_refused(v) == 1) { return 0; }
     if (_kiran_speech_plain(name) == 1) { return v; }
     var f0: f64 = SvVoiceProfile_base_f0(v);
     var scale: f64 = SvVoiceProfile_formant_scale(v);
@@ -95,7 +96,7 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
     s.speed = speed;
     s.rate = f64_from(rate);
     var al = 0;
-    if (s.text != 0) { al = _kiran_heap_open(); }
+    if (s.text != 0) { al = _kiran_heap(); }
     if (al == 0) {
         _kiran_speech_drop(s);
         return _kiran_speech(0);
@@ -103,7 +104,6 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
     var events: i64[1];
     events[0] = 0;
     var bad = shabda_convert_a(al, engine, str_data(s.text), &events);
-    _kiran_heap_close(al);
     var many = 0;
     if (bad == shabda_err_out_of_memory()) {
         _kiran_heap_free(al);
@@ -123,24 +123,23 @@ fn _kiran_speech_begin(engine, text: Str, who, higher: f64, speed: f64, rate, fr
 # Makes the plan for these sounds, and takes all the memory that saying them needs, so that no step does. Returns 1, 0
 # when svara can't say them, or -1 without memory.
 fn _kiran_speech_plan(s: *KiranSpeech, events, who, higher: f64, frames: *i64, room: *i64): i64 {
-    s.arena = _kiran_heap_open();
+    s.arena = _kiran_heap();
     if (s.arena == 0) { return -1; }
     var right = _kiran_speech_ready(s, events, who, higher, frames);
-    _kiran_heap_close(s.arena);
     room[0] = 2 * s.longest + s.hold;
     return right;
 }
 # Does that, in the memory of `s`.
 fn _kiran_speech_ready(s: *KiranSpeech, events, who, higher: f64, frames: *i64): i64 {
-    s.sequence = svara_sequence_new();
-    s.voice = svara_seq_voice_clone(who);
+    s.sequence = svara_sequence_new_a(s.arena);
+    s.voice = svara_seq_voice_clone_a(s.arena, who);
     if (svara_is_refused(s.sequence) == 1 || svara_is_refused(s.voice) == 1) { return -1; }
     for (var i = 0; i < vec_len(events); i += 1) {
         var long: f64 = SvPhonemeEvent_duration(vec_get(events, i));
         # Nobody says anything that is this long, however fast.
         if ((long * 2.3 / s.speed * s.rate < 16777216.0) == false) { return 0; }
         if (long != 0.0) {
-            if (svara_is_err(svara_sequence_push(s.sequence, vec_get(events, i))) == 1) { return -1; }
+            if (svara_is_err(svara_sequence_push_a(s.arena, s.sequence, vec_get(events, i))) == 1) { return -1; }
         }
     }
     s.many = svara_sequence_len(s.sequence);
@@ -151,7 +150,7 @@ fn _kiran_speech_ready(s: *KiranSpeech, events, who, higher: f64, frames: *i64):
     if (f0 > 1800.0) { f0 = 1800.0; }
     if ((f0 > 20.0) == false) { f0 = 20.0; }
     SvVoiceProfile_set_base_f0(s.voice, f0);
-    s.maker = svara_synthctx_new(s.voice, s.rate);
+    s.maker = svara_synthctx_new_a(s.arena, s.voice, s.rate);
     if (s.maker == SVARA_ERR_COMPUTATION) { return -1; }
     if (svara_is_refused(s.maker) == 1) { return 0; }
     if (_kiran_speech_measure(s, frames) == 0) { return 0; }

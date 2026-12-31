@@ -298,6 +298,19 @@ fn test_memory() {
     new_world();
     weather(KIRAN_SOUND_RAIN, 0, 1.0);
     assert(go(FRAMES) == 1 && loud(FRAMES) > 0.0001, "where it rains as well");
+    # Every kind once, and then once more.
+    var each: i64[2];
+    for (var k = 0; k < 2; k += 1) {
+        var before = alloc_used();
+        for (var kind = 0; kind < 8; kind += 1) {
+            new_world();
+            weather(kind, 0, 1.0);
+            go(1024);
+        }
+        each[k] = alloc_used() - before;
+    }
+    # 96 bytes for the engine of each world, and 96 for what is heard there.
+    assert_eq(each[1], 8 * 2 * 96, "nor does any weather, step or blow leave anything");
     new_world();
     e = weather(KIRAN_SOUND_IMPACT, 0, 1.0);
     fl_fail_after(0);

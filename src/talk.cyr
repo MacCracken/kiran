@@ -236,16 +236,18 @@ fn _kiran_talk_begin(w: *KiranWorld, a: *KiranAudio, t: *KiranVoices, v: *KiranV
     v.drop = &_kiran_talk_drop;
     if (q.kind == _KIRAN_VOICE_SPEECH) {
         var s: *KiranVoiceSource = kiran_get<KiranVoiceSource>(w, q.entity);
-        var al = _kiran_heap_open();
+        var al = _kiran_heap();
         if (al == 0) { return 0; }
         var own: *KiranOwnVoice = _kiran_voices_own(t, s.profile_name);
         var who = own;
-        if (own == 0) { who = _kiran_speech_voice(s.of, s.profile_name); } else {
+        if (own == 0) { who = _kiran_speech_voice(al, s.of, s.profile_name); } else {
             who = who + offsetof(KiranOwnVoice, voice);
         }
-        _kiran_heap_close(al);
-        v.work = _kiran_speech_begin(t.engine, q.text, who, _kiran_speech_semitones(f32_to(s.pitch_shift)),
-          _kiran_speech_speed(s.rate), a.sample_rate, &frames, &room, &why);
+        why[0] = KIRAN_ERR_OUT_OF_MEMORY;
+        if (who != 0) {
+            v.work = _kiran_speech_begin(t.engine, q.text, who, _kiran_speech_semitones(f32_to(s.pitch_shift)),
+              _kiran_speech_speed(s.rate), a.sample_rate, &frames, &room, &why);
+        }
         _kiran_heap_free(al);
     } else {
         var s: *KiranCreatureVoiceSource = kiran_get<KiranCreatureVoiceSource>(w, q.entity);

@@ -46,32 +46,32 @@ fn _kiran_made_environment(v: *KiranVoice, rate: f64): i64 {
             # As far away as it is weak: a hundred metres at its strongest. The thunder comes after the light.
             var far: f64 = 100.0 / v.loud;
             if ((far < 10000.0) == false) { far = 10000.0; }
-            s = thunder_new(far, rate);
+            s = thunder_new_a(v.arena, far, rate);
             v.length = f64_to((far / 343.375 + 0.05 + 4.7 * (0.5 + 0.001 * far)) * rate);
             if (s > 0) {
                 _kiran_made_vary(v.variation, Thunder_rng(s), Thunder_crack_noise(s), Thunder_rumble_noise(s), 0);
             }
         }
         KIRAN_SOUND_RAIN => {
-            s = rain_new(v.strength - 1, rate);
+            s = rain_new_a(v.arena, v.strength - 1, rate);
             if (s > 0) { _kiran_made_vary(v.variation, Rain_rng(s), Rain_drop_noise(s), 0, 0); }
         }
         KIRAN_SOUND_WIND => {
             # From a breeze to a gale, in metres a second.
-            s = wind_new(25.0 * level, 0.5, rate);
+            s = wind_new_a(v.arena, 25.0 * level, 0.5, rate);
             if (s > 0) { _kiran_made_vary(v.variation, Wind_rng(s), Wind_noise_gen(s), 0, 0); }
         }
         KIRAN_SOUND_FIRE => {
-            s = fire_new(level, rate);
+            s = fire_new_a(v.arena, level, rate);
             if (s > 0) { _kiran_made_vary(v.variation, Fire_rng(s), Fire_roar_noise(s), Fire_crackle_noise(s), 0); }
         }
         KIRAN_SOUND_WATER => {
-            s = water_new(v.of, level, rate);
+            s = water_new_a(v.arena, v.of, level, rate);
             v.length = f64_to(1.5 * rate);
             if (s > 0) { _kiran_made_vary(v.variation, Water_rng(s), Water_noise_gen(s), 0, 0); }
         }
         KIRAN_SOUND_AMBIENT => {
-            s = texture_new(v.of, level, rate);
+            s = texture_new_a(v.arena, v.of, level, rate);
             if (s > 0) {
                 _kiran_made_vary(v.variation, AmbientTexture_rng(s), AmbientTexture_low_noise(s),
                   AmbientTexture_mid_noise(s), AmbientTexture_high_noise(s));
@@ -82,7 +82,7 @@ fn _kiran_made_environment(v: *KiranVoice, rate: f64): i64 {
             var how = MOVEMENT_WALK;
             if (v.strength == 1) { how = MOVEMENT_SNEAK; }
             if (v.strength == _KIRAN_MADE_STEPS) { how = MOVEMENT_RUN; }
-            s = footstep_new(v.of, how, rate);
+            s = footstep_new_a(v.arena, v.of, how, rate);
             if (s > 0) { _kiran_made_vary(v.variation, Footstep_rng(s), Footstep_noise_gen(s), 0, 0); }
         }
         _ => { }
@@ -92,7 +92,7 @@ fn _kiran_made_environment(v: *KiranVoice, rate: f64): i64 {
 
 # Makes a blow whole, and keeps it as the samples of the voice. Returns 1, or 0 without memory.
 fn _kiran_made_impact(v: *KiranVoice, rate: f64): i64 {
-    var s = impact_new(v.of, rate);
+    var s = impact_new_a(v.arena, v.of, rate);
     if (garjan_is_err(s) == 1) { return 0; }
     _kiran_made_vary(v.variation, Impact_rng(s), Impact_transient_noise(s), 0, 0);
     var how = IMPACT_STRIKE;
@@ -104,8 +104,8 @@ fn _kiran_made_impact(v: *KiranVoice, rate: f64): i64 {
     var made = impact_synthesize_velocity(s, how, v.loud);
     if (garjan_is_err(made) == 1) { return 0; }
     var n = vec_len(made);
-    var d: *KiranSoundData = _kiran_sound_data(alloc(sizeof(KiranSoundData)));
-    var to: *f32 = _kiran_floats_of(alloc(sizeof(f32) * n + 1));
+    var d: *KiranSoundData = _kiran_sound_data(alloc_via(v.arena, sizeof(KiranSoundData)));
+    var to: *f32 = _kiran_floats_of(alloc_via(v.arena, sizeof(f32) * n + 1));
     if (d == 0 || to == 0) { return 0; }
     for (var i = 0; i < n; i += 1) { to[i] = f32_from(_kiran_f64_of(vec_get(made, i))); }
     d.path = 0;
@@ -121,7 +121,6 @@ fn _kiran_made_impact(v: *KiranVoice, rate: f64): i64 {
 # Makes what makes a machine's sound, in the memory of the voice, or what is no address.
 fn _kiran_made_machine(v: *KiranVoice, rate: f64): i64 {
     var al = v.arena;
-    if (al == 0) { return 0; }
     match v.kind {
         KIRAN_SOUND_ENGINE => { return ghurni_engine_new_a(al, v.of, 4, rate); }
         KIRAN_SOUND_MOTOR => { return ghurni_motor_new_a(al, v.of, 4, rate); }
@@ -168,18 +167,14 @@ fn _kiran_made_play(a: *KiranAudio, v: *KiranVoice): i64 {
 # memory.
 fn _kiran_made_begin(a: *KiranAudio, v: *KiranVoice): i64 {
     var rate: f64 = f64_from(a.sample_rate);
+    v.arena = _kiran_heap();
+    if (v.arena == 0) { return 0; }
     var s = 0;
-    if (v.key >> 40 == _KIRAN_VOICE_MECHANICAL) {
-        v.arena = _kiran_heap();
-        s = _kiran_made_machine(v, rate);
+    if (v.key >> 40 == _KIRAN_VOICE_MECHANICAL) { s = _kiran_made_machine(v, rate); }
+    elif (v.kind == KIRAN_SOUND_IMPACT) {
+        s = _kiran_made_impact(v, rate);
     } else {
-        v.arena = _kiran_heap_open();
-        if (v.kind == KIRAN_SOUND_IMPACT) {
-            s = _kiran_made_impact(v, rate);
-        } else {
-            s = _kiran_made_environment(v, rate);
-        }
-        _kiran_heap_close(v.arena);
+        s = _kiran_made_environment(v, rate);
     }
     if (s <= 0) { return 0; }
     if (v.data == 0) { v.synth = s; }

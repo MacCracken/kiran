@@ -51,9 +51,10 @@ fn _kiran_calls_of(species): cstring {
 
 # Finds what `text` asks an animal of this species for: the call, what it is about, and how many seconds it takes.
 # What a call by itself is about, and how long it is, is as prani has it for a species that is known for it, and else
-# as above. Returns 1, or 0 for a word that is neither a call nor what one can be about.
-fn _kiran_call_find(species, text: Str, call: *i64, about: *i64, seconds: *f64): i64 {
-    var known = species_bout_template(species);
+# as above. What prani tells of it comes from the memory `al`. Returns 1, or 0 for a word that is neither a call nor
+# what one can be about.
+fn _kiran_call_find(al, species, text: Str, call: *i64, about: *i64, seconds: *f64): i64 {
+    var known = species_bout_template_a(al, species);
     var list: cstring = _kiran_calls_of(species);
     call[0] = _kiran_word_of(_KIRAN_CALLS, text);
     about[0] = _kiran_word_of(_KIRAN_CALLS_ABOUT, text);
@@ -103,25 +104,26 @@ fn _kiran_call_species(k): i64 {
     return k;
 }
 
-# prani's voice for number k of _KIRAN_VOICE_SPECIES, from alloc(), and how loud it is on top of that, into `loud`.
+# prani's voice for number k of _KIRAN_VOICE_SPECIES, in the memory `al`, and how loud it is on top of that, into
+# `loud`.
 #
 # A calm one calls as prani's own voices do, and an agitated one as loud as it can. Entity number `who` is a little
 # smaller or larger than others of its kind, by up to a semitone, so that a pack doesn't howl with one voice; and each
 # of its calls, of which this is number `nth`, is up to a third of a semitone higher or lower.
-fn _kiran_call_voice(k, arousal: f32, fatigue: f32, who, nth, loud: *f64): i64 {
+fn _kiran_call_voice(al, k, arousal: f32, fatigue: f32, who, nth, loud: *f64): i64 {
     loud[0] = 1.0;
     var v = 0;
     if (k >= PRANI_SP_COUNT && k < 24) {
-        var all = preset_all();
+        var all = preset_all_a(al);
         if (prani_is_err(all) == 1) { return all; }
-        v = preset_build(vec_get(all, k - PRANI_SP_COUNT));
-    } else { v = crvoice_new(_kiran_call_species(k)); }
-    var state = fatigue_new();
+        v = preset_build_a(al, vec_get(all, k - PRANI_SP_COUNT));
+    } else { v = crvoice_new_a(al, _kiran_call_species(k)); }
+    var state = fatigue_new_a(al);
     if (prani_is_err(v) == 1 || prani_is_err(state) == 1) { return PRANI_ERR_ALLOC; }
     var tired: f64 = _kiran_call_part(fatigue);
     var agitated: f64 = _kiran_call_part(arousal);
     FatigueState_set_fatigue(state, tired);
-    var less = fatigue_modifiers(state);
+    var less = fatigue_modifiers_a(al, state);
     if (prani_is_err(less) == 1) { return less; }
     var params = CreatureVoice_params(v);
     var size: f64 = CreatureVoice_size_scale(v);
@@ -177,7 +179,7 @@ fn _kiran_call_begin(k, text: Str, arousal: f32, fatigue: f32, who, nth, rate, f
     if (c == 0) { return c; }
     memset(c, 0, sizeof(KiranCall));
     c.text = _kiran_text_copy(text);
-    if (c.text != 0) { c.arena = _kiran_heap_open(); }
+    if (c.text != 0) { c.arena = _kiran_heap(); }
     if (c.arena == 0) {
         _kiran_call_drop(c);
         return _kiran_call(0);
@@ -187,14 +189,13 @@ fn _kiran_call_begin(k, text: Str, arousal: f32, fatigue: f32, who, nth, rate, f
     var seconds: f64[1];
     var loud: f64[1];
     var bad = PRANI_ERR_INVALID_VOCALIZATION;
-    if (_kiran_call_find(_kiran_call_species(k), c.text, &call, &about, &seconds) == 1) {
-        bad = _kiran_call_voice(k, arousal, fatigue, who, nth, &loud);
+    if (_kiran_call_find(c.arena, _kiran_call_species(k), c.text, &call, &about, &seconds) == 1) {
+        bad = _kiran_call_voice(c.arena, k, arousal, fatigue, who, nth, &loud);
         if (prani_is_err(bad) == 0) {
             bad = _kiran_call_plan(c, bad, call[0], about[0], f64_from(rate), seconds[0]);
             c.loud = loud[0] * _KIRAN_CALL_LOUD;
         }
     }
-    _kiran_heap_close(c.arena);
     frames[0] = c.total;
     room[0] = 2 * c.size;
     if (prani_is_err(bad) == 0 && c.total > 0) { return c; }
@@ -210,13 +211,13 @@ const _KIRAN_CALL_LOUD = 1.2;
 # Makes the plan for a call of voice `v`. Returns a number below 0 for a call that this species doesn't have, or
 # without memory.
 fn _kiran_call_plan(c: *KiranCall, v, call, about, rate: f64, seconds: f64): i64 {
-    c.stream = stream_new(v, call, about, rate, seconds);
+    c.stream = stream_new_a(c.arena, v, call, about, rate, seconds);
     if (prani_is_err(c.stream) == 1) { return c.stream; }
     c.total = stream_total_samples(c.stream);
     c.size = SynthStream_block_size(c.stream);
-    c.piece = prani_vec_with_capacity(c.size);
+    c.piece = prani_vec_with_capacity_a(c.arena, c.size);
     if (c.piece < 0) { return c.piece; }
-    return prani_vec_push_zeros(c.piece, c.size);
+    return prani_vec_push_zeros_a(c.arena, c.piece, c.size);
 }
 
 # Makes the next piece, and puts it into `d`. What is over before frame `from` isn't made. Returns 1, 0 when there is

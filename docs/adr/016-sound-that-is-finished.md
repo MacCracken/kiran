@@ -33,7 +33,7 @@ Where a sound is in its file is added up without any error ([ADR 008](008-exact-
 
 ### Memory
 
-garjan only knows `alloc()`, which gives nothing back. Each sound that is made gets memory of its own for that, which is given back when it ends (L33). shravan, ghurni and dhvani take the memory that they are given, since 2.12.8, 2.8.2 and 2.12.8.
+Each sound that is made, and each file while it is read, gets memory of its own, which is given back when it ends. What the libraries need for it comes from there, since all of them take an allocator (2026-12-31; until then it was lost in every game with threads, L33).
 
 ## Consequences
 
@@ -46,7 +46,7 @@ garjan only knows `alloc()`, which gives nothing back. Each sound that is made g
 - **Negative** — In front and behind sound the same, and so do above and below: two loudspeakers can't tell them apart. Walls, rooms and doors are in [ADR 017](017-rooms-that-are-heard.md).
 - **Negative** — Weather and machines take 16,000 frames in a second or more. `kiran_audio_make_sounds` says so.
 - **Negative** — For now a game with sound is built without `dce = true` on x86_64, or cyrius refuses it (L34). It is up to 5 MB larger then.
-- **Negative** — What the sound of weather, a step or a blow needs is lost memory once the game has started a thread, and 96 bytes each time in any case (L33). Speech loses 0.4 MB for each sentence then, and an animal 8 kB for each call. Machines, files and films lose nothing.
+- **Neutral** — The stdlib keeps 96 bytes of each such memory for good (L33). A thousand steps are 96 kB.
 - **Positive** — A sound is the same to the last bit on every target, whether it is made or comes from a file (since garjan 2.9.1; before, 5 of 47 differed on ARM in the last digit of an f64).
 
 ## Alternatives considered

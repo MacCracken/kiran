@@ -948,27 +948,6 @@ fn _kiran_voice_place(v: *KiranVoice): *KiranSum64 {
 # Memory that is given back as a whole, by _kiran_heap_free: an allocator, or 0. The stdlib keeps 96 bytes of each.
 #must_use
 fn _kiran_heap(): i64 { return arena_allocator_growable(65536); }
-# Lets all that is asked for with alloc() come from such memory, until _kiran_heap_close. Returns it, or 0 when there is
-# none to be had.
-#
-# UPSTREAM(L33) — garjan, svara and prani only know alloc(), which never gives anything back. Once a game has started a
-# thread the stdlib doesn't lead alloc() elsewhere any more; then all that these three take is lost, and heard all the
-# same.
-fn _kiran_heap_open(): i64 {
-    var al = _kiran_heap();
-    if (al != 0) { _kiran_heap_leads = 2 * _kiran_heap_leads + (alloc_push(al) == 0); }
-    return al;
-}
-# Whether alloc() was led there: a bit for each that is open, one inside of the other, the last one lowest.
-var _kiran_heap_leads = 0;
-# Ends that.
-fn _kiran_heap_close(al): i64 {
-    if (al == 0) { return 0; }
-    var led = _kiran_heap_leads & 1;
-    _kiran_heap_leads = _kiran_heap_leads >> 1;
-    if (led == 0) { return 0; }
-    return alloc_pop();
-}
 # Gives such memory back.
 fn _kiran_heap_free(al): i64 {
     if (al == 0) { return 0; }

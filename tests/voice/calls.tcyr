@@ -45,20 +45,19 @@ fn test_whole() {
                 right = right & (c != 0);
                 if (c != 0) {
                     while (_kiran_call_step(c, &d, 0) == 1) { }
-                    var al = _kiran_heap_open();
+                    var al = _kiran_heap();
                     var is: i64[1];
                     var about: i64[1];
                     var long: f64[1];
                     var by: f64[1];
-                    right = right & _kiran_call_find(species, &text, &is, &about, &long) & (is[0] == call);
-                    var v = _kiran_call_voice(k, arousal, fatigue, 3, 5, &by);
+                    right = right & _kiran_call_find(al, species, &text, &is, &about, &long) & (is[0] == call);
+                    var v = _kiran_call_voice(al, k, arousal, fatigue, 3, 5, &by);
                     var want = crvoice_vocalize_with_intent(v, call, about[0], 24000.0, long[0]);
                     right = right & (vec_len(want) == c.total) & (c.given == c.total);
                     for (var i = 0; i < c.total && right == 1; i += 1) {
                         var x: f64 = vec_get(want, i);
                         right = d.samples[i] == f32_from(x * (by[0] * 1.2));
                     }
-                    _kiran_heap_close(al);
                     _kiran_heap_free(al);
                     for (var i = c.total; i < c.total + 1000; i += 1) { right = right & (d.samples[i] == 0.0); }
                     many = many + 1;
@@ -202,7 +201,7 @@ fn finds(species, text: cstring, call, about, seconds: f64): i64 {
     var is: i64[1];
     var of: i64[1];
     var long: f64[1];
-    if (_kiran_call_find(species, str_from(text), &is, &of, &long) == 0) { return 0; }
+    if (_kiran_call_find(default_alloc(), species, str_from(text), &is, &of, &long) == 0) { return 0; }
     return is[0] == call && of[0] == about && long[0] == seconds;
 }
 # All that one can ask an animal for.
@@ -228,7 +227,7 @@ fn test_words() {
             var call: i64[1];
             var about: i64[1];
             var long: f64[1];
-            right = right & _kiran_call_find(s, &word, &call, &about, &long) & (about[0] == k);
+            right = right & _kiran_call_find(default_alloc(), s, &word, &call, &about, &long) & (about[0] == k);
             right = right & species_supports_vocalization(s, call[0]) & (long[0] > 0.1);
         }
     }
@@ -251,7 +250,7 @@ fn test_words() {
 # How high a voice is by itself.
 fn height(k, arousal: f32, fatigue: f32, who, nth): f64 {
     var by: f64[1];
-    var x: f64 = crvoice_effective_f0(_kiran_call_voice(k, arousal, fatigue, who, nth, &by));
+    var x: f64 = crvoice_effective_f0(_kiran_call_voice(default_alloc(), k, arousal, fatigue, who, nth, &by));
     return x;
 }
 # Whose voice it is.
@@ -275,14 +274,14 @@ fn test_voices() {
     assert(height(14, 0.0, 0.0, 7, 1) > 1.5 * one, "a pup is higher");
     var tired: f64 = height(0, 0.0, 1.0, 7, 1);
     assert(tired < one - 15.0, "a tired one is lower");
-    var v = _kiran_call_voice(0, 0.0, 1.0, 7, 1, &by);
+    var v = _kiran_call_voice(default_alloc(), 0, 0.0, 1.0, 7, 1, &by);
     assert(by[0] > 0.59 && by[0] < 0.61, "and quieter");
-    v = _kiran_call_voice(0, 0.0, 0.0, 7, 1, &by);
+    v = _kiran_call_voice(default_alloc(), 0, 0.0, 0.0, 7, 1, &by);
     var calm: f64 = CreatureVoice_vocal_effort(v);
-    v = _kiran_call_voice(0, 1.0, 0.0, 7, 1, &by);
+    v = _kiran_call_voice(default_alloc(), 0, 1.0, 0.0, 7, 1, &by);
     var agitated: f64 = CreatureVoice_vocal_effort(v);
     assert(calm == 0.5 && agitated == 1.0 && by[0] == 1.0, "one that is agitated calls as loud as it can");
-    v = _kiran_call_voice(0, f32_from(F64_NAN), f32_from(F64_NAN), 7, 1, &by);
+    v = _kiran_call_voice(default_alloc(), 0, f32_from(F64_NAN), f32_from(F64_NAN), 7, 1, &by);
     calm = CreatureVoice_vocal_effort(v);
     assert(calm == 0.5 && by[0] == 1.0, "what is no number counts for nothing");
 }

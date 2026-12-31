@@ -14,9 +14,7 @@ What kiran's port has found in other libraries and filed there, for whoever repa
 
 ## First of all
 
-What one hears or sees, or what stops a game, most worth it first:
-
-1. **svara**: 0.4 MB that stay behind for each sentence in a game with threads (L33).
+Nothing that stops a game. What is left are decisions for the maintainer: svara's speed and hisses (L42), a decoder for Vorbis in shravan (L37), and modules that stay compiled in kavach (L14).
 
 ## By repository
 
@@ -31,12 +29,6 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 ### kavach
 
 `2026-12-30-modules-that-stay-compiled` (L14): each call of a script takes 6 ms, or 20 to 30 on a busy machine, and 100 on Windows, most of it for wasmtime to start. kiran asks beside the game. The issue has measurements and a recommendation, and is a decision for the maintainer.
-
-### One each
-
-| Repository, issue | What is wrong | What kiran does until then | |
-|---|---|---|---|
-| **naad**, **garjan**, **svara**, **prani** `2026-12-31-constructors-that-take-an-allocator` (L33) | memory that is never given back once a game has threads: 0.4 MB for each sentence | leads it into an arena while it can: `_kiran_heap_open` in `src/mix.cyr` | being repaired |
 
 ### Done
 
@@ -54,6 +46,7 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 | shravan 2.12.9 | sound on Windows (L16), no silence (L36), films packet by packet (L47), and memory of the caller's for all that reads (L33) | half of `film_sound.cyr` is gone |
 | kavach 3.14.11 | modules on Windows, a `wasmtime` of the game's own, and runs that leave nothing behind (L60) | scripts run on Windows |
 | dhvani 2.12.8 | memory of the caller's (L33), and another rate for a quarter of the time (L48) | builds its engine, sounds and films in memory of their own, also beside threads |
+| naad 2.3.9, garjan 2.9.2, svara 3.15.2, prani 2.4.2 | memory of the caller's for all that they make (L33) | nothing is lost any more for a step, a sentence or a howl, also beside threads |
 | ghurni 2.8.2 | memory of the caller's for all that it makes (L33) | builds machines in memory of their own, also beside threads |
 | garjan 2.9.1, naad 2.3.8 | the same bits on every target (L35) | holds all sounds to one number |
 | vanaspati 2.2.1 | an oak's height by its age, from forestry's tables (L68) | its oak and its bamboo grow by them |
