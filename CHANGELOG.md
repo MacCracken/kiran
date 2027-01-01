@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **ci** — the workflows use the latest stable releases of their actions: checkout 7.0.1, upload-artifact 7.0.2, download-artifact 8.0.2 and action-gh-release 3.1.1, each held to its commit
+
 ## [2.0.0] - 2026-12-31
 
 kiran in [Cyrius](https://github.com/MacCracken/cyrius). All of the Rust crate 1.1.0 is there, each number within one unit in the last place of the exact result, and the same bits on x86_64, ARM and Windows ([ADR 005](docs/adr/005-cyrius-port.md), [ADR 006](docs/adr/006-one-error-limit.md)). Much of what 1.1.0 only calculated now happens by itself. How it came about, phase by phase, is in [state.md](docs/development/state.md).
