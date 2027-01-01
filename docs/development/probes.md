@@ -61,7 +61,7 @@ cyrius drops unused code only from x86_64 programs so far.
 | `rendering audio physics-3d navigation ai scripting multiplayer` | 24.4 | compiles, with 0.8 MB left |
 | the same with `voice` | 26.9 | **refused**: too much source |
 | `biology chemistry astronomy` | 17.3 | compiles |
-| `astronomy world` | 16.5 | **refused**: more than 16,384 different float literals. avatara brings most of them |
+| `astronomy world` | 16.5 | **refused**: more than 16,384 float literals. avatara brings most of them |
 
 ## P2 — Names that two libraries define
 

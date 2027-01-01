@@ -710,6 +710,50 @@ fn test_component() {
     return 0;
 }
 
+# What a figure is told has the exact times of both animations, and nothing of a second one without a blend.
+fn test_exact_times() {
+    test_group("the exact times");
+    anew();
+    add("idle", 0);
+    add("walk", 1);
+    join(0, 1, 1.0, "go");
+    memset(p, 0xFF, sizeof(KiranAnimPlayback));
+    for (var i = 0; i < 7; i += 1) { tick(0.1); }
+    kiran_anim_playback(a, p);
+    var sums = p;
+    sums = sums + offsetof(KiranAnimPlayback, sums);
+    var none: KiranSumProducts;
+    _kiran_sum_products_clear(&none);
+    assert(memeq(sums, _kiran_anim_sum(a, 0), sizeof(KiranSumProducts)) == 1, "the time of the one that plays");
+    assert(memeq(sums + sizeof(KiranSumProducts), &none, sizeof(KiranSumProducts)) == 1, "and no other");
+    assert(p.blend_index == 0 && p.blend_time == 0.0 && p.blend_alpha == 0.0 && p.blend_once == 0,
+      "nor anything of it");
+    turn("go", 1);
+    for (var i = 0; i < 5; i += 1) { tick(0.1); }
+    kiran_anim_playback(a, p);
+    assert(memeq(sums, _kiran_anim_sum(a, 0), sizeof(KiranSumProducts)) == 1, "with a blend it is the same");
+    assert(memeq(sums + sizeof(KiranSumProducts), _kiran_anim_sum(a, 1), sizeof(KiranSumProducts)) == 1, "and both");
+    assert(memeq(sums, sums + sizeof(KiranSumProducts), sizeof(KiranSumProducts)) == 0, "which are not alike");
+    return 0;
+}
+
+# A blend of one second after three frames that make 1 - 2^-72 of it. As an f64 that is 1, and still it isn't over.
+fn test_by_a_hair() {
+    test_group("a blend that is not quite over");
+    anew();
+    add("idle", 0);
+    add("walk", 1);
+    join(0, 1, 1.0, "go");
+    turn("go", 1);
+    tick(_kiran_f32_of(0x3F7FFFFF));                       # 1 - 2^-24
+    tick(_kiran_f32_of(0x337FFFFF));                       # 2^-24 - 2^-48
+    tick(_kiran_f32_of(0x277FFFFF));                       # 2^-48 - 2^-72
+    assert(kiran_anim_is_blending(a) == 1 && a.alpha == 1.0 && plays("idle") == 1, "the last bit is missing");
+    tick(_kiran_f32_of(0x1B800000));                       # 2^-72
+    assert(kiran_anim_is_blending(a) == 0 && plays("walk") == 1, "and with it it is over");
+    return 0;
+}
+
 # The harness.
 fn main(): i64 {
     alloc_init();
@@ -730,6 +774,8 @@ fn main(): i64 {
     test_json_wrong();
     test_memory();
     test_around();
+    test_exact_times();
+    test_by_a_hair();
     test_component();
     return assert_summary();
 }

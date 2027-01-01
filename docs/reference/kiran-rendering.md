@@ -63,7 +63,7 @@ struct KiranCard {
 struct KiranSooratRenderer {
     ready; in_frame; frames; config: KiranRenderConfig; clear: KiranColor; has_camera; camera: KiranCamera;
     sprites; meshes; lights; ambient: KiranColor; shapes; card: *KiranCard; shadows: bool;
-    grading: KiranColorGrading;
+    grading: KiranColorGrading; blank: SrSprite;
 }
 
 # A mesh that is to be drawn, whether it throws no shadow, and the how-many-th it is; and what is worked out for it:

@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.3] - 2027-01-01
+
+Faster frames, with the same bits as before. A game needs no change.
+
+### Performance
+The numbers are the lowest average of six runs each of 2.0.2 and this, in turns on a Ryzen 7 5800H with a load of 15 to 20 from other work ([all of them](docs/development/speed.md#what-203-has-changed)).
+
+- **world** — `kiran_propagate_transforms` works out only who has moved, and what hangs on them: 1,000 entities that stand still take 169 µs, where it was 534. When all of them move it is as before, 561 µs. `kiran_transform_matrix` takes 145 ns, where it was 212
+- **render** — a camera's matrix takes 0.53 µs, where it was 6.5, and what it sees 0.76 µs, where it was 4.2: f64s with a bound settle nearly all of them, and the exact way only the rest. `kiran_box_is_visible` takes 98 ns for a box, where it was 344
+- **render** — 100 pictures in a frame take 6.5 µs, where it was 11.2
+- **animation** — a figure that goes over into another animation takes 0.40 µs, where it was 0.63, and one that plays takes 0.18 µs, where it was 0.23. Exact sums are added up and rounded faster, also for whatever else has them
+
+### Fixed
+- **world** — who takes kiran's count of rounds out of a world, as `kiran_remove_resource` can since 2.0.2, no longer leaves entities where they were: everybody gets a new place
+
 ## [2.0.2] - 2026-12-31
 
 Levels that change: a game goes on while its level is written, `kiran check` finds a word that nobody knows and a file that isn't there, and a resource can be taken out of a running world. What behaves differently is under Changed, with what a program has to do for it.

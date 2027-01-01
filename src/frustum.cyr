@@ -108,10 +108,10 @@ fn _kiran_frustum_matrix(f: *KiranFrustum): *HMat4f {
     return p + offsetof(KiranFrustum, matrix);
 }
 
-# Sets number i of plane k to a + b.
-fn _kiran_frustum_set(f: *KiranFrustum, k, i, a: f64, b: f64): i64 {
+# Sets number i of plane k to a + b, which are off by `more` already.
+fn _kiran_frustum_set(f: *KiranFrustum, k, i, a: f64, b: f64, more: f64): i64 {
     var n: *f64 = _kiran_frustum_plane(f, k);
-    var size: f64 = (f64_abs(a) + f64_abs(b)) * _KIRAN_FRUSTUM_ROOM;
+    var size: f64 = (f64_abs(a) + f64_abs(b)) * _KIRAN_FRUSTUM_ROOM + more;
     n[i] = a + b;
     if (i == 0) { n[7] = 0.0; }
     if (i == 3) { f.off[k] = size; } else {
@@ -140,15 +140,16 @@ fn kiran_frustum_of_matrix(f: *KiranFrustum, m: *HMat4f): i64 {
     var at: *f32 = _kiran_floats_of(m);
     memcpy(_kiran_frustum_matrix(f), m, sizeof(HMat4f));
     f.of_camera = 0;
-    for (var i = 0; i < 3; i += 1) { f.eye[i] = 0.0; }
+    var none: f64 = 0.0;
+    for (var i = 0; i < 3; i += 1) { f.eye[i] = none; }
     for (var k = 0; k < 6; k += 1) {
         # The row for w, and the one for x, y or z added to it or taken away. Near is where z is 0.
         var plus: f64 = 1.0;
         if ((k & 1) == 1) { plus = -1.0; }
         for (var i = 0; i < 4; i += 1) {
-            var w: f64 = 0.0;
+            var w: f64 = none;
             if (k != 4) { w = f32_to(at[4 * i + 3]); }
-            _kiran_frustum_set(f, k, i, w, plus * f32_to(at[4 * i + (k >> 1)]));
+            _kiran_frustum_set(f, k, i, w, plus * f32_to(at[4 * i + (k >> 1)]), none);
         }
     }
     return _kiran_frustum_settle(f);
@@ -159,43 +160,70 @@ fn kiran_frustum_of_matrix(f: *KiranFrustum, m: *HMat4f): i64 {
 fn kiran_frustum_of_camera(f: *KiranFrustum, c: *KiranCamera): i64 {
     memcpy(_kiran_frustum_camera(f), c, sizeof(KiranCamera));
     f.of_camera = 1;
+    var none: f64 = 0.0;
     var lens: KiranLens;
     _kiran_lens_set(&lens, c);
     var near: f64 = f32_to(c.near);
     var far: f64 = f32_to(c.far);
     var l: KiranLook;
     var way: KiranWide[3];
+    # The three axes as right, up and ahead, and how far off they can be: quickly, if that is good enough.
+    var v: f64[12];
+    var e: f64[12];
     var there = _kiran_all_finite(_kiran_floats_of(c), 9);
-    if (there == 1) { _kiran_look_set(&l, c); }
+    var quick = 0;
+    if (there == 1) {
+        quick = _kiran_look_quick(c, &v, &e);
+        if (quick == 0) { _kiran_look_set(&l, c); }
+    }
     f.eye[0] = f32_to(c.position.x);
     f.eye[1] = f32_to(c.position.y);
     f.eye[2] = f32_to(c.position.z);
     for (var i = 0; i < 3; i += 1) {
         var ahead: f64 = F64_NAN;
         var side: f64[2];
+        var off: f64[3];
         side[0] = F64_NAN;
         side[1] = F64_NAN;
-        if (there == 1) {
+        for (var k = 0; k < 3; k += 1) { off[k] = none; }
+        if (quick == 1) {
+            side[0] = v[3 * i] * lens.x;
+            side[1] = v[3 * i + 1] * lens.y;
+            ahead = v[3 * i + 2];
+            off[0] = e[3 * i] * f64_abs(lens.x);
+            off[1] = e[3 * i + 1] * f64_abs(lens.y);
+            off[2] = e[3 * i + 2];
+        } elif (there == 1) {
             _kiran_look_axis(&l, i, &way);
             side[0] = _kiran_wide_at(&way, 0).h * lens.x;
             side[1] = _kiran_wide_at(&way, 1).h * lens.y;
             ahead = _kiran_wide_at(&way, 2).h;
         }
         for (var k = 0; k < 6; k += 1) {
-            var x: f64 = 0.0;
+            var x: f64 = none;
             var w: f64 = ahead;
-            if (k < 4) { x = side[k / 2]; }
+            var more: f64 = off[2];
+            if (k < 4) {
+                x = side[k >> 1];
+                more = more + off[k >> 1];
+            }
             if (k == 1 || k == 3) { x = -x; }
-            if (k == 4) { w = -(ahead * lens.deep); }
-            if (k == 5) { w = ahead * (near / (near - far)); }
-            _kiran_frustum_set(f, k, i, w, x);
+            if (k == 4) {
+                w = -(ahead * lens.deep);
+                more = more * f64_abs(lens.deep);
+            }
+            if (k == 5) {
+                w = ahead * (near / (near - far));
+                more = more * f64_abs(near / (near - far));
+            }
+            _kiran_frustum_set(f, k, i, w, x, more + more);
         }
     }
     for (var k = 0; k < 6; k += 1) {
-        var w: f64 = 0.0;
+        var w: f64 = none;
         if (k == 4) { w = lens.deep * near; }
         if (k == 5) { w = -(lens.deep * near); }
-        _kiran_frustum_set(f, k, 3, w, 0.0);
+        _kiran_frustum_set(f, k, 3, w, none, none);
     }
     return _kiran_frustum_settle(f);
 }
@@ -311,6 +339,50 @@ fn kiran_frustum_sees(f: *KiranFrustum, b: *KiranBox): i64 {
 # rust src/render.rs: AABB::is_visible
 #must_use
 fn kiran_box_is_visible(b: *KiranBox, m: *HMat4f): i64 {
+    var at: *f32 = _kiran_floats_of(m);
+    var side: *f32 = _kiran_box_floats(b);
+    var mid: f64[3];
+    var half: f64[3];
+    var none: f64 = 0.0;
+    var by_half: f64 = 0.5;
+    var far: f64 = none;
+    var sum: f64 = none;
+    for (var i = 0; i < 3; i += 1) {
+        var low: f64 = f32_to(side[i]);
+        var high: f64 = f32_to(side[i + 3]);
+        sum = sum + low + high;
+        far = f64_max(far, f64_max(f64_abs(low), f64_abs(high)));
+        mid[i] = (low + high) * by_half;
+        half[i] = f64_abs(high - low) * by_half;
+    }
+    if (sum - sum != none) { return 1; }
+    # As kiran_frustum_of_matrix makes the planes and kiran_frustum_sees asks them, but one after the other: most boxes
+    # that aren't seen are beyond the first ones.
+    var unsure = 0;
+    for (var k = 0; k < 6 && unsure == 0; k += 1) {
+        var size: f64 = none;
+        var last: f64 = none;
+        sum = none;
+        for (var i = 0; i < 4; i += 1) {
+            var w: f64 = none;
+            if (k != 4) { w = f32_to(at[4 * i + 3]); }
+            var x: f64 = f32_to(at[4 * i + (k >> 1)]);
+            if ((k & 1) == 1) { x = -x; }
+            var n: f64 = w + x;
+            if (i == 3) {
+                sum = sum + n;
+                last = f64_abs(w) + f64_abs(x);
+            } else {
+                sum = sum + n * mid[i] + f64_abs(n) * half[i];
+                size = size + f64_abs(w) + f64_abs(x);
+            }
+        }
+        var off: f64 = (size * far + last) * _KIRAN_FRUSTUM_ROOM;
+        if (off - off != none) { continue; }                # with something in it that is no number it hides nothing
+        if (sum < -off) { return 0; }
+        unsure = sum <= off;
+    }
+    if (unsure == 0) { return 1; }
     var f: KiranFrustum;
     kiran_frustum_of_matrix(&f, m);
     return kiran_frustum_sees(&f, b);

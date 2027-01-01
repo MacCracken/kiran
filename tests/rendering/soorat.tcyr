@@ -103,6 +103,23 @@ fn test_sprites() {
     var middle: f32[2];
     SrSprite_center(s, &middle);
     assert(middle[0] == 116.0 && middle[1] == 216.0, "each from its upper left corner");
+    # Each number of it is another one, against what soorat makes of them one by one.
+    var one: KiranSprite;
+    var want: SrSprite;
+    one.texture_id = 7;
+    one.x = 1.5;
+    one.y = -2.5;
+    one.width = 3.0;
+    one.height = 4.0;
+    one.rotation = 0.75;
+    for (var i = 0; i < 4; i += 1) { one.color[i] = f32_from(f64_from(i + 1) / 8.0); }
+    SrSprite_new(_kiran_f32_bits(1.5), _kiran_f32_bits(-2.5), _kiran_f32_bits(3.0), _kiran_f32_bits(4.0), &want);
+    var colors = &one;
+    SrSprite_with_color(&want, colors + offsetof(KiranSprite, color));
+    SrSprite_with_rotation(&want, _kiran_f32_bits(0.75));
+    SrSprite_with_texture(&want, 7);
+    assert(tell(KiranDrawSprite(one)) == 1, "one more");
+    assert(memeq(SrSpriteBatch_get(kiran_soorat_sprites(r), 2), &want, sizeof(SrSprite)) == 1, "with all that it has");
     right = end() & begin();
     assert(right == 1 && kiran_soorat_sprite_count(r) == 0, "the next frame has none");
     var half: f32[4];

@@ -266,17 +266,34 @@ fn _kiran_spot_sure(v: f64, off: f64): i64 {
     return ((low | high) & 0x7FFFFFFF) == 0;               # 0 and -0
 }
 
-# Whether that is so for all 12.
+# Rounds a matrix to f32s if all 12 are sure. Returns 1, or 0 when one isn't: then _kiran_spot_round has to do it.
 #must_use
-fn _kiran_spot_all_sure(g: *f64, e: *f64): i64 {
-    for (var i = 0; i < 12; i += 1) {
-        if (_kiran_spot_sure(g[i], e[i]) == 0) { return 0; }
+fn _kiran_spot_quick(m: *HMat4f, g: *f64, e: *f64): i64 {
+    var to = m;
+    for (var c = 0; c < 12; c += 3) {
+        for (var r = c; r < c + 3; r += 1) {
+            var v: f64 = g[r];
+            var off: f64 = e[r];
+            var low = f32_from(v - off);                   # as in _kiran_spot_sure
+            var high = f32_from(v + off);
+            if (low != high) {
+                if (((low | high) & 0x7FFFFFFF) != 0) { return 0; }
+                low = f32_from(v + 0.0);
+            }
+            if ((low & 0x7FFFFFFF) >= 0x7F800000) { return 0; }
+            # What lies between two that are rounded to the same is rounded to it as well.
+            store32(to, low);
+            to = to + 4;
+        }
+        store32(to, 0);
+        to = to + 4;
     }
+    store32(to - 4, 0x3F800000);
     return 1;
 }
 
 # Rounds a matrix to f32s, from `wides` where the f64s aren't sure. There what is as small as the last of its 159 bits
-# can be is 0: parts that cancel out. `wides` may be 0 when all are sure.
+# can be is 0: parts that cancel out.
 fn _kiran_spot_round(m: *HMat4f, g: *f64, e: *f64, wides): i64 {
     var out: *f32 = _kiran_floats_of(m);
     for (var i = 0; i < 12; i += 1) {
@@ -303,7 +320,7 @@ fn kiran_transform_matrix(t: *KiranTransform, out: *HMat4f): i64 {
     var g: f64[12];
     var e: f64[12];
     _kiran_spot_local(t, &g, &e);
-    if (_kiran_spot_all_sure(&g, &e) == 1) { return _kiran_spot_round(out, &g, &e, 0); }
+    if (_kiran_spot_quick(out, &g, &e) == 1) { return 0; }
     var wides: f64[36];
     _kiran_wides_local(t, &wides);
     return _kiran_spot_round(out, &g, &e, &wides);
@@ -311,10 +328,17 @@ fn kiran_transform_matrix(t: *KiranTransform, out: *HMat4f): i64 {
 
 # ── all of a world ────────────────────
 
-# What is remembered of an entity while matrices are made: in which round it was looked at, what came out (a
-# _KIRAN_SPOT_*), the slot of its parent or -1, and the slot below it on the way that was gone up. `g` is its matrix
-# as seen from the world, and `e` and `n` how far off that can be, see _kiran_spot_product.
-struct KiranSpot { round; state; up; below; g: f64[12]; e: f64[12]; n: f64[3]; }
+# What is remembered of an entity: in which round it was looked at, what came out (a _KIRAN_SPOT_*), the slot of its
+# parent or -1, and the slot below it on the way that was gone up. `g` is its matrix as seen from the world, and `e`
+# and `n` how far off that can be, see _kiran_spot_product.
+#
+# Who hasn't moved, and hangs on nobody who has, keeps its matrix. So it is remembered what that was made from: `made`
+# is the round in which it was, or 0 when it has none, `on` the slot of the one above it and `of` the `made` of that,
+# or 0 for nobody, and `own` the bits of its own transform, with `has` 1, or 0 when it had none. `wide` is 1 when it
+# needed the 159 bits, and `m` is the finished matrix, as somebody else may write into the KiranGlobalTransform.
+struct KiranSpot {
+    round; state; up; below; made; on; of; has; wide; own: i64[5]; m: i64[8]; g: f64[12]; e: f64[12]; n: f64[3];
+}
 
 # The same in 159 bits, for those that need it.
 struct KiranSpotWide { round; below; g: f64[36]; }
@@ -366,6 +390,20 @@ fn _kiran_spot_of_e(p: *KiranSpot): *f64 {
 fn _kiran_spot_of_n(p: *KiranSpot): *f64 {
     var at = p;
     return at + offsetof(KiranSpot, n);
+}
+
+# What its own transform was.
+#inline
+fn _kiran_spot_of_own(p: *KiranSpot): *i64 {
+    var at = p;
+    return at + offsetof(KiranSpot, own);
+}
+
+# Its finished matrix.
+#inline
+fn _kiran_spot_of_m(p: *KiranSpot): *i64 {
+    var at = p;
+    return at + offsetof(KiranSpot, m);
 }
 
 # An address as a record of 159 bits.
@@ -440,16 +478,46 @@ fn _kiran_spot_wide(q: *KiranSpots, index): i64 {
     return _kiran_spot_wide_of_g(at);
 }
 
+# Whether the matrix of `p` was made from just this transform, or 0 for none, and from this `made` of the one that is
+# above it now.
+#must_use
+fn _kiran_spot_stays(p: *KiranSpot, own: *KiranTransform, of): i64 {
+    if (p.made == 0 || p.of != of || p.on != p.up || p.has != (own != 0)) { return 0; }
+    if (own == 0) { return 1; }
+    var was: *i64 = _kiran_spot_of_own(p);
+    var now: *i64 = own;
+    return ((was[0] ^ now[0]) | (was[1] ^ now[1]) | (was[2] ^ now[2]) | (was[3] ^ now[3]) | (was[4] ^ now[4])) == 0;
+}
+
+# Gives the finished matrix of `p` to the entity in slot `index`. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_spot_give(q: *KiranSpots, index, p: *KiranSpot): i64 {
+    var to: *i64 = _kiran_as<i64>(_kiran_spot_need(_kiran_store(q.globals), index));
+    if (to == 0) { return 0; }
+    var m: *i64 = _kiran_spot_of_m(p);
+    for (var i = 0; i < 8; i += 1) { to[i] = m[i]; }
+    p.state = _KIRAN_SPOT_DONE;
+    q.exact = q.exact + p.wide;
+    q.many = q.many + 1;
+    return 1;
+}
+
 # Works out slot `index`, whose record is `p`, from the one above it, or from 0 when it hangs on nobody. Returns 1, or
 # 0 without memory.
 fn _kiran_spot_one(q: *KiranSpots, index, p: *KiranSpot, above: *KiranSpot): i64 {
     var own: *KiranTransform = _kiran_spot_own(q, index);
     var from = _KIRAN_SPOT_NONE;
+    var of = 0;
     if (above != 0) { from = above.state; }
+    if (from == _KIRAN_SPOT_DONE) { of = above.made; }
     if (from == _KIRAN_SPOT_CIRCLE || (from == _KIRAN_SPOT_NONE && own == 0)) {
         p.state = from;
+        p.made = 0;
         return 1;
     }
+    if (_kiran_spot_stays(p, own, of) == 1) { return _kiran_spot_give(q, index, p); }
+    # Until all of it is there, it has none.
+    p.made = 0;
     var pg: *f64 = _kiran_spot_of_g(p);
     var pe: *f64 = _kiran_spot_of_e(p);
     if (own == 0) { memcpy(pg, _kiran_spot_of_g(above), 27 * 8); }     # `g`, `e` and `n`
@@ -465,17 +533,19 @@ fn _kiran_spot_one(q: *KiranSpots, index, p: *KiranSpot, above: *KiranSpot): i64
         _kiran_spot_product(pg, pe, _kiran_spot_of_n(p), ag, ae, _kiran_spot_of_n(above), &g, &e);
     }
     p.state = _KIRAN_SPOT_DONE;
-    var wides = 0;
-    if (_kiran_spot_all_sure(pg, pe) == 0) {
-        wides = _kiran_spot_wide(q, index);
+    var m: *HMat4f = _kiran_as<HMat4f>(_kiran_spot_of_m(p));
+    p.wide = _kiran_spot_quick(m, pg, pe) == 0;
+    if (p.wide == 1) {
+        var wides = _kiran_spot_wide(q, index);
         if (wides == 0) { return 0; }
-        q.exact = q.exact + 1;
+        _kiran_spot_round(m, pg, pe, wides);
     }
-    var to: *KiranGlobalTransform = _kiran_as<KiranGlobalTransform>(_kiran_spot_need(_kiran_store(q.globals), index));
-    if (to == 0) { return 0; }
-    _kiran_spot_round(_kiran_global_matrix(to), pg, pe, wides);
-    q.many = q.many + 1;
-    return 1;
+    p.has = own != 0;
+    if (own != 0) { memcpy(_kiran_spot_of_own(p), own, sizeof(KiranTransform)); }
+    p.on = p.up;
+    p.of = of;
+    p.made = q.round;
+    return _kiran_spot_give(q, index, p);
 }
 
 # Works out slot `index`, and whatever is above it, unless that was done in this round. Returns 1, or 0 without
@@ -514,7 +584,8 @@ fn _kiran_spot(q: *KiranSpots, index): i64 {
 # Gives a KiranGlobalTransform to everybody who has a KiranTransform, or hangs on somebody who does: the matrix of its
 # own transform behind those of all parents, each element the f32 nearest to the exact one. Without a transform of its
 # own an entity has its parent's. Who hangs on somebody that is gone hangs on nobody. In a circle there is nobody to
-# begin from, so whoever is on one or hangs on it keeps what it has. Once in a frame, after everything has moved.
+# begin from, so whoever is on one or hangs on it keeps what it has. Once in a frame, after everything has moved. Who
+# hasn't moved since the last time, and hangs on nobody who has, costs little.
 #
 # `Ok` with how many have one, or `Err` without memory; then some have the new one and some what they had.
 # rust src/scene.rs: propagate_transforms
@@ -532,6 +603,9 @@ fn kiran_propagate_transforms(w: *KiranWorld, err: *KiranError): Result {
     q.globals = _kiran_stores_need(k, "KiranGlobalTransform", sizeof(KiranGlobalTransform), 0, err)?;
     var round: *KiranSpotRound = kiran_resource<KiranSpotRound>(w);
     if (round == 0) {
+        # Who has taken it away begins anew: with the count, what is remembered of a round means nothing any more.
+        _kiran_store_clear(_kiran_store(q.placed));
+        _kiran_store_clear(_kiran_store(q.wides));
         var first = KiranSpotRound { 0, 0 };
         round = _kiran_as<KiranSpotRound>(kiran_set_resource(w, &first, err)?);
     }

@@ -71,7 +71,7 @@ struct KiranCard {
 struct KiranSooratRenderer {
     ready; in_frame; frames; config: KiranRenderConfig; clear: KiranColor; has_camera; camera: KiranCamera;
     sprites; meshes; lights; ambient: KiranColor; shapes; card: *KiranCard; shadows: bool;
-    grading: KiranColorGrading;
+    grading: KiranColorGrading; blank: SrSprite;
 }
 
 # A mesh that is to be drawn, whether it throws no shadow, and the how-many-th it is; and what is worked out for it:
@@ -95,6 +95,7 @@ fn kiran_soorat_init(r: *KiranSooratRenderer): i64 {
     r.meshes = vec_with_capacity_a(al, 0);
     r.lights = vec_with_capacity_a(al, 0);
     r.shadows = true;
+    SrSprite_default(_kiran_soorat_blank(r));
     kiran_grading_init(_kiran_soorat_grading(r));
     kiran_render_config_init(_kiran_soorat_config(r));
     _kiran_soorat_blue(r);
@@ -205,14 +206,27 @@ fn _kiran_soorat_keep(r: *KiranSooratRenderer, mesh: *KiranMesh, bare): i64 {
     fl_free(q);
     return 0;
 }
-# Keeps a picture. Returns as _kiran_soorat_keep.
+# A picture of soorat's as it is made, for what a KiranSprite doesn't say: how deep it lies, and which part of its
+# texture it shows.
+#inline
+fn _kiran_soorat_blank(r: *KiranSooratRenderer): *SrSprite {
+    var at = r;
+    return at + offsetof(KiranSooratRenderer, blank);
+}
+# Keeps a picture. Returns as _kiran_soorat_keep. Its place, size, turn and colour, nine f32s, lie in the same order in
+# both, so they are taken over in one go: there can be thousands in a frame.
 fn _kiran_soorat_keep_sprite(r: *KiranSooratRenderer, s: *KiranSprite): i64 {
-    var one: SrSprite;
-    SrSprite_new(_kiran_f32_bits(s.x), _kiran_f32_bits(s.y), _kiran_f32_bits(s.width), _kiran_f32_bits(s.height), &one);
-    var at = s;
-    SrSprite_with_color(&one, at + offsetof(KiranSprite, color));
-    SrSprite_with_rotation(&one, _kiran_f32_bits(s.rotation));
-    SrSprite_with_texture(&one, s.texture_id);
+    var one: SrSprite = *_kiran_soorat_blank(r);
+    one.texture_id = s.texture_id;
+    var from = s;
+    from = from + offsetof(KiranSprite, x);
+    var to = &one;
+    to = to + offsetof(SrSprite, x);
+    store64(to, load64(from));
+    store64(to + 8, load64(from + 8));
+    store64(to + 16, load64(from + 16));
+    store64(to + 24, load64(from + 24));
+    store32(to + 32, load32(from + 32));
     return SrSpriteBatch_push(r.sprites, &one);
 }
 

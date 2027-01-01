@@ -260,19 +260,19 @@
 | `src/gpu.rs` | `soorat_renderer_lifecycle` | 8.1 | `tests/rendering/soorat.tcyr:44` |
 | `src/gpu.rs` | `soorat_renderer_clear_color` | 8.1 | `tests/rendering/soorat.tcyr:77` |
 | `src/gpu.rs` | `soorat_renderer_sprites` | 8.1 | `tests/rendering/soorat.tcyr:93` |
-| `src/gpu.rs` | `soorat_renderer_camera` | 8.1 | `tests/rendering/soorat.tcyr:113` |
+| `src/gpu.rs` | `soorat_renderer_camera` | 8.1 | `tests/rendering/soorat.tcyr:130` |
 | `src/gpu.rs` | `soorat_renderer_begin_without_init` | 8.1 | `tests/rendering/soorat.tcyr:63` |
 | `src/gpu.rs` | `soorat_renderer_submit_outside_frame` | 8.1 | `tests/rendering/soorat.tcyr:63` |
 | `src/gpu.rs` | `soorat_renderer_end_without_begin` | 8.1 | `tests/rendering/soorat.tcyr:64` |
 | `src/gpu.rs` | `soorat_renderer_multiple_frames` | 8.1 | `tests/rendering/soorat.tcyr:44` |
 | `src/gpu.rs` | `soorat_color_bridge` | 8.1 | `tests/rendering/soorat.tcyr:94` |
 | `src/gpu.rs` | `soorat_sprite_bridge` | 8.1 | `tests/rendering/soorat.tcyr:93` |
-| `src/gpu.rs` | `soorat_renderer_mesh_no_panic` | 8.1 | `tests/rendering/soorat.tcyr:127` |
+| `src/gpu.rs` | `soorat_renderer_mesh_no_panic` | 8.1 | `tests/rendering/soorat.tcyr:144` |
 | `src/gpu.rs` | `soorat_renderer_sprite_batch_clears_between_frames` | 8.1 | `tests/rendering/soorat.tcyr:93` |
 | `src/gpu.rs` | `soorat_renderer_default_clear_color` | 8.1 | `tests/rendering/soorat.tcyr:77` |
-| `src/gpu.rs` | `soorat_renderer_config` | 8.1 | `tests/rendering/soorat.tcyr:127` |
+| `src/gpu.rs` | `soorat_renderer_config` | 8.1 | `tests/rendering/soorat.tcyr:144` |
 | `src/gpu.rs` | `soorat_renderer_shutdown_reinit` | 8.1 | `tests/rendering/soorat.tcyr:44` |
-| `src/gpu.rs` | `soorat_renderer_camera_persists_across_frames` | 8.1 | `tests/rendering/soorat.tcyr:113` |
+| `src/gpu.rs` | `soorat_renderer_camera_persists_across_frames` | 8.1 | `tests/rendering/soorat.tcyr:130` |
 | `src/gpu.rs` | `exposure_scales_pixels` | 8.2 | `tests/images/tones.tcyr:44` |
 | `src/gpu.rs` | `doc 152` | 8.2 | `tests/images/filters.tcyr:80` |
 | `src/input.rs` | `key_press_release` | 5.1 | `tests/input.tcyr:49` |
@@ -812,10 +812,10 @@
 | `tests/integration.rs` | `scheduler_scene_input_combined` | 5.5 | `tests/integration.tcyr:363` |
 | `tests/integration.rs` | `reload_diff_integration` | 5.5 | `tests/integration.tcyr:139` |
 | `tests/integration.rs` | `entity_from_id_integration` | 5.5 | `tests/integration.tcyr:159` |
-| `tests/integration.rs` | `soorat_renderer_full_data_flow` | 8.1 | `tests/rendering/soorat.tcyr:171` |
-| `tests/integration.rs` | `soorat_renderer_scene_to_sprites` | 8.1 | `tests/rendering/soorat.tcyr:171` |
+| `tests/integration.rs` | `soorat_renderer_full_data_flow` | 8.1 | `tests/rendering/soorat.tcyr:188` |
+| `tests/integration.rs` | `soorat_renderer_scene_to_sprites` | 8.1 | `tests/rendering/soorat.tcyr:188` |
 | `tests/integration.rs` | `soorat_re_exports_complete` | 8.1 | not carried |
-| `tests/integration.rs` | `material_to_uniforms` | 8.1 | `tests/rendering/soorat.tcyr:154` |
+| `tests/integration.rs` | `material_to_uniforms` | 8.1 | `tests/rendering/soorat.tcyr:171` |
 | `tests/integration.rs` | `draw_params_re_exported` | 8.1 | not carried |
 | `tests/integration.rs` | `scene_save_roundtrip` | 5.5 | `tests/integration.tcyr:101` |
 | `tests/integration.rs` | `scene_instance_as_child` | 5.5 | `tests/integration.tcyr:68` |
@@ -888,15 +888,15 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/animation.rs` | `AnimTransition::json` | `KiranAnimTransition` | 5.3 | `src/animation.cyr:26` |
 | `src/animation.rs` | `AnimState` | `KiranAnimState` | 5.3 | `src/animation.cyr:43` |
 | `src/animation.rs` | `AnimState::default` | `kiran_anim_init` | 5.3 | `src/animation.cyr:64` |
-| `src/animation.rs` | `AnimState::json` | `kiran_anim_to_json` | 5.3 | `src/animation.cyr:438` |
+| `src/animation.rs` | `AnimState::json` | `kiran_anim_to_json` | 5.3 | `src/animation.cyr:450` |
 | `src/animation.rs` | `AnimState::new` | `kiran_anim_init` | 5.3 | `src/animation.cyr:64` |
 | `src/animation.rs` | `AnimState::add_node` | `kiran_anim_add` | 5.3 | `src/animation.cyr:135` |
 | `src/animation.rs` | `AnimState::add_transition` | `kiran_anim_connect` | 5.3 | `src/animation.cyr:177` |
 | `src/animation.rs` | `AnimState::set_param` | `kiran_anim_set` | 5.3 | `src/animation.cyr:241` |
 | `src/animation.rs` | `AnimState::get_param` | `kiran_anim_is_set` | 5.3 | `src/animation.cyr:251` |
 | `src/animation.rs` | `AnimState::tick` | `kiran_anim_tick` | 5.3 | `src/animation.cyr:326` |
-| `src/animation.rs` | `AnimState::current_name` | `kiran_anim_name` | 5.3 | `src/animation.cyr:406` |
-| `src/animation.rs` | `AnimState::is_blending` | `kiran_anim_is_blending` | 5.3 | `src/animation.cyr:415` |
+| `src/animation.rs` | `AnimState::current_name` | `kiran_anim_name` | 5.3 | `src/animation.cyr:418` |
+| `src/animation.rs` | `AnimState::is_blending` | `kiran_anim_is_blending` | 5.3 | `src/animation.cyr:427` |
 | `src/animation.rs` | `AnimState::node_count` | `kiran_anim_node_count` | 5.3 | `src/animation.cyr:111` |
 | `src/animation.rs` | `AnimPlayback` | `KiranAnimPlayback` | 5.3 | `src/animation.cyr:58` |
 | `src/archetype.rs` | `ArchetypeId` | `KiranArchetype` | 2.3 | `src/archetypes.cyr:33` |
@@ -1166,14 +1166,14 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/gpu.rs` | `FrameHistogram::is_overexposed` | `kiran_histogram_is_overexposed` | 8.2 | `src/tones.cyr:99` |
 | `src/gpu.rs` | `SooratRenderer` | `KiranSooratRenderer` | 8.1 | `src/soorat.cyr:70` |
 | `src/gpu.rs` | `SooratRenderer::new` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:89` |
-| `src/gpu.rs` | `SooratRenderer::clear_color` | `kiran_soorat_clear_color` | 8.1 | `src/soorat.cyr:148` |
-| `src/gpu.rs` | `SooratRenderer::sprite_count` | `kiran_soorat_sprite_count` | 8.1 | `src/soorat.cyr:155` |
-| `src/gpu.rs` | `SooratRenderer::frame_count` | `kiran_soorat_frame_count` | 8.1 | `src/soorat.cyr:163` |
-| `src/gpu.rs` | `SooratRenderer::camera` | `kiran_soorat_camera` | 8.1 | `src/soorat.cyr:167` |
-| `src/gpu.rs` | `SooratRenderer::sprite_batch` | `kiran_soorat_sprites` | 8.1 | `src/soorat.cyr:159` |
-| `src/gpu.rs` | `SooratRenderer::mesh_queue` | `kiran_soorat_mesh` | 8.1 | `src/soorat.cyr:179` |
-| `src/gpu.rs` | `SooratRenderer::mesh_count` | `kiran_soorat_mesh_count` | 8.1 | `src/soorat.cyr:175` |
-| `src/gpu.rs` | `SooratRenderer::config` | `kiran_soorat_config` | 8.1 | `src/soorat.cyr:144` |
+| `src/gpu.rs` | `SooratRenderer::clear_color` | `kiran_soorat_clear_color` | 8.1 | `src/soorat.cyr:149` |
+| `src/gpu.rs` | `SooratRenderer::sprite_count` | `kiran_soorat_sprite_count` | 8.1 | `src/soorat.cyr:156` |
+| `src/gpu.rs` | `SooratRenderer::frame_count` | `kiran_soorat_frame_count` | 8.1 | `src/soorat.cyr:164` |
+| `src/gpu.rs` | `SooratRenderer::camera` | `kiran_soorat_camera` | 8.1 | `src/soorat.cyr:168` |
+| `src/gpu.rs` | `SooratRenderer::sprite_batch` | `kiran_soorat_sprites` | 8.1 | `src/soorat.cyr:160` |
+| `src/gpu.rs` | `SooratRenderer::mesh_queue` | `kiran_soorat_mesh` | 8.1 | `src/soorat.cyr:180` |
+| `src/gpu.rs` | `SooratRenderer::mesh_count` | `kiran_soorat_mesh_count` | 8.1 | `src/soorat.cyr:176` |
+| `src/gpu.rs` | `SooratRenderer::config` | `kiran_soorat_config` | 8.1 | `src/soorat.cyr:145` |
 | `src/gpu.rs` | `SooratRenderer::default` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:89` |
 | `src/input.rs` | `KeyCode` | `KiranKey` | 5.1 | `src/input.cyr:19` |
 | `src/input.rs` | `KeyCode::json` | `KiranKey` | 5.1 | `src/input.cyr:19` |
@@ -1501,21 +1501,21 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/render.rs` | `RenderConfig::default` | `kiran_render_config_init` | 5.2 | `src/render.cyr:17` |
 | `src/render.rs` | `Camera` | `KiranCamera` | 5.2 | `src/camera.cyr:17` |
 | `src/render.rs` | `Camera::default` | `kiran_camera_init` | 5.2 | `src/camera.cyr:30` |
-| `src/render.rs` | `Camera::view_matrix` | `kiran_camera_view` | 5.2 | `src/camera.cyr:319` |
-| `src/render.rs` | `Camera::projection_matrix` | `kiran_camera_projection` | 5.2 | `src/camera.cyr:332` |
-| `src/render.rs` | `Camera::view_projection` | `kiran_camera_view_projection` | 5.2 | `src/camera.cyr:324` |
+| `src/render.rs` | `Camera::view_matrix` | `kiran_camera_view` | 5.2 | `src/camera.cyr:467` |
+| `src/render.rs` | `Camera::projection_matrix` | `kiran_camera_projection` | 5.2 | `src/camera.cyr:480` |
+| `src/render.rs` | `Camera::view_projection` | `kiran_camera_view_projection` | 5.2 | `src/camera.cyr:472` |
 | `src/render.rs` | `OrthoCamera` | `KiranOrthoCamera` | 5.2 | `src/camera.cyr:21` |
-| `src/render.rs` | `OrthoCamera::from_screen` | `kiran_ortho_screen` | 5.2 | `src/camera.cyr:353` |
-| `src/render.rs` | `OrthoCamera::centered` | `kiran_ortho_centered` | 5.2 | `src/camera.cyr:365` |
-| `src/render.rs` | `OrthoCamera::projection_matrix` | `kiran_ortho_projection` | 5.2 | `src/camera.cyr:377` |
-| `src/render.rs` | `OrthoCamera::default` | `kiran_ortho_init` | 5.2 | `src/camera.cyr:349` |
+| `src/render.rs` | `OrthoCamera::from_screen` | `kiran_ortho_screen` | 5.2 | `src/camera.cyr:501` |
+| `src/render.rs` | `OrthoCamera::centered` | `kiran_ortho_centered` | 5.2 | `src/camera.cyr:513` |
+| `src/render.rs` | `OrthoCamera::projection_matrix` | `kiran_ortho_projection` | 5.2 | `src/camera.cyr:525` |
+| `src/render.rs` | `OrthoCamera::default` | `kiran_ortho_init` | 5.2 | `src/camera.cyr:497` |
 | `src/render.rs` | `AABB` | `KiranBox` | 5.2 | `src/frustum.cyr:16` |
 | `src/render.rs` | `AABB::new` | `kiran_box_set` | 5.2 | `src/frustum.cyr:27` |
 | `src/render.rs` | `AABB::from_center` | `kiran_box_around` | 5.2 | `src/frustum.cyr:35` |
 | `src/render.rs` | `AABB::contains_point` | `kiran_box_contains` | 5.2 | `src/frustum.cyr:50` |
 | `src/render.rs` | `AABB::intersects` | `kiran_box_intersects` | 5.2 | `src/frustum.cyr:58` |
 | `src/render.rs` | `AABB::center` | `kiran_box_center` | 5.2 | `src/frustum.cyr:70` |
-| `src/render.rs` | `AABB::is_visible` | `kiran_box_is_visible` | 5.2 | `src/frustum.cyr:311` |
+| `src/render.rs` | `AABB::is_visible` | `kiran_box_is_visible` | 5.2 | `src/frustum.cyr:339` |
 | `src/render.rs` | `OrbitController` | `KiranOrbit` | 5.2 | `src/controllers.cyr:68` |
 | `src/render.rs` | `OrbitController::default` | `kiran_orbit_init` | 5.2 | `src/controllers.cyr:87` |
 | `src/render.rs` | `OrbitController::rotate` | `kiran_orbit_rotate` | 5.2 | `src/controllers.cyr:100` |
@@ -1563,10 +1563,10 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `Transform::from_position` | `kiran_transform_move` | 4.1 | `src/transform.cyr:39` |
 | `src/scene.rs` | `Transform::with_rotation` | `kiran_transform_turn` | 4.1 | `src/transform.cyr:48` |
 | `src/scene.rs` | `Transform::with_scale` | `kiran_transform_size` | 4.1 | `src/transform.cyr:58` |
-| `src/scene.rs` | `Transform::matrix` | `kiran_transform_matrix` | 4.1 | `src/transform.cyr:301` |
+| `src/scene.rs` | `Transform::matrix` | `kiran_transform_matrix` | 4.1 | `src/transform.cyr:318` |
 | `src/scene.rs` | `GlobalTransform` | `KiranGlobalTransform` | 4.1 | `src/transform.cyr:22` |
 | `src/scene.rs` | `GlobalTransform::default` | `kiran_global_transform_init` | 4.1 | `src/transform.cyr:67` |
-| `src/scene.rs` | `propagate_transforms` | `kiran_propagate_transforms` | 4.1 | `src/transform.cyr:520` |
+| `src/scene.rs` | `propagate_transforms` | `kiran_propagate_transforms` | 4.1 | `src/transform.cyr:591` |
 | `src/scene.rs` | `Name` | `KiranName` | 4.2 | `src/parts.cyr:12` |
 | `src/scene.rs` | `LightComponent` | `KiranLight` | 4.2 | `src/parts.cyr:37` |
 | `src/scene.rs` | `Tags` | `KiranTags` | 4.2 | `src/parts.cyr:19` |
@@ -1575,7 +1575,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `Material` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
 | `src/scene.rs` | `Material::json` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
 | `src/scene.rs` | `Material::default` | `kiran_material_default` | 4.2 | `src/scene.cyr:122` |
-| `src/scene.rs` | `Material::to_material_uniforms` | `kiran_material_uniforms` | 8.1 | `src/soorat.cyr:186` |
+| `src/scene.rs` | `Material::to_material_uniforms` | `kiran_material_uniforms` | 8.1 | `src/soorat.cyr:187` |
 | `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:128` |
 | `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:164` |
 | `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:152` |

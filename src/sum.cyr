@@ -94,11 +94,49 @@ fn _kiran_f64_parts(x: f64): (i64, i64, i64) {
 #inline
 fn _kiran_below(a, b): i64 { return (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000); }
 
+# The same for 64 bits: they reach over two words, and above those there is seldom anything to do.
+fn _kiran_fixed_add_word(w: *i64, many, low, k, by, minus): i64 {
+    var high = 0;
+    if (by > 0) {
+        high = low >> (64 - by);                           # below 2^63, so that there is room for the carry
+        low = low << by;
+    }
+    var was = w[k];
+    k = k + 1;
+    if (minus == 0) {
+        var sum = was + low;
+        w[k - 1] = sum;
+        high = high + _kiran_below(sum, low);
+        if (high == 0) { return 0; }
+        sum = w[k] + high;
+        w[k] = sum;
+        if (_kiran_below(sum, high) == 0) { return 0; }
+        for (k = k + 1; k < many; k += 1) {
+            w[k] = w[k] + 1;
+            if (w[k] != 0) { return 0; }
+        }
+        return 0;
+    }
+    w[k - 1] = was - low;
+    high = high + _kiran_below(was, low);
+    if (high == 0) { return 0; }
+    was = w[k];
+    w[k] = was - high;
+    if (_kiran_below(was, high) == 0) { return 0; }
+    for (k = k + 1; k < many; k += 1) {
+        was = w[k];
+        w[k] = was - 1;
+        if (was != 0) { return 0; }
+    }
+    return 0;
+}
+
 # Adds the 128 bits high:low, shifted up by `at` places, or takes them away with minus = 1. They may reach over three
 # words, and the caller sees to it that there are so many.
 fn _kiran_fixed_add(w: *i64, many, low, high, at, minus): i64 {
     var k = at >> 6;
     var by = at & 63;
+    if (high == 0 && k < many - 1) { return _kiran_fixed_add_word(w, many, low, k, by, minus); }
     var top = 0;
     if (by > 0) {
         top = high >> (64 - by);
@@ -140,18 +178,13 @@ fn _kiran_fixed_sign(w: *i64, many): i64 {
     return 0;
 }
 
-# The place of the highest bit of x, which is not 0.
+# The place of the highest bit of x, which is not 0. It is the exponent of x as an f64. The bit behind the highest one
+# is taken out before, so that it isn't rounded up to the next power of 2.
 #must_use
 #pure
 fn _kiran_top_bit(x): i64 {
-    var n = 0;
-    for (var half = 32; half > 0; half = half >> 1) {
-        if ((x >> half) != 0) {
-            x = x >> half;
-            n = n + half;
-        }
-    }
-    return n;
+    if (x < 0) { return 63; }
+    return (_kiran_f64_bits(f64_from(x & ~(x >> 1))) >> 52) - 1023;
 }
 
 # The bits of the number of a format that is nearest to the sum, ties to the even one. The format has `digits` digits,
@@ -159,19 +192,20 @@ fn _kiran_top_bit(x): i64 {
 # of its largest numbers less 1. Past the largest it is an infinity, as IEEE 754 rounds.
 #must_use
 fn _kiran_fixed_nearest(w: *i64, many, digits, floor, most): i64 {
-    var c: i64[36];
+    var c: *i64 = w;
+    var own: i64[36];
     var minus = w[many - 1] < 0;
-    var carry = minus;
-    var t = 0;
-    for (var k = 0; k < many; k += 1) {
-        var x = w[k];
-        if (minus == 1) {
-            x = ~x + carry;
-            carry = carry == 1 && x == 0;
+    if (minus == 1) {
+        # Without its sign. A sum that isn't below 0 is read where it is.
+        c = &own;
+        var carry = 1;
+        for (var k = 0; k < many; k += 1) {
+            c[k] = ~w[k] + carry;
+            carry = carry == 1 && c[k] == 0;
         }
-        c[k] = x;
-        if (x != 0) { t = k; }
     }
+    var t = many - 1;
+    while (t > 0 && c[t] == 0) { t = t - 1; }
     if (c[t] == 0) { return 0; }
     var low = 64 * t + _kiran_top_bit(c[t]) - digits + 1;  # the place of the last digit that is kept
     if (low < floor) { low = floor; }

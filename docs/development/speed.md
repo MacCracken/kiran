@@ -2,18 +2,19 @@
 
 Every benchmark of the Rust crate 1.1.0 has a counterpart here, under the same name, and this is what both take. The port was
 never meant to be faster: it gives exact results where 1.1.0 gave f32 ones, and that was accepted before it began
-([plan §8](kiran-port-plan.md#8-performance)). What a game would notice is in the [roadmap](roadmap.md#203--faster-frames).
+([plan §8](kiran-port-plan.md#8-performance)). What a game would notice
+became faster with 2.0.3: [below](#what-203-has-changed).
 
 | | 1.1.0 | the port |
 |---|---|---|
-| Measured | 2026-12-23, by its release run, as `rust-old/bench-history.csv` has it | 2026-12-31, phase 11.3, after the audit |
+| Measured | 2026-12-23, by its release run, as `rust-old/bench-history.csv` has it | 2026-12-31, phase 11.3, after the audit; the eight that 2.0.3 has changed on 2027-01-01 |
 | With | criterion's estimate, `cargo bench` | the lowest average of six runs of `cyrius bench` |
-| On | not written down | AMD Ryzen 7 5800H, with a load of 5 to 15 from other work |
+| On | not written down | AMD Ryzen 7 5800H, with a load of 5 to 20 from other work |
 
 So the port's column is, if anything, too high: single runs under that load differed by up to four times. A line where the two are
 within a factor of 1.5 says nothing about who is faster. An empty call costs the port's harness about 5 ns, which are in its column.
 
-Of 119, 17 are faster, 12 take up to 1.5 times as long, 58 up to 5 times, and 32 longer than that.
+Of 119, 17 are faster, 13 take up to 1.5 times as long, 60 up to 5 times, and 29 longer than that.
 
 ## What it does to a frame
 
@@ -21,25 +22,46 @@ A frame at 60 a second has 16.7 ms.
 
 | What | takes | of a frame |
 |---|---|---|
-| 1,000 entities find their places in the world | 642 µs | 3.8% |
-| 1,000 boxes are looked at, whether the camera sees them | 372 µs | 2.2% |
+| 1,000 entities that all move find their places in the world | 561 µs | 3.4% |
 | 100 entities are written as JSON and read back | 433 µs | 2.6% |
-| 1,000 pictures are handed to the renderer | 135 µs | 0.8% |
+| 1,000 entities that stand still keep theirs | 169 µs | 1.0% |
 | 100 bodies make a step | 126 µs | 0.8% |
-| 100 figures go from one animation to another | 65.1 µs | 0.4% |
+| 1,000 pictures are handed to the renderer | 65 µs | 0.4% |
+| 1,000 boxes are looked at, whether the camera sees them | 52 µs | 0.3% |
+| 100 figures go from one animation to another | 40 µs | 0.2% |
 | A way through 50 by 50 cells | 24.9 µs | 0.1% |
 | 1,000 entities are gone through | 18.4 µs | 0.1% |
-| The camera's matrix | 7 µs | 0.04% |
 | The camera follows somebody | 2.42 µs | 0.01% |
+| The camera's matrix | 0.5 µs | 0.003% |
 
+The boxes are those that the renderer asks for. `kiran_box_is_visible`, as 1.1.0 has it, takes 98 µs for as many, since it is given the matrix
+each time and not the six planes.
+
+## What 2.0.3 has changed
+
+The lowest average of six runs each of 2.0.2 and 2.0.3, in turns on the same machine on 2027-01-01, with a load of 15 to 20 from other
+work. All of it has the same bits as before.
+
+| What | 2.0.2 | 2.0.3 | times as fast |
+|---|---|---|---|
+| `kiran_propagate_transforms`, 1,000 that stand still | 534 µs | 169 µs | 3.2 |
+| the same, 1,000 that all move | 566 µs | 561 µs | 1.0 |
+| `kiran_transform_matrix` | 212 ns | 145 ns | 1.5 |
+| `kiran_camera_view_projection` | 6.47 µs | 0.53 µs | 12 |
+| `kiran_camera_view` | 4.77 µs | 0.32 µs | 15 |
+| `kiran_frustum_of_camera` | 4.18 µs | 0.76 µs | 5.5 |
+| `kiran_box_is_visible`, 100 boxes | 34.4 µs | 9.8 µs | 3.5 |
+| a frame with 100 pictures | 11.2 µs | 6.5 µs | 1.7 |
+| a figure that plays one animation | 225 ns | 176 ns | 1.3 |
+| a figure that goes over into another | 629 ns | 401 ns | 1.6 |
 
 ## All of them
 
 | Benchmark | 1.1.0 | the port | times as long |
 |---|---|---|---|
-| `animation/tick_no_transition` | 9.16 ns | 217 ns | 24 |
-| `animation/tick_with_blend` | 6.67 ns | 651 ns | 98 |
-| `animation/evaluate_10_transitions` | 4.99 ns | 256 ns | 51 |
+| `animation/tick_no_transition` | 9.16 ns | 176 ns | 19 |
+| `animation/tick_with_blend` | 6.67 ns | 401 ns | 60 |
+| `animation/evaluate_10_transitions` | 4.99 ns | 228 ns | 46 |
 | `archetype/insert_1000` | 540 µs | 394 µs | 0.73 |
 | `archetype/query_1000` | 6.22 µs | 18.4 µs | 2.96 |
 | `archetype/query2_1000` | 12.2 µs | 31.5 µs | 2.59 |
@@ -75,7 +97,7 @@ A frame at 60 a second has 16.7 ms.
 | `events/multi_type_publish_drain` | 10 µs | 15.5 µs | 1.54 |
 | `game_loop/tick_10_entities` | 83.1 ns | 309 ns | 3.72 |
 | `hierarchy/spawn_10_with_children` | 9.29 µs | 32.8 µs | 3.53 |
-| `hierarchy/propagate_1000_transforms` | 166 µs | 642 µs | 3.87 |
+| `hierarchy/propagate_1000_transforms` | 166 µs | 169 µs | 1.02 |
 | `input/process_key_event` | 138 ns | 64 ns | 0.46 |
 | `input/query_key_state` | 61.2 ns | 16 ns | 0.26 |
 | `input/clear_frame` | 18.1 ns | 55 ns | 3.04 |
@@ -106,12 +128,12 @@ A frame at 60 a second has 16.7 ms.
 | `pool/soa3d_translate_1000` | 454 ns | 983 ns | 2.17 |
 | `pool/soa3d_add_velocities_1000` | 646 ns | 595 ns | 0.92 |
 | `reload/diff_update_10` | 18.9 µs | 53.4 µs | 2.82 |
-| `render/camera_view_projection` | 97.8 ns | 7 µs | 72 |
+| `render/camera_view_projection` | 97.8 ns | 525 ns | 5.37 |
 | `render/null_renderer_frame` | 19.1 ns | 87 ns | 4.57 |
 | `render/orbit_controller_apply` | 2.3 ns | 3.6 µs | 1563 |
 | `render/fly_controller_move` | 9.54 ns | 5.5 µs | 577 |
 | `render/follow_controller` | 5.25 ns | 2.42 µs | 461 |
-| `render/aabb_is_visible_100` | 3.42 µs | 37.2 µs | 11 |
+| `render/aabb_is_visible_100` | 3.42 µs | 9.83 µs | 2.87 |
 | `render/null_renderer_10_commands` | 120 ns | 632 ns | 5.25 |
 | `resources/get_resource` | 20.9 ns | 26 ns | 1.25 |
 | `resources/get_resource_mut` | 15.7 ns | 26 ns | 1.66 |
@@ -139,8 +161,8 @@ A frame at 60 a second has 16.7 ms.
 | `script/send_100_messages` | 20.7 µs | 23 µs | 1.11 |
 | `script/run_10_scripted_entities` | 67.5 µs | 58.4 µs | 0.86 |
 | `soorat/frame_empty` | 10.1 ns | 60 ns | 5.93 |
-| `soorat/frame_10_sprites` | 168 ns | 1.42 µs | 8.48 |
-| `soorat/frame_100_sprites` | 1.56 µs | 13.5 µs | 8.66 |
+| `soorat/frame_10_sprites` | 168 ns | 682 ns | 4.06 |
+| `soorat/frame_100_sprites` | 1.56 µs | 6.48 µs | 4.15 |
 | `voice/voice_source_create` | 26.3 ns | 178 ns | 6.77 |
 | `voice/voice_source_builder` | 24.1 ns | 202 ns | 8.39 |
 | `voice/creature_voice_create` | 24.6 ns | 82 ns | 3.33 |

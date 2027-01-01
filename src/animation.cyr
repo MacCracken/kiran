@@ -337,8 +337,12 @@ fn kiran_anim_tick(a: *KiranAnimState, dt: f32): i64 {
         var age: *KiranSumProducts = _kiran_anim_sum(a, 2);
         a.target_time = _kiran_anim_later(next, _kiran_anim_sum(a, 1), a.target_time, dt);
         _kiran_sum_products_add(age, dt, 1.0);
-        if (a.duration > 0.0 && _kiran_sum_products_reaches(age, a.duration) == 0) {
-            a.alpha = f32_from(_kiran_sum_products_f64(age) / f32_to(a.duration));
+        # What is rounded never goes past an f32 that the exact time hasn't reached, so only when both are the same the
+        # exact one has to be asked.
+        var gone: f64 = _kiran_sum_products_f64(age);
+        var long: f64 = f32_to(a.duration);
+        if (gone < long || (long > 0.0 && gone == long && _kiran_sum_products_reaches(age, a.duration) == 0)) {
+            a.alpha = f32_from(gone / long);
         } else {
             return _kiran_anim_arrive(a);
         }
@@ -354,11 +358,20 @@ fn kiran_anim_tick(a: *KiranAnimState, dt: f32): i64 {
 # What to show now. Without any animation it is clip 0.
 # rust src/animation.rs: AnimState::tick
 fn kiran_anim_playback(a: *KiranAnimState, out: *KiranAnimPlayback): i64 {
-    memset(out, 0, sizeof(KiranAnimPlayback));
+    # All of it but the sums, which are most of it: these are words that are copied, or 0 without a blend.
+    memset(out, 0, offsetof(KiranAnimPlayback, sums));
     out.time = a.time;
-    var exact = out;
-    exact = exact + offsetof(KiranAnimPlayback, sums);
-    memcpy(exact, _kiran_anim_sum(a, 0), sizeof(KiranSumProducts));
+    var at = out;
+    at = at + offsetof(KiranAnimPlayback, sums);
+    var exact: *i64 = _kiran_as<i64>(at);
+    var from: *i64 = _kiran_sum_words(_kiran_anim_sum(a, 0));
+    for (var i = 0; i < 10; i += 1) { exact[i] = from[i]; }
+    from = _kiran_sum_words(_kiran_anim_sum(a, 1));
+    if (a.target == 0) {
+        for (var i = 10; i < 20; i += 1) { exact[i] = 0; }
+    } else {
+        for (var i = 0; i < 10; i += 1) { exact[i + 10] = from[i]; }
+    }
     var one: *KiranAnimNode = kiran_anim_node(a, a.current);
     if (one != 0) {
         out.clip_index = one.clip_index;
@@ -371,7 +384,6 @@ fn kiran_anim_playback(a: *KiranAnimState, out: *KiranAnimPlayback): i64 {
     out.blend_once = one.looping == false;
     out.blend_time = a.target_time;
     out.blend_alpha = a.alpha;
-    memcpy(exact + sizeof(KiranSumProducts), _kiran_anim_sum(a, 1), sizeof(KiranSumProducts));
     return 0;
 }
 

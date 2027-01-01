@@ -166,7 +166,7 @@ avatara ([probes](probes.md)).
 | `rendering audio physics-3d navigation ai scripting multiplayer` | 24.4 MB | compiles, 10.8 MB, with **0.8 MB left** for kiran and the game |
 | the same with `voice` | 26.9 MB | **refused: too much source** |
 | `biology chemistry astronomy` | 17.3 MB | compiles, 6.5 MB |
-| `astronomy world`; `behavior biology chemistry world` | 16.5, 19.5 MB | **refused**: more than 16,384 different float literals |
+| `astronomy world`; `behavior biology chemistry world` | 16.5, 19.5 MB | **refused**: more than 16,384 float literals |
 
 So an ordinary game fits, and one with every engine feature doesn't. In Rust it does, so this is a gap in parity. 18.1 MB of the 26.9 are bundles, and 7.1 MB of
 those are comments. Without them the game would fit, with 5 MB to spare; see L4. The largest bundles are hisab (4.4 MB), shravan (2.2), dhvani (1.4), raasta
@@ -464,7 +464,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L1 | raasta | Its port to 2.0.0, with what `nav.rs` calls | 6.4 | done 2026-12-27 |
 | L2 | tarang | Its port. An open issue there: `F64_255` collides with mabda's constant | nothing in 2.0.0 (D15) | after raasta's bridges, with drishti |
 | L3 | hisab's users | One hisab tag for all bundles (G4) | start gate | done: 3.6.0 |
-| L4 | cyrius | Higher limits for source size, tokens, structs and float literals; or bundles without comments, which are 7.1 of the 18.1 MB of the largest game. That game doesn't compile today (§2.2). Measured with kiran's own bundles on 2026-12-31: some 16.5 MB of bundles fit, so a game with bodies, people who go somewhere, sound, what is seen and moods (17.7) doesn't either | the combinations of §2.2 | not filed: the maintainer wants to discuss what concerns the language first |
+| L4 | cyrius | Higher limits for source size, tokens, structs and float literals (16,384, and not of different ones, as the message says: each time that one is written counts, so finding those that are there already would do as well; seen on 2027-01-01, when 23 more zeros and ones were too many for a program with all of kiran); or bundles without comments, which are 7.1 of the 18.1 MB of the largest game. That game doesn't compile today (§2.2). Measured with kiran's own bundles on 2026-12-31: some 16.5 MB of bundles fit, so a game with bodies, people who go somewhere, sound, what is seen and moods (17.7) doesn't either | the combinations of §2.2 | not filed: the maintainer wants to discuss what concerns the language first |
 | L5 | naad | Another name for its `fit_polynomial`, which kept `chemistry` from `audio` and `voice` | M7, M10 | done 2026-12-29: 2.3.7, and both pairs compile |
 | L9 | sankhya | Another name for `mod_inverse` (abaco has one, too), which keeps `world` from `audio`; and a bundle without avatara, whose many numbers keep it from `astronomy` | M10 | filed 2026-12-30 in sankhya: `mod-inverse-collides-with-abaco`; done 2026-12-30: 3.5.1, with three more names |
 | L10 | kimiya, tanmatra | `q_value` has another unit in each, and one silently replaces the other. Both plan prefixes at their 3.0.0 | games with `chemistry` | known there |

@@ -5,12 +5,16 @@
 const CAMERAS = 8000;
 const BOXES = 16;
 const FLIGHTS = 1500;
+const STRANGE = 20000;
 
 var state = 88172645463325252;
 var wrong = 0;
 var shown = 0;
 var hidden = 0;
 var stayed = 0;
+var differ = 0;                                            # cameras whose two ways don't say the same
+var cameras = 0;
+var quick = 0;                                             # and those that the quick one was good enough for
 
 # A number from 0 to below n (Marsaglia's xorshift).
 fn below(n): i64 {
@@ -110,6 +114,62 @@ fn plain(b: *KiranBox): i64 {
     return -1;
 }
 
+# Whether two matrices have the same bits, or no number at the same places.
+fn alike(a: *f32, b: *f32): i64 {
+    for (var i = 0; i < 16; i += 1) {
+        if (a[i] != a[i] && b[i] != b[i]) { continue; }
+        if (_kiran_f32_bits(a[i]) != _kiran_f32_bits(b[i])) { return 0; }
+    }
+    return 1;
+}
+# Whether both ways to a camera's matrices, the quick one and the exact one, give the same bits.
+fn twice(c: *KiranCamera, both: *HMat4f): i64 {
+    if (_kiran_all_finite(_kiran_floats_of(c), 9) == 0) { return 0; }
+    var l: KiranLens;
+    var a: HMat4f;
+    var b: HMat4f;
+    _kiran_lens_set(&l, c);
+    _kiran_camera_exact(c, &l, &a);
+    var same = alike(_kiran_floats_of(&a), _kiran_floats_of(both));
+    _kiran_camera_exact(c, 0, &a);
+    kiran_camera_view(c, &b);
+    if (same == 0 || alike(_kiran_floats_of(&a), _kiran_floats_of(&b)) == 0) { differ = differ + 1; }
+    cameras = cameras + 1;
+    quick = quick + _kiran_camera_quick(c, &l, &a);
+    return 0;
+}
+
+# A camera that no game has: of whole numbers, where much cancels out, or as near or as far as an f32 can say.
+fn strange(): i64 {
+    var c: KiranCamera;
+    var m: HMat4f;
+    kiran_camera_init(&c);
+    var at: *f32 = _kiran_floats_of(&c);
+    var far = below(3);
+    var size: f64 = 1.0;
+    for (var i = 0; i < 9; i += 1) {
+        if (i % 3 == 0) { size = f64_exp2(f64_from(below(60 + 180 * (far == 2)) - 30 - 90 * (far == 2))); }
+        at[i] = f32_from(f64_from(below(9) - 4));
+        if (far > 0) { at[i] = number(size); }
+    }
+    # Looking nearly along its up, by as little as an f32 can differ.
+    if (below(6) == 0) {
+        for (var i = 0; i < 3; i += 1) { at[6 + i] = f32_from(f32_to(at[3 + i]) - f32_to(at[i])); }
+        at[6] = _kiran_f32_of(_kiran_f32_bits(at[6]) + below(3));
+    }
+    # Or less nearly: then what is left of its side is known less well, by any degree.
+    if (below(3) == 0) {
+        size = f64_exp2(f64_from(0 - 2 - below(22)));
+        for (var i = 0; i < 3; i += 1) {
+            at[6 + i] = f32_from((f32_to(at[3 + i]) - f32_to(at[i])) * (1.0 + size * f32_to(number(1.0))));
+        }
+    }
+    if (below(4) == 0) { c.near = number(10.0); }
+    if (below(4) == 0) { c.far = number(1000.0); }
+    kiran_camera_view_projection(&c, &m);
+    return twice(&c, &m);
+}
+
 # One camera and some boxes. Now and then something of the camera is none; then nothing may be hidden by it but what is
 # beyond an edge that is still known, so only that it answers is looked at.
 fn camera(): i64 {
@@ -134,6 +194,7 @@ fn camera(): i64 {
     kiran_frustum_of_camera(&f, &c);
     kiran_camera_view_projection(&c, &m);
     kiran_frustum_of_matrix(&g, &m);
+    twice(&c, &m);
     var known = whole == 1 && look(&c) == 1;
     for (var n = 0; n < BOXES; n += 1) {
         var b: KiranBox;
@@ -144,6 +205,7 @@ fn camera(): i64 {
         kiran_box_around(&b, &center, &half);
         var seen = kiran_frustum_sees(&f, &b);
         var by_matrix = kiran_frustum_sees(&g, &b);
+        if (kiran_box_is_visible(&b, &m) != by_matrix) { wrong = wrong + 1; }
         if (below(20) == 0) {
             var side: *f32 = _kiran_box_floats(&b);
             side[below(6)] = odd();
@@ -266,6 +328,11 @@ fn main() {
     for (var n = 0; n < CAMERAS; n += 1) { camera(); }
     assert(shown > CAMERAS && hidden > 3 * CAMERAS, "enough of both kinds");
     assert_eq(wrong, 0, "what is in the picture is seen, and what is beyond its edge is not");
+    # One in five looks along its up here, or where it is, and has to go the long way.
+    assert(quick * 10 > cameras * 7, "most cameras go the quick way");
+    for (var n = 0; n < STRANGE; n += 1) { strange(); }
+    assert(quick * 10 > cameras * 4 && quick * 10 < cameras * 9, "and of the strange ones some do and some don't");
+    assert_eq(differ, 0, "both ways give the same bits");
     for (var n = 0; n < FLIGHTS; n += 1) { flight(); }
     assert(stayed > 5 * FLIGHTS, "enough numbers that are none");
     assert_eq(wrong, 0, "cameras are where plain sums have them");

@@ -10,7 +10,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 
 | Version | What it is about | Waits for |
 |---|---|---|
-| [2.0.3](#203--faster-frames) | faster frames | nothing |
 | [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a camera that follows, a loudspeaker | a few decisions |
 | [2.2.0](#220--menus-and-text) | menus and text in a running game | 2.1.0 |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
@@ -25,20 +24,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 Patch releases repair and make faster, and a game needs no change for them. What changes how a game behaves comes with a minor one and
 says so under "Breaking" in the changelog. The nine models that 1.1.0 documents as simplified
 ([port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later)) are spread over 2.6.0 to 2.9.0.
-
-## 2.0.3 — Faster frames
-
-*Done when* a large level spends half as long on these as today, with the same bits. All 119 pairs of numbers are in [speed](speed.md);
-these are the ones that show in a frame, the most of it first.
-
-- [ ] **Places in the world**: 0.64 ms for 1,000 entities, 3.9 times as long as in 1.1.0. Only those that have moved, and what hangs on them, need
-      new ones.
-- [ ] **What the camera sees**: 0.37 ms for 1,000 boxes by `kiran_box_is_visible`, 11 times as long, as it works the six planes out anew for
-      each box. The renderer does that once in a frame and takes a sixth of it, so there is less to gain than it looks.
-- [ ] **Pictures on the screen**: 0.14 ms for 1,000, 9 times as long, and menus will have many.
-- [ ] **Animations that go over into another**: 0.07 ms for 100 figures, nearly 100 times as long.
-- [ ] **Cameras**: 7 µs for the matrix, as all of it is worked out without any error first. The ones that follow, fly or orbit take 2.5 to
-      5 µs: nothing that a game with one camera notices.
 
 ## 2.1.0 — A game that runs
 
@@ -248,6 +233,8 @@ Each of the first three changes what a level sounds like, so each is a conflict 
 
 These get a version once joshua, salai or somebody else needs them.
 
+- [ ] **Levels in which everything moves** — places in the world are quick for whoever stands still; 1,000 that all move take as long as in
+      2.0.2, 0.6 ms on a quiet machine. Cameras that follow, fly or orbit take 2.5 to 5 µs each.
 - [ ] VR and XR
 - [ ] Particles that the graphics card works out
 - [ ] A framework for levels that are made by rules

@@ -128,9 +128,9 @@ fn test_chains() {
     var between = spawn();
     var end = spawn();
     assert(hang(between, a) == 1 && hang(b, between) == 1 && hang(end, b) == 1 && propagate() == 4,
-        "four have one now");
+      "four have one now");
     assert(is_at(between, -10.0, 0.0, 0.0) == 1 && is_at(b, -5.0, 1.0, 0.0) == 1,
-        "without its own it has its parent's");
+      "without its own it has its parent's");
     assert(is_at(end, -5.0, 1.0, 0.0) == 1, "at the end as well");
     # Nobody above has one.
     var top = spawn();
@@ -138,11 +138,11 @@ fn test_chains() {
     var d = placed(2.0, 0.0, 0.0);
     assert(hang(c, top) == 1 && hang(d, c) == 1 && propagate() == 6, "below one without");
     assert(is_nowhere(top) == 1 && is_at(c, 1.0, 0.0, 0.0) == 1 && is_at(d, 3.0, 0.0, 0.0) == 1,
-        "the first is the first");
+      "the first is the first");
     var r, v = kiran_despawn(world, top, err);
     put(c, 0.0, 7.0, 0.0);
     assert(propagate() == 6 && is_at(c, 0.0, 7.0, 0.0) == 1 && is_at(d, 2.0, 7.0, 0.0) == 1,
-        "who hangs on nobody that is");
+      "who hangs on nobody that is");
     # Turned, and larger: what hangs on it goes with that.
     var q: HQuatf;
     glam_quatf_set(&q, 0.0, 0.0, 1.0, 0.0);                # half a turn about z
@@ -212,7 +212,7 @@ fn test_deep() {
         last = e;
     }
     assert(right == 1 && propagate() == 100000 && is_at(last, 1.0, 12.375, 0.0) == 1,
-        "the last one is where it should be");
+      "the last one is where it should be");
     var r, v = kiran_despawn_tree(world, first, err);
     assert(r == Ok && v == 100000 && kiran_entity_count(world) == 0, "and all of them go with the first");
     kiran_world_free(world);
@@ -279,7 +279,7 @@ fn test_middle() {
     var r, v = kiran_set(world, a, &one, err);
     var plain = spawn();
     assert(hang(plain, a) == 1 && propagate() == 2 && exact() == 2,
-        "is asked for once more, also for who has only that");
+      "is asked for once more, also for who has only that");
     var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, a);
     assert(_kiran_f32_bits(g.matrix.x_axis.y) == 0x3F400002, "and goes to the even one");
     g = kiran_get<KiranGlobalTransform>(world, plain);
@@ -485,6 +485,78 @@ fn test_bound() {
     return 0;
 }
 
+# Who hasn't moved keeps its matrix, and nobody can tell.
+fn test_still() {
+    test_group("who stands still");
+    var t, w = kiran_world_new(err);
+    world = w;
+    var table = placed(1.0, 2.0, 3.0);
+    var cup = placed(0.25, 0.0, 0.0);
+    var spoon = spawn();
+    assert(hang(cup, table) == 1 && hang(spoon, cup) == 1 && propagate() == 3, "a table, a cup and its spoon");
+    assert(propagate() == 3 && is_at(cup, 1.25, 2.0, 3.0) == 1 && is_at(spoon, 1.25, 2.0, 3.0) == 1, "stay there");
+    put(table, 2.0, 2.0, 3.0);
+    assert(propagate() == 3 && is_at(cup, 2.25, 2.0, 3.0) == 1, "what stands on a table goes along");
+    assert(is_at(spoon, 2.25, 2.0, 3.0) == 1, "also without a place of its own");
+    put(cup, 0.5, 0.0, 0.0);
+    assert(propagate() == 3 && is_at(table, 2.0, 2.0, 3.0) == 1 && is_at(spoon, 2.5, 2.0, 3.0) == 1,
+      "and not the other way");
+    # There and back again between two rounds is not moved, and neither is the same once more.
+    put(table, 7.0, 7.0, 7.0);
+    put(table, 2.0, 2.0, 3.0);
+    assert(propagate() == 3 && is_at(cup, 2.5, 2.0, 3.0) == 1, "there and back is where it was");
+    # Somebody writes into the matrices, or takes one away.
+    var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, cup);
+    g.matrix.w_axis.x = 99.0;
+    kiran_remove<KiranGlobalTransform>(world, spoon, _kiran_as<KiranGlobalTransform>(0));
+    assert(propagate() == 3 && is_at(cup, 2.5, 2.0, 3.0) == 1, "what a game has written there doesn't last");
+    assert(is_at(spoon, 2.5, 2.0, 3.0) == 1, "and what it has taken away comes back");
+    # To another parent, to none, and without a place.
+    var shelf = placed(2.0, 2.0, 3.0);
+    assert(hang(cup, shelf) == 1 && propagate() == 4 && is_at(cup, 2.5, 2.0, 3.0) == 1, "on a shelf at the same place");
+    put(table, 0.0, 0.0, 0.0);
+    assert(propagate() == 4 && is_at(cup, 2.5, 2.0, 3.0) == 1, "the table matters no more");
+    # From one to another that moved at the same time.
+    put(table, 4.0, 0.0, 0.0);
+    put(shelf, 5.0, 0.0, 0.0);
+    assert(propagate() == 4 && is_at(cup, 5.5, 0.0, 0.0) == 1 && hang(cup, table) == 1, "both are moved");
+    assert(propagate() == 4 && is_at(cup, 4.5, 0.0, 0.0) == 1 && is_at(spoon, 4.5, 0.0, 0.0) == 1,
+      "and it is put over");
+    put(table, 0.0, 0.0, 0.0);
+    assert(hang(cup, shelf) == 1 && propagate() == 4 && is_at(cup, 5.5, 0.0, 0.0) == 1, "and back");
+    put(shelf, 3.0, 2.0, 3.0);
+    assert(propagate() == 4 && is_at(cup, 3.5, 2.0, 3.0) == 1, "and the shelf does");
+    # On the shelf, but without a place of its own, and then with the very same one again.
+    kiran_remove<KiranTransform>(world, cup, _kiran_as<KiranTransform>(0));
+    assert(propagate() == 4 && is_at(cup, 3.0, 2.0, 3.0) == 1, "without a place it is where the shelf is");
+    put(cup, 0.5, 0.0, 0.0);
+    assert(propagate() == 4 && is_at(cup, 3.5, 2.0, 3.0) == 1, "and with the same one again where it was");
+    kiran_remove_parent(world, cup);
+    assert(propagate() == 4 && is_at(cup, 0.5, 0.0, 0.0) == 1 && is_at(spoon, 0.5, 0.0, 0.0) == 1, "on nothing");
+    kiran_remove<KiranTransform>(world, cup, _kiran_as<KiranTransform>(0));
+    assert(propagate() == 2 && is_at(table, 0.0, 0.0, 0.0) == 1, "without any place it has no matrix to give");
+    put(cup, 0.5, 0.0, 0.0);
+    assert(propagate() == 4 && is_at(spoon, 0.5, 0.0, 0.0) == 1, "and with one again it has");
+    # What is counted in rounds begins anew, with everybody somewhere else.
+    for (var i = 0; i < 3; i += 1) {
+        put(table, f32_from(f64_from(i)), 1.0, 1.0);
+        assert(hang(cup, table) == 1, "on the table");
+        kiran_remove_resource<KiranSpotRound>(world, _kiran_as<KiranSpotRound>(0));
+        assert(propagate() == 4 && is_at(cup, f32_from(f64_from(i) + 0.5), 1.0, 1.0) == 1,
+          "who has taken the count away");
+    }
+    kiran_world_free(world);
+    # Those that need more than the f64s are counted whether they have moved or not.
+    t, w = kiran_world_new(err);
+    world = w;
+    var far = placed(1000.1, 0.0, 0.0);
+    var back = placed(-1000.1, 0.0, 0.0);
+    assert(hang(back, far) == 1 && propagate() == 2 && exact() == 1, "one whose parts cancel out");
+    assert(propagate() == 2 && exact() == 1 && is_at(back, 0.0, 0.0, 0.0) == 1, "and still does");
+    kiran_world_free(world);
+    return 0;
+}
+
 # Every allocation refused once.
 fn test_memory() {
     test_group("without memory");
@@ -526,6 +598,7 @@ fn main() {
     test_exact();
     test_middle();
     test_bound();
+    test_still();
     test_memory();
     return assert_summary();
 }

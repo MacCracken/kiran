@@ -58,10 +58,21 @@ fn hangs(at, above): i64 {
     return 0;
 }
 
+# What a game can do to the finished matrices: write into one, or take it away, or what kiran remembers of its rounds.
+fn meddle(at) {
+    if (ids[at] == -1) { return 0; }
+    var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, ids[at]);
+    if (g != 0) { g.matrix.w_axis.x = some(); }
+    if (below(3) == 0) { kiran_remove<KiranGlobalTransform>(world, ids[at], _kiran_as<KiranGlobalTransform>(0)); }
+    if (below(9) == 0) { kiran_remove_resource<KiranSpotRound>(world, _kiran_as<KiranSpotRound>(0)); }
+    return 0;
+}
+
 # One change. Returns whether the world did what the copy says.
 fn act(): i64 {
     var at = below(SLOTS);
     var to = below(SLOTS);
+    if (below(12) == 0) { meddle(to); }
     match below(8) {
         0 => {
             if (ids[at] == -1) { return 1; }
@@ -180,7 +191,7 @@ fn life(): i64 {
         if (below(10) == 0) { fl_fail_after(below(6)); }
         right = act();
         fl_fail_after(-1);
-        if (below(60) == 0) {
+        if (below(15) == 0) {
             if (below(3) == 0) { fl_fail_after(below(8)); }
             var r, v = kiran_propagate_transforms(world, 0);
             fl_fail_after(-1);

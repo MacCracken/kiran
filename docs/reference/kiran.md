@@ -1558,10 +1558,17 @@ fn kiran_global_transform_init(g: *KiranGlobalTransform): i64
 # one. It doesn't look at any parent.
 fn kiran_transform_matrix(t: *KiranTransform, out: *HMat4f): i64
 
-# What is remembered of an entity while matrices are made: in which round it was looked at, what came out (a
-# _KIRAN_SPOT_*), the slot of its parent or -1, and the slot below it on the way that was gone up. `g` is its matrix
-# as seen from the world, and `e` and `n` how far off that can be, see _kiran_spot_product.
-struct KiranSpot { round; state; up; below; g: f64[12]; e: f64[12]; n: f64[3]; }
+# What is remembered of an entity: in which round it was looked at, what came out (a _KIRAN_SPOT_*), the slot of its
+# parent or -1, and the slot below it on the way that was gone up. `g` is its matrix as seen from the world, and `e`
+# and `n` how far off that can be, see _kiran_spot_product.
+#
+# Who hasn't moved, and hangs on nobody who has, keeps its matrix. So it is remembered what that was made from: `made`
+# is the round in which it was, or 0 when it has none, `on` the slot of the one above it and `of` the `made` of that,
+# or 0 for nobody, and `own` the bits of its own transform, with `has` 1, or 0 when it had none. `wide` is 1 when it
+# needed the 159 bits, and `m` is the finished matrix, as somebody else may write into the KiranGlobalTransform.
+struct KiranSpot {
+    round; state; up; below; made; on; of; has; wide; own: i64[5]; m: i64[8]; g: f64[12]; e: f64[12]; n: f64[3];
+}
 
 # The same in 159 bits, for those that need it.
 struct KiranSpotWide { round; below; g: f64[36]; }
@@ -1586,7 +1593,8 @@ struct KiranSpots { world; round; transforms; parents; placed; wides; globals; m
 # Gives a KiranGlobalTransform to everybody who has a KiranTransform, or hangs on somebody who does: the matrix of its
 # own transform behind those of all parents, each element the f32 nearest to the exact one. Without a transform of its
 # own an entity has its parent's. Who hangs on somebody that is gone hangs on nobody. In a circle there is nobody to
-# begin from, so whoever is on one or hangs on it keeps what it has. Once in a frame, after everything has moved.
+# begin from, so whoever is on one or hangs on it keeps what it has. Once in a frame, after everything has moved. Who
+# hasn't moved since the last time, and hangs on nobody who has, costs little.
 #
 # `Ok` with how many have one, or `Err` without memory; then some have the new one and some what they had.
 fn kiran_propagate_transforms(w: *KiranWorld, err: *KiranError): Result

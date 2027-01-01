@@ -148,6 +148,13 @@ fn test_signs() {
     _kiran_sum32_take(&s, f32_from(2.0));
     assert_eq(_kiran_fixed_sign(_kiran_sum_words(&s), 6), -1, "and -1 below");
     assert_eq(_kiran_f32_bits(_kiran_sum32_f32(&s)), 0xBF800000, "which is read as -1");
+    # 1 + 3 · 2^-24 lies between two f32s, and the one above is the even one. The lowest word of the sum is 0.
+    _kiran_sum32_take(&s, _kiran_f32_of(0x34400000));
+    assert_eq(_kiran_f32_bits(_kiran_sum32_f32(&s)), 0xBF800002, "a tie below 0 goes to the even one");
+    _kiran_sum32_add(&s, _kiran_f32_of(0x34400000));
+    _kiran_sum32_add(&s, 2.0);
+    _kiran_sum32_add(&s, _kiran_f32_of(0x34400000));
+    assert_eq(_kiran_f32_bits(_kiran_sum32_f32(&s)), 0x3F800002, "as above 0");
     return 0;
 }
 
@@ -186,6 +193,79 @@ fn test_room() {
     return 0;
 }
 
+var state = 88172645463325252;
+# A number from 0 to 2^bits - 1 (Marsaglia's xorshift).
+fn random(bits): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) & ((1 << bits) - 1);
+}
+# Adds `low`, shifted up by `at` places, to a whole number in pieces of 16 bits, or takes it away: one piece after the
+# other, and always through to the end.
+fn plain_add(p: *i64, many, low, at, minus): i64 {
+    var carry = minus;
+    for (var i = 0; i < 4 * many; i += 1) {
+        var part = 0;
+        for (var b = 0; b < 16; b += 1) {
+            var from = 16 * i + b - at;
+            if (from >= 0 && from < 64) { part = part | (((low >> from) & 1) << b); }
+        }
+        if (minus == 1) { part = part ^ 0xFFFF; }
+        part = p[i] + part + carry;
+        p[i] = part & 0xFFFF;
+        carry = part >> 16;
+    }
+    return 0;
+}
+# Whether the words of a sum are those pieces.
+fn is_plain(w: *i64, p: *i64, many): i64 {
+    for (var k = 0; k < many; k += 1) {
+        if (w[k] != (p[4 * k] | (p[4 * k + 1] << 16) | (p[4 * k + 2] << 32) | (p[4 * k + 3] << 48))) { return 0; }
+    }
+    return 1;
+}
+# Numbers of any size at any place, often such that a carry runs through many words, against a sum that is done in the
+# simplest way.
+fn test_words() {
+    test_group("word by word");
+    var wrong = 0;
+    var far = 0;                                           # how often a word beyond the two changed
+    for (var life = 0; life < 60; life += 1) {
+        var many = 3 + random(5);
+        var w: i64[36];
+        var p: i64[144];
+        for (var k = 0; k < 36; k += 1) { w[k] = 0; }
+        for (var k = 0; k < 144; k += 1) { p[k] = 0; }
+        for (var i = 0; i < 60; i += 1) {
+            var low = random(1 + random(5) + random(5));
+            # A word of ones, or the lowest bit: one step from a carry through all there is.
+            if (random(2) == 0) { low = 0 - 1; }
+            if (random(2) == 0) { low = 1; }
+            var at = (random(20) % (64 * (many - 1)));
+            if (random(1) == 0) { at = at & ~63; }
+            var minus = random(1);
+            var above = (at >> 6) + 2;
+            var was = 0;
+            if (above < many) { was = w[above]; }
+            _kiran_fixed_add(&w, many, low, 0, at, minus);
+            if (above < many) { far = far + (w[above] != was); }
+            plain_add(&p, many, low, at, minus);
+            wrong = wrong + (is_plain(&w, &p, many) == 0);
+        }
+    }
+    assert_eq(wrong, 0, "every word is right after every step");
+    assert(far > 100, "also where a carry goes on beyond the two");
+    # The place of the highest bit, for each place, alone and with all the others below it.
+    for (var n = 0; n < 64; n += 1) {
+        var one = 1 << n;
+        wrong = wrong + (_kiran_top_bit(one) != n) + (_kiran_top_bit(one | (one - 1)) != n);
+        wrong = wrong + (_kiran_top_bit(one | random(n)) != n);
+    }
+    assert_eq(wrong, 0, "and so is the highest bit of each");
+    return 0;
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -195,6 +275,7 @@ fn main() {
     test_no_numbers();
     test_signs();
     test_room();
+    test_words();
     return assert_summary();
 }
 

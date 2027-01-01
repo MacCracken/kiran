@@ -231,6 +231,33 @@ fn test_component() {
     return 0;
 }
 
+# A box beyond an edge by 2^-46, which is less than f64s can be sure of, and one that is before it by the same.
+fn test_by_a_hair() {
+    test_group("by a hair");
+    var m: HMat4f;
+    var at: *f32 = _kiran_floats_of(&m);
+    for (var i = 0; i < 16; i += 1) { at[i] = f32_from(f64_from(i % 5 == 0)); }
+    var b: KiranBox;
+    var side: *f32 = _kiran_box_floats(&b);
+    for (var i = 0; i < 3; i += 1) {
+        side[i] = -8.0;
+        side[i + 3] = 8.0;
+    }
+    # (1 + 2^-23)^2 is 1 + 2^-22 + 2^-46.
+    at[0] = _kiran_f32_of(0x3F800001);
+    at[15] = _kiran_f32_of(0x3F800002);
+    side[3] = _kiran_f32_of(0xBF800001);
+    var f: KiranFrustum;
+    kiran_frustum_of_matrix(&f, &m);
+    assert(kiran_box_is_visible(&b, &m) == 0 && kiran_frustum_sees(&f, &b) == 0, "beyond the left edge");
+    # (1 + 2^-23)(1 - 2^-23) is 1 - 2^-46.
+    at[15] = 1.0;
+    side[3] = _kiran_f32_of(0xBF7FFFFE);
+    kiran_frustum_of_matrix(&f, &m);
+    assert(kiran_box_is_visible(&b, &m) == 1 && kiran_frustum_sees(&f, &b) == 1, "and before it");
+    return 0;
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -240,6 +267,7 @@ fn main() {
     test_odd();
     test_nothing();
     test_component();
+    test_by_a_hair();
     return assert_summary();
 }
 
