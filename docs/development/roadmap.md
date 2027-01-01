@@ -14,7 +14,7 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 | [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a loudspeaker | two decisions |
 | [2.2.0](#220--menus-and-text) | menus and text in a running game | 2.1.0 |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
-| [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | soorat in part |
+| [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | a few decisions |
 | [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs | 2.1.0 in part |
 | [2.6.0](#260--several-machines-and-cores) | several machines and cores | 2.3.0 in part |
 | [2.7.0](#270--better-sound) | better sound and voices | svara and shravan in part |
@@ -111,8 +111,9 @@ a build step.
 - [ ] **Changed pictures in a running game** — hada makes them again, and the shelf reads each file only once. hada has written and tried
       a call that reads one again, as a patch for 2.0.0. It needs nothing else and is of use for PNG files too, so it can come earlier
       (its [requests](https://github.com/MacCracken/hada/blob/main/docs/development/requests/kiran-2.0.0.md), K1).
-- [ ] **KTX2 files as pictures**, with the sizes and the compression that hada gives them. A patch is there as well (K2), and waits for
-      soorat 2.5.0, in work since 2026-12-31, to read them and to work out the third part of their normals.
+- [ ] **KTX2 files as pictures**, with the sizes and the compression that hada gives them. A patch is there as well (K2).
+      soorat 2.5.0 reads them and works out the third part of their normals: a picture of 1024 x 1024 loads in 0.2 ms instead of 78, and
+      takes a third of the memory on the graphics card (by its own numbers).
 - [ ] **Bumps and roughness in a level** — `material` names one picture, for the colour. hada proposes `normal` and `orm` beside `texture`
       (K4); the words are the maintainer's to choose.
 - [ ] **Build steps that do something** — `CompressTexture` and `GenerateMipmaps` only write a line. A game can do both with hada 0.6.0

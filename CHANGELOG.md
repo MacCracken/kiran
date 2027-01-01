@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-31
+
+Levels that change: a game goes on while its level is written, `kiran check` finds a word that nobody knows and a file that isn't there, and a resource can be taken out of a running world. What behaves differently is under Changed, with what a program has to do for it.
+
 ### Added
 - **world** — `kiran_remove_resource` takes a resource away, or moves it out. kiran's own can go as well: all else goes on, and its `start` begins it anew
 - **scene** — words of a game's or an editor's own in a level, which begin with an underscore: `_score = 5`. kiran leaves them alone and saves them again; `kiran_scene_own` has those of an entity

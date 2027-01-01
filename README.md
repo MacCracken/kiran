@@ -5,7 +5,7 @@
 
 **Kiran** (Sanskrit: किरण, ray of light) is a game engine for AGNOS in [Cyrius](https://github.com/MacCracken/cyrius). It runs on Linux, on x86_64 and ARM, and on Windows. A level is a text file, and much of what a game would otherwise have to write happens by itself: figures speak, ice melts, deer fear the wolf, plants grow, and thunder comes after its lightning.
 
-> **Status: 2.0.1.** All of the Rust crate 1.1.0 is there, in Cyrius ([changes](CHANGELOG.md), [moving a game](docs/guides/from-1.1.0.md), [what comes next](docs/development/roadmap.md)). The crate `kiran = "1"` stays on crates.io and gets no more releases.
+> **Status: 2.0.2.** All of the Rust crate 1.1.0 is there, in Cyrius ([changes](CHANGELOG.md), [moving a game](docs/guides/from-1.1.0.md), [what comes next](docs/development/roadmap.md)). The crate `kiran = "1"` stays on crates.io and gets no more releases.
 
 The same game gives the same numbers, to the last bit, on x86_64, ARM and Windows, and every function is within one unit in the last place of the exact result ([ADR 006](docs/adr/006-one-error-limit.md)).
 
