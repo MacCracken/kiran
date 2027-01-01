@@ -15,7 +15,7 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 | [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a loudspeaker | two decisions |
 | [2.2.0](#220--menus-and-text) | menus and text in a running game | 2.1.0 |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
-| [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | ayatsuri 0.6.0, tawami 0.7.0, hada 0.6.0 |
+| [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | soorat in part |
 | [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs | 2.1.0 in part |
 | [2.6.0](#260--several-machines-and-cores) | several machines and cores | 2.3.0 in part |
 | [2.7.0](#270--better-sound) | better sound and voices | svara and shravan in part |
@@ -107,16 +107,18 @@ Then:
 
 ## 2.4.0 — Figures, cloth and textures
 
-What the sibling libraries have made for kiran since the port. Each has a session at work since 2026-12-31, and kiran's half begins when
-theirs is released. What is ready earlier comes earlier.
+What the sibling libraries have made for kiran since the port. Their halves are released since 2026-12-31, and kiran's is what is missing.
+What is ready earlier comes earlier.
 
 *Done when* a scene shows a figure that goes over from walking to running in a coat that swings, on a floor whose picture was compressed by
 a build step.
 
 - [ ] **Movements that mix** — by ayatsuri 0.6.0: a fade shows poses that lie between two movements, and only a part of a body can move. Its
-      feet then stay where they are put down.
-- [ ] **Cloth** — by tawami 0.7.0: flags in the wind of a climate, clothes on a figure, and bodies that push and are pushed. It needs a
-      word for levels.
+      feet then stay where they are put down. The bundle `kiran-movement` is written and tried there, and a game copies its files until
+      kiran has it ([plan](https://github.com/MacCracken/ayatsuri/blob/main/docs/development/plan.md), R15).
+- [ ] **Cloth and ropes** — by tawami 0.7.0: flags in the wind of a climate, clothes on a figure, and bodies that push and are pushed. The
+      files, the words `cloth` and `rope` for levels, and what else kiran needs are in its
+      [request](https://github.com/MacCracken/tawami/blob/main/docs/development/kiran-cloth.md).
 - [ ] **Changed pictures in a running game** — hada makes them again, and the shelf reads each file only once. hada has written and tried
       a call that reads one again, as a patch for 2.0.0. It needs nothing else and is of use for PNG files too, so it can come earlier
       (its [requests](https://github.com/MacCracken/hada/blob/main/docs/development/requests/kiran-2.0.0.md), K1).
@@ -129,7 +131,7 @@ a build step.
       quality below 50 is a draft, from 50 normal and from 95 best (the maintainer, 2026-12-31).
 - [ ] **Parts of a model by their names** — katachi writes each part with its name and the point that it turns about, and kiran draws it
       there. But a game can't ask for the "wheel" of a cart to turn it: a wheel has to be a model of its own, on an entity that hangs on
-      the cart. soorat has to hand the names out first (from katachi, 2026-12-31).
+      the cart. soorat hands the names of parts and bones out since 2.4.3 (from katachi, 2026-12-31).
 - [ ] **Hair on a figure** (the maintainer, 2026-12-30) — it moves by tawami 0.6.0 and is drawn by soorat since 2.3.0. Where it grows and how
       it is combed is ayatsuri's 0.7.0. A ponytail as a chain of bones needs no new drawing and can come first.
 

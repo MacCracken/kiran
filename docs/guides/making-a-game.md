@@ -35,7 +35,7 @@ modules = ["dist/impetus.cyr"]
 
 [deps.kiran]
 git = "https://github.com/MacCracken/kiran.git"
-tag = "2.0.0"
+tag = "2.0.1"
 modules = ["dist/kiran.cyr", "dist/kiran-physics.cyr"]
 ```
 

@@ -6,18 +6,18 @@
 
 ## Version
 
-**2.0.0**, the release of the port, tagged by the maintainer on 2026-12-31. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what was ported.
+**2.0.1**, of 2026-12-31. 2.0.0, the release of the port, was tagged by the maintainer the same day. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what was ported.
 
 ## Hand-over
 
-Written on 2026-12-31, with 2.0.0, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2026-12-31, with 2.0.1, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
 - **All of the port is done**, M0 to M11, each phase with its commit. All gates pass. Nothing is half finished.
 - **The dependencies are repaired**, as far as kiran had anything to object to: 30 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in six changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **2.0.1 is built**, all five parts of it: what it changes is in the [changelog](../../CHANGELOG.md). Its version waits for the maintainer's word.
-- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.2. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.6.0 and tawami 0.7.0 are worked on in their own repositories since 2026-12-31, hada's half of its 0.6.0 is done, and katachi 0.9.0, whose calls don't change any more, was released that day. What they ask of kiran goes into 2.4.0. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
+- **2.0.1 is cut**, with the maintainer's word: a long frame counts for a quarter of a second, what nobody shows makes room, a step or a message leaves nothing behind, a busy script leaves room for others, and three repaired libraries. The tag `2.0.1` is the maintainer's.
+- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.2. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.6.0, tawami 0.7.0, hada 0.7.0 and soorat 2.4.3 have their halves of 2.4.0 ready, all released on 2026-12-31, and so was katachi 0.9.0, whose calls don't change any more. What they ask of kiran is in the roadmap, with where it is written. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
 
@@ -196,6 +196,8 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 | **11.2 Documents** | done 2026-12-31 |
 | **11.3 The hardening pass** | done 2026-12-31 |
 | **11.4 Release 2.0.0** | cut 2026-12-31 |
+
+What came after the port is in the [changelog](../../CHANGELOG.md), by version.
 
 ### Phase 11.3, 2026-12-31
 

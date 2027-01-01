@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-31
+
+Nothing piles up any more: not the steps after a long frame, not the pictures and models of levels that are over, nor the messages for one script. What behaves differently is under Changed, with what a program has to do for it.
+
 ### Added
 - **render** — `kiran_stage_tidy(world)` lets all models and pictures go that no entity has any more, from memory and from the graphics card: for a change of level. A hundred levels one after the other take no more memory than the first three
 - **world** — `kiran_clock_set_most` says how much of a long frame counts, and `clock.counted` how much did
@@ -15,7 +19,7 @@ All notable changes to this project will be documented in this file.
 - **ci** — the workflows use the latest stable releases of their actions: checkout 7.0.1, upload-artifact 7.0.2, download-artifact 8.0.2 and action-gh-release 3.1.1, each held to its commit
 - **deps** — soorat 2.4.2, shabda 3.6.1 and dhvani 2.12.9. A model file that asks for more work than its size allows is refused, where 368 bytes could stop a game for 10 s; of 480 models none is. dhvani's resampler begins anywhere now, so kiran no longer sets its private counters
 - **gates** — a suite that runs scripts is repeated when it has failed since `wasmtime.exe` crashed beside it in Wine, and the gate says so. Without kiran that happened 4 times in 856 runs on a busy machine, and never in 1,460 on a real Windows
-- **docs** — the [roadmap](docs/development/roadmap.md) has only what is open, each item in one release from 2.0.1 to 2.9.0. New on it are the loudspeaker of 2.1.0, what the audit has left, and what ayatsuri, tawami and hada bring
+- **docs** — the [roadmap](docs/development/roadmap.md) has only what is open, each item in one release up to 2.9.0. New on it are the loudspeaker of 2.1.0, what the audit has left, and what ayatsuri, tawami and hada bring
 
 ### Fixed
 - **fluids**, **network**, **scripts** — a step of the water, a message and an answer left 96 bytes behind each that nobody could give back: 20 MB in an hour of water. A sentence, a question and a sound that is read still do
