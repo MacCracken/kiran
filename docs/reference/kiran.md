@@ -628,17 +628,26 @@ while (kiran_clock_consume(clock) == 1) { ... }       # the world moves on by cl
 ```
 
 Nothing gets lost in it, after a frame or after a year: times are added up without any error (ADR 008), and rounded
-where they are read.
+where they are read. Only of a frame that took longer than `most`, a quarter of a second, the rest doesn't count: the
+world stood still for that long. Otherwise a machine that wakes up after a night would have to do a million steps
+first, and one that is too slow for its game would fall further behind with every frame.
 
 ```cyrius
 # A clock. To read: `delta` is the time of the last frame, `elapsed` that of all frames, `frame` how many there were,
-# and `timestep` how long a step is, all in seconds. The rest is the clock's own: `total` is what `elapsed` is read
-# from. `left` is the time that no step has used yet, `steps` times over, and each step uses up `cost` of that. So a
-# step can be 1/60 s, which no f64 is: then 60 times the time is added up, and a step costs 1.
+# and `timestep` how long a step is, all in seconds. `counted` is how much of the last frame counts for the world, which
+# is `delta` or less: whatever moves with the frames and not in steps gets that. `most` is how much that can be, see
+# kiran_clock_set_most.
+#
+# The rest is the clock's own: `late` is 1 after a frame that took too long, and `total` is what `elapsed` is read from.
+# `left` is the time that no step has used yet, `steps` times over, and each step uses up `cost` of that. So a step can
+# be 1/60 s, which no f64 is: then 60 times the time is added up, and a step costs 1.
 struct KiranClock {
-    delta: f64; elapsed: f64; frame; timestep: f64;
+    delta: f64; elapsed: f64; frame; timestep: f64; counted: f64; most: f64; late;
     steps; cost: f64; total: KiranSum64; left: KiranSum64;
 }
+
+# How many seconds of a frame count at the most, until kiran_clock_set_most says something else: 15 steps of 1/60 s.
+const KIRAN_CLOCK_MOST = 0.25;
 
 # A clock at 0, with steps of 1.0 / 60.0 s.
 fn kiran_clock_init(c: *KiranClock): i64
@@ -654,8 +663,14 @@ fn kiran_clock_set_timestep(c: *KiranClock, seconds: f64, err: *KiranError): Res
 # here.
 fn kiran_clock_set_rate(c: *KiranClock, steps, seconds, err: *KiranError): Result
 
+# From now on so many seconds of a frame count at the most, but never less than two steps, or a clock with long ones
+# would stand still. F64_INFINITY is for whoever lets much time pass at once on purpose, such as a program without a
+# screen that plays an hour: then all of it counts. `Err` unless it is above 0; then the clock keeps what it has.
+fn kiran_clock_set_most(c: *KiranClock, seconds: f64, err: *KiranError): Result
+
 # A frame is over, and has taken `dt` seconds. Below 0, or when it is no number, it counts as 0: one bad frame must not
-# stop the clock for good.
+# stop the clock for good. Of one that took longer than `most` only so much counts, which `counted` says; `delta` and
+# `elapsed` have all of it.
 fn kiran_clock_tick(c: *KiranClock, dt: f64): i64
 
 # Returns 1 when a step is due, which is then done, and else 0.

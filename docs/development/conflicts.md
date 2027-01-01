@@ -93,6 +93,7 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C
 | **C112** | `CelestialBody::circular("Moon", 7.342e22, 3.844e8)` on an earth of 5.9722e24 kg, ten days later | a `true_anomaly` of 0 | 2.302830, more than a third of the way round, and its entity is there | the maintainer decided (2026-12-30) that planets go round: by Kepler's laws, in the time that their masses or the game say |
 | **C113** | `WeatherZone::standard().with_temperature(281.15)` at three in the afternoon of the first day of spring, at 45° north | 281.15 K for ever, and nobody feels it | 286.08 K, and 277 at three in the morning; what is hot cools by it, and its wind and its rain act | the maintainer decided (2026-12-30) that weather is felt and heard |
 | **C114** | `StochasticSource::poisson(3.0)` | a `last_sample` of 0 for ever | a number for each draw, 3 on average | the maintainer decided (2026-12-30) that chance draws numbers |
+| **C115** | `GameClock`, step 1/60 s, a frame of 8 hours: steps consumed | 1,728,000 | 15, a quarter of a second; all of them after `kiran_clock_set_most(clock, F64_INFINITY)` | the maintainer decided (2026-12-31, 2.0.1) that a game doesn't catch up a long frame |
 
 ## B. The same answer with fewer wrong digits
 

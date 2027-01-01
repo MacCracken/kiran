@@ -173,13 +173,14 @@ const _KIRAN_SOORAT_KEPT = 300;
 # KiranLits of this frame that throw shadows and are no sun, and `which` says the how-many-th of the lights each of them
 # is. `atlas` is soorat's picture of their shadows, which is there once somebody has needed it, with places for eight.
 # `views` says what the lamp in each place saw when it looked last, as one number, see _kiran_card_view, and `looked`
-# how many looked in this frame. `widest` is how many points a picture can have each way.
+# how many looked in this frame. `widest` is how many points a picture can have each way, and `gone` how many things had
+# been taken from the shelf when the card was last rid of them.
 struct KiranCard {
     ctx; widest; shelf: *KiranShelf; width; height; size; format; window; target; frame_buffer; deep; flat; shadow;
     pipe; post; line_pipe; sprite_pipe; pass; images; image_versions; image_room; white; shadow_group;
     around; around_color; around_map; table; lines; order; meshes; paints; textures; places; place_room; painted;
     painted_room; frame; lit; sunlit; cameras; casters; draws; joints; poses: i64[192]; turn;
-    atlas; lamps: i64[8]; which: i64[8]; views: i64[8]; lamp_count; looked;
+    atlas; lamps: i64[8]; which: i64[8]; views: i64[8]; lamp_count; looked; gone;
     grading: SrColorGrading;
 }
 
@@ -652,6 +653,34 @@ fn kiran_soorat_close(r: *KiranSooratRenderer): i64 {
 
 # ── shapes and pictures ────────────────────
 
+# Takes off the card what has been taken from the shelf since the last frame. Surfaces do that themselves, see
+# _kiran_card_clean.
+fn _kiran_card_sweep(c: *KiranCard): i64 {
+    if (c.gone == c.shelf.gone) { return 0; }
+    c.gone = c.shelf.gone;
+    for (var i = 0; i < vec_len(c.meshes); i += 1) {
+        var m: *KiranCardMesh = _kiran_as<KiranCardMesh>(vec_get(c.meshes, i));
+        var from: *KiranShelfMesh = kiran_shelf_mesh(c.shelf, i + 1);
+        if (m.mesh == 0 || from.vertices != 0) { continue; }
+        SrMesh_drop(c.ctx, m.mesh);
+        m.mesh = 0;
+        m.version = 0;
+    }
+    # soorat's list of pictures keeps every number, so one that is gone leaves a single white point.
+    var point = 0xFFFFFFFF;
+    for (var id = 1; id <= c.image_room; id += 1) {
+        var at = c.image_versions + 8 * (id - 1);
+        if (load64(at) == -1 || SrTextureCache_contains(c.images, id) == 0) { continue; }
+        if (kiran_shelf_pixels(c.shelf, id) != 0) { continue; }
+        var t, v = SrTexture_from_rgba(c.ctx, &point, 4, 1, 1);
+        if (is_ok(t) == 0) { continue; }
+        var u, layout = SrSpritePipeline_texture_bind_group_layout(c.sprite_pipe);
+        SrTextureCache_insert(c.images, c.ctx, id, v, layout);
+        store64(at, -1);
+    }
+    return 1;
+}
+
 # soorat's SrMesh for shape `id` of the shelf, as it is by now, or 0 when there is none or the card refuses it, which
 # isn't asked again before it is another one. All who have the same shape in a pose of their own share it.
 fn _kiran_card_mesh(c: *KiranCard, id): i64 {
@@ -1107,6 +1136,7 @@ fn _kiran_card_sort(r: *KiranSooratRenderer, c: *KiranCard): i64 {
     var at = r;
     kiran_frustum_of_camera(&f, _kiran_as<KiranCamera>(at + offsetof(KiranSooratRenderer, camera)));
     vec_truncate(c.order, 0);
+    _kiran_card_sweep(c);
     c.frame = c.frame + 1;
     for (var i = 0; i < vec_len(r.meshes); i += 1) {
         var here = vec_get(r.meshes, i);

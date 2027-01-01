@@ -126,7 +126,8 @@ fn kiran_script_begin_frame(e: *KiranScriptEngine): i64
 fn kiran_script_record_exec(e: *KiranScriptEngine): i64
 
 # Tells the script of an entity that something happens to it. `Err` without an engine, for a `kind` with more than 256
-# bytes, when too many messages wait or too much is in them (1024, and 4 MB), or without memory.
+# bytes, when too many messages wait or too much is in them (1024, and 4 MB), or without memory; and when as many wait
+# for this entity already as there are free places, 512 when there are no others: the rest is for these.
 fn kiran_script_tell(w: *KiranWorld, entity, kind: Str, payload: Str, err: *KiranError): Result
 
 # A script as JSON: `Ok` with a Str in the memory of `al`.

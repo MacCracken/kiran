@@ -123,6 +123,38 @@ fn test_full() {
     return 0;
 }
 
+# Two who talk for a while leave nothing behind, neither in the freelist nor in the memory that nobody can give back.
+fn test_nothing_left() {
+    test_group("nothing is left behind");
+    var net: *Net = net_new(6);
+    var s = machine(net, 1, "home");
+    var a = machine(net, 2, "anna");
+    steps(net, s, a, 0, 0, 20);
+    var used = 0;
+    var live = 0;
+    var many = 0;
+    var chat: Str = str_from("chat");                      # each of these takes some, too
+    var asks: Str = str_from("how are you");
+    var says: Str = str_from("fine");
+    for (var k = 0; k < 120; k += 1) {
+        if (k == 20) {
+            used = alloc_used();
+            live = fl_live_count();
+        }
+        var t, v = kiran_net_tell(state_of(s), _kiran_as<Str>(0), chat, KIRAN_ENTITY_NONE, asks, err);
+        t, v = kiran_net_tell(state_of(a), _kiran_as<Str>(0), chat, KIRAN_ENTITY_NONE, says, err);
+        steps(net, s, a, 0, 0, 6);
+        many = many + heard(s, KIRAN_NET_EVENT) + heard(a, KIRAN_NET_EVENT);
+    }
+    assert_eq(many, 240, "a long talk");
+    assert_eq(alloc_used() - used, 0, "takes no memory for good");
+    assert_eq(fl_live_count() - live, 0, "nor any that could be given back");
+    kiran_world_free(a);
+    kiran_world_free(s);
+    net_free(net);
+    return 0;
+}
+
 # Messages, once and in their order.
 fn test_messages(loses, doubles, swing) {
     test_group("messages over a bad line");
@@ -546,6 +578,7 @@ fn main() {
     err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
     test_join();
     test_full();
+    test_nothing_left();
     test_messages(0, 0, 0);
     test_messages(30, 10, 40);
     test_unread();

@@ -26,7 +26,8 @@ include "lib/args.cyr"
 #     script = { source = "scripts/door.wasm", state = "closed" }               # in a level
 
 # How many messages wait at the most, each way, and how many of these places only the game's own can have, of those that
-# are for scripts: a script that always has something to say can't keep the game from telling another one.
+# are for scripts: a script that always has something to say can't keep the game from telling another one. Nor can one
+# that is told something all the time, see _kiran_script_fair.
 const _KIRAN_SCRIPT_LIST = 1024;
 const _KIRAN_SCRIPT_KEPT = 256;
 # How many bytes the texts of all that wait in a list can have, 4 MB, of which a quarter is only for the game's own as
@@ -345,23 +346,55 @@ fn kiran_scripts_wait(e: *KiranScriptEngine, yes: bool): i64 {
     return 0;
 }
 
-# Whether a message has a place in a list in which `count` others with `bytes` bytes have theirs. Where messages wait
-# for scripts, one from a script has none of the last 256 places, nor of the last quarter of the bytes.
+# How many places a message can have in a list, and how many bytes there can be in it: where messages wait for scripts,
+# one from a script has none of the last 256 places, nor of the last quarter of the bytes.
+fn _kiran_script_room(which, m: *KiranScriptMessage) {
+    if (which == _KIRAN_SCRIPT_IN && m.by_script == 1) {
+        return (_KIRAN_SCRIPT_LIST - _KIRAN_SCRIPT_KEPT, _KIRAN_SCRIPT_BYTES - _KIRAN_SCRIPT_BYTES / 4);
+    }
+    return (_KIRAN_SCRIPT_LIST, _KIRAN_SCRIPT_BYTES);
+}
+# Whether a message has a place in a list in which `count` others with `bytes` bytes have theirs.
 #must_use
 fn _kiran_script_fits(which, m: *KiranScriptMessage, count, bytes): i64 {
-    var places = _KIRAN_SCRIPT_LIST;
-    var most = _KIRAN_SCRIPT_BYTES;
-    if (which == _KIRAN_SCRIPT_IN && m.by_script == 1) {
-        places = places - _KIRAN_SCRIPT_KEPT;
-        most = most - most / 4;
-    }
+    var places, most = _kiran_script_room(which, m);
     return count < places && bytes + _kiran_script_weighs(m) <= most;
+}
+# Whether a message for one entity leaves something for the others: as many wait for that one already as there are free
+# places at the most, and as many bytes. So a script that is always busy gets half of the list, and somebody who is told
+# nothing else always finds a place (Choudhury and Hahne, Dynamic queue length thresholds for shared-memory packet
+# switches, 1998). `l` are those who wait, and `next` more of them from number `from` on, or 0.
+#must_use
+fn _kiran_script_fair(m: *KiranScriptMessage, l: *KiranScriptList, next: *KiranScriptList, from, count, bytes): i64 {
+    if (m.name != 0 || m.target == KIRAN_ENTITY_NONE) { return 1; }
+    var places, most = _kiran_script_room(_KIRAN_SCRIPT_IN, m);
+    var own = _kiran_script_weighs(m);
+    if (2 * count < places && 2 * bytes + own <= most) { return 1; }                  # whoever they are for
+    var many = 0;
+    for (var k = 0; k < 2; k += 1) {
+        var i = 0;
+        if (k == 1) {
+            l = next;
+            i = from;
+        }
+        for (i = i; l != 0 && i < l.count; i += 1) {
+            var other: *KiranScriptMessage = _kiran_script_at(l, i);
+            if (other.target != m.target || other.name != 0) { continue; }
+            many = many + 1;
+            own = own + _kiran_script_weighs(other);
+        }
+    }
+    return many < places - count && own <= most - bytes;
 }
 # Puts a message into a list, which takes it over in any case. Returns 1, or 0 when it is given back: when there is no
 # place for it, or without memory.
 fn _kiran_script_put(e: *KiranScriptEngine, which, m: *KiranScriptMessage): i64 {
     var l: *KiranScriptList = _kiran_script_list(e, which);
-    if (_kiran_script_fits(which, m, l.count, l.bytes) == 1 && _kiran_script_list_add(l, m) == 1) { return 1; }
+    var right = _kiran_script_fits(which, m, l.count, l.bytes);
+    if (right == 1 && which == _KIRAN_SCRIPT_IN) {
+        right = _kiran_script_fair(m, l, _kiran_as<KiranScriptList>(0), 0, l.count, l.bytes);
+    }
+    if (right == 1 && _kiran_script_list_add(l, m) == 1) { return 1; }
     _kiran_script_lost(e, which == _KIRAN_SCRIPT_OUT, m, 1);
     kiran_script_message_drop(m);
     return 0;
@@ -461,7 +494,8 @@ fn kiran_script_record_exec(e: *KiranScriptEngine): i64 {
 }
 
 # Tells the script of an entity that something happens to it. `Err` without an engine, for a `kind` with more than 256
-# bytes, when too many messages wait or too much is in them (1024, and 4 MB), or without memory.
+# bytes, when too many messages wait or too much is in them (1024, and 4 MB), or without memory; and when as many wait
+# for this entity already as there are free places, 512 when there are no others: the rest is for these.
 fn kiran_script_tell(w: *KiranWorld, entity, kind: Str, payload: Str, err: *KiranError): Result {
     var e: *KiranScriptEngine = kiran_resource_mut<KiranScriptEngine>(w);
     if (e == 0) { return _kiran_fail_resource(err, "KiranScriptEngine"); }
@@ -809,8 +843,8 @@ fn _kiran_answer_read(d: *KiranDoc, v, a: *KiranScriptAnswer): Result {
     d.list = 0;
     return Ok(0);
 }
-# Reads what a script has written. Whatever comes of it, `a` can be given back.
-fn _kiran_answer_from(a: *KiranScriptAnswer, text: Str, err: *KiranError): Result {
+# Reads what a script has written, in the arena `al`. Whatever comes of it, `a` can be given back.
+fn _kiran_answer_from(a: *KiranScriptAnswer, text: Str, al, err: *KiranError): Result {
     memset(a, 0, sizeof(KiranScriptAnswer));
     var p = str_data(text);
     var n = str_len(text);
@@ -827,14 +861,8 @@ fn _kiran_answer_from(a: *KiranScriptAnswer, text: Str, err: *KiranError): Resul
         if (a.state == 0) { return _kiran_fail_memory(err); }
         return Ok(0);
     }
-    var al = arena_allocator_growable(4096);
-    if (al == 0) { return _kiran_fail_memory(err); }
     var d: KiranDoc;
-    var t, v = _kiran_doc_open(&d, text, al, _KIRAN_ANSWER_VALUES, err);
-    if (t == Ok) { t, v = _kiran_answer_read(&d, v, a); }
-    arena_free(allocator_state(al));
-    if (t == Err) { return Err(v); }
-    return Ok(0);
+    return _kiran_answer_read(&d, _kiran_doc_open(&d, text, al, _KIRAN_ANSWER_VALUES, err)?, a);
 }
 
 # ── what comes of it ────────────────────
@@ -1037,7 +1065,10 @@ fn _kiran_script_arena(e: *KiranScriptEngine): i64 {
 fn _kiran_script_arena_back(e: *KiranScriptEngine, al): i64 {
     if (al == 0) { return 0; }
     reset_via(al);
-    if (vec_push_a(fl_allocator(), e.idle, al) < 0) { arena_free(allocator_state(al)); }
+    # One that has grown very large for a long answer isn't kept.
+    if (arena_capacity_total(allocator_state(al)) > _KIRAN_ARENA_KEPT || vec_push_a(fl_allocator(), e.idle, al) < 0) {
+        arena_free(allocator_state(al));
+    }
     return 0;
 }
 # Gives one back, which is over or was never begun.
@@ -1289,7 +1320,8 @@ fn _kiran_run_new(e: *KiranScriptEngine, path, n, input: Str): *KiranScriptRun {
 fn _kiran_run_read(r: *KiranScriptRun): i64 {
     var why: cstring = _kiran_run_wrong(r);
     if (why != 0) { return _kiran_script_fails(_kiran_run_why(r), KIRAN_ERR_OTHER, why); }
-    var t, v = _kiran_answer_from(_kiran_run_answer(r), r.says, _kiran_run_why(r));
+    reset_via(r.arena);                                    # kavach is done with it
+    var t, v = _kiran_answer_from(_kiran_run_answer(r), r.says, r.arena, _kiran_run_why(r));
     if (t == Err) { return v; }
     return 0;
 }
@@ -1524,6 +1556,11 @@ fn _kiran_script_address(w: *KiranWorld, e: *KiranScriptEngine): i64 {
             one.sender = m.sender;
             one.target = q.entity;
             one.by_script = m.by_script;
+            if (_kiran_script_fair(&one, &all, l, i + 1, all.count + l.count - i - 1, all.bytes + bytes) == 0) {
+                kiran_script_message_drop(&one);
+                lost = lost + 1;
+                continue;
+            }
             if (_kiran_script_list_add(&all, &one) == 0) { kiran_script_message_drop(&one); }
         }
         if (lost > 0) { _kiran_script_lost(e, 0, m, lost); }

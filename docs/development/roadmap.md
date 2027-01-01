@@ -51,7 +51,8 @@ the first.
 - [ ] **Resources that go** — a resource of the world can be replaced but not removed.
 - [ ] **Hot reload** — what the game hung on an entity that is replaced stays, but without a parent.
 - [ ] **The check looks for all files** — `kiran check` tells of a script that isn't there. A model, a picture, a sound and a film can be
-      misspelled as well.
+      misspelled as well, or be no such file at all: a level whose model is missing, or a text that is called `.glb`, is valid today,
+      though `kiran-show` refuses it (from katachi, 2026-12-31).
 - [ ] **An animation that loops for days** — its time is an f32 since its beginning, as in 1.1.0. After six days that has steps of 0.06 s,
       and the picture jerks. The exact time is there; with a clip's length it could be told within the clip.
 
@@ -133,9 +134,19 @@ a build step.
       feet then stay where they are put down.
 - [ ] **Cloth** — by tawami 0.7.0: flags in the wind of a climate, clothes on a figure, and bodies that push and are pushed. It needs a
       word for levels.
-- [ ] **Build steps that do something** — by hada 0.6.0: `CompressTexture` and `GenerateMipmaps` only write a line today. How a quality
-      from 0 to 100 becomes one of hada's three efforts is to be decided.
-- [ ] **Changed pictures in a running game** — hada makes them again, and the shelf has to take them. KTX2 files need soorat first.
+- [ ] **Changed pictures in a running game** — hada makes them again, and the shelf reads each file only once. hada has written and tried
+      a call that reads one again, as a patch for 2.0.0. It needs nothing else and is of use for PNG files too, so it can come earlier
+      (its [requests](https://github.com/MacCracken/hada/blob/main/docs/development/requests/kiran-2.0.0.md), K1).
+- [ ] **KTX2 files as pictures**, with the sizes and the compression that hada gives them. A patch is there as well (K2), and waits for
+      soorat to read them and to work out the third part of their normals.
+- [ ] **Bumps and roughness in a level** — `material` names one picture, for the colour. hada proposes `normal` and `orm` beside `texture`
+      (K4); the words are the maintainer's to choose.
+- [ ] **Build steps that do something** — `CompressTexture` and `GenerateMipmaps` only write a line. A game can do both with hada 0.6.0
+      today, by its guide. Whether kiran gets a bundle that does is to be decided, and where a game says then what a picture is (K3). A
+      quality below 50 is a draft, from 50 normal and from 95 best (the maintainer, 2026-12-31).
+- [ ] **Parts of a model by their names** — katachi writes each part with its name and the point that it turns about, and kiran draws it
+      there. But a game can't ask for the "wheel" of a cart to turn it: a wheel has to be a model of its own, on an entity that hangs on
+      the cart. soorat has to hand the names out first (from katachi, 2026-12-31).
 - [ ] **Hair on a figure** (the maintainer, 2026-12-30) — it moves by tawami 0.6.0 and is drawn by soorat since 2.3.0. Where it grows and how
       it is combed is ayatsuri's 0.7.0. A ponytail as a chain of bones needs no new drawing and can come first.
 

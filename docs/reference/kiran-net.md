@@ -625,13 +625,13 @@ struct KiranNetPiece { packet; sent; tries; len; last; }
 #
 # `known` is 1 once a packet with data has come from them, and all others know that they are here. `anew` is when they
 # have come in place of one from the same address and port, or 0. `took` is how many of their pieces were read in this
-# step, and `logged` whether the log says that they have come. The rest is net_share.cyr's.
+# step, and `logged` whether the log says that they have come. `arena` is the line's. The rest is net_share.cyr's.
 struct KiranPeer {
     whom; id; nonce; name: Str; heard; said;
     number; times: i64[_KIRAN_SENT]; arrived: u8[_KIRAN_SENT]; top; got; bits; got_at; owes; trip; swing;
     pieces: *i64; room; first; begun; next; waits;
     in_next; slots: i64[_KIRAN_PIECES]; note; note_len; note_room; whole;
-    ready; done; waits_for; ends; told_at; refused; known; anew; took; logged;
+    ready; done; waits_for; ends; told_at; refused; known; anew; took; logged; arena: *i64;
     greeted; shown; shown_room; cursor; round; area: *KiranInterestArea;
 }
 
@@ -642,14 +642,15 @@ struct KiranPeer {
 # in `line_at`.
 #
 # A client has asked with `nonce` since `began`, last at `asked`, and has `proof` from the server at `whom`. `clock`
-# compares its clock with the server's. The rest is net_share.cyr's.
+# compares its clock with the server's. `arena` is for one message at a time, see _kiran_arena_again. The rest is
+# net_share.cyr's.
 struct KiranNetLine {
     wire: dyn KiranWire; open; status: KiranNetStatus; reason: KiranNetEnd; peers; most; every; next_round;
     hidden: i64[2]; used: i64[2]; minute; second; came; hellos;
     lines: i64[_KIRAN_LINES]; line_at: i64[_KIRAN_LINES]; line_next;
     whom; nonce; proof; began; asked; clock: KiranClockSync; now;
     table; table_room; ids; count; ids_room; looks; guests; list; hangs; near: f32;
-    taken: u8[1504]; packet: u8[1200];
+    taken: u8[1504]; packet: u8[1200]; arena: i64[1];
 }
 
 # Lets others come, on this port of this machine. It is the server: its world is the true one. A machine that has no

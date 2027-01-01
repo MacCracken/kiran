@@ -4,9 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **render** — `kiran_stage_tidy(world)` lets all models and pictures go that no entity has any more, from memory and from the graphics card: for a change of level. A hundred levels one after the other take no more memory than the first three
+- **world** — `kiran_clock_set_most` says how much of a long frame counts, and `clock.counted` how much did
+
 ### Changed
+- **render** — when the 1 GB for pictures or for models is full, what nobody has shown for the longest time goes by itself. New ones weren't seen before. What had no room comes as soon as there is some
+- **scripts** — for one entity at most as many messages wait as there are free places, 512 when there are no others. A script that was told something in every frame could fill all of them, and no other could be told anything
+- **world** — a frame that took longer than a quarter of a second counts for no more than that: 15 steps of 1/60 s (C115). After a night of standby a game goes on at once, where it had 1.7 million steps to do, and one that is too slow for its machine doesn't fall further behind. `clock.counted` says how much counts, and `delta` and `elapsed` still have all of it. Migration: a program that lets more time pass at once on purpose calls `kiran_clock_set_most(clock, F64_INFINITY, &err)`
 - **ci** — the workflows use the latest stable releases of their actions: checkout 7.0.1, upload-artifact 7.0.2, download-artifact 8.0.2 and action-gh-release 3.1.1, each held to its commit
+- **gates** — a suite that runs scripts is repeated when it has failed since `wasmtime.exe` crashed beside it in Wine, and the gate says so. Without kiran that happened 4 times in 856 runs on a busy machine, and never in 1,460 on a real Windows
 - **docs** — the [roadmap](docs/development/roadmap.md) has only what is open, each item in one release from 2.0.1 to 2.9.0. New on it are the loudspeaker of 2.1.0, what the audit has left, and what ayatsuri, tawami and hada bring
+
+### Fixed
+- **fluids**, **network**, **scripts** — a step of the water, a message and an answer left 96 bytes behind each that nobody could give back: 20 MB in an hour of water. A sentence, a question and a sound that is read still do
 
 ## [2.0.0] - 2026-12-31
 
@@ -54,7 +65,7 @@ kiran in [Cyrius](https://github.com/MacCracken/cyrius). All of the Rust crate 1
 - **What is right** is exact mathematics and cited sources. Every place where 1.1.0 gave something else is in the [register of conflicts](docs/development/conflicts.md), 114 of them with both values
 - **Sums that go on for hours don't drift** ([ADR 008](docs/adr/008-exact-running-sums.md)): the clock after an hour at 144 frames a second is at 3600 s (C14), and a second in steps of 1/60 has 60 of them (C2)
 - **Errors name what is wrong**: `entity 'table/lamp': there is no such prefab: lmap`, and a file's with its line
-- `kiran check` finds more, looks for the files that a level names, and counts what entities have from their prefabs (C80)
+- `kiran check` finds more, looks for the scripts that a level names (not yet for models, pictures, sounds and films), and counts what entities have from their prefabs (C80)
 
 ### Security
 

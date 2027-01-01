@@ -63,11 +63,12 @@ struct KiranFluidBody {
 #
 # `from` has the entity of the tap for each drop, and `room` is for how many there is room. `clock` adds up what is
 # left of the time between two steps. `begin`, `touch` and `end` are functions for whoever takes part in a flow, or 0.
+# `arena` is for what a flow needs until it is over, see _kiran_arena_again.
 struct KiranFluid {
     solver: PvSphSolver; config: PvFluidConfig;
     particles: *PvFluidParticle; from: *i64; count; room;
     viscosity: f64; drop: f64; distance: f64; active: bool; free: bool;
-    clock: KiranClock; begin; touch; end; floaters;
+    clock: KiranClock; begin; touch; end; floaters; arena: i64[1];
 }
 
 # One of pravash's materials, or one that the game has made with PvFluidMaterial_custom.

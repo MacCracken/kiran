@@ -478,6 +478,18 @@ fn test_memory() {
     assert(water.count == 12 && tap_of(e).alive == 12, "with all drops");
 }
 
+# A flow leaves nothing behind, neither in the freelist nor in the memory that nobody can give back.
+fn test_nothing_left() {
+    test_group("nothing is left behind");
+    new_pool(1.0, 0.05);
+    tap_at(0.5, 0.5, 0.5, 60.0, 20);
+    flow(0.5);
+    var used = alloc_used();
+    var live = fl_live_count();
+    for (var i = 0; i < 300; i += 1) { flow(1.0 / 60.0); }
+    assert(alloc_used() == used && fl_live_count() == live, "after five seconds");
+}
+
 # Taps that hang on each other, each a millimetre further.
 fn test_chain() {
     test_group("a long chain");
@@ -509,6 +521,7 @@ fn main() {
     test_beside();
     test_ways();
     test_chain();
+    test_nothing_left();
     test_odd();
     test_calm();
     test_part();

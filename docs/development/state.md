@@ -16,7 +16,7 @@ Written on 2026-12-31, with 2.0.0, for whoever goes on. Read CLAUDE.md, this sec
 
 - **All of the port is done**, M0 to M11, each phase with its commit. All gates pass. Nothing is half finished.
 - **The dependencies are repaired**, as far as kiran had anything to object to: 27 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in five changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.1. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.6.0, tawami 0.7.0, hada 0.6.0 and katachi 0.9.0 are worked on in their own repositories since 2026-12-31, and what they ask of kiran goes into 2.4.0. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
+- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.1. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.6.0 and tawami 0.7.0 are worked on in their own repositories since 2026-12-31, hada's half of its 0.6.0 is done, and katachi 0.9.0, whose calls don't change any more, was released that day. What they ask of kiran goes into 2.4.0. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
 
@@ -53,7 +53,7 @@ wait
 bash scripts/gates.sh graphics bench                       # by itself, as it measures
 ```
 
-**What failed once in a while on Wine** is explained since 2026-12-31: on a busy machine it gives 0 as the number of a volume now and then, 5 times in some 180,000, and the working directory was another one than itself then. `src/files.cyr` no longer goes by that number (L24).
+**What failed once in a while on Wine** is explained since 2026-12-31: on a busy machine it gives 0 as the number of a volume now and then, 5 times in some 180,000, and the working directory was another one than itself then. `src/files.cyr` no longer goes by that number (L24). And `wasmtime.exe` itself crashes there when several run on a busy machine: with Wine 11.23 4 times in 856 runs without kiran, always at the same place in it, and never in 1,460 on a real Windows. The gate repeats a suite for it, and says so, only when that suite runs modules, has come to its own end, and Wine tells of a crash.
 
 Nothing in `src/`, `tests/` or `scripts/` may change meanwhile. `scripts/gates_faults.py` plants a mistake for each gate and takes long; its `FAULTS` name lines of the code, so whoever changes one of those changes it there. Whoever starts a `wineserver -p` in `build/gates/wine` by hand has to end it (`wineserver -k`), or the next part for Windows waits for it for ever. A suite of naad's or one that crashes leaves large files unless `ulimit -c 0` was said.
 
@@ -142,6 +142,8 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 68 | What do the 8 examples of 1.1.0 become? (11.1) | 2026-12-31: ported as the small programs that they are, and they show what goes by itself now, such as ice that melts |
 | 69 | What happens to `rust-old/` with 2.0.0? | 2026-12-31: it stays until salai and joshua are integrated, and goes then. The tag `1.1.0` keeps it |
 | 70 | Does the maintainer hear and see kiran before the release? | 2026-12-31: yes: sounds of a storm, a guard and a wolf, and pictures of a level from morning to night. The verdict, the same day: "fine for initial port and will be improved upon later" |
+| 71 | How much time may one frame catch up (2.0.1)? | 2026-12-31: a quarter of a second, 15 steps. The rest is dropped, and a call lifts the limit for whoever lets much time pass at once on purpose (C115) |
+| 72 | When do pictures and models go that no entity shows any more (2.0.1)? | 2026-12-31: when there is no more room, those that nobody has shown for the longest time; and all at once by a call, for a change of level. What a game has fetched itself stays |
 
 ## Port progress
 

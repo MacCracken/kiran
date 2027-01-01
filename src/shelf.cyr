@@ -34,8 +34,12 @@ enum KiranPictureWhy {
 # can't be read `pixels` is 0, and `why` says why nobody sees it. When `through` is 1 there are some that aren't quite
 # solid. Each time that its number has gone to another picture `version` is one more. `own` is where its pixels are
 # when they are the shelf's own.
+#
+# `short` is 1 when there was only no room for it beside the others, `seen` the round in which an entity has shown it
+# last, `kept` 1 for one that the game has fetched itself, which stays, and `gone` 1 for a place that waits for another.
 struct KiranShelfPicture {
     path: Str; pixels; width; height; image; through; version; own; why: KiranPictureWhy; model: Str;
+    short; seen; kept; gone;
 }
 
 # A picture as filters have made it: of which one, by what list of filters, a KiranFilterSaid for each of `many`, its
@@ -50,8 +54,11 @@ struct KiranShelfSurface {
 }
 
 # A model: its file and what came out of it, or 0 when it can't be read, and the first number that its pieces have and
-# its surfaces.
-struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
+# its `surfaces` surfaces. It takes `bytes`, and the pixels of its pictures `picture_bytes`. `short` is 1 when there was
+# no room for all of it beside the others; `seen` and `kept` are as for a picture.
+struct KiranShelfModel {
+    path: Str; file: *KiranModelFile; mesh; surface; surfaces; bytes; picture_bytes; short; seen; kept;
+}
 
 # All of them. To set: how many bytes the pixels of all pictures together can have, `pictures_most`, and all that comes
 # out of models, `models_most`. They are KIRAN_SHELF_MOST each at first, and what is there takes `picture_bytes` and
@@ -67,10 +74,16 @@ struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
 # picture it returns the number of the one to show, or 0 with the error (kiran_images_start). `changed` is a vec of
 # what came out of that, and `changed_bytes` how much memory that takes, beside `picture_bytes`. `told` is 1 once the
 # log has said that there is no room for more of it.
+#
+# What was let go leaves places for others: `picture_gaps` many among the pictures, and among the surfaces those of
+# `gaps`, a vec with the first and how many of each row. `gone` counts what was let go, for whoever has it elsewhere.
+# `lacks` is 1 when a picture that is to be seen had no room, 2 when a model had none, or 3, and `again` is 1 when they
+# may have it now.
 struct KiranShelf {
     pictures_most; models_most; picture_bytes; model_bytes; told; meshes; pictures; models; surfaces; surface_count;
     surface_room; fixed; simple: i64[5]; free;
-    places; place_room; round; filter; changed; changed_bytes; poses;
+    places; place_room; round; filter; changed; changed_bytes; poses; picture_gaps; gaps; gone; lacks;
+    again;
 }
 
 # Addresses as these.
@@ -118,7 +131,8 @@ fn kiran_shelf_init(s: *KiranShelf): i64 {
     s.pictures = vec_with_capacity_a(fl_allocator(), 0);
     s.models = vec_with_capacity_a(fl_allocator(), 0);
     s.changed = vec_with_capacity_a(fl_allocator(), 0);
-    if (s.meshes != 0 && s.pictures != 0 && s.models != 0 && s.changed != 0) { return 1; }
+    s.gaps = vec_with_capacity_a(fl_allocator(), 0);
+    if (s.meshes != 0 && s.pictures != 0 && s.models != 0 && s.changed != 0 && s.gaps != 0) { return 1; }
     kiran_shelf_drop(s);
     return 0;
 }
@@ -145,6 +159,7 @@ fn kiran_shelf_drop(s: *KiranShelf): i64 {
     if (s.models != 0) { vec_free_a(al, s.models); }
     if (s.pictures != 0) { vec_free_a(al, s.pictures); }
     if (s.meshes != 0) { vec_free_a(al, s.meshes); }
+    if (s.gaps != 0) { vec_free_a(al, s.gaps); }
     fl_free(s.surfaces);
     fl_free(s.places);
     return memset(s, 0, sizeof(KiranShelf));
@@ -209,6 +224,11 @@ fn kiran_shelf_add_mesh(s: *KiranShelf, vertices, vertex_count, indices, index_c
         }
         id = vec_len(s.meshes);
     }
+    _kiran_shelf_fill(m, vertices, vertex_count, indices, index_count, low, high);
+    return id;
+}
+# Puts a shape into a place.
+fn _kiran_shelf_fill(m: *KiranShelfMesh, vertices, vertex_count, indices, index_count, low: *f32, high: *f32): i64 {
     m.vertices = vertices;
     m.vertex_count = vertex_count;
     m.indices = indices;
@@ -223,7 +243,18 @@ fn kiran_shelf_add_mesh(s: *KiranShelf, vertices, vertex_count, indices, index_c
         m.low[c] = low[c];
         m.high[c] = high[c];
     }
-    return id;
+    return 0;
+}
+# The first number of n places in a row that nobody has, or 0.
+#must_use
+fn _kiran_shelf_row(s: *KiranShelf, n): i64 {
+    if (n < 1 || s.free < n) { return 0; }
+    var many = 0;
+    for (var i = 0; i < vec_len(s.meshes); i += 1) {
+        many = (many + 1) * (_kiran_shelf_mesh(vec_get(s.meshes, i)).vertices == 0);
+        if (many == n) { return i + 2 - n; }
+    }
+    return 0;
 }
 # The number of the next pose that somebody takes, for all of their shapes. No two poses have the same.
 fn kiran_shelf_pose(s: *KiranShelf): i64 {
@@ -252,6 +283,7 @@ fn kiran_shelf_remove_mesh(s: *KiranShelf, id): i64 {
     var m: *KiranShelfMesh = kiran_shelf_mesh(s, id);
     if (m == 0 || m.vertices == 0) { return 0; }
     var version = m.version;
+    s.gone = s.gone + (m.of == 0);
     memset(m, 0, sizeof(KiranShelfMesh));
     m.version = version + 1;
     s.free = s.free + 1;
@@ -275,6 +307,42 @@ fn kiran_shelf_add_surface(s: *KiranShelf, one: *KiranShelfSurface, kept): i64 {
     if (kept == 1) { s.fixed = s.surface_count; }
     return s.surface_count;
 }
+# The first of n places for surfaces that stay, in a row that was given back, or 0 when there is none.
+#must_use
+fn _kiran_shelf_take_surfaces(s: *KiranShelf, n): i64 {
+    for (var i = 0; n > 0 && i < vec_len(s.gaps); i += 2) {
+        var first = vec_get(s.gaps, i);
+        var many = vec_get(s.gaps, i + 1);
+        if (many < n) { continue; }
+        vec_set(s.gaps, i, first + n);
+        vec_set(s.gaps, i + 1, many - n);
+        if (many == n) {
+            vec_remove(s.gaps, i + 1);
+            vec_remove(s.gaps, i);
+        }
+        return first;
+    }
+    return 0;
+}
+# Gives the places of n surfaces in a row back. Without memory nobody gets them any more.
+fn _kiran_shelf_give_surfaces(s: *KiranShelf, first, n): i64 {
+    if (n < 1) { return 0; }
+    # With what is free in front of them and behind them they are one row.
+    for (var i = vec_len(s.gaps) - 2; i >= 0; i = i - 2) {
+        var other = vec_get(s.gaps, i);
+        var many = vec_get(s.gaps, i + 1);
+        if (other + many != first && first + n != other) { continue; }
+        if (other < first) { first = other; }
+        n = n + many;
+        vec_remove(s.gaps, i + 1);
+        vec_remove(s.gaps, i);
+    }
+    if (vec_reserve_a(fl_allocator(), s.gaps, 2) < 0) { return 0; }
+    vec_push(s.gaps, first);
+    vec_push(s.gaps, n);
+    return 1;
+}
+
 # A new frame begins: the surfaces of the last one go.
 fn kiran_shelf_begin(s: *KiranShelf): i64 {
     s.surface_count = s.fixed;
@@ -351,7 +419,8 @@ fn _kiran_picture_look(p: *KiranShelfPicture): i64 {
 # no pixels, and why.
 fn _kiran_shelf_add_picture(s: *KiranShelf, bytes, len, path: Str, most): i64 {
     if (most > _KIRAN_PICTURE_MOST) { most = _KIRAN_PICTURE_MOST; }
-    if (most > _kiran_shelf_room(s)) { most = _kiran_shelf_room(s); }
+    var short = most > _kiran_shelf_room(s);
+    if (short == 1) { most = _kiran_shelf_room(s); }
     var p: *KiranShelfPicture = _kiran_shelf_picture(fl_alloc(sizeof(KiranShelfPicture)));
     if (p == 0) { return 0; }
     memset(p, 0, sizeof(KiranShelfPicture));
@@ -374,19 +443,53 @@ fn _kiran_shelf_add_picture(s: *KiranShelf, bytes, len, path: Str, most): i64 {
             p.why = _KIRAN_PICTURE_BROKEN;
             match chitra_err_code(why[0]) {
                 CHITRA_ERR_SIGNATURE => { p.why = _KIRAN_PICTURE_UNKNOWN; }
-                CHITRA_ERR_BUDGET => { p.why = _KIRAN_PICTURE_NO_ROOM; }
+                CHITRA_ERR_BUDGET => {
+                    p.why = _KIRAN_PICTURE_NO_ROOM;
+                    p.short = short;
+                }
                 _ => { }
             }
         }
     }
+    p.seen = s.round;
+    var bytes_now = 4 * p.width * p.height;
+    # A place that another one has left comes first.
+    for (var i = 0; s.picture_gaps > 0 && i < vec_len(s.pictures); i += 1) {
+        var old: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, i));
+        if (old.gone == 0) { continue; }
+        p.version = old.version;
+        memcpy(old, p, sizeof(KiranShelfPicture));
+        fl_free(p);
+        s.picture_gaps = s.picture_gaps - 1;
+        s.picture_bytes = s.picture_bytes + bytes_now;
+        return i + 1;
+    }
     if (vec_push_a(fl_allocator(), s.pictures, p) >= 0) {
-        s.picture_bytes = s.picture_bytes + 4 * p.width * p.height;
+        s.picture_bytes = s.picture_bytes + bytes_now;
         return vec_len(s.pictures);
     }
     if (p.image != 0) { chitra_image_free(p.image); }
     if (p.path != 0) { _kiran_text_free(p.path); }
     fl_free(p);
     return 0;
+}
+
+# Lets a picture go that isn't one of the filters', with all that they have made of it. Its number goes to another one.
+# Returns how many bytes that were.
+fn _kiran_shelf_drop_picture(s: *KiranShelf, id): i64 {
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
+    if (p.gone == 1) { return 0; }
+    var bytes = 4 * p.width * p.height;
+    s.picture_bytes = s.picture_bytes - bytes;
+    for (var i = 0; i < vec_len(s.changed); i += 1) {
+        var c: *KiranShelfChanged = _kiran_shelf_changed(vec_get(s.changed, i));
+        if (c.of == id && c.many >= 0) { bytes = bytes + _kiran_shelf_let_go(s, c); }
+    }
+    _kiran_shelf_empty(p);
+    p.gone = 1;
+    s.picture_gaps = s.picture_gaps + 1;
+    s.gone = s.gone + 1;
+    return bytes;
 }
 
 # How many bytes all that filters have made can have before what nobody shows any more goes.
@@ -420,17 +523,19 @@ fn _kiran_shelf_make_room(s: *KiranShelf, more): i64 {
     }
     return 1;
 }
-# Lets one go.
+# Lets one go. Returns how many bytes that were.
 fn _kiran_shelf_let_go(s: *KiranShelf, c: *KiranShelfChanged): i64 {
     var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, c.id - 1));
-    s.changed_bytes = s.changed_bytes - 4 * p.width * p.height;
+    var bytes = 4 * p.width * p.height;
+    s.changed_bytes = s.changed_bytes - bytes;
+    s.gone = s.gone + 1;
     _kiran_shelf_empty(p);
     fl_free(c.said);
     # Its place keeps the number, for the next one.
     c.said = 0;
     c.many = -1;
     c.round = s.round;
-    return 0;
+    return bytes;
 }
 # Puts a picture on the shelf that filters have made: `pixels`, in the memory of `fl_alloc`, which are the shelf's
 # from then on. Returns its number, or 0 without memory, and then they stay the caller's.
@@ -502,11 +607,35 @@ fn _kiran_picture_warn(p: *KiranShelfPicture): i64 {
 
 # The number of the picture in this file, which is read when it is asked for the first time: `Ok` with it. One that
 # can't be read has a number as well, of which kiran_shelf_pixels is 0, and the log says why. `Err` without memory.
+#
+# It stays on the shelf from then on, whether anybody shows it or not, as the game has its number.
 fn kiran_shelf_picture(s: *KiranShelf, path: Str, err: *KiranError): Result {
+    var id = _kiran_shelf_find_picture(s, path);
+    if (id == 0) {
+        id = _kiran_shelf_read_picture(s, path, err)?;
+        _kiran_shelf_tell_picture(s, id);
+    }
+    _kiran_shelf_picture(vec_get(s.pictures, id - 1)).kept = 1;
+    return Ok(id);
+}
+# The number of the picture in this file, or 0 when it isn't there.
+#must_use
+fn _kiran_shelf_find_picture(s: *KiranShelf, path: Str): i64 {
     for (var i = 0; i < vec_len(s.pictures); i += 1) {
         var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, i));
-        if (p.path != 0 && str_eq(p.path, path) == 1) { return Ok(i + 1); }
+        if (p.path != 0 && str_eq(p.path, path) == 1) { return i + 1; }
     }
+    return 0;
+}
+# Tells of a picture that can't be seen, if it is one.
+fn _kiran_shelf_tell_picture(s: *KiranShelf, id): i64 {
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
+    if (p.why == _KIRAN_PICTURE_RIGHT) { return 0; }
+    return _kiran_picture_warn(p);
+}
+# Reads one that isn't there: `Ok` with its number, or `Err` without memory. Why it can't be seen, if it can't, is
+# still to be told.
+fn _kiran_shelf_read_picture(s: *KiranShelf, path: Str, err: *KiranError): Result {
     var why: KiranError;
     var n: i64[1];
     n[0] = 0;
@@ -519,8 +648,6 @@ fn kiran_shelf_picture(s: *KiranShelf, path: Str, err: *KiranError): Result {
     var id = _kiran_shelf_add_picture(s, bytes, n[0], path, _KIRAN_PICTURE_MOST);
     if (bytes != 0) { fl_free(bytes); }
     if (id == 0) { return _kiran_fail_memory(err); }
-    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
-    if (p.why != _KIRAN_PICTURE_RIGHT) { _kiran_picture_warn(p); }
     return Ok(id);
 }
 
@@ -529,7 +656,8 @@ fn kiran_shelf_picture(s: *KiranShelf, path: Str, err: *KiranError): Result {
 # The number of picture `of` of a model, which is put on the shelf if it isn't there. `known` is a map_u64 with the
 # numbers of those that are there, by where their bytes are: a file can have thousands of pictures that are all the
 # same bytes. `left` says how many bytes of pixels the model can still have. Returns 0 without memory.
-fn _kiran_shelf_model_picture(s: *KiranShelf, f: *KiranModelFile, of, known, left: *i64): i64 {
+fn _kiran_shelf_model_picture(s: *KiranShelf, m: *KiranShelfModel, of, known, left: *i64): i64 {
+    var f: *KiranModelFile = m.file;
     var at = load64(f.pictures + 16 * of);
     var len = load64(f.pictures + 16 * of + 8);
     var id = map_u64_get(known, at);
@@ -538,6 +666,9 @@ fn _kiran_shelf_model_picture(s: *KiranShelf, f: *KiranModelFile, of, known, lef
     if (id == 0) { return 0; }
     var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
     var bytes = 4 * p.width * p.height;
+    p.model = m.path;
+    m.picture_bytes = m.picture_bytes + bytes;
+    m.short = m.short | p.short;
     # A broken one has taken time and memory as well.
     if (p.why == _KIRAN_PICTURE_BROKEN) { bytes = _KIRAN_PICTURE_BROKEN_TIMES * len; }
     left[0] = left[0] - bytes;
@@ -549,9 +680,10 @@ fn _kiran_shelf_model_picture(s: *KiranShelf, f: *KiranModelFile, of, known, lef
 fn _kiran_shelf_paint(s: *KiranShelf, m: *KiranShelfModel, known): i64 {
     var f: *KiranModelFile = m.file;
     var left: i64[1];
-    var told = 0;
     left[0] = _KIRAN_PICTURES_MOST;
-    m.surface = s.fixed + 1;
+    m.surface = _kiran_shelf_take_surfaces(s, f.surface_count);
+    var taken = m.surface != 0;
+    if (taken == 1) { m.surfaces = f.surface_count; } else { m.surface = s.fixed + 1; }
     for (var i = 0; i < f.surface_count; i += 1) {
         # What a model says of a surface and what the shelf has of it are the same, but for the numbers of its pictures.
         var one: KiranShelfSurface;
@@ -560,18 +692,15 @@ fn _kiran_shelf_paint(s: *KiranShelf, m: *KiranShelfModel, known): i64 {
             var of = one.pictures[k];
             one.pictures[k] = 0;
             if (of < 0 || of >= f.picture_count) { continue; }
-            var id = _kiran_shelf_model_picture(s, f, of, known, &left);
-            if (id == 0) { return 0; }
-            one.pictures[k] = id;
-            var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
-            p.model = m.path;
-            # Of a model's pictures the first one is told of.
-            if (p.why != _KIRAN_PICTURE_RIGHT && told == 0) {
-                _kiran_picture_warn(p);
-                told = 1;
-            }
+            one.pictures[k] = _kiran_shelf_model_picture(s, m, of, known, &left);
+            if (one.pictures[k] == 0) { return 0; }
+        }
+        if (taken == 1) {
+            memcpy(s.surfaces + (m.surface + i - 1) * sizeof(KiranShelfSurface), &one, sizeof(KiranShelfSurface));
+            continue;
         }
         if (kiran_shelf_add_surface(s, &one, 1) == 0) { return 0; }
+        m.surfaces = m.surfaces + 1;
     }
     return 1;
 }
@@ -583,21 +712,50 @@ fn _kiran_shelf_spread(s: *KiranShelf, m: *KiranShelfModel): i64 {
     var right = _kiran_shelf_paint(s, m, known);
     _kiran_map_free(known);
     if (right == 0) { return 0; }
-    # The numbers of the pieces are one after the other, so none of them takes a place that is free.
+    # The numbers of the pieces are one after the other, so they take as many places in a row, or new ones.
+    m.mesh = _kiran_shelf_row(s, f.piece_count);
     var free = s.free;
-    s.free = 0;
-    m.mesh = vec_len(s.meshes) + 1;
+    var row = m.mesh;
+    if (row == 0) {
+        s.free = 0;
+        m.mesh = vec_len(s.meshes) + 1;
+    }
     for (var i = 0; i < f.piece_count && right == 1; i += 1) {
         var p: *KiranPiece = kiran_model_piece(f, i);
         var at = p;
         var low: *f32 = _kiran_floats_of(at + offsetof(KiranPiece, low));
         var high: *f32 = _kiran_floats_of(at + offsetof(KiranPiece, high));
-        var id = kiran_shelf_add_mesh(s, p.vertices, p.vertex_count, p.indices, p.index_count, low, high);
+        var id = row + i;
+        if (row != 0) {
+            _kiran_shelf_fill(kiran_shelf_mesh(s, id), p.vertices, p.vertex_count, p.indices, p.index_count, low, high);
+            s.free = s.free - 1;
+        } else { id = kiran_shelf_add_mesh(s, p.vertices, p.vertex_count, p.indices, p.index_count, low, high); }
         right = id != 0;
         if (right == 1) { kiran_shelf_mesh(s, id).bent = p.bent; }
     }
-    s.free = free;
+    if (row == 0) { s.free = free; }
     return right;
+}
+# Takes all from the shelf that came out of a model, but for itself.
+fn _kiran_shelf_clear_model(s: *KiranShelf, m: *KiranShelfModel): i64 {
+    for (var i = 0; m.path != 0 && i < vec_len(s.pictures); i += 1) {
+        if (_kiran_shelf_picture(vec_get(s.pictures, i)).model == m.path) { _kiran_shelf_drop_picture(s, i + 1); }
+    }
+    for (var i = 0; m.mesh != 0 && i < m.file.piece_count; i += 1) { kiran_shelf_remove_mesh(s, m.mesh + i); }
+    return _kiran_shelf_give_surfaces(s, m.surface, m.surfaces);
+}
+# Lets a model go. Nobody can be in a pose of it any more. Returns how many bytes that were.
+fn _kiran_shelf_drop_model(s: *KiranShelf, m: *KiranShelfModel): i64 {
+    var bytes = m.bytes + m.picture_bytes;
+    if (m.file != 0) { _kiran_shelf_clear_model(s, m); }
+    s.model_bytes = s.model_bytes - m.bytes;
+    for (var i = vec_len(s.models) - 1; i >= 0; i = i - 1) {
+        if (vec_get(s.models, i) == m) { vec_remove(s.models, i); }
+    }
+    kiran_model_unload(m.file);
+    if (m.path != 0) { _kiran_text_free(m.path); }
+    fl_free(m);
+    return bytes;
 }
 # Puts a model on it, with this path or 0, and `file` 0 for one that can't be read. `Ok` with its *KiranShelfModel.
 # Without memory the model is given back.
@@ -614,17 +772,10 @@ fn _kiran_shelf_add_model(s: *KiranShelf, file: *KiranModelFile, path: Str, err:
         m.path = _kiran_text_copy(path);
         right = m.path != 0;
     }
-    # Whatever got on the shelf of a model that isn't whole stays there with nothing in it.
-    var meshes = vec_len(s.meshes);
-    var pictures = vec_len(s.pictures);
     if (right == 1 && file != 0) { right = _kiran_shelf_spread(s, m); }
+    m.seen = s.round;
     if (right == 1 && vec_push_a(fl_allocator(), s.models, m) >= 0) { return Ok(m); }
-    for (var i = meshes; i < vec_len(s.meshes); i += 1) { kiran_shelf_remove_mesh(s, i + 1); }
-    for (var i = pictures; i < vec_len(s.pictures); i += 1) {
-        var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, i));
-        s.picture_bytes = s.picture_bytes - 4 * p.width * p.height;
-        _kiran_shelf_empty(p);
-    }
+    if (file != 0) { _kiran_shelf_clear_model(s, m); }
     if (m.path != 0) { _kiran_text_free(m.path); }
     fl_free(m);
     kiran_model_unload(file);
@@ -633,25 +784,55 @@ fn _kiran_shelf_add_model(s: *KiranShelf, file: *KiranModelFile, path: Str, err:
 
 # The model in this file, which is read when it is asked for the first time: `Ok` with a *KiranShelfModel. For one
 # that can't be read its `file` is 0, and the log says why, once. `Err` without memory.
+#
+# It stays on the shelf from then on, whether anybody shows it or not, as the game has it.
 fn kiran_shelf_model(s: *KiranShelf, path: Str, err: *KiranError): Result {
+    var m: *KiranShelfModel = _kiran_shelf_find_model(s, path);
+    if (m == 0) {
+        var why: KiranError;
+        m = _kiran_shelf_model(_kiran_shelf_read_model(s, path, &why, err)?);
+        _kiran_shelf_tell_model(s, m, &why);
+    }
+    m.kept = 1;
+    return Ok(m);
+}
+# The model in this file, or 0 when it isn't there.
+#must_use
+fn _kiran_shelf_find_model(s: *KiranShelf, path: Str): *KiranShelfModel {
     for (var i = 0; i < vec_len(s.models); i += 1) {
         var m: *KiranShelfModel = _kiran_shelf_model(vec_get(s.models, i));
-        if (m.path != 0 && str_eq(m.path, path) == 1) { return Ok(m); }
+        if (m.path != 0 && str_eq(m.path, path) == 1) { return m; }
     }
+    return _kiran_shelf_model(0);
+}
+# Tells of a model that can't be seen, by `why`, or of the first of its pictures that can't.
+fn _kiran_shelf_tell_model(s: *KiranShelf, m: *KiranShelfModel, why: *KiranError): i64 {
+    if (m.file == 0) { return _kiran_shelf_warn("a model can't be shown", m.path, kiran_error_text(why)); }
+    for (var i = 0; i < vec_len(s.pictures); i += 1) {
+        var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, i));
+        if (p.model == m.path && p.why != _KIRAN_PICTURE_RIGHT) { return _kiran_picture_warn(p); }
+    }
+    return 0;
+}
+# Reads one that isn't there: `Ok` with it, or `Err` without memory. What can't be seen of it is still to be told, and
+# why it can't be read, if it can't, is in `why`.
+fn _kiran_shelf_read_model(s: *KiranShelf, path: Str, why: *KiranError, err: *KiranError): Result {
     # Surfaces that stay come before those of a frame.
     kiran_shelf_begin(s);
-    var why: KiranError;
     var most = s.models_most - s.model_bytes;
     if (most > KIRAN_MODEL_MOST) { most = KIRAN_MODEL_MOST; }
-    var t, v = _kiran_model_load(path, most, &why);
+    var t, v = _kiran_model_load(path, most, why);
     if (t == Err && v == KIRAN_ERR_OUT_OF_MEMORY) { return _kiran_fail_memory(err); }
+    var short = 0;
     if (t == Err) {
-        _kiran_shelf_warn("a model can't be shown", path, kiran_error_text(&why));
+        short = strstr(kiran_error_text(why), _KIRAN_MODEL_NO_ROOM) >= 0;
         v = 0;
     }
     var file: *KiranModelFile = _kiran_model_file(v);
     if (file != 0) { most = most - file.limit[6]; } else { most = 0; }
-    var m = _kiran_shelf_add_model(s, file, path, err)?;
+    var m: *KiranShelfModel = _kiran_shelf_model(_kiran_shelf_add_model(s, file, path, err)?);
+    m.bytes = most;
+    m.short = m.short | short;
     s.model_bytes = s.model_bytes + most;
     return Ok(m);
 }

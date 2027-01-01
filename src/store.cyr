@@ -175,6 +175,29 @@ fn _kiran_store_free(s: *KiranStore): i64 {
 # that several threads may look types up at once. Once they are `closed` nothing is put in any more.
 struct KiranStores { list; by_name; room; closed; near: i64[16]; }
 
+# How many bytes an arena may have grown to that is kept for the next time.
+const _KIRAN_ARENA_KEPT = 1048576;
+# An arena for whoever needs one again and again, in each frame or for each message, and keeps it in `kept`, which is 0
+# at first: empty, or 0 without memory. Each new one leaves 96 bytes in the stdlib's memory for good, so that is only
+# made when the old one has grown very large, and goes then.
+fn _kiran_arena_again(kept: *i64): i64 {
+    if (kept[0] != 0) {
+        if (arena_capacity_total(allocator_state(kept[0])) <= _KIRAN_ARENA_KEPT) {
+            reset_via(kept[0]);
+            return kept[0];
+        }
+        arena_free(allocator_state(kept[0]));
+    }
+    kept[0] = arena_allocator_growable(4096);
+    return kept[0];
+}
+# Gives it back for good.
+fn _kiran_arena_over(kept: *i64): i64 {
+    if (kept[0] != 0) { arena_free(allocator_state(kept[0])); }
+    kept[0] = 0;
+    return 0;
+}
+
 # Gives the memory of a map back.
 # UPSTREAM(L20) — the stdlib has no map_free_a beside its vec_free_a.
 fn _kiran_map_free(m): i64 {

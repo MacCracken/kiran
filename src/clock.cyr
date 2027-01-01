@@ -7,15 +7,21 @@
 #     while (kiran_clock_consume(clock) == 1) { ... }       # the world moves on by clock.timestep
 #
 # Nothing gets lost in it, after a frame or after a year: times are added up without any error (ADR 008), and rounded
-# where they are read.
+# where they are read. Only of a frame that took longer than `most`, a quarter of a second, the rest doesn't count: the
+# world stood still for that long. Otherwise a machine that wakes up after a night would have to do a million steps
+# first, and one that is too slow for its game would fall further behind with every frame.
 
 # A clock. To read: `delta` is the time of the last frame, `elapsed` that of all frames, `frame` how many there were,
-# and `timestep` how long a step is, all in seconds. The rest is the clock's own: `total` is what `elapsed` is read
-# from. `left` is the time that no step has used yet, `steps` times over, and each step uses up `cost` of that. So a
-# step can be 1/60 s, which no f64 is: then 60 times the time is added up, and a step costs 1.
+# and `timestep` how long a step is, all in seconds. `counted` is how much of the last frame counts for the world, which
+# is `delta` or less: whatever moves with the frames and not in steps gets that. `most` is how much that can be, see
+# kiran_clock_set_most.
+#
+# The rest is the clock's own: `late` is 1 after a frame that took too long, and `total` is what `elapsed` is read from.
+# `left` is the time that no step has used yet, `steps` times over, and each step uses up `cost` of that. So a step can
+# be 1/60 s, which no f64 is: then 60 times the time is added up, and a step costs 1.
 # rust src/world.rs: GameClock
 struct KiranClock {
-    delta: f64; elapsed: f64; frame; timestep: f64;
+    delta: f64; elapsed: f64; frame; timestep: f64; counted: f64; most: f64; late;
     steps; cost: f64; total: KiranSum64; left: KiranSum64;
 }
 
@@ -39,6 +45,9 @@ fn _kiran_clock_left(c: *KiranClock): *KiranSum64 {
     return p + offsetof(KiranClock, left);
 }
 
+# How many seconds of a frame count at the most, until kiran_clock_set_most says something else: 15 steps of 1/60 s.
+const KIRAN_CLOCK_MOST = 0.25;
+
 # A clock at 0, with steps of 1.0 / 60.0 s.
 # rust src/world.rs: GameClock::default
 fn kiran_clock_init(c: *KiranClock): i64 {
@@ -46,6 +55,7 @@ fn kiran_clock_init(c: *KiranClock): i64 {
     c.timestep = 1.0 / 60.0;
     c.cost = c.timestep;
     c.steps = 1;
+    c.most = KIRAN_CLOCK_MOST;
     return 0;
 }
 
@@ -106,6 +116,32 @@ fn kiran_clock_set_rate(c: *KiranClock, steps, seconds, err: *KiranError): Resul
     return Ok(0);
 }
 
+# From now on so many seconds of a frame count at the most, but never less than two steps, or a clock with long ones
+# would stand still. F64_INFINITY is for whoever lets much time pass at once on purpose, such as a program without a
+# screen that plays an hour: then all of it counts. `Err` unless it is above 0; then the clock keeps what it has.
+fn kiran_clock_set_most(c: *KiranClock, seconds: f64, err: *KiranError): Result {
+    if ((seconds > 0.0) == 0) {
+        return _kiran_fail_f64(err, KIRAN_ERR_INVALID_ARGUMENT, "what counts of a frame is more than 0 s: ", seconds);
+    }
+    c.most = seconds;
+    return Ok(0);
+}
+
+# Tells of a frame that took longer than counts, once until there is one that doesn't.
+fn _kiran_clock_late(c: *KiranClock): i64 {
+    #ifdef KIRAN_LOGGING
+    if (c.late == 0) {
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::world", "a frame took too long, and only a part of it counts");
+        _kiran_event_f64(&e, "dt", c.delta);
+        _kiran_event_f64(&e, "counted", c.counted);
+        _kiran_event_end(&e);
+    }
+    #endif
+    c.late = 1;
+    return 0;
+}
+
 # Tells of a frame that can't have taken so long.
 fn _kiran_clock_odd(dt: f64): i64 {
     #ifdef KIRAN_LOGGING
@@ -120,7 +156,8 @@ fn _kiran_clock_odd(dt: f64): i64 {
 }
 
 # A frame is over, and has taken `dt` seconds. Below 0, or when it is no number, it counts as 0: one bad frame must not
-# stop the clock for good.
+# stop the clock for good. Of one that took longer than `most` only so much counts, which `counted` says; `delta` and
+# `elapsed` have all of it.
 # rust src/world.rs: GameClock::tick
 fn kiran_clock_tick(c: *KiranClock, dt: f64): i64 {
     if (f64_is_finite(dt) == 0 || dt < 0.0) {
@@ -131,7 +168,9 @@ fn kiran_clock_tick(c: *KiranClock, dt: f64): i64 {
     c.frame = c.frame + 1;
     _kiran_sum64_add(_kiran_clock_total(c), dt);
     c.elapsed = _kiran_sum64_f64(_kiran_clock_total(c));
-    _kiran_sum64_add_times(_kiran_clock_left(c), dt, c.steps);
+    c.counted = f64_min(dt, f64_max(c.most, 2.0 * c.timestep));
+    if (c.counted < dt) { _kiran_clock_late(c); } else { c.late = 0; }
+    _kiran_sum64_add_times(_kiran_clock_left(c), c.counted, c.steps);
     return 0;
 }
 

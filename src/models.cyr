@@ -328,6 +328,8 @@ fn _kiran_model_bones_all(m: *KiranModelFile): i64 {
 fn kiran_model_read(bytes, len, name: Str, err: *KiranError): Result {
     return _kiran_model_read(bytes, len, name, KIRAN_MODEL_MOST, err);
 }
+# What is wrong with a model that would fit in if there were no others.
+const _KIRAN_MODEL_NO_ROOM = "there is no room for it beside the other models";
 # The same for a model that may only take `most` bytes.
 fn _kiran_model_read(bytes, len, name: Str, most, err: *KiranError): Result {
     var m: *KiranModelFile = _kiran_model_file(fl_alloc(sizeof(KiranModelFile)));
@@ -339,7 +341,7 @@ fn _kiran_model_read(bytes, len, name: Str, most, err: *KiranError): Result {
     # What has asked for more than there may be is the file, and there is as little for it the next time.
     if (m.limit[7] == 1) {
         why = "it takes too much memory";
-        if (most < KIRAN_MODEL_MOST) { why = "there is no room for it beside the other models"; }
+        if (most < KIRAN_MODEL_MOST) { why = _KIRAN_MODEL_NO_ROOM; }
     }
     kiran_model_unload(m);
     if (why == 0) { return _kiran_fail_memory(err); }

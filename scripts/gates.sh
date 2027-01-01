@@ -349,6 +349,13 @@ asked_suites() { # every suite, or those that SUITES names, for a planted fault 
         [ -n "${SUITES:-}" ] && [[ " $SUITES " != *" $(suite "$f") "* ]] || echo "$f"
     done
 }
+# Whether a suite has failed since wasmtime.exe has crashed beside it. Wine 11.23 lets that happen on a busy machine: 4 times
+# in 856 runs without kiran, always at the same place in it, and never in 1460 on Windows (2026-12-31). So it has to be a suite
+# that runs modules, wine has to say that a program has crashed, and the summary that this wasn't the suite itself.
+crashed_beside() { # crashed_beside <suite's file> <its log, without .log>
+    [ -e "$2.failed" ] && grep -q 'scripts/modules\.cyr' "$1" && grep -qa '^wine: Unhandled ' "$2.log" &&
+        grep -qaE '^[0-9]+ passed, [0-9]+ failed \(' <(tr -d '\r' < "$2.log")
+}
 suites() { # suites <name> [flags...]: each suite, with a log of its own
     local name=$1 dir="$OUT/$1" f s
     shift
@@ -362,6 +369,12 @@ suites() { # suites <name> [flags...]: each suite, with a log of its own
     wait
     for f in $(asked_suites); do
         s=$(suite "$f")
+        for _ in 1 2 3 4; do
+            crashed_beside "$f" "$dir/$s" || break
+            echo "    again, as wasmtime.exe has crashed in wine: $s"
+            rm -f "$dir/$s.failed"
+            cyrius test "$@" "$f" > "$dir/$s.log" 2>&1 || touch "$dir/$s.failed"
+        done
         [ ! -e "$dir/$s.failed" ] || { grep -E 'FAIL|error' "$dir/$s.log" | head -10; bad "$s on $name"; }
         grep -qE '^[1-9][0-9]* passed, 0 failed \(' <(tr -d '\r' < "$dir/$s.log") || bad "$s didn't run on $name"
         ! warned "$dir/$s.log" || bad "warnings in $s on $name"

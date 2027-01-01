@@ -261,8 +261,12 @@ enum KiranPictureWhy {
 # can't be read `pixels` is 0, and `why` says why nobody sees it. When `through` is 1 there are some that aren't quite
 # solid. Each time that its number has gone to another picture `version` is one more. `own` is where its pixels are
 # when they are the shelf's own.
+#
+# `short` is 1 when there was only no room for it beside the others, `seen` the round in which an entity has shown it
+# last, `kept` 1 for one that the game has fetched itself, which stays, and `gone` 1 for a place that waits for another.
 struct KiranShelfPicture {
     path: Str; pixels; width; height; image; through; version; own; why: KiranPictureWhy; model: Str;
+    short; seen; kept; gone;
 }
 
 # A picture as filters have made it: of which one, by what list of filters, a KiranFilterSaid for each of `many`, its
@@ -277,8 +281,11 @@ struct KiranShelfSurface {
 }
 
 # A model: its file and what came out of it, or 0 when it can't be read, and the first number that its pieces have and
-# its surfaces.
-struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
+# its `surfaces` surfaces. It takes `bytes`, and the pixels of its pictures `picture_bytes`. `short` is 1 when there was
+# no room for all of it beside the others; `seen` and `kept` are as for a picture.
+struct KiranShelfModel {
+    path: Str; file: *KiranModelFile; mesh; surface; surfaces; bytes; picture_bytes; short; seen; kept;
+}
 
 # All of them. To set: how many bytes the pixels of all pictures together can have, `pictures_most`, and all that comes
 # out of models, `models_most`. They are KIRAN_SHELF_MOST each at first, and what is there takes `picture_bytes` and
@@ -294,10 +301,16 @@ struct KiranShelfModel { path: Str; file: *KiranModelFile; mesh; surface; }
 # picture it returns the number of the one to show, or 0 with the error (kiran_images_start). `changed` is a vec of
 # what came out of that, and `changed_bytes` how much memory that takes, beside `picture_bytes`. `told` is 1 once the
 # log has said that there is no room for more of it.
+#
+# What was let go leaves places for others: `picture_gaps` many among the pictures, and among the surfaces those of
+# `gaps`, a vec with the first and how many of each row. `gone` counts what was let go, for whoever has it elsewhere.
+# `lacks` is 1 when a picture that is to be seen had no room, 2 when a model had none, or 3, and `again` is 1 when they
+# may have it now.
 struct KiranShelf {
     pictures_most; models_most; picture_bytes; model_bytes; told; meshes; pictures; models; surfaces; surface_count;
     surface_room; fixed; simple: i64[5]; free;
-    places; place_room; round; filter; changed; changed_bytes; poses;
+    places; place_room; round; filter; changed; changed_bytes; poses; picture_gaps; gaps; gone; lacks;
+    again;
 }
 
 # A surface without any picture: white, no metal, half rough, and solid.
@@ -349,10 +362,14 @@ fn kiran_shelf_surface_like(s: *KiranShelf, one: *KiranShelfSurface): i64
 
 # The number of the picture in this file, which is read when it is asked for the first time: `Ok` with it. One that
 # can't be read has a number as well, of which kiran_shelf_pixels is 0, and the log says why. `Err` without memory.
+#
+# It stays on the shelf from then on, whether anybody shows it or not, as the game has its number.
 fn kiran_shelf_picture(s: *KiranShelf, path: Str, err: *KiranError): Result
 
 # The model in this file, which is read when it is asked for the first time: `Ok` with a *KiranShelfModel. For one
 # that can't be read its `file` is 0, and the log says why, once. `Err` without memory.
+#
+# It stays on the shelf from then on, whether anybody shows it or not, as the game has it.
 fn kiran_shelf_model(s: *KiranShelf, path: Str, err: *KiranError): Result
 
 # One of the simple shapes, a KIRAN_SHAPE_*: `Ok` with a *KiranShelfModel, or `Err` for none, or without memory.
@@ -406,6 +423,15 @@ fn kiran_stage_camera(w: *KiranWorld, aspect: f64, out: *KiranCamera): i64
 # screen of this size: for a level that has none, or an editor. `Ok` with how many there are, and for none the camera
 # is that of the beginning. `Err` without kiran_stage_start, or without memory.
 fn kiran_stage_see_all(w: *KiranWorld, width, height, out: *KiranCamera, err: *KiranError): Result
+
+# Lets all models and pictures go that no entity of a world has any more, whether one sees them or not: for a change
+# of level, between two frames, when the new one is there, so that what both have isn't read twice. What the game has
+# fetched itself stays, by kiran_shelf_model or kiran_shelf_picture. Returns how many bytes that were, and 0 without
+# kiran_stage_start.
+#
+# Without this they stay until there is no more room for others, and then go by themselves, those first that nobody has
+# shown for the longest time.
+fn kiran_stage_tidy(w: *KiranWorld): i64
 
 # A picture that is to be drawn, and how near it is.
 struct KiranStagedPicture { sprite: KiranSprite; z: f32; order; }

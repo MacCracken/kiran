@@ -377,13 +377,61 @@ fn test_names() {
     t, v = kiran_script_tell(w, 0, str_from("a"), str_from("b"), err);
     assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "tells nobody");
     kiran_world_free(w);
-    for (var i = 0; i < 1024; i += 1) { tell(many[0], "a", "b"); }
+    for (var i = 0; i < 512; i += 1) { tell(many[0], "a", "b"); }
     assert(tell(many[0], "a", "b") == 0, "and here too many wait");
     assert_streq(why(), "too many messages wait for scripts, or too long ones, or there is no memory for one more",
       "which is said");
     assert(tell(many[0], str_cstr(letters(257)), "b") == 0, "one that is called too much");
     assert_streq(why(), "a message's kind, and the name that it is for, have 256 bytes at the most", "is refused");
 }
+# Somebody who is told more than their script gets done doesn't take the places of the others.
+fn test_busy() {
+    test_group("one who is always busy");
+    anew();
+    var who: i64[4];
+    for (var k = 0; k < 4; k += 1) { who[k] = made("door.lua", ""); }
+    var got: i64[4];
+    for (var k = 0; k < 3; k += 1) {
+        got[k] = 0;
+        for (var i = 0; i < 1500; i += 1) { got[k] = got[k] + tell(who[k], "use", ""); }
+    }
+    assert(got[0] == 512 && got[1] == 256 && got[2] == 128, "gets half of what is left, and so does the next one");
+    assert(tell(who[3], "use", "") == 1 && tell(who[0], "use", "") == 0, "whoever has nothing yet finds a place");
+    # As it is in a game: one is told something in every frame, and the others now and then.
+    anew();
+    who[0] = made("door.lua", "");
+    who[1] = made("door.lua", "");
+    var right = 1;
+    for (var i = 0; i < 400; i += 1) {
+        for (var k = 0; k < 20; k += 1) { tell(who[0], "moves", ""); }
+        if (i % 40 == 0) { right = right & tell(who[1], "use", ""); }
+    }
+    assert(right == 1 && waits().count == 522, "for as long as it lasts");
+    # The same with bytes: a quarter of 4 MB each time.
+    anew();
+    who[0] = made("door.lua", "");
+    who[1] = made("door.lua", "");
+    var large = str_cstr(letters(1048000));
+    assert(tell(who[0], "a", large) == 1 && tell(who[0], "a", large) == 1 && tell(who[0], "a", large) == 0,
+      "half of the bytes are for one");
+    assert(tell(who[1], "a", large) == 1 && tell(who[1], "a", large) == 0, "and the rest for others");
+    # Whoever is called by a name is no single one, and messages for nobody are nobody's.
+    var all: KiranScriptList;
+    memset(&all, 0, sizeof(KiranScriptList));
+    var m: KiranScriptMessage;
+    say(&m, "go", "");
+    kiran_script_message_to_name(&m, str_from("crowd"));
+    assert(_kiran_script_fair(&m, &all, _kiran_as<KiranScriptList>(0), 0, 1023, 0) == 1, "a crowd may fill the list");
+    kiran_script_message_drop(&m);
+    say(&m, "go", "");
+    m.target = KIRAN_ENTITY_NONE;
+    assert(_kiran_script_fair(&m, &all, _kiran_as<KiranScriptList>(0), 0, 1023, 0) == 1, "and so may nobody");
+    m.target = 5;
+    assert(_kiran_script_fair(&m, &all, _kiran_as<KiranScriptList>(0), 0, 1023, 0) == 1
+      && _kiran_script_fair(&m, &all, _kiran_as<KiranScriptList>(0), 0, 1024, 0) == 0, "the last place is somebody's");
+    kiran_script_message_drop(&m);
+}
+
 # Lets the script of `from` say something to all who have this name, and a frame begin.
 fn script_says(from, name: cstring, times, payload: Str): i64 {
     for (var i = 0; i < times; i += 1) {
@@ -410,8 +458,9 @@ fn test_flood() {
     assert_eq(waits().count, 768, "of 1024 from scripts 768 wait");
     var right = 0;
     for (var i = 0; i < 256; i += 1) { right = right + tell(door, "use", "open"); }
-    assert_eq(right, 256, "the game still has 256 places");
-    assert(tell(door, "use", "open") == 0, "and no more");
+    assert_eq(right, 128, "the game still has 256 places, and one door gets half of them");
+    for (var i = 0; i < 128; i += 1) { right = right + tell(made("door.lua", "shut"), "use", "open"); }
+    assert(right == 256 && tell(made("door.lua", "shut"), "use", "open") == 0, "the others are for others");
     assert(frame() == 256 && waits().count == 0, "each of these arrives");
     assert_streq(state_of(door), "open", "at the door");
     # A crowd that is called by its name.
@@ -452,6 +501,7 @@ fn main(): i64 {
     test_json();
     test_without();
     test_names();
+    test_busy();
     test_flood();
     kiran_world_free(world);
     assert_eq(fl_live_count(), before, "nothing is left");

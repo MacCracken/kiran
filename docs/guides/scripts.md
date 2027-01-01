@@ -126,7 +126,7 @@ A call takes some 6 ms beside the game, and nearly nothing of the frame. Four ru
 
 `KiranScriptConfig` has the limits: `timeout_ms`, 16, which are a million steps each and not the clock's, `max_memory`, 16 MB, and `at_once`. A module has no files and no network. When one uses up its steps or its memory it is stopped, and nothing changes.
 
-- **1,024 messages wait at the most**, with 4 MB. The last 256 places are for the game's own, so that a script that talks to itself doesn't keep the game from telling others.
+- **1,024 messages wait at the most**, with 4 MB. The last 256 places are for the game's own, so that a script that talks to itself doesn't keep the game from telling others. And for one entity at most as many wait as there are free places: 512 when it is the only one. So a script that is told more than it gets done takes no place from the others.
 - **A message** has 64 kB at the most, and its kind and its target 256 bytes each.
 - **A module's file** has 4 MB at the most (`KIRAN_SCRIPT_FILE_MOST`), one memory and one table with 100,000 entries. It is a core module, as `wasm32-wasip1` gives: one made of components, as from `wasm32-wasip2`, doesn't run.
 - **What it is called** (its argument 0) says nothing: on Linux that is a number.

@@ -198,8 +198,8 @@ fn _kiran_answer_read(d: *KiranDoc, v, a: *KiranScriptAnswer): Result {
     d.list = 0;
     return Ok(0);
 }
-# Reads what a script has written. Whatever comes of it, `a` can be given back.
-fn _kiran_answer_from(a: *KiranScriptAnswer, text: Str, err: *KiranError): Result {
+# Reads what a script has written, in the arena `al`. Whatever comes of it, `a` can be given back.
+fn _kiran_answer_from(a: *KiranScriptAnswer, text: Str, al, err: *KiranError): Result {
     memset(a, 0, sizeof(KiranScriptAnswer));
     var p = str_data(text);
     var n = str_len(text);
@@ -216,14 +216,8 @@ fn _kiran_answer_from(a: *KiranScriptAnswer, text: Str, err: *KiranError): Resul
         if (a.state == 0) { return _kiran_fail_memory(err); }
         return Ok(0);
     }
-    var al = arena_allocator_growable(4096);
-    if (al == 0) { return _kiran_fail_memory(err); }
     var d: KiranDoc;
-    var t, v = _kiran_doc_open(&d, text, al, _KIRAN_ANSWER_VALUES, err);
-    if (t == Ok) { t, v = _kiran_answer_read(&d, v, a); }
-    arena_free(allocator_state(al));
-    if (t == Err) { return Err(v); }
-    return Ok(0);
+    return _kiran_answer_read(&d, _kiran_doc_open(&d, text, al, _KIRAN_ANSWER_VALUES, err)?, a);
 }
 
 # ── what comes of it ────────────────────

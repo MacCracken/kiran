@@ -356,7 +356,8 @@ fn test_chatter() {
     tell(evil, "go", "");
     frames(hoped(40, 0));                                  # 2560 messages, if there were room for them
     var l: *KiranScriptList = _kiran_script_list(eng(), _KIRAN_SCRIPT_IN);
-    assert(l.count <= 768 && l.count >= hoped(767, 0), "it has filled its part of the list, and no more");
+    # Half of the 768 that scripts can have, and what it has said since.
+    assert(l.count <= 384 + 64 && l.count >= hoped(384, 0), "it has filled its part of the list, and no more");
     var right = 0;
     for (var i = 0; i < 5; i += 1) { right = right + tell(door, "use", ""); }
     assert_eq(right, 5, "the game can still tell others");
@@ -445,7 +446,7 @@ fn test_crowd() {
     for (var i = 0; i < 9; i += 1) { tell(who[i], "go", ""); }
     frame();
     assert(vec_len(eng().runs) == hoped(2, 0), "two are asked, one of which waits for the thread");
-    frames(hoped(18, 0));
+    assert_eq(frames(hoped(18, 0)), hoped(18, 0), "all have run");
     var right = 1;
     for (var i = 0; i < 9; i += 1) { right = right & streq(state_of(who[i]), hoped("2", "0")); }
     assert(right == 1, "each has counted to 2");

@@ -722,9 +722,9 @@
 | `src/world.rs` | `world_multiple_component_types` | 2.1 | `tests/components.tcyr:127` |
 | `src/world.rs` | `world_resources` | 2.2 | `tests/resources.tcyr:53` |
 | `src/world.rs` | `world_missing_resource` | 2.2 | `tests/resources.tcyr:53` |
-| `src/world.rs` | `clock_tick` | 2.4 | `tests/clock.tcyr:35` |
-| `src/world.rs` | `clock_fixed_step` | 2.4 | `tests/clock.tcyr:35` |
-| `src/world.rs` | `clock_no_fixed_step_when_below` | 2.4 | `tests/clock.tcyr:35` |
+| `src/world.rs` | `clock_tick` | 2.4 | `tests/clock.tcyr:42` |
+| `src/world.rs` | `clock_fixed_step` | 2.4 | `tests/clock.tcyr:42` |
+| `src/world.rs` | `clock_no_fixed_step_when_below` | 2.4 | `tests/clock.tcyr:42` |
 | `src/world.rs` | `event_bus_publish_drain` | 2.2 | `tests/resources.tcyr:124` |
 | `src/world.rs` | `event_bus_different_types` | 2.2 | `tests/resources.tcyr:124` |
 | `src/world.rs` | `event_bus_drain_empty` | 2.2 | `tests/resources.tcyr:124` |
@@ -732,8 +732,8 @@
 | `src/world.rs` | `stress_spawn_despawn_1000` | 2.1 | `tests/world.tcyr:105` |
 | `src/world.rs` | `has_component` | 2.1 | `tests/components.tcyr:127` |
 | `src/world.rs` | `resource_replacement` | 2.2 | `tests/resources.tcyr:53` |
-| `src/world.rs` | `clock_spike_frame` | 2.4 | `tests/clock.tcyr:35` |
-| `src/world.rs` | `clock_zero_dt` | 2.4 | `tests/clock.tcyr:35` |
+| `src/world.rs` | `clock_spike_frame` | 2.4 | `tests/clock.tcyr:42` |
+| `src/world.rs` | `clock_zero_dt` | 2.4 | `tests/clock.tcyr:42` |
 | `src/world.rs` | `event_bus_publish_after_drain` | 2.2 | `tests/resources.tcyr:125` |
 | `src/world.rs` | `entity_boundary_values` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:127` |
@@ -788,8 +788,8 @@
 | `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:374` |
 | `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 | `tests/scheduler.tcyr:137` |
-| `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 | `tests/clock.tcyr:204` |
-| `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 | `tests/clock.tcyr:204` |
+| `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 | `tests/clock.tcyr:211` |
+| `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 | `tests/clock.tcyr:211` |
 | `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:269` |
 | `tests/cli.rs` | `check_counts_children` | 5.5 | `tests/program.tcyr:58` |
 | `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 | `tests/program.tcyr:93` |
@@ -1111,25 +1111,25 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/dynamics.rs` | `AeroSurface::with_aoa` | `kiran_aero_angle` | 10.1 | `src/dynamics.cyr:412` |
 | `src/fluids.rs` | `FluidEmitter` | `KiranFluidEmitter` | 6.3 | `src/fluids.cyr:33` |
 | `src/fluids.rs` | `FluidEmitter::json` | `KiranFluidEmitterDef` | 6.3 | `src/fluids.cyr:20` |
-| `src/fluids.rs` | `FluidEmitter::new` | `kiran_fluid_emitter_init` | 6.3 | `src/fluids.cyr:94` |
-| `src/fluids.rs` | `FluidEmitter::with_rate` | `kiran_fluid_emitter_rate` | 6.3 | `src/fluids.cyr:114` |
-| `src/fluids.rs` | `FluidEmitter::with_velocity` | `kiran_fluid_emitter_velocity` | 6.3 | `src/fluids.cyr:121` |
-| `src/fluids.rs` | `FluidEmitter::with_spread` | `kiran_fluid_emitter_spread` | 6.3 | `src/fluids.cyr:130` |
-| `src/fluids.rs` | `FluidEmitter::with_max_particles` | `kiran_fluid_emitter_most` | 6.3 | `src/fluids.cyr:137` |
-| `src/fluids.rs` | `FluidEmitter::particles_to_emit` | `kiran_fluid_emitter_due` | 6.3 | `src/fluids.cyr:187` |
+| `src/fluids.rs` | `FluidEmitter::new` | `kiran_fluid_emitter_init` | 6.3 | `src/fluids.cyr:95` |
+| `src/fluids.rs` | `FluidEmitter::with_rate` | `kiran_fluid_emitter_rate` | 6.3 | `src/fluids.cyr:115` |
+| `src/fluids.rs` | `FluidEmitter::with_velocity` | `kiran_fluid_emitter_velocity` | 6.3 | `src/fluids.cyr:122` |
+| `src/fluids.rs` | `FluidEmitter::with_spread` | `kiran_fluid_emitter_spread` | 6.3 | `src/fluids.cyr:131` |
+| `src/fluids.rs` | `FluidEmitter::with_max_particles` | `kiran_fluid_emitter_most` | 6.3 | `src/fluids.cyr:138` |
+| `src/fluids.rs` | `FluidEmitter::particles_to_emit` | `kiran_fluid_emitter_due` | 6.3 | `src/fluids.cyr:188` |
 | `src/fluids.rs` | `FluidBody` | `KiranFluidBody` | 6.3 | `src/fluids.cyr:49` |
 | `src/fluids.rs` | `FluidBody::json` | `KiranFluidBodyDef` | 6.3 | `src/fluids.cyr:40` |
-| `src/fluids.rs` | `FluidBody::new` | `kiran_fluid_body_init` | 6.3 | `src/fluids.cyr:194` |
-| `src/fluids.rs` | `FluidBody::with_drag` | `kiran_fluid_body_drag` | 6.3 | `src/fluids.cyr:210` |
-| `src/fluids.rs` | `FluidBody::compute_buoyancy` | `kiran_fluid_body_buoyancy` | 6.3 | `src/fluids.cyr:224` |
-| `src/fluids.rs` | `FluidSimulation` | `KiranFluid` | 6.3 | `src/fluids.cyr:62` |
-| `src/fluids.rs` | `FluidSimulation::new` | `kiran_fluid_init` | 6.3 | `src/fluids.cyr:320` |
-| `src/fluids.rs` | `FluidSimulation::water_2d` | `kiran_fluid_water_2d` | 6.3 | `src/fluids.cyr:342` |
-| `src/fluids.rs` | `FluidSimulation::step` | `kiran_fluid_advance` | 6.3 | `src/fluids.cyr:571` |
-| `src/fluids.rs` | `FluidSimulation::particle_count` | `kiran_fluid_count` | 6.3 | `src/fluids.cyr:396` |
-| `src/fluids.rs` | `FluidSimulation::add_particle` | `kiran_fluid_add` | 6.3 | `src/fluids.cyr:436` |
-| `src/fluids.rs` | `FluidSimulation::clear` | `kiran_fluid_clear` | 6.3 | `src/fluids.cyr:455` |
-| `src/fluids.rs` | `step_fluid_simulation` | `kiran_fluid_step` | 6.3 | `src/fluids.cyr:592` |
+| `src/fluids.rs` | `FluidBody::new` | `kiran_fluid_body_init` | 6.3 | `src/fluids.cyr:195` |
+| `src/fluids.rs` | `FluidBody::with_drag` | `kiran_fluid_body_drag` | 6.3 | `src/fluids.cyr:211` |
+| `src/fluids.rs` | `FluidBody::compute_buoyancy` | `kiran_fluid_body_buoyancy` | 6.3 | `src/fluids.cyr:225` |
+| `src/fluids.rs` | `FluidSimulation` | `KiranFluid` | 6.3 | `src/fluids.cyr:63` |
+| `src/fluids.rs` | `FluidSimulation::new` | `kiran_fluid_init` | 6.3 | `src/fluids.cyr:327` |
+| `src/fluids.rs` | `FluidSimulation::water_2d` | `kiran_fluid_water_2d` | 6.3 | `src/fluids.cyr:350` |
+| `src/fluids.rs` | `FluidSimulation::step` | `kiran_fluid_advance` | 6.3 | `src/fluids.cyr:580` |
+| `src/fluids.rs` | `FluidSimulation::particle_count` | `kiran_fluid_count` | 6.3 | `src/fluids.cyr:405` |
+| `src/fluids.rs` | `FluidSimulation::add_particle` | `kiran_fluid_add` | 6.3 | `src/fluids.cyr:445` |
+| `src/fluids.rs` | `FluidSimulation::clear` | `kiran_fluid_clear` | 6.3 | `src/fluids.cyr:464` |
+| `src/fluids.rs` | `step_fluid_simulation` | `kiran_fluid_step` | 6.3 | `src/fluids.cyr:601` |
 | `src/gizmos.rs` | `GizmoCommand` | `KiranGizmo` | 5.3 | `src/gizmos.cyr:22` |
 | `src/gizmos.rs` | `Gizmos` | `KiranGizmos` | 5.3 | `src/gizmos.cyr:32` |
 | `src/gizmos.rs` | `Gizmos::default` | `kiran_gizmos_init` | 5.3 | `src/gizmos.cyr:36` |
@@ -1164,17 +1164,17 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/gpu.rs` | `FrameHistogram::average_luminance` | `kiran_histogram_average` | 8.2 | `src/tones.cyr:80` |
 | `src/gpu.rs` | `FrameHistogram::is_underexposed` | `kiran_histogram_is_underexposed` | 8.2 | `src/tones.cyr:95` |
 | `src/gpu.rs` | `FrameHistogram::is_overexposed` | `kiran_histogram_is_overexposed` | 8.2 | `src/tones.cyr:99` |
-| `src/gpu.rs` | `SooratRenderer` | `KiranSooratRenderer` | 8.1 | `src/soorat.cyr:69` |
-| `src/gpu.rs` | `SooratRenderer::new` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:88` |
-| `src/gpu.rs` | `SooratRenderer::clear_color` | `kiran_soorat_clear_color` | 8.1 | `src/soorat.cyr:147` |
-| `src/gpu.rs` | `SooratRenderer::sprite_count` | `kiran_soorat_sprite_count` | 8.1 | `src/soorat.cyr:154` |
-| `src/gpu.rs` | `SooratRenderer::frame_count` | `kiran_soorat_frame_count` | 8.1 | `src/soorat.cyr:162` |
-| `src/gpu.rs` | `SooratRenderer::camera` | `kiran_soorat_camera` | 8.1 | `src/soorat.cyr:166` |
-| `src/gpu.rs` | `SooratRenderer::sprite_batch` | `kiran_soorat_sprites` | 8.1 | `src/soorat.cyr:158` |
-| `src/gpu.rs` | `SooratRenderer::mesh_queue` | `kiran_soorat_mesh` | 8.1 | `src/soorat.cyr:178` |
-| `src/gpu.rs` | `SooratRenderer::mesh_count` | `kiran_soorat_mesh_count` | 8.1 | `src/soorat.cyr:174` |
-| `src/gpu.rs` | `SooratRenderer::config` | `kiran_soorat_config` | 8.1 | `src/soorat.cyr:143` |
-| `src/gpu.rs` | `SooratRenderer::default` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:88` |
+| `src/gpu.rs` | `SooratRenderer` | `KiranSooratRenderer` | 8.1 | `src/soorat.cyr:70` |
+| `src/gpu.rs` | `SooratRenderer::new` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:89` |
+| `src/gpu.rs` | `SooratRenderer::clear_color` | `kiran_soorat_clear_color` | 8.1 | `src/soorat.cyr:148` |
+| `src/gpu.rs` | `SooratRenderer::sprite_count` | `kiran_soorat_sprite_count` | 8.1 | `src/soorat.cyr:155` |
+| `src/gpu.rs` | `SooratRenderer::frame_count` | `kiran_soorat_frame_count` | 8.1 | `src/soorat.cyr:163` |
+| `src/gpu.rs` | `SooratRenderer::camera` | `kiran_soorat_camera` | 8.1 | `src/soorat.cyr:167` |
+| `src/gpu.rs` | `SooratRenderer::sprite_batch` | `kiran_soorat_sprites` | 8.1 | `src/soorat.cyr:159` |
+| `src/gpu.rs` | `SooratRenderer::mesh_queue` | `kiran_soorat_mesh` | 8.1 | `src/soorat.cyr:179` |
+| `src/gpu.rs` | `SooratRenderer::mesh_count` | `kiran_soorat_mesh_count` | 8.1 | `src/soorat.cyr:175` |
+| `src/gpu.rs` | `SooratRenderer::config` | `kiran_soorat_config` | 8.1 | `src/soorat.cyr:144` |
+| `src/gpu.rs` | `SooratRenderer::default` | `kiran_soorat_init` | 8.1 | `src/soorat.cyr:89` |
 | `src/input.rs` | `KeyCode` | `KiranKey` | 5.1 | `src/input.cyr:19` |
 | `src/input.rs` | `KeyCode::json` | `KiranKey` | 5.1 | `src/input.cyr:19` |
 | `src/input.rs` | `MouseButton` | `KiranMouseButton` | 5.1 | `src/input.cyr:48` |
@@ -1330,8 +1330,8 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/net.rs` | `ClockSync::record_sample` | `kiran_clock_sync_sample` | 9.1 | `src/net_sync.cyr:637` |
 | `src/net.rs` | `ClockSync::to_server_time` | `kiran_clock_sync_there` | 9.1 | `src/net_sync.cyr:667` |
 | `src/net.rs` | `ClockSync::to_local_time` | `kiran_clock_sync_here` | 9.1 | `src/net_sync.cyr:675` |
-| `src/net.rs` | `serialize_component` | `kiran_net_component_to_json` | 9.1 | `src/net_text.cyr:278` |
-| `src/net.rs` | `apply_replicated_component` | `kiran_net_component_from_json` | 9.1 | `src/net_text.cyr:289` |
+| `src/net.rs` | `serialize_component` | `kiran_net_component_to_json` | 9.1 | `src/net_text.cyr:282` |
+| `src/net.rs` | `apply_replicated_component` | `kiran_net_component_from_json` | 9.1 | `src/net_text.cyr:293` |
 | `src/net.rs` | `apply_delta` | `kiran_delta_apply` | 9.1 | `src/net_sync.cyr:248` |
 | `src/personality.rs` | `Personality` | `KiranPersonality` | 10.2 | `src/behavior.cyr:21` |
 | `src/personality.rs` | `Personality::new` | `kiran_personality_init` | 10.2 | `src/behavior.cyr:49` |
@@ -1575,7 +1575,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `Material` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
 | `src/scene.rs` | `Material::json` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
 | `src/scene.rs` | `Material::default` | `kiran_material_default` | 4.2 | `src/scene.cyr:115` |
-| `src/scene.rs` | `Material::to_material_uniforms` | `kiran_material_uniforms` | 8.1 | `src/soorat.cyr:185` |
+| `src/scene.rs` | `Material::to_material_uniforms` | `kiran_material_uniforms` | 8.1 | `src/soorat.cyr:186` |
 | `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:128` |
 | `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:164` |
 | `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:152` |
@@ -1585,33 +1585,33 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:214` |
 | `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:581` |
 | `src/scene.rs` | `spawn_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:581` |
-| `src/script.rs` | `Script` | `KiranScript` | 9.2 | `src/script.cyr:29` |
-| `src/script.rs` | `Script::json` | `kiran_script_to_json` | 9.2 | `src/script.cyr:464` |
-| `src/script.rs` | `Script::new` | `kiran_script_init` | 9.2 | `src/script.cyr:46` |
-| `src/script.rs` | `Script::disabled` | `kiran_script_disable` | 9.2 | `src/script.cyr:61` |
-| `src/script.rs` | `Script::with_state` | `kiran_script_set_state` | 9.2 | `src/script.cyr:67` |
-| `src/script.rs` | `ScriptMessage` | `KiranScriptMessage` | 9.2 | `src/script.cyr:81` |
-| `src/script.rs` | `ScriptMessage::json` | `kiran_script_message_to_json` | 9.2 | `src/script.cyr:508` |
-| `src/script.rs` | `ScriptMessage::new` | `kiran_script_message_init` | 9.2 | `src/script.cyr:92` |
-| `src/script.rs` | `ScriptMessage::from_entity` | `kiran_script_message_from` | 9.2 | `src/script.cyr:105` |
-| `src/script.rs` | `ScriptMessage::to_entity` | `kiran_script_message_to` | 9.2 | `src/script.cyr:110` |
-| `src/script.rs` | `ScriptConfig` | `KiranScriptConfig` | 9.2 | `src/script.cyr:188` |
-| `src/script.rs` | `ScriptConfig::json` | `kiran_script_config_to_json` | 9.2 | `src/script.cyr:562` |
-| `src/script.rs` | `ScriptConfig::default` | `kiran_script_config_init` | 9.2 | `src/script.cyr:192` |
-| `src/script.rs` | `ScriptEngine` | `KiranScriptEngine` | 9.2 | `src/script.cyr:227` |
-| `src/script.rs` | `ScriptEngine::new` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:254` |
-| `src/script.rs` | `ScriptEngine::wasm_available` | `kiran_wasm_available` | 9.2 | `src/script_run.cyr:157` |
-| `src/script.rs` | `ScriptEngine::exec_wasm` | `kiran_script_exec` | 9.2 | `src/script_run.cyr:347` |
-| `src/script.rs` | `ScriptEngine::send` | `kiran_script_send` | 9.2 | `src/script.cyr:386` |
-| `src/script.rs` | `ScriptEngine::drain_outbox` | `kiran_script_drain_outbox` | 9.2 | `src/script.cyr:406` |
-| `src/script.rs` | `ScriptEngine::drain_inbox` | `kiran_script_drain_inbox` | 9.2 | `src/script.cyr:418` |
-| `src/script.rs` | `ScriptEngine::exec_count` | `kiran_script_exec_count` | 9.2 | `src/script.cyr:431` |
-| `src/script.rs` | `ScriptEngine::begin_frame` | `kiran_script_begin_frame` | 9.2 | `src/script.cyr:435` |
-| `src/script.rs` | `ScriptEngine::config` | `kiran_script_engine_config` | 9.2 | `src/script.cyr:319` |
-| `src/script.rs` | `ScriptEngine::record_exec` | `kiran_script_record_exec` | 9.2 | `src/script.cyr:441` |
-| `src/script.rs` | `ScriptEngine::push_outbox` | `kiran_script_push_outbox` | 9.2 | `src/script.cyr:401` |
-| `src/script.rs` | `ScriptEngine::default` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:254` |
-| `src/script.rs` | `run_scripts` | `kiran_scripts_run` | 9.2 | `src/script_run.cyr:638` |
+| `src/script.rs` | `Script` | `KiranScript` | 9.2 | `src/script.cyr:30` |
+| `src/script.rs` | `Script::json` | `kiran_script_to_json` | 9.2 | `src/script.cyr:498` |
+| `src/script.rs` | `Script::new` | `kiran_script_init` | 9.2 | `src/script.cyr:47` |
+| `src/script.rs` | `Script::disabled` | `kiran_script_disable` | 9.2 | `src/script.cyr:62` |
+| `src/script.rs` | `Script::with_state` | `kiran_script_set_state` | 9.2 | `src/script.cyr:68` |
+| `src/script.rs` | `ScriptMessage` | `KiranScriptMessage` | 9.2 | `src/script.cyr:82` |
+| `src/script.rs` | `ScriptMessage::json` | `kiran_script_message_to_json` | 9.2 | `src/script.cyr:542` |
+| `src/script.rs` | `ScriptMessage::new` | `kiran_script_message_init` | 9.2 | `src/script.cyr:93` |
+| `src/script.rs` | `ScriptMessage::from_entity` | `kiran_script_message_from` | 9.2 | `src/script.cyr:106` |
+| `src/script.rs` | `ScriptMessage::to_entity` | `kiran_script_message_to` | 9.2 | `src/script.cyr:111` |
+| `src/script.rs` | `ScriptConfig` | `KiranScriptConfig` | 9.2 | `src/script.cyr:189` |
+| `src/script.rs` | `ScriptConfig::json` | `kiran_script_config_to_json` | 9.2 | `src/script.cyr:596` |
+| `src/script.rs` | `ScriptConfig::default` | `kiran_script_config_init` | 9.2 | `src/script.cyr:193` |
+| `src/script.rs` | `ScriptEngine` | `KiranScriptEngine` | 9.2 | `src/script.cyr:228` |
+| `src/script.rs` | `ScriptEngine::new` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:255` |
+| `src/script.rs` | `ScriptEngine::wasm_available` | `kiran_wasm_available` | 9.2 | `src/script_run.cyr:160` |
+| `src/script.rs` | `ScriptEngine::exec_wasm` | `kiran_script_exec` | 9.2 | `src/script_run.cyr:351` |
+| `src/script.rs` | `ScriptEngine::send` | `kiran_script_send` | 9.2 | `src/script.cyr:419` |
+| `src/script.rs` | `ScriptEngine::drain_outbox` | `kiran_script_drain_outbox` | 9.2 | `src/script.cyr:439` |
+| `src/script.rs` | `ScriptEngine::drain_inbox` | `kiran_script_drain_inbox` | 9.2 | `src/script.cyr:451` |
+| `src/script.rs` | `ScriptEngine::exec_count` | `kiran_script_exec_count` | 9.2 | `src/script.cyr:464` |
+| `src/script.rs` | `ScriptEngine::begin_frame` | `kiran_script_begin_frame` | 9.2 | `src/script.cyr:468` |
+| `src/script.rs` | `ScriptEngine::config` | `kiran_script_engine_config` | 9.2 | `src/script.cyr:320` |
+| `src/script.rs` | `ScriptEngine::record_exec` | `kiran_script_record_exec` | 9.2 | `src/script.cyr:474` |
+| `src/script.rs` | `ScriptEngine::push_outbox` | `kiran_script_push_outbox` | 9.2 | `src/script.cyr:434` |
+| `src/script.rs` | `ScriptEngine::default` | `kiran_script_engine_init` | 9.2 | `src/script.cyr:255` |
+| `src/script.rs` | `run_scripts` | `kiran_scripts_run` | 9.2 | `src/script_run.cyr:647` |
 | `src/state.rs` | `GameState` | `KiranState` | 2.3 | `src/states.cyr:13` |
 | `src/state.rs` | `GameState::name` | | 2.3 | `src/states.cyr:16` |
 | `src/state.rs` | `GameState::on_enter` | | 2.3 | `src/states.cyr:19` |
@@ -1726,12 +1726,12 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/world.rs` | `Scheduler::system_names` | `kiran_scheduler_name` | 2.3 | `src/scheduler.cyr:377` |
 | `src/world.rs` | `FnSystem` | `KiranFnSystem` | 2.3 | `src/scheduler.cyr:44` |
 | `src/world.rs` | `FnSystem::new` | `kiran_scheduler_add_fn` | 2.3 | `src/scheduler.cyr:161` |
-| `src/world.rs` | `GameClock` | `KiranClock` | 2.4 | `src/clock.cyr:16` |
-| `src/world.rs` | `GameClock::default` | `kiran_clock_init` | 2.4 | `src/clock.cyr:43` |
-| `src/world.rs` | `GameClock::with_timestep` | `kiran_clock_set_timestep` | 2.4 | `src/clock.cyr:83` |
-| `src/world.rs` | `GameClock::tick` | `kiran_clock_tick` | 2.4 | `src/clock.cyr:124` |
-| `src/world.rs` | `GameClock::consume_fixed` | `kiran_clock_consume` | 2.4 | `src/clock.cyr:139` |
-| `src/world.rs` | `GameClock::pending_fixed_steps` | `kiran_clock_pending` | 2.4 | `src/clock.cyr:147` |
+| `src/world.rs` | `GameClock` | `KiranClock` | 2.4 | `src/clock.cyr:22` |
+| `src/world.rs` | `GameClock::default` | `kiran_clock_init` | 2.4 | `src/clock.cyr:52` |
+| `src/world.rs` | `GameClock::with_timestep` | `kiran_clock_set_timestep` | 2.4 | `src/clock.cyr:93` |
+| `src/world.rs` | `GameClock::tick` | `kiran_clock_tick` | 2.4 | `src/clock.cyr:161` |
+| `src/world.rs` | `GameClock::consume_fixed` | `kiran_clock_consume` | 2.4 | `src/clock.cyr:178` |
+| `src/world.rs` | `GameClock::pending_fixed_steps` | `kiran_clock_pending` | 2.4 | `src/clock.cyr:186` |
 | `src/world.rs` | `EventBus` | `KiranEvents` | 2.2 | `src/events.cyr:15` |
 | `src/world.rs` | `EventBus::default` | `kiran_events_init` | 2.2 | `src/events.cyr:33` |
 | `src/world.rs` | `EventBus::new` | `kiran_events_init` | 2.2 | `src/events.cyr:33` |

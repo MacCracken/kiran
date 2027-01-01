@@ -29,6 +29,16 @@ fn main() {
     kiran_clock_tick(&c, -5.0);
     assert_streq(&line, "kiran::world: the time of this frame is below 0, 0 is used dt=-5.0", "and one below 0");
     assert_eq(told, 3, "once each");
+    kiran_clock_tick(&c, 0.25);
+    kiran_clock_tick(&c, 1.5);
+    assert_streq(&line, "kiran::world: a frame took too long, and only a part of it counts dt=1.5 counted=0.25",
+      "one that took too long is told of");
+    kiran_clock_tick(&c, 0.5);
+    kiran_clock_tick(&c, 28800.0);
+    assert_eq(told, 4, "but not those right behind it");
+    kiran_clock_tick(&c, 0.016);
+    kiran_clock_tick(&c, 0.5);
+    assert_eq(told, 5, "until there was one that didn't");
     return assert_summary();
 }
 

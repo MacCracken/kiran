@@ -809,6 +809,54 @@ fn test_figure() {
     xunlink(path);
 }
 
+# A level that is over goes off the card as well, and the next one takes its numbers and looks as it should.
+fn test_tidy() {
+    test_group("a level that is over");
+    bones_data();
+    var n = glb(BONES);
+    var path = "build/frames-over.glb";
+    file_write_all(path, &glb_bytes, n);
+    var right = new_world();
+    sun(0.0);
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    var empty = 0;
+    var seen: i64[2];
+    for (var k = 0; k < 6; k += 1) {
+        var t, e = kiran_spawn(world, err);
+        var u, f = kiran_spawn(world, err);
+        var place: KiranTransform;
+        kiran_transform_init(&place);
+        kiran_transform_move(&place, 50.0, 40.0, 0.0);
+        var p: KiranPicture;
+        var m: KiranModel;
+        # A red one, and one with holes, in turn. The figure is only in every other level.
+        var of: cstring = "tests/models/red.png";
+        if (k % 2 == 1) { of = "tests/models/holes.png"; }
+        right = right & kiran_picture_init(&p, str_from(of)) & kiran_model_init(&m, str_from(path));
+        var v = 0;
+        t, v = kiran_set(world, e, &place, err);
+        t, v = kiran_set(world, e, &p, err);
+        if (k % 2 == 0) { t, v = kiran_set(world, f, &m, err); }
+        right = right & draw();
+        if (k < 2) { seen[k] = figure_seen(); }
+        right = right & (figure_seen() == seen[k % 2] && seen[k % 2] > 8);
+        if (k % 2 == 0) { right = right & (pixel(52, 42, 0) > 200 && pixel(52, 42, 1) < 60); }
+        t, v = kiran_despawn(world, e, err);
+        t, v = kiran_despawn(world, f, err);
+        right = right & (kiran_stage_tidy(world) > 0) & draw();
+        empty = empty + (figure_seen() == 0);
+        for (var i = 0; i < vec_len(r.card.meshes); i += 1) {
+            right = right & (load64(vec_get(r.card.meshes, i)) == 0);
+        }
+        for (var i = 0; i < vec_len(shelf.pictures); i += 1) {
+            right = right & (load64(r.card.image_versions + 8 * i) == -1);
+        }
+    }
+    assert(right == 1 && empty == 6, "nothing of it is left on the card, and the next one looks as it should");
+    assert(vec_len(shelf.pictures) == 1 && vec_len(r.card.meshes) == 1, "in the places of the one before");
+    xunlink(path);
+}
+
 # A hundred figures, more than soorat takes at a time, each in a pose of their own: the picture is the same as one with
 # only the first fifty and one with only the others.
 fn test_crowd() {
@@ -1248,6 +1296,7 @@ fn mabda_main(table, card): i64 {
     test_flat();
     test_filters();
     test_figure();
+    test_tidy();
     test_crowd();
     test_surfaces();
     test_refused();

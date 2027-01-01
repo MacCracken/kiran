@@ -71,12 +71,13 @@ struct KiranFluidBody {
 #
 # `from` has the entity of the tap for each drop, and `room` is for how many there is room. `clock` adds up what is
 # left of the time between two steps. `begin`, `touch` and `end` are functions for whoever takes part in a flow, or 0.
+# `arena` is for what a flow needs until it is over, see _kiran_arena_again.
 # rust src/fluids.rs: FluidSimulation
 struct KiranFluid {
     solver: PvSphSolver; config: PvFluidConfig;
     particles: *PvFluidParticle; from: *i64; count; room;
     viscosity: f64; drop: f64; distance: f64; active: bool; free: bool;
-    clock: KiranClock; begin; touch; end; floaters;
+    clock: KiranClock; begin; touch; end; floaters; arena: i64[1];
 }
 
 # A component.
@@ -292,6 +293,12 @@ fn _kiran_fluid_clock(f: *KiranFluid): *KiranClock {
     var at = f;
     return at + offsetof(KiranFluid, clock);
 }
+# What a flow works in.
+#inline
+fn _kiran_fluid_arena(f: *KiranFluid): *i64 {
+    var p = f;
+    return p + offsetof(KiranFluid, arena);
+}
 # The settings in it.
 #inline
 fn _kiran_fluid_config(f: *KiranFluid): *PvFluidConfig {
@@ -343,6 +350,7 @@ fn kiran_fluid_init(f: *KiranFluid, config: *PvFluidConfig, viscosity: f64, err:
     }
     kiran_clock_init(_kiran_fluid_clock(f));
     kiran_clock_set_timestep(_kiran_fluid_clock(f), config.dt, err)?;
+    kiran_clock_set_most(_kiran_fluid_clock(f), F64_INFINITY, err)?;         # whoever lets it flow says for how long
     f.distance = config.smoothing_radius * 0.5;
     f.drop = _kiran_fluid_drop_mass(f);
     if (f.drop == 0.0) { return _kiran_fail_memory(err); }
@@ -401,6 +409,7 @@ fn kiran_fluid_free(f: *KiranFluid): i64 {
     fl_free(f.particles);
     fl_free(f.from);
     fl_free(f.floaters);
+    _kiran_arena_over(_kiran_fluid_arena(f));
     return memset(f, 0, sizeof(KiranFluid));
 }
 
@@ -871,10 +880,7 @@ fn kiran_fluid_flow(w: *KiranWorld, seconds: f64, err: *KiranError): Result {
     var f: *KiranFluid = kiran_resource_mut<KiranFluid>(w);
     if (f == 0) { return Ok(0); }
     if (f.active == false || f64_is_finite(seconds) == 0 || seconds <= 0.0) { return Ok(0); }
-    var al = arena_allocator_growable(16384);
+    var al = _kiran_arena_again(_kiran_fluid_arena(f));
     if (al == 0) { return _kiran_fail_memory(err); }
-    var t, v = _kiran_fluid_flow(w, f, seconds, al, err);
-    arena_free(allocator_state(al));
-    if (t == Err) { return Err(v); }
-    return Ok(v);
+    return _kiran_fluid_flow(w, f, seconds, al, err);
 }

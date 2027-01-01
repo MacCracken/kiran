@@ -72,7 +72,10 @@ fn _kiran_script_arena(e: *KiranScriptEngine): i64 {
 fn _kiran_script_arena_back(e: *KiranScriptEngine, al): i64 {
     if (al == 0) { return 0; }
     reset_via(al);
-    if (vec_push_a(fl_allocator(), e.idle, al) < 0) { arena_free(allocator_state(al)); }
+    # One that has grown very large for a long answer isn't kept.
+    if (arena_capacity_total(allocator_state(al)) > _KIRAN_ARENA_KEPT || vec_push_a(fl_allocator(), e.idle, al) < 0) {
+        arena_free(allocator_state(al));
+    }
     return 0;
 }
 # Gives one back, which is over or was never begun.
@@ -324,7 +327,8 @@ fn _kiran_run_new(e: *KiranScriptEngine, path, n, input: Str): *KiranScriptRun {
 fn _kiran_run_read(r: *KiranScriptRun): i64 {
     var why: cstring = _kiran_run_wrong(r);
     if (why != 0) { return _kiran_script_fails(_kiran_run_why(r), KIRAN_ERR_OTHER, why); }
-    var t, v = _kiran_answer_from(_kiran_run_answer(r), r.says, _kiran_run_why(r));
+    reset_via(r.arena);                                    # kavach is done with it
+    var t, v = _kiran_answer_from(_kiran_run_answer(r), r.says, r.arena, _kiran_run_why(r));
     if (t == Err) { return v; }
     return 0;
 }
@@ -559,6 +563,11 @@ fn _kiran_script_address(w: *KiranWorld, e: *KiranScriptEngine): i64 {
             one.sender = m.sender;
             one.target = q.entity;
             one.by_script = m.by_script;
+            if (_kiran_script_fair(&one, &all, l, i + 1, all.count + l.count - i - 1, all.bytes + bytes) == 0) {
+                kiran_script_message_drop(&one);
+                lost = lost + 1;
+                continue;
+            }
             if (_kiran_script_list_add(&all, &one) == 0) { kiran_script_message_drop(&one); }
         }
         if (lost > 0) { _kiran_script_lost(e, 0, m, lost); }

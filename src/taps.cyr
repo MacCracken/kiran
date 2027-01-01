@@ -259,10 +259,7 @@ fn kiran_fluid_flow(w: *KiranWorld, seconds: f64, err: *KiranError): Result {
     var f: *KiranFluid = kiran_resource_mut<KiranFluid>(w);
     if (f == 0) { return Ok(0); }
     if (f.active == false || f64_is_finite(seconds) == 0 || seconds <= 0.0) { return Ok(0); }
-    var al = arena_allocator_growable(16384);
+    var al = _kiran_arena_again(_kiran_fluid_arena(f));
     if (al == 0) { return _kiran_fail_memory(err); }
-    var t, v = _kiran_fluid_flow(w, f, seconds, al, err);
-    arena_free(allocator_state(al));
-    if (t == Err) { return Err(v); }
-    return Ok(v);
+    return _kiran_fluid_flow(w, f, seconds, al, err);
 }

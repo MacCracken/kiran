@@ -172,7 +172,7 @@ fn kiran_stage_see_all(w: *KiranWorld, width, height, out: *KiranCamera, err: *K
     while (kiran_query_next(&q) == 1) {
         var m: *KiranModel = kiran_query_get<KiranModel>(&q);
         if (m.visible == false) { continue; }
-        var got: *KiranShelfModel = _kiran_shelf_model(_kiran_stage_model(shelf, m, err)?);
+        var got: *KiranShelfModel = _kiran_shelf_model(_kiran_stage_model(w, shelf, m, err)?);
         var place: *f32 = _kiran_stage_place(w, q.entity);
         for (var i = 0; got != 0 && i < got.file.piece_count; i += 1) {
             var p: *KiranPiece = kiran_model_piece(got.file, i);
@@ -274,11 +274,197 @@ fn _kiran_stage_sky(s: *KiranStage, given: *KiranSky, r: dyn KiranRenderer, day,
 
 # ── models ────────────────────
 
+# ── what goes when nobody shows it ────────────────────
+
+# Notes which models and pictures on the shelf the entities of a world have: those that are to be seen, or with `all`
+# 1 also those that aren't for the moment. They have the `seen` of this round then, and no others but what the last
+# models brought.
+fn _kiran_stage_mark(w: *KiranWorld, shelf: *KiranShelf, all): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranModel>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranModel = kiran_query_get<KiranModel>(&q);
+        if ((m.visible == false && all == 0) || m.source == 0 || m.shape != KIRAN_SHAPE_NONE) { continue; }
+        var there: *KiranShelfModel = _kiran_shelf_find_model(shelf, m.source);
+        if (there != 0) { there.seen = shelf.round; }
+    }
+    kiran_query<KiranMaterial>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranMaterial = kiran_query_get<KiranMaterial>(&q);
+        var on: *KiranModel = kiran_get<KiranModel>(w, q.entity);
+        if (m.texture == 0) { continue; }
+        if (all == 0) {
+            if (on == 0) { continue; }
+            if (on.visible == false) { continue; }
+        }
+        _kiran_stage_mark_picture(shelf, m.texture);
+    }
+    kiran_query<KiranPicture>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var p: *KiranPicture = kiran_query_get<KiranPicture>(&q);
+        if ((p.visible || all == 1) && p.source != 0) { _kiran_stage_mark_picture(shelf, p.source); }
+    }
+    return 0;
+}
+# The same for a picture.
+fn _kiran_stage_mark_picture(shelf: *KiranShelf, path: Str): i64 {
+    var id = _kiran_shelf_find_picture(shelf, path);
+    if (id != 0) { _kiran_shelf_picture(vec_get(shelf.pictures, id - 1)).seen = shelf.round; }
+    return id;
+}
+# Lets a model go, and whoever was in a pose of it. Returns how many bytes that were.
+fn _kiran_stage_drop_model(w: *KiranWorld, shelf: *KiranShelf, m: *KiranShelfModel): i64 {
+    var s: *KiranStage = kiran_resource_mut<KiranStage>(w);
+    if (s == 0) { return _kiran_shelf_drop_model(shelf, m); }
+    for (var k = vec_len(s.figures) - 1; k >= 0; k = k - 1) {
+        if (_kiran_staged(vec_get(s.figures, k)).model == m) { _kiran_stage_leave(s, shelf, k); }
+    }
+    return _kiran_shelf_drop_model(shelf, m);
+}
+# Lets go what wasn't noted by _kiran_stage_mark in this round, unless the game has fetched it itself. What has been out
+# of sight for the longest time goes first, until there are `least` bytes of room, for models or, with `models` 0, for
+# pictures. Returns how many bytes that were.
+fn _kiran_stage_let_go(w: *KiranWorld, shelf: *KiranShelf, models, least): i64 {
+    var bytes = 0;
+    while (1 == 1) {
+        var room = _kiran_shelf_room(shelf);
+        if (models == 1) { room = shelf.models_most - shelf.model_bytes; }
+        if (room >= least) { return bytes; }
+        var oldest: *KiranShelfModel = _kiran_shelf_model(0);
+        var id = 0;
+        var age = 0;
+        for (var i = 0; i < vec_len(shelf.models); i += 1) {
+            var m: *KiranShelfModel = _kiran_shelf_model(vec_get(shelf.models, i));
+            var old = (shelf.round - m.seen) & 0x7FFFFFFF;
+            if (m.path == 0 || m.kept == 1 || old <= age) { continue; }
+            if ((models == 1 && m.bytes == 0) || (models == 0 && m.picture_bytes == 0)) { continue; }
+            oldest = m;
+            age = old;
+        }
+        for (var i = 0; models == 0 && i < vec_len(shelf.pictures); i += 1) {
+            var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(shelf.pictures, i));
+            var old = (shelf.round - p.seen) & 0x7FFFFFFF;
+            if (p.path == 0 || p.kept == 1 || p.pixels == 0 || old <= age) { continue; }
+            id = i + 1;
+            age = old;
+        }
+        if (id != 0) { bytes = bytes + _kiran_shelf_drop_picture(shelf, id); }
+        elif (oldest != 0) { bytes = bytes + _kiran_stage_drop_model(w, shelf, oldest); }
+        else { return bytes; }
+        shelf.again = 1;
+    }
+    return bytes;
+}
+# Makes room on a shelf that is full, for what an entity needs now: the first time until a quarter of it is free, and
+# if that wasn't enough by all that nobody shows. Returns how many bytes that were, 0 when there is nothing more to go.
+fn _kiran_stage_make_room(w: *KiranWorld, shelf: *KiranShelf, models, tries): i64 {
+    if (tries > 1) { return 0; }
+    var most = shelf.pictures_most;
+    if (models == 1) { most = shelf.models_most; }
+    _kiran_stage_mark(w, shelf, 0);
+    var bytes = 0;
+    if (tries == 0) { bytes = _kiran_stage_let_go(w, shelf, models, most / 4); }
+    if (bytes > 0) { return bytes; }
+    return _kiran_stage_let_go(w, shelf, models, most);    # a quarter is free, and still it was too little
+}
+# How many frames go by until somebody looks again whether there is room for what had none.
+const _KIRAN_STAGE_LOOKS = 64;
+# Forgets, before a frame begins, what had no room, once something was let go: it is read again when it is needed. As
+# long as something lacks room, what has gone out of sight meanwhile is let go now and then.
+fn _kiran_stage_try_again(w: *KiranWorld, s: *KiranStage, shelf: *KiranShelf): i64 {
+    if (shelf.lacks != 0 && s.frame % _KIRAN_STAGE_LOOKS == 0) {
+        _kiran_stage_mark(w, shelf, 0);
+        if ((shelf.lacks & 1) != 0) { _kiran_stage_let_go(w, shelf, 0, shelf.pictures_most); }
+        if ((shelf.lacks & 2) != 0) { _kiran_stage_let_go(w, shelf, 1, shelf.models_most); }
+    }
+    if (shelf.again == 0) { return 0; }
+    for (var i = vec_len(shelf.models) - 1; i >= 0; i = i - 1) {
+        var m: *KiranShelfModel = _kiran_shelf_model(vec_get(shelf.models, i));
+        if (m.short == 1 && m.kept == 0) { _kiran_stage_drop_model(w, shelf, m); }
+    }
+    for (var i = 0; i < vec_len(shelf.pictures); i += 1) {
+        var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(shelf.pictures, i));
+        if (p.short == 1 && p.path != 0 && p.kept == 0) { _kiran_shelf_drop_picture(shelf, i + 1); }
+    }
+    shelf.again = 0;
+    shelf.lacks = 0;
+    shelf.told = 0;
+    return 1;
+}
+# Lets all models and pictures go that no entity of a world has any more, whether one sees them or not: for a change
+# of level, between two frames, when the new one is there, so that what both have isn't read twice. What the game has
+# fetched itself stays, by kiran_shelf_model or kiran_shelf_picture. Returns how many bytes that were, and 0 without
+# kiran_stage_start.
+#
+# Without this they stay until there is no more room for others, and then go by themselves, those first that nobody has
+# shown for the longest time.
+fn kiran_stage_tidy(w: *KiranWorld): i64 {
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(w);
+    if (shelf == 0 || kiran_resource<KiranStage>(w) == 0) { return 0; }
+    # A new round, so that what the last frame has shown isn't taken for what was noted now.
+    kiran_shelf_begin(shelf);
+    _kiran_stage_mark(w, shelf, 1);
+    var bytes = 0;
+    for (var i = vec_len(shelf.models) - 1; i >= 0; i = i - 1) {
+        var m: *KiranShelfModel = _kiran_shelf_model(vec_get(shelf.models, i));
+        if (m.path == 0 || m.kept == 1 || m.seen == shelf.round) { continue; }
+        bytes = bytes + _kiran_stage_drop_model(w, shelf, m);
+    }
+    for (var i = 0; i < vec_len(shelf.pictures); i += 1) {
+        var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(shelf.pictures, i));
+        if (p.path == 0 || p.kept == 1 || p.seen == shelf.round) { continue; }
+        bytes = bytes + _kiran_shelf_drop_picture(shelf, i + 1);
+    }
+    for (var i = 0; i < vec_len(shelf.changed); i += 1) {
+        var c: *KiranShelfChanged = _kiran_shelf_changed(vec_get(shelf.changed, i));
+        if (c.many >= 0 && _kiran_changed_age(shelf, c) > 1) { bytes = bytes + _kiran_shelf_let_go(shelf, c); }
+    }
+    shelf.again = 1;
+    return bytes;
+}
+
+# ── models ────────────────────
+
+# The model in this file as an entity shows it, read if need be: `Ok` with it, or `Err` without memory.
+fn _kiran_stage_read_model(w: *KiranWorld, shelf: *KiranShelf, path: Str, err: *KiranError): Result {
+    var m: *KiranShelfModel = _kiran_shelf_find_model(shelf, path);
+    for (var tries = 0; m == 0; tries += 1) {
+        var why: KiranError;
+        m = _kiran_shelf_model(_kiran_shelf_read_model(shelf, path, &why, err)?);
+        if (m.short == 1 && _kiran_stage_make_room(w, shelf, m.file == 0, tries) > 0) {
+            _kiran_stage_drop_model(w, shelf, m);
+            m = _kiran_shelf_model(0);
+            continue;
+        }
+        if (m.short == 1) { shelf.lacks = shelf.lacks | (1 + (m.file == 0)); }
+        _kiran_shelf_tell_model(shelf, m, &why);
+    }
+    m.seen = shelf.round;
+    return Ok(m);
+}
+# The same for a picture, with its number.
+fn _kiran_stage_read_picture(w: *KiranWorld, shelf: *KiranShelf, path: Str, err: *KiranError): Result {
+    var id = _kiran_shelf_find_picture(shelf, path);
+    for (var tries = 0; id == 0; tries += 1) {
+        id = _kiran_shelf_read_picture(shelf, path, err)?;
+        var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(shelf.pictures, id - 1));
+        if (p.short == 1 && _kiran_stage_make_room(w, shelf, 0, tries) > 0) {
+            _kiran_shelf_drop_picture(shelf, id);
+            id = 0;
+            continue;
+        }
+        shelf.lacks = shelf.lacks | p.short;
+        _kiran_shelf_tell_picture(shelf, id);
+    }
+    _kiran_shelf_picture(vec_get(shelf.pictures, id - 1)).seen = shelf.round;
+    return Ok(id);
+}
+
 # The model of an entity on the shelf, read if need be: `Ok` with it, or with 0 for one that can't be read.
-fn _kiran_stage_model(shelf: *KiranShelf, m: *KiranModel, err: *KiranError): Result {
+fn _kiran_stage_model(w: *KiranWorld, shelf: *KiranShelf, m: *KiranModel, err: *KiranError): Result {
     var got: *KiranShelfModel = _kiran_shelf_model(0);
     if (m.shape != KIRAN_SHAPE_NONE) { got = _kiran_shelf_model(kiran_shelf_simple(shelf, m.shape, err)?); }
-    elif (m.source != 0) { got = _kiran_shelf_model(kiran_shelf_model(shelf, m.source, err)?); }
+    elif (m.source != 0) { got = _kiran_shelf_model(_kiran_stage_read_model(w, shelf, m.source, err)?); }
     if (got == 0 || got.file == 0) { return Ok(0); }
     return Ok(got);
 }
@@ -290,7 +476,7 @@ fn _kiran_stage_fetch(w: *KiranWorld, shelf: *KiranShelf, err: *KiranError): Res
     kiran_query<KiranModel>(w, &q);
     while (kiran_query_next(&q) == 1) {
         var m: *KiranModel = kiran_query_get<KiranModel>(&q);
-        if (m.visible) { _kiran_stage_model(shelf, m, err)?; }
+        if (m.visible) { _kiran_stage_model(w, shelf, m, err)?; }
     }
     return Ok(0);
 }
@@ -376,7 +562,7 @@ fn _kiran_stage_move(w: *KiranWorld, shelf: *KiranShelf, a: *KiranStaged): i64 {
 # The number of the picture in this file as an entity shows it: with its filters, if it has some and there is the
 # bundle for them. `Ok` with it, or `Err` without memory.
 fn _kiran_stage_shown(w: *KiranWorld, shelf: *KiranShelf, entity, path: Str, err: *KiranError): Result {
-    var id = kiran_shelf_picture(shelf, path, err)?;
+    var id = _kiran_stage_read_picture(w, shelf, path, err)?;
     if (shelf.filter == 0 || kiran_shelf_pixels(shelf, id) == 0) { return Ok(id); }
     var other = callptr(shelf.filter, w, shelf, entity, id, err);
     if (other == 0) { return _kiran_fail_memory(err); }
@@ -412,7 +598,7 @@ fn _kiran_stage_models(w: *KiranWorld, s: *KiranStage, shelf: *KiranShelf, r: dy
     while (kiran_query_next(&q) == 1) {
         var m: *KiranModel = kiran_query_get<KiranModel>(&q);
         if (m.visible == false) { continue; }
-        var model: *KiranShelfModel = _kiran_shelf_model(_kiran_stage_model(shelf, m, err)?);
+        var model: *KiranShelfModel = _kiran_shelf_model(_kiran_stage_model(w, shelf, m, err)?);
         if (model == 0) { continue; }
         var file: *KiranModelFile = model.file;
         var who: *KiranStaged = _kiran_staged(0);
@@ -545,6 +731,7 @@ fn kiran_stage_begin(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *
         return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a picture has at least one pixel each way");
     }
     kiran_propagate_transforms(w, err)?;
+    _kiran_stage_try_again(w, s, shelf);
     kiran_shelf_begin(shelf);
     _kiran_stage_fetch(w, shelf, err)?;
     s.frame = s.frame + 1;

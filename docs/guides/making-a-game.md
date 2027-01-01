@@ -135,7 +135,7 @@ fn move(w: *KiranWorld, err: *KiranError): i64 {
 }
 ```
 
-**Cut a frame that was too long.** When a machine wakes up after a night, the last frame was eight hours long, and the clock would have the bodies make 1.7 million steps. `if (dt > 0.25) { dt = 0.25; }` in front of `kiran_clock_tick` and whatever else gets `dt` lets the game go on from where it was. kiran does it by itself with 2.0.1 ([roadmap](../development/roadmap.md#201--nothing-piles-up)).
+**A frame that took too long** counts for a quarter of a second at the most, 15 steps. When a machine wakes up after a night the last frame was eight hours long, and nobody wants to wait for 1.7 million steps: the world stood still meanwhile. `clock.counted` says how much of the frame counts, and whatever moves with the frames and not in steps, such as animations, gets that in place of `dt`. `kiran_clock_set_most(clock, seconds, &err)` changes the limit, and `F64_INFINITY` takes it away, for a program without a screen that plays an hour at once.
 
 What has happened waits as **events** until somebody takes them. Whoever drains a type of event gets all of it, so one system does:
 

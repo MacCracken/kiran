@@ -47,13 +47,14 @@ struct KiranCardPaint {
 # KiranLits of this frame that throw shadows and are no sun, and `which` says the how-many-th of the lights each of them
 # is. `atlas` is soorat's picture of their shadows, which is there once somebody has needed it, with places for eight.
 # `views` says what the lamp in each place saw when it looked last, as one number, see _kiran_card_view, and `looked`
-# how many looked in this frame. `widest` is how many points a picture can have each way.
+# how many looked in this frame. `widest` is how many points a picture can have each way, and `gone` how many things had
+# been taken from the shelf when the card was last rid of them.
 struct KiranCard {
     ctx; widest; shelf: *KiranShelf; width; height; size; format; window; target; frame_buffer; deep; flat; shadow;
     pipe; post; line_pipe; sprite_pipe; pass; images; image_versions; image_room; white; shadow_group;
     around; around_color; around_map; table; lines; order; meshes; paints; textures; places; place_room; painted;
     painted_room; frame; lit; sunlit; cameras; casters; draws; joints; poses: i64[192]; turn;
-    atlas; lamps: i64[8]; which: i64[8]; views: i64[8]; lamp_count; looked;
+    atlas; lamps: i64[8]; which: i64[8]; views: i64[8]; lamp_count; looked; gone;
     grading: SrColorGrading;
 }
 

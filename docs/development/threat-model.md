@@ -32,7 +32,7 @@ For the port. How they work is in [ADR 023](../adr/023-scripts-that-answer.md). 
 | An answer that is broken, or meant to be misunderstood | Read strictly, and as a whole or not at all: words, kinds, numbers, 64 messages and 64 commands at the most. A place has to be a number | `script_answer.cyr` |
 | Doing something to others | Commands are for its own entity. A message says who has really sent it | `_kiran_answer_apply` |
 | Broken text in a level that is saved | An answer has to be UTF-8 | `_kiran_answer_from` |
-| A flood of messages | 1,024 and 4 MB wait at the most each way, of which the last 256 places and 1 MB are only for the game; one from a script has 64 kB at the most, and its kind and target 256 bytes each; those between scripts wait for the next frame. What is left out is told once a second | `_kiran_script_fits`, `_kiran_script_lost` |
+| A flood of messages | 1,024 and 4 MB wait at the most each way, of which the last 256 places and 1 MB are only for the game; one from a script has 64 kB at the most, and its kind and target 256 bytes each; for one entity at most as many as there are free places; those between scripts wait for the next frame. What is left out is told once a second | `_kiran_script_fits`, `_kiran_script_fair`, `_kiran_script_lost` |
 | Texts for a figure without end, from a script or a language model | 64 wait for each | `_kiran_talk_full` |
 | Lines in the log that look like others | What a script writes as an error is told in one line of 200 bytes, without control characters, also those above 127 | `_kiran_script_tells`, `_kiran_text_plain` |
 
@@ -42,7 +42,6 @@ For the port. How they work is in [ADR 023](../adr/023-scripts-that-answer.md). 
 - **On Windows there is nothing around `wasmtime`.** A module that gets out of it has the rights of the player. On Linux it is the same for what kiran asks of kavach, and a program can ask for more there ([kavach's ADR 015](https://github.com/MacCracken/kavach/blob/main/docs/adr/015-the-wasm-profile-and-windows.md)).
 - **On Windows a module is opened by its path a second time**, after the path was checked. Whoever can put a link into the game's folder in between can let another module run, in the same sandbox.
 - **A script can hold up the others.** Answers have their effect in the order of the questions, so one that waits until it is stopped lets all later ones wait for 5 s, each time that it is told something. The game itself goes on, and the log names it.
-- **It can take the places that the game has**, if the game itself tells one busy script something in every frame: then others can't be told anything.
 - **It knows the time, and chance.** WASI gives both to every module.
 - **It can fill a level.** What a script remembers can have 1 MB, and is saved.
 - **The file can change between the check and the start**, for whoever can write into the game's folder: on Linux only in place, on Windows also by another one. They can change the module itself as well.
@@ -158,7 +157,7 @@ For the port. How it works is in [ADR 024](../adr/024-figures-that-are-asked.md)
 | A film with a table that lies | Its table has 64 MB at most and 4,096 boxes before it, a packet 1 MB, its sound a rate of 4,000 at least, and pieces outside of the film make it silent. Each packet that isn't there or is broken is silent, and the film goes on | `src/film_sound.cyr` |
 | Films without end | 32 are heard at a time, and only their files are open | `KIRAN_FILMS_MOST` |
 | A small model that becomes very large, or lies about itself | 32 MB of JSON, 256 MB for all that comes out of a file, 8,192 bones that move. soorat refuses a number that points outside of the file | `src/models.cyr` |
-| Many models and pictures | 1 GB for all pictures and 1 GB for all models, which a game can set. What there is no room for isn't seen, and the log says so once | `KiranShelf`: `pictures_most`, `models_most` |
+| Many models and pictures | 1 GB for all pictures and 1 GB for all models, which a game can set. When they are full, what nobody shows goes first. What there is no room for even so isn't seen, and the log says so once | `KiranShelf`: `pictures_most`, `models_most`; `_kiran_stage_make_room` |
 | A picture that the graphics card can't take | It isn't seen, and all else is | `_kiran_card_takes` |
 | Filters that take forever, or fill the memory | A level's blur is 64 pixels wide at most, and all that filters have made has 128 MB before the oldest goes that nobody shows | `src/words.cyr`, `src/filters.cyr` |
 | Commands in a file | A pipeline's own step holds a command for whoever builds. kiran runs none | `src/preprocess.cyr` |
@@ -170,7 +169,6 @@ For the port. How it works is in [ADR 024](../adr/024-figures-that-are-asked.md)
 - **A level can be too much for a machine.** Its 10 MB hold tens of thousands of bodies, sounds or lamps, and nothing keeps them from lying in one place: 2,000 balls in the same spot take 14 s for a step. A game that takes levels from strangers should look at how many of what they have, once they are loaded, and before they are spawned.
 - **A small level that takes much memory.** Every entity gets its own copy of its prefab's tags, texts and paths, so 10 MB of file can ask for far more. If it is refused, nothing of the level is spawned.
 - **Seconds for one file.** A picture of 8,192 × 8,192 with the widest blur stops a game for minutes, and a model of 368 bytes that asks for 2^28 numbers for 10 s, in soorat's check ([its threat model](https://github.com/MacCracken/soorat/blob/main/docs/development/threat-model.md)). `kiran check` names a wider blur, and doesn't look into models.
-- **What was shown once stays in memory** until the shelf goes, up to its limits.
 - **A file that is read when it is first heard or seen** holds up that frame: a minute of FLAC takes half a second. `kiran_audio_load` and the shelf's calls read ahead.
 - **What a graphics card's driver makes of it.** A model goes to the card as it is in the file, with numbers of any size. kiran leaves out what lies nowhere that can be said, and the rest is mabda's, wgpu-native's and the driver's.
 - **Nothing is signed.** Whoever can change the files of a game changes the game.

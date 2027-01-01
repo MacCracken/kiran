@@ -263,6 +263,24 @@ fn test_many() {
         assert(right == 1 && first(shown(4)) == as_one(0, 255, 255, 255) && first(shown(5)) == as_one(255, 0, 0, 255)
           && shelf.told == 1, "what there is no room for is seen without its filters");
     }
+    # A picture that nobody shows any more makes room for one.
+    right = new_world();
+    shelf.pictures_most = 256;
+    var t, c = kiran_spawn(world, err);
+    var p: KiranPicture;
+    right = right & kiran_picture_init(&p, str_from("tests/models/holes.png"));
+    var v = 0;
+    t, v = kiran_set(world, c, &p, err);
+    right = right & show() & (shelf.picture_bytes == 64);
+    kiran_get<KiranPicture>(world, c).visible = false;
+    a = sign();
+    right = right & give(a, KiranFilterInvert()) & show();
+    assert(right == 1 && first(shown(4)) == as_one(0, 255, 255, 255) && shelf.told == 0
+      && shelf.picture_bytes == 128 && shelf.changed_bytes == 128, "the filters take the place of one out of sight");
+    # And when the picture goes, so does what the filters have made of it.
+    t, v = kiran_despawn(world, a, err);
+    t, v = kiran_despawn(world, c, err);
+    assert(kiran_stage_tidy(world) == 256 && shelf.picture_bytes == 0 && shelf.changed_bytes == 0, "both go together");
 }
 
 var text: u8[1024];

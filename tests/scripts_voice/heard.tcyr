@@ -7,7 +7,7 @@ var guard = 0;
 # Lets the guard's script answer this.
 fn answers(text: cstring): i64 {
     var a: KiranScriptAnswer;
-    var t, v = _kiran_answer_from(&a, str_from(text), err);
+    var t, v = _kiran_answer_from(&a, str_from(text), default_alloc(), err);
     if (t == Ok) {
         _kiran_answer_apply(world, kiran_resource_mut<KiranScriptEngine>(world), guard, kiran_get<KiranScript>(world,
             guard),
@@ -44,7 +44,8 @@ fn test_sounds() {
     var right = 1;
     for (var n = 0; n < 2; n += 1) {
         var a: KiranScriptAnswer;
-        var t, v = _kiran_answer_from(&a, str_from("{\"commands\":[{\"do\":\"play\",\"what\":\"x.wav\"}]}"), err);
+        var text = str_from("{\"commands\":[{\"do\":\"play\",\"what\":\"x.wav\"}]}");
+        var t, v = _kiran_answer_from(&a, text, default_alloc(), err);
         if (n == 1) { kiran_remove<KiranSoundSource>(world, guard, _kiran_as<KiranSoundSource>(0)); }
         fl_fail_after(0);
         var code = _kiran_script_play(world, guard, _kiran_answer_command(&a, 0), err);

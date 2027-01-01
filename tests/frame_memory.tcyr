@@ -30,7 +30,7 @@ fn test_arena() {
     var used = arena_used(a);
     assert(arena_alloc(a, 2000) == 0 && arena_used(a) == used, "more than there is isn't given");
     assert(arena_alloc(a, 0x7FFFFFFFFFFFFFFF) == 0 && arena_alloc(a, 0x4000000000000000) == 0,
-        "nor what no memory has");
+      "nor what no memory has");
     assert(arena_alloc(a, -8) == 0 && arena_used(a) == used, "nor less than nothing");
     arena_reset(a);
     assert(arena_used(a) == 0 && arena_remaining(a) == 1024, "the next frame has all of it again");
@@ -70,12 +70,38 @@ fn test_resource() {
     return 0;
 }
 
+# kiran's own, for whoever needs an arena again and again.
+fn test_kept() {
+    test_group("one that is kept");
+    var kept: i64[1];
+    kept[0] = 0;
+    var first = _kiran_arena_again(&kept);
+    assert(first != 0 && kept[0] == first, "the first time it is made");
+    for (var i = 0; i < 50; i += 1) { alloc_via(first, 4000); }
+    var used = alloc_used();
+    var right = 1;
+    for (var k = 0; k < 1000; k += 1) {
+        var al = _kiran_arena_again(&kept);
+        right = right & (al == first && arena_used(allocator_state(al)) == 0);
+        for (var i = 0; i < 50; i += 1) { right = right & (alloc_via(al, 4000) != 0); }
+    }
+    assert(right == 1 && alloc_used() == used, "after that it is the same one, empty, and takes no more memory");
+    # One message of 3 MB isn't remembered for good.
+    right = alloc_via(_kiran_arena_again(&kept), 3000000) != 0;
+    var next = _kiran_arena_again(&kept);
+    assert(right == 1 && next != 0 && arena_capacity_total(allocator_state(next)) == 4096,
+      "unless it has grown too large");
+    _kiran_arena_over(&kept);
+    assert(kept[0] == 0 && _kiran_arena_over(&kept) == 0, "and it can be given back");
+}
+
 # The harness.
 fn main() {
     alloc_init();
     err = alloc(sizeof(KiranError));
     test_arena();
     test_resource();
+    test_kept();
     return assert_summary();
 }
 

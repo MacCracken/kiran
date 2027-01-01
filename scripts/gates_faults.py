@@ -166,6 +166,7 @@ FAULTS = [
     ("bounds", "a subscript past the end", [("tests/scaffold.tcyr", CHECK, CHECK + "    var few: i64[2];\n    var k = 2 + load8(\"\");\n    few[k] = 0;\n")], "scaffold on bounds"),
     ("aarch64", "a check that fails on aarch64 alone", [on("CYRIUS_ARCH_AARCH64", '    assert_eq(1, 2, "only here");\n')], "scaffold on aarch64"),
     ("pe", "a check that fails on Windows alone", [on("CYRIUS_TARGET_WIN", '    assert_eq(1, 2, "only here");\n')], "scaffold on pe"),
+    ("pe", "a check that fails beside a crash in wine", [("tests/scripts_logging/told.tcyr", "    return assert_summary();\n", '    println("wine: Unhandled page fault");\n    assert_eq(1, 2, "every time");\n    return assert_summary();\n')], "scripts_logging-told on pe"),
     ("elf aarch64", "another line on aarch64, without a failure", [on("CYRIUS_ARCH_AARCH64", '    println("=== other ===");\n')], "=== same on aarch64: FAILED"),
     ("elf pe", "another line on Windows, without a failure", [on("CYRIUS_TARGET_WIN", '    println("=== other ===");\n')], "=== same on pe: FAILED"),
     ("coverage", "functions that no suite enters", [("src/error.cyr", "# Fails because an allocation was refused.", "".join(f"# Idle.\n#must_use\nfn kiran_idle_{k}(): i64 {{ return {k}; }}\n\n" for k in range(IDLE)) + "# Fails because an allocation was refused.")], "less than 80 %"),

@@ -18,6 +18,7 @@ var bad = 0;                                               # and how many not
 var shown = 0;                                             # how many meshes were drawn
 var moved = 0;                                             # how many of these in a pose of their own
 var starved = 0;                                           # how many frames had too little memory
+var tidied = 0;                                            # how often the shelf was tidied up
 
 # Whether this world has too little memory at times.
 var poor = 0;
@@ -242,6 +243,10 @@ fn play(): i64 {
     for (var frame = 0; frame < 6; frame += 1) {
         var k = below(MOST);
         act(who[k], k);
+        if (below(5) == 0) {
+            kiran_stage_tidy(world);
+            tidied = tidied + 1;
+        }
         var q: KiranQuery;
         kiran_query<KiranAnimState>(world, &q);
         while (kiran_query_next(&q) == 1) { kiran_anim_tick(kiran_query_get<KiranAnimState>(&q), 0.1); }
@@ -260,6 +265,10 @@ fn play(): i64 {
     for (var k = 0; k < MOST; k += 1) { t, w = kiran_despawn(world, who[k], err); }
     t, w = kiran_stage_draw(world, told, 64, 64, err);
     if (t == Err || vec_len(kiran_resource<KiranStage>(world).figures) != 0) { wrong = wrong + 1; }
+    # And nothing on the shelf, once it is tidy.
+    kiran_stage_tidy(world);
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(world);
+    if (shelf.model_bytes != 0 || shelf.picture_bytes != 0 || vec_len(shelf.models) != 0) { wrong = wrong + 1; }
     kiran_world_free(world);
     for (var k = 0; k < MOST; k += 1) { xunlink(file_of(k)); }
     return 0;
@@ -284,7 +293,8 @@ fn main(): i64 {
     }
     kiran_null_renderer_drop(told);
     assert_eq(wrong, 0, "nothing that must not be");
-    assert(good > ROUNDS / 40 && bad > ROUNDS / 80 && shown > ROUNDS / 4 && moved > ROUNDS / 40 && starved > 0,
+    assert(good > ROUNDS / 40 && bad > ROUNDS / 80 && shown > ROUNDS / 4 && moved > ROUNDS / 40 && starved > 0
+      && tidied > 10,
       "some of everything");
     fmt_int(good);
     print(" good files, ", 13);

@@ -481,12 +481,12 @@ fn test_five() {
     var known = map_u64_new();
     var left: i64[1];
     left[0] = 100;
-    var one = _kiran_shelf_model_picture(shelf, m.file, 0, known, &left);
+    var one = _kiran_shelf_model_picture(shelf, m, 0, known, &left);
     assert(one == 4 && map_u64_size(known) == 1 && left[0] == 36, "it takes 64 bytes");
-    one = _kiran_shelf_model_picture(shelf, m.file, 1, known, &left);
+    one = _kiran_shelf_model_picture(shelf, m, 1, known, &left);
     assert(one == 5 && left[0] == 36 && kiran_shelf_pixels(shelf, 5) == 0
       && on_shelf(5).why == _KIRAN_PICTURE_NO_ROOM, "and there is no room for the next");
-    assert(_kiran_shelf_model_picture(shelf, m.file, 0, known, &left) == 4 && left[0] == 36,
+    assert(_kiran_shelf_model_picture(shelf, m, 0, known, &left) == 4 && left[0] == 36,
       "one that is there stays");
     xunlink(path);
 }
@@ -584,6 +584,195 @@ fn test_full() {
       "and one that there is none for, without which all else is seen");
     xunlink(path);
     xunlink("build/stage-other.glb");
+}
+
+# Copies a file. Returns whether that went well.
+fn copied(from: cstring, to: cstring): i64 {
+    var bytes: u8[4096];
+    var n = file_read_all(from, &bytes, 4096);
+    return n > 0 && n < 4096 && file_write_all(to, &bytes, n) >= 0;
+}
+# The files of three levels: a figure, a tree and two pictures of each level's own.
+fn level_files(): i64 {
+    var right = 1;
+    bones_data();
+    var n = glb(BONES);
+    for (var k = 0; k < 3; k += 1) { file_write_all(level_file("bones.glb", k), &glb_bytes, n); }
+    leaves_data();
+    n = glb(LEAVES);
+    for (var k = 0; k < 3; k += 1) {
+        file_write_all(level_file("leaves.glb", k), &glb_bytes, n);
+        right = right & copied("tests/models/red.png", level_file("red.png", k));
+        right = right & copied("tests/models/holes.png", level_file("holes.png", k));
+    }
+    return right;
+}
+# The name of one of them, such as build/stage-1-red.png.
+fn level_file(what: cstring, k): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/stage-");
+    str_builder_add_int(sb, k);
+    str_builder_add_cstr(sb, "-");
+    str_builder_add_cstr(sb, what);
+    return str_cstr(str_builder_build(sb));
+}
+var in_level: i64[8];
+# Spawns a level. The second has two figures of one file, and the third no tree.
+fn level(k): i64 {
+    for (var i = 0; i < 8; i += 1) { in_level[i] = KIRAN_ENTITY_NONE; }
+    in_level[0] = from_file(level_file("bones.glb", k), 0.0);
+    if (k == 1) { in_level[1] = from_file(level_file("bones.glb", k), 2.0); }
+    if (k < 2) { in_level[2] = from_file(level_file("leaves.glb", k), 4.0); }
+    in_level[3] = picture(level_file("red.png", k), 1.0, 0.0);
+    in_level[4] = shape(KIRAN_SHAPE_BOX, 6.0);
+    paint(in_level[4], 1.0, 1.0);
+    kiran_get<KiranMaterial>(world, in_level[4]).texture = _kiran_text_copy(str_from(level_file("holes.png", k)));
+    return 1;
+}
+# Takes it out of the world.
+fn level_over(): i64 {
+    for (var i = 0; i < 8; i += 1) {
+        if (in_level[i] != KIRAN_ENTITY_NONE) { var t, v = kiran_despawn(world, in_level[i], err); }
+    }
+    return 0;
+}
+# A hundred levels one after the other, each with files of its own or those of an earlier one.
+fn test_levels() {
+    test_group("a hundred levels");
+    var right = new_world() & level_files();
+    var seen: i64[3];
+    var taken: i64[6];
+    var same = 1;
+    for (var n = 0; n < 99; n += 1) {
+        var k = n % 3;
+        level(k);
+        var told_now = show();
+        right = right & (told_now > 6) & (show() == told_now);
+        if (n < 3) { seen[k] = told_now; }
+        same = same & (told_now == seen[k]);
+        level_over();
+        right = right & (kiran_stage_tidy(world) > 128);
+        right = right & (shelf.model_bytes == 0 && shelf.picture_bytes == 0 && vec_len(shelf.models) == 1);
+        right = right & (vec_len(stage.figures) == 0);
+        # What there are places for after the first three is enough for all others.
+        if (n == 2) {
+            taken[0] = vec_len(shelf.meshes);
+            taken[1] = vec_len(shelf.pictures);
+            taken[2] = shelf.fixed;
+            taken[3] = fl_live_count();
+        }
+        if (n < 3) { continue; }
+        same = same & (vec_len(shelf.meshes) == taken[0]) & (vec_len(shelf.pictures) == taken[1]);
+        same = same & (shelf.fixed == taken[2]) & (fl_live_count() == taken[3]);
+    }
+    assert(right == 1, "each is seen, and nothing of it is left when it is over");
+    assert(same == 1, "the last one takes no more memory than the third");
+    # When the next level is there already, what both have isn't read twice.
+    level(0);
+    show();
+    var old: i64[8];
+    memcpy(&old, &in_level, 64);
+    var there: *KiranShelfModel = _kiran_shelf_find_model(shelf, str_from(level_file("bones.glb", 0)));
+    var id = _kiran_shelf_find_picture(shelf, str_from(level_file("red.png", 0)));
+    level(0);
+    for (var i = 0; i < 8; i += 1) {
+        if (old[i] != KIRAN_ENTITY_NONE) { var t, v = kiran_despawn(world, old[i], err); }
+    }
+    assert(there != 0 && id > 0 && kiran_stage_tidy(world) == 0, "nothing goes that the next one has as well");
+    assert(_kiran_shelf_find_model(shelf, str_from(level_file("bones.glb", 0))) == there && show() == seen[0]
+      && _kiran_shelf_find_picture(shelf, str_from(level_file("red.png", 0))) == id, "and it stays where it was");
+    # What one doesn't see for the moment.
+    kiran_get<KiranModel>(world, in_level[0]).visible = false;
+    kiran_get<KiranModel>(world, in_level[4]).visible = false;
+    kiran_get<KiranPicture>(world, in_level[3]).visible = false;
+    show();
+    show();
+    assert(kiran_stage_tidy(world) == 0, "nor what an entity has that is out of sight");
+    # What the game has fetched itself.
+    var t, mine = kiran_shelf_picture(shelf, str_from(level_file("red.png", 2)), err);
+    var u, own = kiran_shelf_model(shelf, str_from(level_file("bones.glb", 2)), err);
+    level_over();
+    var bytes = shelf.model_bytes + shelf.picture_bytes;
+    var gone = kiran_stage_tidy(world);
+    assert(t == Ok && u == Ok && gone > 0 && gone == bytes - shelf.model_bytes - shelf.picture_bytes, "all others go");
+    assert(kiran_shelf_pixels(shelf, mine) != 0 && _kiran_shelf_model(own).file != 0 && vec_len(shelf.models) == 2,
+      "but not what the game has fetched itself");
+    assert(kiran_stage_tidy(world) == 0, "and there is no more to go");
+    var w, other = kiran_world_new(err);
+    assert(kiran_stage_tidy(_kiran_as<KiranWorld>(other)) == 0, "nor in a world that isn't shown");
+    kiran_world_free(_kiran_as<KiranWorld>(other));
+}
+# Shows a world some frames long. Returns what the last one told.
+fn frames(n): i64 {
+    var last = 0;
+    for (var i = 0; i < n; i += 1) { last = show(); }
+    return last;
+}
+# A shelf that is full, and things on it that nobody shows.
+fn test_room() {
+    test_group("room for what is needed");
+    level_files();
+    var right = new_world();
+    from_file(level_file("leaves.glb", 0), 0.0);
+    show();
+    var tree = shelf.model_bytes;
+    right = right & new_world();
+    var a = from_file(level_file("bones.glb", 0), 0.0);
+    right = right & (show() == 5);
+    var first = shelf.model_bytes;
+    shelf.models_most = tree + 100;                        # one of the two, and not both
+    right = right & (tree > first && first > 100);
+    kiran_get<KiranModel>(world, a).visible = false;
+    var b = from_file(level_file("leaves.glb", 0), 0.0);
+    assert(right == 1 && show() > 5 && vec_len(shelf.models) == 1 && vec_len(stage.figures) == 0,
+      "a tree takes the place of a figure that is out of sight, in the same frame");
+    kiran_get<KiranModel>(world, a).visible = true;
+    assert(show() > 5 && shelf.lacks == 2 && _kiran_shelf_model(vec_get(shelf.models, 1)).file == 0,
+      "and nothing goes that one sees");
+    kiran_get<KiranModel>(world, b).visible = false;
+    assert(frames(_KIRAN_STAGE_LOOKS + 1) == 5 && shelf.lacks == 0 && shelf.model_bytes == first,
+      "but when the tree is out of sight, the figure comes back by itself");
+    # Pictures of 128 bytes, and room for two.
+    right = new_world();
+    shelf.pictures_most = 300;
+    var p: i64[3];
+    for (var k = 0; k < 2; k += 1) {
+        p[k] = picture(level_file("red.png", k), 1.0, 0.0);
+        right = right & (show() == 5);
+        kiran_get<KiranPicture>(world, p[k]).visible = false;
+    }
+    p[2] = picture(level_file("red.png", 2), 1.0, 0.0);
+    assert(right == 1 && show() == 5 && shelf.picture_bytes == 256, "a third picture is seen");
+    assert(_kiran_shelf_find_picture(shelf, str_from(level_file("red.png", 0))) == 0
+      && _kiran_shelf_find_picture(shelf, str_from(level_file("red.png", 1))) == 2, "in the place of the oldest one");
+    kiran_get<KiranPicture>(world, p[0]).visible = true;
+    kiran_get<KiranPicture>(world, p[1]).visible = true;
+    assert(show() == 6 && shelf.lacks == 1 && shelf.picture_bytes == 256, "of three that are to be seen two are");
+    kiran_get<KiranPicture>(world, p[2]).visible = false;
+    assert(frames(_KIRAN_STAGE_LOOKS + 1) == 6 && shelf.lacks == 0 && shelf.picture_bytes == 256,
+      "and both others once it is out of sight");
+    # One that the game has fetched itself stays, whatever the others need.
+    right = new_world();
+    shelf.pictures_most = 200;
+    var t, mine = kiran_shelf_picture(shelf, str_from(level_file("red.png", 0)), err);
+    picture(level_file("red.png", 1), 1.0, 0.0);
+    assert(right == 1 && t == Ok && show() == 4 && kiran_shelf_pixels(shelf, mine) != 0, "the game's own stays");
+    # A model whose pictures had no room gets them.
+    right = new_world();
+    shelf.pictures_most = 140;
+    var c = picture(level_file("red.png", 0), 1.0, 0.0);
+    right = right & (show() == 5);
+    kiran_get<KiranPicture>(world, c).visible = false;
+    from_file(level_file("leaves.glb", 1), 0.0);
+    show();
+    assert(right == 1 && shelf.lacks == 0 && _kiran_shelf_find_picture(shelf, str_from(level_file("red.png", 0))) == 0,
+      "a model's pictures make room for themselves as well");
+    for (var k = 0; k < 3; k += 1) {
+        xunlink(level_file("bones.glb", k));
+        xunlink(level_file("leaves.glb", k));
+        xunlink(level_file("red.png", k));
+        xunlink(level_file("holes.png", k));
+    }
 }
 
 # An entity with a picture.
@@ -904,6 +1093,8 @@ fn main(): i64 {
     test_five();
     test_broken();
     test_full();
+    test_levels();
+    test_room();
     test_pictures();
     test_lines();
     test_own();

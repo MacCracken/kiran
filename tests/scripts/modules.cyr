@@ -192,10 +192,12 @@ fn frame(): i64 {
     if (t == Err) { return -1; }
     return n;
 }
-# Frames of 2 ms until so many scripts have had theirs, for ten seconds at the most. Returns how many.
+# Frames of 2 ms until so many scripts have had theirs, for a minute at the most. Returns how many. By the clock: on a
+# machine with much else to do, Wine takes more than half a second to begin one.
 fn frames(many): i64 {
     var n = 0;
-    for (var i = 0; i < 5000 && n < many; i += 1) {
+    var end = mono_now_ns() + 60000000000;
+    while (n < many && mono_now_ns() < end) {
         n = n + frame();
         if (n < many) { sleep_ms(2); }
     }
