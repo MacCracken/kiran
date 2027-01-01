@@ -1,7 +1,8 @@
 # kiran.cyr — what the command `kiran` does. It belongs to the program and is in no bundle: src/main.cyr hands over
 # the words of the command line and writes what comes of them.
 #
-#     kiran run levels/one.cyml      loads a scene, puts it into a world, and says what is there
+#     kiran run levels/one.cyml      plays a scene without a window, and says what came of it (programs/play.cyr)
+#     kiran show levels/one.cyml     says who is in a scene, and where
 #     kiran check levels/one.cyml    looks for mistakes in a scene
 #
 # Whoever calls it gets 0, or 1 when a scene can't be loaded or has mistakes, and 2 when the command line is wrong.
@@ -12,7 +13,9 @@ fn _kiran_program_version(): cstring { return "2.0.3"; }
 
 # Says how the command is used.
 fn _kiran_program_usage(w: *KiranWriter): i64 {
-    _kiran_put(w, "usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there\n");
+    _kiran_put(w, "usage: kiran run SCENE      plays a scene without a window, and says what came of it\n");
+    _kiran_put(w, "           --seconds N      for so long, and not for 10 s\n");
+    _kiran_put(w, "       kiran show SCENE     says who is in a scene, and where\n");
     _kiran_put(w, "       kiran check SCENE    looks for mistakes in a scene\n");
     _kiran_put(w, "       kiran --help         says this\n");
     _kiran_put(w, "       kiran --version      says which kiran this is\n");
@@ -202,14 +205,20 @@ fn _kiran_program_look(s: *KiranSceneDef, out: *KiranWriter, told: *KiranWriter,
     return Ok(0);
 }
 
-# Runs or checks the scene in this file.
-fn _kiran_program_scene(path: cstring, check, out: *KiranWriter, told: *KiranWriter): i64 {
+# What is done with a scene.
+enum _KiranProgramDoes { _KIRAN_PROGRAM_SHOWS = 0; _KIRAN_PROGRAM_CHECKS = 1; _KIRAN_PROGRAM_PLAYS = 2; }
+
+# Shows, checks or plays the scene in this file, the last for so many steps.
+fn _kiran_program_scene(path: cstring, does, steps, out: *KiranWriter, told: *KiranWriter): i64 {
     var err: KiranError;
     var t, s = kiran_scene_load_file(path, &err);
     if (t == Err) { return _kiran_program_fails(told, kiran_error_text(&err), 0, 1); }
     var n = 0;
-    if (check == 1) { t, n = _kiran_program_look(_kiran_scene_def(s), out, told, &err); }
-    else { t, n = _kiran_program_spawn(_kiran_scene_def(s), out, told, &err); }
+    match does {
+        _KIRAN_PROGRAM_CHECKS => { t, n = _kiran_program_look(_kiran_scene_def(s), out, told, &err); }
+        _KIRAN_PROGRAM_PLAYS => { t, n = _kiran_program_play(_kiran_scene_def(s), steps, out, told, &err); }
+        _ => { t, n = _kiran_program_spawn(_kiran_scene_def(s), out, told, &err); }
+    }
     kiran_scene_free(_kiran_scene_def(s));
     if (t == Err) { return _kiran_program_fails(told, kiran_error_text(&err), 0, 1); }
     return n > 0;
@@ -222,11 +231,13 @@ fn _kiran_program(count, words, out: *KiranWriter, told: *KiranWriter): i64 {
     if (f == 0) { return _kiran_program_fails(told, "out of memory", 0, 1); }
     var help = flags_add_bool(f, 104, "help", 0, 0);
     var version = flags_add_bool(f, 86, "version", 0, 0);
+    var long = flags_add_str(f, 115, "seconds", 0, 0);
     if (flags_parse(f, count, words) != 0) {
         var code = flags_error(f);
         if (code == FLAG_ERR_NOMEM) { return _kiran_program_fails(told, "out of memory", 0, 1); }
         var what = "there is no such option: ";
         if (code == FLAG_ERR_UNEXPECTED_VALUE) { what = "this option takes no value: "; }
+        if (code == FLAG_ERR_MISSING_VALUE) { what = "this option needs a value: "; }
         _kiran_program_fails(told, what, flags_error_arg(f), 2);
         _kiran_program_usage(told);
         return 2;
@@ -244,8 +255,11 @@ fn _kiran_program(count, words, out: *KiranWriter, told: *KiranWriter): i64 {
         _kiran_put(out, "\n");
         return 0;
     }
-    var check = streq(command, "check");
-    if (check == 0 && streq(command, "run") == 0) {
+    var does = -1;
+    if (streq(command, "show") == 1) { does = _KIRAN_PROGRAM_SHOWS; }
+    if (streq(command, "check") == 1) { does = _KIRAN_PROGRAM_CHECKS; }
+    if (streq(command, "run") == 1) { does = _KIRAN_PROGRAM_PLAYS; }
+    if (does == -1) {
         if (many > 0) { _kiran_program_fails(told, "there is no such command: ", command, 2); }
         _kiran_program_usage(told);
         return 2;
@@ -254,5 +268,9 @@ fn _kiran_program(count, words, out: *KiranWriter, told: *KiranWriter): i64 {
         _kiran_program_usage(told);
         return 2;
     }
-    return _kiran_program_scene(flags_positional(f, 1), check, out, told);
+    var steps = _kiran_played_long(flags_get_str(f, long));
+    if (steps == -1) {
+        return _kiran_program_fails(told, "this is no time to play for, in seconds: ", flags_get_str(f, long), 2);
+    }
+    return _kiran_program_scene(flags_positional(f, 1), does, steps, out, told);
 }

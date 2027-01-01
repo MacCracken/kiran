@@ -19,7 +19,8 @@ kiran_sound_triggers(world, &err)?;
 ```
 
 ```cyrius
-# Lets kiran_sound_triggers know of collisions from now on. It takes them from the KiranEvents; whoever wants them as
-# well finds them with kiran_drained afterwards. `Err` without memory.
+# Lets kiran_sound_triggers know of collisions from now on. In kiran's loop it reads them, and whoever wants them as
+# well does the same. Without the loop it takes them from the KiranEvents, and others find them with kiran_drained
+# afterwards. `Err` without memory.
 fn kiran_audio_hear_bodies(w: *KiranWorld, err: *KiranError): Result
 ```

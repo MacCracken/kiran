@@ -149,19 +149,36 @@ struct KiranRayHit { entity; point: ImVec3; normal: ImVec3; distance: f64; }
 # The body of an entity. `synced` is its motion as it was last exchanged with its components, and `has` a sum of
 # _KIRAN_MOTION_PLACE and _KIRAN_MOTION_SPEED for those that hold it: not one that was added since. `changed` has a bit
 # for each number that the game has written since. `gone` is 1 when its entity is, and while it is being taken away.
-struct KiranPhysicsBody { entity; body; collider; synced: f64[_KIRAN_MOTION]; has; changed; kinematic; gone; }
+#
+# The rest is for its picture (bodies_shown.cyr). `free` is 1 when it is dynamic. `round` and `below` are for going
+# through all of them from the top down.
+struct KiranPhysicsBody {
+    entity; body; collider; synced: f64[_KIRAN_MOTION]; has; changed; kinematic; gone; free; round;
+    below: *KiranPhysicsBody;
+}
 
 # Whose a body or a collider of impetus is. `marked` is the round of the KiranPhysics while those that touch it are
 # looked for.
 struct KiranPhysicsOwner { handle; entity; marked; }
 
+# A body and its picture, for bodies_shown.cyr: where it was before the last step, and where its KiranBodyPlace has it
+# since kiran looked there last. `moves` is 1 when the two differ. `home` is the KiranTransform that says the same as
+# `now`, and `picture` the one that kiran has written last, which is another one when it is `between` the two places.
+# `up` is how the one on whom it `hangs` is seen from the world in that, the matrix of a KiranBodySpot.
+struct KiranBodyShown {
+    entity; moves; between; hangs; before: KiranBodyPlace; now: KiranBodyPlace;
+    home: KiranTransform; picture: KiranTransform; up: f64[36];
+}
+
 # Bodies and who has them, a resource of the world. `world` is impetus's, see kiran_physics_world. `bodies` has the
 # KiranPhysicsBody by the entities' numbers, and `by_body` and `by_collider` whose each is by impetus's. `ended` is a
 # vec of 2 · n entities, whose touching ended because one was taken away: the next step tells of them. `round` goes up
 # each time that those are looked for who touch somebody. `along` is a vec of 2 · n functions, for before and after each
-# step.
+# step. `shown` has the KiranBodyShown by the entities' numbers, once a scene has given them their bodies or somebody
+# asks for pictures, and `drawing` is the round in which they are gone through.
 struct KiranPhysics {
     world: ImPhysicsWorld; bodies: KiranStore; by_body: KiranStore; by_collider: KiranStore; ended; round; along;
+    shown: KiranStore; drawing;
 }
 
 # impetus's world, for all that kiran has no call for: joints, emitters, fields of force. Bodies that are added there
@@ -293,4 +310,61 @@ from the whole way up (body_spot.cyr): a crate on a table that is twice as large
 # Gives a world its KiranPhysics, by impetus's settings or by its defaults for 0, and lets the bodies of scenes come
 # and go with their entities, and be saved with them. It takes the place of an earlier one. `Ok` with its address.
 fn kiran_physics_start(w: *KiranWorld, config: *ImWorldConfig, err: *KiranError): Result
+```
+
+## bodies_shown
+
+A body and its picture in one place: the KiranBodyPlace that impetus moves, and the KiranTransform
+that is drawn, heard and hung on.
+
+```cyrius
+while (kiran_clock_consume(clock) == 1) {
+    ...                                              # the game's own, which may move either of the two
+    kiran_bodies_step(world, &err)?;
+}
+kiran_bodies_show(world, kiran_clock_part(clock), &err)?;
+```
+
+This is about entities that have both, and a body. Where a step has brought a body, its KiranTransform says as well,
+seen from the entity that it hangs on. And when the game moves that, the body goes there:
+
+  - Whoever has written the KiranTransform of an entity has moved its body, number by number where it hangs on nobody.
+```cyrius
+What the game has written into its KiranBodyPlace counts before that.
+What is dynamic goes its own way, and only is seen from elsewhere then. So does a kinematic one in each step in
+which it has a speed.
+```
+
+In the steps a KiranTransform always says where the body is. Between two of them, when the next one isn't due yet,
+kiran_bodies_show puts what a step has moved a part of the way from where it was before to where it is now, so that it
+moves smoothly, however many pictures there are in a second. What the game has moved is there at once. Nothing of this
+changes what the steps do: how many pictures there are makes no difference to a game.
+
+A game that only calls kiran_physics_step keeps the two in step by itself, as it likes.
+
+```cyrius
+# Brings every body and its entity in step, see above: bodies go where the game has moved their entities, and each
+# KiranTransform says where the body is, also when kiran_bodies_show had it between two steps. kiran_bodies_step does
+# this by itself. It is for a game that looks at a KiranTransform before that, in a frame in which a step is due, or
+# that has moved something and asks for its body.
+#
+# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory, and then it is only done for some.
+fn kiran_bodies_settle(w: *KiranWorld, err: *KiranError): Result
+
+# A step of the physics, kiran_physics_step, with the bodies and their entities in step before it and after. `Ok` and
+# `Err` are as there.
+fn kiran_bodies_step(w: *KiranWorld, err: *KiranError): Result
+
+# Lets every KiranTransform say where its body is to be seen: `part` of the way from where it was before the last step
+# to where it is now, from 0 to 1, see kiran_clock_part. Before that it does what kiran_bodies_settle does. Once in each
+# frame, after its steps, and before whatever draws.
+#
+# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory, and then it is only done for some.
+fn kiran_bodies_show(w: *KiranWorld, part: f64, err: *KiranError): Result
+
+# Lets the loop of the world's game (game.cyr) move its bodies, and keep them and their entities in one place: as the
+# system `bodies` in KIRAN_STAGE_PHYSICS, so that others can come before it or after it. A step of the loop is to be as
+# long as one of the physics, 1/60 s for both unless somebody says something else. `Ok`, or `Err` without a loop or
+# without memory.
+fn kiran_bodies_play(w: *KiranWorld, err: *KiranError): Result
 ```

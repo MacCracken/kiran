@@ -1,0 +1,198 @@
+# play.cyr — what `kiran run` does: it plays a level without a window for as long as one says, and tells what came of
+# it. Its bodies fall and collide, in three dimensions; nothing else of a level happens here, and that is said. The
+# same level gives the same lines on every machine.
+
+# Where somebody was in the beginning. The program gives it to everybody who has a place.
+struct KiranPlayedFrom { position: HVec3f; }
+# It is a component.
+impl KiranComponent for KiranPlayedFrom { fn component_name(self): cstring { return "KiranPlayedFrom"; } }
+
+# Who listens while a level is played: what of the collisions is read, where it is told, and how many were.
+struct KiranPlayed { out: *KiranWriter; met; reader: KiranReader; }
+# It is a resource of the world.
+impl KiranComponent for KiranPlayed { fn component_name(self): cstring { return "KiranPlayed"; } }
+
+# How many meetings are told one by one. The others are counted.
+const _KIRAN_PLAYED_MOST = 40;
+# For how many seconds a level is played when nobody says so, and how many there can be.
+const _KIRAN_PLAYED_SECONDS = 10;
+const _KIRAN_PLAYED_LIMIT = 86400.0;
+
+# Adds who an entity is: `[1v0] Ball`.
+fn _kiran_put_entity(w: *KiranWorld, entity, out: *KiranWriter): i64 {
+    var id: u8[48];
+    var t: KiranText;
+    _kiran_text_begin(&t, &id, 48);
+    _kiran_text_entity(&t, entity);
+    _kiran_put(out, "[");
+    _kiran_put(out, &id);
+    _kiran_put(out, "] ");
+    var name: *KiranName = kiran_get<KiranName>(w, entity);
+    if (name == 0) { return _kiran_put(out, "(unnamed)"); }
+    return _kiran_put_plain(out, name.text);
+}
+# Adds a place: `(0, 1.5, 0)`.
+fn _kiran_put_position(out: *KiranWriter, x: f32, y: f32, z: f32): i64 {
+    _kiran_put(out, "(");
+    _kiran_put_shown(out, x);
+    _kiran_put(out, ", ");
+    _kiran_put_shown(out, y);
+    _kiran_put(out, ", ");
+    _kiran_put_shown(out, z);
+    return _kiran_put(out, ")");
+}
+# Adds a time of so many steps, in hundredths of a second: `1.27 s`.
+fn _kiran_put_steps(out: *KiranWriter, steps): i64 {
+    var hundredths = (steps * 10 + 3) / 6;
+    _kiran_put_whole(out, hundredths / 100);
+    _kiran_put(out, ".");
+    _kiran_put_whole(out, hundredths / 10 % 10);
+    _kiran_put_whole(out, hundredths % 10);
+    return _kiran_put(out, " s");
+}
+
+# Tells of each two that meet, as a system.
+fn _kiran_played_meet(w: *KiranWorld, err: *KiranError): i64 {
+    var p: *KiranPlayed = kiran_resource_mut<KiranPlayed>(w);
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var at = p;
+    var reader: *KiranReader = _kiran_as<KiranReader>(at + offsetof(KiranPlayed, reader));
+    var many = kiran_read<KiranCollision>(events, reader);
+    for (var i = 0; i < many; i += 1) {
+        var c: *KiranCollision = kiran_read_at<KiranCollision>(events, reader, i);
+        if (c.kind != KIRAN_COLLISION_STARTED) { continue; }
+        p.met = p.met + 1;
+        if (p.met > _KIRAN_PLAYED_MOST) { continue; }
+        _kiran_put(p.out, "  after ");
+        _kiran_put_steps(p.out, kiran_world_tick(w));
+        _kiran_put(p.out, ": ");
+        _kiran_put_entity(w, c.a, p.out);
+        _kiran_put(p.out, " meets ");
+        _kiran_put_entity(w, c.b, p.out);
+        _kiran_put(p.out, "\n");
+    }
+    return 0;
+}
+
+# Says which words of a level nobody plays here.
+fn _kiran_played_passed(s: *KiranSceneDef, w: *KiranWorld, told: *KiranWriter): i64 {
+    var many = 0;
+    for (var part = 0; part < _KIRAN_SCENE_PARTS; part += 1) {
+        if (part == KIRAN_SCENE_PHYSICS) { continue; }
+        var n = 0;
+        var q: KiranQuery;
+        kiran_query<KiranSceneOrigin>(w, &q);
+        while (kiran_query_next(&q) == 1) {
+            var o: *KiranSceneOrigin = kiran_query_get<KiranSceneOrigin>(&q);
+            if (part == KIRAN_SCENE_SOUND) { n = n + (o.sound != 0); } else {
+                n = n + (o.words[part - _KIRAN_SCENE_WORD] != 0);
+            }
+        }
+        if (n == 0) { continue; }
+        if (many == 0) { _kiran_put(told, "kiran: only bodies move here, and nothing happens with: "); }
+        else { _kiran_put(told, ", "); }
+        many = many + 1;
+        if (part == KIRAN_SCENE_SOUND) { _kiran_put(told, "sound"); } else { _kiran_put(told, _kiran_word_name(part)); }
+        _kiran_put(told, " (");
+        _kiran_put_whole(told, n);
+        _kiran_put(told, ")");
+    }
+    if (many > 0) { _kiran_put(told, "\n"); }
+    return many;
+}
+
+# A world with a loop, bodies and somebody who listens.
+fn _kiran_played_begin(w: *KiranWorld, out: *KiranWriter, err: *KiranError): Result {
+    kiran_game_start(w, err)?;
+    kiran_physics_start(w, 0, err)?;
+    kiran_bodies_play(w, err)?;
+    var p: KiranPlayed;
+    memset(&p, 0, sizeof(KiranPlayed));
+    p.out = out;
+    kiran_set_resource(w, &p, err)?;
+    return kiran_scheduler_add_fn(kiran_game_systems(w), "meet", KIRAN_STAGE_GAME_LOGIC, &_kiran_played_meet, err);
+}
+# Keeps where everybody is.
+fn _kiran_played_mark(w: *KiranWorld, err: *KiranError): Result {
+    var q: KiranQuery;
+    kiran_query<KiranTransform>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var t: *KiranTransform = kiran_query_get<KiranTransform>(&q);
+        var from = KiranPlayedFrom { t.position };
+        kiran_set(w, q.entity, &from, err)?;
+    }
+    return Ok(0);
+}
+# Says where those are by now who are somewhere else than then. Returns how many.
+fn _kiran_played_moved(w: *KiranWorld, out: *KiranWriter): i64 {
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranTransform>(w, &q);
+    kiran_query_with<KiranPlayedFrom>(&q);
+    while (kiran_query_next(&q) == 1) {
+        var t: *KiranTransform = kiran_query_get<KiranTransform>(&q);
+        var from: *KiranPlayedFrom = kiran_query_get<KiranPlayedFrom>(&q);
+        if (memeq(t, from, sizeof(KiranPlayedFrom)) == 1) { continue; }
+        many = many + 1;
+        _kiran_put(out, "  ");
+        _kiran_put_entity(w, q.entity, out);
+        _kiran_put(out, " @ ");
+        _kiran_put_position(out, from.position.x, from.position.y, from.position.z);
+        _kiran_put(out, " -> ");
+        _kiran_put_position(out, t.position.x, t.position.y, t.position.z);
+        _kiran_put(out, "\n");
+    }
+    return many;
+}
+
+# Plays a scene for so many steps in a world of its own: `Ok(0)`, or `Err`.
+fn _kiran_played_steps(w: *KiranWorld, s: *KiranSceneDef, steps, out: *KiranWriter, told: *KiranWriter,
+  err: *KiranError): Result {
+    _kiran_played_begin(w, out, err)?;
+    kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err)?;
+    _kiran_played_mark(w, err)?;
+    _kiran_played_passed(s, w, told);
+    _kiran_put(out, "Scene: ");
+    _kiran_put_plain(out, s.name);
+    _kiran_put(out, "\nPlayed ");
+    _kiran_put_steps(out, steps);
+    _kiran_put(out, ", ");
+    _kiran_put_count(out, steps, " step:\n", " steps:\n");
+    kiran_game_play(w, steps, err)?;
+    var p: *KiranPlayed = kiran_resource<KiranPlayed>(w);
+    if (p.met > _KIRAN_PLAYED_MOST) {
+        _kiran_put(out, "  and ");
+        _kiran_put_count(out, p.met - _KIRAN_PLAYED_MOST, " more meeting\n", " more meetings\n");
+    }
+    if (_kiran_played_moved(w, out) == 0) { _kiran_put(out, "  nobody is anywhere else than before\n"); }
+    _kiran_put(out, "World: ");
+    _kiran_put_count(out, kiran_entity_count(w), " live entity\n", " live entities\n");
+    return Ok(0);
+}
+# The same with a new world. The mistakes in the scene are told as well, and passed over.
+fn _kiran_program_play(s: *KiranSceneDef, steps, out: *KiranWriter, told: *KiranWriter, err: *KiranError): Result {
+    _kiran_program_problems(s, told, err)?;
+    var w: *KiranWorld = _kiran_world(kiran_world_new(err)?);
+    var t, v = _kiran_played_steps(w, s, steps, out, told, err);
+    kiran_world_free(w);
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# How many steps these seconds are, as somebody has written them, or -1 when that is no time.
+#must_use
+fn _kiran_played_long(seconds: cstring): i64 {
+    if (seconds == 0) { return 60 * _KIRAN_PLAYED_SECONDS; }
+    var n = strlen(seconds);
+    var digits = 0;
+    var points = 0;
+    for (var i = 0; i < n; i += 1) {
+        var c = load8(seconds + i);
+        digits = digits + (c >= 48 && c <= 57);
+        points = points + (c == 46);
+    }
+    if (digits == 0 || points > 1 || digits + points != n) { return -1; }
+    var x: f64 = _kiran_f64_of(bayan_f64_parse(seconds, n));
+    if (f64_is_finite(x) == 0 || (x <= _KIRAN_PLAYED_LIMIT) == 0) { return -1; }
+    return f64_to(f64_round(x * 60.0));
+}

@@ -551,6 +551,33 @@ fn test_memory() {
     assert(right == 1 && refused > 3 && ends[0] == ends[1] && ends[0] != 0.9, "nor does one go by half");
 }
 
+# What the game writes back after a step that had no memory.
+fn test_memory_again() {
+    test_group("a step that fails, and the next one");
+    var right = 1;
+    var failed = 0;
+    for (var n = 0; n < 12; n += 1) {
+        anew(0);
+        var wall = ball(IM_BODY_STATIC, 1.0, 0.0);
+        ball(IM_BODY_DYNAMIC, 4.0, 0.5);
+        ball(IM_BODY_DYNAMIC, 4.3, 0.0);
+        steps(1);
+        var p: *KiranBodyPlace = place(wall);
+        p.position[0] = 4.0;
+        fl_fail_after(n);
+        var t, v = kiran_physics_step(world, err);
+        fl_fail_after(-1);
+        if (t == Ok) { continue; }
+        failed = failed + 1;
+        p.position[0] = 1.0;                               # where it was before
+        steps(1);
+        var s: ImBodyState;
+        state(wall, &s);
+        if (p.position[0] != 1.0 || s.position.x != 1.0) { right = 0; }
+    }
+    assert(right == 1 && failed > 0, "a body that is put back is back");
+}
+
 # What goes along with a step: each call notes itself, one digit behind the other.
 var called = 0;
 var fails = 0;
@@ -634,4 +661,5 @@ fn test_steps() {
     test_events();
     test_along();
     test_memory();
+    test_memory_again();
 }

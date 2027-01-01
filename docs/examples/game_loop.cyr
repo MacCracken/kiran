@@ -1,4 +1,4 @@
-# game_loop.cyr — the smallest game loop: systems that run in stages, keys, and how long a frame takes.
+# game_loop.cyr — the smallest game with a loop: a system that runs in each step, a key, and how long a frame takes.
 #
 #     scripts/example.sh game_loop
 
@@ -6,16 +6,10 @@ include "lib/hisab.cyr"
 include "lib/kiran.cyr"
 include "say.cyr"
 
-const STEP = 0.016666666666666666;                         # a 60th of a second
 const SPEED = 5.0;                                         # metres a second
 
 var player = 0;
 
-# A frame begins: time goes on.
-fn clock_tick(w: *KiranWorld, err: *KiranError): i64 {
-    kiran_clock_tick(kiran_resource_mut<KiranClock>(w), STEP);
-    return 0;
-}
 # The player walks while a key is held.
 fn move_player(w: *KiranWorld, err: *KiranError): i64 {
     var input: *KiranInput = kiran_resource<KiranInput>(w);
@@ -23,12 +17,7 @@ fn move_player(w: *KiranWorld, err: *KiranError): i64 {
     if (kiran_is_key_pressed(input, KIRAN_KEY_D) == 1) { way = 1.0; }
     if (kiran_is_key_pressed(input, KIRAN_KEY_A) == 1) { way = -1.0; }
     var at: *KiranTransform = kiran_get<KiranTransform>(w, player);
-    at.position.x = f32_from(f32_to(at.position.x) + way * SPEED * STEP);
-    return 0;
-}
-# A frame ends: what was pressed in it is old news.
-fn input_clear(w: *KiranWorld, err: *KiranError): i64 {
-    kiran_input_clear_frame(kiran_resource_mut<KiranInput>(w));
+    at.position.x = f32_from(f32_to(at.position.x) + way * SPEED * kiran_resource<KiranClock>(w).timestep);
     return 0;
 }
 
@@ -39,15 +28,9 @@ fn main(): i64 {
     var t, w = kiran_world_new(&err);
     must(t, &err);
     var v = 0;
-    var clock: KiranClock;
-    var input: KiranInput;
     var profiler: KiranProfiler;
-    kiran_clock_init(&clock);
-    kiran_input_init(&input);
     if (kiran_profiler_init(&profiler) == 0) { return 1; }
-    t, v = kiran_set_resource(w, &clock, &err);
-    must(t, &err);
-    t, v = kiran_set_resource(w, &input, &err);
+    t, v = kiran_game_start(w, &err);
     must(t, &err);
 
     t, player = kiran_spawn(w, &err);
@@ -57,27 +40,21 @@ fn main(): i64 {
     t, v = kiran_set(w, player, &at, &err);
     must(t, &err);
 
-    var systems: KiranScheduler;
-    if (kiran_scheduler_init(&systems) == 0) { return 1; }
-    t, v = kiran_scheduler_add_fn(&systems, "clock_tick", KIRAN_STAGE_INPUT, &clock_tick, &err);
-    must(t, &err);
-    t, v = kiran_scheduler_add_fn(&systems, "move_player", KIRAN_STAGE_GAME_LOGIC, &move_player, &err);
-    must(t, &err);
-    t, v = kiran_scheduler_add_fn(&systems, "input_clear", KIRAN_STAGE_RENDER, &input_clear, &err);
+    t, v = kiran_scheduler_add_fn(kiran_game_systems(w), "move_player", KIRAN_STAGE_GAME_LOGIC, &move_player, &err);
     must(t, &err);
 
     say("Simulating 10 frames...\n");
     for (var frame = 0; frame < 10; frame += 1) {
         if (frame == 3) {
-            t, v = kiran_input_process(kiran_resource_mut<KiranInput>(w), KiranKeyPressed(KIRAN_KEY_D), &err);
+            t, v = kiran_game_input(w, KiranKeyPressed(KIRAN_KEY_D), &err);
             must(t, &err);
         }
         if (frame == 8) {
-            t, v = kiran_input_process(kiran_resource_mut<KiranInput>(w), KiranKeyReleased(KIRAN_KEY_D), &err);
+            t, v = kiran_game_input(w, KiranKeyReleased(KIRAN_KEY_D), &err);
             must(t, &err);
         }
         kiran_profiler_begin(&profiler);
-        t, v = kiran_scheduler_run(&systems, w, &err);
+        t, v = kiran_game_play(w, 1, &err);                # with a window it is kiran_game_frame
         must(t, &err);
         kiran_profiler_end(&profiler);
     }
@@ -100,7 +77,6 @@ fn main(): i64 {
     say(", elapsed ");
     say_f(kiran_resource<KiranClock>(w).elapsed, 3);
     say("s\n");
-    kiran_scheduler_drop(&systems);
     kiran_profiler_drop(&profiler);
     kiran_world_free(w);
     return 0;

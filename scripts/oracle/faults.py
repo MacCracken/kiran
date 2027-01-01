@@ -13,6 +13,9 @@ WORK = os.path.join(COPY, "scripts", "oracle")
 FAULTS = [
     ("transform.matrix", "a sign in the turn of a quaternion", "refs.py", "2 * (x * y + w * z)", "2 * (x * y - w * z)"),
     ("physics.scene_body", "a body that is turned the other way", "refs.py", "turn = atan2(-ux * mirrored[1]", "turn = atan2(ux * mirrored[1]"),
+    ("physics.shown", "a picture in a mirror that turns as its body does", "refs.py", "way = mirrored[which] * (1 if plane > 0 else -1)", "way = mirrored[which]"),
+    ("physics3.shown", "a picture that is turned back on the wrong side", "refs.py", "q = after([-x, -y, -z, w], q)", "q = after(q, [-x, -y, -z, w])"),
+    ("clock.part", "a part that is behind by a step", "refs.py", "left -= whole(left / step) * step", "left -= (whole(left / step) - 1) * step"),
     ("camera.projection_matrix", "near in place of far in the depth", "refs.py", "r = far / (near - far)", "r = near / (near - far)"),
     ("acoustics.absorption", "the last digit of a constant of ISO 9613-1", "refs.py", 'D("4.6151")', 'D("4.6152")'),
     ("clock.steps", "a step that is due exactly now", "refs.py", "while left >= step:", "while left > step:"),

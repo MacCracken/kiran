@@ -50,5 +50,7 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [027](027-what-lives-and-what-decays.md) | Plants that grow, germs that multiply, stones that decay and legs that get tired | Accepted |
 | [028](028-planets-weather-and-chance.md) | Planets that go round, weather that is felt, and chance that draws | Accepted |
 | [029](029-a-level-that-changes-while-it-runs.md) | A level that changes while it runs: only what the file says differently | Accepted |
+| [030](030-a-body-and-its-entity-in-one-place.md) | A body and its entity in one place, and smooth pictures between two steps | Accepted |
+| [031](031-the-loop-of-a-game.md) | The loop of a game: steps and pictures, input that is handed over, events for several systems | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

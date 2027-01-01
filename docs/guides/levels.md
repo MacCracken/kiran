@@ -4,7 +4,8 @@ A level is a text file that says who is there from the beginning, where, and wha
 
 ```sh
 build/kiran check levels/yard.toml                         # finds mistakes: what is misspelled, missing, or can't be
-build/kiran run levels/yard.toml                           # puts it into a world, and says what is there
+build/kiran show levels/yard.toml                          # says who is in it, and where
+build/kiran run levels/yard.toml --seconds 5               # plays it without a window, and says what came of it
 ```
 
 ## The two forms

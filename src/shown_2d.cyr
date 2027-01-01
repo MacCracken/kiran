@@ -1,0 +1,234 @@
+# shown_2d.cyr — how the picture of a body is turned in two dimensions, for bodies_shown.cyr: a body turns around z
+# only, and its picture can be tipped as well, such as a figure that is turned around y to look the other way.
+
+# How many numbers a KiranBodyPlace has.
+const _KIRAN_PLACE_NUMBERS = 4;
+
+# Where a body is whose entity has this KiranTransform, seen from the one on whom it hangs, which is seen by `up`, or
+# hangs on nobody for 0.
+fn _kiran_shown_place(t: *KiranTransform, up: *KiranBodyWay, place: *KiranBodyPlace): i64 {
+    var s: KiranBodySpot;
+    var size: f64[3];
+    _kiran_body_spot_local(&s, t);
+    if (up != 0) { _kiran_body_spot_below(&s, _kiran_body_way_spot(up)); }
+    return _kiran_body_spot_flat(&s, place, &size);
+}
+
+# r = a · b - c · d. Where that is only noise it is 0. `a` and `d` can each be off by what comes to `am` and `dm`, and
+# `most` is set to what the result can be off by in the same way.
+fn _kiran_shown_cross(r: *KiranWide, a: *KiranWide, am: f64, b: *KiranWide, c: *KiranWide, d: *KiranWide,
+  dm: f64, most: *f64): i64 {
+    var one: KiranWide;
+    _kiran_wide_mul(&one, c, d);
+    _kiran_wide_mul(r, a, b);
+    _kiran_wide_sub(r, r, &one);
+    most[0] = am * f64_abs(b.h) + f64_abs(c.h) * dm;
+    if (f64_abs(r.h) <= most[0] * _KIRAN_BODY_NOISE) { _kiran_wide_set(r, 0.0); }
+    return 0;
+}
+
+# The upright axis of an entity that is turned like this, or the one to the right where the upright one points straight
+# out of the picture: two KiranWides in the picture, whatever its length, and then how far it points out of it. Returns
+# which one it is, 1 or 0.
+fn _kiran_shown_axis(x: f64, y: f64, z: f64, w: f64, axis): i64 {
+    var one: KiranWide;
+    _kiran_wide_pair(_kiran_wides_at(axis, 0), 2.0 * x, y, -2.0 * w, z);
+    _kiran_wide_pair(_kiran_wides_at(axis, 1), w, w, y, y);
+    _kiran_wide_pair(&one, x, x, z, z);
+    _kiran_wide_sub(_kiran_wides_at(axis, 1), _kiran_wides_at(axis, 1), &one);
+    _kiran_wide_pair(_kiran_wides_at(axis, 2), 2.0 * y, z, 2.0 * w, x);
+    if (_kiran_wides_at(axis, 0).h != 0.0 || _kiran_wides_at(axis, 1).h != 0.0) { return 1; }
+    _kiran_wide_pair(_kiran_wides_at(axis, 0), w, w, x, x);
+    _kiran_wide_pair(&one, y, y, z, z);
+    _kiran_wide_sub(_kiran_wides_at(axis, 0), _kiran_wides_at(axis, 0), &one);
+    _kiran_wide_pair(_kiran_wides_at(axis, 1), 2.0 * x, y, 2.0 * w, z);
+    _kiran_wide_pair(_kiran_wides_at(axis, 2), 2.0 * x, z, -2.0 * w, y);
+    return 0;
+}
+
+# _kiran_shown_turn in f64s, for one that is turned around z only. Returns 0 where they don't tell how to round.
+fn _kiran_shown_quick(t: *KiranTransform, a: *KiranBodyPlace, b: *KiranBodyPlace, part: f64, up: *KiranBodyWay): i64 {
+    var far: f64[1];
+    var angle: f64 = _kiran_shown_near(a.rotation, b.rotation, part, &far);
+    var s: f64 = 0.0;
+    var c: f64 = 0.0;
+    var so: f64 = far[0];
+    var co: f64 = far[0];
+    var plain = up == 0;
+    var g = 0;
+    var from: *KiranBodySpot = _kiran_body_way_spot(up);
+    if (up != 0) {
+        g = _kiran_spot_wides(from);
+        # Of something that isn't turned and as large each way the angle stays what it is.
+        plain = from.most[1] == 0.0 && from.most[3] == 0.0 && from.mirrored[1] > 0.0 && _kiran_wides_at(g, 0).h > 0.0
+        && memeq(_kiran_wides_at(g, 0), _kiran_wides_at(g, 4), sizeof(KiranWide)) == 1;
+    }
+    if (plain) { s, c = ganita_f64_sincos_cr(angle * 0.5); } else {
+        # See _kiran_shown_turn: where its upright axis points, seen from above and then from there, and half of the
+        # angle between that and upright. The sine and the cosine of no angle are off by more than the angle.
+        var gs, gc = ganita_f64_sincos_cr(angle);
+        var p: f64 = _kiran_wides_at(g, 0).h;
+        var q: f64 = _kiran_wides_at(g, 1).h;
+        var u: f64 = _kiran_wides_at(g, 3).h;
+        var v: f64 = _kiran_wides_at(g, 4).h;
+        var whole: f64 = p * v - u * q;
+        var room: f64 = _KIRAN_SPOT_ROOM * 2.0;
+        if (f64_abs(whole) <= (from.most[0] * from.most[4] + from.most[3] * from.most[1]) * 0.000001) { return 0; }
+        var way: f64 = from.mirrored[1];
+        if (whole < 0.0) { way = 0.0 - way; }
+        var dx: f64 = way * (0.0 - v * gs - u * gc);
+        var dy: f64 = way * (q * gs + p * gc);
+        var xo: f64 = from.most[4] * (f64_abs(gs) * room + far[0]) + from.most[3] * (f64_abs(gc) * room + far[0]);
+        var yo: f64 = from.most[1] * (f64_abs(gs) * room + far[0]) + from.most[0] * (f64_abs(gc) * room + far[0]);
+        var long: f64 = f64_sqrt(dx * dx + dy * dy);
+        if ((long > 0.0) == 0 || (xo + yo) * 1000000.0 > long) { return 0; }
+        # Both as parts of the length, of which each is off by less than twice its own.
+        var sine: f64 = (0.0 - dx) / long;
+        var cosine: f64 = dy / long;
+        so = (xo + f64_abs(sine) * (xo + yo)) / long * 2.0;
+        co = (yo + f64_abs(cosine) * (xo + yo)) / long * 2.0;
+        if (cosine < -0.5) { return 0; }                   # where the half of it is next to 0
+        c = f64_sqrt((1.0 + cosine) * 0.5);
+        s = sine / (2.0 * c);
+        so = so + co * f64_abs(s);                         # c is 0.5 or more
+    }
+    if (c < 0.0) {
+        s = 0.0 - s;
+        c = 0.0 - c;
+    }
+    var to: f32[2];
+    if (_kiran_sure_f32(&to, s, so) == 0) { return 0; }
+    if (_kiran_sure_f32(_kiran_shown_floats(&to) + 1, c, co) == 0) { return 0; }
+    t.rotation.z = to[0];
+    t.rotation.w = to[1];
+    return 1;
+}
+
+# Turns t, which hangs on the one that is seen by `up`, or on nobody for 0, as the body lies that `part` of the way from
+# the place a to b. It only turns around its parent's z: what tips it out of the picture stays. Each number is within
+# 1 ulp of the exact one. Returns 1, or 0 when no such turn does it, and then it stays as it is: what it hangs on is
+# seen from the side, or both are tipped.
+fn _kiran_shown_turn(t: *KiranTransform, a: *KiranBodyPlace, b: *KiranBodyPlace, part: f64,
+  up: *KiranBodyWay): i64 {
+    var x: f64 = f32_to(t.rotation.x);
+    var y: f64 = f32_to(t.rotation.y);
+    var z: f64 = f32_to(t.rotation.z);
+    var w: f64 = f32_to(t.rotation.w);
+    var flat = x == 0.0 && y == 0.0;
+    if (flat) {
+        if (_kiran_shown_quick(t, a, b, part, up) == 1) { return 1; }
+    }
+    # Which way its upright axis is to point as the world sees it, which is (-sin, cos); or the one to the right.
+    var n: f64[9];
+    var own = 1;
+    _kiran_wide_set(_kiran_wides_at(&n, 0), 0.0);
+    _kiran_wide_set(_kiran_wides_at(&n, 1), 1.0);
+    _kiran_wide_set(_kiran_wides_at(&n, 2), 0.0);
+    if (flat == 0) { own = _kiran_shown_axis(x, y, z, w, &n); }
+    var angle: KiranWide;
+    var none: KiranWide;
+    var goal: f64[6];
+    _kiran_wide_set(&none, 0.0);
+    _kiran_shown_between(&angle, a.rotation, b.rotation, part);
+    _kiran_wide_sincos_of(_kiran_wides_at(&goal, own ^ 1), _kiran_wides_at(&goal, own), &angle);
+    if (own == 1) { _kiran_wide_sub(_kiran_wides_at(&goal, 0), &none, _kiran_wides_at(&goal, 0)); }
+    var gm: f64[2];
+    gm[0] = f64_abs(_kiran_wides_at(&goal, 0).h);
+    gm[1] = f64_abs(_kiran_wides_at(&goal, 1).h);
+    if (up != 0) {
+        var s: *KiranBodySpot = _kiran_body_way_spot(up);
+        var g = _kiran_spot_wides(s);
+        var aside = _kiran_body_spot_number(s, 6) != 0.0 || _kiran_body_spot_number(s, 7) != 0.0;
+        if (aside && _kiran_wides_at(&n, 2).h != 0.0) { return 0; }
+        # Back through the picture's part of the matrix above, whatever the length.
+        var whole: KiranWide;
+        var m: f64[1];
+        _kiran_shown_cross(&whole, _kiran_wides_at(g, 0), s.most[0], _kiran_wides_at(g, 4), _kiran_wides_at(g, 3),
+          _kiran_wides_at(g, 1), s.most[1], &m);
+        if (f64_abs(whole.h) <= (s.most[0] * s.most[4] + s.most[3] * s.most[1]) * _KIRAN_BODY_NOISE) { return 0; }
+        var from: f64[6];
+        var am: f64[2];
+        _kiran_shown_cross(_kiran_wides_at(&from, 0), _kiran_wides_at(g, 4), s.most[4], _kiran_wides_at(&goal, 0),
+          _kiran_wides_at(&goal, 1), _kiran_wides_at(g, 3), s.most[3], &am);
+        _kiran_shown_cross(_kiran_wides_at(&from, 1), _kiran_wides_at(g, 0), s.most[0], _kiran_wides_at(&goal, 1),
+          _kiran_wides_at(&goal, 0), _kiran_wides_at(g, 1), s.most[1], _kiran_f64s(&am) + 1);
+        var way: f64 = s.mirrored[own];
+        if (whole.h < 0.0) { way = 0.0 - way; }
+        for (var k = 0; k < 2; k += 1) {
+            *_kiran_wides_at(&goal, k) = *_kiran_wides_at(&from, k);
+            if (way < 0.0) { _kiran_wide_sub(_kiran_wides_at(&goal, k), &none, _kiran_wides_at(&from, k)); }
+            gm[k] = am[k];
+        }
+    }
+    # The cosine and the sine of how far that is from where its own axis points, whatever the length, and of half of it.
+    var cos: KiranWide;
+    var sin: KiranWide;
+    var one: KiranWide;
+    var m: f64[1];
+    _kiran_wide_sub(&one, &none, _kiran_wides_at(&n, 1));
+    _kiran_shown_cross(&cos, _kiran_wides_at(&goal, 0), gm[0], _kiran_wides_at(&n, 0), &one,
+      _kiran_wides_at(&goal, 1), gm[1], &m);
+    _kiran_shown_cross(&sin, _kiran_wides_at(&goal, 1), gm[1], _kiran_wides_at(&n, 0), _kiran_wides_at(&n, 1),
+      _kiran_wides_at(&goal, 0), gm[0], &m);
+    var length: KiranWide;
+    _kiran_wide_mul(&length, &cos, &cos);
+    _kiran_wide_mul(&one, &sin, &sin);
+    _kiran_wide_add(&length, &length, &one);
+    _kiran_wide_sqrt(&length, &length);
+    if (length.h == 0.0 || f64_is_finite(length.h) == 0) { return 0; }
+    if (cos.h >= 0.0) { _kiran_wide_add(&cos, &length, &cos); } else {
+        # Their ratio is the same, and nothing cancels out.
+        _kiran_wide_sub(&one, &length, &cos);
+        cos = sin;
+        sin = one;
+        if (cos.h < 0.0) {
+            _kiran_wide_sub(&cos, &none, &cos);
+            _kiran_wide_sub(&sin, &none, &sin);
+        }
+    }
+    if (flat) {
+        x = 0.0;
+        y = 0.0;
+        z = 0.0;
+        w = 1.0;
+    }
+    return _kiran_shown_round(t, &sin, &cos, x, y, z, w);
+}
+
+# Makes the turn of t the one around z by (0, 0, sin, cos) after (x, y, z, w), of length 1.
+fn _kiran_shown_round(t: *KiranTransform, sin: *KiranWide, cos: *KiranWide, x: f64, y: f64, z: f64, w: f64): i64 {
+    var q: f64[4];
+    var with: f64[4];
+    q[0] = x;
+    q[1] = y;
+    q[2] = z;
+    q[3] = w;
+    with[0] = 0.0 - y;
+    with[1] = x;
+    with[2] = w;
+    with[3] = 0.0 - z;
+    var out: f64[12];
+    var sum: KiranWide;
+    var one: KiranWide;
+    _kiran_wide_set(&sum, 0.0);
+    for (var k = 0; k < 4; k += 1) {
+        var at: *KiranWide = _kiran_wides_at(&out, k);
+        _kiran_wide_set(&one, q[k]);
+        _kiran_wide_mul(at, cos, &one);
+        var most: f64 = f64_abs(at.h);
+        _kiran_wide_set(&one, with[k]);
+        _kiran_wide_mul(&one, sin, &one);
+        most = most + f64_abs(one.h);
+        _kiran_wide_add(at, at, &one);
+        if (f64_abs(at.h) <= most * _KIRAN_BODY_NOISE) { _kiran_wide_set(at, 0.0); }
+        _kiran_wide_mul(&one, at, at);
+        _kiran_wide_add(&sum, &sum, &one);
+    }
+    _kiran_wide_sqrt(&sum, &sum);
+    var to: *f32 = _kiran_shown_floats(t);
+    for (var k = 0; k < 4; k += 1) {
+        _kiran_wide_div(&one, _kiran_wides_at(&out, k), &sum);
+        to[3 + k] = _kiran_wide_plain(&one);
+    }
+    return 1;
+}

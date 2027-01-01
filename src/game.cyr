@@ -1,0 +1,379 @@
+# game.cyr — the loop of a game: what happens in a frame, in which order, with a window or without one.
+#
+#     kiran_game_start(world, &err)?;
+#     kiran_scheduler_add_fn(kiran_game_systems(world), "jump", KIRAN_STAGE_INPUT, &jump, &err)?;
+#     ...
+#     while (kiran_game_frame(world, seconds, &err)? == 1) { ... }   # with what the last one took, and then it is drawn
+#
+#     kiran_game_play(world, 600, &err)?;                            # or so many steps, as fast as they go
+#
+# A frame is as long as it takes to draw a picture. The world goes on in steps, which are always alike, 60 in a second
+# (clock.cyr): none in one frame, and two in the next. So a game goes the same way on a fast machine and on a slow one,
+# and without any picture, as long as it is given the same input in the same steps. In each step the systems run of
+#
+#     KIRAN_STAGE_INPUT, KIRAN_STAGE_PHYSICS and KIRAN_STAGE_GAME_LOGIC
+#
+# and then what waits in the world's KiranCommands is done. What moves there moves by clock.timestep, and the time there
+# is kiran_world_tick, in steps: the clock's other times are those of the frames. After the steps of a frame, also when
+# there was none, those of KIRAN_STAGE_RENDER run once: what there is to see and to hear. They know how far the next
+# step is due, by kiran_clock_part. At the end every entity gets its matrix (kiran_propagate_transforms), and the game
+# draws.
+#
+# The loop is a resource of the world, so that systems reach it: they can pause the game or end it. Whoever runs a game
+# in a window of their own, as an editor does, calls kiran_game_frame as well, hands over what happens in the window
+# (kiran_game_input), and can pause, go on step by step, and stop.
+
+# The loop. `parts` is a vec of 2 · n functions, see kiran_game_along. `paused` and `over` are 1 when it is. `asked` is
+# how many steps are still to be done in the pause. `playing` is 1 in a frame. There are two states of what the player
+# does, as a step and a picture each have what is new to them: one is the world's KiranInput, `here` says which, and the
+# other one waits in `input`.
+struct KiranGame { systems: KiranScheduler; parts; paused; over; asked; playing; here; input: KiranInput; }
+
+# An address as a loop.
+#inline
+fn _kiran_game(p): *KiranGame { return p; }
+# The systems of it.
+#inline
+fn _kiran_game_scheduler(g: *KiranGame): *KiranScheduler { return g; }
+# The state that waits.
+#inline
+fn _kiran_game_waiting(g: *KiranGame): *KiranInput {
+    var at = g;
+    return at + offsetof(KiranGame, input);
+}
+
+# Gives its memory back.
+fn _kiran_game_drop(g: *KiranGame): i64 {
+    kiran_scheduler_drop(_kiran_game_scheduler(g));
+    kiran_input_drop(_kiran_game_waiting(g));
+    vec_free_a(fl_allocator(), g.parts);
+    return memset(g, 0, sizeof(KiranGame));
+}
+
+# It is a resource of the world.
+impl KiranComponent for KiranGame {
+    # Its name.
+    fn component_name(self): cstring { return "KiranGame"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_game_drop; }
+}
+
+# Whose input the world's KiranInput is.
+enum _KiranGameHere { _KIRAN_GAME_STEPS = 0; _KIRAN_GAME_PICTURES = 1; }
+
+# ── beginning ────────────────────
+
+# Gives the world what the loop needs of it, unless it is there: a KiranClock, KiranEvents, KiranCommands and a
+# KiranInput.
+fn _kiran_game_needs(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranClock>(w) == 0) {
+        var clock: KiranClock;
+        kiran_clock_init(&clock);
+        kiran_set_resource(w, &clock, err)?;
+    }
+    if (kiran_resource<KiranInput>(w) == 0) {
+        var input: KiranInput;
+        kiran_input_init(&input);
+        kiran_set_resource(w, &input, err)?;
+    }
+    if (kiran_resource<KiranEvents>(w) == 0) {
+        var events: KiranEvents;
+        if (kiran_events_init(&events) == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &events, err);
+        if (t == Err) {
+            kiran_events_drop(&events);
+            return Err(v);
+        }
+    }
+    if (kiran_resource<KiranCommands>(w) == 0) {
+        var later: KiranCommands;
+        if (kiran_commands_init(&later) == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &later, err);
+        if (t == Err) {
+            kiran_commands_drop(&later);
+            return Err(v);
+        }
+    }
+    return Ok(0);
+}
+
+# Gives a world its loop, and a KiranClock, KiranEvents, KiranCommands and a KiranInput, unless it has them. One that is
+# there already stays as it is. `Ok` with 1, or with 0 when it was there. `Err` without memory.
+fn kiran_game_start(w: *KiranWorld, err: *KiranError): Result {
+    _kiran_game_needs(w, err)?;
+    if (kiran_resource<KiranGame>(w) != 0) { return Ok(0); }
+    var g: KiranGame;
+    memset(&g, 0, sizeof(KiranGame));
+    g.parts = vec_with_capacity_a(fl_allocator(), 0);
+    if (g.parts == 0) { return _kiran_fail_memory(err); }
+    if (kiran_scheduler_init(_kiran_game_scheduler(&g)) == 0) {
+        vec_free_a(fl_allocator(), g.parts);
+        return _kiran_fail_memory(err);
+    }
+    var t, v = kiran_set_resource(w, &g, err);
+    if (t == Err) {
+        _kiran_game_drop(&g);
+        return Err(v);
+    }
+    return Ok(1);
+}
+
+# The game's systems, or 0 before kiran_game_start.
+#must_use
+fn kiran_game_systems(w: *KiranWorld): *KiranScheduler {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    return _kiran_game_scheduler(g);
+}
+
+# Lets a part of kiran go along with the loop: `step` is called before the systems of each step, and `picture` before
+# those of KIRAN_STAGE_RENDER. Each is a function as a system is one, and either may be 0. They are called in the order
+# in which they came. `Ok` with 1, or with 0 when the two go along already. `Err` without a loop or without memory.
+fn kiran_game_along(w: *KiranWorld, step, picture, err: *KiranError): Result {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return _kiran_fail_resource(err, "KiranGame"); }
+    for (var i = 0; i < vec_len(g.parts); i += 2) {
+        if (vec_get(g.parts, i) == step && vec_get(g.parts, i + 1) == picture) { return Ok(0); }
+    }
+    if (vec_push_a(fl_allocator(), g.parts, step) < 0) { return _kiran_fail_memory(err); }
+    if (vec_push_a(fl_allocator(), g.parts, picture) < 0) {
+        vec_pop(g.parts);
+        return _kiran_fail_memory(err);
+    }
+    return Ok(1);
+}
+
+# ── what the player does ────────────────────
+
+# Lets the world's KiranInput be that of the steps, or that of the pictures. The two change places, as others may have
+# its address.
+fn _kiran_game_hand(w: *KiranWorld, g: *KiranGame, here): i64 {
+    if (g.here == here) { return 0; }
+    var now: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (now == 0) { return 0; }
+    var between: KiranInput = *now;
+    *now = g.input;
+    g.input = between;
+    g.here = here;
+    return 1;
+}
+
+# Hands the game something that the player has done, between two frames or in one. What is "just" pressed is so in the
+# next step, and in the next picture: once for each of the two, whether there are steps in this frame or not. Also the
+# mouse's way, the wheel and what is typed is what came since the last step, or since the last picture. So a camera that
+# turns with the mouse belongs into KIRAN_STAGE_RENDER, and a figure that jumps into KIRAN_STAGE_INPUT.
+#
+# `Ok` with 1, or with 0 for what is passed over, see kiran_input_process. `Err` without a loop or without memory.
+fn kiran_game_input(w: *KiranWorld, e: KiranInputEvent, err: *KiranError): Result {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return _kiran_fail_resource(err, "KiranGame"); }
+    var now: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (now == 0) { return _kiran_fail_resource(err, "KiranInput"); }
+    kiran_input_process(now, e, err)?;
+    return kiran_input_process(_kiran_game_waiting(g), e, err);
+}
+
+# ── a frame ────────────────────
+
+# The first failure of a frame: the others go on, and this is what is told.
+struct KiranGameFailure { code; why: *KiranError; }
+
+# Keeps it, when it is the first.
+fn _kiran_game_keep(f: *KiranGameFailure, code, why: *KiranError): i64 {
+    if (code == 0 || f.code != 0) { return 0; }
+    f.code = code;
+    if (f.why != 0) { *f.why = *why; }
+    return 1;
+}
+
+# Calls the parts that go along: `side` is 0 before a step, and 1 before a picture.
+fn _kiran_game_parts(w: *KiranWorld, side, f: *KiranGameFailure): i64 {
+    for (var i = side; i >= 0; i += 2) {
+        # Looked for each time, as a part can let others go along.
+        var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+        if (g == 0) { return 0; }
+        if (i >= vec_len(g.parts)) { return 0; }
+        var call = vec_get(g.parts, i);
+        if (call == 0) { continue; }
+        var why: KiranError;
+        why.code = KIRAN_ERR_NONE;
+        _kiran_game_keep(f, callptr(call, w, &why), &why);
+    }
+    return 0;
+}
+
+# Runs the systems of these stages, and then does what waits.
+fn _kiran_game_stages(w: *KiranWorld, g: *KiranGame, from, to, f: *KiranGameFailure): i64 {
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var t, v = _kiran_scheduler_run(_kiran_game_scheduler(g), from, to, w, &why);
+    if (t == Err) { _kiran_game_keep(f, v, &why); }
+    var later: *KiranCommands = kiran_resource_mut<KiranCommands>(w);
+    if (later == 0) { return 0; }
+    t, v = kiran_commands_apply(later, w, &why);
+    if (t == Err) { _kiran_game_keep(f, v, &why); }
+    return 0;
+}
+
+# One step of the world.
+fn _kiran_game_step(w: *KiranWorld, g: *KiranGame, f: *KiranGameFailure): i64 {
+    _kiran_game_hand(w, g, _KIRAN_GAME_STEPS);
+    kiran_world_step(w);
+    _kiran_game_parts(w, 0, f);
+    _kiran_game_stages(w, g, KIRAN_STAGE_INPUT, KIRAN_STAGE_GAME_LOGIC, f);
+    var input: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (input != 0) { kiran_input_clear_frame(input); }
+    return 0;
+}
+
+# What comes of a frame.
+fn _kiran_game_result(g: *KiranGame, f: *KiranGameFailure): Result {
+    if (f.code != 0) { return Err(f.code); }
+    return Ok(g.over ^ 1);
+}
+
+# The picture at the end of a frame.
+fn _kiran_game_picture(w: *KiranWorld, g: *KiranGame, f: *KiranGameFailure): i64 {
+    _kiran_game_hand(w, g, _KIRAN_GAME_PICTURES);
+    _kiran_game_parts(w, 1, f);
+    _kiran_game_stages(w, g, KIRAN_STAGE_RENDER, KIRAN_STAGE_RENDER, f);
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var t, v = kiran_propagate_transforms(w, &why);
+    if (t == Err) { _kiran_game_keep(f, v, &why); }
+    var input: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (input != 0) { kiran_input_clear_frame(input); }
+    # Between two frames the world has the input of the steps, as without a loop.
+    return _kiran_game_hand(w, g, _KIRAN_GAME_STEPS);
+}
+
+# What a frame needs, or a failure.
+fn _kiran_game_ready(w: *KiranWorld, err: *KiranError): Result {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return _kiran_fail_resource(err, "KiranGame"); }
+    if (kiran_resource<KiranClock>(w) == 0) { return _kiran_fail_resource(err, "KiranClock"); }
+    if (g.playing == 1) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a system can't play a frame of its own game");
+    }
+    return Ok(g);
+}
+
+# Lets the events of the frames before go. Only a frame with steps counts as one, so that a step finds what has come
+# since the last one, however many pictures there were in between.
+fn _kiran_game_events(w: *KiranWorld): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return 0; }
+    return kiran_events_next_frame(events);
+}
+
+# Plays a frame, `seconds` after the one before it: all steps that are due by then, and a picture. In a pause there are
+# no steps but those that somebody has asked for, and no time passes; pictures go on, so that a menu can be there.
+#
+# `Ok` with 1 as long as the game goes on, and with 0 once it is over (kiran_game_stop): then nothing happens any more.
+# `Err` when a system or a part of kiran has failed, with the first failure. All others have run nevertheless, and the
+# next frame can be played. `Err` also without a loop, or when a system calls this.
+fn kiran_game_frame(w: *KiranWorld, seconds: f64, err: *KiranError): Result {
+    var g: *KiranGame = _kiran_game(_kiran_game_ready(w, err)?);
+    if (g.over == 1) { return Ok(0); }
+    var f = KiranGameFailure { 0, err };
+    g.playing = 1;
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(w);
+    if (g.paused == 1) {
+        kiran_clock_tick(c, 0.0);
+        # Keys that are only pressed in the pause are not for the game.
+        if (g.asked == 0) { kiran_input_clear_frame(kiran_resource_mut<KiranInput>(w)); }
+    } else { kiran_clock_tick(c, seconds); }
+    if (g.asked > 0 || _kiran_sum64_reaches(_kiran_clock_left(c), c.cost) == 1) { _kiran_game_events(w); }
+    while (g.paused == 1 && g.asked > 0 && g.over == 0) {
+        g.asked = g.asked - 1;
+        var more = _kiran_game_ahead(w);
+        c.frame = c.frame - more;                          # all of them are in this one
+        _kiran_game_step(w, g, &f);
+    }
+    while (g.paused == 0 && g.over == 0) {
+        # Looked for each time, as a system can give the world another one.
+        c = kiran_resource_mut<KiranClock>(w);
+        if (c == 0) { break; }
+        if (kiran_clock_consume(c) == 0) { break; }
+        _kiran_game_step(w, g, &f);
+    }
+    _kiran_game_picture(w, g, &f);
+    g.playing = 0;
+    return _kiran_game_result(g, &f);
+}
+
+# The clock goes on by one step that is done anyway: none is due for it.
+fn _kiran_game_ahead(w: *KiranWorld): i64 {
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(w);
+    if (c == 0) { return 0; }
+    var left: KiranSum64 = *_kiran_clock_left(c);
+    kiran_clock_tick(c, c.timestep);
+    *_kiran_clock_left(c) = left;
+    return 1;
+}
+
+# Plays so many steps, each in a frame of its own, as fast as they go: for a game without a window. A pause counts
+# here as well. `Ok` with how many steps there were, which are less when the game was over before. `Err` as in
+# kiran_game_frame, right after the frame in which it was.
+fn kiran_game_play(w: *KiranWorld, steps, err: *KiranError): Result {
+    for (var i = 0; i < steps; i += 1) {
+        var g: *KiranGame = _kiran_game(_kiran_game_ready(w, err)?);
+        if (g.over == 1 || g.paused == 1) { return Ok(i); }
+        var f = KiranGameFailure { 0, err };
+        g.playing = 1;
+        _kiran_game_events(w);
+        _kiran_game_ahead(w);
+        _kiran_game_step(w, g, &f);
+        _kiran_game_picture(w, g, &f);
+        g.playing = 0;
+        _kiran_game_result(g, &f)?;
+    }
+    return Ok(steps);
+}
+
+# ── from outside, and from within ────────────────────
+
+# Pauses the game for 1, and goes on for 0. From within a step it counts after that one. Returns whether it was paused
+# before.
+fn kiran_game_pause(w: *KiranWorld, paused): i64 {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return 0; }
+    var before = g.paused;
+    g.paused = paused != 0;
+    g.asked = 0;
+    return before;
+}
+
+# Whether it is paused.
+#must_use
+fn kiran_game_is_paused(w: *KiranWorld): i64 {
+    var g: *KiranGame = kiran_resource<KiranGame>(w);
+    if (g == 0) { return 0; }
+    return g.paused;
+}
+
+# Lets a game that is paused go on by so many steps, which the next frame does, and stays paused. Returns 1, or 0 when
+# it isn't paused.
+fn kiran_game_ahead(w: *KiranWorld, steps): i64 {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0 || steps < 0) { return 0; }
+    if (g.paused == 0) { return 0; }
+    g.asked = g.asked + steps;
+    return 1;
+}
+
+# Ends the game: after the step or the picture that is being made, no step comes any more, and the next frame says that
+# it is over. The world stays as it is.
+fn kiran_game_stop(w: *KiranWorld): i64 {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return 0; }
+    g.over = 1;
+    return 1;
+}
+
+# Whether it is over.
+#must_use
+fn kiran_game_is_over(w: *KiranWorld): i64 {
+    var g: *KiranGame = kiran_resource<KiranGame>(w);
+    if (g == 0) { return 0; }
+    return g.over;
+}

@@ -40,17 +40,10 @@ impl KiranComponent for Score {
     fn component_name(self): cstring { return "Score"; }
 }
 
-# ── what happens in a frame ────────────────────
+# ── what happens in a step ────────────────────
 
-# Lets the bodies move, in steps of a 60th of a second, however long the frame was.
-fn move(w: *KiranWorld, err: *KiranError): i64 {
-    var clock: *KiranClock = kiran_resource_mut<KiranClock>(w);
-    while (kiran_clock_consume(clock) == 1) {
-        var t, v = kiran_physics_step(w, err);
-        if (t == Err) { return v; }
-    }
-    return 0;
-}
+var touched = 0;                                           # a KiranReader: what of the collisions is read
+
 # Takes a coin, if this is one that is still there.
 fn take(w: *KiranWorld, e, err: *KiranError): i64 {
     var coin: *Coin = kiran_get<Coin>(w, e);
@@ -72,9 +65,9 @@ fn take(w: *KiranWorld, e, err: *KiranError): i64 {
 # Whoever has touched a coin gets it.
 fn collect(w: *KiranWorld, err: *KiranError): i64 {
     var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
-    var many = kiran_drain<KiranCollision>(events);
+    var many = kiran_read<KiranCollision>(events, touched);
     for (var i = 0; i < many; i += 1) {
-        var c: *KiranCollision = kiran_drained<KiranCollision>(events, i);
+        var c: *KiranCollision = kiran_read_at<KiranCollision>(events, touched, i);
         if (c.kind != KIRAN_COLLISION_STARTED) { continue; }
         var wrong = take(w, c.a, err);
         if (wrong == 0) { wrong = take(w, c.b, err); }
@@ -87,16 +80,13 @@ fn collect(w: *KiranWorld, err: *KiranError): i64 {
 
 # Puts all into the world that is there from the beginning.
 fn begin(w: *KiranWorld, err: *KiranError): Result {
-    var events: KiranEvents;
-    if (kiran_events_init(&events) == 0) { return Err(KIRAN_ERR_OUT_OF_MEMORY); }
-    kiran_set_resource(w, &events, err)?;
-    var clock: KiranClock;
-    kiran_clock_init(&clock);
-    kiran_set_resource(w, &clock, err)?;
+    # The loop, with a clock, events and what the player does.
+    kiran_game_start(w, err)?;
     var score = Score { 0, 0 };
     kiran_set_resource(w, &score, err)?;
     # Before the level, so that its bodies are known.
     kiran_physics_start(w, 0, err)?;
+    kiran_bodies_play(w, err)?;
     var level = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err)?;
     var t, v = kiran_scene_spawn(w, level, KIRAN_ENTITY_NONE, default_alloc(), err);
     kiran_scene_free(level);
@@ -113,16 +103,10 @@ fn begin(w: *KiranWorld, err: *KiranError): Result {
     }
     return Ok(0);
 }
-# Three seconds of it.
-fn play(w: *KiranWorld, systems: *KiranScheduler, err: *KiranError): Result {
-    kiran_scheduler_add_fn(systems, "move", KIRAN_STAGE_PHYSICS, &move, err)?;
-    kiran_scheduler_add_fn(systems, "collect", KIRAN_STAGE_GAME_LOGIC, &collect, err)?;
-    for (var frame = 0; frame < 180; frame += 1) {
-        # A game with a window measures how long the last frame was.
-        kiran_clock_tick(kiran_resource_mut<KiranClock>(w), 1.0 / 60.0);
-        kiran_scheduler_run(systems, w, err)?;
-    }
-    return Ok(0);
+# Three seconds of it: 180 steps. A game with a window calls kiran_game_frame for each picture instead.
+fn play(w: *KiranWorld, err: *KiranError): Result {
+    kiran_scheduler_add_fn(kiran_game_systems(w), "collect", KIRAN_STAGE_GAME_LOGIC, &collect, err)?;
+    return kiran_game_play(w, 180, err);
 }
 
 # Plays, and says what came of it.
@@ -131,20 +115,19 @@ fn main(): i64 {
     var err: KiranError;
     var t, w = kiran_world_new(&err);
     must(t, &err);
-    var systems: KiranScheduler;
-    if (kiran_scheduler_init(&systems) == 0) { return 1; }
+    touched = alloc(sizeof(KiranReader));
+    memset(touched, 0, sizeof(KiranReader));
     var v = 0;
     t, v = begin(w, &err);
     must(t, &err);
     say("The ball falls:\n");
-    t, v = play(w, &systems, &err);
+    t, v = play(w, &err);
     must(t, &err);
     var score: *Score = kiran_resource<Score>(w);
     say_int(score.coins);
     say(" coins, ");
     say_int(score.points);
     say(" points\n");
-    kiran_scheduler_drop(&systems);
     kiran_world_free(w);
     return 0;
 }

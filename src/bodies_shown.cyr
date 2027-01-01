@@ -1,0 +1,602 @@
+# bodies_shown.cyr — a body and its picture in one place: the KiranBodyPlace that impetus moves, and the KiranTransform
+# that is drawn, heard and hung on.
+#
+#     while (kiran_clock_consume(clock) == 1) {
+#         ...                                              # the game's own, which may move either of the two
+#         kiran_bodies_step(world, &err)?;
+#     }
+#     kiran_bodies_show(world, kiran_clock_part(clock), &err)?;
+#
+# This is about entities that have both, and a body. Where a step has brought a body, its KiranTransform says as well,
+# seen from the entity that it hangs on. And when the game moves that, the body goes there:
+#
+#   - Whoever has written the KiranTransform of an entity has moved its body, number by number where it hangs on nobody.
+#     What the game has written into its KiranBodyPlace counts before that.
+#   - Whatever hangs on an entity that is moved goes along, if it is static or kinematic: walls, and doors, on a ship.
+#     What is dynamic goes its own way, and only is seen from elsewhere then. So does a kinematic one in each step in
+#     which it has a speed.
+#   - How large an entity is doesn't change its body, for which it has to be registered anew.
+#
+# In the steps a KiranTransform always says where the body is. Between two of them, when the next one isn't due yet,
+# kiran_bodies_show puts what a step has moved a part of the way from where it was before to where it is now, so that it
+# moves smoothly, however many pictures there are in a second. What the game has moved is there at once. Nothing of this
+# changes what the steps do: how many pictures there are makes no difference to a game.
+#
+# A game that only calls kiran_physics_step keeps the two in step by itself, as it likes.
+
+# An address as one of these.
+#inline
+fn _kiran_shown(p): *KiranBodyShown { return p; }
+# The ten numbers of a KiranTransform: three of the place, four of the turn, three of the size.
+#inline
+fn _kiran_shown_floats(p): *f32 { return p; }
+# The parts of a body and its picture, by their offset.
+#inline
+fn _kiran_shown_before(r: *KiranBodyShown): *KiranBodyPlace {
+    var at = r;
+    return _kiran_as<KiranBodyPlace>(at + offsetof(KiranBodyShown, before));
+}
+#inline
+fn _kiran_shown_now(r: *KiranBodyShown): *KiranBodyPlace {
+    var at = r;
+    return _kiran_as<KiranBodyPlace>(at + offsetof(KiranBodyShown, now));
+}
+#inline
+fn _kiran_shown_home(r: *KiranBodyShown): *KiranTransform {
+    var at = r;
+    return _kiran_as<KiranTransform>(at + offsetof(KiranBodyShown, home));
+}
+
+# ── part of the way ────────────────────
+
+# r = a + (b - a) · part, in 159 bits.
+fn _kiran_shown_between(r: *KiranWide, a: f64, b: f64, part: f64): i64 {
+    _kiran_wide_set(r, a);
+    if (a == b) { return 0; }
+    var one: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_sum_of(&one, b, 0.0 - a);
+    _kiran_wide_set(&by, part);
+    _kiran_wide_mul(&one, &one, &by);
+    return _kiran_wide_add(r, r, &one);
+}
+
+# The same in f64s, and into `off` how far off that can be.
+#must_use
+fn _kiran_shown_near(a: f64, b: f64, part: f64, off: *f64): f64 {
+    off[0] = 0.0;
+    if (a == b) { return a; }
+    off[0] = (f64_abs(a) + f64_abs(b)) * _KIRAN_SPOT_ROOM;
+    return a + (b - a) * part;
+}
+
+# Where a place is for somebody who hangs there, in f64s: three numbers into `out`, and into `off` how far off each can
+# be. `at` can be off by what `far` says. Returns 0 where the bound says nothing, as for something that is flat.
+#
+# Each bound goes term by term, so what is 0 in every term is 0 for sure. With m for how large a number can have been
+# before something was taken away from it, no number of the matrix is off by more than m · 2^-53, and no product of
+# three and its place in a sum by more than twice _KIRAN_SPOT_ROOM of that.
+fn _kiran_shown_solve(s: *KiranBodySpot, at: *f64, far: *f64, out: *f64, off: *f64): i64 {
+    var g = _kiran_spot_wides(s);
+    var n: f64[9];                                         # across two columns each, and how large the products are
+    var nm: f64[9];
+    for (var c = 0; c < 3; c += 1) {
+        var p = (c + 1) % 3 * 3;
+        var q = (c + 2) % 3 * 3;
+        for (var r = 0; r < 3; r += 1) {
+            var i = (r + 1) % 3;
+            var j = (r + 2) % 3;
+            n[3 * c + r] = _kiran_wides_at(g, p + i).h * _kiran_wides_at(g, q + j).h
+            - _kiran_wides_at(g, p + j).h * _kiran_wides_at(g, q + i).h;
+            nm[3 * c + r] = s.most[p + i] * s.most[q + j] + s.most[p + j] * s.most[q + i];
+        }
+    }
+    var whole: f64 = 0.0;
+    var wm: f64 = 0.0;
+    for (var r = 0; r < 3; r += 1) {
+        whole = whole + _kiran_wides_at(g, r).h * n[r];
+        wm = wm + s.most[r] * nm[r];
+    }
+    var room: f64 = wm * _KIRAN_SPOT_ROOM * 2.0;
+    if (room * 1048576.0 < f64_abs(whole)) {
+        for (var c = 0; c < 3; c += 1) {
+            var sum: f64 = 0.0;
+            var o: f64 = 0.0;
+            for (var r = 0; r < 3; r += 1) {
+                var to: f64 = _kiran_wides_at(g, 9 + r).h;
+                sum = sum + (at[r] - to) * n[3 * c + r];
+                o = o + (far[r] + (f64_abs(at[r]) + s.most[9 + r]) * _KIRAN_SPOT_ROOM * 2.0) * nm[3 * c + r];
+            }
+            out[c] = sum / whole;
+            off[c] = (o + f64_abs(out[c]) * room) / f64_abs(whole) * 1.000001;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+# Puts t, which hangs on the one that is seen by `up`, or on nobody for 0, where the body is `part` of the way from the
+# place a to b: each number within 1 ulp of the exact one. Returns 1, or 0 when what it hangs on has no depth, and then
+# it stays where it is. Something that is only 0 deep along z has its x and y.
+fn _kiran_shown_put(t: *KiranTransform, a: *KiranBodyPlace, b: *KiranBodyPlace, part: f64, up: *KiranBodyWay): i64 {
+    var to: *f32 = _kiran_shown_floats(t);
+    var x: KiranWide;
+    if (up == 0) {
+        for (var k = 0; k < 3; k += 1) {
+            var off: f64[1];
+            var near: f64 = _kiran_shown_near(a.position[k], b.position[k], part, &off);
+            if (_kiran_sure_f32(to + k, near, off[0]) == 1) { continue; }
+            _kiran_shown_between(&x, a.position[k], b.position[k], part);
+            to[k] = _kiran_wide_plain(&x);
+        }
+        return 1;
+    }
+    var s: *KiranBodySpot = _kiran_body_way_spot(up);
+    var near: f64[3];
+    var far: f64[3];
+    var quick: f64[3];
+    var off: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        near[k] = _kiran_shown_near(a.position[k], b.position[k], part, _kiran_f64s(&far) + k);
+    }
+    if (_kiran_shown_solve(s, &near, &far, &quick, &off) == 1) {
+        var out: f32[3];
+        var sure = 1;
+        for (var k = 0; k < 3 && sure == 1; k += 1) {
+            sure = _kiran_sure_f32(_kiran_shown_floats(&out) + k, quick[k], off[k]);
+        }
+        if (sure == 1) {
+            for (var k = 0; k < 3; k += 1) { to[k] = out[k]; }
+            return 1;
+        }
+    }
+    var at: f64[9];
+    var own: f64[9];
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_shown_between(_kiran_wides_at(&at, k), a.position[k], b.position[k], part);
+    }
+    var many = 3;
+    if (_kiran_body_spot_back_wide(s, &at, &own) == 0) {
+        for (var r = 0; r < 3; r += 1) {
+            if (_kiran_body_spot_number(s, 6 + r) != 0.0) { return 0; }
+        }
+        var deep: KiranBodySpot = *s;
+        _kiran_wide_set(_kiran_wides_at(_kiran_spot_wides(&deep), 8), 1.0);
+        deep.most[8] = 1.0;
+        if (_kiran_body_spot_back_wide(&deep, &at, &own) == 0) { return 0; }
+        many = 2;
+    }
+    for (var k = 0; k < many; k += 1) { to[k] = _kiran_wide_plain(_kiran_wides_at(&own, k)); }
+    return 1;
+}
+
+# ── what has changed ────────────────────
+# A bit for each number of a place, 1, 2 and 4, and 8 for the turn.
+
+const _KIRAN_SHOWN_PLACE = 7;
+const _KIRAN_SHOWN_TURN = 8;
+
+# Whether a place is one: all its numbers are some, and its turn is a turn.
+#must_use
+fn _kiran_shown_right(place: *KiranBodyPlace): i64 {
+    return _kiran_f64s_finite(_kiran_f64s(place), _KIRAN_PLACE_NUMBERS) == 1
+    && _kiran_motion_none(place, _KIRAN_MOTION_PLACE) == 0;
+}
+
+# What differs between two places.
+#must_use
+fn _kiran_shown_differs(a: *KiranBodyPlace, b: *KiranBodyPlace): i64 {
+    if (memeq(a, b, sizeof(KiranBodyPlace)) == 1) { return 0; }
+    var x: *f64 = _kiran_f64s(a);
+    var y: *f64 = _kiran_f64s(b);
+    var what = 0;
+    for (var k = 0; k < _KIRAN_PLACE_NUMBERS; k += 1) {
+        if (x[k] == y[k]) { continue; }
+        if (k < 3) { what = what | (1 << k); } else { what = what | _KIRAN_SHOWN_TURN; }
+    }
+    return what;
+}
+
+# Whether the turns of two places differ by no more than rounding.
+#must_use
+fn _kiran_shown_near_turn(a: *KiranBodyPlace, b: *KiranBodyPlace): i64 {
+    var x: *f64 = _kiran_f64s(a);
+    var y: *f64 = _kiran_f64s(b);
+    var near = 1;
+    for (var k = 3; k < _KIRAN_PLACE_NUMBERS; k += 1) { near = near & (f64_abs(x[k] - y[k]) <= _KIRAN_SPOT_ROOM); }
+    return near;
+}
+
+# Takes the numbers by these bits from one place into another.
+fn _kiran_shown_take(to: *KiranBodyPlace, from: *KiranBodyPlace, what): i64 {
+    var x: *f64 = _kiran_f64s(to);
+    var y: *f64 = _kiran_f64s(from);
+    for (var k = 0; k < _KIRAN_PLACE_NUMBERS; k += 1) {
+        var bit = 3;
+        if (k < 3) { bit = k; }
+        if (((what >> bit) & 1) == 1) { x[k] = y[k]; }
+    }
+    return 0;
+}
+
+# Takes what the game has written into t since kiran did into its `home`, number by number. Returns what it was.
+fn _kiran_shown_written(r: *KiranBodyShown, t: *KiranTransform): i64 {
+    var now = t;
+    var seen = r;
+    seen = seen + offsetof(KiranBodyShown, picture);
+    if (memeq(now, seen, sizeof(KiranTransform)) == 1) { return 0; }
+    var home = _kiran_shown_home(r);
+    var to = home;
+    var what = 0;
+    for (var k = 0; k < 10; k += 1) {
+        if (load32(now + 4 * k) == load32(seen + 4 * k)) { continue; }
+        store32(to + 4 * k, load32(now + 4 * k));
+        if (k < 3) { what = what | (1 << k); } elif (k < 7) { what = what | _KIRAN_SHOWN_TURN; } else {
+            what = what | 16;
+        }
+    }
+    return what;
+}
+
+# The matrix by which the one is seen that it hangs on.
+#inline
+fn _kiran_shown_up(r: *KiranBodyShown): i64 {
+    var at = r;
+    return at + offsetof(KiranBodyShown, up);
+}
+# Whether that is another one by now: what of the place changes with it.
+#must_use
+fn _kiran_shown_hung(r: *KiranBodyShown, up: *KiranBodyWay): i64 {
+    var all = _KIRAN_SHOWN_PLACE | _KIRAN_SHOWN_TURN;
+    if (up == 0) { return r.hangs * all; }
+    if (r.hangs == 0) { return all; }
+    var g = _kiran_spot_wides(_kiran_body_way_spot(up));
+    if (memeq(g, _kiran_shown_up(r), 9 * sizeof(KiranWide)) == 0) { return all; }
+    if (memeq(g + 9 * sizeof(KiranWide), _kiran_shown_up(r) + 9 * sizeof(KiranWide), 3 * sizeof(KiranWide)) == 1) {
+        return 0;
+    }
+    return _KIRAN_SHOWN_PLACE;
+}
+# Keeps it.
+fn _kiran_shown_hang(r: *KiranBodyShown, up: *KiranBodyWay): i64 {
+    r.hangs = up != 0;
+    if (up == 0) { return 0; }
+    return memcpy(_kiran_shown_up(r), _kiran_spot_wides(_kiran_body_way_spot(up)), 12 * sizeof(KiranWide));
+}
+
+# Lets t say what of the place between a and b these bits are.
+fn _kiran_shown_say(t: *KiranTransform, a: *KiranBodyPlace, b: *KiranBodyPlace, part: f64, up: *KiranBodyWay,
+  what): i64 {
+    if ((what & _KIRAN_SHOWN_PLACE) != 0) { _kiran_shown_put(t, a, b, part, up); }
+    if ((what & _KIRAN_SHOWN_TURN) != 0) { _kiran_shown_turn(t, a, b, part, up); }
+    return 0;
+}
+
+# ── one of them ────────────────────
+
+# What is done with all of them: they are brought in step, before a step or after it, or drawn.
+enum _KiranShownWhat { _KIRAN_SHOWN_BEFORE = 0; _KIRAN_SHOWN_AFTER = 1; _KIRAN_SHOWN_DRAWN = 2; }
+
+# The first time. The body is where it is, and its entity goes there: what of it `what` says, see above.
+fn _kiran_shown_begin(p: *KiranPhysics, entity, t: *KiranTransform, c: *KiranBodyPlace, up: *KiranBodyWay, what,
+  err: *KiranError): Result {
+    if (_kiran_shown_right(c) == 0) { return Ok(0); }
+    var r: *KiranBodyShown = _kiran_shown(_kiran_store_put(_kiran_physics_shown(p), kiran_entity_index(entity)));
+    if (r == 0) { return _kiran_fail_memory(err); }
+    r.entity = entity;
+    r.moves = 0;
+    r.between = 0;
+    r.before = *c;
+    r.now = *c;
+    _kiran_shown_say(t, c, c, 0.0, up, what);
+    r.home = *t;
+    r.picture = *t;
+    _kiran_shown_hang(r, up);
+    return Ok(1);
+}
+
+# A scene has just put the body of an entity somewhere, these bits of its place. It has the entity there as well, so the
+# two are in step as they are. Worked out from the body's place that of the entity could be one unit off, and not be
+# saved in the scene's own words any more. Where the KiranTransform says something else than the scene, since the game
+# or a step had moved it, it goes to the body. Returns 0, or a code without memory.
+fn _kiran_shown_scene(w: *KiranWorld, one: *KiranSpawned, said, err: *KiranError): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, one.entity);
+    var c: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, one.entity);
+    if (t == 0 || c == 0) { return 0; }
+    var own = KiranSpawnWays { 0, 0 };
+    var ways: *KiranSpawnWays = one.ways;
+    if (ways == 0) { ways = &own; }
+    var code = 0;
+    if (_kiran_body_ways_need(w, ways, one.entity) == 0) {
+        var r, v = _kiran_fail_memory(err);
+        code = v;
+    } else { code = _kiran_shown_said(p, one, t, c, _kiran_body_way_over(w, ways, one.entity), said, err); }
+    _kiran_ways_free(&own, 0);
+    return code;
+}
+# See _kiran_shown_scene.
+fn _kiran_shown_said(p: *KiranPhysics, one: *KiranSpawned, t: *KiranTransform, c: *KiranBodyPlace, up: *KiranBodyWay,
+  said, err: *KiranError): i64 {
+    var what = 0;
+    if (t.position.x != f32_from(one.position[0]) || t.position.y != f32_from(one.position[1])
+      || t.position.z != f32_from(one.position[2])) { what = _KIRAN_SHOWN_PLACE; }
+    var q = t;
+    var turn = one;
+    q = q + offsetof(KiranTransform, rotation);
+    turn = turn + offsetof(KiranSpawned, turn);
+    var same = t.rotation.x == 0.0 && t.rotation.y == 0.0 && t.rotation.z == 0.0 && t.rotation.w == 1.0;
+    if (one.turned == 1) { same = _kiran_turn_is(turn, _kiran_as<HQuatf>(q)); }
+    if (same == 0) { what = what | _KIRAN_SHOWN_TURN; }
+    what = what & said;
+    var r: *KiranBodyShown = _kiran_shown(
+      _kiran_store_get(_kiran_physics_shown(p), kiran_entity_index(one.entity)));
+    if (r == 0) {
+        var ok, v = _kiran_shown_begin(p, one.entity, t, c, up, what, err);
+        return (ok == Err) * v;
+    }
+    _kiran_shown_say(t, c, c, 0.0, up, what);
+    _kiran_shown_take(_kiran_shown_now(r), c, said);
+    _kiran_shown_take(_kiran_shown_before(r), c, said);
+    var from = t;
+    var home = r;
+    var picture = r;
+    home = home + offsetof(KiranBodyShown, home);
+    picture = picture + offsetof(KiranBodyShown, picture);
+    for (var k = 0; k < 7; k += 1) {
+        var bit = 3;
+        if (k < 3) { bit = k; }
+        if (((said >> bit) & 1) == 0) { continue; }
+        store32(home + 4 * k, load32(from + 4 * k));
+        store32(picture + 4 * k, load32(from + 4 * k));
+    }
+    _kiran_shown_hang(r, up);
+    return 0;
+}
+
+# Brings the body b and its entity in step: one that the game has moved, or that hangs on somebody who moves, or that a
+# step has brought elsewhere. Afterwards t says where the body is.
+fn _kiran_shown_settle(r: *KiranBodyShown, b: *KiranPhysicsBody, t: *KiranTransform, c: *KiranBodyPlace,
+  up: *KiranBodyWay, after): i64 {
+    var all = _KIRAN_SHOWN_PLACE | _KIRAN_SHOWN_TURN;
+    var was: KiranTransform = r.home;
+    var own = _kiran_shown_written(r, t);
+    var hung = _kiran_shown_hung(r, up);
+    var wrote = _kiran_shown_differs(c, _kiran_shown_now(r));
+    if (wrote != 0 && _kiran_shown_right(c) == 0) {
+        # It counts for nothing, and so does all else that the game has written there with it.
+        _kiran_physics_passed(b.entity, "a place or a speed that is no number is passed over");
+        *c = r.now;
+        wrote = 0;
+    }
+    if (after == 1) {
+        if (b.free + b.kinematic == 0 && wrote == _KIRAN_SHOWN_TURN) {
+            # It doesn't move in a step, but impetus can have another word for the same turn.
+            if (_kiran_shown_near_turn(_kiran_shown_now(r), c) == 1) {
+                r.now = *c;
+                wrote = 0;
+            }
+        }
+        if (r.moves == 1 || wrote != 0) { r.before = r.now; }
+        r.moves = wrote != 0;
+    }
+    if ((own | hung | wrote) == 0) {
+        if (r.between == 0) { return 0; }
+        r.between = 0;
+        *t = r.home;
+        r.picture = r.home;
+        return 0;
+    }
+    if (wrote != 0) {
+        _kiran_shown_take(_kiran_shown_now(r), c, wrote);
+        if (after == 0) { _kiran_shown_take(_kiran_shown_before(r), c, wrote); }
+    }
+    # Below somebody else the three numbers of a place belong together.
+    if (up != 0 && (wrote & _KIRAN_SHOWN_PLACE) != 0) { wrote = wrote | _KIRAN_SHOWN_PLACE; }
+    var along = 0;                                         # what goes along with the one that it hangs on
+    if (b.free == 0) { along = hung; }
+    var follows = own & all;
+    if (up != 0 && (follows & _KIRAN_SHOWN_PLACE) != 0) { follows = follows | _KIRAN_SHOWN_PLACE; }
+    follows = (follows | along) & ~wrote;
+    if (follows != 0) {
+        var place: KiranBodyPlace;
+        _kiran_shown_place(_kiran_shown_home(r), up, &place);
+        if (_kiran_shown_right(&place) == 0) {
+            # As if the game had not written it. It still goes along.
+            r.home = was;
+            follows = along & ~wrote;
+            _kiran_shown_place(_kiran_shown_home(r), up, &place);
+            _kiran_physics_passed(b.entity, "an entity's place that is no number doesn't move its body");
+        }
+        if (_kiran_shown_right(&place) == 1) {
+            _kiran_shown_take(c, &place, follows);
+            _kiran_shown_take(_kiran_shown_now(r), &place, follows);
+            _kiran_shown_take(_kiran_shown_before(r), &place, follows);
+        }
+    }
+    var again = wrote;
+    if (b.free == 1) { again = again | (hung & ~follows); }
+    _kiran_shown_say(_kiran_shown_home(r), _kiran_shown_now(r), _kiran_shown_now(r), 0.0, up, again);
+    r.between = 0;
+    *t = r.home;
+    r.picture = r.home;
+    if (hung != 0) { _kiran_shown_hang(r, up); }
+    return 1;
+}
+
+# Lets t say where a body is `part` of the way from before the last step to now.
+fn _kiran_shown_draw(r: *KiranBodyShown, t: *KiranTransform, part: f64, up: *KiranBodyWay): i64 {
+    var what = _kiran_shown_hung(r, up);
+    if (r.moves == 1) { what = what | _kiran_shown_differs(_kiran_shown_before(r), _kiran_shown_now(r)); }
+    if (what == 0) { return 0; }
+    _kiran_shown_say(t, _kiran_shown_before(r), _kiran_shown_now(r), part, up, what);
+    r.picture = *t;
+    r.between = 1;
+    return 1;
+}
+
+# ── all of them ────────────────────
+
+# Does this with one of them, when all above it is done.
+fn _kiran_shown_one(w: *KiranWorld, p: *KiranPhysics, b: *KiranPhysicsBody, ways: *KiranSpawnWays, what, part: f64,
+  err: *KiranError): Result {
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, b.entity);
+    var c: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, b.entity);
+    var index = kiran_entity_index(b.entity);
+    var r: *KiranBodyShown = _kiran_shown(_kiran_store_get(_kiran_physics_shown(p), index));
+    if (t == 0 || c == 0) {
+        if (r != 0) { _kiran_store_forget(_kiran_physics_shown(p), index); }
+        return Ok(0);
+    }
+    if (what == _KIRAN_SHOWN_DRAWN) {
+        if (r == 0) { return Ok(0); }
+        if (b.free == 0 && r.moves == 0) { return Ok(0); } # it goes along with the picture of what it hangs on
+    }
+    var up: *KiranBodyWay = _kiran_body_way(0);
+    if (kiran_get<KiranParent>(w, b.entity) != 0) {
+        var right = _kiran_body_ways_need(w, ways, b.entity);
+        if (right == 0) { return _kiran_fail_memory(err); }
+        if (right < 0) { return Ok(0); }                   # it hangs on itself, and has no place
+        up = _kiran_body_way_over(w, ways, b.entity);
+    }
+    if (r == 0) {
+        return _kiran_shown_begin(p, b.entity, t, c, up, _KIRAN_SHOWN_PLACE | _KIRAN_SHOWN_TURN, err);
+    }
+    if (what == _KIRAN_SHOWN_DRAWN) { return Ok(_kiran_shown_draw(r, t, part, up)); }
+    return Ok(_kiran_shown_settle(r, b, t, c, up, what));
+}
+
+# Does it with a body and with all those above it, from the top down.
+fn _kiran_shown_from(w: *KiranWorld, p: *KiranPhysics, b: *KiranPhysicsBody, ways: *KiranSpawnWays, what, part: f64,
+  err: *KiranError): Result {
+    var waits = 2 * p.drawing + 1;
+    var top: *KiranPhysicsBody = b;
+    b.below = _kiran_physics_body(0);
+    b.round = waits;
+    var up: *KiranParent = kiran_get<KiranParent>(w, b.entity);
+    var steps = 0;
+    if (up != 0) { steps = kiran_entity_count(w); }
+    while (up != 0 && steps > 0) {
+        var above = up.entity;
+        if (kiran_is_alive(w, above) == 0) { break; }
+        if (ways.by_entity != 0) {
+            # Whose way is known is done, and so are all above.
+            if (map_u64_get(ways.by_entity, _kiran_key(above)) != 0) { break; }
+        }
+        var one: *KiranPhysicsBody = _kiran_physics_of(p, above);
+        if (one != 0) {
+            if (one.round == waits || one.round == waits + 1) { break; }
+            one.below = top;
+            one.round = waits;
+            top = one;
+        }
+        steps = steps - 1;
+        up = kiran_get<KiranParent>(w, above);
+    }
+    while (top != 0) {
+        _kiran_shown_one(w, p, top, ways, what, part, err)?;
+        top.round = waits + 1;
+        top = top.below;
+    }
+    return Ok(1);
+}
+
+# Does it with all.
+fn _kiran_shown_all(w: *KiranWorld, what, part: f64, err: *KiranError): Result {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (p == 0) { return Ok(0); }
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    p.drawing = p.drawing + 1;
+    var ways = KiranSpawnWays { 0, 0 };
+    var failed = 0;
+    for (var i = _kiran_store_next(all, 0); i >= 0 && failed == 0; i = _kiran_store_next(all, i + 1)) {
+        var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+        if (b.round == 2 * p.drawing + 2) { continue; }
+        var t, v = _kiran_shown_from(w, p, b, &ways, what, part, err);
+        if (t == Err) { failed = v; }
+    }
+    _kiran_ways_free(&ways, 0);
+    if (failed != 0) { return Err(failed); }
+    return Ok(1);
+}
+
+# Says in d where an entity is whose picture is between two steps: where its body is, and not where it is seen.
+fn _kiran_shown_save(w: *KiranWorld, entity, d: *KiranEntityDef): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (p == 0 || t == 0) { return 0; }
+    var r: *KiranBodyShown = _kiran_shown(_kiran_store_get(_kiran_physics_shown(p), kiran_entity_index(entity)));
+    if (r == 0) { return 0; }
+    if (r.entity != entity || r.between == 0) { return 0; }
+    # What the game has moved since is where it is.
+    var home: KiranTransform = r.home;
+    _kiran_shown_written(r, t);
+    var now: KiranTransform = r.home;
+    r.home = home;
+    return _kiran_save_transform(&now, d, kiran_get<KiranSceneOrigin>(w, entity));
+}
+
+# ── for a game ────────────────────
+
+# Brings every body and its entity in step, see above: bodies go where the game has moved their entities, and each
+# KiranTransform says where the body is, also when kiran_bodies_show had it between two steps. kiran_bodies_step does
+# this by itself. It is for a game that looks at a KiranTransform before that, in a frame in which a step is due, or
+# that has moved something and asks for its body.
+#
+# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory, and then it is only done for some.
+fn kiran_bodies_settle(w: *KiranWorld, err: *KiranError): Result {
+    return _kiran_shown_all(w, _KIRAN_SHOWN_BEFORE, 0.0, err);
+}
+
+# A step of the physics, kiran_physics_step, with the bodies and their entities in step before it and after. `Ok` and
+# `Err` are as there.
+fn kiran_bodies_step(w: *KiranWorld, err: *KiranError): Result {
+    kiran_bodies_settle(w, err)?;
+    var t, v = kiran_physics_step(w, err);
+    var why: *KiranError = err;
+    if (t == Err) { why = _kiran_as<KiranError>(0); }      # the first failure is told
+    var u, x = _kiran_shown_all(w, _KIRAN_SHOWN_AFTER, 0.0, why);
+    if (t == Err) { return Err(v); }
+    if (u == Err) { return Err(x); }
+    return Ok(v);
+}
+
+# Lets every KiranTransform say where its body is to be seen: `part` of the way from where it was before the last step
+# to where it is now, from 0 to 1, see kiran_clock_part. Before that it does what kiran_bodies_settle does. Once in each
+# frame, after its steps, and before whatever draws.
+#
+# `Ok` with 1, or with 0 when the world has no KiranPhysics. `Err` without memory, and then it is only done for some.
+fn kiran_bodies_show(w: *KiranWorld, part: f64, err: *KiranError): Result {
+    var there = kiran_bodies_settle(w, err)?;
+    if (there == 0) { return Ok(0); }
+    if ((part > 0.0) == 0) { part = 0.0; }                 # also for a NaN
+    return _kiran_shown_all(w, _KIRAN_SHOWN_DRAWN, f64_min(part, 1.0), err);
+}
+
+# ── in the loop of a game ────────────────────
+
+# kiran_bodies_settle, as the loop calls it.
+fn _kiran_bodies_before(w: *KiranWorld, err: *KiranError): i64 {
+    var t, v = kiran_bodies_settle(w, err);
+    return (t == Err) * v;
+}
+# kiran_bodies_step, as a system.
+fn _kiran_bodies_system(w: *KiranWorld, err: *KiranError): i64 {
+    var t, v = kiran_bodies_step(w, err);
+    return (t == Err) * v;
+}
+# kiran_bodies_show, as the loop calls it.
+fn _kiran_bodies_picture(w: *KiranWorld, err: *KiranError): i64 {
+    var t, v = kiran_bodies_show(w, kiran_clock_part(kiran_resource<KiranClock>(w)), err);
+    return (t == Err) * v;
+}
+
+# Lets the loop of the world's game (game.cyr) move its bodies, and keep them and their entities in one place: as the
+# system `bodies` in KIRAN_STAGE_PHYSICS, so that others can come before it or after it. A step of the loop is to be as
+# long as one of the physics, 1/60 s for both unless somebody says something else. `Ok`, or `Err` without a loop or
+# without memory.
+fn kiran_bodies_play(w: *KiranWorld, err: *KiranError): Result {
+    var new = kiran_game_along(w, &_kiran_bodies_before, &_kiran_bodies_picture, err)?;
+    if (new == 0) { return Ok(0); }
+    return kiran_scheduler_add_fn(kiran_game_systems(w), "bodies", KIRAN_STAGE_PHYSICS, &_kiran_bodies_system, err);
+}

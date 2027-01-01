@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one place, events for several systems, and a program that plays a level. A window, a camera from a level and a loudspeaker are still to come.
+
+### Breaking
+- **program** — `kiran run LEVEL` plays a level, and no longer lists who is in it. Migration: whoever reads that list calls `kiran show LEVEL`, which says the same words
+
+### Added
+- **program** — `kiran run LEVEL --seconds 5` plays a level without a window, 10 s if nobody says how long, and tells who has met whom, when, and who is somewhere else than before. The same level gives the same lines on every machine. Bodies move in it, in three dimensions; what else a level says is passed over, and it says so. The program has 0.8 MB, where it was 0.3
+- **world** — the loop of a game ([ADR 031](docs/adr/031-the-loop-of-a-game.md), [guide](docs/guides/making-a-game.md#the-loop)). `kiran_game_start` gives a world one, `kiran_game_frame` plays a frame, and `kiran_game_play` so many steps without a window. Input, physics and rules run in steps that are all alike, and rendering once for each picture, so a game goes the same way to the last bit however its pictures fall. `kiran_game_input` takes what the player does, and `kiran_game_pause`, `kiran_game_ahead` and `kiran_game_stop` are for editors and menus
+- **physics** — a body and its entity in one place ([ADR 030](docs/adr/030-a-body-and-its-entity-in-one-place.md), [guide](docs/guides/making-a-game.md#where-a-body-is)). `kiran_bodies_play` joins them to the loop: a step moves the entity with its body, an entity that the game moves takes its body along, walls and lifts go with what they hang on, and between two steps everything is drawn on its way. `kiran_bodies_step`, `kiran_bodies_show` and `kiran_bodies_settle` are for loops of one's own. In two dimensions and in three
+- **world** — `kiran_read` and a `KiranReader`: several systems hear of the same event. `kiran_events_next_frame` lets old ones go, which the loop does. `kiran_drain` takes events away, as before
+- **world** — `kiran_clock_part` says how far the next step is due
+- **oracle** — references for what is seen of a body between two steps, in 2D and 3D, and for the clock's part of a step
+
+### Changed
+- **scene** — when `kiran_scene_update` has nothing new to say of somebody's body, they stay where they are, as their body always did. They were put back to where the scene has them, and the two parted. Migration: nothing; who is to go back gets their place from the game
+- **audio** — in the loop sounds no longer take the collisions that they hear away from the game's own rules
+- **examples** — [`first_game`](docs/examples/first_game.cyr) and [`game_loop`](docs/examples/game_loop.cyr) use the loop
+
+### Fixed
+- **physics** — what a game writes back after a step that had no memory counts. A body that it had moved before that step, and then put back to where it was, stayed where the step had got it
+
 ## [2.0.3] - 2027-01-01
 
 Faster frames, with the same bits as before. A game needs no change.

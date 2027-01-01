@@ -1,7 +1,8 @@
 # speed.cyr — for the benchmarks of both kinds of physics (physics.bcyr here and in ../physics_3d): what a step costs
-# beside impetus's own, and a scene with bodies.
+# beside impetus's own, also with the entities along and with a picture, and a scene with bodies.
 
 var world = 0;                                             # a KiranWorld with 100 balls, far apart
+var drawn_world = 0;                                       # one with 100 balls that fall, of which 50 are on a table
 var bare = 0;                                              # an ImPhysicsWorld with the same, without kiran
 var level = 0;                                             # a KiranSceneDef of 100 crates on tables
 var physics = 0;                                           # the KiranPhysics of `world`
@@ -50,6 +51,42 @@ fn make(): i64 {
     var x, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_TOML, 0);
     level = s;
     return 0;
+}
+
+# A world whose entities are seen.
+fn make_drawn(): i64 {
+    var t, w = kiran_world_new(0);
+    drawn_world = w;
+    var u, p = kiran_physics_start(w, 0, 0);
+    var v, table = kiran_spawn(w, 0);
+    var body: KiranBody;
+    var ball: KiranCollider;
+    var at: KiranTransform;
+    kiran_body_dynamic(&body);
+    kiran_collider_ball(&ball, 0.5);
+    kiran_transform_init(&at);
+    v, u = kiran_set(w, table, &at, 0);
+    for (var i = 0; i < 100; i += 1) {
+        var place: KiranBodyPlace;
+        var e = 0;
+        v, e = kiran_spawn(w, 0);
+        kiran_body_place_init(&place, 10.0 * f64_from(i), 0.0, 0.0);
+        v, u = kiran_set(w, e, &at, 0);
+        if (i % 2 == 1) { v, u = kiran_set_parent(w, e, table, 0); }
+        v, u = kiran_physics_register(_kiran_as<KiranPhysics>(p), e, &body, &place, &ball, 0);
+        v, u = kiran_set(w, e, &place, 0);
+    }
+    return 0;
+}
+# A step with them.
+fn together() {
+    var t, v = kiran_bodies_step(drawn_world, 0);
+    return v;
+}
+# And a picture, part of the way.
+fn picture() {
+    var t, v = kiran_bodies_show(drawn_world, 0.4, 0);
+    return v;
 }
 
 # impetus alone: 100 bodies.
@@ -102,8 +139,11 @@ fn measure(name: cstring, what, times) {
 fn race(): i64 {
     alloc_init();
     make();
+    make_drawn();
     measure("impetus/step_100_bodies", &alone, 20);
     measure("physics/step_100_bodies", &step, 20);
+    measure("physics/step_100_with_entities", &together, 20);
+    measure("physics/show_100", &picture, 20);
     measure("physics/outline", &outline, 200);
     measure("physics/register", &register, 100);
     measure("physics/spawn_100_on_tables", &spawn, 1);

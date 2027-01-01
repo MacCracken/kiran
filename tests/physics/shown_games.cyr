@@ -1,0 +1,196 @@
+# shown_games.cyr — random worlds in which bodies and their entities are kept in one place, for the fuzzers of both
+# kinds of physics: who hangs on whom changes, either of the two is moved, some come and some go, and steps and pictures
+# are made in between. Each world is played twice, with other pictures: nothing may be another bit. Afterwards every
+# entity has to say where its body is. Now and then an allocation is refused, and no memory is lost.
+#
+# A fuzzer says itself what a turn is: some_turn, and how far two places are apart: apart.
+
+const MOST = 10;
+
+var state = 88172645463325252;
+var err = 0;
+var wrong = 0;
+var compared = 0;
+var refused = 0;
+var moved = 0;
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# One from -n to n, in steps of 1/8.
+fn some(n): f64 { return f64_from(below(16 * n + 1) - 8 * n) / 8.0; }
+# Something that has to be.
+fn need(right): i64 {
+    if (right == 0) { wrong = wrong + 1; }
+    return right;
+}
+
+# Mixes the bytes at `p` into a mark.
+fn mixed(mark, p, n): i64 {
+    for (var k = 0; k < n; k += 4) { mark = (mark ^ load32(p + k)) * 1099511628211; }
+    return mark;
+}
+
+# Whether an entity hangs on itself, by way of others.
+fn round(w: *KiranWorld, e): i64 {
+    var steps = 0;
+    var p: *KiranParent = kiran_get<KiranParent>(w, e);
+    while (p != 0 && steps <= MOST) {
+        steps = steps + 1;
+        p = kiran_get<KiranParent>(w, p.entity);
+    }
+    return steps > MOST;
+}
+
+# Whether each entity says where its body is, to within what f32s can say.
+fn alike(w: *KiranWorld): i64 {
+    var q: KiranQuery;
+    var right = 1;
+    kiran_query<KiranBodyPlace>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var t: *KiranTransform = kiran_get<KiranTransform>(w, q.entity);
+        if (t == 0 || kiran_physics_body(kiran_resource_mut<KiranPhysics>(w), q.entity) == -1) { continue; }
+        if (round(w, q.entity) == 1) { continue; }
+        var ways = KiranSpawnWays { 0, 0 };
+        if (_kiran_body_ways_need(w, &ways, q.entity) != 1) { continue; }
+        var up: *KiranBodyWay = _kiran_body_way_over(w, &ways, q.entity);
+        var place: KiranBodyPlace;
+        _kiran_shown_place(t, up, &place);
+        if (apart(&place, kiran_query_get<KiranBodyPlace>(&q)) > 0.001) { right = 0; }
+        compared = compared + 1;
+        _kiran_ways_free(&ways, 0);
+    }
+    return right;
+}
+
+# Plays a world by a seed, with so many pictures after each step, and refuses memory for `short`. Returns its mark.
+fn played(seed, pictures, short): i64 {
+    state = seed;
+    var t, w = kiran_world_new(err);
+    var u, v = kiran_physics_start(w, 0, err);
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var who: i64[MOST];
+    var mark = 0x4BF29CE484222325;
+    for (var i = 0; i < MOST; i += 1) { who[i] = KIRAN_ENTITY_NONE; }
+    for (var n = 0; n < 50; n += 1) {
+        var i = below(MOST);
+        var e = who[i];
+        var what = below(10);
+        if (e == KIRAN_ENTITY_NONE) { what = 0; }
+        match what {
+            0 => {
+                if (e != KIRAN_ENTITY_NONE) { u, v = kiran_despawn(w, e, err); }
+                u, e = kiran_spawn(w, err);
+                who[i] = e;
+                var at: KiranTransform;
+                kiran_transform_init(&at);
+                kiran_transform_move(&at, f32_from(some(9)), f32_from(some(9)), f32_from(some(1)));
+                # Sizes that are the same each way: a body below a turn in another one is turned as if they were.
+                var size: f64 = 1.0 + f64_abs(some(1)) / 4.0;
+                var way: f64 = size;
+                if (below(5) == 0) { way = 0.0 - size; }
+                kiran_transform_size(&at, f32_from(way), f32_from(size), f32_from(size));
+                if (below(8) > 0) { u, v = kiran_set(w, e, &at, err); }
+                var place: KiranBodyPlace;
+                var speed: KiranVelocity;
+                var body: KiranBody;
+                var c: KiranCollider;
+                kiran_body_place_init(&place, some(9), some(9), 0.0);
+                some_turn(&place);
+                kiran_velocity_init(&speed);
+                kiran_body_dynamic(&body);
+                body.kind = below(3);
+                kiran_collider_ball(&c, 0.5);
+                kiran_collider_sensor(&c);
+                if (below(8) > 0) { u, v = kiran_set(w, e, &place, err); }
+                if (below(8) > 0) { u, v = kiran_set(w, e, &speed, err); }
+                if (below(6) > 0) { u, v = kiran_physics_register(p, e, &body, &place, &c, err); }
+            }
+            1 => {
+                # Now and then on a circle, which kiran_set_parent refuses.
+                var other = who[below(MOST)];
+                if (other == KIRAN_ENTITY_NONE) { continue; }
+                if (below(12) == 0) {
+                    var hand = KiranParent { other };
+                    u, v = kiran_set(w, e, &hand, err);
+                } else { u, v = kiran_set_parent(w, e, other, err); }
+            }
+            2 => { kiran_remove_parent(w, e); }
+            3 => {
+                var at: *KiranTransform = kiran_get<KiranTransform>(w, e);
+                if (at == 0) { continue; }
+                at.position.x = f32_from(some(9));
+                if (below(2) == 0) { at.position.y = f32_from(some(9)); }
+                if (below(9) == 0) { at.position.y = f32_from(F64_NAN); }
+                moved = moved + 1;
+            }
+            4 => {
+                var at: *KiranTransform = kiran_get<KiranTransform>(w, e);
+                if (at == 0) { continue; }
+                var q: HQuatf;
+                kiran_turn_set(&q, 0.0, 0.0, 1.0, some(360));
+                kiran_transform_turn(at, &q);
+            }
+            5 => {
+                var place: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, e);
+                if (place == 0) { continue; }
+                place.position[below(2)] = some(9);
+                if (below(2) == 0) { some_turn(place); }
+                if (below(9) == 0) { place.position[0] = F64_INFINITY; }
+            }
+            6 => {
+                var speed: *KiranVelocity = kiran_get<KiranVelocity>(w, e);
+                if (speed != 0) { speed.linear[below(2)] = some(20); }
+            }
+            7 => { if (below(4) == 0) { kiran_remove<KiranTransform>(w, e, _kiran_as<KiranTransform>(0)); } }
+            _ => {
+                if (short == 1 && below(3) == 0) { fl_fail_after(below(6)); }
+                u, v = kiran_bodies_step(w, err);
+                if (u == Err) { refused = refused + 1; }
+                for (var k = 0; k < pictures; k += 1) {
+                    u, v = kiran_bodies_show(w, f64_from(k) / 3.0, err);
+                    if (u == Err) { refused = refused + 1; }
+                }
+                fl_fail_after(-1);
+                if (short == 0) { u, v = kiran_bodies_settle(w, err); }
+            }
+        }
+    }
+    u, v = kiran_bodies_settle(w, err);
+    need(u == Ok && alike(w));
+    for (var i = 0; i < MOST; i += 1) {
+        if (who[i] == KIRAN_ENTITY_NONE) { continue; }
+        var place = kiran_get<KiranBodyPlace>(w, who[i]);
+        var at = kiran_get<KiranTransform>(w, who[i]);
+        if (place != 0) { mark = mixed(mark, place, sizeof(KiranBodyPlace)); }
+        if (at != 0) { mark = mixed(mark, at, sizeof(KiranTransform)); }
+    }
+    kiran_world_free(w);
+    return mark;
+}
+
+# All of them.
+fn play(rounds): i64 {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    var live = 0;
+    for (var i = 0; i < rounds && wrong == 0; i += 1) {
+        var seed = below(1 << 40) + 1;
+        if (i == 1) { live = fl_live_count(); }
+        var mark = played(seed, 0, 0);
+        if (need(played(seed, 1 + i % 3, 0) == mark) == 0) {
+            print_num(seed);
+            println(" goes another way with pictures");
+        }
+        played(seed, 1, 1);
+        state = seed + 88172645463325252;
+    }
+    assert(wrong == 0, "every entity is where its body is, and pictures change nothing");
+    assert(compared > rounds && refused > rounds / 2 && moved > rounds, "and all of that has happened");
+    assert(fl_live_count() == live || rounds < 3, "no memory is lost");
+    return 0;
+}

@@ -21,11 +21,11 @@ struct KiranOld {
 # An entry of the new version, and who it is: `old`, or 0 for somebody new. `parts` is what it gets, and `before` what
 # it remembered of the earlier version, once that is replaced. `moved` is what the scene has changed of its place, or of
 # that of somebody above it (_kiran_origin_moved). `away` is 1 for somebody whom the game has taken out of the world,
-# and who stays out of it.
+# and who stays out of it. `stood` is where somebody with a body was, when `stands` is 1.
 struct KiranFit {
     d: *KiranEntityDef; old: *KiranOld; entity; index;
     up: *KiranFit; first: *KiranFit; next: *KiranFit;
-    parts: *KiranParts; before: *KiranSceneOrigin; moved; away;
+    parts: *KiranParts; before: *KiranSceneOrigin; moved; away; stands; stood: KiranTransform;
 }
 
 # All that an update works with. It lies in the arena `al`. `olds` is a vec of the KiranOld, and `by_entity` finds
@@ -456,6 +456,8 @@ fn _kiran_update_give(u: *KiranUpdate, f: *KiranFit): i64 {
     var now: *KiranTransform = kiran_get<KiranTransform>(u.w, f.entity);
     var next: *KiranTransform = _kiran_as<KiranTransform>(_kiran_part(p, _KIRAN_PART_PLACE));
     if (now != 0 && u.was == 0) {
+        f.stands = f.before.physics != 0 && f.d.physics != 0;
+        f.stood = *now;
         var q = now;
         if (o.turned == 0 && f.before.turned == 0) {
             kiran_transform_turn(next, q + offsetof(KiranTransform, rotation));
@@ -605,6 +607,21 @@ fn _kiran_update_find(u: *KiranUpdate, roots, tops): i64 {
     return 1;
 }
 
+# Leaves somebody where they are whose body the scene has nothing new to say of, so that it stays as well: the two
+# belong together.
+fn _kiran_update_stand(u: *KiranUpdate, f: *KiranFit): i64 {
+    if (f.stands == 0 || f.moved != 0) { return 0; }
+    var h: *KiranSceneHandlers = kiran_resource<KiranSceneHandlers>(u.w);
+    if (h == 0) { return 0; }
+    if (h.call[KIRAN_SCENE_PHYSICS] == 0) { return 0; }    # nobody gives bodies here
+    if (_kiran_physics_same(f.before.physics, f.d.physics) == 0 || f.before.late != 0) { return 0; }
+    if ((f.before.missed >> KIRAN_SCENE_PHYSICS & 1) == 1) { return 0; }
+    var t: *KiranTransform = kiran_get<KiranTransform>(u.w, f.entity);
+    if (t == 0) { return 0; }
+    *t = f.stood;
+    return 1;
+}
+
 # See kiran_scene_update.
 fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
     var tops = vec_new_a(u.al);
@@ -639,6 +656,7 @@ fn _kiran_update_finish(u: *KiranUpdate, all, roots, err: *KiranError): Result {
         if (f.before != 0) {
             f.moved = f.moved | _kiran_origin_moved(kiran_get<KiranSceneOrigin>(u.w, f.entity), f.before);
         }
+        _kiran_update_stand(u, f);
         if (t == Err) { var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, 0); } else {
             var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, err);
             if (r == Err) {
@@ -660,7 +678,8 @@ fn _kiran_update_finish(u: *KiranUpdate, all, roots, err: *KiranError): Result {
 #
 # The scene says where somebody is, and their name, light, tags, surface and note, whatever the game has made of
 # those. A turn and a size of the game's own stay as long as the scene has none. A sound and a body are only touched
-# when the scene says something else of them than before.
+# when the scene says something else of them than before, and whoever has a body that isn't touched stays where they
+# are.
 #
 # `Err` without memory, and then nothing has changed. `Err` also when a handler fails: all else is done then, the
 # other handlers as well. The one that failed is asked again with the next update, also when that is the same scene.

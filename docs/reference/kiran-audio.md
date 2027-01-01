@@ -220,8 +220,8 @@ fn kiran_sound_action(w: *KiranWorld, entity, action: Str, err: *KiranError): Re
 fn kiran_sound_triggers(w: *KiranWorld, err: *KiranError): Result
 
 # What other bundles do for sounds, a resource: `collided` is a function that sets off the sounds of those who have
-# met.
-struct KiranSoundHooks { collided; }
+# met, and `met` how far it has read the collisions.
+struct KiranSoundHooks { collided; met: KiranReader; }
 
 # A sound as JSON: `Ok` with a Str in the memory of `al`, `Err` without memory. Whether it plays isn't in it.
 fn kiran_sound_to_json(s: *KiranSoundSource, al, err: *KiranError): Result

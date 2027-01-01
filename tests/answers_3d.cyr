@@ -8,6 +8,8 @@ include "src/physics.cyr"
 include "src/physics_shapes.cyr"
 include "src/body_spot_3d.cyr"
 include "src/physics_scene.cyr"
+include "src/shown_3d.cyr"
+include "src/bodies_shown.cyr"
 include "lib/abaco.cyr"
 include "lib/dhvani-core.cyr"
 include "src/sounds.cyr"
@@ -102,6 +104,41 @@ fn scene_body(): i64 {
     return 1;
 }
 
+# Where the picture of a body is between two places. Returns 1 when the call was for it.
+fn picture(): i64 {
+    if (asked("physics3.shown") == 0) { return 0; }
+    var r, world = kiran_world_new(0);
+    var v = 0;
+    var e = 0;
+    r, e = kiran_spawn(world, 0);
+    var below = e;
+    for (var k = 15; k + 10 <= args; k += 10) {
+        var t: KiranTransform;
+        var above = 0;
+        r, above = kiran_spawn(world, 0);
+        transform(&t, k);
+        r, v = kiran_set(world, above, &t, 0);
+        r, v = kiran_set_parent(world, below, above, 0);
+        below = above;
+    }
+    var from: KiranBodyPlace;
+    var to: KiranBodyPlace;
+    kiran_body_place_init(&from, arg[0], arg[1], arg[2]);
+    kiran_body_place_init(&to, arg[7], arg[8], arg[9]);
+    from.rotation = ImQuat_new(arg[3], arg[4], arg[5], arg[6]);
+    to.rotation = ImQuat_new(arg[10], arg[11], arg[12], arg[13]);
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    var ways = KiranSpawnWays { 0, 0 };
+    if (_kiran_body_ways_need(world, &ways, e) != 1) { return 0; }
+    _kiran_shown_say(&t, &from, &to, arg[14], _kiran_body_way_over(world, &ways, e), 15);
+    _kiran_ways_free(&ways, 0);
+    var all = &t;
+    for (var k = 0; k < 7; k += 1) { put_f32(_kiran_f32_of(load32(all + 4 * k))); }
+    kiran_world_free(world);
+    return 1;
+}
+
 # Rooms, walls and doors. Returns 1 when the call was for one of these.
 fn halls(): i64 {
     if (asked("acoustics.room") == 1) {
@@ -172,7 +209,7 @@ fn halls(): i64 {
 }
 
 # Answers a call, if it is for a function that is here.
-fn answer(): i64 { return outline() | unit() | scene_body() | halls(); }
+fn answer(): i64 { return outline() | unit() | scene_body() | picture() | halls(); }
 
 # Takes the calls one by one.
 fn main(): i64 {

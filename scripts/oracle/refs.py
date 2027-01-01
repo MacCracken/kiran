@@ -19,7 +19,7 @@ A constant is the decimal that its source prints (the plan, section 3.1), so 0.6
 import collections, functools, heapq, math, re, sys
 from fractions import Fraction as Q
 
-from exact import F32, F64, atan2, cos, exp, kepler, less, ln, pi, power, sign, sin, sqrt, tan, whole
+from exact import F32, F64, _exactly, atan2, cos, exp, kepler, less, ln, pi, power, sign, sin, sqrt, tan, whole
 
 Ref = collections.namedtuple("Ref", "name rust args out work")
 Wide = collections.namedtuple("Wide", "exact size")    # a result of kind w
@@ -506,6 +506,23 @@ def _(step, *ticks):
 @ref("clock.pending_at_rate", "the same with a step of seconds/steps (D4)", "iid*", "i")
 def _(steps, seconds, *ticks):
     return [min(whole(sum((max(dt, Q(0)) for dt in ticks), Q(0)) * steps / seconds), 2**32 - 1)]
+
+
+@ref("clock.part", "kiran_clock_part: how far the next step is due, when all that are due are done", "dd*", "d")
+def _(step, *ticks):
+    left = Q(0)
+    for dt in ticks:
+        left += max(dt, Q(0))
+        left -= whole(left / step) * step
+    return [left / step]
+
+
+@ref("clock.part_at_rate", "the same with a step of seconds/steps (D4)", "iid*", "d")
+def _(steps, seconds, *ticks):
+    left = Q(0)
+    for dt in ticks:
+        left = (left + max(dt, Q(0)) * steps) % seconds
+    return [left / seconds]
 
 
 @ref("world.order", "Scheduler: how many systems, the stage and the name of each, and for each rule whose it is, whether it runs before or after, and whom (C34)", "i*", "i*")
@@ -1529,6 +1546,96 @@ def _(*a):
     # q and -q are the same turn. This is the one that ends above 0, or that has its first number above it.
     way = sign(q[3]) or sign(q[0]) or sign(q[1]) or sign(q[2])
     return at + [way * v / sqrt(n) for v in q] + [m * s for m, s in zip(mirrored, size)]
+
+
+def under(chain):
+    """Somebody who isn't turned, at the middle of what it hangs on, the nearest one first: its three axes, where it is, and whether
+    each axis is mirrored. All of it is rational."""
+    at, _size, mirrored, seen = climbed([Q(0)] * 7 + [Q(1)] * 3 + list(chain))
+    return seen, at, mirrored
+
+
+def solved(columns, to):
+    """x, y and z of such a one for a place: the three equations by their inverse, or None when something is flat."""
+    a, b, c = columns
+    whole_ = dot(a, cross(b, c))
+    return [dot(to, n) / whole_ for n in (cross(b, c), cross(c, a), cross(a, b))] if whole_ else None
+
+
+def seen_there(place, columns, at):
+    """Where a place is for somebody who hangs there. On a card, which has no depth, it has its x and y, and on a line none."""
+    to = [p - q for p, q in zip(place, at)]
+    own = solved(columns, to)
+    if own is None and not any(columns[2]):
+        own = solved(columns[:2] + [[Q(0), Q(0), Q(1)]], to)
+        own = own and own[:2] + [Q(0)]
+    return own or [Q(0)] * 3
+
+
+def mixed(a, b, u, v):
+    """a·root(u) + b·root(v), where what cancels out is seen to be 0."""
+    if _exactly(u) and _exactly(v) and a * b < 0 and a * a * u == b * b * v:
+        return Q(0)
+    return (a * sqrt(u) if a else Q(0)) + (b * sqrt(v) if b else Q(0))
+
+
+@ref("physics.shown", "the port: where the picture of a body in 2D is, and how it is turned, a part of the way from one place to another, from how its entity was turned and what that hangs on, the nearest one first", "4d4dd4f10f*", "7f")
+def _(*a):
+    """The body's turn says where the entity's upright axis points in the picture, or the one to the right when the upright one points
+    straight out of it. What the entity hangs on says which way that is there, and around its parent's z it is turned so far."""
+    place, own, chain = [p + (q - p) * a[8] for p, q in zip(a[:4], a[4:8])], a[9:13], a[13:]
+    columns, at, mirrored = under(chain)
+    here = seen_there(place[:3], columns, at)
+    x, y, z, w = own if own[0] or own[1] else (Q(0), Q(0), Q(0), Q(1))
+    which, axis = 1, (2 * (x * y - w * z), w * w - x * x + y * y - z * z, 2 * (y * z + w * x))
+    if not axis[0] and not axis[1]:
+        which, axis = 0, (w * w + x * x - y * y - z * z, 2 * (w * z + x * y), 2 * (x * z - w * y))
+    (ax, ay), (bx, by), (cx, cy) = (c[:2] for c in columns)
+    plane = ax * by - ay * bx
+    if not plane or axis[2] and (cx or cy):
+        return here + list(own)
+    # Everything here is a sine times one fraction and a cosine times another: (sine's, cosine's).
+    goal = ((Q(-1), Q(0)), (Q(0), Q(1))) if which else ((Q(0), Q(1)), (Q(1), Q(0)))
+    way = mirrored[which] * (1 if plane > 0 else -1)
+    there = [[way * (p * goal[0][k] + q * goal[1][k]) for k in range(2)] for p, q in ((by, -bx), (-ay, ax))]
+    s, c = (Q(0), Q(1)) if not place[3] else (sin(place[3]), cos(place[3]))
+    def told(p, q):
+        out = [u * v for u, v in ((p, s), (q, c)) if u and not (_exactly(v) and v == 0)]
+        return sum(out[1:], out[0]) if out else Q(0)
+    along = told(*(axis[0] * there[0][k] + axis[1] * there[1][k] for k in range(2)))
+    aside = told(*(axis[0] * there[1][k] - axis[1] * there[0][k] for k in range(2)))
+    if _exactly(aside) and not aside:
+        cosine = Q(1 if sign(along) > 0 else -1)
+    elif _exactly(along) and not along:
+        cosine = Q(0)
+    else:
+        cosine = along / sqrt(along * along + aside * aside)
+    half = 1 if sign(aside) >= 0 else -1                   # which way around; half a turn is one to the left
+    less_, more = (1 - cosine) / 2, (1 + cosine) / 2
+    length = sqrt(x * x + y * y + z * z + w * w)
+    return here + [mixed(p, half * q, more, less_) / length for p, q in ((x, -y), (y, x), (z, w), (w, -z))]
+
+
+@ref("physics3.shown", "the port: the same in 3D, where the picture is turned as the body is", "7d7dd10f*", "7f")
+def _(*a):
+    """Along the straight line between the two quaternions, by the nearer one of the two that are the later turn."""
+    part, chain = a[14], a[15:]
+    columns, at, _mirrored = under(chain)
+    here = seen_there([p + (q - p) * part for p, q in zip(a[:3], a[7:10])], columns, at)
+    first, last = a[3:7], a[10:14]
+    last = [-v for v in last] if dot(first, last) < 0 else last
+    q = [u + (v - u) * part for u, v in zip(first, last)]
+    def after(a, b):
+        (x, y, z, w), (i, j, l, r) = a, b
+        return [w * i + x * r + y * l - z * j, w * j + y * r + z * i - x * l, w * l + z * r + x * j - y * i, w * r - x * i - y * j - z * l]
+    # From the top down each turn is taken back, and what is mirrored there looked at in the mirror.
+    for k in range(len(chain) - 10, -1, -10):
+        x, y, z, w = chain[k + 3:k + 7] if any(chain[k + 3:k + 7]) else (Q(0), Q(0), Q(0), Q(1))
+        flip = [1 if v >= 0 else -1 for v in chain[k:k + 3]]
+        q = after([-x, -y, -z, w], q)
+        q = [v * f * flip[0] * flip[1] * flip[2] for v, f in zip(q, flip)] + [q[3]]
+    way = sign(q[3]) or sign(q[0]) or sign(q[1]) or sign(q[2])
+    return here + [way * v / sqrt(dot(q, q)) for v in q]
 
 
 def main():

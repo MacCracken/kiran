@@ -7,7 +7,7 @@ This is for whoever works on kiran. Whoever makes a game with it begins with [ma
 ```sh
 cyrius deps                              # vendors lib/, hisab included
 cyrius build src/main.cyr build/kiran
-build/kiran check tests/scenes/room.cyml # looks for mistakes in a scene; `run` puts it into a world
+build/kiran check tests/scenes/room.cyml # looks for mistakes in a scene; `show` says who is in it, and `run` plays it
 cyrius test                              # tests/*.tcyr
 ```
 
@@ -20,7 +20,7 @@ cyrius test                              # tests/*.tcyr
 - `docs/examples/` — nine small programs that print what happens, and a level to look at. `scripts/example.sh physics_demo` builds one as a game of its own would be, in `build/examples/`, and runs it.
 - `docs/reference/` — every public call, a page for each bundle, written from the comments in the code by `scripts/reference.py`.
 - `rust-old/` — the crate 1.1.0, frozen. It says which features there are. It is not a reference for values: those come from exact mathematics and cited sources ([ADR 006](../adr/006-one-error-limit.md)).
-- `lib/` — what `cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer,scripting,ai,dynamics,behavior,biology,chemistry,astronomy,world` vendors. Never edited. The program itself needs only what `cyrius deps` brings.
+- `lib/` — what `cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer,scripting,ai,dynamics,behavior,biology,chemistry,astronomy,world` vendors. Never edited. The program itself needs what `cyrius deps --features physics-3d` brings.
 - `scripts/port-fit.py` — whether a set of features fits in one program.
 
 ## A function, from Rust to Cyrius

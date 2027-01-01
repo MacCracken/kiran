@@ -539,7 +539,7 @@
 | `src/reload.rs` | `diff_resolves_prefabs` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_covers_children_and_keeps_runtime_ones` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_matches_repeated_names_in_order` | 4.3 | `tests/scene_update.tcyr:138` |
-| `src/reload.rs` | `diff_covers_physics_and_sound` | 6.1 | `tests/audio_bodies/heard.tcyr:88` |
+| `src/reload.rs` | `diff_covers_physics_and_sound` | 6.1 | `tests/audio_bodies/heard.tcyr:132` |
 | `src/reload.rs` | `watcher_sees_older_replacement` | 4.3 | `tests/watch.tcyr:56` |
 | `src/reload.rs` | `reload_replaces_whole_scene` | 4.3 | `tests/reload.tcyr:62` |
 | `src/reload.rs` | `failed_first_load_is_not_watched` | 4.3 | `tests/reload.tcyr:87` |
@@ -645,7 +645,7 @@
 | `src/scene.rs` | `instance_scene_with_dead_parent_spawns_nothing` | 4.2 | `tests/spawn.tcyr:431` |
 | `src/scene.rs` | `save_keeps_children_once` | 4.3 | `tests/scene_save.tcyr:190` |
 | `src/scene.rs` | `save_uses_transform_without_position` | 4.3 | `tests/scene_save.tcyr:209` |
-| `src/scene.rs` | `save_keeps_physics_and_sound` | 6.1 | `tests/audio_bodies/heard.tcyr:112` |
+| `src/scene.rs` | `save_keeps_physics_and_sound` | 6.1 | `tests/audio_bodies/heard.tcyr:156` |
 | `src/scene.rs` | `validate_scene_lists_mistakes` | 4.2 | `tests/scene_check.tcyr:42` |
 | `src/scene.rs` | `scene_file_errors_name_the_file` | 4.2 | `tests/scene.tcyr:846` |
 | `src/scene.rs` | `save_covers_every_listed_live_entity` | 4.3 | `tests/scene_save.tcyr:229` |
@@ -791,11 +791,11 @@
 | `src/world.rs` | `clock_ends_fixed_loop_for_bad_input` | 2.4 | `tests/clock.tcyr:211` |
 | `src/world.rs` | `clock_recovers_from_bad_frame_time` | 2.4 | `tests/clock.tcyr:211` |
 | `src/world.rs` | `doc 227` | 2.1 | `tests/components.tcyr:269` |
-| `tests/cli.rs` | `check_counts_children` | 5.5 | `tests/program.tcyr:58` |
-| `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 | `tests/program.tcyr:93` |
-| `tests/cli.rs` | `run_reports_live_entities` | 5.5 | `tests/program.tcyr:58` |
-| `tests/cli.rs` | `missing_file_is_an_error` | 5.5 | `tests/program.tcyr:93` |
-| `tests/cli.rs` | `deep_nesting_does_not_crash` | 5.5 | `tests/program.tcyr:187` |
+| `tests/cli.rs` | `check_counts_children` | 5.5 | `tests/program.tcyr:84` |
+| `tests/cli.rs` | `check_fails_on_mistakes` | 5.5 | `tests/program.tcyr:119` |
+| `tests/cli.rs` | `run_reports_live_entities` | 5.5 | `tests/program.tcyr:84` |
+| `tests/cli.rs` | `missing_file_is_an_error` | 5.5 | `tests/program.tcyr:119` |
+| `tests/cli.rs` | `deep_nesting_does_not_crash` | 5.5 | `tests/program.tcyr:272` |
 | `tests/integration.rs` | `scene_load_spawn_query` | 5.5 | `tests/integration.tcyr:68` |
 | `tests/integration.rs` | `world_lifecycle_spawn_despawn` | 5.5 | `tests/integration.tcyr:158` |
 | `tests/integration.rs` | `clock_drives_fixed_updates` | 5.5 | `tests/integration.tcyr:256` |
@@ -1379,26 +1379,26 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/physics.rs` | `Velocity::default` | `kiran_velocity_init` | 6.1 | `src/motion_2d.cyr:21` |
 | `src/physics.rs` | `PhysicsPosition` | `KiranBodyPlace` | 6.1 | `src/motion_2d.cyr:12` |
 | `src/physics.rs` | `PhysicsPosition::default` | `kiran_body_place_init` | 6.1 | `src/motion_2d.cyr:25` |
-| `src/physics.rs` | `PhysicsEngine` | `KiranPhysics` | 6.1 | `src/physics.cyr:53` |
-| `src/physics.rs` | `PhysicsEngine::new` | `kiran_physics_init` | 6.1 | `src/physics.cyr:90` |
-| `src/physics.rs` | `PhysicsEngine::with_config` | `kiran_physics_init` | 6.1 | `src/physics.cyr:90` |
-| `src/physics.rs` | `PhysicsEngine::register` | `kiran_physics_register` | 6.1 | `src/physics.cyr:320` |
-| `src/physics.rs` | `PhysicsEngine::unregister` | `kiran_physics_unregister` | 6.1 | `src/physics.cyr:280` |
-| `src/physics.rs` | `PhysicsEngine::entity_count` | `kiran_physics_count` | 6.1 | `src/physics.cyr:164` |
-| `src/physics.rs` | `PhysicsEngine::apply_force` | `kiran_physics_push` | 6.1 | `src/physics.cyr:384` |
-| `src/physics.rs` | `PhysicsEngine::apply_impulse` | `kiran_physics_hit` | 6.1 | `src/physics.cyr:394` |
-| `src/physics.rs` | `PhysicsEngine::body_handle` | `kiran_physics_body` | 6.1 | `src/physics.cyr:169` |
-| `src/physics.rs` | `PhysicsEngine::entity_for_body` | `kiran_physics_entity` | 6.1 | `src/physics.cyr:178` |
-| `src/physics.rs` | `PhysicsEngine::raycast` | `kiran_physics_raycast` | 6.1 | `src/physics.cyr:404` |
-| `src/physics.rs` | `PhysicsEngine::spawn_particle` | `kiran_physics_particle` | 6.1 | `src/physics.cyr:419` |
-| `src/physics.rs` | `PhysicsEngine::collision_events` | `kiran_physics_event` | 6.1 | `src/physics.cyr:432` |
-| `src/physics.rs` | `PhysicsEngine::default` | `kiran_physics_init` | 6.1 | `src/physics.cyr:90` |
+| `src/physics.rs` | `PhysicsEngine` | `KiranPhysics` | 6.1 | `src/physics.cyr:69` |
+| `src/physics.rs` | `PhysicsEngine::new` | `kiran_physics_init` | 6.1 | `src/physics.cyr:114` |
+| `src/physics.rs` | `PhysicsEngine::with_config` | `kiran_physics_init` | 6.1 | `src/physics.cyr:114` |
+| `src/physics.rs` | `PhysicsEngine::register` | `kiran_physics_register` | 6.1 | `src/physics.cyr:348` |
+| `src/physics.rs` | `PhysicsEngine::unregister` | `kiran_physics_unregister` | 6.1 | `src/physics.cyr:308` |
+| `src/physics.rs` | `PhysicsEngine::entity_count` | `kiran_physics_count` | 6.1 | `src/physics.cyr:190` |
+| `src/physics.rs` | `PhysicsEngine::apply_force` | `kiran_physics_push` | 6.1 | `src/physics.cyr:413` |
+| `src/physics.rs` | `PhysicsEngine::apply_impulse` | `kiran_physics_hit` | 6.1 | `src/physics.cyr:423` |
+| `src/physics.rs` | `PhysicsEngine::body_handle` | `kiran_physics_body` | 6.1 | `src/physics.cyr:195` |
+| `src/physics.rs` | `PhysicsEngine::entity_for_body` | `kiran_physics_entity` | 6.1 | `src/physics.cyr:204` |
+| `src/physics.rs` | `PhysicsEngine::raycast` | `kiran_physics_raycast` | 6.1 | `src/physics.cyr:433` |
+| `src/physics.rs` | `PhysicsEngine::spawn_particle` | `kiran_physics_particle` | 6.1 | `src/physics.cyr:448` |
+| `src/physics.rs` | `PhysicsEngine::collision_events` | `kiran_physics_event` | 6.1 | `src/physics.cyr:461` |
+| `src/physics.rs` | `PhysicsEngine::default` | `kiran_physics_init` | 6.1 | `src/physics.cyr:114` |
 | `src/physics.rs` | `PhysicsCollisionEvent` | `KiranCollision` | 6.1 | `src/physics.cyr:22` |
 | `src/physics.rs` | `DebugShape` | `KiranOutline` | 6.1 | `src/physics_shapes.cyr:6` |
 | `src/physics.rs` | `DebugShapeKind` | `KiranOutline` | 6.1 | `src/physics_shapes.cyr:6` |
 | `src/physics.rs` | `PhysicsEngine::debug_shapes` | `kiran_physics_outlines` | 6.1 | `src/physics_shapes.cyr:37` |
 | `src/physics.rs` | `RaycastHit` | `KiranRayHit` | 6.1 | `src/physics.cyr:29` |
-| `src/physics.rs` | `physics_step` | `kiran_physics_step` | 6.1 | `src/physics.cyr:568` |
+| `src/physics.rs` | `physics_step` | `kiran_physics_step` | 6.1 | `src/physics.cyr:608` |
 | `src/pool.rs` | `Pool` | `KiranPool` | 3.1 | `src/pool.cyr:17` |
 | `src/pool.rs` | `Pool::new` | `kiran_pool_init` | 3.1 | `src/pool.cyr:40` |
 | `src/pool.rs` | `Pool::with_capacity` | `kiran_pool_warm` | 3.1 | `src/pool.cyr:135` |
@@ -1495,7 +1495,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/reload.rs` | `ShaderReloader::poll_changes` | `kiran_shader_reloader_poll` | 4.3 | `src/reload.cyr:269` |
 | `src/reload.rs` | `ShaderReloader::poll_and_notify` | `kiran_shader_reloader_notify` | 4.3 | `src/reload.cyr:275` |
 | `src/reload.rs` | `ShaderReloader::watch_count` | `kiran_shader_reloader_count` | 4.3 | `src/reload.cyr:304` |
-| `src/reload.rs` | `apply_scene_diff` | `kiran_scene_update` | 4.3 | `src/scene_update.cyr:667` |
+| `src/reload.rs` | `apply_scene_diff` | `kiran_scene_update` | 4.3 | `src/scene_update.cyr:686` |
 | `src/render.rs` | `RenderConfig` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::json` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::default` | `kiran_render_config_init` | 5.2 | `src/render.cyr:17` |
@@ -1582,7 +1582,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:606` |
 | `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:632` |
 | `src/scene.rs` | `validate_scene` | `kiran_scene_check` | 4.2 | `src/scene_check.cyr:238` |
-| `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:215` |
+| `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:219` |
 | `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:585` |
 | `src/scene.rs` | `spawn_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:585` |
 | `src/script.rs` | `Script` | `KiranScript` | 9.2 | `src/script.cyr:30` |
@@ -1722,23 +1722,23 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/world.rs` | `Scheduler::new` | `kiran_scheduler_init` | 2.3 | `src/scheduler.cyr:95` |
 | `src/world.rs` | `Scheduler::add_system` | `kiran_scheduler_add` | 2.3 | `src/scheduler.cyr:152` |
 | `src/world.rs` | `Scheduler::run` | `kiran_scheduler_run` | 2.3 | `src/scheduler.cyr:351` |
-| `src/world.rs` | `Scheduler::system_count` | `kiran_scheduler_count` | 2.3 | `src/scheduler.cyr:371` |
-| `src/world.rs` | `Scheduler::system_names` | `kiran_scheduler_name` | 2.3 | `src/scheduler.cyr:377` |
+| `src/world.rs` | `Scheduler::system_count` | `kiran_scheduler_count` | 2.3 | `src/scheduler.cyr:378` |
+| `src/world.rs` | `Scheduler::system_names` | `kiran_scheduler_name` | 2.3 | `src/scheduler.cyr:384` |
 | `src/world.rs` | `FnSystem` | `KiranFnSystem` | 2.3 | `src/scheduler.cyr:44` |
 | `src/world.rs` | `FnSystem::new` | `kiran_scheduler_add_fn` | 2.3 | `src/scheduler.cyr:161` |
-| `src/world.rs` | `GameClock` | `KiranClock` | 2.4 | `src/clock.cyr:22` |
-| `src/world.rs` | `GameClock::default` | `kiran_clock_init` | 2.4 | `src/clock.cyr:52` |
-| `src/world.rs` | `GameClock::with_timestep` | `kiran_clock_set_timestep` | 2.4 | `src/clock.cyr:93` |
-| `src/world.rs` | `GameClock::tick` | `kiran_clock_tick` | 2.4 | `src/clock.cyr:161` |
-| `src/world.rs` | `GameClock::consume_fixed` | `kiran_clock_consume` | 2.4 | `src/clock.cyr:178` |
-| `src/world.rs` | `GameClock::pending_fixed_steps` | `kiran_clock_pending` | 2.4 | `src/clock.cyr:186` |
-| `src/world.rs` | `EventBus` | `KiranEvents` | 2.2 | `src/events.cyr:15` |
-| `src/world.rs` | `EventBus::default` | `kiran_events_init` | 2.2 | `src/events.cyr:33` |
-| `src/world.rs` | `EventBus::new` | `kiran_events_init` | 2.2 | `src/events.cyr:33` |
-| `src/world.rs` | `EventBus::publish` | `kiran_publish` | 2.2 | `src/events.cyr:68` |
-| `src/world.rs` | `EventBus::drain` | `kiran_drain` | 2.2 | `src/events.cyr:89` |
-| `src/world.rs` | `EventBus::count` | `kiran_event_count` | 2.2 | `src/events.cyr:111` |
-| `src/world.rs` | `EventBus::clear` | `kiran_events_clear` | 2.2 | `src/events.cyr:121` |
+| `src/world.rs` | `GameClock` | `KiranClock` | 2.4 | `src/clock.cyr:23` |
+| `src/world.rs` | `GameClock::default` | `kiran_clock_init` | 2.4 | `src/clock.cyr:53` |
+| `src/world.rs` | `GameClock::with_timestep` | `kiran_clock_set_timestep` | 2.4 | `src/clock.cyr:94` |
+| `src/world.rs` | `GameClock::tick` | `kiran_clock_tick` | 2.4 | `src/clock.cyr:162` |
+| `src/world.rs` | `GameClock::consume_fixed` | `kiran_clock_consume` | 2.4 | `src/clock.cyr:179` |
+| `src/world.rs` | `GameClock::pending_fixed_steps` | `kiran_clock_pending` | 2.4 | `src/clock.cyr:187` |
+| `src/world.rs` | `EventBus` | `KiranEvents` | 2.2 | `src/events.cyr:28` |
+| `src/world.rs` | `EventBus::default` | `kiran_events_init` | 2.2 | `src/events.cyr:69` |
+| `src/world.rs` | `EventBus::new` | `kiran_events_init` | 2.2 | `src/events.cyr:69` |
+| `src/world.rs` | `EventBus::publish` | `kiran_publish` | 2.2 | `src/events.cyr:115` |
+| `src/world.rs` | `EventBus::drain` | `kiran_drain` | 2.2 | `src/events.cyr:149` |
+| `src/world.rs` | `EventBus::count` | `kiran_event_count` | 2.2 | `src/events.cyr:230` |
+| `src/world.rs` | `EventBus::clear` | `kiran_events_clear` | 2.2 | `src/events.cyr:250` |
 
 ## Benches
 

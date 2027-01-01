@@ -235,6 +235,53 @@ static std::vector<V> turned_axes(const Args &a) {
     return axis;
 }
 
+// Somebody who isn't turned, in the middle of what it hangs on from argument `from` on.
+static Climbed under(const Args &a, size_t from) {
+    Args b(10);
+    for (size_t k = 0; k < 10; k++) { b[k].q = Q(k < 7 ? 0 : 1); b[k].r = R(b[k].q); b[k].i = 0; }
+    b.insert(b.end(), a.begin() + long(from), a.end());
+    return climbed(b);
+}
+// The x with m·x = to, by Gauss's elimination with the largest pivot; m[row][column]. Returns false when there is no such one.
+static bool eliminated(std::vector<V> m, V to, V &x) {
+    size_t n = to.size();
+    for (size_t c = 0; c < n; c++) {
+        size_t top = c;
+        R size;
+        auto far = [](const R &v) { R o; mpfr_abs(o.v, v.v, MPFR_RNDN); return o; };
+        for (size_t r = c; r < n; r++) if (far(m[top][c]) < far(m[r][c])) top = r;
+        for (auto &row : m) for (auto &v : row) size = size + far(v);
+        if (gone(m[top][c], size)) return false;
+        std::swap(m[c], m[top]); std::swap(to[c], to[top]);
+        for (size_t r = 0; r < n; r++) {
+            if (r == c) continue;
+            R by = m[r][c] / m[c][c];
+            for (size_t k = c; k < n; k++) m[r][k] = m[r][k] - by * m[c][k];
+            R less = by * to[c], rest = to[r] - less;
+            to[r] = gone(rest, far(less)) ? R(0) : rest;
+        }
+    }
+    x = V(n);
+    for (size_t k = 0; k < n; k++) x[k] = to[k] / m[k][k];
+    return true;
+}
+// Where a place is for somebody who hangs there: on a card only its x and y, and on a line nowhere.
+static V seen_there(const V &place, const Climbed &up) {
+    std::vector<V> m(3, V(3));
+    bool card = true;
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) { m[r][c] = up.axis[c][r]; if (c == 2) card = card && zero(m[r][c]); }
+    V to = minus(place, up.at), x;
+    if (card) m[2][2] = R(1);
+    if (!eliminated(m, to, x)) return V(3);
+    if (card) x[2] = R(0);
+    return x;
+}
+static V part_way(const Args &a, size_t from, size_t to, const R &part, size_t n) {
+    V o;
+    for (size_t k = 0; k < n; k++) o.push_back((R(1) - part) * a[from + k].r + part * a[to + k].r);
+    return o;
+}
+
 static R sigma() { return R(dec("5670374419", "100000000000000000")); }      // Stefan and Boltzmann's, CODATA 2018
 // Something with a temperature that melts and boils, by all the heat that it holds above 0 K. That says how hot and what it is,
 // but for where it stands at a point exactly; there it matters which way it went last.
@@ -629,6 +676,18 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         Q sum = 0;
         for (size_t k = 2; k < a.size(); k++) sum += most(a[k].q, Q(0));
         out(floor(sum * Q(a[0].i) / Q(a[1].i)));
+    }},
+    // All the time there was, in steps, without the whole ones.
+    {"clock.part", [](const Args &a, Out &out) {
+        Q sum = 0;
+        for (size_t k = 1; k < a.size(); k++) sum += most(a[k].q, Q(0));
+        out(Q(sum / a[0].q - floor(sum / a[0].q)));
+    }},
+    {"clock.part_at_rate", [](const Args &a, Out &out) {
+        Q sum = 0;
+        for (size_t k = 2; k < a.size(); k++) sum += most(a[k].q, Q(0));
+        sum = sum * Q(a[0].i) / Q(a[1].i);
+        out(Q(sum - floor(sum)));
     }},
     {"anim.tick", [](const Args &a, Out &out) {
         // The blend ends with the first tick at which the sum reaches its length. The new clip has been running since the first.
@@ -1271,6 +1330,65 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         for (auto &x : at) out(x);
         out(turn);
         for (int k = 0; k < 3; k++) out(other[k] ? -size[k] : size[k]);
+    }},
+    {"physics.shown", [](const Args &a, Out &out) {
+        Climbed up = under(a, 13);
+        V place = part_way(a, 0, 4, a[8].r, 4), own = {a[9].r, a[10].r, a[11].r, a[12].r};
+        for (auto &x : seen_there({place[0], place[1], place[2]}, up)) out(x);
+        if (zero(own[0]) && zero(own[1])) own = {R(0), R(0), R(0), R(1)};
+        // Its own upright axis or the one to the right, and where that is to be, as an angle each.
+        V u = {own[0], own[1], own[2]}, axis = swung({R(0), R(1), R(0)}, u, own[3]);
+        int which = 1;
+        if (gone(axis[0], R(1)) && gone(axis[1], R(1))) { which = 0; axis = swung({R(1), R(0), R(0)}, u, own[3]); }
+        V goal = which ? V{-Sin(place[3]), Cos(place[3])} : V{Cos(place[3]), Sin(place[3])}, there;
+        const V &deep = up.axis[2];
+        bool stays = !gone(axis[2], R(1)) && !(gone(deep[0], up.size[2]) && gone(deep[1], up.size[2]));
+        if (stays || !eliminated({{up.axis[0][0], up.axis[1][0]}, {up.axis[0][1], up.axis[1][1]}}, goal, there)) {
+            for (int k = 9; k < 13; k++) out(a[k].r);
+            return;
+        }
+        if (up.other[which]) there = along(there, R(-1));
+        R from, to;
+        mpfr_atan2(from.v, axis[1].v, axis[0].v, MPFR_RNDN);
+        mpfr_atan2(to.v, there[1].v, there[0].v, MPFR_RNDN);
+        R turn = to - from;
+        if (gone(turn, R(4))) turn = R(0);
+        if (Pi() < turn && !gone(turn - Pi(), R(4))) turn = turn - R(2) * Pi();
+        if (turn <= -Pi() || gone(turn + Pi(), R(4))) turn = turn + R(2) * Pi();
+        // The turn around z after its own.
+        R s = Sin(turn / R(2)), c = Cos(turn / R(2)), far = Sqrt(dot(own, own));
+        for (auto &x : V{c * own[0] - s * own[1], c * own[1] + s * own[0], c * own[2] + s * own[3], c * own[3] - s * own[2]}) out(gone(x, far) ? R(0) : x / far);
+    }},
+    {"physics3.shown", [](const Args &a, Out &out) {
+        Climbed up = under(a, 15);
+        for (auto &x : seen_there(part_way(a, 0, 7, a[14].r, 3), up)) out(x);
+        V first = {a[3].r, a[4].r, a[5].r, a[6].r}, last = {a[10].r, a[11].r, a[12].r, a[13].r};
+        if (dot(first, last) < R(0)) last = along(last, R(-1));
+        V q = minus(along(first, R(1) - a[14].r), along(last, -a[14].r));
+        // Where that turn brings the world's axes, and how what it hangs on sees them without any size: a turn's own inverse is the
+        // matrix read the other way. Out of that the quaternion, as for a body of a scene.
+        Args b(a.begin() + 15, a.end()), none(10);
+        for (size_t k = 0; k < 10; k++) { none[k].q = Q(k < 7 ? 0 : 1); none[k].r = R(none[k].q); none[k].i = 0; }
+        none.insert(none.end(), b.begin(), b.end());
+        std::vector<V> above = turned_axes(none), m(3, V(3));
+        for (int c = 0; c < 3; c++) {
+            V e(3);
+            e[c] = R(1);
+            e = swung(e, {q[0], q[1], q[2]}, q[3]);
+            // What is mirrored is so on both sides of its own turn.
+            for (int r = 0; r < 3; r++) m[c][r] = up.other[c] != up.other[r] ? -dot(above[r], e) : dot(above[r], e);
+        }
+        R square[4] = {R(1) + m[0][0] - m[1][1] - m[2][2], R(1) - m[0][0] + m[1][1] - m[2][2], R(1) - m[0][0] - m[1][1] + m[2][2], R(1) + m[0][0] + m[1][1] + m[2][2]};
+        int top = 0;
+        for (int k = 1; k < 4; k++) if (square[top] < square[k]) top = k;
+        R far = Sqrt(square[top]);
+        V o(4);
+        V twice = {(m[1][2] - m[2][1]) / far, (m[2][0] - m[0][2]) / far, (m[0][1] - m[1][0]) / far};
+        for (int k = 0; k < 3; k++) o[k] = k == top ? far : top == 3 ? twice[k] : (m[k][top] + m[top][k]) / far;
+        o[3] = top == 3 ? far : twice[top];
+        int way = 0;
+        for (int k : {3, 0, 1, 2}) { if (gone(o[k], R(2))) o[k] = R(0); if (!way && !zero(o[k])) way = o[k] < R(0) ? -1 : 1; }
+        for (auto &x : o) out(R(way) * x / R(2));
     }},
     {"physics3.outline", [](const Args &a, Out &out) {
         V o = swung(three(a, 7), three(a, 3), a[6].r);

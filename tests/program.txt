@@ -1,7 +1,7 @@
 What the program says, as the gate `program` holds it to: it calls each line that begins with `$ kiran`, and what
 follows has to be the same on every target, with the exit code behind it.
 
-$ kiran run tests/scenes/nested.toml
+$ kiran show tests/scenes/nested.toml
 Scene: Nested
   A lamp on a table
 Spawned 1 top-level entity:
@@ -16,7 +16,7 @@ Scene 'Nested' is valid.
   Tagged:   2
 [0]
 
-$ kiran run tests/scenes/room.cyml
+$ kiran show tests/scenes/room.cyml
 Scene: Room
 Spawned 2 top-level entities:
   [0v0] door @ (0, 0, 0)
@@ -31,7 +31,7 @@ Scene 'Room' is valid.
   Tagged:   2
 [0]
 
-$ kiran run tests/scenes/mistakes.cyml
+$ kiran show tests/scenes/mistakes.cyml
 entity 'table': there is no such prefab: tabel
 entity 'table/lamp': light_intensity has to be 0 or more: -1.0
 Scene: Mistakes
@@ -64,11 +64,11 @@ $ kiran check tests/scenes/broken.toml
 kiran: tests/scenes/broken.toml: line 5: position has to be a list of 3 numbers
 [1]
 
-$ kiran run tests/scenes/broken.toml
+$ kiran show tests/scenes/broken.toml
 kiran: tests/scenes/broken.toml: line 5: position has to be a list of 3 numbers
 [1]
 
-$ kiran run tests/scenes/empty.toml
+$ kiran show tests/scenes/empty.toml
 Scene: Nobody
 Spawned 0 top-level entities:
 World: 0 live entities
@@ -81,14 +81,14 @@ Scene 'Nobody' is valid.
   Tagged:   0
 [0]
 
-$ kiran run tests/scenes/one.toml
+$ kiran show tests/scenes/one.toml
 Scene: Alone
 Spawned 1 top-level entity:
   [0v0] Hero @ (0, 0, 0) tags=[player]
 World: 1 live entity
 [0]
 
-$ kiran run tests/scenes/nowhere.toml
+$ kiran show tests/scenes/nowhere.toml
 kiran: there is no such file: tests/scenes/nowhere.toml
 [1]
 
@@ -100,8 +100,36 @@ $ kiran check README.md
 kiran: the name of a scene's file ends with .cyml or .toml: README.md
 [1]
 
+$ kiran run tests/scenes/fall.toml --seconds 2
+kiran: only bodies move here, and nothing happens with: heat (1)
+Scene: Fall
+Played 2.00 s, 120 steps:
+  after 0.52 s: [2v0] Table meets [3v0] Cup
+  after 0.92 s: [0v0] Ground meets [1v0] Ball
+  [1v0] Ball @ (0, 5, 0) -> (0, 0.99, 0)
+  [3v0] Cup @ (0, 2, 0) -> (0, 0.74, 0)
+World: 4 live entities
+[0]
+
+$ kiran run tests/scenes/nested.toml -s 0.5
+Scene: Nested
+Played 0.50 s, 30 steps:
+  nobody is anywhere else than before
+World: 2 live entities
+[0]
+
+$ kiran run tests/scenes/broken.toml
+kiran: tests/scenes/broken.toml: line 5: position has to be a list of 3 numbers
+[1]
+
+$ kiran run tests/scenes/fall.toml --seconds soon
+kiran: this is no time to play for, in seconds: soon
+[2]
+
 $ kiran
-usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there
+usage: kiran run SCENE      plays a scene without a window, and says what came of it
+           --seconds N      for so long, and not for 10 s
+       kiran show SCENE     says who is in a scene, and where
        kiran check SCENE    looks for mistakes in a scene
        kiran --help         says this
        kiran --version      says which kiran this is
@@ -109,7 +137,9 @@ SCENE is a CYML or a TOML file
 [2]
 
 $ kiran check
-usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there
+usage: kiran run SCENE      plays a scene without a window, and says what came of it
+           --seconds N      for so long, and not for 10 s
+       kiran show SCENE     says who is in a scene, and where
        kiran check SCENE    looks for mistakes in a scene
        kiran --help         says this
        kiran --version      says which kiran this is
@@ -117,7 +147,9 @@ SCENE is a CYML or a TOML file
 [2]
 
 $ kiran check tests/scenes/empty.toml tests/scenes/nested.toml
-usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there
+usage: kiran run SCENE      plays a scene without a window, and says what came of it
+           --seconds N      for so long, and not for 10 s
+       kiran show SCENE     says who is in a scene, and where
        kiran check SCENE    looks for mistakes in a scene
        kiran --help         says this
        kiran --version      says which kiran this is
@@ -126,7 +158,9 @@ SCENE is a CYML or a TOML file
 
 $ kiran walk tests/scenes/nested.toml
 kiran: there is no such command: walk
-usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there
+usage: kiran run SCENE      plays a scene without a window, and says what came of it
+           --seconds N      for so long, and not for 10 s
+       kiran show SCENE     says who is in a scene, and where
        kiran check SCENE    looks for mistakes in a scene
        kiran --help         says this
        kiran --version      says which kiran this is
@@ -135,7 +169,9 @@ SCENE is a CYML or a TOML file
 
 $ kiran check --json tests/scenes/nested.toml
 kiran: there is no such option: --json
-usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there
+usage: kiran run SCENE      plays a scene without a window, and says what came of it
+           --seconds N      for so long, and not for 10 s
+       kiran show SCENE     says who is in a scene, and where
        kiran check SCENE    looks for mistakes in a scene
        kiran --help         says this
        kiran --version      says which kiran this is
@@ -146,8 +182,10 @@ $ kiran check -- --nested.toml
 kiran: there is no such file: --nested.toml
 [1]
 
-$ kiran run --help
-usage: kiran run SCENE      loads a scene, puts it into a world, and says what is there
+$ kiran show --help
+usage: kiran run SCENE      plays a scene without a window, and says what came of it
+           --seconds N      for so long, and not for 10 s
+       kiran show SCENE     says who is in a scene, and where
        kiran check SCENE    looks for mistakes in a scene
        kiran --help         says this
        kiran --version      says which kiran this is

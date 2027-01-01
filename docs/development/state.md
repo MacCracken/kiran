@@ -2,24 +2,25 @@
 
 > Refreshed with every phase. CLAUDE.md is preferences, process and procedures (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-31
+**Last updated**: 2027-01-01
 
 ## Version
 
-**2.0.3**, cut on 2027-01-01; its tag is the maintainer's. They tagged 2.0.0, the release of the port, 2.0.1 and 2.0.2 in the two days before. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what was ported.
+**2.0.3**, tagged by the maintainer on 2027-01-01, like 2.0.0, the release of the port, 2.0.1 and 2.0.2 in the days before. 2.1.0 is being built. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what was ported.
 
 ## Hand-over
 
-Written on 2027-01-01, with 2.0.3, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2027-01-01, in the middle of 2.1.0, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
-- **All of the port is done**, M0 to M11, each phase with its commit. All gates pass. Nothing is half finished.
+- **All of the port is done**, M0 to M11, each phase with its commit. All gates pass.
 - **The dependencies are repaired**, as far as kiran had anything to object to: 30 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in six changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
 - **2.0.1 is cut**, with the maintainer's word: a long frame counts for a quarter of a second, what nobody shows makes room, a step or a message leaves nothing behind, a busy script leaves room for others, and three repaired libraries. The release was tried: its checksums, the program, the archive, and a new project from the tag on three targets.
 - **2.0.2 is cut**, with the maintainer's word: a changed level changes only what it says differently, resources can be removed, `kiran check` finds unknown words and missing files, and animations stay smooth for days (rows 73 to 76). The release was tried like the one before.
-- **2.0.3 is cut**, with the maintainer's word: places in the world, what the camera sees, pictures and animations take less time, with the same bits ([speed](speed.md)).
-- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.1.0. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.9.0, tawami 0.8.0, hada 0.8.0 and soorat 2.5.0 have their halves of 2.4.0 ready, all released on 2026-12-31, and so was katachi 0.9.0. The calls of ayatsuri and katachi don't change any more. What they ask of kiran is in the roadmap, with where it is written. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
+- **2.0.3 is cut**, with the maintainer's word: places in the world, what the camera sees, pictures and animations take less time, with the same bits ([speed](speed.md)). The release was tried like the ones before.
+- **2.1.0 is half done**: events for several systems, a body and its entity in one place ([ADR 030](../adr/030-a-body-and-its-entity-in-one-place.md)), the loop ([ADR 031](../adr/031-the-loop-of-a-game.md)), and `kiran run`, which plays a level. To come, by the maintainer's answers (rows 77 to 82): `kiran-play`, the camera's words, the loudspeaker, files in the background, and the window by cylander 0.5.0, which was released on 2027-01-01 for this.
+- **Next** for kiran is the rest of it, and then the [roadmap](roadmap.md). The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.9.0, tawami 0.8.0, hada 0.8.0 and soorat 2.5.0 have their halves of 2.4.0 ready, all released on 2026-12-31, and so was katachi 0.9.0. The calls of ayatsuri and katachi don't change any more. What they ask of kiran is in the roadmap, with where it is written. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
 
@@ -151,6 +152,12 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 74 | And to what the game has hung on somebody who goes (2.0.2)? | 2026-12-31: it goes along (C117) |
 | 75 | Is a word in a level that nobody knows a mistake (2.0.2)? | 2026-12-31: yes, for `kiran check`, with the nearest word; one that begins with an underscore is somebody's own (C118) |
 | 76 | How closely does `kiran check` look at files (2.0.2)? | 2026-12-31: whether they are there, and by their first bytes of the right kind. The program stays small |
+| 77 | Where is an entity that has a body (2.1.0)? | 2027-01-01: kiran keeps both in one place. After a step the picture is where the body is, and smoothly on its way in between; when the game moves the entity its body goes along, and so do walls and lifts on a table that is moved ([ADR 030](../adr/030-a-body-and-its-entity-in-one-place.md)) |
+| 78 | Who makes the window that the graphics card draws into (2.1.0)? | 2027-01-01: cylander, which has learned it for this in 0.5.0 |
+| 79 | How does a level say how a camera follows (2.1.0)? | 2027-01-01: in seconds: `follow = { of = "Player", distance = 6, height = 2.5, lag = 0.15, turn_lag = 0.3, farthest = 10 }`. A lag is how long it takes to make up half of the way, and 0 is none. `smoothing` stays in code |
+| 80 | How does a game get to the loudspeaker (2.1.0)? | 2027-01-01: through vani now, and beside PipeWire later. When the sound card is taken the game goes on in silence and says why |
+| 81 | What does `kiran run` do (2.1.0)? | 2027-01-01: it plays a level without a window for as long as one says, and tells what came of it. A second program, `kiran-play`, plays it in a window with sound, keys and mouse. What `kiran run` said before is `kiran show` |
+| 82 | And gamepads (2.1.0)? | 2027-01-01: later. bhumi is asked for them now |
 
 ## Port progress
 
@@ -790,7 +797,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-151 suites with 7,239 checks, the answers to the oracle, 39 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+160 suites with 7,765 checks, the answers to the oracle, 41 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

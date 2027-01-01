@@ -30,35 +30,23 @@ says so under "Breaking" in the changelog. The nine models that 1.1.0 documents 
 *Done when* a small game opens a window, is played with keys and mouse and is heard, and the same game runs without a window and gives the
 same bits.
 
-Two things come first, as the loop is built on them:
+Events for several systems, one place for a body, the loop, and `kiran run`, which plays a level without a window, are built and not released
+yet. What is left:
 
-- [ ] **Events for several systems** — draining takes events away, so only one system can read a type of event. Sounds and a game's own
-      rules compete for collisions.
-- [ ] **One place for a body** — a `KiranBodyPlace` is separate from the `KiranTransform`, as in 1.1.0; games copy it themselves, to draw a
-      body where it has got to and before a scene is saved. Bodies on a table that the game moves are the same question
-      ([ADR 013](../adr/013-bodies-from-a-scene.md)), and so are bodies on other machines
-      ([guide](../guides/multiplayer.md#bodies)). It changes how games behave, so the maintainer decides it.
-
-Then:
-
-- [ ] **The game loop** — `kiran run` only loads a scene and says what is there. Clock, input, scheduler and renderer are there, and
-      nothing ties them together.
-  - It works **without a window from the start**: joshua runs games without a screen.
-  - salai's play button uses **the same loop**, so another program has to be able to drive it, pause it and stop it.
-  - `kiran run` then plays the scene, and what it says today becomes a word of its own.
+- [ ] **`kiran-play`**, a second program, plays a level in a window, with sound, keys and mouse (the maintainer, 2027-01-01). `kiran run` lets
+      only bodies move, and says what it passes over; the other one is to have the rest, as far as it fits into a program.
 - [ ] **A window and its input** — nothing feeds `KiranInput` from a real window.
   - Whoever has a window of their own, as salai does, **hands its input to the game**. `KiranInput` takes events from anybody, and keys by
     their HID usages, which cylander, setu and bhumi send.
-  - **To be decided**: who makes the window that soorat draws on. soorat takes one from the application, as libwayland's `wl_display` and
-    `wl_surface`. cylander opens a window on Wayland and AGNOS with keys and pointer, but speaks Wayland by itself, without libwayland, and
-    takes finished pixels.
-  - **To be decided**: gamepads. `KiranInput` knows them, and no library here reads one.
+  - cylander 0.5.0 makes the window that soorat draws on (the maintainer, 2027-01-01), on Wayland and x86_64.
+  - Gamepads come later. `KiranInput` knows them, no library here reads one, and bhumi is asked for it.
 - [ ] **A camera that follows, from a level** (the maintainer, 2027-01-01) — `KiranFollow` trails behind by its `smoothing`, in code only, and
       always looks straight at whom it follows. What it is to get:
   - a lag for turning as well, and one of its own for up and down, so that a jump doesn't shake the picture;
   - a place behind somebody that turns with them, and not only an offset in the world;
   - a distance that it never falls back beyond, and a stop before walls, which it passes through today;
-  - **to be decided**: its words in a level.
+  - its words in a level, in seconds: `follow = { of = "Player", distance = 6, height = 2.5, lag = 0.15, turn_lag = 0.3, farthest = 10 }` (the
+    maintainer, 2027-01-01).
 - [ ] **A loudspeaker** (the maintainer, 2026-12-30) — kiran makes the finished sound, and a game still has to bring it to a device
       itself. vani plays it, on Linux only, and the loop has to ask for it ([ADR 016](../adr/016-sound-that-is-finished.md)).
 - [ ] **Files that are read in the background** — `kiran_loader_poll` reads in the thread that asks, as in 1.1.0, so a large file holds

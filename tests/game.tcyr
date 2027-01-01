@@ -1,0 +1,351 @@
+# game.tcyr — the loop of a game: which systems run when, what the player does, a pause, and that a game goes the same
+# way however long its frames are.
+
+struct Place { x: f64; speed: f64; }
+struct Told { it; }                                        # an event
+struct Notes { steps; pictures; jumps; clicks; read; mark; way: f64; }
+
+# Place is one.
+impl KiranComponent for Place { fn component_name(self): cstring { return "Place"; } }
+# Told is one.
+impl KiranComponent for Told { fn component_name(self): cstring { return "Told"; } }
+# Notes is one.
+impl KiranComponent for Notes { fn component_name(self): cstring { return "Notes"; } }
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var order = 0;                                             # a str_builder of who has run
+var judged = 0;                                            # the KiranReader of the rules, and that of the picture
+var drawn = 0;
+
+# The game's notes.
+fn notes(): *Notes { return kiran_resource_mut<Notes>(world); }
+# The clock.
+fn clock(): *KiranClock { return kiran_resource_mut<KiranClock>(world); }
+# Mixes a number into the mark.
+fn mark(x): i64 {
+    var n: *Notes = notes();
+    n.mark = (n.mark ^ x) * 1099511628211;
+    return 0;
+}
+
+# A figure: it walks for as long as W is held, and jumps when the space bar is pressed.
+fn steer(w: *KiranWorld, e: *KiranError): i64 {
+    str_builder_add_cstr(order, "i");
+    var n: *Notes = notes();
+    var input: *KiranInput = kiran_resource<KiranInput>(w);
+    n.steps = n.steps + 1;
+    n.jumps = n.jumps + kiran_is_key_just_pressed(input, KIRAN_KEY_SPACE);
+    var q: KiranQuery;
+    kiran_query<Place>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var p: *Place = kiran_query_get<Place>(&q);
+        if (kiran_is_key_pressed(input, KIRAN_KEY_W) == 1) { p.speed = p.speed + 0.1; }
+        if (kiran_is_key_just_pressed(input, KIRAN_KEY_SPACE) == 1) { p.speed = p.speed * -0.7; }
+    }
+    return 0;
+}
+# It moves, and tells of each time it gets past 1.
+fn move(w: *KiranWorld, e: *KiranError): i64 {
+    str_builder_add_cstr(order, "p");
+    var q: KiranQuery;
+    kiran_query<Place>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var p: *Place = kiran_query_get<Place>(&q);
+        p.x = p.x + p.speed * clock().timestep;
+        if (p.x < 1.0) { continue; }
+        p.x = p.x - 1.0;
+        var it = Told { kiran_world_tick(w) };
+        var t, v = kiran_publish(kiran_resource_mut<KiranEvents>(w), &it, e);
+        if (t == Err) { return v; }
+    }
+    return 0;
+}
+# The rules: whoever has got past 1 counts.
+fn judge(w: *KiranWorld, e: *KiranError): i64 {
+    str_builder_add_cstr(order, "g");
+    var n: *Notes = notes();
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    var many = kiran_read<Told>(events, judged);
+    for (var i = 0; i < many; i += 1) { mark(kiran_read_at<Told>(events, judged, i).it); }
+    var q: KiranQuery;
+    kiran_query<Place>(w, &q);
+    while (kiran_query_next(&q) == 1) { mark(_kiran_f64_bits(kiran_query_get<Place>(&q).x)); }
+    return 0;
+}
+# A picture, for which a camera goes with the mouse.
+fn draw(w: *KiranWorld, e: *KiranError): i64 {
+    str_builder_add_cstr(order, "r");
+    var n: *Notes = notes();
+    var input: *KiranInput = kiran_resource<KiranInput>(w);
+    n.pictures = n.pictures + 1;
+    n.clicks = n.clicks + kiran_is_key_just_pressed(input, KIRAN_KEY_SPACE);
+    var x, y = kiran_mouse_delta(input);
+    n.way = n.way + x;
+    n.read = n.read + kiran_read<Told>(kiran_resource_mut<KiranEvents>(w), drawn);
+    return 0;
+}
+# One that fails.
+fn fail(w: *KiranWorld, e: *KiranError): i64 {
+    var t, v = _kiran_fail(e, KIRAN_ERR_INVALID_ARGUMENT, "no");
+    return v;
+}
+# One that ends the game, one that pauses it, and one that plays a frame itself.
+fn end(w: *KiranWorld, e: *KiranError): i64 { return kiran_game_stop(w) * 0; }
+# See end.
+fn halt(w: *KiranWorld, e: *KiranError): i64 { return kiran_game_pause(w, 1) * 0; }
+# See end.
+fn again(w: *KiranWorld, e: *KiranError): i64 {
+    var t, v = kiran_game_frame(w, 0.1, e);
+    if (t == Err) { return v; }
+    return 0;
+}
+# One that wants somebody else to come, later.
+fn bring(w: *KiranWorld, e: *KiranError): i64 {
+    var t, v = kiran_commands_spawn(kiran_resource_mut<KiranCommands>(w), e);
+    return (t == Err) * v;
+}
+# The parts that go along.
+fn along_step(w: *KiranWorld, e: *KiranError): i64 { return str_builder_add_cstr(order, "(") * 0; }
+# See along_step.
+fn along_picture(w: *KiranWorld, e: *KiranError): i64 { return str_builder_add_cstr(order, ")") * 0; }
+
+# Adds a system.
+fn add(name: cstring, stage, what): i64 {
+    var t, v = kiran_scheduler_add_fn(kiran_game_systems(world), name, stage, what, err);
+    return t == Ok;
+}
+# A new game with a figure.
+fn begin(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var u, v = kiran_game_start(world, err);
+    var n: Notes;
+    memset(&n, 0, sizeof(Notes));
+    n.mark = 0x4BF29CE484222325;
+    kiran_set_resource(world, &n, err);
+    add("draw", KIRAN_STAGE_RENDER, &draw);
+    add("judge", KIRAN_STAGE_GAME_LOGIC, &judge);
+    add("move", KIRAN_STAGE_PHYSICS, &move);
+    add("steer", KIRAN_STAGE_INPUT, &steer);
+    var x, e = kiran_spawn(world, err);
+    var p = Place { 0.0, 0.3 };
+    kiran_set(world, e, &p, err);
+    order = str_builder_new();
+    memset(judged, 0, sizeof(KiranReader));
+    memset(drawn, 0, sizeof(KiranReader));
+    kiran_clock_set_rate(clock(), 60, 1, err);
+    return u == Ok && v == 1;
+}
+# Who has run since the last time that this was asked.
+fn ran(): cstring {
+    var s: cstring = str_cstr(str_builder_build(order));
+    order = str_builder_new();
+    return s;
+}
+# A frame of so many seconds.
+fn frame(seconds: f64): i64 {
+    var t, v = kiran_game_frame(world, seconds, err);
+    if (t == Err) { return 0 - v; }
+    return v;
+}
+# The player presses a key or lets it go.
+fn press(key): i64 {
+    var t, v = kiran_game_input(world, KiranKeyPressed(key), err);
+    return t == Ok && v == 1;
+}
+# See press.
+fn release(key): i64 {
+    var t, v = kiran_game_input(world, KiranKeyReleased(key), err);
+    return t == Ok && v == 1;
+}
+
+# Who runs when.
+fn test_order() {
+    test_group("who runs when");
+    assert(begin() == 1, "a loop");
+    var t, v = kiran_game_start(world, err);
+    assert(t == Ok && v == 0 && kiran_scheduler_count(kiran_game_systems(world)) == 4, "only one for each world");
+    assert(frame(0.001) == 1 && streq(ran(), "r") == 1, "a frame that is shorter than a step has only a picture");
+    assert(frame(0.017) == 1 && streq(ran(), "ipgr") == 1, "then there is a step");
+    assert(frame(0.05) == 1 && streq(ran(), "ipgipgipgr") == 1, "a long one has several, and one picture");
+    t, v = kiran_game_along(world, &along_step, &along_picture, err);
+    t, v = kiran_game_along(world, &along_step, &along_picture, err);
+    assert(t == Ok && v == 0, "a part of kiran goes along once");
+    t, v = kiran_game_along(world, 0, 0, err);
+    frame(0.034);
+    assert(streq(ran(), "(ipg(ipg)r") == 1, "before the systems of each step, and of the picture");
+    assert(kiran_world_tick(world) == 6 && clock().frame == 4, "steps and frames are counted");
+    add("bring", KIRAN_STAGE_INPUT, &bring);
+    var many = kiran_entity_count(world);
+    frame(0.034);
+    assert(kiran_entity_count(world) == many + 2, "what waits is done after each step");
+    # Everybody has their matrix in the end.
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    var u, e = kiran_spawn(world, err);
+    kiran_set(world, e, &at, err);
+    frame(0.0);
+    assert(kiran_has<KiranGlobalTransform>(world, e) == 1, "and everybody has their matrix at the end");
+}
+
+# What the player does.
+fn test_input() {
+    test_group("what the player does");
+    begin();
+    press(KIRAN_KEY_SPACE);
+    for (var i = 0; i < 5; i += 1) { frame(0.002); }
+    var n: *Notes = notes();
+    assert(n.steps == 0 && n.clicks == 1 && n.jumps == 0, "a picture has a key once, and keeps it for the steps");
+    frame(0.06);
+    assert(n.steps == 4 && n.jumps == 1 && n.clicks == 1, "and the steps have it once");
+    release(KIRAN_KEY_SPACE);
+    press(KIRAN_KEY_SPACE);
+    frame(0.06);
+    assert(n.jumps == 2 && n.clicks == 2, "once more");
+    for (var i = 1; i <= 8; i += 1) {
+        kiran_game_input(world, kiran_mouse_moved(f64_from(i), 0.0), err);
+        frame(0.007);
+    }
+    assert(n.way == 7.0, "the mouse goes as far as it goes, whether there are steps or not");
+    var now: *KiranInput = kiran_resource<KiranInput>(world);
+    press(KIRAN_KEY_W);
+    assert(kiran_is_key_pressed(now, KIRAN_KEY_W) == 1, "between two frames a game can ask as well");
+    frame(0.0);
+    assert(kiran_resource<KiranInput>(world) == now && kiran_is_key_just_pressed(now, KIRAN_KEY_W) == 1,
+      "and it is still there");
+    var t, v = kiran_game_input(world, kiran_mouse_moved(F64_NAN, 0.0), err);
+    assert(t == Ok && v == 0, "what is no number is passed over");
+}
+
+# What the player does before step i.
+fn plays(i): i64 {
+    if (i % 50 == 10) { press(KIRAN_KEY_W); }
+    if (i % 50 == 30) { release(KIRAN_KEY_W); }
+    if (i % 37 == 5) { press(KIRAN_KEY_SPACE); }
+    if (i % 37 == 6) { release(KIRAN_KEY_SPACE); }
+    return 0;
+}
+# Plays 300 steps, each with so many pictures, or in one go for 0. Returns the mark.
+fn played(pictures): i64 {
+    begin();
+    var steps = 0;
+    while (steps < 300) {
+        plays(steps);
+        if (pictures == 0) { var t, v = kiran_game_play(world, 1, err); } else {
+            for (var k = 0; k < pictures; k += 1) { frame(0.0); }
+            frame(1.0 / 60.0 + 0.000000000000000002);      # just above a 60th
+        }
+        steps = notes().steps;
+    }
+    var n: *Notes = notes();
+    mark(n.jumps);
+    mark(kiran_world_tick(world));
+    return n.mark;
+}
+
+# However long the frames are.
+fn test_same() {
+    test_group("however long the frames are");
+    var mark = played(0);
+    assert(notes().jumps == 8 && notes().steps == 300 && notes().pictures == 300, "a game without a window");
+    assert(played(1) == mark && notes().pictures == 600, "goes the same way with a picture in between");
+    assert(played(5) == mark && notes().pictures == 1800, "and with many");
+    # Without a player the frames may fall as they like.
+    begin();
+    var t, v = kiran_game_play(world, 600, err);
+    assert(t == Ok && v == 600, "as many steps as one says");
+    mark = notes().mark;
+    begin();
+    var i = 0;
+    while (notes().steps < 597) {
+        frame(f64_from(1 + i * 7 % 31) / 1000.0);
+        i = i + 1;
+    }
+    while (notes().steps < 600) { frame(0.001); }
+    assert(notes().mark == mark, "any frames, the same game, to the last bit");
+    assert(notes().read > 0, "and the pictures have heard of all that happened");
+}
+
+# A pause, and the end.
+fn test_pause() {
+    test_group("a pause, and the end");
+    begin();
+    frame(0.02);
+    assert(kiran_game_is_paused(world) == 0 && kiran_game_pause(world, 1) == 0 && kiran_game_is_paused(world) == 1,
+      "it pauses");
+    var before: f64 = clock().elapsed;
+    press(KIRAN_KEY_SPACE);
+    for (var i = 0; i < 9; i += 1) { frame(0.1); }
+    var n: *Notes = notes();
+    assert(n.steps == 1 && n.pictures == 10 && clock().elapsed == before && clock().delta == 0.0,
+      "pictures go on, and no time");
+    assert(n.clicks == 1, "a menu has its keys");
+    assert(kiran_game_ahead(world, 2) == 1 && frame(0.1) == 1 && n.steps == 3 && n.jumps == 0,
+      "two steps, and no key of the pause");
+    assert(f64_abs(clock().elapsed - before - 2.0 / 60.0) < 0.000000001 && clock().frame == 11, "and their time");
+    frame(0.1);
+    assert(n.steps == 3, "and no more");
+    assert(kiran_game_pause(world, 0) == 1 && kiran_game_ahead(world, 2) == 0, "it goes on");
+    frame(0.014);
+    assert(n.steps == 4, "with what was left of a step before");
+    add("halt", KIRAN_STAGE_GAME_LOGIC, &halt);
+    frame(0.2);
+    assert(n.steps == 5 && kiran_game_is_paused(world) == 1, "a system can pause it after its step");
+    begin();
+    var t, v = kiran_game_play(world, 3, err);
+    add("end", KIRAN_STAGE_GAME_LOGIC, &end);
+    assert(frame(0.2) == 0 && notes().steps == 4 && notes().pictures == 4 && kiran_game_is_over(world) == 1,
+      "or end it");
+    assert(frame(0.2) == 0 && notes().steps == 4 && notes().pictures == 4, "then nothing happens any more");
+    t, v = kiran_game_play(world, 3, err);
+    assert(t == Ok && v == 0, "either way");
+}
+
+# What goes wrong.
+fn test_failures() {
+    test_group("what goes wrong");
+    begin();
+    add("first", KIRAN_STAGE_INPUT, &fail);
+    add("second", KIRAN_STAGE_RENDER, &fail);
+    assert(frame(0.04) == 0 - KIRAN_ERR_INVALID_ARGUMENT && streq(kiran_error_text(err), "first: no") == 1,
+      "the first failure is told");
+    assert(streq(ran(), "ipgipgr") == 1, "and everybody has had their turn");
+    var t, v = kiran_game_play(world, 5, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && notes().steps == 3, "without a window as well");
+    begin();
+    add("again", KIRAN_STAGE_INPUT, &again);
+    assert(frame(0.02) < 0 && frame(0.02) < 0 && notes().steps == 2, "a system can't play a frame");
+    kiran_world_free(world);
+    t, world = kiran_world_new(err);
+    t, v = kiran_game_frame(world, 0.1, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "without a loop there is no frame");
+    t, v = kiran_game_play(world, 1, err);
+    assert(t == Err, "and no step");
+    t, v = kiran_game_input(world, KiranKeyPressed(KIRAN_KEY_W), err);
+    assert(t == Err, "and no key");
+    t, v = kiran_game_along(world, 0, 0, err);
+    assert(t == Err && kiran_game_stop(world) == 0 && kiran_game_pause(world, 1) == 0 && kiran_game_ahead(world, 1) == 0
+      && kiran_game_is_over(world) == 0
+      && kiran_game_is_paused(world) == 0, "and nothing to stop");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    judged = alloc(sizeof(KiranReader));
+    drawn = alloc(sizeof(KiranReader));
+    test_order();
+    test_input();
+    test_same();
+    test_pause();
+    test_failures();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

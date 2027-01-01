@@ -150,7 +150,7 @@ For the port. How it works is in [ADR 024](../adr/024-figures-that-are-asked.md)
 | Files that are too large | 256 MB for each, and 10 MB for a level | `KIRAN_ASSET_MOST`, `KIRAN_SCENE_BYTES_MOST` |
 | A level that is nested very deeply | Reading, checking, spawning and despawning need no stack for its depth in CYML, and bayan refuses TOML that is too deep. Where somebody is on whom thousands hang is worked out once in a step | `src/scene.cyr`, `src/spawn.cyr`, `KiranAboves` |
 | A level that takes ever longer the more is in it | Numbers, tags, ids and children take as long for the last as for the first | `src/table.cyr`, `src/spawn.cyr`, `src/hierarchy.cyr` |
-| Names that write into a terminal | `kiran run` and `kiran check` show `_` for what moves a cursor, and so does the log | `_kiran_text_plain` |
+| Names that write into a terminal | `kiran run`, `kiran show` and `kiran check` show `_` for what moves a cursor, and so does the log | `_kiran_text_plain` |
 | A small sound file that becomes very large | shravan stops at 67,108,864 samples, and kiran refuses a sound that would have more than `KIRAN_SOUND_MOST` at the engine's rate: one that says it has a frame in a second would grow 48,000 times. The reason is told, and the entity stays silent | `src/sound_files.cyr`, `src/mix.cyr` |
 | A sound that holds the game up | One at another rate is brought to the engine's while it is heard, 1,024 frames at a time | `_kiran_sound_ready` |
 | Sounds and texts without end | 128 sounds that are heard once play at a time, and 64 texts wait for each figure | `KIRAN_SOUNDS_ONCE`, `KIRAN_SPEECH_WAITS` |

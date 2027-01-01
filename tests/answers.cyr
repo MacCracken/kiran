@@ -8,6 +8,8 @@ include "src/physics.cyr"
 include "src/physics_shapes.cyr"
 include "src/body_spot_2d.cyr"
 include "src/physics_scene.cyr"
+include "src/shown_2d.cyr"
+include "src/bodies_shown.cyr"
 include "lib/pravash.cyr"
 include "src/fluids.cyr"
 include "src/taps.cyr"
@@ -485,9 +487,10 @@ fn controllers(): i64 {
 
 # A clock: what is due after each tick, or after all of them. Returns 1 when the call was for one.
 fn clocks(): i64 {
-    var rate = asked("clock.steps_at_rate") | asked("clock.pending_at_rate");
+    var part = asked("clock.part") | asked("clock.part_at_rate");
+    var rate = asked("clock.steps_at_rate") | asked("clock.pending_at_rate") | asked("clock.part_at_rate");
     var pending = asked("clock.pending") | asked("clock.pending_at_rate");
-    if (rate == 0 && pending == 0 && asked("clock.steps") == 0) { return 0; }
+    if (rate == 0 && pending == 0 && part == 0 && asked("clock.steps") == 0) { return 0; }
     var it: KiranClock;
     var c: *KiranClock = &it;
     kiran_clock_init(c);
@@ -509,6 +512,7 @@ fn clocks(): i64 {
         if (due > longest) { longest = due; }
     }
     if (pending == 1) { return put_int(kiran_clock_pending(c)) + 1; }
+    if (part == 1) { return put_f64(kiran_clock_part(c)) + 1; }
     if (rate == 0) {
         put("d:", 2);
         put_hex(_kiran_f64_bits(c.elapsed));
@@ -603,6 +607,49 @@ fn bodies(): i64 {
     for (var k = 0; k < 3; k += 1) { put_f64(place.position[k]); }
     put_f64(place.rotation);
     for (var k = 0; k < 3; k += 1) { put_f64(size[k]); }
+    kiran_world_free(world);
+    return 1;
+}
+
+# Where the picture of a body is between two places. Returns 1 when the call was for it.
+fn picture(): i64 {
+    if (asked("physics.shown") == 0) { return 0; }
+    var r, world = kiran_world_new(0);
+    var v = 0;
+    var e = 0;
+    r, e = kiran_spawn(world, 0);
+    var below = e;
+    for (var k = 13; k + 10 <= args; k += 10) {
+        var t: KiranTransform;
+        var above = 0;
+        r, above = kiran_spawn(world, 0);
+        transform(&t, k);
+        r, v = kiran_set(world, above, &t, 0);
+        r, v = kiran_set_parent(world, below, above, 0);
+        below = above;
+    }
+    var from: KiranBodyPlace;
+    var to: KiranBodyPlace;
+    kiran_body_place_init(&from, arg[0], arg[1], arg[2]);
+    kiran_body_place_init(&to, arg[4], arg[5], arg[6]);
+    from.rotation = arg[3];
+    to.rotation = arg[7];
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    t.rotation.x = single(9);
+    t.rotation.y = single(10);
+    t.rotation.z = single(11);
+    t.rotation.w = single(12);
+    var ways = KiranSpawnWays { 0, 0 };
+    if (_kiran_body_ways_need(world, &ways, e) != 1) { return 0; }
+    _kiran_shown_say(&t, &from, &to, arg[8], _kiran_body_way_over(world, &ways, e), 15);
+    _kiran_ways_free(&ways, 0);
+    var all = &t;
+    for (var k = 0; k < 7; k += 1) {
+        put("f:", 2);
+        put_hex(load32(all + 4 * k));
+        put(" ", 1);
+    }
     kiran_world_free(world);
     return 1;
 }
@@ -997,7 +1044,8 @@ fn machines(): i64 {
 fn answer(): i64 {
     var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
     if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
-    if (known == 0) { known = animations() | profilers() | bodies() | fluids() | ways() | heard() | machines(); }
+    if (known == 0) { known = animations() | profilers() | bodies() | picture() | fluids(); }
+    if (known == 0) { known = ways() | heard() | machines(); }
     return known;
 }
 

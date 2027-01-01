@@ -91,7 +91,7 @@ What is missing in the text, or of another kind, is refused. Take from a player 
 
 ## Bodies
 
-Physics runs on the server. There a game puts each entity to where its `KiranBodyPlace` is, as it does without a network. On the other machines it does the opposite for all who are shared and not its player's: their bodies are `kiran_body_kinematic`, and before each step of physics their `KiranBodyPlace` is set to where the entity is. Otherwise a crate falls once by the server's word and once by itself.
+Physics runs on the server. There each entity is where its body is, as it is without a network: kiran's loop sees to that ([guide](making-a-game.md#where-a-body-is)). On the other machines it does the opposite for all who are shared and not its player's: their bodies are `kiran_body_kinematic`, and before each step of physics their `KiranBodyPlace` is set to where the entity is. Otherwise a crate falls once by the server's word and once by itself.
 
 ## Another way for packets
 

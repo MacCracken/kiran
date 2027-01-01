@@ -350,6 +350,12 @@ fn _kiran_scheduler_sort(s: *KiranScheduler, err: *KiranError): Result {
 # them in order; then none has run.
 # rust src/world.rs: Scheduler::run
 fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError): Result {
+    return _kiran_scheduler_run(s, 0, _KIRAN_STAGES - 1, world, err);
+}
+
+# The same for the stages `first` to `last`: kiran's loop runs those of a step and that of a picture by themselves
+# (game.cyr).
+fn _kiran_scheduler_run(s: *KiranScheduler, first, last, world: *KiranWorld, err: *KiranError): Result {
     _kiran_scheduler_sort(s, err)?;
     var failed = 0;
     var why: KiranError;
@@ -357,6 +363,7 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
     s.running = 1;
     for (var i = 0; i < vec_len(s.order); i += 1) {
         var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
+        if (one.stage < first || one.stage > last) { continue; }
         why.code = KIRAN_ERR_NONE;
         var t, v = one.it.system_run(world, &why);
         if (t == Ok || failed != 0) { continue; }

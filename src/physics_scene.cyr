@@ -97,15 +97,21 @@ fn _kiran_body_way_spot(one: *KiranBodyWay): *KiranBodySpot {
     return at + offsetof(KiranBodyWay, spot);
 }
 
-# How the one is seen from the world on whom a body hangs that a scene has given somebody, once _kiran_body_ways_up has
-# worked it out, or 0 when none of those above has a place.
+# How the one is seen from the world on whom an entity hangs, once _kiran_body_ways_need has worked it out, or 0 when
+# none of those above has a place.
+#must_use
+fn _kiran_body_way_over(w: *KiranWorld, ways: *KiranSpawnWays, entity): *KiranBodyWay {
+    var p: *KiranParent = kiran_get<KiranParent>(w, entity);
+    if (p == 0 || ways.by_entity == 0) { return _kiran_body_way(0); }
+    var up: *KiranBodyWay = _kiran_body_way(map_u64_get(ways.by_entity, _kiran_key(p.entity)));
+    if (up == 0) { return up; }
+    if (up.placed == 0) { return _kiran_body_way(0); }
+    return up;
+}
+# The same for somebody to whom a scene has given a body.
 #must_use
 fn _kiran_body_way_above(w: *KiranWorld, one: *KiranSpawned): *KiranBodyWay {
-    var p: *KiranParent = kiran_get<KiranParent>(w, one.entity);
-    if (p == 0 || one.ways.by_entity == 0) { return _kiran_body_way(0); }
-    var up: *KiranBodyWay = _kiran_body_way(map_u64_get(one.ways.by_entity, _kiran_key(p.entity)));
-    if (up == 0 || up.placed == 0) { return _kiran_body_way(0); }
-    return up;
+    return _kiran_body_way_over(w, one.ways, one.entity);
 }
 
 # Works out how all above `entity` are seen from the world, from the top down and as far as nobody has done so before,
@@ -202,7 +208,7 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
         if (has.size[0] == size[0] && has.size[1] == size[1] && has.size[2] == size[2]) {
             for (var k = 0; k < 3; k += 1) { now.position[k] = place.position[k]; }
             if (one.moved == 3) { now.rotation = place.rotation; }
-            return 0;
+            return _kiran_shown_scene(w, one, 7 + 8 * (one.moved == 3), err);
         }
     }
     var body: KiranBody;
@@ -215,7 +221,8 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
     kiran_collider_size(&c, size[0], size[1], size[2]);
     var t, code = _kiran_physics_give(w, entity, &body, &place, &c, err);
     if (t == Err && one.before == 0) { _kiran_physics_strip(w, entity); }
-    return (t == Err) * code;
+    if (t == Ok) { return _kiran_shown_scene(w, one, 15, err); }
+    return code;
 }
 
 # ── into a scene ────────────────────
@@ -309,6 +316,7 @@ fn _kiran_physics_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64
     if (place != 0 && kiran_get<KiranTransform>(w, one.entity) == 0) {
         _kiran_physics_save_place(w, one.entity, d, place);
     }
+    _kiran_shown_save(w, one.entity, d);
     var before: *KiranPhysicsDef = d.physics;
     d.physics = _kiran_physics_def(0);
     var body: *KiranBody = kiran_get<KiranBody>(w, one.entity);

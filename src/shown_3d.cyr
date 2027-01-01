@@ -1,0 +1,142 @@
+# shown_3d.cyr — how the picture of a body is turned in three dimensions, for bodies_shown.cyr: as the body is.
+
+# How many numbers a KiranBodyPlace has.
+const _KIRAN_PLACE_NUMBERS = 7;
+
+# Where a body is whose entity has this KiranTransform, seen from the one on whom it hangs, which is seen by `up`, or
+# hangs on nobody for 0.
+fn _kiran_shown_place(t: *KiranTransform, up: *KiranBodyWay, place: *KiranBodyPlace): i64 {
+    var s: KiranBodySpot;
+    var turn: KiranBodyTurn;
+    _kiran_body_spot_local(&s, t);
+    _kiran_body_turn_local(&turn, t);
+    if (up != 0) {
+        _kiran_body_spot_below(&s, _kiran_body_way_spot(up));
+        _kiran_body_turn_after(&turn, _kiran_body_way_turn(up));
+    }
+    for (var k = 0; k < 3; k += 1) { place.position[k] = _kiran_body_spot_number(&s, 9 + k); }
+    place.rotation = _kiran_body_turn_quat(&turn);
+    return 0;
+}
+
+# Turns t, which hangs on the one that is seen by `up`, or on nobody for 0, as the body is `part` of the way from the
+# place a to b: along the shorter of the two ways, and evenly along the straight line between the two quaternions, which
+# is made 1 long. For a step in which a body turns by 1 radian that is off an even turn by less than 1/200 of a radian.
+# Each number is within 1 ulp of the exact one. Returns 1, or 0 when it is none.
+fn _kiran_shown_turn(t: *KiranTransform, a: *KiranBodyPlace, b: *KiranBodyPlace, part: f64,
+  up: *KiranBodyWay): i64 {
+    var from: *f64 = _kiran_f64s(a) + 3;
+    var goal: *f64 = _kiran_f64s(b) + 3;
+    var to: *f32 = _kiran_shown_floats(t);
+    var way: f64 = _kiran_shown_way(from, goal);
+    if (_kiran_shown_quick(to, from, goal, way, part, up) == 1) { return 1; }
+    var one: f64[4];
+    var size: f64[3];
+    var turn: KiranBodyTurn;
+    for (var k = 0; k < 4; k += 1) { one[k] = from[k]; }
+    for (var k = 0; k < 3; k += 1) { size[k] = 1.0; }
+    _kiran_body_turn_set(&turn, &one, &size);
+    for (var k = 0; k < 4; k += 1) {
+        _kiran_shown_between(_kiran_wides_at(_kiran_turn_wides(&turn), k), from[k], way * goal[k], part);
+        turn.most[k] = f64_abs(from[k]) + f64_abs(goal[k]);
+    }
+    if (up != 0) { _kiran_shown_back(&turn, _kiran_body_way_turn(up)); }
+    var q: ImQuat = _kiran_body_turn_quat(&turn);
+    if (f64_is_finite(q.x + q.y + q.z + q.w) == 0) { return 0; }
+    t.rotation.x = _kiran_plain_f32(q.x);
+    t.rotation.y = _kiran_plain_f32(q.y);
+    t.rotation.z = _kiran_plain_f32(q.z);
+    t.rotation.w = _kiran_plain_f32(q.w);
+    return 1;
+}
+
+# _kiran_shown_turn in f64s, from four numbers to four others. Returns 0 where they don't tell how to round.
+fn _kiran_shown_quick(to: *f32, a: *f64, b: *f64, way: f64, part: f64, up: *KiranBodyWay): i64 {
+    var q: f64[4];
+    var off: f64[4];
+    for (var k = 0; k < 4; k += 1) { q[k] = _kiran_shown_near(a[k], way * b[k], part, _kiran_f64s(&off) + k); }
+    if (up != 0) {
+        # Back by the turn above, and then out of its mirror, see _kiran_shown_back. Each bound goes term by term, so
+        # that what is 0 in every term is 0 for sure.
+        var t: *KiranBodyTurn = _kiran_body_way_turn(up);
+        var g = _kiran_turn_wides(t);
+        var odd: f64 = t.flipped[0] * t.flipped[1] * t.flipped[2];
+        var u: f64[4];
+        var um: f64[4];
+        var p: f64[4];
+        var po: f64[4];
+        for (var k = 0; k < 4; k += 1) {
+            u[k] = _kiran_wides_at(g, k).h;
+            um[k] = t.most[k] * _KIRAN_SPOT_ROOM;
+            p[k] = q[k];
+            po[k] = off[k];
+        }
+        q[3] = u[3] * p[3] + u[0] * p[0] + u[1] * p[1] + u[2] * p[2];
+        off[3] = 0.0;
+        for (var k = 0; k < 4; k += 1) { off[3] = off[3] + t.most[k] * po[k] + um[k] * f64_abs(p[k]); }
+        for (var k = 0; k < 3; k += 1) {
+            var i = (k + 1) % 3;
+            var j = (k + 2) % 3;
+            q[k] = u[3] * p[k] - u[k] * p[3] - u[i] * p[j] + u[j] * p[i];
+            off[k] = t.most[3] * po[k] + um[3] * f64_abs(p[k]) + t.most[k] * po[3] + um[k] * f64_abs(p[3]);
+            off[k] = off[k] + t.most[i] * po[j] + um[i] * f64_abs(p[j]) + t.most[j] * po[i] + um[j] * f64_abs(p[i]);
+            if (odd * t.flipped[k] < 0.0) { q[k] = 0.0 - q[k]; }
+        }
+    }
+    var far: f64 = f64_sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    var most: f64 = off[0] + off[1] + off[2] + off[3];
+    if (f64_abs(q[3]) <= off[3] || most * 1000000.0 > far || (far > 0.0) == 0) { return 0; }
+    if (q[3] < 0.0) { far = 0.0 - far; }
+    var out: f32[4];
+    for (var k = 0; k < 4; k += 1) {
+        # Also the length is off by no more than all four together.
+        var x: f64 = q[k] / far;
+        var o: f64 = (off[k] + f64_abs(x) * most) / f64_abs(far) * 2.0;
+        if (_kiran_sure_f32(_kiran_shown_floats(&out) + k, x, o) == 0) { return 0; }
+    }
+    for (var k = 0; k < 4; k += 1) { to[3 + k] = out[k]; }
+    return 1;
+}
+
+# -1 when the shorter way from one quaternion to another is by the other one that is the same turn, else 1.
+#must_use
+fn _kiran_shown_way(a: *f64, b: *f64): f64 {
+    var dot: f64 = 0.0;
+    var most: f64 = 0.0;
+    for (var k = 0; k < 4; k += 1) {
+        dot = dot + a[k] * b[k];
+        most = most + f64_abs(a[k] * b[k]);
+    }
+    if (f64_abs(dot) <= most * _KIRAN_SPOT_ROOM) {
+        # Half a turn apart, or nearly.
+        var sum: KiranWide;
+        var one: KiranWide;
+        _kiran_wide_set(&sum, 0.0);
+        for (var k = 0; k < 4; k += 1) {
+            _kiran_wide_product_of(&one, a[k], b[k]);
+            _kiran_wide_add(&sum, &sum, &one);
+        }
+        dot = sum.h;
+    }
+    if (dot < 0.0) { return -1.0; }
+    return 1.0;
+}
+
+# Turns t back by the turn `above`, and out of its mirror: what it is seen from there.
+fn _kiran_shown_back(t: *KiranBodyTurn, above: *KiranBodyTurn): i64 {
+    var zero: KiranWide;
+    _kiran_wide_set(&zero, 0.0);
+    var back: KiranBodyTurn = *above;
+    var odd: f64 = above.flipped[0] * above.flipped[1] * above.flipped[2];
+    for (var k = 0; k < 3; k += 1) {
+        var at: *KiranWide = _kiran_wides_at(_kiran_turn_wides(&back), k);
+        _kiran_wide_sub(at, &zero, at);
+        back.flipped[k] = 1.0;
+    }
+    _kiran_body_turn_after(t, &back);
+    for (var k = 0; k < 3; k += 1) {
+        var at: *KiranWide = _kiran_wides_at(_kiran_turn_wides(t), k);
+        if (odd * above.flipped[k] < 0.0) { _kiran_wide_sub(at, &zero, at); }
+    }
+    return 0;
+}

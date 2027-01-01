@@ -2,6 +2,16 @@
 # program itself is called by the gate `program`, with the lines of tests/program.txt. Files are made in a folder of
 # the test's own below build/, and taken away again.
 
+include "lib/impetus-3d.cyr"
+include "src/bodies.cyr"
+include "src/motion_3d.cyr"
+include "src/physics.cyr"
+include "src/physics_shapes.cyr"
+include "src/body_spot_3d.cyr"
+include "src/physics_scene.cyr"
+include "src/shown_3d.cyr"
+include "src/bodies_shown.cyr"
+include "programs/play.cyr"
 include "programs/kiran.cyr"
 
 var top: cstring = "";                                     # that folder: build/program-123
@@ -35,6 +45,22 @@ fn call(a: cstring, b: cstring, c: cstring): i64 {
     wrong = str_cstr(str_builder_build(told.sb));
     return code;
 }
+# The same with four words.
+fn call4(a: cstring, b: cstring, c: cstring, d: cstring): i64 {
+    var words: i64[5];
+    words[0] = "kiran";
+    words[1] = a;
+    words[2] = b;
+    words[3] = c;
+    words[4] = d;
+    var al = default_alloc();
+    var out = KiranWriter { al, str_builder_new(), 0 };
+    var told = KiranWriter { al, str_builder_new(), 0 };
+    var code = _kiran_program(5, &words, &out, &told);
+    said = str_cstr(str_builder_build(out.sb));
+    wrong = str_cstr(str_builder_build(told.sb));
+    return code;
+}
 # Puts a scene into a file and calls the program for it.
 fn scene(command: cstring, name: cstring, text: cstring): i64 {
     var path = in_top(name);
@@ -64,7 +90,7 @@ fn test_scenes() {
     assert(scene("check", "a.toml", nested) == 0, "one that is right");
     assert(says("Scene 'Nested' is valid.\n  Entities: 2\n  Lights:   1\n  Tagged:   2\n", "") == 1,
       "with its children");
-    assert(scene("run", "a.toml", nested) == 0, "runs");
+    assert(scene("show", "a.toml", nested) == 0, "is shown");
     var want = "Scene: Nested\nSpawned 1 top-level entity:\n  [0v0] Root @ (0, 0, 0) tags=[a]\n"
         + "World: 2 live entities\n";
     assert(says(want, "") == 1, "and is in the world");
@@ -80,12 +106,12 @@ fn test_scenes() {
         + "[[entries]]\nkind = \"entity\"\nid = \"e\"\nprefab = \"q\"\n";
     assert(scene("check", "a.cyml", room) == 0, "one with prefabs");
     assert(says("Scene 'R' is valid.\n  Entities: 5\n  Lights:   3\n  Tagged:   2\n", "") == 1, "has their lights");
-    assert(scene("run", "a.cyml", room) == 0, "and");
+    assert(scene("show", "a.cyml", room) == 0, "and");
     want = "Scene: R\nSpawned 5 top-level entities:\n  [0v0] a @ (0, 0, 0) light=1 tags=[t]\n"
         + "  [1v0] b @ (0, 0, 0) light=0.5 tags=[u, t]\n  [2v0] c @ (0, 0, 0) light=0\n  [3v0] d @ (0, 0, 0)\n"
         + "  [4v0] e @ (0, 0, 0)\nWorld: 5 live entities\n";
     assert(says(want, "") == 1, "as many are in the world");
-    assert(scene("run", "a.toml", "name = \"主人公\"\ndescription = \"x\"\n") == 0, "nobody");
+    assert(scene("show", "a.toml", "name = \"主人公\"\ndescription = \"x\"\n") == 0, "nobody");
     assert(says("Scene: 主人公\n  x\nSpawned 0 top-level entities:\nWorld: 0 live entities\n", "") == 1, "is there");
     return 0;
 }
@@ -97,7 +123,7 @@ fn test_wrong() {
     assert(scene("check", "a.toml", lamp) == 1, "a prefab that isn't there");
     var line = "entity 'Lamp': there is no such prefab: lmap\n";
     assert(says("", joined(line, "kiran: scene 'S' has 1 problem\n", "")) == 1, "is told");
-    assert(scene("run", "a.toml", lamp) == 0, "it runs all the same");
+    assert(scene("show", "a.toml", lamp) == 0, "it is shown all the same");
     var want = "Scene: S\nSpawned 1 top-level entity:\n  [0v0] Lamp @ (0, 0, 0)\nWorld: 1 live entity\n";
     assert(says(want, line) == 1, "and is told as well");
     var two = joined(lamp, "[[entities]]\nname = \"x\"\nlight_intensity = -2\n", "");
@@ -107,7 +133,7 @@ fn test_wrong() {
       "are two");
     assert(call("check", "no/such/scene.toml", 0) == 1, "a file that isn't there");
     assert(says("", "kiran: there is no such file: no/such/scene.toml\n") == 1, "either");
-    assert(scene("run", "a.toml", "name = 5\n") == 1, "no scene");
+    assert(scene("show", "a.toml", "name = 5\n") == 1, "no scene");
     assert(says("", joined("kiran: ", in_top("a.toml"), ": line 1: name has to be a text in quotes\n")) == 1,
       "says where");
     return 0;
@@ -118,7 +144,7 @@ fn test_plain() {
     test_group("names of others");
     var evil = "name = \"S\\u001b[2J\"\ndescription = \"\"\"One\nSpawned 9\\u0007 things\"\"\"\n[[entities]]\n"
         + "name = \"a\\nScene 'S' is valid.\\r\"\ntags = [\"\\u0000\", \"\\u009b2J\\u007f\", \"主人公 é\"]\n";
-    assert(scene("run", "a.toml", evil) == 0, "runs");
+    assert(scene("show", "a.toml", evil) == 0, "is shown");
     var want = "Scene: S_[2J\n  One\n  Spawned 9_ things\nSpawned 1 top-level entity:\n"
         + "  [0v0] a_Scene 'S' is valid._ @ (0, 0, 0) tags=[_, _2J_, 主人公 é]\nWorld: 1 live entity\n";
     assert(says(want, "") == 1, "without what a terminal would do");
@@ -153,6 +179,65 @@ fn test_plain() {
         right = right & (_jp_utf8_bad(str_data(plain), 0, str_len(plain)) == str_len(plain));
     }
     assert(right == 1, "and long ones keep their letters");
+    return 0;
+}
+
+# A level that is played.
+fn test_played() {
+    test_group("played");
+    var text = "name = \"Yard\"\n[[entities]]\nname = \"Ground\"\n"
+        + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [9, 0.5, 9] } }\n"
+        + "[[entities]]\nname = \"Ball\"\nposition = [0, 4, 0]\nheat = { of = \"iron\", mass = 1 }\n"
+        + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n";
+    assert(scene("run", "a.toml", text) == 0, "ten seconds");
+    assert(begins(said, "Scene: Yard\nPlayed 10.00 s, 600 steps:\n  after 0.") == 1, "are six hundred steps");
+    assert(strstr(said, "[0v0] Ground meets [1v0] Ball\n") >= 0 || strstr(said,
+        "[1v0] Ball meets [0v0] Ground\n") >= 0, "who meets whom");
+    assert(strstr(said, "  [1v0] Ball @ (0, 4, 0) -> (0, ") >= 0 && strstr(said, "Ground @") < 0, "who is elsewhere");
+    assert(streq(wrong, "kiran: only bodies move here, and nothing happens with: heat (1)\n") == 1,
+      "and what is passed over");
+    var once = said;
+    scene("run", "a.toml", text);
+    assert(streq(said, once) == 1, "twice the same");
+    file_write_all(in_top("b.toml"), text, strlen(text));
+    assert(call4("run", "--seconds", "0.5", in_top("b.toml")) == 0 && begins(said,
+        "Scene: Yard\nPlayed 0.50 s, 30 steps:\n") == 1, "half a second");
+    assert(call4("run", in_top("b.toml"), "-s", "0") == 0, "or none");
+    assert(streq(said,
+        "Scene: Yard\nPlayed 0.00 s, 0 steps:\n  nobody is anywhere else than before\nWorld: 2 live entities\n") == 1,
+      "in which nothing happens");
+    var right = 1;
+    for (var i = 0; i < 7; i += 1) {
+        var no: cstring = "-1";
+        match i {
+            0 => { no = "x"; }
+            1 => { no = ""; }
+            2 => { no = "1e3"; }
+            3 => { no = "86401"; }
+            4 => { no = "."; }
+            5 => { no = "1.2.3"; }
+            _ => { }
+        }
+        right = right & (call4("run", in_top("b.toml"), "--seconds", no) == 2) & begins(wrong,
+          "kiran: this is no time to play for, in seconds: ");
+    }
+    assert(right == 1, "what is no time is refused");
+    assert(call("run", in_top("b.toml"), "--seconds") == 2 && begins(wrong,
+        "kiran: this option needs a value: ") == 1, "and none at all");
+    xunlink(in_top("b.toml"));
+    # Many who meet are counted and not all told.
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, text);
+    for (var i = 0; i < 50; i += 1) {
+        str_builder_add_cstr(sb, "[[entities]]\nname = \"B\"\nposition = [");
+        str_builder_add_int(sb, i % 7 * 2 - 6);
+        str_builder_add_cstr(sb, ", 2, ");
+        str_builder_add_int(sb, i / 7 * 2 - 7);
+        str_builder_add_cstr(sb,
+          "]\nphysics = { body_type = \"dynamic\", collider = { shape = \"ball\", radius = 0.3 } }\n");
+    }
+    assert(scene("run", "a.toml", str_cstr(str_builder_build(sb))) == 0 && strstr(said, "  and 1") >= 0
+      && strstr(said, " more meeting") >= 0, "forty meetings are told, and the others counted");
     return 0;
 }
 
@@ -197,7 +282,8 @@ fn test_deep() {
     var headers = str_cstr(str_builder_build(sb));
     var a = scene("check", "a.toml", headers);
     var b = scene("run", "a.toml", headers);
-    assert((a == 0 || a == 1) && (b == 0 || b == 1), "six hundred headers");
+    var c = scene("show", "a.toml", headers);
+    assert((a == 0 || a == 1) && (b == 0 || b == 1) && (c == 0 || c == 1), "six hundred headers");
     sb = str_builder_new();
     str_builder_add_cstr(sb, "name = \"Deep\"\nentities = ");
     for (var i = 0; i < 20000; i += 1) { str_builder_add_cstr(sb, "[{name = \"E\", children = "); }
@@ -225,7 +311,7 @@ fn test_deep() {
         str_builder_add_cstr(sb, "\"\n");
     }
     var chain = str_cstr(str_builder_build(sb));
-    assert(scene("run", "a.cyml", chain) == 0, "three thousand that hang on one another");
+    assert(scene("show", "a.cyml", chain) == 0, "three thousand that hang on one another");
     var want = "Scene: Deep\nSpawned 1 top-level entity:\n  [0v0] e0 @ (0, 0, 0)\nWorld: 3000 live entities\n";
     assert(says(want, "") == 1 && scene("check", "a.cyml", chain) == 0, "are a scene");
     return 0;
@@ -239,7 +325,7 @@ fn test_memory() {
     file_write_all(path, text, strlen(text));
     var right = 1;
     for (var k = 0; k < 2; k += 1) {
-        var command = "run";
+        var command = "show";
         if (k == 1) { command = "check"; }
         var code = 1;
         var n = 0;
@@ -279,6 +365,7 @@ fn main(): i64 {
     test_scenes();
     test_wrong();
     test_plain();
+    test_played();
     test_words();
     test_deep();
     test_memory();

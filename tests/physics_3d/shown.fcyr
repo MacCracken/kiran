@@ -1,0 +1,29 @@
+# shown.fcyr — random worlds in three dimensions with bodies and their pictures: see ../physics/shown_games.cyr.
+
+include "tests/physics/shown_games.cyr"
+
+# Turns a place somehow.
+fn some_turn(p: *KiranBodyPlace): i64 {
+    p.rotation = ImQuat_new(some(1), some(1), some(1), 1.5 + some(1));
+    return 0;
+}
+# How far two places are apart, or 0 when one of them has no end.
+fn apart(a: *KiranBodyPlace, b: *KiranBodyPlace): f64 {
+    var far: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) { far = far + f64_abs(a.position[k] - b.position[k]); }
+    var p: ImQuat = _kiran_quat_unit(a.rotation);
+    var q: ImQuat = _kiran_quat_unit(b.rotation);
+    far = far + (1.0 - f64_abs(p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w));
+    if (f64_is_finite(far) == 0) { return 0.0; }
+    return far;
+}
+
+# The harness.
+fn main() {
+    play(400);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

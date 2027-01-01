@@ -1,0 +1,27 @@
+# shown.fcyr — random worlds in two dimensions with bodies and their pictures: see shown_games.cyr.
+
+include "tests/physics/shown_games.cyr"
+
+# Turns a place somehow.
+fn some_turn(p: *KiranBodyPlace): i64 {
+    p.rotation = some(3);
+    return 0;
+}
+# How far two places are apart, or 0 when one of them has no end.
+fn apart(a: *KiranBodyPlace, b: *KiranBodyPlace): f64 {
+    var far: f64 = f64_abs(a.position[0] - b.position[0]) + f64_abs(a.position[1] - b.position[1]);
+    var s, c = ganita_f64_sincos_cr(a.rotation - b.rotation);
+    far = far + f64_abs(s) + (1.0 - c);
+    if (f64_is_finite(far) == 0) { return 0.0; }
+    return far;
+}
+
+# The harness.
+fn main() {
+    play(400);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

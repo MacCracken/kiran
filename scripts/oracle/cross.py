@@ -423,6 +423,20 @@ def scene_body():
     return own
 
 
+def shown(flat):
+    """A body before a step and after it, a part of the way, and for one in 2D how its entity was turned; and what it hangs on."""
+    def place():
+        if flat:
+            return near(-50, 50, 3, F64) + random.choice((near(-4, 4, 1, F64), near(-4, 4, 1, F64), d(0), near(-900, 900, 1, F64)))
+        return near(-50, 50, 3, F64) + random.choice((turn_f64(), d(0, 0, 0, 1)))
+    before = place()
+    how = random.random()
+    after = before if how < 0.2 else place() if how < 0.4 else [F64.nearest(F64.value(b) + Q(random.randrange(-999, 999), 7000)) for b in before]
+    part = d(random.choice((0, 1, 0.5, 0.25, 0.1))) if random.random() < 0.4 else near(0, 1, 1, F64)
+    own = random.choice((f(0, 0, 0, 1), f(0, 0, 0, 1), f(0, 1, 0, 0), f(1, 0, 0, 1), turn())) if flat else []
+    return before + after + part + own + scene_body()[10:]
+
+
 def drives():
     """Nine drives and how much each counts: as an animal has them, or so that some pull alike, or are just at 0.2."""
     level = [random.choice((near(0, 1), f(0.2), f("0.19999999"), f(0), f(1), f(0.5)))[0] for _ in range(9)]
@@ -483,6 +497,8 @@ CASES = {
     "input.scroll_delta": lambda: random.choice((near(-3, 3, random.randrange(1, 12), F64), [random.choice(d(0.1, -0.1, 1.2)) for _ in range(9)])),
     "world.order": systems,
     "clock.steps": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))])) + frames(F64),
+    "clock.part": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))], near(Q(1, 1000), 2, 1, F64))) + frames(F64),
+    "clock.part_at_rate": lambda: random.choice(([60, 1], [10, 1], [144, 1], [60000, 1001], [random.randrange(1, 2**31), random.randrange(1, 2**31)])) + frames(F64),
     "clock.pending": lambda: random.choice((d(0.1), [F64.nearest(Q(1, 60))], near(Q(1, 1000), 2, 1, F64))) + frames(F64) if random.random() < 0.6 else [b & ~F64.sign | 1 for b in random.choice((wild(1, F64), wild(1, F64, 40)))] + random.choice((wild(5, F64), wild(5, F64, 40))),
     "clock.pending_at_rate": lambda: random.choice(([60, 1], [60000, 1001], [2**31 - 1, 1], [1, 2**31 - 1], [random.randrange(1, 2**31), random.randrange(1, 2**31)])) + random.choice((frames(F64), wild(5, F64, 40))),
     "clock.steps_at_rate": lambda: random.choice(([60, 1], [10, 1], [30, 1], [144, 1], [60000, 1001])) + frames(F64),
@@ -575,6 +591,7 @@ CASES = {
     "physics3.outline": lambda: near(-50, 50, 3, F64) + turn_f64() + near(-3, 3, 3, F64),
     "physics3.unit": lambda: random.choice((turn_f64(), near(-2, 2, 4, F64), d(0, 0, 1, 1), d(0, 3, 0, -4))),
     "physics3.scene_body": scene_body,
+    "physics.shown": lambda: shown(True), "physics3.shown": lambda: shown(False),
 }
 
 # Right on an edge, where < and <= part, or where there is nothing to divide by.
@@ -722,6 +739,17 @@ EDGES = [
 
 sixtieth, thirtieth, frame144 = F32.nearest(Q(1, 60)), F32.nearest(Q(1, 30)), F32.nearest(Q(1, 144))
 follow = f(5, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+# A picture between two places: at either end and in the middle, turned to where a half of the angle is not defined twice, on
+# its head, beside a mirror, on a card, on a line, from the side, and tipped twice.
+EDGES += [("physics.shown", d(1, 2, 3, a, 3, 2, 3, b, part) + f(*own) + f(*above)) for a, b, part in ((0, 0, 0), (0, 1, 1), (-1, 1, 0.5), (3, 3.5, 0.5), (2, "1e9", "1e-9"), ("1e-300", 0, 0.5)) for own, above in (
+    ((0, 0, 0, 1), ()), ((0, 0, 1, 0), ()), ((0, 1, 0, 0), ()), ((1, 0, 0, 0), ()), ((1, 0, 0, 1), ()), ((3, 4, 0, 0), ()), ((1, 1, 1, 1), ()), ((0, 0, 0, 0), ()),
+    ((0, 0, 0, 1), (-1, 1, 1, 0, 0, 0, 1, 1, 2, 3)), ((0, 1, 0, 0), (1, -1, 1, 0, 0, 1, 1, 1, 2, 3)), ((0, 0, 0, 1), (2, 2, 0, 0, 0, 1, 1, 1, 0, 0)), ((0, 0, 0, 1), (0, 1, 1, 0, 0, 0, 1, 0, 0, 0)),
+    ((0, 0, 0, 1), (1, 1, 1, 0, 1, 0, 1, 0, 0, 0)), ((1, 0, 0, 2), (1, 1, 1, 0, 1, 0, 3, 0, 0, 0)), ((0, 0, 0, 1), (1, 1, 1, 0, 1, 0, 3, 0, 0, 0)), ((0, 0, 0, 1), (3, 1, 1, 0, 0, 1, 3, 1, 2, 3, 1, 2, 1, 0, 0, -1, 3, 0, 0, 0)),
+    ((0, 1, 0, 0), (1, 1, 1, 0, 1, 0, 0, 0, 0, 0)))]
+EDGES += [("physics3.shown", d(1, 2, 3, *a, 3, 2, 3, *b, part) + f(*above)) for a, b, part in (((0, 0, 0, 1), (0, 0, 0, 1), 0), ((0, 0, 0, 1), (0, 0, 0, -1), 0.5), ((0, 0, 0, 1), (1, 0, 0, 0), 0.5), ((1, 0, 0, 0), (-1, 0, 0, 0), 0.25),
+    ((0, 1, 0, 0), (0, 0.6, 0.8, 0), 0.5), ((0.5, 0.5, 0.5, 0.5), (0.5, -0.5, 0.5, -0.5), 1), ((0.5, 0.5, 0.5, 0.5), (-0.5, -0.5, -0.5, 0.5), 0.5)) for above in ((), (-1, 1, 1, 0, 0, 0, 1, 1, 2, 3), (1, -2, 1, 0, 0, 1, 1, 1, 2, 3), (2, 2, 0, 0, 0, 1, 1, 1, 0, 0),
+    (0, 1, 1, 0, 0, 0, 1, 0, 0, 0), (-1, -1, -1, 1, 0, 0, 1, 0, 0, 0, -1, 1, 1, 0, 1, 0, 3, 0, 0, 0), (1, 1, 1, 0, 0, 0, 0, 1, 2, 3))]
+EDGES += [("clock.part", d(0.1, 0.1)), ("clock.part", d(0.1, 0.7)), ("clock.part", d("5e-324", "5e-324")), ("clock.part", d(3, 1, 0.5)), ("clock.part", d(1, -1, "1e-300")), ("clock.part_at_rate", [3, 1] + d(1, 0.5)), ("clock.part_at_rate", [60, 1] + d("0.016666666666666666"))]
 EDGES += [("physics3.scene_body", a) for n, a in EDGES if n == "physics.scene_body"]
 EDGES += [("physics3.scene_body", d(1, 2, 3, *axis, degrees) + f(1, 1, 1)) for axis in ((0, 0, 1), (0, -2, 0), (1, 2, 2), (1, 1, 0)) for degrees in (-450, -360, -90, 270, 360, 450, 540, 630, 720, "89.99999999999999")]
 EDGES += [("physics3.unit", d(*q)) for q in ((0, 0, 0, 1), (0, 0, 0, -5), (1, 1, 1, 1), ("1e300", "1e300", 0, "-1e300"), ("5e-324", 0, 0, "5e-324"), ("1e-300", 0, 0, 1), (0.6, 0, 0, 0.8),

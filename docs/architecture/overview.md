@@ -16,23 +16,27 @@ There is no bundle with everything: such a program is larger than what the compi
 ```
 a scene file ─ kiran_scene_load ─ kiran_scene_spawn ─→ the world
                                                           │
-          in each frame                                   │
- kiran_clock_tick ─→ how many steps are due               │
- kiran_scheduler_run ─ input ─ physics ─ game logic ─ render
-                        │         │          │          │
-              keys, mouse,   kiran_physics_   people, scripts,   kiran_propagate_transforms,
-              gamepads       step and what    heat, plants,      kiran_stage_draw,
-                             goes along       weather            kiran_audio_render
+ kiran_game_frame, or kiran_game_play                      │
+                                                          │
+   in each step   the parts that go along ─ input ─ physics ─ game logic ─ what waits is done
+                                              │        │          │
+                                  keys, mouse,   kiran_bodies_   people, scripts,
+                                  gamepads       step and what   heat, plants,
+                                                 goes along      weather
+
+   in each picture   the parts that go along ─ render ─ kiran_propagate_transforms ─ kiran_stage_draw
+                     (kiran_bodies_show)          │
+                                      cameras, animations, kiran_audio_render
 ```
 
-A game puts these calls into systems, or into a loop of its own. Each bundle has a `…_start`, which puts its resource into the world and says what a level can say of it, and a `…_step`, `…_run` or `…_flow` for a frame.
+`game.cyr` is the loop ([ADR 031](../adr/031-the-loop-of-a-game.md)). A game puts its calls into systems, or into a loop of its own. Each bundle has a `…_start`, which puts its resource into the world and says what a level can say of it, and a `…_step`, `…_run` or `…_flow` for a step.
 
 ## The world
 
 - **An entity** is a number: its place in the lower 32 bits, and how many had that place before in the upper ones. So an old number never means somebody else.
 - **Components are found by their type** ([ADR 007](../adr/007-component-ids-and-order.md)): a type says its name by the trait `KiranComponent`, and how to give back what it owns. Each has a store of its own, in pages, so a component stays where it is for as long as it is there.
 - **Resources** are the same, one for each type and world.
-- **Events** wait in a list for each type until somebody drains them.
+- **Events** wait in a list for each type. Several systems can read them, each from where it was last, and the loop lets old ones go; or somebody drains them.
 - **Order is by index**, that of the entities or of the first registration, and never by an address or a hash. The same game gives the same bits on every machine.
 - **Sums that go on are exact** ([ADR 008](../adr/008-exact-running-sums.md)), and what is stored is rounded once ([ADR 006](../adr/006-one-error-limit.md)).
 
@@ -76,6 +80,7 @@ In the order of `cyrius.cyml`:
 | `reload.cyr` | scenes and shaders while the game runs |
 | `input.cyr` | keys, the mouse, a gamepad, touches and text |
 | `actions.cyr` | what the player wants to do, and the keys for it |
+| `game.cyr` | the loop: steps, pictures, input that is handed over, a pause |
 | `camera.cyr` | a camera and its matrices |
 | `frustum.cyr` | boxes, and which of them a camera sees |
 | `controllers.cyr` | what moves a camera |
@@ -88,11 +93,11 @@ In the order of `cyrius.cyml`:
 | `preprocess.cyr` | the steps that prepare them before a game runs |
 | `log.cyr` | events, under `-D KIRAN_LOGGING` |
 
-What the command `kiran` does is in `programs/kiran.cyr`, and the viewer in `programs/show.cyr`. Neither is in a bundle.
+What the command `kiran` does is in `programs/kiran.cyr`, what its `run` plays in `programs/play.cyr`, and the viewer in `programs/show.cyr`. None of them is in a bundle. The program has bodies in three dimensions besides the core.
 
 ## Bodies
 
-A game that has bodies lists one of impetus's two bundles behind the core, and then `dist/kiran-physics.cyr` for two dimensions or `dist/kiran-physics-3d.cyr` for three. The calls are the same but for what a turn is: an angle, or a quaternion. Both have `bodies.cyr` (what an entity says of its body), `physics.cyr` (impetus's world, who has which body in it, and a step), `physics_shapes.cyr` (outlines for an editor) and `physics_scene.cyr` (bodies from a scene, and back into one); and each has its own of `motion_2d.cyr` or `motion_3d.cyr` (where a body is and how fast, and how that goes to impetus and back) and `body_spot_2d.cyr` or `body_spot_3d.cyr` (how a body from a scene is turned). The core knows nothing of them: `kiran_physics_start` puts a `KiranPhysics` into the world and asks the core to be called when a scene has a body (`kiran_scene_handle`) and when one is saved (`kiran_scene_handle_saving`).
+A game that has bodies lists one of impetus's two bundles behind the core, and then `dist/kiran-physics.cyr` for two dimensions or `dist/kiran-physics-3d.cyr` for three. The calls are the same but for what a turn is: an angle, or a quaternion. Both have `bodies.cyr` (what an entity says of its body), `physics.cyr` (impetus's world, who has which body in it, and a step), `physics_shapes.cyr` (outlines for an editor), `physics_scene.cyr` (bodies from a scene, and back into one) and `bodies_shown.cyr` (a body and its entity in one place, and on its way between two steps; [ADR 030](../adr/030-a-body-and-its-entity-in-one-place.md)); and each has its own of `motion_2d.cyr` or `motion_3d.cyr` (where a body is and how fast, and how that goes to impetus and back), `body_spot_2d.cyr` or `body_spot_3d.cyr` (how a body from a scene is turned), and `shown_2d.cyr` or `shown_3d.cyr` (how its entity is turned, seen from what that hangs on). The core knows nothing of them: `kiran_physics_start` puts a `KiranPhysics` into the world and asks the core to be called when a scene has a body (`kiran_scene_handle`) and when one is saved (`kiran_scene_handle_saving`).
 
 ## Water
 

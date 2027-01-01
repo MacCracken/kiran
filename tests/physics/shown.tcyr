@@ -1,0 +1,741 @@
+# shown.tcyr — a body and its picture in one place: where a step has brought it, where the game has put it, what hangs
+# on what, and what is seen between two steps.
+
+include "tests/physics/ways.cyr"
+
+const TOML = KIRAN_SCENE_TOML;
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+
+# Loads a scene in TOML, of which `text` is all but its name.
+fn load(text: cstring): *KiranSceneDef {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, text);
+    var whole: Str = str_builder_build(sb);
+    var t, s = kiran_scene_load(str_data(whole), str_len(whole), TOML, err);
+    if (t == Ok) { return _kiran_scene_def(s); }
+    println(kiran_error_text(err));
+    return _kiran_scene_def(0);
+}
+# A new world with these entities, and its first one.
+fn begin(text: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var u, v = kiran_physics_start(world, 0, err);
+    var s: *KiranSceneDef = load(text);
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return root(0);
+}
+# Brings the world in line with another version of it.
+fn update(text: cstring): i64 {
+    var s: *KiranSceneDef = load(text);
+    var t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    return t == Ok;
+}
+# Who is at the top, and who hangs on somebody.
+fn root(i): i64 {
+    if (i >= vec_len(roots)) { return KIRAN_ENTITY_NONE; }
+    return vec_get(roots, i);
+}
+# See root.
+fn child(e, i): i64 {
+    var c: *KiranChildren = kiran_get<KiranChildren>(world, e);
+    return vec_get(c.list, i);
+}
+# What an entity has.
+fn seen(e): *KiranTransform { return kiran_get<KiranTransform>(world, e); }
+# See seen.
+fn place(e): *KiranBodyPlace { return kiran_get<KiranBodyPlace>(world, e); }
+# See seen.
+fn speed(e): *KiranVelocity { return kiran_get<KiranVelocity>(world, e); }
+
+# Texts one behind the other, where the last may be 0.
+fn join(a: cstring, b: cstring, c: cstring, d: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, a);
+    str_builder_add_cstr(sb, b);
+    if (c != 0) { str_builder_add_cstr(sb, c); }
+    if (d != 0) { str_builder_add_cstr(sb, d); }
+    return str_cstr(str_builder_build(sb));
+}
+# Whether two numbers are the same, to within what f32s can say.
+fn nearly(x: f64, y: f64): i64 { return f64_abs(x - y) < 0.0000005; }
+# What a scene says of somebody: `above` is all before it, and how deep it is.
+fn one(above: cstring, name: cstring, more: cstring, kind: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, above);
+    str_builder_add_cstr(sb, "name = \"");
+    str_builder_add_cstr(sb, name);
+    str_builder_add_cstr(sb, "\"\n");
+    str_builder_add_cstr(sb, more);
+    if (kind != 0) {
+        str_builder_add_cstr(sb, "physics = { body_type = \"");
+        str_builder_add_cstr(sb, kind);
+        str_builder_add_cstr(sb, "\", collider = { shape = \"ball\" } }\n");
+    }
+    return str_cstr(str_builder_build(sb));
+}
+# Somebody at the top, and on the last one of these.
+fn top(above: cstring, name: cstring, more: cstring, kind: cstring): cstring {
+    return one(join(above, "[[entities]]\n", 0, 0), name, more, kind);
+}
+# See top.
+fn on(above: cstring, name: cstring, more: cstring, kind: cstring): cstring {
+    return one(join(above, "[[entities.children]]\n", 0, 0), name, more, kind);
+}
+const BALL = "dynamic";
+const WALL = "static";
+const LIFT = "kinematic";
+
+# What ways.cyr asks for: a new world, and how many bodies there are.
+fn anew(): i64 { return begin(""); }
+# See anew.
+fn bodies(): i64 { return kiran_physics_count(kiran_resource_mut<KiranPhysics>(world)); }
+
+# The three calls.
+fn step(): i64 {
+    var t, v = kiran_bodies_step(world, err);
+    return t == Ok && v == 1;
+}
+# See step.
+fn show(part: f64): i64 {
+    var t, v = kiran_bodies_show(world, part, err);
+    return t == Ok && v == 1;
+}
+# See step.
+fn settle(): i64 {
+    var t, v = kiran_bodies_settle(world, err);
+    return t == Ok && v == 1;
+}
+
+# Turns an entity around z.
+fn turn(e, degrees: f64): i64 {
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, degrees);
+    return kiran_transform_turn(seen(e), &q);
+}
+
+# Whether the entity is here, as f32s.
+fn at(e, x: f64, y: f64, z: f64): i64 {
+    var t: *KiranTransform = seen(e);
+    return t.position.x == f32_from(x) && t.position.y == f32_from(y) && t.position.z == f32_from(z);
+}
+# Whether it is turned around z by this angle. Of the two quaternions for that it has the one that ends above 0.
+fn turned(e, angle: f64): i64 {
+    var t: *KiranTransform = seen(e);
+    var s, c = ganita_f64_sincos_cr(angle * 0.5);
+    if (c < 0.0) {
+        s = 0.0 - s;
+        c = 0.0 - c;
+    }
+    return t.rotation.x == 0.0 && t.rotation.y == 0.0 && t.rotation.z == f32_from(s) && t.rotation.w == f32_from(c);
+}
+# Whether the body is here.
+fn lies(e, x: f64, y: f64, angle: f64): i64 {
+    var p: *KiranBodyPlace = place(e);
+    return p.position[0] == x && p.position[1] == y && p.rotation == angle;
+}
+# Whether the entity says the same as its body, at the top.
+fn same(e): i64 {
+    var p: *KiranBodyPlace = place(e);
+    return at(e, p.position[0], p.position[1], p.position[2]) == 1 && turned(e, p.rotation) == 1;
+}
+
+const QUARTER = 1.5707963267948966;
+
+# A step.
+fn test_steps() {
+    test_group("a step");
+    var e = begin(top("", "A", "position = [0.1, 9.0, 3.0]\nturn = [0, 0, 1, 30]\n", BALL));
+    var v: *KiranVelocity = speed(e);
+    v.linear[0] = 1.0;
+    v.angular = 2.0;
+    assert(step() == 1, "it steps");
+    var p: *KiranBodyPlace = place(e);
+    assert(p.position[1] < 9.0 && p.position[0] > 0.1 && p.rotation > 0.53 && same(e) == 1,
+      "the picture is where it is");
+    for (var i = 0; i < 100; i += 1) { step(); }
+    assert(same(e) == 1 && p.position[1] < 0.0, "also after a hundred");
+    var was: f64 = p.position[1];
+    var t, k = kiran_physics_step(world, err);
+    assert(p.position[1] < was && at(e, p.position[0], p.position[1], 3.0) == 0,
+      "without these calls it isn't touched");
+    settle();
+    assert(same(e) == 1, "until somebody asks");
+    begin("");
+    assert(step() == 1 && show(0.5) == 1, "without bodies there is nothing to do");
+    kiran_world_free(world);
+    t, world = kiran_world_new(err);
+    t, k = kiran_bodies_step(world, err);
+    var u, n = kiran_bodies_show(world, 0.5, err);
+    assert(t == Ok && k == 0 && u == Ok && n == 0, "and without physics as well");
+}
+
+# Between two steps.
+fn test_between() {
+    test_group("between two steps");
+    var e = begin(top("", "A", "position = [0.0, 9.0, 3.0]\n", BALL));
+    show(0.5);
+    assert(at(e, 0.0, 9.0, 3.0) == 1, "before the first step it is where it is");
+    var v: *KiranVelocity = speed(e);
+    v.linear[0] = 6.0;
+    v.angular = 3.0;
+    step();
+    step();
+    var b: KiranBodyPlace = *place(e);
+    step();
+    var n: KiranBodyPlace = *place(e);
+    show(0.0);
+    assert(at(e, b.position[0], b.position[1], 3.0) == 1 && turned(e, b.rotation) == 1, "at 0 it is where it was");
+    show(1.0);
+    assert(at(e, n.position[0], n.position[1], 3.0) == 1 && turned(e, n.rotation) == 1, "at 1 where it is now");
+    show(0.5);
+    assert(at(e, (b.position[0] + n.position[0]) * 0.5, (b.position[1] + n.position[1]) * 0.5, 3.0) == 1
+      && turned(e, (b.rotation + n.rotation) * 0.5) == 1, "and between them otherwise");
+    assert(memeq(place(e), &n, sizeof(KiranBodyPlace)) == 1, "its body stays");
+    settle();
+    assert(same(e) == 1, "for a step it is brought back");
+    show(F64_NAN);
+    assert(at(e, b.position[0], b.position[1], 3.0) == 1, "a part that is no number is 0");
+    show(7.0);
+    assert(same(e) == 1, "and one above 1 is 1");
+}
+
+# A level with all kinds, played for a second with so many pictures a step. Returns the places of all bodies.
+fn played(pictures, out): i64 {
+    var ship = on(top("", "Ship", "position = [0, 20, 0]\n", BALL), "Mast", "position = [0.3, 2, 0]\n", LIFT);
+    ship = on(ship, "Crate", "position = [3, 1, 0]\n", BALL);
+    begin(top(ship, "Floor", "size = [50, 1, 1]\n", WALL));
+    var v: *KiranVelocity = speed(root(0));
+    v.angular = 1.3;
+    v.linear[0] = 0.7;
+    for (var i = 0; i < 90; i += 1) {
+        step();
+        for (var k = 0; k < pictures; k += 1) { show(f64_from(k) / f64_from(pictures)); }
+    }
+    settle();
+    memcpy(out, place(root(0)), sizeof(KiranBodyPlace));
+    memcpy(out + 32, place(child(root(0), 0)), sizeof(KiranBodyPlace));
+    memcpy(out + 64, place(child(root(0), 1)), sizeof(KiranBodyPlace));
+    return memcpy(out + 96, seen(child(root(0), 1)), sizeof(KiranTransform));
+}
+
+# How many pictures there are.
+fn test_pictures() {
+    test_group("how many pictures there are");
+    var none: i64[17];
+    var some: i64[17];
+    played(0, &none);
+    played(1, &some);
+    assert(memeq(&none, &some, 136) == 1, "makes no difference, bit by bit");
+    played(7, &some);
+    assert(memeq(&none, &some, 136) == 1, "however many");
+}
+
+# The game moves an entity.
+fn test_moved() {
+    test_group("the game moves an entity");
+    var e = begin(top("", "A", "position = [0.1, 9.0, 0.0]\n", BALL));
+    step();
+    var p: *KiranBodyPlace = place(e);
+    var was: f64 = p.position[1];
+    var t: *KiranTransform = seen(e);
+    t.position.x = f32_from(5.5);
+    settle();
+    assert(p.position[0] == 5.5 && p.position[1] == was && p.rotation == 0.0, "its body goes there, and only so far");
+    step();
+    var v: *KiranVelocity = speed(e);
+    assert(p.position[0] == 5.5 && p.position[1] < was && v.linear[1] < -0.3, "and goes on as fast as it was");
+    show(0.5);
+    assert(t.position.x == f32_from(5.5), "it is there at once, and not on its way");
+    # In a picture between two steps.
+    t.position.x = f32_from(-2.0);
+    show(0.25);
+    assert(p.position[0] == -2.0 && t.position.x == f32_from(-2.0), "also from there");
+    was = p.position[1];
+    settle();
+    assert(p.position[1] == was, "the height it was drawn at is not taken for a move");
+    turn(e, 90.0);
+    settle();
+    assert(f64_abs(p.rotation - QUARTER) < 0.0000001 && p.position[1] == was, "a turn turns it");
+    t.scale.x = f32_from(3.0);
+    settle();
+    assert(t.scale.x == f32_from(3.0) && p.position[0] == -2.0, "a size changes nothing else");
+    # Both at once.
+    t.position.x = f32_from(1.0);
+    p.position[0] = 8.0;
+    settle();
+    assert(p.position[0] == 8.0 && at(e, 8.0, was, 0.0) == 1, "what its KiranBodyPlace says counts first");
+    p.position[1] = 50.0;
+    show(0.5);
+    assert(at(e, 8.0, 50.0, 0.0) == 1, "and is there at once as well");
+    t.position.y = f32_from(F64_NAN);
+    settle();
+    assert(p.position[1] == 50.0 && at(e, 8.0, 50.0, 0.0) == 1, "what is no number is undone");
+    step();
+    p.position[0] = F64_NAN;
+    step();
+    assert(p.position[0] == 8.0 && same(e) == 1, "on either side");
+    var lift = begin(top(top("", "Lift", "position = [1, 2, 0]\n", LIFT), "Table", "position = [5, 0, 0]\n", 0));
+    settle();
+    seen(lift).position.y = f32_from(F64_NAN);
+    var u, k = kiran_set_parent(world, lift, root(1), err);
+    settle();
+    assert(lies(lift, 6.0, 2.0, 0.0) == 1 && at(lift, 1.0, 2.0, 0.0) == 1,
+      "also of one that hangs on somebody else since then");
+}
+
+# What hangs on others.
+fn test_above() {
+    test_group("what hangs on others");
+    var all = on(top("", "Table", "position = [5, 0, 0]\n", 0), "Wall", "position = [0, 1, 0]\n", WALL);
+    all = on(on(all, "Lift", "position = [2, 1, 0]\n", LIFT), "Crate", "position = [4, 1, 0]\n", BALL);
+    var table = begin(all);
+    var wall = child(table, 0);
+    var lift = child(table, 1);
+    var crate = child(table, 2);
+    settle();
+    assert(lies(wall, 5.0, 1.0, 0.0) == 1 && lies(lift, 7.0, 1.0, 0.0) == 1 && lies(crate, 9.0, 1.0, 0.0) == 1,
+      "on a table");
+    var t: *KiranTransform = seen(table);
+    t.position.x = f32_from(6.0);
+    settle();
+    assert(lies(wall, 6.0, 1.0, 0.0) == 1 && lies(lift, 8.0, 1.0, 0.0) == 1 && at(wall, 0.0, 1.0, 0.0) == 1
+      && at(lift, 2.0, 1.0, 0.0) == 1, "walls and lifts go along with it");
+    assert(lies(crate, 9.0, 1.0, 0.0) == 1 && at(crate, 3.0, 1.0, 0.0) == 1,
+      "a crate stays, and is seen from elsewhere");
+    turn(table, 180.0);
+    settle();
+    assert(lies(wall, 6.0, -1.0, F64_PI) == 1 && at(crate, -3.0, -1.0, 0.0) == 1 && lies(crate, 9.0, 1.0, 0.0) == 1,
+      "the same when it is turned");
+    var q: *KiranTransform = seen(crate);
+    var quarter: HQuatf;
+    assert(f64_abs(f32_to(q.rotation.z)) == 1.0 && f32_to(q.rotation.w) == 0.0,
+      "then it is turned the other way, seen from there");
+    step();
+    assert(lies(wall, 6.0, -1.0, F64_PI) == 1 && at(wall, 0.0, 1.0, 0.0) == 1, "a step leaves a wall as it is");
+
+    # Sideways for the crate is up or down for the world.
+    kiran_turn_set(&quarter, 0.0, 0.0, 1.0, 90.0);
+    kiran_transform_turn(t, &quarter);
+    settle();
+    q.position.x = f32_from(10.0);
+    settle();
+    assert(nearly(place(crate).position[1], 10.0) == 1 && nearly(place(crate).position[0], 9.0) == 1,
+      "one that is moved on a turned table goes the way that is there");
+    kiran_turn_set(&quarter, 0.0, 0.0, 1.0, 180.0);
+    kiran_transform_turn(t, &quarter);
+    settle();
+
+    # A lift with a speed of its own.
+    var v: *KiranVelocity = speed(lift);
+    v.linear[0] = -6.0;
+    step();
+    assert(f64_abs(place(lift).position[0] - 3.9) < 0.000000001, "a lift goes");
+    assert(f64_abs(f32_to(seen(lift).position.x) - 2.1) < 0.000001, "and is seen where it is");
+    show(0.5);
+    assert(f64_abs(f32_to(seen(lift).position.x) - 2.05) < 0.000001, "on its way as well");
+    v.linear[0] = 0.0;
+    t.position.x = f32_from(0.0);
+    step();
+    assert(f64_abs(place(lift).position[0] + 2.1) < 0.000001, "and once it stands it goes along with its table");
+}
+
+# A table that falls.
+fn test_falls_along() {
+    test_group("a table that falls");
+    var all = on(top("", "Table", "position = [0, 9, 0]\n", BALL), "Lamp", "position = [0, 5, 0]\n", LIFT);
+    var table = begin(on(all, "Crate", "position = [20, 1, 0]\n", BALL));
+    var lamp = child(table, 0);
+    var crate = child(table, 1);
+    for (var i = 0; i < 30; i += 1) { step(); }
+    var p: *KiranBodyPlace = place(table);
+    assert(p.position[1] < 8.0 && same(table) == 1, "it falls");
+    assert(at(lamp, 0.0, 5.0, 0.0) == 1 && place(lamp).position[1] == f64_from(5) + f32_to(seen(table).position.y),
+      "a lamp on it falls along");
+    assert(f64_abs(f32_to(seen(crate).position.y) - 1.0) < 0.000001, "a crate falls beside it");
+    show(0.3);
+    assert(at(lamp, 0.0, 5.0, 0.0) == 1 && at(table, 0.0, p.position[1], 0.0) == 0,
+      "both are seen in the same picture");
+    # A bird that stops while the table goes on.
+    var bird = child(table, 1);
+    var c: KiranCollider;
+    var b: KiranBody;
+    kiran_body_dynamic(&b);
+    b.has_gravity_scale = 1;
+    b.gravity_scale = 0.0;
+    kiran_collider_ball(&c, 0.5);
+    var u, k = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), bird, &b, place(bird), &c, err);
+    speed(bird).linear[1] = 0.0;
+    speed(bird).linear[0] = 6.0;
+    step();
+    speed(bird).linear[0] = 0.0;
+    step();
+    show(0.0);
+    var x: f64 = f32_to(seen(bird).position.x) + f32_to(seen(table).position.x);
+    assert(f64_abs(x - place(bird).position[0]) < 0.000002,
+      "one that has stopped is seen where it is, and not where it was");
+}
+
+# A table and a crate on it, in the words in which a scene is saved.
+fn laid(height: cstring, turned_by: cstring, light: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Table\"\nposition = [5.1, ");
+    str_builder_add_cstr(sb, height);
+    str_builder_add_cstr(sb, ", 0.3]\nturn = [1.0, 2.0, 3.0, 30.0]\nsize = [1.5, 1.5, 1.5]\n\n[[entities.children]]\n"
+      + "name = \"Crate\"\nposition = [0.1, 1.0, 0.7]\nturn = [0.0, 0.0, 1.0, ");
+    str_builder_add_cstr(sb, turned_by);
+    str_builder_add_cstr(sb, "]\n");
+    str_builder_add_cstr(sb, light);
+    str_builder_add_cstr(sb, "[entities.children.physics]\nbody_type = \"dynamic\"\n"
+      + "[entities.children.physics.collider]\nshape = \"ball\"\nradius = 0.5\n");
+    return str_cstr(str_builder_build(sb));
+}
+# Whether the world is saved in these words.
+fn saved(text: cstring): i64 {
+    var t, whole = kiran_scene_save(world, roots, str_from("S"), TOML, default_alloc(), err);
+    if (t == Err) { return 0; }
+    var s: Str = whole;
+    if (streq(str_data(s) + 12, text) == 1) { return 1; }
+    println(str_data(s));
+    return 0;
+}
+
+# Scenes that change.
+fn test_scenes() {
+    test_group("scenes that change");
+    var text = laid("0.0", "10.0", "");
+    var crate = child(begin(text), 0);
+    settle();
+    show(0.5);
+    assert(saved(text) == 1, "whoever a scene has put there stays, and is saved in the same words");
+    for (var i = 0; i < 9; i += 1) { step(); }
+    show(0.5);
+    var p: *KiranBodyPlace = place(crate);
+    var was: KiranBodyPlace = *p;
+    var drawn: KiranTransform = *seen(crate);
+    assert(was.position[1] < 1.4, "it falls");
+    var u, between = kiran_scene_save(world, roots, str_from("S"), TOML, default_alloc(), err);
+    settle();
+    var t, there = kiran_scene_save(world, roots, str_from("S"), TOML, default_alloc(), err);
+    assert(u == Ok && t == Ok && str_eq(between, there) == 1, "what is saved between two steps is where its body is");
+    show(0.5);
+    update(laid("0.0", "10.0", "light_intensity = 2.0\n"));
+    assert(memeq(seen(crate), &drawn, sizeof(KiranTransform)) == 1, "another light doesn't touch it");
+    settle();
+    assert(memeq(p, &was, sizeof(KiranBodyPlace)) == 1, "nor its body");
+    text = laid("7.0", "10.0", "");
+    update(text);
+    show(0.5);
+    assert(p.position[1] > was.position[1] + 7.0 && saved(text) == 1,
+      "a table that the scene has elsewhere takes it along");
+    step();
+    text = laid("7.0", "20.0", "");
+    update(text);
+    settle();
+    assert(saved(text) == 1, "and so does another turn");
+    # The body and its entity part when there is nobody to ask, and the scene counts for both.
+    var v = 0;
+    t, v = kiran_physics_step(world, err);
+    text = laid("8.0", "20.0", "");
+    update(text);
+    settle();
+    assert(saved(text) == 1, "wherever they were");
+
+    # Somebody whom the game has turned gets a body, which is as the scene has it.
+    var plain = top("", "A", "position = [1, 2, 3]\n", 0);
+    var e = begin(plain);
+    turn(e, 90.0);
+    update(top("", "A", "position = [1, 2, 3]\n", WALL));
+    settle();
+    assert(lies(e, 1.0, 2.0, 0.0) == 1 && turned(e, 0.0) == 1, "who gets a body from a scene is turned as it says");
+    # One that the scene puts elsewhere while it is seen between two steps.
+    e = begin(top("", "A", "position = [1, 2, 3]\n", BALL));
+    speed(e).angular = 6.0;
+    step();
+    show(0.5);
+    update(top("", "A", "position = [4, 2, 3]\n", BALL));
+    settle();
+    assert(lies(e, 4.0, 2.0, 0.1) == 1 && same(e) == 1, "one that is put elsewhere stays turned as its body is");
+    # A scene whose file changes leaves alone what it says nothing new of, but for bodies on what it moves.
+    var old: *KiranSceneDef = load(laid("0.0", "10.0", ""));
+    t, roots = kiran_scene_spawn(world, old, KIRAN_ENTITY_NONE, default_alloc(), err);
+    crate = child(root(0), 0);
+    for (var i = 0; i < 9; i += 1) { step(); }
+    var next: *KiranSceneDef = load(laid("3.0", "10.0", ""));
+    var group: i64[1];
+    var done: i64[1];
+    group[0] = kiran_get<KiranSceneOrigin>(world, root(0)).group;
+    t, v = _kiran_scene_reload(world, next, old, &group, &done, err);
+    settle();
+    assert(t == Ok && nearly(f32_to(seen(crate).position.y), 1.0) == 1
+      && nearly(f32_to(seen(crate).position.x), 0.1) == 1,
+      "a table that is moved by a changed file takes what has fallen off along");
+    kiran_scene_free(old);
+    kiran_scene_free(next);
+
+    # The game moves somebody, and the table of somebody else, before there is any step.
+    var all = on(top("", "Table", "position = [5, 0, 0]\n", 0), "Wall", "position = [0, 1, 0]\n", WALL);
+    var table = begin(top(all, "Ball", "position = [0, 9, 0]\n", BALL));
+    seen(table).position.x = f32_from(6.0);
+    seen(root(1)).position.x = f32_from(2.0);
+    settle();
+    assert(lies(child(table, 0), 6.0, 1.0, 0.0) == 1 && lies(root(1), 2.0, 9.0, 0.0) == 1,
+      "what is moved before the first step counts");
+
+    # Any level: each on another one, tipped, mirrored and of all sizes.
+    var right = 1;
+    for (var i = 0; i < 12 && right == 1; i += 1) {
+        begin("");
+        var s: *KiranSceneDef = way_load(way_level(30, 4, 0, 0));
+        t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        kiran_scene_free(s);
+        var before = way_sum();
+        settle();
+        step();
+        show(0.5);
+        right = t == Ok && way_sum() == before && before != 0;
+    }
+    assert(right == 1, "nobody whom nothing moves changes, bit by bit");
+}
+# What the KiranTransforms of all are, as one number.
+fn way_sum(): i64 {
+    var sum = 1;
+    var q: KiranQuery;
+    kiran_query<KiranTransform>(world, &q);
+    while (kiran_query_next(&q) == 1) {
+        var at = kiran_get<KiranTransform>(world, q.entity);
+        for (var k = 0; k < 40; k += 4) { sum = sum * 31 + load32(at + k); }
+    }
+    return sum;
+}
+
+# Mirrors, and figures that look the other way.
+fn test_odd() {
+    test_group("mirrors, and figures that look the other way");
+    # Turned around y, and the same seen from a mirror.
+    var e = begin(top("", "A", "position = [0, 9, 0]\nturn = [0, 1, 0, 180]\n", BALL));
+    speed(e).angular = 6.0;
+    step();
+    var t: *KiranTransform = seen(e);
+    var p: *KiranBodyPlace = place(e);
+    assert(nearly(f32_to(t.rotation.y), ganita_f64_cos_cr(0.05)) == 1
+      && nearly(f32_to(t.rotation.x), -0.049979169270678331) == 1
+      && nearly(f32_to(t.rotation.w), 0.0) == 1, "a figure that looks the other way still does, and turns");
+    var back: KiranBodyPlace;
+    _kiran_shown_place(t, _kiran_body_way(0), &back);
+    assert(nearly(back.rotation, p.rotation) == 1 && p.rotation == 0.1, "as far as its body");
+    var mirror = top("", "Mirror", "position = [1, 0, 0]\nsize = [-2, 2, 2]\nturn = [0, 0, 1, 90]\n", 0);
+    e = child(begin(on(mirror, "A", "position = [1, 9, 0]\n", BALL)), 0);
+    settle();
+    var was: f64 = place(e).rotation;
+    speed(e).angular = 6.0;
+    step();
+    t = seen(e);
+    p = place(e);
+    assert(nearly(f32_to(t.rotation.z), -0.049979169270678331) == 1 && nearly(p.rotation - was, 0.1) == 1,
+      "in a mirror it turns the other way");
+    assert(nearly(f32_to(t.position.x), 1.0 + 9.81 / 7200.0) == 1 && nearly(f32_to(t.position.y), 9.0) == 1,
+      "and falls to where down is there");
+    # On something without any depth, or without any width.
+    e = child(begin(on(top("", "Card", "size = [2, 2, 0]\n", 0), "A", "position = [1, 9, 4]\n", BALL)), 0);
+    step();
+    t = seen(e);
+    assert(nearly(f32_to(t.position.y), 9.0 - 9.81 / 7200.0) == 1 && t.position.z == f32_from(4.0),
+      "on a card it falls");
+    e = child(begin(on(top("", "Line", "size = [0, 2, 2]\n", 0), "A", "position = [1, 9, 4]\n", BALL)), 0);
+    step();
+    assert(at(e, 1.0, 9.0, 4.0) == 1 && place(e).position[1] < 18.0,
+      "on a line there is no place for it, and it stays");
+    # Seen from the side, and both tipped.
+    e = child(begin(on(top("", "Side", "turn = [0, 1, 0, 90]\n", 0), "A", "position = [1, 9, 4]\n", BALL)), 0);
+    speed(e).angular = 6.0;
+    step();
+    assert(turned(e, 0.0) == 1 && at(e, 1.0, 9.0, 4.0) == 0, "what hangs on something seen from the side only moves");
+    e = child(begin(on(top("", "Askew", "turn = [0, 1, 0, 30]\n", 0), "A", "turn = [1, 0, 0, 30]\n", BALL)), 0);
+    var first: KiranTransform = *seen(e);
+    speed(e).angular = 6.0;
+    step();
+    assert(memeq(seen(e) + 0, &first, 12) == 0 && seen(e).rotation.z == first.rotation.z
+      && seen(e).rotation.x == first.rotation.x, "and so does what is tipped twice");
+}
+
+# Who has no picture, or comes and goes.
+fn test_others() {
+    test_group("who has no picture, or comes and goes");
+    var e = begin(top(top("", "A", "position = [2, 9, 0]\n", BALL), "B", "position = [5, 9, 0]\n", BALL));
+    var other = root(1);
+    kiran_remove<KiranTransform>(world, e, _kiran_as<KiranTransform>(0));
+    kiran_remove<KiranBodyPlace>(world, other, _kiran_as<KiranBodyPlace>(0));
+    assert(step() == 1 && at(other, 5.0, 9.0, 0.0) == 1 && place(e).position[1] < 9.0,
+      "without one of the two nothing is done");
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    kiran_set(world, e, &t, err);
+    settle();
+    assert(same(e) == 1 && place(e).position[1] > 8.0, "one that is added goes to its body");
+    kiran_remove<KiranTransform>(world, e, _kiran_as<KiranTransform>(0));
+    step();
+    kiran_set(world, e, &t, err);
+    settle();
+    assert(same(e) == 1 && place(e).position[1] > 8.0 && place(e).position[0] == 2.0, "also when it had one before");
+    # A game that gives the body itself.
+    var u, mine = kiran_spawn(world, err);
+    var b: KiranBody;
+    var c: KiranCollider;
+    var p: KiranBodyPlace;
+    kiran_body_dynamic(&b);
+    kiran_collider_ball(&c, 0.5);
+    kiran_body_place_init(&p, 3.0, 4.0, 5.0);
+    p.rotation = 1.0;
+    kiran_set(world, mine, &t, err);
+    kiran_set(world, mine, &p, err);
+    var k = 0;
+    u, k = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), mine, &b, &p, &c, err);
+    settle();
+    assert(at(mine, 3.0, 4.0, 5.0) == 1 && turned(mine, 1.0) == 1, "then the entity goes where the body is");
+    step();
+    show(0.5);
+    kiran_despawn(world, mine, err);
+    u, mine = kiran_spawn(world, err);
+    kiran_set(world, mine, &t, err);
+    kiran_set(world, mine, &p, err);
+    u, k = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), mine, &b, &p, &c, err);
+    settle();
+    assert(at(mine, 3.0, 4.0, 5.0) == 1, "one who comes in the place of another has nothing of it");
+    u, k = kiran_physics_unregister(kiran_resource_mut<KiranPhysics>(world), mine, err);
+    seen(mine).position.x = f32_from(9.0);
+    step();
+    assert(at(mine, 9.0, 4.0, 5.0) == 1 && place(mine).position[0] == 3.0, "without a body an entity is the game's");
+    # On a circle, which only a hand-written KiranParent makes.
+    var circle = KiranParent { e };
+    kiran_set(world, other, &circle, err);
+    circle.entity = other;
+    kiran_set(world, e, &circle, err);
+    assert(step() == 1 && show(0.5) == 1, "who hangs on a circle has no place, and nobody waits for it");
+}
+
+# A lift that the game moves by its entity, as a system.
+fn raise(w: *KiranWorld, e: *KiranError): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, root(1));
+    t.position.y = f32_from(f32_to(t.position.y) + 0.01);
+    return 0;
+}
+# Plays two seconds in the loop: in one go for 0, or in frames of so many milliseconds. Where all are, into `out`.
+fn looped(ms, out): i64 {
+    var all = top(on(top("", "Ship", "position = [0, 5, 0]\n", BALL), "Mast", "position = [0, 2, 0]\n", LIFT), "Lift",
+      "position = [0, 0, 0]\n", LIFT);
+    begin(all);
+    var t, v = kiran_game_start(world, err);
+    t, v = kiran_bodies_play(world, err);
+    t, v = kiran_bodies_play(world, err);
+    t, v = kiran_scheduler_add_fn(kiran_game_systems(world), "raise", KIRAN_STAGE_INPUT, &raise, err);
+    var right = t == Ok && kiran_scheduler_count(kiran_game_systems(world)) == 2;
+    if (ms == 0) { t, v = kiran_game_play(world, 120, err); } else {
+        while (kiran_world_tick(world) < 120) { t, v = kiran_game_frame(world, f64_from(ms) / 1000.0, err); }
+    }
+    settle();
+    memcpy(out, place(root(0)), 32);
+    memcpy(out + 32, place(child(root(0), 0)), 32);
+    memcpy(out + 64, place(root(1)), 32);
+    return right && t == Ok;
+}
+
+# In the loop of a game.
+fn test_loop() {
+    test_group("in the loop of a game");
+    var once: i64[12];
+    var frames: i64[12];
+    assert(looped(0, &once) == 1 && kiran_world_tick(world) == 120, "it moves all bodies");
+    var lift: *KiranBodyPlace = place(root(1));
+    assert(f64_abs(lift.position[1] - 1.2) < 0.00001 && place(root(0)).position[1] > 1.5,
+      "a ball rides a lift that the game raises");
+    assert(looped(1, &frames) == 1 && memeq(&once, &frames, 96) == 1, "the same with sixteen pictures for each step");
+    assert(looped(16, &frames) == 1 && memeq(&once, &frames, 96) == 1, "or with one, now and then with none");
+    var t, v = kiran_game_frame(world, 0.009, err);
+    var ship = root(0);
+    var g: *KiranGlobalTransform = kiran_get<KiranGlobalTransform>(world, ship);
+    assert(t == Ok && g != 0 && kiran_game_pause(world, 1) == 0, "and everybody is drawn where they are seen");
+    begin("");
+    t, v = kiran_bodies_play(world, err);
+    assert(t == Err, "without a loop there is none");
+}
+
+# A chain of n on which each hangs on the one before it, and every other one is a lift. It is moved at its top, and has
+# to go along. Returns how long that took at the least, in nanoseconds, or -1 when it did not.
+fn chain(n): i64 {
+    begin("");
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(world);
+    var last = KIRAN_ENTITY_NONE;
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    kiran_transform_move(&t, f32_from(1.0), f32_from(0.0), f32_from(0.0));
+    var first = 0;
+    for (var i = 0; i < n; i += 1) {
+        var r, e = kiran_spawn(world, err);
+        var v = 0;
+        kiran_set(world, e, &t, err);
+        if (i > 0) { r, v = kiran_set_parent(world, e, last, err); } else { first = e; }
+        last = e;
+        if (i % 2 == 1) { continue; }
+        var b: KiranBody;
+        var c: KiranCollider;
+        var at: KiranBodyPlace;
+        kiran_body_kinematic(&b);
+        kiran_collider_ball(&c, 0.25);
+        kiran_body_place_init(&at, f64_from(i + 1), 0.0, 0.0);
+        kiran_set(world, e, &at, err);
+        r, v = kiran_physics_register(p, e, &b, &at, &c, err);
+    }
+    settle();
+    var least = -1;
+    for (var i = 1; i <= 3; i += 1) {
+        seen(first).position.y = f32_from(f64_from(i));
+        var before = clock_now_ns();
+        settle();
+        var took = clock_now_ns() - before;
+        if (lies(last, f64_from(n), f64_from(i), 0.0) == 0) { return -1; }
+        if (least == -1 || took < least) { least = took; }
+    }
+    return least;
+}
+
+# A long chain: each link once, and not all those above it again for each. Eight times as long it takes about eight
+# times as long, and sixty-four times otherwise, on any machine.
+fn test_chain() {
+    test_group("a long chain");
+    var short = chain(101);
+    var long = chain(801);
+    assert(short > 0 && long > 0, "all go along");
+    assert(long < 30 * short, "and a longer one takes no longer for each of them");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_steps();
+    test_between();
+    test_pictures();
+    test_moved();
+    test_above();
+    test_falls_along();
+    test_scenes();
+    test_odd();
+    test_others();
+    test_loop();
+    test_chain();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

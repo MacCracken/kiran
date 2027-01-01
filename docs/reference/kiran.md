@@ -657,6 +657,7 @@ kiran_clock_init(clock);                              # steps of 1/60 s
 ...
 kiran_clock_tick(clock, seconds);                     # once in each frame, with what it took
 while (kiran_clock_consume(clock) == 1) { ... }       # the world moves on by clock.timestep
+draw(kiran_clock_part(clock));                        # and is seen a part of the way to the next step
 ```
 
 Nothing gets lost in it, after a frame or after a year: times are added up without any error (ADR 008), and rounded
@@ -710,6 +711,10 @@ fn kiran_clock_consume(c: *KiranClock): i64
 
 # How many steps are due, 4294967295 at most.
 fn kiran_clock_pending(c: *KiranClock): i64
+
+# How far the next step is due, from 0 to 1, when all that are due are done: the part of it that has passed already,
+# within 1 ulp. kiran_bodies_show takes it. With steps still due it is more than 1.
+fn kiran_clock_part(c: *KiranClock): f64
 ```
 
 ## world_time
@@ -826,9 +831,32 @@ for (var i = 0; i < many; i += 1) {
 What was taken stays where it is until the next kiran_drain of its type, and what it owns with it. What is
 published in the meantime waits for that one.
 
+So only one can take them. Several who want to know of the same things read them instead, each with a KiranReader of
+its own, which says how far it has got:
+
 ```cyrius
-# `waiting` are those that nobody has taken yet, `taken` those of the last kiran_drain, of each type.
-struct KiranEvents { waiting: KiranStores; taken: KiranStores; }
+var mine: KiranReader;                               # kept from frame to frame, and all 0 at first
+var many = kiran_read<Hit>(events, &mine);           # those that are new to this one
+for (var i = 0; i < many; i += 1) { var hit: *Hit = kiran_read_at<Hit>(events, &mine, i); }
+```
+
+That needs somebody who says when a frame is over, as kiran's loop does: kiran_events_next_frame. From then on an
+event is there until the end of the frame after its own, whether anybody has taken or read it or not. Whoever looks
+once in a frame sees each one once, and nothing piles up that nobody wants.
+
+```cyrius
+# In `waiting` are those that came last, in `taken` those before them, of each type: without frames these are what the
+# last kiran_drain has taken, and with them (`framed` 1) what came in the frame before. `marks` has a KiranEventMark for
+# each type.
+struct KiranEvents { waiting: KiranStores; taken: KiranStores; marks: KiranStores; framed; }
+
+# Events of a type are numbered from 0 on. `first` is the number of the oldest one that is still there, `next` that of
+# the first one that no kiran_drain has taken, and `from` that of the first one that the last kiran_drain took.
+struct KiranEventMark { first; next; from; many; }
+
+# How far somebody has read the events of a type: all before number `next`, and the last kiran_read gave those from
+# number `from` on. With all bits 0 it begins with the oldest one there is.
+struct KiranReader { next; from; many; }
 
 # Begins without any. Returns 1, or 0 when there is no memory.
 fn kiran_events_init(e: *KiranEvents): i64
@@ -845,6 +873,18 @@ fn kiran_drain<E: KiranComponent>(e: *KiranEvents): i64
 
 # Number i of those that the last kiran_drain of this type has taken, the first one 0, or 0 when there is none.
 fn kiran_drained<E: KiranComponent>(e: *KiranEvents, i): *E
+
+# Finds those of this type that are new to `r`, and takes them from nobody else. Returns how many there are. Each that
+# is still there is found once: see above for how long that is.
+fn kiran_read<E: KiranComponent>(e: *KiranEvents, r: *KiranReader): i64
+
+# Number i of those that the last kiran_read with `r` has found, the first one 0, or 0 when there is none, or not any
+# more.
+fn kiran_read_at<E: KiranComponent>(e: *KiranEvents, r: *KiranReader, i): *E
+
+# Says that a frame is over: whatever came in the frame before this one is given back, of all types. Once in a frame,
+# when everybody has looked. kiran's loop does it.
+fn kiran_events_next_frame(e: *KiranEvents): i64
 
 # How many of this type wait.
 fn kiran_event_count<E: KiranComponent>(e: *KiranEvents): i64
@@ -1880,11 +1920,11 @@ struct KiranOld {
 # An entry of the new version, and who it is: `old`, or 0 for somebody new. `parts` is what it gets, and `before` what
 # it remembered of the earlier version, once that is replaced. `moved` is what the scene has changed of its place, or of
 # that of somebody above it (_kiran_origin_moved). `away` is 1 for somebody whom the game has taken out of the world,
-# and who stays out of it.
+# and who stays out of it. `stood` is where somebody with a body was, when `stands` is 1.
 struct KiranFit {
     d: *KiranEntityDef; old: *KiranOld; entity; index;
     up: *KiranFit; first: *KiranFit; next: *KiranFit;
-    parts: *KiranParts; before: *KiranSceneOrigin; moved; away;
+    parts: *KiranParts; before: *KiranSceneOrigin; moved; away; stands; stood: KiranTransform;
 }
 
 # All that an update works with. It lies in the arena `al`. `olds` is a vec of the KiranOld, and `by_entity` finds
@@ -1900,7 +1940,8 @@ struct KiranUpdate { al; w: *KiranWorld; s: *KiranSceneDef; was: *KiranSceneDef;
 #
 # The scene says where somebody is, and their name, light, tags, surface and note, whatever the game has made of
 # those. A turn and a size of the game's own stay as long as the scene has none. A sound and a body are only touched
-# when the scene says something else of them than before.
+# when the scene says something else of them than before, and whoever has a body that isn't touched stays where they
+# are.
 #
 # `Err` without memory, and then nothing has changed. `Err` also when a handler fails: all else is done then, the
 # other handlers as well. The one that failed is asked again with the next update, also when that is the same scene.
@@ -2338,6 +2379,101 @@ fn kiran_actions_to_json(actions: *KiranActions, a, err: *KiranError): Result
 # Begins `actions` with what the JSON `text` says. `Ok` with how many there are. `Err` when it is no JSON, or speaks
 # of a key that there isn't, which is told with the action's name, or without memory; then `actions` is not begun.
 fn kiran_actions_from_json(actions: *KiranActions, text: Str, err: *KiranError): Result
+```
+
+## game
+
+The loop of a game: what happens in a frame, in which order, with a window or without one.
+
+```cyrius
+kiran_game_start(world, &err)?;
+kiran_scheduler_add_fn(kiran_game_systems(world), "jump", KIRAN_STAGE_INPUT, &jump, &err)?;
+...
+while (kiran_game_frame(world, seconds, &err)? == 1) { ... }   # with what the last one took, and then it is drawn
+```
+
+```cyrius
+kiran_game_play(world, 600, &err)?;                            # or so many steps, as fast as they go
+```
+
+A frame is as long as it takes to draw a picture. The world goes on in steps, which are always alike, 60 in a second
+(clock.cyr): none in one frame, and two in the next. So a game goes the same way on a fast machine and on a slow one,
+and without any picture, as long as it is given the same input in the same steps. In each step the systems run of
+
+```cyrius
+KIRAN_STAGE_INPUT, KIRAN_STAGE_PHYSICS and KIRAN_STAGE_GAME_LOGIC
+```
+
+and then what waits in the world's KiranCommands is done. What moves there moves by clock.timestep, and the time there
+is kiran_world_tick, in steps: the clock's other times are those of the frames. After the steps of a frame, also when
+there was none, those of KIRAN_STAGE_RENDER run once: what there is to see and to hear. They know how far the next
+step is due, by kiran_clock_part. At the end every entity gets its matrix (kiran_propagate_transforms), and the game
+draws.
+
+The loop is a resource of the world, so that systems reach it: they can pause the game or end it. Whoever runs a game
+in a window of their own, as an editor does, calls kiran_game_frame as well, hands over what happens in the window
+(kiran_game_input), and can pause, go on step by step, and stop.
+
+```cyrius
+# The loop. `parts` is a vec of 2 · n functions, see kiran_game_along. `paused` and `over` are 1 when it is. `asked` is
+# how many steps are still to be done in the pause. `playing` is 1 in a frame. There are two states of what the player
+# does, as a step and a picture each have what is new to them: one is the world's KiranInput, `here` says which, and the
+# other one waits in `input`.
+struct KiranGame { systems: KiranScheduler; parts; paused; over; asked; playing; here; input: KiranInput; }
+
+# Gives a world its loop, and a KiranClock, KiranEvents, KiranCommands and a KiranInput, unless it has them. One that is
+# there already stays as it is. `Ok` with 1, or with 0 when it was there. `Err` without memory.
+fn kiran_game_start(w: *KiranWorld, err: *KiranError): Result
+
+# The game's systems, or 0 before kiran_game_start.
+fn kiran_game_systems(w: *KiranWorld): *KiranScheduler
+
+# Lets a part of kiran go along with the loop: `step` is called before the systems of each step, and `picture` before
+# those of KIRAN_STAGE_RENDER. Each is a function as a system is one, and either may be 0. They are called in the order
+# in which they came. `Ok` with 1, or with 0 when the two go along already. `Err` without a loop or without memory.
+fn kiran_game_along(w: *KiranWorld, step, picture, err: *KiranError): Result
+
+# Hands the game something that the player has done, between two frames or in one. What is "just" pressed is so in the
+# next step, and in the next picture: once for each of the two, whether there are steps in this frame or not. Also the
+# mouse's way, the wheel and what is typed is what came since the last step, or since the last picture. So a camera that
+# turns with the mouse belongs into KIRAN_STAGE_RENDER, and a figure that jumps into KIRAN_STAGE_INPUT.
+#
+# `Ok` with 1, or with 0 for what is passed over, see kiran_input_process. `Err` without a loop or without memory.
+fn kiran_game_input(w: *KiranWorld, e: KiranInputEvent, err: *KiranError): Result
+
+# The first failure of a frame: the others go on, and this is what is told.
+struct KiranGameFailure { code; why: *KiranError; }
+
+# Plays a frame, `seconds` after the one before it: all steps that are due by then, and a picture. In a pause there are
+# no steps but those that somebody has asked for, and no time passes; pictures go on, so that a menu can be there.
+#
+# `Ok` with 1 as long as the game goes on, and with 0 once it is over (kiran_game_stop): then nothing happens any more.
+# `Err` when a system or a part of kiran has failed, with the first failure. All others have run nevertheless, and the
+# next frame can be played. `Err` also without a loop, or when a system calls this.
+fn kiran_game_frame(w: *KiranWorld, seconds: f64, err: *KiranError): Result
+
+# Plays so many steps, each in a frame of its own, as fast as they go: for a game without a window. A pause counts
+# here as well. `Ok` with how many steps there were, which are less when the game was over before. `Err` as in
+# kiran_game_frame, right after the frame in which it was.
+fn kiran_game_play(w: *KiranWorld, steps, err: *KiranError): Result
+
+# Pauses the game for 1, and goes on for 0. From within a step it counts after that one. Returns whether it was paused
+# before.
+fn kiran_game_pause(w: *KiranWorld, paused): i64
+
+# Whether it is paused.
+fn kiran_game_is_paused(w: *KiranWorld): i64
+
+# Lets a game that is paused go on by so many steps, which the next frame does, and stays paused. Returns 1, or 0 when
+# it isn't paused.
+fn kiran_game_ahead(w: *KiranWorld, steps): i64
+
+# Ends the game: after the step or the picture that is being made, no step comes any more, and the next frame says that
+# it is over. The world stays as it is.
+fn kiran_game_stop(w: *KiranWorld): i64
+
+# Whether it is over.
+fn kiran_game_is_over(w: *KiranWorld): i64
 ```
 
 ## camera

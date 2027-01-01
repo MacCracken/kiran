@@ -5,6 +5,7 @@
 #     ...
 #     kiran_clock_tick(clock, seconds);                     # once in each frame, with what it took
 #     while (kiran_clock_consume(clock) == 1) { ... }       # the world moves on by clock.timestep
+#     draw(kiran_clock_part(clock));                        # and is seen a part of the way to the next step
 #
 # Nothing gets lost in it, after a frame or after a year: times are added up without any error (ADR 008), and rounded
 # where they are read. Only of a frame that took longer than `most`, a quarter of a second, the rest doesn't count: the
@@ -198,4 +199,24 @@ fn kiran_clock_pending(c: *KiranClock): i64 {
         n = n | (1 << bit);
     }
     return n;
+}
+
+# How far the next step is due, from 0 to 1, when all that are due are done: the part of it that has passed already,
+# within 1 ulp. kiran_bodies_show takes it. With steps still due it is more than 1.
+#must_use
+fn kiran_clock_part(c: *KiranClock): f64 {
+    var rest: KiranSum64 = *_kiran_clock_left(c);
+    var left: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_set(&left, 0.0);
+    # To 106 bits, so that it is only rounded once.
+    for (var k = 0; k < 2; k += 1) {
+        var x: f64 = _kiran_sum64_f64(&rest);
+        _kiran_wide_set(&by, x);
+        _kiran_wide_add(&left, &left, &by);
+        _kiran_sum64_add(&rest, 0.0 - x);
+    }
+    _kiran_wide_set(&by, c.cost);
+    _kiran_wide_div(&left, &left, &by);
+    return _kiran_wide_f64(&left);
 }

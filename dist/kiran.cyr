@@ -4978,6 +4978,7 @@ fn kiran_query_get<T: KiranComponent>(q: *KiranQuery): *T {
 #     ...
 #     kiran_clock_tick(clock, seconds);                     # once in each frame, with what it took
 #     while (kiran_clock_consume(clock) == 1) { ... }       # the world moves on by clock.timestep
+#     draw(kiran_clock_part(clock));                        # and is seen a part of the way to the next step
 #
 # Nothing gets lost in it, after a frame or after a year: times are added up without any error (ADR 008), and rounded
 # where they are read. Only of a frame that took longer than `most`, a quarter of a second, the rest doesn't count: the
@@ -5171,6 +5172,26 @@ fn kiran_clock_pending(c: *KiranClock): i64 {
         n = n | (1 << bit);
     }
     return n;
+}
+
+# How far the next step is due, from 0 to 1, when all that are due are done: the part of it that has passed already,
+# within 1 ulp. kiran_bodies_show takes it. With steps still due it is more than 1.
+#must_use
+fn kiran_clock_part(c: *KiranClock): f64 {
+    var rest: KiranSum64 = *_kiran_clock_left(c);
+    var left: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_set(&left, 0.0);
+    # To 106 bits, so that it is only rounded once.
+    for (var k = 0; k < 2; k += 1) {
+        var x: f64 = _kiran_sum64_f64(&rest);
+        _kiran_wide_set(&by, x);
+        _kiran_wide_add(&left, &left, &by);
+        _kiran_sum64_add(&rest, 0.0 - x);
+    }
+    _kiran_wide_set(&by, c.cost);
+    _kiran_wide_div(&left, &left, &by);
+    return _kiran_wide_f64(&left);
 }
 
 # --- world_time.cyr ---
@@ -5506,10 +5527,31 @@ fn kiran_changes_forget(c: *KiranChanges, entity): i64 {
 #
 # What was taken stays where it is until the next kiran_drain of its type, and what it owns with it. What is
 # published in the meantime waits for that one.
+#
+# So only one can take them. Several who want to know of the same things read them instead, each with a KiranReader of
+# its own, which says how far it has got:
+#
+#     var mine: KiranReader;                               # kept from frame to frame, and all 0 at first
+#     var many = kiran_read<Hit>(events, &mine);           # those that are new to this one
+#     for (var i = 0; i < many; i += 1) { var hit: *Hit = kiran_read_at<Hit>(events, &mine, i); }
+#
+# That needs somebody who says when a frame is over, as kiran's loop does: kiran_events_next_frame. From then on an
+# event is there until the end of the frame after its own, whether anybody has taken or read it or not. Whoever looks
+# once in a frame sees each one once, and nothing piles up that nobody wants.
 
-# `waiting` are those that nobody has taken yet, `taken` those of the last kiran_drain, of each type.
+# In `waiting` are those that came last, in `taken` those before them, of each type: without frames these are what the
+# last kiran_drain has taken, and with them (`framed` 1) what came in the frame before. `marks` has a KiranEventMark for
+# each type.
 # rust src/world.rs: EventBus
-struct KiranEvents { waiting: KiranStores; taken: KiranStores; }
+struct KiranEvents { waiting: KiranStores; taken: KiranStores; marks: KiranStores; framed; }
+
+# Events of a type are numbered from 0 on. `first` is the number of the oldest one that is still there, `next` that of
+# the first one that no kiran_drain has taken, and `from` that of the first one that the last kiran_drain took.
+struct KiranEventMark { first; next; from; many; }
+
+# How far somebody has read the events of a type: all before number `next`, and the last kiran_read gave those from
+# number `from` on. With all bits 0 it begins with the oldest one there is.
+struct KiranReader { next; from; many; }
 
 # Those that wait.
 #inline
@@ -5525,12 +5567,31 @@ fn _kiran_events_taken(e: *KiranEvents): *KiranStores {
     return p + offsetof(KiranEvents, taken);
 }
 
+# The numbers of each type.
+#inline
+fn _kiran_events_marks(e: *KiranEvents): *KiranStores {
+    var p = e;
+    return p + offsetof(KiranEvents, marks);
+}
+
+# Those of one type, or 0 when none of it has ever been published.
+#must_use
+fn _kiran_events_mark(e: *KiranEvents, name: cstring): *KiranEventMark {
+    var s: *KiranStore = _kiran_stores_find(_kiran_events_marks(e), name, sizeof(KiranEventMark));
+    if (s == 0) { return _kiran_as<KiranEventMark>(0); }
+    return _kiran_as<KiranEventMark>(_kiran_store_get(s, 0));
+}
+
 # Begins without any. Returns 1, or 0 when there is no memory.
 # rust src/world.rs: EventBus::new, EventBus::default
 #must_use
 fn kiran_events_init(e: *KiranEvents): i64 {
+    e.framed = 0;
     if (_kiran_stores_init(_kiran_events_waiting(e), _KIRAN_PAGE) == 0) { return 0; }
-    if (_kiran_stores_init(_kiran_events_taken(e), _KIRAN_PAGE) == 1) { return 1; }
+    if (_kiran_stores_init(_kiran_events_taken(e), _KIRAN_PAGE) == 1) {
+        if (_kiran_stores_init(_kiran_events_marks(e), 1) == 1) { return 1; }
+        _kiran_stores_free(_kiran_events_taken(e));
+    }
     _kiran_stores_free(_kiran_events_waiting(e));
     return 0;
 }
@@ -5538,6 +5599,7 @@ fn kiran_events_init(e: *KiranEvents): i64 {
 # Gives the memory back, and what the events own.
 fn kiran_events_drop(e: *KiranEvents): i64 {
     _kiran_stores_free(_kiran_events_waiting(e));
+    _kiran_stores_free(_kiran_events_marks(e));
     return _kiran_stores_free(_kiran_events_taken(e));
 }
 
@@ -5553,6 +5615,12 @@ impl KiranComponent for KiranEvents {
 fn _kiran_events_publish(e: *KiranEvents, name: cstring, size, drop, value, err: *KiranError): Result {
     # The place for those that are taken is made here, so that taking them can't fail.
     _kiran_stores_need(_kiran_events_taken(e), name, size, drop, err)?;
+    if (_kiran_events_mark(e, name) == 0) {
+        var size_of = sizeof(KiranEventMark);
+        var marks: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_events_marks(e), name, size_of, 0, err)?);
+        var none = KiranEventMark { 0, 0, 0, 0 };
+        if (_kiran_store_set(marks, 0, &none) == 0) { return _kiran_fail_memory(err); }
+    }
     var s: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_events_waiting(e), name, size, drop, err)?);
     var p = _kiran_store_set(s, s.count, value);
     if (p == 0) { return _kiran_fail_memory(err); }
@@ -5566,19 +5634,32 @@ fn kiran_publish<E: KiranComponent>(e: *KiranEvents, event: *E, err: *KiranError
     return _kiran_events_publish(e, event.component_name(), sizeof(E), event.component_drop(), event, err);
 }
 
-# See kiran_drain.
-fn _kiran_events_drain(e: *KiranEvents, name: cstring, size): i64 {
-    var from: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
-    if (from == 0) { return 0; }
-    var to: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+# Gives back what is in `taken`, and puts what is in `waiting` there. They change places: no event moves, and the empty
+# blocks are for the next ones.
+fn _kiran_events_turn(from: *KiranStore, to: *KiranStore, mark: *KiranEventMark): i64 {
+    mark.first = mark.first + to.count;
     _kiran_store_clear(to);
-    # They change places: no event moves, and the empty blocks are for the next ones.
     var pages = to.pages;
     to.pages = from.pages;
     to.count = from.count;
     from.pages = pages;
     from.count = 0;
-    return to.count;
+    return 0;
+}
+
+# See kiran_drain.
+fn _kiran_events_drain(e: *KiranEvents, name: cstring, size): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0) { return 0; }
+    var from: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (from == 0) { return 0; }
+    var to: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    if (e.framed == 0) { _kiran_events_turn(from, to, mark); }
+    mark.from = mark.next;
+    if (mark.from < mark.first) { mark.from = mark.first; }          # some went with their frame
+    mark.next = mark.first + to.count + from.count;
+    mark.many = mark.next - mark.from;
+    return mark.many;
 }
 
 # Takes all that wait of this type. Those that were taken before are given back. Returns how many there are now.
@@ -5588,19 +5669,78 @@ fn kiran_drain<E: KiranComponent>(e: *KiranEvents): i64 {
     return _kiran_events_drain(e, t.component_name(), sizeof(E));
 }
 
+# Event number `n` of a type, or 0 when it is gone or was never there.
+#must_use
+fn _kiran_events_get(e: *KiranEvents, name: cstring, size, n): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0 || n < mark.first) { return 0; }
+    var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    if (old == 0) { return 0; }
+    n = n - mark.first;
+    if (n < old.count) { return _kiran_store_get(old, n); }
+    var new: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (new == 0) { return 0; }                            # there was no memory for the first one
+    return _kiran_store_get(new, n - old.count);
+}
+
 # See kiran_drained.
 #must_use
-fn _kiran_events_get(e: *KiranEvents, name: cstring, size, i): i64 {
-    var s: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
-    if (s == 0) { return 0; }
-    return _kiran_store_get(s, i);
+fn _kiran_events_drained(e: *KiranEvents, name: cstring, size, i): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0 || i < 0 || i >= mark.many) { return 0; }
+    return _kiran_events_get(e, name, size, mark.from + i);
 }
 
 # Number i of those that the last kiran_drain of this type has taken, the first one 0, or 0 when there is none.
 #must_use
 fn kiran_drained<E: KiranComponent>(e: *KiranEvents, i): *E {
     var t: *E = _kiran_as<E>(0);
-    return _kiran_as<E>(_kiran_events_get(e, t.component_name(), sizeof(E), i));
+    return _kiran_as<E>(_kiran_events_drained(e, t.component_name(), sizeof(E), i));
+}
+
+# See kiran_read.
+fn _kiran_events_read(e: *KiranEvents, name: cstring, size, r: *KiranReader): i64 {
+    r.many = 0;
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0) { return 0; }
+    var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    var new: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (old == 0 || new == 0) { return 0; }
+    r.from = r.next;
+    if (r.from < mark.first) { r.from = mark.first; }
+    r.next = mark.first + old.count + new.count;
+    r.many = r.next - r.from;
+    return r.many;
+}
+
+# Finds those of this type that are new to `r`, and takes them from nobody else. Returns how many there are. Each that
+# is still there is found once: see above for how long that is.
+fn kiran_read<E: KiranComponent>(e: *KiranEvents, r: *KiranReader): i64 {
+    var t: *E = _kiran_as<E>(0);
+    return _kiran_events_read(e, t.component_name(), sizeof(E), r);
+}
+
+# Number i of those that the last kiran_read with `r` has found, the first one 0, or 0 when there is none, or not any
+# more.
+#must_use
+fn kiran_read_at<E: KiranComponent>(e: *KiranEvents, r: *KiranReader, i): *E {
+    var t: *E = _kiran_as<E>(0);
+    if (i < 0 || i >= r.many) { return t; }
+    return _kiran_as<E>(_kiran_events_get(e, t.component_name(), sizeof(E), r.from + i));
+}
+
+# Says that a frame is over: whatever came in the frame before this one is given back, of all types. Once in a frame,
+# when everybody has looked. kiran's loop does it.
+fn kiran_events_next_frame(e: *KiranEvents): i64 {
+    e.framed = 1;
+    var k: *KiranStores = _kiran_events_waiting(e);
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var from: *KiranStore = _kiran_store(vec_get(k.list, i));
+        var to: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), from.name, from.size);
+        var mark: *KiranEventMark = _kiran_events_mark(e, from.name);
+        if (to != 0 && mark != 0) { _kiran_events_turn(from, to, mark); }
+    }
+    return 0;
 }
 
 # How many of this type wait.
@@ -5608,18 +5748,37 @@ fn kiran_drained<E: KiranComponent>(e: *KiranEvents, i): *E {
 #must_use
 fn kiran_event_count<E: KiranComponent>(e: *KiranEvents): i64 {
     var t: *E = _kiran_as<E>(0);
-    var s: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), t.component_name(), sizeof(E));
-    if (s == 0) { return 0; }
-    return s.count;
+    return _kiran_events_waits(e, t.component_name(), sizeof(E));
+}
+
+# See kiran_event_count.
+#must_use
+fn _kiran_events_waits(e: *KiranEvents, name: cstring, size): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    var new: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (mark == 0 || new == 0) { return 0; }
+    var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    var from = mark.next;
+    if (from < mark.first) { from = mark.first; }
+    return mark.first + old.count + new.count - from;
 }
 
 # Gives back all events of all types, those that wait and those that were taken.
 # rust src/world.rs: EventBus::clear
 fn kiran_events_clear(e: *KiranEvents): i64 {
     var k: *KiranStores = _kiran_events_waiting(e);
-    for (var i = 0; i < vec_len(k.list); i += 1) { _kiran_store_clear(_kiran_store(vec_get(k.list, i))); }
-    k = _kiran_events_taken(e);
-    for (var i = 0; i < vec_len(k.list); i += 1) { _kiran_store_clear(_kiran_store(vec_get(k.list, i))); }
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var new: *KiranStore = _kiran_store(vec_get(k.list, i));
+        var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), new.name, new.size);
+        var mark: *KiranEventMark = _kiran_events_mark(e, new.name);
+        if (mark != 0 && old != 0) {
+            mark.first = mark.first + old.count + new.count;
+            mark.next = mark.first;
+            mark.many = 0;
+        }
+        if (old != 0) { _kiran_store_clear(old); }
+        _kiran_store_clear(new);
+    }
     return 0;
 }
 
@@ -6257,6 +6416,12 @@ fn _kiran_scheduler_sort(s: *KiranScheduler, err: *KiranError): Result {
 # them in order; then none has run.
 # rust src/world.rs: Scheduler::run
 fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError): Result {
+    return _kiran_scheduler_run(s, 0, _KIRAN_STAGES - 1, world, err);
+}
+
+# The same for the stages `first` to `last`: kiran's loop runs those of a step and that of a picture by themselves
+# (game.cyr).
+fn _kiran_scheduler_run(s: *KiranScheduler, first, last, world: *KiranWorld, err: *KiranError): Result {
     _kiran_scheduler_sort(s, err)?;
     var failed = 0;
     var why: KiranError;
@@ -6264,6 +6429,7 @@ fn kiran_scheduler_run(s: *KiranScheduler, world: *KiranWorld, err: *KiranError)
     s.running = 1;
     for (var i = 0; i < vec_len(s.order); i += 1) {
         var one: *KiranScheduled = _kiran_scheduled(vec_get(s.order, i));
+        if (one.stage < first || one.stage > last) { continue; }
         why.code = KIRAN_ERR_NONE;
         var t, v = one.it.system_run(world, &why);
         if (t == Ok || failed != 0) { continue; }
@@ -10744,21 +10910,25 @@ fn _kiran_body_spot_size(s: *KiranBodySpot, c): f64 {
     return _kiran_wide_f64(&sum);
 }
 
-# The place `out` that s puts at `at`, by Cramer's rule. Returns 0 when there is none: something there is flat.
-fn _kiran_body_spot_back(s: *KiranBodySpot, at: *f64, out: *f64): i64 {
+# The place that s puts at `at`, by Cramer's rule, three KiranWides each: into `out`. What is only left over from
+# rounding is 0. Returns 0 when there is none: something there is flat.
+fn _kiran_body_spot_back_wide(s: *KiranBodySpot, at, out): i64 {
     var g = _kiran_spot_wides(s);
     var rest: f64[9];                                      # from s's own place to there
-    var one: KiranWide;
     for (var k = 0; k < 3; k += 1) {
-        _kiran_wide_set(&one, at[k]);
-        _kiran_wide_sub(_kiran_wides_at(&rest, k), &one, _kiran_wides_at(g, 9 + k));
+        _kiran_wide_sub(_kiran_wides_at(&rest, k), _kiran_wides_at(at, k), _kiran_wides_at(g, 9 + k));
     }
     var whole: KiranWide;
     _kiran_wides_volume(&whole, _kiran_wides_at(g, 0), _kiran_wides_at(g, 3), _kiran_wides_at(g, 6));
-    var room: f64 = (s.most[0] + s.most[1] + s.most[2]) * (s.most[3] + s.most[4] + s.most[5])
-    * (s.most[6] + s.most[7] + s.most[8]) * _KIRAN_BODY_NOISE;
+    # How large the sums of each column can have been, and of the way there.
+    var most: f64[3];
+    var far: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        most[k] = s.most[3 * k] + s.most[3 * k + 1] + s.most[3 * k + 2];
+        far = far + f64_abs(_kiran_wides_at(at, k).h) + s.most[9 + k];
+    }
+    var room: f64 = most[0] * most[1] * most[2] * _KIRAN_BODY_NOISE;
     if (f64_abs(whole.h) <= room || f64_is_finite(whole.h) == 0) { return 0; }
-    var most: f64 = 0.0;
     for (var k = 0; k < 3; k += 1) {
         var a = _kiran_wides_at(g, 0);
         var b = _kiran_wides_at(g, 3);
@@ -10768,9 +10938,24 @@ fn _kiran_body_spot_back(s: *KiranBodySpot, at: *f64, out: *f64): i64 {
             1 => { b = &rest; }
             _ => { c = &rest; }
         }
-        _kiran_wides_volume(&one, a, b, c);
-        _kiran_wide_div(&one, &one, &whole);
-        out[k] = _kiran_wide_f64(&one);
+        var own: *KiranWide = _kiran_wides_at(out, k);
+        _kiran_wides_volume(own, a, b, c);
+        room = most[(k + 1) % 3] * most[(k + 2) % 3] * far * _KIRAN_BODY_NOISE;
+        if (f64_abs(own.h) <= room) { _kiran_wide_set(own, 0.0); }
+        _kiran_wide_div(own, own, &whole);
+    }
+    return 1;
+}
+
+# The same for f64s, where what is nothing beside the largest of them is nothing.
+fn _kiran_body_spot_back(s: *KiranBodySpot, at: *f64, out: *f64): i64 {
+    var there: f64[9];
+    var own: f64[9];
+    for (var k = 0; k < 3; k += 1) { _kiran_wide_set(_kiran_wides_at(&there, k), at[k]); }
+    if (_kiran_body_spot_back_wide(s, &there, &own) == 0) { return 0; }
+    var most: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        out[k] = _kiran_wide_f64(_kiran_wides_at(&own, k));
         if (f64_abs(out[k]) > most) { most = f64_abs(out[k]); }
     }
     for (var k = 0; k < 3; k += 1) {
@@ -10823,11 +11008,11 @@ struct KiranOld {
 # An entry of the new version, and who it is: `old`, or 0 for somebody new. `parts` is what it gets, and `before` what
 # it remembered of the earlier version, once that is replaced. `moved` is what the scene has changed of its place, or of
 # that of somebody above it (_kiran_origin_moved). `away` is 1 for somebody whom the game has taken out of the world,
-# and who stays out of it.
+# and who stays out of it. `stood` is where somebody with a body was, when `stands` is 1.
 struct KiranFit {
     d: *KiranEntityDef; old: *KiranOld; entity; index;
     up: *KiranFit; first: *KiranFit; next: *KiranFit;
-    parts: *KiranParts; before: *KiranSceneOrigin; moved; away;
+    parts: *KiranParts; before: *KiranSceneOrigin; moved; away; stands; stood: KiranTransform;
 }
 
 # All that an update works with. It lies in the arena `al`. `olds` is a vec of the KiranOld, and `by_entity` finds
@@ -11258,6 +11443,8 @@ fn _kiran_update_give(u: *KiranUpdate, f: *KiranFit): i64 {
     var now: *KiranTransform = kiran_get<KiranTransform>(u.w, f.entity);
     var next: *KiranTransform = _kiran_as<KiranTransform>(_kiran_part(p, _KIRAN_PART_PLACE));
     if (now != 0 && u.was == 0) {
+        f.stands = f.before.physics != 0 && f.d.physics != 0;
+        f.stood = *now;
         var q = now;
         if (o.turned == 0 && f.before.turned == 0) {
             kiran_transform_turn(next, q + offsetof(KiranTransform, rotation));
@@ -11407,6 +11594,21 @@ fn _kiran_update_find(u: *KiranUpdate, roots, tops): i64 {
     return 1;
 }
 
+# Leaves somebody where they are whose body the scene has nothing new to say of, so that it stays as well: the two
+# belong together.
+fn _kiran_update_stand(u: *KiranUpdate, f: *KiranFit): i64 {
+    if (f.stands == 0 || f.moved != 0) { return 0; }
+    var h: *KiranSceneHandlers = kiran_resource<KiranSceneHandlers>(u.w);
+    if (h == 0) { return 0; }
+    if (h.call[KIRAN_SCENE_PHYSICS] == 0) { return 0; }    # nobody gives bodies here
+    if (_kiran_physics_same(f.before.physics, f.d.physics) == 0 || f.before.late != 0) { return 0; }
+    if ((f.before.missed >> KIRAN_SCENE_PHYSICS & 1) == 1) { return 0; }
+    var t: *KiranTransform = kiran_get<KiranTransform>(u.w, f.entity);
+    if (t == 0) { return 0; }
+    *t = f.stood;
+    return 1;
+}
+
 # See kiran_scene_update.
 fn _kiran_scene_update(u: *KiranUpdate, roots, a, err: *KiranError): Result {
     var tops = vec_new_a(u.al);
@@ -11441,6 +11643,7 @@ fn _kiran_update_finish(u: *KiranUpdate, all, roots, err: *KiranError): Result {
         if (f.before != 0) {
             f.moved = f.moved | _kiran_origin_moved(kiran_get<KiranSceneOrigin>(u.w, f.entity), f.before);
         }
+        _kiran_update_stand(u, f);
         if (t == Err) { var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, 0); } else {
             var r, x = _kiran_spawn_tell(u.w, u.s, f.entity, f.d, f.before, f.moved, &ways, err);
             if (r == Err) {
@@ -11462,7 +11665,8 @@ fn _kiran_update_finish(u: *KiranUpdate, all, roots, err: *KiranError): Result {
 #
 # The scene says where somebody is, and their name, light, tags, surface and note, whatever the game has made of
 # those. A turn and a size of the game's own stay as long as the scene has none. A sound and a body are only touched
-# when the scene says something else of them than before.
+# when the scene says something else of them than before, and whoever has a body that isn't touched stays where they
+# are.
 #
 # `Err` without memory, and then nothing has changed. `Err` also when a handler fails: all else is done then, the
 # other handlers as well. The one that failed is asked again with the next update, also when that is the same scene.
@@ -11616,6 +11820,10 @@ fn _kiran_save_child(c: *KiranSaving, entity, i): i64 {
 fn _kiran_save_place(c: *KiranSaving, entity, d: *KiranEntityDef, o: *KiranSceneOrigin): i64 {
     var t: *KiranTransform = kiran_get<KiranTransform>(c.w, entity);
     if (t == 0) { return 0; }
+    return _kiran_save_transform(t, d, o);
+}
+# The same for what this KiranTransform says.
+fn _kiran_save_transform(t: *KiranTransform, d: *KiranEntityDef, o: *KiranSceneOrigin): i64 {
     d.placed = 1;
     d.position32[0] = t.position.x;
     d.position32[1] = t.position.y;
@@ -13243,6 +13451,388 @@ fn kiran_actions_from_json(actions: *KiranActions, text: Str, err: *KiranError):
     if (t == Ok) { return Ok(v); }
     kiran_actions_drop(actions);
     return Err(v);
+}
+
+# --- game.cyr ---
+
+# game.cyr — the loop of a game: what happens in a frame, in which order, with a window or without one.
+#
+#     kiran_game_start(world, &err)?;
+#     kiran_scheduler_add_fn(kiran_game_systems(world), "jump", KIRAN_STAGE_INPUT, &jump, &err)?;
+#     ...
+#     while (kiran_game_frame(world, seconds, &err)? == 1) { ... }   # with what the last one took, and then it is drawn
+#
+#     kiran_game_play(world, 600, &err)?;                            # or so many steps, as fast as they go
+#
+# A frame is as long as it takes to draw a picture. The world goes on in steps, which are always alike, 60 in a second
+# (clock.cyr): none in one frame, and two in the next. So a game goes the same way on a fast machine and on a slow one,
+# and without any picture, as long as it is given the same input in the same steps. In each step the systems run of
+#
+#     KIRAN_STAGE_INPUT, KIRAN_STAGE_PHYSICS and KIRAN_STAGE_GAME_LOGIC
+#
+# and then what waits in the world's KiranCommands is done. What moves there moves by clock.timestep, and the time there
+# is kiran_world_tick, in steps: the clock's other times are those of the frames. After the steps of a frame, also when
+# there was none, those of KIRAN_STAGE_RENDER run once: what there is to see and to hear. They know how far the next
+# step is due, by kiran_clock_part. At the end every entity gets its matrix (kiran_propagate_transforms), and the game
+# draws.
+#
+# The loop is a resource of the world, so that systems reach it: they can pause the game or end it. Whoever runs a game
+# in a window of their own, as an editor does, calls kiran_game_frame as well, hands over what happens in the window
+# (kiran_game_input), and can pause, go on step by step, and stop.
+
+# The loop. `parts` is a vec of 2 · n functions, see kiran_game_along. `paused` and `over` are 1 when it is. `asked` is
+# how many steps are still to be done in the pause. `playing` is 1 in a frame. There are two states of what the player
+# does, as a step and a picture each have what is new to them: one is the world's KiranInput, `here` says which, and the
+# other one waits in `input`.
+struct KiranGame { systems: KiranScheduler; parts; paused; over; asked; playing; here; input: KiranInput; }
+
+# An address as a loop.
+#inline
+fn _kiran_game(p): *KiranGame { return p; }
+# The systems of it.
+#inline
+fn _kiran_game_scheduler(g: *KiranGame): *KiranScheduler { return g; }
+# The state that waits.
+#inline
+fn _kiran_game_waiting(g: *KiranGame): *KiranInput {
+    var at = g;
+    return at + offsetof(KiranGame, input);
+}
+
+# Gives its memory back.
+fn _kiran_game_drop(g: *KiranGame): i64 {
+    kiran_scheduler_drop(_kiran_game_scheduler(g));
+    kiran_input_drop(_kiran_game_waiting(g));
+    vec_free_a(fl_allocator(), g.parts);
+    return memset(g, 0, sizeof(KiranGame));
+}
+
+# It is a resource of the world.
+impl KiranComponent for KiranGame {
+    # Its name.
+    fn component_name(self): cstring { return "KiranGame"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_game_drop; }
+}
+
+# Whose input the world's KiranInput is.
+enum _KiranGameHere { _KIRAN_GAME_STEPS = 0; _KIRAN_GAME_PICTURES = 1; }
+
+# ── beginning ────────────────────
+
+# Gives the world what the loop needs of it, unless it is there: a KiranClock, KiranEvents, KiranCommands and a
+# KiranInput.
+fn _kiran_game_needs(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranClock>(w) == 0) {
+        var clock: KiranClock;
+        kiran_clock_init(&clock);
+        kiran_set_resource(w, &clock, err)?;
+    }
+    if (kiran_resource<KiranInput>(w) == 0) {
+        var input: KiranInput;
+        kiran_input_init(&input);
+        kiran_set_resource(w, &input, err)?;
+    }
+    if (kiran_resource<KiranEvents>(w) == 0) {
+        var events: KiranEvents;
+        if (kiran_events_init(&events) == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &events, err);
+        if (t == Err) {
+            kiran_events_drop(&events);
+            return Err(v);
+        }
+    }
+    if (kiran_resource<KiranCommands>(w) == 0) {
+        var later: KiranCommands;
+        if (kiran_commands_init(&later) == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &later, err);
+        if (t == Err) {
+            kiran_commands_drop(&later);
+            return Err(v);
+        }
+    }
+    return Ok(0);
+}
+
+# Gives a world its loop, and a KiranClock, KiranEvents, KiranCommands and a KiranInput, unless it has them. One that is
+# there already stays as it is. `Ok` with 1, or with 0 when it was there. `Err` without memory.
+fn kiran_game_start(w: *KiranWorld, err: *KiranError): Result {
+    _kiran_game_needs(w, err)?;
+    if (kiran_resource<KiranGame>(w) != 0) { return Ok(0); }
+    var g: KiranGame;
+    memset(&g, 0, sizeof(KiranGame));
+    g.parts = vec_with_capacity_a(fl_allocator(), 0);
+    if (g.parts == 0) { return _kiran_fail_memory(err); }
+    if (kiran_scheduler_init(_kiran_game_scheduler(&g)) == 0) {
+        vec_free_a(fl_allocator(), g.parts);
+        return _kiran_fail_memory(err);
+    }
+    var t, v = kiran_set_resource(w, &g, err);
+    if (t == Err) {
+        _kiran_game_drop(&g);
+        return Err(v);
+    }
+    return Ok(1);
+}
+
+# The game's systems, or 0 before kiran_game_start.
+#must_use
+fn kiran_game_systems(w: *KiranWorld): *KiranScheduler {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    return _kiran_game_scheduler(g);
+}
+
+# Lets a part of kiran go along with the loop: `step` is called before the systems of each step, and `picture` before
+# those of KIRAN_STAGE_RENDER. Each is a function as a system is one, and either may be 0. They are called in the order
+# in which they came. `Ok` with 1, or with 0 when the two go along already. `Err` without a loop or without memory.
+fn kiran_game_along(w: *KiranWorld, step, picture, err: *KiranError): Result {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return _kiran_fail_resource(err, "KiranGame"); }
+    for (var i = 0; i < vec_len(g.parts); i += 2) {
+        if (vec_get(g.parts, i) == step && vec_get(g.parts, i + 1) == picture) { return Ok(0); }
+    }
+    if (vec_push_a(fl_allocator(), g.parts, step) < 0) { return _kiran_fail_memory(err); }
+    if (vec_push_a(fl_allocator(), g.parts, picture) < 0) {
+        vec_pop(g.parts);
+        return _kiran_fail_memory(err);
+    }
+    return Ok(1);
+}
+
+# ── what the player does ────────────────────
+
+# Lets the world's KiranInput be that of the steps, or that of the pictures. The two change places, as others may have
+# its address.
+fn _kiran_game_hand(w: *KiranWorld, g: *KiranGame, here): i64 {
+    if (g.here == here) { return 0; }
+    var now: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (now == 0) { return 0; }
+    var between: KiranInput = *now;
+    *now = g.input;
+    g.input = between;
+    g.here = here;
+    return 1;
+}
+
+# Hands the game something that the player has done, between two frames or in one. What is "just" pressed is so in the
+# next step, and in the next picture: once for each of the two, whether there are steps in this frame or not. Also the
+# mouse's way, the wheel and what is typed is what came since the last step, or since the last picture. So a camera that
+# turns with the mouse belongs into KIRAN_STAGE_RENDER, and a figure that jumps into KIRAN_STAGE_INPUT.
+#
+# `Ok` with 1, or with 0 for what is passed over, see kiran_input_process. `Err` without a loop or without memory.
+fn kiran_game_input(w: *KiranWorld, e: KiranInputEvent, err: *KiranError): Result {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return _kiran_fail_resource(err, "KiranGame"); }
+    var now: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (now == 0) { return _kiran_fail_resource(err, "KiranInput"); }
+    kiran_input_process(now, e, err)?;
+    return kiran_input_process(_kiran_game_waiting(g), e, err);
+}
+
+# ── a frame ────────────────────
+
+# The first failure of a frame: the others go on, and this is what is told.
+struct KiranGameFailure { code; why: *KiranError; }
+
+# Keeps it, when it is the first.
+fn _kiran_game_keep(f: *KiranGameFailure, code, why: *KiranError): i64 {
+    if (code == 0 || f.code != 0) { return 0; }
+    f.code = code;
+    if (f.why != 0) { *f.why = *why; }
+    return 1;
+}
+
+# Calls the parts that go along: `side` is 0 before a step, and 1 before a picture.
+fn _kiran_game_parts(w: *KiranWorld, side, f: *KiranGameFailure): i64 {
+    for (var i = side; i >= 0; i += 2) {
+        # Looked for each time, as a part can let others go along.
+        var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+        if (g == 0) { return 0; }
+        if (i >= vec_len(g.parts)) { return 0; }
+        var call = vec_get(g.parts, i);
+        if (call == 0) { continue; }
+        var why: KiranError;
+        why.code = KIRAN_ERR_NONE;
+        _kiran_game_keep(f, callptr(call, w, &why), &why);
+    }
+    return 0;
+}
+
+# Runs the systems of these stages, and then does what waits.
+fn _kiran_game_stages(w: *KiranWorld, g: *KiranGame, from, to, f: *KiranGameFailure): i64 {
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var t, v = _kiran_scheduler_run(_kiran_game_scheduler(g), from, to, w, &why);
+    if (t == Err) { _kiran_game_keep(f, v, &why); }
+    var later: *KiranCommands = kiran_resource_mut<KiranCommands>(w);
+    if (later == 0) { return 0; }
+    t, v = kiran_commands_apply(later, w, &why);
+    if (t == Err) { _kiran_game_keep(f, v, &why); }
+    return 0;
+}
+
+# One step of the world.
+fn _kiran_game_step(w: *KiranWorld, g: *KiranGame, f: *KiranGameFailure): i64 {
+    _kiran_game_hand(w, g, _KIRAN_GAME_STEPS);
+    kiran_world_step(w);
+    _kiran_game_parts(w, 0, f);
+    _kiran_game_stages(w, g, KIRAN_STAGE_INPUT, KIRAN_STAGE_GAME_LOGIC, f);
+    var input: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (input != 0) { kiran_input_clear_frame(input); }
+    return 0;
+}
+
+# What comes of a frame.
+fn _kiran_game_result(g: *KiranGame, f: *KiranGameFailure): Result {
+    if (f.code != 0) { return Err(f.code); }
+    return Ok(g.over ^ 1);
+}
+
+# The picture at the end of a frame.
+fn _kiran_game_picture(w: *KiranWorld, g: *KiranGame, f: *KiranGameFailure): i64 {
+    _kiran_game_hand(w, g, _KIRAN_GAME_PICTURES);
+    _kiran_game_parts(w, 1, f);
+    _kiran_game_stages(w, g, KIRAN_STAGE_RENDER, KIRAN_STAGE_RENDER, f);
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    var t, v = kiran_propagate_transforms(w, &why);
+    if (t == Err) { _kiran_game_keep(f, v, &why); }
+    var input: *KiranInput = kiran_resource_mut<KiranInput>(w);
+    if (input != 0) { kiran_input_clear_frame(input); }
+    # Between two frames the world has the input of the steps, as without a loop.
+    return _kiran_game_hand(w, g, _KIRAN_GAME_STEPS);
+}
+
+# What a frame needs, or a failure.
+fn _kiran_game_ready(w: *KiranWorld, err: *KiranError): Result {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return _kiran_fail_resource(err, "KiranGame"); }
+    if (kiran_resource<KiranClock>(w) == 0) { return _kiran_fail_resource(err, "KiranClock"); }
+    if (g.playing == 1) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a system can't play a frame of its own game");
+    }
+    return Ok(g);
+}
+
+# Lets the events of the frames before go. Only a frame with steps counts as one, so that a step finds what has come
+# since the last one, however many pictures there were in between.
+fn _kiran_game_events(w: *KiranWorld): i64 {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return 0; }
+    return kiran_events_next_frame(events);
+}
+
+# Plays a frame, `seconds` after the one before it: all steps that are due by then, and a picture. In a pause there are
+# no steps but those that somebody has asked for, and no time passes; pictures go on, so that a menu can be there.
+#
+# `Ok` with 1 as long as the game goes on, and with 0 once it is over (kiran_game_stop): then nothing happens any more.
+# `Err` when a system or a part of kiran has failed, with the first failure. All others have run nevertheless, and the
+# next frame can be played. `Err` also without a loop, or when a system calls this.
+fn kiran_game_frame(w: *KiranWorld, seconds: f64, err: *KiranError): Result {
+    var g: *KiranGame = _kiran_game(_kiran_game_ready(w, err)?);
+    if (g.over == 1) { return Ok(0); }
+    var f = KiranGameFailure { 0, err };
+    g.playing = 1;
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(w);
+    if (g.paused == 1) {
+        kiran_clock_tick(c, 0.0);
+        # Keys that are only pressed in the pause are not for the game.
+        if (g.asked == 0) { kiran_input_clear_frame(kiran_resource_mut<KiranInput>(w)); }
+    } else { kiran_clock_tick(c, seconds); }
+    if (g.asked > 0 || _kiran_sum64_reaches(_kiran_clock_left(c), c.cost) == 1) { _kiran_game_events(w); }
+    while (g.paused == 1 && g.asked > 0 && g.over == 0) {
+        g.asked = g.asked - 1;
+        var more = _kiran_game_ahead(w);
+        c.frame = c.frame - more;                          # all of them are in this one
+        _kiran_game_step(w, g, &f);
+    }
+    while (g.paused == 0 && g.over == 0) {
+        # Looked for each time, as a system can give the world another one.
+        c = kiran_resource_mut<KiranClock>(w);
+        if (c == 0) { break; }
+        if (kiran_clock_consume(c) == 0) { break; }
+        _kiran_game_step(w, g, &f);
+    }
+    _kiran_game_picture(w, g, &f);
+    g.playing = 0;
+    return _kiran_game_result(g, &f);
+}
+
+# The clock goes on by one step that is done anyway: none is due for it.
+fn _kiran_game_ahead(w: *KiranWorld): i64 {
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(w);
+    if (c == 0) { return 0; }
+    var left: KiranSum64 = *_kiran_clock_left(c);
+    kiran_clock_tick(c, c.timestep);
+    *_kiran_clock_left(c) = left;
+    return 1;
+}
+
+# Plays so many steps, each in a frame of its own, as fast as they go: for a game without a window. A pause counts
+# here as well. `Ok` with how many steps there were, which are less when the game was over before. `Err` as in
+# kiran_game_frame, right after the frame in which it was.
+fn kiran_game_play(w: *KiranWorld, steps, err: *KiranError): Result {
+    for (var i = 0; i < steps; i += 1) {
+        var g: *KiranGame = _kiran_game(_kiran_game_ready(w, err)?);
+        if (g.over == 1 || g.paused == 1) { return Ok(i); }
+        var f = KiranGameFailure { 0, err };
+        g.playing = 1;
+        _kiran_game_events(w);
+        _kiran_game_ahead(w);
+        _kiran_game_step(w, g, &f);
+        _kiran_game_picture(w, g, &f);
+        g.playing = 0;
+        _kiran_game_result(g, &f)?;
+    }
+    return Ok(steps);
+}
+
+# ── from outside, and from within ────────────────────
+
+# Pauses the game for 1, and goes on for 0. From within a step it counts after that one. Returns whether it was paused
+# before.
+fn kiran_game_pause(w: *KiranWorld, paused): i64 {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return 0; }
+    var before = g.paused;
+    g.paused = paused != 0;
+    g.asked = 0;
+    return before;
+}
+
+# Whether it is paused.
+#must_use
+fn kiran_game_is_paused(w: *KiranWorld): i64 {
+    var g: *KiranGame = kiran_resource<KiranGame>(w);
+    if (g == 0) { return 0; }
+    return g.paused;
+}
+
+# Lets a game that is paused go on by so many steps, which the next frame does, and stays paused. Returns 1, or 0 when
+# it isn't paused.
+fn kiran_game_ahead(w: *KiranWorld, steps): i64 {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0 || steps < 0) { return 0; }
+    if (g.paused == 0) { return 0; }
+    g.asked = g.asked + steps;
+    return 1;
+}
+
+# Ends the game: after the step or the picture that is being made, no step comes any more, and the next frame says that
+# it is over. The world stays as it is.
+fn kiran_game_stop(w: *KiranWorld): i64 {
+    var g: *KiranGame = kiran_resource_mut<KiranGame>(w);
+    if (g == 0) { return 0; }
+    g.over = 1;
+    return 1;
+}
+
+# Whether it is over.
+#must_use
+fn kiran_game_is_over(w: *KiranWorld): i64 {
+    var g: *KiranGame = kiran_resource<KiranGame>(w);
+    if (g == 0) { return 0; }
+    return g.over;
 }
 
 # --- camera.cyr ---

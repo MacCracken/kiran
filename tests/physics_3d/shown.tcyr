@@ -1,0 +1,206 @@
+# shown.tcyr — a body and its picture in one place, in three dimensions: what tests/physics/shown.tcyr has of it in two,
+# for a turn around any axis.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+
+# A new world with physics.
+fn begin(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var u, v = kiran_physics_start(world, 0, err);
+    return u == Ok;
+}
+# What an entity has.
+fn seen(e): *KiranTransform { return kiran_get<KiranTransform>(world, e); }
+# See seen.
+fn place(e): *KiranBodyPlace { return kiran_get<KiranBodyPlace>(world, e); }
+# See seen.
+fn speed(e): *KiranVelocity { return kiran_get<KiranVelocity>(world, e); }
+# An entity at a place, on another one or on nobody.
+fn add(x: f64, y: f64, z: f64, above): i64 {
+    var t, e = kiran_spawn(world, err);
+    var v = 0;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, f32_from(x), f32_from(y), f32_from(z));
+    kiran_set(world, e, &at, err);
+    if (above != KIRAN_ENTITY_NONE) { t, v = kiran_set_parent(world, e, above, err); }
+    return e;
+}
+# Gives it a body of this kind, here in the world.
+fn give(e, kind, x: f64, y: f64, z: f64): i64 {
+    var b: KiranBody;
+    var c: KiranCollider;
+    var p: KiranBodyPlace;
+    var v: KiranVelocity;
+    kiran_body_dynamic(&b);
+    b.kind = kind;
+    kiran_collider_ball(&c, 0.25);
+    kiran_body_place_init(&p, x, y, z);
+    kiran_velocity_init(&v);
+    kiran_set(world, e, &p, err);
+    kiran_set(world, e, &v, err);
+    var t, h = kiran_physics_register(kiran_resource_mut<KiranPhysics>(world), e, &b, &p, &c, err);
+    return t == Ok;
+}
+# The three calls.
+fn step(): i64 {
+    var t, v = kiran_bodies_step(world, err);
+    return t == Ok && v == 1;
+}
+# See step.
+fn show(part: f64): i64 {
+    var t, v = kiran_bodies_show(world, part, err);
+    return t == Ok && v == 1;
+}
+# See step.
+fn settle(): i64 {
+    var t, v = kiran_bodies_settle(world, err);
+    return t == Ok && v == 1;
+}
+# Whether the entity is here, as f32s.
+fn at(e, x: f64, y: f64, z: f64): i64 {
+    var t: *KiranTransform = seen(e);
+    return t.position.x == f32_from(x) && t.position.y == f32_from(y) && t.position.z == f32_from(z);
+}
+# Whether it is turned like this, or nearly.
+fn turned(e, x: f64, y: f64, z: f64, w: f64): i64 {
+    var t: *KiranTransform = seen(e);
+    return f64_abs(f32_to(t.rotation.x) - x) < 0.0000002 && f64_abs(f32_to(t.rotation.y) - y) < 0.0000002
+    && f64_abs(f32_to(t.rotation.z) - z) < 0.0000002
+    && f64_abs(f32_to(t.rotation.w) - w) < 0.0000002;
+}
+
+# A step and a part of one.
+fn test_steps() {
+    test_group("a step and a part of one");
+    begin();
+    var e = add(0.0, 0.0, 0.0, KIRAN_ENTITY_NONE);
+    give(e, IM_BODY_DYNAMIC, 1.0, 9.0, 2.0);
+    settle();
+    assert(at(e, 1.0, 9.0, 2.0) == 1, "an entity goes where its body is");
+    var v: *KiranVelocity = speed(e);
+    v.angular[1] = 6.0;
+    v.linear[2] = 3.0;
+    for (var i = 0; i < 10; i += 1) { step(); }
+    var b: KiranBodyPlace = *place(e);
+    var q: ImQuat = b.rotation;
+    assert(at(e, b.position[0], b.position[1], b.position[2]) == 1 && turned(e, q.x, q.y, q.z, q.w) == 1 && q.y > 0.4,
+      "and turns with it");
+    step();
+    var n: KiranBodyPlace = *place(e);
+    show(0.0);
+    assert(at(e, b.position[0], b.position[1], b.position[2]) == 1 && turned(e, q.x, q.y, q.z, q.w) == 1,
+      "at 0 it is where it was");
+    var middle: f64 = (q.y + n.rotation.y) * 0.5;
+    show(0.5);
+    assert(at(e, 1.0, (b.position[1] + n.position[1]) * 0.5, (b.position[2] + n.position[2]) * 0.5) == 1
+      && f64_abs(f32_to(seen(e).rotation.y) - middle) < 0.001, "and then on its way");
+    settle();
+    q = n.rotation;
+    assert(at(e, 1.0, n.position[1], n.position[2]) == 1 && turned(e, q.x, q.y, q.z, q.w) == 1, "until the next step");
+}
+
+# The game moves an entity.
+fn test_moved() {
+    test_group("the game moves an entity");
+    begin();
+    var e = add(0.0, 0.0, 0.0, KIRAN_ENTITY_NONE);
+    give(e, IM_BODY_DYNAMIC, 1.0, 9.0, 2.0);
+    step();
+    var p: *KiranBodyPlace = place(e);
+    var was: f64 = p.position[1];
+    var t: *KiranTransform = seen(e);
+    t.position.z = f32_from(-4.5);
+    settle();
+    assert(p.position[2] == -4.5 && p.position[1] == was && p.position[0] == 1.0 && p.rotation.w == 1.0,
+      "its body goes there");
+    var q: HQuatf;
+    kiran_turn_set(&q, 1.0, 0.0, 0.0, 90.0);
+    kiran_transform_turn(t, &q);
+    settle();
+    assert(f64_abs(p.rotation.x - 0.7071067811865476) < 0.0000001 && p.position[2] == -4.5, "and turns");
+    p.rotation = ImQuat_new(0.0, 0.0, 2.0, 0.0);
+    settle();
+    assert(turned(e, 0.0, 0.0, 1.0, 0.0) == 1, "a turn of another length is the turn it stands for");
+    p.rotation = ImQuat_new(0.0, 0.0, 0.0, 0.0);
+    step();
+    assert(turned(e, 0.0, 0.0, 1.0, 0.0) == 0 || p.rotation.z == 1.0, "and one that is none is undone");
+}
+
+# What hangs on others.
+fn test_above() {
+    test_group("what hangs on others");
+    begin();
+    var table = add(5.0, 0.0, 0.0, KIRAN_ENTITY_NONE);
+    var wall = add(0.0, 1.0, 0.0, table);
+    var crate = add(4.0, 1.0, 0.0, table);
+    give(wall, IM_BODY_STATIC, 5.0, 1.0, 0.0);
+    give(crate, IM_BODY_DYNAMIC, 9.0, 1.0, 0.0);
+    settle();
+    assert(at(wall, 0.0, 1.0, 0.0) == 1 && at(crate, 4.0, 1.0, 0.0) == 1, "on a table");
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 90.0);
+    kiran_transform_turn(seen(table), &q);
+    seen(table).position.y = f32_from(2.0);
+    settle();
+    var p: *KiranBodyPlace = place(wall);
+    assert(p.position[0] == 5.0 && p.position[1] == 3.0 && p.position[2] == 0.0
+      && f64_abs(p.rotation.y - 0.7071067811865476) < 0.0000001 && at(wall, 0.0, 1.0, 0.0) == 1, "a wall goes along");
+    p = place(crate);
+    assert(p.position[0] == 9.0 && p.rotation.y == 0.0 && at(crate, 0.0, -1.0, 4.0) == 1
+      && turned(crate, 0.0, -0.7071067811865476, 0.0, 0.7071067811865476) == 1, "and a crate is seen from elsewhere");
+    # In a mirror.
+    kiran_transform_init(seen(table));
+    kiran_transform_size(seen(table), f32_from(-1.0), f32_from(1.0), f32_from(1.0));
+    speed(crate).angular[2] = 6.0;
+    step();
+    assert(turned(crate, 0.0, 0.0, -0.049979169270678331, 0.99875026039496628) == 1
+      && at(crate, -9.0, p.position[1], 0.0) == 1,
+      "and the other way in a mirror");
+}
+
+# A crate that falls on a slope, with so many pictures in each step. Where it is after a while, into `out`.
+fn played(pictures, out): i64 {
+    begin();
+    var slope = add(0.0, 0.0, 0.0, KIRAN_ENTITY_NONE);
+    var e = add(0.3, 2.0, 0.1, slope);
+    give(e, IM_BODY_DYNAMIC, 0.3, 2.0, 0.1);
+    give(slope, IM_BODY_STATIC, 0.0, 0.0, 0.0);
+    speed(e).angular[0] = 3.0;
+    for (var i = 0; i < 90; i += 1) {
+        step();
+        for (var k = 0; k < pictures; k += 1) { show(f64_from(k) / f64_from(pictures)); }
+    }
+    settle();
+    memcpy(out, place(e), sizeof(KiranBodyPlace));
+    return memcpy(out + 56, seen(e), sizeof(KiranTransform));
+}
+
+# How many pictures there are.
+fn test_pictures() {
+    test_group("how many pictures there are");
+    var none: i64[12];
+    var some: i64[12];
+    played(0, &none);
+    played(3, &some);
+    assert(memeq(&none, &some, 96) == 1, "makes no difference, bit by bit");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_steps();
+    test_moved();
+    test_above();
+    test_pictures();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
