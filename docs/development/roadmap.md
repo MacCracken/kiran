@@ -6,8 +6,7 @@ What is still to come, by version, each item in one of them. What is done is in 
 [state.md](state.md). Known security gaps are in the [threat model](threat-model.md), and what other libraries have to repair in
 [repairs.md](repairs.md).
 
-The maintainer asked for the loop, menus, saving and the loudspeaker early in 2.x. **The rest of the order is a proposal** of
-2026-12-31, which they have yet to confirm.
+The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving and the loudspeaker come early in 2.x at their wish.
 
 | Version | What it is about | Waits for |
 |---|---|---|

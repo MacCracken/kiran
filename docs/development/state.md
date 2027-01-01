@@ -16,7 +16,7 @@ Written on 2026-12-31, with 2.0.0, for whoever goes on. Read CLAUDE.md, this sec
 
 - **All of the port is done**, M0 to M11, each phase with its commit. All gates pass. Nothing is half finished.
 - **The dependencies are repaired**, as far as kiran had anything to object to: 27 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in five changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.1. Its order is a proposal that the maintainer has yet to confirm. ayatsuri 0.6.0, tawami 0.7.0, hada 0.6.0 and katachi 0.9.0 are worked on in their own repositories since 2026-12-31, and what they ask of kiran goes into 2.4.0. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
+- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.1. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.6.0, tawami 0.7.0, hada 0.6.0 and katachi 0.9.0 are worked on in their own repositories since 2026-12-31, and what they ask of kiran goes into 2.4.0. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
 
