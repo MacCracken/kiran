@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - **ci** — the workflows use the latest stable releases of their actions: checkout 7.0.1, upload-artifact 7.0.2, download-artifact 8.0.2 and action-gh-release 3.1.1, each held to its commit
+- **docs** — the [roadmap](docs/development/roadmap.md) has only what is open, each item in one release from 2.0.1 to 2.9.0. New on it are the loudspeaker of 2.1.0, what the audit has left, and what ayatsuri, tawami and hada bring
 
 ## [2.0.0] - 2026-12-31
 

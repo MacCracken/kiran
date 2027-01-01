@@ -40,7 +40,7 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 ### soorat
 
-Nothing of kiran's is open. What soorat's own roadmap has left (2.4.x) concerns games with models from strangers: a file of 368 bytes can still ask for so many numbers that the check takes 10 s, and one of 29 KB that combines the same bones in thousands of ways takes 12 s. Only a limit that refuses files which are read today would end that, so it is a decision for the maintainer.
+Nothing of kiran's is open. What soorat's own roadmap has left (2.4.x) concerns games with models from strangers: a file of 368 bytes can still ask for so many numbers that the check takes 10 s, and one of 29 KB that combines the same bones in thousands of ways takes 12 s. Only a limit that refuses files which are read today would end that, and the maintainer asked for it on 2026-12-31: 2.4.2.
 
 ### Done
 

@@ -2,7 +2,7 @@
 
 Every benchmark of the Rust crate 1.1.0 has a counterpart here, under the same name, and this is what both take. The port was
 never meant to be faster: it gives exact results where 1.1.0 gave f32 ones, and that was accepted before it began
-([plan §8](kiran-port-plan.md#8-performance)). What a game would notice is in the [roadmap](roadmap.md#20x--what-a-game-trips-over).
+([plan §8](kiran-port-plan.md#8-performance)). What a game would notice is in the [roadmap](roadmap.md#203--faster-frames).
 
 | | 1.1.0 | the port |
 |---|---|---|
