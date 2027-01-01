@@ -85,6 +85,50 @@ fn test_bump() {
       "one who has gone is missed");
 }
 
+# In a loop a game's own rules see the collisions that are heard, and it doesn't matter who looks first.
+fn test_both() {
+    test_group("sounds and a game's rules");
+    for (var first = 0; first < 2; first += 1) {
+        new_world();
+        spawn("name = \"S\"\n[[entities]]\nname = \"Floor\"\n"
+          + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [5, 1, 5] } }\n"
+          + "[[entities]]\nname = \"Ball\"\nposition = [0, 2.3, 0]\nsound = { source = \"none.wav\" }\n"
+          + "physics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n");
+        var bump: KiranSoundTrigger;
+        var u = kiran_trigger_on_collision(&bump, str_from("bump.wav"));
+        var t, v = kiran_set(world, root(1), &bump, err);
+        var events: *KiranEvents = kiran_resource_mut<KiranEvents>(world);
+        var mine: KiranReader;
+        memset(&mine, 0, sizeof(KiranReader));
+        kiran_events_next_frame(events);
+        var heard = 0;
+        var seen = 0;
+        var taken = 0;
+        for (var frame = 0; frame < 90; frame += 1) {
+            t, v = kiran_physics_step(world, err);
+            if (first == 0) {
+                t, v = kiran_sound_triggers(world, err);
+                heard = heard + v;
+            }
+            var n = kiran_read<KiranCollision>(events, &mine);
+            for (var i = 0; i < n; i += 1) {
+                seen = seen + (kiran_read_at<KiranCollision>(events, &mine, i).kind == KIRAN_COLLISION_STARTED);
+            }
+            if (first == 1) {
+                t, v = kiran_sound_triggers(world, err);
+                heard = heard + v;
+            }
+            n = kiran_drain<KiranCollision>(events);
+            for (var i = 0; i < n; i += 1) {
+                taken = taken + (kiran_drained<KiranCollision>(events, i).kind == KIRAN_COLLISION_STARTED);
+            }
+            kiran_events_next_frame(events);
+        }
+        assert(u == 1 && heard > 0 && seen == heard && taken == heard,
+          "all know of each bump, who reads and who takes");
+    }
+}
+
 # rust src/reload.rs: diff_covers_physics_and_sound
 fn test_changed() {
     test_group("a scene that changes");
@@ -138,6 +182,7 @@ fn main() {
     alloc_init();
     err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
     test_bump();
+    test_both();
     test_changed();
     test_saved();
     kiran_world_free(world);

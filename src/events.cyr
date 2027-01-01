@@ -10,10 +10,31 @@
 #
 # What was taken stays where it is until the next kiran_drain of its type, and what it owns with it. What is
 # published in the meantime waits for that one.
+#
+# So only one can take them. Several who want to know of the same things read them instead, each with a KiranReader of
+# its own, which says how far it has got:
+#
+#     var mine: KiranReader;                               # kept from frame to frame, and all 0 at first
+#     var many = kiran_read<Hit>(events, &mine);           # those that are new to this one
+#     for (var i = 0; i < many; i += 1) { var hit: *Hit = kiran_read_at<Hit>(events, &mine, i); }
+#
+# That needs somebody who says when a frame is over, as kiran's loop does: kiran_events_next_frame. From then on an
+# event is there until the end of the frame after its own, whether anybody has taken or read it or not. Whoever looks
+# once in a frame sees each one once, and nothing piles up that nobody wants.
 
-# `waiting` are those that nobody has taken yet, `taken` those of the last kiran_drain, of each type.
+# In `waiting` are those that came last, in `taken` those before them, of each type: without frames these are what the
+# last kiran_drain has taken, and with them (`framed` 1) what came in the frame before. `marks` has a KiranEventMark for
+# each type.
 # rust src/world.rs: EventBus
-struct KiranEvents { waiting: KiranStores; taken: KiranStores; }
+struct KiranEvents { waiting: KiranStores; taken: KiranStores; marks: KiranStores; framed; }
+
+# Events of a type are numbered from 0 on. `first` is the number of the oldest one that is still there, `next` that of
+# the first one that no kiran_drain has taken, and `from` that of the first one that the last kiran_drain took.
+struct KiranEventMark { first; next; from; many; }
+
+# How far somebody has read the events of a type: all before number `next`, and the last kiran_read gave those from
+# number `from` on. With all bits 0 it begins with the oldest one there is.
+struct KiranReader { next; from; many; }
 
 # Those that wait.
 #inline
@@ -29,12 +50,31 @@ fn _kiran_events_taken(e: *KiranEvents): *KiranStores {
     return p + offsetof(KiranEvents, taken);
 }
 
+# The numbers of each type.
+#inline
+fn _kiran_events_marks(e: *KiranEvents): *KiranStores {
+    var p = e;
+    return p + offsetof(KiranEvents, marks);
+}
+
+# Those of one type, or 0 when none of it has ever been published.
+#must_use
+fn _kiran_events_mark(e: *KiranEvents, name: cstring): *KiranEventMark {
+    var s: *KiranStore = _kiran_stores_find(_kiran_events_marks(e), name, sizeof(KiranEventMark));
+    if (s == 0) { return _kiran_as<KiranEventMark>(0); }
+    return _kiran_as<KiranEventMark>(_kiran_store_get(s, 0));
+}
+
 # Begins without any. Returns 1, or 0 when there is no memory.
 # rust src/world.rs: EventBus::new, EventBus::default
 #must_use
 fn kiran_events_init(e: *KiranEvents): i64 {
+    e.framed = 0;
     if (_kiran_stores_init(_kiran_events_waiting(e), _KIRAN_PAGE) == 0) { return 0; }
-    if (_kiran_stores_init(_kiran_events_taken(e), _KIRAN_PAGE) == 1) { return 1; }
+    if (_kiran_stores_init(_kiran_events_taken(e), _KIRAN_PAGE) == 1) {
+        if (_kiran_stores_init(_kiran_events_marks(e), 1) == 1) { return 1; }
+        _kiran_stores_free(_kiran_events_taken(e));
+    }
     _kiran_stores_free(_kiran_events_waiting(e));
     return 0;
 }
@@ -42,6 +82,7 @@ fn kiran_events_init(e: *KiranEvents): i64 {
 # Gives the memory back, and what the events own.
 fn kiran_events_drop(e: *KiranEvents): i64 {
     _kiran_stores_free(_kiran_events_waiting(e));
+    _kiran_stores_free(_kiran_events_marks(e));
     return _kiran_stores_free(_kiran_events_taken(e));
 }
 
@@ -57,6 +98,12 @@ impl KiranComponent for KiranEvents {
 fn _kiran_events_publish(e: *KiranEvents, name: cstring, size, drop, value, err: *KiranError): Result {
     # The place for those that are taken is made here, so that taking them can't fail.
     _kiran_stores_need(_kiran_events_taken(e), name, size, drop, err)?;
+    if (_kiran_events_mark(e, name) == 0) {
+        var size_of = sizeof(KiranEventMark);
+        var marks: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_events_marks(e), name, size_of, 0, err)?);
+        var none = KiranEventMark { 0, 0, 0, 0 };
+        if (_kiran_store_set(marks, 0, &none) == 0) { return _kiran_fail_memory(err); }
+    }
     var s: *KiranStore = _kiran_store(_kiran_stores_need(_kiran_events_waiting(e), name, size, drop, err)?);
     var p = _kiran_store_set(s, s.count, value);
     if (p == 0) { return _kiran_fail_memory(err); }
@@ -70,19 +117,32 @@ fn kiran_publish<E: KiranComponent>(e: *KiranEvents, event: *E, err: *KiranError
     return _kiran_events_publish(e, event.component_name(), sizeof(E), event.component_drop(), event, err);
 }
 
-# See kiran_drain.
-fn _kiran_events_drain(e: *KiranEvents, name: cstring, size): i64 {
-    var from: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
-    if (from == 0) { return 0; }
-    var to: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+# Gives back what is in `taken`, and puts what is in `waiting` there. They change places: no event moves, and the empty
+# blocks are for the next ones.
+fn _kiran_events_turn(from: *KiranStore, to: *KiranStore, mark: *KiranEventMark): i64 {
+    mark.first = mark.first + to.count;
     _kiran_store_clear(to);
-    # They change places: no event moves, and the empty blocks are for the next ones.
     var pages = to.pages;
     to.pages = from.pages;
     to.count = from.count;
     from.pages = pages;
     from.count = 0;
-    return to.count;
+    return 0;
+}
+
+# See kiran_drain.
+fn _kiran_events_drain(e: *KiranEvents, name: cstring, size): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0) { return 0; }
+    var from: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (from == 0) { return 0; }
+    var to: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    if (e.framed == 0) { _kiran_events_turn(from, to, mark); }
+    mark.from = mark.next;
+    if (mark.from < mark.first) { mark.from = mark.first; }          # some went with their frame
+    mark.next = mark.first + to.count + from.count;
+    mark.many = mark.next - mark.from;
+    return mark.many;
 }
 
 # Takes all that wait of this type. Those that were taken before are given back. Returns how many there are now.
@@ -92,19 +152,78 @@ fn kiran_drain<E: KiranComponent>(e: *KiranEvents): i64 {
     return _kiran_events_drain(e, t.component_name(), sizeof(E));
 }
 
+# Event number `n` of a type, or 0 when it is gone or was never there.
+#must_use
+fn _kiran_events_get(e: *KiranEvents, name: cstring, size, n): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0 || n < mark.first) { return 0; }
+    var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    if (old == 0) { return 0; }
+    n = n - mark.first;
+    if (n < old.count) { return _kiran_store_get(old, n); }
+    var new: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (new == 0) { return 0; }                            # there was no memory for the first one
+    return _kiran_store_get(new, n - old.count);
+}
+
 # See kiran_drained.
 #must_use
-fn _kiran_events_get(e: *KiranEvents, name: cstring, size, i): i64 {
-    var s: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
-    if (s == 0) { return 0; }
-    return _kiran_store_get(s, i);
+fn _kiran_events_drained(e: *KiranEvents, name: cstring, size, i): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0 || i < 0 || i >= mark.many) { return 0; }
+    return _kiran_events_get(e, name, size, mark.from + i);
 }
 
 # Number i of those that the last kiran_drain of this type has taken, the first one 0, or 0 when there is none.
 #must_use
 fn kiran_drained<E: KiranComponent>(e: *KiranEvents, i): *E {
     var t: *E = _kiran_as<E>(0);
-    return _kiran_as<E>(_kiran_events_get(e, t.component_name(), sizeof(E), i));
+    return _kiran_as<E>(_kiran_events_drained(e, t.component_name(), sizeof(E), i));
+}
+
+# See kiran_read.
+fn _kiran_events_read(e: *KiranEvents, name: cstring, size, r: *KiranReader): i64 {
+    r.many = 0;
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    if (mark == 0) { return 0; }
+    var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    var new: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (old == 0 || new == 0) { return 0; }
+    r.from = r.next;
+    if (r.from < mark.first) { r.from = mark.first; }
+    r.next = mark.first + old.count + new.count;
+    r.many = r.next - r.from;
+    return r.many;
+}
+
+# Finds those of this type that are new to `r`, and takes them from nobody else. Returns how many there are. Each that
+# is still there is found once: see above for how long that is.
+fn kiran_read<E: KiranComponent>(e: *KiranEvents, r: *KiranReader): i64 {
+    var t: *E = _kiran_as<E>(0);
+    return _kiran_events_read(e, t.component_name(), sizeof(E), r);
+}
+
+# Number i of those that the last kiran_read with `r` has found, the first one 0, or 0 when there is none, or not any
+# more.
+#must_use
+fn kiran_read_at<E: KiranComponent>(e: *KiranEvents, r: *KiranReader, i): *E {
+    var t: *E = _kiran_as<E>(0);
+    if (i < 0 || i >= r.many) { return t; }
+    return _kiran_as<E>(_kiran_events_get(e, t.component_name(), sizeof(E), r.from + i));
+}
+
+# Says that a frame is over: whatever came in the frame before this one is given back, of all types. Once in a frame,
+# when everybody has looked. kiran's loop does it.
+fn kiran_events_next_frame(e: *KiranEvents): i64 {
+    e.framed = 1;
+    var k: *KiranStores = _kiran_events_waiting(e);
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var from: *KiranStore = _kiran_store(vec_get(k.list, i));
+        var to: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), from.name, from.size);
+        var mark: *KiranEventMark = _kiran_events_mark(e, from.name);
+        if (to != 0 && mark != 0) { _kiran_events_turn(from, to, mark); }
+    }
+    return 0;
 }
 
 # How many of this type wait.
@@ -112,18 +231,37 @@ fn kiran_drained<E: KiranComponent>(e: *KiranEvents, i): *E {
 #must_use
 fn kiran_event_count<E: KiranComponent>(e: *KiranEvents): i64 {
     var t: *E = _kiran_as<E>(0);
-    var s: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), t.component_name(), sizeof(E));
-    if (s == 0) { return 0; }
-    return s.count;
+    return _kiran_events_waits(e, t.component_name(), sizeof(E));
+}
+
+# See kiran_event_count.
+#must_use
+fn _kiran_events_waits(e: *KiranEvents, name: cstring, size): i64 {
+    var mark: *KiranEventMark = _kiran_events_mark(e, name);
+    var new: *KiranStore = _kiran_stores_find(_kiran_events_waiting(e), name, size);
+    if (mark == 0 || new == 0) { return 0; }
+    var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), name, size);
+    var from = mark.next;
+    if (from < mark.first) { from = mark.first; }
+    return mark.first + old.count + new.count - from;
 }
 
 # Gives back all events of all types, those that wait and those that were taken.
 # rust src/world.rs: EventBus::clear
 fn kiran_events_clear(e: *KiranEvents): i64 {
     var k: *KiranStores = _kiran_events_waiting(e);
-    for (var i = 0; i < vec_len(k.list); i += 1) { _kiran_store_clear(_kiran_store(vec_get(k.list, i))); }
-    k = _kiran_events_taken(e);
-    for (var i = 0; i < vec_len(k.list); i += 1) { _kiran_store_clear(_kiran_store(vec_get(k.list, i))); }
+    for (var i = 0; i < vec_len(k.list); i += 1) {
+        var new: *KiranStore = _kiran_store(vec_get(k.list, i));
+        var old: *KiranStore = _kiran_stores_find(_kiran_events_taken(e), new.name, new.size);
+        var mark: *KiranEventMark = _kiran_events_mark(e, new.name);
+        if (mark != 0 && old != 0) {
+            mark.first = mark.first + old.count + new.count;
+            mark.next = mark.first;
+            mark.many = 0;
+        }
+        if (old != 0) { _kiran_store_clear(old); }
+        _kiran_store_clear(new);
+    }
     return 0;
 }
 

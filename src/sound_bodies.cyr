@@ -8,13 +8,24 @@
 #     kiran_physics_step(world, &err)?;
 #     kiran_sound_triggers(world, &err)?;
 
-# Sets off the sounds of all who have met or parted, by the KiranCollisions that wait. Returns how many, and puts 1
-# into `short` when there was no memory for one.
+# Sets off the sounds of all who have met or parted, by the KiranCollisions that are new. Returns how many, and puts 1
+# into `short` when there was no memory for one. In a loop they are read, and everybody else finds them as well. Without
+# one they have to be taken, or they would pile up.
 fn _kiran_sound_collided(w: *KiranWorld, events: *KiranEvents, short: *i64): i64 {
     var many = 0;
-    var n = kiran_drain<KiranCollision>(events);
+    var n = 0;
+    var mine: *KiranReader = _kiran_as<KiranReader>(0);
+    if (events.framed == 1) {
+        var h = kiran_resource_mut<KiranSoundHooks>(w);
+        mine = _kiran_as<KiranReader>(h + offsetof(KiranSoundHooks, met));
+        n = kiran_read<KiranCollision>(events, mine);
+    } else { n = kiran_drain<KiranCollision>(events); }
     for (var i = 0; i < n; i += 1) {
-        var c: *KiranCollision = kiran_drained<KiranCollision>(events, i);
+        var c: *KiranCollision = _kiran_as<KiranCollision>(0);
+        if (mine != 0) { c = kiran_read_at<KiranCollision>(events, mine, i); } else {
+            c = kiran_drained<KiranCollision>(events, i);
+        }
+        if (c == 0) { continue; }
         var kind = KIRAN_TRIGGER_COLLISION_START;
         if (c.kind == KIRAN_COLLISION_STOPPED) { kind = KIRAN_TRIGGER_COLLISION_STOP; }
         for (var k = 0; k < 2; k += 1) {
@@ -28,10 +39,12 @@ fn _kiran_sound_collided(w: *KiranWorld, events: *KiranEvents, short: *i64): i64
     return many;
 }
 
-# Lets kiran_sound_triggers know of collisions from now on. It takes them from the KiranEvents; whoever wants them as
-# well finds them with kiran_drained afterwards. `Err` without memory.
+# Lets kiran_sound_triggers know of collisions from now on. In kiran's loop it reads them, and whoever wants them as
+# well does the same. Without the loop it takes them from the KiranEvents, and others find them with kiran_drained
+# afterwards. `Err` without memory.
 fn kiran_audio_hear_bodies(w: *KiranWorld, err: *KiranError): Result {
     var h: KiranSoundHooks;
+    memset(&h, 0, sizeof(KiranSoundHooks));
     h.collided = &_kiran_sound_collided;
     return kiran_set_resource(w, &h, err);
 }

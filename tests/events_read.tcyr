@@ -1,0 +1,210 @@
+# events_read.tcyr — events that several systems want to know of: each reads them with a mark of its own, and they go
+# with their frames. What taking them does without frames is in world.tcyr.
+
+var err: *KiranError = 0;
+var events: *KiranEvents = 0;
+var given_back = 0;
+
+# Something that happened.
+struct Hit { n; }
+# It is published by its name.
+impl KiranComponent for Hit { fn component_name(self): cstring { return "Hit"; } }
+# Something that owns a block of memory.
+struct Letter { text; }
+# Gives its block back.
+fn letter_drop(l: *Letter): i64 {
+    fl_free(l.text);
+    given_back = given_back + 1;
+    return 0;
+}
+# It is published by its name, and gives back what it owns.
+impl KiranComponent for Letter {
+    # Its name.
+    fn component_name(self): cstring { return "Letter"; }
+    # What gives its block back.
+    fn component_drop(self): i64 { return &letter_drop; }
+}
+
+# Publishes hit number n.
+fn hit(n): i64 {
+    var h = Hit { n };
+    var t, v = kiran_publish(events, &h, err);
+    return t == Ok;
+}
+# What a reader finds, as digits: hits 3 and 4 are 34. None is 0.
+fn reads(r: *KiranReader): i64 {
+    var many = kiran_read<Hit>(events, r);
+    var all = 0;
+    for (var i = 0; i < many; i += 1) {
+        var h: *Hit = kiran_read_at<Hit>(events, r, i);
+        if (h == 0) { return -1; }
+        all = 10 * all + h.n;
+    }
+    if (kiran_read_at<Hit>(events, r, many) != 0 || kiran_read_at<Hit>(events, r, -1) != 0) { return -2; }
+    return all;
+}
+# The same for those that are taken.
+fn takes(): i64 {
+    var many = kiran_drain<Hit>(events);
+    var all = 0;
+    for (var i = 0; i < many; i += 1) {
+        var h: *Hit = kiran_drained<Hit>(events, i);
+        if (h == 0) { return -1; }
+        all = 10 * all + h.n;
+    }
+    if (kiran_drained<Hit>(events, many) != 0) { return -2; }
+    return all;
+}
+# Begins anew.
+fn anew(): i64 {
+    if (events != 0) { kiran_events_drop(events); }
+    events = _kiran_as<KiranEvents>(alloc(sizeof(KiranEvents)));
+    return kiran_events_init(events);
+}
+
+# Two who read, and one who takes, all see the same.
+fn test_together() {
+    test_group("together");
+    anew();
+    var sounds: KiranReader;
+    var score: KiranReader;
+    memset(&sounds, 0, sizeof(KiranReader));
+    memset(&score, 0, sizeof(KiranReader));
+    assert(reads(&sounds) == 0 && takes() == 0, "nothing has happened");
+    hit(1);
+    hit(2);
+    assert(reads(&sounds) == 12 && reads(&score) == 12 && takes() == 12, "each sees both");
+    assert(reads(&sounds) == 0 && reads(&score) == 0 && takes() == 0, "and each of them once");
+    hit(3);
+    assert(reads(&sounds) == 3, "one is quick");
+    kiran_events_next_frame(events);
+    hit(4);
+    assert(reads(&sounds) == 4 && reads(&score) == 34 && takes() == 34, "the others find it in the next frame");
+    kiran_events_next_frame(events);
+    kiran_events_next_frame(events);
+    assert(reads(&score) == 0 && takes() == 0 && kiran_event_count<Hit>(events) == 0, "after that it is gone");
+}
+
+# How long they are there.
+fn test_frames() {
+    test_group("frames");
+    anew();
+    var late: KiranReader;
+    memset(&late, 0, sizeof(KiranReader));
+    kiran_events_next_frame(events);
+    hit(1);
+    kiran_events_next_frame(events);
+    hit(2);
+    kiran_events_next_frame(events);
+    hit(3);
+    assert(kiran_event_count<Hit>(events) == 2 && reads(&late) == 23, "the last frame and this one");
+    hit(4);
+    assert(reads(&late) == 4, "and then what is new");
+    # Found, and then gone before it was looked at.
+    hit(5);
+    assert(kiran_read<Hit>(events, &late) == 1, "one is found");
+    kiran_events_next_frame(events);
+    assert(kiran_read_at<Hit>(events, &late, 0) != 0, "it is there in the next frame");
+    kiran_events_next_frame(events);
+    assert(kiran_read_at<Hit>(events, &late, 0) == 0, "and not after it");
+    # Who takes them has no more time than who reads.
+    hit(6);
+    hit(7);
+    assert(kiran_drain<Hit>(events) == 2, "two are taken");
+    kiran_events_next_frame(events);
+    var h: *Hit = kiran_drained<Hit>(events, 1);
+    assert(h != 0 && h.n == 7, "they stay for a frame");
+    kiran_events_next_frame(events);
+    assert(kiran_drained<Hit>(events, 1) == 0 && kiran_drain<Hit>(events) == 0, "and then they are gone as well");
+    hit(8);
+    assert(takes() == 8 && reads(&late) == 8, "the next one is a new one");
+}
+
+# Without frames all is as it was: what is taken stays until the next time.
+fn test_without_frames() {
+    test_group("without frames");
+    anew();
+    var r: KiranReader;
+    memset(&r, 0, sizeof(KiranReader));
+    hit(1);
+    hit(2);
+    assert(reads(&r) == 12 && kiran_event_count<Hit>(events) == 2, "who reads takes none");
+    assert(takes() == 12 && kiran_event_count<Hit>(events) == 0, "who takes does");
+    hit(3);
+    assert(reads(&r) == 3, "and the other one goes on");
+    for (var i = 0; i < 1000; i += 1) { hit(1); }
+    assert(kiran_event_count<Hit>(events) == 1001, "they wait as long as it takes");
+    assert(kiran_drain<Hit>(events) == 1001 && kiran_read<Hit>(events, &r) == 1000, "for both");
+    kiran_events_clear(events);
+    assert(reads(&r) == 0 && takes() == 0, "cleared is cleared");
+    hit(5);
+    assert(reads(&r) == 5 && takes() == 5, "and it goes on");
+}
+
+# What an event owns is given back once, and when it goes.
+fn test_owned() {
+    test_group("what they own");
+    kiran_events_drop(events);
+    var live = fl_live_count();
+    events = _kiran_as<KiranEvents>(0);
+    anew();
+    var r: KiranReader;
+    memset(&r, 0, sizeof(KiranReader));
+    given_back = 0;
+    for (var frame = 0; frame < 10; frame += 1) {
+        var l = Letter { fl_alloc(16) };
+        var t, v = kiran_publish(events, &l, err);
+        assert(t == Ok && kiran_read<Letter>(events, &r) == 1, "a letter in each frame");
+        kiran_events_next_frame(events);
+    }
+    assert_eq(given_back, 9, "the last one is still there");
+    kiran_events_next_frame(events);
+    assert_eq(given_back, 10, "and then none");
+    kiran_events_drop(events);
+    events = _kiran_as<KiranEvents>(0);
+    assert_eq(fl_live_count(), live, "all memory comes back");
+}
+
+# Every allocation refused once.
+fn test_memory() {
+    test_group("without memory");
+    events = _kiran_as<KiranEvents>(alloc(sizeof(KiranEvents)));
+    var live = fl_live_count();
+    var n = 0;
+    var right = 1;
+    while (n < 100) {
+        fl_fail_after(n);
+        var there = kiran_events_init(events);
+        var did = 0;
+        if (there == 1) { did = hit(1); }
+        fl_fail_after(-1);
+        if (there == 1) {
+            var r: KiranReader;
+            memset(&r, 0, sizeof(KiranReader));
+            right = right && reads(&r) == did;
+            kiran_events_next_frame(events);
+            right = right && hit(2) == 1 && reads(&r) == 2;
+            kiran_events_drop(events);
+        }
+        right = right && fl_live_count() == live;
+        if (did == 1) { break; }
+        n = n + 1;
+    }
+    assert(n > 6 && right == 1, "it is there or it isn't, and goes on");
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_together();
+    test_frames();
+    test_without_frames();
+    test_owned();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);
