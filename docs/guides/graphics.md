@@ -80,6 +80,7 @@ kiran_soorat_save(&r, "picture.png", &err)?;
 - **Shadows** of one entity: `shadow = false` in its `KiranModel`. Of all: `r.shadows = false`, or `stage.shadows = false` for whatever draws. Those of a lamp: `shadow` in its `KiranLight`, which is false at first.
 - **Smooth edges** cost four times as many points: `kiran_soorat_smooth(&r, 0, &err)` does without.
 - **The sky and the light from all sides**: `kiran_stage_sky(stage, red, green, blue)`, and `stage.ambient`.
+- **A camera that goes along behind somebody**: `follow` beside `camera` ([levels](levels.md#whom-a-camera-goes-along-with-the-core-in-kirans-loop)).
 - **A camera of the game's**: a `KiranCamera` as a resource goes before those of entities. `kiran_stage_see_all` finds one that sees everything.
 - **How the picture looks**: a `KiranColorGrading` on the camera's entity, or as a resource for all cameras.
 - **Filters**: `kiran_images_start` in the place of `kiran_stage_start`. The filters are `brightness`, `contrast`, `saturation`, `hue_shift`, `grayscale`, `invert`, `blur`, `sharpen` (with a `radius`), `vignette` and `vibrance`. A picture is filtered when it is first shown, which can take a moment: show it once while the game loads.

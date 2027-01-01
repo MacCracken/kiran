@@ -125,6 +125,21 @@ The place of a room, a wall or a door is its middle ([ADR 017](../adr/017-rooms-
 
 More of it is in [graphics](graphics.md).
 
+### Whom a camera goes along with: the core, in kiran's loop
+
+| Word | Keys |
+|---|---|
+| `follow` | **`of`**: whom, by their id or name. `distance` behind them (6) and `height` above them (2.5), in metres, or an `offset` in place of both, such as `[0, 12, 4]`, along the axes of the world, which stays on its side however they turn. In seconds, until half of the way is made up: `lag` (0), `height_lag` for up and down (that of `lag`), `turn_lag` (0). `farthest`, how far away it is at the most (without a limit). `walls` (true): whether it comes closer before a wall |
+
+```toml
+[[entities]]
+name = "Eye"
+camera = {}
+follow = { of = "Player", distance = 6, height = 2.5, lag = 0.15, height_lag = 0.5, turn_lag = 0.3, farthest = 10 }
+```
+
+Behind somebody is where their z points: a figure's front is where its -z does. Walls are bodies that stand fixed, in three dimensions ([ADR 033](../adr/033-a-camera-that-goes-along.md)).
+
 ### Who somebody is and what they do
 
 | Word | Bundle | Keys | Guide |

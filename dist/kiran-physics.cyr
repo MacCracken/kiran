@@ -461,6 +461,13 @@ fn _kiran_motion_speed(s: *ImBodyState, x: f64, y: f64, z: f64, out: *f64): i64 
     return 0;
 }
 
+# ── for cameras ────────────────────
+
+# Whether a wall can be in the way of a camera: it looks at the picture from before it, and nothing is in between.
+const _KIRAN_MOTION_WALLS = 0;
+# See motion_3d.cyr.
+fn _kiran_motion_free(w: *KiranWorld, entity, who, from: *f64, to: *f64): f64 { return 1.0; }
+
 # --- physics.cyr ---
 
 # physics.cyr — bodies that fall, collide and rest: impetus's world, and which entity has which body in it.
@@ -1663,6 +1670,7 @@ fn kiran_physics_start(w: *KiranWorld, config: *ImWorldConfig, err: *KiranError)
     }
     kiran_scene_handle(w, KIRAN_SCENE_PHYSICS, &_kiran_physics_spawned, err)?;
     kiran_scene_handle_saving(w, KIRAN_SCENE_PHYSICS, &_kiran_physics_saved, err)?;
+    if (_KIRAN_MOTION_WALLS == 1) { _kiran_followers_walls(w, &_kiran_motion_free, err)?; }
     return Ok(v);
 }
 
@@ -2494,7 +2502,7 @@ fn _kiran_bodies_system(w: *KiranWorld, err: *KiranError): i64 {
 }
 # kiran_bodies_show, as the loop calls it.
 fn _kiran_bodies_picture(w: *KiranWorld, err: *KiranError): i64 {
-    var t, v = kiran_bodies_show(w, kiran_clock_part(kiran_resource<KiranClock>(w)), err);
+    var t, v = kiran_bodies_show(w, kiran_game_part(w), err);
     return (t == Err) * v;
 }
 

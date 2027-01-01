@@ -296,7 +296,7 @@ truth() { # truth <program>: what tests/<program>.cyr answers, against the oracl
     local p=$1 name
     answers "$p" ""
     mkdir -p "$OUT/truth-$p"
-    python3 scripts/oracle/sweep.py --keep "$OUT/truth-$p" "$OUT/$p.exe" > "$OUT/truth-$p.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  ' "$OUT/truth-$p.log" | head -12; bad "an answer past its limit, or another decision"; }
+    python3 scripts/oracle/sweep.py --keep "$OUT/truth-$p" "$OUT/$p.exe" > "$OUT/truth-$p.log" 2>&1 || { grep -A2 -E '[1-9][0-9]* wrong  |^exact\.Undecided|^[A-Za-z]*Error' "$OUT/truth-$p.log" | head -12; bad "an answer past its limit, or another decision"; }
     # Only what is answered gets asked, so that a function which has stopped answering would go unseen.
     for name in $(grep -o 'asked("[^"]*' "tests/$p.cyr" | cut -d'"' -f2 | sort -u); do
         grep -q "^$name " "$OUT/truth-$p/calls" || bad "$name is in tests/$p.cyr and is not answered"
@@ -357,7 +357,7 @@ crashed_beside() { # crashed_beside <suite's file> <its log, without .log>
         grep -qaE '^[0-9]+ passed, [0-9]+ failed \(' <(tr -d '\r' < "$2.log")
 }
 suites() { # suites <name> [flags...]: each suite, with a log of its own
-    local name=$1 dir="$OUT/$1" f s
+    local name=$1 dir="$OUT/$1" f s right=1
     shift
     mkdir -p "$dir"
     rm -f "$dir"/*.log "$dir"/*.failed               # a suite that is gone must not be counted
@@ -375,10 +375,12 @@ suites() { # suites <name> [flags...]: each suite, with a log of its own
             rm -f "$dir/$s.failed"
             cyrius test "$@" "$f" > "$dir/$s.log" 2>&1 || touch "$dir/$s.failed"
         done
-        [ ! -e "$dir/$s.failed" ] || { grep -E 'FAIL|error' "$dir/$s.log" | head -10; bad "$s on $name"; }
+        # Each one that fails is named, and not only the first.
+        [ ! -e "$dir/$s.failed" ] || { grep -E 'FAIL|error' "$dir/$s.log" | head -10; echo "FAILED: $s on $name"; right=0; continue; }
         grep -qE '^[1-9][0-9]* passed, 0 failed \(' <(tr -d '\r' < "$dir/$s.log") || bad "$s didn't run on $name"
         ! warned "$dir/$s.log" || bad "warnings in $s on $name"
     done
+    [ $right -eq 1 ] || exit 1
     # What the suites say themselves begins with the first group's name; before it stands what cyrius says.
     for f in "$dir"/*.log; do echo "$(basename "$f" .log)"; tr -d '\r' < "$f" | sed -n '/^=== /,$p'; done > "$OUT/$name.told"
     awk '/^[0-9]+ passed, [0-9]+ failed \(/ { s += $1; n++ } END { print n " suites, " s " checks" }' "$OUT/$name.told"

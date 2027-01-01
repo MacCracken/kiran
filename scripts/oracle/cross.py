@@ -437,6 +437,21 @@ def shown(flat):
     return before + after + part + own + scene_body()[10:]
 
 
+def trail():
+    """A camera behind somebody: how it follows, and then some steps in which they go somewhere, turn, or are put elsewhere."""
+    far, high = near(Q(1, 2), 9), random.choice((near(-4, 9), f(0), f(2.5)))
+    lags = [random.choice((f(0), f(0.15), near(Q(1, 50), 2)))[0], random.choice((f(-1), f(0), near(Q(1, 50), 2)))[0], random.choice((f(0), f(0.3), near(Q(1, 50), 2)))[0]]
+    size = math.hypot(F32.value(far[0]), F32.value(high[0]))
+    limit = random.choice((f(0), f(0), near(Q(size) + Q(1, 100), Q(size) + 3), f(1)))
+    part = d(random.choice((0, 1, 0.5, 0.25))) if random.random() < 0.5 else near(0, 1, 1, F64)
+    at, angle, steps = [random.uniform(-50, 50) for _ in range(3)], random.uniform(-3, 3), []
+    for _ in range(random.randrange(1, 5)):
+        steps += [F32.nearest(Q(x)) for x in at] + random.choice(([F32.nearest(Q(x)) for x in (0.0, math.sin(angle / 2), 0.0, math.cos(angle / 2))], f(0, 0, 0, 1), turn()))
+        jump = random.choice((0.1, 5))
+        at, angle = [x + random.uniform(-jump, jump) for x in at], angle + random.uniform(-1, 1)
+    return far + high + lags + limit + part + steps
+
+
 def drives():
     """Nine drives and how much each counts: as an animal has them, or so that some pull alike, or are just at 0.2."""
     level = [random.choice((near(0, 1), f(0.2), f("0.19999999"), f(0), f(1), f(0.5)))[0] for _ in range(9)]
@@ -497,6 +512,7 @@ CASES = {
     "input.scroll_delta": lambda: random.choice((near(-3, 3, random.randrange(1, 12), F64), [random.choice(d(0.1, -0.1, 1.2)) for _ in range(9)])),
     "world.order": systems,
     "clock.steps": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))])) + frames(F64),
+    "follow.trail": trail,
     "clock.part": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))], near(Q(1, 1000), 2, 1, F64))) + frames(F64),
     "clock.part_at_rate": lambda: random.choice(([60, 1], [10, 1], [144, 1], [60000, 1001], [random.randrange(1, 2**31), random.randrange(1, 2**31)])) + frames(F64),
     "clock.pending": lambda: random.choice((d(0.1), [F64.nearest(Q(1, 60))], near(Q(1, 1000), 2, 1, F64))) + frames(F64) if random.random() < 0.6 else [b & ~F64.sign | 1 for b in random.choice((wild(1, F64), wild(1, F64, 40)))] + random.choice((wild(5, F64), wild(5, F64, 40))),
@@ -749,6 +765,11 @@ EDGES += [("physics.shown", d(1, 2, 3, a, 3, 2, 3, b, part) + f(*own) + f(*above
 EDGES += [("physics3.shown", d(1, 2, 3, *a, 3, 2, 3, *b, part) + f(*above)) for a, b, part in (((0, 0, 0, 1), (0, 0, 0, 1), 0), ((0, 0, 0, 1), (0, 0, 0, -1), 0.5), ((0, 0, 0, 1), (1, 0, 0, 0), 0.5), ((1, 0, 0, 0), (-1, 0, 0, 0), 0.25),
     ((0, 1, 0, 0), (0, 0.6, 0.8, 0), 0.5), ((0.5, 0.5, 0.5, 0.5), (0.5, -0.5, 0.5, -0.5), 1), ((0.5, 0.5, 0.5, 0.5), (-0.5, -0.5, -0.5, 0.5), 0.5)) for above in ((), (-1, 1, 1, 0, 0, 0, 1, 1, 2, 3), (1, -2, 1, 0, 0, 1, 1, 1, 2, 3), (2, 2, 0, 0, 0, 1, 1, 1, 0, 0),
     (0, 1, 1, 0, 0, 0, 1, 0, 0, 0), (-1, -1, -1, 1, 0, 0, 1, 0, 0, 0, -1, 1, 1, 0, 1, 0, 3, 0, 0, 0), (1, 1, 1, 0, 0, 0, 0, 1, 2, 3))]
+# A camera behind somebody who stands, goes, turns by a quarter, or lies on their side; straight behind, and with a limit that its arm is longer than.
+EDGES += [("follow.trail", f(6, high, lag, -1, lag, limit) + d(part) + f(1, 2, 3, 0, 0, 0, 1, *to)) for high in (0, 2.5) for lag in (0, 0.25) for limit in (0, 7, 3) for part in (0, 1, 0.5)
+          for to in ((1, 2, 3, 0, 0, 0, 1), (1, 2, -60, 0, 0, 0, 1), (4, 2, 3, 0, 1, 0, 1), (1, 9, 3, 0, 0, 1, 1))]
+EDGES += [("follow.trail", f(6, 2.5, 0, -1, 0, 0) + d(part) + f(1, 2, 3, 0, 1, 0, 2, 1, 2, 3, 0, 0, 0, 1)) for part in (0, 1, 0.5)]
+EDGES += [("follow.trail", f(6, 2.5, 0.15, 0.5, 0.3, 10) + d(0.5) + f(1, 2, 3, 0, 0, 0, 1)), ("follow.trail", f(6, 2.5, 0.15, 0.5, 0.3, 10) + d(0.5) + f(1, 2, 3, 0, 0, 1, 1, 4, 5, 6, 0, 0, 1, 1))]
 EDGES += [("clock.part", d(0.1, 0.1)), ("clock.part", d(0.1, 0.7)), ("clock.part", d("5e-324", "5e-324")), ("clock.part", d(3, 1, 0.5)), ("clock.part", d(1, -1, "1e-300")), ("clock.part_at_rate", [3, 1] + d(1, 0.5)), ("clock.part_at_rate", [60, 1] + d("0.016666666666666666"))]
 EDGES += [("physics3.scene_body", a) for n, a in EDGES if n == "physics.scene_body"]
 EDGES += [("physics3.scene_body", d(1, 2, 3, *axis, degrees) + f(1, 1, 1)) for axis in ((0, 0, 1), (0, -2, 0), (1, 2, 2), (1, 1, 0)) for degrees in (-450, -360, -90, 270, 360, 450, 540, 630, 720, "89.99999999999999")]

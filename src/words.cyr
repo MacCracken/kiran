@@ -57,12 +57,14 @@ enum KiranScenePart {
     # Its `orbit` round what it hangs on, and the `climate` around it.
     KIRAN_SCENE_ORBIT = 27;
     KIRAN_SCENE_CLIMATE = 28;
+    # Whom it goes along behind: its `follow`, for a camera.
+    KIRAN_SCENE_FOLLOW = 29;
 }
 
-const _KIRAN_SCENE_PARTS = 29;
+const _KIRAN_SCENE_PARTS = 30;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 27;
+const _KIRAN_SCENE_WORDS = 28;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -111,6 +113,7 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_RUNNER => { return "runner"; }
         KIRAN_SCENE_ORBIT => { return "orbit"; }
         KIRAN_SCENE_CLIMATE => { return "climate"; }
+        KIRAN_SCENE_FOLLOW => { return "follow"; }
         _ => { }
     }
     return "machine";
@@ -162,6 +165,9 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_ORBIT => { return "radius=1!> period=1!> eccentricity=1% inclination=1 at=1"; }
         KIRAN_SCENE_CLIMATE => {
             return "condition temperature=1 humidity=1% pressure=1+ wind=3 clouds=1% falls=1+ reach=1>";
+        }
+        KIRAN_SCENE_FOLLOW => {
+            return "of! distance=1> height=1 offset=3 lag=1+ height_lag=1+ turn_lag=1+ farthest=1> walls=1?";
         }
         _ => { }
     }
@@ -355,6 +361,7 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_GERMS => { return _kiran_word_any(); }
         KIRAN_SCENE_DECAYS => { return _kiran_word_any(); }
         KIRAN_SCENE_CLIMATE => { return _KIRAN_CLIMATE_OF; }
+        KIRAN_SCENE_FOLLOW => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -812,6 +819,29 @@ fn _kiran_filters_check(c: *KiranSceneCheck, m: *KiranWordDef): i64 {
 
 # ── mistakes ────────────────────
 
+# What is wrong with a `follow` in itself: both ways to say where from, or a limit that is nearer than that.
+fn _kiran_check_follow(c: *KiranSceneCheck, m: *KiranWordDef): i64 {
+    if ((m.has & 8) != 0 && (m.has & 6) != 0) {
+        _kiran_check_text(c, "follow has an offset, so its distance and its height don't count", 0);
+    }
+    var x: f64 = 0.0;
+    var y: f64 = f32_to(_kiran_word_number(m, 2, 1, 2.5));
+    var z: f64 = f32_to(_kiran_word_number(m, 1, 0, 6.0));
+    if ((m.has & 8) != 0) {
+        x = f32_to(m.numbers[2]);
+        y = f32_to(m.numbers[3]);
+        z = f32_to(m.numbers[4]);
+    }
+    var far: f64 = f32_to(_kiran_word_number(m, 7, 8, 0.0));
+    if (far > 0.0 && far * far < x * x + y * y + z * z) {
+        _kiran_check_text(c, "follow.farthest is nearer than where it follows from, so it has no lag", 0);
+    }
+    if (c.prefab == 0 && c.d.up != 0) {
+        _kiran_check_text(c, "who follows somebody can't hang on somebody else", 0);
+    }
+    return 0;
+}
+
 # Looks at what an entity has of this part.
 fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
     if (part == KIRAN_SCENE_FILTERS) { return _kiran_filters_check(c, m); }
@@ -895,6 +925,7 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
                 _kiran_check_text(c, "camera.near has to be less than camera.far", 0);
             }
         }
+        KIRAN_SCENE_FOLLOW => { _kiran_check_follow(c, m); }
         _ => { }
     }
     return 0;

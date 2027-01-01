@@ -30,8 +30,8 @@ says so under "Breaking" in the changelog. The nine models that 1.1.0 documents 
 *Done when* a small game opens a window, is played with keys and mouse and is heard, and the same game runs without a window and gives the
 same bits.
 
-Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, and levels that keep their
-prefabs when they are saved are built and not released yet. What is left:
+Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, levels that keep their
+prefabs when they are saved, and a camera that follows are built and not released yet. What is left:
 
 - [ ] **`kiran-play`**, a second program, plays a level in a window, with sound, keys and mouse (the maintainer, 2027-01-01). `kiran run` lets
       only bodies move, and says what it passes over; the other one is to have the rest, as far as it fits into a program.
@@ -40,13 +40,6 @@ prefabs when they are saved are built and not released yet. What is left:
     their HID usages, which cylander, setu and bhumi send.
   - cylander 0.5.0 makes the window that soorat draws on (the maintainer, 2027-01-01), on Wayland and x86_64.
   - Gamepads come later. `KiranInput` knows them, no library here reads one, and bhumi is asked for it.
-- [ ] **A camera that follows, from a level** (the maintainer, 2027-01-01) — `KiranFollow` trails behind by its `smoothing`, in code only, and
-      always looks straight at whom it follows. What it is to get:
-  - a lag for turning as well, and one of its own for up and down, so that a jump doesn't shake the picture;
-  - a place behind somebody that turns with them, and not only an offset in the world;
-  - a distance that it never falls back beyond, and a stop before walls, which it passes through today;
-  - its words in a level, in seconds: `follow = { of = "Player", distance = 6, height = 2.5, lag = 0.15, turn_lag = 0.3, farthest = 10 }` (the
-    maintainer, 2027-01-01).
 - [ ] **A loudspeaker** (the maintainer, 2026-12-30) — kiran makes the finished sound, and a game still has to bring it to a device
       itself. vani plays it, on Linux only, and the loop has to ask for it ([ADR 016](../adr/016-sound-that-is-finished.md)).
 - [ ] **Files that are read in the background** — `kiran_loader_poll` reads in the thread that asks, as in 1.1.0, so a large file holds

@@ -53,5 +53,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [030](030-a-body-and-its-entity-in-one-place.md) | A body and its entity in one place, and smooth pictures between two steps | Accepted |
 | [031](031-the-loop-of-a-game.md) | The loop of a game: steps and pictures, input that is handed over, events for several systems | Accepted |
 | [032](032-a-level-that-is-saved-keeps-its-prefabs.md) | A level that is saved keeps its prefabs, and says only what is different | Accepted |
+| [033](033-a-camera-that-goes-along.md) | A camera that goes along behind somebody: its words, its lags, and walls | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

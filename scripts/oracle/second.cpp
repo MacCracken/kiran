@@ -1390,6 +1390,54 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         for (int k : {3, 0, 1, 2}) { if (gone(o[k], R(2))) o[k] = R(0); if (!way && !zero(o[k])) way = o[k] < R(0) ? -1 : 1; }
         for (auto &x : o) out(R(way) * x / R(2));
     }},
+    {"follow.trail", [](const Args &a, Out &out) {
+        // Which way it is turned as a direction, which is turned on by the angle between two of them, and the picture out of the
+        // matrix of a camera that looks back at the middle.
+        R dt = R(1) / R(60), far = a[0].r, high = a[1].r;
+        mpfr_set_d(dt.v, 1.0 / 60.0, MPFR_RNDN);
+        auto left = [&](const R &half) { return R(0) < half ? Exp2(-(dt / half)) : R(0); };
+        auto angle = [](const V &p, const V &q) { R o; R up = p[1] * q[0] - p[0] * q[1], on = p[0] * q[0] + p[1] * q[1]; mpfr_atan2(o.v, up.v, on.v, MPFR_RNDN); return o; };  // from p to q
+        auto on = [](const V &p, const R &by) { R s = Sin(by), c = Cos(by); return V{p[0] * c + p[1] * s, p[1] * c - p[0] * s}; };
+        V mid, old, way, before;                         // the ways as (sine, cosine)
+        for (size_t k = 7; k + 7 <= a.size(); k += 7) {
+            V goal = three(a, k), x = swung({R(1), R(0), R(0)}, three(a, k + 3), a[k + 6].r), to = {-x[2], x[0]};
+            R size = Sqrt(dot(to, to));
+            to = gone(size, R(1)) ? (way.empty() ? V{R(0), R(1)} : way) : along(to, R(1) / size);
+            if (mid.empty()) { mid = old = goal; way = before = to; continue; }
+            old = mid; before = way;
+            R l = left(a[2].r), h = a[3].r < R(0) ? l : left(a[3].r);
+            for (int i = 0; i < 3; i++) { const R &r = i == 1 ? h : l; mid[i] = (R(1) - r) * goal[i] + r * mid[i]; }
+            way = on(way, angle(way, to) * (R(1) - left(a[4].r)));
+            V arm = {way[0] * far, high, way[1] * far}, e = minus(mid, goal), whole = minus(arm, along(e, R(-1)));
+            R limit = a[5].r;
+            if (R(0) < limit && limit * limit < dot(whole, whole)) {
+                // By halving: how much of it may be left.
+                R low(0), top(1);
+                if (limit * limit <= dot(arm, arm)) top = R(0);
+                for (int i = 0; i < 4000 && !zero(top); i++) {
+                    R m = (low + top) / R(2);
+                    V p = minus(arm, along(e, -m));
+                    if (dot(p, p) <= limit * limit) low = m; else top = m;
+                }
+                mid = minus(goal, along(e, -low));
+            }
+        }
+        R part = a[6].r;
+        V at = minus(along(old, R(1) - part), along(mid, -part));
+        way = on(before, angle(before, way) * part);
+        V arm = {way[0] * far, high, way[1] * far}, eye = minus(at, along(arm, R(-1)));
+        for (auto &x : eye) out(x);
+        M m = view(eye, at, {R(0), R(1), R(0)});           // its rows are the camera's right, up and back
+        R t[4] = {R(1) + m[0][0] - m[1][1] - m[2][2], R(1) - m[0][0] + m[1][1] - m[2][2], R(1) - m[0][0] - m[1][1] + m[2][2], R(1) + m[0][0] + m[1][1] + m[2][2]};
+        int top = 0;
+        for (int k = 1; k < 4; k++) if (t[top] < t[k]) top = k;
+        R s = Sqrt(t[top]);
+        V q(4), twice = {(m[1][2] - m[2][1]) / s, (m[2][0] - m[0][2]) / s, (m[0][1] - m[1][0]) / s};
+        for (int k = 0; k < 3; k++) q[k] = k == top ? s : top == 3 ? twice[k] : (m[k][top] + m[top][k]) / s;
+        q[3] = top == 3 ? s : twice[top];
+        R sense = q[3] < R(0) ? R(-1) : R(1);
+        for (auto &x : q) out(gone(x, R(2)) ? R(0) : sense * x / R(2));
+    }},
     {"physics3.outline", [](const Args &a, Out &out) {
         V o = swung(three(a, 7), three(a, 3), a[6].r);
         for (int k = 0; k < 3; k++) out(a[k].r + o[k]);

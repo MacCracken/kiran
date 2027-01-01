@@ -1,0 +1,135 @@
+# follow.tcyr — a camera that goes along behind somebody, and walls between the two: what stops it, what doesn't, and
+# how it comes back. The rest is in tests/follow.tcyr.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+
+# Begins a game with a figure that stands still, a camera 6 m behind it at its height, and whatever else this says.
+fn begin(follow: cstring, more: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_physics_start(world, 0, err);
+    t, v = kiran_bodies_play(world, err);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"L\"\n[[entities]]\nname = \"Eye\"\nfollow = { of = \"Player\", height = 0");
+    str_builder_add_cstr(sb, follow);
+    str_builder_add_cstr(sb, " }\n[[entities]]\nname = \"Player\"\nposition = [0, 1, 0]\n"
+      + "physics = { body_type = \"kinematic\", collider = { shape = \"capsule\" } }\n");
+    str_builder_add_cstr(sb, more);
+    var text: Str = str_builder_build(sb);
+    var s = 0;
+    t, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_TOML, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    return t == Ok;
+}
+# A box of this kind, `deep` metres thick, whose middle is here.
+fn box(kind: cstring, y: cstring, z: cstring, deep: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Box\"\nposition = [0, ");
+    str_builder_add_cstr(sb, y);
+    str_builder_add_cstr(sb, ", ");
+    str_builder_add_cstr(sb, z);
+    str_builder_add_cstr(sb, "]\nsize = [4, 4, ");
+    str_builder_add_cstr(sb, deep);
+    str_builder_add_cstr(sb, "]\nphysics = { body_type = \"");
+    str_builder_add_cstr(sb, kind);
+    str_builder_add_cstr(sb, "\", collider = { shape = \"box\" } }\n");
+    return str_cstr(str_builder_build(sb));
+}
+# So many steps.
+fn steps(n): i64 {
+    var t, v = kiran_game_play(world, n, err);
+    return t == Ok && v == n;
+}
+# How far behind the figure the camera is, in metres.
+fn behind(): f64 { return f32_to(kiran_get<KiranTransform>(world, vec_get(roots, 0)).position.z); }
+# The last one of the level.
+fn last(): *KiranTransform { return kiran_get<KiranTransform>(world, vec_get(roots, vec_len(roots) - 1)); }
+# Whether it is so far behind.
+fn is(z: f64): i64 {
+    if (f64_abs(behind() - z) < 0.00001) { return 1; }
+    print_num(f64_to(behind() * 1000000.0));
+    println(" millionths");
+    return 0;
+}
+
+# What stops it.
+fn test_walls() {
+    test_group("walls");
+    begin("", "");
+    steps(1);
+    assert(is(6.0) == 1, "without a wall it is as far away as it says");
+    begin("", box("static", "1", "4", "2"));
+    steps(1);
+    assert(is(2.8) == 1, "it stops a little before a wall");
+    begin("", box("kinematic", "1", "4", "2"));
+    steps(1);
+    assert(is(2.8) == 1, "and before a door");
+    begin("", box("dynamic", "1", "4", "2"));
+    steps(1);
+    assert(is(6.0) == 1, "but not before a crate");
+    begin(", walls = false", box("static", "1", "4", "2"));
+    steps(1);
+    assert(is(6.0) == 1, "nor when it is told not to");
+    begin("", box("static", "1", "9", "2"));
+    steps(1);
+    assert(is(6.0) == 1, "a wall behind the camera is in nobody's way");
+    begin("", box("static", "1", "7.1", "2"));
+    steps(1);
+    assert(is(5.9) == 1, "but it stays away from one that it would touch");
+    begin("", box("static", "-1", "0", "40"));
+    steps(1);
+    assert(is(6.0) == 1, "a floor right under the figure is none");
+    begin("", box("static", "1", "0", "1"));
+    steps(1);
+    assert(is(6.0) == 1, "nor is what it stands in");
+    begin("", box("static", "1", "0.65", "0.3"));
+    steps(1);
+    assert(is(0.3) == 1, "right behind the back it comes very near");
+}
+
+# How it moves when a wall comes and goes.
+fn test_moves() {
+    test_group("a wall that comes and goes");
+    begin(", lag = 0.5", box("kinematic", "1", "40", "2"));
+    steps(1);
+    last().position.z = f32_from(4.0);
+    steps(1);
+    assert(is(2.8) == 1, "it comes closer at once");
+    last().position.z = f32_from(40.0);
+    steps(30);
+    assert(is(4.4) == 1, "and goes back half of the way in its lag");
+    steps(300);
+    assert(f64_abs(behind() - 6.0) < 0.01, "until it is where it was");
+    # What the figure carries.
+    begin("", "[[entities.children]]\nname = \"Pack\"\nposition = [0, 0, 1]\n"
+      + "physics = { body_type = \"kinematic\", collider = { shape = \"ball\" } }\n");
+    steps(1);
+    assert(is(6.0) == 1, "what hangs on the figure is no wall");
+    # Without physics any more.
+    begin("", box("static", "1", "4", "2"));
+    steps(1);
+    kiran_remove_resource<KiranPhysics>(world, _kiran_as<KiranPhysics>(0));
+    steps(1);
+    assert(is(6.0) == 1, "without physics there are no walls");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_walls();
+    test_moves();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

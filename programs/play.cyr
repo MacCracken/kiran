@@ -77,8 +77,9 @@ fn _kiran_played_meet(w: *KiranWorld, err: *KiranError): i64 {
 # Says which words of a level nobody plays here.
 fn _kiran_played_passed(s: *KiranSceneDef, w: *KiranWorld, told: *KiranWriter): i64 {
     var many = 0;
+    var h: *KiranSceneHandlers = kiran_resource<KiranSceneHandlers>(w);
     for (var part = 0; part < _KIRAN_SCENE_PARTS; part += 1) {
-        if (part == KIRAN_SCENE_PHYSICS) { continue; }
+        if (h.call[part] != 0) { continue; }                # somebody does something with it
         var n = 0;
         var q: KiranQuery;
         kiran_query<KiranSceneOrigin>(w, &q);
@@ -89,7 +90,7 @@ fn _kiran_played_passed(s: *KiranSceneDef, w: *KiranWorld, told: *KiranWriter): 
             }
         }
         if (n == 0) { continue; }
-        if (many == 0) { _kiran_put(told, "kiran: only bodies move here, and nothing happens with: "); }
+        if (many == 0) { _kiran_put(told, "kiran: only bodies and cameras move here, and nothing happens with: "); }
         else { _kiran_put(told, ", "); }
         many = many + 1;
         if (part == KIRAN_SCENE_SOUND) { _kiran_put(told, "sound"); } else { _kiran_put(told, _kiran_word_name(part)); }

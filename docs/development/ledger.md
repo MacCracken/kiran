@@ -1028,16 +1028,16 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/audio.rs` | `process_sound_triggers` | `kiran_sound_triggers` | 7.1 | `src/sounds.cyr:590` |
 | `src/audio.rs` | `EnvironmentSound` | `KiranEnvironmentSound` | 7.1 | `src/sounds.cyr:308` |
 | `src/audio.rs` | `EnvironmentSound::json` | `kiran_environment_to_json` | 7.1 | `src/sounds.cyr:710` |
-| `src/audio.rs` | `EnvironmentSoundKind` | `KiranEnvironmentKind` | 7.1 | `src/words.cyr:230` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | | 7.1 | `src/words.cyr:243` |
+| `src/audio.rs` | `EnvironmentSoundKind` | `KiranEnvironmentKind` | 7.1 | `src/words.cyr:236` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | | 7.1 | `src/words.cyr:249` |
 | `src/audio.rs` | `EnvironmentSound::new` | `kiran_environment_init` | 7.1 | `src/sounds.cyr:320` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | `kiran_environment_intensity` | 7.1 | `src/sounds.cyr:337` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | `kiran_environment_variation` | 7.1 | `src/sounds.cyr:343` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | `kiran_environment_volume` | 7.1 | `src/sounds.cyr:349` |
 | `src/audio.rs` | `MechanicalSound` | `KiranMechanicalSound` | 7.1 | `src/sounds.cyr:366` |
 | `src/audio.rs` | `MechanicalSound::json` | `kiran_mechanical_to_json` | 7.1 | `src/sounds.cyr:762` |
-| `src/audio.rs` | `MechanicalSoundKind` | `KiranMechanicalKind` | 7.1 | `src/words.cyr:259` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | | 7.1 | `src/words.cyr:270` |
+| `src/audio.rs` | `MechanicalSoundKind` | `KiranMechanicalKind` | 7.1 | `src/words.cyr:265` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | | 7.1 | `src/words.cyr:276` |
 | `src/audio.rs` | `MechanicalSound::new` | `kiran_mechanical_init` | 7.1 | `src/sounds.cyr:377` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | `kiran_mechanical_rpm` | 7.1 | `src/sounds.cyr:392` |
 | `src/audio.rs` | `MechanicalSound::with_load` | `kiran_mechanical_load` | 7.1 | `src/sounds.cyr:398` |

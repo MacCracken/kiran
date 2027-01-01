@@ -611,6 +611,45 @@ fn bodies(): i64 {
     return 1;
 }
 
+# Where a camera is that goes along behind somebody, after some steps. Returns 1 when the call was for it.
+fn trail(): i64 {
+    if (asked("follow.trail") == 0) { return 0; }
+    var r, world = kiran_world_new(0);
+    var v = 0;
+    var who = 0;
+    var eye = 0;
+    r, who = kiran_spawn(world, 0);
+    r, eye = kiran_spawn(world, 0);
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    r, v = kiran_set(world, who, &t, 0);
+    r, v = kiran_set(world, eye, &t, 0);
+    var f: KiranFollower;
+    if (kiran_follower_init(&f, str_from("x")) == 0) { return 0; }
+    kiran_follower_of(&f, who);
+    f.distance = single(0);
+    f.height = single(1);
+    f.lag = single(2);
+    f.height_lag = single(3);
+    f.turn_lag = single(4);
+    f.farthest = single(5);
+    r, v = kiran_set(world, eye, &f, 0);
+    for (var k = 7; k + 7 <= args; k += 7) {
+        var to = kiran_get<KiranTransform>(world, who);
+        for (var i = 0; i < 7; i += 1) { store32(to + 4 * i, _kiran_f32_bits(single(k + i))); }
+        if (kiran_followers_step(world, 1.0 / 60.0) != 1) { return 0; }
+    }
+    kiran_followers_show(world, arg[6]);
+    var at = kiran_get<KiranTransform>(world, eye);
+    for (var k = 0; k < 7; k += 1) {
+        put("f:", 2);
+        put_hex(load32(at + 4 * k));
+        put(" ", 1);
+    }
+    kiran_world_free(world);
+    return 1;
+}
+
 # Where the picture of a body is between two places. Returns 1 when the call was for it.
 fn picture(): i64 {
     if (asked("physics.shown") == 0) { return 0; }
@@ -1045,7 +1084,7 @@ fn answer(): i64 {
     var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
     if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
     if (known == 0) { known = animations() | profilers() | bodies() | picture() | fluids(); }
-    if (known == 0) { known = ways() | heard() | machines(); }
+    if (known == 0) { known = ways() | heard() | machines() | trail(); }
     return known;
 }
 

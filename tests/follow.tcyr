@@ -1,0 +1,338 @@
+# follow.tcyr — a camera that goes along behind somebody: where it is and where it looks, its lags, its limit, both
+# sides of a step, and how a level says it. Walls are in tests/physics_3d/follow.tcyr.
+
+const TOML = KIRAN_SCENE_TOML;
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+var player = 0;
+var eye = 0;
+
+# Loads a level.
+fn load(text: cstring): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), TOML, err);
+    if (t == Ok) { return _kiran_scene_def(s); }
+    println(kiran_error_text(err));
+    return _kiran_scene_def(0);
+}
+# A level with a player at (1, 0, 2) and a camera whose `follow` says this as well.
+fn level(more: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"L\"\n\n[[entities]]\nname = \"Eye\"\n[entities.follow]\nof = \"Player\"\n");
+    str_builder_add_cstr(sb, more);
+    str_builder_add_cstr(sb, "\n[[entities]]\nname = \"Player\"\nposition = [1.0, 0.0, 2.0]\n");
+    return str_cstr(str_builder_build(sb));
+}
+# Begins a game with such a level.
+fn begin(more: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_game_start(world, err);
+    var s: *KiranSceneDef = load(level(more));
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    if (t == Err) { println(kiran_error_text(err)); }
+    eye = vec_get(roots, 0);
+    player = vec_get(roots, 1);
+    return t == Ok;
+}
+# So many steps.
+fn steps(n): i64 {
+    var t, v = kiran_game_play(world, n, err);
+    return t == Ok && v == n;
+}
+# What an entity has.
+fn seen(e): *KiranTransform { return kiran_get<KiranTransform>(world, e); }
+# What the camera has.
+fn follower(): *KiranFollower { return kiran_get<KiranFollower>(world, eye); }
+# Turns an entity around y.
+fn turn(e, degrees: f64): i64 {
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, degrees);
+    return kiran_transform_turn(seen(e), &q);
+}
+# Whether two numbers are the same, to within what f32s can say.
+fn nearly(x: f64, y: f64): i64 { return f64_abs(x - y) < 0.000002; }
+# Whether the camera is here.
+fn at(x: f64, y: f64, z: f64): i64 {
+    var t: *KiranTransform = seen(eye);
+    if (nearly(f32_to(t.position.x), x) == 1 && nearly(f32_to(t.position.y), y) == 1
+      && nearly(f32_to(t.position.z), z) == 1) { return 1; }
+    var n: *f32 = _kiran_floats_of(t);
+    for (var k = 0; k < 3; k += 1) {
+        print_num(f64_to(f32_to(n[k]) * 1000000.0));
+        println(" millionths");
+    }
+    return 0;
+}
+# Whether it looks straight at this place, upright.
+fn looks_at(x: f64, y: f64, z: f64): i64 {
+    var m: HMat4f;
+    var t: *KiranTransform = seen(eye);
+    kiran_transform_matrix(t, &m);
+    var c: *f32 = _kiran_floats_of(&m);
+    var a: f64 = x - f32_to(t.position.x);
+    var b: f64 = y - f32_to(t.position.y);
+    var d: f64 = z - f32_to(t.position.z);
+    var far: f64 = f64_sqrt(a * a + b * b + d * d);
+    return nearly(0.0 - f32_to(c[8]), a / far) && nearly(0.0 - f32_to(c[9]), b / far)
+    && nearly(0.0 - f32_to(c[10]), d / far)
+    && nearly(f32_to(c[1]), 0.0) && f32_to(c[5]) > -0.000001;
+}
+
+# Where it is.
+fn test_behind() {
+    test_group("behind somebody");
+    assert(begin("") == 1 && steps(1) == 1, "a level with a camera that follows");
+    assert(at(1.0, 2.5, 8.0) == 1
+      && looks_at(1.0, 0.0, 2.0) == 1, "it is six behind and two and a half above, and looks there");
+    seen(player).position.x = f32_from(4.0);
+    steps(1);
+    assert(at(4.0, 2.5, 8.0) == 1 && looks_at(4.0, 0.0, 2.0) == 1, "without a lag it is there at once");
+    turn(player, 90.0);
+    steps(1);
+    assert(at(10.0, 2.5, 2.0) == 1 && looks_at(4.0, 0.0, 2.0) == 1, "and turns with them");
+    turn(player, 180.0);
+    steps(1);
+    assert(at(4.0, 2.5, -4.0) == 1 && looks_at(4.0, 0.0, 2.0) == 1, "all the way round");
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, 90.0);
+    kiran_transform_turn(seen(player), &q);
+    steps(1);
+    assert(at(4.0, 2.5, -4.0) == 1, "behind somebody who lies on their side it stays where it was");
+    begin("offset = [0.0, 12.0, 4.0]\n");
+    turn(player, 90.0);
+    steps(1);
+    assert(at(1.0, 12.0, 6.0) == 1 && looks_at(1.0, 0.0, 2.0) == 1, "with an offset it stays on its side");
+    begin("offset = [0.0, 5.0, 0.0]\n");
+    steps(1);
+    var t: *KiranTransform = seen(eye);
+    assert(at(1.0, 5.0, 2.0) == 1 && nearly(f32_to(t.rotation.x), -0.7071067811865476) == 1
+      && nearly(f32_to(t.rotation.w), 0.7071067811865476) == 1, "also straight above");
+    begin("offset = [0.0, -3.0, -3.0]\n");
+    steps(1);
+    assert(at(1.0, -3.0, -1.0) == 1 && looks_at(1.0, 0.0, 2.0) == 1, "or below and before them");
+}
+
+# How it stays behind.
+fn test_lags() {
+    test_group("lags");
+    begin("lag = 0.5\nheight_lag = 1.0\nturn_lag = 0.25\n");
+    steps(1);
+    assert(at(1.0, 2.5, 8.0) == 1, "it begins where it belongs");
+    seen(player).position.x = f32_from(9.0);
+    seen(player).position.y = f32_from(4.0);
+    steps(30);
+    assert(at(5.0, 2.5 + 4.0 * (1.0 - 0.7071067811865476), 8.0) == 1, "after half a second half of the way is left");
+    steps(30);
+    assert(at(7.0, 4.5, 8.0) == 1, "after a second a quarter, and half of the height");
+    assert(looks_at(7.0, 2.0, 2.0) == 1, "it looks the same way all the time");
+    turn(player, 90.0);
+    steps(15);
+    var f: *KiranFollower = follower();
+    assert(nearly(_kiran_wide_f64(_kiran_wides_at(_kiran_follower_now(f), 3)), 0.7853981633974483) == 1,
+      "turns have a lag of their own");
+    # The shorter way round.
+    begin("turn_lag = 0.25\n");
+    turn(player, 170.0);
+    steps(1);
+    turn(player, -170.0);
+    steps(15);
+    f = follower();
+    assert(nearly(f64_abs(_kiran_wide_f64(_kiran_wides_at(_kiran_follower_now(f), 3))), 3.141592653589793) == 1,
+      "and go the shorter way round");
+    begin("lag = 0.5\n");
+    steps(1);
+    seen(player).position.y = f32_from(4.0);
+    steps(30);
+    assert(at(1.0, 4.5, 8.0) == 1, "without a height_lag the height has the lag of the rest");
+    kiran_follower_cut(follower());
+    steps(1);
+    assert(at(1.0, 6.5, 8.0) == 1, "and after a cut it is there");
+    begin("lag = 2.0\nfarthest = 7.0\n");
+    steps(1);
+    seen(player).position.z = f32_from(-100.0);
+    steps(1);
+    var t: *KiranTransform = seen(eye);
+    var far: f64 = f32_to(t.position.z) + 100.0;
+    assert(f64_abs(far * far + 6.25 - 49.0) < 0.0002
+      && t.position.y == f32_from(2.5), "it never falls back further than its limit");
+    begin("lag = 2.0\nfarthest = 3.0\n");
+    steps(1);
+    seen(player).position.z = f32_from(-100.0);
+    steps(1);
+    assert(at(1.0, 2.5, -94.0) == 1, "a limit that is too near leaves no lag");
+}
+
+# Between two steps.
+fn test_pictures() {
+    test_group("pictures between two steps");
+    begin("lag = 0.5\n");
+    steps(1);
+    kiran_followers_show(world, 0.0);
+    assert(at(1.0, 2.5, 8.0) == 1, "the first picture shows it where it belongs");
+    begin("lag = 0.5\nturn_lag = 0.5\n");
+    steps(1);
+    seen(player).position.x = f32_from(9.0);
+    steps(1);
+    var first: KiranTransform = *seen(eye);
+    steps(1);
+    var second: KiranTransform = *seen(eye);
+    kiran_followers_show(world, 0.0);
+    assert(memeq(seen(eye), &first, sizeof(KiranTransform)) == 1, "at 0 it is where it was");
+    kiran_followers_show(world, 0.5);
+    assert(at((f32_to(first.position.x) + f32_to(second.position.x)) * 0.5, 2.5, 8.0) == 1, "half way in the middle");
+    kiran_followers_show(world, 1.0);
+    assert(memeq(seen(eye), &second, sizeof(KiranTransform)) == 1, "at 1 where it is");
+    # However many pictures, the steps go the same way.
+    var ends: f32[30];
+    for (var way = 0; way < 3; way += 1) {
+        begin("lag = 0.3\nheight_lag = 0.7\nturn_lag = 0.4\nfarthest = 8.0\n");
+        for (var i = 0; i < 90; i += 1) {
+            seen(player).position.x = f32_from(f64_from(i) * 0.2);
+            turn(player, f64_from(i * 7));
+            if (way == 0) { steps(1); }
+            for (var k = 0; k < way && way > 0; k += 1) {
+                var t, v = kiran_game_frame(world, 1.0 / 60.0 / f64_from(way) + 0.000000000000000002, err);
+            }
+        }
+        while (kiran_world_tick(world) < 90) { var t, v = kiran_game_frame(world, 0.001, err); }
+        _kiran_followers_settle(world);
+        memcpy(&ends + 40 * way, seen(eye), sizeof(KiranTransform));
+    }
+    assert(memeq(&ends, &ends + 40, 40) == 1, "one picture for each step changes nothing");
+}
+
+# In a level, and out of it.
+fn test_levels() {
+    test_group("in a level");
+    var all = "distance = 4.0\nheight = 1.5\nlag = 0.25\nheight_lag = 0.5\nturn_lag = 0.75\n"
+        + "farthest = 9.0\nwalls = false\n";
+    begin(all);
+    var f: *KiranFollower = follower();
+    assert(f.distance == 4.0 && f.height == 1.5 && f.lag == 0.25 && f.height_lag == 0.5 && f.turn_lag == 0.75
+      && f.farthest == 9.0 && f.walls == false && f.fixed == 0, "each word counts");
+    var s: *KiranSceneDef = load(level(all));
+    var t, text = kiran_scene_save_from(world, s, roots, TOML, default_alloc(), err);
+    assert(t == Ok && str_eq_cstr(text, level(all)) == 1, "and is saved in the same words");
+    kiran_scene_free(s);
+    var plain = "distance = 6.0\nlag = 0.0\nwalls = true\n";
+    begin(plain);
+    s = load(level(plain));
+    t, text = kiran_scene_save_from(world, s, roots, TOML, default_alloc(), err);
+    assert(t == Ok && str_eq_cstr(text, level(plain)) == 1, "also those that say nothing new");
+    kiran_scene_free(s);
+    f = follower();
+    f.lag = f32_from(0.5);
+    kiran_follower_offset(f, 1.0, 2.0, 3.0);
+    t, text = kiran_scene_save(world, roots, str_from("L"), TOML, default_alloc(), err);
+    assert(t == Ok
+      && str_contains(text, str_from("of = \"Player\"\noffset = [1.0, 2.0, 3.0]\nlag = 0.5\nwalls = true\n")) == 1,
+      "and what the game has made of it");
+    # A file that changes while the camera is on its way.
+    begin("lag = 0.5\n");
+    steps(1);
+    seen(player).position.x = f32_from(9.0);
+    steps(30);
+    s = load(level("lag = 0.25\n"));
+    var v = 0;
+    t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    seen(player).position.x = f32_from(9.0);
+    steps(15);
+    assert(t == Ok && at(7.0, 2.5, 8.0) == 1, "another lag counts from where it is");
+    s = load("name = \"L\"\n[[entities]]\nname = \"Eye\"\n[[entities]]\nname = \"Player\"\n");
+    t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(follower() == 0 && steps(2) == 1, "without the word it stays where it is");
+
+    # Two levels with a player each, and a camera in the second one.
+    if (world != 0) { kiran_world_free(world); }
+    t, world = kiran_world_new(err);
+    t, v = kiran_game_start(world, err);
+    s = load("name = \"M\"\n[[entities]]\nname = \"Player\"\nposition = [70.0, 0.0, 0.0]\n");
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    s = load(level(""));
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    eye = vec_get(roots, 0);
+    steps(1);
+    assert(at(1.0, 2.5, 8.0) == 1, "a camera follows whoever is called so in its own level");
+
+    # Whom it follows goes, and somebody of the same name comes.
+    begin("");
+    steps(1);
+    t, v = kiran_despawn(world, player, err);
+    steps(1);
+    seen(eye).position.x = f32_from(50.0);
+    assert(steps(2) == 1 && at(50.0, 2.5, 8.0) == 1, "without anybody it stays");
+    var e = 0;
+    t, e = kiran_spawn(world, err);
+    var there: KiranTransform;
+    kiran_transform_init(&there);
+    kiran_transform_move(&there, 3.0, 0.0, 3.0);
+    kiran_set(world, e, &there, err);
+    var name: KiranName;
+    var right = kiran_name_init(&name, str_from("Player"));
+    kiran_set(world, e, &name, err);
+    steps(1);
+    assert(right == 1 && at(3.0, 2.5, 9.0) == 1, "and goes to the next one of that name");
+    var other = 0;
+    t, other = kiran_spawn(world, err);
+    kiran_transform_move(&there, -3.0, 0.0, 0.0);
+    kiran_set(world, other, &there, err);
+    kiran_follower_of(follower(), other);
+    steps(1);
+    assert(at(-3.0, 2.5, 6.0) == 1, "or to whom the game says");
+}
+
+# What `kiran check` says of a level with this `follow`, in which the camera hangs on nobody.
+fn told(follow: cstring, what: cstring): i64 {
+    var s: *KiranSceneDef = load(level(follow));
+    if (s == 0) { return 0; }
+    var t, all = kiran_scene_check(s, default_alloc(), err);
+    for (var i = 0; i < vec_len(all); i += 1) {
+        var one: Str = vec_get(all, i);
+        if (str_contains(one, str_from(what)) == 1) { return vec_len(all); }
+        println(one);
+    }
+    return 0;
+}
+# Mistakes.
+fn test_mistakes() {
+    test_group("mistakes");
+    assert(told("distance = 3.0\noffset = [0.0, 1.0, 2.0]\n",
+        "follow has an offset, so its distance and its height don't count") == 1, "both ways at once");
+    assert(told("farthest = 5.0\n", "follow.farthest is nearer than where it follows from") == 1,
+      "a limit that is too near");
+    assert(told("distance = -3.0\n", "follow.distance") == 1
+      && told("lag = -1.0\n", "follow.lag") == 1, "numbers below 0");
+    assert(told("heihgt = 2.0\n", "follow.heihgt (height?)") == 1, "and a word that nobody knows");
+    var hung = "name = \"L\"\n[[entities]]\nname = \"A\"\n"
+        + "[[entities.children]]\nname = \"B\"\nfollow = { of = \"A\" }\n";
+    var s: *KiranSceneDef = load(hung);
+    var t, all = kiran_scene_check(s, default_alloc(), err);
+    assert(t == Ok && vec_len(all) == 1, "a camera that hangs on somebody");
+    kiran_scene_free(s);
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_behind();
+    test_lags();
+    test_pictures();
+    test_levels();
+    test_mistakes();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

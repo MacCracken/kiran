@@ -256,6 +256,8 @@ enum KiranScenePart {
     # Its `orbit` round what it hangs on, and the `climate` around it.
     KIRAN_SCENE_ORBIT = 27;
     KIRAN_SCENE_CLIMATE = 28;
+    # Whom it goes along behind: its `follow`, for a camera.
+    KIRAN_SCENE_FOLLOW = 29;
 }
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -2436,7 +2438,7 @@ KIRAN_STAGE_INPUT, KIRAN_STAGE_PHYSICS and KIRAN_STAGE_GAME_LOGIC
 and then what waits in the world's KiranCommands is done. What moves there moves by clock.timestep, and the time there
 is kiran_world_tick, in steps: the clock's other times are those of the frames. After the steps of a frame, also when
 there was none, those of KIRAN_STAGE_RENDER run once: what there is to see and to hear. They know how far the next
-step is due, by kiran_clock_part. At the end every entity gets its matrix (kiran_propagate_transforms), and the game
+step is due, by kiran_game_part. At the end every entity gets its matrix (kiran_propagate_transforms), and the game
 draws.
 
 The loop is a resource of the world, so that systems reach it: they can pause the game or end it. Whoever runs a game
@@ -2447,11 +2449,14 @@ in a window of their own, as an editor does, calls kiran_game_frame as well, han
 # The loop. `parts` is a vec of 2 · n functions, see kiran_game_along. `paused` and `over` are 1 when it is. `asked` is
 # how many steps are still to be done in the pause. `playing` is 1 in a frame. There are two states of what the player
 # does, as a step and a picture each have what is new to them: one is the world's KiranInput, `here` says which, and the
-# other one waits in `input`.
-struct KiranGame { systems: KiranScheduler; parts; paused; over; asked; playing; here; input: KiranInput; }
+# other one waits in `input`. `part` is for kiran_game_part.
+struct KiranGame {
+    systems: KiranScheduler; parts; paused; over; asked; playing; here; part: f64; input: KiranInput;
+}
 
-# Gives a world its loop, and a KiranClock, KiranEvents, KiranCommands and a KiranInput, unless it has them. One that is
-# there already stays as it is. `Ok` with 1, or with 0 when it was there. `Err` without memory.
+# Gives a world its loop, and a KiranClock, KiranEvents, KiranCommands and a KiranInput, unless it has them. It comes
+# before the level, whose cameras go along with somebody then (follow.cyr). One that is there already stays as it is.
+# `Ok` with 1, or with 0 when it was there. `Err` without memory.
 fn kiran_game_start(w: *KiranWorld, err: *KiranError): Result
 
 # The game's systems, or 0 before kiran_game_start.
@@ -2481,10 +2486,15 @@ struct KiranGameFailure { code; why: *KiranError; }
 # next frame can be played. `Err` also without a loop, or when a system calls this.
 fn kiran_game_frame(w: *KiranWorld, seconds: f64, err: *KiranError): Result
 
-# Plays so many steps, each in a frame of its own, as fast as they go: for a game without a window. A pause counts
-# here as well. `Ok` with how many steps there were, which are less when the game was over before. `Err` as in
-# kiran_game_frame, right after the frame in which it was.
+# Plays so many steps, each in a frame of its own, as fast as they go: for a game without a window. Each picture shows
+# what its step has made, and not the way there, and so does the world afterwards. A pause counts here as well. `Ok`
+# with how many steps there were, which are less when the game was over before. `Err` as in kiran_game_frame, right
+# after the frame in which it was.
 fn kiran_game_play(w: *KiranWorld, steps, err: *KiranError): Result
+
+# Which part of the way from before the last step to now this picture shows, from 0 to 1: for the systems of
+# KIRAN_STAGE_RENDER that draw something on its way. 1 without a loop.
+fn kiran_game_part(w: *KiranWorld): f64
 
 # Pauses the game for 1, and goes on for 0. From within a step it counts after that one. Returns whether it was paused
 # before.
@@ -2706,6 +2716,75 @@ fn kiran_follow_init(f: *KiranFollow): i64
 # Follows for `dt` seconds whom it finds at `target`, and looks there. A time below 0, or one that is no number, moves
 # nothing. Returns 1, or 0 when a place is no number or has no end; then nothing changes.
 fn kiran_follow_move(f: *KiranFollow, c: *KiranCamera, target: *HVec3f, dt: f32): i64
+```
+
+## follow
+
+A camera that goes along behind somebody, or anything else that does: how a level says it, and how it
+moves in the loop of a game (game.cyr).
+
+```cyrius
+[[entities]]
+name = "Eye"
+camera = {}
+follow = { of = "Player", distance = 6, height = 2.5, lag = 0.15, turn_lag = 0.3, farthest = 10 }
+```
+
+It trails whom it follows and looks at that place, which is called the middle here. The middle makes up half of its
+way to them in each `lag` seconds, and half of what they rise or sink in each `height_lag`. Behind them is where their
+z points, as what has a front in kiran has it where its -z points; that way turns after them, half of the turn in each
+`turn_lag`. With an `offset` in place of `distance` and `height` it stays on one side, however they turn.
+
+All of it happens in steps, so a game goes the same way with any number of pictures. Between two steps it is seen a
+part of the way, as bodies are (ADR 030), so the one in the middle of the picture doesn't tremble there.
+
+```cyrius
+# Somebody who follows `who`, an entity, or for none whoever is called `of`, by the id or the name in a level. `fixed`
+# is 1 for an `offset`, and else it is `distance` behind and `height` above. The lags are in seconds, 0 for none, and
+# for a `height_lag` below 0 it is that of `lag`. It is never farther away than `farthest`, or 0 for no such limit. With
+# `walls` it comes closer when there is one in between, if the world has bodies in three dimensions.
+#
+# The rest is its own: `begun` is 1 when it knows where it is. `now` has the middle, which way it looks from, in
+# radians, and how much of its distance is left before a wall, each as a KiranWide; `before` the same before the last
+# step. `home` is its KiranTransform for `now`, and `between` is 1 when it is seen elsewhere.
+struct KiranFollower {
+    of: Str; who; distance: f32; height: f32; offset: HVec3f; fixed;
+    lag: f32; height_lag: f32; turn_lag: f32; farthest: f32; walls: bool;
+    begun; between; now: f64[15]; before: f64[15]; home: KiranTransform;
+}
+
+# Gives its text back.
+fn kiran_follower_drop(f: *KiranFollower): i64
+
+# Who finds out whether a wall is in between, for all that follow in a world: a function `fn(world: *KiranWorld, entity,
+# who, from: *f64, to: *f64): f64` that says how much of the way from the middle to the camera is free, from 0 to 1.
+struct KiranFollowWalls { free; }
+
+# Follows whoever is called `of` in the level, or has that name: 6 behind and 2.5 above, without any lag. The text is
+# copied. Returns 1, or 0 without memory. kiran_follower_of is for an entity.
+fn kiran_follower_init(f: *KiranFollower, of: Str): i64
+
+# Follows this entity from now on, and is there at once.
+fn kiran_follower_of(f: *KiranFollower, who): i64
+
+# Stays on one side: this far away along each axis of the world.
+fn kiran_follower_offset(f: *KiranFollower, x: f32, y: f32, z: f32): i64
+
+# Is where it belongs with the next step, without a way there: for whoever has been put somewhere else.
+fn kiran_follower_cut(f: *KiranFollower): i64
+
+# Lets everybody who follows somebody go on by a step of `dt` seconds. Whom they follow has to be where they are by
+# then: kiran's loop does it at the end of each step. Whoever follows hangs on nobody, and the game doesn't move them.
+fn kiran_followers_step(w: *KiranWorld, dt: f64): i64
+
+# Lets everybody who follows somebody be seen `part` of the way from where they were before the last step to where they
+# are now, from 0 to 1: see kiran_clock_part.
+fn kiran_followers_show(w: *KiranWorld, part: f64): i64
+
+# Lets the `follow` of levels count from now on. kiran_game_start does it, and a game with a loop of its own calls it
+# before its level is spawned, and then kiran_followers_step in each step and kiran_followers_show for each picture.
+# `Ok`, or `Err` without memory.
+fn kiran_followers_start(w: *KiranWorld, err: *KiranError): Result
 ```
 
 ## grading

@@ -1,0 +1,555 @@
+# follow.cyr — a camera that goes along behind somebody, or anything else that does: how a level says it, and how it
+# moves in the loop of a game (game.cyr).
+#
+#     [[entities]]
+#     name = "Eye"
+#     camera = {}
+#     follow = { of = "Player", distance = 6, height = 2.5, lag = 0.15, turn_lag = 0.3, farthest = 10 }
+#
+# It trails whom it follows and looks at that place, which is called the middle here. The middle makes up half of its
+# way to them in each `lag` seconds, and half of what they rise or sink in each `height_lag`. Behind them is where their
+# z points, as what has a front in kiran has it where its -z points; that way turns after them, half of the turn in each
+# `turn_lag`. With an `offset` in place of `distance` and `height` it stays on one side, however they turn.
+#
+# All of it happens in steps, so a game goes the same way with any number of pictures. Between two steps it is seen a
+# part of the way, as bodies are (ADR 030), so the one in the middle of the picture doesn't tremble there.
+
+# Somebody who follows `who`, an entity, or for none whoever is called `of`, by the id or the name in a level. `fixed`
+# is 1 for an `offset`, and else it is `distance` behind and `height` above. The lags are in seconds, 0 for none, and
+# for a `height_lag` below 0 it is that of `lag`. It is never farther away than `farthest`, or 0 for no such limit. With
+# `walls` it comes closer when there is one in between, if the world has bodies in three dimensions.
+#
+# The rest is its own: `begun` is 1 when it knows where it is. `now` has the middle, which way it looks from, in
+# radians, and how much of its distance is left before a wall, each as a KiranWide; `before` the same before the last
+# step. `home` is its KiranTransform for `now`, and `between` is 1 when it is seen elsewhere.
+struct KiranFollower {
+    of: Str; who; distance: f32; height: f32; offset: HVec3f; fixed;
+    lag: f32; height_lag: f32; turn_lag: f32; farthest: f32; walls: bool;
+    begun; between; now: f64[15]; before: f64[15]; home: KiranTransform;
+}
+
+# Gives its text back.
+fn kiran_follower_drop(f: *KiranFollower): i64 { return _kiran_text_free(f.of); }
+# A component.
+impl KiranComponent for KiranFollower {
+    # Its name.
+    fn component_name(self): cstring { return "KiranFollower"; }
+    # What gives the text back.
+    fn component_drop(self): i64 { return &kiran_follower_drop; }
+}
+
+# Who finds out whether a wall is in between, for all that follow in a world: a function `fn(world: *KiranWorld, entity,
+# who, from: *f64, to: *f64): f64` that says how much of the way from the middle to the camera is free, from 0 to 1.
+struct KiranFollowWalls { free; }
+# It is a resource.
+impl KiranComponent for KiranFollowWalls { fn component_name(self): cstring { return "KiranFollowWalls"; } }
+
+# The three numbers of each side.
+#inline
+fn _kiran_follower_now(f: *KiranFollower): i64 {
+    var at = f;
+    return at + offsetof(KiranFollower, now);
+}
+#inline
+fn _kiran_follower_before(f: *KiranFollower): i64 {
+    var at = f;
+    return at + offsetof(KiranFollower, before);
+}
+# Which of them is the way it looks from, and which how much of its distance is left.
+const _KIRAN_FOLLOW_TURN = 3;
+const _KIRAN_FOLLOW_REACH = 4;
+
+# ── making ────────────────────
+
+# Follows whoever is called `of` in the level, or has that name: 6 behind and 2.5 above, without any lag. The text is
+# copied. Returns 1, or 0 without memory. kiran_follower_of is for an entity.
+#must_use
+fn kiran_follower_init(f: *KiranFollower, of: Str): i64 {
+    memset(f, 0, sizeof(KiranFollower));
+    f.who = KIRAN_ENTITY_NONE;
+    f.distance = 6.0;
+    f.height = 2.5;
+    f.height_lag = -1.0;
+    f.walls = true;
+    f.of = _kiran_text_copy(of);
+    return f.of != 0;
+}
+# Follows this entity from now on, and is there at once.
+fn kiran_follower_of(f: *KiranFollower, who): i64 {
+    f.who = who;
+    f.begun = 0;
+    return 0;
+}
+# Stays on one side: this far away along each axis of the world.
+fn kiran_follower_offset(f: *KiranFollower, x: f32, y: f32, z: f32): i64 {
+    f.offset.x = x;
+    f.offset.y = y;
+    f.offset.z = z;
+    f.fixed = 1;
+    return 0;
+}
+# Is where it belongs with the next step, without a way there: for whoever has been put somewhere else.
+fn kiran_follower_cut(f: *KiranFollower): i64 {
+    f.begun = 0;
+    return 0;
+}
+
+# Whoever is called `of`: in the level that `entity` came from, or by their name in the world. None when nobody is.
+#must_use
+fn _kiran_follower_find(w: *KiranWorld, entity, of: Str): i64 {
+    if (of == 0) { return KIRAN_ENTITY_NONE; }
+    var own: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
+    var q: KiranQuery;
+    if (own != 0) {
+        kiran_query<KiranSceneOrigin>(w, &q);
+        while (kiran_query_next(&q) == 1) {
+            var o: *KiranSceneOrigin = kiran_query_get<KiranSceneOrigin>(&q);
+            if (o.group == own.group && q.entity != entity && str_eq(o.called, of) == 1) { return q.entity; }
+        }
+    }
+    kiran_query<KiranName>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (q.entity != entity && str_eq(kiran_query_get<KiranName>(&q).text, of) == 1) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+
+# ── the way ────────────────────
+
+# r = the angle between -π and π that is the same turn as a - b.
+fn _kiran_follow_turned(r: *KiranWide, a: *KiranWide, b: *KiranWide): i64 {
+    var whole: KiranWide;
+    _kiran_wide_sub(r, a, b);
+    _kiran_wide_pi(&whole, 2.0);
+    var half: f64 = F64_PI;
+    for (var i = 0; i < 2; i += 1) {                       # both are no further round than that
+        if (r.h > half) { _kiran_wide_sub(r, r, &whole); }
+        if (r.h < 0.0 - half) { _kiran_wide_add(r, r, &whole); }
+    }
+    return 0;
+}
+
+# What is left of a way after `dt` seconds, of which half is left after each `lag`: 2^(-dt/lag), and 0 without a lag.
+fn _kiran_follow_left(left: *KiranWide, lag: f32, dt: f64): i64 {
+    var gone: KiranWide;
+    if ((lag > 0.0) == 0) { return _kiran_wide_set(left, 0.0); }           # also for a NaN
+    var x: KiranWide;
+    var by: KiranWide;
+    _kiran_wide_ln2(&x);
+    _kiran_wide_set(&by, dt);
+    _kiran_wide_mul(&x, &x, &by);
+    _kiran_wide_set(&by, f32_to(lag));
+    _kiran_wide_div(&x, &x, &by);
+    return _kiran_wide_decay_of(left, &gone, &x);
+}
+
+# at = to + (at - to) · left.
+fn _kiran_follow_near(at: *KiranWide, to: *KiranWide, left: *KiranWide): i64 {
+    _kiran_wide_sub(at, at, to);
+    _kiran_wide_mul(at, at, left);
+    return _kiran_wide_add(at, at, to);
+}
+
+# From the middle to where it follows from, as long as it is without a wall: three KiranWides, for this way round.
+fn _kiran_follow_arm(f: *KiranFollower, turn: *KiranWide, arm): i64 {
+    if (f.fixed == 1) {
+        _kiran_wide_set(_kiran_wides_at(arm, 0), f32_to(f.offset.x));
+        _kiran_wide_set(_kiran_wides_at(arm, 1), f32_to(f.offset.y));
+        return _kiran_wide_set(_kiran_wides_at(arm, 2), f32_to(f.offset.z));
+    }
+    var far: KiranWide;
+    _kiran_wide_sincos_of(_kiran_wides_at(arm, 0), _kiran_wides_at(arm, 2), turn);
+    _kiran_wide_set(&far, f32_to(f.distance));
+    _kiran_wide_mul(_kiran_wides_at(arm, 0), _kiran_wides_at(arm, 0), &far);
+    _kiran_wide_mul(_kiran_wides_at(arm, 2), _kiran_wides_at(arm, 2), &far);
+    return _kiran_wide_set(_kiran_wides_at(arm, 1), f32_to(f.height));
+}
+
+# r = a · b for three KiranWides each.
+fn _kiran_follow_dot(r: *KiranWide, a, b): i64 {
+    var sum: KiranWide;
+    var one: KiranWide;
+    _kiran_wide_set(&sum, 0.0);
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_mul(&one, _kiran_wides_at(a, k), _kiran_wides_at(b, k));
+        _kiran_wide_add(&sum, &sum, &one);
+    }
+    *r = sum;
+    return 0;
+}
+
+# Brings the middle so near to `goal`, straight towards it, that from there to the end of the arm it is no more than
+# `farthest`; to the goal itself when the arm alone is longer.
+fn _kiran_follow_limit(middle, goal, arm, farthest: f32): i64 {
+    if ((farthest > 0.0) == 0) { return 0; }
+    var behind: f64[9];
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_sub(_kiran_wides_at(&behind, k), _kiran_wides_at(middle, k), _kiran_wides_at(goal, k));
+    }
+    # |s · behind + arm|² = farthest²: a s² + 2 b s + c = 0, and it is too far when that is above 0 for s = 1.
+    var a: KiranWide;
+    var b: KiranWide;
+    var c: KiranWide;
+    var one: KiranWide;
+    var sum: KiranWide;
+    _kiran_follow_dot(&a, &behind, &behind);
+    _kiran_follow_dot(&b, &behind, arm);
+    _kiran_follow_dot(&c, arm, arm);
+    _kiran_wide_product_of(&one, f32_to(farthest), f32_to(farthest));
+    _kiran_wide_sub(&c, &c, &one);
+    _kiran_wide_add(&sum, &a, &b);
+    _kiran_wide_add(&sum, &sum, &b);
+    _kiran_wide_add(&sum, &sum, &c);
+    if (sum.h <= 0.0) { return 0; }
+    var s: KiranWide;
+    _kiran_wide_set(&s, 0.0);
+    if (c.h < 0.0) {
+        # The root above 0, by that of its two forms in which nothing cancels out.
+        _kiran_wide_mul(&sum, &b, &b);
+        _kiran_wide_mul(&one, &a, &c);
+        _kiran_wide_sub(&sum, &sum, &one);
+        _kiran_wide_sqrt(&sum, &sum);
+        if (b.h >= 0.0) {
+            _kiran_wide_add(&sum, &sum, &b);
+            _kiran_wide_minus(&c, &c);
+            _kiran_wide_div(&s, &c, &sum);
+        } else {
+            _kiran_wide_sub(&sum, &sum, &b);
+            _kiran_wide_div(&s, &sum, &a);
+        }
+    }
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_mul(&one, _kiran_wides_at(&behind, k), &s);
+        _kiran_wide_add(_kiran_wides_at(middle, k), _kiran_wides_at(goal, k), &one);
+    }
+    return 1;
+}
+
+# Goes on by `dt` seconds after somebody who is at `goal`, three KiranWides, and behind whom it is at `turn`, which
+# isn't looked at when `turns` is 0: they lie on their side, or it is fixed.
+fn _kiran_follow_on(f: *KiranFollower, goal, turn: *KiranWide, turns, dt: f64): i64 {
+    var now = _kiran_follower_now(f);
+    var angle: *KiranWide = _kiran_wides_at(now, _KIRAN_FOLLOW_TURN);
+    if (f.begun == 0) {
+        memcpy(now, goal, 3 * sizeof(KiranWide));
+        if (turns == 1) { *angle = *turn; }
+        _kiran_wide_set(_kiran_wides_at(now, _KIRAN_FOLLOW_REACH), 1.0);
+        return 0;
+    }
+    var left: KiranWide;
+    var by: KiranWide;
+    _kiran_follow_left(&left, f.lag, dt);
+    _kiran_follow_near(_kiran_wides_at(now, 0), _kiran_wides_at(goal, 0), &left);
+    _kiran_follow_near(_kiran_wides_at(now, 2), _kiran_wides_at(goal, 2), &left);
+    if (f.height_lag >= 0.0) { _kiran_follow_left(&left, f.height_lag, dt); }
+    _kiran_follow_near(_kiran_wides_at(now, 1), _kiran_wides_at(goal, 1), &left);
+    if (turns == 1) {
+        _kiran_follow_left(&left, f.turn_lag, dt);
+        _kiran_follow_turned(&by, angle, turn);
+        _kiran_wide_mul(&by, &by, &left);
+        _kiran_wide_add(angle, turn, &by);
+        # Once around is where it was, so the number stays small.
+        var none: KiranWide;
+        _kiran_wide_set(&none, 0.0);
+        _kiran_follow_turned(angle, angle, &none);
+    }
+    var arm: f64[9];
+    _kiran_follow_arm(f, angle, &arm);
+    _kiran_follow_limit(now, goal, &arm, f.farthest);
+    return 1;
+}
+
+# Lets t be where it is `part` of the way from before the last step to now, and look at the middle: each number within
+# 1 ulp of the exact one.
+fn _kiran_follow_seen(f: *KiranFollower, part: f64, t: *KiranTransform): i64 {
+    var now = _kiran_follower_now(f);
+    var old = _kiran_follower_before(f);
+    var at: f64[15];
+    var by: KiranWide;
+    var one: KiranWide;
+    _kiran_wide_set(&by, part);
+    for (var k = 0; k < 5; k += 1) {
+        if (k == _KIRAN_FOLLOW_TURN) {
+            _kiran_follow_turned(&one, _kiran_wides_at(now, k), _kiran_wides_at(old, k));
+        } else { _kiran_wide_sub(&one, _kiran_wides_at(now, k), _kiran_wides_at(old, k)); }
+        _kiran_wide_mul(&one, &one, &by);
+        _kiran_wide_add(_kiran_wides_at(&at, k), _kiran_wides_at(old, k), &one);
+    }
+    var arm: f64[9];
+    _kiran_follow_arm(f, _kiran_wides_at(&at, _KIRAN_FOLLOW_TURN), &arm);
+    var to: *f32 = _kiran_floats_of(t);
+    for (var k = 0; k < 3; k += 1) {
+        _kiran_wide_mul(&one, _kiran_wides_at(&arm, k), _kiran_wides_at(&at, _KIRAN_FOLLOW_REACH));
+        _kiran_wide_add(&one, &one, _kiran_wides_at(&at, k));
+        to[k] = _kiran_wide_plain(&one);
+    }
+    var turn: KiranWide = *_kiran_wides_at(&at, _KIRAN_FOLLOW_TURN);
+    if (f.fixed == 1) { _kiran_wide_angle_of(&turn, _kiran_wides_at(&arm, 0), _kiran_wides_at(&arm, 2)); }
+    return _kiran_follow_look(t, &arm, &turn);
+}
+
+# Turns t so that it looks back along `arm`, whose way round is `turn`: first down by as much as the arm rises, and then
+# round. Without an arm it only turns round.
+fn _kiran_follow_look(t: *KiranTransform, arm, turn: *KiranWide): i64 {
+    var far: KiranWide;
+    var long: KiranWide;
+    var one: KiranWide;
+    var half: KiranWide;
+    _kiran_wide_mul(&far, _kiran_wides_at(arm, 0), _kiran_wides_at(arm, 0));
+    _kiran_wide_mul(&one, _kiran_wides_at(arm, 2), _kiran_wides_at(arm, 2));
+    _kiran_wide_add(&far, &far, &one);
+    _kiran_wide_mul(&one, _kiran_wides_at(arm, 1), _kiran_wides_at(arm, 1));
+    _kiran_wide_add(&long, &far, &one);
+    _kiran_wide_sqrt(&long, &long);
+    _kiran_wide_sqrt(&far, &far);
+    # The sine and the cosine of half of how far it looks down. The cosine of the whole is not below 0.
+    var down: KiranWide;
+    var level: KiranWide;
+    _kiran_wide_set(&down, 0.0);
+    _kiran_wide_set(&level, 1.0);
+    if (long.h > 0.0) {
+        _kiran_wide_div(&one, &far, &long);
+        _kiran_wide_add(&level, &level, &one);
+        _kiran_wide_set(&half, 0.5);
+        _kiran_wide_mul(&level, &level, &half);
+        _kiran_wide_sqrt(&level, &level);
+        _kiran_wide_div(&down, _kiran_wides_at(arm, 1), &long);
+        _kiran_wide_mul(&down, &down, &half);
+        _kiran_wide_div(&down, &down, &level);
+        _kiran_wide_minus(&down, &down);
+    }
+    var sin: KiranWide;
+    var cos: KiranWide;
+    _kiran_wide_set(&half, 0.5);
+    _kiran_wide_mul(&half, turn, &half);
+    _kiran_wide_sincos_of(&sin, &cos, &half);
+    if (cos.h < 0.0) {
+        # Of the two quaternions for a turn the one that ends above 0.
+        _kiran_wide_minus(&sin, &sin);
+        _kiran_wide_minus(&cos, &cos);
+    }
+    _kiran_wide_mul(&one, &cos, &down);
+    t.rotation.x = _kiran_wide_plain(&one);
+    _kiran_wide_mul(&one, &sin, &level);
+    t.rotation.y = _kiran_wide_plain(&one);
+    _kiran_wide_mul(&one, &sin, &down);
+    _kiran_wide_minus(&one, &one);
+    t.rotation.z = _kiran_wide_plain(&one);
+    _kiran_wide_mul(&one, &cos, &level);
+    t.rotation.w = _kiran_wide_plain(&one);
+    return 1;
+}
+
+# ── all of them ────────────────────
+
+# How much of its distance is free of walls, and how much it uses: it comes closer at once, and goes back by its lag.
+fn _kiran_follower_reach(w: *KiranWorld, entity, f: *KiranFollower, dt: f64): i64 {
+    var reach: *KiranWide = _kiran_wides_at(_kiran_follower_now(f), _KIRAN_FOLLOW_REACH);
+    var walls: *KiranFollowWalls = kiran_resource<KiranFollowWalls>(w);
+    var free: KiranWide;
+    _kiran_wide_set(&free, 1.0);
+    if (f.walls && walls != 0) {
+        var arm: f64[9];
+        var from: f64[3];
+        var to: f64[3];
+        _kiran_follow_arm(f, _kiran_wides_at(_kiran_follower_now(f), _KIRAN_FOLLOW_TURN), &arm);
+        for (var k = 0; k < 3; k += 1) {
+            var middle: *KiranWide = _kiran_wides_at(_kiran_follower_now(f), k);
+            from[k] = _kiran_wide_f64(middle);
+            _kiran_wide_add(_kiran_wides_at(&arm, k), _kiran_wides_at(&arm, k), middle);
+            to[k] = _kiran_wide_f64(_kiran_wides_at(&arm, k));
+        }
+        _kiran_wide_set(&free, _kiran_f64_of(callptr(walls.free, w, entity, f.who, &from, &to)));
+    }
+    if (f.begun == 0 || free.h <= reach.h) {
+        *reach = free;
+        return 0;
+    }
+    var left: KiranWide;
+    _kiran_follow_left(&left, f.lag, dt);
+    return _kiran_follow_near(reach, &free, &left);
+}
+
+# Lets everybody who follows somebody go on by a step of `dt` seconds. Whom they follow has to be where they are by
+# then: kiran's loop does it at the end of each step. Whoever follows hangs on nobody, and the game doesn't move them.
+fn kiran_followers_step(w: *KiranWorld, dt: f64): i64 {
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranFollower>(w, &q);
+    kiran_query_with<KiranTransform>(&q);
+    while (kiran_query_next(&q) == 1) {
+        var f: *KiranFollower = kiran_query_get<KiranFollower>(&q);
+        if (kiran_is_alive(w, f.who) == 0) { kiran_follower_of(f, _kiran_follower_find(w, q.entity, f.of)); }
+        if (f.who == KIRAN_ENTITY_NONE) { continue; }
+        var goal: f64[9];
+        var right: f64[9];
+        if (_kiran_where(w, 0, f.who, &goal, &right) == 0) { continue; }
+        # Their x points to (cos, 0, -sin) when they are turned around y by that angle.
+        var turn: KiranWide;
+        var back: KiranWide;
+        var turns = f.fixed == 0 && (_kiran_wides_at(&right, 0).h != 0.0 || _kiran_wides_at(&right, 2).h != 0.0);
+        if (turns) {
+            _kiran_wide_minus(&back, _kiran_wides_at(&right, 2));
+            _kiran_wide_angle_of(&turn, &back, _kiran_wides_at(&right, 0));
+        }
+        memcpy(_kiran_follower_before(f), _kiran_follower_now(f), 5 * sizeof(KiranWide));
+        _kiran_follow_on(f, &goal, &turn, turns, dt);
+        _kiran_follower_reach(w, q.entity, f, dt);
+        if (f.begun == 0) { memcpy(_kiran_follower_before(f), _kiran_follower_now(f), 5 * sizeof(KiranWide)); }
+        f.begun = 1;
+        var t: *KiranTransform = kiran_query_get<KiranTransform>(&q);
+        _kiran_follow_seen(f, 1.0, t);
+        f.home = *t;
+        f.between = 0;
+        many = many + 1;
+    }
+    return many;
+}
+
+# Lets everybody who follows somebody be seen `part` of the way from where they were before the last step to where they
+# are now, from 0 to 1: see kiran_clock_part.
+fn kiran_followers_show(w: *KiranWorld, part: f64): i64 {
+    if ((part > 0.0) == 0) { part = 0.0; }
+    part = f64_min(part, 1.0);
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranFollower>(w, &q);
+    kiran_query_with<KiranTransform>(&q);
+    while (kiran_query_next(&q) == 1) {
+        var f: *KiranFollower = kiran_query_get<KiranFollower>(&q);
+        if (f.begun == 0) { continue; }
+        _kiran_follow_seen(f, part, kiran_query_get<KiranTransform>(&q));
+        f.between = 1;
+        many = many + 1;
+    }
+    return many;
+}
+
+# Brings them back to where they are in the steps, before one begins.
+fn _kiran_followers_settle(w: *KiranWorld): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranFollower>(w, &q);
+    kiran_query_with<KiranTransform>(&q);
+    while (kiran_query_next(&q) == 1) {
+        var f: *KiranFollower = kiran_query_get<KiranFollower>(&q);
+        if (f.between == 0) { continue; }
+        f.between = 0;
+        var t: *KiranTransform = kiran_query_get<KiranTransform>(&q);
+        t.position = f.home.position;
+        t.rotation = f.home.rotation;
+    }
+    return 0;
+}
+
+# ── in a level ────────────────────
+
+# Does for kiran_scene_handle what there is to do for the `follow` of an entity. What the scene doesn't say stays as it
+# was, and so does the way that it is on.
+fn _kiran_follower_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_FOLLOW - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranFollower>(w, one.entity, _kiran_as<KiranFollower>(0));
+        return 0;
+    }
+    var f: KiranFollower;
+    var t = Err;
+    var v = 0;
+    if (kiran_follower_init(&f, _kiran_word_text(d, 0)) == 0) {
+        t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    f.distance = _kiran_word_number(d, 1, 0, 6.0);
+    f.height = _kiran_word_number(d, 2, 1, 2.5);
+    if ((d.has & 8) != 0) { kiran_follower_offset(&f, d.numbers[2], d.numbers[3], d.numbers[4]); }
+    f.lag = _kiran_word_number(d, 4, 5, 0.0);
+    f.height_lag = _kiran_word_number(d, 5, 6, -1.0);
+    f.turn_lag = _kiran_word_number(d, 6, 7, 0.0);
+    f.farthest = _kiran_word_number(d, 7, 8, 0.0);
+    f.walls = _kiran_word_number(d, 8, 9, 1.0) != 0.0;
+    var now: *KiranFollower = kiran_get<KiranFollower>(w, one.entity);
+    if (now != 0) {
+        if (_kiran_text_same(now.of, f.of) == 1) {
+            # The same one in another way: it goes on from where it is.
+            f.who = now.who;
+            f.begun = now.begun;
+            f.between = now.between;
+            f.home = now.home;
+            memcpy(_kiran_follower_now(&f), _kiran_follower_now(now), 5 * sizeof(KiranWide));
+            memcpy(_kiran_follower_before(&f), _kiran_follower_before(now), 5 * sizeof(KiranWide));
+        }
+    }
+    t, v = kiran_set(w, one.entity, &f, err);
+    if (t == Ok) { return 0; }
+    kiran_follower_drop(&f);
+    return v;
+}
+
+# Says in d what its scene has said as well, and what is the same as if it hadn't: six metres behind, say. What can't be
+# said of it any more, since it has an offset now or has none, is left out.
+fn _kiran_follower_says(d: *KiranWordDef, f: *KiranFollower, o: *KiranSceneOrigin): i64 {
+    if (o == 0) { return 0; }
+    var old: *KiranWordDef = _kiran_word_def(o.words[KIRAN_SCENE_FOLLOW - _KIRAN_SCENE_WORD]);
+    if (old == 0) { return 0; }
+    var said = old.has & ~d.has;
+    if (f.fixed == 1) { said = said & ~6; } else { said = said & ~8; }
+    if (f.height_lag < 0.0) { said = said & ~32; }
+    if (f.farthest == 0.0) { said = said & ~128; }
+    d.has = d.has | said;
+    if ((said & 2) != 0) { d.numbers[0] = f.distance; }
+    if ((said & 4) != 0) { d.numbers[1] = f.height; }
+    if ((said & 256) != 0) { d.numbers[9] = 1.0; }         # the other ones are 0 then, as they are
+    return 1;
+}
+
+# And what it is by now.
+fn _kiran_follower_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var f: *KiranFollower = kiran_get<KiranFollower>(w, one.entity);
+    var word = KIRAN_SCENE_FOLLOW - _KIRAN_SCENE_WORD;
+    one.def.words[word] = 0;
+    if (f == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    d.has = 1;
+    d.texts[0] = f.of;
+    if (f.fixed == 1) {
+        d.numbers[2] = f.offset.x;
+        d.numbers[3] = f.offset.y;
+        d.numbers[4] = f.offset.z;
+        d.has = d.has | 8;
+    } else {
+        _kiran_word_say(d, 1, 0, f.distance, 6.0);
+        _kiran_word_say(d, 2, 1, f.height, 2.5);
+    }
+    _kiran_word_say(d, 4, 5, f.lag, 0.0);
+    _kiran_word_say(d, 5, 6, f.height_lag, -1.0);
+    _kiran_word_say(d, 6, 7, f.turn_lag, 0.0);
+    _kiran_word_say(d, 7, 8, f.farthest, 0.0);
+    var stops: f32 = 1.0;
+    if (f.walls == false) { stops = 0.0; }
+    _kiran_word_say(d, 8, 9, stops, 1.0);
+    _kiran_follower_says(d, f, kiran_get<KiranSceneOrigin>(w, one.entity));
+    one.def.words[word] = d;
+    # Between two steps it is where it is, and not where it is seen.
+    if (f.between == 0) { return 0; }
+    var at = f;
+    var home: *KiranTransform = _kiran_as<KiranTransform>(at + offsetof(KiranFollower, home));
+    _kiran_save_transform(home, one.def, kiran_get<KiranSceneOrigin>(w, one.entity));
+    return 0;
+}
+
+# Lets the `follow` of levels count from now on. kiran_game_start does it, and a game with a loop of its own calls it
+# before its level is spawned, and then kiran_followers_step in each step and kiran_followers_show for each picture.
+# `Ok`, or `Err` without memory.
+fn kiran_followers_start(w: *KiranWorld, err: *KiranError): Result {
+    kiran_scene_handle(w, KIRAN_SCENE_FOLLOW, &_kiran_follower_spawned, err)?;
+    return kiran_scene_handle_saving(w, KIRAN_SCENE_FOLLOW, &_kiran_follower_saved, err);
+}
+
+# Lets walls stop all who follow somebody, see KiranFollowWalls. The physics in three dimensions does it.
+fn _kiran_followers_walls(w: *KiranWorld, free, err: *KiranError): Result {
+    var walls = KiranFollowWalls { free };
+    return kiran_set_resource(w, &walls, err);
+}

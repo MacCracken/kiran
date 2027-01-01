@@ -352,6 +352,49 @@ def _(smoothing, *a):
     return [t + o + (p - t - o) * left for p, t, o in zip(at, target, offset)]
 
 
+@ref("follow.trail", "the port: where a camera behind somebody is, and how it is turned, a part of the way between the last two of some steps of 1/60 s: how far behind and above, the lags for the way, the height and the turn, the limit, the part, and where they are and how turned in each step", "6fd7f*", "7f")
+def _(far, high, lag, height_lag, turn_lag, farthest, part, *steps):
+    """Of the way to whom it follows half is left after each lag. Behind is where their z points, as seen from above."""
+    dt, old, now = F64.value(F64.nearest(Q(1, 60))), None, None
+    def left(half):
+        return exp(-ln(Q(2)) * dt / half) if half > 0 else Q(0)
+    def turned(x):
+        while less(pi, x):
+            x -= 2 * pi
+        while less(x, -pi):
+            x += 2 * pi
+        return x
+    def arm(way):
+        return [far * sin(way), high, far * cos(way)] if way != 0 else [Q(0), high, far]
+    for k in range(0, len(steps), 7):
+        goal, (x, y, z, w) = steps[k:k + 3], steps[k + 3:k + 7]
+        across, along = w * w + x * x - y * y - z * z, 2 * (x * z - w * y)          # which way their x points, from above
+        way = (atan2(-along, across) if across or along else now and now[3]) or Q(0)
+        if now is None:
+            old = now = list(goal) + [way]
+            continue
+        old, rests = now, [left(l) for l in (lag, height_lag if height_lag >= 0 else lag, lag)]
+        mid = [g + (p - g) * r if r != 0 else g for p, g, r in zip(old, goal, rests)]
+        r = left(turn_lag)
+        way = way + turned(old[3] - way) * r if r != 0 else way
+        a, behind = arm(way), [p - g for p, g in zip(mid, goal)]
+        if farthest > 0 and less(farthest * farthest, dot([p + q for p, q in zip(behind, a)], [p + q for p, q in zip(behind, a)])):
+            # The part of the way behind that is left: the larger root of a quadratic, or none when the arm is too long by itself.
+            one, two, three = dot(behind, behind), dot(behind, a), high * high + far * far - farthest * farthest
+            share = (sqrt(two * two - one * three) - two) / one if three < 0 else Q(0)
+            mid = [g + b * share for g, b in zip(goal, behind)] if three < 0 else list(goal)
+        now = mid + [turned(way)] if way != 0 else mid + [Q(0)]
+    at = [p + (q - p) * part for p, q in zip(old[:3], now[:3])]
+    # At an end it is that end: old + (now - old) is never known to be 0, however narrow its bounds.
+    way = now[3] if part == 1 or old[3] is now[3] else old[3] if part == 0 else old[3] + turned(now[3] - old[3]) * part
+    a, flat, long = arm(way), far, sqrt(high * high + far * far)
+    down, level = (-high / long / sqrt((1 + flat / long) / 2) / 2, sqrt((1 + flat / long) / 2)) if high else (Q(0), Q(1))
+    s, c = (sin(way / 2), cos(way / 2)) if way != 0 else (Q(0), Q(1))
+    if sign(c) < 0:
+        s, c = -s, -c
+    return [p + q for p, q in zip(at, a)] + [c * down if high else Q(0), s * level if way != 0 else Q(0), -s * down if high and way != 0 else Q(0), c * level]
+
+
 # ── scene.rs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def placed(sx, sy, sz, x, y, z, w, px, py, pz):
