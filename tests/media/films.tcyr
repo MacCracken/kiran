@@ -930,6 +930,24 @@ fn test_levels() {
     assert(saves("[entities.film]\nsource = \"a.mp4\"\nspatial = false\n") == 1, "without a place it is everywhere");
 }
 
+# The engine is taken away while a film plays, and begins anew.
+fn test_no_engine() {
+    test_group("without the engine");
+    var right = new_world(48000);
+    var e = cutscene(FILM);
+    run(4800);
+    right = right && loud(0, 800) > 0.0 && kiran_remove_resource<KiranAudio>(world, _kiran_as<KiranAudio>(0)) == 1;
+    assert(right == 1 && go(800) == -1 && film(e) != 0, "nothing is heard, and the film is still there");
+    var t, v = kiran_media_start(world, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "nor can it be without one");
+    t, v = kiran_audio_start(world, 48000, err);
+    t, v = kiran_media_start(world, err);
+    audio = kiran_resource_mut<KiranAudio>(world);
+    made = 0;
+    run(9600);
+    assert(t == Ok && loud(0, 800) > 0.0, "until there is another");
+}
+
 # Whatever memory there isn't, nothing breaks, and the film is played once there is some again.
 fn test_memory() {
     test_group("without memory");
@@ -990,6 +1008,7 @@ fn main(): i64 {
     test_places();
     test_others();
     test_levels();
+    test_no_engine();
     test_memory();
     test_blocks();
     return assert_summary();

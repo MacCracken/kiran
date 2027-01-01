@@ -94,6 +94,9 @@ C76, C77 and C79 to C81 are what 1.1.0 meant to do, C78, C84 to C87, C89, C90, C
 | **C113** | `WeatherZone::standard().with_temperature(281.15)` at three in the afternoon of the first day of spring, at 45° north | 281.15 K for ever, and nobody feels it | 286.08 K, and 277 at three in the morning; what is hot cools by it, and its wind and its rain act | the maintainer decided (2026-12-30) that weather is felt and heard |
 | **C114** | `StochasticSource::poisson(3.0)` | a `last_sample` of 0 for ever | a number for each draw, 3 on average | the maintainer decided (2026-12-30) that chance draws numbers |
 | **C115** | `GameClock`, step 1/60 s, a frame of 8 hours: steps consumed | 1,728,000 | 15, a quarter of a second; all of them after `kiran_clock_set_most(clock, F64_INFINITY)` | the maintainer decided (2026-12-31, 2.0.1) that a game doesn't catch up a long frame |
+| **C116** | `SceneReloader::poll_and_reload`, after the light of a lamp was changed in the file; the game had moved the guard from 1 to 20 and taken a coin away | another guard, at 1, and the coin is there again | the same guard, at 20, and no coin; the lamp has its new light | the maintainer decided (2026-12-31, 2.0.2) that only what the file says differently changes ([ADR 029](../adr/029-a-level-that-changes-while-it-runs.md)) |
+| **C117** | the same, and `apply_scene_diff`, for what the game has hung on an entity that goes | it stays, without a parent | it goes along | the maintainer decided (2026-12-31, 2.0.2) |
+| **C118** | `validate_scene` of an entity with `positoin = [0, 1, 0]` | no mistake; it stands at (0, 0, 0) | "there is no such word: positoin (position?)"; it stands there as well | the maintainer decided (2026-12-31, 2.0.2) that an unknown word is a mistake, unless it begins with an underscore |
 
 ## B. The same answer with fewer wrong digits
 

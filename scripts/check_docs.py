@@ -66,8 +66,10 @@ for file in files if len(sys.argv) > 1 else []:
             f.write(level if level.startswith("name = ") else 'name = "A level"\n' + level)
         r = subprocess.run([sys.argv[1], "check", path], capture_output=True, text=True)
         os.remove(path)
-        if r.returncode:
-            bad.append(f"{file}: a level is wrong: {(r.stdout + r.stderr).strip().splitlines()[0]}")
+        # The files that a sample names are nowhere, and nobody minds.
+        said = [x for x in (r.stdout + r.stderr).strip().splitlines() if not re.search(r": there is no such (model|picture|sound|film|script): ", x)]
+        if r.returncode and (len(said) != 1 or " problem" not in said[0]):
+            bad.append(f"{file}: a level is wrong: {said[0]}")
 
 words = open("src/words.cyr").read()
 said = words[words.index("fn _kiran_word_name("):words.index("fn _kiran_word_keys(")]

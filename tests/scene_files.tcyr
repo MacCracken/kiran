@@ -1,0 +1,137 @@
+# scene_files.tcyr — the files that a level names: one that isn't there, one that may not be, and one that is something
+# else than it is meant to be, by its first bytes.
+
+var err: *KiranError = 0;
+var folder: cstring = "";                                  # one of the test's own, below build/
+
+# A path in it.
+fn in_folder(name: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, folder);
+    str_builder_putc(sb, 47);
+    str_builder_add_cstr(sb, name);
+    return str_cstr(str_builder_build(sb));
+}
+# What is wrong with the files of a level in TOML, of which `text` is all but its name. Each `%` in it is the path `at`.
+fn wrong(text: cstring, at: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    for (var i = 0; i < strlen(text); i += 1) {
+        if (load8(text + i) == 37) { str_builder_add_cstr(sb, at); } else { str_builder_putc(sb, load8(text + i)); }
+    }
+    var whole: Str = str_builder_build(sb);
+    var t, s = kiran_scene_load(str_data(whole), str_len(whole), KIRAN_SCENE_TOML, err);
+    if (t == Err) { return kiran_error_text(err); }
+    var u, v = kiran_scene_check_files(s, default_alloc(), err);
+    if (u == Err) { return kiran_error_text(err); }
+    sb = str_builder_new();
+    for (var i = 0; i < vec_len(v); i += 1) {
+        if (i > 0) { str_builder_putc(sb, 10); }
+        str_builder_add(sb, vec_get(v, i));
+    }
+    kiran_scene_free(s);
+    return str_cstr(str_builder_build(sb));
+}
+
+const MODEL = "[[entities]]\nname = \"a\"\nmodel = { source = \"%\" }\n";
+const PICTURE = "[[entities]]\nname = \"a\"\npicture = { source = \"%\" }\n";
+const SOUND = "[[entities]]\nname = \"a\"\nsound = { source = \"%\" }\n";
+const FILM = "[[entities]]\nname = \"a\"\nfilm = { source = \"%\" }\n";
+const SURFACE = "[[entities]]\nname = \"a\"\nmaterial = { texture = \"%\" }\n";
+
+# Files that aren't there, or may not be.
+fn test_missing() {
+    test_group("missing files");
+    assert_streq(wrong(MODEL, "no.glb"), "entity 'a': there is no such model: no.glb", "a model");
+    assert_streq(wrong(PICTURE, "no.png"), "entity 'a': there is no such picture: no.png", "a picture");
+    assert_streq(wrong(SOUND, "no.wav"), "entity 'a': there is no such sound: no.wav", "a sound");
+    assert_streq(wrong(FILM, "no.mp4"), "entity 'a': there is no such film: no.mp4", "a film");
+    assert_streq(wrong(SURFACE, "no.png"), "entity 'a': there is no such picture: no.png", "a texture");
+    assert_streq(wrong(SURFACE, "../a.png"), "entity 'a': material.texture: a path may not have .. in it: ../a.png",
+      "a path that leads out");
+    assert_streq(wrong(MODEL, "src"), "entity 'a': there is no such model: src", "a folder");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\nmodel = { shape = \"box\" }\n", ""), "", "a shape is no file");
+    assert_streq(wrong("[[prefabs]]\nname = \"p\"\nmodel = { source = \"%\" }\n[[entities]]\nname = \"a\"\n"
+        + "prefab = \"p\"\n"
+        + "picture = { source = \"%\" }\n", "no.x"),
+      "prefab 'p': there is no such model: no.x\nentity 'a': there is no such picture: "
+      + "no.x", "once for each that says it");
+}
+
+# Real ones.
+fn test_right() {
+    test_group("files that are right");
+    assert_streq(wrong(PICTURE, "tests/models/red.png"), "", "a picture");
+    assert_streq(wrong(SURFACE, "tests/models/red.png"), "", "on a surface");
+    assert_streq(wrong(FILM, "tests/media/film.mp4"), "", "a film");
+    assert_streq(wrong(SOUND, "tests/media/film.mp4"), "", "whose sound is heard");
+    assert_streq(wrong(FILM, "tests/media/film_alac.mov"), "", "of QuickTime's");
+    assert_streq(wrong(FILM, "tests/media/film.webm"), "entity 'a': this is no film: tests/media/film.webm",
+      "but none of WebM, which nobody here can read");
+}
+
+# Whether a file with these first bytes is a model, 1, a picture, 2, and a sound, 4.
+fn is(bytes: cstring, n): i64 {
+    var path = in_folder("first");
+    file_write_all(path, bytes, n);
+    var all = (_kiran_file_fits(path, _KIRAN_FILE_MODEL) == 1) | 2 * (_kiran_file_fits(path, _KIRAN_FILE_PICTURE) == 1);
+    all = all | 4 * (_kiran_file_fits(path, _KIRAN_FILE_SOUND) == 1);
+    if ((_kiran_file_fits(path, _KIRAN_FILE_FILM) == 1) != (all >= 4)) { return -1; }
+    xunlink(path);
+    return all;
+}
+# The beginnings of all kinds.
+fn test_first() {
+    test_group("first bytes");
+    assert(is("glTF\x02\x00\x00\x00", 8) == 1 && is("  \n{\"asset\":", 12) == 1, "models");
+    assert(is("# Notes\n", 8) == 0 && is("[]", 2) == 0 && is("gLTF\x02", 5) == 0 && is("    ", 4) == 0, "and none");
+    assert(is("\x89PNG\r\n\x1A\n\x00", 9) == 2 && is("\xFF\xD8\xFF\xE0", 4) == 2 && is("GIF89a", 6) == 2, "pictures");
+    assert(is("GIF87a", 6) == 2 && is("BM\x36\x00", 4) == 2, "older ones");
+    assert(is("\x89PNG\n\x1A\n\x00\x00", 9) == 0 && is("GIF90a", 6) == 0 && is("\x89PN", 3) == 0, "broken ones");
+    assert(is("RIFF\x24\x00\x00\x00WAVEfmt ", 16) == 4 && is("RIFF\x24\x00\x00\x00AVI LIST", 16) == 0, "WAV");
+    assert(is("FORM\x00\x00\x00\x24AIFFCOMM", 16) == 4 && is("FORM\x00\x00\x00\x24AIFCCOMM", 16) == 4, "AIFF");
+    assert(is("fLaC\x00", 5) == 4 && is("OggS\x00", 5) == 4 && is("ID3\x04", 4) == 4 && is("\xFF\xFB\x90", 3) == 4,
+      "FLAC, Ogg and MP3");
+    assert(is("\x00\x00\x00\x20ftypisom", 12) == 4 && is("\x00\x00\x00\x08wide\x00", 9) == 4, "MP4 and QuickTime");
+    assert(is("\x00\x00\x00\x20ftyq", 8) == 0 && is("\x00\x00\x00\x20fty", 7) == 0, "nearly");
+    assert(is("", 0) == 0 && is("\xFF", 1) == 0 && is("\xFF\xD8", 2) == 0, "and nothing, or too little");
+}
+
+# What a level says of files that are something else.
+fn test_other() {
+    test_group("files that are something else");
+    var notes = in_folder("notes.glb");
+    file_write_all(notes, "# Notes\n", 8);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "entity 'a': this is no model: ");
+    str_builder_add_cstr(sb, notes);
+    assert_streq(wrong(MODEL, notes), str_cstr(str_builder_build(sb)), "a text that is called .glb");
+    sb = str_builder_new();
+    str_builder_add_cstr(sb, "entity 'a': this is no sound: ");
+    str_builder_add_cstr(sb, notes);
+    assert_streq(wrong(SOUND, notes), str_cstr(str_builder_build(sb)), "no sound either");
+    var script = "[[entities]]\nname = \"a\"\nscript = { source = \"%\" }\n";
+    assert_streq(wrong(script, notes), "", "what a script is others say");
+    xunlink(notes);
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/scene-files-");
+    str_builder_add_int(sb, sys_getpid());
+    folder = str_cstr(str_builder_build(sb));
+    xmkdir_p(folder, 0x1C0);
+    test_missing();
+    test_right();
+    test_first();
+    test_other();
+    assert(xrmdir(folder) == 0, "nothing is left");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

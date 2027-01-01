@@ -103,6 +103,14 @@ def once():
     return a
 
 
+def rounds():
+    """A clip that begins again and again, for a moment or for months, at a speed that stays or changes, also backwards."""
+    length = random.choice((f(1), f("0.1"), f("1.2"), near(Q(1, 20), 9)))
+    start = random.choice((f(0), near(0, 20), near(0, 700000), near(-700000, 0), near(0, 3 * 10**7), [F32.nearest(F32.value(length[0]) * random.randrange(1, 9000))]))
+    speeds = random.choice((f(1), f(-1), near(Q(1, 2), 2), near(-2, 2, 40)))
+    return length + start + [x for k, dt in enumerate(frames()) for x in (dt, speeds[k % len(speeds)])]
+
+
 def systems():
     """Systems in one stage or in several, some with the same name, and rules that may go round in circles."""
     n = random.choice((random.randrange(1, 7), random.randrange(1, 7), random.randrange(7, 20), random.randrange(60, 80)))
@@ -480,6 +488,7 @@ CASES = {
     "clock.steps_at_rate": lambda: random.choice(([60, 1], [10, 1], [30, 1], [144, 1], [60000, 1001])) + frames(F64),
     "anim.tick": lambda: random.choice((f(0), f(0.25), f(1), f(-1), near(0, 2))) + random.choice((near(Q(1, 2), 2, 2), near(-2, 2, 2), wild(2, spread=60))) + frames(),
     "anim.once": lambda: once(),
+    "anim.around": lambda: rounds(),
     "sound.step_fade": lambda: near(0, 1) + near(0, 1) + [random.randrange(2)] + [x for t in frames() for x in (t, random.choice((F32.text("1"), F32.text("0.3"), F32.text("2"), F32.text("0") if random.random() < 0.02 else F32.text("1.5"))))],
     "sound.spatial_gain": lambda: random.choice((near(0, 120) + f(100), wild(2))),
     "sound.spatial_pan": lambda: random.choice((near(-60, 60) + f(50), wild(2))),
@@ -638,6 +647,7 @@ EDGES = [
     ("clock.pending", d("1.7976931348623157e308", "1.7976931348623157e308", "1.7976931348623157e308")), ("clock.pending", d("5e-324", "5e-324")), ("clock.pending_at_rate", [2**31 - 1, 2**31 - 1] + d(1)), ("clock.pending_at_rate", [10, 1] + d(1)),
     ("anim.tick", f(0.5, 1, 1, 0.25, 0.25)), ("anim.tick", f(0.5, 1, 1, 0.25, 0.25, 0.25)), ("anim.tick", f(0, 1, 2, 0)), ("anim.tick", f(0.5, 1, 1, -1)), ("anim.tick", f(0.5, 1, 1, 0.25, "0.24999999")), ("anim.tick", f("0.0244140625", 1, 1, *["3.0517578125e-05"] * 800)), ("anim.tick", f("1e-45", 1, "3e38", 0)), ("anim.tick", f("1e-45", 1, "3e38", "1e-45")),
     ("anim.once", f(1, 0, 0.5, 1, 0.5, 1)), ("anim.once", f(1, 0, 0.5, 1, "0.49999997", 1)), ("anim.once", f(1, 0, 5, 1, 0.25, -1)), ("anim.once", f(1, 1, 0.5, -1, 0.5, -1)), ("anim.once", f(1, 1, 1, "-0.99999994")), ("anim.once", f(1, 1, 3, -1, 0.5, 2)),
+    ("anim.around", f(1, 0, 1, 1)), ("anim.around", f(1, 518400, 0.5, 1)), ("anim.around", f(1, 0, 0.25, -1)), ("anim.around", f(1, 0, "1e-30", -1)), ("anim.around", f(0.1, 0) + f(0.1, 1) * 10), ("anim.around", f("1.2", 31536000) + f("0.016666668", 1) * 30),
     ("anim.once", f(1, 0, 1, "0.99999994", "1e-10", "1e-10")), ("anim.once", f(1, 0, "0.9999999", 1, "1e-10", 1)), ("anim.once", f(1, 1, 1, 0)), ("anim.once", f(1, 0.5, 1, 0)),
     ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 4), ("sound.step_fade", f(1, 1) + [1] + f(0.25, 1) * 3), ("sound.step_fade", f(0, 1) + [0] + f(0.25, 1) * 4),
     ("sound.spatial_gain", f(100, 100)), ("sound.spatial_gain", f(0, 100)), ("sound.spatial_gain", f(-5, 100)), ("sound.spatial_gain", f(0, 0)), ("sound.spatial_gain", f(-1, 0)),
@@ -691,7 +701,7 @@ EDGES = [
     ("planet.place", d(40, 0, 0, 0, 86400, 0)), ("planet.place", d(40, 0, 0, 0, 86400, 21600)), ("planet.place", d(40, 0.5, 0, 0, 86400, 43200)), ("planet.place", d(40, 0.5, 0, 0, 86400, 86400)), ("planet.place", d(1, 0.9999999999999999, 0, 0, 1000, 1)), ("planet.place", d(1, 0.9999999999999999, 0.3, "1e-9", 1000, 0)),
     ("planet.place", d(1, 0.99, 1.5707963267948966, 3.141592653589793, 1000, 0)), ("planet.place", d(1, 0.99, 0, -1, "1e9", "1e-9")), ("planet.place", d(5000000, 0.75, 0.125, 3.5, "3e-8", "5.7e-9", "1.8e-9", 973992753.9668379)), ("planet.place", d(1, 0.25, 0, 1, "1e-9", 900000001.3)), ("planet.period", d(384400000, "5.9722e24", "7.342e22")), ("planet.period", d("1.496e11", "1.989e30", 0)),
     ("sky.sun", d(0, 80, 43200)), ("sky.sun", d(90, 172, 0)), ("sky.sun", d(-90, 172, 0)), ("sky.sun", d(45, 1, 0)), ("sky.sun", d(45, 365.5, 43200)), ("sky.sun", d(66.56, 172, 0)), ("sky.light", d(0, 0)), ("sky.light", d(1, 0)), ("sky.light", d(1, 1)), ("sky.light", d(0.0093, 0)), ("sky.light", d(0.0092, 2)), ("sky.light", d("1e-300", 0)),
-    ("sky.color", d(-0.1, 0)), ("sky.color", d(0.2, 0)), ("sky.color", d(1, -1)), ("weather.temperature", d(281.15, 45, 80, 0, 0)), ("weather.temperature", d(281.15, 0, 80, 54000, 0)), ("weather.temperature", d(281.15, 90, 172, 54000, 0)), ("weather.temperature", d(281.15, 90, 355, 54000, 0)), ("weather.temperature", d(281.15, -45, 80, 31536000, 1)),
+    ("sky.color", d(-0.1, 0)), ("sky.color", d(0.2, 0)), ("sky.color", d(1, -1)), ("weather.temperature", d(281.15, 45, 80, 0, 0)), ("weather.temperature", d("4.598482493212904", "-34.54099247051497", "1.011311227478012", "0.002676834514079514", "0.0649865490338631")), ("weather.temperature", d("0.5", 45, 80, 0, 0)), ("weather.temperature", d(281.15, 0, 80, 54000, 0)), ("weather.temperature", d(281.15, 90, 172, 54000, 0)), ("weather.temperature", d(281.15, 90, 355, 54000, 0)), ("weather.temperature", d(281.15, -45, 80, 31536000, 1)),
     ("weather.change", d(0, 4, 2, 0)), ("weather.change", d(0, 4, 2, 7200)), ("weather.change", d(0, 4, 2, 7200, 1)), ("weather.change", d(1, 4, 0, 3600)), ("weather.change", d(3, 3, 2, 60, 9000)),
     ("weather.here", f(0, 0, 0, 288)), ("weather.here", f(80, 0, 0, 288, 0, 0, 0, 100, 270)), ("weather.here", f(100, 0, 0, 288, 0, 0, 0, 100, 270)), ("weather.here", f(0, 0, 0, 288, 0, 0, 0, 0, 270, 0, 0, 0, 0, 260)), ("weather.here", f(0, 0, 0, 288, 0, 0, 0, 100, 270, 0, 0, 0, 200, 260, 0, 0, 0, 0, 250)),
     ("weather.here", f(90, 0, 0, 288, 0, 0, 0, 100, 270, 0, 0, 0, 100, 260)), ("weather.wind", d(15, 0)), ("weather.wind", d(0, 1)), ("weather.way", f(0, 0)), ("weather.push", d(1, 1, 0, 0, 0, 1)), ("weather.push", d(1, 1, 5, 0, 0, 0)), ("weather.water", d(1, 5)), ("weather.water", d(0.5, 75)), ("weather.water", d(0.5, 75, 1)), ("weather.water", d(1.5, 1)),

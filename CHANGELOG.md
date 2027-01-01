@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **world** — `kiran_remove_resource` takes a resource away, or moves it out. kiran's own can go as well: all else goes on, and its `start` begins it anew
+- **scene** — words of a game's or an editor's own in a level, which begin with an underscore: `_score = 5`. kiran leaves them alone and saves them again; `kiran_scene_own` has those of an entity
+- **scene** — `kiran check` tells of words that it doesn't know, with the nearest one: "there is no such word: positoin (position?)" (C118). Loading goes on as before, and says so in the log
+- **scene** — `kiran check` looks for the models, pictures, sounds and films of a level, and no longer only for its scripts, and says by the first bytes when a file is something else
+
+### Changed
+- **reload** — when the file of a level changes, only what it says differently changes in the world (C116, [ADR 029](docs/adr/029-a-level-that-changes-while-it-runs.md)). All entities were made anew: a guard was back where he had begun, and a coin that was found lay there again. Migration: nothing; to begin a level anew, load it once more
+- **reload**, **scene** — what the game has hung on an entity of a level goes with it, where it stayed without a parent (C117). Migration: take off what is to stay, with `kiran_remove_parent`, before you take the entity out of the level
+- **oracle** — its reference for temperatures knows that nothing is colder than 0 K, as kiran's climates always did
+
+### Fixed
+- **models** — an animation that loops for days goes on as smoothly as in its first second. After six days its picture jerked in steps of 0.06 s, and after a year it stood still for 2 s at a time
+- **render** — `kiran_stage_start` makes a new `KiranShelf` when only that is missing
+
 ## [2.0.1] - 2026-12-31
 
 Nothing piles up any more: not the steps after a long frame, not the pictures and models of levels that are over, nor the messages for one script. What behaves differently is under Changed, with what a program has to do for it.

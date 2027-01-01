@@ -68,6 +68,8 @@ var there: *Coin = kiran_get<Coin>(world, e);              # its address in ther
 
 A component that owns memory has a `component_drop` as well, which says what gives it back. The world calls it when the entity goes.
 
+A resource is there with `kiran_set_resource`, found with `kiran_resource<KiranClock>(world)`, and taken away with `kiran_remove_resource<KiranClock>(world, 0)`. That works for kiran's own as well: a menu without physics takes the `KiranPhysics` away, and `kiran_physics_start` begins anew. What goes along with its steps, such as wings and wear, has to be started again then, too. A `KiranShelf` only goes once the renderer that shows it is closed.
+
 Everybody who has something is found by a query:
 
 ```cyrius

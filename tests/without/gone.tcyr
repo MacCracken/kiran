@@ -1,0 +1,314 @@
+# gone.tcyr — a world with everything that lives and moves, from which one resource after the other is taken: the rest
+# goes on, whoever needs it says so, and it can begin anew.
+
+include "tests/levels.cyr"
+
+const TEXT = "[[entities]]\nname = \"Ground\"\n"
+    + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [50, 1, 50] } }\n"
+    + "heat = { of = \"iron\", mass = 50, temperature = 20 }\n"
+    + "climate = { condition = \"rain\", temperature = 8, wind = [6, 0, 2] }\n"
+    + "[[entities]]\nname = \"Crate\"\nposition = [0, 1.6, 0]\nbreaks = { of = \"wood\", strength = 8 }\n"
+    + "physics = { body_type = \"dynamic\", mass = 2, collider = { shape = \"box\", half_extents = [0.5, 0.5, "
+    + "0.5] } }\n"
+    + "heat = { of = \"copper\", mass = 2, temperature = 90 }\n"
+    + "[[entities]]\nname = \"Glider\"\nposition = [5, 30, 0]\nwing = { area = 2, angle = 5 }\n"
+    + "physics = { body_type = \"dynamic\", mass = 5, collider = { shape = \"ball\", radius = 0.5 } }\n"
+    + "[[entities]]\nname = \"Tilda\"\nposition = [9, 0, 0]\npersonality = { patience = \"low\", joy = 0.2 }\n"
+    + "runner = { mass = 70 }\n"
+    + "[[entities]]\nname = \"Deer\"\nposition = [12, 0, 0]\ncreature = { hunger = 0.3, afraid_of = \"wolf\" }\n"
+    + "[[entities]]\nname = \"Oak\"\nposition = [15, 0, 0]\nplant = { species = \"oak\", height = 3 }\n"
+    + "[[entities]]\nname = \"Wound\"\ngerms = { species = \"E. coli\", count = 1000, most = 1000000 }\n"
+    + "[[entities]]\nname = \"Stone\"\ndecays = { isotope = \"Co-60\", activity = 1000000 }\n"
+    + "[[entities]]\nname = \"Moon\"\norbit = { radius = 40, period = 27.3 }\n";
+
+# ── all that runs ────────────────────
+
+# A 60th of a second. By whole numbers, as all these libraries together have as many others as the compiler takes.
+fn sixtieth(): f64 { return f64_from(1) / f64_from(60); }
+# What comes of something: 0, or the error.
+fn code(t, v): i64 {
+    if (t == Ok) { return 0; }
+    return v;
+}
+const RUNS = 12;
+# What run k is called.
+fn run_name(k): cstring {
+    match k {
+        0 => { return "time"; }
+        1 => { return "weather"; }
+        2 => { return "physics"; }
+        3 => { return "water"; }
+        4 => { return "heat"; }
+        5 => { return "creatures"; }
+        6 => { return "plants"; }
+        7 => { return "germs"; }
+        8 => { return "decays"; }
+        9 => { return "orbits"; }
+        10 => { return "runners"; }
+        _ => { }
+    }
+    return "walkers";
+}
+# Does it once.
+fn run(k): i64 {
+    var t = Ok;
+    var v = 0;
+    match k {
+        0 => { t, v = kiran_world_time_pass(world, f64_from(60), err); }
+        1 => { t, v = kiran_weather_run(world, f64_from(60), err); }
+        2 => { t, v = kiran_physics_step(world, err); }
+        3 => { t, v = kiran_fluid_flow(world, sixtieth(), err); }
+        4 => { t, v = kiran_heat_run(world, sixtieth(), err); }
+        5 => { t, v = kiran_creatures_step(world, sixtieth(), err); }
+        6 => { t, v = kiran_plants_step(world, err); }
+        7 => { t, v = kiran_germs_step(world, err); }
+        8 => { t, v = kiran_decays_step(world, err); }
+        9 => { t, v = kiran_orbits_step(world, err); }
+        10 => { t, v = kiran_runners_step(world, sixtieth(), err); }
+        11 => { t, v = kiran_nav_walk(world, sixtieth(), err); }
+        _ => { }
+    }
+    kiran_moods_step(world, sixtieth());
+    return code(t, v);
+}
+
+# ── all that can go ────────────────────
+
+const KINDS = 17;
+# Takes the resource of this type away. Returns whether it was there.
+fn take<T: KiranComponent>(w: *KiranWorld): i64 { return kiran_remove_resource<T>(w, _kiran_as<T>(0)); }
+# Takes resource k away. Returns which run has to say that it is missing, -1 for none, or -2 when it wasn't there.
+fn gone(k): i64 {
+    var there = 0;
+    var whose = -1;
+    match k {
+        0 => { there = take<KiranPhysics>(world); }
+        1 => { there = take<KiranClimates>(world); whose = 1; }
+        2 => { there = take<KiranHeat>(world); }
+        3 => { there = take<KiranWear>(world); }
+        4 => { there = take<KiranWings>(world); }
+        5 => { there = take<KiranCreatures>(world); whose = 5; }
+        6 => { there = take<KiranPlants>(world); whose = 6; }
+        7 => { there = take<KiranGerms>(world); whose = 7; }
+        8 => { there = take<KiranDecays>(world); whose = 8; }
+        9 => { there = take<KiranOrbits>(world); whose = 9; }
+        10 => { there = take<KiranRunners>(world); whose = 10; }
+        11 => { there = take<KiranNav>(world); whose = 11; }
+        12 => { there = take<KiranFluid>(world); }
+        13 => { there = take<KiranWorldTime>(world); }
+        14 => { there = take<KiranEvents>(world); }
+        15 => { there = take<KiranSceneHandlers>(world); }
+        16 => { there = take<KiranSpotRound>(world); }
+        _ => { }
+    }
+    if (there == 0) { return -2; }
+    return whose;
+}
+# Its name.
+fn kind_name(k): cstring {
+    match k {
+        0 => { return "Physics"; }
+        1 => { return "Climates"; }
+        2 => { return "Heat"; }
+        3 => { return "Wear"; }
+        4 => { return "Wings"; }
+        5 => { return "Creatures"; }
+        6 => { return "Plants"; }
+        7 => { return "Germs"; }
+        8 => { return "Decays"; }
+        9 => { return "Orbits"; }
+        10 => { return "Runners"; }
+        11 => { return "Nav"; }
+        12 => { return "Fluid"; }
+        13 => { return "WorldTime"; }
+        14 => { return "Events"; }
+        15 => { return "SceneHandlers"; }
+        _ => { }
+    }
+    return "SpotRound";
+}
+# Starts all of them.
+fn starts(w: *KiranWorld): i64 {
+    var bad = 0;
+    var t, v = kiran_physics_start(w, 0, err);
+    bad = bad | code(t, v);
+    t, v = kiran_weather_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_heat_start(w, f64_from(20), err);
+    bad = bad | code(t, v);
+    t, v = kiran_wear_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_wings_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_heat_by_bodies(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_heat_by_weather(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_wings_by_weather(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_physics_by_weather(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_plants_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_plants_by_weather(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_behavior_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_creatures_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_germs_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_decays_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_orbits_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_runners_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_nav_start(w, KIRAN_GROUND_XZ, err);
+    bad = bad | code(t, v);
+    if (kiran_resource<KiranFluid>(w) == 0) {
+        var water: KiranFluid;
+        t, v = kiran_fluid_water_2d(&water, err);
+        bad = bad | code(t, v);
+        t, v = kiran_set_resource(w, &water, err);
+        bad = bad | code(t, v);
+    }
+    t, v = kiran_nav_carry(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_fluid_carry(w, err);
+    bad = bad | code(t, v);
+    if (bad != 0) { println(kiran_error_text(err)); }
+    return bad == 0;
+}
+# A new world with the level, in which the crate can float and the glider is somebody who walks.
+fn begins(): i64 {
+    if (spawns(TEXT) == 0) { return 0; }
+    var floats: KiranFluidBody;
+    kiran_fluid_body_init(&floats, f32_from(f64_from(1)));
+    var t, v = kiran_set(world, vec_get(roots, 1), &floats, err);
+    var bad = code(t, v);
+    var walks: KiranNavAgent;
+    var way: HVec2f[1];
+    var at: *f32 = &way;
+    at[0] = f32_from(f64_from(20));
+    at[1] = f32_from(f64_from(3));
+    kiran_nav_agent_init(&walks, f32_from(f64_from(2)));
+    t, v = kiran_nav_agent_set_path(&walks, &way, 1, err);
+    bad = bad | code(t, v);
+    t, v = kiran_set(world, vec_get(roots, 2), &walks, err);
+    return (bad | code(t, v)) == 0;
+}
+
+# Lets everything run so many times. Returns which runs have failed, a bit for each, and that they said what is missing.
+fn lasts(times): i64 {
+    var bad = 0;
+    for (var i = 0; i < times; i += 1) {
+        for (var r = 0; r < RUNS; r += 1) {
+            var c = run(r);
+            if (c == 0) { continue; }
+            bad = bad | (1 << r);
+            if (c == KIRAN_ERR_RESOURCE_NOT_FOUND) { continue; }
+            println(run_name(r));
+            println(kiran_error_text(err));
+            return -1;
+        }
+    }
+    return bad;
+}
+# Spawns the level once more, saves all of it, and brings the first one in line with itself. Returns whether that went
+# well, and nothing of what the level says was lost.
+fn levels_go(): i64 {
+    var s: *KiranSceneDef = load(TEXT);
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    var bad = code(t, v);
+    var more = v;
+    t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    bad = bad | code(t, v);
+    kiran_scene_free(s);
+    if (bad != 0) { println(kiran_error_text(err)); }
+    # The first one has been running, and the other one hasn't.
+    t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    bad = bad | code(t, v);
+    t, v = kiran_scene_save(world, more, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return 0;
+    }
+    var words = "physics heat climate breaks wing personality runner creature plant germs decays orbit ";
+    var from = 0;
+    for (var i = 0; i < strlen(words); i += 1) {
+        if (load8(words + i) != 32) { continue; }
+        var word = Str { words + from, i - from };
+        if (str_contains(v, &word) == 0) {
+            str_println(&word);
+            bad = 1;
+        }
+        from = i + 1;
+    }
+    return bad == 0;
+}
+
+# Takes each away, goes on for half a second, in which a crate falls, and begins it anew.
+fn test_each() {
+    test_group("one after the other");
+    for (var k = 0; k < KINDS; k += 1) {
+        var right = begins() == 1 && lasts(1) == 0;
+        var whose = gone(k);
+        var hope = 0;
+        if (whose >= 0) { hope = 1 << whose; }
+        right = right && whose != -2 && lasts(30) == hope;
+        # Two of them are made again by whoever needs them next.
+        var itself = streq(kind_name(k), "WorldTime") | streq(kind_name(k), "SpotRound");
+        right = right && (gone(k) == -2) != itself;
+        right = right && levels_go() == 1 && lasts(1) == hope;
+        assert(right == 1, kind_name(k));
+        assert(starts(world) == 1 && lasts(30) == 0 && levels_go() == 1, "and it begins anew");
+    }
+}
+# What is moved out belongs to whoever has it, and can be given back.
+fn test_moved() {
+    test_group("moved out");
+    spawns(TEXT);
+    var held: KiranHeat;
+    assert(kiran_remove_resource<KiranHeat>(world, &held) == 1 && kiran_resource<KiranHeat>(world) == 0, "it is away");
+    var t, v = kiran_set_resource(world, &held, err);
+    assert(t == Ok && lasts(30) == 0, "and back");
+}
+# All of them, in both directions.
+fn test_all() {
+    test_group("all of them");
+    for (var way = 0; way < 2; way += 1) {
+        begins();
+        lasts(1);
+        var right = 1;
+        for (var i = 0; i < KINDS; i += 1) {
+            var k = i;
+            if (way == 1) { k = KINDS - 1 - i; }
+            right = right && gone(k) != -2 && lasts(2) >= 0;
+        }
+        assert(right == 1, "each can be the last");
+        assert(starts(world) == 1 && begins() == 1 && lasts(30) == 0, "and all begin anew");
+    }
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    fl_poison_enable();
+    # Some libraries keep a table once they have been used.
+    spawns(TEXT);
+    lasts(2);
+    spawns("");
+    var before = fl_live_count();
+    test_each();
+    test_moved();
+    test_all();
+    spawns("");
+    assert_eq(fl_live_count(), before, "nothing is left");
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

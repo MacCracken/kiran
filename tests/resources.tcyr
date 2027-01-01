@@ -50,6 +50,37 @@ fn gravity(w: *KiranWorld): f64 {
     return v.g;
 }
 
+# One that is taken away: given back once, or moved out.
+fn test_removed() {
+    test_group("removed resources");
+    var w: *KiranWorld = world();
+    var none = _kiran_as<Letter>(0);
+    var l = Letter { 7 };
+    dropped[7] = 0;
+    assert(kiran_remove_resource<Letter>(w, none) == 0, "there was none");
+    kiran_set_resource(w, &l, err);
+    pull(w, 9.81);
+    var first = kiran_resource<Letter>(w);
+    assert(kiran_remove_resource<Letter>(w, none) == 1 && dropped[7] == 1 && kiran_resource<Letter>(w) == 0,
+      "it is given back");
+    assert(kiran_remove_resource<Letter>(w, none) == 0 && dropped[7] == 1, "once");
+    assert(kiran_is_resource_changed<Letter>(w) == 0 && gravity(w) == 9.81, "the others stay");
+    l.id = 8;
+    dropped[8] = 0;
+    kiran_resource_seen<Letter>(w);
+    var t, v = kiran_set_resource(w, &l, err);
+    assert(t == Ok && v == first && kiran_is_resource_changed<Letter>(w) == 1, "another one comes to the same address");
+    var out: Letter;
+    assert(kiran_remove_resource<Letter>(w, &out) == 1 && out.id == 8 && dropped[8] == 0, "or it is moved out");
+    assert(kiran_resource<Letter>(w) == 0 && kiran_resource_mut<Letter>(w) == 0, "and isn't there any more");
+    var forged = _kiran_as<Forged>(0);
+    var h = Hit { 1, 2 };
+    kiran_set_resource(w, &h, err);
+    assert(kiran_remove_resource<Forged>(w, forged) == 0 && kiran_resource<Hit>(w) != 0, "not under another's name");
+    kiran_world_free(w);
+    assert(dropped[7] == 1 && dropped[8] == 0, "nobody gives it back again");
+}
+
 # rust src/world.rs: world_resources, world_missing_resource, resource_replacement, resource_get_wrong_type
 fn test_resources() {
     test_group("resources");
@@ -250,6 +281,7 @@ fn main() {
     alloc_init();
     err = alloc(sizeof(KiranError));
     test_resources();
+    test_removed();
     test_resource_changes();
     test_events();
     test_letters();

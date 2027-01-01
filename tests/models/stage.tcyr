@@ -369,6 +369,37 @@ fn test_figures() {
     assert(bad >= 0, "leaves the rest alone");
 }
 
+# The shelf or the stage is taken away while a figure moves, and begins anew.
+fn test_gone() {
+    test_group("without a shelf");
+    bones_data();
+    var n = glb(BONES);
+    var path = temporary(".glb");
+    file_write_all(path, &glb_bytes, n);
+    var right = new_world();
+    var who = from_file(path, 1.0);
+    var s: KiranAnimState;
+    kiran_anim_init(&s);
+    var t, v = kiran_anim_add(&s, "walk", 0, err);
+    kiran_anim_tick(&s, 0.5);
+    t, v = kiran_set(world, who, &s, err);
+    right = right && show() == 5 && like(deep(as_mesh(4).mesh_id, 0), 2.6) == 1;
+    for (var k = 0; k < 2; k += 1) {
+        if (k == 0) { right = right && kiran_remove_resource<KiranShelf>(world, _kiran_as<KiranShelf>(0)) == 1; }
+        else { right = right && kiran_remove_resource<KiranStage>(world, _kiran_as<KiranStage>(0)) == 1; }
+        t, v = kiran_stage_draw(world, told, 200, 100, err);
+        right = right && t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND && kiran_stage_tidy(world) == 0;
+        t, v = kiran_stage_start(world, err);
+        stage = _kiran_as<KiranStage>(v);
+        shelf = kiran_resource_mut<KiranShelf>(world);
+        right = right && t == Ok && vec_len(stage.figures) == 0;
+        right = right && show() == 5 && like(deep(as_mesh(4).mesh_id, 0), 2.6) == 1 && vec_len(stage.figures) == 1;
+        if (k == 0) { assert(right == 1, "a new one has the same again"); }
+        else { assert(right == 1, "nor a stage"); }
+    }
+    xunlink(path);
+}
+
 # A model of which bones bend one piece and not the other.
 fn test_partly_bent() {
     test_group("a figure with something that doesn't bend");
@@ -1088,6 +1119,7 @@ fn main(): i64 {
     test_sky();
     test_models();
     test_figures();
+    test_gone();
     test_partly_bent();
     test_leaves();
     test_five();

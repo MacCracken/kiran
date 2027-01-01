@@ -51,9 +51,13 @@ struct KiranAnimState {
 # What to show: the clip `clip_index` at `time`, and when `blending` is 1 the clip `blend_index` at `blend_time` as
 # well, of which there is `blend_alpha`, from 0 to 1, and the rest of the first. once and blend_once: 1 for a clip
 # that is not to begin again. Past its end it shows its last pose.
+#
+# `sums` has the exact values behind the two times, for a clip that begins again and again: after a week the steps of an
+# f32 are as large as a picture is long. They don't count when they are of another time, as in a playback that somebody
+# has filled in by hand.
 # rust src/animation.rs: AnimPlayback
 struct KiranAnimPlayback {
-    clip_index; time: f32; once; blending; blend_index; blend_time: f32; blend_once; blend_alpha: f32;
+    clip_index; time: f32; once; blending; blend_index; blend_time: f32; blend_once; blend_alpha: f32; sums: i64[20];
 }
 
 # Begins without any animation. It takes memory with the first one.
@@ -352,6 +356,9 @@ fn kiran_anim_tick(a: *KiranAnimState, dt: f32): i64 {
 fn kiran_anim_playback(a: *KiranAnimState, out: *KiranAnimPlayback): i64 {
     memset(out, 0, sizeof(KiranAnimPlayback));
     out.time = a.time;
+    var exact = out;
+    exact = exact + offsetof(KiranAnimPlayback, sums);
+    memcpy(exact, _kiran_anim_sum(a, 0), sizeof(KiranSumProducts));
     var one: *KiranAnimNode = kiran_anim_node(a, a.current);
     if (one != 0) {
         out.clip_index = one.clip_index;
@@ -364,7 +371,35 @@ fn kiran_anim_playback(a: *KiranAnimState, out: *KiranAnimPlayback): i64 {
     out.blend_once = one.looping == false;
     out.blend_time = a.target_time;
     out.blend_alpha = a.alpha;
+    memcpy(exact + sizeof(KiranSumProducts), _kiran_anim_sum(a, 1), sizeof(KiranSumProducts));
     return 0;
+}
+
+# 2^24 and 2^48: an f32 has all whole numbers up to the first, and two of them have all up to the second.
+const _KIRAN_ANIM_ROUNDS = 16777216.0;
+const _KIRAN_ANIM_ROUNDS_MOST = 281474976710656.0;
+
+# Where `now` is in a clip of `long` seconds that begins again and again, from 0 to below its end: all whole rounds are
+# taken off without any error, and what is left is rounded once. So a clip goes on as smoothly after a year as in its
+# first second. `exact` is what is behind `now` (KiranAnimPlayback). When it is of another time `now` stays as it is,
+# and so does one in the first round: soorat goes around in it, as far as an f32 says it.
+#must_use
+fn _kiran_anim_around(exact: *KiranSumProducts, now: f32, long: f32): f32 {
+    if ((long > 0.0 && long - long == 0.0 && now - now == 0.0) == false) { return now; }
+    if (now >= 0.0 && now < long) { return now; }
+    var rest: KiranSumProducts = *exact;
+    if (_kiran_f32_bits(_kiran_sum_products_f32(&rest)) != _kiran_f32_bits(now)) { return now; }
+    var rounds: f64 = f64_floor(_kiran_sum_products_f64(&rest) / f32_to(long));
+    if (f64_abs(rounds) >= _KIRAN_ANIM_ROUNDS_MOST) { return now; }
+    var high: f64 = f64_floor(rounds / _KIRAN_ANIM_ROUNDS) * _KIRAN_ANIM_ROUNDS;
+    _kiran_sum_products_add(&rest, f32_from(high - rounds), long);
+    _kiran_sum_products_add(&rest, f32_from(f64_neg(high)), long);
+    # The quotient was rounded, so it can be one round off.
+    if (_kiran_sum_products_sign(&rest) < 0) { _kiran_sum_products_add(&rest, long, 1.0); }
+    if (_kiran_sum_products_reaches(&rest, long) == 1) { _kiran_sum_products_add(&rest, long, -1.0); }
+    var at: f32 = _kiran_sum_products_f32(&rest);
+    if (at >= long) { return _kiran_f32_of(_kiran_f32_bits(long) - 1); }           # the next round has not begun
+    return at;
 }
 
 # The name of the animation that plays, or "". While there is a blend that is still the old one.

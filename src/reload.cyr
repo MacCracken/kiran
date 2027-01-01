@@ -5,14 +5,15 @@
 #     var t, many = kiran_scene_reloader_poll(&scenes, world, &err);       # now and then
 #     if (t == Err) { println(kiran_error_text(&err)); }                   # levels/one.cyml: line 3: ...
 #
-# A scene whose file has changed is spawned anew, and what the earlier version had spawned goes. If the file can't be
-# loaded, all stays as it is until it changes once more. Who wants to keep the entities that are still in it calls
-# kiran_scene_update.
+# When a file has changed, only what it says differently changes in the world: whose colour is another one gets that,
+# who is new in it comes, and who isn't in it any more goes, with all that hangs on them. All others stay who and where
+# they are, and who was taken out of the world by the game stays out of it. If the file can't be loaded, all stays as it
+# is until it changes once more. A level begins anew with another kiran_scene_reloader_load.
 
 # ── scenes ────────────────────
 
-# A scene and its file: `group` is the first entity that it has spawned, or none.
-struct KiranReloaded { path: Str; group; }
+# A scene and its file: `group` is the first entity that it has spawned, or none, and `was` what the file said then.
+struct KiranReloaded { path: Str; group; was: *KiranSceneDef; }
 
 # The scenes, a vec of the KiranReloaded, and their files.
 # rust src/reload.rs: SceneReloader
@@ -55,6 +56,7 @@ fn kiran_scene_reloader_drop(r: *KiranSceneReloader): i64 {
 # Gives one back.
 fn _kiran_reloaded_free(one: *KiranReloaded): i64 {
     _kiran_text_free(one.path);
+    if (one.was != 0) { kiran_scene_free(one.was); }
     return fl_free(one);
 }
 
@@ -84,23 +86,33 @@ fn kiran_scene_reloader_has(r: *KiranSceneReloader, path: cstring): i64 {
     return _kiran_reloader_find(r, &name) != 0;
 }
 
-# Loads the file of `one`, spawns what is in it, and takes away what an earlier version had spawned. `Ok` with a vec
-# of those at the top in the memory of `a`, or with 0 for `a` = 0. `Err`, and nothing has changed.
-fn _kiran_reload(w: *KiranWorld, one: *KiranReloaded, a, err: *KiranError): Result {
+# Loads the file of `one`. For `anew` it spawns what is in it, and takes away what an earlier version had spawned: `Ok`
+# with a vec of those at the top in the memory of `a`, or with 0 for `a` = 0. Else it brings that in line with the file.
+# `Err`, and nothing has changed, but for a handler that has failed over a change.
+fn _kiran_reload(w: *KiranWorld, one: *KiranReloaded, anew, a, err: *KiranError): Result {
     # The file may be a link to somewhere else by now.
     kiran_asset_path_check(one.path, err)?;
-    var s = kiran_scene_load_file(_kiran_text_c(one.path), err)?;
+    var s: *KiranSceneDef = _kiran_scene_def(kiran_scene_load_file(_kiran_text_c(one.path), err)?);
     var group = one.group;
-    var t, v = _kiran_scene_replace(w, s, &group, a, err);
-    kiran_scene_free(s);
+    var done = 1;
+    var t = Err;
+    var v = 0;
+    if (anew == 1) {
+        t, v = _kiran_scene_replace(w, s, &group, a, err);
+        done = t == Ok;
+    } else { t, v = _kiran_scene_reload(w, s, one.was, &group, &done, err); }
+    if (done == 1) {
+        if (one.was != 0) { kiran_scene_free(one.was); }
+        one.was = s;
+        one.group = group;
+    } else { kiran_scene_free(s); }
     if (t == Err) { return Err(v); }
-    one.group = group;
     return Ok(v);
 }
 
 # Loads the scene in the file at `path`, spawns it, and watches the file from then on. `Ok` with a vec of the entities
-# at its top in the memory of `a`, or with 0 for `a` = 0. If it was loaded before, the entities that came from it go;
-# what the game has hung on them itself stays, and hangs on nobody then.
+# at its top in the memory of `a`, or with 0 for `a` = 0. If it was loaded before it begins anew: the entities that came
+# from it go, with all that hangs on them.
 #
 # `Err` when the path leaves the working directory (kiran_asset_path_check), when the scene can't be loaded or
 # spawned, or without memory. Then nothing has changed, and a file that wasn't watched before isn't now.
@@ -111,15 +123,16 @@ fn kiran_scene_reloader_load(r: *KiranSceneReloader, w: *KiranWorld, path: cstri
     kiran_watcher_watch(watcher, path, err)?;
     var name = Str { path, strlen(path) };
     var one: *KiranReloaded = _kiran_reloader_find(r, &name);
-    if (one != 0) { return _kiran_reload(w, one, a, err); }
+    if (one != 0) { return _kiran_reload(w, one, 1, a, err); }
     var t = Err;
     var v = KIRAN_ERR_OUT_OF_MEMORY;
     one = _kiran_reloaded(fl_alloc(sizeof(KiranReloaded)));
     if (one == 0) { _kiran_fail_memory(err); } else {
         one.group = KIRAN_ENTITY_NONE;
+        one.was = _kiran_scene_def(0);
         one.path = _kiran_text_copy(&name);
         if (one.path == 0 || vec_reserve_a(fl_allocator(), r.scenes, 1) < 0) { _kiran_fail_memory(err); }
-        else { t, v = _kiran_reload(w, one, a, err); }
+        else { t, v = _kiran_reload(w, one, 1, a, err); }
         if (t == Ok) {
             vec_push(r.scenes, one);
             return Ok(v);
@@ -143,9 +156,9 @@ fn _kiran_reload_told(path: Str, err: *KiranError): i64 {
     return 0;
 }
 
-# Looks at the files of all scenes and loads those again that have changed. `Ok` with how many. A scene that can't be
-# loaded keeps its entities, and is tried again when its file changes once more; the others are loaded all the same,
-# and `Err` tells of the first of them.
+# Looks at the files of all scenes, and brings what came from those that have changed in line with them: see at the top
+# of this file. `Ok` with how many. A scene that can't be loaded keeps its entities, and is tried again when its file
+# changes once more; the others are loaded all the same, and `Err` tells of the first of them.
 # rust src/reload.rs: SceneReloader::poll_and_reload
 fn kiran_scene_reloader_poll(r: *KiranSceneReloader, w: *KiranWorld, err: *KiranError): Result {
     var changed = kiran_watcher_poll(kiran_scene_reloader_watcher(r));
@@ -156,7 +169,7 @@ fn kiran_scene_reloader_poll(r: *KiranSceneReloader, w: *KiranWorld, err: *Kiran
         var one: *KiranReloaded = _kiran_reloader_find(r, path);
         if (one == 0) { continue; }
         var why: KiranError;
-        var t, v = _kiran_reload(w, one, 0, &why);
+        var t, v = _kiran_reload(w, one, 0, 0, &why);
         if (t == Ok) {
             many = many + 1;
             _kiran_reload_told(path, _kiran_as<KiranError>(0));

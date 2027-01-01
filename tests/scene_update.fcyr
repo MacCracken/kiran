@@ -2,6 +2,9 @@
 # in which the new scene is spawned: both are saved and compared, entry by entry. When an allocation is refused it has
 # to be as it was, and when a handler fails, the same update once more has to make it right. And what is saved, loads
 # and is saved again as the same. No memory is lost, by files that are watched either.
+#
+# For a scene whose file has changed (_kiran_scene_reload) the same holds as long as the game has changed nothing. What
+# it has changed stays by a file that says the same as before, and a place by one that says the same of it.
 
 const ROUNDS = 3000;
 
@@ -12,6 +15,9 @@ var wrong = 0;
 var handled = 0;                                           # by all handlers
 var failing = 0;                                           # each so-manieth call of one fails, or none for 0
 var repeated = 0;                                          # updates that were made again because of that
+var reloaded = 0;                                          # files that have changed
+var stayed = 0;                                            # who was where the game had them then,
+var went = 0;                                              # and who was where the file says
 
 # A number from 0 to below n (Marsaglia's xorshift).
 fn below(n): i64 {
@@ -46,6 +52,7 @@ fn piece(i): cstring {
                 + "}\n";
         }
         34 => { return "creature = { fear = 0.3, afraid_of = \"b\", notices = 0.1 }\nbreaks = { of = \"wood\" }\n"; }
+        38 => { return "_own = { a = [1, 0.5], b = \"x\" }\n_score = 3\n"; }
         32 => { return "camera = {}\ngrading = { exposure = 1 }\nfilters = [\"invert\", { vibrance = 0.1 }]\n"; }
         31 => { return "light = { angle = 50, max_distance = 0.1, of = \"spot\" }\nmodel = { shape = \"box\" }\n"; }
         _ => { return ""; }
@@ -82,7 +89,7 @@ fn scene(): *KiranSceneDef {
         str_builder_add_cstr(sb, piece(2 + below(2) + 11 * ((groups >> 1) & 1)));
         for (var g = 4; g < 11; g += 1) {
             var one = g;
-            if (g == 4 && below(2) == 0) { one = 30 + below(8); }
+            if (g == 4 && below(2) == 0) { one = 30 + below(9); }
             if (below(3) == 0) { str_builder_add_cstr(sb, piece(one)); }
         }
         if (used == 0 || below(2) == 0) { last = k; }
@@ -202,6 +209,136 @@ fn round(): i64 {
     return 0;
 }
 
+# Who is at the top of what was spawned with `group`, in a vec.
+fn tops(w: *KiranWorld, group): i64 {
+    var list = vec_new();
+    var q: KiranQuery;
+    kiran_query<KiranSceneOrigin>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var o: *KiranSceneOrigin = kiran_query_get<KiranSceneOrigin>(&q);
+        if (o.group == group && kiran_has<KiranParent>(w, q.entity) == 0) { vec_push(list, q.entity); }
+    }
+    return list;
+}
+# Which entity has this id in the file, or KIRAN_ENTITY_NONE.
+fn with_id(w: *KiranWorld, id: Str): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranSceneOrigin>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq(kiran_query_get<KiranSceneOrigin>(&q).called, id) == 1) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+# The entry with this id, or 0.
+fn entry(s: *KiranSceneDef, id: Str): *KiranEntityDef {
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, i));
+        if (str_eq(d.id, id) == 1) { return d; }
+    }
+    return _kiran_entity_def(0);
+}
+# Where a scene puts somebody.
+fn put(s: *KiranSceneDef, d: *KiranEntityDef, k): f32 {
+    var from: *KiranEntityDef = d;
+    if (d.placed == 0 && d.prefab != 0) {
+        var p: *KiranEntityDef = kiran_scene_prefab(s, d.prefab);
+        if (p != 0) { from = p; }
+    }
+    return from.position32[k];
+}
+# Another file in the place of the one before. `v` is its error.
+fn reload(w: *KiranWorld, next: *KiranSceneDef, was: *KiranSceneDef, group: *i64, done: *i64): i64 {
+    var t, v = _kiran_scene_reload(w, next, was, group, done, 0);
+    if (t == Err) { return v; }
+    return 0;
+}
+
+# One world whose file changes.
+fn reloading(): i64 {
+    var live = fl_live_count();
+    var was: *KiranSceneDef = scene();
+    if (was == 0) { return 0; }
+    var roots = vec_new();
+    var w: *KiranWorld = _kiran_world(world_with(was, roots));
+    var group: i64[1];
+    var done: i64[1];
+    group[0] = KIRAN_ENTITY_NONE;
+    if (vec_len(roots) > 0) { group[0] = kiran_get<KiranSceneOrigin>(w, vec_get(roots, 0)).group; }
+    for (var step = 0; step < 3; step += 1) {
+        var next: *KiranSceneDef = scene();
+        if (next == 0) { break; }
+        var before: Str = saved(w, tops(w, group[0]));
+        if (below(3) == 0) { fl_fail_after(below(90)); } elif (below(3) == 0) { failing = 1 + below(4); }
+        var v = reload(w, next, was, &group, &done);
+        fl_fail_after(-1);
+        failing = 0;
+        if (v != 0 && done[0] == 0) {
+            refused = refused + 1;
+            var now: Str = saved(w, tops(w, group[0]));
+            if (v != KIRAN_ERR_OUT_OF_MEMORY || str_eq(now, before) == 0) { differ("reload refused", now, before); }
+            kiran_scene_free(next);
+            continue;
+        }
+        if (v != 0) {
+            repeated = repeated + 1;
+            if (reload(w, next, next, &group, &done) != 0) { wrong = wrong + 1; }
+        }
+        reloaded = reloaded + 1;
+        var fresh = vec_new();
+        var other: *KiranWorld = _kiran_world(world_with(next, fresh));
+        var want: Str = saved(other, fresh);
+        var got: Str = saved(w, tops(w, group[0]));
+        if (got == 0 || want == 0 || str_eq(got, want) == 0) { differ("reloaded", got, want); }
+        if (kiran_entity_count(w) != kiran_entity_count(other)) { wrong = wrong + 1; }
+        kiran_world_free(other);
+        kiran_scene_free(was);
+        was = next;
+    }
+    # The game plays: it moves everybody, takes some away, and some of their names.
+    var all = vec_new();
+    var q: KiranQuery;
+    kiran_query<KiranTransform>(w, &q);
+    while (kiran_query_next(&q) == 1) { vec_push(all, q.entity); }
+    for (var i = 0; i < vec_len(all); i += 1) {
+        var e = vec_get(all, i);
+        kiran_get<KiranTransform>(w, e).position.y = f32_from(f64_from(100 + below(50)));
+        if (below(4) == 0) { kiran_despawn(w, e, 0); } elif (below(4) == 0) {
+            kiran_remove<KiranTags>(w, e, _kiran_as<KiranTags>(0));
+        }
+    }
+    var played: Str = saved(w, tops(w, group[0]));
+    var count = kiran_entity_count(w);
+    if (reload(w, was, was, &group, &done) != 0) { wrong = wrong + 1; }
+    var after: Str = saved(w, tops(w, group[0]));
+    if (str_eq(after, played) == 0 || kiran_entity_count(w) != count) { differ("the same file", after, played); }
+    var next: *KiranSceneDef = scene();
+    if (next != 0) {
+        var who: i64[8];
+        for (var i = 0; i < 8; i += 1) { who[i] = KIRAN_ENTITY_NONE; }
+        for (var i = 0; i < vec_len(next.entities) && i < 8; i += 1) {
+            who[i] = with_id(w, _kiran_entity_def(vec_get(next.entities, i)).id);
+        }
+        if (reload(w, next, was, &group, &done) != 0) { wrong = wrong + 1; }
+        for (var i = 0; i < vec_len(next.entities) && i < 8; i += 1) {
+            var d: *KiranEntityDef = _kiran_entity_def(vec_get(next.entities, i));
+            var old: *KiranEntityDef = entry(was, d.id);
+            var now = with_id(w, d.id);
+            if (who[i] == KIRAN_ENTITY_NONE || now != who[i]) { continue; }
+            var y: f32 = kiran_get<KiranTransform>(w, now).position.y;
+            var same = 1;
+            for (var k = 0; k < 3; k += 1) { same = same & (put(next, d, k) == put(was, old, k)); }
+            if ((y >= 100.0) != same) { wrong = wrong + 1; }
+            stayed = stayed + same;
+            went = went + (same ^ 1);
+        }
+        kiran_scene_free(next);
+    }
+    kiran_world_free(w);
+    kiran_scene_free(was);
+    if (fl_live_count() != live) { wrong = wrong + 1; }
+    return 0;
+}
+
 # A scene and a shader that are watched, with some allocations refused, leave nothing behind.
 fn watching(): i64 {
     var live = fl_live_count();
@@ -250,6 +387,12 @@ fn main() {
     assert(updated > 2 * ROUNDS && refused > ROUNDS / 20 && handled > ROUNDS && repeated > ROUNDS / 20,
       "enough of all kinds");
     assert_eq(wrong, 0, "an updated world is as if the new scene were spawned, or as it was");
+    for (var i = 0; i < ROUNDS; i += 1) {
+        reloading();
+        alloc_reset();
+    }
+    assert(reloaded > ROUNDS && stayed > ROUNDS / 20 && went > ROUNDS / 40, "enough files have changed");
+    assert_eq(wrong, 0, "and so is one whose file has changed, but for what the game has made of it");
     xmkdir_p("build", 0x1C0);
     file_write_all("build/fuzz-level.toml", "name = \"L\"\n", 11);
     for (var i = 0; i < ROUNDS / 10; i += 1) {

@@ -181,10 +181,10 @@ What is asked for a value answers 1 when it is there, 0 when it is not, and -1 w
 # is a vec with two words for each list of the trail: which thing of it was looked for last, or -1, and the line behind
 # its `[[..]]`, or 0 when there is none. `parts` has two for each table of the thing that is read with a line of its
 # own, `[entities.physics]`: where its name begins, and the line behind it. They are looked for once somebody asks, and
-# `parted` is 1 then: it is 0 again for the next thing.
+# `parted` is 1 then: it is 0 again for the next thing. `unknown` counts the words that nobody knows (keys.cyr).
 struct KiranTable {
     al; text; len; head; head_len; table; section: cstring; list: cstring; trail; seen; parts; parted; code;
-    err: *KiranError;
+    err: *KiranError; unknown;
 }
 
 # A text that is being put together in the str_builder `sb`, through the Allocator `a`. `bad` is 1 once an
@@ -302,6 +302,27 @@ fn kiran_celsius(kelvin: f64): f32
 struct KiranFilterSaid { kind: u32; amount: f32; radius: u32; }
 ```
 
+## keys
+
+The words in a level that kiran doesn't know. Loading passes over them, as in 1.1.0, but they are written
+down with the nearest word that there is, for kiran_scene_check and for the log: `positoin (position?)`.
+
+A word that begins with an underscore is somebody's own, a game's or an editor's: `_score = 5`. kiran leaves it alone,
+and writes it again when it saves the level. An entity, a prefab and the level itself can have such words.
+
+```cyrius
+# What was written down of an entity, a prefab or a level: `unknown` is a vec of Strs, or 0, and `own` the lines of
+# somebody's own, or 0.
+struct KiranKeys { unknown; own: Str; }
+
+# The nearest word so far, when one is looked for: where it begins, how long it is, and how far away.
+struct KiranNearest { at; len; apart; }
+
+# What the words of a table are: two lists, and for `words` 1 those of an entity as well, and for 2 those of a prefab.
+# `own` says whether it can have somebody's own.
+struct KiranKeysKnown { list: cstring; more: cstring; words; own; }
+```
+
 ## scene
 
 What a scene file says, as records: loaded from CYML or TOML, and written as either (ADR 010). What a
@@ -373,7 +394,7 @@ struct KiranPhysicsDef {
 # once from the decimal: as f64s for a body, and as f32s for what is drawn (C5). `turned` is 1 when it gives a `turn`:
 # an axis and degrees, for kiran_turn_set. `sized` is 1 when it gives a `size`, how large along each axis. `lit` is 1
 # when it has a light. `up` is its parent, or 0. `first` is its first child and `next` its next sibling, in the order
-# of the file.
+# of the file. `keys` has the words that kiran doesn't know (keys.cyr).
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
     material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS]; lent;
@@ -383,13 +404,15 @@ struct KiranEntityDef {
     light_intensity: f32; lit;
     up: *KiranEntityDef; first: *KiranEntityDef; next: *KiranEntityDef;
     last; parent: Str; at; at_len; mark;                   # while it is loaded or written
+    keys: KiranKeys;
 }
 
 # A scene. `description` may be empty. `prefabs` and `entities` are vecs of KiranEntityDef in the order of the file,
-# children among the others, and `first` is the first entity that has no parent.
+# children among the others, and `first` is the first entity that has no parent. `unknown` is how many words there are
+# that kiran doesn't know.
 struct KiranSceneDef {
     al; name: Str; description: Str; prefabs; entities; first: *KiranEntityDef;
-    last; prefab_ids; entity_ids;
+    last; prefab_ids; entity_ids; keys: KiranKeys; unknown;
 }
 
 # White, neither metal nor mirror: 1.1.0's default.
@@ -406,7 +429,8 @@ fn kiran_scene_prefab(s: *KiranSceneDef, id: Str): *KiranEntityDef
 
 # Loads a scene from the `len` bytes at `text`, a file of `format`. Returns `Ok` with a *KiranSceneDef, which
 # kiran_scene_free gives back, or `Err` with a code. `text` is not needed afterwards.
-# A mistake in what it says, such as a prefab that is not there, is none here: kiran_scene_check lists those.
+# A mistake in what it says, such as a prefab that is not there, is none here: kiran_scene_check lists those, and the
+# log has the words that nobody knows.
 fn kiran_scene_load(text, len, format, err: *KiranError): Result
 
 # Loads the scene from the file at `path`, whose name ends with .cyml or .toml. See kiran_scene_load. What is wrong is
@@ -581,6 +605,14 @@ fn kiran_remove<T: KiranComponent>(w: *KiranWorld, entity, out: *T): i64
 # Gives the world this value, in place of one of the same type that it had. For who owns what, see kiran_set. It
 # counts as changed.
 fn kiran_set_resource<T: KiranComponent>(w: *KiranWorld, value: *T, err: *KiranError): Result
+
+# Takes the world's value of this type away. With `out` it is moved there, and what it owns with it; for 0 it is given
+# back. Returns whether there was one.
+#
+# One of kiran's own ends what it stands for: without its KiranPhysics nothing falls any more, and what asks for it says
+# so. What entities have for it stays on them, and its `start` begins anew. Not to be called for a resource that is at
+# work right now, such as the KiranPhysics in a function of kiran_physics_along.
+fn kiran_remove_resource<T: KiranComponent>(w: *KiranWorld, out: *T): i64
 
 # The world's value of this type, to read, or 0 when it has none.
 fn kiran_resource<T: KiranComponent>(w: *KiranWorld): *T
@@ -1649,11 +1681,15 @@ struct KiranSceneCheck { a; out; d: *KiranEntityDef; prefab; bad; }
 
 # Lists the mistakes of a scene that kiran_scene_spawn passes over: `entity 'table/lamp': there is no such prefab:
 # lmap`. `Ok` with a vec of Strs in the memory of `a`, which is empty when there are none, or `Err` without memory.
-# They stand in the order of the file, those of the prefabs first.
+# They stand in the order of the file, those of the scene itself and of the prefabs first. Of words that kiran doesn't
+# know there are 100 at the most: `entity 'lamp': there is no such word: positoin (position?)`. One that begins with an
+# underscore is somebody's own, and no mistake.
 fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result
 
-# Lists which files of a scene aren't there, seen from the working directory, as kiran_scene_check does for what is
-# wrong in the scene itself: `entity 'door': there is no such script: scripts/dor.wasm`. So far it looks for scripts.
+# Lists which files of a scene aren't there, seen from the working directory, or begin as no such file does, as
+# kiran_scene_check does for what is wrong in the scene itself: `entity 'door': there is no such sound: sounds/dor.wav`,
+# `entity 'guard': this is no model: notes.glb`. It looks for models, pictures, sounds, films and scripts, and reads
+# only the first bytes: whether the rest of a file is right shows when it is loaded.
 fn kiran_scene_check_files(s: *KiranSceneDef, a, err: *KiranError): Result
 ```
 
@@ -1669,7 +1705,7 @@ and the sound, the body, the words and the place that it has there. By that a ch
 # stands among the others, and `group` is the first entity of all that were spawned together. `called` is its id in
 # the file, and `id` is 1, or else its name. `sound`, `physics` and the `words` are copies, or 0. `position`, `turn`
 # and `size` are where the file or its prefab puts it, how turned and how large, and `placed`, `turned` and `sized`
-# whether they give a place, a turn and a size.
+# whether they give a place, a turn and a size. `own` is what its entry says in words of somebody's own, or 0.
 #
 # When whoever does something with one of these parts has failed (kiran_scene_handle), `missed` has a bit for it, by its
 # KIRAN_SCENE_*, and the part is still the one before. `late` is how a body should have been moved, see KiranSpawned.
@@ -1678,7 +1714,7 @@ struct KiranSceneOrigin {
     called: Str; id;
     sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS];
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3]; sized;
-    missed; late;
+    missed; late; own: Str;
 }
 ```
 
@@ -1825,30 +1861,34 @@ their order. They stay who they are, whatever the game has hung them on since.
 # An entity that came from an earlier version. `called` is what it was called there, or its name if the game made it.
 # `up` is on whom it hung in the scene, `first`, `last` and `next` who hung on it, in their order there, and `same`
 # the next one with the same name. `ours` is 1 when it is one of those to be updated, and `kept` once the new version
-# has it, too.
+# has it, too. `back` is 1 for one that is kept, but that the game had hung on somebody who goes. `d` is its entry in
+# the earlier version, when that is still known, and then `entity` is none for somebody who isn't there any more.
 struct KiranOld {
     entity; index; called: Str;
     up: *KiranOld; first: *KiranOld; last: *KiranOld; next: *KiranOld; same: *KiranOld;
-    ours; kept;
+    ours; kept; back; d: *KiranEntityDef;
 }
 
 # An entry of the new version, and who it is: `old`, or 0 for somebody new. `parts` is what it gets, and `before` what
 # it remembered of the earlier version, once that is replaced. `moved` is what the scene has changed of its place, or of
-# that of somebody above it (_kiran_origin_moved).
+# that of somebody above it (_kiran_origin_moved). `away` is 1 for somebody whom the game has taken out of the world,
+# and who stays out of it.
 struct KiranFit {
     d: *KiranEntityDef; old: *KiranOld; entity; index;
     up: *KiranFit; first: *KiranFit; next: *KiranFit;
-    parts: *KiranParts; before: *KiranSceneOrigin; moved;
+    parts: *KiranParts; before: *KiranSceneOrigin; moved; away;
 }
 
 # All that an update works with. It lies in the arena `al`. `olds` is a vec of the KiranOld, and `by_entity` finds
-# them by their ids; `fits` is a vec of the KiranFit, each before those below it.
-struct KiranUpdate { al; w: *KiranWorld; s: *KiranSceneDef; olds; by_entity; fits; group; }
+# them by their ids; `fits` is a vec of the KiranFit, each before those below it. `was` is the earlier version, for a
+# scene whose file has changed, or 0: then only what the two say differently is touched.
+struct KiranUpdate { al; w: *KiranWorld; s: *KiranSceneDef; was: *KiranSceneDef; olds; by_entity; fits; group; }
 
 # Brings the entities of the vec `roots`, which came from an earlier version of the scene, in line with it: who is
 # still in it is changed where they are, who is new is spawned, and who isn't in it any more goes, wherever they are
-# by now. What the game has hung on them itself stays, also when they go. `roots` is what kiran_scene_spawn returned,
-# in the memory of `a`, and has afterwards who is at the top now. `Ok` with how many entries the scene has.
+# by now, with all that the game has hung on them. Whoever is to stay is taken off them before. `roots` is what
+# kiran_scene_spawn returned, in the memory of `a`, and has afterwards who is at the top now. `Ok` with how many entries
+# the scene has.
 #
 # The scene says where somebody is, and their name, light, tags, surface and note, whatever the game has made of
 # those. A turn and a size of the game's own stay as long as the scene has none. A sound and a body are only touched
@@ -1884,6 +1924,10 @@ struct KiranSaving { w: *KiranWorld; s: *KiranSceneDef; marks; code; err: *Kiran
 # KIRAN_SCENE_TOML_LEVELS levels deep. It is also `Err` when nobody could load the text again, see kiran_scene_write.
 # Who hangs on somebody else of the list is written once, there, and who is gone is left out.
 fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result
+
+# What the entry of an entity from a scene says in words of somebody's own, those that begin with an underscore, or 0
+# when it has none: as lines of TOML, `_score = 5`. kiran only keeps them, and saves them with the scene.
+fn kiran_scene_own(w: *KiranWorld, entity): Str
 ```
 
 ## watch
@@ -1944,13 +1988,14 @@ var t, many = kiran_scene_reloader_poll(&scenes, world, &err);       # now and t
 if (t == Err) { println(kiran_error_text(&err)); }                   # levels/one.cyml: line 3: ...
 ```
 
-A scene whose file has changed is spawned anew, and what the earlier version had spawned goes. If the file can't be
-loaded, all stays as it is until it changes once more. Who wants to keep the entities that are still in it calls
-kiran_scene_update.
+When a file has changed, only what it says differently changes in the world: whose colour is another one gets that,
+who is new in it comes, and who isn't in it any more goes, with all that hangs on them. All others stay who and where
+they are, and who was taken out of the world by the game stays out of it. If the file can't be loaded, all stays as it
+is until it changes once more. A level begins anew with another kiran_scene_reloader_load.
 
 ```cyrius
-# A scene and its file: `group` is the first entity that it has spawned, or none.
-struct KiranReloaded { path: Str; group; }
+# A scene and its file: `group` is the first entity that it has spawned, or none, and `was` what the file said then.
+struct KiranReloaded { path: Str; group; was: *KiranSceneDef; }
 
 # The scenes, a vec of the KiranReloaded, and their files.
 struct KiranSceneReloader { watcher: KiranWatcher; scenes; }
@@ -1968,16 +2013,16 @@ fn kiran_scene_reloader_drop(r: *KiranSceneReloader): i64
 fn kiran_scene_reloader_has(r: *KiranSceneReloader, path: cstring): i64
 
 # Loads the scene in the file at `path`, spawns it, and watches the file from then on. `Ok` with a vec of the entities
-# at its top in the memory of `a`, or with 0 for `a` = 0. If it was loaded before, the entities that came from it go;
-# what the game has hung on them itself stays, and hangs on nobody then.
+# at its top in the memory of `a`, or with 0 for `a` = 0. If it was loaded before it begins anew: the entities that came
+# from it go, with all that hangs on them.
 #
 # `Err` when the path leaves the working directory (kiran_asset_path_check), when the scene can't be loaded or
 # spawned, or without memory. Then nothing has changed, and a file that wasn't watched before isn't now.
 fn kiran_scene_reloader_load(r: *KiranSceneReloader, w: *KiranWorld, path: cstring, a, err: *KiranError): Result
 
-# Looks at the files of all scenes and loads those again that have changed. `Ok` with how many. A scene that can't be
-# loaded keeps its entities, and is tried again when its file changes once more; the others are loaded all the same,
-# and `Err` tells of the first of them.
+# Looks at the files of all scenes, and brings what came from those that have changed in line with them: see at the top
+# of this file. `Ok` with how many. A scene that can't be loaded keeps its entities, and is tried again when its file
+# changes once more; the others are loaded all the same, and `Err` tells of the first of them.
 fn kiran_scene_reloader_poll(r: *KiranSceneReloader, w: *KiranWorld, err: *KiranError): Result
 
 # That a shader's file has changed: an event.
@@ -2679,8 +2724,12 @@ struct KiranAnimState {
 # What to show: the clip `clip_index` at `time`, and when `blending` is 1 the clip `blend_index` at `blend_time` as
 # well, of which there is `blend_alpha`, from 0 to 1, and the rest of the first. once and blend_once: 1 for a clip
 # that is not to begin again. Past its end it shows its last pose.
+#
+# `sums` has the exact values behind the two times, for a clip that begins again and again: after a week the steps of an
+# f32 are as large as a picture is long. They don't count when they are of another time, as in a playback that somebody
+# has filled in by hand.
 struct KiranAnimPlayback {
-    clip_index; time: f32; once; blending; blend_index; blend_time: f32; blend_once; blend_alpha: f32;
+    clip_index; time: f32; once; blending; blend_index; blend_time: f32; blend_once; blend_alpha: f32; sums: i64[20];
 }
 
 # Begins without any animation. It takes memory with the first one.

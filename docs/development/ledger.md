@@ -528,14 +528,14 @@
 | `src/reload.rs` | `apply_scene_diff_no_op` | 4.3 | `tests/scene_update.tcyr:109` |
 | `src/reload.rs` | `apply_scene_diff_empty_to_populated` | 4.3 | `tests/scene_update.tcyr:109` |
 | `src/reload.rs` | `apply_scene_diff_populated_to_empty` | 4.3 | `tests/scene_update.tcyr:109` |
-| `src/reload.rs` | `shader_reloader_new` | 4.3 | `tests/reload.tcyr:204` |
-| `src/reload.rs` | `shader_reloader_watch_file` | 4.3 | `tests/reload.tcyr:204` |
-| `src/reload.rs` | `shader_reloader_watch_nonexistent` | 4.3 | `tests/reload.tcyr:205` |
-| `src/reload.rs` | `shader_reloader_poll_and_notify` | 4.3 | `tests/reload.tcyr:206` |
-| `src/reload.rs` | `shader_changed_event` | 4.3 | `tests/reload.tcyr:206` |
-| `src/reload.rs` | `shader_reloader_as_world_resource` | 4.3 | `tests/reload.tcyr:206` |
-| `src/reload.rs` | `shader_reloader_watch_directory_empty` | 4.3 | `tests/reload.tcyr:207` |
-| `src/reload.rs` | `shader_reloader_default` | 4.3 | `tests/reload.tcyr:204` |
+| `src/reload.rs` | `shader_reloader_new` | 4.3 | `tests/reload.tcyr:318` |
+| `src/reload.rs` | `shader_reloader_watch_file` | 4.3 | `tests/reload.tcyr:318` |
+| `src/reload.rs` | `shader_reloader_watch_nonexistent` | 4.3 | `tests/reload.tcyr:319` |
+| `src/reload.rs` | `shader_reloader_poll_and_notify` | 4.3 | `tests/reload.tcyr:320` |
+| `src/reload.rs` | `shader_changed_event` | 4.3 | `tests/reload.tcyr:320` |
+| `src/reload.rs` | `shader_reloader_as_world_resource` | 4.3 | `tests/reload.tcyr:320` |
+| `src/reload.rs` | `shader_reloader_watch_directory_empty` | 4.3 | `tests/reload.tcyr:321` |
+| `src/reload.rs` | `shader_reloader_default` | 4.3 | `tests/reload.tcyr:318` |
 | `src/reload.rs` | `diff_resolves_prefabs` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_covers_children_and_keeps_runtime_ones` | 4.3 | `tests/scene_update.tcyr:137` |
 | `src/reload.rs` | `diff_matches_repeated_names_in_order` | 4.3 | `tests/scene_update.tcyr:138` |
@@ -543,11 +543,11 @@
 | `src/reload.rs` | `watcher_sees_older_replacement` | 4.3 | `tests/watch.tcyr:56` |
 | `src/reload.rs` | `reload_replaces_whole_scene` | 4.3 | `tests/reload.tcyr:62` |
 | `src/reload.rs` | `failed_first_load_is_not_watched` | 4.3 | `tests/reload.tcyr:87` |
-| `src/reload.rs` | `shader_changes_wait_for_event_bus` | 4.3 | `tests/reload.tcyr:207` |
+| `src/reload.rs` | `shader_changes_wait_for_event_bus` | 4.3 | `tests/reload.tcyr:321` |
 | `src/reload.rs` | `diff_follows_entities_the_game_reparented` | 4.3 | `tests/scene_update.tcyr:176` |
 | `src/reload.rs` | `diff_leaves_instanced_scenes_alone` | 4.3 | `tests/scene_update.tcyr:176` |
 | `src/reload.rs` | `reload_keeps_what_the_game_attached` | 4.3 | `tests/reload.tcyr:97` |
-| `src/reload.rs` | `reload_rejects_link_out_of_cwd` | 4.3 | `tests/reload.tcyr:116` |
+| `src/reload.rs` | `reload_rejects_link_out_of_cwd` | 4.3 | `tests/reload.tcyr:230` |
 | `src/reload.rs` | `diff_keeps_unchanged_bodies` | 6.1 | `tests/physics/scenes.tcyr:287` |
 | `src/reload.rs` | `entities_below_a_despawned_one_are_replaced` | 4.3 | `tests/scene_update.tcyr:211` |
 | `src/reload.rs` | `diff_accepts_repeated_and_nested_entries` | 4.3 | `tests/scene_update.tcyr:211` |
@@ -720,21 +720,21 @@
 | `src/world.rs` | `world_component_mut` | 2.1 | `tests/components.tcyr:126` |
 | `src/world.rs` | `world_insert_component_dead_entity` | 2.1 | `tests/components.tcyr:166` |
 | `src/world.rs` | `world_multiple_component_types` | 2.1 | `tests/components.tcyr:127` |
-| `src/world.rs` | `world_resources` | 2.2 | `tests/resources.tcyr:53` |
-| `src/world.rs` | `world_missing_resource` | 2.2 | `tests/resources.tcyr:53` |
+| `src/world.rs` | `world_resources` | 2.2 | `tests/resources.tcyr:84` |
+| `src/world.rs` | `world_missing_resource` | 2.2 | `tests/resources.tcyr:84` |
 | `src/world.rs` | `clock_tick` | 2.4 | `tests/clock.tcyr:42` |
 | `src/world.rs` | `clock_fixed_step` | 2.4 | `tests/clock.tcyr:42` |
 | `src/world.rs` | `clock_no_fixed_step_when_below` | 2.4 | `tests/clock.tcyr:42` |
-| `src/world.rs` | `event_bus_publish_drain` | 2.2 | `tests/resources.tcyr:124` |
-| `src/world.rs` | `event_bus_different_types` | 2.2 | `tests/resources.tcyr:124` |
-| `src/world.rs` | `event_bus_drain_empty` | 2.2 | `tests/resources.tcyr:124` |
-| `src/world.rs` | `event_bus_clear` | 2.2 | `tests/resources.tcyr:124` |
+| `src/world.rs` | `event_bus_publish_drain` | 2.2 | `tests/resources.tcyr:155` |
+| `src/world.rs` | `event_bus_different_types` | 2.2 | `tests/resources.tcyr:155` |
+| `src/world.rs` | `event_bus_drain_empty` | 2.2 | `tests/resources.tcyr:155` |
+| `src/world.rs` | `event_bus_clear` | 2.2 | `tests/resources.tcyr:155` |
 | `src/world.rs` | `stress_spawn_despawn_1000` | 2.1 | `tests/world.tcyr:105` |
 | `src/world.rs` | `has_component` | 2.1 | `tests/components.tcyr:127` |
-| `src/world.rs` | `resource_replacement` | 2.2 | `tests/resources.tcyr:53` |
+| `src/world.rs` | `resource_replacement` | 2.2 | `tests/resources.tcyr:84` |
 | `src/world.rs` | `clock_spike_frame` | 2.4 | `tests/clock.tcyr:42` |
 | `src/world.rs` | `clock_zero_dt` | 2.4 | `tests/clock.tcyr:42` |
-| `src/world.rs` | `event_bus_publish_after_drain` | 2.2 | `tests/resources.tcyr:125` |
+| `src/world.rs` | `event_bus_publish_after_drain` | 2.2 | `tests/resources.tcyr:156` |
 | `src/world.rs` | `entity_boundary_values` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `world_component_overwrite` | 2.1 | `tests/components.tcyr:127` |
 | `src/world.rs` | `alive_count_consistency` | 2.1 | `tests/world.tcyr:45` |
@@ -752,15 +752,15 @@
 | `src/world.rs` | `scheduler_cross_stage_independence` | 2.3 | `tests/scheduler.tcyr:103` |
 | `src/world.rs` | `entity_from_id_roundtrip` | 2.1 | `tests/world.tcyr:28` |
 | `src/world.rs` | `get_component_mut_dead_entity` | 2.1 | `tests/components.tcyr:166` |
-| `src/world.rs` | `resource_get_wrong_type` | 2.2 | `tests/resources.tcyr:53` |
+| `src/world.rs` | `resource_get_wrong_type` | 2.2 | `tests/resources.tcyr:84` |
 | `src/world.rs` | `world_is_alive` | 2.1 | `tests/world.tcyr:45` |
 | `src/world.rs` | `remove_component_returns_none_if_missing` | 2.1 | `tests/components.tcyr:128` |
-| `src/world.rs` | `event_bus_large_batch` | 2.2 | `tests/resources.tcyr:193` |
-| `src/world.rs` | `resource_change_detection_basic` | 2.2 | `tests/resources.tcyr:83` |
-| `src/world.rs` | `resource_change_on_mut_access` | 2.2 | `tests/resources.tcyr:83` |
-| `src/world.rs` | `resource_change_read_only_no_change` | 2.2 | `tests/resources.tcyr:83` |
-| `src/world.rs` | `resource_change_multi_tick` | 2.2 | `tests/resources.tcyr:84` |
-| `src/world.rs` | `resource_change_untracked_type` | 2.2 | `tests/resources.tcyr:84` |
+| `src/world.rs` | `event_bus_large_batch` | 2.2 | `tests/resources.tcyr:224` |
+| `src/world.rs` | `resource_change_detection_basic` | 2.2 | `tests/resources.tcyr:114` |
+| `src/world.rs` | `resource_change_on_mut_access` | 2.2 | `tests/resources.tcyr:114` |
+| `src/world.rs` | `resource_change_read_only_no_change` | 2.2 | `tests/resources.tcyr:114` |
+| `src/world.rs` | `resource_change_multi_tick` | 2.2 | `tests/resources.tcyr:115` |
+| `src/world.rs` | `resource_change_untracked_type` | 2.2 | `tests/resources.tcyr:115` |
 | `src/world.rs` | `world_tick` | 2.1 | `tests/world.tcyr:123` |
 | `src/world.rs` | `query_single_component` | 2.1 | `tests/components.tcyr:268` |
 | `src/world.rs` | `query_two_components` | 2.1 | `tests/components.tcyr:268` |
@@ -784,7 +784,7 @@
 | `src/world.rs` | `stale_handle_does_not_reach_new_entity` | 2.1 | `tests/components.tcyr:167` |
 | `src/world.rs` | `commands_skip_dead_entities` | 2.2 | `tests/commands.tcyr:162` |
 | `src/world.rs` | `exhausted_slot_is_retired` | 2.1 | `tests/world.tcyr:87` |
-| `src/world.rs` | `resource_change_after_clear_counts_in_same_tick` | 2.2 | `tests/resources.tcyr:85` |
+| `src/world.rs` | `resource_change_after_clear_counts_in_same_tick` | 2.2 | `tests/resources.tcyr:116` |
 | `src/world.rs` | `change_tracker_tells_generations_apart` | 2.1 | `tests/components.tcyr:374` |
 | `src/world.rs` | `bundle_with_wrong_type_is_rejected_whole` | 2.2 | `tests/commands.tcyr:69` |
 | `src/world.rs` | `ordering_applies_to_all_systems_of_a_name` | 2.3 | `tests/scheduler.tcyr:137` |
@@ -882,23 +882,23 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/ai.rs` | `DaimonClient::config` | `kiran_daimon_config` | 9.3 | `src/daimon.cyr:115` |
 | `src/animation.rs` | `AnimNode` | `KiranAnimNode` | 5.3 | `src/animation.cyr:21` |
 | `src/animation.rs` | `AnimNode::json` | `KiranAnimNode` | 5.3 | `src/animation.cyr:21` |
-| `src/animation.rs` | `AnimNode::new` | `kiran_anim_add` | 5.3 | `src/animation.cyr:131` |
-| `src/animation.rs` | `AnimNode::once` | `kiran_anim_add_once` | 5.3 | `src/animation.cyr:139` |
+| `src/animation.rs` | `AnimNode::new` | `kiran_anim_add` | 5.3 | `src/animation.cyr:135` |
+| `src/animation.rs` | `AnimNode::once` | `kiran_anim_add_once` | 5.3 | `src/animation.cyr:143` |
 | `src/animation.rs` | `AnimTransition` | `KiranAnimTransition` | 5.3 | `src/animation.cyr:26` |
 | `src/animation.rs` | `AnimTransition::json` | `KiranAnimTransition` | 5.3 | `src/animation.cyr:26` |
 | `src/animation.rs` | `AnimState` | `KiranAnimState` | 5.3 | `src/animation.cyr:43` |
-| `src/animation.rs` | `AnimState::default` | `kiran_anim_init` | 5.3 | `src/animation.cyr:60` |
-| `src/animation.rs` | `AnimState::json` | `kiran_anim_to_json` | 5.3 | `src/animation.cyr:403` |
-| `src/animation.rs` | `AnimState::new` | `kiran_anim_init` | 5.3 | `src/animation.cyr:60` |
-| `src/animation.rs` | `AnimState::add_node` | `kiran_anim_add` | 5.3 | `src/animation.cyr:131` |
-| `src/animation.rs` | `AnimState::add_transition` | `kiran_anim_connect` | 5.3 | `src/animation.cyr:173` |
-| `src/animation.rs` | `AnimState::set_param` | `kiran_anim_set` | 5.3 | `src/animation.cyr:237` |
-| `src/animation.rs` | `AnimState::get_param` | `kiran_anim_is_set` | 5.3 | `src/animation.cyr:247` |
-| `src/animation.rs` | `AnimState::tick` | `kiran_anim_tick` | 5.3 | `src/animation.cyr:322` |
-| `src/animation.rs` | `AnimState::current_name` | `kiran_anim_name` | 5.3 | `src/animation.cyr:371` |
-| `src/animation.rs` | `AnimState::is_blending` | `kiran_anim_is_blending` | 5.3 | `src/animation.cyr:380` |
-| `src/animation.rs` | `AnimState::node_count` | `kiran_anim_node_count` | 5.3 | `src/animation.cyr:107` |
-| `src/animation.rs` | `AnimPlayback` | `KiranAnimPlayback` | 5.3 | `src/animation.cyr:54` |
+| `src/animation.rs` | `AnimState::default` | `kiran_anim_init` | 5.3 | `src/animation.cyr:64` |
+| `src/animation.rs` | `AnimState::json` | `kiran_anim_to_json` | 5.3 | `src/animation.cyr:438` |
+| `src/animation.rs` | `AnimState::new` | `kiran_anim_init` | 5.3 | `src/animation.cyr:64` |
+| `src/animation.rs` | `AnimState::add_node` | `kiran_anim_add` | 5.3 | `src/animation.cyr:135` |
+| `src/animation.rs` | `AnimState::add_transition` | `kiran_anim_connect` | 5.3 | `src/animation.cyr:177` |
+| `src/animation.rs` | `AnimState::set_param` | `kiran_anim_set` | 5.3 | `src/animation.cyr:241` |
+| `src/animation.rs` | `AnimState::get_param` | `kiran_anim_is_set` | 5.3 | `src/animation.cyr:251` |
+| `src/animation.rs` | `AnimState::tick` | `kiran_anim_tick` | 5.3 | `src/animation.cyr:326` |
+| `src/animation.rs` | `AnimState::current_name` | `kiran_anim_name` | 5.3 | `src/animation.cyr:406` |
+| `src/animation.rs` | `AnimState::is_blending` | `kiran_anim_is_blending` | 5.3 | `src/animation.cyr:415` |
+| `src/animation.rs` | `AnimState::node_count` | `kiran_anim_node_count` | 5.3 | `src/animation.cyr:111` |
+| `src/animation.rs` | `AnimPlayback` | `KiranAnimPlayback` | 5.3 | `src/animation.cyr:58` |
 | `src/archetype.rs` | `ArchetypeId` | `KiranArchetype` | 2.3 | `src/archetypes.cyr:33` |
 | `src/archetype.rs` | `ArchetypeId::component_count` | `kiran_archetype_types` | 2.3 | `src/archetypes.cyr:346` |
 | `src/archetype.rs` | `ArchetypeId::contains` | `kiran_archetype_contains` | 2.3 | `src/archetypes.cyr:364` |
@@ -1479,23 +1479,23 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/reload.rs` | `FileWatcher::unwatch` | `kiran_watcher_unwatch` | 4.3 | `src/watch.cyr:118` |
 | `src/reload.rs` | `FileWatcher::poll_changes` | `kiran_watcher_poll` | 4.3 | `src/watch.cyr:132` |
 | `src/reload.rs` | `FileWatcher::watch_count` | `kiran_watcher_count` | 4.3 | `src/watch.cyr:148` |
-| `src/reload.rs` | `SceneReloader` | `KiranSceneReloader` | 4.3 | `src/reload.cyr:18` |
-| `src/reload.rs` | `SceneReloader::default` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:34` |
-| `src/reload.rs` | `SceneReloader::new` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:34` |
-| `src/reload.rs` | `SceneReloader::load_and_watch` | `kiran_scene_reloader_load` | 4.3 | `src/reload.cyr:107` |
-| `src/reload.rs` | `SceneReloader::poll_and_reload` | `kiran_scene_reloader_poll` | 4.3 | `src/reload.cyr:149` |
-| `src/reload.rs` | `SceneReloader::watcher` | `kiran_scene_reloader_watcher` | 4.3 | `src/reload.cyr:26` |
-| `src/reload.rs` | `SceneReloader::is_watching` | `kiran_scene_reloader_has` | 4.3 | `src/reload.cyr:80` |
-| `src/reload.rs` | `ShaderChanged` | `KiranShaderChanged` | 4.3 | `src/reload.cyr:177` |
-| `src/reload.rs` | `ShaderReloader` | `KiranShaderReloader` | 4.3 | `src/reload.cyr:191` |
-| `src/reload.rs` | `ShaderReloader::default` | `kiran_shader_reloader_init` | 4.3 | `src/reload.cyr:199` |
-| `src/reload.rs` | `ShaderReloader::new` | `kiran_shader_reloader_init` | 4.3 | `src/reload.cyr:199` |
-| `src/reload.rs` | `ShaderReloader::watch` | `kiran_shader_reloader_watch` | 4.3 | `src/reload.cyr:215` |
-| `src/reload.rs` | `ShaderReloader::watch_directory` | `kiran_shader_reloader_watch_folder` | 4.3 | `src/reload.cyr:223` |
-| `src/reload.rs` | `ShaderReloader::poll_changes` | `kiran_shader_reloader_poll` | 4.3 | `src/reload.cyr:256` |
-| `src/reload.rs` | `ShaderReloader::poll_and_notify` | `kiran_shader_reloader_notify` | 4.3 | `src/reload.cyr:262` |
-| `src/reload.rs` | `ShaderReloader::watch_count` | `kiran_shader_reloader_count` | 4.3 | `src/reload.cyr:291` |
-| `src/reload.rs` | `apply_scene_diff` | `kiran_scene_update` | 4.3 | `src/scene_update.cyr:434` |
+| `src/reload.rs` | `SceneReloader` | `KiranSceneReloader` | 4.3 | `src/reload.cyr:19` |
+| `src/reload.rs` | `SceneReloader::default` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:35` |
+| `src/reload.rs` | `SceneReloader::new` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:35` |
+| `src/reload.rs` | `SceneReloader::load_and_watch` | `kiran_scene_reloader_load` | 4.3 | `src/reload.cyr:119` |
+| `src/reload.rs` | `SceneReloader::poll_and_reload` | `kiran_scene_reloader_poll` | 4.3 | `src/reload.cyr:162` |
+| `src/reload.rs` | `SceneReloader::watcher` | `kiran_scene_reloader_watcher` | 4.3 | `src/reload.cyr:27` |
+| `src/reload.rs` | `SceneReloader::is_watching` | `kiran_scene_reloader_has` | 4.3 | `src/reload.cyr:82` |
+| `src/reload.rs` | `ShaderChanged` | `KiranShaderChanged` | 4.3 | `src/reload.cyr:190` |
+| `src/reload.rs` | `ShaderReloader` | `KiranShaderReloader` | 4.3 | `src/reload.cyr:204` |
+| `src/reload.rs` | `ShaderReloader::default` | `kiran_shader_reloader_init` | 4.3 | `src/reload.cyr:212` |
+| `src/reload.rs` | `ShaderReloader::new` | `kiran_shader_reloader_init` | 4.3 | `src/reload.cyr:212` |
+| `src/reload.rs` | `ShaderReloader::watch` | `kiran_shader_reloader_watch` | 4.3 | `src/reload.cyr:228` |
+| `src/reload.rs` | `ShaderReloader::watch_directory` | `kiran_shader_reloader_watch_folder` | 4.3 | `src/reload.cyr:236` |
+| `src/reload.rs` | `ShaderReloader::poll_changes` | `kiran_shader_reloader_poll` | 4.3 | `src/reload.cyr:269` |
+| `src/reload.rs` | `ShaderReloader::poll_and_notify` | `kiran_shader_reloader_notify` | 4.3 | `src/reload.cyr:275` |
+| `src/reload.rs` | `ShaderReloader::watch_count` | `kiran_shader_reloader_count` | 4.3 | `src/reload.cyr:304` |
+| `src/reload.rs` | `apply_scene_diff` | `kiran_scene_update` | 4.3 | `src/scene_update.cyr:667` |
 | `src/render.rs` | `RenderConfig` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::json` | `KiranRenderConfig` | 5.2 | `src/render.cyr:12` |
 | `src/render.rs` | `RenderConfig::default` | `kiran_render_config_init` | 5.2 | `src/render.cyr:17` |
@@ -1545,7 +1545,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/render.rs` | `NullRenderer::default` | `kiran_null_renderer_init` | 5.2 | `src/render.cyr:118` |
 | `src/render.rs` | `NullRenderer::new` | `kiran_null_renderer_init` | 5.2 | `src/render.cyr:118` |
 | `src/render.rs` | `NullRenderer::last_frame_command_count` | `kiran_null_renderer_draw` | 5.2 | `src/render.cyr:128` |
-| `src/scene.rs` | `SceneDefinition` | `KiranSceneDef` | 4.2 | `src/scene.cyr:86` |
+| `src/scene.rs` | `SceneDefinition` | `KiranSceneDef` | 4.2 | `src/scene.cyr:88` |
 | `src/scene.rs` | `SceneDefinition::json` | | 4.2 | not carried |
 | `src/scene.rs` | `EntityDef` | `KiranEntityDef` | 4.2 | `src/scene.cyr:72` |
 | `src/scene.rs` | `EntityDef::json` | | 4.2 | not carried |
@@ -1574,17 +1574,17 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `Children` | `KiranChildren` | 4.1 | `src/hierarchy.cyr:16` |
 | `src/scene.rs` | `Material` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
 | `src/scene.rs` | `Material::json` | `KiranMaterial` | 4.2 | `src/scene.cyr:30` |
-| `src/scene.rs` | `Material::default` | `kiran_material_default` | 4.2 | `src/scene.cyr:115` |
+| `src/scene.rs` | `Material::default` | `kiran_material_default` | 4.2 | `src/scene.cyr:122` |
 | `src/scene.rs` | `Material::to_material_uniforms` | `kiran_material_uniforms` | 8.1 | `src/soorat.cyr:186` |
 | `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:128` |
 | `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:164` |
 | `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:152` |
-| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:552` |
-| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:578` |
-| `src/scene.rs` | `validate_scene` | `kiran_scene_check` | 4.2 | `src/scene_check.cyr:223` |
-| `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:214` |
-| `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:581` |
-| `src/scene.rs` | `spawn_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:581` |
+| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:606` |
+| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:632` |
+| `src/scene.rs` | `validate_scene` | `kiran_scene_check` | 4.2 | `src/scene_check.cyr:238` |
+| `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:215` |
+| `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:585` |
+| `src/scene.rs` | `spawn_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:585` |
 | `src/script.rs` | `Script` | `KiranScript` | 9.2 | `src/script.cyr:30` |
 | `src/script.rs` | `Script::json` | `kiran_script_to_json` | 9.2 | `src/script.cyr:498` |
 | `src/script.rs` | `Script::new` | `kiran_script_init` | 9.2 | `src/script.cyr:47` |
@@ -1674,16 +1674,16 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/world.rs` | `World::get_component_mut` | `kiran_get` | 2.1 | `src/world.cyr:289` |
 | `src/world.rs` | `World::remove_component` | `kiran_remove` | 2.1 | `src/world.cyr:315` |
 | `src/world.rs` | `World::insert_resource` | `kiran_set_resource` | 2.2 | `src/world.cyr:336` |
-| `src/world.rs` | `World::get_resource` | `kiran_resource` | 2.2 | `src/world.cyr:351` |
-| `src/world.rs` | `World::get_resource_mut` | `kiran_resource_mut` | 2.2 | `src/world.cyr:359` |
-| `src/world.rs` | `World::is_resource_changed` | `kiran_is_resource_changed` | 2.2 | `src/world.cyr:367` |
-| `src/world.rs` | `World::clear_resource_changed` | `kiran_resource_seen` | 2.2 | `src/world.cyr:376` |
+| `src/world.rs` | `World::get_resource` | `kiran_resource` | 2.2 | `src/world.cyr:371` |
+| `src/world.rs` | `World::get_resource_mut` | `kiran_resource_mut` | 2.2 | `src/world.cyr:379` |
+| `src/world.rs` | `World::is_resource_changed` | `kiran_is_resource_changed` | 2.2 | `src/world.cyr:387` |
+| `src/world.rs` | `World::clear_resource_changed` | `kiran_resource_seen` | 2.2 | `src/world.cyr:396` |
 | `src/world.rs` | `World::increment_tick` | `kiran_world_step` | 2.1 | `src/world.cyr:241` |
 | `src/world.rs` | `World::tick` | `kiran_world_tick` | 2.1 | `src/world.cyr:248` |
 | `src/world.rs` | `World::entity_count` | `kiran_entity_count` | 2.1 | `src/world.cyr:236` |
-| `src/world.rs` | `World::query` | `kiran_query` | 2.1 | `src/world.cyr:414` |
-| `src/world.rs` | `World::query2` | `kiran_query_with` | 2.1 | `src/world.cyr:426` |
-| `src/world.rs` | `World::query3` | `kiran_query_with` | 2.1 | `src/world.cyr:426` |
+| `src/world.rs` | `World::query` | `kiran_query` | 2.1 | `src/world.cyr:434` |
+| `src/world.rs` | `World::query2` | `kiran_query_with` | 2.1 | `src/world.cyr:446` |
+| `src/world.rs` | `World::query3` | `kiran_query_with` | 2.1 | `src/world.cyr:446` |
 | `src/world.rs` | `Commands` | `KiranCommands` | 2.2 | `src/commands.cyr:103` |
 | `src/world.rs` | `Commands::default` | `kiran_commands_init` | 2.2 | `src/commands.cyr:129` |
 | `src/world.rs` | `Commands::new` | `kiran_commands_init` | 2.2 | `src/commands.cyr:129` |

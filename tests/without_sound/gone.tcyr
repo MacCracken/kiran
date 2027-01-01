@@ -1,0 +1,248 @@
+# gone.tcyr — a world with everything that is heard and spoken, from which one resource after the other is taken: the
+# rest goes on, whoever needs it says so, and it can begin anew.
+
+include "tests/levels.cyr"
+
+const LEVEL = "[[entities]]\nname = \"Hall\"\nroom = { size = [8, 4, 6], of = \"concrete\" }\n"
+    + "[[entities]]\nname = \"Wall\"\nposition = [2, 0, 0]\nwall = { size = [0.2, 3, 3], of = \"glass\" }\n"
+    + "[[entities]]\nname = \"Door\"\nposition = [3, 0, 0]\ndoor = { size = [1, 2], open = 0.5 }\n"
+    + "[[entities]]\nname = \"Guard\"\nposition = [1, 0, 0]\nvoice = { profile = \"guard\" }\n"
+    + "character = { about = \"A guard.\", aloud = true }\nscript = { source = \"none.lua\" }\n"
+    + "[[entities]]\nname = \"Fire\"\nposition = [0, 0, 2]\nweather = { kind = \"fire\" }\n"
+    + "[[entities]]\nname = \"Pump\"\nposition = [0, 0, 3]\nmachine = { kind = \"motor\", rpm = 900 }\n"
+    + "[[entities]]\nname = \"Bell\"\nsound = { source = \"bell.wav\", looping = true }\n"
+    + "[[entities]]\nname = \"Sky\"\nclimate = { condition = \"storm\", temperature = 8, wind = [6, 0, 2] }\n";
+const WORDS = "room wall door voice character script weather machine sound climate ";
+const RATE = 48000;
+const FRAMES = 1024;
+
+var out: *f32 = 0;                                         # room for one block
+
+# ── all that runs ────────────────────
+
+# What comes of something: 0, or the error.
+fn code(t, v): i64 {
+    if (t == Ok) { return 0; }
+    return v;
+}
+const RUNS = 9;
+# What run k is called.
+fn run_name(k): cstring {
+    match k {
+        0 => { return "time"; }
+        1 => { return "weather"; }
+        2 => { return "speech"; }
+        3 => { return "calls"; }
+        4 => { return "scripts"; }
+        5 => { return "answers"; }
+        6 => { return "rooms"; }
+        7 => { return "asking"; }
+        _ => { }
+    }
+    return "sound";
+}
+# Does it once.
+fn does(k): i64 {
+    var t = Ok;
+    var v = 0;
+    match k {
+        0 => { t, v = kiran_world_time_pass(world, f64_from(60), err); }
+        1 => { t, v = kiran_weather_run(world, f64_from(60), err); }
+        2 => { t, v = kiran_process_speech_requests(world, err); }
+        3 => { t, v = kiran_process_vocalize_requests(world, err); }
+        4 => { t, v = kiran_scripts_run(world, err); }
+        5 => { t, v = kiran_answers_run(world, err); }
+        6 => { t, v = kiran_acoustics_rebuild(world, err); }
+        7 => { t, v = kiran_speak(world, vec_get(roots, 3), str_from("Halt!"), err); }
+        8 => { t, v = kiran_audio_render(world, out, FRAMES, err); }
+        _ => { }
+    }
+    return code(t, v);
+}
+
+# ── all that can go ────────────────────
+
+const KINDS = 11;
+# Takes the resource of this type away. Returns whether it was there.
+fn take<T: KiranComponent>(w: *KiranWorld): i64 { return kiran_remove_resource<T>(w, _kiran_as<T>(0)); }
+# Takes resource k away. Returns whether it was there.
+fn gone(k): i64 {
+    match k {
+        0 => { return take<KiranAudio>(world); }
+        1 => { return take<KiranVoices>(world); }
+        2 => { return take<KiranAcoustics>(world); }
+        3 => { return take<KiranScriptEngine>(world); }
+        4 => { return take<KiranAsker>(world); }
+        5 => { return take<KiranClimates>(world); }
+        6 => { return take<KiranSoundHooks>(world); }
+        7 => { return take<KiranMixBusVolumes>(world); }
+        8 => { return take<KiranWorldTime>(world); }
+        9 => { return take<KiranEvents>(world); }
+        10 => { return take<KiranSceneHandlers>(world); }
+        _ => { }
+    }
+    return 0;
+}
+# Its name.
+fn kind_name(k): cstring {
+    match k {
+        0 => { return "Audio"; }
+        1 => { return "Voices"; }
+        2 => { return "Acoustics"; }
+        3 => { return "ScriptEngine"; }
+        4 => { return "Asker"; }
+        5 => { return "Climates"; }
+        6 => { return "SoundHooks"; }
+        7 => { return "MixBusVolumes"; }
+        8 => { return "WorldTime"; }
+        9 => { return "Events"; }
+        _ => { }
+    }
+    return "SceneHandlers";
+}
+# Starts all of them.
+fn starts(w: *KiranWorld): i64 {
+    var bad = 0;
+    var t, v = kiran_weather_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_audio_start(w, RATE, err);
+    bad = bad | code(t, v);
+    t, v = kiran_audio_make_sounds(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_acoustics_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_voices_start(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_audio_hear_weather(w, err);
+    bad = bad | code(t, v);
+    t, v = kiran_scripts_start(w, _kiran_as<KiranScriptConfig>(0), err);
+    bad = bad | code(t, v);
+    t, v = kiran_ask_start(w, _kiran_as<KiranDaimonConfig>(0), err);
+    bad = bad | code(t, v);
+    var hooks: KiranSoundHooks;
+    memset(&hooks, 0, sizeof(KiranSoundHooks));
+    t, v = kiran_set_resource(w, &hooks, err);
+    bad = bad | code(t, v);
+    var buses: KiranMixBusVolumes;
+    kiran_bus_init(&buses);
+    t, v = kiran_set_resource(w, &buses, err);
+    bad = bad | code(t, v);
+    kiran_answers_aloud(w);
+    if (bad != 0) { println(kiran_error_text(err)); }
+    return bad == 0;
+}
+
+# Lets everything run so many times. Returns which runs have failed, a bit for each, and that they said what is missing.
+fn lasts(times): i64 {
+    var bad = 0;
+    for (var i = 0; i < times; i += 1) {
+        for (var r = 0; r < RUNS; r += 1) {
+            var c = does(r);
+            if (c == 0) { continue; }
+            bad = bad | (1 << r);
+            if (c == KIRAN_ERR_RESOURCE_NOT_FOUND) { continue; }
+            println(run_name(r));
+            println(kiran_error_text(err));
+            return -1;
+        }
+    }
+    return bad;
+}
+# Spawns the level once more, saves all of it, and brings the first one in line with itself. Returns whether that went
+# well, and nothing of what the level says was lost.
+fn levels_go(): i64 {
+    var s: *KiranSceneDef = load(LEVEL);
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    var bad = code(t, v);
+    var more = v;
+    t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    bad = bad | code(t, v);
+    kiran_scene_free(s);
+    if (bad != 0) { println(kiran_error_text(err)); }
+    # The first one has been running, and the other one hasn't.
+    t, v = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    bad = bad | code(t, v);
+    t, v = kiran_scene_save(world, more, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return 0;
+    }
+    var words = WORDS;
+    var from = 0;
+    for (var i = 0; i < strlen(words); i += 1) {
+        if (load8(words + i) != 32) { continue; }
+        var word = Str { words + from, i - from };
+        if (str_contains(v, &word) == 0) {
+            str_println(&word);
+            bad = 1;
+        }
+        from = i + 1;
+    }
+    return bad == 0;
+}
+
+# Takes each away, goes on for a while, and begins it anew.
+fn test_each() {
+    test_group("one after the other");
+    for (var k = 0; k < KINDS; k += 1) {
+        var right = spawns(LEVEL) == 1 && lasts(1) == 0;
+        var hope = 0;
+        if (k == 0) { hope = 1 << 8; }                     # no sound without the KiranAudio,
+        if (k == 5) { hope = 1 << 1; }                     # and no weather without the KiranClimates
+        right = right && gone(k) == 1 && lasts(20) == hope;
+        # Two of them are made again by whoever needs them next.
+        right = right && gone(k) == (streq(kind_name(k), "WorldTime") | streq(kind_name(k), "Acoustics"));
+        right = right && levels_go() == 1 && lasts(1) == hope;
+        assert(right == 1, kind_name(k));
+        assert(starts(world) == 1 && lasts(20) == 0 && levels_go() == 1, "and it begins anew");
+    }
+}
+# What is moved out belongs to whoever has it, and can be given back.
+fn test_moved() {
+    test_group("moved out");
+    spawns(LEVEL);
+    var held: KiranVoices;
+    var away = kiran_remove_resource<KiranVoices>(world, &held) == 1;
+    assert(away == 1 && kiran_resource<KiranVoices>(world) == 0, "it is away");
+    var t, v = kiran_set_resource(world, &held, err);
+    assert(t == Ok && lasts(20) == 0, "and back");
+}
+# All of them, in both directions.
+fn test_all() {
+    test_group("all of them");
+    for (var way = 0; way < 2; way += 1) {
+        spawns(LEVEL);
+        lasts(1);
+        var right = 1;
+        for (var i = 0; i < KINDS; i += 1) {
+            var k = i;
+            if (way == 1) { k = KINDS - 1 - i; }
+            right = right && gone(k) == 1 && lasts(2) >= 0;
+        }
+        assert(right == 1, "each can be the last");
+        assert(starts(world) == 1 && spawns(LEVEL) == 1 && lasts(20) == 0, "and all begin anew");
+    }
+}
+
+# Calls all of them.
+fn main(): i64 {
+    levels_begin();
+    fl_poison_enable();
+    out = _kiran_floats_of(alloc(8 * FRAMES));
+    # Some libraries keep a table once they have been used.
+    spawns(LEVEL);
+    lasts(2);
+    spawns("");
+    var before = fl_live_count();
+    test_each();
+    test_moved();
+    test_all();
+    spawns("");
+    assert_eq(fl_live_count(), before, "nothing is left");
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

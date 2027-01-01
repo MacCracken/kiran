@@ -49,6 +49,19 @@ fn update() {
     t, v = kiran_scene_update(world, other, roots, fl_allocator(), 0);
     return v;
 }
+var group: i64[1];
+var done: i64[1];
+# The file of the 100 changes: another light for all of them, and back.
+fn changed() {
+    var t, v = _kiran_scene_reload(world, same, other, &group, &done, 0);
+    t, v = _kiran_scene_reload(world, other, same, &group, &done, 0);
+    return v;
+}
+# It is saved again as it was.
+fn unchanged() {
+    var t, v = _kiran_scene_reload(world, other, other, &group, &done, 0);
+    return v;
+}
 # Ten in a grid, in the rows from `row` on.
 fn grid(row, z): i64 {
     var sb = str_builder_new();
@@ -123,6 +136,9 @@ fn main() {
     println(" files");
     measure("scene/save_100_entities", &save, 20);
     measure("scene/update_100_entities, twice", &update, 20);
+    group[0] = kiran_get<KiranSceneOrigin>(world, vec_get(roots, 0)).group;
+    measure("reload/file_100_lights, twice", &changed, 20);
+    measure("reload/file_100_unchanged", &unchanged, 20);
     measure("reload/diff_update_10", &diff, 100);
     measure("reload/poll_files", &poll, 100);
     measure("turn/set", &set, 1000);

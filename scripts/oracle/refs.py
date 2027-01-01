@@ -576,6 +576,12 @@ def _(length, start, *a):
     return [int(over), now]
 
 
+@ref("anim.around", "where a clip of a length is that begins again and again, from within it, with a time and a speed for each tick", "ff2f*", "f")
+def _(length, start, *a):
+    now = start + sum(max(dt, Q(0)) * speed for dt, speed in zip(a[::2], a[1::2]))
+    return [now - length * (now / length).__floor__()]
+
+
 # ── audio.rs, acoustics.rs ───────────────────────────────────────────────────────────────────────────────────────────
 
 @ref("sound.step_fade", "SoundSource::step_fade: the volume, the fade, and the tick on which it stops", "2fi2f*", "ffi")
@@ -1352,7 +1358,7 @@ def _(up, clouds):
     return [n + (c + (g - c) * clouds - n) * day for n, c, g in zip(night, clear, grey)] + [D("0.03") + D("0.32") * day]
 
 
-@ref("weather.temperature", "the port: how warm it is where so many K were said for a day as the mean of day and night, by the latitude, that day, the seconds since, and the clouds", "5d", "d")
+@ref("weather.temperature", "the port: how warm it is where so many K were said for a day as the mean of day and night, by the latitude, that day, the seconds since, and the clouds; nothing is colder than 0 K", "5d", "d")
 def _(said, latitude, day, seconds, clouds):
     then, now = day - 1, day - 1 + seconds / 86400
     clouds = limited(clouds, Q(0), Q(1))
@@ -1365,7 +1371,7 @@ def _(said, latitude, day, seconds, clouds):
     over = lambda x: x if less(0, x) else Q(0)
     gives = 1361 * D("0.75") * D("0.77") * dimmed(clouds) * (over(noon) - over(midnight))
     span = gives * (1 - clouds / 2) * 21600 / (1000 * D("1.225") * 1005)
-    return [said + year + span / 2 * turned(now - Q(15, 24))[1]]
+    return [over(said + year + span / 2 * turned(now - Q(15, 24))[1])]
 
 
 @ref("weather.change", "the port: what a number of the weather is, on the way from one to another in so many hours, after these seconds; and all of it together in that time, times hours", "3dd*", "2d")

@@ -152,7 +152,13 @@ More of it is in [graphics](graphics.md).
 
 - **A file that can't be read** is refused with its line: `line 5: turn has to be a list of 4 numbers`.
 - **A mistake in what it says** stops nobody: a prefab that there isn't, or an unknown material, is told in the log, and by `kiran check`, with the way to the entity: `entity 'table/lamp': there is no such prefab: lmap`.
+- **A word that kiran doesn't know** is passed over, and told in the same way, with the nearest one that there is: `entity 'lamp': there is no such word: positoin (position?)`.
+- **The files that a level names** only `kiran check` looks for: models, pictures, sounds, films and scripts, seen from the folder that it is called in. It says when one isn't there, and by its first bytes when it is something else: `entity 'guard': this is no model: notes.glb`. Whether the rest of a file is right shows when a game loads it.
 - **A file has 10 MB at most**, and in TOML entities can hang on each other 62 levels deep. In CYML there is no such limit.
+
+## Words of your own
+
+A word that begins with an underscore belongs to a game or an editor, and can have any value: `_score = 5`, `_editor = { color = "red", open = true }`. An entity, a prefab and the level itself can have some, in front of their tables. kiran doesn't look at them, and writes them again when it saves the level. `kiran_scene_own(world, entity)` has those of an entity, as lines of TOML.
 
 ## From code
 
@@ -164,4 +170,17 @@ kiran_scene_free(level);
 kiran_scene_save(world, roots, str_from("Yard"), KIRAN_SCENE_TOML, a, &err)?;  # as a text, with all that has changed
 ```
 
-`kiran_scene_update` brings a file that has changed into a world that has the older one: who is still in it stays who they are. `KiranSceneReloader` does that whenever the file changes, while the game runs.
+## While the game runs
+
+```cyrius
+var levels: KiranSceneReloader;
+if (kiran_scene_reloader_init(&levels) == 0) { return 1; }
+var roots = kiran_scene_reloader_load(&levels, world, "levels/yard.toml", a, &err)?;
+...
+var t, many = kiran_scene_reloader_poll(&levels, world, &err);                  # now and then: has a file changed?
+if (t == Err) { println(kiran_error_text(&err)); }                              # levels/yard.toml: line 3: ...
+```
+
+Save the file, and **what it says differently than before changes in the world, and nothing else** ([ADR 029](../adr/029-a-level-that-changes-while-it-runs.md)): the lamp gets its new colour, and the guard stays at the door that he has gone to. Who is new in it comes. Who isn't in it any more goes, with all that hangs on them, also what the game has hung there. Who was taken out of the world by the game, like a coin that somebody has found, stays out of it until their own entry changes.
+
+A level begins anew with another `kiran_scene_reloader_load`. A game that has two versions of a level itself brings one into the place of the other with `kiran_scene_update`: everybody stays who they are, and is where the new one says.

@@ -1,0 +1,172 @@
+# keys.cyr — the words in a level that kiran doesn't know. Loading passes over them, as in 1.1.0, but they are written
+# down with the nearest word that there is, for kiran_scene_check and for the log: `positoin (position?)`.
+#
+# A word that begins with an underscore is somebody's own, a game's or an editor's: `_score = 5`. kiran leaves it alone,
+# and writes it again when it saves the level. An entity, a prefab and the level itself can have such words.
+
+# So many are written down for a level. A file of 10 MB can have a million.
+const _KIRAN_UNKNOWN_MOST = 100;
+# A word with more bytes than this has no nearest one.
+const _KIRAN_UNKNOWN_LONG = 24;
+
+# The words of the tables that are none of words.cyr, in the way that _kiran_word_keys has them.
+const _KIRAN_KEYS_THING = "position turn size light_intensity tags material ";
+const _KIRAN_KEYS_MATERIAL = "color texture metallic roughness";
+const _KIRAN_KEYS_SOUND = "source volume spatial looping";
+const _KIRAN_KEYS_PHYSICS = "body_type mass collider";
+const _KIRAN_KEYS_COLLIDER = "shape radius half_height half_extents point_a point_b";
+
+# What was written down of an entity, a prefab or a level: `unknown` is a vec of Strs, or 0, and `own` the lines of
+# somebody's own, or 0.
+struct KiranKeys { unknown; own: Str; }
+
+# The word that begins at p, up to where its marks begin: how many bytes it has.
+#must_use
+fn _kiran_key_length(p): i64 {
+    var n = 0;
+    while (load8(p + n) >= 95) { n = n + 1; }              # letters, and _
+    return n;
+}
+# The word behind the one at p, or 0.
+#must_use
+fn _kiran_key_next(p): i64 {
+    while (load8(p) > 32) { p = p + 1; }
+    while (load8(p) == 32) { p = p + 1; }
+    if (load8(p) == 0) { return 0; }
+    return p;
+}
+# Whether one of the words of `list` is this one.
+#must_use
+fn _kiran_keys_have(list: cstring, key: Str): i64 {
+    var n = str_len(key);
+    for (var p = list; p != 0 && load8(p) != 0; p = _kiran_key_next(p)) {
+        if (_kiran_key_length(p) == n && memeq(p, str_data(key), n) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# How many letters have to be changed, left out, put in or swapped with the next one to make one word of the other
+# (Damerau and Levenshtein, without anything between two that are swapped). Both have _KIRAN_UNKNOWN_LONG bytes at most.
+#must_use
+fn _kiran_key_apart(a, n, b, m): i64 {
+    var rows: i64[75];                                     # three, each of _KIRAN_UNKNOWN_LONG + 1
+    var wide = _KIRAN_UNKNOWN_LONG + 1;
+    for (var k = 0; k <= m; k += 1) { rows[k] = k; }
+    for (var i = 1; i <= n; i += 1) {
+        var now = (i % 3) * wide;
+        var before = ((i + 2) % 3) * wide;
+        var two = ((i + 1) % 3) * wide;
+        rows[now] = i;
+        for (var k = 1; k <= m; k += 1) {
+            var x = load8(a + i - 1);
+            var y = load8(b + k - 1);
+            var best = rows[before + k - 1] + (x != y);
+            if (rows[before + k] + 1 < best) { best = rows[before + k] + 1; }
+            if (rows[now + k - 1] + 1 < best) { best = rows[now + k - 1] + 1; }
+            if (i > 1 && k > 1 && x == load8(b + k - 2) && y == load8(a + i - 2) && rows[two + k - 2] + 1 < best) {
+                best = rows[two + k - 2] + 1;
+            }
+            rows[now + k] = best;
+        }
+    }
+    return rows[(n % 3) * wide + m];
+}
+
+# The nearest word so far, when one is looked for: where it begins, how long it is, and how far away.
+struct KiranNearest { at; len; apart; }
+
+# Looks whether a word of `list` is nearer.
+fn _kiran_keys_near(list: cstring, key: Str, best: *KiranNearest): i64 {
+    for (var p = list; p != 0 && load8(p) != 0; p = _kiran_key_next(p)) {
+        var n = _kiran_key_length(p);
+        if (n > _KIRAN_UNKNOWN_LONG || n - str_len(key) >= best.apart || str_len(key) - n >= best.apart) { continue; }
+        var far = _kiran_key_apart(str_data(key), str_len(key), p, n);
+        if (far >= best.apart) { continue; }
+        best.at = p;
+        best.len = n;
+        best.apart = far;
+    }
+    return 0;
+}
+
+# Whether this is a word of words.cyr that an entity can have, or for entity = 0 a prefab.
+#must_use
+fn _kiran_keys_word(key: Str, entity): i64 {
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (entity == 0 && _KIRAN_SCENE_WORD + k < KIRAN_SCENE_MODEL) { continue; }
+        if (str_eq_cstr(key, _kiran_word_name(_KIRAN_SCENE_WORD + k)) == 1) { return 1; }
+    }
+    return 0;
+}
+
+# What the words of a table are: two lists, and for `words` 1 those of an entity as well, and for 2 those of a prefab.
+# `own` says whether it can have somebody's own.
+struct KiranKeysKnown { list: cstring; more: cstring; words; own; }
+
+# Writes an unknown word down: with the way to it, `material.colour`, and the nearest one that there is.
+fn _kiran_keys_note(c: *KiranTable, to: *KiranKeys, known: *KiranKeysKnown, key: Str): i64 {
+    c.unknown = c.unknown + 1;
+    if (c.unknown > _KIRAN_UNKNOWN_MOST) { return 1; }
+    var best: KiranNearest;
+    memset(&best, 0, sizeof(KiranNearest));
+    # A third of the word can be wrong, and no more than two letters.
+    best.apart = 1 + str_len(key) / 3;
+    if (best.apart > 3) { best.apart = 3; }
+    if (str_len(key) <= _KIRAN_UNKNOWN_LONG) {
+        _kiran_keys_near(known.list, key, &best);
+        _kiran_keys_near(known.more, key, &best);
+        for (var k = 0; known.words != 0 && k < _KIRAN_SCENE_WORDS; k += 1) {
+            if (known.words == 2 && _KIRAN_SCENE_WORD + k < KIRAN_SCENE_MODEL) { continue; }
+            _kiran_keys_near(_kiran_word_name(_KIRAN_SCENE_WORD + k), key, &best);
+        }
+    }
+    var w = KiranWriter { c.al, str_builder_new_a(c.al), 0 };
+    w.bad = w.sb == 0;
+    if (strlen(c.section) > 0) {
+        _kiran_put(&w, c.section);
+        _kiran_put(&w, ".");
+    }
+    _kiran_put_name(&w, key);
+    if (best.at != 0) {
+        var near = Str { best.at, best.len };
+        _kiran_put(&w, " (");
+        _kiran_put_str(&w, &near);
+        _kiran_put(&w, "?)");
+    }
+    var said = 0;
+    if (w.bad == 0) { said = str_builder_build_a(c.al, w.sb); }
+    if (said != 0 && to.unknown == 0) { to.unknown = vec_new_a(c.al); }
+    if (said == 0 || to.unknown == 0 || vec_push_a(c.al, to.unknown, said) < 0) { return _kiran_table_fail_memory(c); }
+    return 1;
+}
+
+# Looks at all words of the table that `c` is in, and writes down for `to` what isn't known. Returns 1, or -1 without
+# memory.
+fn _kiran_keys_look(c: *KiranTable, to: *KiranKeys, known: *KiranKeysKnown): i64 {
+    var w = KiranWriter { c.al, 0, 0 };
+    for (var i = 0; i < bayan_json_v_obj_len(c.table); i += 1) {
+        var key: Str = bayan_json_v_obj_key(c.table, i);
+        if (_kiran_keys_have(known.list, key) == 1 || _kiran_keys_have(known.more, key) == 1) { continue; }
+        if (known.words != 0 && _kiran_keys_word(key, known.words == 1) == 1) { continue; }
+        if (known.own == 1 && str_len(key) > 0 && load8(str_data(key)) == 95) {
+            if (w.sb == 0) { w.sb = str_builder_new_a(c.al); }
+            w.bad = w.bad | (w.sb == 0);
+            _kiran_put_name(&w, key);
+            _kiran_put(&w, " = ");
+            _kiran_put_value(&w, bayan_json_v_obj_val(c.table, i));
+            _kiran_put(&w, "\n");
+            if (w.bad == 1) { return _kiran_table_fail_memory(c); }
+            continue;
+        }
+        if (_kiran_keys_note(c, to, known, key) < 0) { return -1; }
+    }
+    if (w.sb == 0) { return 1; }
+    to.own = str_builder_build_a(c.al, w.sb);
+    if (to.own == 0) { return _kiran_table_fail_memory(c); }
+    return 1;
+}
+# The same for a table with these words, and nobody's own.
+fn _kiran_keys_table(c: *KiranTable, to: *KiranKeys, list: cstring): i64 {
+    var known = KiranKeysKnown { list, "", 0, 0 };
+    return _kiran_keys_look(c, to, &known);
+}

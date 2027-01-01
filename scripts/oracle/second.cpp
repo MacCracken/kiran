@@ -640,6 +640,16 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         out(ended ? Q(0) : Q(sum * a[2].q));
         out(ended ? Q(0) : Q(sum / a[0].q));
     }},
+    {"anim.around", [](const Args &a, Out &out) {
+        // Whole rounds are taken off by halves: first as many as the largest power of two that fits, then the next one.
+        Q length = a[0].q, x = a[1].q;
+        for (size_t k = 2; k < a.size(); k += 2) x += most(a[k].q, Q(0)) * a[k + 1].q;
+        Q many = length;
+        while (many <= x || many <= -x) many *= 2;
+        if (x < 0) x += many;
+        for (; many >= length; many /= 2) if (x >= many) x -= many;
+        out(x);
+    }},
     {"anim.once", [](const Args &a, Out &out) {
         // A tick takes x to x + by, held between 0 and the length. Two of those are one of the same kind, x + by held between
         // two other limits, so all ticks are put together first, and the beginning goes into the result.
@@ -1120,7 +1130,8 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
         if (noon < R(0)) noon = R(0);
         if (midnight < R(0)) midnight = R(0);
         R span = R(Q(dec("785977500", "1000000") * 21600 / 1231125 * (1 - n / 2))) * cloudy(n) * (noon - midnight);
-        out(a[0].r + clean(more) - span / R(2) * Cos(R(Q(2 * now - Q(1, 4))) * Pi()));
+        R warm = a[0].r + clean(more) - span / R(2) * Cos(R(Q(2 * now - Q(1, 4))) * Pi());
+        out(warm < R(0) ? R(0) : warm);                                           // nothing is colder
     }},
     {"weather.change", [](const Args &a, Out &out) {
         // Piece by piece, each as wide as the time and as high as in its middle.

@@ -44,6 +44,7 @@ def whole_range():
         "profiler.average_fps": [random.getrandbits(random.randrange(1, 59)) + 1 for _ in range(9)], "profiler.system_average": [random.getrandbits(random.randrange(1, 63)) for _ in range(9)],
         "profiler.overlay": [random.getrandbits(random.randrange(1, 59)) + 1 for _ in range(9)], "profiler.slow": [F64.nearest(Q(2) ** random.randrange(-60, 60) * Q(random.randrange(1, 9), 7))] + [random.getrandbits(random.randrange(1, 63)) for _ in range(9)],
         "anim.tick": [b & ~F32.sign for b in some(1)] + some(8), "anim.once": (lambda n: [n, n] + some(12))(some(1)[0] & ~F32.sign),
+        "anim.around": near(Q(1, 9), 9) + near(-10**6, 10**6) + near(0, 2, 12),
         "follow.follow": [F32.text("5")] + some(9) + [F32.text("0.1"), 3],
         "simd.sum": some(12), "simd.dot": some(12), "simd.each": some(9), "scene.saved": some(1),
         "turn.set": wild(3, F64, size) + wild(1, F64, 80), "turn.saved": wild(3, F64, size) + wild(1, F64, 40),

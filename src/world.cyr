@@ -319,8 +319,8 @@ fn kiran_remove<T: KiranComponent>(w: *KiranWorld, entity, out: *T): i64 {
 }
 
 # ── resources ────────────────────
-# What there is once in a world, by its type: how hard gravity pulls, the score. A resource is replaced and never
-# removed, and its address stays the same.
+# What there is once in a world, by its type: how hard gravity pulls, the score. Its address stays the same as long as
+# it is there, also when another value takes its place.
 
 # See kiran_set_resource.
 fn _kiran_resource_set(w: *KiranWorld, name: cstring, size, drop, value, err: *KiranError): Result {
@@ -336,6 +336,26 @@ fn _kiran_resource_set(w: *KiranWorld, name: cstring, size, drop, value, err: *K
 # rust src/world.rs: World::insert_resource
 fn kiran_set_resource<T: KiranComponent>(w: *KiranWorld, value: *T, err: *KiranError): Result {
     return _kiran_resource_set(w, value.component_name(), sizeof(T), value.component_drop(), value, err);
+}
+
+# See kiran_remove_resource.
+fn _kiran_resource_remove(w: *KiranWorld, name: cstring, size, out): i64 {
+    var s: *KiranStore = _kiran_stores_find(_kiran_world_resources(w), name, size);
+    if (s == 0 || _kiran_store_get(s, 0) == 0) { return 0; }
+    if (out == 0) { return _kiran_store_drop(s, 0); }
+    memcpy(out, _kiran_store_forget(s, 0), size);
+    return 1;
+}
+
+# Takes the world's value of this type away. With `out` it is moved there, and what it owns with it; for 0 it is given
+# back. Returns whether there was one.
+#
+# One of kiran's own ends what it stands for: without its KiranPhysics nothing falls any more, and what asks for it says
+# so. What entities have for it stays on them, and its `start` begins anew. Not to be called for a resource that is at
+# work right now, such as the KiranPhysics in a function of kiran_physics_along.
+fn kiran_remove_resource<T: KiranComponent>(w: *KiranWorld, out: *T): i64 {
+    var t: *T = _kiran_as<T>(0);
+    return _kiran_resource_remove(w, t.component_name(), sizeof(T), out);
 }
 
 # See kiran_resource and kiran_resource_mut.

@@ -800,9 +800,10 @@ fn kiran_figure_new(m: *KiranModelFile, err: *KiranError): Result {
 
 # ── a pose ────────────────────
 
-# Where the bones at `joints` are at `time` seconds of a clip, in the place of where they are at rest. A clip that
-# isn't to begin again stays at its end. One that there isn't leaves them at rest.
-fn _kiran_figure_sample(f: *KiranFigure, joints, clip, time: f32, once): i64 {
+# Where the bones at `joints` are at `time` seconds of a clip, in the place of where they are at rest, with what is
+# behind that time at `exact`. A clip that isn't to begin again stays at its end. One that there isn't leaves them at
+# rest.
+fn _kiran_figure_sample(f: *KiranFigure, joints, clip, time: f32, exact: *KiranSumProducts, once): i64 {
     var m: *KiranModelFile = f.model;
     var n = load64(m.skeletons + 8);
     memcpy(joints, load64(m.skeletons), sizeof(SrJoint) * n);
@@ -816,7 +817,7 @@ fn _kiran_figure_sample(f: *KiranFigure, joints, clip, time: f32, once): i64 {
             var longer: f64 = f32_to(time) * 2.0 + 1.0;
             own.duration = f32_from(longer);
         }
-    }
+    } else { time = _kiran_anim_around(exact, time, own.duration); }
     var who: SrSkeleton;
     who.joints = joints;
     who.joint_count = n;
@@ -867,9 +868,12 @@ fn kiran_figure_pose(f: *KiranFigure, b: *KiranAnimPlayback): i64 {
         var who: SrSkeleton;
         memcpy(&who, m.skeletons + s * sizeof(SrSkeleton), sizeof(SrSkeleton));
         if (s == 0 && b != 0) {
-            _kiran_figure_sample(f, f.one, b.clip_index, b.time, b.once);
+            var exact = b;
+            exact = exact + offsetof(KiranAnimPlayback, sums);
+            _kiran_figure_sample(f, f.one, b.clip_index, b.time, exact, b.once);
             if (b.blending == 1) {
-                _kiran_figure_sample(f, f.other, b.blend_index, b.blend_time, b.blend_once);
+                exact = exact + sizeof(KiranSumProducts);
+                _kiran_figure_sample(f, f.other, b.blend_index, b.blend_time, exact, b.blend_once);
                 _kiran_figure_mix(f.one, f.other, who.joint_count, b.blend_alpha);
             }
             who.joints = f.one;
@@ -1875,10 +1879,14 @@ impl KiranComponent for KiranStage {
 }
 
 # Lets a world be shown from now on, and the entities of levels look like what the levels say of them. `Ok` with its
-# *KiranStage, or `Err` without memory.
+# *KiranStage, or `Err` without memory. When only the KiranShelf was taken away it gets a new one, with nothing on it.
 fn kiran_stage_start(w: *KiranWorld, err: *KiranError): Result {
     var old: *KiranStage = kiran_resource_mut<KiranStage>(w);
-    if (old != 0) { return Ok(old); }
+    if (old != 0) {
+        if (kiran_resource<KiranShelf>(w) != 0) { return Ok(old); }
+        # Whom it knows is of models that went with the shelf.
+        while (vec_len(old.figures) > 0) { _kiran_staged_free(vec_pop(old.figures)); }
+    }
     kiran_looks_start(w, err)?;
     if (kiran_resource<KiranShelf>(w) == 0) {
         var shelf: KiranShelf;
@@ -1889,6 +1897,7 @@ fn kiran_stage_start(w: *KiranWorld, err: *KiranError): Result {
             return Err(v);
         }
     }
+    if (old != 0) { return Ok(old); }
     var s: KiranStage;
     memset(&s, 0, sizeof(KiranStage));
     s.shadows = true;

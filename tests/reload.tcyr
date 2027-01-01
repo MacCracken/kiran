@@ -75,7 +75,7 @@ fn test_scene() {
     assert(poll() == -1 && many() == 2, "a broken file changes nothing");
     assert(said(": line 1: expected a value") == 1, "and says so");
     assert(poll() == 0 && load() == -1 && many() == 2 && kiran_scene_reloader_has(it, level) == 1,
-        "once, or when asked for");
+      "once, or when asked for");
     write(level, "name = \"L\"\n[[entities]]\nname = \"C\"\n");
     assert(poll() == 1 && many() == 1 && poll() == 0, "then it is right again");
     write(level, "name = \"Nobody\"\n");
@@ -95,22 +95,136 @@ fn test_first() {
 }
 
 # rust src/reload.rs: reload_keeps_what_the_game_attached
+# It went on without a parent there, and goes along here (C116).
 fn test_attached() {
     test_group("what the game has hung on them");
     anew();
     write(level, "name = \"L\"\n[[entities]]\nname = \"Player\"\n[[entities.children]]\nname = \"Sword\"\n"
-        + "[[entities]]\nname = \"Shield\"\n");
+      + "[[entities]]\nname = \"Shield\"\n");
     load();
     var c: *KiranChildren = kiran_get<KiranChildren>(world, vec_get(roots, 0));
     var sword = vec_get(c.list, 0);
     var t, visitor = kiran_spawn(world, err);
     kiran_set_parent(world, visitor, sword, err);
     kiran_despawn(world, vec_get(roots, 1), err);          # one root is gone already
-    assert(load() == 2 && many() == 4, "all others are new");
-    assert(kiran_is_alive(world, visitor) == 1 && kiran_has<KiranParent>(world, visitor) == 0, "that stays, on nobody");
+    assert(load() == 2 && many() == 3, "all others are new");
+    assert(kiran_is_alive(world, visitor) == 0, "that goes along");
     # Whoever led the way is gone, and the others are found all the same.
     kiran_despawn(world, vec_get(roots, 0), err);
-    assert(load() == 2 && many() == 4, "without the first one of all");
+    assert(load() == 2 && many() == 3, "without the first one of all");
+}
+
+# Who has this name, or KIRAN_ENTITY_NONE: the last one of several.
+fn called(name: cstring): i64 {
+    var found = KIRAN_ENTITY_NONE;
+    var q: KiranQuery;
+    kiran_query<KiranName>(world, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq_cstr(kiran_query_get<KiranName>(&q).text, name) == 1) { found = q.entity; }
+    }
+    return found;
+}
+# Their place.
+fn place(name: cstring): *KiranTransform { return kiran_get<KiranTransform>(world, called(name)); }
+# Whether they are here, as large as that.
+fn stands(name: cstring, x: f32, size: f32): i64 {
+    var at: *KiranTransform = place(name);
+    if (at == 0) { return 0; }
+    return at.position.x == x && at.scale.x == size;
+}
+
+const GUARD = "[[entities]]\nname = \"Guard\"\nposition = [1, 0, 0]\ntags = [\"foe\"]\n";
+const LARGE = "[[entities]]\nname = \"Guard\"\nposition = [2, 0, 0]\ntags = [\"foe\"]\nsize = [2, 2, 2]\n";
+const LAMP = "[[entities]]\nname = \"Lamp\"\nposition = [5, 0, 0]\nlight_intensity = 1\n"
+    + "material = { color = [1, 1, 1, 1] }\n";
+const COIN = "[[entities]]\nname = \"Coin\"\nposition = [7, 0, 0]\n";
+
+# Writes a level of these parts, each of which may be "".
+fn level_of(a: cstring, b: cstring, c: cstring, d: cstring): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"L\"\n");
+    str_builder_add_cstr(sb, a);
+    str_builder_add_cstr(sb, b);
+    str_builder_add_cstr(sb, c);
+    str_builder_add_cstr(sb, d);
+    return write(level, str_cstr(str_builder_build(sb)));
+}
+
+# Only what the file says differently is another.
+fn test_changes() {
+    test_group("only what has changed");
+    anew();
+    level_of(GUARD, LAMP, COIN, "");
+    load();
+    var guard = called("Guard");
+    var lamp = called("Lamp");
+    # What happens in the game.
+    place("Guard").position.x = 20.0;
+    kiran_get<KiranTags>(world, guard).list = vec_new_a(fl_allocator());
+    kiran_remove<KiranLight>(world, lamp, _kiran_as<KiranLight>(0));
+    place("Lamp").position.y = 3.0;
+    kiran_despawn(world, called("Coin"), err);
+    level_of(GUARD, "[[entities]]\nname = \"Lamp\"\nposition = [5, 0, 0]\nlight_intensity = 1\n",
+      "material = { color = [1, 0, 0, 1] }\n", COIN);
+    assert(poll() == 1 && called("Guard") == guard && called("Lamp") == lamp, "everybody stays who they are");
+    assert(stands("Guard", 20.0, 1.0) == 1 && vec_len(kiran_get<KiranTags>(world, guard).list) == 0,
+      "the guard is where he has gone, and what he is by now");
+    var m: *KiranMaterial = kiran_get<KiranMaterial>(world, lamp);
+    assert(m.color[0] == 1.0 && m.color[1] == 0.0 && m.color[2] == 0.0, "the lamp is red");
+    assert(kiran_has<KiranLight>(world, lamp) == 0 && place("Lamp").position.y == 3.0, "and switched off");
+    assert(called("Coin") == KIRAN_ENTITY_NONE && many() == 2, "what was taken doesn't come back");
+    # Each of a place, a turn and a size by itself.
+    level_of(GUARD, "size = [2, 2, 2]\n", LAMP, COIN);
+    assert(poll() == 1 && stands("Guard", 20.0, 2.0) == 1, "the guard grows where he is");
+    level_of(LARGE, LAMP, COIN, "");
+    place("Guard").scale.x = 3.0;
+    assert(poll() == 1 && stands("Guard", 2.0, 3.0) == 1, "and goes where the file puts him");
+    level_of(LARGE, "turn = [0, 1, 0, 90]\n", LAMP, COIN);
+    assert(poll() == 1 && stands("Guard", 2.0, 3.0) == 1 && place("Guard").rotation.y > 0.7, "turned by itself");
+    # The coin's own entry.
+    level_of(GUARD, LAMP, "[[entities]]\nname = \"Coin\"\nposition = [8, 0, 0]\n", "");
+    assert(poll() == 1 && stands("Coin", 8.0, 1.0) == 1 && many() == 3, "a coin that is laid elsewhere is there again");
+    level_of(GUARD, LAMP, "", "");
+    assert(poll() == 1 && many() == 2 && called("Guard") == guard, "one that is out of the file goes");
+    level_of(LAMP, GUARD, "", "");
+    assert(poll() == 1 && called("Guard") == guard && called("Lamp") == lamp && many() == 2, "the order is nothing");
+    assert(load() == 2 && called("Guard") != guard && stands("Guard", 1.0, 1.0) == 1, "and loaded anew it begins anew");
+}
+
+const HANDS = "[[entities]]\nname = \"Guard\"\n[[entities.children]]\nname = \"Hand\"\nposition = [0, 1, 0]\n";
+
+# What hangs on somebody who goes.
+fn test_hanging() {
+    test_group("what hangs on them");
+    anew();
+    level_of(HANDS, LAMP, COIN, "");
+    load();
+    var t, sword = kiran_spawn(world, err);
+    var u, gem = kiran_spawn(world, err);
+    kiran_set_parent(world, sword, called("Hand"), err);
+    kiran_set_parent(world, gem, sword, err);
+    # A lamp of the level in his hand, and a coin of it on the sword.
+    var lamp = called("Lamp");
+    var coin = called("Coin");
+    kiran_set_parent(world, lamp, called("Hand"), err);
+    kiran_set_parent(world, coin, gem, err);
+    place("Lamp").position.x = 0.5;
+    place("Coin").position.x = 0.25;
+    level_of(LAMP, COIN, "", "");
+    assert(poll() == 1 && kiran_is_alive(world, sword) == 0 && kiran_is_alive(world, gem) == 0, "goes along");
+    assert(many() == 2 && called("Lamp") == lamp && called("Coin") == coin, "but for what the level has");
+    assert(kiran_has<KiranParent>(world, lamp) == 0 && stands("Lamp", 5.0, 1.0) == 1 && stands("Coin", 7.0, 1.0) == 1,
+      "which is back in its place");
+    # Somebody the game has taken out, with those below them.
+    level_of(HANDS, LAMP, "", "");
+    assert(poll() == 1 && many() == 3, "they come");
+    t, sword = kiran_despawn_tree(world, called("Guard"), err);
+    level_of(HANDS, "[[entities.children]]\nname = \"Foot\"\n", LAMP, "");
+    assert(poll() == 1 && many() == 1, "nobody comes to hang on who is gone");
+    level_of("[[entities]]\nname = \"Guard\"\nposition = [3, 0, 0]\n[[entities.children]]\nname = \"Hand\"\n",
+      "position = [0, 1, 0]\n", LAMP, "");
+    assert(poll() == 1 && stands("Guard", 3.0, 1.0) == 1, "until their own entry changes");
+    assert(kiran_scene_reloader_poll(it, world, err) == Ok && load() == 2 && many() == 3, "or the level begins anew");
 }
 
 # rust src/reload.rs: reload_rejects_link_out_of_cwd
@@ -142,7 +256,7 @@ fn test_several() {
     assert(t == Ok && v == 0 && u == Ok && x == 0 && many() == 5 && watched() == 3, "three, in both formats");
     write(level, "name = \"L\"\n[[entities]]\nnme = \"A\"\n");
     write(other, "name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\n[[entries]]\nkind = \"entity\"\n"
-        + "id = \"b\"\n");
+      + "id = \"b\"\n");
     write(third, "name = ");
     assert(poll() == -1 && many() == 6, "one is loaded, two aren't");
     assert(said(": line 3: name is missing") == 1, "and the first of them is told");
@@ -219,7 +333,7 @@ fn test_shaders() {
     assert(t == Ok && v == 0, "a folder without any");
     t, v = kiran_shader_reloader_watch_folder(r, "nowhere", err);
     assert(t == Err && v == KIRAN_ERR_FILE && streq(kiran_error_text(err), "this folder can't be read: nowhere") == 1,
-        "or none");
+      "or none");
     var b = in_top("b.wgsl");
     var a = in_top("a.wgsl");
     var not = in_top("a.wgsl.txt");
@@ -276,6 +390,8 @@ fn main() {
     test_scene();
     test_first();
     test_attached();
+    test_changes();
+    test_hanging();
     test_link();
     test_several();
     test_memory();

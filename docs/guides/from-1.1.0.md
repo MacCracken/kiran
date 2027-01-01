@@ -87,6 +87,9 @@ Each was a mistake of 1.1.0, or is what its own documentation says. Those that a
 | **C1** a camera that follows | catches up by `smoothing · dt`, so by the frame rate | by `1 - e^(-smoothing · dt)`, the same at any rate | at 60 frames a second a `smoothing` of 5.22 comes as near as 5 did |
 | **C2** the clock, a second at once in steps of 1/60 | 59 steps | 60 | nothing. A step such as 0.1 s is exact as a rate: `kiran_clock_set_rate` |
 | **C115** a frame that took too long | all of it is caught up, however many steps that takes | a quarter of a second of it counts (since 2.0.1) | whoever lets much time pass at once on purpose: `kiran_clock_set_most(clock, F64_INFINITY, &err)` |
+| **C116** a level's file that changes while the game runs | all of its entities are made anew | only what the file says differently changes (since 2.0.2) | nothing. To begin a level anew: `kiran_scene_reloader_load` once more |
+| **C117** what the game has hung on an entity of a level that goes | stays, without a parent | goes along (since 2.0.2) | take off before what is to stay |
+| **C118** a word in a level that nobody knows | passed over | passed over, and told by `kiran check` and in the log (since 2.0.2) | let words of your own begin with an underscore |
 | **C32** an entity that is gone | "does not exist" or "already despawned", by whether its place is taken | always gone already | |
 | **C33** a child whose `Parent` was written by hand | has no place, or an old one | goes with its parent | |
 | **C34** systems that wait for each other in a circle | all of their stage lose their order | only those of the circle do | |

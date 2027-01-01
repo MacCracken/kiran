@@ -10,7 +10,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 
 | Version | What it is about | Waits for |
 |---|---|---|
-| [2.0.2](#202--levels-that-change) | levels that change while they run | nothing |
 | [2.0.3](#203--faster-frames) | faster frames | nothing |
 | [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a loudspeaker | two decisions |
 | [2.2.0](#220--menus-and-text) | menus and text in a running game | 2.1.0 |
@@ -19,25 +18,13 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 | [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs | 2.1.0 in part |
 | [2.6.0](#260--several-machines-and-cores) | several machines and cores | 2.3.0 in part |
 | [2.7.0](#270--better-sound) | better sound and voices | svara and shravan in part |
-| [2.8.0](#280--more-to-see) | more to see: sky, weather, films, Windows | soorat 2.5.0, tarang |
+| [2.8.0](#280--more-to-see) | more to see: sky, weather, films, Windows | soorat's first sky, tarang |
 | [2.9.0](#290--a-world-closer-to-the-real-one) | a world closer to the real one: bodies, water, air, plants | nothing |
 | [2.x.x](#2xx--when-somebody-asks) | when somebody asks | somebody |
 
 Patch releases repair and make faster, and a game needs no change for them. What changes how a game behaves comes with a minor one and
 says so under "Breaking" in the changelog. The nine models that 1.1.0 documents as simplified
 ([port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later)) are spread over 2.6.0 to 2.9.0.
-
-## 2.0.2 — Levels that change
-
-*Done when* a level can be changed, reloaded and left without a trace of what was there before.
-
-- [ ] **Resources that go** — a resource of the world can be replaced but not removed.
-- [ ] **Hot reload** — what the game hung on an entity that is replaced stays, but without a parent.
-- [ ] **The check looks for all files** — `kiran check` tells of a script that isn't there. A model, a picture, a sound and a film can be
-      misspelled as well, or be no such file at all: a level whose model is missing, or a text that is called `.glb`, is valid today,
-      though `kiran-show` refuses it (from katachi, 2026-12-31).
-- [ ] **An animation that loops for days** — its time is an f32 since its beginning, as in 1.1.0. After six days that has steps of 0.06 s,
-      and the picture jerks. The exact time is there; with a clip's length it could be told within the clip.
 
 ## 2.0.3 — Faster frames
 
@@ -115,7 +102,9 @@ a build step.
 
 - [ ] **Movements that mix** — by ayatsuri 0.6.0: a fade shows poses that lie between two movements, and only a part of a body can move. Its
       feet then stay where they are put down. The bundle `kiran-movement` is written and tried there, and a game copies its files until
-      kiran has it ([plan](https://github.com/MacCracken/ayatsuri/blob/main/docs/development/plan.md), R15).
+      kiran has it ([plan](https://github.com/MacCracken/ayatsuri/blob/main/docs/development/plan.md), R15). A rig points into its model,
+      which can leave the shelf since 2.0.1, so it has to go with it. Several threads can move figures of one rig, but for movements that
+      a program has made: each of these has to be played once before, as ayatsuri gets it ready at its first use and writes into it.
 - [ ] **Cloth and ropes** — by tawami 0.7.0: flags in the wind of a climate, clothes on a figure, and bodies that push and are pushed. The
       files, the words `cloth` and `rope` for levels, and what else kiran needs are in its
       [request](https://github.com/MacCracken/tawami/blob/main/docs/development/kiran-cloth.md).
@@ -123,7 +112,7 @@ a build step.
       a call that reads one again, as a patch for 2.0.0. It needs nothing else and is of use for PNG files too, so it can come earlier
       (its [requests](https://github.com/MacCracken/hada/blob/main/docs/development/requests/kiran-2.0.0.md), K1).
 - [ ] **KTX2 files as pictures**, with the sizes and the compression that hada gives them. A patch is there as well (K2), and waits for
-      soorat to read them and to work out the third part of their normals.
+      soorat 2.5.0, in work since 2026-12-31, to read them and to work out the third part of their normals.
 - [ ] **Bumps and roughness in a level** — `material` names one picture, for the colour. hada proposes `normal` and `orm` beside `texture`
       (K4); the words are the maintainer's to choose.
 - [ ] **Build steps that do something** — `CompressTexture` and `GenerateMipmaps` only write a line. A game can do both with hada 0.6.0
@@ -133,7 +122,9 @@ a build step.
       there. But a game can't ask for the "wheel" of a cart to turn it: a wheel has to be a model of its own, on an entity that hangs on
       the cart. soorat hands the names of parts and bones out since 2.4.3 (from katachi, 2026-12-31).
 - [ ] **Hair on a figure** (the maintainer, 2026-12-30) — it moves by tawami 0.6.0 and is drawn by soorat since 2.3.0. Where it grows and how
-      it is combed is ayatsuri's 0.7.0. A ponytail as a chain of bones needs no new drawing and can come first.
+      it is combed comes with a model since ayatsuri 0.7.0, and what kiran needs is in its
+      [plan](https://github.com/MacCracken/ayatsuri/blob/main/docs/development/plan.md), R17. A ponytail as a chain of bones needs no new
+      drawing and can come first.
 
 ## 2.5.0 — For whoever makes games
 
@@ -191,8 +182,8 @@ Each of the first three changes what a level sounds like, so each is a conflict 
 
 ## 2.8.0 — More to see
 
-- [ ] **A sky** that is more than a colour, and shadows of several suns. soorat's 2.5.0 draws the first
-      ([ADR 020](../adr/020-levels-that-are-seen.md)).
+- [ ] **A sky** that is more than a colour, and shadows of several suns. soorat's first sky is planned for its 2.6.0, and of several suns it
+      draws the shadows of one ([ADR 020](../adr/020-levels-that-are-seen.md)).
 - [ ] **Weather that one sees** — rain and snow that fall, fog, a flash for lightning, a red sun in the evening, stars, and a moon that gives
       light. The numbers and the events are there ([ADR 028](../adr/028-planets-weather-and-chance.md)).
 - [ ] **The pictures of films**, once tarang is ported. Their time and their sound are there

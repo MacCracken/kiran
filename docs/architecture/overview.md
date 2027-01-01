@@ -49,6 +49,7 @@ In the order of `cyrius.cyml`:
 | `exact.cyr` | products and sums of f32s without any error, for directions and the sides of planes |
 | `files.cyr` | whole files up to a size, and whether a path stays in the working directory |
 | `table.cyr` | values out of a CYML or TOML file, with the line of a mistake, and back |
+| `keys.cyr` | the words in a scene that nobody knows, and those of somebody's own |
 | `scene.cyr` | a scene file as records, loaded and written in both formats |
 | `store.cyr` | values of one type for each entity |
 | `world.cyr` | the world: entities, components, resources, queries |
@@ -66,10 +67,10 @@ In the order of `cyrius.cyml`:
 | `turn.cyr` | an axis and degrees, and the quaternion of that |
 | `transform.cyr` | where that puts them |
 | `parts.cyr` | what an entity can have besides: name, tags, light, note, surface |
-| `scene_check.cyr` | the mistakes in a scene |
+| `scene_check.cyr` | the mistakes in a scene, and the files that it names |
 | `origin.cyr` | what an entity remembers of its scene |
 | `spawn.cyr` | a scene into a world, with handlers for sounds and bodies |
-| `scene_update.cyr` | a changed scene into a world that has an earlier one |
+| `scene_update.cyr` | a changed scene into a world that has an earlier one, and a changed file |
 | `scene_save.cyr` | a world as a scene |
 | `watch.cyr` | files that change |
 | `reload.cyr` | scenes and shaders while the game runs |

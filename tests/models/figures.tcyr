@@ -34,6 +34,80 @@ fn pose(time: f64, once): i64 {
     return kiran_figure_pose(figure, &b);
 }
 
+# How far up the second bone has its corner, which goes from 1 to 4.2 within a second, and then begins again.
+fn high(s: *KiranAnimState): f64 {
+    var b: KiranAnimPlayback;
+    var v: f64[6];
+    kiran_anim_playback(s, &b);
+    kiran_figure_pose(figure, &b);
+    put_bent(kiran_model_piece(model, 0).bent, kiran_figure_bones(figure, 0), 0, &v);
+    return v[2];
+}
+# A movement that has been going on for so many seconds.
+fn since(s: *KiranAnimState, seconds: f32): i64 {
+    kiran_anim_init(s);
+    var t, v = kiran_anim_add(s, "walk", 0, err);
+    s.time = seconds;
+    return t == Ok;
+}
+# Movements that go on for days: as smoothly as in their first second.
+fn test_days() {
+    test_group("for days");
+    var s: KiranAnimState;
+    var fresh: KiranAnimState;
+    var most: f64 = 0.0;
+    var still = 0;
+    for (var day = 0; day < 4; day += 1) {
+        var start: f32 = 0.0;
+        if (day == 1) { start = 86400.0; }
+        if (day == 2) { start = 518400.0; }                # the sixth, when an f32 has steps of 0.06 s
+        if (day == 3) { start = 31536000.0; }              # a year, when it has steps of 2 s
+        since(&s, start);
+        since(&fresh, 0.0);
+        var before: f64 = -1.0;
+        for (var i = 0; i < 90; i += 1) {
+            kiran_anim_tick(&s, 1.0 / 60.0);
+            kiran_anim_tick(&fresh, 1.0 / 60.0);
+            var now: f64 = high(&s);
+            most = f64_max(most, f64_abs(now - high(&fresh)));
+            still = still + (now == before);
+            before = now;
+        }
+        kiran_anim_drop(&s);
+        kiran_anim_drop(&fresh);
+    }
+    assert(most < 0.000001, "a year later it is where it was at first");
+    assert(still == 0, "and moves in every frame");
+    # Two that go over into each other, both old and both young.
+    var both: f64[2];
+    for (var k = 0; k < 2; k += 1) {
+        var ago: f32 = 0.0;
+        if (k == 1) { ago = 518400.0; }
+        since(&s, ago);
+        var t, v = kiran_anim_add(&s, "run", 0, err);
+        kiran_anim_node(&s, 1).speed = 0.5;
+        t, v = kiran_anim_connect(&s, 0, 1, 1.0, "go", err);
+        kiran_anim_set(&s, "go", 1, err);
+        kiran_anim_tick(&s, 0.0);
+        s.target_time = ago;
+        for (var i = 0; i < 20; i += 1) { kiran_anim_tick(&s, 1.0 / 60.0); }
+        assert(kiran_anim_is_blending(&s) == 1, "two at a time");
+        both[k] = high(&s);
+        if (k == 0) { kiran_anim_drop(&s); }
+    }
+    assert(f64_abs(both[0] - both[1]) < 0.000001, "are where they would be as well");
+    # Backwards, and where the game puts it.
+    kiran_anim_node(&s, 0).speed = -1.0;
+    kiran_anim_drop(&s);
+    since(&s, -518400.0);
+    kiran_anim_node(&s, 0).speed = -1.0;
+    kiran_anim_tick(&s, 0.25);
+    assert(f64_abs(high(&s) - 3.4) < 0.000001, "backwards as well");
+    s.time = 1.25;
+    assert(f64_abs(high(&s) - 1.8) < 0.000001, "a time that the game has written counts");
+    kiran_anim_drop(&s);
+}
+
 # At rest: all is twice as large and one metre before where the file has it, as what the bones hang on says.
 fn test_rest() {
     test_group("at rest");
@@ -371,6 +445,7 @@ fn main(): i64 {
     err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
     test_rest();
     test_moves();
+    test_days();
     test_mix();
     test_rows();
     test_crowd();

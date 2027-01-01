@@ -78,6 +78,10 @@ fn _kiran_check_begin(c: *KiranSceneCheck, w: *KiranWriter, what: cstring): i64 
     var b: u8[_KIRAN_SCENE_WAY_BYTES];
     var t: KiranText;
     _kiran_text_begin(&t, &b, _KIRAN_SCENE_WAY_BYTES);
+    if (c.d == 0) {
+        _kiran_put(w, "the scene itself: ");
+        return _kiran_put(w, what);
+    }
     _kiran_scene_way(&t, c.d);
     if (c.prefab == 1) { _kiran_put(w, "prefab '"); } else { _kiran_put(w, "entity '"); }
     _kiran_put_str(w, _kiran_text_str(&t));
@@ -149,9 +153,18 @@ fn _kiran_check_numbers(c: *KiranSceneCheck, key: cstring, rule, n, wide: *f64, 
     return _kiran_check_end(c, &w);
 }
 
+# The words of c.d that nobody knows, or for 0 those of the scene itself.
+fn _kiran_check_keys(c: *KiranSceneCheck, keys: *KiranKeys): i64 {
+    if (keys.unknown == 0) { return 0; }
+    for (var i = 0; i < vec_len(keys.unknown); i += 1) {
+        _kiran_check_text(c, "there is no such word: ", vec_get(keys.unknown, i));
+    }
+    return 0;
+}
 # What a prefab can have wrong as well as an entity.
 fn _kiran_check_thing(c: *KiranSceneCheck): i64 {
     var d: *KiranEntityDef = c.d;
+    _kiran_check_keys(c, _kiran_entity_keys(d));
     var p = d;
     var wide = p + offsetof(KiranEntityDef, position);
     _kiran_check_numbers(c, "position", _KIRAN_CHECK_FINITE, 3, wide, p + offsetof(KiranEntityDef, position32));
@@ -219,11 +232,15 @@ fn _kiran_check_words(c: *KiranSceneCheck): i64 {
 
 # Lists the mistakes of a scene that kiran_scene_spawn passes over: `entity 'table/lamp': there is no such prefab:
 # lmap`. `Ok` with a vec of Strs in the memory of `a`, which is empty when there are none, or `Err` without memory.
-# They stand in the order of the file, those of the prefabs first.
+# They stand in the order of the file, those of the scene itself and of the prefabs first. Of words that kiran doesn't
+# know there are 100 at the most: `entity 'lamp': there is no such word: positoin (position?)`. One that begins with an
+# underscore is somebody's own, and no mistake.
 # rust src/scene.rs: validate_scene
 fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
     var c = KiranSceneCheck { a, vec_new_a(a), _kiran_entity_def(0), 1, 0 };
     if (c.out == 0) { return _kiran_fail_memory(err); }
+    _kiran_check_keys(&c, _kiran_scene_keys(s));
+    if (s.unknown > _KIRAN_UNKNOWN_MOST) { _kiran_check_text(&c, "and there are more words that nobody knows", 0); }
     for (var i = 0; i < vec_len(s.prefabs); i += 1) {
         c.d = _kiran_entity_def(vec_get(s.prefabs, i));
         if (kiran_scene_prefab(s, c.d.id) != c.d) { _kiran_check_text(&c, "there is another prefab of this name", 0); }
@@ -249,36 +266,162 @@ fn kiran_scene_check(s: *KiranSceneDef, a, err: *KiranError): Result {
     return Ok(c.out);
 }
 
-# Looks for the script of c.d, if it says itself that it has one.
-fn _kiran_check_script(c: *KiranSceneCheck): i64 {
-    var k = KIRAN_SCENE_SCRIPT - _KIRAN_SCENE_WORD;
-    if (c.d.words[k] == 0 || (c.d.lent >> k & 1) == 1) { return 0; }
-    var path: Str = _kiran_word_text(_kiran_word_def(c.d.words[k]), 0);
+# ── the files that it names ────────────────────
+
+# What such a file is for.
+enum _KiranFileFor {
+    _KIRAN_FILE_SCRIPT = 0; _KIRAN_FILE_MODEL = 1; _KIRAN_FILE_PICTURE = 2; _KIRAN_FILE_SOUND = 3; _KIRAN_FILE_FILM = 4;
+}
+# What it is called.
+#must_use
+fn _kiran_file_called(what): cstring {
+    match what {
+        _KIRAN_FILE_SCRIPT => { return "script"; }
+        _KIRAN_FILE_MODEL => { return "model"; }
+        _KIRAN_FILE_PICTURE => { return "picture"; }
+        _KIRAN_FILE_SOUND => { return "sound"; }
+        _ => { }
+    }
+    return "film";
+}
+
+# So many bytes say what a file is.
+const _KIRAN_FILE_FIRST = 16;
+
+# Whether the `n` bytes at p, the first ones of a file, are the beginning of a picture: of a PNG, JPEG, GIF or BMP file.
+#must_use
+fn _kiran_begins_picture(p, n): i64 {
+    if (n >= 8 && memeq(p, "\x89PNG\r\n\x1A\n", 8) == 1) { return 1; }
+    if (n >= 3 && memeq(p, "\xFF\xD8\xFF", 3) == 1) { return 1; }
+    if (n >= 6 && (memeq(p, "GIF87a", 6) == 1 || memeq(p, "GIF89a", 6) == 1)) { return 1; }
+    return n >= 2 && memeq(p, "BM", 2) == 1;
+}
+# Of a model: a GLB file, or glTF's JSON, which begins with a brace.
+#must_use
+fn _kiran_begins_model(p, n): i64 {
+    if (n >= 4 && memeq(p, "glTF", 4) == 1) { return 1; }
+    for (var i = 0; i < n; i += 1) {
+        if (load8(p + i) > 32) { return load8(p + i) == 123; }
+    }
+    return 0;
+}
+# Whether it is one of the files that are made of boxes: a length, and then the name of the first one. MP4, M4A and
+# QuickTime are.
+#must_use
+fn _kiran_begins_box(p, n): i64 {
+    if (n < 8) { return 0; }
+    var names = "ftypmoovmdatfreeskipwide";
+    for (var i = 0; i < 24; i += 4) {
+        if (memeq(p + 4, names + i, 4) == 1) { return 1; }
+    }
+    return 0;
+}
+# Of a sound: of a WAV, FLAC, Ogg, AIFF, MP3, AAC or M4A file. MP3 and AAC have no name, only eleven bits in front of
+# each piece, or ID3's tags.
+#must_use
+fn _kiran_begins_sound(p, n): i64 {
+    if (n >= 12 && memeq(p, "RIFF", 4) == 1 && memeq(p + 8, "WAVE", 4) == 1) { return 1; }
+    if (n >= 12 && memeq(p, "FORM", 4) == 1 && memeq(p + 8, "AIF", 3) == 1) { return 1; }
+    if (n >= 4 && (memeq(p, "fLaC", 4) == 1 || memeq(p, "OggS", 4) == 1)) { return 1; }
+    if (n >= 3 && memeq(p, "ID3", 3) == 1) { return 1; }
+    if (n >= 2 && load8(p) == 255 && load8(p + 1) >= 224) { return 1; }
+    return _kiran_begins_box(p, n);
+}
+
+# Whether the file begins as one of this kind does: 1, or 0. One that can't be opened does as well, as nobody knows.
+# What a script is wasmtime says.
+#must_use
+fn _kiran_file_fits(path: cstring, what): i64 {
+    if (what == _KIRAN_FILE_SCRIPT) { return 1; }
+    var fd = file_open(path, O_RDONLY, 0);
+    if (fd < 0) { return 1; }
+    var first: u8[_KIRAN_FILE_FIRST];
+    var n = 0;
+    while (n < _KIRAN_FILE_FIRST) {
+        var got = file_read(fd, &first + n, _KIRAN_FILE_FIRST - n);
+        if (got <= 0) { break; }
+        n = n + got;
+    }
+    file_close(fd);
+    match what {
+        _KIRAN_FILE_MODEL => { return _kiran_begins_model(&first, n); }
+        _KIRAN_FILE_PICTURE => { return _kiran_begins_picture(&first, n); }
+        _ => { }
+    }
+    return _kiran_begins_sound(&first, n);                 # a film can be a sound as well
+}
+
+# Looks for a file that c.d names: under `key`, and what it is for.
+fn _kiran_check_file(c: *KiranSceneCheck, path: Str, key: cstring, what): i64 {
     var why: KiranError;
+    var w: KiranWriter;
     var t, v = kiran_asset_path_check(path, &why);
     if (t == Err) {
-        var text: cstring = kiran_error_text(&why);
-        return _kiran_check_text(c, "script.source: ", str_from_a(c.a, text));
+        _kiran_check_begin(c, &w, key);
+        _kiran_put(&w, ": ");
+        _kiran_put(&w, kiran_error_text(&why));
+        return _kiran_check_end(c, &w);
     }
     var own: Str = _kiran_text_copy(path);
-    if (own == 0) { c.bad = 1; } elif (_kiran_is_file(_kiran_text_c(own)) != 1) {
-        _kiran_check_text(c, "there is no such script: ", path);
+    if (own == 0) {
+        c.bad = 1;
+        return 0;
+    }
+    var name: cstring = _kiran_text_c(own);
+    var says: cstring = "there is no such ";
+    var right = _kiran_is_file(name) == 1;
+    if (right == 1) {
+        says = "this is no ";
+        right = _kiran_file_fits(name, what);
+    }
+    if (right == 0) {
+        _kiran_check_begin(c, &w, says);
+        _kiran_put(&w, _kiran_file_called(what));
+        _kiran_put(&w, ": ");
+        _kiran_put_str(&w, path);
+        _kiran_check_end(c, &w);
     }
     return _kiran_text_free(own);
 }
-# Lists which files of a scene aren't there, seen from the working directory, as kiran_scene_check does for what is
-# wrong in the scene itself: `entity 'door': there is no such script: scripts/dor.wasm`. So far it looks for scripts.
+# Looks for the file that a word of c.d names first, if it says itself that it has that word.
+fn _kiran_check_source(c: *KiranSceneCheck, part, what): i64 {
+    var k = part - _KIRAN_SCENE_WORD;
+    if (c.d.words[k] == 0 || (c.d.lent >> k & 1) == 1) { return 0; }
+    var m: *KiranWordDef = _kiran_word_def(c.d.words[k]);
+    if ((m.has & 1) == 0) { return 0; }                    # a model can have a shape instead
+    var key: u8[40];
+    var t: KiranText;
+    _kiran_text_begin(&t, &key, 40);
+    _kiran_text_cstr(&t, _kiran_word_name(part));
+    _kiran_text_cstr(&t, ".source");
+    return _kiran_check_file(c, _kiran_word_text(m, 0), &key, what);
+}
+# Looks for all files of c.d.
+fn _kiran_check_sources(c: *KiranSceneCheck): i64 {
+    var m: *KiranMaterial = c.d.material;
+    if (m != 0 && m.texture != 0) { _kiran_check_file(c, m.texture, "material.texture", _KIRAN_FILE_PICTURE); }
+    var s: *KiranSoundDef = c.d.sound;
+    if (s != 0) { _kiran_check_file(c, s.source, "sound.source", _KIRAN_FILE_SOUND); }
+    _kiran_check_source(c, KIRAN_SCENE_MODEL, _KIRAN_FILE_MODEL);
+    _kiran_check_source(c, KIRAN_SCENE_PICTURE, _KIRAN_FILE_PICTURE);
+    _kiran_check_source(c, KIRAN_SCENE_FILM, _KIRAN_FILE_FILM);
+    return _kiran_check_source(c, KIRAN_SCENE_SCRIPT, _KIRAN_FILE_SCRIPT);
+}
+# Lists which files of a scene aren't there, seen from the working directory, or begin as no such file does, as
+# kiran_scene_check does for what is wrong in the scene itself: `entity 'door': there is no such sound: sounds/dor.wav`,
+# `entity 'guard': this is no model: notes.glb`. It looks for models, pictures, sounds, films and scripts, and reads
+# only the first bytes: whether the rest of a file is right shows when it is loaded.
 fn kiran_scene_check_files(s: *KiranSceneDef, a, err: *KiranError): Result {
     var c = KiranSceneCheck { a, vec_new_a(a), _kiran_entity_def(0), 1, 0 };
     if (c.out == 0) { return _kiran_fail_memory(err); }
     for (var i = 0; i < vec_len(s.prefabs); i += 1) {
         c.d = _kiran_entity_def(vec_get(s.prefabs, i));
-        _kiran_check_script(&c);
+        _kiran_check_sources(&c);
     }
     c.prefab = 0;
     for (var i = 0; i < vec_len(s.entities); i += 1) {
         c.d = _kiran_entity_def(vec_get(s.entities, i));
-        _kiran_check_script(&c);
+        _kiran_check_sources(&c);
     }
     if (c.bad == 1) { return _kiran_fail_memory(err); }
     return Ok(c.out);

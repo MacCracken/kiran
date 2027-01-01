@@ -408,7 +408,7 @@ struct KiranStaged { entity; model: *KiranShelfModel; figure: *KiranFigure; ids;
 fn kiran_stage_drop(s: *KiranStage): i64
 
 # Lets a world be shown from now on, and the entities of levels look like what the levels say of them. `Ok` with its
-# *KiranStage, or `Err` without memory.
+# *KiranStage, or `Err` without memory. When only the KiranShelf was taken away it gets a new one, with nothing on it.
 fn kiran_stage_start(w: *KiranWorld, err: *KiranError): Result
 
 # The colour that is seen behind everything, from 0 to 1.

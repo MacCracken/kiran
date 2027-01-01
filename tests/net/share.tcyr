@@ -621,6 +621,24 @@ fn test_levels() {
     return 0;
 }
 
+# One machine gives up its KiranNetState: the other goes on, and both can begin anew.
+fn test_gone() {
+    test_group("without a network");
+    var right = begin(5) != -1;
+    right = right && kiran_remove_resource<KiranNetState>(a, _kiran_as<KiranNetState>(0)) == 1;
+    spawn_level(a);
+    for (var i = 0; i < 60; i += 1) {
+        var t, v = kiran_net_step(s, 0.0625, err);
+        if (t == Err) { right = 0; }
+        t, v = kiran_net_step(a, 0.0625, err);
+        if (t == Err && v != KIRAN_ERR_RESOURCE_NOT_FOUND) { right = 0; }
+    }
+    assert(right == 1 && kiran_resource<KiranNetState>(a) == 0 && called(a, "door") != KIRAN_ENTITY_NONE,
+      "its level is its own again");
+    end();
+    return 0;
+}
+
 # How often places are sent.
 fn test_rate() {
     test_group("how often places are sent");
@@ -764,6 +782,7 @@ fn main() {
     test_gone_keys();
     test_deep();
     test_levels();
+    test_gone();
     test_rate();
     test_much();
     test_no_memory();

@@ -68,7 +68,7 @@ struct KiranPhysicsDef {
 # once from the decimal: as f64s for a body, and as f32s for what is drawn (C5). `turned` is 1 when it gives a `turn`:
 # an axis and degrees, for kiran_turn_set. `sized` is 1 when it gives a `size`, how large along each axis. `lit` is 1
 # when it has a light. `up` is its parent, or 0. `first` is its first child and `next` its next sibling, in the order
-# of the file.
+# of the file. `keys` has the words that kiran doesn't know (keys.cyr).
 # rust src/scene.rs: EntityDef, PrefabDef
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
@@ -79,14 +79,16 @@ struct KiranEntityDef {
     light_intensity: f32; lit;
     up: *KiranEntityDef; first: *KiranEntityDef; next: *KiranEntityDef;
     last; parent: Str; at; at_len; mark;                   # while it is loaded or written
+    keys: KiranKeys;
 }
 
 # A scene. `description` may be empty. `prefabs` and `entities` are vecs of KiranEntityDef in the order of the file,
-# children among the others, and `first` is the first entity that has no parent.
+# children among the others, and `first` is the first entity that has no parent. `unknown` is how many words there are
+# that kiran doesn't know.
 # rust src/scene.rs: SceneDefinition
 struct KiranSceneDef {
     al; name: Str; description: Str; prefabs; entities; first: *KiranEntityDef;
-    last; prefab_ids; entity_ids;
+    last; prefab_ids; entity_ids; keys: KiranKeys; unknown;
 }
 
 # ── records ────────────────────
@@ -98,6 +100,11 @@ fn _kiran_entity_def(p): *KiranEntityDef { return p; }
 fn _kiran_scene_def(p): *KiranSceneDef { return p; }
 #inline
 fn _kiran_material(p): *KiranMaterial { return p; }
+# What was written down of its words.
+#inline
+fn _kiran_entity_keys(d: *KiranEntityDef): *KiranKeys { var p = d; return p + offsetof(KiranEntityDef, keys); }
+#inline
+fn _kiran_scene_keys(s: *KiranSceneDef): *KiranKeys { var p = s; return p + offsetof(KiranSceneDef, keys); }
 #inline
 fn _kiran_sound_def(p): *KiranSoundDef { return p; }
 #inline
@@ -208,7 +215,7 @@ fn _kiran_scene_read_material(c: *KiranTable, d: *KiranEntityDef): i64 {
     if (_kiran_table_numbers(c, "roughness", 1, 0, at + offsetof(KiranMaterial, roughness)) < 0) { return -1; }
     m.texture = texture;
     d.material = m;
-    return 1;
+    return _kiran_keys_table(c, _kiran_entity_keys(d), _KIRAN_KEYS_MATERIAL);
 }
 
 # Reads [sound].
@@ -229,7 +236,7 @@ fn _kiran_scene_read_sound(c: *KiranTable, d: *KiranEntityDef): i64 {
     m.spatial = spatial;
     m.looping = looping;
     d.sound = m;
-    return 1;
+    return _kiran_keys_table(c, _kiran_entity_keys(d), _KIRAN_KEYS_SOUND);
 }
 
 # Reads [physics] with [physics.collider].
@@ -244,6 +251,7 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     if (_kiran_scene_needs(c, "body_type", &body_type) < 0) { return -1; }
     var mass = _kiran_table_numbers(c, "mass", 1, at + offsetof(KiranPhysicsDef, mass), 0);
     if (mass < 0) { return -1; }
+    if (_kiran_keys_table(c, _kiran_entity_keys(d), _KIRAN_KEYS_PHYSICS) < 0) { return -1; }
     got = _kiran_table_into(c, "collider", "physics.collider");
     if (got == 0) { return _kiran_table_fail_key(c, "collider", " is missing"); }
     if (got < 0 || _kiran_scene_needs(c, "shape", &shape) < 0) { return -1; }
@@ -262,14 +270,16 @@ fn _kiran_scene_read_physics(c: *KiranTable, d: *KiranEntityDef): i64 {
     m.body_type = body_type;
     m.shape = shape;
     d.physics = m;
-    return 1;
+    return _kiran_keys_table(c, _kiran_entity_keys(d), _KIRAN_KEYS_COLLIDER);
 }
 
-# Reads what a prefab has as well as an entity, and for an entity the rest. Keys that a scene doesn't have are passed
-# over, as in 1.1.0.
-fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity): i64 {
+# Reads what a prefab has as well as an entity, and for an entity the rest. `words` are those that it has for its kind
+# of file. Words that a scene doesn't have are passed over, as in 1.1.0, and written down.
+fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity, words: cstring): i64 {
     var at = d;
     var table = c.table;
+    var known = KiranKeysKnown { _KIRAN_KEYS_THING, words, 2 - entity, 1 };
+    if (_kiran_keys_look(c, _kiran_entity_keys(d), &known) < 0) { return -1; }
     var wide = at + offsetof(KiranEntityDef, position);
     var got = _kiran_table_numbers(c, "position", 3, wide, at + offsetof(KiranEntityDef, position32));
     if (got < 0) { return -1; }
@@ -300,6 +310,10 @@ fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity): i64 {
         var word = 0;
         if (_kiran_word_read(c, _KIRAN_SCENE_WORD + k, &word) < 0) { return -1; }
         d.words[k] = word;
+        if (word != 0 && _kiran_word_is_table(_KIRAN_SCENE_WORD + k) == 1) {
+            # The table is the one that was read, and its words are in `words`.
+            if (_kiran_keys_table(c, _kiran_entity_keys(d), _kiran_word_keys(_KIRAN_SCENE_WORD + k)) < 0) { return -1; }
+        }
         c.table = table;
         c.section = "";
     }
@@ -309,8 +323,10 @@ fn _kiran_scene_read_thing(c: *KiranTable, d: *KiranEntityDef, entity): i64 {
     return 1;
 }
 
-# Reads the scene's own name and description.
-fn _kiran_scene_read_own(c: *KiranTable, s: *KiranSceneDef): i64 {
+# Reads the scene's own name and description. `words` are what its kind of file has besides.
+fn _kiran_scene_read_own(c: *KiranTable, s: *KiranSceneDef, words: cstring): i64 {
+    var known = KiranKeysKnown { "name description", words, 0, 1 };
+    if (_kiran_keys_look(c, _kiran_scene_keys(s), &known) < 0) { return -1; }
     var name = 0;
     var description = s.description;
     if (_kiran_scene_needs(c, "name", &name) < 0) { return -1; }
@@ -374,7 +390,8 @@ fn _kiran_cyml_entry(c: *KiranTable, s: *KiranSceneDef, e): i64 {
         if (d.text != 0) { d.text = str_clone_a(c.al, d.text); }
         if (d.text == 0) { return _kiran_table_fail_memory(c); }
     }
-    return _kiran_scene_read_thing(c, d, entity);
+    if (entity == 1) { return _kiran_scene_read_thing(c, d, 1, "kind id name parent prefab sound physics"); }
+    return _kiran_scene_read_thing(c, d, 0, "kind id");
 }
 
 # Fails over the parent of d.
@@ -419,7 +436,7 @@ fn _kiran_cyml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
     var doc = bayan_cyml_parse_a(c.al, c.text, c.len);
     if (doc == 0) { return _kiran_table_fail_memory(c); }
     if (_kiran_table_open(c, bayan_cyml_doc_header(doc), bayan_cyml_doc_header_len(doc)) < 0) { return -1; }
-    if (_kiran_scene_read_own(c, s) < 0) { return -1; }
+    if (_kiran_scene_read_own(c, s, "") < 0) { return -1; }
     if (bayan_cyml_doc_entry_count(doc) == 0) { return 1; }
     if (_kiran_cyml_no_entries(doc) == 1) {
         var e = bayan_cyml_doc_entry(doc, 0);
@@ -469,7 +486,8 @@ fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, enti
         d.id = id;
         if (got == 1 && _kiran_scene_enter(c, d, s.entity_ids, "id") < 0) { return -1; }
     }
-    return _kiran_scene_read_thing(c, d, entity);
+    if (entity == 1) { return _kiran_scene_read_thing(c, d, 1, "id name text children prefab sound physics"); }
+    return _kiran_scene_read_thing(c, d, 0, "name text");
 }
 
 # Reads the list of tables v: prefabs, or the entities below `up`, with their children.
@@ -500,7 +518,7 @@ fn _kiran_toml_things(c: *KiranTable, s: *KiranSceneDef, v, entity, up: *KiranEn
 
 # Reads a TOML file.
 fn _kiran_toml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
-    if (_kiran_table_open(c, c.text, c.len) < 0 || _kiran_scene_read_own(c, s) < 0) { return -1; }
+    if (_kiran_table_open(c, c.text, c.len) < 0 || _kiran_scene_read_own(c, s, "prefabs entities") < 0) { return -1; }
     var top = c.table;
     var prefabs = _kiran_toml_list(c, "prefabs");
     var entities = _kiran_toml_list(c, "entities");
@@ -513,6 +531,37 @@ fn _kiran_toml_read(c: *KiranTable, s: *KiranSceneDef): i64 {
 }
 
 # ── loading ────────────────────
+
+#ifdef KIRAN_LOGGING
+# Tells of the words of an entity or a prefab, or for 0 of the scene itself, that nobody knows.
+fn _kiran_scene_tell_keys(s: *KiranSceneDef, d: *KiranEntityDef, keys: *KiranKeys): i64 {
+    if (keys.unknown == 0) { return 0; }
+    for (var i = 0; i < vec_len(keys.unknown); i += 1) {
+        var word: Str = vec_get(keys.unknown, i);
+        var e: KiranEvent;
+        _kiran_event(&e, SK_WARN, "kiran::scene", "there is no such word");
+        _kiran_event_bytes(&e, "word", str_data(word), str_len(word));
+        if (d != 0) { _kiran_event_bytes(&e, "entity", str_data(d.name), str_len(d.name)); }
+        _kiran_event_bytes(&e, "scene", str_data(s.name), str_len(s.name));
+        _kiran_event_end(&e);
+    }
+    return 0;
+}
+# The same for all of them.
+fn _kiran_scene_tell_unknown(s: *KiranSceneDef): i64 {
+    if (s.unknown == 0) { return 0; }
+    _kiran_scene_tell_keys(s, _kiran_entity_def(0), _kiran_scene_keys(s));
+    for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.prefabs, i));
+        _kiran_scene_tell_keys(s, d, _kiran_entity_keys(d));
+    }
+    for (var i = 0; i < vec_len(s.entities); i += 1) {
+        var d: *KiranEntityDef = _kiran_entity_def(vec_get(s.entities, i));
+        _kiran_scene_tell_keys(s, d, _kiran_entity_keys(d));
+    }
+    return 0;
+}
+#endif
 
 # Loads a scene into the memory of `al`. After a failure what it took there is of no use.
 fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
@@ -543,12 +592,17 @@ fn _kiran_scene_load_a(al, text, len, format, err: *KiranError): Result {
     var got = 0;
     if (format == KIRAN_SCENE_CYML) { got = _kiran_cyml_read(&c, s); } else { got = _kiran_toml_read(&c, s); }
     if (got < 0) { return Err(c.code); }
+    s.unknown = c.unknown;
+    #ifdef KIRAN_LOGGING
+    _kiran_scene_tell_unknown(s);
+    #endif
     return Ok(s);
 }
 
 # Loads a scene from the `len` bytes at `text`, a file of `format`. Returns `Ok` with a *KiranSceneDef, which
 # kiran_scene_free gives back, or `Err` with a code. `text` is not needed afterwards.
-# A mistake in what it says, such as a prefab that is not there, is none here: kiran_scene_check lists those.
+# A mistake in what it says, such as a prefab that is not there, is none here: kiran_scene_check lists those, and the
+# log has the words that nobody knows.
 # rust src/scene.rs: load_scene
 fn kiran_scene_load(text, len, format, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);
@@ -633,6 +687,7 @@ fn _kiran_put_thing(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep): i
     if (d.sized == 1) { _kiran_put_numbers(w, "size", 3, 0, at + offsetof(KiranEntityDef, size)); }
     if (d.lit == 1) { _kiran_put_numbers(w, "light_intensity", 1, 0, at + offsetof(KiranEntityDef, light_intensity)); }
     if (vec_len(d.tags) > 0) { _kiran_put_texts(w, "tags", d.tags); }
+    if (d.keys.own != 0) { _kiran_put_str(w, d.keys.own); }
     for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
         if (d.words[k] == 0 || _kiran_word_is_table(_KIRAN_SCENE_WORD + k) == 1 || (d.lent >> k & 1) == 1) { continue; }
         _kiran_word_put_line(w, _KIRAN_SCENE_WORD + k, _kiran_word_def(d.words[k]));
@@ -861,6 +916,7 @@ fn _kiran_scene_write_a(s: *KiranSceneDef, format, a, err: *KiranError): Result 
     w.bad = w.sb == 0;
     _kiran_put_text(&w, "name", s.name);
     if (str_len(s.description) > 0) { _kiran_put_text(&w, "description", s.description); }
+    if (s.keys.own != 0) { _kiran_put_str(&w, s.keys.own); }
     var before: cstring = "";
     var why: cstring = "";
     var wrong: *KiranEntityDef = _kiran_entity_def(0);

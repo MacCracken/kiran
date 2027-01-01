@@ -49,5 +49,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [026](026-feelings-and-drives.md) | Moods that go along, and animals that follow their drives | Accepted |
 | [027](027-what-lives-and-what-decays.md) | Plants that grow, germs that multiply, stones that decay and legs that get tired | Accepted |
 | [028](028-planets-weather-and-chance.md) | Planets that go round, weather that is felt, and chance that draws | Accepted |
+| [029](029-a-level-that-changes-while-it-runs.md) | A level that changes while it runs: only what the file says differently | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

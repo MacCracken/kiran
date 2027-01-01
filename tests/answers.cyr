@@ -673,7 +673,8 @@ fn animations(): i64 {
     var a: KiranAnimState;
     var out: KiranAnimPlayback;
     var tick = asked("anim.tick");
-    if (tick == 0 && asked("anim.once") == 0) { return 0; }
+    var around = asked("anim.around");
+    if (tick == 0 && around == 0 && asked("anim.once") == 0) { return 0; }
     kiran_anim_init(&a);
     var t, v = kiran_anim_add(&a, "old", 0, 0);
     if (tick == 1) {
@@ -690,16 +691,19 @@ fn animations(): i64 {
         put_int(ended);
     } else {
         var one: *KiranAnimNode = kiran_anim_node(&a, 0);
-        one.looping = false;
-        one.length = single(0);
+        if (around == 0) {
+            one.looping = false;
+            one.length = single(0);
+        }
         a.time = single(1);
         for (var k = 2; k < args; k += 2) {
             one.speed = single(k + 1);
             kiran_anim_tick(&a, single(k));
         }
-        put_int(kiran_anim_is_over(&a));
+        if (around == 0) { put_int(kiran_anim_is_over(&a)); }
     }
     kiran_anim_playback(&a, &out);
+    if (around == 1) { out.time = _kiran_anim_around(_kiran_anim_sum(&a, 0), out.time, single(0)); }
     put_f32(out.time);
     if (tick == 1) {
         put_f32(out.blend_time);

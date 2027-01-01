@@ -28,6 +28,8 @@ FAULTS = [
      "off = 1 << max(q - 90, 0)\n        return _down(low + off, 1 << (q - p)), _up(high + off, 1 << (q - p))\n    return Real(bounds)\n\n\ndef _atanh"),
     ("scene.number_f32", "a decimal that is rounded twice", "refs.py", 'def _(decimal):\n    return [decimal]\n\n\n@ref("scene.number_f64"', 'def _(decimal):\n    return [F64.value(F64.nearest(decimal))]\n\n\n@ref("scene.number_f64"'),
     ("anim.once", "a clip that goes on past its end", "refs.py", "            now = length\n", "            pass\n"),
+    ("weather.temperature", "a night that is colder than 0 K", "refs.py", "return [over(said + year + span / 2 * turned(now - Q(15, 24))[1])]", "return [said + year + span / 2 * turned(now - Q(15, 24))[1]]"),
+    ("anim.around", "a round more than there is", "refs.py", "(now / length).__floor__()", "(now / length).__ceil__()"),
     ("anim.tick", "a new clip that begins when its blend is over", "refs.py", "now, new, ended = new, Q(0), k", "now, new, ended = Q(0), Q(0), k"),
     ("heat.given", "ice that begins to melt a moment too late", "refs.py", "not (less(q, need) if up else less(need, q))", "(less(need, q) if up else less(q, need))"),
     ("heat.air", "a glow that is as strong as at the end of the time", "refs.py", "(a.kelvin ** 2 + air ** 2) * (a.kelvin + air)", "(a.kelvin ** 2 + air ** 2) * (air + air)"),

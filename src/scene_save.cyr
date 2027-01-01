@@ -102,6 +102,7 @@ fn _kiran_save_one(c: *KiranSaving, entity, up: *KiranEntityDef): *KiranEntityDe
         d.sound = o.sound;
         d.physics = o.physics;
         for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) { d.words[k] = o.words[k]; }
+        d.keys.own = o.own;
         # The same scene may be there twice, and an id only once.
         if (o.id == 1 && map_has(s.entity_ids, o.called) == 0) {
             if (map_set_a(s.al, s.entity_ids, o.called, d) < 0) { return none; }
@@ -219,4 +220,13 @@ fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranE
     arena_free(allocator_state(al));
     if (t == Err) { return Err(v); }
     return Ok(v);
+}
+
+# What the entry of an entity from a scene says in words of somebody's own, those that begin with an underscore, or 0
+# when it has none: as lines of TOML, `_score = 5`. kiran only keeps them, and saves them with the scene.
+#must_use
+fn kiran_scene_own(w: *KiranWorld, entity): Str {
+    var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, entity);
+    if (o == 0) { return 0; }
+    return o.own;
 }

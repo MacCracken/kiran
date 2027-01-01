@@ -347,6 +347,19 @@ fn test_levels() {
     assert(right == 1 && first(shown(4)) == as_one(0, 255, 255, 255), "a prefab's");
 }
 
+# The shelf is taken away, and begins anew.
+fn test_gone() {
+    test_group("without a shelf");
+    var right = new_world();
+    level("filters = [\"invert\"]\npicture = { source = \"tests/models/red.png\" }\n", 0);
+    right = right && show() == 1 && first(shown(4)) == as_one(0, 255, 255, 255);
+    right = right && kiran_remove_resource<KiranShelf>(world, _kiran_as<KiranShelf>(0)) == 1 && show() == 0;
+    var t, v = kiran_images_start(world, err);
+    shelf = kiran_resource_mut<KiranShelf>(world);
+    right = right && t == Ok && show() == 1;
+    assert(right == 1 && first(shown(4)) == as_one(0, 255, 255, 255), "a new one has the picture with its filter");
+}
+
 # Without memory a frame isn't drawn, and the next one is.
 fn test_memory() {
     test_group("without memory");
@@ -386,6 +399,7 @@ fn main(): i64 {
     test_shown();
     test_many();
     test_levels();
+    test_gone();
     test_memory();
     return assert_summary();
 }

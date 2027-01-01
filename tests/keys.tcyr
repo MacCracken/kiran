@@ -1,0 +1,221 @@
+# keys.tcyr — words in a level that kiran doesn't know: which are told, with the nearest one that there is, and those of
+# somebody's own, which are left alone and saved again.
+
+var err: *KiranError = 0;
+var list = 0;                                              # the vec of the mistakes that were found last
+
+# Loads a level.
+fn load(text: cstring, format): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), format, err);
+    if (t == Ok) { return _kiran_scene_def(s); }
+    println(kiran_error_text(err));
+    return _kiran_scene_def(0);
+}
+# What is wrong with one in TOML, of which `text` is all but its name: the mistakes, one behind the other.
+fn wrong(text: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, text);
+    return told(load(str_cstr(str_builder_build(sb)), KIRAN_SCENE_TOML));
+}
+# Those of a level.
+fn told(s: *KiranSceneDef): cstring {
+    if (s == 0) { return "not loaded"; }
+    var t, v = kiran_scene_check(s, default_alloc(), err);
+    list = v;
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(v); i += 1) {
+        if (i > 0) { str_builder_putc(sb, 10); }
+        str_builder_add(sb, vec_get(v, i));
+    }
+    kiran_scene_free(s);
+    return str_cstr(str_builder_build(sb));
+}
+
+# The word of an entity.
+fn test_words() {
+    test_group("unknown words");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\npositoin = [0, 1, 0]\n"),
+      "entity 'a': there is no such word: positoin (position?)", "two letters that changed places");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\npos = [0, 1, 0]\n"),
+      "entity 'a': there is no such word: pos", "one that is like none");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\nscore = 5\n"), "entity 'a': there is no such word: "
+      + "score", "or is meant");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\nlihgt = { of = \"sun\" }\nmodle = { shape = \"box\" }\n"
+        + "Position = 1\n"),
+      "entity 'a': there is no such word: lihgt (light?)\nentity 'a': there is no such word: modle (model?)\n"
+      + "entity 'a': there is no such word: Position (position?)", "each is told");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\nmaterial = { colour = [1, 1, 1, 1], rough = 1 }\n"),
+      "entity 'a': there is no such word: material.colour (color?)\nentity 'a': there is no such word: material.rough",
+      "in a table");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\nphysics = { body_type = \"static\", weight = 1, collider = "
+        + "{ shape = "
+        + "\"ball\", radus = 1 } }\nsound = { source = \"a.wav\", volumen = 1 }\nroom = { size = [1, 1, 1], of = "
+        + "\"wood\", flor = \"x\" }\n"),
+      "entity 'a': there is no such word: sound.volumen (volume?)\nentity 'a': there is no such word: physics.weight\n"
+      + "entity 'a': there is no such word: physics.collider.radus (radius?)\n"
+      + "entity 'a': there is no such word: room.flor (floor?)", "in those of all kinds");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\n[[entities.children]]\nname = \"b\"\nsize = [1, 1, 1]\nturm = 1\n"),
+      "entity 'a/b': there is no such word: turm (turn?)", "below another one");
+    assert_streq(wrong("desciption = \"x\"\n[[entites]]\nname = \"a\"\n"),
+      "the scene itself: there is no such word: desciption (description?)\n"
+      + "the scene itself: there is no such word: entites (entities?)", "of the scene itself");
+    assert_streq(wrong("\"a b\" = 1\n\"\" = 2\n"),
+      "the scene itself: there is no such word: \"a b\"\nthe scene itself: there is no such word: \"\"", "in quotes");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\nligt_intensty = 1\nlgt_intensty = 1\n"),
+      "entity 'a': there is no such word: ligt_intensty (light_intensity?)\n"
+      + "entity 'a': there is no such word: lgt_intensty", "two letters may be wrong, and not three");
+    assert_streq(wrong("[[entities]]\nname = \"a\"\nabcdefghijklmnopqrstuvwxyz = 1\n"),
+      "entity 'a': there is no such word: abcdefghijklmnopqrstuvwxyz", "and a long one");
+}
+
+# What only some can have.
+fn test_places() {
+    test_group("where a word belongs");
+    assert_streq(wrong("[[prefabs]]\nname = \"p\"\nroom = { size = [1, 1, 1] }\nsound = { source = \"a\" }\n"
+        + "model = {}\n"
+        + "position = [1, 2, 3]\n"), "prefab 'p': there is no such word: room\nprefab 'p': there is no such "
+      + "word: sound\n"
+      + "prefab 'p': a model needs a source or a shape", "a prefab has no room and no sound");
+    var s = load("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nparnt = \"b\"\ntext = \"x\"\n[[entries]]\n"
+      + "kind = \"prefab\"\nid = \"b\"\nname = \"c\"\n", KIRAN_SCENE_CYML);
+    assert_streq(told(s), "prefab 'b': there is no such word: name\nentity 'a': there is no such word: parnt "
+      + "(parent?)\n"
+      + "entity 'a': there is no such word: text", "in CYML a text stands below");
+    s = load("name = \"S\"\nentities = 1\n", KIRAN_SCENE_CYML);
+    assert_streq(told(s), "the scene itself: there is no such word: entities", "and there are no lists");
+}
+
+# Every word that there is, in both forms.
+fn test_known() {
+    test_group("all that are known");
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        var part = _KIRAN_SCENE_WORD + k;
+        var word = str_from(_kiran_word_name(part));
+        assert(_kiran_keys_word(word, 1) == 1 && _kiran_keys_word(word, 0) == (part >= KIRAN_SCENE_MODEL),
+          "a word");
+    }
+    assert_eq(_kiran_keys_have("size=3!> of floor ceiling", str_from("of")), 1, "one in the middle");
+    assert_eq(_kiran_keys_have("size=3!> of floor ceiling", str_from("siz")), 0, "not a part of one");
+    assert_eq(_kiran_keys_have("size=3!> of floor ceiling", str_from("ceiling")), 1, "the last one");
+    assert_eq(_kiran_keys_have("size=3!> of", str_from("3")), 0, "no marks");
+    assert_eq(_kiran_keys_have("", str_from("")), 0, "nor nothing");
+}
+
+# How far two words are apart.
+fn apart(a: cstring, b: cstring): i64 { return _kiran_key_apart(a, strlen(a), b, strlen(b)); }
+# See apart.
+fn test_apart() {
+    test_group("how far apart");
+    assert(apart("size", "size") == 0 && apart("", "abc") == 3 && apart("abc", "") == 3, "none, and all");
+    assert(apart("abcd", "abdc") == 1 && apart("ab", "ba") == 1, "two that are swapped");
+    assert(apart("kitten", "sitting") == 3 && apart("flaw", "lawn") == 2, "Levenshtein's");
+    assert(apart("ca", "abc") == 3, "nothing between two that are swapped");
+    assert(apart("abcdefghijklmnopqrstuvwx", "bcdefghijklmnopqrstuvwxy") == 2, "24 letters");
+}
+
+# So many that nobody wants to read them.
+fn test_many() {
+    test_group("many");
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n[[entities]]\nname = \"a\"\n");
+    for (var i = 0; i < 300; i += 1) {
+        str_builder_add_cstr(sb, "x");
+        str_builder_add_int(sb, i);
+        str_builder_add_cstr(sb, " = 1\n");
+    }
+    told(load(str_cstr(str_builder_build(sb)), KIRAN_SCENE_TOML));
+    assert_eq(vec_len(list), 101, "a hundred");
+    assert(str_eq_cstr(vec_get(list, 0), "the scene itself: and there are more words that nobody "
+        + "knows") == 1, "and more");
+}
+
+const OWN = "_score = 5\n_editor = { color = [1, 0.5], open = true, note = \"a\\nb\", at = 1979-05-27 }\n";
+
+# What a scene is when it is written.
+fn written(s: *KiranSceneDef, format): cstring {
+    var t, v = kiran_scene_write(s, format, default_alloc(), err);
+    if (t == Err) { return kiran_error_text(err); }
+    return str_cstr(v);
+}
+# A level in TOML with this behind the name of its entity, and with it in the scene and in a prefab.
+fn with(text: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    str_builder_add_cstr(sb, text);
+    str_builder_add_cstr(sb, "[[prefabs]]\nname = \"p\"\n");
+    str_builder_add_cstr(sb, text);
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"a\"\n");
+    str_builder_add_cstr(sb, text);
+    return str_cstr(str_builder_build(sb));
+}
+# How often one text is in the other.
+fn times(text: cstring, what: cstring): i64 {
+    var many = 0;
+    var n = strlen(what);
+    for (var i = 0; i + n <= strlen(text); i += 1) { many = many + (memeq(text + i, what, n) == 1); }
+    return many;
+}
+
+# Somebody's own.
+fn test_own() {
+    test_group("somebody's own");
+    assert_streq(wrong("_x = 1\n[[entities]]\nname = \"a\"\n_score = 5\n_ = 1\nmaterial = { _x = 1 }\n"),
+      "entity 'a': there is no such word: material._x", "is no mistake, but for what is in a table of kiran's");
+    for (var format = KIRAN_SCENE_CYML; format <= KIRAN_SCENE_TOML; format += 1) {
+        var s = load(with(OWN), KIRAN_SCENE_TOML);
+        var text = written(s, format);
+        assert_eq(times(text, OWN), 3, "is written as it was");
+        var again = load(text, format);
+        assert_streq(written(again, format), text, "and again");
+    }
+    var t, world = kiran_world_new(err);
+    var s: *KiranSceneDef = load(with(OWN), KIRAN_SCENE_TOML);
+    var u, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    assert(str_eq_cstr(kiran_scene_own(world, vec_get(roots, 0)), OWN) == 1, "a game can ask for it");
+    var v, text = kiran_scene_save(world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(), err);
+    assert(v == Ok && times(str_cstr(text), OWN) == 1, "and it is saved with the world");
+    s = load(with("_score = 6\n"), KIRAN_SCENE_TOML);
+    u, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    assert(u == Ok && str_eq_cstr(kiran_scene_own(world, vec_get(roots, 0)), "_score = 6\n") == 1, "another one");
+    s = load("name = \"S\"\n[[entities]]\nname = \"a\"\n", KIRAN_SCENE_TOML);
+    u, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    assert(u == Ok && kiran_scene_own(world, vec_get(roots, 0)) == 0, "or none");
+    assert(kiran_scene_own(world, KIRAN_ENTITY_NONE) == 0, "nor of nobody");
+    kiran_world_free(world);
+}
+
+# Without memory nothing is loaded.
+fn test_memory() {
+    test_group("without memory");
+    var text = "name = \"S\"\n_x = 1\n[[entities]]\nname = \"a\"\npositoin = 1\n_own = [1, 2]\nmaterial = { "
+        + "colour = 1 }\n";
+    var n = 0;
+    var right = 1;
+    var done = 0;
+    while (done == 0 && n < 400) {
+        var t, s = _kiran_scene_load_a(fail_after_n_allocs(n), text, strlen(text), KIRAN_SCENE_TOML, err);
+        if (t == Ok) { done = 1; } else { right = right & (s == KIRAN_ERR_OUT_OF_MEMORY); }
+        n = n + 1;
+    }
+    assert(right == 1 && done == 1 && n > 40, "nothing is loaded, and that is said");
+}
+
+# Calls all of them.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    test_words();
+    test_places();
+    test_known();
+    test_apart();
+    test_many();
+    test_own();
+    test_memory();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

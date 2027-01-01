@@ -1717,6 +1717,7 @@ fn _kiran_body_ways_up(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot): i
 # Does for kiran_scene_handle what there is to do for the body of an entity. One that is only elsewhere keeps all else
 # that the game has made of it, and one of another size or shape is a new one.
 fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    if (kiran_resource<KiranPhysics>(w) == 0) { return 0; }          # it was taken away: as if it had never begun
     var entity = one.entity;
     var d: *KiranPhysicsDef = one.def.physics;
     if (d == 0) {
@@ -1860,7 +1861,10 @@ fn _kiran_physics_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64
     d.physics = _kiran_physics_def(0);
     var body: *KiranBody = kiran_get<KiranBody>(w, one.entity);
     var c: *KiranCollider = kiran_get<KiranCollider>(w, one.entity);
-    if (body == 0 || c == 0) { return 0; }
+    if (body == 0 || c == 0) {
+        if (kiran_resource<KiranPhysics>(w) == 0) { d.physics = before; }          # nobody could have got one
+        return 0;
+    }
     if (before != 0) {
         var b: KiranBody;
         var same: KiranCollider;

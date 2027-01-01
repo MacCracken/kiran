@@ -603,6 +603,57 @@ fn test_memory() {
     kiran_world_free(w);
 }
 
+# A level whose file changes while a ball falls.
+fn falling(lamp: cstring, ball: cstring): *KiranSceneDef {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Lamp\"\nlight_intensity = ");
+    str_builder_add_cstr(sb, lamp);
+    str_builder_add_cstr(sb, "\n[[entities]]\nname = \"Ball\"\nposition = [");
+    str_builder_add_cstr(sb, ball);
+    str_builder_add_cstr(sb, ", 50, 0]\nphysics = { body_type = \"dynamic\", collider = { shape = \"ball\" } }\n");
+    return load(str_cstr(str_builder_build(sb)));
+}
+# So many steps.
+fn falls(n): i64 {
+    for (var i = 0; i < n; i += 1) {
+        var t, v = kiran_physics_step(world, err);
+        if (t == Err) { return 0; }
+    }
+    return 1;
+}
+# See falling.
+fn test_reload() {
+    test_group("a file that changes");
+    var y: f64[2];
+    var was: *KiranSceneDef = falling("1", "3");
+    for (var k = 0; k < 2; k += 1) {
+        anew();
+        var t, v = kiran_scene_spawn(world, was, KIRAN_ENTITY_NONE, default_alloc(), err);
+        roots = v;
+        falls(30);
+        if (k == 1) {
+            var group: i64[1];
+            var done: i64[1];
+            group[0] = kiran_get<KiranSceneOrigin>(world, root(0)).group;
+            var next: *KiranSceneDef = falling("2", "3");
+            t, v = _kiran_scene_reload(world, next, was, &group, &done, err);
+            assert(t == Ok && done[0] == 1 && bodies() == 1, "another lamp");
+            was = next;
+        }
+        falls(30);
+        y[k] = place(root(1)).position[1];
+    }
+    assert(y[0] == y[1] && y[0] < 50.0 && place(root(1)).position[0] == 3.0, "the ball falls on as if nothing were");
+    var number = body(root(1));
+    var group: i64[1];
+    var done: i64[1];
+    group[0] = kiran_get<KiranSceneOrigin>(world, root(0)).group;
+    var t, v = _kiran_scene_reload(world, falling("2", "4"), was, &group, &done, err);
+    var p: *KiranBodyPlace = place(root(1));
+    assert(t == Ok && body(root(1)) == number && p.position[0] == 4.0 && p.position[1] == 50.0,
+      "until the file moves it");
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -618,6 +669,7 @@ fn main() {
     test_saved_place();
     test_saved_mirrored();
     test_memory();
+    test_reload();
     kiran_world_free(world);
     return assert_summary();
 }
