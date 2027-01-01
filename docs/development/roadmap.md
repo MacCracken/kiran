@@ -11,7 +11,7 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 | Version | What it is about | Waits for |
 |---|---|---|
 | [2.0.3](#203--faster-frames) | faster frames | nothing |
-| [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a loudspeaker | two decisions |
+| [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a camera that follows, a loudspeaker | a few decisions |
 | [2.2.0](#220--menus-and-text) | menus and text in a running game | 2.1.0 |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
 | [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | a few decisions |
@@ -68,6 +68,12 @@ Then:
     `wl_surface`. cylander opens a window on Wayland and AGNOS with keys and pointer, but speaks Wayland by itself, without libwayland, and
     takes finished pixels.
   - **To be decided**: gamepads. `KiranInput` knows them, and no library here reads one.
+- [ ] **A camera that follows, from a level** (the maintainer, 2027-01-01) — `KiranFollow` trails behind by its `smoothing`, in code only, and
+      always looks straight at whom it follows. What it is to get:
+  - a lag for turning as well, and one of its own for up and down, so that a jump doesn't shake the picture;
+  - a place behind somebody that turns with them, and not only an offset in the world;
+  - a distance that it never falls back beyond, and a stop before walls, which it passes through today;
+  - **to be decided**: its words in a level.
 - [ ] **A loudspeaker** (the maintainer, 2026-12-30) — kiran makes the finished sound, and a game still has to bring it to a device
       itself. vani plays it, on Linux only, and the loop has to ask for it ([ADR 016](../adr/016-sound-that-is-finished.md)).
 - [ ] **Files that are read in the background** — `kiran_loader_poll` reads in the thread that asks, as in 1.1.0, so a large file holds
