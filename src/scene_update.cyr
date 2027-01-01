@@ -237,6 +237,17 @@ fn _kiran_text_same(a: Str, b: Str): i64 {
     return str_eq(a, b) == 1;
 }
 
+# Whether two surfaces are the same.
+#must_use
+fn _kiran_material_same(a: *KiranMaterial, b: *KiranMaterial): i64 {
+    var p = a;
+    var q = b;
+    var same = memeq(p + offsetof(KiranMaterial, color), q + offsetof(KiranMaterial, color), 16) == 1;
+    same = same & (_kiran_f32_bits(a.metallic) == _kiran_f32_bits(b.metallic));
+    same = same & (_kiran_f32_bits(a.roughness) == _kiran_f32_bits(b.roughness));
+    return same & _kiran_text_same(a.texture, b.texture);
+}
+
 # Whether two versions of a scene give somebody the same part k. A place is asked for as a whole.
 #must_use
 fn _kiran_part_same(a: *KiranParts, b: *KiranParts, k): i64 {
@@ -257,12 +268,7 @@ fn _kiran_part_same(a: *KiranParts, b: *KiranParts, k): i64 {
             return 1;
         }
         _KIRAN_PART_MATERIAL => {
-            var m: *KiranMaterial = _kiran_as<KiranMaterial>(p);
-            var n: *KiranMaterial = _kiran_as<KiranMaterial>(q);
-            var same = memeq(p + offsetof(KiranMaterial, color), q + offsetof(KiranMaterial, color), 16) == 1;
-            same = same & (_kiran_f32_bits(m.metallic) == _kiran_f32_bits(n.metallic));
-            same = same & (_kiran_f32_bits(m.roughness) == _kiran_f32_bits(n.roughness));
-            return same & _kiran_text_same(m.texture, n.texture);
+            return _kiran_material_same(_kiran_as<KiranMaterial>(p), _kiran_as<KiranMaterial>(q));
         }
         _ => { }
     }

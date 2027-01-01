@@ -1744,8 +1744,8 @@ fn kiran_scene_check_files(s: *KiranSceneDef, a, err: *KiranError): Result
 ## origin
 
 What an entity from a scene remembers of its entry there: whose it is, what it is called in the file,
-and the sound, the body, the words and the place that it has there. By that a changed scene finds its entities again
-(scene_update.cyr), and a saved one keeps its ids and its digits (scene_save.cyr).
+its prefab, and the sound, the body, the words and the place that it has there. By that a changed scene finds its
+entities again (scene_update.cyr), and a saved one keeps its ids, its digits and its prefabs (scene_save.cyr).
 
 ```cyrius
 # `root` is the entity at the top of its tree in the scene, or itself, and leads there even when those in between are
@@ -1755,6 +1755,10 @@ and the sound, the body, the words and the place that it has there. By that a ch
 # and `size` are where the file or its prefab puts it, how turned and how large, and `placed`, `turned` and `sized`
 # whether they give a place, a turn and a size. `own` is what its entry says in words of somebody's own, or 0.
 #
+# `prefab` is the id of the prefab that it was made of, or 0. `said` has what its entry says itself, a bit for each
+# _KIRAN_SAID_* and, from _KIRAN_SAID_WORDS on, for each of the words; the rest is the prefab's, or nobody's. `own_tags`
+# is how many tags the entry has, which are its first ones.
+#
 # When whoever does something with one of these parts has failed (kiran_scene_handle), `missed` has a bit for it, by its
 # KIRAN_SCENE_*, and the part is still the one before. `late` is how a body should have been moved, see KiranSpawned.
 struct KiranSceneOrigin {
@@ -1763,6 +1767,7 @@ struct KiranSceneOrigin {
     sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS];
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3]; sized;
     missed; late; own: Str;
+    prefab: Str; said; own_tags;
 }
 ```
 
@@ -1959,20 +1964,44 @@ if (t == Ok) { file_write_atomic("levels/one.cyml", str_data(text), str_len(text
 
 Written are the name, the place, the turn and the size of an entity, its light, tags, surface and note, and its
 sound and its body: what they are by now, if somebody says so (kiran_scene_handle_saving), and otherwise what its
-scene gave it. What a prefab gave it is its own by now: the prefabs themselves aren't written. An entity from a
-scene keeps its id, and what nobody has changed since has the digits that it had in the file.
+scene gave it. An entity from a scene keeps its id, and what nobody has changed since has the digits that it had in
+the file.
+
+An entity doesn't know the scene that it came from, but for its prefab's name. So what a prefab gave it is written as
+its own. Whoever still has that scene hands it over, and then its description and its prefabs are written as well, and
+of whoever is made of one only what is different:
+
+```cyrius
+var t, text = kiran_scene_save_from(world, level, roots, KIRAN_SCENE_CYML, a, &err);
+```
 
 ```cyrius
 # What is being saved. `marks` has a byte for each slot of the world: 1 for an entity below another one that is
 # listed, 2 for one that is saved. `code` is what somebody failed with who says what a sound or a body is, and then
-# `err` is written; or 0 when there was no memory.
-struct KiranSaving { w: *KiranWorld; s: *KiranSceneDef; marks; code; err: *KiranError; }
+# `err` is written; or 0 when there was no memory. `from` is the scene that they came from, or 0.
+struct KiranSaving { w: *KiranWorld; s: *KiranSceneDef; marks; code; err: *KiranError; from: *KiranSceneDef; }
+
+# Makes the record of a scene of the entities of the vec `entities`, and all that hangs on them: what kiran_scene_load
+# makes of a file. An editor changes something in it and writes it by kiran_scene_write. `from` is the scene that they
+# came from, for its name, its description and its prefabs; kiran_scene_save_from says what it does. For 0 the scene has
+# no name.
+#
+# `Ok` with a *KiranSceneDef, which kiran_scene_free gives back; `Err` without memory. Its texts and lists are partly
+# those of the world and of `from`, so it is good for as long as nobody changes either, and it goes before them.
+fn kiran_scene_describe(w: *KiranWorld, from: *KiranSceneDef, entities, err: *KiranError): Result
 
 # Writes the entities of the vec `entities`, and all that hangs on them, as a scene called `name`. `Ok` with the text,
 # a Str in the memory of `a`; `Err` without memory, or when the format can't say it: TOML only goes
 # KIRAN_SCENE_TOML_LEVELS levels deep. It is also `Err` when nobody could load the text again, see kiran_scene_write.
 # Who hangs on somebody else of the list is written once, there, and who is gone is left out.
 fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result
+
+# The same for entities that came from the scene `from`, wherever they are by now: with its name, its description, its
+# words of somebody's own and all of its prefabs. Whoever is made of one of these is so in the text as well, and says
+# only what is different, and what their entry said before. So who changes the prefab changes all of them. Somebody who
+# has lost something that their prefab has, such as a light or a tag, is written in full, and without the prefab: a
+# scene has no words for that.
+fn kiran_scene_save_from(w: *KiranWorld, from: *KiranSceneDef, entities, format, a, err: *KiranError): Result
 
 # What the entry of an entity from a scene says in words of somebody's own, those that begin with an underscore, or 0
 # when it has none: as lines of TOML, `_score = 5`. kiran only keeps them, and saves them with the scene.

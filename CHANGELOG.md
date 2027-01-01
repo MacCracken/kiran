@@ -15,6 +15,7 @@ The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one pla
 - **physics** — a body and its entity in one place ([ADR 030](docs/adr/030-a-body-and-its-entity-in-one-place.md), [guide](docs/guides/making-a-game.md#where-a-body-is)). `kiran_bodies_play` joins them to the loop: a step moves the entity with its body, an entity that the game moves takes its body along, walls and lifts go with what they hang on, and between two steps everything is drawn on its way. `kiran_bodies_step`, `kiran_bodies_show` and `kiran_bodies_settle` are for loops of one's own. In two dimensions and in three
 - **world** — `kiran_read` and a `KiranReader`: several systems hear of the same event. `kiran_events_next_frame` lets old ones go, which the loop does. `kiran_drain` takes events away, as before
 - **world** — `kiran_clock_part` says how far the next step is due
+- **scene** — `kiran_scene_save_from` saves a level with its description and its prefabs ([ADR 032](docs/adr/032-a-level-that-is-saved-keeps-its-prefabs.md)). Whoever is made of a prefab says only what is different from it, and a level that nobody has touched comes back in its own words. `kiran_scene_describe` gives an editor the same as a record. `kiran_scene_save` writes everybody in full, as before
 - **oracle** — references for what is seen of a body between two steps, in 2D and 3D, and for the clock's part of a step
 
 ### Changed

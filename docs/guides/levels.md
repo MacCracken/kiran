@@ -166,10 +166,14 @@ A word that begins with an underscore belongs to a game or an editor, and can ha
 ```cyrius
 var level = kiran_scene_load_file("levels/yard.toml", &err)?;
 var roots = kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, a, &err)?;     # who hangs on nobody
-kiran_scene_free(level);
 ...
-kiran_scene_save(world, roots, str_from("Yard"), KIRAN_SCENE_TOML, a, &err)?;  # as a text, with all that has changed
+var text = kiran_scene_save_from(world, level, roots, KIRAN_SCENE_TOML, a, &err)?;   # with all that has changed
+kiran_scene_free(level);
 ```
+
+`kiran_scene_save_from` writes a text with the description and the prefabs of `level`. Whoever is made of a prefab says only what is different from it, so a level that nobody has touched comes back in its own words ([ADR 032](../adr/032-a-level-that-is-saved-keeps-its-prefabs.md)). Somebody who has lost something that their prefab has, such as a light, is written in full and without it: a level has no words for that.
+
+Who has no `level` any more, as it was freed after spawning, uses `kiran_scene_save(world, roots, str_from("Yard"), KIRAN_SCENE_TOML, a, &err)`. Then everybody is written in full, and there are no prefabs. An editor that wants to change the description or a prefab gets the scene before it is a text, by `kiran_scene_describe`, and writes it by `kiran_scene_write`.
 
 ## While the game runs
 

@@ -85,8 +85,9 @@ fn saves_or_not(): i64 {
     var v = 0;
     for (var n = 0; n < 200; n += 1) {
         # What kiran_scene_save does, with memory that ends after n requests.
-        t, v = _kiran_scene_save(fail_after_n_allocs(n), world, roots, str_from("S"), KIRAN_SCENE_TOML, default_alloc(),
-          err);
+        var none: *KiranSceneDef = _kiran_scene_def(0);
+        t, v = _kiran_scene_describe(fail_after_n_allocs(n), world, none, roots, str_from("S"), err);
+        if (t == Ok) { t, v = kiran_scene_write(_kiran_scene_def(v), KIRAN_SCENE_TOML, default_alloc(), err); }
         if (t == Ok) { return n; }
         if (v != KIRAN_ERR_OUT_OF_MEMORY) { return -1; }
     }

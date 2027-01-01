@@ -332,9 +332,11 @@ fn _kiran_parts_many_tags(tags: *KiranTags, prefab: *KiranEntityDef): i64 {
     return right;
 }
 
-# Fills what the entity remembers of d, but for whose it is. Returns 1, or 0 without memory.
+# Fills what the entity remembers of d, which is made of `prefab` or of none, but for whose it is. Returns 1, or 0
+# without memory.
 #must_use
-fn _kiran_parts_origin(o: *KiranSceneOrigin, d: *KiranEntityDef, place: *KiranEntityDef, turn: *KiranEntityDef): i64 {
+fn _kiran_parts_origin(o: *KiranSceneOrigin, d: *KiranEntityDef, prefab: *KiranEntityDef, place: *KiranEntityDef,
+  turn: *KiranEntityDef): i64 {
     o.id = d.id != 0;
     o.called = _kiran_text_copy(_kiran_scene_called(d));
     if (o.called == 0) { return 0; }
@@ -342,6 +344,12 @@ fn _kiran_parts_origin(o: *KiranSceneOrigin, d: *KiranEntityDef, place: *KiranEn
     o.placed = place.placed;
     for (var k = 0; k < 4; k += 1) { o.turn[k] = turn.turn[k]; }
     o.turned = turn.turned;
+    o.said = _kiran_origin_said(d);
+    o.own_tags = vec_len(d.tags);
+    if (prefab != 0) {
+        o.prefab = _kiran_text_copy(d.prefab);
+        if (o.prefab == 0) { return 0; }
+    }
     if (d.keys.own != 0) {
         o.own = _kiran_text_copy(d.keys.own);
         if (o.own == 0) { return 0; }
@@ -412,7 +420,7 @@ fn _kiran_parts_make(p: *KiranParts, d: *KiranEntityDef, prefab: *KiranEntityDef
         o.size[0] = at.scale.x;
         o.size[1] = at.scale.y;
         o.size[2] = at.scale.z;
-        right = _kiran_parts_origin(o, d, place, turn);
+        right = _kiran_parts_origin(o, d, prefab, place, turn);
     }
     if (right == 1 && tagged > 0) {
         right = kiran_tags_init(_kiran_part(p, _KIRAN_PART_TAGS));

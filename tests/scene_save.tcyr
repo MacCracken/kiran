@@ -339,25 +339,37 @@ fn once_free(state, p): i64 { return 0; }
 # See once_alloc.
 fn once_reset(state): i64 { return 0; }
 
+# Puts the scene together in the memory of `a` and writes it, as kiran_scene_save does.
+fn save_in(a, from: *KiranSceneDef): Result {
+    var s = _kiran_scene_describe(a, world, from, roots, str_from("S"), err)?;
+    return kiran_scene_write(_kiran_scene_def(s), CYML, a, err);
+}
 # Without memory it says so, wherever that is.
 fn test_memory() {
     test_group("memory");
-    anew();
-    spawn("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nturn = [0, 0, 1, 60]\ntags = [\"x\"]\n"
-      + "[[entries]]\nkind = \"entity\"\n"
-      + "id = \"b\"\nparent = \"a\"\n", CYML);
-    vec_push(roots, made(0));
-    var a = allocator_new(&once_alloc, &once_realloc, &once_free, &once_reset, 0);
-    refuse = 0;
-    var t, v = _kiran_scene_save(a, world, roots, str_from("S"), CYML, a, err);
-    var all = calls;
-    var right = t == Ok && all > 30;
-    for (refuse = 1; refuse <= all; refuse += 1) {
+    for (var way = 0; way < 2; way += 1) {
+        anew();
+        var from: *KiranSceneDef = _kiran_scene_def(0);
+        if (way == 1) { from = level(LAMPS, TOML); } else {
+            spawn("name = \"S\"\n[[entries]]\nkind = \"entity\"\nid = \"a\"\nturn = [0, 0, 1, 60]\ntags = [\"x\"]\n"
+              + "[[entries]]\nkind = \"entity\"\n"
+              + "id = \"b\"\nparent = \"a\"\n", CYML);
+        }
+        vec_push(roots, made(0));
+        var a = allocator_new(&once_alloc, &once_realloc, &once_free, &once_reset, 0);
+        refuse = 0;
         calls = 0;
-        t, v = _kiran_scene_save(a, world, roots, str_from("S"), CYML, a, err);
-        right = right && t == Err && v == KIRAN_ERR_OUT_OF_MEMORY;
+        var t, v = save_in(a, from);
+        var all = calls;
+        var right = t == Ok && all > 30;
+        for (refuse = 1; refuse <= all; refuse += 1) {
+            calls = 0;
+            t, v = save_in(a, from);
+            right = right && t == Err && v == KIRAN_ERR_OUT_OF_MEMORY;
+        }
+        refuse = 0;
+        assert(right, "each allocation refused once");
     }
-    assert(right, "each allocation refused once");
 }
 
 var asked = 0;                                             # how many sounds and bodies somebody was asked for
@@ -411,6 +423,122 @@ fn test_now() {
     assert(t == Ok && is(saved("S", KIRAN_SCENE_TOML), crate) == 1, "and nobody any more");
 }
 
+# The roots, written with what the scene has that they came from.
+fn saved_from(s: *KiranSceneDef, format): Str {
+    var t, text = kiran_scene_save_from(world, s, roots, format, default_alloc(), err);
+    if (t == Ok) { return text; }
+    println(kiran_error_text(err));
+    return 0;
+}
+# Spawns a scene into a new world, and returns it.
+fn level(text: cstring, format): *KiranSceneDef {
+    anew();
+    var s: *KiranSceneDef = load(str_from(text), format);
+    var t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    roots = v;
+    return s;
+}
+# A lamp as a prefab, and two of them, of which the second says more.
+const LAMPS = "name = \"Yard\"\ndescription = \"Behind the mill\"\n_mood = \"calm\"\n\n"
+    + "[[prefabs]]\nname = \"lamp\"\nposition = [1.0, 2.0, 3.0]\nturn = [0.0, 1.0, 0.0, 30.0]\nsize = [2.0, 2.0, 2.0]\n"
+    + "light_intensity = 2.5\ntags = [\"lit\", \"iron\"]\n[prefabs.material]\ncolor = [1.0, 0.5, 0.25, 1.0]\n"
+    + "metallic = 0.5\nroughness = 0.125\n\n[[prefabs]]\nname = \"bench\"\n\n"
+    + "[[entities]]\nname = \"One\"\nprefab = \"lamp\"\n\n"
+    + "[[entities]]\nname = \"Two\"\nprefab = \"lamp\"\nposition = [0.1, 2.0, 3.0]\nlight_intensity = 2.5\n"
+    + "tags = [\"iron\", \"new\"]\n\n[[entities.children]]\nname = \"Moth\"\n";
+
+# Levels that are saved with their prefabs, as salai asked for it.
+fn test_from() {
+    test_group("with the scene that they came from");
+    var s: *KiranSceneDef = level(LAMPS, TOML);
+    assert(is(saved_from(s, TOML), LAMPS) == 1, "a level that nobody has touched comes back in its own words");
+    assert(vec_len(s.prefabs) == 2
+      && str_eq_cstr(saved("Yard", TOML), LAMPS) == 0, "without the scene it has no prefabs");
+    # Each thing that one of them has otherwise by now.
+    var one = vec_get(roots, 0);
+    place(one).position.y = f32_from(7.5);
+    var head = "name = \"One\"\nprefab = \"lamp\"\n";
+    assert(holds(saved_from(s, TOML), head, "position = [1.0, 7.5, 3.0]\n\n") == 1, "where it is");
+    place(one).position.y = f32_from(2.0);
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 0.0, 1.0, 0.0);
+    kiran_transform_turn(place(one), &q);
+    kiran_transform_size(place(one), 1.0, 1.0, 1.0);
+    assert(holds(saved_from(s, TOML), head, "turn = [0.0, 0.0, 1.0, 0.0]\nsize = [1.0, 1.0, 1.0]\n\n") == 1,
+      "that it is not turned, nor large");
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 30.0);
+    kiran_transform_turn(place(one), &q);
+    kiran_transform_size(place(one), 2.0, 2.0, 2.0);
+    assert(is(saved_from(s, TOML), LAMPS) == 1, "and once all is as before, nothing");
+    kiran_get<KiranLight>(world, one).intensity = f32_from(4.0);
+    assert(holds(saved_from(s, TOML), head, "light_intensity = 4.0\n\n") == 1, "its light");
+    kiran_get<KiranLight>(world, one).intensity = f32_from(2.5);
+    kiran_get<KiranMaterial>(world, one).roughness = f32_from(1.0);
+    assert(holds(saved_from(s, TOML), head, "[entities.material]\ncolor = [1.0, 0.5, 0.25, 1.0]\nmetallic = 0.5\n"
+        + "roughness = 1.0\n\n") == 1, "its surface, as a whole");
+    kiran_get<KiranMaterial>(world, one).roughness = f32_from(0.125);
+    var right = kiran_tags_add(kiran_get<KiranTags>(world, one), str_from("old"));
+    assert(right == 1 && holds(saved_from(s, TOML), head, "tags = [\"old\"]\n\n") == 1, "a tag more");
+    var note: KiranNote;
+    right = kiran_note_init(&note, str_from("It flickers."));
+    kiran_set(world, one, &note, err);
+    assert(holds(saved_from(s, TOML), "name = \"One\"\ntext = \"It flickers.\"\n",
+        "prefab = \"lamp\"\ntags = [\"old\"]\n\n") == 1,
+      "and a note");
+    kiran_remove<KiranNote>(world, one, _kiran_as<KiranNote>(0));
+
+    # What a scene has no words for.
+    kiran_remove<KiranLight>(world, one, _kiran_as<KiranLight>(0));
+    var text: Str = saved_from(s, TOML);
+    assert(holds(text, "name = \"One\"\n", "position = [1.0, 2.0, 3.0]\n") == 1,
+      "who has lost their light is no lamp any more");
+    assert(holds(text, "name = \"Two\"\n", "prefab = \"lamp\"\n") == 1, "and the other one still is");
+    s = level(LAMPS, TOML);
+    vec_truncate(kiran_get<KiranTags>(world, vec_get(roots, 0)).list, 1);
+    assert(holds(saved_from(s, TOML), "name = \"One\"\n", "position = [1.0, 2.0, 3.0]\n") == 1,
+      "nor who has lost a tag");
+
+    # An editor.
+    var t, v = kiran_scene_describe(world, s, roots, err);
+    var d: *KiranSceneDef = _kiran_scene_def(v);
+    assert(t == Ok && vec_len(d.prefabs) == 2 && vec_len(d.entities) == 3
+      && str_eq_cstr(d.description, "Behind the mill") == 1,
+      "an editor gets the record");
+    d.description = str_from("In front of it");
+    kiran_scene_prefab(d, str_from("lamp")).light_intensity = f32_from(9.0);
+    t, v = kiran_scene_write(d, TOML, default_alloc(), err);
+    assert(t == Ok && holds(v, "description = ", "\"In front of it\"\n") == 1
+      && holds(v, "light_intensity = ", "9.0\n") == 1,
+      "and can change something in it");
+    kiran_scene_free(d);
+    assert(kiran_scene_prefab(s, str_from("lamp")).light_intensity == 2.5, "which is no longer the first one's");
+    t, v = kiran_scene_describe(world, _kiran_scene_def(0), roots, err);
+    assert(t == Ok && vec_len(_kiran_scene_def(v).prefabs) == 0
+      && str_len(_kiran_scene_def(v).name) == 0, "also of none");
+    kiran_scene_free(_kiran_scene_def(v));
+
+    # One that comes while the game goes on.
+    t, v = kiran_scene_spawn_prefab(world, s, str_from("lamp"), str_from("Three"), KIRAN_ENTITY_NONE, err);
+    vec_push(roots, v);
+    assert(holds(saved_from(s, TOML), "name = \"Three\"\n", "prefab = \"lamp\"\n") == 1,
+      "and one that the game has made of it");
+    # A scene that has the prefab no more.
+    var other: *KiranSceneDef = load(str_from("name = \"Other\"\n"), TOML);
+    text = saved_from(other, TOML);
+    assert(holds(text, "name = \"", "Other\"\n") == 1
+      && str_contains(text, str_from("prefab")) == 0, "without it they are written in full");
+}
+# Whether `next` comes right behind the first `before` in a text.
+fn holds(text: Str, before: cstring, next: cstring): i64 {
+    if (text == 0) { return 0; }
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, before);
+    str_builder_add_cstr(sb, next);
+    if (strstr(str_cstr(text), str_cstr(str_builder_build(sb))) >= 0) { return 1; }
+    println(text);
+    return 0;
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -425,6 +553,7 @@ fn main() {
     test_deep();
     test_ids();
     test_memory();
+    test_from();
     test_now();
     return assert_summary();
 }

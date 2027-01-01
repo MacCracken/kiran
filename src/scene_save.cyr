@@ -5,13 +5,19 @@
 #
 # Written are the name, the place, the turn and the size of an entity, its light, tags, surface and note, and its
 # sound and its body: what they are by now, if somebody says so (kiran_scene_handle_saving), and otherwise what its
-# scene gave it. What a prefab gave it is its own by now: the prefabs themselves aren't written. An entity from a
-# scene keeps its id, and what nobody has changed since has the digits that it had in the file.
+# scene gave it. An entity from a scene keeps its id, and what nobody has changed since has the digits that it had in
+# the file.
+#
+# An entity doesn't know the scene that it came from, but for its prefab's name. So what a prefab gave it is written as
+# its own. Whoever still has that scene hands it over, and then its description and its prefabs are written as well, and
+# of whoever is made of one only what is different:
+#
+#     var t, text = kiran_scene_save_from(world, level, roots, KIRAN_SCENE_CYML, a, &err);
 
 # What is being saved. `marks` has a byte for each slot of the world: 1 for an entity below another one that is
 # listed, 2 for one that is saved. `code` is what somebody failed with who says what a sound or a body is, and then
-# `err` is written; or 0 when there was no memory.
-struct KiranSaving { w: *KiranWorld; s: *KiranSceneDef; marks; code; err: *KiranError; }
+# `err` is written; or 0 when there was no memory. `from` is the scene that they came from, or 0.
+struct KiranSaving { w: *KiranWorld; s: *KiranSceneDef; marks; code; err: *KiranError; from: *KiranSceneDef; }
 
 const _KIRAN_SAVE_BELOW = 1;
 const _KIRAN_SAVE_DONE = 2;
@@ -144,8 +150,180 @@ fn _kiran_save_one(c: *KiranSaving, entity, up: *KiranEntityDef): *KiranEntityDe
         if (_kiran_save_part(c, entity, d, part) == 0) { return none; }
     }
     word = KIRAN_SCENE_FILTERS - _KIRAN_SCENE_WORD;
-    if (o != 0) { _kiran_filters_keep(_kiran_word_def(d.words[word]), _kiran_word_def(o.words[word])); }
+    if (o == 0) { return d; }
+    _kiran_filters_keep(_kiran_word_def(d.words[word]), _kiran_word_def(o.words[word]));
+    if (c.from != 0 && _kiran_save_shorter(c, d, o) == 0) { return none; }
     return d;
+}
+
+# ── who is made of a prefab ────────────────────
+
+# Whether an entry can say what d has if it is made of this prefab, which gives whatever the entry doesn't say: a light,
+# a surface, a note or a word that the prefab has and d doesn't can't be said.
+#must_use
+fn _kiran_save_can_link(d: *KiranEntityDef, prefab: *KiranEntityDef): i64 {
+    var light = KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD;
+    if (d.lit == 0 && d.words[light] == 0 && (prefab.lit == 1 || prefab.words[light] != 0)) { return 0; }
+    if (d.material == 0 && prefab.material != 0) { return 0; }
+    if (d.text == 0 && prefab.text != 0) { return 0; }
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (k != light && d.words[k] == 0 && prefab.words[k] != 0) { return 0; }
+    }
+    return 1;
+}
+
+# The tags of an entity of this prefab that its entry says: what the prefab hasn't, and its first `own` ones, which were
+# there before. Returns a vec in the memory of `al`, 0 without memory, or -1 when one of the prefab's is missing.
+#must_use
+fn _kiran_save_tags(al, tags, prefab, own): i64 {
+    var has = map_new_str_a(al);
+    var out = vec_new_a(al);
+    if (has == 0 || out == 0) { return 0; }
+    for (var i = 0; i < vec_len(prefab); i += 1) {
+        if (map_set_a(al, has, vec_get(prefab, i), 1) < 0) { return 0; }
+    }
+    var missing = map_size(has);
+    for (var i = 0; i < vec_len(tags); i += 1) {
+        var tag = vec_get(tags, i);
+        var there = map_has(has, tag);
+        if (there == 1) {
+            missing = missing - (map_get(has, tag) == 1);
+            if (map_set_a(al, has, tag, 2) < 0) { return 0; }
+        }
+        if (there == 1 && i >= own) { continue; }
+        if (vec_push_a(al, out, tag) < 0) { return 0; }
+    }
+    if (missing > 0) { return -1; }
+    return out;
+}
+
+# Leaves out of d where the entity is, how turned and how large, as far as the prefab says the same, or nobody anything,
+# and the entry of its scene didn't. What the prefab says otherwise d has to say, also that it isn't turned.
+fn _kiran_save_shorter_place(d: *KiranEntityDef, said, prefab: *KiranEntityDef): i64 {
+    var at = d;
+    var other = prefab;
+    var same = 1;
+    for (var k = 0; k < 3; k += 1) {
+        # Nowhere is where nobody has put it, at 0, 0, 0.
+        var x: f32 = 0.0;
+        var y: f32 = 0.0;
+        if (d.placed == 1) { x = d.position32[k]; }
+        if (prefab.placed == 1) { y = prefab.position32[k]; }
+        same = same & (x == y);
+        if (d.placed == 0) {
+            d.position[k] = 0.0;
+            d.position32[k] = 0.0;
+        }
+    }
+    d.placed = same == 0 || (said & _KIRAN_SAID_PLACE) != 0;
+    if (prefab.turned == 1) {
+        if (d.turned == 0) {
+            d.turned = 1;
+            d.turn[0] = 0.0;
+            d.turn[1] = 0.0;
+            d.turn[2] = 1.0;
+            d.turn[3] = 0.0;
+        }
+        var q: HQuatf;
+        kiran_turn_set(&q, d.turn[0], d.turn[1], d.turn[2], d.turn[3]);
+        same = _kiran_turn_is(other + offsetof(KiranEntityDef, turn), &q);
+        if (same == 1 && (said & _KIRAN_SAID_TURN) == 0) { d.turned = 0; }
+    }
+    if (d.sized == 0 && (prefab.sized == 1 || (said & _KIRAN_SAID_SIZE) != 0)) {
+        d.sized = 1;
+        for (var k = 0; k < 3; k += 1) { d.size[k] = 1.0; }
+    }
+    if (prefab.sized == 1 && (said & _KIRAN_SAID_SIZE) == 0) {
+        same = memeq(at + offsetof(KiranEntityDef, size), other + offsetof(KiranEntityDef, size), 12);
+        if (same == 1) { d.sized = 0; }
+    }
+    return 0;
+}
+
+# Whether the light that d says is the prefab's.
+#must_use
+fn _kiran_save_same_light(d: *KiranEntityDef, prefab: *KiranEntityDef): i64 {
+    var word = KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD;
+    var a: KiranLight;
+    var b: KiranLight;
+    memset(&a, 0, sizeof(KiranLight));
+    memset(&b, 0, sizeof(KiranLight));
+    kiran_light_init(&a, d.light_intensity);
+    kiran_light_init(&b, prefab.light_intensity);
+    if (d.words[word] != 0) { _kiran_light_read(&a, _kiran_word_def(d.words[word])); }
+    if (prefab.words[word] != 0) { _kiran_light_read(&b, _kiran_word_def(prefab.words[word])); }
+    return memeq(&a, &b, sizeof(KiranLight)) == 1;
+}
+
+# The prefab of the scene that the entity of d can be one of, whose tags are off d's list then; or 0 when it has none,
+# the scene has it no more, or the entity has lost something of it. `bad` is set to 1 without memory.
+fn _kiran_save_prefab(c: *KiranSaving, d: *KiranEntityDef, o: *KiranSceneOrigin, bad: *i64): *KiranEntityDef {
+    var none: *KiranEntityDef = _kiran_entity_def(0);
+    if (o.prefab == 0) { return none; }
+    var prefab: *KiranEntityDef = kiran_scene_prefab(c.s, o.prefab);
+    if (prefab == 0) { return none; }
+    if (_kiran_save_can_link(d, prefab) == 0) { return none; }
+    if (vec_len(prefab.tags) == 0) { return prefab; }
+    var tags = _kiran_save_tags(c.s.al, d.tags, prefab.tags, o.own_tags);
+    bad[0] = tags == 0;
+    if (tags == 0 || tags == -1) { return none; }
+    d.tags = tags;
+    return prefab;
+}
+
+# Makes the entry d, which says all that the entity has, say no more than what it wouldn't have otherwise, from its
+# prefab or from nobody, and what the entry of its scene said itself. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_save_shorter(c: *KiranSaving, d: *KiranEntityDef, o: *KiranSceneOrigin): i64 {
+    var bad: i64[1];
+    bad[0] = 0;
+    var prefab: *KiranEntityDef = _kiran_save_prefab(c, d, o, &bad);
+    if (bad[0] == 1) { return 0; }
+    var nobody: KiranEntityDef;
+    if (prefab != 0) { d.prefab = prefab.id; } else {
+        memset(&nobody, 0, sizeof(KiranEntityDef));
+        prefab = &nobody;
+    }
+    _kiran_save_shorter_place(d, o.said, prefab);
+    var light = KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD;
+    if ((o.said & _KIRAN_SAID_LIGHT) == 0 && (d.lit == 1 || d.words[light] != 0)) {
+        if (_kiran_save_same_light(d, prefab) == 1 && (prefab.lit == 1 || prefab.words[light] != 0)) {
+            d.lit = 0;
+            d.words[light] = 0;
+        }
+    }
+    if (d.material != 0 && prefab.material != 0 && (o.said & _KIRAN_SAID_SURFACE) == 0) {
+        if (_kiran_material_same(d.material, prefab.material) == 1) { d.material = _kiran_material(0); }
+    }
+    if (d.text != 0 && prefab.text != 0 && (o.said & _KIRAN_SAID_NOTE) == 0) {
+        if (str_eq(d.text, prefab.text) == 1) { d.text = 0; }
+    }
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (k == light || d.words[k] == 0 || prefab.words[k] == 0) { continue; }
+        if ((o.said >> (_KIRAN_SAID_WORDS + k) & 1) == 1) { continue; }
+        if (_kiran_word_same(_kiran_word_def(d.words[k]), _kiran_word_def(prefab.words[k])) == 1) { d.words[k] = 0; }
+    }
+    return 1;
+}
+
+# Takes over from the scene `from` what no entity knows: its name, its description, its words of somebody's own and its
+# prefabs. Their texts stay `from`'s. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_save_take(s: *KiranSceneDef, from: *KiranSceneDef): i64 {
+    s.name = from.name;
+    s.description = from.description;
+    s.keys.own = from.keys.own;
+    for (var i = 0; i < vec_len(from.prefabs); i += 1) {
+        # A record of its own, as the writer can give one without a name a name.
+        var old: *KiranEntityDef = _kiran_entity_def(vec_get(from.prefabs, i));
+        var new: *KiranEntityDef = _kiran_scene_add(s, s.prefabs);
+        if (new == 0) { return 0; }
+        *new = *old;
+        # Of two with one name the first counts.
+        if (kiran_scene_prefab(from, old.id) != old) { continue; }
+        if (map_set_a(s.al, s.prefab_ids, old.id, new) < 0) { return 0; }
+    }
+    return 1;
 }
 
 # Fails without memory, or with what somebody else has failed with.
@@ -187,12 +365,14 @@ fn _kiran_save_tree(c: *KiranSaving, entity, mark): i64 {
     return 1;
 }
 
-# See kiran_scene_save. `al` is where the scene is put together.
-fn _kiran_scene_save(al, w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result {
+# Puts the scene together in the memory of `al`: `Ok` with it. It is called `name`, or as `from` is, of which one may
+# be 0.
+fn _kiran_scene_describe(al, w: *KiranWorld, from: *KiranSceneDef, entities, name: Str, err: *KiranError): Result {
     var marks = _kiran_zeros(al, vec_len(_kiran_world_entities(w).slots) + 1);
-    var c = KiranSaving { w, _kiran_scene_new(al), marks, 0, err };
+    var c = KiranSaving { w, _kiran_scene_new(al), marks, 0, err, from };
     if (c.s == 0 || c.marks == 0) { return _kiran_fail_memory(err); }
-    c.s.name = name;
+    if (from != 0 && _kiran_save_take(c.s, from) == 0) { return _kiran_fail_memory(err); }
+    if (name != 0) { c.s.name = name; }
     # An entity below another one of the list is saved there.
     for (var i = 0; i < vec_len(entities); i += 1) {
         var entity = vec_get(entities, i);
@@ -209,7 +389,23 @@ fn _kiran_scene_save(al, w: *KiranWorld, entities, name: Str, format, a, err: *K
             if (_kiran_save_tree(&c, entity, _KIRAN_SAVE_DONE) == 0) { return _kiran_save_fails(&c); }
         }
     }
-    return kiran_scene_write(c.s, format, a, err);
+    return Ok(c.s);
+}
+
+# Makes the record of a scene of the entities of the vec `entities`, and all that hangs on them: what kiran_scene_load
+# makes of a file. An editor changes something in it and writes it by kiran_scene_write. `from` is the scene that they
+# came from, for its name, its description and its prefabs; kiran_scene_save_from says what it does. For 0 the scene has
+# no name.
+#
+# `Ok` with a *KiranSceneDef, which kiran_scene_free gives back; `Err` without memory. Its texts and lists are partly
+# those of the world and of `from`, so it is good for as long as nobody changes either, and it goes before them.
+fn kiran_scene_describe(w: *KiranWorld, from: *KiranSceneDef, entities, err: *KiranError): Result {
+    var al = arena_allocator_growable(65536);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var t, v = _kiran_scene_describe(al, w, from, entities, 0, err);
+    if (t == Ok) { return Ok(v); }
+    arena_free(allocator_state(al));
+    return Err(v);
 }
 
 # Writes the entities of the vec `entities`, and all that hangs on them, as a scene called `name`. `Ok` with the text,
@@ -218,9 +414,24 @@ fn _kiran_scene_save(al, w: *KiranWorld, entities, name: Str, format, a, err: *K
 # Who hangs on somebody else of the list is written once, there, and who is gone is left out.
 # rust src/scene.rs: save_scene
 fn kiran_scene_save(w: *KiranWorld, entities, name: Str, format, a, err: *KiranError): Result {
+    return _kiran_scene_save(w, _kiran_scene_def(0), entities, name, format, a, err);
+}
+
+# The same for entities that came from the scene `from`, wherever they are by now: with its name, its description, its
+# words of somebody's own and all of its prefabs. Whoever is made of one of these is so in the text as well, and says
+# only what is different, and what their entry said before. So who changes the prefab changes all of them. Somebody who
+# has lost something that their prefab has, such as a light or a tag, is written in full, and without the prefab: a
+# scene has no words for that.
+fn kiran_scene_save_from(w: *KiranWorld, from: *KiranSceneDef, entities, format, a, err: *KiranError): Result {
+    return _kiran_scene_save(w, from, entities, 0, format, a, err);
+}
+
+# See kiran_scene_save.
+fn _kiran_scene_save(w: *KiranWorld, from: *KiranSceneDef, entities, name: Str, format, a, err: *KiranError): Result {
     var al = arena_allocator_growable(65536);
     if (al == 0) { return _kiran_fail_memory(err); }
-    var t, v = _kiran_scene_save(al, w, entities, name, format, a, err);
+    var t, v = _kiran_scene_describe(al, w, from, entities, name, err);
+    if (t == Ok) { t, v = kiran_scene_write(_kiran_scene_def(v), format, a, err); }
     arena_free(allocator_state(al));
     if (t == Err) { return Err(v); }
     return Ok(v);

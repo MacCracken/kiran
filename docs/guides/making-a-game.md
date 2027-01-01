@@ -194,7 +194,7 @@ While a query goes through the world nobody should come or go. `KiranCommands` w
 | heat, blows, wings | `kiran_heat_start`, `kiran_heat_run`; `kiran_wear_start`; `kiran_wings_start` | [dynamics](dynamics.md) |
 | plants, germs, what is radioactive | `kiran_plants_start`, `kiran_plants_step` and their like | [living things](living-things.md) |
 | planets, weather, chance | `kiran_orbits_start`, `kiran_weather_start`, `kiran_chance_start` | [sky and weather](sky-and-weather.md) |
-| saving | `kiran_scene_save` | [levels](levels.md#from-code) |
+| saving | `kiran_scene_save_from`, `kiran_scene_save` | [levels](levels.md#from-code) |
 | files that change while the game runs | `KiranSceneReloader`, `KiranAssets` | [reload, assets](../reference/kiran.md#reload) |
 | how long frames take | `KiranProfiler` | [profiler](../reference/kiran.md#profiler) |
 

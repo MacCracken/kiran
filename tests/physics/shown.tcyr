@@ -490,6 +490,28 @@ fn test_scenes() {
     assert(lies(child(table, 0), 6.0, 1.0, 0.0) == 1 && lies(root(1), 2.0, 9.0, 0.0) == 1,
       "what is moved before the first step counts");
 
+    # Somebody of a prefab who spins, seen between two steps: saved is how their body is turned.
+    begin("");
+    var spun = "[[prefabs]]\nname = \"P\"\nturn = [0.0, 0.0, 1.0, 30.0]\n\n"
+        + "[[entities]]\nname = \"W\"\nprefab = \"P\"\n"
+        + "[entities.physics]\nbody_type = \"kinematic\"\n[entities.physics.collider]\nshape = \"ball\"\n";
+    var wheel: *KiranSceneDef = load(spun);
+    t, roots = kiran_scene_spawn(world, wheel, KIRAN_ENTITY_NONE, default_alloc(), err);
+    var u, before_it = kiran_scene_write(wheel, TOML, default_alloc(), err);
+    step();
+    show(0.5);
+    var x, text_now = kiran_scene_save_from(world, wheel, roots, TOML, default_alloc(), err);
+    assert(u == Ok && x == Ok && str_eq(before_it, text_now) == 1, "a prefab's turn stays the prefab's");
+    speed(root(0)).angular = 6.0;
+    step();
+    show(0.5);
+    x, text_now = kiran_scene_save_from(world, wheel, roots, TOML, default_alloc(), err);
+    settle();
+    u, before_it = kiran_scene_save_from(world, wheel, roots, TOML, default_alloc(), err);
+    assert(u == Ok && x == Ok && str_eq(before_it, text_now) == 1 && str_contains(text_now, str_from("prefab = ")) == 1,
+      "and another one is that of the body");
+    kiran_scene_free(wheel);
+
     # Any level: each on another one, tipped, mirrored and of all sizes.
     var right = 1;
     for (var i = 0; i < 12 && right == 1; i += 1) {

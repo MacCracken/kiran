@@ -1,6 +1,6 @@
 # origin.cyr — what an entity from a scene remembers of its entry there: whose it is, what it is called in the file,
-# and the sound, the body, the words and the place that it has there. By that a changed scene finds its entities again
-# (scene_update.cyr), and a saved one keeps its ids and its digits (scene_save.cyr).
+# its prefab, and the sound, the body, the words and the place that it has there. By that a changed scene finds its
+# entities again (scene_update.cyr), and a saved one keeps its ids, its digits and its prefabs (scene_save.cyr).
 
 # `root` is the entity at the top of its tree in the scene, or itself, and leads there even when those in between are
 # gone. `parent` is whom it hangs on in the scene; the game may have hung it elsewhere since. `index` says where it
@@ -8,6 +8,10 @@
 # the file, and `id` is 1, or else its name. `sound`, `physics` and the `words` are copies, or 0. `position`, `turn`
 # and `size` are where the file or its prefab puts it, how turned and how large, and `placed`, `turned` and `sized`
 # whether they give a place, a turn and a size. `own` is what its entry says in words of somebody's own, or 0.
+#
+# `prefab` is the id of the prefab that it was made of, or 0. `said` has what its entry says itself, a bit for each
+# _KIRAN_SAID_* and, from _KIRAN_SAID_WORDS on, for each of the words; the rest is the prefab's, or nobody's. `own_tags`
+# is how many tags the entry has, which are its first ones.
 #
 # When whoever does something with one of these parts has failed (kiran_scene_handle), `missed` has a bit for it, by its
 # KIRAN_SCENE_*, and the part is still the one before. `late` is how a body should have been moved, see KiranSpawned.
@@ -17,6 +21,29 @@ struct KiranSceneOrigin {
     sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS];
     position: f64[3]; placed; turn: f64[4]; turned; size: f32[3]; sized;
     missed; late; own: Str;
+    prefab: Str; said; own_tags;
+}
+
+# What an entry can say itself.
+enum _KiranSaid {
+    _KIRAN_SAID_PLACE = 1; _KIRAN_SAID_TURN = 2; _KIRAN_SAID_SIZE = 4;
+    _KIRAN_SAID_LIGHT = 8; _KIRAN_SAID_SURFACE = 16; _KIRAN_SAID_NOTE = 32;
+}
+# The first bit of its words.
+const _KIRAN_SAID_WORDS = 6;
+
+# What the entry d says itself. What it has from its prefab by now is `lent`.
+#must_use
+fn _kiran_origin_said(d: *KiranEntityDef): i64 {
+    var said = _KIRAN_SAID_PLACE * d.placed | _KIRAN_SAID_TURN * d.turned | _KIRAN_SAID_SIZE * d.sized;
+    said = said | _KIRAN_SAID_LIGHT * d.lit | _KIRAN_SAID_SURFACE * (d.material != 0);
+    said = said | _KIRAN_SAID_NOTE * (d.text != 0);
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (d.words[k] == 0 || (d.lent >> k & 1) == 1) { continue; }
+        said = said | 1 << (_KIRAN_SAID_WORDS + k);
+        if (_KIRAN_SCENE_WORD + k == KIRAN_SCENE_LIGHT) { said = said | _KIRAN_SAID_LIGHT; }
+    }
+    return said;
 }
 
 # A copy of a sound with texts of its own, or 0 without memory.
@@ -96,6 +123,7 @@ fn _kiran_origin_drop(o: *KiranSceneOrigin): i64 {
     _kiran_sound_free(o.sound);
     for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) { _kiran_word_free(_kiran_word_def(o.words[k])); }
     _kiran_text_free(o.own);
+    _kiran_text_free(o.prefab);
     return _kiran_physics_free(o.physics);
 }
 

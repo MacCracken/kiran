@@ -1,0 +1,300 @@
+# scene_prefabs.fcyr — random levels with prefabs, saved with the scene that they came from (kiran_scene_save_from), in
+# both formats. One that nobody has touched comes back in its own words. After random changes the text says another
+# world than before, and who loads it gets that one: everybody where they were, as large, as bright, with the same tags
+# and the same words, and in a level that is saved as the same text once more.
+
+const ROUNDS = 1500;
+
+var state = 88172645463325252;
+var wrong = 0;
+var touched = 0;                                           # worlds that were changed,
+var linked = 0;                                            # and entities that were still of a prefab then,
+var apart = 0;                                             # and those that were none any more
+
+# A number from 0 to below n (Marsaglia's xorshift).
+fn below(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+
+# What an entity and a prefab can say, in an order that TOML allows. Three of each kind, of which two are alike.
+fn piece(kind, i): cstring {
+    match kind * 4 + i {
+        0 => { return "position = [1, 2.5, -0.1]\n"; }
+        1 => { return "position = [0, 0, 0]\n"; }
+        2 => { return "position = [7, 0.1, 3]\n"; }
+        4 => { return "turn = [0, 0, 1, 60]\n"; }
+        5 => { return "turn = [1, 2, 3, 0.1]\n"; }
+        6 => { return "turn = [0, 1, 0, 0]\n"; }
+        8 => { return "size = [2, 2, 2]\n"; }
+        9 => { return "size = [1, 1, 1]\n"; }
+        10 => { return "size = [-1, 0.1, 3]\n"; }
+        12 => { return "light_intensity = 0.3\n"; }
+        13 => { return "light = { of = \"sun\", color = [1, 0, 0.1], intensity = 0.3 }\n"; }
+        14 => { return "light = { intensity = 0.3 }\n"; }
+        16 => { return "tags = [\"a\", \"b\"]\n"; }
+        17 => { return "tags = [\"c\"]\n"; }
+        18 => { return "tags = [\"b\", \"c\", \"b\"]\n"; }
+        20 => { return "model = { shape = \"box\" }\n"; }
+        21 => { return "model = { shape = \"ball\" }\ngrading = { exposure = 1 }\n"; }
+        22 => { return "filters = [\"invert\", { vibrance = 0.1 }]\ncreature = { fear = 0.3 }\n"; }
+        24 => { return "_own = { a = [1, 0.5], b = \"x\" }\n"; }
+        25 => { return "_score = 3\n"; }
+        28 => { return "[material]\ntexture = \"t\"\n"; }
+        29 => { return "[material]\ncolor = [0.1, 0.2, 0.3, 1]\nroughness = 0.7\n"; }
+        32 => { return "---\nA text.\n"; }
+        33 => { return "---\nAnother one.\n"; }
+        _ => { return ""; }
+    }
+    return "";
+}
+# Adds some of them, more of them for a smaller `few`.
+fn pieces(sb, few): i64 {
+    for (var kind = 0; kind < 9; kind += 1) {
+        if (below(few) == 0) { str_builder_add_cstr(sb, piece(kind, below(4))); }
+    }
+    return 0;
+}
+
+# A level of up to three prefabs p to r and eight entities a to h, each below one that came before or below none.
+fn level(): Str {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"S\"\n");
+    if (below(2) == 0) { str_builder_add_cstr(sb, "description = \"D\"\n_mood = 1\n"); }
+    var prefabs = below(4);
+    for (var i = 0; i < prefabs; i += 1) {
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"prefab\"\nid = \"");
+        str_builder_putc(sb, 112 + i);
+        str_builder_add_cstr(sb, "\"\n");
+        pieces(sb, 2);
+    }
+    var many = below(9);
+    for (var i = 0; i < many; i += 1) {
+        str_builder_add_cstr(sb, "[[entries]]\nkind = \"entity\"\nid = \"");
+        str_builder_putc(sb, 97 + i);
+        str_builder_add_cstr(sb, "\"\n");
+        if (i > 0 && below(2) == 0) {
+            str_builder_add_cstr(sb, "parent = \"");
+            str_builder_putc(sb, 97 + below(i));
+            str_builder_add_cstr(sb, "\"\n");
+        }
+        if (prefabs > 0 && below(4) > 0) {
+            str_builder_add_cstr(sb, "prefab = \"");
+            str_builder_putc(sb, 112 + below(prefabs));
+            str_builder_add_cstr(sb, "\"\n");
+        }
+        pieces(sb, 4);
+    }
+    return str_builder_build(sb);
+}
+
+# A scene of this text, or 0.
+fn load(text: Str, format): *KiranSceneDef {
+    var err: KiranError;
+    var t, s = kiran_scene_load(str_data(text), str_len(text), format, &err);
+    if (t == Ok) { return _kiran_scene_def(s); }
+    wrong = wrong + 1;
+    println(kiran_error_text(&err));
+    println(text);
+    return _kiran_scene_def(0);
+}
+
+# Which of two C strings comes first.
+fn order(a, b): i64 { return _kiran_name_order(a, b); }
+# A text with its entries sorted: in CYML the children of somebody can stand anywhere.
+fn sorted(text: Str): Str {
+    var parts = vec_new();
+    var from = 0;
+    for (var i = 1; i <= str_len(text); i += 1) {
+        if (i < str_len(text) && (load8(str_data(text) + i) != 91 || load8(str_data(text) + i + 1) != 91)) { continue; }
+        vec_push(parts, str_cstr(str_new(str_data(text) + from, i - from)));
+        from = i;
+    }
+    vec_sort_by(parts, &order);
+    var sb = str_builder_new();
+    for (var i = 0; i < vec_len(parts); i += 1) { str_builder_add_cstr(sb, vec_get(parts, i)); }
+    return str_builder_build(sb);
+}
+
+# Says what differs.
+fn differ(what: cstring, a: Str, b: Str): i64 {
+    wrong = wrong + 1;
+    if (wrong > 1) { return 0; }
+    println(what);
+    if (a != 0) { println(a); }
+    println("=== but");
+    if (b != 0) { println(b); }
+    return 0;
+}
+
+# The entity of a world that is called like this, or none.
+fn called(w: *KiranWorld, name: Str): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranSceneOrigin>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq(kiran_query_get<KiranSceneOrigin>(&q).called, name) == 1) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+# Whether each tag of one list is on the other one.
+fn among(a: *KiranTags, b: *KiranTags): i64 {
+    if (a == 0) { return 1; }
+    for (var i = 0; i < vec_len(a.list); i += 1) {
+        if (b == 0) { return 0; }
+        if (kiran_tags_has(b, vec_get(a.list, i)) == 0) { return 0; }
+    }
+    return 1;
+}
+# Whether entity a of one world has what b of another one has.
+fn alike(v: *KiranWorld, a, w: *KiranWorld, b): i64 {
+    if (b == KIRAN_ENTITY_NONE) { return 0; }
+    if (memeq(kiran_get<KiranTransform>(v, a), kiran_get<KiranTransform>(w, b),
+        sizeof(KiranTransform)) == 0) { return 0; }
+    var l: *KiranLight = kiran_get<KiranLight>(v, a);
+    var m: *KiranLight = kiran_get<KiranLight>(w, b);
+    if (l == 0 || m == 0) {
+        if (l != m) { return 0; }
+    } elif (memeq(l, m, sizeof(KiranLight)) == 0) { return 0; }
+    if (among(kiran_get<KiranTags>(v, a), kiran_get<KiranTags>(w, b)) == 0) { return 0; }
+    if (among(kiran_get<KiranTags>(w, b), kiran_get<KiranTags>(v, a)) == 0) { return 0; }
+    var s: *KiranMaterial = kiran_get<KiranMaterial>(v, a);
+    var t: *KiranMaterial = kiran_get<KiranMaterial>(w, b);
+    if (s == 0 || t == 0) {
+        if (s != t) { return 0; }
+    } elif (_kiran_material_same(s, t) == 0) { return 0; }
+    var n: *KiranNote = kiran_get<KiranNote>(v, a);
+    var o: *KiranNote = kiran_get<KiranNote>(w, b);
+    if (n == 0 || o == 0) {
+        if (n != o) { return 0; }
+    } elif (str_eq(n.text, o.text) == 0) { return 0; }
+    var x: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(v, a);
+    var y: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, b);
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) {
+        if (_KIRAN_SCENE_WORD + k == KIRAN_SCENE_LIGHT) { continue; }      # which is compared as a light
+        if (_kiran_word_same(_kiran_word_def(x.words[k]), _kiran_word_def(y.words[k])) == 0) { return 0; }
+    }
+    return _kiran_text_same(x.own, y.own);
+}
+
+# Changes something of an entity: to something of its own, to what somebody else could have, or to nothing.
+fn change(w: *KiranWorld, e): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, e);
+    var q: HQuatf;
+    match below(11) {
+        0 => { kiran_transform_move(t, f32_from(f64_from(below(3))), f32_from(2.5), f32_from(-0.1)); }
+        1 => { kiran_transform_move(t, f32_from(0.0), f32_from(0.0), f32_from(0.0)); }
+        2 => {
+            kiran_turn_set(&q, 0.0, 0.0, 1.0, f64_from(below(3) * 30));
+            kiran_transform_turn(t, &q);
+        }
+        3 => { kiran_transform_size(t, f32_from(f64_from(1 + below(2))), f32_from(2.0), f32_from(2.0)); }
+        4 => { kiran_transform_size(t, f32_from(1.0), f32_from(1.0), f32_from(1.0)); }
+        5 => {
+            var l: KiranLight;
+            kiran_light_init(&l, f32_from(0.3));
+            kiran_set(w, e, &l, 0);
+        }
+        6 => { kiran_remove<KiranLight>(w, e, _kiran_as<KiranLight>(0)); }
+        7 => {
+            var g: *KiranTags = kiran_get<KiranTags>(w, e);
+            if (g == 0) { return 0; }
+            if (below(2) == 0) {
+                for (var n = below(vec_len(g.list) + 1); n > 0; n = n - 1) { _kiran_text_free(vec_pop(g.list)); }
+            } else {
+                var right = kiran_tags_add(g, str_from("d"));
+            }
+        }
+        8 => { kiran_remove<KiranMaterial>(w, e, _kiran_as<KiranMaterial>(0)); }
+        9 => {
+            var n: KiranNote;
+            if (kiran_note_init(&n, str_from("A text.")) == 1) { kiran_set(w, e, &n, 0); }
+        }
+        _ => { kiran_remove<KiranNote>(w, e, _kiran_as<KiranNote>(0)); }
+    }
+    return 1;
+}
+
+# One level.
+fn round(): i64 {
+    var text: Str = level();
+    var s: *KiranSceneDef = load(text, KIRAN_SCENE_CYML);
+    if (s == 0) { return 0; }
+    var format = KIRAN_SCENE_CYML;
+    if (below(2) == 0) {
+        # The same in the other format.
+        var r, other = kiran_scene_write(s, KIRAN_SCENE_TOML, default_alloc(), 0);
+        kiran_scene_free(s);
+        if (r == Err) { return differ("a level that TOML can't say", text, 0); }
+        format = KIRAN_SCENE_TOML;
+        var again: Str = other;
+        text = again;
+        s = load(text, format);
+        if (s == 0) { return 0; }
+    }
+    var t, first = kiran_scene_write(s, format, default_alloc(), 0);
+    var u, w = kiran_world_new(0);
+    var roots = 0;
+    u, roots = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), 0);
+    var v, back = kiran_scene_save_from(w, s, roots, format, default_alloc(), 0);
+    if (t == Err || u == Err || v == Err) { return differ("a level that isn't saved", text, 0); }
+    if (str_eq(sorted(first), sorted(back)) == 0) { return differ("untouched", first, back); }
+
+    for (var n = below(12); n > 0; n = n - 1) {
+        var q: KiranQuery;
+        var who = below(kiran_entity_count(w) + 1);
+        kiran_query<KiranSceneOrigin>(w, &q);
+        while (kiran_query_next(&q) == 1) {
+            if (who == 0) { change(w, q.entity); }
+            who = who - 1;
+        }
+        touched = touched + 1;
+    }
+    t, back = kiran_scene_save_from(w, s, roots, format, default_alloc(), 0);
+    if (t == Err) { return differ("a world that isn't saved", text, 0); }
+    var next: *KiranSceneDef = load(back, format);
+    if (next == 0) { return 0; }
+    var x, y = kiran_world_new(0);
+    x, roots = kiran_scene_spawn(y, next, KIRAN_ENTITY_NONE, default_alloc(), 0);
+    if (kiran_entity_count(w) != kiran_entity_count(y)) { differ("how many there are", text, back); }
+    var q: KiranQuery;
+    kiran_query<KiranSceneOrigin>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var o: *KiranSceneOrigin = kiran_query_get<KiranSceneOrigin>(&q);
+        if (alike(w, q.entity, y, called(y, o.called)) == 0) {
+            differ("somebody is another one", text, back);
+            println(o.called);
+        }
+        if (o.prefab == 0) { continue; }
+        var d: *KiranEntityDef = kiran_scene_entity(next, o.called);
+        if (d.prefab != 0) { linked = linked + 1; } else { apart = apart + 1; }
+    }
+    t, first = kiran_scene_save_from(y, next, roots, format, default_alloc(), 0);
+    if (t == Err) { return differ("the second time", back, 0); }
+    if (str_eq(sorted(first), sorted(back)) == 0) { differ("the second time", back, first); }
+    kiran_world_free(w);
+    kiran_world_free(y);
+    kiran_scene_free(s);
+    kiran_scene_free(next);
+    return 1;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var live = 0;
+    for (var i = 0; i < ROUNDS && wrong == 0; i += 1) {
+        if (i == 9) { live = fl_live_count(); }
+        round();
+        alloc_reset();
+    }
+    assert_eq(wrong, 0, "a level keeps its prefabs, and is the same when it is loaded");
+    assert(touched > ROUNDS && linked > ROUNDS && apart > ROUNDS / 10, "enough of all kinds");
+    assert(fl_live_count() == live, "and no memory is lost");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

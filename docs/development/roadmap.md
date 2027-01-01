@@ -30,8 +30,8 @@ says so under "Breaking" in the changelog. The nine models that 1.1.0 documents 
 *Done when* a small game opens a window, is played with keys and mouse and is heard, and the same game runs without a window and gives the
 same bits.
 
-Events for several systems, one place for a body, the loop, and `kiran run`, which plays a level without a window, are built and not released
-yet. What is left:
+Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, and levels that keep their
+prefabs when they are saved are built and not released yet. What is left:
 
 - [ ] **`kiran-play`**, a second program, plays a level in a window, with sound, keys and mouse (the maintainer, 2027-01-01). `kiran run` lets
       only bodies move, and says what it passes over; the other one is to have the rest, as far as it fits into a program.
