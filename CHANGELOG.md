@@ -13,11 +13,13 @@ All notable changes to this project will be documented in this file.
 - **scripts** — for one entity at most as many messages wait as there are free places, 512 when there are no others. A script that was told something in every frame could fill all of them, and no other could be told anything
 - **world** — a frame that took longer than a quarter of a second counts for no more than that: 15 steps of 1/60 s (C115). After a night of standby a game goes on at once, where it had 1.7 million steps to do, and one that is too slow for its machine doesn't fall further behind. `clock.counted` says how much counts, and `delta` and `elapsed` still have all of it. Migration: a program that lets more time pass at once on purpose calls `kiran_clock_set_most(clock, F64_INFINITY, &err)`
 - **ci** — the workflows use the latest stable releases of their actions: checkout 7.0.1, upload-artifact 7.0.2, download-artifact 8.0.2 and action-gh-release 3.1.1, each held to its commit
+- **deps** — soorat 2.4.2, shabda 3.6.1 and dhvani 2.12.9. A model file that asks for more work than its size allows is refused, where 368 bytes could stop a game for 10 s; of 480 models none is. dhvani's resampler begins anywhere now, so kiran no longer sets its private counters
 - **gates** — a suite that runs scripts is repeated when it has failed since `wasmtime.exe` crashed beside it in Wine, and the gate says so. Without kiran that happened 4 times in 856 runs on a busy machine, and never in 1,460 on a real Windows
 - **docs** — the [roadmap](docs/development/roadmap.md) has only what is open, each item in one release from 2.0.1 to 2.9.0. New on it are the loudspeaker of 2.1.0, what the audit has left, and what ayatsuri, tawami and hada bring
 
 ### Fixed
 - **fluids**, **network**, **scripts** — a step of the water, a message and an answer left 96 bytes behind each that nobody could give back: 20 MB in an hour of water. A sentence, a question and a sound that is read still do
+- **voice** — without memory for the first voices of a program `kiran_voices_start` and `kiran_voices_language` give an error, where the program ended. Both belong in front of its first thread: after that a library can still end it
 
 ## [2.0.0] - 2026-12-31
 

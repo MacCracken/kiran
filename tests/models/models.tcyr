@@ -305,6 +305,13 @@ fn test_room() {
         + "[{\"attributes\":{\"POSITION\":0}}]}],\"accessors\":[{\"componentType\":5126,\"count\":5700000,"
         + "\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[0,0,0]}]}";
     t, v = kiran_model_read(few, strlen(few), str_from("a.glb"), err);
+    assert(said(t, v, "it asks for more work than its size allows") == 1, "what a small file asks for is refused");
+    # soorat lets a file ask for some 500 times its size, so with a megabyte of blanks it is kiran that says no.
+    var blanks = 1048576;
+    var long = alloc(blanks + strlen(few));
+    memset(long, 32, blanks);
+    memcpy(long + blanks, few, strlen(few));
+    t, v = kiran_model_read(long, blanks + strlen(few), str_from("a.glb"), err);
     assert(said(t, v, "it takes too much memory") == 1, "or the 256 MB that there are at most");
     # An empty model with very much air in it.
     var bare = "{\"asset\":{\"version\":\"2.0\"}}";

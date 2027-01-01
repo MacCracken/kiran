@@ -112,9 +112,9 @@ The newest tag of each that has cyrius 6.7.24 in its manifest; eight were update
 | Feature | Versions |
 |---|---|
 | core | hisab 3.6.2 |
-| `rendering` | soorat 2.4.1, prakash 2.16.0, ranga 2.5.1 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
-| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.8 (its core bundle), naad 2.3.9, shravan 2.12.10, goonj 2.4.1, garjan 2.9.2, ghurni 2.8.2 (with vani 1.3.2, shipped as well) |
-| `voice` | svara 3.15.2, shabda 3.6.0, prani 2.4.2 (with naad, goonj, varna 2.7.0, shabdakosh 3.5.0) |
+| `rendering` | soorat 2.4.2, prakash 2.16.0, ranga 2.5.1 (with mabda 4.5.4, which cyrius 6.7.24 ships) |
+| `audio` | abaco 2.11.0, sankoch 2.10.2, dhvani 2.12.9 (its core bundle), naad 2.3.9, shravan 2.12.10, goonj 2.4.1, garjan 2.9.2, ghurni 2.8.2 (with vani 1.3.2, shipped as well) |
+| `voice` | svara 3.15.2, shabda 3.6.1, prani 2.4.2 (with naad, goonj, varna 2.7.0, shabdakosh 3.5.0) |
 | `physics`, `fluids`, `navigation` | impetus 2.1.1, pravash 2.2.0, raasta 2.1.1 |
 | `ai`, `scripting`, `multiplayer` | hoosh 3.0.7 (its client bundle), kavach 3.14.11 (its bundle for modules), majra 2.13.5 (its relay bundle) |
 | `dynamics` | dravya 2.2.1, ushma 2.1.1, pavan 2.1.1; bijli 2.1.0 is not used |
@@ -529,8 +529,8 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L66 | bodh | **Three laws within 1 ulp**: Ebbinghaus' is up to 466 ulp off, Fitts' any number near where the result is 0, and infinite where a quotient doesn't fit, Hick's 1.5. `src/cognition.cyr` works them out in three f64s | nothing | **done**: bodh 2.1.1. kiran keeps its own three, as it needs nothing else of bodh |
 | L67 | itihas | **Another name for `str_lower` and `str_upper`**, which abaco has as well, for C strings. sankhya needs itihas, and dhvani abaco, so `world` and `audio` together have both: with itihas behind abaco the registry of units ends the program, and the other way round the compiler warns twice | M10 | filed 2026-12-30 in itihas: `str-lower-and-str-upper-collide-with-abaco`; done 2026-12-30: 2.7.2, with `xalloc`, which avatara has as well |
 | L68 | vanaspati | **An oak that takes as long as one**: by its preset it is half grown after 3 years of full growth, 6.5 with winters. `grown_after` in a level slows it | nothing | **done**: vanaspati 2.2.1, taken 2026-12-31: forestry's curve |
-| L69 | shabda | **An engine without memory**: `shabda_g2p_new` ends the program when its tables get none (`vec: alloc failed`), and returns 0 only for the engine itself | nothing: `kiran_voices_start` says so in its comment | filed 2026-12-31 in shabda: `an-engine-without-memory-ends-the-program` |
-| L70 | dhvani | **A resampler that begins in the middle**: a sound at another rate is made page by page as it is heard, and dhvani's streaming one only begins at frame 0 | `_kiran_rate_seek` in `src/mix.cyr` sets its private counters | filed 2026-12-31 in dhvani: `a-resampler-that-begins-in-the-middle` |
+| L69 | shabda | **An engine without memory**: `shabda_g2p_new` ends the program when its tables get none (`vec: alloc failed`), and returns 0 only for the engine itself | nothing any more | **done**: shabda 3.6.1, taken 2026-12-31. Once a program has started a thread it can still end there, so the voices begin before |
+| L70 | dhvani | **A resampler that begins in the middle**: a sound at another rate is made page by page as it is heard, and dhvani's streaming one only begins at frame 0 | nothing any more | **done**: dhvani 2.12.9, taken 2026-12-31: `dhvani_resampler_seek` |
 | L71 | shravan | **A scratch block that is lost** under `CYRIUS_POISON` when there is no memory for its note | nothing any more | **done**: shravan 2.12.10 |
 | L72 | soorat | **A skinned mesh is checked once for each node** that has it: 2,000 nodes on 30,000 corners, 1.4 MB, take 3.5 s | nothing | **done**: soorat 2.4.1, with eleven more cases of the same |
 

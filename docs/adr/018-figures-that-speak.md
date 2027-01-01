@@ -56,7 +56,7 @@ The second and the third are stand-ins until svara does it itself (plan §9, L42
 - **Positive** — No recordings: any text, in six languages (`kiran_voices_language`).
 - **Negative** — **It is a machine that speaks**: clear, but even. A question doesn't rise. That is on the roadmap.
 - **Negative** — Eight people who say the same sentence at the same moment take 6 ms in their longest block, and 3 on average. It was 15 to 30 up to svara 3.15.0, as a vowel that glides, as in *gate*, took 7 ms at once.
-- **Negative** — The words of English take 7 MB and 8 ms, once for a program.
+- **Negative** — The words of English take 7 MB and 8 ms, once for a program. (Since shabda 3.6.0 they stay packed, and a start takes 0.25 ms.)
 - **Negative** — A game that calls `kiran_process_speech_requests` to speak the texts itself doesn't call `kiran_voices_start`.
 - **Neutral** — A text has 4,096 bytes at most, some three minutes, because shabda needs up to 3.2 KB for each of them.
 

@@ -567,34 +567,6 @@ fn _kiran_audio_begin(al, a: *KiranAudio, d: *KiranSoundData, buffer): i64 {
     return _kiran_audio_put(d, samples, frames, kept, rest);
 }
 
-# Lets dhvani's resampler go on with frame `from` of what it takes, as if it had taken all before that. Returns the
-# number of the first frame that it can give then: the first that only depends on frames from there on.
-#
-# UPSTREAM(L70) — it can only begin with frame 0, or with others whose place in both rates is a whole number, which for
-# 44,099 and 48,000 are a second apart. It counts all its frames from 0, though, so it is enough to say how far it is.
-fn _kiran_rate_seek(maker, from): i64 {
-    dhvani_resampler_reset(maker);
-    DhResampler_set_in_total(maker, from);
-    var at = from;
-    var stages = DhResampler_stages(maker);
-    for (var i = 0; i < vec_len(stages); i += 1) {
-        var stage = vec_get(stages, i);
-        DhRsrFifo_set_base(DhRsrStage_fifo(stage), at);
-        var next = 0;
-        if (at > 0) {
-            # The last one that depends on an earlier frame, bit by bit, and the one behind it.
-            for (var bit = 1 << 32; bit > 0; bit = bit >> 1) {
-                if (dh_rsr_lo(stage, next + bit) < at) { next = next + bit; }
-            }
-            next = next + 1;
-        }
-        DhRsrStage_set_j(stage, next);
-        at = next;
-    }
-    DhRsrFifo_set_base(DhResampler_out(maker), at);
-    return at;
-}
-
 # Makes the pages `page` to `last` of a sound, which are next to each other. It takes no memory.
 fn _kiran_sound_make(d: *KiranSoundData, page, last): i64 {
     var rest: *KiranSoundRest = d.rest;
@@ -603,16 +575,10 @@ fn _kiran_sound_make(d: *KiranSoundData, page, last): i64 {
     var first = page * _KIRAN_SOUND_PAGE;
     var end = (last + 1) * _KIRAN_SOUND_PAGE;
     if (end > d.frames) { end = d.frames; }
-    # It looks as far back as ahead, and a frame or two farther for the rounding.
-    var back = by.ahead + 2 * (by.rate / target + 1);
-    var next = first * by.rate / target - back;
+    # It looks as far back as ahead. From there the first that it gives is number `first` at the most, as dhvani says.
+    var next = first * by.rate / target - by.ahead;
     if (next < 0) { next = 0; }
-    var at = _kiran_rate_seek(by.maker, next);
-    while (at > first) {
-        next = next - back;
-        if (next < 0) { next = 0; }
-        at = _kiran_rate_seek(by.maker, next);
-    }
+    var at = dhvani_resampler_seek(by.maker, next);
     # So many frames are enough for the last one.
     var enough = (end - 1) * by.rate / target + by.ahead + 1;
     if (enough > rest.total) { enough = rest.total; }

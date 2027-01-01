@@ -215,10 +215,11 @@ fn kiran_voices_language(w: *KiranWorld, language, err: *KiranError): Result
 const KIRAN_VOICE_RATE_MIN = 16000;
 
 # Lets figures and animals be heard from now on, also those that a scene has from then on: what they are given by
-# kiran_speak and kiran_vocalize they say one after the other. It takes some 10 ms, as the words of a language have to
-# be made ready. A world without KiranEvents gets them. After another kiran_audio_start it is called again; the voices
-# of the game and what waits to be said are still there then. `Err` without kiran_audio_start, when that has fewer than
-# KIRAN_VOICE_RATE_MIN frames in a second, or without memory. But when there is none for the words, of which a program
-# makes 7 MB ready once, the library ends it: so this belongs to the beginning of a game.
+# kiran_speak and kiran_vocalize they say one after the other. A world without KiranEvents gets them. After another
+# kiran_audio_start it is called again; the voices of the game and what waits to be said are still there then. `Err`
+# without kiran_audio_start, when that has fewer than KIRAN_VOICE_RATE_MIN frames in a second, or without memory.
+#
+# It belongs in front of a program's first thread, and so do the languages that a game speaks. What one needs is made
+# ready once, and when there is no memory for that while threads run, a library can still end the program.
 fn kiran_voices_start(w: *KiranWorld, err: *KiranError): Result
 ```

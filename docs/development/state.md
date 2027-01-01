@@ -15,8 +15,9 @@ Written on 2026-12-31, with 2.0.0, for whoever goes on. Read CLAUDE.md, this sec
 ### Where it stands
 
 - **All of the port is done**, M0 to M11, each phase with its commit. All gates pass. Nothing is half finished.
-- **The dependencies are repaired**, as far as kiran had anything to object to: 27 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in five changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
-- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.1. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.6.0 and tawami 0.7.0 are worked on in their own repositories since 2026-12-31, hada's half of its 0.6.0 is done, and katachi 0.9.0, whose calls don't change any more, was released that day. What they ask of kiran goes into 2.4.0. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
+- **The dependencies are repaired**, as far as kiran had anything to object to: 30 releases, each a patch version, tagged once its CI was green (the maintainer, 2026-12-30). kiran took them in six changes of their own on 2026-12-31, and most stand-ins marked `UPSTREAM(Ln)` are gone. What is left are decisions, in [repairs.md](repairs.md).
+- **2.0.1 is built**, all five parts of it: what it changes is in the [changelog](../../CHANGELOG.md). Its version waits for the maintainer's word.
+- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.0.2. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.6.0 and tawami 0.7.0 are worked on in their own repositories since 2026-12-31, hada's half of its 0.6.0 is done, and katachi 0.9.0, whose calls don't change any more, was released that day. What they ask of kiran goes into 2.4.0. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
 
@@ -204,7 +205,7 @@ The plan of record is [`kiran-port-plan.md`](kiran-port-plan.md): 44 phases in 1
 - **New limits** are in the [threat model](threat-model.md), and those that a game can set say so
 - **Tests**: 151 suites with 7,239 checks, 412 more than before, the same on x86_64, with bounds, on aarch64 and on Windows.
 - **`scripts/fuzz_more.py`** lets the fuzzers begin with other numbers. They had all begun with the same one since they were written
-- **Filed elsewhere**: L69 to L72. shravan 2.12.10 and soorat 2.4.1 have repaired theirs the same day, and kiran has taken both in a change of its own; shabda (L69) and dhvani (L70) are open
+- **Filed elsewhere**: L69 to L72. shravan 2.12.10 and soorat 2.4.1 have repaired theirs the same day, and kiran has taken both in a change of its own; shabda 3.6.1 (L69) and dhvani 2.12.9 (L70) came with kiran 2.0.1
 - **Releases** are built by a job that can't write to the repository. That workflow runs for the first time with the tag
 
 ### Phase 11.2, 2026-12-31
@@ -789,8 +790,8 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **impetus** 2.1.1 for physics, one of its two bundles
 - **pravash** 2.2.0 for fluids
 - **raasta** 2.1.1 for navigation
-- **dhvani** 2.12.8 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.9 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.1, **naad** 2.3.9, **garjan** 2.9.2 and **ghurni** 2.8.2 for weather, machines and rooms; **svara** 3.15.2, **varna** 2.7.0, **shabda** 3.6.0, **shabdakosh** 3.5.0 and **prani** 2.4.2 for voices
-- **soorat** 2.4.0 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.5.0 for what is seen, and **ranga** 2.5.1 for filters
+- **dhvani** 2.12.9 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.10 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.1, **naad** 2.3.9, **garjan** 2.9.2 and **ghurni** 2.8.2 for weather, machines and rooms; **svara** 3.15.2, **varna** 2.7.0, **shabda** 3.6.1, **shabdakosh** 3.5.0 and **prani** 2.4.2 for voices
+- **soorat** 2.4.2 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.5.0 for what is seen, and **ranga** 2.5.1 for filters
 - **majra** 2.13.5 (its bundle with the relay) for several machines
 - **kavach** 3.14.11 (its bundle for modules) for scripts, with the program `wasmtime`
 - **hoosh** 3.0.7 (its client) for language models

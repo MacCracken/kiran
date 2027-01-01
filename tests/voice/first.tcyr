@@ -1,0 +1,76 @@
+# first.tcyr — the first voices of a program, without memory. What they need is made ready once in a program, so this
+# is a suite of its own, which has to begin with that.
+
+const RATE = 48000;
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+
+# Refuses all memory.
+fn refuses(state, size): i64 { return 0; }
+
+# A new world with sound and without voices.
+fn new_world(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(w);
+    var v = 0;
+    t, v = kiran_audio_start(world, RATE, err);
+    return t == Ok;
+}
+# Whether somebody is heard who says something.
+fn heard(): i64 {
+    var t, e = kiran_spawn(world, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    var s: KiranVoiceSource;
+    var v = 0;
+    t, v = kiran_set(world, e, &at, err);
+    if (kiran_voice_init(&s, str_from("guard")) == 0) { return 0; }
+    t, v = kiran_set(world, e, &s, err);
+    kiran_audio_set_listener(kiran_resource_mut<KiranAudio>(world), e);
+    t, v = kiran_speak(world, e, str_from("Yes, my lord."), err);
+    if (t == Err) { return 0; }
+    t, v = kiran_process_speech_requests(world, err);
+    var out: *f32 = _kiran_as<f32>(alloc(2 * 12000 * 4));
+    t, v = kiran_audio_render(world, out, 12000, err);
+    var most: f32 = 0.0;
+    for (var i = 0; i < 24000; i += 1) { if (out[i] > most) { most = out[i]; } }
+    return most > 0.001;
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    fl_poison_enable();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    var none = allocator_new(&refuses, &refuses, &refuses, &refuses, 0);
+
+    test_group("the first voices of a program");
+    var right = new_world();
+    # One block more each time, until there are enough.
+    var t = Err;
+    var v = 0;
+    var tries = 0;
+    while (t == Err && tries < 100) {
+        fl_fail_after(tries);
+        t, v = kiran_voices_start(world, err);
+        fl_fail_after(-1);
+        if (t == Err) { right = right & (v == KIRAN_ERR_OUT_OF_MEMORY && kiran_resource<KiranVoices>(world) == 0); }
+        tries = tries + 1;
+    }
+    assert(right == 1 && t == Ok && tries > 3, "are an error without memory, as often as there is none");
+    assert(heard() == 1, "and then they are heard");
+    right = new_world() & (alloc_push(none) == 0);
+    t, v = kiran_voices_start(world, err);
+    alloc_pop();
+    assert(right == 1 && t == Err && v == KIRAN_ERR_OUT_OF_MEMORY, "what shabda keeps for itself can be missing too");
+    t, v = kiran_voices_start(world, err);
+    assert(t == Ok && heard() == 1, "and be there the next time");
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

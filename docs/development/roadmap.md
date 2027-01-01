@@ -10,7 +10,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 
 | Version | What it is about | Waits for |
 |---|---|---|
-| [2.0.1](#201--nothing-piles-up) | nothing piles up: steps, pictures, messages | soorat 2.4.2, shabda 3.6.1, dhvani 2.12.9 |
 | [2.0.2](#202--levels-that-change) | levels that change while they run | nothing |
 | [2.0.3](#203--faster-frames) | faster frames | nothing |
 | [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a loudspeaker | two decisions |
@@ -27,22 +26,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 Patch releases repair and make faster, and a game needs no change for them. What changes how a game behaves comes with a minor one and
 says so under "Breaking" in the changelog. The nine models that 1.1.0 documents as simplified
 ([port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later)) are spread over 2.6.0 to 2.9.0.
-
-## 2.0.1 — Nothing piles up
-
-*Done when* a game that stood still for a night goes on at once, and one that has played a hundred levels takes no more memory than after
-the first.
-
-- [ ] **A cap on fixed steps** — `KiranClock` has none after a long frame, as in 1.1.0, so a game that is slow once can fall further
-      behind with every frame. Until then a game cuts the frame itself ([guide](../guides/making-a-game.md#a-frame)).
-- [ ] **What nobody shows any more goes** — pictures and models stay on the shelf until it goes itself, up to its limits of 1 GB each
-      ([audit](../audit/2026-12-31-audit.md#what-is-left)).
-- [ ] **Frames that leave nothing behind** — each arena that is made leaves 96 bytes in the stdlib's memory for good. What makes one in
-      each frame should keep it, as `src/stage.cyr` does.
-- [ ] **One busy script keeps nobody waiting** — a game that tells one script something in every frame can fill the 256 places that are
-      its own, and then it can't tell others anything.
-- [ ] **The repaired libraries** — soorat 2.4.2 limits what a small model file can ask for, shabda 3.6.1 says when there is no memory,
-      and with dhvani 2.12.9 `_kiran_rate_seek` goes.
 
 ## 2.0.2 — Levels that change
 

@@ -30,18 +30,6 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 
 `2026-12-30-modules-that-stay-compiled` (L14): each call of a script takes 6 ms, or 20 to 30 on a busy machine, and 100 on Windows, most of it for wasmtime to start. kiran asks beside the game. The issue has measurements and a recommendation, and is a decision for the maintainer.
 
-### shabda
-
-`2026-12-31-an-engine-without-memory-ends-the-program` (L69, new): without memory for its tables `shabda_g2p_new` ends the program, where kiran promises an error. It concerns the moment in which a game begins to speak, on a machine without memory.
-
-### dhvani
-
-`2026-12-31-a-resampler-that-begins-in-the-middle` (L70, new): a sound at another rate is made page by page as it is heard. kiran tells the resampler where it is by its private counters, `_kiran_rate_seek`.
-
-### soorat
-
-Nothing of kiran's is open. What soorat's own roadmap has left (2.4.x) concerns games with models from strangers: a file of 368 bytes can still ask for so many numbers that the check takes 10 s, and one of 29 KB that combines the same bones in thousands of ways takes 12 s. Only a limit that refuses files which are read today would end that, and the maintainer asked for it on 2026-12-31: 2.4.2.
-
 ### Done
 
 | Repository | What is repaired | kiran |
@@ -57,14 +45,15 @@ Nothing of kiran's is open. What soorat's own roadmap has left (2.4.x) concerns 
 | ranga 2.5.1 | grey stays grey, and blurs are ten times as fast (L57) | nothing to change |
 | shravan 2.12.9 | sound on Windows (L16), no silence (L36), films packet by packet (L47), and memory of the caller's for all that reads (L33) | half of `film_sound.cyr` is gone |
 | kavach 3.14.11 | modules on Windows, a `wasmtime` of the game's own, and runs that leave nothing behind (L60) | scripts run on Windows |
-| dhvani 2.12.8 | memory of the caller's (L33), and another rate for a quarter of the time (L48) | builds its engine, sounds and films in memory of their own, also beside threads |
+| dhvani 2.12.9 | memory of the caller's (L33), another rate for a quarter of the time (L48), and a resampler that begins anywhere (L70) | builds its engine, sounds and films in memory of their own, also beside threads |
 | naad 2.3.9, garjan 2.9.2, svara 3.15.2, prani 2.4.2 | memory of the caller's for all that they make (L33) | nothing is lost any more for a step, a sentence or a howl, also beside threads |
 | ghurni 2.8.2 | memory of the caller's for all that it makes (L33) | builds machines in memory of their own, also beside threads |
 | garjan 2.9.1, naad 2.3.8 | the same bits on every target (L35) | holds all sounds to one number |
 | vanaspati 2.2.1 | an oak's height by its age, from forestry's tables (L68) | its oak and its bamboo grow by them |
 | dravya 2.2.1 | what a material holds under pressure, and blows in 3 µs (L65) | takes the strengths |
 | shravan 2.12.10 | no scratch block is lost under poison (L71) | its fuzzer for films allows none any more |
-| soorat 2.4.1 | the check of a model goes over nothing twice (L72): 1.5 MB took 7 s, and take 43 ms | nothing to change |
+| soorat 2.4.2 | the check of a model goes over nothing twice (L72): 1.5 MB took 7 s, and take 43 ms. And a file that asks for more than its size allows is refused: 368 bytes took 10 s | nothing to change |
+| shabda 3.6.1 | an engine without memory is an error, and no longer the end (L69) | `kiran_voices_start` and `kiran_voices_language` hand it on |
 | ushma 2.1.1 | heats of melting and boiling, ice and steam (L64) | takes the heats |
 | bodh 2.1.1 | three laws within 1 ulp (L66) | keeps its own, as it needs nothing else of bodh |
 

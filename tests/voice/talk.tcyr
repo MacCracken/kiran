@@ -7,6 +7,7 @@ var audio: *KiranAudio = 0;
 var out: *f32 = 0;                                         # what was rendered: left and right
 var made = 0;                                              # how many frames of it
 var roots = 0;
+var alone = 1;                                             # whether no thread has been started yet
 
 const RATE = 48000;
 const MOST = 960000;
@@ -436,21 +437,24 @@ fn test_memory() {
         tries = tries + 1;
     }
     assert(right == 1 && u == Ok && tries > 3, "and nothing begins without");
-    # What shabda asks for comes from another place.
-    var none = allocator_new(&refuses, 0, 0, 0, 0);
+    # What shabda asks for comes from another place as well. The stdlib lets nobody take that away once a thread has
+    # started, which is so in the second round.
+    var none = allocator_new(&refuses, &refuses, &refuses, &refuses, 0);
     var x, y = kiran_world_new(err);
     x, v = kiran_audio_start(y, RATE, err);
-    var usual = default_alloc();
-    _default_allocator = none;
+    var away = alloc_push(none) == 0;
     u, w = kiran_voices_start(y, err);
     x, v = kiran_voices_language(world, SHABDA_LANG_SPANISH, err);
-    _default_allocator = usual;
-    assert(u == Err && w == KIRAN_ERR_OUT_OF_MEMORY && kiran_resource<KiranVoices>(y) == 0, "nor without shabda's");
+    if (away == 1) { alloc_pop(); }
+    assert(away == alone, "once more, as long as no thread has started");
+    if (away == 1) { right = u == Err && w == KIRAN_ERR_OUT_OF_MEMORY && kiran_resource<KiranVoices>(y) == 0; }
+    assert(right == 1, "nor without shabda's");
     kiran_world_free(y);
     e = speaker("guard", 1.0, 0.0);
     say(e, "Yes, my lord.");
     go(12000);
-    assert(x == Err && v == KIRAN_ERR_OUT_OF_MEMORY && loud(1, 4000) > 0.001, "and the language stays");
+    if (away == 1) { right = x == Err && v == KIRAN_ERR_OUT_OF_MEMORY; }
+    assert(right == 1 && loud(1, 4000) > 0.001, "and the language stays");
 }
 
 # How many texts wait for somebody.
@@ -741,6 +745,7 @@ fn main(): i64 {
     # And all of it again in a program that has had a thread, as most games have: there the stdlib doesn't lead alloc()
     # elsewhere, and until 2026-12-31 nobody said a word.
     thread_join(thread_create(&idle, 0));
+    alone = 0;
     test_heap();
     test_order();
     test_off();
