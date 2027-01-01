@@ -15,10 +15,10 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 | [2.2.0](#220--menus-and-text) | menus and text in a running game | 2.1.0 |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
 | [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | a few decisions |
-| [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs | 2.1.0 in part |
+| [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs, terrain | 2.1.0 in part, impetus and soorat for terrain |
 | [2.6.0](#260--several-machines-and-cores) | several machines and cores | 2.3.0 in part |
 | [2.7.0](#270--better-sound) | better sound and voices | svara and shravan in part |
-| [2.8.0](#280--more-to-see) | more to see: sky, weather, films, Windows | soorat's first sky, tarang |
+| [2.8.0](#280--more-to-see) | more to see: glow and reflections, sky, clouds, weather, decals, films, Windows | soorat in part, tarang |
 | [2.9.0](#290--a-world-closer-to-the-real-one) | a world closer to the real one: bodies, water, air, plants | nothing |
 | [2.x.x](#2xx--when-somebody-asks) | when somebody asks | somebody |
 
@@ -33,8 +33,8 @@ these are the ones that show in a frame, the most of it first.
 
 - [ ] **Places in the world**: 0.64 ms for 1,000 entities, 3.9 times as long as in 1.1.0. Only those that have moved, and what hangs on them, need
       new ones.
-- [ ] **What the camera sees**: 0.37 ms for 1,000 boxes, 11 times as long. f64s with a bound would settle nearly all of them, and the
-      exact way only those at the very edge.
+- [ ] **What the camera sees**: 0.37 ms for 1,000 boxes by `kiran_box_is_visible`, 11 times as long, as it works the six planes out anew for
+      each box. The renderer does that once in a frame and takes a sixth of it, so there is less to gain than it looks.
 - [ ] **Pictures on the screen**: 0.14 ms for 1,000, 9 times as long, and menus will have many.
 - [ ] **Animations that go over into another**: 0.07 ms for 100 figures, nearly 100 times as long.
 - [ ] **Cameras**: 7 µs for the matrix, as all of it is worked out without any error first. The ones that follow, fly or orbit take 2.5 to
@@ -105,9 +105,10 @@ a build step.
       kiran has it ([plan](https://github.com/MacCracken/ayatsuri/blob/main/docs/development/plan.md), R15). A rig points into its model,
       which can leave the shelf since 2.0.1, so it has to go with it. Several threads can move figures of one rig, but for movements that
       a program has made: each of these has to be played once before, as ayatsuri gets it ready at its first use and writes into it.
-- [ ] **Cloth and ropes** — by tawami 0.7.0: flags in the wind of a climate, clothes on a figure, and bodies that push and are pushed. The
+- [ ] **Cloth and ropes** — by tawami 0.8.0: flags in the wind of a climate, clothes on a figure, and bodies that push and are pushed. The
       files, the words `cloth` and `rope` for levels, and what else kiran needs are in its
-      [request](https://github.com/MacCracken/tawami/blob/main/docs/development/kiran-cloth.md).
+      [request](https://github.com/MacCracken/tawami/blob/main/docs/development/kiran-cloth.md). tawami's freeze (0.9.0) waits for it, so
+      that what is awkward here can still change a call there.
 - [ ] **Changed pictures in a running game** — hada makes them again, and the shelf reads each file only once. hada has written and tried
       a call that reads one again, as a patch for 2.0.0. It needs nothing else and is of use for PNG files too, so it can come earlier
       (its [requests](https://github.com/MacCracken/hada/blob/main/docs/development/requests/kiran-2.0.0.md), K1).
@@ -148,6 +149,12 @@ meant for people.
 - [ ] **More for figures that are asked** — figures that remember the last things that were said; an answer that is spoken sentence by
       sentence while the rest is still coming; and one that sets off a script ([ADR 024](../adr/024-figures-that-are-asked.md)).
 
+- [ ] **Terrain** (the maintainer, 2026-12-31) — ground from a height map, with grass, rock and sand that go over into each other where
+      somebody has painted them. soorat makes the mesh today, with one material; several are
+      [asked for](https://github.com/MacCracken/soorat/blob/main/docs/development/issues/2026-12-31-ground-of-several-materials.md).
+      impetus takes such ground and lets everything fall through it, so its contacts come first. salai has brushes for heights and paint,
+      and waits for a place in the level format; the words are the maintainer's to choose.
+
 ## 2.6.0 — Several machines and cores
 
 - [ ] **More of the network** — IPv6; games in the same network that find each other; a component that is sent by itself when it has changed,
@@ -183,8 +190,25 @@ Each of the first three changes what a level sounds like, so each is a conflict 
 
 ## 2.8.0 — More to see
 
-- [ ] **A sky** that is more than a colour, and shadows of several suns. soorat's first sky is planned for its 2.6.0, and of several suns it
-      draws the shadows of one ([ADR 020](../adr/020-levels-that-are-seen.md)).
+- [ ] **A sky** that is more than a colour, and a word for its colour in a level, which only a program can set today; and shadows of
+      several suns. soorat's first sky is planned for its 2.6.0, and of several suns it draws the shadows of one ([ADR
+      020](../adr/020-levels-that-are-seen.md)).
+- [ ] **Looks that soorat has and kiran doesn't use** (the maintainer, 2026-12-31) — glow around what is bright, soft shade in corners, metal
+      and water that mirror their surroundings, shadows of the sun in up to four steps from near to far, and simpler models far away:
+      katachi makes those, one file for each step, and soorat says which one it is at a distance. They wait for nothing, so they can come
+      earlier. Which of them are on by themselves, and their words in a level, is to be decided.
+- [ ] **Clouds with depth** (the maintainer, 2026-12-31) — seen from the ground, drifting with the wind, lit by the sun, and with shadows
+      that cool the land and dim a solar panel. They get no library of their own: where clouds are and how dense is
+      [badal's](https://github.com/MacCracken/badal/blob/main/docs/development/issues/2026-12-31-clouds-have-no-tops-and-no-density.md),
+      noise for their edges
+      [hisab's](https://github.com/MacCracken/hisab/blob/main/docs/development/issues/2026-12-31-no-cell-noise-in-3d-and-no-noise-that-repeats.md),
+      their light prakash's, textures in space
+      [mabda's](https://github.com/MacCracken/mabda/blob/main/docs/development/issues/2026-12-31-no-3d-textures.md), and drawing them
+      [soorat's](https://github.com/MacCracken/soorat/blob/main/docs/development/issues/2026-12-31-clouds-with-depth.md), best after the
+      smoothing over frames of its 2.6.0. Flying through them comes when a game needs it.
+- [ ] **Decals** (the maintainer, 2026-12-31) — bullet holes, footprints, puddles, posters: pictures on whatever is there.
+      [soorat](https://github.com/MacCracken/soorat/blob/main/docs/development/issues/2026-12-31-decals.md) has to draw them, and a
+      `KiranCollision` has to say where: today it names the two, and only a ray tells the place.
 - [ ] **Weather that one sees** — rain and snow that fall, fog, a flash for lightning, a red sun in the evening, stars, and a moon that gives
       light. The numbers and the events are there ([ADR 028](../adr/028-planets-weather-and-chance.md)).
 - [ ] **The pictures of films**, once tarang is ported. Their time and their sound are there
