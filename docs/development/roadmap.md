@@ -31,19 +31,24 @@ says so under "Breaking" in the changelog. The nine models that 1.1.0 documents 
 same bits.
 
 Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, levels that keep their
-prefabs when they are saved, and a camera that follows are built and not released yet. What is left:
+prefabs when they are saved, a camera that follows, and a loudspeaker by vani are built and not released yet. What is left:
 
 - [ ] **`kiran-play`**, a second program, plays a level in a window, with sound, keys and mouse (the maintainer, 2027-01-01). `kiran run` lets
       only bodies move, and says what it passes over; the other one is to have the rest, as far as it fits into a program.
+- [ ] **Who obeys the keys** — `player = { speed = 4, run = 7, jump = 1.2 }` on a figure of a level (the maintainer, 2027-01-01): WASD or
+      arrows walk where the camera looks, the mouse turns, space jumps, shift runs.
 - [ ] **A window and its input** — nothing feeds `KiranInput` from a real window.
   - Whoever has a window of their own, as salai does, **hands its input to the game**. `KiranInput` takes events from anybody, and keys by
     their HID usages, which cylander, setu and bhumi send.
   - cylander 0.5.0 makes the window that soorat draws on (the maintainer, 2027-01-01), on Wayland and x86_64.
+  - Whoever turns to another window pauses the game, and it is silent until they are back (the maintainer, 2027-01-01). Escape gives the
+    mouse back.
   - Gamepads come later. `KiranInput` knows them, no library here reads one, and bhumi is asked for it.
-- [ ] **A loudspeaker** (the maintainer, 2026-12-30) — kiran makes the finished sound, and a game still has to bring it to a device
-      itself. vani plays it, on Linux only, and the loop has to ask for it ([ADR 016](../adr/016-sound-that-is-finished.md)).
 - [ ] **Files that are read in the background** — `kiran_loader_poll` reads in the thread that asks, as in 1.1.0, so a large file holds
-      up its frame. So does a sound that is heard for the first time: a minute of FLAC takes half a second to decode.
+      up its frame. So does a sound that is heard for the first time: a minute of FLAC takes half a second to decode. It is to play from
+      its beginning as soon as it is there (the maintainer, 2027-01-01), and without a window kiran waits for it.
+- [ ] **Where a place is on the picture, and what is under a pixel** (the maintainer, 2027-01-01) — for names over heads, and for picking by
+      a click. salai has both, by kiran's private names (its K3); they are to be taken over.
 
 ## 2.2.0 — Menus and text
 

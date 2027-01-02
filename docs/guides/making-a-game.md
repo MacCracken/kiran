@@ -184,7 +184,7 @@ While a query goes through the world nobody should come or go. `KiranCommands` w
 | bodies | `kiran_physics_start`, `kiran_bodies_play` once | [physics](../reference/kiran-physics.md) |
 | water | a `KiranFluid`, `kiran_fluid_flow` | [fluids](../reference/kiran-fluids.md) |
 | people who go somewhere | `kiran_nav_start`, `kiran_nav_walk` | [navigation](../reference/kiran-navigation.md) |
-| sound | `kiran_audio_start`, `kiran_audio_render` | [audio](../reference/kiran-audio.md), and [`audio_demo.cyr`](../examples/audio_demo.cyr) |
+| sound | `kiran_audio_start`, and `kiran_loudspeaker_start` for a loudspeaker ([ADR 034](../adr/034-a-loudspeaker-beside-the-game.md)) | [audio](../reference/kiran-audio.md), [loudspeaker](../reference/kiran-loudspeaker.md), and [`audio_demo.cyr`](../examples/audio_demo.cyr) |
 | what is seen | `kiran_stage_start`, `kiran_stage_draw` | [graphics](graphics.md) |
 | animation | a `KiranAnimState`, `kiran_anim_tick` | [animation](../reference/kiran.md#animation) |
 | several machines | `kiran_net_listen` or `kiran_net_connect`, `kiran_net_step` | [multiplayer](multiplayer.md) |

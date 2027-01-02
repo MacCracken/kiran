@@ -108,6 +108,8 @@ fn bring(w: *KiranWorld, e: *KiranError): i64 {
 # The parts that go along.
 fn along_step(w: *KiranWorld, e: *KiranError): i64 { return str_builder_add_cstr(order, "(") * 0; }
 # See along_step.
+fn along_after(w: *KiranWorld, e: *KiranError): i64 { return str_builder_add_cstr(order, "|") * 0; }
+# See along_step.
 fn along_picture(w: *KiranWorld, e: *KiranError): i64 { return str_builder_add_cstr(order, ")") * 0; }
 
 # Adds a system.
@@ -170,12 +172,12 @@ fn test_order() {
     assert(frame(0.001) == 1 && streq(ran(), "r") == 1, "a frame that is shorter than a step has only a picture");
     assert(frame(0.017) == 1 && streq(ran(), "ipgr") == 1, "then there is a step");
     assert(frame(0.05) == 1 && streq(ran(), "ipgipgipgr") == 1, "a long one has several, and one picture");
-    t, v = kiran_game_along(world, &along_step, &along_picture, err);
-    t, v = kiran_game_along(world, &along_step, &along_picture, err);
+    t, v = kiran_game_along(world, &along_step, &along_after, &along_picture, err);
+    t, v = kiran_game_along(world, &along_step, &along_after, &along_picture, err);
     assert(t == Ok && v == 0, "a part of kiran goes along once");
-    t, v = kiran_game_along(world, 0, 0, err);
+    t, v = kiran_game_along(world, 0, 0, 0, err);
     frame(0.034);
-    assert(streq(ran(), "(ipg(ipg)r") == 1, "before the systems of each step, and of the picture");
+    assert(streq(ran(), "(ipg|(ipg|)r") == 1, "before and after the systems of each step, and before the picture");
     assert(kiran_world_tick(world) == 6 && clock().frame == 4, "steps and frames are counted");
     add("bring", KIRAN_STAGE_INPUT, &bring);
     var many = kiran_entity_count(world);
@@ -325,7 +327,7 @@ fn test_failures() {
     assert(t == Err, "and no step");
     t, v = kiran_game_input(world, KiranKeyPressed(KIRAN_KEY_W), err);
     assert(t == Err, "and no key");
-    t, v = kiran_game_along(world, 0, 0, err);
+    t, v = kiran_game_along(world, 0, 0, 0, err);
     assert(t == Err && kiran_game_stop(world) == 0 && kiran_game_pause(world, 1) == 0 && kiran_game_ahead(world, 1) == 0
       && kiran_game_is_over(world) == 0
       && kiran_game_is_paused(world) == 0, "and nothing to stop");

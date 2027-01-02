@@ -54,5 +54,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [031](031-the-loop-of-a-game.md) | The loop of a game: steps and pictures, input that is handed over, events for several systems | Accepted |
 | [032](032-a-level-that-is-saved-keeps-its-prefabs.md) | A level that is saved keeps its prefabs, and says only what is different | Accepted |
 | [033](033-a-camera-that-goes-along.md) | A camera that goes along behind somebody: its words, its lags, and walls | Accepted |
+| [034](034-a-loudspeaker-beside-the-game.md) | A loudspeaker beside the game: the steps make the sound, and a thread brings it to the card | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

@@ -38,7 +38,7 @@ A game includes the core, `kiran.cyr`, and the bundles that it wants, each behin
 |---|---|
 | none | `kiran` |
 | `rendering` | `kiran-models`, `kiran-images`, `kiran-rendering` |
-| `audio` | `kiran-audio`, and `-files`, `-made` (weather and machines), `kiran-acoustics` (rooms and walls), `kiran-audio-bodies` (sounds of blows) |
+| `audio` | `kiran-audio`, and `-files`, `-made` (weather and machines), `kiran-acoustics` (rooms and walls), `kiran-audio-bodies` (sounds of blows), `kiran-loudspeaker` |
 | `voice` | `kiran-voice` |
 | `media` | `kiran-media` |
 | `physics`, `physics-3d` | `kiran-physics` or `kiran-physics-3d`, one of the two |

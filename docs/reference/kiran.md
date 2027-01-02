@@ -2446,12 +2446,13 @@ in a window of their own, as an editor does, calls kiran_game_frame as well, han
 (kiran_game_input), and can pause, go on step by step, and stop.
 
 ```cyrius
-# The loop. `parts` is a vec of 2 · n functions, see kiran_game_along. `paused` and `over` are 1 when it is. `asked` is
+# The loop. `parts` is a vec of 3 · n functions, see kiran_game_along. `paused` and `over` are 1 when it is. `asked` is
 # how many steps are still to be done in the pause. `playing` is 1 in a frame. There are two states of what the player
 # does, as a step and a picture each have what is new to them: one is the world's KiranInput, `here` says which, and the
-# other one waits in `input`. `part` is for kiran_game_part.
+# other one waits in `input`. `part` is for kiran_game_part, and `pace` is
+# what kiran_game_pace says, or 0.
 struct KiranGame {
-    systems: KiranScheduler; parts; paused; over; asked; playing; here; part: f64; input: KiranInput;
+    systems: KiranScheduler; parts; paused; over; asked; playing; here; part: f64; pace; input: KiranInput;
 }
 
 # Gives a world its loop, and a KiranClock, KiranEvents, KiranCommands and a KiranInput, unless it has them. It comes
@@ -2462,10 +2463,16 @@ fn kiran_game_start(w: *KiranWorld, err: *KiranError): Result
 # The game's systems, or 0 before kiran_game_start.
 fn kiran_game_systems(w: *KiranWorld): *KiranScheduler
 
-# Lets a part of kiran go along with the loop: `step` is called before the systems of each step, and `picture` before
-# those of KIRAN_STAGE_RENDER. Each is a function as a system is one, and either may be 0. They are called in the order
-# in which they came. `Ok` with 1, or with 0 when the two go along already. `Err` without a loop or without memory.
-fn kiran_game_along(w: *KiranWorld, step, picture, err: *KiranError): Result
+# Lets a part of kiran go along with the loop: `step` is called before the systems of each step, `after` once they are
+# done and cameras have followed, and `picture` before those of KIRAN_STAGE_RENDER. Each is a function as a system is
+# one, and any may be 0. They are called in the order in which they came. `Ok` with 1, or with 0 when the three go along
+# already. `Err` without a loop or without memory.
+fn kiran_game_along(w: *KiranWorld, step, after, picture, err: *KiranError): Result
+
+# Lets somebody say how long frames count: pace(world, seconds), with the address of a frame's f64, which it may change
+# a little, before its steps. That is for what has a clock of its own, such as a sound card. 0 for nobody. Returns
+# whether there is a loop.
+fn kiran_game_pace(w: *KiranWorld, pace): i64
 
 # Hands the game something that the player has done, between two frames or in one. What is "just" pressed is so in the
 # next step, and in the next picture: once for each of the two, whether there are steps in this frame or not. Also the

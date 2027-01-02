@@ -1,0 +1,166 @@
+# steps.tcyr — the sound of a game in kiran's loop: how much of it each step makes, that it is the same however many
+# pictures there are, and that what plays goes on when nobody hears it.
+
+const PATH = "tone";
+const MOST = 200000;                                       # frames that are kept
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var who = 0;                                               # who makes the sound
+var kept = 0;                                              # what was handed on
+var frames = 0;                                            # how much of it
+var calls = 0;                                             # in how many pieces
+var least = 0;                                             # the shortest of them
+var most = 0;                                              # and the longest
+
+# Keeps what a step has made.
+fn keep(with, samples: *f32, n): i64 {
+    if (with != 77 || frames + n > MOST) { return 0; }
+    memcpy(kept + 8 * frames, samples, 8 * n);
+    frames = frames + n;
+    calls = calls + 1;
+    if (n < least) { least = n; }
+    if (n > most) { most = n; }
+    return 0;
+}
+# Nothing is kept yet.
+fn forget(): i64 {
+    frames = 0;
+    calls = 0;
+    least = MOST;
+    most = 0;
+    return 0;
+}
+# A new game at this rate, in which somebody plays a sound of so many frames.
+fn begin(rate, long): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    forget();
+    var t, v = kiran_world_new(err);
+    world = v;
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_audio_start(world, rate, err);
+    if (t == Err) { return 0; }
+    var samples: *f32 = _kiran_floats_of(fl_alloc(4 * long));
+    for (var i = 0; i < long; i += 1) { samples[i] = f32_from(f64_from(i % 97) / 200.0); }
+    t, v = kiran_audio_give(kiran_resource_mut<KiranAudio>(world), str_from(PATH), samples, long, 1, rate, err);
+    fl_free(samples);
+    if (t == Err) { return 0; }
+    t, who = kiran_spawn(world, err);
+    var s: KiranSoundSource;
+    if (kiran_sound_init(&s, str_from(PATH)) == 0) { return 0; }
+    kiran_sound_flat(&s);
+    kiran_sound_play(&s);
+    t, v = kiran_set(world, who, &s, err);
+    t, v = kiran_audio_play(world, &keep, 77, err);
+    return t == Ok && v == 1;
+}
+# So many steps.
+fn steps(n): i64 {
+    var t, v = kiran_game_play(world, n, err);
+    return t == Ok && v == n;
+}
+# Whether the sound plays.
+fn plays(): i64 { return kiran_get<KiranSoundSource>(world, who).playing; }
+
+# How much each step makes.
+fn test_lengths() {
+    test_group("how much a step makes");
+    assert(begin(48000, 100) == 1 && steps(60) == 1, "a second of steps");
+    assert(frames == 48000 && calls == 60 && least == 800 && most == 800, "at 48,000 each makes 800");
+    begin(44100, 100);
+    steps(60);
+    assert(frames == 44100 && least == 735 && most == 735, "at 44,100 each makes 735");
+    begin(22050, 100);
+    steps(1);
+    assert(frames == 367 || frames == 368, "a half is made by one step or the next");
+    steps(59);
+    assert(frames == 22050 && least == 367 && most == 368, "and every second step has one more");
+    begin(16000, 100);
+    steps(600);
+    assert(frames == 160000 && least == 266 && most == 267, "nothing is lost in ten seconds of thirds");
+    # Steps of another length, and very long ones.
+    begin(48000, 100);
+    var c: *KiranClock = kiran_resource_mut<KiranClock>(world);
+    var t, v = kiran_clock_set_timestep(c, 0.1, err);
+    assert(t == Ok && steps(10) == 1 && frames == 48000 && calls == 10, "a tenth of a second has as much");
+    forget();
+    t, v = kiran_clock_set_timestep(c, 3.0, err);
+    steps(2);
+    assert(frames == 96000 && calls == 2, "a step of three seconds makes one of sound");
+}
+
+# The same for any number of pictures.
+fn test_pictures() {
+    test_group("with any number of pictures");
+    begin(48000, 30000);
+    steps(60);
+    var first = fl_alloc(8 * 48000);
+    memcpy(first, kept, 8 * 48000);
+    assert(frames == 48000 && f32_to(load32(first + 8 * 500)) > 0.0, "a second is heard");
+    begin(48000, 30000);
+    for (var i = 0; i < 2000 && calls < 60; i += 1) { var t, v = kiran_game_frame(world, 0.00391, err); }
+    assert(frames == 48000 && memeq(first, kept, 8 * 48000) == 1, "many pictures make the same sound");
+    begin(48000, 30000);
+    for (var i = 0; i < 200 && calls < 60; i += 1) { var t, v = kiran_game_frame(world, 0.05, err); }
+    assert(frames == 48000 && memeq(first, kept, 8 * 48000) == 1, "and so do few");
+    fl_free(first);
+}
+
+# Whether somebody hears it or not.
+fn test_nobody() {
+    test_group("nobody hears it");
+    begin(48000, 4000);
+    var with = 0;
+    while (with < 100 && plays() == 1) { with = with + steps(1); }
+    begin(48000, 4000);
+    var t, v = kiran_audio_play(world, 0, 0, err);
+    assert(t == Ok && v == 0, "it goes to nobody");
+    var without = 0;
+    while (without < 100 && plays() == 1) { without = without + steps(1); }
+    assert(with == without && with == 4
+      && frames == 0, "and is over in the same step, which its last block is made in");
+    # In a pause.
+    begin(48000, 40000);
+    steps(3);
+    kiran_game_pause(world, 1);
+    t, v = kiran_game_frame(world, 0.1, err);
+    assert(t == Ok && frames == 2400, "a pause is silent");
+    kiran_game_ahead(world, 2);
+    t, v = kiran_game_frame(world, 0.1, err);
+    assert(frames == 4000, "but for the steps that somebody asks for");
+}
+
+# What can go wrong.
+fn test_mistakes() {
+    test_group("mistakes");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_audio_play(w, &keep, 77, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "without sound");
+    t, v = kiran_audio_start(w, 48000, err);
+    t, v = kiran_audio_play(w, &keep, 77, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND
+      && kiran_resource<KiranSoundSteps>(w) == 0, "and without a loop");
+    kiran_world_free(w);
+    begin(48000, 4000);
+    steps(1);
+    kiran_remove_resource<KiranAudio>(world, _kiran_as<KiranAudio>(0));
+    assert(steps(2) == 1 && calls == 1, "when the sound goes, the game goes on");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    kept = alloc(8 * MOST);
+    test_lengths();
+    test_pictures();
+    test_nobody();
+    test_mistakes();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

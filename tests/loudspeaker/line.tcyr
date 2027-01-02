@@ -1,0 +1,144 @@
+# line.tcyr — the line between a game and a sound card: that what goes in comes out, in order and once, how it fades
+# out and in, and how it goes over to what is newest. Nothing here has a thread or a card.
+
+const RATE = 48000;
+const PIECE = 480;
+const HOLD = 1920;
+
+var line = 0;                                              # a KiranLoudspeakerLine
+var told = 0;                                              # how many frames went in
+
+# The line.
+fn l(): *KiranLoudspeakerLine { return _kiran_feed(line); }
+# A new one.
+fn begin(): i64 {
+    if (line != 0) { _kiran_feed_free(l()); }
+    line = _kiran_feed_new(RATE);
+    told = 0;
+    return line != 0;
+}
+# Puts so many frames in, of which the i-th there ever was is i / 32767 on the left and the same below 0 on the right.
+fn give(n): i64 {
+    var s: *f32 = _kiran_floats_of(fl_alloc(8 * n));
+    for (var i = 0; i < n; i += 1) {
+        s[2 * i] = f32_from(f64_from((told + i) % 30000) / 32767.0);
+        s[2 * i + 1] = f32_from(0.0 - f64_from((told + i) % 30000) / 32767.0);
+    }
+    var went = _kiran_feed_put(l(), s, n);
+    told = told + went;
+    fl_free(s);
+    return went;
+}
+# What the card gets in frame i of the piece, on the left.
+fn out(i): i64 {
+    var s: *i16 = _kiran_as<i16>(l().out);
+    return s[2 * i];
+}
+# And on the right.
+fn right(i): i64 {
+    var s: *i16 = _kiran_as<i16>(l().out);
+    return s[2 * i + 1];
+}
+# Whether the whole piece is what went in from here on.
+fn counts(from): i64 {
+    for (var i = 0; i < PIECE; i += 1) {
+        if (out(i) != (from + i) % 30000 || right(i) != 0 - (from + i) % 30000) { return 0; }
+    }
+    return 1;
+}
+# The largest step from one frame to the next in the piece, with what was `before` it.
+fn steepest(before): i64 {
+    var most = 0;
+    for (var i = 0; i < PIECE; i += 1) {
+        var d = out(i) - before;
+        if (d < 0) { d = 0 - d; }
+        if (d > most) { most = d; }
+        before = out(i);
+    }
+    return most;
+}
+
+# What goes in comes out.
+fn test_order() {
+    test_group("in order, and once");
+    assert(begin() == 1 && l().piece == PIECE && l().hold == HOLD && l().size == 131072, "a line");
+    assert(_kiran_feed_piece(l()) == 0 && out(0) == 0 && out(PIECE - 1) == 0, "it begins in silence");
+    give(HOLD - 1);
+    assert(_kiran_feed_piece(l()) == 0 && _kiran_feed_has(l()) == HOLD - 1, "and waits until there is enough");
+    give(1);
+    assert(_kiran_feed_piece(l()) == 1 && out(0) == 0 && _kiran_feed_has(l()) == HOLD - PIECE, "then it is heard");
+    assert(out(240) == 120 && out(479) > 470, "and gets louder within a piece");
+    assert(_kiran_feed_piece(l()) == 1 && counts(PIECE) == 1, "from the second one on it is what went in");
+    # Around the end of its memory, for ten seconds.
+    var right = 1;
+    for (var i = 2; i < 1000; i += 1) {
+        give(PIECE);
+        _kiran_feed_piece(l());
+        right = right & counts(i * PIECE);
+    }
+    assert(right == 1 && l().gaps == 0 && l().skips == 0, "for ten seconds, without one missing");
+    var s: *f32 = _kiran_floats_of(alloc(16));
+    s[0] = f32_from(1.5);
+    s[1] = f32_from(-1.5);
+    assert(_kiran_feed_i16(1.5) == 32767 && _kiran_feed_i16(-1.5) == -32767
+      && _kiran_feed_i16(0.0) == 0, "nothing is too loud");
+}
+
+# When nothing comes.
+fn test_empty() {
+    test_group("when it runs empty");
+    begin();
+    give(HOLD + 20000);
+    l().most = 1000000;
+    for (var i = 0; i < 41; i += 1) { _kiran_feed_piece(l()); }
+    var before = out(PIECE - 1);
+    assert(before == 41 * PIECE - 1, "it is loud");
+    while (_kiran_feed_has(l()) >= PIECE) {
+        _kiran_feed_piece(l());
+        before = out(PIECE - 1);
+    }
+    var rest = _kiran_feed_has(l());
+    assert(rest > 0 && _kiran_feed_piece(l()) == 1 && l().gaps == 1 && l().plays == 0, "the last piece is a short one");
+    assert(steepest(before) < 60 && out(PIECE - 1) < 60 && _kiran_feed_has(l()) == 0, "and fades out without a click");
+    assert(_kiran_feed_piece(l()) == 0 && out(0) == 0, "then it is silent");
+    give(PIECE);
+    assert(_kiran_feed_piece(l()) == 0, "a little isn't enough to go on");
+    give(HOLD);
+    assert(_kiran_feed_piece(l()) == 1 && out(0) == 0
+      && steepest(0) < 100, "with enough it comes back, without a click");
+}
+
+# When too much comes.
+fn test_much() {
+    test_group("when there is too much");
+    begin();
+    give(HOLD);
+    _kiran_feed_piece(l());
+    _kiran_feed_piece(l());
+    give(12000);
+    var has = _kiran_feed_has(l());
+    assert(has > l().most && _kiran_feed_piece(l()) == 1 && l().skips == 1, "after a long frame");
+    assert(_kiran_feed_has(l()) == HOLD - PIECE, "it goes on with what is newest");
+    assert(out(0) == 2 * PIECE && steepest(2 * PIECE - 1) < 40, "and goes over without a click");
+    give(PIECE);
+    _kiran_feed_piece(l());
+    assert(counts(told - PIECE - HOLD + PIECE) == 1, "then it is what went in again");
+    # More than it can hold.
+    begin();
+    assert(give(200000) == 131072 && give(1) == 0, "what has no room is left out");
+    assert(_kiran_feed_hold(l(), 1) == PIECE && _kiran_feed_hold(l(), 10000000) == 65536, "a delay has its limits");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    test_order();
+    test_empty();
+    test_much();
+    _kiran_feed_free(l());
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

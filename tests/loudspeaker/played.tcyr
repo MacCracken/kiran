@@ -1,0 +1,223 @@
+# played.tcyr — a game that is heard: the thread that feeds a sound card, which is a made-up one here. It can be taken,
+# it can go, and it says what it got. What is heard is what the steps have made.
+
+const PATH = "tone";
+const RATE = 48000;
+const MOST = 400000;                                       # frames that are kept
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var card = 0;                                              # a KiranLoudspeakerCard
+# What the card does and has done. Both threads look at these, one word each.
+var taken: i64[1];                                         # 1 when another program has it
+var broken: i64[1];                                        # 1 when it goes at the next piece
+var opens: i64[1];                                         # how often it was opened
+var closes: i64[1];                                        # and closed
+var drops: i64[1];                                         # how often it was given back
+var got: i64[1];                                           # how many frames it got
+var heard = 0;                                             # and which
+
+# Opens it.
+fn card_open(with, rate, e: *KiranError): i64 {
+    if (with != 5 || rate != RATE) { return 1; }
+    if (atomic_load_acquire(&taken) == 1) {
+        var t, v = _kiran_fail(e, KIRAN_ERR_OTHER, "another program has the sound card");
+        return v;
+    }
+    atomic_fetch_add(&opens, 1);
+    return 0;
+}
+# Takes a piece, in about the time that a card takes, only ten times as fast.
+fn card_write(with, samples, n): i64 {
+    if (atomic_load_acquire(&broken) == 1) { return 0; }
+    var at = atomic_load_acquire(&got);
+    sleep_ms(1);
+    # The silence before the first sound lasts as long as the machine needs, and doesn't count.
+    if (at == 0 && load32(samples + 4 * n - 4) == 0) { return 1; }
+    if (at + n <= MOST) { memcpy(heard + 4 * at, samples, 4 * n); }
+    atomic_store_release(&got, at + n);
+    return 1;
+}
+# Closes it.
+fn card_close(with): i64 { return atomic_fetch_add(&closes, 1); }
+
+# Gives it back.
+fn card_drop(with): i64 { return atomic_fetch_add(&drops, with); }
+
+# A new game with a sound of a second that repeats, whose samples count up, and with this card.
+fn begin(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    atomic_store_release(&broken, 0);
+    atomic_store_release(&opens, 0);
+    atomic_store_release(&closes, 0);
+    atomic_store_release(&drops, 0);
+    atomic_store_release(&got, 0);
+    var t, v = kiran_world_new(err);
+    world = v;
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_audio_start(world, RATE, err);
+    var samples: *f32 = _kiran_floats_of(fl_alloc(8 * RATE));
+    for (var i = 0; i < 2 * RATE; i += 1) { samples[i] = f32_from(f64_from(i / 2 % 9000) / 32767.0); }
+    t, v = kiran_audio_give(kiran_resource_mut<KiranAudio>(world), str_from(PATH), samples, RATE, 2, RATE, err);
+    fl_free(samples);
+    var who = 0;
+    t, who = kiran_spawn(world, err);
+    var s: KiranSoundSource;
+    if (kiran_sound_init(&s, str_from(PATH)) == 0) { return -1; }
+    kiran_sound_flat(&s);
+    kiran_sound_looping(&s, true);
+    kiran_sound_play(&s);
+    t, v = kiran_set(world, who, &s, err);
+    t, v = kiran_loudspeaker_begin(world, card, err);
+    if (t == Err) { return -1; }
+    return v;
+}
+# Plays frames for as long as `done` says 0, but no longer than some seconds, and waits while there is enough in the
+# line. Returns whether it says 1.
+fn play_until(done): i64 {
+    for (var i = 0; i < 4000; i += 1) {
+        if (callptr(done) == 1) { return 1; }
+        var l: *KiranLoudspeakerLine = _kiran_loudspeaker_line(world);
+        if (_kiran_feed_has(l) <= l.hold + 960 || l.open == 0) {
+            var t, v = kiran_game_frame(world, 0.02, err);
+        } else { sleep_ms(1); }
+        if (l.open == 0) { sleep_ms(1); }
+    }
+    return callptr(done);
+}
+# That the card has got half a second.
+fn got_much(): i64 { return atomic_load_acquire(&got) > 24000; }
+# That it was opened again.
+fn is_open(): i64 { return kiran_loudspeaker_is_open(world); }
+# That it is gone.
+fn is_gone(): i64 { return kiran_loudspeaker_is_open(world) == 0; }
+# One sample that the card got, on the left.
+fn sample(i): i64 {
+    var s: *i16 = _kiran_as<i16>(heard);
+    return s[2 * i];
+}
+
+# That it is heard.
+fn test_heard() {
+    test_group("heard");
+    atomic_store_release(&taken, 0);
+    assert(begin() == 1 && is_open() == 1 && streq(kiran_loudspeaker_why(world), "") == 1, "a card that is there");
+    assert(play_until(&got_much) == 1, "gets what the steps make");
+    # After the first piece, which gets louder, it goes up by one from frame to frame.
+    var first = 0;
+    while (first < 480 && sample(first) == 0) { first = first + 1; }
+    var right = 0;
+    for (var i = 0; i < 2000; i += 1) { right = right + (sample(481 + i) == sample(480 + i) + 1); }
+    # On a machine that is too slow for it there are gaps; then the line has counted them.
+    var gaps, skips = kiran_loudspeaker_gaps(world);
+    assert(first < 480 && (right == 2000 || gaps + skips > 0), "one frame after the other");
+    var t, v = kiran_loudspeaker_begin(world, card, err);
+    assert(t == Err && v == KIRAN_ERR_INVALID_ARGUMENT && atomic_load_acquire(&drops) == 5, "one for each world");
+    assert(kiran_loudspeaker_set_delay(world, 0.1) == 1
+      && _kiran_loudspeaker_line(world).hold == 4800, "the delay is another one");
+    assert(kiran_loudspeaker_set_delay(world, 0.0) == 0
+      && kiran_loudspeaker_set_delay(world, 1.0) == 0, "within limits");
+    kiran_world_free(world);
+    world = 0;
+    assert(atomic_load_acquire(&opens) == 1 && atomic_load_acquire(&closes) == 1 && atomic_load_acquire(&drops) == 10,
+      "and with the world it is closed");
+}
+
+# Without a card.
+fn test_silence() {
+    test_group("without a card");
+    atomic_store_release(&taken, 1);
+    assert(begin() == 0 && is_open() == 0, "it is taken");
+    assert(streq(kiran_loudspeaker_why(world), "another program has the sound card") == 1, "and that is said");
+    var t, v = kiran_game_play(world, 30, err);
+    assert(t == Ok && v == 30 && atomic_load_acquire(&got) == 0, "the game goes on");
+    atomic_store_release(&taken, 0);
+    assert(play_until(&is_open) == 1 && play_until(&got_much) == 1, "once it is free it is heard");
+    atomic_store_release(&broken, 1);
+    assert(play_until(&is_gone) == 1
+      && streq(kiran_loudspeaker_why(world), "the sound card is gone") == 1, "one that is pulled out");
+    atomic_store_release(&broken, 0);
+    assert(play_until(&is_open) == 1 && atomic_load_acquire(&opens) == 2, "and put in again");
+    # The loudspeaker goes, and the game stays.
+    kiran_remove_resource<KiranLoudspeaker>(world, _kiran_as<KiranLoudspeaker>(0));
+    t, v = kiran_game_play(world, 5, err);
+    assert(t == Ok && v == 5 && atomic_load_acquire(&closes) == 2, "without it the game goes on");
+    assert(streq(kiran_loudspeaker_why(world), "this world has no loudspeaker") == 1, "and it says so");
+}
+
+# How frames are stretched.
+fn test_pace() {
+    test_group("the card's clock");
+    atomic_store_release(&taken, 1);
+    begin();
+    var l: *KiranLoudspeakerLine = _kiran_loudspeaker_line(world);
+    var s: *KiranLoudspeaker = kiran_resource_mut<KiranLoudspeaker>(world);
+    var seconds: f64[1];
+    seconds[0] = 0.016;
+    assert(_kiran_loudspeaker_pace(world, &seconds) == 0 && seconds[0] == 0.016, "without a card time goes as it does");
+    # As if there were one, while its thread sleeps: only the line is looked at here.
+    kiran_remove_resource<KiranLoudspeaker>(world, _kiran_as<KiranLoudspeaker>(0));
+    l = _kiran_feed_new(RATE);
+    l.open = 1;
+    var made = KiranLoudspeaker { l, f64_from(l.hold) };
+    var t, v = kiran_set_resource(world, &made, err);
+    s = kiran_resource_mut<KiranLoudspeaker>(world);
+    l.put = l.hold;
+    _kiran_loudspeaker_pace(world, &seconds);
+    assert(seconds[0] == 0.016, "with as much in the line as there should be as well");
+    l.put = l.hold + 2400;
+    for (var i = 0; i < 1000; i += 1) {
+        seconds[0] = 0.016;
+        _kiran_loudspeaker_pace(world, &seconds);
+    }
+    assert(seconds[0] == 0.016 * 0.995, "with too much the steps come later, by half a percent at the most");
+    l.put = l.hold - 480;
+    for (var i = 0; i < 1000; i += 1) {
+        seconds[0] = 0.016;
+        _kiran_loudspeaker_pace(world, &seconds);
+    }
+    assert(seconds[0] > 0.016 * 1.0024
+      && seconds[0] < 0.016 * 1.0026, "with too little earlier, by as much as is missing");
+    l.put = 0;
+    seconds[0] = 0.016;
+    _kiran_loudspeaker_pace(world, &seconds);
+    assert(seconds[0] == 0.016 && s.mean == f64_from(l.hold), "and an empty line says nothing");
+}
+
+# What it needs.
+fn test_mistakes() {
+    test_group("mistakes");
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_loudspeaker_begin(w, card, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "a world without sound");
+    t, v = kiran_audio_start(w, RATE, err);
+    t, v = kiran_loudspeaker_begin(w, card, err);
+    assert(t == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND
+      && kiran_loudspeaker_set_delay(w, 0.1) == 0, "or without a loop");
+    kiran_world_free(w);
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    heard = alloc(4 * MOST);
+    card = alloc(sizeof(KiranLoudspeakerCard));
+    var c: *KiranLoudspeakerCard = _kiran_as<KiranLoudspeakerCard>(card);
+    c.open = &card_open;
+    c.write = &card_write;
+    c.close = &card_close;
+    c.drop = &card_drop;
+    c.with = 5;
+    test_heard();
+    test_silence();
+    test_pace();
+    test_mistakes();
+    if (world != 0) { kiran_world_free(world); }
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

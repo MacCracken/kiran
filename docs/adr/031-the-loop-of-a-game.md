@@ -15,7 +15,7 @@ Clock, input, systems, events and physics were there, and each game tied them to
 - **Input is handed over** by `kiran_game_input`, from a window of kiran's, one of somebody else's, or a file. What is new is so once for the steps and once for the pictures, so the loop keeps two states of it.
 - **Events stay until the end of the frame after the one in which they came**, where only frames with steps count. Each system that reads them keeps its own place (`KiranReader`), so that several can hear of the same collision. `kiran_drain` still takes them away.
 - **Other programs drive it**: pause, steps one by one, stop. A system has the same calls.
-- **Parts of kiran go along** (`kiran_game_along`), as the core knows nothing of bodies. `kiran_bodies_play` is the first.
+- **Parts of kiran go along** (`kiran_game_along`), before the systems of a step, after them, or before a picture, as the core knows nothing of bodies. `kiran_bodies_play` is the first.
 - **The program has the loop too** (the maintainer: "Two programs"). `kiran run` plays a level without a window and tells what came of it, and `kiran show` lists what `run` did before. A second program is to play in a window, as whoever checks levels on a server needs no library for graphics.
 - **One failure doesn't stop a frame.** All systems run, and the first failure is what the call returns.
 

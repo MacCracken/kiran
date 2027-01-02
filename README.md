@@ -59,7 +59,7 @@ The core needs [hisab](https://github.com/MacCracken/hisab) and the stdlib. Ever
 | Entities, levels, input, cameras, animation, jobs, assets, saving | `kiran` | hisab |
 | Bodies in 2D or 3D, and what floats | `kiran-physics`, `-physics-3d`, `-fluids`, `-fluid-bodies` | impetus, pravash |
 | People who find their way and walk it | `kiran-navigation`, `-navigation-bodies` | raasta |
-| Sound: files, weather and machines, rooms and walls, blows, films | `kiran-audio`, `-audio-files`, `-audio-made`, `-acoustics`, `-audio-bodies`, `-media` | dhvani, shravan, goonj, naad, garjan, ghurni |
+| Sound: files, weather and machines, rooms and walls, blows, films | `kiran-audio`, `-audio-files`, `-audio-made`, `-acoustics`, `-audio-bodies`, `-loudspeaker`, `-media` | dhvani, shravan, goonj, naad, garjan, ghurni |
 | Figures that speak and animals that call | `kiran-voice` | svara, shabda, prani |
 | Models, light and shadow, filters, colour grading | `kiran-models`, `-images`, `-rendering` | soorat, ranga, chitra |
 | Several machines, scripts, figures that a language model speaks for | `kiran-net`, `-script`, `-ai` | majra, kavach, hoosh |

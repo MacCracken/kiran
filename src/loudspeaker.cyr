@@ -1,0 +1,390 @@
+# loudspeaker.cyr — brings the sound of a game to a loudspeaker, in a thread of its own.
+#
+#     kiran_audio_start(world, 48000, &err)?; if (kiran_loudspeaker_start(world, &err)? == 0) {
+#     println(kiran_loudspeaker_why(world)); }     # it goes on in silence
+#
+# The steps of the game make the sound (sound_steps.cyr) and put it into a line, and the thread takes it out of there
+# as the card wants it. So the card never waits for a picture, and the game never for the card. What is in the line is
+# heard a little later: the delay, 40 ms unless somebody says otherwise, and about 30 more in the card.
+#
+#   - When the line runs empty, as in a pause or while a level is read, the sound fades out within a piece, 10 ms. It
+#     comes back, faded in, once the delay is there again. Nothing clicks.
+#   - When there is too much in it, as after a frame that took long, it goes over to what is newest.
+#   - The card's clock and the computer's are never quite the same: after some minutes the line would be empty or full.
+#     So the game's steps come earlier or later by a hair, half a percent at the most, and the sound stays as it was
+#     made.
+#   - A card that isn't there, is taken, or goes, is asked for again every second. Meanwhile the game goes on in
+#     silence.
+
+# How sound gets to a card, for whoever has one: open(with, rate, err) returns 0, or a code with the reason in `err`.
+# write(with, samples, frames) waits until the card has taken them, i16s for left and right, and returns 0 when it is
+# gone. close(with) is called after each open that went well. All three are called by the line's thread, and the first
+# open by kiran_loudspeaker_begin. drop(with) comes at the very end and gives back what `with` is; it may be 0.
+struct KiranLoudspeakerCard { open; write; close; drop; with; }
+
+# The line. `put` and `got` say how many frames have ever gone in and come out, `ends` is 1 when the thread has to end,
+# and `open` 1 while there is a card: these four are for both sides, see _kiran_feed_word. `ring` has room for `size`
+# frames, a power of 2. It is heard in pieces of `piece` frames, from `hold` in the line on, and goes over to the newest
+# when there are more than `most`. `plays`, `left` and `right` are the thread's: whether sound is on, and the last that
+# was heard. `gaps` and `skips` count how often it ran empty and how often it went over. `failed` is why there is no
+# card: the address of `first` or `second`, whichever the thread isn't writing.
+struct KiranLoudspeakerLine {
+    put; got; ends; open; ring: *f32; size; rate; piece; hold; most;
+    plays; left: f32; right: f32; gaps; skips; thread; out; card: KiranLoudspeakerCard;
+    failed; first: KiranError; second: KiranError;
+}
+
+# What the world has of it: the line, and how much was in it lately, in frames.
+struct KiranLoudspeaker { line: *KiranLoudspeakerLine; mean: f64; }
+
+# An address as a line.
+#inline
+fn _kiran_feed(p): *KiranLoudspeakerLine { return p; }
+# The word at this offset, for atomic calls.
+#inline
+fn _kiran_feed_word(l: *KiranLoudspeakerLine, offset): i64 {
+    var at = l;
+    return at + offset;
+}
+# Its card.
+#inline
+fn _kiran_feed_card(l: *KiranLoudspeakerLine): *KiranLoudspeakerCard {
+    var at = l;
+    return at + offsetof(KiranLoudspeakerLine, card);
+}
+# Why there is none.
+#inline
+fn _kiran_feed_failed(l: *KiranLoudspeakerLine): *KiranError {
+    return _kiran_as<KiranError>(_kiran_feed_read(l, offsetof(KiranLoudspeakerLine, failed)));
+}
+# Says why there is none, unless that is what it says already.
+fn _kiran_feed_fail(l: *KiranLoudspeakerLine, why: *KiranError): i64 {
+    var now: *KiranError = _kiran_feed_failed(l);
+    if (now.code == why.code && streq(kiran_error_text(now), kiran_error_text(why)) == 1) { return 0; }
+    var at = l;
+    at = at + offsetof(KiranLoudspeakerLine, first);
+    if (now == at) { at = at + offsetof(KiranLoudspeakerLine, second) - offsetof(KiranLoudspeakerLine, first); }
+    memcpy(at, why, sizeof(KiranError));
+    atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, failed)), at);
+    return 1;
+}
+# One of its words, as the other side has left it.
+#inline
+fn _kiran_feed_read(l: *KiranLoudspeakerLine, offset): i64 { return atomic_load_acquire(_kiran_feed_word(l, offset)); }
+
+# ── the line ────────────────────
+
+# A line for so many frames in a second, or 0 without memory. Nothing is heard of it yet.
+fn _kiran_feed_new(rate): *KiranLoudspeakerLine {
+    var size = 1;
+    while (size < 2 * rate) { size = size * 2; }
+    var l: *KiranLoudspeakerLine = _kiran_feed(fl_alloc(sizeof(KiranLoudspeakerLine)));
+    if (l == 0) { return _kiran_feed(0); }
+    memset(l, 0, sizeof(KiranLoudspeakerLine));
+    l.failed = _kiran_feed_word(l, offsetof(KiranLoudspeakerLine, first));
+    l.size = size;
+    l.rate = rate;
+    l.piece = rate / 100;
+    l.ring = _kiran_floats_of(fl_alloc(8 * size));
+    l.out = fl_alloc(4 * l.piece);
+    if (l.ring == 0 || l.out == 0) {
+        _kiran_feed_free(l);
+        return _kiran_feed(0);
+    }
+    memset(l.ring, 0, 8 * size);
+    _kiran_feed_hold(l, rate / 25);
+    return l;
+}
+
+# Gives its memory back.
+fn _kiran_feed_free(l: *KiranLoudspeakerLine): i64 {
+    var c: *KiranLoudspeakerCard = _kiran_feed_card(l);
+    if (c.drop != 0) { callptr(c.drop, c.with); }
+    if (l.ring != 0) { fl_free(l.ring); }
+    if (l.out != 0) { fl_free(l.out); }
+    fl_free(l);
+    return 1;
+}
+
+# From now on so many frames are in the line before it is heard.
+fn _kiran_feed_hold(l: *KiranLoudspeakerLine, frames): i64 {
+    if (frames < l.piece) { frames = l.piece; }
+    if (frames > l.size / 2) { frames = l.size / 2; }
+    l.most = frames + l.rate / 10;
+    atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, hold)), frames);
+    return frames;
+}
+
+# How many frames are in it.
+#must_use
+fn _kiran_feed_has(l: *KiranLoudspeakerLine): i64 {
+    var got = _kiran_feed_read(l, offsetof(KiranLoudspeakerLine, got));
+    return _kiran_feed_read(l, offsetof(KiranLoudspeakerLine, put)) - got;
+}
+
+# The side of the game: what a step has made goes in, as far as there is room. Returns how many frames went in.
+fn _kiran_feed_put(l: *KiranLoudspeakerLine, samples: *f32, frames): i64 {
+    var room = l.size - _kiran_feed_has(l);
+    if (frames > room) { frames = room; }
+    var at = l.put & (l.size - 1);
+    var first = l.size - at;
+    if (first > frames) { first = frames; }
+    memcpy(l.ring + 2 * at, samples, 8 * first);
+    memcpy(l.ring, samples + 2 * first, 8 * (frames - first));
+    atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, put)), l.put + frames);
+    return frames;
+}
+
+# An i16 for a sample from -1 to 1.
+#must_use
+#pure
+fn _kiran_feed_i16(x: f64): i64 {
+    var v = f64_to(f64_floor(x * 32767.0 + 0.5));
+    if (v > 32767) { return 32767; }
+    if (v < -32767) { return -32767; }
+    return v;
+}
+
+# The side of the card: the next piece of sound, at l.out. Returns whether anything in it is heard.
+fn _kiran_feed_piece(l: *KiranLoudspeakerLine): i64 {
+    var has = _kiran_feed_has(l);
+    var n = l.piece;
+    var before = l.plays;
+    if (before == 0) {
+        if (has < _kiran_feed_read(l, offsetof(KiranLoudspeakerLine, hold))) {
+            memset(l.out, 0, 4 * n);
+            return 0;
+        }
+        l.plays = 1;
+    }
+    if (has < n) {
+        l.plays = 0;
+        l.gaps = l.gaps + 1;
+    }
+    # Too much: from here it goes over to where `hold` is left.
+    var over = 0;
+    if (has > l.most) {
+        over = has - l.hold;
+        l.skips = l.skips + 1;
+    }
+    var take = n;
+    if (has < n) { take = has; }
+    var mask = l.size - 1;
+    var i16s: *i16 = _kiran_as<i16>(l.out);
+    var step: f64 = 1.0 / f64_from(n);
+    for (var i = 0; i < n; i += 1) {
+        var part: f64 = f64_from(i) * step;
+        if (i < take) {
+            var at = 2 * ((l.got + i) & mask);
+            l.left = l.ring[at];
+            l.right = l.ring[at + 1];
+        }
+        var left: f64 = f32_to(l.left);
+        var right: f64 = f32_to(l.right);
+        if (over > 0) {
+            var to = 2 * ((l.got + over + i) & mask);
+            left = left + (f32_to(l.ring[to]) - left) * part;
+            right = right + (f32_to(l.ring[to + 1]) - right) * part;
+        }
+        var loud: f64 = 1.0;
+        if (before == 0) { loud = part; }
+        if (l.plays == 0) { loud = loud * (1.0 - part); }
+        i16s[2 * i] = _kiran_feed_i16(left * loud);
+        i16s[2 * i + 1] = _kiran_feed_i16(right * loud);
+    }
+    atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, got)), l.got + over + take);
+    return 1;
+}
+
+# ── the thread ────────────────────
+
+# Opens the card. Returns whether it is open.
+fn _kiran_feed_open(l: *KiranLoudspeakerLine): i64 {
+    var c: *KiranLoudspeakerCard = _kiran_feed_card(l);
+    var why: KiranError;
+    why.code = KIRAN_ERR_NONE;
+    if (callptr(c.open, c.with, l.rate, &why) != 0) {
+        _kiran_feed_fail(l, &why);
+        return 0;
+    }
+    atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, open)), 1);
+    return 1;
+}
+
+# What the thread does until `ends`.
+fn _kiran_feed_thread(p): i64 {
+    var l: *KiranLoudspeakerLine = _kiran_feed(p);
+    var c: *KiranLoudspeakerCard = _kiran_feed_card(l);
+    var waits = 0;
+    while (_kiran_feed_read(l, offsetof(KiranLoudspeakerLine, ends)) == 0) {
+        if (l.open == 1) {
+            _kiran_feed_piece(l);
+            if (callptr(c.write, c.with, l.out, l.piece) != 0) { continue; }
+            callptr(c.close, c.with);
+            var why: KiranError;
+            var t, v = _kiran_fail(&why, KIRAN_ERR_OTHER, "the sound card is gone");
+            _kiran_feed_fail(l, &why);
+            atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, open)), 0);
+            waits = 0;
+        }
+        # Nobody hears what comes meanwhile.
+        l.plays = 0;
+        atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, got)),
+          _kiran_feed_read(l, offsetof(KiranLoudspeakerLine, put)));
+        sleep_ms(20);
+        waits = waits + 1;
+        if (waits == 50) {
+            waits = 0;
+            _kiran_feed_open(l);
+        }
+    }
+    if (l.open == 1) { callptr(c.close, c.with); }
+    return 0;
+}
+
+# ── in a world ────────────────────
+
+# The line of a world's loudspeaker, or 0.
+fn _kiran_loudspeaker_line(w: *KiranWorld): *KiranLoudspeakerLine {
+    var s: *KiranLoudspeaker = kiran_resource<KiranLoudspeaker>(w);
+    if (s == 0) { return _kiran_feed(0); }
+    return s.line;
+}
+
+# Ends the thread, closes the card and gives the memory back. It waits for the piece that the card has just got.
+fn _kiran_loudspeaker_drop(s: *KiranLoudspeaker): i64 {
+    var l: *KiranLoudspeakerLine = s.line;
+    if (l == 0) { return 0; }
+    atomic_store_release(_kiran_feed_word(l, offsetof(KiranLoudspeakerLine, ends)), 1);
+    if (l.thread != 0) { thread_join(l.thread); }
+    _kiran_feed_free(l);
+    s.line = _kiran_feed(0);
+    return 1;
+}
+
+# It is a resource of the world.
+impl KiranComponent for KiranLoudspeaker {
+    # Its name.
+    fn component_name(self): cstring { return "KiranLoudspeaker"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_loudspeaker_drop; }
+}
+
+# What a step has made, for kiran_audio_play.
+fn _kiran_loudspeaker_take(w: *KiranWorld, samples: *f32, frames): i64 {
+    var l: *KiranLoudspeakerLine = _kiran_loudspeaker_line(w);
+    if (l == 0) { return 0; }
+    return _kiran_feed_put(l, samples, frames);
+}
+
+# How much longer or shorter a frame counts, so that the line keeps what it holds: kiran's loop asks before each frame,
+# with its seconds at `seconds`.
+fn _kiran_loudspeaker_pace(w: *KiranWorld, seconds: *f64): i64 {
+    var s: *KiranLoudspeaker = kiran_resource_mut<KiranLoudspeaker>(w);
+    if (s == 0) { return 0; }
+    var l: *KiranLoudspeakerLine = s.line;
+    var hold: f64 = f64_from(l.hold);
+    if (_kiran_feed_read(l, offsetof(KiranLoudspeakerLine, open)) == 0) {
+        s.mean = hold;
+        return 0;
+    }
+    var has = _kiran_feed_has(l);
+    # An empty line says nothing about clocks, and neither does one that is about to go over.
+    if (has == 0 || has > l.most) {
+        s.mean = hold;
+        return 0;
+    }
+    var share: f64 = f64_min(seconds[0], 1.0);
+    s.mean = s.mean + (f64_from(has) - s.mean) * share;
+    var off: f64 = (s.mean - hold) / f64_from(l.rate) * 0.25;
+    off = f64_max(f64_min(off, 0.005), -0.005);
+    seconds[0] = seconds[0] * (1.0 - off);
+    return 1;
+}
+
+# A line for a world that has sound, a loop, and no loudspeaker yet.
+fn _kiran_loudspeaker_line_for(w: *KiranWorld, err: *KiranError): Result {
+    var a: *KiranAudio = kiran_resource<KiranAudio>(w);
+    if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    if (kiran_resource<KiranGame>(w) == 0) { return _kiran_fail_resource(err, "KiranGame"); }
+    if (kiran_resource<KiranLoudspeaker>(w) != 0) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this world has a loudspeaker already");
+    }
+    if (THREADS_CONCURRENT == 0) { return _kiran_fail(err, KIRAN_ERR_OTHER, "a loudspeaker needs threads"); }
+    var l: *KiranLoudspeakerLine = _kiran_feed_new(a.sample_rate);
+    if (l == 0) { return _kiran_fail_memory(err); }
+    return Ok(l);
+}
+
+# Lets a world be heard through this card. What `with` is has to stay until drop(with), which is called in any case. It
+# needs kiran_game_start and kiran_audio_start before it, and calls kiran_audio_play. `Ok` with 1 when the card is open,
+# and with 0 when it isn't: kiran_loudspeaker_why says what it is, the game goes on in silence, and the card is asked
+# for again every second. `Err` without what it needs, without memory or a thread, or when there is a loudspeaker
+# already.
+fn kiran_loudspeaker_begin(w: *KiranWorld, card: *KiranLoudspeakerCard, err: *KiranError): Result {
+    var t, v = _kiran_loudspeaker_line_for(w, err);
+    if (t == Err) {
+        if (card.drop != 0) { callptr(card.drop, card.with); }
+        return Err(v);
+    }
+    var l: *KiranLoudspeakerLine = _kiran_feed(v);
+    var mine: *KiranLoudspeakerCard = _kiran_feed_card(l);
+    *mine = *card;
+    var heard = _kiran_feed_open(l);
+    var s = KiranLoudspeaker { l, f64_from(l.hold) };
+    t, v = kiran_set_resource(w, &s, err);
+    if (t == Err) {
+        if (heard == 1) { callptr(card.close, card.with); }
+        _kiran_feed_free(l);
+        return Err(v);
+    }
+    l.thread = thread_create(&_kiran_feed_thread, l);
+    if (l.thread == 0) {
+        if (heard == 1) { callptr(card.close, card.with); }
+        kiran_remove_resource<KiranLoudspeaker>(w, _kiran_as<KiranLoudspeaker>(0));
+        return _kiran_fail(err, KIRAN_ERR_OTHER, "there is no thread for the loudspeaker");
+    }
+    kiran_game_pace(w, &_kiran_loudspeaker_pace);
+    t, v = kiran_audio_play(w, &_kiran_loudspeaker_take, w, err);
+    if (t == Err) { return Err(v); }
+    return Ok(heard);
+}
+
+# Whether the world is heard right now: there is a card, and nobody has taken it away.
+#must_use
+fn kiran_loudspeaker_is_open(w: *KiranWorld): i64 {
+    var l: *KiranLoudspeakerLine = _kiran_loudspeaker_line(w);
+    if (l == 0) { return 0; }
+    return _kiran_feed_read(l, offsetof(KiranLoudspeakerLine, open));
+}
+
+# Why nothing is heard: `another program has the sound card`. An empty text while there is a card.
+#must_use
+fn kiran_loudspeaker_why(w: *KiranWorld): cstring {
+    var l: *KiranLoudspeakerLine = _kiran_loudspeaker_line(w);
+    if (l == 0) { return "this world has no loudspeaker"; }
+    if (_kiran_feed_read(l, offsetof(KiranLoudspeakerLine, open)) == 1) { return ""; }
+    return kiran_error_text(_kiran_feed_failed(l));
+}
+
+# How long sound waits in the line, in seconds, from 0.01 to 0.5; the card adds its own. Less is heard sooner, and a
+# frame that takes longer than this leaves a gap. Returns whether there is a loudspeaker and the number is one.
+fn kiran_loudspeaker_set_delay(w: *KiranWorld, seconds: f64): i64 {
+    var s: *KiranLoudspeaker = kiran_resource_mut<KiranLoudspeaker>(w);
+    if (s == 0) { return 0; }
+    if (seconds >= 0.01 && seconds <= 0.5) {
+        s.mean = f64_from(_kiran_feed_hold(s.line, f64_to(seconds * f64_from(s.line.rate))));
+        return 1;
+    }
+    return 0;
+}
+
+# How often the sound had a gap since it began, and how often something was left out.
+#must_use
+fn kiran_loudspeaker_gaps(w: *KiranWorld): (i64, i64) {
+    var l: *KiranLoudspeakerLine = _kiran_loudspeaker_line(w);
+    if (l == 0) { return (0, 0); }
+    return (_kiran_feed_read(l, offsetof(KiranLoudspeakerLine, gaps)), _kiran_feed_read(l,
+        offsetof(KiranLoudspeakerLine,
+          skips)));
+}

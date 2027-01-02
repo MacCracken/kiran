@@ -1,0 +1,68 @@
+# card.tcyr — the sound card of this machine, if there is one that is free, and what is said of one that isn't there.
+# Nothing is heard of it: what it plays is silence. How a card is fed is in line.tcyr and played.tcyr.
+
+var err = 0;                                               # a KiranError
+
+# A world with sound and a loop.
+fn new_world(rate): i64 {
+    var t, w = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_game_start(w, err);
+    t, v = kiran_audio_start(w, rate, err);
+    return w;
+}
+# What a world without a card may say, which depends on the machine.
+fn is_known(why: cstring): i64 {
+    return streq(why, "there is no sound card") || streq(why, "another program has the sound card")
+    || streq(why, "this user may not use the sound card") || streq(why, "there is sound on Linux only, so far");
+}
+
+# One that isn't there.
+fn test_none() {
+    test_group("no such card");
+    var w = new_world(48000);
+    var t, v = kiran_loudspeaker_start_on(w, 77, 5, err);
+    var why = kiran_loudspeaker_why(w);
+    assert(t == Ok && v == 0, "the game goes on without");
+    assert(streq(why, "there is no such sound card") == 1
+      || streq(why, "there is sound on Linux only, so far") == 1, "and says why");
+    t, v = kiran_game_play(w, 10, err);
+    assert(t == Ok && v == 10, "for as long as it likes");
+    kiran_world_free(w);
+    w = new_world(48000);
+    t, v = kiran_loudspeaker_start_on(w, 1000, 5, err);
+    assert(t == Ok && v == 0, "nor one with a number that is none");
+    kiran_world_free(w);
+}
+
+# The one that there is.
+fn test_this() {
+    test_group("the card of this machine");
+    var w = new_world(48000);
+    var t, heard = kiran_loudspeaker_start(w, err);
+    assert(t == Ok, "it is looked for");
+    var right = 0;
+    if (heard == 1) {
+        for (var i = 0; i < 40; i += 1) {
+            var u, v = kiran_game_frame(w, 1.0 / 60.0, err);
+            sleep_ms(16);
+        }
+        right = kiran_loudspeaker_is_open(w);
+    } else { right = is_known(kiran_loudspeaker_why(w)); }
+    if (right == 0) { println(kiran_loudspeaker_why(w)); }
+    assert(right == 1, "and is fed, or it is said why not");
+    kiran_world_free(w);
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_none();
+    test_this();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

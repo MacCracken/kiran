@@ -406,3 +406,31 @@ fn kiran_audio_render(w: *KiranWorld, out: *f32, frames, err: *KiranError): Resu
 # spawned from now on become KiranSoundSources, of which those that loop play at once. `Ok` with the KiranAudio.
 fn kiran_audio_start(w: *KiranWorld, sample_rate, err: *KiranError): Result
 ```
+
+## sound_steps
+
+The sound of a game that runs in kiran's loop: each step makes as much of it as it lasts.
+
+```cyrius
+kiran_audio_start(world, 48000, &err)?;
+kiran_audio_play(world, &keep, file, &err)?;         # keep(file, samples, frames) after each step
+```
+
+Making sound changes the world: a sound that is over has stopped playing, and the game may wait for that. So it is
+made in the steps and never when a loudspeaker asks for it, and a game goes the same way with one and without, on
+every machine. Who brings it to a loudspeaker is in loudspeaker.cyr.
+
+```cyrius
+# What goes along with the loop. `owed` is how much sound the steps so far have still to make, in frames times `steps`
+# of the KiranClock: at 48,000 in a second and 60 steps each makes 800, and at 44,100 735, but at 22,050 every second
+# one has one more. `made` has room for `room` frames. Each step's goes to take(with, made, frames), unless `take` is 0.
+struct KiranSoundSteps { made: *f32; room; take; with; owed: KiranSum64; }
+
+# Lets each step of kiran's loop make its sound, and hands it on: take(with, samples, frames), with two f32s for each
+# frame, left and right, which are only there until it returns. `take` may be 0, when nobody is to hear it: what plays
+# goes on and ends all the same. Nobody else calls kiran_audio_render then. In a pause there are no steps, and no sound.
+#
+# `Ok` with 1, or with 0 when it was so already and only goes to somebody else from now on. `Err` without
+# kiran_game_start or kiran_audio_start, or without memory.
+fn kiran_audio_play(w: *KiranWorld, take, with, err: *KiranError): Result
+```

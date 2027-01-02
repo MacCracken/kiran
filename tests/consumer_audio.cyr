@@ -1,6 +1,6 @@
 # consumer_audio.cyr — a program that takes all that is needed for sound: hisab, the core, impetus and the bundle for
-# physics, abaco, dhvani and the bundle for audio, and those for sound files, for sounds that are made and for
-# collisions that are heard, with what these stand on. See consumer.cyr.
+# physics, abaco, dhvani and the bundle for audio, and those for the loudspeaker, for sound files, for sounds that are
+# made and for collisions that are heard, with what these stand on. See consumer.cyr.
 
 include "lib/hisab.cyr"
 include "lib/kiran.cyr"
@@ -9,6 +9,8 @@ include "lib/kiran-physics.cyr"
 include "lib/abaco.cyr"
 include "lib/dhvani-core.cyr"
 include "lib/kiran-audio.cyr"
+include "lib/vani.cyr"
+include "lib/kiran-loudspeaker.cyr"
 include "lib/sankoch-zlib.cyr"
 include "lib/shravan.cyr"
 include "lib/kiran-audio-files.cyr"
@@ -70,6 +72,12 @@ fn main(): i64 {
     t, v = kiran_set(world, e, &rain, err);
     t, v = kiran_audio_render(world, out, FRAMES, err);
     if (t == Err || v != 1 || power(out) < 0.0000001 || power(out) > alone) { return 9; }
+    # In the loop, through a card that there isn't.
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_loudspeaker_start_on(world, 99, 99, err);
+    if (t == Err || v != 0 || strlen(kiran_loudspeaker_why(world)) == 0) { return 10; }
+    t, v = kiran_game_play(world, 5, err);
+    if (t == Err || v != 5) { return 11; }
     kiran_world_free(world);
     println("somebody hums in the rain");
     return 0;

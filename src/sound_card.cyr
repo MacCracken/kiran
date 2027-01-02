@@ -1,0 +1,182 @@
+# sound_card.cyr — the sound card of this machine, by vani: on Linux, straight from ALSA's own devices, without another
+# program in between.
+#
+#     if (kiran_loudspeaker_start(world, &err)? == 0) { println(kiran_loudspeaker_why(world)); }     # it goes on in
+#     silence
+#
+# A card belongs to one program at a time. PipeWire and PulseAudio let go of it some seconds after the last sound, and
+# while another program is heard it is taken. Sound beside others, through PipeWire, comes later (row 80 of state.md).
+
+# A card that is in use: which one was asked for, or -1, and vani's device while it is open.
+struct KiranSoundCard { card; device; open; }
+
+# An address as a card.
+#inline
+fn _kiran_sound_card(p): *KiranSoundCard { return p; }
+
+# How many cards, and devices of each, are looked at.
+const _KIRAN_SOUNDCARDS = 32;
+
+# What there is of a card: nothing, a plug for a screen, or anything else.
+enum _KiranSoundCardKind { _KIRAN_SOUNDCARD_NONE = 0; _KIRAN_SOUNDCARD_SCREEN = 1; _KIRAN_SOUNDCARD_SOUND = 2; }
+
+#ifdef CYRIUS_TARGET_LINUX
+# What the kernel answers for a file that the program may not open, and for one that isn't there.
+const _KIRAN_EACCES = 13;
+const _KIRAN_EPERM = 1;
+const _KIRAN_ENOENT = 2;
+
+# Puts a text and a number below 100 at `to`, and returns where it goes on.
+fn _kiran_soundcard_put(to, text: cstring, number): i64 {
+    var n = strlen(text);
+    memcpy(to, text, n);
+    if (number >= 10) {
+        store8(to + n, 48 + number / 10);
+        n = n + 1;
+    }
+    store8(to + n, 48 + number % 10);
+    return to + n + 1;
+}
+
+# What the kernel says about the device, as `id: ALC897 Analog`.
+fn _kiran_soundcard_kind(card, device): i64 {
+    var path[64];
+    var at = _kiran_soundcard_put(&path, "/proc/asound/card", card);
+    at = _kiran_soundcard_put(at, "/pcm", device);
+    memcpy(at, "p/info", 7);
+    var fd = sys_open(&path, 0, 0);
+    if (fd < 0) { return _KIRAN_SOUNDCARD_NONE; }
+    var said[1025];
+    var n = sys_read(fd, &said, 1024);
+    sys_close(fd);
+    if (n <= 0) { return _KIRAN_SOUNDCARD_NONE; }
+    store8(&said + n, 0);
+    if (strstr(&said, "HDMI") >= 0 || strstr(&said, "DisplayPort") >= 0) { return _KIRAN_SOUNDCARD_SCREEN; }
+    return _KIRAN_SOUNDCARD_SOUND;
+}
+
+# The first card that isn't a plug for a screen, or the first of those when there is no other: (card, device), or
+# (-1, -1) without any. One that is taken is no reason to take the next: that may be a screen without loudspeakers.
+fn _kiran_soundcard_find(): (i64, i64) {
+    var card = -1;
+    var device = -1;
+    for (var c = 0; c < _KIRAN_SOUNDCARDS; c += 1) {
+        for (var d = 0; d < _KIRAN_SOUNDCARDS; d += 1) {
+            var kind = _kiran_soundcard_kind(c, d);
+            if (kind == _KIRAN_SOUNDCARD_SOUND) { return (c, d); }
+            if (kind == _KIRAN_SOUNDCARD_SCREEN && card < 0) {
+                card = c;
+                device = d;
+            }
+        }
+    }
+    return (card, device);
+}
+
+# Says why a card can't be had. UPSTREAM(L73) — vani only tells one that is taken from all other reasons.
+fn _kiran_soundcard_refused(card, device, code, err: *KiranError): i64 {
+    var t, v = Err(KIRAN_ERR_OTHER);
+    if (code == VANI_ERR_DEVICE_BUSY) {
+        t, v = _kiran_fail(err, KIRAN_ERR_OTHER, "another program has the sound card");
+        return v;
+    }
+    var path[32];
+    if (_audio_devpath_into(&path, card, device, 112) != 0) {
+        t, v = _kiran_fail(err, KIRAN_ERR_OTHER, "there is no such sound card");
+        return v;
+    }
+    var fd = sys_open(&path, O_RDWR | O_NONBLOCK | O_CLOEXEC, 0);
+    if (fd >= 0) { sys_close(fd); }
+    if (fd == 0 - _KIRAN_EACCES || fd == 0 - _KIRAN_EPERM) {
+        t, v = _kiran_fail(err, KIRAN_ERR_OTHER, "this user may not use the sound card");
+        return v;
+    }
+    if (fd == 0 - _KIRAN_ENOENT) {
+        t, v = _kiran_fail(err, KIRAN_ERR_OTHER, "there is no such sound card");
+        return v;
+    }
+    t, v = _kiran_fail(err, KIRAN_ERR_OTHER, "the sound card doesn't open");
+    return v;
+}
+
+# Opens the card for a line: i16s, left and right, and as much in the card as three pieces, 30 ms.
+fn _kiran_soundcard_open(c: *KiranSoundCard, rate, err: *KiranError): i64 {
+    var card = c.card;
+    var device = c.device;
+    if (card < 0) { card, device = _kiran_soundcard_find(); }
+    if (card < 0) {
+        var u, none = _kiran_fail(err, KIRAN_ERR_OTHER, "there is no sound card");
+        return none;
+    }
+    var t, d = vani_open_playback(card, device);
+    if (t == Err) { return _kiran_soundcard_refused(card, device, vani_err_code(d), err); }
+    var how = vani_format_new(rate, 2, 16, SND_PCM_FORMAT_S16_LE);
+    # Many cards want a period in whole lots of 128 bytes, which 32 frames are.
+    var period = (rate / 100 + 31) / 32 * 32;
+    var v = 0;
+    t, v = vani_configure_buffered(d, how, period, 3 * period);
+    if (t == Ok) { t, v = vani_set_sw_params(d, 2 * period, 3 * period, period); }
+    if (t == Ok) { t, v = vani_prepare(d); }
+    if (t == Err) {
+        vani_close(d);
+        var u, code = _kiran_fail_number(err, KIRAN_ERR_OTHER,
+          "the sound card doesn't play so many frames in a second: ", rate);
+        return code;
+    }
+    c.open = d;
+    return 0;
+}
+
+# Hands it a piece, and waits until it has room. vani goes on by itself after a gap, and when the machine has slept.
+fn _kiran_soundcard_write(c: *KiranSoundCard, samples, frames): i64 {
+    while (frames > 0) {
+        var t, n = vani_play(c.open, samples, frames);
+        if (t == Err) { return 0; }
+        samples = samples + 4 * n;
+        frames = frames - n;
+    }
+    return 1;
+}
+
+# Closes it: what is still in it isn't heard.
+fn _kiran_soundcard_close(c: *KiranSoundCard): i64 {
+    vani_drop(c.open);
+    vani_close(c.open);
+    c.open = 0;
+    return 1;
+}
+#endif
+#ifndef CYRIUS_TARGET_LINUX
+# There is none here.
+fn _kiran_soundcard_open(c: *KiranSoundCard, rate, err: *KiranError): i64 {
+    var t, v = _kiran_fail(err, KIRAN_ERR_OTHER, "there is sound on Linux only, so far");
+    return v;
+}
+# Never called.
+fn _kiran_soundcard_write(c: *KiranSoundCard, samples, frames): i64 { return 0; }
+# Never called.
+fn _kiran_soundcard_close(c: *KiranSoundCard): i64 { return 0; }
+#endif
+
+# Lets a world be heard through this card and device of ALSA's, such as 2 and 0 for hw:2,0. It returns what
+# kiran_loudspeaker_begin does.
+fn kiran_loudspeaker_start_on(w: *KiranWorld, card, device, err: *KiranError): Result {
+    var c: *KiranSoundCard = _kiran_sound_card(fl_alloc(sizeof(KiranSoundCard)));
+    if (c == 0) { return _kiran_fail_memory(err); }
+    c.card = card;
+    c.device = device;
+    c.open = 0;
+    var how = KiranLoudspeakerCard { 0, 0, 0, 0, c };
+    how.open = &_kiran_soundcard_open;
+    how.write = &_kiran_soundcard_write;
+    how.close = &_kiran_soundcard_close;
+    how.drop = &fl_free;
+    return kiran_loudspeaker_begin(w, &how, err);
+}
+
+# Lets a world be heard: through the first card that isn't a plug for a screen, or through such a one when there is no
+# other. After kiran_game_start and kiran_audio_start. `Ok` with 1, or with 0 when nothing is heard:
+# kiran_loudspeaker_why says why, the game goes on in silence, and a card that comes later or is let go is taken then.
+fn kiran_loudspeaker_start(w: *KiranWorld, err: *KiranError): Result {
+    return kiran_loudspeaker_start_on(w, -1, -1, err);
+}

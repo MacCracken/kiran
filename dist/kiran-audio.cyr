@@ -2182,3 +2182,104 @@ fn kiran_audio_start(w: *KiranWorld, sample_rate, err: *KiranError): Result {
     kiran_scene_handle_saving(w, KIRAN_SCENE_SOUND, &_kiran_audio_saved, err)?;
     return Ok(v);
 }
+
+# --- sound_steps.cyr ---
+
+# sound_steps.cyr — the sound of a game that runs in kiran's loop: each step makes as much of it as it lasts.
+#
+#     kiran_audio_start(world, 48000, &err)?;
+#     kiran_audio_play(world, &keep, file, &err)?;         # keep(file, samples, frames) after each step
+#
+# Making sound changes the world: a sound that is over has stopped playing, and the game may wait for that. So it is
+# made in the steps and never when a loudspeaker asks for it, and a game goes the same way with one and without, on
+# every machine. Who brings it to a loudspeaker is in loudspeaker.cyr.
+
+# What goes along with the loop. `owed` is how much sound the steps so far have still to make, in frames times `steps`
+# of the KiranClock: at 48,000 in a second and 60 steps each makes 800, and at 44,100 735, but at 22,050 every second
+# one has one more. `made` has room for `room` frames. Each step's goes to take(with, made, frames), unless `take` is 0.
+struct KiranSoundSteps { made: *f32; room; take; with; owed: KiranSum64; }
+
+# An address as this.
+#inline
+fn _kiran_sound_steps(p): *KiranSoundSteps { return p; }
+
+# The sum in it.
+#inline
+fn _kiran_sound_owed(s: *KiranSoundSteps): *KiranSum64 {
+    var at = s;
+    return at + offsetof(KiranSoundSteps, owed);
+}
+
+# Gives its memory back.
+fn _kiran_sound_steps_drop(s: *KiranSoundSteps): i64 {
+    if (s.made != 0) { fl_free(s.made); }
+    return memset(s, 0, sizeof(KiranSoundSteps));
+}
+
+# It is a resource of the world.
+impl KiranComponent for KiranSoundSteps {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSoundSteps"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_sound_steps_drop; }
+}
+
+# How many frames the next step makes: as many as are owed once it has gone by, to the nearest one, and what is over or
+# missing counts for the next. So 1/60 s, which is a little less as an f64, makes 800 from the first step on. At the
+# most it is a second, as a step can be as long as one likes; what is more is never heard.
+fn _kiran_sound_due(s: *KiranSoundSteps, c: *KiranClock, rate): i64 {
+    var owed: *KiranSum64 = _kiran_sound_owed(s);
+    _kiran_sum64_add_times(owed, c.cost, rate);
+    var n = f64_to(f64_floor(f64_min(_kiran_sum64_f64(owed) / f64_from(c.steps) + 0.5, f64_from(rate))));
+    if (n >= rate) { _kiran_sum64_clear(owed); } else { _kiran_sum64_take(owed, f64_from(n * c.steps)); }
+    return n;
+}
+
+# After a step: what goes along with the loop.
+fn _kiran_sound_step(w: *KiranWorld, err: *KiranError): i64 {
+    var s: *KiranSoundSteps = kiran_resource_mut<KiranSoundSteps>(w);
+    var a: *KiranAudio = kiran_resource<KiranAudio>(w);
+    var c: *KiranClock = kiran_resource<KiranClock>(w);
+    if (s == 0 || a == 0 || c == 0) { return 0; }
+    var n = _kiran_sound_due(s, c, a.sample_rate);
+    if (n == 0) { return 0; }
+    if (n > s.room) {
+        var more = fl_alloc(2 * n * sizeof(f32));
+        if (more == 0) {
+            var u, code = _kiran_fail_memory(err);
+            return code;
+        }
+        if (s.made != 0) { fl_free(s.made); }
+        s.made = more;
+        s.room = n;
+    }
+    var t, v = kiran_audio_render(w, s.made, n, err);
+    if (t == Err) { return v; }
+    # Looked for again, as whoever makes sound can give the world something.
+    s = kiran_resource_mut<KiranSoundSteps>(w);
+    if (s != 0) { if (s.take != 0) { callptr(s.take, s.with, s.made, n); } }
+    return 0;
+}
+
+# Lets each step of kiran's loop make its sound, and hands it on: take(with, samples, frames), with two f32s for each
+# frame, left and right, which are only there until it returns. `take` may be 0, when nobody is to hear it: what plays
+# goes on and ends all the same. Nobody else calls kiran_audio_render then. In a pause there are no steps, and no sound.
+#
+# `Ok` with 1, or with 0 when it was so already and only goes to somebody else from now on. `Err` without
+# kiran_game_start or kiran_audio_start, or without memory.
+fn kiran_audio_play(w: *KiranWorld, take, with, err: *KiranError): Result {
+    if (kiran_resource<KiranAudio>(w) == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    var s: *KiranSoundSteps = kiran_resource_mut<KiranSoundSteps>(w);
+    if (s != 0) {
+        s.take = take;
+        s.with = with;
+        return Ok(0);
+    }
+    kiran_game_along(w, 0, &_kiran_sound_step, 0, err)?;
+    var new: KiranSoundSteps;
+    memset(&new, 0, sizeof(KiranSoundSteps));
+    new.take = take;
+    new.with = with;
+    kiran_set_resource(w, &new, err)?;
+    return Ok(1);
+}
