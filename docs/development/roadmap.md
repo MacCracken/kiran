@@ -13,7 +13,7 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 | [2.2.0](#220--menus-and-text) | menus and text in a running game | a few decisions |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
 | [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | a few decisions |
-| [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs, terrain | impetus and soorat for terrain |
+| [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs, terrain | impetus for terrain |
 | [2.6.0](#260--several-machines-and-cores) | several machines and cores | 2.3.0 in part |
 | [2.7.0](#270--better-sound) | better sound and voices | svara and shravan in part |
 | [2.8.0](#280--more-to-see) | more to see: glow and reflections, sky, clouds, weather, decals, films, Windows | soorat in part, tarang |
@@ -104,8 +104,7 @@ meant for people.
       sentence while the rest is still coming; and one that sets off a script ([ADR 024](../adr/024-figures-that-are-asked.md)).
 
 - [ ] **Terrain** (the maintainer, 2026-12-31) — ground from a height map, with grass, rock and sand that go over into each other where
-      somebody has painted them. soorat makes the mesh today, with one material; several are
-      [asked for](https://github.com/MacCracken/soorat/blob/main/docs/development/issues/2026-12-31-ground-of-several-materials.md).
+      somebody has painted them. soorat makes the mesh, and since 2.6.0 it draws four materials on it, mixed by a picture of weights.
       impetus takes such ground and lets everything fall through it, so its contacts come first. salai has brushes for heights and paint,
       and waits for a place in the level format; the words are the maintainer's to choose.
 
@@ -148,24 +147,19 @@ Each of the first three changes what a level sounds like, so each is a conflict 
 ## 2.8.0 — More to see
 
 - [ ] **A sky** that is more than a colour, and a word for its colour in a level, which only a program can set today; and shadows of
-      several suns. soorat's first sky is planned for its 2.6.0, and of several suns it draws the shadows of one ([ADR
-      020](../adr/020-levels-that-are-seen.md)).
+      several suns. soorat draws one since 2.6.0, the surroundings that surfaces mirror, and of several suns the shadows of one
+      ([ADR 020](../adr/020-levels-that-are-seen.md)).
 - [ ] **Looks that soorat has and kiran doesn't use** (the maintainer, 2026-12-31) — glow around what is bright, soft shade in corners, metal
       and water that mirror their surroundings, shadows of the sun in up to four steps from near to far, and simpler models far away:
-      katachi makes those, one file for each step, and soorat says which one it is at a distance. They wait for nothing, so they can come
+      katachi makes those, one file for each step, and soorat says which one it is at a distance. soorat 2.6.0 has two more: edges,
+      leaves and hair that hold still while one walks, and a better soft shade. They wait for nothing, so they can come
       earlier. Which of them are on by themselves, and their words in a level, is to be decided.
 - [ ] **Clouds with depth** (the maintainer, 2026-12-31) — seen from the ground, drifting with the wind, lit by the sun, and with shadows
-      that cool the land and dim a solar panel. They get no library of their own: where clouds are and how dense is
-      [badal's](https://github.com/MacCracken/badal/blob/main/docs/development/issues/2026-12-31-clouds-have-no-tops-and-no-density.md),
-      noise for their edges
-      [hisab's](https://github.com/MacCracken/hisab/blob/main/docs/development/issues/2026-12-31-no-cell-noise-in-3d-and-no-noise-that-repeats.md),
-      their light prakash's, textures in space
-      [mabda's](https://github.com/MacCracken/mabda/blob/main/docs/development/issues/2026-12-31-no-3d-textures.md), and drawing them
-      [soorat's](https://github.com/MacCracken/soorat/blob/main/docs/development/issues/2026-12-31-clouds-with-depth.md), best after the
-      smoothing over frames of its 2.6.0. Flying through them comes when a game needs it.
+      that cool the land and dim a solar panel. They get no library of their own, and all that they need is released since 2027-01-01:
+      where clouds are and how dense in badal 2.3.0, noise for their edges in hisab 3.7.0, and the drawing in soorat 2.6.0, by badal's
+      formula, so a game and its picture have the same clouds. Flying through them comes when a game needs it.
 - [ ] **Decals** (the maintainer, 2026-12-31) — bullet holes, footprints, puddles, posters: pictures on whatever is there.
-      [soorat](https://github.com/MacCracken/soorat/blob/main/docs/development/issues/2026-12-31-decals.md) has to draw them, and a
-      `KiranCollision` has to say where: today it names the two, and only a ray tells the place.
+      soorat draws them since 2.6.0. A `KiranCollision` has to say where: today it names the two, and only a ray tells the place.
 - [ ] **Weather that one sees** — rain and snow that fall, fog, a flash for lightning, a red sun in the evening, stars, and a moon that gives
       light. The numbers and the events are there ([ADR 028](../adr/028-planets-weather-and-chance.md)).
 - [ ] **The pictures of films**, once tarang is ported. Their time and their sound are there

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **deps** — nine libraries are new, all on the same cyrius: hisab 3.7.2, dhvani 2.12.11, garjan 2.9.3, shravan 2.12.11, soorat 2.6.0, chitra 1.6.0, ranga 2.5.3, bhava 3.2.3 and badal 2.3.0. kiran's sounds and numbers are what they were, and its pictures pass the same checks. A game that calls them itself reads their changelogs: garjan's `rng_seed` is `rng_reseed` now, so that a game can have tyche beside it, as joshua does; and some results of bhava, ranga and dhvani move in their last digits
+- **render** — whether a file is a picture is asked in one way, by the game and by `kiran check`: PNG, JPEG, GIF or BMP. chitra reads icons since 1.6.0, and kiran takes none, as before
+- **docs** — [how large a game can be](docs/guides/making-a-game.md#how-large-a-game-can-be) is measured anew, and [what has to come along with one](docs/guides/making-a-game.md#what-has-to-come-along-with-a-game): with sound files and with voices there are texts of others' licenses
+
 ## [2.1.0] - 2027-01-01
 
 A game that runs: a loop, bodies and entities in one place, events for several systems, a camera and a player from a level, a loudspeaker, and two programs that play a level, one of them in a window. [Ebbpost](docs/examples/ebbpost/README.md) is a small game made of it.

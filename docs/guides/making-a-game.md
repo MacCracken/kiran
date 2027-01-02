@@ -25,7 +25,7 @@ stdlib = ["syscalls", "string", "fmt", "alloc", "vec", "str", "io", "args", "fnp
 
 [deps.hisab]
 git = "https://github.com/MacCracken/hisab.git"
-tag = "3.6.2"
+tag = "3.7.2"
 modules = ["dist/hisab.cyr"]
 
 [deps.impetus]
@@ -205,17 +205,28 @@ While a query goes through the world nobody should come or go. `KiranCommands` w
 
 ## How large a game can be
 
-The compiler takes 24 MiB of source, comments and stdlib included, and not everything fits into one program. **Up to about 16.5 MB of bundles do.** With the libraries that they need, in MB:
+The compiler takes 24 MiB of source, comments and stdlib included, and not everything fits into one program. **Up to about 18 MB of bundles do**, with the modules of the stdlib that they ask for and no others. With the libraries that they need, in MB:
 
 | | | | |
 |---|---|---|---|
-| core, with hisab | 5.1 | sound, all of it | 6.4 |
-| voices, behind sound | 3.2 | moods, drives, brains | 2.4 |
-| people who go somewhere | 1.4 | what is seen, and filters | 1.8 |
-| heat, blows, wings | 1.2 | orbits and weather | 0.9 |
+| core, with hisab | 5.4 | sound, all of it | 6.5 |
+| voices, behind sound | 3.2 | moods, drives, brains | 2.5 |
+| people who go somewhere | 1.4 | what is seen, and filters | 1.9 |
+| heat, blows, wings | 1.2 | orbits and weather | 1.0 |
 | cultures and chance | 0.8 | water | 0.8 |
-| bodies | 0.6 | plants and germs | 0.5 |
+| bodies | 0.7 | plants and germs | 0.5 |
 | scripts | 0.4 | several machines | 0.3 |
 | chemistry | 0.3 | language models | 0.1 |
 
-Tried on 2026-12-31: bodies, people who go somewhere, all of sound, what is seen, several machines, scripts and a language model fit together (16.0). So do bodies, sound, voices and what is seen (16.6), and everything but sound, voices, films, the sky and chance (14.8). Bodies, people who go somewhere, sound, what is seen and moods don't (17.7). A game that needs only a part of a group, such as sound without weather and machines, saves the libraries behind the rest.
+Tried on 2027-01-02: bodies, people who go somewhere, all of sound, what is seen, several machines, scripts and a language model fit together (16.8). So do bodies, all of sound, voices and what is seen (17.9). Bodies, people who go somewhere, sound, what is seen and moods don't (18.6). The compiler takes 1,024 kinds of records as well: everything but sound, voices, films, the sky and chance fits (15.5), and no longer when plants and chemistry come to it. A game that needs only a part of a group, such as sound without weather and machines, saves the libraries behind the rest.
+
+## What has to come along with a game
+
+kiran is under the GPL, version 3 only, and so is a game that is built with it. Two libraries hold work of others, whose texts have to lie beside the program or in its documentation:
+
+| A game with | brings along | from |
+|---|---|---|
+| sound files or the sound of films (shravan) | [`LICENSE-THIRD-PARTY`](https://github.com/MacCracken/shravan/blob/2.12.11/LICENSE-THIRD-PARTY) and [`COPYING`](https://github.com/MacCracken/shravan/blob/2.12.11/COPYING), for what is ported from libopus, FFmpeg and others | its release, as files |
+| voices (shabdakosh) | [`LICENSE-CMUDICT`](https://github.com/MacCracken/shabdakosh/blob/3.5.0/LICENSE-CMUDICT), for the dictionary of how words are spoken | its repository |
+
+In the source both stand at the top of what they belong to, in `lib/shravan.cyr` and `lib/shabdakosh.cyr`.

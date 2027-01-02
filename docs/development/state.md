@@ -19,7 +19,8 @@ Written on 2027-01-01, with 2.1.0, for whoever goes on. Read CLAUDE.md, this sec
 - **2.0.1 is cut**, with the maintainer's word: a long frame counts for a quarter of a second, what nobody shows makes room, a step or a message leaves nothing behind, a busy script leaves room for others, and three repaired libraries. The release was tried: its checksums, the program, the archive, and a new project from the tag on three targets.
 - **2.0.2 is cut**, with the maintainer's word: a changed level changes only what it says differently, resources can be removed, `kiran check` finds unknown words and missing files, and animations stay smooth for days (rows 73 to 76). The release was tried like the one before.
 - **2.0.3 is cut**, with the maintainer's word: places in the world, what the camera sees, pictures and animations take less time, with the same bits ([speed](speed.md)). The release was tried like the ones before.
-- **2.1.0 is cut**, with the maintainer's word: events for several systems, a body and its entity in one place ([ADR 030](../adr/030-a-body-and-its-entity-in-one-place.md)), the loop ([ADR 031](../adr/031-the-loop-of-a-game.md)), `kiran run`, which plays a level, saving with prefabs for salai (row 83), a camera that follows ([ADR 033](../adr/033-a-camera-that-goes-along.md)), and a loudspeaker ([ADR 034](../adr/034-a-loudspeaker-beside-the-game.md)) that takes an output that can be heard, files that other threads read ([ADR 035](../adr/035-files-that-are-read-beside-the-game.md)), what is under a pixel ([ADR 036](../adr/036-what-is-under-a-pixel.md)), the word `player` ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)), and `kiran-play` ([ADR 038](../adr/038-a-level-that-is-played-in-a-window.md)). [Ebbpost](../examples/ebbpost/README.md) is the small game of it (row 89). The maintainer has played it in a window of Hyprland's and heard it from the screen, on 2027-01-01. That first try found that a muted jack was taken beside a screen with loudspeakers.
+- **2.1.0 is cut**, with the maintainer's word: events for several systems, a body and its entity in one place ([ADR 030](../adr/030-a-body-and-its-entity-in-one-place.md)), the loop ([ADR 031](../adr/031-the-loop-of-a-game.md)), `kiran run`, which plays a level, saving with prefabs for salai (row 83), a camera that follows ([ADR 033](../adr/033-a-camera-that-goes-along.md)), and a loudspeaker ([ADR 034](../adr/034-a-loudspeaker-beside-the-game.md)) that takes an output that can be heard, files that other threads read ([ADR 035](../adr/035-files-that-are-read-beside-the-game.md)), what is under a pixel ([ADR 036](../adr/036-what-is-under-a-pixel.md)), the word `player` ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)), and `kiran-play` ([ADR 038](../adr/038-a-level-that-is-played-in-a-window.md)). [Ebbpost](../examples/ebbpost/README.md) is the small game of it (row 89). The maintainer has played it in a window of Hyprland's and heard it from the screen, on 2027-01-01. That first try found that a muted jack was taken beside a screen with loudspeakers. The release was tried like the ones before.
+- **Nine dependencies are new since 2.1.0**, at the maintainer's word (2027-01-02), all on the same cyrius: hisab, dhvani, garjan, shravan, soorat, chitra, ranga, bhava and badal. mabda 4.5.5 and sankoch 2.10.3 and newer stand on cyrius 6.8, and so does vani's way through PipeWire: they wait for the pin. A patch of impetus is being made by joshua's session and comes as a change of its own.
 - **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.2.0. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.9.0, tawami 0.8.0, hada 0.8.0 and soorat 2.5.0 have their halves of 2.4.0 ready, all released on 2026-12-31, and so was katachi 0.9.0. The calls of ayatsuri and katachi don't change any more. What they ask of kiran is in the roadmap, with where it is written. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
@@ -804,23 +805,23 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-174 suites with 8,158 checks, the answers to the oracle, 43 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+174 suites with 8,161 checks, the answers to the oracle, 43 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
-- **hisab** 3.6.2, the whole bundle
+- **hisab** 3.7.2, the whole bundle
 - **impetus** 2.1.1 for physics, one of its two bundles
 - **pravash** 2.2.0 for fluids
 - **raasta** 2.1.1 for navigation
-- **dhvani** 2.12.9 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.10 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.1, **naad** 2.3.9, **garjan** 2.9.2 and **ghurni** 2.8.2 for weather, machines and rooms; **svara** 3.15.2, **varna** 2.7.0, **shabda** 3.6.1, **shabdakosh** 3.5.0 and **prani** 2.4.2 for voices
-- **soorat** 2.4.2 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.5.0 for what is seen, and **ranga** 2.5.1 for filters
+- **dhvani** 2.12.11 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.11 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.1, **naad** 2.3.9, **garjan** 2.9.3 and **ghurni** 2.8.2 for weather, machines and rooms; **svara** 3.15.2, **varna** 2.7.0, **shabda** 3.6.1, **shabdakosh** 3.5.0 and **prani** 2.4.2 for voices
+- **soorat** 2.6.0 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.6.0 for what is seen, and **ranga** 2.5.3 for filters
 - **majra** 2.13.5 (its bundle with the relay) for several machines
 - **kavach** 3.14.11 (its bundle for modules) for scripts, with the program `wasmtime`
 - **hoosh** 3.0.7 (its client) for language models
 - **ushma** 2.1.1, **dravya** 2.2.1 and **pavan** 2.1.1 for heat, blows and wings
 - **vanaspati** 2.2.1 for plants, and **tanmatra** 2.2.0 for stones that decay
-- **falak** 2.1.1 for orbits, **badal** 2.2.0 for the sun and the weather, and **pramana** 2.0.3 for chance
-- **bhava** 3.2.0 (its bundle in f64), **jantu** 2.2.0 and **mastishk** 2.1.0 for feelings, drives and brains
+- **falak** 2.1.1 for orbits, **badal** 2.3.0 for the sun and the weather, and **pramana** 2.0.3 for chance
+- **bhava** 3.2.3 (its bundle in f64), **jantu** 2.2.0 and **mastishk** 2.1.0 for feelings, drives and brains
 - stdlib: see `cyrius.cyml`; for tests, assert and bench, and sakshi for those with logging
 
 The others join in the phase that first needs them. Their versions on 2026-12-28 are in the plan's §1.3.

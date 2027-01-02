@@ -575,6 +575,28 @@ fn test_broken() {
     xunlink(path);
 }
 
+# A Windows icon with the picture red.png in it: chitra reads it, and kiran takes none, as `kiran check` says too.
+fn test_icon() {
+    test_group("an icon is no picture");
+    var file[4200];
+    memset(&file, 0, 4200);
+    var n = file_read_all("tests/models/red.png", &file + 22, 4152);
+    store16(&file + 2, 1);                                 # an icon
+    store16(&file + 4, 1);                                 # with one picture
+    store32(&file + 14, n);
+    store32(&file + 18, 22);                               # which begins here
+    var why: i64[1];
+    var image = chitra_image_decode_budget_via(fl_allocator(), &file, 22 + n, 1000000, &why);
+    assert(n > 0 && image != 0, "chitra reads it");
+    chitra_image_free(image);
+    var right = new_world();
+    var id = _kiran_shelf_add_picture(shelf, &file, 22 + n, 0, 1000000);
+    assert(right == 1 && id == 1 && on_shelf(1).why == _KIRAN_PICTURE_UNKNOWN && on_shelf(1).image == 0
+      && shelf.picture_bytes == 0, "and kiran doesn't take it");
+    assert(_kiran_begins_picture(&file, 22 + n) == 0 && _kiran_begins_picture(&file + 22, n) == 1,
+      "but the picture in it, by itself");
+}
+
 # What all pictures and all models of a world may take.
 fn test_full() {
     test_group("a shelf that is full");
@@ -1124,6 +1146,7 @@ fn main(): i64 {
     test_leaves();
     test_five();
     test_broken();
+    test_icon();
     test_full();
     test_levels();
     test_room();
