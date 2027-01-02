@@ -59,12 +59,13 @@ enum KiranScenePart {
     KIRAN_SCENE_CLIMATE = 28;
     # Whom it goes along behind: its `follow`, for a camera.
     KIRAN_SCENE_FOLLOW = 29;
+    KIRAN_SCENE_PLAYER = 30;
 }
 
-const _KIRAN_SCENE_PARTS = 30;
+const _KIRAN_SCENE_PARTS = 31;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 28;
+const _KIRAN_SCENE_WORDS = 29;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -114,6 +115,7 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_ORBIT => { return "orbit"; }
         KIRAN_SCENE_CLIMATE => { return "climate"; }
         KIRAN_SCENE_FOLLOW => { return "follow"; }
+        KIRAN_SCENE_PLAYER => { return "player"; }
         _ => { }
     }
     return "machine";
@@ -169,6 +171,7 @@ fn _kiran_word_keys(part): cstring {
         KIRAN_SCENE_FOLLOW => {
             return "of! distance=1> height=1 offset=3 lag=1+ height_lag=1+ turn_lag=1+ farthest=1> walls=1?";
         }
+        KIRAN_SCENE_PLAYER => { return "speed=1+ run=1+ jump=1+ turn=1"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -926,6 +929,11 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             }
         }
         KIRAN_SCENE_FOLLOW => { _kiran_check_follow(c, m); }
+        KIRAN_SCENE_PLAYER => {
+            if ((m.has & 4) != 0 && c.d.physics == 0) {
+                _kiran_check_text(c, "player.jump needs physics, with a collider that the figure stands on", 0);
+            }
+        }
         _ => { }
     }
     return 0;

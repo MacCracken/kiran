@@ -1,0 +1,246 @@
+# player.tcyr — a figure that keys and the mouse move: where it goes and looks, with a camera behind it and with one
+# that stays on its side, and how a level says it. As a body it is in tests/physics_3d/player.tcyr and
+# tests/physics/player.tcyr.
+
+const TOML = KIRAN_SCENE_TOML;
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+var who = 0;                                               # the figure
+
+# Loads a level.
+fn load(text: cstring): *KiranSceneDef {
+    var t, s = kiran_scene_load(text, strlen(text), TOML, err);
+    if (t == Ok) { return _kiran_scene_def(s); }
+    println(kiran_error_text(err));
+    return _kiran_scene_def(0);
+}
+# A level with a figure whose `player` says this, and whatever else.
+fn level(says: cstring, more: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb,
+      "name = \"L\"\n\n[[entities]]\nname = \"Hero\"\nposition = [0.0, 0.0, 0.0]\n[entities.player]\n");
+    str_builder_add_cstr(sb, says);
+    str_builder_add_cstr(sb, more);
+    return str_cstr(str_builder_build(sb));
+}
+# Begins a game with it.
+fn begin(says: cstring, more: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_game_start(world, err);
+    var s: *KiranSceneDef = load(level(says, more));
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(s);
+    if (t == Err) { println(kiran_error_text(err)); }
+    who = vec_get(roots, 0);
+    mouse(0.0, 0.0);                                       # where it is at first is no way that it has gone
+    return t == Ok;
+}
+# A key goes down.
+fn down(key): i64 {
+    var t, v = kiran_game_input(world, KiranKeyPressed(key), err);
+    return t == Ok;
+}
+# And up.
+fn up(key): i64 {
+    var t, v = kiran_game_input(world, KiranKeyReleased(key), err);
+    return t == Ok;
+}
+# The mouse goes there.
+fn mouse(x: f64, y: f64): i64 {
+    var t, v = kiran_game_input(world, kiran_mouse_moved(x, y), err);
+    return t == Ok;
+}
+# So many steps.
+fn steps(n): i64 {
+    var t, v = kiran_game_play(world, n, err);
+    return t == Ok && v == n;
+}
+# What the figure has.
+fn seen(): *KiranTransform { return kiran_get<KiranTransform>(world, who); }
+# Whether it is here, to a tenth of a millimetre.
+fn at(x: f64, z: f64): i64 {
+    var t: *KiranTransform = seen();
+    if (f64_abs(f32_to(t.position.x) - x) < 0.0001 && f64_abs(f32_to(t.position.z) - z) < 0.0001) { return 1; }
+    print_num(f64_to(f32_to(t.position.x) * 10000.0));
+    print(" ", 1);
+    print_num(f64_to(f32_to(t.position.z) * 10000.0));
+    println("");
+    return 0;
+}
+# Whether its front looks this way, in degrees around y.
+fn looks(degrees: f64): i64 {
+    var is: f64 = _kiran_player_looks(seen());
+    if (f64_abs(_kiran_player_angle(is - degrees)) < 0.0001) { return 1; }
+    print_num(f64_to(is * 10000.0));
+    println(" looks");
+    return 0;
+}
+
+# Keys.
+fn test_keys() {
+    test_group("keys");
+    assert(begin("", "") == 1 && steps(5) == 1 && at(0.0, 0.0) == 1, "without a key it stands");
+    down(KIRAN_KEY_W);
+    steps(60);
+    assert(at(0.0, -4.0) == 1 && looks(0.0) == 1, "W goes forward, four metres in a second");
+    up(KIRAN_KEY_W);
+    steps(10);
+    assert(at(0.0, -4.0) == 1, "and only as long as it is down");
+    down(KIRAN_KEY_LEFT_SHIFT);
+    down(KIRAN_KEY_D);
+    steps(60);
+    assert(at(7.0, -4.0) == 1, "with shift it runs, here to the right");
+    up(KIRAN_KEY_LEFT_SHIFT);
+    down(KIRAN_KEY_A);
+    steps(60);
+    assert(at(7.0, -4.0) == 1, "left and right at once is neither");
+    up(KIRAN_KEY_D);
+    down(KIRAN_KEY_S);
+    steps(60);
+    assert(at(7.0 - 2.8284271247461903, -4.0 + 2.8284271247461903) == 1, "across it is as fast as straight");
+    begin("speed = 1.0\nrun = 2.0\n", "");
+    down(KIRAN_KEY_UP);
+    steps(30);
+    down(KIRAN_KEY_RIGHT_SHIFT);
+    steps(30);
+    assert(at(0.0, -1.5) == 1, "the arrows do the same, and the level says how fast");
+    kiran_game_pause(world, 1);
+    var t, v = kiran_game_frame(world, 0.1, err);
+    assert(t == Ok && at(0.0, -1.5) == 1
+      && kiran_player_stands(kiran_get<KiranPlayer>(world, who)) == 1, "in a pause it stands still");
+}
+
+# The mouse.
+fn test_mouse() {
+    test_group("the mouse");
+    begin("", "");
+    steps(1);
+    mouse(900.0, 10.0);
+    steps(1);
+    assert(looks(-90.0) == 1, "to the right it turns to the right, a tenth of a degree for each pixel");
+    down(KIRAN_KEY_W);
+    steps(60);
+    assert(at(4.0, 0.0) == 1, "and goes there");
+    up(KIRAN_KEY_W);
+    mouse(-900.0, 10.0);
+    steps(1);
+    assert(looks(90.0) == 1, "and back, past the front");
+    # Many small ways are one long one.
+    for (var i = 0; i < 1000; i += 1) {
+        mouse(-900.0 + f64_from(i + 1) * 0.3, 0.0);
+        steps(1);
+    }
+    assert(f64_abs(_kiran_player_looks(seen()) - 60.0) < 0.00001, "a thousand small moves are one of 300 pixels");
+    # Somebody else turns it.
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, 10.0);
+    kiran_transform_turn(seen(), &q);
+    mouse(-500.0, 0.0);
+    steps(1);
+    assert(looks(0.0) == 1, "it goes on from where the game has turned it");
+    begin("turn = -0.5\n", "");
+    mouse(20.0, 0.0);
+    steps(1);
+    assert(looks(10.0) == 1, "and a level can turn it round");
+}
+
+# A camera that stays on its side.
+fn test_side() {
+    test_group("a camera on one side");
+    var eye = "\n[[entities]]\nname = \"Eye\"\nfollow = { of = \"Hero\", offset = [0.0, 10.0, 5.0] }\n";
+    begin("", eye);
+    steps(1);
+    mouse(900.0, 0.0);
+    steps(1);
+    assert(looks(0.0) == 1, "the mouse turns nobody");
+    down(KIRAN_KEY_D);
+    steps(1);
+    assert(looks(-12.0) == 1, "it turns to where it goes, 720 degrees a second");
+    steps(59);
+    assert(looks(-90.0) == 1 && at(4.0, 0.0) == 1, "and goes there at once");
+    up(KIRAN_KEY_D);
+    down(KIRAN_KEY_S);
+    steps(30);
+    assert(at(4.0, 2.0) == 1 && looks(180.0) == 1, "towards the camera");
+    up(KIRAN_KEY_S);
+    steps(5);
+    assert(looks(180.0) == 1, "and stays so");
+    begin("", "\n[[entities]]\nname = \"Eye\"\nfollow = { of = \"Hero\", offset = [-5.0, 10.0, 0.0] }\n");
+    steps(1);
+    down(KIRAN_KEY_W);
+    steps(60);
+    assert(at(4.0, 0.0) == 1 && looks(-90.0) == 1, "forward is away from the camera, wherever that is");
+    begin("", "\n[[entities]]\nname = \"Dog\"\n"
+      + "[[entities]]\nname = \"Eye\"\nfollow = { of = \"Dog\", offset = [0.0, 10.0, 5.0] }\n");
+    steps(1);
+    mouse(900.0, 0.0);
+    steps(1);
+    assert(looks(-90.0) == 1, "a camera for somebody else changes nothing");
+}
+
+# In a level, and out of it.
+fn test_levels() {
+    test_group("in a level");
+    var all = "speed = 3.0\nrun = 6.0\njump = 2.0\nturn = 0.25\n";
+    begin(all, "");
+    var p: *KiranPlayer = kiran_get<KiranPlayer>(world, who);
+    assert(p.speed == 3.0 && p.run == 6.0 && p.jump == 2.0 && p.turn == 0.25, "each word counts");
+    var s: *KiranSceneDef = load(level(all, ""));
+    var t, text = kiran_scene_save_from(world, s, roots, TOML, default_alloc(), err);
+    assert(t == Ok && str_eq_cstr(text, level(all, "")) == 1, "and is saved in the same words");
+    kiran_scene_free(s);
+    p.speed = 5.0;
+    p.jump = f32_from(1.2);
+    t, text = kiran_scene_save(world, roots, str_from("L"), TOML, default_alloc(), err);
+    assert(t == Ok
+      && str_contains(text, str_from("speed = 5.0\nrun = 6.0\njump = 1.2\nturn = 0.25\n")) == 1,
+      "or what has become of them");
+    # Another level while it is turned.
+    begin("", "");
+    mouse(450.0, 0.0);
+    steps(1);
+    s = load(level("turn = 0.5\n", ""));
+    var v = 0;
+    t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    p = kiran_get<KiranPlayer>(world, who);
+    assert(t == Ok && p.turn == 0.5, "a file that changes changes it");
+    var before: f64 = _kiran_player_looks(seen());
+    mouse(460.0, 0.0);
+    steps(1);
+    assert(looks(before - 5.0) == 1, "and it goes on from where it looks");
+    s = load("name = \"L\"\n[[entities]]\nname = \"Hero\"\n");
+    t, v = kiran_scene_update(world, s, roots, default_alloc(), err);
+    kiran_scene_free(s);
+    down(KIRAN_KEY_W);
+    var z: f32 = seen().position.z;
+    steps(5);
+    assert(kiran_get<KiranPlayer>(world, who) == 0 && seen().position.z == z, "without the word it obeys no key");
+    s = load(level("jump = 1.0\n", ""));
+    var all_of = 0;
+    t, all_of = kiran_scene_check(s, default_alloc(), err);
+    assert(vec_len(all_of) == 1
+      && str_contains(vec_get(all_of, 0), str_from("player.jump needs physics")) == 1, "who jumps needs a body");
+    kiran_scene_free(s);
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_keys();
+    test_mouse();
+    test_side();
+    test_levels();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

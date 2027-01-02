@@ -258,6 +258,7 @@ enum KiranScenePart {
     KIRAN_SCENE_CLIMATE = 28;
     # Whom it goes along behind: its `follow`, for a camera.
     KIRAN_SCENE_FOLLOW = 29;
+    KIRAN_SCENE_PLAYER = 30;
 }
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -2878,6 +2879,54 @@ fn kiran_followers_show(w: *KiranWorld, part: f64): i64
 # before its level is spawned, and then kiran_followers_step in each step and kiran_followers_show for each picture.
 # `Ok`, or `Err` without memory.
 fn kiran_followers_start(w: *KiranWorld, err: *KiranError): Result
+```
+
+## player
+
+Whom somebody moves by keys and mouse, as a level says it:
+
+```cyrius
+player = { speed = 4, run = 7, jump = 1.2, turn = 0.1 }
+```
+
+W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns. The figure's front is where its -z
+points, and forward is there, so with a camera behind it (follow.cyr) it walks where the camera looks. When a camera
+looks at it from one side all the time, by an `offset`, forward is away from that camera, the mouse turns nobody, and
+the figure looks where it walks.
+
+With physics it is a body: walls stop it, it pushes crates, and what it stands on takes it along (motion_3d.cyr,
+motion_2d.cyr). In two dimensions A and D walk, and W jumps as well. Without a body it just goes, over flat ground.
+
+It happens at the beginning of each step, before the systems of the game, so these can have the last word.
+
+```cyrius
+# Somebody like that: `speed` and `run` in metres a second, `jump` how many metres high, and `turn` how many degrees for
+# each pixel that the mouse moves.
+#
+# The rest is its own. `yaw` is which way it looks, in degrees around y, as it was when `pixels`, all that the mouse has
+# moved since, were 0. `asks` is how many seconds it is still to jump once it can, and `stands` whether it stood on
+# something in the last step.
+struct KiranPlayer { speed: f32; run: f32; jump: f32; turn: f32; yaw: f64; asks: f64; stands; pixels: KiranSum64; }
+
+# How a player moves who has a body: `go(world, entity, want, dt)`, with a KiranPlayerWant, returns whether it has
+# moved them. `flat` is 1 when bodies have two dimensions. The bundle for physics has it.
+struct KiranPlayerBodies { go; flat; }
+
+# Where somebody wants to go: along each axis of the world in metres a second, `ahead` of that in two dimensions, and
+# `jump` metres up, or 0. What comes of it is `stands` and `jumps`, whether it stands on something, and has jumped.
+struct KiranPlayerWant { x: f64; z: f64; ahead: f64; jump: f64; stands; jumps; }
+
+# Somebody who walks 4 m/s, runs 7, jumps 1.2 m high and turns by a tenth of a degree for each pixel.
+fn kiran_player_init(p: *KiranPlayer): i64
+
+# Whether somebody stood on something in the last step: always 1 without a body.
+fn kiran_player_stands(p: *KiranPlayer): i64
+
+# Moves all of them for a step of `dt` seconds, by what the world's KiranInput has in it. kiran's loop does it.
+fn kiran_players_step(w: *KiranWorld, dt: f64): i64
+
+# Lets the `player` of levels count from now on. kiran_game_start does it.
+fn kiran_players_start(w: *KiranWorld, err: *KiranError): Result
 ```
 
 ## grading

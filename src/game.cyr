@@ -111,6 +111,7 @@ fn kiran_game_start(w: *KiranWorld, err: *KiranError): Result {
     _kiran_game_needs(w, err)?;
     if (kiran_resource<KiranGame>(w) != 0) { return Ok(0); }
     kiran_followers_start(w, err)?;
+    kiran_players_start(w, err)?;
     var g: KiranGame;
     memset(&g, 0, sizeof(KiranGame));
     g.parts = vec_with_capacity_a(fl_allocator(), 0);
@@ -242,9 +243,11 @@ fn _kiran_game_step(w: *KiranWorld, g: *KiranGame, f: *KiranGameFailure): i64 {
     kiran_world_step(w);
     _kiran_followers_settle(w);
     _kiran_game_parts(w, _KIRAN_GAME_BEFORE, f);
+    var c: *KiranClock = kiran_resource<KiranClock>(w);
+    if (c != 0) { kiran_players_step(w, c.timestep); }
     _kiran_game_stages(w, g, KIRAN_STAGE_INPUT, KIRAN_STAGE_GAME_LOGIC, f);
     # Once everybody is where they are.
-    var c: *KiranClock = kiran_resource<KiranClock>(w);
+    c = kiran_resource<KiranClock>(w);
     if (c != 0) { kiran_followers_step(w, c.timestep); }
     _kiran_game_parts(w, _KIRAN_GAME_AFTER, f);
     var input: *KiranInput = kiran_resource_mut<KiranInput>(w);

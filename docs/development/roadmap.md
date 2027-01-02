@@ -31,13 +31,11 @@ says so under "Breaking" in the changelog. The nine models that 1.1.0 documents 
 same bits.
 
 Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, levels that keep their
-prefabs when they are saved, a camera that follows, a loudspeaker by vani, files that other threads read, and
-what is under a pixel are built and not released yet. What is left:
+prefabs when they are saved, a camera that follows, a loudspeaker by vani, files that other threads read,
+what is under a pixel, and the word `player` are built and not released yet. What is left:
 
 - [ ] **`kiran-play`**, a second program, plays a level in a window, with sound, keys and mouse (the maintainer, 2027-01-01). `kiran run` lets
       only bodies move, and says what it passes over; the other one is to have the rest, as far as it fits into a program.
-- [ ] **Who obeys the keys** — `player = { speed = 4, run = 7, jump = 1.2 }` on a figure of a level (the maintainer, 2027-01-01): WASD or
-      arrows walk where the camera looks, the mouse turns, space jumps, shift runs.
 - [ ] **A window and its input** — nothing feeds `KiranInput` from a real window.
   - Whoever has a window of their own, as salai does, **hands its input to the game**. `KiranInput` takes events from anybody, and keys by
     their HID usages, which cylander, setu and bhumi send.
@@ -106,6 +104,8 @@ a build step.
 *Done when* salai and a coding agent can build a level, check it by running it, and change it while it runs, without reading any text that is
 meant for people.
 
+- [ ] **Stairs, and looking up and down** — whoever has the word `player` is stopped by each step that is higher than the round foot of their
+      capsule, and the camera keeps its height ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)).
 - [ ] **Problems as JSON** — `kiran check --json` with the way to the entity, the field and the message.
 - [ ] **A check that runs the level** — given a number of steps, it runs physics without graphics and names bodies with numbers that are
       none, sudden jumps, or a fall out of the world. A game's systems live in its own code, so it is a call as well that takes a world and

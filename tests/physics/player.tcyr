@@ -1,0 +1,165 @@
+# player.tcyr — a figure that keys move, as a body in two dimensions: seen from the side, where it walks and jumps, and
+# from above in a world without gravity. The rest is in tests/player.tcyr and tests/physics_3d/player.tcyr.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var roots = 0;                                             # the vec of the last spawn
+
+# Begins a game by these settings of impetus's, or 0, with a figure of this `player`, whose feet are on a floor at 0,
+# and whatever else this says.
+fn begin(config, says: cstring, more: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_physics_start(world, config, err);
+    t, v = kiran_bodies_play(world, err);
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "name = \"L\"\n[[entities]]\nname = \"Hero\"\nposition = [0, 0.9, 0]\n"
+      + "physics = { body_type = \"dynamic\", "
+      + "collider = { shape = \"capsule\", half_height = 0.6, radius = 0.3 } }\nplayer = { ");
+    str_builder_add_cstr(sb, says);
+    str_builder_add_cstr(sb, " }\n");
+    str_builder_add_cstr(sb, more);
+    var text: Str = str_builder_build(sb);
+    var s = 0;
+    t, s = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_TOML, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    t, roots = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    kiran_scene_free(s);
+    return t == Ok;
+}
+# A box of this kind, whose middle is here and whose size is this.
+fn box(kind: cstring, at: cstring, size: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "[[entities]]\nname = \"Box\"\nposition = [");
+    str_builder_add_cstr(sb, at);
+    str_builder_add_cstr(sb, "]\nsize = [");
+    str_builder_add_cstr(sb, size);
+    str_builder_add_cstr(sb, "]\nphysics = { body_type = \"");
+    str_builder_add_cstr(sb, kind);
+    str_builder_add_cstr(sb, "\", collider = { shape = \"box\" } }\n");
+    return str_cstr(str_builder_build(sb));
+}
+# Two of them.
+fn both(a: cstring, b: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, a);
+    str_builder_add_cstr(sb, b);
+    return str_cstr(str_builder_build(sb));
+}
+# A floor at 0.
+fn floor_of(): cstring { return box("static", "0, -0.5, 0", "200, 1, 1"); }
+# A key goes down.
+fn down(key): i64 {
+    var t, v = kiran_game_input(world, KiranKeyPressed(key), err);
+    return t == Ok;
+}
+# And up.
+fn up(key): i64 {
+    var t, v = kiran_game_input(world, KiranKeyReleased(key), err);
+    return t == Ok;
+}
+# So many steps.
+fn steps(n): i64 {
+    var t, v = kiran_game_play(world, n, err);
+    return t == Ok && v == n;
+}
+# Where entity i of the level is.
+fn place(i): *KiranTransform { return kiran_get<KiranTransform>(world, vec_get(roots, i)); }
+# What the figure has.
+fn hero(): *KiranPlayer { return kiran_get<KiranPlayer>(world, vec_get(roots, 0)); }
+# Whether two numbers are as near to each other as this.
+fn near(x: f32, y: f64, by: f64): i64 {
+    if (f64_abs(f32_to(x) - y) <= by) { return 1; }
+    print_num(f64_to(f32_to(x) * 1000.0));
+    println(" mm");
+    return 0;
+}
+# How high it gets in so many steps, in metres above where it was.
+fn rises(n): f64 {
+    var from: f64 = f32_to(place(0).position.y);
+    var most: f64 = 0.0;
+    for (var i = 0; i < n; i += 1) {
+        steps(1);
+        most = f64_max(most, f32_to(place(0).position.y) - from);
+    }
+    return most;
+}
+
+# From the side.
+fn test_side() {
+    test_group("from the side");
+    assert(begin(0, "speed = 4, jump = 1.2", floor_of()) == 1 && steps(30) == 1
+      && kiran_player_stands(hero()) == 1, "it stands on a floor");
+    down(KIRAN_KEY_D);
+    steps(60);
+    assert(near(place(0).position.x, 4.0, 0.2) == 1
+      && near(place(0).position.y, 0.9, 0.02) == 1, "D goes to the right");
+    up(KIRAN_KEY_D);
+    steps(20);
+    var x: f64 = f32_to(place(0).position.x);
+    steps(30);
+    assert(near(place(0).position.x, x, 0.001) == 1, "and it stands again");
+    down(KIRAN_KEY_W);
+    var high: f64 = rises(50);
+    assert(f64_abs(high - 1.2) < 0.01, "W jumps, as high as the level says");
+    steps(60);
+    down(KIRAN_KEY_SPACE);
+    steps(2);
+    down(KIRAN_KEY_A);
+    steps(20);
+    assert(kiran_player_stands(hero()) == 0
+      && f32_to(place(0).position.x) < x - 0.3, "and so does space, and in the air it can go back");
+    begin(0, "speed = 4", both(floor_of(), box("static", "2, 1, 0", "1, 2, 1")));
+    down(KIRAN_KEY_D);
+    steps(120);
+    assert(near(place(0).position.x, 1.2, 0.03) == 1, "a wall stops it");
+    begin(0, "", box("kinematic", "0, -0.5, 0", "6, 1, 1"));
+    steps(20);
+    var speed: KiranVelocity;
+    memset(&speed, 0, sizeof(KiranVelocity));
+    speed.linear[0] = 2.0;
+    var t, v = kiran_set(world, vec_get(roots, 1), &speed, err);
+    steps(60);
+    assert(near(place(0).position.x, f32_to(place(1).position.x), 0.15) == 1
+      && place(1).position.x > 1.9, "a raft carries it");
+}
+
+# From above.
+fn test_above() {
+    test_group("from above");
+    var c: ImWorldConfig = ImWorldConfig_default();
+    c.gravity = ImVec3_new(0.0, 0.0, 0.0);
+    begin(&c, "speed = 3", "");
+    down(KIRAN_KEY_W);
+    steps(60);
+    assert(near(place(0).position.y, 3.9, 0.2) == 1, "W goes up");
+    down(KIRAN_KEY_D);
+    steps(60);
+    var x: f64 = f32_to(place(0).position.x);
+    assert(f64_abs(x - 2.1213) < 0.1
+      && near(place(0).position.y, 3.9 + 2.1213, 0.25) == 1, "and across it is no faster");
+    up(KIRAN_KEY_W);
+    up(KIRAN_KEY_D);
+    steps(10);
+    x = f32_to(place(0).position.x);
+    steps(30);
+    assert(near(place(0).position.x, x, 0.001) == 1, "without a key it stands");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_side();
+    test_above();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

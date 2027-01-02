@@ -57,5 +57,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [034](034-a-loudspeaker-beside-the-game.md) | A loudspeaker beside the game: the steps make the sound, and a thread brings it to the card | Accepted |
 | [035](035-files-that-are-read-beside-the-game.md) | Files that are read beside the game: a late sound begins when it is there | Accepted |
 | [036](036-what-is-under-a-pixel.md) | What is under a pixel, and where a place is on the picture | Accepted |
+| [037](037-whom-keys-and-mouse-move.md) | Whom keys and mouse move: the word `player` | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

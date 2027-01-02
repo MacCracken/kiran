@@ -468,6 +468,124 @@ const _KIRAN_MOTION_WALLS = 0;
 # See motion_3d.cyr.
 fn _kiran_motion_free(w: *KiranWorld, entity, who, from: *f64, to: *f64): f64 { return 1.0; }
 
+# ── for whoever is moved by keys ────────────────────
+
+# How far below somebody the floor may be that they stand on, in metres: as much as a round foot is away from a slope.
+const _KIRAN_PLAYER_ROOM = 0.1;
+# How fast somebody gets to the speed that they want, in metres a second for each second, on the ground and in the air.
+const _KIRAN_PLAYER_GROUND = 60.0;
+const _KIRAN_PLAYER_AIR = 15.0;
+
+# How fast somebody has to go up for a jump of `high` metres in steps of `dt` seconds, where gravity is `g`: in each
+# step it is slower by g · dt first, and then it goes up by that. So it rises by v² / 2g - v · dt / 2, and that is
+# `high`.
+#must_use
+fn _kiran_motion_leap(high: f64, g: f64, dt: f64): f64 {
+    var part: f64 = g * dt;
+    return (part + f64_sqrt(part * part + 8.0 * g * high)) * 0.5;
+}
+
+# What somebody's speed becomes along the ground, from `now` to `to`, two numbers each, in one step: by `most` at most.
+# Returns whether it is another one.
+fn _kiran_motion_nearer(now: *f64, to: *f64, most: f64): i64 {
+    var x: f64 = to[0] - now[0];
+    var y: f64 = to[1] - now[1];
+    var by: f64 = f64_sqrt(x * x + y * y);
+    if (by == 0.0 || f64_is_finite(by) == 0) { return 0; }
+    if (by <= most) {
+        now[0] = to[0];
+        now[1] = to[1];
+        return 1;
+    }
+    now[0] = now[0] + x * (most / by);
+    now[1] = now[1] + y * (most / by);
+    return 1;
+}
+
+# What somebody stands on: the body's address, or 0. Three rays go down from their middle, one there and one on each
+# side, each as far as their own surface is there and a little more. Like all rays of impetus they see balls, boxes and
+# capsules.
+fn _kiran_motion_under(w: *KiranWorld, p: *KiranPhysics, who, body: *ImRigidBody2d, own: *ImCollider2d): i64 {
+    var far: f64 = 1000.0;                                 # from there every ray comes from outside
+    var at: ImVec2 = body.position;
+    var hit: f64[3];                                       # how far away, and which way the surface looks
+    if (_im_b2_raycast_collider(body, own, at.x - far, at.y, 1.0, 0.0, &hit) == 0) { return 0; }
+    var wide: f64 = (far - hit[0]) * 0.7;
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    for (var k = -1; k < 2; k += 1) {
+        var x: f64 = at.x + f64_from(k) * wide;
+        if (_im_b2_raycast_collider(body, own, x, at.y - far, 0.0, 1.0, &hit) == 0) { continue; }
+        var room: f64 = far - hit[0] + _KIRAN_PLAYER_ROOM;
+        for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+            var b: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+            if (b.entity == who) { continue; }
+            var other: *ImRigidBody2d = p.world.backend._body(b.body);
+            var c: *ImCollider2d = p.world.backend._collider(b.collider);
+            if (other == 0 || c == 0) { continue; }
+            if (c.is_sensor == 1 || (c.collision_layer & own.collision_mask) == 0) { continue; }
+            if ((own.collision_layer & c.collision_mask) == 0) { continue; }
+            if (_im_b2_raycast_collider(other, c, x, at.y, 0.0, -1.0, &hit) == 0) { continue; }
+            if (hit[0] > room || _kiran_hangs_on(w, b.entity, who) == 1) { continue; }
+            return other;
+        }
+    }
+    return 0;
+}
+
+# Gives somebody the speed that they want for a step of dt[0] seconds, see KiranPlayerBodies: to both sides, or also up
+# and down in a world without gravity, which is seen from above. On the ground they have it within a tenth of a second,
+# beside that of what they stand on, and in the air they can change it less. Returns 0 for whoever has no body.
+fn _kiran_motion_player(w: *KiranWorld, who, want: *KiranPlayerWant, dt: *f64): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (p == 0) { return 0; }
+    var b: *KiranPhysicsBody = _kiran_physics_of(p, who);
+    if (b == 0) { return 0; }
+    var s: ImBodyState;
+    var t, v = p.world.get_body_state(b.body, &s);
+    if (t == Err) { return 0; }
+    var body: *ImRigidBody2d = p.world.backend._body(b.body);
+    var g: f64 = -p.world.config.gravity.y * body.gravity_scale;
+    var now: f64[2];
+    var to: f64[2];
+    now[0] = s.linear_velocity.x;
+    now[1] = s.linear_velocity.y;
+    to[0] = want.x;
+    to[1] = now[1];
+    var most: f64 = _KIRAN_PLAYER_GROUND * dt[0];
+    var other = 0;
+    if (s.body_type != IM_BODY_DYNAMIC || g == 0.0) {
+        want.stands = 1;
+        if (s.body_type == IM_BODY_STATIC) { return 1; }
+        if (want.x != 0.0 && want.ahead != 0.0) {
+            to[0] = to[0] * f64_sqrt(0.5);
+            want.ahead = want.ahead * f64_sqrt(0.5);
+        }
+        to[1] = want.ahead;
+        if (s.body_type == IM_BODY_KINEMATIC) { most = F64_INFINITY; }
+        other = _kiran_motion_nearer(&now, &to, most);
+    } else {
+        var under: *ImRigidBody2d = _im_b2_as_body(_kiran_motion_under(w, p, who, body,
+            p.world.backend._collider(b.collider)));
+        want.stands = under != 0;
+        var along: f64 = 0.0;
+        if (under == 0) { most = _KIRAN_PLAYER_AIR * dt[0]; } elif (under.body_type == IM_BODY_KINEMATIC) {
+            to[0] = to[0] + under.linear_velocity.x;
+            along = under.linear_velocity.y;
+        }
+        # In the air nobody stops by themselves.
+        if (under != 0 || want.x != 0.0) { other = _kiran_motion_nearer(&now, &to, most); }
+        if (under != 0 && want.jump > 0.0 && g > 0.0 && now[1] < along + 0.5) {
+            now[1] = along + _kiran_motion_leap(want.jump, g, dt[0]);
+            want.jumps = 1;
+            other = 1;
+        }
+    }
+    if (other == 0) { return 1; }                          # so that it can fall asleep
+    s.linear_velocity = ImVec3_new(now[0], now[1], 0.0);
+    t, v = p.world.set_body_state(b.body, s);
+    return 1;
+}
+
 # --- physics.cyr ---
 
 # physics.cyr — bodies that fall, collide and rest: impetus's world, and which entity has which body in it.
@@ -1481,6 +1599,14 @@ fn _kiran_body_ways_up(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot): i
     return 1;
 }
 
+# Makes a body that of somebody who walks by keys: it doesn't fall over, and no floor and no wall holds it back.
+fn _kiran_physics_player(b: *KiranBody, c: *KiranCollider): i64 {
+    kiran_body_upright(b);
+    c.desc.material.friction = 0.0;
+    c.desc.material.friction_combine = IM_COMBINE_MULTIPLY;
+    return 0;
+}
+
 # Does for kiran_scene_handle what there is to do for the body of an entity. One that is only elsewhere keeps all else
 # that the game has made of it, and one of another size or shape is a new one.
 fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
@@ -1523,6 +1649,7 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
     var body: KiranBody;
     var c: KiranCollider;
     var known = _kiran_physics_from(d, &body, &c);
+    if (one.def.words[KIRAN_SCENE_PLAYER - _KIRAN_SCENE_WORD] != 0) { _kiran_physics_player(&body, &c); }
     #ifdef KIRAN_LOGGING
     if ((known & 1) == 0) { _kiran_physics_warn(entity, "an unknown kind of body is a dynamic one", d.body_type); }
     if ((known & 2) == 0) { _kiran_physics_warn(entity, "an unknown shape is a ball", d.shape); }
@@ -1671,6 +1798,7 @@ fn kiran_physics_start(w: *KiranWorld, config: *ImWorldConfig, err: *KiranError)
     kiran_scene_handle(w, KIRAN_SCENE_PHYSICS, &_kiran_physics_spawned, err)?;
     kiran_scene_handle_saving(w, KIRAN_SCENE_PHYSICS, &_kiran_physics_saved, err)?;
     if (_KIRAN_MOTION_WALLS == 1) { _kiran_followers_walls(w, &_kiran_motion_free, err)?; }
+    _kiran_players_carry(w, &_kiran_motion_player, _KIRAN_DIMENSIONS == 2, err)?;
     return Ok(v);
 }
 

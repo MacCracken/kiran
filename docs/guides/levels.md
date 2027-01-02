@@ -140,6 +140,22 @@ follow = { of = "Player", distance = 6, height = 2.5, lag = 0.15, height_lag = 0
 
 Behind somebody is where their z points: a figure's front is where its -z does. Walls are bodies that stand fixed, in three dimensions ([ADR 033](../adr/033-a-camera-that-goes-along.md)).
 
+### Who is played: the core, in kiran's loop
+
+| Word | Keys |
+|---|---|
+| `player` | `speed` (4) and `run` (7) in metres a second, `jump` in metres (1.2), `turn` in degrees for each pixel of the mouse (0.1). W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns |
+
+```toml
+[[entities]]
+name = "Hero"
+position = [0, 1, 0]
+physics = { body_type = "dynamic", collider = { shape = "capsule" } }
+player = { speed = 4, run = 7, jump = 1.2 }
+```
+
+With physics walls stop it, and it jumps from whatever it stands on. Without it goes over flat ground, and through walls. With a camera that follows by an `offset`, the figure turns to where it walks, and the mouse turns nobody ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)).
+
 ### Who somebody is and what they do
 
 | Word | Bundle | Keys | Guide |

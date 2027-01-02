@@ -180,7 +180,7 @@ While a query goes through the world nobody should come or go. `KiranCommands` w
 
 | For | Start, and in each frame | More |
 |---|---|---|
-| keys, mouse, gamepad | `kiran_game_input` for each event; `KiranActions` gives keys a meaning | [input, actions](../reference/kiran.md#input) |
+| keys, mouse, gamepad | `kiran_game_input` for each event; the word `player` in a level moves a figure by them ([levels](levels.md#who-is-played-the-core-in-kirans-loop)), and `KiranActions` gives keys another meaning | [input, actions](../reference/kiran.md#input) |
 | bodies | `kiran_physics_start`, `kiran_bodies_play` once | [physics](../reference/kiran-physics.md) |
 | water | a `KiranFluid`, `kiran_fluid_flow` | [fluids](../reference/kiran-fluids.md) |
 | people who go somewhere | `kiran_nav_start`, `kiran_nav_walk` | [navigation](../reference/kiran-navigation.md) |

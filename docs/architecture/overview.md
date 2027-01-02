@@ -86,6 +86,7 @@ In the order of `cyrius.cyml`:
 | `controllers.cyr` | what moves a camera, in code |
 | `sight.cyr` | where a place is on the picture, and who is under a pixel ([ADR 036](../adr/036-what-is-under-a-pixel.md)) |
 | `follow.cyr` | a camera that goes along behind somebody, as a level says it ([ADR 033](../adr/033-a-camera-that-goes-along.md)) |
+| `player.cyr` | whom keys and mouse move, as a level says it ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)) |
 | `render.cyr` | what is to be drawn, what a renderer is, and one that only remembers |
 | `animation.cyr` | which animation somebody plays, and how one goes over into the next |
 | `gizmos.cyr` | shapes that show what a game knows |

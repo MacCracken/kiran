@@ -172,6 +172,14 @@ fn _kiran_body_ways_up(w: *KiranWorld, one: *KiranSpawned, s: *KiranBodySpot): i
     return 1;
 }
 
+# Makes a body that of somebody who walks by keys: it doesn't fall over, and no floor and no wall holds it back.
+fn _kiran_physics_player(b: *KiranBody, c: *KiranCollider): i64 {
+    kiran_body_upright(b);
+    c.desc.material.friction = 0.0;
+    c.desc.material.friction_combine = IM_COMBINE_MULTIPLY;
+    return 0;
+}
+
 # Does for kiran_scene_handle what there is to do for the body of an entity. One that is only elsewhere keeps all else
 # that the game has made of it, and one of another size or shape is a new one.
 fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
@@ -214,6 +222,7 @@ fn _kiran_physics_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError):
     var body: KiranBody;
     var c: KiranCollider;
     var known = _kiran_physics_from(d, &body, &c);
+    if (one.def.words[KIRAN_SCENE_PLAYER - _KIRAN_SCENE_WORD] != 0) { _kiran_physics_player(&body, &c); }
     #ifdef KIRAN_LOGGING
     if ((known & 1) == 0) { _kiran_physics_warn(entity, "an unknown kind of body is a dynamic one", d.body_type); }
     if ((known & 2) == 0) { _kiran_physics_warn(entity, "an unknown shape is a ball", d.shape); }
@@ -362,5 +371,6 @@ fn kiran_physics_start(w: *KiranWorld, config: *ImWorldConfig, err: *KiranError)
     kiran_scene_handle(w, KIRAN_SCENE_PHYSICS, &_kiran_physics_spawned, err)?;
     kiran_scene_handle_saving(w, KIRAN_SCENE_PHYSICS, &_kiran_physics_saved, err)?;
     if (_KIRAN_MOTION_WALLS == 1) { _kiran_followers_walls(w, &_kiran_motion_free, err)?; }
+    _kiran_players_carry(w, &_kiran_motion_player, _KIRAN_DIMENSIONS == 2, err)?;
     return Ok(v);
 }

@@ -1,0 +1,281 @@
+# player.cyr — whom somebody moves by keys and mouse, as a level says it:
+#
+#     player = { speed = 4, run = 7, jump = 1.2, turn = 0.1 }
+#
+# W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns. The figure's front is where its -z
+# points, and forward is there, so with a camera behind it (follow.cyr) it walks where the camera looks. When a camera
+# looks at it from one side all the time, by an `offset`, forward is away from that camera, the mouse turns nobody, and
+# the figure looks where it walks.
+#
+# With physics it is a body: walls stop it, it pushes crates, and what it stands on takes it along (motion_3d.cyr,
+# motion_2d.cyr). In two dimensions A and D walk, and W jumps as well. Without a body it just goes, over flat ground.
+#
+# It happens at the beginning of each step, before the systems of the game, so these can have the last word.
+
+# Somebody like that: `speed` and `run` in metres a second, `jump` how many metres high, and `turn` how many degrees for
+# each pixel that the mouse moves.
+#
+# The rest is its own. `yaw` is which way it looks, in degrees around y, as it was when `pixels`, all that the mouse has
+# moved since, were 0. `asks` is how many seconds it is still to jump once it can, and `stands` whether it stood on
+# something in the last step.
+struct KiranPlayer { speed: f32; run: f32; jump: f32; turn: f32; yaw: f64; asks: f64; stands; pixels: KiranSum64; }
+
+# A component.
+impl KiranComponent for KiranPlayer { fn component_name(self): cstring { return "KiranPlayer"; } }
+
+# How a player moves who has a body: `go(world, entity, want, dt)`, with a KiranPlayerWant, returns whether it has
+# moved them. `flat` is 1 when bodies have two dimensions. The bundle for physics has it.
+struct KiranPlayerBodies { go; flat; }
+
+# A resource.
+impl KiranComponent for KiranPlayerBodies { fn component_name(self): cstring { return "KiranPlayerBodies"; } }
+
+# Where somebody wants to go: along each axis of the world in metres a second, `ahead` of that in two dimensions, and
+# `jump` metres up, or 0. What comes of it is `stands` and `jumps`, whether it stands on something, and has jumped.
+struct KiranPlayerWant { x: f64; z: f64; ahead: f64; jump: f64; stands; jumps; }
+
+# For how long a jump that was asked for in the air still counts, in seconds.
+const _KIRAN_PLAYER_ASKS = 0.1;
+# How fast a figure turns to where it walks, in degrees a second.
+const _KIRAN_PLAYER_TURNS = 720.0;
+
+# The sum in it.
+#inline
+fn _kiran_player_pixels(p: *KiranPlayer): *KiranSum64 {
+    var at = p;
+    return at + offsetof(KiranPlayer, pixels);
+}
+
+# Somebody who walks 4 m/s, runs 7, jumps 1.2 m high and turns by a tenth of a degree for each pixel.
+fn kiran_player_init(p: *KiranPlayer): i64 {
+    memset(p, 0, sizeof(KiranPlayer));
+    p.speed = 4.0;
+    p.run = 7.0;
+    p.jump = 1.2;
+    p.turn = 0.1;
+    return 0;
+}
+
+# Whether somebody stood on something in the last step: always 1 without a body.
+#must_use
+fn kiran_player_stands(p: *KiranPlayer): i64 { return p.stands; }
+
+# ── which way ────────────────────
+
+# The f64 nearest to π.
+#inline
+fn _kiran_player_pi(): f64 { return F64_PI; }
+
+# An angle in degrees as one from -180 to 180.
+#must_use
+fn _kiran_player_angle(x: f64): f64 { return x - 360.0 * f64_floor(x / 360.0 + 0.5); }
+
+# Which way the front of somebody looks, in degrees around y: 0 along -z, and 90 along -x.
+#must_use
+fn _kiran_player_looks(t: *KiranTransform): f64 {
+    var x: f64 = f32_to(t.rotation.x);
+    var y: f64 = f32_to(t.rotation.y);
+    var z: f64 = f32_to(t.rotation.z);
+    var w: f64 = f32_to(t.rotation.w);
+    var along: f64 = w * w + z * z - x * x - y * y;
+    var across: f64 = 2.0 * (x * z + w * y);
+    if (along == 0.0 && across == 0.0) { return 0.0; }
+    return ganita_f64_atan2_cr(across, along) * 180.0 / _kiran_player_pi();
+}
+
+# Which way the camera looks that follows them from one side, in degrees around y as above. Returns 1, or 0 when there
+# is none, and then the mouse turns them.
+fn _kiran_player_camera(w: *KiranWorld, who, out: *f64): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranFollower>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var f: *KiranFollower = kiran_query_get<KiranFollower>(&q);
+        if (f.who != who || f.fixed == 0) { continue; }
+        var x: f64 = f32_to(f.offset.x);
+        var z: f64 = f32_to(f.offset.z);
+        out[0] = 0.0;
+        if (x != 0.0 || z != 0.0) { out[0] = ganita_f64_atan2_cr(x, z) * 180.0 / _kiran_player_pi(); }
+        return 1;
+    }
+    return 0;
+}
+
+# Lets somebody look this way, upright.
+fn _kiran_player_look(t: *KiranTransform, degrees: f64): i64 {
+    var q: HQuatf;
+    kiran_turn_set(&q, 0.0, 1.0, 0.0, degrees);
+    return kiran_transform_turn(t, &q);
+}
+
+# ── in each step ────────────────────
+
+# 1 for one of two keys, -1 for one of two others, and 0 for both or none.
+fn _kiran_player_keys(i: *KiranInput, a, b, c, d): i64 {
+    var more = kiran_is_key_pressed(i, a) | kiran_is_key_pressed(i, b);
+    return more - (kiran_is_key_pressed(i, c) | kiran_is_key_pressed(i, d));
+}
+
+# Moves one of them for a step.
+fn _kiran_player_step(w: *KiranWorld, who, p: *KiranPlayer, t: *KiranTransform, i: *KiranInput, dt: f64): i64 {
+    var bodies: *KiranPlayerBodies = kiran_resource<KiranPlayerBodies>(w);
+    var flat = 0;
+    if (bodies != 0) { flat = bodies.flat; }
+    var ahead = _kiran_player_keys(i, KIRAN_KEY_W, KIRAN_KEY_UP, KIRAN_KEY_S, KIRAN_KEY_DOWN);
+    var side = _kiran_player_keys(i, KIRAN_KEY_D, KIRAN_KEY_RIGHT, KIRAN_KEY_A, KIRAN_KEY_LEFT);
+    var speed: f64 = f32_to(p.speed);
+    if (kiran_is_key_pressed(i, KIRAN_KEY_LEFT_SHIFT) | kiran_is_key_pressed(i,
+        KIRAN_KEY_RIGHT_SHIFT)) { speed = f32_to(p.run); }
+    if (ahead != 0 && side != 0 && flat == 0) { speed = speed * f64_sqrt(0.5); }
+
+    var jumps = kiran_is_key_just_pressed(i, KIRAN_KEY_SPACE);
+    if (flat == 1) { jumps = jumps | kiran_is_key_just_pressed(i, KIRAN_KEY_W) | kiran_is_key_just_pressed(i,
+          KIRAN_KEY_UP); }
+    p.asks = p.asks - dt;
+    if (jumps == 1) { p.asks = _KIRAN_PLAYER_ASKS; }
+
+    var want: KiranPlayerWant;
+    memset(&want, 0, sizeof(KiranPlayerWant));
+    want.ahead = f64_from(ahead) * speed;
+    want.x = f64_from(side) * speed;
+    if (p.asks > 0.0) { want.jump = f32_to(p.jump); }
+    if (flat == 0) {
+        # The way that they look by what was counted, unless somebody else has turned them.
+        var total: *KiranSum64 = _kiran_player_pixels(p);
+        var way: f64 = p.yaw - _kiran_sum64_f64(total) * f32_to(p.turn);
+        var looks: f64 = _kiran_player_looks(t);
+        if (f64_abs(_kiran_player_angle(way - looks)) > 0.001) {
+            _kiran_sum64_clear(total);
+            p.yaw = looks;
+            way = looks;
+        }
+        var view: f64[1];
+        var turned = 0;
+        if (_kiran_player_camera(w, who, &view) == 1) {
+            if (ahead != 0 || side != 0) {
+                var to: f64 = view[0] - ganita_f64_atan2_cr(f64_from(side),
+                  f64_from(ahead)) * 180.0 / _kiran_player_pi();
+                var by: f64 = _kiran_player_angle(to - way);
+                var most: f64 = _KIRAN_PLAYER_TURNS * dt;
+                if (by != 0.0) {
+                    _kiran_sum64_clear(total);
+                    by = f64_max(f64_min(by, most), 0.0 - most);
+                    p.yaw = _kiran_player_angle(way + by);
+                    way = p.yaw;
+                    turned = 1;
+                }
+            }
+        } else {
+            var dx, dy = kiran_mouse_delta(i);
+            if (dx != 0.0) {
+                _kiran_sum64_add(total, dx);
+                way = p.yaw - _kiran_sum64_f64(total) * f32_to(p.turn);
+                turned = 1;
+            }
+            view[0] = way;
+        }
+        if (turned == 1) { _kiran_player_look(t, way); }
+        # Forward is (-sin, -cos), and right of it (cos, -sin).
+        var angle: f64 = view[0] * _kiran_player_pi() / 180.0;
+        var s: f64 = ganita_f64_sin_cr(angle);
+        var c: f64 = ganita_f64_cos_cr(angle);
+        var right: f64 = want.x;
+        want.x = right * c - want.ahead * s;
+        want.z = -right * s - want.ahead * c;
+    }
+    var moved = 0;
+    if (bodies != 0) { moved = callptr(bodies.go, w, who, &want, &dt); }
+    if (moved == 0) {
+        t.position.x = f32_from(f32_to(t.position.x) + want.x * dt);
+        if (flat == 1) { t.position.y = f32_from(f32_to(t.position.y) + want.ahead * dt); } else {
+            t.position.z = f32_from(f32_to(t.position.z) + want.z * dt);
+        }
+        want.stands = 1;
+    }
+    p.stands = want.stands;
+    if (want.jumps == 1) { p.asks = 0.0; }
+    return 1;
+}
+
+# Moves all of them for a step of `dt` seconds, by what the world's KiranInput has in it. kiran's loop does it.
+fn kiran_players_step(w: *KiranWorld, dt: f64): i64 {
+    var i: *KiranInput = kiran_resource<KiranInput>(w);
+    if (i == 0 || (dt > 0.0) == 0) { return 0; }
+    var n = 0;
+    var q: KiranQuery;
+    kiran_query<KiranPlayer>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var t: *KiranTransform = kiran_get<KiranTransform>(w, q.entity);
+        if (t == 0) { continue; }
+        n = n + _kiran_player_step(w, q.entity, kiran_query_get<KiranPlayer>(&q), t, i, dt);
+    }
+    return n;
+}
+
+# ── in levels ────────────────────
+
+# Does for kiran_scene_handle what there is to do for the `player` of an entity.
+fn _kiran_player_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_PLAYER - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranPlayer>(w, one.entity, _kiran_as<KiranPlayer>(0));
+        return 0;
+    }
+    var p: KiranPlayer;
+    kiran_player_init(&p);
+    var now: *KiranPlayer = kiran_get<KiranPlayer>(w, one.entity);
+    if (now != 0) { p = *now; }
+    p.speed = _kiran_word_number(d, 0, 0, 4.0);
+    p.run = _kiran_word_number(d, 1, 1, 7.0);
+    p.jump = _kiran_word_number(d, 2, 2, 1.2);
+    var turn: f32 = _kiran_word_number(d, 3, 3, 0.1);
+    if (turn != p.turn && now != 0) {
+        # What was counted so far was for the other one.
+        p.yaw = p.yaw - _kiran_sum64_f64(_kiran_player_pixels(&p)) * f32_to(p.turn);
+        _kiran_sum64_clear(_kiran_player_pixels(&p));
+    }
+    p.turn = turn;
+    var t, v = kiran_set(w, one.entity, &p, err);
+    return (t == Err) * v;
+}
+
+# And what it is by now.
+fn _kiran_player_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var p: *KiranPlayer = kiran_get<KiranPlayer>(w, one.entity);
+    var word = KIRAN_SCENE_PLAYER - _KIRAN_SCENE_WORD;
+    one.def.words[word] = 0;
+    if (p == 0) { return 0; }
+    var d: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (d == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    _kiran_word_say(d, 0, 0, p.speed, 4.0);
+    _kiran_word_say(d, 1, 1, p.run, 7.0);
+    _kiran_word_say(d, 2, 2, p.jump, 1.2);
+    _kiran_word_say(d, 3, 3, p.turn, 0.1);
+    var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, one.entity);
+    if (o != 0) {
+        # What the scene has said stays said, also where it is the usual.
+        var old: *KiranWordDef = _kiran_word_def(o.words[word]);
+        if (old != 0) {
+            var said = old.has & ~d.has;
+            d.has = d.has | said;
+            var all: *f32 = _kiran_floats_of(p);
+            for (var k = 0; k < 4; k += 1) { if (((said >> k) & 1) == 1) { d.numbers[k] = all[k]; } }
+        }
+    }
+    one.def.words[word] = d;
+    return 0;
+}
+
+# Lets the `player` of levels count from now on. kiran_game_start does it.
+fn kiran_players_start(w: *KiranWorld, err: *KiranError): Result {
+    kiran_scene_handle(w, KIRAN_SCENE_PLAYER, &_kiran_player_spawned, err)?;
+    return kiran_scene_handle_saving(w, KIRAN_SCENE_PLAYER, &_kiran_player_saved, err);
+}
+
+# Lets those who have a body move as one, see KiranPlayerBodies. The physics does it.
+fn _kiran_players_carry(w: *KiranWorld, go, flat, err: *KiranError): Result {
+    var bodies = KiranPlayerBodies { go, flat };
+    return kiran_set_resource(w, &bodies, err);
+}
