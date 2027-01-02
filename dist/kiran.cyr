@@ -2207,13 +2207,20 @@ enum KiranScenePart {
     KIRAN_SCENE_CLIMATE = 28;
     # Whom it goes along behind: its `follow`, for a camera.
     KIRAN_SCENE_FOLLOW = 29;
+    # Who is moved by the keys: its `player`.
     KIRAN_SCENE_PLAYER = 30;
+    # A `text` over the picture, a `menu`, and what hangs on one: a `button`, a `slider` and a `tick`.
+    KIRAN_SCENE_TEXT = 31;
+    KIRAN_SCENE_MENU = 32;
+    KIRAN_SCENE_BUTTON = 33;
+    KIRAN_SCENE_SLIDER = 34;
+    KIRAN_SCENE_TICK = 35;
 }
 
-const _KIRAN_SCENE_PARTS = 31;
+const _KIRAN_SCENE_PARTS = 36;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 29;
+const _KIRAN_SCENE_WORDS = 34;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -2264,6 +2271,11 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_CLIMATE => { return "climate"; }
         KIRAN_SCENE_FOLLOW => { return "follow"; }
         KIRAN_SCENE_PLAYER => { return "player"; }
+        KIRAN_SCENE_TEXT => { return "text"; }
+        KIRAN_SCENE_MENU => { return "menu"; }
+        KIRAN_SCENE_BUTTON => { return "button"; }
+        KIRAN_SCENE_SLIDER => { return "slider"; }
+        KIRAN_SCENE_TICK => { return "tick"; }
         _ => { }
     }
     return "machine";
@@ -2320,6 +2332,11 @@ fn _kiran_word_keys(part): cstring {
             return "of! distance=1> height=1 offset=3 lag=1+ height_lag=1+ turn_lag=1+ farthest=1> walls=1?";
         }
         KIRAN_SCENE_PLAYER => { return "speed=1+ run=1+ jump=1+ turn=1"; }
+        KIRAN_SCENE_TEXT => { return "says! at size=1> color=3+ offset=2"; }
+        KIRAN_SCENE_MENU => { return "title at width=1> opens open=1?"; }
+        KIRAN_SCENE_BUTTON => { return "says! does"; }
+        KIRAN_SCENE_SLIDER => { return "says sets! from=1 to=1"; }
+        KIRAN_SCENE_TICK => { return "says! sets!"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -2469,6 +2486,10 @@ const _KIRAN_DECAYS_OF = "H-3, "
     + "Ra-226, Rn-222, Po-218, Pb-214, Bi-214, Po-214, Pb-210, Bi-210, Po-210, Ac-225, Np-237, Pu-238, "
     + "Pu-239, Pu-240, Pu-241, Pu-242, Am-241, Cm-244, Cf-252, Tc-99m, Hf-178m2, Ta-180m, Am-242m";
 
+# Where a text or a menu is on the picture, line by line, and by which key a menu opens.
+const _KIRAN_TEXT_AT = "top left, top, top right, left, middle, right, bottom left, bottom, bottom right";
+const _KIRAN_MENU_OPENS = "escape, tab";
+
 # What a climate is like, in the order of KiranWeatherCondition.
 const _KIRAN_CLIMATE_OF = "clear, partly cloudy, overcast, rain, snow, thunderstorm, fog";
 
@@ -2513,6 +2534,18 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_DECAYS => { return _kiran_word_any(); }
         KIRAN_SCENE_CLIMATE => { return _KIRAN_CLIMATE_OF; }
         KIRAN_SCENE_FOLLOW => { return _kiran_word_any(); }
+        KIRAN_SCENE_TEXT => {
+            if (i == 0) { return _kiran_word_any(); }
+            return _KIRAN_TEXT_AT;
+        }
+        KIRAN_SCENE_MENU => {
+            if (i == 0) { return _kiran_word_any(); }
+            if (i == 1) { return _KIRAN_TEXT_AT; }
+            return _KIRAN_MENU_OPENS;
+        }
+        KIRAN_SCENE_BUTTON => { return _kiran_word_any(); }
+        KIRAN_SCENE_SLIDER => { return _kiran_word_any(); }
+        KIRAN_SCENE_TICK => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -2648,6 +2681,11 @@ fn _kiran_word_same(a: *KiranWordDef, b: *KiranWordDef): i64 {
 fn _kiran_word_read(c: *KiranTable, part, out: *i64): i64 {
     if (part == KIRAN_SCENE_FILTERS) { return _kiran_filters_read(c, out); }
     if (part == KIRAN_SCENE_SHARED) { return _kiran_shared_read(c, out); }
+    if (part == KIRAN_SCENE_TEXT) {
+        # In quotes it is a note, as it was before there were texts over the picture.
+        var v = bayan_json_v_obj_get_by_cstr(c.table, "text");
+        if (v != 0) { if (bayan_json_v_is_str(v) == true) { return 0; } }
+    }
     var name: cstring = _kiran_word_name(part);
     var got = _kiran_table_into(c, name, name);
     if (got <= 0) { return got; }
@@ -2968,7 +3006,64 @@ fn _kiran_filters_check(c: *KiranSceneCheck, m: *KiranWordDef): i64 {
     return 0;
 }
 
+# ── what a button does ────────────────────
+
+# Append-only.
+enum KiranDoes {
+    # It is only told.
+    KIRAN_DOES_TELL = 0;
+    # It closes all menus, and the game goes on.
+    KIRAN_DOES_GO_ON = 1;
+    # It lets the level begin anew.
+    KIRAN_DOES_AGAIN = 2;
+    # It ends the game.
+    KIRAN_DOES_QUIT = 3;
+    # It opens the menu of this name on top of this one.
+    KIRAN_DOES_MENU = 4;
+    # It goes to the level in this file.
+    KIRAN_DOES_LEVEL = 5;
+}
+
+# What the text of a button's `does` means, and behind "menu " and "level " which one: a KiranDoes, where that name
+# begins, and how long it is. -1 for what is none of these.
+#must_use
+fn _kiran_button_does(text: Str): (i64, i64, i64) {
+    if (text == 0) { return (KIRAN_DOES_TELL, 0, 0); }
+    if (str_eq_cstr(text, "go on") == 1) { return (KIRAN_DOES_GO_ON, 0, 0); }
+    if (str_eq_cstr(text, "again") == 1) { return (KIRAN_DOES_AGAIN, 0, 0); }
+    if (str_eq_cstr(text, "quit") == 1) { return (KIRAN_DOES_QUIT, 0, 0); }
+    var p = str_data(text);
+    var n = str_len(text);
+    if (n > 5 && memeq(p, "menu ", 5) == 1) { return (KIRAN_DOES_MENU, p + 5, n - 5); }
+    if (n > 6 && memeq(p, "level ", 6) == 1) { return (KIRAN_DOES_LEVEL, p + 6, n - 6); }
+    return (-1, 0, 0);
+}
+
 # ── mistakes ────────────────────
+
+# What is wrong with what a button does, and with somebody who belongs on a menu and hangs on none.
+fn _kiran_check_menu(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
+    if (part == KIRAN_SCENE_BUTTON) {
+        var what, p, n = _kiran_button_does(_kiran_word_text(m, 1));
+        if (what < 0) {
+            _kiran_check_word(c, "button.does", _kiran_word_text(m, 1),
+              "go on, again, quit, menu and its name, level and its file");
+        }
+    }
+    if (part == KIRAN_SCENE_SLIDER) {
+        if (_kiran_word_number(m, 2, 0, 0.0) == _kiran_word_number(m, 3, 1, 100.0)) {
+            _kiran_check_text(c, "slider.from and slider.to are the same, so it can't be moved", 0);
+        }
+    }
+    if (c.prefab == 1) { return 0; }
+    var up: *KiranEntityDef = c.d.up;
+    if (up != 0) { if (up.words[KIRAN_SCENE_MENU - _KIRAN_SCENE_WORD] != 0 || up.prefab != 0) { return 0; } }
+    var w: KiranWriter;
+    _kiran_check_begin(c, &w, "a ");
+    _kiran_put(&w, _kiran_word_name(part));
+    _kiran_put(&w, " has to be a child of an entity with a menu");
+    return _kiran_check_end(c, &w);
+}
 
 # What is wrong with a `follow` in itself: both ways to say where from, or a limit that is nearer than that.
 fn _kiran_check_follow(c: *KiranSceneCheck, m: *KiranWordDef): i64 {
@@ -3077,6 +3172,9 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             }
         }
         KIRAN_SCENE_FOLLOW => { _kiran_check_follow(c, m); }
+        KIRAN_SCENE_BUTTON => { _kiran_check_menu(c, part, m); }
+        KIRAN_SCENE_SLIDER => { _kiran_check_menu(c, part, m); }
+        KIRAN_SCENE_TICK => { _kiran_check_menu(c, part, m); }
         KIRAN_SCENE_PLAYER => {
             if ((m.has & 4) != 0 && c.d.physics == 0) {
                 _kiran_check_text(c, "player.jump needs physics, with a collider that the figure stands on", 0);
@@ -3249,7 +3347,7 @@ fn _kiran_keys_note(c: *KiranTable, to: *KiranKeys, known: *KiranKeysKnown, key:
         _kiran_put(&w, ".");
     }
     _kiran_put_name(&w, key);
-    if (best.at != 0) {
+    if (best.at != 0 && best.apart > 0) {
         var near = Str { best.at, best.len };
         _kiran_put(&w, " (");
         _kiran_put_str(&w, &near);
@@ -3269,7 +3367,11 @@ fn _kiran_keys_look(c: *KiranTable, to: *KiranKeys, known: *KiranKeysKnown): i64
     for (var i = 0; i < bayan_json_v_obj_len(c.table); i += 1) {
         var key: Str = bayan_json_v_obj_key(c.table, i);
         if (_kiran_keys_have(known.list, key) == 1 || _kiran_keys_have(known.more, key) == 1) { continue; }
-        if (known.words != 0 && _kiran_keys_word(key, known.words == 1) == 1) { continue; }
+        if (known.words != 0 && _kiran_keys_word(key, known.words == 1) == 1) {
+            # A note in quotes stands below its entry in CYML, and nobody reads it here.
+            var noted = str_eq_cstr(key, "text") == 1 && strlen(c.list) == 0;
+            if (noted == 0 || bayan_json_v_is_str(bayan_json_v_obj_val(c.table, i)) != true) { continue; }
+        }
         if (known.own == 1 && str_len(key) > 0 && load8(str_data(key)) == 95) {
             if (w.sb == 0) { w.sb = str_builder_new_a(c.al); }
             w.bad = w.bad | (w.sb == 0);
@@ -3762,13 +3864,19 @@ fn _kiran_toml_list(c: *KiranTable, key: cstring): i64 {
     return 0;
 }
 
-# Reads the entity or prefab of the table that `c` is at. An entity's `id` and the `text` of both are not 1.1.0's:
-# they are there so that a scene that came from CYML loses nothing.
+# Reads the entity or prefab of the table that `c` is at. An entity's `id` and the `note` of both are not 1.1.0's: they
+# are there so that a scene that came from CYML loses nothing. A `text` in quotes is a note as well, as it was before
+# 2.2.0, and as a table it is one over the picture (menus.cyr).
 fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, entity): i64 {
     var name = 0;
     var id = 0;
     var text = 0;
-    if (_kiran_scene_needs(c, "name", &name) < 0 || _kiran_table_text(c, "text", &text) < 0) { return -1; }
+    if (_kiran_scene_needs(c, "name", &name) < 0) { return -1; }
+    var noted = _kiran_table_text(c, "note", &text);
+    var other = bayan_json_v_obj_get_by_cstr(c.table, "text");
+    if (noted == 0
+      && other != 0) { if (bayan_json_v_is_obj(other) != true) { noted = _kiran_table_text(c, "text", &text); } }
+    if (noted < 0) { return -1; }
     d.name = name;
     d.text = text;
     if (entity == 0) {
@@ -3783,8 +3891,8 @@ fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, enti
         d.id = id;
         if (got == 1 && _kiran_scene_enter(c, d, s.entity_ids, "id") < 0) { return -1; }
     }
-    if (entity == 1) { return _kiran_scene_read_thing(c, d, 1, "id name text children prefab sound physics"); }
-    return _kiran_scene_read_thing(c, d, 0, "name text");
+    if (entity == 1) { return _kiran_scene_read_thing(c, d, 1, "id name note children prefab sound physics"); }
+    return _kiran_scene_read_thing(c, d, 0, "name note");
 }
 
 # Reads the list of tables v: prefabs, or the entities below `up`, with their children.
@@ -4139,7 +4247,11 @@ fn _kiran_toml_put(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep, ent
     _kiran_put(w, "]]\n");
     if (entity == 1 && d.id != 0) { _kiran_put_text(w, "id", d.id); }
     _kiran_put_text(w, "name", d.name);
-    if (d.text != 0) { _kiran_put_text(w, "text", d.text); }
+    if (d.text != 0) {
+        var key: cstring = "text";
+        if (d.words[KIRAN_SCENE_TEXT - _KIRAN_SCENE_WORD] != 0) { key = "note"; }
+        _kiran_put_text(w, key, d.text);
+    }
     return _kiran_put_thing(w, d, list, deep);
 }
 
@@ -16965,6 +17077,627 @@ fn kiran_players_start(w: *KiranWorld, err: *KiranError): Result {
 fn _kiran_players_carry(w: *KiranWorld, go, flat, err: *KiranError): Result {
     var bodies = KiranPlayerBodies { go, flat };
     return kiran_set_resource(w, &bodies, err);
+}
+
+# --- values.cyr ---
+
+# values.cyr — numbers and texts of a game by their names: what it says in a text over the picture, and what the sliders
+# and ticks of its menus set.
+#
+#     kiran_value_set(world, "letters", 2.0, &err)?;         # "{letters} letters left" says 2 letters left
+#     kiran_value_say(world, "time", str_from("0:47"), &err)?;
+#     var loud: f64 = kiran_value(world, "volume");          # what a slider with sets = "volume" stands at
+#
+# They are a resource of the world, and are there from the first one on.
+
+# One of them: its name, and a number, or a text when that isn't 0. Both texts are its own.
+struct KiranValue { name: Str; text: Str; number: f64; }
+
+# All of them: a vec of KiranValues. `changed` is one more each time that one is another than before.
+struct KiranValues { list; changed; }
+
+# An address as one of them.
+#inline
+fn _kiran_value_at(p): *KiranValue { return p; }
+
+# Gives one back.
+fn _kiran_value_free(v: *KiranValue): i64 {
+    if (v.name != 0) { _kiran_text_free(v.name); }
+    if (v.text != 0) { _kiran_text_free(v.text); }
+    return fl_free(v);
+}
+# Gives all of them back.
+fn _kiran_values_drop(s: *KiranValues): i64 {
+    for (var i = 0; i < vec_len(s.list); i += 1) { _kiran_value_free(_kiran_value_at(vec_get(s.list, i))); }
+    return vec_free_a(fl_allocator(), s.list);
+}
+# A resource.
+impl KiranComponent for KiranValues {
+    # Its name.
+    fn component_name(self): cstring { return "KiranValues"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_values_drop; }
+}
+
+# The one of this name, or 0.
+#must_use
+fn _kiran_value_find(w: *KiranWorld, name: Str): *KiranValue {
+    var s: *KiranValues = kiran_resource<KiranValues>(w);
+    for (var i = 0; s != 0 && i < vec_len(s.list); i += 1) {
+        var v: *KiranValue = _kiran_value_at(vec_get(s.list, i));
+        if (str_eq(v.name, name) == 1) { return v; }
+    }
+    return _kiran_value_at(0);
+}
+
+# The one of this name, which is made when there is none. `Ok` with its address.
+fn _kiran_value_need(w: *KiranWorld, name: Str, err: *KiranError): Result {
+    var old: *KiranValue = _kiran_value_find(w, name);
+    if (old != 0) { return Ok(old); }
+    if (kiran_resource<KiranValues>(w) == 0) {
+        var none: KiranValues;
+        none.list = vec_new_a(fl_allocator());
+        none.changed = 0;
+        if (none.list == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &none, err);
+        if (t == Err) { vec_free_a(fl_allocator(), none.list); }
+        if (t == Err) { return Err(v); }
+    }
+    var s: *KiranValues = kiran_resource_mut<KiranValues>(w);
+    var new: *KiranValue = _kiran_value_at(fl_alloc(sizeof(KiranValue)));
+    if (new == 0) { return _kiran_fail_memory(err); }
+    memset(new, 0, sizeof(KiranValue));
+    new.name = _kiran_text_copy(name);
+    if (new.name == 0 || vec_push_a(fl_allocator(), s.list, new) < 0) {
+        _kiran_value_free(new);
+        return _kiran_fail_memory(err);
+    }
+    s.changed = s.changed + 1;
+    return Ok(new);
+}
+
+# Says that one of them is another one now.
+fn _kiran_values_change(w: *KiranWorld): i64 {
+    var s: *KiranValues = kiran_resource_mut<KiranValues>(w);
+    s.changed = s.changed + 1;
+    return 0;
+}
+
+# The same as kiran_value_set, for a name that is a Str.
+fn _kiran_value_put(w: *KiranWorld, name: Str, x: f64, err: *KiranError): Result {
+    var v: *KiranValue = _kiran_value_at(_kiran_value_need(w, name, err)?);
+    if (v.text == 0 && v.number == x) { return Ok(0); }
+    if (v.text != 0) { _kiran_text_free(v.text); }
+    v.text = _kiran_as<Str>(0);
+    v.number = x;
+    _kiran_values_change(w);
+    return Ok(1);
+}
+
+# Lets a value be this number. `Ok` with 1, or with 0 when it was that before. `Err` without memory.
+fn kiran_value_set(w: *KiranWorld, name: cstring, x: f64, err: *KiranError): Result {
+    var n = Str { name, strlen(name) };
+    return _kiran_value_put(w, &n, x, err);
+}
+
+# Lets a value be this text, which is copied. `Ok` and `Err` as above.
+fn kiran_value_say(w: *KiranWorld, name: cstring, text: Str, err: *KiranError): Result {
+    var n = Str { name, strlen(name) };
+    var v: *KiranValue = _kiran_value_at(_kiran_value_need(w, &n, err)?);
+    if (v.text != 0) { if (str_eq(v.text, text) == 1) { return Ok(0); } }
+    var copy: Str = _kiran_text_copy(text);
+    if (copy == 0) { return _kiran_fail_memory(err); }
+    if (v.text != 0) { _kiran_text_free(v.text); }
+    v.text = copy;
+    v.number = 0.0;
+    _kiran_values_change(w);
+    return Ok(1);
+}
+
+# Whether there is one of this name.
+#must_use
+fn kiran_value_is_there(w: *KiranWorld, name: cstring): i64 {
+    var n = Str { name, strlen(name) };
+    return _kiran_value_find(w, &n) != 0;
+}
+
+# The number of this name, or 0 when there is none, or a text.
+#must_use
+fn kiran_value(w: *KiranWorld, name: cstring): f64 {
+    var n = Str { name, strlen(name) };
+    var v: *KiranValue = _kiran_value_find(w, &n);
+    if (v == 0) { return 0.0; }
+    return v.number;
+}
+
+# Gives another world all values of this one, such as the next level what was set in a menu. `Ok`, or `Err` without
+# memory, and then it has those before.
+fn kiran_values_carry(from: *KiranWorld, to: *KiranWorld, err: *KiranError): Result {
+    var s: *KiranValues = kiran_resource<KiranValues>(from);
+    for (var i = 0; s != 0 && i < vec_len(s.list); i += 1) {
+        var v: *KiranValue = _kiran_value_at(vec_get(s.list, i));
+        if (v.text == 0) { _kiran_value_put(to, v.name, v.number, err)?; } else {
+            var new: *KiranValue = _kiran_value_at(_kiran_value_need(to, v.name, err)?);
+            var copy: Str = _kiran_text_copy(v.text);
+            if (copy == 0) { return _kiran_fail_memory(err); }
+            if (new.text != 0) { _kiran_text_free(new.text); }
+            new.text = copy;
+            new.number = 0.0;
+            _kiran_values_change(to);
+        }
+    }
+    return Ok(0);
+}
+
+# ── in a text ────────────────────
+
+# Adds a number as somebody reads it: as it is when it is whole, and else with two digits behind the point at the most.
+fn _kiran_value_digits(t: *KiranWriter, x: f64): i64 {
+    var all: f64 = f64_abs(x);
+    # Above this an f64 has no digits behind the point that count. What is no number goes here as well.
+    if ((all < 1000000000000.0) == 0) { return _kiran_put_f64(t, x); }
+    var h, m = _gcr_two_prod(all, 100.0);
+    var n = f64_to(f64_floor(h));
+    var left: f64 = (h - f64_from(n)) + m;
+    if (left >= 0.5) { n = n + 1; }
+    if (x < 0.0 && n > 0) { _kiran_put(t, "-"); }
+    _kiran_put_whole_number(t, n / 100);
+    n = n % 100;
+    if (n == 0) { return 0; }
+    _kiran_put(t, ".");
+    _kiran_put_whole_number(t, n / 10);
+    if (n % 10 != 0) { _kiran_put_whole_number(t, n % 10); }
+    return 0;
+}
+
+# What a text says now, in the memory of `al`: `{name}` is the value of that name, and stays as it is when there is
+# none. Returns 0 without memory. `al` is best an arena, as what it takes to put the text together stays in there.
+#must_use
+fn kiran_text_now(w: *KiranWorld, says: Str, al): Str {
+    var t = KiranWriter { al, str_builder_new_a(al), 0 };
+    t.bad = t.sb == 0;
+    var p = str_data(says);
+    var n = str_len(says);
+    var from = 0;
+    for (var i = 0; i < n && t.bad == 0; i += 1) {
+        if (load8(p + i) != 123) { continue; }                                                               # {
+        var to = i + 1;
+        while (to < n && load8(p + to) != 125 && load8(p + to) != 123) { to = to + 1; }
+        if (to == n) { break; }
+        if (load8(p + to) == 123) { continue; }
+        var name = Str { p + i + 1, to - i - 1 };
+        var v: *KiranValue = _kiran_value_find(w, &name);
+        if (v == 0) { continue; }
+        var before = Str { p + from, i - from };
+        _kiran_put_str(&t, &before);
+        if (v.text != 0) { _kiran_put_str(&t, v.text); } else { _kiran_value_digits(&t, v.number); }
+        from = to + 1;
+        i = to;
+    }
+    var rest = Str { p + from, n - from };
+    _kiran_put_str(&t, &rest);
+    if (t.bad == 1) { return _kiran_as<Str>(0); }
+    return str_builder_build_a(al, t.sb);
+}
+
+# --- menus.cyr ---
+
+# menus.cyr — texts over the picture and menus, as a level says them, and what a menu does. Nothing of it is drawn
+# here: kiran-menus does that, and hands over what the mouse and the keys have chosen.
+#
+#     text = { says = "{letters} letters left", at = "top left", size = 30 }
+#
+#     menu = { title = "The tide waits", at = "middle", width = 460, opens = "escape" }
+#
+# and below the menu, each an entity of its own, in their order:
+#
+#     button = { says = "Go on", does = "go on" }
+#     slider = { says = "Sound", sets = "volume", from = 0, to = 100 }
+#     tick = { says = "Turn the mouse the other way", sets = "other way" }
+#
+# While a menu is open the game waits. Who is pressed is told by a KiranPressed, and what a slider or a tick stands at
+# is a value (values.cyr). Sizes are for a picture of 720 lines, and grow with it.
+
+# A text over the picture: what it says, with values in `{}`, where `at`, a KiranTextAt, how high its letters are, red,
+# green and blue from 0 to 1, and how far it is from there to the right and down. On a menu only `says` counts.
+struct KiranCaption { says: Str; at; size: f32; color: f32[3]; offset: f32[2]; }
+
+# Where on the picture. Append-only.
+enum KiranTextAt {
+    KIRAN_AT_TOP_LEFT = 0; KIRAN_AT_TOP = 1; KIRAN_AT_TOP_RIGHT = 2;
+    KIRAN_AT_LEFT = 3; KIRAN_AT_MIDDLE = 4; KIRAN_AT_RIGHT = 5;
+    KIRAN_AT_BOTTOM_LEFT = 6; KIRAN_AT_BOTTOM = 7; KIRAN_AT_BOTTOM_RIGHT = 8;
+}
+
+# A menu: its title, or 0, where it is and how wide, the key that opens it, a KIRAN_KEY_*, or 0, and whether it is
+# `open` when the level begins. `begun` is its own: 1 once that was looked at.
+struct KiranMenu { title: Str; at; width: f32; opens; open; begun; }
+
+# What is on a menu. `does` is what happens when a button is pressed, or 0 when that is only told. `sets` is the value
+# that a slider moves between `from` and `to`, or that a tick makes 1 or 0.
+struct KiranButton { says: Str; does: Str; }
+struct KiranSlider { says: Str; sets: Str; from: f32; to: f32; }
+struct KiranTick { says: Str; sets: Str; }
+
+# Somebody has pressed a button, moved a slider or set a tick: `entity` is that, and `menu` what it is on. An event.
+struct KiranPressed { entity; menu; }
+# It is an event.
+impl KiranComponent for KiranPressed { fn component_name(self): cstring { return "KiranPressed"; } }
+
+# How many menus can be open one behind the other.
+const KIRAN_MENUS_DEEP = 8;
+
+# What is open: `deep` menus, of which the last is seen. `waited` is 1 when the game was paused before, and goes on
+# being so. `asks` is 1 when this level is to begin anew and 2 when it is to be another one, whose file is `level`.
+# `changed` is one more with everything that opens or closes, and `fresh` 1 when that was in this frame, so that the key
+# that has opened a menu doesn't close it as well. A resource.
+struct KiranMenus { open: i64[KIRAN_MENUS_DEEP]; deep; waited; asks; level: Str; changed; fresh; }
+
+# Gives the text back.
+fn _kiran_menus_drop(m: *KiranMenus): i64 {
+    if (m.level != 0) { _kiran_text_free(m.level); }
+    return 0;
+}
+impl KiranComponent for KiranMenus {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMenus"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_menus_drop; }
+}
+
+# Gives a text back, which may be 0.
+fn _kiran_menu_text_free(s: Str): i64 {
+    if (s == 0) { return 0; }
+    return _kiran_text_free(s);
+}
+# Gives the texts of a text back.
+fn kiran_caption_drop(c: *KiranCaption): i64 { return _kiran_menu_text_free(c.says); }
+# Gives the texts of a menu back.
+fn kiran_menu_drop(m: *KiranMenu): i64 { return _kiran_menu_text_free(m.title); }
+# Gives the texts of a button back.
+fn kiran_button_drop(b: *KiranButton): i64 { return _kiran_menu_text_free(b.says) + _kiran_menu_text_free(b.does); }
+# Gives the texts of a slider back.
+fn kiran_slider_drop(s: *KiranSlider): i64 { return _kiran_menu_text_free(s.says) + _kiran_menu_text_free(s.sets); }
+# Gives the texts of a tick back.
+fn kiran_tick_drop(t: *KiranTick): i64 { return _kiran_menu_text_free(t.says) + _kiran_menu_text_free(t.sets); }
+# Components.
+impl KiranComponent for KiranCaption {
+    # Its name.
+    fn component_name(self): cstring { return "KiranCaption"; }
+    # What gives its texts back.
+    fn component_drop(self): i64 { return &kiran_caption_drop; }
+}
+impl KiranComponent for KiranMenu {
+    # Its name.
+    fn component_name(self): cstring { return "KiranMenu"; }
+    # What gives its texts back.
+    fn component_drop(self): i64 { return &kiran_menu_drop; }
+}
+impl KiranComponent for KiranButton {
+    # Its name.
+    fn component_name(self): cstring { return "KiranButton"; }
+    # What gives its texts back.
+    fn component_drop(self): i64 { return &kiran_button_drop; }
+}
+impl KiranComponent for KiranSlider {
+    # Its name.
+    fn component_name(self): cstring { return "KiranSlider"; }
+    # What gives its texts back.
+    fn component_drop(self): i64 { return &kiran_slider_drop; }
+}
+impl KiranComponent for KiranTick {
+    # Its name.
+    fn component_name(self): cstring { return "KiranTick"; }
+    # What gives its texts back.
+    fn component_drop(self): i64 { return &kiran_tick_drop; }
+}
+
+# ── what is open ────────────────────
+
+# The menus of a world, which begin with the first call. `Ok` with their address.
+fn _kiran_menus_need(w: *KiranWorld, err: *KiranError): Result {
+    var m: *KiranMenus = kiran_resource_mut<KiranMenus>(w);
+    if (m != 0) { return Ok(m); }
+    var none: KiranMenus;
+    memset(&none, 0, sizeof(KiranMenus));
+    kiran_set_resource(w, &none, err)?;
+    return Ok(kiran_resource_mut<KiranMenus>(w));
+}
+# An address as these.
+#inline
+fn _kiran_menus(p): *KiranMenus { return p; }
+
+# The menu that is open and seen, or KIRAN_ENTITY_NONE.
+#must_use
+fn kiran_menu_open_now(w: *KiranWorld): i64 {
+    var m: *KiranMenus = kiran_resource<KiranMenus>(w);
+    if (m == 0) { return KIRAN_ENTITY_NONE; }
+    if (m.deep == 0) { return KIRAN_ENTITY_NONE; }
+    return m.open[m.deep - 1];
+}
+
+# Opens a menu, on top of the one that is open. The game waits from now on. `Ok` with 1, or with 0 for an entity that
+# has no KiranMenu, for one that is open already, and when KIRAN_MENUS_DEEP are. `Err` without memory.
+fn kiran_menu_open(w: *KiranWorld, entity, err: *KiranError): Result {
+    var m: *KiranMenus = _kiran_menus(_kiran_menus_need(w, err)?);
+    if (kiran_get<KiranMenu>(w, entity) == 0 || m.deep == KIRAN_MENUS_DEEP) { return Ok(0); }
+    for (var i = 0; i < m.deep; i += 1) { if (m.open[i] == entity) { return Ok(0); } }
+    if (m.deep == 0) { m.waited = kiran_game_pause(w, 1); }
+    m.open[m.deep] = entity;
+    m.deep = m.deep + 1;
+    m.changed = m.changed + 1;
+    return Ok(1);
+}
+
+# Closes the menu that is seen, for 0, so that the one behind it is seen again; or all of them, for 1. Once none is open
+# any more the game goes on, unless it was paused before. Returns how many are still open.
+fn kiran_menu_close(w: *KiranWorld, all): i64 {
+    var m: *KiranMenus = kiran_resource_mut<KiranMenus>(w);
+    if (m == 0) { return 0; }
+    if (m.deep == 0) { return 0; }
+    m.deep = m.deep - 1;
+    if (all != 0) { m.deep = 0; }
+    m.changed = m.changed + 1;
+    if (m.deep == 0 && m.waited == 0) { kiran_game_pause(w, 0); }
+    return m.deep;
+}
+
+# The menu that is called so, by its id or its name in the level, or KIRAN_ENTITY_NONE.
+#must_use
+fn kiran_menu_find(w: *KiranWorld, called: Str): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranMenu>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var o: *KiranSceneOrigin = kiran_get<KiranSceneOrigin>(w, q.entity);
+        if (o != 0) { if (str_eq(o.called, called) == 1) { return q.entity; } }
+        var n: *KiranName = kiran_get<KiranName>(w, q.entity);
+        if (n != 0) { if (str_eq(n.text, called) == 1) { return q.entity; } }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+
+# Whether a menu has asked for a level: 1 for this one anew, 2 for another one, whose file is kiran_level_asked_file,
+# and else 0. Who plays the levels looks after each frame, and begins it with a world of its own.
+#must_use
+fn kiran_level_asked(w: *KiranWorld): i64 {
+    var m: *KiranMenus = kiran_resource<KiranMenus>(w);
+    if (m == 0) { return 0; }
+    return m.asks;
+}
+# The file of that other level, or 0.
+#must_use
+fn kiran_level_asked_file(w: *KiranWorld): Str {
+    var m: *KiranMenus = kiran_resource<KiranMenus>(w);
+    if (m == 0) { return _kiran_as<Str>(0); }
+    return m.level;
+}
+# Asks for it.
+fn _kiran_level_ask(w: *KiranWorld, p, n, err: *KiranError): Result {
+    var m: *KiranMenus = _kiran_menus(_kiran_menus_need(w, err)?);
+    var copy: Str = _kiran_as<Str>(0);
+    if (n > 0) {
+        var file = Str { p, n };
+        copy = _kiran_text_copy(&file);
+        if (copy == 0) { return _kiran_fail_memory(err); }
+    }
+    _kiran_menu_text_free(m.level);
+    m.level = copy;
+    m.asks = 1 + (n > 0);
+    return Ok(1);
+}
+
+# Tells who was pressed.
+fn _kiran_menu_tell(w: *KiranWorld, entity, err: *KiranError): Result {
+    var events: *KiranEvents = kiran_resource_mut<KiranEvents>(w);
+    if (events == 0) { return Ok(0); }
+    var e = KiranPressed { entity, kiran_menu_open_now(w) };
+    return kiran_publish(events, &e, err);
+}
+
+# Presses a button, as the mouse does: it is told, and does what it does. So a script or a test can press one as well.
+# `Ok` with 1, or with 0 for who is no button. `Err` without memory, or when there is no such menu.
+fn kiran_menu_press(w: *KiranWorld, entity, err: *KiranError): Result {
+    var b: *KiranButton = kiran_get<KiranButton>(w, entity);
+    if (b == 0) { return Ok(0); }
+    _kiran_menu_tell(w, entity, err)?;
+    var what, p, n = _kiran_button_does(b.does);
+    match what {
+        KIRAN_DOES_GO_ON => { kiran_menu_close(w, 1); }
+        KIRAN_DOES_AGAIN => { return _kiran_level_ask(w, 0, 0, err); }
+        KIRAN_DOES_QUIT => { kiran_game_stop(w); }
+        KIRAN_DOES_MENU => {
+            var name = Str { p, n };
+            var to = kiran_menu_find(w, &name);
+            if (to == KIRAN_ENTITY_NONE) { return _kiran_fail_about(err, KIRAN_ERR_SCENE, "there is no such menu: ",
+                  p, n); }
+            return kiran_menu_open(w, to, err);
+        }
+        KIRAN_DOES_LEVEL => { return _kiran_level_ask(w, p, n, err); }
+        _ => { }
+    }
+    return Ok(1);
+}
+
+# Moves a slider to x, or sets a tick to 1 or 0, as the mouse does. `Ok` with 1, or with 0 when it stood there already,
+# and for who is neither. `Err` without memory.
+fn kiran_menu_set(w: *KiranWorld, entity, x: f64, err: *KiranError): Result {
+    var s: *KiranSlider = kiran_get<KiranSlider>(w, entity);
+    var t: *KiranTick = kiran_get<KiranTick>(w, entity);
+    var moved = 0;
+    if (s != 0) {
+        var low: f64 = f64_min(f32_to(s.from), f32_to(s.to));
+        var high: f64 = f64_max(f32_to(s.from), f32_to(s.to));
+        moved = _kiran_value_put(w, s.sets, f64_max(low, f64_min(x, high)), err)?;
+    } elif (t != 0) {
+        var on: f64 = 0.0;
+        if (x != 0.0) { on = 1.0; }
+        moved = _kiran_value_put(w, t.sets, on, err)?;
+    }
+    if (moved == 0) { return Ok(0); }
+    _kiran_menu_tell(w, entity, err)?;
+    return Ok(1);
+}
+
+# Before the systems of a step: the menus that are open when a level begins, and the key that opens one. A part of the
+# loop (kiran_game_along).
+fn _kiran_menus_step(w: *KiranWorld, err: *KiranError): i64 {
+    var i: *KiranInput = kiran_resource<KiranInput>(w);
+    var q: KiranQuery;
+    kiran_query<KiranMenu>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var one: *KiranMenu = kiran_query_get<KiranMenu>(&q);
+        var opens = one.open == 1 && one.begun == 0;
+        one.begun = 1;
+        if (one.opens != 0 && i != 0) { opens = opens | kiran_is_key_just_pressed(i, one.opens); }
+        if (opens == 0) { continue; }
+        var t, v = kiran_menu_open(w, q.entity, err);
+        if (t == Err) { return v; }
+        var m: *KiranMenus = kiran_resource_mut<KiranMenus>(w);
+        m.fresh = 1;
+        return 0;
+    }
+    return 0;
+}
+
+# ── in levels ────────────────────
+
+# The record of a word that somebody was given, or 0.
+#inline
+fn _kiran_menu_word(one: *KiranSpawned, part): *KiranWordDef {
+    return _kiran_word_def(one.def.words[part - _KIRAN_SCENE_WORD]);
+}
+# A copy of text i, or 0 when there is none. Without memory `bad` is 1.
+fn _kiran_menu_copy(d: *KiranWordDef, i, bad: *i64): Str {
+    var none: Str = _kiran_as<Str>(0);
+    if (d.texts[i] == 0) { return none; }
+    var copy: Str = _kiran_text_copy(_kiran_word_text(d, i));
+    if (copy == 0) { bad[0] = 1; }
+    return copy;
+}
+# What a handler returns without memory.
+fn _kiran_menu_no_memory(err: *KiranError): i64 {
+    var t, v = _kiran_fail_memory(err);
+    return v;
+}
+
+# What each of the words does, for kiran_scene_handle.
+fn _kiran_caption_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_menu_word(one, KIRAN_SCENE_TEXT);
+    if (d == 0) {
+        kiran_remove<KiranCaption>(w, one.entity, _kiran_as<KiranCaption>(0));
+        return 0;
+    }
+    var bad = 0;
+    var c: KiranCaption;
+    c.says = _kiran_menu_copy(d, 0, &bad);
+    if (bad == 1) { return _kiran_menu_no_memory(err); }
+    c.at = _kiran_word_of(_KIRAN_TEXT_AT, _kiran_word_text(d, 1));
+    if (c.at < 0) { c.at = 0; }
+    c.size = _kiran_word_number(d, 2, 0, 24.0);
+    for (var k = 0; k < 3; k += 1) { c.color[k] = _kiran_word_number(d, 3, 1 + k, 1.0); }
+    for (var k = 0; k < 2; k += 1) { c.offset[k] = _kiran_word_number(d, 4, 4 + k, 0.0); }
+    var t, v = kiran_set(w, one.entity, &c, err);
+    if (t == Err) { kiran_caption_drop(&c); }
+    return (t == Err) * v;
+}
+# A menu of a level.
+fn _kiran_menu_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_menu_word(one, KIRAN_SCENE_MENU);
+    if (d == 0) {
+        kiran_remove<KiranMenu>(w, one.entity, _kiran_as<KiranMenu>(0));
+        return 0;
+    }
+    var bad = 0;
+    var m: KiranMenu;
+    m.title = _kiran_menu_copy(d, 0, &bad);
+    if (bad == 1) { return _kiran_menu_no_memory(err); }
+    m.at = KIRAN_AT_MIDDLE;
+    if ((d.has & 2) != 0) { m.at = _kiran_word_of(_KIRAN_TEXT_AT, _kiran_word_text(d, 1)); }
+    if (m.at < 0) { m.at = KIRAN_AT_MIDDLE; }
+    m.width = _kiran_word_number(d, 2, 0, 420.0);
+    m.opens = 0;
+    if ((d.has & 8) != 0) {
+        match _kiran_word_of(_KIRAN_MENU_OPENS, _kiran_word_text(d, 2)) {
+            0 => { m.opens = KIRAN_KEY_ESCAPE; }
+            1 => { m.opens = KIRAN_KEY_TAB; }
+            _ => { }
+        }
+    }
+    m.open = _kiran_word_number(d, 4, 1, 0.0) != 0.0;
+    m.begun = 0;
+    # One that is there stays open or closed when its level is changed.
+    var now: *KiranMenu = kiran_get<KiranMenu>(w, one.entity);
+    if (now != 0) { m.begun = now.begun; }
+    var t, v = kiran_set(w, one.entity, &m, err);
+    if (t == Err) { kiran_menu_drop(&m); }
+    return (t == Err) * v;
+}
+# A button of a level.
+fn _kiran_button_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_menu_word(one, KIRAN_SCENE_BUTTON);
+    if (d == 0) {
+        kiran_remove<KiranButton>(w, one.entity, _kiran_as<KiranButton>(0));
+        return 0;
+    }
+    var bad = 0;
+    var b: KiranButton;
+    b.says = _kiran_menu_copy(d, 0, &bad);
+    b.does = _kiran_menu_copy(d, 1, &bad);
+    var t = Ok;
+    var v = 0;
+    if (bad == 0) { t, v = kiran_set(w, one.entity, &b, err); } else { t, v = _kiran_fail_memory(err); }
+    if (t == Err) { kiran_button_drop(&b); }
+    return (t == Err) * v;
+}
+# A slider of a level.
+fn _kiran_slider_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_menu_word(one, KIRAN_SCENE_SLIDER);
+    if (d == 0) {
+        kiran_remove<KiranSlider>(w, one.entity, _kiran_as<KiranSlider>(0));
+        return 0;
+    }
+    var bad = 0;
+    var s: KiranSlider;
+    s.says = _kiran_menu_copy(d, 0, &bad);
+    s.sets = _kiran_menu_copy(d, 1, &bad);
+    s.from = _kiran_word_number(d, 2, 0, 0.0);
+    s.to = _kiran_word_number(d, 3, 1, 100.0);
+    var t = Ok;
+    var v = 0;
+    if (bad == 0) { t, v = kiran_set(w, one.entity, &s, err); } else { t, v = _kiran_fail_memory(err); }
+    if (t == Err) { kiran_slider_drop(&s); }
+    # The volume is in percent, and all of it until somebody moves it.
+    if (t == Ok && str_eq_cstr(s.sets, "volume") == 1 && kiran_value_is_there(w, "volume") == 0) {
+        t, v = kiran_value_set(w, "volume", 100.0, err);
+    }
+    return (t == Err) * v;
+}
+# A tick of a level.
+fn _kiran_tick_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_menu_word(one, KIRAN_SCENE_TICK);
+    if (d == 0) {
+        kiran_remove<KiranTick>(w, one.entity, _kiran_as<KiranTick>(0));
+        return 0;
+    }
+    var bad = 0;
+    var k: KiranTick;
+    k.says = _kiran_menu_copy(d, 0, &bad);
+    k.sets = _kiran_menu_copy(d, 1, &bad);
+    var t = Ok;
+    var v = 0;
+    if (bad == 0) { t, v = kiran_set(w, one.entity, &k, err); } else { t, v = _kiran_fail_memory(err); }
+    if (t == Err) { kiran_tick_drop(&k); }
+    return (t == Err) * v;
+}
+
+# Lets the five words of levels count, and the keys that open a menu. kiran_menus_start does it.
+fn _kiran_menus_words(w: *KiranWorld, err: *KiranError): Result {
+    _kiran_menus_need(w, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_TEXT, &_kiran_caption_spawned, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_MENU, &_kiran_menu_spawned, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_BUTTON, &_kiran_button_spawned, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_SLIDER, &_kiran_slider_spawned, err)?;
+    return kiran_scene_handle(w, KIRAN_SCENE_TICK, &_kiran_tick_spawned, err);
 }
 
 # --- grading.cyr ---

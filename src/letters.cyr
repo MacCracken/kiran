@@ -1,0 +1,281 @@
+# letters.cyr — text as a picture: with the letters of a font, in one color, with a shadow below it, and nothing behind
+# it. rekha has the letters' outlines, sadish fills them, and each that was made once is kept.
+#
+#     var l: *KiranLetters = kiran_letters_open(bytes, len); # a TrueType or OpenType file
+#     var text: KiranDrawnText;
+#     kiran_letters_draw(l, str_from("2 letters left"), 30, &color, &text);
+#
+# A program has one font at a time, as dhancha keeps its letters by font for good.
+
+# A font and what was made of it. `font` is rekha's, out of `bytes`, which are its own. `known` is a map_u64 from a
+# size and a character to a KiranLetter, of which `made` is a vec; together their masks take `used` bytes. `al` is an
+# arena for what is only needed until a letter is there, and `home` one for what rekha keeps.
+struct KiranLetters { font; bytes; len; known; made; used; al; home; }
+
+# One letter at one size: where its mask begins, seen from the place on the line, and how large that is, a byte for each
+# pixel, and how far it is to the next letter, in 1/65536 of a pixel.
+struct KiranLetter { x; y; width; height; mask; advance; }
+
+# A text as a picture: red, green, blue and how solid, a byte each, in the memory of fl_alloc. `left` and `up` are 0.
+struct KiranDrawnText { pixels; width; height; }
+
+# How many bytes the masks may take before all are made anew, and the largest letters there are, in pixels.
+const _KIRAN_LETTERS_MOST = 4194304;
+const KIRAN_LETTERS_HIGH = 512;
+
+# The font there is, and the arena that sadish and rekha take memory from.
+var _KIRAN_LETTERS: i64[2];
+
+# An address as these.
+#inline
+fn _kiran_letters(p): *KiranLetters { return p; }
+#inline
+fn _kiran_letter(p): *KiranLetter { return p; }
+
+# Memory for sadish and rekha.
+fn _kiran_letters_alloc(n): i64 { return alloc_via(_KIRAN_LETTERS[1], n); }
+
+# Gives all letters back.
+fn _kiran_letters_forget(l: *KiranLetters): i64 {
+    for (var i = 0; i < vec_len(l.made); i += 1) {
+        var one: *KiranLetter = _kiran_letter(vec_get(l.made, i));
+        fl_free(one.mask);
+        fl_free(one);
+    }
+    vec_truncate(l.made, 0);
+    map_u64_clear(l.known);
+    l.used = 0;
+    return 0;
+}
+
+# Opens a font of these bytes, of which it keeps a copy. The same one again is the one that there is. Returns 0 without
+# memory, and for bytes that are no font.
+#must_use
+fn kiran_letters_open(bytes, len): *KiranLetters {
+    var none: *KiranLetters = _kiran_letters(0);
+    var now: *KiranLetters = _kiran_letters(_KIRAN_LETTERS[0]);
+    if (now != 0) { if (now.len == len && memeq(now.bytes, bytes, len) == 1) { return now; } }
+    if (len < 12) { return none; }
+    var l: *KiranLetters = _kiran_letters(fl_alloc(sizeof(KiranLetters)));
+    if (l == 0) { return none; }
+    memset(l, 0, sizeof(KiranLetters));
+    l.len = len;
+    l.bytes = fl_alloc(len);
+    l.known = map_u64_new_a(fl_allocator());
+    l.made = vec_new_a(fl_allocator());
+    l.al = arena_allocator_growable(65536);
+    l.home = arena_allocator_growable(16384);
+    if (l.bytes != 0 && l.known != 0 && l.made != 0 && l.al != 0 && l.home != 0) {
+        memcpy(l.bytes, bytes, len);
+        _KIRAN_LETTERS[1] = l.home;
+        var before = sd_alloc_set(&_kiran_letters_alloc);
+        l.font = rekha_font_open(l.bytes, len);
+        # What its tables for pairs need is made with the first pair, and stays.
+        if (l.font != 0) { rekha_char_kern(l.font, 65, 86); }
+        sd_alloc_set(before);
+    }
+    if (l.font == 0) {
+        fl_free(l.bytes);
+        if (l.known != 0) { _kiran_map_free(l.known); }
+        if (l.made != 0) { vec_free_a(fl_allocator(), l.made); }
+        if (l.al != 0) { arena_free(allocator_state(l.al)); }
+        if (l.home != 0) { arena_free(allocator_state(l.home)); }
+        fl_free(l);
+        return none;
+    }
+    # Another font before stays where it is, as dhancha may have it.
+    if (now != 0) { _kiran_letters_forget(now); }
+    _KIRAN_LETTERS[0] = l;
+    return l;
+}
+
+# How many 1/65536 pixels a unit of the font has at this size.
+#inline
+fn _kiran_letters_scale(l: *KiranLetters, size): i64 { return (size << 16) / rekha_units_per_em(l.font); }
+
+# Makes a letter. Returns it, or 0 without memory.
+fn _kiran_letters_make(l: *KiranLetters, size, cp): *KiranLetter {
+    var none: *KiranLetter = _kiran_letter(0);
+    var one: *KiranLetter = _kiran_letter(fl_alloc(sizeof(KiranLetter)));
+    if (one == 0) { return none; }
+    memset(one, 0, sizeof(KiranLetter));
+    var scale = _kiran_letters_scale(l, size);
+    arena_reset(allocator_state(l.al));
+    _KIRAN_LETTERS[1] = l.al;
+    var before = sd_alloc_set(&_kiran_letters_alloc);
+    one.advance = rekha_char_advance_fx(l.font, cp, size);
+    var path = rekha_char_to_sdpath(l.font, cp, scale, 0, 0);
+    var box: i64[4];
+    var right = path != 0;
+    if (right == 1) {
+        if (sd_path_bounds(path, &box) == SADISH_OK) {
+            one.x = box[0] >>> 16;
+            one.y = box[1] >>> 16;
+            one.width = ((box[2] + 65535) >>> 16) - one.x;
+            one.height = ((box[3] + 65535) >>> 16) - one.y;
+        }
+    }
+    if (one.width < 1 || one.height < 1 || one.width > 4 * KIRAN_LETTERS_HIGH || one.height > 4 * KIRAN_LETTERS_HIGH) {
+        one.width = 0;                                     # a blank, or what has no outline
+        one.height = 0;
+    }
+    if (right == 1 && one.width > 0) {
+        var canvas = sd_canvas_new(one.width, one.height);
+        path = rekha_char_to_sdpath(l.font, cp, scale, 0 - (one.x << 16), 0 - (one.y << 16));
+        one.mask = fl_alloc(one.width * one.height);
+        right = canvas != 0 && path != 0 && one.mask != 0;
+        if (right == 1) {
+            sd_canvas_fill_union(canvas, path, SD_FILL_NONZERO);
+            for (var y = 0; y < one.height; y += 1) {
+                memcpy(one.mask + y * one.width, sd_canvas_coverage(canvas) + y * sd_canvas_stride(canvas), one.width);
+            }
+        }
+    }
+    sd_alloc_set(before);
+    if (right == 1) { right = map_u64_set_a(fl_allocator(), l.known, size << 32 | cp, one) >= 0; }
+    if (right == 1) {
+        right = vec_push_a(fl_allocator(), l.made, one) >= 0;
+        if (right == 0) { map_u64_delete(l.known, size << 32 | cp); }
+    }
+    if (right == 1) {
+        l.used = l.used + one.width * one.height;
+        return one;
+    }
+    fl_free(one.mask);
+    fl_free(one);
+    return none;
+}
+
+# The letter of this character at this size, or 0 without memory.
+fn _kiran_letters_of(l: *KiranLetters, size, cp): *KiranLetter {
+    var old: *KiranLetter = _kiran_letter(map_u64_get(l.known, size << 32 | cp));
+    if (old != 0) { return old; }
+    return _kiran_letters_make(l, size, cp);
+}
+
+# The character at p, of the n bytes that are left, and how many bytes it has. What is no UTF-8 is U+FFFD, a byte each.
+#must_use
+fn _kiran_letters_next(p, n): (i64, i64) {
+    var c = load8(p);
+    if (c < 128) { return (c, 1); }
+    var more = 0;
+    if (c >= 194 && c < 224) { more = 1; } elif (c >= 224 && c < 240) { more = 2; } elif (c >= 240
+      && c < 245) { more = 3; }
+    if (more == 0 || more >= n) { return (65533, 1); }
+    var cp = c & (63 >> more);
+    for (var i = 1; i <= more; i += 1) {
+        var d = load8(p + i);
+        if ((d & 192) != 128) { return (65533, 1); }
+        cp = cp << 6 | (d & 63);
+    }
+    return (cp, more + 1);
+}
+
+# How high a line is, in pixels, and how far its letters stand below its top.
+#must_use
+fn kiran_letters_line(l: *KiranLetters, size): (i64, i64) {
+    var scale = _kiran_letters_scale(l, size);
+    var up = (rekha_ascender(l.font) * scale + 65535) >>> 16;
+    var down = (65535 - rekha_descender(l.font) * scale) >>> 16;
+    return (up + down, up);
+}
+
+# Goes along a line of text from p on, and puts its letters into `cover`, which is `wide` bytes wide and `high` high,
+# with the line's letters at `base`; or only measures it, for 0. Returns how far it goes, in pixels, and how many bytes
+# it has, or -1 and 0 without memory.
+fn _kiran_letters_run(l: *KiranLetters, size, p, n, cover, wide, high, base): (i64, i64) {
+    var at = 0;
+    var before = 0;
+    var i = 0;
+    while (i < n && load8(p + i) != 10) {
+        var cp, many = _kiran_letters_next(p + i, n - i);
+        i = i + many;
+        if (cp < 32) { continue; }
+        if (before != 0) { at = at + rekha_char_kern(l.font, before, cp) * _kiran_letters_scale(l, size); }
+        before = cp;
+        var one: *KiranLetter = _kiran_letters_of(l, size, cp);
+        if (one == 0) { return (-1, 0); }
+        if (cover != 0) {
+            var x = ((at + 32768) >>> 16) + one.x;
+            for (var row = 0; row < one.height; row += 1) {
+                var y = base + one.y + row;
+                if (y < 0 || y >= high) { continue; }
+                for (var k = 0; k < one.width; k += 1) {
+                    if (x + k < 0 || x + k >= wide) { continue; }
+                    var to = cover + y * wide + x + k;
+                    var both = load8(to) + load8(one.mask + row * one.width + k);
+                    if (both > 255) { both = 255; }
+                    store8(to, both);
+                }
+            }
+        }
+        at = at + one.advance;
+    }
+    return ((at + 65535) >>> 16, i);
+}
+
+# Draws a text with letters of this many pixels: `color` is red, green and blue from 0 to 1. Lines end with a newline.
+# The pixels are the caller's from then on, who gives them back with fl_free. Returns 1, or 0 without memory. A text
+# without anything to be seen is one clear pixel.
+fn kiran_letters_draw(l: *KiranLetters, text: Str, size, color: *f32, out: *KiranDrawnText): i64 {
+    out.pixels = 0;
+    if (size < 1) { size = 1; }
+    if (size > KIRAN_LETTERS_HIGH) { size = KIRAN_LETTERS_HIGH; }
+    if (l.used > _KIRAN_LETTERS_MOST) { _kiran_letters_forget(l); }
+    var p = str_data(text);
+    var n = str_len(text);
+    var wide = 0;
+    var lines = 0;
+    for (var i = 0; i <= n; i += 1) {
+        var long, many = _kiran_letters_run(l, size, p + i, n - i, 0, 0, 0, 0);
+        if (long < 0) { return 0; }
+        if (long > wide) { wide = long; }
+        lines = lines + 1;
+        i = i + many;
+    }
+    var step, base = kiran_letters_line(l, size);
+    var deep = 1 + size / 24;                              # how far the shadow is to the right and down
+    # Letters that lean reach over their place.
+    var side = 1 + size / 8;
+    wide = wide + 2 * side + deep;
+    var high = lines * step + deep;
+    if (wide > 8192 || high > 8192) { return 0; }
+    var cover = fl_alloc(wide * high);
+    var pixels = fl_alloc(4 * wide * high);
+    if (cover == 0 || pixels == 0) {
+        fl_free(cover);
+        fl_free(pixels);
+        return 0;
+    }
+    memset(cover, 0, wide * high);
+    var line = 0;
+    for (var i = 0; i <= n; i += 1) {
+        var long, many = _kiran_letters_run(l, size, p + i, n - i, cover + side, wide, high, line * step + base);
+        line = line + 1;
+        i = i + many;
+    }
+    var ink: i64[3];
+    for (var k = 0; k < 3; k += 1) {
+        var part: f64 = f64_max(0.0, f64_min(1.0, f32_to(color[k])));
+        ink[k] = f64_to(f64_floor(part * 255.0 + 0.5));
+    }
+    for (var y = 0; y < high; y += 1) {
+        for (var x = 0; x < wide; x += 1) {
+            var c = load8(cover + y * wide + x);
+            var s = 0;
+            if (x >= deep && y >= deep) { s = load8(cover + (y - deep) * wide + x - deep) * 3 / 4; }
+            s = s * (255 - c) / 255;
+            var all = c + s;
+            var to = pixels + 4 * (y * wide + x);
+            store8(to + 3, all);
+            for (var k = 0; k < 3; k += 1) {
+                if (all == 0) { store8(to + k, 0); } else { store8(to + k, ink[k] * c / all); }
+            }
+        }
+    }
+    fl_free(cover);
+    out.pixels = pixels;
+    out.width = wide;
+    out.height = high;
+    return 1;
+}

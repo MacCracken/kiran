@@ -1,0 +1,331 @@
+# shown.tcyr — texts and menus as they come over the picture, and what the mouse and the keys do with them. No graphics
+# card: a renderer that only notes what it is told stands in for it.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var null: *KiranNullRenderer = 0;                          # what was drawn
+var font = 0;
+const WIDTH = 1280;
+const HEIGHT = 720;
+var width = WIDTH;
+var height = HEIGHT;
+
+const LEVEL = "name = \"L\"\n"
+    + "[[entities]]\nname = \"Left\"\ntext = { says = \"{letters} letters left\", at = \"top left\", size = 30 }\n"
+    + "[[entities]]\nname = \"Pause\"\nmenu = { title = \"The tide waits\", width = 460, opens = \"escape\" }\n"
+    + "[[entities.children]]\nname = \"On\"\nbutton = { says = \"Go on\", does = \"go on\" }\n"
+    + "[[entities.children]]\nname = \"Sound\"\nslider = { says = \"Sound {volume}\", sets = \"volume\" }\n"
+    + "[[entities.children]]\nname = \"Way\"\ntick = { says = \"The other way\", sets = \"way\" }\n"
+    + "[[entities.children]]\nname = \"Line\"\ntext = { says = \"It is {time}\" }\n"
+    + "[[entities.children]]\nname = \"More\"\nbutton = { says = \"More\", does = \"menu Rest\" }\n"
+    + "[[entities]]\nname = \"Rest\"\nmenu = { title = \"More\", at = \"bottom right\" }\n"
+    + "[[entities.children]]\nname = \"Wave\"\nbutton = { says = \"Wave\" }\n";
+
+# A world that shows this level.
+fn load(text: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    width = WIDTH;
+    height = HEIGHT;
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_game_start(w, err);
+    t, v = kiran_stage_start(w, err);
+    t, v = kiran_menus_start(w, font, rekha_face_default_len(), err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    var s = 0;
+    t, s = kiran_scene_load(text, strlen(text), KIRAN_SCENE_TOML, err);
+    if (t == Ok) { t, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err); }
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok && frame() == 1;
+}
+# Who is called so.
+fn who(name: cstring): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranName>(world, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq_cstr(kiran_query_get<KiranName>(&q).text, name) == 1) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+# What is shown.
+fn show(): *KiranMenuShow { return kiran_resource_mut<KiranMenuShow>(world); }
+# A frame, and its picture.
+fn frame(): i64 {
+    var t, v = kiran_game_frame(world, 1.0 / 60.0, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    var u, n = kiran_stage_draw(world, null, width, height, err);
+    if (u == Err) { println(kiran_error_text(err)); }
+    return t == Ok && u == Ok;
+}
+# What somebody does.
+fn input(e: KiranInputEvent): i64 {
+    var t, v = kiran_game_input(world, e, err);
+    return t == Ok;
+}
+# A key goes down and up again, each in a frame.
+fn key(k): i64 {
+    input(KiranKeyPressed(k));
+    frame();
+    input(KiranKeyReleased(k));
+    return frame();
+}
+# The mouse goes to a part of a row, from 0 at its left end to 100.
+fn to(name: cstring, percent): i64 {
+    var s: *KiranMenuShow = show();
+    for (var i = 0; i < s.many; i += 1) {
+        if (s.who[i] != who(name)) { continue; }
+        var w = s.widget[i];
+        var x = s.x + dh_widget_x(w) + dh_widget_w(w) * percent / 100;
+        var y = s.y + dh_widget_y(w) + dh_widget_h(w) / 2;
+        input(kiran_mouse_moved(f64_from(x), f64_from(y)));
+        return frame();
+    }
+    return 0;
+}
+# A click on a part of a row.
+fn click(name: cstring, percent): i64 {
+    to(name, percent);
+    input(KiranMousePressed(KIRAN_MOUSE_LEFT));
+    frame();
+    input(KiranMouseReleased(KIRAN_MOUSE_LEFT));
+    return frame();
+}
+# The pictures that were drawn last, and the n-th of them.
+fn sprites(): i64 {
+    var n = 0;
+    for (var i = 0; i < null.count; i += 1) {
+        match *kiran_null_renderer_draw(null, i) {
+            KiranDrawSprite(p) => { n = n + 1; }
+            _ => { }
+        }
+    }
+    return n;
+}
+# The picture number k that was drawn last.
+fn sprite(k): *KiranSprite {
+    for (var i = 0; i < null.count; i += 1) {
+        match *kiran_null_renderer_draw(null, i) {
+            KiranDrawSprite(p) => {
+                if (k == 0) { return p; }
+                k = k - 1;
+            }
+            _ => { }
+        }
+    }
+    return _kiran_as<KiranSprite>(0);
+}
+# What is on the shelf with this number.
+fn pixels(id): *KiranShelfPicture { return kiran_shelf_pixels(kiran_resource<KiranShelf>(world), id); }
+# The menu that is open.
+fn open(): i64 { return kiran_menu_open_now(world); }
+
+# Texts over the picture.
+fn test_texts() {
+    test_group("texts");
+    assert(load(LEVEL) == 1, "a level with a text");
+    kiran_value_set(world, "letters", 2.0, err);
+    frame();
+    assert(sprites() == 1, "one picture: what hangs on a menu is not seen");
+    var p: *KiranSprite = sprite(0);
+    var one: *KiranShelfPicture = pixels(p.texture_id);
+    assert(one != 0 && p.x == 16.0 && p.y == 16.0 && f64_from(one.width) == f32_to(p.width)
+      && f64_from(one.height) == f32_to(p.height), "at the top left, a pixel for each of its own");
+    var id = p.texture_id;
+    var version = one.version;
+    frame();
+    frame();
+    assert(pixels(id).version == version && sprite(0).texture_id == id, "it isn't drawn again while it says the same");
+    kiran_value_set(world, "letters", 1.0, err);
+    frame();
+    assert(sprite(0).texture_id == id && pixels(id).version == version + 1, "and is when it says something else");
+    var high = one.height;
+    height = 1440;
+    width = 2560;
+    frame();
+    frame();
+    assert(sprite(0).x == 32.0 && pixels(id).height > 2 * high - 8, "twice as large on a picture that is");
+    var t, v = kiran_despawn(world, who("Left"), err);
+    frame();
+    assert(sprites() == 0 && pixels(id) == 0, "who is gone isn't seen, and leaves nothing on the shelf");
+}
+
+# What a picture of letters has in it.
+fn test_letters() {
+    test_group("letters");
+    var l: *KiranLetters = kiran_letters_open(font, rekha_face_default_len());
+    assert(l != 0 && kiran_letters_open(font, rekha_face_default_len()) == l, "the same font is opened once");
+    assert(kiran_letters_open("no font at all", 14) == 0, "and what is none isn't");
+    var color: f32[3];
+    color[0] = 1.0;
+    color[1] = 0.5;
+    color[2] = 0.0;
+    var a: KiranDrawnText;
+    var b: KiranDrawnText;
+    assert(kiran_letters_draw(l, str_from("I"), 40, &color, &a) == 1, "a letter");
+    var full = 0;
+    var clear = 0;
+    var wrong = 0;
+    for (var i = 0; i < a.width * a.height; i += 1) {
+        var c = load32(a.pixels + 4 * i);
+        full = full + (c == 0xFF0080FF);                   # red 255, green 128, blue 0
+        clear = clear + (c == 0);
+        wrong = wrong + ((c & 255) < ((c >> 8) & 255));
+    }
+    assert(full > 60 && clear > a.width * a.height / 2 && wrong == 0, "in its color, with nothing behind it");
+    fl_free(a.pixels);
+    kiran_letters_draw(l, str_from("AV"), 200, &color, &a);
+    kiran_letters_draw(l, str_from("AI"), 200, &color, &b);
+    var v: *KiranLetter = _kiran_letters_of(l, 200, 86);
+    var k: *KiranLetter = _kiran_letters_of(l, 200, 73);
+    assert(a.width - b.width < ((v.advance - k.advance) >>> 16) - 5, "V moves below the arm of A");
+    fl_free(a.pixels);
+    fl_free(b.pixels);
+    kiran_letters_draw(l, str_from("one\ntwo"), 20, &color, &a);
+    kiran_letters_draw(l, str_from("one"), 20, &color, &b);
+    var step, base = kiran_letters_line(l, 20);
+    assert(a.height == b.height + step && base < step, "a second line stands below the first");
+    fl_free(a.pixels);
+    fl_free(b.pixels);
+    assert(kiran_letters_draw(l, str_from(""), 20, &color, &a) == 1
+      && a.width > 0, "nothing at all is a picture as well");
+    fl_free(a.pixels);
+    var cp, n = _kiran_letters_next("\xE2\x82\xAC", 3);
+    assert(cp == 8364 && n == 3, "a euro sign");
+    cp, n = _kiran_letters_next("\xE2\x82", 2);
+    assert(cp == 65533 && n == 1, "half of one");
+    cp, n = _kiran_letters_next("\xC0\xAF", 2);
+    assert(cp == 65533 && n == 1, "a slash that hides");
+}
+
+# A menu by the mouse.
+fn test_mouse() {
+    test_group("by the mouse");
+    load(LEVEL);
+    key(KIRAN_KEY_ESCAPE);
+    assert(open() == who("Pause") && sprites() == 2, "Escape shows the menu over all");
+    var s: *KiranMenuShow = show();
+    var p: *KiranSprite = sprite(1);
+    assert(s.many == 5 && s.wide == 460 && p.width == 460.0 && s.x == (WIDTH - 460) / 2 && s.y == (HEIGHT - s.high) / 2,
+      "in the middle, as wide as the level says");
+    var version = pixels(s.id).version;
+    frame();
+    assert(pixels(s.id).version == version, "nothing is drawn again while nothing happens");
+    to("On", 50);
+    assert(pixels(s.id).version > version, "a button looks otherwise once the mouse is there");
+    click("Sound", 25);
+    var loud: f64 = kiran_value(world, "volume");
+    assert(loud > 20.0 && loud < 30.0, "a click into a slider moves it there");
+    input(KiranMousePressed(KIRAN_MOUSE_LEFT));
+    frame();
+    to("Sound", 60);
+    to("Sound", 75);
+    input(KiranMouseReleased(KIRAN_MOUSE_LEFT));
+    frame();
+    loud = kiran_value(world, "volume");
+    assert(loud > 70.0 && loud < 80.0, "and it can be dragged, though its text changes all the while");
+    to("Sound", 10);
+    assert(kiran_value(world, "volume") == loud, "but not once the button is let go");
+    click("Way", 5);
+    assert(kiran_value(world, "way") == 1.0, "a tick");
+    click("Way", 5);
+    assert(kiran_value(world, "way") == 0.0, "and off again");
+    click("More", 50);
+    assert(open() == who("Rest") && show().x + show().wide == WIDTH - 24 && show().y + show().high == HEIGHT - 24,
+      "another menu, at the bottom right");
+    var events: *KiranEvents = kiran_resource<KiranEvents>(world);
+    var r: KiranReader;
+    memset(&r, 0, sizeof(KiranReader));
+    kiran_read<KiranPressed>(events, &r);
+    click("Wave", 50);
+    assert(kiran_read<KiranPressed>(events, &r) == 1 && kiran_read_at<KiranPressed>(events, &r, 0).menu == who("Rest"),
+      "a button of the game's own is told");
+    key(KIRAN_KEY_ESCAPE);
+    assert(open() == who("Pause"), "Escape goes back to the one behind");
+    click("On", 50);
+    assert(open() == KIRAN_ENTITY_NONE && sprites() == 1 && kiran_game_is_paused(world) == 0, "and the game goes on");
+}
+
+# A menu by the keys.
+fn test_keys() {
+    test_group("by the keys");
+    load(LEVEL);
+    key(KIRAN_KEY_ESCAPE);
+    key(KIRAN_KEY_ESCAPE);
+    assert(open() == KIRAN_ENTITY_NONE, "the key that opens it closes it");
+    key(KIRAN_KEY_ESCAPE);
+    key(KIRAN_KEY_DOWN);
+    key(KIRAN_KEY_DOWN);
+    assert(dh_focus_get() == show().widget[1], "down goes from one to the next");
+    key(KIRAN_KEY_LEFT);
+    key(KIRAN_KEY_LEFT);
+    assert(kiran_value(world, "volume") == 98.0 && dh_focus_get() == show().widget[1], "left and right move a slider");
+    key(KIRAN_KEY_TAB);
+    key(KIRAN_KEY_SPACE);
+    assert(kiran_value(world, "way") == 1.0, "space sets a tick");
+    key(KIRAN_KEY_UP);
+    key(KIRAN_KEY_UP);
+    key(KIRAN_KEY_ENTER);
+    assert(open() == KIRAN_ENTITY_NONE && kiran_game_is_paused(world) == 0, "Enter presses a button");
+    var tick = kiran_world_tick(world);
+    frame();
+    assert(kiran_world_tick(world) == tick + 1, "and the game goes on");
+    load("name = \"T\"\n[[entities]]\nname = \"Title\"\nmenu = { title = \"T\", open = true }\n");
+    frame();
+    assert(open() == who("Title"), "a title");
+    key(KIRAN_KEY_ESCAPE);
+    assert(open() == who("Title"), "that Escape hasn't opened stays");
+}
+
+# What goes while it is shown.
+fn test_gone() {
+    test_group("what goes");
+    load(LEVEL);
+    key(KIRAN_KEY_ESCAPE);
+    var t, v = kiran_despawn_tree(world, who("Pause"), err);
+    assert(t == Ok && frame() == 1 && frame() == 1, "a menu that is despawned while it is open");
+    load("name = \"E\"\n[[entities]]\nname = \"M\"\nmenu = { opens = \"tab\" }\n");
+    key(KIRAN_KEY_TAB);
+    assert(open() == who("M") && show().many == 0 && sprites() == 1, "a menu with nothing on it");
+    key(KIRAN_KEY_DOWN);
+    key(KIRAN_KEY_ENTER);
+    assert(open() == who("M"), "takes keys without harm");
+    width = 40;
+    height = 30;
+    assert(frame() == 1 && frame() == 1 && show().wide <= 40
+      && show().high <= 30, "a picture that is smaller than any menu");
+    kiran_get<KiranMenu>(world, who("M")).width = 1.0;
+    height = 200;
+    assert(frame() == 1 && frame() == 1 && show().wide == 1, "a menu as wide as a line is one pixel, and no failure");
+    kiran_world_free(world);
+    world = 0;
+    t, v = kiran_world_new(err);
+    world = v;
+    t, v = kiran_menus_start(world, font, rekha_face_default_len(), err);
+    assert(t == Err
+      && streq(kiran_error_text(err), "there is no such resource: KiranStage") == 1,
+      "without a stage there is nothing to show on");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    font = alloc(rekha_face_default_len());
+    rekha_face_default_copy(font, rekha_face_default_len());
+    null = _kiran_as<KiranNullRenderer>(alloc(sizeof(KiranNullRenderer)));
+    kiran_null_renderer_init(null);
+    var config: KiranRenderConfig;
+    kiran_render_config_init(&config);
+    null.renderer_start(&config, err);
+    test_letters();
+    test_texts();
+    test_mouse();
+    test_keys();
+    test_gone();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

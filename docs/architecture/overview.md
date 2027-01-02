@@ -134,6 +134,8 @@ A game that is seen lists soorat-gltf.cyr, sankoch-zlib.cyr, chitra.cyr and `dis
 
 `dist/kiran-window.cyr` goes behind takhti.cyr, setu.cyr and cylander.cyr: `window.cyr` takes what happens in a window over into the game ([ADR 038](../adr/038-a-level-that-is-played-in-a-window.md)). `programs/kiran_play.cyr` has it all together.
 
+`dist/kiran-menus.cyr` goes behind kiran-models.cyr, sadish.cyr, rupa.cyr, rekha.cyr, kashi_font_data.cyr, setu.cyr and dhancha.cyr ([ADR 039](../adr/039-menus-and-texts-over-the-picture.md)): `letters.cyr` makes a picture of a text, and `menu_show.cyr` the widgets of the menu that is open, and puts both over the picture. What a menu does is in the core: `values.cyr` and `menus.cyr`.
+
 ## Several machines
 
 A game for several machines lists majra-relay.cyr and `dist/kiran-net.cyr`: `net.cyr` (who this machine is, messages, and the lists in which they wait), `net_text.cyr` (messages as JSON, read strictly), `net_sync.cyr` (snapshots, what has changed, smoothing, prediction, clocks), `net_channel.cyr` (messages that arrive in their order, for a game with a connection of its own), `net_wire.cyr` (what packets go through: UDP, or a `KiranWire`), `net_line.cyr` (the connection: who joins, pieces, what is sent again) and `net_share.cyr` (what is the same everywhere: who is shared, who that is on each machine, and whom a player steers). In a step the server first says what is new, then what the game says, then who is gone, and takes what has come last; so a game that reads its messages between two steps has acted on them before the next one tells of it ([ADR 022](../adr/022-several-machines.md), [guide](../guides/multiplayer.md)).

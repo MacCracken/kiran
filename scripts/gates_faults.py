@@ -94,6 +94,8 @@ FAULTS = [
     ("examples", "a raft that leaves without its passenger", [(f, "            to[1] = to[1] + under.linear_velocity.z;\n", "") for f in ("src/motion_3d.cyr", "dist/kiran-physics-3d.cyr")], "the example ebbpost says something else"),
     ("dist", "blows that leave nothing", [(f, "    _kiran_wide_add(damage, damage, &part);\n", "") for f in ("src/wear.cyr", "dist/kiran-wear.cyr")], "consumer_dynamics.cyr goes wrong"),
     ("dist", "bodies that don't warm each other", [(f, "    return kiran_physics_along(w, 0, &_kiran_heat_after, err);\n", "    return Ok(0);\n") for f in ("src/heat_bodies.cyr", "dist/kiran-heat-bodies.cyr")], "consumer_dynamics.cyr goes wrong"),
+    ("elf", "a menu behind which the game goes on", [("src/menus.cyr", "    if (m.deep == 0) { m.waited = kiran_game_pause(w, 1); }\n", "")], "menus on elf"),
+    ("graphics", "a menu whose lines are too close", [("src/menu_show.cyr", "    dh_widget_set_gap(s.root, _kiran_menu_px(s, 12.0));\n", "    dh_widget_set_gap(s.root, _kiran_menu_px(s, 4.0));\n")], "a menu looks wrong"),
     ("elf", "a game that plays into a muted jack", [("src/sound_card.cyr", "    if (loud == 0) { return _KIRAN_SOUNDCARD_MUTED; }\n", "")], "loudspeaker-card on elf"),
     ("elf", "wings that know nothing of a weight", [("src/wings.cyr", "    right[1] = falls.y * dt;\n", "    right[1] = falls.y * dt * 0.5;\n")], "wings-wings on elf"),
     ("dist", "a figure that is asked and says nothing", [(f, "    if (right == 1) {                                      # all of these are the event's now\n", "    if (right == 1 || 1 == 1) {\n        kiran_events_clear(events);\n") for f in ("src/ask.cyr", "dist/kiran-ai.cyr")], "consumer_ai.cyr goes wrong"),

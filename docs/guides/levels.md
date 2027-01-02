@@ -157,6 +157,40 @@ player = { speed = 4, run = 7, jump = 1.2 }
 
 With physics walls stop it, and it jumps from whatever it stands on. Without it goes over flat ground, and through walls. With a camera that follows by an `offset`, the figure turns to where it walks, and the mouse turns nobody ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)).
 
+### Texts and menus: `kiran-menus`
+
+```toml
+[[entities]]
+name = "Letters left"
+text = { says = "{letters} letters left", at = "top left", size = 30 }
+
+[[entities]]
+name = "Pause"
+menu = { title = "The tide waits", width = 460, opens = "escape" }
+
+[[entities.children]]
+name = "Go on"
+button = { says = "Go on", does = "go on" }
+
+[[entities.children]]
+name = "Sound"
+slider = { says = "Sound: {volume} %", sets = "volume" }
+```
+
+| Word | What it says |
+|---|---|
+| `text` | A text over the picture. `says`; `at`, one of `top left`, `top`, `top right`, `left`, `middle`, `right`, `bottom left`, `bottom`, `bottom right` (`top left`); `size` of its letters (24); `color`, red, green and blue (white); `offset`, how far from there to the right and down. As a child of a menu it is a line on it, and only `says` counts |
+| `menu` | A menu, with its children on it in their order. `title`; `at` (`middle`); `width` (420); `opens`, the key that opens it, `escape` or `tab`; `open`, `true` for one that is open when the level begins |
+| `button` | `says`, and what it `does`: `go on`, `again`, `quit`, `menu` and the name of another one, `level` and its file. Without a `does` it is only told (`KiranPressed`) |
+| `slider` | `says`, the value that it `sets`, `from` (0) and `to` (100). `volume` is how loud everything is, in percent |
+| `tick` | `says`, and the value that it `sets` to 1 or 0 |
+
+`{name}` in a text is a value of that name: what a slider or a tick sets, or the game by `kiran_value_set` and `kiran_value_say`. One that there isn't stays as it is. Sizes are for a picture 720 lines high and grow with it.
+
+The game waits while a menu is open. Mouse, arrows, tab, Enter and space work it; Escape goes back to the menu behind it, and closes the one that it has opened.
+
+In TOML `text = "..."` in quotes is the entity's note, as before. Beside a text over the picture the note is called `note`.
+
 ### Who somebody is and what they do
 
 | Word | Bundle | Keys | Guide |

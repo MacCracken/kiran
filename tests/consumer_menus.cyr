@@ -1,0 +1,70 @@
+# consumer_menus.cyr — a program that takes all that is needed for menus and texts: what consumer_models.cyr takes, the
+# libraries for letters and widgets, and the bundle. It needs no graphics card. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/soorat-gltf.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/chitra.cyr"
+include "lib/kiran-models.cyr"
+include "lib/sadish.cyr"
+include "lib/rupa.cyr"
+include "lib/rekha.cyr"
+include "lib/rekha_face_data.cyr"
+include "lib/kashi_font_data.cyr"
+include "lib/setu.cyr"
+include "lib/dhancha.cyr"
+include "lib/kiran-menus.cyr"
+
+const LEVEL = "name = \"One\"\n[[entities]]\nname = \"Count\"\ntext = { says = \"{n} left\" }\n"
+    + "[[entities]]\nname = \"Menu\"\nmenu = { title = \"Menu\", opens = \"escape\" }\n"
+    + "[[entities.children]]\nname = \"On\"\nbutton = { says = \"Go on\", does = \"go on\" }\n";
+
+# A key goes down and up, each in a frame of its own with its picture.
+fn key(w: *KiranWorld, r: *KiranNullRenderer, k, err: *KiranError): Result {
+    kiran_game_input(w, KiranKeyPressed(k), err)?;
+    kiran_game_frame(w, 1.0 / 60.0, err)?;
+    kiran_stage_draw(w, r, 640, 360, err)?;
+    kiran_game_input(w, KiranKeyReleased(k), err)?;
+    kiran_game_frame(w, 1.0 / 60.0, err)?;
+    return kiran_stage_draw(w, r, 640, 360, err);
+}
+
+# Ends with 0 when Escape opens the menu, and Enter on its only button closes it.
+fn main(): i64 {
+    alloc_init();
+    var err = alloc(sizeof(KiranError));
+    var font = alloc(rekha_face_default_len());
+    rekha_face_default_copy(font, rekha_face_default_len());
+    var t, world = kiran_world_new(err);
+    var v = 0;
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_stage_start(world, err);
+    t, v = kiran_menus_start(world, font, rekha_face_default_len(), err);
+    if (t == Err) { return 1; }
+    var level = 0;
+    t, level = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err);
+    if (t == Err) { return 2; }
+    t, v = kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, default_alloc(), err);
+    if (t == Err) { return 3; }
+    kiran_value_set(world, "n", 3.0, err);
+    var r: KiranNullRenderer;
+    var how: KiranRenderConfig;
+    kiran_null_renderer_init(&r);
+    kiran_render_config_init(&how);
+    t, v = r.renderer_start(&how, err);
+    t, v = key(world, &r, KIRAN_KEY_ESCAPE, err);
+    if (t == Err || kiran_menu_open_now(world) == KIRAN_ENTITY_NONE) { return 4; }
+    var seen = r.count;
+    t, v = key(world, &r, KIRAN_KEY_DOWN, err);
+    t, v = key(world, &r, KIRAN_KEY_ENTER, err);
+    if (t == Err || kiran_menu_open_now(world) != KIRAN_ENTITY_NONE || r.count != seen - 1) { return 5; }
+    kiran_null_renderer_drop(&r);
+    kiran_scene_free(level);
+    kiran_world_free(world);
+    println("a menu opens, and its button closes it");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -360,6 +360,14 @@ fn kiran_shelf_begin(s: *KiranShelf): i64
 # take those of one surface together. Returns 0 without memory.
 fn kiran_shelf_surface_like(s: *KiranShelf, one: *KiranShelfSurface): i64
 
+# Puts a picture of the program's own on the shelf, or another one into the place of it, for its number: `pixels`, in
+# the memory of `fl_alloc`, which are the shelf's from then on. 0 for a new one. It stays until kiran_shelf_take.
+# Returns its number, or 0 without memory, and then they stay the caller's.
+fn kiran_shelf_put(s: *KiranShelf, id, pixels, width, height): i64
+
+# Takes such a picture away again. Its number goes to another one.
+fn kiran_shelf_take(s: *KiranShelf, id): i64
+
 # The number of the picture in this file, which is read when it is asked for the first time: `Ok` with it. One that
 # can't be read has a number as well, of which kiran_shelf_pixels is 0, and the log says why. `Err` without memory.
 #
@@ -398,7 +406,13 @@ It needs no graphics card, and works with every KiranRenderer. That for a card i
 #
 # `figures` are those who can be bent, by their entities, `frame` counts what was drawn, and `al` is an arena for what a
 # frame needs until it is over. It stays, as each new one would leave 96 bytes behind for good.
-struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; al; }
+#
+# `over` is a function of the bundle for menus, or 0: it is called last in each frame, and tells the renderer what is
+# over the picture: `over(world, renderer, width, height, err)`, with a *KiranAnyRenderer. Returns 0 or the error.
+struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; al; over; }
+
+# A renderer, for a function that is called by its address.
+struct KiranAnyRenderer { it: dyn KiranRenderer; }
 
 # Somebody who can be bent: of which model, how, and the numbers that their pieces have on the shelf, 0 for one that
 # no bone bends. `seen` is the frame in which they were there last.

@@ -28,11 +28,10 @@ says so under "Breaking" in the changelog. The nine models that 1.1.0 documents 
 
 *Done when* a game shows a menu that is worked with keys and mouse, and a line of text that changes in every frame.
 
-- [ ] **Menus and text in a running game** — salai lays them out, and kiran shows them. To be decided first, from what is there:
-  - soorat has panels and labels as sprites, and text of a bitmap font with characters of one width. It has no input for them, and no
-    layout.
-  - dhancha has widgets, layout, focus and text with rekha's scalable faces. It is made for desktop programs: it draws into a surface of its
-    own, and speaks to AGNOS's compositor and not to Wayland.
+Both are built and not released yet ([ADR 039](../adr/039-menus-and-texts-over-the-picture.md)): Ebbpost has them, and `kiran-play` shows those of any level.
+What is left:
+
+- [ ] **Menus on Windows** — once dhancha has its widgets in a bundle of their own (L77).
 
 ## 2.3.0 — Saving a running game
 

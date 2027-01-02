@@ -110,6 +110,7 @@ part_hygiene() {
     named "lib.models lib.images" tests/images tests/answers_models.cyr
     named "lib.models lib.rendering" tests/rendering tests/rendering_logging
     named "lib.window" tests/window
+    named "lib.models lib.menus" tests/menus
     # A game can have any bundles together, but for the two kinds of physics: so no two modules have the same name in them.
     twice=$(for f in $(ls src/*.cyr | grep -v '_3d\.cyr$'); do sed -nE 's/^(fn|struct|enum|trait|const|var) (\w+).*/\2/p; s/^ +(_?KIRAN_\w+)(\(\w+\))? = .*/\1/p' "$f" | sort -u; done | sort | uniq -d)
     [ -z "$twice" ] || bad "more than one module has: $(echo $twice)"
@@ -146,7 +147,7 @@ part_oracle() {
 # What runs scripts on Windows.
 WASMTIME_EXE=${WASMTIME_EXE:-build/tools/wasmtime.exe}
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/takhti.cyr lib/setu.cyr lib/cylander.cyr lib/majra-relay.cyr lib/kavach-wasm.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr lib/falak.cyr lib/badal.cyr lib/pramana.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/takhti.cyr lib/setu.cyr lib/cylander.cyr lib/sadish.cyr lib/rupa.cyr lib/rekha.cyr lib/rekha_face_data.cyr lib/kashi_font_data.cyr lib/dhancha.cyr lib/majra-relay.cyr lib/kavach-wasm.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr lib/falak.cyr lib/badal.cyr lib/pramana.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -184,6 +185,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_models "a ball is seen by day" "$@"
     beside consumer_images "red is shown as cyan" "$@"
     [ "$1" = wine ] || beside consumer_window "W is pressed, and let go in another window" "$@"        # see not_here
+    [ "$1" = wine ] || beside consumer_menus "a menu opens, and its button closes it" "$@"
     beside consumer_script "$([ "$1" = wine ] && [ ! -f "$WASMTIME_EXE" ] && echo "a door stays shut" || echo "a door opens")" "$@"
     beside consumer_ai "a guard shrugs" "$@"
     beside consumer_dynamics "a glass breaks, ice melts and a kite climbs" "$@"
@@ -320,7 +322,7 @@ alike() { # alike <program> <target> <how to run>
     "$3" "$OUT/$1.exe" < "$OUT/truth-$1/calls" 2> /dev/null | tr -d '\r' | cmp - "$OUT/truth-$1/answers" || bad "other answers on $2"
 }
 part_graphics() {
-    local p code sum library="${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a"
+    local p f code sum library="${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a"
     if ! have gcc || ! have objcopy || [ ! -f "$library" ]; then lacks "no gcc, or no $library"; return; fi
     rm -f "$OUT"/draw-*
     for p in frames picture speed consumer; do graphic "tests/graphics/$p.cyr" "$p" & done
@@ -347,6 +349,13 @@ part_graphics() {
     timeout -k 3 100 "$OUT/draw-play" docs/examples/yard.toml --steps 90 --picture "$OUT/yard.png" --size 320x180 > "$OUT/draw-play.told" 2>&1 || { tail -3 "$OUT/draw-play.told"; bad "kiran-play can't play docs/examples/yard.toml"; }
     ! grep '^kiran-play: ' "$OUT/draw-play.told" || bad "kiran-play passes something over in docs/examples/yard.toml"
     python3 scripts/oracle/played.py "$OUT/yard.png" || bad "what is played looks wrong"
+    sed 's/open = true/open = false/' tests/scenes/menu.toml > "$OUT/no-menu.toml"
+    for p in menu no-menu; do
+        f=tests/scenes/$p.toml
+        [ -f "$f" ] || f="$OUT/$p.toml"
+        timeout -k 3 100 "$OUT/draw-play" "$f" --steps 3 --picture "$OUT/$p.png" > "$OUT/draw-play.told" 2>&1 || { tail -3 "$OUT/draw-play.told"; bad "kiran-play can't show a menu"; }
+    done
+    python3 scripts/oracle/menu.py "$OUT/menu.png" "$OUT/no-menu.png" || bad "a menu looks wrong"
     env -u WAYLAND_DISPLAY -u SETU_SOCKET timeout -k 3 100 "$OUT/draw-play" docs/examples/yard.toml > "$OUT/draw-play.told" 2>&1
     [ $? -eq 1 ] && grep -q '^kiran-play: there is no window to be had: ' "$OUT/draw-play.told" || bad "kiran-play doesn't say that there is no desktop"
     # A game goes the same way with pictures and without: by the same keys, to the same number as in tests/examples.txt.

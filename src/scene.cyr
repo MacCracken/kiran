@@ -465,13 +465,19 @@ fn _kiran_toml_list(c: *KiranTable, key: cstring): i64 {
     return 0;
 }
 
-# Reads the entity or prefab of the table that `c` is at. An entity's `id` and the `text` of both are not 1.1.0's:
-# they are there so that a scene that came from CYML loses nothing.
+# Reads the entity or prefab of the table that `c` is at. An entity's `id` and the `note` of both are not 1.1.0's: they
+# are there so that a scene that came from CYML loses nothing. A `text` in quotes is a note as well, as it was before
+# 2.2.0, and as a table it is one over the picture (menus.cyr).
 fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, entity): i64 {
     var name = 0;
     var id = 0;
     var text = 0;
-    if (_kiran_scene_needs(c, "name", &name) < 0 || _kiran_table_text(c, "text", &text) < 0) { return -1; }
+    if (_kiran_scene_needs(c, "name", &name) < 0) { return -1; }
+    var noted = _kiran_table_text(c, "note", &text);
+    var other = bayan_json_v_obj_get_by_cstr(c.table, "text");
+    if (noted == 0
+      && other != 0) { if (bayan_json_v_is_obj(other) != true) { noted = _kiran_table_text(c, "text", &text); } }
+    if (noted < 0) { return -1; }
     d.name = name;
     d.text = text;
     if (entity == 0) {
@@ -486,8 +492,8 @@ fn _kiran_toml_thing(c: *KiranTable, s: *KiranSceneDef, d: *KiranEntityDef, enti
         d.id = id;
         if (got == 1 && _kiran_scene_enter(c, d, s.entity_ids, "id") < 0) { return -1; }
     }
-    if (entity == 1) { return _kiran_scene_read_thing(c, d, 1, "id name text children prefab sound physics"); }
-    return _kiran_scene_read_thing(c, d, 0, "name text");
+    if (entity == 1) { return _kiran_scene_read_thing(c, d, 1, "id name note children prefab sound physics"); }
+    return _kiran_scene_read_thing(c, d, 0, "name note");
 }
 
 # Reads the list of tables v: prefabs, or the entities below `up`, with their children.
@@ -842,7 +848,11 @@ fn _kiran_toml_put(w: *KiranWriter, d: *KiranEntityDef, list: cstring, deep, ent
     _kiran_put(w, "]]\n");
     if (entity == 1 && d.id != 0) { _kiran_put_text(w, "id", d.id); }
     _kiran_put_text(w, "name", d.name);
-    if (d.text != 0) { _kiran_put_text(w, "text", d.text); }
+    if (d.text != 0) {
+        var key: cstring = "text";
+        if (d.words[KIRAN_SCENE_TEXT - _KIRAN_SCENE_WORD] != 0) { key = "note"; }
+        _kiran_put_text(w, key, d.text);
+    }
     return _kiran_put_thing(w, d, list, deep);
 }
 

@@ -21,7 +21,8 @@ Written on 2027-01-01, with 2.1.0, for whoever goes on. Read CLAUDE.md, this sec
 - **2.0.3 is cut**, with the maintainer's word: places in the world, what the camera sees, pictures and animations take less time, with the same bits ([speed](speed.md)). The release was tried like the ones before.
 - **2.1.0 is cut**, with the maintainer's word: events for several systems, a body and its entity in one place ([ADR 030](../adr/030-a-body-and-its-entity-in-one-place.md)), the loop ([ADR 031](../adr/031-the-loop-of-a-game.md)), `kiran run`, which plays a level, saving with prefabs for salai (row 83), a camera that follows ([ADR 033](../adr/033-a-camera-that-goes-along.md)), and a loudspeaker ([ADR 034](../adr/034-a-loudspeaker-beside-the-game.md)) that takes an output that can be heard, files that other threads read ([ADR 035](../adr/035-files-that-are-read-beside-the-game.md)), what is under a pixel ([ADR 036](../adr/036-what-is-under-a-pixel.md)), the word `player` ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)), and `kiran-play` ([ADR 038](../adr/038-a-level-that-is-played-in-a-window.md)). [Ebbpost](../examples/ebbpost/README.md) is the small game of it (row 89). The maintainer has played it in a window of Hyprland's and heard it from the screen, on 2027-01-01. That first try found that a muted jack was taken beside a screen with loudspeakers. The release was tried like the ones before.
 - **Nine dependencies are new since 2.1.0**, at the maintainer's word (2027-01-02), all on the same cyrius: hisab, dhvani, garjan, shravan, soorat, chitra, ranga, bhava and badal. mabda 4.5.5 and sankoch 2.10.3 and newer stand on cyrius 6.8, and so does vani's way through PipeWire: they wait for the pin. impetus 2.1.2, a patch by joshua's session, came as a change of its own: 3D levels in which something touches go another way, and crates in them come to rest. The third round of Ebbpost was written down anew for that.
-- **Next** for kiran is the [roadmap](roadmap.md), which begins with 2.2.0. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.9.0, tawami 0.8.0, hada 0.8.0 and soorat 2.5.0 have their halves of 2.4.0 ready, all released on 2026-12-31, and so was katachi 0.9.0. The calls of ayatsuri and katachi don't change any more. What they ask of kiran is in the roadmap, with where it is written. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
+- **2.2.0 is being built**: menus, and texts over the picture ([ADR 039](../adr/039-menus-and-texts-over-the-picture.md), rows 91 to 94). They work in `kiran-play` and in Ebbpost. What is left is Windows, which waits for dhancha (L77).
+- **Next** for kiran is the [roadmap](roadmap.md), which goes on with 2.3.0. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.9.0, tawami 0.8.0, hada 0.8.0 and soorat 2.5.0 have their halves of 2.4.0 ready, all released on 2026-12-31, and so was katachi 0.9.0. The calls of ayatsuri and katachi don't change any more. What they ask of kiran is in the roadmap, with where it is written. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
 
@@ -166,6 +167,11 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 87 | What does a game do when somebody turns to another window (2.1.0)? | 2027-01-01: it pauses and is silent, and goes on when they come back; a game can switch that off. Keys that were held are let go. Escape gives the mouse back, and a click into the picture takes it again |
 | 88 | Where is a place on the picture, and what is under a pixel (K3 of salai's)? | 2027-01-01: public calls in kiran, with 2.1.0, out of salai's `src/picture.cyr` and `src/picking.cyr` |
 | 89 | Which small game does 2.1.0 have, and where is it kept? | 2027-01-01: [Ebbpost](../examples/ebbpost/README.md), a letter round at low tide, inside kiran in `docs/examples/ebbpost/`, so that each change to kiran has to keep it running |
+| 90 | Do the new dependencies of 2027-01-02 become a 2.1.1? | 2027-01-02: no, they come with 2.2.0 |
+| 91 | Who makes the menus (2.2.0)? | 2027-01-02: dhancha. The text over the picture is kiran's own |
+| 92 | How does a level say a menu and a text (2.2.0)? | 2027-01-02: each button is an entity below its menu: `menu = { title = "The tide waits", opens = "escape" }`, `button = { says = "Go on", does = "go on" }`; and `text = { says = "{letters} letters left", at = "top left", size = 30 }` |
+| 93 | What does a button do without a program (2.2.0)? | 2027-01-02: go on, again, quit, another menu, another level; a slider can set the volume. All else is told to the game |
+| 94 | What does Escape do in a level with a pause menu (2.2.0)? | 2027-01-02: it opens the menu, and the game waits. Levels without one stay as they are |
 
 ## Port progress
 
@@ -805,7 +811,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-174 suites with 8,161 checks, the answers to the oracle, 43 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+176 suites with 8,274 checks, the answers to the oracle, 44 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 
@@ -815,6 +821,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 - **raasta** 2.1.1 for navigation
 - **dhvani** 2.12.11 (its small bundle) and **abaco** 2.11.0 for sound; **shravan** 2.12.11 and **sankoch** 2.10.2 (its bundle for zlib) for sound files; **goonj** 2.4.1, **naad** 2.3.9, **garjan** 2.9.3 and **ghurni** 2.8.2 for weather, machines and rooms; **svara** 3.15.2, **varna** 2.7.0, **shabda** 3.6.1, **shabdakosh** 3.5.0 and **prani** 2.4.2 for voices
 - **soorat** 2.6.0 (its bundles with glTF, one with the part for graphics cards and one without), **mabda** 4.5.4 and **chitra** 1.6.0 for what is seen, and **ranga** 2.5.3 for filters
+- **dhancha** 0.17.2, **rekha** 1.3.1, **sadish** 0.12.5, **rupa** 0.2.3 and **kashi** 1.5.0 for menus and letters
 - **majra** 2.13.5 (its bundle with the relay) for several machines
 - **kavach** 3.14.11 (its bundle for modules) for scripts, with the program `wasmtime`
 - **hoosh** 3.0.7 (its client) for language models

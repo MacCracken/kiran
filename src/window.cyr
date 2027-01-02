@@ -22,10 +22,12 @@
 # another size since the last pump, and `closed` once somebody has closed it. `pauses` is 1 when the game stops for
 # another window, `waits` when it does so now, and `away` while the keyboard is elsewhere.
 #
+# `menu` is 1 while a menu is open (menus.cyr): the mouse is free then, and the game has it again afterwards.
+#
 # The mouse is at `x`, `y`. `keys` has a bit for each key that is down, and `buttons` for each button. `told` is what
 # the window was told last: 1 to hold the mouse, and 2 to fill the screen.
 struct KiranWindow {
-    holds; held; again; full; sized; closed; pauses; waits; away; x: f64; y: f64; keys: i64[4]; buttons; told;
+    holds; held; again; full; sized; closed; pauses; waits; away; x: f64; y: f64; keys: i64[4]; buttons; told; menu;
 }
 
 # The bits of the keys.
@@ -78,7 +80,7 @@ fn _kiran_window_key(s: *KiranWindow, w: *KiranWorld, key, down, err: *KiranErro
 # A button goes down or up.
 fn _kiran_window_button(s: *KiranWindow, w: *KiranWorld, button, down, err: *KiranError): Result {
     if (button < KIRAN_MOUSE_LEFT || button > KIRAN_MOUSE_FORWARD) { return Ok(0); }
-    if (down == 1 && s.holds == 1 && s.held == 0) { return _kiran_window_hold(s, w, 1, err); }
+    if (down == 1 && s.holds == 1 && s.held == 0 && s.menu == 0) { return _kiran_window_hold(s, w, 1, err); }
     var bit = 1 << button;
     if (((s.buttons & bit) != 0) == down) { return Ok(0); }
     s.buttons = s.buttons ^ bit;
@@ -106,7 +108,7 @@ fn _kiran_window_enter(s: *KiranWindow, w: *KiranWorld, err: *KiranError): Resul
     s.away = 0;
     if (s.waits == 1) { kiran_game_pause(w, 0); }
     s.waits = 0;
-    if (s.again == 0) { return Ok(0); }
+    if (s.again == 0 || s.menu == 1) { return Ok(0); }
     s.again = 0;
     return _kiran_window_hold(s, w, 1, err);
 }
@@ -145,6 +147,16 @@ fn kiran_window_take(s: *KiranWindow, w: *KiranWorld, ev, err: *KiranError): Res
     return Ok(0);
 }
 
+# A menu that has opened or closed since the last time.
+fn _kiran_window_menu(s: *KiranWindow, w: *KiranWorld, err: *KiranError): Result {
+    var open = kiran_menu_open_now(w) != KIRAN_ENTITY_NONE;
+    if (open == s.menu) { return Ok(0); }
+    s.menu = open;
+    if (open == 1) { return _kiran_window_hold(s, w, 0, err); }
+    s.again = s.holds & s.away;
+    return _kiran_window_hold(s, w, s.holds & (s.away ^ 1), err);
+}
+
 # Tells the window what it is to do, when that has changed. A desktop that can't hold the mouse leaves it to the user,
 # and the game gets where the pointer is.
 fn _kiran_window_tell(s: *KiranWindow, w: *KiranWorld, win, err: *KiranError): Result {
@@ -165,6 +177,7 @@ fn _kiran_window_tell(s: *KiranWindow, w: *KiranWorld, win, err: *KiranError): R
 fn kiran_window_pump(s: *KiranWindow, w: *KiranWorld, win, err: *KiranError): Result {
     var ev[72];
     s.sized = 0;
+    _kiran_window_menu(s, w, err)?;
     var more = cyl_next(win, &ev);
     while (more == 1) {
         if (cyl_event_kind(&ev) == CYL_EV_RESIZE) { cyl_resize(win); }

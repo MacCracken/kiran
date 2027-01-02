@@ -537,6 +537,7 @@ record both columns, and the roadmap gets the list of what to make faster after 
 | L74 | shravan | **Decoders side by side.** They share what they work with, so only one thread may be in one at a time, and a film waits while a long sound is decoded | a lock around its calls (`src/sound_files.cyr`, `_kiran_decoders_take`) | filed 2027-01-01 |
 | L75 | shravan | **No memory at a decoder's first use** ends the program: its tables are taken without a look | nothing; the fuzzer `audio/late` uses each decoder once before | filed by others 2027-01-01 (`two-answers-when-memory-runs-out`) |
 | L76 | vani | **Which output can be heard.** Its mixer reads volumes and mutes, but not whether something is in a jack, nor what a screen says of its loudspeakers (`ELD`) | kiran asks the card's controls by itself, by vani's private names (`src/sound_card.cyr`) |
+| L77 | dhancha | **The widgets without the desktop's connection.** Its bundle needs setu, which doesn't compile for Windows, and a game has a window of its own | menus are for Linux and AGNOS only | filed 2027-01-02: without four of its modules it compiles and runs on all three targets, to the same pixels |
 
 Each row that is not filed is checked against the target's issues and CHANGELOG first. Since 2026-12-30 repairs in dependencies are filed in their repositories at once, in `docs/development/issues/`; what concerns the stdlib or the language is only noted here until the pins move (the maintainer).
 

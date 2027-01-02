@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **scene** — menus and texts over the picture ([ADR 039](docs/adr/039-menus-and-texts-over-the-picture.md), [guide](docs/guides/levels.md#texts-and-menus-kiran-menus)): the words `text`, `menu`, `button`, `slider` and `tick`. A button goes on, begins the level again, quits, opens another menu or goes to another level without any program behind it. New bundle: `kiran-menus`, on dhancha, rekha and sadish, for Linux and AGNOS
+- **world** — values by their names, `kiran_value_set`, `kiran_value_say` and `kiran_value`: a text says them in `{}`, and sliders and ticks set them. `volume` is how loud everything is
+- **program** — `kiran-play` shows the menus of a level, and goes from one level to the next when they ask for it
+- **examples** — Ebbpost says at the top of the picture what there is to do and how long the tide is out, and Escape opens its menu
+- **render** — `kiran_shelf_put` and `kiran_shelf_take`: pictures of a program's own beside those from files
+
 ### Changed
+- **input** — Escape opens the menu of a level that has one for it. In all others it gives the mouse back, as before
+- **scene** — in TOML the note of an entity can be called `note`. `text` in quotes is still one
+- **scripts** — a program for the graphics card is compiled without its comments (`scripts/lean.py`), which were 9.6 of the 22.9 MB of `kiran-play`. It is the same to the byte
 - **physics** — impetus 2.1.2: **in three dimensions what is flat lies flat.** A crate comes to rest, also after a nudge; a tower of ten stands; a crate holds against a push as its friction says, where it held a third of that; and lifts carry who sleeps on them, in 2D as well. So a 3D level in which something touches goes another way than in 2.1.0, by little for most. No level and no game has to be changed, but a run that somebody has written down has to be written down anew, as the third round of Ebbpost was. It takes more time while crates settle: a step with 100 of them in towers of five takes 2.6 ms in the first second, where it was 1.3, and 1.4 ms in the fourth, where it was 1.3; one by one 1.9 and 1.4 ms, where it was 1.1 and 1.0 (the lowest of six runs each, in turns, on a Ryzen 7 5800H at a load of 5). Balls take what they took
 - **wear** — how hard two have met is asked of impetus (`contact`), also of two that part again within a step, where kiran took the direction from their speeds
 - **deps** — nine libraries are new, all on the same cyrius: hisab 3.7.2, dhvani 2.12.11, garjan 2.9.3, shravan 2.12.11, soorat 2.6.0, chitra 1.6.0, ranga 2.5.3, bhava 3.2.3 and badal 2.3.0. kiran's sounds and numbers are what they were, and its pictures pass the same checks. A game that calls them itself reads their changelogs: garjan's `rng_seed` is `rng_reseed` now, so that a game can have tyche beside it, as joshua does; and some results of bhava, ranga and dhvani move in their last digits

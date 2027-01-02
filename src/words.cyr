@@ -59,13 +59,20 @@ enum KiranScenePart {
     KIRAN_SCENE_CLIMATE = 28;
     # Whom it goes along behind: its `follow`, for a camera.
     KIRAN_SCENE_FOLLOW = 29;
+    # Who is moved by the keys: its `player`.
     KIRAN_SCENE_PLAYER = 30;
+    # A `text` over the picture, a `menu`, and what hangs on one: a `button`, a `slider` and a `tick`.
+    KIRAN_SCENE_TEXT = 31;
+    KIRAN_SCENE_MENU = 32;
+    KIRAN_SCENE_BUTTON = 33;
+    KIRAN_SCENE_SLIDER = 34;
+    KIRAN_SCENE_TICK = 35;
 }
 
-const _KIRAN_SCENE_PARTS = 31;
+const _KIRAN_SCENE_PARTS = 36;
 
 # How many of them are words, and which is the first.
-const _KIRAN_SCENE_WORDS = 29;
+const _KIRAN_SCENE_WORDS = 34;
 const _KIRAN_SCENE_WORD = 2;
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -116,6 +123,11 @@ fn _kiran_word_name(part): cstring {
         KIRAN_SCENE_CLIMATE => { return "climate"; }
         KIRAN_SCENE_FOLLOW => { return "follow"; }
         KIRAN_SCENE_PLAYER => { return "player"; }
+        KIRAN_SCENE_TEXT => { return "text"; }
+        KIRAN_SCENE_MENU => { return "menu"; }
+        KIRAN_SCENE_BUTTON => { return "button"; }
+        KIRAN_SCENE_SLIDER => { return "slider"; }
+        KIRAN_SCENE_TICK => { return "tick"; }
         _ => { }
     }
     return "machine";
@@ -172,6 +184,11 @@ fn _kiran_word_keys(part): cstring {
             return "of! distance=1> height=1 offset=3 lag=1+ height_lag=1+ turn_lag=1+ farthest=1> walls=1?";
         }
         KIRAN_SCENE_PLAYER => { return "speed=1+ run=1+ jump=1+ turn=1"; }
+        KIRAN_SCENE_TEXT => { return "says! at size=1> color=3+ offset=2"; }
+        KIRAN_SCENE_MENU => { return "title at width=1> opens open=1?"; }
+        KIRAN_SCENE_BUTTON => { return "says! does"; }
+        KIRAN_SCENE_SLIDER => { return "says sets! from=1 to=1"; }
+        KIRAN_SCENE_TICK => { return "says! sets!"; }
         _ => { }
     }
     return "kind! of rpm=1!+ load=1+ volume=1+ max_distance=1+";
@@ -321,6 +338,10 @@ const _KIRAN_DECAYS_OF = "H-3, "
     + "Ra-226, Rn-222, Po-218, Pb-214, Bi-214, Po-214, Pb-210, Bi-210, Po-210, Ac-225, Np-237, Pu-238, "
     + "Pu-239, Pu-240, Pu-241, Pu-242, Am-241, Cm-244, Cf-252, Tc-99m, Hf-178m2, Ta-180m, Am-242m";
 
+# Where a text or a menu is on the picture, line by line, and by which key a menu opens.
+const _KIRAN_TEXT_AT = "top left, top, top right, left, middle, right, bottom left, bottom, bottom right";
+const _KIRAN_MENU_OPENS = "escape, tab";
+
 # What a climate is like, in the order of KiranWeatherCondition.
 const _KIRAN_CLIMATE_OF = "clear, partly cloudy, overcast, rain, snow, thunderstorm, fog";
 
@@ -365,6 +386,18 @@ fn _kiran_word_list(part, i, kind): cstring {
         KIRAN_SCENE_DECAYS => { return _kiran_word_any(); }
         KIRAN_SCENE_CLIMATE => { return _KIRAN_CLIMATE_OF; }
         KIRAN_SCENE_FOLLOW => { return _kiran_word_any(); }
+        KIRAN_SCENE_TEXT => {
+            if (i == 0) { return _kiran_word_any(); }
+            return _KIRAN_TEXT_AT;
+        }
+        KIRAN_SCENE_MENU => {
+            if (i == 0) { return _kiran_word_any(); }
+            if (i == 1) { return _KIRAN_TEXT_AT; }
+            return _KIRAN_MENU_OPENS;
+        }
+        KIRAN_SCENE_BUTTON => { return _kiran_word_any(); }
+        KIRAN_SCENE_SLIDER => { return _kiran_word_any(); }
+        KIRAN_SCENE_TICK => { return _kiran_word_any(); }
         _ => { }
     }
     return "";
@@ -500,6 +533,11 @@ fn _kiran_word_same(a: *KiranWordDef, b: *KiranWordDef): i64 {
 fn _kiran_word_read(c: *KiranTable, part, out: *i64): i64 {
     if (part == KIRAN_SCENE_FILTERS) { return _kiran_filters_read(c, out); }
     if (part == KIRAN_SCENE_SHARED) { return _kiran_shared_read(c, out); }
+    if (part == KIRAN_SCENE_TEXT) {
+        # In quotes it is a note, as it was before there were texts over the picture.
+        var v = bayan_json_v_obj_get_by_cstr(c.table, "text");
+        if (v != 0) { if (bayan_json_v_is_str(v) == true) { return 0; } }
+    }
     var name: cstring = _kiran_word_name(part);
     var got = _kiran_table_into(c, name, name);
     if (got <= 0) { return got; }
@@ -820,7 +858,64 @@ fn _kiran_filters_check(c: *KiranSceneCheck, m: *KiranWordDef): i64 {
     return 0;
 }
 
+# ── what a button does ────────────────────
+
+# Append-only.
+enum KiranDoes {
+    # It is only told.
+    KIRAN_DOES_TELL = 0;
+    # It closes all menus, and the game goes on.
+    KIRAN_DOES_GO_ON = 1;
+    # It lets the level begin anew.
+    KIRAN_DOES_AGAIN = 2;
+    # It ends the game.
+    KIRAN_DOES_QUIT = 3;
+    # It opens the menu of this name on top of this one.
+    KIRAN_DOES_MENU = 4;
+    # It goes to the level in this file.
+    KIRAN_DOES_LEVEL = 5;
+}
+
+# What the text of a button's `does` means, and behind "menu " and "level " which one: a KiranDoes, where that name
+# begins, and how long it is. -1 for what is none of these.
+#must_use
+fn _kiran_button_does(text: Str): (i64, i64, i64) {
+    if (text == 0) { return (KIRAN_DOES_TELL, 0, 0); }
+    if (str_eq_cstr(text, "go on") == 1) { return (KIRAN_DOES_GO_ON, 0, 0); }
+    if (str_eq_cstr(text, "again") == 1) { return (KIRAN_DOES_AGAIN, 0, 0); }
+    if (str_eq_cstr(text, "quit") == 1) { return (KIRAN_DOES_QUIT, 0, 0); }
+    var p = str_data(text);
+    var n = str_len(text);
+    if (n > 5 && memeq(p, "menu ", 5) == 1) { return (KIRAN_DOES_MENU, p + 5, n - 5); }
+    if (n > 6 && memeq(p, "level ", 6) == 1) { return (KIRAN_DOES_LEVEL, p + 6, n - 6); }
+    return (-1, 0, 0);
+}
+
 # ── mistakes ────────────────────
+
+# What is wrong with what a button does, and with somebody who belongs on a menu and hangs on none.
+fn _kiran_check_menu(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
+    if (part == KIRAN_SCENE_BUTTON) {
+        var what, p, n = _kiran_button_does(_kiran_word_text(m, 1));
+        if (what < 0) {
+            _kiran_check_word(c, "button.does", _kiran_word_text(m, 1),
+              "go on, again, quit, menu and its name, level and its file");
+        }
+    }
+    if (part == KIRAN_SCENE_SLIDER) {
+        if (_kiran_word_number(m, 2, 0, 0.0) == _kiran_word_number(m, 3, 1, 100.0)) {
+            _kiran_check_text(c, "slider.from and slider.to are the same, so it can't be moved", 0);
+        }
+    }
+    if (c.prefab == 1) { return 0; }
+    var up: *KiranEntityDef = c.d.up;
+    if (up != 0) { if (up.words[KIRAN_SCENE_MENU - _KIRAN_SCENE_WORD] != 0 || up.prefab != 0) { return 0; } }
+    var w: KiranWriter;
+    _kiran_check_begin(c, &w, "a ");
+    _kiran_put(&w, _kiran_word_name(part));
+    _kiran_put(&w, " has to be a child of an entity with a menu");
+    return _kiran_check_end(c, &w);
+}
 
 # What is wrong with a `follow` in itself: both ways to say where from, or a limit that is nearer than that.
 fn _kiran_check_follow(c: *KiranSceneCheck, m: *KiranWordDef): i64 {
@@ -929,6 +1024,9 @@ fn _kiran_word_check(c: *KiranSceneCheck, part, m: *KiranWordDef): i64 {
             }
         }
         KIRAN_SCENE_FOLLOW => { _kiran_check_follow(c, m); }
+        KIRAN_SCENE_BUTTON => { _kiran_check_menu(c, part, m); }
+        KIRAN_SCENE_SLIDER => { _kiran_check_menu(c, part, m); }
+        KIRAN_SCENE_TICK => { _kiran_check_menu(c, part, m); }
         KIRAN_SCENE_PLAYER => {
             if ((m.has & 4) != 0 && c.d.physics == 0) {
                 _kiran_check_text(c, "player.jump needs physics, with a collider that the figure stands on", 0);

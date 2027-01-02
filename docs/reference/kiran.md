@@ -259,7 +259,14 @@ enum KiranScenePart {
     KIRAN_SCENE_CLIMATE = 28;
     # Whom it goes along behind: its `follow`, for a camera.
     KIRAN_SCENE_FOLLOW = 29;
+    # Who is moved by the keys: its `player`.
     KIRAN_SCENE_PLAYER = 30;
+    # A `text` over the picture, a `menu`, and what hangs on one: a `button`, a `slider` and a `tick`.
+    KIRAN_SCENE_TEXT = 31;
+    KIRAN_SCENE_MENU = 32;
+    KIRAN_SCENE_BUTTON = 33;
+    KIRAN_SCENE_SLIDER = 34;
+    KIRAN_SCENE_TICK = 35;
 }
 
 # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
@@ -304,6 +311,22 @@ fn kiran_celsius(kelvin: f64): f32
 
 # A filter: its number, how much, and how many pixels it reaches.
 struct KiranFilterSaid { kind: u32; amount: f32; radius: u32; }
+
+# Append-only.
+enum KiranDoes {
+    # It is only told.
+    KIRAN_DOES_TELL = 0;
+    # It closes all menus, and the game goes on.
+    KIRAN_DOES_GO_ON = 1;
+    # It lets the level begin anew.
+    KIRAN_DOES_AGAIN = 2;
+    # It ends the game.
+    KIRAN_DOES_QUIT = 3;
+    # It opens the menu of this name on top of this one.
+    KIRAN_DOES_MENU = 4;
+    # It goes to the level in this file.
+    KIRAN_DOES_LEVEL = 5;
+}
 ```
 
 ## keys
@@ -2928,6 +2951,152 @@ fn kiran_players_step(w: *KiranWorld, dt: f64): i64
 
 # Lets the `player` of levels count from now on. kiran_game_start does it.
 fn kiran_players_start(w: *KiranWorld, err: *KiranError): Result
+```
+
+## values
+
+Numbers and texts of a game by their names: what it says in a text over the picture, and what the sliders
+and ticks of its menus set.
+
+```cyrius
+kiran_value_set(world, "letters", 2.0, &err)?;         # "{letters} letters left" says 2 letters left
+kiran_value_say(world, "time", str_from("0:47"), &err)?;
+var loud: f64 = kiran_value(world, "volume");          # what a slider with sets = "volume" stands at
+```
+
+They are a resource of the world, and are there from the first one on.
+
+```cyrius
+# One of them: its name, and a number, or a text when that isn't 0. Both texts are its own.
+struct KiranValue { name: Str; text: Str; number: f64; }
+
+# All of them: a vec of KiranValues. `changed` is one more each time that one is another than before.
+struct KiranValues { list; changed; }
+
+# Lets a value be this number. `Ok` with 1, or with 0 when it was that before. `Err` without memory.
+fn kiran_value_set(w: *KiranWorld, name: cstring, x: f64, err: *KiranError): Result
+
+# Lets a value be this text, which is copied. `Ok` and `Err` as above.
+fn kiran_value_say(w: *KiranWorld, name: cstring, text: Str, err: *KiranError): Result
+
+# Whether there is one of this name.
+fn kiran_value_is_there(w: *KiranWorld, name: cstring): i64
+
+# The number of this name, or 0 when there is none, or a text.
+fn kiran_value(w: *KiranWorld, name: cstring): f64
+
+# Gives another world all values of this one, such as the next level what was set in a menu. `Ok`, or `Err` without
+# memory, and then it has those before.
+fn kiran_values_carry(from: *KiranWorld, to: *KiranWorld, err: *KiranError): Result
+
+# What a text says now, in the memory of `al`: `{name}` is the value of that name, and stays as it is when there is
+# none. Returns 0 without memory. `al` is best an arena, as what it takes to put the text together stays in there.
+fn kiran_text_now(w: *KiranWorld, says: Str, al): Str
+```
+
+## menus
+
+Texts over the picture and menus, as a level says them, and what a menu does. Nothing of it is drawn
+here: kiran-menus does that, and hands over what the mouse and the keys have chosen.
+
+```cyrius
+text = { says = "{letters} letters left", at = "top left", size = 30 }
+```
+
+```cyrius
+menu = { title = "The tide waits", at = "middle", width = 460, opens = "escape" }
+```
+
+and below the menu, each an entity of its own, in their order:
+
+```cyrius
+button = { says = "Go on", does = "go on" }
+slider = { says = "Sound", sets = "volume", from = 0, to = 100 }
+tick = { says = "Turn the mouse the other way", sets = "other way" }
+```
+
+While a menu is open the game waits. Who is pressed is told by a KiranPressed, and what a slider or a tick stands at
+is a value (values.cyr). Sizes are for a picture of 720 lines, and grow with it.
+
+```cyrius
+# A text over the picture: what it says, with values in `{}`, where `at`, a KiranTextAt, how high its letters are, red,
+# green and blue from 0 to 1, and how far it is from there to the right and down. On a menu only `says` counts.
+struct KiranCaption { says: Str; at; size: f32; color: f32[3]; offset: f32[2]; }
+
+# Where on the picture. Append-only.
+enum KiranTextAt {
+    KIRAN_AT_TOP_LEFT = 0; KIRAN_AT_TOP = 1; KIRAN_AT_TOP_RIGHT = 2;
+    KIRAN_AT_LEFT = 3; KIRAN_AT_MIDDLE = 4; KIRAN_AT_RIGHT = 5;
+    KIRAN_AT_BOTTOM_LEFT = 6; KIRAN_AT_BOTTOM = 7; KIRAN_AT_BOTTOM_RIGHT = 8;
+}
+
+# A menu: its title, or 0, where it is and how wide, the key that opens it, a KIRAN_KEY_*, or 0, and whether it is
+# `open` when the level begins. `begun` is its own: 1 once that was looked at.
+struct KiranMenu { title: Str; at; width: f32; opens; open; begun; }
+
+# What is on a menu. `does` is what happens when a button is pressed, or 0 when that is only told. `sets` is the value
+# that a slider moves between `from` and `to`, or that a tick makes 1 or 0.
+struct KiranButton { says: Str; does: Str; }
+
+struct KiranSlider { says: Str; sets: Str; from: f32; to: f32; }
+
+struct KiranTick { says: Str; sets: Str; }
+
+# Somebody has pressed a button, moved a slider or set a tick: `entity` is that, and `menu` what it is on. An event.
+struct KiranPressed { entity; menu; }
+
+# How many menus can be open one behind the other.
+const KIRAN_MENUS_DEEP = 8;
+
+# What is open: `deep` menus, of which the last is seen. `waited` is 1 when the game was paused before, and goes on
+# being so. `asks` is 1 when this level is to begin anew and 2 when it is to be another one, whose file is `level`.
+# `changed` is one more with everything that opens or closes, and `fresh` 1 when that was in this frame, so that the key
+# that has opened a menu doesn't close it as well. A resource.
+struct KiranMenus { open: i64[KIRAN_MENUS_DEEP]; deep; waited; asks; level: Str; changed; fresh; }
+
+# Gives the texts of a text back.
+fn kiran_caption_drop(c: *KiranCaption): i64
+
+# Gives the texts of a menu back.
+fn kiran_menu_drop(m: *KiranMenu): i64
+
+# Gives the texts of a button back.
+fn kiran_button_drop(b: *KiranButton): i64
+
+# Gives the texts of a slider back.
+fn kiran_slider_drop(s: *KiranSlider): i64
+
+# Gives the texts of a tick back.
+fn kiran_tick_drop(t: *KiranTick): i64
+
+# The menu that is open and seen, or KIRAN_ENTITY_NONE.
+fn kiran_menu_open_now(w: *KiranWorld): i64
+
+# Opens a menu, on top of the one that is open. The game waits from now on. `Ok` with 1, or with 0 for an entity that
+# has no KiranMenu, for one that is open already, and when KIRAN_MENUS_DEEP are. `Err` without memory.
+fn kiran_menu_open(w: *KiranWorld, entity, err: *KiranError): Result
+
+# Closes the menu that is seen, for 0, so that the one behind it is seen again; or all of them, for 1. Once none is open
+# any more the game goes on, unless it was paused before. Returns how many are still open.
+fn kiran_menu_close(w: *KiranWorld, all): i64
+
+# The menu that is called so, by its id or its name in the level, or KIRAN_ENTITY_NONE.
+fn kiran_menu_find(w: *KiranWorld, called: Str): i64
+
+# Whether a menu has asked for a level: 1 for this one anew, 2 for another one, whose file is kiran_level_asked_file,
+# and else 0. Who plays the levels looks after each frame, and begins it with a world of its own.
+fn kiran_level_asked(w: *KiranWorld): i64
+
+# The file of that other level, or 0.
+fn kiran_level_asked_file(w: *KiranWorld): Str
+
+# Presses a button, as the mouse does: it is told, and does what it does. So a script or a test can press one as well.
+# `Ok` with 1, or with 0 for who is no button. `Err` without memory, or when there is no such menu.
+fn kiran_menu_press(w: *KiranWorld, entity, err: *KiranError): Result
+
+# Moves a slider to x, or sets a tick to 1 or 0, as the mouse does. `Ok` with 1, or with 0 when it stood there already,
+# and for who is neither. `Err` without memory.
+fn kiran_menu_set(w: *KiranWorld, entity, x: f64, err: *KiranError): Result
 ```
 
 ## grading

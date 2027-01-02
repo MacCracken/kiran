@@ -199,6 +199,7 @@ While a query goes through the world nobody should come or go. `KiranCommands` w
 | planets, weather, chance | `kiran_orbits_start`, `kiran_weather_start`, `kiran_chance_start` | [sky and weather](sky-and-weather.md) |
 | saving | `kiran_scene_save_from`, `kiran_scene_save` | [levels](levels.md#from-code) |
 | files that change while the game runs | `KiranSceneReloader`, `KiranAssets` | [reload, assets](../reference/kiran.md#reload) |
+| texts over the picture, and menus | `kiran_menus_start`, `kiran_value_set`, `KiranPressed`, `kiran_level_asked` | [levels](levels.md#texts-and-menus-kiran-menus), [ADR 039](../adr/039-menus-and-texts-over-the-picture.md) |
 | how long frames take | `KiranProfiler` | [profiler](../reference/kiran.md#profiler) |
 
 `kiran-play` plays a level in a window ([graphics](graphics.md)), and [Ebbpost](../examples/ebbpost/README.md) is a small game with rules, sound and a window of its own. [`game_loop.cyr`](../examples/game_loop.cyr) is the smallest game with a loop, and [graphics](graphics.md) says how a program draws.
@@ -222,11 +223,12 @@ Tried on 2027-01-02: bodies, people who go somewhere, all of sound, what is seen
 
 ## What has to come along with a game
 
-kiran is under the GPL, version 3 only, and so is a game that is built with it. Two libraries hold work of others, whose texts have to lie beside the program or in its documentation:
+kiran is under the GPL, version 3 only, and so is a game that is built with it. Three libraries hold work of others, whose texts have to lie beside the program or in its documentation:
 
 | A game with | brings along | from |
 |---|---|---|
 | sound files or the sound of films (shravan) | [`LICENSE-THIRD-PARTY`](https://github.com/MacCracken/shravan/blob/2.12.11/LICENSE-THIRD-PARTY) and [`COPYING`](https://github.com/MacCracken/shravan/blob/2.12.11/COPYING), for what is ported from libopus, FFmpeg and others | its release, as files |
 | voices (shabdakosh) | [`LICENSE-CMUDICT`](https://github.com/MacCracken/shabdakosh/blob/3.5.0/LICENSE-CMUDICT), for the dictionary of how words are spoken | its repository |
+| the letters of `rekha_face_data.cyr` | [`LICENSE-LiberationFonts`](https://github.com/MacCracken/rekha/blob/1.3.1/fonts/LICENSE-LiberationFonts), for Liberation Sans | its repository |
 
-In the source both stand at the top of what they belong to, in `lib/shravan.cyr` and `lib/shabdakosh.cyr`.
+In the source the first two stand at the top of what they belong to, in `lib/shravan.cyr` and `lib/shabdakosh.cyr`.

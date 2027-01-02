@@ -1,0 +1,155 @@
+# menus.fcyr — menus and texts of any words, with any keys and clicks, on pictures of any size: nothing of it may crash,
+# no more menus are open than can be, a menu is where its picture is, and no memory is left behind, also when there was
+# too little of it at times.
+
+const ROUNDS = 250;
+
+var world = 0;
+var err = 0;
+var font = 0;
+var told = 0;
+var wrong = 0;                                             # what must not be, and was
+var opened = 0;                                            # frames with a menu
+var starved = 0;                                           # frames with too little memory
+
+var state = 88172645463325252;
+# A number from 0 to below n (Marsaglia's xorshift).
+fn pick(n): i64 {
+    state = state ^ (state << 13);
+    state = state ^ (state >> 7);
+    state = state ^ (state << 17);
+    return (state >> 1) % n;
+}
+# A piece of a level, at the end of `t`.
+fn put(t: *KiranText, s: cstring): i64 { return _kiran_text_cstr(t, s); }
+# A text in quotes out of such bytes.
+fn said(t: *KiranText): i64 {
+    var words: i64[8];
+    words[0] = "Go on"; words[1] = "{a}"; words[2] = "{a}{b} {"; words[3] = "";
+    words[4] = "größer €"; words[5] = "a\\nb"; words[6] = "{"; words[7] = "WAVAW {volume} %%";
+    put(t, "\"");
+    put(t, words[pick(8)]);
+    return put(t, "\"");
+}
+
+# One level, and what somebody does with it.
+fn one(): i64 {
+    var bytes: u8[8192];
+    var t: KiranText;
+    _kiran_text_begin(&t, &bytes, 8192);
+    put(&t, "name = \"F\"\n");
+    var menus = 1 + pick(3);
+    for (var m = 0; m < menus; m += 1) {
+        put(&t, "[[entities]]\nname = \"M\"\nmenu = { title = ");
+        said(&t);
+        if (pick(2) == 1) { put(&t, ", opens = \"escape\", width = 9000 }
+"); }
+        else { put(&t, ", opens = \"tab\", width = 1, open = true }
+"); }
+        var rows = pick(60);
+        for (var k = 0; k < rows && k < 12; k += 1) {
+            put(&t, "[[entities.children]]\nname = \"R\"\n");
+            var kind = pick(4);
+            if (kind == 0) { put(&t, "button = { does = "); }
+            if (kind == 1) { put(&t, "slider = { sets = \"volume\", to = 3, says = "); }
+            if (kind == 2) { put(&t, "tick = { sets = \"a\", says = "); }
+            if (kind == 3) { put(&t, "text = { says = "); }
+            if (kind == 0) {
+                var does: i64[6];
+                does[0] = "\"go on\""; does[1] = "\"again\""; does[2] = "\"menu M\""; does[3] = "\"menu N\"";
+                does[4] = "\"level x\""; does[5] = "\"\"";
+                put(&t, does[pick(6)]);
+                put(&t, ", says = ");
+            }
+            said(&t);
+            put(&t, " }\n");
+        }
+        put(&t, "[[entities]]\nname = \"T\"\ntext = { at = \"bottom\", size = 30, says = ");
+        said(&t);
+        put(&t, " }\n");
+    }
+    var t2, w = kiran_world_new(err);
+    if (t2 == Err) { return 0; }
+    world = w;
+    var v = 0;
+    t2, v = kiran_game_start(w, err);
+    t2, v = kiran_stage_start(w, err);
+    t2, v = kiran_menus_start(w, font, rekha_face_default_len(), err);
+    var s = 0;
+    t2, s = kiran_scene_load(&bytes, t.len, KIRAN_SCENE_TOML, err);
+    if (t2 == Ok) {
+        t2, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+        kiran_scene_free(s);
+    } else { wrong = wrong + 1; }
+    var keys: i64[8];
+    keys[0] = KIRAN_KEY_ESCAPE; keys[1] = KIRAN_KEY_TAB; keys[2] = KIRAN_KEY_UP; keys[3] = KIRAN_KEY_DOWN;
+    keys[4] = KIRAN_KEY_LEFT; keys[5] = KIRAN_KEY_RIGHT; keys[6] = KIRAN_KEY_ENTER; keys[7] = KIRAN_KEY_SPACE;
+    var r: *KiranNullRenderer = _kiran_as<KiranNullRenderer>(told);
+    var width = 1280;
+    var height = 720;
+    for (var i = 0; i < 60; i += 1) {
+        match pick(6) {
+            0 => { t2, v = kiran_game_input(w, KiranKeyPressed(keys[pick(8)]), err); }
+            1 => { t2, v = kiran_game_input(w, KiranKeyReleased(keys[pick(8)]), err); }
+            2 => { t2, v = kiran_game_input(w, KiranMousePressed(KIRAN_MOUSE_LEFT), err); }
+            3 => { t2, v = kiran_game_input(w, KiranMouseReleased(KIRAN_MOUSE_LEFT), err); }
+            4 => { if (pick(8) == 0) { kiran_value_set(w, "b", f64_from(pick(100000)) / 77.0, err); } }
+            _ => { t2, v = kiran_game_input(w, kiran_mouse_moved(f64_from(pick(1400)), f64_from(pick(800))), err); }
+        }
+        if (pick(20) == 0) {
+            width = 1 + pick(1500);
+            height = 1 + pick(900);
+        }
+        t2, v = kiran_game_frame(w, 1.0 / 60.0, err);
+        var short = pick(10) == 0;
+        if (short == 1) {
+            starved = starved + 1;
+            fl_fail_after(pick(30));
+        }
+        t2, v = kiran_stage_draw(w, r, width, height, err);
+        fl_fail_after(-1);
+        if (t2 == Err && (short == 0 || v != KIRAN_ERR_OUT_OF_MEMORY)) { wrong = wrong + 1; }
+        var m: *KiranMenus = kiran_resource<KiranMenus>(w);
+        if (m.deep < 0 || m.deep > KIRAN_MENUS_DEEP) { wrong = wrong + 1; }
+        var s2: *KiranMenuShow = kiran_resource<KiranMenuShow>(w);
+        if (m.deep > 0 && short == 0) {
+            opened = opened + 1;
+            if (s2.x < 0 || s2.y < 0 || s2.x + s2.wide > width || s2.y + s2.high > height) { wrong = wrong + 1; }
+        }
+    }
+    kiran_world_free(w);
+    return 0;
+}
+
+# All rounds.
+fn main(): i64 {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    font = alloc(rekha_face_default_len());
+    rekha_face_default_copy(font, rekha_face_default_len());
+    told = alloc(sizeof(KiranNullRenderer));
+    kiran_null_renderer_init(_kiran_as<KiranNullRenderer>(told));
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    var r: *KiranNullRenderer = _kiran_as<KiranNullRenderer>(told);
+    r.renderer_start(&how, err);
+    var live = 0;
+    for (var i = 0; i < ROUNDS; i += 1) {
+        one();
+        # The letters stay from one world to the next.
+        _kiran_letters_forget(_kiran_letters(_KIRAN_LETTERS[0]));
+        if (i == 20) { live = fl_live_count(); }
+        if (i > 20 && fl_live_count() != live) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "nothing that must not be");
+    assert(opened > ROUNDS && starved > ROUNDS, "some of everything");
+    fmt_int(opened);
+    print(" frames with a menu, ", 21);
+    fmt_int(starved);
+    println(" without memory");
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

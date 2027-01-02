@@ -59,5 +59,6 @@ Decisions about kiran — what we chose, the context, and the consequences we ac
 | [036](036-what-is-under-a-pixel.md) | What is under a pixel, and where a place is on the picture | Accepted |
 | [037](037-whom-keys-and-mouse-move.md) | Whom keys and mouse move: the word `player` | Accepted |
 | [038](038-a-level-that-is-played-in-a-window.md) | A level that is played in a window: `kiran-window` and `kiran-play` | Accepted |
+| [039](039-menus-and-texts-over-the-picture.md) | Menus, and texts over the picture: the words, and who draws them | Accepted |
 
 001 to 004 were written for the Rust crate. The plan of record is the [port plan](../development/kiran-port-plan.md).

@@ -1520,6 +1520,39 @@ fn _kiran_shelf_let_go(s: *KiranShelf, c: *KiranShelfChanged): i64 {
     c.round = s.round;
     return bytes;
 }
+# Puts a picture of the program's own on the shelf, or another one into the place of it, for its number: `pixels`, in
+# the memory of `fl_alloc`, which are the shelf's from then on. 0 for a new one. It stays until kiran_shelf_take.
+# Returns its number, or 0 without memory, and then they stay the caller's.
+#must_use
+fn kiran_shelf_put(s: *KiranShelf, id, pixels, width, height): i64 {
+    if (id == 0) { id = _kiran_shelf_add_picture(s, 0, 0, _kiran_as<Str>(0), 0); }
+    if (id < 1 || id > vec_len(s.pictures)) { return 0; }
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
+    s.picture_bytes = s.picture_bytes - 4 * p.width * p.height;
+    _kiran_shelf_empty(p);
+    p.own = pixels;
+    p.pixels = pixels;
+    p.width = width;
+    p.height = height;
+    p.through = 1;
+    p.kept = 1;
+    p.seen = s.round;
+    s.picture_bytes = s.picture_bytes + 4 * width * height;
+    return id;
+}
+# Takes such a picture away again. Its number goes to another one.
+fn kiran_shelf_take(s: *KiranShelf, id): i64 {
+    if (id < 1 || id > vec_len(s.pictures)) { return 0; }
+    var p: *KiranShelfPicture = _kiran_shelf_picture(vec_get(s.pictures, id - 1));
+    if (p.own == 0 || p.gone == 1) { return 0; }
+    s.picture_bytes = s.picture_bytes - 4 * p.width * p.height;
+    _kiran_shelf_empty(p);
+    p.gone = 1;
+    s.picture_gaps = s.picture_gaps + 1;
+    s.gone = s.gone + 1;
+    return 1;
+}
+
 # Puts a picture on the shelf that filters have made: `pixels`, in the memory of `fl_alloc`, which are the shelf's
 # from then on. Returns its number, or 0 without memory, and then they stay the caller's.
 #must_use
@@ -1847,7 +1880,13 @@ fn kiran_shelf_simple(s: *KiranShelf, shape, err: *KiranError): Result {
 #
 # `figures` are those who can be bent, by their entities, `frame` counts what was drawn, and `al` is an arena for what a
 # frame needs until it is over. It stays, as each new one would leave 96 bytes behind for good.
-struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; al; }
+#
+# `over` is a function of the bundle for menus, or 0: it is called last in each frame, and tells the renderer what is
+# over the picture: `over(world, renderer, width, height, err)`, with a *KiranAnyRenderer. Returns 0 or the error.
+struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; al; over; }
+
+# A renderer, for a function that is called by its address.
+struct KiranAnyRenderer { it: dyn KiranRenderer; }
 
 # Somebody who can be bent: of which model, how, and the numbers that their pieces have on the shelf, 0 for one that
 # no bone bends. `seen` is the frame in which they were there last.
@@ -2592,6 +2631,11 @@ fn kiran_stage_begin(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *
     if (s.gizmos && lines != 0) {
         var all = KiranDrawn { lines };
         r.renderer_submit(KiranDrawGizmos(all), err)?;
+    }
+    if (s.over != 0) {
+        var any = KiranAnyRenderer { r };
+        var bad = callptr(s.over, w, &any, width, height, err);
+        if (bad != 0) { return Err(bad); }
     }
     return Ok(0);
 }

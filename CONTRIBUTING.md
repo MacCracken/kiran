@@ -7,7 +7,7 @@ Kiran was ported from Rust to Cyrius ([port plan](docs/development/kiran-port-pl
 ```sh
 git clone https://github.com/MacCracken/kiran
 cd kiran
-cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer,scripting,ai,dynamics,behavior,biology,chemistry,astronomy,world,window  # vendors the pinned stdlib and all libraries into lib/
+cyrius deps --features physics,physics-3d,fluids,navigation,audio,voice,models,images,rendering,multiplayer,scripting,ai,dynamics,behavior,biology,chemistry,astronomy,world,window,menus  # vendors the pinned stdlib and all libraries into lib/
 cyrius build src/main.cyr build/kiran
 cyrius test
 ```

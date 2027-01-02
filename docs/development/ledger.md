@@ -1028,16 +1028,16 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/audio.rs` | `process_sound_triggers` | `kiran_sound_triggers` | 7.1 | `src/sounds.cyr:590` |
 | `src/audio.rs` | `EnvironmentSound` | `KiranEnvironmentSound` | 7.1 | `src/sounds.cyr:308` |
 | `src/audio.rs` | `EnvironmentSound::json` | `kiran_environment_to_json` | 7.1 | `src/sounds.cyr:710` |
-| `src/audio.rs` | `EnvironmentSoundKind` | `KiranEnvironmentKind` | 7.1 | `src/words.cyr:239` |
-| `src/audio.rs` | `EnvironmentSoundKind::json` | | 7.1 | `src/words.cyr:252` |
+| `src/audio.rs` | `EnvironmentSoundKind` | `KiranEnvironmentKind` | 7.1 | `src/words.cyr:256` |
+| `src/audio.rs` | `EnvironmentSoundKind::json` | | 7.1 | `src/words.cyr:269` |
 | `src/audio.rs` | `EnvironmentSound::new` | `kiran_environment_init` | 7.1 | `src/sounds.cyr:320` |
 | `src/audio.rs` | `EnvironmentSound::with_intensity` | `kiran_environment_intensity` | 7.1 | `src/sounds.cyr:337` |
 | `src/audio.rs` | `EnvironmentSound::with_variation` | `kiran_environment_variation` | 7.1 | `src/sounds.cyr:343` |
 | `src/audio.rs` | `EnvironmentSound::with_volume` | `kiran_environment_volume` | 7.1 | `src/sounds.cyr:349` |
 | `src/audio.rs` | `MechanicalSound` | `KiranMechanicalSound` | 7.1 | `src/sounds.cyr:366` |
 | `src/audio.rs` | `MechanicalSound::json` | `kiran_mechanical_to_json` | 7.1 | `src/sounds.cyr:762` |
-| `src/audio.rs` | `MechanicalSoundKind` | `KiranMechanicalKind` | 7.1 | `src/words.cyr:268` |
-| `src/audio.rs` | `MechanicalSoundKind::json` | | 7.1 | `src/words.cyr:279` |
+| `src/audio.rs` | `MechanicalSoundKind` | `KiranMechanicalKind` | 7.1 | `src/words.cyr:285` |
+| `src/audio.rs` | `MechanicalSoundKind::json` | | 7.1 | `src/words.cyr:296` |
 | `src/audio.rs` | `MechanicalSound::new` | `kiran_mechanical_init` | 7.1 | `src/sounds.cyr:377` |
 | `src/audio.rs` | `MechanicalSound::with_rpm` | `kiran_mechanical_rpm` | 7.1 | `src/sounds.cyr:392` |
 | `src/audio.rs` | `MechanicalSound::with_load` | `kiran_mechanical_load` | 7.1 | `src/sounds.cyr:398` |
@@ -1579,8 +1579,8 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:128` |
 | `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:164` |
 | `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:152` |
-| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:606` |
-| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:632` |
+| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:612` |
+| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:638` |
 | `src/scene.rs` | `validate_scene` | `kiran_scene_check` | 4.2 | `src/scene_check.cyr:238` |
 | `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:415` |
 | `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:593` |

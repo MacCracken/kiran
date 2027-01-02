@@ -1,0 +1,268 @@
+# menus.tcyr — texts over the picture and menus as a level says them, what their buttons do, and the values that texts
+# show. Nothing is drawn here: what comes of it on a picture is in tests/menus/.
+
+const TOML = KIRAN_SCENE_TOML;
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+
+# A level with two menus, a text, and one of everything on the first menu.
+const LEVEL = "name = \"L\"\n"
+    + "[[entities]]\nname = \"Left\"\ntext = { says = \"{letters} letters left\", at = \"top right\", size = 30, "
+    + "color = [1, 0.5, 0], offset = [-10, 4] }\n"
+    + "[[entities]]\nname = \"Pause\"\nmenu = { title = \"The tide waits\", width = 460, opens = \"escape\" }\n"
+    + "[[entities.children]]\nname = \"On\"\nbutton = { says = \"Go on\", does = \"go on\" }\n"
+    + "[[entities.children]]\nname = \"Sound\"\nslider = { says = \"Sound\", sets = \"volume\" }\n"
+    + "[[entities.children]]\nname = \"Way\"\ntick = { says = \"The other way\", sets = \"other way\" }\n"
+    + "[[entities.children]]\nname = \"More\"\nbutton = { says = \"More\", does = \"menu Rest\" }\n"
+    + "[[entities.children]]\nname = \"Again\"\nbutton = { says = \"Again\", does = \"again\" }\n"
+    + "[[entities.children]]\nname = \"Next\"\nbutton = { says = \"Next\", does = \"level levels/next.toml\" }\n"
+    + "[[entities.children]]\nname = \"Quit\"\nbutton = { says = \"Quit\", does = \"quit\" }\n"
+    + "[[entities.children]]\nname = \"Wave\"\nbutton = { says = \"Wave\" }\n"
+    + "[[entities]]\nname = \"Rest\"\nmenu = { at = \"bottom left\" }\n";
+
+# A world with a loop, menus and this level.
+fn load(text: cstring): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    var v = 0;
+    t, v = kiran_game_start(w, err);
+    t, v = _kiran_menus_words(w, err);
+    if (t == Ok) { t, v = kiran_game_along(w, &_kiran_menus_step, 0, 0, err); }
+    var s = 0;
+    t, s = kiran_scene_load(text, strlen(text), TOML, err);
+    if (t == Ok) { t, v = kiran_scene_spawn(w, s, KIRAN_ENTITY_NONE, default_alloc(), err); }
+    if (t == Err) { println(kiran_error_text(err)); }
+    return t == Ok;
+}
+# Who is called so.
+fn who(name: cstring): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranName>(world, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq_cstr(kiran_query_get<KiranName>(&q).text, name) == 1) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+# A frame of a sixtieth of a second. Returns whether the game goes on.
+fn frame(): i64 {
+    var t, v = kiran_game_frame(world, 1.0 / 60.0, err);
+    return t == Ok && v == 1;
+}
+# A key goes down and up again.
+fn key(k): i64 {
+    kiran_game_input(world, KiranKeyPressed(k), err);
+    frame();
+    kiran_game_input(world, KiranKeyReleased(k), err);
+    return frame();
+}
+# Presses the button that is called so.
+fn press(name: cstring): i64 {
+    var t, v = kiran_menu_press(world, who(name), err);
+    return t == Ok && v == 1;
+}
+# What a text says now.
+fn now(says: cstring): cstring {
+    var text: Str = kiran_text_now(world, str_from(says), default_alloc());
+    if (text == 0) { return "no memory"; }
+    return str_cstr(text);
+}
+
+# What a level says.
+fn test_words() {
+    test_group("words");
+    assert(load(LEVEL) == 1, "a level with menus");
+    var c: *KiranCaption = kiran_get<KiranCaption>(world, who("Left"));
+    assert(c != 0, "a text");
+    assert(c.at == KIRAN_AT_TOP_RIGHT && c.size == 30.0 && c.color[0] == 1.0 && c.color[1] == 0.5 && c.color[2] == 0.0
+      && c.offset[0] == -10.0 && c.offset[1] == 4.0, "where and how it is");
+    assert_streq(str_cstr(c.says), "{letters} letters left", "and what it says");
+    var m: *KiranMenu = kiran_get<KiranMenu>(world, who("Pause"));
+    assert(m != 0 && m.at == KIRAN_AT_MIDDLE && m.width == 460.0 && m.opens == KIRAN_KEY_ESCAPE && m.open == 0,
+      "a menu in the middle");
+    m = kiran_get<KiranMenu>(world, who("Rest"));
+    assert(m != 0 && m.at == KIRAN_AT_BOTTOM_LEFT && m.width == 420.0 && m.opens == 0
+      && m.title == 0, "and a plain one");
+    var s: *KiranSlider = kiran_get<KiranSlider>(world, who("Sound"));
+    assert(s != 0 && s.from == 0.0 && s.to == 100.0 && str_eq_cstr(s.sets, "volume") == 1, "a slider to 100");
+    assert(kiran_get<KiranTick>(world, who("Way")) != 0 && kiran_get<KiranButton>(world, who("On")) != 0,
+      "a tick and a button");
+}
+
+# The values in a text.
+fn test_values() {
+    test_group("values");
+    load(LEVEL);
+    assert_streq(now("{letters} left"), "{letters} left", "one that isn't there stays as it is");
+    var t, v = kiran_value_set(world, "letters", 2.0, err);
+    assert(t == Ok && v == 1, "one that is set");
+    assert_streq(now("{letters} left"), "2 left", "is said");
+    var s: *KiranValues = kiran_resource<KiranValues>(world);
+    var before = s.changed;
+    t, v = kiran_value_set(world, "letters", 2.0, err);
+    assert(t == Ok && v == 0, "the same again is none");
+    assert(s.changed == before, "and changes nothing");
+    var given: f64[8];
+    given[0] = 0.5; given[1] = -3.25; given[2] = 1.005; given[3] = 1.115;
+    given[4] = -0.001; given[5] = 99.999; given[6] = 12.07; given[7] = 1000000000000000000000.0;
+    var said: i64[8];
+    said[0] = "0.5"; said[1] = "-3.25"; said[2] = "1"; said[3] = "1.11";
+    said[4] = "0"; said[5] = "100"; said[6] = "12.07"; said[7] = "1e21";
+    for (var i = 0; i < 8; i += 1) {
+        kiran_value_set(world, "x", given[i], err);
+        assert_streq(now("{x}"), said[i], "two digits at the most, of the exact number");
+    }
+    kiran_value_say(world, "x", str_from("0:47"), err);
+    assert_streq(now("{x}{x} in {y} {x"), "0:470:47 in {y} {x", "a text, twice, and brackets that are none");
+    assert(kiran_value(world, "x") == 0.0 && kiran_value_is_there(world, "x") == 1
+      && kiran_value_is_there(world, "y") == 0,
+      "a text is no number");
+    kiran_value_set(world, "x", 7.0, err);
+    assert(kiran_value(world, "x") == 7.0, "and can be one again");
+}
+
+# What opens and closes, and who waits.
+fn test_open() {
+    test_group("open and closed");
+    load(LEVEL);
+    frame();
+    assert(kiran_menu_open_now(world) == KIRAN_ENTITY_NONE && kiran_game_is_paused(world) == 0, "nothing is open");
+    key(KIRAN_KEY_ESCAPE);
+    assert(kiran_menu_open_now(world) == who("Pause")
+      && kiran_game_is_paused(world) == 1, "Escape opens, and the game waits");
+    var tick = kiran_world_tick(world);
+    for (var i = 0; i < 5; i += 1) { frame(); }
+    assert(kiran_world_tick(world) == tick, "no step comes");
+    assert(press("More") == 1 && kiran_menu_open_now(world) == who("Rest"), "another one on top");
+    var t, v = kiran_menu_open(world, who("Pause"), err);
+    assert(t == Ok && v == 0, "one that is open isn't opened again");
+    assert(kiran_menu_close(world, 0) == 1 && kiran_menu_open_now(world) == who("Pause")
+      && kiran_game_is_paused(world) == 1, "and back");
+    press("More");
+    assert(press("On") == 1 && kiran_menu_open_now(world) == KIRAN_ENTITY_NONE && kiran_game_is_paused(world) == 0,
+      "go on closes all of them");
+    frame();
+    assert(kiran_world_tick(world) == tick + 1, "and the game goes on");
+    kiran_game_pause(world, 1);
+    t, v = kiran_menu_open(world, who("Pause"), err);
+    kiran_menu_close(world, 1);
+    assert(kiran_game_is_paused(world) == 1, "who was paused before stays so");
+    t, v = kiran_menu_open(world, who("On"), err);
+    assert(t == Ok && v == 0, "a button is no menu");
+}
+
+# A menu that is open when the level begins.
+fn test_title() {
+    test_group("a title");
+    load("name = \"T\"\n[[entities]]\nname = \"Title\"\nmenu = { title = \"T\", open = true }\n");
+    assert(kiran_menu_open_now(world) == KIRAN_ENTITY_NONE, "not before the first step");
+    frame();
+    assert(kiran_menu_open_now(world) == who("Title") && kiran_world_tick(world) == 1, "after it");
+    kiran_menu_close(world, 1);
+    frame();
+    frame();
+    assert(kiran_menu_open_now(world) == KIRAN_ENTITY_NONE && kiran_world_tick(world) == 3, "and only once");
+}
+
+# What the others do.
+fn test_does() {
+    test_group("what buttons do");
+    load(LEVEL);
+    frame();
+    assert(kiran_level_asked(world) == 0 && kiran_level_asked_file(world) == 0, "nobody asks for a level");
+    press("Next");
+    assert(kiran_level_asked(world) == 2
+      && str_eq_cstr(kiran_level_asked_file(world), "levels/next.toml") == 1, "another one");
+    press("Again");
+    assert(kiran_level_asked(world) == 1 && kiran_level_asked_file(world) == 0, "this one");
+    var events: *KiranEvents = kiran_resource<KiranEvents>(world);
+    var r: KiranReader;
+    memset(&r, 0, sizeof(KiranReader));
+    kiran_read<KiranPressed>(events, &r);
+    press("Wave");
+    var n = kiran_read<KiranPressed>(events, &r);
+    assert(n == 1 && kiran_read_at<KiranPressed>(events, &r, 0).entity == who("Wave"), "one without a does is told");
+    assert(kiran_value(world, "volume") == 100.0, "the volume begins with all of it");
+    var t, v = kiran_menu_set(world, who("Sound"), -5.0, err);
+    assert(t == Ok && v == 1 && kiran_value(world, "volume") == 0.0, "a slider stays within its ends");
+    t, v = kiran_menu_set(world, who("Sound"), 140.0, err);
+    assert(t == Ok && v == 1 && kiran_value(world, "volume") == 100.0, "at both");
+    t, v = kiran_menu_set(world, who("Way"), 5.0, err);
+    assert(t == Ok && kiran_value(world, "other way") == 1.0, "a tick is 1");
+    t, v = kiran_menu_set(world, who("Wave"), 5.0, err);
+    assert(t == Ok && v == 0, "and a button can't be set");
+    assert(press("Quit") == 1 && kiran_game_is_over(world) == 1, "quit ends the game");
+    load("name = \"T\"\n[[entities]]\nname = \"M\"\nmenu = {}\n[[entities.children]]\nname = \"B\"\n"
+      + "button = { says = \"B\", does = \"menu Nobody\" }\n");
+    t, v = kiran_menu_press(world, who("B"), err);
+    assert(t == Err && streq(kiran_error_text(err), "there is no such menu: Nobody") == 1, "a menu that isn't there");
+}
+
+# What is saved is what was said, and a note beside a text keeps its words.
+fn test_saved() {
+    test_group("saved");
+    var text: cstring = "name = \"L\"\n\n[[entities]]\nname = \"A\"\nnote = \"what it is for\"\n"
+        + "text = { says = \"hello\", at = \"bottom\" }\n\n[[entities]]\nname = \"B\"\ntext = \"only a note\"\n";
+    var t, s = kiran_scene_load(text, strlen(text), TOML, err);
+    assert(t == Ok, "a note and a text");
+    var d: *KiranEntityDef = _kiran_entity_def(vec_get(_kiran_as<KiranSceneDef>(s).entities, 0));
+    assert(str_eq_cstr(d.text, "what it is for") == 1
+      && d.words[KIRAN_SCENE_TEXT - _KIRAN_SCENE_WORD] != 0, "both are there");
+    d = _kiran_entity_def(vec_get(_kiran_as<KiranSceneDef>(s).entities, 1));
+    assert(str_eq_cstr(d.text, "only a note") == 1
+      && d.words[KIRAN_SCENE_TEXT - _KIRAN_SCENE_WORD] == 0, "a text in quotes is a note");
+    var said = 0;
+    t, said = kiran_scene_write(s, TOML, default_alloc(), err);
+    var again = 0;
+    t, again = kiran_scene_load(str_data(said), str_len(said), TOML, err);
+    assert(t == Ok, "what is written can be read");
+    d = _kiran_entity_def(vec_get(_kiran_as<KiranSceneDef>(again).entities, 0));
+    assert(str_eq_cstr(d.text, "what it is for") == 1
+      && d.words[KIRAN_SCENE_TEXT - _KIRAN_SCENE_WORD] != 0, "and says the same");
+}
+
+# What `kiran check` says.
+fn wrong(text: cstring, says: cstring, what: cstring): i64 {
+    var t, s = kiran_scene_load(text, strlen(text), TOML, err);
+    if (t == Err) { return assert(0, what); }
+    var found = 0;
+    t, found = kiran_scene_check(s, default_alloc(), err);
+    var n = vec_len(found);
+    if (n != 1) { print_num(n); println(" mistakes"); }
+    if (n == 0) { return assert(0, what); }
+    return assert_streq(str_cstr(vec_get(found, 0)), says, what);
+}
+# What is wrong is told with the way to it.
+fn test_mistakes() {
+    test_group("mistakes");
+    wrong("name = \"L\"\n[[entities]]\nname = \"B\"\nbutton = { says = \"B\" }\n",
+      "entity 'B': a button has to be a child of an entity with a menu", "a button that hangs on nobody");
+    wrong("name = \"L\"\n[[entities]]\nname = \"M\"\nmenu = {}\n[[entities.children]]\nname = \"B\"\n"
+      + "button = { says = \"B\", does = \"go away\" }\n",
+      "entity 'M/B': button.does can't be go away, only: go on, again, quit, menu and its name, level and its file",
+      "what no button does");
+    wrong("name = \"L\"\n[[entities]]\nname = \"M\"\nmenu = { at = \"center\" }\n",
+      "entity 'M': menu.at can't be center, only: top left, top, top right, left, middle, right, bottom left, bottom, "
+      + "bottom right", "where there is no place");
+    wrong("name = \"L\"\n[[entities]]\nname = \"M\"\nmenu = {}\n[[entities.children]]\nname = \"S\"\n"
+      + "slider = { sets = \"x\", from = 3, to = 3 }\n",
+      "entity 'M/S': slider.from and slider.to are the same, so it can't be moved", "a slider without a way");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_words();
+    test_values();
+    test_open();
+    test_title();
+    test_does();
+    test_saved();
+    test_mistakes();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

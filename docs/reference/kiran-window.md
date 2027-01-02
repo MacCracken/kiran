@@ -34,10 +34,12 @@ gets where the pointer is in the window, in pixels.
 # another size since the last pump, and `closed` once somebody has closed it. `pauses` is 1 when the game stops for
 # another window, `waits` when it does so now, and `away` while the keyboard is elsewhere.
 #
+# `menu` is 1 while a menu is open (menus.cyr): the mouse is free then, and the game has it again afterwards.
+#
 # The mouse is at `x`, `y`. `keys` has a bit for each key that is down, and `buttons` for each button. `told` is what
 # the window was told last: 1 to hold the mouse, and 2 to fill the screen.
 struct KiranWindow {
-    holds; held; again; full; sized; closed; pauses; waits; away; x: f64; y: f64; keys: i64[4]; buttons; told;
+    holds; held; again; full; sized; closed; pauses; waits; away; x: f64; y: f64; keys: i64[4]; buttons; told; menu;
 }
 
 # Begins. With `holds` the mouse is held as soon as the keyboard is there.

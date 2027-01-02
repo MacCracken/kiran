@@ -189,6 +189,51 @@ fn test_window() {
     kiran_world_free(w);
 }
 
+# As kiran_window_pump does it, but for what the desktop is told, see take.
+fn look(): i64 {
+    var t, v = _kiran_window_menu(s(), world, err);
+    return t == Ok && take() == 1;
+}
+# A menu that is open has the mouse, and the game has it again afterwards.
+fn test_menu() {
+    test_group("a menu");
+    begin(1);
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    look();
+    steps(1);
+    assert(s().held == 1, "the game has the mouse");
+    var t, menu = kiran_spawn(world, err);
+    var m: KiranMenu;
+    memset(&m, 0, sizeof(KiranMenu));
+    var v = 0;
+    t, v = kiran_set(world, menu, &m, err);
+    t, v = kiran_menu_open(world, menu, err);
+    look();
+    assert(t == Ok && s().held == 0 && kiran_is_cursor_locked(input()) == 0, "a menu frees it");
+    event_at(CYL_EV_BUTTON, KIRAN_MOUSE_LEFT, 1, 30, 40);
+    look();
+    assert(s().held == 0 && kiran_is_mouse_button_just_pressed(input(), KIRAN_MOUSE_LEFT) == 1,
+      "a click is for the menu, and doesn't take it");
+    event(CYL_EV_FOCUS, 0, 0, 0);
+    look();
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    look();
+    assert(s().held == 0 && kiran_game_is_paused(world) == 1, "another window in between changes nothing");
+    kiran_menu_close(world, 1);
+    look();
+    assert(s().held == 1 && kiran_game_is_paused(world) == 0, "and the game has it again");
+    t, v = kiran_menu_open(world, menu, err);
+    look();
+    event(CYL_EV_FOCUS, 0, 0, 0);
+    look();
+    kiran_menu_close(world, 1);
+    look();
+    assert(s().held == 0, "not while the keyboard is elsewhere");
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    look();
+    assert(s().held == 1, "but once it is back");
+}
+
 # All of it.
 fn main() {
     alloc_init();
@@ -198,6 +243,7 @@ fn main() {
     test_mouse();
     test_away();
     test_window();
+    test_menu();
     kiran_world_free(world);
     return assert_summary();
 }

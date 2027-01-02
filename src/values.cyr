@@ -1,0 +1,198 @@
+# values.cyr — numbers and texts of a game by their names: what it says in a text over the picture, and what the sliders
+# and ticks of its menus set.
+#
+#     kiran_value_set(world, "letters", 2.0, &err)?;         # "{letters} letters left" says 2 letters left
+#     kiran_value_say(world, "time", str_from("0:47"), &err)?;
+#     var loud: f64 = kiran_value(world, "volume");          # what a slider with sets = "volume" stands at
+#
+# They are a resource of the world, and are there from the first one on.
+
+# One of them: its name, and a number, or a text when that isn't 0. Both texts are its own.
+struct KiranValue { name: Str; text: Str; number: f64; }
+
+# All of them: a vec of KiranValues. `changed` is one more each time that one is another than before.
+struct KiranValues { list; changed; }
+
+# An address as one of them.
+#inline
+fn _kiran_value_at(p): *KiranValue { return p; }
+
+# Gives one back.
+fn _kiran_value_free(v: *KiranValue): i64 {
+    if (v.name != 0) { _kiran_text_free(v.name); }
+    if (v.text != 0) { _kiran_text_free(v.text); }
+    return fl_free(v);
+}
+# Gives all of them back.
+fn _kiran_values_drop(s: *KiranValues): i64 {
+    for (var i = 0; i < vec_len(s.list); i += 1) { _kiran_value_free(_kiran_value_at(vec_get(s.list, i))); }
+    return vec_free_a(fl_allocator(), s.list);
+}
+# A resource.
+impl KiranComponent for KiranValues {
+    # Its name.
+    fn component_name(self): cstring { return "KiranValues"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_values_drop; }
+}
+
+# The one of this name, or 0.
+#must_use
+fn _kiran_value_find(w: *KiranWorld, name: Str): *KiranValue {
+    var s: *KiranValues = kiran_resource<KiranValues>(w);
+    for (var i = 0; s != 0 && i < vec_len(s.list); i += 1) {
+        var v: *KiranValue = _kiran_value_at(vec_get(s.list, i));
+        if (str_eq(v.name, name) == 1) { return v; }
+    }
+    return _kiran_value_at(0);
+}
+
+# The one of this name, which is made when there is none. `Ok` with its address.
+fn _kiran_value_need(w: *KiranWorld, name: Str, err: *KiranError): Result {
+    var old: *KiranValue = _kiran_value_find(w, name);
+    if (old != 0) { return Ok(old); }
+    if (kiran_resource<KiranValues>(w) == 0) {
+        var none: KiranValues;
+        none.list = vec_new_a(fl_allocator());
+        none.changed = 0;
+        if (none.list == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &none, err);
+        if (t == Err) { vec_free_a(fl_allocator(), none.list); }
+        if (t == Err) { return Err(v); }
+    }
+    var s: *KiranValues = kiran_resource_mut<KiranValues>(w);
+    var new: *KiranValue = _kiran_value_at(fl_alloc(sizeof(KiranValue)));
+    if (new == 0) { return _kiran_fail_memory(err); }
+    memset(new, 0, sizeof(KiranValue));
+    new.name = _kiran_text_copy(name);
+    if (new.name == 0 || vec_push_a(fl_allocator(), s.list, new) < 0) {
+        _kiran_value_free(new);
+        return _kiran_fail_memory(err);
+    }
+    s.changed = s.changed + 1;
+    return Ok(new);
+}
+
+# Says that one of them is another one now.
+fn _kiran_values_change(w: *KiranWorld): i64 {
+    var s: *KiranValues = kiran_resource_mut<KiranValues>(w);
+    s.changed = s.changed + 1;
+    return 0;
+}
+
+# The same as kiran_value_set, for a name that is a Str.
+fn _kiran_value_put(w: *KiranWorld, name: Str, x: f64, err: *KiranError): Result {
+    var v: *KiranValue = _kiran_value_at(_kiran_value_need(w, name, err)?);
+    if (v.text == 0 && v.number == x) { return Ok(0); }
+    if (v.text != 0) { _kiran_text_free(v.text); }
+    v.text = _kiran_as<Str>(0);
+    v.number = x;
+    _kiran_values_change(w);
+    return Ok(1);
+}
+
+# Lets a value be this number. `Ok` with 1, or with 0 when it was that before. `Err` without memory.
+fn kiran_value_set(w: *KiranWorld, name: cstring, x: f64, err: *KiranError): Result {
+    var n = Str { name, strlen(name) };
+    return _kiran_value_put(w, &n, x, err);
+}
+
+# Lets a value be this text, which is copied. `Ok` and `Err` as above.
+fn kiran_value_say(w: *KiranWorld, name: cstring, text: Str, err: *KiranError): Result {
+    var n = Str { name, strlen(name) };
+    var v: *KiranValue = _kiran_value_at(_kiran_value_need(w, &n, err)?);
+    if (v.text != 0) { if (str_eq(v.text, text) == 1) { return Ok(0); } }
+    var copy: Str = _kiran_text_copy(text);
+    if (copy == 0) { return _kiran_fail_memory(err); }
+    if (v.text != 0) { _kiran_text_free(v.text); }
+    v.text = copy;
+    v.number = 0.0;
+    _kiran_values_change(w);
+    return Ok(1);
+}
+
+# Whether there is one of this name.
+#must_use
+fn kiran_value_is_there(w: *KiranWorld, name: cstring): i64 {
+    var n = Str { name, strlen(name) };
+    return _kiran_value_find(w, &n) != 0;
+}
+
+# The number of this name, or 0 when there is none, or a text.
+#must_use
+fn kiran_value(w: *KiranWorld, name: cstring): f64 {
+    var n = Str { name, strlen(name) };
+    var v: *KiranValue = _kiran_value_find(w, &n);
+    if (v == 0) { return 0.0; }
+    return v.number;
+}
+
+# Gives another world all values of this one, such as the next level what was set in a menu. `Ok`, or `Err` without
+# memory, and then it has those before.
+fn kiran_values_carry(from: *KiranWorld, to: *KiranWorld, err: *KiranError): Result {
+    var s: *KiranValues = kiran_resource<KiranValues>(from);
+    for (var i = 0; s != 0 && i < vec_len(s.list); i += 1) {
+        var v: *KiranValue = _kiran_value_at(vec_get(s.list, i));
+        if (v.text == 0) { _kiran_value_put(to, v.name, v.number, err)?; } else {
+            var new: *KiranValue = _kiran_value_at(_kiran_value_need(to, v.name, err)?);
+            var copy: Str = _kiran_text_copy(v.text);
+            if (copy == 0) { return _kiran_fail_memory(err); }
+            if (new.text != 0) { _kiran_text_free(new.text); }
+            new.text = copy;
+            new.number = 0.0;
+            _kiran_values_change(to);
+        }
+    }
+    return Ok(0);
+}
+
+# ── in a text ────────────────────
+
+# Adds a number as somebody reads it: as it is when it is whole, and else with two digits behind the point at the most.
+fn _kiran_value_digits(t: *KiranWriter, x: f64): i64 {
+    var all: f64 = f64_abs(x);
+    # Above this an f64 has no digits behind the point that count. What is no number goes here as well.
+    if ((all < 1000000000000.0) == 0) { return _kiran_put_f64(t, x); }
+    var h, m = _gcr_two_prod(all, 100.0);
+    var n = f64_to(f64_floor(h));
+    var left: f64 = (h - f64_from(n)) + m;
+    if (left >= 0.5) { n = n + 1; }
+    if (x < 0.0 && n > 0) { _kiran_put(t, "-"); }
+    _kiran_put_whole_number(t, n / 100);
+    n = n % 100;
+    if (n == 0) { return 0; }
+    _kiran_put(t, ".");
+    _kiran_put_whole_number(t, n / 10);
+    if (n % 10 != 0) { _kiran_put_whole_number(t, n % 10); }
+    return 0;
+}
+
+# What a text says now, in the memory of `al`: `{name}` is the value of that name, and stays as it is when there is
+# none. Returns 0 without memory. `al` is best an arena, as what it takes to put the text together stays in there.
+#must_use
+fn kiran_text_now(w: *KiranWorld, says: Str, al): Str {
+    var t = KiranWriter { al, str_builder_new_a(al), 0 };
+    t.bad = t.sb == 0;
+    var p = str_data(says);
+    var n = str_len(says);
+    var from = 0;
+    for (var i = 0; i < n && t.bad == 0; i += 1) {
+        if (load8(p + i) != 123) { continue; }                                                               # {
+        var to = i + 1;
+        while (to < n && load8(p + to) != 125 && load8(p + to) != 123) { to = to + 1; }
+        if (to == n) { break; }
+        if (load8(p + to) == 123) { continue; }
+        var name = Str { p + i + 1, to - i - 1 };
+        var v: *KiranValue = _kiran_value_find(w, &name);
+        if (v == 0) { continue; }
+        var before = Str { p + from, i - from };
+        _kiran_put_str(&t, &before);
+        if (v.text != 0) { _kiran_put_str(&t, v.text); } else { _kiran_value_digits(&t, v.number); }
+        from = to + 1;
+        i = to;
+    }
+    var rest = Str { p + from, n - from };
+    _kiran_put_str(&t, &rest);
+    if (t.bad == 1) { return _kiran_as<Str>(0); }
+    return str_builder_build_a(al, t.sb);
+}

@@ -1,0 +1,72 @@
+# menus.bcyr — what texts and menus cost in a frame: a text that says something else each time, one that stays, a menu
+# that stands still, and one on which the mouse moves. Drawing by the graphics card isn't in it. 1.1.0 has none of this.
+
+const LEVEL = "name = \"L\"\n[[entities]]\nname = \"T\"\ntext = { says = \"{n} letters left\", size = 30 }\n"
+    + "[[entities]]\nname = \"M\"\nmenu = { title = \"The tide waits\", width = 460, opens = \"escape\" }\n"
+    + "[[entities.children]]\nname = \"A\"\nbutton = { says = \"Go on\" }\n"
+    + "[[entities.children]]\nname = \"B\"\nslider = { says = \"Sound\", sets = \"volume\" }\n"
+    + "[[entities.children]]\nname = \"C\"\ntick = { says = \"The other way\", sets = \"way\" }\n"
+    + "[[entities.children]]\nname = \"D\"\nbutton = { says = \"To the desktop\" }\n";
+
+var err: *KiranError = 0;
+var world: *KiranWorld = 0;
+var told: *KiranNullRenderer = 0;
+var n = 0;
+
+# A frame's picture.
+fn draw() {
+    var t, v = kiran_stage_draw(world, told, 1280, 720, err);
+    return t;
+}
+# A text that is another one in each frame.
+fn counts() {
+    n = n + 1;
+    kiran_value_set(world, "n", f64_from(n % 1000), err);
+    return draw();
+}
+# The mouse goes from one button to another.
+fn moves() {
+    n = n + 1;
+    kiran_game_input(world, kiran_mouse_moved(640.0, f64_from(280 + n % 2 * 190)), err);
+    var t, v = kiran_game_frame(world, 1.0 / 60.0, err);
+    return draw();
+}
+# One of them.
+fn measure(name: cstring, what, times): i64 {
+    var b = bench_new(name);
+    bench_run_batch(b, what, times, 10);
+    return bench_report(b);
+}
+
+# The harness.
+fn main(): i64 {
+    alloc_init();
+    err = _kiran_as<KiranError>(alloc(sizeof(KiranError)));
+    told = _kiran_as<KiranNullRenderer>(alloc(sizeof(KiranNullRenderer)));
+    kiran_null_renderer_init(told);
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    var t, v = told.renderer_start(&how, err);
+    var font = alloc(rekha_face_default_len());
+    rekha_face_default_copy(font, rekha_face_default_len());
+    t, v = kiran_world_new(err);
+    world = _kiran_as<KiranWorld>(v);
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_stage_start(world, err);
+    t, v = kiran_menus_start(world, font, rekha_face_default_len(), err);
+    var s = 0;
+    t, s = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err);
+    t, v = kiran_scene_spawn(world, s, KIRAN_ENTITY_NONE, default_alloc(), err);
+    t, v = kiran_game_frame(world, 1.0 / 60.0, err);
+    kiran_value_set(world, "n", 2.0, err);
+    measure("menus/text_that_stays", &draw, 200);
+    measure("menus/text_that_changes", &counts, 100);
+    t, v = kiran_game_input(world, KiranKeyPressed(KIRAN_KEY_ESCAPE), err);
+    t, v = kiran_game_frame(world, 1.0 / 60.0, err);
+    measure("menus/menu_that_stays", &draw, 200);
+    measure("menus/menu_with_the_mouse", &moves, 100);
+    return kiran_menu_open_now(world) == KIRAN_ENTITY_NONE;            # nothing was measured then
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

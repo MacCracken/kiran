@@ -45,7 +45,8 @@ for leaf in dict.fromkeys(names("deps", "stdlib") + ["mmap", "dynlib", "sakshi",
 SHOWN = ["lib/ranga.cyr", "models", "images", "rendering"]
 ALL = ["lib/impetus-3d.cyr", "physics-3d", "lib/abaco.cyr", "lib/dhvani-core.cyr", "audio", "loudspeaker", "lib/soorat-gpu-gltf.cyr", "lib/shravan.cyr", "audio-files",
        "lib/goonj.cyr", "lib/naad.cyr", "lib/garjan.cyr", "lib/ghurni.cyr", "audio-made", "acoustics", "audio-bodies"] + SHOWN + [
-       "lib/takhti.cyr", "lib/setu.cyr", "lib/cylander.cyr", "lib/cylander-gpu.cyr", "window"]
+       "lib/takhti.cyr", "lib/setu.cyr", "lib/cylander.cyr", "lib/cylander-gpu.cyr", "window",
+       "lib/sadish.cyr", "lib/rupa.cyr", "lib/rekha.cyr", "lib/rekha_face_data.cyr", "lib/kashi_font_data.cyr", "lib/dhancha.cyr", "menus"]
 if sys.argv[2] != "0":
     print('include "lib/hisab.cyr"')
     for f in names("lib", "modules"):
@@ -55,8 +56,11 @@ if sys.argv[2] != "0":
             print(f'include "{f}"')
 print(f'include "{sys.argv[1]}"')
 PY
+# Without the comments, which are four tenths of it: the compiler has no room for them beside a whole game.
+rm -rf "$out.lean"
+python3 scripts/lean.py "$out.unit.cyr" "$out.lean" > "$out.lean.cyr"
 # shellcheck disable=SC2086 # more flags, if any
-cycc ${GRAPHICS_FLAGS:-} < "$out.unit.cyr" > "$out.o" 2> "$out.log" || { grep -v '^note' "$out.log" | head -30 >&2; exit 1; }
+cycc ${GRAPHICS_FLAGS:-} < "$out.lean.cyr" > "$out.o" 2> "$out.log" || { grep -v '^note' "$out.log" | head -30 >&2; exit 1; }
 # These have the names of functions in C's library, which the graphics library calls.
 objcopy -L memcpy -L memset -L memchr -L strlen -L strchr -L strstr -L memeq -L atoi -L print_num -L println "$out.o"
 gcc "$starter.o" "$out.o" "$library/lib/libwgpu_native.a" -lpthread -ldl -lm -o "$out"

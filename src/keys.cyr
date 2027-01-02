@@ -127,7 +127,7 @@ fn _kiran_keys_note(c: *KiranTable, to: *KiranKeys, known: *KiranKeysKnown, key:
         _kiran_put(&w, ".");
     }
     _kiran_put_name(&w, key);
-    if (best.at != 0) {
+    if (best.at != 0 && best.apart > 0) {
         var near = Str { best.at, best.len };
         _kiran_put(&w, " (");
         _kiran_put_str(&w, &near);
@@ -147,7 +147,11 @@ fn _kiran_keys_look(c: *KiranTable, to: *KiranKeys, known: *KiranKeysKnown): i64
     for (var i = 0; i < bayan_json_v_obj_len(c.table); i += 1) {
         var key: Str = bayan_json_v_obj_key(c.table, i);
         if (_kiran_keys_have(known.list, key) == 1 || _kiran_keys_have(known.more, key) == 1) { continue; }
-        if (known.words != 0 && _kiran_keys_word(key, known.words == 1) == 1) { continue; }
+        if (known.words != 0 && _kiran_keys_word(key, known.words == 1) == 1) {
+            # A note in quotes stands below its entry in CYML, and nobody reads it here.
+            var noted = str_eq_cstr(key, "text") == 1 && strlen(c.list) == 0;
+            if (noted == 0 || bayan_json_v_is_str(bayan_json_v_obj_val(c.table, i)) != true) { continue; }
+        }
         if (known.own == 1 && str_len(key) > 0 && load8(str_data(key)) == 95) {
             if (w.sb == 0) { w.sb = str_builder_new_a(c.al); }
             w.bad = w.bad | (w.sb == 0);

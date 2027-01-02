@@ -15,7 +15,13 @@
 #
 # `figures` are those who can be bent, by their entities, `frame` counts what was drawn, and `al` is an arena for what a
 # frame needs until it is over. It stays, as each new one would leave 96 bytes behind for good.
-struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; al; }
+#
+# `over` is a function of the bundle for menus, or 0: it is called last in each frame, and tells the renderer what is
+# over the picture: `over(world, renderer, width, height, err)`, with a *KiranAnyRenderer. Returns 0 or the error.
+struct KiranStage { shadows: bool; gizmos: bool; ambient: f32; has_sky; sky: KiranColor; figures; frame; al; over; }
+
+# A renderer, for a function that is called by its address.
+struct KiranAnyRenderer { it: dyn KiranRenderer; }
 
 # Somebody who can be bent: of which model, how, and the numbers that their pieces have on the shelf, 0 for one that
 # no bone bends. `seen` is the frame in which they were there last.
@@ -760,6 +766,11 @@ fn kiran_stage_begin(w: *KiranWorld, r: dyn KiranRenderer, width, height, err: *
     if (s.gizmos && lines != 0) {
         var all = KiranDrawn { lines };
         r.renderer_submit(KiranDrawGizmos(all), err)?;
+    }
+    if (s.over != 0) {
+        var any = KiranAnyRenderer { r };
+        var bad = callptr(s.over, w, &any, width, height, err);
+        if (bad != 0) { return Err(bad); }
     }
     return Ok(0);
 }

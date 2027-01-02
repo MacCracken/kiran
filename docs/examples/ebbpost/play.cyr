@@ -143,6 +143,7 @@ fn ebb_world(n, silent, err: *KiranError): Result {
     kiran_audio_start(w, EBB_RATE, err)?;
     kiran_audio_make_sounds(w, err)?;
     kiran_images_start(w, err)?;
+    kiran_menus_start(w, EBB_FONT[0], rekha_face_default_len(), err)?;
     kiran_stage_sky(kiran_resource_mut<KiranStage>(w), 0.93, 0.62, 0.45);
     ebb_begin(w, n, err)?;
     ebb_sound(w, "bell", 1, err)?;
@@ -155,7 +156,30 @@ fn ebb_world(n, silent, err: *KiranError): Result {
     kiran_set_resource(w, &noise, err)?;
     kiran_scheduler_add_fn(kiran_game_systems(w), "noise", KIRAN_STAGE_GAME_LOGIC, &ebb_hear, err)?;
     if (silent == 1) { kiran_audio_play(w, 0, 0, err)?; }
+    kiran_value_set(w, "volume", EBB_LOUD[0], err)?;
+    ebb_tell(w, err)?;
     return Ok(w);
+}
+
+# The letters that it brings along, and how loud the last round was, in percent.
+var EBB_FONT: i64[1];
+var EBB_LOUD: f64[1];
+
+# What is over the picture: what there is to do, and how long the way home stays dry.
+fn ebb_tell(w: *KiranWorld, err: *KiranError): Result {
+    var r: *EbbRound = ebb_round(w);
+    var what: cstring = ebb_title(r) + 9;                  # behind "Ebbpost: "
+    kiran_value_say(w, "what", str_from(what), err)?;
+    var left = (r.steps - kiran_world_tick(w) + 59) / 60;
+    if (left < 0 || r.state != EBB_OUT) { left = 0; }
+    var time: u8[16];
+    store8(&time, 48 + left / 60 % 10);
+    store8(&time + 1, 58);
+    store8(&time + 2, 48 + left % 60 / 10);
+    store8(&time + 3, 48 + left % 10);
+    var text = Str { &time, 4 };
+    if (r.state != EBB_OUT) { text.len = 0; }
+    return kiran_value_say(w, "time", &text, err);
 }
 
 # What the window is called while this goes on.
@@ -187,8 +211,14 @@ fn ebb_play(r: *KiranSooratRenderer, ctx, win, window, hands: *KiranWindow, n, s
     while (kiran_window_pump(hands, w, win, err)? == 1) {
         if (hands.sized == 1) { kiran_soorat_resize(r, cyl_width(win), cyl_height(win), err)?; }
         var now = clock_now_ns();
-        kiran_game_frame(w, f64_from(now - last) / 1000000000.0, err)?;
+        # A menu can end the game, or ask for this round once more.
+        if (kiran_game_frame(w, f64_from(now - last) / 1000000000.0, err)? == 0) { break; }
         last = now;
+        if (kiran_level_asked(w) != 0) {
+            state = EBB_WET;
+            break;
+        }
+        ebb_tell(w, err)?;
         kiran_stage_draw(w, r, cyl_width(win), cyl_height(win), err)?;
         var round: *EbbRound = ebb_round(w);
         if (title != ebb_title(round)) {
@@ -202,6 +232,7 @@ fn ebb_play(r: *KiranSooratRenderer, ctx, win, window, hands: *KiranWindow, n, s
             break;
         }
     }
+    EBB_LOUD[0] = kiran_value(w, "volume");
     kiran_soorat_close(r);
     kiran_world_free(w);
     return Ok(state);
@@ -270,6 +301,7 @@ fn ebb_replay(r: *KiranSooratRenderer, ctx, n, at, picture: cstring, wav: cstrin
         round = ebb_round(w);
         if (at > 0 && kiran_world_tick(w) == at) { break; }
     }
+    ebb_tell(w, err)?;
     kiran_stage_draw(w, r, EBB_WIDE, EBB_HIGH, err)?;
     kiran_soorat_save(r, picture, err)?;
     if (wav != 0) { kiran_audio_save(wav, tape.samples, tape.frames, EBB_RATE, err)?; }
@@ -326,6 +358,10 @@ fn mabda_main(table, card): i64 {
     var config: KiranRenderConfig;
     if (kiran_soorat_init(&r) == 0) { return ebb_fails("out of memory"); }
     kiran_render_config_init(&config);
+    EBB_LOUD[0] = 100.0;
+    EBB_FONT[0] = alloc(rekha_face_default_len());
+    if (EBB_FONT[0] == 0) { return ebb_fails("out of memory"); }
+    rekha_face_default_copy(EBB_FONT[0], rekha_face_default_len());
     var t, v = r.renderer_start(&config, &err);
     if (t == Ok && picture != 0) { t, v = ebb_replay(&r, ctx, n, at, picture, wav, &err); }
     elif (t == Ok) { t, v = ebb_rounds(&r, ctx, n, silent, full, &err); }

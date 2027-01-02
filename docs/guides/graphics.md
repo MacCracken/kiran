@@ -17,13 +17,13 @@ build/kiran-show models/guard.glb --picture guard.png --time 0.5     # a model, 
 ## Play a level
 
 ```sh
-cyrius deps --features physics-3d,audio,models,images,rendering,window
+cyrius deps --features physics-3d,audio,models,images,rendering,window,menus
 bash scripts/graphics.sh --play programs/kiran_play.cyr build/kiran-play
 build/kiran-play docs/examples/yard.toml                                          # in a window, on a Wayland desktop
 build/kiran-play docs/examples/yard.toml --steps 90 --picture yard.png --silent   # without one: what it looks like then
 ```
 
-W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns whoever has the word `player` ([levels](levels.md#who-is-played-the-core-in-kirans-loop)). Escape gives the mouse back, a click takes it again, and F11 fills the screen. Another window in front pauses the game. When nothing is heard it says why. What `kiran-play` does is in [`programs/kiran_play.cyr`](../../programs/kiran_play.cyr), to be taken over by a game of one's own, and why in [ADR 038](../adr/038-a-level-that-is-played-in-a-window.md).
+W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns whoever has the word `player` ([levels](levels.md#who-is-played-the-core-in-kirans-loop)). When the level has a menu that Escape opens, that comes, and the mouse is free as long as it is there ([levels](levels.md#texts-and-menus-kiran-menus)). Else escape gives the mouse back, a click takes it again, and F11 fills the screen. Another window in front pauses the game. When nothing is heard it says why. What `kiran-play` does is in [`programs/kiran_play.cyr`](../../programs/kiran_play.cyr), to be taken over by a game of one's own, and why in [ADR 038](../adr/038-a-level-that-is-played-in-a-window.md).
 
 ## What a level can say
 
