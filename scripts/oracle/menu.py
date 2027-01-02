@@ -30,8 +30,13 @@ def main():
     ground, title = menu[TOP + 8][LEFT + 8], range(TOP + 26, TOP + 70)
     gold = sum(r > 200 and 120 < g < r and b < 140 for y in title for r, g, b in menu[y][LEFT + 26:LEFT + 394])
     button = menu[TOP + 26 + 44 + 12 + 6][LEFT + 60]
+    # Each row is where the ones above it leave it: the last one is a button again, from its first line to its last, and there is
+    # ground above it and below it.
+    last = TOP + 26 + sum(ROWS[:-1]) + 12 * (len(ROWS) - 1)
+    lines = [y for y in range(last - 11, TOP + HIGH) if sum(menu[y][LEFT + 60]) > sum(menu[y][LEFT + 8]) + 20]
     for right, what in ((max(ground) < 90, f"its ground is {ground}"), (gold > 150, f"{gold} pixels of its title are gold"),
-                        (sum(button) > sum(ground) + 20, f"its button is {button} on {ground}")):
+                        (sum(button) > sum(ground) + 20, f"its button is {button} on {ground}"),
+                        (lines == list(range(last, last + ROWS[-1])), f"its last button is at {lines[:1]} to {lines[-1:]}, and not at {last}")):
         if not right:
             print(what)
             bad = True
