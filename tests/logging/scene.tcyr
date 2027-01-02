@@ -21,6 +21,17 @@ fn spawn(w: *KiranWorld, text: cstring): i64 {
     return u == Ok;
 }
 
+# The file that is loaded again, which is another one for each run, between two texts.
+fn around(before: cstring, after: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, before);
+    str_builder_add_cstr(sb, "build/logging-level-");
+    str_builder_add_int(sb, sys_getpid());
+    str_builder_add_cstr(sb, ".toml");
+    str_builder_add_cstr(sb, after);
+    return str_cstr(str_builder_build(sb));
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -29,12 +40,12 @@ fn main() {
     test_group("scenes");
     var t, w = kiran_world_new(0);
     assert(spawn(w, "name = \"Level\"\n[[entities]]\nname = \"A\"\n[[entities.children]]\nname = \"B\"\n") == 1,
-        "a scene");
+      "a scene");
     assert(told == 1 && last == SK_DEBUG, "is told once");
     assert_streq(&line, "kiran::scene: a scene is spawned scene=Level entities=2", "with how many came");
     sakshi_set_level(SK_WARN);
     assert(spawn(w, "name = \"Level\"\n[[entities]]\nname = \"Lamp\"\nprefab = \"lmap\"\n") == 1,
-        "a prefab that isn't there");
+      "a prefab that isn't there");
     assert(told == 2 && last == SK_WARN, "is a warning");
     assert_streq(&line, "kiran::scene: there is no such prefab prefab=lmap entity=Lamp", "that says whose");
     var u, v = kiran_asset_path_check(str_from("../secret"), 0);
@@ -51,7 +62,7 @@ fn main() {
     kiran_scene_free(s);
     assert(told == 1 && last == SK_DEBUG, "an update");
     assert_streq(&line, "kiran::scene: a scene is updated scene=Level entities=1",
-        "is told once, with how many there are");
+      "is told once, with how many there are");
 
     # Words that nobody knows.
     told = 0;
@@ -59,12 +70,12 @@ fn main() {
     var u, strange = kiran_scene_load(odd, strlen(odd), KIRAN_SCENE_TOML, 0);
     assert(u == Ok && told == 1 && last == SK_WARN, "a word that there isn't");
     assert_streq(&line, "kiran::scene: there is no such word word=positoin (position?) entity=lamp scene=Odd",
-        "is told");
+      "is told");
     kiran_scene_free(strange);
 
     # A scene that is loaded again, or can't be.
     xmkdir_p("build", 0x1C0);
-    var file = "build/logging-level.toml";
+    var file = around("", "");
     file_write_all(file, text, strlen(text));
     var it: KiranSceneReloader;
     assert(kiran_scene_reloader_init(&it) == 1, "a level");
@@ -73,12 +84,12 @@ fn main() {
     told = 0;
     r, v = kiran_scene_reloader_poll(&it, w, 0);
     assert(r == Ok && v == 1 && told == 2 && last == SK_INFO, "that has changed");
-    assert_streq(&line, "kiran::reload: a scene is loaded again path=build/logging-level.toml", "is told");
+    assert_streq(&line, around("kiran::reload: a scene is loaded again path=", ""), "is told");
     file_write_all(file, "name = 5\n", 9);
     r, v = kiran_scene_reloader_poll(&it, w, 0);
     assert(r == Err && last == SK_WARN, "one that is broken");
-    assert_streq(&line, "kiran::reload: a scene can't be loaded again path=build/logging-level.toml error=build/"
-        + "logging-level.toml: line 1: name has to be a text in quotes", "is a warning that says why");
+    assert_streq(&line, around(around("kiran::reload: a scene can't be loaded again path=", " error="),
+        ": line 1: name has to be a text in quotes"), "is a warning that says why");
     var shaders: KiranShaderReloader;
     var events: KiranEvents;
     assert(kiran_shader_reloader_init(&shaders) == 1 && kiran_events_init(&events) == 1, "shaders");
@@ -88,7 +99,7 @@ fn main() {
     told = 0;
     r, v = kiran_shader_reloader_notify(&shaders, w, 0);
     assert(told == 1 && last == SK_INFO, "one that has changed");
-    assert_streq(&line, "kiran::reload: a shader has changed path=build/logging-level.toml", "is told, too");
+    assert_streq(&line, around("kiran::reload: a shader has changed path=", ""), "is told, too");
     kiran_shader_reloader_drop(&shaders);
     kiran_scene_reloader_drop(&it);
     xunlink(file);

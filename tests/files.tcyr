@@ -292,6 +292,15 @@ fn linkless(path: cstring): i64 {
     var t, v = _kiran_path_linkless(path, strlen(path), err);
     return t == Ok;
 }
+# A place below the folder for links, which is another one for each run, with something in front.
+fn linked(before: cstring, what: cstring): cstring {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, before);
+    str_builder_add_cstr(sb, "build/links-");
+    str_builder_add_int(sb, sys_getpid());
+    str_builder_add_cstr(sb, what);
+    return str_cstr(str_builder_build(sb));
+}
 # See linkless.
 fn test_linkless() {
     test_group("without any link");
@@ -301,20 +310,21 @@ fn test_linkless() {
     assert(linkless("/etc/passwd") == 0 && linkless("/") == 0, "one from the top is refused");
     assert(streq(kiran_error_text(err), "a path has to begin in the working directory here: /") == 1,
       "and that is said");
-    xmkdir_p("build/links/deep", 0x1C0);
-    if (xsymlink("../../src", "build/links/src") == 0) {
-        assert(linkless("build/links/src/files.cyr") == 0, "a link on the way is refused, also one that stays in here");
-        assert(streq(kiran_error_text(err), "a path may not go over a link here: build/links/src/files.cyr") == 1,
+    xmkdir_p(linked("", "/deep"), 0x1C0);
+    if (xsymlink("../../src", linked("", "/src")) == 0) {
+        assert(linkless(linked("", "/src/files.cyr")) == 0,
+          "a link on the way is refused, also one that stays in here");
+        assert(streq(kiran_error_text(err), linked("a path may not go over a link here: ", "/src/files.cyr")) == 1,
           "and that as well");
-        assert(linkless("build/links/src") == 0 && linkless("build/links/deep/file") == 1, "or at its end");
-        xsymlink("/nowhere/at/all", "build/links/gone");
-        assert(linkless("build/links/gone") == 0
-          && linkless("build/links/gone/file") == 0, "and one that leads nowhere");
-        if (xunlink("build/links/src") != 0) { xrmdir("build/links/src"); }
-        if (xunlink("build/links/gone") != 0) { xrmdir("build/links/gone"); }
+        assert(linkless(linked("", "/src")) == 0 && linkless(linked("", "/deep/file")) == 1, "or at its end");
+        xsymlink("/nowhere/at/all", linked("", "/gone"));
+        assert(linkless(linked("", "/gone")) == 0
+          && linkless(linked("", "/gone/file")) == 0, "and one that leads nowhere");
+        if (xunlink(linked("", "/src")) != 0) { xrmdir(linked("", "/src")); }
+        if (xunlink(linked("", "/gone")) != 0) { xrmdir(linked("", "/gone")); }
     }
-    xrmdir("build/links/deep");
-    xrmdir("build/links");
+    xrmdir(linked("", "/deep"));
+    xrmdir(linked("", ""));
 }
 
 # The harness.

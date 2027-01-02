@@ -619,24 +619,25 @@ fn test_full() {
     file_write_all(path, &glb_bytes, n);
     leaves_data();
     n = glb(LEAVES);
-    file_write_all("build/stage-other.glb", &glb_bytes, n);
+    var other = level_file("other.glb", 9);
+    file_write_all(other, &glb_bytes, n);
     right = new_world();
     from_file(path, 0.0);
     right = right & (show() == 5);
     var first = shelf.model_bytes;
     shelf.models_most = 10 * first;
-    from_file("build/stage-other.glb", 0.0);
+    from_file(other, 0.0);
     assert(right == 1 && first > 3096 && show() == 12 && shelf.model_bytes > first
       && shelf.model_bytes < shelf.models_most, "another model that there is room for");
     right = new_world();
     from_file(path, 0.0);
     right = right & (show() == 5);
     shelf.models_most = first + 100;
-    from_file("build/stage-other.glb", 0.0);
+    from_file(other, 0.0);
     assert(right == 1 && show() == 5 && show() == 5 && vec_len(shelf.models) == 2 && shelf.model_bytes == first,
       "and one that there is none for, without which all else is seen");
     xunlink(path);
-    xunlink("build/stage-other.glb");
+    xunlink(other);
 }
 
 # Copies a file. Returns whether that went well.
@@ -660,13 +661,15 @@ fn level_files(): i64 {
     }
     return right;
 }
-# The name of one of them, such as build/stage-1-red.png.
+# The name of one of them, such as build/stage-1-red.png-4711: this suite can run for several targets at once.
 fn level_file(what: cstring, k): cstring {
     var sb = str_builder_new();
     str_builder_add_cstr(sb, "build/stage-");
     str_builder_add_int(sb, k);
     str_builder_add_cstr(sb, "-");
     str_builder_add_cstr(sb, what);
+    str_builder_add_cstr(sb, "-");
+    str_builder_add_int(sb, sys_getpid());
     return str_cstr(str_builder_build(sb));
 }
 var in_level: i64[8];
