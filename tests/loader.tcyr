@@ -123,6 +123,43 @@ fn test_files() {
     xunlink(b);
     return 0;
 }
+# By other threads.
+fn test_threads() {
+    test_group("read by other threads");
+    var jobs: KiranJobs;
+    assert(kiran_jobs_init(&jobs, 3) == 1, "some threads");
+    var a = in_top("a.txt");
+    write(a, "the first");
+    for (var i = 0; i < 40; i += 1) { kiran_loader_add(l, i, a); }
+    kiran_loader_add(l, 40, "not/there.txt");
+    assert(kiran_loader_poll_in(l, &jobs, 0) == 0 && kiran_loader_pending(l) == 41, "none at a time is none");
+    var right = kiran_loader_poll_in(l, &jobs, 4) == 0;
+    var n = 0;
+    while (kiran_loader_is_busy(l) == 1) {
+        kiran_loader_poll_in(l, &jobs, 4);
+        while (n < 40 && kiran_loader_done(l) > 0) {
+            right = right & next_is(n, KIRAN_LOAD_READY, "the first");
+            n = n + 1;
+        }
+        sleep_ms(1);
+    }
+    assert(right == 1 && n == 40, "all come, in the order in which they were asked for");
+    assert(next_is(40, KIRAN_LOAD_FAILED, "there is no such file: not/there.txt") == 1,
+      "and one that isn't there says so");
+    # Somebody else waits for them, or nobody wants them any more.
+    for (var i = 0; i < 9; i += 1) { kiran_loader_add(l, i, a); }
+    kiran_loader_poll_in(l, &jobs, 9);
+    assert(kiran_loader_poll(l, 5) == 5
+      && next_is(0, KIRAN_LOAD_READY, "the first") == 1, "kiran_loader_poll waits for them");
+    kiran_loader_drop(l);
+    assert(kiran_loader_pending(l) == 0 && kiran_loader_take(l) == 0, "what nobody takes is given back");
+    assert(kiran_jobs_drop(&jobs) == 1, "also by the threads");
+    # Without threads.
+    kiran_loader_add(l, 1, a);
+    assert(kiran_loader_poll_in(l, &jobs, 2) == 1
+      && next_is(1, KIRAN_LOAD_READY, "the first") == 1, "without threads at once");
+    xunlink(a);
+}
 
 # What nobody takes goes with the loader, and without memory it says so.
 fn test_memory() {
@@ -171,6 +208,7 @@ fn main(): i64 {
     xmkdir_p(top, 0x1C0);
     test_queue();
     test_files();
+    test_threads();
     test_memory();
     assert(xrmdir(top) == 0, "nothing is left of the files");
     return assert_summary();

@@ -103,7 +103,7 @@ FAULTS = [
     ("dist", "a body in 3D that is never turned", [(f, "    s.rotation = _kiran_quat_unit(place.rotation);\n", "") for f in ("src/motion_3d.cyr", "dist/kiran-physics-3d.cyr")], "consumer_physics_3d.cyr goes wrong"),
     ("dist", "water that lifts nothing", [(f, "var lift: f64 = density * pull * volume", "var lift: f64 = 0.0 * density * pull * volume") for f in ("src/fluid_bodies.cyr", "dist/kiran-fluid-bodies.cyr")], "consumer_fluids.cyr goes wrong"),
     ("dist", "bodies that nobody lets walk", [(f, "    t, v = physics.world.set_body_state(b.body, s);\n", "") for f in ("src/walk_bodies.cyr", "dist/kiran-navigation-bodies.cyr")], "consumer_navigation.cyr goes wrong"),
-    ("dist", "a file that is read as silence", [(f, "    a.load = &_kiran_sound_read_file;\n", "") for f in ("src/sound_files.cyr", "dist/kiran-audio-files.cyr")], "consumer_audio.cyr goes wrong"),
+    ("dist", "a file that is read as silence", [(f, "    a.read = &_kiran_sound_read_file;\n", "") for f in ("src/sound_files.cyr", "dist/kiran-audio-files.cyr")], "consumer_audio.cyr goes wrong"),
     ("dist", "a door that lets nothing through", [(f, "    r.area = 4.0 * size * r.open;\n", "    r.area = 0.0 * size * r.open;\n") for f in ("src/rooms.cyr", "dist/kiran-acoustics.cyr")], "consumer_acoustics.cyr goes wrong"),
     ("dist", "a film without its sound", [(f, "    a.makers[_KIRAN_MAKES_FILMS] = &_kiran_films_mix;\n", "    a.makers[_KIRAN_MAKES_FILMS] = 0;\n") for f in ("src/films.cyr", "dist/kiran-media.cyr")], "consumer_media.cyr goes wrong"),
     ("dist", "a guard who says nothing", [(f, "    a.makers[_KIRAN_MAKES_SPEECH] = &_kiran_talk_all;\n", "    a.makers[_KIRAN_MAKES_SPEECH] = 0;\n") for f in ("src/talk.cyr", "dist/kiran-voice.cyr")], "consumer_voice.cyr goes wrong"),
@@ -208,6 +208,24 @@ def edit(where, file, old, new):
         f.write(text.replace(old, new, 1))
 
 
+def placeless():
+    """Every planted fault whose place is gone, which is seen before the first one is planted, and by the gate for cleanliness."""
+    out = []
+    for parts, what, edits, _ in FAULTS:
+        texts = {}
+        for file, old, new in edits + QUICK:
+            path = os.path.join(ROOT, file)
+            if old is None:
+                texts[file] = new
+                continue
+            if file not in texts:
+                texts[file] = open(path).read() if os.path.exists(path) else ""
+            if old not in texts[file]:
+                out.append(f"{parts}, {what}: {file} has no {old[:60]!r}")
+            texts[file] = texts[file].replace(old, new, 1)
+    return out
+
+
 def answers_of(files):
     """The first of the answering programs that has one of these files in it; what is in the core is in all of them."""
     programs = sorted(glob.glob(os.path.join(ROOT, "tests", "answers*.cyr")), key=len)
@@ -229,7 +247,7 @@ def plant(job):
         shutil.copy2(second, os.path.join(where, "build", "second"))
     for e in edits + QUICK:
         edit(where, *e)
-    env = dict(os.environ, JOBS="2")
+    env = dict(os.environ, JOBS="2", PLANTED="1")
     env.setdefault("MABDA", os.path.join(os.path.dirname(ROOT), "mabda"))
     env.setdefault("WASMTIME_EXE", os.path.join(ROOT, "build", "tools", "wasmtime.exe"))
     if os.path.isfile(os.path.join(ROOT, "build", "gates", "wine", "system.reg")):
@@ -272,6 +290,10 @@ def wine_server(how):
 
 def main():
     asked = sys.argv[1:]
+    gone = placeless()
+    if gone or asked == ["--check"]:
+        print("\n".join(gone) or f"{len(FAULTS)} faults have their places")
+        sys.exit(len(gone) > 0)
     jobs = [(k, f) for k, f in enumerate(FAULTS) if not asked or set(f[0].split()) <= set(asked)]
     if not jobs:
         sys.exit(__doc__)

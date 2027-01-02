@@ -2450,9 +2450,10 @@ in a window of their own, as an editor does, calls kiran_game_frame as well, han
 # how many steps are still to be done in the pause. `playing` is 1 in a frame. There are two states of what the player
 # does, as a step and a picture each have what is new to them: one is the world's KiranInput, `here` says which, and the
 # other one waits in `input`. `part` is for kiran_game_part, and `pace` is
-# what kiran_game_pace says, or 0.
+# what kiran_game_pace says, or 0. `hurry` is 1 in kiran_game_play.
 struct KiranGame {
-    systems: KiranScheduler; parts; paused; over; asked; playing; here; part: f64; pace; input: KiranInput;
+    systems: KiranScheduler; parts; paused; over; asked; playing; here; part: f64; pace; hurry;
+    input: KiranInput;
 }
 
 # Gives a world its loop, and a KiranClock, KiranEvents, KiranCommands and a KiranInput, unless it has them. It comes
@@ -3328,7 +3329,8 @@ for (var one = kiran_loader_take(&loader); one != 0; one = kiran_loader_take(&lo
 }
 ```
 
-Each file is read whole, and by the thread that asks: one that is large takes its time.
+Each file is read whole, and by the thread that asks: one that is large takes its time. kiran_loader_poll_in lets the
+threads of a KiranJobs read them instead, and the game goes on meanwhile.
 
 ```cyrius
 # How many bytes a file may have: 256 MiB.
@@ -3337,7 +3339,7 @@ const KIRAN_ASSET_MOST = 0x10000000;
 # How far a file is.
 enum KiranLoadStatus {
     KIRAN_LOAD_PENDING = 1;
-    # Being read. Nobody sees this as long as a file is read by the thread that asks.
+    # Being read by another thread.
     KIRAN_LOAD_LOADING = 2;
     KIRAN_LOAD_READY = 3;
     KIRAN_LOAD_FAILED = 4;
@@ -3345,8 +3347,9 @@ enum KiranLoadStatus {
 
 # A file that is wanted: the number of its asset, or whatever else the game knows it by, and its path. Once it is
 # KIRAN_LOAD_READY its `size` bytes are at `data`, and when it has KIRAN_LOAD_FAILED `error` says why, see
-# kiran_load_error. `next` is the loader's.
-struct KiranLoad { handle; path: Str; status: KiranLoadStatus; data; size; next; error: KiranError; }
+# kiran_load_error. `next` is the loader's, and so are `work`, a _KiranLoadWork for both threads, and `code`, what came
+# of it.
+struct KiranLoad { handle; path: Str; status: KiranLoadStatus; data; size; next; work; code; error: KiranError; }
 
 # Files that are wanted, from `first` to `last`, and those that are done, in the order in which they were asked for.
 struct KiranLoader { first; last; pending; done_first; done_last; done; }
@@ -3358,7 +3361,7 @@ fn kiran_loader_init(l: *KiranLoader): i64
 fn kiran_loader_drop(l: *KiranLoader): i64
 
 # Gives back a file that was taken, with its bytes. Whoever wants to keep these sets `data` to 0, and calls fl_free for
-# them later.
+# them later. One that is being read is given back once it is.
 fn kiran_load_free(one: *KiranLoad): i64
 
 # Asks for the file at `path`. Returns 1, or 0 without memory. Whether the path is a right one is seen when it is read.
@@ -3368,6 +3371,11 @@ fn kiran_loader_add(l: *KiranLoader, handle, path: cstring): i64
 # directory fails, and so does what is no ordinary file, or has more than KIRAN_ASSET_MOST bytes. Returns how many are
 # done by this, read or failed.
 fn kiran_loader_poll(l: *KiranLoader, most): i64
+
+# Like kiran_loader_poll, but the threads of `p` read the files, `most` at a time at most, and this waits for none:
+# call it in each frame. They are done in the order in which they were asked for, also when a later one was quicker.
+# Returns how many have become done by this. Without threads it reads `most` of them itself.
+fn kiran_loader_poll_in(l: *KiranLoader, p: *KiranJobs, most): i64
 
 # Takes the next file that is done, for kiran_load_free, or 0.
 fn kiran_loader_take(l: *KiranLoader): *KiranLoad

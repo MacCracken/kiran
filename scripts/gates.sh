@@ -114,6 +114,8 @@ part_hygiene() {
     [ -z "$twice" ] || bad "more than one module has: $(echo $twice)"
     python3 scripts/check_docs.py "$OUT/kiran" || bad "the documents"
     python3 scripts/reference.py --check || bad "the reference"
+    # A copy with a fault in it has no place for that any more.
+    [ -n "${PLANTED:-}" ] || python3 scripts/gates_faults.py --check || bad "a planted fault has no place"
 }
 named() { # named <sections> <files, or folders of suites>...: whether each of them names the modules of these sections
     local s=$1 f one

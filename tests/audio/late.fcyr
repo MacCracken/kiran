@@ -1,0 +1,186 @@
+# late.fcyr — sounds that other threads read, in random games: they are asked for, heard, stopped, forgotten and loaded
+# while they are read, files are broken or not there, memory runs out, and worlds end in the middle of it. Nothing may
+# crash or hang, no memory may be lost, and what is heard in the end has to be right.
+
+const RATE = 16000;
+const ROUNDS = 150;
+const FILES = 6;
+
+var seed: u64 = 0;
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var top: cstring = "";                                     # the folder of this fuzzer
+var names = 0;                                             # a vec of paths
+var real = 0;                                              # the engine's own way to read
+var wrong = 0;
+var late = 0;                                              # how often a sound wasn't there yet
+var heard = 0;                                             # how often one was there
+var ended = 0;                                             # how many worlds ended while a file was read
+
+# A random number below n.
+fn below(n): i64 {
+    seed = seed * 6364136223846793005 + 1442695040888963407;
+    return (seed >> 33) % n;
+}
+# One of the paths.
+fn some(): Str { return vec_get(names, below(FILES)); }
+# Reads as the engine does, sometimes a little later.
+fn read(rate, path: Str, came, e): i64 {
+    if (str_len(path) % 2 == 0) { sleep_ms(1); }
+    return callptr(real, rate, path, came, e);
+}
+# The engine.
+fn audio(): *KiranAudio { return kiran_resource_mut<KiranAudio>(world); }
+# Writes a sound of so many frames.
+fn write(name: cstring, n, rate, flac, broken): i64 {
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, top);
+    str_builder_add_cstr(sb, "/");
+    str_builder_add_cstr(sb, name);
+    var path: Str = str_builder_build(sb);
+    vec_push(names, str_from(str_cstr(path)));
+    if (n == 0) { return 0; }
+    var v = vec_new();
+    for (var i = 0; i < n; i += 1) { vec_push(v, _kiran_f64_bits(f64_from(i % 2000 + 1) / 32768.0)); }
+    var bytes = alloc(8 * n + 100000);
+    var size = 0;
+    if (flac == 1) {
+        size = flac_encode(v, rate, 1, 16, bytes);
+    } else { size = wav_encode(v, rate, 1, PCM_I16, bytes); }
+    if (broken == 1) { size = size / 2; }
+    return file_write_all(str_cstr(path), bytes, size);
+}
+# Somebody new with one of the sounds.
+fn play(): i64 {
+    var t, e = kiran_spawn(world, err);
+    if (t == Err) { return 0; }
+    var s: KiranSoundSource;
+    if (kiran_sound_init(&s, some()) == 0) { return 0; }
+    kiran_sound_looping(&s, below(3) == 0);
+    kiran_sound_play(&s);
+    var v = 0;
+    t, v = kiran_set(world, e, &s, err);
+    if (t == Err) { kiran_sound_drop(&s); }
+    return 1;
+}
+# How many files are being read.
+fn being_read(): i64 {
+    var n = 0;
+    var a: *KiranAudio = audio();
+    for (var i = 0; i < vec_len(a.files); i += 1) {
+        var d: *KiranSoundData = _kiran_sound_data(vec_get(a.files, i));
+        if (d.job != 0) {
+            n = n + 1;
+            if (d.samples != 0 || d.bad != 0) { wrong = wrong + 1; }
+        }
+    }
+    return n;
+}
+# One thing that happens.
+fn happens(): i64 {
+    var t, v = Ok(0);
+    match below(9) {
+        0 => { play(); }
+        1 => { play(); }
+        2 => { kiran_audio_forget(audio(), some()); }
+        3 => { t, v = kiran_audio_load(audio(), some(), err); }
+        4 => { t, v = kiran_audio_ready(world, err); }
+        5 => { t, v = kiran_game_play(world, 1 + below(3), err); }
+        6 => {
+            # Without memory for a while, also for the threads.
+            fl_fail_after(below(12));
+            t, v = kiran_game_frame(world, 0.02, err);
+            fl_fail_after(-1);
+        }
+        _ => { t, v = kiran_game_frame(world, 0.02, err); }
+    }
+    return 1;
+}
+# One game.
+fn round(): i64 {
+    var t, v = kiran_world_new(err);
+    world = v;
+    t, v = kiran_game_start(world, err);
+    t, v = kiran_audio_start(world, RATE, err);
+    t, v = kiran_audio_read_files(world, err);
+    t, v = kiran_audio_play(world, 0, 0, err);
+    real = audio().read;
+    audio().read = &read;
+    if (below(6) > 0) { t, v = kiran_audio_read_behind(world, err); }
+    for (var n = 5 + below(30); n > 0; n = n - 1) {
+        happens();
+        late = late + being_read();
+    }
+    if (being_read() > 0) { ended = ended + 1; }
+    # Whatever was before: a file that is all right can be had.
+    if (below(2) == 0) {
+        t, v = kiran_audio_load(audio(), vec_get(names, 0), err);
+        if (t == Err || v != 3000) {
+            wrong = wrong + 1;
+            println(kiran_error_text(err));
+        } else { heard = heard + 1; }
+    }
+    kiran_world_free(world);
+    return 1;
+}
+
+# Every allocation refused, one after the other, while a file is handed to another thread: then it is read here.
+fn refused(): i64 {
+    for (var n = 0; n < 8; n += 1) {
+        var t, v = kiran_world_new(err);
+        world = v;
+        t, v = kiran_game_start(world, err);
+        t, v = kiran_audio_start(world, RATE, err);
+        t, v = kiran_audio_read_files(world, err);
+        t, v = kiran_audio_read_behind(world, err);
+        fl_fail_after(n);
+        _kiran_audio_comes(world, audio(), vec_get(names, 0));
+        fl_fail_after(-1);
+        t, v = kiran_audio_load(audio(), vec_get(names, 0), err);
+        if (t == Err || v != 3000) { wrong = wrong + 1; }
+        kiran_world_free(world);
+    }
+    return 1;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    seed = 20270101;
+    err = alloc(sizeof(KiranError));
+    names = vec_new();
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "build/late-");
+    str_builder_add_int(sb, clock_now_ns());
+    top = str_cstr(str_builder_build(sb));
+    xmkdir_p(top, 0x1C0);
+    write("a.wav", 3000, RATE, 0, 0);
+    write("bc.flac", 9000, RATE, 1, 0);
+    write("d.wav", 2000, 22050, 0, 0);
+    write("ef.flac", 5000, RATE, 1, 1);
+    write("g.wav", 200, RATE, 0, 0);
+    write("none.wav", 0, 0, 0, 0);
+    # shravan keeps its tables from the first time, and can't do without memory for them yet (L75).
+    var t, v = kiran_world_new(err);
+    world = v;
+    t, v = kiran_audio_start(world, RATE, err);
+    t, v = kiran_audio_read_files(world, err);
+    for (var i = 0; i < FILES; i += 1) { t, v = kiran_audio_load(audio(), vec_get(names, i), err); }
+    kiran_world_free(world);
+    var live = 0;
+    for (var i = 0; i < ROUNDS && wrong == 0; i += 1) {
+        if (i == 30) { live = fl_live_count(); }
+        round();
+    }
+    refused();
+    assert_eq(wrong, 0, "what is read is right");
+    assert(late > ROUNDS && heard > ROUNDS / 4 && ended > 3, "enough of all kinds");
+    assert_eq(fl_live_count(), live, "and no memory is lost");
+    for (var i = 0; i < FILES; i += 1) { xunlink(str_cstr(vec_get(names, i))); }
+    xrmdir(top);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

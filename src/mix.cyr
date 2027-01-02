@@ -16,8 +16,9 @@
 # A sound that was read: `samples`, f32s for the engine's rate, each frame one after the other. `bad` is what went
 # wrong with it, and then it has none. Of one that is made while it is heard only the last frames are there, so many
 # that `mask` has a bit for each of them: frame i is at i & mask. For one that is there as a whole that is -1. `rest`
-# is 0 when all `samples` are finished, and else what the others are made of.
-struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; mask; rest: *KiranSoundRest; }
+# is 0 when all `samples` are finished, and else what the others are made of. `job` is the KiranSoundJob that reads it
+# (sound_later.cyr), or 0.
+struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; mask; rest: *KiranSoundRest; job; }
 
 # What there is of a sound that came at another rate than the engine's, until all of it was brought to that: `total`
 # frames of f64s in `each` channels at `from`, in the memory of `arena`, as this is itself. `by` is what makes the
@@ -73,13 +74,15 @@ const _KIRAN_MAKERS = 4;
 #
 # `clock` and `graph` are dhvani's. `files` has the sounds, `voices` those that are heard and `tails` those that end.
 # `ready` has the last block, of which `waiting` frames are still to be fetched, and `heard` how many sounds were in
-# it. `load` and `play` are functions of the other bundles, or 0, `makers` what they add to a block, and `hall` a
-# KiranHall of theirs. `rates` are the KiranSoundRate that there are.
+# it. `read`, see KiranSoundCame, and `play` are functions of the other bundles, or 0, `makers` what they add to a
+# block, and `hall` a KiranHall of theirs. `rates` are the KiranSoundRate that there are. `behind` is 1 when files are
+# read while the game goes on.
 # rust src/audio.rs: AudioEngine
 struct KiranAudio {
     master_volume: f32; sample_rate; buffer_size; listener; has_listener;
     clock; graph; input; processor; left; right; both; one; limiter; arena;
-    files; voices; tails; ready: *f32; waiting; heard; load; play; makers: i64[_KIRAN_MAKERS]; hall: *KiranHall; rates;
+    files; voices; tails; ready: *f32; waiting; heard; read; play; makers: i64[_KIRAN_MAKERS]; hall: *KiranHall; rates;
+    behind;
 }
 
 # An address as a sound.
@@ -279,6 +282,7 @@ fn _kiran_sound_data_free(p): i64 {
     _kiran_text_free(d.path);
     fl_free(d.samples);
     _kiran_rest_free(d);
+    _kiran_sound_job_leave(_kiran_sound_job(d.job));
     return fl_free(d);
 }
 
@@ -386,9 +390,9 @@ const KIRAN_SOUND_MOST = 134217728;
 
 # Whether one of so many frames at this rate would have more. A small file can say that it has one frame in a second.
 #must_use
-fn _kiran_audio_too_long(a: *KiranAudio, frames, channels, rate): i64 {
+fn _kiran_audio_too_long(engine, frames, channels, rate): i64 {
     if (frames > KIRAN_SOUND_MOST) { return 1; }
-    var many: f64 = f64_from(frames) * f64_from(channels) * f64_from(a.sample_rate) / f64_from(rate);
+    var many: f64 = f64_from(frames) * f64_from(channels) * f64_from(engine) / f64_from(rate);
     return many > f64_from(KIRAN_SOUND_MOST);
 }
 
@@ -401,7 +405,7 @@ fn kiran_audio_give(a: *KiranAudio, path: Str, samples: *f32, frames, channels, 
     if (frames < 0 || channels < 1 || channels > 32 || rate < 1 || rate > 768000) {
         return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a sound has 1 to 32 channels, and a rate of 1 to 768000");
     }
-    if (_kiran_audio_too_long(a, frames, channels, rate) == 1) {
+    if (_kiran_audio_too_long(a.sample_rate, frames, channels, rate) == 1) {
         return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this sound is too long");
     }
     var d: *KiranSoundData = _kiran_audio_entry(a, path);
@@ -430,11 +434,22 @@ fn _kiran_audio_fetch(a: *KiranAudio, path: Str, err: *KiranError): Result {
     var d: *KiranSoundData = _kiran_audio_entry(a, path);
     if (d == 0) { return _kiran_fail_memory(err); }
     if (d.samples != 0) { return Ok(d.frames); }
-    if (a.load == 0) {
+    if (a.read == 0) {
         d.bad = KIRAN_ERR_FILE;
         return _kiran_fail_about(err, KIRAN_ERR_FILE, "nobody here reads sound files: ", str_data(path), str_len(path));
     }
-    var code = callptr(a.load, a, d, err);
+    # It may be read already. When there was no memory then, there may be some now.
+    var code = KIRAN_ERR_OUT_OF_MEMORY;
+    if (d.job != 0) {
+        _kiran_sound_job_wait(_kiran_sound_job(d.job));
+        code = _kiran_sound_job_take(a, d, err);
+    }
+    if (code == KIRAN_ERR_OUT_OF_MEMORY) {
+        var came: KiranSoundCame;
+        memset(&came, 0, sizeof(KiranSoundCame));
+        code = callptr(a.read, a.sample_rate, path, &came, err);
+        if (code == 0) { code = _kiran_sound_accept(a, d, &came, err); }
+    }
     if (code == 0) { return Ok(d.frames); }
     # Memory may be there the next time.
     d.bad = code;
@@ -1112,6 +1127,8 @@ fn _kiran_audio_files(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *
             var d: *KiranSoundData = _kiran_audio_find(a, s.source);
             var err: KiranError;
             if (d == 0 || (d.samples == 0 && d.bad == 0)) {
+                # One that is still being read begins with the first block after that.
+                if (_kiran_audio_comes(w, a, s.source) == 0) { continue; }
                 var t, code = _kiran_audio_fetch(a, s.source, &err);
                 d = _kiran_audio_find(a, s.source);
                 if (t == Err) {

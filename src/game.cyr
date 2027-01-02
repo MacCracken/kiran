@@ -27,9 +27,10 @@
 # how many steps are still to be done in the pause. `playing` is 1 in a frame. There are two states of what the player
 # does, as a step and a picture each have what is new to them: one is the world's KiranInput, `here` says which, and the
 # other one waits in `input`. `part` is for kiran_game_part, and `pace` is
-# what kiran_game_pace says, or 0.
+# what kiran_game_pace says, or 0. `hurry` is 1 in kiran_game_play.
 struct KiranGame {
-    systems: KiranScheduler; parts; paused; over; asked; playing; here; part: f64; pace; input: KiranInput;
+    systems: KiranScheduler; parts; paused; over; asked; playing; here; part: f64; pace; hurry;
+    input: KiranInput;
 }
 
 # An address as a loop.
@@ -355,14 +356,24 @@ fn kiran_game_play(w: *KiranWorld, steps, err: *KiranError): Result {
         if (g.over == 1 || g.paused == 1) { return Ok(i); }
         var f = KiranGameFailure { 0, err };
         g.playing = 1;
+        g.hurry = 1;
         _kiran_game_events(w);
         _kiran_game_ahead(w);
         _kiran_game_step(w, g, &f);
         _kiran_game_picture(w, g, 1.0, &f);
         g.playing = 0;
+        g.hurry = 0;
         _kiran_game_result(g, &f)?;
     }
     return Ok(steps);
+}
+
+# Whether nobody waits for a picture, in kiran_game_play. Then whatever takes time may take it, and has to be there.
+#must_use
+fn _kiran_game_hurries(w: *KiranWorld): i64 {
+    var g: *KiranGame = kiran_resource<KiranGame>(w);
+    if (g == 0) { return 0; }
+    return g.hurry;
 }
 
 # Which part of the way from before the last step to now this picture shows, from 0 to 1: for the systems of

@@ -40,7 +40,7 @@ Each sound that is made, and each file while it is read, gets memory of its own,
 - **Positive** — A game says what makes a sound, and has it.
 - **Positive** — 32 sounds in the world take 0.9 ms for a block that lasts 21, on one core, and rain 0.14 ms.
 - **Negative** — A sound is read whole and stays in memory: a minute in stereo takes 23 MB at 48,000 frames a second. Long music is better handed in by the game in pieces until sounds can be read while they play.
-- **Negative** — A sound is read when it is first heard, and that frame waits for it. `kiran_audio_load` reads it before.
+- **Negative** — A sound is read when it is first heard, and that frame waits for it. `kiran_audio_load` reads it before, and since 2.1.0 other threads can ([ADR 035](035-files-that-are-read-beside-the-game.md)).
 - **Negative** — An `.ogg` file is read when it has Opus in it, and not with Vorbis, which is more common (L37): then the error says so. WAV, FLAC, AIFF, MP3, AAC and M4A files are read on every target.
 - **Negative** — A sound with more than two channels becomes their mean.
 - **Negative** — In front and behind sound the same, and so do above and below: two loudspeakers can't tell them apart. Walls, rooms and doors are in [ADR 017](017-rooms-that-are-heard.md).

@@ -5,6 +5,7 @@
 # Do not edit -- rebuild with: cyrius distlib
 
 # Requires (compile-verified; the leaves of dist/kiran-audio-files.deps):
+include "lib/chrono.cyr"
 include "lib/freelist.cyr"
 include "lib/io.cyr"
 
@@ -33,12 +34,24 @@ fn _kiran_sound_why(code): cstring {
     return "it is broken";
 }
 
-# Reads a sound from its file. Returns 0, or a code with the reason in `err`.
-fn _kiran_sound_read_file(a: *KiranAudio, d: *KiranSoundData, err: *KiranError): i64 {
-    var t, v = kiran_asset_path_check(d.path, err);
+# Held by whoever is in one of shravan's decoders. UPSTREAM(L74) — they share what they work with, so only one thread
+# may be in one of them at a time.
+var _kiran_decoders: i64[1];
+
+# Waits until nobody is in a decoder, and keeps the others out.
+fn _kiran_decoders_take(): i64 {
+    while (atomic_cas(&_kiran_decoders, 0, 1) == 0) { sleep_ms(1); }
+    return 1;
+}
+# Lets the next one in.
+fn _kiran_decoders_give(): i64 { return atomic_store_release(&_kiran_decoders, 0); }
+
+# Reads a sound from its file for an engine of this rate, see KiranSoundCame. Any thread may do this.
+fn _kiran_sound_read_file(engine, path: Str, came: *KiranSoundCame, err: *KiranError): i64 {
+    var t, v = kiran_asset_path_check(path, err);
     if (t == Err) { return v; }
     var many: i64[1];
-    t, v = _kiran_file_read(_kiran_text_c(d.path), KIRAN_ASSET_MOST, &many, err);
+    t, v = _kiran_file_read(_kiran_text_c(path), KIRAN_ASSET_MOST, &many, err);
     if (t == Err) { return v; }
     var code = 0;
     var al = _kiran_heap();
@@ -47,16 +60,18 @@ fn _kiran_sound_read_file(a: *KiranAudio, d: *KiranSoundData, err: *KiranError):
         t, code = _kiran_fail_memory(err);
         return code;
     }
+    _kiran_decoders_take();
     var read = codec_open_a(al, v, many[0]);
-    if (read < 0) { t, code = _kiran_sound_broken(d.path, _kiran_sound_why(read), err); } else {
+    _kiran_decoders_give();
+    if (read < 0) { t, code = _kiran_sound_broken(path, _kiran_sound_why(read), err); } else {
         var info: *ShrFormatInfo = _kiran_as<ShrFormatInfo>(decode_result_info(read));
         var buffer = dhvani_buffer_from_interleaved_a(al, decode_result_samples(read), info.ch, info.rate);
-        if (buffer == 0) { t, code = _kiran_sound_broken(d.path, "it has no sound in it", err); }
-        elif (_kiran_audio_too_long(a, dhvani_buffer_frames(buffer), info.ch, info.rate) == 1) {
-            t, code = _kiran_sound_broken(d.path, "it is too long", err);
+        if (buffer == 0) { t, code = _kiran_sound_broken(path, "it has no sound in it", err); }
+        elif (_kiran_audio_too_long(engine, dhvani_buffer_frames(buffer), info.ch, info.rate) == 1) {
+            t, code = _kiran_sound_broken(path, "it is too long", err);
         }
         else {
-            if (_kiran_audio_keep(al, a, d, buffer) == 0) { t, code = _kiran_fail_memory(err); }
+            if (_kiran_sound_came(engine, al, buffer, came) == 0) { t, code = _kiran_fail_memory(err); }
             al = 0;                                        # it is the sound's, or given back
         }
     }
@@ -81,7 +96,7 @@ fn _kiran_sound_broken(path: Str, why: cstring, err: *KiranError): Result {
 fn kiran_audio_read_files(w: *KiranWorld, err: *KiranError): Result {
     var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
     if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
-    a.load = &_kiran_sound_read_file;
+    a.read = &_kiran_sound_read_file;
     return Ok(0);
 }
 
@@ -96,7 +111,9 @@ fn kiran_audio_save(path: cstring, samples: *f32, frames, sample_rate, err: *Kir
     if (buffer != 0 && bytes != 0) {
         var to: *f64 = _kiran_f64s(dh_vec_data(dhvani_buffer_samples(buffer)));
         for (var i = 0; i < 2 * frames; i += 1) { to[i] = f32_to(samples[i]); }
+        _kiran_decoders_take();
         n = wav_encode(dhvani_buffer_samples(buffer), sample_rate, 2, PCM_I16, bytes);
+        _kiran_decoders_give();
     }
     _kiran_heap_free(al);
     if (n < 0) {

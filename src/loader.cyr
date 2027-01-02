@@ -8,7 +8,8 @@
 #         kiran_load_free(one);
 #     }
 #
-# Each file is read whole, and by the thread that asks: one that is large takes its time.
+# Each file is read whole, and by the thread that asks: one that is large takes its time. kiran_loader_poll_in lets the
+# threads of a KiranJobs read them instead, and the game goes on meanwhile.
 
 # How many bytes a file may have: 256 MiB.
 const KIRAN_ASSET_MOST = 0x10000000;
@@ -17,7 +18,7 @@ const KIRAN_ASSET_MOST = 0x10000000;
 # rust src/asset.rs: LoadStatus
 enum KiranLoadStatus {
     KIRAN_LOAD_PENDING = 1;
-    # Being read. Nobody sees this as long as a file is read by the thread that asks.
+    # Being read by another thread.
     KIRAN_LOAD_LOADING = 2;
     KIRAN_LOAD_READY = 3;
     KIRAN_LOAD_FAILED = 4;
@@ -25,9 +26,19 @@ enum KiranLoadStatus {
 
 # A file that is wanted: the number of its asset, or whatever else the game knows it by, and its path. Once it is
 # KIRAN_LOAD_READY its `size` bytes are at `data`, and when it has KIRAN_LOAD_FAILED `error` says why, see
-# kiran_load_error. `next` is the loader's.
+# kiran_load_error. `next` is the loader's, and so are `work`, a _KiranLoadWork for both threads, and `code`, what came
+# of it.
 # rust src/asset.rs: AsyncLoadRequest
-struct KiranLoad { handle; path: Str; status: KiranLoadStatus; data; size; next; error: KiranError; }
+struct KiranLoad { handle; path: Str; status: KiranLoadStatus; data; size; next; work; code; error: KiranError; }
+
+# What another thread does with a file: nothing, it reads it, it is done with it, or nobody wants it any more, and then
+# that thread gives it back.
+enum _KiranLoadWork {
+    _KIRAN_LOAD_IDLE = 0;
+    _KIRAN_LOAD_READS = 1;
+    _KIRAN_LOAD_DONE = 2;
+    _KIRAN_LOAD_LEFT = 3;
+}
 
 # Files that are wanted, from `first` to `last`, and those that are done, in the order in which they were asked for.
 # rust src/asset.rs: AsyncAssetLoader
@@ -43,6 +54,13 @@ fn _kiran_load(p): *KiranLoad { return p; }
 fn _kiran_load_error(one: *KiranLoad): *KiranError {
     var p = one;
     return p + offsetof(KiranLoad, error);
+}
+
+# The word that says what another thread does.
+#inline
+fn _kiran_load_work(one: *KiranLoad): i64 {
+    var p = one;
+    return p + offsetof(KiranLoad, work);
 }
 
 # Begins without any.
@@ -67,8 +85,9 @@ fn _kiran_loads_free(p): i64 {
 }
 
 # Gives back a file that was taken, with its bytes. Whoever wants to keep these sets `data` to 0, and calls fl_free for
-# them later.
+# them later. One that is being read is given back once it is.
 fn kiran_load_free(one: *KiranLoad): i64 {
+    if (atomic_cas(_kiran_load_work(one), _KIRAN_LOAD_READS, _KIRAN_LOAD_LEFT) == 1) { return 0; }
     _kiran_text_free(one.path);
     fl_free(one.data);
     return fl_free(one);
@@ -108,7 +127,7 @@ fn kiran_loader_add(l: *KiranLoader, handle, path: cstring): i64 {
     return 1;
 }
 
-# Reads one.
+# Reads one. Any thread may do this.
 fn _kiran_load_read(one: *KiranLoad): i64 {
     var err: *KiranError = _kiran_load_error(one);
     var size: i64[1];
@@ -118,14 +137,32 @@ fn _kiran_load_read(one: *KiranLoad): i64 {
     if (t == Ok) {
         one.data = v;
         one.size = size[0];
-        one.status = KIRAN_LOAD_READY;
-    } else { one.status = KIRAN_LOAD_FAILED; }
+        one.code = 0;
+    } else { one.code = v; }
+    return one.code;
+}
+
+# Reads one in another thread.
+fn _kiran_load_run(one: *KiranLoad, err: *KiranError): i64 {
+    _kiran_load_read(one);
+    if (atomic_cas(_kiran_load_work(one), _KIRAN_LOAD_READS, _KIRAN_LOAD_DONE) == 0) {
+        one.work = _KIRAN_LOAD_IDLE;
+        kiran_load_free(one);
+    }
+    return 0;                                              # whoever takes it is told
+}
+
+# Says how it went, once it was read.
+fn _kiran_load_end(one: *KiranLoad): i64 {
+    one.work = _KIRAN_LOAD_IDLE;
+    one.status = KIRAN_LOAD_READY;
+    if (one.code != 0) { one.status = KIRAN_LOAD_FAILED; }
     #ifdef KIRAN_LOGGING
     var e: KiranEvent;
-    if (t == Ok) { _kiran_event(&e, SK_INFO, "kiran::asset", "a file is read"); }
-    else { _kiran_event(&e, SK_WARN, "kiran::asset", kiran_error_text(err)); }
+    if (one.code == 0) { _kiran_event(&e, SK_INFO, "kiran::asset", "a file is read"); }
+    else { _kiran_event(&e, SK_WARN, "kiran::asset", kiran_error_text(_kiran_load_error(one))); }
     _kiran_event_int(&e, "asset", one.handle);
-    if (t == Ok) {
+    if (one.code == 0) {
         _kiran_event_bytes(&e, "path", str_data(one.path), str_len(one.path));
         _kiran_event_int(&e, "bytes", one.size);
     }
@@ -142,16 +179,54 @@ fn kiran_loader_poll(l: *KiranLoader, most): i64 {
     var n = 0;
     while (n < most && l.first != 0) {
         var one: *KiranLoad = _kiran_load(l.first);
-        l.first = one.next;
-        if (l.first == 0) { l.last = 0; }
-        one.next = 0;
-        _kiran_load_read(one);
-        if (l.done_last == 0) { l.done_first = one; } else { _kiran_load(l.done_last).next = one; }
-        l.done_last = one;
+        # Another thread may be at it.
+        if (one.status == KIRAN_LOAD_LOADING) { _kiran_load_wait(one); } else { _kiran_load_read(one); }
+        _kiran_loader_end(l);
         n = n + 1;
     }
-    l.pending = l.pending - n;
-    l.done = l.done + n;
+    return n;
+}
+
+# Waits until another thread has read a file.
+fn _kiran_load_wait(one: *KiranLoad): i64 {
+    while (atomic_load_acquire(_kiran_load_work(one)) != _KIRAN_LOAD_DONE) { sleep_ms(1); }
+    return 1;
+}
+
+# The first file that is wanted was read, and is among those that are done.
+fn _kiran_loader_end(l: *KiranLoader): i64 {
+    var one: *KiranLoad = _kiran_load(l.first);
+    l.first = one.next;
+    if (l.first == 0) { l.last = 0; }
+    one.next = 0;
+    _kiran_load_end(one);
+    if (l.done_last == 0) { l.done_first = one; } else { _kiran_load(l.done_last).next = one; }
+    l.done_last = one;
+    l.pending = l.pending - 1;
+    l.done = l.done + 1;
+    return 1;
+}
+
+# Like kiran_loader_poll, but the threads of `p` read the files, `most` at a time at most, and this waits for none:
+# call it in each frame. They are done in the order in which they were asked for, also when a later one was quicker.
+# Returns how many have become done by this. Without threads it reads `most` of them itself.
+fn kiran_loader_poll_in(l: *KiranLoader, p: *KiranJobs, most): i64 {
+    if (kiran_jobs_threads(p) == 0) { return kiran_loader_poll(l, most); }
+    var n = 0;
+    while (l.first != 0) {
+        if (atomic_load_acquire(_kiran_load_work(_kiran_load(l.first))) != _KIRAN_LOAD_DONE) { break; }
+        _kiran_loader_end(l);
+        n = n + 1;
+    }
+    var one: *KiranLoad = _kiran_load(l.first);
+    for (var i = 0; i < most && one != 0; i += 1) {
+        if (one.status == KIRAN_LOAD_PENDING) {
+            one.status = KIRAN_LOAD_LOADING;
+            one.work = _KIRAN_LOAD_READS;
+            kiran_jobs_submit(p, &_kiran_load_run, one);
+        }
+        one = _kiran_load(one.next);
+    }
     return n;
 }
 

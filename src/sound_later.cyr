@@ -1,0 +1,219 @@
+# sound_later.cyr — sound files that are read by another thread, while the game goes on.
+#
+#     kiran_audio_read_files(world, &err)?;
+#     kiran_audio_read_behind(world, &err)?;
+#     ...
+#     kiran_audio_ready(world, &err)?;                       # before a level begins: all that somebody in it has
+#
+# A minute of FLAC takes half a second to decode, and the picture stood still for that long when it was first heard.
+# Read behind, a sound begins as soon as it is there, from its beginning (the maintainer, 2027-01-01). Until then it
+# plays as far as the game is concerned: `playing` stays on.
+#
+# When a sound comes late then depends on the machine. So kiran_game_play, which goes as fast as it can and shows
+# nobody anything, waits for each: it gives the same bits everywhere.
+
+# What was read of a file, for an engine of some rate: `samples`, `frames` and `channels`, as those of KiranSoundData,
+# when it came at that rate. Else they are 0, and it is still to be brought to it: dhvani's `buffer`, in the memory of
+# `al`. The bundle for files has the function that reads, read(rate, path, came, err): 0, or a code with the reason in
+# `err`. It looks at nothing of the world's, as another thread may be the one that calls it.
+struct KiranSoundCame { samples: *f32; frames; channels; al; buffer; }
+
+# A file that is read by another thread: `read` is the engine's, and `code` what it returned, with the reason in `why`.
+# `state` is a _KiranSoundJobState, for both threads.
+struct KiranSoundJob { state; rate; path: Str; read; code; came: KiranSoundCame; why: KiranError; }
+
+# How far such a job is: at work, done, or not wanted any more, and then its thread gives it back.
+enum _KiranSoundJobState { _KIRAN_SOUND_JOB_WORKS = 0; _KIRAN_SOUND_JOB_DONE = 1; _KIRAN_SOUND_JOB_LEFT = 2; }
+
+# An address as a job.
+#inline
+fn _kiran_sound_job(p): *KiranSoundJob { return p; }
+# What it has read.
+#inline
+fn _kiran_sound_job_came(j: *KiranSoundJob): *KiranSoundCame {
+    var at = j;
+    return at + offsetof(KiranSoundJob, came);
+}
+# Why it couldn't.
+#inline
+fn _kiran_sound_job_why(j: *KiranSoundJob): *KiranError {
+    var at = j;
+    return at + offsetof(KiranSoundJob, why);
+}
+
+# ── what was read ────────────────────
+
+# Takes a buffer, which is in the memory `al`, for `came`, and brings it to f32s when it has the engine's rate. Then
+# `al` is given back, as it is without memory. Returns 1, or 0 without.
+fn _kiran_sound_came(rate, al, buffer, came: *KiranSoundCame): i64 {
+    if (dhvani_buffer_sample_rate(buffer) != rate && dhvani_buffer_frames(buffer) > 0) {
+        came.al = al;
+        came.buffer = buffer;
+        return 1;
+    }
+    var d: KiranSoundData;
+    memset(&d, 0, sizeof(KiranSoundData));
+    var right = _kiran_audio_whole(&d, buffer);
+    _kiran_heap_free(al);
+    came.samples = d.samples;
+    came.frames = d.frames;
+    came.channels = d.channels;
+    return right;
+}
+
+# Gives back what nobody has taken.
+fn _kiran_sound_came_free(came: *KiranSoundCame): i64 {
+    if (came.samples != 0) { fl_free(came.samples); }
+    _kiran_heap_free(came.al);
+    return memset(came, 0, sizeof(KiranSoundCame));
+}
+
+# Makes what was read the sound `d`. Returns 0, or a code without memory, and then it is given back.
+fn _kiran_sound_accept(a: *KiranAudio, d: *KiranSoundData, came: *KiranSoundCame, err: *KiranError): i64 {
+    var right = 0;
+    if (came.buffer != 0) { right = _kiran_audio_keep(came.al, a, d, came.buffer); } else {
+        right = _kiran_audio_put(d, came.samples, came.frames, came.channels, _kiran_sound_rest(0));
+    }
+    memset(came, 0, sizeof(KiranSoundCame));
+    if (right == 1) { return 0; }
+    var t, code = _kiran_fail_memory(err);
+    return code;
+}
+
+# ── jobs ────────────────────
+
+# Gives one back.
+fn _kiran_sound_job_free(j: *KiranSoundJob): i64 {
+    _kiran_sound_came_free(_kiran_sound_job_came(j));
+    _kiran_text_free(j.path);
+    return fl_free(j);
+}
+
+# What its thread does.
+fn _kiran_sound_job_run(j: *KiranSoundJob, err: *KiranError): i64 {
+    j.code = callptr(j.read, j.rate, j.path, _kiran_sound_job_came(j), _kiran_sound_job_why(j));
+    if (atomic_cas(j, _KIRAN_SOUND_JOB_WORKS, _KIRAN_SOUND_JOB_DONE) == 0) { _kiran_sound_job_free(j); }
+    return 0;                                              # whoever wants to hear it is told
+}
+
+# Nobody wants it any more. 0 is none.
+fn _kiran_sound_job_leave(j: *KiranSoundJob): i64 {
+    if (j == 0) { return 0; }
+    if (atomic_cas(j, _KIRAN_SOUND_JOB_WORKS, _KIRAN_SOUND_JOB_LEFT) == 1) { return 1; }
+    return _kiran_sound_job_free(j);
+}
+
+# Whether it is done.
+#must_use
+#inline
+fn _kiran_sound_job_is_done(j: *KiranSoundJob): i64 { return atomic_load_acquire(j) == _KIRAN_SOUND_JOB_DONE; }
+
+# Waits for it.
+fn _kiran_sound_job_wait(j: *KiranSoundJob): i64 {
+    while (_kiran_sound_job_is_done(j) == 0) { sleep_ms(1); }
+    return 1;
+}
+
+# Takes what one that is done has read for its sound, and gives it back. Returns 0, or a code with the reason in `err`.
+fn _kiran_sound_job_take(a: *KiranAudio, d: *KiranSoundData, err: *KiranError): i64 {
+    var j: *KiranSoundJob = _kiran_sound_job(d.job);
+    d.job = 0;
+    var code = j.code;
+    if (code == 0) { code = _kiran_sound_accept(a, d, _kiran_sound_job_came(j), err); }
+    elif (err != 0) { memcpy(err, _kiran_sound_job_why(j), sizeof(KiranError)); }
+    _kiran_sound_job_free(j);
+    return code;
+}
+
+# Lets another thread read a sound that isn't there yet. Returns 1, or 0 when there is none, or no memory.
+fn _kiran_sound_job_begin(w: *KiranWorld, a: *KiranAudio, d: *KiranSoundData): i64 {
+    var p: *KiranJobs = kiran_resource<KiranJobs>(w);
+    if (p == 0) { return 0; }
+    if (kiran_jobs_threads(p) == 0) { return 0; }
+    var j: *KiranSoundJob = _kiran_sound_job(fl_calloc(sizeof(KiranSoundJob)));
+    if (j == 0) { return 0; }
+    j.path = _kiran_text_copy(d.path);
+    if (j.path == 0) {
+        fl_free(j);
+        return 0;
+    }
+    j.rate = a.sample_rate;
+    j.read = a.read;
+    d.job = j;
+    kiran_jobs_submit(p, &_kiran_sound_job_run, j);
+    return 1;
+}
+
+# Whether a sound that isn't there yet can be fetched now: 0 as long as another thread reads it.
+fn _kiran_audio_comes(w: *KiranWorld, a: *KiranAudio, path: Str): i64 {
+    if (a.behind == 0 || a.read == 0) { return 1; }
+    var d: *KiranSoundData = _kiran_audio_entry(a, path);
+    if (d == 0) { return 1; }
+    if (d.job == 0) { if (_kiran_sound_job_begin(w, a, d) == 0) { return 1; } }
+    if (_kiran_game_hurries(w) == 1) { return 1; }
+    return _kiran_sound_job_is_done(_kiran_sound_job(d.job));
+}
+
+# ── in a world ────────────────────
+
+# Lets sound files be read by other threads from now on, while the game goes on: a sound that isn't there yet when it is
+# to be heard begins when it is. The world gets a KiranJobs unless it has one. `Err` without kiran_audio_start or
+# memory.
+fn kiran_audio_read_behind(w: *KiranWorld, err: *KiranError): Result {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    if (kiran_resource<KiranJobs>(w) == 0) {
+        var jobs: KiranJobs;
+        if (kiran_jobs_init(&jobs, kiran_cores() - 1) == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &jobs, err);
+        if (t == Err) {
+            kiran_jobs_drop(&jobs);
+            return Err(v);
+        }
+        a = kiran_resource_mut<KiranAudio>(w);
+    }
+    a.behind = 1;
+    return Ok(1);
+}
+
+# Goes through all the sounds that somebody in the world has, or that are to play when something happens: asks for them
+# when `fetch` is 0, and else fetches them. Returns how many could be read.
+fn _kiran_audio_all(w: *KiranWorld, a: *KiranAudio, fetch): i64 {
+    var n = 0;
+    var q: KiranQuery;
+    kiran_query<KiranSoundSource>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var s: *KiranSoundSource = kiran_query_get<KiranSoundSource>(&q);
+        n = n + _kiran_audio_one(w, a, s.source, fetch);
+    }
+    kiran_query<KiranSoundTrigger>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var on: *KiranSoundTrigger = kiran_query_get<KiranSoundTrigger>(&q);
+        n = n + _kiran_audio_one(w, a, on.source, fetch);
+    }
+    return n;
+}
+# One of them.
+fn _kiran_audio_one(w: *KiranWorld, a: *KiranAudio, path: Str, fetch): i64 {
+    if (path == 0) { return 0; }
+    if (str_len(path) == 0) { return 0; }
+    var d: *KiranSoundData = _kiran_audio_find(a, path);
+    if (d != 0) { if (d.samples != 0 || d.bad != 0) { return d.samples != 0; } }
+    if (fetch == 0) {
+        _kiran_audio_comes(w, a, path);
+        return 0;
+    }
+    var why: KiranError;
+    var t, v = _kiran_audio_fetch(a, path, &why);
+    return t == Ok;
+}
+
+# Reads all sound files that somebody in the world has, or that are to play when something happens, and waits for them:
+# before a level begins, so that none comes late. With kiran_audio_read_behind they are read side by side. `Ok` with how
+# many are there; one that can't be read is told when it is to be heard. `Err` without kiran_audio_start.
+fn kiran_audio_ready(w: *KiranWorld, err: *KiranError): Result {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    if (a.behind == 1) { _kiran_audio_all(w, a, 0); }
+    return Ok(_kiran_audio_all(w, a, 1));
+}

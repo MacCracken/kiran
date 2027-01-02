@@ -272,8 +272,9 @@ one more.
 # A sound that was read: `samples`, f32s for the engine's rate, each frame one after the other. `bad` is what went
 # wrong with it, and then it has none. Of one that is made while it is heard only the last frames are there, so many
 # that `mask` has a bit for each of them: frame i is at i & mask. For one that is there as a whole that is -1. `rest`
-# is 0 when all `samples` are finished, and else what the others are made of.
-struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; mask; rest: *KiranSoundRest; }
+# is 0 when all `samples` are finished, and else what the others are made of. `job` is the KiranSoundJob that reads it
+# (sound_later.cyr), or 0.
+struct KiranSoundData { path: Str; samples: *f32; frames; channels; bad; mask; rest: *KiranSoundRest; job; }
 
 # What there is of a sound that came at another rate than the engine's, until all of it was brought to that: `total`
 # frames of f64s in `each` channels at `from`, in the memory of `arena`, as this is itself. `by` is what makes the
@@ -321,12 +322,14 @@ struct KiranHeard { placed; most: f64; loud: f64; to: f64[2]; }
 #
 # `clock` and `graph` are dhvani's. `files` has the sounds, `voices` those that are heard and `tails` those that end.
 # `ready` has the last block, of which `waiting` frames are still to be fetched, and `heard` how many sounds were in
-# it. `load` and `play` are functions of the other bundles, or 0, `makers` what they add to a block, and `hall` a
-# KiranHall of theirs. `rates` are the KiranSoundRate that there are.
+# it. `read`, see KiranSoundCame, and `play` are functions of the other bundles, or 0, `makers` what they add to a
+# block, and `hall` a KiranHall of theirs. `rates` are the KiranSoundRate that there are. `behind` is 1 when files are
+# read while the game goes on.
 struct KiranAudio {
     master_volume: f32; sample_rate; buffer_size; listener; has_listener;
     clock; graph; input; processor; left; right; both; one; limiter; arena;
-    files; voices; tails; ready: *f32; waiting; heard; load; play; makers: i64[_KIRAN_MAKERS]; hall: *KiranHall; rates;
+    files; voices; tails; ready: *f32; waiting; heard; read; play; makers: i64[_KIRAN_MAKERS]; hall: *KiranHall; rates;
+    behind;
 }
 
 # Makes an engine for so many frames in a second, 1,024 to a block. `Err` for a rate that dhvani doesn't know, from 1
@@ -433,4 +436,44 @@ struct KiranSoundSteps { made: *f32; room; take; with; owed: KiranSum64; }
 # `Ok` with 1, or with 0 when it was so already and only goes to somebody else from now on. `Err` without
 # kiran_game_start or kiran_audio_start, or without memory.
 fn kiran_audio_play(w: *KiranWorld, take, with, err: *KiranError): Result
+```
+
+## sound_later
+
+Sound files that are read by another thread, while the game goes on.
+
+```cyrius
+kiran_audio_read_files(world, &err)?;
+kiran_audio_read_behind(world, &err)?;
+...
+kiran_audio_ready(world, &err)?;                       # before a level begins: all that somebody in it has
+```
+
+A minute of FLAC takes half a second to decode, and the picture stood still for that long when it was first heard.
+Read behind, a sound begins as soon as it is there, from its beginning (the maintainer, 2027-01-01). Until then it
+plays as far as the game is concerned: `playing` stays on.
+
+When a sound comes late then depends on the machine. So kiran_game_play, which goes as fast as it can and shows
+nobody anything, waits for each: it gives the same bits everywhere.
+
+```cyrius
+# What was read of a file, for an engine of some rate: `samples`, `frames` and `channels`, as those of KiranSoundData,
+# when it came at that rate. Else they are 0, and it is still to be brought to it: dhvani's `buffer`, in the memory of
+# `al`. The bundle for files has the function that reads, read(rate, path, came, err): 0, or a code with the reason in
+# `err`. It looks at nothing of the world's, as another thread may be the one that calls it.
+struct KiranSoundCame { samples: *f32; frames; channels; al; buffer; }
+
+# A file that is read by another thread: `read` is the engine's, and `code` what it returned, with the reason in `why`.
+# `state` is a _KiranSoundJobState, for both threads.
+struct KiranSoundJob { state; rate; path: Str; read; code; came: KiranSoundCame; why: KiranError; }
+
+# Lets sound files be read by other threads from now on, while the game goes on: a sound that isn't there yet when it is
+# to be heard begins when it is. The world gets a KiranJobs unless it has one. `Err` without kiran_audio_start or
+# memory.
+fn kiran_audio_read_behind(w: *KiranWorld, err: *KiranError): Result
+
+# Reads all sound files that somebody in the world has, or that are to play when something happens, and waits for them:
+# before a level begins, so that none comes late. With kiran_audio_read_behind they are read side by side. `Ok` with how
+# many are there; one that can't be read is told when it is to be heard. `Err` without kiran_audio_start.
+fn kiran_audio_ready(w: *KiranWorld, err: *KiranError): Result
 ```

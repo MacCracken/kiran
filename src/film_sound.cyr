@@ -157,21 +157,26 @@ fn _kiran_film_frames(over, each, rate): i64 { return over / each * rate + (over
 # when it has none that can be read, or -1 without memory.
 fn _kiran_film_track(f: *KiranFilmFile, table, n, size): i64 {
     var al = f.arena;
+    _kiran_decoders_take();
     var dx = mp4_moov_demux_a(al, table, n, size, -1);
+    _kiran_decoders_give();
     if (dx < 0) { return 0; }
     f.packets = load64(dx + MP4_DX_COUNT);
     f.offsets = load64(dx + MP4_DX_OFFSETS);
     f.sizes = load64(dx + MP4_DX_SIZES);
     if (f.packets < 1) { return 0; }
     for (var i = 0; i < f.packets; i += 1) {
-        var some = load64(f.sizes + 8 * i);
-        if (some > f.largest && some <= _KIRAN_FILM_PACKET_MOST) { f.largest = some; }
+        var size_of = load64(f.sizes + 8 * i);
+        if (size_of > f.largest && size_of <= _KIRAN_FILM_PACKET_MOST) { f.largest = size_of; }
     }
     f.bytes = fl_alloc(f.largest + 8);
     f.parts = alloc_via(al, 16 * MP4_MAX_RANGES);
     if (f.bytes == 0 || f.parts == 0) { return -1; }
     # The first packet can say how its channels are laid out.
-    f.reads = mp4_packets_new_a(al, dx, f.bytes, _kiran_film_fetch(f, 0));
+    var some = _kiran_film_fetch(f, 0);
+    _kiran_decoders_take();
+    f.reads = mp4_packets_new_a(al, dx, f.bytes, some);
+    _kiran_decoders_give();
     if (f.reads < 0) { return 0; }
     f.over = load64(dx + MP4_DX_CODEC) == MP4_CODEC_AAC;
     f.channels = mp4_packets_channels(f.reads);
@@ -274,7 +279,10 @@ fn _kiran_film_fetch(f: *KiranFilmFile, k): i64 {
 # then.
 fn _kiran_film_packet(f: *KiranFilmFile, k): i64 {
     f.have = k;
-    f.got = mp4_packets_decode(f.reads, f.bytes, _kiran_film_fetch(f, k));
+    var n = _kiran_film_fetch(f, k);
+    _kiran_decoders_take();
+    f.got = mp4_packets_decode(f.reads, f.bytes, n);
+    _kiran_decoders_give();
     if (f.got < 0) { f.got = 0; }
     return f.got;
 }
