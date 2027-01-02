@@ -613,6 +613,57 @@ fn bodies(): i64 {
     return 1;
 }
 
+# What is seen through a camera on a picture. Returns 1 when the call was for it.
+fn sights(): i64 {
+    var mine = asked("sight.point") + asked("sight.line") + asked("sight.ray");
+    if (mine + asked("sight.hit") + asked("sight.sees") == 0) { return 0; }
+    var c: KiranCamera;
+    take_lens(&c, take_camera(&c));
+    var v: KiranSight;
+    kiran_sight_set(&v, &c, single(13), single(14));
+    var at: HVec3f = HVec3f { single(15), single(16), single(17) };
+    if (asked("sight.point") == 1) {
+        var spot: KiranPixel;
+        memset(&spot, 0, sizeof(KiranPixel));
+        put_int(kiran_sight_point(&v, &at, &spot));
+        return put_floats(&spot, 3);
+    }
+    if (asked("sight.line") == 1) {
+        var to: HVec3f = HVec3f { single(18), single(19), single(20) };
+        var line: KiranPixelLine;
+        memset(&line, 0, sizeof(KiranPixelLine));
+        put_int(kiran_sight_line(&v, &at, &to, &line));
+        return put_floats(&line, 4);
+    }
+    if (asked("sight.sees") == 1) {
+        put_int(kiran_sight_sees(&v, &at, single(18)));
+        return 1;
+    }
+    var way: HVec3f;
+    if (asked("sight.ray") == 1) {
+        kiran_sight_ray(&v, single(15), single(16), &way);
+        return put_floats(&way, 3);
+    }
+    # A world with one in it.
+    var r, world = kiran_world_new(0);
+    var who = 0;
+    var ok = 0;
+    r, who = kiran_spawn(world, 0);
+    var t: KiranTransform;
+    kiran_transform_init(&t);
+    kiran_transform_move(&t, single(17), single(18), single(19));
+    r, ok = kiran_set(world, who, &t, 0);
+    r, ok = kiran_propagate_transforms(world, 0);
+    var all = vec_new();
+    vec_push(all, who);
+    var hit: KiranSightHit;
+    hit.distance = 0.0;
+    put_int(kiran_sight_hit(&v, world, all, single(15), single(16), single(20), &hit));
+    put_f32(hit.distance);
+    kiran_world_free(world);
+    return 1;
+}
+
 # Where a camera is that goes along behind somebody, after some steps. Returns 1 when the call was for it.
 fn trail(): i64 {
     if (asked("follow.trail") == 0) { return 0; }
@@ -1086,7 +1137,7 @@ fn answer(): i64 {
     var known = sums() | wides() | scenes() | transforms() | turns() | inputs();
     if (known == 0) { known = clocks() | lists() | systems() | cameras() | controllers(); }
     if (known == 0) { known = animations() | profilers() | bodies() | picture() | fluids(); }
-    if (known == 0) { known = ways() | heard() | machines() | trail(); }
+    if (known == 0) { known = ways() | heard() | machines() | trail() | sights(); }
     return known;
 }
 

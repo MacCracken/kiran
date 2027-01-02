@@ -2726,6 +2726,91 @@ fn kiran_follow_init(f: *KiranFollow): i64
 fn kiran_follow_move(f: *KiranFollow, c: *KiranCamera, target: *HVec3f, dt: f32): i64
 ```
 
+## sight
+
+What somebody sees through a camera: where a place in the world is on the picture, and what is under a
+pixel. For a name over a head, a line around what is chosen, and a click.
+
+```cyrius
+var v: KiranSight;
+kiran_sight_set(&v, &camera, 1280.0, 720.0);          # once for each picture
+var spot: KiranPixel;
+if (kiran_sight_point(&v, &place, &spot) == 1) { ... }       # spot.x and spot.y, in pixels
+var hit: KiranSightHit;
+if (kiran_sight_hit(&v, world, entities, x, y, 0.5, &hit) == 1) { ... }       # hit.entity
+```
+
+It goes by the camera itself. The elements of its matrix are rounded to f32s, and a million away from the middle of
+the world that moves a place by two pixels. All is worked out in f64s, with a bound for how far off they can be. Where
+the bound can't tell which f32 is the nearest, or on which side of a plane something is, it is done once more without
+any error but the last one. So is who is hit by a click, and who of two is nearer.
+
+Taken over from salai, the editor, which had it first.
+
+```cyrius
+# A camera and its picture, `width` by `height` pixels. `there` is 1 when anything can be seen by it at all. A place is
+# within the two planes when `near_side` times how far it is beyond the near one isn't below 0, and `far_side` times
+# how far it is beyond the far one isn't above it. `look` is what the camera looks along, and `wide` and `high` by how
+# much x and y grow, of a place that is 1 ahead.
+#
+# The rest is for the quick way, when `quick` is 1: right, up and ahead along each axis of the world in f64s, `off` how
+# far off each can be, and `by_x` and `by_y` the same as `wide` and `high`.
+struct KiranSight {
+    camera: KiranCamera; width: f32; height: f32; there; near_side; far_side;
+    look: KiranLook; wide: KiranWide; high: KiranWide;
+    quick; along: f64[12]; off: f64[12]; by_x: f64; by_y: f64;
+}
+
+# A place on a picture: pixels from the left and from the top, and the depth, 0 at the near plane and 1 at the far one.
+struct KiranPixel { x: f32; y: f32; depth: f32; }
+
+# A line on a picture, from `ax`, `ay` to `bx`, `by`.
+struct KiranPixelLine { ax: f32; ay: f32; bx: f32; by: f32; }
+
+# A place as the camera sees it, in f64s: how far to the right, up and ahead it is, and how far off each can be.
+struct KiranSightWay { x: f64; y: f64; z: f64; x_off: f64; y_off: f64; z_off: f64; }
+
+# Looks through a camera at a picture of this size in pixels. Returns whether anything can be seen: not by a camera that
+# is nowhere, sees no angle, or has both planes in one place, and not on a picture without a size.
+fn kiran_sight_set(v: *KiranSight, c: *KiranCamera, width: f32, height: f32): i64
+
+# Where a place is on the picture: each number of `out` is the f32 nearest to the exact one. Returns 1, or 0 for a place
+# that isn't from the near plane to the far one, or is nowhere. One beside the picture has a spot too, outside of it.
+fn kiran_sight_point(v: *KiranSight, at: *HVec3f, out: *KiranPixel): i64
+
+# Where the line from `a` to `b` is on the picture. What is before the near plane is cut off, and the cut is where the
+# line meets the plane; what is beyond the far one stays. Returns 1, or 0 when nothing is left of it.
+fn kiran_sight_line(v: *KiranSight, a: *HVec3f, b: *HVec3f, out: *KiranPixelLine): i64
+
+# Whether any of a ball may be seen: 0 only if all of it is beyond one of the six planes of the view. One that touches a
+# plane counts as seen, and so may one beside a corner of the view. Nothing is seen of a ball that is nowhere, or whose
+# radius is below 0 or no number.
+fn kiran_sight_sees(v: *KiranSight, at: *HVec3f, radius: f32): i64
+
+# Who was hit by a click: how far from the camera the ray meets the ball around the entity, and where the entity is.
+struct KiranSightHit { entity; distance: f32; position: HVec3f; }
+
+# The entity of the vec `entities` whose marker is nearest to `x`, `y` on the picture, in pixels, and not farther than
+# `reach`. Of markers in the same place the one in front counts, and then the first. KIRAN_ENTITY_NONE when there is
+# none.
+fn kiran_sight_nearest(v: *KiranSight, world: *KiranWorld, entities, x: f32, y: f32, reach: f32): i64
+
+# The ray from a camera through a pixel: `x` to the right and `y` up for each step ahead, and `long` how long such a
+# step is. `middle` is 1 for the very middle of the picture, where x and y are 0.
+struct KiranSightRay { x: KiranWide; y: KiranWide; long: KiranWide; middle; }
+
+# The way in the world from the camera through the pixel `x`, `y`, 1 long, for whoever asks what is there, such as
+# kiran_physics_raycast: each number of `out` is the f32 nearest to the exact one. It begins where the camera is.
+# Returns 1, or 0 when nothing is seen or the pixel is none; one beside the picture has a way too.
+fn kiran_sight_ray(v: *KiranSight, x: f32, y: f32, out: *HVec3f): i64
+
+# Who of the vec `entities` is hit first by the ray from the camera through the pixel `x`, `y`: each is a ball of
+# `radius` around its place, and who is around the camera doesn't count. Of two that are hit equally far away it is the
+# first. Returns 1 with who that is in `out`, or 0 for nobody, and `out` stays as it is.
+fn kiran_sight_hit(v: *KiranSight, world: *KiranWorld, entities, x: f32, y: f32, radius: f32,
+  out: *KiranSightHit): i64
+```
+
 ## follow
 
 A camera that goes along behind somebody, or anything else that does: how a level says it, and how it

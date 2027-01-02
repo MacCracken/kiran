@@ -80,6 +80,7 @@ kiran_soorat_save(&r, "picture.png", &err)?;
 - **Shadows** of one entity: `shadow = false` in its `KiranModel`. Of all: `r.shadows = false`, or `stage.shadows = false` for whatever draws. Those of a lamp: `shadow` in its `KiranLight`, which is false at first.
 - **Smooth edges** cost four times as many points: `kiran_soorat_smooth(&r, 0, &err)` does without.
 - **The sky and the light from all sides**: `kiran_stage_sky(stage, red, green, blue)`, and `stage.ambient`.
+- **A name over a head, or a click**: `kiran_sight_set` with the camera that `kiran_stage_camera` gives, and the size of the picture. Then `kiran_sight_point` says where a place is on it, and `kiran_sight_ray` which way a pixel looks, for `kiran_physics_raycast` ([ADR 036](../adr/036-what-is-under-a-pixel.md)).
 - **A camera that goes along behind somebody**: `follow` beside `camera` ([levels](levels.md#whom-a-camera-goes-along-with-the-core-in-kirans-loop)).
 - **A camera of the game's**: a `KiranCamera` as a resource goes before those of entities. `kiran_stage_see_all` finds one that sees everything.
 - **How the picture looks**: a `KiranColorGrading` on the camera's entity, or as a resource for all cameras.

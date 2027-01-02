@@ -1,0 +1,221 @@
+# sight_hits.tcyr — where entities are in the world, and who is meant by a click. The oracle judges many more:
+# sight.hit.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var who = 0;                                               # a vec of entities
+var picture = 0;                                           # a KiranSight
+var hit = 0;                                               # a KiranSightHit
+
+# The same, as what they are.
+fn seen(): *KiranSight { return picture; }
+# The same.
+fn met(): *KiranSightHit { return hit; }
+# The bits of an f32.
+fn bits(x: f32): i64 { return _kiran_f32_bits(x); }
+
+# A new world, with nobody in it, seen from 5 before its middle on a picture of 1280 by 720.
+fn anew(): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, w = kiran_world_new(err);
+    world = w;
+    who = vec_new();
+    return look(0.0, 0.0, 5.0);
+}
+# Looks from there at the middle of the world.
+fn look(x: f32, y: f32, z: f32): i64 {
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    kiran_camera_move(&c, x, y, z);
+    return kiran_sight_set(seen(), &c, 1280.0, 720.0);
+}
+# A new entity at a place, in the list.
+fn one(x: f32, y: f32, z: f32): i64 {
+    var place: KiranTransform;
+    var t, e = kiran_spawn(world, err);
+    kiran_transform_init(&place);
+    kiran_transform_move(&place, x, y, z);
+    kiran_set(world, e, &place, err);
+    vec_push(who, e);
+    return e;
+}
+# Who is hit by a click, or KIRAN_ENTITY_NONE.
+fn click(x: f32, y: f32, radius: f32): i64 {
+    kiran_propagate_transforms(world, err);
+    if (kiran_sight_hit(seen(), world, who, x, y, radius, met()) == 0) { return KIRAN_ENTITY_NONE; }
+    return met().entity;
+}
+# Whose marker is meant.
+fn marker_at(x: f32, y: f32, reach: f32): i64 {
+    kiran_propagate_transforms(world, err);
+    return kiran_sight_nearest(seen(), world, who, x, y, reach);
+}
+
+# A lamp at 0, 1, 0 that hangs on a table at 5, 0, 0: 0.5.0 drew it at 0, 1, 0 (S1).
+fn test_places(): i64 {
+    var at: HVec3f;
+    test_group("where somebody is");
+    anew();
+    var table = one(5.0, 0.0, 0.0);
+    var lamp = one(0.0, 1.0, 0.0);
+    kiran_set_parent(world, lamp, table, err);
+    assert_eq(_kiran_sight_entity(world, lamp, &at), 0, "nowhere, before the places are worked out");
+    kiran_propagate_transforms(world, err);
+    assert_eq(_kiran_sight_entity(world, lamp, &at), 1, "somewhere then");
+    assert_eq(bits(at.x) == bits(5.0) && bits(at.y) == bits(1.0) && bits(at.z) == 0, 1, "the lamp is at 5, 1, 0");
+    var spot: KiranPixel;
+    look(3.0, 2.0, 9.0);
+    kiran_sight_point(seen(), &at, &spot);
+    assert_eq(click(spot.x, spot.y, 0.5), lamp, "and is hit by a click there");
+    assert_eq(marker_at(spot.x, spot.y, 6.0), lamp, "where its marker is");
+    return 0;
+}
+
+# Who is hit by a click.
+fn test_clicks(): i64 {
+    test_group("clicks");
+    anew();
+    assert_eq(click(640.0, 360.0, 1.0), KIRAN_ENTITY_NONE, "nobody is there");
+    var far = one(0.0, 0.0, -10.0);
+    var near = one(0.0, 0.0, 0.0);
+    assert_eq(click(640.0, 360.0, 1.0), near, "of two in one line it is the one in front");
+    assert_eq(bits(met().distance), bits(4.0), "its ball is 4 away");
+    assert_eq(bits(met().position.z), 0, "and it is in the middle");
+    assert_eq(click(100.0, 100.0, 1.0), KIRAN_ENTITY_NONE, "beside both there is nobody");
+    kiran_despawn(world, near, err);
+    var again = one(0.0, 0.0, 0.0);
+    assert_eq(kiran_entity_index(again), kiran_entity_index(near), "somebody else in the place of one that is gone");
+    assert_eq(click(640.0, 360.0, 1.0), again, "is hit as itself");
+    anew();
+    one(0.0, 0.0, 9.0);
+    assert_eq(click(640.0, 360.0, 1.0), KIRAN_ENTITY_NONE, "who is behind the camera isn't hit");
+    anew();
+    one(0.0, 0.5, 5.2);
+    var target = one(0.0, 0.0, 0.0);
+    assert_eq(click(640.0, 360.0, 1.0), target, "nor is who is around the camera");
+    one(0.0, 0.0, 4.0);
+    assert_eq(click(640.0, 360.0, 1.0), target, "or whose ball the camera is on");
+    assert_eq(click(640.0, 360.0, f32_from(F64_NAN)), KIRAN_ENTITY_NONE, "nobody is hit by what is no radius");
+    assert_eq(click(f32_from(F64_INFINITY), 360.0, 1.0) + click(640.0, 360.0, -1.0), 2 * KIRAN_ENTITY_NONE, "or click");
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    c.near = c.far;
+    kiran_sight_set(seen(), &c, 1280.0, 720.0);
+    assert_eq(click(640.0, 360.0, 1.0), KIRAN_ENTITY_NONE, "or by a camera that sees nothing");
+    return 0;
+}
+
+# Balls that a ray only touches, which counts. Rounded to f64s it goes past every other of them.
+fn test_touching(): i64 {
+    test_group("rays that only touch");
+    anew();
+    var e = one(1.0, 0.0, 0.0);
+    assert_eq(click(640.0, 360.0, 1.0), e, "a ball beside the middle");
+    assert_eq(bits(met().distance), bits(5.0), "5 away, where it is touched");
+    assert_eq(click(640.0, 360.0, 0.99999994), KIRAN_ENTITY_NONE, "a little smaller it isn't hit");
+    var all = 0;
+    for (var m = 2; m < 60; m += 1) {
+        # From 3 m, 0, 4 m through the middle, past 4, 0, -3, whose ball of 5 begins there.
+        anew();
+        look(f32_from(f64_from(3 * m)), 0.0, f32_from(f64_from(4 * m)));
+        e = one(4.0, 0.0, -3.0);
+        all = all + (click(640.0, 360.0, 5.0) == e && bits(met().distance) == bits(f32_from(f64_from(5 * m))));
+        all = all + (click(640.0, 360.0, 4.9999995) == KIRAN_ENTITY_NONE);
+    }
+    assert_eq(all, 116, "58 more, from all distances, and none of them when it is a little smaller");
+    # Here even 159 digits are off to the wrong side.
+    anew();
+    look(30.375, 0.0, 40.5);
+    e = one(1.5, 0.0, -1.125);
+    assert_eq(click(640.0, 360.0, 1.875), e, "3, 4 and 5 times 10.125");
+    anew();
+    look(42.875, 0.0, 147.0);
+    e = one(9.0, 0.0, -2.625);
+    assert_eq(click(640.0, 360.0, 9.375), e, "7, 24 and 25 times 6.125");
+    anew();
+    look(55.0, 0.0, 103.125);
+    e = one(5.625, 0.0, -3.0);
+    assert_eq(click(640.0, 360.0, 6.375), e, "8, 15 and 17 times 6.875");
+    return 0;
+}
+
+# Of who is equally far away the first is meant.
+fn test_ties(): i64 {
+    test_group("one as near as the other");
+    anew();
+    var a = one(0.5, 0.0, 0.0);
+    var b = one(-0.5, 0.0, 0.0);
+    var c = one(0.0, 0.5, 0.0);
+    assert_eq(click(640.0, 360.0, 1.0), a, "the first of three around the middle");
+    vec_set(who, 0, b);
+    vec_set(who, 1, a);
+    assert_eq(click(640.0, 360.0, 1.0), b, "whoever that is");
+    assert_eq(marker_at(640.0, 360.0, 100.0), b, "with markers too");
+    vec_set(who, 0, c);
+    assert_eq(click(640.0, 360.0, 1.0), c, "or the one above");
+    return 0;
+}
+
+# Whose place on the picture is the nearest.
+fn test_pick_markers(): i64 {
+    test_group("clicks at markers");
+    anew();
+    assert_eq(marker_at(640.0, 360.0, 6.0), KIRAN_ENTITY_NONE, "nobody is there");
+    var far = one(0.0, 0.0, -10.0);
+    var near = one(0.0, 0.0, 0.0);
+    assert_eq(marker_at(640.0, 360.0, 6.0), near, "of markers in one place the one in front counts");
+    assert_eq(marker_at(646.0, 360.0, 6.0), near, "6 pixels beside them it still does");
+    assert_eq(marker_at(646.0001, 360.0, 6.0), KIRAN_ENTITY_NONE, "and a little farther nobody");
+    var beside = one(0.1, 0.0, 0.0);
+    assert_eq(marker_at(650.0, 360.0, 20.0), beside, "the nearest one counts, and not the one in front");
+    assert_eq(marker_at(640.0, 360.0, 20.0), near, "on both sides");
+    one(0.2, 0.0, 1.0);
+    assert_eq(marker_at(652.0, 360.0, 20.0), beside, "also when the one in front comes later");
+    one(0.0, 0.0, 4.95);
+    assert_eq(marker_at(640.0, 360.0, 6.0), near, "who is before the near plane has no marker");
+    assert_eq(marker_at(640.0, 360.0, -1.0), KIRAN_ENTITY_NONE, "no marker is that near");
+    # A line of sight that isn't along an axis: 2, 1, 1 times 1 and 2.
+    anew();
+    look(6.0, 3.0, 3.0);
+    far = one(-2.0, -1.0, -1.0);
+    near = one(2.0, 1.0, 1.0);
+    assert_eq(marker_at(640.0, 360.0, 6.0), near, "also when one looks askew");
+    # Somewhere on the picture, one behind the other from the camera: the last digits of their spots differ.
+    var wrong = 0;
+    for (var i = 1; i < 60; i += 1) {
+        anew();
+        look(6.0, 3.0, 3.0);
+        var x: f64 = f64_from(i % 7 - 3) * 0.125;
+        var y: f64 = f64_from(i % 5 - 2) * 0.125;
+        var z: f64 = f64_from(i % 11 - 5) * 0.0625;
+        far = one(f32_from(6.0 + 2.0 * (x - 2.0)), f32_from(3.0 + 2.0 * (y - 1.0)), f32_from(3.0 + 2.0 * (z - 1.0)));
+        near = one(f32_from(4.0 + x), f32_from(2.0 + y), f32_from(2.0 + z));
+        one(f32_from(6.0 + 3.0 * (x - 2.0)), f32_from(3.0 + 3.0 * (y - 1.0)), f32_from(3.0 + 3.0 * (z - 1.0)));
+        var spot: KiranPixel;
+        var place: HVec3f;
+        kiran_propagate_transforms(world, err);
+        _kiran_sight_entity(world, near, &place);
+        kiran_sight_point(seen(), &place, &spot);
+        if (marker_at(spot.x + 1.0, spot.y, 6.0) != near) { wrong = wrong + 1; }
+    }
+    assert_eq(wrong, 0, "and wherever three are in one line");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    picture = alloc(sizeof(KiranSight));
+    hit = alloc(sizeof(KiranSightHit));
+    test_places();
+    test_clicks();
+    test_touching();
+    test_ties();
+    test_pick_markers();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

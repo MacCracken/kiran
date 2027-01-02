@@ -1,0 +1,629 @@
+# sight.cyr — what somebody sees through a camera: where a place in the world is on the picture, and what is under a
+# pixel. For a name over a head, a line around what is chosen, and a click.
+#
+#     var v: KiranSight;
+#     kiran_sight_set(&v, &camera, 1280.0, 720.0);          # once for each picture
+#     var spot: KiranPixel;
+#     if (kiran_sight_point(&v, &place, &spot) == 1) { ... }       # spot.x and spot.y, in pixels
+#     var hit: KiranSightHit;
+#     if (kiran_sight_hit(&v, world, entities, x, y, 0.5, &hit) == 1) { ... }       # hit.entity
+#
+# It goes by the camera itself. The elements of its matrix are rounded to f32s, and a million away from the middle of
+# the world that moves a place by two pixels. All is worked out in f64s, with a bound for how far off they can be. Where
+# the bound can't tell which f32 is the nearest, or on which side of a plane something is, it is done once more without
+# any error but the last one. So is who is hit by a click, and who of two is nearer.
+#
+# Taken over from salai, the editor, which had it first.
+
+# A camera and its picture, `width` by `height` pixels. `there` is 1 when anything can be seen by it at all. A place is
+# within the two planes when `near_side` times how far it is beyond the near one isn't below 0, and `far_side` times
+# how far it is beyond the far one isn't above it. `look` is what the camera looks along, and `wide` and `high` by how
+# much x and y grow, of a place that is 1 ahead.
+#
+# The rest is for the quick way, when `quick` is 1: right, up and ahead along each axis of the world in f64s, `off` how
+# far off each can be, and `by_x` and `by_y` the same as `wide` and `high`.
+struct KiranSight {
+    camera: KiranCamera; width: f32; height: f32; there; near_side; far_side;
+    look: KiranLook; wide: KiranWide; high: KiranWide;
+    quick; along: f64[12]; off: f64[12]; by_x: f64; by_y: f64;
+}
+
+# A place on a picture: pixels from the left and from the top, and the depth, 0 at the near plane and 1 at the far one.
+struct KiranPixel { x: f32; y: f32; depth: f32; }
+
+# A line on a picture, from `ax`, `ay` to `bx`, `by`.
+struct KiranPixelLine { ax: f32; ay: f32; bx: f32; by: f32; }
+
+# A place as the camera sees it, in f64s: how far to the right, up and ahead it is, and how far off each can be.
+struct KiranSightWay { x: f64; y: f64; z: f64; x_off: f64; y_off: f64; z_off: f64; }
+
+# The parts of a view by their places in it.
+#must_use
+fn _kiran_sight_look(v): *KiranLook { return v + offsetof(KiranSight, look); }
+#must_use
+fn _kiran_sight_wide(v): *KiranWide { return v + offsetof(KiranSight, wide); }
+#must_use
+fn _kiran_sight_high(v): *KiranWide { return v + offsetof(KiranSight, high); }
+#must_use
+fn _kiran_sight_along(v): *f64 { return v + offsetof(KiranSight, along); }
+#must_use
+fn _kiran_sight_off(v): *f64 { return v + offsetof(KiranSight, off); }
+
+# Whether the place at `at` is anywhere: three numbers that have an end.
+#must_use
+fn _kiran_sight_is_place(at): i64 {
+    var p: *f32 = _kiran_floats_of(at);
+    return f64_is_finite(f32_to(p[0]) + f32_to(p[1]) + f32_to(p[2]));
+}
+
+# -1, 0 or 1.
+#must_use
+fn _kiran_sight_sign(x: f64): i64 { return (x > 0.0) - (x < 0.0); }
+
+# Looks through a camera at a picture of this size in pixels. Returns whether anything can be seen: not by a camera that
+# is nowhere, sees no angle, or has both planes in one place, and not on a picture without a size.
+fn kiran_sight_set(v: *KiranSight, c: *KiranCamera, width: f32, height: f32): i64 {
+    memset(v, 0, sizeof(KiranSight));
+    v.camera = *c;
+    v.width = width;
+    v.height = height;
+    if ((width > 0.0 && height > 0.0 && f64_is_finite(f32_to(width) + f32_to(height))) == 0) { return 0; }
+    var at: *f32 = _kiran_floats_of(c);
+    if (_kiran_sight_is_place(at) == 0 || _kiran_sight_is_place(at + 3) == 0
+      || _kiran_sight_is_place(at + 6) == 0) { return 0; }
+    var lens: KiranLens;
+    _kiran_lens_set(&lens, c);
+    if (f64_is_finite(lens.x + lens.y + lens.deep) == 0 || lens.x == 0.0) { return 0; }
+    v.by_x = lens.x;
+    v.by_y = lens.y;
+    var order = 1 - 2 * (c.near > c.far);
+    v.near_side = order * _kiran_sight_sign(f32_to(c.far));
+    v.far_side = order * _kiran_sight_sign(f32_to(c.near));
+    _kiran_look_set(_kiran_sight_look(v), c);
+    var sine: KiranWide;
+    var high: *KiranWide = _kiran_sight_high(v);
+    _kiran_wide_sincos(&sine, high, f32_to(c.fov_y) * 0.5);
+    _kiran_wide_div(high, high, &sine);
+    _kiran_wide_set(&sine, f32_to(c.aspect));
+    _kiran_wide_div(_kiran_sight_wide(v), high, &sine);
+    v.quick = _kiran_look_quick(c, _kiran_sight_along(v), _kiran_sight_off(v));
+    v.there = 1;
+    return 1;
+}
+
+# ── quickly ────────────────────
+
+# How far a place is from the camera to the right, up and ahead.
+fn _kiran_sight_way(v: *KiranSight, at: *HVec3f, out: *KiranSightWay): i64 {
+    var p: *f32 = _kiran_floats_of(at);
+    var eye: *f32 = _kiran_floats_of(v);                      # its camera, and that begins with where it is
+    var along: *f64 = _kiran_sight_along(v);
+    var off: *f64 = _kiran_sight_off(v);
+    var way: *f64 = _kiran_f64s(out);
+    for (var k = 0; k < 6; k += 1) { way[k] = 0.0; }
+    for (var i = 0; i < 3; i += 1) {
+        var q: f64 = f32_to(p[i]) - f32_to(eye[i]);
+        for (var k = 0; k < 3; k += 1) {
+            var part: f64 = along[3 * i + k] * q;
+            way[k] = way[k] + part;
+            way[3 + k] = way[3 + k] + f64_abs(part) * _KIRAN_SPOT_ROOM + off[3 * i + k] * f64_abs(q);
+        }
+    }
+    return 0;
+}
+
+# On which side of a plane that is `depth` ahead a way ends: -1 before it, 1 beyond it, and 0 when that isn't sure.
+#must_use
+fn _kiran_sight_way_beyond(way: *KiranSightWay, depth: f32): i64 {
+    var plane: f64 = f32_to(depth);
+    var beyond: f64 = way.z - plane;
+    var off: f64 = way.z_off + (f64_abs(way.z) + f64_abs(plane)) * _KIRAN_SPOT_ROOM;
+    if (beyond > off) { return 1; }
+    if (beyond < -off) { return -1; }
+    return 0;
+}
+
+# Puts x and y of a way that goes ahead to the two f32s at `out`, if it is sure which these are. Returns whether it is.
+#must_use
+fn _kiran_sight_way_flat(v: *KiranSight, way: *KiranSightWay, out: *f32): i64 {
+    # Ahead has to be known to 2^-20 of itself: then it is as good as its own value below the line.
+    if ((way.z > 0.0 && way.z_off * f64_from(1 << 20) < way.z) == 0) { return 0; }
+    var x: f64 = way.x * v.by_x / way.z;
+    var y: f64 = way.y * v.by_y / way.z;
+    var x_off: f64 = (way.x_off * f64_abs(v.by_x) + f64_abs(x) * way.z_off) / way.z * 2.0;
+    var y_off: f64 = (way.y_off * f64_abs(v.by_y) + f64_abs(y) * way.z_off) / way.z * 2.0;
+    x_off = x_off + (f64_abs(x) + 1.0) * _KIRAN_SPOT_ROOM * 2.0;
+    y_off = y_off + (f64_abs(y) + 1.0) * _KIRAN_SPOT_ROOM * 2.0;
+    var half: f64 = f32_to(v.width) * 0.5;
+    if (_kiran_sure_f32(out, (1.0 + x) * half, x_off * half) == 0) { return 0; }
+    half = f32_to(v.height) * 0.5;
+    return _kiran_sure_f32(out + 1, (1.0 - y) * half, y_off * half);
+}
+
+# What kiran_sight_point says, or -1 when f64s can't tell.
+#must_use
+fn _kiran_sight_point_quick(v: *KiranSight, at: *HVec3f, out: *KiranPixel): i64 {
+    if (v.quick == 0) { return -1; }
+    var way: KiranSightWay;
+    _kiran_sight_way(v, at, &way);
+    var near: f32 = v.camera.near;
+    var far: f32 = v.camera.far;
+    var before = _kiran_sight_way_beyond(&way, near) * v.near_side;
+    var beyond = _kiran_sight_way_beyond(&way, far) * v.far_side;
+    if (before < 0 || beyond > 0 || way.z < -way.z_off) { return 0; }
+    if (before == 0 || beyond == 0) { return -1; }
+    var to: *f32 = _kiran_floats_of(out);
+    if (_kiran_sight_way_flat(v, &way, to) == 0) { return -1; }
+    # far · (ahead - near) / (far - near) / ahead, and ahead - near is surely not 0.
+    var n: f64 = f32_to(near);
+    var f: f64 = f32_to(far);
+    var depth: f64 = f / (f - n) * ((way.z - n) / way.z);
+    var part: f64 = (way.z_off + (f64_abs(way.z) + f64_abs(n)) * _KIRAN_SPOT_ROOM) / f64_abs(way.z - n);
+    part = part + way.z_off / way.z;
+    if (_kiran_sure_f32(to + 2, depth, f64_abs(depth) * (part + _KIRAN_SPOT_ROOM) * 2.0) == 0) { return -1; }
+    return 1;
+}
+
+# ── without an error ────────────────────
+
+# q = the way from the camera to a place, and the three KiranWide at `way` how far that goes to the right, up and ahead.
+fn _kiran_sight_way_exact(v: *KiranSight, at: *HVec3f, q: *KiranExactPoint, way: *KiranWide): i64 {
+    var look: *KiranLook = _kiran_sight_look(v);
+    _kiran_exact_point(q, _kiran_floats_of(at));
+    _kiran_exact_from(q, _kiran_look_point(look, _KIRAN_LOOK_EYE));
+    return _kiran_look_way(look, q, way);
+}
+
+# Where a way that goes ahead is on the picture, in pixels, into the two KiranWide at `out`. 0 is never the sum of parts
+# that cancel out here: the tangent of half the angle is no fraction, so x and y are 0 only for the camera's own place.
+#
+#     x = (right · wide + ahead) · width / (2 · ahead),   y = (ahead - up · high) · height / (2 · ahead)
+fn _kiran_sight_flat(v: *KiranSight, way: *KiranWide, out: *KiranWide): i64 {
+    var ahead: *KiranWide = _kiran_wide_at(way, 2);
+    var twice: KiranWide;
+    _kiran_wide_add(&twice, ahead, ahead);
+    for (var k = 0; k < 2; k += 1) {
+        var by: *KiranWide = _kiran_sight_wide(v);
+        var size: f32 = v.width;
+        if (k == 1) {
+            by = _kiran_sight_high(v);
+            size = v.height;
+        }
+        var part: KiranWide;
+        var r: *KiranWide = _kiran_wide_at(out, k);
+        _kiran_wide_mul(&part, _kiran_wide_at(way, k), by);
+        if (k == 0) { _kiran_wide_add(r, ahead, &part); } else { _kiran_wide_sub(r, ahead, &part); }
+        _kiran_wide_set(&part, f32_to(size));
+        _kiran_wide_mul(r, r, &part);
+        _kiran_wide_div(r, r, &twice);
+    }
+    return 0;
+}
+
+# Whether something that is so far beyond the near plane is before the camera, by near_side; or by far_side the far one.
+#must_use
+fn _kiran_sight_within(side, beyond: *KiranWide, far): i64 {
+    var s = side * _kiran_sight_sign(beyond.h);
+    if (far == 1) { return s <= 0; }
+    return s >= 0;
+}
+
+# What kiran_sight_point says: x, y and the depth into the three KiranWide at `out`. Returns whether it is seen.
+#must_use
+fn _kiran_sight_point_exact(v: *KiranSight, at: *HVec3f, out: *KiranWide): i64 {
+    var q: KiranExactPoint;
+    var way: KiranWide[3];
+    _kiran_sight_way_exact(v, at, &q, &way);
+    var ahead: *KiranWide = _kiran_wide_at(&way, 2);
+    if ((ahead.h > 0.0) == 0) { return 0; }
+    var near: KiranWide;
+    var far: KiranWide;
+    _kiran_look_beyond(_kiran_sight_look(v), &q, v.camera.near, &near);
+    if (_kiran_sight_within(v.near_side, &near, 0) == 0) { return 0; }
+    _kiran_look_beyond(_kiran_sight_look(v), &q, v.camera.far, &far);
+    if (_kiran_sight_within(v.far_side, &far, 1) == 0) { return 0; }
+    _kiran_sight_flat(v, &way, out);
+    # far · (ahead - near) / ((far - near) · ahead)
+    var depth: *KiranWide = _kiran_wide_at(out, 2);
+    var below: KiranWide;
+    _kiran_wide_set(&far, f32_to(v.camera.far));
+    _kiran_wide_mul(depth, &near, &far);
+    _kiran_wide_set(&near, f32_to(v.camera.near));
+    _kiran_wide_sub(&below, &far, &near);
+    _kiran_wide_mul(&below, &below, ahead);
+    _kiran_wide_div(depth, depth, &below);
+    return 1;
+}
+
+# What kiran_sight_line says.
+#must_use
+fn _kiran_sight_line_exact(v: *KiranSight, a: *HVec3f, b: *HVec3f, out: *f32): i64 {
+    var q: KiranExactPoint;
+    var way: KiranWide[6];                                 # both ends
+    var beyond: KiranWide[2];
+    var within: i64[2];
+    for (var i = 0; i < 2; i += 1) {
+        var at: *HVec3f = a;
+        if (i == 1) { at = b; }
+        _kiran_sight_way_exact(v, at, &q, _kiran_wide_at(&way, 3 * i));
+        _kiran_look_beyond(_kiran_sight_look(v), &q, v.camera.near, _kiran_wide_at(&beyond, i));
+        within[i] = _kiran_sight_within(v.near_side, _kiran_wide_at(&beyond, i), 0);
+    }
+    if (within[0] + within[1] == 0) { return 0; }
+    if (within[0] + within[1] == 1) {
+        # The end that isn't within goes to where the line meets the plane: with n and m for how far this end and the
+        # other are from it, the sum of this end times m and the other times n, over n + m, where nothing cancels out.
+        var i = within[0];
+        var end: *KiranWide = _kiran_wide_at(&way, 3 * i);
+        var other: *KiranWide = _kiran_wide_at(&way, 3 * (1 - i));
+        var n: *KiranWide = _kiran_wide_at(&beyond, i);
+        var m: *KiranWide = _kiran_wide_at(&beyond, 1 - i);
+        var all: KiranWide;
+        var part: KiranWide;
+        _kiran_wide_sub(&all, m, n);
+        for (var k = 0; k < 2; k += 1) {
+            var r: *KiranWide = _kiran_wide_at(end, k);
+            _kiran_wide_mul(&part, _kiran_wide_at(other, k), n);
+            _kiran_wide_mul(r, r, m);
+            _kiran_wide_sub(r, r, &part);
+            _kiran_wide_div(r, r, &all);
+        }
+        _kiran_wide_set(_kiran_wide_at(end, 2), f32_to(v.camera.near));
+    }
+    for (var i = 0; i < 2; i += 1) {
+        var end: *KiranWide = _kiran_wide_at(&way, 3 * i);
+        var ahead: *KiranWide = _kiran_wide_at(end, 2);
+        if ((ahead.h > 0.0) == 0) { return 0; }
+        var flat: KiranWide[2];
+        _kiran_sight_flat(v, end, &flat);
+        out[2 * i] = _kiran_wide_plain(_kiran_wide_at(&flat, 0));
+        out[2 * i + 1] = _kiran_wide_plain(_kiran_wide_at(&flat, 1));
+    }
+    return 1;
+}
+
+# ── what is seen ────────────────────
+
+# Where a place is on the picture: each number of `out` is the f32 nearest to the exact one. Returns 1, or 0 for a place
+# that isn't from the near plane to the far one, or is nowhere. One beside the picture has a spot too, outside of it.
+fn kiran_sight_point(v: *KiranSight, at: *HVec3f, out: *KiranPixel): i64 {
+    if (v.there == 0 || _kiran_sight_is_place(at) == 0) { return 0; }
+    var said = _kiran_sight_point_quick(v, at, out);
+    if (said >= 0) { return said; }
+    var spot: KiranWide[3];
+    if (_kiran_sight_point_exact(v, at, &spot) == 0) { return 0; }
+    out.x = _kiran_wide_plain(_kiran_wide_at(&spot, 0));
+    out.y = _kiran_wide_plain(_kiran_wide_at(&spot, 1));
+    out.depth = _kiran_wide_plain(_kiran_wide_at(&spot, 2));
+    return 1;
+}
+
+# Where the line from `a` to `b` is on the picture. What is before the near plane is cut off, and the cut is where the
+# line meets the plane; what is beyond the far one stays. Returns 1, or 0 when nothing is left of it.
+fn kiran_sight_line(v: *KiranSight, a: *HVec3f, b: *HVec3f, out: *KiranPixelLine): i64 {
+    if (v.there == 0 || _kiran_sight_is_place(a) == 0 || _kiran_sight_is_place(b) == 0) { return 0; }
+    var to: *f32 = _kiran_floats_of(out);
+    if (v.quick == 1) {
+        var one: KiranSightWay;
+        var two: KiranSightWay;
+        _kiran_sight_way(v, a, &one);
+        _kiran_sight_way(v, b, &two);
+        var first = _kiran_sight_way_beyond(&one, v.camera.near) * v.near_side;
+        var last = _kiran_sight_way_beyond(&two, v.camera.near) * v.near_side;
+        if (first < 0 && last < 0) { return 0; }
+        if (first > 0 && last > 0) {
+            if (_kiran_sight_way_flat(v, &one, to) == 1 && _kiran_sight_way_flat(v, &two, to + 2) == 1) { return 1; }
+        }
+    }
+    return _kiran_sight_line_exact(v, a, b, to);
+}
+
+# Whether any of a ball may be seen: 0 only if all of it is beyond one of the six planes of the view. One that touches a
+# plane counts as seen, and so may one beside a corner of the view. Nothing is seen of a ball that is nowhere, or whose
+# radius is below 0 or no number.
+#must_use
+fn kiran_sight_sees(v: *KiranSight, at: *HVec3f, radius: f32): i64 {
+    if (v.there == 0 || _kiran_sight_is_place(at) == 0) { return 0; }
+    if ((radius >= 0.0 && f64_is_finite(f32_to(radius))) == 0) { return 0; }
+    var q: KiranExactPoint;
+    var way: KiranWide[3];
+    _kiran_sight_way_exact(v, at, &q, &way);
+    var look: *KiranLook = _kiran_sight_look(v);
+    var ahead: *KiranWide = _kiran_wide_at(&way, 2);
+    var size: KiranWide;
+    _kiran_wide_set(&size, f32_to(radius));
+    for (var k = 0; k < 2; k += 1) {
+        # The near plane, moved by the radius, and the far one: ahead - (plane - radius) isn't below 0. As a sum with a
+        # root its sign is the exact one.
+        var side = v.near_side;
+        var plane: f32 = v.camera.near;
+        if (k == 1) {
+            side = -v.far_side;
+            plane = v.camera.far;
+        }
+        if (side == 0) { continue; }
+        var dot: KiranExact;
+        var depth: KiranExact;
+        var room: KiranExact;
+        var r: KiranWide;
+        _kiran_exact_dot(&dot, _kiran_look_point(look, _KIRAN_LOOK_AHEAD), &q);
+        _kiran_exact_set(&depth, plane);
+        _kiran_exact_turn(&depth, 1);
+        _kiran_exact_set(&room, radius);
+        _kiran_exact_add(&depth, &room, side < 0);
+        _kiran_exact_root_sum(&r, &dot, &depth, _kiran_look_far2(look));
+        if (side * _kiran_sight_sign(r.h) < 0) { return 0; }
+    }
+    for (var k = 0; k < 2; k += 1) {
+        # Left and right, above and below: ahead ± right · wide isn't below -radius · √(1 + wide²).
+        var by: *KiranWide = _kiran_sight_wide(v);
+        if (k == 1) { by = _kiran_sight_high(v); }
+        var long: KiranWide;
+        var one: KiranWide;
+        _kiran_wide_set(&one, 1.0);
+        _kiran_wide_mul(&long, by, by);
+        _kiran_wide_add(&long, &long, &one);
+        _kiran_wide_sqrt(&long, &long);
+        _kiran_wide_mul(&long, &long, &size);
+        _kiran_wide_add(&long, &long, ahead);
+        _kiran_wide_mul(&one, _kiran_wide_at(&way, k), by);
+        if (one.h < 0.0) { _kiran_wide_add(&one, &long, &one); } else { _kiran_wide_sub(&one, &long, &one); }
+        # 0 is that of a ball without a size at the camera's own place.
+        if (one.h < 0.0) { return 0; }
+    }
+    return 1;
+}
+
+# ── who is under a pixel ────────────────────
+
+# Who was hit by a click: how far from the camera the ray meets the ball around the entity, and where the entity is.
+struct KiranSightHit { entity; distance: f32; position: HVec3f; }
+
+# Where an entity is in the world. Returns 1, or 0 when it is gone, has no place, or got it after the last
+# kiran_propagate_transforms.
+fn _kiran_sight_entity(world: *KiranWorld, entity, out: *HVec3f): i64 {
+    if (kiran_get<KiranTransform>(world, entity) == 0) { return 0; }
+    var at = kiran_get<KiranGlobalTransform>(world, entity);
+    if (at == 0) { return 0; }
+    var m: *f32 = _kiran_floats_of(at);                       # column after column: the place is the fourth
+    out.x = m[12];
+    out.y = m[13];
+    out.z = m[14];
+    return _kiran_sight_is_place(out);
+}
+
+# Two numbers of pixels squared that are nearer to each other than this are the same, 2^-100: so markers of who is in
+# one line with the camera are in the same place.
+const _KIRAN_SAME_SPOT = 0.00000000000000000000000000000078886090522101180541;
+
+# The entity of the vec `entities` whose marker is nearest to `x`, `y` on the picture, in pixels, and not farther than
+# `reach`. Of markers in the same place the one in front counts, and then the first. KIRAN_ENTITY_NONE when there is
+# none.
+#must_use
+fn kiran_sight_nearest(v: *KiranSight, world: *KiranWorld, entities, x: f32, y: f32, reach: f32): i64 {
+    var best = KIRAN_ENTITY_NONE;
+    if (v.there == 0 || f64_is_finite(f32_to(x) + f32_to(y) + f32_to(reach)) == 0 || reach < 0.0) { return best; }
+    var nearest: KiranWide;
+    var depth: KiranWide;
+    for (var i = 0; i < vec_len(entities); i += 1) {
+        var at: HVec3f;
+        var spot: KiranPixel;
+        if (_kiran_sight_entity(world, vec_get(entities, i), &at) == 0) { continue; }
+        # Who is more than a pixel too far away needs no exact numbers.
+        var said = _kiran_sight_point_quick(v, &at, &spot);
+        if (said == 0) { continue; }
+        if (said == 1) {
+            if (f64_abs(f32_to(spot.x) - f32_to(x)) > f32_to(reach) + 1.0) { continue; }
+            if (f64_abs(f32_to(spot.y) - f32_to(y)) > f32_to(reach) + 1.0) { continue; }
+        }
+        var exact: KiranWide[3];
+        if (_kiran_sight_point_exact(v, &at, &exact) == 0) { continue; }
+        var far: KiranWide;
+        var side: KiranWide;
+        var by: KiranWide;
+        _kiran_wide_set(&far, 0.0);
+        for (var k = 0; k < 2; k += 1) {
+            var pixel: f32 = x;
+            if (k == 1) { pixel = y; }
+            _kiran_wide_set(&by, f32_to(pixel));
+            _kiran_wide_sub(&side, _kiran_wide_at(&exact, k), &by);
+            _kiran_wide_mul(&side, &side, &side);
+            _kiran_wide_add(&far, &far, &side);
+        }
+        _kiran_wide_set(&by, f32_to(reach));
+        _kiran_wide_mul(&by, &by, &by);
+        _kiran_wide_sub(&side, &far, &by);
+        if (side.h > _KIRAN_SAME_SPOT) { continue; }
+        if (best != KIRAN_ENTITY_NONE) {
+            _kiran_wide_sub(&side, &far, &nearest);
+            if (side.h > _KIRAN_SAME_SPOT) { continue; }
+            if (side.h >= -_KIRAN_SAME_SPOT) {
+                _kiran_wide_sub(&side, _kiran_wide_at(&exact, 2), &depth);
+                if ((side.h < 0.0) == 0) { continue; }
+            }
+        }
+        best = vec_get(entities, i);
+        nearest = far;
+        depth = *_kiran_wide_at(&exact, 2);
+    }
+    return best;
+}
+
+# The ray from a camera through a pixel: `x` to the right and `y` up for each step ahead, and `long` how long such a
+# step is. `middle` is 1 for the very middle of the picture, where x and y are 0.
+struct KiranSightRay { x: KiranWide; y: KiranWide; long: KiranWide; middle; }
+
+# Number k of a ray: x, y and then how long it is.
+#must_use
+fn _kiran_sight_ray_part(r, k): *KiranWide { return r + k * sizeof(KiranWide); }
+
+# The ray through a pixel of a picture.
+fn _kiran_sight_ray_set(r: *KiranSightRay, v: *KiranSight, x: f32, y: f32): i64 {
+    var long: *KiranWide = _kiran_sight_ray_part(r, 2);
+    var part: KiranWide;
+    _kiran_wide_set(long, 1.0);
+    r.middle = 1;
+    for (var k = 0; k < 2; k += 1) {
+        # (2 x - width) / width / wide, and (height - 2 y) / height / high.
+        var to: *KiranWide = _kiran_sight_ray_part(r, k);
+        var size: f32 = v.width;
+        var by: *KiranWide = _kiran_sight_wide(v);
+        _kiran_wide_set(to, 2.0 * f32_to(x));
+        if (k == 1) {
+            size = v.height;
+            by = _kiran_sight_high(v);
+            _kiran_wide_set(to, -2.0 * f32_to(y));
+        }
+        _kiran_wide_set(&part, f32_to(size));
+        if (k == 0) { _kiran_wide_sub(to, to, &part); } else { _kiran_wide_add(to, to, &part); }
+        if (to.h != 0.0) { r.middle = 0; }
+        _kiran_wide_div(to, to, &part);
+        _kiran_wide_div(to, to, by);
+        _kiran_wide_mul(&part, to, to);
+        _kiran_wide_add(long, long, &part);
+    }
+    return _kiran_wide_sqrt(long, long);
+}
+
+# Where a ray first meets the ball around a place that is `q` from the camera, `way` to the right, up and ahead: how far
+# from the camera, into `t`. Returns 1, or 0 when it goes past, or the camera is in the ball, or on it: from in there
+# every ray hits it, whatever was clicked. A ray that only touches the ball meets it.
+#
+# With c = q² - radius², which is exact and above 0, and b for how far the ray goes until it is nearest to the place,
+# the ray meets the ball when b² - c isn't below 0, and then c / (b + √(b² - c)) from the camera. b² is never c when
+# the pixel isn't in the middle, as the tangent in it is no fraction. In the middle b is ahead · q / |ahead|, and the
+# sign of (ahead · q)² - c · ahead² is the exact one.
+#must_use
+fn _kiran_sight_ray_ball(v: *KiranSight, r: *KiranSightRay, q: *KiranExactPoint, way: *KiranWide, radius: f32,
+  t: *KiranWide): i64 {
+    var c: KiranExact;
+    var side: KiranExact;
+    var part: KiranExact;
+    _kiran_exact_dot(&c, q, q);
+    _kiran_exact_set(&side, radius);
+    _kiran_exact_mul(&part, &side, &side);
+    _kiran_exact_add(&c, &part, 1);
+    if (_kiran_exact_sign(&c) <= 0) { return 0; }
+    var wide_c: KiranWide;
+    var b: KiranWide;
+    var x: KiranWide;
+    _kiran_exact_wide(&wide_c, &c);
+    b = *_kiran_wide_at(way, 2);
+    for (var k = 0; k < 2; k += 1) {
+        _kiran_wide_mul(&x, _kiran_wide_at(way, k), _kiran_sight_ray_part(r, k));
+        _kiran_wide_add(&b, &b, &x);
+    }
+    if ((b.h > 0.0) == 0) { return 0; }                    # behind the camera, which is outside of the ball
+    _kiran_wide_div(&b, &b, _kiran_sight_ray_part(r, 2));
+    _kiran_wide_mul(&x, &b, &b);
+    _kiran_wide_sub(&x, &x, &wide_c);
+    if (r.middle == 1) {
+        var look: *KiranLook = _kiran_sight_look(v);
+        var all: KiranExact;
+        _kiran_exact_dot(&side, _kiran_look_point(look, _KIRAN_LOOK_AHEAD), q);
+        _kiran_exact_mul(&all, &side, &side);
+        _kiran_exact_mul(&part, &c, _kiran_look_far2(look));
+        _kiran_exact_add(&all, &part, 1);
+        var sign = _kiran_exact_sign(&all);
+        if (sign < 0) { return 0; }
+        if (sign == 0) { _kiran_wide_set(&x, 0.0); }
+    }
+    if (x.h < 0.0) { return 0; }
+    _kiran_wide_sqrt(&x, &x);
+    _kiran_wide_add(&x, &x, &b);
+    _kiran_wide_div(t, &wide_c, &x);
+    return 1;
+}
+
+# Whether a ray surely goes past the ball around a place. hisab says so, of a ball that is larger by as much as the ray
+# can be off in f64s by the time that it is there. Next to the camera that is never sure. Who isn't passed for sure
+# needs the exact numbers: in f64s a ray goes past every other ball that it touches.
+#must_use
+fn _kiran_sight_ray_misses(v: *KiranSight, r: *KiranSightRay, at: *HVec3f, radius: f32): i64 {
+    if (v.quick == 0) { return 0; }
+    var eye: *f32 = _kiran_floats_of(v);
+    var p: *f32 = _kiran_floats_of(at);
+    var along: *f64 = _kiran_sight_along(v);
+    var off: *f64 = _kiran_sight_off(v);
+    var from: f64[3];
+    var to: f64[3];
+    var center: f64[3];
+    var far: f64 = 0.0;                                    # not less than how far away the place is, and
+    var most: f64 = 0.0;                                   # not more
+    var beside: f64 = _KIRAN_SPOT_ROOM * 8.0;
+    for (var i = 0; i < 3; i += 1) {
+        from[i] = f32_to(eye[i]);
+        center[i] = f32_to(p[i]);
+        to[i] = (along[3 * i] * r.x.h + along[3 * i + 1] * r.y.h + along[3 * i + 2]) / r.long.h;
+        far = far + f64_abs(center[i] - from[i]);
+        most = f64_max(most, f64_abs(center[i] - from[i]));
+        for (var k = 0; k < 3; k += 1) { beside = beside + off[3 * i + k]; }
+    }
+    var larger: f64 = f32_to(radius) + far * beside;
+    if (most <= 2.0 * larger) { return 0; }
+    var ray: GeoRay;
+    var ball: GeoSphere;
+    GeoRay_set_origin(&ray, &from);
+    GeoRay_set_direction(&ray, &to);
+    GeoSphere_set_center(&ball, &center);
+    GeoSphere_set_radius(&ball, larger);
+    return geo_ray_sphere(&ray, &ball) == 0;
+}
+
+# The way in the world from the camera through the pixel `x`, `y`, 1 long, for whoever asks what is there, such as
+# kiran_physics_raycast: each number of `out` is the f32 nearest to the exact one. It begins where the camera is.
+# Returns 1, or 0 when nothing is seen or the pixel is none; one beside the picture has a way too.
+fn kiran_sight_ray(v: *KiranSight, x: f32, y: f32, out: *HVec3f): i64 {
+    if (v.there == 0 || f64_is_finite(f32_to(x) + f32_to(y)) == 0) { return 0; }
+    var ray: KiranSightRay;
+    _kiran_sight_ray_set(&ray, v, x, y);
+    var to: *f32 = _kiran_floats_of(out);
+    for (var i = 0; i < 3; i += 1) {
+        # Axis i of the world goes so far to the right, up and ahead.
+        var along: KiranWide[3];
+        var part: KiranWide;
+        _kiran_look_axis(_kiran_sight_look(v), i, &along);
+        var sum: *KiranWide = _kiran_wide_at(&along, 2);
+        for (var k = 0; k < 2; k += 1) {
+            _kiran_wide_mul(&part, _kiran_wide_at(&along, k), _kiran_sight_ray_part(&ray, k));
+            _kiran_wide_add(sum, sum, &part);
+        }
+        _kiran_wide_div(sum, sum, _kiran_sight_ray_part(&ray, 2));
+        to[i] = _kiran_wide_plain(sum);
+    }
+    return 1;
+}
+
+# Who of the vec `entities` is hit first by the ray from the camera through the pixel `x`, `y`: each is a ball of
+# `radius` around its place, and who is around the camera doesn't count. Of two that are hit equally far away it is the
+# first. Returns 1 with who that is in `out`, or 0 for nobody, and `out` stays as it is.
+fn kiran_sight_hit(v: *KiranSight, world: *KiranWorld, entities, x: f32, y: f32, radius: f32,
+  out: *KiranSightHit): i64 {
+    if (v.there == 0 || f64_is_finite(f32_to(x) + f32_to(y) + f32_to(radius)) == 0 || radius < 0.0) { return 0; }
+    var ray: KiranSightRay;
+    _kiran_sight_ray_set(&ray, v, x, y);
+    var found = 0;
+    var nearest: KiranWide;
+    for (var i = 0; i < vec_len(entities); i += 1) {
+        var at: HVec3f;
+        if (_kiran_sight_entity(world, vec_get(entities, i), &at) == 0) { continue; }
+        if (_kiran_sight_ray_misses(v, &ray, &at, radius) == 1) { continue; }
+        var q: KiranExactPoint;
+        var way: KiranWide[3];
+        var t: KiranWide;
+        var less: KiranWide;
+        _kiran_sight_way_exact(v, &at, &q, &way);
+        if (_kiran_sight_ray_ball(v, &ray, &q, &way, radius, &t) == 0) { continue; }
+        if (found == 1) {
+            # Nearer by less than 2^-130 of it is as far away.
+            _kiran_wide_sub(&less, &nearest, &t);
+            if ((less.h > t.h * 0.00000000000000000000000000000000000000073468396926392969) == 0) { continue; }
+        }
+        found = 1;
+        nearest = t;
+        out.entity = vec_get(entities, i);
+        out.distance = _kiran_wide_plain(&t);
+        out.position = at;
+    }
+    return found;
+}

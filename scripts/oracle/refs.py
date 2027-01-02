@@ -239,6 +239,97 @@ def _(*a):
     return times(perspective(*a[9:]), view(a[:3], a[3:6], a[6:9]))
 
 
+class Sight:
+    """What is seen through a camera on a picture of so many pixels."""
+    def __init__(self, a):
+        self.eye, self.axes = a[:3], looking(a[:3], a[3:6], a[6:9])
+        d = [q - p for p, q in zip(a[:3], a[3:6])]
+        self.ahead = d if any(d) else [Q(0), Q(0), Q(-1)]
+        self.high = tan(a[9] / 2)
+        self.wide = self.high * a[10]
+        self.near, self.far, self.size = a[11], a[12], a[13:15]
+
+    def beyond(self, q, plane):
+        """Whether the way q ends beyond a plane so far ahead: 1, 0 on it, or -1. By squares, so that 0 is known."""
+        d = dot(self.ahead, q)
+        return sign(d * abs(d) - plane * abs(plane) * dot(self.ahead, self.ahead))
+
+    def flat(self, way):
+        """Where a way of so much to the right, up and ahead is on the picture."""
+        return [(way[0] / (way[2] * self.wide) + 1) * self.size[0] / 2, (1 - way[1] / (way[2] * self.high)) * self.size[1] / 2]
+
+    def through(self, x, y):
+        """How far to the right and up a step of 1 ahead goes, for the ray through a pixel, and how long it is."""
+        x, y = [(2 * at / size - 1) * by if 2 * at != size else Q(0) for at, size, by in ((x, self.size[0], self.wide), (y, self.size[1], self.high))]
+        return x, -y if y != 0 else y, sqrt(1 + x * x + y * y) if x != 0 or y != 0 else Q(1)
+
+
+def summed(pairs):
+    """A sum of products, without those in which something is 0."""
+    return sum((p * q for p, q in pairs if p != 0 and q != 0), Q(0))
+
+
+@ref("sight.point", "the port: where a place is on the picture of a camera, in pixels from the upper left corner, and its depth, 0 at the near plane and 1 at the far one; or nothing for one outside of these. The camera, its lens, the picture's size, the place", "3f3f3f4f2f3f", "i3f")
+def _(*a):
+    s, q = Sight(a), [x - p for x, p in zip(a[15:], a[:3])]
+    before, beyond = s.beyond(q, s.near), s.beyond(q, s.far)
+    if before < 0 or beyond > 0 or dot(s.ahead, q) <= 0:
+        return [0, Q(0), Q(0), Q(0)]
+    way = s.axes(q)
+    return [1] + s.flat(way) + [Q(0) if before == 0 else Q(1) if beyond == 0 else s.far * (way[2] - s.near) / ((s.far - s.near) * way[2])]
+
+
+@ref("sight.line", "the port: where a line between two places is on the picture of a camera, cut off at the near plane, or nothing when all of it is before that", "3f3f3f4f2f3f3f", "i4f")
+def _(*a):
+    s, ends = Sight(a), [[x - p for x, p in zip(a[k:k + 3], a[:3])] for k in (15, 18)]
+    within, ways = [s.beyond(q, s.near) >= 0 for q in ends], [s.axes(q) for q in ends]
+    if not any(within):
+        return [0] + [Q(0)] * 4
+    if not all(within):
+        out, other = ways[within[0]], ways[1 - within[0]]
+        part = (s.near - out[2]) / (other[2] - out[2])
+        ways[within[0]] = [p + (q - p) * part if p != 0 or q != 0 else Q(0) for p, q in zip(out[:2], other)] + [s.near]
+    return [1] + s.flat(ways[0]) + s.flat(ways[1])
+
+
+@ref("sight.ray", "the port: the way in the world from a camera through a pixel, 1 long", "3f3f3f4f2f2f", "3f")
+def _(*a):
+    s, axis = Sight(a), lambda i: [Q(k == i) for k in range(3)]
+    x, y, long = s.through(*a[15:])
+    return [summed(zip(s.axes(axis(i)), (x, y, Q(1)))) / long for i in range(3)]
+
+
+@ref("sight.hit", "the port: how far from a camera the ray through a pixel meets a ball, or nothing when it goes past, or the camera is in it", "3f3f3f4f2f2f3f1f", "if")
+def _(*a):
+    s, q, radius = Sight(a), [x - p for x, p in zip(a[17:20], a[:3])], a[20]
+    c, d, d2 = dot(q, q) - radius * radius, dot(s.ahead, q), dot(s.ahead, s.ahead)
+    if c <= 0:
+        return [0, Q(0)]
+    x, y, long = s.through(*a[15:17])
+    if long == 1:
+        if d <= 0 or d * d < c * d2:
+            return [0, Q(0)]
+        return [1, d / sqrt(d2) - (sqrt(d * d / d2 - c) if d * d != c * d2 else Q(0))]
+    b = summed(zip(s.axes(q), (x, y, Q(1)))) / long
+    if sign(b) <= 0 or less(b * b, c):
+        return [0, Q(0)]
+    return [1, b - sqrt(b * b - c)]
+
+
+@ref("sight.sees", "the port: whether any of a ball may be seen by a camera: not when all of it is beyond one of the six planes of its view", "3f3f3f4f2f3f1f", "i")
+def _(*a):
+    s, q, radius = Sight(a), [x - p for x, p in zip(a[15:18], a[:3])], a[18]
+    if s.beyond(q, s.near - radius) < 0 or s.beyond(q, s.far + radius) > 0:
+        return [0]
+    right, up, ahead = s.axes(q)
+    for side, by in ((right, s.wide), (up, s.high)):
+        # How far it is beyond the plane that leans by the angle with this tangent.
+        for out in (side, -side) if side != 0 else (Q(0),):
+            if less(radius, (out - ahead * by) / sqrt(1 + by * by) if out != 0 or ahead != 0 else Q(0)):
+                return [0]
+    return [1]
+
+
 @ref("ortho.projection_matrix", "OrthoCamera::projection_matrix", "6f", "16f")
 def _(left, right, bottom, top, near, far):
     o, w, h, r = Q(0), right - left, top - bottom, 1 / (near - far)

@@ -195,6 +195,43 @@ def lens():
     return near(Q(1, 10), 3) + near(Q(1, 2), 3) + near(Q(1, 100), 1) + near(10, 5000)
 
 
+def sight():
+    """A camera, its lens, and the size of its picture."""
+    return camera() + lens() + random.choice((f(1280, 720), f(100, 100), near(1, 4000, 2)))
+
+
+def before(c, spread=1.0):
+    """A place before a camera, more or less: mostly what it sees."""
+    p, (ahead, side, above), rest = camera_axes(c)
+    deep = random.choice((rest[2] * random.uniform(0.5, 3), random.uniform(0, 200), rest[3] * random.uniform(0.9, 1.1)))
+    high = math.tan(rest[0] / 2) * deep * spread
+    x, y = random.uniform(-1.2, 1.2) * high * rest[1], random.uniform(-1.2, 1.2) * high
+    return [F32.nearest(Q(a + b * deep + e * x + g * y)) for a, b, e, g in zip(p, ahead, side, above)]
+
+
+def pixel(c):
+    """One of a picture, often the very middle, or a little beside the picture."""
+    w, h = [F32.value(b) for b in c[13:15]]
+    if random.random() < 0.15:
+        return [F32.nearest(w / 2), F32.nearest(h / 2)]
+    return [F32.nearest(w * Q(random.uniform(-0.1, 1.1))), F32.nearest(h * Q(random.uniform(-0.1, 1.1)))]
+
+
+def clicked():
+    """A ball, and a pixel on it or near it."""
+    c = sight()
+    at, radius = before(c), near(Q(1, 100), 5)
+    x, y, w = [], [], [float(F32.value(b)) for b in c]
+    p, (ahead, side, above), rest = camera_axes(c)
+    q = [float(F32.value(b)) - e for b, e in zip(at, p)]
+    deep, right, up = [sum(a * b for a, b in zip(q, d)) for d in (ahead, side, above)]
+    if abs(deep) < 1e-6 or random.random() < 0.2:
+        return c + pixel(c) + at + radius
+    high = math.tan(rest[0] / 2) * abs(deep)
+    off = [random.uniform(-1.5, 1.5) * float(F32.value(radius[0])) for _ in range(2)]
+    return c + [F32.nearest(Q(((right + off[0]) / (high * rest[1]) + 1) * w[13] / 2)), F32.nearest(Q((1 - (up + off[1]) / high) * w[14] / 2))] + at + radius
+
+
 def box():
     c, h = near(-30, 30, 3), near(0, 5, 3)
     pairs = [sorted((F32.value(a) - F32.value(b), F32.value(a) + F32.value(b))) for a, b in zip(c, h)]
@@ -513,6 +550,11 @@ CASES = {
     "world.order": systems,
     "clock.steps": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))])) + frames(F64),
     "follow.trail": trail,
+    "sight.point": lambda: (lambda c: c + (before(c) if random.random() < 0.8 else near(-100, 100, 3)))(sight()),
+    "sight.line": lambda: (lambda c: c + before(c) + (before(c) if random.random() < 0.5 else near(-100, 100, 3)))(sight()),
+    "sight.ray": lambda: (lambda c: c + pixel(c))(sight()),
+    "sight.hit": clicked,
+    "sight.sees": lambda: (lambda c: c + before(c, 1.3) + near(0, 20))(sight()),
     "clock.part": lambda: random.choice((d(0.1), d(0.02), [F64.nearest(Q(1, 60))], [F64.nearest(Q(1, 144))], near(Q(1, 1000), 2, 1, F64))) + frames(F64),
     "clock.part_at_rate": lambda: random.choice(([60, 1], [10, 1], [144, 1], [60000, 1001], [random.randrange(1, 2**31), random.randrange(1, 2**31)])) + frames(F64),
     "clock.pending": lambda: random.choice((d(0.1), [F64.nearest(Q(1, 60))], near(Q(1, 1000), 2, 1, F64))) + frames(F64) if random.random() < 0.6 else [b & ~F64.sign | 1 for b in random.choice((wild(1, F64), wild(1, F64, 40)))] + random.choice((wild(5, F64), wild(5, F64, 40))),
@@ -765,6 +807,14 @@ EDGES += [("physics.shown", d(1, 2, 3, a, 3, 2, 3, b, part) + f(*own) + f(*above
 EDGES += [("physics3.shown", d(1, 2, 3, *a, 3, 2, 3, *b, part) + f(*above)) for a, b, part in (((0, 0, 0, 1), (0, 0, 0, 1), 0), ((0, 0, 0, 1), (0, 0, 0, -1), 0.5), ((0, 0, 0, 1), (1, 0, 0, 0), 0.5), ((1, 0, 0, 0), (-1, 0, 0, 0), 0.25),
     ((0, 1, 0, 0), (0, 0.6, 0.8, 0), 0.5), ((0.5, 0.5, 0.5, 0.5), (0.5, -0.5, 0.5, -0.5), 1), ((0.5, 0.5, 0.5, 0.5), (-0.5, -0.5, -0.5, 0.5), 0.5)) for above in ((), (-1, 1, 1, 0, 0, 0, 1, 1, 2, 3), (1, -2, 1, 0, 0, 1, 1, 1, 2, 3), (2, 2, 0, 0, 0, 1, 1, 1, 0, 0),
     (0, 1, 1, 0, 0, 0, 1, 0, 0, 0), (-1, -1, -1, 1, 0, 0, 1, 0, 0, 0, -1, 1, 1, 0, 1, 0, 3, 0, 0, 0), (1, 1, 1, 0, 0, 0, 0, 1, 2, 3))]
+# Places on both planes and in the middle, balls that are only touched, lines that lie in a plane or end on it, and a camera that looks straight down.
+AHEAD = f(0, 0, 10, 0, 0, 0, 0, 1, 0, 1, 1, 1, 100, 100, 100)
+DOWN = f(0, 9, 0, 0, 0, 0, 0, 1, 0, 1, 2, 1, 100, 200, 100)
+EDGES += [("sight.point", c + f(*at)) for c in (AHEAD, DOWN) for at in ((0, 0, 0), (0, 0, 9), (0, 0, "9.000001"), (0, 0, -90), (0, 0, "-90.00001"), (1, 0, 0), (0, 1, 0), (0, 8, 0), (0, -91, 0), (0, 0, 10), (0, 9, 0), (0, 0, 11))]
+EDGES += [("sight.line", AHEAD + f(*ends)) for ends in ((0, 0, 0, 1, 0, 0), (0, 0, 9, 1, 0, 0), (0, 0, 20, 1, 1, 0), (1, 1, 0, 0, 0, 20), (1, 0, 9, 0, 1, 9), (0, 0, 20, 1, 0, 30), (1, 0, 9, 1, 0, 11), (0, 0, 9, 0, 0, 20))]
+EDGES += [("sight.ray", c + f(*at)) for c in (AHEAD, DOWN) for at in ((50, 50), (100, 50), (0, 0), (100, 100), (50, 0), (-7, 50))]
+EDGES += [("sight.hit", AHEAD + f(50, 50, *ball)) for ball in ((0, 0, 0, 1), (1, 0, 0, 1), (1, 0, 0, "0.99999994"), (0, 0, 0, 10), (0, 0, 0, 11), (0, 0, 20, 1), (0, 0, 0, 0), (3, 4, 0, 5))]
+EDGES += [("sight.sees", AHEAD + f(*ball)) for ball in ((0, 0, 10, 1), (0, 0, 10, "0.99999994"), (0, 0, -91, 1), (0, 0, -92, 1), (0, 0, 0, 0), (50, 0, 0, 1), (0, 0, 30, 21), (0, 0, 30, 20))]
 # A camera behind somebody who stands, goes, turns by a quarter, or lies on their side; straight behind, and with a limit that its arm is longer than.
 EDGES += [("follow.trail", f(6, high, lag, -1, lag, limit) + d(part) + f(1, 2, 3, 0, 0, 0, 1, *to)) for high in (0, 2.5) for lag in (0, 0.25) for limit in (0, 7, 3) for part in (0, 1, 0.5)
           for to in ((1, 2, 3, 0, 0, 0, 1), (1, 2, -60, 0, 0, 0, 1), (4, 2, 3, 0, 1, 0, 1), (1, 9, 3, 0, 0, 1, 1))]

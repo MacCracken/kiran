@@ -186,6 +186,7 @@ While a query goes through the world nobody should come or go. `KiranCommands` w
 | people who go somewhere | `kiran_nav_start`, `kiran_nav_walk` | [navigation](../reference/kiran-navigation.md) |
 | sound | `kiran_audio_start`, and `kiran_loudspeaker_start` for a loudspeaker ([ADR 034](../adr/034-a-loudspeaker-beside-the-game.md)); `kiran_audio_read_behind` and `kiran_audio_ready`, so that no picture waits for a file | [audio](../reference/kiran-audio.md), [loudspeaker](../reference/kiran-loudspeaker.md), and [`audio_demo.cyr`](../examples/audio_demo.cyr) |
 | what is seen | `kiran_stage_start`, `kiran_stage_draw` | [graphics](graphics.md) |
+| who is clicked, and names over heads | `kiran_sight_set`, `kiran_sight_ray`, `kiran_sight_hit`, `kiran_sight_point` | [sight](../reference/kiran.md#sight) |
 | animation | a `KiranAnimState`, `kiran_anim_tick` | [animation](../reference/kiran.md#animation) |
 | several machines | `kiran_net_listen` or `kiran_net_connect`, `kiran_net_step` | [multiplayer](multiplayer.md) |
 | scripts | `kiran_scripts_start`, `kiran_scripts_run` | [scripts](scripts.md) |

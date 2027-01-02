@@ -18,10 +18,11 @@ The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one pla
 - **audio** — sound files that other threads read while the game goes on ([ADR 035](docs/adr/035-files-that-are-read-beside-the-game.md)): after `kiran_audio_read_behind` a sound that isn't there yet begins as soon as it is. The longest picture while a minute of FLAC is read for the first time takes 0.19 ms, where it was 637 (Ryzen 7 5800H, three runs each). `kiran_audio_ready` reads all that a level has before it begins
 - **asset** — `kiran_loader_poll_in` lets the threads of a `KiranJobs` read files, and waits for none
 - **audio** — `kiran_audio_play` makes the sound in the steps of kiran's loop, for a loudspeaker, a file or nobody. So a game goes the same way whether it is heard or not
+- **camera** — what is under a pixel, and where a place is on the picture ([ADR 036](docs/adr/036-what-is-under-a-pixel.md)), taken over from salai: `kiran_sight_point`, `kiran_sight_line`, `kiran_sight_sees`, `kiran_sight_ray`, `kiran_sight_hit` and `kiran_sight_nearest`. Each number is the f32 nearest to the exact one, however far away the camera is
 - **world** — `kiran_read` and a `KiranReader`: several systems hear of the same event. `kiran_events_next_frame` lets old ones go, which the loop does. `kiran_drain` takes events away, as before
 - **world** — `kiran_clock_part` says how far the next step is due
 - **scene** — `kiran_scene_save_from` saves a level with its description and its prefabs ([ADR 032](docs/adr/032-a-level-that-is-saved-keeps-its-prefabs.md)). Whoever is made of a prefab says only what is different from it, and a level that nobody has touched comes back in its own words. `kiran_scene_describe` gives an editor the same as a record. `kiran_scene_save` writes everybody in full, as before
-- **oracle** — references for what is seen of a body between two steps, in 2D and 3D, and for the clock's part of a step
+- **oracle** — references for what is seen of a body between two steps, in 2D and 3D, for the clock's part of a step, for a camera that follows, and for what is under a pixel
 
 ### Changed
 - **scene** — when `kiran_scene_update` has nothing new to say of somebody's body, they stay where they are, as their body always did. They were put back to where the scene has them, and the two parted. Migration: nothing; who is to go back gets their place from the game

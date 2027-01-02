@@ -1,0 +1,331 @@
+# sight.tcyr — where places, lines and balls are on a picture. The oracle judges many more: sight.point, sight.line,
+# sight.ray, sight.sees.
+
+var picture = 0;                                          # a KiranSight
+var spot = 0;                                             # a KiranPixel
+var stroke = 0;                                           # a KiranPixelLine
+
+# The same, as what they are.
+fn seen(): *KiranSight { return picture; }
+# The same.
+fn got(): *KiranPixel { return spot; }
+# The same.
+fn drawn(): *KiranPixelLine { return stroke; }
+# The bits of an f32.
+fn bits(x: f32): i64 { return _kiran_f32_bits(x); }
+
+# A camera so far up that looks at the middle from 10 away along -z, from 1 to 100, and a picture of 100 by 100.
+fn straight_ahead(): i64 {
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    kiran_camera_move(&c, 0.0, 0.0, 10.0);
+    c.near = 1.0;
+    c.far = 100.0;
+    c.aspect = 1.0;
+    return kiran_sight_set(seen(), &c, 100.0, 100.0);
+}
+# Whether a place is seen. The spot is where.
+fn at(x: f32, y: f32, z: f32): i64 {
+    var p: HVec3f = HVec3f { x, y, z };
+    return kiran_sight_point(seen(), &p, got());
+}
+# Whether a line is seen. The stroke is where.
+fn line(ax: f32, az: f32, bx: f32, bz: f32): i64 {
+    var a: HVec3f = HVec3f { ax, 0.0, az };
+    var b: HVec3f = HVec3f { bx, 0.0, bz };
+    return kiran_sight_line(seen(), &a, &b, drawn());
+}
+# Whether any of a ball is seen.
+fn ball(x: f32, y: f32, z: f32, radius: f32): i64 {
+    var p: HVec3f = HVec3f { x, y, z };
+    return kiran_sight_sees(seen(), &p, radius);
+}
+
+# Where places are.
+fn test_places(): i64 {
+    test_group("places");
+    assert_eq(straight_ahead(), 1, "a camera that sees something");
+    assert_eq(at(0.0, 0.0, 0.0), 1, "the middle of the world is seen");
+    assert_eq(bits(got().x) == bits(50.0) && bits(got().y) == bits(50.0), 1, "in the very middle");
+    assert_eq(at(0.0, 0.0, 11.0), 0, "behind the camera");
+    assert_eq(at(0.0, 0.0, 10.0), 0, "where the camera is");
+    assert_eq(at(0.0, 0.0, 9.5), 0, "before the near plane");
+    assert_eq(at(0.0, 0.0, 9.0), 1, "on the near plane");
+    assert_eq(bits(got().depth), 0, "its depth is 0");
+    assert_eq(at(0.0, 0.0, 9.000001), 0, "the next f32 before it");
+    assert_eq(at(0.0, 0.0, -90.0), 1, "on the far plane");
+    assert_eq(bits(got().depth), bits(1.0), "its depth is 1");
+    assert_eq(at(0.0, 0.0, -90.00001), 0, "the next f32 beyond it");
+    assert_eq(at(1.0, 0.0, 0.0), 1, "to the right");
+    assert_eq(bits(got().x), 0x426AA41A, "x is 50 (1 + tan 60° / 10)");
+    at(0.0, 1.0, 0.0);
+    assert_eq(f32_to(got().y) < 50.0, 1, "up is up on the picture, where y goes down");
+    at(50.0, 0.0, 0.0);
+    assert_eq(f32_to(got().x) > 100.0, 1, "beside the picture there are spots as well");
+    return 0;
+}
+
+# Places that are exactly on a plane of a camera that looks askew, where f64s are off by a little to either side.
+fn test_planes(): i64 {
+    var c: KiranCamera;
+    var near = 0;
+    var far = 0;
+    test_group("on the planes");
+    for (var m = 2; m < 40; m += 1) {
+        # From 3 m, 0, 4 m to the middle, with the planes 5 and 10 away; n goes along the planes.
+        kiran_camera_init(&c);
+        kiran_camera_move(&c, f32_from(f64_from(3 * m)), 0.0, f32_from(f64_from(4 * m)));
+        c.near = 5.0;
+        c.far = 10.0;
+        kiran_sight_set(seen(), &c, 100.0, 100.0);
+        for (var n = -3; n < 4; n += 1) {
+            var x: f64 = f64_from(3 * m + 4 * n);
+            var z: f64 = f64_from(4 * m - 3 * n);
+            near = near + (at(f32_from(x - 3.0), 0.5, f32_from(z - 4.0)) == 1 && bits(got().depth) == 0);
+            far = far + (at(f32_from(x - 6.0), 0.5, f32_from(z - 8.0)) == 1 && bits(got().depth) == bits(1.0));
+        }
+    }
+    assert_eq(near, 266, "on the near one all are seen, with a depth of 0");
+    assert_eq(far, 266, "and on the far one, with a depth of 1");
+    return 0;
+}
+
+# The scene of a default camera, and the same one a million away. 0.5.0 had them 1.8 pixels apart (S25).
+fn test_far_away(): i64 {
+    var c: KiranCamera;
+    test_group("far away from the middle of the world");
+    kiran_camera_init(&c);
+    kiran_sight_set(seen(), &c, 1280.0, 720.0);
+    at(2.0, 1.0, 4.0);
+    var x = bits(got().x);
+    var y = bits(got().y);
+    var depth = bits(got().depth);
+    assert_eq(f32_to(got().x) > 814.284 && f32_to(got().x) < 814.285, 1, "x is 814.284");
+    kiran_camera_move(&c, 1000000.0, 5.0, 1000010.0);
+    kiran_camera_look_at(&c, 1000000.0, 0.0, 1000000.0);
+    kiran_sight_set(seen(), &c, 1280.0, 720.0);
+    at(1000002.0, 1.0, 1000004.0);
+    assert_eq(bits(got().x) == x && bits(got().y) == y && bits(got().depth) == depth, 1, "the same bits out there");
+    return 0;
+}
+
+# What kiran's own matrix makes of a place, in f64s.
+fn test_engine(): i64 {
+    var c: KiranCamera;
+    var m: HMat4f;
+    test_group("as the engine sees it");
+    kiran_camera_init(&c);
+    c.aspect = 2.0;
+    c.near = 0.5;
+    c.far = 50.0;
+    kiran_sight_set(seen(), &c, 1000.0, 500.0);
+    kiran_camera_view_projection(&c, &m);
+    var e: *f32 = _kiran_floats_of(&m);
+    var place: f64[3];
+    place[0] = 2.0;
+    place[1] = -1.0;
+    place[2] = 3.0;
+    at(2.0, -1.0, 3.0);
+    var clip: f64[4];
+    for (var i = 0; i < 4; i += 1) {
+        clip[i] = f32_to(e[12 + i]);
+        for (var k = 0; k < 3; k += 1) { clip[i] = clip[i] + f32_to(e[4 * k + i]) * place[k]; }
+    }
+    assert_eq(f64_abs((clip[0] / clip[3] + 1.0) * 500.0 - f32_to(got().x)) < 0.001, 1, "x by its matrix");
+    assert_eq(f64_abs((1.0 - clip[1] / clip[3]) * 250.0 - f32_to(got().y)) < 0.001, 1, "y by its matrix");
+    assert_eq(f64_abs(clip[2] / clip[3] - f32_to(got().depth)) < 0.000001, 1, "and the depth");
+    return 0;
+}
+
+# Where lines are.
+fn test_lines(): i64 {
+    test_group("lines");
+    straight_ahead();
+    assert_eq(line(1.0, 20.0, 1.0, 9.5), 0, "one before the near plane is not seen");
+    assert_eq(line(1.0, 0.0, 1.0, 20.0), 1, "one that goes behind the camera is");
+    assert_eq(bits(drawn().ax), 0x426AA41A, "it begins where the place is");
+    assert_eq(bits(drawn().bx), 0x43089A40, "and ends where it meets the plane, at 50 (1 + tan 60°)");
+    assert_eq(bits(drawn().ay) == bits(50.0) && bits(drawn().by) == bits(50.0), 1, "at the same height");
+    assert_eq(line(1.0, 20.0, 1.0, 0.0), 1, "the other way round");
+    assert_eq(bits(drawn().bx) == 0x426AA41A && bits(drawn().ax) == 0x43089A40, 1, "it is the same line");
+    assert_eq(line(1.0, 9.0, 1.0, 20.0), 1, "of one that begins on the plane");
+    assert_eq(bits(drawn().ax) == bits(drawn().bx), 1, "there is a point");
+    assert_eq(line(1.0, 0.0, 1.0, -500.0), 1, "what is beyond the far plane stays");
+    return 0;
+}
+
+# Which balls are seen.
+fn test_balls(): i64 {
+    test_group("balls");
+    straight_ahead();
+    assert_eq(ball(0.0, 0.0, 0.0, 0.1), 1, "in the middle");
+    assert_eq(ball(9999.0, 9999.0, 9999.0, 0.5), 0, "far out");
+    assert_eq(ball(0.0, 0.0, 9.5, 0.5), 1, "one that touches the near plane");
+    assert_eq(ball(0.0, 0.0, 9.5, 0.49999997), 0, "one that is a little smaller");
+    assert_eq(ball(0.0, 0.0, -91.0, 1.0), 1, "one that touches the far plane");
+    assert_eq(ball(0.0, 0.0, -91.0, 0.99999994), 0, "one that is a little smaller");
+    # 7 to the side and 10 ahead is 7 cos 30° - 10 sin 30° = 1.0622 beside the edge.
+    assert_eq(ball(7.0, 0.0, 0.0, 1.063) + ball(-7.0, 0.0, 0.0, 1.063), 2, "over the edges to the right and left");
+    assert_eq(ball(0.0, 7.0, 0.0, 1.063) + ball(0.0, -7.0, 0.0, 1.063), 2, "and over those above and below");
+    assert_eq(ball(7.0, 0.0, 0.0, 1.062) + ball(-7.0, 0.0, 0.0, 1.062), 0, "beside the picture");
+    assert_eq(ball(0.0, 7.0, 0.0, 1.062) + ball(0.0, -7.0, 0.0, 1.062), 0, "above and below it");
+    assert_eq(ball(0.0, 0.0, 0.0, -1.0) + ball(0.0, 0.0, 0.0, f32_from(F64_NAN)), 0, "balls that there aren't");
+    return 0;
+}
+
+# What shows nothing, and what isn't anywhere.
+fn test_nothing(): i64 {
+    var c: KiranCamera;
+    test_group("nothing to see");
+    kiran_camera_init(&c);
+    assert_eq(kiran_sight_set(seen(), &c, 0.0, 100.0), 0, "a picture without a width");
+    assert_eq(at(0.0, 0.0, 0.0) + line(0.0, 0.0, 1.0, 0.0) + ball(0.0, 0.0, 0.0, 1.0), 0, "shows nothing");
+    assert_eq(kiran_sight_set(seen(), &c, 100.0, f32_from(F64_NAN)), 0, "or whose height is no number");
+    c.near = c.far;
+    assert_eq(kiran_sight_set(seen(), &c, 100.0, 100.0), 0, "both planes in one place");
+    kiran_camera_init(&c);
+    c.position.x = f32_from(F64_INFINITY);
+    assert_eq(kiran_sight_set(seen(), &c, 100.0, 100.0), 0, "a camera that is nowhere");
+    straight_ahead();
+    assert_eq(at(f32_from(F64_NAN), 0.0, 0.0) + at(0.0, f32_from(F64_INFINITY), 0.0), 0, "places that are nowhere");
+    assert_eq(line(f32_from(F64_NAN), 0.0, 0.0, 0.0), 0, "and a line from there");
+    return 0;
+}
+
+# A camera that looks straight down has no up of its own, and kiran takes another one.
+fn test_down(): i64 {
+    var c: KiranCamera;
+    test_group("straight down");
+    kiran_camera_init(&c);
+    kiran_camera_move(&c, 0.0, 10.0, 0.0);
+    assert_eq(kiran_sight_set(seen(), &c, 100.0, 100.0), 1, "it sees something");
+    assert_eq(at(0.0, 0.0, 0.0), 1, "the middle of the world");
+    assert_eq(bits(got().x) == bits(50.0) && bits(got().y) == bits(50.0), 1, "in the middle");
+    assert_eq(at(0.0, 11.0, 0.0), 0, "but not what is above it");
+    return 0;
+}
+
+var seed = 88172645463325252;
+# From -1 to 1, like chance.
+fn unit(): f64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return f64_from(((seed >> 20) & 0xFFFFFFFF) - 2147483648) / 2147483648.0;
+}
+# A place about where the near plane is, before it or beyond, where next to nothing is left of the depth.
+fn just_ahead(c: *KiranCamera, out: *HVec3f): i64 {
+    var eye: *f32 = _kiran_floats_of(c);
+    var to: *f32 = _kiran_floats_of(out);
+    var far: f64 = 0.0;
+    for (var i = 0; i < 3; i += 1) { far = far + f32_to(eye[i]) * f32_to(eye[i]); }
+    far = f32_to(c.near) / f64_sqrt(far);
+    for (var i = 0; i < 3; i += 1) { to[i] = f32_from(f32_to(eye[i]) - f32_to(eye[i]) * far); }
+    return 0;
+}
+# The quick way has to say what the exact one says, or that it doesn't know.
+fn test_both_ways(): i64 {
+    var c: KiranCamera;
+    var unlike = 0;
+    var unsure = 0;
+    var all = 0;
+    test_group("quickly and exactly");
+    for (var i = 0; i < 400; i += 1) {
+        kiran_camera_init(&c);
+        kiran_camera_move(&c, f32_from(unit() * 20.0), f32_from(unit() * 20.0), f32_from(unit() * 20.0));
+        kiran_sight_set(seen(), &c, 1280.0, 720.0);
+        for (var k = 0; k < 20; k += 1) {
+            var exact: KiranWide[3];
+            var p: HVec3f = HVec3f { f32_from(unit() * 20.0), f32_from(unit() * 20.0), f32_from(unit() * 20.0) };
+            if (k % 2 == 1) { just_ahead(&c, &p); }
+            var quick = _kiran_sight_point_quick(seen(), &p, got());
+            var right = _kiran_sight_point_exact(seen(), &p, &exact);
+            all = all + right;
+            if (quick < 0) {
+                unsure = unsure + 1;
+                continue;
+            }
+            if (quick != right) { unlike = unlike + 1; }
+            if (quick == 0 || right == 0) { continue; }
+            var x: *f32 = _kiran_floats_of(got());
+            for (var n = 0; n < 3; n += 1) {
+                if (bits(x[n]) != bits(_kiran_wide_plain(_kiran_wide_at(&exact, n)))) { unlike = unlike + 1; }
+            }
+        }
+    }
+    assert_eq(unlike, 0, "both say the same of 8,000 places");
+    assert_eq(all > 2000, 1, "of which more than 2,000 are seen");
+    assert_eq(unsure > 0, 1, "and of a few the quick one isn't sure");
+    return 0;
+}
+
+# Runs the suite.
+# The way through a pixel, in the world.
+fn test_rays(): i64 {
+    test_group("the way through a pixel");
+    var to: HVec3f;
+    straight_ahead();
+    assert(kiran_sight_ray(seen(), 50.0, 50.0, &to) == 1 && to.x == 0.0 && to.y == 0.0
+      && to.z == -1.0, "the middle is straight ahead");
+    var left: HVec3f;
+    kiran_sight_ray(seen(), 0.0, 50.0, &left);
+    kiran_sight_ray(seen(), 100.0, 50.0, &to);
+    assert(left.x == -to.x && left.z == to.z && left.y == 0.0 && to.x == 0.5, "the edges are 30 degrees to both sides");
+    kiran_sight_ray(seen(), 50.0, 0.0, &to);
+    assert(to.y == 0.5 && to.x == 0.0, "and up");
+    # A camera anywhere: the way through where a place is on the picture leads to that place.
+    var c: KiranCamera;
+    kiran_camera_init(&c);
+    var wrong = 0;
+    for (var i = 0; i < 200; i += 1) {
+        kiran_camera_move(&c, f32_from(f64_from(i * 37 % 41) - 20.0), f32_from(f64_from(i * 11 % 17) + 1.0),
+          f32_from(f64_from(i * 23 % 31) - 9.0));
+        kiran_sight_set(seen(), &c, 1280.0, 720.0);
+        var place: HVec3f = HVec3f { f32_from(f64_from(i % 5) - 2.0), f32_from(f64_from(i % 3) - 1.0),
+            f32_from(f64_from(i % 7) - 3.0) };
+        if (kiran_sight_point(seen(), &place, got()) == 0) { continue; }
+        if (kiran_sight_ray(seen(), got().x, got().y, &to) == 0) { wrong = wrong + 1; }
+        var x: f64 = f32_to(place.x) - f32_to(c.position.x);
+        var y: f64 = f32_to(place.y) - f32_to(c.position.y);
+        var z: f64 = f32_to(place.z) - f32_to(c.position.z);
+        var far: f64 = f64_sqrt(x * x + y * y + z * z);
+        var beside: f64 = f64_abs(x / far - f32_to(to.x)) + f64_abs(y / far - f32_to(to.y));
+        beside = beside + f64_abs(z / far - f32_to(to.z));
+        if (beside > 0.000001) { wrong = wrong + 1; }
+    }
+    assert(wrong == 0, "it leads to what is seen there");
+    # Straight down, where up is ahead.
+    kiran_camera_move(&c, 0.0, 9.0, 0.0);
+    kiran_camera_look_at(&c, 0.0, 0.0, 0.0);
+    kiran_sight_set(seen(), &c, 100.0, 100.0);
+    assert(kiran_sight_ray(seen(), 50.0, 50.0, &to) == 1 && to.y == -1.0 && to.x == 0.0
+      && to.z == 0.0, "straight down");
+    assert(kiran_sight_ray(seen(), f32_from(F64_NAN), 1.0, &to) == 0, "no pixel");
+    c.fov_y = 0.0;
+    kiran_sight_set(seen(), &c, 100.0, 100.0);
+    assert(kiran_sight_ray(seen(), 1.0, 1.0, &to) == 0, "and no picture");
+    return 0;
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    picture = alloc(sizeof(KiranSight));
+    spot = alloc(sizeof(KiranPixel));
+    stroke = alloc(sizeof(KiranPixelLine));
+    test_places();
+    test_planes();
+    test_far_away();
+    test_engine();
+    test_lines();
+    test_balls();
+    test_nothing();
+    test_down();
+    test_both_ways();
+    test_rays();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

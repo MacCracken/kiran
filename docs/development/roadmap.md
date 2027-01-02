@@ -31,7 +31,8 @@ says so under "Breaking" in the changelog. The nine models that 1.1.0 documents 
 same bits.
 
 Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, levels that keep their
-prefabs when they are saved, a camera that follows, a loudspeaker by vani, and files that other threads read are built and not released yet. What is left:
+prefabs when they are saved, a camera that follows, a loudspeaker by vani, files that other threads read, and
+what is under a pixel are built and not released yet. What is left:
 
 - [ ] **`kiran-play`**, a second program, plays a level in a window, with sound, keys and mouse (the maintainer, 2027-01-01). `kiran run` lets
       only bodies move, and says what it passes over; the other one is to have the rest, as far as it fits into a program.
@@ -44,8 +45,6 @@ prefabs when they are saved, a camera that follows, a loudspeaker by vani, and f
   - Whoever turns to another window pauses the game, and it is silent until they are back (the maintainer, 2027-01-01). Escape gives the
     mouse back.
   - Gamepads come later. `KiranInput` knows them, no library here reads one, and bhumi is asked for it.
-- [ ] **Where a place is on the picture, and what is under a pixel** (the maintainer, 2027-01-01) — for names over heads, and for picking by
-      a click. salai has both, by kiran's private names (its K3); they are to be taken over.
 
 ## 2.2.0 — Menus and text
 

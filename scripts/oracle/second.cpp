@@ -132,6 +132,21 @@ static M perspective(const R &fov, const R &aspect, const R &near, const R &far)
     m[3][2] = R(-1);
     return m;
 }
+// A place as a camera's matrix has it: x, y, depth, and what they are to be divided by. The camera, its lens and a size are the first 15.
+static V shown(const Args &a, size_t k) {
+    M m = perspective(a[9].r, a[10].r, a[11].r, a[12].r) * view(three(a, 0), three(a, 3), three(a, 6));
+    V o(4);
+    for (int r = 0; r < 4; r++) o[r] = m[r][0] * a[k].r + m[r][1] * a[k + 1].r + m[r][2] * a[k + 2].r + m[r][3];
+    return o;
+}
+// The way from the camera through the pixel at 15: out of the middle of the near plane's picture, turned into the world.
+static V through(const Args &a) {
+    M m = view(three(a, 0), three(a, 3), three(a, 6));
+    R top = Tan(a[9].r / R(2)), x = (a[15].r * R(2) / a[13].r - R(1)) * top * a[10].r, y = (R(1) - a[16].r * R(2) / a[14].r) * top;
+    V o(3);
+    for (int i = 0; i < 3; i++) o[i] = m[0][i] * x + m[1][i] * y - m[2][i];
+    return unit(o);
+}
 static M placed(const Args &a, size_t k) {
     // I + 2w·[v] + 2·[v]², where [v] is the matrix of "v cross": Euler and Rodrigues, for a quaternion of any length.
     R x = a[k + 3].r, y = a[k + 4].r, z = a[k + 5].r, w = a[k + 6].r, o;
@@ -453,6 +468,55 @@ static const std::map<std::string, std::function<void(const Args &, Out &)>> WOR
     {"camera.view_matrix", [](const Args &a, Out &out) { print(view(three(a, 0), three(a, 3), three(a, 6)), out); }},
     {"camera.projection_matrix", [](const Args &a, Out &out) { print(perspective(a[0].r, a[1].r, a[2].r, a[3].r), out); }},
     {"camera.view_projection", [](const Args &a, Out &out) { print(perspective(a[9].r, a[10].r, a[11].r, a[12].r) * view(three(a, 0), three(a, 3), three(a, 6)), out); }},
+    {"sight.point", [](const Args &a, Out &out) {
+        // By the matrix, as a place on the unit square.
+        V s = shown(a, 15);
+        bool first = gone(s[2], s[3]), last = gone(s[3] - s[2], s[3]);
+        if (!(R(0) < s[3]) || (!first && s[2] < R(0)) || (!last && s[3] < s[2])) { out.i(0); for (int i = 0; i < 3; i++) out.i(0); return; }
+        out.i(1);
+        out((R(1) + s[0] / s[3]) * a[13].r / R(2));
+        out((R(1) - s[1] / s[3]) * a[14].r / R(2));
+        if (first) out.i(0); else if (last) out.i(1); else out(s[2] / s[3]);
+    }},
+    {"sight.line", [](const Args &a, Out &out) {
+        // Cut off where the matrix' depth is 0.
+        V p = shown(a, 15), q = shown(a, 18);
+        auto before = [](const V &s) { return s[2] < R(0) && !gone(s[2], s[3]); };
+        if (before(p) && before(q)) { for (int i = 0; i < 5; i++) out.i(0); return; }
+        V cut = along(minus(along(p, q[2]), along(q, p[2])), R(1) / (q[2] - p[2]));
+        if (before(p)) p = cut; else if (before(q)) q = cut;
+        out.i(1);
+        for (const V &s : {p, q}) { out((R(1) + s[0] / s[3]) * a[13].r / R(2)); out((R(1) - s[1] / s[3]) * a[14].r / R(2)); }
+    }},
+    {"sight.ray", [](const Args &a, Out &out) {
+        V d = through(a);
+        for (auto &x : d) out(gone(x, R(1)) ? R(0) : x);
+    }},
+    {"sight.hit", [](const Args &a, Out &out) {
+        // How near the ray comes to the middle of the ball, and half of what the ball cuts out of it.
+        Q c = -a[20].q * a[20].q;
+        for (int i = 0; i < 3; i++) c += (a[17 + i].q - a[i].q) * (a[17 + i].q - a[i].q);
+        V d = through(a), q = minus(three(a, 17), three(a, 0));
+        V past = {q[1] * d[2] - q[2] * d[1], q[2] * d[0] - q[0] * d[2], q[0] * d[1] - q[1] * d[0]};
+        R r2 = a[20].r * a[20].r, half = r2 - dot(past, past), on = dot(q, d);
+        bool touches = gone(half, dot(q, q));
+        if (c <= 0 || !(R(0) < on) || (!touches && half < R(0))) { out.i(0); out.i(0); return; }
+        out.i(1);
+        out(touches ? on : on - Sqrt(half));
+    }},
+    {"sight.sees", [](const Args &a, Out &out) {
+        // Each plane of the view by its direction outwards, 1 long.
+        M m = view(three(a, 0), three(a, 3), three(a, 6));
+        V q(3);
+        for (int r = 0; r < 3; r++) q[r] = m[r][0] * (a[15].r - a[0].r) + m[r][1] * (a[16].r - a[1].r) + m[r][2] * (a[17].r - a[2].r);
+        R up = a[9].r / R(2), side, t = Tan(up) * a[10].r, radius = a[18].r, ahead = -q[2];
+        mpfr_atan(side.v, t.v, MPFR_RNDN);
+        R out_by[6] = {a[11].r - ahead, ahead - a[12].r, q[0] * Cos(side) - ahead * Sin(side), -(q[0] * Cos(side)) - ahead * Sin(side), q[1] * Cos(up) - ahead * Sin(up), -(q[1] * Cos(up)) - ahead * Sin(up)};
+        bool seen = true;
+        R size = Sqrt(dot(q, q)) + radius + R(1);
+        for (auto &x : out_by) if (radius < x && !gone(x - radius, size)) seen = false;
+        out.i(seen);
+    }},
     {"ortho.projection_matrix", [](const Args &a, Out &out) {
         // Each axis goes from -1 at one end to 1 at the other; depth from 0 at near to 1 at far, looking along -z.
         Q s[3], t[3];

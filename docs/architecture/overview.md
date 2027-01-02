@@ -84,6 +84,7 @@ In the order of `cyrius.cyml`:
 | `camera.cyr` | a camera and its matrices |
 | `frustum.cyr` | boxes, and which of them a camera sees |
 | `controllers.cyr` | what moves a camera, in code |
+| `sight.cyr` | where a place is on the picture, and who is under a pixel ([ADR 036](../adr/036-what-is-under-a-pixel.md)) |
 | `follow.cyr` | a camera that goes along behind somebody, as a level says it ([ADR 033](../adr/033-a-camera-that-goes-along.md)) |
 | `render.cyr` | what is to be drawn, what a renderer is, and one that only remembers |
 | `animation.cyr` | which animation somebody plays, and how one goes over into the next |
