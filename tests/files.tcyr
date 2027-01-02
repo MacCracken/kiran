@@ -98,7 +98,7 @@ fn test_paths() {
     assert(passes("cyrius.cyml") == 1, "a file that is there");
     assert(passes("src") == 1, "a folder");
     assert(passes("src/") == 1 && passes("./src/./error.cyr") == 1 && passes("src//error.cyr") == 1,
-        "more than it takes");
+      "more than it takes");
     assert(passes("not/there/yet.png") == 1, "one that isn't there yet");
     assert(passes("src/not/there.png") == 1, "nor below a folder that is");
     assert(passes("cyrius.cyml/below") == 1, "below a file");
@@ -195,7 +195,7 @@ fn test_places() {
     #endif
     file_close(src);
     assert(_kiran_place_inside(src, one) == -1 && _kiran_place_inside(one, src) == -1,
-        "of what is closed nobody can tell");
+      "of what is closed nobody can tell");
     file_close(file);
     file_close(lib);
     file_close(logging);
@@ -255,7 +255,7 @@ fn test_reading() {
     var missing = in_top("missing");
     assert(reads(missing, 5) == -1 && said("there is no such file: ", missing) == 1, "one that isn't there");
     assert(code_of(err) == KIRAN_ERR_FILE && streq(kiran_error_name(code_of(err)), "File") == 1,
-        "has a kind of its own");
+      "has a kind of its own");
     missing = in_top("no/such/folder");
     assert(reads(missing, 5) == -1 && said("there is no such file: ", missing) == 1, "nor its folder");
     fl_fail_after(0);
@@ -287,6 +287,36 @@ fn test_no_files() {
     #endif
 }
 
+# What a path may be on a system that doesn't say where an open file is, which AGNOS is: the rule is tried here.
+fn linkless(path: cstring): i64 {
+    var t, v = _kiran_path_linkless(path, strlen(path), err);
+    return t == Ok;
+}
+# See linkless.
+fn test_linkless() {
+    test_group("without any link");
+    assert(linkless("src/files.cyr") == 1 && linkless("src") == 1
+      && linkless("src//files.cyr") == 1, "a file, and a folder");
+    assert(linkless("src/not/there.cyr") == 1 && linkless("nowhere") == 1, "what isn't there yet is in here");
+    assert(linkless("/etc/passwd") == 0 && linkless("/") == 0, "one from the top is refused");
+    assert(streq(kiran_error_text(err), "a path has to begin in the working directory here: /") == 1,
+      "and that is said");
+    xmkdir_p("build/links/deep", 0x1C0);
+    if (xsymlink("../../src", "build/links/src") == 0) {
+        assert(linkless("build/links/src/files.cyr") == 0, "a link on the way is refused, also one that stays in here");
+        assert(streq(kiran_error_text(err), "a path may not go over a link here: build/links/src/files.cyr") == 1,
+          "and that as well");
+        assert(linkless("build/links/src") == 0 && linkless("build/links/deep/file") == 1, "or at its end");
+        xsymlink("/nowhere/at/all", "build/links/gone");
+        assert(linkless("build/links/gone") == 0
+          && linkless("build/links/gone/file") == 0, "and one that leads nowhere");
+        if (xunlink("build/links/src") != 0) { xrmdir("build/links/src"); }
+        if (xunlink("build/links/gone") != 0) { xrmdir("build/links/gone"); }
+    }
+    xrmdir("build/links/deep");
+    xrmdir("build/links");
+}
+
 # The harness.
 fn main() {
     alloc_init();
@@ -300,6 +330,7 @@ fn main() {
     test_impossible();
     test_links();
     test_places();
+    test_linkless();
     test_reading();
     test_no_files();
     assert(xrmdir(top) == 0, "nothing is left");

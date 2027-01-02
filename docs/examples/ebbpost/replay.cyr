@@ -1,0 +1,61 @@
+# replay.cyr — Ebbpost without a window: each level by the keys of a round that ended well. It says how each round ends,
+# and a number that every bit of it has gone into. play.cyr says the same number when it plays these keys in a window.
+#
+#     scripts/example.sh ebbpost/replay
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus-3d.cyr"
+include "lib/kiran-physics-3d.cyr"
+include "docs/examples/ebbpost/rules.cyr"
+include "docs/examples/ebbpost/keys.cyr"
+include "say.cyr"
+
+# Plays level n by its keys, until the round is over. `Ok` with its EbbState.
+fn replay(w: *KiranWorld, n, err: *KiranError): Result {
+    kiran_game_start(w, err)?;
+    kiran_physics_start(w, 0, err)?;
+    kiran_bodies_play(w, err)?;
+    ebb_begin(w, n, err)?;
+    ebb_hold(w, err)?;
+    var k: EbbKeys;
+    ebb_keys_load(&k, ebb_keys_of(n), err)?;
+    var r: *EbbRound = ebb_round(w);
+    while (r.state == EBB_OUT && kiran_world_tick(w) < r.steps) {
+        ebb_press(&k, w, kiran_world_tick(w), err)?;
+        kiran_game_play(w, 1, err)?;
+        r = ebb_round(w);
+    }
+    fl_free(k.text);
+    say("level ");
+    say_int(n + 1);
+    say(": ");
+    if (r.state == EBB_HOME) { say("home and dry"); } else { say("the water was faster"); }
+    say(" after ");
+    say_int(kiran_world_tick(w));
+    say(" steps, ");
+    say_int(r.letters);
+    say(" letters left, sum ");
+    say_int(r.sum & 0x7FFFFFFFFFFFFFFF);
+    say("\n");
+    return Ok(r.state);
+}
+
+# Ends with 0 when every round ends well.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var wrong = 0;
+    for (var n = 0; n < EBB_LEVELS; n += 1) {
+        var t, w = kiran_world_new(&err);
+        var v = 0;
+        if (t == Ok) { t, v = replay(w, n, &err); }
+        if (t == Err) { println(kiran_error_text(&err)); }
+        if (t == Err || v != EBB_HOME) { wrong = wrong + 1; }
+        kiran_world_free(w);
+    }
+    return wrong;
+}
+
+var exit_code = main();
+sys_exit_group(exit_code);

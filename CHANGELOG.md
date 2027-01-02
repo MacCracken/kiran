@@ -19,6 +19,7 @@ The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one pla
 - **asset** — `kiran_loader_poll_in` lets the threads of a `KiranJobs` read files, and waits for none
 - **audio** — `kiran_audio_play` makes the sound in the steps of kiran's loop, for a loudspeaker, a file or nobody. So a game goes the same way whether it is heard or not
 - **camera** — what is under a pixel, and where a place is on the picture ([ADR 036](docs/adr/036-what-is-under-a-pixel.md)), taken over from salai: `kiran_sight_point`, `kiran_sight_line`, `kiran_sight_sees`, `kiran_sight_ray`, `kiran_sight_hit` and `kiran_sight_nearest`. Each number is the f32 nearest to the exact one, however far away the camera is
+- **examples** — [Ebbpost](docs/examples/ebbpost/README.md), a small game in three rounds: letters have to be brought across the flats before the tide is back. It is played in a window, and by written down keys without one, to the same bits on every target
 - **program** — `kiran-play LEVEL` plays a level in a window, with sound, keys and the mouse, on Wayland and x86_64 ([ADR 038](docs/adr/038-a-level-that-is-played-in-a-window.md), [guide](docs/guides/graphics.md#play-a-level)). With `--steps N --picture FILE.png` it plays without one and draws what there is then. It is built by `scripts/graphics.sh --play`
 - **input** — what happens in a window of cylander's, for the game in it: `kiran_window_pump`. Escape gives the mouse back and a click takes it again, another window pauses the game, and F11 fills the screen. New bundle `kiran-window` and feature `window`, with cylander 0.5.0, setu 0.13.0 and takhti 0.1.0
 - **scene** — who is played ([ADR 037](docs/adr/037-whom-keys-and-mouse-move.md), [guide](docs/guides/levels.md#who-is-played-the-core-in-kirans-loop)): `player = { speed = 4, run = 7, jump = 1.2, turn = 0.1 }` on a figure. W, A, S, D or the arrows walk, shift runs, space jumps and the mouse turns. With physics in two or three dimensions walls stop it, crates give way, and what moves under its feet takes it along
@@ -33,6 +34,7 @@ The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one pla
 - **examples** — [`first_game`](docs/examples/first_game.cyr) and [`game_loop`](docs/examples/game_loop.cyr) use the loop
 
 ### Fixed
+- **asset** — kiran compiles for AGNOS. A path has to begin in the working directory there, and may have no link on it, as AGNOS doesn't say where an open file really is. A file's time has whole seconds there, so of two changes within one second the watcher sees the second only when the size is another one. It was compiled, and hasn't run there yet
 - **physics** — what a game writes back after a step that had no memory counts. A body that it had moved before that step, and then put back to where it was, stayed where the step had got it
 
 ## [2.0.3] - 2027-01-01

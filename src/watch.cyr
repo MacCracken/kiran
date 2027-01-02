@@ -79,7 +79,10 @@ fn _kiran_file_stamp(path: cstring, to: *i64): i64 {
     #ifndef CYRIUS_TARGET_WIN
     var st: u8[256];
     if (xstat(path, &st) != 0) { return 0; }
-    to[0] = load64(&st + STAT_MTIME) * 1000000000 + load64(&st + STAT_MTIME_NSEC);
+    to[0] = load64(&st + STAT_MTIME) * 1000000000;
+    #ifndef CYRIUS_TARGET_AGNOS
+    to[0] = to[0] + load64(&st + STAT_MTIME_NSEC);         # AGNOS has whole seconds
+    #endif
     to[1] = load64(&st + STAT_SIZE);
     return 1;
     #endif

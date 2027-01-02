@@ -1,0 +1,335 @@
+# play.cyr — Ebbpost in a window, with sound, keys and the mouse. The rules are in rules.cyr, and know nothing of this.
+#
+#     bash scripts/graphics.sh --play docs/examples/ebbpost/play.cyr build/ebbpost
+#     build/ebbpost                                   the first round
+#     build/ebbpost 3 --silent                        the last one, without sound
+#     build/ebbpost 2 --replay out.png --wav out.wav  plays the keys that were written down, draws the end of it, and
+#                                                     keeps what there is to hear
+#
+# W, A, S, D or the arrows walk, shift runs, space jumps, S brakes in the air, and the mouse turns. Escape gives the
+# mouse back and a click takes it again, F11 fills the screen, and another window in front pauses the game.
+
+include "docs/examples/ebbpost/rules.cyr"
+include "docs/examples/ebbpost/keys.cyr"
+
+const EBB_RATE = 48000;
+const EBB_WIDE = 1280;
+const EBB_HIGH = 720;
+# How long one sees how a round has ended, in steps.
+const EBB_ENDS = 240;
+
+# Writes a text to the screen, or to where mistakes go.
+fn ebb_say(to, text: cstring): i64 { return file_write(to, text, strlen(text)); }
+# Says what is wrong. Returns 1.
+fn ebb_fails(what: cstring): i64 {
+    ebb_say(2, "ebbpost: ");
+    ebb_say(2, what);
+    ebb_say(2, "\n");
+    return 1;
+}
+
+# ── what one hears ────────────────────
+
+# What makes the sounds: the sea and the wind, how far the carrier went since the last footstep, and where they were.
+struct EbbNoise { sea; feet; far: f64; x: f64; z: f64; }
+# It is a resource.
+impl KiranComponent for EbbNoise {
+    # Its name.
+    fn component_name(self): cstring { return "EbbNoise"; }
+}
+
+# Hands a sound to the engine: a bell that fades for 1.6 s, or a footstep in mud, by `bell`.
+fn ebb_sound(w: *KiranWorld, path: cstring, bell, err: *KiranError): Result {
+    var n = EBB_RATE / 12;
+    if (bell == 1) { n = EBB_RATE * 8 / 5; }
+    var s: *f32 = _kiran_as<f32>(fl_alloc(4 * n));
+    if (s == 0) { return Err(KIRAN_ERR_OUT_OF_MEMORY); }
+    var noise = 12345;
+    var soft: f64 = 0.0;
+    for (var i = 0; i < n; i += 1) {
+        var t: f64 = f64_from(i) / f64_from(EBB_RATE);
+        var x: f64 = 0.0;
+        if (bell == 1) {
+            # Two strokes of a small bell, whose tones are no multiples of each other.
+            for (var k = 0; k < 2; k += 1) {
+                var u: f64 = t - 0.28 * f64_from(k);
+                if (u < 0.0) { continue; }
+                var low: f64 = f64_sin(5529.2 * u) * 0.22 * f64_exp(-3.0 * u);
+                var high: f64 = f64_sin(15079.6 * u) * 0.12 * f64_exp(-7.0 * u);
+                x = x + low + high;
+            }
+        } else {
+            noise = (noise * 1103515245 + 12345) & 0x7FFFFFFF;
+            soft = soft + (f64_from(noise >> 15) / 32768.0 - 1.0 - soft) * 0.06;
+            var fades: f64 = f64_exp(-45.0 * t);
+            var comes: f64 = f64_min(t * 400.0, 1.0);
+            x = soft * fades * comes;
+        }
+        s[i] = f32_from(x);
+    }
+    var t, v = kiran_audio_give(kiran_resource_mut<KiranAudio>(w), str_from(path), s, n, 1, EBB_RATE, err);
+    fl_free(s);
+    if (t == Err) { return Err(v); }
+    return Ok(0);
+}
+# Somebody without a place who makes a sound of the weather.
+fn ebb_weather(w: *KiranWorld, kind, of: cstring, volume: f32, err: *KiranError): Result {
+    var e = kiran_spawn(w, err)?;
+    var s: KiranEnvironmentSound;
+    kiran_environment_init(&s, kind);
+    if (of != 0) { if (kiran_environment_of(&s, of) == 0) { ebb_fails(of); } }
+    kiran_environment_volume(&s, volume);
+    kiran_set(w, e, &s, err)?;
+    return Ok(e);
+}
+# Lets somebody make this sound once.
+fn ebb_ring(w: *KiranWorld, e, path: cstring, volume: f32, err: *KiranError): i64 {
+    var s: *KiranSoundSource = kiran_get<KiranSoundSource>(w, e);
+    if (s == 0) {
+        var new: KiranSoundSource;
+        if (kiran_sound_init(&new, str_from(path)) == 0) { return KIRAN_ERR_OUT_OF_MEMORY; }
+        kiran_sound_volume(&new, volume);
+        kiran_sound_reach(&new, 60.0);
+        var t, v = kiran_set(w, e, &new, err);
+        if (t == Err) { return v; }
+        s = kiran_get<KiranSoundSource>(w, e);
+    }
+    kiran_sound_play(s);
+    return 0;
+}
+
+# After the rules of each step: a bell for each letter that came, footsteps, and a sea that gets louder as it rises.
+fn ebb_hear(w: *KiranWorld, err: *KiranError): i64 {
+    var r: *EbbRound = ebb_round(w);
+    var n: *EbbNoise = kiran_resource_mut<EbbNoise>(w);
+    if (r.came > 0) {
+        var q: KiranQuery;
+        kiran_query<EbbHouse>(w, &q);
+        while (kiran_query_next(&q) == 1) {
+            if (kiran_query_get<EbbHouse>(&q).has == 1 && kiran_get<KiranSoundSource>(w, q.entity) == 0) {
+                var wrong = ebb_ring(w, q.entity, "bell", 1.0, err);
+                if (wrong != 0) { return wrong; }
+            }
+        }
+    }
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, r.carrier);
+    var x: f64 = f32_to(t.position.x);
+    var z: f64 = f32_to(t.position.z);
+    if (kiran_get<KiranPlayer>(w, r.carrier).stands == 1) {
+        n.far = n.far + f64_sqrt((x - n.x) * (x - n.x) + (z - n.z) * (z - n.z));
+    }
+    n.x = x;
+    n.z = z;
+    if (n.far > 1.5) {
+        n.far = 0.0;
+        var wrong = ebb_ring(w, n.feet, "step", 0.7, err);
+        if (wrong != 0) { return wrong; }
+    }
+    var sea: *KiranEnvironmentSound = kiran_get<KiranEnvironmentSound>(w, n.sea);
+    var high: f64 = f32_to(kiran_get<KiranTransform>(w, r.water).position.y);
+    var part: f64 = f64_max(f64_min((high + 0.6) / 1.2, 1.0), 0.0);
+    if (sea != 0) { kiran_environment_volume(sea, f32_from(0.5 + 0.5 * part)); }
+    return 0;
+}
+
+# ── a round ────────────────────
+
+# Makes a world with all that there is to see and to hear of level n.
+fn ebb_world(n, silent, err: *KiranError): Result {
+    var w: *KiranWorld = _kiran_as<KiranWorld>(kiran_world_new(err)?);
+    kiran_game_start(w, err)?;
+    kiran_physics_start(w, 0, err)?;
+    kiran_bodies_play(w, err)?;
+    kiran_audio_start(w, EBB_RATE, err)?;
+    kiran_audio_make_sounds(w, err)?;
+    kiran_images_start(w, err)?;
+    kiran_stage_sky(kiran_resource_mut<KiranStage>(w), 0.93, 0.62, 0.45);
+    ebb_begin(w, n, err)?;
+    ebb_sound(w, "bell", 1, err)?;
+    ebb_sound(w, "step", 0, err)?;
+    var noise: EbbNoise;
+    memset(&noise, 0, sizeof(EbbNoise));
+    noise.sea = ebb_weather(w, KIRAN_SOUND_WATER, "Waves", 0.5, err)?;
+    ebb_weather(w, KIRAN_SOUND_WIND, 0, 0.8, err)?;
+    noise.feet = kiran_spawn(w, err)?;
+    kiran_set_resource(w, &noise, err)?;
+    kiran_scheduler_add_fn(kiran_game_systems(w), "noise", KIRAN_STAGE_GAME_LOGIC, &ebb_hear, err)?;
+    if (silent == 1) { kiran_audio_play(w, 0, 0, err)?; }
+    return Ok(w);
+}
+
+# What the window is called while this goes on.
+fn ebb_title(r: *EbbRound): cstring {
+    if (r.state == EBB_HOME) { return "Ebbpost: home and dry"; }
+    if (r.state == EBB_WET) { return "Ebbpost: the water was faster"; }
+    match r.letters {
+        0 => { return "Ebbpost: back to the office, before the water is"; }
+        1 => { return "Ebbpost: one letter left"; }
+        2 => { return "Ebbpost: two letters left"; }
+        3 => { return "Ebbpost: three letters left"; }
+        _ => { }
+    }
+    return "Ebbpost: four letters left";
+}
+
+# Plays level n in the window. `Ok` with its EbbState, or with -1 when the window was closed.
+fn ebb_play(r: *KiranSooratRenderer, ctx, win, window, hands: *KiranWindow, n, silent, err: *KiranError): Result {
+    var w: *KiranWorld = _kiran_as<KiranWorld>(ebb_world(n, silent, err)?);
+    kiran_soorat_open_window(r, ctx, kiran_resource_mut<KiranShelf>(w), window, err)?;
+    if (silent == 0) {
+        if (kiran_loudspeaker_start(w, err)? == 0) { ebb_fails(kiran_loudspeaker_why(w)); }
+    }
+    kiran_window_init(hands, 1);
+    var ended = 0;
+    var title: cstring = "";
+    var state = -1;
+    var last = clock_now_ns();
+    while (kiran_window_pump(hands, w, win, err)? == 1) {
+        if (hands.sized == 1) { kiran_soorat_resize(r, cyl_width(win), cyl_height(win), err)?; }
+        var now = clock_now_ns();
+        kiran_game_frame(w, f64_from(now - last) / 1000000000.0, err)?;
+        last = now;
+        kiran_stage_draw(w, r, cyl_width(win), cyl_height(win), err)?;
+        var round: *EbbRound = ebb_round(w);
+        if (title != ebb_title(round)) {
+            title = ebb_title(round);
+            cyl_set_title(win, title);
+        }
+        if (round.state == EBB_OUT) { continue; }
+        if (ended == 0) { ended = kiran_world_tick(w); }
+        if (kiran_world_tick(w) > ended + EBB_ENDS) {
+            state = round.state;
+            break;
+        }
+    }
+    kiran_soorat_close(r);
+    kiran_world_free(w);
+    return Ok(state);
+}
+
+# Plays one round after the other: the next one after one that ended well, and the same again after one that didn't.
+fn ebb_rounds(r: *KiranSooratRenderer, ctx, n, silent, full, err: *KiranError): Result {
+    var win = cyl_gpu_open("Ebbpost", "ebbpost", EBB_WIDE, EBB_HIGH, 320, 180, CYL_NO_REPEAT);
+    if (win == 0) {
+        var why: cstring = cyl_error_text();
+        return _kiran_fail_about(err, KIRAN_ERR_RENDER, "there is no window to be had: ", why, strlen(why));
+    }
+    if (full == 1) { cyl_set_fullscreen(win, 1); }
+    var how: SrWindowConfig;
+    SrWindowConfig_new("Ebbpost", 7, cyl_width(win), cyl_height(win), &how);
+    var t, window = SrWindow_new_with_gpu(ctx, cyl_gpu_display(win), cyl_gpu_surface(win), cyl_width(win),
+      cyl_height(win), &how);
+    if (is_ok(t) == 0) {
+        cyl_close(win);
+        return _kiran_fail(err, KIRAN_ERR_RENDER, "the graphics card can't draw into this window");
+    }
+    var hands: KiranWindow;
+    var u = Ok;
+    var state = EBB_OUT;
+    while (u == Ok && state >= 0 && n < EBB_LEVELS) {
+        u, state = ebb_play(r, ctx, win, window, &hands, n, silent, err);
+        if (u == Ok && state == EBB_HOME) { n = n + 1; }
+    }
+    SrWindow_drop(window);
+    cyl_close(win);
+    if (u == Err) { return Err(state); }
+    if (n == EBB_LEVELS) { ebb_say(1, "All letters are where they belong.\n"); }
+    return Ok(0);
+}
+
+# What is heard of a round, for a file: f32s for left and right, of `frames` frames, with room for `room`.
+struct EbbTape { samples: *f32; frames; room; }
+# Keeps what a step has made.
+fn ebb_tape(t: *EbbTape, samples: *f32, n): i64 {
+    if (t.frames + n > t.room) { return 0; }
+    memcpy(t.samples + 2 * t.frames, samples, 8 * n);
+    t.frames = t.frames + n;
+    return 1;
+}
+
+# Plays the keys of level n without a window, says the same as replay.cyr, and draws the picture at step `at`, or the
+# last one for 0. With `wav` it keeps the sound in this file as well.
+fn ebb_replay(r: *KiranSooratRenderer, ctx, n, at, picture: cstring, wav: cstring, err: *KiranError): Result {
+    var w: *KiranWorld = _kiran_as<KiranWorld>(ebb_world(n, 1, err)?);
+    kiran_soorat_open(r, ctx, kiran_resource_mut<KiranShelf>(w), EBB_WIDE, EBB_HIGH, err)?;
+    ebb_hold(w, err)?;
+    var k: EbbKeys;
+    ebb_keys_load(&k, ebb_keys_of(n), err)?;
+    var round: *EbbRound = ebb_round(w);
+    var tape = EbbTape { 0, 0, 0 };
+    if (wav != 0) {
+        tape.room = round.steps * EBB_RATE / 60;
+        tape.samples = _kiran_as<f32>(fl_alloc(8 * tape.room));
+        if (tape.samples == 0) { return Err(KIRAN_ERR_OUT_OF_MEMORY); }
+        kiran_audio_play(w, &ebb_tape, &tape, err)?;
+    }
+    while (round.state == EBB_OUT && kiran_world_tick(w) < round.steps) {
+        ebb_press(&k, w, kiran_world_tick(w), err)?;
+        # As in a window: three pictures for two steps.
+        kiran_game_frame(w, 1.0 / 90.0, err)?;
+        round = ebb_round(w);
+        if (at > 0 && kiran_world_tick(w) == at) { break; }
+    }
+    kiran_stage_draw(w, r, EBB_WIDE, EBB_HIGH, err)?;
+    kiran_soorat_save(r, picture, err)?;
+    if (wav != 0) { kiran_audio_save(wav, tape.samples, tape.frames, EBB_RATE, err)?; }
+    print("level ", 6);
+    print_num(n + 1);
+    print(", step ", 7);
+    print_num(kiran_world_tick(w));
+    print(", sum ", 6);
+    print_num(round.sum & 0x7FFFFFFFFFFFFFFF);
+    println("");
+    kiran_soorat_close(r);
+    kiran_world_free(w);
+    return Ok(0);
+}
+
+# What mabda's starter calls: with the functions of its library, and the graphics card, or 0 when there is none.
+fn mabda_main(table, card): i64 {
+    args_init();
+    var n = 0;
+    var silent = 0;
+    var full = 0;
+    var at = 0;
+    var picture: cstring = 0;
+    var wav: cstring = 0;
+    for (var i = 1; i < argc(); i += 1) {
+        var word: cstring = argv(i);
+        if (streq(word, "--silent") == 1) { silent = 1; }
+        elif (streq(word, "--full") == 1) { full = 1; }
+        elif (streq(word, "--replay") == 1 && i + 1 < argc()) {
+            i = i + 1;
+            picture = argv(i);
+        }
+        elif (streq(word, "--wav") == 1 && i + 1 < argc()) {
+            i = i + 1;
+            wav = argv(i);
+        }
+        elif (streq(word, "--at") == 1 && i + 1 < argc()) {
+            i = i + 1;
+            at = atoi(argv(i));
+        }
+        elif (strlen(word) == 1 && load8(word) > 48 && load8(word) <= 48 + EBB_LEVELS) { n = load8(word) - 49; }
+        else {
+            ebb_say(2,
+              "usage: ebbpost [1, 2 or 3] [--silent] [--full] [--replay FILE.png [--at STEP] [--wav FILE.wav]]\n");
+            return 2;
+        }
+    }
+    wgpu_ffi_init_table(table);
+    if (card == 0) { return ebb_fails("there is no graphics card"); }
+    var u, ctx = gpu_context_from_preinit(card);
+    if (ctx == 0) { return ebb_fails("the graphics card can't be used"); }
+    var err: KiranError;
+    var r: KiranSooratRenderer;
+    var config: KiranRenderConfig;
+    if (kiran_soorat_init(&r) == 0) { return ebb_fails("out of memory"); }
+    kiran_render_config_init(&config);
+    var t, v = r.renderer_start(&config, &err);
+    if (t == Ok && picture != 0) { t, v = ebb_replay(&r, ctx, n, at, picture, wav, &err); }
+    elif (t == Ok) { t, v = ebb_rounds(&r, ctx, n, silent, full, &err); }
+    kiran_soorat_drop(&r);
+    if (t == Ok) { return 0; }
+    return ebb_fails(kiran_error_text(&err));
+}

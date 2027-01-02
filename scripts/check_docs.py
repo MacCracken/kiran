@@ -44,7 +44,7 @@ for file in files:
         elif heading and path.endswith(".md") and heading not in anchors(path):
             bad.append(f"{file}: {path} has no heading #{heading}")
 
-code = "\n".join(open(p).read() for p in glob.glob("src/*.cyr") + glob.glob("programs/*.cyr") + glob.glob("docs/examples/*.cyr"))
+code = "\n".join(open(p).read() for p in glob.glob("src/*.cyr") + glob.glob("programs/*.cyr") + glob.glob("docs/examples/*.cyr") + glob.glob("docs/examples/*/*.cyr"))
 there, names = set(re.findall(r"\b[kK]iran_?\w+|\bKIRAN_\w+", code)), 0
 for file in files:
     if os.path.basename(file) in ("kiran-port-plan.md", "state.md", "repairs.md"):

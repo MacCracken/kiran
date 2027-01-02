@@ -1,0 +1,248 @@
+# rules.cyr — Ebbpost: the tide is out. Somebody brings letters across the flats to houses on stilts, and has to be back
+# at the post office before the water is.
+#
+# These are the rules, and nothing of the window, the picture or the sound. play.cyr plays them in a window, and
+# replay.cyr by keys that were written down, without one. Both give the same bits, and ebb_sum says so.
+#
+# What is what in a level, its tags say:
+#
+#     office     where the round begins and ends
+#     house      who gets a letter
+#     letter     one of those on the carrier's back: as many as there are houses
+#     water      goes up to where `flood` is, in as many seconds as the level's row below says
+#     raft       goes to where `landing` is and back, and waits at both ends
+
+# ── what this game adds ────────────────────
+
+# A house: whether it has its letter.
+struct EbbHouse { has; }
+# It is a component.
+impl KiranComponent for EbbHouse {
+    # Its name.
+    fn component_name(self): cstring { return "EbbHouse"; }
+}
+
+# A round: `carrier` and `water` are entities, and `office` where it begins. The water is at `low` in the beginning and
+# at `high` after `steps`. `letters` are still to be brought. `raft` is an entity, or KIRAN_ENTITY_NONE, and goes by
+# `way` metres a second for `ride` steps. `state` is an EbbState, and `came` how many letters came in this step. When
+# the round is over, `sum` is what ebb_sum made of that step.
+struct EbbRound {
+    carrier; water; office: HVec3f; low: f64; high: f64; steps; letters; raft; way: f64[3]; ride; state; came;
+    sum;
+}
+# It is a resource.
+impl KiranComponent for EbbRound {
+    # Its name.
+    fn component_name(self): cstring { return "EbbRound"; }
+}
+
+# How a round stands.
+enum EbbState { EBB_OUT = 0; EBB_HOME = 1; EBB_WET = 2; }
+
+# The levels: a file, and after how many seconds the water is as high as it gets.
+const EBB_LEVELS = 3;
+# The file of level n, from 0 on.
+fn ebb_level(n): cstring {
+    match n {
+        0 => { return "docs/examples/ebbpost/levels/near.toml"; }
+        1 => { return "docs/examples/ebbpost/levels/channel.toml"; }
+        _ => { }
+    }
+    return "docs/examples/ebbpost/levels/far.toml";
+}
+# The keys of a round in level n that ends well.
+fn ebb_keys_of(n): cstring {
+    match n {
+        0 => { return "docs/examples/ebbpost/keys/near.txt"; }
+        1 => { return "docs/examples/ebbpost/keys/channel.txt"; }
+        _ => { }
+    }
+    return "docs/examples/ebbpost/keys/far.txt";
+}
+# And its time.
+fn ebb_seconds(n): i64 {
+    match n {
+        0 => { return 60; }
+        1 => { return 140; }
+        _ => { }
+    }
+    return 200;
+}
+
+# How near one has to be to a door or to the office, in metres, along the ground and up.
+const EBB_NEAR = 1.4;
+const EBB_TALL = 1.2;
+# How deep the carrier can stand in the water, and how far their feet are below their middle.
+const EBB_DEEP = 0.45;
+const EBB_FEET = 0.9;
+# For how many steps the raft waits at each end.
+const EBB_WAITS = 90;
+# How fast it goes, in metres a second.
+const EBB_RAFT = 2.0;
+
+# The round of a world.
+fn ebb_round(w: *KiranWorld): *EbbRound { return kiran_resource_mut<EbbRound>(w); }
+
+# ── in each step ────────────────────
+
+# Whether the carrier is there.
+fn ebb_at(w: *KiranWorld, r: *EbbRound, place: HVec3f): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, r.carrier);
+    var x: f64 = f32_to(t.position.x) - f32_to(place.x);
+    var y: f64 = f32_to(t.position.y) - f32_to(place.y);
+    var z: f64 = f32_to(t.position.z) - f32_to(place.z);
+    return x * x + z * z < EBB_NEAR * EBB_NEAR && f64_abs(y) < EBB_TALL;
+}
+
+# Takes one letter from the carrier's back.
+fn ebb_hand_over(w: *KiranWorld, err: *KiranError): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranTags>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (kiran_tags_has(kiran_query_get<KiranTags>(&q), str_from("letter")) == 0) { continue; }
+        var t, v = kiran_despawn(w, q.entity, err);
+        if (t == Err) { return v; }
+        return 0;
+    }
+    return 0;
+}
+
+# The raft goes, waits, comes back and waits. Its speed is set before physics, and so it takes along who stands on it.
+fn ebb_raft(w: *KiranWorld, err: *KiranError): i64 {
+    var r: *EbbRound = ebb_round(w);
+    if (r.raft == KIRAN_ENTITY_NONE) { return 0; }
+    var whole = 2 * (r.ride + EBB_WAITS);
+    var at = (kiran_world_tick(w) - 1) % whole;
+    var goes: f64 = 0.0;
+    if (at >= EBB_WAITS && at < EBB_WAITS + r.ride) { goes = 1.0; }
+    if (at >= 2 * EBB_WAITS + r.ride) { goes = -1.0; }
+    var speed: KiranVelocity;
+    memset(&speed, 0, sizeof(KiranVelocity));
+    for (var k = 0; k < 3; k += 1) { speed.linear[k] = r.way[k] * goes; }
+    # It floats as soon as the water is there.
+    var raft: *KiranTransform = kiran_get<KiranTransform>(w, r.raft);
+    var water: *KiranTransform = kiran_get<KiranTransform>(w, r.water);
+    if (water.position.y > raft.position.y && kiran_world_tick(w) < r.steps) {
+        speed.linear[1] = (r.high - r.low) / f64_from(r.steps) * 60.0;
+    }
+    var t, v = kiran_set(w, r.raft, &speed, err);
+    return (t == Err) * v;
+}
+
+# The water rises, letters are brought, and the round ends well or not.
+fn ebb_step(w: *KiranWorld, err: *KiranError): i64 {
+    var r: *EbbRound = ebb_round(w);
+    r.came = 0;
+    if (r.state != EBB_OUT) { return 0; }
+    var water: *KiranTransform = kiran_get<KiranTransform>(w, r.water);
+    var part: f64 = f64_min(f64_from(kiran_world_tick(w)) / f64_from(r.steps), 1.0);
+    water.position.y = f32_from(r.low + (r.high - r.low) * part);
+    var q: KiranQuery;
+    kiran_query<EbbHouse>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var h: *EbbHouse = kiran_query_get<EbbHouse>(&q);
+        if (h.has == 1) { continue; }
+        var door: *KiranTransform = kiran_get<KiranTransform>(w, q.entity);
+        if (ebb_at(w, r, door.position) == 0) { continue; }
+        h.has = 1;
+        r.letters = r.letters - 1;
+        r.came = r.came + 1;
+        var lamp: *KiranLight = kiran_get<KiranLight>(w, q.entity);
+        if (lamp != 0) { lamp.intensity = 2.0; }
+    }
+    for (var n = r.came; n > 0; n = n - 1) {
+        var wrong = ebb_hand_over(w, err);
+        if (wrong != 0) { return wrong; }
+    }
+    if (r.letters == 0 && ebb_at(w, r, r.office) == 1) { r.state = EBB_HOME; }
+    var c: *KiranTransform = kiran_get<KiranTransform>(w, r.carrier);
+    if (f32_to(c.position.y) - EBB_FEET < f32_to(water.position.y) - EBB_DEEP) { r.state = EBB_WET; }
+    if (r.state != EBB_OUT) { r.sum = ebb_sum(w); }
+    return 0;
+}
+
+# ── a level ────────────────────
+
+# The first entity with this tag, or KIRAN_ENTITY_NONE.
+fn ebb_tagged(w: *KiranWorld, tag: cstring): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranTags>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (kiran_tags_has(kiran_query_get<KiranTags>(&q), str_from(tag)) == 1) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+# Where that is, in the world. `Err` when the level has none.
+fn ebb_place(w: *KiranWorld, tag: cstring, out: *HVec3f, err: *KiranError): Result {
+    var e = ebb_tagged(w, tag);
+    if (e == KIRAN_ENTITY_NONE) {
+        println("Ebbpost: the level has nobody with this tag: ");
+        println(tag);
+        return Err(KIRAN_ERR_SCENE);
+    }
+    *out = kiran_get<KiranTransform>(w, e).position;
+    return Ok(e);
+}
+
+# Begins level n in a world that has its loop, its physics and whatever else is to come of the words in a level.
+fn ebb_begin(w: *KiranWorld, n, err: *KiranError): Result {
+    kiran_scheduler_add_fn(kiran_game_systems(w), "raft", KIRAN_STAGE_INPUT, &ebb_raft, err)?;
+    kiran_scheduler_add_fn(kiran_game_systems(w), "round", KIRAN_STAGE_GAME_LOGIC, &ebb_step, err)?;
+    var level = kiran_scene_load_file(ebb_level(n), err)?;
+    var t, v = kiran_scene_spawn(w, level, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(level);
+    if (t == Err) { return Err(v); }
+    var r: EbbRound;
+    memset(&r, 0, sizeof(EbbRound));
+    var at: HVec3f;
+    r.carrier = ebb_place(w, "carrier", &at, err)?;
+    ebb_place(w, "office", &at, err)?;
+    r.office = at;
+    r.water = ebb_place(w, "water", &at, err)?;
+    r.low = f32_to(at.y);
+    ebb_place(w, "flood", &at, err)?;
+    r.high = f32_to(at.y);
+    r.steps = 60 * ebb_seconds(n);
+    r.raft = ebb_tagged(w, "raft");
+    if (r.raft != KIRAN_ENTITY_NONE) {
+        var from: HVec3f;
+        ebb_place(w, "raft", &from, err)?;
+        ebb_place(w, "landing", &at, err)?;
+        var x: f64 = f32_to(at.x) - f32_to(from.x);
+        var z: f64 = f32_to(at.z) - f32_to(from.z);
+        var far: f64 = f64_sqrt(x * x + z * z);
+        r.ride = f64_to(f64_round(far / EBB_RAFT * 60.0));
+        r.way[0] = x / f64_from(r.ride) * 60.0;
+        r.way[2] = z / f64_from(r.ride) * 60.0;
+    }
+    # Every house gets a letter.
+    var q: KiranQuery;
+    kiran_query<KiranTags>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (kiran_tags_has(kiran_query_get<KiranTags>(&q), str_from("house")) == 0) { continue; }
+        var h = EbbHouse { 0 };
+        kiran_set(w, q.entity, &h, err)?;
+        r.letters = r.letters + 1;
+    }
+    return kiran_set_resource(w, &r, err);
+}
+
+# ── the same bits ────────────────────
+
+# A number that every bit of the round goes into: where everybody is and how turned, how far it is and how it stands
+# (FNV-1a). Two that played the same way have the same one.
+fn ebb_sum(w: *KiranWorld): i64 {
+    var sum = 0xCBF29CE484222325;
+    var r: *EbbRound = ebb_round(w);
+    sum = (sum ^ kiran_world_tick(w)) * 0x100000001B3;
+    sum = (sum ^ (4 * r.letters + r.state)) * 0x100000001B3;
+    var q: KiranQuery;
+    kiran_query<KiranTransform>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var n: *i32 = _kiran_as<i32>(kiran_query_get<KiranTransform>(&q));
+        # Somebody who follows is only looked through, and has nothing to do with the rules.
+        if (kiran_get<KiranFollower>(w, q.entity) != 0) { continue; }
+        for (var k = 0; k < 7; k += 1) { sum = (sum ^ (n[k] & 0xFFFFFFFF)) * 0x100000001B3; }
+    }
+    return sum;
+}

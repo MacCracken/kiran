@@ -1,0 +1,74 @@
+# keys.cyr — what somebody has pressed in a round of Ebbpost, written down, so that it can be played again. Each line is
+# a step and what happened before it:
+#
+#     12 down 26          the key with this number goes down, see KiranKey
+#     80 up 26
+#     95 turn -30.25      the mouse goes so many pixels to the side
+
+# Keys that were written down: the text, and where the next line begins.
+struct EbbKeys { text; size; at; }
+
+# Reads a whole number at p, which may be below 0, and the quarters behind its point. Returns it times four.
+fn ebb_number(k: *EbbKeys): i64 {
+    var minus = 0;
+    var n = 0;
+    while (k.at < k.size && load8(k.text + k.at) == 32) { k.at = k.at + 1; }
+    if (k.at < k.size && load8(k.text + k.at) == 45) {
+        minus = 1;
+        k.at = k.at + 1;
+    }
+    while (k.at < k.size && load8(k.text + k.at) >= 48 && load8(k.text + k.at) < 58) {
+        n = 10 * n + load8(k.text + k.at) - 48;
+        k.at = k.at + 1;
+    }
+    n = 4 * n;
+    if (k.at < k.size && load8(k.text + k.at) == 46) {
+        # .25, .5 or .75
+        n = n + (load8(k.text + k.at + 1) - 48 + 1) / 3 + (load8(k.text + k.at + 1) == 55);
+        k.at = k.at + 1;
+        while (k.at < k.size && load8(k.text + k.at) >= 48 && load8(k.text + k.at) < 58) { k.at = k.at + 1; }
+    }
+    if (minus == 1) { return -n; }
+    return n;
+}
+
+# Gives the game all that was pressed before this step. Returns whether there is more to come. Lines that begin with
+# a # say something to people.
+fn ebb_press(k: *EbbKeys, w: *KiranWorld, step, err: *KiranError): Result {
+    while (k.at < k.size) {
+        var from = k.at;
+        if (load8(k.text + k.at) != 35 && load8(k.text + k.at) != 10) {
+            if (ebb_number(k) / 4 > step) {
+                k.at = from;
+                return Ok(1);
+            }
+            k.at = k.at + 1;
+            var what = load8(k.text + k.at);
+            while (k.at < k.size && load8(k.text + k.at) > 32) { k.at = k.at + 1; }
+            var n = ebb_number(k);
+            if (what == 100) { kiran_game_input(w, KiranKeyPressed(n / 4), err)?; }
+            if (what == 117) { kiran_game_input(w, KiranKeyReleased(n / 4), err)?; }
+            if (what == 116) {
+                var x, y = kiran_mouse_position(kiran_resource<KiranInput>(w));
+                kiran_game_input(w, kiran_mouse_moved(x + f64_from(n) / 4.0, y), err)?;
+            }
+        }
+        while (k.at < k.size && load8(k.text + k.at) != 10) { k.at = k.at + 1; }
+        k.at = k.at + 1;
+    }
+    return Ok(0);
+}
+# The mouse is held from the beginning, and somewhere.
+fn ebb_hold(w: *KiranWorld, err: *KiranError): Result {
+    kiran_game_input(w, kiran_mouse_moved(0.0, 0.0), err)?;
+    return kiran_game_input(w, KiranCursorLocked(true), err);
+}
+
+# Reads the keys of a file. `Ok`, or `Err` when it isn't there.
+fn ebb_keys_load(k: *EbbKeys, path: cstring, err: *KiranError): Result {
+    var size: i64[1];
+    k.text = _kiran_file_read(path, KIRAN_ASSET_MOST, &size, err)?;
+    k.size = size[0];
+    k.at = 0;
+    return Ok(0);
+}

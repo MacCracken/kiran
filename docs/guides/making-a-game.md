@@ -112,6 +112,8 @@ kiran_scene_spawn(world, level, KIRAN_ENTITY_NONE, default_alloc(), &err)?;
 kiran_scene_free(level);
 ```
 
+A whole game with a window, sound and levels of its own is [Ebbpost](../examples/ebbpost/README.md). Its rules know nothing of the rest, so it can be played without a window as well.
+
 ## The loop
 
 **Steps and pictures** are two things. The world goes on in steps of a 60th of a second, which are all alike. A picture comes as often as the screen shows one: there can be no step for a picture, or two. So a game goes the same way on every machine, and without a screen as well. kiran's loop does both:

@@ -1,0 +1,290 @@
+# rounds.tcyr — somebody who plays Ebbpost (docs/examples/ebbpost): each of its levels can be won, and with the very
+# keys that are written down there. It goes from place to place, looks where it goes, brakes in the air and waits for
+# the raft. When a level or the way that kiran moves bodies has changed, what it pressed is in build/ebbpost-1.txt and
+# so on, to be written down anew.
+
+var err = 0;                                               # a KiranError
+var w = 0;                                                 # a KiranWorld
+var out = 0;                                               # a str_builder: what it pressed
+var held = 0;                                              # a bit for W, 1, shift, 2, space, 4, and S, 8
+var turned = 0;                                            # how far the mouse went, in quarters of a pixel
+var last: f64[2];                                          # where it was a step ago
+
+# Writes a line down.
+fn line(what: cstring, n): i64 {
+    str_builder_add_int(out, kiran_world_tick(w));
+    str_builder_add_cstr(out, what);
+    str_builder_add_int(out, n);
+    str_builder_add_cstr(out, "\n");
+    return 0;
+}
+# Lets a key be down or not.
+fn key(bit, usage, on): i64 {
+    if (((held & bit) != 0) == on) { return 0; }
+    held = held ^ bit;
+    if (on == 1) {
+        kiran_game_input(w, KiranKeyPressed(usage), err);
+        return line(" down ", usage);
+    }
+    kiran_game_input(w, KiranKeyReleased(usage), err);
+    return line(" up ", usage);
+}
+# Moves the mouse to the side.
+fn turn(quarters): i64 {
+    if (quarters == 0) { return 0; }
+    turned = turned + quarters;
+    kiran_game_input(w, kiran_mouse_moved(f64_from(turned) / 4.0, 0.0), err);
+    str_builder_add_int(out, kiran_world_tick(w));
+    str_builder_add_cstr(out, " turn ");
+    if (quarters < 0) { str_builder_add_cstr(out, "-"); }
+    if (quarters < 0) { quarters = -quarters; }
+    str_builder_add_int(out, quarters / 4);
+    match quarters % 4 {
+        1 => { str_builder_add_cstr(out, ".25"); }
+        2 => { str_builder_add_cstr(out, ".5"); }
+        3 => { str_builder_add_cstr(out, ".75"); }
+        _ => { }
+    }
+    str_builder_add_cstr(out, "\n");
+    return 0;
+}
+# Where it is.
+fn me(): *KiranTransform { return kiran_get<KiranTransform>(w, ebb_round(w).carrier); }
+# Plays a step. Returns whether the round goes on.
+fn step(): i64 {
+    var t, v = kiran_game_play(w, 1, err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    return ebb_round(w).state == EBB_OUT;
+}
+# Looks there.
+fn look(x: f64, z: f64): i64 {
+    var t: *KiranTransform = me();
+    var to: f64 = ganita_f64_atan2_cr(f32_to(t.position.x) - x, f32_to(t.position.z) - z) * 180.0 / _kiran_player_pi();
+    var by: f64 = _kiran_player_angle(to - _kiran_player_looks(t));
+    return turn(f64_to(f64_round(-by / f32_to(kiran_get<KiranPlayer>(w, ebb_round(w).carrier).turn) * 4.0)));
+}
+# Goes there, and is there at `near` metres. how: 1 runs all the way, 2 jumps at once, 8 stays there, until it stands.
+fn go(x: f64, z: f64, near: f64, how): i64 {
+    look(x, z);
+    key(2, KIRAN_KEY_LEFT_SHIFT, how & 1);
+    if ((how & 2) != 0) { key(4, KIRAN_KEY_SPACE, 1); }
+    var still = 0;
+    for (var i = 0; i < 900; i += 1) {
+        var t: *KiranTransform = me();
+        var px: f64 = f32_to(t.position.x);
+        var pz: f64 = f32_to(t.position.z);
+        var dx: f64 = x - px;
+        var dz: f64 = z - pz;
+        var far: f64 = f64_sqrt(dx * dx + dz * dz);
+        var stands = kiran_get<KiranPlayer>(w, ebb_round(w).carrier).stands;
+        if (far < near && (how & 8) == 0) { break; }
+        if (far < near && stands == 1) { still = still + 1; }
+        if (still > 12) { break; }
+        if (far > 0.5 && i % 6 == 5) { look(x, z); }
+        # How fast it goes there, and how fast it should.
+        var speed: f64 = 0.0;
+        if (far > 0.0 && i > 0) { speed = ((px - last[0]) * dx + (pz - last[1]) * dz) / far * 60.0; }
+        last[0] = px;
+        last[1] = pz;
+        var wants: f64 = 7.0;
+        if ((how & 1) == 0) { wants = f64_min(4.0, far * 3.0); }
+        if (far < near) { wants = 0.0; }
+        key(1, KIRAN_KEY_W, speed < wants - 0.3 && far >= near * 0.5);
+        key(8, KIRAN_KEY_S, speed > wants + 0.6);
+        if (step() == 0) { return 0; }
+        if (i == 12) { key(4, KIRAN_KEY_SPACE, 0); }
+    }
+    key(4, KIRAN_KEY_SPACE, 0);
+    key(8, KIRAN_KEY_S, 0);
+    if ((how & 8) != 0) { key(1, KIRAN_KEY_W, 0); }
+    return 1;
+}
+# Stands for so many steps.
+fn rest(n): i64 {
+    key(1, KIRAN_KEY_W, 0);
+    for (var i = 0; i < n; i += 1) { if (step() == 0) { return 0; } }
+    return 1;
+}
+# Waits until the raft is at this end, 0 or 1, and has just come.
+fn raft(end): i64 {
+    key(1, KIRAN_KEY_W, 0);
+    var r: *EbbRound = ebb_round(w);
+    for (var i = 0; i < 2000; i += 1) {
+        var at = kiran_world_tick(w) % (2 * (r.ride + EBB_WAITS));
+        if (end == 0 && at < 60) { return 1; }
+        if (end == 1 && at >= EBB_WAITS + r.ride && at < EBB_WAITS + r.ride + 60) { return 1; }
+        if (step() == 0) { return 0; }
+    }
+    return 0;
+}
+# Begins level n.
+fn begin(n): i64 {
+    if (w != 0) { kiran_world_free(w); }
+    var t, v = kiran_world_new(err);
+    w = v;
+    held = 0;
+    turned = 0;
+    out = str_builder_new();
+    t, v = kiran_game_start(w, err);
+    t, v = kiran_physics_start(w, 0, err);
+    t, v = kiran_bodies_play(w, err);
+    t, v = ebb_begin(w, n, err);
+    if (t == Err) {
+        println(kiran_error_text(err));
+        return 0;
+    }
+    t, v = ebb_hold(w, err);
+    return 1;
+}
+# Whether these are the keys that are written down for level n. If not, it writes down what they are now.
+fn same(n): i64 {
+    var k: EbbKeys;
+    var t, v = ebb_keys_load(&k, ebb_keys_of(n), err);
+    if (t == Err) { return 0; }
+    # The first line is for people.
+    var from = 0;
+    while (from < k.size && load8(k.text + from) != 10) { from = from + 1; }
+    from = from + 1;
+    var s: Str = str_builder_build(out);
+    if (k.size - from == str_len(s) && memeq(k.text + from, str_data(s), str_len(s)) == 1) { return 1; }
+    var path[20];
+    memcpy(&path, "build/ebbpost-1.txt", 20);
+    store8(&path + 14, 49 + n);
+    file_write_all(&path, str_data(s), str_len(s));
+    return 0;
+}
+# How level n stands.
+fn ended(): i64 { return ebb_round(w).state; }
+
+# Two houses on the flats.
+fn near_round(): i64 {
+    begin(0);
+    rest(20);
+    go(-4.6, 0.6, 0.5, 1);
+    go(-5.0, 0.0, 0.3, 8);
+    go(-6.0, -1.2, 0.35, 2 | 8);
+    go(-7.6, -3.6, 0.5, 2 | 8);
+    go(-9.0, -4.0, 0.6, 8);
+    go(-5.0, 1.0, 0.6, 1);
+    go(4.4, -6.6, 0.8, 1);
+    go(4.6, -7.0, 0.3, 8);
+    go(5.6, -8.5, 0.35, 2 | 8);
+    go(7.6, -10.6, 0.35, 2 | 8);
+    go(8.4, -12.6, 0.5, 2 | 8);
+    go(9.0, -13.0, 0.6, 8);
+    go(4.0, -6.0, 1.0, 1);
+    go(0.0, 10.0, 0.8, 1);
+
+    return ended();
+}
+
+# Three houses, and a raft over the channel.
+fn channel_round(): i64 {
+    begin(1);
+    rest(20);
+    go(-5.4, 7.0, 0.5, 1);
+    go(-5.8, 6.4, 0.3, 8);
+    go(-6.8, 5.2, 0.35, 2 | 8);
+    go(-8.4, 3.4, 0.5, 2 | 8);
+    go(-10.0, 3.0, 0.6, 8);
+    go(-5.0, 6.0, 0.8, 1);
+    go(0.0, -3.6, 0.5, 1);
+    rest(5);
+    raft(0);
+    go(0.0, -6.6, 0.4, 8);
+    raft(1);
+    go(0.0, -15.0, 0.6, 1);
+    go(-2.6, -17.0, 0.3, 8);
+    go(-4.0, -18.4, 0.35, 2 | 8);
+    go(-5.6, -20.6, 0.5, 2 | 8);
+    go(-7.0, -21.0, 0.6, 8);
+    go(-3.0, -17.4, 0.8, 1);
+    go(3.4, -18.0, 0.5, 1);
+    go(3.6, -18.4, 0.3, 8);
+    go(4.6, -19.6, 0.35, 2 | 8);
+    go(6.6, -21.6, 0.35, 2 | 8);
+    go(7.4, -23.6, 0.5, 2 | 8);
+    go(8.0, -24.0, 0.6, 8);
+    go(2.0, -16.0, 0.8, 1);
+    go(0.0, -14.8, 0.4, 8);
+    raft(1);
+    go(0.0, -12.4, 0.4, 8);
+    raft(0);
+    go(0.0, -3.0, 0.6, 1);
+    go(0.0, 10.0, 0.8, 1);
+
+    return ended();
+}
+
+# Four houses, one of which needs a crate as a step.
+fn far_round(): i64 {
+    begin(2);
+    rest(20);
+    go(5.4, 7.0, 0.5, 1);
+    go(5.8, 6.4, 0.3, 8);
+    go(6.8, 5.2, 0.35, 2 | 8);
+    go(8.4, 3.4, 0.5, 2 | 8);
+    go(10.0, 3.0, 0.6, 8);
+    go(5.0, 6.0, 0.8, 1);
+    go(0.0, -3.6, 0.5, 1);
+    raft(0);
+    go(0.0, -6.6, 0.4, 8);
+    raft(1);
+    go(0.0, -14.9, 0.5, 8);
+    go(-7.0, -14.6, 0.3, 8);
+    go(-9.0, -14.5, 0.15, 8);
+    go(-9.0, -16.6, 0.3, 8);
+    go(-9.0, -14.3, 0.3, 8);
+    go(-9.0, -17.4, 0.6, 2 | 8);
+    go(-9.0, -19.0, 0.6, 2 | 8);
+    go(-5.0, -14.8, 0.8, 1);
+    go(3.4, -15.0, 0.5, 1);
+    go(3.6, -15.4, 0.3, 8);
+    go(4.6, -16.6, 0.35, 2 | 8);
+    go(6.6, -18.6, 0.35, 2 | 8);
+    go(7.4, -20.6, 0.5, 2 | 8);
+    go(8.0, -21.0, 0.6, 8);
+    go(4.0, -24.0, 0.8, 1);
+    go(0.9, -25.6, 0.3, 8);
+    go(0.5, -27.0, 0.35, 2 | 8);
+    go(-1.2, -30.0, 0.35, 2 | 8);
+    go(0.6, -33.0, 0.35, 2 | 8);
+    go(0.0, -36.4, 0.5, 2 | 8);
+    go(0.0, -37.0, 0.6, 8);
+    go(4.0, -30.0, 0.8, 1);
+    go(0.0, -14.8, 0.4, 1);
+    rest(5);
+    raft(1);
+    go(0.0, -12.4, 0.4, 8);
+    raft(0);
+    go(0.0, -3.0, 0.6, 1);
+    go(0.0, 10.0, 0.8, 1);
+
+    return ended();
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_group("the near houses");
+    assert(near_round() == EBB_HOME, "two letters, and home before the water");
+    assert(same(0) == 1, "by the keys that are written down");
+    test_group("the channel");
+    assert(channel_round() == EBB_HOME, "three, with the raft over and back");
+    assert(same(1) == 1, "by the keys that are written down");
+    test_group("the far house");
+    assert(far_round() == EBB_HOME, "four, with a crate and over the posts");
+    assert(same(2) == 1, "by the keys that are written down");
+    test_group("the water");
+    begin(0);
+    key(2, KIRAN_KEY_LEFT_SHIFT, 1);
+    for (var i = 0; i < 60 * ebb_seconds(0) && ended() == EBB_OUT; i += 1) { step(); }
+    assert(ended() == EBB_WET && ebb_round(w).letters == 2, "who only stands gets wet");
+    kiran_world_free(w);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

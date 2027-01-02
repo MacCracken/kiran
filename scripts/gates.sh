@@ -238,7 +238,7 @@ examples() { # examples <flag of a target>: each as a project of its own, all of
         { bash scripts/example.sh "$n" "$1" > "$d/$n.told" 2>&1 || echo "[it goes wrong]" >> "$d/$n.told"; } &
     done
     wait
-    [ "$(grep -l '^fn main' docs/examples/*.cyr | wc -l)" = "$(grep -c '^\$ ' tests/examples.txt)" ] || bad "an example that tests/examples.txt doesn't have"
+    [ "$(grep -l '^fn main' docs/examples/*.cyr docs/examples/*/replay.cyr | wc -l)" = "$(grep -c '^\$ ' tests/examples.txt)" ] || bad "an example that tests/examples.txt doesn't have"
     for n in $(sed -n 's/^\$ //p' tests/examples.txt); do
         ! warned "build/examples/$n$1/build.log" || bad "warnings in the example $n $1"
         if [ "$1 $n" = "--win scripting_demo" ] && [ ! -f "$WASMTIME_EXE" ]; then
@@ -255,6 +255,9 @@ part_program() {
     local on="x86_64"
     if have qemu-aarch64; then session aarch64 qemu-aarch64 --aarch64; on="$on, aarch64"; fi
     if have wine; then wine_ready; session Windows wine --win; on="$on, Windows"; fi
+    # AGNOS has no place here where it could run, so for that it is only compiled.
+    cyrius build --agnos src/main.cyr "$OUT/kiran.agnos" > "$OUT/agnos.log" 2>&1 || { grep -a 'error' "$OUT/agnos.log" | head -3; bad "it doesn't compile for AGNOS"; }
+    ! warned "$OUT/agnos.log" || bad "warnings for AGNOS"
     echo "$(grep -c '^\$ kiran' tests/program.txt) command lines, the same on $on"
 }
 session() { # session <target> <how to run> [flag of the target]: calls what tests/program.txt calls, and compares
@@ -317,15 +320,16 @@ alike() { # alike <program> <target> <how to run>
     "$3" "$OUT/$1.exe" < "$OUT/truth-$1/calls" 2> /dev/null | tr -d '\r' | cmp - "$OUT/truth-$1/answers" || bad "other answers on $2"
 }
 part_graphics() {
-    local p code library="${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a"
+    local p code sum library="${MABDA:-../mabda}/deps/wgpu-native/lib/libwgpu_native.a"
     if ! have gcc || ! have objcopy || [ ! -f "$library" ]; then lacks "no gcc, or no $library"; return; fi
     rm -f "$OUT"/draw-*
     for p in frames picture speed consumer; do graphic "tests/graphics/$p.cyr" "$p" & done
     graphic programs/show.cyr show &
     graphic programs/kiran_play.cyr play &
+    graphic docs/examples/ebbpost/play.cyr ebbpost &
     wait
-    for p in frames picture speed consumer show play; do [ -x "$OUT/draw-$p" ] || { head -5 "$OUT/draw-$p.told"; bad "$p does not build for a graphics card"; }; done
-    for p in frames picture speed consumer show play; do ! warned "$OUT/draw-$p.log" || bad "warnings in $p"; done
+    for p in frames picture speed consumer show play ebbpost; do [ -x "$OUT/draw-$p" ] || { head -5 "$OUT/draw-$p.told"; bad "$p does not build for a graphics card"; }; done
+    for p in frames picture speed consumer show play ebbpost; do ! warned "$OUT/draw-$p.log" || bad "warnings in $p"; done
     # One that is ended by Cyrius leaves threads of the graphics driver behind, and would never be over.
     timeout -k 3 100 "$OUT/draw-consumer" > "$OUT/draw-consumer.told" 2>&1
     code=$?
@@ -345,11 +349,18 @@ part_graphics() {
     python3 scripts/oracle/played.py "$OUT/yard.png" || bad "what is played looks wrong"
     env -u WAYLAND_DISPLAY -u SETU_SOCKET timeout -k 3 100 "$OUT/draw-play" docs/examples/yard.toml > "$OUT/draw-play.told" 2>&1
     [ $? -eq 1 ] && grep -q '^kiran-play: there is no window to be had: ' "$OUT/draw-play.told" || bad "kiran-play doesn't say that there is no desktop"
+    # A game goes the same way with pictures and without: by the same keys, to the same number as in tests/examples.txt.
+    for p in 1 2 3; do
+        timeout -k 3 100 "$OUT/draw-ebbpost" $p --replay "$OUT/ebbpost-$p.png" > "$OUT/draw-ebbpost.told" 2>&1 || { tail -3 "$OUT/draw-ebbpost.told"; bad "Ebbpost can't be played"; }
+        sum=$(sed -n "s/^level $p, step [0-9]*, sum //p" "$OUT/draw-ebbpost.told")
+        [ -n "$sum" ] && grep -q "^level $p: .*, sum $sum\$" tests/examples.txt || bad "Ebbpost goes another way with pictures"
+    done
+    echo "3 rounds of Ebbpost, the same with pictures and without"
 }
 graphic() { # graphic <program> <name>: builds one that draws
     local own=--own
     [ "$2" != consumer ] || own=                      # it takes the bundles
-    [ "$2" != play ] || own=--play
+    [ "$2" != play ] && [ "$2" != ebbpost ] || own=--play
     # shellcheck disable=SC2086 # nothing, or a flag
     bash scripts/graphics.sh $own "$1" "$OUT/draw-$2" > "$OUT/draw-$2.told" 2>&1
 }

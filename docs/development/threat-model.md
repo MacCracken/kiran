@@ -143,7 +143,7 @@ For the port. How it works is in [ADR 024](../adr/024-figures-that-are-asked.md)
 
 | Threat | Mitigation | Location |
 |--------|-----------|----------|
-| A path out of the game's folder (`../../../etc/passwd`), also by a link | `..` is refused, and the system is asked where the file really is, without reading anything. A missing file is judged by the nearest folder above it that is there | `kiran_asset_path_check`, `src/files.cyr` |
+| A path out of the game's folder (`../../../etc/passwd`), also by a link | `..` is refused, and the system is asked where the file really is, without reading anything. A missing file is judged by the nearest folder above it that is there. AGNOS doesn't say where an open file is, so there a path has to begin in the working directory and may have no link on it | `kiran_asset_path_check`, `src/files.cyr` |
 | A path to another machine (`\\server\share`, `\??\UNC\server\share`) | Whoever opens one on Windows connects to that machine and sends it login data, so asking about such a path would be enough to give them away. It is refused without asking anybody | `_kiran_path_is_far` |
 | A path that is swapped between the check and reading | It is checked again right before reading | `src/loader.cyr`, `src/reload.cyr` |
 | Pipes and devices in the place of files | Only regular files are read, and at most as many bytes as are allowed. On Windows what has no end to go to, such as a console, is refused | `src/files.cyr` |

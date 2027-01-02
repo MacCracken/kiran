@@ -153,7 +153,8 @@ the folder that the program runs in. Reading, links and folders are the stdlib's
 # is no.
 #
 # On Windows a path that begins with two slashes, or with `\??\`, and so may name another machine, is refused without
-# asking that one anything, even when the working directory lies there.
+# asking that one anything, even when the working directory lies there. On AGNOS a path has to begin in the working
+# directory and may have no link on it at all, as there is no asking where that leads.
 #
 # This is so at the moment of the call: ask again before reading.
 fn kiran_asset_path_check(path: Str, err: *KiranError): Result

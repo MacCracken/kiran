@@ -915,7 +915,7 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/archetype.rs` | `ArchetypeStore::entity_count` | `kiran_archetypes_entities` | 2.3 | `src/archetypes.cyr:320` |
 | `src/archetype.rs` | `ArchetypeStore::archetype_count` | `kiran_archetypes_count` | 2.3 | `src/archetypes.cyr:325` |
 | `src/archetype.rs` | `ArchetypeStore::archetype_sizes` | `kiran_archetype_size` | 2.3 | `src/archetypes.cyr:337` |
-| `src/asset.rs` | `validate_asset_path` | `kiran_asset_path_check` | 4.2 | `src/files.cyr:169` |
+| `src/asset.rs` | `validate_asset_path` | `kiran_asset_path_check` | 4.2 | `src/files.cyr:213` |
 | `src/asset.rs` | `AssetHandle` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
 | `src/asset.rs` | `AssetHandle::json` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
 | `src/asset.rs` | `AssetHandle::NONE` | `KIRAN_NO_ASSET` | 5.4 | `src/assets.cyr:23` |
@@ -1475,10 +1475,10 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/reload.rs` | `FileWatcher` | `KiranWatcher` | 4.3 | `src/watch.cyr:15` |
 | `src/reload.rs` | `FileWatcher::default` | `kiran_watcher_init` | 4.3 | `src/watch.cyr:23` |
 | `src/reload.rs` | `FileWatcher::new` | `kiran_watcher_init` | 4.3 | `src/watch.cyr:23` |
-| `src/reload.rs` | `FileWatcher::watch` | `kiran_watcher_watch` | 4.3 | `src/watch.cyr:91` |
-| `src/reload.rs` | `FileWatcher::unwatch` | `kiran_watcher_unwatch` | 4.3 | `src/watch.cyr:118` |
-| `src/reload.rs` | `FileWatcher::poll_changes` | `kiran_watcher_poll` | 4.3 | `src/watch.cyr:132` |
-| `src/reload.rs` | `FileWatcher::watch_count` | `kiran_watcher_count` | 4.3 | `src/watch.cyr:148` |
+| `src/reload.rs` | `FileWatcher::watch` | `kiran_watcher_watch` | 4.3 | `src/watch.cyr:94` |
+| `src/reload.rs` | `FileWatcher::unwatch` | `kiran_watcher_unwatch` | 4.3 | `src/watch.cyr:121` |
+| `src/reload.rs` | `FileWatcher::poll_changes` | `kiran_watcher_poll` | 4.3 | `src/watch.cyr:135` |
+| `src/reload.rs` | `FileWatcher::watch_count` | `kiran_watcher_count` | 4.3 | `src/watch.cyr:151` |
 | `src/reload.rs` | `SceneReloader` | `KiranSceneReloader` | 4.3 | `src/reload.cyr:19` |
 | `src/reload.rs` | `SceneReloader::default` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:35` |
 | `src/reload.rs` | `SceneReloader::new` | `kiran_scene_reloader_init` | 4.3 | `src/reload.cyr:35` |

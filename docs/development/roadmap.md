@@ -32,10 +32,9 @@ same bits.
 
 Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, levels that keep their
 prefabs when they are saved, a camera that follows, a loudspeaker by vani, files that other threads read,
-what is under a pixel, the word `player`, and `kiran-play` in a window by cylander are built and not released yet. What is left:
+what is under a pixel, the word `player`, `kiran-play` in a window by cylander, and the small
+game Ebbpost are built and not released yet. What is left:
 
-- [ ] **A small game of its own**, with a name, a look and levels of its own: it opens a window, is played with keys and mouse and is heard,
-      and without a window it gives the same bits.
 - [ ] **The first real window and the first real loudspeaker.** Both were tried without a desktop and with a made-up card only.
 
 ## 2.2.0 — Menus and text
