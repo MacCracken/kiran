@@ -10,7 +10,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 
 | Version | What it is about | Waits for |
 |---|---|---|
-| [2.2.0](#220--menus-and-text) | menus and text in a running game | a few decisions |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
 | [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | a few decisions |
 | [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs, terrain | impetus for terrain |
@@ -23,15 +22,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 Patch releases repair and make faster, and a game needs no change for them. What changes how a game behaves comes with a minor one and
 says so under "Breaking" in the changelog. The nine models that 1.1.0 documents as simplified
 ([port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later)) are spread over 2.6.0 to 2.9.0.
-
-## 2.2.0 — Menus and text
-
-*Done when* a game shows a menu that is worked with keys and mouse, and a line of text that changes in every frame.
-
-Both are built and not released yet ([ADR 039](../adr/039-menus-and-texts-over-the-picture.md)): Ebbpost has them, and `kiran-play` shows those of any level.
-What is left:
-
-- [ ] **Menus on Windows** — once dhancha has its widgets in a bundle of their own (L77).
 
 ## 2.3.0 — Saving a running game
 
@@ -167,6 +157,7 @@ Each of the first three changes what a level sounds like, so each is a conflict 
 - [ ] **What breaks, in pieces** — whoever breaks is told, and what that looks like is the game's.
 - [ ] **Colours in linear light** — grading works on encoded values and rounds to 8 bits after every step, as in 1.1.0. One rounding at the
       end changes how every graded level looks, so it is a conflict for the maintainer.
+- [ ] **Menus on Windows** — once dhancha has its widgets in a bundle without setu, which doesn't compile there (L77).
 - [ ] **Drawing on Windows** — all else runs there. soorat takes a Wayland window, so it is to be decided with soorat.
 
 ## 2.9.0 — A world closer to the real one

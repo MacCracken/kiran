@@ -6,11 +6,11 @@
 
 ## Version
 
-**2.1.0**, cut on 2027-01-01; its tag is the maintainer's. They tagged 2.0.0, the release of the port, and 2.0.1 to 2.0.3 in the days before. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what was ported.
+**2.2.0**, cut on 2027-01-02; its tag is the maintainer's. They tagged 2.0.0, the release of the port, and 2.0.1 to 2.1.0 before. The Rust crate 1.1.0 (tag `1.1.0`, 2026-12-23) is the last Rust release, and what was ported.
 
 ## Hand-over
 
-Written on 2027-01-01, with 2.1.0, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
+Written on 2027-01-02, with 2.2.0, for whoever goes on. Read CLAUDE.md, this section, and the plan's §6; the rest when it is needed.
 
 ### Where it stands
 
@@ -21,7 +21,7 @@ Written on 2027-01-01, with 2.1.0, for whoever goes on. Read CLAUDE.md, this sec
 - **2.0.3 is cut**, with the maintainer's word: places in the world, what the camera sees, pictures and animations take less time, with the same bits ([speed](speed.md)). The release was tried like the ones before.
 - **2.1.0 is cut**, with the maintainer's word: events for several systems, a body and its entity in one place ([ADR 030](../adr/030-a-body-and-its-entity-in-one-place.md)), the loop ([ADR 031](../adr/031-the-loop-of-a-game.md)), `kiran run`, which plays a level, saving with prefabs for salai (row 83), a camera that follows ([ADR 033](../adr/033-a-camera-that-goes-along.md)), and a loudspeaker ([ADR 034](../adr/034-a-loudspeaker-beside-the-game.md)) that takes an output that can be heard, files that other threads read ([ADR 035](../adr/035-files-that-are-read-beside-the-game.md)), what is under a pixel ([ADR 036](../adr/036-what-is-under-a-pixel.md)), the word `player` ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)), and `kiran-play` ([ADR 038](../adr/038-a-level-that-is-played-in-a-window.md)). [Ebbpost](../examples/ebbpost/README.md) is the small game of it (row 89). The maintainer has played it in a window of Hyprland's and heard it from the screen, on 2027-01-01. That first try found that a muted jack was taken beside a screen with loudspeakers. The release was tried like the ones before.
 - **Nine dependencies are new since 2.1.0**, at the maintainer's word (2027-01-02), all on the same cyrius: hisab, dhvani, garjan, shravan, soorat, chitra, ranga, bhava and badal. mabda 4.5.5 and sankoch 2.10.3 and newer stand on cyrius 6.8, and so does vani's way through PipeWire: they wait for the pin. impetus 2.1.2, a patch by joshua's session, came as a change of its own: 3D levels in which something touches go another way, and crates in them come to rest. The third round of Ebbpost was written down anew for that.
-- **2.2.0 is being built**: menus, and texts over the picture ([ADR 039](../adr/039-menus-and-texts-over-the-picture.md), rows 91 to 94). They work in `kiran-play` and in Ebbpost. What is left is Windows, which waits for dhancha (L77).
+- **2.2.0 is cut**, with the maintainer's word: menus and texts over the picture ([ADR 039](../adr/039-menus-and-texts-over-the-picture.md), rows 91 to 94), scenes that a program puts together (row 95), and ten newer libraries. Menus on Windows wait for dhancha (L77).
 - **Next** for kiran is the [roadmap](roadmap.md), which goes on with 2.3.0. The maintainer has confirmed its order on 2026-12-31. ayatsuri 0.9.0, tawami 0.8.0, hada 0.8.0 and soorat 2.5.0 have their halves of 2.4.0 ready, all released on 2026-12-31, and so was katachi 0.9.0. The calls of ayatsuri and katachi don't change any more. What they ask of kiran is in the roadmap, with where it is written. `katachi check FILE --for kiran` (katachi 0.9.0) has kiran's limits for models: 32 MB of JSON, 256 MB for what comes out of a file, 8,192 bones. Whoever changes one of them, or what counts, tells katachi. salai and joshua are integrated by plans of the maintainer's; until then `rust-old/` stays (row 69). M11's three questions are answered (rows 68 to 70 below).
 - **CLAUDE.md** still says "being ported from the Rust crate 1.1.0 as 2.0.0" in its line on the type. It is the maintainer's to change.
 - **The maintainer has judged** the storm, the guard, the wolf and the pictures of a day (row 70): good enough for the port, and to be improved later. The roadmap has what (2.7.0).
