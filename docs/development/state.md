@@ -172,6 +172,7 @@ On 2026-12-29 the maintainer stopped the work, because formats and wording had b
 | 92 | How does a level say a menu and a text (2.2.0)? | 2027-01-02: each button is an entity below its menu: `menu = { title = "The tide waits", opens = "escape" }`, `button = { says = "Go on", does = "go on" }`; and `text = { says = "{letters} letters left", at = "top left", size = 30 }` |
 | 93 | What does a button do without a program (2.2.0)? | 2027-01-02: go on, again, quit, another menu, another level; a slider can set the volume. All else is told to the game |
 | 94 | What does Escape do in a level with a pause menu (2.2.0)? | 2027-01-02: it opens the menu, and the game waits. Levels without one stay as they are |
+| 95 | Does joshua get calls to put a scene together, as 1.1.0 had them? | 2027-01-02: yes, in 2.2.0 |
 
 ## Port progress
 
@@ -811,7 +812,7 @@ All seven probes are answered, in [`probes.md`](probes.md), and none changes a d
 
 ## Tests
 
-176 suites with 8,274 checks, the answers to the oracle, 44 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
+177 suites with 8,308 checks, the answers to the oracle, 44 fuzzers, programs that draw on a graphics card, and benchmarks for all that has some in 1.1.0. What is ported of the 768 Rust tests, and what is not carried and why, is in the [ledger](ledger.md).
 
 ## Dependencies
 

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - **scene** — menus and texts over the picture ([ADR 039](docs/adr/039-menus-and-texts-over-the-picture.md), [guide](docs/guides/levels.md#texts-and-menus-kiran-menus)): the words `text`, `menu`, `button`, `slider` and `tick`. A button goes on, begins the level again, quits, opens another menu or goes to another level without any program behind it. New bundle: `kiran-menus`, on dhancha, rekha and sadish, for Linux and AGNOS
+- **scene** — scenes that a program puts together ([guide](docs/guides/levels.md#a-level-that-a-program-puts-together)), as 1.1.0's `SceneDefinition` could be: `kiran_scene_new`, `kiran_scene_add`, `kiran_scene_add_prefab`, `kiran_scene_use`, `_tag`, `_note`, `_place`, `_turn`, `_size`, and `kiran_scene_say` for every other word of a level. joshua asked for it
 - **world** — values by their names, `kiran_value_set`, `kiran_value_say` and `kiran_value`: a text says them in `{}`, and sliders and ticks set them. `volume` is how loud everything is
 - **program** — `kiran-play` shows the menus of a level, and goes from one level to the next when they ask for it
 - **examples** — Ebbpost says at the top of the picture what there is to do and how long the tide is out, and Escape opens its menu

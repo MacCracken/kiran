@@ -1579,8 +1579,8 @@ What each is called now, for whoever comes from 1.1.0 ([guide](../guides/from-1.
 | `src/scene.rs` | `set_parent` | `kiran_set_parent` | 4.1 | `src/hierarchy.cyr:128` |
 | `src/scene.rs` | `despawn_recursive` | `kiran_despawn_tree` | 4.1 | `src/hierarchy.cyr:164` |
 | `src/scene.rs` | `remove_parent` | `kiran_remove_parent` | 4.1 | `src/hierarchy.cyr:152` |
-| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:612` |
-| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:638` |
+| `src/scene.rs` | `load_scene` | `kiran_scene_load` | 4.2 | `src/scene.cyr:613` |
+| `src/scene.rs` | `load_scene_file` | `kiran_scene_load_file` | 4.2 | `src/scene.cyr:639` |
 | `src/scene.rs` | `validate_scene` | `kiran_scene_check` | 4.2 | `src/scene_check.cyr:238` |
 | `src/scene.rs` | `save_scene` | `kiran_scene_save` | 4.3 | `src/scene_save.cyr:415` |
 | `src/scene.rs` | `instance_scene` | `kiran_scene_spawn` | 4.2 | `src/spawn.cyr:593` |

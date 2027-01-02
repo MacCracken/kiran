@@ -241,6 +241,21 @@ kiran_scene_free(level);
 
 Who has no `level` any more, as it was freed after spawning, uses `kiran_scene_save(world, roots, str_from("Yard"), KIRAN_SCENE_TOML, a, &err)`. Then everybody is written in full, and there are no prefabs. An editor that wants to change the description or a prefab gets the scene before it is a text, by `kiran_scene_describe`, and writes it by `kiran_scene_write`.
 
+### A level that a program puts together
+
+Instead of loading a file a program can say what is in it:
+
+```cyrius
+var s = kiran_scene_new(str_from("Yard"), 0, &err)?;
+var table = kiran_scene_add(s, str_from("table"), str_from("Table"), 0, &err)?;
+kiran_scene_place(table, 0.0, 1.0, 0.0);
+kiran_scene_tag(table, str_from("wood"), &err)?;
+kiran_scene_say(table, str_from("model = { shape = \"box\" }\nlight_intensity = 2"), &err)?;
+var cup = kiran_scene_add(s, 0, str_from("Cup"), table, &err)?;            # below the table
+```
+
+What comes of it is the same as if a file had said it: it is checked, spawned, written and freed like one that was loaded, and one that was loaded can be added to. `kiran_scene_add` takes an id, or 0 for none, a name, and whom the entity hangs on. `kiran_scene_add_prefab` makes a prefab, and `kiran_scene_use` lets an entity be made of one. `kiran_scene_turn`, `kiran_scene_size` and `kiran_scene_note` say what their words in a file do, and `kiran_scene_say` takes all others as a TOML file has them. Whatever goes wrong, such as an id that is there twice or a word that kiran doesn't know, is an error and changes nothing.
+
 ## While the game runs
 
 ```cyrius

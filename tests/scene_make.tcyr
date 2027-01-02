@@ -1,0 +1,213 @@
+# scene_make.tcyr — scenes that a program puts together: they are the same as one from a file with the same in it, they
+# can be written, checked and spawned like one, and what goes wrong changes nothing.
+
+var err = 0;                                               # a KiranError
+
+# What a Str of this text is.
+fn s(text: cstring): Str { return str_from(text); }
+# An address as an entity of a scene.
+fn def(p): *KiranEntityDef { return p; }
+# Whether that is what went wrong.
+fn says(t, text: cstring): i64 {
+    if (t == Ok) { return 0; }
+    if (streq(kiran_error_text(err), text) == 1) { return 1; }
+    println(kiran_error_text(err));
+    return 0;
+}
+
+# A level as a file has it.
+const LEVEL = "name = \"Yard\"\ndescription = \"behind the house\"\n"
+    + "[[prefabs]]\nname = \"crate\"\ntags = [\"wood\"]\nmaterial = { color = [0.5, 0.25, 0, 1] }\n"
+    + "[[entities]]\nid = \"t\"\nname = \"Table\"\nposition = [0.1, 1, -2.7]\nturn = [0, 1, 0, 45]\nsize = [2, 1, 1]\n"
+    + "tags = [\"wood\", \"to sit at\"]\nlight_intensity = 0.3\nmodel = { shape = \"box\" }\n"
+    + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [1, 0.5, 0.5] } }\n"
+    + "[[entities.children]]\nname = \"Cup\"\nposition = [0, 0.5, 0]\n"
+    + "[[entities.children]]\nid = \"k\"\nname = \"Knife\"\ntext = \"sharp\"\n"
+    + "[[entities]]\nid = \"c\"\nname = \"Box\"\nprefab = \"crate\"\nsound = { source = \"knock.wav\" }\n";
+
+# The same, put together.
+fn make(): *KiranSceneDef {
+    var t, v = kiran_scene_new(s("Yard"), s("behind the house"), err);
+    var scene: *KiranSceneDef = _kiran_scene_def(v);
+    var right = t == Ok;
+    var d = 0;
+    t, d = kiran_scene_add_prefab(scene, s("crate"), s("crate"), err);
+    t, v = kiran_scene_tag(d, s("wood"), err);
+    t, v = kiran_scene_say(d, s("material = { color = [0.5, 0.25, 0, 1] }"), err);
+    right = right & (t == Ok);
+    var table = 0;
+    t, table = kiran_scene_add(scene, s("t"), s("Table"), def(0), err);
+    kiran_scene_place(table, 0.1, 1.0, -2.7);
+    kiran_scene_turn(table, 0.0, 1.0, 0.0, 45.0);
+    kiran_scene_size(table, 2.0, 1.0, 1.0);
+    t, v = kiran_scene_tag(table, s("wood"), err);
+    t, v = kiran_scene_tag(table, s("to sit at"), err);
+    t, v = kiran_scene_say(table, s("light_intensity = 0.3\nmodel = { shape = \"box\" }\n"
+        + "physics = { body_type = \"static\", collider = { shape = \"box\", half_extents = [1, 0.5, 0.5] } }"), err);
+    if (t == Err) { println(kiran_error_text(err)); }
+    right = right & (t == Ok);
+    t, d = kiran_scene_add(scene, _kiran_as<Str>(0), s("Cup"), def(table), err);
+    kiran_scene_place(d, 0.0, 0.5, 0.0);
+    # The next one comes before the last child, and stands behind all that are below nobody.
+    t, d = kiran_scene_add(scene, s("c"), s("Box"), def(0), err);
+    t, v = kiran_scene_use(d, s("crate"), err);
+    t, v = kiran_scene_say(d, s("sound = { source = \"knock.wav\" }"), err);
+    right = right & (t == Ok);
+    t, d = kiran_scene_add(scene, s("k"), s("Knife"), def(table), err);
+    t, v = kiran_scene_note(d, s("sharp"), err);
+    assert(right == 1 && t == Ok, "everything goes");
+    return scene;
+}
+# A scene as a text.
+fn text_of(scene: *KiranSceneDef, format): cstring {
+    var t, v = kiran_scene_write(scene, format, default_alloc(), err);
+    if (t == Err) { return kiran_error_text(err); }
+    return str_cstr(v);
+}
+
+# It is what a file says.
+fn test_same() {
+    test_group("as a file says it");
+    var t, file = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err);
+    assert(t == Ok, "the file");
+    var made: *KiranSceneDef = make();
+    assert_streq(text_of(made, KIRAN_SCENE_TOML), text_of(file, KIRAN_SCENE_TOML), "the same as TOML");
+    var cyml: cstring = text_of(made, KIRAN_SCENE_CYML);
+    var again = 0;
+    t, again = kiran_scene_load(cyml, strlen(cyml), KIRAN_SCENE_CYML, err);
+    assert(t == Ok, "and as CYML it can be read");
+    # There everybody gets an id, so the file goes the same way.
+    var other = 0;
+    cyml = text_of(file, KIRAN_SCENE_CYML);
+    t, other = kiran_scene_load(cyml, strlen(cyml), KIRAN_SCENE_CYML, err);
+    assert_streq(text_of(again, KIRAN_SCENE_TOML), text_of(other, KIRAN_SCENE_TOML), "and is the same");
+    kiran_scene_free(other);
+    var d: *KiranEntityDef = kiran_scene_entity(made, s("t"));
+    var f: *KiranEntityDef = kiran_scene_entity(file, s("t"));
+    assert(d != 0 && f != 0 && d.position[2] == f.position[2]
+      && d.position32[0] == f.position32[0], "with the same bits");
+    assert(kiran_scene_prefab(made, s("crate")) != 0 && kiran_scene_entity(made, s("x")) == 0, "found by its id");
+    var found = 0;
+    t, found = kiran_scene_check(made, default_alloc(), err);
+    assert(t == Ok && vec_len(found) == 0, "and nothing is wrong with it");
+    kiran_scene_free(file);
+    kiran_scene_free(again);
+    kiran_scene_free(made);
+}
+
+# Who comes of it in a world.
+fn test_spawned() {
+    test_group("spawned");
+    var t, w = kiran_world_new(err);
+    var scene: *KiranSceneDef = make();
+    var v = 0;
+    t, v = kiran_scene_spawn(w, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+    assert(t == Ok && vec_len(v) == 2, "two that hang on nobody");
+    var table = vec_get(v, 0);
+    var below: *KiranChildren = kiran_get<KiranChildren>(w, table);
+    assert(below != 0, "with children");
+    assert(vec_len(below.list) == 2
+      && str_eq_cstr(kiran_get<KiranName>(w, vec_get(below.list, 1)).text, "Knife") == 1,
+      "in the order in which they came");
+    var box = vec_get(v, 1);
+    var m: *KiranMaterial = kiran_get<KiranMaterial>(w, box);
+    assert(m != 0 && m.color[0] == 0.5 && kiran_tags_has(kiran_get<KiranTags>(w, box), s("wood")) == 1,
+      "and what the prefab has");
+    kiran_scene_free(scene);
+    kiran_world_free(w);
+}
+
+# What can't be, and that nothing comes of it.
+fn test_refused() {
+    test_group("refused");
+    var scene: *KiranSceneDef = make();
+    var before: cstring = text_of(scene, KIRAN_SCENE_TOML);
+    var table: *KiranEntityDef = kiran_scene_entity(scene, s("t"));
+    var crate: *KiranEntityDef = kiran_scene_prefab(scene, s("crate"));
+    var t, v = kiran_scene_add(scene, s("t"), s("Other"), def(0), err);
+    assert(says(t, "this id is used twice: t") == 1, "an id that is there");
+    t, v = kiran_scene_add(scene, s(""), s("Other"), def(0), err);
+    assert(says(t, "an id must not be empty") == 1, "an empty one");
+    t, v = kiran_scene_add(scene, s("o"), s("Other"), crate, err);
+    assert(says(t, "a prefab has no children") == 1, "a child of a prefab");
+    var other: *KiranSceneDef = make();
+    t, v = kiran_scene_add(other, s("o"), s("Other"), table, err);
+    assert(says(t, "this entity is none of this scene") == 1, "a child of somebody in another scene");
+    t, v = kiran_scene_use(crate, s("crate"), err);
+    assert(says(t, "a prefab isn't made of another one") == 1, "a prefab of a prefab");
+    t, v = kiran_scene_add_prefab(scene, s("crate"), s("crate"), err);
+    assert(says(t, "this id is used twice: crate") == 1, "a prefab that is there");
+    t, v = kiran_scene_say(table, s("size = [3, 3, 3]\nmodle = { shape = \"ball\" }"), err);
+    assert(says(t, "there is no such word: modle (model?)") == 1, "a word that there isn't");
+    t, v = kiran_scene_say(table, s("tags = [\"new\"]\nsize = [3, 3]"), err);
+    assert(says(t, "line 2: size has to be a list of 3 numbers") == 1, "a word with too little behind it");
+    t, v = kiran_scene_say(table, s("name = \"Chair\""), err);
+    assert(says(t, "there is no such word: name") == 1, "its name isn't a word of it");
+    t, v = kiran_scene_say(crate, s("sound = { source = \"x\" }"), err);
+    assert(says(t, "there is no such word: sound") == 1, "a prefab has no sound");
+    t, v = kiran_scene_say(table, s("size = [1,"), err);
+    assert(t == Err, "what is no TOML");
+    t, v = kiran_scene_tag(def(0), s("x"), err);
+    assert(says(t, "this is no entity of a scene") == 1, "nobody");
+    assert(kiran_scene_place(def(0), 1.0, 1.0, 1.0) == 0, "nobody has no place");
+    assert_streq(text_of(scene, KIRAN_SCENE_TOML), before, "and the scene is as it was");
+    kiran_scene_free(other);
+    kiran_scene_free(scene);
+}
+
+# One that came from a file, and words that are said again.
+fn test_more() {
+    test_group("added to");
+    var t, file = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, err);
+    var v = 0;
+    var lamp = 0;
+    t, lamp = kiran_scene_add(file, s("lamp"), s("Lamp"), kiran_scene_entity(file, s("k")), err);
+    assert(t == Ok && kiran_scene_entity(file, s("lamp")) == lamp && def(lamp).up == kiran_scene_entity(file, s("k")),
+      "a file's scene has one more");
+    t, v = kiran_scene_say(lamp, s("light = { intensity = 1 }\ntags = [\"a\"]\n_mine = 3"), err);
+    t, v = kiran_scene_say(lamp, s("light = { intensity = 2 }\ntags = [\"b\"]\n_other = 4"), err);
+    assert(t == Ok && vec_len(def(lamp).tags) == 2, "tags are added");
+    var l: *KiranWordDef = _kiran_word_def(def(lamp).words[KIRAN_SCENE_LIGHT - _KIRAN_SCENE_WORD]);
+    assert(l != 0 && l.numbers[0] == 2.0, "a word that is said again is another one");
+    var text: cstring = text_of(file, KIRAN_SCENE_TOML);
+    assert(strstr(text, "_mine = 3\n") >= 0 && strstr(text, "_other = 4\n") >= 0, "and words of a game's own stay");
+    kiran_scene_free(file);
+}
+
+# A text that is cut off anywhere: it goes, or it changes nothing.
+fn test_cut() {
+    test_group("cut off");
+    var all: cstring = "tags = [\"x\"]\nsize = [1, 2, 3]\nmodel = { shape = \"box\", visible = false }\n_own = \"a\"\n"
+        + "physics = { body_type = \"static\", mass = 3, collider = { shape = \"ball\", radius = 1 } }\n";
+    var wrong = 0;
+    var went = 0;
+    for (var n = 0; n <= strlen(all); n += 1) {
+        var t, v = kiran_scene_new(s("S"), _kiran_as<Str>(0), err);
+        var scene: *KiranSceneDef = _kiran_scene_def(v);
+        var d = 0;
+        t, d = kiran_scene_add(scene, _kiran_as<Str>(0), s("E"), def(0), err);
+        var before: cstring = text_of(scene, KIRAN_SCENE_TOML);
+        var part = Str { all, n };
+        t, v = kiran_scene_say(d, &part, err);
+        if (t == Ok) { went = went + 1; } else { wrong = wrong + (streq(text_of(scene, KIRAN_SCENE_TOML),
+                before) == 0); }
+        kiran_scene_free(scene);
+    }
+    assert(wrong == 0 && went > 5, "nothing by half");
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    test_same();
+    test_spawned();
+    test_refused();
+    test_more();
+    test_cut();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

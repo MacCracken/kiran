@@ -1,0 +1,234 @@
+# scene_make.cyr — a scene that a program puts together, in place of a file:
+#
+#     var s = kiran_scene_new(str_from("Yard"), 0, &err)?;
+#     var table = kiran_scene_add(s, str_from("table"), str_from("Table"), 0, &err)?;
+#     kiran_scene_place(table, 0.0, 1.0, 0.0);
+#     kiran_scene_say(table, str_from("model = { shape = \"box\" }\nphysics = { ... }"), &err)?;
+#     var cup = kiran_scene_add(s, 0, str_from("Cup"), table, &err)?;          # it stands on the table
+#
+# What comes of it is the same as if a file had said it: it can be looked at, checked, spawned, written and freed like
+# one that was loaded, and one that was loaded can be added to. All texts are copied. Whatever goes wrong changes
+# nothing, and the scene is as good as before.
+
+# Whether this is an entity or a prefab of a scene that is there. `Ok`, or `Err`.
+fn _kiran_scene_known(d: *KiranEntityDef, err: *KiranError): Result {
+    if (d != 0) { if (d.of != 0) { return Ok(d.of); } }
+    return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this is no entity of a scene");
+}
+
+# A copy of a text in the scene's memory, or 0.
+fn _kiran_scene_copy(s: *KiranSceneDef, text: Str): Str { return str_new_a(s.al, str_data(text), str_len(text)); }
+
+# Makes a scene with this name and description, or 0 for none, and nothing in it. `Ok` with a *KiranSceneDef, which
+# kiran_scene_free gives back, or `Err` without memory. rust src/scene.rs: SceneDefinition
+fn kiran_scene_new(name: Str, description: Str, err: *KiranError): Result {
+    if (name == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a scene needs a name"); }
+    var al = arena_allocator_growable(4096);
+    if (al == 0) { return _kiran_fail_memory(err); }
+    var s: *KiranSceneDef = _kiran_scene_new(al);
+    if (s != 0) {
+        s.name = _kiran_scene_copy(s, name);
+        if (description != 0) { s.description = _kiran_scene_copy(s, description); }
+        if (s.name != 0 && s.description != 0) { return Ok(s); }
+    }
+    arena_free(allocator_state(al));
+    return _kiran_fail_memory(err);
+}
+
+# Adds an entity or a prefab, see below. `ids` are those that there are.
+fn _kiran_scene_make(s: *KiranSceneDef, list, ids, id: Str, name: Str, err: *KiranError): Result {
+    if (s == 0 || name == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no scene, or no name"); }
+    if (id != 0) {
+        if (str_len(id) == 0) { return _kiran_fail(err, KIRAN_ERR_SCENE, "an id must not be empty"); }
+        if (map_has(ids, id) == 1) {
+            return _kiran_fail_about(err, KIRAN_ERR_SCENE, "this id is used twice: ", str_data(id), str_len(id));
+        }
+    }
+    # Whatever can fail comes first, so that nothing of it is in the scene then.
+    var called: Str = _kiran_scene_copy(s, name);
+    var own: Str = _kiran_as<Str>(0);
+    if (id != 0) { own = _kiran_scene_copy(s, id); }
+    if (called == 0 || (id != 0 && own == 0)) { return _kiran_fail_memory(err); }
+    var d: *KiranEntityDef = _kiran_scene_add(s, list);
+    if (d == 0) { return _kiran_fail_memory(err); }
+    d.name = called;
+    d.id = own;
+    if (id != 0) {
+        if (map_set_a(s.al, ids, own, d) < 0) {
+            vec_pop(list);
+            return _kiran_fail_memory(err);
+        }
+    }
+    return Ok(d);
+}
+
+# Adds an entity with this name behind those that there are: below `up`, as its last child, or for 0 below nobody. By
+# its `id` others call it, and there may be none (0). `Ok` with its *KiranEntityDef. `Err` for an id that is there
+# already or empty, for an `up` of another scene or that is a prefab, and without memory.
+# rust src/scene.rs: EntityDef
+fn kiran_scene_add(s: *KiranSceneDef, id: Str, name: Str, up: *KiranEntityDef, err: *KiranError): Result {
+    if (up != 0 && s != 0) {
+        if (up.of != s) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "this entity is none of this scene"); }
+        for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+            if (vec_get(s.prefabs, i) == up) { return _kiran_fail(err, KIRAN_ERR_SCENE, "a prefab has no children"); }
+        }
+    }
+    if (s == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no scene, or no name"); }
+    var d: *KiranEntityDef = _kiran_entity_def(_kiran_scene_make(s, s.entities, s.entity_ids, id, name, err)?);
+    _kiran_scene_hang(s, d, up);
+    return Ok(d);
+}
+
+# Adds a prefab, which entities take over by its `id` (kiran_scene_use). `Ok` and `Err` as above. In a TOML file the
+# name of a prefab is its id as well.
+# rust src/scene.rs: PrefabDef
+fn kiran_scene_add_prefab(s: *KiranSceneDef, id: Str, name: Str, err: *KiranError): Result {
+    if (s == 0 || id == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no scene, or no id"); }
+    return _kiran_scene_make(s, s.prefabs, s.prefab_ids, id, name, err);
+}
+
+# Lets an entity be made of the prefab with this id. Whether there is one is looked at when it is spawned or checked, as
+# with a file, so the prefab can come later. `Err` for a prefab, which is made of none.
+fn kiran_scene_use(d: *KiranEntityDef, prefab: Str, err: *KiranError): Result {
+    var s: *KiranSceneDef = _kiran_scene_def(_kiran_scene_known(d, err)?);
+    if (prefab == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no id of a prefab"); }
+    for (var i = 0; i < vec_len(s.prefabs); i += 1) {
+        if (vec_get(s.prefabs, i) == d) { return _kiran_fail(err, KIRAN_ERR_SCENE,
+              "a prefab isn't made of another one"); }
+    }
+    var copy: Str = _kiran_scene_copy(s, prefab);
+    if (copy == 0) { return _kiran_fail_memory(err); }
+    d.prefab = copy;
+    return Ok(d);
+}
+
+# Gives an entity or a prefab one more tag.
+fn kiran_scene_tag(d: *KiranEntityDef, tag: Str, err: *KiranError): Result {
+    var s: *KiranSceneDef = _kiran_scene_def(_kiran_scene_known(d, err)?);
+    if (tag == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no tag"); }
+    var copy: Str = _kiran_scene_copy(s, tag);
+    if (copy == 0) { return _kiran_fail_memory(err); }
+    if (vec_push_a(s.al, d.tags, copy) < 0) { return _kiran_fail_memory(err); }
+    return Ok(d);
+}
+
+# Gives it a note, the text that stands below its entry in a CYML file.
+fn kiran_scene_note(d: *KiranEntityDef, text: Str, err: *KiranError): Result {
+    var s: *KiranSceneDef = _kiran_scene_def(_kiran_scene_known(d, err)?);
+    if (text == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no text"); }
+    var copy: Str = _kiran_scene_copy(s, text);
+    if (copy == 0) { return _kiran_fail_memory(err); }
+    d.text = copy;
+    return Ok(d);
+}
+
+# Puts it there, seen from whom it hangs on, in metres. A body begins at the f64s, and what is drawn of it at the f32s
+# next to them (C5). Returns 1, or 0 for no entity.
+fn kiran_scene_place(d: *KiranEntityDef, x: f64, y: f64, z: f64): i64 {
+    if (d == 0) { return 0; }
+    d.position[0] = x;
+    d.position[1] = y;
+    d.position[2] = z;
+    for (var i = 0; i < 3; i += 1) { d.position32[i] = f32_from(d.position[i]); }
+    d.placed = 1;
+    return 1;
+}
+
+# Turns it by so many degrees around the axis (x, y, z), as `turn` in a file does. Returns as above.
+fn kiran_scene_turn(d: *KiranEntityDef, x: f64, y: f64, z: f64, degrees: f64): i64 {
+    if (d == 0) { return 0; }
+    d.turn[0] = x;
+    d.turn[1] = y;
+    d.turn[2] = z;
+    d.turn[3] = degrees;
+    d.turned = 1;
+    return 1;
+}
+
+# Makes it so large along each axis, as `size` in a file does. Returns as above.
+fn kiran_scene_size(d: *KiranEntityDef, x: f32, y: f32, z: f32): i64 {
+    if (d == 0) { return 0; }
+    d.size[0] = x;
+    d.size[1] = y;
+    d.size[2] = z;
+    d.sized = 1;
+    return 1;
+}
+
+# Says something more of an entity or a prefab, in the words of a TOML file: all that can stand there but its id, its
+# name, its note and its children, a line for each.
+#
+#     kiran_scene_say(d, str_from("material = { color = [1, 0, 0, 1] }\nlight = { intensity = 2 }"), &err)?;
+#
+# What was there of a word before is replaced, and tags are added. `Ok` with the entity. `Err` with what is wrong, and
+# in which line, also for a word that kiran doesn't know; then nothing of it counts.
+fn kiran_scene_say(d: *KiranEntityDef, words: Str, err: *KiranError): Result {
+    var s: *KiranSceneDef = _kiran_scene_def(_kiran_scene_known(d, err)?);
+    if (words == 0) { return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "there is no text"); }
+    if (str_len(words) > KIRAN_SCENE_BYTES_MOST) { return _kiran_fail(err, KIRAN_ERR_SCENE,
+          "the text is larger than 10 MB"); }
+    var entity = 1;
+    for (var i = 0; i < vec_len(s.prefabs); i += 1) { if (vec_get(s.prefabs, i) == d) { entity = 0; } }
+    var c: KiranTable;
+    memset(&c, 0, sizeof(KiranTable));
+    c.al = s.al;
+    c.text = str_data(words);
+    c.len = str_len(words);
+    c.section = "";
+    c.list = "";
+    c.err = err;
+    c.trail = vec_new_a(s.al);
+    c.seen = vec_new_a(s.al);
+    c.parts = vec_new_a(s.al);
+    # It is read into one of its own first.
+    var new: *KiranEntityDef = _kiran_entity_def(_kiran_zeros(s.al, sizeof(KiranEntityDef)));
+    if (new != 0) { new.tags = vec_new_a(s.al); }
+    if (c.trail == 0 || c.seen == 0 || c.parts == 0 || new == 0) { return _kiran_fail_memory(err); }
+    if (new.tags == 0) { return _kiran_fail_memory(err); }
+    if (_kiran_table_open(&c, c.text, c.len) < 0) { return Err(c.code); }
+    var more = "";
+    if (entity == 1) { more = "prefab sound physics"; }
+    if (_kiran_scene_read_thing(&c, new, entity, more) < 0) { return Err(c.code); }
+    var keys: *KiranKeys = _kiran_entity_keys(new);
+    if (c.unknown > 0) {
+        var word: Str = vec_get(keys.unknown, 0);
+        return _kiran_fail_about(err, KIRAN_ERR_SCENE, "there is no such word: ", str_data(word), str_len(word));
+    }
+    # Room for the tags, before anything is taken over.
+    var many = vec_len(d.tags);
+    for (var i = 0; i < vec_len(new.tags); i += 1) {
+        if (vec_push_a(s.al, d.tags, vec_get(new.tags, i)) < 0) {
+            vec_truncate(d.tags, many);
+            return _kiran_fail_memory(err);
+        }
+    }
+    if (keys.own != 0) {
+        var now: *KiranKeys = _kiran_entity_keys(d);
+        var all: Str = keys.own;
+        if (now.own != 0) { all = str_cat_a(s.al, now.own, keys.own); }
+        if (all == 0) {
+            vec_truncate(d.tags, many);
+            return _kiran_fail_memory(err);
+        }
+        now.own = all;
+    }
+    if (new.placed == 1) {
+        for (var i = 0; i < 3; i += 1) {
+            d.position[i] = new.position[i];
+            d.position32[i] = new.position32[i];
+        }
+        d.placed = 1;
+    }
+    if (new.turned == 1) { kiran_scene_turn(d, new.turn[0], new.turn[1], new.turn[2], new.turn[3]); }
+    if (new.sized == 1) { kiran_scene_size(d, new.size[0], new.size[1], new.size[2]); }
+    if (new.lit == 1) {
+        d.light_intensity = new.light_intensity;
+        d.lit = 1;
+    }
+    if (new.prefab != 0) { d.prefab = new.prefab; }
+    if (new.material != 0) { d.material = new.material; }
+    if (new.sound != 0) { d.sound = new.sound; }
+    if (new.physics != 0) { d.physics = new.physics; }
+    for (var k = 0; k < _KIRAN_SCENE_WORDS; k += 1) { if (new.words[k] != 0) { d.words[k] = new.words[k]; } }
+    return Ok(d);
+}

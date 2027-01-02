@@ -421,7 +421,7 @@ struct KiranPhysicsDef {
 # once from the decimal: as f64s for a body, and as f32s for what is drawn (C5). `turned` is 1 when it gives a `turn`:
 # an axis and degrees, for kiran_turn_set. `sized` is 1 when it gives a `size`, how large along each axis. `lit` is 1
 # when it has a light. `up` is its parent, or 0. `first` is its first child and `next` its next sibling, in the order
-# of the file. `keys` has the words that kiran doesn't know (keys.cyr).
+# of the file. `keys` has the words that kiran doesn't know (keys.cyr), and `of` is its scene.
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
     material: *KiranMaterial; sound: *KiranSoundDef; physics: *KiranPhysicsDef; words: i64[_KIRAN_SCENE_WORDS]; lent;
@@ -431,7 +431,7 @@ struct KiranEntityDef {
     light_intensity: f32; lit;
     up: *KiranEntityDef; first: *KiranEntityDef; next: *KiranEntityDef;
     last; parent: Str; at; at_len; mark;                   # while it is loaded or written
-    keys: KiranKeys;
+    keys: KiranKeys; of: *KiranSceneDef;
 }
 
 # A scene. `description` may be empty. `prefabs` and `entities` are vecs of KiranEntityDef in the order of the file,
@@ -475,6 +475,66 @@ fn kiran_scene_load_file(path: cstring, err: *KiranError): Result
 # does a prefab that is called "", and they keep it. Of prefabs with one name only the first is written, which is the
 # one that counts.
 fn kiran_scene_write(s: *KiranSceneDef, format, a, err: *KiranError): Result
+```
+
+## scene_make
+
+A scene that a program puts together, in place of a file:
+
+```cyrius
+var s = kiran_scene_new(str_from("Yard"), 0, &err)?;
+var table = kiran_scene_add(s, str_from("table"), str_from("Table"), 0, &err)?;
+kiran_scene_place(table, 0.0, 1.0, 0.0);
+kiran_scene_say(table, str_from("model = { shape = \"box\" }\nphysics = { ... }"), &err)?;
+var cup = kiran_scene_add(s, 0, str_from("Cup"), table, &err)?;          # it stands on the table
+```
+
+What comes of it is the same as if a file had said it: it can be looked at, checked, spawned, written and freed like
+one that was loaded, and one that was loaded can be added to. All texts are copied. Whatever goes wrong changes
+nothing, and the scene is as good as before.
+
+```cyrius
+# Makes a scene with this name and description, or 0 for none, and nothing in it. `Ok` with a *KiranSceneDef, which
+# kiran_scene_free gives back, or `Err` without memory. rust src/scene.rs: SceneDefinition
+fn kiran_scene_new(name: Str, description: Str, err: *KiranError): Result
+
+# Adds an entity with this name behind those that there are: below `up`, as its last child, or for 0 below nobody. By
+# its `id` others call it, and there may be none (0). `Ok` with its *KiranEntityDef. `Err` for an id that is there
+# already or empty, for an `up` of another scene or that is a prefab, and without memory.
+fn kiran_scene_add(s: *KiranSceneDef, id: Str, name: Str, up: *KiranEntityDef, err: *KiranError): Result
+
+# Adds a prefab, which entities take over by its `id` (kiran_scene_use). `Ok` and `Err` as above. In a TOML file the
+# name of a prefab is its id as well.
+fn kiran_scene_add_prefab(s: *KiranSceneDef, id: Str, name: Str, err: *KiranError): Result
+
+# Lets an entity be made of the prefab with this id. Whether there is one is looked at when it is spawned or checked, as
+# with a file, so the prefab can come later. `Err` for a prefab, which is made of none.
+fn kiran_scene_use(d: *KiranEntityDef, prefab: Str, err: *KiranError): Result
+
+# Gives an entity or a prefab one more tag.
+fn kiran_scene_tag(d: *KiranEntityDef, tag: Str, err: *KiranError): Result
+
+# Gives it a note, the text that stands below its entry in a CYML file.
+fn kiran_scene_note(d: *KiranEntityDef, text: Str, err: *KiranError): Result
+
+# Puts it there, seen from whom it hangs on, in metres. A body begins at the f64s, and what is drawn of it at the f32s
+# next to them (C5). Returns 1, or 0 for no entity.
+fn kiran_scene_place(d: *KiranEntityDef, x: f64, y: f64, z: f64): i64
+
+# Turns it by so many degrees around the axis (x, y, z), as `turn` in a file does. Returns as above.
+fn kiran_scene_turn(d: *KiranEntityDef, x: f64, y: f64, z: f64, degrees: f64): i64
+
+# Makes it so large along each axis, as `size` in a file does. Returns as above.
+fn kiran_scene_size(d: *KiranEntityDef, x: f32, y: f32, z: f32): i64
+
+# Says something more of an entity or a prefab, in the words of a TOML file: all that can stand there but its id, its
+# name, its note and its children, a line for each.
+#
+#     kiran_scene_say(d, str_from("material = { color = [1, 0, 0, 1] }\nlight = { intensity = 2 }"), &err)?;
+#
+# What was there of a word before is replaced, and tags are added. `Ok` with the entity. `Err` with what is wrong, and
+# in which line, also for a word that kiran doesn't know; then nothing of it counts.
+fn kiran_scene_say(d: *KiranEntityDef, words: Str, err: *KiranError): Result
 ```
 
 ## store

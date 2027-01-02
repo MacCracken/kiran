@@ -68,7 +68,7 @@ struct KiranPhysicsDef {
 # once from the decimal: as f64s for a body, and as f32s for what is drawn (C5). `turned` is 1 when it gives a `turn`:
 # an axis and degrees, for kiran_turn_set. `sized` is 1 when it gives a `size`, how large along each axis. `lit` is 1
 # when it has a light. `up` is its parent, or 0. `first` is its first child and `next` its next sibling, in the order
-# of the file. `keys` has the words that kiran doesn't know (keys.cyr).
+# of the file. `keys` has the words that kiran doesn't know (keys.cyr), and `of` is its scene.
 # rust src/scene.rs: EntityDef, PrefabDef
 struct KiranEntityDef {
     id: Str; name: Str; prefab: Str; text: Str; tags;
@@ -79,7 +79,7 @@ struct KiranEntityDef {
     light_intensity: f32; lit;
     up: *KiranEntityDef; first: *KiranEntityDef; next: *KiranEntityDef;
     last; parent: Str; at; at_len; mark;                   # while it is loaded or written
-    keys: KiranKeys;
+    keys: KiranKeys; of: *KiranSceneDef;
 }
 
 # A scene. `description` may be empty. `prefabs` and `entities` are vecs of KiranEntityDef in the order of the file,
@@ -151,6 +151,7 @@ fn _kiran_scene_new(al): *KiranSceneDef {
 fn _kiran_scene_add(s: *KiranSceneDef, list): *KiranEntityDef {
     var d: *KiranEntityDef = _kiran_entity_def(_kiran_zeros(s.al, sizeof(KiranEntityDef)));
     if (d == 0) { return d; }
+    d.of = s;
     d.tags = vec_new_a(s.al);
     if (d.tags == 0 || vec_push_a(s.al, list, d) < 0) { return _kiran_entity_def(0); }
     return d;

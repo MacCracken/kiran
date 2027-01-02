@@ -55,6 +55,7 @@ In the order of `cyrius.cyml`:
 | `table.cyr` | values out of a CYML or TOML file, with the line of a mistake, and back |
 | `keys.cyr` | the words in a scene that nobody knows, and those of somebody's own |
 | `scene.cyr` | a scene file as records, loaded and written in both formats |
+| `scene_make.cyr` | the same records, put together by a program |
 | `store.cyr` | values of one type for each entity |
 | `world.cyr` | the world: entities, components, resources, queries |
 | `clock.cyr` | how long a game has been running, and how many steps are due |
@@ -87,6 +88,8 @@ In the order of `cyrius.cyml`:
 | `sight.cyr` | where a place is on the picture, and who is under a pixel ([ADR 036](../adr/036-what-is-under-a-pixel.md)) |
 | `follow.cyr` | a camera that goes along behind somebody, as a level says it ([ADR 033](../adr/033-a-camera-that-goes-along.md)) |
 | `player.cyr` | whom keys and mouse move, as a level says it ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)) |
+| `values.cyr` | numbers and texts of a game by their names, which texts over the picture say |
+| `menus.cyr` | what texts and menus are in a level, which menu is open, and what a button does |
 | `render.cyr` | what is to be drawn, what a renderer is, and one that only remembers |
 | `animation.cyr` | which animation somebody plays, and how one goes over into the next |
 | `gizmos.cyr` | shapes that show what a game knows |
