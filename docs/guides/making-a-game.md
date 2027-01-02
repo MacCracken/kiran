@@ -35,7 +35,7 @@ modules = ["dist/impetus.cyr"]
 
 [deps.kiran]
 git = "https://github.com/MacCracken/kiran.git"
-tag = "2.0.3"
+tag = "2.1.0"
 modules = ["dist/kiran.cyr", "dist/kiran-physics.cyr"]
 ```
 
@@ -201,7 +201,7 @@ While a query goes through the world nobody should come or go. `KiranCommands` w
 | files that change while the game runs | `KiranSceneReloader`, `KiranAssets` | [reload, assets](../reference/kiran.md#reload) |
 | how long frames take | `KiranProfiler` | [profiler](../reference/kiran.md#profiler) |
 
-kiran has no window of its own yet; that comes with 2.1.0 ([roadmap](../development/roadmap.md#210--a-game-that-runs)). [`game_loop.cyr`](../examples/game_loop.cyr) is the smallest game with a loop, and [graphics](graphics.md) says how a program draws.
+`kiran-play` plays a level in a window ([graphics](graphics.md)), and [Ebbpost](../examples/ebbpost/README.md) is a small game with rules, sound and a window of its own. [`game_loop.cyr`](../examples/game_loop.cyr) is the smallest game with a loop, and [graphics](graphics.md) says how a program draws.
 
 ## How large a game can be
 

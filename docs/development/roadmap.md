@@ -10,11 +10,10 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 
 | Version | What it is about | Waits for |
 |---|---|---|
-| [2.1.0](#210--a-game-that-runs) | a game that runs: the loop, a window, input, a camera that follows, a loudspeaker | a few decisions |
-| [2.2.0](#220--menus-and-text) | menus and text in a running game | 2.1.0 |
+| [2.2.0](#220--menus-and-text) | menus and text in a running game | a few decisions |
 | [2.3.0](#230--saving-a-running-game) | saving a running game, and recorded runs | nothing |
 | [2.4.0](#240--figures-cloth-and-textures) | figures, cloth and textures, by the sibling libraries | a few decisions |
-| [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs, terrain | 2.1.0 in part, impetus and soorat for terrain |
+| [2.5.0](#250--for-whoever-makes-games) | for whoever makes games: salai, joshua, scripts, prefabs, terrain | impetus and soorat for terrain |
 | [2.6.0](#260--several-machines-and-cores) | several machines and cores | 2.3.0 in part |
 | [2.7.0](#270--better-sound) | better sound and voices | svara and shravan in part |
 | [2.8.0](#280--more-to-see) | more to see: glow and reflections, sky, clouds, weather, decals, films, Windows | soorat in part, tarang |
@@ -24,18 +23,6 @@ The maintainer has confirmed this order on 2026-12-31. The loop, menus, saving a
 Patch releases repair and make faster, and a game needs no change for them. What changes how a game behaves comes with a minor one and
 says so under "Breaking" in the changelog. The nine models that 1.1.0 documents as simplified
 ([port plan, §3.5](kiran-port-plan.md#35-simplified-models-ported-as-they-are-better-ones-for-later)) are spread over 2.6.0 to 2.9.0.
-
-## 2.1.0 — A game that runs
-
-*Done when* a small game opens a window, is played with keys and mouse and is heard, and the same game runs without a window and gives the
-same bits.
-
-Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, levels that keep their
-prefabs when they are saved, a camera that follows, a loudspeaker by vani, files that other threads read,
-what is under a pixel, the word `player`, `kiran-play` in a window by cylander, and the small
-game Ebbpost are built and not released yet. What is left:
-
-- [ ] **The first real window and the first real loudspeaker.** Both were tried without a desktop and with a made-up card only.
 
 ## 2.2.0 — Menus and text
 
@@ -153,6 +140,9 @@ Each of the first three changes what a level sounds like, so each is a conflict 
       too loud (L42), which the maintainer decides.
 - [ ] **Ogg with Vorbis** — most `.ogg` files of games have it, and only Opus is read. shravan has the issue (L37), and the decoder is a
       large piece of work.
+- [ ] **Sound beside other programs** (the maintainer, 2027-01-01) — through PipeWire, beside the way straight to the card. ALSA gives an
+      output to one program at a time, so a game is silent while a browser plays on it. vani 1.3.7 has PipeWire, and stands on a newer
+      cyrius than kiran.
 - [ ] **Blows that don't hold a block up** — a large metal that is hit takes 20 to 80 ms to make, all in the block in which it is hit.
 
 ## 2.8.0 — More to see
@@ -211,6 +201,7 @@ These get a version once joshua, salai or somebody else needs them.
 
 - [ ] **Levels in which everything moves** — places in the world are quick for whoever stands still; 1,000 that all move take as long as in
       2.0.2, 0.6 ms on a quiet machine. Cameras that follow, fly or orbit take 2.5 to 5 µs each.
+- [ ] **AGNOS** — kiran compiles for it, which the gates look at. It hasn't run there, and has neither a window nor sound there.
 - [ ] VR and XR
 - [ ] Particles that the graphics card works out
 - [ ] A framework for levels that are made by rules

@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one place, events for several systems, and two programs that play a level, one of them in a window, a camera and a player from a level, and a loudspeaker.
+## [2.1.0] - 2027-01-01
+
+A game that runs: a loop, bodies and entities in one place, events for several systems, a camera and a player from a level, a loudspeaker, and two programs that play a level, one of them in a window. [Ebbpost](docs/examples/ebbpost/README.md) is a small game made of it.
 
 ### Breaking
 - **program** — `kiran run LEVEL` plays a level, and no longer lists who is in it. Migration: whoever reads that list calls `kiran show LEVEL`, which says the same words
