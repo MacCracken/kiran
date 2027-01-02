@@ -1,5 +1,6 @@
 # card.tcyr — the sound card of this machine, if there is one that is free, and what is said of one that isn't there.
-# Nothing is heard of it: what it plays is silence. How a card is fed is in line.tcyr and played.tcyr.
+# Nothing is heard of it: what it plays is silence. Which output is taken is asked of machines that are made up. How a
+# card is fed is in line.tcyr and played.tcyr.
 
 var err = 0;                                               # a KiranError
 
@@ -13,8 +14,68 @@ fn new_world(rate): i64 {
 }
 # What a world without a card may say, which depends on the machine.
 fn is_known(why: cstring): i64 {
+    # qemu opens a card, and refuses whatever it is asked after that.
+    #ifdef CYRIUS_ARCH_AARCH64
+    if (streq(why, "the sound card doesn't play so many frames in a second: 48000") == 1) { return 1; }
+    #endif
     return streq(why, "there is no sound card") || streq(why, "another program has the sound card")
-    || streq(why, "this user may not use the sound card") || streq(why, "there is sound on Linux only, so far");
+    || streq(why, "this user may not use the sound card") || streq(why, "the sound card is muted")
+    || streq(why, "there is sound on Linux only, so far");
+}
+
+# What is expected of each kind of output, in every state.
+fn test_hope() {
+    test_group("what is to be expected of an output");
+    var sound = _KIRAN_SOUNDCARD_SOUND;
+    var screen = _KIRAN_SOUNDCARD_SCREEN;
+    assert_eq(_kiran_soundcard_hope(sound, 1, 1), _KIRAN_SOUNDCARD_HEARD, "a jack with something in it");
+    assert_eq(_kiran_soundcard_hope(sound, -1, -1), _KIRAN_SOUNDCARD_HEARD, "a card that says nothing of itself");
+    assert_eq(_kiran_soundcard_hope(sound, 0, 1), _KIRAN_SOUNDCARD_LOOSE, "a jack with nothing in it");
+    assert_eq(_kiran_soundcard_hope(sound, 0, -1), _KIRAN_SOUNDCARD_LOOSE, "and no switch");
+    assert_eq(_kiran_soundcard_hope(sound, 1, 0), _KIRAN_SOUNDCARD_MUTED, "one that is muted");
+    assert_eq(_kiran_soundcard_hope(sound, 0, 0), _KIRAN_SOUNDCARD_MUTED, "and has nothing in it");
+    assert_eq(_kiran_soundcard_hope(screen, 1, -1), _KIRAN_SOUNDCARD_SEEN, "a screen that takes sound");
+    assert_eq(_kiran_soundcard_hope(screen, 0, -1), _KIRAN_SOUNDCARD_DARK, "one that doesn't");
+    assert_eq(_kiran_soundcard_hope(screen, -1, -1), _KIRAN_SOUNDCARD_DARK, "one that doesn't say");
+    assert_eq(_kiran_soundcard_hope(_KIRAN_SOUNDCARD_NONE, 1, 1), _KIRAN_SOUNDCARD_NO_HOPE, "and none at all");
+}
+
+# A machine that is made up: four plugs for screens, 1:3, 1:7, 1:8 and 1:9, and a card with jacks, 2:0.
+var at_screen = 0;                                         # this plug and all after it have screens with loudspeakers
+var in_jack = 0;
+var is_loud = 0;
+# What is to be expected of its outputs.
+fn made_up(card, device): i64 {
+    if (card == 1 && (device == 3 || device >= 7 && device <= 9)) {
+        return _kiran_soundcard_hope(_KIRAN_SOUNDCARD_SCREEN, if (device >= at_screen) { 1 } else { 0 }, -1);
+    }
+    if (card == 2 && device == 0) { return _kiran_soundcard_hope(_KIRAN_SOUNDCARD_SOUND, in_jack, is_loud); }
+    return _KIRAN_SOUNDCARD_NO_HOPE;
+}
+# Is this the output that is taken, when such a screen is there, and such a jack?
+fn takes(screen, jack, loud, card, device, what: cstring): i64 {
+    at_screen = screen;
+    in_jack = jack;
+    is_loud = loud;
+    var c, d, hope = _kiran_soundcard_best(&made_up);
+    return assert(c == card && d == device, what);
+}
+# A machine without any.
+fn nothing(card, device): i64 { return _KIRAN_SOUNDCARD_NO_HOPE; }
+
+# Which one is taken.
+fn test_best() {
+    test_group("the output that can be heard");
+    takes(7, 1, 0, 1, 7, "the first of three screens, when the jack is muted");
+    takes(7, 1, 1, 2, 0, "the jack, when something is in it");
+    takes(7, -1, 1, 2, 0, "or when the card doesn't say");
+    takes(7, 0, 1, 1, 7, "the screen, when nothing is in the jack");
+    takes(99, 0, 1, 2, 0, "the jack all the same, without a screen");
+    takes(99, 1, 0, 2, 0, "and a muted one before a plug without a screen, so that it is said");
+    var c, d, hope = _kiran_soundcard_best(&made_up);
+    assert_eq(hope, _KIRAN_SOUNDCARD_MUTED, "as muted");
+    c, d, hope = _kiran_soundcard_best(&nothing);
+    assert(c == -1 && d == -1 && hope == _KIRAN_SOUNDCARD_NO_HOPE, "and none where there is none");
 }
 
 # One that isn't there.
@@ -58,6 +119,8 @@ fn test_this() {
 fn main() {
     alloc_init();
     err = alloc(sizeof(KiranError));
+    test_hope();
+    test_best();
     test_none();
     test_this();
     return assert_summary();

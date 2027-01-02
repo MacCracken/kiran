@@ -412,6 +412,9 @@ fn kiran_loudspeaker_gaps(w: *KiranWorld): (i64, i64) {
 #     if (kiran_loudspeaker_start(world, &err)? == 0) { println(kiran_loudspeaker_why(world)); }     # it goes on in
 #     silence
 #
+# It takes the output that can be heard: a jack with something in it before a screen with loudspeakers, and none that is
+# muted. It never lifts a mute, which is the player's.
+#
 # A card belongs to one program at a time. PipeWire and PulseAudio let go of it some seconds after the last sound, and
 # while another program is heard it is taken. Sound beside others, through PipeWire, comes later (row 80 of state.md).
 
@@ -427,6 +430,47 @@ const _KIRAN_SOUNDCARDS = 32;
 
 # What there is of a card: nothing, a plug for a screen, or anything else.
 enum _KiranSoundCardKind { _KIRAN_SOUNDCARD_NONE = 0; _KIRAN_SOUNDCARD_SCREEN = 1; _KIRAN_SOUNDCARD_SOUND = 2; }
+
+# What is to be expected of an output, the best last: a plug for a screen that takes no sound, or doesn't say so; one
+# that is muted; a jack with nothing in it, as far as the card can tell; a screen that takes sound; and one that can be
+# heard.
+enum _KiranSoundCardHope {
+    _KIRAN_SOUNDCARD_NO_HOPE = 0;
+    _KIRAN_SOUNDCARD_DARK = 1;
+    _KIRAN_SOUNDCARD_MUTED = 2;
+    _KIRAN_SOUNDCARD_LOOSE = 3;
+    _KIRAN_SOUNDCARD_SEEN = 4;
+    _KIRAN_SOUNDCARD_HEARD = 5;
+}
+
+# What is to be expected of an output of a kind. `plugged` and `loud` are 1, 0, or -1 when the card doesn't say.
+fn _kiran_soundcard_hope(kind, plugged, loud): i64 {
+    if (kind == _KIRAN_SOUNDCARD_NONE) { return _KIRAN_SOUNDCARD_NO_HOPE; }
+    if (kind == _KIRAN_SOUNDCARD_SCREEN) {
+        return if (plugged == 1) { _KIRAN_SOUNDCARD_SEEN } else { _KIRAN_SOUNDCARD_DARK };
+    }
+    if (loud == 0) { return _KIRAN_SOUNDCARD_MUTED; }
+    return if (plugged == 0) { _KIRAN_SOUNDCARD_LOOSE } else { _KIRAN_SOUNDCARD_HEARD };
+}
+
+# The first of the best outputs, by what `ask(card, device)` expects of each: (card, device, what is expected of it), or
+# (-1, -1, 0) without any. One that is taken is no reason to take the next: that may be a screen without loudspeakers.
+fn _kiran_soundcard_best(ask): (i64, i64, i64) {
+    var card = -1;
+    var device = -1;
+    var best = _KIRAN_SOUNDCARD_NO_HOPE;
+    for (var c = 0; c < _KIRAN_SOUNDCARDS; c += 1) {
+        for (var d = 0; d < _KIRAN_SOUNDCARDS; d += 1) {
+            var hope = fncall2(ask, c, d);
+            if (hope > best) {
+                card = c;
+                device = d;
+                best = hope;
+            }
+        }
+    }
+    return (card, device, best);
+}
 
 #ifdef CYRIUS_TARGET_LINUX
 # What the kernel answers for a file that the program may not open, and for one that isn't there.
@@ -463,22 +507,83 @@ fn _kiran_soundcard_kind(card, device): i64 {
     return _KIRAN_SOUNDCARD_SOUND;
 }
 
-# The first card that isn't a plug for a screen, or the first of those when there is no other: (card, device), or
-# (-1, -1) without any. One that is taken is no reason to take the next: that may be a screen without loudspeakers.
-fn _kiran_soundcard_find(): (i64, i64) {
-    var card = -1;
-    var device = -1;
-    for (var c = 0; c < _KIRAN_SOUNDCARDS; c += 1) {
-        for (var d = 0; d < _KIRAN_SOUNDCARDS; d += 1) {
-            var kind = _kiran_soundcard_kind(c, d);
-            if (kind == _KIRAN_SOUNDCARD_SOUND) { return (c, d); }
-            if (kind == _KIRAN_SOUNDCARD_SCREEN && card < 0) {
-                card = c;
-                device = d;
-            }
-        }
+# One of a card's settings, by its name, at `said` (1,224 bytes), where its value is from byte 72 on: 1, or 0 when the
+# card has none of that name. UPSTREAM(L76) — vani reads volumes and mutes, but no jacks and not what a screen says.
+fn _kiran_soundcard_said(control, from, device, name: cstring, said): i64 {
+    memset(said, 0, CTL_ELEM_VALUE_SIZE);
+    _ctl_elem_id_init(said, from, name);
+    store32(said + CTL_ELEM_ID_DEVICE, device);
+    return if (_audio_ioctl(control, SNDRV_CTL_IOCTL_ELEM_READ, said) < 0) { 0 } else { 1 };
+}
+
+# A switch or a jack of a card by its name: 1, 0, or -1 when the card has none of that name.
+fn _kiran_soundcard_switch(control, from, name: cstring): i64 {
+    var said[1224];
+    if (_kiran_soundcard_said(control, from, 0, name, &said) == 0) { return -1; }
+    return if (load64(&said + CTL_ELEM_VALUE_INT_BASE) != 0) { 1 } else { 0 };
+}
+
+# The jacks that are heard, as the kernel names them. Loudspeakers that are built in have one as well, a "phantom" in
+# which there always is something.
+const _KIRAN_SOUNDCARD_JACKS = 9;
+fn _kiran_soundcard_jack(i): cstring {
+    switch (i) {
+        case 0: { return "Headphone Jack"; }
+        case 1: { return "Front Headphone Jack"; }
+        case 2: { return "Headset Jack"; }
+        case 3: { return "Line Out Jack"; }
+        case 4: { return "Line Out Front Jack"; }
+        case 5: { return "Speaker Jack"; }
+        case 6: { return "Speaker Phantom Jack"; }
+        case 7: { return "Line Out Phantom Jack"; }
+        default: { return "Headphone Phantom Jack"; }
     }
-    return (card, device);
+}
+
+# Is there something in one of them? 1, 0, or -1 when the card has no such jack.
+fn _kiran_soundcard_plugged(control): i64 {
+    var plugged = -1;
+    for (var i = 0; i < _KIRAN_SOUNDCARD_JACKS; i += 1) {
+        var is = _kiran_soundcard_switch(control, SNDRV_CTL_ELEM_IFACE_CARD, _kiran_soundcard_jack(i));
+        if (is > plugged) { plugged = is; }
+    }
+    return plugged;
+}
+
+# Isn't the card muted? 1, 0, or -1 when it has no switch for that.
+fn _kiran_soundcard_loud(control): i64 {
+    var loud = _kiran_soundcard_switch(control, SNDRV_CTL_ELEM_IFACE_MIXER, "Master Playback Switch");
+    if (loud < 0) { loud = _kiran_soundcard_switch(control, SNDRV_CTL_ELEM_IFACE_MIXER, "PCM Playback Switch"); }
+    if (loud < 0) { loud = _kiran_soundcard_switch(control, SNDRV_CTL_ELEM_IFACE_MIXER, "Headset Playback Switch"); }
+    return loud;
+}
+
+# Does the screen at this plug take sound? It says so in its ELD, whose byte 5 has the number of ways in which it does
+# in the upper four bits, and which is all 0 without a screen. 1, 0, or -1 when the card has no ELD.
+fn _kiran_soundcard_screen_hears(control, device): i64 {
+    var said[1224];
+    if (_kiran_soundcard_said(control, SNDRV_CTL_ELEM_IFACE_PCM, device, "ELD", &said) == 0) { return -1; }
+    return if (load8(&said + CTL_ELEM_VALUE_INT_BASE + 5) >> 4 != 0) { 1 } else { 0 };
+}
+
+# What is to be expected of an output of this machine.
+fn _kiran_soundcard_ask(card, device): i64 {
+    var kind = _kiran_soundcard_kind(card, device);
+    if (kind == _KIRAN_SOUNDCARD_NONE) { return _KIRAN_SOUNDCARD_NO_HOPE; }
+    var path[32];
+    store8(_kiran_soundcard_put(&path, "/dev/snd/controlC", card), 0);
+    var control = sys_open(&path, O_RDONLY | O_NONBLOCK | O_CLOEXEC, 0);
+    if (control < 0) { return _kiran_soundcard_hope(kind, -1, -1); }
+    var plugged = -1;
+    var loud = -1;
+    if (kind == _KIRAN_SOUNDCARD_SCREEN) {
+        plugged = _kiran_soundcard_screen_hears(control, device);
+    } else {
+        plugged = _kiran_soundcard_plugged(control);
+        loud = _kiran_soundcard_loud(control);
+    }
+    sys_close(control);
+    return _kiran_soundcard_hope(kind, plugged, loud);
 }
 
 # Says why a card can't be had. UPSTREAM(L73) — vani only tells one that is taken from all other reasons.
@@ -511,10 +616,18 @@ fn _kiran_soundcard_refused(card, device, code, err: *KiranError): i64 {
 fn _kiran_soundcard_open(c: *KiranSoundCard, rate, err: *KiranError): i64 {
     var card = c.card;
     var device = c.device;
-    if (card < 0) { card, device = _kiran_soundcard_find(); }
     if (card < 0) {
-        var u, none = _kiran_fail(err, KIRAN_ERR_OTHER, "there is no sound card");
-        return none;
+        var hope = 0;
+        var u, none = Ok(0);
+        card, device, hope = _kiran_soundcard_best(&_kiran_soundcard_ask);
+        if (card < 0) {
+            u, none = _kiran_fail(err, KIRAN_ERR_OTHER, "there is no sound card");
+            return none;
+        }
+        if (hope == _KIRAN_SOUNDCARD_MUTED) {
+            u, none = _kiran_fail(err, KIRAN_ERR_OTHER, "the sound card is muted");
+            return none;
+        }
     }
     var t, d = vani_open_playback(card, device);
     if (t == Err) { return _kiran_soundcard_refused(card, device, vani_err_code(d), err); }
@@ -582,9 +695,10 @@ fn kiran_loudspeaker_start_on(w: *KiranWorld, card, device, err: *KiranError): R
     return kiran_loudspeaker_begin(w, &how, err);
 }
 
-# Lets a world be heard: through the first card that isn't a plug for a screen, or through such a one when there is no
-# other. After kiran_game_start and kiran_audio_start. `Ok` with 1, or with 0 when nothing is heard:
-# kiran_loudspeaker_why says why, the game goes on in silence, and a card that comes later or is let go is taken then.
+# Lets a world be heard: through the first output with something in its jack that isn't muted, else through a screen
+# that takes sound, else through any other that isn't muted. After kiran_game_start and kiran_audio_start. `Ok` with 1,
+# or with 0 when nothing is heard: kiran_loudspeaker_why says why, the game goes on in silence, and a card that comes
+# later or is let go is taken then.
 fn kiran_loudspeaker_start(w: *KiranWorld, err: *KiranError): Result {
     return kiran_loudspeaker_start_on(w, -1, -1, err);
 }

@@ -78,6 +78,9 @@ if (kiran_loudspeaker_start(world, &err)? == 0) { println(kiran_loudspeaker_why(
 silence
 ```
 
+It takes the output that can be heard: a jack with something in it before a screen with loudspeakers, and none that is
+muted. It never lifts a mute, which is the player's.
+
 A card belongs to one program at a time. PipeWire and PulseAudio let go of it some seconds after the last sound, and
 while another program is heard it is taken. Sound beside others, through PipeWire, comes later (row 80 of state.md).
 
@@ -89,8 +92,9 @@ struct KiranSoundCard { card; device; open; }
 # kiran_loudspeaker_begin does.
 fn kiran_loudspeaker_start_on(w: *KiranWorld, card, device, err: *KiranError): Result
 
-# Lets a world be heard: through the first card that isn't a plug for a screen, or through such a one when there is no
-# other. After kiran_game_start and kiran_audio_start. `Ok` with 1, or with 0 when nothing is heard:
-# kiran_loudspeaker_why says why, the game goes on in silence, and a card that comes later or is let go is taken then.
+# Lets a world be heard: through the first output with something in its jack that isn't muted, else through a screen
+# that takes sound, else through any other that isn't muted. After kiran_game_start and kiran_audio_start. `Ok` with 1,
+# or with 0 when nothing is heard: kiran_loudspeaker_why says why, the game goes on in silence, and a card that comes
+# later or is let go is taken then.
 fn kiran_loudspeaker_start(w: *KiranWorld, err: *KiranError): Result
 ```
