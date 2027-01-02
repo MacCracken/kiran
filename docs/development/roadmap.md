@@ -32,17 +32,11 @@ same bits.
 
 Events for several systems, one place for a body, the loop, `kiran run`, which plays a level without a window, levels that keep their
 prefabs when they are saved, a camera that follows, a loudspeaker by vani, files that other threads read,
-what is under a pixel, and the word `player` are built and not released yet. What is left:
+what is under a pixel, the word `player`, and `kiran-play` in a window by cylander are built and not released yet. What is left:
 
-- [ ] **`kiran-play`**, a second program, plays a level in a window, with sound, keys and mouse (the maintainer, 2027-01-01). `kiran run` lets
-      only bodies move, and says what it passes over; the other one is to have the rest, as far as it fits into a program.
-- [ ] **A window and its input** — nothing feeds `KiranInput` from a real window.
-  - Whoever has a window of their own, as salai does, **hands its input to the game**. `KiranInput` takes events from anybody, and keys by
-    their HID usages, which cylander, setu and bhumi send.
-  - cylander 0.5.0 makes the window that soorat draws on (the maintainer, 2027-01-01), on Wayland and x86_64.
-  - Whoever turns to another window pauses the game, and it is silent until they are back (the maintainer, 2027-01-01). Escape gives the
-    mouse back.
-  - Gamepads come later. `KiranInput` knows them, no library here reads one, and bhumi is asked for it.
+- [ ] **A small game of its own**, with a name, a look and levels of its own: it opens a window, is played with keys and mouse and is heard,
+      and without a window it gives the same bits.
+- [ ] **The first real window and the first real loudspeaker.** Both were tried without a desktop and with a made-up card only.
 
 ## 2.2.0 — Menus and text
 
@@ -104,6 +98,7 @@ a build step.
 *Done when* salai and a coding agent can build a level, check it by running it, and change it while it runs, without reading any text that is
 meant for people.
 
+- [ ] **Gamepads** — `KiranInput` knows them, no library here reads one, and bhumi is asked for it.
 - [ ] **Stairs, and looking up and down** — whoever has the word `player` is stopped by each step that is higher than the round foot of their
       capsule, and the camera keeps its height ([ADR 037](../adr/037-whom-keys-and-mouse-move.md)).
 - [ ] **Problems as JSON** — `kiran check --json` with the way to the entity, the field and the message.

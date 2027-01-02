@@ -1,0 +1,207 @@
+# hands.tcyr — what happens in a window, for the game that is played in it: keys, a mouse that is held and one that
+# isn't, Escape, another window, and what the window is told. The window is a record of cylander's without a desktop.
+
+var err = 0;                                               # a KiranError
+var world = 0;                                             # a KiranWorld
+var win = 0;                                               # a window of cylander's
+var hands = 0;                                             # a KiranWindow
+var who = 0;                                               # somebody with the word `player`
+
+# What is known of the window.
+fn s(): *KiranWindow { return _kiran_as<KiranWindow>(hands); }
+# What the steps have of the player.
+fn input(): *KiranInput { return kiran_resource<KiranInput>(world); }
+# A new game and a new window.
+fn begin(holds): i64 {
+    if (world != 0) { kiran_world_free(world); }
+    var t, v = kiran_world_new(err);
+    world = v;
+    t, v = kiran_game_start(world, err);
+    t, who = kiran_spawn(world, err);
+    var there: KiranTransform;
+    kiran_transform_init(&there);
+    t, v = kiran_set(world, who, &there, err);
+    var p: KiranPlayer;
+    kiran_player_init(&p);
+    t, v = kiran_set(world, who, &p, err);
+    win = cyl__new(0, 640, 480, 0);
+    return kiran_window_init(s(), holds);
+}
+# Something happens.
+fn event(kind, code, value, usage): i64 { return cyl__push(win, kind, code, value, usage, 0); }
+# The same at a place.
+fn event_at(kind, code, value, x, y): i64 {
+    store64(win + _CW_X, x);
+    store64(win + _CW_Y, y);
+    return cyl__push(win, kind, code, value, 0, 0);
+}
+# Takes over all that has happened. The record has no desktop, so that counts as its end each time.
+fn pump(): i64 {
+    s().closed = 0;
+    var t, v = kiran_window_pump(s(), world, win, err);
+    return t == Ok;
+}
+# So many steps.
+fn steps(n): i64 {
+    var t, v = kiran_game_play(world, n, err);
+    return v;
+}
+# Which way the figure looks, in whole degrees.
+fn looks(): i64 { return f64_to(f64_floor(_kiran_player_looks(kiran_get<KiranTransform>(world, who)) + 0.5)); }
+
+# Keys and buttons.
+fn test_keys() {
+    test_group("keys and buttons");
+    begin(0);
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    event(CYL_EV_KEY, 17, 1, KIRAN_KEY_W);
+    event(CYL_EV_KEY, 17, 2, KIRAN_KEY_W);
+    event_at(CYL_EV_BUTTON, 2, 1, 30, 40);
+    event_at(CYL_EV_MOTION, 0, 0, 33, 44);
+    assert(pump() == 1 && steps(1) == 1, "a window is asked");
+    event(CYL_EV_KEY, 30, 1, KIRAN_KEY_A);
+    pump();
+    assert(kiran_is_key_pressed(input(), KIRAN_KEY_W) == 1
+      && kiran_is_key_just_pressed(input(), KIRAN_KEY_W) == 0, "a key that is held is pressed once");
+    assert(kiran_is_key_just_pressed(input(), KIRAN_KEY_A) == 1, "another one is new");
+    assert(kiran_is_mouse_button_pressed(input(), KIRAN_MOUSE_RIGHT) == 1, "a button is down");
+    var x, y = kiran_mouse_position(input());
+    assert(x == 33.0 && y == 44.0 && kiran_is_cursor_locked(input()) == 0, "the pointer is where it is in the window");
+    event(CYL_EV_KEY, 17, 0, KIRAN_KEY_W);
+    event(CYL_EV_KEY, 999, 1, 0);
+    event_at(CYL_EV_BUTTON, 2, 0, 30, 40);
+    event(CYL_EV_WHEEL, 0, 240, 0);
+    event(CYL_EV_WHEEL_H, 0, 60, 0);
+    assert(pump() == 1 && kiran_is_key_pressed(input(), KIRAN_KEY_W) == 0
+      && kiran_is_mouse_button_pressed(input(), KIRAN_MOUSE_RIGHT) == 0, "and both are let go");
+    var dx, dy = kiran_scroll_delta(input());
+    assert(dx == -0.5 && dy == 2.0, "the wheel turns by notches, away from the hand and to the left");
+    event(CYL_EV_KEY, 87, 1, KIRAN_KEY_F11);
+    pump();
+    assert(s().full == 1 && s().told == 2, "F11 fills the screen");
+    event(CYL_EV_KEY, 87, 0, KIRAN_KEY_F11);
+    event(CYL_EV_KEY, 87, 1, KIRAN_KEY_F11);
+    pump();
+    assert(s().full == 0 && s().told == 0, "and back");
+}
+
+# A mouse that looks around. The record's desktop can't hold it, so the events are taken without it.
+fn take(): i64 {
+    var ev[72];
+    while (cyl__pop(win, &ev) == 1) {
+        var t, v = kiran_window_take(s(), world, &ev, err);
+        if (t == Err) { return 0; }
+    }
+    return 1;
+}
+# See take.
+fn test_mouse() {
+    test_group("a mouse that is held");
+    begin(1);
+    event_at(CYL_EV_MOTION, 0, 0, 100, 100);
+    take();
+    assert(s().held == 0, "not before the keyboard is there");
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    take();
+    steps(1);
+    assert(s().held == 1 && kiran_is_cursor_locked(input()) == 1 && looks() == 0, "then it is, and the game knows");
+    event_at(CYL_EV_RELATIVE, 0, 0, 100 * 256, 0);
+    event_at(CYL_EV_RELATIVE, 0, 0, 100 * 256 + 128, 64);
+    take();
+    steps(1);
+    assert(looks() == -20 && s().x == 300.5 && s().y == 100.25, "its way turns the figure");
+    event(CYL_EV_KEY, 1, 1, KIRAN_KEY_ESCAPE);
+    event(CYL_EV_KEY, 1, 0, KIRAN_KEY_ESCAPE);
+    event_at(CYL_EV_MOTION, 0, 0, 5, 5);
+    event_at(CYL_EV_RELATIVE, 0, 0, 999999, 0);
+    take();
+    steps(1);
+    assert(s().held == 0 && kiran_is_cursor_locked(input()) == 0
+      && looks() == -20, "Escape gives it back, and it turns nobody");
+    event_at(CYL_EV_BUTTON, 1, 1, 5, 5);
+    take();
+    assert(s().held == 1
+      && kiran_is_mouse_button_pressed(input(), KIRAN_MOUSE_LEFT) == 0, "a click takes it again, and isn't the game's");
+    event_at(CYL_EV_BUTTON, 1, 0, 5, 5);
+    event_at(CYL_EV_BUTTON, 1, 1, 5, 5);
+    take();
+    assert(kiran_is_mouse_button_pressed(input(), KIRAN_MOUSE_LEFT) == 1, "the next one is");
+    steps(1);
+    assert(looks() == -20, "and nothing jumps");
+    begin(1);
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    pump();
+    assert(s().held == 0 && s().holds == 0, "a desktop that can't hold it leaves it free");
+}
+
+# Another window.
+fn test_away() {
+    test_group("another window");
+    begin(1);
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    event(CYL_EV_KEY, 17, 1, KIRAN_KEY_W);
+    event_at(CYL_EV_BUTTON, 3, 1, 5, 5);
+    take();
+    steps(1);
+    event(CYL_EV_FOCUS, 0, 0, 0);
+    take();
+    assert(kiran_game_is_paused(world) == 1 && steps(1) == 0, "the game waits");
+    assert(kiran_is_key_pressed(input(), KIRAN_KEY_W) == 0
+      && kiran_is_mouse_button_pressed(input(), KIRAN_MOUSE_MIDDLE) == 0 && s().held == 0, "and nothing is held");
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    take();
+    assert(kiran_game_is_paused(world) == 0 && s().held == 1 && steps(1) == 1, "then it goes on, with the mouse");
+    # Somebody who had Escape pressed before keeps the mouse.
+    event(CYL_EV_KEY, 1, 1, KIRAN_KEY_ESCAPE);
+    event(CYL_EV_FOCUS, 0, 0, 0);
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    take();
+    assert(s().held == 0, "or without, if it was free");
+    kiran_game_pause(world, 1);
+    event(CYL_EV_FOCUS, 0, 0, 0);
+    event(CYL_EV_FOCUS, 0, 1, 0);
+    take();
+    assert(kiran_game_is_paused(world) == 1, "a game that was paused before stays so");
+    kiran_game_pause(world, 0);
+    s().pauses = 0;
+    event(CYL_EV_FOCUS, 0, 0, 0);
+    take();
+    assert(kiran_game_is_paused(world) == 0 && steps(1) == 1, "one that doesn't wait goes on");
+}
+
+# The window itself.
+fn test_window() {
+    test_group("the window");
+    begin(0);
+    event(CYL_EV_RESIZE, 0, 0, 0);
+    pump();
+    assert(s().sized == 1 && s().closed == 1, "another size, and a desktop that is gone");
+    pump();
+    assert(s().sized == 0, "once");
+    event(CYL_EV_CLOSE, 0, 0, 0);
+    s().closed = 0;
+    take();
+    assert(s().closed == 1, "closed");
+    var t, w = kiran_world_new(err);
+    event(CYL_EV_KEY, 17, 1, KIRAN_KEY_W);
+    var u, v = kiran_window_pump(s(), w, win, err);
+    assert(u == Err && v == KIRAN_ERR_RESOURCE_NOT_FOUND, "without a loop nobody hears of it");
+    kiran_world_free(w);
+}
+
+# All of it.
+fn main() {
+    alloc_init();
+    err = alloc(sizeof(KiranError));
+    hands = alloc(sizeof(KiranWindow));
+    test_keys();
+    test_mouse();
+    test_away();
+    test_window();
+    kiran_world_free(world);
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

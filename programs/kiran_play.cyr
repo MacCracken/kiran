@@ -1,0 +1,287 @@
+# kiran_play.cyr — `kiran-play`: plays a level in a window, with sound, keys and the mouse. It is a program of its own
+# and in no bundle, as it needs a graphics card and is put together by scripts/graphics.sh. `kiran run` plays one
+# without a window.
+#
+#     kiran-play levels/yard.toml
+#     kiran-play levels/yard.toml --full --silent
+#     kiran-play levels/yard.toml --steps 120 --picture yard.png        without any screen: what it looks like then
+#
+# Whoever has the word `player` is moved by W, A, S, D, shift, space and the mouse. Escape gives the mouse back, a click
+# takes it again, and F11 fills the screen. Another window in front pauses the game. A level with a `player` and
+# without a camera gets one that follows them, and one with neither is seen as a whole.
+#
+# It ends with 0, 1 when something can't be loaded or drawn, and 2 for a wrong command line.
+
+# What it was told to do. `steps` is -1 for a window.
+struct KiranPlay { file: cstring; picture: cstring; width; height; steps; full; silent; }
+
+# The sound has so many frames in a second.
+const _KIRAN_PLAY_RATE = 48000;
+
+# Writes a text to the screen, or to where mistakes go.
+fn _kiran_play_say(to, text: cstring): i64 { return file_write(to, text, strlen(text)); }
+# Says what is wrong, with what it is about, or 0. Returns `code`.
+fn _kiran_play_fails(what: cstring, about: cstring, code): i64 {
+    _kiran_play_say(2, "kiran-play: ");
+    _kiran_play_say(2, what);
+    if (about != 0) { _kiran_play_say(2, about); }
+    _kiran_play_say(2, "\n");
+    return code;
+}
+# Says how it is used. Returns `code`.
+fn _kiran_play_usage(to, code): i64 {
+    _kiran_play_say(to, "usage: kiran-play LEVEL [--size 1280x720] [--full] [--silent] [--steps N --picture FILE.png]\n"
+      + "LEVEL is a level, in CYML or TOML, and is played in a window, on a Wayland desktop\n"
+      + "with --steps and --picture there is no window: it is drawn once, after so many steps\n");
+    return code;
+}
+
+# Reads a whole number at p, up to 99,999. Returns where it ends, or 0 when there is none.
+fn _kiran_play_whole(p, out: *i64): i64 {
+    var from = p;
+    out[0] = 0;
+    while (load8(p) >= 48 && load8(p) < 58 && p - from < 5) {
+        out[0] = 10 * out[0] + load8(p) - 48;
+        p = p + 1;
+    }
+    if (p == from) { return 0; }
+    return p;
+}
+# Reads the command line. Returns -1, or the code to end with.
+fn _kiran_play_told(s: *KiranPlay): i64 {
+    memset(s, 0, sizeof(KiranPlay));
+    s.width = 1280;
+    s.height = 720;
+    s.steps = -1;
+    var words = alloc(8 * argc() + 8);
+    var f = flags_new();
+    if (words == 0 || f == 0) { return _kiran_play_fails("out of memory", 0, 1); }
+    for (var i = 0; i < argc(); i += 1) { store64(words + 8 * i, argv(i)); }
+    var help = flags_add_bool(f, 104, "help", 0, 0);
+    var full = flags_add_bool(f, 102, "full", 0, 0);
+    var silent = flags_add_bool(f, 113, "silent", 0, 0);
+    var picture = flags_add_str(f, 112, "picture", 0, 0);
+    var size = flags_add_str(f, 115, "size", 0, 0);
+    var steps = flags_add_str(f, 110, "steps", 0, 0);
+    if (flags_parse(f, argc(), words) != 0) {
+        _kiran_play_fails("this isn't understood: ", flags_error_arg(f), 2);
+        return _kiran_play_usage(2, 2);
+    }
+    if (flags_get_bool(f, help) == 1) { return _kiran_play_usage(1, 0); }
+    if (flags_positional_count(f) != 1) { return _kiran_play_usage(2, 2); }
+    s.file = flags_positional(f, 0);
+    s.full = flags_get_bool(f, full);
+    s.silent = flags_get_bool(f, silent);
+    s.picture = flags_get_str(f, picture);
+    var how: cstring = flags_get_str(f, size);
+    if (how != 0) {
+        var wide: i64[1];
+        var high: i64[1];
+        var p = _kiran_play_whole(how, &wide);
+        if (p != 0 && load8(p) == 120) { p = _kiran_play_whole(p + 1, &high); } else { p = 0; }
+        if (p == 0 || load8(p) != 0 || wide[0] < 1 || high[0] < 1 || wide[0] > 8192 || high[0] > 8192) {
+            return _kiran_play_fails("a size is like 1280x720, up to 8192 each way, and not ", how, 2);
+        }
+        s.width = wide[0];
+        s.height = high[0];
+    }
+    how = flags_get_str(f, steps);
+    if (how != 0) {
+        var many: i64[1];
+        var p = _kiran_play_whole(how, &many);
+        if (p == 0 || load8(p) != 0 || many[0] < 1) {
+            return _kiran_play_fails("this is no number of steps, from 1 to 99999: ", how, 2);
+        }
+        s.steps = many[0];
+    }
+    if ((s.steps >= 0) != (s.picture != 0)) { return _kiran_play_fails("--steps and --picture go together", 0, 2); }
+    return -1;
+}
+
+# A world with all that this program can do.
+fn _kiran_play_begin(w: *KiranWorld, err: *KiranError): Result {
+    kiran_game_start(w, err)?;
+    kiran_physics_start(w, 0, err)?;
+    kiran_bodies_play(w, err)?;
+    kiran_audio_start(w, _KIRAN_PLAY_RATE, err)?;
+    kiran_audio_read_files(w, err)?;
+    kiran_audio_make_sounds(w, err)?;
+    kiran_audio_hear_bodies(w, err)?;
+    kiran_acoustics_start(w, err)?;
+    kiran_audio_read_behind(w, err)?;
+    return kiran_images_start(w, err);
+}
+
+# Says which words of the level nothing comes of.
+fn _kiran_play_passed(w: *KiranWorld): i64 {
+    var many = 0;
+    var h: *KiranSceneHandlers = kiran_resource<KiranSceneHandlers>(w);
+    for (var part = _KIRAN_SCENE_WORD; part < _KIRAN_SCENE_PARTS; part += 1) {
+        # Lights are the core's own.
+        if (h.call[part] != 0 || part == KIRAN_SCENE_LIGHT) { continue; }
+        var n = 0;
+        var q: KiranQuery;
+        kiran_query<KiranSceneOrigin>(w, &q);
+        while (kiran_query_next(&q) == 1) {
+            n = n + (kiran_query_get<KiranSceneOrigin>(&q).words[part - _KIRAN_SCENE_WORD] != 0);
+        }
+        if (n == 0) { continue; }
+        if (many == 0) { _kiran_play_say(2, "kiran-play: nothing happens here with: "); } else { _kiran_play_say(2,
+              ", "); }
+        _kiran_play_say(2, _kiran_word_name(part));
+        many = many + 1;
+    }
+    if (many > 0) { _kiran_play_say(2, "\n"); }
+    return many;
+}
+
+# Loads the level and puts it into the world.
+fn _kiran_play_load(w: *KiranWorld, s: *KiranPlay, err: *KiranError): Result {
+    var scene = kiran_scene_load_file(s.file, err)?;
+    var t, v = kiran_scene_spawn(w, scene, KIRAN_ENTITY_NONE, default_alloc(), err);
+    kiran_scene_free(scene);
+    if (t == Err) { return Err(v); }
+    _kiran_play_passed(w);
+    return _kiran_play_look(w, err);
+}
+
+# The first who has the word `player`, or KIRAN_ENTITY_NONE.
+fn _kiran_play_who(w: *KiranWorld): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranPlayer>(w, &q);
+    if (kiran_query_next(&q) == 1) { return q.entity; }
+    return KIRAN_ENTITY_NONE;
+}
+# Whether a level has a camera of its own.
+#must_use
+fn _kiran_play_has_camera(w: *KiranWorld): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranView>(w, &q);
+    return kiran_query_next(&q);
+}
+# A camera that follows whoever is played, when the level has none.
+fn _kiran_play_look(w: *KiranWorld, err: *KiranError): Result {
+    var who = _kiran_play_who(w);
+    if (who == KIRAN_ENTITY_NONE || _kiran_play_has_camera(w) == 1) { return Ok(0); }
+    var eye = kiran_spawn(w, err)?;
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_set(w, eye, &at, err)?;
+    var view: KiranView;
+    kiran_view_init(&view);
+    kiran_set(w, eye, &view, err)?;
+    var f: KiranFollower;
+    if (kiran_follower_init(&f, str_from("player")) == 0) { return _kiran_fail_memory(err); }
+    kiran_follower_of(&f, who);
+    f.lag = 0.1;
+    var t, v = kiran_set(w, eye, &f, err);
+    if (t == Err) { kiran_follower_drop(&f); }
+    if (t == Err) { return Err(v); }
+    return Ok(1);
+}
+
+# Draws the world once. Without a camera all of it is seen.
+fn _kiran_play_draw(w: *KiranWorld, r: *KiranSooratRenderer, width, height, err: *KiranError): Result {
+    if (_kiran_play_has_camera(w) == 0) {
+        var c: KiranCamera;
+        kiran_stage_see_all(w, width, height, &c, err)?;
+        kiran_set_resource(w, &c, err)?;
+    }
+    return kiran_stage_draw(w, r, width, height, err);
+}
+
+# Plays so many steps without a window, and draws what there is then.
+fn _kiran_play_picture(w: *KiranWorld, r: *KiranSooratRenderer, ctx, s: *KiranPlay, err: *KiranError): Result {
+    kiran_audio_play(w, 0, 0, err)?;
+    kiran_soorat_open(r, ctx, kiran_resource_mut<KiranShelf>(w), s.width, s.height, err)?;
+    kiran_game_play(w, s.steps, err)?;
+    _kiran_play_draw(w, r, s.width, s.height, err)?;
+    return kiran_soorat_save(r, s.picture, err);
+}
+
+# Lets the world be heard, or says why not.
+fn _kiran_play_heard(w: *KiranWorld, s: *KiranPlay, err: *KiranError): Result {
+    if (s.silent == 1) { return kiran_audio_play(w, 0, 0, err); }
+    if (kiran_loudspeaker_start(w, err)? == 0) { _kiran_play_fails("nothing is heard: ", kiran_loudspeaker_why(w), 0); }
+    return Ok(1);
+}
+
+# Whether the mouse turns whoever is played: unless a camera looks at them from one side.
+fn _kiran_play_turns(w: *KiranWorld): i64 {
+    var who = _kiran_play_who(w);
+    var view: f64[1];
+    return who != KIRAN_ENTITY_NONE && _kiran_player_camera(w, who, &view) == 0;
+}
+
+# Plays it in a window until that is closed.
+fn _kiran_play_loop(w: *KiranWorld, r: *KiranSooratRenderer, ctx, win, window, s: *KiranPlay,
+  err: *KiranError): Result {
+    kiran_soorat_open_window(r, ctx, kiran_resource_mut<KiranShelf>(w), window, err)?;
+    var hands: KiranWindow;
+    kiran_window_init(&hands, 0);
+    hands.full = s.full;
+    kiran_audio_ready(w, err)?;
+    _kiran_play_heard(w, s, err)?;
+    kiran_game_play(w, 1, err)?;                           # now everybody knows whom they follow
+    kiran_window_hold(&hands, w, _kiran_play_turns(w), err)?;
+    var last = clock_now_ns();
+    while (kiran_window_pump(&hands, w, win, err)? == 1) {
+        if (hands.sized == 1) { kiran_soorat_resize(r, cyl_width(win), cyl_height(win), err)?; }
+        var now = clock_now_ns();
+        if (kiran_game_frame(w, f64_from(now - last) / 1000000000.0, err)? == 0) { return Ok(0); }
+        last = now;
+        _kiran_play_draw(w, r, cyl_width(win), cyl_height(win), err)?;
+    }
+    return Ok(0);
+}
+# Opens the window, and closes it afterwards.
+fn _kiran_play_window(w: *KiranWorld, r: *KiranSooratRenderer, ctx, s: *KiranPlay, err: *KiranError): Result {
+    var win = cyl_gpu_open("Kiran", "kiran-play", s.width, s.height, 320, 180, CYL_NO_REPEAT);
+    if (win == 0) {
+        var why: cstring = cyl_error_text();
+        return _kiran_fail_about(err, KIRAN_ERR_RENDER, "there is no window to be had: ", why, strlen(why));
+    }
+    var how: SrWindowConfig;
+    SrWindowConfig_new("Kiran", 5, cyl_width(win), cyl_height(win), &how);
+    var t, window = SrWindow_new_with_gpu(ctx, cyl_gpu_display(win), cyl_gpu_surface(win), cyl_width(win),
+      cyl_height(win), &how);
+    if (is_ok(t) == 0) {
+        cyl_close(win);
+        return _kiran_fail(err, KIRAN_ERR_RENDER, "the graphics card can't draw into this window");
+    }
+    var u, v = _kiran_play_loop(w, r, ctx, win, window, s, err);
+    kiran_remove_resource<KiranLoudspeaker>(w, _kiran_as<KiranLoudspeaker>(0));
+    kiran_soorat_close(r);
+    SrWindow_drop(window);
+    cyl_close(win);
+    if (u == Err) { return Err(v); }
+    return Ok(0);
+}
+
+# What mabda's starter calls: with the functions of its library, and the graphics card, or 0 when there is none.
+fn mabda_main(table, card): i64 {
+    args_init();
+    var s: KiranPlay;
+    var code = _kiran_play_told(&s);
+    if (code >= 0) { return code; }
+    wgpu_ffi_init_table(table);
+    if (card == 0) { return _kiran_play_fails("there is no graphics card", 0, 1); }
+    var u, ctx = gpu_context_from_preinit(card);
+    if (ctx == 0) { return _kiran_play_fails("the graphics card can't be used", 0, 1); }
+    var err: KiranError;
+    var r: KiranSooratRenderer;
+    var config: KiranRenderConfig;
+    if (kiran_soorat_init(&r) == 0) { return _kiran_play_fails("out of memory", 0, 1); }
+    kiran_render_config_init(&config);
+    var t, v = kiran_world_new(&err);
+    var w: *KiranWorld = _kiran_as<KiranWorld>(v);
+    if (t == Ok) { t, v = _kiran_play_begin(w, &err); }
+    if (t == Ok) { t, v = _kiran_play_load(w, &s, &err); }
+    if (t == Ok) { t, v = r.renderer_start(&config, &err); }
+    if (t == Ok && s.steps >= 0) { t, v = _kiran_play_picture(w, &r, ctx, &s, &err); }
+    elif (t == Ok) { t, v = _kiran_play_window(w, &r, ctx, &s, &err); }
+    kiran_soorat_drop(&r);
+    kiran_world_free(w);
+    if (t == Ok) { return 0; }
+    return _kiran_play_fails(kiran_error_text(&err), 0, 1);
+}

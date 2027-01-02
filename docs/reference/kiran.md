@@ -2889,10 +2889,10 @@ Whom somebody moves by keys and mouse, as a level says it:
 player = { speed = 4, run = 7, jump = 1.2, turn = 0.1 }
 ```
 
-W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns. The figure's front is where its -z
-points, and forward is there, so with a camera behind it (follow.cyr) it walks where the camera looks. When a camera
-looks at it from one side all the time, by an `offset`, forward is away from that camera, the mouse turns nobody, and
-the figure looks where it walks.
+W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns while the window holds it. The figure's
+front is where its -z points, and forward is there, so with a camera behind it (follow.cyr) it walks where the camera
+looks. When a camera looks at it from one side all the time, by an `offset`, forward is away from that camera, the
+mouse turns nobody, and the figure looks where it walks.
 
 With physics it is a body: walls stop it, it pushes crates, and what it stands on takes it along (motion_3d.cyr,
 motion_2d.cyr). In two dimensions A and D walk, and W jumps as well. Without a body it just goes, over flat ground.

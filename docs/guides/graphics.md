@@ -14,6 +14,17 @@ build/kiran-show models/guard.glb --picture guard.png --time 0.5     # a model, 
 
 `scripts/graphics.sh` needs gcc, objcopy, git and python3, and mabda beside this folder (or where `$MABDA` says) with its graphics library, which mabda's `deps/fetch-wgpu.sh` gets. A program that draws has no `main`: mabda's starter, which is written in C, finds the graphics card and calls `mabda_main(table, card)`.
 
+## Play a level
+
+```sh
+cyrius deps --features physics-3d,audio,models,images,rendering,window
+bash scripts/graphics.sh --play programs/kiran_play.cyr build/kiran-play
+build/kiran-play docs/examples/yard.toml                                          # in a window, on a Wayland desktop
+build/kiran-play docs/examples/yard.toml --steps 90 --picture yard.png --silent   # without one: what it looks like then
+```
+
+W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns whoever has the word `player` ([levels](levels.md#who-is-played-the-core-in-kirans-loop)). Escape gives the mouse back, a click takes it again, and F11 fills the screen. Another window in front pauses the game. When nothing is heard it says why. What `kiran-play` does is in [`programs/kiran_play.cyr`](../../programs/kiran_play.cyr), to be taken over by a game of one's own, and why in [ADR 038](../adr/038-a-level-that-is-played-in-a-window.md).
+
 ## What a level can say
 
 ```toml

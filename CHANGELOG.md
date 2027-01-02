@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one place, events for several systems, and a program that plays a level, a camera from a level, and a loudspeaker. A window is still to come.
+The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one place, events for several systems, and two programs that play a level, one of them in a window, a camera and a player from a level, and a loudspeaker.
 
 ### Breaking
 - **program** — `kiran run LEVEL` plays a level, and no longer lists who is in it. Migration: whoever reads that list calls `kiran show LEVEL`, which says the same words
@@ -19,6 +19,8 @@ The beginning of 2.1.0, a game that runs: a loop, bodies and entities in one pla
 - **asset** — `kiran_loader_poll_in` lets the threads of a `KiranJobs` read files, and waits for none
 - **audio** — `kiran_audio_play` makes the sound in the steps of kiran's loop, for a loudspeaker, a file or nobody. So a game goes the same way whether it is heard or not
 - **camera** — what is under a pixel, and where a place is on the picture ([ADR 036](docs/adr/036-what-is-under-a-pixel.md)), taken over from salai: `kiran_sight_point`, `kiran_sight_line`, `kiran_sight_sees`, `kiran_sight_ray`, `kiran_sight_hit` and `kiran_sight_nearest`. Each number is the f32 nearest to the exact one, however far away the camera is
+- **program** — `kiran-play LEVEL` plays a level in a window, with sound, keys and the mouse, on Wayland and x86_64 ([ADR 038](docs/adr/038-a-level-that-is-played-in-a-window.md), [guide](docs/guides/graphics.md#play-a-level)). With `--steps N --picture FILE.png` it plays without one and draws what there is then. It is built by `scripts/graphics.sh --play`
+- **input** — what happens in a window of cylander's, for the game in it: `kiran_window_pump`. Escape gives the mouse back and a click takes it again, another window pauses the game, and F11 fills the screen. New bundle `kiran-window` and feature `window`, with cylander 0.5.0, setu 0.13.0 and takhti 0.1.0
 - **scene** — who is played ([ADR 037](docs/adr/037-whom-keys-and-mouse-move.md), [guide](docs/guides/levels.md#who-is-played-the-core-in-kirans-loop)): `player = { speed = 4, run = 7, jump = 1.2, turn = 0.1 }` on a figure. W, A, S, D or the arrows walk, shift runs, space jumps and the mouse turns. With physics in two or three dimensions walls stop it, crates give way, and what moves under its feet takes it along
 - **world** — `kiran_read` and a `KiranReader`: several systems hear of the same event. `kiran_events_next_frame` lets old ones go, which the loop does. `kiran_drain` takes events away, as before
 - **world** — `kiran_clock_part` says how far the next step is due

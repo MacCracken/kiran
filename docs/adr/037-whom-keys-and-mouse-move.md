@@ -16,7 +16,7 @@ physics = { body_type = "dynamic", collider = { shape = "capsule" } }
 player = { speed = 4, run = 7, jump = 1.2, turn = 0.1 }
 ```
 
-- **W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns**, by `turn` degrees for each pixel. Forward is where the figure looks, and so where a camera behind it does.
+- **W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns**, by `turn` degrees for each pixel, while the window holds it (`KiranCursorLocked`). Forward is where the figure looks, and so where a camera behind it does.
 - **With a camera that stays on one side** (`follow` with an `offset`) forward is away from that camera, the mouse turns nobody, and the figure turns to where it walks, 720 degrees in a second.
 - **With physics it is a body.** Its speed is set in each step and impetus does the rest: walls stop it, crates give way. It doesn't fall over, and no floor and no wall holds it back, whatever the level says of its friction. It gets to its speed within a tenth of a second on the ground, and slower in the air, where it also flies on when nobody presses a key.
 - **It jumps as high as the level says**, to within a centimetre: how fast it has to leave is worked out for steps, in which a body rises a little less than by the formula of the schoolbook. It has to stand on something, which five rays find out. A key that comes up to a tenth of a second too early counts.

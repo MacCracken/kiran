@@ -6,6 +6,7 @@ A level is a text file that says who is there from the beginning, where, and wha
 build/kiran check levels/yard.toml                         # finds mistakes: what is misspelled, missing, or can't be
 build/kiran show levels/yard.toml                          # says who is in it, and where
 build/kiran run levels/yard.toml --seconds 5               # plays it without a window, and says what came of it
+build/kiran-play levels/yard.toml                          # plays it in one: see the guide on graphics
 ```
 
 ## The two forms
@@ -144,7 +145,7 @@ Behind somebody is where their z points: a figure's front is where its -z does. 
 
 | Word | Keys |
 |---|---|
-| `player` | `speed` (4) and `run` (7) in metres a second, `jump` in metres (1.2), `turn` in degrees for each pixel of the mouse (0.1). W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns |
+| `player` | `speed` (4) and `run` (7) in metres a second, `jump` in metres (1.2), `turn` in degrees for each pixel of the mouse (0.1). W, A, S, D or the arrows walk, shift runs, space jumps, and the mouse turns while the window holds it |
 
 ```toml
 [[entities]]

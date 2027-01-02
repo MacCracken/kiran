@@ -1,0 +1,42 @@
+# consumer_window.cyr — a program that takes the core and the bundle for windows, with takhti, setu and cylander. It
+# opens none, as there is no desktop where this runs: it makes what a window would say. See consumer.cyr.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/takhti.cyr"
+include "lib/setu.cyr"
+include "lib/cylander.cyr"
+include "lib/kiran-window.cyr"
+
+# Ends with 0 when a key that is pressed in a window gets to the game, and is let go when another window comes.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var t, world = kiran_world_new(&err);
+    var v = 0;
+    t, v = kiran_game_start(world, &err);
+    if (t == Err) { return 1; }
+    var hands: KiranWindow;
+    kiran_window_init(&hands, 1);
+    var ev[72];
+    memset(&ev, 0, CYL_EVENT_SIZE);
+    store64(&ev + CYL_E_KIND, CYL_EV_FOCUS);
+    store64(&ev + CYL_E_VALUE, 1);
+    t, v = kiran_window_take(&hands, world, &ev, &err);
+    if (t == Err || hands.held != 1) { return 2; }
+    store64(&ev + CYL_E_KIND, CYL_EV_KEY);
+    store64(&ev + CYL_E_USAGE, KIRAN_KEY_W);
+    t, v = kiran_window_take(&hands, world, &ev, &err);
+    var input: *KiranInput = kiran_resource<KiranInput>(world);
+    if (t == Err || kiran_is_key_pressed(input, KIRAN_KEY_W) == 0) { return 3; }
+    store64(&ev + CYL_E_KIND, CYL_EV_FOCUS);
+    store64(&ev + CYL_E_VALUE, 0);
+    t, v = kiran_window_take(&hands, world, &ev, &err);
+    if (t == Err || kiran_is_key_pressed(input, KIRAN_KEY_W) == 1 || kiran_game_is_paused(world) == 0) { return 4; }
+    kiran_world_free(world);
+    println("W is pressed, and let go in another window");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

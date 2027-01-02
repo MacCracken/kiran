@@ -109,6 +109,7 @@ part_hygiene() {
     named "lib.models" tests/models
     named "lib.models lib.images" tests/images tests/answers_models.cyr
     named "lib.models lib.rendering" tests/rendering tests/rendering_logging
+    named "lib.window" tests/window
     # A game can have any bundles together, but for the two kinds of physics: so no two modules have the same name in them.
     twice=$(for f in $(ls src/*.cyr | grep -v '_3d\.cyr$'); do sed -nE 's/^(fn|struct|enum|trait|const|var) (\w+).*/\2/p; s/^ +(_?KIRAN_\w+)(\(\w+\))? = .*/\1/p' "$f" | sort -u; done | sort | uniq -d)
     [ -z "$twice" ] || bad "more than one module has: $(echo $twice)"
@@ -145,7 +146,7 @@ part_oracle() {
 # What runs scripts on Windows.
 WASMTIME_EXE=${WASMTIME_EXE:-build/tools/wasmtime.exe}
 # What the bundles in dist/ stand on.
-BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/majra-relay.cyr lib/kavach-wasm.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr lib/falak.cyr lib/badal.cyr lib/pramana.cyr"
+BUNDLES="lib/hisab.cyr lib/impetus.cyr lib/impetus-3d.cyr lib/pravash.cyr lib/raasta.cyr lib/abaco.cyr lib/dhvani-core.cyr lib/goonj.cyr lib/naad.cyr lib/garjan.cyr lib/ghurni.cyr lib/sankoch-zlib.cyr lib/shravan.cyr lib/svara.cyr lib/varna.cyr lib/shabdakosh.cyr lib/shabda.cyr lib/prani.cyr lib/soorat-gltf.cyr lib/chitra.cyr lib/ranga.cyr lib/takhti.cyr lib/setu.cyr lib/cylander.cyr lib/majra-relay.cyr lib/kavach-wasm.cyr lib/hoosh-client.cyr lib/dravya.cyr lib/ushma.cyr lib/pavan.cyr lib/bhava-f64.cyr lib/jantu.cyr lib/mastishk.cyr lib/vanaspati.cyr lib/tanmatra.cyr lib/falak.cyr lib/badal.cyr lib/pramana.cyr"
 consumer() { # consumer <program> <what it says> <how to run> <more stdlib modules> [flags...]: in a project of its own
     local program=$1 says=$2 how=$3 leaf leaves
     local d="$OUT/$program" log="$OUT/$program.log"
@@ -182,6 +183,7 @@ consumers() { # consumers <how to run> <more stdlib modules> [flags...]: one wit
     beside consumer_media "a film has begun again" "$@"
     beside consumer_models "a ball is seen by day" "$@"
     beside consumer_images "red is shown as cyan" "$@"
+    [ "$1" = wine ] || beside consumer_window "W is pressed, and let go in another window" "$@"        # see not_here
     beside consumer_script "$([ "$1" = wine ] && [ ! -f "$WASMTIME_EXE" ] && echo "a door stays shut" || echo "a door opens")" "$@"
     beside consumer_ai "a guard shrugs" "$@"
     beside consumer_dynamics "a glass breaks, ice melts and a kite climbs" "$@"
@@ -320,9 +322,10 @@ part_graphics() {
     rm -f "$OUT"/draw-*
     for p in frames picture speed consumer; do graphic "tests/graphics/$p.cyr" "$p" & done
     graphic programs/show.cyr show &
+    graphic programs/kiran_play.cyr play &
     wait
-    for p in frames picture speed consumer show; do [ -x "$OUT/draw-$p" ] || { head -5 "$OUT/draw-$p.told"; bad "$p does not build for a graphics card"; }; done
-    for p in frames picture speed consumer show; do ! warned "$OUT/draw-$p.log" || bad "warnings in $p"; done
+    for p in frames picture speed consumer show play; do [ -x "$OUT/draw-$p" ] || { head -5 "$OUT/draw-$p.told"; bad "$p does not build for a graphics card"; }; done
+    for p in frames picture speed consumer show play; do ! warned "$OUT/draw-$p.log" || bad "warnings in $p"; done
     # One that is ended by Cyrius leaves threads of the graphics driver behind, and would never be over.
     timeout -k 3 100 "$OUT/draw-consumer" > "$OUT/draw-consumer.told" 2>&1
     code=$?
@@ -336,15 +339,24 @@ part_graphics() {
     [ "$(od -An -tx1 -j16 -N8 "$OUT/evening.png" | tr -d ' ')" = 00000140000000b4 ] || bad "the viewer's picture has another size"
     timeout -k 3 100 "$OUT/draw-show" docs/examples/none.cyml --picture "$OUT/none.png" > /dev/null 2>&1
     [ $? -eq 1 ] || bad "the viewer shows a level that there isn't"
+    # A level that is played. Without a desktop there is no window, and it has to say so.
+    timeout -k 3 100 "$OUT/draw-play" docs/examples/yard.toml --steps 90 --picture "$OUT/yard.png" --size 320x180 > "$OUT/draw-play.told" 2>&1 || { tail -3 "$OUT/draw-play.told"; bad "kiran-play can't play docs/examples/yard.toml"; }
+    ! grep '^kiran-play: ' "$OUT/draw-play.told" || bad "kiran-play passes something over in docs/examples/yard.toml"
+    python3 scripts/oracle/played.py "$OUT/yard.png" || bad "what is played looks wrong"
+    env -u WAYLAND_DISPLAY -u SETU_SOCKET timeout -k 3 100 "$OUT/draw-play" docs/examples/yard.toml > "$OUT/draw-play.told" 2>&1
+    [ $? -eq 1 ] && grep -q '^kiran-play: there is no window to be had: ' "$OUT/draw-play.told" || bad "kiran-play doesn't say that there is no desktop"
 }
 graphic() { # graphic <program> <name>: builds one that draws
     local own=--own
     [ "$2" != consumer ] || own=                      # it takes the bundles
+    [ "$2" != play ] || own=--play
     # shellcheck disable=SC2086 # nothing, or a flag
     bash scripts/graphics.sh $own "$1" "$OUT/draw-$2" > "$OUT/draw-$2.told" 2>&1
 }
 
 suite() { local s=${1#tests/}; s=${s%.*cyr}; echo "${s//\//-}"; } # tests/logging/events.tcyr is logging-events
+# Whether a suite is for none of Windows, as what it stands on isn't: setu and cylander know Linux alone. Its test.cyml says so.
+not_here() { [ "$1" = pe ] && grep -qs '^# Not for Windows' "$(dirname "$2")/test.cyml"; } # not_here <target> <suite's file>
 asked_suites() { # every suite, or those that SUITES names, for a planted fault that no other one can see
     local f
     for f in $(find tests -name '*.tcyr' | sort); do
@@ -365,12 +377,14 @@ suites() { # suites <name> [flags...]: each suite, with a log of its own
     rm -f "$dir"/*.log "$dir"/*.failed               # a suite that is gone must not be counted
     for f in $(asked_suites); do
         s=$(suite "$f")
+        ! not_here "$name" "$f" || { echo "    not for Windows: $s"; continue; }
         room
         { cyrius test "$@" "$f" > "$dir/$s.log" 2>&1 || touch "$dir/$s.failed"; } &
     done
     wait
     for f in $(asked_suites); do
         s=$(suite "$f")
+        ! not_here "$name" "$f" || continue
         for _ in 1 2 3 4; do
             crashed_beside "$f" "$dir/$s" || break
             echo "    again, as wasmtime.exe has crashed in wine: $s"
@@ -384,8 +398,16 @@ suites() { # suites <name> [flags...]: each suite, with a log of its own
     done
     [ $right -eq 1 ] || exit 1
     # What the suites say themselves begins with the first group's name; before it stands what cyrius says.
-    for f in "$dir"/*.log; do echo "$(basename "$f" .log)"; tr -d '\r' < "$f" | sed -n '/^=== /,$p'; done > "$OUT/$name.told"
+    told "$name" > "$OUT/$name.told"
     awk '/^[0-9]+ passed, [0-9]+ failed \(/ { s += $1; n++ } END { print n " suites, " s " checks" }' "$OUT/$name.told"
+}
+told() { # told <target> [<another>]: what its suites said, of those that the other one has as well
+    local f
+    for f in "$OUT/$1"/*.log; do
+        [ -z "${2:-}" ] || [ -e "$OUT/$2/$(basename "$f")" ] || ! grep -qs '^# Not for Windows' "tests/$(basename "$f" .log | sed 's/-.*//')/test.cyml" || continue
+        basename "$f" .log
+        tr -d '\r' < "$f" | sed -n '/^=== /,$p'
+    done
 }
 part_elf() { suites elf; }
 part_bounds() { suites bounds --bounds; }
@@ -469,7 +491,7 @@ RAN=" ${PARTS[*]} "
 for t in bounds aarch64 pe; do
     [[ $RAN == *" elf "* && $RAN == *" $t "* ]] || continue
     ! grep -q 'SKIPPED\|FAILED' "$OUT/$t.out" "$OUT/elf.out" || continue
-    if diff "$OUT/elf.told" "$OUT/$t.told" > "$OUT/$t.diff"; then
+    if diff <(told elf "$t") "$OUT/$t.told" > "$OUT/$t.diff"; then
         echo "=== same on $t: ok, $(wc -l < "$OUT/$t.told") lines"
     else
         echo "=== same on $t: FAILED"

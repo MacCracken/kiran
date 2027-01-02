@@ -1,6 +1,6 @@
 # All calls
 
-Every public function, record, enum, trait and constant of kiran, by the bundle that has it: 1,052 functions. These pages are written from the comments in the code by `scripts/reference.py`. For a beginning see [making a game](../guides/making-a-game.md).
+Every public function, record, enum, trait and constant of kiran, by the bundle that has it: 1,056 functions. These pages are written from the comments in the code by `scripts/reference.py`. For a beginning see [making a game](../guides/making-a-game.md).
 
 - **`Result`** is `Ok` or `Err` with a value. The words of an `Err` are in the `KiranError` that the caller has given, see `kiran_error_text`. With 0 in its place nothing is told but the code.
 - **A function that says of itself "Returns 1, or 0 …"** has failed with 0, and has changed nothing then.
@@ -26,6 +26,7 @@ Every public function, record, enum, trait and constant of kiran, by the bundle 
 | [`kiran-models.cyr`](kiran-models.md) | [looks](kiran-models.md#looks), [models](kiran-models.md#models), [figures](kiran-models.md#figures), [shelf](kiran-models.md#shelf), [stage](kiran-models.md#stage) | 44 |
 | [`kiran-images.cyr`](kiran-images.md) | [filters](kiran-images.md#filters), [tones](kiran-images.md#tones) | 16 |
 | [`kiran-rendering.cyr`](kiran-rendering.md) | [soorat](kiran-rendering.md#soorat), [card](kiran-rendering.md#card) | 18 |
+| [`kiran-window.cyr`](kiran-window.md) | [window](kiran-window.md#window) | 4 |
 | [`kiran-net.cyr`](kiran-net.md) | [net](kiran-net.md#net), [net_text](kiran-net.md#net_text), [net_sync](kiran-net.md#net_sync), [net_channel](kiran-net.md#net_channel), [net_wire](kiran-net.md#net_wire), [net_line](kiran-net.md#net_line), [net_share](kiran-net.md#net_share) | 115 |
 | [`kiran-script.cyr`](kiran-script.md) | [script](kiran-script.md#script), [script_answer](kiran-script.md#script_answer), [script_run](kiran-script.md#script_run) | 37 |
 | [`kiran-script-audio.cyr`](kiran-script-audio.md) | [script_sound](kiran-script-audio.md#script_sound) | 1 |
