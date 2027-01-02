@@ -184,25 +184,6 @@ fn _kiran_im_three(v: ImVec3, out: *f64, k): i64 {
     out[k + 2] = v.z;
     return 1;
 }
-# Where the colliders a and b touched in the last step: the way from a to b there, of length 1, into out[0] to out[2],
-# and the place into the next three. `middle` is where the body of a was. Returns 0 when they didn't, or no longer did
-# at its end.
-fn _kiran_im_contact(p: *KiranPhysics, a, b, middle: *f64, out: *f64): i64 {
-    var many = 0;
-    var sum: ImVec3 = ImVec3_zero();
-    for (var i = 0; i < p.world.backend.ct_contacts.len; i += 1) {
-        var c: *ImContact3d = _im_b3_as_contact(p.world.backend.ct_contacts.at(i));
-        var same = c.collider_a == a && c.collider_b == b;
-        if (same == 0 && (c.collider_a != b || c.collider_b != a)) { continue; }
-        var side: f64 = 1.0;
-        if (same == 0) { side = -1.0; }
-        _kiran_im_three(ImVec3_scale(c.normal, side), out, 0);
-        sum = sum + c.point;
-        many = many + 1;
-    }
-    if (many == 0) { return 0; }
-    return _kiran_im_three(ImVec3_scale(sum, 1.0 / f64_from(many)), out, 3);
-}
 # Where the collider `c`, which impetus has at the offset `o`, is on a body in the state s with the motion m: into
 # `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.
 fn _kiran_motion_beside(out: *KiranBodyPlace, s: *ImBodyState, o: ImVec3, m: *f64, place: *KiranBodyPlace,

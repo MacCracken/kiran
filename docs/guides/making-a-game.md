@@ -30,7 +30,7 @@ modules = ["dist/hisab.cyr"]
 
 [deps.impetus]
 git = "https://github.com/MacCracken/impetus.git"
-tag = "2.1.1"
+tag = "2.1.2"
 modules = ["dist/impetus.cyr"]
 
 [deps.kiran]

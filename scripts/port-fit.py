@@ -19,7 +19,7 @@ CYRIUS = "6.7.24"
 # The versions of the plan, section 1.3. abaco and sankoch are for audio (dhvani and shravan call them), avatara for world
 # (sankhya calls it), and vani comes with the stdlib.
 TAGS = dict(x.split() for x in """hisab 3.7.2;soorat 2.6.0;prakash 2.16.0;ranga 2.5.3;dhvani 2.12.11;naad 2.3.9;shravan 2.12.11;goonj 2.4.1
-garjan 2.9.3;ghurni 2.8.2;svara 3.15.2;varna 2.7.0;shabdakosh 3.5.0;shabda 3.6.1;prani 2.4.2;impetus 2.1.1;pravash 2.2.0
+garjan 2.9.3;ghurni 2.8.2;svara 3.15.2;varna 2.7.0;shabdakosh 3.5.0;shabda 3.6.1;prani 2.4.2;impetus 2.1.2;pravash 2.2.0
 bijli 2.1.0;dravya 2.2.1;ushma 2.1.1;pavan 2.1.1;hoosh 3.0.7;bhava 3.2.3;bodh 2.1.1;mastishk 2.1.0;jantu 2.2.0
 kavach 3.14.11;majra 2.13.5;raasta 2.1.1;sharira 2.2.0;jivanu 2.1.0;rasayan 2.1.0;vanaspati 2.2.1;kimiya 2.1.0
 khanij 2.1.0;tanmatra 2.2.0;kana 2.1.1;falak 2.1.1;jyotish 2.1.0;tara 2.2.0;brahmanda 2.1.0;badal 2.3.0

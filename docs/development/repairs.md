@@ -42,6 +42,7 @@ What is left of `2026-12-30-a-stream-that-returns-after-each-sound` (L42): it sp
 | raasta 2.1.1 | `raasta_buf_append` (L32) | calls it |
 | hoosh 3.0.7 | two errors that named another reason (L61) | has an arm for each |
 | impetus 2.1.1 | without memory nothing is done by half (L28), colliders and masses can be read (L27), and bodies turn by the exact rotation (L13) | reads no private record any more but for wings |
+| impetus 2.1.2 | 3D: what is flat lies flat, so crates come to rest, towers stand and friction holds; a ray from inside a box names the side where it goes out; and a call says where two touch | asks that call how hard two have met, in place of the solver's own lists |
 | ranga 2.5.1 | grey stays grey, and blurs are ten times as fast (L57) | nothing to change |
 | shravan 2.12.9 | sound on Windows (L16), no silence (L36), films packet by packet (L47), and memory of the caller's for all that reads (L33) | half of `film_sound.cyr` is gone |
 | kavach 3.14.11 | modules on Windows, a `wasmtime` of the game's own, and runs that leave nothing behind (L60) | scripts run on Windows |

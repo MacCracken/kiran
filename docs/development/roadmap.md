@@ -159,7 +159,8 @@ Each of the first three changes what a level sounds like, so each is a conflict 
       where clouds are and how dense in badal 2.3.0, noise for their edges in hisab 3.7.0, and the drawing in soorat 2.6.0, by badal's
       formula, so a game and its picture have the same clouds. Flying through them comes when a game needs it.
 - [ ] **Decals** (the maintainer, 2026-12-31) — bullet holes, footprints, puddles, posters: pictures on whatever is there.
-      soorat draws them since 2.6.0. A `KiranCollision` has to say where: today it names the two, and only a ray tells the place.
+      soorat draws them since 2.6.0. A `KiranCollision` has to say where: today it names the two, and
+      impetus says the place and the direction since 2.1.2 (`contact`).
 - [ ] **Weather that one sees** — rain and snow that fall, fog, a flash for lightning, a red sun in the evening, stars, and a moon that gives
       light. The numbers and the events are there ([ADR 028](../adr/028-planets-weather-and-chance.md)).
 - [ ] **The pictures of films**, once tarang is ported. Their time and their sound are there

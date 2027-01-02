@@ -263,27 +263,20 @@ fn _kiran_wear_met(k: *KiranWear, p: *KiranPhysics, a, b): f64 {
     var u, no = p.world.get_collider(two.collider, &d);
     if (t == Err || u == Err) { return 0.0; }
     if (c.is_sensor == 1 || d.is_sensor == 1) { return 0.0; }
-    var way: f64[6];
+    # impetus knows it of everybody who began to touch in this step, also of two that have parted again.
+    var touch: ImTouch;
+    if (p.world.contact(one.collider, two.collider, &touch) == 0) { return 0.0; }
+    var way: f64[3];
+    way[0] = touch.normal.x;
+    way[1] = touch.normal.y;
+    way[2] = touch.normal.z;
+    var place: f64[3];
+    place[0] = touch.point.x;
+    place[1] = touch.point.y;
+    place[2] = touch.point.z;
     var nearer: f64 = 0.0;
-    if (_kiran_im_contact(p, one.collider, two.collider, was, &way) == 1) {
-        var place: *f64 = _kiran_f64s(&way + 24);
-        for (var n = 0; n < 3; n += 1) {
-            nearer = nearer + (_kiran_wear_there(was, place, n) - _kiran_wear_there(other, place, n)) * way[n];
-        }
-    } else {
-        # They have parted again within the step, which can be when it has parts of its own (`sub_steps`). The way is
-        # that in which they were pushed from each other.
-        var now: f64[9];
-        var then: f64[9];
-        if (_kiran_wear_motion(p, one.body, &now) == 0 || _kiran_wear_motion(p, two.body, &then) == 0) { return 0.0; }
-        var much: f64 = 0.0;
-        for (var n = 3; n < 6; n += 1) {
-            var x: f64 = (then[n] - now[n]) - (other[n] - was[n]);
-            much = much + x * x;
-            nearer = nearer + (was[n] - other[n]) * x;
-        }
-        if ((much > 0.0) == 0) { return 0.0; }
-        nearer = nearer / f64_sqrt(much);
+    for (var n = 0; n < 3; n += 1) {
+        nearer = nearer + (_kiran_wear_there(was, &place, n) - _kiran_wear_there(other, &place, n)) * way[n];
     }
     if (nearer > 0.0) { return nearer; }
     return 0.0;

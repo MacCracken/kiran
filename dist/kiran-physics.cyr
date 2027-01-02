@@ -6,6 +6,7 @@
 
 # Requires (compile-verified; the leaves of dist/kiran-physics.deps):
 include "lib/freelist.cyr"
+include "lib/hashmap.cyr"
 
 # --- bodies.cyr ---
 
@@ -359,44 +360,6 @@ fn _kiran_im_moves(s: *ImBodyState, out: *f64): i64 {
     out[7] = 0.0;
     out[8] = s.angular_velocity;
     return 1;
-}
-# Where the colliders a and b touched in the last step: the way from a to b there, of length 1, into out[0] to out[2],
-# and the place into the next three. `middle` is where the body of a was. Returns 0 when they didn't, or no longer did
-# at its end.
-fn _kiran_im_contact(p: *KiranPhysics, a, b, middle: *f64, out: *f64): i64 {
-    for (var i = 0; i < p.world.backend.manifolds.count(); i += 1) {
-        var m: *ImContactManifold = _im_b2_as_manifold(p.world.backend.manifolds.at(i));
-        var same = m.collider_a == a && m.collider_b == b;
-        if ((same == 0 && (m.collider_a != b || m.collider_b != a)) || m.point_count < 1) { continue; }
-        # Each point is seen from its body, so it is turned as that is.
-        var side: f64 = 1.0;
-        var body = m.body_a;
-        if (same == 0) {
-            side = -1.0;
-            body = m.body_b;
-        }
-        var s: ImBodyState;
-        var t, v = p.world.get_body_state(body, &s);
-        if (t == Err) { return 0; }
-        var x: f64 = 0.0;
-        var y: f64 = 0.0;
-        for (var k = 0; k < m.point_count; k += 1) {
-            var one: *ImManifoldPoint = _im_b2_mpoint(m, k);
-            var there: ImVec2 = one.local_a;
-            if (same == 0) { there = one.local_b; }
-            x = x + there.x / f64_from(m.point_count);
-            y = y + there.y / f64_from(m.point_count);
-        }
-        var sine, cosine = ganita_f64_sincos_cr(s.rotation);
-        out[0] = side * m.normal.x;
-        out[1] = side * m.normal.y;
-        out[2] = 0.0;
-        out[3] = middle[0] + cosine * x - sine * y;
-        out[4] = middle[1] + sine * x + cosine * y;
-        out[5] = 0.0;
-        return 1;
-    }
-    return 0;
 }
 # Where the collider `c`, which impetus has at the offset `o`, is on a body in the state s with the motion m: into
 # `out`, each number within 1 ulp of the exact one. `place` is the body's component, or 0.
